@@ -27,6 +27,7 @@ pub struct PreControle {
     pub sans_ine: Vec<EleveSansIne>,
     pub matieres: Vec<ManqueMatiere>,
     pub projets_sans_eleves: Vec<String>,
+    pub peut_completer: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

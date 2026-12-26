@@ -21,6 +21,9 @@ pub struct SaisieQuestion {
     pub tolerance: String,
     pub explication: String,
     pub facultative: bool,
+    /// Réponse courte ou à trous : majuscules, puis accents, exigés.
+    pub casse: bool,
+    pub accents: bool,
 }
 
 pub fn question_vide() -> SaisieQuestion {
@@ -56,6 +59,11 @@ pub fn aide_saisie(type_question: &str) -> &'static str {
     }
 }
 
+/// Types où l'élève écrit un mot : les majuscules et les accents peuvent compter.
+pub fn texte_saisi(type_question: &str) -> bool {
+    matches!(type_question, "courte" | "trous")
+}
+
 fn nombre(t: &str, quoi: &str) -> Result<f64, String> {
     t.trim()
         .replace(',', ".")
@@ -69,7 +77,7 @@ fn lignes(t: &str) -> Vec<&str> {
     t.lines().map(str::trim).filter(|l| !l.is_empty()).collect()
 }
 
-fn paire<'a>(l: &'a str, num: usize) -> Result<(&'a str, &'a str), String> {
+fn paire(l: &str, num: usize) -> Result<(&str, &str), String> {
     l.split_once('=')
         .map(|(a, b)| (a.trim(), b.trim()))
         .filter(|(a, b)| !a.is_empty() && !b.is_empty())
@@ -96,8 +104,8 @@ pub fn corps_question(s: &SaisieQuestion, num: usize) -> Result<QuestionBody, St
         vrai: None,
         reponses: vec![],
         tolerance: None,
-        casse: false,
-        accents: false,
+        casse: texte_saisi(&s.type_question) && s.casse,
+        accents: texte_saisi(&s.type_question) && s.accents,
     };
     let l = lignes(&s.reponses);
     match s.type_question.as_str() {
@@ -259,6 +267,8 @@ pub fn saisie_de(q: &QuestionDto) -> SaisieQuestion {
             .unwrap_or_default(),
         explication: q.explication.clone().unwrap_or_default(),
         facultative: q.facultative,
+        casse: q.casse,
+        accents: q.accents,
     }
 }
 
@@ -286,7 +296,30 @@ pub fn corps_correction(
         if *s == saisie_de(o) {
             continue;
         }
+        // Seul le corrigé se rectifie : le serveur ignorerait le reste sans le dire.
+        let avant = saisie_de(o);
+        if s.enonce.trim() != o.enonce.trim()
+            || s.points.trim() != avant.points
+            || s.facultative != o.facultative
+        {
+            return Err(format!(
+                "Question {} : l'énoncé, les points et le caractère facultatif ne se rectifient pas ; enregistrez une nouvelle version.",
+                i + 1
+            ));
+        }
+        if o.type_question == "ordre" && lignes(&s.reponses) != lignes(&avant.reponses) {
+            return Err(format!(
+                "Question {} : l'ordre attendu ne se rectifie pas ; enregistrez une nouvelle version.",
+                i + 1
+            ));
+        }
         let q = corps_question(s, i + 1)?;
+        if o.type_question != "vrai_faux" && q.choix.len() != o.choix.len() {
+            return Err(format!(
+                "Question {} : le nombre de choix ne change pas.",
+                i + 1
+            ));
+        }
         let choix = if o.type_question == "vrai_faux" || q.choix.is_empty() {
             vec![]
         } else {
@@ -312,10 +345,11 @@ pub fn corps_correction(
             choix,
             vrai: q.vrai,
             reponses: (!q.reponses.is_empty()).then_some(q.reponses),
-            tolerance: q.tolerance,
-            casse: None,
-            accents: None,
-            explication: q.explication,
+            // Vidée, la tolérance redevient nulle et l'explication disparaît (absentes, le serveur garderait les anciennes).
+            tolerance: q.tolerance.or(o.tolerance.map(|_| 0.0)),
+            casse: Some(q.casse),
+            accents: Some(q.accents),
+            explication: Some(q.explication.unwrap_or_default()),
         });
     }
     if questions.is_empty() {
@@ -354,5 +388,50 @@ mod tests {
         assert_eq!(q.reponses[0].valeur, "3.5");
         assert!(corps_question(&saisie("courte", "  "), 1).is_err());
         assert!(corps_question(&saisie("ordre", "a\nb"), 1).is_ok());
+    }
+
+    fn exercice(q: QuestionDto) -> ExerciceDto {
+        serde_json::from_value(serde_json::json!({
+            "resume": {
+                "id": uuid::Uuid::from_u128(1), "titre": "T", "matiere_id": null, "partage": "prive", "version": 1,
+                "fige": true, "nb_questions": 1, "bareme": 1.0, "mien": true, "auteur": "A", "modifie_le": "2026-12-26T08:00:00Z"
+            },
+            "consigne": "", "tentatives_max": 1, "melange": false, "correction": "remise", "duree_limite_min": null,
+            "racine_id": uuid::Uuid::from_u128(1), "parent_id": null, "copie_de_id": null, "version_corrige": 1,
+            "nouvelle_version": false, "questions": [q]
+        }))
+        .unwrap()
+    }
+
+    fn question(type_question: &str) -> QuestionDto {
+        serde_json::from_value(serde_json::json!({
+            "id": uuid::Uuid::from_u128(2), "ordre": 1, "type": type_question, "enonce": "Capitale ?", "points": 1.0,
+            "explication": "Voir la leçon", "facultative": false, "choix": [], "reponses": [{"trou": 1, "valeur": "Paris"}],
+            "tolerance": null, "casse": true, "accents": true
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn modifier_garde_l_exigence_de_majuscules_et_d_accents() {
+        let q = corps_question(&saisie_de(&question("courte")), 1).unwrap();
+        assert!(q.casse && q.accents);
+    }
+
+    #[test]
+    fn rectifier_ne_touche_que_le_corrige() {
+        let o = exercice(question("courte"));
+        let origine = saisie_de(&o.questions[0]);
+        assert!(corps_correction("corrigé faux", &o, std::slice::from_ref(&origine)).is_err());
+        let mut enonce = origine.clone();
+        enonce.enonce = "Autre ?".into();
+        assert!(corps_correction("corrigé faux", &o, &[enonce]).is_err());
+        let mut s = origine;
+        s.reponses = "Paris\nParis (France)".into();
+        s.explication = String::new();
+        let b = corps_correction("corrigé faux", &o, &[s]).unwrap();
+        assert_eq!(b.questions[0].reponses.as_ref().unwrap().len(), 2);
+        assert_eq!(b.questions[0].explication.as_deref(), Some(""));
+        assert_eq!(b.questions[0].casse, Some(true));
     }
 }

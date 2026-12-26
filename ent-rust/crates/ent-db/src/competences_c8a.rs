@@ -3,7 +3,7 @@
 //! périmètre (D-2) ; le bilan de fin de cycle (C4) n'existe pas encore et n'est donc pas contrôlé.
 
 use chrono::NaiveDate;
-use ent_auth::Action;
+use ent_auth::{Action, Role};
 use serde::Serialize;
 use sqlx::Row;
 use uuid::Uuid;
@@ -38,6 +38,8 @@ pub struct PreControle {
     pub matieres: Vec<ManqueMatiere>,
     /// Projets de l'année déclarés sans aucun élève.
     pub projets_sans_eleves: Vec<String>,
+    /// Le lecteur peut-il compléter lui-même (direction) ? Le secrétariat des exports voit les manques et les transmet.
+    pub peut_completer: bool,
 }
 
 impl PgEnt {
@@ -142,6 +144,7 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        Ok(PreControle { effectif: ids.len() as i64, mode, sans_ine, matieres, projets_sans_eleves })
+        let peut_completer = matches!(Role::parse(role), Some(Role::Admin | Role::Direction));
+        Ok(PreControle { effectif: ids.len() as i64, mode, sans_ine, matieres, projets_sans_eleves, peut_completer })
     }
 }

@@ -44,7 +44,10 @@ pub fn PageAttestations() -> impl IntoView {
             Ok::<_, ApiError>(Donnees { types, classes })
         }
     });
-    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    // Seuls les types rechargent la page : après une saisie, la classe ou l'élève choisis restent à l'écran.
+    let saisie = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| saisie.update(|v| *v += 1)));
+    let ecriture_types = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     view! {
         <Title text="Attestations"/>
         <EnTetePage
@@ -53,19 +56,19 @@ pub fn PageAttestations() -> impl IntoView {
             sous_titre="Savoir nager, sécurité routière, Pix, secourisme…".to_string()
         />
         <RetourEcriture ecriture=ecriture/>
+        <RetourEcriture ecriture=ecriture_types/>
         {move || match donnees.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des attestations…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| donnees.refetch())/> }.into_any(),
             Some(Ok(d)) => {
                 let corrige = moteur.get().a("competences.attestations_corriger");
+                let gere_types = moteur.get().a("competences.referentiels_gerer");
                 let d = StoredValue::new(d);
                 view! {
-                    {corrige.then(|| view! { <Manquantes donnees=d ecriture=ecriture/> })}
-                    <UnEleve donnees=d ecriture=ecriture corrige=corrige/>
-                    {corrige.then(|| view! {
-                        <ARenouveler/>
-                        <Types donnees=d ecriture=ecriture/>
-                    })}
+                    {corrige.then(|| view! { <Manquantes donnees=d ecriture=ecriture saisie=saisie/> })}
+                    <UnEleve donnees=d ecriture=ecriture corrige=corrige saisie=saisie/>
+                    {corrige.then(|| view! { <ARenouveler saisie=saisie/> })}
+                    {gere_types.then(|| view! { <Types donnees=d ecriture=ecriture_types/> })}
                 }.into_any()
             }
         }}
@@ -83,16 +86,25 @@ fn options_types(t: &[TypeAttestation]) -> Vec<(String, String)> {
 }
 
 #[component]
-fn Manquantes(donnees: StoredValue<Donnees>, ecriture: Ecriture) -> impl IntoView {
+fn Manquantes(
+    donnees: StoredValue<Donnees>,
+    ecriture: Ecriture,
+    saisie: RwSignal<u32>,
+) -> impl IntoView {
     let type_id = RwSignal::new(String::new());
     let classe = RwSignal::new(String::new());
     let statut = RwSignal::new("obtenue".to_string());
     let date = RwSignal::new(aujourdhui().format("%Y-%m-%d").to_string());
     let coches = RwSignal::new(HashSet::<Uuid>::new());
     let erreur = RwSignal::new(None::<String>);
-    let version = RwSignal::new(0u32);
+    // Une case cochée ne suit pas un changement d'attestation ou de classe : l'élève n'est plus dans la liste affichée.
+    Effect::new(move |_| {
+        type_id.track();
+        classe.track();
+        coches.set(HashSet::new());
+    });
     let liste = LocalResource::new(move || {
-        version.track();
+        saisie.track();
         let t = Uuid::parse_str(&type_id.get()).ok();
         let c = Uuid::parse_str(&classe.get()).ok();
         async move {
@@ -132,7 +144,6 @@ fn Manquantes(donnees: StoredValue<Donnees>, ecriture: Ecriture) -> impl IntoVie
                         })
                         .await?;
                     coches.set(HashSet::new());
-                    version.update(|v| *v += 1);
                     Ok(format!("{n} attestation(s) enregistrée(s)."))
                 });
             }
@@ -179,7 +190,12 @@ fn Manquantes(donnees: StoredValue<Donnees>, ecriture: Ecriture) -> impl IntoVie
 }
 
 #[component]
-fn UnEleve(donnees: StoredValue<Donnees>, ecriture: Ecriture, corrige: bool) -> impl IntoView {
+fn UnEleve(
+    donnees: StoredValue<Donnees>,
+    ecriture: Ecriture,
+    corrige: bool,
+    saisie: RwSignal<u32>,
+) -> impl IntoView {
     let choisi = RwSignal::new(None::<(Uuid, String)>);
     view! {
         <section class="classe-section" aria-labelledby="att-eleve-titre">
@@ -187,7 +203,7 @@ fn UnEleve(donnees: StoredValue<Donnees>, ecriture: Ecriture, corrige: bool) -> 
             <RechercheEleve id="att-eleve" libelle="Élève" on_choisir=Callback::new(move |v| choisi.set(Some(v)))/>
             {move || choisi.get().map(|(id, nom)| view! {
                 <h3>{nom}</h3>
-                <Fiche eleve=id donnees=donnees ecriture=ecriture corrige=corrige/>
+                <Fiche eleve=id donnees=donnees ecriture=ecriture corrige=corrige saisie=saisie/>
             })}
         </section>
     }
@@ -199,10 +215,10 @@ fn Fiche(
     donnees: StoredValue<Donnees>,
     ecriture: Ecriture,
     corrige: bool,
+    saisie: RwSignal<u32>,
 ) -> impl IntoView {
-    let version = RwSignal::new(0u32);
     let liste = LocalResource::new(move || {
-        version.track();
+        saisie.track();
         async move { session::client().att_de_l_eleve(eleve).await }
     });
     let type_id = RwSignal::new(String::new());
@@ -233,7 +249,6 @@ fn Fiche(
                             lignes,
                         })
                         .await?;
-                    version.update(|v| *v += 1);
                     Ok("Attestation enregistrée.".to_string())
                 });
             }
@@ -246,7 +261,7 @@ fn Fiche(
             Some(Ok(l)) if l.is_empty() => view! { <p>"Aucune attestation."</p> }.into_any(),
             Some(Ok(l)) => view! {
                 <ul>
-                    {l.into_iter().map(|a| view! { <li><Une a=a corrige=corrige ecriture=ecriture version=version/></li> }).collect_view()}
+                    {l.into_iter().map(|a| view! { <li><Une a=a corrige=corrige ecriture=ecriture/></li> }).collect_view()}
                 </ul>
             }.into_any(),
         }}
@@ -262,7 +277,7 @@ fn Fiche(
 }
 
 #[component]
-fn Une(a: Attestation, corrige: bool, ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
+fn Une(a: Attestation, corrige: bool, ecriture: Ecriture) -> impl IntoView {
     let annulee = a.statut == "annulee";
     let id = a.id;
     let numero = a.version;
@@ -300,7 +315,6 @@ fn Une(a: Attestation, corrige: bool, ecriture: Ecriture, version: RwSignal<u32>
                 };
                 ecriture.lancer(async move {
                     session::client().att_corriger(id, &c).await?;
-                    version.update(|v| *v += 1);
                     Ok("Attestation corrigée.".to_string())
                 });
             }
@@ -323,7 +337,6 @@ fn Une(a: Attestation, corrige: bool, ecriture: Ecriture, version: RwSignal<u32>
                     },
                 )
                 .await?;
-            version.update(|v| *v += 1);
             Ok("Attestation annulée.".to_string())
         });
     };
@@ -345,8 +358,11 @@ fn Une(a: Attestation, corrige: bool, ecriture: Ecriture, version: RwSignal<u32>
 }
 
 #[component]
-fn ARenouveler() -> impl IntoView {
-    let liste = LocalResource::new(|| async { session::client().att_a_renouveler(90).await });
+fn ARenouveler(saisie: RwSignal<u32>) -> impl IntoView {
+    let liste = LocalResource::new(move || {
+        saisie.track();
+        async move { session::client().att_a_renouveler(90).await }
+    });
     view! {
         <section class="classe-section" aria-labelledby="att-renouv">
             <h2 id="att-renouv">"À renouveler (90 jours)"</h2>

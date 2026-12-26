@@ -6,13 +6,15 @@ use ent_types::structure_cours::CoursDto;
 use ent_web_api::competences_c3c::{NouveauProjet, Projet, Rattachement};
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    Bouton, Case, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Variante, ZoneTexte,
+    Bouton, Case, ChampTexte, Confirmation, EnTetePage, EtatVide, Selection, Squelette, Variante,
+    ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
 use crate::composants_metier::recherche_eleve::RechercheEleve;
+use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -63,6 +65,8 @@ pub fn PageProjets() -> impl IntoView {
 
 #[component]
 fn Projets(annee: Uuid, cours: StoredValue<Vec<CoursDto>>) -> impl IntoView {
+    let moteur = use_droits_moteur();
+    let declare = Signal::derive(move || moteur.get().a("competences.projet_declare"));
     let version = RwSignal::new(0u32);
     let liste = LocalResource::new(move || {
         version.track();
@@ -74,17 +78,23 @@ fn Projets(annee: Uuid, cours: StoredValue<Vec<CoursDto>>) -> impl IntoView {
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des projets…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
-            Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun projet" message="Déclarez le premier projet de l'année."/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun projet" message="Aucun projet n'est déclaré cette année."/> }.into_any(),
             Some(Ok(l)) => view! {
-                <ul>{l.into_iter().map(|p| view! { <li><UnProjet p=p cours=cours ecriture=ecriture/></li> }).collect_view()}</ul>
+                <ul>{l.into_iter().map(|p| view! { <li><UnProjet p=p cours=cours ecriture=ecriture declare=declare/></li> }).collect_view()}</ul>
             }.into_any(),
         }}
-        <Declarer annee=annee cours=cours ecriture=ecriture/>
+        {move || declare.get().then(|| view! { <Declarer annee=annee cours=cours ecriture=ecriture/> })}
     }
 }
 
 #[component]
-fn UnProjet(p: Projet, cours: StoredValue<Vec<CoursDto>>, ecriture: Ecriture) -> impl IntoView {
+fn UnProjet(
+    p: Projet,
+    cours: StoredValue<Vec<CoursDto>>,
+    ecriture: Ecriture,
+    declare: Signal<bool>,
+) -> impl IntoView {
+    let confirmer = RwSignal::new(false);
     let id = p.id;
     let porteurs = cours.with_value(|c| {
         c.iter()
@@ -121,13 +131,21 @@ fn UnProjet(p: Projet, cours: StoredValue<Vec<CoursDto>>, ecriture: Ecriture) ->
                 })>{format!("Rattacher {nom}")}</Bouton>
             })}
         </details>
-        {(!clos).then(|| view! {
-            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                ecriture.lancer(async move {
-                    session::client().proj_clore(id, aujourdhui()).await?;
-                    Ok("Projet clos à la date du jour.".to_string())
-                });
-            })>"Clore aujourd'hui"</Bouton>
+        {move || (!clos && declare.get()).then(|| view! {
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| confirmer.set(true))>"Clore aujourd'hui"</Bouton>
+            <Confirmation
+                ouvert=confirmer
+                id=format!("prj-clore-{id}")
+                titre="Clore ce projet ?"
+                message="La clôture est définitive : le projet et les rattachements s'arrêtent à la date du jour."
+                libelle_confirmer="Clore"
+                on_confirmer=Callback::new(move |_| {
+                    ecriture.lancer(async move {
+                        session::client().proj_clore(id, aujourdhui()).await?;
+                        Ok("Projet clos à la date du jour.".to_string())
+                    });
+                })
+            />
         })}
     }
 }
