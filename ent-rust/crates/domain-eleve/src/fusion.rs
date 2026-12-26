@@ -507,6 +507,8 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
 /// l'acteur a le droit de savoir (voir [`domaine_protege`]).
 pub fn domaine_fusion(table: &str) -> &'static str {
     const REGLES: &[(&str, &str)] = &[
+        ("ent_dossier_proposition", "Démarches à faire"),
+        ("ent_eleve_assurance", "Scolarité"),
         ("ent_psy_", "Suivi et santé (protégé)"),
         ("ent_ip_", "Suivi et santé (protégé)"),
         ("ent_sui_", "Suivi et santé (protégé)"),
