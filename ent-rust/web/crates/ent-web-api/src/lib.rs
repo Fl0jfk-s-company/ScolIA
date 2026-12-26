@@ -13,6 +13,7 @@
 
 use serde::{Deserialize, Serialize};
 
+mod accords_famille;
 mod stages;
 mod transport;
 
@@ -122,6 +123,7 @@ mod invitations;
 mod journee_vs;
 mod materiel;
 mod mentions;
+pub use accords_famille::*;
 pub use espaces::*;
 mod orientation;
 mod orientation_affelnet;
