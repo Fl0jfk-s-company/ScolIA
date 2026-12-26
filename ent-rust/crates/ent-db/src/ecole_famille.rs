@@ -20,6 +20,18 @@ fn db(e: sqlx::Error) -> EntDbError {
     EntDbError::from(e)
 }
 
+/// Nature d'absence correspondant au motif codé par l'enseignant ; `None` : l'école ne sait pas encore pourquoi.
+fn nature_du_motif(motif: &str) -> Option<&'static str> {
+    match motif {
+        "maladie" => Some("maladie_enfant"),
+        "rdv_medical" => Some("rendez_vous_medical"),
+        "famille" => Some("raison_familiale"),
+        "transport" => Some("transport"),
+        "intemperies" => Some("difficulte_communications"),
+        _ => None,
+    }
+}
+
 /// Bornes nominales d'une demi-journée, pour savoir si une annonce de la famille la couvre.
 fn bornes(demi_journee: &str) -> (NaiveTime, NaiveTime) {
     let h = |h, m| NaiveTime::from_hms_opt(h, m, 0).expect("heure");
@@ -65,6 +77,25 @@ impl PgEnt {
         .map_err(db)?;
         for &eleve in &absents {
             self.ecole_absent_tx(tx, etab, appel, eleve, acteur).await?;
+        }
+        // Le motif connu de l'enseignant suit l'épisode, y compris s'il est ajouté à une nouvelle clôture : la
+        // famille n'est pas relancée pour une absence déjà expliquée. La direction reste seule à la qualifier.
+        for l in appel.lignes.iter().filter(|l| l.statut == "absent") {
+            let Some(nature) = nature_du_motif(&l.motif) else { continue };
+            sqlx::query(
+                "UPDATE ent_asd_absence a SET nature_code = $4, modifie_le = now()
+                  WHERE a.etablissement_id = $1 AND a.nature_code IS NULL AND a.etat IN ('ouvert', 'a_qualifier')
+                    AND a.id IN (SELECT s.absence_id FROM ent_asd_absence_seance s
+                                  WHERE s.etablissement_id = $1 AND s.appel_id = $2 AND s.eleve_id = $3
+                                    AND s.retiree_le IS NULL)",
+            )
+            .bind(etab)
+            .bind(appel.id)
+            .bind(l.eleve_id)
+            .bind(nature)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         }
         for &eleve in &retards {
             self.ecole_retard_tx(tx, etab, appel, eleve, acteur).await?;
@@ -220,9 +251,11 @@ impl PgEnt {
         for (eleve, absence) in corriges {
             self.episode_retirer_appel_tx(tx, etab, appel.id, eleve, "correction", Some(acteur))
                 .await?;
-            sqlx::query(
-                "UPDATE ent_absence SET statut = 'annulee_present', decision_at = now()
-                  WHERE etablissement_id = $1 AND id = $2 AND statut = 'a_traiter'
+            // Même règle qu'au second degré : l'absence est annulée quel que soit son état (justificatif déjà
+            // déposé ou tranché compris), et la tâche « justifier l'absence » de la famille se ferme.
+            let annulee = sqlx::query(
+                "UPDATE ent_absence SET statut = 'annulee_present'
+                  WHERE etablissement_id = $1 AND id = $2 AND statut <> 'annulee_present'
                     AND NOT EXISTS (SELECT 1 FROM ent_absence_seance s
                                      WHERE s.etablissement_id = $1 AND s.absence_id = $2)",
             )
@@ -230,7 +263,21 @@ impl PgEnt {
             .bind(absence)
             .execute(&mut *tx)
             .await
-            .map_err(db)?;
+            .map_err(db)?
+            .rows_affected()
+                > 0;
+            if annulee {
+                tx.publier(MetierEventDraft {
+                    etablissement_id: etab,
+                    type_name: types::ELEVE_ABSENCE_ANNULEE_PRESENT.to_string(),
+                    aggregate: AggregateKind::Absence,
+                    aggregate_id: absence,
+                    eleve_id: Some(eleve),
+                    payload: json!({ "statut": "annulee_present", "source": "correction_appel" }),
+                    actor_user_id: Some(acteur.to_string()),
+                })
+                .await?;
+            }
             tx.publier(MetierEventDraft {
                 etablissement_id: etab,
                 type_name: crate::assiduite_as2::types_appel::ABSENCE_DEMENTIE.to_string(),
