@@ -248,6 +248,9 @@ fn etat_dto(e: EtatBrut) -> EtatRapprochementDto {
 
 type CaisseBrute = (Uuid, String, String, i64, bool, i64);
 
+/// Délai d'échéance d'une facture de famille sans échéancier, en jours après l'émission (à rendre réglable par établissement).
+const DELAI_ECHEANCE_FAMILLE_JOURS: i64 = 30;
+
 async fn solde_caisse(c: &mut PgConnection, etab: Uuid, caisse: Uuid) -> Result<i64, EntDbError> {
     sqlx::query_scalar(
         "SELECT COALESCE(sum(CASE sens WHEN 'entree' THEN montant_centimes ELSE -montant_centimes END), 0)::BIGINT \
@@ -1898,7 +1901,7 @@ impl PgEnt {
             "SELECT l.echeance, c.numero, (l.debit_centimes - l.credit_centimes)::BIGINT FROM ent_cg_ecriture_ligne l \
                JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id AND e.etat = 'validee' \
                JOIN ent_cg_compte c ON c.etablissement_id = l.etablissement_id AND c.id = l.compte_id \
-                    AND (c.numero LIKE '411%' OR c.numero LIKE '401%') \
+                    AND c.numero LIKE '401%' \
               WHERE l.etablissement_id = $1 AND l.lettrage_code IS NULL AND l.echeance IS NOT NULL AND l.echeance < $2 \
                 AND NOT EXISTS (SELECT 1 FROM ent_cg_exercice x WHERE x.etablissement_id = e.etablissement_id \
                                    AND x.id = e.exercice_id AND x.etat = 'clos')",
@@ -1908,6 +1911,47 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        // Encaissements attendus des familles : le reste dû de chaque facture émise, daté par son échéancier (les paiements
+        // déjà reçus soldent d'abord les premières échéances) ou, à défaut, par un délai après l'émission.
+        let ouvertes: Vec<(Uuid, NaiveDate, i64, i64)> = sqlx::query_as(
+            "SELECT f.id, (f.emise_at AT TIME ZONE 'Europe/Paris')::DATE, f.total_centimes, \
+                    COALESCE((SELECT sum(e.montant_centimes) FROM ent_fac_encaissement e \
+                               WHERE e.etablissement_id = f.etablissement_id AND e.facture_id = f.id), 0)::BIGINT \
+               FROM ent_fac_facture f \
+              WHERE f.etablissement_id = $1 AND f.type_piece = 'facture' AND f.statut <> 'brouillon' \
+                AND f.emise_at IS NOT NULL AND f.soldee_at IS NULL",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let ids: Vec<Uuid> = ouvertes.iter().map(|o| o.0).collect();
+        let echeancier: Vec<(Uuid, NaiveDate, i64)> = sqlx::query_as(
+            "SELECT facture_id, date_echeance, montant_centimes FROM ent_fac_echeance \
+              WHERE etablissement_id = $1 AND facture_id = ANY($2) ORDER BY facture_id, date_echeance, rang",
+        )
+        .bind(etab)
+        .bind(&ids)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut clients: Vec<(NaiveDate, i64)> = Vec::new();
+        for (id, emise, total, encaisse) in &ouvertes {
+            let mut a_solder = *encaisse;
+            let mut restant = (total - encaisse).max(0);
+            for (_, date, montant) in echeancier.iter().filter(|e| e.0 == *id) {
+                let payee = a_solder.min(*montant).max(0);
+                a_solder -= payee;
+                let du = (montant - payee).min(restant);
+                if du > 0 {
+                    clients.push((*date, du));
+                    restant -= du;
+                }
+            }
+            if restant > 0 {
+                clients.push((*emise + Duration::days(DELAI_ECHEANCE_FAMILLE_JOURS), restant));
+            }
+        }
         let manuelles: Vec<(NaiveDate, i64)> = sqlx::query_as(
             "SELECT date_prevue, montant_centimes FROM ent_cg_prevision \
               WHERE etablissement_id = $1 AND retiree_le IS NULL AND date_prevue >= $2 AND date_prevue < $3",
@@ -1936,6 +1980,9 @@ impl PgEnt {
             } else {
                 s.decaissements_fournisseurs_centimes += m;
             }
+        }
+        for (d, m) in clients.into_iter().filter(|(d, _)| *d < fin) {
+            sem[rang(d)].encaissements_clients_centimes += m;
         }
         for (d, m) in manuelles {
             sem[rang(d)].manuel_centimes += m;
