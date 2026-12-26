@@ -52,6 +52,10 @@ mod communication;
 mod communication_s28;
 mod communication_suivi;
 mod competences;
+mod competences_c2b;
+pub mod competences_c3c;
+pub mod competences_c5;
+pub mod competences_c8a;
 mod competences_suivi;
 mod comptabilite;
 mod comptabilite_achats;
@@ -62,6 +66,7 @@ mod comptabilite_regie;
 mod comptabilite_reglementaire;
 mod comptabilite_tresorerie;
 mod comptes_invitations;
+mod conseils_s23;
 mod courriers;
 mod demandes;
 mod discipline_d1;
@@ -75,6 +80,7 @@ mod discipline_vs;
 mod documents_coffre;
 mod documents_courrier;
 mod documents_identite;
+mod documents_signatures;
 mod dossier;
 mod dossier_appel;
 mod dossier_famille;
@@ -105,6 +111,7 @@ mod evaluations_v3;
 mod evaluations_v3f;
 mod evaluations_v4;
 mod evaluations_v4b;
+mod evaluations_v5;
 mod evaluations_v6;
 mod evaluations_v7;
 mod evaluations_v8;
@@ -123,6 +130,10 @@ mod ia;
 mod imports_sts;
 mod imprimes;
 mod inclusion;
+pub use inclusion::{
+    AvisARendreInclusion, BesoinInclusion, DossierInclusion, MesureVersionInclusion,
+    SignatureVersionInclusion, VersionInclusion, VersionResumeInclusion,
+};
 mod individu;
 mod inscriptions;
 mod inscriptions_decisions;
@@ -135,10 +146,14 @@ mod mentions;
 mod remise_gestes;
 pub use accords_famille::*;
 pub use accords_reglages::*;
+mod messagerie_boites;
+mod surete;
 pub use espaces::*;
+mod caisse_guichet;
 mod orientation;
 mod orientation_affelnet;
 mod orientation_devenir;
+mod orientation_fiches;
 mod orientation_param;
 mod orientation_parcoursup;
 mod orientation_suivi;
@@ -163,6 +178,7 @@ mod personnels_delegations;
 mod personnels_invitation;
 mod postbac;
 mod postbac_bts;
+mod prevention;
 mod reglages;
 mod structure_lieux;
 mod suivi;
@@ -196,6 +212,7 @@ pub mod internat_exercices;
 pub mod internat_famille;
 pub mod internat_groupes;
 mod internat_hebergement;
+mod internat_organisation;
 pub mod internat_personnes;
 pub mod internat_rentree;
 pub mod internat_saisie;
@@ -204,6 +221,7 @@ mod internat_sorties;
 pub mod internat_temps;
 mod internat_vie;
 mod internat_vigilances;
+pub mod menus_cantine;
 mod mot_classe;
 mod paie_contrats;
 mod paie_rh;
@@ -261,6 +279,7 @@ mod transversaux;
 mod vie_scolaire;
 mod voyages;
 mod voyages_achats;
+mod voyages_argent;
 mod voyages_cuisine;
 mod voyages_engagement;
 mod voyages_equipe;
@@ -271,6 +290,11 @@ mod voyages_guichet;
 mod voyages_series;
 mod voyages_urgence;
 pub use voyages_achats::{ImageSignatureDto, ImagesSignatureDto, ReglageSortiesDto};
+pub use voyages_argent::{
+    AcompteVoyage, AideVoyage, AvoirVoyage, BordereauVoyage, DecisionAideVoyage,
+    DemandeArgentVoyage, EtatArgentVoyage, LigneBordereauVoyage, LignePaiementVoyage,
+    RemiseBordereauVoyage, ReportVoyage, VersementVoyage,
+};
 pub use voyages_cuisine::{
     AnnulationDto, ApercuRepasDto, AvisRepasDto, CommandeRepasDto, ExterneRepasDto, LigneRepasDto,
     PanierDto, RepasDto, SansPanierDto,
@@ -310,6 +334,7 @@ pub use dispenses_presence::{
     CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,
 };
 pub use documents_coffre::{lien_export_coffre, lien_fichier_coffre};
+pub use documents_signatures::{lien_document_a_signer, lien_piece_circuit};
 pub use dossier::ResultatLien;
 pub use dossier_annuel::{
     DossierAnnuel, EvenementDossier, TransmissionSignalement, OUTILS_TRANSMISSION,
@@ -449,9 +474,9 @@ pub use ent_types::discipline_d1 as discipline_types;
 pub use ent_types::dossier::{
     ActionFicheDto, AdresseParqueeDto, AdresseProtegeeDto, AjoutResponsableBody,
     AlertesProtectionDto, ConfirmationGuichetDto, ContactBody, ContactUrgenceDto,
-    EntreeChronologieDto, FicheEleveDto, InterdictionDto, LienBody, LienEnAttenteDto,
-    LienEnAttenteEleveDto, MasquageDto, MonLienEnAttenteDto, PayeurPartDto, PayeursBody,
-    PersonneBody, PersonneDto, ProtectionADeclarerDto, ProtectionFicheDto,
+    EntreeChronologieDto, FicheEleveDto, InterdictionBody, InterdictionDto, LienBody,
+    LienEnAttenteDto, LienEnAttenteEleveDto, MasquageDto, MonLienEnAttenteDto, PayeurPartDto,
+    PayeursBody, PersonneBody, PersonneDto, ProtectionADeclarerDto, ProtectionFicheDto,
     ReglageResponsableInterditBody, ReglageResponsableInterditDto, ReponseLienBody, ResponsableDto,
     ResumeSectionsDto, SectionsDto,
 };
@@ -465,9 +490,9 @@ pub use ent_types::ecole::{
     EntreeCahierJournalSaisieDto as EntreeCahierJournalSaisieApi, ExportOndeDto as ExportOndeApi,
     JoursEcoleDto as JoursEcoleApi, LigneAppelEcoleDto as LigneAppelEcoleApi,
     LigneAppelEcoleSaisieDto as LigneAppelEcoleSaisieApi, ListeCommuneDto as ListeCommuneApi,
-    LivretPeriodeDto as LivretPeriodeApi, MembreEquipeClasseDto as MembreEquipeClasseApi,
-    MembreEquipeSaisiDto as MembreEquipeSaisiApi, PageCahierJournalDto as PageCahierJournalApi,
-    PositionLivretDto as PositionLivretApi,
+    LivretFamilleDto as LivretFamilleApi, LivretPeriodeDto as LivretPeriodeApi,
+    MembreEquipeClasseDto as MembreEquipeClasseApi, MembreEquipeSaisiDto as MembreEquipeSaisiApi,
+    PageCahierJournalDto as PageCahierJournalApi, PositionLivretDto as PositionLivretApi,
 };
 pub use ent_types::edt::EdtCreneauDto as Creneau;
 /// Types des finances (S2-9), partagés avec `ent-api`.

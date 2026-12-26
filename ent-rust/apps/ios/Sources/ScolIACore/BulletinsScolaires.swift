@@ -17,6 +17,20 @@ public struct BulletinEleve: Decodable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// Une période validée du livret du premier degré : des libellés, rien d'autre.
+public struct LivretFamille: Decodable, Equatable, Sendable {
+    public let annee: String
+    public let periode: String
+    public let viseLe: String
+    public let domaines: [LigneLivretFamille]
+    public let appreciation: String?
+}
+
+public struct LigneLivretFamille: Decodable, Equatable, Sendable {
+    public let domaine: String
+    public let maitrise: String
+}
+
 public struct LigneBulletin: Decodable, Equatable, Sendable {
     public let matiere: String
     public let coef: Double?
@@ -259,6 +273,8 @@ public enum BulletinsScolaires {
 public extension ApiClient {
     /// `GET /evaluations/eleves/{id}/bulletins` : versions publiées pour la famille.
     func bulletinsEleve(_ eleveId: String) async throws -> [BulletinEleve] { try await get("/evaluations/eleves/\(seg(eleveId))/bulletins") }
+    /// `GET /ecoles/famille/livret/{eleve}` : périodes validées du livret (vide au second degré).
+    func livretFamille(_ eleveId: String) async throws -> [LivretFamille] { try await get("/ecoles/famille/livret/\(seg(eleveId))") }
     /// `GET /evaluations/bulletins/{id}/pdf` : octets du PDF, en mémoire seulement ; le serveur juge le droit (404 neutre sinon).
     func bulletinPdf(_ id: String) async throws -> Data { try await envoyer("GET", "/evaluations/bulletins/\(seg(id))/pdf", corps: nil) }
     /// `GET /evaluations/bulletins/{id}` : le bulletin figé ; « introuvable » hors lien parent-enfant.

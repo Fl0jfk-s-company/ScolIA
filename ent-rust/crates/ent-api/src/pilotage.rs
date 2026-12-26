@@ -26,7 +26,10 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/pilotage/indicateurs", get(catalogue))
         .route("/pilotage/indicateurs/{code}", put(parametrer))
-        .route("/pilotage/periodes", post(ouvrir_periode))
+        .route(
+            "/pilotage/periodes",
+            get(lire_periodes).post(ouvrir_periode),
+        )
         .route("/pilotage/calculs", post(recalculer))
         .route("/pilotage/valeurs", get(valeurs))
         .route("/pilotage/comparaison", get(comparaison))
@@ -121,6 +124,35 @@ async fn parametrer(
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize)]
+struct FiltrePeriodes {
+    nature: Option<String>,
+}
+
+/// Les périodes existantes (droit `pilotage.lire`) : aucune n'est créée ici.
+async fn lire_periodes(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltrePeriodes>,
+) -> Res<Json<Vec<PeriodeLueDto>>> {
+    let l = st
+        .ent
+        .pilotage_periodes_lire(s.etablissement_id, s.user_id, &s.role, f.nature.as_deref())
+        .await
+        .map_err(map_db)?;
+    Ok(Json(
+        l.into_iter()
+            .map(|p| PeriodeLueDto {
+                id: p.id,
+                annee_id: p.annee_id,
+                nature: p.nature,
+                debut: p.debut,
+                fin: p.fin,
+            })
+            .collect(),
+    ))
 }
 
 async fn ouvrir_periode(

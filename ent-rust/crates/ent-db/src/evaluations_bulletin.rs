@@ -212,6 +212,7 @@ fn bulletin_de(t: BulletinTuple) -> BulletinDto {
         genere_le: t.8,
         publie_le: t.9,
         motif: t.10,
+        explication_possible: true,
     }
 }
 
@@ -257,6 +258,25 @@ fn arrondi_ecart(x: f64) -> f64 {
 
 /// Compteurs de vie scolaire sur la période : (absences, dont non justifiées, retards).
 type Compteurs = HashMap<Uuid, (i64, i64, i64)>;
+
+/// Appréciations imprimées au bulletin ($1 établissement, $2 période de notes, $3 élèves, $4 classe) : celles que les
+/// professeurs ont **validées** à l'écran actuel (`eva_appreciation`, par cours, rattaché à sa matière ; la générale n'a
+/// pas de matière), puis, pour ce qu'il ne couvre pas, celles de l'ancien écran du conseil (`ent_note_appreciation`).
+const APPRECIATIONS_DU_BULLETIN: &str = "
+    WITH nouvelles AS (
+        SELECT a.eleve_id, co.matiere_id, string_agg(a.texte, ' ' ORDER BY a.cree_le, a.id) AS texte
+          FROM eva_appreciation a
+          LEFT JOIN ent_cours co ON co.id = a.cours_id AND co.etablissement_id = a.etablissement_id
+         WHERE a.etablissement_id = $1 AND a.eleve_id = ANY($3) AND a.etat = 'validee'
+           AND a.periode_id = ent_periode_de_note_pour_classe($1, $2, $4)
+           AND (a.type = 'generale' OR (a.type = 'cours' AND co.matiere_id IS NOT NULL))
+         GROUP BY a.eleve_id, co.matiere_id)
+    SELECT eleve_id, matiere_id, texte FROM nouvelles
+    UNION ALL
+    SELECT o.eleve_id, o.matiere_id, o.texte FROM ent_note_appreciation o
+     WHERE o.etablissement_id = $1 AND o.periode_id = $2 AND o.eleve_id = ANY($3)
+       AND NOT EXISTS (SELECT 1 FROM nouvelles n
+                        WHERE n.eleve_id = o.eleve_id AND n.matiere_id IS NOT DISTINCT FROM o.matiere_id)";
 
 impl PgEnt {
     pub(crate) async fn eva_compteurs_vs(
@@ -576,12 +596,12 @@ impl PgEnt {
         let ids: Vec<Uuid> = calc.eleves.iter().map(|e| e.0).collect();
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let apprs: Vec<(Uuid, Option<Uuid>, String)> = sqlx::query_as(
-            "SELECT eleve_id, matiere_id, texte FROM ent_note_appreciation
-              WHERE etablissement_id = $1 AND periode_id = $2 AND eleve_id = ANY($3)",
+            APPRECIATIONS_DU_BULLETIN,
         )
         .bind(etab)
         .bind(calc.periode.id)
         .bind(&ids)
+        .bind(calc.classe_id)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
@@ -610,6 +630,34 @@ impl PgEnt {
         let type_classe = self.bul_type_classe(etab, calc.classe_id).await?;
         let r = self.bul_reglage(etab, &type_classe).await?;
         let choix = self.bul_matieres(etab, &type_classe).await?;
+        // Conseil de classe tenu (socle 23) : son appréciation et ses mentions remplacent celles de l'ancien écran pour
+        // les élèves qu'il a examinés ; la décision et l'avis d'orientation restent ceux saisis à l'ancien écran (une
+        // proposition du conseil n'est pas une décision, R-B7). Seules les mentions « imprimées » et cochées sortent.
+        let mut tx23 = TenantTx::begin(self.pool(), etab).await?;
+        let examens: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
+            "SELECT x.eleve_id, COALESCE(x.appreciation_conseil, ''),
+                    (SELECT string_agg(t.libelle, ', ' ORDER BY t.ordre, t.libelle)
+                       FROM cns_examen_mention m
+                       JOIN cns_mention_type t ON t.id = m.mention_type_id AND t.etablissement_id = m.etablissement_id
+                      WHERE m.etablissement_id = x.etablissement_id AND m.examen_id = x.id AND t.imprimee
+                        AND CASE WHEN t.nature = 'mise_en_garde' THEN $5 ELSE $4 END)
+               FROM cns_examen x
+               JOIN cns_conseil c ON c.id = x.conseil_id AND c.etablissement_id = x.etablissement_id
+              WHERE x.etablissement_id = $1 AND c.classe_id = $2
+                AND c.periode_id = ent_periode_de_note_pour_classe($1, $3, $2)
+                AND c.etat IN ('tenu', 'clos') AND x.etat = 'arrete'",
+        )
+        .bind(etab)
+        .bind(calc.classe_id)
+        .bind(calc.periode.id)
+        .bind(r.mentions)
+        .bind(r.mises_en_garde)
+        .fetch_all(&mut *tx23)
+        .await
+        .map_err(db)?;
+        drop(tx23);
+        let examens: HashMap<Uuid, (String, Option<String>)> =
+            examens.into_iter().map(|(e, a, m)| (e, (a, m))).collect();
         let complements = self.eva_complements_bulletin(etab, calc, &ids).await?;
         let rubriques = self
             .eva_rubriques_bulletin(etab, calc, &ids, complements.derniere_periode)
@@ -626,6 +674,15 @@ impl PgEnt {
             for (m, lib, _, coef) in &calc.matieres {
                 let choisi = choix.iter().find(|c| c.matiere_id == *m);
                 if choisi.is_some_and(|c| c.affichage == "masquee") {
+                    continue;
+                }
+                // Une spécialité ou option que l'élève ne suit pas n'a pas de ligne : ni cours, ni note, ni appréciation,
+                // alors que d'autres élèves de la classe ont un professeur dans cette matière.
+                if !calc.moyennes.contains_key(&(*id, *m))
+                    && !complements.professeurs.contains_key(&(*id, *m))
+                    && !apprs.iter().any(|(e, mm, _)| e == id && *mm == Some(*m))
+                    && complements.professeurs.keys().any(|(_, mm)| mm == m)
+                {
                     continue;
                 }
                 let montre = chiffres && choisi.is_none_or(|c| c.affichage == "moyenne");
@@ -715,6 +772,20 @@ impl PgEnt {
                     decision_code: decision_code.clone().filter(|d| d != "aucune" && avis_visible),
                     avis_orientation: avis.clone().filter(|_| avis_visible),
                 });
+            let conseil = match examens.get(id) {
+                Some((appreciation, mention)) => {
+                    let mut c = conseil.unwrap_or(BulletinConseilDto {
+                        appreciation: String::new(),
+                        mention: None,
+                        decision_code: None,
+                        avis_orientation: None,
+                    });
+                    c.appreciation = if r.appreciation_generale { appreciation.clone() } else { String::new() };
+                    c.mention = mention.clone();
+                    Some(c)
+                }
+                None => conseil,
+            };
             let (abs, abs_nj, ret) = compteurs.get(id).copied().unwrap_or_default();
             out.push((
                 *id,
@@ -991,7 +1062,10 @@ impl PgEnt {
             .await?;
         let (conseil_tenu,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_conseil_classe
-                             WHERE etablissement_id = $1 AND classe_id = $2 AND periode_id = $3 AND statut = 'tenu')",
+                             WHERE etablissement_id = $1 AND classe_id = $2 AND periode_id = $3 AND statut = 'tenu')
+                 OR EXISTS (SELECT 1 FROM cns_conseil
+                             WHERE etablissement_id = $1 AND classe_id = $2
+                               AND periode_id = ent_periode_de_note_pour_classe($1, $3, $2) AND etat IN ('tenu', 'clos'))",
         )
         .bind(etab)
         .bind(body.classe_id)
@@ -1194,7 +1268,7 @@ impl PgEnt {
     }
 
     /// `true` : personnel (toutes versions) ; `false` : famille ou élève (publiée seule).
-    async fn eva_acces_bulletins(
+    pub(crate) async fn eva_acces_bulletins(
         &self,
         etab: Uuid,
         acteur: Uuid,
@@ -1235,7 +1309,11 @@ impl PgEnt {
         .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)
         .await
         .map_err(db)?;
-        Ok(rows.into_iter().map(bulletin_de).collect())
+        let ouvertes = {
+            let mut tx = TenantTx::begin(self.pool(), etab).await?;
+            crate::structure_etab::structure::booleen(&mut tx, etab, "evaluations.demandes_explication").await?
+        };
+        Ok(rows.into_iter().map(|t| BulletinDto { explication_possible: ouvertes, ..bulletin_de(t) }).collect())
     }
 
     async fn eva_bulletin_accessible(
@@ -1379,12 +1457,12 @@ impl PgEnt {
             .map(|(id, ine)| (id, ine.unwrap_or_default().trim().to_string()))
             .collect();
         let apprs: Vec<(Uuid, Option<Uuid>, String)> = sqlx::query_as(
-            "SELECT eleve_id, matiere_id, texte FROM ent_note_appreciation
-              WHERE etablissement_id = $1 AND periode_id = $2 AND eleve_id = ANY($3)",
+            APPRECIATIONS_DU_BULLETIN,
         )
         .bind(etab)
         .bind(periode_id)
         .bind(&ids)
+        .bind(calc.classe_id)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;

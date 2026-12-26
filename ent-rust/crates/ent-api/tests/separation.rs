@@ -1575,6 +1575,9 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/accords/{id}/consulter"),
     ("POST", "/accords/{id}/code"),
     ("POST", "/accords/{id}/repondre"),
+    ("POST", "/orientation/lien/{id}/consulter"),
+    ("POST", "/orientation/lien/{id}/code"),
+    ("POST", "/orientation/lien/{id}/fiche"),
     ("GET", "/metrics"), // politique d'accès propre (jeton / désactivé)
     // Dépôt d'une demande de droit sans compte (socle 27, G3a, RGP-142) : l'établissement vient de l'adresse, la réponse est
     // invariable (R-RG42), débit limité par IP et par contact.
@@ -1584,6 +1587,8 @@ const PUBLIQUES: &[(&str, &str)] = &[
     // Vérification publique des documents (socle 7, D3) : le code (60 bits) ou l'empreinte du fichier fait foi ;
     // l'établissement vient de l'adresse, réponses identiques pour inconnu et autre établissement.
     ("GET", "/verifier/{code}"),
+    // Sans donnée : renvoie le navigateur vers la page publique de vérification.
+    ("GET", "/verifier"),
     ("POST", "/verifier"),
     // Préinscription (S2-3, D-014) : e-mail vérifié par code, invitation par jeton.
     ("POST", "/preinscription/demarrer"),
@@ -3467,6 +3472,43 @@ fn evaluations_v14_famille_et_eleve_recoivent_403_sur_les_routes_du_personnel() 
     });
 }
 
+/// Conseils de classe (socle 23) : les routes `/conseils/*` sont réservées au personnel. La famille et l'élève reçoivent
+/// **403** en lecture comme en écriture : ni ordre du jour, ni avis, ni examen, ni procès-verbal.
+#[test]
+fn conseils_famille_et_eleve_recoivent_403_sur_les_routes_du_personnel() {
+    let Some(m) = monde() else { return };
+    let id = Uuid::new_v4();
+    let autre = Uuid::new_v4();
+    let routes: Vec<(&str, String, Option<Value>)> = vec![
+        ("GET", "/conseils".into(), None),
+        ("POST", "/conseils".into(), Some(json!({"classe_id": id, "periode_id": autre, "jour": "2026-12-08", "heure": "17:00:00", "president_user_id": autre}))),
+        ("GET", format!("/conseils/{id}"), None),
+        ("POST", format!("/conseils/{id}/annuler"), Some(json!({"motif": "essai de la famille"}))),
+        ("POST", format!("/conseils/{id}/participants/recalculer"), None),
+        ("POST", format!("/conseils/{id}/preparation/ouvrir"), None),
+        ("GET", format!("/conseils/{id}/preparation"), None),
+        ("GET", format!("/conseils/{id}/avis"), None),
+        ("POST", format!("/conseils/{id}/avis"), Some(json!({"eleve_id": autre, "nature": "avis", "texte": "essai"}))),
+        ("GET", format!("/conseils/{id}/marquages"), None),
+        ("POST", format!("/conseils/{id}/seance/ouvrir"), None),
+        ("POST", format!("/conseils/{id}/seance/emargement"), Some(json!({"user_id": autre, "presence": "present"}))),
+        ("POST", format!("/conseils/{id}/seance/cloturer"), None),
+        ("GET", format!("/conseils/{id}/examens"), None),
+        ("POST", format!("/conseils/{id}/examens/en-lot"), Some(json!({"eleve_ids": [autre]}))),
+        ("GET", format!("/conseils/{id}/pv"), None),
+        ("POST", format!("/conseils/{id}/pv"), Some(json!({"texte_synthese": "essai"}))),
+        ("GET", format!("/conseils/{id}/synthese-delegues"), None),
+    ];
+    rt().block_on(async {
+        for a in [Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux] {
+            for (methode, chemin, corps) in &routes {
+                let r = m.appel(methode, chemin, Some(m.jeton(a)), corps.as_ref()).await;
+                assert_eq!(r.statut.as_u16(), 403, "{a:?} {methode} {chemin} : {}", r.texte);
+            }
+        }
+    });
+}
+
 /// V6 : les 14 routes `/eva/v6/*` (saisie, jeter, historique, remarques, série, relecture, banque de phrases, mots
 /// interdits) sont réservées au personnel : la famille et l'élève reçoivent **403**, quel que soit le corps, avant toute
 /// lecture ni écriture (ils lisent les appréciations publiées par les lectures existantes).
@@ -3685,10 +3727,14 @@ fn evaluations_v5_le_professeur_n_a_que_sa_portee_sur_les_routes() {
             "SELECT c2.id, c2.matiere_id FROM ent_cours c1
                JOIN ent_cours c2 ON c2.etablissement_id = c1.etablissement_id AND c2.classe_id = c1.classe_id
                 AND c2.matiere_id IS NOT NULL
-              WHERE c1.etablissement_id = $1 AND c1.id = $2 ORDER BY c2.id LIMIT 1",
+              WHERE c1.etablissement_id = $1 AND c1.id = $2
+                AND NOT EXISTS (SELECT 1 FROM ent_cours c3 WHERE c3.etablissement_id = c2.etablissement_id
+                                  AND c3.matiere_id = c2.matiere_id AND ent_prof_sur_cours($1, c3.id, $3, ent_aujourdhui_etab(c2.etablissement_id), false))
+              ORDER BY c2.id LIMIT 1",
         )
         .bind(o.etab)
         .bind(cours)
+        .bind(m.a.user_ids[&Prof])
         .fetch_one(&pool)
         .await
         .expect("autre cours de la classe avec une matière");

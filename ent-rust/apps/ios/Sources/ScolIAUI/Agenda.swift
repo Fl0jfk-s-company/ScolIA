@@ -257,11 +257,9 @@ struct CahierDeLEnfant: View {
         List {
             TravauxAFaireSection(modele: modele, eleveId: eleveId, peutCocher: peutCocher)
             Section("Cahier de textes") {
-                let chemin = Chemins.cahier(eleveId)
-                Chargeur(modele: modele, cle: chemin, charger: { try await modele.lecteur!.lire(chemin, [CahierTexte].self) }) { liste, _ in
-                    let aVenir = liste.filter { $0.pourLe >= jourCourant() }.sorted { $0.pourLe < $1.pourLe }
-                    if aVenir.isEmpty { Text("Rien à faire pour les prochains jours.") }
-                    ForEach(aVenir) { e in Ligne(titre: "\(e.matiereLibelle) · pour le \(dateFr(e.pourLe))", detail: "\(e.titre)\n\(e.consigne)") }
+                let chemin = Chemins.cahierEleve(eleveId, jour: jourCourant())
+                Chargeur(modele: modele, cle: chemin, charger: { try await modele.lecteur!.lire(chemin, [SeanceCahier].self) }) { liste, _ in
+                    SeancesSaisies(liste: liste)
                 }
             }
         }

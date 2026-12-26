@@ -363,12 +363,33 @@ async fn ctx() -> Option<Ctx> {
         .execute(ent.pool())
         .await
         .expect("retrait des créneaux du labo");
+    // Interrupteur « emploi du temps de référence » (RH01) : aucun choix posé au départ de chaque test.
+    sqlx::query("UPDATE ent_absp_param SET edt_reference = false, edt_reference_pose_le = NULL WHERE etablissement_id = $1")
+        .bind(cast.etablissement_id)
+        .execute(ent.pool())
+        .await
+        .expect("remise à l'état non décidé");
     Some(Ctx { ent, cast, lundi, _verrou: verrou })
 }
 
 impl Ctx {
     fn e(&self) -> Uuid {
         self.cast.etablissement_id
+    }
+
+    /// Choix posé par la direction sur l'interrupteur « emploi du temps de référence ».
+    async fn poser_edt_reference(&self, actif: bool) {
+        sqlx::query(
+            "INSERT INTO ent_absp_param (etablissement_id, edt_reference, edt_reference_pose_le, modifie_par_user_id)
+             VALUES ($1, $2, now(), $3)
+             ON CONFLICT (etablissement_id) DO UPDATE SET edt_reference = $2, edt_reference_pose_le = now()",
+        )
+        .bind(self.e())
+        .bind(actif)
+        .bind(self.cast.admin.user_id)
+        .execute(self.ent.pool())
+        .await
+        .unwrap();
     }
 
     async fn salle(&self, code: &str) {
@@ -916,6 +937,8 @@ async fn absence_remplacement_delegation_et_notifications() {
         eprintln!("skip: ENT_DATABASE_URL");
         return;
     };
+    // Ce test prouve que familles et élèves sont prévenus : l'interrupteur est allumé (RH01).
+    x.poser_edt_reference(true).await;
     let (absent, libre, occupe, indispo, autre_mat) = (
         x.cast.profs[0].user_id,
         x.cast.profs[1].user_id,
@@ -2137,4 +2160,104 @@ async fn delegations_datees_expiration_revocation_et_anti_escalade() {
         x.ent.delegation_revoquer(&d, dl3.id).await.unwrap().etat,
         "revoquee"
     );
+}
+
+/// RH01 : interrupteur éteint par la direction, ni élève ni famille n'est prévenu (les intervenants le restent) ; tant
+/// que rien n'est décidé, on continue de prévenir. Les deux moteurs d'envoi sont lus.
+#[tokio::test]
+async fn rh01_interrupteur_eteint_aucun_avis_aux_familles() {
+    let Some(x) = ctx().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let (titulaire, libre) = (x.cast.profs[0].user_id, x.cast.profs[1].user_id);
+    let d = dir(&x.cast);
+    let lundi_cr = x
+        .creneau(&x.saisie("4B", titulaire, 1, (14, 0), (15, 0), None, "toutes"))
+        .await;
+    let mardi_cr = x
+        .creneau(&x.saisie("4B", titulaire, 2, (14, 0), (15, 0), None, "toutes"))
+        .await;
+    x.creneau(&x.saisie("5A", libre, 1, (16, 0), (17, 0), None, "toutes"))
+        .await;
+    let parent = x.cast.eleves[0].parent.user_id;
+    let avant = x.notifs(parent, "edt_annulation").await.len();
+    let assignes = x.notifs(libre, "edt_remplacement_assigne").await.len();
+    let familles_avant = x.notifs(parent, "edt_remplacement").await.len();
+
+    // Éteint : annulation et remplacement ne disent rien à la famille ; le remplaçant est prévenu.
+    x.poser_edt_reference(false).await;
+    x.ent
+        .edt_organiser_remplacement(
+            &d,
+            &CmdRemplacement {
+                creneau_id: lundi_cr,
+                jour: x.jour(1),
+                remplacant_user_id: libre,
+                absence_rh_id: None,
+                nouvelle_salle: None,
+            },
+        )
+        .await
+        .unwrap();
+    x.ent
+        .edt_annuler_seance(&d, mardi_cr, x.jour(2), None)
+        .await
+        .unwrap();
+    distribuer(&x.ent, x.e()).await;
+    assert_eq!(x.notifs(parent, "edt_annulation").await.len(), avant);
+    assert_eq!(
+        x.notifs(parent, "edt_remplacement").await.len(),
+        familles_avant
+    );
+    assert_eq!(
+        x.notifs(libre, "edt_remplacement_assigne").await.len(),
+        assignes + 1
+    );
+    let mut conn = x.ent.pool().acquire().await.unwrap();
+    assert!(
+        crate::edt_reactions::destinataires(&mut conn, x.e(), "4B", None, Some(lundi_cr), x.jour(1))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // Aucun choix posé : on continue de prévenir.
+    sqlx::query(
+        "UPDATE ent_absp_param SET edt_reference_pose_le = NULL WHERE etablissement_id = $1",
+    )
+    .bind(x.e())
+    .execute(x.ent.pool())
+    .await
+    .unwrap();
+    assert!(
+        !crate::edt_reactions::destinataires(&mut conn, x.e(), "4B", None, Some(lundi_cr), x.jour(1))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    x.ent
+        .edt_annuler_seance(&d, lundi_cr, x.jour(1), None)
+        .await
+        .unwrap();
+    distribuer(&x.ent, x.e()).await;
+    assert_eq!(x.notifs(parent, "edt_annulation").await.len(), avant + 1);
+
+    // Annulation annoncée, puis interrupteur éteint : le rétablissement part quand même vers ceux qui avaient été
+    // avertis (les deux moteurs), sans quoi l'élève ne viendrait pas.
+    let retablis = x.notifs(parent, "edt_retabli").await.len();
+    x.poser_edt_reference(false).await;
+    assert!(
+        crate::edt_reactions::destinataires(&mut conn, x.e(), "4B", None, Some(lundi_cr), x.jour(1))
+            .await
+            .unwrap()
+            .contains_key(&parent)
+    );
+    assert!(x.ent.edt_lever_exception(&d, lundi_cr, x.jour(1)).await.unwrap());
+    distribuer(&x.ent, x.e()).await;
+    assert_eq!(x.notifs(parent, "edt_retabli").await.len(), retablis + 1);
+    // Une annulation que la famille n'avait pas reçue (mardi, posée interrupteur éteint) se rétablit sans message.
+    assert!(x.ent.edt_lever_exception(&d, mardi_cr, x.jour(2)).await.unwrap());
+    distribuer(&x.ent, x.e()).await;
+    assert_eq!(x.notifs(parent, "edt_retabli").await.len(), retablis + 1);
 }

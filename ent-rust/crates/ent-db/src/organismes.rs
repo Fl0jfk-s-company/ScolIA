@@ -371,7 +371,8 @@ impl PgEnt {
         if pris {
             return Err(EntDbError::ConflitDossier("cet organisme a déjà un compte payeur"));
         }
-        if !crate::facturation_comptes::rattacher_organisme_tx(&mut tx, etab, compte, organisme).await? {
+        let n = crate::facturation_comptes::rattacher_organisme(&mut tx, etab, compte, organisme).await?;
+        if n == 0 {
             return Err(DomainError::NotFound.into());
         }
         Self::journal_organisme(&mut tx, etab, acteur, role, "organisme_compte_rattache", "Compte payeur rattaché")

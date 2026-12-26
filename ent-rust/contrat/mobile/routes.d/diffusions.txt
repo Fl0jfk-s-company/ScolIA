@@ -1,0 +1,5 @@
+# Messages de l'établissement (socle 8, lot N9) : les diffusions que j'ai reçues et « lu ».
+# Composer, valider, annuler, suivre et relancer : web seulement. Fixtures dans `contrat/mobile/diffusions/`,
+# décodées par `DiffusionsTest` (Kotlin) et `DiffusionsTests` (Swift).
+GET /notifications/diffusions/recues
+POST /notifications/diffusions/{id}/lire

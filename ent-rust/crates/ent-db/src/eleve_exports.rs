@@ -196,8 +196,9 @@ impl PgEnt {
             .collect();
         let libelle = format!("Export de la liste nominative des élèves ({} lignes, export {export})", rows.len());
         self.tracer_consultation(etab, acteur, role, None, "liste_export_eleves", &libelle, false).await?;
+        let jour = self.aujourdhui_etablissement(etab).await?;
         Ok(ExportCsv {
-            nom: format!("eleves-{}.csv", domain_eleve::horloge::jour_paris()),
+            nom: format!("eleves-{jour}.csv"),
             contenu: assembler(
                 &[
                     "nom", "prenom", "classe", "statut", "numero", "regime", "date_entree", "date_sortie", "sexe",
@@ -350,8 +351,9 @@ impl PgEnt {
         let libelle = format!("Export : {quoi} ({} lignes, export {export})", rows.len());
         self.tracer_consultation(etab, acteur, role, None, "liste_export_responsables", &libelle, false).await?;
         let prefixe = if etiquettes { "etiquettes" } else { "responsables" };
+        let jour = self.aujourdhui_etablissement(etab).await?;
         Ok(ExportCsv {
-            nom: format!("{prefixe}-{}.csv", domain_eleve::horloge::jour_paris()),
+            nom: format!("{prefixe}-{jour}.csv"),
             contenu: assembler(entetes, &rows),
             lignes: rows.len() as i64,
         })

@@ -377,7 +377,9 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     d("ent_notification", &["id"]),
     d("ent_notification_envoi", &["id"]),
     d("ent_ntf_avis", &["id"]),
+    r("ent_ntf_diffusion_cible", &["id"], "personne jointe par une diffusion (socle 8, N9) : trace d'envoi datée, jamais déplacée ; reste sur la diffusion concernée"),
     r("ent_ntf_suivi_eleve", &["id"], "suivi d'un élève par un agent (socle 8, N12) : fenêtre datée de 93 jours au plus, close jamais supprimée ; reste sur la fiche concernée"),
+    r("ent_ntf_urgence_cible", &["id"], "personne jointe lors d'une alerte (socle 8, N10) : trace de crise datée, jamais déplacée ; reste sur l'alerte concernée"),
     r("ent_ori_activite_public", &["id"], "cible individuelle du public d'une activité d'orientation : jamais déplacée automatiquement, la direction revoit après une fusion"),
     r("ent_ori_admission", &["etablissement_id", "eleve_id", "annee_id"], "admission déclarée par l'élève pour l'année : jamais déplacée automatiquement, la direction revoit après une fusion"),
     r("ent_ori_aff_resultat", &["id"], "résultat d'affectation par tour (le dernier fait foi, l'historique reste) : jamais déplacé automatiquement, la direction revoit après une fusion"),
@@ -415,6 +417,8 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_postbac_liste_crous_ligne", &["id"], "ligne d'une liste CROUS (socle 51, PBA5) : figée à la signature de la direction ; reste sur la fiche concernée"),
     r("ent_pret_serie_attribution", &["id"], "attribution d'un exemplaire de série de classe à un élève (socle 45, BIB4) : historique de prêt en ajout seul, reste sur la fiche concernée"),
     r("ent_procuration", &["id"], "procuration demandée par un titulaire et validée par le secrétariat : décision datée qui reste sur la fiche pour laquelle elle a été prise"),
+    d("ent_prev_entretien", &["id"]),
+    d("ent_prev_opposition", &["id"]),
     d("ent_psy_dossier", &["id"]),
     r("ent_psy_dossier_instantane", &["id"], "version figée du dossier psychologue en ajout seul (socle 36 SO0) : preuve de ce qui a été écrit, reste sur la fiche où elle a été écrite"),
     d("ent_psy_entretien", &["id"]),
@@ -497,6 +501,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("eva_v15_destinataire", &["id"], "journal V15 en ajout seul (718) : preuve de ce qui a été destiné à chaque personne à la publication pour cette fiche ; reste sur la fiche d'origine, lisible via la fusion"),
     r("eva_v15_duplicata", &["id"], "journal V15 en ajout seul (718) : preuve de ce qui a été délivré en duplicata pour cette fiche ; reste sur la fiche d'origine, lisible via la fusion"),
     r("eva_v15_transfert", &["id"], "journal V15 en ajout seul (718) : preuve de ce qui a été transféré pour cette fiche ; reste sur la fiche d'origine, lisible via la fusion"),
+    r("orn_fiche", &["id"], "fiche de dialogue d'orientation (une par élève et par campagne), signée par la famille : jamais déplacée automatiquement, la direction revoit après une fusion"),
 ];
 
 /// Domaine métier d'une table, pour l'aperçu (libellé que le lecteur comprend, pas le nom
@@ -504,6 +509,8 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
 /// l'acteur a le droit de savoir (voir [`domaine_protege`]).
 pub fn domaine_fusion(table: &str) -> &'static str {
     const REGLES: &[(&str, &str)] = &[
+        ("ent_dossier_proposition", "Démarches à faire"),
+        ("ent_eleve_assurance", "Scolarité"),
         ("ent_psy_", "Suivi et santé (protégé)"),
         ("ent_ip_", "Suivi et santé (protégé)"),
         ("ent_sui_", "Suivi et santé (protégé)"),
@@ -546,6 +553,7 @@ pub fn domaine_fusion(table: &str) -> &'static str {
         ("ent_rep_", "Scolarité"),
         ("ent_spe_", "Scolarité"),
         ("ent_ori_", "Évaluations"),
+        ("orn_", "Évaluations"),
         ("ent_conseil", "Évaluations"),
         ("ent_exa_", "Évaluations"),
         ("ent_travail", "Travail à faire"),
@@ -554,6 +562,7 @@ pub fn domaine_fusion(table: &str) -> &'static str {
         ("ent_dis_", "Discipline"),
         ("ent_carnet", "Carnet de liaison"),
         ("ent_vs_", "Vie scolaire"),
+        ("ent_prev_", "Vie scolaire"),
         ("ent_fac_", "Finances et restauration"),
         ("ent_fin_", "Finances et restauration"),
         ("ent_eleve_bourse", "Finances et restauration"),
@@ -570,7 +579,9 @@ pub fn domaine_fusion(table: &str) -> &'static str {
         ("ent_msg", "Messages et notifications"),
         ("ent_notification", "Messages et notifications"),
         ("ent_ntf_avis", "Messages et notifications"),
+        ("ent_ntf_diffusion", "Messages et notifications"),
         ("ent_ntf_suivi", "Messages et notifications"),
+        ("ent_ntf_urgence", "Messages et notifications"),
         ("ent_mail", "Messages et notifications"),
         ("ent_push", "Messages et notifications"),
         ("ent_pub_", "Messages et notifications"),

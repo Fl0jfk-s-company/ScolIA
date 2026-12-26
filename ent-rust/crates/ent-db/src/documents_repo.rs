@@ -692,7 +692,6 @@ impl PgEnt {
     ) -> Result<DocumentEmis, EntDbError> {
         let n = nature(&d.nature_code)
             .ok_or_else(|| refus(RefusMetier::Invalide, "nature de document inconnue"))?;
-        let titre = texte(&d.titre, 1, 200)?;
         let eleve_id = match d.sujet {
             SujetDoc::Eleve(e) => Some(e),
             _ => None,
@@ -703,6 +702,24 @@ impl PgEnt {
                 return Err(interdit());
             }
         }
+        self.emettre_document_verifie(a, d, moteur).await
+    }
+
+    /// Émission dont le **droit a déjà été vérifié** par l'appelant (agent, ou famille en libre-service). Les autres
+    /// contrôles (nature active, sujet, destinataires) restent faits ici.
+    pub(crate) async fn emettre_document_verifie(
+        &self,
+        a: &Acteur<'_>,
+        d: DemandeEmission,
+        moteur: &Moteur<'_>,
+    ) -> Result<DocumentEmis, EntDbError> {
+        let n = nature(&d.nature_code)
+            .ok_or_else(|| refus(RefusMetier::Invalide, "nature de document inconnue"))?;
+        let titre = texte(&d.titre, 1, 200)?;
+        let eleve_id = match d.sujet {
+            SujetDoc::Eleve(e) => Some(e),
+            _ => None,
+        };
         if n.destinataires == Destinataires::TitulairesEtEleve && d.destinataires.is_empty() {
             return Err(refus(
                 RefusMetier::Conflit,

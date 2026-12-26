@@ -9,7 +9,10 @@
 //! règle : le serveur fixe le jour du passage (Paris), le délai d'une saisie après coup (réservée à la
 //! gestion) et le masquage. Le badge n'est jamais conservé ni affiché. Logique pure : `modele.rs`.
 
+pub mod menus;
 pub mod modele;
+
+pub use menus::{PageMenusCuisine, PageMenusFamille};
 
 use chrono::NaiveDate;
 use ent_web_api::restauration::{

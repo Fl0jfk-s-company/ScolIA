@@ -9,6 +9,7 @@
 
 mod actions;
 mod appel_famille;
+mod interdictions;
 pub mod modele;
 mod responsables_interdits;
 
@@ -139,6 +140,7 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
     let sections = sections_accessibles(&fiche, famille);
     let alertes = fiche.alertes.clone();
     let interdictions = fiche.interdictions.clone();
+    let liste_interdictions = fiche.responsables.clone();
     let moteur = use_droits_moteur();
     let protections = fiche.protections.clone();
     let contacts = fiche.contacts.clone();
@@ -191,28 +193,7 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
             </Alerte>
         })}
 
-        {(!interdictions.is_empty()).then(|| view! {
-            <Alerte niveau=Niveau::Erreur titre="Interdictions en cours">
-                <ul>{interdictions.into_iter().map(|i| {
-                    let periode = match i.au {
-                        Some(au) => format!("du {} au {}", i.du, au),
-                        None => format!("depuis le {}", i.du),
-                    };
-                    let nature = if i.bloquante { "" } else { " (signalement à vérifier, non bloquant)" };
-                    view! {
-                        <li>
-                            <strong>{i.personne_libelle}</strong>
-                            {format!(" — {} {periode}{nature} : ", i.objet.join(", "))}
-                            {i.consigne}
-                        </li>
-                    }
-                }).collect_view()}</ul>
-                <p>"Un responsable visé par une interdiction ne lit rien dans son espace, sauf ce que la direction lui rouvre dans le tableau des responsables."</p>
-                <Show when=move || moteur.with(|d| d.a("remise.interdire"))>
-                    <a href=navigation::RESPONSABLES_INTERDITS>"Règle générale pour tous les parents visés"</a>
-                </Show>
-            </Alerte>
-        })}
+        <interdictions::Interdictions eleve_id=eleve_id liste=interdictions responsables=liste_interdictions recharger=recharger/>
 
         <section class="classe-section" aria-labelledby="fiche-identite">
             <h2 id="fiche-identite">"Identité"</h2>
