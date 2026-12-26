@@ -30,7 +30,8 @@ struct Cg {
     fin_compte: Uuid,
 }
 
-async fn vider(ent: &PgEnt) {
+/// Base de test partagée : on ne vide que la comptabilité de l'établissement du test.
+async fn vider(ent: &PgEnt, etab: Uuid) {
     let mut c = ent.pool_verif().acquire().await.unwrap();
     sqlx::query("SET session_replication_role = replica").execute(&mut *c).await.unwrap();
     for t in [
@@ -43,7 +44,7 @@ async fn vider(ent: &PgEnt) {
         "ent_cg_ecriture_ligne", "ent_cg_ecriture", "ent_cg_schema_ligne", "ent_cg_schema", "ent_cg_tiers", "ent_cg_compteur",
         "ent_cg_journal", "ent_cg_compte", "ent_cg_periode", "ent_cg_exercice", "ent_cg_geste", "ent_cg_entite",
     ] {
-        sqlx::query(&format!("DELETE FROM {t}")).execute(&mut *c).await.unwrap();
+        sqlx::query(&format!("DELETE FROM {t} WHERE etablissement_id = $1")).bind(etab).execute(&mut *c).await.unwrap();
     }
     sqlx::query("SET session_replication_role = DEFAULT").execute(&mut *c).await.unwrap();
 }
@@ -76,7 +77,7 @@ async fn fin_compte(ent: &PgEnt, cast: &crate::seed::LaboCast) -> Uuid {
 
 /// Entité, exercice 2026-09-01 → 2027-08-31 ; le secrétariat paramètre, saisit et valide ; la comptabilité valide et lit.
 async fn cadre_cg(ent: &PgEnt, cast: &crate::seed::LaboCast) -> Cg {
-    vider(ent).await;
+    vider(ent, cast.etablissement_id).await;
     let etab = cast.etablissement_id;
     let (sec, compta) = (cast.administratif.user_id, cast.compta.user_id);
     donner(ent, etab, sec, &["comptabilite.parametrer", "comptabilite.saisir", "comptabilite.valider"]).await;
@@ -143,7 +144,7 @@ async fn sql_echoue(ent: &PgEnt, sql: &str) -> String {
 #[tokio::test]
 async fn parametrage_droits_exercices_plan_tiers() {
     let Some((ent, cast)) = labo().await else { return };
-    vider(&ent).await;
+    vider(&ent, cast.etablissement_id).await;
     let etab = cast.etablissement_id;
     let (sec, compta) = (cast.administratif.user_id, cast.compta.user_id);
     let corps = CreerEntiteBody { raison_sociale: "OGEC".into(), siren: None, regime: None, seuil_double_validation_centimes: None };
@@ -485,7 +486,7 @@ async fn integrite_detecte_les_alterations() {
     let a = |code: &str, n: i64| r.anomalies.iter().any(|x| x.code == code && x.numero == Some(n));
     assert!(a("desequilibre", 1) && a("empreinte_invalide", 1), "{:?}", r.anomalies);
     assert!(a("trou_numerotation", 9) && a("empreinte_invalide", 9), "{:?}", r.anomalies);
-    let gestes: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_cg_geste WHERE action = 'integrite_controlee'").fetch_one(ent.pool_verif()).await.unwrap();
+    let gestes: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_cg_geste WHERE action = 'integrite_controlee' AND etablissement_id = $1").bind(c.etab).fetch_one(ent.pool_verif()).await.unwrap();
     assert_eq!(gestes, 2);
 }
 
@@ -1790,7 +1791,8 @@ async fn tresorerie_releves_rapprochement_et_etat_signe() {
             .len(),
         1
     );
-    let gestes: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_cg_geste WHERE action IN ('releve_importe', 'rapprochement_auto', 'rapprochement_manuel', 'rapprochement_defait', 'etat_rapprochement_signe', 'compte_bancaire_cree')")
+    let gestes: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_cg_geste WHERE action IN ('releve_importe', 'rapprochement_auto', 'rapprochement_manuel', 'rapprochement_defait', 'etat_rapprochement_signe', 'compte_bancaire_cree') AND etablissement_id = $1")
+        .bind(c.etab)
         .fetch_one(ent.pool_verif())
         .await
         .unwrap();

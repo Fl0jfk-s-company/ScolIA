@@ -369,6 +369,8 @@ async fn d4_responsabilisation_conditions_heures_attestation() {
         fin: aujourdhui + Duration::days(30),
     };
     assert!(refuse(ent.discipline_prevoir_responsabilisation_for_actor(etab, cpe.0, cpe.1, s, prevoir(12)).await), "au plus les heures décidées");
+    let referent_parent = PrevoirResponsabilisation { referent_user_id: Some(cast.parent_lea.user_id), ..prevoir(10) };
+    assert!(refuse(ent.discipline_prevoir_responsabilisation_for_actor(etab, cpe.0, cpe.1, s, referent_parent).await), "référent hors personnel");
     assert!(interdit(ent.discipline_prevoir_responsabilisation_for_actor(etab, cast.prof.user_id, "prof", s, prevoir(10)).await));
     let r = ent.discipline_prevoir_responsabilisation_for_actor(etab, cpe.0, cpe.1, s, prevoir(10)).await.expect("prévue");
     assert!(r.accord_requis);
@@ -649,9 +651,14 @@ async fn d4_suspension_liste_du_jour_et_remise() {
         .expect("suspension de l'élève");
     let etats = ent.discipline_etats_attendus_for_actor(etab, dir.0, dir.1, aujourdhui).await.unwrap();
     assert!(etats.iter().any(|e| e.eleve_id == lea && e.etat == EtatAttendu::AccesSuspendu && e.acces_interdit));
+    let en_cours = ent.discipline_suspensions_en_cours_for_actor(etab, dir.0, dir.1).await.expect("lecture");
+    assert!(en_cours.iter().any(|s| s.id == su.id));
+    assert!(interdit(ent.discipline_suspensions_en_cours_for_actor(etab, cast.cpe.user_id, "cpe").await));
     ent.discipline_suspension_geste_for_actor(etab, dir.0, dir.1, su.id, Some(aujourdhui), false).await.expect("saisine du DASEN");
     let levee = ent.discipline_suspension_geste_for_actor(etab, dir.0, dir.1, su.id, None, true).await.expect("levée");
     assert!(levee.levee_le.is_some());
+    let en_cours = ent.discipline_suspensions_en_cours_for_actor(etab, dir.0, dir.1).await.expect("lecture");
+    assert!(en_cours.iter().all(|s| s.id != su.id), "une suspension levée sort de la liste");
     let etats = ent.discipline_etats_attendus_for_actor(etab, dir.0, dir.1, aujourdhui).await.unwrap();
     assert!(etats.iter().all(|e| !(e.eleve_id == lea && e.etat == EtatAttendu::AccesSuspendu)));
 }

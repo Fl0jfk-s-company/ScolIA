@@ -12,6 +12,7 @@
 //! Hors de ce lot : tâches et notifications aux responsables (socle 8), titres de séjour (RH2c), signalements DSN (RH17c),
 //! entretiens réalisés (RH8). [NV] Les durées sont celles de `ent-rh-echeances`, à faire valider par le juriste (Q-RH5).
 
+use crate::tenant_tx::{etablissements_systeme, ContexteSysteme};
 use crate::internat_nuit::{conflit, db, refus};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
@@ -168,6 +169,17 @@ impl PgEnt {
     ) -> Result<RecalculEcheancesDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::RhDossierGerer)
             .await?;
+        self.rh_recalculer_echeances_interne(etab, salarie, jour, maintenant).await
+    }
+
+    /// Le calcul lui-même, sans contrôle de droit : appelé par la commande ci-dessus et par le passage de nuit.
+    async fn rh_recalculer_echeances_interne(
+        &self,
+        etab: Uuid,
+        salarie: Option<Uuid>,
+        jour: NaiveDate,
+        maintenant: DateTime<Utc>,
+    ) -> Result<RecalculEcheancesDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Deux recalculs simultanés se suivent (sinon deux insertions du même fait).
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 6))")
@@ -305,6 +317,35 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         Ok(r)
+    }
+
+    /// Passage de nuit : les avenants arrivés à date s'appliquent, les fins annoncées se constatent, puis les
+    /// échéances sont recalculées. Idempotent. L'auteur enregistré est le système (identifiant nul). Une
+    /// échéance marquée « faite » ne revient pas ; rien n'est décidé ni envoyé.
+    pub async fn rh_passage_nocturne(&self, maintenant: DateTime<Utc>) -> Result<u32, EntDbError> {
+        let mut traites = 0;
+        for etab in etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("paie_rh_echeances"))
+            .await
+            .map_err(db)?
+        {
+            let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, $2)")
+                .bind(etab)
+                .bind(maintenant)
+                .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await.map_err(db)?)
+                .await
+                .map_err(db)?;
+            let r: Result<(), EntDbError> = async {
+                self.rh_actualiser_contrats_interne(etab, Uuid::nil(), jour, maintenant).await?;
+                self.rh_recalculer_echeances_interne(etab, None, jour, maintenant).await?;
+                Ok(())
+            }
+            .await;
+            match r {
+                Ok(()) => traites += 1,
+                Err(e) => tracing::warn!(etablissement = %etab, "échéances du personnel : {e}"),
+            }
+        }
+        Ok(traites)
     }
 
     /// Tableau des échéances ouvertes (`rh.echeances.lire`) : dépassées d'abord, puis par date ; ne garde que ce qui est

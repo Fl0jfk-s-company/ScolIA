@@ -28,6 +28,30 @@ public struct PreferencesNotif: Codable, Equatable, Sendable {
     }
 }
 
+/// Un des quatre sujets (`absences`, `travail`, `argent`, `vie`) ; `personnalise == false` : il suit le réglage général.
+public struct LigneNotif: Codable, Equatable, Identifiable, Sendable {
+    public var ligne: String
+    public var personnalise: Bool
+    public var email: Bool
+    public var sms: Bool
+    public var push: Bool
+    public var quotidien: Bool
+    public var id: String { ligne }
+    public init(ligne: String, personnalise: Bool = false, email: Bool = true, sms: Bool = false, push: Bool = true, quotidien: Bool = false) {
+        self.ligne = ligne; self.personnalise = personnalise; self.email = email; self.sms = sms; self.push = push; self.quotidien = quotidien
+    }
+}
+
+/// `GET|PUT /notifications/reglages-fins`.
+public struct ReglagesFinsNotif: Codable, Equatable, Sendable {
+    public var calmeWeDebut: Int?
+    public var calmeWeFin: Int?
+    public var lignes: [LigneNotif]
+    public init(calmeWeDebut: Int? = nil, calmeWeFin: Int? = nil, lignes: [LigneNotif] = []) {
+        self.calmeWeDebut = calmeWeDebut; self.calmeWeFin = calmeWeFin; self.lignes = lignes
+    }
+}
+
 /// `GET /notifications/envois` : un envoi récent à moi-même.
 public struct EnvoiNotif: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
@@ -101,6 +125,18 @@ public enum Notifications {
                          calmeFin: fin.trimmingCharacters(in: .whitespaces).isEmpty ? nil : minutes(fin))
     }
 
+    public static func libelleSujet(_ code: String) -> String {
+        switch code {
+        case "absences": return "Absences et retards"
+        case "travail": return "Notes et travail"
+        case "argent": return "Argent et documents"
+        default: return "Vie de l'établissement"
+        }
+    }
+
+    /// Un sujet personnalisé garde au moins un canal.
+    public static func sujetSansCanal(_ r: ReglagesFinsNotif) -> Bool { r.lignes.contains { $0.personnalise && !$0.email && !$0.sms && !$0.push } }
+
     public static func libelleCanal(_ c: String) -> String {
         switch c {
         case "email": return "E-mail"
@@ -138,6 +174,12 @@ public extension ApiClient {
     /// Remplace les réglages ; `cle` : même clé pour le même réglage tant que l'issue est incertaine.
     func definirPreferencesNotif(_ p: PreferencesNotif, cle: String? = nil) async throws -> PreferencesNotif {
         try decoder(try await envoyer("PUT", "/notifications/preferences", corps: try Self.encodeur.encode(p), cle: cle))
+    }
+
+    func mesReglagesFinsNotif() async throws -> ReglagesFinsNotif { try await get("/notifications/reglages-fins") }
+
+    func definirReglagesFinsNotif(_ r: ReglagesFinsNotif, cle: String? = nil) async throws -> ReglagesFinsNotif {
+        try decoder(try await envoyer("PUT", "/notifications/reglages-fins", corps: try Self.encodeur.encode(r), cle: cle))
     }
 
     func mesEnvoisNotif() async throws -> [EnvoiNotif] { try await get("/notifications/envois") }

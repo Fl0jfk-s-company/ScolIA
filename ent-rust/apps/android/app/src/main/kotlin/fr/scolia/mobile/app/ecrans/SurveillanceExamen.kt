@@ -41,8 +41,10 @@ import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.MODULE_SURVEILLANCE_EXAMEN
 import fr.scolia.mobile.core.MaSurveillance
 import fr.scolia.mobile.core.SurveillanceExamens
+import fr.scolia.mobile.core.accuserErratum
 import fr.scolia.mobile.core.appelSalleExamen
 import fr.scolia.mobile.core.emargerCandidat
+import fr.scolia.mobile.core.erratasExamen
 import fr.scolia.mobile.core.mesSurveillancesExamen
 import fr.scolia.mobile.core.signalerIncidentExamen
 import fr.scolia.mobile.core.sortieCandidat
@@ -63,14 +65,18 @@ fun EcranSurveillanceExamen(modele: AppModele) {
         val choisie = salle
         if (choisie == null) {
             Chargeur("surveillances", modele::sessionPerdue, {
-                Lecture(SurveillanceExamens.ordonner(client.mesSurveillancesExamen()), false, System.currentTimeMillis())
-            }) { l, _ ->
+                // Les errata sont lus avec la liste : un erratum non lu se voit avant d'ouvrir la salle. Leur échec ne bloque pas la liste.
+                val errata = runCatching { client.erratasExamen() }.getOrDefault(emptyList())
+                Lecture(SurveillanceExamens.ordonner(client.mesSurveillancesExamen()) to errata, false, System.currentTimeMillis())
+            }) { (l, errata), _ ->
                 if (l.isEmpty()) Text("Aucune surveillance à venir.", Modifier.testTag("exa-aucune"))
                 l.forEach { s ->
                     Card(Modifier.fillMaxWidth().testTag("exa-surv-${s.id}")) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(SurveillanceExamens.titre(s), style = MaterialTheme.typography.titleMedium)
                             Text(SurveillanceExamens.detail(s), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val nonLus = SurveillanceExamens.nbNonLus(errata, s.epreuveId)
+                            if (nonLus > 0) Text(SurveillanceExamens.libelleNonLus(nonLus), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("exa-errata-badge-${s.id}"))
                             Button(onClick = { salle = s }, Modifier.heightIn(min = 48.dp).testTag("exa-ouvrir-${s.id}")) { Text("Ouvrir la salle") }
                         }
                     }
@@ -118,6 +124,28 @@ private fun SalleExamen(modele: AppModele, s: MaSurveillance) {
         }
     }
     MessageErreur(erreur)
+
+    Chargeur("errata-${s.epreuveId}-$version", modele::sessionPerdue, {
+        Lecture(SurveillanceExamens.erratasEpreuve(client.erratasExamen(), s.epreuveId), false, System.currentTimeMillis())
+    }) { errata, _ ->
+        if (errata.isNotEmpty()) {
+            Titre("Errata du sujet")
+            errata.forEach { e ->
+                Card(Modifier.fillMaxWidth().testTag("exa-erratum-${e.id}")) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(SurveillanceExamens.titreErratum(e), style = MaterialTheme.typography.titleMedium)
+                        Text(e.texte)
+                        Text(SurveillanceExamens.dateHeure(e.publieLe), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (e.lu) Text("Lu", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("exa-erratum-lu-${e.id}"))
+                        else Button(
+                            onClick = { agir("Erratum n° ${e.numero} : lecture enregistrée.") { modele.cles.executer(SurveillanceExamens.intentionErratumLu(e.id)) { k -> client.accuserErratum(e.id, k) } } },
+                            Modifier.heightIn(min = 48.dp).testTag("exa-erratum-lire-${e.id}"),
+                        ) { Text("J'ai lu, à annoncer en salle") }
+                    }
+                }
+            }
+        }
+    }
 
     Titre("Appel")
     Chargeur("appel-${s.salleEpreuveId}-$version", modele::sessionPerdue, {

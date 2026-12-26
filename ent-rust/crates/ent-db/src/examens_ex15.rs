@@ -63,6 +63,21 @@ pub struct ListeImprimable {
     pub non_listes: usize,
 }
 
+/// Tableau des réponses d'une cérémonie (EXA-448, la vue du secrétariat sur mobile) : des **nombres** seulement.
+/// Aucune identité : un élève opposé n'est jamais désigné (R-EX29), et le motif d'une absence de la liste n'est pas rendu.
+#[derive(Debug, Clone, Serialize)]
+pub struct ReponsesCeremonie {
+    pub ceremonie_id: Uuid,
+    pub etat: String,
+    pub invites: i64,
+    pub confirmees: i64,
+    pub declinees: i64,
+    pub attendues: i64,
+    /// Invités mineurs, non déclinés, dont aucun titulaire n'a encore donné l'accord de figurer sur la liste.
+    pub accords_manquants: i64,
+    pub oppositions: i64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct MonInvitation {
     pub ceremonie_id: Uuid,
@@ -275,6 +290,38 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         Ok(ListeImprimable { ceremonie_id: id, titre, a_lieu_le, lignes, non_listes })
+    }
+
+    /// EXA-448 : le tableau des réponses (gestion), en nombres. Reprend la règle de la liste imprimable pour les accords manquants.
+    pub async fn examens_ceremonie_reponses_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<ReponsesCeremonie, EntDbError> {
+        self.exa_gestion(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let etat: Option<String> = sqlx::query_scalar("SELECT etat FROM ent_exa_ceremonie WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?;
+        let etat = etat.ok_or_else(introuvable)?;
+        let inv: Vec<(Uuid, String, bool, bool)> = sqlx::query_as(
+            "SELECT i.eleve_id, i.presence, i.accord_responsable,
+                    EXISTS (SELECT 1 FROM ent_exa_ceremonie_opposition o WHERE o.etablissement_id = i.etablissement_id AND o.ceremonie_id = i.ceremonie_id
+                               AND o.eleve_id = i.eleve_id AND o.levee_le IS NULL)
+               FROM ent_exa_ceremonie_invite i WHERE i.etablissement_id = $1 AND i.ceremonie_id = $2 ORDER BY i.eleve_id LIMIT 2000")
+            .bind(etab).bind(id).fetch_all(&mut *tx).await.map_err(db)?;
+        let jour = aujourdhui(&mut tx, etab).await?;
+        let mut r = ReponsesCeremonie { ceremonie_id: id, etat, invites: inv.len() as i64, confirmees: 0, declinees: 0, attendues: 0, accords_manquants: 0, oppositions: 0 };
+        for (eleve_id, presence, accord, oppose) in inv {
+            match presence.as_str() {
+                "confirmee" => r.confirmees += 1,
+                "declinee" => r.declinees += 1,
+                _ => r.attendues += 1,
+            }
+            if oppose {
+                r.oppositions += 1;
+            }
+            if presence != "declinee" && !accord && !majeur_ou_emancipe_tx(&mut tx, etab, eleve_id, jour).await? {
+                r.accords_manquants += 1;
+            }
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(r)
     }
 
     /// EXA-447 : les invitations d'un élève, pour lui ou ses titulaires.

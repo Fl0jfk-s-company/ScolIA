@@ -19,6 +19,7 @@ ent-auth = { path = "../ent-auth" }
 ent-echanges = { path = "../ent-echanges" }
 ent-events = { path = "../ent-events" }
 # Brique discipline (socle 13, D-026) : vocabulaire, règles et projections pures.
+ent-courriers = { path = "../ent-courriers" }
 ent-discipline = { path = "../ent-discipline" }
 ent-visio = { path = "../ent-visio" }
 ent-ia = { path = "../ent-ia" }
@@ -54,6 +55,7 @@ tracing = "0.1"
 sha2 = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 url = "2"
+unicode-normalization = "0.1"
 uuid = { workspace = true }
 
 [dev-dependencies]

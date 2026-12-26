@@ -250,6 +250,23 @@ pub mod types {
     pub const FAC_AVOIR_EMIS: &str = "fac.avoir_emis";
     pub const FAC_SEPA_PRENOTIFICATION: &str = "fac.sepa_prenotification";
     pub const FAC_REGLEMENT: &str = "fac.reglement";
+    /// Socle 25, lot P1a : caisses (agrégat `Bank`, identifiant = caisse ; aucun montant dans la charge).
+    pub const PAIEMENTS_CAISSE_OUVERTE: &str = "paiements.caisse_ouverte";
+    pub const PAIEMENTS_CAISSE_CLOSE: &str = "paiements.caisse_close";
+    pub const PAIEMENTS_MOUVEMENT_CAISSE: &str = "paiements.mouvement_caisse";
+    /// Socle 25, lot P1b : enveloppes de l'accueil (agrégat `Bank`, identifiant = enveloppe ; aucun montant).
+    /// Socle 25, lot P1c : remise de chèques (agrégat `Bank`, identifiant = remise ; aucun montant).
+    pub const PAIEMENTS_REMISE_CHEQUES: &str = "paiements.remise_cheques";
+    /// Socle 25, lot P1d : annulation d'un règlement (agrégat `Bank`, identifiant = règlement ; aucun montant).
+    pub const PAIEMENTS_REGLEMENT_ANNULE: &str = "paiements.reglement_annule";
+    /// Socle 25, lot P9 : porte-monnaie de cantine (agrégat `Bank`, identifiant = porte-monnaie ; aucun montant).
+    pub const PAIEMENTS_PORTE_MONNAIE_RECHARGE: &str = "paiements.porte_monnaie_recharge";
+    pub const PAIEMENTS_PORTE_MONNAIE_DEBIT: &str = "paiements.porte_monnaie_debit";
+    pub const PAIEMENTS_PORTE_MONNAIE_SOLDE_BAS: &str = "paiements.porte_monnaie_solde_bas";
+    /// Socle 25, lot P10 : attestation délivrée (agrégat `Bank`, identifiant = attestation ; aucun montant).
+    pub const PAIEMENTS_ATTESTATION_DELIVREE: &str = "paiements.attestation_delivree";
+    pub const PAIEMENTS_ENVELOPPE_RECUE: &str = "paiements.enveloppe_recue";
+    pub const PAIEMENTS_ENVELOPPE_RECEPTIONNEE: &str = "paiements.enveloppe_receptionnee";
     pub const FAC_RELANCE_PROPOSEE: &str = "fac.relance_proposee";
     pub const FAC_RELANCE_ANNULEE: &str = "fac.relance_annulee";
     pub const FAC_EXPORT_COMPTABLE: &str = "fac.export_comptable";
@@ -470,6 +487,15 @@ pub mod types {
     pub const ACCUEIL_ALERTE_DECLENCHEE: &str = "accueil.alerte_declenchee";
     /// Alerte de mise en sûreté levée (AC4).
     pub const ACCUEIL_ALERTE_LEVEE: &str = "accueil.alerte_levee";
+    // Socle 4, lot A8 : fiche de rentrée. Identifiants et compteurs ; jamais de nom, de coordonnée ni de remarque.
+    /// Campagne de fiche de rentrée ouverte (année, nombre de fiches).
+    pub const FICHE_RENTREE_OUVERTE: &str = "fiche_rentree.ouverte";
+    /// Campagne de fiche de rentrée close.
+    pub const FICHE_RENTREE_CLOSE: &str = "fiche_rentree.close";
+    /// Fiche envoyée par un titulaire (fiche, campagne, nombre de sections modifiées).
+    pub const FICHE_RENTREE_ENVOYEE: &str = "fiche_rentree.envoyee";
+    /// Fiche traitée par le secrétariat.
+    pub const FICHE_RENTREE_TRAITEE: &str = "fiche_rentree.traitee";
     // Socle 41, palier I8 : rentrée et installation. Identifiants, codes, dates et compteurs ; jamais de nom.
     /// Campagne d'installation configurée (année, nombre de jours et de créneaux, capacité, fenêtre).
     pub const INTERNAT_INSTALLATION_CONFIGUREE: &str = "internat.installation_configuree";
@@ -853,6 +879,8 @@ pub enum AggregateKind {
     /// désormais punitions et procédures de la génération S2-4 (DV-20 : elles ne réutilisent plus `Sanction`).
     /// Charge utile : identifiants et codes seulement (E14).
     Discipline,
+    /// Instances et vie démocratique du socle 46 (lot DEM0) : instances, mandats. Charge utile : identifiants seulement.
+    Instance,
     /// Brique examens du socle 38 (lot EX1) : calendrier, règles, sessions. Charge utile : identifiants et codes seulement.
     Examen,
     /// Brique orientation du socle 37 (lot OR1) : calendrier, référentiels. Charge utile : identifiants et codes seulement.

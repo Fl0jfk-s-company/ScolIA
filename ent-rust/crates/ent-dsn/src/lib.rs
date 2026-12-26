@@ -11,6 +11,7 @@
 //! Signalements d'événements (arrêt, reprise, fin de contrat) : module `signalement` (RH18a). Hors de ce lot : retours et CRM (RH18b), persistance et droits (migration 2997), adaptateur depuis les bulletins
 //! validés (RH17b), dépôt machine à machine.
 
+pub mod adaptateur;
 pub mod controle;
 pub mod date;
 pub mod dictionnaire;

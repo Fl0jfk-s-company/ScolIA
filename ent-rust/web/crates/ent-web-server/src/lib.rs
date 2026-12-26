@@ -56,6 +56,13 @@ pub fn options_leptos() -> LeptosOptions {
 #[derive(Clone)]
 struct NonceCsp(Nonce);
 
+fn script(corps: &'static str) -> ([(header::HeaderName, &'static str); 1], &'static str) {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        corps,
+    )
+}
+
 /// Politique de sécurité du contenu des pages `/web` et de `/pkg`, pour un nonce donné.
 ///
 /// Scripts : uniquement `'self'` (paquet WebAssembly/JS) et les scripts d'amorçage de
@@ -143,6 +150,15 @@ pub fn routeur_web(options: LeptosOptions) -> Router {
                 .precompressed_br()
                 .precompressed_gzip(),
         )
+        // Notifications du navigateur : script d'activation et service worker (portée `/web/`).
+        .route(
+            "/web/push.js",
+            axum::routing::get(|| async { script(include_str!("../static/push.js")) }),
+        )
+        .route(
+            "/web/push-sw.js",
+            axum::routing::get(|| async { script(include_str!("../static/push-sw.js")) }),
+        )
         // Polices auto-hébergées et images de marque (copiées depuis `assets/` par cargo-leptos).
         // Fichiers non empreints : cache d'une semaine (les polices et logos changent rarement).
         .nest_service(
@@ -185,40 +201,21 @@ pub async fn routeur_complet() -> Result<(Router, SocketAddr), String> {
     routeur_complet_avec(false).await
 }
 
-/// Comme [`routeur_complet`], et démarre les tâches de fond que `ent-api` lance dans son propre
-/// `main` : distribution de l'outbox (réactions entre domaines : invitations des responsables,
-/// affectations…) et expédition des envois d'inscription. Sans elles, valider une inscription
-/// n'envoie aucune invitation (constat de la démo P1). Désactivables comme dans `ent-api`
-/// (`ENT_OUTBOX_DISTRIBUTEUR=0`). Réservé au binaire ; les tests utilisent `routeur_complet`.
+/// Comme [`routeur_complet`], et démarre toutes les tâches de fond d'`ent-api` (`ent_api::taches`) : outbox, envois,
+/// rappels, publications programmées, rapprochement de la liste « À faire », purges. Sans elles, valider une inscription
+/// n'envoie aucune invitation et « À faire » reste vide (constats de la démo). Réservé au binaire ; les tests utilisent
+/// `routeur_complet`.
 pub async fn routeur_complet_avec_taches() -> Result<(Router, SocketAddr), String> {
     routeur_complet_avec(true).await
 }
 
 async fn routeur_complet_avec(taches: bool) -> Result<(Router, SocketAddr), String> {
     let (state, _bind_api) = ent_api::boot_from_env().await?;
-    let distributeur_actif = !matches!(
-        std::env::var("ENT_OUTBOX_DISTRIBUTEUR")
-            .unwrap_or_default()
-            .trim()
-            .to_ascii_lowercase()
-            .as_str(),
-        "0" | "false" | "non" | "off"
-    );
-    if taches && distributeur_actif {
-        let d = std::sync::Arc::new(
-            state
-                .ent
-                .distributeur(ent_db::outbox::ConfigDistribution::default()),
-        );
-        std::mem::drop(d.clone().lancer());
-        let ent = state.ent.clone();
+    if taches {
+        // Les mêmes tâches de fond qu'`ent-api` (mêmes variables de désactivation).
+        let state = state.clone();
         tokio::spawn(async move {
-            loop {
-                if let Err(e) = ent.expedier_envois_inscriptions(50).await {
-                    eprintln!("expédition des envois d'inscription : {e}");
-                }
-                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-            }
+            ent_api::taches::pendant(&state, std::future::pending::<()>()).await
         });
     }
     let options = options_leptos();

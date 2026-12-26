@@ -1,0 +1,22 @@
+/* Socle 39, lot ST1 (a) : stages (`modules/stages`). */
+
+.stg-titre-section { margin-block: var(--esp-5) var(--esp-3); }
+.stg-ligne { display: flex; flex-wrap: wrap; gap: var(--esp-3); align-items: flex-end; }
+.stg-ligne > * { flex: 1 1 12rem; min-width: 0; }
+.stg-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--esp-3); }
+.stg-carte {
+    padding: var(--esp-4);
+    border: 1px solid var(--c-ligne);
+    border-radius: var(--rayon);
+}
+.stg-actions { display: flex; flex-wrap: wrap; gap: var(--esp-3); margin-block: var(--esp-3); }
+.stg-groupe {
+    margin-block: var(--esp-4);
+    padding: var(--esp-4);
+    border: 1px solid var(--c-ligne);
+    border-radius: var(--rayon);
+    display: grid;
+    gap: var(--esp-3);
+}
+.stg-classes { border: 0; padding: 0; margin-block: var(--esp-3); }
+.stg-lien { max-width: 40rem; margin-inline: auto; padding: var(--esp-4); display: grid; gap: var(--esp-3); }

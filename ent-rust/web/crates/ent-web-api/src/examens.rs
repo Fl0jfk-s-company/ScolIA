@@ -5,12 +5,12 @@
 use ent_types::examens::{
     AjoutesDto, CandidatExamenDto, CertificationDto, CiblePublicDto, ControleDto, ConvocationDto,
     CreeDto, DateExamenDto, DemandePropositionDto, DeplacerPlaceDto, DuplicationSessionDto,
-    EpreuveExamenDto, MaSurveillanceDto, MajReglesDto, MesureRefDto, ModifEpreuveDto,
-    ModifSalleDto, MotifDto, NombreCandidatsDto, NouvelleCertificationDto, NouvelleDateDto,
-    NouvelleEpreuveDto, NouvelleIndisponibiliteDto, NouvelleMesureRefDto, NouvelleSalleDto,
-    NouvelleSessionDto, NouvelleSurveillanceDto, PlaceExamenDto, PlanDto, PropositionDto,
-    PublicExamenDto, RecalculDto, ReglesDto, SalleEpreuveDto, SessionDetailDto, SessionExamenDto,
-    SurveillanceDto, VersionDto,
+    EpreuveExamenDto, ErratumExamenDto, MaSurveillanceDto, MajReglesDto, MesureRefDto,
+    ModifEpreuveDto, ModifSalleDto, MotifDto, NombreCandidatsDto, NouvelErratumDto,
+    NouvelleCertificationDto, NouvelleDateDto, NouvelleEpreuveDto, NouvelleIndisponibiliteDto,
+    NouvelleMesureRefDto, NouvelleSalleDto, NouvelleSessionDto, NouvelleSurveillanceDto,
+    PlaceExamenDto, PlanDto, PropositionDto, PublicExamenDto, RecalculDto, ReglesDto,
+    SalleEpreuveDto, SessionDetailDto, SessionExamenDto, SurveillanceDto, VersionDto,
 };
 use uuid::Uuid;
 
@@ -392,6 +392,16 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /examens/epreuves/{id}/convocations/envoi` : prévient les candidats placés et leurs responsables.
+    pub async fn examens_convocations_envoyer(&self, epreuve: Uuid) -> Result<usize, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/epreuves/{epreuve}/convocations/envoi"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
     /// `GET /examens/epreuves/{id}/places`.
     pub async fn examens_places(&self, epreuve: Uuid) -> Result<Vec<PlaceExamenDto>, ApiError> {
         self.appel(
@@ -432,6 +442,33 @@ impl ApiClient {
             Methode::Post,
             &format!("/examens/candidats/{candidat}/place/liberation"),
             Some(serde_json::json!({})),
+        )
+        .await
+    }
+}
+
+// ── EXA-422 : errata ───────────────────────────────────────────────────────────────────────────
+impl ApiClient {
+    /// `GET /examens/epreuves/{id}/errata` : du plus récent au plus ancien, avec le suivi de lecture pour la gestion.
+    pub async fn examens_errata(&self, epreuve: Uuid) -> Result<Vec<ErratumExamenDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/examens/epreuves/{epreuve}/errata"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /examens/epreuves/{id}/errata` (201).
+    pub async fn examens_erratum_publier(
+        &self,
+        epreuve: Uuid,
+        n: &NouvelErratumDto,
+    ) -> Result<CreeDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/epreuves/{epreuve}/errata"),
+            corps(n)?,
         )
         .await
     }

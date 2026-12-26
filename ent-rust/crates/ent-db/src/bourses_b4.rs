@@ -147,6 +147,7 @@ impl PgEnt {
         if reference.is_empty() || reference.chars().count() > 80 {
             return Err(refus(RefusMetier::Invalide, "référence du versement : 1 à 80 caractères"));
         }
+        self.b0_sans_conflit(etab, acteur, role, "SELECT d.eleve_id FROM brs_echeance x JOIN brs_dossier d ON d.etablissement_id = x.etablissement_id AND d.id = x.dossier_id WHERE x.etablissement_id = $1 AND x.id = $2", echeance).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let cur = sqlx::query("SELECT statut, dossier_id FROM brs_echeance WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
             .bind(etab)

@@ -615,3 +615,38 @@ async fn v3c_la_publication_ne_previent_que_les_eleves_qui_ont_une_note() {
         "b est absent : pas d'avis « nouvelle note »"
     );
 }
+
+#[tokio::test]
+async fn v3c_les_lectures_de_classe_retirent_les_eleves_proteges() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let w = monde_v1(&ent, &cast).await;
+    let anc = ancien_monde(&ent, &w).await;
+    let protege = w.eleves_a[2];
+    exec(
+        &ent,
+        "INSERT INTO ent_eleve_confidentialite (id, etablissement_id, eleve_id, niveau, motif_scelle, du, decide_par)
+         VALUES ($1, $2, $3, 'renforcee', 'enc:v1:mesure', '2020-01-01', $4)",
+        vec![u(Uuid::new_v4()), u(w.etab), u(protege), u(w.direction)],
+    )
+    .await;
+    let adm = cast.administratif.user_id;
+    let vue = ent
+        .vue_classe_for_actor(w.etab, adm, "administratif", w.classe_a, anc.note_periode)
+        .await
+        .unwrap();
+    assert!(vue.lignes.iter().all(|l| l.eleve_id != protege));
+    assert!(vue.lignes.iter().any(|l| l.eleve_id == w.eleves_a[0]));
+    let vue = ent
+        .vue_classe_for_actor(w.etab, w.direction, DIR, w.classe_a, anc.note_periode)
+        .await
+        .unwrap();
+    assert!(vue.lignes.iter().any(|l| l.eleve_id == protege));
+    let introuvable = |r: Result<Vec<_>, EntDbError>| matches!(r, Err(EntDbError::Domain(domain_eleve::DomainError::NotFound)));
+    assert!(introuvable(ent.bulletins_eleve_for_actor(w.etab, adm, "administratif", protege).await));
+    ent.bulletins_eleve_for_actor(w.etab, adm, "administratif", w.eleves_a[0]).await.unwrap();
+    let r = ent.bilans_cycle_eleve_for_actor(w.etab, adm, "administratif", protege).await;
+    assert!(matches!(r, Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))), "{r:?}");
+    ent.bilans_cycle_eleve_for_actor(w.etab, adm, "administratif", w.eleves_a[0]).await.unwrap();
+}

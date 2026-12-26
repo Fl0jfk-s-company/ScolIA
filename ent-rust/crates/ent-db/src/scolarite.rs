@@ -600,6 +600,10 @@ impl PgEnt {
         let mut tx = self.ouvrir_tx_eleve(cmd.etablissement_id, cmd.eleve_id).await?;
         let r = Self::ecrire_ouverture(&mut tx, &cmd, reintegration).await?;
         tx.commit().await?;
+        // Élève de retour : ses accès fermés par la sortie se rouvrent (repris par la tâche horaire en cas d'échec).
+        if let Err(e) = self.sortie_constater_retours(cmd.etablissement_id, Some(cmd.eleve_id)).await {
+            tracing::warn!(error = %e, "retour d'un élève : réouverture des accès à reprendre");
+        }
         Ok(r)
     }
 
@@ -759,8 +763,70 @@ impl PgEnt {
                 cmd.acteur.map(|a| a.to_string()),
             )
             .await?;
+        } else if let Some(sortie) = r.scolarisation.date_sortie {
+            // Départ annoncé : la famille connaît dès maintenant la date de fermeture de son accès.
+            if let Err(e) = self.sortie_declarer_acces(cmd.etablissement_id, cmd.eleve_id, sortie).await {
+                tracing::warn!(error = %e, "départ annoncé : accès à traiter le jour de la sortie");
+            }
         }
         Ok(r)
+    }
+
+    /// Une date de sortie antérieure à l'entrée de la dernière scolarisation est une faute de frappe : elle
+    /// retirerait les affectations des années passées. Sans scolarisation datée, la borne est le début des
+    /// affectations de la dernière année commencée.
+    pub(crate) async fn refuser_sortie_avant_entree(
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+        eleve: Uuid,
+        date_sortie: NaiveDate,
+    ) -> Result<(), EntDbError> {
+        let entree: Option<NaiveDate> = sqlx::query_scalar(
+            "SELECT coalesce(
+                (SELECT max(date_entree) FROM ent_eleve_scolarisation WHERE etablissement_id = $1 AND eleve_id = $2),
+                (SELECT min(a.date_debut) FROM ent_affectation a
+                  WHERE a.etablissement_id = $1 AND a.eleve_id = $2 AND a.annee_id = (
+                        SELECT b.annee_id FROM ent_affectation b
+                         WHERE b.etablissement_id = $1 AND b.eleve_id = $2
+                           AND b.date_debut <= ent_aujourdhui_etab($1)
+                         ORDER BY b.date_debut DESC LIMIT 1)))",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .fetch_one(conn)
+        .await?;
+        if entree.is_some_and(|e| date_sortie < e) {
+            return Err(EntDbError::SaisieInvalide(
+                "la date de sortie précède l'entrée de l'élève dans l'établissement : vérifiez l'année",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Sortie posée hors de la clôture de scolarisation (fiche de l'élève, facturation) : la classe, les
+    /// groupes et une affectation déjà prévue l'an prochain s'arrêtent aussi, avec l'inscription en cours.
+    pub(crate) async fn fermer_scolarite_sortie(
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+        eleve: Uuid,
+        date_sortie: NaiveDate,
+        par: Option<Uuid>,
+    ) -> Result<(), EntDbError> {
+        crate::structure_groupes::groupes::fermer_affectations(conn, etab, eleve, date_sortie, par).await?;
+        sqlx::query(
+            "UPDATE ent_eleve_inscription
+                SET date_fin = greatest($3, coalesce(date_debut, $3)),
+                    etat = CASE WHEN $3 <= ent_aujourdhui_etab($1) THEN 'terminee' ELSE etat END,
+                    modifie_le = now()
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND etat = 'en_cours'
+                AND (date_debut IS NULL OR date_debut < $3)",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .bind(date_sortie)
+        .execute(conn)
+        .await?;
+        Ok(())
     }
 
     /// ELV-11 ★ : clôture la scolarisation (sortie, radiation).
@@ -979,6 +1045,9 @@ impl PgEnt {
         let courant = PgEleveRepo::get_pour_maj(&mut *tx, etab, eleve)
             .await?
             .ok_or(DomainError::NotFound)?;
+        if kind == AttributKind::Regime {
+            crate::bascule_regime::abandonner_apres_tx(&mut *tx, etab, eleve, date_effet).await?;
+        }
         let ouverte: Option<(Uuid, String, NaiveDate)> = sqlx::query_as(
             "SELECT id, valeur, date_debut FROM ent_eleve_periode
              WHERE etablissement_id = $1 AND eleve_id = $2 AND kind = $3 AND date_fin IS NULL FOR UPDATE",
@@ -1132,6 +1201,28 @@ impl PgEnt {
             .await
             .map_err(traduire)?;
         }
+        Ok(())
+    }
+
+    /// L'affectation ouverte vient d'un fichier importé, pas d'une saisie : un fichier suivant
+    /// pourra la faire évoluer sans la traiter comme un choix fait à la main.
+    pub(crate) async fn marquer_affectation_de_fichier_tx(
+        &self,
+        tx: &mut TenantTx<'static>,
+        etab: Uuid,
+        eleve: Uuid,
+        annee: Uuid,
+    ) -> Result<(), EntDbError> {
+        sqlx::query(
+            "UPDATE ent_affectation SET source = 'lot', choisie_a_la_main = false
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND annee_id = $3
+                AND classe_id IS NOT NULL AND date_fin IS NULL",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .bind(annee)
+        .execute(&mut **tx)
+        .await?;
         Ok(())
     }
 

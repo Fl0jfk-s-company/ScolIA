@@ -429,6 +429,7 @@ impl PgEnt {
         if !(1..=MONTANT_AIDE_MAX).contains(&cmd.montant_centimes) {
             return Err(refus(RefusMetier::Invalide, "montant hors bornes"));
         }
+        self.exiger_pas_de_conflit(etab, acteur, role, cmd.eleve_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = sqlx::query("SELECT plafond_eleve_centimes, budget_centimes FROM brs_aide_dispositif WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
             .bind(etab)
@@ -481,6 +482,7 @@ impl PgEnt {
     pub async fn bourses_aide_annuler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, cmd: MotiverAnnulation) -> Result<AttributionVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let code = motif(&MOTIFS_ANNULATION, &cmd.motif_code)?;
+        self.b0_sans_conflit(etab, acteur, role, "SELECT eleve_id FROM brs_aide_attribution WHERE etablissement_id = $1 AND id = $2", id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let cur = sqlx::query("SELECT statut FROM brs_aide_attribution WHERE etablissement_id = $1 AND id = $2 FOR UPDATE").bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
         if cur.get::<String, _>("statut") != "accordee" {
@@ -581,6 +583,7 @@ impl PgEnt {
         if !connu(&PRIMES, &cmd.nature) || !(1..=PRIME_MAX).contains(&cmd.montant_centimes) {
             return Err(refus(RefusMetier::Invalide, "nature ou montant de la prime invalides"));
         }
+        self.b0_sans_conflit(etab, acteur, role, "SELECT eleve_id FROM brs_dossier WHERE etablissement_id = $1 AND id = $2", cmd.dossier_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = sqlx::query("SELECT eleve_id, statut, montant_annuel_centimes FROM brs_dossier WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
             .bind(etab)
@@ -628,6 +631,7 @@ impl PgEnt {
     pub async fn bourses_prime_annuler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, cmd: MotiverAnnulation) -> Result<PrimeVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let code = motif(&MOTIFS_ANNULATION, &cmd.motif_code)?;
+        self.b0_sans_conflit(etab, acteur, role, "SELECT d.eleve_id FROM brs_prime p JOIN brs_dossier d ON d.etablissement_id = p.etablissement_id AND d.id = p.dossier_id WHERE p.etablissement_id = $1 AND p.id = $2", id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let cur = sqlx::query("SELECT statut FROM brs_prime WHERE etablissement_id = $1 AND id = $2 FOR UPDATE").bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
         if cur.get::<String, _>("statut") != "accordee" {
@@ -696,6 +700,7 @@ impl PgEnt {
     /// Décide un recours. Accepté : ouvre un dossier de remplacement (même élève, même campagne) ; rejeté : clôt la contestation.
     pub async fn bourses_recours_decider_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, cmd: DecisionRecours) -> Result<RecoursVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
+        self.b0_sans_conflit(etab, acteur, role, "SELECT eleve_id FROM brs_recours WHERE etablissement_id = $1 AND id = $2", id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let cur = sqlx::query("SELECT r.statut, r.version, r.dossier_id, r.eleve_id, d.campagne_id FROM brs_recours r JOIN brs_dossier d ON d.etablissement_id = r.etablissement_id AND d.id = r.dossier_id WHERE r.etablissement_id = $1 AND r.id = $2 FOR UPDATE OF r")
             .bind(etab)

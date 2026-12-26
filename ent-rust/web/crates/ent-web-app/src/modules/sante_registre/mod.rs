@@ -1,0 +1,252 @@
+//! Registre des mouvements et fermetures de l'infirmerie (socle 34, lot S2a, écrans SW2) : `/web/sante/registre`.
+//! Registre : qui, quand, d'où, comment c'est fini, corrections visibles ; jamais de motif ni de soin. Fermetures :
+//! déclarer (motif, fin prévue) et rouvrir. Droits, cercle de soins et N-0 : décidés par le serveur ; les données de
+//! santé ne sont affichées qu'à l'écran. L'export CSV d'inspection reste une route serveur (pas encore d'écran).
+
+pub mod modele;
+
+use ent_web_api::{EtatFermetures, LigneRegistre};
+use ent_web_ui::{
+    AccesRefuse, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, TonEtat,
+    Variante,
+};
+use leptos::prelude::*;
+use leptos_meta::Title;
+
+use crate::composants_metier::confirmation_detaillee::ConfirmationDetaillee;
+use crate::noyau::coquille::{use_droits, use_droits_moteur};
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::session;
+use crate::noyau::temps::aujourdhui;
+use modele::{
+    date_heure, debut_par_defaut, detail_ligne, fin_prevue, libelle_motif, motif_choisi,
+    options_motifs, periode_fermeture, peut_rouvrir, ton_ligne, valider_periode,
+};
+
+#[component]
+pub fn PageRegistreSante() -> impl IntoView {
+    let droits = use_droits();
+    let moteur = use_droits_moteur();
+    let ctx = session::use_session();
+    view! {
+        <Title text="Registre de l'infirmerie"/>
+        <EnTetePage
+            surtitre="Santé".to_string()
+            titre="Registre de l'infirmerie".to_string()
+            sous_titre="Mouvements et urgences, fermetures de l'infirmerie. Aucun motif ni soin n'est consigné.".to_string()
+        />
+        {move || match ctx.moi.get() {
+            None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
+            Some(Ok(_)) if !droits.get().personnel
+                || !(moteur.get().peut_lire_registre_sante() || moteur.get().peut_fermer_infirmerie()) => {
+                view! { <AccesRefuse message="Cette page est réservée aux soignants du cercle de soins et à la direction."/> }.into_any()
+            }
+            Some(Ok(_)) => view! { <Registre/> }.into_any(),
+        }}
+    }
+}
+
+#[component]
+fn Registre() -> impl IntoView {
+    let moteur = use_droits_moteur();
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || moteur.get().peut_fermer_infirmerie().then(|| view! { <Fermetures ecriture=ecriture version=version/> })}
+        {move || moteur.get().peut_lire_registre_sante().then(|| view! { <Mouvements version=version/> })}
+    }
+}
+
+// ── Fermetures ─────────────────────────────────────────────────────────────────────────────────
+
+#[component]
+fn Fermetures(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
+    let etat = LocalResource::new(move || {
+        let _ = version.get();
+        async { session::client().sante_etat_fermetures().await }
+    });
+    view! {
+        <section class="srg-section" aria-labelledby="srg-fermetures">
+            <h2 id="srg-fermetures" class="vs-section-titre">"Fermeture de l'infirmerie"</h2>
+            {move || match etat.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| etat.refetch())/> }.into_any(),
+                Some(Ok(e)) => view! { <EtatEtFormulaire etat=e ecriture=ecriture/> }.into_any(),
+            }}
+        </section>
+    }
+}
+
+#[component]
+fn EtatEtFormulaire(etat: EtatFermetures, ecriture: Ecriture) -> impl IntoView {
+    let a_rouvrir = RwSignal::new(None::<uuid::Uuid>);
+    let ouvert = RwSignal::new(false);
+    let rouvrir = Callback::new(move |_| {
+        if let Some(id) = a_rouvrir.get_untracked() {
+            ecriture.lancer(async move {
+                session::client().sante_rouvrir_infirmerie(id).await?;
+                Ok("Infirmerie rouverte.".to_string())
+            });
+        }
+    });
+    let en_cours = peut_rouvrir(&etat).cloned();
+    let a_venir = etat.fermetures_a_venir.clone();
+    view! {
+        <div class="srg-etat">
+            {if etat.ouverte {
+                view! { <Badge libelle="Infirmerie ouverte" ton=TonEtat::Ok/> }.into_any()
+            } else {
+                view! { <Badge libelle="Infirmerie fermée" ton=TonEtat::Mal/> }.into_any()
+            }}
+            {en_cours.map(|f| {
+                let id = f.id;
+                view! {
+                    <p>{format!("{} : {}", libelle_motif(&f.motif), periode_fermeture(&f))}</p>
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| { a_rouvrir.set(Some(id)); ouvert.set(true); })>"Rouvrir l'infirmerie"</Bouton>
+                }
+            })}
+            {(!a_venir.is_empty()).then(|| view! {
+                <h3 class="srg-titre">"Fermetures à venir"</h3>
+                <ul class="srg-liste">
+                    {a_venir.into_iter().map(|f| view! {
+                        <li class="srg-ligne">{format!("{} : {}", libelle_motif(&f.motif), periode_fermeture(&f))}</li>
+                    }).collect_view()}
+                </ul>
+            })}
+        </div>
+        <Declaration ecriture=ecriture/>
+        <ConfirmationDetaillee
+            ouvert=ouvert
+            id="srg-rouvrir"
+            titre="Rouvrir l'infirmerie"
+            message="Rouvrir l'infirmerie maintenant ? Une fermeture ne se rouvre qu'une fois."
+            libelle_confirmer="Rouvrir"
+            danger=false
+            on_confirmer=rouvrir
+        />
+    }
+}
+
+#[component]
+fn Declaration(ecriture: Ecriture) -> impl IntoView {
+    let motif = RwSignal::new(String::new());
+    let fin = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let m = motif.get_untracked();
+        match (motif_choisi(&m), fin_prevue(&fin.get_untracked())) {
+            (Err(e), _) | (_, Err(e)) => erreur.set(Some(e.to_string())),
+            (Ok(m), Ok(f)) => {
+                erreur.set(None);
+                let m = m.to_string();
+                ecriture.lancer(async move {
+                    session::client().sante_fermer_infirmerie(&m, f).await?;
+                    Ok("Fermeture déclarée.".to_string())
+                });
+            }
+        }
+    };
+    let options: Vec<(String, String)> = std::iter::once((String::new(), "—".to_string()))
+        .chain(options_motifs())
+        .collect();
+    view! {
+        <form class="srg-formulaire" on:submit=soumettre novalidate=true>
+            <h3 class="srg-titre">"Déclarer une fermeture"</h3>
+            <Selection id="srg-motif" libelle="Motif" valeur=motif options=options requis=true/>
+            <ChampTexte id="srg-fin" libelle="Dernier jour (facultatif)" valeur=fin genre="date" aide="La fermeture commence maintenant ; sans date de fin, elle dure jusqu'à la réouverture."/>
+            {move || erreur.get().map(|m| view! { <p class="srg-erreur" role="alert">{m}</p> })}
+            <div class="srg-actions">
+                <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Fermer l'infirmerie"</Bouton>
+            </div>
+        </form>
+    }
+}
+
+// ── Registre ───────────────────────────────────────────────────────────────────────────────────
+
+#[component]
+fn Mouvements(version: RwSignal<u32>) -> impl IntoView {
+    let du = RwSignal::new(String::new());
+    let au = RwSignal::new(String::new());
+    let periode = RwSignal::new(None::<(chrono::NaiveDate, chrono::NaiveDate)>);
+    let erreur = RwSignal::new(None::<String>);
+    // Le jour est posé après l'hydratation : aucune date dans le HTML rendu côté serveur.
+    Effect::new(move |_| {
+        if du.get_untracked().is_empty() && au.get_untracked().is_empty() {
+            let j = aujourdhui();
+            du.set(debut_par_defaut(j).to_string());
+            au.set(j.to_string());
+            periode.set(Some((debut_par_defaut(j), j)));
+        }
+    });
+    let registre = LocalResource::new(move || {
+        let _ = version.get();
+        let p = periode.get();
+        async move {
+            match p {
+                Some((d, a)) => session::client()
+                    .sante_registre(Some(d), Some(a))
+                    .await
+                    .map(Some),
+                None => Ok(None),
+            }
+        }
+    });
+    let appliquer = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        match valider_periode(&du.get_untracked(), &au.get_untracked()) {
+            Ok(p) => {
+                erreur.set(None);
+                periode.set(Some(p));
+            }
+            Err(m) => erreur.set(Some(m)),
+        }
+    };
+    view! {
+        <section class="srg-section" aria-labelledby="srg-registre">
+            <h2 id="srg-registre" class="vs-section-titre">"Registre des mouvements"</h2>
+            <form class="srg-barre" on:submit=appliquer novalidate=true>
+                <ChampTexte id="srg-du" libelle="Du" valeur=du genre="date"/>
+                <ChampTexte id="srg-au" libelle="Au" valeur=au genre="date"/>
+                <Bouton variante=Variante::Secondaire soumettre=true>"Afficher"</Bouton>
+            </form>
+            {move || erreur.get().map(|m| view! { <p class="srg-erreur" role="alert">{m}</p> })}
+            {move || match registre.get() {
+                None | Some(Ok(None)) => view! { <Squelette lignes=4 libelle="Chargement du registre…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| registre.refetch())/> }.into_any(),
+                Some(Ok(Some(l))) if l.is_empty() => view! { <EtatVide titre="Aucun mouvement" message="Aucun mouvement sur cette période."/> }.into_any(),
+                Some(Ok(Some(l))) => view! { <ListeRegistre lignes=l/> }.into_any(),
+            }}
+        </section>
+    }
+}
+
+#[component]
+fn ListeRegistre(lignes: Vec<LigneRegistre>) -> impl IntoView {
+    view! {
+        <ul class="srg-liste">
+            {lignes.into_iter().map(|l| {
+                let heure = l.arrivee_le.or(l.envoye_le).map(date_heure).unwrap_or_default();
+                view! {
+                    <li class="srg-ligne">
+                        <div class="srg-ligne__tete">
+                            <strong>{l.eleve_nom.clone()}</strong>
+                            {l.classe.clone().map(|c| view! { <span>{c}</span> })}
+                            <span class="texte-attenue">{heure}</span>
+                            {l.urgent.then(|| view! { <Badge libelle="Urgent" ton=ton_ligne(&l)/> })}
+                            {l.confidentiel.then(|| view! { <Badge libelle="Confidentiel" ton=TonEtat::Info/> })}
+                            {l.a_valider.then(|| view! { <Badge libelle="À valider" ton=TonEtat::Avertissement/> })}
+                            {l.annule.then(|| view! { <Badge libelle="Annulé" ton=TonEtat::Neutre/> })}
+                            {(l.corrections > 0).then(|| view! { <Badge libelle=format!("{} correction(s)", l.corrections) ton=TonEtat::Neutre/> })}
+                        </div>
+                        <p class="texte-attenue">{detail_ligne(&l)}</p>
+                    </li>
+                }
+            }).collect_view()}
+        </ul>
+    }
+}

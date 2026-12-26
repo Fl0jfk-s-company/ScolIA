@@ -43,6 +43,16 @@ pub enum StageErreur {
     PeriodeSansPublic,
     EtatPeriodeInvalide,
     PeriodeDansLeTemps,
+    // ───── Lot ST1 (b) : dossier de stage et horaires ─────
+    HorairesInvalides,
+    EtatStageInvalide,
+    StageNonModifiable,
+    SoumissionImpossible,
+    MotifStageRequis,
+    ActivitesInvalides,
+    StageSansDates,
+    StageIncoherent,
+    OrganismeInterdit,
 }
 
 impl StageErreur {
@@ -77,6 +87,15 @@ impl StageErreur {
             Self::PeriodeSansPublic => "periode_sans_public",
             Self::EtatPeriodeInvalide => "etat_periode_invalide",
             Self::PeriodeDansLeTemps => "periode_dans_le_temps",
+            Self::HorairesInvalides => "horaires_invalides",
+            Self::EtatStageInvalide => "etat_stage_invalide",
+            Self::StageNonModifiable => "stage_non_modifiable",
+            Self::SoumissionImpossible => "soumission_impossible",
+            Self::MotifStageRequis => "motif_stage_requis",
+            Self::ActivitesInvalides => "activites_invalides",
+            Self::StageSansDates => "stage_sans_dates",
+            Self::StageIncoherent => "stage_incoherent",
+            Self::OrganismeInterdit => "organisme_interdit",
         }
     }
 
@@ -117,6 +136,23 @@ impl StageErreur {
             Self::PeriodeSansPublic => "Une période doit viser au moins une classe, un groupe ou un élève avant d'être publiée.",
             Self::EtatPeriodeInvalide => "Ce changement d'état de la période n'est pas permis.",
             Self::PeriodeDansLeTemps => "Une période close ne se modifie plus.",
+            Self::HorairesInvalides => {
+                "Les horaires sont invalides : plages de 0 h à 24 h sans chevauchement (4 par jour au plus), exceptions dans les dates du stage."
+            }
+            Self::EtatStageInvalide => "Ce changement d'état du stage n'est pas permis.",
+            Self::StageNonModifiable => {
+                "Le dossier est soumis ou figé : il faut le renvoyer pour correction avant de le modifier."
+            }
+            Self::SoumissionImpossible => {
+                "Le dossier ne peut pas être soumis : des exigences légales manquent ou des horaires ne respectent pas la réglementation."
+            }
+            Self::MotifStageRequis => "Un motif est obligatoire pour cette décision (500 caractères au plus).",
+            Self::ActivitesInvalides => "Les activités sont invalides (50 au plus, 300 caractères chacune).",
+            Self::StageSansDates => "Le stage doit avoir des dates avant de saisir ses horaires.",
+            Self::StageIncoherent => {
+                "Le dispositif, la période, l'organisme, le site ou le contact ne correspondent pas entre eux."
+            }
+            Self::OrganismeInterdit => "Cet organisme est interdit : aucun stage ne peut y être prévu.",
         }
     }
 
@@ -131,6 +167,9 @@ impl StageErreur {
                 | Self::StatutInvalide
                 | Self::PeriodeDansLeTemps
                 | Self::DispositifInactif
+                | Self::EtatStageInvalide
+                | Self::StageNonModifiable
+                | Self::OrganismeInterdit
         )
     }
 }
@@ -403,7 +442,11 @@ mod tests {
         assert!(tous.iter().all(|e| !e.message().is_empty()));
     }
 
-    fn convention(debut: (i32, u32, u32), fin: (i32, u32, u32), tuteur: &str) -> CreerConventionStage {
+    fn convention(
+        debut: (i32, u32, u32),
+        fin: (i32, u32, u32),
+        tuteur: &str,
+    ) -> CreerConventionStage {
         CreerConventionStage {
             etablissement_id: Uuid::new_v4(),
             eleve_id: Uuid::new_v4(),
@@ -425,7 +468,8 @@ mod tests {
     #[test]
     fn convention_tuteur() {
         assert_eq!(
-            plan_creer_convention_stage(convention((2026, 11, 1), (2026, 11, 5), "  ")).unwrap_err(),
+            plan_creer_convention_stage(convention((2026, 11, 1), (2026, 11, 5), "  "))
+                .unwrap_err(),
             DomainError::Stage(StageErreur::TuteurManquant)
         );
         assert_eq!(
@@ -438,7 +482,8 @@ mod tests {
     /// RS-01 : le statut créé est `declaree`, jamais `active`, et ne vaut pas convention signée.
     #[test]
     fn convention_creee_declaree_pas_signee() {
-        let c = plan_creer_convention_stage(convention((2026, 11, 2), (2026, 11, 6), "Dupont")).unwrap();
+        let c = plan_creer_convention_stage(convention((2026, 11, 2), (2026, 11, 6), "Dupont"))
+            .unwrap();
         assert_eq!(c.statut, "declaree");
         assert!(!c.convention_signee());
         assert_eq!(c.mention(), Some("convention non signée dans ScolIA"));

@@ -28,6 +28,18 @@ struct EcranApprentissage: View {
     }
 
     @ViewBuilder private var mesContrats: some View {
+        Section("Mon statut") {
+            Chargeur(modele: modele, cle: "apprentissage-mon-statut", charger: {
+                do { return direct(try await modele.client!.monStatutApprenant()) }
+                catch ErreurApi.interdit { return direct([PeriodeStatutMobile]()) }
+                catch ErreurApi.introuvable { return direct([PeriodeStatutMobile]()) }
+            }) { periodes, _ in
+                if periodes.isEmpty { Text("Aucun statut daté pour le moment.") }
+                ForEach(periodes) { p in
+                    Ligne(titre: Apprentissage.libelleStatut(p.statut), detail: Apprentissage.libellePeriode(du: dateFr(p.du), au: p.au.map { dateFr($0) }))
+                }
+            }
+        }
         Section("Mon calendrier d'alternance (30 jours)") {
             Chargeur(modele: modele, cle: "apprentissage-calendrier-\(jourISO())", charger: {
                 do { return direct(try await modele.client!.monCalendrierAlternance(du: jourISO(), au: jourISO(plusJours: 30))) }

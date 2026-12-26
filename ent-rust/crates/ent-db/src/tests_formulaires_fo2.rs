@@ -29,6 +29,10 @@ pub(crate) async fn vider_fo23(ent: &PgEnt, etab: Uuid) {
         .await
         .unwrap();
     for t in [
+        "ent_frm_export",
+        "ent_frm_valeur_anonyme",
+        "ent_frm_soumission_anonyme",
+        "ent_frm_participation",
         "ent_acc_preuve",
         "ent_frm_valeur",
         "ent_acc_decision_usage",
@@ -750,7 +754,7 @@ async fn fo2_modeles_types_et_sensibilite() {
     assert_eq!(c.confidentialite, "confidentiel");
     let anonyme = NouveauFormulaire {
         confidentialite: Some("anonyme".into()),
-        ..nf("Anonyme", "collecte", "personne")
+        ..nf("Anonyme", "collecte", "foyer")
     };
     assert!(
         matches!(ent.frm_creer(etab, dir, DIR, anonyme).await, Err(EntDbError::SaisieInvalide(m)) if m.contains("anonym"))
@@ -1758,6 +1762,56 @@ fn oui_non_saisie(q: &QuestionVue, oui: bool) -> ValeurSaisie {
         option_ids: vec![q.options[usize::from(!oui)].id],
         ..Default::default()
     }
+}
+
+/// Deux titulaires qui répondent au même instant se sérialisent sur l'élève : une seule réponse est gardée.
+#[tokio::test]
+async fn fo2_deux_titulaires_au_meme_instant_une_seule_reponse() {
+    use crate::frm_reponse::ReponseSaisie;
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    let (mere, eleve) = (cast.parent_lea.user_id, cast.eleve_lea_id);
+    vider_fo23(&ent, etab).await;
+    let (pid, st) = publie_oui_non(&ent, etab, dir, "eleve_un_titulaire", "Coupon simultané").await;
+    let q = &st.sections[0].questions[0];
+    let pere = parent_en_plus(&ent, etab, eleve, true, false).await;
+    let rep = |oui: bool| ReponseSaisie {
+        eleve_id: eleve,
+        valeurs: vec![oui_non_saisie(q, oui)],
+        accords: vec![],
+    };
+    // Le verrou de l'élève est tenu ailleurs : aucune des deux réponses n'aboutit tant qu'il l'est.
+    let mut tenu = ent.pool_verif().begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 19))")
+        .bind(format!("eleve:{etab}:{pid}:{eleve}"))
+        .execute(&mut *tenu)
+        .await
+        .unwrap();
+    let mut un = Box::pin(ent.frm_repondre(etab, mere, pid, rep(true)));
+    let mut deux = Box::pin(ent.frm_repondre(etab, pere, pid, rep(false)));
+    let attente = std::time::Duration::from_secs(2);
+    let (a, b) = tokio::join!(
+        tokio::time::timeout(attente, &mut un),
+        tokio::time::timeout(attente, &mut deux)
+    );
+    assert!(a.is_err() && b.is_err(), "réponse passée sans le verrou de l'élève");
+    tenu.commit().await.unwrap();
+    let (a, b) = tokio::join!(un, deux);
+    assert_eq!(usize::from(a.is_ok()) + usize::from(b.is_ok()), 1, "{a:?} / {b:?}");
+    let refus = if a.is_err() { a } else { b };
+    assert!(matches!(refus, Err(EntDbError::ConflitDossier(_))), "{refus:?}");
+    let (envoyees,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM ent_frm_soumission WHERE etablissement_id = $1 AND formulaire_id = $2 AND statut = 'envoyee'",
+    )
+    .bind(etab)
+    .bind(pid)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(envoyees, 1);
+    retirer_parent(&ent, etab, pere).await;
 }
 
 #[tokio::test]

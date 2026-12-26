@@ -126,6 +126,9 @@ fn FormulaireCampagne(
                 options=vec![
                     ("classe".to_string(), libelle_audience("classe").to_string()),
                     ("etablissement".to_string(), libelle_audience("etablissement").to_string()),
+                    ("demi_pensionnaires".to_string(), libelle_audience("demi_pensionnaires").to_string()),
+                    ("internes".to_string(), libelle_audience("internes").to_string()),
+                    ("externes".to_string(), libelle_audience("externes").to_string()),
                 ]
             />
             {move || (audience.get() == "classe").then(|| match classes.get() {

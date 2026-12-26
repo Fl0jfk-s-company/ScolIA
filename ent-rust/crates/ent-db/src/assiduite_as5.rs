@@ -250,6 +250,17 @@ pub struct AvisDemiJourneeAsd {
     pub avis_statut: String,
 }
 
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct PauseRelance {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    pub du: NaiveDate,
+    pub jusqu_au: NaiveDate,
+    pub motif: String,
+    pub terminee: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ParamFamille {
     /// Délai de consolidation avant l'avis d'absence, en minutes (0 à 30, R131-5).
@@ -680,7 +691,7 @@ async fn avis_absence_ouverte(
     {
         Ok(c) => c,
         // Élève décédé (gel) ou nature désactivée depuis : aucun avis, rien à tracer.
-        Err(RefusAvis::SujetGele | RefusAvis::NatureDesactivee) => return Ok(()),
+        Err(RefusAvis::SujetGele | RefusAvis::DiffusionCoupee | RefusAvis::NatureDesactivee) => return Ok(()),
         Err(RefusAvis::Base(e)) => return Err(db(e)),
         Err(_) => {
             return Err(invalide(
@@ -786,7 +797,7 @@ async fn reconcilier_jour(
                 .await
                 {
                     Ok(c) => Some(c.avis_id),
-                    Err(RefusAvis::SujetGele | RefusAvis::NatureDesactivee) => None,
+                    Err(RefusAvis::SujetGele | RefusAvis::DiffusionCoupee | RefusAvis::NatureDesactivee) => None,
                     Err(RefusAvis::Base(e)) => return Err(db(e)),
                     Err(_) => {
                         return Err(invalide("démenti refusé par le moteur de notifications"))
@@ -888,7 +899,7 @@ async fn decision_modifiee(
     )
     .await
     {
-        Ok(_) | Err(RefusAvis::SujetGele | RefusAvis::NatureDesactivee) => Ok(()),
+        Ok(_) | Err(RefusAvis::SujetGele | RefusAvis::DiffusionCoupee | RefusAvis::NatureDesactivee) => Ok(()),
         Err(RefusAvis::Base(e)) => Err(db(e)),
         Err(_) => Err(invalide(
             "avis de décision refusé par le moteur de notifications",
@@ -943,6 +954,9 @@ impl PgEnt {
                                  WHERE d.etablissement_id = a.etablissement_id AND d.absence_id = a.id)
                 AND NOT EXISTS (SELECT 1 FROM ent_asd_justificatif j
                                  WHERE j.etablissement_id = a.etablissement_id AND j.absence_id = a.id AND j.presente <> 'retire')
+                AND NOT EXISTS (SELECT 1 FROM ent_asd_relance_pause p
+                                 WHERE p.etablissement_id = a.etablissement_id AND p.eleve_id = a.eleve_id
+                                   AND p.leve_le IS NULL AND p.du <= $2 AND p.jusqu_au >= $2)
               ORDER BY a.jour_fin, a.id",
         )
         .bind(etab)
@@ -1071,6 +1085,20 @@ impl PgEnt {
                                 prevu_derniere,
                                 "sautee",
                                 Some("sujet_gele"),
+                                None,
+                            )
+                            .await?;
+                            bilan.sautees += 1;
+                        }
+                        Err(RefusAvis::DiffusionCoupee) => {
+                            enregistrer_relance(
+                                &mut tx,
+                                etab,
+                                &c,
+                                etape,
+                                prevu_derniere,
+                                "sautee",
+                                Some("sans_destinataire"),
                                 None,
                             )
                             .await?;
@@ -1274,6 +1302,123 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)
+    }
+
+    /// Pauses de relance à voir : en cours, ou terminées depuis moins de sept jours (rappel au CPE).
+    /// Avec `eleve_id`, seules celles de cet élève (`assiduite.suivre`).
+    pub async fn pauses_relance_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Option<Uuid>,
+    ) -> Result<Vec<PauseRelance>, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre)
+            .await?;
+        let jour = self.aujourdhui_etablissement(etab).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut liste: Vec<PauseRelance> = sqlx::query_as(
+            "SELECT p.id, p.eleve_id, btrim(e.prenom || ' ' || e.nom) AS eleve_nom, p.du, p.jusqu_au, p.motif,
+                    p.jusqu_au < $3 AS terminee
+               FROM ent_asd_relance_pause p
+               JOIN ent_eleve e ON e.etablissement_id = p.etablissement_id AND e.id = p.eleve_id
+              WHERE p.etablissement_id = $1 AND p.leve_le IS NULL AND p.jusqu_au >= $3 - 7
+                AND ($2::uuid IS NULL OR p.eleve_id = $2)
+              ORDER BY p.jusqu_au, p.id LIMIT 500",
+        )
+        .bind(etab)
+        .bind(eleve_id)
+        .bind(jour)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        drop(tx);
+        let ids: Vec<Uuid> = liste.iter().map(|p| p.eleve_id).collect();
+        let caches = self.eleves_caches_au_tiers(etab, acteur, role, &ids).await?;
+        liste.retain(|p| !caches.contains(&p.eleve_id));
+        Ok(liste)
+    }
+
+    /// Suspend les relances d'un élève jusqu'à une date. Une nouvelle pause remplace la précédente :
+    /// c'est aussi le moyen de la prolonger ou de la raccourcir (`assiduite.suivre`).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn poser_pause_relance_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+        jusqu_au: NaiveDate,
+        motif: &str,
+    ) -> Result<Uuid, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre)
+            .await?;
+        self.exiger_eleve_existe(etab, eleve_id).await?;
+        let jour = self.aujourdhui_etablissement(etab).await?;
+        let motif = motif.trim();
+        if motif.is_empty() || motif.chars().count() > 200 {
+            return Err(invalide("motif de la pause : 1 à 200 caractères"));
+        }
+        if jusqu_au < jour || jusqu_au > jour + chrono::Duration::days(366) {
+            return Err(invalide("date de fin de la pause : d'aujourd'hui à un an"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query(
+            "UPDATE ent_asd_relance_pause SET leve_le = now(), leve_par_user_id = $3
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND leve_le IS NULL",
+        )
+        .bind(etab)
+        .bind(eleve_id)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO ent_asd_relance_pause (id, etablissement_id, eleve_id, du, jusqu_au, motif, pose_par_user_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(eleve_id)
+        .bind(jour)
+        .bind(jusqu_au)
+        .bind(motif)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(id)
+    }
+
+    /// Lève une pause : les relances reprennent au passage suivant (`assiduite.suivre`).
+    pub async fn lever_pause_relance_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        pause_id: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query(
+            "UPDATE ent_asd_relance_pause SET leve_le = now(), leve_par_user_id = $3
+              WHERE etablissement_id = $1 AND id = $2 AND leve_le IS NULL",
+        )
+        .bind(etab)
+        .bind(pause_id)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        if n == 0 {
+            return Err(introuvable());
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(())
     }
 
     /// Étapes de relance d'un épisode (`assiduite.suivre`).

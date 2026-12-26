@@ -51,7 +51,7 @@ async fn demande_prete(ent: &PgEnt, cast: &LaboCast) -> Uuid {
         )
         .await
         .expect("saisie au guichet");
-    ent.droits_verifier_identite(etab, dir, DIR, v.id, "code_courriel", true, None, None)
+    ent.droits_verifier_identite(etab, cast.administratif.user_id, "administratif", v.id, "code_courriel", true, None, None)
         .await
         .expect("identité établie");
     v.id
@@ -87,6 +87,25 @@ pub(super) async fn donner_role_dpo(ent: &PgEnt, cast: &LaboCast) -> Uuid {
 }
 
 // ─────────────────────────────── Assemblage d'un extrait d'élève ───────────────────────────────
+
+/// Audit du 2026-12-22 (sante-01) : qui établit l'identité du demandeur n'assemble pas l'extrait ; l'école où une seule personne traite ces
+/// demandes décoche le réglage.
+#[tokio::test]
+async fn g3b_la_meme_personne_ne_verifie_pas_l_identite_puis_assemble() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir, adm) = (cast.etablissement_id, cast.direction.user_id, cast.administratif.user_id);
+    let demande = demande_prete(&ent, &cast).await;
+    // Vérifiée par le secrétariat : le secrétariat n'assemble pas, la direction oui.
+    let r = ent.droits_extrait_assembler(etab, adm, "administratif", demande, None).await;
+    assert!(matches!(r, Err(EntDbError::ConflitDossier(_))), "{r:?}");
+    ent.droits_extrait_assembler(etab, dir, DIR, demande, None).await.expect("une autre personne");
+    // Réglage décoché : la même personne suffit. Une valeur autre que 0 ou 1 est refusée.
+    assert!(ent.acces_reglage_modifier(etab, dir, DIR, "extrait_deux_personnes", 2).await.is_err());
+    ent.acces_reglage_modifier(etab, dir, DIR, "extrait_deux_personnes", 0).await.unwrap();
+    ent.droits_extrait_assembler(etab, adm, "administratif", demande, None).await.expect("réglage décoché");
+}
 
 /// L'extrait d'un élève a des sections, des lignes, une empreinte ; il n'est **jamais stocké** : la fiche ne
 /// porte que la structure, et la lecture reconstruit le contenu.
@@ -157,8 +176,53 @@ async fn g3b_extrait_eleve_sections_et_lecture() {
     assert_eq!(lus, 1);
 }
 
-/// Une table de santé, tant que le module est inactif, est **exclue et listée** ; elle ne rend pas l'extrait
-/// incomplet et son contenu n'est jamais lu.
+/// L'extrait ne se dit jamais complet quand une partie manque, et il **nomme** ce qui manque.
+#[tokio::test]
+async fn g3b_l_extrait_nomme_ce_qui_manque_et_ne_se_dit_pas_complet() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    sqlx::query("INSERT INTO ent_foyer (id, etablissement_id, libelle) VALUES (gen_random_uuid(), $1, 'Foyer essai')")
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let demande = demande_prete(&ent, &cast).await;
+    let v = ent.droits_extrait_assembler(etab, dir, DIR, demande, None).await.unwrap();
+    assert!(!v[0].complet);
+    // Une fois les marquages décidés, ce qui manque étant dit, la remise reste possible.
+    for m in ent.droits_masquages(etab, dir, DIR, demande, v[0].id).await.unwrap() {
+        if m.decision == "a_decider" {
+            ent.droits_masquage_decider(etab, dir, DIR, demande, m.id, "masque", None).await.unwrap();
+        }
+    }
+    let e = ent.droits_extraits(etab, dir, DIR, demande).await.unwrap().remove(0);
+    assert!(!e.complet && e.remissible_en_l_etat);
+    let c = ent.droits_extrait_lire(etab, dir, DIR, demande, v[0].id).await.unwrap();
+    assert!(!c.complet);
+    let dit = |section: &str, mot: &str| {
+        c.sections
+            .iter()
+            .find(|s| s.fournisseur == section)
+            .unwrap()
+            .exclusions
+            .iter()
+            .any(|x| x.motif.contains(mot))
+    };
+    assert!(dit("vie_scolaire", "sanctions"), "la discipline est nommée");
+    assert!(dit("vie_pratique", "matériel prêté"), "les prêts sont nommés");
+    assert!(dit("finances", "porte-monnaie"), "le porte-monnaie est nommé");
+    assert!(dit("administratif", "ent_foyer"), "une table sans rattachement est nommée");
+    let pdf = crate::droits_remise::lignes_pdf(&c, "RGPD-1", 1).join("\n");
+    assert!(pdf.contains("n'est pas complet") && pdf.contains("Non remis — autres données du domaine : discipline"));
+    // Aucune protection n'est nommée (R-RG46).
+    for interdit in ["ent_adresse_protegee", "ent_personne_reserve", "ent_eleve_interdiction", "ent_eleve_confidentialite"] {
+        assert!(!pdf.contains(interdit), "{interdit}");
+    }
+}
+
+/// Une table de santé, tant que le module est inactif, est **exclue et listée**, et son contenu n'est jamais lu.
 #[tokio::test]
 async fn g3b_sante_exclue_et_listee_module_inactif() {
     let Some((ent, cast)) = labo().await else {
@@ -786,4 +850,152 @@ async fn g3b_pf6_fichier_partage_alerte_une_fois() {
     .await
     .unwrap();
     assert_eq!(attente, 1, "une seule ligne de journal en attente");
+}
+
+/// Les lignes de facture, réductions et tâches de facturation portent des montants et des détails du **payeur** : un parent non payeur
+/// n'en reçoit rien dans l'extrait de l'élève, le payeur les reçoit.
+#[tokio::test]
+async fn g3b_finances_de_l_eleve_reservees_au_payeur() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    let lea = cast.eleve_lea_id;
+    let p = ent.pool_verif();
+    let (payeur, autre) = (Uuid::new_v4(), Uuid::new_v4());
+    let foyer = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_foyer (id, etablissement_id, libelle) VALUES ($1, $2, 'Foyer payeur')")
+        .bind(foyer)
+        .bind(etab)
+        .execute(p)
+        .await
+        .expect("foyer");
+    for (personne, est_payeur) in [(payeur, true), (autre, false)] {
+        sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom) VALUES ($1, $2, 'Parent')")
+            .bind(personne)
+            .bind(etab)
+            .execute(p)
+            .await
+            .expect("personne");
+        sqlx::query(
+            "INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, user_id, personne_id, autorite_parentale,
+                    foyer_id, est_payeur, part_paiement)
+             VALUES ($1, $2, $3, NULL, $4, true, $5, $6, CASE WHEN $6 THEN 100 END)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(lea)
+        .bind(personne)
+        .bind(est_payeur.then_some(foyer))
+        .bind(est_payeur)
+        .execute(p)
+        .await
+        .expect("lien");
+    }
+    sqlx::query(
+        "INSERT INTO ent_fin_tache (id, etablissement_id, nature, eleve_id, categorie, depuis, detail)
+         VALUES (gen_random_uuid(), $1, 'payeur_manquant', $2, 'toutes', ent_aujourdhui(), 'détail du foyer payeur')",
+    )
+    .bind(etab)
+    .bind(lea)
+    .execute(p)
+    .await
+    .expect("tâche de facturation");
+    sqlx::query(
+        "INSERT INTO ent_fin_controle_normal (etablissement_id, annee_scolaire, eleve_id, code, motif, decide_par)
+         VALUES ($1, '2026-2027', $2, 'sans_cantine', 'motif confidentiel du foyer', $3)",
+    )
+    .bind(etab)
+    .bind(lea)
+    .bind(dir)
+    .execute(p)
+    .await
+    .expect("contrôle marqué normal");
+    let facture = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_fac_facture (id, etablissement_id, foyer_id, numero, libelle, statut, total_centimes, created_at)
+         VALUES ($1, $2, $3, 'RGPD-1', 'Scolarité', 'brouillon', 12300, now())",
+    )
+    .bind(facture)
+    .bind(etab)
+    .bind(foyer)
+    .execute(p)
+    .await
+    .expect("facture");
+    sqlx::query(
+        "INSERT INTO ent_fac_ligne (id, etablissement_id, facture_id, eleve_id, libelle, quantite, montant_unitaire_centimes)
+         VALUES (gen_random_uuid(), $1, $2, $3, 'Scolarité', 1, 12300)",
+    )
+    .bind(etab)
+    .bind(facture)
+    .bind(lea)
+    .execute(p)
+    .await
+    .expect("ligne");
+    for (personne, attendu) in [(autre, false), (payeur, true)] {
+        let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+        let d = ent
+            .droits_saisir_au_guichet(
+                etab,
+                dir,
+                DIR,
+                SaisieDemande {
+                    canal: "courrier",
+                    recue_le: jour,
+                    demandeur_compte_id: None,
+                    demandeur_personne_id: Some(personne),
+                    demandeur_nom_saisi: Some("Parent"),
+                    demandeur_contact: Some("courrier postal"),
+                    qualite: "titulaire_autorite",
+                    sujet_type: "eleve",
+                    sujet_id: Some(lea),
+                    sujet_nom_saisi: None,
+                    droits: &["acces"],
+                    perimetre_texte: None,
+                    perimetre_du: None,
+                    perimetre_au: None,
+                },
+            )
+            .await
+            .expect("saisie");
+        ent.droits_verifier_identite(etab, cast.administratif.user_id, "administratif", d.id, "code_courriel", true, None, None)
+            .await
+            .expect("identité");
+        ent.droits_arbitrer_identite(etab, dir, DIR, d.id, true, "livret de famille vu au guichet")
+            .await
+            .expect("arbitrage");
+        let e = ent.droits_extrait_assembler(etab, dir, DIR, d.id, None).await.expect("assemblage");
+        let contenu = ent.droits_extrait_lire(etab, dir, DIR, d.id, e[0].id).await.expect("lecture");
+        for table in ["ent_fac_ligne", "ent_fin_tache", "ent_fin_controle_normal"] {
+            let recu = contenu
+                .sections
+                .iter()
+                .flat_map(|s| s.tables.iter())
+                .any(|t| t.nom == table && !t.lignes.is_empty());
+            assert_eq!(recu, attendu, "{table}, payeur : {attendu}");
+        }
+    }
+}
+
+/// Toute table de finances exportable qui porte `eleve_id` est classée : réservée au payeur, ou au foyer payeur.
+/// Une table ajoutée sans ce classement sortirait dans l'extrait demandé par n'importe quel parent.
+#[tokio::test]
+async fn g3b_finances_par_eleve_toutes_classees() {
+    let Some((ent, _)) = labo().await else {
+        return;
+    };
+    let avec_eleve: Vec<String> = sqlx::query_scalar(
+        "SELECT table_name::text FROM information_schema.columns
+          WHERE table_schema = 'public' AND column_name = 'eleve_id'",
+    )
+    .fetch_all(ent.pool_verif())
+    .await
+    .unwrap();
+    let oublis: Vec<&str> = crate::registre_donnees::REGISTRE
+        .iter()
+        .filter(|t| t.domaine == "finances" && t.export_portabilite && avec_eleve.iter().any(|n| n == t.nom))
+        .map(|t| t.nom)
+        .filter(|n| !crate::droits_extrait::reservee_au_payeur(n))
+        .collect();
+    assert!(oublis.is_empty(), "à réserver au payeur (droits_extrait.rs) : {oublis:?}");
 }

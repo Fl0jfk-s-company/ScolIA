@@ -14,7 +14,9 @@ import java.time.format.DateTimeFormatter
 // `POST /examens/epreuves/{id}/incidents`). Le surveillant voit sa salle, pointe les candidats, signale un incident ; le serveur
 // juge (R-EX12) : il ne rend jamais le motif d'un aménagement, seulement les codes des mesures à appliquer.
 // **Aucun cache hors ligne dans ce lot** : l'émargement partirait avec une clé d'idempotence, mais la file d'attente hors ligne de
-// l'appel n'est pas branchée ici (voir la livraison). Hors du lot : erratum reçu en salle (EXA-422, aucune route serveur).
+// l'appel n'est pas branchée ici (voir la livraison).
+// Erratum reçu en salle (EXA-422) : `ent-db/src/examens_errata.rs`, `GET /examens/mes-errata`, `POST /examens/errata/{id}/lu`. La gestion
+// publie une correction du sujet ; le surveillant la lit dans sa salle et accuse réception (un seul accusé, rejouable sans effet).
 
 @Serializable
 data class MaSurveillance(
@@ -56,6 +58,18 @@ data class IncidentBody(
     @SerialName("salle_epreuve_id") val salleEpreuveId: String? = null,
     val nature: String,
     val description: String,
+)
+
+/** Un erratum reçu en salle (`GET /examens/mes-errata`) : une correction du sujet, numérotée par épreuve. */
+@Serializable
+data class ErratumExamen(
+    val id: String,
+    @SerialName("epreuve_id") val epreuveId: String,
+    @SerialName("libelle_epreuve") val libelleEpreuve: String,
+    val numero: Int,
+    val texte: String,
+    @SerialName("publie_le") val publieLe: String,
+    val lu: Boolean = false,
 )
 
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur décide. */
@@ -124,6 +138,21 @@ object SurveillanceExamens {
     /** Un candidat présent et pas encore sorti peut quitter la salle ; un absent ou un non pointé, non. */
     fun peutSortir(c: LigneAppelExamen) = (c.statut == "present" || c.statut == "retard") && c.sortieLe == null
 
+    /** Errata d'une épreuve, les non lus d'abord, puis du plus récent au plus ancien. */
+    fun erratasEpreuve(l: List<ErratumExamen>, epreuveId: String): List<ErratumExamen> =
+        l.filter { it.epreuveId == epreuveId }.sortedWith(compareBy<ErratumExamen> { it.lu }.thenByDescending { it.numero })
+
+    fun nbNonLus(l: List<ErratumExamen>, epreuveId: String? = null) = l.count { !it.lu && (epreuveId == null || it.epreuveId == epreuveId) }
+
+    /** « 2 errata à lire » ; vide s'il n'y en a pas (rien à afficher). */
+    fun libelleNonLus(n: Int) = when (n) {
+        0 -> ""
+        1 -> "1 erratum à lire"
+        else -> "$n errata à lire"
+    }
+
+    fun titreErratum(e: ErratumExamen) = "Erratum n° ${e.numero} · ${e.libelleEpreuve}"
+
     fun erreurIncident(description: String): String? = when {
         description.trim().isEmpty() -> "Décris ce qui s'est passé."
         description.trim().length > DESCRIPTION_MAX -> "La description est trop longue."
@@ -136,6 +165,7 @@ object SurveillanceExamens {
     fun intentionEmargement(candidat: String, statut: String) = "exa-emargement:$candidat:$statut"
     fun intentionSortie(candidat: String, abandon: Boolean) = "exa-sortie:$candidat:$abandon"
     fun intentionIncident(c: IncidentBody) = "exa-incident:${c.salleEpreuveId ?: ""}:${c.nature}:${c.description}"
+    fun intentionErratumLu(erratumId: String) = "exa-erratum-lu:$erratumId"
 }
 
 // ---------- Appels ----------
@@ -156,6 +186,13 @@ suspend fun ApiClient.sortieCandidat(candidatId: String, copieRendue: Boolean, a
 
 suspend fun ApiClient.signalerIncidentExamen(epreuveId: String, corps: IncidentBody, cle: String? = null): CreeIncident =
     post("/examens/epreuves/${ApiClient.seg(epreuveId)}/incidents", json.encodeToString(IncidentBody.serializer(), corps), CreeIncident.serializer(), cle = cle)
+
+suspend fun ApiClient.erratasExamen(): List<ErratumExamen> =
+    get("/examens/mes-errata", ListSerializer(ErratumExamen.serializer()))
+
+suspend fun ApiClient.accuserErratum(erratumId: String, cle: String? = null) {
+    post("/examens/errata/${ApiClient.seg(erratumId)}/lu", "{}", CorpsVide, cle = cle)
+}
 
 // ---------- Module (registre) ----------
 

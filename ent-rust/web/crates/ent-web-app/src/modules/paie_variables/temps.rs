@@ -8,21 +8,22 @@ use chrono::NaiveDate;
 use ent_types::paie_rh::{HeureDto, SalarieDto};
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    AccesRefuse, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, TonEtat,
-    Variante,
+    AccesRefuse, Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Selection,
+    Squelette, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
 use super::modele::{
-    heures_en_centiemes, libelle_etat_heure, libelle_nature_heure, libelle_salarie, motif_valide,
-    phrase_heures,
+    heures_en_centiemes, libelle_etat_heure, libelle_nature_heure, libelle_salarie, mois_demande,
+    motif_valide, phrase_heures,
 };
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::temps::a_paris;
 
 #[component]
 pub fn PageTempsRh() -> impl IntoView {
@@ -83,8 +84,8 @@ fn Salarie(liste: Vec<SalarieDto>) -> impl IntoView {
             let s: Uuid = s
                 .parse()
                 .map_err(|_| ApiError::Invalide("Choisissez un salarié.".into()))?;
-            let m = NaiveDate::parse_from_str(&format!("{m}-01"), "%Y-%m-%d")
-                .unwrap_or_else(|_| chrono::Utc::now().date_naive());
+            let m = mois_demande(&m, a_paris(chrono::Utc::now()).date())
+                .map_err(|e| ApiError::Invalide(e.into()))?;
             session::client().rh_heures(s, m).await
         }
     });
@@ -94,6 +95,14 @@ fn Salarie(liste: Vec<SalarieDto>) -> impl IntoView {
     let attestee = RwSignal::new(false);
     let refus = RwSignal::new(None::<Uuid>);
     let motif = RwSignal::new(String::new());
+    // Changer de salarié ou de mois ferme le refus en cours : il ne porte plus sur une heure affichée.
+    Effect::new(move |_| {
+        let _ = (salarie.get(), mois.get());
+        refus.set(None);
+        motif.set(String::new());
+    });
+    let a_annuler = RwSignal::new(None::<Uuid>);
+    let confirmer_annulation = RwSignal::new(false);
     let _ = noms;
     let natures = vec![
         (
@@ -149,6 +158,9 @@ fn Salarie(liste: Vec<SalarieDto>) -> impl IntoView {
             return;
         };
         if !motif_valide(&m) {
+            ecriture
+                .erreur
+                .set(Some("Indiquez un motif de 3 à 300 caractères.".into()));
             return;
         }
         refus.set(None);
@@ -169,6 +181,20 @@ fn Salarie(liste: Vec<SalarieDto>) -> impl IntoView {
 
     view! {
         <RetourEcriture ecriture=ecriture/>
+        <Confirmation
+            ouvert=confirmer_annulation
+            id="tr-confirmer-annulation"
+            titre="Annuler cette heure ?"
+            message="L'heure est annulée définitivement : il faudra la déclarer à nouveau."
+            libelle_confirmer="Annuler l'heure"
+            libelle_annuler="Garder l'heure"
+            danger=true
+            on_confirmer=Callback::new(move |_| {
+                if let Some(h) = a_annuler.get_untracked() {
+                    annuler(h);
+                }
+            })
+        />
         <section class="rh-section" aria-label="Choix du salarié et du mois">
             <Selection id="tr-salarie" libelle="Salarié" valeur=salarie options=options/>
             <ChampTexte id="tr-mois" libelle="Mois" valeur=mois genre="month"/>
@@ -225,7 +251,10 @@ fn Salarie(liste: Vec<SalarieDto>) -> impl IntoView {
                                             </div>
                                         })}
                                         {(peut_gerer && vivante).then(|| view! {
-                                            <Bouton variante=Variante::Discret on_click=Callback::new(move |_| annuler(id))>"Annuler"</Bouton>
+                                            <Bouton variante=Variante::Discret on_click=Callback::new(move |_| {
+                                                a_annuler.set(Some(id));
+                                                confirmer_annulation.set(true);
+                                            })>"Annuler"</Bouton>
                                         })}
                                     </li>
                                 }

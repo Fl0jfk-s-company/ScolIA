@@ -1,0 +1,53 @@
+{
+  "corps": {
+    "administre": false,
+    "campagnes": [
+      {
+        "classes": [
+          {
+            "classe_id": "00000000-0000-4000-8000-000000000030",
+            "code": "2NDE1",
+            "niveau": null
+          }
+        ],
+        "creneaux": [
+          {
+            "animateur": "Mme Martin",
+            "debut": "09:00",
+            "fin": "10:00",
+            "id": "00000000-0000-4000-8000-000000000021",
+            "inscrits": [],
+            "jour": "2027-01-25",
+            "places": 8,
+            "pris": 3,
+            "salle": "B12",
+            "specialite": "Mathématiques"
+          }
+        ],
+        "description": "Choisis les présentations auxquelles tu veux assister.",
+        "eleves": [
+          {
+            "choisis": [
+              "00000000-0000-4000-8000-000000000021"
+            ],
+            "classe": "2NDE1",
+            "eleve_id": "00000000-0000-4000-8000-000000000010",
+            "nom": "Durand Léa",
+            "valide": false
+          }
+        ],
+        "etat": "ouverte",
+        "id": "00000000-0000-4000-8000-000000000020",
+        "limite": "2027-01-20",
+        "max_choix": 4,
+        "min_choix": 2,
+        "ouverte": true,
+        "titre": "Découverte des spécialités"
+      }
+    ],
+    "classes": [],
+    "personnels": []
+  },
+  "route": "GET /specialites",
+  "statut": 200
+}

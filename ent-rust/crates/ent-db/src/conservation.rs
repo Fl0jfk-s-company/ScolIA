@@ -168,6 +168,7 @@ pub const CATALOGUE: &[Categorie] = &[
     c("com.envoi", "files d'envoi, notifications, appareils", "envoi", Some(1), Some(12), S::Destruction, SANS_SOURCE, R, false, "8"),
     c("export.archive", "archives d'export", "génération", Some(0), None, S::Destruction, "PORTABILITE_EXPORTS.md §8 : 7 jours", V, false, "28"),
     c("mes.reprise", "file de rapprochement et trace des décisions de la reprise depuis l'ancien outil", "fin de la reprise (zone vidée)", None, Some(12), S::Destruction, SANS_SOURCE, NV, false, "28"),
+    c("ins.mandat", "mandats, candidatures et résultats d'élection des instances (socle 46)", "fin du mandat", None, None, S::Tri, "46_INSTANCES.md §17.3 : durée du mandat puis archives des PV, à valider par le DPO et le service d'archives", NV, false, "46"),
     c("tech.parametrage", "paramétrage et référentiels sans donnée personnelle", "vie de l'établissement", None, None, S::SuitContrat, SANS_SOURCE, R, false, "—"),
 ];
 
@@ -254,6 +255,10 @@ pub fn categorie_de_table(t: &ClasseTable) -> &'static str {
     let has = |s: &str| n.contains(s);
     if n == "ent_journal_modif" {
         return "jrn.modification";
+    }
+    // Socle 46 : mandats d'instance et tout ce qui touche à l'élection des délégués (candidats, voix, tirages, résultats).
+    if n == "ent_mandat" || n.starts_with("ent_scrutin") {
+        return "ins.mandat";
     }
     if t.sante && !matches!(t.domaine, "personnels_absences" | "assiduite") {
         return "sante.dossier";

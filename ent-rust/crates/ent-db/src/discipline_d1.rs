@@ -14,6 +14,7 @@
 //!
 //! Tout accès passe par `TenantTx` (RLS de l'établissement) ; une référence d'un autre établissement est introuvable.
 
+use crate::notif_modules::{notifier_comptes, Avis};
 use crate::outbox::Publier;
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
@@ -85,6 +86,24 @@ impl Default for ProfilDiscipline {
             exclusion_cours_alerte_minutes: 10,
         }
     }
+}
+
+/// Cadre appliqué tant que la page « Réglages de la discipline » n'a rien enregistré : le secteur de la
+/// fiche établissement (DI01), et le public si la fiche n'est pas remplie.
+pub(crate) async fn cadre_de_la_fiche(conn: &mut PgConnection, etab: Uuid) -> Result<String, EntDbError> {
+    let secteur: Option<String> =
+        sqlx::query_scalar("SELECT secteur FROM ent_etablissement_profil WHERE etablissement_id = $1")
+            .bind(etab)
+            .fetch_optional(conn)
+            .await
+            .map_err(db)?;
+    Ok(match secteur.as_deref() {
+        Some("prive_sous_contrat") => CadreProcedure::PriveSousContrat,
+        Some("prive_hors_contrat") => CadreProcedure::PriveHorsContrat,
+        _ => CadreProcedure::Eple,
+    }
+    .code()
+    .into())
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -616,8 +635,15 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
+        let p = match p {
+            Some(p) => p,
+            None => ProfilDiscipline {
+                cadre: cadre_de_la_fiche(&mut tx, etab).await?,
+                ..Default::default()
+            },
+        };
         tx.commit().await.map_err(db)?;
-        Ok(p.unwrap_or_default())
+        Ok(p)
     }
 
     /// Définit le profil (DIS-100). Les planchers (2 jours de défense, 5 jours de convocation) sont des contraintes de
@@ -1223,6 +1249,21 @@ impl PgEnt {
                 acteur,
             )
             .await?;
+            // DI04 : la direction et les CPE (ceux qui traitent les incidents) sont prévenus tout de suite.
+            let mut equipe = self
+                .porteurs_du_droit_conn(&mut tx, etab, Action::DisciplineIncidentsTraiter)
+                .await?;
+            equipe.retain(|u| *u != acteur);
+            let avis = Avis {
+                etablissement_id: etab,
+                kind: "discipline.incident_grave",
+                titre: "Incident grave signalé",
+                corps: "Ouvrez la file des incidents dans ScolIA pour le traiter.",
+                eleve_id: None,
+                objet_id: id,
+                cle: format!("discipline:incident:{id}"),
+            };
+            notifier_comptes(&mut tx, &avis, &equipe).await?;
         }
         tx.commit().await.map_err(db)?;
         Ok(IncidentDeclare {

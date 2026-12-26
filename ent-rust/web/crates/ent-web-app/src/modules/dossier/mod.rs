@@ -114,7 +114,10 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
         details.push("majeur".into());
     }
     if let Some(r) = fiche.regime.clone().filter(|r| !r.trim().is_empty()) {
-        details.push(format!("régime {r}"));
+        details.push(format!(
+            "régime {}",
+            crate::composants_metier::regime_lisible(&r)
+        ));
     }
     let sous_titre = details.join(" · ");
 

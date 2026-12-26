@@ -343,6 +343,9 @@ impl PgEnt {
         exiger_centre(&mut tx, etab, session).await?;
         let mut n = 0;
         for c in &liste {
+            if let Some(u) = c.user_id {
+                crate::examens_ex4::personnel(&mut tx, etab, u).await?;
+            }
             n += sqlx::query("INSERT INTO ent_exa_centre_surveillant (id, etablissement_id, session_id, user_id, nom, prenom, recu_par) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING")
                 .bind(Uuid::new_v4()).bind(etab).bind(session).bind(c.user_id).bind(c.nom.trim()).bind(c.prenom.trim()).bind(acteur)
                 .execute(&mut *tx).await.map_err(erreur_garde)?.rows_affected() as usize;

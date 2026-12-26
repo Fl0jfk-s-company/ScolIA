@@ -152,6 +152,9 @@ impl PgEnt {
 
     async fn seed_labo_cast_sous_garde(&self, jour: NaiveDate) -> Result<LaboCast, EntDbError> {
         let etab = Uuid::new_v4();
+        // Les tâches transverses lancées par ce test se limitent à ses propres établissements.
+        #[cfg(test)]
+        crate::tenant_tx::inscrire_etablissement_du_test(etab);
         // Le semis joue des gestes de santé / psychologie : le verrou « module santé » (D-02,
         // audit n° 1) est levé le temps du semis, puis l'établissement revient à l'état par
         // défaut (désactivé) — ce que les tests de refus par défaut supposent.

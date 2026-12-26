@@ -46,6 +46,13 @@ const INTERDITS_GLOBAUX: &[&str] = &["storage_key", "password_hash", "argon2"];
 /// On ne les éprouve pas pour le cloisonnement (elles n'ouvrent pas de données
 /// d'un établissement par identifiant).
 const PUBLIQUES: &[(&str, &str)] = &[
+    // Socle 39, lot ST1 (c) : lien personnel de signature d'une convention de stage (le jeton tient lieu d'identité,
+    // l'établissement vient de l'adresse, débit limité par IP).
+    ("GET", "/signature-stage/{jeton}"),
+    ("GET", "/signature-stage/{jeton}/pdf"),
+    ("POST", "/signature-stage/{jeton}/code"),
+    ("POST", "/signature-stage/{jeton}/signature"),
+    ("POST", "/signature-stage/{jeton}/papier"),
     // Dépôt d'une demande de droit sans compte (socle 27, G3a, RGP-142) : l'établissement vient de l'adresse, la réponse est
     // invariable (R-RG42), débit limité par IP et par contact.
     ("POST", "/rgpd/demandes/sans-compte"),
@@ -81,6 +88,24 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/orientation/lien/{id}/consulter"),
     ("POST", "/orientation/lien/{id}/code"),
     ("POST", "/orientation/lien/{id}/fiche"),
+    // Rendez-vous d'inscription et portes ouvertes (socle 3) : pages publiques sans compte, établissement tiré de
+    // l'adresse ; le jeton du lien secret (empreinte seule en base, expirant) fait foi sur les routes `lien` ; débit limité.
+    ("GET", "/rdv-inscription/directions"),
+    ("GET", "/rdv-inscription/directions/{code}/creneaux"),
+    ("POST", "/rdv-inscription/lien/consulter"),
+    ("POST", "/rdv-inscription/lien/annuler"),
+    ("POST", "/rdv-inscription/lien/deplacer"),
+    ("POST", "/rdv-inscription/lien/reconfirmer"),
+    ("GET", "/portes-ouvertes"),
+    ("POST", "/portes-ouvertes/inscriptions"),
+    ("POST", "/portes-ouvertes/lien/consulter"),
+    ("POST", "/portes-ouvertes/lien/annuler"),
+    ("POST", "/portes-ouvertes/lien/changer"),
+    ("POST", "/portes-ouvertes/lien/avis"),
+    ("GET", "/offres-partenaires"),
+    ("GET", "/offres-partenaires/{slug}"),
+    ("GET", "/invitation-evenement/{slug}"),
+    ("POST", "/invitation-evenement/{slug}/reponses"),
 ];
 const HANDLERS_PUBLICS: &[&str] = &["ui_page"];
 
