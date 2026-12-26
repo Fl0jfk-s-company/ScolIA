@@ -33,3 +33,17 @@ impl ApiClient {
         self.appel(Methode::Get, &chemin, None).await
     }
 }
+
+impl ApiClient {
+    /// `GET /edt/demain` (`jour` : le lendemain par défaut).
+    pub async fn tableau_demain(
+        &self,
+        jour: Option<chrono::NaiveDate>,
+    ) -> Result<ent_types::edt_t4::TableauDemainDto, ApiError> {
+        let chemin = match jour {
+            Some(j) => format!("/edt/demain?jour={j}"),
+            None => "/edt/demain".to_string(),
+        };
+        self.appel(Methode::Get, &chemin, None).await
+    }
+}
