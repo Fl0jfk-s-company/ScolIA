@@ -209,7 +209,15 @@ async fn les_ecrans_de_l_ecole_ne_proposent_ni_college_ni_lycee() {
     let sixieme = classe(&ent, etab, s).await;
     let n6 = niveau("6E").await.unwrap();
     sqlx::query("UPDATE ent_classe SET niveau_id = $2 WHERE id = $1").bind(sixieme).bind(n6).execute(ent.pool_verif()).await.unwrap();
+    // Un CP sans site, et un niveau au libellé propre à l'école (« CP-CE1 ») : proposés tous les deux.
+    let poser = |c: Uuid, n: Uuid, site: Option<Uuid>| {
+        sqlx::query("UPDATE ent_classe SET niveau_id = $2, site_id = $3 WHERE id = $1").bind(c).bind(n).bind(site).execute(ent.pool_verif())
+    };
+    let (sans_site, double) = (classe(&ent, etab, s).await, classe(&ent, etab, s).await);
+    poser(sans_site, niveau("CP").await.unwrap(), None).await.unwrap();
+    poser(double, niveau("CP-CE1").await.unwrap(), Some(s)).await.unwrap();
     let ids = ent.ecole_classes_ids(etab).await.unwrap();
+    assert!(ids.contains(&sans_site) && ids.contains(&double), "{ids:?}");
     assert!(ids.contains(&ecole));
     assert!(!ids.contains(&lycee) && !ids.contains(&sixieme), "{ids:?}");
 }
