@@ -204,6 +204,7 @@ pub mod sante_module;
 pub mod sante_mouvements;
 pub mod sante_pai;
 pub mod sante_registre;
+pub mod sante_trousses;
 pub mod securite;
 pub mod semaines_structure;
 pub mod signatures;

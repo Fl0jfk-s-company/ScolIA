@@ -270,6 +270,7 @@ mod sante_mouvements;
 mod sante_pai;
 mod sante_registre;
 mod sante_remise;
+mod sante_trousses;
 mod securite;
 mod specialites;
 mod structure_calendrier;
@@ -434,6 +435,9 @@ pub use sante_pai::{
 pub use sante_registre::{EtatFermetures, FermetureInfirmerie, LigneRegistre};
 pub use sante_remise::{
     AppelFamilleVu, FamilleRemise, Joignable, PersonneInterditeSante, RemiseEleveVue, RemiseSaisie,
+};
+pub use sante_trousses::{
+    InventaireTrousse, ProtocoleSoins, TrousseSaisie, TrousseUrgence, VersionProtocoleSoins,
 };
 pub use securite::EtatSession;
 pub use securite::{
