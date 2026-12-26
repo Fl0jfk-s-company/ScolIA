@@ -198,15 +198,16 @@ impl PgComptesSecuriteRepo {
     }
 
     /// La session finit au plus tard avec l'accès, et se ferme avec lui. S'il vient d'être clos, elle est déjà finie.
-    pub async fn lier_session_secours(&self, session: Uuid, acces: Uuid) -> Result<DateTime<Utc>, sqlx::Error> {
+    pub async fn lier_session_secours(&self, session: Uuid, etab: Uuid, acces: Uuid) -> Result<DateTime<Utc>, sqlx::Error> {
         sqlx::query_scalar(
-            "WITH a AS (SELECT id, expire_le, clos_le FROM ent_acces_secours WHERE id = $2 FOR UPDATE)
+            "WITH a AS (SELECT id, expire_le, clos_le FROM ent_acces_secours WHERE id = $2 AND etablissement_id = $3 FOR UPDATE)
              UPDATE ent_session s SET acces_secours_id = a.id, expires_at = LEAST(s.expires_at, a.expire_le),
                     revoked_at = CASE WHEN a.clos_le IS NULL THEN s.revoked_at ELSE now() END
-               FROM a WHERE s.id = $1 RETURNING s.expires_at",
+               FROM a WHERE s.id = $1 AND s.etablissement_id = $3 RETURNING s.expires_at",
         )
         .bind(session)
         .bind(acces)
+        .bind(etab)
         .fetch_one(&self.pool)
         .await
     }
@@ -221,10 +222,15 @@ impl PgComptesSecuriteRepo {
         .bind(etab)
         .fetch_all(&mut *tx)
         .await?;
-        sqlx::query("UPDATE ent_session SET revoked_at = now() WHERE acces_secours_id = ANY($1) AND revoked_at IS NULL")
-            .bind(&clos)
-            .execute(&mut *tx)
-            .await?;
+        // Une session garde l'établissement où elle s'est ouverte : celui de l'accès.
+        sqlx::query(
+            "UPDATE ent_session SET revoked_at = now()
+              WHERE etablissement_id = $2 AND acces_secours_id = ANY($1) AND revoked_at IS NULL",
+        )
+        .bind(&clos)
+        .bind(etab)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(!clos.is_empty())
     }
