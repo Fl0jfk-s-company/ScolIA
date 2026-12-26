@@ -56,6 +56,7 @@ pub(super) fn Transmissions(id: Uuid, direction: bool) -> impl IntoView {
 fn Ligne(id: Uuid, t: TransmissionDto, direction: bool, ecriture: Ecriture) -> impl IntoView {
     let tid = t.id;
     let motif_refus = RwSignal::new(String::new());
+    let proteges = RwSignal::new(false);
     let champs = t
         .champs
         .iter()
@@ -69,9 +70,10 @@ fn Ligne(id: Uuid, t: TransmissionDto, direction: bool, ecriture: Ecriture) -> i
     );
     let decider = move |accepter: bool| {
         let motif = (!accepter).then(|| motif_refus.get_untracked());
+        let confirme = proteges.get_untracked();
         ecriture.lancer(async move {
             session::client()
-                .voyage_transmission_decider(id, tid, accepter, motif)
+                .voyage_transmission_decider(id, tid, accepter, motif, confirme)
                 .await?;
             Ok(if accepter {
                 "Liste validée et mise en envoi.".to_string()
@@ -85,6 +87,7 @@ fn Ligne(id: Uuid, t: TransmissionDto, direction: bool, ecriture: Ecriture) -> i
             <p><strong>{t.raison_sociale.clone()}</strong>{format!(" · {} · {} élève(s) · {}", libelle_statut(&t.statut), t.nb_lignes, t.pays_destinataire)}</p>
             <p class="texte-attenue">{format!("Champs : {champs}. Motif : {}", t.motif)}</p>
             {a_decider.then(|| view! {
+                <Case id=format!("voy-transm-proteges-{tid}") libelle="S'il y a des élèves sous protection renforcée, j'ai vérifié qu'ils peuvent figurer dans la liste" coche=proteges/>
                 <ChampTexte id=format!("voy-transm-refus-{tid}") libelle="Motif si refus" valeur=motif_refus/>
                 <BoutonConfirme id=format!("voy-transm-valider-{tid}") libelle="Valider et envoyer"
                     titre="Envoyer la liste au prestataire ?" message=message_envoi.clone()

@@ -272,11 +272,12 @@ impl ApiClient {
         transmission: Uuid,
         accepter: bool,
         motif_refus: Option<String>,
+        confirme_proteges: bool,
     ) -> Result<TransmissionDto, ApiError> {
         self.appel(
             Methode::Post,
             &format!("/voyages/{id}/transmissions/{transmission}/decision"),
-            Some(json!({ "accepter": accepter, "motif_refus": motif_refus })),
+            Some(json!({ "accepter": accepter, "motif_refus": motif_refus, "confirme_proteges": confirme_proteges })),
         )
         .await
     }
