@@ -112,7 +112,7 @@ async fn numero_suivant(conn: &mut PgConnection, annee: i32) -> Result<i32, EntD
 }
 
 impl PgEnt {
-    pub async fn contrat_lire(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<ContratVue, EntDbError> {
+    pub async fn contrat_plateforme_lire(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<ContratVue, EntDbError> {
         self.exiger_action_etab(etab, acteur, role, Action::ContratLire).await?;
         self.contrat_vue(etab).await
     }

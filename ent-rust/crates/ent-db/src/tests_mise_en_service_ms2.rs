@@ -233,7 +233,7 @@ async fn contrat_factures_avoir_suspension_et_fin() {
     };
     let (etab, dir, sec) = etab_neuf(&ent, &cast).await;
     let ed = Editeur { nom: "Éditeur".into(), adresse: "1 rue de l'Essai".into(), siret: "12345678901234".into(), tva: None };
-    assert!(ent.contrat_lire(etab, dir, "direction").await.is_err(), "aucun contrat");
+    assert!(ent.contrat_plateforme_lire(etab, dir, "direction").await.is_err(), "aucun contrat");
     ent.plateforme_contrat_modifier(
         etab,
         &ModifierContrat {
@@ -247,7 +247,7 @@ async fn contrat_factures_avoir_suspension_et_fin() {
     )
     .await
     .unwrap();
-    assert!(interdit(&ent.contrat_lire(etab, sec, "administratif").await));
+    assert!(interdit(&ent.contrat_plateforme_lire(etab, sec, "administratif").await));
     assert_eq!(ent.plateforme_facturer(etab, d(2027, 8, 31), &ed).await.unwrap(), None, "pas commencé");
     let f1 = ent.plateforme_facturer(etab, d(2027, 9, 1), &ed).await.unwrap().unwrap();
     assert_eq!(ent.plateforme_facturer(etab, d(2027, 9, 1), &ed).await.unwrap(), None, "déjà facturé");
@@ -258,7 +258,7 @@ async fn contrat_factures_avoir_suspension_et_fin() {
     let rang = |n: &str| n.rsplit('-').next().unwrap().parse::<i32>().unwrap();
     assert!(rang(&f1) < rang(&a) && rang(&a) < rang(&f2));
     ent.plateforme_facture_payee(etab, &f2, d(2027, 9, 20)).await.unwrap();
-    let c = ent.contrat_lire(etab, dir, "direction").await.unwrap();
+    let c = ent.contrat_plateforme_lire(etab, dir, "direction").await.unwrap();
     assert_eq!(c.factures.len(), 3);
     let x = c.factures.iter().find(|f| f.numero == f2).unwrap();
     assert_eq!((x.ttc_centimes, x.payee_le), (144_000, Some(d(2027, 9, 20))));

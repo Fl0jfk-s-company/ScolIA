@@ -201,7 +201,7 @@ async fn guichet_activer(
 
 async fn contrat(State(s): State<AppState>, se: EntSession) -> Res<Json<ContratVue>> {
     s.ent
-        .contrat_lire(se.etablissement_id, se.user_id, &se.role)
+        .contrat_plateforme_lire(se.etablissement_id, se.user_id, &se.role)
         .await
         .map(Json)
         .map_err(map_db)

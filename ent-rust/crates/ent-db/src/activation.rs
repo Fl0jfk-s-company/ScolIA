@@ -307,7 +307,14 @@ impl PgEnt {
         self.audit_compte(etab, acteur, role, "activation_guichet", "Lien d'activation remis au guichet après constat d'identité", serde_json::json!({ "compte": compte }))
             .await;
         let lien = format!("{}/reset-mot-de-passe?token={brut}", url.trim_end_matches('/'));
-        let code = ent_pdf::Qr::encoder(lien.as_bytes()).map(|q| q.lignes()).unwrap_or_default();
+        let code = ent_pdf::Qr::encoder(lien.as_bytes()).map(|q| lignes_du_code(&q)).unwrap_or_default();
         Ok(LienGuichet { lien, code, expire_le })
     }
+}
+
+/// Le code à deux dimensions en lignes de « 0 » et « 1 », que le navigateur dessine sans aucune image distante.
+fn lignes_du_code(q: &ent_pdf::Qr) -> Vec<String> {
+    (0..q.taille())
+        .map(|y| (0..q.taille()).map(|x| if q.module(x, y) { '1' } else { '0' }).collect())
+        .collect()
 }
