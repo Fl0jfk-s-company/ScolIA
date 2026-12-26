@@ -7901,7 +7901,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     found
                 };
                 let Some(prof_user_id) = uid else {
-                    return Err(EdtImportParseError::ProfEmail.into());
+                    continue;
                 };
                 resolved.push(EdtImportLigne {
                     index: line.index,
@@ -7915,10 +7915,30 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     semaine_ab: line.semaine_ab,
                 });
             }
+            let inconnus = raw.iter().map(|l| l.prof_email.as_str()).filter(|e| cache.get(*e) == Some(&None));
+            if let Some(liste) = domain_eleve::liste_courte(inconnus) {
+                return Err(EdtImportParseError::ProfInconnu(liste).into());
+            }
             resolved
         } else {
             parse_edt_import_csv(csv)?
         };
+        // Une classe inconnue serait créée sans bruit par la base (« 6 A » à côté de « 6A ») :
+        // refusée dès que l'année courante a ses classes.
+        let classes: Vec<String> = sqlx::query_scalar(
+            "SELECT c.code FROM ent_classe c
+               JOIN ent_annee_scolaire a ON a.id = c.annee_id AND a.etablissement_id = c.etablissement_id
+              WHERE c.etablissement_id = $1 AND a.courante AND c.archivee_le IS NULL",
+        )
+        .bind(etablissement_id)
+        .fetch_all(&mut *TenantTx::begin(self.pool(), etablissement_id).await?)
+        .await?;
+        if !classes.is_empty() {
+            let inconnues = lines.iter().map(|l| l.classe.as_str()).filter(|c| !classes.iter().any(|k| k == c));
+            if let Some(liste) = domain_eleve::liste_courte(inconnues) {
+                return Err(EdtImportParseError::ClasseInconnue(liste).into());
+            }
+        }
         // D9 (socle 10 T0) : chaque professeur importé est membre de CET établissement.
         let profs: Vec<Uuid> = lines.iter().map(|l| l.prof_user_id).collect();
         self.exiger_membres_etablissement(etablissement_id, &profs)
@@ -20293,7 +20313,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let jour = self.aujourdhui_etablissement(etablissement_id).await?;
         // CH4c : une question qui lit des données passe par l'orchestrateur du cœur IA (tâche sans modèle restreinte à la capacité de
         // l'intention) ; l'aide, l'inconnu et le refus des besoins particuliers ne lisent rien et se calculent directement.
-        let (reponse, volume) = match crate::copilote_garde::capacite_de(&copilote::analyser(question)) {
+        let (mut reponse, volume) = match crate::copilote_garde::capacite_de(&copilote::analyser(question)) {
             Some(capacite) => {
                 self.copilote_via_orchestrateur(etablissement_id, actor_user_id, role, question, jour, capacite)
                     .await?
@@ -20344,10 +20364,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 entree.donnees = vec![(c.sensibilite, n)];
             }
         }
-        if let Err(e) = self.ia_tracer_entree(etablissement_id, &entree).await
-        {
+        match self.ia_tracer_entree(etablissement_id, &entree).await {
+            Ok(id) => reponse.journal_id = Some(id),
             // Le journal est une trace, pas une condition de la réponse : la panne est signalée à l'exploitation, jamais à la personne.
-            tracing::warn!(erreur = %e, "copilote : journal de l'IA non écrit");
+            Err(e) => tracing::warn!(erreur = %e, "copilote : journal de l'IA non écrit"),
         }
         Ok(reponse)
     }
@@ -20392,7 +20412,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 "capacites",
                 question,
                 "Je peux répondre à :",
-                json!({ "capacites": copilote::CAPACITES }),
+                json!({ "capacites": self.copilote_exemples(etablissement_id, actor_user_id, role).await? }),
             ),
             // Socle 35, IN0 (R-INC19) : refus sans aucune lecture, quel que soit le rôle.
             copilote::Intention::BesoinsParticuliers => ReponseCopilote {
@@ -20419,7 +20439,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 "inconnu",
                 question,
                 "Je ne comprends pas encore cette question. Essayez par exemple :",
-                json!({ "capacites": copilote::CAPACITES }),
+                json!({ "capacites": self.copilote_exemples(etablissement_id, actor_user_id, role).await? }),
             ),
             // Questions qui portent sur un périmètre (classe, niveau, cycle, établissement) : module dédié.
             i @ (copilote::Intention::Effectif { .. }

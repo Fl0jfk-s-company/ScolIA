@@ -5,6 +5,7 @@
 //! Le serveur calcule l'impact, le circuit et les chevauchements (proposition seulement, jamais un
 //! blocage) ; l'écran les affiche après coup.
 
+use crate::modules::paie_conges::modele::AVIS_TEMPS_PARTIEL;
 use ent_types::absences_personnels::{AbsenceDto, DeposerPieceBody, ImpactDto, NatureDto};
 use ent_types::personnels::AgentResumeDto;
 use ent_web_api::{depot_fichier, ApiError};
@@ -375,6 +376,7 @@ fn Formulaire(natures: Vec<NatureDto>) -> impl IntoView {
                             />
                         </div>
                         <Case id="decl-provisoire" libelle="Je prolongerai peut-être : la fin est une estimation" coche=fin_provisoire/>
+                        <p class="texte-attenue">{AVIS_TEMPS_PARTIEL}</p>
                     })}
 
                     <GroupeChoix

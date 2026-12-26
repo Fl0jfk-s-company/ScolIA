@@ -5,13 +5,16 @@
 //! de lecture sont décidés par le serveur, l'interface ne fait que s'y adapter.
 
 mod boite;
+mod boites_service;
 pub(crate) mod fichiers;
 mod fil;
 pub mod modele;
+mod modele_boites;
 mod mot_classe;
 mod nouveau;
 
 pub use boite::PageMessages;
+pub use boites_service::PageBoitesService;
 pub use fil::PageConversation;
 pub use mot_classe::PageMotDeClasse;
 pub use nouveau::PageNouveauMessage;

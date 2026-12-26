@@ -376,6 +376,36 @@ fn moyen_valide(m: &str) -> bool {
     ["especes", "cheque", "virement", "cb", "autre"].contains(&m)
 }
 
+type LigneReglement = (Uuid, Uuid, Option<String>, i64, String, Option<String>, NaiveDate, i64, Option<Uuid>, Option<String>, bool, Option<String>);
+
+const SELECT_REGLEMENT: &str = "SELECT r.id, r.foyer_id, fo.libelle, r.montant_centimes, r.moyen, r.reference, r.recu_le, r.non_impute_centimes,
+                        rc.id, rc.numero,
+                        (EXISTS (SELECT 1 FROM ent_fin_remise_ligne l WHERE l.etablissement_id = r.etablissement_id AND l.reglement_id = r.id)
+                         OR EXISTS (SELECT 1 FROM ent_fin_caisse_mouvement m WHERE m.etablissement_id = r.etablissement_id
+                                       AND m.reglement_id = r.id AND m.nature = 'encaissement')),
+                        a.nature
+                   FROM ent_fin_reglement r
+                   LEFT JOIN ent_foyer fo ON fo.id = r.foyer_id AND fo.etablissement_id = r.etablissement_id
+                   LEFT JOIN ent_fin_recu rc ON rc.etablissement_id = r.etablissement_id AND rc.reglement_id = r.id AND rc.nature = 'recu'
+                   LEFT JOIN ent_fin_reglement_annulation a ON a.etablissement_id = r.etablissement_id AND a.reglement_id = r.id";
+
+fn reglement_liste_dto(r: LigneReglement) -> ReglementListeDto {
+    ReglementListeDto {
+        id: r.0,
+        foyer_id: r.1,
+        foyer: r.2.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| format!("Foyer {}", &r.1.simple().to_string()[..8])),
+        montant_centimes: r.3,
+        moyen: r.4,
+        reference: r.5,
+        recu_le: r.6,
+        non_impute_centimes: r.7,
+        recu_id: r.8,
+        recu_numero: r.9,
+        remis: r.10,
+        annule: r.11,
+    }
+}
+
 impl PgEnt {
     async fn paiements_exiger(&self, etab: Uuid, actor: Uuid, role: &str, a: Action) -> Result<(), EntDbError> {
         if self.a_action_etablissement(etab, actor, role, a).await? {
@@ -1047,44 +1077,41 @@ impl PgEnt {
     pub async fn reglements_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, foyer: Option<Uuid>) -> Result<Vec<ReglementListeDto>, EntDbError> {
         self.exiger_lecture_paiements(etab, actor, role, foyer).await?;
         let mut tx = self.fin_tx(etab).await?;
-        let rows: Vec<(Uuid, Uuid, Option<String>, i64, String, Option<String>, NaiveDate, i64, Option<Uuid>, Option<String>, bool, Option<String>)> =
-            sqlx::query_as(
-                "SELECT r.id, r.foyer_id, fo.libelle, r.montant_centimes, r.moyen, r.reference, r.recu_le, r.non_impute_centimes,
-                        rc.id, rc.numero,
-                        (EXISTS (SELECT 1 FROM ent_fin_remise_ligne l WHERE l.etablissement_id = r.etablissement_id AND l.reglement_id = r.id)
-                         OR EXISTS (SELECT 1 FROM ent_fin_caisse_mouvement m WHERE m.etablissement_id = r.etablissement_id
-                                       AND m.reglement_id = r.id AND m.nature = 'encaissement')),
-                        a.nature
-                   FROM ent_fin_reglement r
-                   LEFT JOIN ent_foyer fo ON fo.id = r.foyer_id AND fo.etablissement_id = r.etablissement_id
-                   LEFT JOIN ent_fin_recu rc ON rc.etablissement_id = r.etablissement_id AND rc.reglement_id = r.id AND rc.nature = 'recu'
-                   LEFT JOIN ent_fin_reglement_annulation a ON a.etablissement_id = r.etablissement_id AND a.reglement_id = r.id
-                  WHERE r.etablissement_id = $1 AND ($2::uuid IS NULL OR r.foyer_id = $2)
-                  ORDER BY r.recu_le DESC, r.created_at DESC LIMIT 200",
-            )
-            .bind(etab)
-            .bind(foyer)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
+        let rows: Vec<LigneReglement> = sqlx::query_as(&format!(
+            "{SELECT_REGLEMENT} WHERE r.etablissement_id = $1 AND ($2::uuid IS NULL OR r.foyer_id = $2)
+              ORDER BY r.recu_le DESC, r.created_at DESC LIMIT 200"
+        ))
+        .bind(etab)
+        .bind(foyer)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(rows
-            .into_iter()
-            .map(|r| ReglementListeDto {
-                id: r.0,
-                foyer_id: r.1,
-                foyer: r.2.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| format!("Foyer {}", &r.1.simple().to_string()[..8])),
-                montant_centimes: r.3,
-                moyen: r.4,
-                reference: r.5,
-                recu_le: r.6,
-                non_impute_centimes: r.7,
-                recu_id: r.8,
-                recu_numero: r.9,
-                remis: r.10,
-                annule: r.11,
-            })
-            .collect())
+        Ok(rows.into_iter().map(reglement_liste_dto).collect())
+    }
+
+    /// Règlements en `cheque` pas encore remis en banque, ou en `especes` pas encore entrés en caisse, les plus anciens d'abord.
+    /// La liste générale s'arrête aux 200 derniers règlements, tous moyens confondus : un chèque oublié en sortirait.
+    pub async fn reglements_a_remettre_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, moyen: &str) -> Result<Vec<ReglementListeDto>, EntDbError> {
+        self.exiger_lecture_paiements(etab, actor, role, None).await?;
+        if !["cheque", "especes"].contains(&moyen) {
+            return Err(invalide("À remettre : cheque ou especes."));
+        }
+        let mut tx = self.fin_tx(etab).await?;
+        let rows: Vec<LigneReglement> = sqlx::query_as(&format!(
+            "{SELECT_REGLEMENT} WHERE r.etablissement_id = $1 AND r.moyen = $2 AND a.reglement_id IS NULL
+                AND NOT EXISTS (SELECT 1 FROM ent_fin_remise_ligne l WHERE l.etablissement_id = r.etablissement_id AND l.reglement_id = r.id)
+                AND NOT EXISTS (SELECT 1 FROM ent_fin_caisse_mouvement m WHERE m.etablissement_id = r.etablissement_id
+                                   AND m.reglement_id = r.id AND m.nature = 'encaissement')
+              ORDER BY r.recu_le, r.created_at, r.id LIMIT 500"
+        ))
+        .bind(etab)
+        .bind(moyen)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(rows.into_iter().map(reglement_liste_dto).collect())
     }
 
     /// Un reçu, une quittance ou une pièce d'annulation, tel que stocké, avec sa conformité (PAY-165).

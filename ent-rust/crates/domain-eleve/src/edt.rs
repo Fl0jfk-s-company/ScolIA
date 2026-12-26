@@ -205,6 +205,51 @@ pub enum EdtImportParseError {
     JourPronote,
     #[error("enseignant (e-mail) vide")]
     ProfEmail,
+    #[error("aucun compte pour {0} : invitez ces enseignants ou corrigez leur adresse")]
+    ProfInconnu(String),
+    #[error("classes inconnues cette année : {0}. Créez-les ou corrigez le fichier")]
+    ClasseInconnue(String),
+    #[error("ligne {0} : {1}")]
+    Ligne(usize, Box<EdtImportParseError>),
+}
+
+/// Les valeurs distinctes d'une liste, les cinq premières puis le nombre restant : tout se corrige en
+/// une fois, sans relancer l'import à chaque erreur.
+pub fn liste_courte<'a>(valeurs: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    let mut v: Vec<&str> = Vec::new();
+    for x in valeurs {
+        if !v.contains(&x) {
+            v.push(x);
+        }
+    }
+    let montrees: Vec<String> = v.iter().take(5).map(|x| format!("« {x} »")).collect();
+    match v.len() {
+        0 => None,
+        n if n > 5 => Some(format!("{} et {} autre(s)", montrees.join(", "), n - 5)),
+        _ => Some(montrees.join(", ")),
+    }
+}
+
+/// Le numéro est celui de la ligne dans le fichier (le titre est la ligne 1).
+fn lignes_numerotees<T>(
+    raw: &str,
+    mut lire: impl FnMut(usize, &str) -> Result<Option<T>, EdtImportParseError>,
+) -> Result<Vec<T>, EdtImportParseError> {
+    let mut out = Vec::new();
+    // Les tableurs ajoutent une marque d'ordre des octets qui masquait la ligne de titre.
+    for (i, line) in raw.trim_start_matches('\u{feff}').lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.chars().all(|c| c == ';') {
+            continue;
+        }
+        if let Some(l) = lire(i, line).map_err(|e| EdtImportParseError::Ligne(i + 1, Box::new(e)))? {
+            out.push(l);
+        }
+    }
+    if out.is_empty() {
+        return Err(EdtImportParseError::Empty);
+    }
+    Ok(out)
 }
 
 fn parse_time_hm(s: &str) -> Option<chrono::NaiveTime> {
@@ -279,12 +324,8 @@ fn parse_freq_pronote(s: &str) -> Option<EdtSemaineAb> {
 /// - Début/Fin = `08h00` ou `08:00`
 /// - Fréquence = H / A|S1 / B|S2
 pub fn parse_edt_pronote_csv(raw: &str) -> Result<Vec<EdtPronoteLigne>, EdtImportParseError> {
-    let mut out = Vec::new();
-    for (i, line) in raw.lines().enumerate() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
+    let mut index = 0;
+    lignes_numerotees(raw, |i, line| {
         let parts: Vec<&str> = line.split(';').map(str::trim).collect();
         if parts.len() < 6 {
             return Err(EdtImportParseError::Columns);
@@ -293,7 +334,7 @@ pub fn parse_edt_pronote_csv(raw: &str) -> Result<Vec<EdtPronoteLigne>, EdtImpor
             && (parts[0].eq_ignore_ascii_case("classe")
                 || parts[0].eq_ignore_ascii_case("class"))
         {
-            continue;
+            return Ok(None);
         }
         let classe = parts[0].to_string();
         let matiere = parts[1].to_string();
@@ -325,8 +366,9 @@ pub fn parse_edt_pronote_csv(raw: &str) -> Result<Vec<EdtPronoteLigne>, EdtImpor
             .map(|s| parse_freq_pronote(s).ok_or(EdtImportParseError::Semaine))
             .transpose()?
             .unwrap_or(EdtSemaineAb::Toutes);
-        out.push(EdtPronoteLigne {
-            index: out.len(),
+        index += 1;
+        Ok(Some(EdtPronoteLigne {
+            index: index - 1,
             classe,
             matiere_libelle: matiere,
             prof_email,
@@ -335,12 +377,8 @@ pub fn parse_edt_pronote_csv(raw: &str) -> Result<Vec<EdtPronoteLigne>, EdtImpor
             heure_fin,
             salle,
             semaine_ab,
-        });
-    }
-    if out.is_empty() {
-        return Err(EdtImportParseError::Empty);
-    }
-    Ok(out)
+        }))
+    })
 }
 
 /// Résout les e-mails Pronote → `EdtImportLigne` (callback = lookup user).
@@ -370,18 +408,14 @@ pub fn resolve_pronote_lignes(
 
 /// Parse CSV EDT natif (`;`, en-tête optionnelle).
 pub fn parse_edt_import_csv(raw: &str) -> Result<Vec<EdtImportLigne>, EdtImportParseError> {
-    let mut out = Vec::new();
-    for (i, line) in raw.lines().enumerate() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
+    let mut index = 0;
+    lignes_numerotees(raw, |i, line| {
         let parts: Vec<&str> = line.split(';').map(str::trim).collect();
         if parts.len() < 6 {
             return Err(EdtImportParseError::Columns);
         }
         if i == 0 && parts[0].eq_ignore_ascii_case("classe") {
-            continue;
+            return Ok(None);
         }
         let classe = parts[0].to_string();
         let matiere = parts[1].to_string();
@@ -415,8 +449,9 @@ pub fn parse_edt_import_csv(raw: &str) -> Result<Vec<EdtImportLigne>, EdtImportP
             .map(|s| EdtSemaineAb::parse(s).ok_or(EdtImportParseError::Semaine))
             .transpose()?
             .unwrap_or(EdtSemaineAb::Toutes);
-        out.push(EdtImportLigne {
-            index: out.len(),
+        index += 1;
+        Ok(Some(EdtImportLigne {
+            index: index - 1,
             classe,
             matiere_libelle: matiere,
             prof_user_id,
@@ -425,12 +460,8 @@ pub fn parse_edt_import_csv(raw: &str) -> Result<Vec<EdtImportLigne>, EdtImportP
             heure_fin,
             salle,
             semaine_ab,
-        });
-    }
-    if out.is_empty() {
-        return Err(EdtImportParseError::Empty);
-    }
-    Ok(out)
+        }))
+    })
 }
 
 /// Détecte conflits intra-lot + vs créneaux existants (prof / salle / classe).
