@@ -240,6 +240,29 @@ async fn stage_retire_le_repas_et_le_retablissement_le_verrouille() {
 }
 
 #[tokio::test]
+async fn dossier_de_stage_signe_retire_le_repas_et_l_arret_le_rend() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (etab, lea) = (cast.etablissement_id, cast.eleve_lea_id);
+    let (_, jour) = appel(&ent, &cast, "Cantine").await;
+    activite_midi(&ent, etab).await;
+    let jour = jour + chrono::Duration::days(3);
+    let stage_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_stage (id, etablissement_id, eleve_id, dispositif_code, du, au, etat)
+         SELECT $1, $2, $3, code, $4, $4, 'a_signer' FROM ref_stage_dispositif ORDER BY code LIMIT 1",
+    )
+    .bind(stage_id).bind(etab).bind(lea).bind(jour).execute(ent.pool_verif()).await.expect("dossier de stage");
+    let stage = "stage".to_string();
+    assert!(!retires(&ent, etab, lea, jour).await.contains(&stage), "non signé : le repas reste prévu");
+    sql(&ent, "UPDATE ent_stage SET etat = 'signe' WHERE etablissement_id = $1 AND id = $2", etab, stage_id).await;
+    assert!(retires(&ent, etab, lea, jour).await.contains(&stage));
+    // Jour déclaré non travaillé : le repas revient.
+    sqlx::query("INSERT INTO ent_stage_horaire_exception (id, etablissement_id, stage_id, jour) VALUES ($1,$2,$3,$4)")
+        .bind(Uuid::new_v4()).bind(etab).bind(stage_id).bind(jour).execute(ent.pool_verif()).await.expect("exception");
+    assert!(!retires(&ent, etab, lea, jour).await.contains(&stage));
+}
+
+#[tokio::test]
 async fn regime_pose_les_jours_sans_toucher_les_choix_a_la_main() {
     let Some((ent, cast)) = labo().await else { return };
     let (etab, lea) = (cast.etablissement_id, cast.eleve_lea_id);

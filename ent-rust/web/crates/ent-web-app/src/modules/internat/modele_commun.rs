@@ -138,4 +138,16 @@ mod tests {
             assert!(source.contains(debut), "{nom}");
         }
     }
+
+    /// Avant midi, « ce soir » désigne encore la nuit commencée la veille : la date civile ferait ouvrir un appel sur une
+    /// nuit future, que le serveur refuse.
+    #[test]
+    fn les_ecrans_de_la_nuit_suivent_la_nuit_en_cours() {
+        for (nom, source) in [
+            ("mod.rs", include_str!("mod.rs")),
+            ("nuit.rs", include_str!("nuit.rs")),
+        ] {
+            assert!(source.contains("nuit.set(Some(nuit_en_cours("), "{nom}");
+        }
+    }
 }

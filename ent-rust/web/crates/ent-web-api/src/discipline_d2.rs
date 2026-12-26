@@ -100,6 +100,58 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /discipline/retenues/seances` : une séance ponctuelle.
+    pub async fn discipline_creer_seance_retenue(
+        &self,
+        b: &NouvelleSeanceRetenueBody,
+    ) -> Result<SeanceRetenueDto, ApiError> {
+        self.appel(Methode::Post, "/discipline/retenues/seances", corps(b)?)
+            .await
+    }
+
+    /// `GET /discipline/retenues/gabarits` : les retenues de chaque semaine.
+    pub async fn discipline_gabarits_retenue(&self) -> Result<Vec<GabaritRetenueDto>, ApiError> {
+        self.appel(Methode::Get, "/discipline/retenues/gabarits", None)
+            .await
+    }
+
+    /// `POST /discipline/retenues/gabarits`.
+    pub async fn discipline_creer_gabarit_retenue(
+        &self,
+        b: &NouveauGabaritRetenueBody,
+    ) -> Result<GabaritRetenueDto, ApiError> {
+        self.appel(Methode::Post, "/discipline/retenues/gabarits", corps(b)?)
+            .await
+    }
+
+    /// `POST /discipline/retenues/gabarits/{id}/actif`.
+    pub async fn discipline_activer_gabarit_retenue(
+        &self,
+        id: Uuid,
+        actif: bool,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/discipline/retenues/gabarits/{id}/actif"),
+            Some(json!({ "actif": actif })),
+        )
+        .await
+    }
+
+    /// `POST /discipline/retenues/generer` : les séances des modèles actifs sur la période.
+    pub async fn discipline_generer_seances_retenue(
+        &self,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<BilanGenerationRetenueDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/discipline/retenues/generer",
+            Some(json!({ "du": du, "au": au })),
+        )
+        .await
+    }
+
     /// `GET /discipline/retenues/seances/{id}` : la liste du surveillant, sans motif ni donneur.
     pub async fn discipline_liste_retenue(&self, id: Uuid) -> Result<ListeRetenueDto, ApiError> {
         self.appel(
