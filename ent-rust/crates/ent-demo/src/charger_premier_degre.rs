@@ -6,10 +6,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{Datelike, NaiveDate, NaiveTime, Weekday};
-use domain_eleve::JoursMasque;
+use domain_eleve::{domaines_livret, JoursMasque};
 use ent_db::{
-    Acteur, CreateLien, EcoleProfilSaisi, EntreeCahierSaisie, LigneAppelSaisie, MembreEquipeSaisi,
-    PgEnt, PositionLivret,
+    Acteur, CreateLien, EcoleProfilSaisi, EntDbError, EntreeCahierSaisie, LigneAppelSaisie,
+    MembreEquipeSaisi, PgEnt, PositionLivret, RefusMetier,
 };
 use uuid::Uuid;
 
@@ -201,6 +201,13 @@ fn derniers_jours(avant: NaiveDate, n: usize) -> Vec<NaiveDate> {
     jours.reverse();
     jours
 }
+
+const APPRECIATIONS: [&str; 4] = [
+    "Trimestre régulier : le travail est suivi avec sérieux.",
+    "De beaux progrès depuis la rentrée, à poursuivre.",
+    "Participe volontiers ; l'attention reste à consolider.",
+    "Des acquis solides et une bonne autonomie.",
+];
 
 pub async fn charger_premier_degre(
     ent: &PgEnt,
@@ -616,6 +623,21 @@ pub async fn charger_premier_degre(
                 maitrise: maitrise.into(),
             });
     }
+    // Le jeu ne note que six disciplines en élémentaire : les autres sont complétées pour que la direction
+    // puisse valider un livret entier. La maternelle (cinq domaines) est déjà complète.
+    for positions in livret.values_mut() {
+        if positions.len() <= domaines_livret(1).len() {
+            continue;
+        }
+        for domaine in domaines_livret(2) {
+            if !positions.iter().any(|p| p.domaine == *domaine) {
+                positions.push(PositionLivret {
+                    domaine: (*domaine).into(),
+                    maitrise: "atteints".into(),
+                });
+            }
+        }
+    }
     let prof_de_classe: BTreeMap<&str, Uuid> = classes
         .iter()
         .filter_map(|c| Some((c["code"], *compte_de.get(c["enseignant_id"])?)))
@@ -625,18 +647,54 @@ pub async fn charger_premier_degre(
             let Some(&prof) = prof_de_classe.get(e["classe"]) else {
                 continue;
             };
-            ent.ecole_livret_positionner_for_actor(
+            // Rejouable : un trimestre déjà visé n'est plus modifiable, on le laisse tel quel.
+            match ent
+                .ecole_livret_positionner_for_actor(
+                    etab,
+                    "prof",
+                    prof,
+                    annee.id,
+                    eleve_de[eleve],
+                    periode,
+                    positions,
+                )
+                .await
+            {
+                Ok(_) => r.positionnements += positions.len(),
+                Err(EntDbError::Refus(RefusMetier::Conflit, _)) => continue,
+                Err(e) => return Err(etape("livret")(e)),
+            }
+            // La direction valide le trimestre : la famille le lit. Un livret incomplet reste en préparation.
+            if periode != "T1" {
+                continue;
+            }
+            let Some(directeur) = directeur else { continue };
+            let appreciation = APPRECIATIONS[r.positionnements % APPRECIATIONS.len()];
+            ent.ecole_livret_apprecier_for_actor(
                 etab,
                 "prof",
                 prof,
                 annee.id,
                 eleve_de[eleve],
                 periode,
-                positions,
+                appreciation,
             )
             .await
-            .map_err(etape("livret"))?;
-            r.positionnements += positions.len();
+            .map_err(etape("appréciation du livret"))?;
+            match ent
+                .ecole_livret_viser_for_actor(
+                    etab,
+                    "direction",
+                    directeur,
+                    annee.id,
+                    eleve_de[eleve],
+                    periode,
+                )
+                .await
+            {
+                Ok(_) | Err(EntDbError::Refus(RefusMetier::Conflit, _)) => {}
+                Err(e) => return Err(etape("visa du livret")(e)),
+            }
         }
     }
     Ok(r)

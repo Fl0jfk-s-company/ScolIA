@@ -187,3 +187,37 @@ async fn niveaux_d_une_classe_plusieurs_niveaux_et_compatibilite() {
     // Un autre établissement ne voit rien.
     assert!(ent.classe_niveaux_lister(Uuid::new_v4(), "direction", c).await.map(|v| v.is_empty()).unwrap_or(true));
 }
+
+#[tokio::test]
+async fn les_ecrans_de_l_ecole_ne_proposent_ni_college_ni_lycee() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let s = site(&ent, etab).await;
+    ent.ecole_profil_poser_for_actor(etab, "direction", saisie(s, "primaire")).await.unwrap();
+    let ecole = classe(&ent, etab, s).await;
+    let autre_site = site(&ent, etab).await;
+    let lycee = classe(&ent, etab, autre_site).await;
+    let niveau = |code: &'static str| {
+        sqlx::query_scalar::<_, Uuid>("INSERT INTO ent_niveau (id, etablissement_id, code, libelle) VALUES (gen_random_uuid(), $1, $2, $2) ON CONFLICT (etablissement_id, code) DO UPDATE SET code = EXCLUDED.code RETURNING id")
+            .bind(etab)
+            .bind(code)
+            .fetch_one(ent.pool_verif())
+    };
+    // Une classe de sixième sur le même site n'est pas proposée ; une classe d'école pas encore réglée l'est.
+    let sixieme = classe(&ent, etab, s).await;
+    let n6 = niveau("6E").await.unwrap();
+    sqlx::query("UPDATE ent_classe SET niveau_id = $2 WHERE id = $1").bind(sixieme).bind(n6).execute(ent.pool_verif()).await.unwrap();
+    // Un CP sans site, et un niveau au libellé propre à l'école (« CP-CE1 ») : proposés tous les deux.
+    let poser = |c: Uuid, n: Uuid, site: Option<Uuid>| {
+        sqlx::query("UPDATE ent_classe SET niveau_id = $2, site_id = $3 WHERE id = $1").bind(c).bind(n).bind(site).execute(ent.pool_verif())
+    };
+    let (sans_site, double) = (classe(&ent, etab, s).await, classe(&ent, etab, s).await);
+    poser(sans_site, niveau("CP").await.unwrap(), None).await.unwrap();
+    poser(double, niveau("CP-CE1").await.unwrap(), Some(s)).await.unwrap();
+    let ids = ent.ecole_classes_ids(etab).await.unwrap();
+    assert!(ids.contains(&sans_site) && ids.contains(&double), "{ids:?}");
+    assert!(ids.contains(&ecole));
+    assert!(!ids.contains(&lycee) && !ids.contains(&sixieme), "{ids:?}");
+}

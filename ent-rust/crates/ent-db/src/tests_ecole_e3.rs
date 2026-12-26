@@ -81,8 +81,17 @@ async fn livret_positions_domaines_du_cycle_visa_et_gel() {
     assert!(sqlx::query("UPDATE ent_ecole_livret_position SET maitrise = 'depasses' WHERE eleve_id = $1 AND periode = 'T1'").bind(lea).execute(ent.pool_verif()).await.is_err());
     assert!(sqlx::query("DELETE FROM ent_ecole_livret_periode WHERE eleve_id = $1").bind(lea).execute(ent.pool_verif()).await.is_err());
     ent.ecole_livret_positionner_for_actor(etab, "direction", user, annee, lea, "T2", &[pos("arts", "atteints")]).await.unwrap();
+    // La famille lit la seule période visée, en libellés ; ni l'autre famille, ni le personnel par cette porte.
+    let parent = cast.parent_lea.user_id;
+    let fam = ent.ecole_livret_famille_for_actor(etab, parent, "parent", lea).await.unwrap();
+    assert_eq!(fam.len(), 1, "le T2 non visé n'apparaît pas");
+    assert_eq!((fam[0].periode.as_str(), fam[0].appreciation.as_deref()), ("Trimestre 1", Some("Trimestre solide.")));
+    assert!(fam[0].domaines.iter().any(|d| d.domaine == "Français"), "{:?}", fam[0].domaines);
+    assert!(ent.ecole_livret_famille_for_actor(etab, cast.parent_tom.user_id, "parent", lea).await.is_err());
+    assert!(ent.ecole_livret_famille_for_actor(etab, user, "direction", lea).await.is_err());
     // Réouverture puis nouvelle modification.
     assert!(matches!(ent.ecole_livret_rouvrir_for_actor(etab, "parent", annee, lea, "T1").await, Err(EntDbError::Forbidden)));
     assert!(!ent.ecole_livret_rouvrir_for_actor(etab, "direction", annee, lea, "T1").await.unwrap().vise);
+    assert!(ent.ecole_livret_famille_for_actor(etab, parent, "parent", lea).await.unwrap().is_empty(), "rouvert : retiré de la vue famille");
     ent.ecole_livret_positionner_for_actor(etab, "direction", user, annee, lea, "T1", &[pos("arts", "depasses")]).await.unwrap();
 }
