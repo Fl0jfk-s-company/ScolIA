@@ -100,7 +100,13 @@ async fn le_tableau_du_personnel_complete_les_fiches_sans_adresse() {
         .await
         .unwrap();
     assert_eq!((fait.completes, fait.crees, fait.a_verifier), (1, 0, 2), "{:?}", fait.lignes);
-    let engages: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_agent_engagement WHERE etablissement_id = $1")
+    // Celui de la direction vient de son compte : seule la fiche complétée est comptée.
+    let engages: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_agent_engagement g
+           JOIN ent_agent a ON a.etablissement_id = g.etablissement_id AND a.id = g.agent_id
+           JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+          WHERE g.etablissement_id = $1 AND p.nom = 'Müller' AND g.nature = 'salarie_organisme'",
+    )
         .bind(etab)
         .fetch_one(ent.pool())
         .await
