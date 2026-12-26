@@ -286,10 +286,10 @@ pub fn PageAppelInternat() -> impl IntoView {
                 <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| vue.refetch())/>
             }.into_any(),
             Some(Ok(v)) => {
-                let pdf = format!("/web/api/internat/appels/{}/pdf", v.appel.id);
+                let pdf_appel_internat = format!("/web/api/internat/appels/{}/pdf", v.appel.id);
                 view! {
                     <VueAppel vue=v version=version/>
-                    <p><a href=pdf download="appel-internat.pdf">"Télécharger la liste en PDF"</a></p>
+                    <p><a href=pdf_appel_internat download="appel-internat.pdf">"Télécharger la liste en PDF"</a></p>
                 }.into_any()
             }
         }}
