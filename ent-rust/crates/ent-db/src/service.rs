@@ -7958,7 +7958,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 semaine_ab: c.semaine_ab,
             })
             .collect();
-        let report = detect_conflits_edt(&lines, &existing);
+        let (lines, deja_presents) = domain_eleve::lignes_nouvelles(lines, &existing);
+        let mut report = detect_conflits_edt(&lines, &existing);
+        report.messages = domain_eleve::decrire_conflits(&report, &lines);
+        report.lines += deja_presents;
+        report.deja_presents = deja_presents;
         let mut applied = 0usize;
         if !dry_run {
             if !report.conflicts.is_empty() {

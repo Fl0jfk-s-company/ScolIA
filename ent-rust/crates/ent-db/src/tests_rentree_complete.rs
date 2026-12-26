@@ -82,7 +82,7 @@ async fn le_tableau_du_personnel_complete_les_fiches_sans_adresse() {
         .unwrap();
     let corps = |appliquer| ImportPersonnelBody {
         contenu: format!(
-            "Nom;Prénom;Courriel;Fonction\nMuller;Zoe;zoe-{suffixe}@ent.local;Professeure\nHomonyme;Sam;sam-{suffixe}@ent.local;\nPrise;Lou;parent-{suffixe}@ent.local;\n"
+            "Nom;Prénom;Courriel;Fonction;Matricule\nMuller;Zoe;zoe-{suffixe}@ent.local;Professeure;M-7\nHomonyme;Sam;sam-{suffixe}@ent.local;;\nPrise;Lou;parent-{suffixe}@ent.local;;\n"
         ),
         appliquer,
         du: None,
@@ -112,6 +112,14 @@ async fn le_tableau_du_personnel_complete_les_fiches_sans_adresse() {
         .await
         .unwrap();
     assert_eq!(engages, 1, "la fiche complétée reçoit l'engagement choisi : {:?}", fait.lignes);
+    let matricules: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_agent WHERE etablissement_id = $1 AND matricule_interne = 'M-7'",
+    )
+    .bind(etab)
+    .fetch_one(ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(matricules, 1, "le matricule suit la fiche complétée : {:?}", fait.lignes);
     let rejeu = ent
         .importer_personnel_for_actor(etab, dir, "direction", &corps(true))
         .await
@@ -166,7 +174,14 @@ async fn l_emploi_du_temps_d_une_annee_close_ne_bloque_pas_la_suivante() {
         .importer_edt_csv_format_for_actor(etab, "direction", dir, &fichier("6A"), true, "pronote")
         .await
         .expect("aperçu");
-    assert!(!encore.conflicts.is_empty(), "même année : le double est signalé");
+    assert!(encore.conflicts.is_empty(), "le même fichier redéposé n'est pas un conflit");
+    assert_eq!((encore.lines, encore.deja_presents), (1, 1));
+    let decale = fichier("6A").replace("08h00;09h00", "08h30;09h30");
+    let corrige = ent
+        .importer_edt_csv_format_for_actor(etab, "direction", dir, &decale, true, "pronote")
+        .await
+        .expect("aperçu");
+    assert!(!corrige.conflicts.is_empty() && !corrige.messages.is_empty(), "même année : le double est signalé");
     let annee: Uuid = sqlx::query_scalar("SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante")
         .bind(etab)
         .fetch_one(ent.pool())
@@ -192,4 +207,49 @@ async fn l_emploi_du_temps_d_une_annee_close_ne_bloque_pas_la_suivante() {
     .await
     .unwrap();
     assert_eq!(relus, 1);
+}
+
+/// Un élève déjà connu reçoit le régime du fichier s'il n'en a pas ; un régime saisi est gardé.
+#[tokio::test]
+async fn le_reimport_complete_le_regime_sans_ecraser() {
+    let Some(ent) = connecter().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = Uuid::new_v4();
+    let (dir, _) = compte(&ent, etab, "direction").await;
+    let importer = |contenu: &str| {
+        let corps = ent_types::inscriptions::ImportBody {
+            nom_fichier: "regime.csv".into(),
+            contenu: contenu.to_string(),
+            tous_responsables_legaux: false,
+        };
+        let ent = &ent;
+        async move {
+            let lot = ent
+                .previsualiser_import_for_actor(etab, dir, "direction", &corps)
+                .await
+                .unwrap();
+            ent.appliquer_import_for_actor(etab, dir, "direction", lot.id)
+                .await
+                .unwrap();
+        }
+    };
+    importer("nom;prenom;date_naissance;regime\nUn;Ada;03/04/2014;\nDeux;Bo;04/05/2014;externe\n")
+        .await;
+    importer("nom;prenom;date_naissance;regime\nUn;Ada;03/04/2014;interne\nDeux;Bo;04/05/2014;interne\n")
+        .await;
+    let regimes: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT nom, regime FROM ent_eleve WHERE etablissement_id = $1 ORDER BY nom",
+    )
+    .bind(etab)
+    .fetch_all(ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        regimes,
+        [
+            ("Deux".to_string(), Some("externe".to_string())),
+            ("Un".to_string(), Some("interne".to_string())),
+        ]
+    );
 }

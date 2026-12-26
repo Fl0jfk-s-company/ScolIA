@@ -56,6 +56,7 @@ pub mod ecole;
 pub mod edt;
 pub mod edt_abonnements;
 pub mod edt_demandes;
+pub mod edt_import;
 pub mod edt_publication;
 pub mod edt_semaine;
 pub mod eleves;

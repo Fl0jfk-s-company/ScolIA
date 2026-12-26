@@ -14,8 +14,8 @@ use ent_types::edt_t5::{
 use ent_types::referentiel_admin::AnneeStatutDto;
 use ent_web_api::{bloquants_de, ApiError};
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
-    Squelette, Taille, Variante,
+    AccesRefuse, Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, LienBouton, Niveau,
+    Selection, Squelette, Taille, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -57,7 +57,10 @@ pub fn PageEdtPublication() -> impl IntoView {
             Some(Ok(_)) if !moteur.get().peut_lire_publications_edt() => {
                 view! { <AccesRefuse message="La publication de l'emploi du temps est réservée à la direction et à qui la prépare."/> }.into_any()
             }
-            Some(Ok(_)) => view! { <Annees/> }.into_any(),
+            Some(Ok(_)) => view! {
+                <p><LienBouton href="/web/edt/import".to_string() variante=Variante::Secondaire>"Importer un emploi du temps"</LienBouton></p>
+                <Annees/>
+            }.into_any(),
         }}
     }
 }

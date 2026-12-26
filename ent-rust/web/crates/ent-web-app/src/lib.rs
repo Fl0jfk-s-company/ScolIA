@@ -440,6 +440,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("postbac/statut") view=modules::postbac_statut::PagePostbacStatut/>
                         <Route path=path!("postbac/crous") view=modules::postbac_crous::PagePostbacCrous/>
                         <Route path=path!("edt/publications") view=modules::edt_publication::PageEdtPublication/>
+                        <Route path=path!("edt/import") view=modules::edt_import::PageImportEdt/>
                         <Route path=path!("personnels/signature") view=modules::personnels_signature::PagePouvoirsSignature/>
                         <Route path=path!("structure/salles") view=modules::structure_lieux::PageStructureLieux/>
                         <Route path=path!("discipline/retenues/:id") view=modules::discipline::PageSeanceRetenue/>

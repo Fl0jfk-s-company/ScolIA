@@ -252,3 +252,23 @@ fn hostile_textes_fragmentes() {
         assert!(d < Duration::from_secs(limite), "{nom} {d:?}");
     }
 }
+
+#[test]
+fn regime_repris_du_code_national() {
+    let eleve = |id: u32, code: &str| {
+        format!("<ELEVE ELEVE_ID=\"{id}\"><NOM_DE_FAMILLE>Nom{id}</NOM_DE_FAMILLE><PRENOM>Lou</PRENOM><DATE_NAISS>03/04/2014</DATE_NAISS>{code}</ELEVE>")
+    };
+    let corps: String = ["0", "1", "2", "3", "4", "5", "6", "9"]
+        .iter()
+        .zip(1..)
+        .map(|(c, i)| eleve(i, &format!("<CODE_REGIME>{c}</CODE_REGIME>")))
+        .chain([eleve(9, "")])
+        .collect();
+    let l = lu(&eleves("", &corps), None);
+    let regimes: Vec<_> = l.eleves.iter().map(|e| e.regime.as_deref()).collect();
+    let (ex, dp, int) = (Some("externe"), Some("demi_pension"), Some("interne"));
+    assert_eq!(regimes, [ex, ex, dp, int, dp, int, dp, None, None]);
+    let codes: Vec<_> = l.rapport.avertissements.iter().map(|a| a.code).collect();
+    assert!(codes.contains(&"regime_a_verifier") && codes.contains(&"regime_inconnu"), "{codes:?}");
+    assert!(vers_csv_scolia(&l.eleves[3..4]).contains(";interne;"));
+}

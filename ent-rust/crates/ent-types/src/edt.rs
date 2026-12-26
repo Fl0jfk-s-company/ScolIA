@@ -18,3 +18,25 @@ pub struct EdtCreneauDto {
     pub salle: Option<String>,
     pub semaine_ab: String,
 }
+
+/// Corps de `POST /edt/import`. `format` : `pronote` (courriel du professeur, jours en français).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportEdtBody {
+    pub csv: String,
+    #[serde(default)]
+    pub dry_run: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResultatImportEdtDto {
+    pub lines: usize,
+    pub ok_count: usize,
+    pub conflicts: usize,
+    pub dry_run: bool,
+    #[serde(default)]
+    pub deja_presents: usize,
+    #[serde(default)]
+    pub messages: Vec<String>,
+}

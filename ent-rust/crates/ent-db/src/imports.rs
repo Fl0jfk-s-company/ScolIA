@@ -1206,6 +1206,22 @@ impl PgEnt {
         let changees = self
             .appliquer_classes_du_lot(&mut tx, etab, actor, role, lot_id)
             .await?;
+        // Élèves déjà connus sans régime : celui du fichier leur est donné.
+        let connus: Vec<(Uuid, Value)> = sqlx::query_as(
+            "SELECT eleve_id, ent_import_ligne_donnees(l) FROM ent_import_ligne l
+              WHERE etablissement_id = $1 AND lot_id = $2 AND statut = 'existant'
+                AND eleve_id IS NOT NULL ORDER BY eleve_id",
+        )
+        .bind(etab)
+        .bind(lot_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for (eleve, donnees) in connus {
+            if let Some(regime) = valider_ligne(&donnees_map(&donnees)).0.regime {
+                eleve_ports::completer_regime_tx(&mut tx, etab, eleve, &regime).await?;
+            }
+        }
         sqlx::query(
             "UPDATE ent_import_lot SET statut = 'applique', applique_par = $3, applique_le = $4
               WHERE etablissement_id = $1 AND id = $2",

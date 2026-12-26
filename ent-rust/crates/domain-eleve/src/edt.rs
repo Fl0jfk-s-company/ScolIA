@@ -181,6 +181,10 @@ pub struct EdtImportReport {
     pub lines: usize,
     pub ok_count: usize,
     pub conflicts: Vec<EdtConflict>,
+    /// Lignes du fichier déjà présentes à l'identique : ignorées.
+    pub deja_presents: usize,
+    /// Les conflits en clair, pour l'écran d'import.
+    pub messages: Vec<String>,
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -532,7 +536,76 @@ pub fn detect_conflits_edt(
         lines: lines.len(),
         ok_count,
         conflicts,
+        ..Default::default()
     }
+}
+
+/// Sépare les lignes nouvelles de celles déjà en place à l'identique : redéposer un fichier corrigé
+/// n'est pas un conflit pour ce qui n'a pas changé. Les lignes gardées sont renumérotées à partir
+/// de zéro ; chaque créneau en place ne compte qu'une fois.
+pub fn lignes_nouvelles(
+    lines: Vec<EdtImportLigne>,
+    existing: &[EdtImportLigne],
+) -> (Vec<EdtImportLigne>, usize) {
+    let mut libres: Vec<&EdtImportLigne> = existing.iter().collect();
+    let mut deja = 0;
+    let mut nouvelles = Vec::with_capacity(lines.len());
+    for mut l in lines {
+        let identique = libres.iter().position(|e| {
+            let mut e = (*e).clone();
+            e.index = l.index;
+            e == l
+        });
+        match identique {
+            Some(i) => {
+                libres.swap_remove(i);
+                deja += 1;
+            }
+            None => {
+                l.index = nouvelles.len();
+                nouvelles.push(l);
+            }
+        }
+    }
+    (nouvelles, deja)
+}
+
+/// Un conflit dit avec des mots : quel créneau du fichier, ce qui est pris, et par quoi.
+pub fn decrire_conflits(report: &EdtImportReport, lines: &[EdtImportLigne]) -> Vec<String> {
+    const JOURS: [&str; 7] = [
+        "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
+    ];
+    let mut messages = Vec::with_capacity(report.conflicts.len());
+    for c in &report.conflicts {
+        // Les créneaux en place passent avant : `ligne_b` est toujours une ligne du fichier.
+        let Some(l) = lines.iter().find(|l| l.index == c.ligne_b) else {
+            continue;
+        };
+        let jour = usize::try_from(l.jour_semaine - 1)
+            .ok()
+            .and_then(|i| JOURS.get(i))
+            .copied()
+            .unwrap_or("jour inconnu");
+        let pris = match c.kind {
+            EdtConflictKind::ProfDouble => "le professeur est déjà pris",
+            EdtConflictKind::SalleDouble => "la salle est déjà prise",
+            EdtConflictKind::ClasseDouble => "la classe a déjà cours",
+        };
+        let par = if c.ligne_a == usize::MAX {
+            "par l'emploi du temps en place"
+        } else {
+            "par une autre ligne du fichier"
+        };
+        messages.push(format!(
+            "{} {} {}, {jour} {}-{} : {pris} {par}",
+            l.classe,
+            l.matiere_libelle,
+            l.salle.as_deref().unwrap_or(""),
+            l.heure_debut.format("%H:%M"),
+            l.heure_fin.format("%H:%M"),
+        ).replace("  ", " ").replace(" ,", ","));
+    }
+    messages
 }
 
 /// Affectation structurelle d'un créneau (prof et/ou salle référentiel).
@@ -840,6 +913,33 @@ pub fn solve_edt_greedy_soft(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redeposer_un_fichier_ignore_l_identique_et_dit_le_conflit() {
+        let ligne = |index, debut: u32, salle: &str| EdtImportLigne {
+            index,
+            classe: "6A".into(),
+            matiere_libelle: "Maths".into(),
+            prof_user_id: Uuid::from_u128(1),
+            jour_semaine: 1,
+            heure_debut: chrono::NaiveTime::from_hms_opt(debut, 0, 0).unwrap(),
+            heure_fin: chrono::NaiveTime::from_hms_opt(debut + 1, 0, 0).unwrap(),
+            salle: Some(salle.into()),
+            semaine_ab: EdtSemaineAb::Toutes,
+        };
+        let en_place = [ligne(usize::MAX, 8, "B1")];
+        let (nouvelles, deja) =
+            lignes_nouvelles(vec![ligne(0, 8, "B1"), ligne(1, 8, "B2")], &en_place);
+        assert_eq!((deja, nouvelles.len(), nouvelles[0].index), (1, 1, 0));
+        let messages = decrire_conflits(&detect_conflits_edt(&nouvelles, &en_place), &nouvelles);
+        assert_eq!(
+            messages,
+            [
+                "6A Maths B2, lundi 08:00-09:00 : le professeur est déjà pris par l'emploi du temps en place",
+                "6A Maths B2, lundi 08:00-09:00 : la classe a déjà cours par l'emploi du temps en place",
+            ]
+        );
+    }
 
     #[test]
     fn remplacement_exige_prof() {

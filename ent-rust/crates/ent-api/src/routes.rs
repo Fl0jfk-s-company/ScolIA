@@ -8840,6 +8840,8 @@ struct EdtImportDto {
     conflicts: usize,
     dry_run: bool,
     format: String,
+    deja_presents: usize,
+    messages: Vec<String>,
 }
 
 async fn importer_edt_csv(
@@ -8871,6 +8873,8 @@ async fn importer_edt_csv(
         conflicts: report.conflicts.len(),
         dry_run: body.dry_run,
         format,
+        deja_presents: report.deja_presents,
+        messages: report.messages,
     }))
 }
 

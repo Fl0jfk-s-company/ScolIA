@@ -289,6 +289,35 @@ impl PgEnt {
 
     /// Ajoute l'adresse (et ce qui manque : téléphone, fonction) à la fiche existante.
     #[allow(clippy::too_many_arguments)]
+    /// Donne son matricule à une fiche qui n'en a pas, s'il n'est à personne d'autre. L'appelant a
+    /// déjà vérifié le droit de modifier la fiche.
+    async fn poser_matricule_agent(
+        &self,
+        etab: Uuid,
+        agent_id: Uuid,
+        matricule: &str,
+    ) -> Result<bool, EntDbError> {
+        if matricule.chars().count() > 40 {
+            return Ok(false);
+        }
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await?;
+        let fait = sqlx::query(
+            "UPDATE ent_agent SET matricule_interne = $3
+              WHERE etablissement_id = $1 AND id = $2 AND matricule_interne IS NULL
+                AND NOT EXISTS (SELECT 1 FROM ent_agent
+                                 WHERE etablissement_id = $1 AND matricule_interne = $3)",
+        )
+        .bind(etab)
+        .bind(agent_id)
+        .bind(matricule)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected()
+            > 0;
+        tx.commit().await?;
+        Ok(fait)
+    }
+
     async fn completer_une_ligne(
         &self,
         etab: Uuid,
@@ -328,7 +357,10 @@ impl PgEnt {
                 return ("complete", format!("Adresse ajoutée, engagement à saisir : {}", motif(e)));
             }
         }
-        if !s.matricule.is_empty() && fiche.matricule_interne.is_none() {
+        if !s.matricule.is_empty()
+            && fiche.matricule_interne.is_none()
+            && !matches!(self.poser_matricule_agent(etab, agent_id, &s.matricule).await, Ok(true))
+        {
             return ("complete", format!("Adresse ajoutée ; matricule {} non repris.", s.matricule));
         }
         ("complete", "Adresse ajoutée à la fiche existante.".to_string())
