@@ -35,7 +35,7 @@ import fr.scolia.mobile.core.AvisConseil
 import fr.scolia.mobile.core.AvisConseilBody
 import fr.scolia.mobile.core.ConseilResume
 import fr.scolia.mobile.core.ConseilsSeance
-import fr.scolia.mobile.core.EleveConseil
+import fr.scolia.mobile.core.EleveSeanceConseil
 import fr.scolia.mobile.core.EmargementConseilBody
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.ExamenConseil
@@ -86,11 +86,11 @@ fun EcranConseilsSeance(modele: AppModele) {
 
 /** Envoie un geste une seule fois (clé d'idempotence par intention) et dit pourquoi il a échoué. */
 @Composable
-private fun rememberGeste(modele: AppModele, apres: () -> Unit): Geste {
+private fun rememberGesteSeance(modele: AppModele, apres: () -> Unit): GesteSeance {
     val portee = rememberCoroutineScope()
     var envoi by remember { mutableStateOf(false) }
     var erreur by remember { mutableStateOf<String?>(null) }
-    return Geste(envoi, erreur) { intention, action ->
+    return GesteSeance(envoi, erreur) { intention, action ->
         envoi = true
         erreur = null
         portee.launch {
@@ -114,7 +114,7 @@ private fun rememberGeste(modele: AppModele, apres: () -> Unit): Geste {
     }
 }
 
-private class Geste(val envoi: Boolean, val erreur: String?, val lancer: (String, suspend (String) -> Unit) -> Unit)
+private class GesteSeance(val envoi: Boolean, val erreur: String?, val lancer: (String, suspend (String) -> Unit) -> Unit)
 
 @Composable
 private fun Fiche(modele: AppModele, id: String) {
@@ -131,7 +131,7 @@ private fun Fiche(modele: AppModele, id: String) {
         }
         lue(Triple<FicheConseil, List<AvisConseil>, List<ExamenConseil>>(fiche, avis, examens))
     }) { (fiche, avis, examens), _ ->
-        val geste = rememberGeste(modele) { version++ }
+        val geste = rememberGesteSeance(modele) { version++ }
         Ligne("${fiche.conseil.classe} · ${fiche.conseil.periode}", "${fiche.conseil.debutLocal} · Présidence : ${fiche.conseil.president}", droite = ConseilsSeance.libelleEtat(fiche.conseil.etat))
         MessageErreur(geste.erreur)
         if (ConseilsSeance.peutOuvrirSeance(fiche)) {
@@ -163,7 +163,7 @@ private fun Fiche(modele: AppModele, id: String) {
 }
 
 @Composable
-private fun Emargement(modele: AppModele, id: String, fiche: FicheConseil, geste: Geste) {
+private fun Emargement(modele: AppModele, id: String, fiche: FicheConseil, geste: GesteSeance) {
     val client = modele.client!!
     Text("Présents", style = MaterialTheme.typography.titleSmall)
     // Une même personne peut avoir deux rôles (PP et secrétaire) : une seule ligne d'émargement.
@@ -184,7 +184,7 @@ private fun Emargement(modele: AppModele, id: String, fiche: FicheConseil, geste
 
 @Composable
 private fun Eleve(
-    modele: AppModele, id: String, fiche: FicheConseil, e: EleveConseil, avis: List<AvisConseil>, examen: ExamenConseil?, geste: Geste,
+    modele: AppModele, id: String, fiche: FicheConseil, e: EleveSeanceConseil, avis: List<AvisConseil>, examen: ExamenConseil?, geste: GesteSeance,
 ) {
     val client = modele.client!!
     var deplie by rememberSaveable(e.eleveId) { mutableStateOf(false) }

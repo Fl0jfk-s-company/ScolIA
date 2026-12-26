@@ -978,7 +978,9 @@ mod tests {
                     if mots.get(i) == Some(&"only") {
                         i += 1;
                     }
-                    table = mots.get(i).map(|t| t.trim_matches('"').to_string());
+                    table = mots
+                        .get(i)
+                        .map(|t| t.trim_start_matches("public.").trim_matches('"').to_string());
                 }
                 if let Some(t) = &table {
                     if let Some(p) = mots.iter().position(|m| *m == "drop") {
