@@ -87,6 +87,9 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/accords/{id}/consulter"),
     ("POST", "/accords/{id}/code"),
     ("POST", "/accords/{id}/repondre"),
+    ("POST", "/orientation/lien/{id}/consulter"),
+    ("POST", "/orientation/lien/{id}/code"),
+    ("POST", "/orientation/lien/{id}/fiche"),
     // Rendez-vous d'inscription et portes ouvertes (socle 3) : pages publiques sans compte, établissement tiré de
     // l'adresse ; le jeton du lien secret (empreinte seule en base, expirant) fait foi sur les routes `lien` ; débit limité.
     ("GET", "/rdv-inscription/directions"),

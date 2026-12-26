@@ -12,6 +12,8 @@ use leptos_meta::Title;
 use leptos_router::hooks::use_params_map;
 use uuid::Uuid;
 
+use crate::modules::evaluations_externes::points;
+
 use super::bulletins::telecharger_pdf;
 use super::modele::{
     composer_demande, libelle_cible_demande, libelle_code, moyenne_fr, nombre_fr, texte_resultat,
@@ -59,6 +61,83 @@ fn Eleve(eleve: Uuid) -> impl IntoView {
         <Bulletins eleve=eleve/>
         <Livret eleve=eleve/>
         <Orientation eleve=eleve/>
+        <VenuDAilleurs eleve=eleve/>
+        <MesCompetences eleve=eleve/>
+        <MesAttestations eleve=eleve/>
+    }
+}
+
+/// Compétences positionnées et publiées (socle 22, C6) : dernier niveau par élément ; absente s'il n'y en a pas.
+#[component]
+fn MesCompetences(eleve: Uuid) -> impl IntoView {
+    let liste = LocalResource::new(move || async move {
+        session::client().cmpsv_positionnements(eleve, None).await
+    });
+    view! {
+        {move || match liste.get() {
+            Some(Ok(mut l)) if !l.is_empty() => {
+                l.sort_by(|a, b| a.element_code.cmp(&b.element_code).then(b.date.cmp(&a.date)));
+                l.dedup_by_key(|p| p.element_id);
+                view! {
+                    <section class="ra-section" aria-labelledby="fam-competences">
+                        <h2 id="fam-competences" class="vs-section-titre">"Compétences"</h2>
+                        <ul class="eva-notes">
+                            {l.into_iter().map(|p| {
+                                let niveau = p.niveau_libelle.clone().unwrap_or_else(|| "Non évaluable".to_string());
+                                view! { <li>{format!("{} : {niveau} (le {})", p.element_libelle, p.date.format("%d/%m/%Y"))}</li> }
+                            }).collect_view()}
+                        </ul>
+                    </section>
+                }.into_any()
+            }
+            _ => ().into_any(),
+        }}
+    }
+}
+
+/// Attestations obtenues (socle 22, C5) : la section n'existe que s'il y en a.
+#[component]
+fn MesAttestations(eleve: Uuid) -> impl IntoView {
+    let liste =
+        LocalResource::new(move || async move { session::client().att_de_l_eleve(eleve).await });
+    view! {
+        {move || match liste.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <section class="ra-section" aria-labelledby="fam-attestations">
+                    <h2 id="fam-attestations" class="vs-section-titre">"Attestations"</h2>
+                    <ul class="eva-notes">
+                        {l.into_iter().map(|a| view! { <li>{crate::modules::competences_attestations::modele::ligne(&a)}</li> }).collect_view()}
+                    </ul>
+                </section>
+            }.into_any(),
+            _ => ().into_any(),
+        }}
+    }
+}
+
+/// Résultats d'un autre organisme, publiés et comptés (lot V5) : la section n'existe que s'il y en a.
+#[component]
+fn VenuDAilleurs(eleve: Uuid) -> impl IntoView {
+    let liste =
+        LocalResource::new(
+            move || async move { session::client().eva5_externes_famille(eleve).await },
+        );
+    view! {
+        {move || match liste.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <section class="ra-section" aria-labelledby="fam-ailleurs">
+                    <h2 id="fam-ailleurs" class="vs-section-titre">"Évalué par un autre organisme"</h2>
+                    <ul class="eva-notes">
+                        {l.into_iter().map(|r| {
+                            let titre = r.libelle.clone().unwrap_or_else(|| "Résultat".to_string());
+                            let quand = r.date_resultat.map(|d| format!(" ({})", d.format("%d/%m/%Y"))).unwrap_or_default();
+                            view! { <li>{format!("{} : {titre}{quand} — {}/{}", r.matiere_libelle, points(r.valeur_m), points(r.bareme_m))}</li> }
+                        }).collect_view()}
+                    </ul>
+                </section>
+            }.into_any(),
+            _ => ().into_any(),
+        }}
     }
 }
 
@@ -146,7 +225,7 @@ fn Bulletins(eleve: Uuid) -> impl IntoView {
                                 <li class="jvs-ligne">
                                     <span>{format!("Version {} · {}", b.version, b.publie_le.map(|d| d.format("publié le %d/%m/%Y").to_string()).unwrap_or_else(|| b.statut.clone()))}</span>
                                     <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=Callback::new(move |_| telecharger_pdf(&bb, erreur))>"Télécharger le PDF"</Bouton>
-                                    <DemandesBulletin bulletin=b.id/>
+                                    <DemandesBulletin bulletin=b.id ouvert_en_ligne=b.explication_possible/>
                                 </li>
                             }
                         }).collect_view()}
@@ -257,7 +336,7 @@ fn LigneVoeu(voeu: VoeuAvisDto, responsable: bool, ecriture: Ecriture) -> impl I
 /// Le serveur n'accepte que la famille ou l'élève qui peut lire le bulletin ; le message ne doit contenir aucune
 /// information de santé.
 #[component]
-fn DemandesBulletin(bulletin: Uuid) -> impl IntoView {
+fn DemandesBulletin(bulletin: Uuid, ouvert_en_ligne: bool) -> impl IntoView {
     let version = RwSignal::new(0u32);
     let liste = LocalResource::new(move || {
         let _ = version.get();
@@ -309,7 +388,9 @@ fn DemandesBulletin(bulletin: Uuid) -> impl IntoView {
                 }.into_any(),
                 _ => ().into_any(),
             }}
-            <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>"Demander une explication"</Bouton>
+            {ouvert_en_ligne.then(|| view! {
+                <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>"Demander une explication"</Bouton>
+            })}
             {move || ouvert.get().then(|| view! {
                 <div>
                     <Selection id=format!("dem-cible-{bulletin}") libelle="Sur quoi porte votre question ?" valeur=cible options=options.clone()/>

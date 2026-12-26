@@ -396,6 +396,9 @@ fn Quotient() -> impl IntoView {
     view! {
         <section class="fgc-section" aria-labelledby="brs-quotient">
             <h2 id="brs-quotient" class="vs-section-titre">"Quotient familial"</h2>
+            <p class="texte-attenue">
+                "Cette valeur sert au suivi des bourses et des aides. Elle ne change pas le tarif des factures : la facturation lit le quotient du foyer payeur."
+            </p>
             <RetourEcriture ecriture=ecriture/>
             <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
                 <ChampTexte id="brs-q-q" libelle="Rechercher l'élève" valeur=recherche aide="Au moins deux lettres du nom ou du prénom."/>

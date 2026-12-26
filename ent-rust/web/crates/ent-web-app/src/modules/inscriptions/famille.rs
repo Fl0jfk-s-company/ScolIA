@@ -22,11 +22,15 @@ use leptos_meta::Title;
 use leptos_router::hooks::use_query_map;
 use uuid::Uuid;
 
+use super::decision_famille::DecisionFamille;
 use super::modele::{
-    code_saisi, corps_preinscription, email_plausible, erreurs_formulaire, jeton_de_requete,
-    libelle_nature, libelle_regime, libelle_statut, pieces_a_fournir, pre_remplir, ton_statut,
-    Etape, SaisieFormulaire, REGIMES,
+    code_saisi, corps_preinscription, email_plausible, erreurs_formulaire, filiere_retenue,
+    filieres_du_niveau, jeton_de_requete, libelle_nature, libelle_regime, libelle_statut,
+    pre_remplir, ton_statut, Etape, SaisieFormulaire, REGIMES,
 };
+use super::modele_pieces::deposable;
+use super::pieces::DepotPiece;
+use ent_web_api::types_inscriptions_pieces::DepotFichiersBody;
 
 fn message(e: &ApiError) -> String {
     match e {
@@ -247,10 +251,19 @@ fn Formulaire(
         .map(|c| c.niveaux.iter().map(|n| n.code.clone()).collect())
         .unwrap_or_default();
     let niveaux = StoredValue::new(niveaux);
+    let champs = StoredValue::new(
+        e.as_ref()
+            .and_then(|e| e.campagnes.iter().find(|c| c.id == campagne_id))
+            .map(|c| c.formulaire.clone())
+            .unwrap_or_default(),
+    );
     // Champs (un signal par champ).
     let eleve_nom = RwSignal::new(String::new());
     let eleve_prenom = RwSignal::new(String::new());
     let naissance = RwSignal::new(String::new());
+    let origine = RwSignal::new(String::new());
+    let lieu = RwSignal::new(String::new());
+    let filiere = RwSignal::new(String::new());
     let niveau = RwSignal::new(niveaux.with_value(|n| n.first().cloned().unwrap_or_default()));
     let regime = RwSignal::new(String::new());
     let resp_nom = RwSignal::new(String::new());
@@ -291,6 +304,15 @@ fn Formulaire(
             eleve_nom: eleve_nom.get_untracked(),
             eleve_prenom: eleve_prenom.get_untracked(),
             eleve_naissance: naissance.get_untracked(),
+            etablissement_origine: origine.get_untracked(),
+            lieu_naissance: if champs.with_value(|c| c.lieu_naissance) {
+                lieu.get_untracked()
+            } else {
+                String::new()
+            },
+            filiere: champs.with_value(|c| {
+                filiere_retenue(c, &niveau.get_untracked(), &filiere.get_untracked())
+            }),
             niveau: niveau.get_untracked(),
             regime: regime.get_untracked(),
             resp_nom: resp_nom.get_untracked(),
@@ -363,10 +385,23 @@ fn Formulaire(
                 <ChampTexte id="pi-eleve-nom" libelle="Nom" valeur=eleve_nom requis=true/>
                 <ChampTexte id="pi-eleve-prenom" libelle="Prénom" valeur=eleve_prenom requis=true/>
                 <ChampTexte id="pi-eleve-naissance" libelle="Date de naissance" valeur=naissance genre="date"/>
+                {champs.with_value(|c| c.lieu_naissance).then(|| view! {
+                    <ChampTexte id="pi-eleve-lieu" libelle="Lieu de naissance (facultatif)" valeur=lieu/>
+                })}
                 {(!options_niveaux.is_empty()).then(|| view! {
                     <Selection id="pi-niveau" libelle="Niveau demandé" valeur=niveau options=options_niveaux.clone() requis=true/>
                 })}
                 <Selection id="pi-regime" libelle="Régime souhaité" valeur=regime options=options_regimes/>
+                {move || {
+                    let options = champs.with_value(|c| filieres_du_niveau(c, &niveau.get()));
+                    (!options.is_empty()).then(|| view! {
+                        <Selection id="pi-filiere" libelle="Filière souhaitée" valeur=filiere
+                            options=std::iter::once((String::new(), "Non précisée".to_string()))
+                                .chain(options.into_iter().map(|c| (c.clone(), c)))
+                                .collect()/>
+                    })
+                }}
+                <ChampTexte id="pi-origine" libelle="Établissement fréquenté cette année (facultatif)" valeur=origine/>
             </fieldset>
             <fieldset class="ui-champ">
                 <legend>"Vous (responsable légal)"</legend>
@@ -400,6 +435,53 @@ fn Formulaire(
     }
 }
 
+/// Dépôt des fichiers par la famille : une zone par pièce encore attendue, refusée ou à remplacer.
+#[component]
+fn DepotsFamille(
+    dossier: Uuid,
+    client: RwSignal<ClientPreinscription>,
+    apres: Callback<()>,
+) -> impl IntoView {
+    let pieces = LocalResource::new(move || async move {
+        client.get_untracked().pieces_attendues(dossier).await
+    });
+    let retour = RwSignal::new(None::<(bool, String)>);
+    let envoi = RwSignal::new(false);
+    view! {
+        {move || retour.get().map(|(ok, m)| view! {
+            <Alerte niveau=if ok { Niveau::Succes } else { Niveau::Erreur } titre=m/>
+        })}
+        {move || match pieces.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement des pièces à fournir…"/> }.into_any(),
+            Some(Err(e)) => view! { <Alerte niveau=Niveau::Erreur titre=message(&e)/> }.into_any(),
+            Some(Ok(l)) => l.into_iter().filter(deposable).map(|p| {
+                let code = StoredValue::new(p.code.clone());
+                view! {
+                    <DepotPiece champ=format!("pi-depot-{}", p.code) libelle=p.libelle.clone()
+                        en_cours=envoi
+                        envoyer=Callback::new(move |corps: DepotFichiersBody| spawn_local(async move {
+                            if envoi.get_untracked() {
+                                return;
+                            }
+                            envoi.set(true);
+                            let c = code.get_value();
+                            let r = client.get_untracked().deposer_fichiers(dossier, &c, &corps).await;
+                            envoi.set(false);
+                            match r {
+                                Ok(_) => {
+                                    retour.set(Some((true, "Fichier reçu : il sera vérifié par l'établissement.".into())));
+                                    pieces.refetch();
+                                    apres.run(());
+                                }
+                                Err(e) => retour.set(Some((false, message(&e)))),
+                            }
+                        }))/>
+                }
+            }).collect_view().into_any(),
+        }}
+    }
+}
+
 #[component]
 fn SuiviDossier(
     client: RwSignal<ClientPreinscription>,
@@ -420,7 +502,7 @@ fn SuiviDossier(
         })
     };
     charger();
-    let fichier = RwSignal::new(String::new());
+    let apres_depot = Callback::new(move |_| charger());
     let iban = RwSignal::new(String::new());
     let titulaire = RwSignal::new(String::new());
     let resultat = move |r: Result<(), ApiError>, ok: &str| match r {
@@ -439,16 +521,13 @@ fn SuiviDossier(
             None => view! { <Squelette lignes=6 libelle="Chargement du dossier…"/> }.into_any(),
             Some(Err(e)) => view! { <Alerte niveau=Niveau::Erreur titre=message(&e)/> }.into_any(),
             Some(Ok(d)) => {
-                let manquantes: Vec<(String, String)> = pieces_a_fournir(&d.pieces)
-                    .into_iter()
-                    .map(|p| (p.code.clone(), p.libelle.clone()))
-                    .collect();
                 let peut_deposer = d.actions.iter().any(|a| a == "deposer_piece");
                 view! {
                     <section class="pile" aria-labelledby="pi-dossier">
                         <h2 id="pi-dossier">{format!("{} {} — {}", d.eleve.prenom, d.eleve.nom, libelle_nature(&d.nature))}</h2>
                         <p><Badge libelle=libelle_statut(&d.statut) ton=ton_statut(&d.statut)/></p>
                         {d.decision_motif.clone().map(|m| view! { <p>{format!("Motif : {m}")}</p> })}
+                        <DecisionFamille client=client dossier=id apres=Callback::new(move |_| charger())/>
                         <h3>"Pièces"</h3>
                         <ul class="liste">
                             {d.pieces.iter().map(|p| view! {
@@ -459,23 +538,7 @@ fn SuiviDossier(
                                 </li>
                             }).collect_view()}
                         </ul>
-                        {(peut_deposer && !manquantes.is_empty()).then(|| {
-                            let premiere = manquantes[0].clone();
-                            view! {
-                                <form class="pile" on:submit=move |ev| {
-                                    ev.prevent_default();
-                                    let code = premiere.0.clone();
-                                    let nom = fichier.get_untracked();
-                                    spawn_local(async move {
-                                        let r = client.get_untracked().deposer_piece(id, &code, &nom).await.map(|_| ());
-                                        resultat(r, "Pièce déposée.");
-                                    });
-                                }>
-                                    <ChampTexte id="pi-fichier" libelle=format!("Nom du fichier pour « {} »", manquantes[0].1) valeur=fichier requis=true/>
-                                    <Bouton variante=Variante::Secondaire soumettre=true>"Déclarer la pièce"</Bouton>
-                                </form>
-                            }
-                        })}
+                        {peut_deposer.then(|| view! { <DepotsFamille dossier=id client=client apres=apres_depot/> })}
                         <h3>"Suivi"</h3>
                         <ol class="liste">
                             {d.suivi.iter().map(|s| view! {

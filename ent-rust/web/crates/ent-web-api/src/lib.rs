@@ -52,6 +52,10 @@ mod communication;
 mod communication_s28;
 mod communication_suivi;
 mod competences;
+mod competences_c2b;
+pub mod competences_c3c;
+pub mod competences_c5;
+pub mod competences_c8a;
 mod competences_suivi;
 mod comptabilite;
 mod comptabilite_achats;
@@ -62,6 +66,7 @@ mod comptabilite_regie;
 mod comptabilite_reglementaire;
 mod comptabilite_tresorerie;
 mod comptes_invitations;
+mod conseils_s23;
 mod courriers;
 mod demandes;
 mod discipline_d1;
@@ -75,8 +80,12 @@ mod discipline_vs;
 mod documents_coffre;
 mod documents_courrier;
 mod documents_identite;
+mod documents_signatures;
 mod dossier;
+mod dossier_famille;
 mod dossier_moi;
+mod dossier_personne;
+mod dossier_suivi;
 mod droits_moteur;
 mod ecole;
 mod edt;
@@ -84,7 +93,11 @@ mod edt_publication;
 mod edt_s2;
 mod edt_t13;
 mod eleves;
+mod eleves_exports;
+mod eleves_fusion;
 mod eleves_gestion;
+mod eleves_identite;
+mod eleves_protection;
 mod eleves_qualite;
 mod espaces;
 mod evaluations;
@@ -97,6 +110,7 @@ mod evaluations_v3;
 mod evaluations_v3f;
 mod evaluations_v4;
 mod evaluations_v4b;
+mod evaluations_v5;
 mod evaluations_v6;
 mod evaluations_v7;
 mod evaluations_v8;
@@ -130,10 +144,14 @@ mod materiel;
 mod mentions;
 pub use accords_famille::*;
 pub use accords_reglages::*;
+mod messagerie_boites;
+mod surete;
 pub use espaces::*;
+mod caisse_guichet;
 mod orientation;
 mod orientation_affelnet;
 mod orientation_devenir;
+mod orientation_fiches;
 mod orientation_param;
 mod orientation_parcoursup;
 mod orientation_suivi;
@@ -158,6 +176,7 @@ mod personnels_delegations;
 mod personnels_invitation;
 mod postbac;
 mod postbac_bts;
+mod prevention;
 mod reglages;
 mod structure_lieux;
 mod suivi;
@@ -231,6 +250,7 @@ mod referentiel_admin;
 mod registre_statistiques;
 mod remplacements_surveillants;
 mod repartition;
+pub mod repas_famille;
 pub mod restauration;
 mod retards;
 mod rgpd_droits;
@@ -313,6 +333,7 @@ pub use dispenses_presence::{
     CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,
 };
 pub use documents_coffre::{lien_export_coffre, lien_fichier_coffre};
+pub use documents_signatures::{lien_document_a_signer, lien_piece_circuit};
 pub use dossier::ResultatLien;
 pub use dossier_annuel::{
     DossierAnnuel, EvenementDossier, TransmissionSignalement, OUTILS_TRANSMISSION,
@@ -328,7 +349,10 @@ pub use edt_t13::{
     AbonnementApi, AbonnementCreeApi, ConflitDemandeApi, DemandeApi, ResultatDemandeApi,
 };
 pub use eleves::{adresse_photo_eleve, EleveCree, FiltreListeEleves, NouvelEleve};
+pub use eleves_exports::chemin_export;
 pub use eleves_gestion::{AffectationDuJour, CompositionRecue, GrilleRepasEleve, JoursGrille};
+pub use eleves_identite::{NouvellePieceEleve, PieceEleve};
+pub use eleves_protection::adresse_contenu_photo;
 pub use eleves_qualite::chemin_propositions;
 pub use ent_types::assiduite as assiduite_types;
 pub use ent_types::eleve_protection::ConsultationDto;
@@ -449,9 +473,9 @@ pub use ent_types::discipline_d1 as discipline_types;
 pub use ent_types::dossier::{
     ActionFicheDto, AdresseParqueeDto, AdresseProtegeeDto, AjoutResponsableBody,
     AlertesProtectionDto, ConfirmationGuichetDto, ContactBody, ContactUrgenceDto,
-    EntreeChronologieDto, FicheEleveDto, InterdictionDto, LienBody, LienEnAttenteDto,
-    LienEnAttenteEleveDto, MasquageDto, MonLienEnAttenteDto, PayeurPartDto, PayeursBody,
-    PersonneBody, PersonneDto, ProtectionADeclarerDto, ProtectionFicheDto,
+    EntreeChronologieDto, FicheEleveDto, InterdictionBody, InterdictionDto, LienBody,
+    LienEnAttenteDto, LienEnAttenteEleveDto, MasquageDto, MonLienEnAttenteDto, PayeurPartDto,
+    PayeursBody, PersonneBody, PersonneDto, ProtectionADeclarerDto, ProtectionFicheDto,
     ReglageResponsableInterditBody, ReglageResponsableInterditDto, ReponseLienBody, ResponsableDto,
     ResumeSectionsDto, SectionsDto,
 };

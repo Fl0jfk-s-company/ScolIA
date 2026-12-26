@@ -436,4 +436,7 @@ pub struct ReponseCopiloteDto {
     /// Le rôle ne permet pas cette question (réponse HTTP 403, même corps).
     #[serde(default)]
     pub refusee: bool,
+    /// Ligne du journal de l'IA, pour `POST /ia/retours`.
+    #[serde(default)]
+    pub journal_id: Option<uuid::Uuid>,
 }

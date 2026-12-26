@@ -99,7 +99,17 @@ pub async fn reglage_nature(
         desactivee,
         via_brique,
     })
-    .unwrap_or_default())
+    .unwrap_or_else(|| reglage_par_defaut(nature)))
+}
+
+/// Réglage d'une nature jamais réglée par l'établissement. **La vie scolaire passe par la brique dès le départ** (préférences,
+/// heures calmes, délai de confirmation, preuves, escalade) ; la direction peut couper (`ntf_regler_nature_for_actor`) et revenir à
+/// l'ancien chemin. Les autres briques restent sur l'ancien chemin jusqu'à leur lot de bascule (N11).
+pub fn reglage_par_defaut(nature: &str) -> ReglageNature {
+    ReglageNature {
+        desactivee: false,
+        via_brique: nature.starts_with("vie_scolaire."),
+    }
 }
 
 /// Délai de confirmation effectif : réglage de l'établissement pour l'absence, sinon celui de la nature.
@@ -152,7 +162,15 @@ pub async fn aviser(conn: &mut PgConnection, d: DemandeAvis) -> Result<AvisCree,
         if sujet_gele(conn, d.etablissement_id, "eleve", eleve).await? {
             return Err(RefusAvis::SujetGele);
         }
-        if crate::conservation_ports_ent::diffusion_coupee(conn, d.etablissement_id, eleve, n.code, None).await? {
+        if crate::conservation_ports_ent::diffusion_coupee(
+            conn,
+            d.etablissement_id,
+            eleve,
+            n.code,
+            None,
+        )
+        .await?
+        {
             return Err(RefusAvis::DiffusionCoupee);
         }
     }

@@ -7,6 +7,7 @@ images sont construites par la CI (`.github/workflows/demo-images.yml`) et publi
 ```bash
 cd ent-rust/deploy/demo
 ./demo.sh installer --jour 2026-12-21 --propre     # la veille : base vierge, données du jour, vérification
+./demo.sh installer --jour 2026-12-21 --propre --tag sha-…   # le matin : la version répétée (affichée en fin d'installation)
 ./demo.sh roles                                    # revérifier à tout moment
 ./demo.sh arreter                                  # arrêter (les données restent) ; ./demo.sh reinit --oui les supprime
 ```

@@ -7,9 +7,9 @@
 use chrono::NaiveDate;
 use ent_web_api::{
     ActionFicheDto, AjoutResponsableBody, ContactBody, EntreeChronologieDto, FicheEleveDto,
-    LienBody, LienEnAttenteEleveDto, MasquageDto, PayeurPartDto, PayeursBody, PersonneBody,
-    PersonneDto, ReglageResponsableInterditBody, ReglageResponsableInterditDto, ReglageRubrique,
-    ReglerRubriquesBody, ResponsableDto, RubriqueLienDto, RubriquesLienDto,
+    InterdictionBody, LienBody, LienEnAttenteEleveDto, MasquageDto, PayeurPartDto, PayeursBody,
+    PersonneBody, PersonneDto, ReglageResponsableInterditBody, ReglageResponsableInterditDto,
+    ReglageRubrique, ReglerRubriquesBody, ResponsableDto, RubriqueLienDto, RubriquesLienDto,
 };
 use uuid::Uuid;
 
@@ -136,6 +136,92 @@ pub fn libelle_garde(g: Option<&str>) -> &'static str {
         Some("aucune") => "Sans garde",
         _ => "Garde non renseignée",
     }
+}
+
+/// Objets d'une interdiction, avec le libellé de la case (l'ordre est celui de l'écran).
+pub const OBJETS_INTERDICTION: [(&str, &str); 4] = [
+    ("remise", "Ne pas lui remettre l'élève"),
+    ("visite", "Pas de visite"),
+    ("contact_eleve", "Pas de contact avec l'élève"),
+    (
+        "communication",
+        "Aucune communication de l'établissement avec cette personne",
+    ),
+];
+
+pub const FONDEMENTS_INTERDICTION: [(&str, &str); 5] = [
+    ("decision_justice", "Décision de justice"),
+    ("ordonnance_protection", "Ordonnance de protection"),
+    ("decision_ase", "Décision de l'aide sociale à l'enfance"),
+    ("demande_titulaire", "Demande écrite d'un responsable"),
+    ("decision_etablissement", "Décision de l'établissement"),
+];
+
+pub fn libelle_objet_interdiction(code: &str) -> &str {
+    OBJETS_INTERDICTION
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map_or(code, |(_, l)| l)
+}
+
+/// Saisie du dialogue « Poser une interdiction ».
+#[derive(Clone, Debug, Default)]
+pub struct SaisieInterdiction {
+    /// Personne de la fiche (identifiant), vide pour une personne hors fiche.
+    pub personne: String,
+    pub nom_libre: String,
+    pub objets: Vec<&'static str>,
+    pub fondement: String,
+    pub consigne: String,
+    pub motif: String,
+    /// `AAAA-MM-JJ`, vide : aujourd'hui.
+    pub du: String,
+    /// Vide : sans fin prévue.
+    pub au: String,
+}
+
+fn date_facultative(s: &str, champ: &str) -> Result<Option<NaiveDate>, String> {
+    let s = s.trim();
+    if s.is_empty() {
+        return Ok(None);
+    }
+    NaiveDate::parse_from_str(s, "%Y-%m-%d")
+        .map(Some)
+        .map_err(|_| format!("Date de {champ} invalide."))
+}
+
+/// Contrôles de confort avant l'envoi ; le serveur reste l'autorité.
+pub fn corps_interdiction(s: &SaisieInterdiction) -> Result<InterdictionBody, String> {
+    let personne_id = Uuid::parse_str(s.personne.trim()).ok();
+    let nom = s.nom_libre.trim();
+    if personne_id.is_none() && nom.is_empty() {
+        return Err("Indiquez la personne visée.".into());
+    }
+    if s.objets.is_empty() {
+        return Err("Cochez au moins ce qui est interdit.".into());
+    }
+    if s.fondement.is_empty() {
+        return Err("Indiquez sur quoi repose l'interdiction.".into());
+    }
+    let consigne = s.consigne.trim();
+    if consigne.is_empty() || consigne.chars().count() > 300 {
+        return Err("Écrivez la consigne pour l'accueil (300 caractères au plus).".into());
+    }
+    let du = date_facultative(&s.du, "début")?;
+    let au = date_facultative(&s.au, "fin")?;
+    if matches!((du, au), (Some(d), Some(a)) if a < d) {
+        return Err("La date de fin précède la date de début.".into());
+    }
+    Ok(InterdictionBody {
+        personne_id,
+        personne_libelle: personne_id.is_none().then(|| nom.to_string()),
+        objet: s.objets.iter().map(|o| o.to_string()).collect(),
+        fondement: s.fondement.clone(),
+        motif: (!s.motif.trim().is_empty()).then(|| s.motif.trim().to_string()),
+        consigne: consigne.to_string(),
+        du,
+        au,
+    })
 }
 
 /// « Prénom NOM » d'une personne.
@@ -1112,5 +1198,32 @@ mod tests {
             modifie_le: None,
         };
         assert!(phrase_reglage_interdit(&ferme).contains("aucune information"));
+    }
+
+    #[test]
+    fn interdiction_complete_ou_refusee() {
+        let mut s = SaisieInterdiction {
+            nom_libre: "Paul Martin".into(),
+            objets: vec!["remise"],
+            fondement: "decision_justice".into(),
+            consigne: "Appeler la direction.".into(),
+            ..Default::default()
+        };
+        let b = corps_interdiction(&s).expect("saisie complète");
+        assert_eq!(b.personne_libelle.as_deref(), Some("Paul Martin"));
+        assert_eq!(b.personne_id, None);
+        assert_eq!(b.motif, None);
+        // Une personne de la fiche l'emporte sur le nom tapé.
+        s.personne = Uuid::from_u128(3).to_string();
+        let b = corps_interdiction(&s).expect("personne de la fiche");
+        assert_eq!(b.personne_id, Some(Uuid::from_u128(3)));
+        assert_eq!(b.personne_libelle, None);
+        s.du = "2027-02-02".into();
+        s.au = "2027-02-01".into();
+        assert!(corps_interdiction(&s).is_err());
+        s.au.clear();
+        s.objets.clear();
+        assert!(corps_interdiction(&s).is_err());
+        assert_eq!(libelle_objet_interdiction("visite"), "Pas de visite");
     }
 }

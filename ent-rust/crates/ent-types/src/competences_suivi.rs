@@ -123,3 +123,127 @@ pub struct SyntheseDto {
     pub auteur_user_id: Uuid,
     pub modifie_le: DateTime<Utc>,
 }
+
+// ── Compétences d'une évaluation (grille) ──
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ElementGrilleDto {
+    pub id: Uuid,
+    pub code: String,
+    pub libelle: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CaseCompetenceDto {
+    pub element_id: Uuid,
+    pub echelle_code: String,
+    pub statut: Option<String>,
+    pub niveau_code: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneCompetencesDto {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    /// `absent`, `a_rattraper`, `dispense` ou `non_rendu` à l'évaluation : on ne positionne pas.
+    pub empeche: Option<String>,
+    pub saisie_ouverte: bool,
+    pub cases: Vec<CaseCompetenceDto>,
+}
+
+/// `GET /competences/evaluations/{id}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GrilleCompetencesDto {
+    pub evaluation_id: Uuid,
+    pub cours_id: Uuid,
+    pub titre: String,
+    pub date: NaiveDate,
+    pub peut_saisir: bool,
+    pub elements: Vec<ElementGrilleDto>,
+    pub disponibles: Vec<ElementGrilleDto>,
+    pub eleves: Vec<LigneCompetencesDto>,
+}
+
+/// Corps de `PUT /competences/evaluations/{id}/elements`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChoisirElementsDto {
+    pub element_ids: Vec<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SaisieCaseDto {
+    pub eleve_id: Uuid,
+    pub element_id: Uuid,
+    /// Absent : la case se vide.
+    pub statut: Option<String>,
+    pub niveau: Option<String>,
+    pub motif: Option<String>,
+}
+
+/// Corps de `POST /competences/evaluations/{id}/positionnements`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SaisirColonnesDto {
+    pub saisies: Vec<SaisieCaseDto>,
+}
+
+#[cfg(test)]
+mod contrat_mobile_tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    /// Fixtures lues par les applis (Kotlin et Swift) ; `ENT_ECRIRE_FIXTURES=1` les réécrit.
+    fn verifier(nom: &str, route: &str, corps: serde_json::Value) {
+        let attendu = serde_json::json!({ "route": route, "statut": 200, "corps": corps });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
+            "../../contrat/mobile/competences_evaluation/{nom}.json"
+        ));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")),
+        )
+        .unwrap();
+        assert_eq!(lu, attendu, "fixture {nom}");
+    }
+
+    #[test]
+    fn fixtures_mobiles_identiques_aux_types() {
+        let element = Uuid::from_u128(2);
+        let g = GrilleCompetencesDto {
+            evaluation_id: Uuid::from_u128(1),
+            cours_id: Uuid::from_u128(5),
+            titre: "Contrôle de lecture".into(),
+            date: NaiveDate::from_ymd_opt(2027, 3, 8).unwrap(),
+            peut_saisir: true,
+            elements: vec![ElementGrilleDto {
+                id: element,
+                code: "A1".into(),
+                libelle: "Lire un court texte".into(),
+            }],
+            disponibles: vec![],
+            eleves: vec![LigneCompetencesDto {
+                eleve_id: Uuid::from_u128(3),
+                nom: "Potter".into(),
+                prenom: "Harry".into(),
+                empeche: None,
+                saisie_ouverte: true,
+                cases: vec![CaseCompetenceDto {
+                    element_id: element,
+                    echelle_code: "maitrise".into(),
+                    statut: Some("positionne".into()),
+                    niveau_code: Some("fragile".into()),
+                }],
+            }],
+        };
+        let corps = serde_json::to_value(&g).unwrap();
+        verifier("grille", "GET /competences/evaluations/{id}", corps.clone());
+        verifier(
+            "saisie",
+            "POST /competences/evaluations/{id}/positionnements",
+            corps,
+        );
+    }
+}

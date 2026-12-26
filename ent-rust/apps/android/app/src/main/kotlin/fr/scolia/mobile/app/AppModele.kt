@@ -295,6 +295,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
             coffre,
             cache,
             PasskeyAndroid(ActiviteCourante::exiger),
+            push = fr.scolia.mobile.app.push.FournisseurPushFcm(getApplication()),
             memoirePush = MemoirePushPrefs(getApplication(), r.baseUrl),
             rpId = BuildConfig.DOMAINE_SCOLIA,
         )
@@ -411,7 +412,20 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     fun auPremierPlan() {
         cache.purgerEchues(System.currentTimeMillis())
         envoyerAppelsVoyageEnFond()
+        // Notifications : réinscrit l'appareil (jeton renouvelé, appareil « vu » récemment côté serveur). Au mieux.
+        fr.scolia.mobile.app.push.RelaisPush.surJetonRenouvele = { actualiserPush() }
+        actualiserPush()
     }
+
+    private fun actualiserPush() {
+        if (etat !is EtatConnexion.Connecte) return
+        viewModelScope.launch { try { service?.actualiserPush() } catch (_: Exception) { } }
+    }
+
+    /** Écran demandé par le toucher d'une notification (`cible`), consommé par la coquille une fois connecté. */
+    var cibleNotification by mutableStateOf<String?>(null)
+
+    fun ouvrirDepuisPush(cible: String) { cibleNotification = cible }
 
     /** Horodatage de mise en arrière-plan (survit aux recréations de l'activité). */
     var arrierePlanDepuis: Long = 0L

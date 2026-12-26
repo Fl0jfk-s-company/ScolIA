@@ -867,8 +867,11 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::accueil::routes());
     // Socle 40, lot R5 : catalogue des plats et menus versionnés (`repas_menus.rs`).
     let r = r.merge(crate::repas_menus::routes());
+    let r = r.merge(crate::repas_famille::routes());
     // Socle 4, lot A8 : fiche de rentrée des familles (`fiche_rentree.rs`).
     let r = r.merge(crate::fiche_rentree::routes());
+    // Socle 4, lots A7 et A10 : demandes des familles, assurance, identifiants (`dossier_suivi.rs`).
+    let r = r.merge(crate::dossier_suivi::routes());
     // Socle 33, lot VI1c : visio, salle d'un rendez-vous (`visio.rs`).
     let r = r.merge(crate::visio::routes());
     // Socle 42, lot V0c : prestataires, devis, commandes, avenants, boîte de réception (`voyages_achats.rs`).
@@ -919,6 +922,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::discipline_d8::routes());
     let r = r.merge(crate::discipline_d9::routes());
     let r = r.merge(crate::discipline_d10::routes());
+    let r = r.merge(crate::prevention::routes());
     let r = r.merge(crate::discipline_d13::routes());
     let r = r.merge(crate::espaces::routes());
     let r = r.merge(crate::assiduite_verification::routes());
@@ -943,6 +947,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::edt_t9::routes());
     // Socle 2, lot S2-7 : évaluations, conseils, bulletins, livrets.
     let r = r.merge(crate::evaluations::routes());
+    let r = r.merge(crate::conseils_s23::routes());
     let r = r.merge(crate::evaluations_v3::routes());
     let r = r.merge(crate::evaluations_v4::routes());
     // Socle 21, lot V4b : séances de rattrapage, sujets adaptés, partage avec l'AESH, conflits (`evaluations_v4b.rs`).
@@ -995,6 +1000,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::orientation_or8::routes());
     let r = r.merge(crate::orientation_or9::routes());
     let r = r.merge(crate::orientation_or10::routes());
+    let r = r.merge(crate::orientation_fiches::routes());
     // Socle 21, lot V15 : secrétariat des bulletins (`evaluations_v15.rs`).
     let r = r.merge(crate::evaluations_v15::routes());
     // Socle 2, lot E5 : propositions et paramétrage des champs (`eleve_propositions.rs`).
@@ -1002,12 +1008,16 @@ pub fn router() -> Router<AppState> {
     // Socle 2, lot E6 : doublons et fusion de fiches (`eleve_fusion.rs`).
     let r = r.merge(crate::eleve_fusion::routes());
     let r = r.merge(crate::competences_c5::routes());
+    let r = r.merge(crate::competences_c2b::routes());
+    let r = r.merge(crate::competences_c8a::routes());
     // Socle 2, lot E7 : confidentialité renforcée, photos, coordonnées propres, journal de
     // consultation (`eleve_protection.rs`) ; lot E8 : pastilles et synthèse (`eleve_synthese.rs`).
     let r = r.merge(crate::eleve_protection::routes());
+    let r = r.merge(crate::eleve_exports::routes()).merge(crate::organismes::routes());
     let r = r.merge(crate::eleve_synthese::routes());
     // Communication complète (S2-8, module séparé : `communication_s28.rs`).
     let r = r.merge(crate::communication_s28::routes());
+    let r = r.merge(crate::ntf_routes::routes());
     // Socle 17, lot AN1a : publications de l'établissement (`publications_an1a.rs`).
     let r = r.merge(crate::publications_an1a::routes());
     let r = r.merge(crate::publications_an2a::routes());
@@ -1179,6 +1189,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::courriers_imprimes::routes());
     let r = r.merge(crate::parcours::routes());
     let r = r.merge(crate::documents_coffre::routes());
+    // Socle 7 : libre-service, annulation, réémission, signatures et parapheur.
+    let r = r.merge(crate::documents_signatures::routes());
     let r = r.merge(crate::mentions::routes());
     let r = r.merge(crate::comptes_invitations::routes());
     let r = r.merge(crate::documents_identite::routes());

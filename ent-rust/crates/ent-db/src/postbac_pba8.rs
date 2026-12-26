@@ -544,6 +544,7 @@ impl PgEnt {
                     debut_formation: Some(debut),
                     numero_depot: None,
                     etat_initial: "projet".into(),
+                    duree_derogatoire: false,
                 },
             )
             .await?;

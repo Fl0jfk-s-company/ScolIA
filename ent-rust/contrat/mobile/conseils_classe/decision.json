@@ -1,0 +1,11 @@
+{
+  "corps": {
+    "appreciation": "Félicitations du conseil.",
+    "avis_orientation": null,
+    "decided_at": "2026-12-15T17:45:00Z",
+    "decision_code": "passage",
+    "mention": "felicitations"
+  },
+  "route": "PUT /evaluations/conseils/{id}/decisions",
+  "statut": 200
+}
