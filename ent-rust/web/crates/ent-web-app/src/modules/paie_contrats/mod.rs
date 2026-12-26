@@ -162,7 +162,7 @@ fn Contrats(salarie: SalarieDto, version: RwSignal<u32>, ecriture: Ecriture) -> 
                 m.peut_lire_calculs_paie().then(|| view! {
                     <solde::Soldes salarie=sid version=version annuler=annuler ecriture=ecriture/>
                     {annuler.then(|| view! {
-                        <p><a href=ent_web_api::lien_archive_du_salarie(sid) target="_blank" rel="external noopener">"Archive de tous ses bulletins, à lui remettre à son départ (nouvel onglet)"</a></p>
+                        <p><a href=ent_web_api::lien_archive_du_salarie(sid) target="_blank" rel="external noopener noreferrer">"Archive de tous ses bulletins, à lui remettre à son départ (nouvel onglet)"</a></p>
                     })}
                 })
             }}
