@@ -50,7 +50,7 @@ async fn fermetures_tx(c: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Res
 
 async fn responsables_tx(c: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<Vec<ResponsableCdiDto>, EntDbError> {
     let l = sqlx::query(
-        "SELECT COALESCE(NULLIF(trim(concat_ws(' ', p.prenom, p.nom_usage)), ''), 'Agent'), r.debut, r.fin
+        "SELECT COALESCE(NULLIF(trim(concat_ws(' ', p.prenom, p.nom)), ''), 'Agent'), r.debut, r.fin
            FROM ent_cdi_responsable r
            LEFT JOIN ent_personne p ON p.etablissement_id = r.etablissement_id AND p.user_id = r.user_id
           WHERE r.etablissement_id = $1 AND r.jour = $2 ORDER BY r.debut",
@@ -332,7 +332,7 @@ impl PgEnt {
 async fn pertes_tx(c: &mut PgConnection, etab: Uuid, id: Option<Uuid>) -> Result<Vec<PerteCdiDto>, EntDbError> {
     let l = sqlx::query(
         "SELECT x.id, n.titre, e.code_barres, x.nature, x.note, (x.constate_le AT TIME ZONE 'Europe/Paris')::date,
-                CASE WHEN x.issue IS NULL THEN trim(concat_ws(' ', p.prenom, p.nom_usage)) END, x.issue, x.issue_motif
+                CASE WHEN x.issue IS NULL THEN trim(concat_ws(' ', p.prenom, p.nom)) END, x.issue, x.issue_motif
            FROM ent_cdi_perte x
            JOIN ent_exemplaire e ON e.etablissement_id = x.etablissement_id AND e.id = x.exemplaire_id
            JOIN ent_cdi_notice n ON n.etablissement_id = e.etablissement_id AND n.id = e.notice_id
