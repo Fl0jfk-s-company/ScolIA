@@ -1,6 +1,6 @@
 //! Envois de documents par lot (socle 7, lot D7). Types d'`ent-types::documents_lots` ; le serveur décide de tout.
 
-use ent_types::documents_acces::{AccesTemporaireDto, DemandeAccesDto};
+use ent_types::documents_acces::{AccesTemporaireDto, DemandeAccesDto, DossierControleDto};
 use ent_types::documents_lots::{
     ApercuLotDto, CreationLotDto, DemandeLotDto, DetailLotDto, LotDto, TraitementLotDto,
 };
@@ -70,6 +70,24 @@ impl ApiClient {
     pub async fn acces_ouvrir(&self, d: &DemandeAccesDto) -> Result<CreationLotDto, ApiError> {
         self.appel(Methode::Post, "/documents/acces", Some(corps(d)))
             .await
+    }
+
+    /// L'archive des documents choisis avec leur index : octets du fichier ZIP.
+    pub async fn dossier_controle(&self, d: &DossierControleDto) -> Result<Vec<u8>, ApiError> {
+        let (statut, octets) = crate::transport::envoyer_octets_post(
+            &self.url("/documents/dossier-controle"),
+            self.auth(),
+            Some(corps(d)),
+        )
+        .await?;
+        if (200..300).contains(&statut) {
+            Ok(octets)
+        } else {
+            Err(ApiError::depuis_statut(
+                statut,
+                String::from_utf8_lossy(&octets).into_owned(),
+            ))
+        }
     }
 
     pub async fn acces_clore(&self, id: Uuid) -> Result<(), ApiError> {

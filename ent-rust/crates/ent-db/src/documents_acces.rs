@@ -17,6 +17,7 @@ use crate::tenant_tx::TenantTx;
 
 pub const ACCES_DOCUMENTS_MAX: usize = 100;
 pub const ACCES_JOURS_MAX: i64 = 60;
+const SELECTION_MAX_OCTETS: usize = 100 * 1024 * 1024;
 const MOTIFS: [&str; 4] = [
     "instance",
     "controle",
@@ -72,12 +73,19 @@ impl PgEnt {
             ));
         }
         let mut sortie = Vec::new();
+        let mut total = 0usize;
         for id in documents {
             // La lecture ordinaire porte le contrôle du domaine et exclut ce qui ne se communique pas (santé protégée,
             // bulletin de paie).
             let lu = self.lire_document_for_actor(a, *id, None).await?;
             if lu.etat != "emis" && lu.etat != "depose" && lu.etat != "accepte" {
                 return Err(refus("seul un document en cours de validité se communique"));
+            }
+            total += lu.octets.len();
+            if total > SELECTION_MAX_OCTETS {
+                return Err(refus(
+                    "sélection trop volumineuse : choisissez moins de documents",
+                ));
             }
             sortie.push(DocumentLisible {
                 id: *id,
@@ -112,7 +120,12 @@ impl PgEnt {
         let mut documents = d.documents.clone();
         documents.sort();
         documents.dedup();
-        self.exiger_communication(a, &documents).await?;
+        // Mieux vaut le savoir à l'ouverture qu'au moment où la personne invitée veut lire.
+        for d in self.exiger_communication(a, &documents).await? {
+            ent_pdf::filigraner(&d.octets, "essai").map_err(|_| {
+                refus("un des documents ne peut pas porter de filigrane (image ou PDF extérieur) : retirez-le de la sélection")
+            })?;
+        }
         let id = Uuid::new_v4();
         let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
             .await
@@ -133,7 +146,8 @@ impl PgEnt {
         for email in &d.emails {
             let compte: Option<(Uuid,)> = sqlx::query_as(
                 "SELECT u.id FROM ent_user u JOIN ent_membership m ON m.user_id = u.id
-                  WHERE m.etablissement_id = $1 AND lower(u.email) = lower($2)",
+                  WHERE m.etablissement_id = $1 AND lower(u.email) = lower($2) AND ent_acces_ouvert(u.id, $1)
+                  LIMIT 1",
             )
             .bind(a.etablissement_id)
             .bind(email.trim())
@@ -141,7 +155,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
             let (user,) = compte.ok_or(EntDbError::SaisieInvalide(
-                "une des adresses n'a pas de compte dans l'établissement",
+                "une des adresses n'a pas de compte ouvert dans l'établissement",
             ))?;
             sqlx::query(
                 "INSERT INTO ent_doc_acces_beneficiaire (etablissement_id, acces_id, user_id) VALUES ($1,$2,$3)
@@ -358,17 +372,20 @@ impl PgEnt {
         if !(3..=200).contains(&libelle.chars().count()) {
             return Err(EntDbError::SaisieInvalide("donnez un intitulé au dossier"));
         }
-        let lus = self.exiger_communication(a, documents).await?;
+        let mut documents = documents.to_vec();
+        documents.sort();
+        documents.dedup();
+        let lus = self.exiger_communication(a, &documents).await?;
         let mut zip = EcrivainZip::nouveau();
         let illisible = |_| refus("export impossible");
         let mut index = String::from("\u{feff}fichier;nature;empreinte_sha256\r\n");
-        let mut total = 0usize;
         for (i, d) in lus.iter().enumerate() {
-            total += d.octets.len();
-            if total > 100 * 1024 * 1024 {
-                return Err(refus("dossier trop volumineux : réduisez la sélection"));
-            }
-            let nom = format!("documents/{:03}-{}.pdf", i + 1, d.id.simple());
+            let nom = format!(
+                "documents/{:03}-{}.{}",
+                i + 1,
+                d.id.simple(),
+                extension(&d.octets)
+            );
             zip.ajouter(&nom, &d.octets).map_err(illisible)?;
             index.push_str(&format!("{nom};{};{}\r\n", d.nature, d.empreinte));
         }
@@ -390,6 +407,16 @@ impl PgEnt {
         .await?;
         tx.commit().await.map_err(db)?;
         Ok(zip.terminer())
+    }
+}
+
+/// Une pièce déposée peut être une photo : son nom de fichier ne doit pas la faire passer pour un PDF.
+fn extension(octets: &[u8]) -> &'static str {
+    match octets {
+        [b'%', b'P', b'D', b'F', ..] => "pdf",
+        [0x89, b'P', b'N', b'G', ..] => "png",
+        [0xFF, 0xD8, 0xFF, ..] => "jpg",
+        _ => "bin",
     }
 }
 

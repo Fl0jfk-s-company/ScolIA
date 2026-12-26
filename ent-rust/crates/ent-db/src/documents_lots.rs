@@ -207,6 +207,9 @@ impl PgEnt {
         programme_le: Option<DateTime<Utc>>,
     ) -> Result<Uuid, EntDbError> {
         let n = nature_de_lot(nature_code)?;
+        if programme_le.is_some_and(|d| d < Utc::now() - chrono::Duration::days(1)) {
+            return Err(EntDbError::SaisieInvalide("la date d'envoi est passée"));
+        }
         if programme_le.is_some_and(|d| d > Utc::now() + chrono::Duration::days(366)) {
             return Err(EntDbError::SaisieInvalide(
                 "la date d'envoi est trop lointaine",
@@ -276,8 +279,8 @@ impl PgEnt {
             None,
             "lot_cree",
             (None, None),
+            Some(&id.to_string()),
             Some(&libelle),
-            None,
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -426,7 +429,7 @@ impl PgEnt {
             None,
             "lot_annule",
             (None, None),
-            None,
+            Some(&id.to_string()),
             None,
         )
         .await?;
@@ -476,10 +479,12 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
 
         let nature = nature_de_lot(&code)?;
-        // Le profil est **relu** : un envoi programmé ne survit pas au retrait du compte ou à un changement de profil.
+        // Le profil est **relu** : un envoi programmé ne part pas au nom d'un compte retiré, suspendu ou fermé depuis, et suit
+        // un changement de profil.
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let profil: Option<(String,)> = sqlx::query_as(
-            "SELECT role FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2",
+            "SELECT role FROM ent_membership
+              WHERE etablissement_id = $1 AND user_id = $2 AND ent_acces_ouvert($2, $1)",
         )
         .bind(etab)
         .bind(cree_par)
@@ -487,6 +492,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
+        let auteur_present = profil.is_some();
         let role = profil.map(|(r,)| r).unwrap_or_default();
         if role != cree_role {
             tracing::info!(%etab, lot = %lot_id, "documents : le profil de l'auteur du lot a changé, droits relus");
@@ -497,19 +503,20 @@ impl PgEnt {
             role: &role,
         };
         let mut bilan = BilanTraitement::default();
-        let mut panne = None;
+        let mut panne: Option<EntDbError> = None;
         for (rang, eleve) in pris {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-            // « Arrêter » prend effet tout de suite, y compris au milieu d'une tranche.
-            let (etat,): (String,) = sqlx::query_as(
-                "SELECT etat FROM ent_doc_lot WHERE etablissement_id = $1 AND id = $2",
+            // « Arrêter » vaut aussi pour la tranche en cours.
+            let (en_cours,): (bool,) = sqlx::query_as(
+                "SELECT EXISTS (SELECT 1 FROM ent_doc_lot
+                                 WHERE etablissement_id = $1 AND id = $2 AND etat = 'en_cours')",
             )
             .bind(etab)
             .bind(lot_id)
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-            if etat == "annule" {
+            if !en_cours {
                 break;
             }
             // Reprise après coupure : un document émis pour ce lot avant que l'élément ne soit noté est repris.
@@ -530,6 +537,10 @@ impl PgEnt {
             tx.commit().await.map_err(db)?;
             let resultat = match deja {
                 Some((d,)) => Ok(d),
+                None if !auteur_present => Err(EntDbError::Refus(
+                    RefusMetier::Conflit,
+                    "le compte qui a préparé cet envoi n'est plus ouvert : refaites l'envoi",
+                )),
                 None => match self.exiger_emission(&a, nature, Some(eleve)).await {
                     Ok(()) => self
                         .composer_attestation(&a, nature, eleve, moteur)
@@ -545,9 +556,9 @@ impl PgEnt {
                 }
                 Err(e) => match motif_de(&e) {
                     Some(m) => (None, Some(m)),
-                    // Panne : l'élément sera repris plus tard, sans bloquer les suivants.
+                    // Panne passagère : l'élément sera repris plus tard, sans retenir les autres élèves de la tranche.
                     None => {
-                        tracing::warn!(%etab, lot = %lot_id, rang, erreur = %e, "documents : élément de lot reporté");
+                        tracing::warn!(%etab, lot = %lot_id, rang, erreur = %e, "documents : élément repris plus tard");
                         panne = Some(e);
                         continue;
                     }
@@ -684,7 +695,7 @@ impl PgEnt {
             None,
             "lot_imprime",
             (None, None),
-            None,
+            Some(&id.to_string()),
             None,
         )
         .await?;

@@ -1057,8 +1057,10 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_dispense_vs", "assiduite", Portee::Etablissement).perso().sante().export(),
     t("ent_disponibilite", "emploi_du_temps_structure", Portee::Etablissement),
     t("ent_doc_a_signer", "dossier_eleve", Portee::Etablissement).perso().export(),
-    t("ent_doc_acces_beneficiaire", "documents", Portee::Etablissement).perso().export(),
-    t("ent_doc_acces_document", "documents", Portee::Etablissement),
+    t("ent_doc_acces_beneficiaire", "documents", Portee::Etablissement).perso().export()
+        .exc(Exception::SansHorodatage, "table de liaison (accès, personne), datée par l'accès temporaire"),
+    t("ent_doc_acces_document", "documents", Portee::Etablissement)
+        .exc(Exception::SansHorodatage, "table de liaison (accès, document), datée par l'accès temporaire"),
     t("ent_doc_acces_temporaire", "documents", Portee::Etablissement).perso().export(),
     t("ent_doc_circuit", "documents", Portee::Etablissement).perso().export().fichiers(Fichiers::Objet),
     t("ent_doc_compteur", "documents", Portee::Etablissement),

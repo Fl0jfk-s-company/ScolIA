@@ -571,6 +571,44 @@ async fn envoi_par_lot_apercu_emission_et_plis() {
     )
     .await;
     assert_eq!(st, StatusCode::NO_CONTENT);
+
+    // Une date passée est refusée, pas envoyée aussitôt.
+    let (st, _) = appel(
+        &app,
+        "POST",
+        "/documents/lots",
+        Some(&dir.jeton),
+        Some(
+            json!({"nature_code": "eleve.certificat_scolarite", "eleve_ids": [eleves[0]],
+                    "programme_le": chrono::Utc::now() - chrono::Duration::days(3)}),
+        ),
+    )
+    .await;
+    assert!(st.is_client_error(), "{st}");
+
+    // Le compte qui a préparé l'envoi a été fermé entre-temps : rien ne part en son nom, et le motif est noté.
+    let (st, b) = appel(
+        &app,
+        "POST",
+        "/documents/lots",
+        Some(&dir.jeton),
+        Some(json!({"nature_code": "eleve.certificat_scolarite", "eleve_ids": [eleves[0]]})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    let orphelin: Uuid = b["id"].as_str().unwrap().parse().unwrap();
+    sqlx::query("UPDATE ent_membership SET etat = 'ferme' WHERE etablissement_id = $1 AND user_id = $2")
+        .bind(etab)
+        .bind(dir.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let moteur = crate::moteur_documents::MoteurDocuments::depuis_env();
+    let bilan = ent
+        .traiter_envoi(etab, orphelin, 25, &moteur.moteur())
+        .await
+        .unwrap();
+    assert_eq!((bilan.emis, bilan.ecartes, bilan.restants), (0, 1, 0));
 }
 
 #[tokio::test]

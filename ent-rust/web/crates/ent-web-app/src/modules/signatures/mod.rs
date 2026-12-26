@@ -114,22 +114,31 @@ fn ALaSuite(ids: Vec<Uuid>, ecriture: Ecriture) -> impl IntoView {
         ecriture.lancer(async move {
             let mut faits = 0usize;
             for id in ids {
-                let defi = session::client().signature_defi_passkey(id).await?;
-                let credential = match crate::noyau::webauthn::signer_defi(&defi.options).await {
-                    Ok(c) => c,
-                    Err(e) => {
-                        return Err(ent_web_api::ApiError::Invalide(format!(
-                            "{e} {faits} document(s) signé(s) avant l'arrêt."
-                        )))
+                let suite: Result<(), ent_web_api::ApiError> = async {
+                    let defi = session::client().signature_defi_passkey(id).await?;
+                    let credential = crate::noyau::webauthn::signer_defi(&defi.options)
+                        .await
+                        .map_err(|e| ent_web_api::ApiError::Invalide(e.to_string()))?;
+                    session::client()
+                        .signature_passkey(&SignerPasskeyDto {
+                            defi_id: defi.defi_id,
+                            credential,
+                        })
+                        .await?;
+                    Ok(())
+                }
+                .await;
+                match suite {
+                    Ok(()) => faits += 1,
+                    // Des signatures sont déjà posées : la liste se recharge et ne les propose plus.
+                    Err(e) if faits > 0 => {
+                        return Ok(format!(
+                            "{faits} document(s) signé(s), puis arrêt : {}",
+                            crate::noyau::ecriture::message_echec(e)
+                        ))
                     }
-                };
-                session::client()
-                    .signature_passkey(&SignerPasskeyDto {
-                        defi_id: defi.defi_id,
-                        credential,
-                    })
-                    .await?;
-                faits += 1;
+                    Err(e) => return Err(e),
+                }
             }
             Ok(format!("{faits} document(s) signé(s)."))
         });

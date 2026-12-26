@@ -136,8 +136,8 @@ fn Coffre(famille: bool, demandeur: bool) -> impl IntoView {
             }}
         </section>
         {move || moteur.get().a("documents.registre.lire").then(|| view! { <Suivi/> })}
-                        {move || moteur.get().a("documents.emettre").then(|| view! { <envois::Envois/> })}
-                        <acces::AccesTemporaires/>
+        {move || moteur.get().a("documents.emettre").then(|| view! { <envois::Envois/> })}
+        <acces::AccesTemporaires/>
     }
 }
 
