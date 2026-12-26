@@ -9,7 +9,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
-use super::menus::{ChoixSemaine, lundi_de};
+use super::menus::{lundi_de, ChoixSemaine};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;

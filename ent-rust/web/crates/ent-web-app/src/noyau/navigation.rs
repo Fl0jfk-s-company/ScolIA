@@ -1634,27 +1634,59 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.peut_scanner_repas() {
         v.push(entree("Restauration", RESTAURATION, NomIcone::Salle));
         v.push(entree("Self", REPAS_SELF, NomIcone::Salle));
-        v.push(entree("Prévision des repas", REPAS_PREVISION, NomIcone::Salle));
-        v.push(entree("Gaspillage et EGalim", REPAS_GASPILLAGE, NomIcone::Salle));
-        v.push(entree("Hygiène de la cuisine", REPAS_HYGIENE, NomIcone::Salle));
+        v.push(entree(
+            "Prévision des repas",
+            REPAS_PREVISION,
+            NomIcone::Salle,
+        ));
+        v.push(entree(
+            "Gaspillage et EGalim",
+            REPAS_GASPILLAGE,
+            NomIcone::Salle,
+        ));
+        v.push(entree(
+            "Hygiène de la cuisine",
+            REPAS_HYGIENE,
+            NomIcone::Salle,
+        ));
     }
     if moteur.peut_gerer_repas() {
         v.push(entree("Badges du self", REPAS_BADGES, NomIcone::Salle));
     }
     if moteur.peut_gerer_repas() || (droits.personnel && moteur.peut_lire_facturation()) {
-        v.push(entree("Comptes de la cantine", REPAS_COMPTES, NomIcone::Salle));
+        v.push(entree(
+            "Comptes de la cantine",
+            REPAS_COMPTES,
+            NomIcone::Salle,
+        ));
     }
     if moteur.peut_gerer_repas() {
         v.push(entree("Menus et plats", MENUS_CUISINE, NomIcone::Salle));
-        v.push(entree("Inscriptions au repas", REPAS_INSCRIPTIONS, NomIcone::Salle));
-        v.push(entree("Commensaux et préférences", REPAS_COMMENSAUX, NomIcone::Salle));
-        v.push(entree("Paniers et commandes", REPAS_PANIERS, NomIcone::Salle));
+        v.push(entree(
+            "Inscriptions au repas",
+            REPAS_INSCRIPTIONS,
+            NomIcone::Salle,
+        ));
+        v.push(entree(
+            "Commensaux et préférences",
+            REPAS_COMMENSAUX,
+            NomIcone::Salle,
+        ));
+        v.push(entree(
+            "Paniers et commandes",
+            REPAS_PANIERS,
+            NomIcone::Salle,
+        ));
     }
     if moteur.peut_gerer_repas() || (droits.personnel && moteur.peut_lire_facturation()) {
         v.push(entree("Mois de restauration", REPAS_MOIS, NomIcone::Salle));
     }
     if droits.personnel && *moteur != DroitsMoteur::default() {
-        v.push(entree("Mon repas au self", REPAS_MON_REPAS, NomIcone::Salle));
+        v.push(entree(
+            "Mon repas au self",
+            REPAS_MON_REPAS,
+            NomIcone::Salle,
+        ));
     }
     if moteur.a_etablissement("pilotage.lire") {
         v.push(entree("Pilotage", PILOTAGE, NomIcone::Salle));
