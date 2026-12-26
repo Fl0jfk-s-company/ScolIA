@@ -89,6 +89,7 @@ impl PgEnt {
         let (eleve, statut, jour_reunion): (Uuid, String, NaiveDate) = sqlx::query_as(
             "SELECT eleve_id, statut, jour FROM ent_inc_reunion WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
             .bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
         if statut != "planifiee" {
             return Err(refus(RefusMetier::Conflit, "Les bilans se demandent avant la réunion."));
         }
@@ -177,6 +178,7 @@ impl PgEnt {
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
         let eleve: Uuid = sqlx::query_scalar("SELECT eleve_id FROM ent_inc_reunion WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
         let demande: Option<(Option<NaiveDate>,)> = sqlx::query_as("SELECT limite FROM ent_inc_bilan_demande WHERE etablissement_id = $1 AND reunion_id = $2")
             .bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?;
         let l: Vec<(Uuid, Uuid, String, DateTime<Utc>, String)> = sqlx::query_as(

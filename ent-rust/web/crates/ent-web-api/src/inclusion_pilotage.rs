@@ -42,6 +42,10 @@ pub struct LigneJournalInclusion {
     pub acteur_role: String,
     pub objet: String,
     pub action: String,
+    #[serde(default)]
+    pub acteur_nom: Option<String>,
+    #[serde(default)]
+    pub eleve_nom: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -66,6 +70,8 @@ pub struct CandidatExamen {
 #[derive(Clone, Debug, Deserialize)]
 pub struct MesureExamen {
     pub code: String,
+    #[serde(default)]
+    pub libelle: String,
     pub accordee: Option<bool>,
 }
 
@@ -107,6 +113,8 @@ pub struct Liaison {
     pub statut: String,
     pub empreinte: String,
     pub mesures: Vec<String>,
+    #[serde(default)]
+    pub mesures_libelles: Vec<String>,
     pub reponses: Vec<ReponseLiaisonVue>,
     pub a_repondre: bool,
 }

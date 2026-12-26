@@ -139,10 +139,14 @@ fn UneReunion(r: Reunion, ecriture: Ecriture, avertissement: RwSignal<bool>) -> 
                 {convoques.iter().map(|c| {
                     let participant = c.id;
                     let nom = c.libelle.clone().unwrap_or_default();
+                    let perdu = c.droit_perdu;
                     let presence = c.present.map(|p| if p { " (présent)" } else { " (absent)" }).unwrap_or_default();
                     view! {
                         <li class="ui-liste__element">
-                            <span class="ui-liste__principal">{format!("{} {nom}{presence}", libelle_qualite(&c.qualite))}</span>
+                            <span class="ui-liste__principal">
+                                {format!("{} {nom}{presence} ", libelle_qualite(&c.qualite))}
+                                {perdu.then(|| view! { <Badge libelle="N'a plus le droit : à retirer" ton=TonEtat::Avertissement/> })}
+                            </span>
                             {planifiee.then(|| view! {
                                 <Bouton variante=Variante::Discret on_click=Callback::new(move |_| {
                                     ecriture.lancer(async move {
