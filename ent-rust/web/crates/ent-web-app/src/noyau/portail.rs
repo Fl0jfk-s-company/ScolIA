@@ -72,8 +72,10 @@ pub fn fournir(connue: Signal<bool>, chemin: Memo<String>) -> Portail {
 /// Poste partagé : sans geste pendant le délai fixé par l'établissement, la session se ferme.
 pub fn surveiller_inactivite(p: Portail, fermer: Callback<()>) {
     let minutes = Memo::new(move |_| {
-        p.session
-            .with(|s| s.as_ref().and_then(|s| s.poste.as_ref().map(|x| x.inactivite_minutes)))
+        p.session.with(|s| {
+            s.as_ref()
+                .and_then(|s| s.poste.as_ref().map(|x| x.inactivite_minutes))
+        })
     });
     Effect::new(move |_| {
         let Some(m) = minutes.get() else { return };
@@ -89,7 +91,9 @@ pub fn surveiller_inactivite(p: Portail, fermer: Callback<()>) {
         let depuis = StoredValue::new(chrono::Utc::now());
         let minuteur = set_interval_with_handle(
             move || {
-                let ecoule = (chrono::Utc::now() - depuis.get_value()).num_seconds().max(0);
+                let ecoule = (chrono::Utc::now() - depuis.get_value())
+                    .num_seconds()
+                    .max(0);
                 depuis.set_value(chrono::Utc::now());
                 let reste = restant.get_value() - ecoule;
                 restant.set_value(reste);

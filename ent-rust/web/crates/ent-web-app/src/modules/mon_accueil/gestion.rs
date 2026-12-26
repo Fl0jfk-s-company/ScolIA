@@ -187,7 +187,10 @@ fn Liens() -> impl IntoView {
 fn EditeurLiens(liens: LiensEtablissement, recharger: Callback<()>) -> impl IntoView {
     // Un lien réservé à plusieurs profils garde cette liste tant qu'on ne choisit pas autre chose.
     let plusieurs = |p: &[ent_web_api::types_portail::ProfilPortail]| {
-        p.iter().map(|x| code_profil(*x)).collect::<Vec<_>>().join(",")
+        p.iter()
+            .map(|x| code_profil(*x))
+            .collect::<Vec<_>>()
+            .join(",")
     };
     let nouveau = |l: String, u: String, p: String| LienSaisi {
         libelle: RwSignal::new(l),

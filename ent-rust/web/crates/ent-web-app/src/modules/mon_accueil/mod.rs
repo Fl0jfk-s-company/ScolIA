@@ -11,9 +11,7 @@ pub use rappels::PageMesRappels;
 pub use retours::{PageRetoursATraiter, PageSignaler};
 
 use ent_types::portail_perso::{EnregistrerPreferences, PreferencesPortail, TuilePreference};
-use ent_web_ui::{
-    Bouton, Case, EnTetePage, LienBouton, Selection, Squelette, Taille, Variante,
-};
+use ent_web_ui::{Bouton, Case, EnTetePage, LienBouton, Selection, Squelette, Taille, Variante};
 use leptos::prelude::*;
 use leptos_meta::Title;
 
@@ -24,10 +22,7 @@ use crate::noyau::{navigation, session};
 
 /// Liste ordonnable au clavier : monter, descendre, et masquer quand `masquer` est vrai.
 #[component]
-pub(crate) fn OrdreTuiles(
-    tuiles: RwSignal<Vec<TuilePreference>>,
-    masquer: bool,
-) -> impl IntoView {
+pub(crate) fn OrdreTuiles(tuiles: RwSignal<Vec<TuilePreference>>, masquer: bool) -> impl IntoView {
     view! {
         <ol class="mac-tuiles">
             {move || {
@@ -114,11 +109,8 @@ fn Reglages(prefs: PreferencesPortail, recharger: Callback<()>) -> impl IntoView
     let ia_exclue = RwSignal::new(prefs.ia_exclue);
     let mesure_refusee = RwSignal::new(prefs.mesure_refusee);
     let personnalise = prefs.personnalise;
-    let choix_langue: Vec<(String, String)> = prefs
-        .langues
-        .into_iter()
-        .map(|l| (l.code, l.nom))
-        .collect();
+    let choix_langue: Vec<(String, String)> =
+        prefs.langues.into_iter().map(|l| (l.code, l.nom)).collect();
     let plusieurs_langues = choix_langue.len() > 1;
     let options_langue = StoredValue::new(choix_langue);
     let envoyer = move |ordre: Option<Vec<TuilePreference>>, message: &'static str| {
@@ -130,7 +122,9 @@ fn Reglages(prefs: PreferencesPortail, recharger: Callback<()>) -> impl IntoView
             mesure_refusee: Some(mesure_refusee.get_untracked()),
         };
         ecriture.lancer(async move {
-            session::client().portail_preferences_enregistrer(&b).await?;
+            session::client()
+                .portail_preferences_enregistrer(&b)
+                .await?;
             Ok(message.to_string())
         });
     };
