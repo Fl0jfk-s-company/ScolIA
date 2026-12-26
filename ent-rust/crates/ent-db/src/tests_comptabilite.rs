@@ -2077,6 +2077,23 @@ async fn tresorerie_caisse_et_previsionnel() {
     ent.cg_verifier_comptage_a(c.etab, c.compta, COMPTA, second.id, t(9, 16)).await.unwrap();
     en_conflit(ent.cg_verifier_comptage_a(c.etab, c.compta, COMPTA, premier.id, t(9, 17)).await);
     assert_eq!(solde().await, 38_500);
+    // Excédent : comptage vérifié = écriture au crédit de 758000 et entrée de régularisation.
+    let exces = ent.cg_comptage_caisse_a(c.etab, c.sec, SEC, k.id, &cpt(39_000, Some("excédent : pièces retrouvées")), t(9, 16)).await.unwrap();
+    assert_eq!(exces.ecart_centimes, 500);
+    ent.cg_verifier_comptage_a(c.etab, c.compta, COMPTA, exces.id, t(9, 16)).await.unwrap();
+    assert_eq!(solde().await, 39_000);
+    let plus: Vec<(String, i64, i64)> = sqlx::query_as(
+        "SELECT k.numero, l.debit_centimes, l.credit_centimes FROM ent_cg_ecriture_ligne l JOIN ent_cg_ecriture e ON e.id = l.ecriture_id \
+           JOIN ent_cg_compte k ON k.id = l.compte_id WHERE e.etablissement_id = $1 AND e.libelle LIKE 'Écart de caisse en plus%' \
+            AND e.etat = 'brouillard' ORDER BY l.credit_centimes DESC",
+    )
+    .bind(c.etab)
+    .fetch_all(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(plus.len(), 2);
+    assert_eq!((plus[0].0.as_str(), plus[0].2, plus[1].1), ("758000", 500, 500));
+    assert!(plus[1].0.starts_with("53"));
     // Clôture : jamais avec de l'argent en caisse.
     en_conflit(ent.cg_cloturer_caisse_a(c.etab, c.sec, SEC, k.id, t(9, 17)).await);
     // Au-dessus du plafond : signalé.
@@ -2085,7 +2102,7 @@ async fn tresorerie_caisse_et_previsionnel() {
         .unwrap();
     assert!(ent.cg_caisses_a(c.etab, c.sec, SEC).await.unwrap()[0].au_dessus_du_plafond);
     // Vidée puis comptée par l'un et vérifiée par l'autre : elle se clôture, et ne reçoit plus rien.
-    ent.cg_operation_caisse_a(c.etab, c.sec, SEC, k.id, &op("sortie", 108_500, 9), t(9, 18)).await.unwrap();
+    ent.cg_operation_caisse_a(c.etab, c.sec, SEC, k.id, &op("sortie", 109_000, 9), t(9, 18)).await.unwrap();
     let vide = ent.cg_comptage_caisse_a(c.etab, c.sec, SEC, k.id, &cpt(0, None), t(9, 19)).await.unwrap();
     en_conflit(ent.cg_cloturer_caisse_a(c.etab, c.sec, SEC, k.id, t(9, 19)).await);
     ent.cg_verifier_comptage_a(c.etab, c.compta, COMPTA, vide.id, t(9, 20)).await.unwrap();
@@ -2216,6 +2233,30 @@ async fn tresorerie_caisse_et_previsionnel() {
         ent.cg_previsionnel_a(c.etab, c.sec, SEC, 53, t(9, 20))
             .await,
     );
+    // Créances des familles : un règlement non lettré, sans échéance, s'impute sur l'échéance la plus ancienne de la famille.
+    let fam = tiers(&ent, &c, "famille", Some(c.fin_compte)).await;
+    let mut ids = Vec::new();
+    for (jour, montant, ech) in [(d(2026, 12, 3), 10_000, d(2026, 12, 21)), (d(2026, 12, 3), 5_000, d(2027, 1, 12))] {
+        let e = ent.cg_comptabiliser(c.etab, c.sec, &facture(Uuid::new_v4(), jour, fam.id, montant, 0), false, t(9, 19)).await.unwrap();
+        sqlx::query("UPDATE ent_cg_ecriture_ligne l SET echeance = $2 FROM ent_cg_compte k WHERE l.ecriture_id = $1 AND k.id = l.compte_id AND k.numero LIKE '411%'")
+            .bind(e.id)
+            .bind(ech)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+        ids.push(e.id);
+    }
+    let r = ent.cg_comptabiliser(c.etab, c.sec, &encaissement(Uuid::new_v4(), d(2026, 12, 4), fam.id, 12_000, "REG-FAM"), false, t(9, 19)).await.unwrap();
+    ids.push(r.id);
+    ent.cg_valider_a(c.etab, c.compta, COMPTA, &ValiderBody { ecriture_ids: ids }, t(9, 19)).await.unwrap();
+    let p = ent.cg_previsionnel_a(c.etab, c.sec, SEC, 13, t(9, 20)).await.unwrap();
+    let du: Vec<(NaiveDate, i64)> = p
+        .semaines
+        .iter()
+        .filter(|x| x.encaissements_clients_centimes != 0)
+        .map(|x| (x.debut, x.encaissements_clients_centimes))
+        .collect();
+    assert_eq!(du, vec![(d(2027, 1, 11), 3_000)], "{p:?}");
     let _ = b;
 }
 
