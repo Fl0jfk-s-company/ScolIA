@@ -60,7 +60,11 @@ private struct CeTelephone: View {
                 Text("L'autorisation vous est demandée à la connexion.")
             }
         }
-        .task { statut = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
+        .task {
+            // Hors d'une appli (tests, captures : pas de bundle d'application), le centre de notifications n'existe pas.
+            guard Bundle.main.bundleURL.pathExtension == "app" else { return }
+            statut = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        }
     }
 }
 
