@@ -191,6 +191,7 @@ pub mod internat_exercices;
 pub mod internat_famille;
 pub mod internat_groupes;
 mod internat_hebergement;
+mod internat_organisation;
 pub mod internat_personnes;
 pub mod internat_rentree;
 pub mod internat_saisie;
