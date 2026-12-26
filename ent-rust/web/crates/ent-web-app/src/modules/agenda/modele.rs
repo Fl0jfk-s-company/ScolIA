@@ -1216,6 +1216,7 @@ mod tests {
             liberees: vec![],
             indisponibles: vec![],
             creneaux: vec![],
+            semaine_ab: None,
         };
         // Le samedi occupé apparaît, pas le dimanche ; sans grille, les lignes sont à la demie, élargies
         // à ce qui commence plus tôt.
@@ -1251,6 +1252,7 @@ mod tests {
                 c(h(9, 30), h(10, 25)),
                 c(h(13, 30), h(14, 25)),
             ],
+            semaine_ab: None,
         };
         let l = lignes_grille(&p);
         // La récréation de 5 minutes n'a pas de ligne, la pause méridienne si.

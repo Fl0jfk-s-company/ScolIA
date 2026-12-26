@@ -511,7 +511,11 @@ fn DetailCommande(detail: CommandeDetailDto, ecriture: Ecriture) -> impl IntoVie
             nature: RwSignal::new(String::new()),
         })
         .collect();
-    let date = RwSignal::new(String::new());
+    let date = RwSignal::new(
+        crate::noyau::temps::aujourdhui()
+            .format("%Y-%m-%d")
+            .to_string(),
+    );
     let bl = RwSignal::new(String::new());
     let commentaire = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);

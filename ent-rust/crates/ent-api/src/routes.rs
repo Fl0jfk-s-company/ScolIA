@@ -2517,6 +2517,7 @@ pub struct MeDto {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub eleve_id: Option<Uuid>,
     /// L'élève lié est majeur (le serveur revérifie à chaque action).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub eleve_majeur: bool,
     /// Nombre de passkeys enrôlées : > 0 ⇒ le 2ᵉ facteur est actif.
     pub passkey_count: i64,

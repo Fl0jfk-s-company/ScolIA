@@ -1,0 +1,6 @@
+# « Internat : vœux de cohabitation » (socle 41, I8, famille) : années de répartition ouvertes aux vœux par enfant interne, camarades
+# proposés et choix actuels, saisie des vœux (trois au plus). Fixtures dans `contrat/mobile/internat_voeux/`, décodées par
+# `InternatVoeuxTest` (Kotlin) et `InternatVoeuxTests` (Swift). Lien parent-enfant, camarades permis et maximum jugés par le serveur.
+GET /internat/rentree/voeux/famille/annees
+GET /internat/rentree/voeux/famille
+PUT /internat/rentree/voeux/famille

@@ -343,6 +343,9 @@ pub fn message_rappel(code: &str) -> &'static str {
         "communication_parents" => {
             "Jour du départ : vérifiez la dernière information donnée aux familles."
         }
+        "signatures_en_attente" => {
+            "Les inscriptions sont closes mais des autorisations manquent encore : relancez les familles ou passez par le guichet."
+        }
         _ => "Rappel de sortie.",
     }
 }

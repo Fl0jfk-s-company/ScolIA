@@ -643,6 +643,12 @@ fn valider_horaires(
     Ok((titre.to_string(), lieu.to_string()))
 }
 
+/// Droit **accordé** à l'auteur (lire la sortie qu'il a préparée) : reste attaché au compte, pas à la personne
+/// (principe des refus convertis, `tests_individu_socles`). Les refus, eux, passent par `meme_individu`.
+fn compte_auteur(auteur: Uuid, compte: Uuid) -> bool {
+    auteur == compte
+}
+
 impl PgEnt {
     async fn groupe_dto_tx(
         &self,
@@ -2699,7 +2705,7 @@ impl PgEnt {
         }
         // Le professeur qui a préparé la sortie (réglage d'établissement) la lit en entier.
         if super::avis::professeur_autorise_tx(conn, etab, role).await?
-            && groupe_tx(conn, etab, id, false).await.is_ok_and(|g| g.cree_par == actor)
+            && groupe_tx(conn, etab, id, false).await.is_ok_and(|g| compte_auteur(g.cree_par, actor))
         {
             return Ok(None);
         }

@@ -93,6 +93,7 @@ fn Page(p: PageFamilleDto, recharger: Callback<()>) -> impl IntoView {
             }).collect_view()}
         </ul>
         <InformationsPratiques info=p.info.clone()/>
+        <super::fil::FilFamille sortie=id/>
         <RetourEcriture ecriture=ecriture/>
         {p.enfants.into_iter().map(|e| view! {
             <Enfant sortie=id e=e pieces=pieces.get_value() info=info.get_value() ouvertes=ouvertes ecriture=ecriture/>

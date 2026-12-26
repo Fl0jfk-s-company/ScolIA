@@ -54,6 +54,8 @@ object RegistreModules {
         DECLARATION_INTERNAT_FAMILLE,
         DECLARATION_INTERNAT_NUIT,
         InternatInstallation.DECLARATION,
+        InternatVoeux.DECLARATION,
+        SortiesAutorisation.DECLARATION,
         DECLARATION_PARLER,
         MiseEnSurete.DECLARATION,
         RemiseEleve.DECLARATION,

@@ -33,6 +33,7 @@ use serde_json::json;
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
+use crate::notif_modules::{notifier_comptes, Avis};
 use crate::notifications::{notifier_personne, EnvoiAPlanifier};
 use crate::ref_commun::{conflit, db, introuvable, invalide, Acteur};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
@@ -43,10 +44,12 @@ use crate::voyages_exigences::{
 };
 use crate::voyages_prestataires::ligne_propre;
 use crate::voyages_repo::{
-    charger_avec_acces, interdit, journaliser, publier, refus, texte, tx, Acces, Fait, SortieLigne,
+    charger_avec_acces, interdit, journaliser, journaliser_par, publier, refus, texte, tx, Acces, Fait, SortieLigne,
 };
 
 const ETATS_CAMPAGNE: [&str; 3] = ["ouverte", "prete", "en_cours"];
+/// Message **unique** de tout refus d'opposition : il ne dit jamais si l'autre titulaire a signé.
+pub const MESSAGE_OPPOSITION_IMPOSSIBLE: &str = "Votre opposition ne peut pas être enregistrée pour cette sortie.";
 const GUICHET_MASSE_MAX: usize = 200;
 
 // ───────────────────────── Types ─────────────────────────
@@ -153,6 +156,53 @@ pub struct ApercuRelance {
     pub participants_concernes: i64,
 }
 
+/// Pose le fait « désaccord » (bloquant) et recalcule : commun à la déclaration par la gestion et à
+/// l'opposition d'un titulaire depuis son espace famille.
+async fn poser_desaccord(
+    ent: &PgEnt,
+    t: &mut PgConnection,
+    a: &Acteur<'_>,
+    s: &SortieLigne,
+    id: Uuid,
+    participant: Uuid,
+    titulaire_personne_id: Uuid,
+    par_le_titulaire: bool,
+) -> Result<(), EntDbError> {
+        sqlx::query(
+            "INSERT INTO ent_sortie_exigence (id, etablissement_id, sortie_id, participant_id, code, bloquante)
+             VALUES ($1,$2,$3,$4,$5,true) ON CONFLICT (participant_id, code) DO NOTHING",
+        )
+        .bind(Uuid::new_v4())
+        .bind(a.etablissement_id)
+        .bind(id)
+        .bind(participant)
+        .bind(DESACCORD)
+        .execute(&mut *t)
+        .await
+        .map_err(db)?;
+        let (exigence, _) = exigence_de(t, a.etablissement_id, id, participant, DESACCORD).await?;
+        sqlx::query(
+            "INSERT INTO ent_sortie_exigence_fait (id, etablissement_id, exigence_id, type, signataire_personne_id, acteur_user_id)
+             VALUES ($1,$2,$3,'declaration_desaccord',$4,$5)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(a.etablissement_id)
+        .bind(exigence)
+        .bind(titulaire_personne_id)
+        .bind(a.user_id)
+        .execute(&mut *t)
+        .await
+        .map_err(db)?;
+        // Quand l'acte vient d'un titulaire, son identité ne sort pas du fait d'exigence (lu par la direction) :
+        // ni l'historique du participant ni le journal de la sortie, lus par l'organisateur, ne la portent.
+        let acteur = (!par_le_titulaire).then_some(a.user_id);
+        recalculer(t, a.etablissement_id, acteur, s, participant).await?;
+        journaliser_par(t, a.etablissement_id, acteur, id, Fait::simple("desaccord_declare")).await?;
+    // La direction est prévenue (ENT, e-mail, push) et la tâche « À faire » s'ouvre, dans la même transaction.
+    ent.voyage_desaccord_apres_fait(t, a, participant, true).await?;
+    Ok(())
+}
+
 // ───────────────────────── Aides ─────────────────────────
 
 #[derive(FromRow)]
@@ -171,7 +221,7 @@ async fn campagne_de(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Resul
         .map_err(db)
 }
 
-fn garde_participants(acces: &Acces) -> Result<(), EntDbError> {
+pub(crate) fn garde_participants(acces: &Acces) -> Result<(), EntDbError> {
     if acces.gere(Action::VoyagesParticipants) {
         Ok(())
     } else if acces.detail() {
@@ -186,7 +236,7 @@ async fn aujourdhui(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, En
 }
 
 /// Élève d'un participant et majorité à la date de l'établissement.
-async fn eleve_du_participant(
+pub(crate) async fn eleve_du_participant(
     conn: &mut PgConnection,
     etab: Uuid,
     sortie: Uuid,
@@ -208,7 +258,7 @@ async fn eleve_du_participant(
 
 /// Personnes qui peuvent signer pour l'élève aujourd'hui : l'élève lui-même s'il est majeur, sinon les titulaires
 /// avec lien actif et autorité parentale.
-async fn signataires_qualifies(
+pub(crate) async fn signataires_qualifies(
     conn: &mut PgConnection,
     etab: Uuid,
     eleve: Uuid,
@@ -316,7 +366,7 @@ async fn recalculer(
                 "SELECT DISTINCT ON (signataire_personne_id) signataire_personne_id, decision
                    FROM ent_sortie_exigence_fait
                   WHERE etablissement_id = $1 AND exigence_id = $2 AND type IN ('formulaire', 'guichet', 'attestation_reprise')
-                  ORDER BY signataire_personne_id, cree_le DESC, id DESC",
+                  ORDER BY signataire_personne_id, signee_le DESC NULLS LAST, cree_le DESC, id DESC",
             )
             .bind(etab)
             .bind(x.id)
@@ -343,7 +393,7 @@ async fn recalculer(
         // Dernière acceptation encore valable : source, signataire et date (affichage de la gestion).
         let derniere: Option<(String, Uuid, NaiveDate)> = sqlx::query_as(
             "SELECT type, signataire_personne_id, signee_le FROM ent_sortie_exigence_fait
-              WHERE etablissement_id = $1 AND exigence_id = $2 AND decision = 'accepte' ORDER BY cree_le DESC, id DESC LIMIT 1",
+              WHERE etablissement_id = $1 AND exigence_id = $2 AND decision = 'accepte' ORDER BY signee_le DESC NULLS LAST, cree_le DESC, id DESC LIMIT 1",
         )
         .bind(etab)
         .bind(x.id)
@@ -499,6 +549,65 @@ async fn ecrire_signature(
     recalculer(conn, etab, user, s, participant).await
 }
 
+/// La dernière décision **en ligne** de ce signataire est un refus (ou un retrait) : seule une pièce peut l'écarter.
+async fn refus_en_ligne(conn: &mut PgConnection, etab: Uuid, participant: Uuid, code: &str, signataire: Uuid) -> Result<bool, EntDbError> {
+    let decision: Option<String> = sqlx::query_scalar(
+        "SELECT f.decision FROM ent_sortie_exigence x
+           JOIN ent_sortie_exigence_fait f ON f.etablissement_id = x.etablissement_id AND f.exigence_id = x.id
+          WHERE x.etablissement_id = $1 AND x.participant_id = $2 AND x.code = $3
+            AND f.signataire_personne_id = $4 AND f.type = 'formulaire'
+          ORDER BY f.cree_le DESC, f.id DESC LIMIT 1",
+    )
+    .bind(etab)
+    .bind(participant)
+    .bind(code)
+    .bind(signataire)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
+    Ok(matches!(decision.as_deref(), Some("refuse" | "retire")))
+}
+
+/// Prévient le titulaire dont le refus en ligne vient d'être suivi d'un coupon papier d'accord. Texte sans nom
+/// d'élève ; un titulaire sous interdiction (non sollicitable) n'est pas prévenu (D-342).
+async fn prevenir_coupon_apres_refus(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    s: &SortieLigne,
+    participant: Uuid,
+    signataire: Uuid,
+) -> Result<(), EntDbError> {
+    let (eleve, majeur) = eleve_du_participant(conn, etab, s.id, participant).await?;
+    let comptes: Vec<Uuid> = sqlx::query_scalar(if majeur {
+        "SELECT user_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND eleve_id = $2 AND $3::uuid IS NOT NULL"
+    } else {
+        "SELECT user_id FROM ent_eleve_lien_activites_sollicitable
+          WHERE etablissement_id = $1 AND eleve_id = $2 AND personne_id = $3 AND user_id IS NOT NULL"
+    })
+    .bind(etab)
+    .bind(eleve)
+    .bind(signataire)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let corps = format!(
+        "Un coupon papier d'accord à votre nom a été enregistré pour la sortie « {} », après votre refus en ligne. \
+         Si vous n'êtes pas d'accord, contactez l'établissement.",
+        s.titre
+    );
+    let avis = Avis {
+        etablissement_id: etab,
+        kind: "voyages.autorisation_papier",
+        titre: "Coupon papier enregistré après votre refus",
+        corps: &corps,
+        eleve_id: None,
+        objet_id: participant,
+        cle: format!("voyages:papier:{}", Uuid::new_v4()),
+    };
+    notifier_comptes(conn, &avis, &comptes).await?;
+    Ok(())
+}
+
 // ───────────────────────── Campagne ─────────────────────────
 
 impl PgEnt {
@@ -590,6 +699,11 @@ impl PgEnt {
         if c.statut != "ouverte" {
             return Err(refus(RefusMetier::Conflit, "La campagne est close."));
         }
+        // Une sortie annulée, refusée, close ou déjà partie ne se signe plus en ligne (le guichet reste le recours du secrétariat).
+        // Seulement la participation : le droit à l'image et les soins se retirent aussi pendant le séjour (CV-26).
+        if d.code == AUTORISATION && (!matches!(s.etat.as_str(), "ouverte" | "prete") || s.debut <= Utc::now()) {
+            return Err(refus(RefusMetier::Conflit, "Cette sortie n'est plus ouverte aux signatures."));
+        }
         let jour = aujourdhui(&mut t, etab).await?;
         if !date_signature_plausible(d.signee_le, jour) {
             return Err(invalide());
@@ -646,6 +760,14 @@ impl PgEnt {
         if !date_signature_plausible(g.signee_le, jour) {
             return Err(refus(RefusMetier::Invalide, "La date de la signature papier est invalide (future ou trop ancienne)."));
         }
+        let apres_refus = g.decision == "accepte"
+            && refus_en_ligne(&mut t, a.etablissement_id, g.participant_id, &g.code, g.signataire_personne_id).await?;
+        if apres_refus && g.scan.is_none() {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Ce responsable a refusé en ligne : joignez le scan du coupon signé pour enregistrer son accord.",
+            ));
+        }
         let scan = match &g.scan {
             None => None,
             Some(sc) => {
@@ -677,6 +799,9 @@ impl PgEnt {
         )
         .await?;
         journaliser(&mut t, a, id, Fait { champ: Some(&g.code), ..Fait::simple("autorisation_guichet") }).await?;
+        if apres_refus {
+            prevenir_coupon_apres_refus(&mut t, a.etablissement_id, &s, g.participant_id, g.signataire_personne_id).await?;
+        }
         let m = matrice_de(&mut t, a, &s, &acces).await?;
         t.commit().await.map_err(db)?;
         Ok(m)
@@ -715,6 +840,13 @@ impl PgEnt {
         }
         synchroniser(&mut t, a.etablissement_id, &s, &c).await?;
         for l in &att.lignes {
+            // L'attestation n'a pas de pièce : elle n'écarte jamais un refus donné en ligne.
+            if refus_en_ligne(&mut t, a.etablissement_id, l.participant_id, AUTORISATION, l.signataire_personne_id).await? {
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Un responsable de la liste a refusé en ligne : saisissez son accord au guichet, avec le scan du coupon.",
+                ));
+            }
             ecrire_signature(
                 &mut t,
                 a.etablissement_id,
@@ -761,34 +893,82 @@ impl PgEnt {
         if !signataires_qualifies(&mut t, a.etablissement_id, eleve, majeur).await?.contains(&titulaire_personne_id) {
             return Err(refus(RefusMetier::Invalide, "Le désaccord doit venir d'un titulaire de l'autorité parentale."));
         }
-        sqlx::query(
-            "INSERT INTO ent_sortie_exigence (id, etablissement_id, sortie_id, participant_id, code, bloquante)
-             VALUES ($1,$2,$3,$4,$5,true) ON CONFLICT (participant_id, code) DO NOTHING",
+        poser_desaccord(self, &mut t, a, &s, id, participant, titulaire_personne_id, false).await?;
+        t.commit().await.map_err(db)?;
+        Ok(())
+    }
+
+    /// Un titulaire **s'oppose** depuis son espace famille, tant qu'il n'a pas lui-même signé : que l'autre titulaire
+    /// ait accepté, refusé ou rien répondu, la réponse est la même. Le participant est bloqué jusqu'à la décision de la
+    /// direction ; **aucun titulaire n'est informé** de la position de l'autre.
+    pub async fn voyage_engagement_opposer(&self, a: &Acteur<'_>, id: Uuid, participant: Uuid) -> Result<(), EntDbError> {
+        let mut t = tx(self, a).await?;
+        let personne = crate::voyages_repo::personne_de(&mut t, a).await?.ok_or_else(introuvable)?;
+        // Mon invitation pour cet enfant : sinon « introuvable » (jamais l'enfant d'un autre).
+        let v = crate::voyages_engagement::engagement_de(&mut t, a, id, participant).await?;
+        // D-342 : rubrique « activités » rouverte sous interdiction, il lit la sortie ; il ne signe ni ne s'oppose.
+        let agit: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_sortie_participant sp
+                              JOIN ent_eleve_lien_activites k ON k.etablissement_id = sp.etablissement_id AND k.eleve_id = sp.eleve_id
+                             WHERE sp.etablissement_id = $1 AND sp.sortie_id = $2 AND sp.id = $3
+                               AND k.personne_id = $4 AND k.autorite_parentale AND NOT k.restreint)",
         )
-        .bind(Uuid::new_v4())
         .bind(a.etablissement_id)
         .bind(id)
         .bind(participant)
-        .bind(DESACCORD)
-        .execute(&mut *t)
+        .bind(personne)
+        .fetch_one(&mut *t)
         .await
         .map_err(db)?;
-        let (exigence, _) = exigence_de(&mut t, a.etablissement_id, id, participant, DESACCORD).await?;
-        sqlx::query(
-            "INSERT INTO ent_sortie_exigence_fait (id, etablissement_id, exigence_id, type, signataire_personne_id, acteur_user_id)
-             VALUES ($1,$2,$3,'declaration_desaccord',$4,$5)",
+        if !agit {
+            return Err(refus(RefusMetier::Conflit, MESSAGE_OPPOSITION_IMPOSSIBLE));
+        }
+        if v.decision.is_some() {
+            return Err(refus(RefusMetier::Conflit, "Vous avez déjà répondu pour cette sortie."));
+        }
+        if !v.signable {
+            return Err(refus(RefusMetier::Conflit, "Les signatures ne sont pas ouvertes pour cette sortie."));
+        }
+        let s: SortieLigne = sqlx::query_as("SELECT * FROM ent_sortie WHERE id = $1 AND etablissement_id = $2 FOR UPDATE")
+            .bind(id)
+            .bind(a.etablissement_id)
+            .fetch_optional(&mut *t)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)?;
+        let c = campagne_de(&mut t, a.etablissement_id, id).await?.ok_or_else(|| {
+            refus(RefusMetier::Conflit, "Les signatures ne sont pas ouvertes pour cette sortie.")
+        })?;
+        synchroniser(&mut t, a.etablissement_id, &s, &c).await?;
+        let (eleve, majeur) = eleve_du_participant(&mut t, a.etablissement_id, id, participant).await?;
+        if !signataires_qualifies(&mut t, a.etablissement_id, eleve, majeur).await?.contains(&personne) {
+            return Err(refus(RefusMetier::Invalide, "Seul un titulaire de l'autorité parentale peut s'opposer."));
+        }
+        // Il n'y a d'opposition que là où une autorisation est demandée.
+        exigence_de(&mut t, a.etablissement_id, id, participant, AUTORISATION).await?;
+        // Mon opposition précédente : en attente, rien à refaire ; déjà tranchée, elle ne se rejoue pas. La réponse ne
+        // dépend jamais de ce que l'autre titulaire a fait.
+        let (declaree, tranchee): (Option<DateTime<Utc>>, Option<DateTime<Utc>>) = sqlx::query_as(
+            "SELECT max(f.cree_le) FILTER (WHERE f.type = 'declaration_desaccord' AND f.signataire_personne_id = $4),
+                    max(f.cree_le) FILTER (WHERE f.type = 'decision_desaccord')
+               FROM ent_sortie_exigence x
+               JOIN ent_sortie_exigence_fait f ON f.etablissement_id = x.etablissement_id AND f.exigence_id = x.id
+              WHERE x.etablissement_id = $1 AND x.participant_id = $2 AND x.code = $3",
         )
-        .bind(Uuid::new_v4())
         .bind(a.etablissement_id)
-        .bind(exigence)
-        .bind(titulaire_personne_id)
-        .bind(a.user_id)
-        .execute(&mut *t)
+        .bind(participant)
+        .bind(DESACCORD)
+        .bind(personne)
+        .fetch_one(&mut *t)
         .await
         .map_err(db)?;
-        recalculer(&mut t, a.etablissement_id, Some(a.user_id), &s, participant).await?;
-        // Le journal de la sortie ne dit PAS qui est en désaccord, ni de qui il vient.
-        journaliser(&mut t, a, id, Fait::simple("desaccord_declare")).await?;
+        if let Some(mienne) = declaree {
+            if tranchee.is_some_and(|d| d >= mienne) {
+                return Err(refus(RefusMetier::Conflit, MESSAGE_OPPOSITION_IMPOSSIBLE));
+            }
+            return Ok(());
+        }
+        poser_desaccord(self, &mut t, a, &s, id, participant, personne, true).await?;
         t.commit().await.map_err(db)?;
         Ok(())
     }
@@ -826,6 +1006,7 @@ impl PgEnt {
         .map_err(db)?;
         recalculer(&mut t, a.etablissement_id, Some(a.user_id), &s, participant).await?;
         journaliser(&mut t, a, id, Fait::simple("desaccord_decide")).await?;
+        self.voyage_desaccord_apres_fait(&mut t, a, participant, false).await?;
         t.commit().await.map_err(db)?;
         Ok(())
     }

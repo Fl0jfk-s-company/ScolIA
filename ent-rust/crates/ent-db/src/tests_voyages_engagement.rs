@@ -8,6 +8,11 @@ fn parent_a(c: &Cadre) -> Acteur<'static> {
     c.a(c.parent, Role::Parent)
 }
 
+/// Le prix affiché à ce signataire : l'accord porte dessus et le serveur refuse s'il a changé.
+async fn prix_vu(c: &Cadre, a: &Acteur<'_>, sortie: Uuid, participant: Uuid) -> Option<i64> {
+    c.ent.voyage_engagement_lire(a, sortie, participant).await.ok().and_then(|v| v.prix_centimes)
+}
+
 #[tokio::test]
 async fn ve_a_invitations_apercu_confirmation_sans_doublon_et_droits() {
     let Some(c) = cadre().await else { return };
@@ -97,6 +102,238 @@ async fn ve_a_refus_bloque_revocation_et_cloisonnement() {
     assert_eq!(c.ent.voyage_engagement_apercu(&prof, s.id).await.unwrap().deja_actives, 1, "seule l'invitation signée reste active");
 }
 
+// ═════════════════════════ Lot VE-A2 : lectures du désaccord et du guichet ═════════════════════════
+
+#[tokio::test]
+async fn ve_b_desaccords_en_attente_direction_seule_et_signataires_qualifies() {
+    let Some(c) = cadre().await else { return };
+    let s = c.facultative("Voyage Rome").await;
+    c.campagne(s.id, false, false).await;
+    let p0 = c.participant(s.id, c.eleves[0]).await;
+    let (_, pere) = c.titulaire_de(c.eleves[0]).await;
+    // Rien à trancher au départ.
+    assert!(c.ent.voyage_desaccords_en_attente(&c.dir_a(), s.id).await.unwrap().is_empty());
+    c.ent.voyage_desaccord_declarer(&c.prof_a(), s.id, p0, pere).await.unwrap();
+    // La direction voit le désaccord et son auteur ; l'organisateur et l'accueil ne voient rien.
+    let l = c.ent.voyage_desaccords_en_attente(&c.dir_a(), s.id).await.unwrap();
+    assert_eq!(l.len(), 1);
+    assert_eq!(l[0].participant_id, p0);
+    assert!(l[0].declare_par.is_some());
+    assert!(est_forbidden(&c.ent.voyage_desaccords_en_attente(&c.prof_a(), s.id).await.unwrap_err()));
+    assert!(est_introuvable(&c.ent.voyage_desaccords_en_attente(&c.a(c.accueil, Role::Accueil), s.id).await.unwrap_err()));
+    // Une fois tranché, il quitte la liste.
+    c.ent.voyage_desaccord_decider(&c.dir_a(), s.id, p0, "Décision motivée").await.unwrap();
+    assert!(c.ent.voyage_desaccords_en_attente(&c.dir_a(), s.id).await.unwrap().is_empty());
+    // Signataires : titulaires avec autorité seulement ; refusé à l'accueil.
+    let sg = c.ent.voyage_signataires(&c.a(c.sec, Role::Administratif), s.id).await.unwrap();
+    let ligne = sg.iter().find(|x| x.participant_id == p0).unwrap();
+    assert!(ligne.signataires.iter().any(|x| x.personne_id == pere));
+    assert!(est_introuvable(&c.ent.voyage_signataires(&c.a(c.accueil, Role::Accueil), s.id).await.unwrap_err()));
+}
+
+#[tokio::test]
+async fn ve_a2_un_titulaire_s_oppose_depuis_son_espace() {
+    let Some(c) = cadre().await else { return };
+    let s = c.facultative("Voyage Prague").await;
+    let prof = c.prof_a();
+    c.campagne(s.id, false, false).await;
+    // Le père est rattaché AVANT l'envoi : sans invitation, pas d'engagement.
+    let (pere_user, _) = c.titulaire_de(c.eleves[0]).await;
+    c.ent.voyage_engagement_envoyer(&prof, s.id, true).await.unwrap();
+    let p0 = c.participant(s.id, c.eleves[0]).await;
+    let pere = c.a(pere_user, Role::Parent);
+    // La mère accepte ; le père s'oppose.
+    c.ent.voyage_engagement_signer(&parent_a(&c), s.id, p0, "accepte", prix_vu(&c, &parent_a(&c), s.id, p0).await).await.unwrap();
+    // Le personnel n'a pas d'engagement ; un autre enfant n'est pas atteignable.
+    assert!(est_introuvable(&c.ent.voyage_engagement_opposer(&prof, s.id, p0).await.unwrap_err()));
+    let avant: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1").bind(c.parent).fetch_one(c.ent.pool()).await.unwrap();
+    let dir = c.dir_a();
+    let notifs_dir = |kind: &'static str| {
+        let (pool, user) = (c.ent.pool().clone(), dir.user_id);
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = $2")
+                .bind(user)
+                .bind(kind)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    let taches_ouvertes = || async {
+        let mut tx = crate::tenant_tx::TenantTx::begin(c.ent.pool(), dir.etablissement_id).await.unwrap();
+        let l = crate::afaire_sources::taches_ouvertes_sql(&mut tx, dir.etablissement_id, "voyages.desaccord_a_decider", Some(&[p0]))
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        l.len()
+    };
+    assert_eq!(notifs_dir("voyages.desaccord_a_decider").await, 0);
+    assert_eq!(taches_ouvertes().await, 0);
+    c.ent.voyage_engagement_opposer(&pere, s.id, p0).await.unwrap();
+    assert_eq!(c.etat_participant(s.id, c.eleves[0]).await, "bloque");
+    // Ni le journal (porteur, direction) ni la base ne gardent le nom ou le compte du père hors du fait d'exigence.
+    for lecteur in [c.prof_a(), c.dir_a()] {
+        let journal = c.ent.voyage_journal(&lecteur, s.id).await.unwrap();
+        let ligne = journal.iter().find(|j| j.action == "desaccord_declare").unwrap();
+        assert!(ligne.acteur_nom.is_none(), "{:?}", ligne.acteur_nom);
+    }
+    let traces: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM ent_sortie_journal WHERE sortie_id = $1 AND action = 'desaccord_declare' AND acteur_user_id = $2)
+              + (SELECT count(*) FROM ent_sortie_participant_fait WHERE participant_id = $3 AND acteur_user_id = $2)",
+    )
+    .bind(s.id)
+    .bind(pere_user)
+    .bind(p0)
+    .fetch_one(c.ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(traces, 0);
+    // La direction est prévenue (une fois) et a une tâche « À faire » ; le texte ne dit ni l'élève ni le responsable.
+    assert_eq!(notifs_dir("voyages.desaccord_a_decider").await, 1);
+    assert_eq!(taches_ouvertes().await, 1);
+    let corps: String = sqlx::query_scalar("SELECT corps FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'voyages.desaccord_a_decider'")
+        .bind(dir.user_id)
+        .fetch_one(c.ent.pool())
+        .await
+        .unwrap();
+    assert!(!corps.to_lowercase().contains("léa") && !corps.contains("Voyage Londres"));
+    // Recommencer ne change rien et reçoit la même réponse ; la mère n'est pas notifiée de la position du père.
+    c.ent.voyage_engagement_opposer(&pere, s.id, p0).await.unwrap();
+    let declarations: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_sortie_exigence x JOIN ent_sortie_exigence_fait f ON f.exigence_id = x.id
+          WHERE x.participant_id = $1 AND f.type = 'declaration_desaccord'",
+    )
+    .bind(p0)
+    .fetch_one(c.ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(declarations, 1);
+    // La famille ne lit ni « prêt » ni « bloqué ».
+    let vus = c.ent.voyages_famille(&pere).await.unwrap();
+    assert!(vus.iter().all(|v| v.etat_participant == "inscrit"), "{vus:?}");
+    let l = c.ent.voyage_desaccords_en_attente(&c.dir_a(), s.id).await.unwrap();
+    assert_eq!(l.len(), 1);
+    let apres: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1").bind(c.parent).fetch_one(c.ent.pool()).await.unwrap();
+    assert_eq!(apres, avant, "la mère n'est pas informée de la position du père");
+    assert_eq!(notifs_dir("voyages.desaccord_a_decider").await, 1, "pas de doublon");
+    c.ent.voyage_desaccord_decider(&c.dir_a(), s.id, p0, "Décision motivée").await.unwrap();
+    assert_eq!(c.etat_participant(s.id, c.eleves[0]).await, "pret");
+    assert_eq!(taches_ouvertes().await, 0, "la tâche se ferme à la décision");
+    // Une opposition tranchée ne se rejoue pas.
+    assert!(est_refus(&c.ent.voyage_engagement_opposer(&pere, s.id, p0).await.unwrap_err()));
+    assert_eq!(c.etat_participant(s.id, c.eleves[0]).await, "pret");
+}
+
+#[tokio::test]
+async fn ve_a4_cloture_des_inscriptions_alerte_liste_officielle_et_messages_lus() {
+    let Some(c) = cadre().await else { return };
+    let s = c.facultative("Voyage Rome").await;
+    let prof = c.prof_a();
+    c.campagne(s.id, false, false).await;
+    c.ent.voyage_engagement_envoyer(&prof, s.id, true).await.unwrap();
+    let parent = parent_a(&c);
+    let p0 = c.participant(s.id, c.eleves[0]).await;
+    // Ouvertes : l'organisateur le voit ; un parent ne gère rien.
+    assert!(!c.ent.voyage_inscriptions_etat(&prof, s.id).await.unwrap().closes);
+    assert!(c.ent.voyage_inscriptions_etat(&parent, s.id).await.is_err());
+    assert!(c.ent.voyage_inscriptions_rouvrir(&prof, s.id).await.is_err(), "rien à rouvrir");
+    // Clôture anticipée (idempotente) : l'acceptation est refusée à la famille, le refus reste possible.
+    assert!(c.ent.voyage_inscriptions_cloturer(&prof, s.id).await.unwrap().anticipee);
+    assert!(c.ent.voyage_inscriptions_cloturer(&prof, s.id).await.unwrap().closes);
+    assert!(est_refus(&c.ent.voyage_engagement_signer(&parent, s.id, p0, "accepte", prix_vu(&c, &parent, s.id, p0).await).await.unwrap_err()));
+    // Alerte : signatures encore bloquantes, une seule fois, pour l'organisateur.
+    let maintenant = chrono::Utc::now();
+    sqlx::query("UPDATE ent_sortie SET debut = now() + interval '10 days', fin = now() + interval '11 days' WHERE id = $1")
+        .bind(s.id)
+        .execute(c.ent.pool())
+        .await
+        .ok();
+    sqlx::query("UPDATE ent_sortie SET etat = 'ouverte' WHERE id = $1 AND etat NOT IN ('ouverte', 'prete')")
+        .bind(s.id)
+        .execute(c.ent.pool())
+        .await
+        .ok();
+    c.ent.voyages_rappels_traiter(c.dir_a().etablissement_id, maintenant).await.unwrap();
+    c.ent.voyages_rappels_traiter(c.dir_a().etablissement_id, maintenant).await.unwrap();
+    let alertes: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_sortie_rappel WHERE sortie_id = $1 AND code = 'signatures_en_attente'")
+        .bind(s.id)
+        .fetch_one(c.ent.pool())
+        .await
+        .unwrap();
+    assert_eq!(alertes, 1, "une alerte, jamais en double");
+    // Réouverture possible tant que la date limite n'est pas dépassée ; dépassée, il faut la modifier d'abord.
+    assert!(!c.ent.voyage_inscriptions_rouvrir(&prof, s.id).await.unwrap().closes);
+    sqlx::query("UPDATE ent_sortie SET inscription_limite = (now() - interval '2 days')::date WHERE id = $1")
+        .bind(s.id)
+        .execute(c.ent.pool())
+        .await
+        .unwrap_or_else(|_| panic!("la date limite est modifiable"));
+    assert!(c.ent.voyage_inscriptions_etat(&prof, s.id).await.unwrap().closes);
+    assert!(est_refus(&c.ent.voyage_inscriptions_rouvrir(&prof, s.id).await.unwrap_err()));
+    // Liste officielle : PDF journalisé, réservé à la gestion.
+    let d = c.ent.voyage_liste_officielle_pdf(&prof, s.id).await.unwrap();
+    assert_eq!(d.type_, "liste_officielle");
+    assert!(c.ent.voyage_liste_officielle_pdf(&parent, s.id).await.is_err());
+    // « Tout marquer comme lu » : seulement mes messages de séjour.
+    let avant: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind LIKE 'voyages%' AND lu_le IS NULL")
+        .bind(c.parent)
+        .fetch_one(c.ent.pool())
+        .await
+        .unwrap();
+    let n = c.ent.voyages_messages_marquer_lus(&parent).await.unwrap();
+    assert_eq!(n as i64, avant);
+    assert_eq!(c.ent.voyages_messages_marquer_lus(&parent).await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn ve_a5_une_sortie_annulee_n_est_plus_a_signer_ni_signable() {
+    let Some(c) = cadre().await else { return };
+    let s = c.facultative("Voyage Madrid").await;
+    let prof = c.prof_a();
+    c.campagne(s.id, false, false).await;
+    c.ent.voyage_engagement_envoyer(&prof, s.id, true).await.unwrap();
+    let parent = parent_a(&c);
+    let p0 = c.participant(s.id, c.eleves[0]).await;
+    assert!(!c.ent.voyages_engagements_famille(&parent).await.unwrap().is_empty());
+    sqlx::query("UPDATE ent_sortie SET etat = 'annulee' WHERE id = $1").bind(s.id).execute(c.ent.pool()).await.unwrap();
+    assert!(c.ent.voyages_engagements_famille(&parent).await.unwrap().is_empty(), "plus proposée");
+    assert!(c.ent.voyage_engagement_signer(&parent, s.id, p0, "accepte", prix_vu(&c, &parent, s.id, p0).await).await.is_err(), "plus signable");
+}
+
+#[tokio::test]
+async fn ve_a6_un_eleve_majeur_est_invite_et_repond_avec_son_compte() {
+    let Some(c) = cadre().await else { return };
+    let s = c.facultative("Voyage Berlin").await;
+    let prof = c.prof_a();
+    maj_identite(&c, c.eleves[0], "date_naissance = (ent_aujourdhui_etab(etablissement_id) - interval '19 years')::date").await;
+    let eleve_user = compte(&c.ent, c.etab, "eleve").await;
+    sqlx::query("INSERT INTO ent_eleve_compte (etablissement_id, eleve_id, user_id) VALUES ($1,$2,$3)")
+        .bind(c.etab)
+        .bind(c.eleves[0])
+        .bind(eleve_user)
+        .execute(c.ent.pool())
+        .await
+        .unwrap();
+    c.campagne(s.id, false, false).await;
+    c.ent.voyage_engagement_envoyer(&prof, s.id, true).await.unwrap();
+    let p0 = c.participant(s.id, c.eleves[0]).await;
+    let invites: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT p.eleve_id FROM ent_sortie_invitation i JOIN ent_personne p ON p.id = i.personne_id WHERE i.participant_id = $1",
+    )
+    .bind(p0)
+    .fetch_all(c.ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(invites, vec![c.eleves[0]], "l'élève majeur seul, pas ses parents");
+    let eleve = c.a(eleve_user, Role::Eleve);
+    let mes = c.ent.voyages_engagements_famille(&eleve).await.unwrap();
+    assert!(mes.iter().any(|e| e.participant_id == p0 && e.signable));
+    assert!(c.ent.voyages_engagements_famille(&parent_a(&c)).await.unwrap().iter().all(|e| e.participant_id != p0));
+    c.ent.voyage_engagement_lire(&eleve, s.id, p0).await.unwrap();
+    assert_eq!(c.ent.voyage_engagement_signer(&eleve, s.id, p0, "accepte", prix_vu(&c, &eleve, s.id, p0).await).await.unwrap(), "remplie");
+    assert_eq!(c.etat_participant(s.id, c.eleves[0]).await, "pret");
+}
+
 /// D-342 : la sortie dit où sera l'enfant et à quelle heure. Un parent visé par une interdiction, quel qu'en soit l'objet, n'est
 /// pas invité ; invité avant l'interdiction, il ne lit, ne télécharge et ne signe plus rien.
 #[tokio::test]
@@ -171,4 +408,50 @@ async fn ve_a_parent_interdit_ni_invite_ni_lecteur() {
         sqlx::query("DELETE FROM ent_eleve_interdiction WHERE id = $1").bind(interdiction).execute(c.ent.pool()).await.unwrap();
         assert!(c.ent.voyage_engagement_lire(&parent, invite_avant.id, p).await.is_ok(), "{objet}");
     }
+}
+
+/// D-342 : rubrique « activités » rouverte sous interdiction, le parent lit la sortie mais ne s'y oppose pas.
+#[tokio::test]
+async fn ve_a2_parent_interdit_rubrique_rouverte_ne_s_oppose_pas() {
+    let Some(c) = cadre().await else { return };
+    let s = c.facultative("Voyage Vienne").await;
+    c.campagne(s.id, false, false).await;
+    let (pere_user, _) = c.titulaire_de(c.eleves[0]).await;
+    c.ent.voyage_engagement_envoyer(&c.prof_a(), s.id, true).await.unwrap();
+    let p = c.participant(s.id, c.eleves[0]).await;
+    let pere = c.a(pere_user, Role::Parent);
+    c.ent.voyage_engagement_signer(&parent_a(&c), s.id, p, "accepte", prix_vu(&c, &parent_a(&c), s.id, p).await).await.unwrap();
+
+    let interdiction = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
+         VALUES ($1,$2,$3,$4,ARRAY['remise'],'decision_justice','Prévenir la direction', ent_aujourdhui_etab($2), $5)",
+    )
+    .bind(interdiction)
+    .bind(c.etab)
+    .bind(c.eleves[0])
+    .bind(c.personne(pere_user).await)
+    .bind(c.dir)
+    .execute(c.ent.pool())
+    .await
+    .unwrap();
+    let lien: Uuid = sqlx::query_scalar("SELECT id FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
+        .bind(c.etab)
+        .bind(c.eleves[0])
+        .bind(pere_user)
+        .fetch_one(c.ent.pool())
+        .await
+        .unwrap();
+    let ouvrir = ent_types::dossier_droits_parents::ReglerRubriquesBody {
+        rubriques: vec![ent_types::dossier_droits_parents::ReglageRubrique { code: "activites".into(), ouverte: true }],
+        motif: "Droit d'être informé".into(),
+    };
+    c.ent.regler_rubriques_lien_for_actor(c.etab, c.dir, "direction", lien, &ouvrir).await.unwrap();
+    assert!(c.ent.voyage_engagement_lire(&pere, s.id, p).await.is_ok());
+    assert!(est_refus(&c.ent.voyage_engagement_opposer(&pere, s.id, p).await.unwrap_err()));
+    assert!(c.ent.voyage_desaccords_en_attente(&c.dir_a(), s.id).await.unwrap().is_empty());
+
+    // Témoin : interdiction levée, l'opposition passe.
+    sqlx::query("DELETE FROM ent_eleve_interdiction WHERE id = $1").bind(interdiction).execute(c.ent.pool()).await.unwrap();
+    c.ent.voyage_engagement_opposer(&pere, s.id, p).await.unwrap();
 }

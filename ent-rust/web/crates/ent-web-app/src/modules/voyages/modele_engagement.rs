@@ -44,6 +44,9 @@ pub fn phrases_apercu(a: &ApercuEngagementDto) -> Vec<String> {
             a.sans_titulaire
         ));
     }
+    if a.inscriptions_closes {
+        v.push("Les inscriptions sont closes : les familles ne peuvent plus accepter, seul le guichet du secrétariat le peut.".to_string());
+    }
     v
 }
 
@@ -113,6 +116,7 @@ mod tests {
             deja_actives: 2,
             sans_compte: 3,
             sans_titulaire: 1,
+            inscriptions_closes: false,
         };
         let p = phrases_apercu(&a);
         assert_eq!(p.len(), 4);
@@ -123,8 +127,16 @@ mod tests {
             deja_actives: 0,
             sans_compte: 0,
             sans_titulaire: 0,
+            inscriptions_closes: false,
         };
         assert_eq!(phrases_apercu(&b).len(), 1);
+        let c = ApercuEngagementDto {
+            inscriptions_closes: true,
+            ..b
+        };
+        let p = phrases_apercu(&c);
+        assert_eq!(p.len(), 2);
+        assert!(p[1].contains("closes"));
     }
 
     #[test]

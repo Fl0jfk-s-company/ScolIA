@@ -378,7 +378,10 @@ fn VueGroupe(g: SortieGroupeDto, version: RwSignal<u32>) -> impl IntoView {
             </section>
         })}
 
-        {gestes.inviter.then(|| view! { <InviterEleves id=id ecriture=ecriture/> })}
+        {gestes.inviter.then(|| view! {
+            <InviterEleves id=id ecriture=ecriture
+                deja={g.participants.iter().map(|p| p.eleve_id).collect::<Vec<_>>()}/>
+        })}
 
         <section class="classe-section" aria-labelledby="gv-part">
             <h2 id="gv-part">{format!("Participants ({})", g.participants.len())}</h2>
@@ -407,7 +410,8 @@ fn VueGroupe(g: SortieGroupeDto, version: RwSignal<u32>) -> impl IntoView {
 
 /// Inviter un interne : une demande d'accord part aussitôt aux titulaires si la sortie est soumise.
 #[component]
-fn InviterEleves(id: Uuid, ecriture: Ecriture) -> impl IntoView {
+fn InviterEleves(id: Uuid, ecriture: Ecriture, deja: Vec<Uuid>) -> impl IntoView {
+    let deja = StoredValue::new(deja);
     let eleves =
         LocalResource::new(
             move || async move { session::client().internat_preparation_groupe().await },
@@ -421,7 +425,17 @@ fn InviterEleves(id: Uuid, ecriture: Ecriture) -> impl IntoView {
                 Some(Ok(p)) => {
                     let choix = RwSignal::new(String::new());
                     let mut options = vec![(String::new(), "Choisir…".to_string())];
-                    options.extend(p.internes.iter().map(|i| (i.eleve_id.to_string(), i.nom_affiche.clone())));
+                    options.extend(p.internes.iter()
+                        .filter(|i| !deja.with_value(|d| d.contains(&i.eleve_id)))
+                        .map(|i| (i.eleve_id.to_string(), i.nom_affiche.clone())));
+                    if options.len() == 1 {
+                        let message = if p.internes.is_empty() {
+                            "Aucun interne n'est enregistré : il n'y a personne à inviter."
+                        } else {
+                            "Tous les internes sont déjà invités."
+                        };
+                        return view! { <p class="texte-attenue">{message}</p> }.into_any();
+                    }
                     view! {
                         <Selection id="gv-inv-eleve" libelle="Élève" valeur=choix options=options
                             aide="Une demande d'accord part aux titulaires ; l'élève ne part qu'avec leur accord."/>

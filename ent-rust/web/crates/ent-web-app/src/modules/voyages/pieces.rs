@@ -32,6 +32,8 @@ pub fn Pieces(id: Uuid) -> impl IntoView {
                         {p.pieces.into_iter().map(|f| view! { <Piece id=id f=f gere=p.peut_gerer ecriture=ecriture/> }).collect_view()}
                     </ul>
                     {p.peut_gerer.then(|| view! { <Depot id=id ecriture=ecriture/> })}
+                    <ExportDossier id=id/>
+                    <CarteAssistance id=id/>
                 </section>
             }.into_any(),
         }}
@@ -115,5 +117,101 @@ fn Depot(id: Uuid, ecriture: Ecriture) -> impl IntoView {
                 input.set_value("");
             }
         })>"Joindre au dossier"</Bouton>
+    }
+}
+
+fn telecharger(
+    nom: String,
+    erreur: RwSignal<Option<String>>,
+    octets: impl std::future::Future<Output = Result<Vec<u8>, ApiError>> + 'static,
+) {
+    erreur.set(None);
+    leptos::task::spawn_local(async move {
+        match octets.await {
+            Ok(o) => {
+                if let Err(m) = crate::noyau::telechargement::enregistrer_telechargement(
+                    &nom,
+                    "application/octet-stream",
+                    &o,
+                ) {
+                    erreur.set(Some(m));
+                }
+            }
+            Err(e) => erreur.set(Some(e.message_utilisateur())),
+        }
+    });
+}
+
+#[component]
+fn ExportDossier(id: Uuid) -> impl IntoView {
+    let erreur = RwSignal::new(None::<String>);
+    view! {
+        <p>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                telecharger("dossier-sortie.zip".into(), erreur, async move {
+                    session::client().voyage_dossier_zip(id).await
+                })
+            })>"Télécharger le dossier complet (ZIP)"</Bouton>
+        </p>
+        {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+    }
+}
+
+/// Carte d'assistance de l'établissement : l'équipe l'ouvre, la direction la dépose ou la remplace.
+#[component]
+fn CarteAssistance(id: Uuid) -> impl IntoView {
+    let l =
+        LocalResource::new(
+            move || async move { session::client().voyage_carte_assistance(id).await },
+        );
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| l.refetch()));
+    let erreur = RwSignal::new(None::<String>);
+    let champ = NodeRef::<leptos::html::Input>::new();
+    view! {
+        {move || l.get().and_then(Result::ok).map(|c| view! {
+            <h3>"Carte d'assistance"</h3>
+            <RetourEcriture ecriture=ecriture/>
+            {match c.nom {
+                Some(nom) => {
+                    let n = StoredValue::new(nom.clone());
+                    view! {
+                        <p>
+                            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                                telecharger(n.get_value(), erreur, async move {
+                                    session::client().voyage_carte_assistance_contenu(id).await
+                                })
+                            })>{format!("Ouvrir la carte ({nom})")}</Bouton>
+                        </p>
+                    }.into_any()
+                }
+                None => view! { <p class="texte-attenue">"Aucune carte déposée par l'établissement."</p> }.into_any(),
+            }}
+            {c.peut_deposer.then(|| view! {
+                <div class="ui-champ">
+                    <label class="ui-champ__libelle" for="voy-carte-fichier">
+                        "Déposer ou remplacer la carte (commune à toutes les sorties)"
+                    </label>
+                    <input id="voy-carte-fichier" class="ui-champ__controle" type="file" node_ref=champ
+                        on:change=move |_| {
+                            let Some(input) = champ.get() else { return };
+                            leptos::task::spawn_local(async move {
+                                match lire_piece_choisie(&input).await {
+                                    Lecture::Aucun => {}
+                                    Lecture::Refuse(m) => { input.set_value(""); ecriture.erreur.set(Some(m)); }
+                                    Lecture::Fichier(f) => {
+                                        input.set_value("");
+                                        ecriture.lancer(async move {
+                                            let depot = depot_fichier(&f.nom, &f.mime, &f.octets);
+                                            session::client().voyage_carte_assistance_deposer(id, &depot).await?;
+                                            Ok("Carte d'assistance enregistrée.".to_string())
+                                        });
+                                    }
+                                }
+                            });
+                        }/>
+                </div>
+            })}
+            {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+        })}
     }
 }

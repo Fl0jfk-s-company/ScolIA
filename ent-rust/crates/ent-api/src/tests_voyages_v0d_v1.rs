@@ -77,6 +77,9 @@ async fn routes_v0d_et_v1_session_droits_cloisonnement_et_lien_public_sans_fuite
         ("GET", format!("/voyages/{fantome}/exigences")),
         ("POST", format!("/voyages/{fantome}/autorisations/guichet")),
         ("POST", format!("/voyages/{fantome}/desaccords")),
+        ("GET", format!("/voyages/{fantome}/desaccords/en-attente")),
+        ("GET", format!("/voyages/{fantome}/signataires")),
+        ("POST", format!("/voyages/{fantome}/engagement/{pid}/opposition")),
         ("POST", format!("/voyages/{fantome}/exigences/{pid}/droit_image/derogation")),
         ("POST", format!("/voyages/{fantome}/relance")),
         ("POST", "/voyages/relances/traiter".to_string()),
@@ -112,6 +115,8 @@ async fn routes_v0d_et_v1_session_droits_cloisonnement_et_lien_public_sans_fuite
     for (m, u, corps) in [
         ("GET", format!("/voyages/{fantome}/restauration"), None),
         ("GET", format!("/voyages/{fantome}/exigences"), None),
+        ("GET", format!("/voyages/{fantome}/desaccords/en-attente"), None),
+        ("GET", format!("/voyages/{fantome}/signataires"), None),
         ("GET", format!("/voyages/{fantome}/journal/publications"), None),
         ("GET", format!("/voyages/{fantome}/ordres-mission"), None),
         ("GET", format!("/voyages/{fantome}/transmissions"), None),

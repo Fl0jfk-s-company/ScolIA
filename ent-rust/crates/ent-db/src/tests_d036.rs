@@ -274,6 +274,18 @@ async fn rejeu_644_648_avec_document_v1_garde_la_contrainte_v1() {
     .execute(&mut *c)
     .await
     .unwrap();
+    // Un bon pour accord (type ajouté par 6937) : sans la garde de 748, le rejeu le refusait.
+    let accord = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_sortie_document (id, etablissement_id, sortie_id, type, cle_objet, nom, taille, sha256)
+         VALUES ($1, $2, $3, 'bon_pour_accord', 'cle-accord', 'accord.pdf', 1, repeat('b', 64))",
+    )
+    .bind(accord)
+    .bind(etab)
+    .bind(Uuid::new_v4())
+    .execute(&mut *c)
+    .await
+    .unwrap();
     // Sans la garde, le rejeu échouait ici (ADD de la contrainte à 6 types sur une ligne V1).
     let rejeu = async {
         crate::migrate::rejouer_tout(pool).await.unwrap();
@@ -291,7 +303,7 @@ async fn rejeu_644_648_avec_document_v1_garde_la_contrainte_v1() {
     .fetch_all(pool)
     .await
     .unwrap();
-    sqlx::query("DELETE FROM ent_sortie_document WHERE id = $1").bind(doc).execute(&mut *c).await.unwrap();
+    sqlx::query("DELETE FROM ent_sortie_document WHERE id = ANY($1)").bind(vec![doc, accord]).execute(&mut *c).await.unwrap();
     sqlx::query("SET session_replication_role = DEFAULT").execute(&mut *c).await.unwrap();
     assert_eq!(
         contraintes.into_iter().map(|x| x.0).collect::<Vec<_>>(),
