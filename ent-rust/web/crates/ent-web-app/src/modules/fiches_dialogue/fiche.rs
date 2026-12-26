@@ -772,7 +772,7 @@ fn Appel(f: FicheDto, a: AppelDto, ecriture: Ecriture) -> impl IntoView {
     view! {
         <section class="fgc-section">
             <h3 class="vs-sous-titre">"Appel"</h3>
-            <p><Badge libelle=libelle_etat_appel(&a.etat) ton=TonEtat::Avertissement/> " demandé le " {date_heure_paris(a.demande_le)}</p>
+            <p><Badge libelle=libelle_etat_appel(&a.etat) ton=TonEtat::Avertissement/> " · appel demandé le " {date_heure_paris(a.demande_le)}</p>
             {(!a.motif_famille.is_empty()).then(|| view! { <p>"Motif de la famille : " {a.motif_famille}</p> })}
             <p>{f.procedure_appel.clone()}</p>
             {a.commission.map(|c| view! { <p>"Commission : " {c} {a.commission_le.map(|d| format!(" le {}", date_fr(d)))}</p> })}
