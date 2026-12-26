@@ -1633,13 +1633,8 @@ mod tests {
 
     #[test]
     fn circuit_du_prelevement_au_menu_de_la_comptabilite() {
-        let hrefs = |role: &str| -> Vec<String> {
-            entrees(droits_du_role(role))
-                .into_iter()
-                .map(|e| e.href)
-                .collect()
-        };
-        let compta = hrefs("compta");
+        let comptable = DroitsMoteur::new(vec![droit("facturation.lire", "etablissement")]);
+        let compta = adresses(droits_du_role("compta"), &comptable);
         for h in [
             PRELEVEMENTS,
             MANDATS,
@@ -1650,7 +1645,8 @@ mod tests {
         ] {
             assert!(compta.iter().any(|x| x == h), "{h} absent du menu compta");
         }
-        assert!(!hrefs("prof").iter().any(|x| x == PRELEVEMENTS));
+        let prof = adresses(droits_du_role("prof"), &DroitsMoteur::default());
+        assert!(!prof.iter().any(|x| x == PRELEVEMENTS));
     }
 
     #[test]
