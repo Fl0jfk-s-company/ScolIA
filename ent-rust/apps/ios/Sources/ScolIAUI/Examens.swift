@@ -51,6 +51,17 @@ private struct SectionsExamens: View {
                     }
                 }
             }
+            Section("Inscriptions") {
+                Chargeur(modele: modele, cle: "inscriptions-examens", charger: {
+                    Lecture(valeur: try await modele.client!.mesInscriptionsExamens(), horsLigne: false, horodatage: Date())
+                }) { toutes, _ in
+                    let l = Examens.inscriptionsDe(eleveId, toutes)
+                    if l.isEmpty { Text("Aucune inscription pour \(prenom).") }
+                    ForEach(l) { i in
+                        Ligne(titre: Examens.libelleExamen(i.examen), detail: Examens.etatInscription(i))
+                    }
+                }
+            }
             Section("Résultats") {
                 Chargeur(modele: modele, cle: "resultats-examens", charger: {
                     Lecture(valeur: try await modele.client!.mesResultatsExamens(), horsLigne: false, horodatage: Date())
