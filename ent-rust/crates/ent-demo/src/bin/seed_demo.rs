@@ -399,6 +399,14 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger_vie_scolaire::charger_accords(&ent, etab, admin).await {
+                        Ok(true) => println!("autorisations : sortie d'internat publiée"),
+                        Ok(false) => println!("autorisations : déjà en place"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     // Voyage en dernier : ses versements exigent la facturation des familles.
                     match ent_demo::charger_voyages::charger_voyages(&ent, &jeu, etab, admin).await {
                         Ok((n, v, refus)) => {
@@ -406,14 +414,6 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             refus.iter().for_each(|r| println!("  refus : {r}"));
                         }
                         Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
-                        Err(e) => {
-                            eprintln!("{e}");
-                            return ExitCode::from(1);
-                        }
-                    }
-                    match ent_demo::charger_vie_scolaire::charger_accords(&ent, etab, admin).await {
-                        Ok(true) => println!("autorisations : sortie d'internat publiée"),
-                        Ok(false) => println!("autorisations : déjà en place"),
                         Err(e) => {
                             eprintln!("{e}");
                             return ExitCode::from(1);
