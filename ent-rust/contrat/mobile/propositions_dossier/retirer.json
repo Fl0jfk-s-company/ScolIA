@@ -1,0 +1,5 @@
+{
+  "corps": null,
+  "route": "POST /eleves/propositions/{id}/retrait",
+  "statut": 204
+}

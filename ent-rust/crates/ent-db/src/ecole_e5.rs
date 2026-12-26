@@ -28,6 +28,9 @@ pub struct MembreEquipeClasse {
     pub fonction: String,
     pub du: NaiveDate,
     pub au: Option<NaiveDate>,
+    /// Nom du compte, pour l'équipe lue par un collègue sans droit sur l'annuaire. Absent si l'identité de l'agent
+    /// est restreinte.
+    pub nom: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -197,7 +200,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(MembreEquipeClasse { id, user_id: s.user_id, fonction: s.fonction, du: s.du, au: s.au })
+        Ok(MembreEquipeClasse { id, user_id: s.user_id, fonction: s.fonction, du: s.du, au: s.au, nom: None })
     }
 
     pub async fn ecole_equipe_annuler_for_actor(
@@ -240,8 +243,16 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let rows = sqlx::query(
-            "SELECT id, user_id, fonction, du, au FROM public.ent_ecole_classe_equipe
-              WHERE etablissement_id = $1 AND classe_id = $2 AND annule_le IS NULL ORDER BY du, fonction, id",
+            "SELECT e.id, e.user_id, e.fonction, e.du, e.au,
+                    CASE WHEN EXISTS (
+                        SELECT 1 FROM public.ent_personne p
+                          JOIN public.ent_agent a ON a.etablissement_id = p.etablissement_id AND a.personne_id = p.id
+                         WHERE p.etablissement_id = $1 AND p.user_id = e.user_id AND a.identite_restreinte
+                    ) THEN NULL ELSE u.display_name END AS nom
+               FROM public.ent_ecole_classe_equipe e
+               LEFT JOIN public.ent_user u ON u.id = e.user_id
+              WHERE e.etablissement_id = $1 AND e.classe_id = $2 AND e.annule_le IS NULL
+              ORDER BY e.du, e.fonction, e.id",
         )
         .bind(etablissement_id)
         .bind(classe_id)
@@ -256,6 +267,7 @@ impl PgEnt {
                 fonction: r.get("fonction"),
                 du: r.get("du"),
                 au: r.get("au"),
+                nom: r.get("nom"),
             })
             .collect())
     }

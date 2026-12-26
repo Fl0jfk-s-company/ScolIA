@@ -399,12 +399,32 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger_vie_scolaire::charger_accords(&ent, etab, admin).await {
+                        Ok(true) => println!("autorisations : sortie d'internat publiée"),
+                        Ok(false) => println!("autorisations : déjà en place"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     // Voyage en dernier : ses versements exigent la facturation des familles.
                     match ent_demo::charger_voyages::charger_voyages(&ent, &jeu, etab, admin).await {
                         Ok((n, v, refus)) => {
                             println!("voyages : {n} créé(s) et ouvert(s) aux inscriptions, {v} versement(s) pointé(s)");
                             refus.iter().for_each(|r| println!("  refus : {r}"));
                         }
+                        Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    // École maternelle et primaire en tout dernier : ses élèves n'entrent dans aucun traitement du second degré.
+                    match ent_demo::charger_premier_degre::charger_premier_degre(&ent, &jeu, etab, admin).await {
+                        Ok(r) => println!(
+                            "école : {} classe(s), {} élève(s), {} compte(s) famille, {} appel(s), {} page(s) de cahier, {} positionnement(s)",
+                            r.classes, r.eleves, r.comptes_famille, r.appels, r.pages_cahier, r.positionnements
+                        ),
                         Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
                         Err(e) => {
                             eprintln!("{e}");

@@ -386,6 +386,10 @@ pub const ELEVES: &str = "/web/eleves";
 /// (`lien_actif` fonctionne par préfixe) ; atteints depuis la liste des élèves, sans entrée de menu propre.
 pub const FICHES_PROPOSITIONS: &str = "/web/fiches/propositions";
 pub const MES_COORDONNEES: &str = "/web/mes-coordonnees";
+/// Autorisations et consentements à signer (socle 18) : familles.
+pub const AUTORISATIONS: &str = "/web/autorisations";
+/// Autorisations demandées aux familles : direction (`autorisations.parametrer`).
+pub const REGLAGES_AUTORISATIONS: &str = "/web/autorisations/reglages";
 pub const NOTIFICATIONS_RECUES: &str = "/web/mes-notifications";
 pub const MES_INFORMATIONS: &str = "/web/mes-informations";
 pub const FICHES_DOUBLONS: &str = "/web/fiches/doublons";
@@ -1201,6 +1205,21 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.a("voyages.annuaire") || droits.portail_famille || droits.mes_absences {
         v.push(entree("Sorties", VOYAGES, NomIcone::Agenda));
     }
+    // Socle 18 : autorisations que la famille (ou le majeur) signe, dont la sortie d'internat.
+    if droits.portail_famille || droits.mes_absences {
+        v.push(entree(
+            "Autorisations à signer",
+            AUTORISATIONS,
+            NomIcone::Messages,
+        ));
+    }
+    if droits.personnel && moteur.a("autorisations.parametrer") {
+        v.push(entree(
+            "Autorisations des familles",
+            REGLAGES_AUTORISATIONS,
+            NomIcone::Messages,
+        ));
+    }
     // Socle 41 : appels de la nuit à l'internat.
     if moteur.a("internat.lire") || moteur.a("internat.appel") {
         v.push(entree("Internat", INTERNAT, NomIcone::Ecole));
@@ -1551,6 +1570,13 @@ pub fn sans_premier_degre(mut entrees: Vec<EntreeNav>) -> Vec<EntreeNav> {
     entrees
 }
 
+/// Retire l'appel par séance et le cahier de textes au professeur des écoles (toutes ses classes sont du premier
+/// degré) : il a « Appel de l'école » et « Cahier journal », les deux paires se confondent.
+pub fn sans_second_degre(mut entrees: Vec<EntreeNav>) -> Vec<EntreeNav> {
+    entrees.retain(|e| ![APPEL, CAHIER].contains(&e.href.as_str()));
+    entrees
+}
+
 /// Texte du compteur de messages non lus (rien à zéro, « 99+ » au-delà de 99).
 pub fn libelle_compteur(n: i64) -> Option<String> {
     match n {
@@ -1759,6 +1785,7 @@ mod tests {
                 SANTE_ENFANT,
                 ACTIVITES_ENFANT,
                 VOYAGES,
+                AUTORISATIONS,
                 INTERNAT_FAMILLE,
                 CDI_FAMILLE,
                 MESSAGES,
@@ -1846,6 +1873,7 @@ mod tests {
                 FORMULAIRES_A_REPONDRE,
                 INFORMATIONS,
                 VOYAGES,
+                AUTORISATIONS,
                 CDI_MES_PRETS,
                 PARLER,
                 MESSAGES,
@@ -2291,6 +2319,7 @@ mod tests {
                 SANTE_ENFANT,
                 ACTIVITES_ENFANT,
                 VOYAGES,
+                AUTORISATIONS,
                 INTERNAT_FAMILLE,
                 CDI_FAMILLE,
                 MESSAGES,
@@ -2700,5 +2729,16 @@ mod tests_inclusion {
         // Chemins disjoints : l'inclusion ne s'allume pas sur l'accompagnement ni l'inverse.
         assert!(!ent_web_ui::lien_actif(ACCOMPAGNEMENT, INCLUSION));
         assert!(!ent_web_ui::lien_actif(INCLUSION, ACCOMPAGNEMENT));
+    }
+
+    #[test]
+    fn le_professeur_des_ecoles_garde_les_seuls_ecrans_de_l_ecole() {
+        let e = |h: &str| entree("x", h, NomIcone::Ecole);
+        let reste: Vec<String> =
+            sans_second_degre(vec![e(APPEL), e(APPEL_ECOLE), e(CAHIER), e(CAHIER_JOURNAL)])
+                .into_iter()
+                .map(|e| e.href)
+                .collect();
+        assert_eq!(reste, [APPEL_ECOLE, CAHIER_JOURNAL]);
     }
 }

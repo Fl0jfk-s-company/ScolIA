@@ -380,6 +380,23 @@ async fn demandes_de_correction_effet_et_decision() {
     assert!(sqlx::query("DELETE FROM eva_correction_demande WHERE id = $1").bind(dm.id).execute(ent.pool_verif()).await.is_err());
 }
 
+
+async fn regler(ent: &PgEnt, etab: Uuid, cle: &str, entier: Option<i64>, booleen: Option<bool>) {
+    let kind = if entier.is_some() { "entier" } else { "booleen" };
+    sqlx::query(
+        "INSERT INTO ent_parametre (etablissement_id, cle, type_param, valeur_entier, valeur_booleen, version, socle_proprietaire)
+         VALUES ($1, $2, $3, $4, $5, 1, 15)
+         ON CONFLICT (etablissement_id, cle) DO UPDATE SET valeur_entier = $4, valeur_booleen = $5",
+    )
+    .bind(etab)
+    .bind(cle)
+    .bind(kind)
+    .bind(entier)
+    .bind(booleen)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+}
 /// État de saisie, relances, rappels J-7 / J-2 (avis aux professeurs), arrêt automatique finalisé, rattrapage borné à la
 /// veille du conseil, clôture automatique des appréciations.
 #[tokio::test]
@@ -421,6 +438,10 @@ async fn pilotage_relances_rappels_rattrapage_et_cloture_auto() {
     let es = ent.eva_v8_etat_saisie_for_actor(w.etab, w.direction, DIR, jour(), w.t1, w.classe_a).await.unwrap();
     assert!(es.professeurs.iter().all(|p| p.relance_aujourdhui));
 
+    // Rappels coupés par l'établissement : rien à J-7.
+    regler(&ent, w.etab, "evaluations.rappels_professeurs", None, Some(false)).await;
+    assert_eq!(ent.eva_v8_passage_au(w.etab, Some(d(2031, 11, 28)), a_midi(d(2031, 11, 28))).await.unwrap().rappels, 0);
+    regler(&ent, w.etab, "evaluations.rappels_professeurs", None, Some(true)).await;
     // Rappels J-7 puis J-2, une fois par échéance.
     let j7 = ent.eva_v8_passage_au(w.etab, Some(d(2031, 11, 28)), a_midi(d(2031, 11, 28))).await.unwrap();
     assert_eq!(j7.rappels, 2, "{j7:?}");
@@ -444,6 +465,10 @@ async fn pilotage_relances_rappels_rattrapage_et_cloture_auto() {
     est_interdit(ent.eva_v8_autoriser_rattrapage_for_actor(w.etab, w.prof, PROF, d(2031, 12, 6), &rat(d(2031, 12, 9))).await);
     ent.eva_v8_autoriser_rattrapage_for_actor(w.etab, w.direction, DIR, d(2031, 12, 6), &rat(d(2031, 12, 9))).await.unwrap();
 
+    // Fermeture à la main (0) : rien ne se ferme, même la veille du conseil.
+    regler(&ent, w.etab, "evaluations.cloture_appreciations_jours", Some(0), None).await;
+    assert_eq!(ent.eva_v8_passage_au(w.etab, Some(d(2031, 12, 9)), a_midi(d(2031, 12, 9))).await.unwrap().appreciations_closes, 0);
+    regler(&ent, w.etab, "evaluations.cloture_appreciations_jours", Some(1), None).await;
     // Clôture automatique des appréciations la veille du conseil.
     assert_eq!(ent.eva_v8_passage_au(w.etab, Some(d(2031, 12, 8)), a_midi(d(2031, 12, 8))).await.unwrap().appreciations_closes, 0);
     let veille = ent.eva_v8_passage_au(w.etab, Some(d(2031, 12, 9)), a_midi(d(2031, 12, 9))).await.unwrap();

@@ -486,6 +486,18 @@ async fn comptabiliser_facture(
             imputations,
         };
         let e = ent.cg_comptabiliser_conn(conn, etab, actor, &fait, false, le).await?;
+        // L'échéance de la facture suit la ligne fournisseur (401) : le prévisionnel de trésorerie la lit sur le grand livre.
+        sqlx::query(
+            "UPDATE ent_cg_ecriture_ligne l SET echeance = $3 FROM ent_cg_compte c \
+              WHERE l.etablissement_id = $1 AND l.ecriture_id = $2 AND c.etablissement_id = l.etablissement_id \
+                AND c.id = l.compte_id AND c.numero LIKE '401%'",
+        )
+        .bind(etab)
+        .bind(e.id)
+        .bind(f.date_echeance)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
         valider_une(conn, etab, actor, e.id, le).await?;
         ids.push(e.id);
     }

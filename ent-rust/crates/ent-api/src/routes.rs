@@ -4607,12 +4607,16 @@ async fn list_absences(
         .list_absences_eleve(session.etablissement_id, id)
         .await
         .map_err(map_db)?;
-    let personnel = session.role_parsed().is_some_and(ent_auth::Role::is_staff);
+    let lit_motif = state
+        .ent
+        .lit_motif_famille(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(map_db)?;
     Ok(Json(
         list.iter()
             .map(|a| {
                 let mut d = AbsenceDto::from(a);
-                if !personnel {
+                if !lit_motif {
                     d.motif_justif =
                         motif_pour_famille(d.motif_justif, a.justifie_par_user_id, session.user_id);
                 }
@@ -4622,8 +4626,8 @@ async fn list_absences(
     ))
 }
 
-/// R-AS22 : le texte libre d'une justification n'est relu que par son auteur ; l'autre responsable sait
-/// seulement qu'un motif a été transmis.
+/// R-AS22 : le texte libre d'une justification n'est relu que par son auteur et par la vie scolaire ; l'autre responsable,
+/// et le professeur sauf réglage contraire, savent seulement qu'un motif a été transmis.
 fn motif_pour_famille(motif: Option<String>, auteur: Option<Uuid>, lecteur: Uuid) -> Option<String> {
     motif.map(|m| {
         if auteur == Some(lecteur) {
@@ -4798,6 +4802,20 @@ async fn list_absences_a_traiter(
         .map_err(map_db)?;
     if let Some(suivis) = eleves_suivis_si_prof(&state, &session).await? {
         list.retain(|a| suivis.contains(&a.eleve_id));
+    }
+    let lit_motif = state
+        .ent
+        .lit_motif_famille(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(map_db)?;
+    if !lit_motif {
+        for a in &mut list {
+            a.motif_justif = motif_pour_famille(
+                a.motif_justif.take(),
+                a.justifie_par_user_id,
+                session.user_id,
+            );
+        }
     }
     Ok(Json(
         enrich_absences_eleve(

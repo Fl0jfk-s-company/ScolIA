@@ -1,0 +1,9 @@
+{
+  "corps": {
+    "id": "d2",
+    "reference": "DRT-2026-0043",
+    "etat": "recue"
+  },
+  "route": "POST /rgpd/mes-demandes",
+  "statut": 201
+}

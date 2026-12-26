@@ -113,6 +113,7 @@ class PrelevementsTest {
         assertEquals(2500L, Prelevements.totalCredits(l))
         assertEquals("Demande reçue, en cours de validation", Prelevements.libelleRemboursement(l[0].remboursements[0].statut))
         assertEquals("Effectué", Prelevements.libelleRemboursement("execute"))
+        assertEquals("Refusé par la banque : le montant est de nouveau disponible", Prelevements.libelleRemboursement("rejete"))
         assertTrue(!Prelevements.libelleRemboursement("attente_seconde_validation").contains("seconde"))
     }
 
