@@ -396,6 +396,96 @@ mod tests_conges_decomptes {
     }
 }
 
+/// Cas calculés à la main (calendrier 2026-2027).
+#[cfg(test)]
+mod tests_decompte_cp {
+    use super::{conges_decomptes_milli, CONGES_OUVRABLES, CONGES_OUVRES};
+    use chrono::{NaiveDate, NaiveDateTime};
+
+    type Intervalle = (NaiveDateTime, NaiveDateTime);
+
+    fn h(a: i32, m: u32, j: u32, heure: u32) -> NaiveDateTime {
+        NaiveDate::from_ymd_opt(a, m, j)
+            .unwrap()
+            .and_hms_opt(heure, 0, 0)
+            .unwrap()
+    }
+    fn nov(j: u32, de: u32, a: u32) -> Intervalle {
+        (h(2026, 11, j, de), h(2026, 11, j, a))
+    }
+    /// (ouvrables, ouvrés), fériés chômés : 11/11, 15/8, 25/12, 1/1.
+    fn compte(i: &[Intervalle]) -> (i64, i64) {
+        let chomes = [(2026, 8, 15), (2026, 11, 11), (2026, 12, 25), (2027, 1, 1)]
+            .into_iter()
+            .map(|(a, m, j)| NaiveDate::from_ymd_opt(a, m, j).unwrap())
+            .collect();
+        (
+            conges_decomptes_milli(i, CONGES_OUVRABLES, &chomes),
+            conges_decomptes_milli(i, CONGES_OUVRES, &chomes),
+        )
+    }
+
+    #[test]
+    fn semaines_vendredis_et_feries() {
+        // Lundi 2 au vendredi 6 : reprise le 9, samedi compté en ouvrables.
+        assert_eq!(
+            compte(&[(h(2026, 11, 2, 0), h(2026, 11, 7, 0))]),
+            (6000, 5000)
+        );
+        assert_eq!(
+            compte(&[(h(2026, 11, 9, 0), h(2026, 11, 14, 0))]),
+            (5000, 4000)
+        );
+        assert_eq!(compte(&[nov(6, 8, 18)]), (2000, 1000));
+        // Férié un samedi : en ouvrés, jamais plus que les 5/6 des ouvrables.
+        assert_eq!(
+            compte(&[(h(2026, 8, 10, 0), h(2026, 8, 15, 0))]),
+            (5000, 4166)
+        );
+        // Noël et jour de l'an : 10 ouvrables, 8 ouvrés.
+        assert_eq!(
+            compte(&[(h(2026, 12, 21, 0), h(2027, 1, 2, 0))]),
+            (10000, 8000)
+        );
+    }
+
+    #[test]
+    fn demi_journees_aux_extremites() {
+        assert_eq!(compte(&[nov(2, 13, 18)]), (500, 500));
+        assert_eq!(
+            compte(&[(h(2026, 11, 5, 13), h(2026, 11, 6, 18))]),
+            (2500, 1500)
+        );
+        assert_eq!(
+            compte(&[(h(2026, 11, 2, 8), h(2026, 11, 4, 12))]),
+            (2500, 2500)
+        );
+        assert_eq!(
+            compte(&[(h(2026, 11, 6, 13), h(2026, 11, 9, 18))]),
+            (2500, 1500)
+        );
+        assert_eq!(compte(&[nov(2, 8, 12), nov(2, 14, 18)]), (1000, 1000));
+    }
+
+    #[test]
+    fn plages_discontinues() {
+        assert_eq!(compte(&[nov(2, 8, 18), nov(5, 8, 18)]), (2000, 2000));
+        assert_eq!(compte(&[nov(6, 8, 18), nov(9, 8, 18)]), (3000, 2000));
+        assert_eq!(
+            compte(&(2..=6).map(|j| nov(j, 8, 18)).collect::<Vec<_>>()),
+            (6000, 5000)
+        );
+        // Demi-journées de jours qui se suivent : seules les demi-journées prises comptent.
+        assert_eq!(
+            compte(&[nov(2, 8, 12), nov(3, 8, 12), nov(4, 8, 12)]),
+            (1500, 1500)
+        );
+        assert_eq!(compte(&[nov(2, 14, 18), nov(3, 14, 18)]), (1000, 1000));
+        assert_eq!(compte(&[nov(2, 8, 18), nov(3, 8, 12)]), (1500, 1500));
+        assert_eq!(compte(&[nov(2, 14, 18), nov(3, 8, 18)]), (1500, 1500));
+    }
+}
+
 /// Écart de fin de période d'annualisation : positif = heures dues par le salarié, négatif = heures à rémunérer en plus.
 pub fn ecart_annualisation(heures_annuelles_milli: i64, heures_faites_milli: i64) -> i64 {
     heures_annuelles_milli - heures_faites_milli
