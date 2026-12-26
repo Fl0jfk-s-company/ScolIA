@@ -75,6 +75,7 @@ pub struct RapportServices {
     pub mouvements_bancaires: usize,
     pub lots_prelevement: usize,
     pub signalements: usize,
+    pub niveau_suivi_active: usize,
 }
 
 fn heure(h: u32, m: u32) -> NaiveTime {
@@ -128,6 +129,7 @@ pub async fn charger_services(
     tresorerie(ent, jeu, etab, &mut r).await?;
     lot_de_prelevements(ent, etab, direction, &mut r).await?;
     signalements(ent, jeu, etab, direction, &eleves, aujourd_hui, &mut r).await?;
+    niveau_de_coordination(ent, jeu, etab, direction, aujourd_hui, &mut r).await?;
     Ok(r)
 }
 
@@ -1954,49 +1956,18 @@ async fn composer_les_cercles(
     direction: Uuid,
     aujourd_hui: NaiveDate,
 ) -> Result<(), ErreurDemo> {
-    const NOM: &str = "Composition des cercles de suivi";
-    // Les rôles se créent et s'attribuent par l'administrateur.
-    let Some((admin, _)) = session_de(ent, jeu, etab, "admin", 0).await? else {
-        return Ok(());
-    };
-    let roles = ent
-        .list_roles_for_actor(etab, admin, "admin")
-        .await
-        .map_err(etape("rôles"))?;
-    let role = match roles.iter().find(|r| r.nom == NOM) {
-        Some(r) => r.id,
-        None => {
-            let droits = [
-                Action::SuiviCerclesGerer,
-                Action::SuiviCelluleProtectionGerer,
-            ]
-            .into_iter()
-            .map(|action| Droit {
-                action,
-                portee: Portee::Etablissement,
-                cibles: vec![],
-            })
-            .collect();
-            ent.creer_role_for_actor(
-                etab,
-                admin,
-                "admin",
-                RoleSaisie {
-                    nom: NOM.into(),
-                    description: Some("Rôle de démonstration".into()),
-                    modele: None,
-                    droits,
-                },
-            )
-            .await
-            .map_err(etape("rôle des cercles de suivi"))?
-            .id
-        }
-    };
-    // Déjà attribué : refus de chevauchement, sans conséquence au rejeu.
-    let _ = ent
-        .attribuer_role_for_actor(etab, admin, "admin", role, direction, None)
-        .await;
+    role_de_demo(
+        ent,
+        jeu,
+        etab,
+        direction,
+        "Composition des cercles de suivi",
+        &[
+            Action::SuiviCerclesGerer,
+            Action::SuiviCelluleProtectionGerer,
+        ],
+    )
+    .await?;
     for (profil, cercle, role_cercle) in [
         ("psy", "psy", "titulaire"),
         ("cpe", "protection", "titulaire"),
@@ -2025,6 +1996,206 @@ async fn composer_les_cercles(
             .await
         {
             eprintln!("cercle {cercle} : {e}");
+        }
+    }
+    Ok(())
+}
+
+/// Attribue à `beneficiaire` un rôle de démonstration portant ces droits d'établissement (créé au besoin). Les rôles se
+/// créent et s'attribuent par l'administrateur.
+async fn role_de_demo(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    beneficiaire: Uuid,
+    nom: &'static str,
+    actions: &[Action],
+) -> Result<(), ErreurDemo> {
+    let Some((admin, _)) = session_de(ent, jeu, etab, "admin", 0).await? else {
+        return Ok(());
+    };
+    let roles = ent
+        .list_roles_for_actor(etab, admin, "admin")
+        .await
+        .map_err(etape("rôles"))?;
+    let role = match roles.iter().find(|r| r.nom == nom) {
+        Some(r) => r.id,
+        None => {
+            let droits = actions
+                .iter()
+                .map(|action| Droit {
+                    action: *action,
+                    portee: Portee::Etablissement,
+                    cibles: vec![],
+                })
+                .collect();
+            ent.creer_role_for_actor(
+                etab,
+                admin,
+                "admin",
+                RoleSaisie {
+                    nom: nom.into(),
+                    description: Some("Rôle de démonstration".into()),
+                    modele: None,
+                    droits,
+                },
+            )
+            .await
+            .map_err(etape("rôle de démonstration"))?
+            .id
+        }
+    };
+    // Déjà attribué : refus de chevauchement, sans conséquence au rejeu.
+    let _ = ent
+        .attribuer_role_for_actor(etab, admin, "admin", role, beneficiaire, None)
+        .await;
+    Ok(())
+}
+
+/// Compte du délégué à la protection des données (fictif) : retrouvé par sa fonction dans le fichier des personnels.
+async fn session_du_dpo(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+) -> Result<Option<(Uuid, String)>, ErreurDemo> {
+    let pers = jeu
+        .tables
+        .get("07_personnels")
+        .ok_or(ErreurDemo::Lecture("07_personnels".into()))?;
+    let comptes = jeu
+        .tables
+        .get("14_comptes")
+        .ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let (ids, fonctions) = (pers.colonne("id"), pers.colonne("fonction"));
+    let (sujets, courriels, mdps) = (
+        comptes.colonne("sujet_id"),
+        comptes.colonne("courriel"),
+        comptes.colonne("mot_de_passe_demo"),
+    );
+    let Some(i) = fonctions
+        .iter()
+        .position(|f| f.contains("protection des données"))
+        .and_then(|i| sujets.iter().position(|s| *s == ids[i]))
+    else {
+        return Ok(None);
+    };
+    let s = ent
+        .login(courriels[i], mdps[i], etab)
+        .await
+        .map_err(etape("connexion du DPO"))?;
+    Ok(Some((s.user_id, s.role)))
+}
+
+/// Le niveau 1 du suivi social (veille, fonds social, aides aux familles) reste fermé tant que l'avis écrit du DPO n'est
+/// pas attesté. La démo dépose un avis fictif, le DPO l'atteste, la direction active le niveau et compose la cellule de
+/// veille.
+async fn niveau_de_coordination(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    direction: Uuid,
+    aujourd_hui: NaiveDate,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    role_de_demo(
+        ent,
+        jeu,
+        etab,
+        direction,
+        "Activation du suivi social",
+        &[Action::SuiviNiveauLire, Action::SuiviNiveauGerer],
+    )
+    .await?;
+    if ent
+        .suivi_niveaux_lire(etab, direction, "direction")
+        .await
+        .map_err(etape("niveaux du suivi"))?
+        .iter()
+        .any(|n| n.niveau == "n1" && n.actif)
+    {
+        return Ok(());
+    }
+    let Some((dpo, role_dpo)) = session_du_dpo(ent, jeu, etab).await? else {
+        return Ok(());
+    };
+    role_de_demo(
+        ent,
+        jeu,
+        etab,
+        dpo,
+        "Attestation du suivi social (DPO)",
+        &[Action::SuiviNiveauLire, Action::SuiviNiveauAttester],
+    )
+    .await?;
+    let Some((compta, role_compta)) = session_de(ent, jeu, etab, "compta", 0).await? else {
+        return Ok(());
+    };
+    // Le seul dépôt de pièce disponible sans dossier métier est celui des justificatifs comptables.
+    let avis = ent_pdf::rendre_lignes(
+        ent_pdf::Meta {
+            titre: "Avis du DPO (démonstration)".into(),
+            auteur: "ENT démo".into(),
+            creation: None,
+        },
+        "Document fictif",
+        &[
+            "Avis du délégué à la protection des données (démonstration)".to_string(),
+            "Document fictif, sans valeur : suivi social de niveau 1 (coordination).".to_string(),
+        ],
+    );
+    let piece = ent
+        .cg_deposer_justificatif_a(
+            etab,
+            compta,
+            &role_compta,
+            "avis-dpo-demo.pdf",
+            avis,
+            Utc::now(),
+        )
+        .await
+        .map_err(etape("avis du DPO"))?;
+    ent.suivi_niveau_attester(etab, dpo, &role_dpo, "n1", piece.objet_id, None)
+        .await
+        .map_err(etape("attestation du DPO"))?;
+    ent.suivi_niveau_gerer(
+        etab,
+        direction,
+        "direction",
+        "n1",
+        true,
+        Some("Démonstration : avis fictif du DPO"),
+    )
+    .await
+    .map_err(etape("activation du niveau 1"))?;
+    r.niveau_suivi_active = 1;
+    for (profil, role_cercle) in [
+        ("cpe", "titulaire"),
+        ("direction", "membre"),
+        ("psy", "membre"),
+        ("infirmerie", "membre"),
+    ] {
+        let Some((user, _)) = session_de(ent, jeu, etab, profil, 0).await? else {
+            continue;
+        };
+        let Some(agent) = ent
+            .agent_du_compte(etab, user, aujourd_hui)
+            .await
+            .map_err(etape("fiche agent"))?
+        else {
+            continue;
+        };
+        if let Err(e) = ent
+            .suivi_cercle_ajouter(
+                etab,
+                direction,
+                "direction",
+                "veille",
+                agent.agent_id,
+                role_cercle,
+            )
+            .await
+        {
+            eprintln!("cercle veille : {e}");
         }
     }
     Ok(())
