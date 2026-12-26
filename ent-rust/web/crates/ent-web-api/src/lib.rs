@@ -346,8 +346,9 @@ pub use examens_speciales::{
 };
 pub use imprimes::Imprime;
 pub use messagerie_actions::{
-    ApercuLotMessages, BilanRedistribution, Brouillon, FilARedistribuer, LotElimination,
-    MatriceMessagerie, MotASigner, MotCarnet, SignalVigilance, SignalementOuvert, SignalementPose,
+    ApercuDestinataires, ApercuLotMessages, BilanRedistribution, Brouillon, ConversationApercu,
+    DestinataireApercu, FilARedistribuer, FluxMessages, LotElimination, MatriceMessagerie,
+    MotASigner, MotCarnet, SignalVigilance, SignalementOuvert, SignalementPose,
 };
 pub use mot_classe::{BilanMotDeClasse, MotDeClasseBody};
 pub use paie_rh16::lien_pdf_mon_bulletin;

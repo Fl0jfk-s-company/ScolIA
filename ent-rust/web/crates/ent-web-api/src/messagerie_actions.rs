@@ -17,6 +17,32 @@ pub struct FluxMessages {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DestinataireApercu {
+    pub nom_affiche: String,
+    #[serde(default)]
+    pub lien: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ConversationApercu {
+    pub numero: usize,
+    #[serde(default)]
+    pub destinataires: Vec<DestinataireApercu>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ApercuDestinataires {
+    /// Énumération du serveur (`{"Permis": …}` ou `{"Refuse": …}`).
+    pub decision: serde_json::Value,
+    #[serde(default)]
+    pub destinataire_est_l_eleve: bool,
+    #[serde(default)]
+    pub conversations: Vec<ConversationApercu>,
+    #[serde(default)]
+    pub exclus: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct SignalementPose {
     pub fil_gele: bool,
     /// Numéro à rappeler (3018 harcèlement, 119 maltraitance).
@@ -303,6 +329,19 @@ impl ApiClient {
             None => "/messages/flux".to_string(),
         };
         self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `GET /messagerie/eleves/{id}/destinataires` : qui recevra le message du personnel à propos de cet élève.
+    pub async fn apercu_destinataires(
+        &self,
+        eleve_id: Uuid,
+    ) -> Result<ApercuDestinataires, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/messagerie/eleves/{eleve_id}/destinataires"),
+            None,
+        )
+        .await
     }
 
     pub async fn signalements_messagerie(&self) -> Result<Vec<SignalementOuvert>, ApiError> {

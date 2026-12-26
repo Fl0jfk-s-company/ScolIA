@@ -462,6 +462,40 @@ pub fn libelle_type_mot(code: &str) -> &'static str {
     }
 }
 
+/// Lignes « qui recevra » d'un message du personnel : une par foyer, puis les exclusions agrégées (sans nom ni cause).
+pub fn lignes_destinataires(a: &ent_web_api::ApercuDestinataires) -> Vec<String> {
+    if a.decision.get("Permis").is_none() || a.conversations.is_empty() {
+        return vec!["Vous ne pouvez pas écrire à la famille de cet élève.".to_string()];
+    }
+    let mut lignes: Vec<String> = a
+        .conversations
+        .iter()
+        .map(|c| {
+            let noms = c
+                .destinataires
+                .iter()
+                .map(|d| match d.lien.trim() {
+                    "" => d.nom_affiche.clone(),
+                    lien => format!("{} ({lien})", d.nom_affiche),
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            if a.conversations.len() > 1 {
+                format!("Foyer {} : {noms}", c.numero)
+            } else {
+                noms
+            }
+        })
+        .collect();
+    if a.destinataire_est_l_eleve {
+        lignes.insert(0, "Élève majeur : le message lui est adressé.".to_string());
+    }
+    if a.exclus > 0 {
+        lignes.push(format!("{} responsable(s) ne le recevront pas.", a.exclus));
+    }
+    lignes
+}
+
 /// Motifs de signalement acceptés par le serveur, avec leur libellé.
 pub const MOTIFS_SIGNALEMENT: [(&str, &str); 5] = [
     ("harcelement", "Harcèlement"),
@@ -494,6 +528,32 @@ pub fn annonce_signalement(p: &ent_web_api::SignalementPose) -> (String, Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn les_destinataires_sont_dits_par_foyer_et_le_refus_est_neutre() {
+        let mut a: ent_web_api::ApercuDestinataires = serde_json::from_value(serde_json::json!({
+            "decision": {"Permis": "Matrice"},
+            "conversations": [
+                {"numero": 1, "destinataires": [{"nom_affiche": "Mme Durand", "lien": "mère"}]},
+                {"numero": 2, "destinataires": [{"nom_affiche": "M. Durand", "lien": ""}]}
+            ],
+            "exclus": 1
+        }))
+        .unwrap();
+        assert_eq!(
+            lignes_destinataires(&a),
+            [
+                "Foyer 1 : Mme Durand (mère)",
+                "Foyer 2 : M. Durand",
+                "1 responsable(s) ne le recevront pas."
+            ]
+        );
+        a.decision = serde_json::json!({"Refuse": "Matrice"});
+        assert_eq!(
+            lignes_destinataires(&a),
+            ["Vous ne pouvez pas écrire à la famille de cet élève."]
+        );
+    }
 
     fn fil(sujet: &str, date: &str, non_lus: i64, archive: bool) -> FilBoite {
         FilBoite {
