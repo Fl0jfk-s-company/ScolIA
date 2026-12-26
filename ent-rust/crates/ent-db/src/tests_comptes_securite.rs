@@ -262,6 +262,7 @@ async fn acces_de_secours_ici_seulement_une_fois_et_clos_avec_la_recuperation() 
 
     let Some(ent) = ent().await else { return };
     let (etab, ailleurs) = (Uuid::new_v4(), Uuid::new_v4());
+    let annuler = |n: u8| format!("annuler-{n}-{etab}");
     let dir = compte(&ent, etab, Role::Direction).await;
     let dir_ailleurs = compte(&ent, ailleurs, Role::Direction).await;
     let mut c = compte(&ent, etab, Role::Prof).await;
@@ -279,7 +280,7 @@ async fn acces_de_secours_ici_seulement_une_fois_et_clos_avec_la_recuperation() 
     assert!(!ent.secours_etat_for_actor(etab, dir.id, "direction", c.id).await.unwrap().possible);
     assert!(ent.secours_ouvrir_for_actor(etab, dir.id, "direction", c.id, &demande(MDP, 24)).await.is_err_and(|e| conflit(&e)));
 
-    recuperation_en_attente(&ent, etab, c.id, "annuler-1").await;
+    recuperation_en_attente(&ent, etab, c.id, &annuler(1)).await;
     assert!(ent.secours_etat_for_actor(etab, dir.id, "direction", c.id).await.unwrap().possible);
     // Un professeur n'ouvre rien ; la direction confirme par son mot de passe ; 48 h au plus.
     assert!(matches!(ent.secours_ouvrir_for_actor(etab, c.id, "prof", c.id, &demande(MDP, 24)).await, Err(EntDbError::Forbidden)));
@@ -321,7 +322,7 @@ async fn acces_de_secours_ici_seulement_une_fois_et_clos_avec_la_recuperation() 
 
     // La personne annule la récupération : l'accès et ses sessions tombent aussitôt.
     assert!(ent.resolve_session(&format!("Bearer {}", s1.token)).await.is_ok());
-    ent.annuler_recuperation_passkey("annuler-1").await.unwrap();
+    ent.annuler_recuperation_passkey(&annuler(1)).await.unwrap();
     for s in [&s1, &s2] {
         assert!(ent.resolve_session(&format!("Bearer {}", s.token)).await.is_err());
     }
@@ -329,7 +330,7 @@ async fn acces_de_secours_ici_seulement_une_fois_et_clos_avec_la_recuperation() 
     ent.verifier_mot_de_passe_actuel(etab, c.id, MDP).await.expect("de nouveau possible");
 
     // Nouvelle récupération, nouvel accès, clos par la direction.
-    recuperation_en_attente(&ent, etab, c.id, "annuler-2").await;
+    recuperation_en_attente(&ent, etab, c.id, &annuler(2)).await;
     let o = ent.secours_ouvrir_for_actor(etab, dir.id, "direction", c.id, &demande(MDP, 48)).await.unwrap();
     let s = session(secours(&ent, etab, &c, MDP, &o.code).await);
     ent.secours_clore_for_actor(etab, dir.id, "direction", c.id).await.unwrap();
