@@ -8,7 +8,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
 use domain_eleve::StatutApprenant;
-use ent_db::postbac_pba1::{ChangementStatut, PeriodeStatut};
+use ent_db::postbac_pba1::{ChangementStatut, DemandeMasse, PeriodeStatut};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -25,6 +25,9 @@ pub fn routes() -> Router<AppState> {
         .route("/postbac/eleves/{id}/statut/changer", post(changer))
         .route("/postbac/eleves/{id}/statut/{statut_id}/annuler", post(annuler))
         .route("/postbac/mon-statut", get(mon_statut))
+        .route("/postbac/statut/groupes", get(groupes))
+        .route("/postbac/statut/masse/apercu", post(masse_apercu))
+        .route("/postbac/statut/masse", post(masse_appliquer))
         .route("/postbac/statut/reprise", get(reprise_proposer).post(reprise_appliquer))
 }
 
@@ -123,4 +126,54 @@ async fn reprise_appliquer(State(st): State<AppState>, s: EntSession, Json(b): J
 async fn mon_statut(State(st): State<AppState>, s: EntSession) -> Res<Json<Value>> {
     let l = st.ent.mon_statut_apprenant(s.etablissement_id, s.user_id).await.map_err(map_db)?;
     Ok(Json(Value::Array(l.iter().map(periode_json).collect())))
+}
+
+async fn groupes(State(st): State<AppState>, s: EntSession) -> Res<Json<Value>> {
+    let l = st.ent.statut_groupes(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    Ok(Json(Value::Array(l.into_iter().map(|(id, libelle)| json!({"id": id, "libelle": libelle})).collect())))
+}
+
+/// PBA-271 : mêmes champs pour l'aperçu et la confirmation ; `empreinte` obligatoire à la confirmation seulement.
+#[derive(Deserialize)]
+struct MasseBody {
+    #[serde(default)]
+    eleve_ids: Vec<Uuid>,
+    groupe_id: Option<Uuid>,
+    statut: String,
+    date_effet: NaiveDate,
+    source: String,
+    motif: Option<String>,
+    empreinte: Option<String>,
+}
+
+fn demande(s: &EntSession, b: &MasseBody) -> Res<DemandeMasse> {
+    Ok(DemandeMasse {
+        etablissement_id: s.etablissement_id,
+        eleve_ids: b.eleve_ids.clone(),
+        groupe_id: b.groupe_id,
+        statut: statut_connu(&b.statut)?,
+        date_effet: b.date_effet,
+        source: b.source.clone(),
+        motif: b.motif.clone(),
+    })
+}
+
+async fn masse_apercu(State(st): State<AppState>, s: EntSession, Json(b): Json<MasseBody>) -> Res<Json<Value>> {
+    let d = demande(&s, &b)?;
+    let a = st.ent.statut_masse_apercu(s.user_id, &s.role, &d).await.map_err(map_db)?;
+    let lignes: Vec<Value> = a
+        .lignes
+        .iter()
+        .map(|l| {
+            json!({"eleve_id": l.eleve_id, "libelle": l.libelle, "statut_avant": l.statut_avant, "action": l.action, "refus": l.refus})
+        })
+        .collect();
+    Ok(Json(json!({"lignes": lignes, "ignores": a.ignores, "empreinte": a.empreinte})))
+}
+
+async fn masse_appliquer(State(st): State<AppState>, s: EntSession, Json(b): Json<MasseBody>) -> Res<Json<Value>> {
+    let d = demande(&s, &b)?;
+    let empreinte = b.empreinte.as_deref().ok_or((StatusCode::BAD_REQUEST, "empreinte de l'aperçu obligatoire".to_string()))?;
+    let n = st.ent.statut_masse_appliquer(s.user_id, &s.role, &d, empreinte).await.map_err(map_db)?;
+    Ok(Json(json!({"modifies": n})))
 }

@@ -16,6 +16,9 @@ use ent_web_ui::{
 use leptos::prelude::*;
 use leptos_meta::Title;
 
+use super::campagnes::ReserverEnCampagne;
+use super::rdv_creation::{DemanderUnRendezVous, ProposerUnRendezVous};
+use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -74,7 +77,7 @@ pub fn libelle_motif_rdv(motif: &str) -> &'static str {
 
 pub fn libelle_modalite_rdv(modalite: &str) -> &'static str {
     match modalite {
-        "presentiel" => "En présentiel",
+        "sur_place" => "Sur place",
         "visio" => "En visio",
         "telephone" => "Par téléphone",
         _ => "Modalité à préciser",
@@ -102,6 +105,10 @@ pub fn attend_mes_creneaux(r: &RdvVue) -> bool {
 /// Rendez-vous actif que l'on peut annuler ou dont on peut se dégager.
 pub fn est_a_venir(r: &RdvVue) -> bool {
     r.statut == "confirme" && !r.informe_seulement
+}
+
+pub fn peut_refuser(r: &RdvVue) -> bool {
+    r.je_suis_hote && r.statut == "demande"
 }
 
 /// Plusieurs rendez-vous : ceux qui attendent une action d'abord, puis par date, les clos à la fin.
@@ -170,6 +177,8 @@ pub fn PageMesRendezVous() -> impl IntoView {
     let rechargement = RwSignal::new(0u32);
     let recharger = Callback::new(move |_| rechargement.update(|n| *n += 1));
     let ecriture = Ecriture::nouveau(recharger);
+    let moteur = use_droits_moteur();
+    let droits = use_droits();
     let donnees: LocalResource<Result<Vec<RdvVue>, ApiError>> = LocalResource::new(move || {
         let _ = rechargement.get();
         async move { session::client().agenda_rdv_miens().await.map(trier_rdv) }
@@ -182,6 +191,14 @@ pub fn PageMesRendezVous() -> impl IntoView {
             sous_titre="Rendez-vous avec les professeurs et les services : choisissez un créneau, annulez, ou proposez vos disponibilités.".to_string()
         />
         <RetourEcriture ecriture=ecriture/>
+        <Show when=move || moteur.with(|d| d.a("agenda.rdv.proposer"))>
+            <ProposerUnRendezVous ecriture=ecriture/>
+        </Show>
+        <Show when=move || droits.get().portail_famille>
+            <DemanderUnRendezVous ecriture=ecriture/>
+            <ReserverEnCampagne ecriture=ecriture/>
+        </Show>
+        <h2>"Mes rendez-vous"</h2>
         {move || match donnees.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des rendez-vous…"/> }.into_any(),
             Some(Err(e)) => view! {
@@ -234,6 +251,8 @@ fn CarteRdv(rdv: RdvVue, ecriture: Ecriture) -> impl IntoView {
     let a_venir = est_a_venir(&rdv);
     let hote = rdv.je_suis_hote;
     let passe_a_marquer = hote && a_venir;
+    // Le serveur ne laisse refuser que la demande reçue par l'hôte ; le reste s'annule.
+    let refus = peut_refuser(&rdv);
     let clos = matches!(
         rdv.statut.as_str(),
         "annule" | "refuse" | "honore" | "non_venu"
@@ -325,7 +344,7 @@ fn CarteRdv(rdv: RdvVue, ecriture: Ecriture) -> impl IntoView {
                     })>"Personne n'est venu"</Bouton>
             })}
             {(!clos).then(|| view! {
-                <ChampTexte id=format!("rdv-{id}-motif") libelle="Motif (facultatif)" valeur=motif/>
+                <ChampTexte id=format!("rdv-{id}-motif") libelle="Motif" valeur=motif/>
                 {(a_venir && !hote).then(|| view! {
                     <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours
                         on_click=Callback::new(move |_| {
@@ -341,16 +360,16 @@ fn CarteRdv(rdv: RdvVue, ecriture: Ecriture) -> impl IntoView {
                         on_click=Callback::new(move |_| {
                             let m = motif.get_untracked();
                             ecriture.lancer(async move {
-                                if a_venir {
+                                if refus {
+                                    session::client().agenda_rdv_refuser(id, &MotifRdv { motif: m }).await?;
+                                    Ok("Demande refusée.".to_string())
+                                } else {
                                     session::client().agenda_rdv_annuler(id, &MotifRdv { motif: m }).await?;
                                     Ok("Rendez-vous annulé.".to_string())
-                                } else {
-                                    session::client().agenda_rdv_refuser(id, &MotifRdv { motif: m }).await?;
-                                    Ok("Rendez-vous refusé.".to_string())
                                 }
                             });
                         })>
-                        {if a_venir { "Annuler le rendez-vous" } else { "Refuser" }}
+                        {if refus { "Refuser la demande" } else { "Annuler le rendez-vous" }}
                     </Bouton>
                 })}
             })}
@@ -376,7 +395,7 @@ mod tests {
             initiative: "personnel".into(),
             motif_categorie: "resultats".into(),
             motif_detail: None,
-            modalite: "presentiel".into(),
+            modalite: "sur_place".into(),
             salle_libelle: None,
             lieu_texte: None,
             debut: None,
@@ -411,6 +430,13 @@ mod tests {
         assert!(!attend_mon_choix(&r) && !est_a_venir(&r));
         assert!(attend_mes_creneaux(&rdv("demande", true)));
         assert!(!attend_mes_creneaux(&rdv("demande", false)));
+    }
+
+    #[test]
+    fn seul_l_hote_refuse_une_demande() {
+        assert!(peut_refuser(&rdv("demande", true)));
+        assert!(!peut_refuser(&rdv("demande", false)));
+        assert!(!peut_refuser(&rdv("propose", true)));
     }
 
     #[test]

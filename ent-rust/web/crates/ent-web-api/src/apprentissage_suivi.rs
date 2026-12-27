@@ -39,6 +39,8 @@ pub struct ReferentApprentissage {
     pub id: Uuid,
     pub nature: String,
     pub personne_id: Uuid,
+    #[serde(default)]
+    pub nom: String,
     pub du: NaiveDate,
     pub au: Option<NaiveDate>,
 }

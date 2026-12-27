@@ -1,0 +1,16 @@
+{
+  "corps": [
+    {
+      "code": "temps_supplementaire",
+      "eleve_id": "e1",
+      "id": "s1",
+      "libelle": "Temps supplémentaire",
+      "nom": "Martin",
+      "origine": "famille",
+      "prenom": "Léa",
+      "signale_le": "2026-12-10T09:00:00Z"
+    }
+  ],
+  "route": "GET /inclusion/mesures/signalements",
+  "statut": 200
+}

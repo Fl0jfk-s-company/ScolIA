@@ -9,7 +9,7 @@ use chrono::{Days, NaiveDate, NaiveTime};
 use ent_types::cdi_lieu::*;
 use uuid::Uuid;
 
-fn est_refus<T>(r: &Result<T, EntDbError>, nature: RefusMetier) -> bool {
+pub(crate) fn est_refus<T>(r: &Result<T, EntDbError>, nature: RefusMetier) -> bool {
     matches!(r, Err(EntDbError::Refus(n, _)) if *n == nature)
 }
 
@@ -93,6 +93,18 @@ async fn presences_droits_accueil_et_fermeture() {
     let j = ent.cdi_journee_for_actor(etab, adm, "admin", jour).await.unwrap();
     assert!(!j.venues.iter().any(|v| v.eleve_id == tom), "l'attendu est retiré");
     assert!(est_refus(&ent.cdi_venues_ajouter_for_actor(etab, cpe, "cpe", venue(vec![tom], 16, 17)).await, RefusMetier::Conflit));
+
+    // Saisie par erreur : la fermeture s'annule et l'élève retiré est de nouveau attendu.
+    let fermeture = j.fermetures[0].id;
+    assert!(matches!(ent.cdi_fermeture_annuler_for_actor(etab, cpe, "cpe", fermeture).await, Err(EntDbError::Forbidden)));
+    ent.cdi_fermeture_annuler_for_actor(etab, adm, "admin", fermeture).await.unwrap();
+    assert!(ent.cdi_fermeture_annuler_for_actor(etab, adm, "admin", fermeture).await.is_err(), "déjà annulée");
+    let j = ent.cdi_journee_for_actor(etab, adm, "admin", jour).await.unwrap();
+    assert!(j.fermetures.is_empty());
+    assert!(j.venues.iter().any(|v| v.eleve_id == tom && v.statut == "attendu"));
+    // Une présence déclarée par erreur se retire, et l'accueil se ferme avec elle.
+    ent.cdi_responsable_retirer_for_actor(etab, adm, "admin", j.responsables[0].id).await.unwrap();
+    assert!(est_refus(&ent.cdi_venues_ajouter_for_actor(etab, cpe, "cpe", venue(vec![lea], 16, 17)).await, RefusMetier::Conflit));
 }
 
 /// Perte : droits, prêt « perdu », motif exigé pour une remise, emprunteur délié à la clôture (R-CDI2).

@@ -43,7 +43,7 @@ private struct ListeSessions: View {
                     }
                 }
             }
-            Text("La réception des listes de l'autorité, la purge et les registres se font sur le web.").font(.footnote)
+            Text("La réception des listes de l'autorité, la purge et les registres se font sur le web.").font(Academie.police(.footnote))
         }
         .navigationTitle("Centre d'examen")
     }
@@ -90,9 +90,9 @@ private struct EpreuveVue: View {
     var body: some View {
         Section {
             VStack(alignment: .leading, spacing: 4) {
-                Text(e.libelle).font(.headline)
+                Text(e.libelle).font(Academie.police(.headline))
                 Text("Début : \(ExamensCentre.quand(e.debut)) · \(ExamensCentre.libelleEtape(e.etape))")
-                ForEach(ExamensCentre.traces(e), id: \.self) { Text($0).font(.subheadline) }
+                ForEach(ExamensCentre.traces(e), id: \.self) { Text($0).font(Academie.police(.subheadline)) }
             }
             .accessibilityIdentifier("centre-epreuve-\(e.epreuveId)")
             .sheet(item: $action) { a in
@@ -151,7 +151,7 @@ private struct PvVue: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section { Text(e.libelle).font(.footnote) }
+                Section { Text(e.libelle).font(Academie.police(.footnote)) }
                 if let erreur { Text(erreur).foregroundStyle(.red) }
                 Section("Date et heure (Paris)") {
                     TextField("Jour (AAAA-MM-JJ)", text: $jour).accessibilityIdentifier("centre-jour")
@@ -190,7 +190,7 @@ private struct PvVue: View {
                         }
                     }
                 }
-                Section { Text("Ce procès-verbal engage le centre : il ne se modifie pas après enregistrement.").font(.footnote) }
+                Section { Text("Ce procès-verbal engage le centre : il ne se modifie pas après enregistrement.").font(Academie.police(.footnote)) }
             }
             .navigationTitle(ExamensCentre.libelleAction(action))
             .task(id: recherche) { await chercher() }

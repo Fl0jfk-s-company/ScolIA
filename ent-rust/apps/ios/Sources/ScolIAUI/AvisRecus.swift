@@ -20,12 +20,12 @@ struct SectionAvisRecus: View {
                 if let e = erreur { MessageErreur(texte: e) }
                 if avis.isEmpty { Text("Aucun avis reçu pour le moment.") }
                 let n = AvisRecus.aAccuser(avis)
-                if n > 0 { Text(n == 1 ? "Un avis attend votre confirmation." : "\(n) avis attendent votre confirmation.").font(.headline) }
+                if n > 0 { Text(n == 1 ? "Un avis attend votre confirmation." : "\(n) avis attendent votre confirmation.").font(Academie.police(.headline)) }
                 ForEach(avis.prefix(30)) { a in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(a.libelle).font(.headline)
-                        Text(AvisRecus.etat(a)).font(.subheadline).foregroundStyle(.secondary)
-                        Text("Reçu : \(AvisRecus.canaux(a))").font(.footnote)
+                        Text(a.libelle).font(Academie.police(.headline))
+                        Text(AvisRecus.etat(a)).font(Academie.police(.subheadline)).foregroundStyle(.secondary)
+                        Text("Reçu : \(AvisRecus.canaux(a))").font(Academie.police(.footnote))
                         if a.accuseAttendu && !a.annule {
                             Button("J'ai pris connaissance") {
                                 Task { await agir(recharger) { k in try await modele.client!.accuserAvis(a.avisId, cle: k) } intention: { AvisRecus.intention(a.avisId) } }
@@ -40,8 +40,8 @@ struct SectionAvisRecus: View {
                             .accessibilityIdentifier("avis-lu-\(a.avisId)")
                         }
                         if let p = pourquoi[a.avisId] {
-                            Text(AvisRecus.libelleRaison(p.raison)).font(.footnote)
-                            Text("Envois : \(AvisRecus.libellesCanaux(p))").font(.footnote)
+                            Text(AvisRecus.libelleRaison(p.raison)).font(Academie.police(.footnote))
+                            Text("Envois : \(AvisRecus.libellesCanaux(p))").font(Academie.police(.footnote))
                         } else {
                             Button("Pourquoi ai-je reçu cela ?") { Task { await voirPourquoi(a.avisId) } }
                                 .buttonStyle(.borderless).disabled(envoi)

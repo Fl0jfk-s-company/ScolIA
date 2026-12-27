@@ -69,6 +69,8 @@ pub struct NouvelleConfirmation {
 pub struct InscriptionVue {
     pub id: Uuid,
     pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
     pub examen: String,
     pub serie: Option<String>,
     pub etat: String,
@@ -278,11 +280,17 @@ impl PgEnt {
             .bind(etab).bind(annee).bind(examen).fetch_all(&mut *tx).await.map_err(db)?;
         let ids: Vec<Uuid> = l.iter().map(|x| x.0).collect();
         let opts = options_de(&mut tx, etab, &ids).await?;
+        let eleves: Vec<Uuid> = l.iter().map(|x| x.1).collect();
+        let noms: Vec<(Uuid, String, String)> = sqlx::query_as("SELECT id, nom, prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)")
+            .bind(etab).bind(&eleves).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(id, eleve_id, examen, serie, etat, saisie_le, deposee_le, confirmation_id, confirmation_version, signee_le, signatures)| InscriptionVue {
+        Ok(l.into_iter().map(|(id, eleve_id, examen, serie, etat, saisie_le, deposee_le, confirmation_id, confirmation_version, signee_le, signatures)| {
+            let (nom, prenom) = noms.iter().find(|n| n.0 == eleve_id).map(|n| (n.1.clone(), n.2.clone())).unwrap_or_default();
+            InscriptionVue {
+            nom, prenom,
             options: opts.iter().filter(|o| o.0 == id).map(|o| o.1.clone()).collect(),
             id, eleve_id, examen, serie, etat, confirmation_id, confirmation_version, signatures, signee: signee_le.is_some(), saisie_le, deposee_le,
-        }).collect())
+        }}).collect())
     }
 
     /// EXA-321 : liste de contrôle avant la saisie dans Cyclades (inscriptions préparées ou saisies).

@@ -16,6 +16,7 @@ use super::modele::{
 };
 use super::{enroler_passkey, EchecEnrolement};
 use crate::modules::mot_de_passe::modele::{message_refus_changement, valider_nouveau};
+use crate::noyau::confirmer_passkey::ConfirmerParPasskey;
 use crate::noyau::coquille::use_droits;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
@@ -38,6 +39,7 @@ pub fn PageSecurite() -> impl IntoView {
         <div class="securite">
             <SectionSession/>
             <SectionPasskeys annonce=annonce/>
+            <super::codes::SectionCodesSecours annonce=annonce/>
             <SectionMotDePasse annonce=annonce sessions_changees=sessions_changees/>
             <SectionAppareils annonce=annonce sessions_changees=sessions_changees/>
             // Transverse « individu » : tout compte peut déclarer un autre compte et répondre à une demande.
@@ -409,6 +411,7 @@ fn SectionPasskeys(annonce: RwSignal<String>) -> impl IntoView {
                     aide="Demandé pour confirmer que c'est bien vous."
                     erreur=Signal::derive(move || erreur_mdp.get())
                 />
+                <ConfirmerParPasskey champ=mdp/>
                 {move || erreur_ajout.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
                 <div>
                     <Bouton soumettre=true variante=Variante::Primaire en_cours=en_ajout>
@@ -446,6 +449,7 @@ fn SectionPasskeys(annonce: RwSignal<String>) -> impl IntoView {
                         autocomplete="current-password"
                         erreur=Signal::derive(move || erreur_suppression.get())
                     />
+                    <ConfirmerParPasskey champ=mdp_suppression/>
                     <div class="ui-dialogue__actions">
                         <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| dialogue_ouvert.set(false))>
                             "Annuler"

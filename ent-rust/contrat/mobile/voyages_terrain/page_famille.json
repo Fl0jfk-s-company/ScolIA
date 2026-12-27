@@ -1,0 +1,40 @@
+{
+  "corps": {
+    "consignes_transport": null,
+    "debut": "2027-03-01T06:00:00Z",
+    "enfants": [
+      {
+        "depots": [],
+        "panier": null,
+        "participant_id": "00000000-0000-4000-8000-000000000091",
+        "peut_repondre": true,
+        "prenom": "Léa",
+        "telephone": null
+      }
+    ],
+    "etapes": [],
+    "fin": "2027-03-06T20:00:00Z",
+    "info": {
+      "argent_prevoir": null,
+      "demander_panier": false,
+      "demander_telephone": false,
+      "programme": null,
+      "valise": null
+    },
+    "lieu": "Rome (Italie)",
+    "paiement_modalites": null,
+    "pieces": [],
+    "point_rendez_vous": "Parking du lycée",
+    "prix_centimes": 45000,
+    "reponses_ouvertes": true,
+    "reunion": {
+      "deplacee": true,
+      "lieu": "Salle polyvalente",
+      "planifiee_le": "2027-01-14T17:30:00Z"
+    },
+    "sortie_id": "00000000-0000-4000-8000-000000000092",
+    "titre": "Voyage à Rome"
+  },
+  "route": "GET /voyages-familles/{id}",
+  "statut": 200
+}

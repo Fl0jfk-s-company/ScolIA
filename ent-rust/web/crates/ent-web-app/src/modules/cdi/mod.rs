@@ -10,12 +10,19 @@
 //! Pages : `/web/cdi` (personnel, sections selon les droits), `/web/cdi/mes-prets` (tout compte), `/web/famille/cdi`
 //! (famille : nombres et échéance seulement, aucun titre, R-CDI3).
 
+mod avis;
 mod catalogue;
 mod comptoir;
 mod emprunteur;
+mod fonds;
 mod lieu;
+mod manuels;
+mod manuels_suivi;
 mod modele;
+mod periodiques;
 mod pertes;
+mod portail;
+mod projets;
 mod reglages;
 mod series;
 
@@ -28,6 +35,7 @@ use crate::noyau::droits_moteur::DroitsMoteur;
 use modele::{section_valide, sections, DroitsCdi};
 
 pub use emprunteur::{PageCdiFamille, PageMesPretsCdi};
+pub use portail::PagePortailCdi;
 
 /// Droits du moteur utiles au CDI (affichage seulement : le serveur décide).
 fn droits_cdi(m: &DroitsMoteur) -> DroitsCdi {
@@ -85,9 +93,14 @@ pub fn PageCdi() -> impl IntoView {
                 </div>
                 {move || match section_valide(d, &section.get()) {
                     "comptoir" => view! { <comptoir::Comptoir droits=d/> }.into_any(),
+                    "avis" => view! { <avis::Avis parametrer=d.parametrer/> }.into_any(),
                     "pertes" => view! { <pertes::Pertes droits=d/> }.into_any(),
+                    "fonds" => view! { <fonds::Fonds cataloguer=d.cataloguer/> }.into_any(),
+                    "periodiques" => view! { <periodiques::Periodiques cataloguer=d.cataloguer/> }.into_any(),
+                    "manuels" => view! { <manuels::Manuels cataloguer=d.cataloguer/> }.into_any(),
                     "lieu" => view! { <lieu::Presences droits=d/> }.into_any(),
                     "series" => view! { <series::SeriesClasse/> }.into_any(),
+                    "portail" => view! { <portail::Portail/> }.into_any(),
                     "mes-prets" => view! { <emprunteur::MesPrets/> }.into_any(),
                     "reglages" => view! { <reglages::Reglages/> }.into_any(),
                     _ => view! { <catalogue::Catalogue droits=d/> }.into_any(),

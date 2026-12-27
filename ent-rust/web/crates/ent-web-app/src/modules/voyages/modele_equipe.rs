@@ -110,6 +110,14 @@ pub fn libelle_exigence(code: &str) -> &'static str {
     }
 }
 
+/// Libellé d'une cellule du suivi : « Soins reçue », mais « Désaccord des responsables » pour un désaccord.
+pub fn libelle_cellule(code: &str, etat: &str) -> String {
+    if code == "desaccord_titulaire" {
+        return "Désaccord des responsables".to_string();
+    }
+    format!("{} {}", libelle_exigence(code), libelle_etat_exigence(etat))
+}
+
 pub fn libelle_etat_exigence(etat: &str) -> &'static str {
     match etat {
         "attendue" => "attendue",
@@ -188,6 +196,18 @@ mod tests {
         let d = |j| NaiveDate::from_ymd_opt(2027, 3, j).unwrap();
         assert_eq!(jours(d(10), d(12)), vec![d(10), d(11), d(12)]);
         assert_eq!(jours(d(10), d(10)).len(), 1);
+    }
+
+    #[test]
+    fn un_desaccord_ne_se_dit_pas_attendu() {
+        assert_eq!(
+            libelle_cellule("desaccord_titulaire", "attendue"),
+            "Désaccord des responsables"
+        );
+        assert_eq!(
+            libelle_cellule("autorisation_soins", "remplie"),
+            "Soins reçue"
+        );
     }
 
     #[test]

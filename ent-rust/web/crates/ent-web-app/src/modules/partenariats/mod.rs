@@ -6,14 +6,17 @@
 //!
 //! Places, dates, niveaux visés et droits sont décidés par le serveur ; l'écran transporte et affiche.
 
+mod convention;
 mod equipe;
 mod famille;
 pub mod modele;
 mod public;
+mod suivi;
 
 pub use equipe::PageEquipePartenariats;
 pub use famille::PageMesPartenariats;
 pub use public::{PageOffrePublique, PageOffresPubliques};
+pub use suivi::PageSuiviPartenaire;
 
 use ent_web_api::ApiError;
 use ent_web_ui::Notifications;

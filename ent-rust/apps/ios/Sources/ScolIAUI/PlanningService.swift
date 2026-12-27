@@ -49,7 +49,7 @@ struct EcranPlanningService: View {
     private func echange(_ e: EchangeService) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(PlanningService.texte(e))
-            Text(PlanningService.etat(e)).font(.footnote)
+            Text(PlanningService.etat(e)).font(Academie.police(.footnote))
             if PlanningService.aRepondre(e) {
                 HStack {
                     Button("Accepter") { repondre(e.id, true) }

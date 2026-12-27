@@ -1,0 +1,15 @@
+{
+  "corps": [
+    {
+      "classe": "3A",
+      "eleve_id": "00000000-0000-4000-8000-000000000093",
+      "en_attente_direction": false,
+      "etat": "bloque",
+      "id": "00000000-0000-4000-8000-000000000091",
+      "nom": "Martin",
+      "prenom": "Léa"
+    }
+  ],
+  "route": "GET /voyages/{id}/participants",
+  "statut": 200
+}

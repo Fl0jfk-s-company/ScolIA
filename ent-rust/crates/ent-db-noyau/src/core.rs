@@ -148,6 +148,7 @@ pub struct PgEntCore {
     /// est absente/invalide hors labo/test : `connect` refuse alors de démarrer.
     pub secrets: Option<SecretBox>,
     pub recup: crate::recuperation_repo::PgRecuperationRepo,
+    pub securite_comptes: crate::comptes_securite_repo::PgComptesSecuriteRepo,
     pub email_change: crate::email_change_repo::PgEmailChangeRepo,
     pub oidc: PgOidcRepo,
     pub oidc_transport: RwLock<Arc<dyn OidcTransport>>,
@@ -333,6 +334,7 @@ impl PgEntCore {
             },
             secrets: SecretBox::from_env().ok(),
             recup: crate::recuperation_repo::PgRecuperationRepo::new(pool.clone()),
+            securite_comptes: crate::comptes_securite_repo::PgComptesSecuriteRepo::new(pool.clone()),
             email_change: crate::email_change_repo::PgEmailChangeRepo::new(pool.clone()),
             oidc: PgOidcRepo::new(pool.clone()),
             oidc_transport: RwLock::new(Arc::new(HttpOidcTransport::from_env())),

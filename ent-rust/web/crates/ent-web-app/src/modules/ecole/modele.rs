@@ -67,6 +67,9 @@ mod tests {
             },
             seuil_signalement: seuil,
             mois_signalement: mois.into(),
+            heure_limite_matin: None,
+            heure_limite_apres_midi: None,
+            alerte_appel_retard: None,
         }
     }
 

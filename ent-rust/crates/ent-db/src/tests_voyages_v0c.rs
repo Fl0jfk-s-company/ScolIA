@@ -111,7 +111,7 @@ impl Cadre {
         v.into_iter().find(|x| x.id == d.id).unwrap()
     }
 
-    async fn signer(&self, id: Uuid, d: &crate::voyages_prestataires_repo::DevisVue) -> Result<SortieLigne, EntDbError> {
+    pub(crate) async fn signer(&self, id: Uuid, d: &crate::voyages_prestataires_repo::DevisVue) -> Result<SortieLigne, EntDbError> {
         self.signer_avec(id, d, d.empreinte.clone(), Some(true), Role::Direction, self.dir).await
     }
 
@@ -143,7 +143,7 @@ impl Cadre {
     }
 
     /// Voyage jusqu'à l'étape « devis à signer » avec un devis choisi (1 500 €).
-    async fn voyage_a_signer(&self, titre: &str) -> (SortieLigne, PrestataireVue, crate::voyages_prestataires_repo::DevisVue) {
+    pub(crate) async fn voyage_a_signer(&self, titre: &str) -> (SortieLigne, PrestataireVue, crate::voyages_prestataires_repo::DevisVue) {
         let s = self.voyage_car(titre).await;
         let p = self.presta("Dupont").await;
         let d = self.devis_choisi(s.id, p.id, "1 500").await;

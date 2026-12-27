@@ -283,7 +283,7 @@ async fn heure_locale(conn: &mut PgConnection, etab: Uuid, instant: DateTime<Utc
 
 /// Le jour est-il un jour de cours de l'établissement ? (Calendrier du socle 5 ; sans année scolaire définie, tout
 /// jour est ouvert : le repli reste l'emploi du temps.)
-async fn jour_de_cours(conn: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<bool, EntDbError> {
+pub(crate) async fn jour_de_cours(conn: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<bool, EntDbError> {
     let annees: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_annee_scolaire WHERE etablissement_id = $1)")
         .bind(etab)
         .fetch_one(&mut *conn)

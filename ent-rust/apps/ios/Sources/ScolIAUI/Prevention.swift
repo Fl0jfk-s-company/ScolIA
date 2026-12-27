@@ -49,9 +49,9 @@ struct EcranMaPrevention: View {
 
     private func carte(_ c: CampagneFamille) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("\(c.prenom) : \(Prevention.libelleNature(c.nature))").font(.headline)
-            Text(Prevention.periode(c.passationDebut, c.passationFin)).font(.subheadline).foregroundStyle(.secondary)
-            Text(c.texte).font(.footnote)
+            Text("\(c.prenom) : \(Prevention.libelleNature(c.nature))").font(Academie.police(.headline))
+            Text(Prevention.periode(c.passationDebut, c.passationFin)).font(Academie.police(.subheadline)).foregroundStyle(.secondary)
+            Text(c.texte).font(Academie.police(.footnote))
             if c.opposee { Text("Une opposition à la participation est enregistrée.").foregroundStyle(.red) }
             if c.peutEcrire {
                 Button(c.opposee ? "Retirer mon opposition" : "M'opposer à la participation de mon enfant") {
@@ -88,8 +88,8 @@ struct EcranPassationsPrevention: View {
                         EcranSeancesPrevention(modele: modele, campagne: c)
                     } label: {
                         VStack(alignment: .leading) {
-                            Text(Prevention.libelleNature(c.nature)).font(.headline)
-                            Text(Prevention.periode(c.passationDebut, c.passationFin)).font(.footnote)
+                            Text(Prevention.libelleNature(c.nature)).font(Academie.police(.headline))
+                            Text(Prevention.periode(c.passationDebut, c.passationFin)).font(Academie.police(.footnote))
                         }
                     }
                 }
@@ -134,7 +134,7 @@ private struct LigneSeancePrevention: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("\(seance.classe) · \(Recus.date(seance.prevueLe)) · \(Prevention.libelleEtat(seance.etat))").font(.headline)
+            Text("\(seance.classe) · \(Recus.date(seance.prevueLe)) · \(Prevention.libelleEtat(seance.etat))").font(Academie.police(.headline))
             if !seance.opposes.isEmpty {
                 Text("Ne pas proposer le questionnaire à : \(seance.opposes.joined(separator: ", "))").foregroundStyle(.red)
             }

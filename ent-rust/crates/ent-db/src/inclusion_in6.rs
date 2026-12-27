@@ -84,6 +84,8 @@ pub struct PreparerDemande {
 #[derive(Debug, Clone, Serialize)]
 pub struct MesureVue {
     pub code: String,
+    /// Libellé du catalogue : ce que la famille lit avant de signer.
+    pub libelle: String,
     /// `None` tant que la décision n'est pas enregistrée.
     pub accordee: Option<bool>,
 }
@@ -187,7 +189,7 @@ async fn vue_de(conn: &mut PgConnection, etab: Uuid, l: LigneDemande, a_signer: 
         id: l.0, session_id: l.1, examen: l.2, libelle: l.3, date_limite: l.4, eleve_id: l.5, nom: l.6, prenom: l.7,
         procedure: l.8, statut: l.9.clone(), reconduite: l.10.is_some(), empreinte: l.11, signee_partie: l.12,
         depose_le: l.13, decision_le: l.14,
-        mesures: m.into_iter().map(|(code, accordee)| MesureVue { code, accordee }).collect(),
+        mesures: m.into_iter().map(|(code, accordee)| MesureVue { libelle: crate::accompagnement::amenagement_du_catalogue(&code).map_or_else(|| code.clone(), |a| a.libelle.to_string()), code, accordee }).collect(),
         a_signer: a_signer && l.9 == "preparee",
     })
 }

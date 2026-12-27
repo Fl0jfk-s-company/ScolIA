@@ -13,11 +13,14 @@
 //! Dates : le jour de l'établissement vient de la base (`ent_jour_etablissement`), jamais de l'horloge du serveur.
 
 use crate::internat_nuit::{conflit, db, refus};
+use crate::outbox::Publier;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::NaiveDate;
 use domain_eleve::{DomainError, StatutApprenant};
 use ent_auth::Action;
+use ent_events::{types, AggregateKind, MetierEventDraft};
+use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -173,6 +176,131 @@ async fn projeter(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<()
     Ok(())
 }
 
+/// Événement `eleve.statut_*` écrit dans la transaction du fait (identifiants et codes seulement).
+async fn annoncer(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    acteur: Uuid,
+    type_name: &str,
+    p: (Uuid, &str, NaiveDate, &str),
+) -> Result<(), EntDbError> {
+    conn.publier(MetierEventDraft {
+        etablissement_id: etab,
+        type_name: type_name.to_string(),
+        aggregate: AggregateKind::Eleve,
+        aggregate_id: eleve,
+        eleve_id: Some(eleve),
+        payload: serde_json::json!({"eleve_id": eleve, "statut_id": p.0, "statut": p.1, "du": p.2, "source": p.3}),
+        actor_user_id: Some(acteur.to_string()),
+    })
+    .await?;
+    Ok(())
+}
+
+/// Règle pure d'un changement ou d'une ouverture, partagée entre le geste unitaire et l'aperçu en masse.
+/// `Ok(true)` : une période existe (changement) ; `Ok(false)` : première période (ouverture).
+pub fn regle_de_pose(der: Option<&PeriodeStatut>, statut: &str, date_effet: NaiveDate) -> Result<bool, &'static str> {
+    let Some(d) = der else { return Ok(false) };
+    match d.au {
+        None if date_effet <= d.du => Err("la date d'effet doit suivre le début du statut en cours"),
+        None if d.statut == statut => Err("le statut est déjà celui en cours"),
+        Some(au) if date_effet < au => Err("la date d'effet précède la fin du dernier statut"),
+        _ => Ok(true),
+    }
+}
+
+/// Ouvre ou change (selon `der`) dans la transaction de l'appelant : fermeture, insertion, journal, projection, événement.
+async fn poser(
+    conn: &mut PgConnection,
+    acteur: Uuid,
+    cmd: &ChangementStatut,
+    der: Option<PeriodeStatut>,
+) -> Result<PeriodeStatut, EntDbError> {
+    let (etab, eleve) = (cmd.etablissement_id, cmd.eleve_id);
+    let change = regle_de_pose(der.as_ref(), cmd.statut.code(), cmd.date_effet).map_err(conflit)?;
+    let scol = scolarisation_couvrant(conn, etab, eleve, cmd.date_effet).await?;
+    if let Some(d) = der.as_ref().filter(|d| d.au.is_none()) {
+        sqlx::query("UPDATE ent_eleve_statut SET au = $3 WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(d.id)
+            .bind(cmd.date_effet)
+            .execute(&mut *conn)
+            .await
+            .map_err(db)?;
+        journaliser(conn, etab, eleve, d.id, Some(acteur), "ferme", Some(&d.statut), None, Some(cmd.date_effet), None).await?;
+    }
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_eleve_statut (id, etablissement_id, eleve_id, scolarisation_id, statut, du, source, source_ref, cree_par_user_id) \
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+    )
+    .bind(id)
+    .bind(etab)
+    .bind(eleve)
+    .bind(scol)
+    .bind(cmd.statut.code())
+    .bind(cmd.date_effet)
+    .bind(&cmd.source)
+    .bind(cmd.source_ref)
+    .bind(acteur)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    let (action, avant, evenement) = if change {
+        ("change", der.as_ref().map(|d| d.statut.as_str()), types::ELEVE_STATUT_CHANGE)
+    } else {
+        ("ouvert", None, types::ELEVE_STATUT_OUVERT)
+    };
+    journaliser(conn, etab, eleve, id, Some(acteur), action, avant, Some(cmd.statut.code()), Some(cmd.date_effet), cmd.motif.as_deref()).await?;
+    projeter(conn, etab, eleve).await?;
+    annoncer(conn, etab, eleve, acteur, evenement, (id, cmd.statut.code(), cmd.date_effet, &cmd.source)).await?;
+    let sql = format!("SELECT {COL_PERIODE} FROM ent_eleve_statut WHERE etablissement_id = $1 AND id = $2");
+    sqlx::query_as(&sql).bind(etab).bind(id).fetch_one(conn).await.map_err(db)
+}
+
+/// Un changement demandé pour plusieurs élèves à la fois (PBA-271) : élèves désignés et/ou membres d'un groupe à la date d'effet.
+#[derive(Debug, Clone)]
+pub struct DemandeMasse {
+    pub etablissement_id: Uuid,
+    pub eleve_ids: Vec<Uuid>,
+    pub groupe_id: Option<Uuid>,
+    pub statut: StatutApprenant,
+    pub date_effet: NaiveDate,
+    pub source: String,
+    pub motif: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LigneMasse {
+    pub eleve_id: Uuid,
+    pub libelle: String,
+    pub statut_avant: Option<String>,
+    /// `ouvrir`, `changer` ou `refus`.
+    pub action: &'static str,
+    pub refus: Option<&'static str>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApercuMasse {
+    pub lignes: Vec<LigneMasse>,
+    /// Élèves introuvables ou à confidentialité renforcée : jamais nommés, jamais modifiés.
+    pub ignores: usize,
+    pub empreinte: String,
+}
+
+/// Au plus 500 élèves par geste.
+pub const MASSE_MAX: usize = 500;
+
+pub fn empreinte_masse(d: &DemandeMasse, lignes: &[LigneMasse]) -> String {
+    let mut h = Sha256::new();
+    h.update(format!("{}|{}|{}|{}\n", d.statut.code(), d.date_effet, d.source, d.motif.as_deref().unwrap_or("")));
+    for l in lignes {
+        h.update(format!("{}|{}|{}\n", l.eleve_id, l.action, l.statut_avant.as_deref().unwrap_or("")));
+    }
+    h.finalize().iter().map(|o| format!("{o:02x}")).collect()
+}
+
 async fn derniere(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<Option<PeriodeStatut>, EntDbError> {
     let sql = format!(
         "SELECT {COL_PERIODE} FROM ent_eleve_statut WHERE etablissement_id = $1 AND eleve_id = $2 ORDER BY du DESC LIMIT 1 FOR UPDATE"
@@ -204,28 +332,7 @@ impl PgEnt {
         if derniere(&mut tx, etab, eleve).await?.is_some() {
             return Err(conflit("l'élève a déjà un statut daté : utiliser un changement de statut"));
         }
-        let scol = scolarisation_couvrant(&mut tx, etab, eleve, cmd.date_effet).await?;
-        let id = Uuid::new_v4();
-        sqlx::query(
-            "INSERT INTO ent_eleve_statut (id, etablissement_id, eleve_id, scolarisation_id, statut, du, source, source_ref, cree_par_user_id) \
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
-        )
-        .bind(id)
-        .bind(etab)
-        .bind(eleve)
-        .bind(scol)
-        .bind(cmd.statut.code())
-        .bind(cmd.date_effet)
-        .bind(&cmd.source)
-        .bind(cmd.source_ref)
-        .bind(acteur)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
-        journaliser(&mut tx, etab, eleve, id, Some(acteur), "ouvert", None, Some(cmd.statut.code()), Some(cmd.date_effet), cmd.motif.as_deref()).await?;
-        projeter(&mut tx, etab, eleve).await?;
-        let sql = format!("SELECT {COL_PERIODE} FROM ent_eleve_statut WHERE etablissement_id = $1 AND id = $2");
-        let p: PeriodeStatut = sqlx::query_as(&sql).bind(etab).bind(id).fetch_one(&mut *tx).await.map_err(db)?;
+        let p = poser(&mut tx, acteur, &cmd, None).await?;
         tx.commit().await.map_err(db)?;
         Ok(p)
     }
@@ -244,48 +351,7 @@ impl PgEnt {
         let (etab, eleve) = (cmd.etablissement_id, cmd.eleve_id);
         let mut tx = self.ouvrir_tx_eleve(etab, eleve).await?;
         let der = derniere(&mut tx, etab, eleve).await?.ok_or_else(|| conflit("aucun statut daté : ouvrir d'abord la période"))?;
-        if der.au.is_none() {
-            if cmd.date_effet <= der.du {
-                return Err(conflit("la date d'effet doit suivre le début du statut en cours"));
-            }
-            if der.statut == cmd.statut.code() {
-                return Err(conflit("le statut est déjà celui en cours"));
-            }
-        } else if cmd.date_effet < der.au.unwrap_or(cmd.date_effet) {
-            return Err(conflit("la date d'effet précède la fin du dernier statut"));
-        }
-        let scol = scolarisation_couvrant(&mut tx, etab, eleve, cmd.date_effet).await?;
-        if der.au.is_none() {
-            sqlx::query("UPDATE ent_eleve_statut SET au = $3 WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(der.id)
-                .bind(cmd.date_effet)
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?;
-            journaliser(&mut tx, etab, eleve, der.id, Some(acteur), "ferme", Some(&der.statut), None, Some(cmd.date_effet), None).await?;
-        }
-        let id = Uuid::new_v4();
-        sqlx::query(
-            "INSERT INTO ent_eleve_statut (id, etablissement_id, eleve_id, scolarisation_id, statut, du, source, source_ref, cree_par_user_id) \
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
-        )
-        .bind(id)
-        .bind(etab)
-        .bind(eleve)
-        .bind(scol)
-        .bind(cmd.statut.code())
-        .bind(cmd.date_effet)
-        .bind(&cmd.source)
-        .bind(cmd.source_ref)
-        .bind(acteur)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
-        journaliser(&mut tx, etab, eleve, id, Some(acteur), "change", Some(&der.statut), Some(cmd.statut.code()), Some(cmd.date_effet), cmd.motif.as_deref()).await?;
-        projeter(&mut tx, etab, eleve).await?;
-        let sql = format!("SELECT {COL_PERIODE} FROM ent_eleve_statut WHERE etablissement_id = $1 AND id = $2");
-        let p: PeriodeStatut = sqlx::query_as(&sql).bind(etab).bind(id).fetch_one(&mut *tx).await.map_err(db)?;
+        let p = poser(&mut tx, acteur, &cmd, Some(der)).await?;
         tx.commit().await.map_err(db)?;
         Ok(p)
     }
@@ -330,6 +396,7 @@ impl PgEnt {
         sqlx::query("SELECT set_config('ent.statut_annulation', 'off', true)").execute(&mut *tx).await.map_err(db)?;
         journaliser(&mut tx, etab, eleve, der.id, Some(acteur), "annule", Some(&der.statut), None, Some(der.du), motif.as_deref()).await?;
         projeter(&mut tx, etab, eleve).await?;
+        annoncer(&mut tx, etab, eleve, acteur, types::ELEVE_STATUT_ANNULE, (der.id, &der.statut, der.du, &der.source)).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -466,9 +533,224 @@ impl PgEnt {
         .map_err(db)?;
         journaliser(&mut tx, etab, eleve, id, Some(acteur), "reprise", Some(&colonne), Some(statut.code()), Some(debut), motif.as_deref()).await?;
         projeter(&mut tx, etab, eleve).await?;
+        annoncer(&mut tx, etab, eleve, acteur, types::ELEVE_STATUT_OUVERT, (id, statut.code(), debut, "reprise")).await?;
         let sql = format!("SELECT {COL_PERIODE} FROM ent_eleve_statut WHERE etablissement_id = $1 AND id = $2");
         let p: PeriodeStatut = sqlx::query_as(&sql).bind(etab).bind(id).fetch_one(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(p)
+    }
+
+    /// Groupes de l'année courante, pour désigner une cohorte (droit `eleves.scolarite.gerer`).
+    pub async fn statut_groupes(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<(Uuid, String)>, EntDbError> {
+        self.statut_exiger_gestion(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let v = sqlx::query_as::<_, (Uuid, String)>(
+            "SELECT g.id, g.libelle FROM ent_groupe g JOIN ent_annee_scolaire a ON a.id = g.annee_id AND a.etablissement_id = g.etablissement_id \
+             WHERE g.etablissement_id = $1 AND a.courante ORDER BY g.libelle LIMIT 500",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(v)
+    }
+
+    /// Élèves visés, triés (ordre de verrouillage stable), avec leur nom ; les élèves cachés ou inconnus sont comptés à part.
+    async fn masse_cibles(&self, acteur: Uuid, role: &str, d: &DemandeMasse) -> Result<(Vec<(Uuid, String)>, usize), EntDbError> {
+        let etab = d.etablissement_id;
+        let mut ids = d.eleve_ids.clone();
+        if let Some(g) = d.groupe_id {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let l: Vec<(Uuid,)> = sqlx::query_as(
+                "SELECT DISTINCT eleve_id FROM ent_affectation WHERE etablissement_id = $1 AND groupe_id = $2 \
+                 AND date_debut <= $3 AND (date_fin IS NULL OR date_fin >= $3)",
+            )
+            .bind(etab)
+            .bind(g)
+            .bind(d.date_effet)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            tx.commit().await.map_err(db)?;
+            ids.extend(l.into_iter().map(|(i,)| i));
+        }
+        ids.sort();
+        ids.dedup();
+        if ids.is_empty() {
+            return Err(refus("aucun élève désigné"));
+        }
+        if ids.len() > MASSE_MAX {
+            return Err(refus("500 élèves au plus par changement en masse"));
+        }
+        let (mut visibles, mut ignores) = (Vec::new(), 0);
+        for id in ids {
+            if self.eleve_cache_au_tiers(etab, acteur, role, id).await? {
+                ignores += 1;
+                continue;
+            }
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let n: Option<(String,)> = sqlx::query_as(
+                "SELECT btrim(nom || ' ' || COALESCE(prenom, '')) FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+            tx.commit().await.map_err(db)?;
+            match n {
+                Some((n,)) => visibles.push((id, n)),
+                None => ignores += 1,
+            }
+        }
+        Ok((visibles, ignores))
+    }
+
+    /// Plan du changement, élève par élève, verrous posés dans la transaction.
+    async fn masse_plan(
+        conn: &mut PgConnection,
+        d: &DemandeMasse,
+        cibles: &[(Uuid, String)],
+    ) -> Result<Vec<(LigneMasse, Option<PeriodeStatut>)>, EntDbError> {
+        let etab = d.etablissement_id;
+        let mut plan = Vec::with_capacity(cibles.len());
+        for (eleve, libelle) in cibles {
+            sqlx::query("SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+                .bind(etab)
+                .bind(eleve)
+                .execute(&mut *conn)
+                .await
+                .map_err(db)?;
+            let der = derniere(conn, etab, *eleve).await?;
+            let mut refus_ligne = None;
+            let action = match regle_de_pose(der.as_ref(), d.statut.code(), d.date_effet) {
+                Ok(true) => "changer",
+                Ok(false) => "ouvrir",
+                Err(m) => {
+                    refus_ligne = Some(m);
+                    "refus"
+                }
+            };
+            let scolarise: Option<(Uuid,)> = sqlx::query_as(
+                "SELECT id FROM ent_eleve_scolarisation WHERE etablissement_id = $1 AND eleve_id = $2 \
+                   AND date_entree <= $3 AND (date_sortie IS NULL OR date_sortie > $3) LIMIT 1",
+            )
+            .bind(etab)
+            .bind(eleve)
+            .bind(d.date_effet)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?;
+            let (action, refus_ligne) = if action != "refus" && scolarise.is_none() {
+                ("refus", Some("l'élève n'est pas scolarisé à cette date"))
+            } else {
+                (action, refus_ligne)
+            };
+            let ligne = LigneMasse {
+                eleve_id: *eleve,
+                libelle: libelle.clone(),
+                statut_avant: der.as_ref().map(|p| p.statut.clone()),
+                action,
+                refus: refus_ligne,
+            };
+            plan.push((ligne, der));
+        }
+        Ok(plan)
+    }
+
+    /// PBA-271, étape 1 : ce que ferait le changement. Rien n'est écrit.
+    pub async fn statut_masse_apercu(&self, acteur: Uuid, role: &str, d: &DemandeMasse) -> Result<ApercuMasse, EntDbError> {
+        self.statut_exiger_gestion(d.etablissement_id, acteur, role).await?;
+        controler_source(&d.source, None)?;
+        controler_motif(&d.motif)?;
+        let (cibles, ignores) = self.masse_cibles(acteur, role, d).await?;
+        let mut tx = TenantTx::begin(self.pool(), d.etablissement_id).await.map_err(db)?;
+        let lignes: Vec<LigneMasse> = Self::masse_plan(&mut tx, d, &cibles).await?.into_iter().map(|(l, _)| l).collect();
+        drop(tx);
+        let empreinte = empreinte_masse(d, &lignes);
+        Ok(ApercuMasse { lignes, ignores, empreinte })
+    }
+
+    /// PBA-271, étape 2 : applique exactement ce qui a été prévisualisé (même empreinte), en une seule transaction. Les lignes
+    /// refusées de l'aperçu ne sont pas modifiées. Retourne le nombre d'élèves modifiés.
+    pub async fn statut_masse_appliquer(
+        &self,
+        acteur: Uuid,
+        role: &str,
+        d: &DemandeMasse,
+        empreinte: &str,
+    ) -> Result<usize, EntDbError> {
+        self.statut_exiger_gestion(d.etablissement_id, acteur, role).await?;
+        controler_source(&d.source, None)?;
+        controler_motif(&d.motif)?;
+        let (cibles, _) = self.masse_cibles(acteur, role, d).await?;
+        let mut tx = TenantTx::begin(self.pool(), d.etablissement_id).await.map_err(db)?;
+        let plan = Self::masse_plan(&mut tx, d, &cibles).await?;
+        let lignes: Vec<LigneMasse> = plan.iter().map(|(l, _)| l.clone()).collect();
+        if empreinte_masse(d, &lignes) != empreinte {
+            return Err(conflit("la situation a changé depuis l'aperçu : le refaire avant de confirmer"));
+        }
+        let mut n = 0;
+        for (ligne, der) in plan {
+            if ligne.action == "refus" {
+                continue;
+            }
+            let cmd = ChangementStatut {
+                etablissement_id: d.etablissement_id,
+                eleve_id: ligne.eleve_id,
+                statut: d.statut,
+                date_effet: d.date_effet,
+                source: d.source.clone(),
+                source_ref: None,
+                motif: d.motif.clone(),
+            };
+            poser(&mut tx, acteur, &cmd, der).await?;
+            n += 1;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(n)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn j(m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, m, d).unwrap()
+    }
+
+    fn periode(statut: &str, du: NaiveDate, au: Option<NaiveDate>) -> PeriodeStatut {
+        PeriodeStatut { id: Uuid::from_u128(1), eleve_id: Uuid::from_u128(2), statut: statut.into(), du, au, source: "decision".into(), source_ref: None }
+    }
+
+    #[test]
+    fn regle_de_pose_ouvre_change_ou_refuse() {
+        assert_eq!(regle_de_pose(None, "apprenti", j(10, 1)), Ok(false));
+        let ouverte = periode("etudiant", j(9, 1), None);
+        assert_eq!(regle_de_pose(Some(&ouverte), "apprenti", j(10, 1)), Ok(true));
+        assert!(regle_de_pose(Some(&ouverte), "etudiant", j(10, 1)).is_err());
+        assert!(regle_de_pose(Some(&ouverte), "apprenti", j(9, 1)).is_err());
+        let close = periode("etudiant", j(9, 1), Some(j(12, 1)));
+        assert!(regle_de_pose(Some(&close), "apprenti", j(11, 1)).is_err());
+    }
+
+    #[test]
+    fn l_empreinte_change_avec_les_choix_et_avec_les_lignes() {
+        let mut d = DemandeMasse {
+            etablissement_id: Uuid::from_u128(9),
+            eleve_ids: vec![],
+            groupe_id: None,
+            statut: StatutApprenant::parse("apprenti").unwrap(),
+            date_effet: j(10, 1),
+            source: "decision".into(),
+            motif: None,
+        };
+        let l = LigneMasse { eleve_id: Uuid::from_u128(2), libelle: "A".into(), statut_avant: None, action: "ouvrir", refus: None };
+        let e = empreinte_masse(&d, std::slice::from_ref(&l));
+        assert_ne!(e, empreinte_masse(&d, &[]));
+        d.date_effet = j(10, 2);
+        assert_ne!(e, empreinte_masse(&d, &[l]));
     }
 }

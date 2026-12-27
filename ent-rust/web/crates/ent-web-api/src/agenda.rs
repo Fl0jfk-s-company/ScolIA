@@ -3,10 +3,12 @@
 
 use chrono::NaiveDate;
 use ent_types::agenda::{
-    AnnulationEvenement, AnnulationReservation, ApercuPublication, ChoixCreneau, CreneauSemaine,
-    DemandePublication, EvenementCree, EvenementDetail, MarquerRdv, ModifEvenement, MotifRdv,
-    NouvelEvenement, NouvelleReservation, PlanningSalle, ProposerCreneaux, RapportReservation,
-    RdvVue, RechercheSalle, ReponseCoupon, ReponseInvitation, ReservationVue, SalleDispo,
+    AjouterHoteCampagne, AnnulationEvenement, AnnulationReservation, ApercuPublication, AttenteVue,
+    CampagneOuverteVue, CampagneVue, ChoixCreneau, CreneauCampagneVue, CreneauSemaine,
+    DemandePublication, DemanderRdv, EvenementCree, EvenementDetail, GenererCreneaux, HoteRdvVue,
+    InscrireAttente, MarquerRdv, ModifEvenement, MotifRdv, NouvelEvenement, NouvelleCampagne,
+    NouvelleReservation, PlanningSalle, ProposerCreneaux, ProposerRdv, RapportReservation, RdvVue,
+    RechercheSalle, ReponseCoupon, ReponseInvitation, ReservationVue, ReserverCreneau, SalleDispo,
     VueAgenda,
 };
 use ent_types::agenda::{
@@ -294,6 +296,138 @@ impl ApiClient {
     /// `GET /agenda/rdv` : mes rendez-vous, selon ma place (hôte, participant, informé).
     pub async fn agenda_rdv_miens(&self) -> Result<Vec<RdvVue>, ApiError> {
         self.appel(Methode::Get, "/agenda/rdv", None).await
+    }
+
+    /// `GET /agenda/rdv/hotes?eleve_id=` : à qui la famille peut demander un rendez-vous pour cet enfant.
+    pub async fn agenda_rdv_hotes(&self, eleve: Uuid) -> Result<Vec<HoteRdvVue>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/agenda/rdv/hotes?eleve_id={eleve}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /agenda/rdv/demandes` : la famille demande un rendez-vous (AGD-151).
+    pub async fn agenda_rdv_demander(&self, d: &DemanderRdv) -> Result<RdvVue, ApiError> {
+        self.appel(Methode::Post, "/agenda/rdv/demandes", Some(corps(d)?))
+            .await
+    }
+
+    /// `POST /agenda/rdv` : le personnel propose des créneaux ou enregistre un rendez-vous convenu.
+    pub async fn agenda_rdv_proposer(&self, p: &ProposerRdv) -> Result<RdvVue, ApiError> {
+        self.appel(Methode::Post, "/agenda/rdv", Some(corps(p)?))
+            .await
+    }
+
+    /// `GET /agenda/campagnes` : les campagnes de l'organisateur.
+    pub async fn agenda_campagnes(&self) -> Result<Vec<CampagneVue>, ApiError> {
+        self.appel(Methode::Get, "/agenda/campagnes", None).await
+    }
+
+    pub async fn agenda_campagne_creer(
+        &self,
+        n: &NouvelleCampagne,
+    ) -> Result<CampagneVue, ApiError> {
+        self.appel(Methode::Post, "/agenda/campagnes", Some(corps(n)?))
+            .await
+    }
+
+    pub async fn agenda_campagne_hote(
+        &self,
+        id: Uuid,
+        h: &AjouterHoteCampagne,
+    ) -> Result<CampagneVue, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/campagnes/{id}/hotes"),
+            Some(corps(h)?),
+        )
+        .await
+    }
+
+    /// Rend le nombre de créneaux créés.
+    pub async fn agenda_campagne_generer(
+        &self,
+        id: Uuid,
+        g: &GenererCreneaux,
+    ) -> Result<i64, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/campagnes/{id}/generer"),
+            Some(corps(g)?),
+        )
+        .await
+    }
+
+    /// `action` : `ouvrir`, `suspendre` ou `fermer`.
+    pub async fn agenda_campagne_statut(
+        &self,
+        id: Uuid,
+        action: &str,
+    ) -> Result<CampagneVue, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/campagnes/{id}/statut/{action}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /agenda/campagnes-ouvertes?eleve_id=` : ce que la famille peut réserver.
+    pub async fn agenda_campagnes_ouvertes(
+        &self,
+        eleve: Uuid,
+    ) -> Result<Vec<CampagneOuverteVue>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/agenda/campagnes-ouvertes?eleve_id={eleve}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn agenda_campagne_creneaux(
+        &self,
+        id: Uuid,
+        eleve: Uuid,
+    ) -> Result<Vec<CreneauCampagneVue>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/agenda/campagnes/{id}/creneaux?eleve_id={eleve}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn agenda_campagne_reserver(
+        &self,
+        creneau: Uuid,
+        eleve: Uuid,
+    ) -> Result<RdvVue, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/campagne-creneaux/{creneau}/reserver"),
+            Some(corps(&ReserverCreneau { eleve_id: eleve })?),
+        )
+        .await
+    }
+
+    pub async fn agenda_attente_inscrire(
+        &self,
+        campagne: Uuid,
+        hote: Uuid,
+        eleve: Uuid,
+    ) -> Result<AttenteVue, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/campagnes/{campagne}/attente"),
+            Some(corps(&InscrireAttente {
+                hote_user_id: hote,
+                eleve_id: eleve,
+            })?),
+        )
+        .await
     }
 
     /// `POST /agenda/rdv/{id}/choisir`.

@@ -482,6 +482,18 @@ pub struct MonAccord {
     pub usages: Vec<MonUsage>,
     /// Qualité sous laquelle je décide pour ce sujet.
     pub qualite: String,
+    /// Niveau de preuve exigé (`S0`, `S1`, `S2`) : `S2` se signe (voir `accords_signature`).
+    pub preuve_min: String,
+    /// Traductions saisies par l'établissement pour la version en cours ; le français (`texte`) fait foi.
+    pub traductions: Vec<TraductionVue>,
+    /// Langue préférée du compte, quand une traduction existe dans cette langue.
+    pub langue_preferee: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TraductionVue {
+    pub langue: String,
+    pub texte: String,
 }
 
 #[derive(Debug, Clone, Serialize)]

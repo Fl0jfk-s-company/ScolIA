@@ -40,6 +40,14 @@ pub mod sorties;
 pub mod temps;
 pub mod vie;
 pub mod vigilances;
+// Lots I1, I6, I7a, I8, I9a, I12 : plan, encadrement, bilans, installation, nuits du mois, registre.
+pub mod bilans;
+pub mod encadrement;
+pub mod installation;
+pub mod modele_pilotage;
+pub mod nuits_mois;
+pub mod plan;
+pub mod registre;
 
 use chrono::NaiveDate;
 use ent_types::internat_nuit::{AppelDto, AppelLigneDto, AppelOuvertureDto, PointageSaisieDto};
@@ -102,6 +110,16 @@ pub fn PageInternat() -> impl IntoView {
                     <LienBouton href="/web/internat/temps".to_string() variante=Variante::Secondaire>"Études et activités"</LienBouton>
                     {move || moteur.get().a("internat.gerer").then(|| view! {
                         <LienBouton href="/web/internat/organisation".to_string() variante=Variante::Secondaire>"Organiser la nuit"</LienBouton>
+                    })}
+                    {move || moteur.get().a("internat.lire").then(|| view! {
+                        <LienBouton href="/web/internat/plan".to_string() variante=Variante::Secondaire>"Plan des lits et séjours"</LienBouton>
+                        <LienBouton href="/web/internat/encadrement".to_string() variante=Variante::Secondaire>"Encadrement de nuit"</LienBouton>
+                        <LienBouton href="/web/internat/registre".to_string() variante=Variante::Secondaire>"Registre et indicateurs"</LienBouton>
+                    })}
+                    {move || moteur.get().a("internat.gerer").then(|| view! {
+                        <LienBouton href="/web/internat/bilans".to_string() variante=Variante::Secondaire>"Bilans de la semaine"</LienBouton>
+                        <LienBouton href="/web/internat/installation".to_string() variante=Variante::Secondaire>"Campagne d'installation"</LienBouton>
+                        <LienBouton href="/web/internat/nuits-mois".to_string() variante=Variante::Secondaire>"Nuits du mois"</LienBouton>
                     })}
                 </nav>
                 {move || moteur.get().a("internat.appel").then(|| view! {

@@ -845,6 +845,8 @@ impl PgEnt {
         if existe.is_some() {
             return Err(EntDbError::Domain(DomainError::Conflit));
         }
+        crate::postbac_pba10::atelier_exiger_tx(&mut tx, etablissement_id, crate::postbac_pba10::CibleAtelier::Groupe(groupe_id), eleve_id, debut)
+            .await?;
         let r = sqlx::query_as::<_, Affectation>(
             "INSERT INTO ent_affectation (id, etablissement_id, annee_id, eleve_id, groupe_id, date_debut, source)
              VALUES ($1,$2,$3,$4,$5,$6,'saisie')

@@ -655,6 +655,8 @@ async fn responsable_ecarte_perd_le_rendez_vous_restreint() {
         .await
         .unwrap();
     let lu = ent.agenda_rdv_lire(&parent(&cast, lea), vue.id).await;
+    // La liste entière ne tombe pas : ce seul rendez-vous en sort.
+    let liste = ent.agenda_rdv_miens(&parent(&cast, lea)).await;
     let revus = ent.agenda_reviser_rdv_liens(Utc::now(), Some(etab)).await.unwrap();
     let statut = ent.agenda_rdv_lire(&psy_a, vue.id).await.unwrap().statut;
     sqlx::query("UPDATE ent_eleve_lien SET suspendu_le = NULL, suspendu_par = NULL, suspension_motif = NULL, suspension_reference = NULL WHERE etablissement_id = $1")
@@ -663,6 +665,7 @@ async fn responsable_ecarte_perd_le_rendez_vous_restreint() {
         .await
         .unwrap();
     nettoyer_rdv(&ent, etab).await;
+    assert!(liste.expect("liste lisible").iter().all(|r| r.id != vue.id));
     assert_eq!((est_404(&lu), revus, statut.as_str()), (true, 1, "a_revoir"));
 }
 

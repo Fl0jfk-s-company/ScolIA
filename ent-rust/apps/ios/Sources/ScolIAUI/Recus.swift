@@ -19,13 +19,13 @@ struct EcranRecus: View {
                 if liste.isEmpty { Text("Aucun reçu ni quittance pour le moment.") }
                 ForEach(Recus.ordonnes(liste)) { r in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(Recus.titre(r)).font(.headline)
-                        Text(Recus.sousTitre(r)).font(.subheadline).foregroundStyle(.secondary)
+                        Text(Recus.titre(r)).font(Academie.police(.headline))
+                        Text(Recus.sousTitre(r)).font(Academie.police(.subheadline)).foregroundStyle(.secondary)
                         ForEach(r.lignes) { l in
-                            Text(Recus.libelleLigne(l)).font(.footnote)
+                            Text(Recus.libelleLigne(l)).font(Academie.police(.footnote))
                         }
                         if let a = Recus.alerteConformite(r) {
-                            Text(a).font(.footnote).foregroundStyle(.red)
+                            Text(a).font(Academie.police(.footnote)).foregroundStyle(.red)
                         }
                     }
                     .accessibilityElement(children: .combine)

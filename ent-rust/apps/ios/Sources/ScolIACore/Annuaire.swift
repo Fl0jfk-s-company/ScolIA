@@ -95,15 +95,18 @@ public struct AgentResume: Codable, Identifiable, Equatable, Sendable {
     /// `prevu`, `actif`, `suspendu`, `parti`.
     public let etat: String
     public let email: String?
+    /// Compte rattaché : sert seulement à demander si la personne est là.
+    public let userId: String?
     public let identiteRestreinte: Bool
     public var id: String { agentId }
 
-    public init(agentId: String, nomAffiche: String, fonctionLibelle: String? = nil, etat: String = "actif", email: String? = nil, identiteRestreinte: Bool = false) {
+    public init(agentId: String, nomAffiche: String, fonctionLibelle: String? = nil, etat: String = "actif", email: String? = nil, userId: String? = nil, identiteRestreinte: Bool = false) {
         self.agentId = agentId
         self.nomAffiche = nomAffiche
         self.fonctionLibelle = fonctionLibelle
         self.etat = etat
         self.email = email
+        self.userId = userId
         self.identiteRestreinte = identiteRestreinte
     }
 
@@ -114,6 +117,7 @@ public struct AgentResume: Codable, Identifiable, Equatable, Sendable {
         fonctionLibelle = try c.decodeIfPresent(String.self, forKey: .fonctionLibelle)
         etat = try c.decodeIfPresent(String.self, forKey: .etat) ?? "actif"
         email = try c.decodeIfPresent(String.self, forKey: .email)
+        userId = try c.decodeIfPresent(String.self, forKey: .userId)
         identiteRestreinte = try c.decodeIfPresent(Bool.self, forKey: .identiteRestreinte) ?? false
     }
 }
@@ -202,4 +206,25 @@ public extension ApiClient {
 
     /// Mes services de l'année, mes heures attribuées et dues (portée « moi » : tout le personnel).
     func mesServices() async throws -> MesServices { try await get("/personnels/moi/services") }
+}
+
+/// `GET /edt/maintenant/professeurs/{id}`.
+public struct PresenceProfesseur: Codable, Equatable, Sendable {
+    public let present: Bool
+    public init(present: Bool) { self.present = present }
+}
+
+public extension Annuaire {
+    /// « Est-il là ? » se demande pour un collègue en poste qui a un compte, avec le droit `edt.maintenant_lire`.
+    static func presenceDemandable(_ a: AgentResume, espace: Espace) -> Bool { espace.presence && a.userId != nil && a.etat == "actif" }
+
+    /// Le serveur ne dit que « entre son premier et son dernier cours » : jamais où est la personne.
+    static func phrasePresence(_ p: PresenceProfesseur) -> String {
+        p.present ? "Présence prévue en ce moment, d'après l'emploi du temps." : "Pas de cours prévu en ce moment."
+    }
+}
+
+public extension ApiClient {
+    /// Présence prévue d'un collègue en ce moment (`edt.maintenant_lire` : direction, vie scolaire, accueil).
+    func presenceMaintenant(_ userId: String) async throws -> PresenceProfesseur { try await get("/edt/maintenant/professeurs/\(seg(userId))") }
 }

@@ -30,7 +30,7 @@
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use ent_auth::{
-    assert_password_policy, generate_reset_token, hash_password, hash_token, normalize_email,
+    assert_password_policy, assert_password_policy_pour, generate_reset_token, hash_password, hash_token, normalize_email,
     Action, Role,
 };
 use ent_events::{types, AggregateKind, MetierEventDraft};
@@ -956,6 +956,8 @@ impl PgEnt {
                 let adresse = normalize_email(&adresse).map_err(|_| {
                     ErreurAcceptation::MotDePasse("Adresse e-mail invalide.".into())
                 })?;
+                assert_password_policy_pour(mdp, &adresse)
+                    .map_err(|e| ErreurAcceptation::MotDePasse(e.to_string()))?;
                 let hash = hash_password(mdp).map_err(|_| ErreurAcceptation::Invalide)?;
                 let nom = corps
                     .nom_affiche

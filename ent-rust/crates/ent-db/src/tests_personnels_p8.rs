@@ -29,7 +29,7 @@ async fn compte(ent: &PgEnt, etab: Uuid, role: &str) -> Uuid {
     ent.register_user(&email, MDP, Some(&format!("Nom {role}")), etab, role).await.expect("compte").id
 }
 
-async fn agent_de(ent: &PgEnt, etab: Uuid, user: Uuid) -> Uuid {
+pub(super) async fn agent_de(ent: &PgEnt, etab: Uuid, user: Uuid) -> Uuid {
     sqlx::query_scalar(
         "SELECT a.id FROM ent_agent a JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
           WHERE a.etablissement_id = $1 AND p.user_id = $2",
@@ -41,38 +41,38 @@ async fn agent_de(ent: &PgEnt, etab: Uuid, user: Uuid) -> Uuid {
     .expect("agent du compte")
 }
 
-fn est_interdit(e: &EntDbError) -> bool {
+pub(super) fn est_interdit(e: &EntDbError) -> bool {
     matches!(e, EntDbError::Forbidden)
 }
-fn est_invalide(e: &EntDbError) -> bool {
+pub(super) fn est_invalide(e: &EntDbError) -> bool {
     matches!(e, EntDbError::Refus(RefusMetier::Invalide, _) | EntDbError::Domain(DomainError::ValeurInvalide))
 }
-fn est_conflit(e: &EntDbError) -> bool {
+pub(super) fn est_conflit(e: &EntDbError) -> bool {
     matches!(e, EntDbError::Refus(RefusMetier::Conflit, _))
 }
-fn est_introuvable(e: &EntDbError) -> bool {
+pub(super) fn est_introuvable(e: &EntDbError) -> bool {
     matches!(e, EntDbError::Domain(DomainError::NotFound))
 }
 
-struct Cadre {
-    ent: PgEnt,
-    etab: Uuid,
-    jour: NaiveDate,
-    dir: Uuid,
-    prof: Uuid,
+pub(super) struct Cadre {
+    pub(super) ent: PgEnt,
+    pub(super) etab: Uuid,
+    pub(super) jour: NaiveDate,
+    pub(super) dir: Uuid,
+    pub(super) prof: Uuid,
     /// Titulaire encore en poste à la rentrée.
-    a: Uuid,
+    pub(super) a: Uuid,
     /// Titulaire dont l'engagement se termine avant la rentrée.
-    b: Uuid,
-    annee: Uuid,
-    suivante: Uuid,
-    s_a: Uuid,
-    s_b: Uuid,
-    s_vacant: Uuid,
+    pub(super) b: Uuid,
+    pub(super) annee: Uuid,
+    pub(super) suivante: Uuid,
+    pub(super) s_a: Uuid,
+    pub(super) s_b: Uuid,
+    pub(super) s_vacant: Uuid,
 }
 
 impl Cadre {
-    async fn nouveau() -> Option<Cadre> {
+    pub(super) async fn nouveau() -> Option<Cadre> {
         let ent = connecter().await?;
         let etab = Uuid::new_v4();
         let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
@@ -147,7 +147,7 @@ impl Cadre {
         let (suivante, _) = ent.ref_preparer_annee_suivante(&acteur, annee.id, false).await.unwrap();
         Some(Cadre { ent, etab, jour, dir, prof, a, b, annee: annee.id, suivante: suivante.id, s_a: ids[0], s_b: ids[1], s_vacant: ids[2] })
     }
-    fn corps(&self) -> ReconduireRepartitionBody {
+    pub(super) fn corps(&self) -> ReconduireRepartitionBody {
         ReconduireRepartitionBody {
             source_annee_id: self.annee,
             cible_annee_id: self.suivante,

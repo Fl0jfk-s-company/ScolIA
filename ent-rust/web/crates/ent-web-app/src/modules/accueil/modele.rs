@@ -5,6 +5,8 @@
 use ent_web_api::types_portail::{Bandeau, GraviteBandeau, ModePortail, ProfilPortail, TonLigne};
 use ent_web_ui::{Largeur, Niveau};
 
+use crate::composants_metier::seances::Moment;
+
 /// Largeur Bento proposée par le serveur (4, 6, 8, 12) ; toute autre valeur donne 12 colonnes.
 pub fn largeur(colonnes: u8) -> Largeur {
     match colonnes {
@@ -40,6 +42,58 @@ pub fn sans_nombre(principal: &str) -> String {
 /// Le professeur garde la tuile « Faire l'appel » de la séance en cours.
 pub fn est_professeur(profil: ProfilPortail) -> bool {
     profil == ProfilPortail::Professeur
+}
+
+/// Avancement d'une séance du jour, pour la tuile « Appels du jour ».
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AvancementAppel {
+    Fait,
+    EnCours,
+    /// Séance finie dont l'appel manque.
+    AFaire,
+    AVenir,
+}
+
+impl AvancementAppel {
+    pub fn de(m: Moment, fait: bool) -> AvancementAppel {
+        match (fait, m) {
+            (true, _) => AvancementAppel::Fait,
+            (false, Moment::EnCours) => AvancementAppel::EnCours,
+            (false, Moment::Terminee) => AvancementAppel::AFaire,
+            (false, Moment::DansMinutes(_)) => AvancementAppel::AVenir,
+        }
+    }
+
+    pub fn classe(self) -> &'static str {
+        match self {
+            AvancementAppel::Fait => "fait",
+            AvancementAppel::EnCours => "en-cours",
+            AvancementAppel::AFaire => "a-faire",
+            AvancementAppel::AVenir => "a-venir",
+        }
+    }
+}
+
+/// Légende non vide de la tuile : « 2 faits », « 1 en cours »… (le sens ne dépend pas de la couleur).
+pub fn legende_appels(etats: &[AvancementAppel]) -> Vec<(&'static str, String)> {
+    use AvancementAppel::*;
+    [
+        (Fait, "fait", "faits"),
+        (EnCours, "en cours", "en cours"),
+        (AFaire, "à faire", "à faire"),
+        (AVenir, "à venir", "à venir"),
+    ]
+    .into_iter()
+    .filter_map(|(e, un, plusieurs)| {
+        let n = etats.iter().filter(|x| **x == e).count();
+        (n > 0).then(|| {
+            (
+                e.classe(),
+                format!("{n} {}", if n > 1 { plusieurs } else { un }),
+            )
+        })
+    })
+    .collect()
 }
 
 /// Début du titre d'un bandeau : la gravité est dite en toutes lettres, jamais portée par la seule couleur.
@@ -213,5 +267,21 @@ mod tests {
         assert_eq!(l.len(), 2, "{l:?}");
         assert!(l[0].1.ends_with("en cours"));
         assert!(!l[1].1.contains("en cours"));
+    }
+
+    #[test]
+    fn appels_du_jour_etats_et_legende() {
+        use AvancementAppel::*;
+        let etats = [
+            AvancementAppel::de(Moment::Terminee, true),
+            AvancementAppel::de(Moment::Terminee, true),
+            AvancementAppel::de(Moment::EnCours, false),
+            AvancementAppel::de(Moment::Terminee, false),
+            AvancementAppel::de(Moment::DansMinutes(5), false),
+        ];
+        assert_eq!(etats, [Fait, Fait, EnCours, AFaire, AVenir]);
+        let textes: Vec<String> = legende_appels(&etats).into_iter().map(|(_, t)| t).collect();
+        assert_eq!(textes, ["2 faits", "1 en cours", "1 à faire", "1 à venir"]);
+        assert!(legende_appels(&[]).is_empty());
     }
 }

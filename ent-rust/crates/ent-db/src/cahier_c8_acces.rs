@@ -930,73 +930,7 @@ impl PgEnt {
                 public: r.2,
             }
         };
-        #[allow(clippy::type_complexity)]
-        let entrees_l: Vec<(Uuid, NaiveDate, chrono::NaiveTime, chrono::NaiveTime, Option<String>, String, i32, String)> = sqlx::query_as(
-            "SELECT e.id, s.jour, s.heure_debut, s.heure_fin, e.titre, e.contenu, e.version, ent_cdt_nom_affichage(e.etablissement_id, e.auteur_user_id)
-               FROM ent_cdt_entree e JOIN ent_edt_seance s ON s.etablissement_id = e.etablissement_id AND s.id = e.seance_id
-              WHERE e.etablissement_id = $1 AND e.cours_id = $2 AND e.etat = 'publiee' AND s.jour BETWEEN $3 AND $4
-              ORDER BY s.jour, s.heure_debut, e.id",
-        )
-        .bind(etab)
-        .bind(cours_id)
-        .bind(du)
-        .bind(au)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
-        let mut entrees = Vec::new();
-        for (id, jour, hd, hf, titre, contenu, version, auteur) in entrees_l {
-            let notions: Vec<(String,)> =
-                sqlx::query_as("SELECT libelle FROM ent_cdt_entree_notion WHERE etablissement_id = $1 AND entree_id = $2 ORDER BY ordre")
-                    .bind(etab)
-                    .bind(id)
-                    .fetch_all(&mut *tx)
-                    .await
-                    .map_err(db)?;
-            entrees.push(EntreeInspectionDto {
-                jour,
-                heure_debut: hd,
-                heure_fin: hf,
-                titre,
-                contenu,
-                notions: notions.into_iter().map(|(n,)| n).collect(),
-                version,
-                auteur,
-            });
-        }
-        #[allow(clippy::type_complexity)]
-        let travaux_l: Vec<(NaiveDate, NaiveDate, String, String, String, Option<i16>, i32, String)> = sqlx::query_as(
-            "SELECT t.donne_le,
-                    (t.echeance_le AT TIME ZONE COALESCE((SELECT p.fuseau FROM ent_etablissement_parametre p WHERE p.etablissement_id = t.etablissement_id), 'Europe/Paris'))::date,
-                    t.titre, t.consigne, n.libelle, t.duree_estimee_min, t.version, ent_cdt_nom_affichage(t.etablissement_id, t.auteur_user_id)
-               FROM ent_cdt_travail t JOIN ent_cdt_nature n ON n.etablissement_id = t.etablissement_id AND n.id = t.nature_id
-              WHERE t.etablissement_id = $1 AND t.cours_id = $2 AND t.etat = 'publie' AND t.donne_le BETWEEN $3 AND $4
-              ORDER BY t.donne_le, t.titre, t.id",
-        )
-        .bind(etab)
-        .bind(cours_id)
-        .bind(du)
-        .bind(au)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
-        let travaux = travaux_l
-            .into_iter()
-            .map(
-                |(donne_le, echeance_jour, titre, consigne, nature, duree, version, auteur)| {
-                    TravailInspectionDto {
-                        donne_le,
-                        echeance_jour,
-                        titre,
-                        consigne,
-                        nature,
-                        duree_estimee_min: duree,
-                        version,
-                        auteur,
-                    }
-                },
-            )
-            .collect();
+        let (entrees, travaux) = lire_cours_inspection_tx(&mut tx, etab, cours_id, du, au).await?;
         publier_cdt(
             &mut tx,
             a,
@@ -1796,11 +1730,90 @@ async fn controle(
     })
 }
 
+/// Ce qu'un visiteur lit d'un cours sur une période : entrées et consignes **publiées**, sans élève, remise ni retour.
+/// À l'appelant d'avoir vérifié l'accès et écrit la trace.
+pub(crate) async fn lire_cours_inspection_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    cours_id: Uuid,
+    du: NaiveDate,
+    au: NaiveDate,
+) -> Result<(Vec<EntreeInspectionDto>, Vec<TravailInspectionDto>), EntDbError> {
+    #[allow(clippy::type_complexity)]
+    let entrees_l: Vec<(Uuid, NaiveDate, chrono::NaiveTime, chrono::NaiveTime, Option<String>, String, i32, String)> = sqlx::query_as(
+        "SELECT e.id, s.jour, s.heure_debut, s.heure_fin, e.titre, e.contenu, e.version, ent_cdt_nom_affichage(e.etablissement_id, e.auteur_user_id)
+           FROM ent_cdt_entree e JOIN ent_edt_seance s ON s.etablissement_id = e.etablissement_id AND s.id = e.seance_id
+          WHERE e.etablissement_id = $1 AND e.cours_id = $2 AND e.etat = 'publiee' AND s.jour BETWEEN $3 AND $4
+          ORDER BY s.jour, s.heure_debut, e.id",
+    )
+    .bind(etab)
+    .bind(cours_id)
+    .bind(du)
+    .bind(au)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let mut entrees = Vec::new();
+    for (id, jour, hd, hf, titre, contenu, version, auteur) in entrees_l {
+        let notions: Vec<(String,)> =
+            sqlx::query_as("SELECT libelle FROM ent_cdt_entree_notion WHERE etablissement_id = $1 AND entree_id = $2 ORDER BY ordre")
+                .bind(etab)
+                .bind(id)
+                .fetch_all(&mut *conn)
+                .await
+                .map_err(db)?;
+        entrees.push(EntreeInspectionDto {
+            jour,
+            heure_debut: hd,
+            heure_fin: hf,
+            titre,
+            contenu,
+            notions: notions.into_iter().map(|(n,)| n).collect(),
+            version,
+            auteur,
+        });
+    }
+    #[allow(clippy::type_complexity)]
+    let travaux_l: Vec<(NaiveDate, NaiveDate, String, String, String, Option<i16>, i32, String)> = sqlx::query_as(
+        "SELECT t.donne_le,
+                (t.echeance_le AT TIME ZONE COALESCE((SELECT p.fuseau FROM ent_etablissement_parametre p WHERE p.etablissement_id = t.etablissement_id), 'Europe/Paris'))::date,
+                t.titre, t.consigne, n.libelle, t.duree_estimee_min, t.version, ent_cdt_nom_affichage(t.etablissement_id, t.auteur_user_id)
+           FROM ent_cdt_travail t JOIN ent_cdt_nature n ON n.etablissement_id = t.etablissement_id AND n.id = t.nature_id
+          WHERE t.etablissement_id = $1 AND t.cours_id = $2 AND t.etat = 'publie' AND t.donne_le BETWEEN $3 AND $4
+          ORDER BY t.donne_le, t.titre, t.id",
+    )
+    .bind(etab)
+    .bind(cours_id)
+    .bind(du)
+    .bind(au)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let travaux = travaux_l
+        .into_iter()
+        .map(
+            |(donne_le, echeance_jour, titre, consigne, nature, duree, version, auteur)| {
+                TravailInspectionDto {
+                    donne_le,
+                    echeance_jour,
+                    titre,
+                    consigne,
+                    nature,
+                    duree_estimee_min: duree,
+                    version,
+                    auteur,
+                }
+            },
+        )
+        .collect();
+    Ok((entrees, travaux))
+}
+
 /// Le compte est-il un personnel de l'établissement ? `None` : aucune appartenance. Les casquettes comptent : une casquette
 /// `personnel` (profil de base, ouverte à la date du jour de l'établissement) fait de son titulaire un personnel même si son
 /// profil principal est « parent » ; une casquette `personnel` fermée ou suspendue l'en prive même si le profil principal
 /// est un rôle de personnel (l'agent est parti). Sans casquette `personnel`, le profil de l'appartenance fait foi.
-async fn compte_personnel(
+pub(crate) async fn compte_personnel(
     tx: &mut PgConnection,
     etab: Uuid,
     user: Uuid,

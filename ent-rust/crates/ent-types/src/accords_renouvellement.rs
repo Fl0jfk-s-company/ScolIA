@@ -91,6 +91,12 @@ pub struct SuiviCampagneDto {
     pub objets: Vec<SuiviObjetRenouvellement>,
     pub total_a_reprendre: i64,
     pub total_renouveles: i64,
+    /// Comptes qu'une relance préviendrait aujourd'hui.
+    #[serde(default)]
+    pub a_relancer: i64,
+    /// Jour de la dernière relance envoyée.
+    #[serde(default)]
+    pub derniere_relance: Option<chrono::NaiveDate>,
 }
 
 /// `GET /accords/revue`.

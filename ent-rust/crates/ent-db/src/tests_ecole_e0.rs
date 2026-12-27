@@ -81,6 +81,9 @@ pub(crate) fn saisie(site: Uuid, type_ecole: &str) -> EcoleProfilSaisi {
         jours: JoursMasque { lun: true, mar: true, mer: false, jeu: true, ven: true, sam: false, dim: false },
         seuil_signalement: None,
         mois_signalement: None,
+        heure_limite_matin: None,
+        heure_limite_apres_midi: None,
+        alerte_appel_retard: None,
     }
 }
 

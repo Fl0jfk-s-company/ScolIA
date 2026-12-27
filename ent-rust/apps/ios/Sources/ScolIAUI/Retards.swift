@@ -55,12 +55,12 @@ struct EcranRetards: View {
         Form {
             Section {
                 Text("Un élève arrive en retard : choisissez-le, indiquez l'heure d'arrivée et le motif. Le billet d'entrée est numéroté et l'appel corrigé.")
-                    .font(.subheadline)
+                    .font(Academie.police(.subheadline))
             }
             if let r = recu {
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(Retards.confirmation(r)).font(.headline)
+                        Text(Retards.confirmation(r)).font(Academie.police(.headline))
                         if (r.lignesCorrigees ?? 0) > 0 { Text("\(r.lignesCorrigees ?? 0) séance(s) corrigée(s) : absent devient en retard.") }
                     }
                     .accessibilityElement(children: .combine)
@@ -68,17 +68,17 @@ struct EcranRetards: View {
             }
             if let choisi = eleve {
                 Section("Le retard") {
-                    Text("Élève : \(FicheEleve.nomComplet(choisi))").font(.headline)
+                    Text("Élève : \(FicheEleve.nomComplet(choisi))").font(Academie.police(.headline))
                     TextField("Heure d'arrivée (ex. 08:20)", text: $heure)
                         .keyboardType(.numbersAndPunctuation)
-                    if tente, let e = erreurHeure { Text(e).font(.footnote).foregroundStyle(.red) }
+                    if tente, let e = erreurHeure { Text(e).font(Academie.police(.footnote)).foregroundStyle(.red) }
                     Picker("Motif", selection: $motif) {
                         ForEach(Retards.motifs, id: \.self) { Text(Retards.libelleMotif($0)).tag($0) }
                     }
                     TextField("Minutes de retard (facultatif)", text: $minutes)
                         .keyboardType(.numberPad)
-                    if let e = erreurMinutes { Text(e).font(.footnote).foregroundStyle(.red) }
-                    else { Text("À remplir seulement si l'élève n'avait aucun cours en cours.").font(.footnote) }
+                    if let e = erreurMinutes { Text(e).font(Academie.police(.footnote)).foregroundStyle(.red) }
+                    else { Text("À remplir seulement si l'élève n'avait aucun cours en cours.").font(Academie.police(.footnote)) }
                     if let e = erreur { MessageErreur(texte: e) }
                     Button("Enregistrer le billet d'entrée") {
                         tente = true

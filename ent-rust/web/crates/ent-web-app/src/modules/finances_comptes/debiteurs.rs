@@ -9,8 +9,8 @@ use std::collections::HashMap;
 use ent_web_api::finances_comptes_types::{CompteDto, PriseEnChargeDto, TacheDto};
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau,
-    OptionSegment, Segmente, Selection, Squelette, TonEtat, Variante,
+    AccesRefuse, Alerte, Badge, Bouton, Case, ChampTexte, Confirmation, EnTetePage, EtatVide,
+    Niveau, OptionSegment, Segmente, Selection, Squelette, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -18,8 +18,8 @@ use uuid::Uuid;
 
 use super::modele::{
     euros, libelle_categorie, libelle_nature_tache, libelle_statut_prise, libelle_statut_tache,
-    libelle_type_debiteur, phrase_alertes, valider_abandon, valider_organisme, valider_prise,
-    valider_reactivation, BrouillonPrise, CATEGORIES, TYPES_DEBITEUR,
+    libelle_type_debiteur, phrase_alertes, phrase_reprise, valider_abandon, valider_organisme,
+    valider_prise, valider_reactivation, BrouillonPrise, CATEGORIES, TYPES_DEBITEUR,
 };
 use crate::composants_metier::recherche_eleve::RechercheEleve;
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
@@ -96,9 +96,26 @@ fn Comptes(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
         .iter()
         .map(|(c, l)| ((*c).to_string(), (*l).to_string()))
         .collect();
+    let confirmer_reprise = RwSignal::new(false);
     view! {
         <section class="fgc-section" aria-labelledby="fgx-comptes">
             <h2 id="fgx-comptes" class="vs-section-titre">"Comptes débiteurs"</h2>
+            <Show when=move || moteur.get().a_etablissement("facturation.reprise")>
+                <div class="fgc-actions">
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| confirmer_reprise.set(true))>
+                        "Reprendre les comptes existants"
+                    </Bouton>
+                    <Confirmation ouvert=confirmer_reprise id="fgx-reprise" titre="Reprendre les comptes existants ?"
+                        message="Des comptes payeurs seront créés pour les foyers déjà connus et leurs factures y seront rattachées." libelle_confirmer="Reprendre"
+                        on_confirmer=Callback::new(move |_| {
+                            ecriture.lancer(async move {
+                                let r = session::client().finances_reprendre_comptes().await?;
+                                Ok(phrase_reprise(&r))
+                            });
+                        })/>
+                    <span class="texte-attenue">"Crée les comptes payeurs des foyers déjà connus, sans doublon ; les cas douteux sont marqués « à vérifier »."</span>
+                </div>
+            </Show>
             <div class="fgc-filtres">
                 <Selection id="fgx-type" libelle="Type de compte" valeur=type_debiteur options=options/>
                 <Case id="fgx-averifier" libelle="À vérifier seulement" coche=a_verifier/>

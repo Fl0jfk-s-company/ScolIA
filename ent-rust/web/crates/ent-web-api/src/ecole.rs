@@ -4,16 +4,51 @@ use chrono::NaiveDate;
 use uuid::Uuid;
 
 use crate::{
-    ApiClient, ApiError, AppelEcoleApi, ClasseNiveauApi, EcoleProfilApi, EcoleProfilSaisiApi,
-    EntreeCahierJournalSaisieApi, ExportOndeApi, LigneAppelEcoleSaisieApi, ListeCommuneApi,
-    LivretFamilleApi, LivretPeriodeApi, MembreEquipeClasseApi, MembreEquipeSaisiApi, Methode,
-    PageCahierJournalApi, PositionLivretApi,
+    ApiClient, ApiError, AppelEcoleApi, ClasseNiveauApi, ConventionCommuneApi, EcoleProfilApi,
+    EcoleProfilSaisiApi, EntreeCahierJournalSaisieApi, ExportOndeApi, LigneAppelEcoleSaisieApi,
+    ListeCommuneApi, LivretFamilleApi, LivretPeriodeApi, MembreEquipeClasseApi,
+    MembreEquipeSaisiApi, Methode, PageCahierJournalApi, PositionLivretApi, TableauEcolesApi,
+    PREFIXE_RELAIS,
 };
 
 impl ApiClient {
     /// `GET /ecoles` : profils des écoles de l'établissement.
     pub async fn ecoles(&self) -> Result<Vec<EcoleProfilApi>, ApiError> {
         self.appel(Methode::Get, "/ecoles", None).await
+    }
+
+    /// `GET /ecoles/tableau` : appels du jour et élèves au seuil.
+    pub async fn tableau_ecoles(&self, jour: NaiveDate) -> Result<TableauEcolesApi, ApiError> {
+        self.appel(Methode::Get, &format!("/ecoles/tableau?jour={jour}"), None)
+            .await
+    }
+
+    /// `GET /ecoles/commune/{site}/convention` : `None` tant qu'aucune n'est posée.
+    pub async fn convention_commune_ecole(
+        &self,
+        site: Uuid,
+    ) -> Result<Option<ConventionCommuneApi>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/ecoles/commune/{site}/convention"),
+            None,
+        )
+        .await
+    }
+
+    /// `PUT /ecoles/commune/{site}/convention`.
+    pub async fn poser_convention_commune_ecole(
+        &self,
+        convention: &ConventionCommuneApi,
+    ) -> Result<ConventionCommuneApi, ApiError> {
+        let corps = serde_json::to_value(convention)
+            .map_err(|_| ApiError::Invalide("convention".into()))?;
+        self.appel(
+            Methode::Put,
+            &format!("/ecoles/commune/{}/convention", convention.site_id),
+            Some(corps),
+        )
+        .await
     }
 
     /// `POST /ecoles/appels` : ouvre (ou retrouve) l'appel d'une classe pour une demi-journée.
@@ -302,4 +337,14 @@ impl ApiClient {
         )
         .await
     }
+}
+
+/// Lien du livret (périodes visées) d'un enfant, servi en PDF à sa famille.
+pub fn lien_livret_famille_pdf(eleve: Uuid) -> String {
+    format!("{PREFIXE_RELAIS}/ecoles/famille/livret/{eleve}/pdf")
+}
+
+/// Lien d'une période visée en PDF, pour l'équipe de l'école.
+pub fn lien_livret_ecole_pdf(annee: Uuid, eleve: Uuid, periode: &str) -> String {
+    format!("{PREFIXE_RELAIS}/ecoles/livret/{annee}/{eleve}/{periode}/pdf")
 }

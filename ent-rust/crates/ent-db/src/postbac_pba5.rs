@@ -9,10 +9,11 @@
 //!   après une nouvelle vérification de chaque ligne, puis **figée** (base) ; la transmission se constate ensuite ;
 //! * dispenses : direction. Lecture de la liste : journalisée.
 //!
-//! Hors lot : seuil d'assiduité (S-5100) et alerte « boursier passé en apprentissage » (PBA-159, après PBA1 et PBA6), réponse de
-//! l'étudiant en libre-service (PBA-154), événements, écrans. Le jour est celui de l'établissement (base).
+//! Seuil d'assiduité, alerte, information préalable, libre-service et désignations : `postbac_pba5_suite`. Le jour est celui
+//! de l'établissement (base).
 
 use crate::internat_nuit::{conflit, db, refus};
+use crate::postbac_pba5_suite::{lire_reglage, prevenir};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::NaiveDate;
@@ -24,8 +25,6 @@ use uuid::Uuid;
 pub const NATURES_LIGNE: [&str; 5] = ["defaut_assiduite", "abandon", "reorientation", "alternance", "absence_examen"];
 pub const SOURCES_BOURSE: [&str; 3] = ["etudiant", "crous", "secretariat"];
 pub const MOTIFS_DISPENSE: [&str; 4] = ["stage_etranger", "situation_particuliere", "amenagement_decide", "autre"];
-/// Délai de réponse par défaut (S-5101 : 8 jours) et bornes admises.
-pub const DELAI_JUSTIFICATIF_DEFAUT: i64 = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct LigneCrous {
@@ -62,6 +61,12 @@ pub struct LigneCrousLue {
     pub nature: String,
     pub date_fait: NaiveDate,
     pub demande_id: Option<Uuid>,
+    /// Information préalable de l'étudiant (R-PBA42).
+    pub informe_le: Option<NaiveDate>,
+    pub repondre_avant: Option<NaiveDate>,
+    /// Le délai laissé à l'étudiant est écoulé : la signature est possible pour cette ligne.
+    pub delai_ecoule: bool,
+    pub observation: Option<String>,
 }
 
 /// Demande de justificatif suivie : toutes celles en cours, et les conclues des boursiers de l'année.
@@ -73,16 +78,18 @@ pub struct DemandeSuivie {
     pub prenom: String,
     pub echeance: NaiveDate,
     pub repondue: bool,
+    /// Réponse écrite de l'étudiant (libre-service).
+    pub reponse_texte: Option<String>,
     /// Échéance dépassée au jour de l'établissement.
     pub echue: bool,
     pub issue: Option<String>,
 }
 
-fn introuvable() -> EntDbError {
+pub(crate) fn introuvable() -> EntDbError {
     EntDbError::Domain(DomainError::NotFound)
 }
 
-async fn jour(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, EntDbError> {
+pub(crate) async fn jour(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, EntDbError> {
     let (j,): (NaiveDate,) = sqlx::query_as("SELECT ent_jour_etablissement($1)").bind(etab).fetch_one(conn).await.map_err(db)?;
     Ok(j)
 }
@@ -160,7 +167,7 @@ async fn controler_ligne(
 }
 
 impl PgEnt {
-    async fn crous_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, signer: bool) -> Result<(), EntDbError> {
+    pub(crate) async fn crous_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, signer: bool) -> Result<(), EntDbError> {
         let a = if signer { Action::PostbacCrousSigner } else { Action::PostbacCrous };
         if self.a_action_etablissement(etab, acteur, role, a).await? {
             Ok(())
@@ -287,7 +294,8 @@ impl PgEnt {
         Ok(id)
     }
 
-    /// PBA-153 : demande un justificatif d'assiduité à un étudiant boursier (délai en jours, 1 à 60 ; 8 par défaut).
+    /// PBA-153 : demande un justificatif d'assiduité à un étudiant boursier (délai en jours, 1 à 60 ; par défaut celui du
+    /// réglage de l'établissement, 8 jours). L'étudiant est prévenu.
     pub async fn postbac_justificatif_demander(
         &self,
         etab: Uuid,
@@ -298,11 +306,14 @@ impl PgEnt {
         delai_jours: Option<i64>,
     ) -> Result<DemandeJustificatif, EntDbError> {
         self.crous_exiger(etab, acteur, role, false).await?;
-        let delai = delai_jours.unwrap_or(DELAI_JUSTIFICATIF_DEFAUT);
-        if !(1..=60).contains(&delai) {
+        if delai_jours.is_some_and(|d| !(1..=60).contains(&d)) {
             return Err(refus("délai de réponse : de 1 à 60 jours"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let delai = match delai_jours {
+            Some(d) => d,
+            None => i64::from(lire_reglage(&mut tx, etab).await?.delai_justificatif_jours),
+        };
         let b: Option<(Uuid,)> = sqlx::query_as(
             "SELECT id FROM ent_postbac_boursier WHERE etablissement_id = $1 AND eleve_id = $2 AND annee_id = $3 AND retire_le IS NULL",
         )
@@ -340,6 +351,16 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
+        prevenir(
+            &mut tx,
+            etab,
+            eleve,
+            id,
+            j,
+            "Bourse : justificatif demandé",
+            "Un justificatif d'assiduité vous est demandé. Ouvrez « Mon assiduité de boursier » pour répondre avant la date indiquée.",
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(DemandeJustificatif { id, eleve_id: eleve, echeance, issue: None })
     }
@@ -356,8 +377,9 @@ impl PgEnt {
         self.crous_exiger(etab, acteur, role, false).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
-            "UPDATE ent_postbac_justificatif_demande SET repondu_le = now(), objet_id = $3 \
-              WHERE etablissement_id = $1 AND id = $2 AND issue IS NULL AND repondu_le IS NULL",
+            "UPDATE ent_postbac_justificatif_demande SET repondu_le = COALESCE(repondu_le, now()), objet_id = $3 \
+              WHERE etablissement_id = $1 AND id = $2 AND issue IS NULL \
+                AND (repondu_le IS NULL OR (objet_id IS NULL AND $3::uuid IS NOT NULL))",
         )
         .bind(etab)
         .bind(demande)
@@ -561,6 +583,25 @@ impl PgEnt {
         let j = jour(&mut tx, etab).await?;
         for l in &lignes {
             controler_ligne(&mut tx, etab, annee, l, j).await?;
+            // R-PBA42 : informé avant la signature, et son délai écoulé.
+            let info: Option<(bool,)> = sqlx::query_as(
+                "SELECT delai_jours = 0 OR repondre_avant < $6 FROM ent_postbac_info_crous \
+                  WHERE etablissement_id = $1 AND liste_id = $2 AND eleve_id = $3 AND nature = $4 AND date_fait = $5",
+            )
+            .bind(etab)
+            .bind(liste)
+            .bind(l.eleve_id)
+            .bind(&l.nature)
+            .bind(l.date_fait)
+            .bind(j)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+            match info {
+                None => return Err(conflit("un étudiant n'a pas été informé de sa présence sur la liste (R-PBA42)")),
+                Some((false,)) => return Err(conflit("le délai de réponse d'un étudiant informé n'est pas écoulé")),
+                Some((true,)) => {}
+            }
         }
         sqlx::query("UPDATE ent_postbac_liste_crous SET signe_le = now(), signe_par_user_id = $3 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -627,7 +668,7 @@ impl PgEnt {
         let mut conn = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let j = jour(&mut conn, etab).await?;
         let demandes: Vec<DemandeSuivie> = sqlx::query_as(
-            "SELECT d.id, d.eleve_id, e.nom, e.prenom, d.echeance, d.repondu_le IS NOT NULL AS repondue, d.echeance < $3 AS echue, d.issue \
+            "SELECT d.id, d.eleve_id, e.nom, e.prenom, d.echeance, d.repondu_le IS NOT NULL AS repondue, d.reponse_texte, d.echeance < $3 AS echue, d.issue \
                FROM ent_postbac_justificatif_demande d \
                JOIN ent_eleve e ON e.etablissement_id = d.etablissement_id AND e.id = d.eleve_id \
               WHERE d.etablissement_id = $1 AND (d.issue IS NULL OR EXISTS (SELECT 1 FROM ent_postbac_boursier b \
@@ -665,13 +706,19 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let l = l.ok_or_else(introuvable)?;
+        let j = jour(&mut conn, etab).await?;
         let lignes: Vec<LigneCrousLue> = sqlx::query_as(
-            "SELECT l.id, l.eleve_id, e.nom, e.prenom, l.nature, l.date_fait, l.demande_id FROM ent_postbac_liste_crous_ligne l \
+            "SELECT l.id, l.eleve_id, e.nom, e.prenom, l.nature, l.date_fait, l.demande_id, i.informe_le, i.repondre_avant, \
+                    COALESCE(i.delai_jours = 0 OR i.repondre_avant < $3, false) AS delai_ecoule, i.observation \
+               FROM ent_postbac_liste_crous_ligne l \
                JOIN ent_eleve e ON e.etablissement_id = l.etablissement_id AND e.id = l.eleve_id \
+          LEFT JOIN ent_postbac_info_crous i ON i.etablissement_id = l.etablissement_id AND i.liste_id = l.liste_id \
+                AND i.eleve_id = l.eleve_id AND i.nature = l.nature AND i.date_fait = l.date_fait \
               WHERE l.etablissement_id = $1 AND l.liste_id = $2 ORDER BY e.nom, e.prenom, l.date_fait, l.id",
         )
         .bind(etab)
         .bind(liste)
+        .bind(j)
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;

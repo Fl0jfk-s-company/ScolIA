@@ -181,7 +181,7 @@ struct EcranMotsASigner: View {
                 if mots.isEmpty { Text("Rien à signer.") }
                 ForEach(mots) { m in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("\(MessagerieGestes.libelleType(m.typeMot)) · \(dateFr(m.creeLe))").font(.caption)
+                        Text("\(MessagerieGestes.libelleType(m.typeMot)) · \(dateFr(m.creeLe))").font(Academie.police(.caption))
                         Text(m.corps)
                         Button("Signer") { aSigner = m; confirmer = true }.buttonStyle(.borderedProminent)
                     }

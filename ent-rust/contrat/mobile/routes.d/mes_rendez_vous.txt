@@ -1,0 +1,16 @@
+# Agenda, « Mes rendez-vous » (socle 19, AG4) : lire, choisir, refuser, annuler, empêchement, marquer, proposer des
+# créneaux ; la famille choisit une personne et demande un rendez-vous. Proposer un nouveau rendez-vous : web.
+GET /agenda/rdv
+GET /agenda/rdv/hotes
+POST /agenda/rdv/demandes
+POST /agenda/rdv/{id}/choisir
+POST /agenda/rdv/{id}/refuser
+POST /agenda/rdv/{id}/annuler
+POST /agenda/rdv/{id}/empechement
+POST /agenda/rdv/{id}/marquer
+POST /agenda/rdv/{id}/creneaux
+# Campagnes de rendez-vous (AG5), famille : campagnes ouvertes, créneaux, réservation, liste d'attente.
+GET /agenda/campagnes-ouvertes
+GET /agenda/campagnes/{id}/creneaux
+POST /agenda/campagne-creneaux/{id}/reserver
+POST /agenda/campagnes/{id}/attente

@@ -102,6 +102,8 @@ pub fn libelle_conflit(c: &ConflitDemandeApi) -> String {
         "public_occupe" => "la classe ou le groupe a déjà un cours à ce moment",
         "lieu_ferme" | "lieu_indisponible" => "la salle est fermée ou indisponible",
         "capacite" => "la salle est trop petite",
+        "seance_passee" => "la séance est déjà passée",
+        "creneau_deja_ce_jour" => "ce cours a déjà une séance ce jour-là",
         _ => "un contrôle de l'emploi du temps n'est pas satisfait",
     };
     let gravite = if c.dur { "Bloquant" } else { "À vérifier" };

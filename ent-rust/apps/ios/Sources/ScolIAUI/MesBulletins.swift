@@ -19,7 +19,7 @@ struct EcranMesBulletins: View {
                 Section { Text("Votre dossier RH n'est pas encore ouvert. Voyez le secrétariat.") }
             } else if let bulletins {
                 Section("Mes bulletins") {
-                    if bulletins.isEmpty { Text(PaieBulletins.aucunBulletin).font(.footnote) }
+                    if bulletins.isEmpty { Text(PaieBulletins.aucunBulletin).font(Academie.police(.footnote)) }
                     ForEach(bulletins) { r in
                         NavigationLink {
                             EcranMonBulletin(modele: modele, id: r.id)
@@ -27,7 +27,7 @@ struct EcranMesBulletins: View {
                             Ligne(titre: PaieBulletins.titreListe(r), detail: PaieBulletins.detailListe(r))
                         }
                     }
-                    Text(PaieBulletins.confidentiel).font(.footnote)
+                    Text(PaieBulletins.confidentiel).font(Academie.police(.footnote))
                 }
             } else {
                 ProgressView().accessibilityLabel("Chargement")
@@ -71,7 +71,7 @@ struct EcranMonBulletin: View {
                 Section { MessageErreur(texte: e) }
             } else if let b = bulletin {
                 Section {
-                    Text("N° \(b.resume.numero)").font(.footnote)
+                    Text("N° \(b.resume.numero)").font(Academie.police(.footnote))
                     if let pdf {
                         ShareLink(item: pdf) { Label("Ouvrir ou enregistrer le PDF", systemImage: "doc.richtext") }
                     } else {

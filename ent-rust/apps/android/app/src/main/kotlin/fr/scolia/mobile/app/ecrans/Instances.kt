@@ -19,10 +19,29 @@ import fr.scolia.mobile.core.InstanceMobile
 import fr.scolia.mobile.core.Instances
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.MandatMobile
+import fr.scolia.mobile.core.mesSeances
+import fr.scolia.mobile.core.mesElections
+import fr.scolia.mobile.core.MonElectionMobile
+import fr.scolia.mobile.core.MaSeanceMobile
 import fr.scolia.mobile.core.anneeCouranteInstances
 import fr.scolia.mobile.core.compositionInstance
 import fr.scolia.mobile.core.instancesDeLAnnee
 import fr.scolia.mobile.core.mesMandatsInstances
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
+import fr.scolia.mobile.core.AnnuaireElusMobile
+import fr.scolia.mobile.core.MesAccordsMobile
+import fr.scolia.mobile.core.MesProjetsMobile
+import fr.scolia.mobile.core.annuaireElus
+import fr.scolia.mobile.core.mesAccordsAssociations
+import fr.scolia.mobile.core.mesProjetsEleves
+import fr.scolia.mobile.core.poserAccordAssociation
 import java.time.LocalDate
 
 // Instances et vie démocratique (socle 46), lecture seule : mes mandats, instances de l'année et état de leur composition. Aucune
@@ -43,6 +62,7 @@ fun EcranInstances(modele: AppModele) {
     val client = modele.client!!
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Instances")
+        MesElectionsEtSeances(modele)
         Text("Mes mandats", style = MaterialTheme.typography.titleSmall)
         Chargeur("instances-mes-mandats", modele::sessionPerdue, { directe(sansOracle<List<MandatMobile>>(emptyList()) { client.mesMandatsInstances() }) }) { liste, _ ->
             if (liste.isEmpty()) Text("Vous ne siégez dans aucune instance en ce moment.")
@@ -78,5 +98,75 @@ private fun UneInstance(modele: AppModele, i: InstanceMobile) {
         )
     }) { c, _ ->
         Ligne(i.libelle, "depuis le ${dateFr(i.du)}", droite = c?.let { Instances.libelleComposition(it) })
+    }
+}
+
+@Composable
+fun EcranMesInstances(modele: AppModele) {
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Titre("Mes instances")
+        MesElectionsEtSeances(modele)
+        ElusAccordsEtProjets(modele)
+    }
+}
+
+@Composable
+private fun ElusAccordsEtProjets(modele: AppModele) {
+    val client = modele.client!!
+    val portee = rememberCoroutineScope()
+    var version by remember { mutableIntStateOf(0) }
+    var message by remember { mutableStateOf<String?>(null) }
+    Text("Mes projets (CVL, CVC)", style = MaterialTheme.typography.titleSmall)
+    Chargeur("instances-mes-projets", modele::sessionPerdue, { directe(sansOracle(MesProjetsMobile()) { client.mesProjetsEleves() }) }) { r, _ ->
+        if (r.projets.isEmpty()) Text("Aucun projet. Un élu au CVL ou au CVC dépose un projet depuis le web.")
+        r.projets.forEach { p -> Ligne(p.titre, p.reponse?.let { "Réponse : $it" } ?: p.instanceLibelle) }
+    }
+    Text("Mes accords", style = MaterialTheme.typography.titleSmall)
+    message?.let { Text(it) }
+    Chargeur("instances-mes-accords-$version", modele::sessionPerdue, { directe(sansOracle(MesAccordsMobile(false)) { client.mesAccordsAssociations() }) }) { r, _ ->
+        if (!r.concerne) Text("Les accords concernent les responsables d'élèves.")
+        if (r.accords.isNotEmpty()) Text("Avec votre accord, votre nom, votre adresse postale et votre courriel figurent sur la liste remise à l'association. Vous pouvez le retirer à tout moment ; une liste déjà remise n'est pas reprise.")
+        r.accords.forEach { x ->
+            Ligne(x.nom, if (x.accorde) "Accord donné" else "Pas d'accord")
+            TextButton(onClick = {
+                portee.launch {
+                    message = try {
+                        client.poserAccordAssociation(x.associationId, !x.accorde)
+                        version++
+                        null
+                    } catch (e: ErreurApi) {
+                        "Enregistrement impossible."
+                    }
+                }
+            }) { Text(if (x.accorde) "Retirer mon accord" else "Donner mon accord") }
+        }
+    }
+    Text("Annuaire des élus", style = MaterialTheme.typography.titleSmall)
+    Chargeur("instances-annuaire", modele::sessionPerdue, { directe(sansOracle(AnnuaireElusMobile()) { client.annuaireElus() }) }) { r, _ ->
+        if (r.elus.isEmpty()) Text("Aucun élu en cours de mandat.")
+        r.elus.forEach { e -> Ligne(e.nom, listOfNotNull(e.instanceLibelle, e.collegeLibelle, e.classe).joinToString(", ")) }
+        r.associations.forEach { x -> Ligne(x.nom, x.contactPublic ?: "Association de parents") }
+    }
+}
+
+@Composable
+private fun MesElectionsEtSeances(modele: AppModele) {
+    val client = modele.client!!
+    Text("Mes élections", style = MaterialTheme.typography.titleSmall)
+    Chargeur("instances-mes-elections", modele::sessionPerdue, { directe(sansOracle<List<MonElectionMobile>>(emptyList()) { client.mesElections() }) }) { liste, _ ->
+        if (liste.isEmpty()) Text("Vous n'êtes électeur d'aucune élection en cours.")
+        liste.forEach { m ->
+            Ligne(m.election.libelle, "Scrutin du ${dateFr(m.election.dateScrutin)}", droite = Instances.libelleEtatElection(m.election.etat))
+            m.listes.forEach { l -> Text("${l.libelle} : ${l.candidats.joinToString { it.nom }}") }
+            if (m.elus.isNotEmpty()) Text("Élus : ${m.elus.joinToString { it.nom }}")
+        }
+    }
+    Text("Mes séances", style = MaterialTheme.typography.titleSmall)
+    Chargeur("instances-mes-seances", modele::sessionPerdue, { directe(sansOracle<List<MaSeanceMobile>>(emptyList()) { client.mesSeances() }) }) { liste, _ ->
+        if (liste.isEmpty()) Text("Aucune convocation en cours.")
+        liste.forEach { d ->
+            Ligne("${d.seance.instanceLibelle} n° ${d.seance.numero}", "${dateFr(d.seance.dateSeance)} à ${d.seance.heure}")
+            d.points.forEach { Text(Instances.libellePoint(it)) }
+        }
     }
 }

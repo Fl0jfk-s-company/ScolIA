@@ -1,7 +1,7 @@
 //! Registre des mouvements et fermetures de l'infirmerie (socle 34, lot S2a, écrans SW2) : `/web/sante/registre`.
 //! Registre : qui, quand, d'où, comment c'est fini, corrections visibles ; jamais de motif ni de soin. Fermetures :
 //! déclarer (motif, fin prévue) et rouvrir. Droits, cercle de soins et N-0 : décidés par le serveur ; les données de
-//! santé ne sont affichées qu'à l'écran. L'export CSV d'inspection reste une route serveur (pas encore d'écran).
+//! santé ne sont affichées qu'à l'écran. Export CSV d'inspection et correction d'un mouvement (motif, visible).
 
 pub mod modele;
 
@@ -18,10 +18,12 @@ use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::telechargement::enregistrer_telechargement;
 use crate::noyau::temps::aujourdhui;
 use modele::{
     date_heure, debut_par_defaut, detail_ligne, fin_prevue, libelle_motif, motif_choisi,
-    options_motifs, periode_fermeture, peut_rouvrir, ton_ligne, valider_periode,
+    options_corrections, options_motifs, periode_fermeture, peut_rouvrir, ton_ligne,
+    valider_correction, valider_periode,
 };
 
 #[component]
@@ -56,7 +58,7 @@ fn Registre() -> impl IntoView {
     view! {
         <RetourEcriture ecriture=ecriture/>
         {move || moteur.get().peut_fermer_infirmerie().then(|| view! { <Fermetures ecriture=ecriture version=version/> })}
-        {move || moteur.get().peut_lire_registre_sante().then(|| view! { <Mouvements version=version/> })}
+        {move || moteur.get().peut_lire_registre_sante().then(|| view! { <Mouvements ecriture=ecriture version=version/> })}
     }
 }
 
@@ -169,7 +171,7 @@ fn Declaration(ecriture: Ecriture) -> impl IntoView {
 // ── Registre ───────────────────────────────────────────────────────────────────────────────────
 
 #[component]
-fn Mouvements(version: RwSignal<u32>) -> impl IntoView {
+fn Mouvements(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
     let du = RwSignal::new(String::new());
     let au = RwSignal::new(String::new());
     let periode = RwSignal::new(None::<(chrono::NaiveDate, chrono::NaiveDate)>);
@@ -206,6 +208,17 @@ fn Mouvements(version: RwSignal<u32>) -> impl IntoView {
             Err(m) => erreur.set(Some(m)),
         }
     };
+    let exporter = move |_: ()| {
+        let Some((d, a)) = periode.get_untracked() else {
+            return;
+        };
+        ecriture.lancer(async move {
+            let octets = session::client().sante_registre_export(d, a).await?;
+            enregistrer_telechargement("registre-infirmerie.csv", "text/csv", &octets)
+                .map_err(ent_web_api::ApiError::Invalide)?;
+            Ok("Registre exporté.".to_string())
+        });
+    };
     view! {
         <section class="srg-section" aria-labelledby="srg-registre">
             <h2 id="srg-registre" class="vs-section-titre">"Registre des mouvements"</h2>
@@ -219,14 +232,20 @@ fn Mouvements(version: RwSignal<u32>) -> impl IntoView {
                 None | Some(Ok(None)) => view! { <Squelette lignes=4 libelle="Chargement du registre…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| registre.refetch())/> }.into_any(),
                 Some(Ok(Some(l))) if l.is_empty() => view! { <EtatVide titre="Aucun mouvement" message="Aucun mouvement sur cette période."/> }.into_any(),
-                Some(Ok(Some(l))) => view! { <ListeRegistre lignes=l/> }.into_any(),
+                Some(Ok(Some(l))) => view! {
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(exporter)>"Exporter la période (CSV)"</Bouton>
+                    <ListeRegistre lignes=l ecriture=ecriture/>
+                }.into_any(),
             }}
         </section>
     }
 }
 
 #[component]
-fn ListeRegistre(lignes: Vec<LigneRegistre>) -> impl IntoView {
+fn ListeRegistre(lignes: Vec<LigneRegistre>, ecriture: Ecriture) -> impl IntoView {
+    let corrige = use_droits_moteur()
+        .get_untracked()
+        .peut_saisir_registre_sante();
     view! {
         <ul class="srg-liste">
             {lignes.into_iter().map(|l| {
@@ -244,9 +263,50 @@ fn ListeRegistre(lignes: Vec<LigneRegistre>) -> impl IntoView {
                             {(l.corrections > 0).then(|| view! { <Badge libelle=format!("{} correction(s)", l.corrections) ton=TonEtat::Neutre/> })}
                         </div>
                         <p class="texte-attenue">{detail_ligne(&l)}</p>
+                        {(corrige && !l.annule).then(|| view! { <Correction id=l.id ecriture=ecriture/> })}
                     </li>
                 }
             }).collect_view()}
         </ul>
+    }
+}
+
+/// Correction d'une heure ou annulation : le serveur garde la trace et refuse hors fenêtre.
+#[component]
+fn Correction(id: uuid::Uuid, ecriture: Ecriture) -> impl IntoView {
+    let ouvert = RwSignal::new(false);
+    let champ = RwSignal::new(String::new());
+    let heure = RwSignal::new(String::new());
+    let motif = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let envoyer = Callback::new(move |_| {
+        match valider_correction(
+            &champ.get_untracked(),
+            &heure.get_untracked(),
+            &motif.get_untracked(),
+        ) {
+            Err(m) => erreur.set(Some(m.to_string())),
+            Ok((c, v, m)) => {
+                erreur.set(None);
+                ecriture.lancer(async move {
+                    session::client()
+                        .sante_corriger_mouvement(id, &c, v, &m)
+                        .await?;
+                    Ok("Correction enregistrée.".to_string())
+                });
+            }
+        }
+    });
+    view! {
+        <Bouton variante=Variante::Discret on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>"Corriger"</Bouton>
+        {move || ouvert.get().then(|| view! {
+            <div class="srg-formulaire">
+                <Selection id=format!("srg-champ-{id}") libelle="Ce qui est corrigé" valeur=champ options=options_corrections()/>
+                <ChampTexte id=format!("srg-heure-{id}") libelle="Heure exacte (rien pour une annulation)" valeur=heure genre="datetime-local"/>
+                <ChampTexte id=format!("srg-motif-{id}") libelle="Motif (10 caractères au moins)" valeur=motif/>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=envoyer>"Enregistrer la correction"</Bouton>
+                {move || erreur.get().map(|m| view! { <p class="srg-erreur" role="alert">{m}</p> })}
+            </div>
+        })}
     }
 }

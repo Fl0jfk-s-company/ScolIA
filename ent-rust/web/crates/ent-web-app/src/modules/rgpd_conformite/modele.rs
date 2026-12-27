@@ -1,10 +1,13 @@
 //! Logique d'écran de la conformité, sans Leptos ni réseau : libellés, contrôles de saisie et ce qui part au serveur.
 
 use ent_web_api::rgpd_conformite_types::{
-    AjusterDureeBody, FicheBody, PolitiqueConservationDto, QuestionDto, RegistreDto,
-    RegleConservationDto, ReponseBody, ValeurReponseDto,
+    AjusterDureeBody, ChangementRegistreDto, DureeAVenirDto, DureeFicheDto, DureeLueBody,
+    FicheBody, PolitiqueConservationDto, QuestionDto, RegistreDto, RegleConservationDto,
+    ReponseBody, ValeurReponseDto,
 };
 use ent_web_ui::TonEtat;
+
+use crate::noyau::temps::date_heure_paris;
 
 pub const BASES: &[(&str, &str)] = &[
     ("mission_interet_public", "Mission d'intérêt public"),
@@ -122,6 +125,8 @@ pub fn corps_fiche(s: &SaisieFiche, base_proposee: &str) -> Result<FicheBody, &'
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Avancement {
     pub proposees: usize,
+    /// Traitements hors ScolIA dont la base légale reste à choisir : ScolIA n'a pas de texte à proposer.
+    pub locaux_a_completer: usize,
     pub a_valider: usize,
     pub a_revoir: usize,
     pub validees: usize,
@@ -133,13 +138,18 @@ pub fn avancement(r: &RegistreDto) -> Avancement {
         .fiches
         .iter()
         .filter(|f| f.actif)
-        .map(|f| f.etat.as_str())
-        .chain(r.traitements_hors_scolia.iter().map(|t| t.etat.as_str()));
-    for e in etats {
+        .map(|f| (f.etat.as_str(), false))
+        .chain(
+            r.traitements_hors_scolia
+                .iter()
+                .map(|t| (t.etat.as_str(), true)),
+        );
+    for (e, local) in etats {
         match e {
             "valide" => a.validees += 1,
             "complete" => a.a_valider += 1,
             "a_revoir" => a.a_revoir += 1,
+            _ if local => a.locaux_a_completer += 1,
             _ => a.proposees += 1,
         }
     }
@@ -148,7 +158,7 @@ pub fn avancement(r: &RegistreDto) -> Avancement {
 
 impl Avancement {
     pub fn validable(&self) -> bool {
-        self.proposees == 0 && self.a_revoir == 0 && self.a_valider > 0
+        self.proposees + self.locaux_a_completer + self.a_revoir == 0 && self.a_valider > 0
     }
 
     /// Ce qu'il reste à faire, en une phrase.
@@ -162,6 +172,11 @@ impl Avancement {
             format!(
                 "{} fiche(s) sont préremplies. Modifiez celles qui le demandent, puis gardez les autres telles quelles.",
                 self.proposees
+            )
+        } else if self.locaux_a_completer > 0 {
+            format!(
+                "{} traitement(s) hors ScolIA à compléter : ouvrez-les et choisissez leur base légale.",
+                self.locaux_a_completer
             )
         } else if self.a_valider > 0 {
             "Toutes les fiches sont complètes : le registre peut être validé.".into()
@@ -221,12 +236,114 @@ pub fn validable(r: &RegleConservationDto) -> bool {
     r.proposition_en_cours || (r.version > 0 && r.etat != "validee")
 }
 
-pub fn codes_a_valider(p: &PolitiqueConservationDto) -> Vec<String> {
+/// Ce que la personne valide : la catégorie et la version qu'elle a sous les yeux. Le serveur refuse si elle a changé.
+pub fn duree_lue(r: &RegleConservationDto) -> DureeLueBody {
+    DureeLueBody {
+        code: r.categorie.clone(),
+        version: r.proposition.as_ref().map_or(r.version, |p| p.version),
+    }
+}
+
+pub fn durees_a_valider(p: &PolitiqueConservationDto) -> Vec<DureeLueBody> {
     p.regles
         .iter()
         .filter(|r| validable(r))
-        .map(|r| r.categorie.clone())
+        .map(duree_lue)
         .collect()
+}
+
+/// « 1 an, puis 10 ans en archive » ; sans archive, la durée seule.
+pub fn resume_duree(utilite: Option<i32>, archive: Option<i32>, archivable: bool) -> String {
+    if archivable {
+        format!(
+            "{}, puis {} en archive",
+            duree_en_clair(utilite),
+            duree_en_clair(archive)
+        )
+    } else {
+        duree_en_clair(utilite)
+    }
+}
+
+/// Une durée sur une fiche du registre ; celle que le délégué n'a pas validée le dit.
+pub fn phrase_duree_fiche(d: &DureeFicheDto) -> String {
+    let archive = d.intermediaire_mois.is_some_and(|m| m > 0);
+    let reste = if d.etat == "validee" {
+        ""
+    } else {
+        " (pas encore validée)"
+    };
+    format!(
+        "{} : {}{reste}",
+        d.libelle,
+        resume_duree(d.utilite_mois, d.intermediaire_mois, archive)
+    )
+}
+
+/// Une archive est-elle possible ? Non quand son maximum est nul (traces d'accès).
+pub fn archivable(r: &RegleConservationDto) -> bool {
+    r.bornes.intermediaire_max != Some(0)
+}
+
+pub fn phrase_a_venir(a: &DureeAVenirDto) -> String {
+    let quand = a.le.map_or("bientôt".to_string(), |d| {
+        format!("le {}", date_heure_paris(d))
+    });
+    format!(
+        "Durée raccourcie à {} : elle s'appliquera {quand}. D'ici là, rien de plus n'est effacé.",
+        duree_en_clair(Some(a.utilite_mois))
+    )
+}
+
+/// Un changement du registre, en une phrase.
+pub fn phrase_changement(c: &ChangementRegistreDto) -> String {
+    let clair = |v: &str| match c.champ.as_deref() {
+        Some("base_legale") => libelle(BASES, v).to_string(),
+        Some("responsable") => libelle(RESPONSABLES, v).to_string(),
+        Some("statut") => libelle(STATUTS, v).to_string(),
+        _ => v.to_string(),
+    };
+    let champ = match c.champ.as_deref() {
+        Some("finalite") => "à quoi il sert",
+        Some("base_legale") => "base légale",
+        Some("base_legale_motif") => "explication de la base légale",
+        Some("responsable") => "responsable",
+        Some("responsable_libelle") => "nom du responsable",
+        _ => "",
+    };
+    let (avant, apres) = (
+        c.ancienne.as_deref().map(clair),
+        c.nouvelle.as_deref().map(clair),
+    );
+    let vide = || "rien".to_string();
+    match c.evenement.as_str() {
+        "proposition_retenue" => format!("{} : texte proposé gardé", c.objet),
+        "traitement_ajoute" => format!("Traitement ajouté : {}", c.objet),
+        "traitement_retire" => format!("Traitement retiré : {}", c.objet),
+        "destinataire_ajoute" => format!(
+            "{} : destinataire ajouté, {}",
+            c.objet,
+            apres.unwrap_or_else(vide)
+        ),
+        "destinataire_retire" => format!(
+            "{} : destinataire retiré, {}",
+            c.objet,
+            avant.unwrap_or_else(vide)
+        ),
+        "soustraitant_ajoute" => format!("Sous-traitant ajouté : {}", c.objet),
+        "soustraitant_retire" => format!("Sous-traitant retiré : {}", c.objet),
+        "statut_modifie" => format!(
+            "Statut de l'établissement : « {} » remplacé par « {} »",
+            avant.unwrap_or_else(vide),
+            apres.unwrap_or_else(vide)
+        ),
+        _ => format!(
+            "{}, {champ} : « {} » remplacé par « {} »",
+            c.objet,
+            avant.unwrap_or_else(vide),
+            apres.unwrap_or_else(vide)
+        ),
+    }
 }
 
 /// Lit une durée en mois ; vide : on ne change rien.
@@ -452,7 +569,12 @@ mod tests {
             ..Default::default()
         });
         let a = avancement(&r);
-        assert_eq!((a.proposees, a.validable()), (1, false));
+        assert_eq!(
+            (a.proposees, a.locaux_a_completer, a.validable()),
+            (0, 1, false),
+            "sa base légale se choisit : rien à garder d'un geste"
+        );
+        assert!(a.phrase().contains("hors ScolIA"));
         r.fiches.push(f("a_revoir", true));
         assert!(avancement(&r).phrase().contains("à revoir"));
     }
@@ -463,7 +585,7 @@ mod tests {
             version: 1,
             etat: "a_valider".into(),
             bornes: BornesDto {
-                utilite_min: Some(6),
+                utilite_min: Some(12),
                 utilite_max: Some(36),
                 ..Default::default()
             },
@@ -474,7 +596,9 @@ mod tests {
     #[test]
     fn une_duree_reste_dans_les_bornes_et_porte_un_motif() {
         let r = regle();
-        assert!(corps_duree(&r, "5", "", "essai").unwrap_err().contains("6"));
+        assert!(corps_duree(&r, "6", "", "essai")
+            .unwrap_err()
+            .contains("12"));
         assert!(corps_duree(&r, "37", "", "essai")
             .unwrap_err()
             .contains("36"));
@@ -496,12 +620,42 @@ mod tests {
         let mut changee = validee.clone();
         changee.categorie = "fin.piece".into();
         changee.proposition_en_cours = true;
-        changee.proposition = Some(PropositionDureeDto::default());
+        changee.proposition = Some(PropositionDureeDto {
+            version: 4,
+            ..Default::default()
+        });
         let p = PolitiqueConservationDto {
             regles: vec![jamais_reprise, validee, changee, regle()],
             ..Default::default()
         };
-        assert_eq!(codes_a_valider(&p), ["fin.piece", "acc.trace"]);
+        let lues = durees_a_valider(&p);
+        assert_eq!(
+            lues.iter()
+                .map(|d| (d.code.as_str(), d.version))
+                .collect::<Vec<_>>(),
+            [("fin.piece", 4), ("acc.trace", 1)],
+            "la version de la proposition lue, sinon celle de la règle"
+        );
+    }
+
+    #[test]
+    fn une_duree_sans_archive_et_un_changement_se_lisent_en_clair() {
+        let mut r = regle();
+        assert!(archivable(&r));
+        r.bornes.intermediaire_max = Some(0);
+        assert_eq!(resume_duree(Some(12), None, archivable(&r)), "1 an");
+        let c = ChangementRegistreDto {
+            evenement: "fiche_modifiee".into(),
+            objet: "Documents".into(),
+            champ: Some("base_legale".into()),
+            ancienne: Some("mission_interet_public".into()),
+            nouvelle: Some("contrat".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            phrase_changement(&c),
+            "Documents, base légale : « Mission d'intérêt public » remplacé par « Contrat »"
+        );
     }
 
     #[test]

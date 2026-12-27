@@ -1,0 +1,18 @@
+{
+  "corps": {
+    "casquettes": [
+      {
+        "active": true,
+        "code": "principale",
+        "libelle": "Espace professeur"
+      },
+      {
+        "active": false,
+        "code": "parent",
+        "libelle": "Espace parent"
+      }
+    ]
+  },
+  "route": "GET /auth/casquettes",
+  "statut": 200
+}

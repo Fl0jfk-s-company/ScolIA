@@ -158,6 +158,7 @@ fn Fiche(p: PrestataireDto, ecriture: Ecriture) -> impl IntoView {
                 libelle_accessible=format!("Modifier la fiche de {nom}")
                 on_click=Callback::new(move |_| modifier.update(|o| *o = !*o))>"Modifier la fiche"</Bouton>
             {move || modifier.get().then(|| view! { <Formulaire existant=Some(existant.get_value()) ecriture=ecriture/> })}
+            <super::tiers_prestataire::FournisseurComptabilite pid=id nom=nom.clone()/>
         </li>
     }
 }

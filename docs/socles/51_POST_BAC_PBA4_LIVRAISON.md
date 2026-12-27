@@ -17,3 +17,12 @@
 
 ## Hors du lot (à faire)
 Transmission de la liste à l'université (PBA-133, échange du socle 9), attestation descriptive (PBA-142, socle 7), résultat de concours déclaré (PBA-143), lien de la note de colle avec une évaluation du socle 21 (R-PBA29 : la note a pour l'instant son propre historique), colleur vacataire sans compte actif (PBA-268, planning imprimable), routes HTTP, écrans web et mobile (colles du jour), événements du §23. Compte RLS : +10 (registre des données).
+
+## Suite (26 décembre 2026) : PBA-133, 142, 143, 268 et colloscope web de l'étudiant
+**Migrations 7760 à 7762.** Implémenté, tests écrits, **non compilé** au moment de la rédaction.
+* PBA-133 : liste CPGE (aperçu, CSV, constat humain de transmission avec empreinte, trace en ajout seul). L'ENT n'envoie rien ; l'échange du socle 9 reste à faire.
+* PBA-142 : attestation descriptive en PDF, contenu figé, versions ; coordination et étudiant concerné. Sans signature électronique (socle 7).
+* PBA-143 : résultats de concours déclarés par l'étudiant ou la coordination, versions.
+* PBA-268 : plannings PDF (par colloscope et colleur, y compris un vacataire sans compte ; colleur ; étudiant).
+* Web : `/web/postbac/mon-colloscope` et sections de coordination sur `/web/postbac`. Mobile : inchangé (le colloscope y existe déjà).
+* Reste : R-PBA29 (note de colle liée au socle 21).

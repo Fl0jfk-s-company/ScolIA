@@ -12,6 +12,8 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use crate::composants_metier::confirmation_detaillee::ConfirmationDetaillee;
+
 use super::dispositifs_modele::{libelle_bilan_objectif, libelle_nature_dispositif};
 use super::mes_amenagements_modele::{
     avis_proposes, lecteur, libelle_avis, peut_donner_avis, phrase_avis, Lecteur,
@@ -293,6 +295,12 @@ fn MonSuivi(eleve: Uuid) -> impl IntoView {
     }
 }
 
+#[derive(Clone)]
+enum Reponse {
+    Signature(Uuid, String),
+    Transmission(Uuid, &'static str, String),
+}
+
 /// Ce que la famille (ou l'élève) doit signer ou accepter : aménagements d'examen et transmission à un autre
 /// établissement. Rien n'est affiché quand il n'y a rien.
 #[component]
@@ -304,7 +312,31 @@ fn MesReponses(eleve: Uuid) -> impl IntoView {
         Ok::<_, ent_web_api::ApiError>((examens, liaisons))
     });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    // Signer et répondre engagent la famille : toujours une confirmation qui redit les mesures.
+    let confirmer = RwSignal::new(false);
+    let message = RwSignal::new(String::new());
+    let choix = RwSignal::new(None::<Reponse>);
+    let valider = move |(): ()| match choix.get_untracked() {
+        Some(Reponse::Signature(id, e)) => ecriture.lancer(async move {
+            session::client().inclusion_demande_signer(id, &e).await?;
+            Ok("Demande signée.".to_string())
+        }),
+        Some(Reponse::Transmission(id, sens, e)) => ecriture.lancer(async move {
+            session::client()
+                .inclusion_liaison_repondre(id, sens, &e)
+                .await?;
+            Ok("Réponse enregistrée.".to_string())
+        }),
+        None => {}
+    };
+    let demander = move |texte: String, r: Reponse| {
+        message.set(texte);
+        choix.set(Some(r));
+        confirmer.set(true);
+    };
     view! {
+        <ConfirmationDetaillee ouvert=confirmer id="inc-mes-reponse" titre="Confirmez votre réponse"
+            message=message on_confirmer=Callback::new(valider)/>
         <RetourEcriture ecriture=ecriture/>
         {move || match liste.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
@@ -315,19 +347,16 @@ fn MesReponses(eleve: Uuid) -> impl IntoView {
                     <ul class="jvs-liste">
                         {examens.into_iter().map(|d| {
                             let (id, empreinte) = (d.id, d.empreinte.clone());
+                            let mesures = d.mesures.iter().map(|m| m.libelle.clone()).collect::<Vec<_>>().join(" ; ");
+                            let texte = format!("Vous signez la demande pour « {} » avec les aménagements suivants : {mesures}.", d.libelle);
                             view! {
                                 <li class="jvs-ligne">
                                     <p>{format!("{} (dépôt avant le {}) : {}", d.libelle, date_longue(d.date_limite),
-                                        d.mesures.iter().map(|m| m.code.replace('_', " ")).collect::<Vec<_>>().join(", "))}</p>
+                                        mesures)}</p>
                                     <p class="texte-attenue">{libelle_statut_demande(&d.statut)}</p>
                                     {d.a_signer.then(|| view! {
-                                        <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                                            let e = empreinte.clone();
-                                            ecriture.lancer(async move {
-                                                session::client().inclusion_demande_signer(id, &e).await?;
-                                                Ok("Demande signée.".to_string())
-                                            });
-                                        })>"Signer la demande"</Bouton>
+                                        <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours
+                                            on_click=Callback::new(move |_| demander(texte.clone(), Reponse::Signature(id, empreinte.clone())))>"Signer la demande"</Bouton>
                                     })}
                                 </li>
                             }
@@ -340,22 +369,20 @@ fn MesReponses(eleve: Uuid) -> impl IntoView {
                         {liaisons.into_iter().map(|l| {
                             let id = l.id;
                             let (a, b) = (l.empreinte.clone(), l.empreinte.clone());
-                            let repondre = move |sens: &'static str, e: String| {
-                                ecriture.lancer(async move {
-                                    session::client().inclusion_liaison_repondre(id, sens, &e).await?;
-                                    Ok("Réponse enregistrée.".to_string())
-                                });
-                            };
+                            let mesures = l.mesures_libelles.join(" ; ");
+                            let quoi = format!("les mesures suivantes {} {} : {mesures}.", libelle_sens(&l.sens), l.correspondant);
+                            let oui = format!("Vous acceptez la transmission de {quoi}");
+                            let non = format!("Vous vous opposez à la transmission de {quoi}");
                             view! {
                                 <li class="jvs-ligne">
                                     <p>{format!("Mesures {} {} : {}", libelle_sens(&l.sens), l.correspondant,
-                                        l.mesures.iter().map(|m| m.replace('_', " ")).collect::<Vec<_>>().join(", "))}</p>
+                                        mesures)}</p>
                                     <p class="texte-attenue">{libelle_statut_liaison(&l.statut)}</p>
                                     {l.a_repondre.then(|| view! {
                                         <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours
-                                            on_click=Callback::new(move |_| repondre("accord", a.clone()))>"J'accepte la transmission"</Bouton>
+                                            on_click=Callback::new(move |_| demander(oui.clone(), Reponse::Transmission(id, "accord", a.clone())))>"J'accepte la transmission"</Bouton>
                                         <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
-                                            on_click=Callback::new(move |_| repondre("opposition", b.clone()))>"Je m'y oppose"</Bouton>
+                                            on_click=Callback::new(move |_| demander(non.clone(), Reponse::Transmission(id, "opposition", b.clone())))>"Je m'y oppose"</Bouton>
                                     })}
                                 </li>
                             }

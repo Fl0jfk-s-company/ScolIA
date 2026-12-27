@@ -6,13 +6,18 @@
 
 use ent_web_api::finances_comptes_types::DesignationAAccepterDto;
 use ent_web_api::ApiError;
+use ent_web_api::SaisieDemandeRepartition;
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, EnTetePage, EtatVide, Niveau, Squelette, TonEtat, Variante,
+    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
+    Squelette, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
 
-use super::modele::{libelle_categorie, phrase_autres_payeurs, phrase_reponse, pourcentage};
+use super::modele::{
+    composer_demande_repartition, libelle_categorie, phrase_autres_payeurs, phrase_reponse,
+    pourcentage, CATEGORIES,
+};
 use crate::composants_metier::confirmation_detaillee::ConfirmationDetaillee;
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -53,6 +58,7 @@ fn Contenu() -> impl IntoView {
     });
     view! {
         <RetourEcriture ecriture=ecriture/>
+        <DemandeRepartition/>
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! {
@@ -127,5 +133,65 @@ fn Proposition(d: DesignationAAccepterDto, ecriture: Ecriture) -> impl IntoView 
                 on_confirmer=Callback::new(move |_| repondre(false))
             />
         </li>
+    }
+}
+
+/// Un parent seul demande au secrétariat de répartir la facture d'un enfant : une tâche pour le secrétariat, rien ne change
+/// tant qu'il n'a pas traité la demande.
+#[component]
+fn DemandeRepartition() -> impl IntoView {
+    let enfants = LocalResource::new(|| async { session::client().enfants_famille().await });
+    let eleve = RwSignal::new(String::new());
+    let categorie = RwSignal::new("toutes".to_string());
+    let commentaire = RwSignal::new(String::new());
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| commentaire.set(String::new())));
+    let envoyer = move || match composer_demande_repartition(
+        &eleve.get_untracked(),
+        &categorie.get_untracked(),
+        &commentaire.get_untracked(),
+    ) {
+        Err(m) => ecriture.erreur.set(Some(m)),
+        Ok(b) => {
+            let b: SaisieDemandeRepartition = b;
+            ecriture.lancer(async move {
+                    session::client()
+                        .finances_demander_repartition(&b)
+                        .await
+                        .map_err(|e| match e {
+                            ApiError::Introuvable(_) => ApiError::Invalide("cette demande est réservée à la personne qui paie cette facture pour l'enfant".into()),
+                            autre => autre,
+                        })?;
+                    Ok("Demande envoyée au secrétariat. Rien ne change tant qu'elle n'est pas traitée.".to_string())
+                });
+        }
+    };
+    let options_categorie: Vec<(String, String)> = CATEGORIES
+        .iter()
+        .map(|(c, l)| ((*c).to_string(), (*l).to_string()))
+        .collect();
+    view! {
+        <section class="fgc-section" aria-labelledby="fgf-demande">
+            <h2 id="fgf-demande" class="vs-section-titre">"Demander une répartition de la facture"</h2>
+            <p class="texte-attenue">"Vous êtes seul(e) à payer et la facture devrait être partagée avec un autre payeur ? Le secrétariat étudie votre demande et vous répond ; aucune facture n'est modifiée avant."</p>
+            {move || match enfants.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| enfants.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => ().into_any(),
+                Some(Ok(l)) => {
+                    let options: Vec<(String, String)> =
+                        l.iter().map(|e| (e.id.to_string(), format!("{} {}", e.prenom, e.nom))).collect();
+                    let options_categorie = options_categorie.clone();
+                    view! {
+                        <form on:submit=move |ev| { ev.prevent_default(); envoyer(); }>
+                            <Selection id="fgf-eleve" libelle="Enfant" valeur=eleve options=options requis=true/>
+                            <Selection id="fgf-categorie" libelle="Pour quelle facture" valeur=categorie options=options_categorie/>
+                            <ChampTexte id="fgf-commentaire" libelle="Précisions (facultatif)" valeur=commentaire/>
+                            <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Envoyer la demande"</Bouton>
+                        </form>
+                        <RetourEcriture ecriture=ecriture/>
+                    }.into_any()
+                }
+            }}
+        </section>
     }
 }

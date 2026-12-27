@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::hypotheses::Hypotheses;
 use super::modele::{centiemes, libelle_origine, libelle_rang, phrase_ecart, points_courbe};
+use crate::modules::recouvrement::euros;
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -117,7 +118,7 @@ fn Depart(s: SimScenarioDto) -> impl IntoView {
         <section class="classe-section" aria-labelledby="sim-depart">
             <h2 id="sim-depart">{format!("Départ : {}", s.resume.annee_libelle)}</h2>
             <div class="ui-tableau-defile">
-                <table class="ui-table">
+                <table class="ui-tableau">
                     <caption>"Point de départ et hypothèses par niveau"</caption>
                     <thead><tr>
                         <th scope="col">"Niveau"</th><th scope="col">"Élèves"</th><th scope="col">"Divisions"</th><th scope="col">"Heures"</th>
@@ -168,7 +169,7 @@ fn Resultat(s: SimScenarioDto) -> impl IntoView {
             <h2 id="sim-resultat">"Résultat"</h2>
             <p><strong>{format!("Au terme : {dernier}.")}</strong></p>
             <div class="ui-tableau-defile">
-                <table class="ui-table">
+                <table class="ui-tableau">
                     <caption>"Élèves (divisions) par niveau"</caption>
                     <thead><tr><th scope="col">"Niveau"</th>{entetes()}</tr></thead>
                     <tbody>
@@ -195,8 +196,8 @@ fn Resultat(s: SimScenarioDto) -> impl IntoView {
                         </tr>
                         {argent.then(|| view! {
                             <tr>
-                                <th scope="row">"Estimation (recettes moins coûts, en euros)"</th>
-                                {annees.with_value(|a| a.iter().map(|x| view! { <td>{x.estimation_centimes.map(centiemes)}</td> }).collect_view())}
+                                <th scope="row">"Estimation (recettes moins coûts)"</th>
+                                {annees.with_value(|a| a.iter().map(|x| view! { <td>{x.estimation_centimes.map(euros)}</td> }).collect_view())}
                             </tr>
                         })}
                     </tbody>
@@ -207,7 +208,7 @@ fn Resultat(s: SimScenarioDto) -> impl IntoView {
             </svg>
             {(!s.matieres.is_empty()).then(|| view! {
                 <div class="ui-tableau-defile">
-                    <table class="ui-table">
+                    <table class="ui-tableau">
                         <caption>"Heures par matière, à la dernière année"</caption>
                         <thead><tr><th scope="col">"Matière"</th><th scope="col">"Aujourd'hui"</th><th scope="col">"Projeté"</th><th scope="col">"Écart en postes"</th></tr></thead>
                         <tbody>

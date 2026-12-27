@@ -47,7 +47,7 @@ struct EcranRelancesFamilles: View {
 
     var body: some View {
         List {
-            if let r = resultat { Section { Text(r).font(.footnote) } }
+            if let r = resultat { Section { Text(r).font(Academie.police(.footnote)) } }
             if let e = erreur { Section { MessageErreur(texte: e) } }
             Chargeur(modele: modele, cle: "sans-reponse#\(rechargement)", charger: {
                 direct(RelancesFamilles.ordonner(try await modele.client!.lignesSansReponse()))
@@ -71,7 +71,7 @@ struct EcranRelancesFamilles: View {
                         }
                     }
                 }
-                Section { Text("Les courriers aux familles se préparent sur le web.").font(.footnote).foregroundStyle(.secondary) }
+                Section { Text("Les courriers aux familles se préparent sur le web.").font(Academie.police(.footnote)).foregroundStyle(.secondary) }
             }
         }
         .navigationTitle("Familles à relancer")

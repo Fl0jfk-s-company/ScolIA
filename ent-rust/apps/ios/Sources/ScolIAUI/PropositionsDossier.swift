@@ -61,16 +61,16 @@ private struct Proposer: View {
             }) { lu, recharger in
                 let libelles = lu.libelles
                 let choisi = lu.champs.first { $0.code == champ }
-                if let m = message { Section { Text(m).font(.headline) } }
+                if let m = message { Section { Text(m).font(Academie.police(.headline)) } }
                 // Sans champ choisi, le cadre de saisie n'est pas affiché : l'échec d'un retrait se dit ici.
                 if choisi == nil, let e = erreur { Section { MessageErreur(texte: e) } }
                 Section("Mes demandes") {
                     if lu.demandes.isEmpty { Text(PropositionsDossier.aucuneDemande) }
                     ForEach(lu.demandes) { p in
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(PropositionsDossier.titre(p, libelles)).font(.headline)
-                            Text(PropositionsDossier.detail(p)).font(.footnote).foregroundStyle(.secondary)
-                            if let t = PropositionsDossier.precision(p) { Text(t).font(.footnote) }
+                            Text(PropositionsDossier.titre(p, libelles)).font(Academie.police(.headline))
+                            Text(PropositionsDossier.detail(p)).font(Academie.police(.footnote)).foregroundStyle(.secondary)
+                            if let t = PropositionsDossier.precision(p) { Text(t).font(Academie.police(.footnote)) }
                             if PropositionsDossier.retirable(p) {
                                 Button("Retirer ma demande", role: .destructive) { erreur = nil; aRetirer = p }.buttonStyle(.borderless).disabled(envoi)
                             }
@@ -114,11 +114,11 @@ private struct Proposer: View {
                                     if v.count > PropositionsDossier.valeurMax { saisie = String(v.prefix(PropositionsDossier.valeurMax)) }
                                 }
                         }
-                        if let a = PropositionsDossier.aide(ch.code) { Text(a).font(.footnote) }
+                        if let a = PropositionsDossier.aide(ch.code) { Text(a).font(Academie.police(.footnote)) }
                         TextField("Précision (facultatif)", text: $commentaire, axis: .vertical).lineLimit(2...5)
                             .onChange(of: commentaire) { _, v in if v.count > PropositionsDossier.commentaireMax { commentaire = String(v.prefix(PropositionsDossier.commentaireMax)) } }
                         if let e = erreurSaisie { Text(e).foregroundStyle(.red) }
-                        Text(PropositionsDossier.mention).font(.footnote)
+                        Text(PropositionsDossier.mention).font(Academie.police(.footnote))
                         if let e = erreur { MessageErreur(texte: e) }
                         Button("Envoyer la demande") {
                             let r = PropositionsDossier.valeur(ch.code, saisie)

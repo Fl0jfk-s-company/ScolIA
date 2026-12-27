@@ -63,7 +63,7 @@ data class EtatSeancePreventionBody(
     val preoccupants: Int? = null,
 )
 
-val MODULE_MA_PREVENTION = Module("MA_PREVENTION", "Prévention", 115, "valide")
+val MODULE_MA_PREVENTION = Module("MA_PREVENTION", "Prévention", 118, "valide")
 val MODULE_PASSATIONS_PREVENTION = Module("PASSATIONS_PREVENTION", "Passations de prévention", 114, "valide")
 
 val declarationMaPrevention = declarer(MODULE_MA_PREVENTION) { it.profil == Profil.FAMILLE }

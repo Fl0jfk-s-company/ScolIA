@@ -203,3 +203,237 @@ impl ApiClient {
         .await
     }
 }
+
+impl ApiClient {
+    /// `GET /discipline/exclusions?jour=` : les élèves exclus de cours ce jour-là.
+    pub async fn discipline_exclusions(
+        &self,
+        jour: NaiveDate,
+    ) -> Result<Vec<ExclusionVueDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/discipline/exclusions?jour={jour}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /discipline/exclusions/{id}/arrivee` : la vie scolaire confirme l'arrivée.
+    pub async fn discipline_confirmer_arrivee(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/discipline/exclusions/{id}/arrivee"),
+            Some(json!({})),
+        )
+        .await
+    }
+
+    /// `POST /discipline/exclusions/{id}/rapport` : le professeur rend son compte rendu ; renvoie les avertissements de contenu.
+    pub async fn discipline_rapport_exclusion(
+        &self,
+        id: Uuid,
+        texte: &str,
+    ) -> Result<Vec<String>, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/discipline/exclusions/{id}/rapport"),
+            Some(json!({ "texte": texte })),
+        )
+        .await
+    }
+
+    /// `GET /discipline/confiscations` : objets non rendus.
+    pub async fn discipline_confiscations(&self) -> Result<Vec<ConfiscationDto>, ApiError> {
+        self.appel(Methode::Get, "/discipline/confiscations", None)
+            .await
+    }
+
+    /// `POST /discipline/confiscations`.
+    pub async fn discipline_confisquer(
+        &self,
+        b: &NouvelleConfiscationBody,
+    ) -> Result<ConfiscationDto, ApiError> {
+        self.appel(Methode::Post, "/discipline/confiscations", corps(b)?)
+            .await
+    }
+
+    /// `POST /discipline/confiscations/{id}/rendre`.
+    pub async fn discipline_rendre_objet(&self, id: Uuid, rendu_a: &str) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/discipline/confiscations/{id}/rendre"),
+            Some(json!({ "rendu_a": rendu_a })),
+        )
+        .await
+    }
+
+    /// `GET /discipline/contestations` (direction).
+    pub async fn discipline_contestations(&self) -> Result<Vec<ContestationDto>, ApiError> {
+        self.appel(Methode::Get, "/discipline/contestations", None)
+            .await
+    }
+
+    /// `POST /discipline/contestations/{id}/repondre`.
+    pub async fn discipline_repondre_contestation(
+        &self,
+        id: Uuid,
+        issue: &str,
+        reponse: &str,
+    ) -> Result<ContestationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/discipline/contestations/{id}/repondre"),
+            Some(json!({ "issue": issue, "reponse": reponse })),
+        )
+        .await
+    }
+
+    /// `POST /discipline/punitions/{id}/contester` (responsable légal).
+    pub async fn discipline_contester_punition(
+        &self,
+        id: Uuid,
+        texte: &str,
+    ) -> Result<ContestationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/discipline/punitions/{id}/contester"),
+            Some(json!({ "texte": texte })),
+        )
+        .await
+    }
+
+    /// `GET /eleves/{id}/discipline/punitions-famille`.
+    pub async fn discipline_punitions_famille(
+        &self,
+        eleve: Uuid,
+    ) -> Result<Vec<PunitionFamilleDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/eleves/{eleve}/discipline/punitions-famille"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /eleves/{id}/discipline/observations` (personnel).
+    pub async fn discipline_observations_eleve(
+        &self,
+        eleve: Uuid,
+    ) -> Result<Vec<ObservationDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/eleves/{eleve}/discipline/observations"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /discipline/observations`.
+    pub async fn discipline_observer(
+        &self,
+        b: &NouvelleObservationBody,
+    ) -> Result<Vec<ObservationDto>, ApiError> {
+        self.appel(Methode::Post, "/discipline/observations", corps(b)?)
+            .await
+    }
+
+    /// `POST /discipline/observations/{id}/retirer`.
+    pub async fn discipline_retirer_observation(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/discipline/observations/{id}/retirer"),
+            Some(json!({})),
+        )
+        .await
+    }
+}
+
+/// Types des écrans du quotidien, propres au client web (les mêmes champs que ceux servis par le serveur).
+pub mod quotidien {
+    use chrono::{DateTime, NaiveDate, Utc};
+    use uuid::Uuid;
+
+    /// Objet confisqué non rendu (`GET /discipline/confiscations`).
+    #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    pub struct ConfiscationDto {
+        pub id: Uuid,
+        pub eleve_id: Uuid,
+        pub eleve_nom: String,
+        pub objet: String,
+        pub description: Option<String>,
+        pub remise_prevue: String,
+        pub confisque_le: DateTime<Utc>,
+    }
+
+    /// `POST /discipline/confiscations`.
+    #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    pub struct NouvelleConfiscationBody {
+        pub eleve_id: Uuid,
+        pub objet: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub description: Option<String>,
+        pub remise_prevue: String,
+    }
+
+    /// Contestation d'une punition par la famille (`GET /discipline/contestations`).
+    #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    pub struct ContestationDto {
+        pub id: Uuid,
+        pub punition_id: Uuid,
+        pub numero: String,
+        pub eleve_id: Uuid,
+        pub eleve_nom: String,
+        pub classe: Option<String>,
+        pub texte: String,
+        pub recue_le: DateTime<Utc>,
+        pub echeance: NaiveDate,
+        pub issue: Option<String>,
+        pub reponse: Option<String>,
+    }
+
+    /// Punition vue par la famille (`GET /eleves/{id}/discipline/punitions-famille`).
+    #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    pub struct PunitionFamilleDto {
+        pub id: Uuid,
+        pub numero: String,
+        pub type_libelle: String,
+        pub motif: String,
+        pub travail: Option<String>,
+        pub echeance: Option<NaiveDate>,
+        pub donnee_le: DateTime<Utc>,
+        pub etat_libelle: String,
+        pub retenue_debut: Option<DateTime<Utc>>,
+        pub retenue_lieu: Option<String>,
+        pub contestable: bool,
+        pub contestation_en_cours: bool,
+        #[serde(default)]
+        pub contestation_issue: Option<String>,
+        #[serde(default)]
+        pub contestation_reponse: Option<String>,
+    }
+
+    /// Observation sur un élève (`GET /eleves/{id}/discipline/observations`).
+    #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    pub struct ObservationDto {
+        pub id: Uuid,
+        pub eleve_id: Uuid,
+        #[serde(default)]
+        pub auteur_user_id: Option<Uuid>,
+        pub sens: String,
+        pub texte: String,
+        pub visible_famille: bool,
+        pub etat: String,
+        pub cree_le: DateTime<Utc>,
+    }
+
+    /// `POST /discipline/observations`.
+    #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    pub struct NouvelleObservationBody {
+        pub eleves: Vec<Uuid>,
+        pub sens: String,
+        pub texte: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub visible_famille: Option<bool>,
+    }
+}
+use quotidien::*;

@@ -1,0 +1,37 @@
+[
+  {
+    "seance": {
+      "id": "00000000-0000-4000-8000-000000000021",
+      "instance_id": "00000000-0000-4000-8000-000000000002",
+      "instance_libelle": "Conseil d'administration",
+      "numero": 1,
+      "date_seance": "2026-11-12",
+      "heure": "18:00",
+      "lieu": "Salle polyvalente",
+      "urgence": false,
+      "etat": "close",
+      "convoquee_le": "2026-11-01",
+      "quorum_requis": 16,
+      "pv_etat": "projet"
+    },
+    "points": [
+      {
+        "id": "00000000-0000-4000-8000-000000000022",
+        "ordre": 1,
+        "intitule": "Voyage à Rome",
+        "nature": "vote",
+        "objet_type": "sortie",
+        "projet_texte": "Le conseil autorise le voyage.",
+        "vote": {
+          "mode": "main_levee", "presents": 20, "representes": 0, "pour": 18, "contre": 1,
+          "abstentions": 1, "refus": 0, "voix_preponderante": false, "adopte": true
+        },
+        "deports": []
+      }
+    ],
+    "membres": [],
+    "comptes": 0,
+    "quorum_atteint": false,
+    "pv_texte": "Procès-verbal de la séance n° 1."
+  }
+]

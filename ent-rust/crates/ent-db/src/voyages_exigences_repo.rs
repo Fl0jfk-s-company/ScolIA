@@ -145,6 +145,8 @@ pub struct Matrice {
     pub manquants: i64,
     pub bloques: i64,
     pub prets: i64,
+    /// Séjour repris de l'ancien ENT : seul cas où l'attestation de coupons papier en masse est offerte.
+    pub reprise: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -309,7 +311,11 @@ async fn synchroniser(conn: &mut PgConnection, etab: Uuid, s: &SortieLigne, c: &
 /// Avant un départ : un participant ajouté après l'ouverture reçoit ses exigences et chaque état est recalculé.
 /// Sans campagne, rien ne change.
 pub(crate) async fn actualiser(conn: &mut PgConnection, etab: Uuid, user: Option<Uuid>, s: &SortieLigne) -> Result<(), EntDbError> {
+    let etranger = crate::voyages_v9::synchroniser_etranger(conn, etab, s).await?;
     let Some(c) = campagne_de(conn, etab, s.id).await? else {
+        if etranger {
+            recalculer_tous(conn, etab, user, s).await?;
+        }
         return Ok(());
     };
     synchroniser(conn, etab, s, &c).await?;
@@ -321,10 +327,11 @@ struct ExigenceLigne {
     id: Uuid,
     code: String,
     bloquante: bool,
+    etat: String,
 }
 
 /// Recalcule les exigences d'un participant puis son état (`inscrit`, `pret`, `bloque`). Idempotent.
-async fn recalculer(
+pub(crate) async fn recalculer(
     conn: &mut PgConnection,
     etab: Uuid,
     user: Option<Uuid>,
@@ -335,7 +342,7 @@ async fn recalculer(
     let qualifies = signataires_qualifies(conn, etab, eleve, majeur).await?;
     let regle_tous = s.destination == "etranger" && !majeur;
     let exigences: Vec<ExigenceLigne> = sqlx::query_as(
-        "SELECT id, code, bloquante FROM ent_sortie_exigence WHERE etablissement_id = $1 AND participant_id = $2",
+        "SELECT id, code, bloquante, etat FROM ent_sortie_exigence WHERE etablissement_id = $1 AND participant_id = $2",
     )
     .bind(etab)
     .bind(participant)
@@ -344,6 +351,11 @@ async fn recalculer(
     .map_err(db)?;
     let mut etats: Vec<(String, bool, String)> = Vec::new();
     for x in exigences {
+        // Lot V9 (étranger) : l'état de la pièce d'identité et de l'AST est tenu par `voyages_v9` d'après les pièces vues.
+        if crate::voyages_v9::est_exigence_v9(&x.code) {
+            etats.push((x.code, x.bloquante, x.etat));
+            continue;
+        }
         let etat: String = if x.code == DESACCORD {
             // Déclaré puis levé par une décision POSTÉRIEURE de la direction ; sinon il bloque.
             let (declare, decide): (Option<DateTime<Utc>>, Option<DateTime<Utc>>) = sqlx::query_as(
@@ -429,7 +441,12 @@ async fn recalculer(
         .await
         .map_err(db)?;
     let vues: Vec<(&str, bool, &str)> = etats.iter().map(|(c, b, e)| (c.as_str(), *b, e.as_str())).collect();
-    if let Some(nouveau) = etat_participant(&actuel, &vues) {
+    let mut calcule = etat_participant(&actuel, &vues);
+    // Lot V9 : un participant sous OST ou IST actif sur la période d'une sortie à l'étranger est bloqué, sans dérogation.
+    if calcule.is_some() && s.destination == "etranger" && crate::voyages_v9::opposition_active(conn, etab, eleve, s.id).await? {
+        calcule = Some("bloque");
+    }
+    if let Some(nouveau) = calcule {
         if nouveau != actuel {
             sqlx::query("UPDATE ent_sortie_participant SET etat = $3, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab)
@@ -456,7 +473,7 @@ async fn recalculer(
     Ok(())
 }
 
-async fn recalculer_tous(conn: &mut PgConnection, etab: Uuid, user: Option<Uuid>, s: &SortieLigne) -> Result<(), EntDbError> {
+pub(crate) async fn recalculer_tous(conn: &mut PgConnection, etab: Uuid, user: Option<Uuid>, s: &SortieLigne) -> Result<(), EntDbError> {
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT participant_id FROM ent_sortie_exigence WHERE etablissement_id = $1 AND sortie_id = $2",
     )
@@ -829,7 +846,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !reprise {
-            return Err(refus(RefusMetier::Conflit, "L'attestation en masse ne vaut que pour un séjour repris de Next.js."));
+            return Err(refus(RefusMetier::Conflit, "L'attestation en masse ne vaut que pour un séjour repris de l'ancien ENT."));
         }
         let c = campagne_de(&mut t, a.etablissement_id, id).await?.ok_or_else(|| {
             refus(RefusMetier::Conflit, "Ouvrez d'abord la campagne d'autorisations de cette sortie.")
@@ -1070,8 +1087,11 @@ impl PgEnt {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
         garde_participants(&acces)?;
+        let etranger = crate::voyages_v9::synchroniser_etranger(&mut t, a.etablissement_id, &s).await?;
         if let Some(c) = campagne_de(&mut t, a.etablissement_id, id).await? {
             synchroniser(&mut t, a.etablissement_id, &s, &c).await?;
+            recalculer_tous(&mut t, a.etablissement_id, Some(a.user_id), &s).await?;
+        } else if etranger {
             recalculer_tous(&mut t, a.etablissement_id, Some(a.user_id), &s).await?;
         }
         let m = matrice_de(&mut t, a, &s, &acces).await?;
@@ -1236,7 +1256,15 @@ async fn matrice_de(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne, ac
         }
         lignes.push(LigneMatrice { participant_id: p.id, nom: p.nom, prenom: p.prenom, classe: p.classe, etat: p.etat, cellules, manque });
     }
-    Ok(Matrice { campagne, codes, lignes, manquants, bloques, prets })
+    let reprise: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_sortie_reprise_sejour WHERE etablissement_id = $1 AND sortie_id = $2)",
+    )
+    .bind(a.etablissement_id)
+    .bind(s.id)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(Matrice { campagne, codes, lignes, manquants, bloques, prets, reprise })
 }
 
 /// Destinataires d'une relance : `(comptes, personnes sans compte, participants concernés)`.

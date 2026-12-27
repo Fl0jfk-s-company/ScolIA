@@ -1,0 +1,183 @@
+//! Types JSON des routes `/agenda/sessions*` (socle 19, lot AG6 : sessions collectives à places limitées).
+//! Aucune règle ici : le serveur décide des droits et de ce que chaque lecteur voit.
+
+use chrono::{NaiveDate, NaiveTime};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::agenda::AudienceDto;
+
+/// Natures d'une session : (code, libellé).
+pub const NATURES_SESSION: &[(&str, &str)] = &[
+    ("atelier", "Atelier"),
+    ("information", "Réunion d'information"),
+    ("portes_ouvertes", "Portes ouvertes"),
+    ("forum", "Forum"),
+    ("manifestation", "Manifestation"),
+    ("autre", "Autre"),
+];
+
+/// Qui s'inscrit : (code, libellé).
+pub const PUBLICS_SESSION: &[(&str, &str)] = &[
+    ("familles", "Les familles inscrivent leur enfant"),
+    ("eleves", "Les élèves s'inscrivent"),
+    ("familles_et_eleves", "Familles ou élèves"),
+];
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OptionLibelle {
+    pub id: Uuid,
+    pub libelle: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SessionResume {
+    pub id: Uuid,
+    pub titre: String,
+    pub nature: String,
+    /// `brouillon`, `ouverte`, `close` ou `annulee`.
+    pub statut: String,
+    pub prochain_jour: Option<NaiveDate>,
+    pub places_restantes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ListeSessions {
+    pub sessions: Vec<SessionResume>,
+    pub peut_gerer: bool,
+    /// Cibles proposées à l'organisateur (vides pour les autres).
+    pub niveaux: Vec<OptionLibelle>,
+    pub classes: Vec<OptionLibelle>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NouvelleSession {
+    pub titre: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    pub nature: String,
+    pub qui: String,
+    #[serde(default)]
+    pub limite_le: Option<NaiveDate>,
+    #[serde(default)]
+    pub accompagnants_max: i16,
+    pub audiences: Vec<AudienceDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NouveauCreneau {
+    pub jour: NaiveDate,
+    pub heure_debut: NaiveTime,
+    pub heure_fin: NaiveTime,
+    #[serde(default)]
+    pub lieu: Option<String>,
+    pub capacite: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CreneauSession {
+    pub id: Uuid,
+    pub jour: NaiveDate,
+    pub heure_debut: NaiveTime,
+    pub heure_fin: NaiveTime,
+    pub lieu: Option<String>,
+    pub capacite: i32,
+    /// Places prises (inscrits et leurs accompagnants).
+    pub prises: i64,
+    /// Longueur de la liste d'attente (organisateur seulement, 0 sinon).
+    pub en_attente: i64,
+    pub annule: bool,
+    pub motif_annulation: Option<String>,
+    pub passe: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EleveEligible {
+    pub eleve_id: Uuid,
+    pub nom: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InscriptionSession {
+    pub id: Uuid,
+    pub creneau_id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    /// `inscrit` ou `attente`.
+    pub statut: String,
+    pub accompagnants: i16,
+    pub presence: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SessionDetail {
+    pub id: Uuid,
+    pub titre: String,
+    pub description: Option<String>,
+    pub nature: String,
+    pub qui: String,
+    pub statut: String,
+    pub limite_le: Option<NaiveDate>,
+    pub accompagnants_max: i16,
+    pub motif_annulation: Option<String>,
+    pub je_gere: bool,
+    /// Le lecteur peut inscrire un des élèves de `eleves` maintenant.
+    pub je_peux_inscrire: bool,
+    pub creneaux: Vec<CreneauSession>,
+    pub eleves: Vec<EleveEligible>,
+    pub inscriptions: Vec<InscriptionSession>,
+}
+
+/// Envoi aux familles : `confirmer = false` donne seulement le nombre de destinataires.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct OuvertureSession {
+    #[serde(default)]
+    pub confirmer: bool,
+    #[serde(default)]
+    pub nb_destinataires: Option<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ResultatEnvoi {
+    pub nb_destinataires: usize,
+    pub envoye: bool,
+}
+
+/// Annulation d'une session ou d'un créneau : motif public, puis confirmation.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AnnulationSession {
+    pub motif: String,
+    #[serde(default)]
+    pub confirmer: bool,
+    #[serde(default)]
+    pub nb_destinataires: Option<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MessageSession {
+    pub texte: String,
+    #[serde(default)]
+    pub presents_seulement: bool,
+    #[serde(default)]
+    pub confirmer: bool,
+    #[serde(default)]
+    pub nb_destinataires: Option<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InscrireSession {
+    pub eleve_id: Uuid,
+    #[serde(default)]
+    pub accompagnants: i16,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PointageSession {
+    pub inscription_id: Uuid,
+    pub present: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PointagesSession {
+    pub pointages: Vec<PointageSession>,
+}

@@ -35,15 +35,15 @@ struct EcranDroitsDonnees: View {
                 let choix = espace.profil == .eleve ? DroitsDonnees.pourQuiEleve(me.eleveId) : DroitsDonnees.pourQuiFamille(lues.enfants)
                 let choisi = choix.first { $0.id == pour?.id } ?? (choix.count == 1 ? choix.first : nil)
                 let erreurSaisie = DroitsDonnees.erreur(droits)
-                if let d = depose { Section { Text(d).font(.headline) } }
+                if let d = depose { Section { Text(d).font(Academie.police(.headline)) } }
                 Section("Mes demandes") {
                     if lues.demandes.isEmpty { Text(DroitsDonnees.aucune) }
                     ForEach(lues.demandes) { d in
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(DroitsDonnees.titre(d)).font(.headline)
-                            Text(DroitsDonnees.detail(d)).font(.footnote).foregroundStyle(.secondary)
+                            Text(DroitsDonnees.titre(d)).font(Academie.police(.headline))
+                            Text(DroitsDonnees.detail(d)).font(Academie.police(.footnote)).foregroundStyle(.secondary)
                             if !d.avancement.isEmpty { Text(d.avancement) }
-                            if let r = d.reponseResume, !r.isEmpty { Text(r).font(.callout) }
+                            if let r = d.reponseResume, !r.isEmpty { Text(r).font(Academie.police(.callout)) }
                         }
                         .accessibilityElement(children: .combine)
                     }
@@ -78,7 +78,7 @@ struct EcranDroitsDonnees: View {
                 Section {
                     TextField("Précision (facultatif)", text: $perimetre, axis: .vertical).lineLimit(2...6)
                         .onChange(of: perimetre) { _, v in if v.count > DroitsDonnees.perimetreMax { perimetre = String(v.prefix(DroitsDonnees.perimetreMax)) } }
-                    Text(DroitsDonnees.mention).font(.footnote)
+                    Text(DroitsDonnees.mention).font(Academie.police(.footnote))
                     if tente, let e = erreurSaisie { Text(e).foregroundStyle(.red) }
                     if let e = erreur { MessageErreur(texte: e) }
                     Button("Déposer la demande") { tente = true; if erreurSaisie == nil { erreur = nil; confirmer = true } }

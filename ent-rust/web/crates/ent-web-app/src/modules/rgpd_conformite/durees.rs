@@ -11,8 +11,8 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 
 use super::modele::{
-    aide_bornes, codes_a_valider, corps_duree, duree_en_clair, etat_regle, fiabilite_en_clair,
-    options, sort_en_clair, validable, STATUTS,
+    aide_bornes, archivable, corps_duree, duree_lue, durees_a_valider, etat_regle,
+    fiabilite_en_clair, options, phrase_a_venir, resume_duree, sort_en_clair, validable, STATUTS,
 };
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -28,7 +28,7 @@ pub fn PageDureesConservation() -> impl IntoView {
         <EnTetePage
             surtitre="Protection des données".to_string()
             titre="Durées de conservation".to_string()
-            sous_titre="ScolIA propose une durée pour chaque type de donnée. Valider une durée ne détruit rien ; les nettoyages techniques déjà en place (traces d'accès, par exemple) suivent leurs propres réglages.".to_string()
+            sous_titre="ScolIA propose une durée pour chaque type de donnée. Valider une durée ne détruit rien ; les nettoyages automatiques déjà en place s'affichent avec la durée qu'ils appliquent.".to_string()
         />
         <p><a href="/web/rgpd">"Retour à la protection des données"</a></p>
         <div class="rgpd-retour"><RetourEcriture ecriture=ecriture/></div>
@@ -49,7 +49,7 @@ fn Politique(p: PolitiqueConservationDto, ecriture: Ecriture) -> impl IntoView {
     let proposer = droit("conservation.regles.proposer");
     let valider = droit("conservation.regles.valider");
     let gerer = droit("conformite.gerer");
-    let codes = codes_a_valider(&p);
+    let codes = durees_a_valider(&p);
     let nb = codes.len();
     let codes = StoredValue::new(codes);
     let a_reprendre = proposer && !p.non_chargees.is_empty();
@@ -64,7 +64,7 @@ fn Politique(p: PolitiqueConservationDto, ecriture: Ecriture) -> impl IntoView {
     let tout_valider = Callback::new(move |_| {
         ecriture.lancer(async move {
             let b = ValiderDureesBody {
-                codes: codes.get_value(),
+                durees: codes.get_value(),
             };
             session::client()
                 .durees_valider(&b)
@@ -143,11 +143,10 @@ fn Regle(
     ecriture: Ecriture,
 ) -> impl IntoView {
     let (etat, ton) = etat_regle(&r);
-    let resume = format!(
-        "{}, puis {} en archive",
-        duree_en_clair(r.utilite_mois),
-        duree_en_clair(r.intermediaire_mois)
-    );
+    let archive = archivable(&r);
+    let resume = resume_duree(r.utilite_mois, r.intermediaire_mois, archive);
+    let a_venir = r.a_venir.as_ref().map(phrase_a_venir);
+    let nettoyages = r.nettoyages.clone();
     let changement = r.proposition.as_ref().map(|p| {
         let motif = p
             .motif
@@ -155,9 +154,8 @@ fn Regle(
             .map(|m| format!(" ({m})"))
             .unwrap_or_default();
         format!(
-            "Nouvelle durée proposée : {}, puis {} en archive{motif}. L'ancienne s'applique jusqu'à la validation.",
-            duree_en_clair(p.utilite_mois),
-            duree_en_clair(p.intermediaire_mois)
+            "Nouvelle durée proposée : {}{motif}. L'ancienne s'applique jusqu'à la validation.",
+            resume_duree(p.utilite_mois, p.intermediaire_mois, archive)
         )
     });
     let base = r
@@ -193,7 +191,7 @@ fn Regle(
     let valider_une = Callback::new(move |_| {
         ecriture.lancer(async move {
             let b = ValiderDureesBody {
-                codes: vec![sr.with_value(|r| r.categorie.clone())],
+                durees: vec![sr.with_value(duree_lue)],
             };
             session::client()
                 .durees_valider(&b)
@@ -209,10 +207,15 @@ fn Regle(
                 {r.libelle}" : "{resume}" "<Badge libelle=etat ton=ton/>
             </summary>
             {changement.map(|c| view! { <Alerte niveau=Niveau::Info titre=c/> })}
+            {a_venir.map(|c| view! { <Alerte niveau=Niveau::Info titre=c/> })}
             <dl class="rgpd-definitions">
                 <dt>"À partir de"</dt><dd>{r.fait_generateur}</dd>
                 <dt>"Ensuite"</dt><dd>{sort_en_clair(&r.sort_final)}</dd>
                 <dt>"Source"</dt><dd>{format!("{} ({})", r.source, fiabilite_en_clair(&r.fiabilite).to_lowercase())}</dd>
+                {(!nettoyages.is_empty()).then(|| view! {
+                    <dt>"Nettoyage automatique"</dt>
+                    <dd><ul>{nettoyages.into_iter().map(|n| view! { <li>{n}</li> }).collect_view()}</ul></dd>
+                })}
                 {r.visa_exige.then(|| view! {
                     <dt>"Archives"</dt><dd>"Visa du service d'archives avant toute destruction"</dd>
                 })}
@@ -230,8 +233,10 @@ fn Regle(
                 <form class="rgpd-formulaire" on:submit=move |ev| { ev.prevent_default(); ajuster(); }>
                     <ChampTexte id=format!("dur-{id}-utilite") libelle="Durée d'usage courant" valeur=utilite
                         inputmode="numeric" aide=aide_bornes(b.utilite_min, b.utilite_max)/>
-                    <ChampTexte id=format!("dur-{id}-archive") libelle="Durée d'archive ensuite" valeur=intermediaire
-                        inputmode="numeric" aide=aide_bornes(b.intermediaire_min, b.intermediaire_max)/>
+                    {archive.then(|| view! {
+                        <ChampTexte id=format!("dur-{id}-archive") libelle="Durée d'archive ensuite" valeur=intermediaire
+                            inputmode="numeric" aide=aide_bornes(b.intermediaire_min, b.intermediaire_max)/>
+                    })}
                     <ChampTexte id=format!("dur-{id}-motif") libelle="Pourquoi changer" valeur=motif requis=true/>
                     <div class="rgpd-carte__actions">
                         <Bouton soumettre=true variante=Variante::Secondaire en_cours=ecriture.en_cours>

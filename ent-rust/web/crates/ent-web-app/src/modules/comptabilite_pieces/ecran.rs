@@ -121,7 +121,9 @@ fn Deposer(ecriture: Ecriture) -> impl IntoView {
     let deposer = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let Some(f) = fichier.get_untracked() else {
-            erreur.set(Some("Choisissez d'abord un fichier (PDF ou photo).".into()));
+            erreur.set(Some(
+                "Choisissez d'abord un fichier (PDF, photo ou facture électronique XML).".into(),
+            ));
             return;
         };
         let t = type_piece.get_untracked();
@@ -135,6 +137,7 @@ fn Deposer(ecriture: Ecriture) -> impl IntoView {
             Ok(match p.etat.as_str() {
                 "quarantaine" => format!("Pièce {} refusée par l'antivirus : mise en quarantaine, elle n'est pas lue.", p.numero),
                 "classee" => format!("Pièce {} classée sans écriture.", p.numero),
+                _ if p.mime == "application/xml" => format!("Facture électronique {} lue sans lecture d'image : les champs sont à confirmer.", p.numero),
                 _ if p.texte_natif => format!("Pièce {} déposée : la lecture est proposée, à valider.", p.numero),
                 _ => format!("Pièce {} déposée : aucun texte lisible (scan ou photo), saisissez la facture à la main.", p.numero),
             })
@@ -144,9 +147,9 @@ fn Deposer(ecriture: Ecriture) -> impl IntoView {
         <section aria-labelledby="pie-depot">
             <h2 id="pie-depot" class="vs-section-titre">"Déposer une pièce"</h2>
             <form on:submit=deposer>
-                <p class="texte-attenue">"PDF, PNG, JPEG ou WebP. Le fichier est analysé par l'antivirus avant tout enregistrement ; l'original est conservé tel quel. Un même fichier ne se dépose qu'une fois."</p>
+                <p class="texte-attenue">"PDF, PNG, JPEG, WebP ou facture électronique XML (UBL, CII). Le fichier est analysé par l'antivirus avant tout enregistrement ; l'original est conservé tel quel. Un même fichier ne se dépose qu'une fois."</p>
                 <label for="pie-fichier">"Fichier"</label>
-                <input id="pie-fichier" type="file" accept="application/pdf,image/png,image/jpeg,image/webp" node_ref=champ on:change=choisir/>
+                <input id="pie-fichier" type="file" accept="application/pdf,image/png,image/jpeg,image/webp,.xml,application/xml,text/xml" node_ref=champ on:change=choisir/>
                 <Selection id="pie-type" libelle="Nature de la pièce" valeur=type_piece options=types/>
                 {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
                 <Bouton en_cours=ecriture.en_cours>"Déposer"</Bouton>
@@ -265,12 +268,12 @@ fn Detail(d: PieceDetailDto, ecriture: Ecriture) -> impl IntoView {
     );
     let neutralises = p.neutralises.clone();
     let quarantaine = p.quarantaine_motif.clone();
-    let sans_texte = !p.texte_natif && p.etat == "a_valider";
+    let sans_texte = !p.texte_natif && p.etat == "a_valider" && p.mime != "application/xml";
     let controles = d.controles.clone();
     let champs = d.champs.clone();
     let pages = d.pages.clone();
     let validees = d.validees.clone();
-    let consultable = p.etat != "quarantaine";
+    let consultable = p.etat != "quarantaine" && p.mime != "application/xml";
     view! {
         <p>{entete}</p>
         <p class="texte-attenue">{detail_depot}</p>

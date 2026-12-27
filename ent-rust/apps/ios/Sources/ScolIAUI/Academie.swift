@@ -1,5 +1,7 @@
 #if os(iOS)
+import CoreText
 import SwiftUI
+import UIKit
 
 /// Jetons « Académie » : mêmes valeurs que `ent-rust/web/crates/ent-web-ui/style/ui.css`
 /// (source : docs/DESIGN_SYSTEM_SCOLIA.md). Ne pas modifier une valeur ici sans la changer dans ui.css.
@@ -20,5 +22,56 @@ public enum Academie {
 
     /// Coins à 4 pt partout.
     public static let rayon: CGFloat = 4
+
+    // MARK: - Polices (DESIGN_SYSTEM_SCOLIA.md §2)
+
+    /// Déclare les polices embarquées (une seule fois). Sans Info.plist : `project.yml` le régénère.
+    private static let enregistrement: Void = {
+        for url in Bundle.module.urls(forResourcesWithExtension: "ttf", subdirectory: nil) ?? [] {
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        }
+    }()
+
+    public static func enregistrerPolices() {
+        _ = enregistrement
+    }
+
+    /// Police d'un style de texte du système : titres en Cormorant Garamond, le reste en Inter.
+    /// La taille suit toujours le réglage « taille du texte » de l'appareil (`relativeTo`).
+    public static func police(_ style: Font.TextStyle) -> Font {
+        enregistrerPolices()
+        let (nom, taille) = choix(style)
+        return Font.custom(nom, size: taille, relativeTo: style)
+    }
+
+    private static func choix(_ style: Font.TextStyle) -> (String, CGFloat) {
+        let titre = "CormorantGaramondLight-SemiBold"
+        switch style {
+        case .largeTitle: return (titre, 40)
+        case .title: return (titre, 33)
+        case .title2: return (titre, 27)
+        case .title3: return (titre, 24)
+        case .headline: return ("Inter-SemiBold", 17)
+        case .callout: return ("Inter-Regular", 16)
+        case .subheadline: return ("Inter-Regular", 15)
+        case .footnote: return ("Inter-Regular", 13)
+        case .caption: return ("Inter-Regular", 12)
+        case .caption2: return ("Inter-Regular", 11)
+        default: return ("Inter-Regular", 17)
+        }
+    }
+
+    /// Titres de barre de navigation en Cormorant Garamond (UIKit : SwiftUI ne sait pas le faire).
+    @MainActor
+    public static func appliquerBarres() {
+        enregistrerPolices()
+        let barre = UINavigationBar.appearance()
+        if let grand = UIFont(name: "CormorantGaramondLight-SemiBold", size: 38) {
+            barre.largeTitleTextAttributes = [.font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: grand)]
+        }
+        if let petit = UIFont(name: "CormorantGaramondLight-SemiBold", size: 21) {
+            barre.titleTextAttributes = [.font: UIFontMetrics(forTextStyle: .headline).scaledFont(for: petit)]
+        }
+    }
 }
 #endif

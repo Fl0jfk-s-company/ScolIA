@@ -36,6 +36,29 @@ data class LigneDroitRepas(
     val explication: String = "",
 )
 
+/** Une ligne du calendrier des repas (R4) : le serveur dit quels gestes sont encore possibles. */
+@Serializable
+data class JourRepas(
+    val jour: String,
+    @SerialName("activite_id") val activiteId: String,
+    val service: String,
+    val statut: String,
+    val explication: String = "",
+    @SerialName("peut_reserver") val peutReserver: Boolean = false,
+    @SerialName("reservation_id") val reservationId: String? = null,
+    @SerialName("peut_annuler_reservation") val peutAnnulerReservation: Boolean = false,
+    @SerialName("peut_prevenir") val peutPrevenir: Boolean = false,
+    @SerialName("dispense_id") val dispenseId: String? = null,
+    @SerialName("peut_reprendre") val peutReprendre: Boolean = false,
+    val limite: String? = null,
+)
+
+@Serializable
+data class ResultatReservation(val jour: String, val reservee: Boolean, val motif: String? = null)
+
+@Serializable
+data class ReserverRepasBody(@SerialName("activite_id") val activiteId: String, val jours: List<String>)
+
 @Serializable
 data class DispenseRepas(
     val id: String,
@@ -162,6 +185,19 @@ object Restauration {
         else -> s
     }
 
+    fun intentionReservation(eleveId: String, c: ReserverRepasBody): String =
+        "repas-reserve:$eleveId\u001F${c.activiteId}\u001F${c.jours.joinToString(",")}"
+
+    fun intentionAnnulationReservation(eleveId: String, id: String): String = "repas-reservation-annule:$eleveId\u001F$id"
+
+    /** « 2026-09-03T18:00:00 » devient « Possible jusqu'au jeudi 03/09 à 18 h 00 ». */
+    fun libelleLimite(limite: String): String =
+        "Possible jusqu'au ${libelleJour(LocalDate.parse(limite.take(10)))} à ${limite.substring(11, 13).toInt()} h ${limite.substring(14, 16)}"
+
+    /** Ce qui n'a pas été réservé, avec le motif du serveur ; `null` quand tout est passé. */
+    fun refusReservation(r: List<ResultatReservation>): String? =
+        r.filter { !it.reservee }.joinToString(" ; ") { "${libelleJour(LocalDate.parse(it.jour))} : ${it.motif.orEmpty()}" }.ifBlank { null }
+
     /** Lundi de la semaine de `jour`. */
     fun lundi(jour: LocalDate): LocalDate = jour.with(DayOfWeek.MONDAY)
 
@@ -216,3 +252,12 @@ suspend fun ApiClient.poserDispenseRepas(eleveId: String, corps: PoserDispenseBo
 
 suspend fun ApiClient.annulerDispenseRepas(eleveId: String, dispenseId: String, cle: String? = null): DispenseRepas =
     post("/eleves/${ApiClient.seg(eleveId)}/repas/dispenses/${ApiClient.seg(dispenseId)}/annuler", "{}", DispenseRepas.serializer(), cle = cle)
+
+suspend fun ApiClient.calendrierRepas(eleveId: String, du: String, au: String): List<JourRepas> =
+    get("/eleves/${ApiClient.seg(eleveId)}/repas/calendrier?du=${ApiClient.q(du)}&au=${ApiClient.q(au)}", ListSerializer(JourRepas.serializer()))
+
+suspend fun ApiClient.reserverRepas(eleveId: String, corps: ReserverRepasBody, cle: String? = null): List<ResultatReservation> =
+    post("/eleves/${ApiClient.seg(eleveId)}/repas/reservations", json.encodeToString(ReserverRepasBody.serializer(), corps), ListSerializer(ResultatReservation.serializer()), cle = cle)
+
+suspend fun ApiClient.annulerReservationRepas(eleveId: String, reservationId: String, cle: String? = null) =
+    envoyerSansReponse("POST", "/eleves/${ApiClient.seg(eleveId)}/repas/reservations/${ApiClient.seg(reservationId)}/annuler", "{}", cle = cle)

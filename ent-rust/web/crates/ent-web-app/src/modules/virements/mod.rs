@@ -18,6 +18,7 @@ use uuid::Uuid;
 use crate::modules::comptabilite_factures::modele::nom_fichier_virement;
 use crate::modules::finances::modele::lien_telechargement;
 use crate::modules::recouvrement::{euros, le_jour};
+use crate::noyau::confirmer_passkey::ConfirmerParPasskey;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -433,6 +434,7 @@ fn CarteLot(
             })}
             {(etat == "a_valider").then(|| view! {
                 <ChampTexte id=format!("lot-mdp-{id}") libelle="Votre mot de passe (validation)".to_string() valeur=mdp genre="password" requis=true autocomplete="current-password"/>
+                <ConfirmerParPasskey champ=mdp/>
                 <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get())
                     on_click=Callback::new(move |_| valider())>"Valider le lot"</Bouton>
             })}

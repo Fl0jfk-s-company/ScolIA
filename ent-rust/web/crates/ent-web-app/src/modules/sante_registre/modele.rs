@@ -149,6 +149,45 @@ pub fn motif_choisi(motif: &str) -> Result<&str, &'static str> {
     }
 }
 
+pub const CHAMPS_CORRECTION: [(&str, &str); 3] = [
+    ("arrivee_le", "Heure d'arrivée"),
+    ("issue_le", "Heure de l'issue"),
+    ("annulation", "Annuler le mouvement"),
+];
+
+pub fn options_corrections() -> Vec<(String, String)> {
+    std::iter::once((String::new(), "—".to_string()))
+        .chain(
+            CHAMPS_CORRECTION
+                .iter()
+                .map(|(c, l)| ((*c).to_string(), (*l).to_string())),
+        )
+        .collect()
+}
+
+/// Champ, heure (Paris, saisie `datetime-local`) et motif : une annulation ne porte pas d'heure.
+pub fn valider_correction(
+    champ: &str,
+    heure: &str,
+    motif: &str,
+) -> Result<(String, Option<DateTime<Utc>>, String), &'static str> {
+    if !CHAMPS_CORRECTION.iter().any(|(c, _)| *c == champ) {
+        return Err("Choisissez ce qui est corrigé.");
+    }
+    let motif = motif.trim();
+    if motif.chars().count() < 10 {
+        return Err("Le motif compte au moins 10 caractères.");
+    }
+    let valeur = if champ == "annulation" {
+        None
+    } else {
+        let h = chrono::NaiveDateTime::parse_from_str(heure.trim(), "%Y-%m-%dT%H:%M")
+            .map_err(|_| "Indiquez l'heure exacte.")?;
+        Some(paris_vers_utc(h))
+    };
+    Ok((champ.to_string(), valeur, motif.to_string()))
+}
+
 /// La fermeture en cours peut être rouverte une fois, tant qu'elle ne l'est pas.
 pub fn peut_rouvrir(e: &EtatFermetures) -> Option<&FermetureInfirmerie> {
     e.fermeture.as_ref().filter(|f| f.rouverte_le.is_none())
@@ -255,6 +294,19 @@ mod tests {
         let mut a = ligne();
         a.annule = true;
         assert_eq!(ton_ligne(&a), TonEtat::Neutre);
+    }
+
+    #[test]
+    fn la_correction_porte_une_heure_sauf_annulation() {
+        let motif = "Saisie faite après coup";
+        assert!(valider_correction("", "", motif).is_err());
+        assert!(valider_correction("arrivee_le", "", motif).is_err());
+        assert!(valider_correction("arrivee_le", "2026-12-05T09:30", "court").is_err());
+        assert!(valider_correction("issue_le", "2026-12-05T09:30", motif)
+            .unwrap()
+            .1
+            .is_some());
+        assert_eq!(valider_correction("annulation", "", motif).unwrap().1, None);
     }
 
     #[test]

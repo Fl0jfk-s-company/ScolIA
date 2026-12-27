@@ -25,10 +25,10 @@ struct EcranFormulaires: View {
                         RemplirFormulaire(modele: modele, a: a) { rechargement += 1 }
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(a.titre).font(.headline)
+                            Text(a.titre).font(Academie.police(.headline))
                             if let p = donnees.1[a.eleveId] { Text("Pour \(p)") }
                             if let e = Formulaires.libelleEcheance(a.echeance) { Text(e) }
-                            Text(Formulaires.libelleEtat(a)).font(.subheadline).foregroundStyle(.secondary)
+                            Text(Formulaires.libelleEtat(a)).font(Academie.police(.subheadline)).foregroundStyle(.secondary)
                         }
                         .accessibilityElement(children: .combine)
                     }
@@ -55,7 +55,7 @@ private struct RemplirFormulaire: View {
         Form {
             if let r = recu {
                 Section {
-                    Text(Formulaires.libelleRecu(r)).font(.headline).accessibilityAddTraits(.updatesFrequently)
+                    Text(Formulaires.libelleRecu(r)).font(Academie.police(.headline)).accessibilityAddTraits(.updatesFrequently)
                 }
             } else {
                 Chargeur(modele: modele, cle: "formulaire-\(a.formulaireId)-\(a.eleveId)", charger: {
@@ -79,7 +79,7 @@ private struct RemplirFormulaire: View {
             let questions = sec.questions.filter { visibles.contains($0.id) }
             if !questions.isEmpty {
                 Section {
-                    if let aide = sec.aide { Text(aide).font(.footnote).foregroundStyle(.secondary) }
+                    if let aide = sec.aide { Text(aide).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
                     ForEach(questions) { q in
                         VueQuestion(q: q, saisie: Binding(get: { saisies[q.id] ?? FrmSaisie() }, set: { saisies[q.id] = $0 }), erreur: tente ? erreurs[q.id] : nil)
                     }
@@ -87,7 +87,7 @@ private struct RemplirFormulaire: View {
             }
         }
         Section {
-            if a.anonyme { Text(Formulaires.noticeAnonyme).font(.footnote).foregroundStyle(.secondary) }
+            if a.anonyme { Text(Formulaires.noticeAnonyme).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
             if !web.isEmpty {
                 Text("À terminer sur le web : " + web.map(\.libelle).joined(separator: " ; ") + ". Ouvrez ScolIA sur un ordinateur pour envoyer ce formulaire.")
                     .foregroundStyle(.red)
@@ -144,7 +144,7 @@ private struct VueQuestion: View {
                 Text(q.libelle)
             } else if !Formulaires.priseEnCharge(q) {
                 Text(titre)
-                Text("À remplir sur le web.").font(.footnote).foregroundStyle(.secondary)
+                Text("À remplir sur le web.").font(Academie.police(.footnote)).foregroundStyle(.secondary)
             } else if q.type == "prise_connaissance" {
                 Toggle(titre, isOn: Binding(get: { saisie.confirme }, set: { saisie = FrmSaisie(confirme: $0) }))
             } else if Formulaires.choixUnique(q) || Formulaires.choixMultiple(q) {
@@ -174,8 +174,8 @@ private struct VueQuestion: View {
                     .lineLimit(Formulaires.texteLong(q) ? 3...8 : 1...3)
                     .keyboardType(Formulaires.numerique(q) ? .decimalPad : .default)
             }
-            if let aide = q.aide { Text(aide).font(.footnote).foregroundStyle(.secondary) }
-            if let e = erreur { Text(e).font(.footnote).foregroundStyle(.red) }
+            if let aide = q.aide { Text(aide).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
+            if let e = erreur { Text(e).font(Academie.police(.footnote)).foregroundStyle(.red) }
         }
     }
 

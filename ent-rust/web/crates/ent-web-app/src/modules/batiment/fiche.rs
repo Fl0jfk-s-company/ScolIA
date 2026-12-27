@@ -59,8 +59,15 @@ fn Detail(
     // Lever une réserve est définitif : une seule fenêtre de confirmation pour toute la fiche.
     let a_lever = RwSignal::new(None::<Uuid>);
     let confirmer = RwSignal::new(false);
+    // La fiche s'ouvre sous la liste : on l'amène à l'écran.
+    let ancre = NodeRef::<leptos::html::Section>::new();
+    Effect::new(move |_| {
+        if let Some(s) = ancre.get() {
+            s.scroll_into_view();
+        }
+    });
     view! {
-        <section class="classe-section" aria-label="Fiche du contrôle">
+        <section class="classe-section" aria-label="Fiche du contrôle" node_ref=ancre>
             <h2>{titre}</h2>
             {d.controle.reference_texte.clone().map(|r| view! { <p>{r}</p> })}
             {gerer.then(|| view! { <Fait id=id exercice=exercice passages=passages.get_value() tableau=tableau recharger=recharger/> })}

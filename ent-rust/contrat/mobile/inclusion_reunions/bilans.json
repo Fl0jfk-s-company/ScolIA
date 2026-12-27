@@ -1,0 +1,19 @@
+{
+  "corps": {
+    "bilans": [
+      {
+        "auteur": "g1",
+        "id": "b1",
+        "le": "2027-01-05T10:00:00Z",
+        "matiere": "Français",
+        "texte": "Participe volontiers à l'oral."
+      }
+    ],
+    "demande": {
+      "limite": "2027-01-10",
+      "reunion_id": "r1"
+    }
+  },
+  "route": "GET /inclusion/reunions/{id}/bilans",
+  "statut": 200
+}

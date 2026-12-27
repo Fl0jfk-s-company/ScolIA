@@ -43,4 +43,32 @@ final class InstancesTests: XCTestCase {
         XCTAssertFalse(Capacites.espace(me: me("prof"), droits: []).contient(.instances))
         XCTAssertFalse(Capacites.espace(me: me("parent"), droits: droit).contient(.instances))
     }
+
+    func testMesElectionsEtSeancesSeDecodent() async throws {
+        let s = FauxServeur([
+            "GET /mes-instances/elections": (200, try fixture("mes_elections")),
+            "GET /mes-instances/seances": (200, try fixture("mes_seances")),
+        ])
+        let c = ApiClient(baseURL: FauxServeur.base, transport: s, jeton: { "jeton" }, nouvelleCle: { "cle-neuve" })
+        let m = try await c.mesElections()[0]
+        XCTAssertEqual(Instances.libelleEtatElection(m.election.etat), "Résultats proclamés")
+        XCTAssertEqual(m.elus.first?.nom, "Martin Claire")
+        let d = try await c.mesSeances()[0]
+        XCTAssertEqual(Instances.libellePoint(d.points[0]), "Voyage à Rome : adopté")
+    }
+
+    func testAnnuaireAccordsEtProjetsSeDecodent() async throws {
+        let s = FauxServeur([
+            "GET /elus/annuaire": (200, try fixture("annuaire_elus")),
+            "GET /elus/mes-accords": (200, try fixture("mes_accords")),
+            "GET /mes-projets-eleves": (200, try fixture("mes_projets_eleves")),
+        ])
+        let c = ApiClient(baseURL: FauxServeur.base, transport: s, jeton: { "jeton" }, nouvelleCle: { "cle-neuve" })
+        let annuaire = try await c.annuaireElus()
+        XCTAssertEqual(annuaire.elus.first?.nom, "Nadia Petit")
+        let accords = try await c.mesAccordsAssociations()
+        XCTAssertEqual(accords.accords.first?.accorde, false)
+        let projets = try await c.mesProjetsEleves()
+        XCTAssertEqual(projets.projets.first?.titre, "Foyer des élèves")
+    }
 }
