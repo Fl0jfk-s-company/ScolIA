@@ -134,7 +134,7 @@ fun EcranDemain(modele: AppModele) {
 
 // ---------- Demandes ----------
 
-private data class Geste(val demande: EdtDemande, val type: String)
+private data class GesteEdt(val demande: EdtDemande, val type: String)
 
 @Composable
 fun EcranDemandesEdt(modele: AppModele, c: EtatConnexion.Connecte) {
@@ -145,10 +145,10 @@ fun EcranDemandesEdt(modele: AppModele, c: EtatConnexion.Connecte) {
     var envoi by remember { mutableStateOf(false) }
     var erreur by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
-    var geste by remember { mutableStateOf<Geste?>(null) }
+    var geste by remember { mutableStateOf<GesteEdt?>(null) }
     var motif by remember { mutableStateOf("") }
 
-    fun envoyer(g: Geste) {
+    fun envoyer(g: GesteEdt) {
         val d = g.demande
         val m = motif
         envoi = true
@@ -182,7 +182,7 @@ fun EcranDemandesEdt(modele: AppModele, c: EtatConnexion.Connecte) {
 
     fun demander(d: EdtDemande, type: String) {
         motif = ""
-        geste = Geste(d, type)
+        geste = GesteEdt(d, type)
     }
 
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
