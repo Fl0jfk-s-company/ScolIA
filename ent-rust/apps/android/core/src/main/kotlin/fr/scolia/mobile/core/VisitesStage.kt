@@ -36,7 +36,7 @@ data class VisiteAFaire(
 
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur décide. */
 object VisitesStage {
-    val MODULE = Module("MES_STAGIAIRES", "Mes stagiaires", 213, "liste")
+    val MODULE = Module("MES_STAGIAIRES", "Mes stagiaires", 214, "liste")
 
     /** Le référent est un professeur : il ne tient souvent aucun droit d'établissement sur les stages. */
     val DECLARATION: DeclarationModule = declarer(MODULE) { c ->

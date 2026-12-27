@@ -51,6 +51,25 @@ impl ApiClient {
         .await
     }
 
+    pub async fn stages_impact_edt(
+        &self,
+        f: &FiltreImpactEdtStages,
+    ) -> Result<ImpactEdtStagesDto, ApiError> {
+        let mut q = format!("periode_id={}", f.periode_id);
+        if let Some(d) = f.du {
+            q.push_str(&format!("&du={d}"));
+        }
+        if let Some(d) = f.au {
+            q.push_str(&format!("&au={d}"));
+        }
+        self.appel(
+            Methode::Get,
+            &format!("/stages/pilotage/emploi-du-temps?{q}"),
+            None,
+        )
+        .await
+    }
+
     pub async fn stages_pilotage_export(
         &self,
         f: &FiltrePilotageStages,

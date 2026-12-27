@@ -4,8 +4,8 @@ Date : 2026-11-05 (mise à jour du 2026-11-04). Branche : `ENT` (D-001).
 Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS_CALL_PROTOTYPE.md`).
 
 ## Socle 39 — stages, lot L18 (2026-12-27, branche `claude/project-thread-oqwiiw`)
-- **Implémenté et testé en local** : suivi, mise à l'abri, visites, évaluation, attestation, contrôles réglementaires, allocation PFMP en suivi, 3e et seconde, mobilité, pilotage. Détail et limites : `docs/socles/39_STAGES_L18_LIVRAISON.md`.
-- **Pas encore** : lien avec l'emploi du temps (ST7), contre-revue du second morceau, CI, versement sur `ENT`.
+- **Implémenté et testé en local** : suivi, mise à l'abri, visites, évaluation, attestation, contrôles réglementaires, allocation PFMP en suivi, 3e et seconde, mobilité, pilotage, lien avec l'emploi du temps. Détail et limites : `docs/socles/39_STAGES_L18_LIVRAISON.md`.
+- **Pas encore** : contre-revue du lien avec l'emploi du temps (ST7), CI, versement sur `ENT`.
 
 ## Instances et vie lycéenne, socle 46 (2026-12-27, branche `claude/project-thread-bevi2h`)
 - **Implémenté et testé en local** : élections au conseil d'administration et internes, séances, délibérations et actes ; projets des élèves, formation des délégués, annuaire des élus, accords et export aux associations de parents, conservation des élections, instances du privé et de l'organisme de gestion. Migrations 7530 à 7535.

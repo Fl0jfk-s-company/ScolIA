@@ -102,6 +102,65 @@ async fn arrets_rupture_accident_et_appel() {
     let jour = du + chrono::Duration::days(1);
     assert!(en_stage(jour).await);
 
+    // ST7 : une séance de la classe de la période est comptée comme touchée, et l'élève ne l'a pas à son
+    // emploi du temps.
+    let (annee, classe): (Uuid, Uuid) = sqlx::query_as(
+        "SELECT c.annee_id, c.id FROM ent_stage_periode_public pb
+           JOIN ent_classe c ON c.id = pb.classe_id WHERE pb.periode_id = $1 LIMIT 1",
+    )
+    .bind(dec.periode)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_edt_seance (id, etablissement_id, annee_id, creneau_id, jour, classe_id, classe, prof_user_id,
+                matiere_libelle, heure_debut, heure_fin, etat, statut, origine)
+         VALUES (gen_random_uuid(),$1,$2,gen_random_uuid(),$3,$4,'3A',$5,'Mathématiques','09:00','10:30','prevue','prevue','plan')",
+    )
+    .bind(etab)
+    .bind(annee)
+    .bind(jour)
+    .bind(classe)
+    .bind(cast.prof.user_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let filtre = ent_types::stages_pilotage::FiltreImpactEdtStages {
+        periode_id: dec.periode,
+        du: None,
+        au: None,
+    };
+    let impact = ent
+        .impact_edt_stages_for_actor(&adm, &filtre)
+        .await
+        .unwrap();
+    assert_eq!(impact.classes.len(), 1);
+    assert_eq!(
+        (impact.classes[0].seances, impact.classes[0].minutes),
+        (1, 90)
+    );
+    assert_eq!(impact.intervenants.len(), 1);
+    assert!(matches!(
+        ent.impact_edt_stages_for_actor(&prof, &filtre).await,
+        Err(EntDbError::Forbidden)
+    ));
+    let semaine = ent
+        .edt_semaine(
+            &dir,
+            crate::edt_admin::CibleEdt::Eleve(cast.eleve_lea_id),
+            jour,
+        )
+        .await
+        .unwrap();
+    assert!(semaine.jours_stage.contains(&jour));
+    assert!(semaine.seances.iter().all(|x| x.jour != jour));
+
     // Jour au lycée : le professeur sans lien avec le dossier ne peut rien.
     assert!(matches!(
         ent.jour_au_lycee_stage_for_actor(&prof, stage, JourStageBody { jour })

@@ -37,6 +37,7 @@ data class SemaineEdt(
     val lundi: String,
     @SerialName("semaine_ab") val semaineAb: String? = null,
     @SerialName("jours_fermes") val joursFermes: List<JourFerme> = emptyList(),
+    @SerialName("jours_stage") val joursStage: List<String> = emptyList(),
     val seances: List<SeanceSemaine> = emptyList(),
 )
 
@@ -112,7 +113,7 @@ object EdtMobile {
 
     /** Jours à afficher : ceux qui ont des cours ou sont fermés, dans l'ordre. */
     fun jours(s: SemaineEdt): List<String> =
-        (s.seances.map { it.jour } + s.joursFermes.map { it.jour }.filter { it >= s.lundi && it <= finDeSemaine(s.lundi) })
+        (s.seances.map { it.jour } + (s.joursFermes.map { it.jour } + s.joursStage).filter { it >= s.lundi && it <= finDeSemaine(s.lundi) })
             .distinct().sorted()
 
     private fun finDeSemaine(lundi: String): String = try {

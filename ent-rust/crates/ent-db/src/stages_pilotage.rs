@@ -822,3 +822,82 @@ impl PgEnt {
         fin(tx).await
     }
 }
+
+impl PgEnt {
+    /// STG-126, STG-129 (lot ST7) : cours des classes d'une période, sur ses dates ou sur des dates à simuler.
+    /// Lecture de l'emploi du temps publié, rien n'est modifié. Seuls les publics « classe entière » comptent : un cours dont
+    /// une partie des élèves reste au lycée n'est pas libéré.
+    pub async fn impact_edt_stages_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        f: &FiltreImpactEdtStages,
+    ) -> R<ImpactEdtStagesDto> {
+        self.exiger_pilotage(a).await?;
+        let etab = a.etablissement_id;
+        let mut tx = tenant(self.pool(), etab).await?;
+        let periode: Option<(NaiveDate, NaiveDate)> = sqlx::query_as(
+            "SELECT du, au FROM ent_stage_periode WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(f.periode_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(crate::ref_commun::db)?;
+        let (du, au) = periode.ok_or_else(introuvable)?;
+        let (du, au) = (f.du.unwrap_or(du), f.au.unwrap_or(au));
+        if au < du || au - du > Duration::days(200) {
+            return Err(EntDbError::SaisieInvalide("dates de la période"));
+        }
+        let lignes: Vec<(String, Uuid, i64, bool)> = sqlx::query_as(
+            "SELECT s.classe, coalesce(s.remplacant_user_id, s.prof_user_id),
+                    (EXTRACT(EPOCH FROM (s.heure_fin - s.heure_debut)) / 60)::bigint,
+                    EXISTS (SELECT 1 FROM ent_edt_seance_lieu l
+                             WHERE l.etablissement_id = s.etablissement_id AND l.seance_id = s.id)
+               FROM ent_edt_seance s
+              WHERE s.etablissement_id = $1 AND s.jour BETWEEN $3 AND $4
+                AND s.etat IN ('prevue', 'modifiee', 'ajoutee')
+                AND s.classe_id IN (SELECT classe_id FROM ent_stage_periode_public
+                                     WHERE etablissement_id = $1 AND periode_id = $2 AND classe_id IS NOT NULL)",
+        )
+        .bind(etab)
+        .bind(f.periode_id)
+        .bind(du)
+        .bind(au)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(crate::ref_commun::db)?;
+        fin(tx).await?;
+        let mut ids: Vec<Uuid> = lignes.iter().map(|l| l.1).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let noms = self.noms_publics(etab, &ids).await?;
+        let mut classes: BTreeMap<String, (u32, u32)> = BTreeMap::new();
+        let mut intervenants: BTreeMap<(String, Uuid), (u32, u32)> = BTreeMap::new();
+        let mut seances_avec_salle = 0;
+        for (classe, prof, minutes, salle) in lignes {
+            let minutes = u32::try_from(minutes).unwrap_or(0);
+            let nom = noms.get(&prof).cloned().unwrap_or_default();
+            for c in [
+                classes.entry(classe).or_default(),
+                intervenants.entry((nom, prof)).or_default(),
+            ] {
+                c.0 += 1;
+                c.1 += minutes;
+            }
+            seances_avec_salle += u32::from(salle);
+        }
+        let ligne = |libelle: String, (seances, minutes): (u32, u32)| LigneImpactEdtDto {
+            libelle,
+            seances,
+            minutes,
+        };
+        Ok(ImpactEdtStagesDto {
+            du,
+            au,
+            classes: classes.into_iter().map(|(k, v)| ligne(k, v)).collect(),
+            intervenants: intervenants.into_iter().map(|((k, _), v)| ligne(k, v)).collect(),
+            seances_avec_salle,
+        })
+    }
+}
+

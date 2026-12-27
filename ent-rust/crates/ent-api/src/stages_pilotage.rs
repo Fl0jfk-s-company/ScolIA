@@ -22,6 +22,7 @@ pub fn routes() -> Router<AppState> {
         .route("/stages/pilotage", get(tableau))
         .route("/stages/pilotage/export.csv", get(export))
         .route("/stages/pilotage/organismes", get(historique))
+        .route("/stages/pilotage/emploi-du-temps", get(impact_edt))
         .route(
             "/stages/organismes/{id}/sollicitations",
             get(sollicitations).post(solliciter),
@@ -180,5 +181,17 @@ async fn resultat(
         .resultat_demarche_stage_for_actor(&acteur(&se), eleve, demarche, b)
         .await
         .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn impact_edt(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(f): Query<FiltreImpactEdtStages>,
+) -> Res<Json<ImpactEdtStagesDto>> {
+    s.ent
+        .impact_edt_stages_for_actor(&acteur(&se), &f)
+        .await
+        .map(Json)
         .map_err(map_db)
 }

@@ -132,3 +132,31 @@ pub struct EleveRechercheDto {
     pub eleve_id: Uuid,
     pub eleve: String,
 }
+
+/// STG-126, STG-129 : cours touchés par une période ; `du` et `au` permettent de simuler d'autres dates.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FiltreImpactEdtStages {
+    pub periode_id: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub du: Option<NaiveDate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub au: Option<NaiveDate>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneImpactEdtDto {
+    pub libelle: String,
+    pub seances: u32,
+    pub minutes: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImpactEdtStagesDto {
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub classes: Vec<LigneImpactEdtDto>,
+    /// Par intervenant (le remplaçant s'il y en a un).
+    pub intervenants: Vec<LigneImpactEdtDto>,
+    /// Séances qui libéreraient une salle.
+    pub seances_avec_salle: u32,
+}

@@ -87,7 +87,7 @@ async fn lire_lot(_input: web_sys::HtmlInputElement) -> Result<Vec<FichierImport
     Err("Le choix d'un fichier se fait dans le navigateur.".into())
 }
 
-fn periodes_options(l: &[PeriodeStageDto]) -> Vec<(String, String)> {
+pub(crate) fn periodes_options(l: &[PeriodeStageDto]) -> Vec<(String, String)> {
     let mut o = vec![(String::new(), "Choisir la période…".to_string())];
     o.extend(
         l.iter()

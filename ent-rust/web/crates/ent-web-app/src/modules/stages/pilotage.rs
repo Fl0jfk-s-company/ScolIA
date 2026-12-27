@@ -2,6 +2,7 @@
 //! connus et relance, journal de recherche de l'élève (`/web/stages/recherche[/:eleve]`).
 
 use chrono::NaiveDate;
+use ent_types::stages::FiltrePeriodesStage;
 use ent_types::stages_pilotage::*;
 use ent_web_ui::{
     Badge, Bouton, ChampTexte, EnTetePage, EtatVide, LienBouton, Selection, Squelette, TonEtat,
@@ -12,6 +13,7 @@ use leptos_meta::Title;
 use leptos_router::hooks::use_params_map;
 use uuid::Uuid;
 
+use super::college::periodes_options;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -77,6 +79,7 @@ pub fn PagePilotage() -> impl IntoView {
             }.into_any(),
             Some(Ok(t)) => view! { <Tableau t=t/> }.into_any(),
         }}
+        <CoursTouches/>
         <Organismes/>
     }
 }
@@ -129,6 +132,90 @@ fn Tableau(t: PilotageStagesDto) -> impl IntoView {
                 }
             }).collect_view()}
         </ul>
+    }
+}
+
+fn duree(minutes: u32) -> String {
+    match minutes % 60 {
+        0 => format!("{} h", minutes / 60),
+        m => format!("{} h {m:02}", minutes / 60),
+    }
+}
+
+#[component]
+fn CoursTouches() -> impl IntoView {
+    let periode = RwSignal::new(String::new());
+    let du = RwSignal::new(String::new());
+    let au = RwSignal::new(String::new());
+    let filtre = RwSignal::new(None::<FiltreImpactEdtStages>);
+    let periodes = LocalResource::new(move || async move {
+        session::client()
+            .stages_periodes(&FiltrePeriodesStage::default())
+            .await
+    });
+    let impact = LocalResource::new(move || {
+        let f = filtre.get();
+        async move {
+            match f {
+                Some(f) => session::client().stages_impact_edt(&f).await.map(Some),
+                None => Ok(None),
+            }
+        }
+    });
+    let voir = move |_| {
+        filtre.set(
+            Uuid::parse_str(&periode.get_untracked())
+                .ok()
+                .map(|periode_id| FiltreImpactEdtStages {
+                    periode_id,
+                    du: du.get_untracked().parse().ok(),
+                    au: au.get_untracked().parse().ok(),
+                }),
+        );
+    };
+    let lignes = |titre: &'static str, l: Vec<LigneImpactEdtDto>| {
+        view! {
+            <h3>{titre}</h3>
+            <ul class="stg-liste">
+                {l.into_iter().map(|x| view! {
+                    <li class="stg-carte">
+                        <strong>{x.libelle}</strong>
+                        <p>{format!("{} cours, {}", x.seances, duree(x.minutes))}</p>
+                    </li>
+                }).collect_view()}
+            </ul>
+        }
+    };
+    view! {
+        <h2 class="stg-titre-section">"Cours touchés par une période"</h2>
+        {move || match periodes.get() {
+            None => view! { <Squelette lignes=1 libelle="Chargement des périodes…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| periodes.refetch())/> }.into_any(),
+            Some(Ok(l)) => view! {
+                <Selection id="stg-edt-periode" libelle="Période".to_string() valeur=periode options=periodes_options(&l)/>
+            }.into_any(),
+        }}
+        <ChampTexte id="stg-edt-du" libelle="Simuler à partir du (facultatif)" genre="date" valeur=du/>
+        <ChampTexte id="stg-edt-au" libelle="Jusqu'au (facultatif)" genre="date" valeur=au/>
+        <Bouton variante=Variante::Secondaire on_click=Callback::new(voir)>"Voir les cours touchés"</Bouton>
+        {move || match impact.get() {
+            None => view! { <Squelette lignes=2 libelle="Calcul…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| impact.refetch())/> }.into_any(),
+            Some(Ok(None)) => ().into_any(),
+            Some(Ok(Some(i))) if i.classes.is_empty() => view! {
+                <p class="texte-attenue">"Aucun cours publié sur ces dates pour les classes de la période."</p>
+            }.into_any(),
+            Some(Ok(Some(i))) => view! {
+                <p>{format!(
+                    "Du {} au {} : {} cours libèreraient une salle.",
+                    date_en_phrase(i.du),
+                    date_en_phrase(i.au),
+                    i.seances_avec_salle,
+                )}</p>
+                {lignes("Par classe", i.classes)}
+                {lignes("Par intervenant", i.intervenants)}
+            }.into_any(),
+        }}
     }
 }
 
