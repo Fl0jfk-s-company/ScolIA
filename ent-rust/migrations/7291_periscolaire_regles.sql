@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS public.ent_per_critere (
     nature TEXT NOT NULL CHECK (nature IN ('niveau', 'classe', 'groupe', 'regime', 'age_min', 'age_max')),
     reference_id UUID,
     valeur TEXT,
+    cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_per_critere_uq UNIQUE (etablissement_id, id),
     CONSTRAINT ent_per_critere_activite_fk FOREIGN KEY (etablissement_id, activite_id)
         REFERENCES public.ent_per_activite (etablissement_id, id),
@@ -101,6 +102,7 @@ CREATE TABLE IF NOT EXISTS public.ent_per_tirage_rang (
     rang INTEGER NOT NULL,
     groupe_priorite SMALLINT NOT NULL,
     retenu BOOLEAN NOT NULL,
+    cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_per_tirage_rang_uq UNIQUE (etablissement_id, tirage_id, inscription_id),
     CONSTRAINT ent_per_tirage_rang_tirage_fk FOREIGN KEY (etablissement_id, tirage_id)
         REFERENCES public.ent_per_tirage (etablissement_id, id),

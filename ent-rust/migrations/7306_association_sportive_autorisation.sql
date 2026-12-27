@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS public.ent_as_autorisation (
     personne_id UUID NOT NULL,
     autorisee_le DATE NOT NULL,
     autorisee_par UUID NOT NULL,
+    cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_as_autorisation_pk PRIMARY KEY (etablissement_id, adhesion_id, personne_id),
     CONSTRAINT ent_as_autorisation_adhesion_fk FOREIGN KEY (etablissement_id, adhesion_id)
         REFERENCES public.ent_as_adhesion (etablissement_id, id)
