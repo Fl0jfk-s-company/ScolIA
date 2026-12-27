@@ -2662,6 +2662,22 @@ async fn sso_oidc_rattachement_et_refus_des_inconnus() {
         .await
         .expect("compte local");
 
+    // Lot X8 : la même adresse électronique ne suffit plus ; sans liaison volontaire, le retour est refusé.
+    let (url, lien) = ent.oidc_start(etab, "idp-test").await.expect("start sans liaison");
+    transport.arm_nonce(&query_param(&url, "nonce"));
+    transport.arm_code_challenge(&query_param(&url, "code_challenge"));
+    assert!(matches!(
+        ent.oidc_complete("code-0", &query_param(&url, "state"), &lien).await,
+        Err(EntDbError::OidcCompteInconnu)
+    ));
+    // La personne connectée lie elle-même son compte externe.
+    let (url, lien) = ent.oidc_lier_start(etab, local.id, "idp-test").await.expect("liaison");
+    transport.arm_nonce(&query_param(&url, "nonce"));
+    transport.arm_code_challenge(&query_param(&url, "code_challenge"));
+    ent.oidc_lier_terminer(etab, local.id, Role::Prof.as_str(), "code-lien", &query_param(&url, "state"), &lien)
+        .await
+        .expect("compte externe lié par son titulaire");
+
     // 4) Parcours : autorisation → (IdP) → retour avec code + state.
     let (url, lien) = ent.oidc_start(etab, "idp-test").await.expect("start");
     let state = query_param(&url, "state");
