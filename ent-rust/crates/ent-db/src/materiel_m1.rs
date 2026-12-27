@@ -300,7 +300,7 @@ impl PgEnt {
         Ok(v)
     }
 
-    /// Change l'état d'un bien (réparation, perte, réforme, retour en service). Un bien prêté ne change d'état qu'après son retour.
+    /// Change l'état d'un bien (réparation, perte, retour en service ; la réforme est une sortie, `materiel_sortie`). Un bien prêté ne change d'état qu'après son retour.
     pub async fn materiel_bien_etat(
         &self,
         a: &Acteur<'_>,
@@ -310,6 +310,13 @@ impl PgEnt {
         self.materiel_gerer(a).await?;
         if !ETATS_BIEN.contains(&s.etat.as_str()) {
             return Err(invalide());
+        }
+        // La réforme est une sortie de l'inventaire : elle a sa procédure (décision, effacement, propriétaire).
+        if s.etat == "reforme" {
+            return Err(EntDbError::Refus(
+                crate::service::RefusMetier::Invalide,
+                "La réforme passe par la sortie de l'inventaire (décision, effacement des données, propriétaire).",
+            ));
         }
         let mut t = tx(self, a).await?;
         let (actuel, version): (String, i32) = sqlx::query_as("SELECT etat, version FROM ent_materiel_bien WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")

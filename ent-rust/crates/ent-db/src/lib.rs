@@ -1158,6 +1158,7 @@ pub mod materiel_pertes;
 pub mod materiel_pilotage;
 pub mod materiel_rentree;
 pub mod materiel_resa;
+pub mod materiel_sortie;
 pub mod materiel_conventions_preventif;
 pub mod voyages_repercussions;
 pub mod voyages_recap;
@@ -2084,6 +2085,8 @@ mod tests_materiel_pilotage;
 mod tests_materiel_rentree;
 #[cfg(test)]
 mod tests_materiel_resa;
+#[cfg(all(test, feature = "labo"))]
+mod tests_materiel_sortie;
 #[cfg(test)]
 mod tests_voyages_v7;
 #[cfg(all(test, feature = "labo"))]

@@ -6,6 +6,7 @@ mod inventaire;
 mod materiel_astreinte;
 pub use materiel_astreinte::PageAstreinte;
 mod modele;
+mod sortie;
 
 use ent_web_ui::{Bouton, ChampTexte, EnTetePage, Selection, Squelette, Variante, ZoneTexte};
 use leptos::prelude::*;
@@ -78,6 +79,7 @@ pub fn PageMateriel() -> impl IntoView {
         {move || moteur.get().a("agenda.lieux.gerer").then(|| view! {
             <inventaire::Tableau ecriture=ecriture/>
             <Inventaire biens=biens ecriture=ecriture/>
+            <sortie::SortieInventaire recharger_inventaire=Callback::new(move |_| biens.refetch())/>
             <inventaire::ImportTableur ecriture=ecriture/>
             <inventaire::InventairePointage ecriture=ecriture/>
             <inventaire::Etiquettes/>
