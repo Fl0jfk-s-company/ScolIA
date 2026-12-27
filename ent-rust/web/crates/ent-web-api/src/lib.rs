@@ -141,6 +141,7 @@ pub mod inclusion_dispositifs;
 pub mod inclusion_pilotage;
 pub mod inclusion_reunions;
 pub mod inclusion_suivi;
+mod echanges_ecrans;
 mod individu;
 mod inscriptions;
 mod inscriptions_decisions;
@@ -511,6 +512,9 @@ pub use bourses::{
     QuotientBourse, RecoursBourse, ReglageMontantsBourse,
 };
 pub use discipline_d2::quotidien as discipline_quotidien;
+pub use echanges_ecrans::{
+    lien_export_onde, lien_export_oneroster, lien_export_parcoursup, lien_export_periode,
+};
 pub use ent_types::acces_traces as acces_traces_types;
 pub use ent_types::accueil_public as types_accueil_public;
 pub use ent_types::appel::{AppelDto as AppelApi, AppelLigneDto as LigneAppelApi};
@@ -540,6 +544,7 @@ pub use ent_types::dossier::{
 pub use ent_types::dossier_droits_parents::{
     ReglageRubrique, ReglerRubriquesBody, RubriqueLienDto, RubriquesLienDto,
 };
+pub use ent_types::echanges_ecrans as types_echanges;
 pub use ent_types::ecole::{
     AppelEcoleDto as AppelEcoleApi, ClasseNiveauDto as ClasseNiveauApi,
     ConventionCommuneDto as ConventionCommuneApi, EcoleProfilDto as EcoleProfilApi,

@@ -63,6 +63,7 @@ pub mod documents;
 pub mod documents_eleve;
 pub mod dossier;
 pub mod dossier_arrivee;
+pub mod echanges_ecrans;
 pub mod ecole;
 pub mod edt;
 pub mod edt_abonnements;

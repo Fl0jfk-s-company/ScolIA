@@ -846,6 +846,7 @@ pub mod structure_enseignements;
 pub mod structure_groupes;
 pub mod structure_calendrier;
 pub mod calendrier_ics;
+pub mod echanges_ecrans;
 pub mod referentiels_globaux;
 pub mod maquette;
 pub mod structure_etab;
@@ -1679,6 +1680,8 @@ mod tests_invitations;
 mod tests_partenariats;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions;
+#[cfg(all(test, feature = "labo"))]
+mod tests_echanges_ecrans;
 #[cfg(all(test, feature = "labo"))]
 mod tests_imports_epreuves_familles;
 #[cfg(all(test, feature = "labo"))]

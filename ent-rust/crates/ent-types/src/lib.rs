@@ -73,6 +73,7 @@ pub mod dossier_foyers;
 pub mod dossier_liens_juridiques;
 pub mod dossier_separation;
 pub mod dossier_suivi;
+pub mod echanges_ecrans;
 pub mod ecole;
 pub mod edt;
 pub mod edt_s2;
