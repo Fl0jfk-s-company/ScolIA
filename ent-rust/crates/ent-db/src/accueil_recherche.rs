@@ -214,17 +214,19 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let contacts: Vec<(String, String, Option<String>, Option<String>)> = sqlx::query_as(
             "WITH c AS ( \
-                SELECT l.personne_id, l.lien AS relation, 0 AS rang, 0::int AS ordre FROM ent_eleve_lien l \
+                SELECT l.id AS lien_id, l.created_at, l.personne_id, l.lien AS relation, 0 AS rang, 0::int AS ordre FROM ent_eleve_lien l \
                  WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.autorite_parentale AND l.suspendu_le IS NULL \
-                   AND (l.date_fin IS NULL OR l.date_fin >= $3) AND l.personne_id IS NOT NULL \
+                   AND (l.date_debut IS NULL OR l.date_debut <= $3) AND (l.date_fin IS NULL OR l.date_fin >= $3) \
+                   AND l.personne_id IS NOT NULL \
                 UNION ALL \
-                SELECT u.personne_id, u.relation, 1, u.ordre::int FROM ent_eleve_contact_urgence u \
+                SELECT NULL::uuid, u.created_at, u.personne_id, u.relation, 1, u.ordre::int FROM ent_eleve_contact_urgence u \
                  WHERE u.etablissement_id = $1 AND u.eleve_id = $2 AND u.statut = 'valide') \
              SELECT btrim(COALESCE(p.prenom, '') || ' ' || p.nom), c.relation, p.telephone, p.telephone_2 \
                FROM c JOIN ent_personne p ON p.etablissement_id = $1 AND p.id = c.personne_id \
               WHERE NOT EXISTS (SELECT 1 FROM ent_eleve_interdiction i \
                      WHERE i.etablissement_id = $1 AND i.eleve_id = $2 AND i.personne_id = c.personne_id \
                        AND i.levee_le IS NULL AND (i.au IS NULL OR i.au >= $3)) \
+                AND NOT EXISTS (SELECT 1 FROM ent_lien_interdictions($1, $2, c.lien_id, c.personne_id, c.created_at)) \
               ORDER BY c.rang, c.ordre, p.nom, p.id",
         )
         .bind(etab)
@@ -233,6 +235,12 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        // Recherche close : plus de raison de montrer les téléphones ni les lieux du jour.
+        let (lieux, contacts) = if recherche.cloture_le.is_some() {
+            (Vec::new(), Vec::new())
+        } else {
+            (lieux, contacts)
+        };
         let etapes: Vec<(String, String, DateTime<Utc>)> = sqlx::query_as(
             "SELECT code, note, fait_le FROM ent_accueil_recherche_etape \
               WHERE etablissement_id = $1 AND recherche_id = $2 ORDER BY fait_le, cree_le",

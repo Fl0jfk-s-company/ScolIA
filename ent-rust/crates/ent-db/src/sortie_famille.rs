@@ -38,7 +38,9 @@ impl PgEnt {
                     return Err(EntDbError::Forbidden);
                 }
             }
-            _ if Self::role_can_gerer_sorties(role) => {}
+            _ if Self::role_can_gerer_sorties(role) => {
+                self.exiger_eleve_visible(etab, actor, role, eleve).await?;
+            }
             _ => return Err(EntDbError::Forbidden),
         }
         let mut l = self.sorties.list_demandes_eleve(etab, eleve, false).await?;

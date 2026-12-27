@@ -63,6 +63,7 @@ async fn recherche_de_bout_en_bout() {
         .await
         .unwrap();
     assert!(d.recherche.cloture_le.is_some());
+    assert!(d.contacts.is_empty() && d.lieux.is_empty(), "close : plus de téléphones ni de lieux");
     assert!(ent
         .clore_recherche_a(etab, acc, ACC, id, &fin, Utc::now())
         .await
@@ -113,4 +114,20 @@ async fn eleve_mineur_ne_demande_pas_sa_propre_sortie() {
         )
         .await;
     assert!(matches!(refus, Err(crate::service::EntDbError::Forbidden)));
+    // Le responsable et la vie scolaire, eux, le peuvent toujours.
+    for (role, acteur) in [("parent", cast.parent_lea.user_id), ("direction", cast.direction.user_id)] {
+        ent.demander_sortie_exceptionnelle_for_actor(
+            role,
+            domain_eleve::DemanderSortieExceptionnelle {
+                etablissement_id: etab,
+                eleve_id: eleve,
+                jour: Utc::now().date_naive() + chrono::Duration::days(1),
+                creneau: domain_eleve::SortieCreneau::Matin,
+                motif: "RDV".into(),
+                actor_user_id: acteur,
+            },
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{role} : {e:?}"));
+    }
 }

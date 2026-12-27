@@ -2208,7 +2208,7 @@ impl PgEnt {
             }
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let rows = sqlx::query_as::<_, DemandeAsd>(
+        let mut rows = sqlx::query_as::<_, DemandeAsd>(
             "SELECT id, eleve_id, type, jour_debut, jour_fin, heure_debut, heure_fin, motif_id, etat, decision_code, cree_le,
                     (SELECT trim(e.prenom || ' ' || e.nom) FROM ent_eleve e
                       WHERE e.etablissement_id = ent_asd_demande.etablissement_id AND e.id = ent_asd_demande.eleve_id) AS eleve_nom
@@ -2221,6 +2221,15 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        drop(tx);
+        // La file du personnel ne nomme pas un élève protégé à qui n'a pas à le voir.
+        if staff {
+            let ids: Vec<Uuid> = rows.iter().map(|d| d.eleve_id).collect();
+            let (_, caches) = self.masquer_proteges(etab, acteur, role, &ids, "assiduite.demandes").await?;
+            for d in rows.iter_mut().filter(|d| caches.contains(&d.eleve_id)) {
+                d.eleve_nom = None;
+            }
+        }
         Ok(rows)
     }
 
