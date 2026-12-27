@@ -1126,6 +1126,41 @@ pub fn lire_structure(pages: &[String]) -> Option<Lecture> {
     Some(l)
 }
 
+/// Champs sur lesquels la lecture du XML incorporé (Factur-X) et celle du texte imprimé du PDF se contredisent. Seuls les champs lus des
+/// deux côtés se comparent ; une référence se compare sans espaces ni ponctuation ni casse.
+pub fn ecarts_structure(xml: &Lecture, texte: &Lecture) -> Vec<&'static str> {
+    let norm = |champ: &str, v: &str| -> String {
+        if champ == "reference" {
+            v.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_uppercase).collect()
+        } else {
+            v.to_string()
+        }
+    };
+    ["reference", "date_facture", "total_ht", "total_tva", "total_ttc", "siren", "iban"]
+        .into_iter()
+        .filter(|champ| match (xml.valeur(champ), texte.valeur(champ)) {
+            (Some(a), Some(b)) => norm(champ, a) != norm(champ, b),
+            _ => false,
+        })
+        .collect()
+}
+
+/// Contrôle d'écart Factur-X : une alerte, jamais un rejet ; l'IBAN en écart est signalé comme une fraude possible.
+pub fn controle_ecart_structure(ecarts: &[&'static str]) -> Option<Controle> {
+    if ecarts.is_empty() {
+        return None;
+    }
+    let gravite = if ecarts.contains(&"iban") { "fraude" } else { "alerte" };
+    Some(c(
+        "facturx_ecart",
+        gravite,
+        format!(
+            "Le XML incorporé à ce PDF et le texte imprimé ne disent pas la même chose ({}). Vérifiez sur le document avant de valider ; les valeurs proposées sont celles du XML.",
+            ecarts.iter().map(|e| e.replace('_', " ")).collect::<Vec<_>>().join(", ")
+        ),
+    ))
+}
+
 #[cfg(test)]
 mod tests_structuree {
     use super::*;
@@ -1165,6 +1200,22 @@ mod tests_structuree {
         assert!(l.siren_invalide && l.iban_invalide);
         let relu = lire_structure(&[texte_structure(&l)]).unwrap();
         assert!(relu.siren_invalide && relu.iban_invalide);
+    }
+
+    #[test]
+    fn les_ecarts_entre_xml_et_texte_sont_signales_sans_rejet() {
+        let xml = depuis_structuree(&facture());
+        let mut texte = Lecture::default();
+        let ajouter = |t: &mut Lecture, champ: &'static str, valeur: &str| t.champs.push(ChampLu { champ, valeur: valeur.into(), source: SOURCE_TEXTE, confiance: 800, page: 1, debut: 0, fin: 1 });
+        ajouter(&mut texte, "reference", "f 42");
+        ajouter(&mut texte, "total_ttc", "15000");
+        assert!(ecarts_structure(&xml, &texte).is_empty(), "référence normalisée, montant identique");
+        assert!(controle_ecart_structure(&[]).is_none());
+        ajouter(&mut texte, "total_ht", "99900");
+        assert_eq!(ecarts_structure(&xml, &texte), vec!["total_ht"]);
+        let k = controle_ecart_structure(&ecarts_structure(&xml, &texte)).unwrap();
+        assert_eq!((k.code, k.gravite), ("facturx_ecart", "alerte"));
+        assert_eq!(controle_ecart_structure(&["iban"]).unwrap().gravite, "fraude");
     }
 
     #[test]
