@@ -371,6 +371,7 @@ impl PgEnt {
                 .map_err(db)?
                 .ok_or_else(introuvable)?;
         }
+        let college = college_de(&mut tx, etab, cmd.instance_id, &cmd.categorie, cmd.college_code.as_deref()).await?;
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_election (id, etablissement_id, instance_id, categorie, libelle, college_code, mode_code, sieges_titulaires,
@@ -382,7 +383,7 @@ impl PgEnt {
         .bind(cmd.instance_id)
         .bind(&cmd.categorie)
         .bind(cmd.libelle.trim())
-        .bind(cmd.college_code.as_deref().map(str::trim).filter(|c| !c.is_empty()))
+        .bind(college)
         .bind(&mode)
         .bind(cmd.sieges_titulaires as i16)
         .bind(cmd.suppleants.unwrap_or(true))
@@ -423,7 +424,8 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = verrouiller(&mut tx, etab, id).await?;
         exiger(&e, &["ouverte"], "le corps électoral est figé")?;
-        sqlx::query("DELETE FROM ent_election_electeur WHERE etablissement_id = $1 AND election_id = $2 AND inscrit_par = 'calcul'")
+        // Un électeur retiré à la main le reste : un nouveau calcul ne défait pas une correction.
+        sqlx::query("DELETE FROM ent_election_electeur WHERE etablissement_id = $1 AND election_id = $2 AND inscrit_par = 'calcul' AND retire_le IS NULL")
             .bind(etab)
             .bind(id)
             .execute(&mut *tx)
@@ -535,8 +537,10 @@ impl PgEnt {
         Ok(())
     }
 
-    /// Décision sur une réclamation (R-IVD7) : acceptée, elle inscrit la personne absente ou retire la personne inscrite.
-    pub async fn election_reclamation_decider_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, reclamation_id: Uuid, acceptee: bool, motif: Option<String>) -> Result<(), EntDbError> {
+    /// Décision sur une réclamation (R-IVD7) : acceptée, elle inscrit la personne si elle est absente. Elle ne **retire**
+    /// une personne inscrite que si `retirer` est demandé : un électeur qui signale une erreur ne perd pas son vote.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn election_reclamation_decider_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, reclamation_id: Uuid, acceptee: bool, retirer: bool, motif: Option<String>) -> Result<(), EntDbError> {
         self.ele_exiger(etab, acteur, role, Action::ElectionsOrganiser).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r: (Uuid, Uuid, Option<String>) = sqlx::query_as("SELECT election_id, personne_id, decision FROM ent_election_reclamation WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
@@ -551,7 +555,24 @@ impl PgEnt {
         }
         let e = verrouiller(&mut tx, etab, r.0).await?;
         exiger(&e, &["ouverte", "liste_figee", "candidatures_arretees"], "le vote est clos")?;
-        if acceptee {
+        if acceptee && !retirer {
+            inscrire(&mut tx, etab, r.0, r.1, "reclamation", None, "reclamation").await?;
+        } else if acceptee {
+            let (engage,): (bool,) = sqlx::query_as(
+                "SELECT EXISTS (SELECT 1 FROM ent_election_emargement m JOIN ent_election_electeur el ON el.etablissement_id = m.etablissement_id AND el.id = m.electeur_id
+                                 WHERE m.etablissement_id = $1 AND m.election_id = $2 AND el.personne_id = $3)
+                     OR EXISTS (SELECT 1 FROM ent_election_candidat c JOIN ent_election_liste l ON l.etablissement_id = c.etablissement_id AND l.id = c.liste_id
+                                 WHERE c.etablissement_id = $1 AND c.election_id = $2 AND c.personne_id = $3 AND l.etat IN ('deposee', 'recevable'))",
+            )
+            .bind(etab)
+            .bind(r.0)
+            .bind(r.1)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if engage {
+                return Err(refus(RefusMetier::Conflit, "cette personne est candidate ou a déjà voté : elle ne se retire plus de la liste"));
+            }
             let n = sqlx::query("UPDATE ent_election_electeur SET retire_le = now() WHERE etablissement_id = $1 AND election_id = $2 AND personne_id = $3 AND retire_le IS NULL")
                 .bind(etab)
                 .bind(r.0)
@@ -560,7 +581,7 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             if n.rows_affected() == 0 {
-                inscrire(&mut tx, etab, r.0, r.1, "reclamation", None, "reclamation").await?;
+                return Err(refus(RefusMetier::Conflit, "cette personne n'est pas sur la liste électorale"));
             }
         }
         sqlx::query("UPDATE ent_election_reclamation SET decision = $3, motif = $4, decide_par = $5, decide_le = now() WHERE etablissement_id = $1 AND id = $2")
@@ -615,6 +636,9 @@ impl PgEnt {
             if !ok {
                 return Err(refus(RefusMetier::Invalide, "chaque candidat doit figurer sur la liste électorale"));
             }
+            if ailleurs(&mut tx, etab, id, None, *p).await? {
+                return Err(refus(RefusMetier::Conflit, "un candidat figure déjà sur une autre liste"));
+            }
         }
         let (numero,): (i16,) = sqlx::query_as("SELECT (COALESCE(max(numero), 0) + 1)::int2 FROM ent_election_liste WHERE etablissement_id = $1 AND election_id = $2")
             .bind(etab)
@@ -644,10 +668,7 @@ impl PgEnt {
                 .bind(i as i16 + 1)
                 .execute(&mut *tx)
                 .await
-                .map_err(|err| match &err {
-                    sqlx::Error::Database(d) if d.code().as_deref() == Some("23505") => refus(RefusMetier::Conflit, "un candidat figure déjà sur une autre liste"),
-                    _ => db(err),
-                })?;
+                .map_err(db)?;
         }
         tx.commit().await.map_err(db)?;
         Ok(())
@@ -672,6 +693,19 @@ impl PgEnt {
             .ok_or_else(introuvable)?;
         let e = verrouiller(&mut tx, etab, election).await?;
         exiger(&e, &["liste_figee"], "les candidatures sont arrêtées")?;
+        if etat == "recevable" {
+            let candidats: Vec<(Uuid,)> = sqlx::query_as("SELECT personne_id FROM ent_election_candidat WHERE etablissement_id = $1 AND liste_id = $2")
+                .bind(etab)
+                .bind(liste_id)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db)?;
+            for (p,) in candidats {
+                if ailleurs(&mut tx, etab, election, Some(liste_id), p).await? {
+                    return Err(refus(RefusMetier::Conflit, "un candidat figure déjà sur une autre liste"));
+                }
+            }
+        }
         sqlx::query("UPDATE ent_election_liste SET etat = $3, motif = $4 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(liste_id)
@@ -692,6 +726,9 @@ impl PgEnt {
         let nouvel = match etape {
             "arreter_candidatures" => {
                 exiger(&e, &["liste_figee"], "les candidatures ne s'arrêtent qu'après le figement de la liste")?;
+                if domain_eleve::horloge::jour_paris() < e.candidatures_le {
+                    return Err(refus(RefusMetier::Conflit, "les candidatures restent ouvertes jusqu'à la date annoncée"));
+                }
                 sqlx::query("UPDATE ent_election_liste SET etat = 'recevable' WHERE etablissement_id = $1 AND election_id = $2 AND etat = 'deposee'")
                     .bind(etab)
                     .bind(id)
@@ -702,6 +739,9 @@ impl PgEnt {
             }
             "clore" => {
                 exiger(&e, &["candidatures_arretees"], "le vote se clôt après l'arrêt des candidatures")?;
+                if domain_eleve::horloge::jour_paris() < e.date_scrutin {
+                    return Err(refus(RefusMetier::Conflit, "le vote ne se clôt pas avant le jour du scrutin"));
+                }
                 "close"
             }
             "annuler" => {
@@ -764,7 +804,7 @@ impl PgEnt {
         if ![1, 2].contains(&no) {
             return Err(refus(RefusMetier::Invalide, "saisie n° 1 ou n° 2"));
         }
-        if cmd.votants > cmd.inscrits || cmd.blancs + cmd.nuls > cmd.votants {
+        if cmd.votants > cmd.inscrits || u64::from(cmd.blancs) + u64::from(cmd.nuls) > u64::from(cmd.votants) {
             return Err(refus(RefusMetier::Invalide, "chiffres incohérents (votants, blancs, nuls)"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -974,7 +1014,7 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        if annulation {
+        if annulation && e.etat != "annulee" {
             sqlx::query(
                 "UPDATE ent_mandat SET clos_le = GREATEST(du, $3), motif_cloture = 'annulation', clos_par = $4
                   WHERE etablissement_id = $1 AND election_id = $2 AND clos_le IS NULL",
@@ -1103,7 +1143,7 @@ impl PgEnt {
         .map_err(db)?;
         let mut out = Vec::new();
         for (id,) in ids {
-            let election = vue(&mut tx, etab, id).await?;
+            let mut election = vue(&mut tx, etab, id).await?;
             let proclamee = election.etat == "proclamee";
             let mut l = listes(&mut tx, etab, id).await?;
             l.retain(|x| x.etat == "recevable");
@@ -1113,6 +1153,13 @@ impl PgEnt {
                 for x in &mut l {
                     x.voix = None;
                 }
+                // L'explication détaille les voix de chaque liste (R-IVD13).
+                election.explication = None;
+            }
+            election.empreinte = None;
+            // Les étapes du dépouillement (écart entre saisies, égalité, calcul) restent au bureau jusqu'à la proclamation.
+            if ["saisie", "ecart", "departage_requis", "calculee"].contains(&election.etat.as_str()) {
+                election.etat = "close".into();
             }
             let ma: Option<(Option<String>,)> = sqlx::query_as(
                 "SELECT r.decision FROM ent_election_reclamation r WHERE r.etablissement_id = $1 AND r.election_id = $2 AND r.depose_par = $3 ORDER BY r.depose_le DESC LIMIT 1",
@@ -1149,6 +1196,7 @@ struct Election {
     source_college: Option<String>,
     reference: NaiveDate,
     candidatures_le: NaiveDate,
+    date_scrutin: NaiveDate,
     urne: bool,
     correspondance: bool,
     etat: String,
@@ -1157,7 +1205,7 @@ struct Election {
 async fn verrouiller(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Election, EntDbError> {
     let r = sqlx::query(
         "SELECT id, instance_id, categorie, mode_code, sieges_titulaires, suppleants, college_code, source_instance_id, source_college_code,
-                date_reference, candidatures_le, urne, correspondance, etat
+                date_reference, candidatures_le, date_scrutin, urne, correspondance, etat
            FROM ent_election WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
     )
     .bind(etab)
@@ -1178,6 +1226,7 @@ async fn verrouiller(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<El
         source_college: r.get("source_college_code"),
         reference: r.get("date_reference"),
         candidatures_le: r.get("candidatures_le"),
+        date_scrutin: r.get("date_scrutin"),
         urne: r.get("urne"),
         correspondance: r.get("correspondance"),
         etat: r.get("etat"),
@@ -1229,6 +1278,33 @@ async fn vue(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<ElectionVu
     })
 }
 
+/// Collège des sièges à pourvoir : celui qui est demandé (il doit exister pour ce type d'instance), sinon celui qui
+/// correspond aux électeurs. Un collège inconnu créerait des sièges hors de la composition de l'instance.
+async fn college_de(conn: &mut PgConnection, etab: Uuid, instance: Uuid, categorie: &str, demande: Option<&str>) -> Result<Option<String>, EntDbError> {
+    let connus: Vec<String> = sqlx::query_scalar(
+        "SELECT c.code FROM ent_instance i JOIN ref_instance_college c ON c.type_id = i.type_id WHERE i.etablissement_id = $1 AND i.id = $2 ORDER BY c.ordre",
+    )
+    .bind(etab)
+    .bind(instance)
+    .fetch_all(conn)
+    .await
+    .map_err(db)?;
+    if let Some(d) = demande.map(str::trim).filter(|d| !d.is_empty()) {
+        if !connus.is_empty() && !connus.iter().any(|c| c == d) {
+            return Err(refus(RefusMetier::Invalide, "collège inconnu pour ce type d'instance"));
+        }
+        return Ok(Some(d.to_string()));
+    }
+    let voulus: &[&str] = match categorie {
+        "parents" => &["parents"],
+        "personnels_enseignement" => &["personnels_enseignement", "personnels"],
+        "personnels_atss" => &["personnels_atss", "personnels"],
+        "eleves_classes" => &["eleves"],
+        _ => &[],
+    };
+    Ok(voulus.iter().find(|v| connus.iter().any(|c| c == *v)).map(|v| (*v).to_string()))
+}
+
 async fn ma_personne(conn: &mut PgConnection, etab: Uuid, acteur: Uuid) -> Result<Option<Uuid>, EntDbError> {
     let r: Option<(Uuid,)> = sqlx::query_as(
         "SELECT p.id FROM ent_personne p WHERE p.etablissement_id = $1 AND (p.user_id = $2
@@ -1243,13 +1319,29 @@ async fn ma_personne(conn: &mut PgConnection, etab: Uuid, acteur: Uuid) -> Resul
     Ok(r.map(|(i,)| i))
 }
 
+/// La personne figure-t-elle sur une autre liste déposée ou recevable ? (L'élection est verrouillée par l'appelant.)
+async fn ailleurs(conn: &mut PgConnection, etab: Uuid, election: Uuid, sauf: Option<Uuid>, personne: Uuid) -> Result<bool, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_election_candidat c JOIN ent_election_liste l ON l.etablissement_id = c.etablissement_id AND l.id = c.liste_id
+                         WHERE c.etablissement_id = $1 AND c.election_id = $2 AND c.personne_id = $3 AND l.etat IN ('deposee', 'recevable')
+                           AND ($4::uuid IS NULL OR l.id <> $4))",
+    )
+    .bind(etab)
+    .bind(election)
+    .bind(personne)
+    .bind(sauf)
+    .fetch_one(conn)
+    .await
+    .map_err(db)
+}
+
 async fn inscrire(conn: &mut PgConnection, etab: Uuid, election: Uuid, personne: Uuid, raison: &str, anomalie: Option<&str>, par: &str) -> Result<(), EntDbError> {
     let n = sqlx::query(
         "INSERT INTO ent_election_electeur (id, etablissement_id, election_id, personne_id, raison_code, anomalie, inscrit_par)
          SELECT $1, $2, $3, p.id, $5, $6, $7 FROM ent_personne p WHERE p.etablissement_id = $2 AND p.id = $4
          ON CONFLICT (etablissement_id, election_id, personne_id)
          DO UPDATE SET retire_le = NULL, raison_code = EXCLUDED.raison_code, inscrit_par = EXCLUDED.inscrit_par
-          WHERE ent_election_electeur.retire_le IS NOT NULL",
+          WHERE ent_election_electeur.retire_le IS NOT NULL AND EXCLUDED.inscrit_par <> 'calcul'",
     )
     .bind(Uuid::new_v4())
     .bind(etab)
@@ -1385,7 +1477,7 @@ async fn calculer_corps(conn: &mut PgConnection, etab: Uuid, e: &Election) -> Re
             let rows: Vec<(Uuid,)> = sqlx::query_as(
                 "SELECT DISTINCT m.personne_id FROM ent_mandat m
                    JOIN ent_instance_siege s ON s.etablissement_id = m.etablissement_id AND s.id = m.siege_id
-                  WHERE m.etablissement_id = $1 AND m.instance_id = $2 AND m.du <= $3 AND (m.clos_le IS NULL OR m.clos_le > $3)
+                  WHERE m.etablissement_id = $1 AND m.instance_id = $2 AND m.du <= $3 AND COALESCE(m.clos_le, m.au_prevu, 'infinity'::date) > $3
                     AND ($4::text IS NULL OR s.college_code = $4)",
             )
             .bind(etab)
@@ -1660,7 +1752,7 @@ async fn creer_mandats(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, e: &El
     .await
     .map_err(db)?;
     let elus = sqlx::query(
-        "SELECT s.id, s.qualite, s.rang::int AS rang, c.personne_id FROM ent_election_siege s
+        "SELECT s.id, s.qualite, s.liste_id, c.personne_id FROM ent_election_siege s
            JOIN ent_election_candidat c ON c.etablissement_id = s.etablissement_id AND c.id = s.candidat_id
           WHERE s.etablissement_id = $1 AND s.election_id = $2 AND s.mandat_id IS NULL ORDER BY s.qualite DESC, s.rang",
     )
@@ -1669,16 +1761,17 @@ async fn creer_mandats(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, e: &El
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    let mut titulaires: Vec<Uuid> = Vec::new();
+    // Le n-ième suppléant d'une liste supplée le n-ième titulaire de **cette** liste.
+    let mut titulaires: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+    let mut suppleants: HashMap<Uuid, usize> = HashMap::new();
     for r in elus {
         let qualite: String = r.get("qualite");
-        let rang: i32 = r.get("rang");
+        let liste: Uuid = r.get("liste_id");
         let titulaire = if qualite == "suppleant" {
-            if titulaires.is_empty() {
-                None
-            } else {
-                Some(titulaires[(rang as usize - 1) % titulaires.len()])
-            }
+            let n = suppleants.entry(liste).or_default();
+            let t = titulaires.get(&liste).and_then(|t| t.get(*n)).copied();
+            *n += 1;
+            t
         } else {
             None
         };
@@ -1687,7 +1780,7 @@ async fn creer_mandats(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, e: &El
         }
         let siege = siege_libre(conn, etab, e, &qualite, titulaire, jour).await?;
         if qualite == "titulaire" {
-            titulaires.push(siege);
+            titulaires.entry(liste).or_default().push(siege);
         }
         let mandat = Uuid::new_v4();
         sqlx::query(

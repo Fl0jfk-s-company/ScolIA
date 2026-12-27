@@ -104,9 +104,9 @@ async fn election_des_parents_puis_seance_et_deliberation() {
         source_instance_id: None,
         source_college_code: None,
         classes: vec![],
-        date_scrutin: jour + Duration::days(30),
+        date_scrutin: jour,
         liste_le: Some(jour),
-        candidatures_le: Some(jour + Duration::days(10)),
+        candidatures_le: Some(jour),
         correspondance: None,
         urne: None,
     };
@@ -160,6 +160,7 @@ async fn election_des_parents_puis_seance_et_deliberation() {
     let miennes = ent.mes_elections_for_actor(etab, cast.parent_lea.user_id).await.unwrap();
     let m = miennes.iter().find(|m| m.election.id == e.id).unwrap();
     assert!(!m.elus.is_empty() && m.depouillement.is_none(), "moins de 10 votants : pas de détail");
+    assert!(m.election.explication.is_none() && m.election.empreinte.is_none(), "l'explication donne les voix");
 
     // Séance du CA : ordre du jour, convocation, quorum, vote, délibération, transmission, registre.
     let creer = |d: NaiveDate| CreerSeance { instance_id: ca, date_seance: d, heure: NaiveTime::from_hms_opt(18, 0, 0).unwrap(), lieu: None, urgence: false, motif_urgence: None, sans_quorum_de: None };
@@ -207,4 +208,136 @@ async fn election_des_parents_puis_seance_et_deliberation() {
     ent.election_recours_decider_for_actor(etab, dir, "direction", r, true).await.unwrap();
     let compo = ent.instance_composition_for_actor(etab, dir, "direction", ca, jour + Duration::days(1)).await.unwrap();
     assert_eq!(compo.en_exercice_deliberatif, 0);
+}
+
+/// Liste saisie à la main, réclamations, candidatures redéposées, suppléants de la bonne liste ; puis voix d'un suppléant,
+/// approbation d'un PV tardif et seconde convocation sans quorum.
+#[tokio::test]
+async fn suppleants_par_liste_reclamations_et_seconde_convocation() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let (etab, dir, cpe) = (cast.etablissement_id, cast.direction.user_id, cast.cpe.user_id);
+    let jour = domain_eleve::horloge::jour_paris();
+    let debut = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap().min(jour);
+    let annee = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_annee_scolaire (id, etablissement_id, libelle, date_debut, date_fin) VALUES ($1, $2, $3, $4, $5)")
+        .bind(annee)
+        .bind(etab)
+        .bind(format!("L28b-{annee}"))
+        .bind(debut)
+        .bind(jour + Duration::days(300))
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let mut p = Vec::new();
+    for nom in ["Un", "Deux", "Trois", "Quatre", "Cinq", "Six"] {
+        let id = Uuid::new_v4();
+        sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, prenom) VALUES ($1, $2, $3, 'L28b')").bind(id).bind(etab).bind(nom).execute(ent.pool_verif()).await.unwrap();
+        p.push(id);
+    }
+    let ca = ent
+        .instance_creer_for_actor(etab, dir, "direction", CreerInstance { type_code: Some("ca".into()), libelle: None, annee_id: annee, du: debut, au: None })
+        .await
+        .unwrap()
+        .id;
+    let ouvrir = |college: &str, scrutin: NaiveDate| OuvrirElection {
+        instance_id: ca,
+        categorie: "libre".into(),
+        libelle: "Élection libre".into(),
+        college_code: Some(college.into()),
+        mode_code: Some("proportionnelle_plus_fort_reste".into()),
+        sieges_titulaires: 3,
+        suppleants: Some(true),
+        source_instance_id: None,
+        source_college_code: None,
+        classes: vec![],
+        date_scrutin: scrutin,
+        liste_le: Some(jour),
+        candidatures_le: Some(jour),
+        correspondance: None,
+        urne: None,
+    };
+    assert!(ent.election_ouvrir_for_actor(etab, dir, "direction", ouvrir("enseignement_education", jour)).await.is_err(), "collège inconnu");
+    // Un scrutin à venir ne se clôt pas.
+    let tot = ent.election_ouvrir_for_actor(etab, dir, "direction", ouvrir("parents", jour + Duration::days(3))).await.unwrap().id;
+    ent.election_electeur_ajouter_for_actor(etab, dir, "direction", tot, p[0]).await.unwrap();
+    ent.election_figer_for_actor(etab, dir, "direction", tot).await.unwrap();
+    ent.election_etape_for_actor(etab, dir, "direction", tot, "arreter_candidatures").await.unwrap();
+    assert!(ent.election_etape_for_actor(etab, dir, "direction", tot, "clore").await.is_err());
+
+    let e = ent.election_ouvrir_for_actor(etab, dir, "direction", ouvrir("parents", jour)).await.unwrap().id;
+    for x in &p[..5] {
+        ent.election_electeur_ajouter_for_actor(etab, dir, "direction", e, *x).await.unwrap();
+    }
+    ent.election_figer_for_actor(etab, dir, "direction", e).await.unwrap();
+    let inscrits = || async { ent.election_electeurs_for_actor(etab, dir, "direction", e).await.unwrap().iter().filter(|x| !x.retire).count() };
+    // Une réclamation acceptée n'enlève jamais son vote à un inscrit ; elle inscrit un absent ; le retrait est explicite.
+    for (qui, retirer, attendu) in [(p[0], false, 5), (p[5], false, 6), (p[5], true, 5)] {
+        ent.election_reclamer(etab, dir, "direction", e, "Vérifier", Some(qui)).await.unwrap();
+        let rec = ent.election_detail_for_actor(etab, dir, "direction", e).await.unwrap().reclamations;
+        let r = rec.iter().find(|r| r.decision.is_none()).unwrap().id;
+        ent.election_reclamation_decider_for_actor(etab, dir, "direction", r, true, retirer, None).await.unwrap();
+        assert_eq!(inscrits().await, attendu);
+    }
+    let liste = |nom: &str, c: &[Uuid]| DeposerListe { libelle: nom.into(), candidats: c.to_vec(), profession_foi: None };
+    // Une liste retirée se redépose avec les mêmes noms, mais ne redevient pas recevable à côté de la nouvelle.
+    ent.election_liste_deposer_for_actor(etab, dir, "direction", e, liste("A", &p[..2])).await.unwrap();
+    let a1 = ent.election_detail_for_actor(etab, dir, "direction", e).await.unwrap().listes[0].id;
+    ent.election_liste_statuer_for_actor(etab, dir, "direction", a1, "retiree", None).await.unwrap();
+    ent.election_liste_deposer_for_actor(etab, dir, "direction", e, liste("A corrigée", &p[..3])).await.unwrap();
+    assert!(ent.election_liste_statuer_for_actor(etab, dir, "direction", a1, "recevable", None).await.is_err());
+    ent.election_liste_deposer_for_actor(etab, dir, "direction", e, liste("B", &p[3..5])).await.unwrap();
+    ent.election_etape_for_actor(etab, dir, "direction", e, "arreter_candidatures").await.unwrap();
+    ent.election_etape_for_actor(etab, dir, "direction", e, "clore").await.unwrap();
+    let l = ent.election_detail_for_actor(etab, dir, "direction", e).await.unwrap().listes;
+    let voix = || vec![VoixListe { liste_id: l[1].id, voix: 3 }, VoixListe { liste_id: l[2].id, voix: 2 }];
+    let saisie = || SaisirElection { inscrits: 5, votants: 5, blancs: 0, nuls: 0, voix: voix() };
+    assert!(ent.election_saisir_for_actor(etab, dir, "direction", e, 1, SaisirElection { blancs: u32::MAX, nuls: 6, ..saisie() }).await.is_err());
+    ent.election_saisir_for_actor(etab, dir, "direction", e, 1, saisie()).await.unwrap();
+    ent.election_saisir_for_actor(etab, cpe, "cpe", e, 2, saisie()).await.unwrap();
+    ent.election_calculer_for_actor(etab, dir, "direction", e).await.unwrap();
+    ent.election_proclamer_for_actor(etab, dir, "direction", e).await.unwrap();
+    // La liste A (trois noms) a deux titulaires et un suppléant ; le suppléant de B supplée le titulaire de B.
+    let titulaire_de_b: Uuid = sqlx::query_scalar(
+        "SELECT mt.personne_id FROM ent_mandat m JOIN ent_instance_siege g ON g.id = m.siege_id JOIN ent_mandat mt ON mt.siege_id = g.titulaire_siege_id
+          WHERE m.etablissement_id = $1 AND m.instance_id = $2 AND m.personne_id = $3",
+    )
+    .bind(etab)
+    .bind(ca)
+    .bind(p[4])
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(titulaire_de_b, p[3]);
+
+    let creer = |d: i64, sans_quorum_de: Option<Uuid>| CreerSeance { instance_id: ca, date_seance: jour + Duration::days(d), heure: NaiveTime::from_hms_opt(18, 0, 0).unwrap(), lieu: None, urgence: false, motif_urgence: None, sans_quorum_de };
+    let point = || AjouterPoint { intitule: "Bilan".into(), nature: "debat".into(), objet_type: None, objet_id: None, projet_texte: None };
+    let s1 = ent.seance_creer_for_actor(etab, dir, "direction", creer(9, None)).await.unwrap().id;
+    let s2 = ent.seance_creer_for_actor(etab, dir, "direction", creer(20, None)).await.unwrap().id;
+    for s in [s1, s2] {
+        ent.seance_point_ajouter_for_actor(etab, dir, "direction", s, point()).await.unwrap();
+    }
+    ent.seance_convoquer_for_actor(etab, dir, "direction", s1).await.unwrap();
+    let membres = ent.seance_detail_for_actor(etab, dir, "direction", s1).await.unwrap().membres;
+    assert_eq!(membres.len(), 5);
+    let presences = membres.iter().map(|m| Presence { mandat_id: m.mandat_id, statut: "present".into(), represente_par: None }).collect();
+    ent.seance_presences_for_actor(etab, dir, "direction", s1, presences).await.unwrap();
+    assert_eq!(ent.seance_detail_for_actor(etab, dir, "direction", s1).await.unwrap().comptes, 3, "un suppléant ne vote pas à côté de son titulaire");
+    ent.seance_ouvrir_for_actor(etab, dir, "direction", s1).await.unwrap();
+    ent.seance_fin_for_actor(etab, dir, "direction", s1, false).await.unwrap();
+    ent.seance_pv_for_actor(etab, dir, "direction", s1, None).await.unwrap();
+    // Le PV est rédigé après la création de la séance suivante : il entre à l'ordre du jour à la convocation.
+    ent.seance_convoquer_for_actor(etab, dir, "direction", s2).await.unwrap();
+    let points = ent.seance_detail_for_actor(etab, dir, "direction", s2).await.unwrap().points;
+    assert_eq!(points.iter().map(|x| x.nature.as_str()).collect::<Vec<_>>(), vec!["debat", "approbation_pv"]);
+    assert!(ent.seance_ouvrir_for_actor(etab, dir, "direction", s2).await.is_err(), "quorum non atteint");
+    ent.seance_fin_for_actor(etab, dir, "direction", s2, true).await.unwrap();
+    let s3 = ent.seance_creer_for_actor(etab, dir, "direction", creer(30, Some(s2))).await.unwrap().id;
+    assert!(ent.seance_convoquer_for_actor(etab, dir, "direction", s3).await.is_err(), "5 à 8 jours après la première");
+    ent.seance_fin_for_actor(etab, dir, "direction", s3, true).await.unwrap();
+    assert!(ent.seance_creer_for_actor(etab, dir, "direction", creer(31, Some(s3))).await.is_err(), "séance jamais convoquée");
+    let s4 = ent.seance_creer_for_actor(etab, dir, "direction", creer(25, Some(s2))).await.unwrap().id;
+    let d = ent.seance_detail_for_actor(etab, dir, "direction", s4).await.unwrap();
+    assert_eq!((d.points.len(), d.quorum_atteint), (2, Some(true)));
+    ent.seance_convoquer_for_actor(etab, dir, "direction", s4).await.unwrap();
+    ent.seance_ouvrir_for_actor(etab, dir, "direction", s4).await.unwrap();
 }

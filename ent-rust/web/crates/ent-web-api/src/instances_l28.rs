@@ -116,12 +116,14 @@ pub struct MonElection {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Seance {
     pub id: Uuid,
+    pub instance_id: Uuid,
     pub instance_libelle: String,
     pub numero: i32,
     pub date_seance: NaiveDate,
     pub heure: String,
     pub lieu: Option<String>,
     pub etat: String,
+    pub convoquee_le: Option<NaiveDate>,
     pub quorum_requis: Option<i32>,
     pub pv_etat: String,
 }
