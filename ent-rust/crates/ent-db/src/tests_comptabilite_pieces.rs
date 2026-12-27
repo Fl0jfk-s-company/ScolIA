@@ -320,3 +320,64 @@ async fn cg21_validation_en_une_seule_transaction() {
     let p = ent.cg_piece_a(c.etab, c.sec, SEC, p2.id).await.unwrap().piece;
     assert_eq!((p.etat.as_str(), p.facture_id, gagnee.facture.blocage_motif), ("validee", Some(gagnee.facture.id), None));
 }
+
+fn facture_ubl(reference: &str, iban: &str, ht: &str, tva: &str, ttc: &str) -> Vec<u8> {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2">
+<cbc:ID>{reference}</cbc:ID><cbc:IssueDate>2026-11-15</cbc:IssueDate><cbc:DueDate>2026-12-15</cbc:DueDate><cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>
+<cac:AccountingSupplierParty><cac:Party><cac:PartyIdentification><cbc:ID schemeID="0002">{SIREN_OK}</cbc:ID></cac:PartyIdentification></cac:Party></cac:AccountingSupplierParty>
+<cac:PaymentMeans><cac:PayeeFinancialAccount><cbc:ID>{iban}</cbc:ID></cac:PayeeFinancialAccount></cac:PaymentMeans>
+<cac:TaxTotal><cbc:TaxAmount currencyID="EUR">{tva}</cbc:TaxAmount></cac:TaxTotal>
+<cac:LegalMonetaryTotal><cbc:TaxExclusiveAmount currencyID="EUR">{ht}</cbc:TaxExclusiveAmount><cbc:TaxInclusiveAmount currencyID="EUR">{ttc}</cbc:TaxInclusiveAmount></cac:LegalMonetaryTotal>
+</Invoice>"#
+    )
+    .into_bytes()
+}
+
+/// CG21 : une facture électronique structurée (UBL) se lit sans OCR (source `structure`), reste à valider par une personne, ne se dépose
+/// pas deux fois, alerte si l'IBAN diffère de l'IBAN validé, et un XML piégé, un avoir ou une autre devise sont refusés.
+#[tokio::test]
+async fn cg21_facture_electronique_structuree() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (c, _prof) = cadre_factures(&ent, &cast).await;
+    let f = fournisseur_payable(&ent, &c, "Papeterie du Port", Some(SIREN_OK), IBAN_A, "0235000000").await;
+    let champ = |d: &PieceDetailDto, n: &str| d.champs.iter().find(|x| x.champ == n).cloned();
+    // 1. Lecture : champs structurés, fournisseur reconnu par le SIREN, rien de validé sans geste humain, pas de zone d'image.
+    let p1 = deposer(&ent, &c, facture_ubl("FE-2026-001", IBAN_A, "100.00", "20.00", "120.00"), None).await.unwrap();
+    assert_eq!((p1.etat.as_str(), p1.mime.as_str(), p1.fournisseur_id, p1.alertes), ("a_valider", "application/xml", Some(f.id), 0));
+    let d1 = ent.cg_piece_a(c.etab, c.sec, SEC, p1.id).await.unwrap();
+    let ttc = champ(&d1, "total_ttc").unwrap();
+    assert_eq!((ttc.valeur.as_str(), ttc.source.as_str(), ttc.confiance, ttc.page, ttc.moteur.as_str()), ("12000", "structure", 1000, None, "structure-1"));
+    assert_eq!(champ(&d1, "reference").unwrap().valeur, "FE-2026-001");
+    assert_eq!(champ(&d1, "date_echeance").unwrap().valeur, "2026-12-15");
+    assert!(!champ(&d1, "iban").unwrap().valeur.contains("2004"), "l'IBAN reste masqué");
+    assert!(d1.validees.is_empty());
+    // L'original XML n'est pas servi en ligne.
+    assert!(ent.cg_lien_piece_a(c.etab, c.sec, SEC, p1.id).await.is_err());
+    // 2. Le même fichier ne se dépose pas deux fois.
+    let doublon = deposer(&ent, &c, facture_ubl("FE-2026-001", IBAN_A, "100.00", "20.00", "120.00"), None).await;
+    assert!(matches!(&doublon, Err(EntDbError::ConflitDossierDetail(m)) if m.contains(&p1.numero)), "{doublon:?}");
+    // 3. Relecture : nouvelle passe structurée identique.
+    let r = ent.cg_relire_piece_a(c.etab, c.sec, SEC, p1.id, &RelirePieceBody { fournisseur_id: Some(f.id) }, t(12, 14)).await.unwrap();
+    assert_eq!(r.champs.iter().find(|x| x.champ == "total_ttc").map(|x| x.valeur.clone()), Some("12000".into()));
+    // 4. IBAN différent de l'IBAN validé du fournisseur : alerte de fraude, comme pour un PDF.
+    let p4 = deposer(&ent, &c, facture_ubl("FE-2026-002", IBAN_B, "100.00", "20.00", "120.00"), None).await.unwrap();
+    let d4 = ent.cg_piece_a(c.etab, c.sec, SEC, p4.id).await.unwrap();
+    assert!(d4.controles.iter().any(|k| k.code == "iban_different" && k.gravite == "fraude"), "{:?}", d4.controles);
+    // 5. Totaux incohérents : annotés, jamais corrigés.
+    let p5 = deposer(&ent, &c, facture_ubl("FE-2026-003", IBAN_A, "100.00", "20.00", "150.00"), None).await.unwrap();
+    let d5 = ent.cg_piece_a(c.etab, c.sec, SEC, p5.id).await.unwrap();
+    assert!(d5.controles.iter().any(|k| k.code == "total_incoherent"), "{:?}", d5.controles);
+    // 6. Refus : DTD (entités), avoir, autre devise, XML cassé, type de pièce autre que facture. Rien n'est créé.
+    let avant = nb_pieces(&ent, c.etab).await;
+    let dtd = br#"<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><Invoice><ID>&e;</ID></Invoice>"#.to_vec();
+    invalide(deposer(&ent, &c, dtd, None).await);
+    let avoir = String::from_utf8(facture_ubl("FE-2026-004", IBAN_A, "1.00", "0.20", "1.20")).unwrap().replace("<cbc:DocumentCurrencyCode>", "<cbc:InvoiceTypeCode>381</cbc:InvoiceTypeCode><cbc:DocumentCurrencyCode>");
+    invalide(deposer(&ent, &c, avoir.into_bytes(), None).await);
+    let dollars = String::from_utf8(facture_ubl("FE-2026-005", IBAN_A, "1.00", "0.20", "1.20")).unwrap().replace(">EUR<", ">USD<");
+    invalide(deposer(&ent, &c, dollars.into_bytes(), None).await);
+    invalide(deposer(&ent, &c, b"<Invoice><ID>1</Invoice>".to_vec(), None).await);
+    invalide(deposer(&ent, &c, facture_ubl("FE-2026-006", IBAN_A, "1.00", "0.20", "1.20"), Some("releve")).await);
+    assert_eq!(nb_pieces(&ent, c.etab).await, avant);
+}
