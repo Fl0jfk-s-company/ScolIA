@@ -1174,6 +1174,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_doc_courrier_suivi", "documents", Portee::Etablissement).perso().export(),
     t("ent_doc_defi", "documents", Portee::Etablissement).perso(),
     t("ent_doc_document", "documents", Portee::Etablissement).perso().export(),
+    t("ent_doc_elimination_reglage", "documents", Portee::Etablissement),
     t("ent_doc_entite", "documents", Portee::Etablissement),
     t("ent_doc_entite_famille", "documents", Portee::Etablissement),
     t("ent_doc_entite_identifiant", "documents", Portee::Etablissement),

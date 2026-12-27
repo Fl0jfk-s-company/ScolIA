@@ -724,6 +724,8 @@ impl PgEnt {
             annule_le,
         )
         .await?;
+        // Éliminé : les données figées n'existent plus, seule l'authenticité se dit encore.
+        let mode = if etat_doc == "elimine" { Verification::AuthenticiteSeule } else { mode };
         let reponse = match mode {
             Verification::AuthenticiteSeule => ReponseVerification::Authentique {
                 emetteur,
@@ -878,7 +880,8 @@ async fn etat_verifie(
     courante: i32,
     annule_le: Option<NaiveDate>,
 ) -> Result<EtatVerifie, EntDbError> {
-    if etat_doc == "annule" {
+    // Annulé, même éliminé depuis : un document annulé ne redevient jamais valable.
+    if etat_doc == "annule" || annule_le.is_some() {
         return Ok(EtatVerifie::Annule {
             le: annule_le.unwrap_or(NaiveDate::MIN),
         });

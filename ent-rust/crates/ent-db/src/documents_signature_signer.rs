@@ -1462,6 +1462,15 @@ impl PgEnt {
         if c.etat != "complet" {
             return Err(refus(RefusMetier::Conflit, "le circuit n'est pas complet"));
         }
+        let elimine: bool = sqlx::query_scalar("SELECT etat = 'elimine' FROM ent_doc_document WHERE etablissement_id = $1 AND id = $2")
+            .bind(a.etablissement_id)
+            .bind(c.document_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if elimine {
+            return Err(introuvable());
+        }
         let r = sqlx::query(
             "SELECT pdf_signe_cle_objet, preuve_cle_objet, pdf_signe_sha256, preuve_sha256
                FROM ent_doc_circuit WHERE etablissement_id = $1 AND id = $2",

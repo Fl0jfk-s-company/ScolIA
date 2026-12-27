@@ -151,6 +151,7 @@ pub mod documents_coffre;
 pub mod documents_acces;
 pub mod documents_demarches;
 pub mod documents_lots;
+pub mod documents_elimination;
 pub mod documents_habillage;
 pub mod courriers;
 pub mod courriers_imprimes;
@@ -2024,6 +2025,8 @@ mod tests_documents_d5;
 mod tests_documents_d6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_documents_d10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_documents_elimination;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat;
 #[cfg(all(test, feature = "labo"))]

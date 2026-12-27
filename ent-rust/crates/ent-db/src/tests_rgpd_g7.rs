@@ -31,7 +31,7 @@ pub(crate) async fn regles_validees(ent: &PgEnt, cast: &LaboCast, codes: &[&str]
 }
 
 /// Donne le droit de valider les lots à un compte du personnel.
-async fn relecteur(ent: &PgEnt, cast: &LaboCast, compte: Uuid) -> (Uuid, &'static str) {
+pub(crate) async fn relecteur(ent: &PgEnt, cast: &LaboCast, compte: Uuid) -> (Uuid, &'static str) {
     let etab = cast.etablissement_id;
     let droit = |action| Droit {
         action,
