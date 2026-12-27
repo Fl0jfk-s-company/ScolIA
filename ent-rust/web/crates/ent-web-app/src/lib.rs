@@ -90,6 +90,8 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/web/preinscription") view=modules::inscriptions::PagePreinscription/>
                 <Route path=path!("/web/invitation") view=modules::inscriptions::PageInvitation/>
                 <Route path=path!("/web/accord") view=modules::inscriptions::PageAccord/>
+                // Socle 33, lot VI1 : invité sans compte à une visio (lien nominatif et code).
+                <Route path=path!("/web/visio-invitation") view=modules::visio::PageInvitationVisio/>
                 <Route path=path!("/web/rendez-vous-inscription") view=modules::accueil_public::PageRendezVousInscription/>
                 <Route path=path!("/web/portes-ouvertes") view=modules::accueil_public::PagePortesOuvertes/>
                 <Route path=path!("/web/evenement/:slug") view=modules::invitations::PageInvitationPublique/>
@@ -404,7 +406,10 @@ pub fn App() -> impl IntoView {
                     // Socle 33 (visio), lot VI1 : rendez-vous à distance.
                     <ParentRoute path=path!("visio") view=GroupeRoutes>
                         <Route path=path!("") view=modules::visio::PageVisio/>
-                        <Route path=path!("rdv/:id") view=modules::visio::PageSalleVisio/>
+                        <Route path=path!("rdv/:id") view=modules::visio::PageSalleRdv/>
+                        <Route path=path!("salle/:contexte/:id") view=modules::visio::PageSalleContexte/>
+                        <Route path=path!("conversation/:id") view=modules::visio::PageAppelConversation/>
+                        <Route path=path!("appel/:id") view=modules::visio::PageDecrocher/>
                     </ParentRoute>
                     <Route path=path!("formulaires") view=modules::formulaires::PageFormulaires/>
                     // Socle 18 (FO2, FO3) : moteur de formulaires.

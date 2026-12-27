@@ -23,7 +23,8 @@ use super::modele::{
 };
 use super::traduction::{a_demander, CorpsTraduit};
 use super::{focaliser, focaliser_si_perdu, traiter_echec};
-use crate::noyau::coquille::use_droits;
+use crate::modules::visio::modele::page_appel;
+use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
 use crate::noyau::non_lus::use_non_lus;
@@ -108,6 +109,7 @@ pub fn PageConversation() -> impl IntoView {
 #[component]
 fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>) -> impl IntoView {
     let droits = use_droits();
+    let droits_moteur = use_droits_moteur();
     let navigate = use_navigate();
     let notifications = use_notifications();
     let non_lus = use_non_lus();
@@ -436,6 +438,12 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
             })
             compacte=true
         >
+            // Socle 33 : appel en visio entre personnels ; rien ne part avant le bouton « Appeler » de la salle.
+            {move || {
+                droits_moteur.get().a("visio.appeler").then(|| fil_id().map(|i| view! {
+                    <LienBouton href=page_appel(i) variante=Variante::Secondaire>"Appeler en visio"</LienBouton>
+                }))
+            }}
             {move || {
                 droits.get().messagerie_personnel.then(|| view! {
                     <Bouton variante=Variante::Secondaire on_click=ouvrir_classement>"Classer"</Bouton>

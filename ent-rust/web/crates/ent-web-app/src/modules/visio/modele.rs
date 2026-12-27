@@ -2,7 +2,8 @@
 
 use chrono::NaiveDate;
 use ent_types::communication::{CreneauVuDto, LignePlanningDto};
-use ent_web_api::{ApiError, EntreeVisio, FaitCreneauVisio};
+use ent_web_api::{ApiError, EntreeVisio};
+use leptos::prelude::{GetUntracked, RwSignal};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -13,19 +14,128 @@ pub const RELANCE_ATTENTE_S: u32 = 7;
 
 pub const ATTEND_LE_SERVEUR: &str = "L'image et le son attendent le serveur de visioconférence.";
 
-pub fn page_salle(creneau: Uuid) -> String {
-    format!("/web/visio/rdv/{creneau}")
+/// La salle d'un rendez-vous parents-professeurs ou de l'agenda.
+pub fn page_salle(rdv: Uuid) -> String {
+    format!("/web/visio/rdv/{rdv}")
 }
 
-/// Mes rendez-vous d'enseignant réservés du `jour` (heure de Paris), dans l'ordre.
-pub fn du_jour(lignes: &[LignePlanningDto], jour: NaiveDate) -> Vec<LignePlanningDto> {
-    let mut l: Vec<_> = lignes
-        .iter()
-        .filter(|c| c.statut == "reserve" && a_paris(c.debut).date() == jour)
-        .cloned()
-        .collect();
-    l.sort_by_key(|c| c.debut);
-    l
+/// La salle d'un autre contexte (cours, réunion, conseil, instance…).
+pub fn page_contexte(contexte: &str, id: Uuid) -> String {
+    if contexte == "rdv" {
+        page_salle(id)
+    } else {
+        format!("/web/visio/salle/{contexte}/{id}")
+    }
+}
+
+/// Appeler les collègues d'une conversation.
+pub fn page_appel(conversation: Uuid) -> String {
+    format!("/web/visio/conversation/{conversation}")
+}
+
+/// Répondre à un appel reçu.
+pub fn page_decrocher(appel: Uuid) -> String {
+    format!("/web/visio/appel/{appel}")
+}
+
+pub const CONTEXTES: [&str; 7] = [
+    "seance",
+    "rdv",
+    "reunion",
+    "conseil",
+    "instance",
+    "permanence",
+    "essai",
+];
+
+pub fn libelle_contexte(contexte: &str) -> &'static str {
+    match contexte {
+        "seance" => "Cours à distance",
+        "rdv" => "Rendez-vous",
+        "reunion" => "Réunion",
+        "conseil" => "Conseil de classe",
+        "instance" => "Instance",
+        "permanence" => "Permanence",
+        _ => "Salle",
+    }
+}
+
+/// D'où l'on entre dans une salle.
+#[derive(Clone, Debug)]
+pub enum Source {
+    Salle {
+        contexte: String,
+        id: Uuid,
+    },
+    Appeler(Uuid),
+    Decrocher(Uuid),
+    /// Sans compte : le lien reçu et le code saisi, gardés dans la mémoire de la page seulement.
+    Invite {
+        lien: RwSignal<String>,
+        code: RwSignal<String>,
+    },
+}
+
+impl Source {
+    pub fn invite(&self) -> bool {
+        matches!(self, Source::Invite { .. })
+    }
+
+    /// Contexte et identifiant d'une salle où le serveur accepte des invités sans compte.
+    pub fn invitable(&self) -> Option<(&str, Uuid)> {
+        match self {
+            Source::Salle { contexte, id }
+                if ["rdv", "reunion", "seance", "instance", "conseil"]
+                    .contains(&contexte.as_str()) =>
+            {
+                Some((contexte, *id))
+            }
+            _ => None,
+        }
+    }
+
+    pub fn libelle_entree(&self) -> &'static str {
+        match self {
+            Source::Salle { .. } => "Rejoindre la salle",
+            Source::Appeler(_) => "Appeler",
+            Source::Decrocher(_) => "Répondre et rejoindre",
+            Source::Invite { .. } => "Demander à entrer",
+        }
+    }
+
+    pub async fn rejoindre(&self, client: ent_web_api::ApiClient) -> Result<EntreeVisio, ApiError> {
+        match self {
+            Source::Salle { contexte, id } => client.visio_rejoindre(contexte, *id).await,
+            Source::Appeler(c) => client.visio_appeler(*c).await,
+            Source::Decrocher(a) => client.visio_decrocher(*a).await,
+            Source::Invite { lien, code } => {
+                let (l, c) = (lien.get_untracked(), code.get_untracked());
+                client.visio_entrer_invite(&l, c.trim()).await
+            }
+        }
+    }
+
+    /// Ce que l'on dit quand la salle n'existe pas pour la personne (le serveur ne dit pas pourquoi).
+    pub fn introuvable(&self) -> &'static str {
+        match self {
+            Source::Invite { .. } => "Lien ou code incorrect, ou invitation expirée ou retirée.",
+            Source::Appeler(_) => "Cette conversation ne permet pas d'appeler : elle n'est pas la vôtre, ou les appels sont réservés aux personnels.",
+            Source::Decrocher(_) => "Cet appel n'est plus disponible.",
+            Source::Salle { .. } => "Cette salle n'est pas accessible : elle n'existe plus, n'est pas confirmée, ou n'est pas la vôtre.",
+        }
+    }
+}
+
+/// Le lien d'invitation est le fragment de l'adresse : `#établissement.invitation.secret`.
+pub fn lire_invitation(fragment: &str) -> Option<String> {
+    let l = fragment.trim_start_matches('#');
+    let mut p = l.split('.');
+    let ok = matches!(
+        (p.next(), p.next(), p.next(), p.next()),
+        (Some(e), Some(i), Some(s), None)
+            if Uuid::parse_str(e).is_ok() && Uuid::parse_str(i).is_ok() && !s.is_empty()
+    );
+    ok.then(|| l.to_string())
 }
 
 /// Le créneau réservé par moi, aujourd'hui ou plus tard.
@@ -61,6 +171,14 @@ pub fn adresse_acceptable(url: &str) -> bool {
     })
 }
 
+/// Le service simulé rend une adresse du domaine réservé `.invalid` : on n'essaie pas de la joindre.
+pub fn adresse_simulee(url: &str) -> bool {
+    url.split("://")
+        .nth(1)
+        .and_then(|r| r.split(['/', ':']).next())
+        .is_some_and(|h| h.ends_with(".invalid"))
+}
+
 /// Ce que l'écran fait de la réponse à « rejoindre ».
 pub enum Issue {
     Attente {
@@ -68,49 +186,46 @@ pub enum Issue {
     },
     Salle {
         hote: bool,
-        url: String,
-        jeton: String,
+        /// Adresse et jeton du serveur média ; absents : la salle s'affiche sans image ni son.
+        liaison: Option<(String, String)>,
     },
-    /// La salle s'affiche sans image ni son.
-    SansServeur,
     Refus(String),
 }
 
-pub fn issue(reponse: Result<EntreeVisio, ApiError>) -> Issue {
+pub fn issue(source: &Source, reponse: Result<EntreeVisio, ApiError>) -> Issue {
     match reponse {
         Ok(e) if e.etat == "attente" => Issue::Attente { hote_absent: false },
-        Ok(e) if e.etat == "admis" => match (e.url, e.jeton) {
-            (Some(url), Some(jeton)) if adresse_acceptable(&url) && !jeton.is_empty() => {
-                Issue::Salle {
-                    hote: e.role.as_deref() == Some("hote"),
-                    url,
-                    jeton,
+        Ok(e) if e.etat == "admis" => {
+            let hote = matches!(e.role.as_deref(), Some("hote" | "cohote"));
+            match (e.url, e.jeton) {
+                (Some(url), Some(_)) if adresse_simulee(&url) => Issue::Salle {
+                    hote,
+                    liaison: None,
+                },
+                (Some(url), Some(jeton)) if adresse_acceptable(&url) && !jeton.is_empty() => {
+                    Issue::Salle {
+                        hote,
+                        liaison: Some((url, jeton)),
+                    }
                 }
+                _ => Issue::Refus(
+                    "Le serveur de visioconférence indique une adresse non sécurisée : connexion refusée."
+                        .into(),
+                ),
             }
-            _ => Issue::Refus(
-                "Le serveur de visioconférence indique une adresse non sécurisée : connexion refusée."
-                    .into(),
-            ),
-        },
+        }
         Ok(_) => Issue::Refus("Réponse inattendue du serveur.".into()),
-        Err(ApiError::Serveur(503, _)) => Issue::SansServeur,
+        // Visio non configurée : la salle s'affiche, sans image ni son.
+        Err(ApiError::Serveur(503, _)) => Issue::Salle {
+            hote: false,
+            liaison: None,
+        },
         Err(ApiError::Conflit(m)) if m.contains("pas encore arrivé") => {
             Issue::Attente { hote_absent: true }
         }
-        Err(ApiError::Introuvable(_)) => Issue::Refus(
-            "Ce rendez-vous n'est pas accessible : il n'existe plus, n'est pas réservé, ou n'est pas le vôtre."
-                .into(),
-        ),
+        Err(ApiError::Introuvable(_)) => Issue::Refus(source.introuvable().into()),
         Err(e) => Issue::Refus(e.message_utilisateur()),
     }
-}
-
-/// La personne attendue : celle de la dernière réservation du fil.
-pub fn personne_a_admettre(fil: &[FaitCreneauVisio]) -> Option<Uuid> {
-    fil.iter()
-        .rev()
-        .find(|f| f.fait == "reserve")
-        .and_then(|f| f.reserve_par_user_id)
 }
 
 /// État rendu par l'îlot média (`entVisio.lire()`).
@@ -205,22 +320,11 @@ mod tests {
     }
 
     #[test]
-    fn seuls_les_rendez_vous_reserves_du_jour() {
-        let jour = NaiveDate::from_ymd_opt(2027, 3, 4).unwrap();
-        let l = du_jour(
-            &[
-                ligne(4, 17, "reserve"),
-                ligne(4, 16, "reserve"),
-                ligne(4, 15, "libre"),
-                ligne(5, 16, "reserve"),
-                // 23 h 30 UTC le 3 = déjà le 4 à Paris.
-                ligne(3, 23, "reserve"),
-            ],
-            jour,
-        );
-        let heures: Vec<_> = l.iter().map(|c| c.creneau_id.as_u128()).collect();
-        assert_eq!(heures, vec![323, 416, 417]);
-        assert_eq!(avec_qui(&l[0]), "Claire Martin, au sujet de Léa Martin");
+    fn avec_qui_dit_la_famille_et_l_eleve() {
+        let mut c = ligne(4, 16, "reserve");
+        assert_eq!(avec_qui(&c), "Claire Martin, au sujet de Léa Martin");
+        c.responsable_nom = None;
+        assert_eq!(avec_qui(&c), "Famille de Léa Martin");
     }
 
     #[test]
@@ -241,38 +345,62 @@ mod tests {
     fn entree(etat: &str, url: Option<&str>, role: &str) -> Result<EntreeVisio, ApiError> {
         Ok(EntreeVisio {
             etat: etat.into(),
+            session_id: None,
             url: url.map(Into::into),
             jeton: url.map(|_| "jeton-secret".into()),
             role: Some(role.into()),
         })
     }
 
+    fn salle() -> Source {
+        Source::Salle {
+            contexte: "rdv".into(),
+            id: Uuid::nil(),
+        }
+    }
+
     #[test]
     fn issues_de_la_demande_d_entree() {
+        let s = salle();
         assert!(matches!(
-            issue(entree("attente", None, "")),
+            issue(&s, entree("attente", None, "")),
             Issue::Attente { hote_absent: false }
         ));
         assert!(matches!(
-            issue(entree("admis", Some("wss://m"), "hote")),
-            Issue::Salle { hote: true, .. }
+            issue(&s, entree("admis", Some("wss://m"), "hote")),
+            Issue::Salle {
+                hote: true,
+                liaison: Some(_)
+            }
+        ));
+        // Service simulé : la salle, sans tentative de liaison.
+        assert!(matches!(
+            issue(
+                &s,
+                entree("admis", Some("wss://visio-simulee.invalid"), "hote")
+            ),
+            Issue::Salle {
+                hote: true,
+                liaison: None
+            }
         ));
         assert!(matches!(
-            issue(entree("admis", Some("ws://ailleurs"), "participant")),
+            issue(&s, entree("admis", Some("ws://ailleurs"), "participant")),
             Issue::Refus(_)
         ));
         assert!(matches!(
-            issue(Err(ApiError::Serveur(503, "x".into()))),
-            Issue::SansServeur
+            issue(&s, Err(ApiError::Serveur(503, "x".into()))),
+            Issue::Salle { liaison: None, .. }
         ));
         assert!(matches!(
-            issue(Err(ApiError::Conflit(
-                "l'hôte n'est pas encore arrivé".into()
-            ))),
+            issue(
+                &s,
+                Err(ApiError::Conflit("l'hôte n'est pas encore arrivé".into()))
+            ),
             Issue::Attente { hote_absent: true }
         ));
         assert!(matches!(
-            issue(Err(ApiError::Introuvable(String::new()))),
+            issue(&s, Err(ApiError::Introuvable(String::new()))),
             Issue::Refus(_)
         ));
         let d = format!("{:?}", entree("admis", Some("wss://m"), "hote"));
@@ -280,21 +408,33 @@ mod tests {
     }
 
     #[test]
-    fn la_personne_a_admettre_est_celle_de_la_derniere_reservation() {
-        let f = |fait: &str, n: u128| FaitCreneauVisio {
-            fait: fait.into(),
-            reserve_par_user_id: (n > 0).then(|| Uuid::from_u128(n)),
-        };
-        assert_eq!(personne_a_admettre(&[]), None);
-        assert_eq!(
-            personne_a_admettre(&[
-                f("reserve", 1),
-                f("annule", 1),
-                f("reserve", 2),
-                f("presence", 0)
-            ]),
-            Some(Uuid::from_u128(2))
-        );
+    fn lien_d_invitation_lu_dans_le_fragment() {
+        let (e, i) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let lien = format!("{e}.{i}.abc");
+        assert_eq!(lire_invitation(&format!("#{lien}")), Some(lien));
+        for non in [
+            "",
+            "#",
+            "#a.b.c",
+            &format!("#{e}.{i}"),
+            &format!("#{e}.{i}.x.y"),
+        ] {
+            assert_eq!(lire_invitation(non), None, "{non}");
+        }
+    }
+
+    #[test]
+    fn seules_les_salles_ouvertes_aux_invites_le_proposent() {
+        let id = Uuid::nil();
+        for (contexte, oui) in [("rdv", true), ("seance", true), ("permanence", false)] {
+            let s = Source::Salle {
+                contexte: contexte.into(),
+                id,
+            };
+            assert_eq!(s.invitable().is_some(), oui, "{contexte}");
+        }
+        assert!(Source::Appeler(id).invitable().is_none());
+        assert_eq!(page_contexte("rdv", id), page_salle(id));
     }
 
     #[test]

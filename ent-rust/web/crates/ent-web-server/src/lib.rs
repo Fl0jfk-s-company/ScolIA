@@ -236,8 +236,15 @@ pub fn routeur_web(options: LeptosOptions) -> Router {
         .route(
             "/web/visio-lib/livekit-client-2.26.3.js",
             axum::routing::get(|| async {
-                script(include_str!("../static/vendor/livekit-client-2.26.3.umd.js"))
+                script(include_str!(
+                    "../static/vendor/livekit-client-2.26.3.umd.js"
+                ))
             }),
+        )
+        // Adresse écrite dans le courriel d'invitation à une visio : le navigateur garde le fragment (le lien).
+        .route(
+            "/visio/invitation",
+            axum::routing::get(|| async { axum::response::Redirect::to("/web/visio-invitation") }),
         )
         // Polices auto-hébergées et images de marque (copiées depuis `assets/` par cargo-leptos).
         // Fichiers non empreints : cache d'une semaine (les polices et logos changent rarement).

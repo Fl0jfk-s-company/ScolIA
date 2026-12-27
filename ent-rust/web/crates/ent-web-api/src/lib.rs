@@ -148,7 +148,10 @@ pub use accords_reglages::*;
 mod messagerie_boites;
 mod surete;
 mod visio;
-pub use visio::{EntreeVisio, FaitCreneauVisio};
+pub use visio::{
+    AppelEntrantVisio, EntreeVisio, EtatSessionVisio, InvitationEnvoyeeVisio,
+    ParticipantSalleVisio, SalleDuJourVisio,
+};
 pub use espaces::*;
 mod caisse_guichet;
 mod orientation;
