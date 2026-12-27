@@ -574,6 +574,24 @@ async fn cf_75_demande_d_un_seul_parent_cree_une_tache() {
     assert!(matches!(inconnu, Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))), "{inconnu:?}");
 }
 
+/// Une seconde demande du même parent sur la tâche déjà ouverte garde le nouveau commentaire (sans ouvrir une seconde tâche).
+#[tokio::test]
+async fn une_seconde_demande_de_repartition_garde_le_nouveau_commentaire() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let el = eleve(&ent, etab, "Noam", d(2018, 3, 1), "externe").await;
+    let fm = foyer(&ent, etab, "Foyer commentaire").await;
+    payeur_compte(&ent, etab, el, c.parent_lea.user_id, fm, 100).await;
+    compte_du_foyer(&ent, etab, fm).await;
+    let demande = |commentaire: &str| DemandeRepartitionBody { eleve_id: el, categorie: "toutes".into(), commentaire: Some(commentaire.into()) };
+    let premiere = ent.demander_repartition_for_actor(etab, c.parent_lea.user_id, "parent", &demande("premier message")).await.unwrap();
+    let seconde = ent.demander_repartition_for_actor(etab, c.parent_lea.user_id, "parent", &demande("plus précis : père parti à l'étranger")).await.unwrap();
+    assert_eq!(premiere.id, seconde.id, "la même tâche reste ouverte");
+    assert_eq!(taches_ouvertes(&ent, etab, "demande_repartition", el).await, 1);
+    let (detail,): (String,) = sqlx::query_as("SELECT detail FROM ent_fin_tache WHERE id = $1").bind(seconde.id).fetch_one(ent.pool_verif()).await.unwrap();
+    assert!(detail.contains("père parti à l'étranger") && !detail.contains("premier message"), "{detail}");
+}
+
 // ───────────────────────── FD-15, CF-08, CF-84 : élève majeur payeur ─────────────────────────
 
 /// FD-15 / CF-84 : l'élève majeur devient payeur à sa demande, avec son acceptation ; il voit son compte
