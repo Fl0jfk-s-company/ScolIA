@@ -46,19 +46,6 @@ pub fn peut_annuler(statut: &str) -> bool {
     statut == "deposee"
 }
 
-pub fn libelle_etat_copies(etat: &str) -> &'static str {
-    match etat {
-        "a_valider" => "À valider par la direction",
-        "a_imprimer" => "À imprimer",
-        "en_impression" => "En impression",
-        "prete" => "Prête",
-        "retiree" => "Retirée",
-        "refusee" => "Refusée",
-        "annulee" => "Annulée",
-        _ => "En cours",
-    }
-}
-
 pub fn libelle_decision(decision: Option<&str>) -> &'static str {
     match decision {
         Some("accordee") => "Accordée",
@@ -403,13 +390,12 @@ mod tests {
     }
 
     #[test]
-    fn libelles_de_decision_et_de_copies() {
+    fn libelles_de_decision() {
         assert_eq!(libelle_decision(None), "En attente de décision");
         assert_eq!(
             libelle_decision(Some("accordee_partiellement")),
             "Accordée en partie"
         );
-        assert_eq!(libelle_etat_copies("prete"), "Prête");
         assert_eq!(libelle_motif_hse("tutorat"), "Tutorat");
     }
 

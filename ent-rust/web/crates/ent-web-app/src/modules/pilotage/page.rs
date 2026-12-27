@@ -2,7 +2,7 @@
 
 use ent_types::pilotage::{IndicateurDto, OuvrirPeriodeBody, RecalculerBody};
 use ent_web_ui::{
-    Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, OptionSegment, Segmente,
+    Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, OptionSegment, Segmente,
     Selection, Squelette, Variante,
 };
 use leptos::prelude::*;
@@ -10,20 +10,13 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use super::modele::*;
-use crate::noyau::coquille::use_droits_moteur;
+use super::reglages::Reglages;
+use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::navigation::entrees_avec_moteur;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
-
-const PROFILS: [(&str, &str); 6] = [
-    ("direction", "Direction"),
-    ("adjoint", "Adjoint"),
-    ("cpe", "Vie scolaire"),
-    ("secretariat", "Secrétariat"),
-    ("gestion", "Gestion"),
-    ("inclusion", "Inclusion"),
-];
 
 #[component]
 pub fn PagePilotage() -> impl IntoView {
@@ -37,6 +30,14 @@ pub fn PagePilotage() -> impl IntoView {
     let code = RwSignal::new(None::<String>);
     let erreur = RwSignal::new(None::<String>);
     let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    let version_tableau = RwSignal::new(0u32);
+    let discret = RwSignal::new(false);
+    // Tenu ici : le tableau se reconstruit quand le catalogue se relit, le profil choisi doit rester.
+    let profil = RwSignal::new("direction".to_string());
+    let apres_reglage = Callback::new(move |_| {
+        catalogue.refetch();
+        version_tableau.update(|v| *v += 1);
+    });
     // Le jour du navigateur n'entre jamais dans le HTML du serveur : posé après l'hydratation.
     Effect::new(move |_| {
         if jour.get_untracked().is_empty() {
@@ -107,6 +108,7 @@ pub fn PagePilotage() -> impl IntoView {
             sous_titre="Des chiffres agrégés, jamais des personnes. Une valeur calculée sur trop peu d'élèves n'est pas diffusée : elle apparaît masquée (—), jamais à zéro.".to_string()
         />
         <RetourEcriture ecriture=ecriture/>
+        <Case id="pil-discret" libelle="Mode discret : cacher les chiffres à l'écran" coche=discret/>
         <section aria-labelledby="pil-periode">
             <h2 id="pil-periode" class="vs-section-titre">"Période"</h2>
             {move || match annees.get() {
@@ -140,7 +142,7 @@ pub fn PagePilotage() -> impl IntoView {
             {move || match catalogue.get() {
                 None => view! { <Squelette lignes=4 libelle="Chargement du catalogue…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| catalogue.refetch())/> }.into_any(),
-                Some(Ok(l)) => view! { <Catalogue indicateurs=l code=code/> }.into_any(),
+                Some(Ok(l)) => view! { <Catalogue indicateurs=l code=code version=version_tableau/> }.into_any(),
             }}
         </section>
         {move || match (code.get(), periode.get(), catalogue.get()) {
@@ -148,19 +150,29 @@ pub fn PagePilotage() -> impl IntoView {
                 let unite = unite_de(&cat, &c).to_string();
                 let libelle = cat.iter().find(|i| i.code == c).map(|i| libelle_affiche(&i.libelle)).unwrap_or_else(|| c.clone());
                 let peut_recalculer = moteur.get().a_etablissement("pilotage.parametrer") && est_calcule(&c);
-                Some(view! { <Valeurs code=c periode=p unite=unite libelle=libelle peut_recalculer=peut_recalculer/> }.into_any())
+                Some(view! { <Valeurs code=c periode=p unite=unite libelle=libelle peut_recalculer=peut_recalculer discret=discret version=version_tableau/> }.into_any())
             }
             (Some(_), None, _) => Some(view! { <Alerte niveau=Niveau::Info titre="Choisissez d'abord une période."/> }.into_any()),
             _ => None,
         }}
-        {move || periode.get().map(|(p, _)| view! { <TableauDeBord periode=p/> })}
+        {move || match (periode.get(), catalogue.get()) {
+            (Some((p, _)), Some(Ok(cat))) => Some(view! { <TableauDeBord periode=p catalogue=cat version=version_tableau discret=discret profil=profil/> }),
+            _ => None,
+        }}
+        {move || moteur.get().a_etablissement("pilotage.parametrer").then(|| view! { <Reglages apres=apres_reglage/> })}
     }
 }
 
 #[component]
-fn Catalogue(indicateurs: Vec<IndicateurDto>, code: RwSignal<Option<String>>) -> impl IntoView {
+fn Catalogue(
+    indicateurs: Vec<IndicateurDto>,
+    code: RwSignal<Option<String>>,
+    version: RwSignal<u32>,
+) -> impl IntoView {
     let groupes = groupes_catalogue(&indicateurs);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     view! {
+        <RetourEcriture ecriture=ecriture/>
         {groupes.into_iter().map(|(nom, liste)| view! {
             <div class="pil-groupe">
                 <h3>{nom}</h3>
@@ -168,6 +180,7 @@ fn Catalogue(indicateurs: Vec<IndicateurDto>, code: RwSignal<Option<String>>) ->
                     {liste.into_iter().map(|i| {
                         let calcule = est_calcule(&i.code);
                         let c = i.code.clone();
+                        let c_epingle = i.code.clone();
                         view! {
                             <li class="pil-indicateur">
                                 <span>{libelle_affiche(&i.libelle)}</span>
@@ -176,6 +189,13 @@ fn Catalogue(indicateurs: Vec<IndicateurDto>, code: RwSignal<Option<String>>) ->
                                 } else {
                                     view! { <Badge libelle="Pas encore calculé"/> }.into_any()
                                 }}
+                                <Bouton variante=Variante::Discret on_click=Callback::new(move |_| {
+                                    let c = c_epingle.clone();
+                                    ecriture.lancer(async move {
+                                        session::client().pil_epingler(&c).await?;
+                                        Ok("Ajouté à mon tableau.".to_string())
+                                    });
+                                })>"Épingler"</Bouton>
                             </li>
                         }
                     }).collect_view()}
@@ -192,6 +212,8 @@ fn Valeurs(
     unite: String,
     libelle: String,
     peut_recalculer: bool,
+    discret: RwSignal<bool>,
+    version: RwSignal<u32>,
 ) -> impl IntoView {
     let c2 = code.clone();
     let comparaison = LocalResource::new(move || {
@@ -199,7 +221,11 @@ fn Valeurs(
         async move { session::client().pil_comparaison(&c, periode).await }
     });
     let code_rc = code.clone();
-    let ecriture = Ecriture::nouveau(Callback::new(move |_| comparaison.refetch()));
+    // Les tuiles du tableau se relisent aussi après un recalcul.
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        comparaison.refetch();
+        version.update(|v| *v += 1);
+    }));
     view! {
         <section aria-labelledby="pil-valeurs">
             <h2 id="pil-valeurs" class="vs-section-titre">{libelle}</h2>
@@ -235,11 +261,12 @@ fn Valeurs(
                             <tbody>
                                 {lignes.into_iter().map(|l| {
                                     let masque = l.actuelle == "—";
+                                    let cacher = move |v: String| move || if discret.get() { "•••".to_string() } else { v.clone() };
                                     view! { <tr>
                                         <th scope="row">{l.libelle}</th>
-                                        <td class={if masque { "pil-nombre pil-masque" } else { "pil-nombre" }}>{l.actuelle}{l.raison.map(|r| view! { <span class="ui-sr">{r}</span> })}</td>
-                                        <td class="pil-nombre">{l.precedente}</td>
-                                        <td class="pil-nombre">{l.variation.unwrap_or_else(|| "—".into())}</td>
+                                        <td class={if masque { "pil-nombre pil-masque" } else { "pil-nombre" }}>{cacher(l.actuelle)}{l.raison.map(|r| view! { <span class="ui-sr">{r}</span> })}</td>
+                                        <td class="pil-nombre">{cacher(l.precedente)}</td>
+                                        <td class="pil-nombre">{cacher(l.variation.unwrap_or_else(|| "—".into()))}</td>
                                     </tr> }
                                 }).collect_view()}
                             </tbody>
@@ -258,15 +285,25 @@ fn Valeurs(
 }
 
 #[component]
-fn TableauDeBord(periode: Uuid) -> impl IntoView {
-    let profil = RwSignal::new("direction".to_string());
+fn TableauDeBord(
+    periode: Uuid,
+    catalogue: Vec<IndicateurDto>,
+    version: RwSignal<u32>,
+    discret: RwSignal<bool>,
+    profil: RwSignal<String>,
+) -> impl IntoView {
+    let (droits, moteur) = (use_droits(), use_droits_moteur());
     let tableau = LocalResource::new(move || {
+        let _ = version.get();
         let p = profil.get();
         async move { session::client().pil_tableau(&p, periode).await }
     });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let catalogue = StoredValue::new(catalogue);
     view! {
         <section aria-labelledby="pil-tableau">
             <h2 id="pil-tableau" class="vs-section-titre">"Tableau de bord"</h2>
+            <RetourEcriture ecriture=ecriture/>
             <Selection id="pil-profil" libelle="Profil" valeur=profil options=PROFILS.iter().map(|(v, l)| (v.to_string(), l.to_string())).collect()/>
             {move || match tableau.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement du tableau…"/> }.into_any(),
@@ -275,13 +312,27 @@ fn TableauDeBord(periode: Uuid) -> impl IntoView {
                 Some(Ok(t)) => view! {
                     <ul class="pil-tuiles">
                         {t.tuiles.into_iter().map(|u| {
+                            let unite = catalogue.with_value(|c| unite_de(c, &u.code).to_string());
                             let valeur = match &u.valeurs {
                                 None => "Indisponible".to_string(),
-                                Some(v) => v.iter().find(|x| x.modalite_id.is_none()).map(|x| phrase_valeur(x, "taux")).unwrap_or_else(|| "—".into()),
+                                Some(v) => v.iter().find(|x| x.modalite_id.is_none()).map(|x| phrase_valeur(x, &unite)).unwrap_or_else(|| "—".into()),
                             };
-                            view! { <li class="pil-tuile">
+                            let page = page_du_domaine(&u.code);
+                            let code = u.code.clone();
+                            view! { <li class=format!("pil-tuile pil-tuile--{}", u.largeur)>
                                 <h3>{u.libelle}</h3>
-                                <p class="pil-tuile__valeur">{valeur}</p>
+                                <p class="pil-tuile__valeur">{move || if discret.get() { "•••".to_string() } else { valeur.clone() }}</p>
+                                {move || page.filter(|a| entrees_avec_moteur(droits.get(), &moteur.get()).iter().any(|e| e.href == *a))
+                                    .map(|a| view! { <p><a href=a>"Ouvrir le module"</a></p> })}
+                                {u.epinglee.then(|| view! {
+                                    <Bouton variante=Variante::Discret on_click=Callback::new(move |_| {
+                                        let c = code.clone();
+                                        ecriture.lancer(async move {
+                                            session::client().pil_desepingler(&c).await?;
+                                            Ok("Retiré de mon tableau.".to_string())
+                                        });
+                                    })>"Retirer l'épingle"</Bouton>
+                                })}
                             </li> }
                         }).collect_view()}
                     </ul>

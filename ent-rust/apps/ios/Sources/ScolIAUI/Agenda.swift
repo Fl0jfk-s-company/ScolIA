@@ -53,7 +53,7 @@ private struct Calendrier: View {
                 let p = plageCourante()
                 return direct(try await modele.client!.agenda(du: p.du, au: p.au, eleveId: eleveId))
             }) { vue, _ in
-                if let absentes = AgendaMobile.sourcesAbsentes(vue) { Text(absentes).font(.footnote).foregroundStyle(.red) }
+                if let absentes = AgendaMobile.sourcesAbsentes(vue) { Text(absentes).font(Academie.police(.footnote)).foregroundStyle(.red) }
                 let jours = AgendaMobile.parJour(vue)
                 if jours.isEmpty { Text("Rien de prévu dans les \(AgendaMobile.joursAffiches) prochains jours.") }
                 ForEach(jours, id: \.jour) { groupe in
@@ -101,7 +101,7 @@ private struct DetailEvenement: View {
     @ViewBuilder
     private func contenu(_ e: EvenementAgenda) -> some View {
         Section {
-            Text(e.titre).font(.headline)
+            Text(e.titre).font(Academie.police(.headline))
             if e.statut == "annule" {
                 Text("Événement annulé" + (e.motifAnnulation.flatMap { $0.isEmpty ? nil : " : \($0)" } ?? "")).foregroundStyle(.red)
             }
@@ -111,7 +111,7 @@ private struct DetailEvenement: View {
             if let o = e.organisateurNom, !o.isEmpty { Text("Organisé par \(o)") }
             if let d = e.description, !d.isEmpty { Text(d) }
             if e.nbOui + e.nbNon + e.nbPeutEtre + e.nbEnAttente > 0 {
-                Text("\(e.nbOui) oui · \(e.nbPeutEtre) peut-être · \(e.nbNon) non · \(e.nbEnAttente) en attente").font(.footnote).foregroundStyle(.secondary)
+                Text("\(e.nbOui) oui · \(e.nbPeutEtre) peut-être · \(e.nbNon) non · \(e.nbEnAttente) en attente").font(Academie.police(.footnote)).foregroundStyle(.secondary)
             }
         }
         if let err = erreur { MessageErreur(texte: err) }
@@ -199,10 +199,10 @@ struct TravauxAFaireSection: View {
         let corps = [t.titre, t.consigne].filter { !$0.isEmpty }.joined(separator: "\n")
         let contenu = VStack(alignment: .leading, spacing: 2) {
             Text("\(t.matiereLibelle) · pour le \(dateFr(t.pourLe))")
-            if !corps.isEmpty { Text(corps).font(.subheadline).foregroundStyle(.secondary) }
+            if !corps.isEmpty { Text(corps).font(Academie.police(.subheadline)).foregroundStyle(.secondary) }
             let detail = AgendaMobile.detailTravail(a)
-            if !detail.isEmpty { Text(detail).font(.footnote) }
-            if AgendaMobile.remiseSurLeWeb(a) { Text("À rendre en ligne : ouvrez ScolIA sur un ordinateur.").font(.footnote) }
+            if !detail.isEmpty { Text(detail).font(Academie.police(.footnote)) }
+            if AgendaMobile.remiseSurLeWeb(a) { Text("À rendre en ligne : ouvrez ScolIA sur un ordinateur.").font(Academie.police(.footnote)) }
         }
         if peutCocher {
             Button { if !enCours { basculer(a) } } label: {
@@ -218,7 +218,7 @@ struct TravauxAFaireSection: View {
             HStack {
                 contenu
                 Spacer()
-                if a.fait { Text("Fait").font(.headline) }
+                if a.fait { Text("Fait").font(Academie.police(.headline)) }
             }
             .accessibilityElement(children: .combine)
         }

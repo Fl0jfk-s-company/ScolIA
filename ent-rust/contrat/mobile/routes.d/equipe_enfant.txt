@@ -1,0 +1,2 @@
+# L'équipe de mon enfant (personnels, socle 6, PRS-70) : noms et matières, jamais de coordonnées.
+GET /personnels/equipes/calculee

@@ -3,7 +3,9 @@
 
 use chrono::Datelike;
 use ent_types::cdi_lieu::*;
-use ent_web_ui::{Badge, Bouton, ChampTexte, EtatVide, Selection, Squelette, TonEtat, Variante};
+use ent_web_ui::{
+    Badge, Bouton, ChampTexte, Confirmation, EtatVide, Selection, Squelette, TonEtat, Variante,
+};
 use leptos::prelude::*;
 use uuid::Uuid;
 
@@ -37,7 +39,7 @@ pub fn Presences(droits: DroitsCdi) -> impl IntoView {
             None => view! { <Squelette lignes=4 libelle="Chargement de la journée…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| journee.refetch())/> }.into_any(),
             Some(Ok(None)) => ().into_any(),
-            Some(Ok(Some(j))) => view! { <Journee j=j ecriture=ecriture/> }.into_any(),
+            Some(Ok(Some(j))) => view! { <Journee j=j preter=droits.preter ecriture=ecriture/> }.into_any(),
         }}
         <Envoyer jour=Callback::new(move |_| jour_choisi()) ecriture=ecriture/>
         {droits.preter.then(|| view! { <Ouvrir jour=Callback::new(move |_| jour_choisi()) ecriture=ecriture/> })}
@@ -46,7 +48,7 @@ pub fn Presences(droits: DroitsCdi) -> impl IntoView {
 }
 
 #[component]
-fn Journee(j: JourneeCdiDto, ecriture: Ecriture) -> impl IntoView {
+fn Journee(j: JourneeCdiDto, preter: bool, ecriture: Ecriture) -> impl IntoView {
     let jour_courant = j.jour == aujourdhui();
     let ouvert = if j.creneaux.is_empty() {
         "Le CDI n'ouvre pas ce jour-là.".to_string()
@@ -64,26 +66,41 @@ fn Journee(j: JourneeCdiDto, ecriture: Ecriture) -> impl IntoView {
             .collect::<Vec<_>>()
             .join(" · ")
     };
-    let responsables = j
-        .responsables
-        .iter()
-        .map(|r| {
-            format!(
-                "{} ({}–{})",
-                r.nom,
-                r.debut.format("%H:%M"),
-                r.fin.format("%H:%M")
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(" · ");
     let presents = j.venues.iter().filter(|v| v.statut == "present").count();
     view! {
         <p>{ouvert}</p>
-        <p>{if responsables.is_empty() { "Aucun responsable déclaré présent : le CDI n'accueille pas.".to_string() } else { format!("Responsable : {responsables}") }}</p>
-        {j.fermetures.iter().map(|f| {
+        {j.responsables.is_empty().then(|| view! { <p>"Aucun responsable déclaré présent : le CDI n'accueille pas."</p> })}
+        {j.responsables.into_iter().map(|r| {
+            let id = r.id;
+            view! {
+                <p>
+                    {format!("Responsable : {} ({}–{}) ", r.nom, r.debut.format("%H:%M"), r.fin.format("%H:%M"))}
+                    {preter.then(|| view! {
+                        <Bouton variante=Variante::Discret on_click=Callback::new(move |_| {
+                            ecriture.lancer(async move {
+                                session::client().cdi_retirer_responsable(id).await.map(|()| "Présence retirée.".to_string())
+                            });
+                        })>"Retirer"</Bouton>
+                    })}
+                </p>
+            }
+        }).collect_view()}
+        {j.fermetures.into_iter().map(|f| {
+            let id = f.id;
             let plage = f.debut.zip(f.fin).map_or("toute la journée".to_string(), |(d, f)| format!("{}–{}", d.format("%H:%M"), f.format("%H:%M")));
-            view! { <p><Badge libelle="Fermé" ton=TonEtat::Mal/>{format!(" {plage} : {}", f.motif)}</p> }
+            view! {
+                <p>
+                    <Badge libelle="Fermé" ton=TonEtat::Mal/>
+                    {format!(" {plage} : {} ", f.motif)}
+                    {preter.then(|| view! {
+                        <Bouton variante=Variante::Discret on_click=Callback::new(move |_| {
+                            ecriture.lancer(async move {
+                                session::client().cdi_annuler_fermeture(id).await.map(|()| "Fermeture annulée : les élèves retirés sont de nouveau attendus.".to_string())
+                            });
+                        })>"Annuler la fermeture"</Bouton>
+                    })}
+                </p>
+            }
         }).collect_view()}
         <h3>{format!("Élèves ({presents} présent(s))")}</h3>
         {j.venues.is_empty().then(|| view! { <EtatVide titre="Personne" message="Aucun élève attendu ni présent."/> })}
@@ -252,7 +269,8 @@ fn Ouvrir(jour: Callback<(), Option<chrono::NaiveDate>>, ecriture: Ecriture) -> 
                 .map(|()| "Présence enregistrée.".to_string())
         });
     };
-    let fermer = move |_| {
+    let confirmer = RwSignal::new(false);
+    let fermer = move || {
         let Some(j) = jour.run(()) else { return };
         let n = NouvelleFermetureCdi {
             jour: j,
@@ -266,7 +284,21 @@ fn Ouvrir(jour: Callback<(), Option<chrono::NaiveDate>>, ecriture: Ecriture) -> 
             })
         });
     };
+    // Deux heures vides ferment la journée entière : on le fait confirmer.
+    let demander = move |_| {
+        if debut.get_untracked().is_empty()
+            && fin.get_untracked().is_empty()
+            && !motif.get_untracked().trim().is_empty()
+        {
+            confirmer.set(true);
+        } else {
+            fermer();
+        }
+    };
     view! {
+        <Confirmation ouvert=confirmer id="cdi-ferme-journee" titre="Fermer toute la journée ?"
+            message="Tous les élèves attendus ce jour-là seront retirés." libelle_confirmer="Fermer la journée"
+            on_confirmer=Callback::new(move |_| fermer())/>
         <section aria-labelledby="cdi-responsable">
             <h3 id="cdi-responsable" class="vs-section-titre">"Présence du responsable et fermeture"</h3>
             <div class="dis-ligne">
@@ -275,7 +307,7 @@ fn Ouvrir(jour: Callback<(), Option<chrono::NaiveDate>>, ecriture: Ecriture) -> 
                 <ChampTexte id="cdi-ferme-motif" libelle="Motif de fermeture" valeur=motif aide="Laisser les heures vides ferme toute la journée."/>
             </div>
             <Bouton variante=Variante::Primaire on_click=Callback::new(present)>"Je suis présent au CDI"</Bouton>
-            <Bouton variante=Variante::Secondaire on_click=Callback::new(fermer)>"Fermer le CDI"</Bouton>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(demander)>"Fermer le CDI"</Bouton>
         </section>
     }
 }

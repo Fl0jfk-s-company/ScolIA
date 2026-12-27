@@ -21,12 +21,12 @@ private struct ChoixEleveCompetences: View {
     var body: some View {
         List {
             Section {
-                Text("Vous ne voyez que les élèves que vous avez le droit d'évaluer.").font(.subheadline)
+                Text("Vous ne voyez que les élèves que vous avez le droit d'évaluer.").font(Academie.police(.subheadline))
                 TextField("Nom ou prénom", text: $saisie)
                     .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
                     .accessibilityIdentifier("competences-recherche")
-                if !FicheEleve.termeRecevable(saisie) { Text("Au moins deux caractères.").font(.caption).foregroundStyle(.red) }
+                if !FicheEleve.termeRecevable(saisie) { Text("Au moins deux caractères.").font(Academie.police(.caption)).foregroundStyle(.red) }
                 Button("Rechercher") {
                     if FicheEleve.termeRecevable(saisie) { terme = saisie.trimmingCharacters(in: .whitespaces); decalage = 0 }
                 }
@@ -36,7 +36,7 @@ private struct ChoixEleveCompetences: View {
                 do { return direct(try await modele.client!.listerEleves(terme, decalage: decalage)) }
                 catch ErreurApi.interdit { return direct(EleveListe()) }
             }) { l, _ in
-                Text(FicheEleve.resume(l)).font(.subheadline)
+                Text(FicheEleve.resume(l)).font(Academie.police(.subheadline))
                 ForEach(l.eleves) { e in
                     NavigationLink {
                         SuiviEleveCompetences(modele: modele, eleve: e)
@@ -195,17 +195,17 @@ private struct FormulairePositionner: View {
                         .onChange(of: elementId) { _, nouveau in niveau = ""; Task { await lireEchelle(nouveau) } }
                     }
                 }
-                if let e = erreurs["element"] { Text(e).font(.caption).foregroundStyle(.red) }
+                if let e = erreurs["element"] { Text(e).font(Academie.police(.caption)).foregroundStyle(.red) }
                 Picker("Statut", selection: $statut) {
                     ForEach(CompetencesPersonnel.statutsSaisie, id: \.self) { Text(CompetencesPersonnel.libelleStatut($0)).tag($0) }
                 }
                 .onChange(of: statut) { _, _ in niveau = ""; motif = "" }
-                Text("« Absent » et « dispensé » viennent de l'évaluation : ils ne se saisissent pas ici.").font(.caption)
-                if let e = erreurs["statut"] { Text(e).font(.caption).foregroundStyle(.red) }
+                Text("« Absent » et « dispensé » viennent de l'évaluation : ils ne se saisissent pas ici.").font(Academie.police(.caption))
+                if let e = erreurs["statut"] { Text(e).font(Academie.police(.caption)).foregroundStyle(.red) }
 
                 if statut == CompetencesPersonnel.statutPositionne && !elementId.isEmpty {
                     let imposee = CompetencesPersonnel.echelleImposee(echelles, propre: propre)
-                    Text(CompetencesPersonnel.aideEchelle(imposee)).font(.caption)
+                    Text(CompetencesPersonnel.aideEchelle(imposee)).font(Academie.police(.caption))
                     if imposee == nil {
                         Picker("Échelle de l'année", selection: $echelleClasse) {
                             ForEach(echelles, id: \.code) { Text($0.libelle).tag($0.code) }
@@ -218,15 +218,15 @@ private struct FormulairePositionner: View {
                             ForEach(CompetencesPersonnel.niveauxTries(echelle), id: \.code) { Text($0.libelle).tag($0.code) }
                         }
                     }
-                    if let e = erreurs["niveau"] { Text(e).font(.caption).foregroundStyle(.red) }
+                    if let e = erreurs["niveau"] { Text(e).font(Academie.police(.caption)).foregroundStyle(.red) }
                 }
                 if statut == CompetencesPersonnel.statutNonEvaluable {
                     Picker("Motif interne", selection: $motif) {
                         Text("Choisir un motif…").tag("")
                         ForEach(CompetencesPersonnel.motifsNonEvaluable, id: \.self) { Text(CompetencesPersonnel.libelleMotifNonEvaluable($0)).tag($0) }
                     }
-                    Text("Visible de l'équipe seulement : ni la famille ni l'élève ne le voient.").font(.caption)
-                    if let e = erreurs["motif"] { Text(e).font(.caption).foregroundStyle(.red) }
+                    Text("Visible de l'équipe seulement : ni la famille ni l'élève ne le voient.").font(Academie.police(.caption))
+                    if let e = erreurs["motif"] { Text(e).font(Academie.police(.caption)).foregroundStyle(.red) }
                 }
                 if let erreur { Text(erreur).foregroundStyle(.red) }
                 if let message { Text(message) }

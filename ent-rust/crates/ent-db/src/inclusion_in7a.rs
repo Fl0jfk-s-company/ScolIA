@@ -13,6 +13,7 @@
 //! Aucune proposition automatique d'objectifs (l'IA viendra avec ses garde-fous). Un PPRE n'est pas une donnée de santé.
 
 use chrono::{DateTime, NaiveDate, Utc};
+use domain_eleve::DomainError;
 use ent_auth::Role;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
@@ -89,6 +90,12 @@ fn propre(s: &Option<String>, max: usize, msg: &'static str) -> Result<Option<St
 pub(crate) async fn peut_agir(ent: &PgEnt, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<bool, EntDbError> {
     if !Role::parse(role).is_some_and(|r| r.is_staff()) {
         return Err(EntDbError::Forbidden);
+    }
+    // Élève protégé : sans droit pour un tiers, quelle que soit sa fonction.
+    match ent.exiger_eleve_visible_conn(&mut *conn, etab, acteur, role, eleve).await {
+        Ok(()) => {}
+        Err(EntDbError::Domain(DomainError::NotFound)) => return Ok(false),
+        Err(e) => return Err(e),
     }
     match ent.in1_gestionnaire(&mut *conn, etab, acteur, role).await {
         Ok(_) => return Ok(true),

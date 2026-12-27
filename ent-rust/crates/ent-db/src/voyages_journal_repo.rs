@@ -159,7 +159,7 @@ struct PhotoLigne {
 
 /// Une photo est montrée si chaque élève marqué a un consentement effectif ; sans marquage, seulement si
 /// l'auteur a déclaré « aucun élève identifiable ».
-fn photo_montrable(marques: &[Uuid], aucun: bool, consentis: &HashSet<Uuid>) -> bool {
+pub(crate) fn photo_montrable(marques: &[Uuid], aucun: bool, consentis: &HashSet<Uuid>) -> bool {
     if marques.is_empty() {
         aucun
     } else {

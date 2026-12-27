@@ -45,12 +45,12 @@ struct EcranRepartitionsPaiement: View {
                         ForEach(Array(d.mesParts.enumerated()), id: \.offset) { _, p in
                             Text("Votre part : \(RepartitionsPaiement.pourcentage(p.partBps)) (\(p.libelle))")
                         }
-                        Text(RepartitionsPaiement.phraseAutresPayeurs(d.autresPayeurs)).font(.footnote)
+                        Text(RepartitionsPaiement.phraseAutresPayeurs(d.autresPayeurs)).font(Academie.police(.footnote))
                         Button("Accepter") { reponse = Reponse(d: d, accepte: true) }.disabled(envoi)
                         Button("Refuser", role: .destructive) { reponse = Reponse(d: d, accepte: false) }.disabled(envoi)
                     }
                 }
-                Section { Text(RepartitionsPaiement.mentionWeb).font(.footnote).foregroundStyle(.secondary) }
+                Section { Text(RepartitionsPaiement.mentionWeb).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
             }
         }
         .navigationTitle("Répartition de paiement")

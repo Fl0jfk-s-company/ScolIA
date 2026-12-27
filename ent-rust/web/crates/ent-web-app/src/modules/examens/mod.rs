@@ -9,18 +9,28 @@
 
 pub mod calendrier;
 pub mod commun;
+pub mod conformite;
+pub mod gestes;
+pub mod gestes_modele;
+pub mod inscriptions;
+pub mod inscriptions_modele;
 pub mod modele;
 pub mod organisation;
 pub mod organisation_modele;
 pub mod perso;
 pub mod reglages;
 pub mod session;
+pub mod sujets_copies;
 
 pub use calendrier::PageCalendrierExamens;
+pub use conformite::PageDonneesExamens;
+pub use gestes::PageAmenagementsExamens;
+pub use inscriptions::{PageInscriptionsExamens, PageMesInscriptions};
 pub use organisation::PageEpreuveExamen;
 pub use perso::{PageMesConvocationsExamens, PageMesSurveillances};
 pub use reglages::PageReglagesExamens;
 pub use session::PageSessionExamen;
+pub use sujets_copies::PageMesCopies;
 
 use ent_types::examens::SessionExamenDto;
 use ent_web_ui::{
@@ -66,6 +76,9 @@ fn Contenu() -> impl IntoView {
         <RetourEcriture ecriture=ecriture/>
         <nav aria-label="Écrans des examens">
             <ul class="exa-liens">
+                <li><a href="/web/examens/amenagements">"Aménagements d'examen"</a></li>
+                <li><a href="/web/examens/inscriptions">"Inscriptions aux examens"</a></li>
+                <li><a href="/web/examens/donnees">"Données des examens"</a></li>
                 <li><a href=navigation::EXAMENS_CALENDRIER>"Calendrier national"</a></li>
                 <li><a href=navigation::EXAMENS_REGLAGES>"Règles et référentiels"</a></li>
                 <li><a href="/web/examens/tableau-de-bord">"Tableau de bord"</a></li>

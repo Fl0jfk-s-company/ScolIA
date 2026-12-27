@@ -75,6 +75,7 @@ impl PgEnt {
     /// Activités ouvertes (ou déjà suivies) pour chaque enfant sous l'autorité du compte.
     pub async fn activites_famille_for_actor(&self, etab: Uuid, actor: Uuid) -> Result<Vec<ActiviteFamilleDto>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let jour = aujourdhui_tx(&mut tx, etab).await?;
         let enfants = enfants_tx(&mut tx, etab, actor).await?;
         let acts: Vec<LigneActivite> = sqlx::query_as(&format!(
             "SELECT {COLS_ACTIVITE} FROM ent_per_activite WHERE etablissement_id = $1 AND etat IN ('ouverte', 'close') ORDER BY libelle"
@@ -94,6 +95,10 @@ impl PgEnt {
                 let mienne = insc.iter().find(|(_, act, _)| *act == a.id);
                 // Une activité close n'est montrée que si l'enfant la suit.
                 if a.etat == "close" && mienne.is_none() {
+                    continue;
+                }
+                // Critères d'accès : on ne propose pas à un enfant une activité qui ne lui est pas ouverte.
+                if mienne.is_none() && crate::periscolaire_regles::critere_manquant_tx(&mut tx, etab, a.id, eleve, jour.max(a.du)).await?.is_some() {
                     continue;
                 }
                 out.push(ActiviteFamilleDto {
@@ -116,6 +121,16 @@ impl PgEnt {
             exiger_enfant_tx(&mut tx, etab, actor, b.eleve_id).await?;
             aujourdhui_tx(&mut tx, etab).await?
         };
+        // Une demande en attente d'autorisation (reconduction, pièce manquante) est confirmée plutôt que dupliquée.
+        let en_attente: Option<(Uuid,)> = {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            sqlx::query_as("SELECT id FROM ent_per_inscription WHERE etablissement_id = $1 AND activite_id = $2 AND eleve_id = $3 AND etat = 'attente_autorisation'")
+                .bind(etab).bind(activite_id).bind(b.eleve_id).fetch_optional(&mut *tx).await.map_err(db)?
+        };
+        if let Some((id,)) = en_attente {
+            let corps = AutoriserBody { autorisee_le: jour, autorisation_source: "famille".to_string() };
+            return self.autoriser_interne(etab, actor, id, &corps).await;
+        }
         let corps = InscrireBody { eleve_id: b.eleve_id, autorisee_le: Some(jour), autorisation_source: Some("famille".to_string()) };
         self.inscrire_interne(etab, actor, activite_id, &corps).await
     }
@@ -146,6 +161,7 @@ impl PgEnt {
                    JOIN ent_per_seance s ON s.etablissement_id = a.etablissement_id AND s.activite_id = a.id
                   WHERE i.etablissement_id = $1 AND i.eleve_id = $2 AND i.etat = 'inscrit'
                     AND s.jour >= $3 AND s.jour <= $4 AND s.etat IN ('prevue', 'annulee')
+                    AND (i.jours_presence IS NULL OR EXTRACT(ISODOW FROM s.jour)::smallint = ANY(i.jours_presence))
                   ORDER BY s.jour, a.heure_debut",
             )
             .bind(etab).bind(eleve).bind(jour).bind(jour + Duration::days(30)).fetch_all(&mut *tx).await.map_err(db)?;
@@ -181,9 +197,9 @@ impl PgEnt {
         }
         let eleves = {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-            let l: Vec<(Uuid,)> = sqlx::query_as("SELECT eleve_id FROM ent_per_inscription WHERE etablissement_id = $1 AND activite_id = $2 AND etat = 'inscrit' ORDER BY eleve_id")
-                .bind(etab).bind(activite_id).fetch_all(&mut *tx).await.map_err(db)?;
-            l.into_iter().map(|x| x.0).collect::<Vec<_>>()
+            let mut l: Vec<Uuid> = crate::periscolaire_soir::attendus_tx(&mut tx, etab, seance_id).await?.into_iter().map(|x| x.eleve_id).collect();
+            l.sort_unstable();
+            l
         };
         let type_activite = match a.nature.as_str() {
             "etude" => "etude",
@@ -191,7 +207,7 @@ impl PgEnt {
             _ => return Err(conflit("Seules les études et les accompagnements s'appellent dans l'assiduité.")),
         };
         if eleves.is_empty() {
-            return Err(conflit("Aucun élève n'est inscrit à cette activité."));
+            return Err(conflit("Aucun élève n'est attendu à cette séance."));
         }
         let v2 = self
             .ouvrir_appel_activite_verifiee(
@@ -295,7 +311,8 @@ impl PgEnt {
               WHERE s.etablissement_id = $1 AND s.jour BETWEEN $3 AND $4
                 AND (p.id IS NOT NULL OR l.id IS NOT NULL OR EXISTS (
                       SELECT 1 FROM ent_per_inscription i WHERE i.etablissement_id = s.etablissement_id
-                         AND i.activite_id = s.activite_id AND i.eleve_id = $2 AND i.etat = 'inscrit'))
+                         AND i.activite_id = s.activite_id AND i.eleve_id = $2 AND i.etat = 'inscrit'
+                         AND (i.jours_presence IS NULL OR EXTRACT(ISODOW FROM s.jour)::smallint = ANY(i.jours_presence))))
            GROUP BY a.id, a.libelle, a.nature ORDER BY a.libelle",
         )
         .bind(etab).bind(eleve).bind(du).bind(au).fetch_all(&mut *tx).await.map_err(db)?;
@@ -471,9 +488,10 @@ async fn seance_et_inscrit_tx(conn: &mut PgConnection, etab: Uuid, seance_id: Uu
         return Err(conflit("Cette séance est annulée."));
     }
     let inscrit: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM ent_per_inscription WHERE etablissement_id = $1 AND activite_id = $2 AND eleve_id = $3 AND etat = 'inscrit')",
+        "SELECT EXISTS (SELECT 1 FROM ent_per_inscription WHERE etablissement_id = $1 AND activite_id = $2 AND eleve_id = $3 AND etat = 'inscrit')
+             OR EXISTS (SELECT 1 FROM ent_per_ponctuel WHERE etablissement_id = $1 AND seance_id = $4 AND eleve_id = $3 AND sens = 'present' AND annule_le IS NULL)",
     )
-    .bind(etab).bind(activite_id).bind(eleve_id).fetch_one(&mut *conn).await.map_err(db)?;
+    .bind(etab).bind(activite_id).bind(eleve_id).bind(seance_id).fetch_one(&mut *conn).await.map_err(db)?;
     if !inscrit {
         return Err(introuvable());
     }

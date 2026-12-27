@@ -8,7 +8,7 @@
 tous annonces:[].apercu_nb_eleves — aperçu de diffusion destiné à l'auteur (web), non affiché dans l'appli
 tous annonces:[].apercu_nb_responsables — aperçu de diffusion destiné à l'auteur (web), non affiché dans l'appli
 tous annonces:[].statut — à lire (PM-04) : la route du personnel sert aussi les annonces en aperçu et retirées (annonce_repo.rs, list) ; ignorée en attendant la décision d'affichage
-tous auth_me:casquette — casquette de session : sélecteur de casquette prévu avec le manifeste (MB5)
+tous auth_me:casquette — casquette de session : le sélecteur « Changer d'espace » lit GET /auth/casquettes, qui dit laquelle est active
 tous classes_effectif:eleves[].etablissement_id — redondant : l'établissement est celui de la session
 tous classes_effectif:eleves[].masques — explications des champs masqués de la fiche : l'appli n'affiche que nom, prénom et classe
 tous classes_effectif:eleves[].site — site d'enseignement : l'appli ne gère pas encore les établissements multisites
@@ -47,14 +47,12 @@ ios messages_fil:fil.archive — modèle iOS en retard sur Android (le cœur Kot
 ios messages_fil:fil.created_at — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios messages_fil:fil.created_by_user_id — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios messages_fil:fil.priorite — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
-ios messages_fil:messages[].auteur_user_id — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios messages_fil:messages[].lu_par_moi — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios messages_fil:messages[].nb_accuses — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios messages_fils:[].archive — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios messages_fils:[].created_at — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios messages_fils:[].created_by_user_id — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios messages_fils:[].priorite — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
-ios messages_repondre:auteur_user_id — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios messages_repondre:lu_par_moi — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios messages_repondre:nb_accuses — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios note_periodes:[].date_debut — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md

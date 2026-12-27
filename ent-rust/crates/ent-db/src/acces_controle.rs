@@ -30,6 +30,7 @@ use uuid::Uuid;
 use crate::acces_traces::{
     ecrire_trace_tx, libelle_nature, libelle_section, ContexteTrace, Perimetre,
 };
+use crate::conservation::{TRACES_MOIS_MAX, TRACES_MOIS_MIN};
 use crate::droits_remise::DefiRemise;
 use crate::notifications::{notifier_personne, EnvoiAPlanifier};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
@@ -99,8 +100,8 @@ const REGLAGES: &[(&str, &str, i32, i32)] = &[
     (
         "acces_trace_mois",
         "Conservation des traces d'accès (mois ; une réduction s'applique après 30 jours)",
-        12,
-        60,
+        TRACES_MOIS_MIN as i32,
+        TRACES_MOIS_MAX as i32,
     ),
     (
         "acces_rafale_seuil",
@@ -503,7 +504,7 @@ fn debut_de_jour(jour: NaiveDate) -> DateTime<Utc> {
 }
 
 /// Les comptes de l'établissement qui portent une action (moteur de droits, rôles D-017 compris).
-async fn comptes_avec_action(
+pub(crate) async fn comptes_avec_action(
     ent: &PgEnt,
     conn: &mut PgConnection,
     etab: Uuid,
@@ -610,7 +611,36 @@ impl PgEnt {
             ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let avant = valeur_de(&lire_reglage_acces(&mut tx, etab).await?, code);
+        self.poser_reglage_acces_tx(&mut tx, etab, acteur, code, valeur)
+            .await?;
+        // Une seule durée pour les traces : la règle affichée suit le réglage, et le délégué revalide.
+        if *code == "acces_trace_mois" {
+            crate::conservation_regles::suivre_reglage_traces_tx(&mut tx, etab, acteur, role, valeur)
+                .await?;
+        }
+        tx.commit().await?;
+        self.acces_reglages_lire(etab, acteur, role).await
+    }
+
+    /// Écrit un réglage déjà contrôlé (`code` vient de la liste fermée), le journalise et prévient d'une conservation
+    /// raccourcie. Sans effet si la valeur ne change pas : le délai de 30 jours ne repart pas.
+    pub(crate) async fn poser_reglage_acces_tx(
+        &self,
+        tx: &mut TenantTx<'_>,
+        etab: Uuid,
+        acteur: Uuid,
+        code: &'static str,
+        valeur: i32,
+    ) -> Result<(), EntDbError> {
+        // Deux changements en même temps se suivent : chacun journalise la vraie valeur d'avant.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('rgp_reglage:' || $1::text, 0))")
+            .bind(etab)
+            .execute(&mut **tx)
+            .await?;
+        let avant = valeur_de(&lire_reglage_acces(tx, etab).await?, code);
+        if avant == valeur {
+            return Ok(());
+        }
         // Colonne choisie dans la liste fermée ci-dessus : jamais d'entrée libre.
         let sql = format!(
             "INSERT INTO rgp_reglage (etablissement_id, {code}, modifie_par_compte_id) VALUES ($1, $2, $3)
@@ -621,7 +651,7 @@ impl PgEnt {
             .bind(etab)
             .bind(valeur)
             .bind(acteur)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         sqlx::query(
             "INSERT INTO rgp_reglage_journal (id, etablissement_id, reglage, ancienne_valeur, nouvelle_valeur, par_compte_id)
@@ -629,15 +659,15 @@ impl PgEnt {
         )
         .bind(Uuid::new_v4())
         .bind(etab)
-        .bind(*code)
+        .bind(code)
         .bind(avant.to_string())
         .bind(valeur.to_string())
         .bind(acteur)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
         // Raccourcir la conservation efface des traces dans 30 jours : les personnes chargées du contrôle le savent tout
         // de suite et peuvent revenir en arrière avant.
-        if *code == "acces_trace_mois" && valeur < avant {
+        if code == "acces_trace_mois" && valeur < avant {
             let maintenant = Utc::now();
             let corps = format!(
                 "La conservation des traces d'accès passe de {avant} à {valeur} mois. Les traces plus anciennes seront \
@@ -647,7 +677,7 @@ impl PgEnt {
             let source = Uuid::new_v4();
             prevenir_controle(
                 self,
-                &mut tx,
+                tx,
                 etab,
                 &[Action::AccesConsulterTraces, Action::ConformiteGerer],
                 (KIND_DUREE_RACCOURCIE, "Conservation des traces d'accès raccourcie", &corps),
@@ -657,8 +687,7 @@ impl PgEnt {
             )
             .await?;
         }
-        tx.commit().await?;
-        self.acces_reglages_lire(etab, acteur, role).await
+        Ok(())
     }
 
     /// Historique des réglages RGPD (les 100 dernières modifications).

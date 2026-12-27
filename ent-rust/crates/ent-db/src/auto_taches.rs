@@ -122,6 +122,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "copies.repro",
+        44,
+        "Rappel des copies à retirer et effacement des fichiers à imprimer",
+        3600,
+        true,
+    ),
+    t(
         "delegation.balayage",
         1,
         "Expiration des délégations échues",
@@ -169,6 +176,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         27,
         "Alertes avant l'échéance des demandes de droits",
         3600,
+        false,
+    ),
+    t(
+        "ecole.appels_retard",
+        50,
+        "Alerte des appels en retard au premier degré",
+        600,
         false,
     ),
     t(
@@ -248,6 +262,7 @@ pub const TACHES: &[TacheDeclaree] = &[
         60,
         true,
     ),
+    t("materiel.veille", 44, "Alertes d'astreinte et relais", 60, true),
     t(
         "messagerie.courriels_secours",
         16,
@@ -281,6 +296,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         17,
         "Envoi des publications programmées et fin d'affichage",
         60,
+        true,
+    ),
+    t(
+        "publications.resume",
+        17,
+        "Résumé hebdomadaire des publications non lues",
+        900,
         true,
     ),
     t(
@@ -326,6 +348,7 @@ pub const TACHES: &[TacheDeclaree] = &[
         900,
         false,
     ),
+    t("securite_locaux.echeances", 44, "Rappel des échéances de sécurité des locaux", 3600, true),
     t(
         "structure.fermetures_levees",
         5,

@@ -6,6 +6,7 @@ use ent_types::periscolaire::{
     LigneAFacturerDto, LigneDto, MonteeDto, PersonneHabiliteeDto, PerturbationDto, RemiseDto,
     ResultatFacturationDto, ResultatImportDto, SeanceAppelDto, SeanceDto, SeanceFamilleDto,
 };
+use ent_types::periscolaire::{AttenduDto, GrilleLigneDto, HorsCoursDto, OuvertureAppelDto};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -164,6 +165,77 @@ impl ApiClient {
             Methode::Post,
             &format!("/periscolaire/seances/{id}/appel"),
             Some(json!({ "presences": l })),
+        )
+        .await
+    }
+
+    /// `GET /periscolaire/seances/{id}/attendus` : la liste proposée à l'appel.
+    pub async fn periscolaire_attendus(&self, seance: Uuid) -> Result<Vec<AttenduDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/periscolaire/seances/{seance}/attendus"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /periscolaire/seances/{id}/ponctuel` : `present`, `absent` ou `None` (retour à la grille).
+    pub async fn periscolaire_ponctuel(
+        &self,
+        seance: Uuid,
+        eleve: Uuid,
+        sens: Option<&str>,
+    ) -> Result<Vec<AttenduDto>, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/periscolaire/seances/{seance}/ponctuel"),
+            Some(json!({ "eleve_id": eleve, "sens": sens })),
+        )
+        .await
+    }
+
+    /// `GET /periscolaire/activites/{id}/grille`.
+    pub async fn periscolaire_grille(
+        &self,
+        activite: Uuid,
+    ) -> Result<Vec<GrilleLigneDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/periscolaire/activites/{activite}/grille"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /periscolaire/inscriptions/{id}/grille`.
+    pub async fn periscolaire_poser_grille(
+        &self,
+        inscription: Uuid,
+        jours: &[i16],
+    ) -> Result<GrilleLigneDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/periscolaire/inscriptions/{inscription}/grille"),
+            Some(json!({ "jours": jours })),
+        )
+        .await
+    }
+
+    /// `GET /periscolaire/hors-cours` : le tableau du jour.
+    pub async fn periscolaire_hors_cours(&self) -> Result<HorsCoursDto, ApiError> {
+        self.appel(Methode::Get, "/periscolaire/hors-cours", None)
+            .await
+    }
+
+    /// `POST /periscolaire/seances/{id}/appel-assiduite` : ouvre (ou retrouve) l'appel du socle 12.
+    pub async fn periscolaire_appel_assiduite(
+        &self,
+        seance: Uuid,
+    ) -> Result<OuvertureAppelDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/periscolaire/seances/{seance}/appel-assiduite"),
+            None,
         )
         .await
     }

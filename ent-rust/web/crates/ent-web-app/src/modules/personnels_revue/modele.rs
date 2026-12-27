@@ -2,6 +2,7 @@
 //! l'écran propose. Aucune règle métier : le serveur décide (hiérarchie, dernier administrateur, constat disparu…).
 
 use ent_types::personnels_revue::{LigneRevueDto, QualitePersonnelsDto, RevueAccesDto};
+use ent_types::personnels_temporaires::{SecoursOuvertLigneDto, VisiteDto};
 use ent_web_ui::TonEtat;
 
 /// Libellé d'un constat figé à l'ouverture d'une revue (codes fermés du serveur).
@@ -97,6 +98,41 @@ pub fn phrase_ligne(l: &LigneRevueDto) -> String {
     )
 }
 
+/// Visites et accès de secours encore ouverts : une phrase et l'adresse où agir.
+pub fn phrases_temporaires(
+    visites: &[VisiteDto],
+    secours: &[SecoursOuvertLigneDto],
+) -> Vec<(String, String)> {
+    let v = visites
+        .iter()
+        .filter(|v| matches!(v.etat.as_str(), "a_venir" | "actif"))
+        .map(|v| {
+            (
+                format!(
+                    "Visite de {} chez {}, jusqu'au {}",
+                    v.visiteur,
+                    v.enseignant,
+                    v.jour_au.format("%d/%m/%Y")
+                ),
+                crate::noyau::navigation::VISITES.to_string(),
+            )
+        });
+    let s = secours.iter().map(|s| {
+        (
+            format!(
+                "Accès de secours de {}, jusqu'au {}",
+                s.personne,
+                crate::noyau::temps::date_heure_paris(s.expire_le)
+            ),
+            match s.agent_id {
+                Some(a) => format!("/web/personnels/agents/{a}"),
+                None => "/web/personnels/annuaire".to_string(),
+            },
+        )
+    });
+    s.chain(v).collect()
+}
+
 /// Une tuile du tableau de qualité : libellé, valeur et ton (un compte à zéro est bon, sinon alerte).
 #[derive(Clone, Debug, PartialEq)]
 pub struct TuileQualite {
@@ -139,6 +175,42 @@ pub fn tuiles(q: &QualitePersonnelsDto) -> Vec<TuileQualite> {
             valeur: q.delegations_ouvertes_60_jours,
             ton: alerte(q.delegations_ouvertes_60_jours, TonEtat::Avertissement),
             aide: "À confirmer ou à révoquer.",
+        },
+        TuileQualite {
+            libelle: "Invitations sans réponse",
+            valeur: q.invitations_en_attente,
+            ton: alerte(q.invitations_en_attente, TonEtat::Avertissement),
+            aide: "Envoyées, mais pas encore acceptées : à relancer depuis la fiche.",
+        },
+        TuileQualite {
+            libelle: "Services sans enseignant",
+            valeur: q.services_vacants,
+            ton: alerte(q.services_vacants, TonEtat::Avertissement),
+            aide: "Cours ouverts cette année, sans titulaire ni suppléant aujourd'hui.",
+        },
+        TuileQualite {
+            libelle: "Classes sans professeur principal",
+            valeur: q.classes_sans_pp,
+            ton: alerte(q.classes_sans_pp, TonEtat::Avertissement),
+            aide: "À nommer depuis les missions.",
+        },
+        TuileQualite {
+            libelle: "Créneaux sans service",
+            valeur: q.creneaux_sans_service,
+            ton: alerte(q.creneaux_sans_service, TonEtat::Avertissement),
+            aide: "L'emploi du temps ne dit pas quel cours ils servent.",
+        },
+        TuileQualite {
+            libelle: "Qualifications expirées",
+            valeur: q.qualifications_expirees,
+            ton: alerte(q.qualifications_expirees, TonEtat::Avertissement),
+            aide: "Secourisme, conduite, baignade… à renouveler, pour des personnes en poste.",
+        },
+        TuileQualite {
+            libelle: "Intervenants sans référent",
+            valeur: q.intervenants_sans_referent,
+            ton: alerte(q.intervenants_sans_referent, TonEtat::Avertissement),
+            aide: "Chaque personne de passage doit avoir un référent.",
         },
     ]
 }
@@ -242,9 +314,16 @@ mod tests {
             sans_passkey: 4,
             engagements_limites_sans_fin: 0,
             delegations_ouvertes_60_jours: 1,
+            invitations_en_attente: 0,
+            services_vacants: 3,
+            classes_sans_pp: 0,
+            creneaux_sans_service: 0,
+            qualifications_expirees: 0,
+            intervenants_sans_referent: 0,
         };
         let t = tuiles(&q);
-        assert_eq!(t.len(), 5);
+        assert_eq!(t.len(), 11);
+        assert_eq!((t[6].valeur, t[6].ton), (3, TonEtat::Avertissement));
         assert_eq!(t[0].ton, TonEtat::Mal);
         assert_eq!(t[1].ton, TonEtat::Ok);
         assert_eq!(t[2].ton, TonEtat::Avertissement);

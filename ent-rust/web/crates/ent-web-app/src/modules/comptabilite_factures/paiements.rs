@@ -11,6 +11,7 @@ use uuid::Uuid;
 use super::modele::*;
 use crate::modules::comptabilite_achats::ActionMotif;
 use crate::modules::finances::modele::lien_telechargement;
+use crate::noyau::confirmer_passkey::ConfirmerParPasskey;
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -200,6 +201,7 @@ fn DetailLot(
                             <details>
                                 <summary>{libelle}</summary>
                                 <ChampTexte id=format!("pf-mdp-{id}") libelle="Votre mot de passe (validation sensible)" valeur=mot_de_passe genre="password" autocomplete="current-password"/>
+                                <ConfirmerParPasskey champ=mot_de_passe/>
                                 <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                                     let m = mot_de_passe.get_untracked();
                                     if let Err(e) = mot_de_passe_saisi(&m) {

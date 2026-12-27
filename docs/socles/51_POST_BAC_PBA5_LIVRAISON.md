@@ -25,3 +25,18 @@ Seuil d'assiduité S-5100 et liste des boursiers sous le seuil (PBA-152), alerte
 ## Tests
 
 `tests_postbac_pba5.rs` : parcours complet (droits, boursier requis, procédure, échéance, un mois, dispense accordée avant signature, liste figée, transmission, liste vide). Compte RLS : +5 ; catalogue d'actions : 370.
+
+## Suite du lot (2026-12-26) : codée, ni compilée ni testée à l'écriture
+
+Migration **7745** (`7745_postbac_pba5_suite.sql`), service `ent-db/src/postbac_pba5_suite.rs`.
+
+| Action | Livré |
+|---|---|
+| PBA-152 | Réglage par établissement (direction) : présence minimale 80 %, période 30 jours, justificatif 8 jours, délai après information 8 jours. Suivi des boursiers : présence sur la période (jours dispensés écartés), sous le seuil, absences de moins d'un mois signalées à part. Web. |
+| PBA-154 | Réponse écrite de l'étudiant (une fois), sans pièce (dépôt au secrétariat). Web et mobile. |
+| PBA-159 | Alerte dans le suivi : boursier en apprentissage (période de statut en cours ou à venir) ou parti, tant qu'il n'est pas sur une liste de l'année pour ce motif. Pas de notification. |
+| PBA-160 | L'étudiant majeur désigne ou retire un responsable rattaché, destinataire des avis de ce lot seulement (aucun accès au dossier). Web et mobile. |
+| PBA-266 | Information de chaque étudiant porté sur la liste (ENT, courrier, main propre), observations de l'étudiant ; **la signature est refusée** sans information et avant la fin du délai (R-PBA42). |
+| Réouverture | Listes de l'année affichées et rouvrables, signées comprises. |
+
+Restent : pièce jointe déposée par l'étudiant, attestations (PBA-161), événements `postbac.*`, conservation 3 ans des listes, écran web de l'élève dans le menu (lien sur l'accueil seulement).

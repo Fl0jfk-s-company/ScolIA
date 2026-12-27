@@ -14,7 +14,11 @@ use ent_db::cdi_pret::{
     CarteEmise, CategorieVue, EmprunteurVue, EnregistrerRetour, OuvrirPret, PretVue, ReglerCategorie, ResultatRetour,
 };
 use ent_db::EntDbError;
+use ent_types::cdi_avis::*;
 use ent_types::cdi_lieu::*;
+use ent_types::cdi_manuels::*;
+use ent_types::cdi_periodiques::*;
+use ent_types::cdi_stock::*;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -69,10 +73,51 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/lieu/creneaux/{id}/retrait", post(retirer_creneau))
         .route("/cdi/lieu/fermetures", post(ajouter_fermeture))
         .route("/cdi/lieu/responsables", post(declarer_responsable))
+        .route("/cdi/lieu/responsables/{id}/retrait", post(retirer_responsable))
+        .route("/cdi/lieu/fermetures/{id}/annulation", post(annuler_fermeture))
         .route("/cdi/lieu/venues", post(ajouter_venues))
         .route("/cdi/lieu/venues/{id}/pointage", post(pointer_venue))
         .route("/cdi/pertes", get(pertes).post(constater_perte))
         .route("/cdi/pertes/{id}/issue", post(clore_perte))
+        .route("/cdi/manuels", get(manuels_reference))
+        .route("/cdi/manuels/titres", post(ajouter_titre_manuel))
+        .route("/cdi/manuels/titres/{id}/retrait", post(retirer_titre_manuel))
+        .route("/cdi/manuels/classes/{id}", get(manuels_classe))
+        .route("/cdi/manuels/remises", post(remettre_manuel))
+        .route("/cdi/manuels/retours", post(rendre_manuel))
+        .route("/cdi/manuels/remises/{id}/non-rendu", post(manuel_non_rendu))
+        .route("/cdi/manuels/remises/{id}/classement", post(classer_manuel))
+        .route("/cdi/manuels/suites", get(suites_manuels))
+        .route("/cdi/manuels/reglage", get(reglage_manuels).put(regler_manuels))
+        .route("/cdi/manuels/campagnes", get(campagnes_manuels).post(ouvrir_campagne_manuels))
+        .route("/cdi/manuels/campagnes/{id}/cloture", post(clore_campagne_manuels))
+        .route("/cdi/manuels/classes/{id}/kits", post(preparer_kits))
+        .route("/cdi/manuels/classes/{id}/kits/annulation", post(annuler_kits))
+        .route("/cdi/manuels/classes/{id}/accuses", post(demander_accuses))
+        .route("/cdi/manuels/eleves/{id}/kit", post(remettre_kit))
+        .route("/cdi/manuels/echanges", get(echanges_manuels))
+        .route("/cdi/manuels/accuses", get(accuses_manuels))
+        .route("/cdi/manuels/accuses/{id}/confirmation", post(accuser_manuels))
+        .route("/cdi/moi/manuels", get(mes_manuels))
+        .route("/cdi/enfants/{eleve_id}/manuels", get(manuels_enfant))
+        .route("/cdi/enfants/{eleve_id}/retards", get(titres_en_retard))
+        .route("/cdi/avis", get(avis_a_envoyer))
+        .route("/cdi/avis/envoi", post(envoyer_avis))
+        .route("/cdi/avis/reglage", get(reglage_avis).put(regler_avis))
+        .route("/cdi/recolements", get(recolements).post(ouvrir_recolement))
+        .route("/cdi/recolements/{id}/scans", post(scanner))
+        .route("/cdi/recolements/{id}/bilan", get(bilan_recolement))
+        .route("/cdi/recolements/{id}/cloture", post(clore_recolement))
+        .route("/cdi/desherbage", get(desherbage))
+        .route("/cdi/abonnements", get(abonnements).post(creer_abonnement))
+        .route("/cdi/abonnements/{id}/decision", post(decider_abonnement))
+        .route("/cdi/abonnements/{id}/numeros", get(numeros).post(ajouter_numero))
+        .route("/cdi/numeros/a-traiter", get(numeros_a_traiter))
+        .route("/cdi/numeros/{id}", post(bulletiner))
+        .route("/cdi/import-unimarc", post(importer_unimarc).layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)))
+        .route("/cdi/inventaire/csv", get(inventaire_csv))
+        .route("/cdi/import", post(importer).layer(axum::extract::DefaultBodyLimit::max(1024 * 1024)))
+        .merge(crate::cdi_portail::routes())
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -381,6 +426,144 @@ async fn declarer_responsable(
         .map_err(map_db)
 }
 
+async fn retirer_responsable(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    state
+        .ent
+        .cdi_responsable_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn annuler_fermeture(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    state
+        .ent
+        .cdi_fermeture_annuler_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn manuels_reference(State(st): State<AppState>, s: EntSession) -> Res<Json<ReferenceManuelsDto>> {
+    json(st.ent.cdi_manuels_reference_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn ajouter_titre_manuel(State(st): State<AppState>, s: EntSession, Json(b): Json<NouveauTitreManuel>) -> Res<StatusCode> {
+    st.ent.cdi_manuel_titre_ajouter_for_actor(s.etablissement_id, s.user_id, &s.role, b).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn retirer_titre_manuel(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.cdi_manuel_titre_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn manuels_classe(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ClasseDistributionDto>> {
+    json(st.ent.cdi_manuels_classe_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn remettre_manuel(State(st): State<AppState>, s: EntSession, Json(b): Json<RemettreManuel>) -> Res<Json<String>> {
+    json(st.ent.cdi_manuel_remettre_for_actor(s.etablissement_id, s.user_id, &s.role, b).await)
+}
+
+async fn rendre_manuel(State(st): State<AppState>, s: EntSession, Json(b): Json<RendreManuel>) -> Res<Json<bool>> {
+    json(st.ent.cdi_manuel_rendre_for_actor(s.etablissement_id, s.user_id, &s.role, b).await)
+}
+
+async fn manuel_non_rendu(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.cdi_manuel_non_rendu_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn classer_manuel(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.cdi_manuel_classer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn suites_manuels(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<SuiteManuelDto>>> {
+    json(st.ent.cdi_manuels_suites_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn reglage_manuels(State(st): State<AppState>, s: EntSession) -> Res<Json<ReglageManuels>> {
+    json(st.ent.cdi_manuel_reglage_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn regler_manuels(State(st): State<AppState>, s: EntSession, Json(b): Json<ReglageManuels>) -> Res<StatusCode> {
+    st.ent.cdi_manuel_regler_for_actor(s.etablissement_id, s.user_id, &s.role, b).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn campagnes_manuels(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<CampagneManuelsDto>>> {
+    json(st.ent.cdi_manuel_campagnes_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn ouvrir_campagne_manuels(State(st): State<AppState>, s: EntSession, Json(b): Json<NouvelleCampagneManuels>) -> Res<Json<Uuid>> {
+    json(st.ent.cdi_manuel_campagne_ouvrir_for_actor(s.etablissement_id, s.user_id, &s.role, b).await)
+}
+
+async fn clore_campagne_manuels(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.cdi_manuel_campagne_clore_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn preparer_kits(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<KitsPreparesDto>> {
+    json(st.ent.cdi_manuel_kits_preparer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn annuler_kits(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.cdi_manuel_kits_annuler_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn remettre_kit(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<i64>> {
+    json(st.ent.cdi_manuel_kit_remettre_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn echanges_manuels(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<EchangeManuelDto>>> {
+    json(st.ent.cdi_manuel_echanges_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn demander_accuses(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<i64>> {
+    json(st.ent.cdi_manuel_accuses_demander_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn accuses_manuels(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<AccuseManuelsDto>>> {
+    json(st.ent.cdi_manuel_accuses_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn accuser_manuels(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.cdi_manuel_accuser_for_user(s.etablissement_id, s.user_id, id).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn mes_manuels(State(st): State<AppState>, s: EntSession) -> Res<Json<ManuelsEleveDto>> {
+    json(st.ent.cdi_mes_manuels_for_user(s.etablissement_id, s.user_id).await)
+}
+
+async fn manuels_enfant(State(st): State<AppState>, s: EntSession, Path(eleve_id): Path<Uuid>) -> Res<Json<ManuelsEleveDto>> {
+    json(st.ent.cdi_manuels_enfant_for_user(s.etablissement_id, s.user_id, eleve_id).await)
+}
+
+async fn titres_en_retard(State(st): State<AppState>, s: EntSession, Path(eleve_id): Path<Uuid>) -> Res<Json<Vec<String>>> {
+    json(st.ent.cdi_titres_en_retard_for_user(s.etablissement_id, s.user_id, eleve_id).await)
+}
+
+async fn avis_a_envoyer(State(st): State<AppState>, s: EntSession) -> Res<Json<AvisAEnvoyerDto>> {
+    json(st.ent.cdi_avis_a_envoyer_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn envoyer_avis(State(st): State<AppState>, s: EntSession, Json(b): Json<EnvoyerAvisCdi>) -> Res<Json<i64>> {
+    json(st.ent.cdi_avis_envoyer_for_actor(s.etablissement_id, s.user_id, &s.role, b).await)
+}
+
+async fn reglage_avis(State(st): State<AppState>, s: EntSession) -> Res<Json<ReglageAvisCdi>> {
+    json(st.ent.cdi_avis_reglage_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn regler_avis(State(st): State<AppState>, s: EntSession, Json(b): Json<ReglageAvisCdi>) -> Res<StatusCode> {
+    st.ent.cdi_avis_regler_for_actor(s.etablissement_id, s.user_id, &s.role, b).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
 async fn ajouter_venues(
     State(state): State<AppState>,
     s: EntSession,
@@ -418,4 +601,85 @@ async fn constater_perte(State(state): State<AppState>, s: EntSession, Json(b): 
 
 async fn clore_perte(State(state): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<IssuePerteCdi>) -> Res<StatusCode> {
     state.ent.cdi_perte_clore_for_actor(s.etablissement_id, s.user_id, &s.role, id, b).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn recolements(State(state): State<AppState>, s: EntSession) -> Res<Json<Vec<RecolementCdiDto>>> {
+    json(state.ent.cdi_recolements_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn ouvrir_recolement(State(state): State<AppState>, s: EntSession, Json(b): Json<NouveauRecolementCdi>) -> Res<(StatusCode, Json<RecolementCdiDto>)> {
+    cree(state.ent.cdi_recolement_ouvrir_for_actor(s.etablissement_id, s.user_id, &s.role, b).await)
+}
+
+async fn scanner(State(state): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<ScanRecolementCdi>) -> Res<Json<RecolementCdiDto>> {
+    json(state.ent.cdi_recolement_scanner_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b.code_barres).await)
+}
+
+async fn bilan_recolement(State(state): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<BilanRecolementCdi>> {
+    json(state.ent.cdi_recolement_bilan_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn clore_recolement(State(state): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<CloreRecolementCdi>) -> Res<StatusCode> {
+    state.ent.cdi_recolement_clore_for_actor(s.etablissement_id, s.user_id, &s.role, id, b).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct DesherbageQuery {
+    annees: Option<i32>,
+}
+
+async fn desherbage(State(state): State<AppState>, s: EntSession, Query(q): Query<DesherbageQuery>) -> Res<Json<Vec<PropositionDesherbageCdi>>> {
+    json(state.ent.cdi_desherbage_for_actor(s.etablissement_id, s.user_id, &s.role, q.annees.unwrap_or(5)).await)
+}
+
+#[derive(Deserialize)]
+struct InventaireQuery {
+    annee: i32,
+}
+
+async fn inventaire_csv(State(state): State<AppState>, s: EntSession, Query(q): Query<InventaireQuery>) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let corps = state.ent.cdi_inventaire_csv_for_actor(s.etablissement_id, s.user_id, &s.role, q.annee).await.map_err(map_db)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"inventaire-{}.csv\"", q.annee)),
+        ],
+        corps,
+    ))
+}
+
+async fn importer(State(state): State<AppState>, s: EntSession, Json(b): Json<ImportCatalogueCdi>) -> Res<Json<ResultatImportCdi>> {
+    json(state.ent.cdi_importer_for_actor(s.etablissement_id, s.user_id, &s.role, b).await)
+}
+
+async fn abonnements(State(state): State<AppState>, s: EntSession) -> Res<Json<Vec<AbonnementCdiDto>>> {
+    json(state.ent.cdi_abonnements_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn creer_abonnement(State(state): State<AppState>, s: EntSession, Json(b): Json<NouvelAbonnementCdi>) -> Res<(StatusCode, Json<AbonnementCdiDto>)> {
+    cree(state.ent.cdi_abonnement_creer_for_actor(s.etablissement_id, s.user_id, &s.role, b).await)
+}
+
+async fn decider_abonnement(State(state): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<DecisionAbonnementCdi>) -> Res<StatusCode> {
+    state.ent.cdi_abonnement_decider_for_actor(s.etablissement_id, s.user_id, &s.role, id, b).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn numeros(State(state): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<NumeroCdiDto>>> {
+    json(state.ent.cdi_numeros_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn ajouter_numero(State(state): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<AjoutNumeroCdi>) -> Res<(StatusCode, Json<NumeroCdiDto>)> {
+    cree(state.ent.cdi_numero_ajouter_for_actor(s.etablissement_id, s.user_id, &s.role, id, b).await)
+}
+
+async fn numeros_a_traiter(State(state): State<AppState>, s: EntSession) -> Res<Json<Vec<NumeroCdiDto>>> {
+    json(state.ent.cdi_numeros_a_traiter_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn bulletiner(State(state): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<BulletinageCdi>) -> Res<Json<ResultatBulletinageCdi>> {
+    json(state.ent.cdi_numero_bulletiner_for_actor(s.etablissement_id, s.user_id, &s.role, id, b).await)
+}
+
+async fn importer_unimarc(State(state): State<AppState>, s: EntSession, Json(b): Json<ImportUnimarcCdi>) -> Res<Json<ResultatImportCdi>> {
+    json(state.ent.cdi_importer_unimarc_for_actor(s.etablissement_id, s.user_id, &s.role, b).await)
 }

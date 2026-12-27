@@ -1,0 +1,7 @@
+{
+  "corps": {
+    "nouvelle": true
+  },
+  "route": "POST /sante/mouvements/{id}/famille/information",
+  "statut": 200
+}

@@ -173,10 +173,24 @@ async fn t13_echange_accepte_par_les_deux_puis_par_ladjoint_refus_du_collegue_sa
     assert_eq!((d.etat.as_str(), d.collegue_accepte), ("en_attente_adjoint", Some(true)));
     let t = ent.edt_demande_traiter(&adm(&cast), r.demande.id, &CmdDecision { accepte: true, motif: None }).await.unwrap();
     assert_eq!(t.demande.etat, "acceptee");
-    // Limite assumée : l'accord est enregistré et publié, le double déplacement reste à faire par l'adjoint.
-    assert!(!t.appliquee);
+    // Les deux mouvements sont appliqués ensemble : chaque séance prend le créneau de l'autre.
+    assert!(t.appliquee, "{t:?}");
     assert_eq!(nb(&ent, e, "edt.echange_accepte").await, 1);
-    assert_eq!(compte(&ent, "SELECT count(*) FROM ent_edt_modification WHERE seance_id = $1", s).await, 0);
+    for seance in [s, s_col] {
+        assert_eq!(compte(&ent, "SELECT count(*) FROM ent_edt_modification WHERE seance_id = $1 AND origine = 'demande'", seance).await, 1);
+    }
+    let debut = |id: Uuid| {
+        let pool = ent.pool().clone();
+        async move {
+            sqlx::query_scalar::<_, chrono::NaiveTime>("SELECT heure_debut FROM ent_edt_seance WHERE id = $1")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(debut(s_col).await, h(8, 0));
+    assert_eq!(debut(s).await, h(10, 0));
 
     // CL-59 : le collègue refuse, rien ne change et la demande est close.
     let c2 = Cadre { d: c.d, cr: c.cr, lundi: c.lundi + Duration::days(7) };
@@ -364,4 +378,78 @@ async fn t13_annulation_pendant_l_acceptation_attend_la_decision() {
         .await,
         1
     );
+}
+
+/// Échange entre deux jours : appliqué en entier, ou pas du tout quand l'un des deux mouvements est bloqué.
+#[tokio::test]
+async fn t13_echange_entre_deux_jours_tout_ou_rien() {
+    let Some((ent, cast)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let e = cast.etablissement_id;
+    let c = cadre(&ent, &cast).await;
+    let s = seance_du(&ent, c.cr, c.lundi).await;
+    let (col_id, col) = collegue(&cast);
+    let mardi = c.lundi + Duration::days(1);
+    creneau_autre(&ent, &cast, "5A", col_id, 2, h(10, 0), h(11, 0), None).await;
+    ent.ref_generer_seances(&adm(&cast), c.d.annee_id, Some(c.lundi), Some(c.lundi + Duration::days(8))).await.unwrap();
+    let seance_de = |jour: NaiveDate| {
+        let pool = ent.pool().clone();
+        async move {
+            sqlx::query_scalar::<_, Uuid>("SELECT id FROM ent_edt_seance WHERE etablissement_id = $1 AND prof_user_id = $2 AND jour = $3")
+                .bind(e)
+                .bind(col_id)
+                .bind(jour)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    let p = prof_a(&cast);
+    let echanger = |mienne: Uuid, sienne: Uuid| CmdDemande { nature: "echange".into(), seance_id: mienne, collegue_seance_id: Some(sienne), ..Default::default() };
+
+    let s_col = seance_de(mardi).await;
+    let r = ent.edt_demande_deposer(&p, &echanger(s, s_col)).await.unwrap();
+    ent.edt_demande_repondre_echange(&col, r.demande.id, true).await.unwrap();
+    let t = ent.edt_demande_traiter(&adm(&cast), r.demande.id, &CmdDecision { accepte: true, motif: None }).await.unwrap();
+    assert!(t.appliquee, "{t:?}");
+    let arrivees: Vec<(Uuid, NaiveDate, chrono::NaiveTime)> = sqlx::query_as(
+        "SELECT prof_user_id, jour, heure_debut FROM ent_edt_seance
+          WHERE etablissement_id = $1 AND source = 'deplacement' ORDER BY jour",
+    )
+    .bind(e)
+    .fetch_all(ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(arrivees, vec![(col_id, c.lundi, h(8, 0)), (cast.prof.user_id, mardi, h(10, 0))]);
+
+    // La semaine suivante : le collègue n'est pas libre à l'heure visée, rien ne bouge pour aucun des deux.
+    let lundi2 = c.lundi + Duration::days(7);
+    let s2 = seance_du(&ent, c.cr, lundi2).await;
+    let s2_col = seance_de(mardi + Duration::days(7)).await;
+    let r2 = ent.edt_demande_deposer(&p, &echanger(s2, s2_col)).await.unwrap();
+    ent.edt_demande_repondre_echange(&col, r2.demande.id, true).await.unwrap();
+    // Un autre cours du collègue, posé à la main ce lundi-là à 8 h 30, l'empêche de prendre la place du demandeur.
+    let autre = creneau_autre(&ent, &cast, "3B", col_id, 4, h(15, 0), h(16, 0), None).await;
+    sqlx::query(
+        "INSERT INTO ent_edt_seance (id, etablissement_id, annee_id, creneau_id, jour, classe, prof_user_id, matiere_libelle,
+                heure_debut, heure_fin, demi_journee, statut, source)
+         SELECT gen_random_uuid(), etablissement_id, annee_id, $5, $2, '3B', prof_user_id, matiere_libelle,
+                $3, $4, 'matin', 'prevue', 'edt' FROM ent_edt_seance WHERE id = $1",
+    )
+    .bind(s2_col)
+    .bind(lundi2)
+    .bind(h(8, 30))
+    .bind(h(9, 30))
+    .bind(autre)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    let t2 = ent.edt_demande_traiter(&adm(&cast), r2.demande.id, &CmdDecision { accepte: true, motif: None }).await.unwrap();
+    assert!(!t2.appliquee && !t2.conflits.is_empty(), "{t2:?}");
+    assert_eq!(t2.demande.etat, "en_attente_adjoint");
+    for seance in [s2, s2_col] {
+        assert_eq!(compte(&ent, "SELECT count(*) FROM ent_edt_modification WHERE seance_id = $1", seance).await, 0);
+    }
 }

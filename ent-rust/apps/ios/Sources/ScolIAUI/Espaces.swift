@@ -31,9 +31,9 @@ struct EcranEspaces: View {
                         DossierOuvert(modele: modele, lieu: LieuEspace(espaceId: e.id, dossierId: nil, titre: e.libelle))
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(e.libelle).font(.headline)
+                            Text(e.libelle).font(Academie.police(.headline))
                             Text(e.typeEspace == "personnel" ? "Personnel" : "\(e.nbMembres) membre(s)")
-                                .font(.subheadline).foregroundStyle(.secondary)
+                                .font(Academie.police(.subheadline)).foregroundStyle(.secondary)
                         }
                         .accessibilityElement(children: .combine)
                     }
@@ -109,8 +109,8 @@ private struct DossierOuvert: View {
                 }
                 ForEach(c.elements) { f in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(f.nom).font(.headline)
-                        Text(Espaces.detail(f)).font(.subheadline).foregroundStyle(.secondary)
+                        Text(f.nom).font(Academie.police(.headline))
+                        Text(Espaces.detail(f)).font(Academie.police(.subheadline)).foregroundStyle(.secondary)
                         if f.etat != "analyse" {
                             Button("Commentaires") { aCommenter = f }.buttonStyle(.borderless)
                             HStack {
@@ -286,8 +286,8 @@ private struct VersionsFichier: View {
                 }) { (versions: [VersionFichier], _) in
                     ForEach(versions) { v in
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Version \(v.numero)" + (v.courante ? " (actuelle)" : "")).font(.headline)
-                            Text("\(v.auteurNom) · \(Espaces.tailleLisible(v.taille))").font(.subheadline).foregroundStyle(.secondary)
+                            Text("Version \(v.numero)" + (v.courante ? " (actuelle)" : "")).font(Academie.police(.headline))
+                            Text("\(v.auteurNom) · \(Espaces.tailleLisible(v.taille))").font(Academie.police(.subheadline)).foregroundStyle(.secondary)
                             if v.etat == "disponible" {
                                 HStack {
                                     Button("Enregistrer") { enregistrer(v) }
@@ -320,8 +320,8 @@ private struct CorbeilleEspace: View {
                     if lignes.isEmpty { Text("La corbeille est vide.") }
                     ForEach(lignes) { l in
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(l.nom + (l.genre == "dossier" ? "/" : "")).font(.headline)
-                            Text("Effacé définitivement le \(String(l.purgeLe.prefix(10)))").font(.subheadline).foregroundStyle(.secondary)
+                            Text(l.nom + (l.genre == "dossier" ? "/" : "")).font(Academie.police(.headline))
+                            Text("Effacé définitivement le \(String(l.purgeLe.prefix(10)))").font(Academie.police(.subheadline)).foregroundStyle(.secondary)
                             Button("Restaurer") { restaurer(l) }.buttonStyle(.borderless)
                         }
                     }

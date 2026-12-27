@@ -4,7 +4,7 @@
 //! de la porte du lot PI3 (`pilotage_ecrire_calcul`). La lecture reste la seule `pilotage_valeur` (R-PI4).
 //!
 //! Indicateurs calculés ici : `effectifs.au_jour`, `effectifs.moyen`, `effectifs.majeurs`, `effectifs.nouveaux`, `effectifs.redoublants`,
-//! `structure.divisions`. Axe : le niveau (modalité créée à la demande, clé source = identifiant du niveau), plus la cellule de l'établissement
+//! `effectifs.entrees`, `effectifs.sorties`, `structure.divisions`. Axe : le niveau (modalité créée à la demande, clé source = identifiant du niveau), plus la cellule de l'établissement
 //! entier. La période d'un jour ne porte que la cellule de l'établissement entier (règle 6 du §8.1).
 //!
 //! Les ports des socles 3, 12, 21 et 24 sont la seconde tranche du lot.
@@ -30,6 +30,8 @@ pub const INDICATEURS_PI4: &[(&str, &[&str])] = &[
     ("effectifs.majeurs", &["mois"]),
     ("effectifs.nouveaux", &["annee"]),
     ("effectifs.redoublants", &["annee"]),
+    ("effectifs.entrees", &["mois", "annee"]),
+    ("effectifs.sorties", &["mois", "annee"]),
     ("structure.divisions", &["annee"]),
     // Mois arrêté (socle 12) : le mois civil précédent, une fois arrêté.
     ("assiduite.taux_absenteisme_depp", &["mois_prec"]),
@@ -416,6 +418,68 @@ impl PgEnt {
                         denominateur: None,
                         complement: None,
                     });
+                }
+            }
+            "effectifs.entrees" | "effectifs.sorties" => {
+                // « En cours d'année » : une arrivée compte à partir du 16e jour de l'année (la rentrée n'en est pas une), un départ jusqu'au
+                // 30 juin (la fin de scolarité ordinaire n'en est pas un). Le niveau est celui de l'inscription de l'année.
+                let (a_debut, a_fin): (NaiveDate, NaiveDate) =
+                    sqlx::query_as("SELECT date_debut, date_fin FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2")
+                        .bind(etab)
+                        .bind(p.annee)
+                        .fetch_one(&mut *tx)
+                        .await
+                        .map_err(db)?;
+                let (colonne, debut, fin) = if code == "effectifs.entrees" {
+                    ("s.date_entree", p.debut.max(a_debut + Duration::days(15)), p.fin)
+                } else {
+                    let juin = NaiveDate::from_ymd_opt(a_fin.year(), 6, 30).unwrap_or(a_fin);
+                    ("s.date_sortie", p.debut.max(a_debut), p.fin.min(juin))
+                };
+                // Période hors de la fenêtre : rien à compter, pas un zéro.
+                if debut <= fin {
+                    let (total,): (i64,) = sqlx::query_as(&format!(
+                        "SELECT count(DISTINCT s.eleve_id) FROM ent_eleve_scolarisation s \
+                           JOIN ent_eleve e ON e.etablissement_id = s.etablissement_id AND e.id = s.eleve_id AND e.fusionne_dans IS NULL \
+                          WHERE s.etablissement_id = $1 AND {colonne} BETWEEN $2 AND $3"
+                    ))
+                    .bind(etab)
+                    .bind(debut)
+                    .bind(fin)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(db)?;
+                    sortie.push(Brute {
+                        niveau: None,
+                        numerateur: total as f64,
+                        effectif_base: total,
+                        denominateur: None,
+                        complement: None,
+                    });
+                    let l: Vec<(Uuid, String, i16, i64)> = sqlx::query_as(&format!(
+                        "SELECT n.id, n.libelle, n.ordre, count(DISTINCT s.eleve_id) FROM ent_eleve_scolarisation s \
+                           JOIN ent_eleve e ON e.etablissement_id = s.etablissement_id AND e.id = s.eleve_id AND e.fusionne_dans IS NULL \
+                           JOIN ent_eleve_inscription i ON i.etablissement_id = s.etablissement_id AND i.eleve_id = s.eleve_id AND i.annee_id = $2 \
+                                AND i.etat IN ('confirmee','en_cours','terminee') \
+                           JOIN ent_niveau n ON n.etablissement_id = i.etablissement_id AND n.id = i.niveau_id \
+                          WHERE s.etablissement_id = $1 AND {colonne} BETWEEN $3 AND $4 GROUP BY n.id, n.libelle, n.ordre"
+                    ))
+                    .bind(etab)
+                    .bind(p.annee)
+                    .bind(debut)
+                    .bind(fin)
+                    .fetch_all(&mut *tx)
+                    .await
+                    .map_err(db)?;
+                    for (id, libelle, ordre, n) in l {
+                        sortie.push(Brute {
+                            niveau: Some(NiveauSource { id, libelle, ordre }),
+                            numerateur: n as f64,
+                            effectif_base: n,
+                            denominateur: None,
+                            complement: None,
+                        });
+                    }
                 }
             }
             "structure.divisions" => {

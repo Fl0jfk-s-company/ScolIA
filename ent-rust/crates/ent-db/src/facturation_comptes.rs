@@ -914,6 +914,26 @@ impl PgEnt {
             Some(actor),
         )
         .await?;
+        // Une seconde demande sur la tâche déjà ouverte en garde le nouveau commentaire.
+        sqlx::query(
+            "UPDATE ent_fin_tache SET detail = $6
+              WHERE etablissement_id = $1 AND nature = 'demande_repartition' AND eleve_id = $2
+                AND categorie = $3 AND compte_id = $4 AND statut = 'ouverte' AND detail <> $6 AND cree_par = $5",
+        )
+        .bind(etab)
+        .bind(b.eleve_id)
+        .bind(&b.categorie)
+        .bind(mon_compte)
+        .bind(actor)
+        .bind(
+            format!("demande d'un payeur : changement de répartition ({commentaire}) ; rien ne change sans acceptation ou pièce")
+                .chars()
+                .take(300)
+                .collect::<String>(),
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         journaliser_tx(
             &mut tx,
             &Acte::new(etab, Some(actor), role, Chemin::Famille, "repartition.demander", "tache")

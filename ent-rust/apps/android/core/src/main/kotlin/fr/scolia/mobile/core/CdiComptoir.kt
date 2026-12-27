@@ -163,6 +163,14 @@ object ComptoirCdi {
         return m.contains("déroger") || m.contains("derogation") || m.contains("dérogation")
     }
 
+    /** ISBN-13 (EAN 978/979, clé vérifiée) contenu dans un code lu ou saisi, sinon `null`. */
+    fun isbn13(lu: String): String? {
+        val t = lu.trim().replace("-", "").replace(" ", "")
+        if (t.length != 13 || !t.all { it in '0'..'9' } || !(t.startsWith("978") || t.startsWith("979"))) return null
+        val somme = t.withIndex().sumOf { (i, c) -> (c - '0') * if (i % 2 == 0) 1 else 3 }
+        return t.takeIf { somme % 10 == 0 }
+    }
+
     fun intentionPret(personneId: String, code: String): String = "cdi-pret:$personneId:$code"
 
     fun intentionRetour(code: String): String = "cdi-retour:$code"

@@ -80,10 +80,17 @@ impl NaturePublication {
         }
     }
 
-    /// Natures ouvertes dans ce lot : les autres (représentants, partenaires, notes de service) arrivent
-    /// avec leurs lots (AN8, AN9) et leurs règles propres.
+    /// Natures ouvertes : représentants et partenaires (AN8) arrivent avec leurs règles propres.
     pub fn ouverte_an1a(self) -> bool {
-        matches!(self, Self::Annonce | Self::Actualite | Self::Lettre | Self::Campagne | Self::AvisOrganisation)
+        matches!(
+            self,
+            Self::Annonce
+                | Self::Actualite
+                | Self::Lettre
+                | Self::Campagne
+                | Self::AvisOrganisation
+                | Self::NoteService
+        )
     }
 }
 
@@ -260,9 +267,43 @@ pub enum TypeCritere {
     DemiPensionnaires,
     Internes,
     Externes,
+    // Publics de profil, réservés aux publications aux personnels.
+    Enseignants,
+    VieScolaire,
+    Administratifs,
+    Direction,
+    Sante,
+    AutresPersonnels,
 }
 
 impl TypeCritere {
+    /// Publics de profil : n'ont de sens que pour les personnels.
+    pub fn est_profil_personnel(self) -> bool {
+        matches!(
+            self,
+            Self::Enseignants
+                | Self::VieScolaire
+                | Self::Administratifs
+                | Self::Direction
+                | Self::Sante
+                | Self::AutresPersonnels
+        )
+    }
+
+    /// Le profil de compte (`ent_membership.role`) appartient-il à ce public ?
+    pub fn couvre_profil(self, role: &str) -> bool {
+        match self {
+            Self::Etablissement => !matches!(role, "parent" | "eleve"),
+            Self::Enseignants => role == "prof",
+            Self::VieScolaire => role == "cpe",
+            Self::Administratifs => matches!(role, "administratif" | "compta" | "accueil"),
+            Self::Direction => matches!(role, "direction" | "admin"),
+            Self::Sante => matches!(role, "infirmerie" | "psy"),
+            Self::AutresPersonnels => role == "personnel",
+            _ => false,
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Etablissement => "etablissement",
@@ -272,6 +313,12 @@ impl TypeCritere {
             Self::DemiPensionnaires => "demi_pensionnaires",
             Self::Internes => "internes",
             Self::Externes => "externes",
+            Self::Enseignants => "enseignants",
+            Self::VieScolaire => "vie_scolaire",
+            Self::Administratifs => "administratifs",
+            Self::Direction => "direction",
+            Self::Sante => "sante",
+            Self::AutresPersonnels => "autres_personnels",
         }
     }
 
@@ -284,6 +331,12 @@ impl TypeCritere {
             "demi_pensionnaires" => Some(Self::DemiPensionnaires),
             "internes" => Some(Self::Internes),
             "externes" => Some(Self::Externes),
+            "enseignants" => Some(Self::Enseignants),
+            "vie_scolaire" => Some(Self::VieScolaire),
+            "administratifs" => Some(Self::Administratifs),
+            "direction" => Some(Self::Direction),
+            "sante" => Some(Self::Sante),
+            "autres_personnels" => Some(Self::AutresPersonnels),
             _ => None,
         }
     }
@@ -300,6 +353,21 @@ pub struct CritereAudience {
     pub cible_id: Option<Uuid>,
 }
 
+/// Aux personnels : « l'établissement » (tout le personnel) ou des profils. Aux familles et aux élèves : jamais de profil.
+pub fn criteres_du_public(criteres: &[CritereAudience], public: PublicVise) -> Result<(), PublicationRefus> {
+    for c in criteres {
+        let ok = if public == PublicVise::Personnels {
+            c.type_ == TypeCritere::Etablissement || c.type_.est_profil_personnel()
+        } else {
+            !c.type_.est_profil_personnel()
+        };
+        if !ok {
+            return Err(PublicationRefus("ces destinataires ne correspondent pas au public visé"));
+        }
+    }
+    Ok(())
+}
+
 /// Vérifie la forme des critères (sans base) : au moins une inclusion, pas de doublon, la cible attendue.
 pub fn valider_criteres(criteres: &[CritereAudience]) -> Result<(), PublicationRefus> {
     if criteres.is_empty() || !criteres.iter().any(|c| c.sens == SensCritere::Inclure) {
@@ -309,6 +377,12 @@ pub fn valider_criteres(criteres: &[CritereAudience]) -> Result<(), PublicationR
         return Err(PublicationRefus("trop de critères"));
     }
     for c in criteres {
+        if c.type_.est_profil_personnel() {
+            if c.cible_id.is_some() {
+                return Err(PublicationRefus("ce critère n'a pas de cible"));
+            }
+            continue;
+        }
         match (c.type_, c.cible_id) {
             (
                 TypeCritere::Etablissement
@@ -462,8 +536,13 @@ pub fn plan_creer_publication(cmd: CreerPublication) -> Result<PublicationPlanif
         return Err(PublicationRefus("cette nature de publication n'est pas encore ouverte"));
     }
     let public_vise = PublicVise::parse(&cmd.public_vise).ok_or(PublicationRefus("public inconnu"))?;
-    if public_vise == PublicVise::Personnels {
-        return Err(PublicationRefus("la publication aux personnels n'est pas encore ouverte"));
+    if nature == NaturePublication::NoteService && public_vise != PublicVise::Personnels {
+        return Err(PublicationRefus("une note de service s'adresse aux personnels"));
+    }
+    if public_vise == PublicVise::Personnels
+        && !matches!(nature, NaturePublication::NoteService | NaturePublication::Annonce)
+    {
+        return Err(PublicationRefus("aux personnels : une note de service ou une annonce"));
     }
     let importance = Importance::parse(&cmd.importance).ok_or(PublicationRefus("importance inconnue"))?;
     let justification = match (importance, cmd.justification_importance) {
@@ -480,6 +559,7 @@ pub fn plan_creer_publication(cmd: CreerPublication) -> Result<PublicationPlanif
         }
     };
     valider_criteres(&cmd.criteres)?;
+    criteres_du_public(&cmd.criteres, public_vise)?;
     let (titre, chapeau, corps) = plan_contenu(&cmd.titre, cmd.chapeau.as_deref(), &cmd.corps)?;
     let empreinte = empreinte_version(&titre, chapeau.as_deref(), &corps);
     Ok(PublicationPlanifiee {
@@ -662,13 +742,20 @@ mod tests {
 
     #[test]
     fn natures_et_publics_non_ouverts_refuses() {
-        for nature in ["note_service", "representants", "partenaire"] {
+        for nature in ["representants", "partenaire"] {
             let mut c = cmd();
             c.nature = nature.into();
             assert!(plan_creer_publication(c).is_err(), "{nature}");
         }
+        // Une note de service ne va qu'aux personnels, et un profil du personnel ne désigne jamais des familles.
+        let mut c = cmd();
+        c.nature = "note_service".into();
+        assert!(plan_creer_publication(c).is_err());
         let mut c = cmd();
         c.public_vise = "personnels".into();
+        c.criteres = vec![CritereAudience { sens: SensCritere::Inclure, type_: TypeCritere::Enseignants, cible_id: None }];
+        assert!(plan_creer_publication(c.clone()).is_ok());
+        c.public_vise = "responsables".into();
         assert!(plan_creer_publication(c).is_err());
     }
 

@@ -40,12 +40,12 @@ struct EcranVerificationAppels: View {
 
     var body: some View {
         List {
-            if let r = resultat { Section { Text(r).font(.footnote) } }
+            if let r = resultat { Section { Text(r).font(Academie.police(.footnote)) } }
             if let e = erreur { Section { MessageErreur(texte: e) } }
             Chargeur(modele: modele, cle: "verification-appels#\(rechargement)", charger: {
                 direct(try await modele.client!.verificationAppelsJour())
             }) { v, _ in
-                Section { Text(VerificationAppels.resume(v)).font(.footnote) }
+                Section { Text(VerificationAppels.resume(v)).font(Academie.police(.footnote)) }
                 Section("Séances sans appel complet") {
                     ForEach(VerificationAppels.ordonner(v.seancesSansAppel)) { s in
                         VStack(alignment: .leading, spacing: 6) {

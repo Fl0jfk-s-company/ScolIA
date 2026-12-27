@@ -26,12 +26,17 @@ pub(crate) async fn vider_accords(ent: &PgEnt, etab: Uuid) {
     let mut tx = ent.pool_verif().begin().await.unwrap();
     sqlx::query("SELECT set_config('ent.purge_etablissement', 'on', true)").execute(&mut *tx).await.unwrap();
     for t in [
+        "ent_acc_incoherence",
+        "ent_acc_usage_declare",
         "ent_acc_decision_usage",
         "ent_acc_decision",
+        "ent_acc_signature_demande",
+        "ent_acc_traduction",
         "ent_acc_version_usage",
         "ent_acc_version",
         "ent_acc_usage",
         "ent_acc_journal",
+        "ent_acc_relance",
         "ent_acc_campagne",
         "ent_acc_objet",
     ] {

@@ -28,6 +28,7 @@ struct EcranApprentissage: View {
     }
 
     @ViewBuilder private var mesContrats: some View {
+        SectionMaBourse(modele: modele)
         Section("Mon statut") {
             Chargeur(modele: modele, cle: "apprentissage-mon-statut", charger: {
                 do { return direct(try await modele.client!.monStatutApprenant()) }

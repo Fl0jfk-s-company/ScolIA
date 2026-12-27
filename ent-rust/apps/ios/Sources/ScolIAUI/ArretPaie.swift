@@ -16,7 +16,7 @@ struct EcranArretPaie: View {
 
     var body: some View {
         List {
-            if let message { Text(message).font(.footnote) }
+            if let message { Text(message).font(Academie.police(.footnote)) }
             Chargeur(modele: modele, cle: "arret-paie-\(version)", charger: { direct(try await modele.client!.paiePeriodes()) }) { l, _ in
                 if l.isEmpty { Text(ArretPaie.aucunePeriode) }
                 ForEach(ArretPaie.trier(l).prefix(4)) { p in PeriodeVue(modele: modele, p: p, termine: fini) }
@@ -90,7 +90,7 @@ private struct AnomalieVue: View {
             Ligne(titre: a.message, detail: ArretPaie.libelleGravite(a.gravite), droite: a.motivee ? "Motivée" : "À motiver")
             if a.gravite == "bloquante" && !a.motivee {
                 if saisie {
-                    Text(ArretPaie.aideMotif).font(.footnote)
+                    Text(ArretPaie.aideMotif).font(Academie.police(.footnote))
                     TextField("Motif", text: $motif, axis: .vertical).lineLimit(2...6)
                     Button("Enregistrer le motif") { Task { await motiver() } }
                         .disabled(!ArretPaie.motifValide(motif) || envoi)

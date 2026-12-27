@@ -1,0 +1,33 @@
+{
+  "corps": {
+    "attendus": 10,
+    "en_pret_mais_presents": [
+      {
+        "code_barres": "CDI000002",
+        "exemplaire_id": "00000000-0000-0000-0000-000000000502",
+        "titre": "Le Petit Prince"
+      }
+    ],
+    "inconnus": [
+      "CDI999999"
+    ],
+    "mal_ranges": [
+      {
+        "code_barres": "CDI000003",
+        "exemplaire_id": "00000000-0000-0000-0000-000000000503",
+        "titre": "Candide"
+      }
+    ],
+    "manquants": [
+      {
+        "code_barres": "CDI000001",
+        "exemplaire_id": "00000000-0000-0000-0000-000000000501",
+        "titre": "Dune"
+      }
+    ],
+    "manquants_total": 7,
+    "scannes": 4
+  },
+  "route": "GET /cdi/recolements/{id}/bilan",
+  "statut": 200
+}

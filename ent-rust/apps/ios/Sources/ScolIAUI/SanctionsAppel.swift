@@ -90,7 +90,7 @@ private struct FormulaireSanction: View {
                 } else {
                     if geste == .punir {
                         Section("Type de punition") {
-                            if types.isEmpty { Text("Aucun type disponible.").font(.footnote) }
+                            if types.isEmpty { Text("Aucun type disponible.").font(Academie.police(.footnote)) }
                             Picker("Type", selection: $type) {
                                 Text("Choisir").tag(String?.none)
                                 ForEach(types) { Text($0.libelle).tag(Optional($0.id)) }
@@ -108,13 +108,13 @@ private struct FormulaireSanction: View {
                         }
                         Section("Faits constatés (internes)") {
                             TextField("Ce qui s'est passé", text: $faits, axis: .vertical).lineLimit(3...8)
-                            Text(SanctionsAppel.avertissementIncident).font(.footnote)
+                            Text(SanctionsAppel.avertissementIncident).font(Academie.police(.footnote))
                         }
                     } else {
                         Section("Motif écrit pour la famille") {
                             TextField("Motif", text: $motif, axis: .vertical).lineLimit(2...5)
-                            Text("\(motif.trimmingCharacters(in: .whitespacesAndNewlines).count)/\(SanctionsAppel.maxMotif)").font(.footnote)
-                            Text(SanctionsAppel.avertissementMotif).font(.footnote)
+                            Text("\(motif.trimmingCharacters(in: .whitespacesAndNewlines).count)/\(SanctionsAppel.maxMotif)").font(Academie.police(.footnote))
+                            Text(SanctionsAppel.avertissementMotif).font(Academie.police(.footnote))
                         }
                         Section(geste == .exclure || SanctionsAppel.travailObligatoire(typeChoisi) ? "Travail à faire (obligatoire)" : "Travail à faire (facultatif)") {
                             TextField("Travail", text: $travail, axis: .vertical).lineLimit(2...5)
@@ -166,6 +166,7 @@ private struct FormulaireSanction: View {
                 guard let b = exclusion else { return }
                 let p = try await modele.cles.executer(SanctionsAppel.intentionExclusion(appelId, b)) { (k: String) in try await modele.client!.exclureDuCours(appelId, b, cle: k) }
                 fait = SanctionsAppel.infoExclusion(nom, p)
+                modele.exclusionsNonTransmises[eleveId] = nil
             case .punir:
                 guard let b = punition else { return }
                 let l = try await modele.cles.executer(SanctionsAppel.intentionPunition(b)) { (k: String) in try await modele.client!.donnerPunition(b, cle: k) }
@@ -181,10 +182,15 @@ private struct FormulaireSanction: View {
             modele.sessionPerdue()
         } catch ErreurApi.appliTropAncienne(let m) {
             modele.miseAJourRequise = m
-        } catch ErreurApi.horsLigne {
-            erreur = SanctionsAppel.messageCoupure
         } catch {
-            erreur = error.localizedDescription
+            if geste == .exclure && ExclusionRepli.nonTransmise(error) {
+                modele.exclusionsNonTransmises[eleveId] = nom
+                erreur = ExclusionRepli.consigne
+            } else if case .horsLigne? = error as? ErreurApi {
+                erreur = SanctionsAppel.messageCoupure
+            } else {
+                erreur = error.localizedDescription
+            }
         }
     }
 }

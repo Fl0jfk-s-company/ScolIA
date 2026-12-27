@@ -300,7 +300,49 @@ public enum Examens {
     }
 }
 
+/// Une inscription à un examen national (`GET /examens/mes-inscriptions`, EX12). La signature se fait sur le web.
+public struct InscriptionExamen: Decodable, Equatable, Identifiable, Sendable {
+    public let inscriptionId: String
+    public let eleveId: String
+    public let examen: String
+    public let serie: String?
+    public let etat: String
+    public let options: [String]
+    public let dejaSigneeParMoi: Bool
+    public let signee: Bool
+    public let peutSigner: Bool
+    public var id: String { inscriptionId }
+}
+
+public extension Examens {
+    static func libelleExamen(_ code: String) -> String {
+        switch code {
+        case "dnb": return "Diplôme national du brevet"
+        case "bac_general": return "Baccalauréat général"
+        case "bac_techno": return "Baccalauréat technologique"
+        case "bac_pro": return "Baccalauréat professionnel"
+        case "eam": return "Épreuve anticipée de mathématiques"
+        case "cap": return "CAP"
+        default: return "Autre examen"
+        }
+    }
+
+    /// Ce qu'il reste à faire, en une ligne.
+    static func etatInscription(_ i: InscriptionExamen) -> String {
+        if i.peutSigner { return "À signer sur le web" }
+        if i.etat == "confirmee" {
+            if i.signee { return "Confirmation signée" }
+            return i.dejaSigneeParMoi ? "Vous avez signé, une autre signature manque" : "Signature attendue"
+        }
+        return i.etat == "deposee" ? "Dépôt déclaré par l'établissement" : "En préparation au secrétariat"
+    }
+
+    static func inscriptionsDe(_ eleveId: String, _ l: [InscriptionExamen]) -> [InscriptionExamen] { l.filter { $0.eleveId == eleveId } }
+}
+
 public extension ApiClient {
+    /// `GET /examens/mes-inscriptions` : les inscriptions de l'élève ou des enfants mineurs du responsable.
+    func mesInscriptionsExamens() async throws -> [InscriptionExamen] { try await get("/examens/mes-inscriptions") }
     /// `GET /examens/mes-convocations` : les convocations de l'élève ou de tous les enfants du responsable.
     func mesConvocationsExamens() async throws -> [ConvocationExamen] { try await get("/examens/mes-convocations") }
     /// `GET /examens/oral/mes-passages` : les passages d'oral de l'élève ou de tous ses enfants (aucune note).

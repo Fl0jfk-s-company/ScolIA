@@ -316,6 +316,56 @@ pub const CATALOGUE: &[PieceTypeDecl] = &[
         D::Rh,
         "",
     ),
+    // Dossier d'arrivée d'un agent (socle 6, PRS-117). Ni relevé d'identité bancaire ni carte vitale (dossier de paie), ni extrait
+    // de casier judiciaire (interdit, §11.2).
+    PieceTypeDecl {
+        copie_gardee: false,
+        ..t(
+            "agent_identite",
+            "Pièce d'identité",
+            P::Agent,
+            V::Permanente,
+            C2,
+            D::Rh,
+            "Elle est vérifiée puis effacée : l'établissement n'en garde pas de copie.",
+        )
+    },
+    t(
+        "agent_diplome",
+        "Diplôme ou titre exigé pour le poste",
+        P::Agent,
+        V::Permanente,
+        C2,
+        D::Rh,
+        "",
+    ),
+    t(
+        "agent_affectation",
+        "Arrêté d'affectation ou contrat signé",
+        P::Agent,
+        V::Permanente,
+        C2,
+        D::Rh,
+        "Masquez les éléments de rémunération s'il y en a.",
+    ),
+    t(
+        "agent_attestation_employeur",
+        "Attestation de l'employeur ou de l'association",
+        P::Agent,
+        V::Mois(12),
+        C2,
+        D::Rh,
+        "Pour une personne envoyée par un autre organisme.",
+    ),
+    t(
+        "agent_responsabilite_civile",
+        "Attestation d'assurance de responsabilité civile",
+        P::Agent,
+        V::Mois(12),
+        C1,
+        D::Rh,
+        "",
+    ),
     t(
         "autorisation_travail",
         "Autorisation de travail d'un salarié étranger",
@@ -1006,6 +1056,20 @@ impl PgEnt {
         })
     }
 
+    /// Le dossier de l'agent connecté lui-même : il y dépose et y lit ses pièces sans détenir de droit sur les dossiers des autres.
+    async fn est_mon_dossier(
+        &self,
+        conn: &mut PgConnection,
+        a: &Acteur<'_>,
+        sujet: SujetPiece,
+    ) -> Result<bool, EntDbError> {
+        let SujetPiece::Agent(g) = sujet else {
+            return Ok(false);
+        };
+        let t = resoudre_titulaires(conn, a.etablissement_id, a.user_id).await?;
+        Ok(t.agents.contains(&g))
+    }
+
     // ───────────── Demander ─────────────
 
     /// **Demande** une pièce (`demander_pieces`, §11.3) : droit `documents.pieces.demander` (et celui du domaine pour un
@@ -1228,7 +1292,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let jour = jour_etab(&mut tx, a.etablissement_id).await?;
-        if staff {
+        if self.est_mon_dossier(&mut tx, a, d.sujet).await? {
+            // Sa propre pièce : aucun droit à détenir.
+        } else if staff {
             match d.sujet.eleve() {
                 Some(e) => {
                     if !self
@@ -1708,7 +1774,9 @@ impl PgEnt {
         let decl = type_piece(&pc.type_code).ok_or_else(introuvable)?;
         let sujet = pc.sujet().ok_or_else(introuvable)?;
         let staff = Role::parse(a.role).is_some_and(|r| r.is_staff());
-        let autorise = if staff {
+        let autorise = if self.est_mon_dossier(&mut tx, a, sujet).await? {
+            true
+        } else if staff {
             self.peut_controler(a, decl, sujet.eleve()).await?
                 || (self
                     .doc_peut_sur_sujet(a, decl.domaine.action_lecture(), sujet.eleve())
@@ -1861,6 +1929,12 @@ impl PgEnt {
         let sujet = pc.sujet().ok_or_else(introuvable)?;
         if !self.peut_controler(a, decl, sujet.eleve()).await? {
             return Err(EntDbError::Forbidden);
+        }
+        if self.est_mon_dossier(&mut tx, a, sujet).await? {
+            return Err(refus(
+                RefusMetier::Conflit,
+                "vous ne pouvez pas contrôler votre propre pièce : demandez à une autre personne habilitée",
+            ));
         }
         if pc.etat != "recue" {
             return Err(refus(
@@ -2182,7 +2256,8 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let jour = jour_etab(&mut tx, a.etablissement_id).await?;
-        let staff = Role::parse(a.role).is_some_and(|r| r.is_staff());
+        let staff = Role::parse(a.role).is_some_and(|r| r.is_staff())
+            && !self.est_mon_dossier(&mut tx, a, sujet).await?;
         if staff {
             if !self
                 .doc_peut_sur_sujet(a, Action::DocumentsPiecesDemander, sujet.eleve())
@@ -2512,8 +2587,8 @@ mod tests {
             );
         }
         // L'identité n'est jamais conservée ; seul le type technique de reprise n'est pas demandable.
-        assert!(!type_piece("piece_identite").unwrap().copie_gardee);
-        assert!(CATALOGUE.iter().filter(|t| !t.copie_gardee).count() == 1);
+        let non_gardees: HashSet<_> = CATALOGUE.iter().filter(|t| !t.copie_gardee).map(|t| t.code).collect();
+        assert_eq!(non_gardees, HashSet::from(["piece_identite", "agent_identite"]));
         assert_eq!(
             CATALOGUE
                 .iter()

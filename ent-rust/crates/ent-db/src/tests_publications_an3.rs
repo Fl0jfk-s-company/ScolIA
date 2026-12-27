@@ -625,3 +625,181 @@ async fn parent_interdit_de_communication_n_est_ni_compte_ni_relance() {
         .ok();
     solder(&ent, etab).await;
 }
+
+/// Note de service (AN9) : adressée à un profil du personnel, sans second regard, prise de connaissance nominative pour
+/// l'auteur et la direction seulement, preuve exportable. Ni une famille ni un autre profil ne la reçoivent.
+#[tokio::test]
+async fn note_de_service_aux_personnels() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let (dir, rd) = (cast.direction.user_id, Role::Direction.as_str());
+    let (lea, rp) = (cast.parent_lea.user_id, Role::Parent.as_str());
+    let c4b = classe_4b(&ent, etab).await;
+    let vise = |t: TypeCritere| CritereAudience {
+        sens: SensCritere::Inclure,
+        type_: t,
+        cible_id: None,
+    };
+    let note = |public: &str, criteres| CreerPublication {
+        nature: "note_service".into(),
+        public_vise: public.into(),
+        ..cmd("Protocole d'évacuation", criteres)
+    };
+
+    // Formes refusées : note aux familles, profil pour des familles, classe pour des personnels.
+    for (public, criteres) in [
+        ("responsables", vec![classe(c4b)]),
+        ("personnels", vec![classe(c4b)]),
+    ] {
+        assert!(ent
+            .pub_creer_for_actor(etab, dir, rd, note(public, criteres))
+            .await
+            .is_err());
+    }
+    assert!(ent
+        .pub_creer_for_actor(etab, dir, rd, cmd("x", vec![vise(TypeCritere::Enseignants)]))
+        .await
+        .is_err());
+
+    let v = ent
+        .pub_creer_for_actor(
+            etab,
+            dir,
+            rd,
+            note("personnels", vec![vise(TypeCritere::Etablissement)]),
+        )
+        .await
+        .unwrap();
+    ent.pub_regler_suivi_for_actor(etab, dir, rd, v.id, suivi_demande(true, None, false))
+        .await
+        .unwrap();
+    let ap = ent
+        .pub_apercu_for_actor(etab, dir, rd, v.id)
+        .await
+        .unwrap();
+    assert!(ap.nb_destinataires > 0 && ap.nb_eleves == 0);
+    // Tout le personnel, et pourtant aucun second regard exigé.
+    ent.pub_publier_for_actor(
+        etab,
+        dir,
+        rd,
+        v.id,
+        ConfirmationPublication {
+            empreinte: ap.empreinte,
+            nb_destinataires: ap.nb_destinataires,
+        },
+    )
+    .await
+    .unwrap();
+
+    let (familles,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM ent_pub_destinataire d JOIN ent_membership m
+            ON m.user_id = d.user_id AND m.etablissement_id = d.etablissement_id
+          WHERE d.etablissement_id = $1 AND d.publication_id = $2 AND m.role IN ('parent', 'eleve')",
+    )
+    .bind(etab)
+    .bind(v.id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(familles, 0);
+    assert!(ent
+        .pub_prendre_connaissance_for_actor(etab, lea, rp, v.id)
+        .await
+        .is_err());
+    ent.pub_prendre_connaissance_for_actor(etab, dir, rd, v.id)
+        .await
+        .unwrap();
+
+    let s = ent.pub_suivi_for_actor(etab, dir, rd, v.id).await.unwrap();
+    assert_eq!(s.mode, "personnels");
+    assert_eq!(s.nb_comptes_prise, 1);
+    assert_eq!(s.sans_prise.len() as i64, s.nb_comptes - 1);
+    let csv = ent
+        .pub_preuve_csv_for_actor(etab, dir, rd, v.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        csv.lines().count() as i64,
+        s.nb_comptes + 4,
+        "titre, date, version, en-tête puis une ligne par compte : {csv}"
+    );
+    assert!(s.preuve_disponible);
+    // Un accès fermé ne fait plus partie des personnes attendues ; la preuve garde sa ligne.
+    let (parti,): (Uuid,) = sqlx::query_as(
+        "SELECT d.user_id FROM ent_pub_destinataire d JOIN ent_membership m
+            ON m.user_id = d.user_id AND m.etablissement_id = d.etablissement_id
+          WHERE d.etablissement_id = $1 AND d.publication_id = $2 AND m.role = 'prof' LIMIT 1",
+    )
+    .bind(etab)
+    .bind(v.id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    let etat = |e: &'static str| {
+        sqlx::query("UPDATE ent_membership SET etat = $3 WHERE etablissement_id = $1 AND user_id = $2")
+            .bind(etab)
+            .bind(parti)
+            .bind(e)
+            .execute(ent.pool_verif())
+    };
+    etat("ferme").await.unwrap();
+    let apres = ent.pub_suivi_for_actor(etab, dir, rd, v.id).await.unwrap();
+    let csv2 = ent
+        .pub_preuve_csv_for_actor(etab, dir, rd, v.id)
+        .await
+        .unwrap();
+    let suivante = ent
+        .pub_creer_for_actor(
+            etab,
+            dir,
+            rd,
+            note("personnels", vec![vise(TypeCritere::Etablissement)]),
+        )
+        .await
+        .unwrap();
+    let ap2 = ent
+        .pub_apercu_for_actor(etab, dir, rd, suivante.id)
+        .await
+        .unwrap();
+    etat("ouvert").await.unwrap();
+    assert_eq!(apres.nb_comptes, s.nb_comptes - 1);
+    assert!(apres.sans_prise.iter().all(|x| x.user_id != parti));
+    assert_eq!(csv2.lines().count(), csv.lines().count());
+    assert!(csv2.contains(";fermé;"));
+    assert_eq!(ap2.nb_destinataires, ap.nb_destinataires - 1);
+    // Sans prise de connaissance demandée, aucun suivi nominatif des personnels, pas même pour l'auteur.
+    ent.pub_publier_for_actor(
+        etab,
+        dir,
+        rd,
+        suivante.id,
+        {
+            let a = ent
+                .pub_apercu_for_actor(etab, dir, rd, suivante.id)
+                .await
+                .unwrap();
+            ConfirmationPublication {
+                empreinte: a.empreinte,
+                nb_destinataires: a.nb_destinataires,
+            }
+        },
+    )
+    .await
+    .unwrap();
+    let s2 = ent
+        .pub_suivi_for_actor(etab, dir, rd, suivante.id)
+        .await
+        .unwrap();
+    assert!(!s2.preuve_disponible && s2.sans_prise.is_empty());
+    assert!(ent
+        .pub_preuve_csv_for_actor(etab, dir, rd, suivante.id)
+        .await
+        .is_err());
+    assert!(ent
+        .pub_preuve_csv_for_actor(etab, lea, rp, v.id)
+        .await
+        .is_err());
+}

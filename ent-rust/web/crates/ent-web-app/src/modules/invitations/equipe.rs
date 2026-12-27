@@ -48,6 +48,7 @@ pub fn PageEquipeInvitations() -> impl IntoView {
     view! {
         <Title text="Invitations"/>
         <EnTetePage titre="Invitations à un événement" sous_titre="Réponses des familles sans compte".to_string()/>
+        <p><a href="/web/evenements-invitations">"Inviter les participants d'un événement de l'agenda"</a></p>
         {move || match liste.get() {
             None => view! { <Squelette lignes=5 libelle="Chargement des événements…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Réservé à l'équipe qui publie les événements."/> }.into_any(),
@@ -320,6 +321,23 @@ fn Listes(detail: InvDetailDto, relire: Callback<()>) -> impl IntoView {
         });
     });
 
+    let publie = detail.evenement.statut == "publie";
+    let confirmer_envoi = RwSignal::new(false);
+    let envoyer_liens = Callback::new(move |_| {
+        confirmer_envoi.set(false);
+        spawn_local(async move {
+            match session::client().envoyer_liens_invitation(id).await {
+                Ok(a) => {
+                    notifications.succes(a.message);
+                    relire.run(());
+                }
+                Err(e) => {
+                    notifications.info(e.message_utilisateur());
+                }
+            }
+        });
+    });
+
     let sans_reponse: Vec<InvInviteDto> = detail
         .invites
         .iter()
@@ -329,6 +347,21 @@ fn Listes(detail: InvDetailDto, relire: Callback<()>) -> impl IntoView {
     view! {
         {(detail.masques > 0).then(|| view! {
             <p>{format!("{} élève(s) non affiché(s).", detail.masques)}</p>
+        })}
+        {publie.then(|| view! {
+            <p>
+                {move || if confirmer_envoi.get() {
+                    view! {
+                        <span role="alert">"Chaque invité sans réponse recevra un courriel avec un nouveau lien. "</span>
+                        <Bouton on_click=envoyer_liens>"Envoyer"</Bouton>
+                        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| confirmer_envoi.set(false))>"Annuler"</Bouton>
+                    }.into_any()
+                } else {
+                    view! {
+                        <Bouton on_click=Callback::new(move |_| confirmer_envoi.set(true))>"Envoyer les liens personnels"</Bouton>
+                    }.into_any()
+                }}
+            </p>
         })}
         <h3>{format!("Réponses ({})", detail.reponses.len())}</h3>
         <ul>
@@ -358,6 +391,22 @@ fn Listes(detail: InvDetailDto, relire: Callback<()>) -> impl IntoView {
             <ul>
                 {sans_reponse.into_iter().map(|i| {
                     let iid = i.id;
+                    let lien = RwSignal::new(None::<String>);
+                    let creer = Callback::new(move |_| {
+                        spawn_local(async move {
+                            match session::client().creer_lien_invite(iid).await {
+                                Ok(l) => lien.set(Some(l.lien)),
+                                Err(e) => {
+                                    notifications.info(e.message_utilisateur());
+                                }
+                            }
+                        });
+                    });
+                    let annuler = Callback::new(move |_| {
+                        geste(notifications, relire, "Lien annulé.", async move {
+                            session::client().annuler_lien_invite(iid).await
+                        })
+                    });
                     let retirer = Callback::new(move |_| {
                         geste(notifications, relire, "Invité retiré.", async move {
                             session::client().retirer_invite(iid).await
@@ -366,7 +415,12 @@ fn Listes(detail: InvDetailDto, relire: Callback<()>) -> impl IntoView {
                     view! {
                         <li>
                             {format!("{} {} {}", i.nom, i.prenom, i.classe)}" "
+                            <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=creer>"Nouveau lien à remettre"</Bouton>
+                            {i.lien_actif.then(|| view! {
+                                <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=annuler>"Annuler le lien"</Bouton>
+                            })}
                             <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=retirer>"Retirer"</Bouton>
+                            {move || lien.get().map(|l| view! { <p><code>{l}</code></p> })}
                         </li>
                     }
                 }).collect_view()}
@@ -380,7 +434,7 @@ fn Listes(detail: InvDetailDto, relire: Callback<()>) -> impl IntoView {
                     <Case id=format!("inv-classe-{n}") libelle=classe coche=coche/>
                 }).collect_view()}
             </fieldset>
-            <ZoneTexte id="inv-personnes-libres" libelle="Autres personnes, une par ligne : Prénom ; Nom ; JJ/MM/AAAA" valeur=saisie/>
+            <ZoneTexte id="inv-personnes-libres" libelle="Autres personnes, une par ligne : Prénom ; Nom ; adresse e-mail (ou JJ/MM/AAAA)" valeur=saisie/>
             <Bouton on_click=ajouter>"Ajouter"</Bouton>
         </details>
         <details>

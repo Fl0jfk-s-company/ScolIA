@@ -657,6 +657,21 @@ impl PgEnt {
         .map(|r| (r.get("activite_id"), r.get("jour")))
         .collect();
 
+        let reserves: HashSet<(Uuid, NaiveDate)> = sqlx::query(
+            "SELECT activite_id, jour FROM ent_repas_reservation
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND jour BETWEEN $3 AND $4 AND annule_le IS NULL",
+        )
+        .bind(etablissement_id)
+        .bind(eleve_id)
+        .bind(du)
+        .bind(au)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?
+        .iter()
+        .map(|r| (r.get("activite_id"), r.get("jour")))
+        .collect();
+
         let fermetures = fermetures_restauration(&mut tx, etablissement_id, du, au).await?;
         drop(tx);
 
@@ -666,10 +681,16 @@ impl PgEnt {
             for s in &services {
                 let inscrit_ce_jour = inscrit.contains_key(&(s.id, jour));
                 let entree = EntreeDroit {
-                    formule: if inscrit_ce_jour { Some(FormuleCode::Forfait) } else { None },
+                    formule: if inscrit_ce_jour {
+                        Some(FormuleCode::Forfait)
+                    } else if reserves.contains(&(s.id, jour)) {
+                        Some(FormuleCode::Reservation)
+                    } else {
+                        None
+                    },
                     service_ouvert: service_ouvert_le(s.jours, jour, &fermetures),
                     jour_inscrit: inscrit_ce_jour,
-                    reservation_confirmee: false,
+                    reservation_confirmee: reserves.contains(&(s.id, jour)),
                     causes: causes.get(&(s.id, jour)).cloned().unwrap_or_default(),
                     a_passe: passages.contains(&(s.id, jour)),
                 };
@@ -945,7 +966,7 @@ impl PgEnt {
 
 /// Jours de fermeture de la restauration lus au calendrier du socle 5  : vacances, jours fériés, ponts, fermetures, sans cours ni élèves, pour tout l'établissement
 /// ou ciblant la restauration. Le début d'après-midi et la fin de matinée en bordure ne ferment rien.
-async fn fermetures_restauration(
+pub(crate) async fn fermetures_restauration(
     tx: &mut TenantTx<'static>,
     etablissement_id: Uuid,
     du: NaiveDate,

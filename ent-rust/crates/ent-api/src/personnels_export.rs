@@ -2,7 +2,7 @@
 //! `ent-db` (`personnels_export.rs`) : droits `personnels.gerer` et `services.gerer`, cloisonnement par établissement,
 //! export tracé. Les fichiers sont servis en pièce jointe, jamais mis en cache.
 
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::get;
@@ -22,6 +22,8 @@ pub fn routes() -> Router<AppState> {
         .route("/personnels/exports/agents", get(agents))
         .route("/personnels/exports/services", get(services))
         .route("/personnels/exports/repartition", get(repartition))
+        .route("/personnels/exports/missions-remunerees", get(missions))
+        .route("/personnels/exports/controle/{piece}", get(controle))
 }
 
 #[derive(Deserialize)]
@@ -75,6 +77,22 @@ async fn services(State(s): State<AppState>, session: EntSession, Query(f): Quer
 async fn repartition(State(s): State<AppState>, session: EntSession, Query(f): Query<FiltreAnnee>) -> Res<impl IntoResponse> {
     s.ent
         .exporter_repartition_for_actor(session.etablissement_id, session.user_id, &session.role, f.annee_id)
+        .await
+        .map(csv)
+        .map_err(map_db)
+}
+
+async fn missions(State(s): State<AppState>, session: EntSession, Query(f): Query<FiltreAnnee>) -> Res<impl IntoResponse> {
+    s.ent
+        .exporter_missions_remunerees_for_actor(session.etablissement_id, session.user_id, &session.role, f.annee_id)
+        .await
+        .map(csv)
+        .map_err(map_db)
+}
+
+async fn controle(State(s): State<AppState>, session: EntSession, Path(piece): Path<String>) -> Res<impl IntoResponse> {
+    s.ent
+        .exporter_dossier_controle_for_actor(session.etablissement_id, session.user_id, &session.role, &piece)
         .await
         .map(csv)
         .map_err(map_db)

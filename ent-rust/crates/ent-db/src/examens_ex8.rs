@@ -49,6 +49,15 @@ pub struct CopieVue {
     pub corrigee_le: Option<DateTime<Utc>>,
 }
 
+/// Une épreuve où le correcteur a des copies.
+#[derive(Debug, Clone, Serialize)]
+pub struct MesCopiesEpreuve {
+    pub epreuve_id: Uuid,
+    pub libelle: String,
+    pub a_corriger: i64,
+    pub corrigees: i64,
+}
+
 fn erreur_garde(e: sqlx::Error) -> EntDbError {
     if let sqlx::Error::Database(d) = &e {
         if d.code().as_deref() == Some("23514") {
@@ -217,6 +226,22 @@ impl PgEnt {
             .bind(etab).bind(epreuve).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(vue(l, !anonyme || levee))
+    }
+
+    /// Les épreuves où l'acteur est correcteur, avec ce qui reste à faire. Aucune identité d'élève.
+    pub async fn examens_mes_copies_epreuves_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<MesCopiesEpreuve>, EntDbError> {
+        if matches!(ent_auth::Role::parse(role), Some(ent_auth::Role::Parent | ent_auth::Role::Eleve) | None) {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<(Uuid, String, i64, i64)> = sqlx::query_as(
+            "SELECT e.id, e.libelle, count(*) FILTER (WHERE k.etat = 'repartie'), count(*) FILTER (WHERE k.etat = 'corrigee')
+               FROM ent_exa_copie k JOIN ent_exa_epreuve e ON e.etablissement_id = k.etablissement_id AND e.id = k.epreuve_id
+              WHERE k.etablissement_id = $1 AND k.correcteur_id = $2 AND k.etat IN ('repartie', 'corrigee')
+              GROUP BY e.id, e.libelle, e.debut ORDER BY e.debut DESC LIMIT 200")
+            .bind(etab).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l.into_iter().map(|(epreuve_id, libelle, a_corriger, corrigees)| MesCopiesEpreuve { epreuve_id, libelle, a_corriger, corrigees }).collect())
     }
 
     /// Le correcteur désigné déclare sa copie corrigée.

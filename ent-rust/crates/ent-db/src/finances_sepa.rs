@@ -537,6 +537,7 @@ impl PgEnt {
             .map_err(db)?;
             let mut dues = Vec::new();
             let mut gelees = 0_i64;
+            let mut arretees = 0_i64;
             for f in &factures {
                 // F0 (FD-04) : un prélèvement historique (par facture) encore ouvert sur
                 // cette facture empêche d'en préparer un second par échéance : sinon, la
@@ -571,6 +572,11 @@ impl PgEnt {
                         && couvert < e.montant_centimes
                         && e.prelevement.is_none()
                     {
+                        // Départ de l'élève : l'arrêt tient jusqu'à l'avoir de sortie (7290).
+                        if crate::finances::echeance_arretee(&mut tx, etab, f.id, e.date_echeance).await? {
+                            arretees += 1;
+                            continue;
+                        }
                         // Surendettement : une échéance gelée ne se prélève jamais (même règle que les lots, 5514).
                         if crate::paiements_lots::echeance_gelee(&mut tx, etab, foyer, e.date_echeance).await? {
                             gelees += 1;
@@ -583,6 +589,14 @@ impl PgEnt {
             let nom = libelle
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(|| format!("Foyer {}", &foyer.simple().to_string()[..8]));
+            if arretees > 0 {
+                rapport.ecartes.push(FoyerEcarteDto {
+                    foyer_id: foyer,
+                    foyer: nom.clone(),
+                    motif: format!("{arretees} échéance(s) arrêtée(s) au départ de l'élève, avoir de sortie à valider"),
+                    retour_propose: false,
+                });
+            }
             if gelees > 0 {
                 rapport.ecartes.push(FoyerEcarteDto {
                     foyer_id: foyer,

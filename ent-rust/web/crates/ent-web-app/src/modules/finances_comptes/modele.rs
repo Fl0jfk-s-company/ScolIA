@@ -56,6 +56,62 @@ pub const NATURES_PIECE: [(&str, &str); 3] = [
     ("jugement", "Jugement"),
 ];
 
+/// Corps de la demande de répartition d'un parent : l'enfant est obligatoire, le commentaire est facultatif.
+pub fn composer_demande_repartition(
+    eleve: &str,
+    categorie: &str,
+    commentaire: &str,
+) -> Result<ent_web_api::SaisieDemandeRepartition, String> {
+    let eleve_id = eleve
+        .parse()
+        .map_err(|_| "Choisissez l'enfant concerné.".to_string())?;
+    if !CATEGORIES.iter().any(|(c, _)| *c == categorie) {
+        return Err("Choisissez la facture concernée.".into());
+    }
+    let commentaire = commentaire.trim();
+    Ok(ent_web_api::SaisieDemandeRepartition {
+        eleve_id,
+        categorie: categorie.to_string(),
+        commentaire: (!commentaire.is_empty()).then(|| commentaire.to_string()),
+    })
+}
+
+/// « 3 comptes créés, 2 pièces rattachées, 4 répartitions reprises ; 1 foyer à vérifier, 2 élèves à vérifier. »
+pub fn phrase_reprise(r: &ent_web_api::finances_comptes_types::RapportRepriseDto) -> String {
+    let pluriel =
+        |n: i32, un: &str, plusieurs: &str| format!("{n} {}", if n > 1 { plusieurs } else { un });
+    let mut t = format!(
+        "{}, {}, {}",
+        pluriel(r.comptes_crees, "compte créé", "comptes créés"),
+        pluriel(r.pieces_rattachees, "pièce rattachée", "pièces rattachées"),
+        pluriel(
+            r.designations_creees,
+            "répartition reprise",
+            "répartitions reprises"
+        ),
+    );
+    let mut a_verifier = Vec::new();
+    if r.foyers_a_verifier > 0 {
+        a_verifier.push(pluriel(
+            r.foyers_a_verifier,
+            "foyer à vérifier",
+            "foyers à vérifier",
+        ));
+    }
+    if r.eleves_a_verifier > 0 {
+        a_verifier.push(pluriel(
+            r.eleves_a_verifier,
+            "élève à vérifier",
+            "élèves à vérifier",
+        ));
+    }
+    if !a_verifier.is_empty() {
+        t.push_str(&format!(" ; {}", a_verifier.join(", ")));
+    }
+    t.push('.');
+    t
+}
+
 pub fn libelle_categorie(code: &str) -> String {
     CATEGORIES
         .iter()
@@ -610,6 +666,41 @@ pub fn limite_depuis(code: &str) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn demande_de_repartition() {
+        let id = "6f1c1f0e-0000-4000-8000-000000000001";
+        let b = composer_demande_repartition(id, "scolarite", "  père absent  ").unwrap();
+        assert_eq!(
+            (b.categorie.as_str(), b.commentaire.as_deref()),
+            ("scolarite", Some("père absent"))
+        );
+        assert_eq!(
+            composer_demande_repartition(id, "toutes", " ")
+                .unwrap()
+                .commentaire,
+            None
+        );
+        assert!(composer_demande_repartition("", "toutes", "").is_err());
+        assert!(composer_demande_repartition(id, "inconnue", "").is_err());
+    }
+
+    #[test]
+    fn rapport_de_reprise() {
+        let r = ent_web_api::finances_comptes_types::RapportRepriseDto {
+            comptes_crees: 3,
+            pieces_rattachees: 2,
+            foyers_a_verifier: 1,
+            designations_creees: 4,
+            eleves_a_verifier: 0,
+        };
+        let p = phrase_reprise(&r);
+        assert!(
+            p.contains("3 comptes créés") && p.contains("1 foyer à vérifier"),
+            "{p}"
+        );
+        assert!(!p.contains("élève"), "{p}");
+    }
 
     #[test]
     fn parts_en_points_de_base() {

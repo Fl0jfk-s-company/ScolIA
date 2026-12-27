@@ -1,0 +1,5 @@
+{
+  "corps": null,
+  "route": "POST /inclusion/mesures/signalements/{id}/reponse",
+  "statut": 204
+}

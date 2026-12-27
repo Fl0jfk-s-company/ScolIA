@@ -1,9 +1,13 @@
 //! Activités périscolaires (socle 43, lot P0) : `/web/periscolaire`. Le serveur reste l'autorité (places, liste
 //! d'attente, autorisation d'un responsable, séances et appel) ; l'écran affiche et relie les actions.
 
+pub mod covoiturage;
 pub mod facturation;
 pub mod famille;
 pub mod modele;
+pub mod regles;
+pub mod services;
+pub mod soir;
 pub mod transports;
 
 use std::collections::HashMap;
@@ -79,21 +83,29 @@ fn Corps(gerer: bool) -> impl IntoView {
     let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
     view! {
         <RetourEcriture ecriture=ecriture/>
+        <p><a href="/web/periscolaire/ce-soir">"Qui est hors cours ce soir"</a></p>
         <section class="per-section" aria-labelledby="per-activites">
             <h2 id="per-activites" class="vs-section-titre">"Activités"</h2>
             {move || match liste.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement des activités…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune activité" message="Aucune activité périscolaire n'est encore créée."/> }.into_any(),
-                Some(Ok(l)) => view! {
-                    <ul class="per-liste">
-                        {l.into_iter().map(|a| view! { <CarteActivite a=a gerer=gerer ecriture=ecriture choisie=choisie/> }).collect_view()}
-                    </ul>
-                }.into_any(),
+                Some(Ok(l)) => {
+                    let pour_reconduction = l.clone();
+                    view! {
+                        <ul class="per-liste">
+                            {l.into_iter().map(|a| view! { <CarteActivite a=a gerer=gerer ecriture=ecriture choisie=choisie/> }).collect_view()}
+                        </ul>
+                        {gerer.then(|| view! { <regles::Reconduction activites=pour_reconduction recharger=Callback::new(move |_| liste.refetch())/> })}
+                    }.into_any()
+                }
             }}
         </section>
         {gerer.then(|| view! { <FormulaireActivite ecriture=ecriture/> })}
+        {gerer.then(|| view! { <regles::ReglagesEtablissement/> })}
         {move || choisie.get().map(|id| view! { <Detail id=id gerer=gerer/> })}
+        {gerer.then(|| view! { <services::FilService gerer=true service="periscolaire"/> })}
+        <services::IndicateursServices/>
     }
 }
 
@@ -247,7 +259,11 @@ fn Detail(id: Uuid, gerer: bool) -> impl IntoView {
             Some(Ok(None)) => view! { <EtatVide titre="Activité introuvable"/> }.into_any(),
             Some(Ok(Some(a))) => view! {
                 <h2 class="vs-section-titre">{format!("Activité : {}", a.libelle)}</h2>
+                <regles::ReglesActivite a=a.clone() gerer=gerer version=version/>
                 <Inscriptions a=a.clone() gerer=gerer version=version ecriture=ecriture/>
+                {matches!(a.nature.as_str(), "etude" | "garderie").then(|| view! {
+                    <soir::Grille activite=a.clone() gerer=gerer version=version ecriture=ecriture/>
+                })}
                 <Seances a=a gerer=gerer version=version ecriture=ecriture/>
             }.into_any(),
         }}
@@ -400,6 +416,7 @@ fn Seances(
     });
     let appel = RwSignal::new(None::<Uuid>);
     let motif = RwSignal::new("autre".to_string());
+    let en_assiduite = matches!(a.nature.as_str(), "etude" | "accompagnement");
     let (du, au) = (a.du, a.au.min(a.du + chrono::Duration::days(399)));
     let generer = move |_| {
         ecriture.lancer(async move {
@@ -426,7 +443,7 @@ fn Seances(
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune séance" message="Générez les séances de la période."/> }.into_any(),
                 Some(Ok(l)) => view! {
                     <ul class="per-liste">
-                        {l.into_iter().map(|s| view! { <LigneSeance s=s motif=motif appel=appel ecriture=ecriture gerer=gerer/> }).collect_view()}
+                        {l.into_iter().map(|s| view! { <LigneSeance s=s motif=motif appel=appel ecriture=ecriture gerer=gerer en_assiduite=en_assiduite/> }).collect_view()}
                     </ul>
                 }.into_any(),
             }}
@@ -442,8 +459,11 @@ fn LigneSeance(
     appel: RwSignal<Option<Uuid>>,
     ecriture: Ecriture,
     gerer: bool,
+    en_assiduite: bool,
 ) -> impl IntoView {
     let id = s.id;
+    let assiduite_possible =
+        en_assiduite && s.etat != "annulee" && soir::ouvrable_en_assiduite(s.jour, aujourdhui());
     let jour = s.jour.format("%d/%m/%Y").to_string();
     let (j1, j2) = (jour.clone(), jour.clone());
     let passee = s.jour <= aujourdhui();
@@ -480,6 +500,8 @@ fn LigneSeance(
                     "Annuler la séance"
                 </Bouton>
             })}
+            {assiduite_possible.then(|| view! { <soir::AppelAssiduite seance=id ecriture=ecriture/> })}
+            {a_venir.then(|| view! { <soir::Exception seance=id ecriture=ecriture/> })}
             {(gerer && a_venir).then(|| view! { <Suppleant seance=id courant=suppleant ecriture=ecriture/> })}
         </li>
     }
@@ -492,14 +514,18 @@ fn Appel(seance: Uuid, ecriture: Ecriture) -> impl IntoView {
     let donnees = LocalResource::new(move || async move {
         let c = session::client();
         let appel = c.periscolaire_lire_appel(seance).await?;
-        let insc = c
-            .periscolaire_inscriptions(appel.seance.activite_id)
-            .await?;
-        let inscrits: Vec<Uuid> = insc
+        // La liste proposée par le serveur (grille du jour et exceptions), complétée de l'appel déjà fait.
+        let mut inscrits: Vec<Uuid> = c
+            .periscolaire_attendus(seance)
+            .await?
             .iter()
-            .filter(|i| i.etat == "inscrit")
-            .map(|i| i.eleve_id)
+            .map(|a| a.eleve_id)
             .collect();
+        for p in &appel.presences {
+            if !inscrits.contains(&p.eleve_id) {
+                inscrits.push(p.eleve_id);
+            }
+        }
         let noms = libelles_eleves(inscrits.clone()).await;
         Ok::<_, ent_web_api::ApiError>((appel, inscrits, noms))
     });
@@ -509,7 +535,7 @@ fn Appel(seance: Uuid, ecriture: Ecriture) -> impl IntoView {
             {move || match donnees.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement de l'appel…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| donnees.refetch())/> }.into_any(),
-                Some(Ok((_, inscrits, _))) if inscrits.is_empty() => view! { <EtatVide titre="Aucun inscrit" message="Aucun élève n'est inscrit à cette activité."/> }.into_any(),
+                Some(Ok((_, inscrits, _))) if inscrits.is_empty() => view! { <EtatVide titre="Aucun inscrit" message="Aucun élève n'est attendu à cette séance."/> }.into_any(),
                 Some(Ok((appel, inscrits, noms))) => {
                     let lignes: Vec<(Uuid, String, RwSignal<String>)> = inscrits.into_iter().map(|e| {
                         let deja = appel.presences.iter().find(|p| p.eleve_id == e).map(|p| p.statut.clone());

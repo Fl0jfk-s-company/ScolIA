@@ -1,0 +1,27 @@
+{
+  "corps": {
+    "annulee_motif": null,
+    "convoques": [
+      {
+        "id": "p1",
+        "libelle": "Claire Durand",
+        "present": null,
+        "qualite": "professeur"
+      }
+    ],
+    "decisions": [],
+    "diffuse_le": null,
+    "eleve_id": "e1",
+    "heure": "14:30:00",
+    "id": "r1",
+    "jour": "2027-01-19",
+    "lieu": "Salle 12",
+    "nature": "ess",
+    "nom": "Martin",
+    "prenom": "Léa",
+    "reports": 1,
+    "statut": "planifiee"
+  },
+  "route": "POST /inclusion/reunions/{id}/report",
+  "statut": 200
+}

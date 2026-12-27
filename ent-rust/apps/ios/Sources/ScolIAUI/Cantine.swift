@@ -19,7 +19,7 @@ struct EcranCantine: View {
                     Button("Semaine suivante") { decalage += 1 }
                 }
                 .buttonStyle(.bordered)
-                Text(Cantine.libelleSemaine(s.debut)).font(.headline)
+                Text(Cantine.libelleSemaine(s.debut)).font(Academie.police(.headline))
             }
             Chargeur(modele: modele, cle: "menus-cantine-\(s.debut)", charger: {
                 Lecture(valeur: Cantine.publies(try await modele.client!.menusCantine(debut: s.debut, fin: s.fin)), horsLigne: false, horodatage: Date())
@@ -31,7 +31,7 @@ struct EcranCantine: View {
                     }
                 }
             }
-            Section { Text(Cantine.mention).font(.footnote).foregroundStyle(.secondary) }
+            Section { Text(Cantine.mention).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
         }
         .navigationTitle("Menus de la cantine")
         .masqueSiCapture()

@@ -275,7 +275,7 @@ pub(crate) async fn criteres_de(
         .collect())
 }
 
-async fn ecrire_criteres(
+pub(crate) async fn ecrire_criteres(
     conn: &mut sqlx::PgConnection,
     etab: Uuid,
     publication: Uuid,
@@ -294,7 +294,13 @@ async fn ecrire_criteres(
             TypeCritere::Etablissement
             | TypeCritere::DemiPensionnaires
             | TypeCritere::Internes
-            | TypeCritere::Externes => (None, None, None),
+            | TypeCritere::Externes
+            | TypeCritere::Enseignants
+            | TypeCritere::VieScolaire
+            | TypeCritere::Administratifs
+            | TypeCritere::Direction
+            | TypeCritere::Sante
+            | TypeCritere::AutresPersonnels => (None, None, None),
         };
         sqlx::query(
             "INSERT INTO ent_pub_audience_critere (id, etablissement_id, publication_id, sens, type, niveau_id, classe_id, groupe_id)
@@ -327,7 +333,13 @@ pub(crate) async fn verifier_criteres(
             TypeCritere::Etablissement
             | TypeCritere::DemiPensionnaires
             | TypeCritere::Internes
-            | TypeCritere::Externes => {
+            | TypeCritere::Externes
+            | TypeCritere::Enseignants
+            | TypeCritere::VieScolaire
+            | TypeCritere::Administratifs
+            | TypeCritere::Direction
+            | TypeCritere::Sante
+            | TypeCritere::AutresPersonnels => {
                 if limite.is_some() {
                     return Err(EntDbError::Forbidden);
                 }
@@ -371,13 +383,20 @@ async fn eleves_des_criteres(
 }
 
 /// Audience résolue : élèves (inclusions − exclusions), puis comptes à informer. Hors périmètre de l'auteur : refus.
-async fn resoudre_audience_pub(
+pub(crate) async fn resoudre_audience_pub(
     conn: &mut sqlx::PgConnection,
     etab: Uuid,
     criteres: &[CritereAudience],
     public: PublicVise,
     limite: &Option<HashSet<Uuid>>,
 ) -> Result<Audience, EntDbError> {
+    if public == PublicVise::Personnels {
+        // Le périmètre d'un auteur limité porte sur des élèves : il ne vise jamais les personnels.
+        if limite.is_some() {
+            return Err(EntDbError::Forbidden);
+        }
+        return audience_personnels(conn, etab, criteres).await;
+    }
     let (jour,): (NaiveDate,) = sqlx::query_as("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(&mut *conn).await?;
     let inclus = eleves_des_criteres(conn, etab, criteres, SensCritere::Inclure, jour).await?;
     let exclus = eleves_des_criteres(conn, etab, criteres, SensCritere::Exclure, jour).await?;
@@ -437,6 +456,36 @@ async fn resoudre_audience_pub(
         destinataires: destinataires.into_iter().collect(),
         comptes_eleves,
         eleves_sans_destinataire: sans,
+    })
+}
+
+/// Les comptes du personnel désignés par les critères (inclusions − exclusions). Sans élève : chacun est informé en son
+/// nom. L'accès est relu à chaque calcul : un compte suspendu, fermé ou arrivé à sa date de fin n'est pas destinataire.
+async fn audience_personnels(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    criteres: &[CritereAudience],
+) -> Result<Audience, EntDbError> {
+    let comptes: Vec<(Uuid, String)> =
+        sqlx::query_as("SELECT user_id, role FROM ent_membership WHERE etablissement_id = $1 AND ent_acces_ouvert(user_id, etablissement_id)")
+            .bind(etab)
+            .fetch_all(&mut *conn)
+            .await?;
+    let vise = |role: &str, sens: SensCritere| {
+        criteres
+            .iter()
+            .any(|c| c.sens == sens && c.type_.couvre_profil(role))
+    };
+    let destinataires: BTreeSet<(Uuid, Option<Uuid>)> = comptes
+        .into_iter()
+        .filter(|(_, role)| vise(role, SensCritere::Inclure) && !vise(role, SensCritere::Exclure))
+        .map(|(u, _)| (u, None))
+        .collect();
+    Ok(Audience {
+        eleves: Vec::new(),
+        destinataires: destinataires.into_iter().collect(),
+        comptes_eleves: Default::default(),
+        eleves_sans_destinataire: 0,
     })
 }
 
@@ -517,6 +566,31 @@ pub(crate) async fn charger(
     })
 }
 
+/// Natures à circuit propre (AN8) : une publication de représentants ne passe jamais par les routes du personnel
+/// (même si son auteur est aussi agent) ; une information de partenaire ne part pas sans second regard, dispense
+/// de la direction comprise.
+pub(crate) async fn exiger_circuit_ordinaire(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    diffusion: bool,
+) -> Result<(), EntDbError> {
+    let (nature, validee): (String, bool) = sqlx::query_as(
+        "SELECT nature, valide_par_user_id IS NOT NULL FROM ent_pub_publication WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(id)
+    .fetch_one(conn)
+    .await?;
+    if nature == "representants" {
+        return Err(EntDbError::ConflitDossier("une publication de représentants se gère depuis la page des représentants"));
+    }
+    if diffusion && nature == "partenaire" && !validee {
+        return Err(EntDbError::ConflitDossier("une information de partenaire se soumet à validation avant de partir"));
+    }
+    Ok(())
+}
+
 /// Diffusion : écrit l'audience résolue, passe la publication à « publiée », journalise, émet l'événement et met en
 /// file les avis neutres (aucun texte, D27). Partagée par la publication confirmée et la publication programmée.
 pub(crate) async fn diffuser(
@@ -571,9 +645,30 @@ pub(crate) async fn diffuser(
     )
     .await?;
     let maintenant = Utc::now();
+    let (ordinaire,): (bool,) = sqlx::query_as(
+        "SELECT importance = 'normale' AND NOT information_due FROM ent_pub_publication
+          WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let users: Vec<Uuid> = a.destinataires.iter().map(|(u, _)| *u).collect();
+    let satures = if ordinaire {
+        crate::publications_an6::hors_budget(tx, etab, id, &users).await?
+    } else {
+        Default::default()
+    };
     let mut vus: BTreeSet<Uuid> = BTreeSet::new();
-    for (u, e) in &a.destinataires {
-        if !vus.insert(*u) {
+    // Une information de partenaire s'affiche sans avis (socle 17, §7).
+    let (nature,): (String,) = sqlx::query_as("SELECT nature FROM ent_pub_publication WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut **tx)
+        .await?;
+    let avises: &[(Uuid, Option<Uuid>)] = if nature == "partenaire" { &[] } else { &a.destinataires };
+    for (u, e) in avises {
+        if !vus.insert(*u) || satures.contains(u) {
             continue;
         }
         let compte_eleve = a.comptes_eleves.contains(u);
@@ -590,7 +685,8 @@ pub(crate) async fn diffuser(
                 source_type: "systeme",
                 source_id: id,
                 cle_dedup: format!("pub:{id}"),
-                droit_requis: if compte_eleve { None } else { Some("lien") },
+                // Le lien n'est relu que pour un responsable ; un personnel est destinataire en son nom.
+                droit_requis: if compte_eleve || e.is_none() { None } else { Some("lien") },
                 regroupable: false,
                 canaux_voulus: &["email", "push"],
             },
@@ -599,6 +695,7 @@ pub(crate) async fn diffuser(
         )
         .await?;
     }
+    crate::publications_an6::regrouper_au_soir(tx, etab, id, maintenant).await?;
     Ok(nb_users)
 }
 
@@ -717,6 +814,7 @@ impl PgEnt {
         if b.auteur != user {
             return Err(introuvable());
         }
+        exiger_circuit_ordinaire(&mut tx, etab, id, false).await?;
         if !StatutPublication::parse(&b.statut).is_some_and(|s| s.modifiable()) {
             return Err(EntDbError::ConflitDossier(
                 "seul un brouillon ou une publication renvoyée se modifie (une publication se retire ou se corrige)",
@@ -802,6 +900,7 @@ impl PgEnt {
     ) -> Result<(Audience, Vec<CritereAudience>), EntDbError> {
         let criteres = criteres_de(conn, etab, id).await?;
         verifier_criteres(conn, etab, &criteres, limite).await?;
+        domain_eleve::publication::criteres_du_public(&criteres, public).map_err(refus)?;
         let audience = resoudre_audience_pub(conn, etab, &criteres, public, limite).await?;
         Ok((audience, criteres))
     }
@@ -814,9 +913,17 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<ApercuPublication, EntDbError> {
-        let limite = self.limite_publieur(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let b = charger(&mut tx, etab, id, false).await?;
+        // Un valideur délégué lit ce qu'on lui soumet, et cela seulement.
+        let limite = if b.statut == "soumise"
+            && b.auteur != user
+            && crate::publications_an2b::delegation_couvre(&mut tx, etab, user, id).await?
+        {
+            None
+        } else {
+            self.limite_publieur(etab, user, role).await?
+        };
         // L'auteur voit l'aperçu de ce qu'il peut encore publier, programmer ou soumettre ; le valideur (autre personne,
         // portée établissement) voit l'aperçu exact de ce qu'on lui soumet.
         let en_validation = b.statut == "soumise" && b.auteur != user;
@@ -863,6 +970,7 @@ impl PgEnt {
         if b.auteur != user {
             return Err(introuvable());
         }
+        exiger_circuit_ordinaire(&mut tx, etab, id, true).await?;
         let actuel = match b.statut.as_str() {
             "brouillon" | "validee" => StatutPublication::parse(&b.statut),
             "programmee" if b.reconfirmation => Some(StatutPublication::Programmee),
@@ -892,9 +1000,18 @@ impl PgEnt {
         }
         // Quatre yeux (§9.2) : au-delà du seuil ou pour l'établissement entier, seule une publication validée par
         // une autre personne part.
-        if b.valide_par.is_none() && domain_eleve::publication::validation_requise(&criteres, nb_users.len()) {
+        // Une note aux personnels part sous la seule signature de son auteur (socle 17, §7).
+        if b.public != PublicVise::Personnels
+            && b.valide_par.is_none()
+            && domain_eleve::publication::validation_requise_au_dela(
+                &criteres,
+                nb_users.len(),
+                crate::structure_etab::structure::entier(&mut tx, etab, "publications.seuil_validation").await? as usize,
+            )
+            && !crate::publications_an2b::dispense(&mut tx, etab, role).await?
+        {
             return Err(EntDbError::ConflitDossier(
-                "cette publication touche l'établissement entier ou plus de 200 personnes : la soumettre à validation",
+                "cette publication touche l'établissement entier ou un large public : la soumettre à validation",
             ));
         }
         diffuser(&mut tx, etab, id, b.version, user, &a).await?;
@@ -912,6 +1029,19 @@ impl PgEnt {
         id: Uuid,
         motif: &str,
     ) -> Result<PublicationVue, EntDbError> {
+        self.pub_retirer_selon_for_actor(etab, user, role, id, motif, false).await
+    }
+
+    /// Comme le retrait ; `erreur_audience` : l'avis ne va qu'à l'auteur et à la direction (R-PB14).
+    pub async fn pub_retirer_selon_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        id: Uuid,
+        motif: &str,
+        erreur_audience: bool,
+    ) -> Result<PublicationVue, EntDbError> {
         let limite = self.limite_publieur(etab, user, role).await?;
         let motif = domain_eleve::publication::assainir_texte(motif, false).map_err(refus)?;
         if motif.is_empty() || motif.chars().count() > MOTIF_MAX {
@@ -924,6 +1054,15 @@ impl PgEnt {
         }
         if matches!(b.statut.as_str(), "brouillon" | "renvoyee") && b.auteur != user {
             return Err(introuvable());
+        }
+        // Représentants : pas de retrait par la direction, seulement une suspension pour une limite légale (AN8).
+        let (nature,): (String,) = sqlx::query_as("SELECT nature FROM ent_pub_publication WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+        if nature == "representants" && b.auteur != user {
+            return Err(EntDbError::ConflitDossier("une publication de représentants se suspend pour un motif légal"));
         }
         let cible = StatutPublication::Retiree;
         let actuel = StatutPublication::parse(&b.statut).ok_or(EntDbError::ConflitDossier("état inconnu"))?;
@@ -942,6 +1081,8 @@ impl PgEnt {
         .bind(&motif)
         .execute(&mut *tx)
         .await?;
+        // Lu avant d'annuler : qui a réellement été prévenu.
+        let prevenus = crate::publications_an2b::deja_prevenus(&mut tx, etab, id).await?;
         sqlx::query(
             "DELETE FROM ent_notification
               WHERE etablissement_id = $1 AND lu_le IS NULL
@@ -963,7 +1104,7 @@ impl PgEnt {
         .await?;
         journal_pub(&mut tx, etab, id, "retiree", user, Some(&motif)).await?;
         if actuel == StatutPublication::Publiee {
-            crate::accords_service::publier_evt(
+            let evt = crate::accords_service::publier_evt(
                 &mut tx,
                 etab,
                 types_pub::PUBLICATION_RETIREE,
@@ -973,6 +1114,8 @@ impl PgEnt {
                 serde_json::json!({ "publication_id": id }),
             )
             .await?;
+            crate::publications_an2b::avis_de_retrait(&mut tx, etab, id, evt, user, b.auteur, erreur_audience, prevenus)
+                .await?;
         }
         tx.commit().await?;
         self.pub_vue(etab, id).await
@@ -999,6 +1142,7 @@ impl PgEnt {
                FROM ent_pub_destinataire d
                JOIN ent_pub_publication p ON p.etablissement_id = d.etablissement_id AND p.id = d.publication_id
                                          AND p.statut = 'publiee'
+                                         AND NOT ent_pub_est_suspendue(p.etablissement_id, p.id)
                JOIN ent_pub_version v ON v.etablissement_id = p.etablissement_id AND v.publication_id = p.id
                                      AND v.numero = p.version_courante
                LEFT JOIN ent_pub_lecture l ON l.etablissement_id = p.etablissement_id AND l.publication_id = p.id
@@ -1102,6 +1246,7 @@ impl PgEnt {
                FROM ent_pub_destinataire d
                JOIN ent_pub_publication p ON p.etablissement_id = d.etablissement_id AND p.id = d.publication_id
                                          AND p.statut = 'publiee'
+                                         AND NOT ent_pub_est_suspendue(p.etablissement_id, p.id)
               WHERE d.etablissement_id = $1 AND d.user_id = $2 AND d.publication_id = $4 AND d.retire_le IS NULL
                 AND {CONDITION_LIEN}
               LIMIT 1"

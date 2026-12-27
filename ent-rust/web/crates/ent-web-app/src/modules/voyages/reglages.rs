@@ -40,6 +40,8 @@ pub fn PageReglagesSorties() -> impl IntoView {
             Some(Ok(r)) => view! { <Formulaire r=r ecriture=ecriture/> }.into_any(),
         }}
         <ImagesAccord/>
+        <super::premier_degre::ReglagePremierDegre/>
+        <super::fijais::ReglageFijais/>
     }
 }
 

@@ -1,0 +1,42 @@
+[
+  {
+    "election": {
+      "id": "00000000-0000-4000-8000-000000000011",
+      "instance_id": "00000000-0000-4000-8000-000000000002",
+      "instance_libelle": "Conseil d'administration",
+      "categorie": "parents",
+      "libelle": "Élection des parents au conseil d'administration",
+      "college_code": "parents",
+      "mode_code": "proportionnelle_plus_fort_reste",
+      "sieges_titulaires": 5,
+      "suppleants": true,
+      "date_reference": "2026-09-19",
+      "date_scrutin": "2026-10-09",
+      "liste_le": "2026-09-19",
+      "candidatures_le": "2026-09-28",
+      "urne": true,
+      "correspondance": true,
+      "electronique": false,
+      "etat": "proclamee",
+      "empreinte": "ab12",
+      "explication": "Proportionnelle au plus fort reste.",
+      "proclamee_le": "2026-10-09",
+      "recours_jusqu_au": "2026-10-16"
+    },
+    "listes": [
+      {
+        "id": "00000000-0000-4000-8000-000000000012",
+        "numero": 1,
+        "libelle": "APE",
+        "profession_foi": "Pour la cantine",
+        "etat": "recevable",
+        "motif": null,
+        "candidats": [{ "personne_id": "00000000-0000-4000-8000-000000000013", "nom": "Martin Claire", "rang": 1 }],
+        "voix": 42
+      }
+    ],
+    "elus": [{ "qualite": "titulaire", "rang": 1, "nom": "Martin Claire", "liste_libelle": "APE", "attribution": "quotient" }],
+    "depouillement": { "inscrits": 80, "votants": 45, "blancs": 3, "nuls": 0, "exprimes": 42 },
+    "ma_reclamation": null
+  }
+]

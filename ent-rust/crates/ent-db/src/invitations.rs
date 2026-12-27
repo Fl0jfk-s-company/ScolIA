@@ -1,14 +1,15 @@
-//! Invitations à un événement : page publique (réponse sans compte, identification par prénom et nom) et
-//! gestion par l'équipe (`agenda.evenements.publier` ou `inscriptions.gerer`). La durée de conservation est réglée
+//! Invitations à un événement : page publique (réponse sans compte, avec un lien personnel expirant et
+//! révocable dont seule l'empreinte est gardée) et gestion par l'équipe (`agenda.evenements.publier` ou `inscriptions.gerer`). La durée de conservation est réglée
 //! par événement ; la purge est faite avec celle des rendez-vous et portes ouvertes.
 
 use chrono::{DateTime, NaiveDate, Utc};
-use ent_auth::Action;
+use ent_auth::{generate_reset_token, hash_token, Action};
 use ent_types::invitations::*;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::accueil_public::{invitation_ics, mettre_en_file, tracer, Message};
+use crate::inscriptions_reactions::base_publique;
 use crate::inscriptions::{commit, db, invalide, normaliser_email};
 use crate::portes_ouvertes::ligne_csv;
 use crate::rdv_inscription::{destinataires, texte};
@@ -16,9 +17,8 @@ use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
 const INVITES_MAX: i64 = 5000;
-const INCONNU: &str =
-    "nous ne vous trouvons pas sur la liste des invités : vérifiez l'orthographe et la date de \
-                       naissance, ou contactez l'établissement";
+const LIEN_REQUIS: &str =
+    "cette invitation est personnelle : répondez avec le lien reçu, ou demandez-le à nouveau";
 
 fn introuvable() -> EntDbError {
     EntDbError::Domain(domain_eleve::DomainError::NotFound)
@@ -238,7 +238,7 @@ async fn eleves_proteges_conn(
     Ok(l.into_iter().collect())
 }
 
-/// Ce prénom et ce nom sont-ils ceux de l'un de ces invités ?
+/// Ce prénom et ce nom sont-ils ceux de l'un de ces invités (masquage des élèves protégés) ?
 fn porte_le_nom(
     invites: &[(Uuid, String, String, Option<NaiveDate>)],
     prenom: &str,
@@ -246,7 +246,7 @@ fn porte_le_nom(
 ) -> bool {
     invites
         .iter()
-        .any(|i| reconnaitre(std::slice::from_ref(i), prenom, nom, None).is_some())
+        .any(|i| meme_nom((&i.1, &i.2), (prenom, nom)))
 }
 
 /// Les réponses et la capacité se décident une par une.
@@ -256,6 +256,126 @@ async fn verrouiller(conn: &mut PgConnection, evenement: Uuid) -> Result<(), Ent
         .execute(conn)
         .await
         .map_err(db)?;
+    Ok(())
+}
+
+/// L'invité désigné par un lien valide ; un élève protégé est traité comme un lien inconnu (E7).
+async fn invite_du_lien(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    evenement: Uuid,
+    jeton: &str,
+) -> Result<(Uuid, String, String), EntDbError> {
+    if jeton.is_empty() || jeton.len() > 256 {
+        return Err(introuvable());
+    }
+    sqlx::query_as(
+        "SELECT i.id, i.prenom, i.nom FROM ent_inv_invite i
+          WHERE i.etablissement_id = $1 AND i.evenement_id = $2 AND i.lien_hash = $3 AND i.lien_expire_le > now()
+            AND (i.eleve_id IS NULL OR NOT ent_eleve_confidentiel(i.etablissement_id, i.eleve_id))",
+    )
+    .bind(etab)
+    .bind(evenement)
+    .bind(hash_token(jeton))
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?
+    .ok_or_else(introuvable)
+}
+
+struct Contact {
+    invite: Uuid,
+    repondu: bool,
+    adresses: Vec<String>,
+}
+
+/// Où joindre chaque invité : l'adresse saisie, ou pour un élève celles des responsables ayant l'autorité
+/// parentale. Les élèves protégés ne sont pas contactés.
+async fn contacts(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    evenement: Uuid,
+) -> Result<Vec<Contact>, EntDbError> {
+    let l: Vec<(Uuid, bool, Vec<String>)> = sqlx::query_as(
+        "SELECT i.id,
+                EXISTS (SELECT 1 FROM ent_inv_reponse r WHERE r.etablissement_id = i.etablissement_id
+                           AND r.evenement_id = i.evenement_id AND r.invite_id = i.id),
+                CASE WHEN i.eleve_id IS NULL THEN array_remove(ARRAY[nullif(btrim(i.email), '')], NULL)
+                     ELSE ARRAY(SELECT DISTINCT u.email FROM ent_eleve_lien_annonces_sollicitable l
+                                  JOIN ent_membership m ON m.user_id = l.user_id
+                                                       AND m.etablissement_id = l.etablissement_id
+                                  JOIN ent_user u ON u.id = l.user_id
+                                 WHERE l.etablissement_id = i.etablissement_id AND l.eleve_id = i.eleve_id
+                                   AND l.autorite_parentale AND m.role = 'parent' AND u.email LIKE '%@%')
+                END
+           FROM ent_inv_invite i
+          WHERE i.etablissement_id = $1 AND i.evenement_id = $2
+            AND (i.eleve_id IS NULL OR NOT ent_eleve_confidentiel(i.etablissement_id, i.eleve_id))",
+    )
+    .bind(etab)
+    .bind(evenement)
+    .fetch_all(conn)
+    .await
+    .map_err(db)?;
+    Ok(l.into_iter()
+        .map(|(invite, repondu, adresses)| Contact { invite, repondu, adresses })
+        .collect())
+}
+
+/// Remplace le lien de l'invité ; il vaut jusqu'à la fin de l'événement. Le jeton est dans le fragment (`#`) :
+/// il ne part ni dans les journaux du serveur ni dans l'en-tête Referer.
+async fn poser_lien(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    e: &Evenement,
+    invite: Uuid,
+) -> Result<String, EntDbError> {
+    let (brut, empreinte) = generate_reset_token();
+    sqlx::query(
+        "UPDATE ent_inv_invite SET lien_hash = $3, lien_expire_le = $4 WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(invite)
+    .bind(empreinte)
+    .bind(e.fin)
+    .execute(conn)
+    .await
+    .map_err(db)?;
+    Ok(format!(
+        "{}/web/evenement/{}#lien={brut}",
+        base_publique().trim_end_matches('/'),
+        e.slug
+    ))
+}
+
+async fn envoyer_lien(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    e: &Evenement,
+    invite: Uuid,
+    adresses: &[String],
+) -> Result<(), EntDbError> {
+    let lien = poser_lien(conn, etab, e, invite).await?;
+    for a in adresses {
+        // Aucun nom dans le courriel : une adresse saisie à la main n'est pas vérifiée.
+        mettre_en_file(
+            conn,
+            etab,
+            Message {
+                destinataire: a,
+                sujet: &format!("Votre invitation : {}", e.titre),
+                corps: format!(
+                    "Bonjour,\n\nVous êtes invité : {}\nLe {}\n{}\n\nRépondre avec votre lien personnel (ne le \
+                     transférez pas) : {lien}\n",
+                    e.titre,
+                    date_fr(e.debut),
+                    e.lieu
+                ),
+                ics: None,
+            },
+        )
+        .await?;
+    }
     Ok(())
 }
 
@@ -418,7 +538,8 @@ impl PgEnt {
         })
     }
 
-    /// Réponse publique. Une réponse déjà donnée ne se modifie qu'avec la même adresse.
+    /// Réponse publique. Avec un lien personnel : l'invité désigné. Sans lien : réponse libre, seulement si la
+    /// liste n'est pas obligatoire, jamais rattachée à un invité.
     pub async fn inv_repondre(
         &self,
         etab: Uuid,
@@ -430,8 +551,6 @@ impl PgEnt {
             return Ok(());
         }
         let email = normaliser_email(&b.email)?;
-        let prenom = texte(&b.prenom, 80, "prénom trop long")?;
-        let nom = texte(&b.nom, 80, "nom trop long")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let id = par_slug(&mut tx, etab, slug).await?.id;
         verrouiller(&mut tx, id).await?;
@@ -439,30 +558,33 @@ impl PgEnt {
         if !e.ouvert(Utc::now()) {
             return Err(conflit("les réponses sont closes"));
         }
-        // Contrôlé avant la reconnaissance : sinon ce refus dirait, sans rien écrire, qui est sur la liste.
         if b.presence && !(1..=e.personnes_max).contains(&b.personnes) {
             return Err(invalide("nombre de personnes non autorisé"));
         }
-        // Un élève protégé n'est pas sur la liste publique : même réponse qu'un inconnu (E7), protection relue ici.
+        let jeton = b.jeton.as_deref().map(str::trim).filter(|j| !j.is_empty());
+        let (invite, prenom, nom) = match jeton {
+            Some(j) => {
+                let (i, prenom, nom) = invite_du_lien(&mut tx, etab, e.id, j).await?;
+                (Some(i), prenom, nom)
+            }
+            None if e.liste_obligatoire => return Err(invalide(LIEN_REQUIS)),
+            None => {
+                let (prenom, nom) = nom_saisi(&b.prenom, &b.nom)?;
+                (None, prenom, nom)
+            }
+        };
         let invites = invites_tx(&mut tx, etab, e.id).await?;
         let lies = invites_lies(&mut tx, etab, e.id).await?;
         let ids: Vec<Uuid> = lies.iter().map(|x| x.1).collect();
         let proteges = eleves_proteges_conn(&mut tx, etab, &ids).await?;
-        let (caches, invites): (Vec<_>, Vec<_>) = invites
+        let caches: Vec<_> = invites
             .into_iter()
-            .partition(|i| lies.iter().any(|l| l.0 == i.0 && proteges.contains(&l.1)));
-        let invite = reconnaitre(&invites, &prenom, &nom, b.naissance);
-        if invite.is_none() && e.liste_obligatoire {
-            return Err(invalide(INCONNU));
-        }
-        // Les noms gardés sont ceux de la liste quand l'invité est reconnu.
-        let (prenom, nom) = match invite.and_then(|i| invites.iter().find(|x| x.0 == i)) {
-            Some(x) => (x.1.clone(), x.2.clone()),
-            None => nom_saisi(&prenom, &nom)?,
-        };
+            .filter(|i| lies.iter().any(|l| l.0 == i.0 && proteges.contains(&l.1)))
+            .collect();
         let existante =
             reponse_existante(&mut tx, etab, e.id, invite, &email, &prenom, &nom).await?;
-        if existante.as_ref().is_some_and(|x| x.2 != email) {
+        // Le porteur du lien est l'invité : il peut changer d'adresse.
+        if invite.is_none() && existante.as_ref().is_some_and(|x| x.2 != email) {
             return Err(conflit(
                 "une réponse est déjà enregistrée ; pour la modifier, utilisez la même adresse ou contactez \
                  l'établissement",
@@ -489,6 +611,11 @@ impl PgEnt {
         } else {
             "Vous ne pourrez pas venir.".to_string()
         };
+        let modifier = if invite.is_some() {
+            "Pour la modifier, répondez de nouveau avec votre lien personnel."
+        } else {
+            "Pour la modifier, répondez de nouveau sur la page de l'invitation avec cette adresse."
+        };
         // Le courriel ne reprend aucun nom : l'adresse saisie n'est pas vérifiée.
         mettre_en_file(
             &mut tx,
@@ -497,8 +624,7 @@ impl PgEnt {
                 destinataire: &email,
                 sujet: &format!("Votre réponse : {}", e.titre),
                 corps: format!(
-                    "Bonjour,\n\nVotre réponse est enregistrée. {reponse}\n\n{}\nLe {}\n{}\n\nPour la modifier, \
-                     répondez de nouveau sur la page de l'invitation avec cette adresse.",
+                    "Bonjour,\n\nVotre réponse est enregistrée. {reponse}\n\n{}\nLe {}\n{}\n\n{modifier}",
                     e.titre,
                     date_fr(e.debut),
                     e.lieu
@@ -530,7 +656,171 @@ impl PgEnt {
         commit(tx).await
     }
 
+    /// Ce que voit le porteur d'un lien personnel.
+    pub async fn inv_lien_consulter(
+        &self,
+        etab: Uuid,
+        slug: &str,
+        jeton: &str,
+    ) -> Result<InvLienDto, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let e = par_slug(&mut tx, etab, slug).await?;
+        let (invite, prenom, nom) = invite_du_lien(&mut tx, etab, e.id, jeton.trim()).await?;
+        // Adresse proposée d'un invité extérieur : celle où le lien a été envoyé.
+        let connue: Option<String> = sqlx::query_scalar(
+            "SELECT email FROM ent_inv_invite WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(invite)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        let r: Option<(bool, i32, String)> = sqlx::query_as(
+            "SELECT presence, personnes, email FROM ent_inv_reponse
+              WHERE etablissement_id = $1 AND evenement_id = $2 AND invite_id = $3",
+        )
+        .bind(etab)
+        .bind(e.id)
+        .bind(invite)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        commit(tx).await?;
+        Ok(InvLienDto {
+            prenom,
+            nom,
+            presence: r.as_ref().map(|r| r.0),
+            personnes: r.as_ref().map_or(1, |r| r.1),
+            email: r.map(|r| r.2).or(connue).unwrap_or_default(),
+        })
+    }
+
+    /// Renvoie leur lien aux invités joignables à cette adresse. Ne dit jamais si l'adresse est connue.
+    pub async fn inv_lien_renvoyer(
+        &self,
+        etab: Uuid,
+        slug: &str,
+        email: &str,
+    ) -> Result<(), EntDbError> {
+        let email = normaliser_email(email)?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let id = par_slug(&mut tx, etab, slug).await?.id;
+        verrouiller(&mut tx, id).await?;
+        let e = par_id(&mut tx, etab, id).await?;
+        if e.ouvert(Utc::now()) {
+            for c in contacts(&mut tx, etab, e.id).await? {
+                if c.adresses.iter().any(|a| a.eq_ignore_ascii_case(&email)) {
+                    // Le nouveau lien remplace l'ancien : l'autre responsable le reçoit aussi, sinon le sien
+                    // cesserait de valoir sans qu'il le sache.
+                    envoyer_lien(&mut tx, etab, &e, c.invite, &c.adresses).await?;
+                }
+            }
+        }
+        commit(tx).await
+    }
+
     // -- Équipe ----------------------------------------------------------------
+
+    /// Envoie leur lien personnel aux invités sans réponse. Rend (envoyés, sans adresse).
+    pub async fn inv_envoyer_liens(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(u64, u64), EntDbError> {
+        self.inv_exiger(etab, actor, role).await?;
+        let caches = self.inv_caches(etab, actor, role, id).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        verrouiller(&mut tx, id).await?;
+        let e = par_id(&mut tx, etab, id).await?;
+        if !e.ouvert(Utc::now()) {
+            return Err(conflit("publiez la page avant d'envoyer les liens"));
+        }
+        let (mut envoyes, mut sans_adresse) = (0, 0);
+        for c in contacts(&mut tx, etab, e.id).await? {
+            if c.repondu || caches.contains(&c.invite) {
+                continue;
+            }
+            if c.adresses.is_empty() {
+                sans_adresse += 1;
+            } else {
+                envoyer_lien(&mut tx, etab, &e, c.invite, &c.adresses).await?;
+                envoyes += 1;
+            }
+        }
+        tracer(&mut tx, etab, actor, role, "inv_liens", "Liens personnels envoyés").await?;
+        commit(tx).await?;
+        Ok((envoyes, sans_adresse))
+    }
+
+    /// Nouveau lien à remettre à la main ; le précédent cesse de valoir.
+    pub async fn inv_lien_creer(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        invite: Uuid,
+    ) -> Result<String, EntDbError> {
+        let evenement = self.inv_invite_visible(etab, actor, role, invite).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let e = par_id(&mut tx, etab, evenement).await?;
+        if e.fin <= Utc::now() {
+            return Err(conflit("l'événement est passé"));
+        }
+        let lien = poser_lien(&mut tx, etab, &e, invite).await?;
+        tracer(&mut tx, etab, actor, role, "inv_lien", "Lien personnel créé").await?;
+        commit(tx).await?;
+        Ok(lien)
+    }
+
+    pub async fn inv_lien_annuler(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        invite: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.inv_invite_visible(etab, actor, role, invite).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query(
+            "UPDATE ent_inv_invite SET lien_hash = NULL, lien_expire_le = NULL
+              WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(invite)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tracer(&mut tx, etab, actor, role, "inv_lien_annuler", "Lien personnel annulé").await?;
+        commit(tx).await
+    }
+
+    /// L'événement d'un invité que cet acteur a le droit de voir.
+    async fn inv_invite_visible(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        invite: Uuid,
+    ) -> Result<Uuid, EntDbError> {
+        self.inv_exiger(etab, actor, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let evenement: Option<Uuid> = sqlx::query_scalar(
+            "SELECT evenement_id FROM ent_inv_invite WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(invite)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        commit(tx).await?;
+        let evenement = evenement.ok_or_else(introuvable)?;
+        if self.inv_caches(etab, actor, role, evenement).await?.contains(&invite) {
+            return Err(introuvable());
+        }
+        Ok(evenement)
+    }
 
     pub async fn inv_liste(
         &self,
@@ -731,8 +1021,9 @@ impl PgEnt {
         let caches = self.inv_caches(etab, actor, role, id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let evenement = par_id(&mut tx, etab, id).await?.dto();
-        let invites: Vec<(Uuid, String, String, String, Option<bool>)> = sqlx::query_as(
-            "SELECT i.id, i.prenom, i.nom, i.classe, r.presence FROM ent_inv_invite i
+        let invites: Vec<(Uuid, String, String, String, Option<bool>, bool)> = sqlx::query_as(
+            "SELECT i.id, i.prenom, i.nom, i.classe, r.presence,
+                    coalesce(i.lien_expire_le > now(), false) FROM ent_inv_invite i
                LEFT JOIN ent_inv_reponse r ON r.etablissement_id = i.etablissement_id AND r.invite_id = i.id
                     AND r.evenement_id = i.evenement_id
               WHERE i.etablissement_id = $1 AND i.evenement_id = $2 ORDER BY i.classe, i.nom, i.prenom",
@@ -787,12 +1078,13 @@ impl PgEnt {
             invites: invites
                 .into_iter()
                 .filter(|x| !caches.contains(&x.0))
-                .map(|(id, prenom, nom, classe, presence)| InvInviteDto {
+                .map(|(id, prenom, nom, classe, presence, lien_actif)| InvInviteDto {
                     id,
                     prenom,
                     nom,
                     classe,
                     presence,
+                    lien_actif,
                 })
                 .collect(),
             reponses: reponses
@@ -849,9 +1141,13 @@ impl PgEnt {
         .rows_affected();
         for p in &b.personnes {
             let (prenom, nom) = nom_saisi(&p.prenom, &p.nom)?;
+            let email = match p.email.as_deref().map(str::trim).filter(|e| !e.is_empty()) {
+                Some(e) => Some(normaliser_email(e)?),
+                None => None,
+            };
             ajoutes += sqlx::query(
-                "INSERT INTO ent_inv_invite (id, etablissement_id, evenement_id, prenom, nom, naissance)
-                 SELECT $1, $2, $3, $4, $5, $6 WHERE NOT EXISTS (SELECT 1 FROM ent_inv_invite
+                "INSERT INTO ent_inv_invite (id, etablissement_id, evenement_id, prenom, nom, naissance, email)
+                 SELECT $1, $2, $3, $4, $5, $6, $7 WHERE NOT EXISTS (SELECT 1 FROM ent_inv_invite
                     WHERE etablissement_id = $2 AND evenement_id = $3 AND lower(prenom) = lower($4)
                       AND lower(nom) = lower($5) AND naissance IS NOT DISTINCT FROM $6)",
             )
@@ -861,6 +1157,7 @@ impl PgEnt {
             .bind(prenom)
             .bind(nom)
             .bind(p.naissance)
+            .bind(email)
             .execute(&mut *tx)
             .await
             .map_err(db)?

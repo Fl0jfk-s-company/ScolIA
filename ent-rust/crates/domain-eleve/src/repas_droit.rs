@@ -12,7 +12,7 @@
 //!
 //! Fonctions pures : aucune lecture de base, aucun texte libre (phrases fixes, D-023).
 
-use chrono::NaiveDate;
+use chrono::{Duration, NaiveDate, NaiveDateTime, NaiveTime};
 use serde::{Deserialize, Serialize};
 
 use crate::repas::JoursMasque;
@@ -306,6 +306,19 @@ pub fn expliquer_droit(d: &Droit) -> String {
             _ => "Aucun repas prévu ce jour-là.".into(),
         },
     }
+}
+
+/// Heure limite d'une réservation (ou de son annulation) : la veille ou le jour même, à l'heure du service
+/// (par défaut le jour même à 9 h 30), heure de Paris.
+pub fn limite_reservation(jour: NaiveDate, heure: Option<NaiveTime>, veille: bool) -> NaiveDateTime {
+    let j = if veille { jour - Duration::days(1) } else { jour };
+    // Sans heure réglée : la veille à 18 h, ou le jour même à l'heure par défaut.
+    let defaut = if veille {
+        NaiveTime::from_hms_opt(18, 0, 0).unwrap_or_else(crate::repas_r0::heure_limite_defaut)
+    } else {
+        crate::repas_r0::heure_limite_defaut()
+    };
+    j.and_time(heure.unwrap_or(defaut))
 }
 
 #[cfg(test)]

@@ -32,7 +32,7 @@ private struct Changements: View {
     var body: some View {
         Form {
             Section {
-                Text(DemandesFamille.mentionVerification).font(.subheadline)
+                Text(DemandesFamille.mentionVerification).font(Academie.police(.subheadline))
                 if let i = info { Text(i) }
                 if let e = erreur { MessageErreur(texte: e) }
             }
@@ -92,7 +92,7 @@ private struct Changements: View {
         switch cible {
         case "adresse":
             TextField("Ma nouvelle adresse", text: $saisie.adresse, axis: .vertical).lineLimit(3...)
-            Text("Elle ne concerne que vous ; l'autre responsable ne la voit pas.").font(.footnote)
+            Text("Elle ne concerne que vous ; l'autre responsable ne la voit pas.").font(Academie.police(.footnote))
         case "contact_urgence", "remise":
             TextField("Prénom", text: $saisie.prenom)
             TextField("Nom", text: $saisie.nom)
@@ -100,7 +100,7 @@ private struct Changements: View {
             TextField("Lien avec l'enfant (grand-mère, voisin…)", text: $saisie.relation)
         case "responsable", "situation":
             TextField("Qu'est-ce qui change ?", text: $saisie.texte, axis: .vertical).lineLimit(3...)
-            Text(DemandesFamille.mentionSante).font(.footnote)
+            Text(DemandesFamille.mentionSante).font(Academie.police(.footnote))
         default:
             TextField("Assureur", text: $saisie.assureur)
             TextField("Numéro de contrat (facultatif)", text: $saisie.contrat)

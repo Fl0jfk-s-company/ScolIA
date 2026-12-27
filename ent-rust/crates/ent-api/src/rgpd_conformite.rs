@@ -13,7 +13,7 @@ use axum::{Json, Router};
 use ent_db::conformite_aipd::{EtatAipd, Questionnaire, ValeurReponse};
 use ent_db::conservation_regles::Politique;
 use ent_db::gouvernance_rgpd::{Mention, SousTraitants};
-use ent_db::registre_rgpd::{Registre, SaisieFiche, TRAITEMENTS_BASE};
+use ent_db::registre_rgpd::{LigneJournalRegistre, Registre, SaisieFiche, TRAITEMENTS_BASE};
 use ent_types::rgpd_conformite::*;
 use serde::Serialize;
 use uuid::Uuid;
@@ -31,6 +31,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/rgpd/conformite/statut", put(statut))
         .route("/rgpd/registre", get(registre))
         .route("/rgpd/registre/registre.pdf", get(registre_pdf))
+        .route("/rgpd/registre/historique", get(historique))
         .route("/rgpd/registre/propositions", post(accepter))
         .route("/rgpd/registre/validation", post(valider_registre))
         .route("/rgpd/registre/hors-scolia", post(ajouter_local))
@@ -64,6 +65,15 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/rgpd/analyse-impact/validation", post(valider_analyse))
         .route("/rgpd/mentions", get(mentions))
         .route("/rgpd/mentions/{public}/publication", post(publier_mention))
+}
+
+/// Ces écritures répondent par la page à jour : qui ne peut pas la lire est refusé **avant** d'écrire, jamais après.
+async fn peut_lire(s: &AppState, se: &EntSession) -> Res<()> {
+    s.ent
+        .gouvernance(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(|_| ())
+        .map_err(map_db)
 }
 
 // ───────────────────────────── Vue d'ensemble ─────────────────────────────
@@ -114,6 +124,7 @@ async fn document(
     Path(code): Path<String>,
     Json(b): Json<DocumentBody>,
 ) -> Res<Json<TableauConformiteDto>> {
+    peut_lire(&s, &se).await?;
     s.ent
         .marquer_document(
             se.etablissement_id,
@@ -133,6 +144,7 @@ async fn statut(
     se: EntSession,
     Json(b): Json<StatutEtablissementBody>,
 ) -> Res<Json<Politique>> {
+    peut_lire(&s, &se).await?;
     s.ent
         .definir_statut_etablissement(se.etablissement_id, se.user_id, &se.role, &b.profil)
         .await
@@ -152,6 +164,18 @@ async fn registre(State(s): State<AppState>, se: EntSession) -> Res<Json<Registr
     Ok(Json(
         s.ent
             .registre_genere(etab, user, role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn historique(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<Vec<LigneJournalRegistre>>> {
+    Ok(Json(
+        s.ent
+            .journal_registre(se.etablissement_id, se.user_id, &se.role)
             .await
             .map_err(map_db)?,
     ))
@@ -177,6 +201,7 @@ async fn registre_pdf(State(s): State<AppState>, se: EntSession) -> Res<impl Int
 }
 
 async fn accepter(State(s): State<AppState>, se: EntSession) -> Res<Json<Registre>> {
+    peut_lire(&s, &se).await?;
     s.ent
         .accepter_propositions_registre(se.etablissement_id, se.user_id, &se.role)
         .await
@@ -185,6 +210,7 @@ async fn accepter(State(s): State<AppState>, se: EntSession) -> Res<Json<Registr
 }
 
 async fn valider_registre(State(s): State<AppState>, se: EntSession) -> Res<Json<Registre>> {
+    peut_lire(&s, &se).await?;
     s.ent
         .valider_registre(se.etablissement_id, se.user_id, &se.role)
         .await
@@ -198,6 +224,7 @@ async fn enregistrer_fiche(
     Path(code): Path<String>,
     Json(b): Json<FicheBody>,
 ) -> Res<Json<Registre>> {
+    peut_lire(&s, &se).await?;
     let f = SaisieFiche {
         finalite: b.finalite.as_deref(),
         base_legale: &b.base_legale,
@@ -217,6 +244,7 @@ async fn ajouter_local(
     se: EntSession,
     Json(b): Json<TraitementLocalBody>,
 ) -> Res<(StatusCode, Json<Registre>)> {
+    peut_lire(&s, &se).await?;
     s.ent
         .ajouter_traitement_local(
             se.etablissement_id,
@@ -235,6 +263,7 @@ async fn retirer_local(
     se: EntSession,
     Path(code): Path<String>,
 ) -> Res<Json<Registre>> {
+    peut_lire(&s, &se).await?;
     s.ent
         .retirer_traitement_local(se.etablissement_id, se.user_id, &se.role, &code)
         .await
@@ -248,6 +277,7 @@ async fn ajouter_destinataire(
     Path(code): Path<String>,
     Json(b): Json<DestinataireBody>,
 ) -> Res<Json<Registre>> {
+    peut_lire(&s, &se).await?;
     s.ent
         .declarer_destinataire_externe(
             se.etablissement_id,
@@ -268,6 +298,7 @@ async fn retirer_destinataire(
     Path(code): Path<String>,
     Json(b): Json<DestinataireRetraitBody>,
 ) -> Res<Json<Registre>> {
+    peut_lire(&s, &se).await?;
     s.ent
         .retirer_destinataire_externe(se.etablissement_id, se.user_id, &se.role, &code, &b.libelle)
         .await
@@ -289,6 +320,7 @@ async fn ajouter_sous_traitant(
     se: EntSession,
     Json(b): Json<SousTraitantLocalDto>,
 ) -> Res<(StatusCode, Json<SousTraitants>)> {
+    peut_lire(&s, &se).await?;
     s.ent
         .declarer_soustraitant_local(
             se.etablissement_id,
@@ -309,6 +341,7 @@ async fn retirer_sous_traitant(
     se: EntSession,
     Json(b): Json<SousTraitantRetraitBody>,
 ) -> Res<Json<SousTraitants>> {
+    peut_lire(&s, &se).await?;
     s.ent
         .retirer_soustraitant_local(
             se.etablissement_id,
@@ -328,6 +361,7 @@ async fn objecter(
     Path(id): Path<Uuid>,
     Json(b): Json<ObjectionBody>,
 ) -> Res<Json<SousTraitants>> {
+    peut_lire(&s, &se).await?;
     s.ent
         .objecter_annonce(se.etablissement_id, se.user_id, &se.role, id, &b.motif)
         .await
@@ -347,6 +381,7 @@ async fn durees(State(s): State<AppState>, se: EntSession) -> Res<Json<Politique
 }
 
 async fn charger_durees(State(s): State<AppState>, se: EntSession) -> Res<Json<Politique>> {
+    peut_lire(&s, &se).await?;
     s.ent
         .charger_catalogue_conservation(se.etablissement_id, se.user_id, &se.role)
         .await
@@ -360,6 +395,7 @@ async fn ajuster_duree(
     Path(code): Path<String>,
     Json(b): Json<AjusterDureeBody>,
 ) -> Res<Json<Politique>> {
+    peut_lire(&s, &se).await?;
     s.ent
         .ajuster_regle_conservation(
             se.etablissement_id,
@@ -381,9 +417,14 @@ async fn valider_durees(
     se: EntSession,
     Json(b): Json<ValiderDureesBody>,
 ) -> Res<Json<Politique>> {
-    let codes: Vec<&str> = b.codes.iter().map(String::as_str).collect();
+    peut_lire(&s, &se).await?;
+    let vues: Vec<(&str, Option<i32>)> = b
+        .durees
+        .iter()
+        .map(|d| (d.code.as_str(), Some(d.version)))
+        .collect();
     s.ent
-        .valider_regles_conservation(se.etablissement_id, se.user_id, &se.role, &codes)
+        .valider_regles_vues(se.etablissement_id, se.user_id, &se.role, &vues)
         .await
         .map_err(map_db)?;
     durees(State(s), se).await
@@ -420,6 +461,7 @@ async fn repondre(
     se: EntSession,
     Json(b): Json<ReponseBody>,
 ) -> Res<Json<AnalyseImpact>> {
+    peut_lire(&s, &se).await?;
     let valeur = b.valeur.map(|v| match v {
         ValeurReponseDto::Code(c) => ValeurReponse::Code(c),
         ValeurReponseDto::Texte(t) => ValeurReponse::Texte(t),
@@ -437,6 +479,7 @@ async fn rediger(
     se: EntSession,
     Json(b): Json<RedactionBody>,
 ) -> Res<Json<AnalyseImpact>> {
+    peut_lire(&s, &se).await?;
     let (etab, user, role) = (se.etablissement_id, se.user_id, se.role.as_str());
     // L'analyse couvre des fiches du registre : elles existent dès la première rédaction.
     s.ent
@@ -455,6 +498,7 @@ async fn lier(
     se: EntSession,
     Json(b): Json<LierTraitementBody>,
 ) -> Res<Json<AnalyseImpact>> {
+    peut_lire(&s, &se).await?;
     s.ent
         .lier_traitement_aipd(se.etablissement_id, se.user_id, &se.role, &b.code, b.lier)
         .await
@@ -463,6 +507,7 @@ async fn lier(
 }
 
 async fn valider_analyse(State(s): State<AppState>, se: EntSession) -> Res<Json<AnalyseImpact>> {
+    peut_lire(&s, &se).await?;
     s.ent
         .valider_aipd(se.etablissement_id, se.user_id, &se.role)
         .await

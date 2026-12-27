@@ -189,6 +189,15 @@ impl PgEnt {
         if !jours.actif_le(jour) {
             return Err(invalide("l'école n'a pas classe ce jour-là"));
         }
+        let site: Uuid = sqlx::query_scalar("SELECT site_id FROM public.ent_classe WHERE etablissement_id = $1 AND id = $2")
+            .bind(etablissement_id)
+            .bind(classe_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if crate::ecole_tableau::jour_sans_classe(&mut tx, etablissement_id, site, jour).await?.is_some() {
+            return Err(invalide("pas de classe ce jour-là (férié, vacances ou fermeture)"));
+        }
         let existant: Option<Uuid> = sqlx::query_scalar(
             "SELECT id FROM public.ent_ecole_appel
               WHERE etablissement_id = $1 AND classe_id = $2 AND jour = $3 AND demi_journee = $4",

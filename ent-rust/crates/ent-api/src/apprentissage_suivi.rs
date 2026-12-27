@@ -47,6 +47,11 @@ pub fn routes() -> Router<AppState> {
         .route("/apprentissage/aptitudes/{id}/encadrant", post(encadrant))
         .route("/apprentissage/eleves/{id}/aptitudes", get(aptitudes))
         .route("/apprentissage/atelier/conformite", get(conformite))
+        .route("/apprentissage/ateliers", get(ateliers).post(atelier_declarer))
+        .route("/apprentissage/ateliers/cibles", get(ateliers_cibles))
+        .route("/apprentissage/ateliers/{id}/retirer", post(atelier_retirer))
+        .route("/apprentissage/ateliers/{id}/inscrits", get(atelier_inscrits))
+        .route("/apprentissage/personnes-internes", get(personnes_internes))
         .route("/apprentissage/referents", get(referents).post(referent_designer))
         // PBA8
         .route("/apprentissage/echanges-cfa", get(echanges_cfa).post(echange_declarer))
@@ -379,7 +384,7 @@ async fn referents(State(st): State<AppState>, s: EntSession) -> Res<Json<Value>
     let v = st.ent.referents(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
     Ok(Json(json!(v
         .into_iter()
-        .map(|r| json!({"id": r.id, "nature": r.nature, "personne_id": r.personne_id, "du": r.du, "au": r.au}))
+        .map(|r| json!({"id": r.id, "nature": r.nature, "personne_id": r.personne_id, "nom": r.nom, "du": r.du, "au": r.au}))
         .collect::<Vec<_>>())))
 }
 
@@ -393,6 +398,60 @@ struct ReferentBody {
 async fn referent_designer(State(st): State<AppState>, s: EntSession, Json(b): Json<ReferentBody>) -> Res<(StatusCode, Json<Uuid>)> {
     let id = st.ent.referent_designer(s.etablissement_id, s.user_id, &s.role, &b.nature, b.personne_id, b.du).await.map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(id)))
+}
+
+#[derive(Deserialize)]
+struct AtelierBody {
+    derogation_id: Uuid,
+    groupe_id: Option<Uuid>,
+    activite_id: Option<Uuid>,
+}
+
+async fn ateliers(State(st): State<AppState>, s: EntSession) -> Res<Json<Value>> {
+    let v = st.ent.ateliers_reglementes(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    Ok(Json(json!(v
+        .into_iter()
+        .map(|a| json!({"id": a.id, "derogation_id": a.derogation_id, "lieu_libelle": a.lieu_libelle, "groupe_id": a.groupe_id,
+            "activite_id": a.activite_id, "libelle": a.libelle}))
+        .collect::<Vec<_>>())))
+}
+
+async fn atelier_declarer(State(st): State<AppState>, s: EntSession, Json(b): Json<AtelierBody>) -> Res<(StatusCode, Json<Uuid>)> {
+    let id = st
+        .ent
+        .atelier_reglemente_declarer(s.etablissement_id, s.user_id, &s.role, b.derogation_id, b.groupe_id, b.activite_id)
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(id)))
+}
+
+async fn atelier_retirer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.atelier_reglemente_retirer(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    ok(StatusCode::NO_CONTENT)
+}
+
+async fn ateliers_cibles(State(st): State<AppState>, s: EntSession) -> Res<Json<Value>> {
+    let v = st.ent.ateliers_cibles(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    Ok(Json(json!(v.into_iter().map(|c| json!({"nature": c.nature, "id": c.id, "libelle": c.libelle})).collect::<Vec<_>>())))
+}
+
+async fn atelier_inscrits(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Value>> {
+    let v = st.ent.atelier_inscrits_conformite(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    Ok(Json(json!(v
+        .into_iter()
+        .map(|e| json!({"eleve_id": e.eleve_id, "nom": e.nom, "prenom": e.prenom, "mineur": e.mineur, "manques": e.manques}))
+        .collect::<Vec<_>>())))
+}
+
+#[derive(Deserialize)]
+struct RechercheQuery {
+    #[serde(default)]
+    q: String,
+}
+
+async fn personnes_internes(State(st): State<AppState>, s: EntSession, Query(q): Query<RechercheQuery>) -> Res<Json<Value>> {
+    let v = st.ent.apprentissage_personnes_internes(s.etablissement_id, s.user_id, &s.role, &q.q).await.map_err(map_db)?;
+    Ok(Json(json!(v.into_iter().map(|p| json!({"personne_id": p.personne_id, "nom": p.nom})).collect::<Vec<_>>())))
 }
 
 // ───────────── PBA8 ─────────────

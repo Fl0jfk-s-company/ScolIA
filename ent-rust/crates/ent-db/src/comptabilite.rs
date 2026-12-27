@@ -624,6 +624,56 @@ impl PgEnt {
     }
 
     /// Liste les exercices avec leurs périodes (`comptabilite.lire`).
+    /// CG1 : consultation des schémas comptables (versions et lignes), du plus récent au plus ancien pour chaque fait. Lecture seule :
+    /// les schémas sont livrés par ScolIA et ne se modifient pas (nouvelle version).
+    pub async fn cg_schemas_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<SchemaComptableDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let schemas: Vec<(Uuid, String, String, String, i32, NaiveDate, Option<NaiveDate>)> = sqlx::query_as(
+            "SELECT id, type_fait, libelle, journal_type, version, du, au FROM ent_cg_schema
+              WHERE etablissement_id = $1 ORDER BY type_fait, version DESC",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let lignes: Vec<(Uuid, i16, String, String, String, Option<String>, Option<String>, bool)> = sqlx::query_as(
+            "SELECT l.schema_id, l.ordre, l.role_montant, l.sens, l.source_compte, c.numero, c.libelle, l.optionnel
+               FROM ent_cg_schema_ligne l LEFT JOIN ent_cg_compte c ON c.etablissement_id = l.etablissement_id AND c.id = l.compte_id
+              WHERE l.etablissement_id = $1 ORDER BY l.schema_id, l.ordre",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let mut par_schema: HashMap<Uuid, Vec<SchemaLigneDto>> = HashMap::new();
+        for (schema, ordre, role_montant, sens, source_compte, compte_numero, compte_libelle, optionnel) in lignes {
+            par_schema.entry(schema).or_default().push(SchemaLigneDto {
+                ordre,
+                role_montant,
+                sens,
+                source_compte,
+                compte_numero,
+                compte_libelle,
+                optionnel,
+            });
+        }
+        Ok(schemas
+            .into_iter()
+            .map(|(id, type_fait, libelle, journal_type, version, du, au)| SchemaComptableDto {
+                id,
+                type_fait,
+                libelle,
+                journal_type,
+                version,
+                du,
+                au,
+                lignes: par_schema.remove(&id).unwrap_or_default(),
+            })
+            .collect())
+    }
+
     pub async fn cg_exercices_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<ExerciceDto>, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;

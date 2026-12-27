@@ -1,0 +1,7 @@
+{
+  "corps": {
+    "id": "n2"
+  },
+  "route": "POST /inclusion/accompagnements/{id}/notes",
+  "statut": 201
+}

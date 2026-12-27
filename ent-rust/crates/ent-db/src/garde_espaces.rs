@@ -30,6 +30,7 @@ const FICHIERS_SQL_ESPACES: &[(&str, &str)] = &[
     ("registre_donnees.rs", "catalogue statique des tables"),
     ("migrate.rs", "migrations (rôle propriétaire)"),
     ("pra.rs", "sauvegarde / restauration (rôle propriétaire)"),
+    ("conservation_nettoyages.rs", "catalogue statique des nettoyages (noms de tables, aucune requête)"),
     ("garde_espaces.rs", "ce fichier"),
 ];
 

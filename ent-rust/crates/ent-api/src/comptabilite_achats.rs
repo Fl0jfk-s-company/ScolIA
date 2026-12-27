@@ -27,6 +27,7 @@ pub fn routes() -> Router<AppState> {
         .route("/comptabilite/achats/categories/initialiser", post(initialiser_categories))
         .route("/comptabilite/achats/categories/{id}/desactiver", post(desactiver_categorie))
         .route("/comptabilite/fournisseurs", get(fournisseurs).post(creer_fournisseur))
+        .route("/comptabilite/fournisseurs/choix", get(fournisseurs_choix))
         .route("/comptabilite/fournisseurs/doublons", get(doublons))
         .route("/comptabilite/fournisseurs/vigilances", get(vigilances_a_echoir))
         .route("/comptabilite/fournisseurs/iban/{banque}/contre-appel", post(contre_appel))
@@ -140,6 +141,10 @@ async fn desactiver_categorie(State(st): State<AppState>, s: EntSession, Path(id
 
 async fn fournisseurs(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreFournisseurs>) -> Res<Json<Vec<FournisseurDto>>> {
     Ok(Json(st.ent.cg_fournisseurs_a(s.etablissement_id, s.user_id, &s.role, &f).await.map_err(map_db)?))
+}
+
+async fn fournisseurs_choix(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<FournisseurChoixDto>>> {
+    Ok(Json(st.ent.cg_fournisseurs_choix_a(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?))
 }
 
 async fn creer_fournisseur(

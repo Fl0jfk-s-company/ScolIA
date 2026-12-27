@@ -9,7 +9,7 @@ import java.time.format.DateTimeFormatter
 
 // ---------- Vie scolaire de l'enfant, côté famille (socle 20 : discipline D2, D3, D8) ----------
 // Sources : `ent-db/src/discipline_d2.rs` (`PunitionFamille`), `discipline_d3.rs` (`ProcedureFamille`, `SanctionFamille`),
-// `discipline_d8.rs` (`SuiviFamille`). **Lecture seule** : contester une punition, déposer des observations de défense,
+// `discipline_d8.rs` (`SuiviFamille`). Seule écriture : **contester une punition** (après confirmation) ; déposer des observations de défense,
 // signer une entrée de suivi et ouvrir une pièce engagent la famille et se font sur le web (D-003). Le serveur ne rend que
 // la part de l'enfant, avec les états en mots simples ; il refuse sans le droit `peut_voir_vs` du lien. Rien en cache hors ligne.
 
@@ -29,7 +29,16 @@ data class PunitionFamille(
     @SerialName("retenue_fin") val retenueFin: String? = null,
     @SerialName("retenue_lieu") val retenueLieu: String? = null,
     val reponse: String? = null,
+    /** La famille peut encore contester (jugé par le serveur). */
+    val contestable: Boolean = false,
+    @SerialName("contestation_en_cours") val contestationEnCours: Boolean = false,
 )
+
+@Serializable
+data class ContesterBody(val texte: String)
+
+@Serializable
+data class ContestationPunition(val id: String, val echeance: String)
 
 @Serializable
 data class SanctionDisciplinaire(
@@ -78,7 +87,7 @@ data class SuiviFamille(
 object DisciplineFamille {
     const val PREFIXE_CHEMINS = "/discipline/"
 
-    const val MENTION_WEB = "Contester une punition, déposer des observations, signer une entrée de suivi et ouvrir les pièces se font sur le web."
+    const val MENTION_WEB = "Déposer des observations, signer une entrée de suivi et ouvrir les pièces se font sur le web."
 
     const val SANS_DROIT = "Vous n'avez pas accès à la vie scolaire de cet enfant."
 
@@ -137,6 +146,18 @@ object DisciplineFamille {
 
     fun ordonnerSuivis(l: List<SuiviFamille>) = l.sortedWith(compareByDescending<SuiviFamille> { it.enCours }.thenByDescending { it.ouvertLe })
 
+    const val MAX_CONTESTATION = 2000
+    const val CONTESTATION_EN_COURS = "Contestation en cours : l'établissement doit répondre par écrit."
+    const val QUESTION_CONTESTER = "Envoyer cette contestation à la direction ? Elle sera enregistrée au dossier et ne pourra pas être modifiée."
+    const val MESSAGE_COUPURE = "La connexion a échoué : la contestation n'est peut-être pas envoyée. Actualisez avant de recommencer."
+
+    fun contestation(texte: String): ContesterBody? =
+        texte.trim().takeIf { it.isNotEmpty() && it.length <= MAX_CONTESTATION }?.let { ContesterBody(it) }
+
+    fun infoContestation(c: ContestationPunition) = "Contestation envoyée. Réponse attendue avant le ${date(c.echeance)}."
+
+    fun intentionContester(punitionId: String, b: ContesterBody) = "contester:$punitionId:${b.texte.hashCode()}"
+
     fun detailSuivi(s: SuiviFamille): String =
         listOfNotNull(
             "Ouvert le ${instant(s.ouvertLe)?.let { JOUR.format(it) } ?: s.ouvertLe}",
@@ -161,9 +182,27 @@ suspend fun ApiClient.proceduresFamille(eleveId: String): List<ProcedureFamille>
 suspend fun ApiClient.suivisFamille(eleveId: String): List<SuiviFamille> =
     get("/discipline/famille/eleves/${ApiClient.seg(eleveId)}/suivis", ListSerializer(SuiviFamille.serializer()))
 
+suspend fun ApiClient.contesterPunition(punitionId: String, corps: ContesterBody, cle: String? = null): ContestationPunition =
+    post("/discipline/punitions/${ApiClient.seg(punitionId)}/contester", json.encodeToString(ContesterBody.serializer(), corps), ContestationPunition.serializer(), cle = cle)
+
 // ---------- Module (registre) ----------
 
 /** Vie scolaire de l'enfant (socle 20) : punitions, procédures, suivis ; lecture, pour la famille. */
 val MODULE_DISCIPLINE_FAMILLE = Module("DISCIPLINE_FAMILLE", "Vie scolaire de l'enfant", 204, "valide")
 
 val DECLARATION_DISCIPLINE_FAMILLE = declarer(MODULE_DISCIPLINE_FAMILLE) { it.profil == Profil.FAMILLE }
+
+// ---------- Élève ----------
+
+/**
+ * Ma discipline (élève) : le serveur ne sert au compte élève que les **procédures** dont il est destinataire
+ * (`procedures-famille`). Punitions, retenues et faits lui sont refusés (réservés aux représentants légaux).
+ */
+object MaDiscipline {
+    const val PERIMETRE = "Vous voyez ici les procédures disciplinaires qui vous sont adressées. Les punitions, retenues et faits signalés ne sont pas encore consultables depuis le compte élève."
+    const val VIDE = "Aucune procédure disciplinaire ne vous est adressée."
+}
+
+val MODULE_MA_DISCIPLINE = Module("MA_DISCIPLINE", "Ma discipline", 128, "valide")
+
+val DECLARATION_MA_DISCIPLINE = declarer(MODULE_MA_DISCIPLINE) { it.profil == Profil.ELEVE }

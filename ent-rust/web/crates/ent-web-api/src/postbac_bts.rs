@@ -122,6 +122,39 @@ pub struct MonBts {
     pub stages: Vec<MonStageBts>,
 }
 
+/// Durée de stage attendue par le référentiel, par voie.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ExigenceStageBts {
+    pub id: Uuid,
+    pub voie: String,
+    pub annee_formation: Option<i16>,
+    pub semaines_min: i16,
+    pub semaines_max: Option<i16>,
+    pub epreuve_id: Option<Uuid>,
+}
+
+/// Dernier mode d'une épreuve d'un candidat (`origine` : `deduit` ou `decision`).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ModeBts {
+    pub epreuve_id: Uuid,
+    pub epreuve_code: String,
+    pub mode: String,
+    pub origine: String,
+    pub motif: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SessionPrepareeBts {
+    pub exa_session_id: Uuid,
+    pub epreuves_ccf: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SynchroCcfBts {
+    pub ajoutes: i64,
+    pub retires: i64,
+}
+
 #[derive(Deserialize)]
 struct PieceDeposee {
     objet_id: Uuid,
@@ -297,6 +330,100 @@ impl ApiClient {
             Methode::Put,
             "/postbac/bts/reglages/alerte-habilitation",
             Some(serde_json::json!({ "jours": jours })),
+        )
+        .await
+    }
+
+    pub async fn bts_ajouter_stage(
+        &self,
+        referentiel: Uuid,
+        voie: &str,
+        annee_formation: Option<i16>,
+        semaines_min: i16,
+        semaines_max: Option<i16>,
+        epreuve: Option<Uuid>,
+    ) -> Result<Uuid, ApiError> {
+        let corps = serde_json::json!({
+            "voie": voie, "annee_formation": annee_formation, "semaines_min": semaines_min,
+            "semaines_max": semaines_max, "epreuve_id": epreuve,
+        });
+        self.appel(
+            Methode::Post,
+            &format!("/postbac/bts/referentiels/{referentiel}/stages"),
+            Some(corps),
+        )
+        .await
+    }
+
+    pub async fn bts_retirer_classe(&self, classe_bts: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/postbac/bts/classes/{classe_bts}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn bts_retirer_candidat(&self, candidat: Uuid, motif: &str) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/postbac/bts/candidats/{candidat}"),
+            Some(serde_json::json!({ "motif": motif })),
+        )
+        .await
+    }
+
+    pub async fn bts_modes(&self, candidat: Uuid) -> Result<Vec<ModeBts>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/postbac/bts/candidats/{candidat}/modes"),
+            None,
+        )
+        .await
+    }
+
+    /// Décision humaine motivée sur une épreuve ; `benefice` accompagne le mode « bénéfice », et lui seul.
+    pub async fn bts_decider_mode(
+        &self,
+        candidat: Uuid,
+        epreuve: Uuid,
+        mode: &str,
+        motif: &str,
+        piece: Option<Uuid>,
+        benefice: Option<Uuid>,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::json!({
+            "epreuve_id": epreuve, "mode": mode, "motif": motif, "piece_objet_id": piece, "benefice_id": benefice,
+        });
+        self.appel(
+            Methode::Post,
+            &format!("/postbac/bts/candidats/{candidat}/modes/decision"),
+            Some(corps),
+        )
+        .await
+    }
+
+    pub async fn bts_preparer_session(
+        &self,
+        referentiel: Uuid,
+        session: i16,
+        annee: Uuid,
+    ) -> Result<SessionPrepareeBts, ApiError> {
+        let corps = serde_json::json!({ "referentiel_id": referentiel, "session": session, "annee_id": annee });
+        self.appel(Methode::Post, "/postbac/bts/sessions/preparer", Some(corps))
+            .await
+    }
+
+    pub async fn bts_synchroniser_session(
+        &self,
+        referentiel: Uuid,
+        session: i16,
+    ) -> Result<SynchroCcfBts, ApiError> {
+        let corps = serde_json::json!({ "referentiel_id": referentiel, "session": session });
+        self.appel(
+            Methode::Post,
+            "/postbac/bts/sessions/synchroniser",
+            Some(corps),
         )
         .await
     }

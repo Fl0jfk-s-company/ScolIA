@@ -655,6 +655,9 @@ pub struct MatriceExigencesDto {
     pub manquants: i64,
     pub bloques: i64,
     pub prets: i64,
+    /// Séjour repris de l'ancien ENT (offre l'attestation de coupons papier en masse).
+    #[serde(default)]
+    pub reprise: bool,
 }
 
 // ───────────────────────── Lots V3a et V6a : jour J (appel de départ, retour, appels d'étape) ─────────────────────────

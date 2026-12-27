@@ -17,9 +17,9 @@ struct EcranInvitations: View {
                         DetailSuiviInvitation(modele: modele, id: e.id)
                     } label: {
                         VStack(alignment: .leading) {
-                            Text(e.reglages.titre).font(.headline)
+                            Text(e.reglages.titre).font(Academie.police(.headline))
                             Text("\(dateFr(e.reglages.debut)) · \(Invitations.statut(e.statut))")
-                            Text(Invitations.bilan(e)).font(.footnote)
+                            Text(Invitations.bilan(e)).font(Academie.police(.footnote))
                         }
                     }
                 }

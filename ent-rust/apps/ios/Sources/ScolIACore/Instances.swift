@@ -53,11 +53,58 @@ public struct MandatMobile: Decodable, Equatable, Identifiable, Sendable {
     }
 }
 
+// Élections et séances (lots DEM2 à DEM6), lecture seule pour les électeurs et les élus.
+public struct ElectionMobile: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let libelle: String
+    public let dateScrutin: String
+    public let etat: String
+}
+
+public struct CandidatElectionMobile: Decodable, Equatable, Sendable { public let nom: String }
+public struct ListeElectionMobile: Decodable, Equatable, Sendable {
+    public let libelle: String
+    public let candidats: [CandidatElectionMobile]
+}
+public struct EluMobile: Decodable, Equatable, Sendable { public let nom: String }
+
+public struct MonElectionMobile: Decodable, Equatable, Identifiable, Sendable {
+    public let election: ElectionMobile
+    public let listes: [ListeElectionMobile]
+    public let elus: [EluMobile]
+    public var id: String { election.id }
+}
+
+public struct SeanceMobile: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let instanceLibelle: String
+    public let numero: Int
+    public let dateSeance: String
+    public let heure: String
+    public let lieu: String?
+    public let etat: String
+}
+
+public struct VoteMobile: Decodable, Equatable, Sendable { public let adopte: Bool }
+public struct PointMobile: Decodable, Equatable, Sendable {
+    public let intitule: String
+    public let vote: VoteMobile?
+}
+
+public struct MaSeanceMobile: Decodable, Equatable, Identifiable, Sendable {
+    public let seance: SeanceMobile
+    public let points: [PointMobile]
+    public var id: String { seance.id }
+}
+
 public extension Module {
+    static let mesInstances = Module(id: "mesInstances", titre: "Mes instances", ordre: 154, symbole: "person.3")
     static let instances = Module(id: "instances", titre: "Instances", ordre: 147, symbole: "list.bullet")
 }
 
 public enum CheminsInstances {
+    public static let mesElections = "/mes-instances/elections"
+    public static let mesSeances = "/mes-instances/seances"
     public static let anneeCourante = "/instances/annee-courante"
     public static let mesMandats = "/mandats/mes"
     public static func instances(annee: String) -> String { "/instances?annee=\(q(annee))" }
@@ -65,6 +112,8 @@ public enum CheminsInstances {
 }
 
 public extension ApiClient {
+    func mesElections() async throws -> [MonElectionMobile] { try await get(CheminsInstances.mesElections) }
+    func mesSeances() async throws -> [MaSeanceMobile] { try await get(CheminsInstances.mesSeances) }
     func anneeCouranteInstances() async throws -> AnneeCouranteMobile? { try await get(CheminsInstances.anneeCourante) }
     func instancesDeLAnnee(_ annee: String) async throws -> [InstanceMobile] { try await get(CheminsInstances.instances(annee: annee)) }
     func compositionInstance(_ id: String, date: String) async throws -> CompositionMobile {
@@ -77,6 +126,25 @@ public enum Instances {
     /// Visible du personnel qui lit les instances ; le serveur reste seul juge.
     public static let declaration = DeclarationModule(.instances) { c in
         c.profil == .personnel && c.aEtablissement("instances.lire")
+    }
+
+    /// Familles et élèves : leurs élections et leurs séances (le personnel les trouve dans « Instances »).
+    public static let declarationMes = DeclarationModule(.mesInstances) { c in c.profil != .personnel }
+
+    public static func libelleEtatElection(_ e: String) -> String {
+        switch e {
+        case "liste_figee": return "Candidatures ouvertes"
+        case "candidatures_arretees": return "Vote en cours"
+        case "close", "saisie", "ecart", "departage_requis": return "Dépouillement"
+        case "calculee": return "Résultats à proclamer"
+        case "proclamee": return "Résultats proclamés"
+        default: return "État à préciser"
+        }
+    }
+
+    public static func libellePoint(_ p: PointMobile) -> String {
+        guard let v = p.vote else { return p.intitule }
+        return "\(p.intitule) : \(v.adopte ? "adopté" : "rejeté")"
     }
 
     public static func libelleQualite(_ q: String) -> String {
@@ -105,4 +173,59 @@ public enum Instances {
         let fin = m.closLe.map { "clos le \($0)" } ?? m.auPrevu.map { "jusqu'au \($0)" } ?? "sans fin prévue"
         return "\(libelleQualite(m.qualite)) · \(libelleFondement(m.fondement)) · depuis le \(m.du), \(fin)"
     }
+}
+
+// Annuaire des élus, accords aux associations de parents et projets des élèves (CVL, CVC).
+public struct EluAnnuaireMobile: Decodable, Equatable, Sendable {
+    public let instanceLibelle: String
+    public let collegeLibelle: String?
+    public let qualite: String
+    public let nom: String
+    public let classe: String?
+}
+
+public struct AssociationMobile: Decodable, Equatable, Sendable {
+    public let nom: String
+    public let contactPublic: String?
+}
+
+public struct AnnuaireElusMobile: Decodable, Equatable, Sendable {
+    public let elus: [EluAnnuaireMobile]
+    public let associations: [AssociationMobile]
+    public init(elus: [EluAnnuaireMobile], associations: [AssociationMobile]) { self.elus = elus; self.associations = associations }
+}
+
+public struct AccordAssoMobile: Decodable, Equatable, Sendable {
+    public let associationId: String
+    public let nom: String
+    public let accorde: Bool
+}
+
+public struct MesAccordsMobile: Decodable, Equatable, Sendable {
+    public let concerne: Bool
+    public let accords: [AccordAssoMobile]
+    public init(concerne: Bool, accords: [AccordAssoMobile]) { self.concerne = concerne; self.accords = accords }
+}
+
+public struct ProjetElevesMobile: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let instanceLibelle: String
+    public let titre: String
+    public let etat: String
+    public let reponse: String?
+}
+
+public struct MesProjetsMobile: Decodable, Equatable, Sendable {
+    public let projets: [ProjetElevesMobile]
+    public init(projets: [ProjetElevesMobile]) { self.projets = projets }
+}
+
+public extension ApiClient {
+    func annuaireElus() async throws -> AnnuaireElusMobile { try await get("/elus/annuaire") }
+    func mesAccordsAssociations() async throws -> MesAccordsMobile { try await get("/elus/mes-accords") }
+    func poserAccordAssociation(_ id: String, accorde: Bool) async throws {
+        let corps = try JSONSerialization.data(withJSONObject: ["accorde": accorde])
+        _ = try await envoyer("POST", "/elus/mes-accords/\(seg(id))", corps: corps)
+    }
+    func mesProjetsEleves() async throws -> MesProjetsMobile { try await get("/mes-projets-eleves") }
 }

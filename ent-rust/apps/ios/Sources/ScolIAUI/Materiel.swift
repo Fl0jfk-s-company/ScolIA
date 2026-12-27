@@ -63,12 +63,12 @@ struct EcranMateriel: View {
         Form {
             Section {
                 Text("Scannez l'étiquette de l'objet en panne : la demande est transmise à la personne qui s'en occupe.")
-                    .font(.subheadline)
+                    .font(Academie.police(.subheadline))
             }
             if let r = recue {
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Demande enregistrée").font(.headline)
+                        Text("Demande enregistrée").font(Academie.police(.headline))
                         Text("\(Materiel.libelleNature(r.nature)) · \(Materiel.libelleEtatDemande(r.etat))")
                     }
                     .accessibilityElement(children: .combine)
@@ -91,7 +91,7 @@ struct EcranMateriel: View {
                 if let b = bien {
                     Section("L'objet") {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(b.libelle).font(.headline)
+                            Text(b.libelle).font(Academie.police(.headline))
                             Text("Étiquette \(b.etiquette) · \(Materiel.libelleCategorie(b.categorie))")
                             if let l = b.lieuLibelle { Text("Lieu : \(l)") }
                             Text("État : \(Materiel.libelleEtatBien(b.etat))\(b.prete == true ? " · actuellement prêté" : "")")
@@ -102,7 +102,7 @@ struct EcranMateriel: View {
                 Section("Le problème") {
                     if autreLieu {
                         TextField("Où ? (salle, bâtiment…)", text: $lieu)
-                        if tente, let e = erreurLieu { Text(e).font(.footnote).foregroundStyle(.red) }
+                        if tente, let e = erreurLieu { Text(e).font(Academie.police(.footnote)).foregroundStyle(.red) }
                     }
                     Picker("Nature", selection: $nature) {
                         ForEach(Materiel.natures, id: \.self) { Text(Materiel.libelleNature($0)).tag($0) }
@@ -111,7 +111,7 @@ struct EcranMateriel: View {
                         ForEach(Materiel.urgences, id: \.self) { Text(Materiel.libelleUrgence($0)).tag($0) }
                     }
                     TextField("Que se passe-t-il ?", text: $descriptionSaisie, axis: .vertical).lineLimit(3...8)
-                    if tente, let e = erreurDescription { Text(e).font(.footnote).foregroundStyle(.red) }
+                    if tente, let e = erreurDescription { Text(e).font(Academie.police(.footnote)).foregroundStyle(.red) }
                     if let e = erreur { MessageErreur(texte: e) }
                     Button("Signaler") {
                         tente = true

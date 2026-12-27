@@ -1,0 +1,3 @@
+# Clés et casiers (socle 44, lot RM5) : consultation de « mes clés, mon casier ». Gestion, remises et pertes restent sur
+# le web (D-003).
+GET /materiel/cles/moi

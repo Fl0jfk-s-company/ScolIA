@@ -78,10 +78,10 @@ struct EcranPlansPaiement: View {
                 ForEach(lus.plans) { p in
                     Section("\(FacturesFamille.euros(p.totalCentimes)) en \(p.nbEcheances) mensualités — \(p.foyer)") {
                         Text(PlansPaiement.libelleStatut(p.statut))
-                        ForEach(p.echeances, id: \.rang) { e in Text("\(dateFr(e.dateEcheance)) : \(FacturesFamille.euros(e.montantCentimes))").font(.callout) }
+                        ForEach(p.echeances, id: \.rang) { e in Text("\(dateFr(e.dateEcheance)) : \(FacturesFamille.euros(e.montantCentimes))").font(Academie.police(.callout)) }
                         if PlansPaiement.aSigner(p) {
-                            Text(p.texte).font(.callout)
-                            Text(PlansPaiement.mentionSignature).font(.footnote)
+                            Text(p.texte).font(Academie.police(.callout))
+                            Text(PlansPaiement.mentionSignature).font(Academie.police(.footnote))
                             Button("Je signe ce plan") { geste = .signer(p) }.disabled(envoi)
                             Button("Je refuse", role: .destructive) { geste = .refuser(p) }.disabled(envoi)
                         }
@@ -89,7 +89,7 @@ struct EcranPlansPaiement: View {
                 }
                 if !lus.foyers.isEmpty {
                     Section("Demander un plan") {
-                        Text(PlansPaiement.mentionDemande).font(.footnote)
+                        Text(PlansPaiement.mentionDemande).font(Academie.police(.footnote))
                         if lus.foyers.count > 1 {
                             Picker("Foyer", selection: Binding(get: { foyer ?? lus.foyers[0].foyerId }, set: { foyer = $0 })) {
                                 ForEach(lus.foyers) { Text($0.foyer).tag($0.foyerId) }

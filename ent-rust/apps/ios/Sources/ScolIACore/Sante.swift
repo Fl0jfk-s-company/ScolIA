@@ -316,7 +316,7 @@ public enum Sante {
     /// Chemins de santé : aucune lecture ne doit passer par le cache hors ligne.
     public static let prefixeChemins = "/sante/"
 
-    /// Issues que le mobile propose : la remise à la famille, à l'internat ou au transport reste sur le web (contrôle d'identité).
+    /// Issues que le mobile propose : la remise à la famille, à l'internat ou au transport passe par la fiche « famille et remise ».
     public static let issues = ["retour_classe", "secours", "parti_sans_autorisation", "non_arrive"]
 
     /// Numéros d'appel des secours que le serveur accepte.

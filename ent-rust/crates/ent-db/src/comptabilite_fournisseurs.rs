@@ -860,6 +860,35 @@ impl PgEnt {
         Ok(d)
     }
 
+    /// Fournisseurs actifs, nom et référence seulement, pour choisir un fournisseur (contrat, commande) : ouvert à qui commande ou
+    /// demande des achats, sans coordonnées, banque ni montants.
+    pub async fn cg_fournisseurs_choix_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<FournisseurChoixDto>, EntDbError> {
+        self.cg_exiger_un(
+            etab,
+            actor,
+            role,
+            &[
+                Action::AchatsCommander,
+                Action::AchatsDemander,
+                Action::FournisseursGerer,
+                Action::FournisseursIbanValider,
+                Action::ComptabiliteLire,
+                Action::ComptabiliteParametrer,
+            ],
+        )
+        .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<(Uuid, String, String)> = sqlx::query_as(
+            "SELECT id, numero, raison_sociale FROM ent_cg_fournisseur WHERE etablissement_id = $1 AND etat = 'actif' ORDER BY numero LIMIT 500",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l.into_iter().map(|(id, numero, raison_sociale)| FournisseurChoixDto { id, numero, raison_sociale }).collect())
+    }
+
     /// Fournisseurs (filtre par état et recherche sur le nom, le numéro ou le SIREN).
     pub async fn cg_fournisseurs_a(
         &self,

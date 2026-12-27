@@ -1,0 +1,10 @@
+{
+  "corps": [
+    {
+      "code": "temps_supplementaire",
+      "libelle": "Temps supplémentaire"
+    }
+  ],
+  "route": "POST /inclusion/mesures/lecture",
+  "statut": 200
+}

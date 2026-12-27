@@ -14,8 +14,8 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 
 use super::modele::{
-    avancement, corps_fiche, duree_en_clair, etat_fiche, libelle, libelle_ecart, motif_exige,
-    non_vide, options, SaisieFiche, BASES, RESPONSABLES,
+    avancement, corps_fiche, etat_fiche, libelle, libelle_ecart, motif_exige, non_vide, options,
+    phrase_changement, phrase_duree_fiche, SaisieFiche, BASES, RESPONSABLES,
 };
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -47,6 +47,43 @@ pub fn PageRegistreTraitements() -> impl IntoView {
             Some(Ok(r)) => view! { <Registre r=r ecriture=ecriture/> }.into_any(),
         }}
         <SectionSousTraitants/>
+        <Historique ecriture=ecriture/>
+    }
+}
+
+/// Qui a changé quoi dans le registre, avec l'ancien texte et le nouveau. Chargé à l'ouverture seulement.
+#[component]
+fn Historique(ecriture: Ecriture) -> impl IntoView {
+    let ouvert = RwSignal::new(false);
+    let lignes = LocalResource::new(move || {
+        let lire = ouvert.get();
+        ecriture.annonce.track();
+        async move {
+            match lire {
+                true => session::client().registre_historique().await.map(Some),
+                false => Ok(None),
+            }
+        }
+    });
+    view! {
+        <details class="rgpd-carte" on:toggle=move |_| ouvert.set(true)>
+            <summary>"Dernières modifications du registre"</summary>
+            {move || match lignes.get() {
+                None | Some(Ok(None)) => view! { <Squelette lignes=3 libelle="Chargement de l'historique…"/> }.into_any(),
+                Some(Err(e)) => view! {
+                    <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| lignes.refetch())/>
+                }.into_any(),
+                Some(Ok(Some(l))) if l.is_empty() => view! { <p class="texte-attenue">"Aucune modification pour le moment."</p> }.into_any(),
+                Some(Ok(Some(l))) => view! {
+                    <ul>
+                        {l.into_iter().map(|c| view! {
+                            <li>{format!("{}, {} : {}.", date_heure_paris(c.le),
+                                c.par.clone().unwrap_or_else(|| "compte supprimé".into()), phrase_changement(&c))}</li>
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+        </details>
     }
 }
 
@@ -56,7 +93,7 @@ fn Registre(r: RegistreDto, ecriture: Ecriture) -> impl IntoView {
     let gerer = moteur.with(|m| m.a_etablissement("conformite.gerer"));
     let valider = moteur.with(|m| m.a_etablissement("conformite.valider"));
     let a = avancement(&r);
-    let niveau = if a.a_revoir + a.proposees > 0 {
+    let niveau = if a.a_revoir + a.proposees + a.locaux_a_completer > 0 {
         Niveau::Avertissement
     } else {
         Niveau::Info
@@ -160,8 +197,7 @@ fn Fiche(f: FicheRegistreDto, ecriture: Ecriture, gerer: bool) -> impl IntoView 
                 <dd>
                     <ul>
                         {f.durees.iter().map(|d| view! {
-                            <li>{format!("{} : {}, puis {} en archive", d.libelle,
-                                duree_en_clair(d.utilite_mois), duree_en_clair(d.intermediaire_mois))}</li>
+                            <li>{phrase_duree_fiche(d)}</li>
                         }).collect_view()}
                     </ul>
                     <a href="/web/rgpd/durees">"Modifier les durées"</a>

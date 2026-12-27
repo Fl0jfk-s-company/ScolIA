@@ -19,13 +19,13 @@ struct EcranMonColloscope: View {
                 if r.colles.isEmpty {
                     Section {
                         Text("Aucune colle dans ton colloscope pour le moment.")
-                        Text("Le colloscope apparaît ici quand l'établissement l'a publié.").font(.footnote).foregroundStyle(.secondary)
+                        Text("Le colloscope apparaît ici quand l'établissement l'a publié.").font(Academie.police(.footnote)).foregroundStyle(.secondary)
                     }
                 }
                 Section {
                     let t = MonColloscope.trinome(r)
                     if !t.isEmpty { Text(t) }
-                    Text(MonColloscope.libelleCredits(r.credits)).font(.headline)
+                    Text(MonColloscope.libelleCredits(r.credits)).font(Academie.police(.headline))
                     if let p = MonColloscope.prochaine(r.colles, maintenant: Date()) {
                         Ligne(titre: "Prochaine colle", detail: "\(MonColloscope.libelleJour(MonColloscope.jourDe(p))) · \(MonColloscope.titre(p))")
                     }
@@ -48,10 +48,10 @@ private struct CarteColle: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Ligne(titre: MonColloscope.titre(colle), detail: MonColloscope.detail(colle), droite: MonColloscope.libelleEtat(colle.etat))
-            if let m = MonColloscope.motif(colle) { Text("Motif : \(m)").font(.footnote) }
+            if let m = MonColloscope.motif(colle) { Text("Motif : \(m)").font(Academie.police(.footnote)) }
             let note = MonColloscope.libelleNote(colle)
-            if !note.isEmpty { Text(note).font(.headline) }
-            if colle.etat == "faite", let a = colle.appreciation, !a.trimmingCharacters(in: .whitespaces).isEmpty { Text(a).font(.footnote) }
+            if !note.isEmpty { Text(note).font(Academie.police(.headline)) }
+            if colle.etat == "faite", let a = colle.appreciation, !a.trimmingCharacters(in: .whitespaces).isEmpty { Text(a).font(Academie.police(.footnote)) }
         }
     }
 }

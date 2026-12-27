@@ -563,3 +563,25 @@ textarea.ui-champ__controle { min-height: 96px; resize: vertical; padding: var(-
   .ui-tableau--cartes td { padding-inline: 0; border: 0; }
   .ui-tableau--cartes td[data-label]::before { content: attr(data-label); display: block; font-size: 0.8em; opacity: 0.7; }
 }
+
+/* Attente longue : squelette puis, après 2 s, la grue (planche « Chargements »). */
+.ui-attente { display: grid; width: 100%; }
+.ui-attente__court, .ui-attente__long { grid-area: 1 / 1; }
+.ui-attente__court { animation: ui-s-efface 0s linear 2s forwards; }
+.ui-attente__long { margin: 0; display: grid; justify-items: center; gap: var(--esp-2); text-align: center; visibility: hidden; animation: ui-apparait 0s linear 2s forwards; }
+.ui-attente__libelle { font-weight: var(--graisse-forte); margin: 0; }
+.ui-attente__long blockquote { margin: 0; max-width: 46ch; font-family: var(--font-lecture); font-style: italic; }
+.ui-attente__long figcaption { font-size: var(--taille-xs); color: var(--c-attenue); }
+@keyframes ui-apparait { to { visibility: visible; } }
+@keyframes ui-s-efface { to { visibility: hidden; } }
+.ui-grue { width: min(220px, 60vw); height: auto; }
+.ui-grue__bloc { animation: ui-grue-bloc 4.2s cubic-bezier(.45,0,.25,1) infinite; }
+.ui-grue__corde { transform-box: fill-box; transform-origin: top; animation: ui-grue-corde 4.2s cubic-bezier(.45,0,.25,1) infinite; }
+.ui-grue__poulie, .ui-grue__roue { transform-box: fill-box; transform-origin: center; }
+.ui-grue__poulie { animation: ui-grue-poulie 4.2s cubic-bezier(.45,0,.25,1) infinite; }
+.ui-grue__roue { animation: ui-grue-roue 4.2s cubic-bezier(.45,0,.25,1) infinite; }
+@keyframes ui-grue-bloc { 0% { transform: translateY(0); opacity: 0; } 6% { opacity: 1; } 62%, 84% { transform: translateY(-86px); opacity: 1; } 96%, 100% { transform: translateY(-86px); opacity: 0; } }
+@keyframes ui-grue-corde { 0% { transform: scaleY(1); } 62%, 100% { transform: scaleY(.232); } }
+@keyframes ui-grue-poulie { 62%, 100% { transform: rotate(-500deg); } }
+@keyframes ui-grue-roue { 62%, 100% { transform: rotate(-220deg); } }
+@media (prefers-reduced-motion: reduce) { .ui-grue__bloc, .ui-grue__corde, .ui-grue__poulie, .ui-grue__roue { animation: none; } }

@@ -44,6 +44,8 @@ import fr.scolia.mobile.core.ComptoirCdi
 import fr.scolia.mobile.core.EmprunteurCdi
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.ExemplaireCdi
+import fr.scolia.mobile.core.NoticeCdi
+import fr.scolia.mobile.core.chercherNoticesCdi
 import fr.scolia.mobile.core.OuvrirPretCdiBody
 import fr.scolia.mobile.core.PretComptoirCdi
 import fr.scolia.mobile.core.emprunteurCdi
@@ -74,6 +76,7 @@ fun EcranCdiComptoir(modele: AppModele) {
     var info by remember { mutableStateOf<String?>(null) }
     var erreur by remember { mutableStateOf<String?>(null) }
     var exemplaire by remember { mutableStateOf<ExemplaireCdi?>(null) }
+    var notices by remember { mutableStateOf<List<NoticeCdi>>(emptyList()) }
     var occupe by remember { mutableStateOf(false) }
     var derogation by remember { mutableStateOf<OuvrirPretCdiBody?>(null) }
     var raison by remember { mutableStateOf("") }
@@ -83,6 +86,7 @@ fun EcranCdiComptoir(modele: AppModele) {
         occupe = true
         info = null
         erreur = null
+        notices = emptyList()
         portee.launch {
             try {
                 travail()
@@ -156,9 +160,24 @@ fun EcranCdiComptoir(modele: AppModele) {
         jeton?.let { rafraichir(it) }
     }
 
-    fun verifier(code: String) = agir { exemplaire = modele.client!!.exemplaireParCodeCdi(code) }
+    fun verifier(code: String) = agir {
+        exemplaire = null
+        exemplaire = modele.client!!.exemplaireParCodeCdi(code)
+    }
+
+    fun chercherIsbn(isbn: String) = agir {
+        exemplaire = null
+        notices = modele.client!!.chercherNoticesCdi(isbn)
+        if (notices.isEmpty()) info = "Aucune notice pour l'ISBN $isbn."
+    }
 
     fun traiter(lu: String) {
+        // En vérification, un EAN de livre (ISBN) cherche la notice plutôt qu'un exemplaire.
+        val isbn = if (mode == "verifier") ComptoirCdi.isbn13(lu) else null
+        if (isbn != null) {
+            chercherIsbn(isbn)
+            return
+        }
         when (val c = ComptoirCdi.classer(lu)) {
             null -> erreur = "Code illisible : recommencez ou saisissez-le à la main."
             is CodeCdi.Carte -> identifier(c.jeton)
@@ -182,7 +201,7 @@ fun EcranCdiComptoir(modele: AppModele) {
         Text(
             when (mode) {
                 "retour" -> "Scannez chaque exemplaire rendu : le retour est enregistré aussitôt."
-                "verifier" -> "Scannez un exemplaire pour lire son état."
+                "verifier" -> "Scannez un exemplaire pour lire son état, ou l'ISBN d'un livre pour trouver sa notice."
                 else -> "Scannez la carte de l'emprunteur, puis les exemplaires à lui prêter."
             },
             style = MaterialTheme.typography.bodyMedium,
@@ -250,6 +269,11 @@ fun EcranCdiComptoir(modele: AppModele) {
         exemplaire?.let { x ->
             HorizontalDivider()
             Ligne(ComptoirCdi.libelleExemplaire(x), listOfNotNull(x.codeBarres.ifBlank { null }, x.cote, x.localisation.ifBlank { null }).joinToString(" · "), ComptoirCdi.libelleStatut(x.statut))
+        }
+        notices.forEach { n ->
+            HorizontalDivider()
+            Ligne(n.titre, n.auteurs.joinToString(", ") { a -> listOfNotNull(a.prenom, a.nom).joinToString(" ") }.ifBlank { null }, "${n.disponibles}/${n.exemplaires}")
+            Text(if (n.exemplaires == 0L) "Aucun exemplaire" else "${n.disponibles} disponible(s) sur ${n.exemplaires}", style = MaterialTheme.typography.bodySmall)
         }
         Text("Le catalogage, les cartes et les séries de classe se font sur le web.", style = MaterialTheme.typography.bodySmall)
     }

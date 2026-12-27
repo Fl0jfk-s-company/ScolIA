@@ -50,7 +50,7 @@ private struct ListeConseils: View {
                     }
                 }
             }
-            Text("La planification des conseils et l'arrêt des périodes se font sur le web.").font(.footnote)
+            Text("La planification des conseils et l'arrêt des périodes se font sur le web.").font(Academie.police(.footnote))
         }
         .navigationTitle("Conseils de classe")
     }
@@ -76,7 +76,7 @@ private struct PreparationVue: View {
                     Text(ConseilClasse.progression(p)).accessibilityIdentifier("conseil-progression")
                     ForEach(ConseilClasse.alertes(p), id: \.self) { Text($0).foregroundStyle(.red) }
                     if !p.peutDecider {
-                        Text("Lecture seule : seuls la direction et le professeur principal enregistrent les décisions.").font(.footnote)
+                        Text("Lecture seule : seuls la direction et le professeur principal enregistrent les décisions.").font(Academie.police(.footnote))
                     }
                 }
                 ForEach(p.eleves) { e in
@@ -103,17 +103,17 @@ private struct EleveVue: View {
     var body: some View {
         Section {
             VStack(alignment: .leading, spacing: 4) {
-                Text(ConseilClasse.nomEleve(e)).font(.headline)
+                Text(ConseilClasse.nomEleve(e)).font(Academie.police(.headline))
                 Text(ConseilClasse.libelleMoyenne(e.moyenneGenerale))
-                if let v = ConseilClasse.libelleVieScolaire(e) { Text(v).font(.subheadline) }
+                if let v = ConseilClasse.libelleVieScolaire(e) { Text(v).font(Academie.police(.subheadline)) }
                 if !e.appreciationsManquantes.isEmpty {
                     Text("Appréciation manquante : \(e.appreciationsManquantes.joined(separator: ", "))").foregroundStyle(.red)
                 }
-                if let g = e.appreciationGenerale, !g.isEmpty { Text("Appréciation générale : \(g)").font(.subheadline) }
+                if let g = e.appreciationGenerale, !g.isEmpty { Text("Appréciation générale : \(g)").font(Academie.police(.subheadline)) }
                 if let d = ConseilClasse.libelleDecisionPrise(e.decision) {
                     Text("Décision : \(d)").accessibilityIdentifier("conseil-decision-\(e.eleveId)")
                 }
-                if let a = e.decision?.appreciation, !a.isEmpty { Text("Conseil : \(a)").font(.subheadline) }
+                if let a = e.decision?.appreciation, !a.isEmpty { Text("Conseil : \(a)").font(Academie.police(.subheadline)) }
             }
             .sheet(isPresented: $decider) {
                 DecisionVue(modele: modele, conseil: conseil, e: e) { ok in decider = false; if ok { termine(nil) } }
@@ -122,7 +122,7 @@ private struct EleveVue: View {
                 AvisVue(modele: modele, conseil: conseil, v: v) { ok in voeu = nil; if ok { termine(nil) } }
             }
             ForEach(e.voeux) { v in
-                Text("Vœu \(v.rang) : \(v.filiereLibelle) · avis \(ConseilClasse.libelleAvis(v.avis) ?? "non donné")").font(.subheadline)
+                Text("Vœu \(v.rang) : \(v.filiereLibelle) · avis \(ConseilClasse.libelleAvis(v.avis) ?? "non donné")").font(Academie.police(.subheadline))
                 if ConseilClasse.peutDonnerAvis(conseil, peutDecider: peutDecider) {
                     Button("Donner l'avis du conseil") { voeu = v }
                         .frame(minHeight: 44)
@@ -171,7 +171,7 @@ private struct DecisionVue: View {
                     TextField("Appréciation", text: $appreciation, axis: .vertical)
                         .lineLimit(3...8)
                         .accessibilityIdentifier("conseil-appreciation")
-                    Text("\(appreciation.count) / \(ConseilClasse.appreciationMax)").font(.footnote)
+                    Text("\(appreciation.count) / \(ConseilClasse.appreciationMax)").font(Academie.police(.footnote))
                 }
                 Section("Mention") {
                     Picker("Mention", selection: $mention) {
@@ -189,7 +189,7 @@ private struct DecisionVue: View {
                     TextField("Avis d'orientation", text: $avisOrientation, axis: .vertical)
                         .accessibilityIdentifier("conseil-orientation")
                 }
-                Section { Text("Rien n'est coché d'avance : chaque choix est celui du conseil.").font(.footnote) }
+                Section { Text("Rien n'est coché d'avance : chaque choix est celui du conseil.").font(Academie.police(.footnote)) }
             }
             .navigationTitle("Décision : \(ConseilClasse.nomEleve(e))")
             .toolbar {

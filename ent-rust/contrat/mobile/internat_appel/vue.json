@@ -1,0 +1,43 @@
+{
+  "corps": {
+    "appel": {
+      "complement": 0,
+      "etat": "ouvert",
+      "id": "a1",
+      "liste_figee_le": "2026-09-14T18:00:00Z",
+      "nb_attendus": 2,
+      "nuit": "2026-09-14",
+      "perimetre": "internat",
+      "type_appel": "soir"
+    },
+    "lignes": [
+      {
+        "chambre_code": "A12",
+        "conflit": false,
+        "eleve_id": "e1",
+        "lit_numero": 1,
+        "marque": null,
+        "nom": "Martin",
+        "prenom": "Léa",
+        "protege": false,
+        "renvoi_infirmerie": false,
+        "statut": "attendu"
+      },
+      {
+        "chambre_code": null,
+        "conflit": false,
+        "eleve_id": "e2",
+        "lit_numero": null,
+        "marque": "present",
+        "nom": null,
+        "prenom": null,
+        "protege": true,
+        "renvoi_infirmerie": false,
+        "statut": "attendu"
+      }
+    ],
+    "nb_pointes": 1
+  },
+  "route": "GET /internat/appels/{id}",
+  "statut": 200
+}

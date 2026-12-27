@@ -83,6 +83,23 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
             }
         });
     }
+    // Premier degré : prévient des appels non clôturés à l'heure limite (une fois par personne et demi-journée).
+    if distributeur_actif() {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Err(e) = ent
+                    .tache_de_fond("ecole.appels_retard", &instance_id(), || async {
+                        ent.ecole_alerter_appels_en_retard(chrono::Utc::now()).await.map(|n| n as i64)
+                    })
+                    .await
+                {
+                    tracing::warn!("alerte des appels en retard : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(600)).await;
+            }
+        });
+    }
     // Rendez-vous d'inscription et portes ouvertes : reconfirmation avant le jour (une fois par rendez-vous) et purge.
     if distributeur_actif() {
         let ent = state.ent.clone();
@@ -894,6 +911,18 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
             }
         });
     }
+    // Socle 17, AN6 : résumé hebdomadaire des publications non lues (jour et heure réglés par l'établissement).
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("publications.resume", &instance_id(), || ent.pub_resume_tache()).await.transpose() {
+                    tracing::warn!("résumé hebdomadaire des publications : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(900)).await;
+            }
+        });
+    }
     // Socle 27 : alertes à 10 puis 3 jours de l'échéance d'une demande de droits. Idempotent.
     {
         let ent = state.ent.clone();
@@ -901,6 +930,43 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
             loop {
                 if let Some(Err(e)) = ent.tache_de_fond_valeur("droits.echeances", &instance_id(), || ent.droits_echeances_tache()).await.transpose() {
                     tracing::warn!("alertes d'échéance des demandes de droits : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
+
+    // Socle 44 (astreinte) : alertes de sécurité oubliées et sans accusé (relais).
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("materiel.veille", &instance_id(), || ent.materiel_veille_tache()).await.transpose() {
+                    tracing::warn!("veille du matériel : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            }
+        });
+    }
+    // Socle 44 (RM7) : échéances de sécurité des locaux. Idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("securite_locaux.echeances", &instance_id(), || ent.securite_rappels_tache()).await.transpose() {
+                    tracing::warn!("rappels de sécurité des locaux : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
+    // Socle 44 (RM5) : copies prêtes non retirées, fichiers orphelins et fichiers à imprimer échus.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("copies.repro", &instance_id(), || ent.copies_repro_tache()).await.transpose() {
+                    tracing::warn!("passage de la reprographie : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
@@ -1085,6 +1151,19 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
         );
         None
     };
+    // Socle 7 (D7) : envois de documents par lot, dont les envois programmés. `ENT_TACHES_LOTS=0` désactive la tâche.
+    let lots_documents = (std::env::var("ENT_TACHES_LOTS").unwrap_or_default() != "0").then(|| {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                let moteur = crate::moteur_documents::MoteurDocuments::depuis_env();
+                if let Err(e) = ent.traiter_envois_documents_tache(&moteur.moteur()).await {
+                    tracing::warn!("envois de documents par lot : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            }
+        })
+    });
     let purge_pieces = taches_pieces_actives.then(|| {
         let ent = state.ent.clone();
         let retention = ent_db::documents_pieces_taches::retention_infectees_depuis_env();
@@ -1219,6 +1298,9 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
 
     let resultat = travail.await;
     purge_periodique.abort();
+    if let Some(t) = lots_documents {
+        t.abort();
+    }
     if let Some(t) = expediteur_inscriptions {
         t.abort();
     }
