@@ -151,6 +151,9 @@ pub struct PunitionFamille {
     /// La famille peut encore contester (DIS-292).
     pub contestable: bool,
     pub contestation_en_cours: bool,
+    /// Issue et réponse motivée de la dernière contestation formée par ce parent, une fois qu'il y a été répondu.
+    pub contestation_issue: Option<String>,
+    pub contestation_reponse: Option<String>,
 }
 
 /// Saisie d'une punition pour un ou plusieurs élèves (DIS-140, DIS-141) : une punition **par élève**, chacune avec son
@@ -365,6 +368,8 @@ pub struct Contestation {
     pub punition_id: Uuid,
     pub numero: String,
     pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    pub classe: Option<String>,
     pub texte: String,
     pub recue_le: DateTime<Utc>,
     pub echeance: NaiveDate,
@@ -2898,11 +2903,29 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let repondues: Vec<(Uuid, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT DISTINCT ON (c.punition_id) c.punition_id, c.issue, c.reponse
+               FROM ent_dis_punition_contestation c
+               JOIN ent_dis_punition p ON p.etablissement_id = c.etablissement_id AND p.id = c.punition_id
+              WHERE c.etablissement_id = $1 AND p.eleve_id = $2 AND c.formee_par = $3 AND c.repondu_le IS NOT NULL
+              ORDER BY c.punition_id, c.repondu_le DESC",
+        )
+        .bind(etab)
+        .bind(eleve_id)
+        .bind(acteur)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         let maintenant = Utc::now();
         Ok(rows
             .into_iter()
             .map(|p| {
+                let (contestation_issue, contestation_reponse) = repondues
+                    .iter()
+                    .find(|r| r.0 == p.id)
+                    .map(|r| (r.1.clone(), r.2.clone()))
+                    .unwrap_or_default();
                 let etat = EtatPunition::parse(&p.etat).unwrap_or(EtatPunition::Donnee);
                 let en_cours = ouvertes.contains(&p.id);
                 PunitionFamille {
@@ -2924,6 +2947,8 @@ impl PgEnt {
                         && maintenant - p.donnee_le
                             <= Duration::days(regles_d2::CONTESTATION_RECEVABLE_JOURS),
                     contestation_en_cours: en_cours,
+                    contestation_issue,
+                    contestation_reponse,
                 }
             })
             .collect())
@@ -3022,10 +3047,11 @@ impl PgEnt {
         id: Uuid,
     ) -> Result<Contestation, EntDbError> {
         sqlx::query_as(
-            "SELECT c.id, c.punition_id, p.numero, p.eleve_id, c.texte, c.recue_le, c.echeance, c.issue, c.reponse,
-                    c.repondu_le
+            "SELECT c.id, c.punition_id, p.numero, p.eleve_id, (e.nom || ' ' || e.prenom) AS eleve_nom, e.classe, c.texte,
+                    c.recue_le, c.echeance, c.issue, c.reponse, c.repondu_le
                FROM ent_dis_punition_contestation c
                JOIN ent_dis_punition p ON p.etablissement_id = c.etablissement_id AND p.id = c.punition_id
+               JOIN ent_eleve e ON e.etablissement_id = p.etablissement_id AND e.id = p.eleve_id
               WHERE c.etablissement_id = $1 AND c.id = $2",
         )
         .bind(etab)
@@ -3048,10 +3074,11 @@ impl PgEnt {
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let v = sqlx::query_as(
-            "SELECT c.id, c.punition_id, p.numero, p.eleve_id, c.texte, c.recue_le, c.echeance, c.issue, c.reponse,
-                    c.repondu_le
+            "SELECT c.id, c.punition_id, p.numero, p.eleve_id, (e.nom || ' ' || e.prenom) AS eleve_nom, e.classe, c.texte,
+                    c.recue_le, c.echeance, c.issue, c.reponse, c.repondu_le
                FROM ent_dis_punition_contestation c
                JOIN ent_dis_punition p ON p.etablissement_id = c.etablissement_id AND p.id = c.punition_id
+               JOIN ent_eleve e ON e.etablissement_id = p.etablissement_id AND e.id = p.eleve_id
               WHERE c.etablissement_id = $1 AND c.repondu_le IS NULL
               ORDER BY c.echeance, c.recue_le",
         )
@@ -3101,9 +3128,9 @@ impl PgEnt {
                 .await?;
             }
         }
-        sqlx::query(
+        let r = sqlx::query(
             "UPDATE ent_dis_punition_contestation SET issue = $3, reponse = $4, repondu_par = $5, repondu_le = now()
-              WHERE etablissement_id = $1 AND id = $2",
+              WHERE etablissement_id = $1 AND id = $2 AND repondu_le IS NULL",
         )
         .bind(etab)
         .bind(contestation_id)
@@ -3113,6 +3140,10 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        // Deux réponses en même temps : la seconde est refusée, avec ce qu'elle avait changé à la punition.
+        if r.rows_affected() == 0 {
+            return Err(refus(Refus::TransitionInterdite));
+        }
         journaliser(
             &mut tx,
             etab,

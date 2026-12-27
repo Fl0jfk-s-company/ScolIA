@@ -489,6 +489,7 @@ pub use bourses::{
     LigneBaremeBourse, MembreCommission, PilotageBourses, PrimeBourse, PrimeFamille,
     QuotientBourse, RecoursBourse, ReglageMontantsBourse,
 };
+pub use discipline_d2::quotidien as discipline_quotidien;
 pub use ent_types::acces_traces as acces_traces_types;
 pub use ent_types::accueil_public as types_accueil_public;
 pub use ent_types::appel::{AppelDto as AppelApi, AppelLigneDto as LigneAppelApi};
