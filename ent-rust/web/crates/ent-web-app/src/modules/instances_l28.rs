@@ -874,7 +874,6 @@ fn SeanceVueEcran(d: SeanceDetail, ecr: Ecriture) -> impl IntoView {
                             {preparable.then(|| view! { <Action ecr=ecr chemin=format!("/seances/points/{pid}/retrait") libelle="Retirer le point" reussite="Point retiré."/> })}
                             {votable.then(|| view! {
                                 <crate::modules::representants::VoteTablette seance=seance_id point=pid ecr=ecr/>
-                                <FormVote point=pid ecr=ecr/>
                             })}
                         </li>
                     }
@@ -960,7 +959,7 @@ fn FormPoint(seance: Uuid, ecr: Ecriture) -> impl IntoView {
 }
 
 #[component]
-fn FormVote(point: Uuid, ecr: Ecriture) -> impl IntoView {
+pub(crate) fn FormVote(point: Uuid, ecr: Ecriture) -> impl IntoView {
     let (pour, contre, abst, refus) = (
         RwSignal::new(String::new()),
         RwSignal::new("0".to_string()),

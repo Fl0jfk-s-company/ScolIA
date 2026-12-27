@@ -238,6 +238,30 @@ impl PgEnt {
 
     /// Clôture : les totaux passent par le vote de séance ordinaire. Si celui-ci refuse (quorum perdu), le scrutin
     /// reste ouvert.
+    /// Abandonne un vote ouvert (quorum perdu, erreur) : ses bulletins ne comptent pas et le point redevient à voter.
+    pub(crate) async fn vote_seance_annuler_avec(&self, etab: Uuid, acteur: Uuid, role: &str, scrutin: Uuid, essai: bool) -> Result<(), EntDbError> {
+        exiger_actif(essai)?;
+        if !self.a_action_etablissement(etab, acteur, role, Action::InstancesGerer).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query("UPDATE ent_seance_scrutin SET etat = 'annule' WHERE etablissement_id = $1 AND id = $2 AND etat = 'ouvert'")
+            .bind(etab)
+            .bind(scrutin)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?
+            .rows_affected();
+        if n == 0 {
+            return Err(refus(RefusMetier::Conflit, "ce vote n'est pas ouvert"));
+        }
+        tx.commit().await.map_err(db)
+    }
+
+    pub async fn vote_seance_annuler(&self, etab: Uuid, acteur: Uuid, role: &str, scrutin: Uuid) -> Result<(), EntDbError> {
+        self.vote_seance_annuler_avec(etab, acteur, role, scrutin, false).await
+    }
+
     pub(crate) async fn vote_seance_clore_avec(&self, etab: Uuid, acteur: Uuid, role: &str, scrutin: Uuid, preponderante_pour: bool, essai: bool) -> Result<Option<DeliberationVue>, EntDbError> {
         exiger_actif(essai)?;
         if !self.a_action_etablissement(etab, acteur, role, Action::InstancesGerer).await? {

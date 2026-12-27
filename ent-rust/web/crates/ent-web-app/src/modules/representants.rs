@@ -9,6 +9,7 @@ use leptos_meta::Title;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use crate::modules::instances_l28::FormVote;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -326,7 +327,7 @@ fn Bulletin(s: ScrutinSeance, ecr: Ecriture) -> impl IntoView {
     view! {
         <li class="pile carte">
             <p><strong>{s.intitule}</strong>{format!(" · {}", s.instance_libelle)}</p>
-            <p>{format!("{} vote · {} voix sur {} exprimées", if s.secret { "Vote secret :" } else { "Vote à main levée :" }, s.votants, s.attendus)}</p>
+            <p>{format!("{} : {} voix sur {} exprimées", if s.secret { "Vote secret" } else { "Vote public" }, s.votants, s.attendus)}</p>
             {(restantes > 0).then(|| view! {
                 <p>{format!("Il vous reste {restantes} voix à exprimer.")}</p>
                 <div class="fgc-actions">{CHOIX.iter().map(|(code, libelle)| view! {
@@ -360,15 +361,18 @@ pub fn MesVotesSeance() -> impl IntoView {
     }
 }
 
-/// Côté président de séance : ouvrir, suivre et clore le vote sur tablette. Absent quand le vote est éteint.
+/// Côté président de séance : ouvrir, suivre, clore ou annuler le vote sur tablette. La saisie à la main du résultat est
+/// proposée tant qu'aucun vote sur tablette n'est ouvert pour ce point. Seule elle apparaît quand le vote est éteint.
 #[component]
 pub fn VoteTablette(seance: Uuid, point: Uuid, ecr: Ecriture) -> impl IntoView {
     let etat =
         LocalResource::new(
             move || async move { session::client().vote_seance_suivi(seance).await },
         );
+    let saisie = move || view! { <FormVote point=point ecr=ecr/> };
     view! {
         {move || match etat.get() {
+            None => ().into_any(),
             Some(Ok(e)) if e.actif => match e.scrutins.into_iter().find(|s| s.point_id == point) {
                 None => view! {
                     <div class="fgc-actions">
@@ -381,6 +385,7 @@ pub fn VoteTablette(seance: Uuid, point: Uuid, ecr: Ecriture) -> impl IntoView {
                             "Faire voter à bulletin secret"
                         </Bouton>
                     </div>
+                    {saisie()}
                 }.into_any(),
                 Some(s) => {
                     let id = s.id;
@@ -390,11 +395,12 @@ pub fn VoteTablette(seance: Uuid, point: Uuid, ecr: Ecriture) -> impl IntoView {
                             <Bouton variante=Variante::Secondaire on:click=move |_| etat.refetch()>"Actualiser"</Bouton>
                             <Bouton en_cours=ecr.en_cours on:click=move |_| poster(ecr, format!("/vote-seance/scrutins/{id}/cloture"), json!({}), "Vote clos et enregistré.")>"Clore le vote"</Bouton>
                             <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on:click=move |_| poster(ecr, format!("/vote-seance/scrutins/{id}/cloture"), json!({ "preponderante_pour": true }), "Vote clos, égalité tranchée par le président.")>"Clore avec la voix du président"</Bouton>
+                            <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on:click=move |_| poster(ecr, format!("/vote-seance/scrutins/{id}/annulation"), json!({}), "Vote annulé.")>"Annuler le vote"</Bouton>
                         </div>
                     }.into_any()
                 }
             },
-            _ => ().into_any(),
+            _ => saisie().into_any(),
         }}
     }
 }

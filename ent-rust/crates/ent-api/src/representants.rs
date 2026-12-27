@@ -42,6 +42,7 @@ pub fn routes() -> Router<AppState> {
         .route("/vote-seance/points/{id}/ouverture", post(ouvrir))
         .route("/vote-seance/scrutins/{id}/voix", post(voter))
         .route("/vote-seance/scrutins/{id}/cloture", post(clore))
+        .route("/vote-seance/scrutins/{id}/annulation", post(annuler))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -257,6 +258,18 @@ async fn clore(
                 id,
                 c.preponderante_pour,
             )
+            .await,
+    )
+}
+
+async fn annuler(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    fait(
+        st.ent
+            .vote_seance_annuler(s.etablissement_id, s.user_id, &s.role, id)
             .await,
     )
 }

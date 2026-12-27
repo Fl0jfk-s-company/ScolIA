@@ -324,6 +324,11 @@ async fn election_des_parents_puis_seance_et_deliberation() {
     assert!(ent.vote_seance_ouvrir(etab, dir, "direction", pid, true).await.is_err(), "éteint par défaut");
     assert!(!ent.mes_votes_seance(etab, lea).await.unwrap().actif);
     let sc = ent.vote_seance_ouvrir_avec(etab, dir, "direction", pid, true, true).await.unwrap();
+    let main = crate::seances_instances::Voter { secret: false, pour: 1, contre: 0, abstentions: 0, refus: 0, preponderante_pour: false, texte: None, nominative: false, portee: None };
+    assert!(ent.seance_voter_for_actor(etab, dir, "direction", pid, main).await.is_err(), "pas de saisie à la main pendant le vote sur tablette");
+    ent.vote_seance_annuler_avec(etab, dir, "direction", sc, true).await.unwrap();
+    assert!(ent.vote_seance_annuler_avec(etab, dir, "direction", sc, true).await.is_err());
+    let sc = ent.vote_seance_ouvrir_avec(etab, dir, "direction", pid, true, true).await.unwrap();
     assert!(ent.vote_seance_ouvrir_avec(etab, dir, "direction", pid, true, true).await.is_err(), "un seul scrutin par point");
     let mes = ent.mes_votes_seance_avec(etab, lea, true).await.unwrap();
     assert_eq!(mes.scrutins.iter().find(|x| x.id == sc).unwrap().mes_voix, 1);

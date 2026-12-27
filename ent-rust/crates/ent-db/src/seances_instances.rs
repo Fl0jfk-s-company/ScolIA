@@ -566,6 +566,15 @@ impl PgEnt {
             return Err(refus(RefusMetier::Conflit, "ce point n'est pas soumis au vote"));
         }
         let s = exiger_etat(&mut tx, etab, p.get("seance_id"), &["ouverte"], "on ne vote qu'en séance ouverte").await?;
+        let (tablette,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ent_seance_scrutin WHERE etablissement_id = $1 AND point_id = $2 AND etat = 'ouvert')")
+            .bind(etab)
+            .bind(point_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if tablette {
+            return Err(refus(RefusMetier::Conflit, "un vote sur tablette est ouvert pour ce point : closez-le ou annulez-le"));
+        }
         let (presents, representes) = comptes(&mut tx, etab, &s, Some(point_id)).await?;
         if let Some(q) = s.quorum {
             if presents + representes < q {
