@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS public.ent_internat_registre_ligne (
     responsables TEXT NOT NULL DEFAULT '',
     entree DATE NOT NULL,
     sortie DATE,
+    cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_internat_registre_ligne_etab_id_uq UNIQUE (etablissement_id, id),
     CONSTRAINT ent_internat_registre_ligne_registre_cfk FOREIGN KEY (etablissement_id, registre_id)
         REFERENCES public.ent_internat_registre (etablissement_id, id),

@@ -499,7 +499,9 @@ async fn paniers_commandes_gaspillage_et_hygiene() {
     let compta = cast.compta.user_id;
     ent.repas_rapprocher_for_actor(etab, COMPTA, compta, j, 12).await.unwrap();
     let r = ent.repas_rapprochement_for_actor(etab, COMPTA, compta, j).await.unwrap();
-    assert_eq!((r.repas_comptes, r.repas_factures, r.ecart), (10, Some(12), Some(2)));
+    // L'établissement est partagé avec les autres essais, qui comptent aussi des repas ce mois-ci.
+    assert!(r.repas_comptes >= 10);
+    assert_eq!((r.repas_factures, r.ecart), (Some(12), Some(12 - r.repas_comptes)));
     assert!(interdit(ent.repas_rapprochement_for_actor(etab, CPE, cpe, j).await));
     assert!(interdit(ent.repas_droits_constates_for_actor(etab, SECR, cast.administratif.user_id, j, j).await));
     ent.repas_droits_constates_for_actor(etab, COMPTA, compta, j, j).await.unwrap();
