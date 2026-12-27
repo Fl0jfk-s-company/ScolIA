@@ -1,0 +1,215 @@
+//! « Repas à la cantine » (`/web/repas/famille`), socle 40, lot R4 : la famille (ou l'élève) voit semaine par semaine
+//! les repas comptés, réserve, annule une réservation ou prévient qu'un repas ne sera pas pris. Le serveur juge les
+//! droits et les heures limites ; l'écran n'affiche que les boutons qu'il autorise.
+
+use chrono::{Duration, NaiveDate, NaiveDateTime, Timelike};
+use ent_web_api::repas_famille::JourRepasDto;
+use ent_web_ui::{Badge, Bouton, EnTetePage, EtatVide, Squelette, TonEtat, Variante};
+use leptos::prelude::*;
+use leptos_meta::Title;
+use uuid::Uuid;
+
+use super::menus::{lundi_de, ChoixSemaine};
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::session;
+use crate::noyau::temps::{aujourdhui, date_longue};
+
+/// Semaines suivantes proposées par « réserver aussi les semaines suivantes ».
+const SEMAINES_REPETEES: i64 = 4;
+
+/// « jusqu'au jeudi 3 septembre à 18 h 00 ».
+fn libelle_limite(l: NaiveDateTime) -> String {
+    format!(
+        "Possible jusqu'au {} à {} h {:02}",
+        date_longue(l.date()).to_lowercase(),
+        l.hour(),
+        l.minute()
+    )
+}
+
+/// Les mêmes jours de la semaine, sur les semaines suivantes (le jour choisi compris).
+fn jours_repetes(jour: NaiveDate) -> Vec<NaiveDate> {
+    (0..=SEMAINES_REPETEES)
+        .map(|n| jour + Duration::weeks(n))
+        .collect()
+}
+
+fn etiquette(j: &JourRepasDto) -> (&'static str, TonEtat) {
+    match (j.statut.as_str(), j.reservation_id.is_some()) {
+        ("du", true) => ("Réservé", TonEtat::Ok),
+        ("du", false) => ("Compté", TonEtat::Ok),
+        ("non_du", _) => ("Non compté", TonEtat::Avertissement),
+        ("hors_droit", _) => ("Pas de repas", TonEtat::Avertissement),
+        _ => ("Non réservé", TonEtat::Neutre),
+    }
+}
+
+#[component]
+pub fn PageRepasFamille() -> impl IntoView {
+    let ctx = session::use_session();
+    // Le jour est posé après l'hydratation : aucune date dans le HTML rendu côté serveur.
+    let lundi = RwSignal::new(None::<NaiveDate>);
+    Effect::new(move |_| lundi.set(Some(lundi_de(aujourdhui()))));
+    view! {
+        <Title text="Repas à la cantine"/>
+        <EnTetePage
+            surtitre="Cantine".to_string()
+            titre="Repas à la cantine".to_string()
+            sous_titre="Ce qui est compté chaque jour, les réservations et les absences au self à signaler.".to_string()
+        />
+        <ChoixSemaine lundi=lundi/>
+        {move || match ctx.securite.get() {
+            None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
+            Some(m) if m.role == "parent" => view! { <Enfants lundi=lundi/> }.into_any(),
+            Some(m) => match m.eleve_id {
+                Some(id) => view! { <Calendrier eleve=id lundi=lundi/> <crate::modules::restauration_gestion::PreferencesEtRemises eleve=id/> }.into_any(),
+                None => view! { <EtatVide titre="Rien à afficher" message="Aucun dossier d'élève n'est rattaché à ce compte."/> }.into_any(),
+            },
+        }}
+    }
+}
+
+#[component]
+fn Enfants(lundi: RwSignal<Option<NaiveDate>>) -> impl IntoView {
+    let enfants = LocalResource::new(|| async { session::client().enfants_famille().await });
+    view! {
+        {move || match enfants.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement de vos enfants…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| enfants.refetch())/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun enfant rattaché" message="Aucun élève n'est rattaché à votre compte."/> }.into_any(),
+            Some(Ok(l)) => l.into_iter().map(|e| view! {
+                <section class="fgc-section">
+                    <h2 class="vs-section-titre">{format!("{} {}", e.prenom, e.nom)}</h2>
+                    <Calendrier eleve=e.id lundi=lundi/>
+                    <crate::modules::restauration_gestion::PreferencesEtRemises eleve=e.id/>
+                </section>
+            }).collect_view().into_any(),
+        }}
+    }
+}
+
+#[component]
+fn Calendrier(eleve: Uuid, lundi: RwSignal<Option<NaiveDate>>) -> impl IntoView {
+    let jours = LocalResource::new(move || {
+        let l = lundi.get();
+        async move {
+            match l {
+                Some(l) => session::client()
+                    .repas_calendrier(eleve, l, l + Duration::days(6))
+                    .await
+                    .map(Some),
+                None => Ok(None),
+            }
+        }
+    });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| jours.refetch()));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || match jours.get() {
+            None | Some(Ok(None)) => view! { <Squelette lignes=4 libelle="Chargement des repas…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| jours.refetch())/> }.into_any(),
+            Some(Ok(Some(l))) if l.is_empty() => view! {
+                <EtatVide titre="Aucun repas cette semaine" message="Ni repas compté ni réservation possible sur ces dates."/>
+            }.into_any(),
+            Some(Ok(Some(l))) => view! {
+                <ul class="ui-liste">
+                    {l.into_iter().map(|j| view! { <Ligne eleve=eleve j=j ecriture=ecriture/> }).collect_view()}
+                </ul>
+            }.into_any(),
+        }}
+    }
+}
+
+#[component]
+fn Ligne(eleve: Uuid, j: JourRepasDto, ecriture: Ecriture) -> impl IntoView {
+    let (texte, ton) = etiquette(&j);
+    let (jour, activite, reservation, dispense) =
+        (j.jour, j.activite_id, j.reservation_id, j.dispense_id);
+    let reserver = move |jours: Vec<NaiveDate>| {
+        ecriture.lancer(async move {
+            let r = session::client()
+                .repas_reserver(eleve, activite, &jours)
+                .await?;
+            let faits = r.iter().filter(|x| x.reservee).count();
+            let refus: Vec<String> = r
+                .iter()
+                .filter(|x| !x.reservee)
+                .map(|x| {
+                    format!(
+                        "{} : {}",
+                        date_longue(x.jour),
+                        x.motif.clone().unwrap_or_default()
+                    )
+                })
+                .collect();
+            Ok(if refus.is_empty() {
+                format!("{faits} repas réservé(s).")
+            } else {
+                format!(
+                    "{faits} repas réservé(s). Non réservés : {}.",
+                    refus.join(" ; ")
+                )
+            })
+        })
+    };
+    view! {
+        <li class="ui-liste__element">
+            <div class="ui-liste__principal">
+                <span class="ui-liste__titre">{format!("{} · {}", date_longue(jour), j.service)}</span>
+                <span class="ui-liste__detail">{j.explication.clone()}</span>
+                {j.limite.map(|l| view! { <span class="ui-liste__detail">{libelle_limite(l)}</span> })}
+            </div>
+            <div class="fgc-actions">
+                <Badge libelle=texte ton=ton/>
+                {j.peut_reserver.then(|| view! {
+                    <Bouton on_click=Callback::new(move |_| reserver(vec![jour]))>"Réserver"</Bouton>
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| reserver(jours_repetes(jour)))>
+                        {format!("Réserver aussi les {SEMAINES_REPETEES} semaines suivantes")}
+                    </Bouton>
+                })}
+                {reservation.filter(|_| j.peut_annuler_reservation).map(|id| view! {
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ecriture.lancer(async move {
+                        session::client().repas_reservation_annuler(eleve, id).await?;
+                        Ok("Réservation annulée.".to_string())
+                    }))>"Annuler la réservation"</Bouton>
+                })}
+                {j.peut_prevenir.then(|| view! {
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ecriture.lancer(async move {
+                        session::client().repas_prevenir_absence(eleve, activite, jour).await?;
+                        Ok("La cantine est prévenue.".to_string())
+                    }))>"Ne mangera pas"</Bouton>
+                })}
+                {dispense.filter(|_| j.peut_reprendre).map(|id| view! {
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ecriture.lancer(async move {
+                        session::client().repas_reprendre(eleve, id).await?;
+                        Ok("Le repas est de nouveau compté.".to_string())
+                    }))>"Finalement, mangera"</Bouton>
+                })}
+            </div>
+        </li>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn le(j: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 9, j).expect("date")
+    }
+
+    #[test]
+    fn repetition_hebdomadaire_et_limite_lisible() {
+        assert_eq!(
+            jours_repetes(le(1)),
+            vec![le(1), le(8), le(15), le(22), le(29)]
+        );
+        let l = le(1).and_hms_opt(9, 30, 0).expect("heure");
+        assert!(
+            libelle_limite(l).ends_with("à 9 h 30"),
+            "{}",
+            libelle_limite(l)
+        );
+    }
+}

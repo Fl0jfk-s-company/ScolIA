@@ -300,3 +300,189 @@ async fn une_reduction_du_catalogue_au_dela_du_seuil_demande_la_direction() {
     ent.accorder_reduction_for_actor(etab, du, dr, totale, e).await.unwrap();
     assert_eq!(posees(ent.reductions_for_actor(etab, u, r, Some(AN30.into())).await.unwrap()).len(), 2);
 }
+
+/// Saisie à l'écran : une consommation identique déjà facturée (autre clé de source) demande confirmation ; la liste dit ce qui
+/// existe ; la même clé rejouée ne double rien ; les sources automatiques (voie sans contrôle) ne sont pas arrêtées.
+#[tokio::test]
+async fn une_consommation_saisie_deux_fois_demande_confirmation() {
+    let Some((ent, c)) = labo().await else { return };
+    let (etab, u, r) = (c.etablissement_id, c.compta.user_id, Role::Compta.as_str());
+    crate::tests_finances_f3::etablissement_anterieur(&ent, etab).await;
+    let article = article(&ent, &c, "DBL", "scolarite").await;
+    let f = foyer(&ent, etab, "Foyer doublon").await;
+    let compte = compte_du_foyer(&ent, etab, f).await;
+    let e = eleve(&ent, etab, "Doublon").await;
+    lien_non_payeur(&ent, etab, e, f).await;
+    piece_accord(&ent, &c, e, "scolarite", vec![(compte, 10_000)], d(2030, 9, 1)).await;
+    let corps = |source: &str| ConsommationBody {
+        source: source.into(),
+        eleve_id: e,
+        article_id: article,
+        libelle: "Sortie piscine".into(),
+        quantite: 1,
+        montant_unitaire_centimes: 900,
+        periode_debut: Some(d(2030, 10, 1)),
+        periode_fin: Some(d(2030, 10, 1)),
+    };
+    // Rien avant ; première saisie acceptée.
+    assert!(ent.consommations_eleve_for_actor(etab, u, r, e).await.unwrap().is_empty());
+    let premiere = ent.facturer_consommation_controlee_for_actor(etab, u, r, &corps("manuel:a"), false).await.unwrap();
+    assert_eq!(premiere.lignes_creees, 1);
+    // Même clé rejouée (double envoi du même formulaire) : rien de plus, sans demander confirmation.
+    let rejeu = ent.facturer_consommation_controlee_for_actor(etab, u, r, &corps("manuel:a"), false).await.unwrap();
+    assert_eq!((rejeu.lignes_creees, rejeu.lignes_deja_presentes), (0, 1));
+    // Autre clé, même consommation : doublon probable, refusé tant qu'on ne confirme pas.
+    let doublon = ent.facturer_consommation_controlee_for_actor(etab, u, r, &corps("manuel:b"), false).await;
+    assert!(matches!(&doublon, Err(EntDbError::ConflitDossier(m)) if m.contains("doublon probable")), "{doublon:?}");
+    let liste = ent.consommations_eleve_for_actor(etab, u, r, e).await.unwrap();
+    assert_eq!(liste.len(), 1, "le doublon refusé n'a rien écrit");
+    assert_eq!((liste[0].libelle.as_str(), liste[0].total_centimes), ("Sortie piscine", 900));
+    // Confirmée : facturée de nouveau.
+    assert_eq!(ent.facturer_consommation_controlee_for_actor(etab, u, r, &corps("manuel:b"), true).await.unwrap().lignes_creees, 1);
+    assert_eq!(ent.consommations_eleve_for_actor(etab, u, r, e).await.unwrap().len(), 2);
+    // Une autre consommation (montant différent) n'est pas un doublon ; la source automatique n'est jamais arrêtée.
+    let mut autre = corps("manuel:c");
+    autre.montant_unitaire_centimes = 450;
+    assert_eq!(ent.facturer_consommation_controlee_for_actor(etab, u, r, &autre, false).await.unwrap().lignes_creees, 1);
+    assert_eq!(ent.facturer_consommation_for_actor(etab, u, r, &corps("auto:d")).await.unwrap().lignes_creees, 1);
+    // Droits : la liste suit la saisie.
+    assert!(matches!(ent.consommations_eleve_for_actor(etab, c.administratif.user_id, Role::Administratif.as_str(), e).await, Err(EntDbError::Forbidden)));
+}
+
+/// F16 : l'aperçu d'une sortie ne touche à rien, propose un avoir pour les mois postérieurs et suit les droits.
+#[tokio::test]
+async fn l_apercu_de_sortie_ne_change_rien_et_suit_les_droits() {
+    let Some((ent, c)) = labo().await else { return };
+    let (etab, u, r) = (c.etablissement_id, c.compta.user_id, Role::Compta.as_str());
+    crate::tests_finances_f3::etablissement_anterieur(&ent, etab).await;
+    let article = article(&ent, &c, "SRT", "scolarite").await;
+    let f = foyer(&ent, etab, "Foyer sortie").await;
+    let compte = compte_du_foyer(&ent, etab, f).await;
+    let e = eleve(&ent, etab, "Sortie").await;
+    lien_non_payeur(&ent, etab, e, f).await;
+    piece_accord(&ent, &c, e, "scolarite", vec![(compte, 10_000)], d(2030, 9, 1)).await;
+    ent.facturer_consommation_for_actor(etab, u, r, &ConsommationBody {
+        source: "sortie-apercu".into(),
+        eleve_id: e,
+        article_id: article,
+        libelle: "Demi-pension annuelle".into(),
+        quantite: 1,
+        montant_unitaire_centimes: 100_000,
+        periode_debut: Some(d(2030, 9, 1)),
+        periode_fin: Some(d(2031, 6, 30)),
+    })
+    .await
+    .unwrap();
+    let apercu = ent.apercu_sortie_for_actor(etab, u, r, e, d(2031, 1, 15)).await.unwrap();
+    assert_eq!(apercu.avoirs.len(), 1, "{apercu:?}");
+    assert!(apercu.total_credit_centimes > 0 && apercu.total_credit_centimes < 100_000, "{apercu:?}");
+    // Rien d'écrit : l'aperçu se répète à l'identique, et la sortie n'est pas enregistrée.
+    assert_eq!(ent.apercu_sortie_for_actor(etab, u, r, e, d(2031, 1, 15)).await.unwrap(), apercu);
+    // Partir en fin d'année ne rend rien.
+    assert!(ent.apercu_sortie_for_actor(etab, u, r, e, d(2031, 6, 30)).await.unwrap().avoirs.is_empty());
+    // Droits : un professeur ne lit ni la facturation ni ne gère les élèves ; un élève inconnu est introuvable.
+    let refus = ent.apercu_sortie_for_actor(etab, c.prof.user_id, "prof", e, d(2031, 1, 15)).await;
+    assert!(matches!(refus, Err(EntDbError::Forbidden)), "{refus:?}");
+    let inconnu = ent.apercu_sortie_for_actor(etab, u, r, Uuid::new_v4(), d(2031, 1, 15)).await;
+    assert!(inconnu.is_err());
+}
+
+/// F16 : l'arrêt des prélèvements au départ n'annule que les « prévus » à partir de la date, jamais un prélèvement déjà remis.
+#[tokio::test]
+async fn l_arret_des_prelevements_au_depart_ne_touche_pas_ce_qui_est_remis() {
+    let Some((ent, c)) = labo().await else { return };
+    let (etab, u, r) = (c.etablissement_id, c.compta.user_id, Role::Compta.as_str());
+    crate::tests_finances_f3::etablissement_anterieur(&ent, etab).await;
+    let article = article(&ent, &c, "ARR", "scolarite").await;
+    let f = foyer(&ent, etab, "Foyer arret").await;
+    let compte = compte_du_foyer(&ent, etab, f).await;
+    let e = eleve(&ent, etab, "Arret").await;
+    lien_non_payeur(&ent, etab, e, f).await;
+    piece_accord(&ent, &c, e, "scolarite", vec![(compte, 10_000)], d(2030, 9, 1)).await;
+    ent.facturer_consommation_for_actor(etab, u, r, &ConsommationBody {
+        source: "sortie-arret".into(),
+        eleve_id: e,
+        article_id: article,
+        libelle: "Demi-pension".into(),
+        quantite: 1,
+        montant_unitaire_centimes: 30_000,
+        periode_debut: Some(d(2030, 9, 1)),
+        periode_fin: Some(d(2031, 6, 30)),
+    })
+    .await
+    .unwrap();
+    let (facture,): (Uuid,) = sqlx::query_as("SELECT facture_id FROM ent_fac_ligne WHERE etablissement_id = $1 AND eleve_id = $2 LIMIT 1")
+        .bind(etab)
+        .bind(e)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    let mandat = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_fac_sepa_mandat (id, etablissement_id, foyer_id, rum, iban, titulaire, statut, signe_at)
+         VALUES ($1, $2, $3, $4, 'FR7630006000011234567890189', 'Titulaire', 'actif', now())",
+    )
+    .bind(mandat)
+    .bind(etab)
+    .bind(f)
+    .bind(format!("ARRET-{}", mandat.simple()))
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let mut ids = Vec::new();
+    for (statut, jour) in [("prevu", d(2031, 2, 5)), ("prevu", d(2031, 3, 5)), ("exporte", d(2031, 2, 5)), ("prevu", d(2030, 12, 5))] {
+        let id = Uuid::new_v4();
+        sqlx::query("INSERT INTO ent_fac_sepa_prelevement (id, etablissement_id, mandat_id, facture_id, foyer_id, montant_centimes, date_execution, end_to_end_id, statut) VALUES ($1,$2,$3,$4,$5,3000,$6,$7,$8)")
+            .bind(id)
+            .bind(etab)
+            .bind(mandat)
+            .bind(facture)
+            .bind(f)
+            .bind(jour)
+            .bind(format!("AR-{}", &id.simple().to_string()[..16]))
+            .bind(statut)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+        ids.push(id);
+    }
+    let depart = d(2031, 1, 15);
+    let apercu = ent.apercu_sortie_for_actor(etab, u, r, e, depart).await.unwrap();
+    assert_eq!((apercu.prelevements_a_venir, apercu.prelevements_a_venir_centimes, apercu.prelevements_remis), (2, 6_000, 1), "{apercu:?}");
+    // Un professeur ne confirme rien.
+    assert!(matches!(ent.arreter_prelevements_depart_for_actor(etab, c.prof.user_id, "prof", e, depart).await, Err(EntDbError::Forbidden)));
+    let arret = ent.arreter_prelevements_depart_for_actor(etab, u, r, e, depart).await.unwrap();
+    assert_eq!((arret.annules, arret.montant_centimes, arret.remis), (2, 6_000, 1), "{arret:?}");
+    let statuts: Vec<String> = sqlx::query_scalar("SELECT statut FROM ent_fac_sepa_prelevement WHERE id = ANY($1) ORDER BY array_position($1, id)")
+        .bind(&ids)
+        .fetch_all(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(statuts, ["annule", "annule", "exporte", "prevu"], "avant la date et déjà remis : inchangés");
+    // L'arrêt tient sur les échéances postérieures au départ, pas sur les précédentes, jusqu'à ce qu'il soit levé.
+    let arretee = |jour| {
+        let ent = &ent;
+        async move {
+            sqlx::query_scalar::<_, bool>("SELECT public.ent_fin_echeance_arretee($1, $2, $3)")
+                .bind(etab)
+                .bind(facture)
+                .bind(jour)
+                .fetch_one(ent.pool_verif())
+                .await
+                .unwrap()
+        }
+    };
+    let (emise, posterieure): (bool, bool) = sqlx::query_as(
+        "SELECT f.statut = 'emise', EXISTS (SELECT 1 FROM ent_fac_echeance e WHERE e.facture_id = f.id AND e.date_echeance >= $2)
+           FROM ent_fac_facture f WHERE f.id = $1",
+    )
+    .bind(facture)
+    .bind(depart)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(arretee(d(2031, 2, 5)).await, emise && posterieure);
+    assert!(!arretee(d(2030, 12, 5)).await);
+    // Rejouer ne change plus rien.
+    assert_eq!(ent.arreter_prelevements_depart_for_actor(etab, u, r, e, depart).await.unwrap().annules, 0);
+}

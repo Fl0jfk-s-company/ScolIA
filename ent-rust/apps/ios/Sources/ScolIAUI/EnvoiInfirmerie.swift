@@ -30,7 +30,7 @@ struct EcranEnvoiInfirmerie: View {
                 TextField("Nom ou prénom de l'élève", text: $saisie)
                     .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
-                if !FicheEleve.termeRecevable(saisie) { Text("Au moins deux caractères.").font(.caption).foregroundStyle(.red) }
+                if !FicheEleve.termeRecevable(saisie) { Text("Au moins deux caractères.").font(Academie.police(.caption)).foregroundStyle(.red) }
                 Button("Rechercher") {
                     if FicheEleve.termeRecevable(saisie) { terme = saisie.trimmingCharacters(in: .whitespaces); decalage = 0 }
                 }
@@ -39,7 +39,7 @@ struct EcranEnvoiInfirmerie: View {
                 do { return direct(try await modele.client!.listerEleves(terme, decalage: decalage)) }
                 catch ErreurApi.interdit { return direct(EleveListe()) }
             }) { l, _ in
-                Text(FicheEleve.resume(l)).font(.subheadline)
+                Text(FicheEleve.resume(l)).font(Academie.police(.subheadline))
                 ForEach(l.eleves) { e in
                     HStack {
                         Ligne(titre: FicheEleve.nomComplet(e), detail: e.classe)
@@ -73,10 +73,10 @@ struct EcranEnvoiInfirmerie: View {
                 Form {
                     if let e = choisi {
                         Section {
-                            Text(EnvoiInfirmerie.question(FicheEleve.nomComplet(e), urgent: urgent)).font(.headline)
+                            Text(EnvoiInfirmerie.question(FicheEleve.nomComplet(e), urgent: urgent)).font(Academie.police(.headline))
                             Text("Aucun motif n'est demandé : l'infirmerie accueille l'élève. Vous retrouvez son billet de retour dans « Mes envois ».")
                             Toggle("Urgent", isOn: $urgent)
-                            if urgent { Text(EnvoiInfirmerie.messageUrgent).font(.footnote) }
+                            if urgent { Text(EnvoiInfirmerie.messageUrgent).font(Academie.police(.footnote)) }
                         }
                         Section {
                             Button("Envoyer") { Task { await envoyer(e) } }.disabled(envoi)

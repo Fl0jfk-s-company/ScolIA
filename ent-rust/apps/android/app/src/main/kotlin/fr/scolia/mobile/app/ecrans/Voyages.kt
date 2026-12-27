@@ -173,7 +173,7 @@ private fun DetailEncadrant(modele: AppModele, id: String) {
                 Ligne("${e.prenom.orEmpty()} ${e.nom}".trim(), Voyages.libelleRoleEncadrant(e.role))
             }
             var section by remember(id) { mutableStateOf<String?>(null) }
-            listOf("fil" to "Fil du voyage", "carte" to "Carte d'assistance", "suivi" to "Suivi des signatures").forEach { (code, libelle) ->
+            listOf("fil" to "Fil du voyage", "carte" to "Carte d'assistance", "suivi" to "Suivi des signatures", "pieces" to "Participants et pièces d'identité").forEach { (code, libelle) ->
                 OutlinedButton(
                     onClick = { section = if (section == code) null else code },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("voyage-$code-$id"),
@@ -182,6 +182,7 @@ private fun DetailEncadrant(modele: AppModele, id: String) {
                     when (code) {
                         "fil" -> FilEquipeVoyage(modele, id)
                         "carte" -> CarteAssistanceVoyage(modele, id)
+                        "pieces" -> ParticipantsPiecesVoyage(modele, id)
                         else -> SuiviSignaturesVoyage(modele, id)
                     }
                 }

@@ -901,7 +901,7 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await?;
         let (res, evenements) = self
-            .edt_modifier_seance_conn(&mut tx, a, cmd, textes, None)
+            .edt_modifier_seance_conn(&mut tx, a, cmd, textes, None, &[])
             .await?;
         if !res.applique || cmd.apercu {
             return Ok(res); // rien d'écrit : la transaction est abandonnée
@@ -921,6 +921,7 @@ impl PgEnt {
         a: &Acteur<'_>,
         cmd: &CmdModifierSeance,
         demande: Uuid,
+        ignorees: &[Uuid],
     ) -> Result<(ResultatModif, Vec<ent_events::MetierEvent>), EntDbError> {
         if cmd.forcer.is_some()
             || cmd.origine.is_some()
@@ -929,7 +930,7 @@ impl PgEnt {
             return Err(invalide());
         }
         let textes = self.verifier_modif(a, cmd).await?;
-        self.edt_modifier_seance_conn(tx, a, cmd, textes, Some(demande))
+        self.edt_modifier_seance_conn(tx, a, cmd, textes, Some(demande), ignorees)
             .await
     }
 
@@ -977,6 +978,7 @@ impl PgEnt {
         cmd: &CmdModifierSeance,
         (motif_public, motif_interne, forcer): TextesModif,
         demande: Option<Uuid>,
+        ignorees: &[Uuid],
     ) -> Result<(ResultatModif, Vec<ent_events::MetierEvent>), EntDbError> {
         let etab = a.etablissement_id;
         // Idempotence : la clé a déjà été appliquée.
@@ -1020,6 +1022,7 @@ impl PgEnt {
             forcer,
             apercu: cmd.apercu,
             lot_id: None,
+            ignorees: ignorees.to_vec(),
             evenements: std::sync::Mutex::new(Vec::new()),
         };
         let res = match &cmd.changement {
@@ -1053,6 +1056,8 @@ pub(crate) struct CtxModif<'a> {
     /// Lot d'appartenance (les lignes du journal le portent) ; avec un lot, les événements par séance sont
     /// remplacés par l'événement unique du lot.
     pub lot_id: Option<Uuid>,
+    /// Séances que les contrôles ignorent parce qu'un échange les déplace dans la même transaction.
+    pub ignorees: Vec<Uuid>,
     /// Événements publiés dans la transaction, à diffuser aux observateurs locaux après le commit.
     pub evenements: std::sync::Mutex<Vec<ent_events::MetierEvent>>,
 }
@@ -1245,7 +1250,7 @@ impl PgEnt {
                     .controler_placement(
                         tx,
                         etab,
-                        &CiblePlacement::de(&s),
+                        &CiblePlacement::de(&s).sauf(&ctx.ignorees),
                         &Placement {
                             jour: s.jour,
                             debut: s.heure_debut,
@@ -1316,7 +1321,7 @@ impl PgEnt {
                     .controler_placement(
                         tx,
                         etab,
-                        &CiblePlacement::de(&s),
+                        &CiblePlacement::de(&s).sauf(&ctx.ignorees),
                         &Placement {
                             jour: s.jour,
                             debut: *heure_debut,

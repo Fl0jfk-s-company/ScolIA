@@ -46,12 +46,13 @@ pub const MAITRISES: [(&str, &str); 4] = [
     ("depasses", "Objectifs dépassés"),
 ];
 
-pub const PERIODES: [(&str, &str); 5] = [
+pub const PERIODES: [(&str, &str); 6] = [
     ("T1", "Trimestre 1"),
     ("T2", "Trimestre 2"),
     ("T3", "Trimestre 3"),
     ("S1", "Semestre 1"),
     ("S2", "Semestre 2"),
+    ("BF", "Bilan de fin de cycle"),
 ];
 
 pub fn libelle_maitrise(code: &str) -> &'static str {

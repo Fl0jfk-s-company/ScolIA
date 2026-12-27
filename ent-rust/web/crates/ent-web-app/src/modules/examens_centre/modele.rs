@@ -163,6 +163,51 @@ pub fn valider_bordereau(
     })
 }
 
+/// Une personne par ligne, champs séparés par un point-virgule (copie d'un tableur). Les lignes vides sont ignorées.
+/// Rend les `champs` colonnes de chaque ligne, ou le numéro de la première ligne fausse.
+pub fn lire_liste(texte: &str, champs: usize) -> Result<Vec<Vec<String>>, String> {
+    let mut v = Vec::new();
+    for (n, ligne) in texte.lines().enumerate() {
+        if ligne.trim().is_empty() {
+            continue;
+        }
+        let c: Vec<String> = ligne
+            .split([';', '\t'])
+            .map(|x| x.trim().to_string())
+            .collect();
+        if c.len() != champs || c.iter().any(String::is_empty) {
+            return Err(format!(
+                "Ligne {} : {champs} colonnes attendues, séparées par un point-virgule.",
+                n + 1
+            ));
+        }
+        v.push(c);
+    }
+    if v.is_empty() || v.len() > 500 {
+        return Err("Collez entre 1 et 500 lignes.".to_string());
+    }
+    Ok(v)
+}
+
+#[cfg(test)]
+mod tests_liste {
+    use super::*;
+
+    #[test]
+    fn une_ligne_incomplete_est_nommee() {
+        assert_eq!(
+            lire_liste("1;Weasley;Ron\n\n2\tPotter\tHarry", 3)
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(lire_liste("1;Weasley;Ron\n2;Potter", 3)
+            .unwrap_err()
+            .starts_with("Ligne 2"));
+        assert!(lire_liste("", 2).is_err());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

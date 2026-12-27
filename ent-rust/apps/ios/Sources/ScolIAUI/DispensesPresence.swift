@@ -14,7 +14,7 @@ struct EcranDispensesPresence: View {
 
     var body: some View {
         List {
-            Text(DispensesPresence.rappel).font(.footnote)
+            Text(DispensesPresence.rappel).font(Academie.police(.footnote))
             Chargeur(modele: modele, cle: "dispenses-enfants", charger: {
                 direct(try await modele.client!.mesEnfants())
             }) { enfants, _ in

@@ -31,6 +31,8 @@ pub fn routes() -> Router<AppState> {
             put(definir_regle_acquisition),
         )
         .route("/rh/acquisitions", post(acquerir_mois))
+        .route("/rh/compteurs/reglages-defaut", post(reglages_defaut))
+        .route("/rh/compteurs/passage", post(passer_compteurs))
         .route(
             "/rh/salaries/{id}/compteurs/{code}/conges/{absence}/decompte",
             post(decompter_conge),
@@ -140,6 +142,28 @@ async fn acquerir_mois(
 ) -> Res<Json<AcquisitionMoisDto>> {
     st.ent
         .rh_acquerir_mois_a(s.etablissement_id, s.user_id, &s.role, b.mois, Utc::now())
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+/// `POST /rh/compteurs/reglages-defaut` (`rh.temps.gerer`) : types usuels et règle des congés payés (réglables ensuite).
+async fn reglages_defaut(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<ReglagesDefautBody>,
+) -> Res<Json<Vec<RegleAcquisitionDto>>> {
+    st.ent
+        .rh_installer_reglages_conges_a(s.etablissement_id, s.user_id, &s.role, b.depuis, Utc::now())
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+/// `POST /rh/compteurs/passage` (`rh.temps.gerer`) : le passage de la tâche planifiée, tout de suite.
+async fn passer_compteurs(State(st): State<AppState>, s: EntSession) -> Res<Json<PassageCompteursDto>> {
+    st.ent
+        .rh_passer_compteurs_a(s.etablissement_id, s.user_id, &s.role, Utc::now())
         .await
         .map(Json)
         .map_err(map_db)

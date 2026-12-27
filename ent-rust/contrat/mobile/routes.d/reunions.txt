@@ -1,0 +1,4 @@
+# Agenda, « Mes réunions » (socle 19, AG7), personnel : liste, détail, émargement. Préparer et rédiger : web.
+GET /agenda/reunions
+GET /agenda/reunions/{id}
+POST /agenda/reunions/{id}/emarger

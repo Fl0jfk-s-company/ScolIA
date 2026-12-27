@@ -5,11 +5,14 @@
 //! `/auth/passkey/register/*`, `/auth/sessions`, `/etablissement/securite`.
 //! Le serveur reste l'autorité (mot de passe actuel, plafond de passkeys, droits Direction).
 
+mod casquettes;
+mod codes;
 mod compte;
 mod enrolement;
 pub mod modele;
 mod politique;
 
+pub use casquettes::PageEspaces;
 pub use compte::PageSecurite;
 pub use enrolement::PageEnrolement;
 pub use politique::PagePolitiqueSecurite;

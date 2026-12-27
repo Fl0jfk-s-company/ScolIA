@@ -20,7 +20,7 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use modele::{
     decisions_proposees, libelle_bouton_decision, libelle_constat, libelle_decision, peut_clore,
-    phrase_ligne, progression, revue_close, ton_decision, tuiles,
+    phrase_ligne, phrases_temporaires, progression, revue_close, ton_decision, tuiles,
 };
 
 #[component]
@@ -47,6 +47,7 @@ pub fn PageRevueAcces() -> impl IntoView {
             }
             Some(Ok(_)) => view! {
                 <Qualite/>
+                <HorsDroitCommun/>
                 <Revues/>
             }
             .into_any(),
@@ -59,7 +60,7 @@ fn Qualite() -> impl IntoView {
     let q = LocalResource::new(|| async { session::client().personnels_qualite().await });
     view! {
         <section class="rva-section" aria-labelledby="rva-qualite">
-            <h2 id="rva-qualite" class="vs-section-titre">"Qualité des accès"</h2>
+            <h2 id="rva-qualite" class="vs-section-titre">"Qualité des personnels"</h2>
             {move || match q.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement du tableau de qualité…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| q.refetch())/> }.into_any(),
@@ -73,6 +74,38 @@ fn Qualite() -> impl IntoView {
                         }).collect_view()}
                     </ul>
                 }.into_any(),
+            }}
+        </section>
+    }
+}
+
+/// R-P23 : visites et accès de secours encore ouverts. Rien à décider ici : ils se ferment seuls, ou depuis leur page.
+#[component]
+fn HorsDroitCommun() -> impl IntoView {
+    let ouverts = LocalResource::new(|| async {
+        let c = session::client();
+        Ok::<_, ent_web_api::ApiError>((c.visites().await?, c.secours_ouverts().await?))
+    });
+    view! {
+        <section class="rva-section" aria-labelledby="rva-temporaires">
+            <h2 id="rva-temporaires" class="vs-section-titre">"Visites et accès de secours ouverts"</h2>
+            {move || match ouverts.get() {
+                None => view! { <Squelette lignes=1 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ouverts.refetch())/> }.into_any(),
+                Some(Ok((visites, secours))) => {
+                    let l = phrases_temporaires(&visites, &secours);
+                    if l.is_empty() {
+                        view! { <p class="texte-attenue">"Aucun."</p> }.into_any()
+                    } else {
+                        view! {
+                            <ul class="rva-revues">
+                                {l.into_iter().map(|(phrase, lien)| view! {
+                                    <li class="rva-revue"><span>{phrase}</span><a href=lien>"Voir"</a></li>
+                                }).collect_view()}
+                            </ul>
+                        }.into_any()
+                    }
+                }
             }}
         </section>
     }

@@ -159,16 +159,28 @@ async fn tableau_par_profil_epingles_et_journal() {
         .pilotage_modele_definir(etab, dir, "direction", "cpe", &[m("assiduite.retards", 4)])
         .await
         .is_err());
-    assert!(ent
+    let tableau = ent
         .pilotage_tableau(etab, cpe, "cpe", "cpe", p)
         .await
-        .unwrap()
+        .unwrap();
+    let masquee = tableau
         .tuiles
         .iter()
         .find(|x| x.code == "assiduite.retards")
-        .unwrap()
-        .valeurs
-        .is_none());
+        .unwrap();
+    assert!(masquee.valeurs.is_none());
+    assert_ne!(masquee.libelle, masquee.code, "le nom reste lisible");
+    // Composition lue pour la modifier : celle de l'établissement, réservée à qui paramètre.
+    let (compo, propre) = ent
+        .pilotage_modele_composition(etab, dir, "direction", "cpe")
+        .await
+        .unwrap();
+    assert!(propre && compo.len() == 2);
+    assert!(matches!(
+        ent.pilotage_modele_composition(etab, cpe, "cpe", "cpe")
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
     ent.pilotage_parametrer(etab, dir, "direction", "assiduite.retards", false, None)
         .await
         .unwrap();

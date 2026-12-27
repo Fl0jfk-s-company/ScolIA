@@ -112,12 +112,24 @@ pub struct DecisionVue {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct Convocable {
+    pub user_id: Uuid,
+    /// `famille` ou `eleve`.
+    pub qualite: String,
+    pub libelle: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct ConvoqueVue {
     pub id: Uuid,
     pub qualite: String,
-    /// Nom du convoqué : agent ou intervenant extérieur ; absent pour la famille et l'élève.
+    /// Nom du convoqué (agent, intervenant extérieur, responsable ou élève), pour distinguer deux responsables.
     pub libelle: Option<String>,
     pub present: Option<bool>,
+    /// Responsable ou élève qui n'a plus le droit d'être convoqué (autorité retirée, majorité) ; jugé à la lecture.
+    pub droit_perdu: bool,
+    #[serde(skip)]
+    pub user_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -214,16 +226,21 @@ async fn charger(conn: &mut PgConnection, etab: Uuid, eleve: Option<Uuid>, id: O
           ORDER BY r.jour DESC, r.cree_le DESC LIMIT 200")
         .bind(etab).bind(eleve).bind(id).fetch_all(&mut *conn).await.map_err(db)?;
     let ids: Vec<Uuid> = lignes.iter().map(|l| l.id).collect();
-    let conv: Vec<(Uuid, Uuid, String, Option<String>, Option<bool>)> = sqlx::query_as(
-        "SELECT p.reunion_id, p.id, p.qualite, coalesce(pe.nom || ' ' || coalesce(pe.prenom, ''), p.nom_externe), p.present
+    let conv: Vec<(Uuid, Uuid, String, Option<String>, Option<bool>, Option<Uuid>)> = sqlx::query_as(
+        "SELECT p.reunion_id, p.id, p.qualite,
+                coalesce(pe.nom || ' ' || coalesce(pe.prenom, ''), p.nom_externe,
+                         (SELECT concat_ws(' ', pu.prenom, pu.nom) FROM ent_personne pu
+                           WHERE pu.etablissement_id = p.etablissement_id AND pu.user_id = p.user_id LIMIT 1),
+                         (SELECT coalesce(nullif(u.display_name, ''), u.email) FROM ent_user u WHERE u.id = p.user_id)),
+                p.present, p.user_id
            FROM ent_inc_reunion_participant p
            LEFT JOIN ent_agent g ON g.etablissement_id = p.etablissement_id AND g.id = p.agent_id
            LEFT JOIN ent_personne pe ON pe.etablissement_id = g.etablissement_id AND pe.id = g.personne_id
           WHERE p.etablissement_id = $1 AND p.reunion_id = ANY($2) AND p.retire_le IS NULL ORDER BY p.convoque_le, p.id")
         .bind(etab).bind(&ids).fetch_all(&mut *conn).await.map_err(db)?;
     let mut convoques: std::collections::HashMap<Uuid, Vec<ConvoqueVue>> = std::collections::HashMap::new();
-    for (r, id, qualite, libelle, present) in conv {
-        convoques.entry(r).or_default().push(ConvoqueVue { id, qualite, libelle, present });
+    for (r, id, qualite, libelle, present, user_id) in conv {
+        convoques.entry(r).or_default().push(ConvoqueVue { id, qualite, libelle, present, droit_perdu: false, user_id });
     }
     let mut decisions = decisions_de(conn, etab, &ids).await?;
     Ok(lignes.into_iter().map(|l| ReunionVue {
@@ -257,6 +274,8 @@ impl PgEnt {
         let lieu = lieu_propre(&p.lieu)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
+        // Élève protégé : un tiers, même gestionnaire, ne planifie ni ne lit rien à son sujet.
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, p.eleve_id).await?;
         let actif: Option<String> = sqlx::query_scalar("SELECT status FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(p.eleve_id).fetch_optional(&mut *tx).await.map_err(db)?;
         if actif.as_deref() != Some("actif") {
@@ -289,6 +308,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
         let (eleve, statut, _) = verrouiller(&mut tx, etab, id).await?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
         if statut != "planifiee" {
             return Err(refus(RefusMetier::Conflit, "Seule une réunion planifiée se reporte."));
         }
@@ -316,6 +336,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
         let (eleve, statut, _) = verrouiller(&mut tx, etab, id).await?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
         if statut != "planifiee" {
             return Err(refus(RefusMetier::Conflit, "Seule une réunion planifiée s'annule."));
         }
@@ -328,6 +349,46 @@ impl PgEnt {
     }
 
     // ── Convoqués (INC-201) ──
+
+    /// Comptes de la famille et de l'élève qu'on peut convoquer : les écrans ne connaissent pas ces identifiants.
+    /// Mêmes règles que la convocation (titulaire de l'autorité parentale d'un élève mineur, ou l'élève).
+    pub async fn inclusion_reunion_convocables_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<Vec<Convocable>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
+        let (eleve, _, _) = verrouiller(&mut tx, etab, id).await?;
+        // Élève protégé : les noms de ses responsables restent fermés aux tiers.
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
+        let l: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
+            "SELECT c.user_id, c.qualite,
+                    coalesce((SELECT nullif(concat_ws(' ', p.prenom, p.nom), '') FROM ent_personne p
+                               WHERE p.etablissement_id = $1 AND p.user_id = c.user_id LIMIT 1),
+                             (SELECT coalesce(nullif(u.display_name, ''), u.email) FROM ent_user u WHERE u.id = c.user_id))
+               FROM (SELECT DISTINCT user_id, 'famille' AS qualite FROM ent_eleve_lien_famille
+                      WHERE etablissement_id = $1 AND eleve_id = $2 AND autorite_parentale
+                     UNION
+                     SELECT user_id, 'eleve' FROM ent_eleve_compte WHERE etablissement_id = $1 AND eleve_id = $2) c
+              ORDER BY c.qualite, 3")
+            .bind(etab).bind(eleve).fetch_all(&mut *tx).await.map_err(db)?;
+        inc_tracer(&mut tx, etab, acteur, role, Some(eleve), "reunion", "lire").await?;
+        tx.commit().await.map_err(db)?;
+        let mut v = Vec::new();
+        for (user_id, qualite, nom) in l {
+            let permis = if qualite == "famille" {
+                self.parent_titulaire_eleve_mineur(etab, user_id, eleve).await?
+            } else {
+                self.eleve_id_for_compte(etab, user_id).await? == Some(eleve)
+            };
+            if permis {
+                let libelle = match nom.filter(|n| !n.is_empty()) {
+                    Some(n) => n,
+                    None if qualite == "eleve" => "L'élève".to_string(),
+                    None => "Responsable légal".to_string(),
+                };
+                v.push(Convocable { user_id, qualite, libelle });
+            }
+        }
+        Ok(v)
+    }
 
     pub async fn inclusion_reunion_convoquer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, c: AjouterConvoque) -> Result<ReunionVue, EntDbError> {
         if !QUALITES.contains(&c.qualite.as_str()) {
@@ -346,6 +407,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
         let (eleve, statut, _) = verrouiller(&mut tx, etab, id).await?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
         if statut != "planifiee" {
             return Err(refus(RefusMetier::Conflit, "On ne convoque que pour une réunion planifiée."));
         }
@@ -398,6 +460,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
         let (eleve, statut, _) = verrouiller(&mut tx, etab, id).await?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
         if statut != "planifiee" {
             return Err(refus(RefusMetier::Conflit, "On ne retire un convoqué que d'une réunion planifiée."));
         }
@@ -447,6 +510,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
         let (eleve, statut, jour_reunion) = verrouiller(&mut tx, etab, id).await?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
         if statut != "planifiee" {
             return Err(refus(RefusMetier::Conflit, "Seule une réunion planifiée se tient."));
         }
@@ -487,6 +551,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
         let (eleve, statut, _) = verrouiller(&mut tx, etab, id).await?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
         if statut != "tenue" {
             return Err(refus(RefusMetier::Conflit, "Le compte rendu s'écrit une fois la réunion tenue."));
         }
@@ -509,6 +574,7 @@ impl PgEnt {
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
         let eleve: Uuid = sqlx::query_scalar("SELECT eleve_id FROM ent_inc_reunion WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
         let l: Vec<(Uuid, DateTime<Utc>, String)> = sqlx::query_as(
             "SELECT id, le, texte FROM ent_inc_reunion_compte_rendu WHERE etablissement_id = $1 AND reunion_id = $2 ORDER BY le LIMIT 100")
             .bind(etab).bind(id).fetch_all(&mut *tx).await.map_err(db)?;
@@ -528,6 +594,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
         let (eleve, statut, _) = verrouiller(&mut tx, etab, id).await?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
         if statut != "tenue" {
             return Err(refus(RefusMetier::Conflit, "Le relevé se diffuse une fois la réunion tenue."));
         }
@@ -548,9 +615,18 @@ impl PgEnt {
     pub async fn inclusion_reunions_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Vec<ReunionVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
-        let l = charger(&mut tx, etab, Some(eleve), None).await?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
+        let mut l = charger(&mut tx, etab, Some(eleve), None).await?;
         inc_tracer(&mut tx, etab, acteur, role, Some(eleve), "reunion", "lister").await?;
         tx.commit().await.map_err(db)?;
+        for c in l.iter_mut().flat_map(|r| r.convoques.iter_mut()) {
+            let Some(u) = c.user_id else { continue };
+            c.droit_perdu = match c.qualite.as_str() {
+                "famille" => !self.parent_titulaire_eleve_mineur(etab, u, eleve).await?,
+                "eleve" => self.eleve_id_for_compte(etab, u).await? != Some(eleve),
+                _ => false,
+            };
+        }
         Ok(l)
     }
 

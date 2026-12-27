@@ -1,0 +1,2 @@
+/* Instances : textes saisis (professions de foi, procès-verbaux), retours à la ligne conservés. */
+.inst-texte { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }

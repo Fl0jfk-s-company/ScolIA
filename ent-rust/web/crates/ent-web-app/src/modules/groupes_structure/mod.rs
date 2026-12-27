@@ -2,8 +2,9 @@
 //! effectif, composition du jour, cours ouverts, fermeture avec aperçu. Routes `/structure/groupes*` d'`ent-api` : droits
 //! (`referentiel.lire` pour la liste ; `referentiel.gerer` ou `structure.gerer` pour le détail et la fermeture) et effets
 //! sont décidés par le serveur. Ajout et retrait d'élèves depuis la composition ; création,
-//! demi-groupes et dédoublement restent à écrire.
+//! génération, demi-groupes, dédoublement et mise à jour : `creation.rs`.
 
+mod creation;
 pub mod modele;
 
 use ent_types::referentiel_admin::AnneeStatutDto;
@@ -126,6 +127,7 @@ fn GroupesAnnee(annees: Vec<AnneeStatutDto>) -> impl IntoView {
                 }.into_any()
             }
         }}
+        {move || gerer.get().then(|| view! { <creation::SectionCreation annee=annee ecriture=ecriture/> })}
         {move || gerer.get().then(|| view! {
             <DialogueMembres ouvert=detail_ouvert cible=cible/>
             <DialogueFermerGroupe ouvert=fermer_ouvert cible=cible ecriture=ecriture/>
@@ -234,6 +236,8 @@ fn DialogueMembres(ouvert: RwSignal<bool>, cible: RwSignal<Option<GroupeDto>>) -
                 format!("{nom} rejoint le groupe.")
             } else if !r.deja_membres.is_empty() {
                 format!("{nom} est déjà dans le groupe.")
+            } else if r.refuses.iter().any(|x| x.get("cause").and_then(|c| c.as_str()) == Some("mineur_non_conforme")) {
+                format!("{nom} n'a pas été ajouté : mineur en atelier à travaux réglementés, dossier incomplet (voir Apprentissage).")
             } else {
                 format!("{nom} n'a pas pu être ajouté : vérifiez sa classe et sa scolarité.")
             })
@@ -383,10 +387,20 @@ fn AjoutParClasse(
             if !r.deja_membres.is_empty() {
                 message.push_str(&format!(", {} déjà présent(s)", r.deja_membres.len()));
             }
-            if !r.refuses.is_empty() {
+            let mineurs = r
+                .refuses
+                .iter()
+                .filter(|x| x.get("cause").and_then(|c| c.as_str()) == Some("mineur_non_conforme"))
+                .count();
+            if mineurs > 0 {
+                message.push_str(&format!(
+                    ", {mineurs} mineur(s) refusé(s) : atelier à travaux réglementés, dossier incomplet (avis d'aptitude, formation à la sécurité, encadrant ou dérogation ; voir Apprentissage)"
+                ));
+            }
+            if r.refuses.len() > mineurs {
                 message.push_str(&format!(
                     ", {} refusé(s) (classe ou scolarité à vérifier)",
-                    r.refuses.len()
+                    r.refuses.len() - mineurs
                 ));
             }
             if r.capacite_depassee {

@@ -10,7 +10,10 @@ mod fec;
 mod immobilisations;
 mod lettrage;
 mod modele;
+mod regimes;
 mod reglementation;
+mod schemas;
+mod ventilation;
 
 use ent_types::comptabilite::{EcritureDto, ExerciceDto};
 use ent_web_api::ApiError;
@@ -34,11 +37,14 @@ use lettrage::{BalanceCabinet, DossierRevision, Lettrage};
 use modele::{
     a_valider, composer_compte, composer_entite, composer_exercice, composer_motif, composer_od,
     composer_periode_faits, composer_section, contrepassable, libelle_anomalie,
-    libelle_etat_periode, libelle_type_fait, ligne_ecriture, ligne_realise, phrase_fec,
-    phrase_integrite, phrase_liste_ecritures, phrase_non_reparti, phrase_rapport_faits,
+    libelle_etat_periode, libelle_type_fait, ligne_ecriture, ligne_realise, phrase_archive,
+    phrase_fec, phrase_integrite, phrase_liste_ecritures, phrase_non_reparti, phrase_rapport_faits,
     phrase_totaux, plus_anciens_brouillards, totaux_balance, LigneSaisie,
 };
+use regimes::Regimes;
 use reglementation::Reglementation;
+use schemas::Schemas;
+use ventilation::Ventilation;
 
 #[component]
 pub fn PageEcritures() -> impl IntoView {
@@ -102,6 +108,9 @@ pub fn PageEcritures() -> impl IntoView {
                 {move || moteur.get().a("comptabilite.saisir").then(|| view! { <SaisirOd axes=axes ecriture=ecriture/> })}
                 <Balance exercice=exercice balance=balance ecriture=ecriture/>
                 <Analytique exercice=exercice axes=axes ecriture=ecriture/>
+                <Ventilation exercice=exercice axes=axes ecriture=ecriture/>
+                <Regimes ecriture=ecriture/>
+                <Schemas/>
                 <Budget exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <Etats exercice=exercice/>
                 <Lettrage rev=budget_rev ecriture=ecriture/>
@@ -516,6 +525,7 @@ fn Balance(
             }}
             <Controle exercice=exercice ecriture=ecriture/>
             {move || moteur.get().a("comptabilite.exporter").then(|| view! { <Fec exercice=exercice ecriture=ecriture/> })}
+            {move || moteur.get().a("comptabilite.exporter").then(|| view! { <Archive exercice=exercice ecriture=ecriture/> })}
         </section>
     }
 }
@@ -542,6 +552,32 @@ fn Fec(exercice: RwSignal<String>, ecriture: Ecriture) -> impl IntoView {
                 </ul>
                 <p><a href=lien download=f.nom_fichier.clone()>{format!("Enregistrer {}", f.nom_fichier)}</a></p>
             }
+        })}
+    }
+}
+
+/// Archive d'un exercice (CG16b) : fichier JSON à conserver, vérifiable hors ligne.
+#[component]
+fn Archive(exercice: RwSignal<String>, ecriture: Ecriture) -> impl IntoView {
+    let resultat = RwSignal::new(None::<(String, String, String)>);
+    view! {
+        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+            let Ok(id) = Uuid::parse_str(&exercice.get_untracked()) else { return };
+            ecriture.lancer(async move {
+                let a = session::client().cg_archive(id).await?;
+                let phrase = phrase_archive(&a);
+                let contenu = serde_json::to_string(&a).map_err(|e| ent_web_api::ApiError::Decodage(e.to_string()))?;
+                resultat.set(Some((
+                    lien_telechargement(&contenu, "application/json"),
+                    format!("archive-exercice-{}-{}.json", a.du.format("%Y%m%d"), a.au.format("%Y%m%d")),
+                    phrase.clone(),
+                )));
+                Ok(phrase)
+            })
+        })>"Archiver l'exercice (fichier vérifiable)"</Bouton>
+        {move || resultat.get().map(|(lien, nom, phrase)| view! {
+            <p>{phrase}</p>
+            <p><a href=lien download=nom.clone()>{format!("Enregistrer {nom}")}</a></p>
         })}
     }
 }

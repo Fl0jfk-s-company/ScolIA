@@ -9,6 +9,7 @@ struct EcranMonEspaceRh: View {
     let modele: AppModele
     @State private var echeances: [MonEcheance]?
     @State private var visites: [MaVisite] = []
+    @State private var formations: [MaFormationObligatoire] = []
     @State private var sansDossier = false
     @State private var erreur: String?
 
@@ -20,7 +21,7 @@ struct EcranMonEspaceRh: View {
                 Section { Text(PaieMoi.sansDossier) }
             } else if let echeances {
                 Section("Mes échéances") {
-                    if echeances.isEmpty { Text(PaieMoi.aucuneEcheance).font(.footnote) }
+                    if echeances.isEmpty { Text(PaieMoi.aucuneEcheance).font(Academie.police(.footnote)) }
                     ForEach(Array(PaieMoi.trierEcheances(echeances).enumerated()), id: \.offset) { _, e in
                         Ligne(titre: PaieMoi.libelleNature(e.nature),
                               detail: "\(PaieMoi.date(e.le)) · \(PaieMoi.phraseDelai(e.joursRestants))",
@@ -28,14 +29,17 @@ struct EcranMonEspaceRh: View {
                     }
                 }
                 Section("Mes visites") {
-                    if visites.isEmpty { Text(PaieMoi.aucuneVisite).font(.footnote) }
+                    if visites.isEmpty { Text(PaieMoi.aucuneVisite).font(Academie.police(.footnote)) }
                     ForEach(Array(visites.enumerated()), id: \.offset) { _, v in
                         Ligne(titre: PaieMoi.libelleMotif(v.motif),
                               detail: PaieMoi.detailVisite(v),
                               droite: PaieMoi.libelleEtat(v.etat))
                     }
-                    Text(PaieMoi.avisConfidentiel).font(.footnote)
+                    Text(PaieMoi.avisConfidentiel).font(Academie.police(.footnote))
                 }
+                // Rien à afficher tant que l'établissement n'exige aucune formation de moi.
+                if !formations.isEmpty { SectionMesFormations(formations: formations) }
+                SectionMonIban(modele: modele)
             } else {
                 ProgressView().accessibilityLabel("Chargement")
             }
@@ -50,6 +54,8 @@ struct EcranMonEspaceRh: View {
         do {
             let e = try await client.paieMesEcheances()
             visites = try await client.paieMesVisites()
+            // Une liste de formations illisible ne masque pas le reste de l'écran.
+            formations = (try? await client.paieMesObligations()) ?? []
             echeances = e
         } catch ErreurApi.nonAuthentifie {
             modele.sessionPerdue()
@@ -61,6 +67,88 @@ struct EcranMonEspaceRh: View {
         } catch {
             if Task.isCancelled || error is CancellationError { return }
             erreur = error.localizedDescription
+        }
+    }
+}
+
+/// « Mes formations obligatoires ». Chargée par l'écran : une section vide ne lancerait jamais son propre chargement.
+private struct SectionMesFormations: View {
+    let formations: [MaFormationObligatoire]
+
+    var body: some View {
+        Section("Mes formations obligatoires") {
+            ForEach(Array(formations.enumerated()), id: \.offset) { _, f in
+                Ligne(titre: PaieMoi.libelleFormation(f.typeHabilitation),
+                      detail: PaieMoi.phraseFormation(f),
+                      droite: PaieMoi.libelleSituation(f.statut))
+            }
+        }
+    }
+}
+
+/// « Mon IBAN » : je demande un changement (mot de passe exigé), une autre personne valide ; des masques seulement.
+private struct SectionMonIban: View {
+    let modele: AppModele
+    @State private var ibans: [MonIban] = []
+    @State private var saisies: [String: String] = [:]
+    @State private var motsDePasse: [String: String] = [:]
+    @State private var envoi = false
+    @State private var message: String?
+
+    var body: some View {
+        Section("Mon IBAN") {
+            if let message { Text(message).font(Academie.police(.footnote)) }
+            ForEach(ibans, id: \.salarieId) { i in
+                Text("\(i.employeur) : \(i.ibanMasque ?? "aucun IBAN, votre salaire ne peut pas être viré")")
+                if let a = i.enAttenteMasque { Text("En attente de validation : \(a)") }
+                if let r = i.dernierRefus { Text("Dernière demande refusée : \(r.replacingOccurrences(of: "_", with: " "))") }
+                TextField("Nouvel IBAN", text: Binding(get: { saisies[i.salarieId] ?? "" }, set: { saisies[i.salarieId] = $0 }))
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.characters)
+                SecureField("Votre mot de passe", text: Binding(get: { motsDePasse[i.salarieId] ?? "" }, set: { motsDePasse[i.salarieId] = $0 }))
+                    .textContentType(.password)
+                Button("Demander un changement") {
+                    Task { @MainActor in await demander(i.salarieId) }
+                }
+                .disabled(envoi || (saisies[i.salarieId] ?? "").isEmpty || (motsDePasse[i.salarieId] ?? "").isEmpty)
+            }
+        }
+        .task { @MainActor in await charger() }
+    }
+
+    @MainActor
+    private func charger() async {
+        guard let client = modele.client else { return }
+        do {
+            ibans = try await client.paieMesIbans()
+        } catch ErreurApi.nonAuthentifie {
+            modele.sessionPerdue()
+        } catch ErreurApi.introuvable, ErreurApi.interdit {
+            ibans = []
+        } catch {
+            if Task.isCancelled || error is CancellationError { return }
+            message = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func demander(_ salarie: String) async {
+        guard let client = modele.client else { return }
+        let iban = saisies[salarie] ?? ""
+        let mdp = motsDePasse[salarie] ?? ""
+        motsDePasse[salarie] = ""
+        envoi = true
+        message = nil
+        defer { envoi = false }
+        do {
+            try await client.paieDemanderMonIban(salarieId: salarie, iban: iban, motDePasse: mdp)
+            saisies[salarie] = ""
+            message = "Demande envoyée : votre gestionnaire doit la valider."
+            await charger()
+        } catch ErreurApi.nonAuthentifie {
+            modele.sessionPerdue()
+        } catch {
+            message = error.localizedDescription
         }
     }
 }

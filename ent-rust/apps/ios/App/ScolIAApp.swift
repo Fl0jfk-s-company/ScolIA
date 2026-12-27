@@ -15,6 +15,7 @@ struct ScolIAApp: App {
 
     init() {
         SalleVisioConfig.fournisseur = SalleVisioLiveKit()
+        Academie.appliquerBarres()
     }
 
     var body: some Scene {

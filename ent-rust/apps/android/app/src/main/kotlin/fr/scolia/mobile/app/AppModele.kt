@@ -124,6 +124,26 @@ class AppModele(app: Application) : AndroidViewModel(app) {
      */
     val journalAppel = JournalAppelHorsLigne()
 
+    /** Exclusions de cours dont l'envoi a échoué (élève → nom) : en mémoire seulement, rappelées sur l'écran d'appel. */
+    val exclusionsNonTransmises = androidx.compose.runtime.mutableStateMapOf<String, String>()
+
+    /** Pointages de retenue pris sans réseau : mêmes règles que le journal d'appel (chiffré, minuit, fin de session). */
+    val journalRetenue = fr.scolia.mobile.core.JournalRetenue()
+
+    fun enregistrerJournalRetenue() {
+        if (journalRetenue.nbEnAttente() == 0) {
+            cache.effacer(CLE_JOURNAL_RETENUE)
+            return
+        }
+        val minuit = java.time.LocalDate.now().plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        cache.ecrire(CLE_JOURNAL_RETENUE, EntreeCache(journalRetenue.exporter(), System.currentTimeMillis(), minuit))
+    }
+
+    private fun relireJournalRetenue() {
+        val e = cache.lire(CLE_JOURNAL_RETENUE) ?: return
+        if (e.echue(System.currentTimeMillis()) || runCatching { journalRetenue.importer(e.json) }.isFailure) cache.effacer(CLE_JOURNAL_RETENUE)
+    }
+
     fun enregistrerJournalAppel() {
         if (journalAppel.nbEnAttente() == 0) {
             cache.effacer(CLE_JOURNAL_APPEL)
@@ -149,8 +169,33 @@ class AppModele(app: Application) : AndroidViewModel(app) {
 
     private fun effacerJournalAppel() {
         journalAppel.toutEffacer()
+        journalRetenue.toutEffacer()
+        cache.effacer(CLE_JOURNAL_RETENUE)
+        exclusionsNonTransmises.clear()
         cache.effacer(CLE_JOURNAL_APPEL)
+        journalNuit.importer("[]")
+        cache.effacer("journal-appel-nuit")
         effacerVoyages()
+    }
+
+    /** Appel de nuit à l'internat (I10) : pointages pris sans réseau, chiffrés sur le téléphone, 24 h au plus. */
+    val journalNuit = fr.scolia.mobile.core.JournalAppelNuit()
+
+    fun enregistrerJournalNuit() {
+        if (journalNuit.enAttente().isEmpty()) {
+            cache.effacer("journal-appel-nuit")
+            return
+        }
+        val maintenant = System.currentTimeMillis()
+        cache.ecrire("journal-appel-nuit", EntreeCache(journalNuit.exporter(), maintenant, maintenant + DureeCache.MAX_MS))
+    }
+
+    fun relireJournalNuit() {
+        if (journalNuit.enAttente().isNotEmpty()) return
+        val e = cache.lire("journal-appel-nuit") ?: return
+        if (e.echue(System.currentTimeMillis()) || runCatching { journalNuit.importer(e.json) }.isFailure) {
+            cache.effacer("journal-appel-nuit")
+        }
     }
 
     /**
@@ -333,6 +378,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         // DA1 : aucune lecture échue ne survit au démarrage.
         cache.purgerEchues(System.currentTimeMillis())
         relireJournalAppel()
+        relireJournalRetenue()
         relireJournalAppelsVoyage()
         // Session mobile existante (jeton au coffre) : reprise directe, verrou biométrique ensuite.
         actif?.let {
@@ -558,3 +604,5 @@ class AppModele(app: Application) : AndroidViewModel(app) {
 }
 
 private const val CLE_JOURNAL_APPEL = "appel.hors_ligne.journal"
+
+private const val CLE_JOURNAL_RETENUE = "retenue.hors_ligne.journal"

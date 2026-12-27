@@ -134,6 +134,7 @@ mod tests {
             manquants: 0,
             bloques: 0,
             prets: 0,
+            reprise: false,
         }
     }
 

@@ -173,6 +173,11 @@ impl DroitsMoteur {
         self.a("rh.entretiens.gerer")
     }
 
+    /// Décider les demandes et tenir le plan de formation (`rh.formation.gerer`, socle 49, RH8).
+    pub fn peut_gerer_formation_rh(&self) -> bool {
+        self.a("rh.formation.gerer")
+    }
+
     /// Générer et déposer les déclarations sociales nominatives (`paie.dsn.generer`, socle 49, RH17).
     pub fn peut_generer_dsn(&self) -> bool {
         self.a("paie.dsn.generer")
@@ -307,6 +312,11 @@ impl DroitsMoteur {
         self.a("personnels.gerer")
     }
 
+    /// Restreindre l'affichage du nom d'un agent menacé (PRS-11).
+    pub fn peut_proteger_identite(&self) -> bool {
+        self.a("personnels.confidentiel.gerer")
+    }
+
     /// Voir qui est de service (`planning.lire`) ou tenir le planning (`planning.gerer`).
     pub fn peut_lire_planning(&self) -> bool {
         self.a("planning.lire") || self.peut_gerer_planning()
@@ -319,6 +329,21 @@ impl DroitsMoteur {
     /// Revue des accès du personnel et tableau de qualité (`acces.revue`, administration et direction).
     pub fn peut_revoir_acces(&self) -> bool {
         self.a("acces.revue")
+    }
+
+    /// Recueillir les vœux, arbitrer et publier la répartition à venir (`services.voeux`, direction).
+    pub fn peut_recueillir_voeux(&self) -> bool {
+        self.a("services.voeux")
+    }
+
+    /// Service dû, états de service, rémunération indicative des missions (`personnels.service_du.gerer`).
+    pub fn peut_gerer_service_du(&self) -> bool {
+        self.a("personnels.service_du.gerer")
+    }
+
+    /// Ouvrir une visite d'une journée ou un accès de secours (`acces.temporaire`, administration et direction).
+    pub fn peut_ouvrir_acces_temporaire(&self) -> bool {
+        self.a("acces.temporaire")
     }
 
     /// Gérer les activités périscolaires : inscriptions, séances, appel (`periscolaire.gerer`).
@@ -374,6 +399,11 @@ impl DroitsMoteur {
     /// Gérer la restauration : annuler un passage, saisir après coup, volumes (socle 40).
     pub fn peut_gerer_repas(&self) -> bool {
         self.a_etablissement("repas.gerer")
+    }
+
+    /// Exports comptables : produire, télécharger de nouveau, annuler (`facturation.exporter`, distinct de la gestion).
+    pub fn peut_exporter_facturation(&self) -> bool {
+        self.a_etablissement("facturation.exporter")
     }
 
     /// Générer, émettre, prélever, relancer, exporter (S2-9).

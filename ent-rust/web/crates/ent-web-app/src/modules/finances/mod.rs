@@ -18,9 +18,9 @@ pub use famille::PageFinancesFamille;
 
 use ent_web_api::types_finances::{
     AjustementLotDto, ArticleBody, AvoirBody, ExecutionBody, ExportComptableBody,
-    ExportPrelevementsBody, FactureDetailDto, FactureResumeDto, FoyerEcarteDto, FoyerLotDto,
-    GenerationBody, ModePaiementBody, ParametresFinancesBody, PreparationBody, ReglementBody,
-    ReportLotBody, TarifBody,
+    ExportComptableDto, ExportPrelevementsBody, FactureDetailDto, FactureResumeDto, FoyerEcarteDto,
+    FoyerLotDto, GenerationBody, ModePaiementBody, ParametresFinancesBody, PreparationBody,
+    ReglementBody, ReportLotBody, TarifBody,
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
@@ -50,6 +50,7 @@ pub fn PageComptabilite() -> impl IntoView {
     let onglet = RwSignal::new("factures".to_string());
     let moteur = use_droits_moteur();
     let gestion = Signal::derive(move || moteur.get().peut_gerer_facturation());
+    let exporter = Signal::derive(move || moteur.get().peut_exporter_facturation());
     view! {
         <Title text="Comptabilité"/>
         <EnTetePage titre="Comptabilité" sous_titre="Facturation des familles, prélèvements, relances et export comptable".to_string()/>
@@ -62,6 +63,18 @@ pub fn PageComptabilite() -> impl IntoView {
                 " "
                 <LienBouton href=crate::modules::pilotage_paiements::ADRESSE_PILOTAGE_PAIEMENTS variante=Variante::Secondaire>
                     "Pilotage des paiements"
+                </LienBouton>
+                " "
+                <LienBouton href=crate::modules::finances_consommations::ADRESSE_CONSOMMATIONS variante=Variante::Secondaire>
+                    "Consommations à facturer"
+                </LienBouton>
+                " "
+                <LienBouton href=crate::modules::finances_sortie::ADRESSE_SOLDE_SORTIE variante=Variante::Secondaire>
+                    "Solde de sortie d'un élève"
+                </LienBouton>
+                " "
+                <LienBouton href=crate::noyau::navigation::REDUCTIONS variante=Variante::Secondaire>
+                    "Réductions (fratrie, personnel)"
                 </LienBouton>
                 " "
                 <LienBouton href=crate::modules::surendettement::ADRESSE_SURENDETTEMENT variante=Variante::Secondaire>
@@ -84,7 +97,7 @@ pub fn PageComptabilite() -> impl IntoView {
             "prelevements" => view! { <OngletPrelevements gestion=gestion/> }.into_any(),
             "relances" => view! { <OngletRelances gestion=gestion/> }.into_any(),
             "parametrage" => view! { <OngletParametrage gestion=gestion/> }.into_any(),
-            "export" => view! { <OngletExport gestion=gestion/> }.into_any(),
+            "export" => view! { <OngletExport droit=exporter/> }.into_any(),
             _ => view! { <OngletFactures gestion=gestion/> }.into_any(),
         }}
     }
@@ -1085,7 +1098,7 @@ fn FormTarif(annee: RwSignal<String>, recharger: Callback<()>) -> impl IntoView 
 // ---------------------------------------------------------------------------
 
 #[component]
-fn OngletExport(gestion: Signal<bool>) -> impl IntoView {
+fn OngletExport(droit: Signal<bool>) -> impl IntoView {
     let exports = LocalResource::new(|| async { session::client().exports_comptables().await });
     let recharger = Callback::new(move |_| exports.refetch());
     let debut = RwSignal::new(String::new());
@@ -1118,7 +1131,7 @@ fn OngletExport(gestion: Signal<bool>) -> impl IntoView {
         });
     });
     view! {
-        <Show when=move || gestion.get()>
+        <Show when=move || droit.get()>
             <section class="pile carte" aria-labelledby="fin-export">
                 <h2 id="fin-export">"Nouvel export"</h2>
                 <p>"Période close seulement. Chaque pièce n'est exportée qu'une fois ; format scolia_ecritures_v1 (colonnes du fichier des écritures comptables)."</p>
@@ -1140,14 +1153,15 @@ fn OngletExport(gestion: Signal<bool>) -> impl IntoView {
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun export" message="Aucun export comptable n'a encore été produit."/> }.into_any(),
                 Some(Ok(l)) => view! {
                     <div class="fin-defilement"><table class="fin-tableau"><caption class="ui-sr">"Exports comptables"</caption>
-                        <thead><tr><th scope="col">"Export"</th><th scope="col">"Période"</th><th scope="col">"Écritures"</th><th scope="col">"Total"</th><th scope="col">"Empreinte"</th></tr></thead>
+                        <thead><tr><th scope="col">"Export"</th><th scope="col">"Période"</th><th scope="col">"Écritures"</th><th scope="col">"Total"</th><th scope="col">"Empreinte"</th><th scope="col">"Actions"</th></tr></thead>
                         <tbody>{l.into_iter().map(|e| view! {
                             <tr>
-                                <th scope="row">{e.numero}</th>
+                                <th scope="row">{e.numero.clone()}</th>
                                 <td>{format!("{} → {}", e.debut.format("%d/%m/%Y"), e.fin.format("%d/%m/%Y"))}</td>
                                 <td>{e.nb_ecritures}</td>
                                 <td class="fin-nombre">{euros(e.total_debit_centimes)}</td>
                                 <td><code>{e.empreinte.chars().take(16).collect::<String>()}"…"</code></td>
+                                <td><ActionsExport export=e.clone() droit=droit recharger=recharger fichier=fichier/></td>
                             </tr>
                         }).collect_view()}</tbody>
                     </table></div>
@@ -1155,4 +1169,60 @@ fn OngletExport(gestion: Signal<bool>) -> impl IntoView {
             }}
         </section>
     }
+}
+
+/// Re-téléchargement et annulation motivée d'un export déjà réalisé (R-CG14 : les pièces redeviennent exportables).
+#[component]
+fn ActionsExport(
+    export: ExportComptableDto,
+    droit: Signal<bool>,
+    recharger: Callback<()>,
+    fichier: RwSignal<Option<(String, String)>>,
+) -> impl IntoView {
+    let id = export.id;
+    let numero = export.numero.clone();
+    let motif = RwSignal::new(String::new());
+    let confirmer = RwSignal::new(false);
+    let ecriture = Ecriture::nouveau(recharger);
+    let annule = export
+        .annule_le
+        .map(|le| format!("Annulé le {}", le.format("%d/%m/%Y")));
+    view! {
+        <Show when=move || droit.get()>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new({
+                let numero = numero.clone();
+                move |_| {
+                    let numero = numero.clone();
+                    ecriture.lancer(async move {
+                        let e = session::client().export_comptable_contenu(id).await?;
+                        if let Some(c) = e.contenu.as_deref() {
+                            fichier.set(Some((lien_telechargement(c, "text/plain"), format!("{numero}.txt"))));
+                        }
+                        Ok(format!("Export {numero} prêt à enregistrer ; la consultation est tracée."))
+                    })
+                }
+            })>"Télécharger de nouveau"</Bouton>
+            {annule.clone().map(|t| view! { <span>{t}</span> })}
+            {annule.is_none().then(|| view! { <details>
+                <summary>"Annuler"</summary>
+                <ChampTexte id=format!("fin-exp-motif-{id}") libelle="Motif (5 à 500 caractères)" valeur=motif/>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    if !(5..=500).contains(&motif.get_untracked().trim().chars().count()) {
+                        return ecriture.erreur.set(Some("Motif de 5 à 500 caractères.".into()));
+                    }
+                    confirmer.set(true);
+                })>"Annuler l'export"</Bouton>
+                <Confirmation ouvert=confirmer id=format!("fin-exp-annuler-{id}") titre="Annuler cet export ?"
+                    message="Ses pièces redeviendront exportables : si le fichier a déjà été importé en comptabilité, elles y entreraient deux fois." libelle_confirmer="Annuler l'export"
+                    on_confirmer=Callback::new(move |_| {
+                        let m = motif.get_untracked();
+                        ecriture.lancer(async move {
+                            session::client().annuler_export_comptable(id, m.trim()).await?;
+                            Ok("Export annulé : ses pièces redeviennent exportables.".to_string())
+                        })
+                    })/>
+            </details> })}
+            <RetourEcriture ecriture=ecriture/>
+        </Show>
+    }.into_any()
 }

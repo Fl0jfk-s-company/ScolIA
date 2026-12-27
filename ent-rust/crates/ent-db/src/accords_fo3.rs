@@ -995,7 +995,11 @@ impl PgEnt {
         let mut mentions = Vec::new();
         let preuve = match p {
             None => {
-                mentions.push("Aucune signature de la brique du socle 7 : la décision est enregistrée en ligne, sans preuve renforcée.".into());
+                mentions.push(match canal.as_str() {
+                    "papier" => "Réponse recopiée par un agent d'après un papier signé : le papier est à conserver au dossier.",
+                    "guichet" => "Réponse donnée au guichet et saisie par un agent : aucune signature électronique.",
+                    _ => "Aucune signature de la brique du socle 7 : la décision est enregistrée en ligne, sans preuve renforcée.",
+                }.into());
                 None
             }
             Some((

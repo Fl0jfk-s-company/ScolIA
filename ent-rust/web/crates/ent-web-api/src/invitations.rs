@@ -45,7 +45,58 @@ impl ClientAccueilPublic {
     }
 }
 
+impl ClientAccueilPublic {
+    pub async fn lien_invitation(&self, slug: &str, jeton: String) -> Result<InvLienDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/invitation-evenement/{}/lien/consulter", propre(slug)),
+            Some(corps(&InvJetonBody { jeton })?),
+        )
+        .await
+    }
+
+    pub async fn renvoyer_lien_invitation(
+        &self,
+        slug: &str,
+        email: String,
+    ) -> Result<AccuseDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/invitation-evenement/{}/lien/renvoyer", propre(slug)),
+            Some(corps(&InvRenvoiBody { email })?),
+        )
+        .await
+    }
+}
+
 impl ApiClient {
+    pub async fn envoyer_liens_invitation(&self, id: Uuid) -> Result<AccuseDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/invitations-evenements/{id}/liens"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn creer_lien_invite(&self, invite: Uuid) -> Result<InvLienCreeDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/invitations-evenements/invites/{invite}/lien"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn annuler_lien_invite(&self, invite: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/invitations-evenements/invites/{invite}/lien"),
+            None,
+        )
+        .await
+    }
+
     pub async fn invitations(&self) -> Result<Vec<InvEvenementDto>, ApiError> {
         self.appel(Methode::Get, "/invitations-evenements", None)
             .await

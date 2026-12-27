@@ -469,6 +469,45 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
+        let (invitations, vacants, sans_pp, creneaux, expirees, sans_referent): (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+            "SELECT
+               (SELECT count(*) FROM ent_agent_invitation i
+                 WHERE i.etablissement_id = $1 AND i.utilisee_le IS NULL AND i.annulee_le IS NULL),
+               (SELECT count(*) FROM ent_service_enseignement s
+                  JOIN ent_annee_scolaire y ON y.etablissement_id = s.etablissement_id AND y.id = s.annee_id AND y.statut = 'courante'
+                 WHERE s.etablissement_id = $1 AND s.etat = 'ouvert'
+                   AND NOT EXISTS (SELECT 1 FROM ent_service_intervenant i
+                                    WHERE i.etablissement_id = s.etablissement_id AND i.service_id = s.id AND i.annule_le IS NULL
+                                      AND i.nature IN ('titulaire', 'suppleant') AND i.du <= $2 AND (i.au IS NULL OR i.au >= $2))),
+               (SELECT count(*) FROM ent_classe c
+                  JOIN ent_annee_scolaire y ON y.etablissement_id = c.etablissement_id AND y.id = c.annee_id AND y.statut = 'courante'
+                 WHERE c.etablissement_id = $1 AND c.archivee_le IS NULL
+                   AND NOT EXISTS (SELECT 1 FROM ent_mission m
+                                     JOIN ent_mission_type t ON t.id = m.type_id AND t.code = 'professeur_principal'
+                                     JOIN ent_mission_perimetre p ON p.etablissement_id = m.etablissement_id AND p.mission_id = m.id
+                                          AND p.nature = 'classe'
+                                    WHERE m.etablissement_id = c.etablissement_id AND p.cible_id = c.id AND m.annule_le IS NULL
+                                      AND m.du <= $2 AND (m.au IS NULL OR m.au >= $2))),
+               (SELECT count(*) FROM ent_edt_creneau c
+                 WHERE c.etablissement_id = $1 AND c.service_id IS NULL AND NOT c.projete),
+               (SELECT count(*) FROM ent_agent_qualification q
+                 WHERE q.etablissement_id = $1 AND q.annule_le IS NULL AND q.valable_jusqu_au < $2
+                   AND EXISTS (SELECT 1 FROM ent_agent_engagement e
+                                WHERE e.etablissement_id = q.etablissement_id AND e.agent_id = q.agent_id
+                                  AND e.du <= $2 AND (e.au IS NULL OR e.au >= $2))
+                   AND NOT EXISTS (SELECT 1 FROM ent_agent_qualification r
+                                    WHERE r.etablissement_id = q.etablissement_id AND r.agent_id = q.agent_id AND r.code = q.code
+                                      AND r.precision IS NOT DISTINCT FROM q.precision AND r.annule_le IS NULL AND r.id <> q.id
+                                      AND (r.valable_jusqu_au IS NULL OR r.valable_jusqu_au > q.valable_jusqu_au))),
+               (SELECT count(*) FROM ent_agent_engagement e
+                 WHERE e.etablissement_id = $1 AND e.du <= $2 AND (e.au IS NULL OR e.au >= $2) AND e.referent_agent_id IS NULL
+                   AND e.nature IN ('intervenant', 'vacataire', 'benevole', 'stagiaire_ecole', 'service_civique'))",
+        )
+        .bind(etab)
+        .bind(jour)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         Ok(QualitePersonnelsDto {
             jour,
             partis_avec_acces_ouvert: partis,
@@ -476,6 +515,12 @@ impl PgEnt {
             sans_passkey,
             engagements_limites_sans_fin: limites,
             delegations_ouvertes_60_jours: deleg,
+            invitations_en_attente: invitations,
+            services_vacants: vacants,
+            classes_sans_pp: sans_pp,
+            creneaux_sans_service: creneaux,
+            qualifications_expirees: expirees,
+            intervenants_sans_referent: sans_referent,
         })
     }
 }

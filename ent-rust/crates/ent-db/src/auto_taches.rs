@@ -80,6 +80,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "annee.jalons",
+        29,
+        "Recalcul des dates du calendrier de l'année",
+        86400,
+        false,
+    ),
+    t(
         "assiduite.arret_mois",
         12,
         "Arrêt du décompte d'assiduité du mois terminé",
@@ -106,6 +113,20 @@ pub const TACHES: &[TacheDeclaree] = &[
         "Vérification de l'assiduité",
         60,
         false,
+    ),
+    t(
+        "controles.passage",
+        31,
+        "Passage des contrôles de cohérence",
+        3600,
+        false,
+    ),
+    t(
+        "copies.repro",
+        44,
+        "Rappel des copies à retirer et effacement des fichiers à imprimer",
+        3600,
+        true,
     ),
     t(
         "delegation.balayage",
@@ -155,6 +176,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         27,
         "Alertes avant l'échéance des demandes de droits",
         3600,
+        false,
+    ),
+    t(
+        "ecole.appels_retard",
+        50,
+        "Alerte des appels en retard au premier degré",
+        600,
         false,
     ),
     t(
@@ -234,6 +262,7 @@ pub const TACHES: &[TacheDeclaree] = &[
         60,
         true,
     ),
+    t("materiel.veille", 44, "Alertes d'astreinte et relais", 60, true),
     t(
         "messagerie.courriels_secours",
         16,
@@ -270,6 +299,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "publications.resume",
+        17,
+        "Résumé hebdomadaire des publications non lues",
+        900,
+        true,
+    ),
+    t(
         "rcd.remontees",
         15,
         "Remontées hebdomadaires du remplacement de courte durée",
@@ -285,6 +321,13 @@ pub const TACHES: &[TacheDeclaree] = &[
     ),
     t("rdv.rappels", 19, "Rappels de rendez-vous", 300, true),
     t(
+        "regles.balayage",
+        31,
+        "Passage des règles de l'établissement",
+        3600,
+        false,
+    ),
+    t(
         "remplacements.purge",
         15,
         "Effacement des demandes de remplacement échues",
@@ -298,6 +341,14 @@ pub const TACHES: &[TacheDeclaree] = &[
         3600,
         true,
     ),
+    t(
+        "rh.compteurs",
+        49,
+        "Compteurs de congés : acquisition mensuelle, décompte et recrédit",
+        900,
+        false,
+    ),
+    t("securite_locaux.echeances", 44, "Rappel des échéances de sécurité des locaux", 3600, true),
     t(
         "structure.fermetures_levees",
         5,

@@ -21,7 +21,7 @@ struct EcranEleves: View {
                     .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
                     .accessibilityIdentifier("eleves-recherche")
-                if !FicheEleve.termeRecevable(saisie) { Text("Au moins deux caractères.").font(.caption).foregroundStyle(.red) }
+                if !FicheEleve.termeRecevable(saisie) { Text("Au moins deux caractères.").font(Academie.police(.caption)).foregroundStyle(.red) }
                 Button("Rechercher") {
                     if FicheEleve.termeRecevable(saisie) { terme = saisie.trimmingCharacters(in: .whitespaces); decalage = 0 }
                 }
@@ -30,7 +30,7 @@ struct EcranEleves: View {
             Chargeur(modele: modele, cle: "eleves|\(terme)|\(decalage)", charger: {
                 direct(try await sansAcces(EleveListe()) { try await modele.client!.listerEleves(terme, decalage: decalage) })
             }) { l, _ in
-                Text(FicheEleve.resume(l)).font(.subheadline)
+                Text(FicheEleve.resume(l)).font(Academie.police(.subheadline))
                 ForEach(l.eleves) { e in
                     NavigationLink {
                         FicheAllegee(modele: modele, ligne: e)
@@ -90,8 +90,10 @@ private struct FicheAllegee: View {
                     }
                 }
             }
+            AppelerFamille(modele: modele, eleveId: ligne.id)
         }
         .navigationTitle(FicheEleve.nomComplet(ligne))
+        .masqueSiCapture()
     }
 }
 #endif

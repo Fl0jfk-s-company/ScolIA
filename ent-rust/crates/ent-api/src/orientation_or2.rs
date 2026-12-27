@@ -25,6 +25,7 @@ pub fn routes() -> Router<AppState> {
         .route("/orientation/niveaux/{id}/sans-activite", get(sans_activite))
         .route("/orientation/activites", get(activites).post(activite_creer))
         .route("/orientation/activites/{id}/modification", post(activite_modifier))
+        .route("/orientation/activites/{id}/equipe", get(equipe))
         .route("/orientation/activites/{id}/publication", post(publier))
         .route("/orientation/activites/{id}/annulation", post(annuler))
         .route("/orientation/activites/{id}/cloture", post(clore))
@@ -110,6 +111,10 @@ async fn activites(State(st): State<AppState>, s: EntSession, Query(q): Query<An
 
 async fn activite_creer(State(st): State<AppState>, s: EntSession, Json(n): Json<NouvelleActivite>) -> Res<(StatusCode, Json<Cree>)> {
     st.ent.orientation_activite_creer_for_actor(s.etablissement_id, s.user_id, &s.role, n).await.map(|id| (StatusCode::CREATED, Json(Cree { id }))).map_err(map_db)
+}
+
+async fn equipe(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ent_db::orientation_or2::EquipeActivite>> {
+    json(st.ent.orientation_equipe_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
 async fn activite_modifier(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(m): Json<ModifActivite>) -> Res<StatusCode> {

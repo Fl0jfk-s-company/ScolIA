@@ -91,8 +91,9 @@ pub fn email_compte_eleve_defaut(eleve: &Eleve) -> String {
 /// Secret aléatoire **jamais divulgué** (ni renvoyé, ni journalisé) : il satisfait la colonne
 /// non nulle ; l'élève choisit son mot de passe par le lien d'activation (audit A-01).
 pub fn generer_mot_de_passe_temporaire() -> String {
-    let raw = Uuid::new_v4().simple().to_string();
-    format!("Eleve{}!", &raw[..12])
+    // Préfixe sans mot connu : « Eleve… » était refusé par la règle des mots de passe devinables quand le tirage
+    // ne donnait que des chiffres (environ 1 sur 300).
+    format!("Zq{}!", Uuid::new_v4().simple())
 }
 
 /// `adresse_defaut_autorisee` : vrai seulement en labo/test. L'adresse dérivée `@ent.lab`

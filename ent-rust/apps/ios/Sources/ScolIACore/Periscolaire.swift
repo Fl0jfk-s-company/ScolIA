@@ -129,6 +129,11 @@ public extension ApiClient {
         try await get("/periscolaire/activites/\(seg(activiteId))/inscriptions")
     }
 
+    /// La liste proposée à l'appel (grille du jour et présences exceptionnelles) : le serveur la compose.
+    func attendusSeance(_ seanceId: String) async throws -> [InscriptionActivite] {
+        try await get("/periscolaire/seances/\(seg(seanceId))/attendus")
+    }
+
     func appelActivite(_ seanceId: String) async throws -> AppelActivite {
         try await get("/periscolaire/seances/\(seg(seanceId))/appel")
     }

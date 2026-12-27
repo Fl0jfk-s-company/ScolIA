@@ -72,4 +72,22 @@ pub struct QualitePersonnelsDto {
     pub engagements_limites_sans_fin: i64,
     /// Délégations accordées depuis plus de 60 jours.
     pub delegations_ouvertes_60_jours: i64,
+    /// Invitations envoyées, ni acceptées ni annulées.
+    #[serde(default)]
+    pub invitations_en_attente: i64,
+    /// Services ouverts de l'année courante sans titulaire ni suppléant ce jour.
+    #[serde(default)]
+    pub services_vacants: i64,
+    /// Classes de l'année courante sans professeur principal ce jour.
+    #[serde(default)]
+    pub classes_sans_pp: i64,
+    /// Créneaux de l'emploi du temps qui ne disent pas quel service ils servent.
+    #[serde(default)]
+    pub creneaux_sans_service: i64,
+    /// Qualifications expirées, non renouvelées, de personnes encore en poste.
+    #[serde(default)]
+    pub qualifications_expirees: i64,
+    /// Intervenants, vacataires, bénévoles et stagiaires présents sans référent.
+    #[serde(default)]
+    pub intervenants_sans_referent: i64,
 }

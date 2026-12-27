@@ -3,7 +3,7 @@
 use chrono::NaiveDate;
 use ent_web_api::types_invitations::InvPersonneBody;
 
-/// Une ligne par personne : « Prénom ; Nom ; JJ/MM/AAAA » (date facultative).
+/// Une ligne par personne : « Prénom ; Nom », puis au choix une adresse e-mail et une date de naissance.
 pub fn personnes_saisies(texte: &str) -> Result<Vec<InvPersonneBody>, String> {
     texte
         .lines()
@@ -11,26 +11,29 @@ pub fn personnes_saisies(texte: &str) -> Result<Vec<InvPersonneBody>, String> {
         .filter(|l| !l.is_empty())
         .map(|ligne| {
             let mut c = ligne.split([';', '\t']).map(str::trim);
-            let (prenom, nom, date) = (c.next(), c.next(), c.next().unwrap_or(""));
-            let (Some(prenom), Some(nom)) = (prenom, nom) else {
+            let (Some(prenom), Some(nom)) = (c.next(), c.next()) else {
                 return Err(format!("Ligne à compléter (prénom ; nom) : {ligne}"));
             };
             if prenom.is_empty() || nom.is_empty() {
                 return Err(format!("Ligne à compléter (prénom ; nom) : {ligne}"));
             }
-            let naissance = if date.is_empty() {
-                None
-            } else {
-                Some(
-                    NaiveDate::parse_from_str(date, "%d/%m/%Y")
-                        .or_else(|_| NaiveDate::parse_from_str(date, "%Y-%m-%d"))
-                        .map_err(|_| format!("Date illisible (JJ/MM/AAAA) : {ligne}"))?,
-                )
-            };
+            let (mut email, mut naissance) = (None, None);
+            for champ in c.filter(|c| !c.is_empty()) {
+                if champ.contains('@') {
+                    email = Some(champ.to_string());
+                } else {
+                    naissance = Some(
+                        NaiveDate::parse_from_str(champ, "%d/%m/%Y")
+                            .or_else(|_| NaiveDate::parse_from_str(champ, "%Y-%m-%d"))
+                            .map_err(|_| format!("Date illisible (JJ/MM/AAAA) : {ligne}"))?,
+                    );
+                }
+            }
             Ok(InvPersonneBody {
                 prenom: prenom.into(),
                 nom: nom.into(),
                 naissance,
+                email,
             })
         })
         .collect()

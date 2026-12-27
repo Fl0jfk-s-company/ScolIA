@@ -2,10 +2,11 @@
 import ScolIACore
 import SwiftUI
 
-let ecranEngagementVoyage = EcranDeclare(.engagementVoyage) { EcranEngagementVoyage(modele: $0.modele) }
+let ecranEngagementVoyage = EcranDeclare(.engagementVoyage) { EcranEngagementVoyage(modele: $0.modele, profil: $0.espace.profil) }
 
-// « Autorisation de voyage » (famille), miroir de `EngagementVoyage.kt` (Android) : accepter ou refuser, pour son enfant, l'engagement
-// d'une sortie ou d'un voyage. Le serveur juge tout. Rien en cache hors ligne ; paiements et pièces restent sur le web.
+// « Autorisation de voyage » (famille, élève majeur), miroir de `EngagementVoyage.kt` (Android) : accepter ou refuser l'engagement d'une
+// sortie ou d'un voyage, pour son enfant ou pour soi-même quand on est majeur ; un titulaire peut aussi s'opposer. Le serveur juge tout
+// (lien, majorité, prix à jour). Rien en cache hors ligne ; paiements et pièces restent sur le web.
 
 private struct Choix: Identifiable {
     let e: EngagementVoyage
@@ -15,7 +16,9 @@ private struct Choix: Identifiable {
 
 struct EcranEngagementVoyage: View {
     let modele: AppModele
+    var profil: Profil = .famille
     @State private var choix: Choix?
+    @State private var opposition: EngagementVoyage?
     @State private var envoi = false
     @State private var message: String?
     @State private var erreur: String?
@@ -38,24 +41,62 @@ struct EcranEngagementVoyage: View {
                         Button(c.decision == "accepte" ? "Autoriser" : "Refuser", role: c.decision == "accepte" ? nil : .destructive) { Task { await signer(c, recharger) } }
                     }
                 } message: {
-                    if let c = choix { Text("\(EngagementVoyageEcran.titre(c.e)), \(EngagementVoyageEcran.periode(c.e)).") }
+                    if let c = choix { Text(EngagementVoyageEcran.resumeConfirmation(c.e)) }
+                }
+                .confirmationDialog("Confirmer votre opposition ?",
+                                    isPresented: Binding(get: { opposition != nil }, set: { if !$0 { opposition = nil } }), titleVisibility: .visible) {
+                    if let e = opposition {
+                        Button("Confirmer mon opposition", role: .destructive) { Task { await opposer(e, recharger) } }
+                    }
+                } message: {
+                    if let e = opposition { Text("\(EngagementVoyageEcran.titre(e)). \(EngagementVoyageEcran.mentionOpposition)") }
                 }
                 ForEach(liste) { e in
                     Section(EngagementVoyageEcran.titre(e)) {
                         Text(EngagementVoyageEcran.periode(e))
-                        if let p = e.pointRendezVous, !p.isEmpty { Text("Rendez-vous : \(p)").font(.callout) }
-                        Text(EngagementVoyageEcran.libelleDecision(e.decision)).font(.callout)
+                        if let d = e.destinationLibelle, !d.isEmpty { Text(d).font(Academie.police(.callout)) }
+                        if let p = e.pointRendezVous, !p.isEmpty { Text("Rendez-vous : \(p)").font(Academie.police(.callout)) }
+                        if let prix = EngagementVoyageEcran.libellePrix(e) { Text(prix).font(Academie.police(.headline)).accessibilityIdentifier("engagement-prix-\(e.participantId)") }
+                        if let paiement = EngagementVoyageEcran.libellePaiement(e) { Text(paiement).font(Academie.police(.callout)) }
+                        Text(EngagementVoyageEcran.libelleDecision(e.decision)).font(Academie.police(.callout))
                         if e.signable {
                             Button("J'autorise") { choix = Choix(e: e, decision: "accepte") }.disabled(envoi)
                             Button("Je refuse", role: .destructive) { choix = Choix(e: e, decision: "refuse") }.disabled(envoi)
                         }
+                        if EngagementVoyageEcran.peutOpposer(profil, e) {
+                            Button("Je m'oppose à cette sortie", role: .destructive) { opposition = e }.disabled(envoi)
+                                .accessibilityIdentifier("engagement-opposer-\(e.participantId)")
+                        }
                     }
                 }
-                Section { Text(EngagementVoyageEcran.mentionWeb).font(.footnote).foregroundStyle(.secondary) }
+                Section { Text(EngagementVoyageEcran.mentionWeb).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
             }
         }
         .navigationTitle("Autorisation de voyage")
         .masqueSiCapture()
+    }
+
+    @MainActor
+    private func opposer(_ e: EngagementVoyage, _ recharger: () -> Void) async {
+        envoi = true
+        erreur = nil
+        message = nil
+        defer { envoi = false; opposition = nil }
+        do {
+            try await modele.cles.executer(EngagementVoyageEcran.intentionOpposition(e), famille: EngagementVoyageEcran.famille(e)) { (k: String) async throws -> Void in
+                try await modele.client!.opposerEngagementVoyage(e, cle: k)
+            }
+            message = EngagementVoyageEcran.opposition
+            recharger()
+        } catch ErreurApi.nonAuthentifie {
+            modele.sessionPerdue()
+        } catch ErreurApi.appliTropAncienne(let m) {
+            modele.miseAJourRequise = m
+        } catch {
+            erreur = error.localizedDescription
+            // Le prix ou la sortie ont pu changer depuis : la carte se relit avant un nouvel essai.
+            if case ErreurApi.refus = error { recharger() }
+        }
     }
 
     @MainActor
@@ -76,6 +117,8 @@ struct EcranEngagementVoyage: View {
             modele.miseAJourRequise = m
         } catch {
             erreur = error.localizedDescription
+            // Le prix ou la sortie ont pu changer depuis : la carte se relit avant un nouvel essai.
+            if case ErreurApi.refus = error { recharger() }
         }
     }
 }

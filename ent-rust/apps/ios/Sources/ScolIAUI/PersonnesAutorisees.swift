@@ -17,7 +17,7 @@ struct EcranPersonnesAutorisees: View {
                     ForEach(contacts) { c in
                         Ligne(titre: PersonnesAutorisees.nom(c), detail: PersonnesAutorisees.detail(c), droite: PersonnesAutorisees.telephones(c).first)
                     }
-                    Section { Text(PersonnesAutorisees.mentionWeb).font(.footnote).foregroundStyle(.secondary) }
+                    Section { Text(PersonnesAutorisees.mentionWeb).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
                 }
             }
         }

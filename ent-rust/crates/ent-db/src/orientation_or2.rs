@@ -91,6 +91,19 @@ pub struct CibleActivite {
     pub eleve_id: Option<Uuid>,
 }
 
+/// Encadrants et public visé d'une activité, pour pouvoir les retirer.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct EquipeActivite {
+    pub encadrants: Vec<MembreActivite>,
+    pub publics: Vec<MembreActivite>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow)]
+pub struct MembreActivite {
+    pub id: Uuid,
+    pub libelle: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ActiviteVue {
     pub id: Uuid,
@@ -316,6 +329,30 @@ impl PgEnt {
         ori_evenement(&mut tx, etab, types::ACTIVITE_CREEE, id, acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
+    }
+
+    /// Qui encadre et qui est visé (gestion).
+    pub async fn orientation_equipe_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<EquipeActivite, EntDbError> {
+        self.ori_gestion(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        activite_chargee(&mut tx, etab, id).await?;
+        let encadrants = sqlx::query_as::<_, MembreActivite>(
+            "SELECT e.user_id AS id, u.display_name AS libelle FROM ent_ori_activite_encadrant e JOIN ent_user u ON u.id = e.user_id \
+              WHERE e.etablissement_id = $1 AND e.activite_id = $2 ORDER BY 2, 1",
+        )
+        .bind(etab).bind(id).fetch_all(&mut *tx).await.map_err(db)?;
+        let publics = sqlx::query_as::<_, MembreActivite>(
+            "SELECT p.id, COALESCE('Niveau ' || n.libelle, 'Classe ' || c.libelle, 'Groupe ' || g.libelle, trim(el.prenom || ' ' || el.nom), 'Public') AS libelle \
+               FROM ent_ori_activite_public p \
+               LEFT JOIN ent_niveau n ON n.etablissement_id = p.etablissement_id AND n.id = p.niveau_id \
+               LEFT JOIN ent_classe c ON c.etablissement_id = p.etablissement_id AND c.id = p.classe_id \
+               LEFT JOIN ent_groupe g ON g.etablissement_id = p.etablissement_id AND g.id = p.groupe_id \
+               LEFT JOIN ent_eleve el ON el.etablissement_id = p.etablissement_id AND el.id = p.eleve_id \
+              WHERE p.etablissement_id = $1 AND p.activite_id = $2 ORDER BY 2, 1",
+        )
+        .bind(etab).bind(id).fetch_all(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(EquipeActivite { encadrants, publics })
     }
 
     pub async fn orientation_activite_modifier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, m: ModifActivite) -> Result<(), EntDbError> {

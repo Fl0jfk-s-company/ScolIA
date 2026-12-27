@@ -59,6 +59,19 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
             Some(Quota::new(3, 3600)),
             Some("email"),
         ),
+        // Lien d'embauche (socle 49) : jeton de 256 bits dans le corps, seau par IP et par jeton.
+        "/public/rh/embauche/consulter" => r(
+            "EMBAUCHE_CONSULTER",
+            Some(Quota::new(20, 900)),
+            Some(Quota::new(10, 900)),
+            Some("jeton"),
+        ),
+        "/public/rh/embauche/repondre" => r(
+            "EMBAUCHE_REPONDRE",
+            Some(Quota::new(10, 900)),
+            Some(Quota::new(5, 900)),
+            Some("jeton"),
+        ),
         // Page publique des mentions légales : lecture sans donnée personnelle de tiers, plafonnée par IP.
         "/public/mentions" => r("MENTIONS", Some(Quota::new(120, 60)), None, None),
         "/auth/reset-password" => r(
@@ -195,6 +208,18 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
             None,
             None,
         ),
+        "/invitation-evenement/{slug}/lien/consulter" => r(
+            "INVITATION_EVENEMENT_LIEN",
+            Some(Quota::new(30, 900)),
+            None,
+            None,
+        ),
+        "/invitation-evenement/{slug}/lien/renvoyer" => r(
+            "INVITATION_EVENEMENT_RENVOI",
+            Some(Quota::new(10, 900)),
+            Some(Quota::new(3, 3600)),
+            Some("email"),
+        ),
         "/invitation-evenement/{slug}/reponses" => r(
             "INVITATION_EVENEMENT",
             Some(Quota::new(20, 900)),
@@ -221,7 +246,8 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
         | "/portes-ouvertes/lien/consulter"
         | "/portes-ouvertes/lien/annuler"
         | "/portes-ouvertes/lien/changer"
-        | "/portes-ouvertes/lien/avis" => r(
+        | "/portes-ouvertes/lien/avis"
+        | "/offres-partenaires-suivi" => r(
             "ACCUEIL_PUBLIC_LIEN",
             Some(Quota::new(60, 900)),
             Some(Quota::new(20, 900)),
@@ -254,6 +280,9 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
         // Flux d'agenda à jeton : relus périodiquement, souvent par les mêmes serveurs de calendrier.
         "/cahier/c3/calendrier/{jeton}" => r("CDT_CALENDRIER", Some(Quota::new(600, 60)), None, None),
         "/edt/abonnements/flux/{jeton}" => r("EDT_FLUX", Some(Quota::new(600, 60)), None, None),
+        "/agenda/abonnements/flux/{jeton}" => {
+            r("AGENDA_FLUX", Some(Quota::new(600, 60)), None, None)
+        }
         // Invitations du personnel : à la rentrée, toute une équipe accepte depuis la même IP.
         "/invitations/personnel/consulter" => r(
             "PERSONNEL_INVITATION_CONSULTER",
@@ -277,6 +306,8 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
         "/apprentissage/maitre/{jeton}/visites/{id}/confirmer" => r("MAITRE_VISITE_CONFIRMER", Some(Quota::new(30, 300)), None, None),
         "/apprentissage/maitre/{jeton}/entretiens" => r("MAITRE_ENTRETIENS", Some(Quota::new(60, 300)), None, None),
         "/apprentissage/maitre/{jeton}/entretiens/{id}/signer" => r("MAITRE_ENTRETIEN_SIGNER", Some(Quota::new(30, 300)), None, None),
+        // Écran du hall (socle 17, AN12) : relu chaque minute par quelques appareils, souvent derrière une même IP.
+        "/affichage/flux" => r("ECRAN_HALL", Some(Quota::new(300, 900)), None, None),
         _ => return None,
     })
 }
@@ -383,6 +414,7 @@ mod tests_pf2 {
         for g in [
             "/cahier/c3/calendrier/{jeton}",
             "/edt/abonnements/flux/{jeton}",
+            "/agenda/abonnements/flux/{jeton}",
             "/invitations/personnel/consulter",
             "/invitations/personnel/accepter",
             "/auth/oidc/complete",

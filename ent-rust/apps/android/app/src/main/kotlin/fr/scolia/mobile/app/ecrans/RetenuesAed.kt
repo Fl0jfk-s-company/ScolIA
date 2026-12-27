@@ -42,6 +42,7 @@ import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.Lecture
+import fr.scolia.mobile.core.JournalRetenue
 import fr.scolia.mobile.core.ListeRetenue
 import fr.scolia.mobile.core.RetenuesAed
 import fr.scolia.mobile.core.SeanceRetenue
@@ -78,6 +79,7 @@ private fun ListeSeances(modele: AppModele, ouvrir: (SeanceRetenue) -> Unit) {
     val client = modele.client!!
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Retenues")
+        modele.journalRetenue.seancesEnAttente().forEach { id -> PointagesEnAttente(modele, id) {} }
         Text("Les séances des ${RetenuesAed.JOURS} prochains jours. Ouvrez une séance pour faire l'appel.", style = MaterialTheme.typography.bodyMedium)
         Chargeur("retenues-seances", modele::sessionPerdue, {
             val du = LocalDate.now()
@@ -115,6 +117,7 @@ private fun AppelRetenue(modele: AppModele, seance: SeanceRetenue, retour: () ->
         TextButton(onClick = retour, modifier = Modifier.heightIn(min = 48.dp)) { Text("‹ Les séances") }
         info?.let { Card(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("retenue-info")) { Text(it, Modifier.padding(16.dp)) } }
         MessageErreur(erreur)
+        PointagesEnAttente(modele, seance.id) { version++ }
         Text(RetenuesAed.INFO_ABSENCE, style = MaterialTheme.typography.bodySmall)
         Chargeur("retenue-liste-${seance.id}#$version", modele::sessionPerdue, { directe(client.listeRetenue(seance.id)) }) { l: ListeRetenue, _ ->
             val pointable = RetenuesAed.pointable(l.seance)
@@ -188,6 +191,8 @@ private fun AppelRetenue(modele: AppModele, seance: SeanceRetenue, retour: () ->
                             erreur = null
                             try {
                                 if (c == Confirmation.POINTER && corps != null) {
+                                    // Des pointages attendent : les nouveaux les rejoignent et tout part après relecture.
+                                    if (modele.journalRetenue.enAttente(seance.id).isNotEmpty()) throw ErreurApi.HorsLigne(null)
                                     modele.cles.executer(RetenuesAed.intentionPointer(seance.id, corps), "retenue-${seance.id}") { k -> client.pointerRetenue(seance.id, corps, k) }
                                     choix.clear()
                                     travail.clear()
@@ -204,7 +209,15 @@ private fun AppelRetenue(modele: AppModele, seance: SeanceRetenue, retour: () ->
                             } catch (x: kotlinx.coroutines.CancellationException) {
                                 throw x
                             } catch (x: ErreurApi.HorsLigne) {
-                                erreur = RetenuesAed.MESSAGE_COUPURE
+                                if (c == Confirmation.POINTER && corps != null) {
+                                    modele.journalRetenue.noter(seance.id, corps)
+                                    modele.enregistrerJournalRetenue()
+                                    choix.clear()
+                                    travail.clear()
+                                    info = JournalRetenue.GARDE
+                                } else {
+                                    erreur = RetenuesAed.MESSAGE_COUPURE
+                                }
                                 version++
                             } catch (x: Exception) {
                                 // Refus du serveur (séance déjà tenue, élève hors séance…) : message tel quel, état relu.
@@ -221,4 +234,47 @@ private fun AppelRetenue(modele: AppModele, seance: SeanceRetenue, retour: () ->
             dismissButton = { TextButton(enabled = !envoi, onClick = { confirmation = null }) { Text("Annuler") } },
         )
     }
+}
+
+/** Pointages gardés sur le téléphone pour une séance, avec leur envoi. */
+@Composable
+private fun PointagesEnAttente(modele: AppModele, seanceId: String, envoye: () -> Unit) {
+    var n by remember(seanceId) { mutableIntStateOf(modele.journalRetenue.enAttente(seanceId).size) }
+    var message by remember(seanceId) { mutableStateOf<String?>(null) }
+    var envoi by remember { mutableStateOf(false) }
+    val portee = rememberCoroutineScope()
+    // Relu à chaque recomposition : le journal n'est pas un état Compose.
+    n = modele.journalRetenue.enAttente(seanceId).size
+    message?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("retenue-envoi")) }
+    if (n == 0) return
+    Text(JournalRetenue.libelleEnAttente(n), color = MaterialTheme.colorScheme.error)
+    OutlinedButton(
+        enabled = !envoi,
+        modifier = Modifier.heightIn(min = 48.dp).testTag("retenue-envoyer-$seanceId"),
+        onClick = {
+            envoi = true
+            portee.launch {
+                val client = modele.client!!
+                try {
+                    val bilan = modele.journalRetenue.envoyer(seanceId, { client.listeRetenue(it) }) { id, b ->
+                        modele.cles.executer(RetenuesAed.intentionPointer(id, b), "retenue-$id") { k -> client.pointerRetenue(id, b, k) }
+                    }
+                    message = JournalRetenue.libelleBilan(bilan)
+                    n = modele.journalRetenue.enAttente(seanceId).size
+                    envoye()
+                } catch (x: ErreurApi.NonAuthentifie) {
+                    modele.sessionPerdue()
+                } catch (x: ErreurApi.AppliTropAncienne) {
+                    MiseAJour.exiger(x.message)
+                } catch (x: kotlinx.coroutines.CancellationException) {
+                    throw x
+                } catch (x: Exception) {
+                    message = x.message
+                } finally {
+                    modele.enregistrerJournalRetenue()
+                    envoi = false
+                }
+            }
+        },
+    ) { Text("Envoyer maintenant") }
 }

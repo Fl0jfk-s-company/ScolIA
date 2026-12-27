@@ -57,7 +57,7 @@ fn est_introuvable(e: &EntDbError) -> bool {
 
 /// Écrit **directement** une trace datée (la partition de son mois est créée) : fonction et service fixes.
 #[allow(clippy::too_many_arguments)]
-async fn inserer_trace(
+pub(crate) async fn inserer_trace(
     ent: &PgEnt,
     etab: Uuid,
     quand: DateTime<Utc>,
@@ -1099,7 +1099,7 @@ async fn g4b_reglages_bornes_journal_et_defauts() {
     // Plancher : jamais moins de 12 mois (S-541) ; réglage inconnu refusé.
     for (code, v) in [
         ("acces_trace_mois", 11),
-        ("acces_trace_mois", 61),
+        ("acces_trace_mois", 37),
         ("acces_rafale_seuil", 2),
         ("inconnu", 5),
     ] {

@@ -1,0 +1,11 @@
+{
+  "corps": [
+    {
+      "id": "c1",
+      "le": "2027-01-12T16:00:00Z",
+      "texte": "Point sur les aménagements."
+    }
+  ],
+  "route": "GET /inclusion/reunions/{id}/comptes-rendus",
+  "statut": 200
+}

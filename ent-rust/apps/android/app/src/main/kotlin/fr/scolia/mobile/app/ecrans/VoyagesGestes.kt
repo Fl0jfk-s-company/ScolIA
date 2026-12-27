@@ -62,6 +62,7 @@ import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.NatureFichier
 import fr.scolia.mobile.core.PageSortieFamille
 import fr.scolia.mobile.core.PhotoChoisie
+import fr.scolia.mobile.core.PiecesVues
 import fr.scolia.mobile.core.PieceDemandee
 import fr.scolia.mobile.core.PreparationPublication
 import fr.scolia.mobile.core.PublicationJournal
@@ -69,6 +70,7 @@ import fr.scolia.mobile.core.ReponseSortieBody
 import fr.scolia.mobile.core.Signatures
 import fr.scolia.mobile.core.Voyages
 import fr.scolia.mobile.core.apercuRelanceVoyage
+import fr.scolia.mobile.core.astEnfantSortie
 import fr.scolia.mobile.core.carteAssistance
 import fr.scolia.mobile.core.contenuCarteAssistance
 import fr.scolia.mobile.core.deposerCarteAssistance
@@ -76,6 +78,7 @@ import fr.scolia.mobile.core.deposerPieceSortie
 import fr.scolia.mobile.core.elevesDuVoyage
 import fr.scolia.mobile.core.fermerFilVoyage
 import fr.scolia.mobile.core.filVoyage
+import fr.scolia.mobile.core.noterPieceVue
 import fr.scolia.mobile.core.ouvrirFilVoyage
 import fr.scolia.mobile.core.pageSortieFamille
 import fr.scolia.mobile.core.photoFilVoyage
@@ -506,6 +509,8 @@ internal fun EspaceFamilleDeLaSortie(modele: AppModele, id: String) {
     var cible by remember { mutableStateOf<CiblePiece?>(null) }
     // Fichier relu : sous la pièce concernée (clé « participant:pièce »).
     var ouverte by remember { mutableStateOf<Triple<String, String, ByteArray>?>(null) }
+    // Autorisation de sortie du territoire préparée (PDF en mémoire), sous l'enfant concerné.
+    var ast by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
     val telephones = remember(id) { mutableStateMapOf<String, String>() }
     val choisir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val c = cible
@@ -546,6 +551,12 @@ internal fun EspaceFamilleDeLaSortie(modele: AppModele, id: String) {
             if (!e.peutRepondre) {
                 Text("Les réponses et les documents sont donnés par un responsable légal.")
             } else {
+                OutlinedButton(
+                    enabled = !envoi.enCours,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ast-${e.participantId}"),
+                    onClick = { envoi.tenter { ast = e.participantId to client.astEnfantSortie(id, e.participantId) } },
+                ) { Text("Voir l'autorisation de sortie du territoire (PDF)") }
+                ast?.takeIf { it.first == e.participantId }?.let { lu -> FichierLu("Autorisation de sortie du territoire.pdf", lu.second) { ast = null } }
                 if (page.info.demanderPanier) {
                     Text("Panier-repas", style = MaterialTheme.typography.labelLarge)
                     Text(EspaceFamilleSortie.libellePanier(e.panier))
@@ -611,6 +622,7 @@ internal fun EspaceFamilleDeLaSortie(modele: AppModele, id: String) {
 private fun InformationsDeLaSortie(page: PageSortieFamille) {
     Titre(page.titre)
     EspaceFamilleSortie.informations(page).forEach { Text(it) }
+    EspaceFamilleSortie.libelleReunion(page.reunion)?.let { Text(it, Modifier.testTag("reunion-parents"), style = MaterialTheme.typography.titleSmall) }
     EspaceFamilleSortie.textesOrganisateur(page.info).forEach { (titre, texte) ->
         Text(titre, style = MaterialTheme.typography.labelLarge)
         Text(texte)
@@ -662,6 +674,51 @@ internal fun SuiviSignaturesVoyage(modele: AppModele, id: String) {
         val visibles = s.lignes.filter { Signatures.garder(it, filtre) }
         if (visibles.isEmpty()) Text("Aucun élève dans ce cas.")
         visibles.forEach { l -> Ligne(Signatures.nom(l), Signatures.detail(l)) }
+    }
+    ConfirmationVoyage(demande) { demande = null }
+}
+
+// ---------- Participants : pièce d'identité vue (encadrement, sur le terrain) ----------
+
+@Composable
+internal fun ParticipantsPiecesVoyage(modele: AppModele, id: String) {
+    val client = modele.client!!
+    val envoi = rememberEnvoi(modele)
+    var version by remember { mutableIntStateOf(0) }
+    var demande by remember { mutableStateOf<DemandeVoyage?>(null) }
+
+    Titre("Participants")
+    Text("Notez « pièce d'identité vue » lors du contrôle : aucune photo, aucune copie.", style = MaterialTheme.typography.bodySmall)
+    envoi.Retour()
+    Chargeur("participants-$id-$version", modele::sessionPerdue, { siPermis { client.elevesDuVoyage(id) } }) { eleves, _ ->
+        if (eleves == null) {
+            Text("La liste des participants ne vous est pas accessible.")
+            return@Chargeur
+        }
+        if (eleves.isEmpty()) Text("Aucun participant.")
+        eleves.forEach { e ->
+            key(e.id.ifEmpty { e.eleveId }) {
+                Ligne("${e.prenom} ${e.nom}".trim(), PiecesVues.detail(e))
+                if (e.id.isNotEmpty()) {
+                    PiecesVues.TYPES.forEach { (type, libelle) ->
+                        OutlinedButton(
+                            enabled = !envoi.enCours,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("piece-vue-${e.id}-$type"),
+                            onClick = {
+                                demande = DemandeVoyage("Pièce d'identité vue ?", PiecesVues.question(e, type), "Confirmer") {
+                                    envoi.lancer("voyage-piece-vue:$id:${e.id}:$type") { k ->
+                                        client.noterPieceVue(id, e.id, type, k)
+                                        version++
+                                        "Pièce d'identité vue notée pour ${e.prenom}."
+                                    }
+                                }
+                            },
+                        ) { Text("Vue : $libelle") }
+                    }
+                }
+                HorizontalDivider()
+            }
+        }
     }
     ConfirmationVoyage(demande) { demande = null }
 }

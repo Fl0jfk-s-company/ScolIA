@@ -18,6 +18,7 @@ yanked = "deny"
 # Exceptions (format : { id = "RUSTSEC-AAAA-NNNN", reason = "…, revue le AAAA-MM-JJ" }).
 ignore = [
     { id = "RUSTSEC-2026-0543", reason = "chrono non maintenu (pas une faille) : utilisé dans ~540 fichiers et par sqlx ; remplacement par jiff ou time à étudier après la bascule de février (décision du pilote, à valider par Florian), revue le 2026-11-17" },
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.x : seul le backend AVX-512 est touché (nightly seulement, l'ENT compile en stable) et x25519 ne l'est pas ; aucune correction compatible avec crypto_box stable, voir .cargo/audit.toml, revue le 2027-02-01" },
 ]
 
 # --- Licences ---------------------------------------------------------------

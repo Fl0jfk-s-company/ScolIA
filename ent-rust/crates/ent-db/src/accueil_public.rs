@@ -262,7 +262,7 @@ impl PgEnt {
     /// Efface ce qui a dépassé sa durée de conservation (réglée par direction et par édition), les liens périmés et
     /// les messages traités depuis plus de 30 jours. Le dossier d'inscription n'est pas touché.
     pub async fn purger_accueil_public(&self) -> Result<u64, EntDbError> {
-        const PURGES: [&str; 6] = [
+        const PURGES: [&str; 7] = [
             "DELETE FROM ent_rdv_insc r USING ent_rdv_insc_direction d
               WHERE r.etablissement_id = $1 AND d.etablissement_id = r.etablissement_id AND d.id = r.direction_id
                 AND r.fin < now() - make_interval(months => d.conservation_mois)",
@@ -279,6 +279,9 @@ impl PgEnt {
                         WHERE r.etablissement_id = j.etablissement_id AND r.id = j.objet_id))
                  OR (j.objet = 'visite' AND NOT EXISTS (SELECT 1 FROM ent_po_visite v
                         WHERE v.etablissement_id = j.etablissement_id AND v.id = j.objet_id)))",
+            "DELETE FROM ent_evt_invite i USING ent_agenda_evenement v
+              WHERE i.etablissement_id = $1 AND i.personne_id IS NULL AND v.etablissement_id = i.etablissement_id
+                AND v.id = i.evenement_id AND v.fin < now() - interval '60 days'",
             "DELETE FROM ent_inv_evenement
               WHERE etablissement_id = $1 AND fin < now() - make_interval(months => conservation_mois)",
             "DELETE FROM ent_accueil_public_envoi

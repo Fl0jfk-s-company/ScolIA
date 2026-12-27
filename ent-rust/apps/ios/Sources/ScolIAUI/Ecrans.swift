@@ -45,7 +45,7 @@ struct Chargeur<T, Contenu: View>: View {
             } else if let l = lecture {
                 if l.horsLigne {
                     Label("Hors ligne — données du \(l.horodatage.formatted(date: .abbreviated, time: .shortened)), en lecture seule.", systemImage: "wifi.slash")
-                        .font(.footnote)
+                        .font(Academie.police(.footnote))
                 }
                 contenu(l.valeur) { essai += 1 }
             } else {
@@ -82,10 +82,10 @@ struct Ligne: View {
         HStack {
             VStack(alignment: .leading) {
                 Text(titre)
-                if let d = detail, !d.isEmpty { Text(d).font(.subheadline).foregroundStyle(.secondary) }
+                if let d = detail, !d.isEmpty { Text(d).font(Academie.police(.subheadline)).foregroundStyle(.secondary) }
             }
             Spacer()
-            if let d = droite { Text(d).font(.headline) }
+            if let d = droite { Text(d).font(Academie.police(.headline)) }
         }
         .accessibilityElement(children: .combine)
     }
@@ -139,6 +139,8 @@ let ecransHistoriques: [EcranDeclare] = [
     EcranDeclare(.messagerie) { EcranMessagerie(modele: $0.modele, profil: $0.espace.profil, eleveId: $0.me.eleveId) },
     EcranDeclare(.signaler) { EcranSignaler(modele: $0.modele) },
     EcranDeclare(.materiel) { EcranMateriel(modele: $0.modele) },
+    EcranDeclare(.astreinte) { EcranAstreinte(modele: $0.modele) },
+    EcranDeclare(.mesCles) { EcranMesCles(modele: $0.modele) },
     EcranDeclare(.invitations) { EcranInvitations(modele: $0.modele) },
     EcranDeclare(.partenariats) { EcranPartenariats(modele: $0.modele) },
     EcranDeclare(.formulaires) { EcranFormulaires(modele: $0.modele) },
@@ -169,6 +171,11 @@ struct Accueil: View {
             Section {
                 ForEach(espace.modules.filter { $0 != .accueil && $0 != .profil }.prefix(4)) { m in
                     Button { ouvrir(m) } label: { Label(m.titre, systemImage: m.symbole) }
+                }
+            }
+            if espace.profil == .personnel {
+                Chargeur(modele: modele, cle: "anniversaires", charger: { direct(try await modele.client!.ligneAnniversaires()) }) { l, _ in
+                    if !l.isEmpty { Text(l) }
                 }
             }
             if espace.enseigne {
@@ -298,6 +305,19 @@ struct EcranAppel: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            // Exclusion non transmise : rappel affiché tant que le professeur n'a pas réessayé ou prévenu la vie scolaire.
+            ForEach(modele.exclusionsNonTransmises.sorted(by: { $0.value < $1.value }), id: \.key) { eleveId, nom in
+                VStack(alignment: .leading) {
+                    Text(ExclusionRepli.banniere(nom)).foregroundStyle(.red)
+                    Button(ExclusionRepli.prevenue) { modele.exclusionsNonTransmises[eleveId] = nil }
+                }.padding(.horizontal)
+            }
+            contenu
+        }
+    }
+
+    @ViewBuilder private var contenu: some View {
         if let a = appel {
             feuille(a)
         } else {
@@ -326,7 +346,7 @@ struct EcranAppel: View {
         let retards = a.lignes.filter { $0.etat == "retard" }.count
         List {
             Section {
-                Text("\(a.classe) · \(a.matiereLibelle ?? "")").font(.headline).accessibilityAddTraits(.isHeader)
+                Text("\(a.classe) · \(a.matiereLibelle ?? "")").font(Academie.police(.headline)).accessibilityAddTraits(.isHeader)
                 Text("\(a.lignes.count) élèves · \(absents) absent(s) · \(retards) retard(s)\(a.estClos ? " · appel clos" : "")")
                 if let e = erreur { MessageErreur(texte: e) }
                 let gestes = modele.journalAppel.enAttente(a.id).count
@@ -334,13 +354,13 @@ struct EcranAppel: View {
                     Text(AppelHorsLigne.libelleEnAttente(gestes)).foregroundStyle(.red)
                     Button("Envoyer maintenant") { lancer { try await envoyerLot(a.id, valider: false) } }
                 }
-                if let b = bilan { Text(b).font(.footnote) }
+                if let b = bilan { Text(b).font(Academie.police(.footnote)) }
                 if a.estClos { BoutonIncoherencesAppel(modele: modele, appelId: a.id, noms: Dictionary(a.lignes.map { ($0.eleveId, $0.eleveLabel ?? "Élève") }, uniquingKeysWith: { p, _ in p })) }
             }
             ForEach(a.lignes) { l in
                 VStack(alignment: .leading) {
                     Text(l.eleveLabel ?? "Élève")
-                    if let c = l.libelleCourt { Text(c.prefix(1).uppercased() + c.dropFirst()).font(.footnote.bold()).foregroundStyle(.blue) }
+                    if let c = l.libelleCourt { Text(c.prefix(1).uppercased() + c.dropFirst()).font(Academie.police(.footnote).bold()).foregroundStyle(.blue) }
                     BoutonAmenagements(modele: modele, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève")
                     if observe { BoutonObservation(modele: modele, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève") }
                     if punit || incident { BoutonSanctions(modele: modele, appelId: a.id, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève", punit: punit, incident: incident) }
@@ -502,13 +522,13 @@ struct EcranAbsences: View {
                                   detail: a.motif, droite: enfant.peutJustifierAbsence ? "Justifier" : nil)
                         }
                     }
-                    if !enfant.peutJustifierAbsence { Text("Votre compte n'a pas le droit de justifier les absences de cet enfant.").font(.footnote) }
+                    if !enfant.peutJustifierAbsence { Text("Votre compte n'a pas le droit de justifier les absences de cet enfant.").font(Academie.police(.footnote)) }
                 }
                 if !r.carnetASigner.isEmpty {
                     Section("Carnet à signer") {
                         ForEach(r.carnetASigner) { c in
                             Ligne(titre: c.titre, detail: dateFr(c.dateEntree))
-                            if let t = c.corps, !t.isEmpty { Text(t).font(.callout) }
+                            if let t = c.corps, !t.isEmpty { Text(t).font(Academie.police(.callout)) }
                             SignerCarnet(modele: modele, entreeId: c.id, titre: c.titre, recharger: { rechargement += 1 })
                         }
                     }
@@ -655,31 +675,6 @@ struct AgendaPersonnel: View {
     }
 }
 
-private let jours = ["", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"]
-
-struct ListeEdt: View {
-    let modele: AppModele
-    let chemin: String
-    /// Élève ou enfant : ses changements d'emploi du temps (socle 10) s'affichent avant la grille.
-    var changementsPour: String?
-    var body: some View {
-        List {
-            if let id = changementsPour { ChangementsEdtSection(modele: modele, eleveId: id) }
-            Chargeur(modele: modele, cle: chemin, charger: { try await modele.lecteur!.lire(chemin, [EdtCreneau].self) }) { cr, _ in
-                if cr.isEmpty { Text("Aucun cours.") }
-                ForEach(Array(Set(cr.map(\.jourSemaine))).sorted(), id: \.self) { j in
-                    Section(j < jours.count ? jours[j] : "") {
-                        ForEach(cr.filter { $0.jourSemaine == j }.sorted { $0.heureDebut < $1.heureDebut }) { s in
-                            Ligne(titre: "\(s.heureDebut.prefix(5))–\(s.heureFin.prefix(5)) · \(s.matiereLibelle)",
-                                  detail: [s.classe, s.profLabel, s.salle.map { "salle \($0)" }].compactMap { $0 }.joined(separator: " · "))
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 struct EcranEdt: View {
     let modele: AppModele
     let me: Me
@@ -687,11 +682,11 @@ struct EcranEdt: View {
     var body: some View {
         switch espace.profil {
         case .eleve:
-            if let id = me.eleveId { ListeEdt(modele: modele, chemin: Chemins.edtEleve(id, aujourdHui()), changementsPour: id) }
+            if let id = me.eleveId { MaSemaine(modele: modele, moi: me.userId, eleveId: id) }
         case .famille:
-            AvecEnfants(modele: modele, rubrique: "emploi_du_temps") { ListeEdt(modele: modele, chemin: Chemins.edtEleve($0.id, aujourdHui()), changementsPour: $0.id) }
+            AvecEnfants(modele: modele, rubrique: "emploi_du_temps") { MaSemaine(modele: modele, moi: me.userId, eleveId: $0.id).id($0.id) }
         default:
-            ListeEdt(modele: modele, chemin: Chemins.mesCreneaux(aujourdHui()))
+            MaSemaine(modele: modele, moi: me.userId)
         }
     }
 }
@@ -712,6 +707,9 @@ struct EcranMessagerie: View {
                     EcranNouveauMessage(modele: modele, profil: profil, eleveId: eleveId) { envoye = $0; rechargement += 1 }
                 }
             }
+            if profil != .personnel {
+                NavigationLink("Mots à signer") { EcranMotsASigner(modele: modele, profil: profil, eleveId: eleveId) }
+            }
             Chargeur(modele: modele, cle: "fils#\(rechargement)", charger: { try await modele.lecteur!.lire(Chemins.fils, [MsgFil].self) }) { fils, _ in
                 if fils.isEmpty { Text("Aucun message.") }
                 ForEach(fils.sorted { $0.lastMessageAt > $1.lastMessageAt }) { f in
@@ -722,7 +720,7 @@ struct EcranMessagerie: View {
                 }
             }
             if !MessagerieFamille.peutEcrire(profil) {
-                Text("Pour écrire à une famille, utilisez « Écrire à une famille » ou le web.").font(.footnote)
+                Text("Pour écrire à une famille, utilisez « Écrire à une famille » ou le web.").font(Academie.police(.footnote))
             }
         }
         .navigationDestination(for: String.self) { EcranFil(modele: modele, filId: $0) }
@@ -737,6 +735,10 @@ struct EcranFil: View {
     @State private var envoi = false
     @State private var rechargement = 0
     @State private var erreur: String?
+    /// Traductions demandées depuis cet écran : elles priment sur celles lues avec le fil.
+    @State private var traductions: [String: Traduction] = [:]
+    @State private var demandes: Set<String> = []
+    @State private var demandees: Set<String> = []
 
     var body: some View {
         List {
@@ -744,19 +746,33 @@ struct EcranFil: View {
                 Section(d.fil.sujet) {
                     ForEach(d.messages) { m in
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("\(m.auteurLabel ?? "—") · \(dateFr(m.createdAt))").font(.caption)
-                            Text(m.corps)
+                            Text("\(m.auteurLabel ?? "—") · \(dateFr(m.createdAt))").font(Academie.police(.caption))
+                            CorpsTraduit(corps: m.corps, traduction: traductions[m.id] ?? m.traduction, enDemande: demandes.contains(m.id),
+                                         traduire: { traduire(m.id) }, signaler: { signaler(m.id) })
+                            if let moi = modele.monUserId, MessagerieGestes.peutGerer(auteurUserId: m.auteurUserId, corps: m.corps, moi: moi) {
+                                GestesMessageMobile(modele: modele, messageId: m.id, corps: m.corps) { rechargement += 1 }
+                            }
                             ForEach(m.pieces) { p in
                                 NavigationLink("Ouvrir \(PiecesMessage.libelle(p))") { VisionneusePiece(modele: modele, piece: p) }
                             }
                         }
                     }
                 }
-                Section("Répondre") {
-                    TextField("Votre réponse", text: $reponse, axis: .vertical).lineLimit(2...8)
-                    if let e = erreur { MessageErreur(texte: e) }
-                    Button("Envoyer") { confirmer = true }
-                        .disabled(reponse.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || envoi)
+                // Traductions d'office, une seule fois par message.
+                .task(id: d.messages.map(\.id)) {
+                    for id in Traductions.aDemander(d.messages, deja: demandees) { traduire(id) }
+                }
+                SectionGestesConversation(modele: modele, filId: filId) { rechargement += 1 }
+                if d.peutRepondre == false {
+                    Section { Text(MessagerieGestes.filFerme) }
+                } else {
+                    Section("Répondre") {
+                        if let l = d.langueFamille { Text("Cette famille lit en \(Traductions.nom(l)) : faites des phrases courtes.").font(Academie.police(.footnote)) }
+                        TextField("Votre réponse", text: $reponse, axis: .vertical).lineLimit(2...8)
+                        if let e = erreur { MessageErreur(texte: e) }
+                        Button("Envoyer") { confirmer = true }
+                            .disabled(reponse.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || envoi)
+                    }
                 }
             }
         }
@@ -782,6 +798,76 @@ struct EcranFil: View {
             Text(String(reponse.prefix(300)))
         }
         .navigationTitle("Message")
+    }
+
+    private func traduire(_ id: String) {
+        demandees.insert(id)
+        demandes.insert(id)
+        Task { @MainActor in
+            defer { demandes.remove(id) }
+            do {
+                traductions[id] = try await modele.client!.traduireMessage(filId: filId, messageId: id)
+            } catch ErreurApi.nonAuthentifie {
+                modele.sessionPerdue()
+            } catch {
+                erreur = error.localizedDescription
+            }
+        }
+    }
+
+    private func signaler(_ id: String) {
+        Task { @MainActor in
+            do {
+                try await modele.client!.signalerTraduction(filId: filId, messageId: id)
+            } catch ErreurApi.nonAuthentifie {
+                modele.sessionPerdue()
+            } catch {
+                erreur = error.localizedDescription
+            }
+        }
+    }
+}
+
+/// Corps d'un message : la traduction d'abord, l'original à un toucher et jamais perdu.
+private struct CorpsTraduit: View {
+    let corps: String
+    let traduction: Traduction?
+    let enDemande: Bool
+    let traduire: () -> Void
+    let signaler: () -> Void
+    @State private var original = false
+    @State private var signalee = false
+
+    var body: some View {
+        if let t = traduction, t.etat != "inutile" {
+            let l = Traductions.libelles(t.langue)
+            if t.etat == "traduite", let texte = t.texte {
+                if original { Text(corps) } else { dansSaLangue(texte, t.langue) }
+                dansSaLangue(Traductions.mention(t.langue), t.langue).font(Academie.police(.footnote))
+                // Deux boutons sur une ligne de liste : sans ce style, un toucher les déclencherait tous.
+                Button(original ? l.voirTraduction : l.voirOriginal) { original.toggle() }.buttonStyle(.borderless)
+                Button(l.signaler) { signalee = true; signaler() }.buttonStyle(.borderless).disabled(signalee)
+            } else if t.etat == "refusee" {
+                Text(corps)
+                dansSaLangue(Traductions.phraseNonTraduit(t), t.langue).font(Academie.police(.footnote))
+            } else {
+                Text(corps)
+                if enDemande || t.etat == "en_cours" {
+                    Text(l.enCours).font(Academie.police(.footnote))
+                } else {
+                    Button(l.traduire, action: traduire).buttonStyle(.borderless)
+                }
+            }
+        } else {
+            Text(corps)
+        }
+    }
+
+    /// Texte dans la langue du lecteur, aligné et orienté comme elle.
+    private func dansSaLangue(_ texte: String, _ langue: String) -> some View {
+        Text(texte)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .environment(\.layoutDirection, Traductions.droiteAGauche(langue) ? .rightToLeft : .leftToRight)
     }
 }
 
@@ -815,6 +901,7 @@ struct EcranProfil: View {
                     if let e = modele.erreur { MessageErreur(texte: e) }
                 }
             }
+            SectionCasquettes(modele: modele) // socle 6, P12 (Casquettes.swift)
             // Transverse individu (MesAutresComptes.swift) : demandes reçues, déclarer un autre compte.
             Section { NavigationLink("Mes autres comptes") { EcranMesAutresComptes(modele: modele, monEmail: me.email) } }
             if personnel {

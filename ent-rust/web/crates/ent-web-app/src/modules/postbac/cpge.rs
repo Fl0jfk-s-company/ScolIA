@@ -39,6 +39,7 @@ pub fn SectionsCpge(unite: Uuid, refs: ReferencesPostbac) -> impl IntoView {
 fn Cpge(unite: Uuid, annee: Uuid, refs: ReferencesPostbac, etudiants: Vec<Choix>) -> impl IntoView {
     view! {
         <Conventions unite=unite/>
+        <super::cpge_suite::SectionsCpgeSuite unite=unite annee=annee etudiants=etudiants.clone() agents=refs.agents.clone()/>
         <Inscriptions unite=unite annee=annee etudiants=etudiants.clone()/>
         <Trinomes unite=unite annee=annee etudiants=etudiants.clone()/>
         <Colloscopes unite=unite annee=annee refs=refs/>

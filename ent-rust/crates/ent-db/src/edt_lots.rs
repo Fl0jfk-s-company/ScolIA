@@ -633,6 +633,7 @@ impl DemiJournee {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, FromRow)]
 pub struct CandidatGreve {
     pub user_id: Uuid,
+    pub nom: String,
     pub nb_seances: i64,
 }
 
@@ -662,12 +663,13 @@ impl PgEnt {
         let etab = a.etablissement_id;
         let h = demi_journee.heures();
         sqlx::query_as::<_, CandidatGreve>(
-            "SELECT coalesce(s.remplacant_user_id, s.prof_user_id) AS user_id, count(*) AS nb_seances
+            "SELECT u.id AS user_id, coalesce(nullif(btrim(u.display_name), ''), u.email) AS nom, count(*) AS nb_seances
                FROM ent_edt_seance s
+               JOIN ent_user u ON u.id = coalesce(s.remplacant_user_id, s.prof_user_id)
               WHERE s.etablissement_id = $1 AND s.jour = $2 AND s.etat IN ('prevue', 'modifiee', 'ajoutee')
                 AND (s.fin_utc IS NULL OR s.fin_utc > now())
                 AND ($3::time IS NULL OR (s.heure_debut < $4 AND $3 < s.heure_fin))
-              GROUP BY 1 ORDER BY 2 DESC, 1",
+              GROUP BY u.id ORDER BY nom, u.id",
         )
         .bind(etab)
         .bind(jour)
@@ -1004,6 +1006,7 @@ impl PgEnt {
             forcer: None,
             apercu: false,
             lot_id: Some(lot_id),
+            ignorees: Vec::new(),
             evenements: std::sync::Mutex::new(Vec::new()),
         };
         let mut res = ResultatSalleFermee {

@@ -27,13 +27,13 @@ struct EcranSorties: View {
                     Button { ouverte = s.sortieId } label: {
                     VStack(alignment: .leading) {
                         Ligne(titre: Sorties.titre(s), detail: Sorties.detail(s))
-                        ForEach(Sorties.complements(s), id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }
+                        ForEach(Sorties.complements(s), id: \.self) { Text($0).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
                     }
                     }
                     .buttonStyle(.plain)
                 }
             }
-            Section { Text(Sorties.mentionWeb).font(.footnote).foregroundStyle(.secondary) }
+            Section { Text(Sorties.mentionWeb).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
         }
         .navigationTitle("Sorties et voyages")
         .masqueSiCapture()
@@ -62,7 +62,7 @@ private struct DetailSortie: View {
                 }
                 NavigationLink("Informations, réponses et documents") { EcranSortieEnFamille(modele: modele, id: id) }
             }
-            Section { Text(Sorties.mentionWeb).font(.footnote).foregroundStyle(.secondary) }
+            Section { Text(Sorties.mentionWeb).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
         }
         .navigationTitle("Sortie")
         .masqueSiCapture()

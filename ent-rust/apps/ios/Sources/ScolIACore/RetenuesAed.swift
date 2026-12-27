@@ -164,3 +164,71 @@ public extension ApiClient {
         _ = try await envoyer("POST", "/discipline/retenues/seances/\(seg(id))/clore", corps: Data("{}".utf8), cle: cle)
     }
 }
+
+// MARK: Appel de retenue hors ligne (miroir de `JournalRetenue`)
+
+/// Résultat d'un envoi : envoyés, déjà enregistrés autrement (non réécrits), abandonnés (élève retiré, séance close).
+public struct BilanRetenue: Equatable, Sendable {
+    public let envoyes: Int
+    public let dejaPointes: Int
+    public let abandonnes: Int
+    public init(envoyes: Int, dejaPointes: Int, abandonnes: Int) {
+        self.envoyes = envoyes; self.dejaPointes = dejaPointes; self.abandonnes = abandonnes
+    }
+}
+
+/// Pointages de retenue pris sans réseau (identifiants de punition et présence, aucun nom). La persistance chiffrée est
+/// celle de l'application, effacée à minuit et à la fin de session.
+public struct JournalRetenue: Sendable {
+    private var seances: [String: [PointageRetenue]] = [:]
+    public init() {}
+
+    public mutating func noter(_ seanceId: String, _ corps: PointerRetenueBody) {
+        var l = seances[seanceId] ?? []
+        for p in corps.lignes {
+            l.removeAll { $0.punitionId == p.punitionId }
+            l.append(p)
+        }
+        seances[seanceId] = l
+    }
+
+    public func enAttente(_ seanceId: String) -> [PointageRetenue] { seances[seanceId] ?? [] }
+    public func seancesEnAttente() -> [String] { seances.keys.sorted() }
+    public func nbEnAttente() -> Int { seances.values.reduce(0) { $0 + $1.count } }
+    public mutating func toutEffacer() { seances = [:] }
+    public func exporter() throws -> Data { try JSONEncoder().encode(seances) }
+    public mutating func importer(_ data: Data) throws { seances = try JSONDecoder().decode([String: [PointageRetenue]].self, from: data) }
+
+    /// Ce qu'il reste à envoyer après relecture de la séance : un pointage est définitif, rien n'est réécrit et un envoi
+    /// dont la réponse s'est perdue n'est pas compté deux fois.
+    public func aEnvoyer(_ liste: ListeRetenue) -> PointerRetenueBody? {
+        guard RetenuesAed.pointable(liste.seance) else { return nil }
+        let l = enAttente(liste.seance.id).filter { p in liste.lignes.contains { $0.punitionId == p.punitionId && $0.presence == nil } }
+        return l.isEmpty ? nil : PointerRetenueBody(lignes: l)
+    }
+
+    /// Retire du journal les pointages traités (`traites` = ceux présents avant l'envoi) et dit ce qu'ils sont devenus.
+    public mutating func solder(_ liste: ListeRetenue, traites: [PointageRetenue], envoye: PointerRetenueBody?) -> BilanRetenue {
+        let presences = Dictionary(liste.lignes.compactMap { l in l.presence.map { (l.punitionId, $0) } }, uniquingKeysWith: { a, _ in a })
+        let autrement = traites.filter { presences[$0.punitionId] != nil && presences[$0.punitionId] != $0.presence }.count
+        let pareil = traites.filter { presences[$0.punitionId] == $0.presence }.count
+        let envoyes = envoye?.lignes.count ?? 0
+        let ids = Set(traites.map(\.punitionId))
+        let reste = enAttente(liste.seance.id).filter { !ids.contains($0.punitionId) }
+        seances[liste.seance.id] = reste.isEmpty ? nil : reste
+        return BilanRetenue(envoyes: envoyes, dejaPointes: autrement, abandonnes: traites.count - envoyes - autrement - pareil)
+    }
+
+    public static let garde = "Pas de réseau : le pointage est gardé sur le téléphone (jusqu'à minuit), à envoyer au retour du réseau."
+
+    public static func libelleEnAttente(_ n: Int) -> String {
+        n == 1 ? "1 pointage de retenue non envoyé." : "\(n) pointages de retenue non envoyés."
+    }
+
+    public static func libelleBilan(_ b: BilanRetenue) -> String {
+        var r = [b.envoyes == 1 ? "1 pointage envoyé" : "\(b.envoyes) pointages envoyés"]
+        if b.dejaPointes > 0 { r.append("\(b.dejaPointes) déjà pointé(s) autrement, non réécrit(s) : voyez la vie scolaire") }
+        if b.abandonnes > 0 { r.append("\(b.abandonnes) abandonné(s) (élève retiré ou séance close) : prévenez la vie scolaire") }
+        return r.joined(separator: ", ") + "."
+    }
+}

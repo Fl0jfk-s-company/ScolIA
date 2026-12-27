@@ -14,6 +14,10 @@ use uuid::Uuid;
 pub mod types {
     pub const ELEVE_CREATED: &str = "eleve.created";
     pub const ELEVE_STATUS_CHANGED: &str = "eleve.status_changed";
+    /// Socle 51, PBA1 : statut d'apprenant daté (charge : identifiants et codes seulement).
+    pub const ELEVE_STATUT_OUVERT: &str = "eleve.statut_ouvert";
+    pub const ELEVE_STATUT_CHANGE: &str = "eleve.statut_change";
+    pub const ELEVE_STATUT_ANNULE: &str = "eleve.statut_annule";
     pub const ELEVE_IDENTITY_CHANGED: &str = "eleve.identity_changed";
     /// Identifiant externe ajouté, confirmé, contesté, révoqué (système et statuts, jamais la valeur).
     pub const ELEVE_IDENTIFIANT_CHANGE: &str = "eleve.identifiant_change";
@@ -589,6 +593,14 @@ pub mod types {
     pub const SERVICE_POURVU: &str = "service.pourvu";
     /// Socle 6, lot P8 : reconduction de la répartition vers l'année suivante (un événement par lot, comptes seulement).
     pub const SERVICE_REPARTITION_RECONDUITE: &str = "service.repartition_reconduite";
+    pub const SERVICE_VOEUX_DEPOSES: &str = "service.voeux_deposes";
+    pub const SERVICE_REPARTITION_PROPOSEE: &str = "service.repartition_proposee";
+    pub const SERVICE_REPARTITION_PUBLIEE: &str = "service.repartition_publiee";
+    pub const PERSONNEL_SERVICE_DU_MODIFIE: &str = "personnel.service_du_modifie";
+    /// Socle 6, lot P16 (PRS-116) : prise de fonctions constatée (identifiants et date).
+    pub const PERSONNEL_INSTALLE: &str = "personnel.installe";
+    pub const PERSONNEL_ETAT_SERVICE_SIGNE: &str = "personnel.etat_service_signe";
+    pub const MISSION_REMUNERATION_MODIFIEE: &str = "mission.remuneration_modifiee";
     /// Socle 6, lot P9 : export CSV des personnels tracé (nature et nombre de lignes, jamais le contenu).
     pub const PERSONNEL_EXPORT_REALISE: &str = "personnel.export_realise";
     /// Socle 6, lot P4 : missions (agrégat `Referentiel`, identifiant = mission). Identifiants, codes, dates.
@@ -622,6 +634,9 @@ pub mod types {
     pub const PLANNING_ECHANGE_VALIDE: &str = "planning.echange_valide";
     pub const REVUE_ACCES_OUVERTE: &str = "acces.revue_ouverte";
     pub const REVUE_ACCES_CLOSE: &str = "acces.revue_close";
+    pub const ACCES_TEMPORAIRE_OUVERT: &str = "acces.temporaire_ouvert";
+    pub const ACCES_TEMPORAIRE_PROLONGE: &str = "acces.temporaire_prolonge";
+    pub const ACCES_TEMPORAIRE_CLOS: &str = "acces.temporaire_clos";
     /// Socle 5 (R-S23, R-P26) : noms que le socle 6 consomme (alignés, pas ceux de la première
     /// conception `annee.ouverte`, `classe.archivee`…). Aucun consommateur dans le lot P1.
     pub const REFERENTIEL_ANNEE_OUVERTE: &str = "referentiel.annee_ouverte";
@@ -634,6 +649,8 @@ pub mod types {
     pub const FOYER_MEMBRES_MODIFIES: &str = "foyer.membres_modifies";
     pub const FOYER_ADRESSE_CHANGEE: &str = "foyer.adresse_changee";
     pub const FOYER_ADRESSE_CORRIGEE: &str = "foyer.adresse_corrigee";
+    /// ADM-21 : un foyer s'est scindé (identifiants du foyer d'origine et des foyers issus seulement).
+    pub const FOYER_SEPARE: &str = "foyer.separe";
     pub const ELEVE_RESIDENCE_CHANGEE: &str = "eleve.residence_changee";
     pub const ELEVE_RESIDENCE_EXCEPTION: &str = "eleve.residence_exception";
     /// Socle 4, lot A4a : qualité d'un lien et fin d'un lien (qualités et codes seulement, jamais de motif).

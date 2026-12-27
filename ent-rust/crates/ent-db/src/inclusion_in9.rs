@@ -84,6 +84,8 @@ pub struct LiaisonVue {
     pub statut: String,
     pub empreinte: String,
     pub mesures: Vec<String>,
+    /// Libellés du catalogue, dans le même ordre : ce que la famille lit avant de répondre.
+    pub mesures_libelles: Vec<String>,
     pub mode_transmission: Option<String>,
     pub transmise_le: Option<NaiveDate>,
     pub relue_le: Option<NaiveDate>,
@@ -122,7 +124,11 @@ async fn vue_de(conn: &mut PgConnection, etab: Uuid, l: Ligne, avec_reponses: bo
     } else {
         Vec::new()
     };
+    let mesures_libelles = mesures.iter()
+        .map(|c| crate::accompagnement::amenagement_du_catalogue(c).map_or_else(|| c.clone(), |a| a.libelle.to_string()))
+        .collect();
     Ok(LiaisonVue {
+        mesures_libelles,
         id: l.0, eleve_id: l.1, nom: l.2, prenom: l.3, sens: l.4, correspondant: l.5, statut: l.6.clone(), empreinte: l.7,
         mesures, mode_transmission: l.8, transmise_le: l.9, relue_le: l.10, reponses,
         a_repondre: a_repondre && matches!(l.6.as_str(), "proposee" | "accordee"),

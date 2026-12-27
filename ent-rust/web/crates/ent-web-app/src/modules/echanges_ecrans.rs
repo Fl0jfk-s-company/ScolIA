@@ -1,0 +1,405 @@
+//! Socle 9 : `/web/imports/eleves` (tableur des élèves) et `/web/exports/officiels` (exports, contrôle, registre).
+//!
+//! Aucune règle métier ici. Les exports destinés aux applications nationales sont des **fichiers de travail non
+//! homologués** : l'écran le dit sur chacun.
+
+use ent_types::echanges_ecrans::{ExportTraceDto, LotImportResumeDto, PreControleExportDto};
+use ent_types::inscriptions::{ImportBody, LotImportDto, TraiterLigneBody};
+use ent_web_ui::{
+    AccesRefuse, Alerte, Badge, Bouton, EnTetePage, EtatVide, Niveau, Squelette, TonEtat, Variante,
+};
+use leptos::prelude::*;
+use leptos_meta::Title;
+
+use crate::modules::import_siecle::{octets_choisis, statut_ligne};
+use crate::noyau::coquille::use_droits;
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::session;
+
+pub const COLONNES_CSV: &str = "nom;prenom;date_naissance;sexe;ine;classe;regime;resp1_nom;resp1_prenom;resp1_email;resp1_telephone;resp1_legal";
+
+/// Lit le fichier choisi comme du texte UTF-8 (les tableurs savent l'enregistrer ainsi).
+pub fn texte_csv(octets: Vec<u8>) -> Result<String, String> {
+    String::from_utf8(octets).map_err(|_| {
+        "Ce fichier n'est pas en UTF-8. Dans le tableur, enregistrez-le en « CSV UTF-8 », puis redéposez-le.".to_string()
+    })
+}
+
+pub fn statut_lot(statut: &str) -> (&'static str, TonEtat) {
+    match statut {
+        "previsualise" => ("À valider", TonEtat::Avertissement),
+        "applique" => ("Appliqué", TonEtat::Ok),
+        "annule" => ("Abandonné", TonEtat::Neutre),
+        _ => ("Autre", TonEtat::Neutre),
+    }
+}
+
+pub fn libelle_export(type_export: &str) -> &'static str {
+    match type_export {
+        "lsl" => "Livret scolaire du lycée (fichier de travail)",
+        "lsun" => "Livret scolaire unique (fichier de travail)",
+        "notanet" => "Brevet (fichier de travail)",
+        "parcoursup" => "Parcoursup (fichier de travail)",
+        "onde" => "ONDE (fichier de travail)",
+        "oneroster" => "Annuaire OneRoster",
+        _ => "Export",
+    }
+}
+
+#[component]
+fn Personnel(children: ChildrenFn) -> impl IntoView {
+    let droits = use_droits();
+    let ctx = session::use_session();
+    view! {
+        {move || match ctx.moi.get() {
+            None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
+            Some(Ok(_)) if !droits.get().personnel => view! { <AccesRefuse message="Cette page est réservée au personnel."/> }.into_any(),
+            Some(Ok(_)) => children().into_any(),
+        }}
+    }
+}
+
+// ----------------------------------------------------------------------------------- imports
+
+#[component]
+pub fn PageImportEleves() -> impl IntoView {
+    view! {
+        <Title text="Importer des élèves"/>
+        <EnTetePage
+            surtitre="Démarrage de l'établissement".to_string()
+            titre="Importer des élèves depuis un tableur".to_string()
+            sous_titre="Rien n'est enregistré avant votre validation : vous voyez d'abord ce qui sera créé, ce qui existe déjà et ce qui est rejeté.".to_string()
+        />
+        <Personnel><ImportCsv/><crate::modules::import_eleves::Depot/></Personnel>
+    }
+}
+
+#[component]
+fn ImportCsv() -> impl IntoView {
+    let lot = RwSignal::new(None::<LotImportDto>);
+    let historique = LocalResource::new(|| async { session::client().imports_historique().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| historique.refetch()));
+    let champ = NodeRef::<leptos::html::Input>::new();
+    let tous_legaux = RwSignal::new(false);
+    let envoyer = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let Some(c) = champ.get_untracked() else {
+            return;
+        };
+        let tous = tous_legaux.get_untracked();
+        lot.set(None);
+        ecriture.lancer(async move {
+            let (nom, octets) = octets_choisis(&c)
+                .await
+                .map_err(ent_web_api::ApiError::Invalide)?
+                .ok_or_else(|| {
+                    ent_web_api::ApiError::Invalide("Choisissez un fichier CSV.".into())
+                })?;
+            let contenu = texte_csv(octets).map_err(ent_web_api::ApiError::Invalide)?;
+            let l = session::client()
+                .previsualiser_import(&ImportBody {
+                    nom_fichier: nom,
+                    contenu,
+                    tous_responsables_legaux: tous,
+                })
+                .await?;
+            lot.set(Some(l));
+            Ok("Fichier lu : vérifiez l'aperçu.".to_string())
+        });
+    };
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        <section class="fgc-section" aria-labelledby="imp-depot">
+            <h2 id="imp-depot" class="vs-section-titre">"Déposer un fichier"</h2>
+            <p>"CSV séparé par des points-virgules, avec une ligne d'en-tête, 2 Mo au plus. Colonnes reconnues : "<code>{COLONNES_CSV}</code>"."</p>
+            <form class="fgc-formulaire" on:submit=envoyer novalidate=true>
+                <div class="ui-champ">
+                    <label class="ui-champ__libelle" for="imp-fichier">"Fichier des élèves"</label>
+                    <input id="imp-fichier" class="ui-champ__controle" type="file" accept=".csv,text/csv" node_ref=champ/>
+                </div>
+                <label>
+                    <input type="checkbox" on:change=move |ev| tous_legaux.set(event_target_checked(&ev))/>
+                    " Sans colonne « responsable légal » : considérer tous les responsables comme légaux (autorité parentale et droits)."
+                </label>
+                <div class="fgc-actions"><Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Lire le fichier"</Bouton></div>
+            </form>
+        </section>
+        {move || lot.get().map(|l| view! { <ApercuCsv l=l lot=lot ecriture=ecriture/> })}
+        <section class="fgc-section" aria-labelledby="imp-histo">
+            <h2 id="imp-histo" class="vs-section-titre">"Fichiers déjà déposés"</h2>
+            {move || match historique.get() {
+                None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| historique.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun fichier déposé.".to_string()/> }.into_any(),
+                Some(Ok(l)) => view! { <Historique lots=l lot=lot ecriture=ecriture/> }.into_any(),
+            }}
+        </section>
+    }
+}
+
+#[component]
+fn ApercuCsv(
+    l: LotImportDto,
+    lot: RwSignal<Option<LotImportDto>>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let id = l.id;
+    let ouvert = l.statut == "previsualise";
+    let a_faire = l.nb_a_creer > 0 || l.nb_changements_classe > 0;
+    let rejets: Vec<_> = l
+        .lignes
+        .iter()
+        .filter(|x| x.statut == "rejet")
+        .take(100)
+        .cloned()
+        .collect();
+    let autres_rejets = (l.nb_rejets as usize).saturating_sub(rejets.len());
+    let relire = move || async move {
+        let l = session::client().lot_import(id).await?;
+        lot.set(Some(l));
+        Ok::<_, ent_web_api::ApiError>(())
+    };
+    view! {
+        <section class="fgc-section" aria-labelledby="imp-apercu">
+            <h2 id="imp-apercu" class="vs-section-titre">{format!("Aperçu de {}", l.nom_fichier)}</h2>
+            <p>{format!("{} ligne(s) : {} à créer, {} déjà présente(s), {} rejetée(s), {} changement(s) de classe, {} créée(s).",
+                l.nb_lignes, l.nb_a_creer, l.nb_existantes, l.nb_rejets, l.nb_changements_classe, l.nb_creees)}</p>
+            {l.avertissements.iter().map(|a| view! { <Alerte niveau=Niveau::Avertissement titre=a.clone()/> }).collect_view()}
+            {(!rejets.is_empty()).then(|| view! {
+                <h3>"Lignes rejetées"</h3>
+                <p>"Corrigez le tableur et redéposez-le, ou écartez la ligne."</p>
+                <ul>
+                    {rejets.into_iter().map(|r| {
+                        let ligne = r.id;
+                        let (libelle, ton) = statut_ligne(&r.statut);
+                        view! {
+                            <li>
+                                <Badge ton=ton libelle=libelle/>
+                                {format!(" Ligne {} : {} {}. {}", r.numero, r.eleve_nom, r.eleve_prenom, r.motifs.join(" ; "))}
+                                " "
+                                <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                    let relire = relire;
+                                    ecriture.lancer(async move {
+                                        session::client().traiter_ligne_import(ligne, &TraiterLigneBody { action: "ignorer".into(), corrections: Default::default() }).await?;
+                                        relire().await?;
+                                        Ok("Ligne écartée.".to_string())
+                                    })
+                                })>{format!("Écarter la ligne {}", r.numero)}</Bouton>
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+                {(autres_rejets > 0).then(|| view! { <p>{format!("Et {autres_rejets} autre(s) ligne(s) rejetée(s).")}</p> })}
+            })}
+            {ouvert.then(|| view! {
+                <div class="fgc-actions">
+                    {a_faire.then(|| view! {
+                        <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                            let l = session::client().appliquer_import(id).await?;
+                            let message = format!("Import appliqué : {} élève(s) créé(s).", l.nb_creees);
+                            lot.set(Some(l));
+                            Ok(message)
+                        }))>"Valider et créer"</Bouton>
+                    })}
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                        session::client().annuler_import(id).await?;
+                        lot.set(None);
+                        Ok("Lot abandonné : rien n'a été enregistré.".to_string())
+                    }))>"Abandonner ce lot"</Bouton>
+                </div>
+                <p class="texte-attenue">"Un lot validé ne s'annule pas en bloc : les élèves créés se corrigent un par un sur leur fiche."</p>
+            })}
+        </section>
+    }
+}
+
+#[component]
+fn Historique(
+    lots: Vec<LotImportResumeDto>,
+    lot: RwSignal<Option<LotImportDto>>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    view! {
+        <ul>
+            {lots.into_iter().map(|h| {
+                let (libelle, ton) = statut_lot(&h.statut);
+                let id = h.id;
+                // Seuls les lots du tableur se reprennent ici ; les lots SIECLE gardent leur propre écran.
+                let ouvrable = h.statut == "previsualise" && h.format.starts_with("scolia_eleves");
+                view! {
+                    <li>
+                        <Badge ton=ton libelle=libelle/>
+                        {format!(" {} du {} : {} ligne(s), {} créée(s), {} rejetée(s). ",
+                            h.nom_fichier, h.cree_le.format("%d/%m/%Y"), h.nb_lignes, h.nb_creees, h.nb_rejets)}
+                        {ouvrable.then(|| view! {
+                            <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                let l = session::client().lot_import(id).await?;
+                                lot.set(Some(l));
+                                Ok("Lot rouvert.".to_string())
+                            }))>"Reprendre"</Bouton>
+                        })}
+                    </li>
+                }
+            }).collect_view()}
+        </ul>
+    }
+}
+
+// ----------------------------------------------------------------------------------- exports
+
+#[component]
+pub fn PageExportsOfficiels() -> impl IntoView {
+    view! {
+        <Title text="Exports officiels"/>
+        <EnTetePage
+            surtitre="Échanges avec l'extérieur".to_string()
+            titre="Exports officiels".to_string()
+            sous_titre="Contrôlez les données, produisez les fichiers, gardez la trace de ce qui est sorti.".to_string()
+        />
+        <Personnel><Exports/></Personnel>
+    }
+}
+
+#[component]
+fn Exports() -> impl IntoView {
+    let classe = RwSignal::new(String::new());
+    let periode = RwSignal::new(String::new());
+    let annee = RwSignal::new(String::new());
+    let controle = LocalResource::new(move || {
+        let c = classe.get();
+        async move { session::client().exports_precontrole(&c).await }
+    });
+    let periodes = LocalResource::new(|| async { session::client().periodes_notes().await });
+    let registre = LocalResource::new(|| async { session::client().exports_registre().await });
+    // La liste des classes reste affichée pendant qu'on recalcule le contrôle.
+    let classes = RwSignal::new(Vec::<String>::new());
+    Effect::new(move |_| {
+        if let Some(Ok(c)) = controle.get() {
+            classes.set(c.classes.clone());
+        }
+    });
+    view! {
+        <Alerte niveau=Niveau::Avertissement titre="Fichiers de travail, non homologués : ils servent à préparer et vérifier la saisie dans les applications nationales, pas à les y déposer tels quels.".to_string()/>
+        <section class="fgc-section" aria-labelledby="exp-choix">
+            <h2 id="exp-choix" class="vs-section-titre">"Périmètre"</h2>
+            <div class="ui-champ">
+                <label class="ui-champ__libelle" for="exp-classe">"Classe"</label>
+                <select id="exp-classe" class="ui-champ__controle" on:change=move |ev| classe.set(event_target_value(&ev))>
+                    <option value="">"Tout l'établissement"</option>
+                    {move || classes.get().into_iter().map(|c| view! { <option value=c.clone() selected=classe.get_untracked() == c>{c.clone()}</option> }).collect_view()}
+                </select>
+            </div>
+            <div class="ui-champ">
+                <label class="ui-champ__libelle" for="exp-periode">"Période (livrets et brevet)"</label>
+                <select id="exp-periode" class="ui-champ__controle" on:change=move |ev| periode.set(event_target_value(&ev))>
+                    <option value="">"Choisir"</option>
+                    {move || periodes.get().and_then(Result::ok).unwrap_or_default().into_iter()
+                        .map(|p| view! { <option value=p.id.to_string()>{p.libelle}</option> }).collect_view()}
+                </select>
+            </div>
+            <div class="ui-champ">
+                <label class="ui-champ__libelle" for="exp-annee">"Année scolaire (Parcoursup)"</label>
+                <input id="exp-annee" class="ui-champ__controle" placeholder="2026-2027" on:input=move |ev| annee.set(event_target_value(&ev).trim().to_string())/>
+            </div>
+        </section>
+        <section class="fgc-section" aria-labelledby="exp-controle">
+            <h2 id="exp-controle" class="vs-section-titre">"Contrôle avant export"</h2>
+            {move || match controle.get() {
+                None => view! { <Squelette lignes=3 libelle="Contrôle en cours…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| controle.refetch())/> }.into_any(),
+                Some(Ok(c)) => view! { <Controle c=c/> }.into_any(),
+            }}
+        </section>
+        <section class="fgc-section" aria-labelledby="exp-fichiers">
+            <h2 id="exp-fichiers" class="vs-section-titre">"Fichiers"</h2>
+            <ul>
+                {move || {
+                    let (c, p) = (classe.get(), periode.get().parse::<uuid::Uuid>().ok());
+                    [("lsl", "Livret scolaire du lycée"), ("lsun", "Livret scolaire unique"), ("notanet", "Brevet")]
+                        .map(|(quoi, nom)| match p.filter(|_| !c.is_empty()) {
+                            Some(p) => view! { <li><a href=ent_web_api::lien_export_periode(quoi, &c, p) rel="external">{format!("{nom}, classe {c} (CSV)")}</a></li> }.into_any(),
+                            None => view! { <li class="texte-attenue">{format!("{nom} : choisissez une classe et une période.")}</li> }.into_any(),
+                        }).collect_view()
+                }}
+                {move || {
+                    let (c, a) = (classe.get(), annee.get());
+                    if c.is_empty() || a.is_empty() {
+                        view! { <li class="texte-attenue">"Parcoursup : choisissez une classe et indiquez l'année scolaire."</li> }.into_any()
+                    } else {
+                        view! { <li><a href=ent_web_api::lien_export_parcoursup(&c, &a) rel="external">{format!("Parcoursup, classe {c} (CSV)")}</a></li> }.into_any()
+                    }
+                }}
+                <li><a href=move || ent_web_api::lien_export_onde(&classe.get()) rel="external">"ONDE (CSV)"</a></li>
+            </ul>
+        </section>
+        <section class="fgc-section" aria-labelledby="exp-annuaire">
+            <h2 id="exp-annuaire" class="vs-section-titre">"Annuaire pour Google, Microsoft ou Apple"</h2>
+            <p>"Archive OneRoster 1.1 : élèves présents, enseignants et classes de l'année. Aucun responsable, aucun élève protégé. Format expérimental, à essayer d'abord sur un environnement de test."</p>
+            <p><a href=ent_web_api::lien_export_oneroster() rel="external">"Télécharger l'annuaire (ZIP)"</a></p>
+        </section>
+        <section class="fgc-section" aria-labelledby="exp-registre">
+            <h2 id="exp-registre" class="vs-section-titre">"Exports déjà produits"</h2>
+            <p><Bouton variante=Variante::Discret on_click=Callback::new(move |_| registre.refetch())>"Actualiser la liste"</Bouton></p>
+            {move || match registre.get() {
+                None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| registre.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun export pour l'instant.".to_string()/> }.into_any(),
+                Some(Ok(l)) => view! { <Registre lignes=l/> }.into_any(),
+            }}
+        </section>
+    }
+}
+
+#[component]
+fn Controle(c: PreControleExportDto) -> impl IntoView {
+    let autres = (c.sans_ine.max(c.sans_date_naissance).max(c.sans_sexe) as usize > 0)
+        && c.incomplets.len() == 50;
+    view! {
+        <p>{format!("{} élève(s) : {} sans INE, {} sans date de naissance, {} sans sexe.", c.nb_eleves, c.sans_ine, c.sans_date_naissance, c.sans_sexe)}</p>
+        <ul>
+            {c.incomplets.into_iter().map(|e| view! {
+                <li>
+                    <a href=format!("/web/eleves/{}", e.id)>{format!("{} {}", e.nom, e.prenom)}</a>
+                    {format!(" ({}) : il manque {}.", e.classe.unwrap_or_else(|| "sans classe".into()), e.manques.join(", "))}
+                </li>
+            }).collect_view()}
+        </ul>
+        {autres.then(|| view! { <p class="texte-attenue">"Seuls les cinquante premiers sont listés : filtrez par classe pour voir les autres."</p> })}
+    }
+}
+
+#[component]
+fn Registre(lignes: Vec<ExportTraceDto>) -> impl IntoView {
+    view! {
+        <ul>
+            {lignes.into_iter().map(|l| view! {
+                <li>{format!("{} : {} ({}{}), par {}.",
+                    l.le.format("%d/%m/%Y"),
+                    libelle_export(&l.type_export),
+                    l.perimetre,
+                    l.nb_personnes.map(|n| format!(", {n} personne(s)")).unwrap_or_default(),
+                    l.par.unwrap_or_else(|| "compte supprimé".into()))}</li>
+            }).collect_view()}
+        </ul>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seul_l_utf8_est_accepte() {
+        assert_eq!(texte_csv(b"nom;prenom".to_vec()).unwrap(), "nom;prenom");
+        assert!(texte_csv(vec![0x6e, 0xe9]).unwrap_err().contains("UTF-8"));
+    }
+
+    #[test]
+    fn chaque_export_a_un_libelle() {
+        for t in ["lsl", "lsun", "notanet", "parcoursup", "onde", "oneroster"] {
+            assert_ne!(libelle_export(t), "Export");
+        }
+    }
+}

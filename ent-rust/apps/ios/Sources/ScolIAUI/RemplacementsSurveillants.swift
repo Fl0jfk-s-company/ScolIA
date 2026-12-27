@@ -36,11 +36,11 @@ struct EcranRemplacements: View {
     @ViewBuilder
     private func creneau(_ d: DemandeRemplacement, _ c: CreneauRemplacement) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(RemplacementsSurveillants.horaire(c)).font(.headline)
-            if let retenu = c.retenu { Text("Retenu : \(retenu)").font(.footnote) }
+            Text(RemplacementsSurveillants.horaire(c)).font(Academie.police(.headline))
+            if let retenu = c.retenu { Text("Retenu : \(retenu)").font(Academie.police(.footnote)) }
             if d.etat == "ouverte" {
                 let r = RemplacementsSurveillants.maReponse(c, moi: moi)
-                Text(RemplacementsSurveillants.libelleReponse(r)).font(.footnote)
+                Text(RemplacementsSurveillants.libelleReponse(r)).font(Academie.police(.footnote))
                 HStack {
                     Button("Disponible") { repondre(d.id, c.id, true) }
                         .disabled(envoi || r == true)

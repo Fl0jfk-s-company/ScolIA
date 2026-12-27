@@ -24,6 +24,16 @@ final class ExamensTests: XCTestCase {
         XCTAssertEqual(Capacites.espace(me: me("parent"), droits: []).modules.last, .profil)
     }
 
+    func testInscriptionsDeLEnfantEtCeQuIlResteAFaire() async throws {
+        let s = FauxServeur(["GET /examens/mes-inscriptions": (200, """
+        [{"inscription_id":"i1","eleve_id":"e1","examen":"dnb","serie":null,"etat":"confirmee","options":[],"a_signer":"c1","deja_signee_par_moi":false,"signee":false,"peut_signer":true},
+         {"inscription_id":"i2","eleve_id":"e2","examen":"cap","serie":"X","etat":"preparee","options":["lv1:anglais"],"a_signer":null,"deja_signee_par_moi":false,"signee":false,"peut_signer":false}]
+        """)])
+        let l = Examens.inscriptionsDe("e1", try await client(s).mesInscriptionsExamens())
+        XCTAssertEqual(l.map(\.inscriptionId), ["i1"])
+        XCTAssertEqual(Examens.etatInscription(l[0]), "À signer sur le web")
+    }
+
     func testConvocationsFiltreesParEnfantEtTriees() async throws {
         let s = FauxServeur(["GET /examens/mes-convocations": (200, convocations)])
         let l = try await client(s).mesConvocationsExamens()

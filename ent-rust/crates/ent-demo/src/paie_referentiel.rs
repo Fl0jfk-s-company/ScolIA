@@ -3,8 +3,13 @@
 //! résultent comme conformes.
 
 pub const NAT: &[(&str, &str, i64)] = &[
+    // Congés payés : validés d'office dans la démo pour qu'un solde de tout compte fonctionne (à la main ailleurs).
+    ("cp_taux_dixieme", "", 100_000),
+    ("cp_jours_droit_annuel", "", 30),
+    ("cp_diviseur_jour_ouvrable", "", 26),
+    ("cp_precarite_dans_assiette", "", 1),
     ("plafond_ss_mensuel", "", 400_500),
-    ("plafond_ss_horaire", "", 2_600),
+    ("plafond_ss_horaire", "", 3_000),
     ("smic_horaire", "", 1_202),
     ("heures_temps_plein_mensuelles", "", 15_167),
     ("pss_multiple_t2", "", 8_000_000),
@@ -17,6 +22,9 @@ pub const NAT: &[(&str, &str, i64)] = &[
     ("rgdu_seuil_smic", "", 3_000_000),
     ("rgdu_smic_horaire", "", 1_202),
     ("rgdu_at_mp_max", "", 4_900),
+    ("rgdu_retraite_compl_max", "", 60_100),
+    ("apprenti_seuil_smic_anterieur", "", 790_000),
+    ("exoneration_ir_apprenti_plafond", "", 2_187_600),
     ("taux_csg_deductible", "", 68_000),
     ("taux_csg_non_deductible", "", 24_000),
     ("taux_crds", "", 5_000),
@@ -54,9 +62,9 @@ pub const NAT: &[(&str, &str, i64)] = &[
     ("taux_cpf_cdd", "", 10_000),
     ("seuil_effectif_11", "", 11),
     ("seuil_effectif_50", "", 50),
-    ("apprenti_seuil_smic", "", 790_000),
+    ("apprenti_seuil_smic", "", 500_000),
     ("stagiaire_taux_franchise", "", 150_000),
-    ("hs_reduction_sal_taux", "", 111_310),
+    ("hs_reduction_sal_taux", "", 113_100),
     ("hs_exoneration_ir_plafond", "", 750_000),
     ("contingent_heures_sup", "", 22_000),
     ("grille_neutre_pas", "0", 0),

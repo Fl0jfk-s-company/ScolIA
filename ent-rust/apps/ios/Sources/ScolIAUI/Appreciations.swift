@@ -24,7 +24,7 @@ struct EcranAppreciations: View {
 
     var body: some View {
         List {
-            if let m = message { Section { Text(m).font(.headline) } }
+            if let m = message { Section { Text(m).font(Academie.police(.headline)) } }
             if !avertissements.isEmpty {
                 Section { ForEach(avertissements, id: \.self) { Text("À vérifier : \($0)").foregroundStyle(.red) } }
             }
@@ -68,7 +68,7 @@ struct EcranAppreciations: View {
                     }
                 }
             }
-            Section { Text(Appreciations.resteWeb).font(.footnote) }
+            Section { Text(Appreciations.resteWeb).font(Academie.police(.footnote)) }
         }
         .navigationTitle("Appréciations de bulletin")
         .masqueSiCapture()
@@ -103,14 +103,14 @@ private struct SerieVue: View {
                 ForEach(s.eleves) { l in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text(Appreciations.nomComplet(l)).font(.headline)
+                            Text(Appreciations.nomComplet(l)).font(Academie.police(.headline))
                             Spacer()
                             Text("Moy. \(Appreciations.moyenne(l))")
                         }
-                        Text(Appreciations.libelleEtat(l)).font(.footnote).foregroundStyle(.secondary)
+                        Text(Appreciations.libelleEtat(l)).font(Academie.police(.footnote)).foregroundStyle(.secondary)
                         let t = Appreciations.texteInitial(l)
                         if !t.isEmpty { Text(t) }
-                        ForEach(l.controles, id: \.message) { Text("À vérifier : \($0.message)").font(.footnote).foregroundStyle(.red) }
+                        ForEach(l.controles, id: \.message) { Text("À vérifier : \($0.message)").font(Academie.police(.footnote)).foregroundStyle(.red) }
                         if Appreciations.peutEcrire(s, l) {
                             Button(t.isEmpty ? "Écrire l'appréciation" : "Modifier l'appréciation") {
                                 texte = t
@@ -130,7 +130,7 @@ private struct SerieVue: View {
                         Section(Appreciations.nomComplet(l)) {
                             TextField("Appréciation", text: $texte, axis: .vertical).lineLimit(4...10)
                                 .accessibilityIdentifier("appreciation-texte")
-                            if limite > 0 { Text("\(Appreciations.nettoyer(texte).count) / \(limite)").font(.caption) }
+                            if limite > 0 { Text("\(Appreciations.nettoyer(texte).count) / \(limite)").font(Academie.police(.caption)) }
                             if let e = erreur { MessageErreur(texte: e) }
                         }
                     }

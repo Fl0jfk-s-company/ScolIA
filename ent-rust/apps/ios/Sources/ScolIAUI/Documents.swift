@@ -23,14 +23,14 @@ struct EcranDocuments: View {
                 ForEach(res.0) { d in
                     NavigationLink { VisionneuseDocument(modele: modele, doc: d) { version += 1 } } label: {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(CoffreDocuments.titre(d)).font(.headline)
+                            Text(CoffreDocuments.titre(d)).font(Academie.police(.headline))
                             Text([CoffreDocuments.enfant(d, res.1), CoffreDocuments.detail(d)].compactMap { $0 }.joined(separator: " · "))
-                                .font(.subheadline).foregroundStyle(.secondary)
+                                .font(Academie.police(.subheadline)).foregroundStyle(.secondary)
                         }
                         .accessibilityElement(children: .combine)
                     }
                 }
-                if !res.0.isEmpty { Section { Text(CoffreDocuments.mentionOuverture).font(.footnote).foregroundStyle(.secondary) } }
+                if !res.0.isEmpty { Section { Text(CoffreDocuments.mentionOuverture).font(Academie.police(.footnote)).foregroundStyle(.secondary) } }
             }
         }
         .navigationTitle("Documents")

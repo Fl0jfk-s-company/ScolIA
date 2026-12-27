@@ -5,6 +5,10 @@ use ent_web_api::ApiError;
 /// Longueur minimale imposée par le serveur (`ent-auth`) ; il reste juge.
 pub const LONGUEUR_MIN: usize = 10;
 
+/// Mot de passe figurant parmi les plus devinables (le serveur en est juge).
+const MESSAGE_TROP_FACILE: &str =
+    "Ce mot de passe est trop facile à deviner. Choisissez plutôt quelques mots sans rapport entre eux.";
+
 /// Réponse affichée après toute demande : elle ne dit jamais si le compte existe.
 pub const MESSAGE_DEMANDE_NEUTRE: &str =
     "Si un compte existe pour cette adresse, un e-mail vient de partir avec un lien pour choisir un nouveau mot de passe. Le lien est valable 30 minutes : pensez à regarder les courriers indésirables.";
@@ -50,6 +54,7 @@ pub fn message_refus(e: &ApiError) -> String {
         ApiError::Invalide(m) if m.contains("trop court") => {
             "Ce mot de passe est trop court : 10 caractères au moins.".into()
         }
+        ApiError::Invalide(m) if m.contains("trop facile") => MESSAGE_TROP_FACILE.into(),
         ApiError::Invalide(m) if m.contains("trop long") => "Ce mot de passe est trop long.".into(),
         ApiError::Invalide(_) | ApiError::NonConnecte | ApiError::Introuvable(_) => {
             "Ce lien n'est plus valable : il a déjà servi ou il a expiré. Demandez-en un nouveau."
@@ -65,6 +70,7 @@ pub fn message_refus_changement(e: &ApiError) -> String {
         ApiError::Invalide(m) if m.contains("trop court") => {
             "Ce mot de passe est trop court : 10 caractères au moins.".into()
         }
+        ApiError::Invalide(m) if m.contains("trop facile") => MESSAGE_TROP_FACILE.into(),
         ApiError::Interdit(_) => "Le mot de passe actuel n'est pas le bon.".into(),
         autre => autre.message_utilisateur(),
     }
@@ -111,5 +117,8 @@ mod tests {
         assert!(message_refus(&e).contains("n'est plus valable"));
         let c = ApiError::Invalide("mot de passe trop court".into());
         assert!(message_refus(&c).contains("10 caractères"));
+        let f = ApiError::Invalide("mot de passe trop facile à deviner".into());
+        assert!(message_refus(&f).contains("facile à deviner"));
+        assert!(message_refus_changement(&f).contains("facile à deviner"));
     }
 }

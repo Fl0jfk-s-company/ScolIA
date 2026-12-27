@@ -1,0 +1,4 @@
+# Association sportive (socle 43, PS4) : la famille et l'élève lisent leurs convocations et y répondent. L'adhésion, les
+# équipes, les rencontres, les présences et les résultats se gèrent sur le web.
+GET /association-sportive/mes
+POST /association-sportive/mes/convocations/{id}/reponse

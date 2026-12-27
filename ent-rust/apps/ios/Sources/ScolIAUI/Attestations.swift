@@ -18,13 +18,13 @@ struct EcranAttestations: View {
                 if liste.isEmpty { Text("Aucune attestation n'a été délivrée à votre nom. Demandez-la à l'établissement ou sur le web.") }
                 ForEach(Attestations.ordonnees(liste)) { a in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(Attestations.titre(a)).font(.headline)
-                        Text(Attestations.periode(a)).font(.subheadline).foregroundStyle(.secondary)
+                        Text(Attestations.titre(a)).font(Academie.police(.headline))
+                        Text(Attestations.periode(a)).font(Academie.police(.subheadline)).foregroundStyle(.secondary)
                         ForEach(a.lignes) { l in
-                            Text(Attestations.libelleLigne(l)).font(.footnote)
+                            Text(Attestations.libelleLigne(l)).font(Academie.police(.footnote))
                         }
                         if let m = Attestations.alerteConformite(a) {
-                            Text(m).font(.footnote).foregroundStyle(.red)
+                            Text(m).font(Academie.police(.footnote)).foregroundStyle(.red)
                         }
                     }
                     .accessibilityElement(children: .combine)

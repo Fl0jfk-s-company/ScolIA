@@ -24,7 +24,7 @@ struct EcranRemiseCopie: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(l.titre)
-                            Text(RemiseCopie.detail(l)).font(.footnote).foregroundStyle(.secondary)
+                            Text(RemiseCopie.detail(l)).font(Academie.police(.footnote)).foregroundStyle(.secondary)
                         }
                         .frame(minHeight: 44, alignment: .leading)
                     }
@@ -74,34 +74,34 @@ private struct DetailRemise: View {
         let c = Binding(get: { commentaire ?? RemiseCopie.commentaireInitial(r) }, set: { commentaire = $0 })
         Section(r.titre) {
             Text(RemiseCopie.echeance(r))
-            Text("\(RemiseCopie.libelleStatut(r.statut)) · \(RemiseCopie.libelleEtat(r.etat))").font(.footnote)
+            Text("\(RemiseCopie.libelleStatut(r.statut)) · \(RemiseCopie.libelleEtat(r.etat))").font(Academie.police(.footnote))
             ForEach(r.depots, id: \.numero) { a in
-                Text(RemiseCopie.accuse(a)).font(.footnote).accessibilityIdentifier("accuse-\(a.numero)")
+                Text(RemiseCopie.accuse(a)).font(Academie.police(.footnote)).accessibilityIdentifier("accuse-\(a.numero)")
             }
         }
         if let ret = r.retour {
             Section("Retour du professeur") {
-                if let n = RemiseCopie.note(ret) { Text(n).font(.headline) }
+                if let n = RemiseCopie.note(ret) { Text(n).font(Academie.police(.headline)) }
                 if !ret.commentaire.isEmpty { Text(ret.commentaire) }
                 ForEach(Array(ret.criteres.enumerated()), id: \.offset) { _, k in
-                    Text("\(k.libelle) : \(RemiseCopie.libelleNiveau(k.niveau))").font(.footnote)
+                    Text("\(k.libelle) : \(RemiseCopie.libelleNiveau(k.niveau))").font(Academie.police(.footnote))
                 }
             }
         }
         if let d = r.demandeDelai { Section { Text(RemiseCopie.libelleDelai(d)) } }
         if r.remiseParGroupe {
-            Section { Text("Ce travail se rend en groupe : le dépôt se fait sur le site de l'établissement.").font(.footnote) }
+            Section { Text("Ce travail se rend en groupe : le dépôt se fait sur le site de l'établissement.").font(Academie.police(.footnote)) }
         } else if r.peutDeposer {
             Section("Votre réponse") {
                 TextField("Votre réponse", text: t, axis: .vertical)
                     .lineLimit(4...12)
                     .accessibilityIdentifier("rendu-texte")
                 Text(tente ? (RemiseCopie.erreurTexte(t.wrappedValue) ?? "") : "\(t.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).count)/\(RemiseCopie.texteMax)")
-                    .font(.footnote)
+                    .font(Academie.police(.footnote))
                     .foregroundStyle(tente && RemiseCopie.erreurTexte(t.wrappedValue) != nil ? .red : .secondary)
                 TextField("Un mot pour le professeur (facultatif)", text: c, axis: .vertical)
                     .accessibilityIdentifier("rendu-commentaire")
-                Text("Les fichiers et photos de copie se déposent sur le site de l'établissement.").font(.footnote)
+                Text("Les fichiers et photos de copie se déposent sur le site de l'établissement.").font(Academie.police(.footnote))
             }
             Section {
                 if RemiseCopie.brouillonPossible(r) {
@@ -225,8 +225,8 @@ private struct FormulaireGeste: View {
                         TextField("Un mot pour le professeur", text: $message, axis: .vertical)
                             .lineLimit(2...5)
                             .accessibilityIdentifier("delai-message")
-                        if let e = RemiseCopie.erreurDelai(message) { Text(e).font(.footnote).foregroundStyle(.red) }
-                        Text("Le professeur répondra ici.").font(.footnote)
+                        if let e = RemiseCopie.erreurDelai(message) { Text(e).font(Academie.police(.footnote)).foregroundStyle(.red) }
+                        Text("Le professeur répondra ici.").font(Academie.police(.footnote))
                     }
                 }
                 if let e = erreur { Section { MessageErreur(texte: e) } }

@@ -8,13 +8,21 @@ use std::path::{Path, PathBuf};
 /// Expressions `href` admises sur un lien `download`, avec la raison : chacune donne une adresse sous `/web/api`
 /// (le contrôle 2 et les tests unitaires le vérifient) ou une adresse `data:` fabriquée dans le navigateur.
 const ADRESSES_VERIFIEES: &[&str] = &[
+    // Test de `ent-web-api::postbac_cpge`.
+    "adresse_liste_universite(unite, annee)",
+    "adresse_planning_colloscope(c.id, qui)",
+    "adresse_attestation_cpge(a.id)",
+    "adresse_mon_planning_cpge()",
+    "ent_web_api::adresse_mon_planning_colleur()",
     // `data:` fabriquée sur place par `courriers/serie.rs::pdf`.
     "pdf(g)",
     "pdf(&d.pdf_base64)",
-    "lien",   // `data:` (FEC, grilles, virement) ou `lien_pdf_mon_bulletin`
-    "href",   // `data:` (exports de la facturation)
-    "export", // `lien_export_coffre`
-    "ics",    // littéral `/web/api/agenda/…` (contrôle 2)
+    "lien_archive_mes_bulletins()",            // préfixe du relais
+    "adresse",                    // `data:` CSV fabriqué par `espace_elu.rs::adresse_csv`
+    "lien",                       // `data:` (FEC, grilles, virement) ou `lien_pdf_mon_bulletin`
+    "href",                       // `data:` (exports de la facturation)
+    "export",                     // `lien_export_coffre`
+    "ics",                        // littéral `/web/api/agenda/…` (contrôle 2)
     "ADRESSE_EXPORT_BOURSES_CSV", // `/web/api/assiduite/export/…`
     "adresse_export_employeur(id, d, f)", // test de `ent-web-api`
     "adresse_export_signalement(id, \"pdf\")", // test de `ent-web-api`
@@ -22,7 +30,11 @@ const ADRESSES_VERIFIEES: &[&str] = &[
     "move || lien_registre_pdf(&etat.get(), a_notifier.get())", // test de `modele`
     "pdf_appel_internat", // littéral `/web/api/internat/appels/{id}/pdf` (`internat/mod.rs`)
     "lien_fiche_pdf(v.id)", // test de `modele`
+    "ent_web_api::lien_fichier_dsn(id)", // préfixe du relais, test de `ent-web-api`
+    "ent_web_api::lien_fichier_duerp(id)", // préfixe du relais, test de `ent-web-api`
+    "ent_web_api::lien_preuve_diffusion(id)", // test de `ent-web-api`
     "chemin_fichier(dossier_id, &p.code)", // pièces d'inscription (contrôle 2)
+    "move || adresse_export_autorite(&organisateur.get())", // test de `ent-web-api`
 ];
 
 /// Une adresse écrite sur place sous `/web/api`, ou un contenu `data:`, se vérifie d'elle-même.

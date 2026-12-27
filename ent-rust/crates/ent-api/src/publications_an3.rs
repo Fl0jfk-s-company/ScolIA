@@ -30,6 +30,7 @@ pub fn routes() -> Router<AppState> {
             post(prendre_connaissance),
         )
         .route("/publications/{id}/suivi", get(suivi))
+        .route("/publications/{id}/preuve.csv", get(preuve))
         .route("/publications/{id}/relance/apercu", post(relance_apercu))
         .route("/publications/{id}/relance", post(relancer))
 }
@@ -105,4 +106,34 @@ async fn familles_non_touchees(
         .await
         .map(Json)
         .map_err(map_db)
+}
+
+/// Preuve de diffusion aux personnels : un tableur, jamais mis en cache ni interprété.
+async fn preuve(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<axum::response::Response> {
+    use axum::http::{header, HeaderValue};
+    let csv = s
+        .ent
+        .pub_preuve_csv_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map_err(map_db)?;
+    let mut r = axum::response::Response::new(axum::body::Body::from(csv));
+    let h = r.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/csv; charset=utf-8"),
+    );
+    h.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_static("attachment; filename=\"preuve-diffusion.csv\""),
+    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    h.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
+    Ok(r)
 }

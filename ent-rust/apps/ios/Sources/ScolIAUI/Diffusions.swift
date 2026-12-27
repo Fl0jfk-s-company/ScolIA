@@ -19,7 +19,7 @@ struct SectionDiffusionsRecues: View {
                     if let e = erreur { MessageErreur(texte: e) }
                     ForEach(l.prefix(20)) { d in
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(d.titre).font(.headline)
+                            Text(d.titre).font(Academie.police(.headline))
                             Text(d.texte)
                             if d.luLe == nil {
                                 Button("Marquer comme lu") { Task { await lire(d, recharger) } }
@@ -27,7 +27,7 @@ struct SectionDiffusionsRecues: View {
                                     .frame(minHeight: 44)
                                     .accessibilityIdentifier("diffusion-lire-\(d.diffusionId)")
                             } else {
-                                Text("Lu").font(.footnote)
+                                Text("Lu").font(Academie.police(.footnote))
                             }
                         }
                     }

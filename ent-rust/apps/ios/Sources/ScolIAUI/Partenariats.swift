@@ -17,9 +17,9 @@ struct EcranPartenariats: View {
                 if d.inscriptions.isEmpty { Text("Aucune inscription.") }
                 ForEach(d.inscriptions) { i in
                     VStack(alignment: .leading) {
-                        Text("\(i.eleve) : \(i.offre)").font(.headline)
+                        Text("\(i.eleve) : \(i.offre)").font(Academie.police(.headline))
                         Text("\(Partenariats.statut(i.statut)) · \(Partenariats.paiement(i.paiement))")
-                        if let note = i.note, !note.isEmpty { Text(note).font(.footnote) }
+                        if let note = i.note, !note.isEmpty { Text(note).font(Academie.police(.footnote)) }
                         if Partenariats.annulable(i.statut) {
                             Button("Annuler l'inscription", role: .destructive) { aAnnuler = i }
                         }

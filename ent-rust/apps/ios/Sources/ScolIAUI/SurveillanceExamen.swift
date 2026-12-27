@@ -82,7 +82,7 @@ private struct SalleSurveillance: View {
         List {
             Section {
                 Button("Retour à mes surveillances") { retour() }
-                Text(SurveillanceExamens.detail(surveillance)).font(.subheadline)
+                Text(SurveillanceExamens.detail(surveillance)).font(Academie.police(.subheadline))
             }
             if let e = erreur { Section { MessageErreur(texte: e) } }
             Chargeur(modele: modele, cle: "errata-examen-\(surveillance.epreuveId)#\(rechargement)", charger: {
@@ -94,7 +94,7 @@ private struct SalleSurveillance: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 Ligne(titre: SurveillanceExamens.titreErratum(e), detail: e.texte)
                                 if e.lu {
-                                    Text("Lu").font(.footnote).foregroundStyle(.secondary)
+                                    Text("Lu").font(Academie.police(.footnote)).foregroundStyle(.secondary)
                                 } else {
                                     Button("J'ai lu, à annoncer en salle") {
                                         agir { try await modele.cles.executer(SurveillanceExamens.intentionErratumLu(e.id)) { k in try await modele.client!.accuserErratum(e.id, cle: k) } }
@@ -111,7 +111,7 @@ private struct SalleSurveillance: View {
                 Chargeur(modele: modele, cle: "appel-examen-\(surveillance.salleEpreuveId)#\(rechargement)", charger: {
                     direct(SurveillanceExamens.ordonnerAppel(try await modele.client!.appelSalleExamen(surveillance.salleEpreuveId)))
                 }) { lignes, _ in
-                    Text(SurveillanceExamens.resume(lignes)).font(.footnote)
+                    Text(SurveillanceExamens.resume(lignes)).font(Academie.police(.footnote))
                     if lignes.isEmpty { Text("Aucun candidat dans cette salle.") }
                     ForEach(lignes) { c in
                         VStack(alignment: .leading, spacing: 6) {
@@ -119,7 +119,7 @@ private struct SalleSurveillance: View {
                                   detail: SurveillanceExamens.libelleStatut(c.statut) + (c.sortieLe != nil ? " · sorti" : ""))
                             if !c.mesures.isEmpty {
                                 Text("Mesures : " + c.mesures.map(SurveillanceExamens.libelleMesure).joined(separator: ", "))
-                                    .font(.footnote).foregroundStyle(.secondary)
+                                    .font(Academie.police(.footnote)).foregroundStyle(.secondary)
                             }
                             HStack {
                                 ForEach(SurveillanceExamens.statuts) { st in
@@ -148,13 +148,13 @@ private struct SalleSurveillance: View {
                 }
             }
             Section("Signaler un incident") {
-                if incidentSignale { Text("Incident signalé à l'organisation.").font(.footnote) }
+                if incidentSignale { Text("Incident signalé à l'organisation.").font(Academie.police(.footnote)) }
                 Picker("Nature", selection: $natureIncident) {
                     ForEach(SurveillanceExamens.naturesIncident) { Text($0.libelle).tag($0.code) }
                 }
                 TextField("Ce qui s'est passé", text: $descriptionIncident, axis: .vertical)
                 if let e = SurveillanceExamens.erreurIncident(descriptionIncident), !descriptionIncident.isEmpty {
-                    Text(e).font(.footnote).foregroundStyle(.red)
+                    Text(e).font(Academie.police(.footnote)).foregroundStyle(.red)
                 }
                 Button("Signaler") { confirmerIncident = true }
                     .disabled(enCours || SurveillanceExamens.erreurIncident(descriptionIncident) != nil)

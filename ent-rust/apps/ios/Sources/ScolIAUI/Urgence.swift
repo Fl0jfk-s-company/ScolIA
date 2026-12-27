@@ -37,7 +37,7 @@ struct EcranUrgence: View {
             Chargeur(modele: modele, cle: "urgence-modeles-\(version)", charger: { direct(try await modele.client!.urgenceModeles()) }) { modeles, _ in
                 let a = Urgence.modelesARevoir(modeles)
                 if a > 0 {
-                    Text(a == 1 ? "Un modèle de message n'a pas été relu depuis plus d'un an." : "\(a) modèles de message n'ont pas été relus depuis plus d'un an.").font(.footnote)
+                    Text(a == 1 ? "Un modèle de message n'a pas été relu depuis plus d'un an." : "\(a) modèles de message n'ont pas été relus depuis plus d'un an.").font(Academie.police(.footnote))
                 }
                 Declencheur(modele: modele, modeles: Urgence.declenchables(modeles), fini: fini)
             }
@@ -125,13 +125,13 @@ private struct ConfirmationUrgence: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(Urgence.apercuExplication).font(.footnote)
-            Text(Urgence.badgeEnvoi(a.exercice)).font(.title2.bold()).foregroundStyle(a.exercice ? Color.accentColor : Color.red)
+            Text(Urgence.apercuExplication).font(Academie.police(.footnote))
+            Text(Urgence.badgeEnvoi(a.exercice)).font(Academie.police(.title2).bold()).foregroundStyle(a.exercice ? Color.accentColor : Color.red)
                 .accessibilityIdentifier("urgence-mode")
-            if !a.exercice { Text(Urgence.vraieAlerteExplication).font(.subheadline) }
+            if !a.exercice { Text(Urgence.vraieAlerteExplication).font(Academie.police(.subheadline)) }
             Text(a.texte)
-            Text(Urgence.resumeAudience(a.audience)).font(.subheadline)
-            if a.remiseSimulee { Text(Urgence.simulee).font(.subheadline).accessibilityIdentifier("urgence-simulee") }
+            Text(Urgence.resumeAudience(a.audience)).font(Academie.police(.subheadline))
+            if a.remiseSimulee { Text(Urgence.simulee).font(Academie.police(.subheadline)).accessibilityIdentifier("urgence-simulee") }
             Button(Urgence.boutonConfirmer(a.exercice)) { Task { await confirmer() } }
                 .disabled(envoi)
                 .frame(minHeight: 44)
@@ -164,19 +164,19 @@ private struct AlerteVue: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let b = Urgence.badge(a.exercice) { Text(b).font(.title2.bold()).foregroundStyle(Color.accentColor) }
+            if let b = Urgence.badge(a.exercice) { Text(b).font(Academie.police(.title2).bold()).foregroundStyle(Color.accentColor) }
             Text(a.texte)
-            Text(Urgence.libelleStatut(a.statut, exercice: a.exercice)).font(.subheadline)
+            Text(Urgence.libelleStatut(a.statut, exercice: a.exercice)).font(Academie.police(.subheadline))
             Chargeur(modele: modele, cle: "urgence-suivi-\(a.id)-\(version)", charger: { direct(try await modele.client!.urgenceSuivi(a.id)) }) { s, _ in
                 Text("Personnels : \(Urgence.taux(s.personnels))").accessibilityIdentifier("urgence-taux-personnels")
                 if s.familles.total > 0 { Text("Familles : \(Urgence.taux(s.familles))") }
                 if !s.sansAccuse.isEmpty {
-                    Text("Sans confirmation après deux minutes :").font(.footnote)
-                    ForEach(s.sansAccuse.prefix(20)) { p in Text("• \(p.nom ?? "Personne sans nom")").font(.footnote) }
-                    if s.sansAccuse.count > 20 { Text("et \(s.sansAccuse.count - 20) autres").font(.footnote) }
+                    Text("Sans confirmation après deux minutes :").font(Academie.police(.footnote))
+                    ForEach(s.sansAccuse.prefix(20)) { p in Text("• \(p.nom ?? "Personne sans nom")").font(Academie.police(.footnote)) }
+                    if s.sansAccuse.count > 20 { Text("et \(s.sansAccuse.count - 20) autres").font(Academie.police(.footnote)) }
                 }
-                if s.exclus > 0 || s.nonJoignables > 0 { Text(Urgence.resumeAudience(s.urgence.audience)).font(.footnote) }
-                ForEach(s.suites) { x in Text("\(Urgence.titreSuite(x.modele)) : \(x.texte)").font(.footnote) }
+                if s.exclus > 0 || s.nonJoignables > 0 { Text(Urgence.resumeAudience(s.urgence.audience)).font(Academie.police(.footnote)) }
+                ForEach(s.suites) { x in Text("\(Urgence.titreSuite(x.modele)) : \(x.texte)").font(Academie.police(.footnote)) }
             }
             if a.statut == "en_cours" { SuiteUrgence(modele: modele, a: a, fini: fini) }
         }
@@ -247,7 +247,7 @@ struct SectionAlertesRecues: View {
             if !l.isEmpty {
                 Section("Alertes reçues") {
                     let n = Urgence.aConfirmer(l)
-                    if n > 0 { Text(n == 1 ? "Une alerte attend votre confirmation." : "\(n) alertes attendent votre confirmation.").font(.headline) }
+                    if n > 0 { Text(n == 1 ? "Une alerte attend votre confirmation." : "\(n) alertes attendent votre confirmation.").font(Academie.police(.headline)) }
                     ForEach(l.prefix(10)) { a in CarteAlerteRecue(modele: modele, alerte: a, apres: recharger) }
                 }
             }
@@ -295,9 +295,9 @@ struct CarteAlerteRecue: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let b = Urgence.badge(alerte.exercice) { Text(b).font(.title2.bold()).foregroundStyle(Color.accentColor) }
+            if let b = Urgence.badge(alerte.exercice) { Text(b).font(Academie.police(.title2).bold()).foregroundStyle(Color.accentColor) }
             Text(alerte.texte)
-            Text(Urgence.libelleStatut(alerte.statut, exercice: alerte.exercice)).font(.footnote)
+            Text(Urgence.libelleStatut(alerte.statut, exercice: alerte.exercice)).font(Academie.police(.footnote))
             if let e = erreur { MessageErreur(texte: e) }
             if alerte.accuseLe == nil && alerte.statut == "en_cours" {
                 Button("J'ai pris connaissance") { Task { await accuser() } }
@@ -305,7 +305,7 @@ struct CarteAlerteRecue: View {
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("alerte-accuser-\(alerte.urgenceId)")
             } else if alerte.accuseLe != nil {
-                Text("Pris en compte").font(.footnote)
+                Text("Pris en compte").font(Academie.police(.footnote))
             }
         }
     }

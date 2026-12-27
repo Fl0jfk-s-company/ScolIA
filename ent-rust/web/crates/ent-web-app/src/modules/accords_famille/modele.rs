@@ -40,6 +40,38 @@ pub fn etat(accord: &MonAccordFamille) -> &'static str {
     }
 }
 
+/// Une preuve S2 se signe avec un document ; les autres accords se répondent directement.
+pub fn se_signe(accord: &MonAccordFamille) -> bool {
+    accord.preuve_min == "S2"
+}
+
+/// Langues proposées à l'écran (code, nom dans la langue). Un code inconnu s'affiche tel quel.
+pub fn nom_langue(code: &str) -> String {
+    match code {
+        "fr" => "Français",
+        "en" => "English",
+        "es" => "Español",
+        "pt" => "Português",
+        "ar" => "العربية",
+        "tr" => "Türkçe",
+        "it" => "Italiano",
+        "de" => "Deutsch",
+        "ro" => "Română",
+        "zh" => "中文",
+        autre => autre,
+    }
+    .to_string()
+}
+
+/// La traduction à afficher pour la langue choisie ; `None` : le français seul.
+pub fn traduction<'a>(accord: &'a MonAccordFamille, langue: &str) -> Option<&'a str> {
+    accord
+        .traductions
+        .iter()
+        .find(|t| t.langue == langue)
+        .map(|t| t.texte.as_str())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -64,6 +96,7 @@ mod tests {
             libelle: "Sorties".into(),
             texte: String::new(),
             usages: vec![usage("mercredi", None), usage("soiree", Some(true))],
+            ..Default::default()
         };
         assert_eq!(etat(&a), "À décider");
         assert_eq!(decisions(&a, &["oui".into(), String::new()]), None);
@@ -71,5 +104,21 @@ mod tests {
             decisions(&a, &["oui".into(), "non".into()]),
             Some(vec![("mercredi".into(), true), ("soiree".into(), false)])
         );
+    }
+
+    #[test]
+    fn le_francais_seul_sans_traduction_et_s2_se_signe() {
+        let a = MonAccordFamille {
+            preuve_min: "S2".into(),
+            traductions: vec![ent_web_api::TraductionAccord {
+                langue: "en".into(),
+                texte: "I agree".into(),
+            }],
+            ..Default::default()
+        };
+        assert!(se_signe(&a));
+        assert_eq!(traduction(&a, "en"), Some("I agree"));
+        assert_eq!(traduction(&a, "fr"), None);
+        assert_eq!(nom_langue("en"), "English");
     }
 }

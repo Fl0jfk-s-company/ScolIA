@@ -470,6 +470,28 @@ pub struct DossierAppel {
     pub recours: Vec<RecoursVue>,
 }
 
+/// Dossier qu'un membre peut lire pour sa séance (numéro seulement : jamais le nom de l'élève dans une liste).
+#[derive(Debug, Clone, Serialize)]
+pub struct DossierDeSeance {
+    pub procedure_id: Uuid,
+    pub numero: String,
+}
+
+/// Séance où la personne connectée siège : la porte d'entrée des membres (parents et élèves élus compris).
+#[derive(Debug, Clone, Serialize)]
+pub struct MaSeanceConseil {
+    pub id: Uuid,
+    pub numero: String,
+    pub debut: DateTime<Utc>,
+    pub lieu: String,
+    pub etat: String,
+    /// Secrétaire de séance : il tient la séance ouverte et signe le procès-verbal.
+    pub secretaire: bool,
+    pub accessible_jusqu_au: NaiveDate,
+    /// Vide une fois l'accès des membres clos.
+    pub dossiers: Vec<DossierDeSeance>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct TachesConseil {
     pub seances_a_venir: Vec<SeanceVue>,
@@ -2540,6 +2562,62 @@ impl PgEnt {
                 json!({ "sanction_id": sanction_id }), acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(DossierAppel { sanction, procedure, seances, votes, auditions, recours })
+    }
+
+    /// Séances où l'acteur siège sans déport, tant que son accès au dossier est ouvert ou que sa signature de
+    /// secrétaire est attendue. Aucun droit d'action : le siège fait foi, comme pour le dossier (DIS-204).
+    pub async fn discipline_mes_seances_conseil_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
+        -> Result<Vec<MaSeanceConseil>, EntDbError> {
+        if Role::parse(role).is_none() {
+            return Err(interdit());
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let jour = aujourdhui(&mut tx, etab).await?;
+        let seances: Vec<SeanceVue> = sqlx::query_as(&format!(
+            "SELECT {COLONNES_SEANCE} FROM ent_dis_seance s
+              WHERE s.etablissement_id = $1 AND s.etat IN ('planifiee', 'ouverte', 'tenue')
+                AND EXISTS (SELECT 1 FROM ent_dis_seance_siege x
+                             WHERE x.etablissement_id = s.etablissement_id AND x.seance_id = s.id AND x.user_id = $2
+                               AND x.deport_motif IS NULL)
+                AND (s.debut >= now() - interval '30 days'
+                     OR (s.secretaire_user_id = $2 AND s.pv_secretaire_le IS NULL))
+              ORDER BY s.debut, s.id"
+        ))
+        .bind(etab)
+        .bind(acteur)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut v = Vec::new();
+        for s in seances {
+            let jusqu = rc::acces_membres_jusqu_au(jour_local(&mut tx, etab, s.debut).await?);
+            let secretaire = s.secretaire_user_id == Some(acteur) && s.pv_secretaire_le.is_none();
+            let ouvert = jour <= jusqu;
+            if !(ouvert || secretaire) {
+                continue;
+            }
+            let dossiers = if ouvert {
+                inscriptions(&mut tx, etab, s.id)
+                    .await?
+                    .into_iter()
+                    .map(|i| DossierDeSeance { procedure_id: i.procedure_id, numero: i.numero })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            v.push(MaSeanceConseil {
+                id: s.id,
+                numero: s.numero,
+                debut: s.debut,
+                lieu: s.lieu,
+                etat: s.etat,
+                secretaire,
+                accessible_jusqu_au: jusqu,
+                dossiers,
+            });
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(v)
     }
 
     /// Tâches du conseil : séances à venir, copies du procès-verbal au recteur dues, recours à trancher.

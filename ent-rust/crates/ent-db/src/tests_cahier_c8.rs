@@ -4326,3 +4326,157 @@ async fn c8_suites_fusion_ne_deplace_que_les_lignes_d_une_annee_ouverte() {
     assert_eq!(deplacables(etab).await, 0, "année close : la note reste sur l'absorbé");
     assert_eq!(delais(etab).await, 0, "année close : la demande de délai reste sur l'absorbé");
 }
+
+// ───────────────────────── visite d'une journée (socle 6, PRS-125, R-P8) ─────────────────────────
+
+#[tokio::test]
+async fn c8_visite_d_une_journee_liste_fermee_prevenue_tracee_et_close_seule() {
+    use ent_types::cahier_c9::{EtapeBody, PartageBody, ProgressionBody};
+    use ent_types::personnels_temporaires::OuvrirVisiteBody;
+
+    let Some(fx) = fixture().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let (ent, etab) = (&fx.ent, fx.cast.etablissement_id);
+    let cours = cours_a(&fx).await;
+    let auj = jour(&fx).await;
+    entree(&fx, cours, seance_a(&fx, auj - Duration::days(1)).await, "Entrée publiée.", "maintenant").await;
+    entree(&fx, cours, seance_a(&fx, auj).await, "Brouillon invisible.", "brouillon").await;
+    // La séance insérée à la main ne porte pas de cours (la génération de l'emploi du temps le pose) : la lecture
+    // « edt » de la visite filtre sur lui.
+    sqlx::query("UPDATE ent_edt_seance SET cours_id = $3 WHERE etablissement_id = $1 AND jour = $2 AND classe = 'CDT-A'")
+        .bind(etab).bind(auj).bind(cours).execute(ent.pool()).await.unwrap();
+    let (dir, prof, visiteur) = (&fx.cast.direction, &fx.cast.profs[0], &fx.cast.compta);
+    let agent_visiteur = agent_de(&fx, visiteur.user_id).await;
+    let agent_prof = agent_de(&fx, prof.user_id).await;
+    let corps = |lectures: &[&str], j: NaiveDate| OuvrirVisiteBody {
+        agent_id: agent_visiteur,
+        nature: "inspection".into(),
+        agent_concerne_id: agent_prof,
+        cours_ids: vec![],
+        lectures: lectures.iter().map(|l| l.to_string()).collect(),
+        jour: j,
+    };
+    let tout = ["cahier", "progression", "edt", "liste_classe"];
+
+    // Seule la direction ouvre ; rien hors de la liste fermée, rien pour hier, pas de visite de soi-même.
+    for (u, role) in [(prof.user_id, "prof"), (fx.cast.cpe.user_id, "cpe"), (visiteur.user_id, "comptabilite")] {
+        assert!(ent.visite_ouvrir_for_actor(etab, u, role, &corps(&tout, auj)).await.is_err_and(|e| est_interdit(&e)), "{role}");
+    }
+    for mauvais in [corps(&["cahier", "vie_scolaire"], auj), corps(&[], auj), corps(&tout, auj - Duration::days(1))] {
+        assert!(ent
+            .visite_ouvrir_for_actor(etab, dir.user_id, "direction", &mauvais)
+            .await
+            .is_err_and(|e| est_refus(&e, RefusMetier::Invalide)));
+    }
+    let mut soi = corps(&tout, auj);
+    soi.agent_id = agent_de(&fx, dir.user_id).await;
+    assert!(ent.visite_ouvrir_for_actor(etab, dir.user_id, "direction", &soi).await.is_err_and(|e| est_interdit(&e)));
+
+    let v = ent.visite_ouvrir_for_actor(etab, dir.user_id, "direction", &corps(&tout, auj)).await.unwrap();
+    assert_eq!((v.etat.as_str(), v.jour_du, v.jour_au), ("actif", auj, auj));
+    assert!(v.cours.iter().any(|c| c.cours_id == cours), "sans choix : les cours de l'enseignant");
+    // L'enseignant est prévenu avant toute lecture.
+    let avis: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'acces.visite'",
+    )
+    .bind(etab)
+    .bind(prof.user_id)
+    .fetch_one(ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(avis, 1);
+
+    // Ce que lit le visiteur.
+    let lire = |l: &'static str| ent.visite_lire(etab, visiteur.user_id, v.id, cours, l);
+    let cahier = lire("cahier").await.unwrap();
+    assert_eq!(cahier.entrees.len(), 1, "ni brouillon");
+    assert!(cahier.eleves.is_empty());
+    assert_eq!(lire("edt").await.unwrap().seances.len(), 1);
+    let liste = lire("liste_classe").await.unwrap();
+    assert!(liste.eleves.iter().any(|e| e.nom == fx.x.nom));
+    assert!(!liste.eleves.iter().any(|e| e.nom == fx.y.nom && e.prenom == fx.y.prenom), "autre classe");
+    // Une progression reste privée tant que l'enseignant ne l'a pas partagée avec le cours.
+    let p = ent
+        .cdt_c9_progression_creer(
+            &fx.prof(),
+            ProgressionBody {
+                titre: "Mon année".into(),
+                matiere_id: None,
+                niveau_id: None,
+                annee_id: None,
+                etapes: vec![EtapeBody { id: None, titre: "Fractions".into(), notions: String::new(), duree_seances: 2 }],
+            },
+        )
+        .await
+        .unwrap();
+    assert!(lire("progression").await.unwrap().etapes.is_empty());
+    ent.cdt_c9_partager(&fx.prof(), p.resume.id, PartageBody { cours_id: Some(cours), matiere_id: None }).await.unwrap();
+    assert_eq!(lire("progression").await.unwrap().etapes.len(), 1);
+
+    // Ni un autre compte, ni une lecture inconnue, ni un autre cours.
+    for (u, c, l) in [
+        (fx.cast.cpe.user_id, cours, "cahier"),
+        (visiteur.user_id, cours, "sante"),
+        (visiteur.user_id, Uuid::new_v4(), "cahier"),
+    ] {
+        assert!(ent.visite_lire(etab, u, v.id, c, l).await.is_err_and(|e| est_interdit(&e)), "{l}");
+    }
+
+    // Le journal est lu de la direction et de l'enseignant, pas des autres.
+    assert_eq!(ent.visite_journal_for_actor(etab, dir.user_id, "direction", v.id).await.unwrap().len(), 5);
+    assert_eq!(ent.visite_journal_for_actor(etab, prof.user_id, "prof", v.id).await.unwrap().len(), 5);
+    assert!(ent.visite_journal_for_actor(etab, fx.cast.cpe.user_id, "cpe", v.id).await.is_err());
+    assert_eq!(ent.visites_for_actor(etab, prof.user_id, "prof").await.unwrap().len(), 1);
+    assert!(ent.visites_for_actor(etab, fx.cast.cpe.user_id, "cpe").await.unwrap().is_empty());
+    assert_eq!(ent.mes_visites(etab, visiteur.user_id).await.unwrap().len(), 1);
+
+    // Cinq jours au plus, prolongations comprises ; la base le tient aussi.
+    for _ in 0..4 {
+        ent.visite_prolonger_for_actor(etab, dir.user_id, "direction", v.id).await.unwrap();
+    }
+    assert!(ent
+        .visite_prolonger_for_actor(etab, dir.user_id, "direction", v.id)
+        .await
+        .is_err_and(|e| est_refus(&e, RefusMetier::Conflit)));
+    assert!(sqlx::query("UPDATE ent_acces_temporaire SET jour_au = jour_au + 1 WHERE id = $1").bind(v.id).execute(ent.pool()).await.is_err());
+    assert!(sqlx::query("DELETE FROM ent_acces_temporaire_lecture WHERE acces_id = $1").bind(v.id).execute(ent.pool()).await.is_err());
+
+    // Close : plus rien, et plus de retour en arrière.
+    let clos = ent.visite_revoquer_for_actor(etab, dir.user_id, "direction", v.id).await.unwrap();
+    assert_eq!(clos.etat, "revoque");
+    assert!(lire("cahier").await.is_err_and(|e| est_interdit(&e)));
+    assert!(ent.visite_revoquer_for_actor(etab, dir.user_id, "direction", v.id).await.is_err_and(|e| est_refus(&e, RefusMetier::Conflit)));
+
+    // Prévue pour demain : rien à lire aujourd'hui. Terminée hier : elle s'est fermée seule.
+    let demain = ent.visite_ouvrir_for_actor(etab, dir.user_id, "direction", &corps(&["cahier"], auj + Duration::days(1))).await;
+    // Sans cours ce jour-là, l'ouverture est refusée ; le service de la fixture couvre toute l'année.
+    let demain = demain.unwrap();
+    assert_eq!(demain.etat, "a_venir");
+    assert!(ent.visite_lire(etab, visiteur.user_id, demain.id, cours, "cahier").await.is_err_and(|e| est_interdit(&e)));
+    let passee = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_acces_temporaire (id, etablissement_id, agent_id, nature, agent_concerne_id, lectures, jour_du, jour_au, ouvert_par_user_id)
+         VALUES ($1, $2, $3, 'inspection', $4, ARRAY['cahier'], $5, $5, $6)",
+    )
+    .bind(passee)
+    .bind(etab)
+    .bind(agent_visiteur)
+    .bind(agent_prof)
+    .bind(auj - Duration::days(1))
+    .bind(dir.user_id)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO ent_acces_temporaire_cours (etablissement_id, acces_id, cours_id) VALUES ($1, $2, $3)")
+        .bind(etab)
+        .bind(passee)
+        .bind(cours)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    assert!(ent.visite_lire(etab, visiteur.user_id, passee, cours, "cahier").await.is_err_and(|e| est_interdit(&e)));
+    // Un autre établissement ne la voit pas.
+    assert!(ent.visite_journal_for_actor(Uuid::new_v4(), dir.user_id, "direction", v.id).await.is_err());
+}

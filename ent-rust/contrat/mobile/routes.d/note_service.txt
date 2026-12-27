@@ -1,0 +1,6 @@
+# Note de service aux personnels (lot AN10) : brouillon, aperçu, puis publication confirmée par une personne.
+# Le droit `annonces.publier` est jugé par le serveur ; ciblage des familles, correction et retrait restent sur le web.
+POST /publications
+PUT /publications/{id}
+POST /publications/{id}/apercu
+POST /publications/{id}/publier

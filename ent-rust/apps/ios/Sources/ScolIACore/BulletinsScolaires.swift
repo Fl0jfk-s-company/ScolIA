@@ -276,6 +276,7 @@ public extension ApiClient {
     /// `GET /ecoles/famille/livret/{eleve}` : périodes validées du livret (vide au second degré).
     func livretFamille(_ eleveId: String) async throws -> [LivretFamille] { try await get("/ecoles/famille/livret/\(seg(eleveId))") }
     /// `GET /evaluations/bulletins/{id}/pdf` : octets du PDF, en mémoire seulement ; le serveur juge le droit (404 neutre sinon).
+    func livretFamillePdf(_ eleveId: String) async throws -> Data { try await envoyer("GET", "/ecoles/famille/livret/\(seg(eleveId))/pdf", corps: nil) }
     func bulletinPdf(_ id: String) async throws -> Data { try await envoyer("GET", "/evaluations/bulletins/\(seg(id))/pdf", corps: nil) }
     /// `GET /evaluations/bulletins/{id}` : le bulletin figé ; « introuvable » hors lien parent-enfant.
     func detailBulletin(_ id: String) async throws -> DetailBulletin { try await get("/evaluations/bulletins/\(seg(id))") }

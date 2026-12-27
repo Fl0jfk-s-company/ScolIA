@@ -141,6 +141,15 @@ impl PgEnt {
     pub async fn cdi_manuel_kits_preparer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, classe: Uuid) -> Result<KitsPreparesDto, EntDbError> {
         self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let classe_ici: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_classe WHERE etablissement_id = $1 AND id = $2)")
+            .bind(etab)
+            .bind(classe)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if !classe_ici {
+            return Err(introuvable());
+        }
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))")
             .bind(format!("cdi-kits-{etab}"))
             .execute(&mut *tx)
@@ -205,6 +214,15 @@ impl PgEnt {
     pub async fn cdi_manuel_kits_annuler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, classe: Uuid) -> Result<(), EntDbError> {
         self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let classe_ici: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_classe WHERE etablissement_id = $1 AND id = $2)")
+            .bind(etab)
+            .bind(classe)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if !classe_ici {
+            return Err(introuvable());
+        }
         liberer_kits_perimes_tx(&mut tx, etab, acteur).await?;
         let retires: Vec<Uuid> = sqlx::query_scalar(
             "DELETE FROM ent_manuel_kit k WHERE k.etablissement_id = $1 AND EXISTS (SELECT 1 FROM ent_affectation a

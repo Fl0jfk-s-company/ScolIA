@@ -73,4 +73,18 @@ final class DisciplineFamilleTests: XCTestCase {
         XCTAssertEqual(DisciplineFamille.ligneEntree(l[0].entrees[0]), "01/12/2026 · Point d etape : Progrès notables")
         XCTAssertEqual(DisciplineFamille.lisible("decrochage_scolaire"), "Decrochage scolaire")
     }
+
+    func testContestationBornee() {
+        XCTAssertNil(DisciplineFamille.contestation("   "))
+        XCTAssertNil(DisciplineFamille.contestation(String(repeating: "a", count: DisciplineFamille.maxContestation + 1)))
+        XCTAssertEqual(DisciplineFamille.contestation(" Erreur ")?.texte, "Erreur")
+    }
+
+    func testMaDisciplinePourLEleveSeul() {
+        func me(_ role: String, _ eleve: String?) -> Me {
+            Me(userId: "u", email: "x", etablissementId: "e", role: role, eleveId: eleve, passkeyCount: 1, portee: "complete")
+        }
+        XCTAssertTrue(Capacites.espace(me: me("eleve", "el1"), droits: []).contient(.maDiscipline))
+        XCTAssertFalse(Capacites.espace(me: me("parent", nil), droits: []).contient(.maDiscipline))
+    }
 }

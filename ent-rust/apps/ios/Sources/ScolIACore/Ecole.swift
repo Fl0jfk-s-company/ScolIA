@@ -183,6 +183,45 @@ public struct MembreEquipeClasse: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
+/// Une classe au tableau de l'école (`GET /ecoles/tableau`).
+public struct ClasseTableau: Codable, Equatable, Identifiable, Sendable {
+    public let classeId: String
+    public let libelle: String
+    public let effectif: Int
+    public let matin: String
+    public let apresMidi: String
+    public var id: String { classeId }
+
+    public init(classeId: String, libelle: String, effectif: Int, matin: String, apresMidi: String) {
+        self.classeId = classeId; self.libelle = libelle; self.effectif = effectif; self.matin = matin; self.apresMidi = apresMidi
+    }
+}
+
+/// Élève dont les absences sans motif légitime atteignent le seuil.
+public struct AlerteEleveEcole: Codable, Equatable, Identifiable, Sendable {
+    public let eleveId: String
+    public let nom: String
+    public let prenom: String
+    public let classe: String
+    public let demiJournees: Int
+    public var id: String { eleveId }
+}
+
+public struct EcoleTableau: Codable, Equatable, Identifiable, Sendable {
+    public let siteId: String
+    public let nom: String
+    public let seuil: Int
+    public let sansClasse: String?
+    public let classes: [ClasseTableau]
+    public let alertes: [AlerteEleveEcole]
+    public var id: String { siteId }
+}
+
+public struct TableauEcoles: Codable, Equatable, Sendable {
+    public let jour: String
+    public let ecoles: [EcoleTableau]
+}
+
 /// Saisie en cours d'une ligne d'appel (avant envoi). `statut` nil : l'élève n'est pas encore pointé.
 public struct SaisieAppel: Equatable, Sendable {
     public var statut: String?
@@ -438,9 +477,31 @@ public enum Ecole {
         return "\(n) \(n > 1 ? "entrées" : "entrée") · à viser par la direction."
     }
 
+    // MARK: Tableau de l'école
+
+    public static func libelleEtatAppel(_ etat: String) -> String {
+        switch etat {
+        case "fait": return "fait"
+        case "en_cours": return "en cours"
+        case "a_faire": return "à faire"
+        case "en_retard": return "en retard"
+        case "sans_classe": return "pas de classe"
+        default: return etat
+        }
+    }
+
+    public static func resumeRetards(_ classes: [ClasseTableau]) -> String {
+        let n = classes.reduce(0) { $0 + ($1.matin == "en_retard" ? 1 : 0) + ($1.apresMidi == "en_retard" ? 1 : 0) }
+        switch n {
+        case 0: return "Aucun appel en retard."
+        case 1: return "1 appel en retard."
+        default: return "\(n) appels en retard."
+        }
+    }
+
     // MARK: Livret
 
-    public static let periodes = ["T1", "T2", "T3", "S1", "S2"]
+    public static let periodes = ["T1", "T2", "T3", "S1", "S2", "BF"]
     public static let maitrises = ["non_atteints", "partiellement_atteints", "atteints", "depasses"]
     public static let appreciationMax = 600
 
@@ -451,6 +512,7 @@ public enum Ecole {
         case "T3": return "Trimestre 3"
         case "S1": return "Semestre 1"
         case "S2": return "Semestre 2"
+        case "BF": return "Bilan de fin de cycle"
         default: return code
         }
     }
@@ -619,6 +681,8 @@ public extension ApiClient {
     func viserLivretEcole(annee: String, eleve: String, periode: String, cle: String? = nil) async throws -> LivretPeriode {
         try decoder(try await envoyer("POST", cheminLivret(annee, eleve, periode) + "/viser", corps: Data("{}".utf8), cle: cle))
     }
+
+    func tableauEcoles(_ jour: String) async throws -> TableauEcoles { try await get("/ecoles/tableau?jour=\(q(jour))") }
 
     func equipeClasseEcole(_ classeId: String) async throws -> [MembreEquipeClasse] { try await get("/ecoles/classes/\(seg(classeId))/equipe") }
 }

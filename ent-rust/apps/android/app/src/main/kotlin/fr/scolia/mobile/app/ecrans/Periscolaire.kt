@@ -62,7 +62,7 @@ import fr.scolia.mobile.core.retirerInscriptionFamille
 import fr.scolia.mobile.core.activitesPeriscolaires
 import fr.scolia.mobile.core.appelActivite
 import fr.scolia.mobile.core.faireAppelActivite
-import fr.scolia.mobile.core.inscriptionsActivite
+import fr.scolia.mobile.core.attendusSeance
 import fr.scolia.mobile.core.lignesTransport
 import fr.scolia.mobile.core.monteesTransport
 import fr.scolia.mobile.core.seancesActivite
@@ -117,7 +117,7 @@ fun EcranPeriscolaire(modele: AppModele) {
             TextButton(onClick = { seanceId = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text("‹ Séances") }
             Chargeur(sid, modele::sessionPerdue, {
                 val appel = client.appelActivite(sid)
-                direct(appel to client.inscriptionsActivite(appel.seance.activiteId))
+                direct(appel to client.attendusSeance(sid))
             }) { (appel, inscrits), _ -> FeuilleAppel(modele, sid, appel, inscrits) }
         }
     }
@@ -136,7 +136,7 @@ private fun FeuilleAppel(modele: AppModele, seanceId: String, appel: AppelActivi
     var version by remember { mutableIntStateOf(0) }
     val portee = rememberCoroutineScope()
     if (appeles.isEmpty()) {
-        Text("Aucun élève n'est inscrit à cette activité.")
+        Text("Aucun élève n'est attendu à cette séance.")
         return
     }
     Text("Séance du ${dateFr(appel.seance.jour)}", style = MaterialTheme.typography.titleMedium)

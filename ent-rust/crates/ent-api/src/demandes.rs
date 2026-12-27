@@ -5,7 +5,7 @@
 //! * L'autorité est `ent-db` (garde d'accès unique : 404 neutre sans lien, NJ-80/NJ-81) ; la route ne décide d'aucun
 //!   droit. Les erreurs sont des phrases fixes (NJ-93).
 //! * Aucune route `GET` n'écrit, sauf l'ouverture d'une demande de copies prête par son demandeur (« vue »).
-//! * Socle 7 absent : le dépôt de copies n'a pas de route (aucun port de documents réel) ; socle 15 absent : les heures
+//! * Copies : le fichier est déposé ici (`/demandes/copies/fichiers`), puis cité au dépôt. Socle 15 absent : les heures
 //!   vont à l'export de secours.
 
 use axum::extract::{DefaultBodyLimit, Path, State};
@@ -16,7 +16,9 @@ use ent_db::demandes::{
     DemandeDemandeur, DemandeTraitant, DepotDemande, EtatDemande, Geste, RefusDemande, Valeur, ValeurSaisie,
 };
 use ent_db::demandes_hse::{DecisionHse, DepotHse, HeuresAbsentes, LigneHse, OptionsDecision, SeanceSaisie};
-use ent_db::demandes_repro::LigneImpression;
+use ent_db::demandes_repro::{
+    CibleRepro, DepotRepro, FinitionsRepro, LigneImpression, OeuvreSaisie, ReglageSiteRepro,
+};
 use ent_db::demandes::{ChampType, Issue, RefDemande};
 use ent_db::demandes_service::{FichierJoint, FichierVu};
 use ent_types::demandes::{
@@ -24,7 +26,10 @@ use ent_types::demandes::{
     FichierEnvoiDto, InfoDto, LienDto, LigneRegistreDto, MessageDto, NatureReglageDto, NouveauMessageDto, RegleDto,
     ReglageNatureDto, ReglagesDemandesDto, ServiceDto, ChampDepot, DecisionHseDto, DemandeFile, DepotDemandeDto, DepotHseDto, EnveloppeHseDto, EtatDemandeDto, GesteDto,
     Guichet, LigneCopiesDto, LigneHseDto, MaDemande, MesuresDto, NatureGuichet, PreteDto, RaccourciGuichet, ResultatDecisionHseDto, ReglageRegistreDto,
-    ValeurDepot, ValidationCopiesDto,
+    ValeurDepot, ValidationCopiesDto, AgentCopiesDto, CompteurCopiesDto, CompteursCopiesDto, DepotCopiesDto,
+    DepotCopiesResultatDto, DetailCopiesDto, FichierCopiesDto, FichierCopiesEnvoiDto, LienCopiesDto,
+    NouveauLieuCopiesDto, OptionsCopiesDto, ProblemeCopiesDto, ReceptionnaireCopiesDto, ReglageSiteCopiesDto,
+    TransfertCopiesDto,
 };
 use uuid::Uuid;
 
@@ -44,6 +49,27 @@ pub fn routes() -> Router<AppState> {
         .route("/demandes/hse/{id}/confirmer", post(confirmer_hse))
         .route("/demandes/hse/{id}/decider", post(decider_hse))
         .route("/demandes/copies/file", get(file_copies))
+        .route("/demandes/copies", post(deposer_copies))
+        .route(
+            "/demandes/copies/fichiers",
+            post(deposer_fichier_copies).layer(DefaultBodyLimit::max(
+                ent_db::upload::PolitiqueFichiers::depuis_env()
+                    .limite_corps_base64(ent_db::upload::UsageFichier::Document),
+            )),
+        )
+        .route("/demandes/copies/fichiers/{id}", axum::routing::delete(supprimer_fichier_copies))
+        .route("/demandes/copies/options", get(options_copies))
+        .route("/demandes/copies/agents", get(agents_copies))
+        .route("/demandes/copies/compteurs", get(compteurs_copies))
+        .route("/demandes/copies/sites/{site}", put(regler_site_copies))
+        .route("/demandes/copies/sites/{site}/lieux", post(ajouter_lieu_copies))
+        .route("/demandes/copies/sites/{site}/receptionnaires", put(designer_receptionnaire))
+        .route("/demandes/copies/{id}", get(detail_copies))
+        .route("/demandes/copies/{id}/fichiers/{fichier}/lien", post(lien_copies))
+        .route("/demandes/copies/{id}/retiree", post(retiree_copies))
+        .route("/demandes/copies/{id}/annuler", post(annuler_copies))
+        .route("/demandes/copies/{id}/probleme", post(probleme_copies))
+        .route("/demandes/copies/{id}/transferer", post(transferer_copies))
         .route("/demandes/copies/mes", get(mes_copies))
         .route("/demandes/copies/a-valider", get(copies_a_valider))
         .route("/demandes/copies/{id}/valider", post(valider_copies))
@@ -934,4 +960,296 @@ async fn effet_conservation(
         .await
         .map_err(echec)?;
     Ok(Json(EffetConservationDto { fiches }))
+}
+
+// ───────────────────────── Copies : demander, suivre, régler (socle 44, RM5) ─────────────────────────
+
+fn octets_de(contenu: &str) -> Result<Vec<u8>, Echec> {
+    base64::Engine::decode(&base64::engine::general_purpose::STANDARD, contenu.trim())
+        .map_err(|_| (StatusCode::BAD_REQUEST, "Fichier illisible.".to_string()))
+}
+
+async fn deposer_fichier_copies(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<FichierCopiesEnvoiDto>,
+) -> Result<(StatusCode, Json<FichierCopiesDto>), Echec> {
+    let octets = octets_de(&b.contenu_base64)?;
+    let f = s
+        .ent
+        .deposer_fichier_repro_for_actor(session.etablissement_id, session.user_id, &session.role, &b.nom, &octets)
+        .await
+        .map_err(echec)?;
+    Ok((StatusCode::CREATED, Json(f)))
+}
+
+async fn supprimer_fichier_copies(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, Echec> {
+    s.ent.supprimer_fichier_repro_for_actor(session.etablissement_id, session.user_id, id).await.map_err(echec)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn options_copies(State(s): State<AppState>, session: EntSession) -> Result<Json<OptionsCopiesDto>, Echec> {
+    let o = s
+        .ent
+        .options_repro_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(echec)?;
+    Ok(Json(o))
+}
+
+async fn agents_copies(State(s): State<AppState>, session: EntSession) -> Result<Json<Vec<AgentCopiesDto>>, Echec> {
+    let l = s
+        .ent
+        .agents_repro_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(echec)?;
+    Ok(Json(l))
+}
+
+async fn deposer_copies(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(d): Json<DepotCopiesDto>,
+) -> Result<(StatusCode, Json<DepotCopiesResultatDto>), Echec> {
+    let depot = DepotRepro {
+        site_id: d.site_id,
+        objet: d.objet,
+        motif: None,
+        documents: d.fichiers,
+        format: d.format,
+        couleur: d.couleur,
+        recto_verso: d.recto_verso,
+        agrafage: d.agrafage,
+        cibles: d
+            .cibles
+            .into_iter()
+            .map(|c| CibleRepro {
+                classe_id: c.classe_id,
+                groupe_id: c.groupe_id,
+                exemplaires: c.exemplaires,
+                retrait_lieu_id: None,
+            })
+            .collect(),
+        exemplaires: d.exemplaires,
+        pour_le: d.pour_le,
+        pour_heure: None,
+        retrait_lieu_id: d.retrait_lieu_id,
+        oeuvres: d
+            .oeuvres
+            .into_iter()
+            .map(|o| OeuvreSaisie {
+                genre: o.genre,
+                titre: o.titre,
+                auteur: None,
+                editeur: None,
+                pages_copiees: o.pages_copiees,
+                pages_oeuvre: o.pages_oeuvre,
+            })
+            .collect(),
+        pour_le_compte_de: None,
+        finitions: FinitionsRepro {
+            perforation: d.finitions.perforation,
+            plastification: d.finitions.plastification,
+            reliure: d.finitions.reliure,
+        },
+        consigne: d.consigne,
+    };
+    let sources = s
+        .ent
+        .sources_demandes_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            Some(&depot.pour_routage()),
+        )
+        .await
+        .map_err(echec)?;
+    let port = s.ent.port_repro_fichiers(session.etablissement_id, &depot.documents).await.map_err(echec)?;
+    let r = s
+        .ent
+        .deposer_repro_for_actor(session.etablissement_id, session.user_id, &session.role, &sources, &port, depot)
+        .await
+        .map_err(echec)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(DepotCopiesResultatDto {
+            id: r.etat.id,
+            numero: r.etat.numero,
+            etat: r.etat_repro,
+            copies_total: r.copies_total,
+            validation_requise: r.validation_requise,
+            avertissement_delai: r.avertissement_delai,
+            avertissement_cfc: r.avertissement_cfc,
+        }),
+    ))
+}
+
+async fn detail_copies(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<Json<DetailCopiesDto>, Echec> {
+    let d = s
+        .ent
+        .detail_copies_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map_err(echec)?;
+    Ok(Json(d))
+}
+
+async fn lien_copies(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path((id, fichier)): Path<(Uuid, Uuid)>,
+) -> Result<Json<LienCopiesDto>, Echec> {
+    let url = s
+        .ent
+        .lien_fichier_repro_for_actor(session.etablissement_id, session.user_id, &session.role, id, fichier)
+        .await
+        .map_err(echec)?;
+    Ok(Json(LienCopiesDto { url }))
+}
+
+async fn retiree_copies(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, Echec> {
+    s.ent
+        .marquer_retiree_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map_err(echec)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn annuler_copies(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<Json<EtatDemandeDto>, Echec> {
+    let e = s
+        .ent
+        .annuler_repro_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map_err(echec)?;
+    Ok(Json(etat(e)))
+}
+
+async fn probleme_copies(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ProblemeCopiesDto>,
+) -> Result<Json<EtatDemandeDto>, Echec> {
+    let e = s
+        .ent
+        .signaler_probleme_repro_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b.probleme)
+        .await
+        .map_err(echec)?;
+    Ok(Json(etat(e)))
+}
+
+async fn transferer_copies(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<TransfertCopiesDto>,
+) -> Result<StatusCode, Echec> {
+    s.ent
+        .transferer_repro_for_actor(session.etablissement_id, session.user_id, &session.role, id, b.site_id)
+        .await
+        .map_err(echec)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn regler_site_copies(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(site): Path<Uuid>,
+    Json(b): Json<ReglageSiteCopiesDto>,
+) -> Result<StatusCode, Echec> {
+    let r = ReglageSiteRepro {
+        site_id: site,
+        seuil_copies: b.seuil_copies,
+        delai_jours: b.delai_jours,
+        couleur_a_valider: b.couleur_a_valider,
+        perforation: b.perforation,
+        plastification: b.plastification,
+        reliure: b.reliure,
+        a3: b.a3,
+        rappel_retrait_jours: b.rappel_retrait_jours,
+        conservation_jours: b.conservation_jours,
+    };
+    s.ent
+        .regler_site_repro_for_actor(session.etablissement_id, session.user_id, &session.role, site, r)
+        .await
+        .map_err(echec)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn ajouter_lieu_copies(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(site): Path<Uuid>,
+    Json(b): Json<NouveauLieuCopiesDto>,
+) -> Result<StatusCode, Echec> {
+    s.ent
+        .ajouter_lieu_retrait_for_actor(session.etablissement_id, session.user_id, &session.role, site, &b.libelle)
+        .await
+        .map_err(echec)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn designer_receptionnaire(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(site): Path<Uuid>,
+    Json(b): Json<ReceptionnaireCopiesDto>,
+) -> Result<StatusCode, Echec> {
+    s.ent
+        .designer_receptionnaire_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            site,
+            b.agent_id,
+            b.designer,
+        )
+        .await
+        .map_err(echec)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(serde::Deserialize)]
+struct MoisQuery {
+    mois: chrono::NaiveDate,
+}
+
+async fn compteurs_copies(
+    State(s): State<AppState>,
+    session: EntSession,
+    axum::extract::Query(q): axum::extract::Query<MoisQuery>,
+) -> Result<Json<CompteursCopiesDto>, Echec> {
+    let (lignes, csv) = s
+        .ent
+        .compteurs_repro_for_actor(session.etablissement_id, session.user_id, &session.role, q.mois)
+        .await
+        .map_err(echec)?;
+    Ok(Json(CompteursCopiesDto {
+        lignes: lignes
+            .into_iter()
+            .map(|l| CompteurCopiesDto {
+                site_id: l.site_id,
+                demandeur_nom: l.demandeur_nom,
+                couleur: l.couleur,
+                demandes: l.demandes,
+                copies: l.copies,
+            })
+            .collect(),
+        csv,
+    }))
 }

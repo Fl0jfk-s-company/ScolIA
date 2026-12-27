@@ -53,7 +53,7 @@ impl PgEnt {
     }
 
     /// La personne tient-elle la classe ce jour-là (équipe de classe, ATSEM exclu) ?
-    async fn tient_la_classe(
+    pub(crate) async fn tient_la_classe(
         tx: &mut TenantTx<'_>,
         etab: Uuid,
         user_id: Uuid,

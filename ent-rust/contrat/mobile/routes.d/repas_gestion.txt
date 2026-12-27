@@ -1,0 +1,5 @@
+# Restauration, familles et élèves majeurs : préférences alimentaires non médicales (R7) et demandes de remise (R6).
+GET /eleves/{id}/repas/preferences
+PUT /eleves/{id}/repas/preferences
+GET /eleves/{id}/repas/remises
+POST /eleves/{id}/repas/remises

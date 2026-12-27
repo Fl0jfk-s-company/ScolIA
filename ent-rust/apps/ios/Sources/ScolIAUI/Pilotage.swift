@@ -15,7 +15,7 @@ struct EcranPilotage: View {
 
     var body: some View {
         List {
-            Section { Text(Pilotage.mention).font(.footnote).foregroundStyle(.secondary) }
+            Section { Text(Pilotage.mention).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
             Section {
                 Picker("Période", selection: $nature) { ForEach(Pilotage.natures, id: \.code) { Text($0.libelle).tag($0.code) } }
                 Picker("Profil", selection: $profil) { ForEach(Pilotage.profils, id: \.code) { Text($0.libelle).tag($0.code) } }
@@ -56,7 +56,7 @@ private struct TuileVue: View {
         Section(t.libelle) {
             if let valeurs = t.valeurs {
                 ForEach(Array(valeurs.enumerated()), id: \.offset) { _, v in Text(Pilotage.ligne(v)) }
-                if let v = valeurs.first, !Pilotage.calculeLe(v).isEmpty { Text(Pilotage.calculeLe(v)).font(.footnote).foregroundStyle(.secondary) }
+                if let v = valeurs.first, !Pilotage.calculeLe(v).isEmpty { Text(Pilotage.calculeLe(v)).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
                 Button(comparer ? "Masquer la comparaison" : "Comparer à l'an dernier") { comparer.toggle() }
                 if comparer {
                     Chargeur(modele: modele, cle: "pilotage-comparaison-\(t.code)-\(periode)", charger: {

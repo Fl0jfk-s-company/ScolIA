@@ -1720,7 +1720,7 @@ impl PgEnt {
                         client,
                         assurance: AssuranceSession::MotDePasse,
                         portee,
-                        appareil,
+                        appareil: appareil.clone(),
                         ip: client_ip.map(str::to_string),
                     },
                 )
@@ -1734,6 +1734,7 @@ impl PgEnt {
                 "Connexion à l'ENT",
             )
             .await;
+            self.noter_appareil(identity.user_id, appareil.as_deref(), true).await;
             return Ok(LoginOutcome::Session(session));
         }
 
@@ -1981,6 +1982,11 @@ impl PgEnt {
         if !self.auth.is_member(etablissement_id, user_id).await? {
             return Err(EntDbError::Forbidden);
         }
+        self.refuser_pendant_un_secours(etablissement_id, user_id).await?;
+        // Lot A9 : une passkey vérifiée à l'instant vaut le mot de passe (preuve à usage unique).
+        if let Some(valable) = self.preuve_passkey(etablissement_id, user_id, password).await? {
+            return if valable { Ok(()) } else { Err(EntDbError::MotDePasseActuelInvalide) };
+        }
         if self.auth.verify_current_password(user_id, password).await? {
             Ok(())
         } else {
@@ -2219,6 +2225,17 @@ impl PgEnt {
         token: &str,
         credential: &PublicKeyCredential,
     ) -> Result<SessionInfo, EntDbError> {
+        self.passkey_login_finish_avec(token, credential, None, None).await
+    }
+
+    /// Même parcours, avec l'appareil et l'adresse qui ouvrent la session (« appareils connectés »).
+    pub(crate) async fn passkey_login_finish_avec(
+        &self,
+        token: &str,
+        credential: &PublicKeyCredential,
+        appareil: Option<String>,
+        ip: Option<String>,
+    ) -> Result<SessionInfo, EntDbError> {
         let token_hash = hash_token(token);
         let challenge = self
             .passkeys
@@ -2281,8 +2298,8 @@ impl PgEnt {
                     client: ClientSession::parse_client(Some(&challenge.client)),
                     assurance: AssuranceSession::Passkey,
                     portee: PorteeSession::Complete,
-                    appareil: None,
-                    ip: None,
+                    appareil,
+                    ip,
                 },
             )
             .await?;
@@ -2502,12 +2519,22 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message : rien ne 
         token: &str,
         public_base_url: &str,
     ) -> Result<DateTime<Utc>, EntDbError> {
+        self.demarrer_recuperation_passkey(token, public_base_url, crate::recuperation_repo::delai_securite_heures())
+            .await
+    }
+
+    /// Démarre le délai (libre-service, ou demande de la direction : lot A8) et envoie les deux liens à la personne.
+    pub(crate) async fn demarrer_recuperation_passkey(
+        &self,
+        token: &str,
+        public_base_url: &str,
+        delai: i64,
+    ) -> Result<DateTime<Utc>, EntDbError> {
         if public_base_url.trim().is_empty() || !self.mailer.is_ready() {
             return Err(EntDbError::EnvoiImpossible);
         }
         let (annul_raw, annul_hash) = generate_reset_token();
         let (final_raw, final_hash) = generate_reset_token();
-        let delai = crate::recuperation_repo::delai_securite_heures();
         let demande = self
             .recup
             .confirmer(&hash_token(token.trim()), &annul_hash, &final_hash, delai)
@@ -3594,6 +3621,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         current_password: &str,
         new_password: &str,
     ) -> Result<(), EntDbError> {
+        self.refuser_pendant_un_secours(etablissement_id, user_id).await?;
         self.auth
             .change_password(user_id, current_password, new_password)
             .await?;
@@ -3734,7 +3762,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
 
     /// Trace un accès dans le journal (`domaine = auth`). Best-effort : un échec
     /// d'audit ne doit jamais faire échouer l'action métier.
-    async fn audit_acces(
+    pub(crate) async fn audit_acces(
         &self,
         etablissement_id: Uuid,
         user_id: Option<Uuid>,
@@ -3806,7 +3834,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
     /// pas inonder le journal (ajout seul). SHA-256 sans secret serveur : l'empreinte
     /// est une pseudonymisation, pas une protection contre une attaque par dictionnaire
     /// sur des adresses connues.
-    async fn tracer_echec_connexion(
+    pub(crate) async fn tracer_echec_connexion(
         &self,
         etablissement_id: Uuid,
         email: &str,
@@ -7958,7 +7986,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 semaine_ab: c.semaine_ab,
             })
             .collect();
-        let report = detect_conflits_edt(&lines, &existing);
+        let (lines, deja_presents) = domain_eleve::lignes_nouvelles(lines, &existing);
+        let mut report = detect_conflits_edt(&lines, &existing);
+        report.messages = domain_eleve::decrire_conflits(&report, &lines);
+        report.lines += deja_presents;
+        report.deja_presents = deja_presents;
         let mut applied = 0usize;
         if !dry_run {
             if !report.conflicts.is_empty() {
@@ -7982,6 +8014,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 self.edt.insert(&c).await?;
                 applied += 1;
             }
+            let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+            crate::edt_versions::lier_creneaux_aux_cours(&mut tx, etablissement_id).await?;
+            tx.commit().await?;
         }
         let import_id = Uuid::new_v4();
         let report_json = json!({
@@ -10599,7 +10634,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     }
 
     /// SE02 : l'établissement dit si l'élève majeur, et l'élève mineur, gèrent eux-mêmes leurs repas.
-    async fn exiger_eleve_gere_ses_repas(&self, etab: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
+    pub(crate) async fn exiger_eleve_gere_ses_repas(&self, etab: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
         let majeur = self.eleve_est_majeur(etab, eleve, today_utc()).await?;
         let cle = if majeur {
             "repas.annulation_eleve_majeur"
@@ -10799,7 +10834,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let (retires, fermetures) = self
             .non_repas_et_fermetures(cmd.etablissement_id, cmd.debut, cmd.fin)
             .await?;
-        Ok(domain_eleve::agreger_volumes_repas_hors(
+        let mut lignes = domain_eleve::agreger_volumes_repas_hors(
             &grilles,
             &activites,
             &dispenses,
@@ -10807,7 +10842,35 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             cmd.fin,
             cmd.kind,
             &|eleve, act, jour| fermetures.contains(&jour) || retires.contains(&(eleve, act, jour)),
-        )?)
+        )?;
+        // R4 : les repas réservés s'ajoutent aux inscrits au forfait (jamais un jour de fermeture).
+        for (activite_id, jour, nb) in self
+            .repas_reservations_par_jour(cmd.etablissement_id, cmd.debut, cmd.fin)
+            .await?
+        {
+            let Some(activite) = activites.iter().find(|a| a.id == activite_id) else {
+                continue;
+            };
+            if fermetures.contains(&jour) || cmd.kind.is_some_and(|k| k != activite.kind) {
+                continue;
+            }
+            let nb = u32::try_from(nb).unwrap_or(u32::MAX);
+            match lignes
+                .iter_mut()
+                .find(|l| l.jour == jour && l.activite_id == activite_id)
+            {
+                Some(l) => l.nb_prevus = l.nb_prevus.saturating_add(nb),
+                None => lignes.push(VolumeRepasJour {
+                    jour,
+                    activite_id,
+                    activite_code: activite.code.clone(),
+                    kind: activite.kind,
+                    nb_prevus: nb,
+                }),
+            }
+        }
+        lignes.sort_by(|a, b| (a.jour, &a.activite_code).cmp(&(b.jour, &b.activite_code)));
+        Ok(lignes)
     }
 
     pub async fn export_volumes_cuisine_for_actor(
@@ -10849,7 +10912,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let eleve = match self.eleves.resoudre_badge(etablissement_id, badge).await? {
             BadgeResolu::Eleve(e) => *e,
             BadgeResolu::Conteste => return Err(refus_repas(RefusRepas::BadgeConteste)),
-            BadgeResolu::Inconnu => return Err(DomainError::BadgeRepasInconnu.into()),
+            // Socle 40, R2 : la carte de restauration (`ent_repas_badge`), inconnue du dossier.
+            BadgeResolu::Inconnu => match self.badge_resoudre(etablissement_id, badge).await? {
+                Some(id) => self.eleves.get(etablissement_id, id).await?.ok_or(DomainError::NotFound)?,
+                None => return Err(DomainError::BadgeRepasInconnu.into()),
+            },
         };
         let passage = self
             .enregistrer_passage_self(
