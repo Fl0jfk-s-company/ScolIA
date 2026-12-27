@@ -39,15 +39,28 @@ impl Banc {
             .await
             .expect("semis 2031");
         let etab = cast.etablissement_id;
+        // Le semis daté n'amorce les classes que pour l'année courante : Léa et Tom sont inscrits en 4B de 2031-2032.
         let classe: Uuid = sqlx::query_scalar(
-            "SELECT f.classe_id FROM ent_affectation f JOIN ent_annee_scolaire a ON a.id = f.annee_id \
-              WHERE f.etablissement_id = $1 AND f.eleve_id = $2 AND f.classe_id IS NOT NULL ORDER BY a.date_debut DESC LIMIT 1",
+            "SELECT c.id FROM ent_classe c JOIN ent_annee_scolaire a ON a.id = c.annee_id \
+              WHERE c.etablissement_id = $1 AND c.code = '4B' AND a.date_debut <= DATE '2031-09-15' AND a.date_fin >= DATE '2031-09-15'",
         )
         .bind(etab)
-        .bind(cast.eleve_lea_id)
         .fetch_one(ent.pool_verif())
         .await
-        .expect("classe de Léa");
+        .expect("4B de 2031-2032");
+        for eleve in [cast.eleve_lea_id, cast.eleve_tom_id] {
+            sqlx::query(
+                "INSERT INTO ent_affectation (id, etablissement_id, annee_id, eleve_id, classe_id, date_debut, source) \
+                 SELECT $1, $2, c.annee_id, $3, c.id, DATE '2031-09-01', 'saisie' FROM ent_classe c WHERE c.id = $4",
+            )
+            .bind(Uuid::new_v4())
+            .bind(etab)
+            .bind(eleve)
+            .bind(classe)
+            .execute(ent.pool_verif())
+            .await
+            .expect("inscription en 4B");
+        }
         Some(Banc { ent, cast, etab, classe })
     }
 
@@ -196,7 +209,8 @@ async fn activation_suivi_et_bilan() {
     b.ent.continuite_desactiver_a(b.etab, dir, dr, a, s2).await.unwrap();
     assert!(b.ent.continuite_desactiver_a(b.etab, dir, dr, a, s2).await.is_err());
     let (non_joints, _) = b.ent.continuite_bilan_a(b.etab, dir, dr, a, "Bilan", s2).await.unwrap();
-    assert_eq!(i64::from(non_joints), effectif - 1);
+    // Tous les élèves du périmètre comptent au bilan, y compris ceux que le semis daté n'a mis dans aucune classe.
+    assert_eq!(i64::from(non_joints), i64::try_from(avant).unwrap() - 1);
 
     // R-VI39 : fermeture en un geste.
     let f = b.ent.continuite_fermeture_a(b.etab, dir, dr, jour(2032, 2, 2), "epidemie", true, inst(2032, 2, 1, 19)).await.unwrap();
@@ -227,11 +241,9 @@ async fn enregistrement_accords_publication_retrait() {
     let (prof, lea, tom) = (b.cast.prof.user_id, b.cast.eleve_lea_id, b.cast.eleve_tom_id);
     let t = inst(2031, 10, 8, 8);
     // Léa mineure à la date du scénario ; comptes élèves pour Léa et Tom, Tom dans la classe de Léa.
-    sqlx::query("UPDATE ent_eleve SET date_naissance = DATE '2018-01-01' WHERE etablissement_id = $1")
-        .bind(b.etab)
-        .execute(b.ent.pool_verif())
-        .await
-        .unwrap();
+    for eleve in [lea, tom] {
+        crate::tests_formulaires_fo0::poser_naissance(&b.ent, b.etab, eleve, Some(jour(2018, 1, 1)), Some("connue")).await;
+    }
     let compte = |e: Uuid| {
         let ent = &b.ent;
         let etab = b.etab;
@@ -262,15 +274,6 @@ async fn enregistrement_accords_publication_retrait() {
         }
     };
     let (u_lea, u_tom) = (compte(lea).await, compte(tom).await);
-    sqlx::query(
-        "UPDATE ent_affectation SET classe_id = $3 WHERE etablissement_id = $1 AND eleve_id = $2 AND classe_id IS NOT NULL",
-    )
-    .bind(b.etab)
-    .bind(tom)
-    .bind(b.classe)
-    .execute(b.ent.pool_verif())
-    .await
-    .unwrap();
 
     let seance = b.seance(jour(2031, 10, 8)).await;
     let salle = b.ent.visio_salle_pour_a(b.etab, Contexte::Seance, seance, Some(prof), t).await.unwrap();
@@ -309,16 +312,25 @@ async fn enregistrement_accords_publication_retrait() {
     // Accord donné pour Léa : captée. L'objet du catalogue est rendu valable loin dans le temps.
     b.ent.accords_activer_objet(b.etab, dir, "direction", "enregistrement_visio").await.unwrap();
     b.ent.accords_publier_version(b.etab, dir, "direction", "enregistrement_visio", None).await.unwrap();
-    sqlx::query("UPDATE ent_acc_objet SET validite = 'jusqu_au', valide_jusqu_au = DATE '2040-01-01', regle = 'au_moins_un' WHERE etablissement_id = $1 AND code = 'enregistrement_visio'")
+    sqlx::query("UPDATE ent_acc_objet SET validite = 'jusqu_a', valide_jusqu_au = DATE '2040-01-01' WHERE etablissement_id = $1 AND code = 'enregistrement_visio'")
         .bind(b.etab)
         .execute(b.ent.pool_verif())
         .await
         .unwrap();
     let parent = b.cast.parent_lea.user_id;
-    b.ent
-        .accords_decider(b.etab, parent, saisie("enregistrement_visio", lea, &["cours_enregistre_classe"], true))
-        .await
-        .unwrap();
+    // Règle « tous les titulaires » (catalogue du socle 18) : chaque parent relié donne son accord.
+    let titulaires: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT user_id FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id IS NOT NULL",
+    )
+    .bind(b.etab)
+    .bind(lea)
+    .fetch_all(b.ent.pool_verif())
+    .await
+    .unwrap();
+    for t in titulaires {
+        // Un lien sans autorité parentale est refusé par le socle 18 : ce n'est pas un titulaire.
+        let _ = b.ent.accords_decider(b.etab, t, saisie("enregistrement_visio", lea, &["cours_enregistre_classe"], true)).await;
+    }
     let accords = b.ent.visio_enregistrement_accords_a(b.etab, prof, "prof", session, t).await.unwrap();
     assert!(accords.iter().any(|a| a.eleve_id == lea && a.accord), "{accords:?}");
     let id2 = b.ent.visio_enregistrement_demarrer_a(b.etab, prof, "prof", session, true, true, &service, t).await.unwrap();
@@ -343,7 +355,10 @@ async fn enregistrement_accords_publication_retrait() {
         .await
         .unwrap();
     assert!(b.ent.visio_enregistrement_voir_a(b.etab, prof, id2, t).await.is_err());
-    assert_eq!(service.effaces.lock().unwrap().len(), 1);
+    // Deux effacements : la captation refusée « déjà en cours » (rien ne reste chez le service), puis l'objet retiré.
+    let effaces = service.effaces.lock().unwrap().clone();
+    assert_eq!(effaces.len(), 2);
+    assert!(effaces[1].contains(&service.demandes.lock().unwrap().last().unwrap().enregistrement_id.to_string()));
     // R-VI24 : après la fin de la période, la purge efface l'autre ; sans service, il reste compté.
     let apres = inst(2033, 9, 1, 8);
     assert_eq!(b.ent.visio_purger_a(b.etab, None, apres).await.unwrap().enregistrements_restants, 1);

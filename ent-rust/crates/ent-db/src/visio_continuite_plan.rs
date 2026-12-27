@@ -630,7 +630,9 @@ impl PgEnt {
                    (SELECT count(*) FROM ent_agent a JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id \
                      WHERE a.etablissement_id = $1 AND p.user_id IS NULL), \
                    (SELECT count(*) FROM ent_classe c WHERE c.etablissement_id = $1 AND c.annee_id = $2 AND NOT EXISTS \
-                       (SELECT 1 FROM ent_espace s WHERE s.etablissement_id = $1 AND s.classe_id = c.id AND s.etat = 'ouvert'))",
+                       (SELECT 1 FROM ent_espace_ancrage an JOIN ent_espace s ON s.etablissement_id = an.etablissement_id AND s.id = an.espace_id \
+                         WHERE an.etablissement_id = $1 AND s.etat = 'ouvert' AND (an.classe_id = c.id OR an.cours_id IN \
+                           (SELECT v.cours_id FROM ent_service_enseignement v WHERE v.etablissement_id = $1 AND v.classe_id = c.id))))",
             )
             .bind(etab)
             .bind(annee)

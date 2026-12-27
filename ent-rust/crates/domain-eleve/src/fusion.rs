@@ -170,6 +170,11 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     d("ent_conflit_interet", &["id"]),
     d("ent_conseil_classe_dossier", &["id"]),
     r("ent_conseil_classe_dossier_journal", &["id"], "journal en ajout seul (2460) des décisions du conseil remplacées : preuve de ce qui a été décidé pour cette fiche ; reste sur la fiche d'origine, lisible via la fusion"),
+    d("ent_continuite_contact", &["id"]),
+    d("ent_continuite_demi_groupe_eleve", &["etablissement_id", "activation_id", "eleve_id"]),
+    // Seule l'inscription ouverte suit l'élève (une au plus par fiche) ; l'historique reste.
+    dc("ent_continuite_prioritaire", &["id"], "t.fin IS NULL"),
+    d("ent_continuite_sans_equipement", &["etablissement_id", "eleve_id"]),
     d("ent_contrainte_publiee", &["id"]),
     d("ent_convention_stage", &["id"]),
     r("ent_cours_membre", &["id"], "inclusion ou exclusion datée d'un cours : ligne immuable (seule l'annulation est permise), elle reste sur la fiche pour laquelle elle a été décidée"),
@@ -476,6 +481,8 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_transport_abonnement", &["id"], "abonnement de transport (socle 43) : élève immuable (garde de la base) ; reste sur la fiche concernée, un nouvel abonnement se saisit sur la fiche gardée"),
     d("ent_travail_eleve", &["travail_id", "eleve_id"]),
     d("ent_travail_remise", &["id"]),
+    // Qui a été capté suit l'élève : le retrait de son accord doit continuer de masquer (CVI-25).
+    d("ent_visio_enregistrement_eleve", &["etablissement_id", "enregistrement_id", "eleve_id"]),
     d("ent_voeu_inscription", &["id"]),
     r("eva_alerte_consultation", &["id"], "journal en ajout seul des consultations d'alertes (socle 21 V11) : trace de qui a regardé, reste sur la fiche consultée"),
     r("eva_alerte_suite", &["id"], "suite humaine donnée à une alerte (socle 21 V11), en ajout seul : trace datée d'un geste d'une personne, reste sur la fiche où elle a été posée"),
@@ -657,6 +664,8 @@ pub fn domaine_fusion(table: &str) -> &'static str {
         ("ent_edt_individuelle", "Emploi du temps"),
         ("ent_edt_localisation", "Emploi du temps"),
         ("ent_cours_membre", "Emploi du temps"),
+        ("ent_continuite_", "Vie scolaire"),
+        ("ent_visio_", "Vie scolaire"),
     ];
     REGLES
         .iter()
