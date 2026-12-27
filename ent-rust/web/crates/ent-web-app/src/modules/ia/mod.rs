@@ -24,6 +24,7 @@ pub mod journal;
 pub mod message;
 pub mod modele;
 pub mod panneau;
+mod traduction;
 
 pub use brouillon::PageBrouillonIa;
 pub use conversations::PageConversationsIa;
@@ -232,7 +233,10 @@ fn CorpsReglages(
     let basculer_fournisseur = move |_| {
         ecriture.lancer(async move {
             session::client()
-                .ia_regler_fournisseur(&ReglerFournisseurIaBody { actif: !branche })
+                .ia_regler_fournisseur(&ReglerFournisseurIaBody {
+                    actif: !branche,
+                    reference_contrat: None,
+                })
                 .await
                 .map(|f| {
                     if f.modele_en_vigueur.is_some() {
@@ -310,6 +314,7 @@ fn CorpsReglages(
                 }.into_any()
             }}
         </section>
+        <traduction::SectionTraduction/>
     }
 }
 

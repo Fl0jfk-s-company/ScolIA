@@ -5,13 +5,16 @@
 //! aussitôt les bulletins au coffre des salariés (RH16b) ; si le dépôt échoue la validation reste acquise et la réponse le dit.
 //! Données de paie : **jamais mises en cache**.
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Utc;
 use ent_db::Acteur;
-use ent_types::paie_rh::{AnnulerCalculBody, CalculPaieDto, CalculerPaieBody};
+use ent_types::paie_rh::{
+    AffecterProfilBody, AnnulerCalculBody, CalculPaieDto, CalculerPaieBody, PrecontroleDto, ProfilDto,
+    ProfilsContratDto,
+};
 use ent_types::paie_rh16::{CalculsPaieDto, ValidationCalculDto};
 use uuid::Uuid;
 
@@ -27,6 +30,8 @@ pub fn routes() -> Router<AppState> {
         .route("/paie/calculs/{id}", get(consulter))
         .route("/paie/calculs/{id}/validation", post(valider))
         .route("/paie/calculs/{id}/annulation", post(annuler))
+        .route("/paie/precontrole", get(precontrole))
+        .route("/rh/contrats/{id}/profil", get(profils).put(affecter_profil))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -127,5 +132,52 @@ async fn annuler(
         )
         .await
         .map(|_| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct FiltreMois {
+    employeur: Uuid,
+    annee: i32,
+    mois: u32,
+}
+
+/// `GET /paie/precontrole` (`paie.calculer`) : les dossiers incomplets, nommés, et les valeurs absentes du référentiel.
+async fn precontrole(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltreMois>,
+) -> Res<Json<PrecontroleDto>> {
+    st.ent
+        .paie_precontrole_a(s.etablissement_id, s.user_id, &s.role, f.employeur, f.annee, f.mois)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+/// `GET /rh/contrats/{id}/profil` (`paie.calculer`) : profils de cotisation et proposition à confirmer.
+async fn profils(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ProfilsContratDto>> {
+    st.ent
+        .paie_profils_contrat_a(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+/// `PUT /rh/contrats/{id}/profil` (`paie.calculer`) : affecte un profil à partir d'une date (journalisé).
+async fn affecter_profil(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<AffecterProfilBody>,
+) -> Res<Json<ProfilDto>> {
+    st.ent
+        .paie_profil_affecter_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
+        .await
+        .map(Json)
         .map_err(map_db)
 }

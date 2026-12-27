@@ -9,14 +9,18 @@
 //! Routes serveur : `ent-api/src/suivi_so1.rs` et `suivi_so2.rs`. Aucune entrée de menu n'est ajoutée ici (point chaud
 //! `navigation.rs`) : elle viendra avec le lot de navigation, une fois la PR des examens versée.
 
+mod accords_psy;
 mod conservation;
 mod demandes;
+mod fonds_gestion;
 mod fonds_social;
 pub use conservation::PageConservation;
 pub mod modele;
+pub mod modele_social;
 mod preoccupations;
 mod psychologue;
 mod veille;
+mod veille_suite;
 pub use demandes::{PageDemandes, PageParler};
 pub use fonds_social::{PageFondsSocial, PageMesAides};
 pub use preoccupations::{PageFilePreoccupations, PagePreoccupations};

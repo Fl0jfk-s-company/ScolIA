@@ -9,9 +9,11 @@ mod fonds;
 mod ma_commission;
 pub mod modele;
 mod personnel;
+mod versements;
 
 pub use aides::{PageAidesLocales, ADRESSE_AIDES};
 pub use famille::{PageBoursesFamille, ADRESSE_MES_BOURSES};
 pub use fonds::{PageFondsSocial, ADRESSE_FONDS};
 pub use ma_commission::{PageMaCommission, ADRESSE_MA_COMMISSION};
 pub use personnel::{PageBoursesPersonnel, ADRESSE_BOURSES};
+pub use versements::{PageVersementsBourses, ADRESSE_VERSEMENTS};

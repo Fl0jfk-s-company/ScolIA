@@ -1,0 +1,4 @@
+# Famille, procurations temporaires (socle 4, A5) : demander, relire, révoquer. La validation reste au secrétariat (web).
+GET /famille/procurations
+POST /famille/procurations
+POST /famille/procurations/{id}/revoquer
