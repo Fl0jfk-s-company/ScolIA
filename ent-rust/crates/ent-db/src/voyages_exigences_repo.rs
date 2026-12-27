@@ -145,6 +145,8 @@ pub struct Matrice {
     pub manquants: i64,
     pub bloques: i64,
     pub prets: i64,
+    /// Séjour repris de l'ancien ENT : seul cas où l'attestation de coupons papier en masse est offerte.
+    pub reprise: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -844,7 +846,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !reprise {
-            return Err(refus(RefusMetier::Conflit, "L'attestation en masse ne vaut que pour un séjour repris de Next.js."));
+            return Err(refus(RefusMetier::Conflit, "L'attestation en masse ne vaut que pour un séjour repris de l'ancien ENT."));
         }
         let c = campagne_de(&mut t, a.etablissement_id, id).await?.ok_or_else(|| {
             refus(RefusMetier::Conflit, "Ouvrez d'abord la campagne d'autorisations de cette sortie.")
@@ -1254,7 +1256,15 @@ async fn matrice_de(conn: &mut PgConnection, a: &Acteur<'_>, s: &SortieLigne, ac
         }
         lignes.push(LigneMatrice { participant_id: p.id, nom: p.nom, prenom: p.prenom, classe: p.classe, etat: p.etat, cellules, manque });
     }
-    Ok(Matrice { campagne, codes, lignes, manquants, bloques, prets })
+    let reprise: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_sortie_reprise_sejour WHERE etablissement_id = $1 AND sortie_id = $2)",
+    )
+    .bind(a.etablissement_id)
+    .bind(s.id)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(Matrice { campagne, codes, lignes, manquants, bloques, prets, reprise })
 }
 
 /// Destinataires d'une relance : `(comptes, personnes sans compte, participants concernés)`.
