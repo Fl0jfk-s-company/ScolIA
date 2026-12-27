@@ -460,6 +460,21 @@ impl PgEnt {
             return Err(invalide());
         }
         let mut t = tx(self, a).await?;
+        // Seule la direction lève le double regard : sinon celui qu'il vise le décocherait.
+        if !s.autre_personne_decide
+            && !matches!(ent_auth::Role::parse(a.role), Some(ent_auth::Role::Direction | ent_auth::Role::Admin))
+        {
+            let actuel: Option<bool> = sqlx::query_scalar(
+                "SELECT autre_personne_decide FROM ent_materiel_pertes_reglage WHERE etablissement_id = $1",
+            )
+            .bind(a.etablissement_id)
+            .fetch_optional(&mut *t)
+            .await
+            .map_err(db)?;
+            if actuel.unwrap_or(true) {
+                return Err(refus("Seule la direction permet à une même personne de décider puis de juger la contestation."));
+            }
+        }
         sqlx::query(
             "INSERT INTO ent_materiel_pertes_reglage (etablissement_id, contestation_jours, modifie_par, autre_personne_decide)
              VALUES ($1,$2,$3,$4)
