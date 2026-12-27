@@ -118,7 +118,6 @@ enum RegistreEcrans {
             ecranDroitsDonnees,
             ecranPropositionsDossier,
             ecranEdtDemain,
-            ecranEdtDemandes,
             ecranDemandesFamille,
             ecranProcurations,
         ]

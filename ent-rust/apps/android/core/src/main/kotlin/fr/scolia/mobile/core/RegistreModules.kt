@@ -121,7 +121,6 @@ object RegistreModules {
         DroitsDonnees.DECLARATION,
         PropositionsDossier.DECLARATION,
         EdtMobile.DECLARATION_DEMAIN,
-        EdtMobile.DECLARATION_DEMANDES,
         DemandesFamille.DECLARATION,
         Procurations.DECLARATION,
     )

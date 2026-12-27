@@ -54,21 +54,4 @@ final class EdtMobileTests: XCTestCase {
         XCTAssertEqual(t.sallesFermees[0].nbSeancesADeplacer, 4)
         XCTAssertEqual(t.permanences[0].effectif, 24)
     }
-
-    func testDemandesGestesPermis() throws {
-        func demande(_ etat: String) throws -> EdtDemande {
-            try lire("""
-            {"id":"d","nature":"echange","demandeur_user_id":"a","collegue_user_id":"b","etat":"\(etat)","auto":false}
-            """, EdtDemande.self)
-        }
-        let collegue = try demande("en_attente_collegue")
-        XCTAssertTrue(EdtMobile.aRepondre(collegue, moi: "b"))
-        XCTAssertFalse(EdtMobile.aRepondre(collegue, moi: "a"))
-        XCTAssertTrue(EdtMobile.annulable(collegue, moi: "a"))
-        let attente = try demande("en_attente_adjoint")
-        XCTAssertTrue(EdtMobile.decidable(attente, moi: "z"))
-        XCTAssertFalse(EdtMobile.decidable(attente, moi: "a"))
-        XCTAssertFalse(EdtMobile.decisionValide(accepte: false, motif: " "))
-        XCTAssertTrue(EdtMobile.decisionValide(accepte: true, motif: ""))
-    }
 }

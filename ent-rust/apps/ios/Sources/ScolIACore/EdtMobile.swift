@@ -1,8 +1,7 @@
 import Foundation
 
-// Emploi du temps (socle 10) : ma semaine, demain, demandes des professeurs. Miroir de `EdtMobile.kt`.
-// Sources : `ent-api/src/edt_s2.rs` (`/edt/semaine`), `ent-types/src/edt_t4.rs` (`/edt/demain`), `ent-api/src/edt_t13.rs`
-// (`/edt/demandes`). Le serveur décide de tout : l'appli affiche et gère le 403.
+// Emploi du temps (socle 10) : ma semaine et demain. Miroir de `EdtMobile.kt`.
+// Sources : `ent-api/src/edt_s2.rs` (`/edt/semaine`), `ent-types/src/edt_t4.rs` (`/edt/demain`). Le serveur décide de tout : l'appli affiche et gère le 403.
 
 public struct SeanceSemaine: Decodable, Equatable, Sendable {
     public let creneauId: String
@@ -79,43 +78,9 @@ public struct TableauDemain: Decodable, Equatable, Sendable {
     public let permanences: [PermanenceDemain]
 }
 
-public struct EdtDemande: Decodable, Equatable, Identifiable, Sendable {
-    public let id: String
-    /// `deplacement`, `echange`, `salle`, `rattrapage`.
-    public let nature: String
-    public let demandeurUserId: String
-    public let nouveauJour: String?
-    public let heureDebut: String?
-    public let heureFin: String?
-    public let collegueUserId: String?
-    public let raison: String?
-    /// `en_attente_collegue`, `en_attente_adjoint`, `acceptee`, `refusee`, `annulee`.
-    public let etat: String
-    public let decisionMotif: String?
-    public let auto: Bool
-    /// Lignes en clair du serveur : qui demande, quelle séance, celle du collègue, quelle salle.
-    public let precisions: [String]?
-}
-
-public struct ConflitDemande: Decodable, Equatable, Sendable {
-    public let code: String
-}
-
-public struct ResultatDemandeEdt: Decodable, Equatable, Sendable {
-    public let demande: EdtDemande
-    public let appliquee: Bool
-    public let conflits: [ConflitDemande]
-}
-
-private struct ReponseEchangeBody: Encodable { let accepte: Bool }
-private struct DecisionDemandeBody: Encodable { let accepte: Bool; let motif: String? }
-
 /// Logique d'écran pure (testée hors iOS). Aucune règle métier : le serveur valide.
 public enum EdtMobile {
     public static let droitDemain = "edt.demain_lire"
-    public static let droitFaire = "edt.demande_faire"
-    public static let droitTraiter = "edt.demande_traiter"
-    public static let maxMotif = 300
 
     // MARK: Semaine
 
@@ -194,101 +159,16 @@ public enum EdtMobile {
         return l.isEmpty ? "Aucun changement" : l
     }
 
-    // MARK: Demandes
-
-    public static func nature(_ code: String) -> String {
-        switch code {
-        case "deplacement": return "Déplacement"
-        case "echange": return "Échange de séances"
-        case "salle": return "Changement de salle"
-        case "rattrapage": return "Rattrapage"
-        default: return code
-        }
-    }
-
-    public static func etat(_ d: EdtDemande) -> String {
-        switch d.etat {
-        case "en_attente_collegue": return "Attend la réponse du collègue"
-        case "en_attente_adjoint": return "Attend la décision"
-        case "acceptee": return d.auto ? "Acceptée automatiquement" : "Acceptée"
-        case "refusee": return "Refusée"
-        case "annulee": return "Annulée"
-        default: return d.etat
-        }
-    }
-
-    public static func aRepondre(_ d: EdtDemande, moi: String) -> Bool { d.etat == "en_attente_collegue" && d.collegueUserId == moi }
-
-    public static func annulable(_ d: EdtDemande, moi: String) -> Bool {
-        d.demandeurUserId == moi && (d.etat == "en_attente_collegue" || d.etat == "en_attente_adjoint")
-    }
-
-    /// Nul ne décide sa propre demande (le serveur le refuse aussi).
-    public static func decidable(_ d: EdtDemande, moi: String) -> Bool { d.etat == "en_attente_adjoint" && d.demandeurUserId != moi }
-
-    /// Mes demandes, celles qui attendent ma réponse d'abord (ordre du serveur ensuite).
-    public static func trier(_ l: [EdtDemande], moi: String) -> [EdtDemande] {
-        l.filter { aRepondre($0, moi: moi) } + l.filter { !aRepondre($0, moi: moi) }
-    }
-
-    public static func origine(_ d: EdtDemande, moi: String) -> String {
-        d.demandeurUserId == moi ? "Votre demande" : "Un collègue vous propose un échange"
-    }
-
-    public static func detail(_ d: EdtDemande) -> String {
-        var l: [String] = d.precisions ?? []
-        if let j = d.nouveauJour { l.append("Pour le \(AgendaMobile.titreJour(j))") }
-        if let h = d.heureDebut { l.append(String(h.prefix(5)) + (d.heureFin.map { "–" + $0.prefix(5) } ?? "")) }
-        if let r = d.raison, !r.isEmpty { l.append(r) }
-        if let m = d.decisionMotif, !m.isEmpty { l.append("Motif : \(m)") }
-        return l.joined(separator: " · ")
-    }
-
-    /// Un refus exige un motif.
-    public static func decisionValide(accepte: Bool, motif: String) -> Bool {
-        let m = motif.trimmingCharacters(in: .whitespacesAndNewlines)
-        return m.count <= maxMotif && (accepte || !m.isEmpty)
-    }
-
-    /// Message après une décision : une acceptation bloquée par des conflits laisse la demande en attente.
-    public static func messageDecision(_ r: ResultatDemandeEdt) -> String {
-        if !r.conflits.isEmpty {
-            return "Rien n'a été appliqué : conflit d'emploi du temps (\(r.conflits.map(\.code).joined(separator: ", "))). La demande reste en attente."
-        }
-        if r.appliquee { return "Demande acceptée et appliquée à l'emploi du temps." }
-        return r.demande.etat == "refusee" ? "Demande refusée." : "Décision enregistrée."
-    }
 }
 
 public extension Module {
     static let edtDemain = Module(id: "edtDemain", titre: "Demain", ordre: 81, symbole: "calendar")
-    static let edtDemandes = Module(id: "edtDemandes", titre: "Demandes d'emploi du temps", ordre: 82, symbole: "arrow.left.arrow.right")
 }
 
 public extension EdtMobile {
     static let declarationDemain = DeclarationModule(.edtDemain) { c in c.profil == .personnel && c.a(EdtMobile.droitDemain) }
-    static let declarationDemandes = DeclarationModule(.edtDemandes) { c in
-        c.profil == .personnel && (c.a(EdtMobile.droitFaire) || c.a(EdtMobile.droitTraiter))
-    }
 }
 
 public extension ApiClient {
     func edtDemain() async throws -> TableauDemain { try await get("/edt/demain") }
-    func demandesEdt() async throws -> [EdtDemande] { try await get("/edt/demandes") }
-    func fileDemandesEdt() async throws -> [EdtDemande] { try await get("/edt/demandes/file") }
-
-    func annulerDemandeEdt(_ id: String, cle: String? = nil) async throws -> EdtDemande {
-        try decoder(try await envoyer("POST", "/edt/demandes/\(seg(id))/annuler", corps: Data("{}".utf8), cle: cle))
-    }
-
-    func repondreEchangeEdt(_ id: String, accepte: Bool, cle: String? = nil) async throws -> EdtDemande {
-        let corps = try Self.encodeur.encode(ReponseEchangeBody(accepte: accepte))
-        return try decoder(try await envoyer("POST", "/edt/demandes/\(seg(id))/echange", corps: corps, cle: cle))
-    }
-
-    func deciderDemandeEdt(_ id: String, accepte: Bool, motif: String? = nil, cle: String? = nil) async throws -> ResultatDemandeEdt {
-        let m = motif?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let corps = try Self.encodeur.encode(DecisionDemandeBody(accepte: accepte, motif: (m?.isEmpty ?? true) ? nil : m))
-        return try decoder(try await envoyer("POST", "/edt/demandes/\(seg(id))/decision", corps: corps, cle: cle))
-    }
 }

@@ -2,14 +2,13 @@ package fr.scolia.mobile.core
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.ListSerializer
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
 
-// ---------- Emploi du temps (socle 10) : ma semaine, demain, demandes des professeurs ----------
-// Sources : `ent-api/src/edt_s2.rs` (`/edt/semaine`), `ent-types/src/edt_t4.rs` (`/edt/demain`), `ent-api/src/edt_t13.rs`
-// (`/edt/demandes`). Le serveur décide de tout : l'appli affiche et gère le 403.
+// ---------- Emploi du temps (socle 10) : ma semaine et demain ----------
+// Sources : `ent-api/src/edt_s2.rs` (`/edt/semaine`), `ent-types/src/edt_t4.rs` (`/edt/demain`).
+// Le serveur décide de tout : l'appli affiche et gère le 403.
 
 @Serializable
 data class SeanceSemaine(
@@ -92,56 +91,14 @@ data class TableauDemain(
     val permanences: List<PermanenceDemain> = emptyList(),
 )
 
-@Serializable
-data class EdtDemande(
-    val id: String,
-    /** `deplacement`, `echange`, `salle`, `rattrapage`. */
-    val nature: String,
-    @SerialName("demandeur_user_id") val demandeurUserId: String,
-    @SerialName("nouveau_jour") val nouveauJour: String? = null,
-    @SerialName("heure_debut") val heureDebut: String? = null,
-    @SerialName("heure_fin") val heureFin: String? = null,
-    @SerialName("collegue_user_id") val collegueUserId: String? = null,
-    val raison: String? = null,
-    /** `en_attente_collegue`, `en_attente_adjoint`, `acceptee`, `refusee`, `annulee`. */
-    val etat: String,
-    @SerialName("decision_motif") val decisionMotif: String? = null,
-    val auto: Boolean = false,
-    @SerialName("cree_le") val creeLe: String = "",
-    /** Lignes en clair du serveur : qui demande, quelle séance, celle du collègue, quelle salle. */
-    val precisions: List<String> = emptyList(),
-)
-
-@Serializable
-data class ConflitDemande(val code: String, val dur: Boolean = true, val nombre: Long = 0)
-
-@Serializable
-data class ResultatDemandeEdt(
-    val demande: EdtDemande,
-    val appliquee: Boolean = false,
-    val conflits: List<ConflitDemande> = emptyList(),
-)
-
-@Serializable
-data class ReponseEchangeBody(val accepte: Boolean)
-
-@Serializable
-data class DecisionDemandeBody(val accepte: Boolean, val motif: String? = null)
-
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur valide. */
 object EdtMobile {
     val MODULE_DEMAIN = Module("EDT_DEMAIN", "Demain", 81, "calendrier")
-    val MODULE_DEMANDES = Module("EDT_DEMANDES", "Demandes d'emploi du temps", 82, "modifier")
 
     const val DROIT_DEMAIN = "edt.demain_lire"
-    const val DROIT_FAIRE = "edt.demande_faire"
-    const val DROIT_TRAITER = "edt.demande_traiter"
-    const val MAX_MOTIF = 300
 
     val DECLARATION_DEMAIN: DeclarationModule =
         declarer(MODULE_DEMAIN) { c -> c.profil == Profil.PERSONNEL && c.a(DROIT_DEMAIN) }
-    val DECLARATION_DEMANDES: DeclarationModule =
-        declarer(MODULE_DEMANDES) { c -> c.profil == Profil.PERSONNEL && (c.a(DROIT_FAIRE) || c.a(DROIT_TRAITER)) }
 
     // ----- Semaine -----
 
@@ -203,83 +160,8 @@ object EdtMobile {
         c.annulees to "annulée(s)", c.deplacees to "déplacée(s)", c.neutralisees to "neutralisée(s)",
         c.modifiees to "modifiée(s)", c.ajoutees to "ajoutée(s)",
     ).filter { it.first > 0 }.joinToString(", ") { "${it.first} ${it.second}" }.ifBlank { "Aucun changement" }
-
-    // ----- Demandes -----
-
-    fun nature(code: String) = when (code) {
-        "deplacement" -> "Déplacement"
-        "echange" -> "Échange de séances"
-        "salle" -> "Changement de salle"
-        "rattrapage" -> "Rattrapage"
-        else -> code
-    }
-
-    fun etat(d: EdtDemande) = when (d.etat) {
-        "en_attente_collegue" -> "Attend la réponse du collègue"
-        "en_attente_adjoint" -> "Attend la décision"
-        "acceptee" -> if (d.auto) "Acceptée automatiquement" else "Acceptée"
-        "refusee" -> "Refusée"
-        "annulee" -> "Annulée"
-        else -> d.etat
-    }
-
-    fun aRepondre(d: EdtDemande, moi: String) = d.etat == "en_attente_collegue" && d.collegueUserId == moi
-
-    fun annulable(d: EdtDemande, moi: String) =
-        d.demandeurUserId == moi && (d.etat == "en_attente_collegue" || d.etat == "en_attente_adjoint")
-
-    /** Nul ne décide sa propre demande (le serveur le refuse aussi). */
-    fun decidable(d: EdtDemande, moi: String) = d.etat == "en_attente_adjoint" && d.demandeurUserId != moi
-
-    /** Mes demandes, celles qui attendent ma réponse d'abord (ordre du serveur ensuite). */
-    fun trier(l: List<EdtDemande>, moi: String) = l.sortedByDescending { aRepondre(it, moi) }
-
-    fun origine(d: EdtDemande, moi: String) = if (d.demandeurUserId == moi) "Votre demande" else "Un collègue vous propose un échange"
-
-    fun detail(d: EdtDemande): String = (d.precisions + listOfNotNull(
-        d.nouveauJour?.let { "Pour le ${AgendaMobile.titreJour(it)}" },
-        d.heureDebut?.let { debut -> debut.take(5) + (d.heureFin?.let { "–" + it.take(5) } ?: "") },
-        d.raison?.takeIf { it.isNotBlank() },
-        d.decisionMotif?.takeIf { it.isNotBlank() }?.let { "Motif : $it" },
-    )).joinToString(" · ")
-
-    /** Un refus exige un motif. */
-    fun decisionValide(accepte: Boolean, motif: String) = motif.trim().length <= MAX_MOTIF && (accepte || motif.isNotBlank())
-
-    /** Message après une décision : une acceptation bloquée par des conflits laisse la demande en attente. */
-    fun messageDecision(r: ResultatDemandeEdt): String = when {
-        r.conflits.isNotEmpty() ->
-            "Rien n'a été appliqué : conflit d'emploi du temps (${r.conflits.joinToString(", ") { it.code }}). La demande reste en attente."
-        r.appliquee -> "Demande acceptée et appliquée à l'emploi du temps."
-        r.demande.etat == "refusee" -> "Demande refusée."
-        else -> "Décision enregistrée."
-    }
 }
 
 // ---------- Appels ----------
 
 suspend fun ApiClient.edtDemain(): TableauDemain = get("/edt/demain", TableauDemain.serializer())
-
-suspend fun ApiClient.demandesEdt(): List<EdtDemande> = get("/edt/demandes", ListSerializer(EdtDemande.serializer()))
-
-suspend fun ApiClient.fileDemandesEdt(): List<EdtDemande> =
-    get("/edt/demandes/file", ListSerializer(EdtDemande.serializer()))
-
-suspend fun ApiClient.annulerDemandeEdt(id: String, cle: String? = null): EdtDemande =
-    post("/edt/demandes/${ApiClient.seg(id)}/annuler", "{}", EdtDemande.serializer(), cle = cle)
-
-suspend fun ApiClient.repondreEchangeEdt(id: String, accepte: Boolean, cle: String? = null): EdtDemande =
-    post(
-        "/edt/demandes/${ApiClient.seg(id)}/echange",
-        json.encodeToString(ReponseEchangeBody.serializer(), ReponseEchangeBody(accepte)),
-        EdtDemande.serializer(),
-        cle = cle,
-    )
-
-suspend fun ApiClient.deciderDemandeEdt(id: String, accepte: Boolean, motif: String? = null, cle: String? = null): ResultatDemandeEdt =
-    post(
-        "/edt/demandes/${ApiClient.seg(id)}/decision",
-        json.encodeToString(DecisionDemandeBody.serializer(), DecisionDemandeBody(accepte, motif?.trim()?.takeIf { it.isNotEmpty() })),
-        ResultatDemandeEdt.serializer(),
-        cle = cle,
-    )

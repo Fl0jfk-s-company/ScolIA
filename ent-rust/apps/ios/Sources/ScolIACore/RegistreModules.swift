@@ -119,7 +119,6 @@ public enum RegistreModules {
             DroitsDonnees.declaration,
             PropositionsDossier.declaration,
             EdtMobile.declarationDemain,
-            EdtMobile.declarationDemandes,
             DemandesFamille.declaration,
             Procurations.declaration,
         ]

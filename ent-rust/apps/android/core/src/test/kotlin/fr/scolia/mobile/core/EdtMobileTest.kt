@@ -62,26 +62,9 @@ class EdtMobileTest {
     }
 
     @Test
-    fun demandes_gestes_permis() {
-        val d = EdtDemande("d", "echange", "a", collegueUserId = "b", etat = "en_attente_collegue")
-        assertTrue(EdtMobile.aRepondre(d, "b"))
-        assertFalse(EdtMobile.aRepondre(d, "a"))
-        assertTrue(EdtMobile.annulable(d, "a"))
-        val attente = d.copy(etat = "en_attente_adjoint")
-        assertTrue(EdtMobile.decidable(attente, "z"))
-        assertFalse(EdtMobile.decidable(attente, "a"))
-        assertFalse(EdtMobile.decisionValide(false, " "))
-        assertTrue(EdtMobile.decisionValide(true, ""))
-        val bloque = ResultatDemandeEdt(attente, false, listOf(ConflitDemande("salle_occupee")))
-        assertTrue("salle_occupee" in EdtMobile.messageDecision(bloque))
-    }
-
-    @Test
     fun modules_selon_les_droits() {
         fun c(vararg actions: String) = ContexteModule(Profil.PERSONNEL, actions.map { Droit(it, "etablissement") }, false, emptySet())
         assertTrue(EdtMobile.DECLARATION_DEMAIN.visiblePour(c("edt.demain_lire")))
         assertFalse(EdtMobile.DECLARATION_DEMAIN.visiblePour(c("edt.demande_faire")))
-        assertTrue(EdtMobile.DECLARATION_DEMANDES.visiblePour(c("edt.demande_traiter")))
-        assertFalse(EdtMobile.DECLARATION_DEMANDES.visiblePour(c()))
     }
 }

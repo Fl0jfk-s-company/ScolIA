@@ -122,7 +122,6 @@ object RegistreEcrans {
         ecranDroitsDonnees,
         ecranPropositionsDossier,
         ecranEdtDemain,
-        ecranEdtDemandes,
         ecranDemandesFamille,
         ecranProcurations,
     )
