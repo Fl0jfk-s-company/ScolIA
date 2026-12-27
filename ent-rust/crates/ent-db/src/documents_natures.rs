@@ -679,6 +679,8 @@ impl PgEnt {
             annule_le,
         )
         .await?;
+        // Éliminé : les données figées n'existent plus, seule l'authenticité se dit encore.
+        let mode = if etat_doc == "elimine" { Verification::AuthenticiteSeule } else { mode };
         let reponse = match mode {
             Verification::AuthenticiteSeule => ReponseVerification::Authentique {
                 emetteur,

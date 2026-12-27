@@ -155,7 +155,7 @@ pub const CATALOGUE: &[Categorie] = &[
     c("rh.candidat", "candidatures non retenues", "dernier contact", None, Some(24), S::Destruction, "CNIL", V, false, "6"),
     c("sante.dossier", "santé, PAI, infirmerie, psychologue (module désactivé)", "règles du socle 34", None, None, S::AutreSocle, "socle 34 (désactivé tant que l'hébergement HDS n'est pas obtenu)", NV, false, "34"),
     c("esp.espace", "espaces de travail des personnels : fichiers, versions, partages, journal", "départ du personnel", None, Some(3), S::Destruction, SANS_SOURCE, NV, false, "32"),
-    c("doc.document", "documents, certificats et attestations émis", "émission", None, None, S::AutreSocle, "socle 7 (documents) : durées à fixer avec l'établissement", R, false, "7"),
+    c("doc.document", "documents, certificats et attestations émis", "émission", None, None, S::Destruction, "socle 7 (documents) : durées à fixer avec l'établissement", R, false, "7"),
     c("rgpd.gouvernance", "gouvernance de la conformité : DPO, règles de conservation, journal des décisions", "remplacement", None, Some(60), S::Destruction, SANS_SOURCE, R, false, "27"),
     c("rgpd.demande", "demandes de droits et réponses", "clôture", None, Some(60), S::Destruction, "prescription", NV, false, "27"),
     c("rgpd.violation", "registre des violations", "clôture", None, Some(60), S::Destruction, "article 33.5 du RGPD (durée non fixée par le texte)", NV, false, "27"),
