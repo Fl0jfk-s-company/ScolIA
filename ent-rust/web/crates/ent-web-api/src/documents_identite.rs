@@ -25,14 +25,20 @@ impl ApiClient {
 
     /// `GET /documents/elimination` : l'effacement en fin de conservation est-il allumé ?
     pub async fn elimination_documents(&self) -> Result<bool, ApiError> {
-        let v: serde_json::Value = self.appel(Methode::Get, "/documents/elimination", None).await?;
+        let v: serde_json::Value = self
+            .appel(Methode::Get, "/documents/elimination", None)
+            .await?;
         Ok(v["actif"].as_bool().unwrap_or(false))
     }
 
     /// `PUT /documents/elimination`.
     pub async fn regler_elimination_documents(&self, actif: bool) -> Result<(), ApiError> {
         let _: serde_json::Value = self
-            .appel(Methode::Put, "/documents/elimination", Some(json!({ "actif": actif })))
+            .appel(
+                Methode::Put,
+                "/documents/elimination",
+                Some(json!({ "actif": actif })),
+            )
             .await?;
         Ok(())
     }

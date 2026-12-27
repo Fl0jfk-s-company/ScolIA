@@ -29,6 +29,7 @@ pub mod campagnes;
 pub mod cdi;
 pub mod centre_notifications;
 pub mod changements_edt;
+pub mod classement_scans;
 pub mod classes;
 pub mod coffre_documents;
 pub mod collegues;

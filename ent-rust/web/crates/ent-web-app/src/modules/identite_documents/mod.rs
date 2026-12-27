@@ -40,12 +40,20 @@ pub fn PageIdentiteDocuments() -> impl IntoView {
 /// Lot D9. Absent pour qui n'a pas le droit de le lire (le serveur refuse).
 #[component]
 fn Elimination() -> impl IntoView {
-    let etat = LocalResource::new(|| async move { session::client().elimination_documents().await });
+    let etat =
+        LocalResource::new(|| async move { session::client().elimination_documents().await });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| etat.refetch()));
     let regler = move |actif: bool| {
         ecriture.lancer(async move {
-            session::client().regler_elimination_documents(actif).await?;
-            Ok(if actif { "Effacement allumé." } else { "Effacement éteint." }.to_string())
+            session::client()
+                .regler_elimination_documents(actif)
+                .await?;
+            Ok(if actif {
+                "Effacement allumé."
+            } else {
+                "Effacement éteint."
+            }
+            .to_string())
         });
     };
     view! {

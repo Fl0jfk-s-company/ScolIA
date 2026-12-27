@@ -111,6 +111,8 @@ pub const MES_DOCUMENTS: &str = "/web/mes-documents";
 pub const SIGNATURES: &str = "/web/signatures";
 /// Style, couleur et logo des documents (socle 7) : `documents.modeles.parametrer`.
 pub const IDENTITE_DOCUMENTS: &str = "/web/documents/identite";
+/// Classement de scans dans les dossiers d'élèves (socle 7, D11) : `documents.deposer`.
+pub const CLASSEMENT_SCANS: &str = "/web/documents/classement";
 pub const AUTOMATISMES: &str = "/web/automatismes";
 pub const TRANSVERSAUX: &str = "/web/transversaux";
 pub const SPECIALITES: &str = "/web/specialites";
@@ -1163,6 +1165,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // Espaces de travail des personnels (socle 32) : fichiers personnels et partagés.
     if droits.personnel && moteur.a("espaces.utiliser") {
         v.push(entree("Documents", DOCUMENTS, NomIcone::Messages));
+    }
+    if droits.personnel && moteur.a("documents.deposer") {
+        v.push(entree(
+            "Classer des scans",
+            CLASSEMENT_SCANS,
+            NomIcone::Messages,
+        ));
     }
     // Registre du courrier (socle 7, D12) : visible de qui tient le registre ; « Mon courrier » s'ouvre par le lien.
     if droits.personnel && moteur.peut_gerer_courrier() {
