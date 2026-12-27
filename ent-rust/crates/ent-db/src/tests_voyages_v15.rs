@@ -86,3 +86,48 @@ async fn purge_du_courrier_non_rattache() {
     // La trace est en ajout seul.
     assert!(sqlx::query("DELETE FROM ent_sortie_purge WHERE etablissement_id = $1").bind(c.etab).execute(c.ent.pool_verif()).await.is_err());
 }
+
+/// V15 (suite) : le passage quotidien purge seul les pièces déposées par les familles, 31 jours après la fin du séjour ; la
+/// trace n'a pas d'auteur ; un second passage ne fait rien et ne trace rien.
+#[tokio::test]
+async fn passage_quotidien_purge_les_pieces_des_familles_apres_le_sejour() {
+    let Some(x) = crate::tests_voyages_v2a::suivi().await else { return };
+    let (etab, sortie) = (x.c.etab, x.s.id);
+    let piece = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_sortie_piece_demandee (id, etablissement_id, sortie_id, libelle) VALUES ($1,$2,$3,'Carte d''identité')")
+        .bind(piece).bind(etab).bind(sortie)
+        .execute(x.c.ent.pool_verif()).await.unwrap();
+    sqlx::query(
+        "INSERT INTO ent_sortie_piece_depot (id, etablissement_id, piece_id, participant_id, cle_objet, nom, mime, taille, sha256, depose_par_user_id)
+         VALUES ($1,$2,$3,$4,'cle/copie-identite','cni.pdf','application/pdf',10,$5,$6)",
+    )
+    .bind(Uuid::new_v4()).bind(etab).bind(piece).bind(x.p0).bind("b".repeat(64)).bind(x.parent_a)
+    .execute(x.c.ent.pool_verif()).await.unwrap();
+    let depots = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ent_sortie_piece_depot WHERE etablissement_id = $1 AND piece_id = $2")
+            .bind(etab).bind(piece).fetch_one(x.c.ent.pool_verif()).await.unwrap()
+    };
+    // Le séjour n'a pas eu lieu : rien n'est échu.
+    assert_eq!(x.c.ent.voyages_conservation_passage(etab).await.unwrap(), 0);
+    assert_eq!(depots().await, 1);
+    // Séjour terminé depuis 20 jours : la durée de 31 jours n'est pas atteinte.
+    sqlx::query("UPDATE ent_sortie SET debut = now() - interval '21 days', fin = now() - interval '20 days', etat = 'close' WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab).bind(sortie).execute(x.c.ent.pool_verif()).await.unwrap();
+    assert_eq!(x.c.ent.voyages_conservation_passage(etab).await.unwrap(), 0);
+    assert_eq!(depots().await, 1);
+    // Terminé depuis 40 jours : la pièce part, le registre des objets la marque supprimée, la trace est sans auteur.
+    sqlx::query("UPDATE ent_sortie SET debut = now() - interval '41 days', fin = now() - interval '40 days' WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab).bind(sortie).execute(x.c.ent.pool_verif()).await.unwrap();
+    assert_eq!(x.c.ent.voyages_conservation_passage(etab).await.unwrap(), 1);
+    assert_eq!(depots().await, 0);
+    let (nb, objets, auteur): (i32, i32, Option<Uuid>) = sqlx::query_as(
+        "SELECT nb_lignes, nb_objets, fait_par_user_id FROM ent_sortie_purge WHERE etablissement_id = $1 AND categorie = 'copies_identite'",
+    )
+    .bind(etab).fetch_one(x.c.ent.pool_verif()).await.unwrap();
+    assert_eq!((nb, objets, auteur), (1, 1, None));
+    // Second passage : rien à purger, aucune nouvelle trace.
+    assert_eq!(x.c.ent.voyages_conservation_passage(etab).await.unwrap(), 0);
+    let traces: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_sortie_purge WHERE etablissement_id = $1 AND categorie = 'copies_identite'")
+        .bind(etab).fetch_one(x.c.ent.pool_verif()).await.unwrap();
+    assert_eq!(traces, 1);
+}

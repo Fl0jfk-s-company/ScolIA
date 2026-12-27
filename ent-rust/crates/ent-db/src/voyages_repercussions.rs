@@ -41,6 +41,8 @@ const TYPES: &[&str] = &[
     types::SCOLARITE_CLASSE_CHANGED,
     types::PERSONNEL_ENGAGEMENT_SUSPENDU,
     types::REFERENTIEL_ANNEE_CLOTUREE,
+    types::ELEVE_MAJEUR,
+    types::ELEVE_LIEN_UPDATED,
 ];
 
 /// États d'un participant que l'on peut encore retirer d'une liste (ni parti, ni rentré, ni déjà sorti de la liste).
@@ -404,6 +406,49 @@ async fn encadrant_indisponible(tx: &mut PgConnection, etab: Uuid, evt: &Eveneme
     Ok(())
 }
 
+/// Majorité atteinte ou lien familial modifié : qui signe pour l'élève change. Pour chaque sortie à venir où il est
+/// participant, journal avec source et avis interne au porteur (sans nom ni motif), **une fois par événement et par sortie**.
+/// Rien n'est modifié ni envoyé aux familles : les autorisations déjà données restent lisibles, le porteur vérifie les exigences.
+async fn signataires_modifies(tx: &mut PgConnection, etab: Uuid, eleve: Uuid, evt: &EvenementDistribue, majeur: bool) -> Result<(), String> {
+    let e = evt.event();
+    let sorties: Vec<Uuid> = sqlx::query_scalar(&format!(
+        "SELECT DISTINCT p.sortie_id
+           FROM ent_sortie_participant p
+           JOIN ent_sortie s ON s.etablissement_id = p.etablissement_id AND s.id = p.sortie_id
+          WHERE p.etablissement_id = $1 AND p.eleve_id = $2 AND p.etat = ANY($3) AND {SORTIE_A_VENIR}
+          ORDER BY p.sortie_id"
+    ))
+    .bind(etab)
+    .bind(eleve)
+    .bind(ETATS_RETIRABLES.iter().map(|x| x.to_string()).collect::<Vec<_>>())
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(sql)?;
+    for sortie in sorties {
+        let action = if majeur { "repercussion_participant_majeur" } else { "repercussion_signataires_modifies" };
+        if !journaliser_source(tx, etab, sortie, action, evt).await? {
+            continue;
+        }
+        let (nature, titre, corps) = if majeur {
+            (
+                "voyages_repercussion_majeur",
+                "Un participant est devenu majeur",
+                "Un élève inscrit à une de vos sorties est devenu majeur : il signe désormais lui-même ses autorisations. Vérifiez les \
+                 exigences de la sortie. Rien n'a été modifié ni envoyé.",
+            )
+        } else {
+            (
+                "voyages_repercussion_signataires",
+                "Les responsables d'un participant ont changé",
+                "Les responsables légaux d'un élève inscrit à une de vos sorties ont été modifiés : vérifiez qui doit signer ses \
+                 autorisations. Rien n'a été modifié ni envoyé.",
+            )
+        };
+        avis_porteur(tx, etab, sortie, e.id, nature, titre, corps).await?;
+    }
+    Ok(())
+}
+
 /// Année scolaire clôturée : les sorties de cette année qui ne sont pas closes sont signalées à la direction (une fois par
 /// sortie), qui décide de les clore ou de les annuler.
 async fn annee_cloturee(tx: &mut PgConnection, etab: Uuid, evt: &EvenementDistribue) -> Result<(), String> {
@@ -506,6 +551,8 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
             retirer_des_sorties(tx, etab, eleve, evt, if deces { "famille" } else { "autre" }).await
         }
         t if t == types::SCOLARITE_CLASSE_CHANGED => classe_changee(tx, etab, eleve, evt).await,
+        t if t == types::ELEVE_MAJEUR => signataires_modifies(tx, etab, eleve, evt, true).await,
+        t if t == types::ELEVE_LIEN_UPDATED => signataires_modifies(tx, etab, eleve, evt, false).await,
         _ => Ok(()),
     }
 }

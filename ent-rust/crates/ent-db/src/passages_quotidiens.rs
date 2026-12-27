@@ -102,6 +102,8 @@ pub struct BilanPassagesQuotidiens {
     pub exports_purges: usize,
     /// Publications du journal de voyage détruites à la fin du séjour + 15 jours (VOY-179 ; audit 2026-12-19, G1).
     pub journaux_voyage_purges: usize,
+    /// Lignes de voyage purgées à échéance : contacts de chauffeur, courriers non rattachés, pièces déposées par les familles (socle 42, V15).
+    pub conservation_voyages_purgees: usize,
     /// Objets de photo orphelins balayés.
     pub photos_orphelines: usize,
     /// Objets d'export orphelins balayés.
@@ -138,6 +140,7 @@ impl BilanPassagesQuotidiens {
         self.acomptes_alertes += autre.acomptes_alertes;
         self.exports_purges += autre.exports_purges;
         self.journaux_voyage_purges += autre.journaux_voyage_purges;
+        self.conservation_voyages_purgees += autre.conservation_voyages_purgees;
         self.photos_orphelines += autre.photos_orphelines;
         self.exports_orphelins += autre.exports_orphelins;
         self.copies_documents += autre.copies_documents;
@@ -269,6 +272,14 @@ impl PgEnt {
             Err(e) => {
                 b.erreurs += 1;
                 tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : purge du journal de voyage en échec");
+            }
+        }
+        // Socle 42, V15 : durées de conservation (contacts de chauffeur, courriers non rattachés, pièces des familles).
+        match self.voyages_conservation_passage(etab).await {
+            Ok(n) => b.conservation_voyages_purgees += n,
+            Err(e) => {
+                b.erreurs += 1;
+                tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : purge de conservation des voyages en échec");
             }
         }
         // Socle 42 : rappels de l'organisateur et relances J-21, J-10, J-5 (jamais de rattrapage en masse).
