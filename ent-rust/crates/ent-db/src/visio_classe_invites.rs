@@ -181,10 +181,10 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let eleve = eleve.and_then(|(e,)| e).ok_or_else(introuvable)?;
-        // Lien de la personne avec l'élève, adresse de sa fiche. Un lien suspendu (interdiction) n'est pas invitable (CVI-17).
+        // Lien de la personne avec l'élève, adresse de sa fiche. Un lien suspendu, échu ou frappé d'une interdiction n'est pas invitable (CVI-17).
         let l: Option<(Option<String>,)> = sqlx::query_as(
-            "SELECT p.email FROM ent_personne p JOIN ent_eleve_lien l ON l.etablissement_id = p.etablissement_id AND l.personne_id = p.id \
-              WHERE p.etablissement_id = $1 AND p.id = $2 AND l.eleve_id = $3 AND l.suspendu_le IS NULL LIMIT 1",
+            "SELECT p.email FROM ent_personne p JOIN ent_eleve_lien_rubrique l ON l.etablissement_id = p.etablissement_id AND l.personne_id = p.id \
+              WHERE p.etablissement_id = $1 AND p.id = $2 AND l.eleve_id = $3 AND l.rubrique = 'rendez_vous' LIMIT 1",
         )
         .bind(etab)
         .bind(personne)

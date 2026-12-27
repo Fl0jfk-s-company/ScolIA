@@ -151,7 +151,9 @@ impl Salle {
                         self.serveur.set(e.participants);
                     }
                 }
-                Err(ApiError::Introuvable(_) | ApiError::Conflit(_)) => {
+                // L'hôte nous fait patienter (point individuel d'un conseil) : on attend, l'entrée est redemandée seule.
+                Err(ApiError::Conflit(_)) => self.patienter(),
+                Err(ApiError::Introuvable(_)) => {
                     self.couper(Phase::Sortie);
                     self.message.set(Some(
                         "La salle a été fermée, ou l'hôte vous en a fait sortir.".into(),
@@ -167,6 +169,20 @@ impl Salle {
             self.phase.set(phase);
             self.annonce.set(annonce.to_string());
         }
+    }
+
+    /// Remis en salle d'attente par l'hôte : image et son coupés, la page redemande l'entrée d'elle-même.
+    fn patienter(self) {
+        self.tour.update_value(|t| *t += 1);
+        media::quitter();
+        self.media_etat.set(EtatMedia::default());
+        self.serveur.set(Vec::new());
+        self.occupe.set(false);
+        self.message.set(None);
+        self.aller(
+            Phase::Attente { hote_absent: false },
+            "L'hôte vous a placé en salle d'attente pour un moment.",
+        );
     }
 
     /// Coupe micro, caméra et liaison sur cet appareil.

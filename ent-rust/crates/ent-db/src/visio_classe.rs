@@ -370,6 +370,10 @@ impl PgEnt {
             if !tient {
                 return Err(conflit("l'hôte n'est pas encore arrivé"));
             }
+            // Ouvrir un appel demande le droit d'appeler ; rejoindre l'appel en cours, non (VIS-110, VIS-112).
+            if contexte == Contexte::Fil {
+                self.fin_exiger(etab, actor, role, Action::VisioAppeler).await?;
+            }
             let id = self
                 .visio_ouvrir_session_a(etab, salle.id, actor, debut, fin, maintenant)
                 .await?;
@@ -528,7 +532,7 @@ impl PgEnt {
             .map_err(|_| conflit("le serveur de visioconférence est indisponible"))
     }
 
-    /// La participation en cours et admise de l'acteur ; « introuvable » sinon.
+    /// La participation en cours et admise de l'acteur ; « conflit » s'il patiente, « introuvable » sinon.
     pub(crate) async fn visio_classe_moi(
         &self,
         etab: Uuid,
@@ -539,7 +543,11 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let tous = participations(&mut tx, etab, session_id).await?;
         tx.commit().await.map_err(db)?;
-        let moi = tous.iter().find(|p| p.qui == actor && p.admis).cloned().ok_or_else(introuvable)?;
+        let moi = tous.iter().find(|p| p.qui == actor).cloned().ok_or_else(introuvable)?;
+        // Mise à part le temps d'un point individuel (VIS-187) ou pas encore admise : dite, pour que l'écran attende.
+        if !moi.admis {
+            return Err(conflit("vous êtes en salle d'attente"));
+        }
         Ok((s, moi, tous))
     }
 
@@ -906,9 +914,15 @@ impl PgEnt {
             } else {
                 continue;
             };
-            let s = self.visio_session(etab, id).await?;
-            self.visio_classe_cloturer(etab, &s, cause, None, serveur, maintenant).await?;
-            n += 1;
+            // Une session fermée entre-temps par son hôte (ou en échec) n'empêche pas de fermer les suivantes.
+            let ferme = match self.visio_session(etab, id).await {
+                Ok(s) => self.visio_classe_cloturer(etab, &s, cause, None, serveur, maintenant).await,
+                Err(e) => Err(e),
+            };
+            match ferme {
+                Ok(()) => n += 1,
+                Err(e) => tracing::warn!(%etab, session = %id, erreur = %e, "visio : fermeture"),
+            }
         }
         Ok(n)
     }
@@ -928,9 +942,16 @@ impl PgEnt {
         .map_err(db)?;
         let mut n = 0;
         for etab in etabs {
-            n += self.visio_rappels_rdv_a(etab, maintenant).await?;
+            // Un échec chez l'un n'arrête ni les rappels ni les fermetures des autres.
+            match self.visio_rappels_rdv_a(etab, maintenant).await {
+                Ok(k) => n += k,
+                Err(e) => tracing::warn!(%etab, erreur = %e, "visio : rappels de rendez-vous"),
+            }
             if let Some(m) = serveur {
-                n += self.visio_classe_balayer_a(etab, m, maintenant).await?;
+                match self.visio_classe_balayer_a(etab, m, maintenant).await {
+                    Ok(k) => n += k,
+                    Err(e) => tracing::warn!(%etab, erreur = %e, "visio : fermeture des sessions dépassées"),
+                }
             }
         }
         Ok(n)
@@ -1359,8 +1380,9 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<Option<EntreeClasse>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let conv: Option<(Uuid,)> = sqlx::query_as(
-            "SELECT a.conversation_id FROM ent_visio_appel a JOIN ent_visio_appel_destinataire d \
+        let conv: Option<(Uuid, bool)> = sqlx::query_as(
+            "SELECT a.conversation_id, EXISTS (SELECT 1 FROM ent_visio_session s WHERE s.etablissement_id = a.etablissement_id \
+                       AND s.id = a.session_id AND s.fermee_le IS NULL) FROM ent_visio_appel a JOIN ent_visio_appel_destinataire d \
                ON d.etablissement_id = a.etablissement_id AND d.appel_id = a.id \
               WHERE a.etablissement_id = $1 AND a.id = $2 AND d.personne_id = $3",
         )
@@ -1370,7 +1392,11 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (conv,) = conv.ok_or_else(introuvable)?;
+        let (conv, en_cours) = conv.ok_or_else(introuvable)?;
+        // Répondre trop tard n'ouvre pas une nouvelle salle vide.
+        if accepte && !en_cours {
+            return Err(conflit("l'appel est terminé"));
+        }
         sqlx::query(
             "UPDATE ent_visio_appel_destinataire SET reponse = $4, repondu_le = $5 \
               WHERE etablissement_id = $1 AND appel_id = $2 AND personne_id = $3",
@@ -1394,6 +1420,9 @@ impl PgEnt {
     }
 
     /// Les salles du jour de la personne (VIS-106) : séances, rendez-vous et conseils auxquels elle est attendue.
+    /// Le professeur voit toutes ses séances (il peut en ouvrir une pour un élève empêché, VIS-101) ; l'élève seulement
+    /// celles qui se tiennent à distance pour lui : séance passée en distance, salle déjà ouverte, dispositif « suit à
+    /// distance » (VIS-246) ou continuité pédagogique active.
     pub async fn visio_classe_du_jour_a(
         &self,
         etab: Uuid,
@@ -1403,13 +1432,33 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<SalleDuJour>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let continuite = if est_personnel(role) {
+            false
+        } else {
+            match crate::visio_classe_acces::eleve_du_compte(&mut tx, etab, actor, jour).await? {
+                Some((eleve, _)) => {
+                    crate::visio_continuite_activation::eleve_en_continuite(&mut tx, etab, eleve, jour).await?
+                }
+                None => false,
+            }
+        };
         let candidats: Vec<(String, Uuid)> = sqlx::query_as(
             "SELECT 'seance', s.id FROM ent_edt_seance s WHERE s.etablissement_id = $1 AND s.jour = $2 AND s.etat <> 'retiree' \
                 AND (COALESCE(s.remplacant_user_id, s.prof_user_id) = $3 \
                      OR EXISTS (SELECT 1 FROM ent_eleve_compte k WHERE k.etablissement_id = $1 AND k.user_id = $3 AND ( \
                         EXISTS (SELECT 1 FROM ent_public_cours_jour($1, s.jour, s.cours_id, NULL, k.eleve_id) p WHERE s.cours_id IS NOT NULL) \
                         OR (s.cours_id IS NULL AND s.classe_id IN (SELECT classe_id FROM ent_affectation f WHERE f.etablissement_id = $1 \
-                              AND f.eleve_id = k.eleve_id AND f.date_debut <= s.jour AND (f.date_fin IS NULL OR f.date_fin >= s.jour)))))) \
+                              AND f.eleve_id = k.eleve_id AND f.date_debut <= s.jour AND (f.date_fin IS NULL OR f.date_fin >= s.jour)))) \
+                        AND ($4 OR EXISTS (SELECT 1 FROM ent_edt_modification m WHERE m.etablissement_id = $1 AND m.seance_id = s.id \
+                                 AND m.type = 'distance' AND m.levee_le IS NULL) \
+                             OR EXISTS (SELECT 1 FROM ent_visio_session se JOIN ent_visio_salle sa ON sa.etablissement_id = se.etablissement_id \
+                                 AND sa.id = se.salle_id WHERE se.etablissement_id = $1 AND sa.contexte = 'seance' AND sa.contexte_id = s.id \
+                                 AND se.ouverte_le IS NOT NULL AND se.fermee_le IS NULL) \
+                             OR EXISTS (SELECT 1 FROM ent_visio_distance d WHERE d.etablissement_id = $1 AND d.eleve_id = k.eleve_id \
+                                 AND d.leve_le IS NULL AND d.du <= s.jour AND d.au >= s.jour \
+                                 AND (NOT EXISTS (SELECT 1 FROM ent_visio_distance_cours q WHERE q.etablissement_id = $1 AND q.distance_id = d.id) \
+                                      OR EXISTS (SELECT 1 FROM ent_visio_distance_cours q WHERE q.etablissement_id = $1 AND q.distance_id = d.id \
+                                                    AND q.cours_id = s.cours_id)))))) \
              UNION ALL SELECT 'rdv', c.id FROM ent_creneau_rdv c WHERE c.etablissement_id = $1 AND c.statut = 'reserve' \
                 AND (c.enseignant_user_id = $3 OR c.reserve_par_user_id = $3) AND (c.debut AT TIME ZONE 'Europe/Paris')::date = $2 \
              UNION ALL SELECT 'rdv', r.id FROM ent_agenda_rdv r WHERE r.etablissement_id = $1 AND r.modalite = 'visio' AND r.statut = 'confirme' \
@@ -1422,6 +1471,7 @@ impl PgEnt {
         .bind(etab)
         .bind(jour)
         .bind(actor)
+        .bind(continuite)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;

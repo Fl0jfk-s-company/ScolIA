@@ -154,7 +154,7 @@ impl PgEnt {
             Contexte::Conseil => acces_conseil(&mut tx, etab, actor, role, id, jour).await?,
             Contexte::Instance => acces_instance(&mut tx, etab, actor, animer, id, jour).await?,
             Contexte::Fil => acces_fil(&mut tx, etab, actor, role, id).await?,
-            Contexte::Permanence => acces_permanence(&mut tx, etab, actor, id, jour).await?,
+            Contexte::Permanence => acces_permanence(&mut tx, etab, actor, role, id, jour).await?,
             Contexte::Essai => (id == actor).then_some(Acces {
                 qualite: if personnel {
                     Qualite::Personnel
@@ -240,6 +240,26 @@ async fn acces_seance(
     Ok(res)
 }
 
+/// CVI-17 : un responsable n'entre que si son lien avec l'élève est encore actif et sans interdiction **au moment
+/// d'entrer** ; l'invitation a pu être posée avant la décision.
+async fn parent_autorise(
+    c: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    eleve: Option<Uuid>,
+) -> Result<bool, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_rubrique l WHERE l.rubrique = 'rendez_vous' \
+           AND l.etablissement_id = $1 AND l.user_id = $2 AND l.eleve_id = $3)",
+    )
+    .bind(etab)
+    .bind(actor)
+    .bind(eleve)
+    .fetch_one(c)
+    .await
+    .map_err(db)
+}
+
 async fn acces_rdv(
     c: &mut PgConnection,
     etab: Uuid,
@@ -249,8 +269,9 @@ async fn acces_rdv(
 ) -> Result<Option<Acces>, EntDbError> {
     let personnel = est_personnel(role);
     // Créneau de la rencontre parents-professeurs.
-    let creneau: Option<(Uuid, Option<Uuid>, DateTime<Utc>, DateTime<Utc>, String)> = sqlx::query_as(
-        "SELECT enseignant_user_id, reserve_par_user_id, debut, fin, statut FROM ent_creneau_rdv \
+    type Creneau = (Uuid, Option<Uuid>, DateTime<Utc>, DateTime<Utc>, String, Option<Uuid>);
+    let creneau: Option<Creneau> = sqlx::query_as(
+        "SELECT enseignant_user_id, reserve_par_user_id, debut, fin, statut, eleve_id FROM ent_creneau_rdv \
           WHERE etablissement_id = $1 AND id = $2",
     )
     .bind(etab)
@@ -258,29 +279,30 @@ async fn acces_rdv(
     .fetch_optional(&mut *c)
     .await
     .map_err(db)?;
-    if let Some((hote, par, debut, fin, statut)) = creneau {
+    if let Some((hote, par, debut, fin, statut, eleve)) = creneau {
         if statut != "reserve" {
             return Ok(None);
         }
         let h = Some((debut, fin));
         return Ok(if actor == hote && personnel {
             Some(Acces { qualite: Qualite::Personnel, role: RoleSalle::Hote, horaire: h, hote: Some(hote) })
-        } else if par == Some(actor) && role == "parent" {
+        } else if par == Some(actor) && role == "parent" && parent_autorise(c, etab, actor, eleve).await? {
             Some(Acces { qualite: Qualite::Parent, role: RoleSalle::Participant, horaire: h, hote: Some(hote) })
         } else {
             None
         });
     }
     // Rendez-vous de l'agenda (socle 19) en modalité visio.
-    let rdv: Option<(Uuid, Option<DateTime<Utc>>, Option<DateTime<Utc>>, String, String)> = sqlx::query_as(
-        "SELECT hote_user_id, debut, fin, modalite, statut FROM ent_agenda_rdv WHERE etablissement_id = $1 AND id = $2",
+    type RdvAgenda = (Uuid, Option<DateTime<Utc>>, Option<DateTime<Utc>>, String, String, Option<Uuid>);
+    let rdv: Option<RdvAgenda> = sqlx::query_as(
+        "SELECT hote_user_id, debut, fin, modalite, statut, eleve_id FROM ent_agenda_rdv WHERE etablissement_id = $1 AND id = $2",
     )
     .bind(etab)
     .bind(id)
     .fetch_optional(&mut *c)
     .await
     .map_err(db)?;
-    let Some((hote, Some(debut), Some(fin), modalite, statut)) = rdv else {
+    let Some((hote, Some(debut), Some(fin), modalite, statut, eleve)) = rdv else {
         return Ok(None);
     };
     if modalite != "visio" || statut != "confirme" {
@@ -302,7 +324,12 @@ async fn acces_rdv(
     .map_err(db)?;
     let Some((r,)) = part else { return Ok(None) };
     let qualite = match r.as_str() {
-        "responsable" if role == "parent" => Qualite::Parent,
+        "responsable" if role == "parent" => {
+            if !parent_autorise(c, etab, actor, eleve).await? {
+                return Ok(None);
+            }
+            Qualite::Parent
+        }
         "eleve" => match eleve_du_compte(c, etab, actor, domain_eleve::horloge::date_paris(debut)).await? {
             Some((_, q)) => q,
             None => return Ok(None),
@@ -321,8 +348,8 @@ async fn acces_reunion(
     role: &str,
     id: Uuid,
 ) -> Result<Option<Acces>, EntDbError> {
-    let l: Option<(Uuid, Option<DateTime<Utc>>, String)> = sqlx::query_as(
-        "SELECT r.cree_par, (r.jour + r.heure) AT TIME ZONE COALESCE(p.fuseau, 'Europe/Paris'), r.statut \
+    let l: Option<(Uuid, Option<DateTime<Utc>>, String, Option<Uuid>)> = sqlx::query_as(
+        "SELECT r.cree_par, (r.jour + r.heure) AT TIME ZONE COALESCE(p.fuseau, 'Europe/Paris'), r.statut, r.eleve_id \
            FROM ent_inc_reunion r LEFT JOIN ent_etablissement_parametre p ON p.etablissement_id = r.etablissement_id \
           WHERE r.etablissement_id = $1 AND r.id = $2",
     )
@@ -331,7 +358,7 @@ async fn acces_reunion(
     .fetch_optional(&mut *c)
     .await
     .map_err(db)?;
-    let Some((hote, debut, statut)) = l else { return Ok(None) };
+    let Some((hote, debut, statut, eleve)) = l else { return Ok(None) };
     let part: Option<(String,)> = sqlx::query_as(
         "SELECT p.qualite FROM ent_inc_reunion_participant p \
            LEFT JOIN ent_agent a ON a.etablissement_id = p.etablissement_id AND a.id = p.agent_id \
@@ -346,6 +373,9 @@ async fn acces_reunion(
     .map_err(db)?;
     let hote_acteur = actor == hote && est_personnel(role);
     if part.is_none() && !hote_acteur {
+        return Ok(None);
+    }
+    if role == "parent" && !parent_autorise(c, etab, actor, eleve).await? {
         return Ok(None);
     }
     if statut != "planifiee" {
@@ -503,6 +533,7 @@ async fn acces_permanence(
     c: &mut PgConnection,
     etab: Uuid,
     actor: Uuid,
+    role: &str,
     id: Uuid,
     jour: NaiveDate,
 ) -> Result<Option<Acces>, EntDbError> {
@@ -521,24 +552,11 @@ async fn acces_permanence(
     if membre {
         return Ok(Some(Acces { qualite: Qualite::Personnel, role: RoleSalle::Hote, horaire: None, hote: Some(actor) }));
     }
-    let (ouvert,): (bool,) = sqlx::query_as(
-        "SELECT EXISTS (SELECT 1 FROM ent_msg_participant b \
-           JOIN ent_msg_fil f ON f.etablissement_id = b.etablissement_id AND f.id = b.fil_id AND f.etat = 'ouvert' \
-           JOIN ent_msg_participant moi ON moi.etablissement_id = f.etablissement_id AND moi.fil_id = f.id AND moi.au IS NULL \
-           LEFT JOIN ent_personne pe ON pe.etablissement_id = moi.etablissement_id AND pe.id = moi.personne_id \
-           LEFT JOIN ent_eleve_compte k ON k.etablissement_id = moi.etablissement_id AND k.eleve_id = moi.eleve_id \
-          WHERE b.etablissement_id = $1 AND b.boite_id = $2 AND b.au IS NULL AND (pe.user_id = $3 OR k.user_id = $3))",
-    )
-    .bind(etab)
-    .bind(id)
-    .bind(actor)
-    .fetch_one(&mut *c)
-    .await
-    .map_err(db)?;
-    if !ouvert {
+    if !crate::msg_m3::fil_ouvert_avec_boite(c, etab, id, actor).await? {
         return Ok(None);
     }
     let qualite = match eleve_du_compte(c, etab, actor, jour).await? {
+        _ if est_personnel(role) => Qualite::Personnel,
         Some((_, q)) => q,
         None => Qualite::Parent,
     };

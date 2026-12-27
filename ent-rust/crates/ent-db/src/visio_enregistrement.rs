@@ -500,6 +500,50 @@ impl PgEnt {
         tx.commit().await.map_err(db)
     }
 
+    /// La salle a fermé (horaire, départ de l'hôte) sans que l'enregistrement soit arrêté : la captation s'arrête, sinon
+    /// ni la publication ni l'effacement ne deviendraient jamais possibles. Sans service, la ligne reste à traiter.
+    async fn visio_enregistrements_arreter_orphelins(
+        &self,
+        etab: Uuid,
+        service: Option<&(dyn ServiceEnregistrement + Sync)>,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        let Some(service) = service else { return Ok(()) };
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let orphelins: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT e.id, e.reference_service FROM ent_visio_enregistrement e JOIN ent_visio_session s \
+                 ON s.etablissement_id = e.etablissement_id AND s.id = e.session_id \
+              WHERE e.etablissement_id = $1 AND e.fin IS NULL AND s.fermee_le IS NOT NULL ORDER BY e.debut LIMIT 500",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        for (id, reference) in orphelins {
+            let Ok(objet) = service.arreter(&reference) else {
+                tracing::warn!(%etab, enregistrement = %id, "visio : captation à arrêter");
+                continue;
+            };
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            sqlx::query(
+                "UPDATE ent_visio_enregistrement SET fin = GREATEST($3, debut), cle_objet = $4, octets = $5, updated_at = $3 \
+                  WHERE etablissement_id = $1 AND id = $2 AND fin IS NULL",
+            )
+            .bind(etab)
+            .bind(id)
+            .bind(maintenant)
+            .bind(&objet.cle_objet)
+            .bind(objet.octets)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            journal_enreg(&mut tx, etab, Some(id), None, "fin", maintenant).await?;
+            tx.commit().await.map_err(db)?;
+        }
+        Ok(())
+    }
+
     /// Effacement des enregistrements expirés ou retirés (R-VI24). Rend (effacés, restants).
     pub(crate) async fn visio_enregistrements_purger(
         &self,
@@ -507,6 +551,7 @@ impl PgEnt {
         service: Option<&(dyn ServiceEnregistrement + Sync)>,
         maintenant: DateTime<Utc>,
     ) -> Result<(u64, u64), EntDbError> {
+        self.visio_enregistrements_arreter_orphelins(etab, service, maintenant).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let a_effacer: Vec<(Uuid, Option<String>)> = sqlx::query_as(
             "SELECT id, cle_objet FROM ent_visio_enregistrement WHERE etablissement_id = $1 AND efface_le IS NULL AND fin IS NOT NULL \

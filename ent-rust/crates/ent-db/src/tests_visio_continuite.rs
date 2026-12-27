@@ -335,7 +335,19 @@ async fn enregistrement_accords_publication_retrait() {
     assert!(accords.iter().any(|a| a.eleve_id == lea && a.accord), "{accords:?}");
     let id2 = b.ent.visio_enregistrement_demarrer_a(b.etab, prof, "prof", session, true, true, &service, t).await.unwrap();
     assert_eq!(service.demandes.lock().unwrap().last().unwrap().identites_captees, vec![prof, u_lea]);
-    b.ent.visio_enregistrement_arreter_a(b.etab, prof, "prof", id2, &service, inst(2031, 10, 8, 9)).await.unwrap();
+    // La salle ferme alors que la captation tourne encore : la purge l'arrête, sans rien effacer.
+    b.ent
+        .visio_fermer_session_a(b.etab, session, ent_visio::CauseFermeture::Horaire, None, inst(2031, 10, 8, 9))
+        .await
+        .unwrap();
+    b.ent.visio_purger_a(b.etab, Some(&service), inst(2031, 10, 8, 9)).await.unwrap();
+    let (fin, cle): (Option<DateTime<Utc>>, Option<String>) =
+        sqlx::query_as("SELECT fin, cle_objet FROM ent_visio_enregistrement WHERE id = $1")
+            .bind(id2)
+            .fetch_one(b.ent.pool_verif())
+            .await
+            .unwrap();
+    assert!(fin.is_some() && cle.is_some());
 
     // Non publié : le public du cours ne voit rien ; publié : oui ; un étranger : jamais.
     assert!(b.ent.visio_enregistrement_voir_a(b.etab, u_tom, id2, t).await.is_err());

@@ -253,6 +253,22 @@ async fn actives(c: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<Ve
     .map_err(db)
 }
 
+/// L'élève est-il dans le périmètre d'une continuité active au `jour` ?
+pub(crate) async fn eleve_en_continuite(
+    c: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    jour: NaiveDate,
+) -> Result<bool, EntDbError> {
+    for a in actives(c, etab, jour).await? {
+        let p = perimetres_de(c, etab, a.id).await?;
+        if eleves_du_perimetre(c, etab, &p, jour).await?.contains(&eleve) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 impl PgEnt {
     async fn continuite_portee_suivi(
         &self,

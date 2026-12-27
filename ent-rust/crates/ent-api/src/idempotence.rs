@@ -188,6 +188,8 @@ fn reponse_sensible(chemin: &str) -> bool {
         "/inclusion/",
         // Réponses de l'assistant : jamais conservées en clair au registre.
         "/ia/",
+        // Socle 33 : jetons d'entrée du serveur média (2 minutes) et liens d'invitation.
+        "/visio/",
         // Carte de retrait vérifiée à l'accueil : noms de l'élève et de l'adulte, verdict.
         "/accueil/cartes-retrait/",
     ]

@@ -400,3 +400,94 @@ async fn distances_sans_motif_reglages_preferences_charte() {
     ent.visio_charte_accuser_a(etab, cast.prof.user_id, 2027, t(8, 0)).await.unwrap();
     assert!(ent.visio_charte_lue(etab, cast.prof.user_id, 2027).await.unwrap());
 }
+
+/// Contre-revue : l'élève ne voit que ses cours à distance, un lien interdit ferme la porte même après l'invitation, et
+/// ni un transfert ni un appel terminé ne contournent les règles de la salle.
+#[tokio::test]
+async fn salles_du_jour_lien_interdit_transfert_et_appel_termine() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let m = ServeurSimule::new();
+    let jour = NaiveDate::from_ymd_opt(2027, 2, 3).unwrap();
+    let e1 = eleves_de_lea(&cast)[0];
+    let s = seance(&ent, &cast).await;
+    let voit = |l: &[SalleDuJour]| l.iter().any(|x| x.contexte_id == s);
+    let prof = &cast.prof;
+
+    // Un cours ordinaire n'est pas un cours à distance pour l'élève ; le professeur peut l'ouvrir.
+    let l = ent.visio_classe_du_jour_a(etab, e1.user_id, e1.role.as_str(), jour, t(7, 0)).await.unwrap();
+    assert!(!voit(&l));
+    let l = ent.visio_classe_du_jour_a(etab, prof.user_id, prof.role.as_str(), jour, t(7, 0)).await.unwrap();
+    assert!(voit(&l));
+    // Dispositif « suit à distance » : le cours apparaît, sans que le professeur soit déjà là.
+    let eleve_id = cast.eleves.iter().find(|e| e.compte.as_ref().is_some_and(|c| c.user_id == e1.user_id)).unwrap().id;
+    let d = Uuid::new_v4();
+    sql(&ent, etab, "INSERT INTO ent_visio_distance (id, etablissement_id, eleve_id, du, au, pose_par, cree_le) VALUES ($1,$2,$3,DATE '2027-02-01',DATE '2027-02-05',$4, now())", &[d, etab, eleve_id, cast.cpe.user_id]).await;
+    let l = ent.visio_classe_du_jour_a(etab, e1.user_id, e1.role.as_str(), jour, t(7, 0)).await.unwrap();
+    assert!(voit(&l));
+    sql(&ent, etab, "UPDATE ent_visio_distance SET leve_le = now(), leve_par = $3 WHERE etablissement_id = $1 AND id = $2", &[etab, d, cast.cpe.user_id]).await;
+    let l = ent.visio_classe_du_jour_a(etab, e1.user_id, e1.role.as_str(), jour, t(7, 0)).await.unwrap();
+    assert!(!voit(&l));
+    // Salle ouverte par le professeur : l'élève la voit.
+    let s_prof = session(&entrer(&ent, etab, prof, Contexte::Seance, s, &m, t(8, 0)).await.unwrap());
+    let l = ent.visio_classe_du_jour_a(etab, e1.user_id, e1.role.as_str(), jour, t(8, 1)).await.unwrap();
+    assert!(voit(&l));
+
+    // Rendez-vous de la CPE avec la mère de Léa.
+    let (dir, mere) = (&cast.cpe, &cast.parent_lea);
+    let rdv = Uuid::new_v4();
+    sql(
+        &ent,
+        etab,
+        "INSERT INTO ent_agenda_rdv (id, etablissement_id, eleve_id, hote_user_id, initiative, demande_par_user_id, modalite, statut, debut, fin) \
+         VALUES ($1,$2,$3,$4,'personnel',$4,'visio','confirme', TIMESTAMPTZ '2027-02-03 08:00:00+00', TIMESTAMPTZ '2027-02-03 08:30:00+00')",
+        &[rdv, etab, cast.eleve_lea_id, dir.user_id],
+    )
+    .await;
+    for (u, r) in [(mere.user_id, "responsable"), (prof.user_id, "collegue")] {
+        sql(
+            &ent,
+            etab,
+            &format!("INSERT INTO ent_agenda_rdv_participant (id, etablissement_id, rdv_id, user_id, role) VALUES ($1,$2,$3,$4,'{r}')"),
+            &[Uuid::new_v4(), etab, rdv, u],
+        )
+        .await;
+    }
+    let s_dir = session(&entrer(&ent, etab, dir, Contexte::Rdv, rdv, &m, t(8, 0)).await.unwrap());
+    assert!(matches!(entrer(&ent, etab, mere, Contexte::Rdv, rdv, &m, t(8, 1)).await.unwrap(), EntreeClasse::EnAttente { .. }));
+    // Elle patiente : l'état le dit au lieu de prétendre qu'elle a été sortie.
+    assert!(matches!(ent.visio_classe_etat(etab, mere.user_id, s_dir).await, Err(EntDbError::Refus(RefusMetier::Conflit, _))));
+    // Le lien est suspendu après l'invitation : la porte se ferme (CVI-17).
+    let lien = "UPDATE ent_eleve_lien SET suspendu_le = $S, suspension_motif = 'Essai visio' WHERE etablissement_id = $1 AND eleve_id = $2 AND personne_id IN \
+                (SELECT id FROM ent_personne WHERE etablissement_id = $1 AND user_id = $3)";
+    let ids = [etab, cast.eleve_lea_id, mere.user_id];
+    sql(&ent, etab, &lien.replace("$S", "now()"), &ids).await;
+    let refuse = entrer(&ent, etab, mere, Contexte::Rdv, rdv, &m, t(8, 2)).await;
+    sql(&ent, etab, &lien.replace("$S", "NULL"), &ids).await;
+    assert!(refuse.is_err());
+    assert!(entrer(&ent, etab, mere, Contexte::Rdv, rdv, &m, t(8, 3)).await.is_ok());
+
+    // Transfert vers une salle où l'on n'est pas attendu : refusé, et la personne reste où elle est.
+    entrer(&ent, etab, e1, Contexte::Seance, s, &m, t(8, 4)).await.unwrap();
+    assert!(ent
+        .visio_transferer_a(etab, prof.user_id, prof.role.as_str(), s_prof, e1.user_id, s_dir, &m, t(8, 5))
+        .await
+        .is_err());
+    assert!(ent.visio_classe_etat(etab, e1.user_id, s_prof).await.is_ok());
+
+    // Appel terminé : répondre ensuite n'ouvre pas une salle vide.
+    let conv = Uuid::new_v4();
+    sql(&ent, etab, "INSERT INTO ent_col_conv (id, etablissement_id, nature, visibilite, nom, cree_par) VALUES ($1,$2,'salon','prive','Essai visio 2',$3)", &[conv, etab, prof.user_id]).await;
+    for u in [prof.user_id, cast.cpe.user_id] {
+        sql(&ent, etab, "INSERT INTO ent_col_membre (etablissement_id, conv_id, user_id) VALUES ($1,$2,$3)", &[etab, conv, u]).await;
+    }
+    let a = session(&ent.visio_appeler_a(etab, prof.user_id, prof.role.as_str(), conv, &m, t(8, 10)).await.unwrap());
+    let appel = ent.visio_appels_entrants_a(etab, cast.cpe.user_id, t(8, 10)).await.unwrap()[0].appel_id;
+    ent.visio_classe_terminer_a(etab, prof.user_id, prof.role.as_str(), a, &m, t(8, 10)).await.unwrap();
+    assert!(ent
+        .visio_appel_repondre_a(etab, cast.cpe.user_id, cast.cpe.role.as_str(), appel, true, &m, t(8, 10))
+        .await
+        .is_err());
+}

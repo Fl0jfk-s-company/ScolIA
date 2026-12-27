@@ -462,8 +462,8 @@ impl PgEnt {
         Ok(())
     }
 
-    /// Transférer un participant vers une autre salle ouverte (VIS-261) : il doit y être **attendu** ; il y est admis et
-    /// quitte celle-ci.
+    /// Transférer un participant vers une autre salle ouverte (VIS-261) : il doit y être **attendu** ; il quitte
+    /// celle-ci et entre là-bas, ou y patiente si l'hôte de l'autre salle doit l'admettre.
     #[allow(clippy::too_many_arguments)]
     pub async fn visio_transferer_a(
         &self,
@@ -493,22 +493,17 @@ impl PgEnt {
             .await?;
         self.visio_classe_installer(etab, &cible, personne, &acces, cible.debut_prevu, serveur, maintenant)
             .await?;
+        // L'entrée suit les règles de la salle d'arrivée : si elle a une salle d'attente, seul son hôte admet (R-VI8).
+        // Quand les deux salles ont le même hôte, le transfert vaut admission.
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let presents: Vec<Participation> = participations(&mut tx, etab, cible.id).await?;
-        if presents.iter().any(|p| p.qui == personne && !p.admis) {
-            sqlx::query(
-                "UPDATE ent_visio_participation SET admis_par = $4 WHERE etablissement_id = $1 AND session_id = $2 AND personne_id = $3 AND sortie_le IS NULL",
-            )
-            .bind(etab)
-            .bind(cible.id)
-            .bind(personne)
-            .bind(actor)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
-        }
-        journaliser(&mut tx, etab, Some(cible.salle_id), Some(cible.id), Some(actor), "admission", maintenant).await?;
         tx.commit().await.map_err(db)?;
+        let en_attente = presents.iter().any(|p| p.qui == personne && !p.admis);
+        let anime_la_cible =
+            presents.iter().any(|p| p.qui == actor && p.admis && matches!(p.role(), RoleSalle::Hote | RoleSalle::Cohote));
+        if en_attente && anime_la_cible {
+            self.visio_classe_decider_a(etab, actor, role, cible.id, personne, true, maintenant).await?;
+        }
         self.visio_sortir_a(etab, s.id, personne, maintenant).await?;
         let _ = serveur.retirer(&s.nom_media(), personne);
         self.visio_classe_apres_depart(etab, s.id, serveur, maintenant).await
