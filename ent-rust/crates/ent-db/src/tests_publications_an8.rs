@@ -95,7 +95,8 @@ async fn association_publie_se_suspend_et_ne_passe_pas_par_les_routes_du_personn
         classe_id: None,
         organisation: orga.clone(),
     };
-    ent.pub_mandat_creer_for_actor(etab, dir, "direction", mandat).await.unwrap();
+    ent.pub_mandat_creer_for_actor(etab, dir, "direction", mandat.clone()).await.unwrap();
+    assert!(ent.pub_mandat_creer_for_actor(etab, dir, "direction", mandat).await.is_err(), "mandat en double");
     let mandats = ent.pub_mandats_miens_for_actor(etab, parent).await.unwrap();
     let mandat_id = mandats.iter().find(|m| m.organisation == orga).unwrap().id;
     let id = ent
@@ -106,6 +107,9 @@ async fn association_publie_se_suspend_et_ne_passe_pas_par_les_routes_du_personn
         )
         .await
         .unwrap();
+    // Redemander l'aperçu du même texte ne crée pas un second brouillon.
+    let encore = RedactionRepresentantBody { mandat_id, titre: "Bourse aux livres".into(), corps: "Samedi.".into() };
+    assert_eq!(ent.pub_rep_creer_for_actor(etab, parent, encore).await.unwrap(), id);
     // Ni soumission ni modification par le circuit du personnel, même pour un auteur qui serait aussi agent.
     let r = ent.pub_soumettre_for_actor(etab, parent, "direction", id).await;
     assert!(r.is_err());

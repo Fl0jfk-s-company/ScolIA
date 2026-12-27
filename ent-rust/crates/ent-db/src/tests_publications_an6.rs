@@ -1,6 +1,5 @@
 //! Socle 17, lots AN2b et AN6 contre la base locale (feature `labo`).
 
-use super::*;
 use crate::publications::ConfirmationPublication;
 use crate::publications_an2b::{texte_avis_retrait, ModifierEtRenvoyer};
 use crate::publications_an6::AssemblerLettre;

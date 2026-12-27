@@ -20,7 +20,8 @@ La page publique `/web/evenement/{nom}` n'identifie plus personne par son nom ni
 
 ## Non vérifié
 - Applications Android et iOS non compilées ici (la CI le fera).
-- Images, traductions, papier, écran allumé et publications de représentants non joués au navigateur.
+- Rejoués au navigateur le 27/12 : images (ajout, lecture par la famille, signalement), traduction relue puis lue par la famille, publication d'un représentant, lien d'invitation. Corrigés à la suite : mandat en double refusé, aperçu répété sans nouveau brouillon (le plafond hebdomadaire ne compte que les publications parties), adresse connue d'un invité extérieur proposée.
+- Papier et écran allumé non joués au navigateur.
 
 ## Restes connus
 - Invitations : pas de lien public nominatif, d'entrée « À faire », de rappel J-2 ni de cérémonies. Accès par les liens des pages Publications, Invitations et Informations (pas d'entrée de menu).

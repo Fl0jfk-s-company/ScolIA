@@ -217,6 +217,20 @@ impl PgEnt {
                 .await?;
             ok.ok_or_else(introuvable)?;
         }
+        let (existe,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_pub_mandat WHERE etablissement_id = $1 AND user_id = $2 AND type = $3
+                AND classe_id IS NOT DISTINCT FROM $4 AND organisation = $5 AND retire_le IS NULL)",
+        )
+        .bind(etab)
+        .bind(cible)
+        .bind(&b.type_mandat)
+        .bind(classe)
+        .bind(&organisation)
+        .fetch_one(&mut *tx)
+        .await?;
+        if existe {
+            return Err(EntDbError::ConflitDossier("ce mandat existe déjà"));
+        }
         sqlx::query(
             "INSERT INTO ent_pub_mandat (id, etablissement_id, user_id, type, classe_id, organisation, accorde_par)
              VALUES ($1,$2,$3,$4,$5,$6,$7)",
@@ -290,6 +304,25 @@ impl PgEnt {
         .map_err(refus)?;
         plan.nature = NaturePublication::Representants;
         plan.trame_code = NaturePublication::Representants.trame_par_defaut();
+        // Redemander l'aperçu du même texte reprend le brouillon au lieu d'en créer un autre.
+        let deja: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT p.id FROM ent_pub_signature_mandat s
+               JOIN ent_pub_publication p ON p.etablissement_id = s.etablissement_id AND p.id = s.publication_id
+               JOIN ent_pub_version v ON v.etablissement_id = p.etablissement_id AND v.publication_id = p.id
+                                     AND v.numero = p.version_courante
+              WHERE s.etablissement_id = $1 AND s.mandat_id = $2 AND p.auteur_user_id = $3 AND p.statut = 'brouillon'
+                AND v.titre = $4 AND v.corps = $5 LIMIT 1",
+        )
+        .bind(etab)
+        .bind(b.mandat_id)
+        .bind(user)
+        .bind(&plan.titre)
+        .bind(&plan.corps)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some((id,)) = deja {
+            return Ok(id);
+        }
         let annee: Option<(Uuid,)> = sqlx::query_as(
             "SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1
               ORDER BY (date_debut <= ent_aujourdhui_etab($1) AND date_fin >= ent_aujourdhui_etab($1)) DESC,
@@ -373,6 +406,19 @@ impl PgEnt {
         }
         let empreinte = empreinte_diffusion(&b.empreinte, &criteres, &a.destinataires);
         if let Some(c) = conf {
+            // Le plafond porte sur ce qui est parti, pas sur les brouillons.
+            let (parties,): (i64,) = sqlx::query_as(
+                "SELECT count(*) FROM ent_pub_signature_mandat s
+               JOIN ent_pub_publication p ON p.etablissement_id = s.etablissement_id AND p.id = s.publication_id
+              WHERE s.etablissement_id = $1 AND s.mandat_id = $2 AND p.publiee_le > now() - interval '7 days'",
+            )
+            .bind(etab)
+            .bind(mandat)
+            .fetch_one(&mut *tx)
+            .await?;
+            if parties >= PLAFOND_HEBDOMADAIRE {
+                return Err(EntDbError::ConflitDossier("dix publications au plus par semaine et par mandat"));
+            }
             if c.empreinte != empreinte || c.nb_destinataires != nb {
                 return Err(EntDbError::ConflitDossier(
                     "les destinataires ont changé depuis l'aperçu : refaire l'aperçu",
