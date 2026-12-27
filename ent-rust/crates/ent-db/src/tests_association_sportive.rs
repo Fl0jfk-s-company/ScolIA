@@ -338,3 +338,66 @@ async fn inaptitude_totale_ecarte_le_participant_pas_l_officiel() {
         .unwrap();
     assert_eq!(res.convoques, 1);
 }
+
+#[tokio::test]
+async fn deux_titulaires_exiges_puis_regle_assouplie() {
+    let Some(ent) = connecter().await else { return };
+    let etab = Uuid::new_v4();
+    let direction = compte(&ent, etab, "direction").await;
+    let regler = |deux: bool| {
+        let ent = &ent;
+        async move {
+            ent.as_fixer_reglage_for_actor(
+                etab,
+                direction,
+                "direction",
+                &ReglageAsBody {
+                    deux_titulaires: deux,
+                },
+            )
+            .await
+            .unwrap();
+        }
+    };
+    let adherer = |qui: Uuid, eleve_id: Uuid| {
+        let ent = &ent;
+        async move {
+            ent.as_mon_adhesion_for_actor(etab, qui, &MonAdhesionAsBody { eleve_id })
+                .await
+        }
+    };
+    let (e1, e2) = (eleve(&ent, etab).await, eleve(&ent, etab).await);
+    let p1 = crate::tests_periscolaire_suites::parent_de(&ent, etab, e1).await;
+    let p2 = crate::tests_periscolaire_suites::parent_de(&ent, etab, e1).await;
+    let p3 = crate::tests_periscolaire_suites::parent_de(&ent, etab, e2).await;
+    let _p4 = crate::tests_periscolaire_suites::parent_de(&ent, etab, e2).await;
+    // La famille ne change pas la règle.
+    assert!(ent
+        .as_fixer_reglage_for_actor(
+            etab,
+            p1,
+            "parent",
+            &ReglageAsBody {
+                deux_titulaires: true
+            }
+        )
+        .await
+        .is_err());
+    regler(true).await;
+
+    // Le premier accord attend le second ; le redonner ne vaut pas deux accords.
+    assert_eq!(adherer(p1, e1).await.unwrap().etat, "attente_autorisation");
+    assert!(adherer(p1, e1).await.is_err());
+    let mes = ent.as_mes_for_actor(etab, p1).await.unwrap();
+    assert!(mes.eleves[0].deja_autorise);
+    let mes = ent.as_mes_for_actor(etab, p2).await.unwrap();
+    assert!(!mes.eleves[0].deja_autorise);
+    assert_eq!(adherer(p2, e1).await.unwrap().etat, "valide");
+
+    // Règle assouplie pendant l'attente : le titulaire peut confirmer son accord, il n'est pas bloqué.
+    assert_eq!(adherer(p3, e2).await.unwrap().etat, "attente_autorisation");
+    regler(false).await;
+    let mes = ent.as_mes_for_actor(etab, p3).await.unwrap();
+    assert!(!mes.eleves[0].deja_autorise);
+    assert_eq!(adherer(p3, e2).await.unwrap().etat, "valide");
+}

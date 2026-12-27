@@ -156,3 +156,9 @@ Choix à valider : les règles ne remettent pas en cause les inscriptions déjà
 - **Droits** : aucune action nouvelle. `periscolaire.gerer` gère tout ; `periscolaire.lire` lit ; le professeur désigné encadrant d'une équipe compose, convoque et saisit pour elle. Pour qu'un coordonnateur EPS crée les équipes, lui donner `periscolaire.gerer` par un rôle paramétrable (D-017).
 - **Écrans** : web `/web/association-sportive` (personnel) et `/web/mon-as` (famille, élève) ; mobile : convocations et réponse.
 - **À valider** : un seul titulaire suffit ; pas d'export UNSS (licences) ni de certificat médical, volontairement.
+
+### Autorisation de l'association sportive (réglage, 27 décembre 2026)
+
+- **Décidé par le coordinateur** : réglage d'établissement, un seul titulaire de l'autorité parentale par défaut, ou les deux (migration 7306). Un titulaire dont l'autorité parentale ou le droit de communication est suspendu n'est ni attendu ni accepté. L'élève majeur décide seul.
+- Une autorisation papier saisie par le secrétariat vaut accord complet : il ne l'enregistre qu'une fois les signatures exigées reçues.
+- **Question ouverte pour le juriste** : un seul titulaire suffit-il pour l'adhésion à l'association sportive (acte usuel) ?

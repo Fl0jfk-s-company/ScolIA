@@ -51,7 +51,8 @@ fn BlocEleve(e: MonEleveAsDto, ecriture: Ecriture) -> impl IntoView {
     let adherer = etat.as_deref() != Some("valide");
     let attente = etat.as_deref() == Some("attente_autorisation");
     // L'élève mineur dépose sa demande ; il ne la redépose pas tant qu'elle attend.
-    let proposer = adherer && (peut || !attente);
+    let deja = e.deja_autorise && attente;
+    let proposer = adherer && !deja && (peut || !attente);
     let texte = if peut {
         "Autoriser et adhérer"
     } else {
@@ -67,6 +68,7 @@ fn BlocEleve(e: MonEleveAsDto, ecriture: Ecriture) -> impl IntoView {
         <section class="per-section">
             <h2 class="vs-section-titre">{nom}</h2>
             <p><Badge libelle=libelle.to_string() ton=ton/></p>
+            {deja.then(|| view! { <p>"Votre autorisation est enregistrée ; celle de l'autre titulaire est attendue."</p> })}
             {proposer.then(|| view! {
                 <Bouton
                     variante=Variante::Primaire
@@ -77,6 +79,8 @@ fn BlocEleve(e: MonEleveAsDto, ecriture: Ecriture) -> impl IntoView {
                             let a = session::client().as_mon_adhesion(eleve).await?;
                             Ok(if a.etat == "valide" {
                                 "Adhésion enregistrée.".to_string()
+                            } else if peut {
+                                "Votre autorisation est enregistrée ; celle de l'autre titulaire est attendue.".to_string()
                             } else {
                                 "Demande envoyée : un responsable légal doit l'autoriser.".to_string()
                             })

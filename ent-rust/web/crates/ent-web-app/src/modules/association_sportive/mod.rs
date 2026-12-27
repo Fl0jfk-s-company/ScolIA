@@ -8,7 +8,7 @@ use ent_types::association_sportive::{
     AccesAsDto, AdhesionAsDto, ConvocationAsDto, EquipeAsDto, RencontreAsDto,
 };
 use ent_web_ui::{
-    AccesRefuse, Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Selection,
+    AccesRefuse, Badge, Bouton, Case, ChampTexte, Confirmation, EnTetePage, EtatVide, Selection,
     Squelette, Taille, TonEtat, Variante,
 };
 use leptos::prelude::*;
@@ -91,6 +91,12 @@ fn Cotisation(gestion: bool, version: RwSignal<u32>, ecriture: Ecriture) -> impl
         async { session::client().as_saison().await }
     });
     let montant = RwSignal::new(String::new());
+    let deux = RwSignal::new(false);
+    Effect::new(move |_| {
+        if let Some(Ok(s)) = saison.get() {
+            deux.set(s.deux_titulaires);
+        }
+    });
     view! {
         <section class="per-section" aria-labelledby="as-cotisation">
             <h2 id="as-cotisation" class="vs-section-titre">"Cotisation"</h2>
@@ -115,6 +121,21 @@ fn Cotisation(gestion: bool, version: RwSignal<u32>, ecriture: Ecriture) -> impl
                     })
                 >
                     "Enregistrer la cotisation"
+                </Bouton>
+                <Case id="as-deux-titulaires" libelle="Exiger l'accord des deux titulaires de l'autorité parentale" coche=deux/>
+                <p class="texte-attenue">"Sinon un seul suffit. Un titulaire dont les droits sont suspendus n'est ni attendu ni accepté. Pour une autorisation papier, ne l'enregistrez qu'une fois les signatures exigées reçues."</p>
+                <Bouton
+                    variante=Variante::Secondaire
+                    en_cours=ecriture.en_cours
+                    on_click=Callback::new(move |_| {
+                        let d = deux.get_untracked();
+                        ecriture.lancer(async move {
+                            session::client().as_fixer_reglage(d).await?;
+                            Ok("Règle d'autorisation enregistrée.".to_string())
+                        })
+                    })
+                >
+                    "Enregistrer la règle d'autorisation"
                 </Bouton>
             })}
         </section>

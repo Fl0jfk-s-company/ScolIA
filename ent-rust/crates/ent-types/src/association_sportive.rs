@@ -22,6 +22,14 @@ pub struct SaisonAsDto {
     pub saison: i16,
     /// Cotisation demandée ; donnée seulement, l'encaissement reste au module finances.
     pub cotisation_centimes: Option<i32>,
+    /// Réglage : l'adhésion d'un mineur exige l'accord des deux titulaires (défaut : un seul).
+    #[serde(default)]
+    pub deux_titulaires: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct ReglageAsBody {
+    pub deux_titulaires: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -253,6 +261,9 @@ pub struct MonEleveAsDto {
     pub adhesion: Option<AdhesionAsDto>,
     /// Ce compte peut donner l'autorisation (titulaire de l'autorité parentale, ou élève majeur).
     pub peut_autoriser: bool,
+    /// Ce compte a déjà donné son accord ; celui de l'autre titulaire est attendu.
+    #[serde(default)]
+    pub deja_autorise: bool,
     pub convocations: Vec<MaConvocationAsDto>,
 }
 
