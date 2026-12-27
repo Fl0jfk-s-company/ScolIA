@@ -30,6 +30,8 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
 use crate::noyau::session as session_web;
+
+use super::gestes::VoisinsSession;
 use crate::noyau::temps::aujourdhui;
 
 #[component]
@@ -199,6 +201,7 @@ fn Detail(d: SessionDetailDto, version: RwSignal<u32>) -> impl IntoView {
                 }.into_any()
             }}
         </section>
+        {move || moteur.get().a("examens.session_gerer").then(|| view! { <VoisinsSession session=id/> })}
         {move || {
             let m = moteur.get();
             (m.a("examens.session_gerer") && active).then(|| view! {

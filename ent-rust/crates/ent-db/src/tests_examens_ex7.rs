@@ -99,4 +99,23 @@ async fn ex7_sujets_acces_gel_compromission_impression() {
     ent.examens_sujet_valider_for_actor(etab, adm, "administratif", sec).await.unwrap();
     assert!(ent.examens_sujet_compromettre_for_actor(etab, adm, "administratif", s2).await.unwrap().secours_disponible);
     assert!(conflit(ent.examens_sujet_valider_for_actor(etab, adm, "administratif", s2).await), "un sujet compromis ne se valide plus");
+
+    // EXA-179 : le corrigé ne se publie qu'après la fin de l'épreuve, par la gestion ou un auteur.
+    let corrige = ent.examens_sujet_deposer_for_actor(etab, adm, "administratif", ep, sujet("corrige")).await.unwrap();
+    assert!(conflit(ent.examens_sujet_publier_for_actor(etab, adm, "administratif", corrige, true).await), "non validé");
+    ent.examens_sujet_valider_for_actor(etab, adm, "administratif", corrige).await.unwrap();
+    assert!(interdit(ent.examens_sujet_publier_for_actor(etab, par, "parent", corrige, true).await));
+    for (decalage, attendu_publie) in [("1 day", false), ("-2 days", true)] {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await.unwrap();
+        sqlx::query("UPDATE ent_exa_epreuve SET debut = now() + $2::interval WHERE id = $1").bind(ep).bind(decalage).execute(&mut *tx).await.unwrap();
+        sqlx::query("UPDATE ent_exa_salle SET fin_prevue = now() + $2::interval WHERE epreuve_id = $1").bind(ep).bind(decalage).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        let r = ent.examens_sujet_publier_for_actor(etab, adm, "administratif", corrige, true).await;
+        assert_eq!(r.is_ok(), attendu_publie, "{decalage}");
+    }
+    let l = ent.examens_sujets_for_actor(etab, adm, "administratif", ep).await.unwrap();
+    assert!(l.iter().any(|x| x.id == corrige && x.publie_le.is_some()));
+    ent.examens_sujet_publier_for_actor(etab, adm, "administratif", corrige, false).await.unwrap();
+    assert!(ent.examens_sujets_for_actor(etab, adm, "administratif", ep).await.unwrap().iter().all(|x| x.publie_le.is_none()));
 }

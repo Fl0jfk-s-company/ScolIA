@@ -221,12 +221,17 @@ pub fn App() -> impl IntoView {
                         // Socle 38, EX-W1 : examens (tableau, session, calendrier national, règles et référentiels).
                         <Route path=path!("examens") view=modules::examens::PageExamens/>
                         <Route path=path!("examens/calendrier") view=modules::examens::PageCalendrierExamens/>
+                        <Route path=path!("examens/amenagements") view=modules::examens::PageAmenagementsExamens/>
                         <Route path=path!("examens/reglages") view=modules::examens::PageReglagesExamens/>
                         <Route path=path!("examens/sessions/:id") view=modules::examens::PageSessionExamen/>
                         <Route path=path!("examens/epreuves/:id") view=modules::examens::PageEpreuveExamen/>
                         <Route path=path!("examens/epreuves/:id/suivi") view=modules::examens_speciales::PageSuiviEpreuve/>
                         <Route path=path!("examens/mes-convocations") view=modules::examens::PageMesConvocationsExamens/>
                         <Route path=path!("examens/mes-surveillances") view=modules::examens::PageMesSurveillances/>
+                        <Route path=path!("examens/donnees") view=modules::examens::PageDonneesExamens/>
+                        <Route path=path!("examens/mes-copies") view=modules::examens::PageMesCopies/>
+                        <Route path=path!("examens/inscriptions") view=modules::examens::PageInscriptionsExamens/>
+                        <Route path=path!("examens/mes-inscriptions") view=modules::examens::PageMesInscriptions/>
                         <Route path=path!("inclusion") view=modules::inclusion::PageInclusion/>
                         <Route path=path!("inclusion/dossiers") view=modules::inclusion::PageDossiersInclusion/>
                         <Route path=path!("inclusion/a-signer") view=modules::inclusion::PageASigner/>

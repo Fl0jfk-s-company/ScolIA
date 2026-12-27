@@ -7,7 +7,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ent_db::examens_ex7::{AccesVue, Compromission, LigneLot, NouveauSujet, OuvertureSujet, SujetVue};
+use ent_db::examens_ex7::{AccesVue, Compromission, LigneLot, NouveauSujet, OuvertureSujet, SujetPublie, SujetVue};
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -29,6 +29,8 @@ pub fn routes() -> Router<AppState> {
         .route("/examens/sujets/{id}/compromis", post(compromettre))
         .route("/examens/sujets/{id}/ouverture", post(ouvrir))
         .route("/examens/sujets/{id}/impression", post(imprimer))
+        .route("/examens/sujets/{id}/publication", post(publier).delete(depublier))
+        .route("/examens/mes-sujets-publies", get(mes_sujets_publies))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -98,6 +100,18 @@ async fn valider(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>
 
 async fn compromettre(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Compromission>> {
     json(st.ent.examens_sujet_compromettre_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn publier(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.examens_sujet_publier_for_actor(s.etablissement_id, s.user_id, &s.role, id, true).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn depublier(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.examens_sujet_publier_for_actor(s.etablissement_id, s.user_id, &s.role, id, false).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn mes_sujets_publies(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<SujetPublie>>> {
+    json(st.ent.examens_mes_sujets_publies_for_actor(s.etablissement_id, s.user_id, &s.role).await)
 }
 
 async fn ouvrir(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Query(q): Query<Ouverture>) -> Res<Json<OuvertureSujet>> {
