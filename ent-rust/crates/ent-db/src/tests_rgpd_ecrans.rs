@@ -2,6 +2,7 @@
 //! Base exigée sous `CI` ou `ENT_EXIGER_BASE` (RG-D03).
 
 use super::*;
+use uuid::Uuid;
 use crate::conservation::CATALOGUE;
 use crate::registre_rgpd::{SaisieFiche, TRAITEMENTS_BASE};
 
