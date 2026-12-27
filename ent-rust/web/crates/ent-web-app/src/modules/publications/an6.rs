@@ -203,7 +203,7 @@ pub fn Lettre(
                 id="pub-lettre-public"
                 libelle="Qui la reçoit"
                 valeur=public_vise
-                options=publics_ouverts().into_iter().filter(|(v, _)| v != "personnels").collect::<Vec<_>>()
+                options={publics_ouverts().into_iter().filter(|(v, _)| v != "personnels").collect::<Vec<_>>()}
             />
             {move || match classes.get() {
                 Some(Ok(l)) => {
