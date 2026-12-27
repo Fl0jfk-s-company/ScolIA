@@ -92,6 +92,12 @@ impl ApiClient {
         self.appel(Methode::Post, &chemin, Some(corps)).await
     }
 
+    /// Joindre un document à un travail, à sa remise ou à un message (copie figée).
+    pub async fn espaces_joindre(&self, element: Uuid, vers: &str, cible: Uuid) -> Result<(), ApiError> {
+        let chemin = format!("/espaces/elements/{element}/joindre");
+        self.appel(Methode::Post, &chemin, Some(json!({ "vers": vers, "cible_id": cible }))).await
+    }
+
     pub async fn espaces_commentaire_retirer(&self, id: Uuid) -> Result<(), ApiError> {
         let chemin = format!("/espaces/commentaires/{id}/retirer");
         self.appel(Methode::Post, &chemin, None).await

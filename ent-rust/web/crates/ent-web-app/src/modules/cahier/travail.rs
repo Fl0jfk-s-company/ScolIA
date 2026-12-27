@@ -21,6 +21,7 @@ use super::bandeau_charge::BandeauCharge;
 use super::cours::ADRESSE_COURS;
 use super::modele::Erreurs;
 use super::modele_c2::{message_avertissement, valider_travail_c2, SaisieTravailC2};
+use crate::modules::documents::{joindre_choisis, ChoisirDocuments};
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -134,6 +135,7 @@ fn FormulaireDonner(
         RwSignal::new(None::<String>),
     );
     let resultat = RwSignal::new(None::<TravauxCreesDto>);
+    let documents = RwSignal::new(Vec::<(Uuid, String)>::new());
     // Le bandeau de charge (C4) signale ici qu'il affichait une alerte : enregistrer = passer outre, la dérogation est comptée.
     let alerte_active = RwSignal::new(false);
     let bandeau_cours = choisis.clone();
@@ -208,8 +210,20 @@ fn FormulaireDonner(
                                 let _ = session::client().cdt_alerte_ignorer(t.id).await;
                             }
                         }
+                        // Les documents choisis sont copiés sur chaque travail créé ; un refus n'annule pas le travail.
+                        let a_joindre = documents.get_untracked();
+                        let mut refus = None;
+                        for t in &r.travaux {
+                            if let Err(m) = joindre_choisis(a_joindre.clone(), "travail", t.id).await {
+                                refus.get_or_insert(m);
+                            }
+                        }
+                        documents.set(Vec::new());
                         let n = r.travaux.len();
                         resultat.set(Some(r));
+                        if let Some(m) = refus {
+                            return Ok(format!("Travail créé, mais {m}"));
+                        }
                         Ok(if n > 1 {
                             format!("{n} travaux créés, reliés.")
                         } else {
@@ -280,6 +294,7 @@ fn FormulaireDonner(
             <ChampTexte id="cdt-d-titre" libelle="Titre" valeur=titre erreur=e_titre requis=true/>
             <ZoneTexte id="cdt-d-consigne" libelle="Consigne" valeur=consigne erreur=e_consigne requis=true
                 aide="Texte simple : titres, listes, liens https. Aucun nom d'élève."/>
+            <ChoisirDocuments id="cdt-d-doc" choisis=documents/>
             <ChampTexte id="cdt-d-duree" libelle="Durée estimée (minutes)" valeur=duree genre="number" erreur=e_duree/>
             <p class="texte-attenue" role="note">{move || proposition().unwrap_or_default()}</p>
             <GroupeChoix nom="cdt-d-echeance" legende="Échéance" valeur=echeance options=options_echeance/>

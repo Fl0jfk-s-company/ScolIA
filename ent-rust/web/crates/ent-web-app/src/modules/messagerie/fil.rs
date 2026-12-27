@@ -30,6 +30,7 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
 use crate::noyau::non_lus::use_non_lus;
+use crate::modules::documents::{joindre_choisis, ChoisirDocuments};
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 
@@ -371,6 +372,7 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
     let fichier: RwSignal<Option<FichierChoisi>> = RwSignal::new(None);
     let en_envoi = RwSignal::new(false);
     let champ_fichier = NodeRef::<leptos::html::Input>::new();
+    let documents = RwSignal::new(Vec::<(Uuid, String)>::new());
 
     let choisir_fichier = move |_| {
         erreur_fichier.set(None);
@@ -417,6 +419,7 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
             erreur_envoi.set(None);
             en_envoi.set(true);
             let piece = fichier.get_untracked();
+            let a_joindre = documents.get_untracked();
             spawn_local(async move {
                 let client = session::client();
                 let message = match client.repondre_fil(fid, &texte).await {
@@ -439,6 +442,11 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
                         Err(e) => IssuePiece::Echec(traiter_echec(&e)),
                     },
                 };
+                // Les documents choisis suivent le message ; un refus est signalé sans le retirer.
+                if let Err(m) = joindre_choisis(a_joindre, "message", message.id).await {
+                    notifications.info(m);
+                }
+                documents.set(Vec::new());
                 corps.set(String::new());
                 fichier.set(None);
                 if let Some(champ) = champ_fichier.get_untracked() {
@@ -589,6 +597,7 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
                             })
                     }}
                 </div>
+                {move || droits.get().messagerie_personnel.then(|| view! { <ChoisirDocuments id="msg-doc" choisis=documents/> })}
                 {move || {
                     erreur_envoi
                         .get()

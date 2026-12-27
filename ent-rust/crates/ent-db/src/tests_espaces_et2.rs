@@ -1120,3 +1120,36 @@ async fn et6_commentaires_moderation_signalement_et_recherche_respectent_les_dro
     m.ent.espaces_element_masquer(etab, prof, pr, element, None, t).await.unwrap();
     m.ent.espaces_lien_telechargement(etab, prof, pr, element, None, t).await.unwrap();
 }
+
+#[tokio::test]
+async fn et8_joindre_un_document_copie_la_version_et_respecte_les_deux_droits() {
+    let Some((m, espace, comptes)) = cours_ouvert_avec_eleves().await else { return };
+    let (etab, t) = (m.etab, m.maintenant);
+    let (pr, prof) = (m.prof.role.as_str(), m.prof.user_id);
+    let p = pdf_unique(900);
+    let depot = DemandeDepot { dossier_id: None, nom: "enonce.pdf".into(), taille: p.len() as i64, mime: None, commentaire: None, si_existe: None };
+    deposer_et_analyser(&m.ent, etab, prof, pr, espace, depot, &p, t).await;
+    let element: Uuid = sqlx::query_scalar("SELECT id FROM ent_espace_element WHERE espace_id = $1 AND nom = 'enonce.pdf'")
+        .bind(espace).fetch_one(m.ent.pool_verif()).await.unwrap();
+    fiches_eleves(&m).await;
+    let h = &comptes[0];
+    let h_eleve: Uuid = sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2")
+        .bind(etab).bind(h.user_id).fetch_one(m.ent.pool_verif()).await.unwrap();
+    let cmd = domain_eleve::OuvrirFil {
+        etablissement_id: etab,
+        eleve_id: h_eleve,
+        sujet: "Pour jeudi".into(),
+        premier_message: "Voici l'énoncé.".into(),
+        actor_user_id: prof,
+    };
+    let (_, message) = m.ent.ouvrir_fil_for_actor(pr, cmd).await.unwrap();
+    // Le professeur joint le document de son cours à son message : la pièce porte le nom du document.
+    let piece = m.ent.espaces_joindre_au_message(etab, prof, pr, element, message.id, t).await.unwrap();
+    assert_eq!(piece.nom, "enonce.pdf");
+    // Un collègue qui n'est pas membre de l'espace ne peut pas s'en servir, même pour ses propres messages.
+    assert!(introuvable(m.ent.espaces_joindre_au_message(etab, m.autre.user_id, m.autre.role.as_str(), element, message.id, t).await));
+    // L'élève ne joint pas à un travail qui n'existe pas, et son droit de lire ne suffit pas pour le cahier du professeur.
+    let a = crate::Acteur { etablissement_id: etab, user_id: h.user_id, role: h.role.as_str() };
+    assert!(m.ent.espaces_joindre_a_la_remise(&a, element, Uuid::new_v4(), t).await.is_err());
+    assert!(m.ent.espaces_joindre_au_cahier(&a, element, crate::cahier::ParentPiece::Seance(Uuid::new_v4()), t).await.is_err());
+}

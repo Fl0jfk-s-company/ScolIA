@@ -22,6 +22,7 @@ const FICHIERS_SQL_ESPACES: &[(&str, &str)] = &[
     ("espaces_quota.rs", "compteurs de quota et réservations (ET0)"),
     ("espaces_taches.rs", "analyse, expiration, purge, élagage, réconciliation"),
     ("espaces_cours.rs", "espaces de cours : proposition, ouverture, membres, reconduction (ET2)"),
+    ("espaces_branchements.rs", "branchements : pièces figées vers le cahier, la remise et la messagerie (ET8)"),
     ("espaces_casier.rs", "casier : appartenance à un espace et version remise (ET7)"),
     ("espaces_echanges.rs", "commentaires, signalements, masquage (ET6)"),
     ("espaces_admin.rs", "volumes, quotas, gel, effacements programmés (ET9, ET11)"),
@@ -46,6 +47,9 @@ const SANS_ESPACES_MOI: &[(&str, &str)] = &[
     ("espaces_recevoir_envoi_local", "récepteur de l'envoi local : la session et le jeton signé sont vérifiés par la route ; la réservation du demandeur l'est ici"),
     ("espaces_lien_telechargement", "délègue à `lien_fichier`, qui appelle `espaces_debut` puis `acces_element` avant d'émettre le lien"),
     ("espaces_lien_apercu", "délègue à `lien_fichier`, qui appelle `espaces_debut` puis `acces_element` avant d'émettre le lien"),
+    ("espaces_joindre_au_cahier", "délègue à `espaces_fichier_a_joindre`, qui appelle `espaces_debut` puis `acces_element`"),
+    ("espaces_joindre_a_la_remise", "délègue à `espaces_fichier_a_joindre`, qui appelle `espaces_debut` puis `acces_element`"),
+    ("espaces_joindre_au_message", "délègue à `espaces_fichier_a_joindre`, qui appelle `espaces_debut` puis `acces_element`"),
     ("espaces_quota", "délègue à `espaces_lister` (qui appelle `espaces_debut`) avant de lire quoi que ce soit"),
 ];
 
@@ -120,7 +124,7 @@ fn fonctions(src: &str) -> Vec<(String, String)> {
 }
 
 const FICHIERS_DOMAINE: &[&str] =
-    &["espaces_service.rs", "espaces_contenu.rs", "espaces_partages.rs", "espaces_quota.rs", "espaces_taches.rs", "espaces_cours.rs", "espaces_casier.rs", "espaces_echanges.rs", "espaces_admin.rs", "espaces_portfolio.rs"];
+    &["espaces_service.rs", "espaces_contenu.rs", "espaces_partages.rs", "espaces_quota.rs", "espaces_taches.rs", "espaces_cours.rs", "espaces_casier.rs", "espaces_echanges.rs", "espaces_admin.rs", "espaces_portfolio.rs", "espaces_branchements.rs"];
 
 /// 1. Le SQL des tables `ent_espace*` ne vit que dans les fichiers du domaine.
 #[test]

@@ -1410,6 +1410,48 @@ impl PgEnt {
     }
 
     #[allow(clippy::too_many_arguments)]
+    /// La version courante d'un document que je peux lire, avec ses octets : pour en faire une copie figée dans un autre
+    /// module (ET8). Mêmes contrôles que le téléchargement, et la trace dans les espaces avec élèves.
+    pub(crate) async fn espaces_fichier_a_joindre(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        element_id: Uuid,
+        taille_max: i64,
+        maintenant: DateTime<Utc>,
+    ) -> Result<crate::cahier::FichierDepot, EntDbError> {
+        let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
+        let jour = jour_a(&mut tx, etab, maintenant).await?;
+        let (el, esp, _) = acces_element(&mut tx, etab, element_id, moi, jour, false, false).await?;
+        if contenu_illicite(&mut tx, etab, element_id).await? {
+            return Err(introuvable());
+        }
+        let v = sqlx::query(
+            "SELECT o.cle_objet, v.type_reel, o.taille FROM ent_espace_version v
+               JOIN ent_objet o ON o.etablissement_id = v.etablissement_id AND o.id = v.objet_id
+              WHERE v.etablissement_id = $1 AND v.element_id = $2 AND v.id = $3 AND v.etat = 'disponible'
+                AND v.elaguee_le IS NULL AND o.supprime_le IS NULL",
+        )
+        .bind(etab)
+        .bind(element_id)
+        .bind(el.version_courante)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(|| conflit("Ce fichier n'est pas encore disponible."))?;
+        let (cle, mime, taille): (String, Option<String>, i64) = (v.get(0), v.get(1), v.get(2));
+        if taille > taille_max {
+            return Err(conflit("Ce fichier est trop lourd pour être joint : partagez-le à la place."));
+        }
+        if espace_avec_eleves(&esp.type_espace) {
+            journaliser(&mut tx, etab, Some(esp.id), Some(el.id), Some(moi.personne), "element.telecharge", None, maintenant).await?;
+        }
+        tx.commit().await.map_err(db)?;
+        let contenu = self.objet_get(&cle).await?;
+        Ok(crate::cahier::FichierDepot { nom: el.nom, mime_type: mime.unwrap_or_else(|| "application/octet-stream".into()), contenu })
+    }
+
     async fn lien_fichier(
         &self,
         etab: Uuid,

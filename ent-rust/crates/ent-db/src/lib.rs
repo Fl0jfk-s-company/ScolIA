@@ -24,6 +24,7 @@ mod permanence_attendus;
 mod sortie_autorisations;
 // Socle 32 (espaces de travail), lots ET0 et ET1.
 pub mod espaces;
+mod espaces_branchements;
 mod espaces_casier;
 pub use espaces_casier::{EleveCasier, EnvoiCasier, NouvelleRemise, RemiseRecue, SuiviRemise};
 mod espaces_contenu;
