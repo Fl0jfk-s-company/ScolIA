@@ -53,7 +53,7 @@ sqlx = { version = "0.8", default-features = false, features = [
 thiserror = { workspace = true }
 tracing = "0.1"
 sha2 = "0.10"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
 url = "2"
 unicode-normalization = "0.1"
 uuid = { workspace = true }

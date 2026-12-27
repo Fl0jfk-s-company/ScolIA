@@ -645,7 +645,7 @@ impl PgEnt {
         Ok(v)
     }
 
-    async fn poser_lieux(
+    pub(crate) async fn poser_lieux(
         tx: &mut sqlx::PgConnection,
         e: Uuid,
         placement_id: Uuid,

@@ -1,0 +1,123 @@
+//! Socle 10, lots T8b et T16 : génération et réparation (base de labo).
+
+use ent_auth::Role;
+use uuid::Uuid;
+
+use crate::tests_edt_t1_t2::{acteur, decor, labo};
+
+async fn donner_cours(ent: &crate::service::PgEnt, etab: Uuid, prof: Uuid, cours: Uuid, heures: f64) {
+    sqlx::query("UPDATE ent_cours SET heures_hebdo = $2::float8::numeric WHERE id = $1")
+        .bind(cours)
+        .bind(heures)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_service_enseignement (id, etablissement_id, annee_id, prof_user_id, matiere_libelle, cours_id)
+         SELECT $1, $2, c.annee_id, $3, c.libelle, c.id FROM ent_cours c WHERE c.id = $4",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(prof)
+    .bind(cours)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+}
+
+async fn placements(ent: &crate::service::PgEnt, version: Uuid) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM ent_edt_placement WHERE version_id = $1")
+        .bind(version)
+        .fetch_one(ent.pool())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn la_generation_propose_un_brouillon_sans_toucher_au_depart() {
+    let Some((ent, cast)) = labo().await else { return };
+    let d = decor(&ent, &cast).await;
+    let e = cast.etablissement_id;
+    let dir = acteur(&cast, cast.direction.user_id, Role::Direction);
+    donner_cours(&ent, e, cast.prof.user_id, d.cours, 3.0).await;
+    donner_cours(&ent, e, cast.prof.user_id, d.cours2, 2.0).await;
+    let v = ent.edt_version_creer(&dir, d.annee_id, "Rentrée", None, None).await.unwrap();
+
+    // Un professeur ne lance pas de calcul.
+    let prof = acteur(&cast, cast.prof.user_id, Role::Prof);
+    assert!(ent.edt_generation_demander(&prof, v.id, "completer", None).await.is_err());
+    assert!(ent.edt_generation_demander(&dir, v.id, "n'importe", None).await.is_err());
+
+    let g = ent.edt_generation_demander(&dir, v.id, "completer", Some(3)).await.unwrap();
+    assert_eq!(g.etat, "en_calcul");
+    // Un seul calcul à la fois.
+    assert!(ent.edt_generation_demander(&dir, v.id, "completer", None).await.is_err());
+    ent.edt_generation_executer(e, dir.role, g.id).await.unwrap();
+
+    let g = ent.edt_generation(&dir, g.id).await.unwrap();
+    assert_eq!((g.etat.as_str(), g.motif_echec.as_deref()), ("terminee", None));
+    assert_eq!(g.non_placees, 0);
+    let proposition = g.version_id.unwrap();
+    assert!(g.placees >= 5, "{}", g.placees);
+    assert_eq!(placements(&ent, v.id).await, 0, "le brouillon de départ n'est pas modifié");
+    assert_eq!(placements(&ent, proposition).await, i64::from(g.placees));
+    let (etat, origine): (String, String) = sqlx::query_as("SELECT etat, origine FROM ent_edt_version WHERE id = $1")
+        .bind(proposition)
+        .fetch_one(ent.pool())
+        .await
+        .unwrap();
+    assert_eq!((etat.as_str(), origine.as_str()), ("brouillon", "generation"));
+    assert!(ent.edt_version_conflits(&dir, proposition).await.unwrap().is_empty());
+
+    // Réparer une proposition saine ne déplace rien.
+    let r = ent.edt_generation_demander(&dir, proposition, "reparer", None).await.unwrap();
+    ent.edt_generation_executer(e, dir.role, r.id).await.unwrap();
+    let r = ent.edt_generation(&dir, r.id).await.unwrap();
+    assert_eq!((r.etat.as_str(), r.deplacees, r.non_placees), ("terminee", 0, 0));
+    assert_eq!(ent.edt_generations(&dir, d.annee_id).await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn l_impossible_est_dit_et_les_verrous_restent() {
+    let Some((ent, cast)) = labo().await else { return };
+    let d = decor(&ent, &cast).await;
+    let e = cast.etablissement_id;
+    let dir = acteur(&cast, cast.direction.user_id, Role::Direction);
+    // Bien plus d'heures que la semaine n'en contient.
+    donner_cours(&ent, e, cast.prof.user_id, d.cours, 38.0).await;
+    donner_cours(&ent, e, cast.prof.user_id, d.cours2, 20.0).await;
+    let v = ent.edt_version_creer(&dir, d.annee_id, "Trop", None, None).await.unwrap();
+    let g = ent.edt_generation_demander(&dir, v.id, "recalculer", None).await.unwrap();
+    ent.edt_generation_executer(e, dir.role, g.id).await.unwrap();
+    let g = ent.edt_generation(&dir, g.id).await.unwrap();
+    assert!(g.non_placees > 0);
+    assert_eq!(g.manques.len(), g.non_placees as usize);
+    assert!(g.manques.iter().all(|m| m.intervenant_pris > 0 || m.classe_prise > 0));
+
+    // Un verrou posé sur la proposition ne bouge pas quand on recalcule.
+    let proposition = g.version_id.unwrap();
+    let (verrou, jour, code): (Uuid, i16, String) = sqlx::query_as(
+        "UPDATE ent_edt_placement SET verrouille = true
+          WHERE id = (SELECT id FROM ent_edt_placement WHERE version_id = $1 ORDER BY id LIMIT 1)
+         RETURNING cours_id, jour_semaine, creneau_debut_code",
+    )
+    .bind(proposition)
+    .fetch_one(ent.pool())
+    .await
+    .unwrap();
+    let h = ent.edt_generation_demander(&dir, proposition, "recalculer", Some(9)).await.unwrap();
+    ent.edt_generation_executer(e, dir.role, h.id).await.unwrap();
+    let h = ent.edt_generation(&dir, h.id).await.unwrap();
+    let garde: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_edt_placement WHERE version_id = $1 AND verrouille AND cours_id = $2
+            AND jour_semaine = $3 AND creneau_debut_code = $4",
+    )
+    .bind(h.version_id.unwrap())
+    .bind(verrou)
+    .bind(jour)
+    .bind(code)
+    .fetch_one(ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(garde, 1);
+}
