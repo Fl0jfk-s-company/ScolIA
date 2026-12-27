@@ -4,7 +4,7 @@ Branche `claude/voyages-l22b-597h8v`, empilée sur la PR 768 (premier morceau, d
 
 Règle suivie pour chaque point de droit incertain : option la plus prudente par défaut, réglable par l'établissement, et question notée pour le juriste dans les sections « Questions pour le juriste » ci-dessous.
 
-Migrations 7411 (premier degré), 7413 (FIJAIS), 7415 et 7416 (étranger), 7418 (purge dossier), 7419 (pièces du bilan), 7420 (lien prestataire ↔ fournisseur) ; les numéros 7412, 7414, 7417 et 7421 ne sont pas utilisés.
+Migrations 7411 (premier degré), 7413 et 7414 (FIJAIS et historique de son réglage), 7415 et 7416 (étranger), 7418 (purge dossier), 7419 (pièces du bilan), 7420 (lien prestataire ↔ fournisseur) ; les numéros 7412, 7417 et 7421 ne sont pas utilisés.
 
 
 ---
@@ -258,3 +258,12 @@ Les routes de conservation existantes (`voyage_conservation_*`) sont inchangées
 - Catégories de conservation : 8 au total, dont 5 purgées ici (`contacts_chauffeur`, `courrier_non_rattache`, `copies_identite`, `autorisations_parentales`, `dossier`).
 - Routes : 11. Tests : 4 (`tests_voyages_v13.rs`).
 - Fichiers partagés touchés : `ent-db/src/lib.rs` (3 `mod`), `ent-db/src/registre_donnees.rs` (3 lignes), `domain-eleve/src/fusion.rs` (1 règle), `ent-db/src/voyages_journal_repo.rs` (`photo_montrable` en `pub(crate)`), `ent-api/src/lib.rs` et `routes.rs` (1 `mod`, 1 `merge`), `tests_voyages_v0d.rs` et `tests_voyages_v0c.rs` (quelques assistants de test passés en `pub(crate)`).
+
+---
+
+## Écrans web et mobile du second morceau
+
+- **Web** (fiche de sortie, réglages voyages, prestataires, conservation) : premier degré (taux, délais, suivi de l'IEN, note d'organisation, transmission DSDEN, réglages), FIJAIS (suivi, accord, état civil minimal, liste DSDEN en CSV, dérogation motivée ; **l'arrêt du contrôle demande une confirmation qui nomme la conséquence et laisse une trace en ajout seul**, migration 7414), étranger (opposition OST/IST réservée à la direction, pièces vues, AST préparée, nationalité et titre de séjour, dossier préfecture), pièces du bilan, bloc « Fournisseur de la comptabilité » des prestataires, description des purges dans l'écran de conservation. Modèles purs testés (423 tests de modèles).
+- **Mobile** (Android et iPhone) : réunion d'information des parents et AST préparée (PDF) sur la page famille d'une sortie ; participants d'un voyage avec état « bloqué » (sans motif) et saisie « pièce d'identité vue » (aucune photo, aucune copie) pour l'encadrant. « Mes signalements » de mesures d'inclusion indique le prénom de l'enfant.
+- **Non couvert** : copie de pièce d'identité conservée (aucune route de lecture), saisie par le bénévole lui-même (VOY-275), AST côté famille sur le web, pages de la comptabilité pour les fournisseurs liés, liste des pièces déjà vues sur mobile, préfecture et oppositions sur mobile (restent au web). Un encadrant interne présumé hors contrôle FIJAIS n'apparaît pas dans la liste : il manque un point d'entrée pour l'ajouter au suivi depuis cette liste.
+- Aucun parcours navigateur ni test contre le vrai backend n'a pu être fait depuis l'environnement de développement.

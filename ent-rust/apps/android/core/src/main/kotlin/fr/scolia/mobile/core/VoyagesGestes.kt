@@ -42,6 +42,11 @@ data class EleveDuVoyage(
     @SerialName("eleve_id") val eleveId: String,
     val nom: String = "",
     val prenom: String = "",
+    /** Identifiant du participant (la route des pièces vues le demande) ; absent d'anciennes réponses. */
+    val id: String = "",
+    val classe: String? = null,
+    /** État du participant tel que le serveur le rend (`bloque` : sans motif, jamais de cause côté mobile). */
+    val etat: String = "",
 )
 
 /** Photo déjà préparée sur l'appareil (réduite et réencodée, donc sans métadonnées). */
@@ -256,6 +261,14 @@ data class EnfantSortie(
     val depots: List<DepotPiece> = emptyList(),
 )
 
+/** Réunion d'information des parents (`reunion` de la page famille) ; `deplacee` : la date a changé au moins une fois. */
+@Serializable
+data class ReunionFamille(
+    @SerialName("planifiee_le") val planifieeLe: String,
+    val lieu: String = "",
+    val deplacee: Boolean = false,
+)
+
 /** `GET /voyages-familles/{id}`. */
 @Serializable
 data class PageSortieFamille(
@@ -273,6 +286,7 @@ data class PageSortieFamille(
     val pieces: List<PieceDemandee> = emptyList(),
     val enfants: List<EnfantSortie> = emptyList(),
     @SerialName("reponses_ouvertes") val reponsesOuvertes: Boolean = false,
+    val reunion: ReunionFamille? = null,
 )
 
 /** Champ absent = inchangé ; téléphone vide = effacé. */
@@ -307,6 +321,12 @@ object EspaceFamilleSortie {
         "Argent à prévoir" to i.argentPrevoir,
     ).mapNotNull { (titre, texte) -> texte?.takeIf { it.isNotBlank() }?.let { titre to it } }
 
+    /** « Réunion d'information des parents : 05/12/2026 à 18 h 30 · Salle 3 (date modifiée) » ; `null` sans réunion. */
+    fun libelleReunion(r: ReunionFamille?): String? = r?.let {
+        "Réunion d'information des parents : ${dateHeureParis(it.planifieeLe)}" +
+            (if (it.lieu.isNotBlank()) " · ${it.lieu}" else "") + (if (it.deplacee) " (date modifiée)" else "")
+    }
+
     fun depot(e: EnfantSortie, pieceId: String): DepotPiece? = e.depots.firstOrNull { it.pieceId == pieceId }
 
     fun etatPiece(d: DepotPiece?): String = if (d == null) "À déposer" else "Reçu le ${dateHeureParis(d.deposeLe)}"
@@ -335,6 +355,42 @@ suspend fun ApiClient.deposerPieceSortie(id: String, participant: String, piece:
 
 suspend fun ApiClient.relirePieceSortie(id: String, participant: String, piece: String): ByteArray =
     getOctets("${cheminFamille(id, participant)}/pieces/${ApiClient.seg(piece)}")
+
+/** L'autorisation de sortie du territoire préparée (PDF) : en mémoire seulement ; le serveur juge le droit (titulaire de l'autorité parentale, mineur). */
+suspend fun ApiClient.astEnfantSortie(sortieId: String, participant: String): ByteArray =
+    getOctets("/voyages/famille/${ApiClient.seg(sortieId)}/participants/${ApiClient.seg(participant)}/ast")
+
+// ----- Pièce d'identité vue (encadrement) : seule la mention « vue » est notée, aucune photo, aucune copie -----
+
+@Serializable
+data class PieceVueBody(@SerialName("type_piece") val typePiece: String)
+
+object PiecesVues {
+    val TYPES: List<Pair<String, String>> = listOf(
+        "cni" to "Carte nationale d'identité",
+        "passeport" to "Passeport",
+        "titre_sejour" to "Titre de séjour",
+    )
+
+    /** Bloqué : le serveur n'en donne pas la cause et le mobile n'en cherche pas. */
+    fun etatBloque(e: EleveDuVoyage): Boolean = e.etat == "bloque"
+
+    fun detail(e: EleveDuVoyage): String =
+        listOfNotNull(e.classe?.takeIf { it.isNotBlank() }, if (etatBloque(e)) "Bloqué" else Sorties.libelleParticipant(e.etat).takeIf { e.etat.isNotBlank() })
+            .joinToString(" · ")
+
+    fun question(e: EleveDuVoyage, type: String): String =
+        "Confirmer que vous avez vu la pièce d'identité de ${e.prenom} ${e.nom} (${TYPES.firstOrNull { it.first == type }?.second ?: type}) ? " +
+            "Seule la mention « vue » est notée : aucune photo n'est prise, aucune copie n'est conservée."
+}
+
+suspend fun ApiClient.noterPieceVue(id: String, participant: String, type: String, cle: String? = null) =
+    envoyerSansReponse(
+        "POST",
+        "/voyages/${ApiClient.seg(id)}/participants/${ApiClient.seg(participant)}/pieces-vues",
+        json.encodeToString(PieceVueBody.serializer(), PieceVueBody(type)),
+        cle,
+    )
 
 // ----- Suivi des signatures et relance -----
 

@@ -200,3 +200,26 @@ async fn cloture_efface_l_etat_civil_restant() {
     assert_eq!(sans_acteur, 1);
     assert_eq!(c.ent.voyages_fijais_effacer_echus(c.etab).await.unwrap(), 0, "rejouable");
 }
+
+/// L'arrêt du contrôle, puis son rétablissement, laissent chacun une trace en ajout seul ; un réglage identique n'en laisse pas.
+#[tokio::test]
+async fn le_changement_du_reglage_fijais_laisse_une_trace_en_ajout_seul() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let dir = c.a(c.dir, Role::Direction);
+    let lignes = || async {
+        sqlx::query_as::<_, (bool, bool, Uuid)>(
+            "SELECT exige_avant, exige_apres, fait_par_user_id FROM ent_sortie_fijais_reglage_histo WHERE etablissement_id = $1 ORDER BY fait_le, id",
+        )
+        .bind(c.etab)
+        .fetch_all(c.ent.pool_verif())
+        .await
+        .unwrap()
+    };
+    c.ent.voyage_fijais_regler(&dir, ReglageSaisie { exige: true }).await.unwrap();
+    assert!(lignes().await.is_empty(), "valeur déjà en vigueur : rien à tracer");
+    c.ent.voyage_fijais_regler(&dir, ReglageSaisie { exige: false }).await.unwrap();
+    c.ent.voyage_fijais_regler(&dir, ReglageSaisie { exige: true }).await.unwrap();
+    let l = lignes().await;
+    assert_eq!(l, vec![(true, false, c.dir), (false, true, c.dir)]);
+    assert!(sqlx::query("DELETE FROM ent_sortie_fijais_reglage_histo WHERE etablissement_id = $1").bind(c.etab).execute(c.ent.pool_verif()).await.is_err());
+}

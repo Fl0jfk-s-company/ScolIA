@@ -286,6 +286,7 @@ pub use voyages_fil::{FilDto, FilFamilleDto, NouvellePublication, PhotoFilDto, P
 mod voyages_documents;
 mod voyages_familles;
 mod voyages_guichet;
+mod voyages_l22b;
 mod voyages_series;
 mod voyages_urgence;
 pub use voyages_achats::{ImageSignatureDto, ImagesSignatureDto, ReglageSortiesDto};
@@ -303,6 +304,14 @@ pub use voyages_equipe::{
     CarteAssistanceDto, CelluleSuiviDto, LigneSuiviSignaturesDto, MessageTransporteurDto,
     PieceJointeDto, PiecesJointesDto, RecapCommunesDto, SuiviRelanceDto, SuiviSignaturesDto,
     TransmissionDto,
+};
+pub use voyages_l22b::{
+    AccompagnateurFijaisDto, BilanPieceDto, BilanPiecesDto, CandidatFournisseurDto,
+    CommandePrestataireDto, DelaiDirecteurDto, DerogationFijaisDto, DossierPrefectureDto,
+    EncadrementDto, EtatCivilFijaisSaisie, EvaluationIenDto, FijaisDto, IenLigneDto,
+    LienFournisseurDto, LigneDsdenDto, LignePrefectureDto, ListeDsdenDto, OppositionDto,
+    PieceVueDto, PiecesVuesDto, PremierDegreDto, ReglageFijaisDto, ReglagePremierDegreDto,
+    TiersDto, TransmissionDsdenDto, TransmissionPrefectureDto,
 };
 pub use voyages_urgence::{ContactsEleveDto, ContactsSortieDto, JoignableDto};
 

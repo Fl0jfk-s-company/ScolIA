@@ -22,3 +22,5 @@ GET /voyages-familles/{id}/enfants/{participant}/pieces/{piece}
 GET /voyages/{id}/exigences
 GET /voyages/{id}/relance/apercu
 POST /voyages/{id}/relance
+GET /voyages/famille/{id}/participants/{pid}/ast
+POST /voyages/{id}/participants/{pid}/pieces-vues

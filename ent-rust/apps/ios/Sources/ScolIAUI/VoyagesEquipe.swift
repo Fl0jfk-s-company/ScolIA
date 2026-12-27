@@ -172,6 +172,73 @@ struct EcranCarteAssistance: View {
     }
 }
 
+/// Participants d'une sortie : état « bloqué » (sans motif) et mention « pièce d'identité vue » (aucune photo, aucune copie).
+struct EcranParticipantsPieces: View {
+    let modele: AppModele
+    let id: String
+    @State private var version = 0
+    @State private var geste: (participant: ParticipantVoyage, code: String)?
+    @State private var envoi = false
+    @State private var message: String?
+    @State private var erreur: String?
+
+    var body: some View {
+        List {
+            Section { Text("Notez « pièce d'identité vue » lors du contrôle : aucune photo, aucune copie.").font(.footnote) }
+            if let message { Section { Text(message) } }
+            if let e = erreur { Section { MessageErreur(texte: e) } }
+            Chargeur(modele: modele, cle: "participants-\(id)#\(version)", charger: {
+                var liste: [ParticipantVoyage]?
+                do { liste = try await modele.client!.participantsVoyage(id) } catch ErreurApi.interdit { } catch ErreurApi.introuvable { }
+                return Lecture(valeur: liste, horsLigne: false, horodatage: Date())
+            }) { (liste: [ParticipantVoyage]?, _) in
+                if let liste {
+                    if liste.isEmpty { Text("Aucun participant.") }
+                    ForEach(liste) { p in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Ligne(titre: "\(p.prenom) \(p.nom)", detail: VoyagesGestes.detailParticipant(p))
+                            ForEach(VoyagesGestes.piecesIdentite, id: \.code) { t in
+                                Button("Vue : \(t.libelle)") { geste = (p, t.code) }
+                                    .buttonStyle(.borderless)
+                                    .disabled(envoi)
+                            }
+                        }
+                    }
+                } else {
+                    Text("La liste des participants ne vous est pas accessible.")
+                }
+            }
+        }
+        .navigationTitle("Participants")
+        .masqueSiCapture()
+        .confirmationDialog(geste.map { VoyagesGestes.questionPieceVue($0.participant, $0.code) } ?? "",
+                            isPresented: Binding(get: { geste != nil }, set: { if !$0 { geste = nil } }),
+                            titleVisibility: .visible) {
+            Button("Confirmer") {
+                if let g = geste { Task { await noter(g.participant, g.code) } }
+            }
+            Button("Annuler", role: .cancel) {}
+        }
+    }
+
+    @MainActor
+    private func noter(_ p: ParticipantVoyage, _ code: String) async {
+        envoi = true
+        message = nil
+        erreur = nil
+        defer { envoi = false }
+        let sortie = id
+        erreur = await envoiVoyage(modele) {
+            let client = modele.client!
+            try await modele.cles.executer("voyage-piece-vue:\(sortie):\(p.id):\(code)") { k in
+                try await client.noterPieceVue(sortie, participant: p.id, type: code, cle: k)
+            }
+            message = "Pièce d'identité vue notée pour \(p.prenom)."
+            version += 1
+        }
+    }
+}
+
 struct EcranSuiviSignatures: View {
     let modele: AppModele
     let id: String

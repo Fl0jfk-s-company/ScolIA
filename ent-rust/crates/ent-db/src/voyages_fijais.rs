@@ -414,6 +414,21 @@ impl PgEnt {
             return Err(interdit());
         }
         let mut t = tx(self, a).await?;
+        let (avant, _) = exige(&mut t, a.etablissement_id).await?;
+        // Chaque changement (arrêt ou rétablissement) laisse une trace en ajout seul : qui, quand, avant, après.
+        if avant != saisie.exige {
+            sqlx::query(
+                "INSERT INTO ent_sortie_fijais_reglage_histo (id, etablissement_id, exige_avant, exige_apres, fait_par_user_id) VALUES ($1,$2,$3,$4,$5)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(a.etablissement_id)
+            .bind(avant)
+            .bind(saisie.exige)
+            .bind(a.user_id)
+            .execute(&mut *t)
+            .await
+            .map_err(db)?;
+        }
         sqlx::query(
             "INSERT INTO ent_sortie_fijais_reglage (id, etablissement_id, exige, modifie_par_user_id) VALUES ($1,$2,$3,$4)
              ON CONFLICT (etablissement_id)
