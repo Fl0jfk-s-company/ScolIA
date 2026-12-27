@@ -321,7 +321,6 @@ pub struct DepotCopiesDto {
     pub oeuvres: Vec<OeuvreCopiesDto>,
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DepotCopiesResultatDto {
     pub id: Uuid,
