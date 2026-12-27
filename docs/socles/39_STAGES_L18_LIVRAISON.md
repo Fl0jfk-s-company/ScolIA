@@ -16,7 +16,7 @@ Branche `claude/project-thread-oqwiiw`, 27 décembre 2026. Conception : socle 39
   l'emploi du temps lisent la même règle (`ent_eleve_en_stage`). Sur le pilotage, les cours touchés par une période,
   par classe et par intervenant, avec des dates à simuler.
 
-Migrations 7320 à 7346. Base empilée : paquet 15 (PR 776).
+Migrations 7320 à 7347. Base empilée : paquet 15 (PR 776).
 
 ## Écart avec D-052
 La PFMP (dispositif `pfmp`, migration 7323) est ajoutée aux dispositifs, **inactive par défaut**. D-052 écartait le
