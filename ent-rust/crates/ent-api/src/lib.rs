@@ -824,8 +824,6 @@ mod tests_rgpd_g12_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_l26_fin_http;
 #[cfg(all(test, feature = "labo"))]
-mod tests_l26_conservation_http;
-#[cfg(all(test, feature = "labo"))]
 mod tests_activation_lettre_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_support_aide_http;

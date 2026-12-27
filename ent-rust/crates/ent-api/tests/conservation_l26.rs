@@ -1,16 +1,47 @@
 //! L26 (HTTP) : un dossier scolaire arrivé au bout de sa durée, de la relecture à l'effacement, versement aux archives compris.
 
-use super::tests_l3::{appel, url_locale};
-use super::*;
+#![cfg(feature = "labo")]
+
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use ent_db::LABO_PASSWORD;
+use ent_api::{app, AppState};
+use ent_auth::{Action, Portee};
+use ent_db::{Droit, PgEnt, RoleSaisie, LABO_PASSWORD};
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 use uuid::Uuid;
 
 const PDF: &str = "JVBERi0xLjQKJSBwaWVjZSBkJ2Vzc2FpCiUlRU9GCg==";
+
+fn url_locale() -> Option<String> {
+    std::env::var("ENT_DATABASE_URL")
+        .ok()
+        .filter(|u| !u.trim().is_empty())
+}
+
+async fn appel(
+    app: &axum::Router,
+    methode: &str,
+    uri: &str,
+    jeton: Option<&str>,
+    corps: Option<Value>,
+) -> (StatusCode, Value) {
+    let mut b = Request::builder().method(methode).uri(uri);
+    if let Some(t) = jeton {
+        b = b.header("authorization", format!("Bearer {t}"));
+    }
+    let req = match corps {
+        Some(c) => b
+            .header("content-type", "application/json")
+            .body(Body::from(c.to_string())),
+        None => b.body(Body::empty()),
+    };
+    let r = app.clone().oneshot(req.unwrap()).await.unwrap();
+    let st = r.status();
+    let o = r.into_body().collect().await.unwrap().to_bytes();
+    (st, serde_json::from_slice(&o).unwrap_or(json!({})))
+}
 
 async fn exec(pool: &sqlx::PgPool, sql: &str, ids: &[Uuid]) {
     let mut q = sqlx::query(sql);
@@ -53,26 +84,27 @@ async fn preparer(pool: &sqlx::PgPool, etab: Uuid, valideur: Uuid, eleves: &[Uui
         &[etab, valideur],
     )
     .await;
+    // Reprise d'un passé lointain : la base refuse de réécrire une scolarité, l'essai suspend ses gardes le temps de la poser.
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     for e in eleves {
-        exec(
-            pool,
+        for sql in [
             "DELETE FROM ent_eleve_scolarisation WHERE etablissement_id = $1 AND eleve_id = $2",
-            &[etab, *e],
-        )
-        .await;
-        exec(
-            pool,
-            "INSERT INTO ent_eleve_scolarisation (etablissement_id, eleve_id, date_entree, motif_entree, date_sortie, motif_sortie, source, cloture_le)
-             VALUES ($1, $2, '2002-09-01', 'premiere_inscription', '2006-07-04', 'fin_de_cycle', 'reprise', now())",
-            &[etab, *e],
-        )
-        .await;
+            "INSERT INTO ent_eleve_scolarisation (id, etablissement_id, eleve_id, date_entree, motif_entree, date_sortie, motif_sortie, source, cloture_le)
+             VALUES (gen_random_uuid(), $1, $2, '2002-09-01', 'premiere_inscription', '2006-07-04', 'fin_de_cycle', 'reprise', now())",
+        ] {
+            sqlx::query(sql).bind(etab).bind(e).execute(&mut *tx).await.unwrap();
+        }
     }
+    tx.commit().await.unwrap();
 }
 
 async fn nouvel_eleve(pool: &sqlx::PgPool, etab: Uuid, nom: &str) -> Uuid {
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, classe) VALUES ($1, $2, $3, 'Ancien', '3C')")
+    sqlx::query("INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, classe) VALUES ($1, $2, $3, 'Ancien', 'inscrit', '3C')")
         .bind(id)
         .bind(etab)
         .bind(nom)
@@ -110,6 +142,33 @@ async fn l26_http_dossier_de_la_relecture_a_l_effacement() {
             &[etab, d.user_id],
         )
         .await;
+    }
+    // Relire et valider n'appartient à personne par défaut : l'administrateur le confie à deux personnes.
+    let role = state
+        .ent
+        .creer_role_for_actor(
+            etab,
+            cast.admin.user_id,
+            "admin",
+            RoleSaisie {
+                nom: format!("Relecteur {}", &Uuid::new_v4().simple().to_string()[..6]),
+                description: None,
+                modele: None,
+                droits: vec![Droit {
+                    action: Action::ConservationLotsValider,
+                    portee: Portee::Etablissement,
+                    cibles: vec![],
+                }],
+            },
+        )
+        .await
+        .expect("rôle");
+    for d in [d1, d2] {
+        state
+            .ent
+            .attribuer_role_for_actor(etab, cast.admin.user_id, "admin", role.id, d.user_id, None)
+            .await
+            .expect("attribution");
     }
     let verse = nouvel_eleve(&pool, etab, "Aubert").await;
     let efface = nouvel_eleve(&pool, etab, "Zola").await;
@@ -492,12 +551,16 @@ async fn l26_http_gel_registre_annuel_et_cloisonnement() {
         .any(|g| g["id"] == gel["id"] && g["leve_motif"] == "litige clos"));
 
     // Registre d'une année close.
-    let (annee, sco) = (Uuid::new_v4(), Uuid::new_v4());
+    let annee = Uuid::new_v4();
     exec(&pool, "INSERT INTO ent_annee_scolaire (id, etablissement_id, libelle, date_debut, date_fin, courante)
                       VALUES ($1, $2, '1998-1999', '1998-09-01', '1999-07-04', false)", &[annee, etab]).await;
     let e = nouvel_eleve(&pool, etab, "=Registre").await;
-    exec(&pool, "INSERT INTO ent_eleve_scolarisation (id, etablissement_id, eleve_id, date_entree, motif_entree, source)
-                      VALUES ($1, $2, $3, '1998-09-01', 'premiere_inscription', 'reprise')", &[sco, etab, e]).await;
+    let sco: Uuid =
+        sqlx::query_scalar("SELECT id FROM ent_eleve_scolarisation WHERE eleve_id = $1")
+            .bind(e)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     exec(&pool, "INSERT INTO ent_eleve_inscription (id, etablissement_id, eleve_id, scolarisation_id, annee_id, etat, date_debut, source)
                       VALUES (gen_random_uuid(), $1, $2, $3, $4, 'terminee', '1998-09-01', 'reprise')", &[etab, e, sco, annee]).await;
     let v = poste(
