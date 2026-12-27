@@ -172,16 +172,26 @@ pub(crate) async fn retard_sous_seuil(
     if minutes >= seuil {
         return Ok(false);
     }
+    // Les deux chemins comptent. Par la brique, un avis d'absence encore dans son délai de confirmation n'est pas parti
+    // (le retard le remplace, CN-01) : seul un avis dont le délai est écoulé a été annoncé à la famille.
     let absence_annoncee: bool = sqlx::query_scalar(
         "SELECT EXISTS (
             SELECT 1 FROM ent_notification n
               JOIN ent_metier_event e ON e.id = n.source_event_id AND e.etablissement_id = n.etablissement_id
              WHERE n.etablissement_id = $1 AND n.eleve_id = $2 AND n.kind = 'absence_constatee'
-               AND left(e.payload->>'debut', 10) <= $3 AND left(e.payload->>'fin', 10) >= $3)",
+               AND left(e.payload->>'debut', 10) <= $3 AND left(e.payload->>'fin', 10) >= $3)
+         OR EXISTS (
+            SELECT 1 FROM ent_ntf_avis a
+              JOIN ent_ntf_avis_param p ON p.etablissement_id = a.etablissement_id AND p.avis_id = a.id
+             WHERE a.etablissement_id = $1 AND a.eleve_id = $2 AND a.nature = $4
+               AND a.statut IN ('planifie', 'en_cours', 'termine') AND a.confirme_apres <= $5
+               AND p.cle = 'jour' AND p.valeur_jour::text = $3)",
     )
     .bind(etab)
     .bind(evt.eleve_id)
     .bind(charge.get("jour").and_then(|v| v.as_str()))
+    .bind(crate::ntf::catalogue::ABSENCE_CONSTATEE.code)
+    .bind(evt.created_at)
     .fetch_one(conn)
     .await
     .map_err(|e| e.to_string())?;
