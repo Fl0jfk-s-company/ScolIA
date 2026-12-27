@@ -78,6 +78,20 @@ public struct MonSignalement: Decodable, Equatable, Identifiable, Sendable {
     public let signaleLe: String
     public let traiteLe: String?
     public let reponse: String?
+
+    enum CodingKeys: String, CodingKey { case id, code, libelle, prenom, signaleLe, traiteLe, reponse }
+
+    /// `prenom` est facultatif à la lecture (vide si absent), comme sur Android.
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        code = try c.decode(String.self, forKey: .code)
+        libelle = try c.decode(String.self, forKey: .libelle)
+        prenom = try c.decodeIfPresent(String.self, forKey: .prenom) ?? ""
+        signaleLe = try c.decode(String.self, forKey: .signaleLe)
+        traiteLe = try c.decodeIfPresent(String.self, forKey: .traiteLe)
+        reponse = try c.decodeIfPresent(String.self, forKey: .reponse)
+    }
 }
 
 /// Un élève et les mesures que je peux marquer comme appliquées ou non en classe (élèves à aménagement et élèves accompagnés).
