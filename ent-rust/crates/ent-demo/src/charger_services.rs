@@ -244,10 +244,10 @@ async fn menus(
     else {
         return Ok(());
     };
-    let t = jeu
-        .tables
-        .get("63_restauration_menus")
-        .ok_or(ErreurDemo::Lecture("63_restauration_menus".into()))?;
+    // Le jeu réduit de la CI n'a pas ce fichier : les autres services se chargent quand même.
+    let Some(t) = jeu.tables.get("63_restauration_menus") else {
+        return Ok(());
+    };
     let (dates, entrees, plats, desserts, mentions) = (
         t.colonne("date"),
         t.colonne("entree"),

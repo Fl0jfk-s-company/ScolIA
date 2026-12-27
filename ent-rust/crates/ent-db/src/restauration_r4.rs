@@ -320,10 +320,13 @@ impl PgEnt {
                     activite_id: *activite,
                     service: service.clone(),
                     statut: droit.map_or("rien", |d| d.statut).to_string(),
-                    explication: droit.map_or_else(
-                        || "Pas de repas réservé".to_string(),
-                        |d| d.explication.to_string(),
-                    ),
+                    explication: match droit {
+                        Some(d) if d.statut == "du" && reservation_id.is_some() => {
+                            "Repas réservé : il sera compté.".to_string()
+                        }
+                        Some(d) => d.explication.to_string(),
+                        None => "Pas de repas réservé".to_string(),
+                    },
                     formule: if inscrit {
                         Some("forfait".to_string())
                     } else if reservation_id.is_some() || ouvrable {

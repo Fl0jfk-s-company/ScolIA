@@ -9,7 +9,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
-use super::menus::{lundi_de, ChoixSemaine};
+use super::menus::{ChoixSemaine, lundi_de};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -22,7 +22,7 @@ const SEMAINES_REPETEES: i64 = 4;
 fn libelle_limite(l: NaiveDateTime) -> String {
     format!(
         "Possible jusqu'au {} à {} h {:02}",
-        date_longue(l.date()),
+        date_longue(l.date()).to_lowercase(),
         l.hour(),
         l.minute()
     )
