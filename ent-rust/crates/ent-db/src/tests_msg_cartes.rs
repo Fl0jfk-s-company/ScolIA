@@ -1,7 +1,6 @@
 //! Messagerie : cartes d'action et réponse d'absence. Un **témoin** précède chaque attaque.
 
 use super::tests_messagerie_m1::{labo, lier, nouvel_utilisateur, ouvrir_un, role};
-use super::*;
 use ent_auth::Role;
 use uuid::Uuid;
 
