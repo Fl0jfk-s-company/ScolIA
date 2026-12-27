@@ -1,6 +1,5 @@
 //! Socle 17, lots AN5 (images et droit à l'image) et AN7 (traductions relues, courriers), contre la base locale.
 
-use super::*;
 use crate::publications::ConfirmationPublication;
 use crate::publications_an5::{AjoutImage, SignalementImage};
 use crate::publications_an7::SaisieTraduction;

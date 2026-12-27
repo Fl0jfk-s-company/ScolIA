@@ -122,6 +122,16 @@ async fn invitation_de_bout_en_bout() {
         .inv_repondre(etab, &slug, &avec_lien(&lien_leo, &mail("autre"), 2))
         .await
         .is_err());
+    // Sans réponse encore, l'adresse connue de l'invité extérieur est proposée.
+    let connue = mail("leo");
+    sqlx::query("UPDATE ent_inv_invite SET email = $1 WHERE id = $2")
+        .bind(&connue)
+        .bind(leo)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    let jeton_leo = lien_leo.split_once("#lien=").unwrap().1;
+    assert_eq!(ent.inv_lien_consulter(etab, &slug, jeton_leo).await.unwrap().email, connue);
     // Un lien annulé ne vaut plus.
     ent.inv_lien_annuler(etab, a, ar, leo).await.unwrap();
     assert!(ent
@@ -220,11 +230,6 @@ async fn un_eleve_protege_est_indiscernable_d_un_inconnu() {
     .expect("une classe avec au moins un élève actif");
     drop(tx);
     ent.inv_statut(etab, a, ar, id, "publie").await.unwrap();
-    let slug = ent.inv_liste(etab, a, ar).await.unwrap()
-        .into_iter()
-        .find(|e| e.id == id)
-        .unwrap()
-        .slug;
     ent.poser_confidentialite_a(
         "direction",
         PoserConfidentialite {

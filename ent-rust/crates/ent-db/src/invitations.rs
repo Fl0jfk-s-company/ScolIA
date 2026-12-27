@@ -666,6 +666,15 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = par_slug(&mut tx, etab, slug).await?;
         let (invite, prenom, nom) = invite_du_lien(&mut tx, etab, e.id, jeton.trim()).await?;
+        // Adresse proposée d'un invité extérieur : celle où le lien a été envoyé.
+        let connue: Option<String> = sqlx::query_scalar(
+            "SELECT email FROM ent_inv_invite WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(invite)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         let r: Option<(bool, i32, String)> = sqlx::query_as(
             "SELECT presence, personnes, email FROM ent_inv_reponse
               WHERE etablissement_id = $1 AND evenement_id = $2 AND invite_id = $3",
@@ -682,7 +691,7 @@ impl PgEnt {
             nom,
             presence: r.as_ref().map(|r| r.0),
             personnes: r.as_ref().map_or(1, |r| r.1),
-            email: r.map(|r| r.2).unwrap_or_default(),
+            email: r.map(|r| r.2).or(connue).unwrap_or_default(),
         })
     }
 
