@@ -769,18 +769,34 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree("Contestations", CONTESTATIONS, NomIcone::Annonce));
     }
     if droits.personnel && moteur.a("discipline.conseil.gerer") {
-        v.push(entree("Conseil de discipline", CONSEIL_DISCIPLINE, NomIcone::Ecole));
+        v.push(entree(
+            "Conseil de discipline",
+            CONSEIL_DISCIPLINE,
+            NomIcone::Ecole,
+        ));
     }
     if droits.personnel && moteur.a("discipline.effacement.gerer") {
-        v.push(entree("Effacement et gels", EFFACEMENT_DISCIPLINE, NomIcone::Personne));
+        v.push(entree(
+            "Effacement et gels",
+            EFFACEMENT_DISCIPLINE,
+            NomIcone::Personne,
+        ));
     }
     if droits.personnel
         && (moteur.a("discipline.dossier.extraire") || moteur.a("discipline.archives.consulter"))
     {
-        v.push(entree("Droit d'accès et archives", ACCES_DISCIPLINE, NomIcone::Personne));
+        v.push(entree(
+            "Droit d'accès et archives",
+            ACCES_DISCIPLINE,
+            NomIcone::Personne,
+        ));
     }
     if droits.personnel && moteur.a("sanctions.prononcer") {
-        v.push(entree("Sanction hors ScolIA", SANCTION_EXTERNE, NomIcone::Annonce));
+        v.push(entree(
+            "Sanction hors ScolIA",
+            SANCTION_EXTERNE,
+            NomIcone::Annonce,
+        ));
     }
     if droits.personnel && moteur.a("discipline.retenues.gerer") {
         v.push(entree(

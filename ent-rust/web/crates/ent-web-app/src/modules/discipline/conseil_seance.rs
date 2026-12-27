@@ -345,6 +345,8 @@ fn ListeAppel(
     ouvert: RwSignal<bool>,
     ecriture: Ecriture,
 ) -> impl IntoView {
+    // Le serveur complète la composition, il ne retire pas un siège : un membre déjà appelé s'écarte par un déport.
+    let deja: Vec<Uuid> = sieges.iter().map(|s| s.membre_id).collect();
     let lignes: Vec<(MembreVue, Appel)> = membres
         .into_iter()
         .map(|m| {
@@ -401,7 +403,11 @@ fn ListeAppel(
                 );
                 view! {
                     <li class="dis-personne">
-                        <Case id=format!("cd-appel-{id}") libelle=nom coche=a.appele/>
+                        {if deja.contains(&id) {
+                            view! { <p><strong>{nom}</strong>" · déjà appelé : pour l'écarter, déclarez un déport."</p> }.into_any()
+                        } else {
+                            view! { <Case id=format!("cd-appel-{id}") libelle=nom coche=a.appele/> }.into_any()
+                        }}
                         {move || a.appele.get().then(|| view! {
                             <Selection id=format!("cd-deport-{id}") libelle="Déport déclaré".to_string() valeur=a.deport
                                 options=avec_vide("Aucun", MOTIFS_DEPORT)/>

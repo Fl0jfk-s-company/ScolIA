@@ -515,6 +515,7 @@ fn GestesEleve(eleve: Uuid, nom: String, ecriture: Ecriture) -> impl IntoView {
     let constater = RwSignal::new(false);
     view! {
         <h3>{nom.clone()}</h3>
+        <ReserveDirection>
         <fieldset>
             <legend>"Saisir une demande d'effacement reçue par écrit"</legend>
             <Selection id="dem-qualite" libelle="Qui demande" valeur=qualite options=options(QUALITES)/>
@@ -522,7 +523,6 @@ fn GestesEleve(eleve: Uuid, nom: String, ecriture: Ecriture) -> impl IntoView {
             <ChampTexte id="dem-nouvel" libelle="Nouvel établissement (facultatif)" valeur=nouvel/>
             <Bouton variante=Variante::Secondaire on_click=Callback::new(saisir)>"Enregistrer la demande"</Bouton>
         </fieldset>
-        <ReserveDirection>
         <fieldset>
             <legend>"Geler le dossier"</legend>
             <Selection id="gel-motif" libelle="Motif" valeur=motif options=options(MOTIFS_GEL)/>

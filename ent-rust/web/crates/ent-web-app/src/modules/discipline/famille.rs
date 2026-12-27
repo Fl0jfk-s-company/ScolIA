@@ -46,6 +46,7 @@ pub fn PageProcedureFamille() -> impl IntoView {
             <LienBouton href=SIGNALER_HARCELEMENT.to_string() variante=Variante::Secondaire>"Signaler une situation de harcèlement"</LienBouton>
             <LienBouton href="/web/discipline/mon-effacement".to_string() variante=Variante::Secondaire>"Effacement et contestation"</LienBouton>
         </p>
+        <super::conseil_suites::MesSeancesConseil/>
         {move || match ctx.moi.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),

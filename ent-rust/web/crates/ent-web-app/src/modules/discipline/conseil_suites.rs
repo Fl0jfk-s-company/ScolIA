@@ -22,8 +22,8 @@ use leptos_router::hooks::use_params_map;
 use uuid::Uuid;
 
 use super::conseil::{
-    avec_vide, date_requise, libelle, lien_recours, lien_seance, texte, ChampsSanction,
-    FormulaireSanction, RACINE,
+    avec_vide, date_requise, libelle, libelle_etat_seance, lien_recours, lien_seance, texte,
+    ChampsSanction, FormulaireSanction, RACINE,
 };
 use super::modele_d3::{
     est_close, libelle_etat_procedure, libelle_nature_piece, options, CATEGORIES_SANCTION, SURSIS,
@@ -280,6 +280,55 @@ fn DecisionApresAvis(procedure: Uuid, ecriture: Ecriture) -> impl IntoView {
 }
 
 // ═══════════════════════════ Dossier consulté par les membres ═══════════════════════════
+
+/// Séances où la personne connectée siège : dossiers à lire et, pour le secrétaire, la séance à tenir. Rien ne
+/// s'affiche pour qui ne siège pas (ni en cas d'échec : ce rappel ne doit pas gêner l'écran qui le porte).
+#[component]
+pub fn MesSeancesConseil() -> impl IntoView {
+    let seances =
+        LocalResource::new(|| async { session::client().discipline_conseil_mes_seances().await });
+    move || {
+        let l = match seances.get() {
+            Some(Ok(l)) if !l.is_empty() => l,
+            _ => return ().into_any(),
+        };
+        view! {
+            <section class="classe-section" aria-labelledby="cd-mes-seances">
+                <h2 id="cd-mes-seances" class="dis-titre-section">"Conseil de discipline : vous siégez"</h2>
+                <ul class="dis-personnes">
+                    {l.into_iter().map(|s| {
+                        let seance = s.id;
+                        view! {
+                            <li class="dis-personne">
+                                <p>
+                                    {format!("Séance {} · {} · {} ", s.numero, date_heure_paris(s.debut), s.lieu)}
+                                    <Badge libelle=libelle_etat_seance(&s.etat) ton=TonEtat::Info/>
+                                </p>
+                                {(s.secretaire && s.etat != "planifiee").then(|| view! {
+                                    <p><a href=lien_seance(seance)>"Tenir la séance et signer le procès-verbal"</a></p>
+                                })}
+                                {(!s.dossiers.is_empty()).then(|| view! {
+                                    <p class="texte-attenue">{format!(
+                                        "Dossiers confidentiels, consultables jusqu'au {} ; chaque lecture est enregistrée.",
+                                        date_longue(s.accessible_jusqu_au)
+                                    )}</p>
+                                })}
+                                <ul>
+                                    {s.dossiers.into_iter().map(|d| view! {
+                                        <li><a href=format!("{}/dossier/{}", lien_seance(seance), d.procedure_id)>
+                                            {format!("Lire le dossier {}", d.numero)}
+                                        </a></li>
+                                    }).collect_view()}
+                                </ul>
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            </section>
+        }
+        .into_any()
+    }
+}
 
 #[component]
 pub fn PageDossierMembre() -> impl IntoView {
