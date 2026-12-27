@@ -41,6 +41,8 @@ pub struct AeshAReprendre {
     pub aesh_nom: String,
     pub heures_hebdo: Option<i16>,
     pub date_debut: NaiveDate,
+    /// Fin prévue saisie à l'époque : l'accompagnement repris est sans terme, à clore à cette date.
+    pub date_fin: Option<NaiveDate>,
     /// Agent du compte saisi à l'époque, s'il y en avait un : proposé, jamais appliqué sans confirmation.
     pub agent_propose: Option<Uuid>,
 }
@@ -147,7 +149,7 @@ async fn lire(conn: &mut PgConnection, etab: Uuid) -> Result<ApercuReprise, EntD
           ORDER BY e.nom, e.prenom, d.id LIMIT 2000")
         .bind(etab).bind(jour).fetch_all(&mut *conn).await.map_err(db)?;
     let aesh: Vec<AeshAReprendre> = sqlx::query_as(
-        "SELECT f.id, f.eleve_id, e.nom, e.prenom, f.aesh_nom, f.heures_hebdo, f.date_debut,
+        "SELECT f.id, f.eleve_id, e.nom, e.prenom, f.aesh_nom, f.heures_hebdo, f.date_debut, f.date_fin,
                 (SELECT g.id FROM ent_agent g JOIN ent_personne p ON p.etablissement_id = g.etablissement_id AND p.id = g.personne_id
                   WHERE g.etablissement_id = f.etablissement_id AND g.fusionne_dans_agent_id IS NULL AND p.user_id = f.aesh_user_id
                   ORDER BY g.id LIMIT 1) AS agent_propose
@@ -276,6 +278,11 @@ impl PgEnt {
                 }
             };
             marquer(&mut tx, etab, "aesh", source.id, cible, source.eleve_id, acteur).await?;
+            // L'ancien écran ne renseignait pas le compte : sans ligne en regard, l'AESH désigné ne verrait rien ailleurs.
+            crate::inclusion_in4a::tenir_en_regard(&mut tx, etab, &crate::inclusion_in4a::EnRegard {
+                eleve: source.eleve_id, agent: c.agent_id, heures: source.heures_hebdo, du: source.date_debut, au: source.date_fin,
+                acteur, accompagnement: cible, ancien: Some(source.id),
+            }).await?;
             inc_tracer(&mut tx, etab, acteur, role, Some(source.eleve_id), "accompagnement", "creer").await?;
             fait.aesh += 1;
         }

@@ -95,6 +95,7 @@ pub struct AeshAReprendre {
     pub prenom: String,
     pub aesh_nom: String,
     pub heures_hebdo: Option<i16>,
+    pub date_fin: Option<NaiveDate>,
     pub agent_propose: Option<Uuid>,
 }
 

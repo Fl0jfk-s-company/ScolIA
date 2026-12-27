@@ -661,9 +661,11 @@ fn Apercu(a: ApercuReprise, ecriture: Ecriture) -> impl IntoView {
             let genre = RwSignal::new("individuelle".to_string());
             let heures = RwSignal::new(x.heures_hebdo.map(|h| h.to_string()).unwrap_or_default());
             choix.push((id, agent, genre, heures));
+            let fin_prevue = x.date_fin.map(|d| format!("Fin prévue le {} : à terminer à cette date, la reprise ne l'arrête pas seule.", d.format("%d/%m/%Y")));
             view! {
                 <fieldset>
                     <legend>{format!("{} {} : « {} »", x.prenom, x.nom, x.aesh_nom)}</legend>
+                    {fin_prevue.map(|t| view! { <p>{t}</p> })}
                     <Selection id=format!("rp-a-{id}") libelle="Accompagnant correspondant (laisser vide pour ne pas reprendre)" valeur=agent options=options_agents(&a.agents)/>
                     <Selection id=format!("rp-t-{id}") libelle="Type" valeur=genre options=options(&TYPES)/>
                     <ChampTexte id=format!("rp-h-{id}") libelle="Heures par semaine" valeur=heures inputmode="decimal"/>

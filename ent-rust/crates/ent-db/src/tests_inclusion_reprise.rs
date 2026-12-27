@@ -2,6 +2,7 @@
 //! éprouvée contre PostgreSQL (feature `labo`). Sans `ENT_DATABASE_URL`, ignorée.
 
 use super::tests_sante_s3::{interdit, labo, refus};
+use crate::inclusion_in4a::{AffecterAccompagnant, TerminerAccompagnement};
 use crate::inclusion_reprise::{AppliquerReprise, ChoixAesh};
 use uuid::Uuid;
 
@@ -67,4 +68,28 @@ async fn reprise_apercu_confirmation_rejeu_sans_rien_effacer() {
     let cr = ent.inclusion_reunion_comptes_rendus_for_actor(etab, dir, "direction", reprise.id).await.unwrap();
     assert_eq!(cr[0].texte, "Point fait avec la famille.");
     assert!(ent.inclusion_candidats_for_actor(etab, dir, "direction", Some(tom)).await.unwrap().agents.iter().any(|x| x.id == agent));
+
+    // L'agent désigné à la reprise est vu par les modules qui lisent encore l'ancienne table.
+    let actives = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM ent_aesh_affectation WHERE etablissement_id = $1 AND eleve_id = $2 AND aesh_user_id = $3
+                AND (date_fin IS NULL OR date_fin >= current_date)")
+            .bind(etab).bind(tom).bind(cpe).fetch_one(pool).await.unwrap()
+    };
+    assert!(actives().await >= 1);
+
+    // Retrait d'un accompagnement qui ne commence que dans dix jours : aucun accès ne doit rester, ni alors ni avant.
+    let fin = || TerminerAccompagnement { motif: "autre".into() };
+    for a in ent.inclusion_accompagnements_for_actor(etab, dir, "direction", Some(tom), false).await.unwrap() {
+        ent.inclusion_accompagnement_terminer_for_actor(etab, dir, "direction", a.id, fin()).await.unwrap();
+    }
+    assert_eq!(actives().await, 0);
+    let futur = AffecterAccompagnant {
+        eleve_id: tom, agent_id: agent, type_accompagnement: "individuelle".into(), minutes_notifiees: 360,
+        du: Some(ent.aujourdhui_etablissement(etab).await.unwrap() + chrono::Duration::days(10)), temporaire: false,
+    };
+    let v = ent.inclusion_accompagnement_affecter_for_actor(etab, dir, "direction", futur).await.unwrap();
+    assert!(actives().await >= 1);
+    ent.inclusion_accompagnement_terminer_for_actor(etab, dir, "direction", v.id, fin()).await.unwrap();
+    assert_eq!(actives().await, 0);
 }
