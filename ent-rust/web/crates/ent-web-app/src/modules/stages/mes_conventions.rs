@@ -7,13 +7,13 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 
 use super::convention::phrase_envois;
-use ent_types::stages::SignalerStageBody;
-use ent_web_ui::{Selection, ZoneTexte};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::telechargement::enregistrer_telechargement;
 use crate::noyau::temps::date_longue;
+use ent_types::stages::SignalerStageBody;
+use ent_web_ui::{Selection, ZoneTexte};
 
 #[component]
 pub fn PageMesConventions() -> impl IntoView {

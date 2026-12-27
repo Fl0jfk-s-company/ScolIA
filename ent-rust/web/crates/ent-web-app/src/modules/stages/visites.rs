@@ -4,7 +4,8 @@
 use chrono::NaiveDate;
 use ent_types::stages_visites::*;
 use ent_web_ui::{
-    Badge, Bouton, ChampTexte, EnTetePage, EtatVide, LienBouton, Selection, Squelette, TonEtat, Variante, ZoneTexte,
+    Badge, Bouton, ChampTexte, EnTetePage, EtatVide, LienBouton, Selection, Squelette, TonEtat,
+    Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -35,7 +36,9 @@ fn libelle_modalite(m: &str) -> &'static str {
 }
 
 fn choix(l: &[(&str, &str)]) -> Vec<(String, String)> {
-    l.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+    l.iter()
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .collect()
 }
 
 fn oui_non(v: &str) -> Option<bool> {
@@ -95,7 +98,8 @@ pub fn PageVisites() -> impl IntoView {
 
 #[component]
 pub fn SectionVisites(id: Uuid, ecriture: Ecriture) -> impl IntoView {
-    let donnees = LocalResource::new(move || async move { session::client().stages_visites(id).await });
+    let donnees =
+        LocalResource::new(move || async move { session::client().stages_visites(id).await });
     view! {
         <section class="stg-groupe" aria-labelledby="stg-h-visites">
             <h2 id="stg-h-visites">"Visites et contacts"</h2>
@@ -120,11 +124,17 @@ fn ligne_visite(v: &VisiteStageDto) -> impl IntoView + use<> {
         _ => ("Prévue", TonEtat::Neutre),
     };
     let notes = [
-        v.motif_supplement.clone().map(|m| format!("Difficulté : {m}")),
-        v.motif_distance.clone().map(|m| format!("À distance : {m}")),
+        v.motif_supplement
+            .clone()
+            .map(|m| format!("Difficulté : {m}")),
+        v.motif_distance
+            .clone()
+            .map(|m| format!("À distance : {m}")),
         v.motif_annulation.clone().map(|m| format!("Annulée : {m}")),
-        v.presence_constatee.map(|b| format!("Élève présent : {}", if b { "oui" } else { "non" })),
-        v.securite_ok.map(|b| format!("Sécurité correcte : {}", if b { "oui" } else { "non" })),
+        v.presence_constatee
+            .map(|b| format!("Élève présent : {}", if b { "oui" } else { "non" })),
+        v.securite_ok
+            .map(|b| format!("Sécurité correcte : {}", if b { "oui" } else { "non" })),
         v.compte_rendu.clone(),
     ];
     view! {
@@ -184,12 +194,17 @@ fn Geste(id: Uuid, visite: Uuid, ecriture: Ecriture) -> impl IntoView {
             let client = session::client();
             match quoi.get_untracked().as_str() {
                 "distance" => {
-                    let b = RemplacerVisiteStageBody { modalite: modalite.get_untracked(), motif: t };
+                    let b = RemplacerVisiteStageBody {
+                        modalite: modalite.get_untracked(),
+                        motif: t,
+                    };
                     client.stages_remplacer_visite(id, visite, &b).await?;
                     Ok("Visite remplacée par un échange à distance.".to_string())
                 }
                 "annulation" => {
-                    client.stages_annuler_visite(id, visite, &AnnulerVisiteStageBody { motif: t }).await?;
+                    client
+                        .stages_annuler_visite(id, visite, &AnnulerVisiteStageBody { motif: t })
+                        .await?;
                     Ok("Visite annulée.".to_string())
                 }
                 _ => {
@@ -237,7 +252,9 @@ fn Planifier(id: Uuid, ecriture: Ecriture) -> impl IntoView {
     let motif = RwSignal::new(String::new());
     let planifier = move |_| {
         let Ok(prevue_le) = NaiveDate::parse_from_str(&jour.get_untracked(), "%Y-%m-%d") else {
-            ecriture.erreur.set(Some("Choisissez le jour de la visite.".to_string()));
+            ecriture
+                .erreur
+                .set(Some("Choisissez le jour de la visite.".to_string()));
             return;
         };
         let b = PlanifierVisiteStageBody {
@@ -251,10 +268,16 @@ fn Planifier(id: Uuid, ecriture: Ecriture) -> impl IntoView {
             Ok("Visite prévue.".to_string())
         });
     };
-    let types = ["debut", "suivi", "rencontre", "evaluation", "supplementaire"]
-        .iter()
-        .map(|t| (t.to_string(), libelle_type(t).to_string()))
-        .collect::<Vec<_>>();
+    let types = [
+        "debut",
+        "suivi",
+        "rencontre",
+        "evaluation",
+        "supplementaire",
+    ]
+    .iter()
+    .map(|t| (t.to_string(), libelle_type(t).to_string()))
+    .collect::<Vec<_>>();
     view! {
         <h3>"Prévoir une visite ou un contact"</h3>
         <Selection id="stg-vp-type" libelle="Nature" valeur=quoi options=types/>
@@ -274,7 +297,13 @@ fn Accueil(id: Uuid, a: Option<AccueilStageDto>, ecriture: Ecriture) -> impl Int
     let activites = depart(a.as_ref().map(|a| a.activites));
     let commentaire = RwSignal::new(a.and_then(|a| a.commentaire).unwrap_or_default());
     let notes = || {
-        choix(&[("", "À choisir"), ("1", "Insuffisant"), ("2", "Moyen"), ("3", "Bien"), ("4", "Très bien")])
+        choix(&[
+            ("", "À choisir"),
+            ("1", "Insuffisant"),
+            ("2", "Moyen"),
+            ("3", "Bien"),
+            ("4", "Très bien"),
+        ])
     };
     let enregistrer = move |_| {
         let n = |s: RwSignal<String>| s.get_untracked().parse::<i16>().unwrap_or(0);

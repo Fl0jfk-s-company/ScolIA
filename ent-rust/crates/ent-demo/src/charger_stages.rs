@@ -18,7 +18,10 @@ struct CachetDemo;
 
 impl CachetEtablissement for CachetDemo {
     fn sceller(&self, _etablissement: Uuid, pdf: &[u8]) -> Result<Scelle, ErreurCachet> {
-        Ok(Scelle { octets: pdf.to_vec(), cle_ref: "dev-non-scelle".into() })
+        Ok(Scelle {
+            octets: pdf.to_vec(),
+            cle_ref: "dev-non-scelle".into(),
+        })
     }
 }
 
@@ -28,9 +31,18 @@ fn ecriture(quoi: &str, e: impl std::fmt::Display) -> ErreurDemo {
 
 /// Rend le nombre de stages signés.
 pub async fn charger_stages(ent: &PgEnt, etab: Uuid, direction: Uuid) -> Result<usize, ErreurDemo> {
-    let a = Acteur { etablissement_id: etab, user_id: direction, role: "direction" };
+    let a = Acteur {
+        etablissement_id: etab,
+        user_id: direction,
+        role: "direction",
+    };
     let deja = ent
-        .dossiers_stage_for_actor(etab, direction, "direction", &FiltreStagesDossiers::default())
+        .dossiers_stage_for_actor(
+            etab,
+            direction,
+            "direction",
+            &FiltreStagesDossiers::default(),
+        )
         .await
         .map_err(|e| ecriture("lecture", e))?;
     if !deja.is_empty() {
@@ -52,14 +64,20 @@ pub async fn charger_stages(ent: &PgEnt, etab: Uuid, direction: Uuid) -> Result<
         direction,
         "direction",
         ModifierParametresStageBody {
-            assurance: Some(Some(AssuranceBody { assureur_nom: "MAIF".into(), contrat: "ETAB-2041".into() })),
+            assurance: Some(Some(AssuranceBody {
+                assureur_nom: "MAIF".into(),
+                contrat: "ETAB-2041".into(),
+            })),
             ..Default::default()
         },
     )
     .await
     .map_err(|e| ecriture("assurance", e))?;
     let aujourdhui = Utc::now().date_naive();
-    let (du, au) = (aujourdhui - Duration::days(7), aujourdhui + Duration::days(14));
+    let (du, au) = (
+        aujourdhui - Duration::days(7),
+        aujourdhui + Duration::days(14),
+    );
     let periode = ent
         .creer_periode_stage_for_actor(
             etab,
@@ -73,7 +91,13 @@ pub async fn charger_stages(ent: &PgEnt, etab: Uuid, direction: Uuid) -> Result<
                 au,
                 individuelle: true,
                 motif: Some("Démonstration".into()),
-                publics: eleves.iter().map(|e| PublicPeriodeDto { eleve_id: Some(*e), ..Default::default() }).collect(),
+                publics: eleves
+                    .iter()
+                    .map(|e| PublicPeriodeDto {
+                        eleve_id: Some(*e),
+                        ..Default::default()
+                    })
+                    .collect(),
             },
         )
         .await
@@ -137,7 +161,11 @@ pub async fn charger_stages(ent: &PgEnt, etab: Uuid, direction: Uuid) -> Result<
         .referents_stage_for_actor(etab, direction, "direction")
         .await
         .map_err(|e| ecriture("référents", e))?;
-    let referent = referents.iter().find(|r| r.role.starts_with("prof")).or(referents.first()).map(|r| r.id);
+    let referent = referents
+        .iter()
+        .find(|r| r.role.starts_with("prof"))
+        .or(referents.first())
+        .map(|r| r.id);
     let rendu = RenduPdfDocuments;
     let cachet = CachetDemo;
     let ctx = ContexteSignature {
@@ -149,7 +177,8 @@ pub async fn charger_stages(ent: &PgEnt, etab: Uuid, direction: Uuid) -> Result<
         horodatage: &HorodatageAucun,
     };
     let base = "http://localhost";
-    let scan = base64::engine::general_purpose::STANDARD.encode(ent_pdf::Document::new(ent_pdf::Meta::default()).octets());
+    let scan = base64::engine::general_purpose::STANDARD
+        .encode(ent_pdf::Document::new(ent_pdf::Meta::default()).octets());
     let mut signes = 0;
     for eleve in eleves {
         let s = ent
@@ -177,7 +206,16 @@ pub async fn charger_stages(ent: &PgEnt, etab: Uuid, direction: Uuid) -> Result<
         let jours = (1..=5)
             .map(|j| JourTypeDto {
                 jour_semaine: j,
-                plages: vec![PlageStageDto { debut_min: 9 * 60, fin_min: 12 * 60 }, PlageStageDto { debut_min: 13 * 60, fin_min: 16 * 60 }],
+                plages: vec![
+                    PlageStageDto {
+                        debut_min: 9 * 60,
+                        fin_min: 12 * 60,
+                    },
+                    PlageStageDto {
+                        debut_min: 13 * 60,
+                        fin_min: 16 * 60,
+                    },
+                ],
             })
             .collect();
         let mut s = ent
@@ -186,7 +224,11 @@ pub async fn charger_stages(ent: &PgEnt, etab: Uuid, direction: Uuid) -> Result<
                 direction,
                 "direction",
                 s.id,
-                DefinirHorairesBody { version: s.version, semaine_type: jours, exceptions: vec![] },
+                DefinirHorairesBody {
+                    version: s.version,
+                    semaine_type: jours,
+                    exceptions: vec![],
+                },
             )
             .await
             .map_err(|e| ecriture("horaires", e))?;
@@ -200,7 +242,11 @@ pub async fn charger_stages(ent: &PgEnt, etab: Uuid, direction: Uuid) -> Result<
                     direction,
                     "direction",
                     s.id,
-                    TransitionStageBody { version: s.version, vers: vers.into(), motif: None },
+                    TransitionStageBody {
+                        version: s.version,
+                        vers: vers.into(),
+                        motif: None,
+                    },
                 )
                 .await
                 .map_err(|e| ecriture("passage", e))?;
@@ -208,7 +254,10 @@ pub async fn charger_stages(ent: &PgEnt, etab: Uuid, direction: Uuid) -> Result<
         ent.valider_stage_for_actor(
             &a,
             s.id,
-            ValiderStageBody { version: s.version, signataire_agent_id: None },
+            ValiderStageBody {
+                version: s.version,
+                signataire_agent_id: None,
+            },
             &ctx,
             base,
         )
@@ -227,7 +276,12 @@ pub async fn charger_stages(ent: &PgEnt, etab: Uuid, direction: Uuid) -> Result<
                 &a,
                 s.id,
                 PapierConventionBody {
-                    signataires: convention.signataires.iter().filter(|x| x.etat == "invite").map(|x| x.id).collect(),
+                    signataires: convention
+                        .signataires
+                        .iter()
+                        .filter(|x| x.etat == "invite")
+                        .map(|x| x.id)
+                        .collect(),
                     fichier_base64: scan.clone(),
                 },
                 &ctx,

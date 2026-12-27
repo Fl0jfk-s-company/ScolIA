@@ -91,23 +91,29 @@ impl Contexte {
         if admis.contains(&self.etat.as_str()) {
             Ok(())
         } else {
-            Err(refus(RefusMetier::Conflit, "l'état du dossier ne permet pas ce geste"))
+            Err(refus(
+                RefusMetier::Conflit,
+                "l'état du dossier ne permet pas ce geste",
+            ))
         }
     }
     fn dates(&self) -> R<(NaiveDate, NaiveDate)> {
-        self.du.zip(self.au).ok_or_else(|| refus(RefusMetier::Conflit, "le dossier n'a pas de dates"))
+        self.du
+            .zip(self.au)
+            .ok_or_else(|| refus(RefusMetier::Conflit, "le dossier n'a pas de dates"))
     }
 }
 
 /// Le dossier, verrouillé pour la transaction.
 async fn verrou(conn: &mut PgConnection, etab: Uuid, stage: Uuid) -> R<String> {
-    let l: Option<(String,)> =
-        sqlx::query_as("SELECT etat FROM ent_stage WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
-            .bind(etab)
-            .bind(stage)
-            .fetch_optional(conn)
-            .await
-            .map_err(ecriture)?;
+    let l: Option<(String,)> = sqlx::query_as(
+        "SELECT etat FROM ent_stage WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(etab)
+    .bind(stage)
+    .fetch_optional(conn)
+    .await
+    .map_err(ecriture)?;
     l.map(|l| l.0).ok_or_else(introuvable)
 }
 
@@ -128,10 +134,18 @@ async fn changer_etat(conn: &mut PgConnection, etab: Uuid, stage: Uuid, etat: &s
 impl PgEnt {
     async fn contexte_incidents(&self, a: &Acteur<'_>, stage: Uuid) -> R<Contexte> {
         let etab = a.etablissement_id;
-        let preparer = self.a_action_etablissement(etab, a.user_id, a.role, Action::StagesPreparer).await?;
-        let direction = self.a_action_etablissement(etab, a.user_id, a.role, Action::StagesParametrer).await?;
-        let ddf = self.a_action_etablissement(etab, a.user_id, a.role, Action::StagesPeriodesGerer).await?;
-        let lecteur = self.peut_lire_stages_etablissement(etab, a.user_id, a.role).await?;
+        let preparer = self
+            .a_action_etablissement(etab, a.user_id, a.role, Action::StagesPreparer)
+            .await?;
+        let direction = self
+            .a_action_etablissement(etab, a.user_id, a.role, Action::StagesParametrer)
+            .await?;
+        let ddf = self
+            .a_action_etablissement(etab, a.user_id, a.role, Action::StagesPeriodesGerer)
+            .await?;
+        let lecteur = self
+            .peut_lire_stages_etablissement(etab, a.user_id, a.role)
+            .await?;
         let mut tx = tenant(self.pool(), etab).await?;
         let l = sqlx::query(
             "SELECT eleve_id, etat, du, au, referent_personne_id, tuteur_contact_id, entreprise_id, dispositif_code
@@ -163,7 +177,11 @@ impl PgEnt {
         })
     }
 
-    pub async fn incidents_stage_for_actor(&self, a: &Acteur<'_>, stage: Uuid) -> R<IncidentsStageDto> {
+    pub async fn incidents_stage_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        stage: Uuid,
+    ) -> R<IncidentsStageDto> {
         let c = self.contexte_incidents(a, stage).await?;
         c.exiger(c.lire())?;
         let etab = a.etablissement_id;
@@ -182,8 +200,14 @@ impl PgEnt {
             .into_iter()
             .map(|(type_arret, du, au, motif)| {
                 // Le motif d'une violence ne se lit que du référent et de la direction.
-                let voir = c.referent || c.direction || (c.preparer && motif != "violence_harcelement");
-                ArretStageDto { type_arret, du, au, motif_code: voir.then_some(motif) }
+                let voir =
+                    c.referent || c.direction || (c.preparer && motif != "violence_harcelement");
+                ArretStageDto {
+                    type_arret,
+                    du,
+                    au,
+                    motif_code: voir.then_some(motif),
+                }
             })
             .collect();
         let jours: Vec<(NaiveDate,)> = sqlx::query_as(
@@ -225,7 +249,9 @@ impl PgEnt {
             for j in du.iter_days().take_while(|j| *j <= au) {
                 if !matches!(j.weekday(), Weekday::Sat | Weekday::Sun)
                     && !est_ferie(j)
-                    && arrets.iter().any(|x| x.du <= j && x.au.is_none_or(|f| j <= f))
+                    && arrets
+                        .iter()
+                        .any(|x| x.du <= j && x.au.is_none_or(|f| j <= f))
                 {
                     jours_a_rattraper += 1;
                 }
@@ -261,7 +287,9 @@ impl PgEnt {
         };
         fin(tx).await?;
         let actif = matches!(c.etat.as_str(), "signe" | "en_cours");
-        let suspendu = arrets.iter().any(|x| x.type_arret == "suspension" && x.au.is_none());
+        let suspendu = arrets
+            .iter()
+            .any(|x| x.type_arret == "suspension" && x.au.is_none());
         Ok(IncidentsStageDto {
             etat: c.etat.clone(),
             arrets,
@@ -273,7 +301,8 @@ impl PgEnt {
             peut_jour_lycee: actif && c.suivre(),
             peut_suspendre: actif && (c.direction || c.ddf || c.preparer),
             peut_interrompre: actif && (c.direction || c.preparer),
-            peut_reprendre: c.etat == "interrompu" && (c.direction || c.ddf || (c.preparer && !suspendu)),
+            peut_reprendre: c.etat == "interrompu"
+                && (c.direction || c.ddf || (c.preparer && !suspendu)),
             peut_rompre: (actif || c.etat == "interrompu") && c.direction,
             peut_accident: c.suivre() && !matches!(c.etat.as_str(), "annule" | "recherche"),
             peut_interdire: c.direction && c.organisme.is_some() && !organisme_interdit,
@@ -281,7 +310,14 @@ impl PgEnt {
     }
 
     /// Référent, famille, direction (et tuteur après une rupture) : un courriel sans motif.
-    async fn prevenir_incident(&self, etab: Uuid, c: &Contexte, stage: Uuid, quoi: &str, tuteur: bool) {
+    async fn prevenir_incident(
+        &self,
+        etab: Uuid,
+        c: &Contexte,
+        stage: Uuid,
+        quoi: &str,
+        tuteur: bool,
+    ) {
         let r: R<()> = async {
             let mut tx = tenant(self.pool(), etab).await?;
             let jour = jour_etab(&mut tx, etab).await?;
@@ -337,30 +373,62 @@ impl PgEnt {
     }
 
     /// Suspension (immédiate), interruption ou rupture (`type_arret`).
-    pub async fn arreter_stage_for_actor(&self, a: &Acteur<'_>, stage: Uuid, type_arret: &str, b: ArretStageBody) -> R<()> {
+    pub async fn arreter_stage_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        stage: Uuid,
+        type_arret: &str,
+        b: ArretStageBody,
+    ) -> R<()> {
         let c = self.contexte_incidents(a, stage).await?;
-        let (liste, etat, fait, ev, quoi): (&[(&str, &str)], &str, &str, &str, &str) = match type_arret {
-            "suspension" => {
-                c.exiger(c.direction || c.ddf || c.preparer)?;
-                (&MOTIFS_SUSPENSION, "interrompu", "suspendu", "stages.suspendu", "stage suspendu")
-            }
-            "interruption" => {
-                c.exiger(c.direction || c.preparer)?;
-                (&MOTIFS_INTERRUPTION, "interrompu", "interrompu", "stages.interrompu", "stage interrompu")
-            }
-            "rupture" => {
-                c.exiger(c.direction)?;
-                (&MOTIFS_RUPTURE, "rompu", "rompu", "stages.rompu", "stage rompu")
-            }
-            _ => return Err(refus(RefusMetier::Invalide, "geste inconnu")),
-        };
+        let (liste, etat, fait, ev, quoi): (&[(&str, &str)], &str, &str, &str, &str) =
+            match type_arret {
+                "suspension" => {
+                    c.exiger(c.direction || c.ddf || c.preparer)?;
+                    (
+                        &MOTIFS_SUSPENSION,
+                        "interrompu",
+                        "suspendu",
+                        "stages.suspendu",
+                        "stage suspendu",
+                    )
+                }
+                "interruption" => {
+                    c.exiger(c.direction || c.preparer)?;
+                    (
+                        &MOTIFS_INTERRUPTION,
+                        "interrompu",
+                        "interrompu",
+                        "stages.interrompu",
+                        "stage interrompu",
+                    )
+                }
+                "rupture" => {
+                    c.exiger(c.direction)?;
+                    (
+                        &MOTIFS_RUPTURE,
+                        "rompu",
+                        "rompu",
+                        "stages.rompu",
+                        "stage rompu",
+                    )
+                }
+                _ => return Err(refus(RefusMetier::Invalide, "geste inconnu")),
+            };
         motif_connu(liste, &b.motif_code)?;
         let etab = a.etablissement_id;
         let mut tx = tenant(self.pool(), etab).await?;
         let etat_avant = verrou(&mut tx, etab, stage).await?;
-        let admis: &[&str] = if type_arret == "rupture" { &["signe", "en_cours", "interrompu"] } else { &["signe", "en_cours"] };
+        let admis: &[&str] = if type_arret == "rupture" {
+            &["signe", "en_cours", "interrompu"]
+        } else {
+            &["signe", "en_cours"]
+        };
         if !admis.contains(&etat_avant.as_str()) {
-            return Err(refus(RefusMetier::Conflit, "l'état du dossier ne permet pas ce geste"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "l'état du dossier ne permet pas ce geste",
+            ));
         }
         let (du, au) = c.dates()?;
         let aujourdhui = jour_etab(&mut tx, etab).await?;
@@ -371,7 +439,10 @@ impl PgEnt {
         // Avant le début, l'arrêt vaut dès le premier jour.
         let effet = effet.max(du);
         if effet > au {
-            return Err(refus(RefusMetier::Invalide, "cette date est après la fin du stage"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "cette date est après la fin du stage",
+            ));
         }
         sqlx::query(
             "INSERT INTO ent_stage_arret (id, etablissement_id, stage_id, type, du, motif_code, etat_avant, decide_par)
@@ -390,17 +461,41 @@ impl PgEnt {
         .map_err(ecriture)?;
         changer_etat(&mut tx, etab, stage, etat).await?;
         let moi = personne_de(&mut tx, etab, a.user_id).await?;
-        journaliser(&mut tx, etab, stage, fait, Some(&etat_avant), Some(etat), None, moi).await?;
-        evenement(&mut tx, etab, ev, stage, a.user_id, json!({ "stage_id": stage, "date": effet })).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            stage,
+            fait,
+            Some(&etat_avant),
+            Some(etat),
+            None,
+            moi,
+        )
+        .await?;
+        evenement(
+            &mut tx,
+            etab,
+            ev,
+            stage,
+            a.user_id,
+            json!({ "stage_id": stage, "date": effet }),
+        )
+        .await?;
         // L'appel du jour peut déjà être pré-rempli : il suit tout de suite.
         crate::assiduite_attendus::synchroniser(&mut tx, etab, aujourdhui, &[c.eleve_id]).await?;
         fin(tx).await?;
-        self.prevenir_incident(etab, &c, stage, quoi, type_arret == "rupture").await;
+        self.prevenir_incident(etab, &c, stage, quoi, type_arret == "rupture")
+            .await;
         Ok(())
     }
 
     /// `jour` : premier jour de retour en entreprise.
-    pub async fn reprendre_stage_for_actor(&self, a: &Acteur<'_>, stage: Uuid, b: JourStageBody) -> R<()> {
+    pub async fn reprendre_stage_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        stage: Uuid,
+        b: JourStageBody,
+    ) -> R<()> {
         let c = self.contexte_incidents(a, stage).await?;
         c.exiger(c.direction || c.ddf || c.preparer)?;
         let etab = a.etablissement_id;
@@ -418,12 +513,16 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(ecriture)?;
-        let (id, type_arret, du, etat_avant) = l.ok_or_else(|| refus(RefusMetier::Conflit, "aucun arrêt en cours"))?;
+        let (id, type_arret, du, etat_avant) =
+            l.ok_or_else(|| refus(RefusMetier::Conflit, "aucun arrêt en cours"))?;
         if type_arret == "suspension" {
             c.exiger(c.direction || c.ddf)?;
         }
         if b.jour < du || c.au.is_some_and(|au| b.jour > au) {
-            return Err(refus(RefusMetier::Invalide, "la reprise doit se faire entre l'arrêt et la fin du stage"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "la reprise doit se faire entre l'arrêt et la fin du stage",
+            ));
         }
         sqlx::query(
             "UPDATE ent_stage_arret SET au = $3, repris_par = $4, repris_le = now()
@@ -438,23 +537,50 @@ impl PgEnt {
         .map_err(ecriture)?;
         changer_etat(&mut tx, etab, stage, &etat_avant).await?;
         let moi = personne_de(&mut tx, etab, a.user_id).await?;
-        journaliser(&mut tx, etab, stage, "repris", Some(&etat), Some(&etat_avant), None, moi).await?;
-        evenement(&mut tx, etab, "stages.repris", stage, a.user_id, json!({ "stage_id": stage, "date": b.jour })).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            stage,
+            "repris",
+            Some(&etat),
+            Some(&etat_avant),
+            None,
+            moi,
+        )
+        .await?;
+        evenement(
+            &mut tx,
+            etab,
+            "stages.repris",
+            stage,
+            a.user_id,
+            json!({ "stage_id": stage, "date": b.jour }),
+        )
+        .await?;
         let aujourdhui = jour_etab(&mut tx, etab).await?;
         crate::assiduite_attendus::synchroniser(&mut tx, etab, aujourdhui, &[c.eleve_id]).await?;
         fin(tx).await?;
-        self.prevenir_incident(etab, &c, stage, "reprise du stage", false).await;
+        self.prevenir_incident(etab, &c, stage, "reprise du stage", false)
+            .await;
         Ok(())
     }
 
     /// STG-266 : ce jour-là l'élève est au lycée, donc attendu à l'appel. Rejouable.
-    pub async fn jour_au_lycee_stage_for_actor(&self, a: &Acteur<'_>, stage: Uuid, b: JourStageBody) -> R<()> {
+    pub async fn jour_au_lycee_stage_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        stage: Uuid,
+        b: JourStageBody,
+    ) -> R<()> {
         let c = self.contexte_incidents(a, stage).await?;
         c.exiger(c.suivre())?;
         c.exiger_etat(&["signe", "en_cours"])?;
         let (du, au) = c.dates()?;
         if b.jour < du || b.jour > au {
-            return Err(refus(RefusMetier::Invalide, "ce jour n'est pas dans les dates du stage"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "ce jour n'est pas dans les dates du stage",
+            ));
         }
         let etab = a.etablissement_id;
         let mut tx = tenant(self.pool(), etab).await?;
@@ -473,7 +599,15 @@ impl PgEnt {
         if r.rows_affected() == 1 {
             let moi = personne_de(&mut tx, etab, a.user_id).await?;
             journaliser(&mut tx, etab, stage, "jour_au_lycee", None, None, None, moi).await?;
-            evenement(&mut tx, etab, "stages.jour_au_lycee", stage, a.user_id, json!({ "stage_id": stage, "date": b.jour })).await?;
+            evenement(
+                &mut tx,
+                etab,
+                "stages.jour_au_lycee",
+                stage,
+                a.user_id,
+                json!({ "stage_id": stage, "date": b.jour }),
+            )
+            .await?;
             crate::assiduite_attendus::synchroniser(&mut tx, etab, b.jour, &[c.eleve_id]).await?;
         }
         fin(tx).await?;
@@ -481,32 +615,51 @@ impl PgEnt {
     }
 
     /// STG-261 : ouvre le dossier d'accident, calcule l'échéance, prévient la direction.
-    pub async fn ouvrir_accident_stage_for_actor(&self, a: &Acteur<'_>, stage: Uuid, b: AccidentStageBody) -> R<()> {
+    pub async fn ouvrir_accident_stage_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        stage: Uuid,
+        b: AccidentStageBody,
+    ) -> R<()> {
         let c = self.contexte_incidents(a, stage).await?;
         c.exiger(c.suivre())?;
         if matches!(c.etat.as_str(), "annule" | "recherche") {
-            return Err(refus(RefusMetier::Conflit, "ce dossier n'a pas de stage en cours"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "ce dossier n'a pas de stage en cours",
+            ));
         }
         if !["organisme", "trajet", "autre"].contains(&b.lieu.as_str()) {
             return Err(refus(RefusMetier::Invalide, "lieu inconnu"));
         }
         let (du, au) = c.dates()?;
         if b.survenu_le < du || b.survenu_le > au {
-            return Err(refus(RefusMetier::Invalide, "ce jour n'est pas dans les dates du stage"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "ce jour n'est pas dans les dates du stage",
+            ));
         }
         let etab = a.etablissement_id;
         let mut tx = tenant(self.pool(), etab).await?;
         let aujourdhui = jour_etab(&mut tx, etab).await?;
         let connu = b.connu_le.unwrap_or(aujourdhui);
         if connu < b.survenu_le || connu > aujourdhui {
-            return Err(refus(RefusMetier::Invalide, "vérifiez les dates de l'accident"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "vérifiez les dates de l'accident",
+            ));
         }
-        let (regime_at,): (bool,) = sqlx::query_as("SELECT regime_at FROM ref_stage_dispositif WHERE code = $1")
-            .bind(&c.dispositif)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(ecriture)?;
-        let circuit = if regime_at { "organisme" } else { "etablissement" };
+        let (regime_at,): (bool,) =
+            sqlx::query_as("SELECT regime_at FROM ref_stage_dispositif WHERE code = $1")
+                .bind(&c.dispositif)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(ecriture)?;
+        let circuit = if regime_at {
+            "organisme"
+        } else {
+            "etablissement"
+        };
         let echeance = echeance_declaration(connu);
         let r = sqlx::query(
             "INSERT INTO ent_stage_accident (id, etablissement_id, stage_id, survenu_le, connu_le, lieu, circuit, echeance, ouvert_par)
@@ -526,17 +679,41 @@ impl PgEnt {
         .await
         .map_err(ecriture)?;
         if r.rows_affected() == 0 {
-            return Err(refus(RefusMetier::Conflit, "un dossier existe déjà pour cet accident"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "un dossier existe déjà pour cet accident",
+            ));
         }
         let moi = personne_de(&mut tx, etab, a.user_id).await?;
-        journaliser(&mut tx, etab, stage, "accident_signale", None, None, None, moi).await?;
-        evenement(&mut tx, etab, "stages.accident_signale", stage, a.user_id, json!({ "stage_id": stage, "echeance": echeance })).await?;
-        let direction = self.porteurs_du_droit_conn(&mut tx, etab, Action::StagesParametrer).await?;
-        let adresses: Vec<(String,)> = sqlx::query_as("SELECT email FROM ent_user WHERE id = ANY($1) AND email LIKE '%@%'")
-            .bind(&direction)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(ecriture)?;
+        journaliser(
+            &mut tx,
+            etab,
+            stage,
+            "accident_signale",
+            None,
+            None,
+            None,
+            moi,
+        )
+        .await?;
+        evenement(
+            &mut tx,
+            etab,
+            "stages.accident_signale",
+            stage,
+            a.user_id,
+            json!({ "stage_id": stage, "echeance": echeance }),
+        )
+        .await?;
+        let direction = self
+            .porteurs_du_droit_conn(&mut tx, etab, Action::StagesParametrer)
+            .await?;
+        let adresses: Vec<(String,)> =
+            sqlx::query_as("SELECT email FROM ent_user WHERE id = ANY($1) AND email LIKE '%@%'")
+                .bind(&direction)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(ecriture)?;
         let tuteur: Option<(Option<String>,)> = sqlx::query_as(
             "SELECT email FROM ent_entreprise_contact WHERE etablissement_id = $1 AND id = $2 AND actif",
         )
@@ -545,18 +722,22 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(ecriture)?;
-        let (eleve,): (String,) = sqlx::query_as("SELECT prenom || ' ' || nom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(c.eleve_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(ecriture)?;
+        let (eleve,): (String,) = sqlx::query_as(
+            "SELECT prenom || ' ' || nom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(c.eleve_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(ecriture)?;
         fin(tx).await?;
         let ecole = self.nom_etablissement_document(etab).await?;
         let limite = echeance.format("%d/%m/%Y").to_string();
         let objet = format!("Stage de {eleve} : accident signalé, déclaration avant le {limite}");
         for (adresse,) in adresses {
-            let corps = format!("Bonjour,\n\n{objet}.\nLe dossier est dans l'ENT, rubrique Stages.\n\n{ecole}\n");
+            let corps = format!(
+                "Bonjour,\n\n{objet}.\nLe dossier est dans l'ENT, rubrique Stages.\n\n{ecole}\n"
+            );
             self.courriel(&adresse, &objet, corps, Vec::new()).await;
         }
         if circuit == "organisme" {
@@ -564,22 +745,36 @@ impl PgEnt {
                 let corps = format!(
                     "Bonjour,\n\nUn accident concernant {eleve} pendant son stage nous a été signalé. La déclaration à la caisse d'assurance maladie revient à votre organisme, sous 48 heures (hors dimanches et jours fériés), soit au plus tard le {limite}. Merci de nous en adresser sans délai une copie.\n\n{ecole}\n"
                 );
-                self.courriel(&adresse, &format!("Accident pendant le stage de {eleve} : déclaration"), corps, Vec::new())
-                    .await;
+                self.courriel(
+                    &adresse,
+                    &format!("Accident pendant le stage de {eleve} : déclaration"),
+                    corps,
+                    Vec::new(),
+                )
+                .await;
             }
         }
         Ok(())
     }
 
     /// Copie de la déclaration reçue (ou déclaration d'accident scolaire établie).
-    pub async fn piece_accident_stage_for_actor(&self, a: &Acteur<'_>, stage: Uuid, accident: Uuid, b: JourStageBody) -> R<()> {
+    pub async fn piece_accident_stage_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        stage: Uuid,
+        accident: Uuid,
+        b: JourStageBody,
+    ) -> R<()> {
         let c = self.contexte_incidents(a, stage).await?;
         c.exiger(c.direction || c.preparer)?;
         let etab = a.etablissement_id;
         let mut tx = tenant(self.pool(), etab).await?;
         let aujourdhui = jour_etab(&mut tx, etab).await?;
         if b.jour > aujourdhui {
-            return Err(refus(RefusMetier::Invalide, "ce jour n'est pas encore passé"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "ce jour n'est pas encore passé",
+            ));
         }
         let r = sqlx::query(
             "UPDATE ent_stage_accident SET piece_recue_le = $4
@@ -600,18 +795,27 @@ impl PgEnt {
     }
 
     /// STG-269 : interdit l'organisme du dossier après un incident grave (direction).
-    pub async fn interdire_organisme_du_stage_for_actor(&self, a: &Acteur<'_>, stage: Uuid, b: InterdireOrganismeStageBody) -> R<()> {
+    pub async fn interdire_organisme_du_stage_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        stage: Uuid,
+        b: InterdireOrganismeStageBody,
+    ) -> R<()> {
         let c = self.contexte_incidents(a, stage).await?;
         c.exiger(c.direction)?;
-        let organisme = c.organisme.ok_or_else(|| refus(RefusMetier::Conflit, "le dossier n'a pas d'organisme"))?;
+        let organisme = c
+            .organisme
+            .ok_or_else(|| refus(RefusMetier::Conflit, "le dossier n'a pas d'organisme"))?;
         let etab = a.etablissement_id;
         let mut tx = tenant(self.pool(), etab).await?;
-        let (version,): (i32,) = sqlx::query_as("SELECT version FROM ent_entreprise WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(organisme)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(ecriture)?;
+        let (version,): (i32,) = sqlx::query_as(
+            "SELECT version FROM ent_entreprise WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(organisme)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(ecriture)?;
         fin(tx).await?;
         self.changer_etat_organisme_stage_for_actor(
             etab,
@@ -630,11 +834,20 @@ impl PgEnt {
     }
 
     /// STG-268 : « ni en entreprise ni au lycée » sur les trois derniers jours, tant que l'absence n'est pas traitée.
-    pub async fn alertes_introuvables_for_actor(&self, a: &Acteur<'_>) -> R<Vec<AlerteIntrouvableDto>> {
+    pub async fn alertes_introuvables_for_actor(
+        &self,
+        a: &Acteur<'_>,
+    ) -> R<Vec<AlerteIntrouvableDto>> {
         let etab = a.etablissement_id;
-        let tout = self.peut_lire_stages_etablissement(etab, a.user_id, a.role).await?
-            || self.a_action_etablissement(etab, a.user_id, a.role, Action::StagesPreparer).await?
-            || self.a_action_etablissement(etab, a.user_id, a.role, Action::AssiduiteSuivre).await?;
+        let tout = self
+            .peut_lire_stages_etablissement(etab, a.user_id, a.role)
+            .await?
+            || self
+                .a_action_etablissement(etab, a.user_id, a.role, Action::StagesPreparer)
+                .await?
+            || self
+                .a_action_etablissement(etab, a.user_id, a.role, Action::AssiduiteSuivre)
+                .await?;
         let mut tx = tenant(self.pool(), etab).await?;
         let moi = personne_de(&mut tx, etab, a.user_id).await?;
         let jour = jour_etab(&mut tx, etab).await?;

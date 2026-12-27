@@ -13,16 +13,39 @@ async fn arrets_rupture_accident_et_appel() {
     };
     ent.install_mail_dry_run();
     let etab = cast.etablissement_id;
-    let adm = Acteur { etablissement_id: etab, user_id: cast.administratif.user_id, role: "administratif" };
-    let dir = Acteur { etablissement_id: etab, user_id: cast.direction.user_id, role: "direction" };
-    let prof = Acteur { etablissement_id: etab, user_id: cast.prof.user_id, role: "prof" };
+    let adm = Acteur {
+        etablissement_id: etab,
+        user_id: cast.administratif.user_id,
+        role: "administratif",
+    };
+    let dir = Acteur {
+        etablissement_id: etab,
+        user_id: cast.direction.user_id,
+        role: "direction",
+    };
+    let prof = Acteur {
+        etablissement_id: etab,
+        user_id: cast.prof.user_id,
+        role: "prof",
+    };
     let dec = decor(&ent, &cast, &pool, true).await;
     let s = ent
-        .creer_dossier_stage_for_actor(etab, adm.user_id, "administratif", corps_creation(&cast, &dec))
+        .creer_dossier_stage_for_actor(
+            etab,
+            adm.user_id,
+            "administratif",
+            corps_creation(&cast, &dec),
+        )
         .await
         .unwrap();
     let s = ent
-        .modifier_dossier_stage_for_actor(etab, adm.user_id, "administratif", s.id, corps_fiche(1, &dec))
+        .modifier_dossier_stage_for_actor(
+            etab,
+            adm.user_id,
+            "administratif",
+            s.id,
+            corps_fiche(1, &dec),
+        )
         .await
         .unwrap();
     let stage = s.id;
@@ -34,7 +57,10 @@ async fn arrets_rupture_accident_et_appel() {
         .unwrap();
     // Convention signée posée directement : la signature complète a son propre essai.
     let mut tx = pool.begin().await.unwrap();
-    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await.unwrap();
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     sqlx::query(
         "INSERT INTO ent_stage_convention (id, etablissement_id, stage_id, document_id, circuit_id, etat, signee_le)
          VALUES ($3, $1, $2, $3, $3, 'signee', now())",
@@ -52,8 +78,12 @@ async fn arrets_rupture_accident_et_appel() {
         let pool = pool.clone();
         let eleve = cast.eleve_lea_id;
         async move {
-            let mut tx = crate::tenant_tx::TenantTx::begin(&pool, etab).await.unwrap();
-            crate::assiduite_attendus::synchroniser(&mut tx, etab, jour, &[eleve]).await.unwrap();
+            let mut tx = crate::tenant_tx::TenantTx::begin(&pool, etab)
+                .await
+                .unwrap();
+            crate::assiduite_attendus::synchroniser(&mut tx, etab, jour, &[eleve])
+                .await
+                .unwrap();
             let (n,): (i64,) = sqlx::query_as(
                 "SELECT count(*) FROM ent_asd_situation WHERE etablissement_id = $1 AND eleve_id = $2
                     AND origine_ref_type = 'socle_stage' AND debut_jour = $3 AND etat = 'active'",
@@ -74,39 +104,81 @@ async fn arrets_rupture_accident_et_appel() {
 
     // Jour au lycée : le professeur sans lien avec le dossier ne peut rien.
     assert!(matches!(
-        ent.jour_au_lycee_stage_for_actor(&prof, stage, JourStageBody { jour }).await,
+        ent.jour_au_lycee_stage_for_actor(&prof, stage, JourStageBody { jour })
+            .await,
         Err(EntDbError::Forbidden)
     ));
-    ent.jour_au_lycee_stage_for_actor(&adm, stage, JourStageBody { jour }).await.unwrap();
+    ent.jour_au_lycee_stage_for_actor(&adm, stage, JourStageBody { jour })
+        .await
+        .unwrap();
     assert!(!en_stage(jour).await);
     assert!(en_stage(du).await);
 
     // Interruption puis reprise.
-    let corps = |m: &str, d: Option<chrono::NaiveDate>| ArretStageBody { motif_code: m.into(), date: d };
-    assert!(ent.arreter_stage_for_actor(&adm, stage, "interruption", corps("maladie_grave", None)).await.is_err());
-    ent.arreter_stage_for_actor(&adm, stage, "interruption", corps("fermeture_organisme", Some(du))).await.unwrap();
+    let corps = |m: &str, d: Option<chrono::NaiveDate>| ArretStageBody {
+        motif_code: m.into(),
+        date: d,
+    };
+    assert!(ent
+        .arreter_stage_for_actor(&adm, stage, "interruption", corps("maladie_grave", None))
+        .await
+        .is_err());
+    ent.arreter_stage_for_actor(
+        &adm,
+        stage,
+        "interruption",
+        corps("fermeture_organisme", Some(du)),
+    )
+    .await
+    .unwrap();
     assert!(!en_stage(du).await);
-    ent.reprendre_stage_for_actor(&adm, stage, JourStageBody { jour: du + chrono::Duration::days(2) }).await.unwrap();
+    ent.reprendre_stage_for_actor(
+        &adm,
+        stage,
+        JourStageBody {
+            jour: du + chrono::Duration::days(2),
+        },
+    )
+    .await
+    .unwrap();
     assert!(!en_stage(du).await);
     assert!(en_stage(du + chrono::Duration::days(2)).await);
 
     // Accident : une échéance, un seul dossier par jour et par lieu.
-    let acc = AccidentStageBody { survenu_le: du, connu_le: Some(du), lieu: "organisme".into() };
+    let acc = AccidentStageBody {
+        survenu_le: du,
+        connu_le: Some(du),
+        lieu: "organisme".into(),
+    };
     // Les dates du stage d'essai sont futures : l'accident ne peut pas encore avoir eu lieu.
-    assert!(ent.ouvrir_accident_stage_for_actor(&adm, stage, acc).await.is_err());
+    assert!(ent
+        .ouvrir_accident_stage_for_actor(&adm, stage, acc)
+        .await
+        .is_err());
 
     // Rupture : la direction seule ; l'élève reste « en stage » jusqu'à la veille de l'effet.
     let effet = au - chrono::Duration::days(1);
     assert!(matches!(
-        ent.arreter_stage_for_actor(&adm, stage, "rupture", corps("commun_accord", Some(effet))).await,
+        ent.arreter_stage_for_actor(&adm, stage, "rupture", corps("commun_accord", Some(effet)))
+            .await,
         Err(EntDbError::Forbidden)
     ));
-    ent.arreter_stage_for_actor(&dir, stage, "rupture", corps("violence_harcelement", Some(effet))).await.unwrap();
+    ent.arreter_stage_for_actor(
+        &dir,
+        stage,
+        "rupture",
+        corps("violence_harcelement", Some(effet)),
+    )
+    .await
+    .unwrap();
     assert!(!en_stage(effet).await);
     assert!(!en_stage(au).await);
     let vu = ent.incidents_stage_for_actor(&dir, stage).await.unwrap();
     assert_eq!(vu.etat, "rompu");
     assert!(!vu.peut_rompre && vu.arrets.iter().all(|a| a.motif_code.is_some()));
     let vu_adm = ent.incidents_stage_for_actor(&adm, stage).await.unwrap();
-    assert!(vu_adm.arrets.iter().any(|a| a.type_arret == "rupture" && a.motif_code.is_none()));
+    assert!(vu_adm
+        .arrets
+        .iter()
+        .any(|a| a.type_arret == "rupture" && a.motif_code.is_none()));
 }

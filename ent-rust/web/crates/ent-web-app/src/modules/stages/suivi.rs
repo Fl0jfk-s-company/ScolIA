@@ -5,8 +5,8 @@
 use chrono::{NaiveDate, NaiveTime};
 use ent_types::stages::*;
 use ent_web_ui::{
-    Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, LienBouton, Niveau, Selection, Squelette,
-    TonEtat, Variante, ZoneTexte,
+    Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, LienBouton, Niveau, Selection,
+    Squelette, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -106,7 +106,10 @@ fn niveaux_choisis(v: &[(Uuid, RwSignal<String>)]) -> Vec<NiveauStageBody> {
     v.iter()
         .filter_map(|(id, s)| {
             let n = s.get_untracked();
-            (!n.is_empty()).then_some(NiveauStageBody { element_id: *id, niveau: n })
+            (!n.is_empty()).then_some(NiveauStageBody {
+                element_id: *id,
+                niveau: n,
+            })
         })
         .collect()
 }
@@ -162,7 +165,12 @@ pub fn PageSuivis() -> impl IntoView {
 #[component]
 pub fn PageSuivi() -> impl IntoView {
     let params = use_params_map();
-    let id = move || params.read().get("id").and_then(|s| Uuid::parse_str(&s).ok());
+    let id = move || {
+        params
+            .read()
+            .get("id")
+            .and_then(|s| Uuid::parse_str(&s).ok())
+    };
     let version = RwSignal::new(0u32);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     let fiche = LocalResource::new(move || {
@@ -170,7 +178,10 @@ pub fn PageSuivi() -> impl IntoView {
         let id = id();
         async move {
             match id {
-                Some(id) => session::client().stages_suivi(id).await.map(|s| Some((id, s))),
+                Some(id) => session::client()
+                    .stages_suivi(id)
+                    .await
+                    .map(|s| Some((id, s))),
                 None => Ok(None),
             }
         }
@@ -263,7 +274,13 @@ fn Traitement(id: Uuid, signalement: Uuid, ecriture: Ecriture) -> impl IntoView 
     let traiter = move |_| {
         ecriture.lancer(async move {
             session::client()
-                .stages_traiter_signalement(id, signalement, &TraiterSignalementStageBody { note: note.get_untracked() })
+                .stages_traiter_signalement(
+                    id,
+                    signalement,
+                    &TraiterSignalementStageBody {
+                        note: note.get_untracked(),
+                    },
+                )
                 .await?;
             Ok("Signalement traité.".to_string())
         });
@@ -288,7 +305,8 @@ fn Demande(id: Uuid, ecriture: Ecriture) -> impl IntoView {
 
 #[component]
 fn Choix(id: Uuid, ecriture: Ecriture) -> impl IntoView {
-    let refs = LocalResource::new(move || async move { session::client().stages_competences(id).await });
+    let refs =
+        LocalResource::new(move || async move { session::client().stages_competences(id).await });
     view! {
         {move || match refs.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des compétences…"/> }.into_any(),
@@ -367,7 +385,10 @@ fn Validation(id: Uuid, e: EvaluationStageDto, peut: bool, ecriture: Ecriture) -
             session::client()
                 .stages_valider_evaluation(
                     id,
-                    &EvaluerStageBody { niveaux, commentaire: Some(bilan.get_untracked()) },
+                    &EvaluerStageBody {
+                        niveaux,
+                        commentaire: Some(bilan.get_untracked()),
+                    },
                 )
                 .await?;
             Ok("Évaluation validée et portée au suivi des compétences.".to_string())
@@ -390,9 +411,16 @@ pub fn PageLienTuteur() -> impl IntoView {
     let params = use_params_map();
     let requete = use_query_map();
     let jeton = StoredValue::new(params.read_untracked().get("jeton").unwrap_or_default());
-    let etab = StoredValue::new(requete.read_untracked().get("e").and_then(|e| Uuid::parse_str(&e).ok()));
+    let etab = StoredValue::new(
+        requete
+            .read_untracked()
+            .get("e")
+            .and_then(|e| Uuid::parse_str(&e).ok()),
+    );
     let page = LocalResource::new(move || async move {
-        session::client_public().stages_lien_tuteur(&jeton.get_value(), etab.get_value()).await
+        session::client_public()
+            .stages_lien_tuteur(&jeton.get_value(), etab.get_value())
+            .await
     });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| page.refetch()));
     view! {
@@ -433,7 +461,12 @@ fn Tuteur(
     let heure = RwSignal::new(String::new());
     let motif = RwSignal::new(String::new());
     let envoyer = move |t: String| {
-        let b = corps_signalement(&t, &jour.get_untracked(), &heure.get_untracked(), motif.get_untracked());
+        let b = corps_signalement(
+            &t,
+            &jour.get_untracked(),
+            &heure.get_untracked(),
+            motif.get_untracked(),
+        );
         ecriture.lancer(async move {
             session::client_public()
                 .stages_lien_signaler(&jeton.get_value(), etab.get_value(), &b)
@@ -444,7 +477,11 @@ fn Tuteur(
     let tout_va_bien = move |_| {
         ecriture.lancer(async move {
             session::client_public()
-                .stages_lien_signaler(&jeton.get_value(), etab.get_value(), &corps_signalement("presence_ok", "", "", String::new()))
+                .stages_lien_signaler(
+                    &jeton.get_value(),
+                    etab.get_value(),
+                    &corps_signalement("presence_ok", "", "", String::new()),
+                )
                 .await?;
             Ok("Merci, c'est noté.".to_string())
         });
@@ -510,10 +547,16 @@ fn Avis(
                 .stages_lien_evaluer(
                     &jeton.get_value(),
                     etab.get_value(),
-                    &EvaluerStageBody { niveaux, commentaire: Some(commentaire.get_untracked()) },
+                    &EvaluerStageBody {
+                        niveaux,
+                        commentaire: Some(commentaire.get_untracked()),
+                    },
                 )
                 .await?;
-            Ok("Votre avis est envoyé. Vous pouvez encore le corriger avant sa validation.".to_string())
+            Ok(
+                "Votre avis est envoyé. Vous pouvez encore le corriger avant sa validation."
+                    .to_string(),
+            )
         });
     };
     view! {

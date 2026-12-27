@@ -580,8 +580,12 @@ impl ApiClient {
     }
 
     pub async fn stages_competences(&self, id: Uuid) -> Result<Vec<ReferentielStageDto>, ApiError> {
-        self.appel(Methode::Get, &format!("/stages/dossiers/{id}/competences"), None)
-            .await
+        self.appel(
+            Methode::Get,
+            &format!("/stages/dossiers/{id}/competences"),
+            None,
+        )
+        .await
     }
 
     pub async fn stages_demander_evaluation(
@@ -589,8 +593,11 @@ impl ApiClient {
         id: Uuid,
         b: &DemanderEvaluationStageBody,
     ) -> Result<(), ApiError> {
-        self.stages_sans_retour(&format!("/stages/dossiers/{id}/evaluation/demande"), corps(b)?)
-            .await
+        self.stages_sans_retour(
+            &format!("/stages/dossiers/{id}/evaluation/demande"),
+            corps(b)?,
+        )
+        .await
     }
 
     pub async fn stages_valider_evaluation(
@@ -598,8 +605,11 @@ impl ApiClient {
         id: Uuid,
         b: &EvaluerStageBody,
     ) -> Result<(), ApiError> {
-        self.stages_sans_retour(&format!("/stages/dossiers/{id}/evaluation/validation"), corps(b)?)
-            .await
+        self.stages_sans_retour(
+            &format!("/stages/dossiers/{id}/evaluation/validation"),
+            corps(b)?,
+        )
+        .await
     }
 
     pub async fn stages_alerter(&self, id: Uuid, b: &SignalerStageBody) -> Result<(), ApiError> {
@@ -612,7 +622,8 @@ impl ApiClient {
         jeton: &str,
         etab: Option<Uuid>,
     ) -> Result<LienTuteurDto, ApiError> {
-        self.appel(Methode::Get, &lien_suivi(jeton, "", etab), None).await
+        self.appel(Methode::Get, &lien_suivi(jeton, "", etab), None)
+            .await
     }
 
     pub async fn stages_lien_signaler(

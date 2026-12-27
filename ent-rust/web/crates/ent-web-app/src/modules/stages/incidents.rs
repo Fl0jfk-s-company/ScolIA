@@ -3,7 +3,9 @@
 
 use chrono::NaiveDate;
 use ent_types::stages_incidents::*;
-use ent_web_ui::{Alerte, Bouton, Case, ChampTexte, LienBouton, Niveau, Selection, Squelette, Variante, ZoneTexte};
+use ent_web_ui::{
+    Alerte, Bouton, Case, ChampTexte, LienBouton, Niveau, Selection, Squelette, Variante, ZoneTexte,
+};
 use leptos::prelude::*;
 use uuid::Uuid;
 
@@ -17,11 +19,16 @@ fn jour(s: &str) -> Option<NaiveDate> {
 }
 
 fn options(l: &[(&str, &str)]) -> Vec<(String, String)> {
-    l.iter().map(|(c, t)| ((*c).to_string(), (*t).to_string())).collect()
+    l.iter()
+        .map(|(c, t)| ((*c).to_string(), (*t).to_string()))
+        .collect()
 }
 
 fn libelle(l: &[(&str, &str)], code: &str) -> String {
-    l.iter().find(|x| x.0 == code).map_or(code, |x| x.1).to_string()
+    l.iter()
+        .find(|x| x.0 == code)
+        .map_or(code, |x| x.1)
+        .to_string()
 }
 
 fn phrase_arret(a: &ArretStageDto) -> String {
@@ -45,7 +52,8 @@ fn phrase_arret(a: &ArretStageDto) -> String {
 /// Les absences signalées pour des élèves que personne n'a vus au lycée.
 #[component]
 pub fn AlertesIntrouvables() -> impl IntoView {
-    let liste = LocalResource::new(|| async { session::client().stages_alertes_introuvables().await });
+    let liste =
+        LocalResource::new(|| async { session::client().stages_alertes_introuvables().await });
     view! {
         {move || liste.get().and_then(Result::ok).filter(|l| !l.is_empty()).map(|l| view! {
             <section class="stg-groupe" aria-labelledby="stg-h-introuvables">
@@ -68,7 +76,8 @@ pub fn AlertesIntrouvables() -> impl IntoView {
 
 #[component]
 pub fn Incidents(id: Uuid, ecriture: Ecriture) -> impl IntoView {
-    let donnees = LocalResource::new(move || async move { session::client().stages_incidents(id).await });
+    let donnees =
+        LocalResource::new(move || async move { session::client().stages_incidents(id).await });
     view! {
         <section class="stg-groupe" aria-labelledby="stg-h-incidents">
             <h2 id="stg-h-incidents">"Incidents, interruptions et rupture"</h2>
@@ -185,7 +194,9 @@ fn JourAuLycee(id: Uuid, ecriture: Ecriture) -> impl IntoView {
             return;
         };
         ecriture.lancer(async move {
-            session::client().stages_jour_au_lycee(id, &JourStageBody { jour: j }).await?;
+            session::client()
+                .stages_jour_au_lycee(id, &JourStageBody { jour: j })
+                .await?;
             Ok("L'élève est attendu à l'appel ce jour-là.".to_string())
         });
     };
@@ -206,7 +217,9 @@ fn Reprise(id: Uuid, ecriture: Ecriture) -> impl IntoView {
             return;
         };
         ecriture.lancer(async move {
-            session::client().stages_reprendre(id, &JourStageBody { jour: j }).await?;
+            session::client()
+                .stages_reprendre(id, &JourStageBody { jour: j })
+                .await?;
             Ok("Reprise enregistrée.".to_string())
         });
     };
@@ -228,7 +241,11 @@ fn Accident(id: Uuid, ecriture: Ecriture) -> impl IntoView {
             return;
         };
         ecriture.lancer(async move {
-            let b = AccidentStageBody { survenu_le: s, connu_le: jour(&connu.get_untracked()), lieu: lieu.get_untracked() };
+            let b = AccidentStageBody {
+                survenu_le: s,
+                connu_le: jour(&connu.get_untracked()),
+                lieu: lieu.get_untracked(),
+            };
             session::client().stages_ouvrir_accident(id, &b).await?;
             Ok("Dossier d'accident ouvert, la direction est prévenue.".to_string())
         });
@@ -257,7 +274,9 @@ fn Piece(id: Uuid, accident: Uuid, ecriture: Ecriture) -> impl IntoView {
             return;
         };
         ecriture.lancer(async move {
-            session::client().stages_piece_accident(id, accident, &JourStageBody { jour: j }).await?;
+            session::client()
+                .stages_piece_accident(id, accident, &JourStageBody { jour: j })
+                .await?;
             Ok("Réception notée.".to_string())
         });
     };
@@ -273,7 +292,9 @@ fn Interdiction(id: Uuid, ecriture: Ecriture) -> impl IntoView {
     let confirme = RwSignal::new(false);
     let lancer = move |_| {
         ecriture.lancer(async move {
-            let b = InterdireOrganismeStageBody { motif_texte: texte.get_untracked() };
+            let b = InterdireOrganismeStageBody {
+                motif_texte: texte.get_untracked(),
+            };
             session::client().stages_interdire_organisme(id, &b).await?;
             Ok("Organisme interdit.".to_string())
         });

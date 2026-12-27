@@ -17,10 +17,22 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/stages/visites", get(a_faire))
-        .route("/stages/dossiers/{id}/visites", get(visites).post(planifier))
-        .route("/stages/dossiers/{id}/visites/{visite}/compte-rendu", post(compte_rendu))
-        .route("/stages/dossiers/{id}/visites/{visite}/distance", post(remplacer))
-        .route("/stages/dossiers/{id}/visites/{visite}/annulation", post(annuler))
+        .route(
+            "/stages/dossiers/{id}/visites",
+            get(visites).post(planifier),
+        )
+        .route(
+            "/stages/dossiers/{id}/visites/{visite}/compte-rendu",
+            post(compte_rendu),
+        )
+        .route(
+            "/stages/dossiers/{id}/visites/{visite}/distance",
+            post(remplacer),
+        )
+        .route(
+            "/stages/dossiers/{id}/visites/{visite}/annulation",
+            post(annuler),
+        )
         .route("/stages/dossiers/{id}/accueil", post(accueil))
 }
 

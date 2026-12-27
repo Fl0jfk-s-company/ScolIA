@@ -27,7 +27,13 @@ const EV_VISITE_PLANIFIEE: &str = "stages.visite_planifiee";
 const EV_VISITE_FAITE: &str = "stages.visite_faite";
 const EV_ACCUEIL_EVALUE: &str = "stages.accueil_evalue";
 
-const TYPES: [&str; 5] = ["debut", "suivi", "rencontre", "evaluation", "supplementaire"];
+const TYPES: [&str; 5] = [
+    "debut",
+    "suivi",
+    "rencontre",
+    "evaluation",
+    "supplementaire",
+];
 const A_DISTANCE: [&str; 2] = ["telephone", "visio"];
 const MOTIF_LONG: &str = "le motif est trop long (500 caractères au plus)";
 
@@ -35,7 +41,13 @@ fn refus(nature: RefusMetier, message: &'static str) -> EntDbError {
     EntDbError::Refus(nature, message)
 }
 
-async fn visites_de(conn: &mut PgConnection, etab: Uuid, stage: Uuid, interne: bool, jour: NaiveDate) -> R<Vec<VisiteStageDto>> {
+async fn visites_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    stage: Uuid,
+    interne: bool,
+    jour: NaiveDate,
+) -> R<Vec<VisiteStageDto>> {
     let l = sqlx::query(
         "SELECT id, type, modalite, statut, prevue_le, faite_le, motif_supplement, motif_distance, motif_annulation,
                 compte_rendu, presence_constatee, securite_ok
@@ -63,7 +75,11 @@ async fn visites_de(conn: &mut PgConnection, etab: Uuid, stage: Uuid, interne: b
                 motif_distance: r.get("motif_distance"),
                 motif_annulation: r.get("motif_annulation"),
                 compte_rendu: if interne { r.get("compte_rendu") } else { None },
-                presence_constatee: if interne { r.get("presence_constatee") } else { None },
+                presence_constatee: if interne {
+                    r.get("presence_constatee")
+                } else {
+                    None
+                },
                 securite_ok: if interne { r.get("securite_ok") } else { None },
             }
         })
@@ -95,7 +111,10 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         if !ETATS_SUIVI.contains(&d.etat.as_str()) || d.etat == "clos" {
-            return Err(refus(RefusMetier::Conflit, "ce stage n'est pas en cours de suivi"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "ce stage n'est pas en cours de suivi",
+            ));
         }
         Ok(d)
     }
@@ -149,11 +168,13 @@ impl PgEnt {
         Ok(VisitesStageDto {
             manquantes: manquantes(&visites),
             visites,
-            accueil: accueil.map(|(encadrement, securite, activites, commentaire)| AccueilStageDto {
-                encadrement,
-                securite,
-                activites,
-                commentaire,
+            accueil: accueil.map(|(encadrement, securite, activites, commentaire)| {
+                AccueilStageDto {
+                    encadrement,
+                    securite,
+                    activites,
+                    commentaire,
+                }
             }),
             historique,
             peut_agir: interne,
@@ -163,8 +184,12 @@ impl PgEnt {
     /// Mes visites à faire (référent), ou toutes pour qui lit les stages de l'établissement. Les retards d'abord.
     pub async fn visites_a_faire_for_actor(&self, a: &Acteur<'_>) -> R<Vec<VisiteAFaireDto>> {
         let etab = a.etablissement_id;
-        let tout = self.peut_lire_stages_etablissement(etab, a.user_id, a.role).await?
-            || self.a_action_etablissement(etab, a.user_id, a.role, Action::StagesPreparer).await?;
+        let tout = self
+            .peut_lire_stages_etablissement(etab, a.user_id, a.role)
+            .await?
+            || self
+                .a_action_etablissement(etab, a.user_id, a.role, Action::StagesPreparer)
+                .await?;
         let mut tx = tenant(self.pool(), etab).await?;
         let moi = personne_de(&mut tx, etab, a.user_id).await?;
         let jour = jour_etab(&mut tx, etab).await?;
@@ -221,7 +246,12 @@ impl PgEnt {
             .collect())
     }
 
-    pub async fn planifier_visite_stage_for_actor(&self, a: &Acteur<'_>, stage: Uuid, b: PlanifierVisiteStageBody) -> R<Uuid> {
+    pub async fn planifier_visite_stage_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        stage: Uuid,
+        b: PlanifierVisiteStageBody,
+    ) -> R<Uuid> {
         let d = self.droits_visite(a, stage).await?;
         if !TYPES.contains(&b.type_visite.as_str()) {
             return Err(refus(RefusMetier::Invalide, "type de visite inconnu"));
@@ -233,17 +263,26 @@ impl PgEnt {
         if d.du.is_some_and(|du| b.prevue_le < du - Duration::days(30))
             || d.au.is_some_and(|au| b.prevue_le > au + Duration::days(60))
         {
-            return Err(refus(RefusMetier::Invalide, "cette date est trop loin des dates du stage"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "cette date est trop loin des dates du stage",
+            ));
         }
         let motif = texte(b.motif.as_deref(), 500, MOTIF_LONG)?;
         let supplement = b.type_visite == "supplementaire";
         if supplement && motif.is_none() {
-            return Err(refus(RefusMetier::Invalide, "dites pourquoi une visite supplémentaire est nécessaire"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "dites pourquoi une visite supplémentaire est nécessaire",
+            ));
         }
         // La prise de contact se fait librement à distance ; le reste remplace une visite et se motive.
         let remplace = distance && b.type_visite != "debut" && !supplement;
         if remplace && motif.is_none() {
-            return Err(refus(RefusMetier::Invalide, "dites pourquoi l'échange se fait à distance"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "dites pourquoi l'échange se fait à distance",
+            ));
         }
         let etab = a.etablissement_id;
         let id = Uuid::new_v4();
@@ -265,7 +304,15 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(ecriture)?;
-        evenement(&mut tx, etab, EV_VISITE_PLANIFIEE, stage, a.user_id, serde_json::json!({ "stage_id": stage, "visite_id": id })).await?;
+        evenement(
+            &mut tx,
+            etab,
+            EV_VISITE_PLANIFIEE,
+            stage,
+            a.user_id,
+            serde_json::json!({ "stage_id": stage, "visite_id": id }),
+        )
+        .await?;
         fin(tx).await?;
         Ok(id)
     }
@@ -279,14 +326,21 @@ impl PgEnt {
         b: CompteRenduVisiteBody,
     ) -> R<()> {
         self.droits_visite(a, stage).await?;
-        let compte_rendu = texte(Some(&b.compte_rendu), 3000, "le compte rendu est trop long (3 000 caractères au plus)")?
-            .ok_or_else(|| refus(RefusMetier::Invalide, "écrivez le compte rendu"))?;
+        let compte_rendu = texte(
+            Some(&b.compte_rendu),
+            3000,
+            "le compte rendu est trop long (3 000 caractères au plus)",
+        )?
+        .ok_or_else(|| refus(RefusMetier::Invalide, "écrivez le compte rendu"))?;
         let etab = a.etablissement_id;
         let mut tx = tenant(self.pool(), etab).await?;
         let jour = jour_etab(&mut tx, etab).await?;
         let faite_le = b.faite_le.unwrap_or(jour);
         if faite_le > jour {
-            return Err(refus(RefusMetier::Invalide, "une visite à venir ne peut pas être faite"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "une visite à venir ne peut pas être faite",
+            ));
         }
         let v: Option<(String, Option<String>)> = sqlx::query_as(
             "SELECT statut, compte_rendu FROM ent_stage_visite
@@ -303,7 +357,10 @@ impl PgEnt {
             return fin(tx).await;
         }
         if statut != "prevue" {
-            return Err(refus(RefusMetier::Conflit, "cette visite est déjà faite ou annulée"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "cette visite est déjà faite ou annulée",
+            ));
         }
         sqlx::query(
             "UPDATE ent_stage_visite SET statut = 'faite', faite_le = $3, compte_rendu = $4, presence_constatee = $5,
@@ -320,7 +377,15 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(ecriture)?;
-        evenement(&mut tx, etab, EV_VISITE_FAITE, stage, a.user_id, serde_json::json!({ "stage_id": stage, "visite_id": visite })).await?;
+        evenement(
+            &mut tx,
+            etab,
+            EV_VISITE_FAITE,
+            stage,
+            a.user_id,
+            serde_json::json!({ "stage_id": stage, "visite_id": visite }),
+        )
+        .await?;
         fin(tx).await
     }
 
@@ -333,10 +398,17 @@ impl PgEnt {
     ) -> R<()> {
         self.droits_visite(a, stage).await?;
         if !A_DISTANCE.contains(&b.modalite.as_str()) {
-            return Err(refus(RefusMetier::Invalide, "choisissez le téléphone ou la visio"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "choisissez le téléphone ou la visio",
+            ));
         }
-        let motif = texte(Some(&b.motif), 500, MOTIF_LONG)?
-            .ok_or_else(|| refus(RefusMetier::Invalide, "dites pourquoi l'échange se fait à distance"))?;
+        let motif = texte(Some(&b.motif), 500, MOTIF_LONG)?.ok_or_else(|| {
+            refus(
+                RefusMetier::Invalide,
+                "dites pourquoi l'échange se fait à distance",
+            )
+        })?;
         let etab = a.etablissement_id;
         let mut tx = tenant(self.pool(), etab).await?;
         let r = sqlx::query(
@@ -352,7 +424,10 @@ impl PgEnt {
         .await
         .map_err(ecriture)?;
         if r.rows_affected() != 1 {
-            return Err(refus(RefusMetier::Conflit, "cette visite n'est plus à faire"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "cette visite n'est plus à faire",
+            ));
         }
         fin(tx).await
     }
@@ -365,8 +440,12 @@ impl PgEnt {
         b: AnnulerVisiteStageBody,
     ) -> R<()> {
         self.droits_visite(a, stage).await?;
-        let motif = texte(Some(&b.motif), 500, MOTIF_LONG)?
-            .ok_or_else(|| refus(RefusMetier::Invalide, "dites pourquoi la visite est annulée"))?;
+        let motif = texte(Some(&b.motif), 500, MOTIF_LONG)?.ok_or_else(|| {
+            refus(
+                RefusMetier::Invalide,
+                "dites pourquoi la visite est annulée",
+            )
+        })?;
         let etab = a.etablissement_id;
         let mut tx = tenant(self.pool(), etab).await?;
         let r = sqlx::query(
@@ -381,24 +460,45 @@ impl PgEnt {
         .await
         .map_err(ecriture)?;
         if r.rows_affected() != 1 {
-            return Err(refus(RefusMetier::Conflit, "cette visite n'est plus à faire"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "cette visite n'est plus à faire",
+            ));
         }
         fin(tx).await
     }
 
     /// Évaluation de l'accueil par le référent (ou la direction) ; elle se corrige en la renvoyant.
-    pub async fn evaluer_accueil_stage_for_actor(&self, a: &Acteur<'_>, stage: Uuid, b: AccueilStageDto) -> R<()> {
+    pub async fn evaluer_accueil_stage_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        stage: Uuid,
+        b: AccueilStageDto,
+    ) -> R<()> {
         let (d, droits) = self.droits_suivi(a, stage).await?;
         if !droits.valider {
             return Err(EntDbError::Forbidden);
         }
         if !ETATS_SUIVI.contains(&d.etat.as_str()) {
-            return Err(refus(RefusMetier::Conflit, "ce stage n'est pas en cours de suivi"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "ce stage n'est pas en cours de suivi",
+            ));
         }
-        if [b.encadrement, b.securite, b.activites].iter().any(|n| !(1..=4).contains(n)) {
-            return Err(refus(RefusMetier::Invalide, "chaque critère se note de 1 à 4"));
+        if [b.encadrement, b.securite, b.activites]
+            .iter()
+            .any(|n| !(1..=4).contains(n))
+        {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "chaque critère se note de 1 à 4",
+            ));
         }
-        let commentaire = texte(b.commentaire.as_deref(), 1000, "le commentaire est trop long (1 000 caractères au plus)")?;
+        let commentaire = texte(
+            b.commentaire.as_deref(),
+            1000,
+            "le commentaire est trop long (1 000 caractères au plus)",
+        )?;
         let etab = a.etablissement_id;
         let mut tx = tenant(self.pool(), etab).await?;
         sqlx::query(
@@ -420,7 +520,15 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(ecriture)?;
-        evenement(&mut tx, etab, EV_ACCUEIL_EVALUE, stage, a.user_id, serde_json::json!({ "stage_id": stage })).await?;
+        evenement(
+            &mut tx,
+            etab,
+            EV_ACCUEIL_EVALUE,
+            stage,
+            a.user_id,
+            serde_json::json!({ "stage_id": stage }),
+        )
+        .await?;
         fin(tx).await
     }
 }
