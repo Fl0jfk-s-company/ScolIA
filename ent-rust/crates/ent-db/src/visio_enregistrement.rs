@@ -119,7 +119,7 @@ async fn du_public(c: &mut PgConnection, etab: Uuid, seance: Uuid, personne: Uui
 }
 
 impl PgEnt {
-    async fn visio_accords(&self, etab: Uuid, eleves: &[Uuid]) -> Vec<(Uuid, Verdict)> {
+    async fn visio_accords(&self, etab: Uuid, eleves: &[Uuid], jour: NaiveDate) -> Vec<(Uuid, Verdict)> {
         if eleves.is_empty() {
             return Vec::new();
         }
@@ -129,9 +129,7 @@ impl PgEnt {
                 sujets: eleves.iter().map(|e| Sujet::Eleve(*e)).collect(),
                 objet_code: "enregistrement_visio".into(),
                 usage_code: "cours_enregistre_classe".into(),
-                evenement_type: None,
-                evenement_id: None,
-                date_fait: None,
+                jour: Some(jour),
             },
         )
         .await
@@ -201,6 +199,7 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
         session: Uuid,
+        maintenant: DateTime<Utc>,
     ) -> Result<Vec<AccordPresent>, EntDbError> {
         self.visio_exiger_hote_enregistreur(etab, acteur, role, session).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -208,7 +207,7 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let ids: Vec<Uuid> = presents.iter().map(|p| p.0).collect();
         Ok(self
-            .visio_accords(etab, &ids)
+            .visio_accords(etab, &ids, date_paris(maintenant))
             .await
             .into_iter()
             .map(|(eleve_id, v)| AccordPresent { eleve_id, accord: v == Verdict::Autorise })
@@ -254,7 +253,7 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         let ids: Vec<Uuid> = presents.iter().map(|p| p.0).collect();
-        let verdicts = self.visio_accords(etab, &ids).await;
+        let verdicts = self.visio_accords(etab, &ids, jour).await;
         let autorise = |e: Uuid| verdicts.iter().any(|(x, v)| *x == e && *v == Verdict::Autorise);
         let statuts: Vec<(Uuid, &str)> = presents
             .iter()
@@ -450,7 +449,7 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-            if self.visio_accords(etab, &captes).await.iter().any(|(_, v)| *v != Verdict::Autorise) {
+            if self.visio_accords(etab, &captes, date_paris(maintenant)).await.iter().any(|(_, v)| *v != Verdict::Autorise) {
                 return Err(introuvable());
             }
         }

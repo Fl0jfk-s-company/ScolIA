@@ -1851,6 +1851,8 @@ mod tests_orientation_fiches;
 #[cfg(all(test, feature = "labo"))]
 mod tests_visio_vi1;
 #[cfg(all(test, feature = "labo"))]
+mod tests_visio_continuite;
+#[cfg(all(test, feature = "labo"))]
 mod tests_ia_ch1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ia_conversations;

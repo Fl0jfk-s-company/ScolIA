@@ -874,6 +874,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::dossier_suivi::routes());
     // Socle 33, lot VI1c : visio, salle d'un rendez-vous (`visio.rs`).
     let r = r.merge(crate::visio::routes());
+    // Socle 33, lots VI6, VI7, VI8, VI12 : continuité, enregistrement, exploitation.
+    let r = r.merge(crate::visio_continuite::routes()).merge(crate::visio_enregistrement::routes());
     // Socle 42, lot V0c : prestataires, devis, commandes, avenants, boîte de réception (`voyages_achats.rs`).
     let r = r.merge(crate::voyages_achats::routes());
 
