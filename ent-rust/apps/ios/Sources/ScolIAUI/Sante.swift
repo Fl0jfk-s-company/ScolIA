@@ -111,13 +111,16 @@ private struct LigneEnRoute: View {
     let mouvement: MouvementInfirmerie
     let termine: (String?) -> Void
     @State private var envoi = false
+    @State private var confidentiel = false
 
     var body: some View {
         VStack(alignment: .leading) {
             Ligne(titre: mouvement.eleveNom + (mouvement.urgent ? " · urgent" : ""), detail: mouvement.classe, droite: heureHm(mouvement.envoyeLe))
+            Toggle("Arrivée confidentielle (aucun lieu publié, hors vue de la vie scolaire)", isOn: $confidentiel)
+                .accessibilityIdentifier("confidentiel-\(mouvement.id)")
             Button("Est arrivé(e)") {
                 envoi = true
-                let corps = ArriveeBody(eleveId: mouvement.eleveId)
+                let corps = ArriveeBody(eleveId: mouvement.eleveId, confidentiel: confidentiel)
                 Task { @MainActor in
                     let retour = await ecrire(modele) {
                         _ = try await modele.cles.executer(Sante.intentionArrivee(corps)) { k in

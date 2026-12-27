@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -22,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -113,15 +115,20 @@ private fun libelleErreur(e: Exception): String = e.message ?: "L'opération n'a
 @Composable
 private fun LigneEnRoute(modele: AppModele, m: MouvementInfirmerie, termine: (String?) -> Unit) {
     var envoi by remember(m.id) { mutableStateOf(false) }
+    var confidentiel by remember(m.id) { mutableStateOf(false) }
     val portee = rememberCoroutineScope()
     Ligne(m.eleveNom + if (m.urgent) " · urgent" else "", m.classe, heureHm(m.envoyeLe).ifBlank { null })
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(confidentiel, { confidentiel = it }, modifier = Modifier.testTag("confidentiel-${m.id}"))
+        Text("Arrivée confidentielle (aucun lieu publié, hors vue de la vie scolaire)")
+    }
     Button(
         enabled = !envoi,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("arrive-${m.id}"),
         onClick = {
             envoi = true
             portee.launch {
-                val corps = ArriveeBody(m.eleveId)
+                val corps = ArriveeBody(m.eleveId, confidentiel)
                 var retour: String? = null
                 try {
                     modele.cles.executer(Sante.intentionArrivee(corps)) { k -> modele.client!!.enregistrerArrivee(corps, k) }
