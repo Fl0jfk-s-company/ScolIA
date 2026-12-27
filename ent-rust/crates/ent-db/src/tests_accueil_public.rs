@@ -7,6 +7,10 @@ use uuid::Uuid;
 use super::tests_inscriptions::{adm, courriels_vers, labo, verifier};
 use super::*;
 
+/// Les deux parcours vident la même file d'envois : l'un expédierait les messages de l'autre, et le lien attendu
+/// disparaîtrait de son carnet d'essai. Ils passent donc l'un après l'autre.
+static SERIE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 fn mail(p: &str) -> String {
     format!("{p}-{}@exemple.test", Uuid::new_v4().simple())
 }
@@ -36,6 +40,7 @@ fn refus<T: std::fmt::Debug>(r: Result<T, EntDbError>) -> String {
 
 #[tokio::test]
 async fn rendez_vous_de_bout_en_bout() {
+    let _serie = SERIE.lock().await;
     let Some((ent, c)) = labo().await else { return };
     let etab = c.etablissement_id;
     let (a, ar) = adm(&c);
@@ -158,8 +163,25 @@ async fn rendez_vous_de_bout_en_bout() {
             .await
             .unwrap()
             .len(),
-        2
+        1,
+        "l'établissement n'est pas libre à cette heure : le créneau ne revient pas en ligne"
     );
+    // Rouvert puis pris par une autre famille : l'ancien rendez-vous ne se confirme plus à cette heure.
+    ent.fermer_rdv_insc_creneau_for_actor(etab, a, ar, libres[1].id, false)
+        .await
+        .unwrap();
+    ent.reserver_rdv_insc(etab, &j2, &demande(libres[1].id, "Sam"))
+        .await
+        .unwrap();
+    let confirmer = RdvActionBody {
+        action: "confirmer".into(),
+        ..Default::default()
+    };
+    assert!(refus(
+        ent.agir_rdv_insc_for_actor(etab, a, ar, rdv.id, &confirmer)
+            .await
+    )
+    .contains("vient d'être pris"));
     envoyer(&ent).await;
     let secret = lien(&ent, &famille);
     ent.deplacer_rdv_insc_par_lien(etab, &secret, libres[0].id)
@@ -197,6 +219,7 @@ async fn rendez_vous_de_bout_en_bout() {
 
 #[tokio::test]
 async fn portes_ouvertes_de_bout_en_bout() {
+    let _serie = SERIE.lock().await;
     let Some((ent, c)) = labo().await else { return };
     let etab = c.etablissement_id;
     let (a, ar) = adm(&c);
@@ -296,6 +319,22 @@ async fn portes_ouvertes_de_bout_en_bout() {
         .await
         .unwrap()
         .contains("Durand"));
+    // La date change : les inscrits reçoivent la nouvelle.
+    envoyer(&ent).await;
+    let avant = courriels_vers(&ent, &visiteur);
+    let mut reglages = ent
+        .po_planning_for_actor(etab, a, ar, e.id)
+        .await
+        .unwrap()
+        .edition
+        .reglages;
+    reglages.jour = jour + Duration::days(7);
+    reglages.conservation_mois = 6;
+    ent.regler_po_edition_for_actor(etab, a, ar, Some(e.id), &reglages)
+        .await
+        .unwrap();
+    envoyer(&ent).await;
+    assert_eq!(courriels_vers(&ent, &visiteur), avant + 1);
     let copie = ent
         .reconduire_po_for_actor(
             etab,
@@ -310,6 +349,7 @@ async fn portes_ouvertes_de_bout_en_bout() {
         .await
         .unwrap();
     assert_eq!(copie.inscrits, 0);
+    assert_eq!(copie.reglages.conservation_mois, 6);
     assert_eq!(
         ent.po_planning_for_actor(etab, a, ar, copie.id)
             .await
@@ -325,4 +365,66 @@ async fn portes_ouvertes_de_bout_en_bout() {
         .statut_po_edition_for_actor(etab, a, ar, e.id, "ouverte")
         .await
         .is_err());
+}
+
+#[tokio::test]
+async fn portes_ouvertes_refusent_un_creneau_passe_au_changement_par_lien() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (a, ar) = adm(&c);
+    let e = ent
+        .regler_po_edition_for_actor(
+            etab,
+            a,
+            ar,
+            None,
+            &PoEditionBody {
+                titre: "Portes ouvertes du jour".into(),
+                jour: ent.aujourdhui_etablissement(etab).await.unwrap(),
+                max_personnes: 4,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    for (de, a_h) in [("00:00", "00:05"), ("23:50", "23:59")] {
+        ent.generer_po_creneaux_for_actor(
+            etab,
+            a,
+            ar,
+            e.id,
+            &PoGrilleBody {
+                de: de.into(),
+                a: a_h.into(),
+                duree_min: 5,
+                cycles: vec![PoCyclePlaces {
+                    cycle: "Collège".into(),
+                    places: 5,
+                }],
+            },
+        )
+        .await
+        .unwrap();
+    }
+    ent.statut_po_edition_for_actor(etab, a, ar, e.id, "ouverte")
+        .await
+        .unwrap();
+    let planning = ent.po_planning_for_actor(etab, a, ar, e.id).await.unwrap();
+    let (passe, tard) = (planning.creneaux[0].id, planning.creneaux[1].id);
+    let visiteur = mail("retardataire");
+    ent.inscrire_po(
+        etab,
+        &PoInscriptionBody {
+            creneau_id: tard,
+            nom: "Martin".into(),
+            email: visiteur.clone(),
+            nb_personnes: 1,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    envoyer(&ent).await;
+    let secret = lien(&ent, &visiteur);
+    assert!(refus(ent.changer_po_par_lien(etab, &secret, passe).await).contains("passé"));
 }

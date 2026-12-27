@@ -33,7 +33,7 @@ data class ParticipantConseil(
 )
 
 @Serializable
-data class EleveConseil(
+data class EleveSeanceConseil(
     @SerialName("eleve_id") val eleveId: String,
     val nom: String,
     @SerialName("moyenne_generale") val moyenneGenerale: Double? = null,
@@ -46,7 +46,7 @@ data class EleveConseil(
 data class FicheConseil(
     val conseil: ConseilResume,
     val participants: List<ParticipantConseil> = emptyList(),
-    val eleves: List<EleveConseil> = emptyList(),
+    val eleves: List<EleveSeanceConseil> = emptyList(),
     val mentions: List<MentionConseil> = emptyList(),
     @SerialName("peut_preparer") val peutPreparer: Boolean = false,
     val preside: Boolean = false,
@@ -107,7 +107,7 @@ object ConseilsSeance {
     }
 
     /** « Moyenne 12,46 · 2 demi-journée(s) d'absence · 1 retard(s) » */
-    fun resumeEleve(e: EleveConseil): String {
+    fun resumeEleve(e: EleveSeanceConseil): String {
         val moyenne = e.moyenneGenerale?.let { "Moyenne " + "%.2f".format(java.util.Locale.ROOT, it).replace('.', ',') } ?: "Pas de moyenne"
         return "$moyenne · ${e.absences} demi-journée(s) d'absence · ${e.retards} retard(s)"
     }

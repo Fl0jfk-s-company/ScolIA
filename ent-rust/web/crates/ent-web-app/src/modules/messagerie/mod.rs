@@ -5,6 +5,7 @@
 //! de lecture sont décidés par le serveur, l'interface ne fait que s'y adapter.
 
 mod boite;
+mod boites_service;
 mod brouillons;
 mod export;
 pub(crate) mod fichiers;
@@ -12,14 +13,17 @@ mod fil;
 mod gestes;
 mod groupe;
 pub mod modele;
+mod modele_boites;
 mod mot_classe;
 mod mots;
 mod nouveau;
 mod plus_tard;
 mod protection;
 mod signalements;
+mod traduction;
 
 pub use boite::PageMessages;
+pub use boites_service::PageBoitesService;
 pub use brouillons::PageBrouillons;
 pub use fil::PageConversation;
 pub use groupe::PageEnvoiGroupe;

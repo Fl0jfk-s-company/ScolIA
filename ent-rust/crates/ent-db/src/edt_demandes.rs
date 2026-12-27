@@ -51,6 +51,20 @@ const COLS: &str = "id, etablissement_id, nature, demandeur_user_id, seance_id, 
         collegue_user_id, collegue_seance_id, collegue_accepte, collegue_repond_le, raison, etat, decide_par, decide_le,
         decision_motif, auto, modification_id, cree_le";
 
+/// Ce qu'il faut savoir pour décider ou répondre, en clair : qui demande, quelle séance, quelle séance du collègue, quelle salle.
+/// Calculé pour les deux listes seulement (l'adjoint ne décide jamais à l'aveugle) ; `d` désigne la demande.
+const PRECISIONS: &str = "array_remove(ARRAY[
+        (SELECT 'Demandé par ' || u.display_name FROM ent_user u WHERE u.id = d.demandeur_user_id),
+        (SELECT 'Séance : ' || s.matiere_libelle || ', ' || s.classe || ', le ' || to_char(s.jour, 'DD/MM/YYYY') || ' de '
+                || to_char(s.heure_debut, 'HH24:MI') || ' à ' || to_char(s.heure_fin, 'HH24:MI')
+           FROM ent_edt_seance s WHERE s.etablissement_id = d.etablissement_id AND s.id = d.seance_id),
+        (SELECT 'Séance de ' || coalesce(u.display_name, 'votre collègue') || ' : ' || s.matiere_libelle || ', ' || s.classe || ', le '
+                || to_char(s.jour, 'DD/MM/YYYY') || ' de ' || to_char(s.heure_debut, 'HH24:MI') || ' à ' || to_char(s.heure_fin, 'HH24:MI')
+           FROM ent_edt_seance s LEFT JOIN ent_user u ON u.id = d.collegue_user_id
+          WHERE s.etablissement_id = d.etablissement_id AND s.id = d.collegue_seance_id),
+        (SELECT 'Salle demandée : ' || l.libelle FROM ent_salle l WHERE l.etablissement_id = d.etablissement_id AND l.id = d.lieu_id)
+      ], NULL) AS precisions";
+
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow, PartialEq, Eq)]
 pub struct Demande {
     pub id: Uuid,
@@ -74,6 +88,10 @@ pub struct Demande {
     pub auto: bool,
     pub modification_id: Option<Uuid>,
     pub cree_le: DateTime<Utc>,
+    /// Lignes en clair (listes seulement ; vide ailleurs) : voir [`PRECISIONS`].
+    #[sqlx(default)]
+    #[serde(default)]
+    pub precisions: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -508,7 +526,7 @@ impl PgEnt {
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await?;
         let sql = format!(
-            "SELECT {COLS} FROM ent_edt_demande
+            "SELECT {COLS}, {PRECISIONS} FROM ent_edt_demande d
               WHERE etablissement_id = $1 AND (demandeur_user_id = $2 OR collegue_user_id = $2)
               ORDER BY cree_le DESC, id"
         );
@@ -526,7 +544,9 @@ impl PgEnt {
         }
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await?;
-        let sql = format!("SELECT {COLS} FROM ent_edt_demande WHERE etablissement_id = $1 AND etat = $2 ORDER BY cree_le, id LIMIT 500");
+        let sql = format!(
+            "SELECT {COLS}, {PRECISIONS} FROM ent_edt_demande d WHERE etablissement_id = $1 AND etat = $2 ORDER BY cree_le, id LIMIT 500"
+        );
         let v = sqlx::query_as(&sql).bind(e).bind(etat).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(v)

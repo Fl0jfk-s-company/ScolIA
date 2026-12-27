@@ -1,6 +1,9 @@
 //! Conversation : messages dans l'ordre, pièces jointes, réponse, archivage et classement.
 //! L'ouverture de la conversation enregistre l'accusé de lecture côté serveur (`GET /messages/fils/{id}`).
 
+use std::collections::HashSet;
+
+use ent_types::traduction::LANGUES_TRADUCTION;
 use ent_web_api::{ApiError, DetailFil, MessageFil};
 use ent_web_ui::{
     use_notifications, Alerte, Avatar, Badge, Bouton, ChampTexte, Confirmation, Dialogue,
@@ -20,6 +23,7 @@ use super::modele::{
     valider_message, valider_priorite, IssuePiece, MIME_PIECES, PIECE_MAX_OCTETS,
 };
 use super::plus_tard::PlusTard;
+use super::traduction::{a_demander, CorpsTraduit};
 use super::{focaliser, focaliser_si_perdu, suivre_le_flux, traiter_echec};
 use crate::noyau::coquille::use_droits;
 use crate::noyau::erreurs::ErreurChargement;
@@ -149,6 +153,60 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
             });
         }
     }
+
+    // --- Traduction (I-015) : demandée à l'ouverture pour les derniers messages, ou au bouton --------
+    let en_demande = RwSignal::new(HashSet::<Uuid>::new());
+    let demandes = StoredValue::new(HashSet::<Uuid>::new());
+    let traduire = Callback::new(move |message: Uuid| {
+        let Some(fid) = fil_id() else { return };
+        demandes.update_value(|d| {
+            d.insert(message);
+        });
+        en_demande.update(|d| {
+            d.insert(message);
+        });
+        spawn_local(async move {
+            let issue = session::client().traduire_message(fid, message).await;
+            en_demande.update(|d| {
+                d.remove(&message);
+            });
+            // Un refus ne gêne pas la lecture : l'original est déjà là.
+            if let Ok(t) = issue {
+                detail.update(|d| {
+                    if let Some(m) = d
+                        .as_mut()
+                        .and_then(|d| d.messages.iter_mut().find(|m| m.id == message))
+                    {
+                        m.traduction = (t.etat != "inutile").then_some(t);
+                    }
+                });
+            }
+        });
+    });
+    Effect::new(move |_| {
+        let a_faire = messages.with(|m| demandes.with_value(|d| a_demander(m, d)));
+        for id in a_faire {
+            traduire.run(id);
+        }
+    });
+    let signaler = Callback::new(move |message: Uuid| {
+        let Some(fid) = fil_id() else { return };
+        spawn_local(async move {
+            match session::client().signaler_traduction(fid, message).await {
+                Ok(_) => {
+                    notifications.succes("Traduction signalée : elle est masquée.");
+                    if let Ok(d) = session::client().detail_fil(fid).await {
+                        detail.set(Some(d));
+                    }
+                }
+                Err(e) => {
+                    notifications.info(e.message_utilisateur());
+                }
+            }
+        });
+    });
+    let langue_famille =
+        Memo::new(move |_| detail.with(|d| d.as_ref().and_then(|d| d.langue_famille.clone())));
 
     // --- Messages d'erreur d'actions (archivage, classement, téléchargement) -------------
     let erreur_action: RwSignal<Option<String>> = RwSignal::new(None);
@@ -436,8 +494,8 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
             <ol class="msg-fil">
                 <For
                     each=move || messages.get()
-                    key=|m| (m.id, m.nb_accuses, m.pieces.len(), m.corps.clone())
-                    children=move |m| view! { <LigneMessage message=m mon_id=mon_id telechargement=telechargement telecharger=telecharger recharger=recharger/> }
+                    key=|m| (m.id, m.nb_accuses, m.pieces.len(), m.corps.clone(), format!("{:?}", m.traduction))
+                    children=move |m| view! { <LigneMessage message=m mon_id=mon_id telechargement=telechargement telecharger=telecharger recharger=recharger en_demande=en_demande traduire=traduire signaler=signaler/> }
                 />
             </ol>
             <GestesConversation fil_id=Signal::derive(fil_id) recharger=recharger/>
@@ -456,6 +514,10 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
                     <LienBouton href=format!("/web/assistant/message?fil={f}") variante=Variante::Secondaire>
                         "Rédiger avec l'assistant"
                     </LienBouton>
+                })}
+                {move || langue_famille.get().map(|l| {
+                    let nom = LANGUES_TRADUCTION.iter().find(|(c, _)| *c == l).map(|(_, n)| (*n).to_string()).unwrap_or(l);
+                    view! { <p class="ui-champ__aide">{format!("Cette famille lit en {nom} : faites des phrases courtes.")}</p> }
                 })}
                 <ZoneTexte
                     id="msg-reponse"
@@ -558,6 +620,9 @@ fn LigneMessage(
     telechargement: RwSignal<Option<Uuid>>,
     telecharger: Callback<(Uuid, String, String)>,
     recharger: Callback<()>,
+    en_demande: RwSignal<HashSet<Uuid>>,
+    traduire: Callback<Uuid>,
+    signaler: Callback<Uuid>,
 ) -> impl IntoView {
     let mien = mon_id.get_untracked() == Some(message.auteur_user_id);
     let auteur = auteur_affiche(&message, mon_id.get_untracked());
@@ -578,7 +643,14 @@ fn LigneMessage(
                     <strong class="msg__auteur">{auteur}</strong>
                     <time class="msg__date" datetime=message.created_at.clone()>{date}</time>
                 </header>
-                <p class="msg__corps">{message.corps.clone()}</p>
+                <CorpsTraduit
+                    message_id=message.id
+                    corps=message.corps.clone()
+                    traduction=message.traduction.clone()
+                    en_demande=en_demande
+                    traduire=traduire
+                    signaler=signaler
+                />
                 {(!pieces.is_empty()).then(|| view! {
                     <ul class="msg__pieces" aria-label="Pièces jointes">
                         {pieces

@@ -6,13 +6,15 @@
 //! et sans homonyme dans le fichier sont créés, par la commande du socle 6 ; tout le reste est
 //! laissé « à trancher » : aucune fusion ni création automatique d'une personne qui existe peut-être.
 
+use std::collections::HashSet;
+
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
 use base64::Engine as _;
 use ent_echanges::sts::{controler_uai, decoder_xml, homonymes, lire, IndividuSts, RefusIdentite};
 use ent_types::personnels::{
-    ApercuStsDto, AvertissementStsDto, CorrespondanceAgentDto, CreerAgentBody, ImportStsBody, LigneStsDto,
+    ApercuStsDto, AvertissementStsDto, CorrespondanceAgentDto, CreerAgentBody, IdentifiantAgentBody, ImportStsBody, LigneStsDto,
     PersonneAgentBody, RapportStsDto, ResultatImportStsDto, TypeStsDto,
 };
 
@@ -170,6 +172,15 @@ async fn sous_nom_de_naissance(
         .collect())
 }
 
+async fn deja_rattache(state: &AppState, s: &EntSession, id_sts: &str) -> Res<bool> {
+    Ok(state
+        .ent
+        .agent_par_identifiant(s.etablissement_id, "sts", id_sts)
+        .await
+        .map_err(crate::routes::map_db)?
+        .is_some())
+}
+
 pub async fn apercu(
     State(state): State<AppState>,
     s: EntSession,
@@ -188,6 +199,13 @@ pub async fn apercu(
         .await
         .map_err(crate::routes::map_db)?;
     let naissance = sous_nom_de_naissance(&state, &s, &e.individus).await?;
+    // Même règle qu'à l'application : un agent déjà rattaché à cet identifiant n'est pas « nouveau ».
+    let mut connus = HashSet::new();
+    for i in &e.individus {
+        if deja_rattache(&state, &s, &i.id_sts).await? {
+            connus.insert(i.id_sts.clone());
+        }
+    }
     let mut nb_nouveaux = 0;
     let lignes: Vec<LigneStsDto> = e
         .individus
@@ -200,7 +218,7 @@ pub async fn apercu(
                 }
             }
             let homonyme = e.homonymes.contains(&i.id_sts);
-            let nouveau = c.is_empty() && !homonyme;
+            let nouveau = c.is_empty() && !homonyme && !connus.contains(&i.id_sts);
             if nouveau {
                 nb_nouveaux += 1;
             }
@@ -234,7 +252,9 @@ pub async fn appliquer(
     let naissance = sous_nom_de_naissance(&state, &s, &e.individus).await?;
     let (mut crees, mut a_trancher, mut echecs) = (0, 0, 0);
     for (i, deja) in e.individus.iter().zip(naissance) {
-        if e.homonymes.contains(&i.id_sts) || !deja.is_empty() {
+        // Déjà rattaché à cet identifiant STS (réimport, nom changé depuis) : jamais un doublon.
+        let connu = deja_rattache(&state, &s, &i.id_sts).await?;
+        if connu || e.homonymes.contains(&i.id_sts) || !deja.is_empty() {
             a_trancher += 1;
             continue;
         }
@@ -248,7 +268,29 @@ pub async fn appliquer(
             .creer_agent_for_actor(s.etablissement_id, s.user_id, &s.role, &corps)
             .await
         {
-            Ok(ResultatCreationAgent::Cree(_)) => crees += 1,
+            Ok(ResultatCreationAgent::Cree(cree)) => {
+                crees += 1;
+                // Sans cet identifiant, l'import de la structure ne retrouve pas l'enseignant et
+                // il faudrait le saisir à la main sur chaque fiche.
+                let identifiant = IdentifiantAgentBody {
+                    systeme: "sts".into(),
+                    valeur: i.id_sts.clone(),
+                };
+                if state
+                    .ent
+                    .ajouter_identifiant_agent_for_actor(
+                        s.etablissement_id,
+                        s.user_id,
+                        &s.role,
+                        cree.agent_id,
+                        &identifiant,
+                    )
+                    .await
+                    .is_err()
+                {
+                    echecs += 1;
+                }
+            }
             Ok(ResultatCreationAgent::AConfirmer(_)) => a_trancher += 1,
             Err(ent_db::EntDbError::Forbidden) => {
                 return Err((StatusCode::FORBIDDEN, "accès refusé".into()))

@@ -82,6 +82,7 @@ fn Contenu() -> impl IntoView {
     let ecriture = Ecriture::nouveau(Callback::new(move |_| campagnes.refetch()));
     view! {
         <RetourEcriture ecriture=ecriture/>
+        <p><a href=super::ADRESSE_VERSEMENTS>"Versements à faire, tous dossiers →"</a></p>
         <p><a href=super::ADRESSE_FONDS>"Fonds social et fonds des cantines →"</a></p>
         <p><a href=super::ADRESSE_AIDES>"Aides locales, quotient familial et pilotage →"</a></p>
         <MontantsAuxFamilles ecriture=ecriture/>
@@ -508,7 +509,7 @@ fn Echeances(dossier: Uuid) -> impl IntoView {
 }
 
 #[component]
-fn Echeance(echeance: EcheanceBourse, ecriture: Ecriture) -> impl IntoView {
+pub(super) fn Echeance(echeance: EcheanceBourse, ecriture: Ecriture) -> impl IntoView {
     let id = echeance.id;
     let nom = NOMS_TRIMESTRES
         .get((echeance.trimestre.max(1) - 1) as usize)

@@ -196,6 +196,7 @@ private struct NouvelleEvaluation: View {
 
 private struct SaisieEvaluation: View {
     let modele: AppModele
+    @State private var competences = false
     @State var brouillon: BrouillonSaisie
     @State var evaluation: EvaluationEva
     let retour: () -> Void
@@ -247,6 +248,8 @@ private struct SaisieEvaluation: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(lot.cellules.isEmpty || occupe)
+                    // Rien en attente : quitter l'écran des notes ne doit rien abandonner en silence.
+                    Button("Compétences") { competences = true }.buttonStyle(.bordered).disabled(occupe || brouillon.enAttente())
                     if peutPublier {
                         Button(evaluation.publiee ? "Retirer" : "Publier") { motif = ""; publier = true }
                             .buttonStyle(.bordered)
@@ -265,6 +268,7 @@ private struct SaisieEvaluation: View {
             }
         }
         .navigationTitle(evaluation.titre)
+        .sheet(isPresented: $competences) { CompetencesEvaluationVue(modele: modele, evaluationId: evaluation.id) }
         .alert(evaluation.publiee ? "Retirer la publication ?" : "Publier les notes ?", isPresented: $publier) {
             if evaluation.publiee { TextField("Motif", text: $motif) }
             Button("Annuler", role: .cancel) {}

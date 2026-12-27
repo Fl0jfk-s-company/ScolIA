@@ -454,6 +454,8 @@ fn VueVersion(d: VersionDetailDto, recharge: RwSignal<u32>) -> impl IntoView {
     });
 
     let lignes = arbre(&d.elements);
+    let peut_adapter = d.peut_adapter && est_brouillon;
+    let cible_adaptation = RwSignal::new(None::<ElementDto>);
     let detail_pour_gestes = StoredValue::new(d.clone());
     let valable = match (d.version.valable_du, d.version.valable_au) {
         (Some(du), Some(au)) => {
@@ -526,6 +528,7 @@ fn VueVersion(d: VersionDetailDto, recharge: RwSignal<u32>) -> impl IntoView {
                                 let retire = e.retire_le.is_some();
                                 let famille = e.libelle_famille.clone();
                                 let e_action = e.clone();
+                                let e_adapter = modele::adaptable(&e).then(|| e.clone());
                                 let e_echelle = e.clone();
                                 view! {
                                     <tr class=if retire { "cmp-retire" } else { "" }>
@@ -537,12 +540,18 @@ fn VueVersion(d: VersionDetailDto, recharge: RwSignal<u32>) -> impl IntoView {
                                             {e.libelle_officiel.clone()}
                                             {famille.map(|f| view! { <span class="cmp-famille">{format!("Pour la famille : {f}")}</span> })}
                                         </td>
-                                        <td>{libelle_nature(&e.nature)}{retire.then_some(" (retiré)")}</td>
+                                        <td>{libelle_nature(&e.nature)}{e.adapte.then_some(" adapté")}{retire.then_some(" (retiré)")}</td>
                                         <td>{e.composante.clone().unwrap_or_else(|| "—".to_string())}</td>
                                         <td>
                                             {echelle_reglable(&e).then(|| view! { <EchelleElement element=e_echelle.clone() modifiable=est_brouillon/> })}
                                         </td>
                                         <td>
+                                            {e_adapter.filter(|_| peut_adapter).map(|x| view! {
+                                                <Bouton variante=Variante::Secondaire
+                                                    libelle_accessible=format!("Créer un élément adapté de l'élément {}", x.code)
+                                                    desactive=Signal::derive(move || ecriture.en_cours.get())
+                                                    on_click=Callback::new(move |_| cible_adaptation.set(Some(x.clone())))>"Adapter"</Bouton>
+                                            })}
                                             {move || {
                                                 if !moteur.get().a(GERER) { return ().into_any(); }
                                                 let e_clic = e_action.clone();
@@ -577,6 +586,7 @@ fn VueVersion(d: VersionDetailDto, recharge: RwSignal<u32>) -> impl IntoView {
                 }.into_any()
             }}
         </section>
+        {move || cible_adaptation.get().map(|e| view! { <AdapterUnElement ordinaire=e cible=cible_adaptation ecriture=ecriture/> })}
         {est_brouillon.then_some(move || moteur.get().a(GERER).then(|| {
             let elements = elements_pour_formulaire.clone();
             view! { <AjouterElement version_id=version_id elements=elements ecriture=ecriture/> }
@@ -657,6 +667,54 @@ fn EchelleElement(element: ElementDto, modifiable: bool) -> impl IntoView {
                 }.into_any()
             }
         }}
+    }
+}
+
+/// Élément adapté (ULIS, SEGPA, UPE2A, lot C7b) : même composante et mêmes niveaux que l'élément ordinaire, jamais
+/// imprimé « adapté » à un tiers.
+#[component]
+fn AdapterUnElement(
+    ordinaire: ElementDto,
+    cible: RwSignal<Option<ElementDto>>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let id = ordinaire.id;
+    let titre = format!(
+        "Élément adapté de « {} — {} »",
+        ordinaire.code, ordinaire.libelle_officiel
+    );
+    let code = RwSignal::new(format!("{}-A", ordinaire.code));
+    let libelle = RwSignal::new(String::new());
+    let famille = RwSignal::new(String::new());
+    let erreurs = RwSignal::new((None::<String>, None::<String>));
+    let envoyer = Callback::new(move |_| {
+        match modele::verifier_adaptation(
+            &code.get_untracked(),
+            &libelle.get_untracked(),
+            &famille.get_untracked(),
+        ) {
+            Err(e) => erreurs.set(e),
+            Ok(corps) => {
+                erreurs.set(Default::default());
+                ecriture.lancer(async move {
+                    let e = session::client().cmp_element_adapter(id, &corps).await?;
+                    cible.set(None);
+                    Ok(format!("Élément adapté {} ajouté au brouillon.", e.code))
+                });
+            }
+        }
+    });
+    view! {
+        <section class="cmp-section" aria-labelledby="cmp-adaptation">
+            <h2 id="cmp-adaptation" class="vs-section-titre">{titre}</h2>
+            <p class="texte-attenue">"Il reste rattaché à la même composante et aux mêmes niveaux. Le mot « adapté » n'apparaît jamais sur un document remis à un tiers."</p>
+            <ChampTexte id="cmp-ad-code" libelle="Code" valeur=code requis=true erreur=Signal::derive(move || erreurs.get().0)/>
+            <ChampTexte id="cmp-ad-libelle" libelle="Libellé adapté" valeur=libelle requis=true erreur=Signal::derive(move || erreurs.get().1)/>
+            <ChampTexte id="cmp-ad-famille" libelle="Libellé pour la famille" valeur=famille
+                aide="Facultatif : sinon, celui de l'élément d'origine."/>
+            <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get()) on_click=envoyer>"Créer l'élément adapté"</Bouton>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| cible.set(None))>"Annuler"</Bouton>
+        </section>
     }
 }
 

@@ -1163,6 +1163,9 @@ pub struct MessageDto {
     pub lu_par_moi: bool,
     pub nb_accuses: i64,
     pub pieces: Vec<MsgPieceDto>,
+    /// Traduction pour la langue du lecteur ; `corps` reste toujours l'original (I-015).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub traduction: Option<ent_types::traduction::TraductionDto>,
 }
 
 impl From<&domain_eleve::Message> for MessageDto {
@@ -1177,6 +1180,7 @@ impl From<&domain_eleve::Message> for MessageDto {
             lu_par_moi: false,
             nb_accuses: 0,
             pieces: Vec::new(),
+            traduction: None,
         }
     }
 }
@@ -1193,6 +1197,7 @@ impl From<&domain_eleve::MessageLue> for MessageDto {
             lu_par_moi: m.lu_par_moi,
             nb_accuses: m.nb_accuses,
             pieces: m.pieces.iter().map(MsgPieceDto::from).collect(),
+            traduction: None,
         }
     }
 }
@@ -1210,6 +1215,9 @@ pub struct FilDetailDto {
     /// M0b (D22) : autres fils créés pour les autres foyers du même élève.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub autres_fils: Vec<Uuid>,
+    /// Personnel : langue d'une famille du fil qui n'est pas le français (« phrases courtes »).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub langue_famille: Option<String>,
 }
 
 /// Réponse à l'envoi d'un message : le message et sa remise éventuelle.

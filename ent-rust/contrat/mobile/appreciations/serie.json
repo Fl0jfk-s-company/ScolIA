@@ -1,0 +1,37 @@
+{
+  "corps": {
+    "cours_id": "c1",
+    "eleves": [
+      {
+        "appreciation": { "aide_ia": false, "cours_id": "c1", "de_moi": true, "eleve_id": "e1", "etat": "brouillon", "id": "a1", "limite": 300, "longueur": 24, "maj_le": "2026-12-24T10:00:00Z", "periode_id": "p1", "texte": "Bon trimestre, continuez.", "type": "cours", "version": 2 },
+        "brouillon_d_un_autre": false,
+        "controles": [ { "code": "identique", "message": "Même texte que pour un autre élève." } ],
+        "eleve_id": "e1",
+        "etat_periode": "ouverte",
+        "moyenne_m": 14250,
+        "nb_comptees": 4,
+        "nom": "Martin",
+        "prenom": "Léa",
+        "saisie_ouverte": true
+      },
+      {
+        "appreciation": null,
+        "brouillon_d_un_autre": false,
+        "controles": [],
+        "eleve_id": "e2",
+        "etat_periode": "ouverte",
+        "moyenne_m": null,
+        "nb_comptees": 0,
+        "nom": "Petit",
+        "prenom": "Tom",
+        "saisie_ouverte": true
+      }
+    ],
+    "libelle": "Mathématiques 3e A",
+    "limite": 300,
+    "periode_id": "p1",
+    "peut_saisir": true
+  },
+  "route": "GET /eva/v6/cours/{id}/serie",
+  "statut": 200
+}

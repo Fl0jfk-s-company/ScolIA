@@ -83,6 +83,27 @@ impl StatutInitial {
     }
 }
 
+/// Reprend d'un fichier le régime d'un élève qui n'en a pas. Un régime déjà renseigné ne change
+/// jamais ici : il se modifie par la fiche, qui en garde l'historique pour la facturation.
+pub(crate) async fn completer_regime_tx(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    regime: &str,
+) -> Result<bool, EntDbError> {
+    let r = sqlx::query(
+        "UPDATE ent_eleve SET regime = $3, updated_at = now()
+          WHERE etablissement_id = $1 AND id = $2 AND coalesce(btrim(regime), '') = ''",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(regime)
+    .execute(conn)
+    .await
+    .map_err(db)?;
+    Ok(r.rows_affected() > 0)
+}
+
 /// Valeurs de départ d'un élève. Elles viennent de la déclaration de la famille (dossier) ou
 /// d'une ligne d'import, jamais d'une saisie directe dans les tables du socle 2.
 #[derive(Debug, Clone)]
@@ -92,6 +113,8 @@ pub struct NouvelEleve<'a> {
     pub ine: Option<&'a str>,
     pub sexe: Option<&'a str>,
     pub date_naissance: Option<NaiveDate>,
+    /// Commune de naissance, inscrite dans la version initiale de l'identité.
+    pub naissance_commune: Option<&'a str>,
     pub regime: Option<&'a str>,
     pub statut: StatutInitial,
 }
@@ -118,9 +141,13 @@ pub async fn creer_eleve_tx(
         return Err(invalide("nom et prénom de l'élève obligatoires"));
     }
     // Auteur et source de la version d'identité initiale (écrite par la base à l'insertion).
-    sqlx::query("SELECT set_config('ent.acteur_id', $1, true), set_config('ent.identite_source', $2, true)")
+    sqlx::query(
+        "SELECT set_config('ent.acteur_id', $1, true), set_config('ent.identite_source', $2, true),
+                set_config('ent.identite_naissance_commune', $3, true)",
+    )
         .bind(actor.to_string())
         .bind(origine.source.code_identite())
+        .bind(e.naissance_commune.unwrap_or_default())
         .execute(&mut *conn)
         .await
         .map_err(db)?;

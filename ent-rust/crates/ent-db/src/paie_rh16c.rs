@@ -8,7 +8,7 @@
 
 use crate::internat_nuit::{db, refus};
 use crate::paie_rh13b::est_moi;
-use crate::paie_rh16::{lire_bulletin, mon_salarie};
+use crate::paie_rh16::{lire_bulletin, mes_fiches};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Duration, Utc};
@@ -142,17 +142,17 @@ impl PgEnt {
         actor: Uuid,
     ) -> Result<Vec<ConsultationDirectionDto>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let salarie = mon_salarie(&mut tx, etab, actor).await?;
+        let fiches = mes_fiches(&mut tx, etab, actor).await?;
         let l: Vec<(Uuid, String, DateTime<Utc>, String, String)> = sqlx::query_as(
             "SELECT k.bulletin_id, b.numero, k.consulte_le, k.motif, \
                     coalesce((SELECT nullif(btrim(coalesce(p.prenom, '') || ' ' || p.nom), '') FROM ent_personne p \
                                WHERE p.etablissement_id = k.etablissement_id AND p.user_id = k.consulte_par_user_id LIMIT 1), \
                              'Compte de direction') FROM ent_paie_bulletin_consultation k \
                JOIN ent_paie_bulletin b ON b.etablissement_id = k.etablissement_id AND b.id = k.bulletin_id \
-              WHERE k.etablissement_id = $1 AND b.salarie_id = $2 ORDER BY k.consulte_le DESC, k.id LIMIT 200",
+              WHERE k.etablissement_id = $1 AND b.salarie_id = ANY($2) ORDER BY k.consulte_le DESC, k.id LIMIT 200",
         )
         .bind(etab)
-        .bind(salarie)
+        .bind(&fiches)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;

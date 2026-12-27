@@ -74,6 +74,7 @@ pub fn PageChoixEleve() -> impl IntoView {
             titre="Compétences des élèves".to_string()
             sous_titre="Positionner un élève sur les éléments du référentiel, puis poser la synthèse de la période.".to_string()
         />
+        <p><a href=crate::noyau::navigation::COMPETENCES>"Lire les référentiels de compétences"</a></p>
         <Alerte
             niveau=Niveau::Info
             titre="Vous ne voyez que les élèves que vous avez le droit d'évaluer. Les familles et les élèves ne lisent un positionnement qu'après la publication du bulletin de la période."

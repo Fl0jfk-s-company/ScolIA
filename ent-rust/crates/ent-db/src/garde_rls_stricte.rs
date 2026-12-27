@@ -37,6 +37,7 @@ const EXCEPTIONS_ACCES_DIRECTS: &[(&str, &str, &str)] = &[
     ("acces", ".fetch_optional(self.pool())", "ent_membership : table sans RLS (lue à l'authentification)"),
     ("inscriptions", ".fetch_optional(self.pool())", "ent_preinscription_verification / ent_inscription_invitation : tables sans RLS (jetons)"),
     ("inscriptions_accords", ".fetch_optional(self.pool())", "etablissement_de_accord : ne lit que etablissement_id de la demande (lien reçu par e-mail) avant de connaître le tenant ; sous RLS stricte la requête sans tenant ne rend rien et le tenant vient de l'adresse"),
+    ("orientation_liens", ".fetch_optional(self.pool())", "etablissement_du_lien_orientation : ne lit que etablissement_id du lien (reçu par e-mail) avant de connaître le tenant ; sous RLS stricte la requête sans tenant ne rend rien et le tenant vient de l'adresse"),
     ("inscriptions_modele", "fermeture_en_cours(self.pool(), etab)", "l'assistant ouvre son propre contexte d'établissement"),
     ("rencontres", "enseignants_de(self.pool()", "l'assistant ouvre son propre contexte d'établissement"),
     ("rencontres", "enseignants_de_eleve(self.pool()", "l'assistant ouvre son propre contexte d'établissement"),
@@ -67,6 +68,9 @@ const EXCEPTIONS_ACCES_DIRECTS: &[(&str, &str, &str)] = &[
     ("paie_rh11", ".fetch_optional(self.pool())", "ent_paie_parametre : référentiel de plateforme sans établissement ni RLS (socle 49, RH11) ; appel système ou lecture ouverte à `rh.parametrer`"),
     ("paie_rh11", ".fetch_all(self.pool())", "ent_paie_parametre : référentiel de plateforme sans établissement ni RLS (socle 49, RH11) ; appel système ou lecture ouverte à `rh.parametrer`"),
     ("paie_rh21", ".fetch_all(self.pool())", "ent_paie_parametre : lecture des codes validés du référentiel de plateforme sans établissement ni RLS (socle 49, RH21), après contrôle du droit `rh.parametrer`"),
+    ("paie_taux", ".fetch_one(self.pool())", "plt_operateur, ent_etablissement, ent_membership : tables de plateforme ou d'identité sans RLS (socle 49, RH19c) ; qui peut modifier un taux national"),
+    ("paie_taux", ".fetch_all(self.pool())", "ent_paie_parametre : référentiel de plateforme sans établissement ni RLS (socle 49, RH19c), après contrôle du droit `rh.parametrer`"),
+    ("paie_taux", ".fetch_optional(self.pool())", "ent_paie_parametre : référentiel de plateforme sans établissement ni RLS (socle 49, RH19c), après contrôle du droit `rh.parametrer`"),
     ("structure_calendrier", "self.pool().begin()", "ref_calendrier_officiel : référentiel global sans établissement (fonction de plateforme)"),
     ("mise_en_service", ".fetch_optional(self.pool())", "registres de plateforme sans établissement ni RLS (socle 28, MS1) : ent_etablissement, ent_etablissement_domaine, plt_operateur ; contrôle d'unicité avant création et droit de l'opérateur"),
     ("mise_en_service", "self.pool().begin()", "compte de plateforme (socle 28) : ent_user et plt_operateur, sans établissement ni RLS"),
@@ -77,6 +81,16 @@ const EXCEPTIONS_ACCES_DIRECTS: &[(&str, &str, &str)] = &[
     ("auto_taches", "self.pool().acquire()", "verrou consultatif d'une tâche de fond, tenu sur la connexion qui écrit son passage ; ent_plateforme_tache_passage : journal de plateforme sans établissement ni RLS (socle 31, AU0)"),
     ("auto_taches", ".execute(self.pool())", "ent_plateforme_tache_passage : journal de plateforme sans établissement ni RLS (socle 31, AU0) ; purge"),
     ("auto_taches", ".fetch_all(self.pool())", "ent_plateforme_tache_passage : journal de plateforme sans établissement ni RLS (socle 31, AU0) ; derniers passages"),
+    (
+        "referentiels_globaux",
+        "self.pool().begin()",
+        "tables `ref_*` globales, sans établissement : chargement par l'opérateur de la plateforme seulement",
+    ),
+    (
+        "referentiels_globaux",
+        ".fetch_all(self.pool())",
+        "lecture des tables `ref_*` globales (communes, pays, adresses, versions), aucune donnée d'établissement",
+    ),
 ];
 
 /// Lignes de code où le pool est employé comme exécuteur sans passer par `TenantTx`, `lire_par_etablissement`
@@ -130,6 +144,9 @@ const OCCURRENCES_EXACTES: &[(&str, &str, usize)] = &[
     ("auto_taches", "self.pool().acquire()", 2),
     ("auto_taches", ".execute(self.pool())", 1),
     ("auto_taches", ".fetch_all(self.pool())", 1),
+    ("orientation_liens", ".fetch_optional(self.pool())", 1),
+    ("referentiels_globaux", "self.pool().begin()", 3),
+    ("referentiels_globaux", ".fetch_all(self.pool())", 4),
 ];
 
 /// **Aucun accès direct au pool** dans le code d'`ent-db` hors exceptions motivées : tout accès à une table

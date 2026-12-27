@@ -150,6 +150,7 @@ mod tests {
             decision_motif: None,
             auto: false,
             cree_le: Utc::now(),
+            precisions: Vec::new(),
         }
     }
 

@@ -153,8 +153,17 @@ pub async fn charger_socle(
 
     // Une salle doit être liée à un site existant (garde SQL) : un site unique pour l'établissement fictif.
     // Identité de l'établissement : documents et bulletins la lisent dans le profil. Jamais réécrite si elle existe.
-    let acteur_profil = Acteur { etablissement_id: etab, user_id: admin, role: "admin" };
-    if ent.structure_profil(&acteur_profil).await.map_err(etape("profil de l'établissement"))?.is_none() {
+    let acteur_profil = Acteur {
+        etablissement_id: etab,
+        user_id: admin,
+        role: "admin",
+    };
+    if ent
+        .structure_profil(&acteur_profil)
+        .await
+        .map_err(etape("profil de l'établissement"))?
+        .is_none()
+    {
         let val = |c: &str| {
             etab_t
                 .colonnes
@@ -180,7 +189,11 @@ pub async fn charger_socle(
                 regime_local: None,
                 tutelle_libelle: val("organisme_gestion"),
                 adresse: val("adresse").map(|a| {
-                    format!("{a}, {} {}", val("code_postal").unwrap_or_default(), val("commune").unwrap_or_default())
+                    format!(
+                        "{a}, {} {}",
+                        val("code_postal").unwrap_or_default(),
+                        val("commune").unwrap_or_default()
+                    )
                 }),
                 telephone: val("telephone"),
                 courriel_contact: val("courriel"),
@@ -357,6 +370,53 @@ pub async fn charger_comptes_personnel(
         }
     }
     Ok(crees)
+}
+
+/// Les comptes du personnel créent leur fiche avec le nom complet dans `nom` (déclencheur de reprise des comptes) : on sépare
+/// nom et prénom d'après le fichier 07, par le service de séparation (la DSN exige les prénoms). Rejouable : seules les
+/// fiches sans prénom sont proposées. Retourne le nombre de fiches séparées.
+pub async fn charger_noms_personnel(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<usize, ErreurDemo> {
+    let perso = jeu
+        .tables
+        .get("07_personnels")
+        .ok_or(ErreurDemo::Lecture("07_personnels".into()))?;
+    // Nom affiché à la création du compte → (nom, prénom).
+    let connus: std::collections::BTreeMap<String, (&str, &str)> = perso
+        .colonne("prenom")
+        .into_iter()
+        .zip(perso.colonne("nom"))
+        .map(|(p, n)| (format!("{p} {n}").trim().to_string(), (n, p)))
+        .collect();
+    let mut faits = 0;
+    loop {
+        let items: Vec<ent_db::SeparationNom> = ent
+            .propositions_separation_noms_for_actor(etab, admin, "admin", 500)
+            .await
+            .map_err(etape("noms à séparer"))?
+            .into_iter()
+            .filter_map(|p| {
+                let (nom, prenom) = connus.get(p.nom_actuel.trim())?;
+                Some(ent_db::SeparationNom {
+                    personne_id: p.personne_id,
+                    nom: (*nom).to_string(),
+                    prenom: (*prenom).to_string(),
+                })
+            })
+            .take(200)
+            .collect();
+        if items.is_empty() {
+            return Ok(faits);
+        }
+        faits += ent
+            .separer_noms_for_actor(etab, admin, "admin", &items)
+            .await
+            .map_err(etape("séparation du nom et du prénom"))?;
+    }
 }
 
 /// Palier 5 : les élèves (fichier 11), puis **leur inscription dans la classe du référentiel** à la date d'entrée (sans
@@ -1276,7 +1336,8 @@ pub async fn charger_edt(
         poses += 1;
     }
     let codes: Vec<String> = grille.iter().map(|g| g.code.clone()).collect();
-    poses += crate::charger_edt_postbac::placer(ent, jeu, &acteur, annee.id, version.id, &codes).await?;
+    poses +=
+        crate::charger_edt_postbac::placer(ent, jeu, &acteur, annee.id, version.id, &codes).await?;
     publier_edt(ent, &acteur, version.id, annee.date_debut).await?;
     Ok((poses, groupes))
 }
@@ -1568,7 +1629,25 @@ pub async fn charger_roles_paie(
                 Action::RhContratSigner,
                 Action::RhEcheancesLire,
                 Action::RhRegistreLire,
+                Action::RhRecruter,
+                Action::RhTempsGerer,
+                Action::RhTempsValider,
+                Action::RhSstGerer,
+                Action::RhEntretiensGerer,
+                Action::RhFormationGerer,
+                Action::RhRapports,
+                Action::RhRegimeLire,
+                Action::RhRegimeConfirmer,
+                Action::RhEtatsExporter,
+                Action::RhPayeurParametrer,
+                Action::RhEtatArreter,
+                Action::RhPublicGerer,
+                Action::RhCollectiviteGerer,
                 Action::PaieRemunerationsGerer,
+                Action::PaieIbanValider,
+                Action::PaiePayer,
+                Action::PaieDsnDeposer,
+                Action::PaieDsnGenerer,
                 Action::PaieLireRemunerations,
                 Action::PaieVariablesGerer,
                 Action::PaieVariablesDecider,
@@ -1808,7 +1887,10 @@ pub async fn charger_compta_donnees(
                 // Encaissements des familles, rejets et paiements de fournisseurs : ces écritures naissent des faits (règlements
                 // comptabilisés, lots de paiement). Les saisir aussi les compterait deux fois : le 411 et le 401 ne diraient
                 // plus ce qui reste à encaisser ou à payer.
-                if idx.iter().any(|&i| cp[i].starts_with("401") || cp[i].starts_with("411")) {
+                if idx
+                    .iter()
+                    .any(|&i| cp[i].starts_with("401") || cp[i].starts_with("411"))
+                {
                     continue;
                 }
                 for &i in &idx {
@@ -2480,6 +2562,14 @@ pub async fn charger_paie_bulletins(
         &mut refus_vus,
     )
     .await?;
+    // RH3c : compteurs de congés réglés depuis septembre et remplis (« Mes compteurs »).
+    let depuis = NaiveDate::from_ymd_opt(2026, 9, 1);
+    let now = chrono::Utc::now();
+    if let Err(e) = ent.rh_installer_reglages_conges_a(etab, gest.user_id, rg, depuis, now).await {
+        refus_vus.push(format!("réglages des compteurs : {e}"));
+    } else if let Err(e) = ent.rh_passer_compteurs_a(etab, gest.user_id, rg, now).await {
+        refus_vus.push(format!("compteurs : {e}"));
+    }
     Ok((valides, refus_vus))
 }
 
@@ -2878,7 +2968,10 @@ pub async fn charger_achats_fournisseurs(
     }
 
     // Catalogue d'achat livré : sans lui, aucune demande d'achat ne peut être saisie.
-    if let Err(e) = ent.cg_initialiser_categories_achat_a(etab, admin, "admin", now).await {
+    if let Err(e) = ent
+        .cg_initialiser_categories_achat_a(etab, admin, "admin", now)
+        .await
+    {
         refus_vus.push(format!("catégories d'achat : {e}"));
     }
 
@@ -2976,7 +3069,10 @@ pub async fn charger_achats_fournisseurs(
             refus_vus.push(format!("contre-appel {} : {e}", fnom[i]));
             continue;
         }
-        if let Err(e) = ent.cg_valider_iban_a(etab, compta.user_id, &compta.role, banque, iban_le).await {
+        if let Err(e) = ent
+            .cg_valider_iban_a(etab, compta.user_id, &compta.role, banque, iban_le)
+            .await
+        {
             refus_vus.push(format!("validation de l'IBAN {} : {e}", fnom[i]));
         }
     }
@@ -3078,7 +3174,12 @@ pub async fn charger_achats_fournisseurs(
 
 /// L'export des prélèvements exige un créancier validé à deux : l'administrateur le propose, le comptable le valide.
 /// Daté d'avant-hier pour que le délai d'un nouveau compte soit passé. Rien à faire s'il existe déjà.
-async fn creancier_de_demo(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Result<(), ErreurDemo> {
+async fn creancier_de_demo(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<(), ErreurDemo> {
     let deja = ent
         .creanciers_for_actor(etab, admin, "admin")
         .await
@@ -3086,7 +3187,10 @@ async fn creancier_de_demo(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> R
     if !deja.is_empty() {
         return Ok(());
     }
-    let comptes = jeu.tables.get("14_comptes").ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let comptes = jeu
+        .tables
+        .get("14_comptes")
+        .ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
     let (cm, cp, cw) = (
         comptes.colonne("courriel"),
         comptes.colonne("profil"),
@@ -3760,7 +3864,10 @@ pub async fn charger_facturation_familles(
                     etab,
                     admin,
                     role,
-                    &ExportPrelevementsBody { date_execution: execution, format: Some("csv".into()) },
+                    &ExportPrelevementsBody {
+                        date_execution: execution,
+                        format: Some("csv".into()),
+                    },
                 )
                 .await
             {
@@ -4041,4 +4148,174 @@ pub async fn charger_seances_passees(
         .await
         .map_err(etape("séances à venir"))?;
     Ok((passees, r.creees + r.supprimees + r.retirees))
+}
+
+/// Caisse de guichet (socle 25, P1a à P1c) : la caisse de l'accueil avec sa session du jour (apport de monnaie, trois règlements en
+/// espèces encaissés), deux enveloppes déposées à l'accueil (une reçue par la comptabilité, une à remettre) et un bordereau de remise
+/// de trois chèques. Retourne ce qui a été créé, sous forme de phrase pour le bilan ; les refus sont listés, jamais fatals.
+pub async fn charger_caisse_guichet(
+    ent: &PgEnt,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<(String, Vec<String>), ErreurDemo> {
+    use ent_types::finances::ReglementBody;
+    use ent_types::paiements_caisse::{
+        CreerCaisseBody, CreerRemiseBody, MouvementBody, ReceptionnerEnveloppeBody, RecevoirEnveloppeBody,
+    };
+    let role = "admin";
+    let mut refus: Vec<String> = Vec::new();
+    let mut note = |r: Result<(), String>, quoi: &str| {
+        if let Err(e) = r {
+            if refus.len() < 12 {
+                refus.push(format!("{quoi} : {e}"));
+            }
+        }
+    };
+    let existantes = ent
+        .reglements_for_actor(etab, admin, role, None)
+        .await
+        .map_err(|e| ErreurDemo::Ecriture(e.to_string()))?;
+    let a_remettre = ent
+        .reglements_a_remettre_for_actor(etab, admin, role, "cheque")
+        .await
+        .map_err(|e| ErreurDemo::Ecriture(e.to_string()))?;
+    let mut foyers: Vec<Uuid> = Vec::new();
+    for r in &existantes {
+        if !foyers.contains(&r.foyer_id) {
+            foyers.push(r.foyer_id);
+        }
+    }
+    let caisse = ent
+        .creer_caisse_for_actor(
+            etab,
+            admin,
+            role,
+            &CreerCaisseBody {
+                libelle: "Caisse de l'accueil".into(),
+                lieu: Some("Hall d'accueil".into()),
+                nature: Some("permanente".into()),
+            },
+        )
+        .await
+        .map_err(|e| ErreurDemo::Ecriture(e.to_string()))?;
+    note(
+        ent.ouvrir_caisse_for_actor(etab, admin, role, caisse.id)
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
+        "ouverture de la caisse",
+    );
+    note(
+        ent.mouvement_caisse_for_actor(
+            etab,
+            admin,
+            role,
+            caisse.id,
+            &MouvementBody {
+                nature: "apport".into(),
+                montant_centimes: Some(20_000),
+                reglement_id: None,
+                reference: None,
+                motif: Some("Fond de monnaie du matin".into()),
+            },
+        )
+        .await
+        .map(|_| ())
+        .map_err(|e| e.to_string()),
+        "apport de monnaie",
+    );
+    let jour = chrono::Utc::now().date_naive();
+    let mut encaisses = 0;
+    for (foyer, montant) in foyers.iter().zip([4_500_i64, 12_000, 6_300]) {
+        let reglement = ent
+            .enregistrer_reglement_for_actor(
+                etab,
+                admin,
+                role,
+                &ReglementBody {
+                    foyer_id: *foyer,
+                    montant_centimes: montant,
+                    moyen: "especes".into(),
+                    reference: Some("Guichet démo".into()),
+                    recu_le: Some(jour),
+                },
+            )
+            .await;
+        match reglement {
+            Ok(r) => {
+                let entree = ent.mouvement_caisse_for_actor(
+                    etab,
+                    admin,
+                    role,
+                    caisse.id,
+                    &MouvementBody {
+                        nature: "encaissement".into(),
+                        montant_centimes: None,
+                        reglement_id: Some(r.id),
+                        reference: None,
+                        motif: None,
+                    },
+                )
+                .await;
+                encaisses += usize::from(entree.is_ok());
+                note(entree.map(|_| ()).map_err(|e| e.to_string()), "encaissement en espèces");
+            }
+            Err(e) => note(Err(e.to_string()), "règlement en espèces"),
+        }
+    }
+    let mut enveloppes = 0;
+    for (moyen, montant, famille) in [("cheque", 25_000_i64, "Famille Morel (4e B)"), ("especes", 8_000, "Famille Diallo (6e A)")] {
+        match ent
+            .recevoir_enveloppe_for_actor(
+                etab,
+                admin,
+                role,
+                &RecevoirEnveloppeBody {
+                    moyen: moyen.into(),
+                    montant_declare_centimes: montant,
+                    compte_id: None,
+                    depose_par: Some(famille.into()),
+                },
+            )
+            .await
+        {
+            Ok(e) => {
+                enveloppes += 1;
+                if moyen == "cheque" {
+                    note(
+                        ent.receptionner_enveloppe_for_actor(
+                            etab,
+                            admin,
+                            role,
+                            e.id,
+                            &ReceptionnerEnveloppeBody {
+                                montant_compte_centimes: montant,
+                                motif_ecart: None,
+                            },
+                        )
+                        .await
+                        .map(|_| ())
+                        .map_err(|e| e.to_string()),
+                        "réception d'enveloppe",
+                    );
+                }
+            }
+            Err(e) => note(Err(e.to_string()), "enveloppe"),
+        }
+    }
+    let cheques: Vec<Uuid> = a_remettre.iter().take(3).map(|r| r.id).collect();
+    let mut remise = 0;
+    if !cheques.is_empty() {
+        match ent
+            .creer_remise_for_actor(etab, admin, role, &CreerRemiseBody { reglement_ids: cheques })
+            .await
+        {
+            Ok(_) => remise = 1,
+            Err(e) => note(Err(e.to_string()), "remise de chèques"),
+        }
+    }
+    Ok((
+        format!("caisse de guichet : 1 caisse, {encaisses} règlement(s) en espèces, {enveloppes} enveloppe(s), {remise} remise(s) de chèques"),
+        refus,
+    ))
 }

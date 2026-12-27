@@ -745,6 +745,26 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
             })
         });
 
+    // Calendrier de l'année (I-029) : dates calculées recalculées chaque jour.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(80)).await;
+            loop {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("annee.jalons", &instance_id(), || {
+                        ent.jalons_passage_quotidien(chrono::Utc::now())
+                    })
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("calendrier de l'année : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(86_400)).await;
+            }
+        });
+    }
+
     // Socle 15 (A5) : état du remplacement des absences longues (« nommé » → « en cours » → « terminé »), une
     // seule notification par étape. Chaque minute, idempotente.
     let remplacements_absences = (std::env::var("ENT_TACHES_ABSENCES").unwrap_or_default() != "0")
@@ -940,6 +960,29 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                     }
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(21600)).await;
+            }
+        })
+    });
+
+    // Socle 49 (RH3c) : mois échus acquis, congés validés au socle 15 décomptés, annulés recrédités. Idempotent.
+    // Désactivable avec les autres tâches RH (`ENT_TACHES_RH=0`).
+    let _compteurs_rh = (std::env::var("ENT_TACHES_RH").unwrap_or_default() != "0").then(|| {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(200)).await;
+            loop {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("rh.compteurs", &instance_id(), || ent.rh_passage_compteurs(chrono::Utc::now()))
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("compteurs de congés : {e}");
+                }
+                // Formations obligatoires à recycler ou périmées : un avis par échéance, jamais deux.
+                if let Err(e) = ent.rh_prevenir_formations(chrono::Utc::now()).await {
+                    tracing::warn!("avis de formation : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(900)).await;
             }
         })
     });

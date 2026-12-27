@@ -360,19 +360,6 @@ data class Devoir(
     val sur: Double = 20.0,
 )
 
-/** Entrée du cahier de textes (`GET /cahier-texte`). */
-@Serializable
-data class CahierTexte(
-    val id: String,
-    val classe: String,
-    @SerialName("matiere_libelle") val matiereLibelle: String,
-    val titre: String,
-    val consigne: String,
-    @SerialName("pour_le") val pourLe: String,
-    @SerialName("cree_le") val creeLe: String,
-    @SerialName("created_at") val createdAt: String = "",
-)
-
 // ---------- Messagerie ----------
 
 @Serializable
@@ -412,6 +399,8 @@ data class Message(
     @SerialName("lu_par_moi") val luParMoi: Boolean = false,
     @SerialName("nb_accuses") val nbAccuses: Long = 0,
     val pieces: List<MsgPiece> = emptyList(),
+    /** Traduction pour la langue du lecteur ; `corps` reste l'original. */
+    val traduction: Traduction? = null,
 )
 
 @Serializable
@@ -420,6 +409,8 @@ data class FilDetail(
     val messages: List<Message> = emptyList(),
     /** `false` : lecture seule (fil gelé ou clos, participation suspendue). */
     @SerialName("peut_repondre") val peutRepondre: Boolean? = null,
+    /** Personnel : langue d'une famille du fil qui n'est pas le français. */
+    @SerialName("langue_famille") val langueFamille: String? = null,
 )
 
 @Serializable

@@ -181,6 +181,10 @@ pub struct EdtImportReport {
     pub lines: usize,
     pub ok_count: usize,
     pub conflicts: Vec<EdtConflict>,
+    /// Lignes du fichier déjà présentes à l'identique : ignorées.
+    pub deja_presents: usize,
+    /// Les conflits en clair, pour l'écran d'import.
+    pub messages: Vec<String>,
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -205,6 +209,51 @@ pub enum EdtImportParseError {
     JourPronote,
     #[error("enseignant (e-mail) vide")]
     ProfEmail,
+    #[error("aucun compte pour {0} : invitez ces enseignants ou corrigez leur adresse")]
+    ProfInconnu(String),
+    #[error("classes inconnues cette année : {0}. Créez-les ou corrigez le fichier")]
+    ClasseInconnue(String),
+    #[error("ligne {0} : {1}")]
+    Ligne(usize, Box<EdtImportParseError>),
+}
+
+/// Les valeurs distinctes d'une liste, les cinq premières puis le nombre restant : tout se corrige en
+/// une fois, sans relancer l'import à chaque erreur.
+pub fn liste_courte<'a>(valeurs: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    let mut v: Vec<&str> = Vec::new();
+    for x in valeurs {
+        if !v.contains(&x) {
+            v.push(x);
+        }
+    }
+    let montrees: Vec<String> = v.iter().take(5).map(|x| format!("« {x} »")).collect();
+    match v.len() {
+        0 => None,
+        n if n > 5 => Some(format!("{} et {} autre(s)", montrees.join(", "), n - 5)),
+        _ => Some(montrees.join(", ")),
+    }
+}
+
+/// Le numéro est celui de la ligne dans le fichier (le titre est la ligne 1).
+fn lignes_numerotees<T>(
+    raw: &str,
+    mut lire: impl FnMut(usize, &str) -> Result<Option<T>, EdtImportParseError>,
+) -> Result<Vec<T>, EdtImportParseError> {
+    let mut out = Vec::new();
+    // Les tableurs ajoutent une marque d'ordre des octets qui masquait la ligne de titre.
+    for (i, line) in raw.trim_start_matches('\u{feff}').lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.chars().all(|c| c == ';') {
+            continue;
+        }
+        if let Some(l) = lire(i, line).map_err(|e| EdtImportParseError::Ligne(i + 1, Box::new(e)))? {
+            out.push(l);
+        }
+    }
+    if out.is_empty() {
+        return Err(EdtImportParseError::Empty);
+    }
+    Ok(out)
 }
 
 fn parse_time_hm(s: &str) -> Option<chrono::NaiveTime> {
@@ -279,12 +328,8 @@ fn parse_freq_pronote(s: &str) -> Option<EdtSemaineAb> {
 /// - Début/Fin = `08h00` ou `08:00`
 /// - Fréquence = H / A|S1 / B|S2
 pub fn parse_edt_pronote_csv(raw: &str) -> Result<Vec<EdtPronoteLigne>, EdtImportParseError> {
-    let mut out = Vec::new();
-    for (i, line) in raw.lines().enumerate() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
+    let mut index = 0;
+    lignes_numerotees(raw, |i, line| {
         let parts: Vec<&str> = line.split(';').map(str::trim).collect();
         if parts.len() < 6 {
             return Err(EdtImportParseError::Columns);
@@ -293,7 +338,7 @@ pub fn parse_edt_pronote_csv(raw: &str) -> Result<Vec<EdtPronoteLigne>, EdtImpor
             && (parts[0].eq_ignore_ascii_case("classe")
                 || parts[0].eq_ignore_ascii_case("class"))
         {
-            continue;
+            return Ok(None);
         }
         let classe = parts[0].to_string();
         let matiere = parts[1].to_string();
@@ -325,8 +370,9 @@ pub fn parse_edt_pronote_csv(raw: &str) -> Result<Vec<EdtPronoteLigne>, EdtImpor
             .map(|s| parse_freq_pronote(s).ok_or(EdtImportParseError::Semaine))
             .transpose()?
             .unwrap_or(EdtSemaineAb::Toutes);
-        out.push(EdtPronoteLigne {
-            index: out.len(),
+        index += 1;
+        Ok(Some(EdtPronoteLigne {
+            index: index - 1,
             classe,
             matiere_libelle: matiere,
             prof_email,
@@ -335,12 +381,8 @@ pub fn parse_edt_pronote_csv(raw: &str) -> Result<Vec<EdtPronoteLigne>, EdtImpor
             heure_fin,
             salle,
             semaine_ab,
-        });
-    }
-    if out.is_empty() {
-        return Err(EdtImportParseError::Empty);
-    }
-    Ok(out)
+        }))
+    })
 }
 
 /// Résout les e-mails Pronote → `EdtImportLigne` (callback = lookup user).
@@ -370,18 +412,14 @@ pub fn resolve_pronote_lignes(
 
 /// Parse CSV EDT natif (`;`, en-tête optionnelle).
 pub fn parse_edt_import_csv(raw: &str) -> Result<Vec<EdtImportLigne>, EdtImportParseError> {
-    let mut out = Vec::new();
-    for (i, line) in raw.lines().enumerate() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
+    let mut index = 0;
+    lignes_numerotees(raw, |i, line| {
         let parts: Vec<&str> = line.split(';').map(str::trim).collect();
         if parts.len() < 6 {
             return Err(EdtImportParseError::Columns);
         }
         if i == 0 && parts[0].eq_ignore_ascii_case("classe") {
-            continue;
+            return Ok(None);
         }
         let classe = parts[0].to_string();
         let matiere = parts[1].to_string();
@@ -415,8 +453,9 @@ pub fn parse_edt_import_csv(raw: &str) -> Result<Vec<EdtImportLigne>, EdtImportP
             .map(|s| EdtSemaineAb::parse(s).ok_or(EdtImportParseError::Semaine))
             .transpose()?
             .unwrap_or(EdtSemaineAb::Toutes);
-        out.push(EdtImportLigne {
-            index: out.len(),
+        index += 1;
+        Ok(Some(EdtImportLigne {
+            index: index - 1,
             classe,
             matiere_libelle: matiere,
             prof_user_id,
@@ -425,12 +464,8 @@ pub fn parse_edt_import_csv(raw: &str) -> Result<Vec<EdtImportLigne>, EdtImportP
             heure_fin,
             salle,
             semaine_ab,
-        });
-    }
-    if out.is_empty() {
-        return Err(EdtImportParseError::Empty);
-    }
-    Ok(out)
+        }))
+    })
 }
 
 /// Détecte conflits intra-lot + vs créneaux existants (prof / salle / classe).
@@ -501,7 +536,76 @@ pub fn detect_conflits_edt(
         lines: lines.len(),
         ok_count,
         conflicts,
+        ..Default::default()
     }
+}
+
+/// Sépare les lignes nouvelles de celles déjà en place à l'identique : redéposer un fichier corrigé
+/// n'est pas un conflit pour ce qui n'a pas changé. Les lignes gardées sont renumérotées à partir
+/// de zéro ; chaque créneau en place ne compte qu'une fois.
+pub fn lignes_nouvelles(
+    lines: Vec<EdtImportLigne>,
+    existing: &[EdtImportLigne],
+) -> (Vec<EdtImportLigne>, usize) {
+    let mut libres: Vec<&EdtImportLigne> = existing.iter().collect();
+    let mut deja = 0;
+    let mut nouvelles = Vec::with_capacity(lines.len());
+    for mut l in lines {
+        let identique = libres.iter().position(|e| {
+            let mut e = (*e).clone();
+            e.index = l.index;
+            e == l
+        });
+        match identique {
+            Some(i) => {
+                libres.swap_remove(i);
+                deja += 1;
+            }
+            None => {
+                l.index = nouvelles.len();
+                nouvelles.push(l);
+            }
+        }
+    }
+    (nouvelles, deja)
+}
+
+/// Un conflit dit avec des mots : quel créneau du fichier, ce qui est pris, et par quoi.
+pub fn decrire_conflits(report: &EdtImportReport, lines: &[EdtImportLigne]) -> Vec<String> {
+    const JOURS: [&str; 7] = [
+        "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
+    ];
+    let mut messages = Vec::with_capacity(report.conflicts.len());
+    for c in &report.conflicts {
+        // Les créneaux en place passent avant : `ligne_b` est toujours une ligne du fichier.
+        let Some(l) = lines.iter().find(|l| l.index == c.ligne_b) else {
+            continue;
+        };
+        let jour = usize::try_from(l.jour_semaine - 1)
+            .ok()
+            .and_then(|i| JOURS.get(i))
+            .copied()
+            .unwrap_or("jour inconnu");
+        let pris = match c.kind {
+            EdtConflictKind::ProfDouble => "le professeur est déjà pris",
+            EdtConflictKind::SalleDouble => "la salle est déjà prise",
+            EdtConflictKind::ClasseDouble => "la classe a déjà cours",
+        };
+        let par = if c.ligne_a == usize::MAX {
+            "par l'emploi du temps en place"
+        } else {
+            "par une autre ligne du fichier"
+        };
+        messages.push(format!(
+            "{} {} {}, {jour} {}-{} : {pris} {par}",
+            l.classe,
+            l.matiere_libelle,
+            l.salle.as_deref().unwrap_or(""),
+            l.heure_debut.format("%H:%M"),
+            l.heure_fin.format("%H:%M"),
+        ).replace("  ", " ").replace(" ,", ","));
+    }
+    messages
 }
 
 /// Affectation structurelle d'un créneau (prof et/ou salle référentiel).
@@ -809,6 +913,33 @@ pub fn solve_edt_greedy_soft(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redeposer_un_fichier_ignore_l_identique_et_dit_le_conflit() {
+        let ligne = |index, debut: u32, salle: &str| EdtImportLigne {
+            index,
+            classe: "6A".into(),
+            matiere_libelle: "Maths".into(),
+            prof_user_id: Uuid::from_u128(1),
+            jour_semaine: 1,
+            heure_debut: chrono::NaiveTime::from_hms_opt(debut, 0, 0).unwrap(),
+            heure_fin: chrono::NaiveTime::from_hms_opt(debut + 1, 0, 0).unwrap(),
+            salle: Some(salle.into()),
+            semaine_ab: EdtSemaineAb::Toutes,
+        };
+        let en_place = [ligne(usize::MAX, 8, "B1")];
+        let (nouvelles, deja) =
+            lignes_nouvelles(vec![ligne(0, 8, "B1"), ligne(1, 8, "B2")], &en_place);
+        assert_eq!((deja, nouvelles.len(), nouvelles[0].index), (1, 1, 0));
+        let messages = decrire_conflits(&detect_conflits_edt(&nouvelles, &en_place), &nouvelles);
+        assert_eq!(
+            messages,
+            [
+                "6A Maths B2, lundi 08:00-09:00 : le professeur est déjà pris par l'emploi du temps en place",
+                "6A Maths B2, lundi 08:00-09:00 : la classe a déjà cours par l'emploi du temps en place",
+            ]
+        );
+    }
 
     #[test]
     fn remplacement_exige_prof() {

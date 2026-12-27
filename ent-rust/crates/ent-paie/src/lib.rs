@@ -27,7 +27,9 @@ pub mod montant;
 pub mod referentiel;
 pub mod types;
 
-pub use calcul::{calculer, empreinte_de, rejouer, valider};
+pub use calcul::{
+    calculer, empreinte_de, prorata_plafond, reconstituer, rejouer, valider,
+};
 pub use controles::{bloque, controler, parametres_manquants, ContexteControle};
 pub use referentiel::{ReferenceUtilisee, Referentiel};
 pub use types::*;

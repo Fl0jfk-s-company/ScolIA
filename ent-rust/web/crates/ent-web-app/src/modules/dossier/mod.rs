@@ -8,6 +8,8 @@
 //! n'affiche que ce que la fiche contient et que les actions qu'elle annonce.
 
 mod actions;
+mod appel_famille;
+mod interdictions;
 pub mod modele;
 mod responsables_interdits;
 
@@ -138,6 +140,7 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
     let sections = sections_accessibles(&fiche, famille);
     let alertes = fiche.alertes.clone();
     let interdictions = fiche.interdictions.clone();
+    let liste_interdictions = fiche.responsables.clone();
     let moteur = use_droits_moteur();
     let protections = fiche.protections.clone();
     let contacts = fiche.contacts.clone();
@@ -171,6 +174,11 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
                     "Ajouter un responsable"
                 </Bouton>
             })}
+            <Show when=move || moteur.with(|d| d.a("personnes.gerer") || d.a("liens.juridique.gerer") || d.a("remise.interdire"))>
+                <LienBouton href=format!("/web/eleves/{eleve_id}/famille") variante=Variante::Secondaire>
+                    "Situation familiale"
+                </LienBouton>
+            </Show>
         </EnTetePage>
         {(!alertes.is_empty()).then(|| view! {
             <Alerte niveau=Niveau::Avertissement titre="Points à vérifier">
@@ -185,28 +193,7 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
             </Alerte>
         })}
 
-        {(!interdictions.is_empty()).then(|| view! {
-            <Alerte niveau=Niveau::Erreur titre="Interdictions en cours">
-                <ul>{interdictions.into_iter().map(|i| {
-                    let periode = match i.au {
-                        Some(au) => format!("du {} au {}", i.du, au),
-                        None => format!("depuis le {}", i.du),
-                    };
-                    let nature = if i.bloquante { "" } else { " (signalement à vérifier, non bloquant)" };
-                    view! {
-                        <li>
-                            <strong>{i.personne_libelle}</strong>
-                            {format!(" — {} {periode}{nature} : ", i.objet.join(", "))}
-                            {i.consigne}
-                        </li>
-                    }
-                }).collect_view()}</ul>
-                <p>"Un responsable visé par une interdiction ne lit rien dans son espace, sauf ce que la direction lui rouvre dans le tableau des responsables."</p>
-                <Show when=move || moteur.with(|d| d.a("remise.interdire"))>
-                    <a href=navigation::RESPONSABLES_INTERDITS>"Règle générale pour tous les parents visés"</a>
-                </Show>
-            </Alerte>
-        })}
+        <interdictions::Interdictions eleve_id=eleve_id liste=interdictions responsables=liste_interdictions recharger=recharger/>
 
         <section class="classe-section" aria-labelledby="fiche-identite">
             <h2 id="fiche-identite">"Identité"</h2>
@@ -217,6 +204,11 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
         </section>
 
         <ScolariteEleve eleve_id=eleve_id date_entree=date_entree/>
+
+        {(!famille).then(|| view! { <appel_famille::JoindreFamille eleve_id=eleve_id/> })}
+        <Show when=move || moteur.with(|d| d.a("eleves.scolarite.gerer"))>
+            <crate::composants_metier::retrait_anniversaire::RetraitAnniversaire eleve_id=eleve_id/>
+        </Show>
 
         <section class="classe-section" aria-labelledby="fiche-responsables">
             <div class="fiche-section__tete">

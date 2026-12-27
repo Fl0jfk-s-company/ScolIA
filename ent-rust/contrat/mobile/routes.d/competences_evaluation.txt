@@ -1,0 +1,4 @@
+# Compétences d'une évaluation (socle 22, C2) : lire les cases et positionner depuis l'appli. Le choix des éléments reste
+# sur le web.
+GET /competences/evaluations/{id}
+POST /competences/evaluations/{id}/positionnements
