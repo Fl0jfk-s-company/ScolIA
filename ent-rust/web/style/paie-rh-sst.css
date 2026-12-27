@@ -8,3 +8,5 @@
 @media (max-width: 480px) { .rhe-ligne strong { min-width: 0; } }
 .rhe-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.5rem 1rem; }
 .rhe-formulaire { display: grid; gap: 0.5rem; margin-block: 0.75rem; }
+.rhe-tableau { border-collapse: collapse; max-width: 100%; display: block; overflow-x: auto; }
+.rhe-tableau th, .rhe-tableau td { padding: 0.4rem 0.75rem; text-align: left; border-block-end: 1px solid var(--ui-bordure, #d0d5dd); }

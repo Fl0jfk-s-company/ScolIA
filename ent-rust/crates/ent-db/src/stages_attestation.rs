@@ -39,7 +39,6 @@ use crate::stage_repo::ecriture;
 use crate::stages_convention::PortCourriel;
 use crate::stages_st1::{evenement, fin, introuvable, personne_de, tenant};
 use crate::stages_st1b::{charger, journaliser};
-use crate::stages_suivi::ETATS_SUIVI;
 
 type R<T> = Result<T, EntDbError>;
 
@@ -52,6 +51,16 @@ const EV_ACCUEIL: &str = "stages.accueil_evalue_eleve";
 const DELAI_SIGNATURE_JOURS: i64 = 60;
 const PAPIER_MAX_BASE64: usize = 21 * 1024 * 1024;
 const MAX_ACTIVITES: usize = 30;
+/// États d'un dossier qui s'atteste : le suivi, et la rupture pour les jours déjà faits.
+const ETATS_ATTESTATION: [&str; 7] = [
+    "signe",
+    "en_cours",
+    "interrompu",
+    "rompu",
+    "termine",
+    "evalue",
+    "clos",
+];
 /// Le seul dispositif dont les semaines comptent pour l'examen.
 const DISPOSITIF_EXAMEN: &str = "pfmp";
 
@@ -312,6 +321,44 @@ async fn jours_prevus(
     Ok((v, par_semaine))
 }
 
+/// Les jours que l'établissement a retirés du stage : arrêts (suspension, interruption, rupture) et retours au lycée.
+/// Rend ces jours et, si le stage est encore arrêté, le premier jour de cet arrêt.
+pub(crate) async fn jours_retires(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    stage: Uuid,
+    prevus: &[NaiveDate],
+) -> R<(HashSet<NaiveDate>, Option<NaiveDate>)> {
+    let arrets: Vec<(NaiveDate, Option<NaiveDate>)> = sqlx::query_as(
+        "SELECT du, au FROM ent_stage_arret WHERE etablissement_id = $1 AND stage_id = $2",
+    )
+    .bind(etab)
+    .bind(stage)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(ecriture)?;
+    let lycee: Vec<(NaiveDate,)> = sqlx::query_as(
+        "SELECT jour FROM ent_stage_jour_lycee WHERE etablissement_id = $1 AND stage_id = $2",
+    )
+    .bind(etab)
+    .bind(stage)
+    .fetch_all(conn)
+    .await
+    .map_err(ecriture)?;
+    let mut retires: HashSet<NaiveDate> = lycee.into_iter().map(|j| j.0).collect();
+    retires.extend(prevus.iter().copied().filter(|j| {
+        arrets
+            .iter()
+            .any(|(du, au)| du <= j && au.is_none_or(|au| *j <= au))
+    }));
+    let ouvert = arrets
+        .iter()
+        .filter(|a| a.1.is_none())
+        .map(|a| a.0)
+        .min();
+    Ok((retires, ouvert))
+}
+
 /// Ferme une attestation : circuit ouvert clos, document annulé et retiré du coffre.
 async fn annuler_document_tx(
     conn: &mut PgConnection,
@@ -377,7 +424,7 @@ async fn annuler_document_tx(
 }
 
 fn fini(etat: &str, au: Option<NaiveDate>, jour: NaiveDate) -> bool {
-    matches!(etat, "termine" | "evalue" | "clos" | "interrompu") || au.is_some_and(|au| au <= jour)
+    matches!(etat, "termine" | "evalue" | "clos" | "interrompu" | "rompu") || au.is_some_and(|au| au <= jour)
 }
 
 impl PgEnt {
@@ -396,7 +443,8 @@ impl PgEnt {
         if !droits.suivre && !droits.valider {
             return Err(EntDbError::Forbidden);
         }
-        if !ETATS_SUIVI.contains(&d.etat.as_str()) {
+        // Un stage rompu s'atteste aussi : les jours faits avant la rupture comptent.
+        if !ETATS_ATTESTATION.contains(&d.etat.as_str()) {
             return Err(refus(
                 RefusMetier::Conflit,
                 "l'attestation suppose une convention signée",
@@ -440,6 +488,18 @@ impl PgEnt {
             au
         };
         let (prevus, par_semaine) = jours_prevus(&mut tx, etab, stage, du, dernier).await?;
+        let (retires, arrete_le) = jours_retires(&mut tx, etab, stage, &prevus).await?;
+        let prevus: Vec<NaiveDate> = prevus
+            .into_iter()
+            .filter(|j| !retires.contains(j))
+            .collect();
+        let dernier = arrete_le.map_or(dernier, |j| dernier.min(j - Duration::days(1)));
+        if dernier < du {
+            return Err(refus(
+                RefusMetier::Conflit,
+                "ce stage n'a pas commencé : il n'y a rien à attester",
+            ));
+        }
         let absents: BTreeSet<NaiveDate> = match &b.jours_absents {
             Some(l) => {
                 if l.iter().any(|j| !prevus.contains(j)) {
@@ -1131,7 +1191,7 @@ impl PgEnt {
         )
         .bind(etab)
         .bind(a.user_id)
-        .bind(ETATS_SUIVI.to_vec())
+        .bind(ETATS_ATTESTATION.to_vec())
         .fetch_all(&mut *tx)
         .await
         .map_err(ecriture)?;
@@ -1211,7 +1271,7 @@ impl PgEnt {
         let etab = a.etablissement_id;
         let mut tx = tenant(self.pool(), etab).await?;
         let jour = jour_etab(&mut tx, etab).await?;
-        if !ETATS_SUIVI.contains(&d.etat.as_str()) || !fini(&d.etat, d.au, jour) {
+        if !ETATS_ATTESTATION.contains(&d.etat.as_str()) || !fini(&d.etat, d.au, jour) {
             return Err(refus(
                 RefusMetier::Conflit,
                 "cette évaluation s'ouvre à la fin du stage",
@@ -1351,6 +1411,7 @@ impl PgEnt {
             .a_action_etablissement(etab, a.user_id, a.role, Action::StagesParametrer)
             .await?;
         let mut tx = tenant(self.pool(), etab).await?;
+        let jour = jour_etab(&mut tx, etab).await?;
         let dues: Option<(i16,)> =
             sqlx::query_as("SELECT semaines FROM ent_stage_semaines_dues WHERE etablissement_id = $1 AND classe = $2")
                 .bind(etab)
@@ -1364,7 +1425,10 @@ impl PgEnt {
                     COALESCE(x.semaines, 0)::bigint AS semaines, COALESCE(x.jours, 0)::bigint AS jours,
                     (SELECT count(*) FROM ent_stage s
                       WHERE s.etablissement_id = e.etablissement_id AND s.eleve_id = e.id AND s.dispositif_code = $3
-                        AND s.etat IN ('termine', 'evalue', 'clos')
+                        AND s.etat = ANY($4) AND (s.au < $5 OR s.etat IN ('rompu', 'termine', 'evalue', 'clos'))
+                        AND NOT EXISTS (SELECT 1 FROM ent_stage_arret r
+                                         WHERE r.etablissement_id = s.etablissement_id AND r.stage_id = s.id
+                                           AND r.type = 'rupture' AND r.du <= s.du)
                         AND NOT EXISTS (SELECT 1 FROM ent_stage_attestation t
                                          WHERE t.etablissement_id = s.etablissement_id AND t.stage_id = s.id
                                            AND t.etat = 'signee')) AS manquantes,
@@ -1386,6 +1450,8 @@ impl PgEnt {
         .bind(etab)
         .bind(classe)
         .bind(DISPOSITIF_EXAMEN)
+        .bind(ETATS_ATTESTATION.to_vec())
+        .bind(jour)
         .fetch_all(&mut *tx)
         .await
         .map_err(ecriture)?;

@@ -659,7 +659,8 @@ async fn conges_ouvrables_ou_ouvres() {
     let employeurs = ent.rh_employeurs_a(c.etab, c.gest, SEC).await.unwrap();
     let defaut = employeurs.iter().find(|e| e.id == emp2).unwrap();
     assert_eq!(defaut.conges_mode, "ouvrables");
-    for s in [s1.id, s2.id] {
+    // La reprise du second précède le mois acquis plus bas : un mois antérieur à une reprise est réputé compris dedans.
+    for (s, date) in [(s1.id, jour(5, 1)), (s2.id, NaiveDate::from_ymd_opt(2019, 2, 1).unwrap())] {
         ent.rh_mouvement_compteur_a(
             c.etab,
             c.gest,
@@ -668,7 +669,7 @@ async fn conges_ouvrables_ou_ouvres() {
             "cp",
             &MouvementCompteurBody {
                 origine: "reprise".into(),
-                date: jour(5, 1),
+                date,
                 quantite_milli: 30_000,
                 motif: None,
             },
@@ -738,4 +739,59 @@ async fn conges_ouvrables_ou_ouvres() {
         .await
         .unwrap();
     assert_eq!(r.solde_milli, 22_084);
+}
+
+/// Un férié posé au calendrier de l'établissement n'est pas un jour de congé, en plus des fériés légaux.
+#[tokio::test]
+async fn un_ferie_du_calendrier_n_est_pas_decompte() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let c = cadre(&ent, &cast).await;
+    preparer(&ent, &c).await;
+    let (s, _) = sous_contrat_cast(&ent, &cast, &c, cast.prof.user_id, jour(9, 1)).await;
+    sqlx::query("INSERT INTO ent_jour_calendrier (id, etablissement_id, jour, kind, libelle) VALUES ($1, $2, $3, 'ferie', 'Férié local')")
+        .bind(Uuid::new_v4())
+        .bind(c.etab)
+        .bind(NaiveDate::from_ymd_opt(2032, 3, 10).unwrap())
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    // Du lundi 8 au vendredi 12 mars 2032 en jours ouvrables : six jours jusqu'à la reprise, moins le férié du mercredi.
+    let (debut, fin) = ("2032-03-08T00:00:00+01:00", "2032-03-13T00:00:00+01:00");
+    let a = absence(&ent, &c, cast.prof.user_id, "validee", debut, fin).await;
+    let r = ent
+        .rh_decompter_conge_a(c.etab, c.gest, SEC, s.id, "cp", a, t(7, 11))
+        .await
+        .unwrap();
+    assert_eq!(r.solde_milli, -5_000);
+}
+
+#[tokio::test]
+async fn reglages_par_defaut_et_passage_automatique() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let c = cadre(&ent, &cast).await;
+    preparer(&ent, &c).await;
+    let (s, _) = sous_contrat_cast(&ent, &cast, &c, cast.prof.user_id, jour(9, 1)).await;
+    interdit(
+        ent.rh_installer_reglages_conges_a(c.etab, c.valid, COMPTA, Some(jour(9, 1)), t(7, 11))
+            .await,
+    );
+    let regles = ent
+        .rh_installer_reglages_conges_a(c.etab, c.gest, SEC, Some(jour(9, 1)), t(7, 11))
+        .await
+        .unwrap();
+    assert!(regles.iter().any(|r| r.code == "cp"));
+    ent.rh_passer_compteurs_a(c.etab, c.gest, SEC, t(7, 12))
+        .await
+        .unwrap();
+    let apres = solde(&ent.rh_soldes_a(c.etab, c.gest, SEC, s.id).await.unwrap(), "cp");
+    assert!(apres > 0, "les mois échus sont acquis : {apres}");
+    let rejeu = ent
+        .rh_passer_compteurs_a(c.etab, c.gest, SEC, t(7, 13))
+        .await
+        .unwrap();
+    assert_eq!(rejeu.acquisitions, 0);
 }

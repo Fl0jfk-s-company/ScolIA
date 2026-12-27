@@ -612,6 +612,16 @@ impl PgEnt {
         let expire = maintenant + Duration::days(jours);
         let id = Uuid::new_v4();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Un nouveau lien éteint les précédents : un lien envoyé à la mauvaise adresse ne reste pas utilisable.
+        sqlx::query(
+            "UPDATE ent_rh_embauche_lien SET utilise_le = $3 WHERE etablissement_id = $1 AND salarie_id = $2 AND utilise_le IS NULL",
+        )
+        .bind(etab)
+        .bind(salarie)
+        .bind(maintenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_rh_embauche_lien (id, etablissement_id, salarie_id, jeton_hash, expire_le, cree_par_user_id, cree_le) \
              VALUES ($1, $2, $3, $4, $5, $6, $7)",

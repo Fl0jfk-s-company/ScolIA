@@ -517,3 +517,117 @@ mod tests {
         assert_eq!(CategorieEmprunteur::TOUS.len(), 5);
     }
 }
+
+/// Le CDI comme lieu (`45_CDI.md` §12, R-CDI11) : ce qui permet d'accueillir un élève sur une plage.
+pub mod lieu {
+    use chrono::{Datelike, NaiveDate, NaiveTime};
+
+    /// Ouverture hebdomadaire : `jour` 1 = lundi.
+    #[derive(Clone, Copy, Debug)]
+    pub struct Creneau {
+        pub jour: i16,
+        pub debut: NaiveTime,
+        pub fin: NaiveTime,
+        pub jauge: i32,
+    }
+
+    /// Fermeture d'un jour ; sans heures, la journée entière.
+    #[derive(Clone, Copy, Debug)]
+    pub struct Fermeture {
+        pub heures: Option<(NaiveTime, NaiveTime)>,
+    }
+
+    /// Plage d'une présence déjà comptée (élève attendu ou présent) ou d'un responsable.
+    pub type Plage = (NaiveTime, NaiveTime);
+
+    fn chevauche(a: Plage, b: Plage) -> bool {
+        a.0 < b.1 && b.0 < a.1
+    }
+
+    /// Refuse l'accueil hors ouverture, pendant une fermeture, sans responsable présent ou au-delà de la jauge.
+    pub fn verifier_accueil(
+        creneaux: &[Creneau],
+        fermetures: &[Fermeture],
+        responsables: &[Plage],
+        occupants: &[Plage],
+        jour: NaiveDate,
+        plage: Plage,
+        nouveaux: usize,
+    ) -> Result<(), &'static str> {
+        if plage.1 <= plage.0 {
+            return Err("la fin doit être après le début");
+        }
+        let semaine = jour.weekday().number_from_monday() as i16;
+        let Some(c) = creneaux
+            .iter()
+            .find(|c| c.jour == semaine && c.debut <= plage.0 && plage.1 <= c.fin)
+        else {
+            return Err("le CDI n'est pas ouvert sur cette plage");
+        };
+        if fermetures
+            .iter()
+            .any(|f| f.heures.is_none_or(|h| chevauche(h, plage)))
+        {
+            return Err("le CDI est fermé sur cette plage");
+        }
+        if !responsables.iter().any(|r| r.0 <= plage.0 && plage.0 < r.1) {
+            return Err("aucun responsable n'est déclaré présent au CDI");
+        }
+        let occupes = occupants.iter().filter(|o| chevauche(**o, plage)).count();
+        if occupes + nouveaux > c.jauge.max(0) as usize {
+            return Err("la jauge du CDI est atteinte");
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn h(n: u32) -> NaiveTime {
+            NaiveTime::from_hms_opt(n, 0, 0).unwrap()
+        }
+
+        #[test]
+        fn accueil_exige_ouverture_responsable_et_place() {
+            let lundi = NaiveDate::from_ymd_opt(2026, 9, 7).unwrap();
+            let c = [Creneau {
+                jour: 1,
+                debut: h(8),
+                fin: h(17),
+                jauge: 2,
+            }];
+            let r = [(h(8), h(12))];
+            let ok = |f: &[Fermeture], o: &[Plage], p: Plage, n| {
+                verifier_accueil(&c, f, &r, o, lundi, p, n)
+            };
+            assert!(ok(&[], &[], (h(9), h(10)), 2).is_ok());
+            assert!(
+                ok(&[], &[(h(9), h(10))], (h(9), h(10)), 2).is_err(),
+                "jauge"
+            );
+            assert!(
+                ok(&[], &[(h(8), h(9))], (h(9), h(10)), 2).is_ok(),
+                "une plage qui se termine ne compte pas"
+            );
+            assert!(
+                ok(&[], &[], (h(13), h(14)), 1).is_err(),
+                "pas de responsable l'après-midi"
+            );
+            assert!(ok(&[Fermeture { heures: None }], &[], (h(9), h(10)), 1).is_err());
+            assert!(ok(
+                &[Fermeture {
+                    heures: Some((h(10), h(11)))
+                }],
+                &[],
+                (h(9), h(10)),
+                1
+            )
+            .is_ok());
+            assert!(
+                ok(&[], &[], (h(16), h(18)), 1).is_err(),
+                "déborde l'ouverture"
+            );
+        }
+    }
+}

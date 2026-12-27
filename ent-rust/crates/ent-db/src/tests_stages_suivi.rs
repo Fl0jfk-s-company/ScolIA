@@ -149,20 +149,52 @@ async fn lien_tuteur_signalements_et_evaluation_de_pfmp() {
     ent.lien_tuteur_signaler(etab, &j, signal("absence", jour, None))
         .await
         .unwrap();
-    ent.lien_tuteur_signaler(etab, &j, signal("presence_ok", jour, None))
+    // « Tout va bien » ne se dit pas d'un jour à venir.
+    assert!(ent
+        .lien_tuteur_signaler(etab, &j, signal("presence_ok", jour, None))
+        .await
+        .is_err());
+    let aujourdhui = domain_eleve::horloge::jour_paris();
+    sqlx::query("UPDATE ent_stage SET du = $3, au = $4 WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(stage)
+        .bind(aujourdhui - chrono::Duration::days(2))
+        .bind(aujourdhui + chrono::Duration::days(10))
+        .execute(&pool)
         .await
         .unwrap();
-    ent.lien_tuteur_signaler(etab, &j, signal("presence_ok", jour, None))
-        .await
-        .unwrap();
-    assert_eq!(
-        ent.lien_tuteur_lire(etab, &j)
+    for _ in 0..2 {
+        ent.lien_tuteur_signaler(etab, &j, signal("presence_ok", None, None))
             .await
-            .unwrap()
-            .mes_signalements
-            .len(),
-        2
-    );
+            .unwrap();
+    }
+    let page = ent.lien_tuteur_lire(etab, &j).await.unwrap();
+    assert_eq!(page.mes_signalements.len(), 2);
+    // La note de l'établissement ne sort pas chez le tuteur, seulement le fait que c'est traité.
+    let absence = page
+        .mes_signalements
+        .iter()
+        .find(|x| x.type_signalement == "absence")
+        .unwrap()
+        .id;
+    let note = TraiterSignalementStageBody {
+        note: "Famille appelée, situation fragile".into(),
+    };
+    ent.traiter_signalement_stage_for_actor(&prof, stage, absence, note)
+        .await
+        .unwrap();
+    let page = ent.lien_tuteur_lire(etab, &j).await.unwrap();
+    assert!(page
+        .mes_signalements
+        .iter()
+        .all(|x| x.etat == "traite" && x.traite_note.is_none()));
+    assert!(ent
+        .suivi_stage_for_actor(&prof, stage)
+        .await
+        .unwrap()
+        .signalements
+        .iter()
+        .any(|x| x.traite_note.is_some()));
 
     // La famille demande de l'aide ; le signalement protégé est réservé à l'élève.
     ent.alerter_mon_stage_for_actor(
@@ -172,6 +204,16 @@ async fn lien_tuteur_signalements_et_evaluation_de_pfmp() {
     )
     .await
     .unwrap();
+    // Le texte d'une demande d'aide reste au référent et à la direction.
+    for (acteur, lisible) in [(&adm, false), (&prof, true)] {
+        let vu = ent.suivi_stage_for_actor(acteur, stage).await.unwrap();
+        let aide = vu
+            .signalements
+            .iter()
+            .find(|x| x.type_signalement == "aide")
+            .unwrap();
+        assert_eq!(aide.motif.is_some(), lisible);
+    }
     assert!(matches!(
         ent.alerter_mon_stage_for_actor(&parent, stage, signal("protege", None, Some("x")))
             .await,
@@ -205,6 +247,20 @@ async fn lien_tuteur_signalements_et_evaluation_de_pfmp() {
     )
     .await
     .unwrap();
+    // Le référent et la direction sont prévenus, sans nom ni détail dans l'objet.
+    let direction: (String,) = sqlx::query_as("SELECT email FROM ent_user WHERE id = $1")
+        .bind(cast.direction.user_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let alertes: Vec<_> = ent
+        .mailer()
+        .dry_run_corps()
+        .into_iter()
+        .filter(|(_, objet, _)| objet == "Un signalement vous attend dans l'ENT")
+        .collect();
+    assert!(alertes.iter().any(|(a, _, _)| *a == direction.0));
+    assert!(alertes.len() >= 2 && alertes.iter().all(|(_, _, t)| !t.contains("Propos")));
     // Le référent le lit ; le secrétariat ne le voit pas, même dans le compte.
     let vu = ent.suivi_stage_for_actor(&prof, stage).await.unwrap();
     assert!(vu
@@ -224,11 +280,11 @@ async fn lien_tuteur_signalements_et_evaluation_de_pfmp() {
     };
     assert_eq!(
         compte(ent.stages_suivis_for_actor(&prof).await.unwrap()),
-        Some(3)
+        Some(2)
     );
     assert_eq!(
         compte(ent.stages_suivis_for_actor(&adm).await.unwrap()),
-        Some(2)
+        Some(1)
     );
     let protege = vu
         .signalements
@@ -334,6 +390,53 @@ async fn lien_tuteur_signalements_et_evaluation_de_pfmp() {
         .unwrap();
     assert!(e.bilan_referent.is_none() && e.lignes.iter().all(|l| l.niveau_valide.is_none()));
 
+    // Contact désactivé : le lien ne vaut plus rien.
+    let actif = |oui: bool| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query("UPDATE ent_entreprise_contact SET actif = $3, desactive_le = CASE WHEN $3 THEN NULL ELSE now() END WHERE etablissement_id = $1 AND id = (SELECT tuteur_contact_id FROM ent_stage WHERE id = $2)")
+                .bind(etab)
+                .bind(stage)
+                .bind(oui)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    };
+    actif(false).await;
+    assert!(ent.lien_tuteur_lire(etab, &j).await.is_err());
+    actif(true).await;
+    assert!(ent.lien_tuteur_lire(etab, &j).await.is_ok());
+
+    // Convention rompue : le lien tombe, mais l'élève peut toujours parler.
+    let etat = |e: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query("UPDATE ent_stage SET etat = $3 WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(stage)
+                .bind(e)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    };
+    etat("rompu").await;
+    assert!(ent.lien_tuteur_lire(etab, &j).await.is_err());
+    ent.alerter_mon_stage_for_actor(
+        &eleve,
+        stage,
+        signal("protege", None, Some("Je peux en parler maintenant")),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        compte(ent.stages_suivis_for_actor(&prof).await.unwrap()),
+        Some(2)
+    );
+    etat("signe").await;
+    assert!(ent.lien_tuteur_lire(etab, &j).await.is_ok());
+
     // Un autre tuteur sur le dossier : le lien envoyé au précédent tombe.
     sqlx::query(
         "UPDATE ent_stage SET tuteur_contact_id = NULL WHERE etablissement_id = $1 AND id = $2",
@@ -344,4 +447,19 @@ async fn lien_tuteur_signalements_et_evaluation_de_pfmp() {
     .await
     .unwrap();
     assert!(ent.lien_tuteur_lire(etab, &j).await.is_err());
+
+    // Le calendrier fait avancer un stage signé ; évaluation déjà validée, il finit « évalué ».
+    sqlx::query("UPDATE ent_stage SET etat = 'signe', du = current_date - 10, au = current_date - 3 WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(stage)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(ent.avancer_etats_stages_tache().await.unwrap() >= 2);
+    let (fin_etat,): (String,) = sqlx::query_as("SELECT etat FROM ent_stage WHERE id = $1")
+        .bind(stage)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(fin_etat, "evalue");
 }

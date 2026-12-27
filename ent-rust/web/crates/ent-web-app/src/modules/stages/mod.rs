@@ -36,6 +36,7 @@ pub mod modele_dossier;
 mod organisme;
 mod periodes;
 mod pilotage;
+mod reglementaire;
 mod reglages;
 mod signature_lien;
 mod suivi;
@@ -120,6 +121,7 @@ pub fn PageStages() -> impl IntoView {
             let o = offertes.get();
             if o.is_empty() {
                 view! {
+                    {move || moteur.get().a_etablissement("sante.saisir").then(|| view! { <reglementaire::SectionAptitudes/> })}
                     <Squelette lignes=3 libelle="Chargement des stages…"/>
                     <p><a href=crate::noyau::navigation::MES_CONVENTIONS_STAGE>"Mes conventions de stage"</a></p>
                 }.into_any()
@@ -130,6 +132,7 @@ pub fn PageStages() -> impl IntoView {
                         <p><a href="/web/stages/pilotage">"Pilotage : classes, élèves sans stage, organismes"</a></p>
                     })}
                     <p><a href="/web/stages/college">"Collège, seconde et immersion : qui a trouvé, conventions importées"</a></p>
+                    {move || moteur.get().a_etablissement("stages.preparer").then(|| view! { <reglementaire::SectionParapheur/> })}
                     <Segmente nom="stg-section" legende="Section" options=opts valeur=section/>
                     {move || {
                         let choisie = section.get();

@@ -14,8 +14,9 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use domain_eleve::dossier_stage::{
     calculer_exigences, controler_horaires, etat, soumission_possible, valider_horaires,
-    ContexteControle, FaitsExigences, Horaires, HorairesErreur, Niveau, Plage,
+    ContexteControle, FaitsExigences, Horaires, HorairesErreur, Niveau, Plage, StatutExigence,
 };
+use domain_eleve::stage_reglementaire::{controler_reglementaire, exigences_reglementaires};
 use domain_eleve::StageErreur;
 use ent_auth::Action;
 use ent_types::stages::*;
@@ -25,6 +26,9 @@ use uuid::Uuid;
 
 use crate::service::{EntDbError, PgEnt};
 use crate::stage_repo::{ecriture, refus_stage};
+use crate::stages_reglementaire::{
+    exigences_derogees, lire_reglement, relever_faits, DossierReglementaire,
+};
 use crate::stages_st1::{evenement, fin, introuvable, personne_de, tenant};
 
 type R<T> = Result<T, EntDbError>;
@@ -171,7 +175,7 @@ async fn lire_ligne(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> R<Option<L
     }))
 }
 
-async fn lire_horaires(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> R<Horaires> {
+pub(crate) async fn lire_horaires(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> R<Horaires> {
     let types: Vec<(i16, i16, i16)> = sqlx::query_as(
         "SELECT jour_semaine, debut_min, fin_min FROM ent_stage_horaire_type
           WHERE etablissement_id = $1 AND stage_id = $2 ORDER BY jour_semaine, debut_min",
@@ -295,7 +299,10 @@ pub(crate) async fn charger(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> R<
         None => None,
     };
 
+    let reglement = lire_reglement(&mut *conn, etab, id).await?;
     let mut controles: Vec<ControleStageDto> = Vec::new();
+    let mut exig_reglement = Vec::new();
+    let mut horaires_bloquants = false;
     if let (Some(du), Some(au)) = (l.du, l.au) {
         let naissance = l
             .naissance
@@ -306,10 +313,34 @@ pub(crate) async fn charger(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> R<
             au,
             observation_seule: l.observation_seule,
             periode: l.periode_bornes,
-            nuit_autorisee: false,
+            nuit_autorisee: reglement.nuit_autorisee_le.is_some(),
+            derogation_semaine_min: u16::try_from(reglement.derogation_duree_minutes).unwrap_or(0),
         };
-        controles = controler_horaires(&h, &ctx)
+        let de_horaires = controler_horaires(&h, &ctx);
+        horaires_bloquants = de_horaires.iter().any(|c| c.niveau == Niveau::Bloquant);
+        let faits = relever_faits(
+            &mut *conn,
+            etab,
+            &DossierReglementaire {
+                stage_id: id,
+                eleve_id: l.eleve_id,
+                entreprise_id: l.entreprise_id,
+                referent_personne_id: l.referent_personne_id,
+                naissance,
+                du,
+                au,
+                observation_seule: l.observation_seule,
+                travaux_reglementes: l.travaux_reglementes,
+            },
+            &h,
+            &reglement,
+        )
+        .await?;
+        let reglementaires = controler_reglementaire(&faits);
+        exig_reglement = exigences_reglementaires(&faits, &reglementaires);
+        controles = de_horaires
             .into_iter()
+            .chain(reglementaires)
             .map(|c| ControleStageDto {
                 code: c.code.to_string(),
                 niveau: niveau_code(c.niveau).to_string(),
@@ -326,6 +357,7 @@ pub(crate) async fn charger(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> R<
             });
         }
     }
+    let derogees = exigences_derogees(&mut *conn, etab, id).await?;
     let faits = FaitsExigences {
         organisme: l.entreprise_id.is_some(),
         organisme_interdit: l.organisme_etat.as_deref() == Some("interdit"),
@@ -337,13 +369,14 @@ pub(crate) async fn charger(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> R<
         periode_publiee_ou_absente: l.periode_id.is_none()
             || l.periode_etat.as_deref() == Some("publiee"),
         horaires_saisis: !h.est_vide(),
-        horaires_bloquants: controles.iter().any(|c| c.niveau == "bloquant"),
+        horaires_bloquants,
         assurance_renseignee: assurance.is_some_and(|(a,)| a),
         activites: !activites.is_empty(),
         observation_seule: l.observation_seule,
     };
-    let exig = calculer_exigences(&faits);
-    let possible = soumission_possible(&exig);
+    let mut exig = calculer_exigences(&faits);
+    exig.extend(exig_reglement);
+    let possible = soumission_possible(&exig) && controles.iter().all(|c| c.niveau != "bloquant");
     Ok(StageDto {
         id,
         eleve_id: l.eleve_id,
@@ -369,8 +402,15 @@ pub(crate) async fn charger(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> R<
         exigences: exig
             .into_iter()
             .map(|e| ExigenceStageDto {
+                statut: if !e.legale
+                    && e.statut == StatutExigence::Attendue
+                    && derogees.iter().any(|d| d.as_str() == e.code)
+                {
+                    "derogee".to_string()
+                } else {
+                    e.statut.code().to_string()
+                },
                 code: e.code.to_string(),
-                statut: e.statut.code().to_string(),
                 legale: e.legale,
             })
             .collect(),
@@ -574,7 +614,7 @@ fn motif_valide(m: Option<&str>) -> R<Option<String>> {
 }
 
 impl PgEnt {
-    async fn peut_lire_dossiers(&self, etab: Uuid, acteur: Uuid, role: &str) -> R<bool> {
+    pub(crate) async fn peut_lire_dossiers(&self, etab: Uuid, acteur: Uuid, role: &str) -> R<bool> {
         if self
             .a_action_etablissement(etab, acteur, role, Action::StagesPreparer)
             .await?
@@ -1166,8 +1206,16 @@ impl PgEnt {
         if !etat::transition_permise(&courant, &b.vers) {
             return Err(refus_stage(StageErreur::EtatStageInvalide));
         }
-        if b.vers == etat::A_VALIDER && !charger(&mut tx, etab, id).await?.soumission_possible {
-            return Err(refus_stage(StageErreur::SoumissionImpossible));
+        if b.vers == etat::A_VALIDER {
+            let d = charger(&mut tx, etab, id).await?;
+            if !d.soumission_possible {
+                return Err(refus_stage(StageErreur::SoumissionImpossible));
+            }
+            // STG-295 : le compteur de gratification est signalé au moment où le dossier s'engage.
+            if d.controles.iter().any(|c| c.code == "gratification_seuil") {
+                evenement(&mut tx, etab, "stages.gratification_seuil", id, acteur, json!({ "stage_id": id }))
+                    .await?;
+            }
         }
         sqlx::query("UPDATE ent_stage SET etat = $3 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)

@@ -685,3 +685,101 @@ impl ApiClient {
             .await
     }
 }
+
+// ───────────────────────── Contrôles réglementaires (lot ST2) ─────────────────────────
+
+use ent_types::stages_reglementaire::*;
+
+impl ApiClient {
+    pub async fn stages_derogations(&self) -> Result<Vec<DerogationEtabDto>, ApiError> {
+        self.appel(Methode::Get, "/stages/derogations", None).await
+    }
+
+    pub async fn stages_declarer_derogation(
+        &self,
+        b: &DeclarerDerogationBody,
+    ) -> Result<Vec<DerogationEtabDto>, ApiError> {
+        self.appel(Methode::Post, "/stages/derogations", corps(b)?)
+            .await
+    }
+
+    pub async fn stages_reglement(&self, id: Uuid) -> Result<ReglementStageDto, ApiError> {
+        self.appel(Methode::Get, &format!("/stages/dossiers/{id}/reglementaire"), None)
+            .await
+    }
+
+    pub async fn stages_modifier_reglement(
+        &self,
+        id: Uuid,
+        b: &ModifierReglementBody,
+    ) -> Result<ReglementStageDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/stages/dossiers/{id}/reglementaire"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    pub async fn stages_demander_aptitude(&self, id: Uuid) -> Result<ReglementStageDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/stages/dossiers/{id}/aptitude"),
+            corps(&serde_json::json!({}))?,
+        )
+        .await
+    }
+
+    pub async fn stages_ajouter_habilitation(
+        &self,
+        id: Uuid,
+        b: &AjouterHabilitationBody,
+    ) -> Result<ReglementStageDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/stages/dossiers/{id}/habilitations"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    pub async fn stages_autoriser_nuit(
+        &self,
+        id: Uuid,
+        version: i32,
+    ) -> Result<ReglementStageDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/stages/dossiers/{id}/nuit"),
+            corps(&ent_types::stages::VersionBody { version })?,
+        )
+        .await
+    }
+
+    pub async fn stages_deroger_exigence(
+        &self,
+        id: Uuid,
+        b: &DerogerExigenceBody,
+    ) -> Result<(), ApiError> {
+        self.stages_sans_retour(&format!("/stages/dossiers/{id}/derogation-exigence"), corps(b)?)
+            .await
+    }
+
+    pub async fn stages_aptitudes(&self) -> Result<Vec<AptitudeStageDto>, ApiError> {
+        self.appel(Methode::Get, "/stages/aptitudes", None).await
+    }
+
+    pub async fn stages_rendre_aptitude(&self, demande: Uuid, avis: &str) -> Result<(), ApiError> {
+        self.stages_sans_retour(
+            &format!("/stages/aptitudes/{demande}"),
+            corps(&RendreAptitudeBody {
+                avis: avis.to_string(),
+            })?,
+        )
+        .await
+    }
+
+    pub async fn stages_parapheur(&self) -> Result<Vec<ParapheurStageDto>, ApiError> {
+        self.appel(Methode::Get, "/stages/parapheur", None).await
+    }
+}

@@ -172,16 +172,26 @@ pub(crate) async fn retard_sous_seuil(
     if minutes >= seuil {
         return Ok(false);
     }
+    // Les deux chemins comptent. Par la brique, un avis d'absence encore dans son délai de confirmation n'est pas parti
+    // (le retard le remplace, CN-01) : seul un avis dont le délai est écoulé a été annoncé à la famille.
     let absence_annoncee: bool = sqlx::query_scalar(
         "SELECT EXISTS (
             SELECT 1 FROM ent_notification n
               JOIN ent_metier_event e ON e.id = n.source_event_id AND e.etablissement_id = n.etablissement_id
              WHERE n.etablissement_id = $1 AND n.eleve_id = $2 AND n.kind = 'absence_constatee'
-               AND left(e.payload->>'debut', 10) <= $3 AND left(e.payload->>'fin', 10) >= $3)",
+               AND left(e.payload->>'debut', 10) <= $3 AND left(e.payload->>'fin', 10) >= $3)
+         OR EXISTS (
+            SELECT 1 FROM ent_ntf_avis a
+              JOIN ent_ntf_avis_param p ON p.etablissement_id = a.etablissement_id AND p.avis_id = a.id
+             WHERE a.etablissement_id = $1 AND a.eleve_id = $2 AND a.nature = $4
+               AND a.statut IN ('planifie', 'en_cours', 'termine') AND a.confirme_apres <= $5
+               AND p.cle = 'jour' AND p.valeur_jour::text = $3)",
     )
     .bind(etab)
     .bind(evt.eleve_id)
     .bind(charge.get("jour").and_then(|v| v.as_str()))
+    .bind(crate::ntf::catalogue::ABSENCE_CONSTATEE.code)
+    .bind(evt.created_at)
     .fetch_one(conn)
     .await
     .map_err(|e| e.to_string())?;
@@ -533,28 +543,30 @@ async fn destinataires_notes(
     etab: Uuid,
     eleve_id: Uuid,
 ) -> Result<Vec<Uuid>, String> {
-    let rows: Vec<(Uuid,)> = sqlx::query_as(
-        r#"
-        SELECT DISTINCT l.user_id
-          FROM ent_eleve_lien_rubrique l
-          JOIN ent_membership m ON m.user_id = l.user_id AND m.etablissement_id = l.etablissement_id
-         WHERE l.rubrique = 'notes' AND l.etablissement_id = $1 AND l.eleve_id = $2 AND m.role = 'parent'
-           AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve nps
-                            WHERE nps.etablissement_id = l.etablissement_id AND nps.personne_id = l.personne_id
-                              AND nps.ne_pas_solliciter)
-        UNION
-        SELECT c.user_id
-          FROM ent_eleve_compte c
-          JOIN ent_membership m ON m.user_id = c.user_id AND m.etablissement_id = c.etablissement_id
-         WHERE c.etablissement_id = $1 AND c.eleve_id = $2 AND m.role = 'eleve'
-        "#,
+    let mut comptes = crate::dossier_destinataires::comptes_a_prevenir(
+        &mut *tx,
+        etab,
+        eleve_id,
+        Some(crate::foyer_repo::DroitLien::Notes),
+        true,
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    let eleve: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT c.user_id
+           FROM ent_eleve_compte c
+           JOIN ent_membership m ON m.user_id = c.user_id AND m.etablissement_id = c.etablissement_id
+          WHERE c.etablissement_id = $1 AND c.eleve_id = $2 AND m.role = 'eleve'",
     )
     .bind(etab)
     .bind(eleve_id)
     .fetch_all(&mut *tx)
     .await
     .map_err(|e| e.to_string())?;
-    Ok(rows.into_iter().map(|(u,)| u).collect())
+    comptes.extend(eleve);
+    comptes.sort();
+    comptes.dedup();
+    Ok(comptes)
 }
 
 #[allow(clippy::too_many_arguments)]

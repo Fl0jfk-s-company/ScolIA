@@ -395,6 +395,31 @@ async fn ecriture_transmise_par_la_direction() {
         .paie_ecriture_journal_apercu_a(b.c.etab, b.c.gest, SEC, k.id)
         .await
         .unwrap();
+    // La part retraite de la réduction générale n'est reportée qu'une fois : la dette aux autres organismes est exactement la
+    // somme de leurs lignes de bulletin.
+    let autres = [
+        "retraite_complementaire_t1",
+        "retraite_complementaire_t2",
+        "ceg_t1",
+        "ceg_t2",
+        "cet",
+        "apec",
+        "prevoyance",
+        "mutuelle",
+        "reduction_generale_retraite",
+    ];
+    let lignes = || k.bulletins.iter().flat_map(|x| &x.lignes);
+    assert!(lignes().any(|l| l.rubrique == "reduction_generale_retraite"));
+    let attendu: i64 = lignes()
+        .filter(|l| autres.contains(&l.rubrique.as_str()))
+        .map(|l| l.montant_sal_centimes + l.montant_pat_centimes)
+        .sum();
+    let du = entiere
+        .lignes
+        .iter()
+        .find(|l| l.compte_numero == "437000")
+        .expect("compte des autres organismes");
+    assert_eq!(du.credit_centimes, attendu);
     assert!(entiere
         .lignes
         .iter()

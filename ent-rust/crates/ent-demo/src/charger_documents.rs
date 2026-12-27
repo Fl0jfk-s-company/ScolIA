@@ -37,6 +37,7 @@ pub async fn charger_documents(
     let a = Acteur {
         etablissement_id: etab,
         user_id: direction,
+        // L'administrateur ne lit pas le registre des documents : la direction le fait.
         role: "direction",
     };
     let deja = ent

@@ -378,6 +378,116 @@ async fn lien_cree_apres_une_interdiction_par_nom_est_a_verifier() {
     assert_eq!(sante_suivi_avis(&ent, etab, mere, e.id).await, [true; 3], "accès rendu");
 }
 
+/// Interdiction de communication sur un simple nom alors que le responsable qui le porte est déjà rattaché et paie :
+/// la facture ne part pas, la direction voit le lien à vérifier et peut le rouvrir. Un autre prénom ne bloque rien.
+#[tokio::test]
+async fn interdiction_par_nom_coupe_les_factures_du_payeur_deja_rattache() {
+    let Some((ent, c)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let (etab, dir) = (c.etablissement_id, c.direction.user_id);
+    let e = eleve_et_parent(&ent, &c, 3).await;
+    let personne = personne_du_parent(&ent, &c, &e).await;
+    sqlx::query("UPDATE ent_personne SET nom = 'Lefèvre', prenom = 'Jean-Paul' WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(personne)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let (lien, foyer): (Uuid, Uuid) = sqlx::query_as(
+        "UPDATE ent_eleve_lien SET est_payeur = true WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3
+         RETURNING id, foyer_id",
+    )
+    .bind(etab)
+    .bind(e.id)
+    .bind(e.parent.user_id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    let foyers = crate::foyer_repo::PgFoyerRepo::new(ent.pool_verif().clone());
+    let envois = || async { foyers.emails_payeurs_foyer(etab, foyer).await.unwrap() };
+    let avant = envois().await;
+    assert!(!avant.is_empty(), "le payeur reçoit ses factures");
+    let poser = |libelle: &'static str| {
+        let (pool, id) = (ent.pool_verif(), Uuid::new_v4());
+        async move {
+            sqlx::query(
+                "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_libelle, objet, fondement, consigne, du, decide_par)
+                 VALUES ($1, $2, $3, $4, ARRAY['communication'], 'decision_justice', 'Ne rien envoyer', ent_aujourdhui_etab($2), $5)",
+            )
+            .bind(id)
+            .bind(etab)
+            .bind(e.id)
+            .bind(libelle)
+            .bind(dir)
+            .execute(pool)
+            .await
+            .unwrap();
+            id
+        }
+    };
+    poser("Marie Lefevre").await;
+    assert_eq!(envois().await, avant, "un autre prénom ne désigne pas ce responsable");
+    let interdiction = poser("M. Jean-Paul LEFEVRE").await;
+    assert!(envois().await.len() < avant.len(), "facture bloquée en cas de doute");
+    assert!(foyers.lien_communicant(etab, e.parent.user_id, e.id).await.unwrap().is_none());
+    let file = ent.liens_a_verifier_for_actor(etab, dir, "direction").await.unwrap();
+    assert!(file.iter().any(|l| l.lien_id == lien && l.interdiction_id == interdiction), "signalé à la direction");
+    ent.verifier_lien_for_actor(etab, dir, "direction", lien, interdiction, true, Some("Homonyme vérifié"))
+        .await
+        .unwrap();
+    assert_eq!(envois().await, avant, "rouvert après décision");
+}
+
+/// Les façons d'écrire un nom sans fiche : en cas de doute, la personne est désignée ; l'autre parent du même nom ne l'est pas.
+#[tokio::test]
+async fn libelle_d_interdiction_designe_la_personne() {
+    let Some((ent, c)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = c.etablissement_id;
+    let mut ids = Vec::new();
+    for (civilite, prenom, nom) in
+        [(Some("m"), "Jean", "de la Tour"), (Some("mme"), "Marie", "Dupont"), (None, "Paul Henri", "Dupont-Martin"), (None, "Anh", "Le")]
+    {
+        let id = Uuid::new_v4();
+        sqlx::query("INSERT INTO ent_personne (id, etablissement_id, civilite, nom, prenom, source) VALUES ($1,$2,$3,$4,$5,'saisie')")
+            .bind(id)
+            .bind(etab)
+            .bind(civilite)
+            .bind(nom)
+            .bind(prenom)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+        ids.push(id);
+    }
+    for (libelle, rang, attendu) in [
+        ("M. Jean de La Tour (père)", 0, true),
+        ("de la Tour, père biologique", 0, true),
+        ("Mme de la Tour", 0, false),
+        ("M. Dupont", 1, false),
+        ("Dupont", 1, true),
+        ("Paul Dupont, né le 12/03/1980", 2, true),
+        ("P. Dupont", 2, true),
+        ("Marie Dupont", 2, false),
+        ("M. Lê", 3, true),
+        ("le père", 3, false),
+        ("", 0, false),
+    ] {
+        let vu: bool = sqlx::query_scalar("SELECT ent_libelle_designe($1, $2, $3)")
+            .bind(libelle)
+            .bind(etab)
+            .bind(ids[rang])
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
+        assert_eq!(vu, attendu, "« {libelle} » et la personne {rang}");
+    }
+}
+
 async fn sante_suivi_avis(ent: &PgEnt, etab: Uuid, user: Uuid, eleve: Uuid) -> [bool; 3] {
     let mut conn = ent.pool_verif().acquire().await.unwrap();
     let (sante, suivi): (bool, bool) =

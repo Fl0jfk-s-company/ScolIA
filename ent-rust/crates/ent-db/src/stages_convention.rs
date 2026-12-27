@@ -607,6 +607,7 @@ impl PgEnt {
         .map_err(ecriture)?;
         let (assureur, contrat, chef_en_dernier) = params.unwrap_or((None, None, true));
         let jour = jour_etab(&mut tx, etab).await?;
+        let reglement = crate::stages_reglementaire::lire_reglement(&mut tx, etab, stage_id).await?;
         tx.commit().await.map_err(|_| introuvable())?;
 
         let eleve = format!("{} {}", dossier.eleve_prenom, dossier.eleve_nom);
@@ -680,6 +681,22 @@ impl PgEnt {
                 contrat.unwrap_or_default()
             ),
         );
+        if let Some(m) = reglement.gratification_horaire_centimes {
+            donnee(
+                "gratification",
+                format!("{},{:02} € par heure de présence", m / 100, m % 100),
+            );
+        }
+        if dossier.travaux_reglementes {
+            donnee(
+                "travaux.description",
+                reglement.travaux_description.clone().unwrap_or_else(|| "non détaillés".to_string()),
+            );
+            donnee(
+                "travaux.derogation",
+                reglement.derogation_organisme_le.map(jour_fr).unwrap_or_default(),
+            );
+        }
         donnee(
             "signataire",
             format!("Le chef d'établissement|{}", chef.nom),

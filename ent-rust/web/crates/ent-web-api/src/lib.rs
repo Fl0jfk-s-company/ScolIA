@@ -23,6 +23,7 @@ mod stages_incidents;
 mod stages_mobilite;
 mod stages_pilotage;
 mod stages_visites;
+mod traductions;
 mod transport;
 
 // Services par domaine (méthodes de `ApiClient`).
@@ -54,6 +55,7 @@ mod cahier_c7;
 mod cahier_c8;
 mod cahier_c9;
 mod cdi;
+mod cdi_lieu;
 mod collegues;
 mod communication;
 mod communication_s28;
@@ -90,6 +92,7 @@ mod documents_identite;
 mod documents_lots;
 mod documents_signatures;
 mod dossier;
+mod dossier_appel;
 mod dossier_famille;
 mod dossier_moi;
 mod dossier_personne;
@@ -141,6 +144,10 @@ pub use inclusion::{
     AvisARendreInclusion, BesoinInclusion, DossierInclusion, MesureVersionInclusion,
     SignatureVersionInclusion, VersionInclusion, VersionResumeInclusion,
 };
+pub mod inclusion_dispositifs;
+pub mod inclusion_pilotage;
+pub mod inclusion_reunions;
+pub mod inclusion_suivi;
 mod individu;
 mod inscriptions;
 mod inscriptions_decisions;
@@ -150,8 +157,10 @@ mod invitations;
 mod journee_vs;
 mod materiel;
 mod mentions;
+mod remise_gestes;
 pub use accords_famille::*;
 pub use accords_reglages::*;
+mod messagerie_actions;
 mod messagerie_boites;
 mod surete;
 pub use espaces::*;
@@ -162,6 +171,7 @@ mod orientation_devenir;
 mod orientation_fiches;
 mod orientation_param;
 mod orientation_parcoursup;
+mod orientation_suite;
 mod orientation_suivi;
 mod paiements_attestation;
 mod paiements_banque;
@@ -186,8 +196,12 @@ mod postbac;
 mod postbac_bts;
 mod prevention;
 mod reglages;
+mod structure_l4;
 mod structure_lieux;
+pub use structure_l4::*;
 mod suivi;
+pub use orientation_suite::*;
+mod suivi_social;
 pub use orientation::{
     ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,
     LigneNiveauOri, LigneSuiviOri, ParticipantOri, PlanNiveauOri, RencontreOri, SaisieActiviteOri,
@@ -206,8 +220,13 @@ pub use orientation_parcoursup::{
 };
 pub use orientation_suivi::{ActionSuiviOri, ReorientationOri, SuiviOri};
 pub use personnels_invitation::SaisieAcceptation;
+pub use suivi_social::*;
 mod absences_boursiers;
 mod alertes_suivi;
+mod annee_jalons;
+mod anniversaires;
+mod batiment;
+pub use batiment::FichierBatiment;
 mod annuaire_tel;
 mod appel_hors_ligne;
 mod automatismes;
@@ -230,6 +249,8 @@ mod internat_vigilances;
 pub mod menus_cantine;
 mod mot_classe;
 mod paie_contrats;
+mod paie_dossier;
+mod paie_dsn;
 mod paie_rh;
 mod paie_rh12;
 mod paie_rh12c;
@@ -237,8 +258,12 @@ mod paie_rh13;
 mod paie_rh16;
 mod paie_rh22;
 mod paie_rh6;
+mod paie_rh_compteurs;
+mod paie_rh_statut;
 mod paie_rh_suite;
+mod paie_rh_suivi;
 mod paie_rh_temps;
+mod paie_virements;
 mod periscolaire;
 mod personnels_depart;
 mod personnels_equipes;
@@ -260,6 +285,7 @@ mod remplacements_surveillants;
 mod repartition;
 pub mod restauration;
 mod retards;
+mod rgpd_conformite;
 mod rgpd_droits;
 mod rgpd_effacement;
 mod rgpd_extrait;
@@ -273,6 +299,7 @@ mod sante_module;
 mod sante_mouvements;
 mod sante_registre;
 mod securite;
+mod simulateur;
 mod specialites;
 mod structure_calendrier;
 mod structure_cours;
@@ -396,8 +423,18 @@ pub use examens_speciales::{
     PropositionPlanningDto, SignatureFraudeDto, SituationDto, SujetOralDto,
 };
 pub use imprimes::Imprime;
+pub use messagerie_actions::{
+    ApercuDestinataires, ApercuLotMessages, BilanRedistribution, Brouillon, ConversationApercu,
+    DestinataireApercu, FilARedistribuer, FluxMessages, LotElimination, MatriceMessagerie,
+    MotASigner, MotCarnet, SignalVigilance, SignalementOuvert, SignalementPose,
+};
 pub use mot_classe::{BilanMotDeClasse, MotDeClasseBody};
-pub use paie_rh16::lien_pdf_mon_bulletin;
+pub use paie_dsn::lien_fichier_dsn;
+pub use paie_rh16::{
+    lien_archive_du_salarie, lien_archive_mes_bulletins, lien_certificat_travail,
+    lien_pdf_mon_bulletin, lien_recu_solde,
+};
+pub use paie_rh_suivi::lien_fichier_duerp;
 pub use parcours::{
     BilanParcours, CertificatParcours, LigneParcours, LigneSaisie, ListeParcours, Parcours,
     SignataireParcours,
@@ -520,6 +557,7 @@ pub use ent_types::referentiel::{
     EnseignementDto as EnseignementApi, RapportAmorcageDto as RapportAmorcageApi,
     ServiceDto as ServiceApi,
 };
+pub use ent_types::rgpd_conformite as rgpd_conformite_types;
 pub use ent_types::rgpd_droits as rgpd_droits_types;
 pub use ent_types::rgpd_effacement as rgpd_effacement_types;
 pub use ent_types::rgpd_extrait as rgpd_extrait_types;
