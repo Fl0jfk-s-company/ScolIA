@@ -115,3 +115,12 @@ Principes [R] :
 - **[Q-M1]** Qui tient l'inventaire dans un établissement type : intendance, secrétariat ou un référent numérique ? (détermine le rôle porteur de `materiel.gerer`).
 - **[Q-M2]** Les manuels (exemplaires nombreux) sont-ils suivis par exemplaire ou seulement par quantité ? M1 les suit par exemplaire étiqueté ; une gestion en quantité serait un lot ultérieur.
 - **[Q-M3]** Une caution se matérialise-t-elle comme une facture du socle 24 ? Non décidé ; M1 ne stocke aucun montant.
+- **[Q-RM32, pour le DPO] Durées de conservation à confirmer.** Valeurs proposées (conception §21.3), réglables par établissement (écran « Pilotage du matériel », droit `conservation.lots.valider`) : prêts et constats 12 mois ; prêts facturés 60 ; clés rendues 12 ; casiers 12 ; réservations 12 ; conventions de mise à disposition 60 ; demandes d'intervention 36 ; registre de sécurité 120. **La suppression est éteinte tant que l'établissement n'a rien enregistré.** Seules les cinq premières durées suppriment quelque chose ; les trois dernières sont enregistrées sans suppression automatique. Non couverts : biens (jamais supprimés, R-RM2), demandes de reprographie sans PDF (socle N1), PDF (réglage par site). Le journal des consultations n'a pas de durée.
+
+## 12. Refus de la conception restant à construire
+
+- **CRM-20, 21, 22** (sortie d'inventaire) : la référence de la délibération, l'attestation d'effacement et le propriétaire du bien ne sont pas enregistrés ; `reforme` passe sans contrôle. Demande un lot « sortie d'inventaire » (colonnes, saisie, écran).
+- **CRM-41** : la confirmation au-delà du plafond CFC est demandée par l'écran web ; le serveur avertit sans bloquer (Q-RM26), les autres clients aussi.
+- **CRM-43 / 58** : pas de case « contient des données d'élèves » (rappel à l'écran seulement) ni d'effacement 7 jours après « prête ».
+- **CRM-26** : rappel à l'écran ; aucune détection de nom (un avertissement ciblé révélerait des élèves protégés) et aucune transmission externe n'existe encore.
+- **CRM-02** : aucun endroit du socle n'enregistre une caution ; rien à refuser.

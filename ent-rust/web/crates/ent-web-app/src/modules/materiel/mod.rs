@@ -211,6 +211,7 @@ fn Signaler(ecriture: Ecriture) -> impl IntoView {
             <Selection id="mat-urgence" libelle="Urgence" valeur=urgence options=urgences/>
             <ChampTexte id="mat-lieu" libelle="Où ? (salle, couloir, équipement)" valeur=lieu/>
             <ZoneTexte id="mat-description" libelle="Ce qui se passe" valeur=description/>
+            <p class="texte-attenue">"Ne citez aucun nom d'élève : décrivez seulement ce qui est cassé ou dangereux. Les faits de discipline se signalent en vie scolaire."</p>
             <materiel_astreinte::AvantEnvoi nature=nature lieu=lieu/>
             {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
             <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {

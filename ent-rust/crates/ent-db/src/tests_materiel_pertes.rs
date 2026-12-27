@@ -145,3 +145,89 @@ async fn perte_bareme_decision_contestation_transmission() {
     assert!(export.lignes == 1 && export.csv.contains("10,00"));
     assert!(c.ent.pertes_transmettre(&dir, envoi()).await.is_err());
 }
+
+/// CRM-04 (R-RM14) : sans constat de remise, aucune dégradation n'est facturée ; la perte reste facturable.
+#[tokio::test]
+async fn degradation_sans_constat_de_remise_non_facturee() {
+    let Some(c) = cadre().await else { return };
+    let dir = c.a(c.dir, Role::Direction);
+    let jour = c.ent.jour_etablissement(c.etab).await.unwrap();
+    let b = c
+        .ent
+        .materiel_bien_creer(
+            &dir,
+            BienSaisie {
+                etiquette: "SC-1".into(),
+                categorie: "informatique".into(),
+                libelle: "Portable".into(),
+                numero_serie: None,
+                acquis_le: None,
+                lieu_libelle: None,
+            },
+        )
+        .await
+        .unwrap();
+    let pret = c
+        .ent
+        .materiel_preter(
+            &dir,
+            PretSaisie {
+                bien_id: b.id,
+                eleve_id: None,
+                user_id: Some(c.prof),
+                classe_id: None,
+                responsable_user_id: None,
+                retour_prevu: jour + chrono::Duration::days(30),
+                etat_depart: None,
+            },
+        )
+        .await
+        .unwrap();
+    let id = c
+        .ent
+        .pertes_declarer(
+            &dir,
+            DeclarationPerteDto {
+                pret_id: pret.id,
+                nature: "degradation".into(),
+                gravite: Some("moyen".into()),
+                description: None,
+            },
+        )
+        .await
+        .unwrap();
+    c.ent
+        .pertes_bareme(
+            &dir,
+            BaremeSaisieDto {
+                categorie: "informatique".into(),
+                decision_type: "deliberation_ca".into(),
+                reference: "CA-1".into(),
+                decision_le: jour,
+                applicable_du: jour,
+                pct_annee1: 100,
+                pct_annee2: 50,
+                pct_annee3: 30,
+                pct_annee4: 20,
+                pct_leger: 25,
+                pct_moyen: 50,
+                pct_fort: 75,
+            },
+        )
+        .await
+        .unwrap();
+    let e = c
+        .ent
+        .pertes_calculer(
+            &dir,
+            id,
+            CalculPerteDto {
+                valeur_neuf_centimes: 10_000,
+                annee_service: None,
+                gravite: Some("moyen".into()),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("constat de remise"), "{e}");
+}

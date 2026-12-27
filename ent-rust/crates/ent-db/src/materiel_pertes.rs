@@ -257,6 +257,9 @@ impl PgEnt {
     pub async fn pertes_tableau(&self, a: &Acteur<'_>) -> Result<PertesTableauDto, EntDbError> {
         let gerer = self.materiel_gerer(a).await.is_ok();
         let mut t = tx(self, a).await?;
+        if gerer {
+            crate::materiel_pilotage::materiel_pilotage_tracer(&mut t, a, "pertes", None, None).await?;
+        }
         let miens = mes_eleves(&mut t, a).await?;
         let lignes = sqlx::query_as::<_, LigneDossier>(&format!(
             "{SELECT_DOSSIER} WHERE d.etablissement_id = $1 AND ($2 OR d.user_id = $3 OR d.eleve_id = ANY($4))

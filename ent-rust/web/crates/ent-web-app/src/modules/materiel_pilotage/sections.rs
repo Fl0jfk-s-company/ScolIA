@@ -5,7 +5,7 @@ use ent_web_api::ApiError;
 use ent_web_ui::{Bouton, ChampTexte, Selection, Variante};
 use leptos::prelude::*;
 
-use super::modele::{objet_consultation, urgence, GENRES};
+use super::modele::{composer_durees, objet_consultation, urgence, valeurs, DUREES, GENRES};
 use crate::noyau::ecriture::Ecriture;
 use crate::noyau::session;
 use crate::noyau::telechargement::enregistrer_telechargement;
@@ -184,14 +184,54 @@ pub fn MesDonnees(d: DonneesPersonneDto) -> impl IntoView {
 }
 
 #[component]
+pub fn Conservation(c: ConservationEtatDto, ecriture: Ecriture) -> impl IntoView {
+    let champs = valeurs(&c.durees).map(|v| RwSignal::new(v.to_string()));
+    let erreur = RwSignal::new(None::<String>);
+    view! {
+        <section aria-labelledby="pil-durees">
+            <h2 id="pil-durees" class="vs-section-titre">"Durées de conservation"</h2>
+            <p>{if c.enregistree {
+                "Durées enregistrées pour l'établissement, en mois."
+            } else {
+                "Valeurs proposées, à confirmer avec le délégué à la protection des données. Rien n'est supprimé tant qu'elles ne sont pas enregistrées."
+            }}</p>
+            {DUREES.iter().zip(champs).enumerate().map(|(i, ((libelle, _, _, supprime), valeur))| {
+                let libelle = if *supprime { (*libelle).to_string() } else { format!("{libelle} (pas encore de suppression automatique)") };
+                if c.modifiable {
+                    view! { <ChampTexte id=format!("pil-duree-{i}") libelle=libelle valeur=valeur inputmode="numeric"/> }.into_any()
+                } else {
+                    view! { <p>{format!("{libelle} : {} mois", valeur.get_untracked())}</p> }.into_any()
+                }
+            }).collect_view()}
+            {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
+            {c.modifiable.then(|| view! {
+                <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    match composer_durees(&champs.map(|s| s.get_untracked())) {
+                        Err(m) => erreur.set(Some(m)),
+                        Ok(d) => {
+                            erreur.set(None);
+                            ecriture.lancer(async move {
+                                session::client().pilotage_conservation_regler(&d).await?;
+                                Ok("Durées enregistrées.".to_string())
+                            })
+                        }
+                    }
+                })>"Enregistrer les durées"</Bouton>
+            })}
+        </section>
+    }
+}
+
+#[component]
 pub fn Purge(p: PurgeDto, ecriture: Ecriture) -> impl IntoView {
     let confirme = RwSignal::new(false);
     let total = p.total();
     view! {
         <section aria-labelledby="pil-purge">
             <h2 id="pil-purge" class="vs-section-titre">"Conservation"</h2>
-            <p>{format!("Soldés depuis plus d'un an : {} prêt(s), {} casier(s), {} réservation(s). Les éléments gelés sont exclus.", p.prets, p.casiers, p.reservations)}</p>
-            {(total > 0).then(|| view! {
+            <p>{format!("Durée dépassée : {} prêt(s), {} casier(s), {} réservation(s). Les éléments gelés sont exclus.", p.prets, p.casiers, p.reservations)}</p>
+            {(!p.active).then(|| view! { <p role="status">"La suppression est éteinte : aucune durée de conservation n'est enregistrée pour l'établissement."</p> })}
+            {(p.active && total > 0).then(|| view! {
                 {move || if confirme.get() {
                     view! {
                         <p role="alert">"La suppression est définitive."</p>

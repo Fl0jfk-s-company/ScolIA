@@ -27,6 +27,7 @@ pub fn routes() -> Router<AppState> {
         .route("/materiel/pilotage/cfc/lignes/{id}/retirer", post(ligne_retirer))
         .route("/materiel/pilotage/donnees", get(donnees))
         .route("/materiel/pilotage/purge", get(purge_apercu).post(purger))
+        .route("/materiel/pilotage/conservation", get(conservation).post(conservation_regler))
         .route("/materiel/pilotage/consultations", get(consultations))
 }
 
@@ -88,6 +89,18 @@ async fn purge_apercu(State(s): State<AppState>, session: EntSession) -> Res<Jso
 
 async fn purger(State(s): State<AppState>, session: EntSession, Json(b): Json<PurgeConfirmationDto>) -> Res<Json<PurgeDto>> {
     ok!(s.ent.materiel_pilotage_purger(&acteur(&session), b))
+}
+
+async fn conservation(State(s): State<AppState>, session: EntSession) -> Res<Json<ConservationEtatDto>> {
+    ok!(s.ent.materiel_pilotage_conservation(&acteur(&session)))
+}
+
+async fn conservation_regler(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<ConservationDto>,
+) -> Res<Json<ConservationEtatDto>> {
+    ok!(s.ent.materiel_pilotage_conservation_regler(&acteur(&session), b))
 }
 
 async fn consultations(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<ConsultationDto>>> {

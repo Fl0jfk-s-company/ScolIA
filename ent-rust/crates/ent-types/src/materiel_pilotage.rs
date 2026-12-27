@@ -124,7 +124,10 @@ pub struct DonneesPersonneDto {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PurgeDto {
-    /// Prêts (matériel et clés) soldés depuis plus d'un an.
+    /// `false` tant que l'établissement n'a pas enregistré ses durées : rien ne peut être supprimé.
+    #[serde(default)]
+    pub active: bool,
+    /// Prêts (matériel et clés) dont la durée de conservation est dépassée.
     pub prets: i64,
     pub casiers: i64,
     pub reservations: i64,
@@ -134,6 +137,43 @@ impl PurgeDto {
     pub fn total(&self) -> i64 {
         self.prets + self.casiers + self.reservations
     }
+}
+
+/// Durées de conservation de l'établissement, en mois (conception 44 §21.3, à confirmer avec le DPO). Les quatre
+/// dernières sont enregistrées mais n'entraînent encore aucune suppression automatique.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConservationDto {
+    pub prets_mois: i16,
+    pub prets_factures_mois: i16,
+    pub cles_mois: i16,
+    pub casiers_mois: i16,
+    pub reservations_mois: i16,
+    pub conventions_mois: i16,
+    pub interventions_mois: i16,
+    pub securite_mois: i16,
+}
+
+impl Default for ConservationDto {
+    fn default() -> Self {
+        Self {
+            prets_mois: 12,
+            prets_factures_mois: 60,
+            cles_mois: 12,
+            casiers_mois: 12,
+            reservations_mois: 12,
+            conventions_mois: 60,
+            interventions_mois: 36,
+            securite_mois: 120,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConservationEtatDto {
+    pub enregistree: bool,
+    /// La personne connectée peut enregistrer les durées (et supprimer).
+    pub modifiable: bool,
+    pub durees: ConservationDto,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

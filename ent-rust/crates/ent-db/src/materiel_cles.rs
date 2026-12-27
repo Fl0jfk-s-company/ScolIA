@@ -841,6 +841,7 @@ impl PgEnt {
     pub async fn casiers_tableau(&self, a: &Acteur<'_>) -> Result<TableauCasiersDto, EntDbError> {
         self.casiers_droit(a).await?;
         let mut t = tx(self, a).await?;
+        crate::materiel_pilotage::materiel_pilotage_tracer(&mut t, a, "casiers", None, None).await?;
         let lignes = sqlx::query_as::<_, LigneCasier>(
             "SELECT c.id, c.numero, c.lieu_libelle, c.public, c.fermeture, c.etat, c.code_a_changer, c.version,
                     x.id AS attribution_id, x.eleve_id,

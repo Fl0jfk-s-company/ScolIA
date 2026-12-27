@@ -1742,6 +1742,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_materiel_pilotage_cfc_ligne", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_materiel_pilotage_cfc_periode", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_materiel_pilotage_cfc_reglage", "vie_pratique", Portee::Etablissement).perso(),
+    t("ent_materiel_pilotage_conservation", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_materiel_pilotage_consultation", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_materiel_pointage", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_materiel_pret", "vie_pratique", Portee::Etablissement).perso().export(),

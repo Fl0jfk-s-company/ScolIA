@@ -111,11 +111,41 @@ async fn acces_purge_journal_et_refus() {
     assert!(c.ent.materiel_pilotage_consultations(&dir).await.unwrap().is_empty());
     c.ent.materiel_pilotage_donnees(&dir, Some(c.prof), None).await.unwrap();
     assert_eq!(c.ent.materiel_pilotage_consultations(&dir).await.unwrap().len(), 1);
+    // R-RM32 : chaque lecture de détenteurs ou de constats par un gestionnaire est journalisée.
+    c.ent.materiel_prets(&dir, true, false).await.unwrap();
+    c.ent.materiel_restitutions(&dir).await.unwrap();
+    c.ent.casiers_tableau(&dir).await.unwrap();
+    c.ent.pertes_tableau(&dir).await.unwrap();
+    c.ent.resa_tableau(&dir).await.unwrap();
+    c.ent.resa_carnet(&dir).await.unwrap();
+    // La personne qui ne gère pas ne lit que les siens : rien à journaliser.
+    c.ent.pertes_tableau(&prof).await.unwrap();
+    c.ent.resa_tableau(&prof).await.unwrap();
+    c.ent.resa_carnet(&prof).await.unwrap();
+    let mut objets: Vec<String> = c.ent.materiel_pilotage_consultations(&dir).await.unwrap().into_iter().map(|x| x.objet).collect();
+    objets.sort();
+    assert_eq!(objets, ["carnet", "casiers", "donnees_personne", "pertes", "prets", "reservations", "restitutions"]);
 
     // Purge : la direction n'a pas le droit de détruire ; un prêt ouvert ou soldé depuis peu reste.
     c.ent.materiel_retour(&dir, pret.id, RetourSaisie { etat_retour: None }).await.unwrap();
     assert!(c.ent.materiel_pilotage_purger(&dir, PurgeConfirmationDto { total_attendu: 0 }).await.is_err());
-    assert_eq!(c.ent.materiel_pilotage_purge_apercu(&dir).await.unwrap().total(), 0);
+    let apercu = c.ent.materiel_pilotage_purge_apercu(&dir).await.unwrap();
+    assert_eq!((apercu.total(), apercu.active), (0, false));
+    // §21.3 : éteinte tant que rien n'est enregistré ; la direction ne règle pas les durées sans le droit.
+    let loin = jour.checked_add_months(Months::new(200)).unwrap();
+    assert!(c.ent.materiel_pilotage_purger_au(&dir, loin, 1).await.is_err());
+    let etat = c.ent.materiel_pilotage_conservation(&dir).await.unwrap();
+    assert_eq!((etat.enregistree, etat.modifiable, etat.durees), (false, false, ConservationDto::default()));
+    assert!(c.ent.materiel_pilotage_conservation(&prof).await.is_err());
+    assert!(c.ent.materiel_pilotage_conservation_regler(&dir, ConservationDto::default()).await.is_err());
+    let court = ConservationDto { prets_factures_mois: 12, ..ConservationDto::default() };
+    assert!(c.ent.materiel_pilotage_conservation_ecrire(&dir, court).await.is_err());
+    let longue = ConservationDto { prets_mois: 24, ..ConservationDto::default() };
+    c.ent.materiel_pilotage_conservation_ecrire(&dir, longue).await.unwrap();
+    let dans_13_mois = jour.checked_add_months(Months::new(13)).unwrap();
+    assert!(c.ent.materiel_pilotage_purger_au(&dir, dans_13_mois, 1).await.is_err());
+    c.ent.materiel_pilotage_conservation_ecrire(&dir, ConservationDto::default()).await.unwrap();
+    assert!(c.ent.materiel_pilotage_purge_apercu(&dir).await.unwrap().active);
     let plus_tard = jour.checked_add_months(Months::new(13)).unwrap();
     // Un total qui ne correspond pas à l'aperçu n'efface rien.
     assert!(c.ent.materiel_pilotage_purger_au(&dir, plus_tard, 5).await.is_err());

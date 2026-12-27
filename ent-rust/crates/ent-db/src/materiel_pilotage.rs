@@ -5,8 +5,10 @@
 //!   données d'une autre personne et journal = `droits.traiter` ; ses propres données = soi ; purge =
 //!   `conservation.lots.valider` (aucune destruction sans geste humain, R-RG2).
 //! - La déclaration CFC ne porte ni élève ni enseignant : des références d'œuvres et des quantités.
+//! - La purge est éteinte tant que l'établissement n'a pas enregistré ses durées (migration 7495, §21.3).
 //! - La purge respecte les gels (`cons_gel`, gel disciplinaire de l'élève). Elle ne touche ni les demandes
-//!   d'intervention (suivi en ajout seul), ni le registre de sécurité, ni la reprographie (socle N1).
+//!   d'intervention (suivi en ajout seul), ni le registre de sécurité, ni les conventions, ni la reprographie (socle N1).
+//! - Un prêt dont le dossier de perte n'est pas réglé (sans décision, recherche, contestation ouverte) reste.
 
 use chrono::{DateTime, Days, Months, NaiveDate, Utc};
 use ent_auth::Action;
@@ -15,7 +17,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::ref_commun::{conflit, db, introuvable, Acteur};
-use crate::service::{EntDbError, PgEnt};
+use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::voyages_repo::{interdit, texte, texte_opt, tx};
 
 /// Jours laissés pour compléter la déclaration après la fin de la période.
@@ -145,6 +147,78 @@ async fn oeuvres(c: &mut PgConnection, etab: Uuid, p: &CfcPeriodeDto, auteur_sai
             exemplaires,
         })
         .collect())
+}
+
+async fn durees(c: &mut PgConnection, etab: Uuid) -> Result<Option<ConservationDto>, EntDbError> {
+    let l: Option<(i16, i16, i16, i16, i16, i16, i16, i16)> = sqlx::query_as(
+        "SELECT prets_mois, prets_factures_mois, cles_mois, casiers_mois, reservations_mois, conventions_mois,
+                interventions_mois, securite_mois
+           FROM ent_materiel_pilotage_conservation WHERE etablissement_id = $1",
+    )
+    .bind(etab)
+    .fetch_optional(c)
+    .await
+    .map_err(db)?;
+    Ok(l.map(|l| ConservationDto {
+        prets_mois: l.0,
+        prets_factures_mois: l.1,
+        cles_mois: l.2,
+        casiers_mois: l.3,
+        reservations_mois: l.4,
+        conventions_mois: l.5,
+        interventions_mois: l.6,
+        securite_mois: l.7,
+    }))
+}
+
+/// Prêts, casiers et réservations dont la durée est dépassée au jour donné, hors gels, verrouillés.
+type Echus = (Vec<Uuid>, Vec<Uuid>, Vec<Uuid>);
+
+async fn echus(c: &mut PgConnection, etab: Uuid, jour: NaiveDate, d: ConservationDto) -> Result<Echus, EntDbError> {
+    let avant = |mois: i16| jour.checked_sub_months(Months::new(mois.max(0) as u32)).ok_or(saisie("La date est invalide."));
+    // Facturé : durée comptable ; remise de clé : durée des clés ; sinon prêt ordinaire.
+    let prets: Vec<Uuid> = sqlx::query_scalar(&format!(
+        "SELECT x.id FROM ent_materiel_pret x WHERE x.etablissement_id = $1 AND x.retour_le <
+            CASE WHEN EXISTS (SELECT 1 FROM ent_materiel_pertes_dossier f WHERE f.etablissement_id = x.etablissement_id
+                          AND f.pret_id = x.id AND f.decision = 'facturer' AND f.issue IS DISTINCT FROM 'annulee') THEN $3::date
+                 WHEN EXISTS (SELECT 1 FROM ent_materiel_cles_remise k WHERE k.etablissement_id = x.etablissement_id
+                          AND k.pret_id = x.id) THEN $4::date
+                 ELSE $2::date END
+          AND NOT EXISTS (SELECT 1 FROM ent_materiel_pertes_dossier o WHERE o.etablissement_id = x.etablissement_id
+                          AND o.pret_id = x.id AND (o.decision IS NULL OR o.decision = 'recherche'
+                               OR (o.conteste_le IS NOT NULL AND o.issue IS NULL)))
+          AND {NON_GELE} FOR UPDATE"
+    ))
+    .bind(etab)
+    .bind(avant(d.prets_mois)?)
+    .bind(avant(d.prets_factures_mois)?)
+    .bind(avant(d.cles_mois)?)
+    .fetch_all(&mut *c)
+    .await
+    .map_err(db)?;
+    let casiers: Vec<Uuid> = sqlx::query_scalar(&format!(
+        "SELECT x.id FROM ent_materiel_cles_attribution x WHERE x.etablissement_id = $1 AND x.au < $2 AND {NON_GELE} FOR UPDATE"
+    ))
+    .bind(etab)
+    .bind(avant(d.casiers_mois)?)
+    .fetch_all(&mut *c)
+    .await
+    .map_err(db)?;
+    // Une réservation dont le matériel n'est pas rendu reste.
+    let reservations: Vec<Uuid> = sqlx::query_scalar(&format!(
+        "SELECT x.id FROM (SELECT r.id, r.etablissement_id, NULL::uuid AS eleve_id, r.demandeur_user_id AS user_id, r.fin
+                FROM ent_materiel_reservation r) x
+          WHERE x.etablissement_id = $1 AND ent_aujourdhui_etab($1, x.fin) < $2
+            AND NOT EXISTS (SELECT 1 FROM ent_materiel_resa_retrait w JOIN ent_materiel_pret p ON p.id = w.pret_id
+                             WHERE w.reservation_id = x.id AND p.retour_le IS NULL)
+            AND {NON_GELE}"
+    ))
+    .bind(etab)
+    .bind(avant(d.reservations_mois)?)
+    .fetch_all(c)
+    .await
+    .map_err(db)?;
+    Ok((prets, casiers, reservations))
 }
 
 impl PgEnt {
@@ -532,34 +606,97 @@ impl PgEnt {
         Ok(DonneesPersonneDto { sections })
     }
 
-    // ───────────────────────── RM12 : purge ─────────────────────────
+    // ───────────────────────── RM12 : durées de conservation et purge ─────────────────────────
 
-    pub async fn materiel_pilotage_purge_apercu(&self, a: &Acteur<'_>) -> Result<PurgeDto, EntDbError> {
-        if !(self.materiel_pilotage_droit(a, Action::ConservationLotsValider).await?
-            || self.materiel_pilotage_droit(a, Action::DroitsTraiter).await?)
-        {
+    async fn materiel_pilotage_lecture_purge(&self, a: &Acteur<'_>) -> Result<bool, EntDbError> {
+        let valide = self.materiel_pilotage_droit(a, Action::ConservationLotsValider).await?;
+        if !(valide || self.materiel_pilotage_droit(a, Action::DroitsTraiter).await?) {
             return Err(interdit());
         }
-        let jour = self.jour_etablissement(a.etablissement_id).await?;
-        let limite = jour.checked_sub_months(Months::new(12)).ok_or(saisie("La date est invalide."))?;
+        Ok(valide)
+    }
+
+    pub async fn materiel_pilotage_conservation(&self, a: &Acteur<'_>) -> Result<ConservationEtatDto, EntDbError> {
+        let modifiable = self.materiel_pilotage_lecture_purge(a).await?;
         let mut t = tx(self, a).await?;
-        let c: (i64, i64, i64) = sqlx::query_as(&format!(
-            "SELECT (SELECT count(*) FROM ent_materiel_pret x WHERE x.etablissement_id = $1 AND x.retour_le < $2 AND {NON_GELE}),
-              (SELECT count(*) FROM ent_materiel_cles_attribution x WHERE x.etablissement_id = $1 AND x.au < $2 AND {NON_GELE}),
-              (SELECT count(*) FROM (SELECT r.id, r.etablissement_id, NULL::uuid AS eleve_id, r.demandeur_user_id AS user_id, r.fin
-                    FROM ent_materiel_reservation r) x
-                 WHERE x.etablissement_id = $1 AND ent_aujourdhui_etab($1, x.fin) < $2 AND {NON_GELE})"
-        ))
+        let d = durees(&mut t, a.etablissement_id).await?;
+        t.commit().await.map_err(db)?;
+        Ok(ConservationEtatDto { enregistree: d.is_some(), modifiable, durees: d.unwrap_or_default() })
+    }
+
+    pub async fn materiel_pilotage_conservation_regler(
+        &self,
+        a: &Acteur<'_>,
+        s: ConservationDto,
+    ) -> Result<ConservationEtatDto, EntDbError> {
+        if !self.materiel_pilotage_droit(a, Action::ConservationLotsValider).await? {
+            return Err(interdit());
+        }
+        self.materiel_pilotage_conservation_ecrire(a, s).await
+    }
+
+    /// Écriture des durées, droit déjà vérifié par l'appelant.
+    pub(crate) async fn materiel_pilotage_conservation_ecrire(
+        &self,
+        a: &Acteur<'_>,
+        s: ConservationDto,
+    ) -> Result<ConservationEtatDto, EntDbError> {
+        let bornes = [
+            (s.prets_mois, 6, 120),
+            (s.prets_factures_mois, 60, 120),
+            (s.cles_mois, 6, 120),
+            (s.casiers_mois, 6, 120),
+            (s.reservations_mois, 6, 120),
+            (s.conventions_mois, 60, 120),
+            (s.interventions_mois, 36, 120),
+            (s.securite_mois, 120, 360),
+        ];
+        if bornes.iter().any(|(v, min, max)| v < min || v > max) {
+            return Err(saisie("Une durée est hors des bornes admises."));
+        }
+        let mut t = tx(self, a).await?;
+        sqlx::query(
+            "INSERT INTO ent_materiel_pilotage_conservation (etablissement_id, prets_mois, prets_factures_mois, cles_mois,
+                    casiers_mois, reservations_mois, conventions_mois, interventions_mois, securite_mois, modifie_par_user_id)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+             ON CONFLICT (etablissement_id) DO UPDATE SET prets_mois = $2, prets_factures_mois = $3, cles_mois = $4,
+                    casiers_mois = $5, reservations_mois = $6, conventions_mois = $7, interventions_mois = $8,
+                    securite_mois = $9, modifie_par_user_id = $10, modifie_le = now()",
+        )
         .bind(a.etablissement_id)
-        .bind(limite)
-        .fetch_one(&mut *t)
+        .bind(s.prets_mois)
+        .bind(s.prets_factures_mois)
+        .bind(s.cles_mois)
+        .bind(s.casiers_mois)
+        .bind(s.reservations_mois)
+        .bind(s.conventions_mois)
+        .bind(s.interventions_mois)
+        .bind(s.securite_mois)
+        .bind(a.user_id)
+        .execute(&mut *t)
         .await
         .map_err(db)?;
         t.commit().await.map_err(db)?;
-        Ok(PurgeDto { prets: c.0, casiers: c.1, reservations: c.2 })
+        Ok(ConservationEtatDto { enregistree: true, modifiable: true, durees: s })
     }
 
-    /// Détruit ce que l'aperçu annonce (un an après le solde). Refusée si le total a changé depuis l'aperçu.
+    /// Sans durées enregistrées, l'aperçu compte avec les valeurs proposées mais annonce la purge éteinte.
+    pub async fn materiel_pilotage_purge_apercu(&self, a: &Acteur<'_>) -> Result<PurgeDto, EntDbError> {
+        self.materiel_pilotage_lecture_purge(a).await?;
+        let jour = self.jour_etablissement(a.etablissement_id).await?;
+        let mut t = tx(self, a).await?;
+        let d = durees(&mut t, a.etablissement_id).await?;
+        let (prets, casiers, reservations) = echus(&mut t, a.etablissement_id, jour, d.unwrap_or_default()).await?;
+        t.commit().await.map_err(db)?;
+        Ok(PurgeDto {
+            active: d.is_some(),
+            prets: prets.len() as i64,
+            casiers: casiers.len() as i64,
+            reservations: reservations.len() as i64,
+        })
+    }
+
+    /// Détruit ce que l'aperçu annonce. Refusée si le total a changé depuis l'aperçu.
     pub async fn materiel_pilotage_purger(&self, a: &Acteur<'_>, s: PurgeConfirmationDto) -> Result<PurgeDto, EntDbError> {
         if !self.materiel_pilotage_droit(a, Action::ConservationLotsValider).await? {
             return Err(interdit());
@@ -575,53 +712,55 @@ impl PgEnt {
         jour: NaiveDate,
         total_attendu: i64,
     ) -> Result<PurgeDto, EntDbError> {
-        let limite = jour.checked_sub_months(Months::new(12)).ok_or(saisie("La date est invalide."))?;
         let mut t = tx(self, a).await?;
-        let prets: Vec<Uuid> = sqlx::query_scalar(&format!(
-            "SELECT x.id FROM ent_materiel_pret x WHERE x.etablissement_id = $1 AND x.retour_le < $2 AND {NON_GELE} FOR UPDATE"
-        ))
-        .bind(a.etablissement_id)
-        .bind(limite)
-        .fetch_all(&mut *t)
-        .await
-        .map_err(db)?;
-        for sql in [
-            "UPDATE ent_materiel_cles_perte SET pret_id = NULL WHERE etablissement_id = $1 AND pret_id = ANY($2)",
-            "DELETE FROM ent_materiel_cles_remise WHERE etablissement_id = $1 AND pret_id = ANY($2)",
-            "DELETE FROM ent_materiel_pret WHERE etablissement_id = $1 AND id = ANY($2)",
-        ] {
-            sqlx::query(sql)
-                .bind(a.etablissement_id)
-                .bind(&prets)
-                .execute(&mut *t)
-                .await
-                .map_err(db)?;
-        }
-        let casiers = sqlx::query(&format!(
-            "DELETE FROM ent_materiel_cles_attribution x WHERE x.etablissement_id = $1 AND x.au < $2 AND {NON_GELE}"
-        ))
-        .bind(a.etablissement_id)
-        .bind(limite)
-        .execute(&mut *t)
-        .await
-        .map_err(db)?
-        .rows_affected() as i64;
-        let reservations = sqlx::query(&format!(
-            "DELETE FROM ent_materiel_reservation y WHERE y.etablissement_id = $1 AND y.id IN (
-                SELECT x.id FROM (SELECT r.id, r.etablissement_id, NULL::uuid AS eleve_id, r.demandeur_user_id AS user_id, r.fin
-                      FROM ent_materiel_reservation r) x
-                 WHERE x.etablissement_id = $1 AND ent_aujourdhui_etab($1, x.fin) < $2 AND {NON_GELE})"
-        ))
-        .bind(a.etablissement_id)
-        .bind(limite)
-        .execute(&mut *t)
-        .await
-        .map_err(db)?
-        .rows_affected() as i64;
-        let bilan = PurgeDto { prets: prets.len() as i64, casiers, reservations };
+        let d = durees(&mut t, a.etablissement_id).await?.ok_or(EntDbError::Refus(
+            RefusMetier::Conflit,
+            "La suppression est éteinte : enregistrez d'abord les durées de conservation.",
+        ))?;
+        let (prets, casiers, reservations) = echus(&mut t, a.etablissement_id, jour, d).await?;
+        let bilan = PurgeDto {
+            active: true,
+            prets: prets.len() as i64,
+            casiers: casiers.len() as i64,
+            reservations: reservations.len() as i64,
+        };
         if bilan.total() != total_attendu {
-            // La transaction est abandonnée : rien n'est détruit.
             return Err(conflit());
+        }
+        for (ids, requetes) in [
+            (
+                &prets,
+                &[
+                    "UPDATE ent_materiel_cles_perte SET pret_id = NULL WHERE etablissement_id = $1 AND pret_id = ANY($2)",
+                    "DELETE FROM ent_materiel_cles_remise WHERE etablissement_id = $1 AND pret_id = ANY($2)",
+                    "DELETE FROM ent_materiel_pertes_dossier WHERE etablissement_id = $1 AND pret_id = ANY($2)",
+                    "DELETE FROM ent_materiel_resa_retrait WHERE etablissement_id = $1 AND pret_id = ANY($2)",
+                    "DELETE FROM ent_materiel_pret WHERE etablissement_id = $1 AND id = ANY($2)",
+                ][..],
+            ),
+            (
+                &casiers,
+                &["DELETE FROM ent_materiel_cles_attribution WHERE etablissement_id = $1 AND id = ANY($2)"][..],
+            ),
+            (
+                &reservations,
+                &[
+                    "DELETE FROM ent_materiel_resa_carnet WHERE etablissement_id = $1 AND reservation_id = ANY($2)",
+                    "DELETE FROM ent_materiel_resa_retrait WHERE etablissement_id = $1 AND reservation_id = ANY($2)",
+                    "UPDATE ent_materiel_resa_conflit SET remplacement_id = NULL WHERE etablissement_id = $1 AND remplacement_id = ANY($2)",
+                    "DELETE FROM ent_materiel_resa_conflit WHERE etablissement_id = $1 AND reservation_id = ANY($2)",
+                    "DELETE FROM ent_materiel_reservation WHERE etablissement_id = $1 AND id = ANY($2)",
+                ][..],
+            ),
+        ] {
+            for sql in requetes {
+                sqlx::query(sql)
+                    .bind(a.etablissement_id)
+                    .bind(ids)
+                    .execute(&mut *t)
+                    .await
+                    .map_err(db)?;
+            }
         }
         let detail = format!("prêts {}, casiers {}, réservations {}", bilan.prets, bilan.casiers, bilan.reservations);
         materiel_pilotage_tracer(&mut t, a, "purge", None, Some(&detail)).await?;

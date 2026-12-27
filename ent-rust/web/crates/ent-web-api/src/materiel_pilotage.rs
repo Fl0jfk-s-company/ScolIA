@@ -93,6 +93,23 @@ impl ApiClient {
             .await
     }
 
+    pub async fn pilotage_conservation(&self) -> Result<ConservationEtatDto, ApiError> {
+        self.appel(Methode::Get, "/materiel/pilotage/conservation", None)
+            .await
+    }
+
+    pub async fn pilotage_conservation_regler(
+        &self,
+        s: &ConservationDto,
+    ) -> Result<ConservationEtatDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/materiel/pilotage/conservation",
+            Some(corps(s)?),
+        )
+        .await
+    }
+
     pub async fn pilotage_consultations(&self) -> Result<Vec<ConsultationDto>, ApiError> {
         self.appel(Methode::Get, "/materiel/pilotage/consultations", None)
             .await

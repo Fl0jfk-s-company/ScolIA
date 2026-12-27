@@ -171,6 +171,9 @@ impl PgEnt {
     pub async fn resa_tableau(&self, a: &Acteur<'_>) -> Result<ResaTableauDto, EntDbError> {
         let gerer = self.materiel_signaler(a).await?;
         let mut t = tx(self, a).await?;
+        if gerer {
+            crate::materiel_pilotage::materiel_pilotage_tracer(&mut t, a, "reservations", None, None).await?;
+        }
         let reglage = reglage(&mut t, a.etablissement_id).await?;
         let l = sqlx::query_as::<_, LigneResa>(
             "SELECT r.id, r.bien_id, b.etiquette, b.libelle, r.debut, r.fin, r.intitule, (r.demandeur_user_id = $2) AS mienne,
@@ -578,6 +581,9 @@ impl PgEnt {
             observation: Option<String>,
         }
         let mut t = tx(self, a).await?;
+        if gerer {
+            crate::materiel_pilotage::materiel_pilotage_tracer(&mut t, a, "carnet", None, None).await?;
+        }
         let l = sqlx::query_as::<_, Ligne>(
             "SELECT b.etiquette, c.le, c.km_depart, c.km_retour, c.incident, c.observation,
                     (SELECT p.nom || ' ' || COALESCE(p.prenom, '') FROM ent_personne p WHERE p.etablissement_id = c.etablissement_id

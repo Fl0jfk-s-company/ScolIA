@@ -582,6 +582,7 @@ impl PgEnt {
     ) -> Result<Vec<PretVue>, EntDbError> {
         self.materiel_gerer(a).await?;
         let mut t = tx(self, a).await?;
+        crate::materiel_pilotage::materiel_pilotage_tracer(&mut t, a, "prets", None, None).await?;
         let l = sqlx::query_as::<_, PretVue>(&format!(
             "{SELECT_PRET} WHERE p.etablissement_id = $1 AND (NOT $2 OR p.retour_le IS NULL)
                AND (NOT $3 OR (p.retour_le IS NULL AND p.retour_prevu < ent_aujourdhui_etab($1)))

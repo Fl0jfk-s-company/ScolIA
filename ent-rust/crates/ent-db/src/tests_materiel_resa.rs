@@ -106,7 +106,26 @@ async fn retrait_retour_conflit_remplacement_et_vehicule() {
     let t = c.ent.resa_tableau(&prof).await.unwrap();
     assert!(t.reservations.iter().all(|r| r.conflit.is_none()));
 
-    // Véhicule sans permis enregistré : retrait refusé.
+    // CRM-17 : contrôle technique échu, réservation refusée.
+    let hier = c.ent.jour_etablissement(c.etab).await.unwrap().pred_opt().unwrap();
+    c.ent
+        .resa_vehicule(
+            &dir,
+            VehiculeSaisieDto {
+                bien_id: biens[1],
+                permis: "permis_b".into(),
+                assurance_jusqu_au: None,
+                controle_jusqu_au: Some(hier),
+            },
+        )
+        .await
+        .unwrap();
+    let mut echu = resa(100, 101);
+    echu.bien_id = biens[1];
+    let e = c.ent.materiel_reservation_creer(&prof2, echu).await.unwrap_err();
+    assert!(e.to_string().contains("contrôle technique"), "{e}");
+
+    // CRM-18 : véhicule sans permis enregistré : refus.
     c.ent
         .resa_vehicule(
             &dir,
@@ -129,6 +148,10 @@ async fn retrait_retour_conflit_remplacement_et_vehicule() {
         )
         .await
         .unwrap();
+    let mut sans_permis = resa(100, 101);
+    sans_permis.bien_id = biens[1];
+    let e = c.ent.materiel_reservation_creer(&prof2, sans_permis).await.unwrap_err();
+    assert!(e.to_string().contains("permis"), "{e}");
     let mut s = resa(3, 4);
     s.bien_id = biens[1];
     let v = c.ent.materiel_reservation_creer(&prof2, s).await;

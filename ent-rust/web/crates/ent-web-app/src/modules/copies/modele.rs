@@ -93,6 +93,8 @@ pub struct Saisie {
     pub oeuvre_genre: String,
     pub oeuvre_copiees: String,
     pub oeuvre_pages: String,
+    /// La personne confirme envoyer un extrait au-delà du plafond CFC (CRM-41).
+    pub cfc_confirme: bool,
 }
 
 fn nombre(s: &str) -> Option<i32> {
@@ -157,6 +159,14 @@ impl Saisie {
             let (Some(pages_copiees), Some(pages_oeuvre)) = (copiees, total) else {
                 return Err("Indiquez les pages copiées et le nombre de pages de l'œuvre.".into());
             };
+            let plafond = if self.oeuvre_genre == "revue" { 30 } else { 10 };
+            if i64::from(pages_copiees) * 100 > i64::from(pages_oeuvre) * plafond
+                && !self.cfc_confirme
+            {
+                return Err(format!(
+                    "Cet extrait dépasse le plafond CFC ({plafond} % de l'œuvre). Cochez la confirmation pour l'envoyer quand même."
+                ));
+            }
             oeuvres.push(OeuvreCopiesDto {
                 genre: if self.oeuvre_genre == "revue" {
                     "revue"
@@ -292,6 +302,33 @@ mod tests {
         assert!(s.composer(&f).unwrap_err().contains("exemplaires"));
         s.exemplaires = "3".into();
         assert_eq!(s.composer(&f).unwrap().exemplaires, Some(3));
+    }
+
+    #[test]
+    fn extrait_au_dela_du_plafond_cfc_demande_une_confirmation() {
+        let f = [FichierCopiesDto {
+            id: Uuid::nil(),
+            nom: "manuel.pdf".into(),
+            pages: 300,
+            taille: 1,
+        }];
+        let mut s = Saisie {
+            site: Uuid::nil().to_string(),
+            objet: "Manuel".into(),
+            pour_le: "2027-03-01".into(),
+            exemplaires: "1".into(),
+            oeuvre_titre: "Histoire".into(),
+            oeuvre_genre: "livre".into(),
+            oeuvre_copiees: "300".into(),
+            oeuvre_pages: "300".into(),
+            ..Saisie::default()
+        };
+        assert!(s.composer(&f).unwrap_err().contains("CFC"));
+        s.cfc_confirme = true;
+        assert!(s.composer(&f).is_ok());
+        s.cfc_confirme = false;
+        s.oeuvre_copiees = "30".into();
+        assert!(s.composer(&f).is_ok());
     }
 
     #[test]
