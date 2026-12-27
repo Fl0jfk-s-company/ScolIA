@@ -82,19 +82,19 @@ fun EcranSeancesPlaces(modele: AppModele) {
 }
 
 /** Geste en attente de confirmation : intitulé et action. */
-private data class GesteSeance(val question: String, val intention: String, val action: suspend (String) -> Unit)
+private data class GestePlaces(val question: String, val intention: String, val action: suspend (String) -> Unit)
 
 @Composable
 private fun DetailSeance(modele: AppModele, d: SeanceDetail, recharger: () -> Unit) {
     val client = modele.client!!
     var erreur by remember { mutableStateOf<String?>(null) }
     var envoi by remember { mutableStateOf(false) }
-    var geste by remember { mutableStateOf<GesteSeance?>(null) }
+    var geste by remember { mutableStateOf<GestePlaces?>(null) }
     var eleve by remember { mutableStateOf(d.eleves.singleOrNull()?.eleveId) }
     var accompagnants by remember { mutableIntStateOf(0) }
     val portee = rememberCoroutineScope()
 
-    fun executer(g: GesteSeance) {
+    fun executer(g: GestePlaces) {
         envoi = true
         erreur = null
         portee.launch {
@@ -147,7 +147,7 @@ private fun DetailSeance(modele: AppModele, d: SeanceDetail, recharger: () -> Un
                     OutlinedButton(
                         enabled = !envoi,
                         onClick = {
-                            geste = GesteSeance("Désinscrire ${i.eleveNom} ?", "seance-desinscrire:${i.id}") { k -> client.desinscrireSeance(i.id, k) }
+                            geste = GestePlaces("Désinscrire ${i.eleveNom} ?", "seance-desinscrire:${i.id}") { k -> client.desinscrireSeance(i.id, k) }
                         },
                         modifier = Modifier.heightIn(min = 48.dp).testTag("seance-desinscrire-${i.id}"),
                     ) { Text("Désinscrire") }
@@ -159,7 +159,7 @@ private fun DetailSeance(modele: AppModele, d: SeanceDetail, recharger: () -> Un
                     enabled = !envoi,
                     onClick = {
                         val demande = DemandeInscriptionSeance(choisi, accompagnants)
-                        geste = GesteSeance("Inscrire sur le créneau du ${SeancesPlaces.quand(c)} ?", "seance-inscrire:${c.id}:$choisi") { k ->
+                        geste = GestePlaces("Inscrire sur le créneau du ${SeancesPlaces.quand(c)} ?", "seance-inscrire:${c.id}:$choisi") { k ->
                             client.inscrireSeance(c.id, demande, k)
                         }
                     },
