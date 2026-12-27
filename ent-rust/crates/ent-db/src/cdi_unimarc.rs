@@ -78,7 +78,7 @@ fn zones(n: &[u8]) -> Result<Vec<Zone<'_>>, &'static str> {
     let donnees = n.get(base..n.len() - 1).ok_or("données absentes")?;
     let mut total = 0_usize;
     let mut v = Vec::new();
-    for e in repertoire.chunks_exact(12) {
+    for e in repertoire.as_chunks::<12>().0 {
         let longueur = nombre(&e[3..7]).ok_or("répertoire illisible")?;
         let debut = nombre(&e[7..12]).ok_or("répertoire illisible")?;
         let fin = debut.checked_add(longueur).ok_or("répertoire illisible")?;
