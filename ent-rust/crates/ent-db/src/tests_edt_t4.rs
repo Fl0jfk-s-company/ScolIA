@@ -858,27 +858,6 @@ async fn t4_maintenant_eleve_journalise_interdiction_protection_et_presence_du_p
             .unwrap(),
         Maintenant::PasDeCours
     );
-    // Élève en stage ce jour-là (socle 39, ST7) : jamais annoncé en classe. Avant sa convention, il y est.
-    let hermione = cast.eleves.iter().find(|x| x.prenom == "Hermione").unwrap();
-    assert!(matches!(
-        ent.edt_maintenant_eleve(&cpe, hermione.id, "recherche", None, Some(pendant))
-            .await
-            .unwrap(),
-        Maintenant::EnCours { .. }
-    ));
-    mettre_en_stage(&ent, e, hermione.id, c.lundi, cast.cpe.user_id).await;
-    assert_eq!(
-        ent.edt_maintenant_eleve(&cpe, hermione.id, "recherche", None, Some(pendant))
-            .await
-            .unwrap(),
-        Maintenant::PasDeCours
-    );
-    sqlx::query("UPDATE ent_convention_stage SET statut = 'annulee' WHERE etablissement_id = $1 AND eleve_id = $2")
-        .bind(e)
-        .bind(hermione.id)
-        .execute(ent.pool())
-        .await
-        .unwrap();
     // Séance annulée : plus « en cours » (permanence).
     ent.edt_modifier_seance(&g, &cmd(s, ChangementSeance::Annulation))
         .await
@@ -920,6 +899,27 @@ async fn t4_maintenant_eleve_journalise_interdiction_protection_et_presence_du_p
         (cast.cpe.user_id, harry.id, "recherche", "en_cours")
     );
     assert!(journal.iter().skip(1).all(|j| j.3 == "pas_de_cours"));
+    // Élève en stage ce jour-là (socle 39, ST7) : jamais annoncé en classe. Avant sa convention, il y est.
+    let hermione = cast.eleves.iter().find(|x| x.prenom == "Hermione").unwrap();
+    assert!(matches!(
+        ent.edt_maintenant_eleve(&cpe, hermione.id, "recherche", None, Some(pendant))
+            .await
+            .unwrap(),
+        Maintenant::EnCours { .. }
+    ));
+    mettre_en_stage(&ent, e, hermione.id, c.lundi, cast.cpe.user_id).await;
+    assert_eq!(
+        ent.edt_maintenant_eleve(&cpe, hermione.id, "recherche", None, Some(pendant))
+            .await
+            .unwrap(),
+        Maintenant::PasDeCours
+    );
+    sqlx::query("UPDATE ent_convention_stage SET statut = 'annulee' WHERE etablissement_id = $1 AND eleve_id = $2")
+        .bind(e)
+        .bind(hermione.id)
+        .execute(ent.pool())
+        .await
+        .unwrap();
     assert!(
         sqlx::query("DELETE FROM ent_edt_localisation_journal")
             .execute(ent.pool())
