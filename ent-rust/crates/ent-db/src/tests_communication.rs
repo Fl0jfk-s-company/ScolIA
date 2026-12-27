@@ -1124,6 +1124,8 @@ async fn retard_court_sous_le_seuil_regle_sans_avis_a_la_famille() {
     let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
     let etab = cast.etablissement_id;
     let (lea, eleve) = (cast.parent_lea.user_id, cast.eleve_lea_id);
+    // L'avis d'absence passe ici par l'ancien expéditeur, qui part tout de suite (la brique : essai suivant).
+    crate::tests_notifications_n1::ancien_chemin(&ent, etab, &[crate::ntf::catalogue::ABSENCE_CONSTATEE.code]).await;
     sqlx::query(
         "INSERT INTO ent_parametre (etablissement_id, cle, type_param, valeur_entier, version, socle_proprietaire)
          VALUES ($1, 'retards.avis_minutes_min', 'entier', 10, 1, 12)
@@ -1178,5 +1180,77 @@ async fn retard_court_sous_le_seuil_regle_sans_avis_a_la_famille() {
         .await
         .unwrap();
         assert_eq!(n, attendu, "retard de {minutes} min le {jour}, seuil 10");
+    }
+}
+
+/// Avis d'absence servi par la brique (le défaut) : encore dans son délai de confirmation, le retard le remplace et la
+/// règle du seuil s'applique ; délai écoulé, la famille sait l'élève absent et apprend donc son arrivée.
+#[tokio::test]
+async fn retard_court_apres_un_avis_d_absence_de_la_brique() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let etab = cast.etablissement_id;
+    let (lea, eleve) = (cast.parent_lea.user_id, cast.eleve_lea_id);
+    sqlx::query(
+        "INSERT INTO ent_parametre (etablissement_id, cle, type_param, valeur_entier, version, socle_proprietaire)
+         VALUES ($1, 'retards.avis_minutes_min', 'entier', 10, 1, 12)
+         ON CONFLICT (etablissement_id, cle) DO UPDATE SET valeur_entier = 10",
+    )
+    .bind(etab)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    for (jour, delai_ecoule, attendu) in [("2026-11-09", false, 0_i64), ("2026-11-10", true, 1)] {
+        let mut tx = ent.pool().begin().await.unwrap();
+        tx.publier(MetierEventDraft {
+            etablissement_id: etab,
+            type_name: types::ELEVE_ABSENCE_DECLARED.to_string(),
+            aggregate: AggregateKind::Absence,
+            aggregate_id: Uuid::new_v4(),
+            eleve_id: Some(eleve),
+            payload: json!({ "debut": jour, "fin": jour, "source": "appel" }),
+            actor_user_id: None,
+        })
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        ent.distributeur(config_distribution(etab)).distribuer_tout().await.unwrap();
+        if delai_ecoule {
+            let n = sqlx::query(
+                "UPDATE ent_ntf_avis SET confirme_apres = now() - interval '1 minute'
+                  WHERE etablissement_id = $1 AND eleve_id = $2 AND statut = 'planifie'",
+            )
+            .bind(etab)
+            .bind(eleve)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap()
+            .rows_affected();
+            assert!(n >= 1, "la brique a préparé l'avis d'absence");
+        }
+        let mut tx = ent.pool().begin().await.unwrap();
+        let e = tx
+            .publier(MetierEventDraft {
+                etablissement_id: etab,
+                type_name: types::RETARD_DECLARE.to_string(),
+                aggregate: AggregateKind::Eleve,
+                aggregate_id: eleve,
+                eleve_id: Some(eleve),
+                payload: json!({ "jour": jour, "minutes": 5 }),
+                actor_user_id: None,
+            })
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        ent.distributeur(config_distribution(etab)).distribuer_tout().await.unwrap();
+        let (n,): (i64,) = sqlx::query_as(
+            "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND source_event_id = $3",
+        )
+        .bind(etab)
+        .bind(lea)
+        .bind(e.id)
+        .fetch_one(ent.pool())
+        .await
+        .unwrap();
+        assert_eq!(n, attendu, "retard de 5 min le {jour}");
     }
 }
