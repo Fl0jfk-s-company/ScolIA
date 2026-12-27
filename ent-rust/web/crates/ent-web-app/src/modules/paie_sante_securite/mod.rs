@@ -2,6 +2,7 @@
 //! versions du DUERP, affichages obligatoires. **Aucune donnée médicale** : un avis est un code, un accident n'a ni
 //! description ni diagnostic. Le serveur reste l'autorité (droits, jamais sur son propre dossier).
 
+mod formulaires;
 pub mod modele;
 
 use ent_web_ui::{AccesRefuse, Badge, Bouton, EnTetePage, EtatVide, Squelette, TonEtat, Variante};
@@ -13,6 +14,10 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
+use formulaires::{
+    ActionsDuerp, Equipements, FormAccident, FormAmenagement, FormDuerp, FormVisite, GestesDuerp,
+    GestesVisite,
+};
 use modele::{
     etat_affichage, libelle_affichage, libelle_avis, libelle_etat_visite, libelle_lieu,
     libelle_motif_visite, phrase_date, reste_a_faire,
@@ -53,6 +58,7 @@ fn Contenu() -> impl IntoView {
         let _ = version.get();
         async { session::client().rh_versions_duerp().await }
     });
+    let salaries = LocalResource::new(|| async { session::client().rh_sst_salaries().await });
     let affichages = LocalResource::new(move || {
         let _ = version.get();
         async { session::client().rh_affichages().await }
@@ -74,11 +80,13 @@ fn Contenu() -> impl IntoView {
                                 <Badge libelle=libelle_etat_visite(&v.etat) ton=TonEtat::Info/>
                                 {v.prevue_le.map(|d| view! { <span>{format!("Prévue le {}", phrase_date(d))}</span> })}
                                 {(v.etat == "realisee").then(|| view! { <span class="texte-attenue">{libelle_avis(&v.avis)}</span> })}
+                                <GestesVisite id=v.id etat=v.etat.clone() ecriture=ecriture/>
                             </li>
                         }).collect_view()}
                     </ul>
                 }.into_any(),
             }}
+            {move || salaries.get().and_then(Result::ok).map(|l| view! { <FormVisite liste=l ecriture=ecriture/> })}
         </section>
         <section class="rhe-section" aria-labelledby="sst-accidents">
             <h2 id="sst-accidents" class="vs-section-titre">"Accidents du travail à traiter"</h2>
@@ -120,6 +128,7 @@ fn Contenu() -> impl IntoView {
                     </ul>
                 }.into_any(),
             }}
+            {move || salaries.get().and_then(Result::ok).map(|l| view! { <FormAccident liste=l ecriture=ecriture/> })}
         </section>
         <section class="rhe-section" aria-labelledby="sst-duerp">
             <h2 id="sst-duerp" class="vs-section-titre">"Document unique (DUERP)"</h2>
@@ -138,9 +147,24 @@ fn Contenu() -> impl IntoView {
                                     None => "Consultation du CSE non enregistrée".to_string(),
                                 }}</span>
                                 <span class="texte-attenue">{format!("Conservée jusqu'au {}", phrase_date(v.conserve_jusqu_au))}</span>
+                                <GestesDuerp id=v.id consulte=v.cse_consulte_le.is_some() ecriture=ecriture/>
+                                <ActionsDuerp version_duerp=v.id version=version ecriture=ecriture/>
                             </li>
                         }).collect_view()}
                     </ul>
+                }.into_any(),
+            }}
+            <FormDuerp ecriture=ecriture/>
+        </section>
+        <section class="rhe-section" aria-labelledby="sst-postes">
+            <h2 id="sst-postes" class="vs-section-titre">"Aménagements de poste et équipements de protection"</h2>
+            {move || match salaries.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des salariés…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| salaries.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun salarié" message="Aucun salarié n'est enregistré."/> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <FormAmenagement liste=l.clone() ecriture=ecriture/>
+                    <Equipements liste=l version=version ecriture=ecriture/>
                 }.into_any(),
             }}
         </section>

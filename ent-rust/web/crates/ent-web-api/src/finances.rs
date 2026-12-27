@@ -324,6 +324,16 @@ impl ApiClient {
         .await
     }
 
+    /// `DELETE /scolarite/eleves/{id}/sortie/arret-prelevements` : lève l'arrêt, les lots reprennent les échéances.
+    pub async fn reprendre_prelevements_depart(&self, eleve: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/scolarite/eleves/{eleve}/sortie/arret-prelevements"),
+            None,
+        )
+        .await
+    }
+
     /// `POST /finances/consommations` : une consommation ajoutée à la facturation du foyer payeur (clé de source unique).
     /// Sans `confirmer_doublon`, une consommation identique déjà facturée répond en conflit « doublon probable ».
     pub async fn facturer_consommation(

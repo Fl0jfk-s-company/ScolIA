@@ -43,6 +43,17 @@ class PaieMoiTest {
     }
 
     @Test
+    fun formations_obligatoires_decodees_et_dites() = runTest {
+        val s = FauxServeur(mapOf("GET /rh/moi/obligations" to ReponseHttp(200, fixture("obligations"))))
+        val l = client(s).paieMesObligations()
+        assertEquals(2, l.size)
+        assertEquals("Sauveteur secouriste du travail", PaieMoi.libelleFormation(l[0].type))
+        assertEquals("À recycler avant le 10 janvier 2027", PaieMoi.phraseFormation(l[0]))
+        assertEquals("Manquante", PaieMoi.libelleSituation(l[1].statut))
+        assertEquals("Aucune attestation", PaieMoi.phraseFormation(l[1]))
+    }
+
+    @Test
     fun chaque_requete_est_dans_la_liste_blanche() = runTest {
         val s = FauxServeur(
             mapOf(
@@ -58,6 +69,13 @@ class PaieMoiTest {
             assertTrue("${r.methode} ${r.url.substringAfter(FauxServeur.BASE)}" in liste, "hors liste : ${r.methode} ${r.url}")
         }
         assertTrue(s.recues.all { it.methode == "GET" }, "lecture seule")
+    }
+
+    @Test
+    fun demande_d_iban_confirmee_par_mot_de_passe() = runTest {
+        val s = FauxServeur(mapOf("POST /rh/moi/iban/s1" to ReponseHttp(201, "")))
+        client(s).paieDemanderMonIban("s1", " FR7630006000011234567890189 ", "secret")
+        assertEquals("POST", s.recues.single().methode)
     }
 
     @Test

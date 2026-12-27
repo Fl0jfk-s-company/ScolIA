@@ -459,6 +459,30 @@ async fn l_arret_des_prelevements_au_depart_ne_touche_pas_ce_qui_est_remis() {
         .await
         .unwrap();
     assert_eq!(statuts, ["annule", "annule", "exporte", "prevu"], "avant la date et déjà remis : inchangés");
+    // L'arrêt tient sur les échéances postérieures au départ, pas sur les précédentes, jusqu'à ce qu'il soit levé.
+    let arretee = |jour| {
+        let ent = &ent;
+        async move {
+            sqlx::query_scalar::<_, bool>("SELECT public.ent_fin_echeance_arretee($1, $2, $3)")
+                .bind(etab)
+                .bind(facture)
+                .bind(jour)
+                .fetch_one(ent.pool_verif())
+                .await
+                .unwrap()
+        }
+    };
+    let (emise, posterieure): (bool, bool) = sqlx::query_as(
+        "SELECT f.statut = 'emise', EXISTS (SELECT 1 FROM ent_fac_echeance e WHERE e.facture_id = f.id AND e.date_echeance >= $2)
+           FROM ent_fac_facture f WHERE f.id = $1",
+    )
+    .bind(facture)
+    .bind(depart)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(arretee(d(2031, 2, 5)).await, emise && posterieure);
+    assert!(!arretee(d(2030, 12, 5)).await);
     // Rejouer ne change plus rien.
     assert_eq!(ent.arreter_prelevements_depart_for_actor(etab, u, r, e, depart).await.unwrap().annules, 0);
 }

@@ -130,6 +130,8 @@ pub struct ReorientationVue {
     pub avis_equipe: Option<String>,
     pub decision_motif: Option<String>,
     pub cree_le: DateTime<Utc>,
+    /// Demandée par le lecteur : lui seul peut la retirer.
+    pub la_mienne: bool,
 }
 
 fn erreur_garde(e: sqlx::Error) -> EntDbError {
@@ -430,11 +432,11 @@ impl PgEnt {
     pub async fn orientation_reorientations_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Option<Uuid>) -> Result<Vec<ReorientationVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (cible, lecteur) = self.psup_lecteur(&mut tx, etab, acteur, role, eleve).await?;
-        let l: Vec<(Uuid, Uuid, String, String, String, Option<String>, Option<String>, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT id, eleve_id, demande_origine, motif, etat, avis_equipe, decision_motif, cree_le FROM ent_ori_reorientation WHERE etablissement_id = $1 AND eleve_id = $2 ORDER BY cree_le DESC, id LIMIT 50")
-            .bind(etab).bind(cible).fetch_all(&mut *tx).await.map_err(db)?;
+        let l: Vec<(Uuid, Uuid, String, String, String, Option<String>, Option<String>, DateTime<Utc>, bool)> = sqlx::query_as(
+            "SELECT id, eleve_id, demande_origine, motif, etat, avis_equipe, decision_motif, cree_le, demande_par = $3 FROM ent_ori_reorientation WHERE etablissement_id = $1 AND eleve_id = $2 ORDER BY cree_le DESC, id LIMIT 50")
+            .bind(etab).bind(cible).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(id, eleve_id, demande_origine, motif, etat, avis_equipe, decision_motif, cree_le)|
-            ReorientationVue { id, eleve_id, demande_origine, motif, etat, avis_equipe: if lecteur == Lecteur::Equipe { avis_equipe } else { None }, decision_motif, cree_le }).collect())
+        Ok(l.into_iter().map(|(id, eleve_id, demande_origine, motif, etat, avis_equipe, decision_motif, cree_le, la_mienne)|
+            ReorientationVue { id, eleve_id, demande_origine, motif, etat, avis_equipe: if lecteur == Lecteur::Equipe { avis_equipe } else { None }, decision_motif, cree_le, la_mienne }).collect())
     }
 }

@@ -3170,57 +3170,137 @@ pub(crate) async fn facturer_sortie(
     Ok(res)
 }
 
-pub(crate) struct PrelevementsDepart {
-    pub arretables: i64,
-    pub arretables_centimes: i64,
-    pub remis: i64,
-    pub partages: i64,
-}
-
-const PRELEVEMENTS_DEPART: &str = "SELECT p.id, p.statut, p.montant_centimes,
+/// Prélèvements d'un départ. `exclusif` : la facture ne porte que cet élève. `parti` : remis à la banque, ou déjà dans un fichier
+/// de lot produit (il a pu être déposé : la banque prélèverait quand même). Une échéance antérieure au départ reste due.
+const PRELEVEMENTS_DEPART: &str = "SELECT p.id, p.lot_id, p.montant_centimes,
         NOT EXISTS (SELECT 1 FROM ent_fac_ligne x WHERE x.etablissement_id = p.etablissement_id AND x.facture_id = p.facture_id
-                      AND x.eleve_id IS DISTINCT FROM $2) AS exclusif
+                      AND x.eleve_id IS DISTINCT FROM $2) AS exclusif,
+        (p.statut = 'exporte' OR EXISTS (SELECT 1 FROM ent_pay_remise m WHERE m.etablissement_id = p.etablissement_id
+                      AND m.lot_id = p.lot_id)) AS parti
    FROM ent_fac_sepa_prelevement p
-  WHERE p.etablissement_id = $1 AND p.statut IN ('prevu', 'exporte') AND p.date_execution >= $3
+   LEFT JOIN ent_fac_echeance e ON e.etablissement_id = p.etablissement_id AND e.id = p.echeance_id
+  WHERE p.etablissement_id = $1 AND p.statut IN ('prevu', 'exporte') AND COALESCE(e.date_echeance, p.date_execution) >= $3
     AND EXISTS (SELECT 1 FROM ent_fac_ligne l WHERE l.etablissement_id = p.etablissement_id AND l.facture_id = p.facture_id
                   AND l.eleve_id = $2)";
 
-/// Prélèvements touchés par le départ d'un élève (lecture seule).
-pub(crate) async fn prelevements_depart_tx(
+/// Factures émises du seul élève, avec une échéance à la date de départ ou après.
+const FACTURES_DEPART: &str = "SELECT f.id FROM ent_fac_facture f
+  WHERE f.etablissement_id = $1 AND f.type_piece = 'facture' AND f.statut = 'emise'
+    AND EXISTS (SELECT 1 FROM ent_fac_ligne l WHERE l.etablissement_id = f.etablissement_id AND l.facture_id = f.id
+                  AND l.eleve_id = $2)
+    AND NOT EXISTS (SELECT 1 FROM ent_fac_ligne x WHERE x.etablissement_id = f.etablissement_id AND x.facture_id = f.id
+                  AND x.eleve_id IS DISTINCT FROM $2)
+    AND EXISTS (SELECT 1 FROM ent_fac_echeance e WHERE e.etablissement_id = f.etablissement_id AND e.facture_id = f.id
+                  AND e.date_echeance >= $3)";
+
+/// Complète l'aperçu d'une sortie : prélèvements touchés, échéances que les prochains lots reprendraient, arrêt en cours.
+async fn completer_prelevements_depart(
     conn: &mut PgConnection,
     etab: Uuid,
     eleve: Uuid,
     date: NaiveDate,
-) -> Result<PrelevementsDepart, EntDbError> {
-    let (a, c, r, p): (i64, i64, i64, i64) = sqlx::query_as(&format!(
-        "SELECT count(*) FILTER (WHERE statut = 'prevu' AND exclusif),
-                COALESCE(sum(montant_centimes) FILTER (WHERE statut = 'prevu' AND exclusif), 0)::BIGINT,
-                count(*) FILTER (WHERE statut = 'exporte'),
-                count(*) FILTER (WHERE statut = 'prevu' AND NOT exclusif)
-           FROM ({PRELEVEMENTS_DEPART}) q"
-    ))
-    .bind(etab)
-    .bind(eleve)
-    .bind(date)
-    .fetch_one(&mut *conn)
-    .await
-    .map_err(db)?;
-    Ok(PrelevementsDepart { arretables: a, arretables_centimes: c, remis: r, partages: p })
+    r: &mut ApercuSortieDto,
+) -> Result<(), EntDbError> {
+    (r.prelevements_a_venir, r.prelevements_a_venir_centimes, r.prelevements_remis, r.prelevements_partages) =
+        sqlx::query_as(&format!(
+            "SELECT count(*) FILTER (WHERE NOT parti AND exclusif),
+                    COALESCE(sum(montant_centimes) FILTER (WHERE NOT parti AND exclusif), 0)::BIGINT,
+                    count(*) FILTER (WHERE parti),
+                    count(*) FILTER (WHERE NOT parti AND NOT exclusif)
+               FROM ({PRELEVEMENTS_DEPART}) q"
+        ))
+        .bind(etab)
+        .bind(eleve)
+        .bind(date)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+    let factures: Vec<Uuid> = sqlx::query_scalar(FACTURES_DEPART)
+        .bind(etab)
+        .bind(eleve)
+        .bind(date)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+    for id in factures {
+        let f = facture_row(conn, etab, id).await?;
+        // Un foyer qui paie manuellement n'est jamais prélevé : rien à arrêter.
+        if mode_paiement(conn, etab, f.foyer_id).await? == "manuel" {
+            continue;
+        }
+        for (e, couvert) in echeances_couvertes(conn, etab, &f).await? {
+            if e.date_echeance < date || couvert >= e.montant_centimes || e.prelevement.is_some() {
+                continue;
+            }
+            if echeance_arretee(conn, etab, id, e.date_echeance).await? {
+                r.echeances_arretees += 1;
+            } else {
+                r.echeances_a_venir += 1;
+            }
+        }
+    }
+    Ok(())
 }
 
-/// Annule les prélèvements « prévus » des seules factures de l'élève dès la date de départ ; le reste est compté, pas touché.
+/// L'échéance est postérieure à un départ dont l'arrêt des prélèvements tient encore (règle unique, 7290).
+pub(crate) async fn echeance_arretee(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    facture: Uuid,
+    echeance: NaiveDate,
+) -> Result<bool, EntDbError> {
+    sqlx::query_scalar("SELECT public.ent_fin_echeance_arretee($1, $2, $3)")
+        .bind(etab)
+        .bind(facture)
+        .bind(echeance)
+        .fetch_one(conn)
+        .await
+        .map_err(db)
+}
+
+/// Arrête les prélèvements des seules factures de l'élève dès la date de départ : ceux déjà préparés sont annulés, et les lots
+/// suivants ne reprennent plus ces échéances. Ce qui est parti à la banque ou partagé est compté, pas touché.
 pub(crate) async fn arreter_prelevements_depart_tx(
     conn: &mut PgConnection,
     etab: Uuid,
     eleve: Uuid,
     date: NaiveDate,
+    actor: Option<Uuid>,
+    role: &str,
 ) -> Result<ArretPrelevementsDto, EntDbError> {
-    let (annules, montant): (i64, i64) = sqlx::query_as(&format!(
+    // Les lots d'abord : un fichier ne peut pas être produit pendant l'arrêt.
+    sqlx::query(&format!(
+        "SELECT id FROM ent_pay_lot WHERE etablissement_id = $1 AND id IN (SELECT lot_id FROM ({PRELEVEMENTS_DEPART}) q)
+          ORDER BY id FOR UPDATE"
+    ))
+    .bind(etab)
+    .bind(eleve)
+    .bind(date)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    let factures: i64 = sqlx::query_scalar(&format!(
+        "WITH pose AS (
+            INSERT INTO ent_fin_arret_prelevement (etablissement_id, facture_id, a_compter_du, pose_par)
+            SELECT $1, f.id, $3, $4 FROM ({FACTURES_DEPART}) f
+            ON CONFLICT (etablissement_id, facture_id)
+            DO UPDATE SET a_compter_du = EXCLUDED.a_compter_du, pose_par = EXCLUDED.pose_par, pose_le = now()
+            RETURNING 1)
+         SELECT count(*) FROM pose"
+    ))
+    .bind(etab)
+    .bind(eleve)
+    .bind(date)
+    .bind(actor)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    let (annules, montant, lots): (i64, i64, i64) = sqlx::query_as(&format!(
         "WITH cibles AS ({PRELEVEMENTS_DEPART}),
               maj AS (UPDATE ent_fac_sepa_prelevement p SET statut = 'annule'
-                       FROM cibles c WHERE p.id = c.id AND p.statut = 'prevu' AND c.exclusif
-                   RETURNING p.montant_centimes)
-         SELECT count(*), COALESCE(sum(montant_centimes), 0)::BIGINT FROM maj"
+                       FROM cibles c WHERE p.etablissement_id = $1 AND p.id = c.id AND p.statut = 'prevu' AND c.exclusif AND NOT c.parti
+                   RETURNING p.montant_centimes, p.lot_id)
+         SELECT count(*), COALESCE(sum(montant_centimes), 0)::BIGINT, count(DISTINCT lot_id) FROM maj"
     ))
     .bind(etab)
     .bind(eleve)
@@ -3228,8 +3308,36 @@ pub(crate) async fn arreter_prelevements_depart_tx(
     .fetch_one(&mut *conn)
     .await
     .map_err(db)?;
-    let reste = prelevements_depart_tx(conn, etab, eleve, date).await?;
-    Ok(ArretPrelevementsDto { annules, montant_centimes: montant, remis: reste.remis, partages: reste.partages })
+    let mut reste = ApercuSortieDto::default();
+    completer_prelevements_depart(conn, etab, eleve, date, &mut reste).await?;
+    let r = ArretPrelevementsDto {
+        annules,
+        montant_centimes: montant,
+        remis: reste.prelevements_remis,
+        partages: reste.prelevements_partages,
+        factures,
+        lots_a_refaire: lots,
+    };
+    if actor.is_some() || r.annules > 0 || r.factures > 0 {
+        let action = "prelevements.arret_depart";
+        let acte = match actor {
+            Some(a) => Acte::new(etab, Some(a), role, Chemin::Finances, action, "prelevement"),
+            None => Acte::systeme(etab, Chemin::Systeme, action, "prelevement"),
+        };
+        journaliser_tx(
+            conn,
+            &acte.eleve(eleve).montant(r.montant_centimes).detail(&format!(
+                "{} annulé(s) dès le {}, {} facture(s) arrêtée(s) ; {} déjà parti(s) à la banque, {} sur factures partagées (inchangés)",
+                r.annules,
+                date.format("%d/%m/%Y"),
+                r.factures,
+                r.remis,
+                r.partages
+            )),
+        )
+        .await?;
+    }
+    Ok(r)
 }
 
 /// La période continue d'absences justifiées autour de celle-ci : (début, fin, première absence de la suite). Deux
@@ -5554,11 +5662,7 @@ impl PgEnt {
                 }
             }
         }
-        let p = prelevements_depart_tx(&mut tx, etab, eleve, date).await?;
-        r.prelevements_a_venir = p.arretables;
-        r.prelevements_a_venir_centimes = p.arretables_centimes;
-        r.prelevements_remis = p.remis;
-        r.prelevements_partages = p.partages;
+        completer_prelevements_depart(&mut tx, etab, eleve, date, &mut r).await?;
         r.arret_automatique = sqlx::query_as::<_, (bool,)>(
             "SELECT COALESCE((SELECT arret_prelevements_depart_auto FROM ent_fin_parametres WHERE etablissement_id = $1), false)",
         )
@@ -5592,20 +5696,44 @@ impl PgEnt {
         if !existe {
             return Err(introuvable());
         }
-        let r = arreter_prelevements_depart_tx(&mut tx, etab, eleve, date).await?;
+        let r = arreter_prelevements_depart_tx(&mut tx, etab, eleve, date, Some(actor), role).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(r)
+    }
+
+    /// F16 : lève l'arrêt (départ annulé, ou solde encore dû sans avoir) ; les prochains lots reprennent les échéances.
+    pub async fn reprendre_prelevements_depart_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        eleve: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        let mut tx = self.fin_tx(etab).await?;
+        let n = sqlx::query(
+            "DELETE FROM ent_fin_arret_prelevement a WHERE a.etablissement_id = $1
+                AND EXISTS (SELECT 1 FROM ent_fac_ligne l WHERE l.etablissement_id = a.etablissement_id
+                               AND l.facture_id = a.facture_id AND l.eleve_id = $2)",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        if n == 0 {
+            return Err(introuvable());
+        }
         journaliser_tx(
             &mut tx,
-            &Acte::new(etab, Some(actor), role, Chemin::Finances, "prelevements.arret_depart", "prelevement")
+            &Acte::new(etab, Some(actor), role, Chemin::Finances, "prelevements.reprise_depart", "prelevement")
                 .eleve(eleve)
-                .montant(r.montant_centimes)
-                .detail(&format!(
-                    "{} annulé(s) dès le {date} ; {} déjà remis à la banque, {} sur factures partagées (inchangés)",
-                    r.annules, r.remis, r.partages
-                )),
+                .detail(&format!("arrêt levé sur {n} facture(s)")),
         )
         .await?;
         tx.commit().await.map_err(db)?;
-        Ok(r)
+        Ok(())
     }
 
     pub async fn enregistrer_sortie_for_actor(

@@ -28,6 +28,11 @@ pub(crate) fn mistral() -> Option<Arc<Mistral>> {
     .clone()
 }
 
+/// Fournisseur en service pour les autres modules (`None` = aucune clé : rien ne part).
+pub(crate) fn fournisseur() -> Option<Box<dyn Fournisseur + Send + Sync>> {
+    mistral().map(|m| Box::new(AdaptateurMistral(m)) as Box<dyn Fournisseur + Send + Sync>)
+}
+
 /// Mistral vu par le cœur : mêmes messages, aucun réessai, aucune erreur détaillée.
 struct AdaptateurMistral(Arc<Mistral>);
 
@@ -63,6 +68,7 @@ impl Fournisseur for AdaptateurMistral {
                     texte: r.texte,
                     jetons_entree: r.jetons_entree,
                     jetons_sortie: r.jetons_sortie,
+                    tronquee: r.motif_arret == "length",
                 })
                 .map_err(|_| ErreurModele::Indisponible)
         })

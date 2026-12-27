@@ -119,7 +119,7 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
             .await
             .map_err(|x| err(finances::db(x)))?;
             if auto {
-                finances::arreter_prelevements_depart_tx(tx, etab, eleve, d).await.map_err(err)?;
+                finances::arreter_prelevements_depart_tx(tx, etab, eleve, d, None, "systeme").await.map_err(err)?;
             }
         }
         // Désistement après validation : la facture de l'année suivante ne doit pas partir.

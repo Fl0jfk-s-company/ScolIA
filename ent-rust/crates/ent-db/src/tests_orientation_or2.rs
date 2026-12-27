@@ -66,6 +66,10 @@ async fn or2_plan_activites_participations() {
         assert!(refus(ent.orientation_pointer_for_actor(etab, adm, "administratif", a, lea, Pointage { presence: "peut-etre".into() }).await));
         ent.orientation_encadrant_ajouter_for_actor(etab, adm, "administratif", a, prof).await.unwrap();
         ent.orientation_pointer_for_actor(etab, prof, "prof", a, lea, Pointage { presence: "present".into() }).await.unwrap();
+        let equipe = ent.orientation_equipe_for_actor(etab, adm, "administratif", a).await.unwrap();
+        assert!(equipe.encadrants.iter().any(|m| m.id == prof));
+        assert!(equipe.publics.iter().any(|m| m.libelle == "Niveau Troisième test OR2"), "{equipe:?}");
+        assert!(interdit(ent.orientation_equipe_for_actor(etab, par, "parent", a).await));
         assert!(!ent.orientation_activites_for_actor(etab, adm, "administratif", None).await.unwrap().is_empty());
         let m = ModifActivite { titre: "Forum des métiers 2027".into(), description: None, debut, fin: debut + Duration::hours(4), lieu: None, capacite: None, version: 0 };
         assert!(conflit(ent.orientation_activite_modifier_for_actor(etab, adm, "administratif", a, m.clone()).await), "version périmée");
