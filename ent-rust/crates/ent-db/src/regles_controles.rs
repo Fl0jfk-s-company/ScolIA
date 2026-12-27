@@ -45,7 +45,7 @@ const CONTROLES: &[Controle] = &[
         code: "eleve_sans_responsable",
         titre: "Élèves mineurs sans responsable joignable",
         requete: eleves!(
-            "(e.date_naissance IS NULL OR e.date_naissance > ($2::date - interval '18 years'))
+            "NOT ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, $2)
              AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien_annonces_sollicitable l
                 WHERE l.etablissement_id = e.etablissement_id AND l.eleve_id = e.id AND l.autorite_parentale)"
         ),
