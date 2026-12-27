@@ -870,6 +870,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::repas_famille::routes());
     // Socle 40, lots R2 (self), R3 (prévision), R9 et R12 (gaspillage, hygiène).
     let r = r.merge(crate::repas_r2::routes());
+    let r = r.merge(crate::repas_r10::routes());
     let r = r.merge(crate::repas_r3::routes());
     let r = r.merge(crate::repas_r9_r12::routes());
     // Socle 40, R1 (écrans), R6, R7, R8 (`repas_gestion.rs`).

@@ -181,6 +181,24 @@ impl ApiClient {
         .await
     }
 
+    /// Vérifications d'honorabilité en vigueur (lecture journalisée par le serveur).
+    pub async fn internat_honorabilite(&self) -> Result<Vec<HonorabiliteDto>, ApiError> {
+        self.appel(Methode::Get, "/internat/encadrement/honorabilite", None)
+            .await
+    }
+
+    pub async fn internat_enregistrer_honorabilite(
+        &self,
+        s: &HonorabiliteSaisieDto,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            "/internat/encadrement/honorabilite",
+            Some(corps(s)?),
+        )
+        .await
+    }
+
     pub async fn internat_etat_encadrement(
         &self,
         nuit: NaiveDate,

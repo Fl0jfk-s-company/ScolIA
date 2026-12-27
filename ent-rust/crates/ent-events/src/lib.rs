@@ -436,6 +436,10 @@ pub mod types {
     /// Exercice de nuit à faire (mois de la rentrée, deux de nuit par an) : bâtiment, motif, échéance. Avis aux
     /// responsables de l'internat (consommateur `i4.internat_alertes`).
     pub const INTERNAT_EXERCICE_A_FAIRE: &str = "internat.exercice_a_faire";
+    /// Bâtiment à surveiller sans surveillant à l'ouverture (INT-214) : bâtiment, nuit, motif.
+    pub const INTERNAT_SANS_SURVEILLANT: &str = "internat.sans_surveillant";
+    /// Purge de conservation de l'internat (INT-237) : catégorie, date limite, nombre de lignes.
+    pub const INTERNAT_PURGE: &str = "internat.purge";
     // Socle 14, lot AC0 : registre des visiteurs. Codes, compteurs et durées ; jamais un nom ni un organisme.
     /// Arrivée d'un visiteur : motif, visite d'une personne ou d'un service, nombre d'accompagnants.
     /// Socle 23, lot B1 : conseils de classe. Charge utile : identifiants, codes et dates seulement (R-V17).

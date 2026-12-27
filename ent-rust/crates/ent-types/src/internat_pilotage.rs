@@ -142,3 +142,36 @@ pub struct IndicateursInternatDto {
     pub exercices: i64,
     pub exercices_de_nuit: i64,
 }
+
+// ───────────────────────── Honorabilité (INT-219) et purges (INT-237) ─────────────────────────
+
+/// Vérification d'honorabilité en vigueur d'une personne : statut, date, échéance. Rien d'autre.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HonorabiliteDto {
+    pub user_id: Uuid,
+    /// `valide` ou `non_valide`.
+    pub statut: String,
+    pub verifie_le: NaiveDate,
+    pub echeance: NaiveDate,
+    /// Valide et non échue aujourd'hui.
+    pub a_jour: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HonorabiliteSaisieDto {
+    pub user_id: Uuid,
+    pub statut: String,
+    pub verifie_le: NaiveDate,
+    pub echeance: NaiveDate,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PurgeInternatDto {
+    pub categorie: String,
+    /// `None` : aucune règle validée, rien ne se purge.
+    pub duree_mois: Option<i32>,
+    /// Date limite incluse.
+    pub jusqu_au: Option<NaiveDate>,
+    /// Lignes échues (aperçu) ou détruites (exécution).
+    pub lignes: i64,
+}

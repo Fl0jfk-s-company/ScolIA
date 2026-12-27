@@ -43,6 +43,7 @@ mod bulletin_pdf;
 pub mod bulletin_trame;
 mod pdf_commun;
 mod repas_badge;
+mod repas_qr;
 mod periode;
 mod ecole;
 mod ecole_appel;
@@ -345,6 +346,10 @@ pub use cdi::{
     normaliser_titre, refus_transition_statut, Adaptation, DevenirRetrait, DomaineExemplaire, EtatExemplaire,
     ModeAcquisition, NatureNotice, NiveauLecture, RoleAuteur, StatutExemplaire,
     duree_nature_par_defaut, echeance as echeance_pret, refus_pret, regle_par_defaut, CategorieEmprunteur,
+};
+pub use repas_qr::{
+    charge_qr_repas, est_qr_repas, geste_self_dans_les_temps, verifier_qr_repas, GESTE_SELF_AVANCE_MINUTES,
+    GESTE_SELF_VALIDITE_HEURES, PREFIXE_QR_REPAS,
 };
 pub use repas_badge::{
     code_badge_depuis_octets, fin_affichee_badge, normaliser_code_badge, CauseFinBadge, LONGUEUR_CODE_BADGE,

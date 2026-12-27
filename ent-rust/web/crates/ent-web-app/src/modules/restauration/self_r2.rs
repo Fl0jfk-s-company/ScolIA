@@ -8,7 +8,10 @@
 //! La carte ne montre ni dette, ni motif d'absence, ni maladie (R-RS14) : le serveur ne les envoie pas. Le code
 //! d'un badge n'est montré qu'à l'émission, avec son code-barres à imprimer (Code 39, lu par un lecteur USB).
 
-use ent_web_api::repas_exploitation::{BadgeEmisDto, CarteSelfDto, ReglageRepasDto};
+use ent_web_api::repas_exploitation::{
+    adresse_photo_eleve, BadgeEmisDto, CarteLotDto, CarteSelfDto, LotCartesDto, ReglageRepasDto,
+    ReglageSelfMobileDto,
+};
 use ent_web_ui::{
     Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette,
     TonEtat, Variante,
@@ -89,9 +92,9 @@ pub fn barres_code39(code: &str) -> Option<(Vec<(u32, u32)>, u32)> {
     Some((barres, x.saturating_sub(1)))
 }
 
-#[component]
-fn CarteBadge(badge: BadgeEmisDto, nom: String) -> impl IntoView {
-    let dessin = barres_code39(&badge.code).map(|(barres, largeur)| {
+/// Code-barres Code 39 d'une carte, lu par un lecteur USB comme par la caméra de l'application.
+fn dessin_code39(code: &str) -> Option<impl IntoView> {
+    barres_code39(code).map(|(barres, largeur)| {
         view! {
             <svg viewBox=format!("-10 0 {} 40", largeur + 20) width="320" height="80" role="img"
                 aria-label="Code-barres du badge" preserveAspectRatio="none">
@@ -100,9 +103,27 @@ fn CarteBadge(badge: BadgeEmisDto, nom: String) -> impl IntoView {
                 }).collect_view()}
             </svg>
         }
-    });
+    })
+}
+
+/// Photo d'une carte : rien si le serveur la refuse (pas de photo, refus, droit à l'image, élève protégé).
+#[component]
+fn PhotoCarte(eleve: Uuid) -> impl IntoView {
+    let visible = RwSignal::new(true);
     view! {
-        <div class="ui-carte">
+        {move || visible.get().then(|| view! {
+            <img class="carte-self__photo" src=adresse_photo_eleve(eleve) alt="Photo de l'élève"
+                width="90" height="120" on:error=move |_| visible.set(false)/>
+        })}
+    }
+}
+
+#[component]
+fn CarteBadge(badge: BadgeEmisDto, nom: String, photo: Option<Uuid>) -> impl IntoView {
+    let dessin = dessin_code39(&badge.code);
+    view! {
+        <div class="ui-carte carte-self">
+            {photo.map(|eleve| view! { <PhotoCarte eleve=eleve/> })}
             <p><strong>{nom}</strong></p>
             {dessin}
             <p><code>{badge.code.clone()}</code></p>
@@ -281,9 +302,11 @@ pub fn PageBadges() -> impl IntoView {
                         on_choisir=Callback::new(move |e| choisi.set(Some(e)))/>
                     {move || choisi.get().map(|(id, nom)| view! { <BadgesEleve eleve=id nom=nom/> })}
                 </section>
+                <CartesClasse/>
                 <Attestation/>
                 <Appareils/>
                 <Reglage/>
+                <ReglageMobile/>
             }.into_any()
         }}
     }
@@ -300,10 +323,15 @@ fn BadgesEleve(eleve: Uuid, nom: String) -> impl IntoView {
         async move { session::client().repas_badges(eleve).await }
     });
     let nom_carte = nom.clone();
+    let reglage = LocalResource::new(|| async { session::client().repas_reglage_mobile().await });
+    let avec_photo = move || matches!(reglage.get(), Some(Ok(r)) if r.photo_sur_carte);
     view! {
         <p><strong>{nom}</strong></p>
         <RetourEcriture ecriture=ecriture/>
-        {move || emis.get().map(|b| view! { <CarteBadge badge=b nom=nom_carte.clone()/> })}
+        {move || {
+            let photo = avec_photo().then_some(eleve);
+            emis.get().map(|b| view! { <CarteBadge badge=b nom=nom_carte.clone() photo=photo/> })
+        }}
         {move || match badges.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement des badges…"/> }.into_any(),
             Some(Err(e)) => view! {
@@ -368,6 +396,118 @@ fn BadgesEleve(eleve: Uuid, nom: String) -> impl IntoView {
                 }.into_any()
             }
         }}
+    }
+}
+
+/// Impression des cartes d'une classe : les codes ne sont rendus qu'à l'émission, on imprime tout de suite.
+#[component]
+fn CartesClasse() -> impl IntoView {
+    let classe = RwSignal::new(String::new());
+    let remplacer = RwSignal::new(false);
+    let lot = RwSignal::new(None::<LotCartesDto>);
+    let ecriture = Ecriture::nouveau(Callback::new(|_| ()));
+    let emettre = Callback::new(move |_: ()| {
+        let c = classe.get_untracked().trim().to_string();
+        if c.is_empty() {
+            return;
+        }
+        let r = remplacer.get_untracked();
+        lot.set(None);
+        ecriture.lancer(async move {
+            let l = session::client().repas_cartes_lot(&c, r).await?;
+            let message = format!("{} carte(s) émise(s).", l.cartes.len());
+            lot.set(Some(l));
+            Ok(message)
+        });
+    });
+    view! {
+        <section class="classe-section cartes-classe" aria-labelledby="repas-cartes">
+            <h2 id="repas-cartes">"Cartes d'une classe"</h2>
+            <ChampTexte id="cartes-classe" libelle="Classe" valeur=classe/>
+            <Case id="cartes-remplacer" libelle="Remplacer aussi les cartes en cours (les anciennes ne marcheront plus)"
+                coche=remplacer/>
+            <Bouton variante=Variante::Primaire en_cours=Signal::derive(move || ecriture.en_cours.get())
+                on_click=emettre>"Émettre les cartes"</Bouton>
+            <RetourEcriture ecriture=ecriture/>
+            {move || lot.get().map(vue_lot)}
+        </section>
+    }
+}
+
+fn vue_lot(l: LotCartesDto) -> impl IntoView {
+    let LotCartesDto { cartes, deja_cartes, restants } = l;
+    let vide = cartes.is_empty();
+    view! {
+        {(deja_cartes > 0).then(|| view! {
+            <p class="texte-attenue">{format!("{deja_cartes} élève(s) ont déjà leur carte.")}</p>
+        })}
+        {(restants > 0).then(|| view! {
+            <Alerte niveau=Niveau::Info titre=format!("Encore {restants} élève(s) : imprimez, puis relancez.")/>
+        })}
+        {(!vide).then(|| view! {
+            <p class="texte-attenue">"Ces codes ne sont montrés qu'une fois : imprimez maintenant."</p>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| imprimer())>"Imprimer les cartes"</Bouton>
+            <div class="cartes-lot">
+                {cartes.into_iter().map(vue_carte_lot).collect_view()}
+            </div>
+        })}
+    }
+}
+
+fn vue_carte_lot(c: CarteLotDto) -> impl IntoView {
+    let dessin = dessin_code39(&c.code);
+    view! {
+        <div class="ui-carte carte-self">
+            {c.photo.then(|| view! { <PhotoCarte eleve=c.eleve_id/> })}
+            <p><strong>{format!("{} {}", c.prenom, c.nom.to_uppercase())}</strong>
+                " " {c.classe.clone().unwrap_or_default()}</p>
+            {dessin}
+            <p><code>{c.code.clone()}</code></p>
+        </div>
+    }
+}
+
+#[component]
+fn ReglageMobile() -> impl IntoView {
+    let reglage = LocalResource::new(|| async { session::client().repas_reglage_mobile().await });
+    view! {
+        <section class="classe-section" aria-labelledby="repas-mobile">
+            <h2 id="repas-mobile">"Téléphones et cartes"</h2>
+            {move || match reglage.get() {
+                None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! {
+                    <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| reglage.refetch())/>
+                }.into_any(),
+                Some(Ok(r)) => view! { <FormReglageMobile initial=r/> }.into_any(),
+            }}
+        </section>
+    }
+}
+
+#[component]
+fn FormReglageMobile(initial: ReglageSelfMobileDto) -> impl IntoView {
+    let qr = RwSignal::new(initial.qr_appli_actif);
+    let hors_ligne = RwSignal::new(initial.hors_ligne_actif);
+    let photo = RwSignal::new(initial.photo_sur_carte);
+    let ecriture = Ecriture::nouveau(Callback::new(|_| ()));
+    let enregistrer = Callback::new(move |_: ()| {
+        let r = ReglageSelfMobileDto {
+            qr_appli_actif: qr.get_untracked(),
+            hors_ligne_actif: hors_ligne.get_untracked(),
+            photo_sur_carte: photo.get_untracked(),
+        };
+        ecriture.lancer(async move {
+            session::client().repas_reglage_mobile_poser(r).await?;
+            Ok("Réglage enregistré.".to_string())
+        });
+    });
+    view! {
+        <Case id="mobile-qr" libelle="QR du jour dans l'application des élèves" coche=qr/>
+        <Case id="mobile-hors-ligne" libelle="Self sans réseau : liste du jour sur les téléphones du personnel"
+            coche=hors_ligne/>
+        <Case id="mobile-photo" libelle="Photo de l'élève sur la carte imprimée" coche=photo/>
+        <RetourEcriture ecriture=ecriture/>
+        <Bouton variante=Variante::Primaire on_click=enregistrer>"Enregistrer"</Bouton>
     }
 }
 

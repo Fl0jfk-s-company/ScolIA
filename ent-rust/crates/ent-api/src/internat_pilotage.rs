@@ -24,6 +24,8 @@ pub fn routes() -> Router<AppState> {
         .route("/internat/registre/{id}", get(registre))
         .route("/internat/registre/{id}/csv", get(registre_csv))
         .route("/internat/indicateurs", get(indicateurs))
+        .route("/internat/purges", get(purges_apercu))
+        .route("/internat/purges/{categorie}", axum::routing::post(purger))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -39,6 +41,16 @@ async fn sans_cache(mut r: Response) -> Response {
 struct Periode {
     du: NaiveDate,
     au: NaiveDate,
+}
+
+/// INT-237 : ce qui est échu (rien n'est détruit).
+async fn purges_apercu(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<PurgeInternatDto>>> {
+    Ok(Json(s.ent.internat_purges_apercu_a(se.etablissement_id, se.user_id, &se.role, Utc::now()).await.map_err(map_db)?))
+}
+
+/// INT-237 : la purge d'une catégorie, demandée par une personne.
+async fn purger(State(s): State<AppState>, se: EntSession, Path(categorie): Path<String>) -> Res<Json<PurgeInternatDto>> {
+    Ok(Json(s.ent.internat_purger_a(se.etablissement_id, se.user_id, &se.role, &categorie, Utc::now()).await.map_err(map_db)?))
 }
 
 async fn registres(

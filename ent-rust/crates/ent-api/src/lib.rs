@@ -111,6 +111,7 @@ mod internat_pilotage;
 mod repas_famille;
 mod repas_gestion;
 mod repas_menus;
+mod repas_r10;
 mod repas_r2;
 mod repas_r3;
 mod repas_r9_r12;

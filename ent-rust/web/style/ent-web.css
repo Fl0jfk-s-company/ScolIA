@@ -840,3 +840,12 @@
   max-width: min(100%, 32rem);
   height: auto;
 }
+
+/* Cartes du self (socle 40) */
+.cartes-lot { display: flex; flex-wrap: wrap; gap: var(--esp-3); }
+.carte-self { break-inside: avoid; overflow-wrap: anywhere; }
+.carte-self__photo { object-fit: cover; }
+@media print {
+    body:has(.cartes-lot) .classe-section:not(.cartes-classe):not(:has(.cartes-classe)) { display: none !important; }
+    body:has(.cartes-lot) .cartes-classe > :not(.cartes-lot) { display: none !important; }
+}

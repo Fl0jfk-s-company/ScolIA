@@ -45,6 +45,8 @@ object RegistreEcrans {
         ecranCourrier,
         ecranAnnonces,
         ecranCantine,
+        ecranSelf,
+        ecranMonRepas,
         ecranCompetences,
         ecranDisciplineFamille,
         ecranBourses,

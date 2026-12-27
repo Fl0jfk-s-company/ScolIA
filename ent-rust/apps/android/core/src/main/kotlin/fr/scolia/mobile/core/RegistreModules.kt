@@ -42,6 +42,8 @@ object RegistreModules {
         Ecole.DECLARATION,
         DECLARATION_ANNONCES,
         DECLARATION_CANTINE,
+        SelfRestauration.DECLARATION_SELF,
+        SelfRestauration.DECLARATION_MON_REPAS,
         DECLARATION_COMPETENCES,
         DECLARATION_DISCIPLINE_FAMILLE,
         DECLARATION_BOURSES,

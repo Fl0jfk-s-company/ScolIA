@@ -150,6 +150,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         cache.effacer(CLE_JOURNAL_APPEL)
         journalNuit.importer("[]")
         cache.effacer("journal-appel-nuit")
+        effacerSelf()
         effacerVoyages()
     }
 
@@ -172,6 +173,58 @@ class AppModele(app: Application) : AndroidViewModel(app) {
             cache.effacer("journal-appel-nuit")
         }
     }
+
+    /** Self sans réseau (socle 40, R10) : passages gardés (48 h) et liste du jour, chiffrés sur le téléphone. */
+    val journalSelf = fr.scolia.mobile.core.JournalSelf()
+
+    fun enregistrerJournalSelf() {
+        if (journalSelf.enAttente().isEmpty()) {
+            cache.effacer(CLE_JOURNAL_SELF)
+            return
+        }
+        val maintenant = System.currentTimeMillis()
+        val duree = fr.scolia.mobile.core.SelfRestauration.VALIDITE_GESTE_S * 1000
+        cache.ecrire(CLE_JOURNAL_SELF, EntreeCache(journalSelf.exporter(), maintenant, maintenant + duree, duree))
+    }
+
+    fun relireJournalSelf() {
+        if (journalSelf.enAttente().isNotEmpty()) return
+        val e = cache.lire(CLE_JOURNAL_SELF) ?: return
+        if (e.echue(System.currentTimeMillis()) || runCatching { journalSelf.importer(e.json) }.isFailure) {
+            cache.effacer(CLE_JOURNAL_SELF)
+        }
+    }
+
+    /** La liste du jour du self, effacée à la fin du jour (`expireMs`, donné par le serveur). */
+    fun garderListeSelf(json: String, expireMs: Long) {
+        cache.ecrire(CLE_LISTE_SELF, EntreeCache(json, System.currentTimeMillis(), expireMs))
+    }
+
+    fun listeSelfGardee(): String? {
+        val e = cache.lire(CLE_LISTE_SELF) ?: return null
+        if (e.echue(System.currentTimeMillis())) {
+            cache.effacer(CLE_LISTE_SELF)
+            return null
+        }
+        return e.json
+    }
+
+    fun effacerListeSelf() = cache.effacer(CLE_LISTE_SELF)
+
+    private fun effacerSelf() {
+        journalSelf.vider()
+        cache.effacer(CLE_JOURNAL_SELF)
+        cache.effacer(CLE_LISTE_SELF)
+    }
+
+    /** QR de repas de l'élève, gardés quelques jours pour le présenter sans réseau. */
+    fun garderQrRepas(json: String) {
+        val maintenant = System.currentTimeMillis()
+        val duree = 5L * 24 * 3600 * 1000
+        cache.ecrire(CLE_QR_REPAS, EntreeCache(json, maintenant, maintenant + duree, duree))
+    }
+
+    fun qrRepasGardes(): String? = cache.lire(CLE_QR_REPAS)?.takeUnless { it.echue(System.currentTimeMillis()) }?.json
 
     /**
      * Voyages (VOY-203, CV-41) : appels d'étape pris sans réseau et fiches d'appel, gardés chiffrés jusqu'à 14 jours (un séjour
@@ -510,3 +563,6 @@ class AppModele(app: Application) : AndroidViewModel(app) {
 }
 
 private const val CLE_JOURNAL_APPEL = "appel.hors_ligne.journal"
+private const val CLE_JOURNAL_SELF = "repas.self.journal"
+private const val CLE_LISTE_SELF = "repas.self.liste"
+private const val CLE_QR_REPAS = "repas.qr"

@@ -1,0 +1,9 @@
+# Restauration (socle 40, R10) : QR du jour de l'élève ; self du personnel avec ou sans réseau (liste du jour gardée
+# chiffrée, gestes envoyés avec leur heure). Le serveur juge tout.
+GET /repas/qr
+GET /repas/self/liste-secours
+POST /repas/self/geste
+# « Mon repas au self » du personnel (R7).
+GET /repas/mon-repas
+POST /repas/mon-repas
+POST /repas/mon-repas/{id}/annuler

@@ -14383,7 +14383,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
 
     /// Contrôle d'accès commun au téléchargement ET à l'émission d'un lien de photo :
     /// retourne la clé objet **vérifiée comme appartenant à cet élève**, ou `None`.
-    async fn photo_cle_for_actor(
+    pub(crate) async fn photo_cle_for_actor(
         &self,
         etablissement_id: Uuid,
         user_id: Uuid,
