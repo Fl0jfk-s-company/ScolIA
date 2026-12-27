@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::noyau::ecriture::Ecriture;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
-use crate::noyau::temps::date_longue;
+use crate::noyau::temps::date_en_phrase;
 
 fn jour(s: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(s, "%Y-%m-%d").ok()
@@ -38,10 +38,10 @@ fn phrase_arret(a: &ArretStageDto) -> String {
         _ => ("Rupture", &MOTIFS_RUPTURE),
     };
     let quand = match (a.type_arret.as_str(), a.au) {
-        ("rupture", _) => format!("à effet du {}", date_longue(a.du)),
-        (_, Some(f)) if f < a.du => format!("le {}, levée le jour même", date_longue(a.du)),
-        (_, Some(f)) => format!("du {} au {}", date_longue(a.du), date_longue(f)),
-        (_, None) => format!("depuis le {}", date_longue(a.du)),
+        ("rupture", _) => format!("à effet du {}", date_en_phrase(a.du)),
+        (_, Some(f)) if f < a.du => format!("le {}, levée le jour même", date_en_phrase(a.du)),
+        (_, Some(f)) => format!("du {} au {}", date_en_phrase(a.du), date_en_phrase(f)),
+        (_, None) => format!("depuis le {}", date_en_phrase(a.du)),
     };
     match &a.motif_code {
         Some(m) => format!("{nom} {quand} · {}", libelle(motifs, m)),
@@ -62,7 +62,7 @@ pub fn AlertesIntrouvables() -> impl IntoView {
                     {l.into_iter().map(|a| view! {
                         <li class="stg-carte">
                             <strong>{a.eleve}</strong>
-                            {format!(" · absence signalée par {} le {}", a.organisme, date_longue(a.jour))}
+                            {format!(" · absence signalée par {} le {}", a.organisme, date_en_phrase(a.jour))}
                             <LienBouton href=format!("/web/stages/suivis/{}", a.stage_id) variante=Variante::Secondaire>
                                 "Ouvrir le suivi"
                             </LienBouton>
@@ -94,7 +94,11 @@ pub fn Incidents(id: Uuid, ecriture: Ecriture) -> impl IntoView {
 fn Panneau(id: Uuid, d: IncidentsStageDto, ecriture: Ecriture) -> impl IntoView {
     let rien = d.arrets.is_empty() && d.accidents.is_empty() && d.jours_au_lycee.is_empty();
     let lycee = (!d.jours_au_lycee.is_empty()).then(|| {
-        let j: Vec<String> = d.jours_au_lycee.iter().map(|j| date_longue(*j)).collect();
+        let j: Vec<String> = d
+            .jours_au_lycee
+            .iter()
+            .map(|j| date_en_phrase(*j))
+            .collect();
         format!("Jours au lycée : {}", j.join(", "))
     });
     let peut_piece = d.peut_accident;
@@ -113,14 +117,14 @@ fn Panneau(id: Uuid, d: IncidentsStageDto, ecriture: Ecriture) -> impl IntoView 
                     "déclaration d'accident scolaire de l'établissement"
                 };
                 let suite = match a.piece_recue_le {
-                    Some(r) => format!("{attendu} : reçue le {}", date_longue(r)),
-                    None => format!("{attendu} : attendue avant le {}", date_longue(a.echeance)),
+                    Some(r) => format!("{attendu} : reçue le {}", date_en_phrase(r)),
+                    None => format!("{attendu} : attendue avant le {}", date_en_phrase(a.echeance)),
                 };
                 let aid = a.id;
                 let manque = a.piece_recue_le.is_none() && peut_piece;
                 view! {
                     <li class="stg-carte">
-                        <strong>{format!("Accident du {}", date_longue(a.survenu_le))}</strong>
+                        <strong>{format!("Accident du {}", date_en_phrase(a.survenu_le))}</strong>
                         <p>{suite}</p>
                         {a.en_retard.then(|| view! { <Alerte niveau=Niveau::Erreur titre="Échéance dépassée."/> })}
                         {manque.then(|| view! { <Piece id=id accident=aid ecriture=ecriture/> })}

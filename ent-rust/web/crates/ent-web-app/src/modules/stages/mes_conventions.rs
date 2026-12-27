@@ -11,7 +11,7 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::telechargement::enregistrer_telechargement;
-use crate::noyau::temps::date_longue;
+use crate::noyau::temps::date_en_phrase;
 use ent_types::stages::SignalerStageBody;
 use ent_web_ui::{Selection, ZoneTexte};
 
@@ -71,7 +71,7 @@ fn Ligne(c: MaConventionDto, ecriture: Ecriture) -> impl IntoView {
         <li class="stg-carte">
             <strong>{c.eleve.clone()}</strong>{format!(" · {}", c.organisme)}" "
             <Badge libelle=etat.to_string() ton=ton/>
-            <p class="texte-attenue">{format!("Du {} au {}", date_longue(c.du), date_longue(c.au))}</p>
+            <p class="texte-attenue">{format!("Du {} au {}", date_en_phrase(c.du), date_en_phrase(c.au))}</p>
             <div class="stg-actions">
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(telecharger)>"Télécharger"</Bouton>
                 {c.a_signer.then(|| view! {

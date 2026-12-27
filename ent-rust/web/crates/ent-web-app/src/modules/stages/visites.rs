@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::noyau::ecriture::Ecriture;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
-use crate::noyau::temps::date_longue;
+use crate::noyau::temps::date_en_phrase;
 
 fn libelle_type(t: &str) -> &'static str {
     match t {
@@ -75,7 +75,7 @@ pub fn PageVisites() -> impl IntoView {
                     {l.into_iter().map(|v| {
                         let lien = format!("/web/stages/suivis/{}", v.stage_id);
                         let quand = match v.prevue_le {
-                            Some(d) => format!("{} {} le {}", libelle_type(&v.type_visite), libelle_modalite(&v.modalite), date_longue(d)),
+                            Some(d) => format!("{} {} le {}", libelle_type(&v.type_visite), libelle_modalite(&v.modalite), date_en_phrase(d)),
                             None => format!("{} : à prévoir", libelle_type(&v.type_visite)),
                         };
                         let lieu = [v.code_postal.clone(), v.commune.clone()].into_iter().flatten().collect::<Vec<_>>().join(" ");
@@ -114,8 +114,8 @@ pub fn SectionVisites(id: Uuid, ecriture: Ecriture) -> impl IntoView {
 
 fn ligne_visite(v: &VisiteStageDto) -> impl IntoView + use<> {
     let quand = match v.faite_le {
-        Some(d) => format!("faite le {}", date_longue(d)),
-        None => format!("prévue le {}", date_longue(v.prevue_le)),
+        Some(d) => format!("faite le {}", date_en_phrase(d)),
+        None => format!("prévue le {}", date_en_phrase(v.prevue_le)),
     };
     let (etat, ton) = match (v.statut.as_str(), v.en_retard) {
         ("faite", _) => ("Faite", TonEtat::Neutre),
@@ -170,7 +170,7 @@ fn Contenu(id: Uuid, v: VisitesStageDto, ecriture: Ecriture) -> impl IntoView {
                 {v.historique.iter().map(|h| view! {
                     <li class="stg-carte">
                         <strong>{h.organisme.clone()}</strong>
-                        {h.du.map(|d| format!(" · à partir du {}", date_longue(d)))}
+                        {h.du.map(|d| format!(" · à partir du {}", date_en_phrase(d)))}
                         {h.visites.is_empty().then(|| view! { <p class="texte-attenue">"Aucune visite."</p> })}
                         {h.visites.iter().map(|x| view! { <div>{ligne_visite(x)}</div> }).collect_view()}
                     </li>

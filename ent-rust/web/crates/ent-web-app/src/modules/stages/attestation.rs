@@ -17,7 +17,7 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::telechargement::enregistrer_telechargement;
-use crate::noyau::temps::date_longue;
+use crate::noyau::temps::date_en_phrase;
 
 const FICHIER: &str = "attestation-de-stage.pdf";
 
@@ -366,7 +366,7 @@ fn Mienne(
         <li class="stg-carte">
             <strong>{m.eleve.clone()}</strong>{format!(" · {}", m.organisme)}
             {m.du.zip(m.au).map(|(d, a)| view! {
-                <p class="texte-attenue">{format!("Du {} au {}", date_longue(d), date_longue(a))}</p>
+                <p class="texte-attenue">{format!("Du {} au {}", date_en_phrase(d), date_en_phrase(a))}</p>
             })}
             {m.attestation.clone().map(|a| view! {
                 <p>{etat_badge(&a.etat)}" "{resume(&a)}</p>
@@ -549,8 +549,8 @@ fn Tableau(t: SemainesClasseDto, classe: String, ecriture: Ecriture) -> impl Int
                     });
                 };
                 let certification = match e.certifie_le {
-                    Some(d) if e.certification_perimee => format!("Certifié le {}, à refaire.", date_longue(d)),
-                    Some(d) => format!("Certifié le {}.", date_longue(d)),
+                    Some(d) if e.certification_perimee => format!("Certifié le {}, à refaire.", date_en_phrase(d)),
+                    Some(d) => format!("Certifié le {}.", date_en_phrase(d)),
                     None => "Non certifié.".to_string(),
                 };
                 view! {

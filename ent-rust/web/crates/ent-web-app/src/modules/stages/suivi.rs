@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
-use crate::noyau::temps::date_longue;
+use crate::noyau::temps::date_en_phrase;
 
 pub fn libelle_signalement(t: &str) -> &'static str {
     match t {
@@ -41,7 +41,7 @@ pub fn libelle_evaluation(e: Option<&str>) -> &'static str {
 
 fn periode(du: Option<NaiveDate>, au: Option<NaiveDate>) -> String {
     match (du, au) {
-        (Some(d), Some(a)) => format!("Du {} au {}", date_longue(d), date_longue(a)),
+        (Some(d), Some(a)) => format!("Du {} au {}", date_en_phrase(d), date_en_phrase(a)),
         _ => "Dates à préciser".to_string(),
     }
 }
@@ -62,8 +62,8 @@ fn LigneSignalement(s: SignalementStageDto, children: Children) -> impl IntoView
         _ => TonEtat::Mal,
     };
     let quand = match s.heure {
-        Some(h) => format!("{} à {}", date_longue(s.jour), h.format("%H:%M")),
-        None => date_longue(s.jour),
+        Some(h) => format!("{} à {}", date_en_phrase(s.jour), h.format("%H:%M")),
+        None => date_en_phrase(s.jour),
     };
     view! {
         <li class="stg-carte">
@@ -215,7 +215,7 @@ fn Fiche(id: Uuid, s: SuiviStageDto, ecriture: Ecriture) -> impl IntoView {
         _ => "Aucun tuteur sur le dossier".to_string(),
     };
     let envoi = match s.lien_envoye_le {
-        Some(d) => format!("Lien envoyé le {}.", date_longue(d)),
+        Some(d) => format!("Lien envoyé le {}.", date_en_phrase(d)),
         None => "Le tuteur n'a pas de lien en cours de validité.".to_string(),
     };
     let peut_suivre = s.peut_suivre;

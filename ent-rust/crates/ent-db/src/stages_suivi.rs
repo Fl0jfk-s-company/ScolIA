@@ -508,7 +508,7 @@ impl PgEnt {
                 &adresse,
                 &format!("Suivi du stage de {eleve}"),
                 format!(
-                    "Bonjour,\n\nVous êtes le tuteur de {eleve} pendant son stage. Ce lien personnel vous permet de signaler une absence ou un retard, de nous alerter, et de donner votre avis en fin de stage :\n{base}/web/suivi-stage/{jeton}\n\nNe le transférez pas.\n\n{ecole}\n"
+                    "Bonjour,\n\nVous êtes le tuteur de {eleve} pendant son stage. Ce lien personnel vous permet de signaler une absence ou un retard, de nous alerter, et de donner votre avis en fin de stage :\n{base}/web/suivi-stage/{jeton}?e={etab}\n\nNe le transférez pas.\n\n{ecole}\n"
                 ),
                 Vec::new(),
             )
@@ -1014,6 +1014,14 @@ impl PgEnt {
         fin(tx).await?;
         self.envoyer_lien_tuteur(etab, stage, Some(a.user_id), base_url)
             .await
+            .map_err(|e| match e {
+                // La demande est déjà enregistrée : le dire, pour ne pas la croire perdue.
+                EntDbError::EnvoiImpossible => refus(
+                    RefusMetier::Conflit,
+                    "évaluation demandée, mais le courriel au tuteur n'est pas parti : renvoyez-lui le lien",
+                ),
+                e => e,
+            })
     }
 
     /// La validation du référent écrit les positionnements (source `pfmp`). Sans avis du tuteur (parti, injoignable),
