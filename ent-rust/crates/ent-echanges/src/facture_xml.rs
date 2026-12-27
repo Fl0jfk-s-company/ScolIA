@@ -62,8 +62,9 @@ fn chemin<'a, 'i>(n: Node<'a, 'i>, noms: &[&str]) -> Option<Node<'a, 'i>> {
 }
 
 fn texte(n: Option<Node<'_, '_>>) -> Option<String> {
-    let t = n?.text()?.trim();
-    (!t.is_empty() && t.chars().count() <= 200).then(|| t.to_string())
+    // Espaces et retours à la ligne internes ramenés à une espace : une valeur tient sur une ligne.
+    let t = n?.text()?.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!t.is_empty() && t.chars().count() <= 200 && !t.chars().any(char::is_control)).then_some(t)
 }
 
 /// `1234.56` → 123456 ; refuse signe, notation scientifique, plus de deux décimales significatives, montants > 10^11 centimes.
@@ -123,6 +124,26 @@ pub fn lire(octets: &[u8]) -> Result<FactureStructuree, &'static str> {
     }
 }
 
+/// Refus d'après le code de type du document (liste UNTDID 1001 de la norme EN 16931) : un avoir n'est jamais lu comme une facture.
+fn refuser_type(code: Option<String>) -> Result<(), &'static str> {
+    match code.as_deref() {
+        Some("81" | "83" | "261" | "262" | "296" | "308" | "381" | "396" | "420" | "458" | "502" | "503" | "532") => {
+            Err("avoir électronique : à saisir dans les avoirs fournisseur")
+        }
+        Some("384") => Err("facture rectificative électronique : à saisir"),
+        _ => Ok(()),
+    }
+}
+
+/// Premier montant en euro parmi des nœuds répétés (la TVA peut être donnée aussi dans une autre devise).
+fn montant_euro<'a, 'i: 'a>(noeuds: impl Iterator<Item = Node<'a, 'i>>) -> Option<i64> {
+    noeuds.filter(|n| n.attribute("currencyID").is_none_or(|d| d.eq_ignore_ascii_case("EUR"))).find_map(|n| montant(Some(n)))
+}
+
+fn enfants<'a, 'i: 'a>(n: Option<Node<'a, 'i>>, nom: &'static str) -> impl Iterator<Item = Node<'a, 'i>> {
+    n.into_iter().flat_map(|n| n.children()).filter(move |c| c.is_element() && local(c) == nom)
+}
+
 fn devise_euro(n: Option<Node<'_, '_>>) -> bool {
     n.and_then(|n| n.text()).is_none_or(|d| d.trim().eq_ignore_ascii_case("EUR"))
 }
@@ -131,11 +152,7 @@ fn lire_ubl(r: Node<'_, '_>) -> Result<FactureStructuree, &'static str> {
     if !devise_euro(enfant(r, "DocumentCurrencyCode")) {
         return Err("facture dans une autre devise que l'euro : à saisir");
     }
-    if let Some(code) = texte(enfant(r, "InvoiceTypeCode")) {
-        if code == "381" || code == "384" {
-            return Err("avoir électronique : à saisir dans les avoirs fournisseur");
-        }
-    }
+    refuser_type(texte(enfant(r, "InvoiceTypeCode")))?;
     let mut f = FactureStructuree { format: Some(Format::Ubl), ..Default::default() };
     f.reference = texte(enfant(r, "ID"));
     f.date_facture = texte(enfant(r, "IssueDate")).and_then(|d| date_iso(&d));
@@ -143,7 +160,7 @@ fn lire_ubl(r: Node<'_, '_>) -> Result<FactureStructuree, &'static str> {
     let total = enfant(r, "LegalMonetaryTotal");
     f.total_ht_centimes = montant(total.and_then(|t| enfant(t, "TaxExclusiveAmount")));
     f.total_ttc_centimes = montant(total.and_then(|t| enfant(t, "TaxInclusiveAmount")));
-    f.total_tva_centimes = montant(chemin(r, &["TaxTotal", "TaxAmount"]));
+    f.total_tva_centimes = montant_euro(enfants(Some(r), "TaxTotal").filter_map(|t| enfant(t, "TaxAmount")));
     f.numero_commande = texte(chemin(r, &["OrderReference", "ID"]));
     if let Some(vendeur) = chemin(r, &["AccountingSupplierParty", "Party"]) {
         for id in vendeur.children().filter(|c| c.is_element() && local(c) == "PartyIdentification") {
@@ -158,7 +175,7 @@ fn lire_ubl(r: Node<'_, '_>) -> Result<FactureStructuree, &'static str> {
         }
         f.tva_intracom_vendeur = texte(chemin(vendeur, &["PartyTaxScheme", "CompanyID"]));
     }
-    f.iban = texte(chemin(r, &["PaymentMeans", "PayeeFinancialAccount", "ID"])).map(|i| i.split_whitespace().collect());
+    f.iban = enfants(Some(r), "PaymentMeans").find_map(|p| texte(chemin(p, &["PayeeFinancialAccount", "ID"]))).map(|i| i.split_whitespace().collect());
     if f.date_echeance.is_none() {
         f.date_echeance = texte(chemin(r, &["PaymentMeans", "PaymentDueDate"])).and_then(|d| date_iso(&d));
     }
@@ -168,11 +185,7 @@ fn lire_ubl(r: Node<'_, '_>) -> Result<FactureStructuree, &'static str> {
 fn lire_cii(r: Node<'_, '_>) -> Result<FactureStructuree, &'static str> {
     let mut f = FactureStructuree { format: Some(Format::Cii), ..Default::default() };
     let doc = enfant(r, "ExchangedDocument");
-    if let Some(code) = texte(doc.and_then(|d| enfant(d, "TypeCode"))) {
-        if code == "381" || code == "384" {
-            return Err("avoir électronique : à saisir dans les avoirs fournisseur");
-        }
-    }
+    refuser_type(texte(doc.and_then(|d| enfant(d, "TypeCode"))))?;
     f.reference = texte(doc.and_then(|d| enfant(d, "ID")));
     f.date_facture = texte(doc.and_then(|d| chemin(d, &["IssueDateTime", "DateTimeString"]))).and_then(|d| date_iso(&d));
     let Some(trans) = enfant(r, "SupplyChainTradeTransaction") else {
@@ -197,10 +210,11 @@ fn lire_cii(r: Node<'_, '_>) -> Result<FactureStructuree, &'static str> {
         }
         let m = enfant(reg, "SpecifiedTradeSettlementHeaderMonetarySummation");
         f.total_ht_centimes = montant(m.and_then(|m| enfant(m, "TaxBasisTotalAmount")));
-        f.total_tva_centimes = montant(m.and_then(|m| enfant(m, "TaxTotalAmount")));
+        f.total_tva_centimes = montant_euro(enfants(m, "TaxTotalAmount"));
         f.total_ttc_centimes = montant(m.and_then(|m| enfant(m, "GrandTotalAmount")));
         f.date_echeance = texte(chemin(reg, &["SpecifiedTradePaymentTerms", "DueDateDateTime", "DateTimeString"])).and_then(|d| date_iso(&d));
-        f.iban = texte(chemin(reg, &["SpecifiedTradeSettlementPaymentMeans", "PayeePartyCreditorFinancialAccount", "IBANID"]))
+        f.iban = enfants(Some(reg), "SpecifiedTradeSettlementPaymentMeans")
+            .find_map(|p| texte(chemin(p, &["PayeePartyCreditorFinancialAccount", "IBANID"])))
             .map(|i| i.split_whitespace().collect());
     }
     Ok(f)
@@ -304,6 +318,23 @@ mod tests {
         assert!(lire(UBL.replace("<cbc:DocumentCurrencyCode>EUR", "<cbc:DocumentCurrencyCode>USD").as_bytes()).is_err());
         assert!(lire(CII.replace("<ram:TypeCode>380", "<ram:TypeCode>381").as_bytes()).is_err());
         assert!(lire(b"<CreditNote/>").is_err());
+        for code in ["261", "396", "503"] {
+            assert!(lire(UBL.replace(">380<", &format!(">{code}<")).as_bytes()).is_err(), "{code}");
+        }
+        assert!(lire(UBL.replace(">380<", ">384<").as_bytes()).is_err_and(|m| m.contains("rectificative")));
+    }
+
+    #[test]
+    fn valeurs_sur_une_ligne_et_montants_en_euro() {
+        let x = UBL.replace("F-2026-0042", "F-1\n iban=FR00");
+        assert_eq!(lire(x.as_bytes()).unwrap().reference.as_deref(), Some("F-1 iban=FR00"));
+        // TVA donnée d'abord en dollars, et un moyen de paiement sans compte avant celui qui porte l'IBAN.
+        let x = UBL
+            .replace("<cac:TaxTotal>", r#"<cac:TaxTotal><cbc:TaxAmount currencyID="USD">27.00</cbc:TaxAmount></cac:TaxTotal><cac:TaxTotal>"#)
+            .replace("<cac:PaymentMeans>", "<cac:PaymentMeans><cbc:PaymentMeansCode>10</cbc:PaymentMeansCode></cac:PaymentMeans><cac:PaymentMeans>");
+        assert_eq!(lire(x.as_bytes()).unwrap(), attendu(Format::Ubl));
+        let x = CII.replace("<ram:TaxTotalAmount", r#"<ram:TaxTotalAmount currencyID="USD">27.00</ram:TaxTotalAmount><ram:TaxTotalAmount"#);
+        assert_eq!(lire(x.as_bytes()).unwrap(), attendu(Format::Cii));
     }
 
     #[test]

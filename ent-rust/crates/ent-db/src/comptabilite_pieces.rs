@@ -210,6 +210,14 @@ impl PgEnt {
             if type_piece != "facture" {
                 return Err(refus("un XML de facture se dépose comme facture"));
             }
+            // Antivirus avant toute lecture, même règle que pour un PDF : menace en quarantaine, analyse indisponible refusée.
+            match self.politique_fichiers().analyser_texte(UsageFichier::Document, nom, &octets) {
+                Ok(()) => {}
+                Err(ErreurFichier::Infecte(menace)) => {
+                    return self.mettre_en_quarantaine(etab, actor, nom, &octets, canal, type_piece, "application/xml", &empreinte, &menace, maintenant).await;
+                }
+                Err(e) => return Err(EntDbError::Fichier(e)),
+            }
             let structuree = ent_echanges::facture_xml::lire(&octets).map_err(refus)?;
             let texte = lec::texte_structure(&lec::depuis_structuree(&structuree));
             return self.deposer_piece_xml(etab, actor, nom, octets, canal, fournisseur_id, &empreinte, &texte, maintenant).await;
@@ -768,7 +776,13 @@ impl PgEnt {
             return Err(introuvable());
         }
         let piece = piece_dto(&mut tx, etab, id).await?;
-        let pages = self.pages_de(&mut tx, etab, id).await?.into_iter().map(|(page, texte)| PageTexteDto { page, texte }).collect();
+        let structure = piece.mime == "application/xml";
+        let pages = self
+            .pages_de(&mut tx, etab, id)
+            .await?
+            .into_iter()
+            .map(|(page, texte)| PageTexteDto { page, texte: if structure { lec::texte_structure_masque(&texte) } else { texte } })
+            .collect();
         let passe: i16 = sqlx::query_scalar(
             "SELECT COALESCE(GREATEST((SELECT max(passe) FROM ent_cg_lecture_champ WHERE etablissement_id = $1 AND piece_id = $2), \
                                       (SELECT max(passe) FROM ent_cg_lecture_controle WHERE etablissement_id = $1 AND piece_id = $2)), 0)::SMALLINT",
