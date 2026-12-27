@@ -3,9 +3,9 @@
 Date : 2026-11-05 (mise à jour du 2026-11-04). Branche : `ENT` (D-001).
 Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS_CALL_PROTOTYPE.md`).
 
-## Socle 39 — stages : suivi, visites, incidents, attestation (2026-12-27, branche `claude/project-thread-oqwiiw`)
-- **Implémenté et testé en local** : lien personnel du tuteur (signalements, avis sur les compétences), suivi et validation par le référent (positionnements source `pfmp`), alerte par l'élève, visites de suivi et accueil, incidents, interruptions, rupture et accident, attestation de stage et décompte des semaines, dispositif `pfmp` proposé (migration 7323, inactif tant que la direction ne l'active pas ; revient sur l'exclusion de D-052, SOCLES §39). Parcours tuteur et direction joués au navigateur sur la démo.
-- **Pas encore** : allocation, emploi du temps, stages de 3e et de seconde, mobilité, pilotage ; tournées et ordres de mission ; hors-ligne mobile ; applis Android et iOS non compilées ; entrée de menu pour les semaines de stage ; contre-revue, CI, versement sur `ENT`.
+## Socle 39 — stages, lot L18 (2026-12-27, branche `claude/project-thread-oqwiiw`)
+- **Implémenté et testé en local** : suivi, mise à l'abri, visites, évaluation, attestation, contrôles réglementaires, allocation PFMP en suivi, 3e et seconde, mobilité, pilotage. Détail et limites : `docs/socles/39_STAGES_L18_LIVRAISON.md`.
+- **Pas encore** : lien avec l'emploi du temps (ST7), contre-revue du second morceau, CI, versement sur `ENT`.
 
 ## Sorties : petits manques (2026-12-24, branche `wt/reste`)
 - **Implémenté et testé en local** : écran « Réglages des sorties » (`/web/voyages/reglages`, direction et comptabilité ; boîte de la cuisine : direction) ; `Reply-To` des e-mails aux transporteurs et à la cuisine (adresse réglée, à défaut courriel de contact de l'établissement, à défaut adresse de l'expéditeur) ; signature d'un devis périmé seulement avec un accord exprès, noté dans l'intention signée ; « pas de panier » mémorisé, distinct de « pas encore calculé » (migration 6936).
