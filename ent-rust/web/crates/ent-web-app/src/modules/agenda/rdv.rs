@@ -11,11 +11,13 @@ use ent_types::agenda::{
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Squelette, Taille, TonEtat, Variante,
+    Badge, Bouton, ChampTexte, EnTetePage, EtatVide, LienBouton, Squelette, Taille, TonEtat,
+    Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
 
+use crate::modules::visio::modele::page_salle;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -232,6 +234,9 @@ fn CarteRdv(rdv: RdvVue, ecriture: Ecriture) -> impl IntoView {
     let choix = attend_mon_choix(&rdv).then(|| rdv.propositions.clone());
     let creneaux_hote = attend_mes_creneaux(&rdv);
     let a_venir = est_a_venir(&rdv);
+    // Le serveur n'ouvre la salle qu'à un rendez-vous confirmé, aux personnes qui y participent.
+    let visio =
+        rdv.modalite == "visio" && rdv.statut == "confirme" && a_venir && !rdv.informe_seulement;
     let hote = rdv.je_suis_hote;
     let passe_a_marquer = hote && a_venir;
     let clos = matches!(
@@ -247,6 +252,13 @@ fn CarteRdv(rdv: RdvVue, ecriture: Ecriture) -> impl IntoView {
             {rdv.obligatoire.then(|| view! { <Badge ton=TonEtat::Info libelle="Convocation"/> })}
             <p>{qui}{format!(" · {motif_aff} · {modalite}{lieu}")}</p>
             {(!horaire.is_empty()).then(|| view! { <p>{horaire}</p> })}
+            {visio.then(|| view! {
+                <p>
+                    <LienBouton href=page_salle(id) variante=Variante::Secondaire taille=Taille::Compacte>
+                        "Entrer dans la salle de visio"
+                    </LienBouton>
+                </p>
+            })}
             {motif_fait.map(|m| view! { <p>{format!("Motif : {m}")}</p> })}
             {rdv.informe_seulement.then(|| view! {
                 <p>"Vous êtes informé de ce rendez-vous ; l'autre responsable ou l'élève y participe."</p>

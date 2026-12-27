@@ -1,0 +1,6 @@
+/* Visio (socle 33) : aperçu, salle. Le contenu de .visio-scene est posé par l'îlot média. */
+.visio-video { display: block; width: 100%; max-width: 32rem; aspect-ratio: 16 / 9; background: var(--c-encre); border-radius: var(--rayon); object-fit: cover; margin-block: var(--esp-2); }
+.visio-scene { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: var(--esp-2); margin-block: var(--esp-2); }
+.visio-scene .visio-video { max-width: none; margin: 0; }
+.visio-niveau { display: block; width: 100%; max-width: 32rem; height: 1rem; }
+.visio-cache { display: none; }
