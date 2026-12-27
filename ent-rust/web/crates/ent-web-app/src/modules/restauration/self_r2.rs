@@ -435,7 +435,11 @@ fn CartesClasse() -> impl IntoView {
 }
 
 fn vue_lot(l: LotCartesDto) -> impl IntoView {
-    let LotCartesDto { cartes, deja_cartes, restants } = l;
+    let LotCartesDto {
+        cartes,
+        deja_cartes,
+        restants,
+    } = l;
     let vide = cartes.is_empty();
     view! {
         {(deja_cartes > 0).then(|| view! {

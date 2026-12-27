@@ -22,7 +22,9 @@ class NotificationsTest {
         for (m in listOf(me("parent"), me("eleve", "el1"), me("prof"))) {
             val e = Capacites.espacePour(m, emptyList())
             assertTrue(e.contient(MODULE_NOTIFICATIONS), m.role)
-            assertEquals(listOf(MODULE_NOTIFICATIONS, Module.PROFIL), e.modules.takeLast(2))
+            // Le personnel a aussi « Mon repas au self » juste avant « Mon compte ».
+            if (m.role == "prof") assertEquals(listOf(MODULE_NOTIFICATIONS, SelfRestauration.MODULE_MON_REPAS, Module.PROFIL), e.modules.takeLast(3))
+            else assertEquals(listOf(MODULE_NOTIFICATIONS, Module.PROFIL), e.modules.takeLast(2))
         }
         assertFalse(Capacites.espacePour(Me("u", "x", "e", "prof", null, 1, "enrolement", "mot_de_passe", "mobile", false), emptyList()).contient(MODULE_NOTIFICATIONS))
     }

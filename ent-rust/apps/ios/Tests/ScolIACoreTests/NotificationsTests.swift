@@ -17,7 +17,12 @@ final class NotificationsTests: XCTestCase {
         for m in [me("parent"), me("eleve", eleve: "el1"), me("prof")] {
             let e = Capacites.espace(me: m, droits: [])
             XCTAssertTrue(e.contient(.notifications), m.role)
-            XCTAssertEqual(Array(e.modules.suffix(2)), [.notifications, .profil])
+            // Le personnel a aussi « Mon repas au self » juste avant « Mon compte ».
+            if m.role == "prof" {
+                XCTAssertEqual(Array(e.modules.suffix(3)), [.notifications, .monRepas, .profil])
+            } else {
+                XCTAssertEqual(Array(e.modules.suffix(2)), [.notifications, .profil])
+            }
         }
         XCTAssertFalse(Capacites.espace(me: me("prof", portee: "enrolement"), droits: []).contient(.notifications))
     }

@@ -255,7 +255,8 @@ struct MonQrRepas: View {
     @State private var ouvert = false
 
     var body: some View {
-        Group {
+        // Une vue toujours présente : sans elle, `.task` ne part jamais tant que la liste est vide.
+        VStack(alignment: .leading) {
             if let qr = SelfRestauration.qrDuJour(liste, Cantine.aujourdhui()) {
                 Button(ouvert ? "Masquer mon QR du self" : "Mon QR du self") { ouvert.toggle() }
                 if ouvert, let image = imageQr(qr.charge) {
