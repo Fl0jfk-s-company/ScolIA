@@ -2094,6 +2094,8 @@ mod tests_internat_i4_suites3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat_sorties_avis;
 #[cfg(all(test, feature = "labo"))]
+mod tests_internat_i12_purges;
+#[cfg(all(test, feature = "labo"))]
 mod tests_horloge_fuseau;
 #[cfg(all(test, feature = "labo"))]
 mod tests_semis_relatif;
