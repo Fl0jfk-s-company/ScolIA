@@ -5,9 +5,9 @@ mod modele;
 
 use ent_types::materiel_pertes::{
     BaremeSaisieDto, CalculPerteDto, ContestationPerteDto, DecisionPerteDto, DeclarationPerteDto,
-    DossierPerteDto, PertesTableauDto, RevuePerteDto, TransmissionPerteDto,
+    DossierPerteDto, PertesTableauDto, ReglagePertesDto, RevuePerteDto, TransmissionPerteDto,
 };
-use ent_web_ui::{Bouton, ChampTexte, EnTetePage, Selection, Squelette, Variante, ZoneTexte};
+use ent_web_ui::{Bouton, Case, ChampTexte, EnTetePage, Selection, Squelette, Variante, ZoneTexte};
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
@@ -118,6 +118,7 @@ fn Contenu(t: PertesTableauDto, ecriture: Ecriture) -> impl IntoView {
         })}
         {move || export.get().map(|csv| view! { <pre aria-label="Tableau à copier">{csv}</pre> })}
         {gerer.then(|| view! { <Baremes l=t.baremes ecriture=ecriture/> })}
+        {gerer.then(|| view! { <Reglages r=t.reglage ecriture=ecriture/> })}
     }
 }
 
@@ -238,6 +239,34 @@ fn Dossier(d: DossierPerteDto, gerer: bool, ecriture: Ecriture) -> impl IntoView
                 }
             })}
         </li>
+    }
+}
+
+#[component]
+fn Reglages(r: ReglagePertesDto, ecriture: Ecriture) -> impl IntoView {
+    let jours = RwSignal::new(r.contestation_jours.to_string());
+    let autre = RwSignal::new(r.autre_personne_decide);
+    let erreur = RwSignal::new(None::<String>);
+    view! {
+        <section aria-labelledby="pertes-reglages">
+            <h2 id="pertes-reglages" class="vs-section-titre">"Réglages"</h2>
+            <ChampTexte id="per-reg-jours" libelle="Délai de contestation (jours)" valeur=jours genre="number"/>
+            <Case id="per-reg-autre" libelle="Une autre personne que celle qui a facturé doit juger la contestation" coche=autre/>
+            <p class="texte-attenue">"Décochée, la même personne peut juger : le journal du matériel le note."</p>
+            {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
+            <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let Ok(contestation_jours) = jours.get_untracked().trim().parse() else {
+                    erreur.set(Some("Indiquez le délai en jours.".into()));
+                    return;
+                };
+                erreur.set(None);
+                let s = ReglagePertesDto { contestation_jours, autre_personne_decide: autre.get_untracked() };
+                ecriture.lancer(async move {
+                    session::client().pertes_reglage(&s).await?;
+                    Ok("Réglages enregistrés.".to_string())
+                })
+            })>"Enregistrer les réglages"</Bouton>
+        </section>
     }
 }
 

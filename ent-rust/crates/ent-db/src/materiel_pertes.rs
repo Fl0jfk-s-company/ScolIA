@@ -3,6 +3,8 @@
 //!
 //! - **Droits** : gérer (`agenda.lieux.gerer`) pour barèmes, décisions, transmission et revue. Déclarer et contester :
 //!   la personne concernée (personnel emprunteur, responsable de l'élève, élève pour lui-même ; contester : majeur).
+//! - Contestation : par défaut, la personne qui a facturé ne la juge pas (réglage) ; la réponse est notifiée aux
+//!   responsables ayant l'autorité parentale et à l'élève majeur, sans détail.
 //! - R-RM14 : sans constat de remise, aucune dégradation facturée. R-RM16 : le système propose, le gestionnaire décide,
 //!   jamais au-delà du barème. Un personnel n'est pas facturé ici.
 
@@ -12,6 +14,7 @@ use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
 use crate::materiel_m1::CATEGORIES;
+use crate::notif_modules::{notifier_comptes, Avis};
 use crate::ref_commun::{conflit, db, introuvable, invalide, Acteur};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::voyages_repo::{interdit, texte, texte_opt, tx};
@@ -185,6 +188,7 @@ struct Verrou {
     montant_centimes: Option<i64>,
     conteste: bool,
     issue: Option<String>,
+    decide_par: Option<Uuid>,
     dans_le_delai: bool,
     version: i32,
 }
@@ -194,7 +198,7 @@ async fn verrouiller(c: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Verro
         "SELECT d.pret_id, d.bien_id, d.eleve_id, d.user_id, b.categorie, d.nature, d.gravite,
                 ent_aujourdhui_etab($1, d.declare_le) AS declare_le, b.acquis_le, (pr.etat_depart IS NOT NULL) AS constat_remise,
                 d.decision, d.montant_centimes, (d.conteste_le IS NOT NULL) AS conteste,
-                d.issue,
+                d.issue, d.decide_par,
                 COALESCE(ent_aujourdhui_etab($1) <= ent_aujourdhui_etab($1, d.decide_le) + COALESCE((SELECT contestation_jours::int
                    FROM ent_materiel_pertes_reglage g WHERE g.etablissement_id = $1), 30), false) AS dans_le_delai,
                 d.version
@@ -209,6 +213,35 @@ async fn verrouiller(c: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Verro
     .await
     .map_err(db)?
     .ok_or_else(introuvable)
+}
+
+/// Prévient la famille qu'une contestation est tranchée : les responsables ayant l'autorité parentale (ni suspendus, ni
+/// visés par une interdiction, ni « ne pas solliciter ») et l'élève majeur. Le texte ne dit ni le bien, ni la somme, ni
+/// l'issue (écran verrouillé, boîte partagée).
+async fn aviser_reponse(c: &mut PgConnection, etab: Uuid, dossier: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
+    let comptes: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT l.user_id FROM ent_eleve_lien_famille_sollicitable l
+          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.autorite_parentale AND l.user_id IS NOT NULL
+         UNION SELECT ec.user_id FROM ent_eleve_compte ec
+          WHERE ec.etablissement_id = $1 AND ec.eleve_id = $2 AND ec.user_id IS NOT NULL
+            AND ent_internat_eleve_majeur($1, $2, ent_aujourdhui_etab($1))",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .fetch_all(&mut *c)
+    .await
+    .map_err(db)?;
+    let avis = Avis {
+        etablissement_id: etab,
+        kind: "materiel.contestation",
+        titre: "Réponse à une contestation",
+        corps: "Une réponse a été apportée à une contestation concernant le matériel prêté. Consultez-la dans ScolIA.",
+        eleve_id: Some(eleve),
+        objet_id: dossier,
+        cle: format!("materiel:contestation:{dossier}"),
+    };
+    notifier_comptes(c, &avis, &comptes).await?;
+    Ok(())
 }
 
 /// Proposition au barème en vigueur à la date de la déclaration ; refus sans décision enregistrée.
@@ -308,8 +341,8 @@ impl PgEnt {
         } else {
             Vec::new()
         };
-        let jours: Option<i16> = sqlx::query_scalar(
-            "SELECT contestation_jours FROM ent_materiel_pertes_reglage WHERE etablissement_id = $1",
+        let reglage: Option<(i16, bool)> = sqlx::query_as(
+            "SELECT contestation_jours, autre_personne_decide FROM ent_materiel_pertes_reglage WHERE etablissement_id = $1",
         )
         .bind(a.etablissement_id)
         .fetch_optional(&mut *t)
@@ -343,9 +376,13 @@ impl PgEnt {
         };
         Ok(PertesTableauDto {
             gerer,
-            reglage: jours.map_or_else(ReglagePertesDto::default, |contestation_jours| {
-                ReglagePertesDto { contestation_jours }
-            }),
+            reglage: reglage.map_or_else(
+                ReglagePertesDto::default,
+                |(contestation_jours, autre_personne_decide)| ReglagePertesDto {
+                    contestation_jours,
+                    autre_personne_decide,
+                },
+            ),
             baremes: baremes
                 .into_iter()
                 .map(|b| BaremeSaisieDto {
@@ -424,12 +461,15 @@ impl PgEnt {
         }
         let mut t = tx(self, a).await?;
         sqlx::query(
-            "INSERT INTO ent_materiel_pertes_reglage (etablissement_id, contestation_jours, modifie_par) VALUES ($1,$2,$3)
-             ON CONFLICT (etablissement_id) DO UPDATE SET contestation_jours = $2, modifie_par = $3, modifie_le = now()",
+            "INSERT INTO ent_materiel_pertes_reglage (etablissement_id, contestation_jours, modifie_par, autre_personne_decide)
+             VALUES ($1,$2,$3,$4)
+             ON CONFLICT (etablissement_id) DO UPDATE SET contestation_jours = $2, modifie_par = $3,
+                autre_personne_decide = $4, modifie_le = now()",
         )
         .bind(a.etablissement_id)
         .bind(s.contestation_jours)
         .bind(a.user_id)
+        .bind(s.autre_personne_decide)
         .execute(&mut *t)
         .await
         .map_err(db)?;
@@ -725,6 +765,19 @@ impl PgEnt {
             return Err(conflit());
         }
         interdit_sur_les_siens(&mut t, a, d.eleve_id).await?;
+        let meme_personne = d.decide_par == Some(a.user_id);
+        if meme_personne {
+            let autre: Option<bool> = sqlx::query_scalar(
+                "SELECT autre_personne_decide FROM ent_materiel_pertes_reglage WHERE etablissement_id = $1",
+            )
+            .bind(a.etablissement_id)
+            .fetch_optional(&mut *t)
+            .await
+            .map_err(db)?;
+            if autre.unwrap_or(true) {
+                return Err(refus("Vous avez décidé cette facturation : une autre personne doit juger la contestation."));
+            }
+        }
         let montant = if s.issue == "reduite" {
             match s.montant_centimes {
                 Some(m) if m >= 1 && d.montant_centimes.is_some_and(|x| m < x) => Some(m),
@@ -743,6 +796,20 @@ impl PgEnt {
             .execute(&mut *t)
             .await
             .map_err(db)?;
+        if meme_personne {
+            sqlx::query("INSERT INTO ent_materiel_journal (id, etablissement_id, bien_id, action, detail, par_user_id) VALUES ($1,$2,$3,'contestation_meme_personne',$4,$5)")
+                .bind(Uuid::new_v4())
+                .bind(a.etablissement_id)
+                .bind(d.bien_id)
+                .bind(format!("dossier {id} : {}", s.issue))
+                .bind(a.user_id)
+                .execute(&mut *t)
+                .await
+                .map_err(db)?;
+        }
+        if let Some(eleve) = d.eleve_id {
+            aviser_reponse(&mut t, a.etablissement_id, id, eleve).await?;
+        }
         t.commit().await.map_err(db)
     }
 

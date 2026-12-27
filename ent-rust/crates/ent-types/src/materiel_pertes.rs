@@ -7,12 +7,21 @@ use uuid::Uuid;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReglagePertesDto {
     pub contestation_jours: i16,
+    /// La personne qui a décidé la facturation ne peut pas juger la contestation (coché par défaut). Décoché, c'est
+    /// permis et noté au journal.
+    #[serde(default = "coche")]
+    pub autre_personne_decide: bool,
+}
+
+fn coche() -> bool {
+    true
 }
 
 impl Default for ReglagePertesDto {
     fn default() -> Self {
         Self {
             contestation_jours: 30,
+            autre_personne_decide: true,
         }
     }
 }
