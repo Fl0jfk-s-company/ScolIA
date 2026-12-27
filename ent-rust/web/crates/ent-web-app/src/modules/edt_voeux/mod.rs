@@ -322,6 +322,7 @@ fn MesVoeux(
     let mes_voeux = StoredValue::new(mes);
     view! {
         <p>{compteur}</p>
+        <p class="texte-attenue">"Seuls les professeurs qui ont un service cette année peuvent saisir des vœux."</p>
         {liste}
         {reprises}
         {ouverte.then(|| view! { <SaisieVoeu campagne=campagne plafond=plafond mes=mes_voeux salles=salles.clone() f=f ecr=ecr/> })}
