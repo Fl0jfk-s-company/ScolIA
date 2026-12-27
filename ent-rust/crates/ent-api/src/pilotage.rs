@@ -452,6 +452,7 @@ async fn exporter(State(st): State<AppState>, s: EntSession, Query(f): Query<Fil
         [
             (axum::http::header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
             (axum::http::header::CONTENT_DISPOSITION, "attachment; filename=\"pilotage.csv\"".to_string()),
+            (axum::http::header::CACHE_CONTROL, "private, no-store".to_string()),
         ],
         format!("\u{feff}{csv}"),
     ))
@@ -681,6 +682,7 @@ async fn document_rapport(State(st): State<AppState>, s: EntSession, Path(id): P
         [
             (axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8".to_string()),
             (axum::http::header::CONTENT_DISPOSITION, "attachment; filename=\"rapport.html\"".to_string()),
+            (axum::http::header::CACHE_CONTROL, "private, no-store".to_string()),
         ],
         html,
     ))
