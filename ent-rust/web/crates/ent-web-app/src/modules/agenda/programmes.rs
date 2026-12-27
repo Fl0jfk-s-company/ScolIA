@@ -4,8 +4,8 @@
 use chrono::{NaiveDate, NaiveTime};
 use ent_types::agenda_programmes::*;
 use ent_web_ui::{
-    Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Taille, TonEtat,
-    Variante, ZoneTexte,
+    Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Selection, Squelette, Taille,
+    TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -159,6 +159,24 @@ impl Champs {
         }
     }
 
+    /// Quitte la révision et remet tous les champs à zéro.
+    fn vider(&self) {
+        self.revision.set(None);
+        for champ in [
+            self.seance,
+            self.classe,
+            self.collegue,
+            self.exterieur,
+            self.idee,
+            self.jour,
+            self.debut,
+            self.fin,
+            self.lieu,
+        ] {
+            champ.set(String::new());
+        }
+    }
+
     fn saisie(&self) -> SaisiePositionnement {
         let heure =
             |s: RwSignal<String>| NaiveTime::parse_from_str(&s.get_untracked(), "%H:%M").ok();
@@ -185,7 +203,6 @@ fn DetailProgramme(id: Uuid) -> impl IntoView {
     let annuaire = LocalResource::new(|| async { session::client().collegues_annuaire().await });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| detail.refetch()));
     let champs = Champs::nouveau();
-    let commentaire = RwSignal::new(String::new());
     let niveau = RwSignal::new(String::new());
     let rang = RwSignal::new("1".to_string());
     let theme = RwSignal::new(String::new());
@@ -271,12 +288,40 @@ fn DetailProgramme(id: Uuid) -> impl IntoView {
                                                         let a_decider = gere && (p.statut == "propose" || p.statut == "modifications_demandees");
                                                         let modele = p.clone();
                                                         let seance_id = p.seance_id;
+                                                        // Motif et confirmations propres à cette ligne.
+                                                        let commentaire = RwSignal::new(String::new());
+                                                        let refus = RwSignal::new(false);
+                                                        let retrait = RwSignal::new(false);
+                                                        let qui = format!("{} ({classe}, {quand})", p.intervenant_nom);
+                                                        let motif_requis = move || {
+                                                            let vide = commentaire.get_untracked().trim().is_empty();
+                                                            ecriture.erreur.set(vide.then(|| "Écrivez d'abord le motif sous l'intervention.".to_string()));
+                                                            vide
+                                                        };
+                                                        let decider = move |code: &'static str| {
+                                                            let d = DecisionPositionnement {
+                                                                decision: code.to_string(),
+                                                                commentaire: Some(commentaire.get_untracked()),
+                                                            };
+                                                            ecriture.lancer(async move {
+                                                                session::client().programme_decider(pid, &d).await?;
+                                                                Ok("Décision enregistrée.".to_string())
+                                                            });
+                                                        };
                                                         view! {
                                                             <li>
                                                                 <span>{format!("{classe} : {}, {quand}{heures}{lieu} ", p.intervenant_nom)}</span>
                                                                 <Badge libelle=libelle_statut(&p.statut) ton=TonEtat::Info/>
                                                                 {p.idee.clone().map(|t| view! { <p style="white-space: pre-wrap">{t}</p> })}
                                                                 {p.commentaire.clone().map(|t| view! { <p class="texte-attenue">{t}</p> })}
+                                                                {(a_decider || p.je_peux_retirer).then(|| view! {
+                                                                    <ChampTexte
+                                                                        id=format!("prg-com-{pid}")
+                                                                        libelle="Commentaire ou motif"
+                                                                        valeur=commentaire
+                                                                        aide="Obligatoire pour refuser, demander des modifications ou retirer."
+                                                                    />
+                                                                })}
                                                                 {a_decider.then(|| {
                                                                     [("valide", "Valider"), ("modifications_demandees", "Demander des modifications"), ("refuse", "Refuser")]
                                                                         .into_iter()
@@ -286,15 +331,14 @@ fn DetailProgramme(id: Uuid) -> impl IntoView {
                                                                                 taille=Taille::Compacte
                                                                                 en_cours=ecriture.en_cours
                                                                                 on_click=Callback::new(move |_| {
-                                                                                    let d = DecisionPositionnement {
-                                                                                        decision: code.to_string(),
-                                                                                        commentaire: Some(commentaire.get_untracked()),
-                                                                                    };
-                                                                                    ecriture.lancer(async move {
-                                                                                        session::client().programme_decider(pid, &d).await?;
-                                                                                        commentaire.set(String::new());
-                                                                                        Ok("Décision enregistrée.".to_string())
-                                                                                    });
+                                                                                    if code != "valide" && motif_requis() {
+                                                                                        return;
+                                                                                    }
+                                                                                    if code == "refuse" {
+                                                                                        refus.set(true);
+                                                                                    } else {
+                                                                                        decider(code);
+                                                                                    }
                                                                                 })
                                                                             >
                                                                                 {l}
@@ -302,12 +346,25 @@ fn DetailProgramme(id: Uuid) -> impl IntoView {
                                                                         })
                                                                         .collect_view()
                                                                 })}
+                                                                {a_decider.then(|| view! {
+                                                                    <Confirmation
+                                                                        ouvert=refus
+                                                                        id=format!("prg-ref-{pid}")
+                                                                        titre="Refuser cette intervention ?"
+                                                                        message=format!("Le positionnement de {qui} sera refusé, avec votre motif.")
+                                                                        libelle_confirmer="Refuser"
+                                                                        libelle_annuler="Retour"
+                                                                        danger=true
+                                                                        on_confirmer=Callback::new(move |_| decider("refuse"))
+                                                                    />
+                                                                })}
                                                                 {p.je_peux_modifier.then(|| view! {
                                                                     <Bouton
                                                                         variante=Variante::Discret
                                                                         taille=Taille::Compacte
                                                                         on_click=Callback::new(move |_| {
                                                                             let heure = |h: Option<NaiveTime>| h.map(|h| h.format("%H:%M").to_string()).unwrap_or_default();
+                                                                            champs.vider();
                                                                             champs.revision.set(Some(pid));
                                                                             champs.seance.set(seance_id.to_string());
                                                                             champs.idee.set(modele.idee.clone().unwrap_or_default());
@@ -326,16 +383,29 @@ fn DetailProgramme(id: Uuid) -> impl IntoView {
                                                                         taille=Taille::Compacte
                                                                         en_cours=ecriture.en_cours
                                                                         on_click=Callback::new(move |_| {
-                                                                            let r = RetraitPositionnement { motif: commentaire.get_untracked() };
-                                                                            ecriture.lancer(async move {
-                                                                                session::client().programme_retirer(pid, &r).await?;
-                                                                                commentaire.set(String::new());
-                                                                                Ok("Positionnement retiré.".to_string())
-                                                                            });
+                                                                            if !motif_requis() {
+                                                                                retrait.set(true);
+                                                                            }
                                                                         })
                                                                     >
                                                                         "Retirer"
                                                                     </Bouton>
+                                                                    <Confirmation
+                                                                        ouvert=retrait
+                                                                        id=format!("prg-ret-{pid}")
+                                                                        titre="Retirer ce positionnement ?"
+                                                                        message=format!("Le positionnement de {qui} sera retiré, avec votre motif.")
+                                                                        libelle_confirmer="Retirer"
+                                                                        libelle_annuler="Retour"
+                                                                        danger=true
+                                                                        on_confirmer=Callback::new(move |_| {
+                                                                            let r = RetraitPositionnement { motif: commentaire.get_untracked() };
+                                                                            ecriture.lancer(async move {
+                                                                                session::client().programme_retirer(pid, &r).await?;
+                                                                                Ok("Positionnement retiré.".to_string())
+                                                                            });
+                                                                        })
+                                                                    />
                                                                 })}
                                                             </li>
                                                         }
@@ -347,12 +417,6 @@ fn DetailProgramme(id: Uuid) -> impl IntoView {
                                 })
                                 .collect_view()}
                         </ul>
-                        <ChampTexte
-                            id="prg-commentaire"
-                            libelle="Commentaire ou motif"
-                            valeur=commentaire
-                            aide="Obligatoire pour refuser, demander des modifications ou retirer."
-                        />
                         <form on:submit=move |ev| {
                             ev.prevent_default();
                             let saisie = champs.saisie();
@@ -367,7 +431,7 @@ fn DetailProgramme(id: Uuid) -> impl IntoView {
                                         return Err(ent_web_api::ApiError::Invalide("choisissez la séance".to_string()));
                                     }
                                 }
-                                champs.revision.set(None);
+                                champs.vider();
                                 Ok("Enregistré.".to_string())
                             });
                         }>
@@ -392,9 +456,15 @@ fn DetailProgramme(id: Uuid) -> impl IntoView {
                             <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>
                                 "Enregistrer"
                             </Bouton>
+                            {move || champs.revision.get().is_some().then(|| view! {
+                                <Bouton variante=Variante::Discret on_click=Callback::new(move |_| champs.vider())>
+                                    "Annuler la modification"
+                                </Bouton>
+                            })}
                         </form>
                         {parametre.then(|| {
                             let avec = responsables.clone();
+                            let confirmation = RwSignal::new(false);
                             view! {
                                 <form on:submit=move |ev| {
                                     ev.prevent_default();
@@ -450,16 +520,26 @@ fn DetailProgramme(id: Uuid) -> impl IntoView {
                                 <Bouton
                                     variante=Variante::Discret
                                     en_cours=ecriture.en_cours
-                                    on_click=Callback::new(move |_| {
+                                    on_click=Callback::new(move |_| confirmation.set(true))
+                                >
+                                    "Retirer tous les responsables"
+                                </Bouton>
+                                <Confirmation
+                                    ouvert=confirmation
+                                    id="prg-resp-retrait"
+                                    titre="Retirer tous les responsables ?"
+                                    message=format!("Le programme « {} » n'aura plus de responsable désigné.", d.intitule)
+                                    libelle_confirmer="Retirer"
+                                    libelle_annuler="Retour"
+                                    danger=true
+                                    on_confirmer=Callback::new(move |_| {
                                         ecriture.lancer(async move {
                                             let r = ResponsablesProgramme { user_ids: vec![] };
                                             session::client().programme_responsables(id, &r).await?;
                                             Ok("Responsables retirés.".to_string())
                                         });
                                     })
-                                >
-                                    "Retirer tous les responsables"
-                                </Bouton>
+                                />
                             }
                         })}
                     }

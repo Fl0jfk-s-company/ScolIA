@@ -124,14 +124,20 @@ async fn eleves_du_public(
     Ok(eleves)
 }
 
-/// Les élèves au nom desquels un parent ou un élève agit.
+/// Les élèves d'un parent ou d'un élève. `ecriture` : ceux au nom desquels il **agit** ; un lien `restreint`
+/// (interdiction en cours, rubrique rouverte) lit et n'inscrit ni ne désinscrit (D-342).
 async fn mes_eleves(
     conn: &mut PgConnection,
     etab: Uuid,
     user: Uuid,
     role: &str,
+    ecriture: bool,
 ) -> Result<BTreeSet<Uuid>, EntDbError> {
     let sql = match role {
+        "parent" if ecriture => {
+            "SELECT eleve_id FROM ent_eleve_lien_activites
+              WHERE etablissement_id = $1 AND user_id = $2 AND autorite_parentale AND NOT restreint"
+        }
         "parent" => {
             "SELECT eleve_id FROM ent_eleve_lien_activites
               WHERE etablissement_id = $1 AND user_id = $2 AND autorite_parentale"
@@ -171,6 +177,58 @@ async fn destinataires_ouverture(
         )
         .bind(etab)
         .bind(eleves)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        d.extend(comptes.into_iter().map(|(u,)| (u, None)));
+    }
+    Ok(d)
+}
+
+/// Qui prévenir pour des inscriptions `(inscrit par, élève, origine)`. Une famille ou un élève : celui qui a
+/// inscrit. Inscription prise par l'établissement : les responsables autorisés et/ou le compte de l'élève,
+/// selon le public de la session.
+async fn destinataires_inscrits(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    qui: &str,
+    inscrits: Vec<(Uuid, Uuid, String)>,
+) -> Result<Vec<(Uuid, Option<Uuid>)>, EntDbError> {
+    let mut d: Vec<(Uuid, Option<Uuid>)> = Vec::new();
+    let mut eleves: Vec<Uuid> = Vec::new();
+    for (par, eleve, origine) in inscrits {
+        match origine.as_str() {
+            "personnel" => eleves.push(eleve),
+            "famille" => d.push((par, Some(eleve))),
+            _ => d.push((par, None)),
+        }
+    }
+    if eleves.is_empty() {
+        return Ok(d);
+    }
+    if public_admet(qui, "parent") {
+        let responsables: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT DISTINCT l.user_id, l.eleve_id
+               FROM ent_eleve_lien_activites_sollicitable l
+               JOIN ent_membership m ON m.user_id = l.user_id AND m.etablissement_id = l.etablissement_id
+              WHERE l.etablissement_id = $1 AND l.eleve_id = ANY($2) AND l.user_id IS NOT NULL
+                AND l.autorite_parentale AND NOT l.restreint AND m.role = 'parent'
+              ORDER BY l.user_id, l.eleve_id",
+        )
+        .bind(etab)
+        .bind(&eleves)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        d.extend(responsables.into_iter().map(|(u, e)| (u, Some(e))));
+    }
+    if public_admet(qui, "eleve") {
+        let comptes: Vec<(Uuid,)> = sqlx::query_as(
+            "SELECT DISTINCT user_id FROM ent_eleve_compte
+              WHERE etablissement_id = $1 AND eleve_id = ANY($2)",
+        )
+        .bind(etab)
+        .bind(&eleves)
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
@@ -240,7 +298,7 @@ async fn promouvoir(
     conn: &mut PgConnection,
     etab: Uuid,
     creneau: Uuid,
-) -> Result<Vec<(Uuid, Option<Uuid>)>, EntDbError> {
+) -> Result<Vec<(Uuid, Uuid, String)>, EntDbError> {
     let (capacite, prises): (i64, i64) = sqlx::query_as(
         "SELECT c.capacite::bigint,
                 COALESCE((SELECT sum(1 + i.accompagnants) FROM ent_agenda_session_inscription i
@@ -280,7 +338,7 @@ async fn promouvoir(
         .await
         .map_err(db)?;
         prises += demande;
-        promus.push((par, (origine == "famille").then_some(eleve)));
+        promus.push((par, eleve, origine));
     }
     Ok(promus)
 }
@@ -340,8 +398,15 @@ impl PgEnt {
         }
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let lignes: Vec<(Uuid, String, String, String, String, Uuid, Option<NaiveDate>, i64)> = sqlx::query_as(
-            "SELECT s.id, s.titre, s.nature, s.statut, s.qui, s.organisateur_user_id,
+        // La coupe à 300 vient après les filtres : en SQL pour ce qui s'y exprime, puis dans la boucle.
+        let publics_admis: Vec<String> = PUBLICS_SESSION
+            .iter()
+            .filter(|(q, _)| public_admet(q, role))
+            .map(|(q, _)| q.to_string())
+            .collect();
+        let tout = matches!(role, "admin" | "direction");
+        let lignes: Vec<(Uuid, String, String, String, Option<NaiveDate>, i64)> = sqlx::query_as(
+            "SELECT s.id, s.titre, s.nature, s.statut,
                     (SELECT min(c.jour) FROM ent_agenda_session_creneau c
                       WHERE c.etablissement_id = $1 AND c.session_id = s.id
                         AND c.annule_le IS NULL AND c.jour >= $2),
@@ -354,24 +419,26 @@ impl PgEnt {
                         AND c.annule_le IS NULL AND c.jour >= $2), 0)::bigint
                FROM ent_agenda_session s
               WHERE s.etablissement_id = $1
-              ORDER BY s.created_at DESC LIMIT 300",
+                AND (NOT $3 OR $4 OR s.organisateur_user_id = $5)
+                AND ($3 OR (s.statut <> 'brouillon' AND s.qui = ANY($6)))
+              ORDER BY s.created_at DESC, s.id",
         )
         .bind(etab)
         .bind(jour)
+        .bind(peut_gerer)
+        .bind(tout)
+        .bind(user)
+        .bind(&publics_admis)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let miens = mes_eleves(&mut tx, etab, user, role).await?;
+        let miens = mes_eleves(&mut tx, etab, user, role, false).await?;
         let mut sessions = Vec::new();
-        for (id, titre, nature, statut, qui, organisateur, prochain_jour, places_restantes) in lignes {
-            if peut_gerer {
-                if organisateur != user && !matches!(role, "admin" | "direction") {
-                    continue;
-                }
-            } else {
-                if statut == "brouillon" || !public_admet(&qui, role) {
-                    continue;
-                }
+        for (id, titre, nature, statut, prochain_jour, places_restantes) in lignes {
+            if sessions.len() >= 300 {
+                break;
+            }
+            if !peut_gerer {
                 let public = eleves_du_public(&mut tx, etab, id, jour).await?;
                 if !miens.iter().any(|e| public.contains(e)) {
                     continue;
@@ -437,13 +504,13 @@ impl PgEnt {
         let cibles: Vec<Uuid> = if je_gere {
             public.iter().copied().collect()
         } else {
-            let miens = mes_eleves(&mut tx, etab, user, role).await?;
+            let miens = mes_eleves(&mut tx, etab, user, role, false).await?;
             miens.into_iter().filter(|e| public.contains(e)).collect()
         };
         if !je_gere && (s.statut == "brouillon" || !public_admet(&s.qui, role) || cibles.is_empty()) {
             return Err(introuvable());
         }
-        let noms: Vec<(Uuid, String)> = sqlx::query_as(
+        let mut noms: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT id, btrim(nom || ' ' || prenom) FROM ent_eleve
               WHERE etablissement_id = $1 AND id = ANY($2) ORDER BY nom, prenom LIMIT 3000",
         )
@@ -452,6 +519,11 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        // La famille ne choisit que parmi les élèves pour qui elle peut agir ; la lecture reste sur `cibles`.
+        if !je_gere {
+            let agit = mes_eleves(&mut tx, etab, user, role, true).await?;
+            noms.retain(|(e, _)| agit.contains(e));
+        }
         let tz = tz_sql("$1");
         let creneaux: Vec<(Uuid, NaiveDate, NaiveTime, NaiveTime, Option<String>, i32, bool, Option<String>, i64, i64, bool)> =
             sqlx::query_as(&format!(
@@ -755,24 +827,25 @@ impl PgEnt {
             return Err(conflit("la session est déjà annulée"));
         }
         if let Some(c) = creneau {
-            let (ok,): (bool,) = sqlx::query_as(
-                "SELECT EXISTS (SELECT 1 FROM ent_agenda_session_creneau
-                  WHERE etablissement_id = $1 AND id = $2 AND session_id = $3 AND annule_le IS NULL)",
+            // Créneau verrouillé (après la session) avant de lire les inscrits.
+            let verrou: Option<(Uuid,)> = sqlx::query_as(
+                "SELECT id FROM ent_agenda_session_creneau
+                  WHERE etablissement_id = $1 AND id = $2 AND session_id = $3 AND annule_le IS NULL FOR UPDATE",
             )
             .bind(etab)
             .bind(c)
             .bind(id)
-            .fetch_one(&mut *tx)
+            .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
-            if !ok {
+            if verrou.is_none() {
                 return Err(introuvable());
             }
         }
         let inscrits: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
             "SELECT inscrit_par_user_id, eleve_id, origine FROM ent_agenda_session_inscription
               WHERE etablissement_id = $1 AND session_id = $2 AND statut <> 'annule'
-                AND ($3::uuid IS NULL OR creneau_id = $3) AND origine <> 'personnel'",
+                AND ($3::uuid IS NULL OR creneau_id = $3)",
         )
         .bind(etab)
         .bind(id)
@@ -780,10 +853,7 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let dest: Vec<(Uuid, Option<Uuid>)> = inscrits
-            .into_iter()
-            .map(|(u, e, o)| (u, (o == "famille").then_some(e)))
-            .collect();
+        let dest = destinataires_inscrits(&mut tx, etab, &s.qui, inscrits).await?;
         let nombre = dest.iter().map(|d| d.0).collect::<BTreeSet<_>>().len();
         if !a.confirmer {
             return Ok(ResultatEnvoi { nb_destinataires: nombre, envoye: false });
@@ -853,9 +923,22 @@ impl PgEnt {
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let tz = tz_sql("$1");
-        // Le créneau est verrouillé : deux inscriptions simultanées ne dépassent jamais la capacité.
-        let ligne: Option<(Uuid, i32, bool, bool, NaiveDate, NaiveTime, NaiveTime)> = sqlx::query_as(&format!(
-            "SELECT session_id, capacite, annule_le IS NOT NULL,
+        // Session puis créneau, toujours dans cet ordre : l'annulation est exclue, deux inscriptions simultanées
+        // ne dépassent pas la capacité et n'inscrivent pas deux fois un élève sur deux créneaux.
+        let parent_session: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT session_id FROM ent_agenda_session_creneau WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(creneau)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let Some((session,)) = parent_session else {
+            return Err(introuvable());
+        };
+        let s = charger_session(&mut tx, etab, session, true).await?;
+        let ligne: Option<(i32, bool, bool, NaiveDate, NaiveTime, NaiveTime)> = sqlx::query_as(&format!(
+            "SELECT capacite, annule_le IS NOT NULL,
                     ((jour + heure_debut) AT TIME ZONE {tz}) <= now(), jour, heure_debut, heure_fin
                FROM ent_agenda_session_creneau WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"
         ))
@@ -864,10 +947,9 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let Some((session, capacite, annule, passe, j, debut, fin)) = ligne else {
+        let Some((capacite, annule, passe, j, debut, fin)) = ligne else {
             return Err(introuvable());
         };
-        let s = charger_session(&mut tx, etab, session, false).await?;
         let origine = if gerant {
             if s.organisateur_user_id != user && !matches!(role, "admin" | "direction") {
                 return Err(introuvable());
@@ -877,7 +959,7 @@ impl PgEnt {
             if s.statut == "brouillon" || !public_admet(&s.qui, role) {
                 return Err(introuvable());
             }
-            if !mes_eleves(&mut tx, etab, user, role).await?.contains(&n.eleve_id) {
+            if !mes_eleves(&mut tx, etab, user, role, true).await?.contains(&n.eleve_id) {
                 return Err(introuvable());
             }
             if role == "parent" {
@@ -905,7 +987,8 @@ impl PgEnt {
         if !(0..=s.accompagnants_max).contains(&n.accompagnants) {
             return Err(invalide("trop d'accompagnants pour cette session"));
         }
-        // L'établissement n'inscrit pas deux fois un élève ; chaque responsable reste indépendant (R-AG12).
+        // L'établissement et l'élève voient toutes les inscriptions vivantes de l'élève ; seuls deux responsables
+        // distincts restent indépendants (R-AG12).
         let (deja,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_agenda_session_inscription
               WHERE etablissement_id = $1 AND session_id = $2 AND eleve_id = $3 AND statut <> 'annule'
@@ -914,7 +997,7 @@ impl PgEnt {
         .bind(etab)
         .bind(session)
         .bind(n.eleve_id)
-        .bind(gerant)
+        .bind(gerant || origine == "eleve")
         .bind(user)
         .fetch_one(&mut *tx)
         .await
@@ -996,28 +1079,20 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let ligne: Option<(Uuid, Uuid, Uuid, Uuid, String, String)> = sqlx::query_as(
-            "SELECT session_id, creneau_id, eleve_id, inscrit_par_user_id, origine, statut
-               FROM ent_agenda_session_inscription WHERE etablissement_id = $1 AND id = $2",
+        let ligne: Option<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT session_id, creneau_id FROM ent_agenda_session_inscription
+              WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(etab)
         .bind(inscription)
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let Some((session, creneau, eleve, par, origine, statut)) = ligne else {
+        let Some((session, creneau)) = ligne else {
             return Err(introuvable());
         };
-        let s = charger_session(&mut tx, etab, session, false).await?;
-        if gerant {
-            if s.organisateur_user_id != user && !matches!(role, "admin" | "direction") {
-                return Err(introuvable());
-            }
-        } else if !mes_eleves(&mut tx, etab, user, role).await?.contains(&eleve)
-            || (par != user && origine == "famille")
-        {
-            return Err(introuvable());
-        }
+        // Même ordre de verrous qu'à l'inscription : session puis créneau.
+        let s = charger_session(&mut tx, etab, session, true).await?;
         let tz = tz_sql("$1");
         let (j, debut, fin, passe): (NaiveDate, NaiveTime, NaiveTime, bool) = sqlx::query_as(&format!(
             "SELECT jour, heure_debut, heure_fin, ((jour + heure_debut) AT TIME ZONE {tz}) <= now()
@@ -1028,6 +1103,25 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
+        // Relu sous verrou : le statut a pu changer pendant l'attente.
+        let (eleve, par, origine, statut): (Uuid, Uuid, String, String) = sqlx::query_as(
+            "SELECT eleve_id, inscrit_par_user_id, origine, statut
+               FROM ent_agenda_session_inscription WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(inscription)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if gerant {
+            if s.organisateur_user_id != user && !matches!(role, "admin" | "direction") {
+                return Err(introuvable());
+            }
+        } else if !mes_eleves(&mut tx, etab, user, role, true).await?.contains(&eleve)
+            || (par != user && origine == "famille")
+        {
+            return Err(introuvable());
+        }
         if statut == "annule" {
             return Err(conflit("déjà désinscrit"));
         }
@@ -1045,9 +1139,19 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if !passe {
+            if gerant {
+                let dest = destinataires_inscrits(&mut tx, etab, &s.qui, vec![(par, eleve, origine)]).await?;
+                let corps = format!(
+                    "L'établissement a annulé l'inscription à « {} », le {}.",
+                    s.titre,
+                    quand(j, debut, fin)
+                );
+                prevenir(&mut tx, etab, user, session, "session_annulee", "Inscription annulée", &corps, &dest).await?;
+            }
             let promus = promouvoir(&mut tx, etab, creneau).await?;
+            let promus = destinataires_inscrits(&mut tx, etab, &s.qui, promus).await?;
             let corps = format!(
-                "Une place s'est libérée : vous êtes inscrit à « {} », le {}.",
+                "Une place s'est libérée : l'inscription à « {} », le {}, est confirmée.",
                 s.titre,
                 quand(j, debut, fin)
             );
@@ -1123,7 +1227,7 @@ impl PgEnt {
         let inscrits: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
             "SELECT inscrit_par_user_id, eleve_id, origine FROM ent_agenda_session_inscription
               WHERE etablissement_id = $1 AND session_id = $2 AND statut = 'inscrit'
-                AND origine <> 'personnel' AND (NOT $3 OR presence = 'present')",
+                AND (NOT $3 OR presence = 'present')",
         )
         .bind(etab)
         .bind(id)
@@ -1131,10 +1235,7 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let dest: Vec<(Uuid, Option<Uuid>)> = inscrits
-            .into_iter()
-            .map(|(u, e, o)| (u, (o == "famille").then_some(e)))
-            .collect();
+        let dest = destinataires_inscrits(&mut tx, etab, &s.qui, inscrits).await?;
         let nombre = dest.iter().map(|d| d.0).collect::<BTreeSet<_>>().len();
         if !m.confirmer {
             return Ok(ResultatEnvoi { nb_destinataires: nombre, envoye: false });

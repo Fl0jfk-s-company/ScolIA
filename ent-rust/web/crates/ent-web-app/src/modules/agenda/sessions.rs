@@ -6,8 +6,8 @@ use chrono::{NaiveDate, NaiveTime};
 use ent_types::agenda::AudienceDto;
 use ent_types::agenda_sessions::*;
 use ent_web_ui::{
-    Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Taille, TonEtat,
-    Variante, ZoneTexte,
+    Badge, Bouton, Case, ChampTexte, Confirmation, EnTetePage, EtatVide, Selection, Squelette,
+    Taille, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
-use crate::noyau::temps::date_longue;
+use crate::noyau::temps::{aujourdhui, date_longue};
 
 fn libelle(liste: &[(&str, &str)], code: &str) -> String {
     liste
@@ -282,6 +282,9 @@ fn DetailSession(id: Uuid, recharger: Callback<()>) -> impl IntoView {
                 if r.envoye {
                     attente.set(None);
                     Ok("C'est fait, les personnes concernées sont prévenues.".to_string())
+                } else if envoi == Envoi::Message && r.nb_destinataires == 0 {
+                    attente.set(None);
+                    Ok("Aucun destinataire : aucun message à envoyer.".to_string())
                 } else {
                     attente.set(Some((envoi, r.nb_destinataires)));
                     Ok(format!(
@@ -296,20 +299,33 @@ fn DetailSession(id: Uuid, recharger: Callback<()>) -> impl IntoView {
     view! {
         <article class="agd-detail">
             <RetourEcriture ecriture=ecriture/>
-            {move || attente.get().map(|(envoi, nb)| view! {
-                <div role="alertdialog" aria-label="Confirmer l'envoi">
-                    <p>{format!("Un message partira à {nb} destinataire(s). Confirmer ?")}</p>
-                    <Bouton
-                        variante=Variante::Primaire
-                        en_cours=ecriture.en_cours
-                        on_click=Callback::new(move |_| envoyer(envoi, true, Some(nb)))
-                    >
-                        "Confirmer et envoyer"
-                    </Bouton>
-                    <Bouton variante=Variante::Discret on_click=Callback::new(move |_| attente.set(None))>
-                        "Ne rien envoyer"
-                    </Bouton>
-                </div>
+            {move || attente.get().map(|(envoi, nb)| {
+                let (titre, confirmer) = match envoi {
+                    Envoi::Ouvrir => ("Ouvrir les inscriptions ?", "Ouvrir les inscriptions"),
+                    Envoi::Annuler(Some(_)) => ("Annuler ce créneau ?", "Annuler le créneau"),
+                    Envoi::Annuler(None) => ("Annuler toute la séance ?", "Annuler la séance"),
+                    Envoi::Message => ("Envoyer ce message ?", "Envoyer le message"),
+                };
+                let annonce = match nb {
+                    0 => "Personne à prévenir : aucun message ne partira.".to_string(),
+                    n => format!("Un message partira à {n} destinataire(s)."),
+                };
+                view! {
+                    <div role="alertdialog" aria-label=titre>
+                        <h3>{titre}</h3>
+                        <p>{annonce}</p>
+                        <Bouton
+                            variante=Variante::Primaire
+                            en_cours=ecriture.en_cours
+                            on_click=Callback::new(move |_| envoyer(envoi, true, Some(nb)))
+                        >
+                            {confirmer}
+                        </Bouton>
+                        <Bouton variante=Variante::Discret on_click=Callback::new(move |_| attente.set(None))>
+                            "Retour"
+                        </Bouton>
+                    </div>
+                }
             })}
             {move || match detail.get() {
                 None => view! { <Squelette lignes=4 libelle="Chargement de la séance…"/> }.into_any(),
@@ -327,6 +343,14 @@ fn DetailSession(id: Uuid, recharger: Callback<()>) -> impl IntoView {
                     let avec_accompagnants = d.accompagnants_max > 0;
                     let aide_accompagnants = format!("De 0 à {}", d.accompagnants_max);
                     let peut_inscrire = d.je_peux_inscrire;
+                    // Une inscription par élève et par séance : pas de bouton voué au refus.
+                    let inscrits = StoredValue::new(
+                        d.inscriptions.iter().map(|i| i.eleve_id).collect::<Vec<Uuid>>(),
+                    );
+                    let deja_inscrit = move || {
+                        Uuid::parse_str(&eleve.get())
+                            .is_ok_and(|e| inscrits.with_value(|l| l.contains(&e)))
+                    };
                     view! {
                         <h2>{d.titre.clone()}</h2>
                         <p><Badge libelle=libelle_statut(&d.statut) ton=TonEtat::Info/></p>
@@ -344,6 +368,9 @@ fn DetailSession(id: Uuid, recharger: Callback<()>) -> impl IntoView {
                                     aide=aide_accompagnants.clone()
                                 />
                             })}
+                        })}
+                        {move || (peut_inscrire && deja_inscrit()).then(|| view! {
+                            <p class="texte-attenue">"Cet élève est déjà inscrit à cette séance."</p>
                         })}
                         {move || erreur.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
                         <ul>
@@ -365,6 +392,8 @@ fn DetailSession(id: Uuid, recharger: Callback<()>) -> impl IntoView {
                                         .cloned()
                                         .collect();
                                     let ouvert = !c.annule && !annulee && (gere || !c.passe);
+                                    let jour_venu = c.jour <= aujourdhui();
+                                    let desinscriptible = gere || !c.passe;
                                     view! {
                                         <li>
                                             <strong>{titre.clone()}</strong>
@@ -377,31 +406,37 @@ fn DetailSession(id: Uuid, recharger: Callback<()>) -> impl IntoView {
                                                     format!(" — {}", libelle_places(&c))
                                                 }}
                                             </span>
-                                            {(peut_inscrire && ouvert).then(|| view! {
-                                                <Bouton
-                                                    variante=Variante::Secondaire
-                                                    taille=Taille::Compacte
-                                                    libelle_accessible=format!("Inscrire au créneau du {titre}")
-                                                    en_cours=ecriture.en_cours
-                                                    on_click=Callback::new(move |_| {
-                                                        let Ok(eleve_id) = Uuid::parse_str(&eleve.get_untracked()) else {
-                                                            erreur.set(Some("Choisissez d'abord l'élève.".into()));
-                                                            return;
-                                                        };
-                                                        erreur.set(None);
-                                                        let n = InscrireSession {
-                                                            eleve_id,
-                                                            accompagnants: accompagnants.get_untracked().trim().parse().unwrap_or(0),
-                                                        };
-                                                        ecriture.lancer_unique("Vérifiez vos inscriptions avant de recommencer.", async move {
-                                                            session::client().session_inscrire(creneau, &n).await?;
-                                                            Ok("Demande enregistrée : voyez ci-dessous si la place est acquise ou en attente.".to_string())
-                                                        });
+                                            {
+                                                let libelle = titre.clone();
+                                                move || {
+                                                    let libelle = libelle.clone();
+                                                    (peut_inscrire && ouvert && !deja_inscrit()).then(|| view! {
+                                                        <Bouton
+                                                            variante=Variante::Secondaire
+                                                            taille=Taille::Compacte
+                                                            libelle_accessible=format!("Inscrire au créneau du {libelle}")
+                                                            en_cours=ecriture.en_cours
+                                                            on_click=Callback::new(move |_| {
+                                                                let Ok(eleve_id) = Uuid::parse_str(&eleve.get_untracked()) else {
+                                                                    erreur.set(Some("Choisissez d'abord l'élève.".into()));
+                                                                    return;
+                                                                };
+                                                                erreur.set(None);
+                                                                let n = InscrireSession {
+                                                                    eleve_id,
+                                                                    accompagnants: accompagnants.get_untracked().trim().parse().unwrap_or(0),
+                                                                };
+                                                                ecriture.lancer_unique("Vérifiez vos inscriptions avant de recommencer.", async move {
+                                                                    session::client().session_inscrire(creneau, &n).await?;
+                                                                    Ok("Demande enregistrée : voyez ci-dessous si la place est acquise ou en attente.".to_string())
+                                                                });
+                                                            })
+                                                        >
+                                                            "Inscrire"
+                                                        </Bouton>
                                                     })
-                                                >
-                                                    "Inscrire"
-                                                </Bouton>
-                                            })}
+                                                }
+                                            }
                                             {(gere && !c.annule && !annulee).then(|| view! {
                                                 <Bouton
                                                     variante=Variante::Discret
@@ -435,7 +470,7 @@ fn DetailSession(id: Uuid, recharger: Callback<()>) -> impl IntoView {
                                                             _ => "",
                                                         };
                                                         let nom = i.eleve_nom.clone();
-                                                        let pointable = gere && i.statut == "inscrit";
+                                                        let pointable = gere && i.statut == "inscrit" && jour_venu;
                                                         view! {
                                                             <li>
                                                                 <span>{format!("{nom}{plus} — {etat}{presence}")}</span>
@@ -463,20 +498,35 @@ fn DetailSession(id: Uuid, recharger: Callback<()>) -> impl IntoView {
                                                                         })
                                                                         .collect_view()
                                                                 })}
-                                                                <Bouton
-                                                                    variante=Variante::Discret
-                                                                    taille=Taille::Compacte
-                                                                    libelle_accessible=format!("Désinscrire {nom}")
-                                                                    en_cours=ecriture.en_cours
-                                                                    on_click=Callback::new(move |_| {
-                                                                        ecriture.lancer(async move {
-                                                                            session::client().session_desinscrire(inscription).await?;
-                                                                            Ok("Désinscription enregistrée.".to_string())
-                                                                        });
-                                                                    })
-                                                                >
-                                                                    "Désinscrire"
-                                                                </Bouton>
+                                                                {desinscriptible.then(|| {
+                                                                    let confirmation = RwSignal::new(false);
+                                                                    view! {
+                                                                        <Bouton
+                                                                            variante=Variante::Discret
+                                                                            taille=Taille::Compacte
+                                                                            libelle_accessible=format!("Désinscrire {nom}")
+                                                                            en_cours=ecriture.en_cours
+                                                                            on_click=Callback::new(move |_| confirmation.set(true))
+                                                                        >
+                                                                            "Désinscrire"
+                                                                        </Bouton>
+                                                                        <Confirmation
+                                                                            ouvert=confirmation
+                                                                            id=format!("ses-des-{inscription}")
+                                                                            titre="Désinscrire ?"
+                                                                            message=format!("{nom} ne sera plus sur le créneau du {titre}.")
+                                                                            libelle_confirmer="Désinscrire"
+                                                                            libelle_annuler="Retour"
+                                                                            danger=true
+                                                                            on_confirmer=Callback::new(move |_| {
+                                                                                ecriture.lancer(async move {
+                                                                                    session::client().session_desinscrire(inscription).await?;
+                                                                                    Ok("Désinscription enregistrée.".to_string())
+                                                                                });
+                                                                            })
+                                                                        />
+                                                                    }
+                                                                })}
                                                             </li>
                                                         }
                                                     })

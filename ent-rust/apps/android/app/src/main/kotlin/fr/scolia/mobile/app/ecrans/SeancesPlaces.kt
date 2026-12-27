@@ -82,7 +82,13 @@ fun EcranSeancesPlaces(modele: AppModele) {
 }
 
 /** Geste en attente de confirmation : intitulé et action. */
-private data class GestePlaces(val question: String, val intention: String, val action: suspend (String) -> Unit)
+private data class GestePlaces(
+    val question: String,
+    val intention: String,
+    /** Intentions sœurs à oublier après un succès (même inscription, autre nombre d'accompagnants). */
+    val famille: String? = null,
+    val action: suspend (String) -> Unit,
+)
 
 @Composable
 private fun DetailSeance(modele: AppModele, d: SeanceDetail, recharger: () -> Unit) {
@@ -99,7 +105,7 @@ private fun DetailSeance(modele: AppModele, d: SeanceDetail, recharger: () -> Un
         erreur = null
         portee.launch {
             try {
-                modele.cles.executer(g.intention) { k -> g.action(k) }
+                modele.cles.executer(g.intention, g.famille) { k -> g.action(k) }
                 recharger()
             } catch (x: kotlinx.coroutines.CancellationException) {
                 throw x
@@ -159,7 +165,7 @@ private fun DetailSeance(modele: AppModele, d: SeanceDetail, recharger: () -> Un
                     enabled = !envoi,
                     onClick = {
                         val demande = DemandeInscriptionSeance(choisi, accompagnants)
-                        geste = GestePlaces("Inscrire sur le créneau du ${SeancesPlaces.quand(c)} ?", "seance-inscrire:${c.id}:$choisi") { k ->
+                        geste = GestePlaces("Inscrire sur le créneau du ${SeancesPlaces.quand(c)} ?", "seance-inscrire:${c.id}:$choisi:${demande.accompagnants}", "seance-inscrire:${c.id}:$choisi:") { k ->
                             client.inscrireSeance(c.id, demande, k)
                         }
                     },

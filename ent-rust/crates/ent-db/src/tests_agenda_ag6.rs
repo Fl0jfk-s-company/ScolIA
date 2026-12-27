@@ -11,6 +11,12 @@ use ent_types::agenda_sessions::*;
 use uuid::Uuid;
 
 async fn nettoyer(ent: &PgEnt, etab: Uuid) {
+    for sql in [
+        "DELETE FROM ent_eleve_lien_droit WHERE etablissement_id = $1 AND motif = 'ag6-test'",
+        "DELETE FROM ent_eleve_interdiction WHERE etablissement_id = $1 AND consigne = 'ag0-test'",
+    ] {
+        sqlx::query(sql).bind(etab).execute(ent.pool_verif()).await.unwrap();
+    }
     for t in [
         "ent_agenda_session_inscription",
         "ent_agenda_session_creneau",
@@ -130,6 +136,96 @@ async fn session_places_attente_cloisonnement_et_confirmation() {
         .await
         .unwrap();
     assert!(ent.session_inscrire(etab, lea.0, lea.1, cr, de(c.eleve_lea_id)).await.is_err());
+    nettoyer(&ent, etab).await;
+}
+
+#[tokio::test]
+async fn session_inscription_par_l_etablissement_et_lien_restreint() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let dir = (c.direction.user_id, Role::Direction.as_str());
+    let lea = (c.parent_lea.user_id, Role::Parent.as_str());
+    let n = NouvelleSession {
+        titre: "Atelier".into(),
+        description: None,
+        nature: "atelier".into(),
+        qui: "familles".into(),
+        limite_le: None,
+        accompagnants_max: 0,
+        audiences: vec![AudienceDto {
+            kind: "etablissement".into(),
+            cible_id: None,
+        }],
+    };
+    let s = ent.session_creer(etab, dir.0, dir.1, n).await.unwrap();
+    let s = ent.session_creneau_ajouter(etab, dir.0, dir.1, s.id, creneau(5)).await.unwrap();
+    let cr = s.creneaux[0].id;
+    let apercu = ent
+        .session_ouvrir(etab, dir.0, dir.1, s.id, OuvertureSession::default())
+        .await
+        .unwrap();
+    let oui = OuvertureSession {
+        confirmer: true,
+        nb_destinataires: Some(apercu.nb_destinataires),
+    };
+    ent.session_ouvrir(etab, dir.0, dir.1, s.id, oui).await.unwrap();
+    let de = InscrireSession {
+        eleve_id: c.eleve_lea_id,
+        accompagnants: 0,
+    };
+    ent.session_inscrire(etab, dir.0, dir.1, cr, de.clone()).await.unwrap();
+    // La famille inscrite par l'établissement est comptée, donc prévenue.
+    let message = MessageSession {
+        texte: "Rendez-vous à l'accueil".into(),
+        presents_seulement: false,
+        confirmer: false,
+        nb_destinataires: None,
+    };
+    let m = ent.session_message(etab, dir.0, dir.1, s.id, message).await.unwrap();
+    assert!(m.nb_destinataires >= 1);
+    assert!(crate::notifications::canal_externe_neutre("session_message"));
+    assert!(crate::notifications::canal_externe_neutre("session_annulee"));
+    // Lien restreint (interdiction, rubrique rouverte) : lit, n'écrit pas.
+    let (lien, personne): (Uuid, Uuid) = sqlx::query_as(
+        "SELECT id, personne_id FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3",
+    )
+    .bind(etab)
+    .bind(c.eleve_lea_id)
+    .bind(lea.0)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
+         VALUES ($1,$2,$3,$4,ARRAY['visite'],'decision_justice','ag0-test', ent_aujourdhui() - 1, $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(c.eleve_lea_id)
+    .bind(personne)
+    .bind(dir.0)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_eleve_lien_droit (id, etablissement_id, lien_id, droit_code, sous_interdiction,
+                sous_interdiction_le, motif, decide_par)
+         VALUES ($1,$2,$3,'activites', true, clock_timestamp(), 'ag6-test', $4)
+         ON CONFLICT (etablissement_id, lien_id, droit_code) DO UPDATE
+            SET sous_interdiction = true, sous_interdiction_le = clock_timestamp(), motif = 'ag6-test'",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(lien)
+    .bind(dir.0)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let v = ent.session_lire(etab, lea.0, lea.1, s.id).await.unwrap();
+    assert!(!v.je_peux_inscrire && v.eleves.is_empty());
+    let mienne = v.inscriptions[0].id;
+    assert!(ent.session_desinscrire(etab, lea.0, lea.1, mienne).await.is_err());
+    assert!(ent.session_inscrire(etab, lea.0, lea.1, cr, de).await.is_err());
     nettoyer(&ent, etab).await;
 }
 

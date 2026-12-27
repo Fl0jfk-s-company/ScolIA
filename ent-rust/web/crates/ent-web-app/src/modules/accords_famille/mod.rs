@@ -118,14 +118,45 @@ fn CarteAccord(
     // La préparation n'a pas de rechargement : la carte doit garder la demande à l'écran.
     let preparation = Ecriture::nouveau(Callback::new(|_| {}));
     let demande = RwSignal::new(None::<DemandeSignatureAccord>);
+    // Un choix changé périme le document préparé : la demande (et le code qui l'accompagne) disparaît.
+    Effect::new({
+        let choix = choix.clone();
+        move |avant: Option<Vec<String>>| {
+            let v: Vec<String> = choix.iter().map(|c| c.get()).collect();
+            if avant.is_some_and(|a| a != v) {
+                demande.set(None);
+            }
+            v
+        }
+    });
+    let recapitulatif = {
+        let libelles: Vec<String> = accord.usages.iter().map(|u| u.libelle.clone()).collect();
+        let choix = choix.clone();
+        move || {
+            libelles
+                .iter()
+                .zip(&choix)
+                .map(|(l, c)| {
+                    let reponse = match c.get().as_str() {
+                        "oui" => "j'autorise",
+                        "non" => "je refuse",
+                        _ => "sans réponse",
+                    };
+                    view! { <li>{format!("{l} : {reponse}")}</li> }
+                })
+                .collect_view()
+        }
+    };
     let enregistrer = {
         let code = accord.objet_code.clone();
+        let lus = lus.clone();
         Callback::new(move |_| {
             let Some(usages) = a_envoyer() else {
                 return;
             };
             if signature {
                 let code = code.clone();
+                let (lus, envoyes) = (lus.clone(), lus());
                 preparation.lancer(async move {
                     let d = session::client()
                         .preparer_signature_accord(&code, eleve_id, &usages)
@@ -133,6 +164,8 @@ fn CarteAccord(
                     let phrase = if d.enregistree {
                         ecriture.lancer(async { Ok("Votre refus est enregistré.".to_string()) });
                         "Votre refus est enregistré."
+                    } else if lus() != envoyes {
+                        "Vos choix ont changé : signez à nouveau."
                     } else {
                         demande.set(Some(d));
                         "Relisez le document puis signez-le."
@@ -181,7 +214,11 @@ fn CarteAccord(
                 <Bouton on_click=Callback::new(verifier)>"Signer ma réponse"</Bouton>
             </div>
             <RetourEcriture ecriture=preparation/>
-            {move || demande.get().map(|d| view! { <Signature demande=d ecriture=ecriture/> })}
+            {move || demande.get().map(|d| view! {
+                <p>"Réponses qui seront signées :"</p>
+                <ul class="jvs-liste">{recapitulatif()}</ul>
+                <Signature demande=d ecriture=ecriture/>
+            })}
             <Confirmation ouvert=ouvert id=format!("{base}-confirmer") titre="Signer votre réponse ?"
                 message="Elle est datée et conservée. Vous pourrez la changer ici."
                 libelle_confirmer="Signer" libelle_annuler="Relire" on_confirmer=enregistrer/>
@@ -219,6 +256,9 @@ fn Texte(accord: MonAccordFamille, base: String) -> impl IntoView {
             match traduction(&accord, &l) {
                 None => view! { <p class="msg__corps">{francais.clone()}</p> }.into_any(),
                 Some(t) => view! {
+                    <p class="ui-champ__aide">
+                        "Traduction pour information ; le texte français et le document signé font foi."
+                    </p>
                     <p class="msg__corps" lang=l.clone() dir="auto">{t.to_string()}</p>
                     <details>
                         <summary>"Texte français (il fait foi)"</summary>

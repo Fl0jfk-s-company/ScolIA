@@ -11,7 +11,7 @@
 //! Limites : aucun socle consommateur n'appelle encore le port ; les fiches fusionnées ne déplacent pas les usages (le
 //! contrôle les signale alors en `inconnu`).
 
-use crate::accords::{DemandeVerification, Sujet, Verdict};
+use crate::accords::{usage_d_image, DemandeVerification, Sujet, Verdict};
 use crate::accords_service::introuvable;
 use crate::notifications::{db, notifier_personne, EnvoiAPlanifier};
 use crate::outbox::Publier;
@@ -203,7 +203,8 @@ impl PgEnt {
         let demande = DemandeVerification {
             objet_code: d.objet_code.clone(),
             usage_code: d.usage_code.clone(),
-            sujets: eleves.iter().filter(|e| !deja.contains(e)).map(|e| Sujet::Eleve(*e)).collect(),
+            // Les élèves déjà déclarés sont revérifiés eux aussi : un refus survenu depuis doit ressortir.
+            sujets: eleves.iter().map(|e| Sujet::Eleve(*e)).collect(),
             jour: Some(jour),
         };
         let verdicts = self.verifier_interne(&mut tx, etab, &demande).await?;
@@ -213,8 +214,9 @@ impl PgEnt {
         for v in verdicts {
             let Sujet::Eleve(e) = v.sujet else { continue };
             if v.verdict.permet() {
-                if inserer_usage(&mut tx, etab, acteur, ids, v.sujet, (&d.contexte_type, contexte), &intitule, jour, d.au)
-                    .await?
+                if !deja.contains(&e)
+                    && inserer_usage(&mut tx, etab, acteur, ids, v.sujet, (&d.contexte_type, contexte), &intitule, jour, d.au)
+                        .await?
                 {
                     bilan.declares += 1;
                 }
@@ -228,6 +230,58 @@ impl PgEnt {
         bilan.ecartes.sort_by(|a, b| a.eleve.cmp(&b.eleve));
         tx.commit().await.map_err(db)?;
         Ok(bilan)
+    }
+
+    /// Incohérences que rien ne permet de justifier, quel que soit leur dernier verdict : refus en cours d'un décideur,
+    /// désaccord ouvert, ou élève protégé pour une image. Une version nouvelle ou un accord désactivé rendent le
+    /// verdict `inconnu` sans effacer ce refus.
+    async fn accords_non_justifiables(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        jour: NaiveDate,
+        incoherences: &[Uuid],
+    ) -> Result<HashSet<Uuid>, EntDbError> {
+        let lignes: Vec<(Uuid, String, String, bool, bool)> = sqlx::query_as(
+            "SELECT i.id, o.code, u.code,
+                    EXISTS (SELECT 1 FROM (
+                        SELECT DISTINCT ON (x.decideur_user_id) du.accorde
+                          FROM ent_acc_decision x
+                          JOIN ent_acc_decision_usage du ON du.decision_id = x.id AND du.etablissement_id = x.etablissement_id
+                          JOIN ent_acc_usage us ON us.id = du.usage_id AND us.etablissement_id = du.etablissement_id
+                         WHERE x.etablissement_id = d.etablissement_id AND x.objet_id = d.objet_id
+                           AND COALESCE(x.sujet_eleve_id, x.sujet_personne_id)
+                               = COALESCE(d.sujet_eleve_id, d.sujet_personne_id)
+                           AND x.decision <> 'annulee_par_etablissement'
+                           AND NOT EXISTS (SELECT 1 FROM ent_acc_decision a
+                                 WHERE a.etablissement_id = x.etablissement_id AND a.annule_decision_id = x.id)
+                           AND (du.usage_id = d.usage_id OR (us.code = 'reprise_ancien_module' AND du.accorde = false))
+                         ORDER BY x.decideur_user_id, x.decide_le DESC, x.id DESC) r
+                       WHERE NOT r.accorde)
+                    OR EXISTS (SELECT 1 FROM ent_acc_desaccord k
+                         WHERE k.etablissement_id = d.etablissement_id AND k.sujet_eleve_id = d.sujet_eleve_id
+                           AND k.leve_le IS NULL
+                           AND ((k.objet_acc_id IS NULL AND (k.objet = o.desaccord_objet
+                                   OR (k.objet = 'general' AND o.desaccord_objet IS NOT NULL)))
+                                OR k.objet_acc_id = d.objet_id)),
+                    COALESCE(ent_eleve_confidentiel(d.etablissement_id, d.sujet_eleve_id, $3), false)
+               FROM ent_acc_incoherence i
+               JOIN ent_acc_usage_declare d ON d.etablissement_id = i.etablissement_id AND d.id = i.usage_declare_id
+               JOIN ent_acc_objet o ON o.etablissement_id = d.etablissement_id AND o.id = d.objet_id
+               JOIN ent_acc_usage u ON u.etablissement_id = d.etablissement_id AND u.id = d.usage_id
+              WHERE i.etablissement_id = $1 AND i.id = ANY($2)",
+        )
+        .bind(etab)
+        .bind(incoherences)
+        .bind(jour)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        Ok(lignes
+            .into_iter()
+            .filter(|(_, objet, usage, refus, protege)| *refus || (*protege && usage_d_image(objet, usage)))
+            .map(|l| l.0)
+            .collect())
     }
 
     /// Noms affichables par cet acteur (un élève caché au tiers n'est pas nommé).
@@ -529,6 +583,8 @@ impl PgEnt {
 
         let ids: Vec<Uuid> = ouvertes.iter().filter_map(|l| l.1).chain(usages.iter().filter_map(|l| l.1)).collect();
         let noms = self.accords_noms_eleves(&mut tx, etab, acteur, role, &ids).await?;
+        let ids_ouvertes: Vec<Uuid> = ouvertes.iter().map(|l| l.0).collect();
+        let bloquees = self.accords_non_justifiables(&mut tx, etab, jour, &ids_ouvertes).await?;
         let nom = |e: Option<Uuid>| e.and_then(|e| noms.get(&e).cloned()).unwrap_or_else(|| "Personne".to_string());
         Ok(CoherenceDto {
             ouvertes: ouvertes
@@ -539,7 +595,7 @@ impl PgEnt {
                     objet,
                     usage,
                     intitule,
-                    justifiable: justifiable(&verdict),
+                    justifiable: justifiable(&verdict) && !bloquees.contains(&id),
                     verdict,
                     detecte_le,
                 })
@@ -645,7 +701,8 @@ impl PgEnt {
         match b.issue.as_str() {
             "retirer" => self.accords_retirer_usage_conn(&mut tx, etab, acteur, usage_declare_id).await?,
             "justifier" => {
-                if !justifiable(&verdict) {
+                let jour = self.aujourdhui_etablissement(etab).await?;
+                if !justifiable(&verdict) || self.accords_non_justifiables(&mut tx, etab, jour, &[id]).await?.contains(&id) {
                     return Err(EntDbError::ConflitDossier("cet usage ne se justifie pas : retirez-le"));
                 }
                 let motif = b.motif.unwrap_or_default();
@@ -684,11 +741,20 @@ impl PgEnt {
                JOIN ent_acc_usage u ON u.etablissement_id = d.etablissement_id AND u.id = d.usage_id
               WHERE d.etablissement_id = $1 AND d.sujet_eleve_id = ANY($2) AND d.retire_le IS NULL
                 AND (d.au IS NULL OR d.au >= $3)
+                -- « Mes accords » garde au parent visé par une interdiction de quoi retirer le sien : les lieux et
+                -- usages de l'enfant, eux, ne lui sont pas montrés.
+                AND (EXISTS (SELECT 1 FROM ent_eleve_lien_famille l
+                               WHERE l.etablissement_id = d.etablissement_id AND l.eleve_id = d.sujet_eleve_id
+                                 AND l.user_id = $4)
+                     OR EXISTS (SELECT 1 FROM ent_eleve_compte c
+                               WHERE c.etablissement_id = d.etablissement_id AND c.eleve_id = d.sujet_eleve_id
+                                 AND c.user_id = $4))
               ORDER BY d.sujet_eleve_id, d.du DESC, d.id",
         )
         .bind(etab)
         .bind(&eleves)
         .bind(jour)
+        .bind(user)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;

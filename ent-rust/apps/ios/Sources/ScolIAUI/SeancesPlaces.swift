@@ -34,10 +34,16 @@ struct EcranSeancesPlaces: View {
     }
 }
 
-/// Geste en attente de confirmation.
-private enum Geste {
-    case inscrire(creneau: String, demande: DemandeInscriptionSeance)
-    case desinscrire(String)
+/// Geste en attente de confirmation : ce qui est demandé (élève, créneau) et l'action.
+private struct Geste {
+    enum Action {
+        case inscrire(creneau: String, demande: DemandeInscriptionSeance)
+        case desinscrire(String)
+    }
+    let titre: String
+    let detail: String
+    let bouton: String
+    let action: Action
 }
 
 private struct DetailSeance: View {
@@ -78,12 +84,23 @@ private struct DetailSeance: View {
                         ForEach(d.inscriptions.filter { $0.creneauId == c.id }) { i in
                             Text("\(i.eleveNom) : \(SeancesPlaces.libelleStatut(i.statut))")
                             if SeancesPlaces.peutDesinscrire(d, i) {
-                                Button("Désinscrire \(i.eleveNom)") { geste = .desinscrire(i.id) }.disabled(envoi)
+                                Button("Désinscrire \(i.eleveNom)") {
+                                    geste = Geste(titre: "Désinscrire \(i.eleveNom) ?",
+                                                  detail: "Créneau du \(SeancesPlaces.quand(c))",
+                                                  bouton: "Désinscrire",
+                                                  action: .desinscrire(i.id))
+                                }
+                                .disabled(envoi)
                             }
                         }
                         if let e = choisi, SeancesPlaces.peutInscrire(d, c, eleveId: e) {
                             Button("Inscrire") {
-                                geste = .inscrire(creneau: c.id, demande: DemandeInscriptionSeance(eleveId: e, accompagnants: accompagnants))
+                                let nom = d.eleves.first { $0.eleveId == e }?.nom ?? "l'élève"
+                                let plus = accompagnants > 0 ? ", accompagnants : \(accompagnants)" : ""
+                                geste = Geste(titre: "Inscrire \(nom) ?",
+                                              detail: "Créneau du \(SeancesPlaces.quand(c))\(plus)",
+                                              bouton: "Inscrire",
+                                              action: .inscrire(creneau: c.id, demande: DemandeInscriptionSeance(eleveId: e, accompagnants: accompagnants)))
                             }
                             .disabled(envoi)
                         }
@@ -93,9 +110,12 @@ private struct DetailSeance: View {
         }
         .navigationTitle("Séance")
         .masqueSiCapture()
-        .confirmationDialog("Confirmer ?", isPresented: Binding(get: { geste != nil }, set: { if !$0 { geste = nil } }), titleVisibility: .visible) {
-            Button("Confirmer") { if let g = geste { executer(g) } }
+        .confirmationDialog(geste?.titre ?? "", isPresented: Binding(get: { geste != nil }, set: { if !$0 { geste = nil } }),
+                            titleVisibility: .visible, presenting: geste) { g in
+            Button(g.bouton) { executer(g) }
             Button("Retour", role: .cancel) {}
+        } message: { g in
+            Text(g.detail)
         }
     }
 
@@ -106,9 +126,10 @@ private struct DetailSeance: View {
             erreur = nil
             defer { envoi = false }
             do {
-                switch g {
+                switch g.action {
                 case let .inscrire(creneau, demande):
-                    try await modele.cles.executer("seance-inscrire:\(creneau):\(demande.eleveId)") { (k: String) in
+                    let famille = "seance-inscrire:\(creneau):\(demande.eleveId):"
+                    try await modele.cles.executer("\(famille)\(demande.accompagnants)", famille: famille) { (k: String) in
                         try await modele.client!.inscrireSeance(creneau, demande, cle: k)
                     }
                 case let .desinscrire(inscription):

@@ -124,6 +124,29 @@ async fn fait(
     Ok(())
 }
 
+/// Avise les responsables du programme (jamais l'auteur du geste).
+async fn prevenir_responsables(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    acteur: Uuid,
+    positionnement: Uuid,
+    programme: Uuid,
+    corps: &str,
+) -> Result<(), EntDbError> {
+    let responsables: Vec<(Uuid,)> = sqlx::query_as(
+        "SELECT user_id FROM ent_agenda_programme_resp WHERE etablissement_id = $1 AND programme_id = $2",
+    )
+    .bind(etab)
+    .bind(programme)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db)?;
+    for (u,) in responsables {
+        prevenir(tx, etab, acteur, positionnement, u, corps).await?;
+    }
+    Ok(())
+}
+
 async fn prevenir(
     tx: &mut TenantTx<'_>,
     etab: Uuid,
@@ -177,6 +200,9 @@ struct Positionnement {
     intervenant_user_id: Option<Uuid>,
     propose_par_user_id: Uuid,
     statut: String,
+    jour: Option<NaiveDate>,
+    heure_debut: Option<NaiveTime>,
+    heure_fin: Option<NaiveTime>,
 }
 
 async fn charger_positionnement(
@@ -186,7 +212,7 @@ async fn charger_positionnement(
 ) -> Result<Positionnement, EntDbError> {
     sqlx::query_as(
         "SELECT s.programme_id, s.theme, p.intervenant_user_id,
-                p.propose_par_user_id, p.statut
+                p.propose_par_user_id, p.statut, p.jour, p.heure_debut, p.heure_fin
            FROM ent_agenda_positionnement p
            JOIN ent_agenda_seance_type s
              ON s.etablissement_id = p.etablissement_id AND s.id = p.seance_type_id
@@ -653,18 +679,8 @@ impl PgEnt {
                 prevenir(&mut tx, etab, user, id, u, &corps).await?;
             }
         } else {
-            let responsables: Vec<(Uuid,)> = sqlx::query_as(
-                "SELECT user_id FROM ent_agenda_programme_resp WHERE etablissement_id = $1 AND programme_id = $2",
-            )
-            .bind(etab)
-            .bind(programme)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
             let corps = format!("Une proposition attend votre décision : « {theme} ».");
-            for (u,) in responsables {
-                prevenir(&mut tx, etab, user, id, u, &corps).await?;
-            }
+            prevenir_responsables(&mut tx, etab, user, id, programme, &corps).await?;
         }
         tx.commit().await.map_err(db)?;
         self.programme_lire(etab, user, role, programme).await
@@ -713,6 +729,20 @@ impl PgEnt {
         .await
         .map_err(db)?;
         fait(&mut tx, etab, id, "revise", user, None).await?;
+        // Geste de l'intervenant (ou du proposant) : les responsables le savent.
+        if !gere || p.intervenant_user_id == Some(user) {
+            let date_changee = (p.jour, p.heure_debut, p.heure_fin) != (n.jour, n.heure_debut, n.heure_fin);
+            let corps = if p.statut == "modifications_demandees" {
+                Some(format!("Une proposition modifiée attend votre décision : « {} ».", p.theme))
+            } else if p.statut == "valide" && date_changee {
+                Some(format!("La date d'une séance validée a été modifiée : « {} ».", p.theme))
+            } else {
+                None
+            };
+            if let Some(corps) = corps {
+                prevenir_responsables(&mut tx, etab, user, id, p.programme_id, &corps).await?;
+            }
+        }
         tx.commit().await.map_err(db)?;
         self.programme_lire(etab, user, role, p.programme_id).await
     }
@@ -800,6 +830,10 @@ impl PgEnt {
         if let Some(u) = p.intervenant_user_id {
             let corps = format!("Le positionnement sur « {} » est retiré : {motif}.", p.theme);
             prevenir(&mut tx, etab, user, id, u, &corps).await?;
+        }
+        if p.statut == "valide" && (!gere || p.intervenant_user_id == Some(user)) {
+            let corps = format!("Une séance validée est retirée : « {} ». Motif : {motif}.", p.theme);
+            prevenir_responsables(&mut tx, etab, user, id, p.programme_id, &corps).await?;
         }
         tx.commit().await.map_err(db)?;
         self.programme_lire(etab, user, role, p.programme_id).await

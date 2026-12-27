@@ -7,21 +7,24 @@
 //!    ([`PgEnt::accords_decider_signe`], qui recontrôle tout). Rien n'est simulé : sans cachet, pas de document ; sans
 //!    signature, pas de décision. Un refus complet ne demande aucune signature.
 
+use chrono::{DateTime, Utc};
 use ent_pdf::{Bloc, Contenu, Gabarit, Habillage, Meta};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::accords::{ChoixUsage, DecisionSaisie, MaDecision};
-use crate::accords_service::introuvable;
+use crate::accords_service::{introuvable, Preuve};
 use crate::accords_verifier::{objet_par_code, version_en_cours};
 use crate::documents::{DemandeRendu, DonneeRendu, ErreurRendu, ACCORD_FAMILLE};
+use crate::documents_natures::est_majeur;
 use crate::documents_repo::{DemandeEmission, Moteur, SujetDoc};
-use crate::documents_signature::{ModeSignature, RoleSignataire};
-use crate::documents_signature_repo::{DemandeCircuit, SignataireDemande};
+use crate::documents_signature::{evaluer_mode, menu, nature_signature, ModeSignature, RoleSignataire};
+use crate::documents_signature_repo::{reglage_menu, titulaire_en_droit, DemandeCircuit, SignataireDemande};
 use crate::notifications::db;
 use crate::ref_commun::Acteur;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
+use sqlx::PgConnection;
 
 /// Taille d'un morceau de texte confié au moteur (les données d'un document sont bornées).
 const MORCEAU: usize = 800;
@@ -173,6 +176,18 @@ impl PgEnt {
         }
         let choix = choix_encodes(&d.usages);
         let modes = modes_pour(&o.preuve_min);
+        // Seuls les modes que le menu de l'établissement admet : la brique refuserait les autres.
+        let nature = nature_signature(ACCORD_FAMILLE.code)
+            .ok_or(EntDbError::ConflitDossier("ce document ne se signe pas"))?;
+        let reglage = reglage_menu(&mut tx, etab, nature.code).await?;
+        let menu_eff = menu(nature, reglage.as_ref());
+        let modes: Vec<ModeSignature> =
+            modes.into_iter().filter(|m| evaluer_mode(nature, &menu_eff, *m).is_ok()).collect();
+        if modes.is_empty() {
+            return Err(EntDbError::ConflitDossier(
+                "l'établissement n'a activé aucun mode de signature suffisant pour cet accord : contactez-le",
+            ));
+        }
         let codes_modes: Vec<String> = modes.iter().map(|m| m.code().to_string()).collect();
         // Une demande identique encore ouverte (ou signée et pas conclue) se reprend : pas de second document.
         let reprise: Option<(Uuid, Uuid, Uuid, String)> = sqlx::query_as(
@@ -185,6 +200,12 @@ impl PgEnt {
                 AND g.etat IN ('invite', 'signe')
                 AND NOT EXISTS (SELECT 1 FROM ent_acc_preuve x JOIN ent_doc_signature s
                         ON s.etablissement_id = x.etablissement_id AND s.id = x.signature_id
+                      WHERE s.etablissement_id = p.etablissement_id AND s.signataire_id = p.signataire_id)
+                AND p.conclue_le IS NULL
+                AND NOT EXISTS (SELECT 1 FROM ent_doc_signature s
+                        JOIN ent_acc_decision x ON x.etablissement_id = s.etablissement_id AND x.objet_id = p.objet_id
+                             AND x.decideur_user_id = p.demandeur_user_id AND x.sujet_eleve_id = p.sujet_eleve_id
+                             AND x.decide_le > s.horodatage_serveur
                       WHERE s.etablissement_id = p.etablissement_id AND s.signataire_id = p.signataire_id)
               ORDER BY p.cree_le DESC LIMIT 1",
         )
@@ -237,6 +258,27 @@ impl PgEnt {
             let (personne,) = p.ok_or(EntDbError::ConflitDossier("votre fiche ne permet pas de signer : adressez-vous à l'établissement"))?;
             SignataireDemande::personne(RoleSignataire::Titulaire, personne)
         };
+        // Tout ce que la brique de signature refuserait se contrôle **avant** d'émettre : pas de document orphelin.
+        if est_l_eleve.is_some() {
+            let (naissance,): (Option<chrono::NaiveDate>,) =
+                sqlx::query_as("SELECT date_naissance FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+                    .bind(etab)
+                    .bind(eleve)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(db)?;
+            if !naissance.is_some_and(|n| est_majeur(n, jour)) {
+                return Err(EntDbError::ConflitDossier(
+                    "un élève mineur ne signe pas seul : demandez à un responsable de répondre",
+                ));
+            }
+        } else if let Some(personne) = signataire.personne_id {
+            if !titulaire_en_droit(&mut tx, etab, personne, eleve, jour, ACCORD_FAMILLE.code).await? {
+                return Err(EntDbError::ConflitDossier(
+                    "votre situation auprès de cet élève ne permet pas de signer : adressez-vous à l'établissement",
+                ));
+            }
+        }
         signataire.modes = Some(modes);
         drop(tx);
 
@@ -312,7 +354,9 @@ impl PgEnt {
         })
     }
 
-    /// Enregistre la décision **signée** : les choix viennent du document préparé, jamais de la requête.
+    /// Enregistre la décision **signée** : les choix viennent du document préparé, jamais de la requête. Une demande ne se
+    /// conclut qu'une fois, quel que soit le résultat, et jamais par-dessus une décision plus récente que la signature
+    /// (un accord retiré depuis ne revient pas).
     pub async fn accords_conclure_signature(
         &self,
         etab: Uuid,
@@ -320,11 +364,12 @@ impl PgEnt {
         demande_id: Uuid,
     ) -> Result<MaDecision, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let l: Option<(String, Uuid, Uuid, Uuid, Uuid, String)> = sqlx::query_as(
-            "SELECT o.code, p.objet_id, p.version_id, p.sujet_eleve_id, p.signataire_id, p.choix
+        let l: Option<(String, Uuid, Uuid, Uuid, Uuid, String, bool)> = sqlx::query_as(
+            "SELECT o.code, p.objet_id, p.version_id, p.sujet_eleve_id, p.signataire_id, p.choix, p.conclue_le IS NOT NULL
                FROM ent_acc_signature_demande p
                JOIN ent_acc_objet o ON o.etablissement_id = p.etablissement_id AND o.id = p.objet_id
-              WHERE p.etablissement_id = $1 AND p.id = $2 AND p.demandeur_user_id = $3",
+              WHERE p.etablissement_id = $1 AND p.id = $2 AND p.demandeur_user_id = $3
+                FOR UPDATE OF p",
         )
         .bind(etab)
         .bind(demande_id)
@@ -332,13 +377,16 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (code, objet_id, version_id, eleve, signataire_id, choix) = l.ok_or_else(introuvable)?;
+        let (code, objet_id, version_id, eleve, signataire_id, choix, conclue) = l.ok_or_else(introuvable)?;
+        if conclue {
+            return Err(EntDbError::ConflitDossier("cette réponse signée a déjà été enregistrée"));
+        }
         let courante = version_en_cours(&mut tx, etab, objet_id).await?.map(|v| v.0);
         if courante != Some(version_id) {
             return Err(EntDbError::ConflitDossier("le texte a changé : relisez-le et signez à nouveau"));
         }
-        let signature: Option<(Uuid,)> = sqlx::query_as(
-            "SELECT id FROM ent_doc_signature WHERE etablissement_id = $1 AND signataire_id = $2
+        let signature: Option<(Uuid, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT id, horodatage_serveur FROM ent_doc_signature WHERE etablissement_id = $1 AND signataire_id = $2
               ORDER BY horodatage_serveur DESC LIMIT 1",
         )
         .bind(etab)
@@ -346,16 +394,58 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (signature_id,) = signature.ok_or(EntDbError::ConflitDossier("le document n'est pas encore signé"))?;
-        drop(tx);
-        self.accords_decider_signe(
-            etab,
-            user,
-            DecisionSaisie { objet_code: code, eleve_id: Some(eleve), usages: choix_decodes(&choix) },
-            signature_id,
+        let (signature_id, signee_le) =
+            signature.ok_or(EntDbError::ConflitDossier("le document n'est pas encore signé"))?;
+        // Même verrou que la décision : aucun retrait ne se glisse entre le contrôle et l'écriture.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 13))")
+            .bind(format!("{etab}:{user}:{eleve}:{objet_id}"))
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        if decision_posterieure(&mut tx, etab, user, objet_id, eleve, signee_le).await? {
+            return Err(EntDbError::ConflitDossier(
+                "vous avez répondu depuis cette signature : relisez le texte et signez à nouveau",
+            ));
+        }
+        let d = DecisionSaisie { objet_code: code, eleve_id: Some(eleve), usages: choix_decodes(&choix) };
+        let (mut tx, m) = self
+            .decider_dans_tx(tx, etab, user, d, Preuve::D6(signature_id), false, None)
+            .await?;
+        sqlx::query(
+            "UPDATE ent_acc_signature_demande SET conclue_le = now() WHERE etablissement_id = $1 AND id = $2",
         )
+        .bind(etab)
+        .bind(demande_id)
+        .execute(&mut *tx)
         .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(m)
     }
+}
+
+/// Ce décideur a-t-il décidé (accord, refus, retrait ou annulation) sur cet objet et cet élève après `depuis` ?
+pub(crate) async fn decision_posterieure(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    user: Uuid,
+    objet_id: Uuid,
+    eleve: Uuid,
+    depuis: DateTime<Utc>,
+) -> Result<bool, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_acc_decision
+                         WHERE etablissement_id = $1 AND objet_id = $2 AND decideur_user_id = $3
+                           AND sujet_eleve_id = $4 AND decide_le > $5)",
+    )
+    .bind(etab)
+    .bind(objet_id)
+    .bind(user)
+    .bind(eleve)
+    .bind(depuis)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)
 }
 
 #[cfg(test)]
