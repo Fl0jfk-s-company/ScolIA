@@ -484,8 +484,10 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_transport_abonnement", &["id"], "abonnement de transport (socle 43) : élève immuable (garde de la base) ; reste sur la fiche concernée, un nouvel abonnement se saisit sur la fiche gardée"),
     d("ent_travail_eleve", &["travail_id", "eleve_id"]),
     d("ent_travail_remise", &["id"]),
+    d("ent_visio_distance", &["id"]),
     // Qui a été capté suit l'élève : le retrait de son accord doit continuer de masquer (CVI-25).
     d("ent_visio_enregistrement_eleve", &["etablissement_id", "enregistrement_id", "eleve_id"]),
+    d("ent_visio_presence_resume", &["etablissement_id", "session_id", "eleve_id"]),
     d("ent_voeu_inscription", &["id"]),
     r("eva_alerte_consultation", &["id"], "journal en ajout seul des consultations d'alertes (socle 21 V11) : trace de qui a regardé, reste sur la fiche consultée"),
     r("eva_alerte_suite", &["id"], "suite humaine donnée à une alerte (socle 21 V11), en ajout seul : trace datée d'un geste d'une personne, reste sur la fiche où elle a été posée"),

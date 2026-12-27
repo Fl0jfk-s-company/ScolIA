@@ -2441,17 +2441,16 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_trv_responsable", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("ent_trv_seance", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_user", "identite_acces", Portee::CompteMultiEtablissement).perso().export(),
-    // Socle 33, enregistrement (7602) et capacité réservée (7603).
-    t("ent_visio_capacite", "messagerie", Portee::Etablissement),
-    t("ent_visio_enregistrement", "messagerie", Portee::Etablissement).perso(),
-    t("ent_visio_enregistrement_eleve", "messagerie", Portee::Etablissement).perso(),
-    t("ent_visio_enregistrement_journal", "messagerie", Portee::Etablissement).perso(),
-    // Socle 33 (visio), lot VI1 (2660) : salles issues d'un contexte, sessions, participations, invités, journal, réglages.
+    // Socle 33 (visio) : VI1 à VI5 (2660, 7590 à 7593), continuité, enregistrement et capacité (7600 à 7603).
     t("ent_visio_appel", "messagerie", Portee::Etablissement).perso(),
     t("ent_visio_appel_destinataire", "messagerie", Portee::Etablissement).perso(),
+    t("ent_visio_capacite", "messagerie", Portee::Etablissement),
     t("ent_visio_charte_lecture", "messagerie", Portee::Etablissement).perso(),
     t("ent_visio_distance", "messagerie", Portee::Etablissement).perso(),
     t("ent_visio_distance_cours", "messagerie", Portee::Etablissement),
+    t("ent_visio_enregistrement", "messagerie", Portee::Etablissement).perso(),
+    t("ent_visio_enregistrement_eleve", "messagerie", Portee::Etablissement).perso(),
+    t("ent_visio_enregistrement_journal", "messagerie", Portee::Etablissement).perso(),
     t("ent_visio_invite", "messagerie", Portee::Etablissement).perso(),
     t("ent_visio_journal", "messagerie", Portee::Etablissement).perso(),
     t("ent_visio_message", "messagerie", Portee::Etablissement).perso(),
