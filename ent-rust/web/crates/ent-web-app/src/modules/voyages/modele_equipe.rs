@@ -106,6 +106,8 @@ pub fn libelle_exigence(code: &str) -> &'static str {
         "autorisation_soins" => "Soins",
         "droit_image" => "Image",
         "desaccord_titulaire" => "Désaccord",
+        "piece_identite" => "Pièce d'identité",
+        "autorisation_sortie_territoire" => "Autorisation de sortie du territoire",
         _ => "Pièce",
     }
 }
@@ -196,6 +198,18 @@ mod tests {
         let d = |j| NaiveDate::from_ymd_opt(2027, 3, j).unwrap();
         assert_eq!(jours(d(10), d(12)), vec![d(10), d(11), d(12)]);
         assert_eq!(jours(d(10), d(10)).len(), 1);
+    }
+
+    #[test]
+    fn les_exigences_de_l_etranger_ont_leur_libelle() {
+        assert_eq!(
+            libelle_cellule("piece_identite", "attendue"),
+            "Pièce d'identité attendue"
+        );
+        assert_eq!(
+            libelle_exigence("autorisation_sortie_territoire"),
+            "Autorisation de sortie du territoire"
+        );
     }
 
     #[test]

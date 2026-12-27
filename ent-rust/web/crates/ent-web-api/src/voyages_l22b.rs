@@ -543,7 +543,8 @@ impl ApiClient {
             .await
     }
 
-    /// `POST /voyages/{id}/participants/{pid}/pieces-vues` (sans copie).
+    /// `POST /voyages/{id}/participants/{pid}/pieces-vues` ; `copie` = (nom, contenu en base64), seulement si
+    /// l'établissement conserve les copies (le serveur refuse sinon).
     pub async fn voyage_piece_vue_noter(
         &self,
         id: Uuid,
@@ -551,6 +552,7 @@ impl ApiClient {
         type_piece: &str,
         vue_le: Option<NaiveDate>,
         valable_jusqu_au: Option<NaiveDate>,
+        copie: Option<(&str, &str)>,
     ) -> Result<PiecesVuesDto, ApiError> {
         self.appel(
             Methode::Post,
@@ -559,6 +561,8 @@ impl ApiClient {
                 "type_piece": type_piece,
                 "vue_le": vue_le,
                 "valable_jusqu_au": valable_jusqu_au,
+                "copie_nom": copie.map(|(n, _)| n),
+                "copie_base64": copie.map(|(_, b)| b),
             })),
         )
         .await
