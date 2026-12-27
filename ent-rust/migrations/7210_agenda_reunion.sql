@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS ent_reunion_point (
     nature TEXT NOT NULL CHECK (nature IN ('information', 'debat', 'vote')),
     rapporteur_user_id UUID,
     duree_min SMALLINT CHECK (duree_min IS NULL OR duree_min BETWEEN 1 AND 480),
+    cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_reunion_point_etab_id_uq UNIQUE (etablissement_id, id),
     CONSTRAINT ent_reunion_point_rang_uq UNIQUE (etablissement_id, reunion_id, rang),
     CONSTRAINT ent_reunion_point_reunion_fk FOREIGN KEY (etablissement_id, reunion_id)
