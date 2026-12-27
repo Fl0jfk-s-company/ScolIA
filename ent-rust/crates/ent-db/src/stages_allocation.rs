@@ -1649,9 +1649,9 @@ impl PgEnt {
             let mut m = HashMap::new();
             for x in l.iter().filter(|x| x.etat == "controlee") {
                 if let Some(id) = x.attribution_id {
-                    if !m.contains_key(&id) {
+                    if let std::collections::hash_map::Entry::Vacant(v) = m.entry(id) {
                         if let Some(d) = attributions(&mut tx, etab, None, Some(id)).await?.pop() {
-                            m.insert(id, d);
+                            v.insert(d);
                         }
                     }
                 }
