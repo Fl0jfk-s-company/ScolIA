@@ -436,8 +436,7 @@ Connectez-vous avec votre mot de passe, puis enregistrez une nouvelle passkey.",
         if self.securite_comptes.secours_ouvert(user_id, etab).await?.is_some() {
             return Err(EntDbError::Refus(
                 RefusMetier::Conflit,
-                "Pendant un accès de secours, ce geste n'est pas possible : il attend la fin de la récupération de votre passkey."
-                    .into(),
+                "Pendant un accès de secours, ce geste n'est pas possible : il attend la fin de la récupération de votre passkey.",
             ));
         }
         Ok(())
@@ -466,7 +465,7 @@ Connectez-vous avec votre mot de passe, puis enregistrez une nouvelle passkey.",
         self.exiger_personnels(etab, actor, role, Action::AccesTemporaire).await?;
         self.cible_compte_autorisee(etab, actor, role, cible, OperationCompte::Acces).await?;
         if !(1..=SECOURS_HEURES_MAX).contains(&b.heures) {
-            return Err(EntDbError::Refus(RefusMetier::Invalide, "Un accès de secours dure de 1 à 48 heures.".into()));
+            return Err(EntDbError::Refus(RefusMetier::Invalide, "Un accès de secours dure de 1 à 48 heures."));
         }
         self.verifier_mot_de_passe_actuel(etab, actor, &b.current_password).await?;
         let code = nouveau_code();
@@ -475,8 +474,7 @@ Connectez-vous avec votre mot de passe, puis enregistrez une nouvelle passkey.",
             return Err(EntDbError::Refus(
                 RefusMetier::Conflit,
                 "Aucune récupération de passkey n'est en cours pour cette personne, ou un accès de secours a déjà servi. \
-Elle doit d'abord demander la récupération depuis la page de connexion."
-                    .into(),
+Elle doit d'abord demander la récupération depuis la page de connexion.",
             ));
         };
         self.audit_compte(
@@ -566,7 +564,7 @@ vous surprend, prenez contact avec cette personne.",
         self.exiger_personnels(etab, actor, role, Action::AccesTemporaire).await?;
         self.cible_compte_autorisee(etab, actor, role, cible, OperationCompte::Acces).await?;
         if !self.securite_comptes.clore_secours(cible, etab).await? {
-            return Err(EntDbError::Refus(RefusMetier::Conflit, "Aucun accès de secours n'est ouvert pour cette personne.".into()));
+            return Err(EntDbError::Refus(RefusMetier::Conflit, "Aucun accès de secours n'est ouvert pour cette personne."));
         }
         self.audit_compte(etab, actor, role, "acces_secours_clos", "Accès de secours clos", json!({ "cible_user_id": cible })).await;
         Ok(())

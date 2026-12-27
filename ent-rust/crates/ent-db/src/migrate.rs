@@ -916,6 +916,7 @@ mod tests {
     const COLONNES_JSON_D036: &[(&str, &str, &str, &str)] = &[
         ("ent_metier_event", "payload", "exception", "charge utile d'événement (file d'envoi / journal figé)"),
         ("ent_edt_import", "report_json", "exception", "rapport d'import figé, jamais relu comme source"),
+        ("ent_etat_service", "contenu", "exception", "instantané figé de l'état de service signé (PRS-130) : seulement comparé et rendu"),
         ("ent_journal_modif", "payload", "exception", "journal d'audit en ajout seul"),
         ("ent_passkey_credential", "passkey", "exception", "état opaque webauthn-rs"),
         ("ent_passkey_challenge", "state", "exception", "état opaque webauthn-rs (transitoire)"),

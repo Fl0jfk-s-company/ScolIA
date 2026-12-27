@@ -201,6 +201,7 @@ Détail, usage et justification de chaque colonne : `docs/D036_INVENTAIRE_JSON.m
 | `ent_journal_modif.payload` | exception | journal d'audit en ajout seul |
 | `ent_passkey_credential.passkey`, `ent_passkey_challenge.state` | exception | état opaque `webauthn-rs` |
 | `ent_cdt_historique.instantane` | exception | instantané d'historique |
+| `ent_etat_service.contenu` | exception | instantané figé de l'état de service signé |
 | `ent_bulletin.contenu` | exception | copie figée d'un bulletin publié |
 | `ent_eleve_orphelin.ligne` | exception | quarantaine, instantané figé |
 | `ent_inscription_campagne_version.instantane` | exception | instantané d'historique |
