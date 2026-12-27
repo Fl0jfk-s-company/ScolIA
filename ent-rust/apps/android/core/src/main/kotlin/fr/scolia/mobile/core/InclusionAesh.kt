@@ -66,14 +66,14 @@ data class DefinirPlagesBody(val plages: List<PlageAccompagnement>)
 data class TerminerAccompagnementBody(val motif: String)
 
 object InclusionAesh {
-    val MODULE = Module("INCLUSION_AESH", "Accompagnement AESH", 342, "inclusion")
+    val MODULE = Module("INCLUSION_AESH", "Accompagnement AESH", 116, "inclusion")
 
     /**
      * Gestionnaire (droit `accompagnement.gerer`) ou personnel qui lit les aménagements (référent : le serveur juge) ; l'AESH, à qui aucun
      * droit n'est émis, y retrouve « mes accompagnés » dès que le module « Mes élèves » lui est proposé.
      */
     val DECLARATION: DeclarationModule = declarer(MODULE) { c ->
-        c.profil == Profil.PERSONNEL && (c.a("accompagnement.gerer") || c.a("amenagements.lire") || Module.AESH in c.dejaVisibles)
+        c.profil == Profil.PERSONNEL && (c.a("accompagnement.gerer") || c.a("amenagements.lire"))
     }
 
     const val INDISPONIBLE = "Information non disponible."

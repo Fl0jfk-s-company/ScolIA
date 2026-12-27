@@ -733,7 +733,7 @@ private fun ReunionsEleve(modele: AppModele, g: Gestes, e: EleveLigne, version: 
                         }
                     }
                     r.decisions.forEach { Text("Décision : ${InclusionIn10b.libelleDecision(it)}", style = MaterialTheme.typography.bodySmall) }
-                    if (r.diffuseLe != null) Text("Relevé diffusé le ${dateFr(r.diffuseLe)}", style = MaterialTheme.typography.bodySmall)
+                    r.diffuseLe?.let { Text("Relevé diffusé le ${dateFr(it)}", style = MaterialTheme.typography.bodySmall) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (InclusionReunions.modifiable(r)) {
                             Bouton("Convoquer", desc = "Convoquer à la réunion du ${dateFr(r.jour)}") { g.erreur = null; g.message = null; convoquer = r }

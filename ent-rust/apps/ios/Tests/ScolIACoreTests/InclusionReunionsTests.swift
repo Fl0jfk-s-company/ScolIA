@@ -165,14 +165,14 @@ final class InclusionReunionsTests: XCTestCase {
         let d = InclusionReunions.declaration
         let gerer = [Droit(action: "accompagnement.gerer", portee: "etablissement")]
         XCTAssertTrue(d.visiblePour(ContexteModule(profil: .personnel, droits: gerer, enseigne: false, dejaVisibles: [])))
-        XCTAssertTrue(d.visiblePour(ContexteModule(profil: .personnel, droits: [], enseigne: true, dejaVisibles: [])))
+        XCTAssertFalse(d.visiblePour(ContexteModule(profil: .personnel, droits: [], enseigne: true, dejaVisibles: [])))
         XCTAssertFalse(d.visiblePour(ContexteModule(profil: .personnel, droits: [], enseigne: false, dejaVisibles: [])))
         XCTAssertFalse(d.visiblePour(ContexteModule(profil: .famille, droits: gerer, enseigne: true, dejaVisibles: [])))
     }
 
     func testModulesUniquesEtRangsReserves() {
         let m = [Module.inclusionMesures, .inclusionAesh, .inclusionReunions]
-        XCTAssertEqual(m.map(\.ordre), [341, 342, 343])
+        XCTAssertEqual(m.map(\.ordre), [115, 116, 117])
         XCTAssertEqual(Set(m.map(\.id)).count, 3)
         for x in m { XCTAssertTrue(RegistreModules.declarations.contains { $0.module == x }, "\(x.id) absent du registre") }
     }

@@ -69,7 +69,7 @@ data class SignalerNonApplicationBody(@SerialName("eleve_id") val eleveId: Strin
 data class TraiterSignalementBody(val reponse: String)
 
 object InclusionMesures {
-    val MODULE = Module("INCLUSION_MESURES", "Mesures en classe", 341, "inclusion")
+    val MODULE = Module("INCLUSION_MESURES", "Mesures en classe", 115, "inclusion")
 
     /** Personnel qui lit les aménagements (le serveur juge élève par élève), famille et élève (signalements). */
     val DECLARATION: DeclarationModule = declarer(MODULE) { c ->

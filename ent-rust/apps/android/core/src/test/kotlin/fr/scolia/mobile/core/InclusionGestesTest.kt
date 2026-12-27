@@ -23,12 +23,12 @@ class InclusionGestesTest {
         assertTrue(InclusionMesures.DECLARATION.visiblePour(ctx(Profil.PERSONNEL, "amenagements.lire")))
         assertFalse(InclusionMesures.DECLARATION.visiblePour(ctx(Profil.PERSONNEL)))
         assertTrue(InclusionAesh.DECLARATION.visiblePour(ctx(Profil.PERSONNEL, "accompagnement.gerer")))
-        assertTrue(InclusionAesh.DECLARATION.visiblePour(ctx(Profil.PERSONNEL, deja = setOf(Module.AESH))))
+        assertFalse(InclusionAesh.DECLARATION.visiblePour(ctx(Profil.PERSONNEL, deja = setOf(Module.AESH))))
         assertFalse(InclusionAesh.DECLARATION.visiblePour(ctx(Profil.PERSONNEL)))
         assertFalse(InclusionAesh.DECLARATION.visiblePour(ctx(Profil.FAMILLE, "accompagnement.gerer")))
         assertTrue(InclusionReunions.DECLARATION.visiblePour(ctx(Profil.PERSONNEL, "amenagements.lire")))
         assertFalse(InclusionReunions.DECLARATION.visiblePour(ctx(Profil.FAMILLE)))
-        assertEquals(setOf(341, 342, 343), listOf(InclusionMesures.MODULE, InclusionAesh.MODULE, InclusionReunions.MODULE).map { it.ordre }.toSet())
+        assertEquals(setOf(115, 116, 117), listOf(InclusionMesures.MODULE, InclusionAesh.MODULE, InclusionReunions.MODULE).map { it.ordre }.toSet())
     }
 
     // ---------- Mesures ----------
