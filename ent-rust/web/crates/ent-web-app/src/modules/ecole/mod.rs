@@ -11,7 +11,9 @@ pub mod modele_appel;
 pub mod modele_configuration;
 pub mod modele_equipe;
 pub mod modele_suivi;
+pub mod modele_tableau;
 pub mod suivi;
+pub mod tableau;
 
 use ent_web_api::EcoleProfilApi;
 use ent_web_ui::{Badge, EnTetePage, EtatVide, Squelette, TonEtat};

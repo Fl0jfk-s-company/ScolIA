@@ -185,17 +185,18 @@ fn entrees_cahier(cycle: &str, rang: usize) -> Vec<EntreeCahierSaisie> {
         .collect()
 }
 
-fn jour_de_classe(j: NaiveDate) -> bool {
+/// L'école a classe ce jour-là : jour ouvert de la semaine, hors vacances, fériés et fermetures du calendrier.
+fn jour_de_classe(j: NaiveDate, fermes: &BTreeSet<NaiveDate>) -> bool {
     matches!(
         j.weekday(),
         Weekday::Mon | Weekday::Tue | Weekday::Thu | Weekday::Fri
-    )
+    ) && !fermes.contains(&j)
 }
 
 /// Les `n` derniers jours de classe avant `avant` (du plus ancien au plus récent).
-fn derniers_jours(avant: NaiveDate, n: usize) -> Vec<NaiveDate> {
+fn derniers_jours(avant: NaiveDate, n: usize, fermes: &BTreeSet<NaiveDate>) -> Vec<NaiveDate> {
     let mut jours: Vec<NaiveDate> = std::iter::successors(avant.pred_opt(), |j| j.pred_opt())
-        .filter(|j| jour_de_classe(*j))
+        .filter(|j| jour_de_classe(*j, fermes))
         .take(n)
         .collect();
     jours.reverse();
@@ -328,6 +329,8 @@ pub async fn charger_premier_degre(
             },
             seuil_signalement: None,
             mois_signalement: None,
+            heure_limite_matin: None,
+            heure_limite_apres_midi: None,
         },
     )
     .await
@@ -520,10 +523,20 @@ pub async fn charger_premier_degre(
     // Appel du matin : les jours cités par le jeu et la dernière semaine de classe. Celui du jour reste à faire.
     let presences = lignes(jeu, "95h_pd_presence")?;
     let mut evenements: BTreeMap<(NaiveDate, Uuid), &BTreeMap<&str, &str>> = BTreeMap::new();
-    let mut jours: BTreeSet<NaiveDate> = derniers_jours(aujourd_hui, 4).into_iter().collect();
+    // Le serveur refuse l'appel un jour sans classe : le jeu chargé pendant des vacances remonte à la veille.
+    let fermes: BTreeSet<NaiveDate> = ent
+        .ref_calendrier(&acteur, aujourd_hui - chrono::Duration::days(400), aujourd_hui)
+        .await
+        .map_err(etape("calendrier"))?
+        .into_iter()
+        .filter(|j| j.site_id.is_none_or(|s| s == site))
+        .map(|j| j.jour)
+        .collect();
+    let derniers = derniers_jours(aujourd_hui, 4, &fermes);
+    let mut jours: BTreeSet<NaiveDate> = derniers.iter().copied().collect();
     for p in &presences {
         let j = date(p["date"])?;
-        if j < aujourd_hui && jour_de_classe(j) {
+        if j < aujourd_hui && jour_de_classe(j, &fermes) {
             jours.insert(j);
             if let Some(&eleve) = eleve_de.get(p["eleve_id"]) {
                 evenements.insert((j, eleve), p);
@@ -579,7 +592,7 @@ pub async fn charger_premier_degre(
             r.appels += 1;
         }
 
-        for (rang, j) in derniers_jours(aujourd_hui, 4).into_iter().enumerate() {
+        for (rang, j) in derniers.iter().copied().enumerate() {
             let deja = ent
                 .ecole_cahier_journal_lire(etab, "prof", prof, classe, j)
                 .await
@@ -727,8 +740,19 @@ mod tests {
 
     #[test]
     fn les_derniers_jours_de_classe_sautent_mercredi_et_week_end() {
-        let jours = derniers_jours(date("2026-12-18").unwrap(), 4);
+        let jours = derniers_jours(date("2026-12-18").unwrap(), 4, &BTreeSet::new());
         let attendus = ["2026-12-11", "2026-12-14", "2026-12-15", "2026-12-17"];
         assert_eq!(jours, attendus.map(|j| date(j).unwrap()));
+    }
+
+    #[test]
+    fn les_derniers_jours_de_classe_sautent_les_vacances() {
+        let fermes: BTreeSet<NaiveDate> = date("2026-12-19")
+            .unwrap()
+            .iter_days()
+            .take(16)
+            .collect();
+        let jours = derniers_jours(date("2026-12-26").unwrap(), 2, &fermes);
+        assert_eq!(jours, ["2026-12-17", "2026-12-18"].map(|j| date(j).unwrap()));
     }
 }

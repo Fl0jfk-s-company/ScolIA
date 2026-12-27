@@ -247,6 +247,7 @@ fn Livret(eleve: Uuid) -> impl IntoView {
             Some(Ok(l)) if !l.is_empty() => view! {
                 <section class="ra-section" aria-labelledby="fam-livret">
                     <h2 id="fam-livret" class="vs-section-titre">"Livret scolaire"</h2>
+                    <p><a href=ent_web_api::lien_livret_famille_pdf(eleve) target="_blank" rel="external noopener noreferrer">"Livret complet, PDF (nouvel onglet)"</a></p>
                     {l.into_iter().map(|p| view! {
                         <div class="eva-cadre">
                             <table class="ui-tableau">

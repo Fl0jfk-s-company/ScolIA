@@ -48,6 +48,11 @@ struct EcranBulletins: View {
             Chargeur(modele: modele, cle: "livret-\(eleveId)", charger: {
                 Lecture(valeur: try await modele.client!.livretFamille(eleveId), horsLigne: false, horodatage: Date())
             }) { periodes, _ in
+                if !periodes.isEmpty {
+                    NavigationLink("Voir le livret en PDF") {
+                        PdfBulletin(modele: modele, id: eleveId, titre: "Livret scolaire") { try await $0.livretFamillePdf(eleveId) }
+                    }
+                }
                 ForEach(Array(periodes.enumerated()), id: \.offset) { _, p in
                     Section("Livret scolaire · \(p.periode) · \(p.annee)") {
                         ForEach(Array(p.domaines.enumerated()), id: \.offset) { _, d in
@@ -95,7 +100,7 @@ private struct DetailBulletinEcran: View {
             }
             DemandesBulletin(modele: modele, id: id)
         }
-        .navigationTitle("Bulletin")
+        .navigationTitle(titre)
         .masqueSiCapture()
     }
 }
@@ -167,10 +172,12 @@ private struct DemandesBulletin: View {
     }
 }
 
-/// Le bulletin en PDF, affiché dans l'appli (en mémoire, aucun partage ni copie durable) sur un geste explicite.
+/// Un PDF servi par l'ENT, affiché dans l'appli (en mémoire, aucun partage ni copie durable) sur un geste explicite.
 private struct PdfBulletin: View {
     let modele: AppModele
     let id: String
+    var titre = "Bulletin"
+    var charger_pdf: (@MainActor (ApiClient) async throws -> Data)?
     @State private var pdf: PDFDocument?
     @State private var erreur: String?
 
@@ -181,7 +188,7 @@ private struct PdfBulletin: View {
             } else if let e = erreur {
                 Form { MessageErreur(texte: e) }
             } else {
-                ProgressView("Ouverture du bulletin…")
+                ProgressView("Ouverture du document…")
             }
         }
         .navigationTitle("Bulletin")
@@ -193,7 +200,9 @@ private struct PdfBulletin: View {
     @MainActor
     private func charger() async {
         do {
-            let d = try await modele.client!.bulletinPdf(id)
+            let client = modele.client!
+            let d: Data
+            if let charger_pdf { d = try await charger_pdf(client) } else { d = try await client.bulletinPdf(id) }
             if CoffreDocuments.estPdf(d), let p = PDFDocument(data: d) { pdf = p } else { erreur = BulletinsScolaires.messagePdfIllisible }
         } catch ErreurApi.nonAuthentifie {
             modele.sessionPerdue()

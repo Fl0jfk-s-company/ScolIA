@@ -1,6 +1,7 @@
 //! Socle 50 (premier degré), lot E50-0 — profil d'école et niveaux d'une classe.
 //! Conception : `docs/socles/50_PREMIER_DEGRE.md` §4. Lecture : `referentiel.lire` ; écriture : `referentiel.gerer`.
 
+use chrono::NaiveTime;
 use domain_eleve::{niveau_second_degre, rang_niveau, uai_valide, valider_niveaux, JoursMasque, TypeEcole};
 use ent_auth::Action;
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,9 @@ pub struct EcoleProfil {
     pub jours: JoursMasque,
     pub seuil_signalement: i16,
     pub mois_signalement: String,
+    /// Au-delà, l'appel du matin ou de l'après-midi non clôturé est signalé en retard au tableau de l'école.
+    pub heure_limite_matin: NaiveTime,
+    pub heure_limite_apres_midi: NaiveTime,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -39,6 +43,10 @@ pub struct EcoleProfilSaisi {
     pub jours: JoursMasque,
     pub seuil_signalement: Option<i16>,
     pub mois_signalement: Option<String>,
+    #[serde(default)]
+    pub heure_limite_matin: Option<NaiveTime>,
+    #[serde(default)]
+    pub heure_limite_apres_midi: Option<NaiveTime>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -50,7 +58,8 @@ pub struct ClasseNiveau {
 }
 
 const COLS: &str = "id, site_id, type_ecole, uai_ecole, directeur_user_id, ouvert_lun, ouvert_mar, ouvert_mer, \
-                    ouvert_jeu, ouvert_ven, ouvert_sam, ouvert_dim, seuil_signalement, mois_signalement";
+                    ouvert_jeu, ouvert_ven, ouvert_sam, ouvert_dim, seuil_signalement, mois_signalement, \
+                    heure_limite_matin, heure_limite_apres_midi";
 
 fn lire_profil(r: &sqlx::postgres::PgRow) -> EcoleProfil {
     EcoleProfil {
@@ -70,6 +79,8 @@ fn lire_profil(r: &sqlx::postgres::PgRow) -> EcoleProfil {
         },
         seuil_signalement: r.get("seuil_signalement"),
         mois_signalement: r.get("mois_signalement"),
+        heure_limite_matin: r.get("heure_limite_matin"),
+        heure_limite_apres_midi: r.get("heure_limite_apres_midi"),
     }
 }
 
@@ -138,15 +149,19 @@ impl PgEnt {
         let sql = format!(
             "INSERT INTO public.ent_ecole_profil (id, etablissement_id, site_id, type_ecole, uai_ecole, directeur_user_id,
                  ouvert_lun, ouvert_mar, ouvert_mer, ouvert_jeu, ouvert_ven, ouvert_sam, ouvert_dim,
-                 seuil_signalement, mois_signalement)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+                 seuil_signalement, mois_signalement, heure_limite_matin, heure_limite_apres_midi)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+                     COALESCE($16, TIME '09:30'), COALESCE($17, TIME '14:30'))
              ON CONFLICT (etablissement_id, site_id) DO UPDATE SET
                  type_ecole = EXCLUDED.type_ecole, uai_ecole = EXCLUDED.uai_ecole,
                  directeur_user_id = EXCLUDED.directeur_user_id,
                  ouvert_lun = EXCLUDED.ouvert_lun, ouvert_mar = EXCLUDED.ouvert_mar, ouvert_mer = EXCLUDED.ouvert_mer,
                  ouvert_jeu = EXCLUDED.ouvert_jeu, ouvert_ven = EXCLUDED.ouvert_ven, ouvert_sam = EXCLUDED.ouvert_sam,
                  ouvert_dim = EXCLUDED.ouvert_dim, seuil_signalement = EXCLUDED.seuil_signalement,
-                 mois_signalement = EXCLUDED.mois_signalement, modifie_le = now()
+                 mois_signalement = EXCLUDED.mois_signalement,
+                 heure_limite_matin = COALESCE($16, ent_ecole_profil.heure_limite_matin),
+                 heure_limite_apres_midi = COALESCE($17, ent_ecole_profil.heure_limite_apres_midi),
+                 modifie_le = now()
              RETURNING {COLS}"
         );
         let j = s.jours;
@@ -166,6 +181,8 @@ impl PgEnt {
             .bind(j.dim)
             .bind(seuil)
             .bind(mois)
+            .bind(s.heure_limite_matin)
+            .bind(s.heure_limite_apres_midi)
             .fetch_one(&mut *tx)
             .await;
         let row = match row {

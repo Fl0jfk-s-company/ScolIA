@@ -784,6 +784,9 @@ pub fn router() -> Router<AppState> {
         .route("/ecoles/cahier-journal/{id}/viser", post(viser_cahier_journal_e2))
         .route("/ecoles/cahier-journal/{id}/rouvrir", post(rouvrir_cahier_journal_e2))
         .route("/ecoles/famille/livret/{eleve}", get(livret_famille_e3))
+        .route("/ecoles/famille/livret/{eleve}/pdf", get(livret_famille_pdf_e3))
+        .route("/ecoles/livret/{annee}/{eleve}/{periode}/pdf", get(livret_pdf_e3))
+        .route("/ecoles/tableau", get(tableau_ecoles))
         .route("/ecoles/livret/{annee}/{eleve}/{periode}", get(lire_livret_e3))
         .route("/ecoles/livret/{annee}/{eleve}/{periode}/positions", put(positionner_livret_e3))
         .route("/ecoles/livret/{annee}/{eleve}/{periode}/appreciation", put(apprecier_livret_e3))
@@ -14654,6 +14657,52 @@ async fn livret_famille_e3(
     Path(eleve): Path<Uuid>,
 ) -> Result<Json<Vec<ent_db::LivretFamille>>, (StatusCode, String)> {
     Ok(Json(state.ent.ecole_livret_famille_for_actor(session.etablissement_id, session.user_id, &session.role, eleve).await.map_err(map_db)?))
+}
+
+async fn livret_famille_pdf_e3(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(eleve): Path<Uuid>,
+) -> Result<Response, (StatusCode, String)> {
+    let pdf = state
+        .ent
+        .ecole_livret_famille_pdf_for_actor(session.etablissement_id, session.user_id, &session.role, eleve)
+        .await
+        .map_err(map_db)?;
+    attachment_response(pdf, "livret-scolaire.pdf", "application/pdf")
+}
+
+async fn livret_pdf_e3(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path((annee, eleve, periode)): Path<(Uuid, Uuid, String)>,
+) -> Result<Response, (StatusCode, String)> {
+    let pdf = state
+        .ent
+        .ecole_livret_periode_pdf_for_actor(session.etablissement_id, &session.role, session.user_id, annee, eleve, &periode)
+        .await
+        .map_err(map_db)?;
+    attachment_response(pdf, "livret-scolaire.pdf", "application/pdf")
+}
+
+#[derive(Debug, Deserialize)]
+struct TableauEcolesQuery {
+    jour: Option<NaiveDate>,
+}
+
+async fn tableau_ecoles(
+    State(state): State<AppState>,
+    session: EntSession,
+    Query(q): Query<TableauEcolesQuery>,
+) -> Result<Json<ent_db::TableauEcoles>, (StatusCode, String)> {
+    let jour = q.jour.unwrap_or_else(domain_eleve::horloge::jour_paris);
+    Ok(Json(
+        state
+            .ent
+            .ecole_tableau_for_actor(session.etablissement_id, &session.role, session.user_id, jour, chrono::Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 #[derive(Debug, Deserialize)]

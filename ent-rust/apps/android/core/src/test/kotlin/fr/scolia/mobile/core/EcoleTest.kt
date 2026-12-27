@@ -298,4 +298,12 @@ class EcoleTest {
         val e = runCatching { client(s).ouvrirAppelEcole("c1", "2026-12-19", "matin") }.exceptionOrNull()
         assertTrue(e is ErreurApi.Interdit, "403 : $e")
     }
+
+    @Test
+    fun retardsDuTableauEtBilanDeCycle() {
+        val c = { m: String, a: String -> ClasseTableau("c", "CP", 20, m, a) }
+        assertEquals("Aucun appel en retard.", Ecole.resumeRetards(listOf(c("fait", "a_faire"))))
+        assertEquals("2 appels en retard.", Ecole.resumeRetards(listOf(c("en_retard", "en_retard"))))
+        assertEquals("Bilan de fin de cycle", Ecole.libellePeriode("BF"))
+    }
 }

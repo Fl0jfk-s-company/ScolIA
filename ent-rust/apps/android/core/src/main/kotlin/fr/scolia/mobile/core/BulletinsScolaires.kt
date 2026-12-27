@@ -237,6 +237,9 @@ suspend fun ApiClient.bulletinsEleve(eleveId: String): List<BulletinEleve> =
 suspend fun ApiClient.livretFamille(eleveId: String): List<LivretFamille> =
     get("/ecoles/famille/livret/${ApiClient.seg(eleveId)}", ListSerializer(LivretFamille.serializer()))
 
+/** `GET /ecoles/famille/livret/{eleve}/pdf` : les périodes validées en un document. */
+suspend fun ApiClient.livretFamillePdf(eleveId: String): ByteArray = getOctets("/ecoles/famille/livret/${ApiClient.seg(eleveId)}/pdf")
+
 /** `GET /evaluations/bulletins/{id}` : le bulletin figé ; « introuvable » hors lien parent-enfant. */
 suspend fun ApiClient.detailBulletin(id: String): DetailBulletin =
     get("/evaluations/bulletins/${ApiClient.seg(id)}", DetailBulletin.serializer())

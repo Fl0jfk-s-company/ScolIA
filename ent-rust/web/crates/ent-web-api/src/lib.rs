@@ -371,6 +371,7 @@ pub use dossier_annuel::{
     TYPES_EVENEMENT_DOSSIER,
 };
 pub use droits_moteur::DroitEffectif;
+pub use ecole::{lien_livret_ecole_pdf, lien_livret_famille_pdf};
 pub use edt_publication::bloquants_de;
 pub use edt_s2::RapportImportEdtApi;
 pub use edt_s2::{
@@ -527,14 +528,15 @@ pub use ent_types::dossier_droits_parents::{
 };
 pub use ent_types::ecole::{
     AppelEcoleDto as AppelEcoleApi, ClasseNiveauDto as ClasseNiveauApi,
-    EcoleProfilDto as EcoleProfilApi, EcoleProfilSaisiDto as EcoleProfilSaisiApi,
-    EntreeCahierJournalDto as EntreeCahierJournalApi,
+    ConventionCommuneDto as ConventionCommuneApi, EcoleProfilDto as EcoleProfilApi,
+    EcoleProfilSaisiDto as EcoleProfilSaisiApi, EntreeCahierJournalDto as EntreeCahierJournalApi,
     EntreeCahierJournalSaisieDto as EntreeCahierJournalSaisieApi, ExportOndeDto as ExportOndeApi,
     JoursEcoleDto as JoursEcoleApi, LigneAppelEcoleDto as LigneAppelEcoleApi,
     LigneAppelEcoleSaisieDto as LigneAppelEcoleSaisieApi, ListeCommuneDto as ListeCommuneApi,
     LivretFamilleDto as LivretFamilleApi, LivretPeriodeDto as LivretPeriodeApi,
     MembreEquipeClasseDto as MembreEquipeClasseApi, MembreEquipeSaisiDto as MembreEquipeSaisiApi,
     PageCahierJournalDto as PageCahierJournalApi, PositionLivretDto as PositionLivretApi,
+    TableauEcolesDto as TableauEcolesApi,
 };
 pub use ent_types::edt::EdtCreneauDto as Creneau;
 /// Types des finances (S2-9), partagés avec `ent-api`.
