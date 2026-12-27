@@ -264,6 +264,9 @@ data class ScrutinSeanceMobile(
 @Serializable
 data class VoteSeanceMobile(val actif: Boolean, val scrutins: List<ScrutinSeanceMobile> = emptyList())
 
+/** Limite du vote secret, dite à l'écran (même phrase que le web). */
+const val LIMITE_VOTE_SECRET = "Vote secret : aucun écran ni aucun bulletin ne porte votre nom, mais un administrateur de la base de données pourrait rapprocher qui a voté quoi."
+
 /** Choix proposés sur un bulletin de séance : code envoyé et libellé affiché. */
 val CHOIX_VOTE_SEANCE = listOf("pour" to "Pour", "contre" to "Contre", "abstention" to "Abstention", "refus" to "Ne prend pas part au vote")
 

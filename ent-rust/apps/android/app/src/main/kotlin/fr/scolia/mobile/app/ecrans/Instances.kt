@@ -39,6 +39,7 @@ import kotlinx.coroutines.launch
 import fr.scolia.mobile.core.AnnuaireElusMobile
 import fr.scolia.mobile.core.CHOIX_VOTE_SEANCE
 import fr.scolia.mobile.core.EspaceRepMobile
+import fr.scolia.mobile.core.LIMITE_VOTE_SECRET
 import fr.scolia.mobile.core.VoteSeanceMobile
 import fr.scolia.mobile.core.ecrireAuxRepresentants
 import fr.scolia.mobile.core.espaceRepresentants
@@ -135,6 +136,7 @@ private fun VotesEnSeance(modele: AppModele) {
             message?.let { Text(it) }
             r.scrutins.forEach { s ->
                 Ligne(s.intitule, "${s.instanceLibelle} : ${s.votants} voix sur ${s.attendus}" + if (s.secret) ", vote secret" else "")
+                if (s.secret) Text(LIMITE_VOTE_SECRET)
                 if (s.mesVoix > 0) {
                     Text("Il vous reste ${s.mesVoix} voix à exprimer.")
                     CHOIX_VOTE_SEANCE.forEach { (code, libelle) ->

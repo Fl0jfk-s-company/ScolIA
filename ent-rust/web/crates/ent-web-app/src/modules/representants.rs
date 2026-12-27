@@ -316,6 +316,10 @@ fn FormDesignation(ecr: Ecriture) -> impl IntoView {
 
 // ───────────────────────────── Vote de séance ─────────────────────────────
 
+/// Limite du vote secret, dite à l'écran : ni les bulletins ni les écrans ne portent de nom, mais la base garde l'ordre des
+/// écritures.
+const LIMITE_SECRET: &str = "Vote secret : aucun écran ni aucun bulletin ne porte votre nom, mais un administrateur de la base de données pourrait rapprocher qui a voté quoi.";
+
 const CHOIX: [(&str, &str); 4] = [
     ("pour", "Pour"),
     ("contre", "Contre"),
@@ -331,6 +335,7 @@ fn Bulletin(s: ScrutinSeance, ecr: Ecriture) -> impl IntoView {
         <li class="pile carte">
             <p><strong>{s.intitule}</strong>{format!(" · {}", s.instance_libelle)}</p>
             <p>{format!("{} : {} voix sur {} exprimées", if s.secret { "Vote secret" } else { "Vote public" }, s.votants, s.attendus)}</p>
+            {s.secret.then(|| view! { <p>{LIMITE_SECRET}</p> })}
             {(restantes > 0).then(|| view! {
                 <p>{format!("Il vous reste {restantes} voix à exprimer.")}</p>
                 <div class="fgc-actions">{CHOIX.iter().map(|(code, libelle)| view! {
@@ -388,6 +393,7 @@ pub fn VoteTablette(seance: Uuid, point: Uuid, ecr: Ecriture) -> impl IntoView {
                             "Faire voter à bulletin secret"
                         </Bouton>
                     </div>
+                    <p>"À bulletin secret, les bulletins ne portent aucun nom, mais un administrateur de la base de données pourrait rapprocher qui a voté quoi. Pour un secret garanti, votez sur papier et saisissez le résultat."</p>
                     {saisie()}
                 }.into_any(),
                 Some(s) => {

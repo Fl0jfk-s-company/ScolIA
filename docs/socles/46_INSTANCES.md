@@ -353,6 +353,7 @@ Point : intitulé, nature (`information`, `debat`, `vote`), **objet typé** pour
 ### 10.3 Vote en séance
 - Chaque vote : présents et représentés **au moment du vote** (un membre parti en cours de séance est déduit ; quorum recontrôlé, R-IVD17) ; déport d'un membre intéressé (conflit d'intérêts, R-IVD18) ; mode (main levée ou **secret sur demande** [§5]) ; résultat (pour, contre, abstentions, refus de vote) ; adoption selon la majorité du type.
 - Vote secret en séance : bulletins papier ou vote sur tablette **anonyme** en salle (module de vote de séance, lot DEM11) ; seul le total est saisi.
+- **Limite de ce qui est codé** (décembre 2026) : sur tablette, les bulletins secrets ne portent aucun mandat et l'écran ne montre aucun nom, mais l'émargement et les bulletins sont écrits ensemble : un administrateur de la base pourrait les rapprocher. Le vote n'est donc pas anonyme au sens fort ; il reste éteint (`ENT_VOTE_SEANCE`) jusqu'à décision, et le papier reste la voie pour un secret garanti.
 - Séance à distance ou mixte : seulement si le texte le permet pour le type [NV, §5] ; sinon, refus de l'option.
 
 ### 10.4 Délibération

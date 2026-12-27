@@ -296,6 +296,9 @@ public struct VoteSeanceMobile: Decodable, Equatable, Sendable {
     public init(actif: Bool = false, scrutins: [ScrutinSeanceMobile] = []) { self.actif = actif; self.scrutins = scrutins }
 }
 
+/// Limite du vote secret, dite à l'écran (même phrase que le web).
+public let limiteVoteSecret = "Vote secret : aucun écran ni aucun bulletin ne porte votre nom, mais un administrateur de la base de données pourrait rapprocher qui a voté quoi."
+
 /// Choix proposés sur un bulletin de séance : code envoyé et libellé affiché.
 public let choixVoteSeance: [(code: String, libelle: String)] = [
     ("pour", "Pour"), ("contre", "Contre"), ("abstention", "Abstention"), ("refus", "Ne prend pas part au vote"),

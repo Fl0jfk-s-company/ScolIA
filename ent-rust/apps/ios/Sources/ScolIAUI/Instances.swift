@@ -114,6 +114,7 @@ private struct VotesEnSeance: View {
                     if let message { Text(message) }
                     ForEach(r.scrutins) { s in
                         Ligne(titre: s.intitule, detail: "\(s.instanceLibelle) : \(s.votants) voix sur \(s.attendus)\(s.secret ? ", vote secret" : "")")
+                        if s.secret { Text(limiteVoteSecret) }
                         if s.mesVoix > 0 {
                             Text("Il vous reste \(s.mesVoix) voix à exprimer.")
                             ForEach(choixVoteSeance, id: \.code) { c in
