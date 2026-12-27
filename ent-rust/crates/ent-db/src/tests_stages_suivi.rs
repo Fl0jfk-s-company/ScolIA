@@ -366,11 +366,11 @@ async fn lien_tuteur_signalements_et_evaluation_de_pfmp() {
         .unwrap();
     assert!(e.bilan_referent.is_none() && e.lignes.iter().all(|l| l.niveau_valide.is_none()));
 
-    // Contact désactivé, ou stage raccourci bien avant aujourd'hui : le lien ne vaut plus rien.
+    // Contact désactivé : le lien ne vaut plus rien.
     let actif = |oui: bool| {
         let pool = pool.clone();
         async move {
-            sqlx::query("UPDATE ent_entreprise_contact SET actif = $3 WHERE etablissement_id = $1 AND id = (SELECT tuteur_contact_id FROM ent_stage WHERE id = $2)")
+            sqlx::query("UPDATE ent_entreprise_contact SET actif = $3, desactive_le = CASE WHEN $3 THEN NULL ELSE now() END WHERE etablissement_id = $1 AND id = (SELECT tuteur_contact_id FROM ent_stage WHERE id = $2)")
                 .bind(etab)
                 .bind(stage)
                 .bind(oui)
