@@ -403,7 +403,8 @@ impl PgEnt {
         annee_existe(&mut t, a.etablissement_id, s.annee_id).await?;
         if let Some(r) = s.responsable_user_id {
             let personnel: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 AND role NOT IN ('parent', 'eleve'))",
+                "SELECT EXISTS (SELECT 1 FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 AND role NOT IN ('parent', 'eleve') \
+                 AND COALESCE(etat, 'ouvert') = 'ouvert' AND (date_fin IS NULL OR date_fin >= ent_aujourdhui_etab($1)))",
             )
             .bind(a.etablissement_id)
             .bind(r)
