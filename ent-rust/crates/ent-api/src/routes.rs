@@ -1227,6 +1227,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::apprentissage_qualite::routes());
     let r = r.merge(crate::apprentissage_contrats::routes());
     let r = r.merge(crate::postbac_statut::routes());
+    let r = r.merge(crate::postbac_cpge_suite::routes());
     let r = r.merge(crate::postbac_crous::routes());
     // Socle 51, PBA9 : routes PUBLIQUES du maître d'apprentissage (jeton de lien nominatif ; liste fermée de la matrice).
     let r = r.merge(crate::apprentissage_maitre::routes());

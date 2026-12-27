@@ -95,6 +95,14 @@ async fn crous_procedure_complete_et_liste_figee() {
     ent.postbac_dispense_enregistrer(etab, dir, "direction", autre, ancien - Duration::days(2), ancien + Duration::days(2), "stage_etranger", None).await.unwrap();
     assert!(ent.postbac_liste_signer(etab, dir, "direction", liste).await.is_err(), "dispense accordée depuis : la signature revérifie");
     ent.postbac_liste_retirer(etab, vs, "cpe", ab).await.unwrap();
+    // R-PBA42 : pas de signature sans information préalable ; le délai réglé doit être écoulé.
+    assert!(ent.postbac_liste_signer(etab, dir, DIR, liste).await.is_err(), "étudiant non informé");
+    let zero = crate::postbac_pba5_suite::ReglageBourse { delai_information_jours: 0, ..crate::postbac_pba5_suite::REGLAGE_DEFAUT };
+    assert!(matches!(ent.postbac_bourse_reglage_ecrire(etab, vs, "cpe", zero).await, Err(EntDbError::Forbidden)));
+    ent.postbac_bourse_reglage_ecrire(etab, dir, DIR, zero).await.unwrap();
+    assert!(ent.postbac_liste_informer(etab, vs, "cpe", ligne, "pigeon").await.is_err());
+    ent.postbac_liste_informer(etab, vs, "cpe", ligne, "main_propre").await.unwrap();
+    assert!(ent.postbac_liste_informer(etab, vs, "cpe", ligne, "courrier").await.is_err(), "déjà informé");
     // Signature par la direction, puis figée.
     ent.postbac_liste_signer(etab, dir, DIR, liste).await.unwrap();
     assert!(ent.postbac_liste_signer(etab, dir, DIR, liste).await.is_err());
@@ -108,6 +116,17 @@ async fn crous_procedure_complete_et_liste_figee() {
     let (l, lignes) = ent.postbac_liste_lire(etab, vs, "cpe", liste).await.unwrap();
     assert!(l.signee && l.transmise);
     assert_eq!(lignes.len(), 1);
+    assert!(lignes[0].informe_le.is_some() && lignes[0].delai_ecoule);
+    // La liste signée se retrouve après un rechargement ; le boursier apparaît au suivi.
+    let listes = ent.postbac_listes(etab, vs, "cpe", annee).await.unwrap();
+    assert!(listes.iter().any(|x| x.id == liste && x.signee && x.transmise && x.lignes == 1));
+    let suivi = ent.postbac_boursiers_suivi(etab, vs, "cpe", annee).await.unwrap();
+    assert!(suivi.iter().any(|b| b.eleve_id == e && !b.sous_seuil && b.presence_pct.is_none()));
+    // Libre-service : un compte sans élève n'a rien et ne désigne personne.
+    let mien = ent.postbac_mon_dossier_bourse(etab, vs).await.unwrap();
+    assert!(!mien.boursier && mien.demandes.is_empty());
+    assert!(ent.postbac_designer(etab, vs, dir).await.is_err());
+    assert!(ent.postbac_mon_justificatif_repondre(etab, vs, d.id, "réponse").await.is_err());
     // Après signature, une nouvelle liste en préparation peut s'ouvrir.
     assert_ne!(ent.postbac_liste_preparer(etab, vs, "cpe", annee).await.unwrap(), liste);
     // Une liste vide ne se signe pas.

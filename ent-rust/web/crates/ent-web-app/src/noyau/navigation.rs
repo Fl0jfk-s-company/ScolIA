@@ -489,6 +489,8 @@ pub const POSTBAC: &str = "/web/postbac";
 pub const MES_COLLES: &str = "/web/postbac/colles";
 /// « Mon BTS » de l'étudiant (et des titulaires d'un étudiant mineur).
 pub const MON_BTS: &str = "/web/postbac/mon-bts";
+/// « Mon colloscope » de l'étudiant de CPGE.
+pub const MON_COLLOSCOPE: &str = "/web/postbac/mon-colloscope";
 pub const GUICHET_FINANCIER: &str = "/web/guichet";
 pub const PAYEURS_ELEVE: &str = "/web/payeurs";
 pub const COMPTES_DEBITEURS: &str = "/web/comptes-debiteurs";
@@ -539,6 +541,14 @@ fn entree(libelle: &str, href: &str, icone: NomIcone) -> EntreeNav {
 pub fn avec_mon_bts(mut entrees: Vec<EntreeNav>, a_un_dossier: bool) -> Vec<EntreeNav> {
     if a_un_dossier {
         entrees.push(entree("Mon BTS", MON_BTS, NomIcone::Ecole));
+    }
+    entrees
+}
+
+/// « Mon colloscope » : proposé seulement à l'étudiant qui a des colles ou un trinôme publiés.
+pub fn avec_mon_colloscope(mut entrees: Vec<EntreeNav>, a_des_colles: bool) -> Vec<EntreeNav> {
+    if a_des_colles {
+        entrees.push(entree("Mon colloscope", MON_COLLOSCOPE, NomIcone::Ecole));
     }
     entrees
 }
@@ -2228,6 +2238,13 @@ mod tests {
         }
         let prof = adresses(droits_du_role("prof"), &DroitsMoteur::default());
         assert!(!prof.iter().any(|x| x == PRELEVEMENTS));
+    }
+
+    #[test]
+    fn mon_colloscope_seulement_avec_des_colles() {
+        let a_la_page = |v: Vec<EntreeNav>| v.iter().any(|e| e.href == MON_COLLOSCOPE);
+        assert!(a_la_page(avec_mon_colloscope(Vec::new(), true)));
+        assert!(!a_la_page(avec_mon_colloscope(Vec::new(), false)));
     }
 
     #[test]

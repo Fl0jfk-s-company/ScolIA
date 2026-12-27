@@ -313,6 +313,17 @@ pub fn AppCoquille() -> impl IntoView {
                 || client.mes_seances().await.is_ok_and(|l| !l.is_empty())
         }
     });
+    // Étudiant de CPGE : « Mon colloscope » seulement s'il a des colles ou un trinôme.
+    let colloscope_cpge = LocalResource::new(move || {
+        let concerne = droits.get().mes_absences;
+        async move {
+            concerne
+                && session::client()
+                    .cpge_mon_colloscope()
+                    .await
+                    .is_ok_and(|m| !m.colles.is_empty() || !m.camarades.is_empty())
+        }
+    });
     let entrees = Signal::derive(move || {
         let mut base = navigation::entrees_avec_moteur(droits.get(), &moteur.get());
         if !ecole.get() {
@@ -324,9 +335,12 @@ pub fn AppCoquille() -> impl IntoView {
         let base = navigation::avec_livret(base, livret.get() == Some(true));
         let base = navigation::avec_mes_instances(base, mes_instances.get() == Some(true));
         navigation::avec_compteur_messages(
-            navigation::avec_mon_bts(
-                navigation::avec_inclusion(base, &acces_inclusion.get()),
-                dossiers_bts.get() == Some(true),
+            navigation::avec_mon_colloscope(
+                navigation::avec_mon_bts(
+                    navigation::avec_inclusion(base, &acces_inclusion.get()),
+                    dossiers_bts.get() == Some(true),
+                ),
+                colloscope_cpge.get() == Some(true),
             ),
             total_non_lus.get(),
         )

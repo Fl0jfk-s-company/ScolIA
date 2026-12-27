@@ -697,6 +697,8 @@ mod paie_rh1b;
 mod paie_rh1c;
 /// Socle 51, lot PBA5 : boursiers, dispenses, justificatifs et liste CROUS signée.
 pub mod postbac_pba5;
+/// Socle 51, lot PBA5 (suite) : seuil d'assiduité, alerte, information préalable, libre-service et désignations.
+pub mod postbac_pba5_suite;
 /// Socle 51, lots PBA0 et PBA1 : statut d'apprenant daté (périodes, journal, projection, reprise).
 pub mod ia_conversations;
 pub mod ia_commandes;
@@ -718,6 +720,7 @@ pub mod postbac_pba1;
 /// Socle 51, lot PBA6 (calendrier) : alternance, exceptions, lieu attendu.
 pub mod postbac_pba2;
 pub mod postbac_pba4;
+pub mod postbac_pba4_suite;
 pub mod postbac_bts;
 pub mod postbac_releve;
 pub mod postbac_ref;
@@ -1970,6 +1973,8 @@ mod tests_postbac_pba2;
 mod tests_postbac_pba3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_postbac_pba4_suite;
 #[cfg(all(test, feature = "labo"))]
 mod tests_suivi_so1;
 #[cfg(all(test, feature = "labo"))]

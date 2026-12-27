@@ -47,6 +47,7 @@ pub fn PageAccueil() -> impl IntoView {
         />
         <div class="accueil-veine" aria-hidden="true"></div>
         <crate::modules::postbac::LienMonBts/>
+        <crate::modules::postbac_crous_suivi::LienMaBourse/>
         {move || match portail.get() {
             None => view! {
                 <GrilleBento libelle="Tableau de bord">

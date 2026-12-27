@@ -75,6 +75,7 @@ fn Colles(matieres: Vec<Choix>, agents: Vec<Choix>) -> impl IntoView {
     let (m, a) = (matieres.clone(), agents.clone());
     view! {
         <RetourEcriture ecriture=ecr/>
+        <p><a class="ui-btn ui-btn--secondaire" href=ent_web_api::adresse_mon_planning_colleur() download="mes-colles.pdf">"Imprimer mes colles à venir (PDF)"</a></p>
         <section class="fgc-section" aria-labelledby="co-jour">
             <h2 id="co-jour" class="vs-section-titre">"Colles du jour"</h2>
             <ChampTexte id="co-date" libelle="Jour" valeur=jour aide="AAAA-MM-JJ"/>

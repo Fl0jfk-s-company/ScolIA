@@ -12,6 +12,7 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use crate::modules::apprentissage_cfa::uuid_saisi;
+use crate::modules::apprentissage_mineurs::{AteliersReglementes, DossierJeune, FormReferent};
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -83,7 +84,7 @@ pub fn PageApprentissageSuivi() -> impl IntoView {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
             Some(Ok(_)) if !droits.get().personnel => view! { <AccesRefuse message="Cette page est réservée au personnel."/> }.into_any(),
-            Some(Ok(_)) => view! { <p><a href=super::apprentissage_contrats::ADRESSE_APPRENTISSAGE_CONTRATS>"Contrats et calendrier d'alternance"</a>" · "<a href=super::apprentissage_cfa::ADRESSE_APPRENTISSAGE_CFA>"Échanges avec le CFA, indicateurs et aptitudes"</a>" · "<a href=super::apprentissage_imports::ADRESSE_APPRENTISSAGE_IMPORTS>"Fichiers reçus du CFA"</a>" · "<a href=super::apprentissage_qualite::ADRESSE_APPRENTISSAGE_QUALITE>"Taxe d'apprentissage et conseil de perfectionnement"</a></p><Alertes/><Contrats/><Derogations/><Referents/> }.into_any(),
+            Some(Ok(_)) => view! { <p><a href=super::apprentissage_contrats::ADRESSE_APPRENTISSAGE_CONTRATS>"Contrats et calendrier d'alternance"</a>" · "<a href=super::apprentissage_cfa::ADRESSE_APPRENTISSAGE_CFA>"Échanges avec le CFA, indicateurs et aptitudes"</a>" · "<a href=super::apprentissage_imports::ADRESSE_APPRENTISSAGE_IMPORTS>"Fichiers reçus du CFA"</a>" · "<a href=super::apprentissage_qualite::ADRESSE_APPRENTISSAGE_QUALITE>"Taxe d'apprentissage et conseil de perfectionnement"</a></p><Alertes/><Contrats/><Derogations/><AteliersReglementes/><DossierJeune/><Referents/> }.into_any(),
         }}
     }
 }
@@ -527,7 +528,9 @@ fn UneDerogation(derogation: DerogationTravaux, ecriture: Ecriture) -> impl Into
 #[component]
 fn Referents() -> impl IntoView {
     let liste = LocalResource::new(|| async { session::client().apprentissage_referents().await });
+    let ecr = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
     view! {
+        <RetourEcriture ecriture=ecr/>
         <section class="fgc-section" aria-labelledby="ap-ref">
             <h2 id="ap-ref" class="vs-section-titre">"Référents"</h2>
             {move || match liste.get() {
@@ -536,9 +539,10 @@ fn Referents() -> impl IntoView {
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun référent" message="Aucun référent handicap ni mobilité n'est désigné."/> }.into_any(),
                 Some(Ok(l)) => view! { <ul>{l.into_iter().map(|r: ReferentApprentissage| view! {
-                    <li>{libelle_referent(&r.nature)}" depuis le "{r.du.to_string()}{r.au.map(|a| format!(" jusqu'au {a}"))}</li>
+                    <li>{libelle_referent(&r.nature)}" : "{r.nom}", depuis le "{r.du.to_string()}{r.au.map(|a| format!(" jusqu'au {a}"))}</li>
                 }).collect_view()}</ul> }.into_any(),
             }}
+            <FormReferent ecriture=ecr/>
         </section>
     }
 }
