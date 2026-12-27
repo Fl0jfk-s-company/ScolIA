@@ -473,6 +473,8 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let ma_presence = tous.iter().find(|p| p.0 == user).and_then(|p| p.4.clone());
+        // Une signature ne se refait pas : le bouton disparaît une fois la feuille signée.
+        let deja_signe = tous.iter().any(|p| p.0 == user && p.5.is_some());
         let invite = tous.iter().any(|p| p.0 == user);
         let nb_destinataires = tous.iter().filter(|p| p.0 != user).count();
         let participants = tous
@@ -552,7 +554,7 @@ impl PgEnt {
             suites,
             je_suis_organisateur: l.organisateur_user_id == user,
             je_peux_rediger: redacteur,
-            je_peux_emarger: invite && ouverte && l.statut == "publie" && !diffuse,
+            je_peux_emarger: invite && ouverte && l.statut == "publie" && !diffuse && !deja_signe,
             ma_presence,
             nb_destinataires,
         })
