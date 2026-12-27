@@ -1475,7 +1475,8 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.peut_publier() {
         v.push(entree("Publications", PUBLICATIONS, NomIcone::Annonce));
     }
-    if droits.portail_famille || droits.mes_absences {
+    // Les personnels y lisent leurs notes de service.
+    if droits.portail_famille || droits.mes_absences || droits.personnel {
         v.push(entree("Informations", INFORMATIONS, NomIcone::Annonce));
     }
     if moteur.peut_gerer_rencontres() {
@@ -2190,6 +2191,7 @@ mod tests {
                 EXAMENS_MES_SURVEILLANCES,
                 RENDEZ_VOUS,
                 FICHES_DIALOGUE,
+                INFORMATIONS,
                 MESSAGES_COLLEGUES,
                 MESSAGES
             ]
@@ -2240,6 +2242,7 @@ mod tests {
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
+                INFORMATIONS,
                 MESSAGES_COLLEGUES,
                 MESSAGES,
                 INSCRIPTIONS,
@@ -2289,6 +2292,7 @@ mod tests {
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
+                INFORMATIONS,
                 MESSAGES_COLLEGUES
             ],
             "ni vie scolaire, ni absences, pas de messagerie"
@@ -2389,6 +2393,7 @@ mod tests {
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
+                INFORMATIONS,
                 MESSAGES_COLLEGUES,
                 MESSAGES
             ]

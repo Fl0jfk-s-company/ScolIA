@@ -31,7 +31,7 @@ pub struct SaisiePublication {
     pub public_vise: String,
     pub importante: bool,
     pub justification: String,
-    /// `etablissement` ou `classe`.
+    /// `etablissement`, `classe`, un régime, ou un profil du personnel.
     pub cible: String,
     pub classe_id: String,
 }
@@ -44,6 +44,7 @@ pub fn natures_ouvertes() -> Vec<(String, String)> {
         "lettre",
         "campagne",
         "avis_organisation",
+        "note_service",
     ]
     .iter()
     .map(|n| (n.to_string(), libelle_nature(n).to_string()))
@@ -51,10 +52,15 @@ pub fn natures_ouvertes() -> Vec<(String, String)> {
 }
 
 pub fn publics_ouverts() -> Vec<(String, String)> {
-    ["responsables", "eleves", "responsables_et_eleves"]
-        .iter()
-        .map(|n| (n.to_string(), libelle_public(n).to_string()))
-        .collect()
+    [
+        "responsables",
+        "eleves",
+        "responsables_et_eleves",
+        "personnels",
+    ]
+    .iter()
+    .map(|n| (n.to_string(), libelle_public(n).to_string()))
+    .collect()
 }
 
 /// Contrôle de forme du texte (le serveur reste juge) : titre, chapeau et texte sans balisage.
@@ -91,6 +97,35 @@ pub fn verifier_texte(
     ))
 }
 
+/// Destinataires proposés selon le public : jamais de classe pour les personnels, jamais de profil pour les familles.
+pub fn cibles_pour(public: &str) -> Vec<(String, String)> {
+    let l: &[(&str, &str)] = if public == "personnels" {
+        &[
+            ("etablissement", "Tout le personnel"),
+            ("enseignants", "Les enseignants"),
+            ("vie_scolaire", "Les CPE"),
+            ("administratifs", "Administratif, comptabilité et accueil"),
+            ("direction", "La direction"),
+            ("sante", "Infirmerie et psychologue"),
+            (
+                "autres_personnels",
+                "Les autres personnels (surveillants, agents…)",
+            ),
+        ]
+    } else {
+        &[
+            ("classe", "Une classe"),
+            ("etablissement", "Tout l'établissement"),
+            ("demi_pensionnaires", "Les demi-pensionnaires"),
+            ("internes", "Les internes"),
+            ("externes", "Les externes"),
+        ]
+    };
+    l.iter()
+        .map(|(v, t)| (v.to_string(), t.to_string()))
+        .collect()
+}
+
 pub fn composer(s: &SaisiePublication) -> Result<NouvellePublicationBody, String> {
     let (titre, chapeau, corps) = verifier_texte(&s.titre, &s.chapeau, &s.corps)?;
     let justification = s.justification.trim();
@@ -100,6 +135,15 @@ pub fn composer(s: &SaisiePublication) -> Result<NouvellePublicationBody, String
         return Err(
             "Une publication importante se justifie en une phrase (300 caractères au plus).".into(),
         );
+    }
+    if s.nature == "note_service" && s.public_vise != "personnels" {
+        return Err("Une note de service s'adresse aux personnels.".into());
+    }
+    if !cibles_pour(&s.public_vise)
+        .iter()
+        .any(|(v, _)| v == &s.cible)
+    {
+        return Err("Choisissez les destinataires.".into());
     }
     let critere = match s.cible.as_str() {
         "etablissement" => CritereAudienceDto {
@@ -115,7 +159,9 @@ pub fn composer(s: &SaisiePublication) -> Result<NouvellePublicationBody, String
                     .map_err(|_| "Choisissez une classe.".to_string())?,
             ),
         },
-        regime @ ("demi_pensionnaires" | "internes" | "externes") => CritereAudienceDto {
+        regime @ ("demi_pensionnaires" | "internes" | "externes" | "enseignants"
+        | "vie_scolaire" | "administratifs" | "direction" | "sante"
+        | "autres_personnels") => CritereAudienceDto {
             sens: "inclure".into(),
             type_: regime.into(),
             cible_id: None,
@@ -199,10 +245,12 @@ pub fn obstacle(a: &ApercuPublicationDto) -> Option<String> {
 
 /// Les chiffres de l'aperçu, en phrases.
 pub fn lignes_apercu(a: &ApercuPublicationDto) -> Vec<String> {
-    let mut l = vec![
-        format!("{} élève(s) concerné(s)", a.nb_eleves),
-        format!("{} personne(s) informée(s)", a.nb_destinataires),
-    ];
+    let mut l = Vec::new();
+    // Aux personnels, aucun élève n'est concerné : ne pas l'annoncer.
+    if a.nb_eleves > 0 || a.nb_destinataires == 0 {
+        l.push(format!("{} élève(s) concerné(s)", a.nb_eleves));
+    }
+    l.push(format!("{} personne(s) informée(s)", a.nb_destinataires));
     if a.nb_eleves_sans_destinataire > 0 {
         l.push(format!(
             "{} élève(s) sans destinataire joignable (aucun responsable avec lien actif ou compte)",
@@ -513,6 +561,9 @@ pub fn libelle_acte(a: &str) -> &'static str {
         "affichage_regle" => "Période d'affichage réglée",
         "corrigee" => "Corrigée",
         "retiree" => "Retirée",
+        "suivi_regle" => "Suivi de lecture réglé",
+        "relancee" => "Relance envoyée",
+        "preuve_exportee" => "Preuve de diffusion téléchargée",
         _ => "Acte",
     }
 }
@@ -972,6 +1023,9 @@ mod tests {
             "affichage_regle",
             "corrigee",
             "retiree",
+            "suivi_regle",
+            "relancee",
+            "preuve_exportee",
         ] {
             assert_ne!(libelle_acte(a), "Acte", "{a}");
         }
@@ -1002,6 +1056,7 @@ mod tests {
             classes: vec![],
             non_touches_liste: vec![],
             sans_prise: vec![],
+            preuve_disponible: false,
         }
     }
 

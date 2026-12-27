@@ -26,9 +26,9 @@ use crate::noyau::temps::aujourdhui;
 use actions::{Affichage, Corriger, Epingle, Historique, ModifierTexte, RetraitPublication};
 use apercu::{ApercuOuvert, ModeApercu, PanneauApercu, SignalApercu};
 use modele::{
-    actions_auteur, avertissement_etat, composer, etat_prise_fil, etiquettes_fil, libelle_nature,
-    libelle_public, libelle_statut, lignes_etat, natures_ouvertes, peut_suivre, publics_ouverts,
-    reglages_suivi, ton_statut, ActionAuteur, SaisiePublication, SaisieSuivi,
+    actions_auteur, avertissement_etat, cibles_pour, composer, etat_prise_fil, etiquettes_fil,
+    libelle_nature, libelle_public, libelle_statut, lignes_etat, natures_ouvertes, peut_suivre,
+    publics_ouverts, reglages_suivi, ton_statut, ActionAuteur, SaisiePublication, SaisieSuivi,
 };
 use suivi::{SectionFamillesNonTouchees, SuiviPublication};
 
@@ -52,7 +52,7 @@ pub fn PagePublications() -> impl IntoView {
         <EnTetePage
             surtitre="Communication".to_string()
             titre="Publications de l'établissement".to_string()
-            sous_titre="Une information aux familles ou aux élèves, lisible dans l'ENT. Rien n'est publié avant votre confirmation.".to_string()
+            sous_titre="Une information aux familles, aux élèves ou aux personnels, lisible dans l'ENT. Rien n'est publié avant votre confirmation.".to_string()
         />
         <RetourEcriture ecriture=ecriture/>
         {move || match apercu.get() {
@@ -163,6 +163,18 @@ fn FormulairePublication(
     let echeance = RwSignal::new(String::new());
     let due = RwSignal::new(false);
     let erreur = RwSignal::new(None::<String>);
+    // Une note de service va aux personnels ; changer de public repart sur des destinataires qui lui conviennent.
+    Effect::new(move |_| {
+        if nature.get() == "note_service" {
+            public_vise.set("personnels".to_string());
+        }
+    });
+    Effect::new(move |_| {
+        let choix = cibles_pour(&public_vise.get());
+        if !choix.iter().any(|(v, _)| *v == cible.get_untracked()) {
+            cible.set(choix[0].0.clone());
+        }
+    });
     let preparer = Callback::new(move |_| {
         let saisie = SaisiePublication {
             nature: nature.get_untracked(),
@@ -179,7 +191,7 @@ fn FormulairePublication(
             &SaisieSuivi {
                 prise_connaissance: prise.get_untracked(),
                 echeance: echeance.get_untracked(),
-                information_due: due.get_untracked(),
+                information_due: due.get_untracked() && public_vise.get_untracked() != "personnels",
             },
             aujourdhui(),
         );
@@ -219,18 +231,9 @@ fn FormulairePublication(
             <ChampTexte id="pub-chapeau" libelle="Chapeau (facultatif)" valeur=chapeau/>
             <ZoneTexte id="pub-corps" libelle="Texte" valeur=corps requis=true/>
             <Selection id="pub-public" libelle="Qui est informé" valeur=public_vise options=publics_ouverts()/>
-            <Selection
-                id="pub-cible"
-                libelle="Destinataires"
-                valeur=cible
-                options=vec![
-                    ("classe".to_string(), "Une classe".to_string()),
-                    ("etablissement".to_string(), "Tout l'établissement".to_string()),
-                    ("demi_pensionnaires".to_string(), "Les demi-pensionnaires".to_string()),
-                    ("internes".to_string(), "Les internes".to_string()),
-                    ("externes".to_string(), "Les externes".to_string()),
-                ]
-            />
+            {move || view! {
+                <Selection id="pub-cible" libelle="Destinataires" valeur=cible options=cibles_pour(&public_vise.get())/>
+            }}
             {move || (cible.get() == "classe").then(|| match classes.get() {
                 Some(Ok(l)) => {
                     let mut options = vec![(String::new(), "— Choisir une classe —".to_string())];
@@ -247,7 +250,9 @@ fn FormulairePublication(
             {move || prise.get().then(|| view! {
                 <ChampTexte id="pub-prise-echeance" libelle="À faire avant le (facultatif)" valeur=echeance genre="date"/>
             })}
-            <Case id="pub-due" libelle="Information due : signaler les familles qui ne la lisent pas" coche=due/>
+            {move || (public_vise.get() != "personnels").then(|| view! {
+                <Case id="pub-due" libelle="Information due : signaler les familles qui ne la lisent pas" coche=due/>
+            })}
             {move || erreur.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
             <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>
                 "Voir les destinataires"

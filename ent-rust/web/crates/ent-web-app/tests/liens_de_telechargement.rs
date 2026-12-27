@@ -25,6 +25,7 @@ const ADRESSES_VERIFIEES: &[&str] = &[
     "lien_fiche_pdf(v.id)", // test de `modele`
     "ent_web_api::lien_fichier_dsn(id)", // préfixe du relais, test de `ent-web-api`
     "ent_web_api::lien_fichier_duerp(id)", // préfixe du relais, test de `ent-web-api`
+    "ent_web_api::lien_preuve_diffusion(id)", // test de `ent-web-api`
     "chemin_fichier(dossier_id, &p.code)", // pièces d'inscription (contrôle 2)
 ];
 

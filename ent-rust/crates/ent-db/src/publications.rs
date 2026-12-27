@@ -294,7 +294,13 @@ async fn ecrire_criteres(
             TypeCritere::Etablissement
             | TypeCritere::DemiPensionnaires
             | TypeCritere::Internes
-            | TypeCritere::Externes => (None, None, None),
+            | TypeCritere::Externes
+            | TypeCritere::Enseignants
+            | TypeCritere::VieScolaire
+            | TypeCritere::Administratifs
+            | TypeCritere::Direction
+            | TypeCritere::Sante
+            | TypeCritere::AutresPersonnels => (None, None, None),
         };
         sqlx::query(
             "INSERT INTO ent_pub_audience_critere (id, etablissement_id, publication_id, sens, type, niveau_id, classe_id, groupe_id)
@@ -327,7 +333,13 @@ pub(crate) async fn verifier_criteres(
             TypeCritere::Etablissement
             | TypeCritere::DemiPensionnaires
             | TypeCritere::Internes
-            | TypeCritere::Externes => {
+            | TypeCritere::Externes
+            | TypeCritere::Enseignants
+            | TypeCritere::VieScolaire
+            | TypeCritere::Administratifs
+            | TypeCritere::Direction
+            | TypeCritere::Sante
+            | TypeCritere::AutresPersonnels => {
                 if limite.is_some() {
                     return Err(EntDbError::Forbidden);
                 }
@@ -378,6 +390,13 @@ async fn resoudre_audience_pub(
     public: PublicVise,
     limite: &Option<HashSet<Uuid>>,
 ) -> Result<Audience, EntDbError> {
+    if public == PublicVise::Personnels {
+        // Le périmètre d'un auteur limité porte sur des élèves : il ne vise jamais les personnels.
+        if limite.is_some() {
+            return Err(EntDbError::Forbidden);
+        }
+        return audience_personnels(conn, etab, criteres).await;
+    }
     let (jour,): (NaiveDate,) = sqlx::query_as("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(&mut *conn).await?;
     let inclus = eleves_des_criteres(conn, etab, criteres, SensCritere::Inclure, jour).await?;
     let exclus = eleves_des_criteres(conn, etab, criteres, SensCritere::Exclure, jour).await?;
@@ -437,6 +456,36 @@ async fn resoudre_audience_pub(
         destinataires: destinataires.into_iter().collect(),
         comptes_eleves,
         eleves_sans_destinataire: sans,
+    })
+}
+
+/// Les comptes du personnel désignés par les critères (inclusions − exclusions). Sans élève : chacun est informé en son
+/// nom. L'accès est relu à chaque calcul : un compte suspendu, fermé ou arrivé à sa date de fin n'est pas destinataire.
+async fn audience_personnels(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    criteres: &[CritereAudience],
+) -> Result<Audience, EntDbError> {
+    let comptes: Vec<(Uuid, String)> =
+        sqlx::query_as("SELECT user_id, role FROM ent_membership WHERE etablissement_id = $1 AND ent_acces_ouvert(user_id, etablissement_id)")
+            .bind(etab)
+            .fetch_all(&mut *conn)
+            .await?;
+    let vise = |role: &str, sens: SensCritere| {
+        criteres
+            .iter()
+            .any(|c| c.sens == sens && c.type_.couvre_profil(role))
+    };
+    let destinataires: BTreeSet<(Uuid, Option<Uuid>)> = comptes
+        .into_iter()
+        .filter(|(_, role)| vise(role, SensCritere::Inclure) && !vise(role, SensCritere::Exclure))
+        .map(|(u, _)| (u, None))
+        .collect();
+    Ok(Audience {
+        eleves: Vec::new(),
+        destinataires: destinataires.into_iter().collect(),
+        comptes_eleves: Default::default(),
+        eleves_sans_destinataire: 0,
     })
 }
 
@@ -590,7 +639,8 @@ pub(crate) async fn diffuser(
                 source_type: "systeme",
                 source_id: id,
                 cle_dedup: format!("pub:{id}"),
-                droit_requis: if compte_eleve { None } else { Some("lien") },
+                // Le lien n'est relu que pour un responsable ; un personnel est destinataire en son nom.
+                droit_requis: if compte_eleve || e.is_none() { None } else { Some("lien") },
                 regroupable: false,
                 canaux_voulus: &["email", "push"],
             },
@@ -802,6 +852,7 @@ impl PgEnt {
     ) -> Result<(Audience, Vec<CritereAudience>), EntDbError> {
         let criteres = criteres_de(conn, etab, id).await?;
         verifier_criteres(conn, etab, &criteres, limite).await?;
+        domain_eleve::publication::criteres_du_public(&criteres, public).map_err(refus)?;
         let audience = resoudre_audience_pub(conn, etab, &criteres, public, limite).await?;
         Ok((audience, criteres))
     }
@@ -892,7 +943,11 @@ impl PgEnt {
         }
         // Quatre yeux (§9.2) : au-delà du seuil ou pour l'établissement entier, seule une publication validée par
         // une autre personne part.
-        if b.valide_par.is_none() && domain_eleve::publication::validation_requise(&criteres, nb_users.len()) {
+        // Une note aux personnels part sous la seule signature de son auteur (socle 17, §7).
+        if b.public != PublicVise::Personnels
+            && b.valide_par.is_none()
+            && domain_eleve::publication::validation_requise(&criteres, nb_users.len())
+        {
             return Err(EntDbError::ConflitDossier(
                 "cette publication touche l'établissement entier ou plus de 200 personnes : la soumettre à validation",
             ));
