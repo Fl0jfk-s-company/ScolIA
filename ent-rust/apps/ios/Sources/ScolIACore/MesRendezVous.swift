@@ -76,7 +76,7 @@ public enum MesRendezVous {
     public static let declaration = DeclarationModule(.mesRendezVous) { _ in true }
 
     public static let motifs = ["resultats", "comportement", "assiduite", "orientation", "organisation", "sante_logistique", "autre"]
-    public static let modalites = ["presentiel", "visio", "telephone"]
+    public static let modalites = ["sur_place", "visio", "telephone"]
     public static let creneauxMax = 3
 
     public static func libelleStatut(_ s: String) -> String {
@@ -123,7 +123,7 @@ public enum MesRendezVous {
 
     public static func libelleModalite(_ m: String) -> String {
         switch m {
-        case "presentiel": return "En présentiel"
+        case "sur_place": return "Sur place"
         case "visio": return "En visio"
         case "telephone": return "Par téléphone"
         default: return "Modalité à préciser"

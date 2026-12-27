@@ -499,7 +499,6 @@ impl PgEnt {
         }
     }
 
-    /// Créneaux d'une campagne ouverte, pour un enfant : seuls les hôtes habilités sur lui.
     /// Campagnes dont la réservation est ouverte aujourd'hui et où au moins un hôte suit cet enfant.
     pub async fn agenda_campagnes_ouvertes(
         &self,
@@ -551,6 +550,7 @@ impl PgEnt {
         Ok(sortie)
     }
 
+    /// Créneaux d'une campagne ouverte, pour un enfant : seuls les hôtes habilités sur lui.
     pub async fn agenda_campagne_creneaux(
         &self,
         a: &Acteur<'_>,

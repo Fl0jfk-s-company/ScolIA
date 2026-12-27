@@ -8,7 +8,7 @@ final class CampagnesRdvReunionsTests: XCTestCase {
     }
 
     private func creneau(_ id: String, _ hote: String, _ libre: Bool, pris: String? = nil) -> CreneauCampagne {
-        CreneauCampagne(id: id, hoteUserId: hote, hoteNom: "M. Sol", salleLibelle: nil, modalite: "presentiel",
+        CreneauCampagne(id: id, hoteUserId: hote, hoteNom: "M. Sol", salleLibelle: nil, modalite: "sur_place",
                         debut: "2027-01-12T16:00:00Z", fin: "2027-01-12T16:10:00Z", libre: libre, dejaReserveRdvId: pris)
     }
 

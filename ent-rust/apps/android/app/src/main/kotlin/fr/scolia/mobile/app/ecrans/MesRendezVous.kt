@@ -361,7 +361,7 @@ private fun FormulaireDemandeRdv(
     var hote by remember(enfant.id) { mutableStateOf<Pair<String, String>?>(null) }
     var motif by remember { mutableStateOf("resultats") }
     var detail by remember { mutableStateOf("") }
-    var modalite by remember { mutableStateOf("presentiel") }
+    var modalite by remember { mutableStateOf("sur_place") }
     var accessibilite by remember { mutableStateOf(false) }
     var interprete by remember { mutableStateOf(false) }
     var tente by remember { mutableStateOf(false) }

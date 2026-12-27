@@ -82,7 +82,7 @@ object MesRendezVous {
     val DECLARATION: DeclarationModule = declarer(MODULE) { true }
 
     val MOTIFS = listOf("resultats", "comportement", "assiduite", "orientation", "organisation", "sante_logistique", "autre")
-    val MODALITES = listOf("presentiel", "visio", "telephone")
+    val MODALITES = listOf("sur_place", "visio", "telephone")
     const val CRENEAUX_MAX = 3
 
     private val PARIS: ZoneId = ZoneId.of("Europe/Paris")
@@ -125,7 +125,7 @@ object MesRendezVous {
     }
 
     fun libelleModalite(m: String) = when (m) {
-        "presentiel" -> "En présentiel"
+        "sur_place" -> "Sur place"
         "visio" -> "En visio"
         "telephone" -> "Par téléphone"
         else -> "Modalité à préciser"

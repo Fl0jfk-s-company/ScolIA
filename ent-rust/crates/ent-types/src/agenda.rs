@@ -629,6 +629,9 @@ pub const NATURES_RDV: &[&str] = &[
 ];
 
 /// Motifs courts d'une demande (liste fermée, texte libre facultatif à côté).
+/// Modalités d'un rendez-vous, celles de la base : le serveur refuse toute autre valeur.
+pub const MODALITES_RDV: [&str; 3] = ["sur_place", "visio", "telephone"];
+
 pub const MOTIFS_RDV: &[&str] = &[
     "resultats",
     "comportement",

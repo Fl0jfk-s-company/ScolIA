@@ -56,7 +56,7 @@ fn invalide(m: &'static str) -> EntDbError {
     EntDbError::SaisieInvalide(m)
 }
 
-const MODALITES: [&str; 3] = ["sur_place", "telephone", "visio"];
+const MODALITES: [&str; 3] = ent_types::agenda::MODALITES_RDV;
 
 fn est_exclusion(e: &sqlx::Error) -> bool {
     e.as_database_error()

@@ -7,8 +7,8 @@ use ent_types::agenda::{
     AjouterHoteCampagne, CampagneVue, CreneauCampagneVue, GenererCreneaux, NouvelleCampagne,
 };
 use ent_web_ui::{
-    Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Taille, TonEtat,
-    Variante,
+    Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Selection, Squelette, Taille,
+    TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -156,6 +156,13 @@ fn Campagne(campagne: CampagneVue, ecriture: Ecriture) -> impl IntoView {
         campagne.duree_min
     );
     let actions = actions_campagne(&campagne.statut);
+    let fermer = RwSignal::new(false);
+    let appliquer = move |action: &'static str| {
+        ecriture.lancer(async move {
+            session::client().agenda_campagne_statut(id, action).await?;
+            Ok("Campagne mise à jour.".to_string())
+        });
+    };
     view! {
         <section class="agd-rdv">
             <h2>{campagne.nom.clone()}</h2>
@@ -177,13 +184,14 @@ fn Campagne(campagne: CampagneVue, ecriture: Ecriture) -> impl IntoView {
                 view! {
                     <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours
                         on_click=Callback::new(move |_| {
-                            ecriture.lancer(async move {
-                                session::client().agenda_campagne_statut(id, action).await?;
-                                Ok("Campagne mise à jour.".to_string())
-                            });
+                            if action == "fermer" { fermer.set(true) } else { appliquer(action) }
                         })>{libelle}</Bouton>
                 }
             }).collect_view()}
+            <Confirmation ouvert=fermer id=format!("camp-{id}-fermer") titre="Fermer la campagne ?"
+                message="Une campagne fermée ne se rouvre pas. Les rendez-vous déjà pris sont conservés. Pour une pause, choisissez Suspendre."
+                libelle_confirmer="Fermer définitivement" danger=true
+                on_confirmer=Callback::new(move |_| appliquer("fermer"))/>
         </section>
     }
 }
@@ -417,7 +425,7 @@ mod tests {
             hote_user_id: Uuid::from_u128(h),
             hote_nom: None,
             salle_libelle: None,
-            modalite: "presentiel".into(),
+            modalite: "sur_place".into(),
             debut: chrono::Utc::now(),
             fin: chrono::Utc::now(),
             libre: true,

@@ -77,7 +77,7 @@ pub fn libelle_motif_rdv(motif: &str) -> &'static str {
 
 pub fn libelle_modalite_rdv(modalite: &str) -> &'static str {
     match modalite {
-        "presentiel" => "En présentiel",
+        "sur_place" => "Sur place",
         "visio" => "En visio",
         "telephone" => "Par téléphone",
         _ => "Modalité à préciser",
@@ -395,7 +395,7 @@ mod tests {
             initiative: "personnel".into(),
             motif_categorie: "resultats".into(),
             motif_detail: None,
-            modalite: "presentiel".into(),
+            modalite: "sur_place".into(),
             salle_libelle: None,
             lieu_texte: None,
             debut: None,

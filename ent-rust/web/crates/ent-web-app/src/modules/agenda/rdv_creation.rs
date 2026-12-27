@@ -23,7 +23,7 @@ pub const MOTIFS: [&str; 7] = [
     "autre",
 ];
 
-pub const MODALITES: [&str; 3] = ["presentiel", "visio", "telephone"];
+pub const MODALITES: [&str; 3] = ent_types::agenda::MODALITES_RDV;
 
 fn options(codes: &[&str], libelle: fn(&str) -> &'static str) -> Vec<(String, String)> {
     codes
@@ -146,7 +146,7 @@ pub fn ProposerUnRendezVous(ecriture: Ecriture) -> impl IntoView {
 fn Proposition(eleve: Uuid, nom: String, ecriture: Ecriture) -> impl IntoView {
     let motif = RwSignal::new("resultats".to_string());
     let detail = RwSignal::new(String::new());
-    let modalite = RwSignal::new("presentiel".to_string());
+    let modalite = RwSignal::new("sur_place".to_string());
     let lieu = RwSignal::new(String::new());
     let inviter = RwSignal::new(false);
     let obligatoire = RwSignal::new(false);
@@ -260,7 +260,7 @@ fn Demande(enfants: Vec<(String, String)>, ecriture: Ecriture) -> impl IntoView 
     let hote = RwSignal::new(String::new());
     let motif = RwSignal::new("resultats".to_string());
     let detail = RwSignal::new(String::new());
-    let modalite = RwSignal::new("presentiel".to_string());
+    let modalite = RwSignal::new("sur_place".to_string());
     let accessibilite = RwSignal::new(false);
     let interprete = RwSignal::new(false);
     let erreur = RwSignal::new(None::<&'static str>);
@@ -347,6 +347,18 @@ mod tests {
 
     fn ligne(j: &str, d: &str, f: &str) -> (String, String, String) {
         (j.into(), d.into(), f.into())
+    }
+
+    #[test]
+    fn chaque_modalite_du_serveur_a_son_libelle() {
+        assert_eq!(MODALITES[0], "sur_place");
+        for m in MODALITES {
+            assert_ne!(
+                crate::modules::agenda::rdv::libelle_modalite_rdv(m),
+                "Modalité à préciser",
+                "{m}"
+            );
+        }
     }
 
     #[test]

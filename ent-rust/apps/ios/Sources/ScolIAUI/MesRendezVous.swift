@@ -324,7 +324,7 @@ private struct DemandeRendezVous: View {
     @State private var hote = ""
     @State private var motif = "resultats"
     @State private var detail = ""
-    @State private var modalite = "presentiel"
+    @State private var modalite = "sur_place"
     @State private var accessibilite = false
     @State private var interprete = false
     @State private var envoi = false

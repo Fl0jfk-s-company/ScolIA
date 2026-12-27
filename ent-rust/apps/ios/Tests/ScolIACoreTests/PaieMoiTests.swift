@@ -43,6 +43,16 @@ final class PaieMoiTests: XCTestCase {
         XCTAssertFalse(try fixture("visites").contains("avis"))
     }
 
+    func testFormationsObligatoiresDecodeesEtDites() async throws {
+        let s = FauxServeur(["GET /rh/moi/obligations": (200, try fixture("obligations"))])
+        let l = try await client(s).paieMesObligations()
+        XCTAssertEqual(l.count, 2)
+        XCTAssertEqual(PaieMoi.libelleFormation(l[0].typeHabilitation), "Sauveteur secouriste du travail")
+        XCTAssertEqual(PaieMoi.phraseFormation(l[0]), "À recycler avant le 10 janvier 2027")
+        XCTAssertEqual(PaieMoi.libelleSituation(l[1].statut), "Manquante")
+        XCTAssertEqual(PaieMoi.phraseFormation(l[1]), "Aucune attestation")
+    }
+
     func testChaqueRequeteEstDansLaListeBlanche() async throws {
         let s = FauxServeur([
             "GET /rh/moi/echeances": (200, try fixture("echeances")),
@@ -58,6 +68,12 @@ final class PaieMoiTests: XCTestCase {
             XCTAssertTrue(liste.contains("\(r.methode) \(chemin)"), "hors liste : \(r.methode) \(chemin)")
             XCTAssertEqual(r.methode, "GET", "lecture seule")
         }
+    }
+
+    func testDemandeIbanConfirmeeParMotDePasse() async throws {
+        let s = FauxServeur(["POST /rh/moi/iban/s1": (201, "")])
+        try await client(s).paieDemanderMonIban(salarieId: "s1", iban: " FR7630006000011234567890189 ", motDePasse: "secret")
+        XCTAssertEqual(s.recues.first?.methode, "POST")
     }
 
     func testPhrasesLimites() {

@@ -13,7 +13,7 @@ class CampagnesRdvReunionsTest {
     private fun client(s: FauxServeur) = ApiClient(FauxServeur.BASE, s, jeton = { "jeton" }, nouvelleCle = { "cle-neuve" })
     private fun me(role: String) = Me("u", "x@y.fr", "e", role, null, 1, "complete", "passkey", "mobile", false)
     private fun creneau(id: String, hote: String, libre: Boolean, pris: String? = null) =
-        CreneauCampagne(id, hote, "M. Sol", null, "presentiel", "2027-01-12T16:00:00Z", "2027-01-12T16:10:00Z", libre, pris)
+        CreneauCampagne(id, hote, "M. Sol", null, "sur_place", "2027-01-12T16:00:00Z", "2027-01-12T16:10:00Z", libre, pris)
 
     @Test
     fun creneaux_par_hote_reservation_et_attente() {

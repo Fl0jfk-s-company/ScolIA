@@ -52,7 +52,7 @@ fn options_personnes(annuaire: &[(Uuid, String)], vide: &str) -> Vec<(String, St
 
 /// Un point par ligne ; `[vote]`, `[débat]` ou `[information]` en tête donne la nature (information
 /// par défaut).
-fn composer_points(texte: &str) -> Vec<SaisiePoint> {
+fn composer_points(texte: &str, avant: &[PointVue]) -> Vec<SaisiePoint> {
     texte
         .lines()
         .map(str::trim)
@@ -67,11 +67,13 @@ fn composer_points(texte: &str) -> Vec<SaisiePoint> {
             } else {
                 ("information", l)
             };
+            // Rapporteur et durée ne se saisissent pas ici : un point gardé garde les siens.
+            let garde = avant.iter().find(|p| p.intitule == reste.trim());
             SaisiePoint {
                 intitule: reste.trim().to_string(),
                 nature: nature.to_string(),
-                rapporteur_user_id: None,
-                duree_min: None,
+                rapporteur_user_id: garde.and_then(|p| p.rapporteur_user_id),
+                duree_min: garde.and_then(|p| p.duree_min),
             }
         })
         .collect()
@@ -282,6 +284,9 @@ fn FormulaireReunion(
             });
         }>
             <Selection id="reu-type" libelle="Type" valeur=type_reunion options=options(TYPES_REUNION)/>
+            {move || (type_reunion.get() == "parents").then(|| view! {
+                <p class="ui-aide">"Seuls des personnels se choisissent ici. Les familles s'ajoutent en publiant l'événement à une classe depuis l'agenda, avant de convoquer."</p>
+            })}
             <ChampTexte id="reu-titre" libelle="Titre" valeur=titre requis=true/>
             <ChampTexte id="reu-jour" libelle="Jour" genre="date" valeur=jour requis=true/>
             <ChampTexte id="reu-hd" libelle="Heure de début" genre="time" valeur=h_debut requis=true/>
@@ -326,6 +331,24 @@ fn FormulaireReunion(
     }
 }
 
+/// Textes en cours de frappe : la page se relit après chaque geste (une présence cochée, une suite), ce qui est écrit reste.
+#[derive(Clone, Copy)]
+struct Brouillon {
+    ordre: RwSignal<String>,
+    ordre_lu: StoredValue<String>,
+    compte_rendu: RwSignal<String>,
+    compte_rendu_lu: StoredValue<String>,
+}
+
+/// Reprend le texte du serveur, sauf si l'utilisateur a modifié le précédent.
+fn reprendre(champ: RwSignal<String>, lu: StoredValue<String>, serveur: String) {
+    let intact = lu.with_value(|l| champ.with_untracked(|c| c == l));
+    if intact {
+        champ.set(serveur.clone());
+    }
+    lu.set_value(serveur);
+}
+
 #[component]
 fn DetailReunion(id: Uuid, recharger: Callback<()>) -> impl IntoView {
     let detail = LocalResource::new(move || async move { session::client().reunion(id).await });
@@ -333,6 +356,12 @@ fn DetailReunion(id: Uuid, recharger: Callback<()>) -> impl IntoView {
         detail.refetch();
         recharger.run(());
     }));
+    let brouillon = Brouillon {
+        ordre: RwSignal::new(String::new()),
+        ordre_lu: StoredValue::new(String::new()),
+        compte_rendu: RwSignal::new(String::new()),
+        compte_rendu_lu: StoredValue::new(String::new()),
+    };
     view! {
         <RetourEcriture ecriture=ecriture/>
         {move || match detail.get() {
@@ -341,13 +370,21 @@ fn DetailReunion(id: Uuid, recharger: Callback<()>) -> impl IntoView {
                 <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| detail.refetch())/>
             }
             .into_any(),
-            Some(Ok(d)) => view! { <CorpsReunion d=d ecriture=ecriture/> }.into_any(),
+            Some(Ok(d)) => {
+                reprendre(brouillon.ordre, brouillon.ordre_lu, texte_points(&d.points));
+                reprendre(
+                    brouillon.compte_rendu,
+                    brouillon.compte_rendu_lu,
+                    d.compte_rendu.clone().unwrap_or_default(),
+                );
+                view! { <CorpsReunion d=d ecriture=ecriture brouillon=brouillon/> }.into_any()
+            }
         }}
     }
 }
 
 #[component]
-fn CorpsReunion(d: ReunionDetail, ecriture: Ecriture) -> impl IntoView {
+fn CorpsReunion(d: ReunionDetail, ecriture: Ecriture, brouillon: Brouillon) -> impl IntoView {
     let id = d.id;
     let version = d.version;
     let diffuse = d.compte_rendu_diffuse_le.is_some();
@@ -356,8 +393,16 @@ fn CorpsReunion(d: ReunionDetail, ecriture: Ecriture) -> impl IntoView {
     let organisateur = d.je_suis_organisateur && !diffuse && !annulee;
     let nb = d.nb_destinataires;
     let deja_convoquee = d.convoquee_le.is_some();
-    let odj = RwSignal::new(texte_points(&d.points));
-    let cr = RwSignal::new(d.compte_rendu.clone().unwrap_or_default());
+    let odj = brouillon.ordre;
+    let cr = brouillon.compte_rendu;
+    let points_lus = StoredValue::new(d.points.clone());
+    let cr_modifie = move || {
+        cr.with(|c| {
+            brouillon
+                .compte_rendu_lu
+                .with_value(|l| c.trim() != l.trim())
+        })
+    };
     let confirmer_convocation = RwSignal::new(false);
     let confirmer_diffusion = RwSignal::new(false);
     let cr_enregistre = d.compte_rendu.clone();
@@ -414,7 +459,7 @@ fn CorpsReunion(d: ReunionDetail, ecriture: Ecriture) -> impl IntoView {
             {editable.then(|| view! {
                 <form on:submit=move |ev| {
                     ev.prevent_default();
-                    let o = OrdreDuJour { version, points: composer_points(&odj.get_untracked()) };
+                    let o = OrdreDuJour { version, points: points_lus.with_value(|p| composer_points(&odj.get_untracked(), p)) };
                     ecriture.lancer(async move {
                         session::client().reunion_ordre_du_jour(id, &o).await?;
                         Ok("Ordre du jour enregistré.".to_string())
@@ -540,7 +585,10 @@ fn CorpsReunion(d: ReunionDetail, ecriture: Ecriture) -> impl IntoView {
                         "Diffuser le compte rendu"
                     </Bouton>
                 </p>
-                {move || confirmer_diffusion.get().then(|| view! {
+                {move || (confirmer_diffusion.get() && cr_modifie()).then(|| view! {
+                    <p role="alert">"Le texte a changé depuis le dernier enregistrement : enregistrez-le avant de le diffuser."</p>
+                })}
+                {move || (confirmer_diffusion.get() && !cr_modifie()).then(|| view! {
                     <div role="alertdialog" aria-label="Confirmer la diffusion">
                         <p>{format!("Le compte rendu enregistré sera envoyé à {nb} personne(s) et ne pourra plus être modifié.")}</p>
                         <Bouton
@@ -642,7 +690,16 @@ mod tests {
 
     #[test]
     fn un_point_par_ligne_avec_sa_nature() {
-        let p = composer_points("Accueil\n\n [vote] Budget\n[débat] Sorties ");
+        let avant = PointVue {
+            intitule: "Budget".into(),
+            nature: "vote".into(),
+            rapporteur_user_id: Some(Uuid::nil()),
+            rapporteur_nom: None,
+            duree_min: Some(15),
+        };
+        let p = composer_points("Accueil\n\n [vote] Budget\n[débat] Sorties ", &[avant]);
+        assert_eq!((p[0].duree_min, p[1].duree_min), (None, Some(15)));
+        assert!(p[1].rapporteur_user_id.is_some());
         let lu: Vec<(&str, &str)> = p
             .iter()
             .map(|x| (x.nature.as_str(), x.intitule.as_str()))

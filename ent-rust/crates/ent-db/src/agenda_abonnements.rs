@@ -219,7 +219,11 @@ impl PgEnt {
                 AND r.statut IN ('confirme', 'honore', 'non_venu', 'annule')
                 AND (r.hote_user_id = $2 OR EXISTS (SELECT 1 FROM ent_agenda_rdv_participant p
                       WHERE p.etablissement_id = r.etablissement_id AND p.rdv_id = r.id AND p.user_id = $2
-                        AND p.retire_le IS NULL AND NOT p.informe_seulement))
+                        AND p.retire_le IS NULL AND NOT p.informe_seulement
+                        -- Un responsable écarté (lien rompu, interdiction) perd le flux comme l'écran.
+                        AND (p.role <> 'responsable' OR EXISTS (SELECT 1 FROM ent_eleve_lien_rubrique c
+                              WHERE c.rubrique = 'rendez_vous' AND c.etablissement_id = $1 AND c.user_id = $2
+                                AND c.eleve_id = r.eleve_id AND c.autorite_parentale))))
               ORDER BY r.debut LIMIT 1000",
         )
         .bind(etab)

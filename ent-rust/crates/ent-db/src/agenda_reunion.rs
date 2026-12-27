@@ -195,7 +195,7 @@ async fn fenetre_emargement(
     let tz = tz_sql("$1");
     sqlx::query_as(&format!(
         "SELECT (now() AT TIME ZONE {tz})::date BETWEEN jour_debut AND jour_fin,
-                now() > debut + interval '10 minutes'
+                NOT journee_entiere AND now() > debut + interval '10 minutes'
            FROM ent_agenda_evenement WHERE etablissement_id = $1 AND id = $2"
     ))
     .bind(etab)
@@ -307,7 +307,7 @@ fn suite_vue(
 }
 
 const SUITES_SQL: &str =
-    "SELECT s.id, s.reunion_id, e.titre, s.texte, s.responsable_user_id, u.display_name, s.echeance,
+    "SELECT s.id, s.reunion_id, CASE WHEN e.confidentialite = 'restreint' THEN 'Réunion' ELSE e.titre END, s.texte, s.responsable_user_id, u.display_name, s.echeance,
             s.faite_le IS NOT NULL
        FROM ent_reunion_suite s
        JOIN ent_reunion r ON r.etablissement_id = s.etablissement_id AND r.id = s.reunion_id
@@ -880,7 +880,8 @@ impl PgEnt {
                   WHERE a.etablissement_id = $1 AND a.evenement_id = $6 AND a.user_id = $3
                  ON CONFLICT (etablissement_id, reunion_id, user_id) DO UPDATE
                     SET etat = EXCLUDED.etat, saisi_par_user_id = EXCLUDED.saisi_par_user_id,
-                        saisi_le = now()",
+                        saisi_le = now()
+                  WHERE ent_reunion_presence.emarge_le IS NULL OR EXCLUDED.etat IN ('present', 'retard')",
             )
             .bind(etab)
             .bind(id)
@@ -892,7 +893,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if ecrit.rows_affected() == 0 {
-                return Err(invalide("présence d'une personne non convoquée"));
+                return Err(EntDbError::ConflitDossier(
+                    "cette personne n'est pas convoquée, ou elle a déjà signé sa présence",
+                ));
             }
         }
         journaliser(

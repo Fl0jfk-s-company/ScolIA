@@ -1,5 +1,19 @@
 package fr.scolia.mobile.app.ecrans
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.RadioButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import kotlinx.serialization.json.JsonObject
+import fr.scolia.mobile.core.Traductions
+import fr.scolia.mobile.core.mesPreferencesContact
+import fr.scolia.mobile.core.definirMesPreferencesContact
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -110,6 +124,7 @@ fun EcranMesCoordonnees(modele: AppModele) {
             }
             Button(enabled = !envoi, onClick = { message = null; geste = GesteCoordonnee.Ajout }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("coordonnee-ajouter")) { Text("Ajouter une coordonnée") }
             Text(MesCoordonnees.MENTION_WEB, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LangueDesMessages(modele)
 
             val erreur = message?.takeIf { it !in succes }
             when (val g = geste) {
@@ -227,4 +242,60 @@ private fun DialogueUsages(c: Coordonnee, envoi: Boolean, erreur: String?, ferme
         },
         dismissButton = { TextButton(enabled = !envoi, onClick = fermer) { Text("Retour") } },
     )
+}
+
+/** Langue des messages (I-015). Sans dossier personnel lisible (compte sans préférences), rien n'est affiché. */
+@Composable
+private fun LangueDesMessages(modele: AppModele) {
+    val portee = rememberCoroutineScope()
+    var preferences by remember { mutableStateOf<JsonObject?>(null) }
+    var choix by remember { mutableStateOf("fr") }
+    var envoi by remember { mutableStateOf(false) }
+    var retour by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        try {
+            val p = modele.client!!.mesPreferencesContact()
+            preferences = p
+            choix = Traductions.langueDe(p)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            preferences = null
+        }
+    }
+    val p = preferences ?: return
+    HorizontalDivider()
+    Titre("Langue des messages")
+    Text("Les messages de l'établissement peuvent vous être traduits. Le message d'origine reste visible et fait foi.", style = MaterialTheme.typography.bodySmall)
+    Traductions.LANGUES.forEach { (code, nom) ->
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = choix == code, role = Role.RadioButton, enabled = !envoi) { choix = code; retour = null },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(selected = choix == code, onClick = null)
+            Text(nom, Modifier.padding(start = 8.dp))
+        }
+    }
+    retour?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+    Button(
+        enabled = !envoi,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("langue-enregistrer"),
+        onClick = {
+            envoi = true
+            portee.launch {
+                try {
+                    preferences = modele.client!!.definirMesPreferencesContact(Traductions.avecLangue(p, choix))
+                    retour = "Langue enregistrée."
+                } catch (e: ErreurApi.NonAuthentifie) {
+                    modele.sessionPerdue()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    retour = e.message ?: "L'opération n'a pas abouti."
+                } finally {
+                    envoi = false
+                }
+            }
+        },
+    ) { Text("Enregistrer la langue") }
 }
