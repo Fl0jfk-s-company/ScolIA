@@ -20,6 +20,11 @@ fn alerte(chemin: &str) -> bool {
     sous(chemin, "/accueil/alerte") || sous(chemin, "/notifications/urgence")
 }
 
+/// Avant le premier jour, un personnel prépare son arrivée même si l'ENT n'est pas encore ouvert aux personnels.
+fn arrivee(chemin: &str) -> bool {
+    sous(chemin, "/personnels/moi/dossier-arrivee")
+}
+
 fn sous(chemin: &str, racine: &str) -> bool {
     chemin.strip_prefix(racine).is_some_and(|r| r.is_empty() || r.starts_with('/'))
 }
@@ -72,7 +77,7 @@ fn est_import(chemin: &str) -> bool {
 }
 
 pub fn refus(o: &Ouverture, role: Role, methode: &Method, chemin: &str) -> Option<(StatusCode, String)> {
-    if !o.admet(role) && !toujours_ouverte(chemin) && !(role.is_staff() && alerte(chemin)) {
+    if !o.admet(role) && !toujours_ouverte(chemin) && !(role.is_staff() && (alerte(chemin) || arrivee(chemin))) {
         let porte = if matches!(role, Role::Parent | Role::Eleve) { OUVERT_FAMILLES } else { OUVERT_PERSONNELS };
         return Some((StatusCode::FORBIDDEN, info_porte(porte).into()));
     }
@@ -174,6 +179,8 @@ mod tests {
         let o = Ouverture { personnels_ferme: true, familles_ferme: true, ..o() };
         assert!(refus(&o, Role::Prof, &Method::GET, "/accueil/alerte").is_none());
         assert!(refus(&o, Role::Cpe, &Method::POST, "/notifications/urgence/declencher").is_none());
+        assert!(refus(&o, Role::Prof, &Method::GET, "/personnels/moi/dossier-arrivee").is_none());
+        assert!(refus(&o, Role::Parent, &Method::GET, "/personnels/moi/dossier-arrivee").is_some());
         assert!(refus(&o, Role::Prof, &Method::GET, "/notes").is_some());
         assert!(refus(&o, Role::Parent, &Method::GET, "/accueil/alerte").is_some());
         let o = Ouverture { modules_fermes: ent_types::mise_en_service::MODULES.iter().map(|m| m.code.to_string()).collect(), ..Ouverture::default() };
