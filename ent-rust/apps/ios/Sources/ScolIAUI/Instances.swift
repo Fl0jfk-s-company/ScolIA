@@ -120,8 +120,9 @@ private struct ElusAccordsEtProjets: View {
                 catch ErreurApi.introuvable { return direct(MesAccordsMobile(concerne: false, accords: [])) }
             }) { r, _ in
                 if !r.concerne { Text("Les accords concernent les responsables d'élèves.") }
+                if !r.accords.isEmpty { Text("Avec votre accord, votre nom, votre adresse postale et votre courriel figurent sur la liste remise à l'association. Vous pouvez le retirer à tout moment ; une liste déjà remise n'est pas reprise.") }
                 ForEach(r.accords, id: \.associationId) { x in
-                    Ligne(titre: x.nom, detail: x.accorde ? "Vos coordonnées sont transmises à cette association" : "Vos coordonnées ne sont pas transmises")
+                    Ligne(titre: x.nom, detail: x.accorde ? "Accord donné" : "Pas d'accord")
                     Button(x.accorde ? "Retirer mon accord" : "Donner mon accord") {
                         Task {
                             do {

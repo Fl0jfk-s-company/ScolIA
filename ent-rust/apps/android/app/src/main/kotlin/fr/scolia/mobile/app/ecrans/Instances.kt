@@ -125,8 +125,9 @@ private fun ElusAccordsEtProjets(modele: AppModele) {
     message?.let { Text(it) }
     Chargeur("instances-mes-accords-$version", modele::sessionPerdue, { directe(sansOracle(MesAccordsMobile(false)) { client.mesAccordsAssociations() }) }) { r, _ ->
         if (!r.concerne) Text("Les accords concernent les responsables d'élèves.")
+        if (r.accords.isNotEmpty()) Text("Avec votre accord, votre nom, votre adresse postale et votre courriel figurent sur la liste remise à l'association. Vous pouvez le retirer à tout moment ; une liste déjà remise n'est pas reprise.")
         r.accords.forEach { x ->
-            Ligne(x.nom, if (x.accorde) "Vos coordonnées sont transmises à cette association" else "Vos coordonnées ne sont pas transmises")
+            Ligne(x.nom, if (x.accorde) "Accord donné" else "Pas d'accord")
             TextButton(onClick = {
                 portee.launch {
                     message = try {

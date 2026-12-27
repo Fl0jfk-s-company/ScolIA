@@ -46,12 +46,16 @@ CREATE TABLE IF NOT EXISTS public.ent_urne_bulletin (
         REFERENCES public.ent_urne (etablissement_id, election_id) ON DELETE RESTRICT
 );
 
--- Bulletins intangibles : ni modification ni suppression tant que la purge tracée (7533) ne l'autorise pas.
+-- Bulletins intangibles : ni modification ni suppression. Seule exception, la purge volontaire d'un établissement
+-- entier (`SET LOCAL ent.purge_etablissement = 'on'`, jamais posé par l'application).
 CREATE OR REPLACE FUNCTION public.ent_urne_bulletin_garde() RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp
 AS $$
 BEGIN
+    IF TG_OP = 'DELETE' AND current_setting('ent.purge_etablissement', true) = 'on' THEN
+        RETURN OLD;
+    END IF;
     RAISE EXCEPTION 'urne : un bulletin déposé ne se modifie ni ne se supprime' USING ERRCODE = '42501';
 END;
 $$;

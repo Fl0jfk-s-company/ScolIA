@@ -9,7 +9,7 @@
       "porteurs_texte": null,
       "porteur_nom": "Léa Martin",
       "depose_le": "2026-12-01",
-      "echeance": "2027-01-31",
+      "echeance": "2026-12-31",
       "en_retard": false,
       "etat": "depose",
       "avis_favorable": null,

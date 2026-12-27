@@ -12,6 +12,7 @@ use uuid::Uuid;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::temps::a_paris;
 
 pub const ADRESSE_ANNUAIRE: &str = "/web/mes-instances/annuaire";
 pub const ADRESSE_ASSOCIATIONS: &str = "/web/instances/associations";
@@ -126,7 +127,7 @@ fn MesAccordsAssociations() -> impl IntoView {
                     <ul class="jvs-liste">{m.accords.into_iter().map(|a| {
                         let id = a.association_id;
                         let accorde = a.accorde;
-                        let depuis = a.depuis.map(|d| format!(" (le {})", d.format("%d/%m/%Y")));
+                        let depuis = a.depuis.map(|d| format!(" (le {})", a_paris(d).format("%d/%m/%Y")));
                         view! {
                             <li class="pile carte">
                                 <p><strong>{a.nom}</strong>{if accorde { " : accord donné" } else { " : pas d'accord" }}{depuis}</p>
@@ -190,7 +191,7 @@ pub fn PageAssociationsParents() -> impl IntoView {
                     view! {
                         <li class="pile carte">
                             <h2 class="vs-section-titre">{g.association.nom.clone()}</h2>
-                            <p>{format!("{} parent(s) consentant(s)", g.consentants)}{g.dernier_export.map(|d| format!(" · dernier export le {}", d.format("%d/%m/%Y")))}</p>
+                            <p>{format!("{} parent(s) consentant(s)", g.consentants)}{g.dernier_export.map(|d| format!(" · dernier export le {}", a_paris(d).format("%d/%m/%Y")))}</p>
                             <ul>{g.association.representants.into_iter().map(|r| {
                                 let rid = r.id;
                                 view! {
@@ -209,10 +210,14 @@ pub fn PageAssociationsParents() -> impl IntoView {
                                 fichier.set(Some((x.nom_fichier, x.nombre, adresse_csv(&x.csv))));
                                 Ok("Export journalisé.".to_string())
                             })>"Exporter la liste des consentants"</Bouton>
-                            <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours
-                                on:click=move |_| poster(ecr, format!("/elus/associations/{id}/retrait"), json!({}), "Association retirée.")>
-                                "Retirer l'association"
-                            </Bouton>
+                            <details>
+                                <summary>"Retirer l'association"</summary>
+                                <p>"Elle disparaît de l'annuaire et les accords des parents ne servent plus. Pour la remettre, il faut la déclarer à nouveau et chaque parent redonne son accord."</p>
+                                <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours
+                                    on:click=move |_| poster(ecr, format!("/elus/associations/{id}/retrait"), json!({}), "Association retirée.")>
+                                    "Confirmer le retrait"
+                                </Bouton>
+                            </details>
                         </li>
                     }
                 }).collect_view()}</ul>
@@ -329,7 +334,7 @@ pub fn PageConservationElections() -> impl IntoView {
                     <tbody>{c.purges.into_iter().map(|p| view! {
                         <tr>
                             <th scope="row">{p.libelle}</th>
-                            <td>{p.le.format("%d/%m/%Y").to_string()}</td>
+                            <td>{a_paris(p.le).format("%d/%m/%Y").to_string()}</td>
                             <td>{p.electeurs}</td>
                             <td>{p.emargements}</td>
                             <td>{p.reclamations}</td>

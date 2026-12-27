@@ -124,6 +124,10 @@ LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp
 AS $$
 BEGIN
+    -- Purge volontaire d'un établissement entier (jamais posée par l'application).
+    IF TG_OP = 'DELETE' AND current_setting('ent.purge_etablissement', true) = 'on' THEN
+        RETURN OLD;
+    END IF;
     IF TG_TABLE_NAME = 'ent_election' THEN
         IF TG_OP = 'DELETE' THEN
             RAISE EXCEPTION 'une élection ne se supprime pas (46, §9)' USING ERRCODE = '42501';
