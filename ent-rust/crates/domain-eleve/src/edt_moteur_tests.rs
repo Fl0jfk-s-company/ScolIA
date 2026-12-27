@@ -235,3 +235,33 @@ fn un_grand_college_reste_rapide() {
     verifier(&e, &r);
     assert!(r.non_placees.len() * 50 < e.pieces.len(), "{}", r.non_placees.len());
 }
+
+/// Des séances de trop pour la semaine : l'essai échoue sans faire perdre leur place aux autres.
+#[test]
+fn un_ajout_impossible_ne_deloge_personne() {
+    for graine in 1..=8 {
+        let mut e = college();
+        let r = generer(&e, Reglage::default());
+        for p in &mut e.pieces {
+            p.actuelle = r.placements.iter().find(|(i, _)| *i == p.id).map(|(_, x)| x.clone());
+        }
+        let avant = e.pieces.len();
+        // La classe 1 a 18 heures : 30 de plus ne tiennent pas dans 40 créneaux.
+        e.cours.push(cours(900, 1, &[9]));
+        pieces(&mut e, 900, 30, 1);
+        let r2 = generer(&e, Reglage { mode: Mode::Reparer, graine, ..Default::default() });
+        verifier(&e, &r2);
+        assert_eq!(r2.placements.len(), avant + 22, "graine {graine}");
+    }
+}
+
+/// Un verrou posé un samedi depuis refermé reste où il est.
+#[test]
+fn un_verrou_hors_des_jours_ouvres_reste() {
+    let mut e = college();
+    let place = Position { jour: 6, debut: 1, lieux: vec![] };
+    e.pieces[0].actuelle = Some(place.clone());
+    e.pieces[0].verrouillee = true;
+    let r = generer(&e, Reglage { mode: Mode::Recalculer, ..Default::default() });
+    assert!(r.placements.iter().any(|(i, p)| *i == e.pieces[0].id && *p == place));
+}

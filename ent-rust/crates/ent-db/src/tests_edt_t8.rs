@@ -3,6 +3,7 @@
 use ent_auth::Role;
 use uuid::Uuid;
 
+use crate::edt_versions::{NouveauPlacement, PositionPlacement};
 use crate::tests_edt_t1_t2::{acteur, decor, labo};
 
 async fn donner_cours(ent: &crate::service::PgEnt, etab: Uuid, prof: Uuid, cours: Uuid, heures: f64) {
@@ -120,4 +121,97 @@ async fn l_impossible_est_dit_et_les_verrous_restent() {
     .await
     .unwrap();
     assert_eq!(garde, 1);
+}
+
+/// Une temporaire ne place que son périmètre, autour des cours de la base qui continuent.
+#[tokio::test]
+async fn une_version_temporaire_ne_recalcule_pas_toute_l_annee() {
+    let Some((ent, cast)) = labo().await else { return };
+    let d = decor(&ent, &cast).await;
+    let e = cast.etablissement_id;
+    let dir = acteur(&cast, cast.direction.user_id, Role::Direction);
+    donner_cours(&ent, e, cast.prof.user_id, d.cours, 3.0).await;
+    donner_cours(&ent, e, cast.prof.user_id, d.cours2, 12.0).await;
+    let v = ent.edt_version_creer(&dir, d.annee_id, "Rentrée", None, None).await.unwrap();
+    let g = ent.edt_generation_demander(&dir, v.id, "completer", None).await.unwrap();
+    ent.edt_generation_executer(e, dir.role, g.id).await.unwrap();
+    let base = ent.edt_generation(&dir, g.id).await.unwrap().version_id.unwrap();
+
+    let t = ent.edt_version_creer(&dir, d.annee_id, "Semaine des oraux", Some(base), None).await.unwrap();
+    // Sans périmètre, il n'y a rien à placer.
+    let vide = ent.edt_generation_demander(&dir, t.id, "completer", None).await.unwrap();
+    ent.edt_generation_executer(e, dir.role, vide.id).await.unwrap();
+    assert_eq!(ent.edt_generation(&dir, vide.id).await.unwrap().motif_echec.as_deref(), Some("rien_a_placer"));
+
+    sqlx::query("INSERT INTO ent_edt_version_perimetre (version_id, etablissement_id, cours_id) VALUES ($1, $2, $3)")
+        .bind(t.id)
+        .bind(e)
+        .bind(d.cours)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    let g = ent.edt_generation_demander(&dir, t.id, "completer", Some(5)).await.unwrap();
+    ent.edt_generation_executer(e, dir.role, g.id).await.unwrap();
+    let g = ent.edt_generation(&dir, g.id).await.unwrap();
+    assert_eq!((g.etat.as_str(), g.placees, g.non_placees), ("terminee", 3, 0));
+    let (autres, heurts): (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE p.cours_id <> $2),
+                count(*) FILTER (WHERE EXISTS (SELECT 1 FROM ent_edt_placement b WHERE b.version_id = $3 AND b.cours_id = $4
+                                                  AND b.jour_semaine = p.jour_semaine AND b.creneau_debut_code = p.creneau_debut_code))
+           FROM ent_edt_placement p WHERE p.version_id = $1",
+    )
+    .bind(g.version_id.unwrap())
+    .bind(d.cours)
+    .bind(base)
+    .bind(d.cours2)
+    .fetch_one(ent.pool())
+    .await
+    .unwrap();
+    assert_eq!((autres, heurts), (0, 0));
+}
+
+/// Deux classes dans la même salle à la même heure : la réparation change la proposition, pas seulement le bilan.
+#[tokio::test]
+async fn reparer_un_conflit_de_salle_change_la_proposition() {
+    let Some((ent, cast)) = labo().await else { return };
+    let d = decor(&ent, &cast).await;
+    let e = cast.etablissement_id;
+    let dir = acteur(&cast, cast.direction.user_id, Role::Direction);
+    let autre = Uuid::new_v4();
+    let classe = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_classe (id, etablissement_id, annee_id, code, libelle) VALUES ($1, $2, $3, 'T8', 'Classe T8')")
+        .bind(classe)
+        .bind(e)
+        .bind(d.annee_id)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_cours (id, etablissement_id, annee_id, libelle, classe_id, ouvert_le) VALUES ($1,$2,$3,'Anglais T8',$4,$5)",
+    )
+    .bind(autre)
+    .bind(e)
+    .bind(d.annee_id)
+    .bind(classe)
+    .bind(d.annee_debut)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    let v = ent.edt_version_creer(&dir, d.annee_id, "Salle prise", None, None).await.unwrap();
+    for cours_id in [d.cours, autre] {
+        let position = PositionPlacement {
+            jour_semaine: 2,
+            creneau_debut_code: "M1".into(),
+            duree_creneaux: 1,
+            semaine_type: "toutes".into(),
+            lieux: vec![d.salle],
+        };
+        ent.edt_placement_creer(&dir, NouveauPlacement { version_id: v.id, cours_id, position }).await.unwrap();
+    }
+    assert!(!ent.edt_version_conflits(&dir, v.id).await.unwrap().is_empty());
+    let g = ent.edt_generation_demander(&dir, v.id, "reparer", None).await.unwrap();
+    ent.edt_generation_executer(e, dir.role, g.id).await.unwrap();
+    let g = ent.edt_generation(&dir, g.id).await.unwrap();
+    assert_eq!((g.etat.as_str(), g.non_placees), ("terminee", 0));
+    assert!(ent.edt_version_conflits(&dir, g.version_id.unwrap()).await.unwrap().is_empty());
 }

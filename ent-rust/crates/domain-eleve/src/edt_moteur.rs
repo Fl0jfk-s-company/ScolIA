@@ -251,6 +251,13 @@ impl<'a> Etat<'a> {
         let mut possibles = self.salles_possibles(p);
         // La salle d'origine d'abord (stabilité).
         if let Some(a) = &self.e.pieces[p].actuelle {
+            // Plusieurs salles déjà réservées ensemble : on les garde toutes si elles restent libres.
+            if a.lieux.len() > 1
+                && a.lieux.iter().any(|l| possibles.contains(l))
+                && a.lieux.iter().all(|l| self.salle_dispo(p, *l, jour, debut, duree, ignores))
+            {
+                return Some(a.lieux.clone());
+            }
             possibles.sort_by_key(|l| !a.lieux.contains(l));
         }
         possibles
@@ -412,36 +419,26 @@ impl<'a> Etat<'a> {
         }
         candidats.sort_by_key(|a| (a.0, a.1));
         for (_, _, jour, debut, gene) in candidats.into_iter().take(6) {
-            let anciennes: Vec<(usize, Position)> =
-                gene.iter().filter_map(|&q| self.oter(q).map(|x| (q, x))).collect();
+            if self.budget == 0 {
+                return false;
+            }
+            // Une chaîne plus profonde peut déplacer d'autres pièces : l'état entier est repris en cas d'échec, sinon une
+            // séance déjà placée se retrouverait sans place.
+            let avant = (self.position.clone(), self.par_jour.clone());
+            for &q in &gene {
+                self.oter(q);
+            }
             let pose = self.salle_libre(p, jour, debut, &[]).map(|lieux| Position { jour, debut, lieux });
             if let Some(pos) = pose {
                 self.poser(p, pos);
                 fige[p] = true;
-                let mut replacees = Vec::new();
-                let tout = anciennes.iter().all(|(q, _)| {
-                    let ok = self.inserer(*q, profondeur - 1, fige, alea);
-                    if ok {
-                        replacees.push(*q);
-                    }
-                    ok
-                });
+                let tout = gene.iter().all(|&q| self.inserer(q, profondeur - 1, fige, alea));
                 fige[p] = false;
                 if tout {
                     return true;
                 }
-                // Retour arrière : on remet tout comme avant.
-                for q in replacees {
-                    self.oter(q);
-                }
-                self.oter(p);
             }
-            for (q, pos) in anciennes {
-                // Une chaîne plus profonde a pu déplacer d'autres pièces : on ne remet que si la place est restée libre.
-                if self.libre(q, pos.jour, pos.debut).is_some() {
-                    self.poser(q, pos);
-                }
-            }
+            (self.position, self.par_jour) = avant;
         }
         false
     }
@@ -581,7 +578,8 @@ pub fn generer(entree: &Entree, r: Reglage) -> Resultat {
     for (i, p) in e.pieces.iter().enumerate() {
         let garde = p.verrouillee || r.mode == Mode::Completer;
         if let (true, Some(a)) = (garde, &p.actuelle) {
-            if e.jours.contains(&a.jour) {
+            // Même un jour non ouvré (samedi refermé depuis) : un verrou ne bouge jamais.
+            if (1..=7).contains(&a.jour) {
                 etat.poser(i, a.clone());
                 fige[i] = true;
             }
