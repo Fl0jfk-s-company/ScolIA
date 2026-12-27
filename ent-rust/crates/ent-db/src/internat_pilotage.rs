@@ -40,6 +40,9 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<RegistreDetailDto, EntDbError> {
         self.exiger_registre(etab, actor, role).await?;
+        if au_date > domain_eleve::horloge::date_paris(maintenant) {
+            return Err(refus("le registre se produit à une date passée ou du jour"));
+        }
         let depuis = au_date - Duration::days(365);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let sejours: Vec<(Uuid, String, String, Option<NaiveDate>, Option<String>, NaiveDate, Option<NaiveDate>)> =
@@ -96,7 +99,13 @@ impl PgEnt {
                             .join(" ; ");
                         (adresse, noms)
                     }
-                    Err(_) => ("Non accessible".to_string(), "Non accessible".to_string()),
+                    Err(
+                        EntDbError::Forbidden
+                        | EntDbError::Refus(..)
+                        | EntDbError::Domain(domain_eleve::DomainError::NotFound),
+                    ) => ("Non accessible".to_string(), "Non accessible".to_string()),
+                    // Une panne ne doit pas figer un registre incomplet.
+                    Err(e) => return Err(e),
                 }
             };
             lignes.push(RegistreLigneDto {
@@ -234,6 +243,9 @@ impl PgEnt {
         .map_err(db)?;
         journaliser_lecture_tx(&mut tx, etab, actor, "registre", None, None, maintenant).await?;
         tx.commit().await.map_err(db)?;
+        // Un élève protégé après la production : son adresse figée ne ressort plus.
+        let ids: Vec<Uuid> = l.iter().map(|x| x.0).collect();
+        let proteges = self.eleves_proteges_parmi(etab, &ids).await?;
         Ok(RegistreDetailDto {
             registre: RegistreInternesDto {
                 id,
@@ -255,6 +267,14 @@ impl PgEnt {
                         entree,
                         sortie,
                     )| {
+                        let (adresse, responsables) = if proteges.contains(&eleve_id) {
+                            (
+                                "Adresse protégée".to_string(),
+                                "Voir la direction".to_string(),
+                            )
+                        } else {
+                            (adresse, responsables)
+                        };
                         RegistreLigneDto {
                             eleve_id,
                             nom,

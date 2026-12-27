@@ -369,7 +369,7 @@ impl PgEnt {
                FROM ent_sortie_repas_ligne l
                JOIN ent_sortie_repas_commande c ON c.etablissement_id = l.etablissement_id AND c.id = l.commande_id
               WHERE l.etablissement_id = $1 AND l.jour BETWEEN $2 AND $3 AND l.quantite > 0
-                AND c.statut <> 'brouillon'
+                AND c.statut <> 'brouillon' AND NOT (c.statut = 'annulee' AND c.numero_avis = 0)
               ORDER BY l.jour, l.categorie, l.variante",
         )
         .bind(etab)

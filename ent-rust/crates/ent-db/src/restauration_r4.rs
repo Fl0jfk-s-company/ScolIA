@@ -68,9 +68,16 @@ struct Contexte {
     fermetures: Vec<NaiveDate>,
     /// `(service, jour)` où l'élève est inscrit au forfait.
     inscrit: std::collections::HashSet<(Uuid, NaiveDate)>,
+    entree: Option<NaiveDate>,
+    sortie: Option<NaiveDate>,
 }
 
 impl Contexte {
+    /// L'élève est dans l'établissement ce jour-là (le jour de sortie compris, comme la prévision).
+    fn present(&self, jour: NaiveDate) -> bool {
+        self.entree.is_none_or(|d| d <= jour) && self.sortie.is_none_or(|d| jour <= d)
+    }
+
     fn reservation(&self, activite: Uuid) -> Option<&FormuleRepas> {
         self.formules
             .iter()
@@ -129,8 +136,9 @@ impl PgEnt {
     ) -> Result<Contexte, EntDbError> {
         let formules = self.formules_lister(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let regime: Option<String> = sqlx::query_scalar(
-            "SELECT regime FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+        type Fiche = (Option<String>, Option<NaiveDate>, Option<NaiveDate>);
+        let (regime, entree, sortie): Fiche = sqlx::query_as(
+            "SELECT regime, date_entree, date_sortie FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(etab)
         .bind(eleve)
@@ -177,6 +185,8 @@ impl PgEnt {
             regime: regime.as_deref().and_then(RegimeCode::depuis_texte),
             fermetures,
             inscrit,
+            entree,
+            sortie,
         })
     }
 
@@ -285,6 +295,7 @@ impl PgEnt {
                 let dispense = dispenses.get(&(*activite, jour));
                 let limite_resa = ctx.limite_de_reservation(*activite, jour);
                 let ouvrable = ouvert
+                    && ctx.present(jour)
                     && !inscrit
                     && reservation_id.is_none()
                     && limite_resa.is_some_and(|l| paris < l);
@@ -384,6 +395,8 @@ impl PgEnt {
         for &jour in jours {
             let motif = if !masque.actif_le(jour) || ctx.fermetures.contains(&jour) {
                 Some("le service est fermé ce jour")
+            } else if !ctx.present(jour) {
+                Some("l'élève n'est pas dans l'établissement ce jour")
             } else if ctx.inscrit.contains(&(activite, jour)) {
                 Some("le repas est déjà compris dans le forfait")
             } else if personnel
@@ -484,7 +497,8 @@ impl PgEnt {
         Ok(())
     }
 
-    /// Réservations actives à ajouter aux effectifs prévus : `(service, jour, nombre)`.
+    /// Réservations actives à ajouter aux effectifs prévus : `(service, jour, nombre)`. Un élève déjà compté au
+    /// forfait ce jour-là, dispensé (sortie, stage, absence annoncée…) ou parti n'est pas compté.
     pub(crate) async fn repas_reservations_par_jour(
         &self,
         etab: Uuid,
@@ -493,9 +507,21 @@ impl PgEnt {
     ) -> Result<Vec<(Uuid, NaiveDate, i64)>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l = sqlx::query_as(
-            "SELECT activite_id, jour, count(*) FROM ent_repas_reservation
-              WHERE etablissement_id = $1 AND jour BETWEEN $2 AND $3 AND annule_le IS NULL
-              GROUP BY activite_id, jour",
+            "SELECT r.activite_id, r.jour, count(*)
+               FROM ent_repas_reservation r
+               JOIN ent_eleve e ON e.etablissement_id = r.etablissement_id AND e.id = r.eleve_id
+              WHERE r.etablissement_id = $1 AND r.jour BETWEEN $2 AND $3 AND r.annule_le IS NULL
+                AND (e.date_sortie IS NULL OR e.date_sortie >= r.jour) AND (e.date_entree IS NULL OR e.date_entree <= r.jour)
+                AND NOT EXISTS (SELECT 1 FROM ent_repas_non_repas_v n
+                                 WHERE n.etablissement_id = r.etablissement_id AND n.eleve_id = r.eleve_id
+                                   AND n.activite_id = r.activite_id AND n.jour = r.jour)
+                AND NOT EXISTS (SELECT 1 FROM ent_eleve_grille_repas g
+                                 WHERE g.etablissement_id = r.etablissement_id AND g.eleve_id = r.eleve_id
+                                   AND g.activite_id = r.activite_id AND g.date_debut <= r.jour
+                                   AND (g.date_fin IS NULL OR g.date_fin >= r.jour)
+                                   AND (ARRAY[g.lun, g.mar, g.mer, g.jeu, g.ven, g.sam, g.dim])
+                                       [EXTRACT(ISODOW FROM r.jour)::int])
+              GROUP BY r.activite_id, r.jour",
         )
         .bind(etab)
         .bind(du)

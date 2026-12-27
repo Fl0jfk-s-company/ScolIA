@@ -305,7 +305,7 @@ async fn rapprochement(
 ) -> Res<Json<RapprochementVue>> {
     Ok(Json(
         s.ent
-            .repas_rapprochement_for_actor(se.etablissement_id, &se.role, q.mois)
+            .repas_rapprochement_for_actor(se.etablissement_id, &se.role, se.user_id, q.mois)
             .await
             .map_err(map_db)?,
     ))

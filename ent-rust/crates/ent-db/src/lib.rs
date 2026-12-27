@@ -328,6 +328,8 @@ mod tests_restauration_r2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r4;
 #[cfg(all(test, feature = "labo"))]
+mod tests_restauration_suites;
+#[cfg(all(test, feature = "labo"))]
 mod tests_instances_dem0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_elections_dem1;
