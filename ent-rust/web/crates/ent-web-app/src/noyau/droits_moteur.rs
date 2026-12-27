@@ -381,6 +381,11 @@ impl DroitsMoteur {
         self.a_etablissement("repas.gerer")
     }
 
+    /// Exports comptables : produire, télécharger de nouveau, annuler (`facturation.exporter`, distinct de la gestion).
+    pub fn peut_exporter_facturation(&self) -> bool {
+        self.a_etablissement("facturation.exporter")
+    }
+
     /// Générer, émettre, prélever, relancer, exporter (S2-9).
     pub fn peut_gerer_facturation(&self) -> bool {
         self.a_etablissement("facturation.gerer")

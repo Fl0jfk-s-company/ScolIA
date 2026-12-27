@@ -124,21 +124,9 @@ pub(crate) async fn inscrire_eleve_tx(
     campagne: Uuid,
     eleve: Uuid,
 ) -> Result<Vec<Uuid>, EntDbError> {
-    let titulaires: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT DISTINCT l.personne_id
-           FROM ent_eleve_lien_famille l
-          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.personne_id IS NOT NULL
-            AND l.autorite_parentale
-            AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve r
-                             WHERE r.etablissement_id = l.etablissement_id
-                               AND r.personne_id = l.personne_id AND r.ne_pas_solliciter)
-          ORDER BY 1",
-    )
-    .bind(etab)
-    .bind(eleve)
-    .fetch_all(&mut *conn)
-    .await
-    .map_err(db)?;
+    let titulaires = crate::dossier_destinataires::titulaires_a_solliciter(&mut *conn, etab, eleve)
+        .await
+        .map_err(db)?;
     let mut touchees = Vec::new();
     for personne in titulaires {
         // La fiche déjà ouverte de cette personne, ou d'une fiche personne fusionnée en elle (jamais une seconde).

@@ -34,6 +34,10 @@ mod paiements_porte_monnaie;
 mod paiements_reglement;
 mod personnels_depart;
 mod annuaire_telephones;
+mod anniversaires;
+mod batiment;
+mod annee_jalons;
+mod simulateur;
 mod personnels_suivi;
 mod remplacements_surveillants;
 mod personnels_planning;
@@ -112,8 +116,10 @@ mod internat_argent;
 mod repas_menus;
 mod internat_nuit;
 mod accueil;
+mod remise_gestes;
 mod fiche_rentree;
 mod dossier_suivi;
+mod dossier_appel;
 mod visio;
 mod visio_transport;
 mod internat_securite;
@@ -134,6 +140,8 @@ mod cahier_c9;
 mod referentiel_s2;
 mod structure;
 mod structure_calendrier;
+mod referentiels_globaux;
+mod maquette;
 mod structure_cours;
 mod structure_groupes;
 mod structure_offre;
@@ -253,8 +261,10 @@ mod publications_an3;
 mod accords_s18;
 mod ia;
 mod ia_envoi;
+mod traductions;
 mod formulaires_s18;
 // Socle 27, lot G3a : guichet des demandes de droits (`/rgpd/demandes`).
+mod rgpd_conformite;
 mod rgpd_droits;
 mod rgpd_effacement;
 mod acces_traces;
@@ -769,6 +779,8 @@ mod tests_comptabilite_notes_frais;
 #[cfg(all(test, feature = "labo"))]
 mod tests_comptabilite_recurrences;
 #[cfg(all(test, feature = "labo"))]
+mod tests_cdi_lieu_http;
+#[cfg(all(test, feature = "labo"))]
 mod tests_postbac;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh;
@@ -816,6 +828,8 @@ mod tests_acces_g4_http;
 mod tests_rgpd_g5_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g12_http;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_conformite_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_structure_s5;
 #[cfg(all(test, feature = "labo"))]

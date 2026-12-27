@@ -202,6 +202,8 @@ Détail, usage et justification de chaque colonne : `docs/D036_INVENTAIRE_JSON.m
 | `ent_passkey_credential.passkey`, `ent_passkey_challenge.state` | exception | état opaque `webauthn-rs` |
 | `ent_cdt_historique.instantane` | exception | instantané d'historique |
 | `ent_bulletin.contenu` | exception | copie figée d'un bulletin publié |
+| `ent_dossier_proposition.champs` | exception | proposition de modification figée jusqu'à la décision |
+| `orn_defi.assertion` | exception | assertion `webauthn-rs` vérifiée, conservée comme preuve |
 | `ent_eleve_orphelin.ligne` | exception | quarantaine, instantané figé |
 | `ent_inscription_campagne_version.instantane` | exception | instantané d'historique |
 | `ent_eleve_fusion.resume` | exception | résumé figé (ajout seul) |

@@ -2,6 +2,7 @@
 //! règle sa pause de notifications, la visibilité de sa photo et ses contacts d'urgence sur sa propre fiche.
 //! Le serveur reste l'autorité (propre fiche seulement, pause d'au plus un an, trois contacts au plus).
 
+mod anniversaire;
 pub mod modele;
 
 use chrono::NaiveDate;
@@ -106,6 +107,7 @@ fn Reglages(fiche: FicheAgentDto, ecriture: Ecriture) -> impl IntoView {
             familles=fiche.photo_visible_familles
             ecriture=ecriture
         />
+        <anniversaire::MonAnniversaire agent=fiche.agent_id/>
         <Contacts fiche=fiche ecriture=ecriture/>
     }
 }

@@ -113,7 +113,7 @@ impl PgEnt {
                 .await?;
         Ok(format!(
             "Document confidentiel - export {export} du {} par {}",
-            Utc::now().format("%d/%m/%Y"),
+            domain_eleve::horloge::jour_paris().format("%d/%m/%Y"),
             auteur.unwrap_or_else(|| acteur.to_string())
         ))
     }
