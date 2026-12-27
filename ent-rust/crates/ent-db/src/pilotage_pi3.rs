@@ -193,11 +193,12 @@ struct Contexte {
     complement: bool,
     k_etab: Option<i16>,
     masque: Option<bool>,
+    lecteurs_action: String,
 }
 
 async fn contexte(conn: &mut sqlx::PgConnection, etab: Uuid, code: &str) -> Result<Contexte, EntDbError> {
     sqlx::query_as(
-        "SELECT v.id AS version_id, i.sensibilite, i.unite, v.periode_min, v.k_defaut, v.complement, p.k AS k_etab, p.masque \
+        "SELECT v.id AS version_id, i.sensibilite, i.unite, v.periode_min, v.k_defaut, v.complement, p.k AS k_etab, p.masque, i.lecteurs_action \
            FROM ref_pil_indicateur i \
            JOIN ref_pil_indicateur_version v ON v.indicateur_code = i.code \
                 AND v.version = (SELECT max(version) FROM ref_pil_indicateur_version WHERE indicateur_code = i.code) \
@@ -382,6 +383,9 @@ impl PgEnt {
         let ctx = contexte(&mut tx, etab, code).await?;
         if ctx.masque == Some(true) {
             return Err(introuvable());
+        }
+        if !self.pilotage_peut_lire(etab, acteur, role, &ctx.lecteurs_action).await? {
+            return Err(EntDbError::Forbidden);
         }
         let regles = regles(&ctx)?;
         let lignes: Vec<LigneValeur> = sqlx::query_as(

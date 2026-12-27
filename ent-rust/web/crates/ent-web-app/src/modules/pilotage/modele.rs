@@ -250,12 +250,14 @@ pub fn groupes_catalogue(catalogue: &[IndicateurDto]) -> Vec<(&'static str, Vec<
 }
 
 /// Indicateurs que les ports du serveur savent calculer aujourd'hui (liste du serveur, `ent-db::pilotage_pi4`).
-pub const CALCULES: [&str; 8] = [
+pub const CALCULES: [&str; 10] = [
     "effectifs.au_jour",
     "effectifs.moyen",
     "effectifs.majeurs",
     "effectifs.nouveaux",
     "effectifs.redoublants",
+    "effectifs.entrees",
+    "effectifs.sorties",
     "structure.divisions",
     "assiduite.taux_absenteisme_depp",
     "assiduite.eleves_seuil_r131_7",
