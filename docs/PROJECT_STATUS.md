@@ -3,6 +3,10 @@
 Date : 2026-11-05 (mise à jour du 2026-11-04). Branche : `ENT` (D-001).
 Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS_CALL_PROTOTYPE.md`).
 
+## Portails et mise en service (2026-12-27, lot L27, branches `claude/project-thread-ngsacv-l27` puis `-l27b`)
+- **Implémenté et testé en local** : portails P7 à P13 et P16 (page d'alerte, accueil personnel, liens, rappels, langues, signalements, mesure, postes partagés, widgets) ; mise en service MS2, MS3, MS6 à MS10, MS12 et MS13 (portes, modules, activation des comptes, double fonctionnement, support, état du service, aide, contrat et factures). Notes : `docs/socles/29_PORTAILS_P7_P16_LIVRAISON.md`, `docs/socles/28_MISE_EN_SERVICE_LIVRAISON.md`, `docs/socles/28_MISE_EN_SERVICE_ACTIVATION_LIVRAISON.md`.
+- **Pas encore** : contre-revue, CI (l'appli Android complète et Swift ne sont compilés que là), traductions relues par une personne dont c'est la langue, audit d'accessibilité RGAA.
+
 ## Sorties : petits manques (2026-12-24, branche `wt/reste`)
 - **Implémenté et testé en local** : écran « Réglages des sorties » (`/web/voyages/reglages`, direction et comptabilité ; boîte de la cuisine : direction) ; `Reply-To` des e-mails aux transporteurs et à la cuisine (adresse réglée, à défaut courriel de contact de l'établissement, à défaut adresse de l'expéditeur) ; signature d'un devis périmé seulement avec un accord exprès, noté dans l'intention signée ; « pas de panier » mémorisé, distinct de « pas encore calculé » (migration 6936).
 - **Pas encore** : relève des e-mails entrants (choix technique non arrêté), CI, contre-revue, vérification du build WebAssembly et du parcours en navigateur.
