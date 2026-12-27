@@ -25,6 +25,7 @@ targets:
         product: ScolIACore
       - package: LiveKit
         product: LiveKit
+      - target: ScolIAWidget
     info:
       path: App/Info.plist
     entitlements:
@@ -36,6 +37,31 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+  # Widget de l'écran d'accueil (socle 29, P16) : un nombre, jamais un nom.
+  ScolIAWidget:
+    type: app-extension
+    platform: iOS
+    sources: [Widget]
+    dependencies:
+      - package: ScolIA
+        product: ScolIACore
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: ScolIA
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widget/ScolIAWidget.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: fr.scolia.mobile.widget
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
         CODE_SIGN_STYLE: Automatic
 schemes:
   ScolIA:

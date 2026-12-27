@@ -3764,6 +3764,10 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         if self.email_change.est_gele(user_id).await? {
             return Ok(false);
         }
+        // S-569 : invitation restée sans suite et fermée. Réponse neutre ; l'établissement renvoie une invitation.
+        if self.activation_est_fermee(user_id).await? {
+            return Ok(false);
+        }
         // Réponse HTTP neutre (202) quoi qu'il arrive : si l'URL publique est
         // absente, la messagerie non prête ou l'envoi non confirmé, aucun jeton
         // ne reste actif ; on journalise seulement (côté serveur).
@@ -8392,7 +8396,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     /// membres du groupe ; sinon la classe. Un professeur (ni supervision) ne fait l'appel
     /// que des élèves qu'il suit (`eleves_suivis_par_prof`) : une classe mixte ne lui
     /// livre jamais les élèves de l'autre groupe.
-    async fn effectif_appel(
+    pub(crate) async fn effectif_appel(
         &self,
         creneau: &EdtCreneau,
         jour: NaiveDate,

@@ -28,6 +28,7 @@ use ent_types::afaire::{
     NiveauPrise, Orpheline, RapportRapprochement, ResultatAction, Supervision,
     MESSAGE_DEJA_PRISE, MESSAGE_DEJA_TRAITEE,
 };
+use ent_types::portail_langue::traduire_a_faire;
 use uuid::Uuid;
 
 use crate::auth::EntSession;
@@ -66,7 +67,8 @@ async fn lire(
     State(s): State<AppState>,
     session: EntSession,
 ) -> Result<Json<AFaire>, (StatusCode, String)> {
-    s.ent
+    let mut liste = s
+        .ent
         .a_faire_de(
             session.etablissement_id,
             session.user_id,
@@ -74,8 +76,14 @@ async fn lire(
             Utc::now(),
         )
         .await
-        .map(Json)
-        .map_err(erreur)
+        .map_err(erreur)?;
+    let langue = s
+        .ent
+        .portail_langue(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(erreur)?;
+    traduire_a_faire(&langue, &mut liste);
+    Ok(Json(liste))
 }
 
 async fn apercu(

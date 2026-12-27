@@ -214,7 +214,9 @@ pub use accords_famille::*;
 pub use accords_guichet::*;
 pub use accords_reglages::*;
 mod messagerie_actions;
+mod activation_lettre;
 mod messagerie_boites;
+mod support_aide;
 mod surete;
 mod visio;
 pub use visio::{
@@ -313,6 +315,7 @@ pub mod internat_temps;
 mod internat_vie;
 mod internat_vigilances;
 pub mod menus_cantine;
+mod mise_en_service;
 mod mot_classe;
 mod paie_contrats;
 mod paie_dossier;

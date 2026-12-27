@@ -1,0 +1,5 @@
+{
+  "corps": null,
+  "route": "PUT /etat-service/alerte",
+  "statut": 204
+}

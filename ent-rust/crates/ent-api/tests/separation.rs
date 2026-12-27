@@ -1552,6 +1552,9 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("GET", "/suivi-stage/{jeton}/attestation/pdf"),
     ("POST", "/suivi-stage/{jeton}/attestation/code"),
     ("POST", "/suivi-stage/{jeton}/attestation/signature"),
+    // Socle 28 (MSE-286) : lettre d'activation ; le code imprimé puis un second code tiennent lieu d'identité, débit limité.
+    ("POST", "/activation/lettre"),
+    ("POST", "/activation/lettre/confirmer"),
     ("GET", "/health"),
     ("GET", "/health/detail"), // supervision : 404 si métriques fermées, 401 sans jeton ; jamais de session
     ("GET", "/ready"),
@@ -4159,4 +4162,20 @@ fn evaluations_v16_famille_et_eleve_recoivent_403_sur_toutes_les_routes() {
             }
         }
     });
+}
+
+/// Socle 28 (MS3) : chaque module que l'établissement peut fermer porte sur des routes qui existent ; sinon le fermer ne ferait rien.
+#[test]
+fn chaque_module_fermable_a_ses_routes() {
+    let routes = routes_src::routes();
+    for m in ent_types::mise_en_service::MODULES {
+        for p in m.api {
+            let prefixe = format!("/{p}");
+            assert!(
+                routes.iter().any(|r| r.chemin == prefixe || r.chemin.starts_with(&format!("{prefixe}/"))),
+                "{} : aucune route sous {prefixe}",
+                m.code
+            );
+        }
+    }
 }

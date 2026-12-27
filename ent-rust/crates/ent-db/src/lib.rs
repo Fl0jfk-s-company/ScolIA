@@ -79,8 +79,20 @@ pub mod prevention;
 pub mod discipline_d13;
 mod vie_scolaire;
 pub mod portail;
+pub mod portail_alerte;
 mod portail_direction;
+pub mod portail_fictif;
 pub mod portail_modes;
+pub mod portail_perso;
+pub mod activation;
+pub mod activation_lettre;
+pub mod mise_en_service_dossier;
+pub mod aide;
+pub mod contrat;
+pub mod doublon;
+pub mod etat_service;
+pub mod portes;
+pub mod support_editeur;
 /// Socle 29, lots P2 et P3 : index des tâches (kit D-026), rapprochement, à-faire famille.
 pub mod afaire;
 pub mod afaire_files;
@@ -2342,7 +2354,21 @@ mod tests_repartition;
 #[cfg(all(test, feature = "labo"))]
 mod tests_portail_p1;
 #[cfg(all(test, feature = "labo"))]
+mod tests_mise_en_service_ms2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_aide;
+#[cfg(all(test, feature = "labo"))]
+mod tests_activation_lettre;
+#[cfg(all(test, feature = "labo"))]
+mod tests_doublon;
+#[cfg(all(test, feature = "labo"))]
+mod tests_etat_service;
+#[cfg(all(test, feature = "labo"))]
+mod tests_support_editeur;
+#[cfg(all(test, feature = "labo"))]
 mod tests_portail_p7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_portail_p8;
 #[cfg(all(test, feature = "labo"))]
 mod tests_afaire_p2;
 #[cfg(all(test, feature = "labo"))]

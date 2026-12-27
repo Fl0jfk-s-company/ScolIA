@@ -461,6 +461,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_pub_destinataire", &["id"], "audience résolue d'une publication : preuve de ce qui a été adressé, reste sur la fiche où la publication a eu lieu"),
     d("ent_pub_image_eleve", &["id"]),
     r("ent_push_outbox", &["id"], "file d'envoi : notifications déjà adressées"),
+    r("ent_rappel_personnel", &["id"], "rappel personnel (socle 29, P11) : seul son auteur le lit, une fusion faite par quelqu'un d'autre n'y touche pas ; il s'efface à la fin de l'année"),
     r("ent_rdv_fait", &["id"], "fil de faits d'un rendez-vous en ajout seul : reste sur la fiche où le fait a eu lieu"),
     r("ent_rep_eleve", &["etablissement_id", "campagne_id", "eleve_id"], "avis et classe proposée d'une campagne de répartition : propre à la fiche, la direction relance le calcul après une fusion"),
     r("ent_rep_journal", &["id"], "trace en ajout seul des décisions sur les spécialités et la répartition : reste sur la fiche concernée"),
@@ -562,6 +563,8 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     d("lsl_engagement", &["id"]),
     r("lsl_visa", &["id"], "visa du chef d'établissement sur l'avis de cette fiche (un par élève et par année) : jamais déplacé, à refaire sur la fiche conservée"),
     r("orn_fiche", &["id"], "fiche de dialogue d'orientation (une par élève et par campagne), signée par la famille : jamais déplacée automatiquement, la direction revoit après une fusion"),
+    r("rep_doublon_ecart", &["id"], "écart relevé pendant le mois de double fonctionnement (socle 28, MS7) : constat daté fait sur cette fiche, effacé après deux ans ; reste sur la fiche d'origine"),
+    r("sup_autorisation", &["id"], "accès accordé au support pour une seule fiche (socle 28, MS8) : l'accord de la direction porte sur cette fiche et sur aucune autre, il ne se déplace jamais ; il expire en quatre heures au plus"),
 ];
 
 /// Domaine métier d'une table, pour l'aperçu (libellé que le lecteur comprend, pas le nom
@@ -601,6 +604,7 @@ pub fn domaine_fusion(table: &str) -> &'static str {
         ("ent_accueil_alerte_pointage", "Sorties"),
         ("ent_afaire", "Démarches à faire"),
         ("ent_auto_regle", "Démarches à faire"),
+        ("ent_rappel_personnel", "Démarches à faire"),
         ("ent_fiche_rentree", "Démarches à faire"),
         ("ent_stage", "Scolarité"),
         ("ent_note", "Évaluations"),
@@ -618,6 +622,8 @@ pub fn domaine_fusion(table: &str) -> &'static str {
         ("ent_ori_", "Évaluations"),
         ("lsl_", "Évaluations"),
         ("orn_", "Évaluations"),
+        ("rep_doublon_", "Scolarité"),
+        ("sup_", "Scolarité"),
         ("ent_conseil", "Évaluations"),
         ("ent_exa_", "Évaluations"),
         ("ent_travail", "Travail à faire"),

@@ -56,9 +56,10 @@ impl PgEnt {
             return Err(conflit("une alerte est déjà ouverte"));
         }
         let id = Uuid::new_v4();
-        sqlx::query(
+        // Deux déclenchements au même instant : le second apprend que l'alerte est déjà ouverte.
+        let n = sqlx::query(
             "INSERT INTO ent_accueil_alerte (id, etablissement_id, kind, exercice, declenchee_par, declenchee_le) \
-             VALUES ($1,$2,$3,$4,$5,$6)",
+             VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING",
         )
         .bind(id)
         .bind(etab)
@@ -68,7 +69,11 @@ impl PgEnt {
         .bind(maintenant)
         .execute(&mut *tx)
         .await
-        .map_err(db)?;
+        .map_err(db)?
+        .rows_affected();
+        if n == 0 {
+            return Err(conflit("une alerte est déjà ouverte"));
+        }
         publier(
             &mut tx,
             etab,

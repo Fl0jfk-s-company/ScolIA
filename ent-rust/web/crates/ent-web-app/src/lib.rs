@@ -78,9 +78,12 @@ pub fn App() -> impl IntoView {
                 // Mot de passe oublié et choix du mot de passe : adresses des e-mails d'`ent-api`, sans session.
                 <Route path=path!("/mot-de-passe-oublie") view=modules::mot_de_passe::PageMotDePasseOublie/>
                 <Route path=path!("/reset-mot-de-passe") view=modules::mot_de_passe::PageNouveauMotDePasse/>
+                // Lettre d'activation imprimée (socle 28, MSE-286) : le code suit un « # ».
+                <Route path=path!("/web/activer") view=modules::mot_de_passe::PageActiver/>
                 // Obligation légale : pages publiques, sans compte.
                 <Route path=path!("/mentions-legales") view=modules::mentions::PageMentionsLegales/>
                 <Route path=path!("/confidentialite") view=modules::mentions::PageConfidentialite/>
+                <Route path=path!("/accessibilite") view=modules::mentions::PageAccessibilite/>
                 <Route path=path!("/web/_composants") view=composants::PageComposants/>
                 // Parcours famille sans compte (S2-3) : publics, hors coquille.
                 // Stages, lot ST1 (c) : signature d'une convention par lien personnel, sans compte.
@@ -113,6 +116,21 @@ pub fn App() -> impl IntoView {
                     // dans ce premier groupe (même principe que le dernier), ce qui laisse de la marge aux ajouts.
                     <ParentRoute path=path!("") view=GroupeRoutes>
                         <Route path=path!("a-faire") view=modules::afaire::PageAFaire/>
+                        <Route path=path!("mon-accueil") view=modules::mon_accueil::PageMonAccueil/>
+                        <Route path=path!("mes-rappels") view=modules::mon_accueil::PageMesRappels/>
+                        <Route path=path!("aide") view=modules::aide::PageAide/>
+                        <Route path=path!("support") view=modules::support::PageSupport/>
+                        <Route path=path!("etat-service") view=modules::etat_service::PageEtatService/>
+                        <Route path=path!("signaler") view=modules::mon_accueil::PageSignaler/>
+                        <Route path=path!("direction/mise-en-service") view=modules::mise_en_service::PageMiseEnService/>
+                        <Route path=path!("direction/modules") view=modules::mise_en_service::PageModules/>
+                        <Route path=path!("direction/doublon") view=modules::mise_en_service::PageDoublon/>
+                        <Route path=path!("activation-classe") view=modules::mise_en_service::PageSeanceActivation/>
+                        <Route path=path!("comparer-mes-notes") view=modules::mise_en_service::PageMesNotes/>
+                        <Route path=path!("direction/activation") view=modules::mise_en_service::PageActivation/>
+                        <Route path=path!("direction/contrat") view=modules::mise_en_service::PageMonContrat/>
+                        <Route path=path!("direction/accueils") view=modules::mon_accueil::PageGestionAccueils/>
+                        <Route path=path!("direction/retours") view=modules::mon_accueil::PageRetoursATraiter/>
                         <Route path=path!("mes-files") view=modules::mes_files::PageMesFiles/>
                         <Route path=path!("mes-files/:code") view=modules::mes_files::PageFile/>
                         <Route path=path!("supervision-files") view=modules::mes_files::PageSupervisionFiles/>

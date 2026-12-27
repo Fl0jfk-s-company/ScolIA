@@ -1,0 +1,5 @@
+{
+  "corps": null,
+  "route": "DELETE /portail/rappels/{id}",
+  "statut": 204
+}

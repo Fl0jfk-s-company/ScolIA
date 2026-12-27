@@ -1,0 +1,15 @@
+{
+  "corps": [
+    {
+      "cree_le": "2026-12-26T08:00:00Z",
+      "ecran": "mobile",
+      "etat": "resolu",
+      "id": "t1",
+      "nature": "probleme",
+      "reponse": "C'est corrigé.",
+      "texte": "La page ne s'ouvre pas."
+    }
+  ],
+  "route": "GET /retours",
+  "statut": 200
+}

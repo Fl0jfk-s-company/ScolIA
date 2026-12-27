@@ -222,6 +222,10 @@ mod routes;
 mod afaire;
 mod recherche;
 mod demandes;
+mod mise_en_service;
+mod activation_lettre;
+mod support_aide;
+mod ouverture;
 mod portail;
 mod assiduite;
 mod assiduite_familles;
@@ -889,6 +893,9 @@ mod tests_rgpd_g5_http;
 mod tests_rgpd_g12_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_conformite_http;
+mod tests_activation_lettre_http;
+#[cfg(all(test, feature = "labo"))]
+mod tests_support_aide_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_structure_s5;
 #[cfg(all(test, feature = "labo"))]

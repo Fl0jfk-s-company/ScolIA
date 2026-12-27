@@ -138,6 +138,9 @@ enum RegistreEcrans {
             ecranMesRendezVous,
             ecranReunions,
             ecranSeancesPlaces,
+            ecranMonAccueil,
+            ecranAide,
+            ecranSupport,
         ]
 
     static func pour(_ module: Module) -> EcranDeclare? {

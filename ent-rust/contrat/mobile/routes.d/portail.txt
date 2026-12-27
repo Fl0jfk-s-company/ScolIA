@@ -1,0 +1,14 @@
+# Portail (socle 29, P8 à P16) : accueil composé par le serveur, réglages de la personne, rappels personnels, signalements.
+# Fixtures dans `contrat/mobile/portail/`, décodées par `PortailTest` (Kotlin) et `PortailTests` (Swift).
+GET /portail/aujourdhui
+GET /portail/langue
+GET /portail/session
+GET /portail/preferences
+PUT /portail/preferences
+POST /portail/audience
+GET /portail/rappels
+POST /portail/rappels
+PUT /portail/rappels/{id}
+DELETE /portail/rappels/{id}
+GET /retours
+POST /retours

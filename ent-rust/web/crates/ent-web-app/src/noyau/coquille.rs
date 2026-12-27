@@ -13,11 +13,15 @@ use super::droits::{droits_du_role, libelle_role, Droits};
 use super::droits_moteur::DroitsMoteur;
 use super::navigation;
 use super::non_lus::{self, NonLus};
+use super::portail;
 use super::portee::{self, Portee};
 use super::reconnexion::{self, BandeauExpiration, ReconnexionRapide};
 use super::session::{self, ContexteSession, SuiteDiffusion};
+use crate::modules::aide::AideEcran;
 use crate::modules::connexion::config_connexion;
+use crate::modules::etat_service::BandeauEtatService;
 use crate::modules::ia::PanneauAssistant;
+use crate::modules::mise_en_service::{BandeauModule, PorteFermee};
 use crate::modules::palette::Palette;
 
 /// Droits de la personne connectée (aucun tant que `/auth/me` n'a pas répondu).
@@ -170,6 +174,13 @@ pub fn AppCoquille() -> impl IntoView {
             .map(|m| droits_du_role(&m.role))
             .unwrap_or_default()
     });
+    // Langue, poste partagé et mesure (socle 29) : une requête après l'identité.
+    let portail = {
+        let chemin = Memo::new(move |_| location.pathname.get());
+        let connue =
+            Signal::derive(move || moi.get().is_some_and(|m| m.is_ok()) && !en_enrolement.get());
+        portail::fournir(connue, chemin)
+    };
     // Droits effectifs (moteur D-017) : une requête après l'identité ; un échec laisse la
     // navigation du profil de base (le serveur reste l'autorité).
     let droits_res = LocalResource::new(move || {
@@ -345,7 +356,7 @@ pub fn AppCoquille() -> impl IntoView {
         base = navigation::avec_classe_atsem(base, classe_atsem.get() == Some(true));
         let base = navigation::avec_livret(base, livret.get() == Some(true));
         let base = navigation::avec_mes_instances(base, mes_instances.get() == Some(true));
-        navigation::avec_compteur_messages(
+        let mut v = navigation::avec_compteur_messages(
             navigation::avec_mon_colloscope(
                 navigation::avec_mon_bts(
                     navigation::avec_inclusion(base, &acces_inclusion.get()),
@@ -353,8 +364,18 @@ pub fn AppCoquille() -> impl IntoView {
                 ),
                 colloscope_cpge.get() == Some(true),
             ),
+            ),
             total_non_lus.get(),
-        )
+        );
+        // Socle 28 : un module fermé quitte le menu ; qui peut le rouvrir le garde, pour consulter.
+        if !moteur.get().a_etablissement("modules.activer") {
+            v = navigation::sans_modules_fermes(v, &portail.modules().fermes);
+        }
+        // Familles et élèves : le menu suit la langue choisie quand la phrase est connue du dictionnaire.
+        for e in &mut v {
+            e.libelle = portail.traduire(&e.libelle);
+        }
+        v
     });
     // Personnel et parent à la fois : « Changer d'espace » (PRS-29). Un compte de famille seul n'est pas interrogé.
     let securite = session::use_session().securite;
@@ -403,6 +424,14 @@ pub fn AppCoquille() -> impl IntoView {
         en_deconnexion.set(true);
         session::deconnecter(navigate.clone());
     });
+    portail::surveiller_inactivite(portail, deconnecter);
+
+    let etat_modules = Memo::new(move |_| portail.modules());
+    let porte_fermee = Memo::new(move |_| {
+        portail
+            .session
+            .with(|s| s.as_ref().and_then(|s| s.porte_fermee.clone()))
+    });
 
     // Pendant la révocation, toute l'interface est démontée : aucune donnée de la
     // personne ni aucun bouton ne reste dans la page (la CSP interdit les styles en
@@ -432,13 +461,20 @@ pub fn AppCoquille() -> impl IntoView {
                         <BandeauExpiration ctx=reco/>
                         <Palette entrees=palette_entrees moteur=moteur/>
                         <PanneauAssistant moteur=moteur/>
+                        {move || (!en_enrolement.get()).then(|| view! {
+                            <portail::BandeauAlerte portail=portail chemin=courant/>
+                            <BandeauEtatService portail=portail chemin=courant/>
+                            <AideEcran chemin=courant/>
+                        })}
                         // Session « enrôlement » : aucune page métier ne se charge (redirection en cours).
                         {move || {
                             if en_enrolement.get() {
                                 view! { <p role="status">"Redirection vers l'enregistrement de votre passkey…"</p> }
                                     .into_any()
+                            } else if let Some(p) = porte_fermee.get() {
+                                view! { <PorteFermee message=p.message prevue_le=p.prevue_le on_deconnexion=deconnecter/> }.into_any()
                             } else {
-                                view! { <Outlet/> }.into_any()
+                                view! { <BandeauModule etat=etat_modules chemin=courant/><Outlet/> }.into_any()
                             }
                         }}
                     </Coquille>

@@ -1,0 +1,5 @@
+{
+  "corps": null,
+  "route": "POST /portail/audience",
+  "statut": 204
+}

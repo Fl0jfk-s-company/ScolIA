@@ -1204,6 +1204,73 @@ async fn g3c_e2_messages_bornes_par_la_periode_de_participation() {
     );
 }
 
+/// Un personnel retrouve dans son extrait ce qu'il a écrit à l'assistance, jamais les demandes d'un collègue.
+#[tokio::test]
+async fn g3c_l_extrait_d_un_personnel_rend_ses_demandes_d_aide() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    let p = ent.pool_verif();
+    for (numero, qui, objet) in [(9001, cast.cpe.user_id, "OBJET-DU-CPE"), (9002, cast.prof.user_id, "OBJET-DU-PROF")] {
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO sup_demande (id, etablissement_id, numero, ouverte_par, categorie, gravite, objet, echeance_le)
+             VALUES ($1,$2,$3,$4,'usage','question',$5, now() + interval '1 day')",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(numero)
+        .bind(qui)
+        .bind(objet)
+        .execute(p)
+        .await
+        .expect("demande d'aide");
+        sqlx::query("INSERT INTO sup_message (id, etablissement_id, demande_id, auteur_user_id, texte) VALUES ($1,$2,$3,$4,$5)")
+            .bind(Uuid::new_v4())
+            .bind(etab)
+            .bind(id)
+            .bind(qui)
+            .bind(format!("MESSAGE {objet}"))
+            .execute(p)
+            .await
+            .expect("message d'aide");
+    }
+    let cpe = personne_de(&ent, etab, cast.cpe.user_id).await;
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let v = ent
+        .droits_saisir_au_guichet(
+            etab,
+            dir,
+            DIR,
+            crate::droits_demandes::SaisieDemande {
+                canal: "courrier",
+                recue_le: jour,
+                demandeur_compte_id: Some(cast.cpe.user_id),
+                demandeur_personne_id: None,
+                demandeur_nom_saisi: Some("Personnel fictif"),
+                demandeur_contact: Some("courrier postal"),
+                qualite: "personnel",
+                sujet_type: "personne",
+                sujet_id: Some(cpe),
+                sujet_nom_saisi: None,
+                droits: &["acces"],
+                perimetre_texte: None,
+                perimetre_du: None,
+                perimetre_au: None,
+            },
+        )
+        .await
+        .expect("saisie");
+    ent.droits_verifier_identite(etab, cast.administratif.user_id, "administratif", v.id, "code_courriel", true, None, None)
+        .await
+        .expect("identité");
+    let e = ent.droits_extrait_assembler(etab, dir, DIR, v.id, None).await.unwrap();
+    let t = format!("{:?}", ent.droits_extrait_lire(etab, dir, DIR, v.id, e[0].id).await.unwrap().sections);
+    assert!(t.contains("OBJET-DU-CPE") && t.contains("MESSAGE OBJET-DU-CPE"), "ses propres demandes");
+    assert!(!t.contains("OBJET-DU-PROF"), "jamais celles d'un collègue");
+}
+
 /// E3 : une demande « pour soi » n'accepte pas de sujet supplémentaire (aucune qualité n'y serait constatée) ;
 /// un titulaire peut ajouter la fratrie.
 #[tokio::test]

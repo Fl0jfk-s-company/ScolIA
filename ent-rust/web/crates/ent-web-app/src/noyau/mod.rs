@@ -14,6 +14,7 @@ pub mod erreurs;
 pub mod expiration;
 pub mod navigation;
 pub mod non_lus;
+pub mod portail;
 pub mod portee;
 pub mod reconnexion;
 pub mod session;

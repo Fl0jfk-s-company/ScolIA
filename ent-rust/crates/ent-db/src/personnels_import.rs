@@ -3,8 +3,8 @@
 //! jamais tranchée d'office : la ligne reste « à vérifier ». Aucune invitation n'est envoyée.
 
 use ent_types::personnels::{
-    AgentFonctionBody, ModifierIdentiteBody,
-    CreerAgentBody, EngagementBody, ImportPersonnelBody, LigneImportDto, PersonneAgentBody,
+    AgentFonctionBody,
+    CreerAgentBody, EngagementBody, ImportPersonnelBody, LigneImportDto, ModifierIdentiteBody, PersonneAgentBody,
     ResultatImportPersonnelDto,
 };
 use ent_auth::Action;
@@ -304,20 +304,21 @@ impl PgEnt {
             Err(e) => return ("erreur", motif(e)),
         };
         // La fiche retenue n'a ni adresse, ni téléphone : rien n'est écrasé.
-        let saisie = identite(s);
+        let importe = identite(s);
         let mut corps = ModifierIdentiteBody {
             nom: fiche.identite.nom.clone(),
             prenom: fiche.identite.prenom.clone(),
             civilite: fiche.identite.civilite.clone(),
-            email: saisie.email,
-            telephone: saisie.telephone,
-            adresse: None,
-            coordonnees_inchangees: false,
+            email: importe.email,
+            coordonnees_inchangees: importe.telephone.is_none() && importe.adresse.is_none(),
+            telephone: importe.telephone,
+            adresse: importe.adresse,
         };
         let mut ecrit = self.modifier_identite_agent_for_actor(etab, actor, role, agent_id, &corps).await;
         // Le téléphone demande un droit de plus : l'adresse passe quand même.
         if matches!(ecrit, Err(EntDbError::Forbidden)) && corps.telephone.is_some() {
             corps.telephone = None;
+            corps.coordonnees_inchangees = true;
             ecrit = self.modifier_identite_agent_for_actor(etab, actor, role, agent_id, &corps).await;
         }
         if let Err(e) = ecrit {

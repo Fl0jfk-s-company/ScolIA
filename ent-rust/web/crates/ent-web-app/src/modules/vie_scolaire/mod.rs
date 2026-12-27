@@ -32,6 +32,7 @@ use crate::composants_metier::absences::{
     a_un_justificatif, eleves_absents, jour_demande, libelle_periode, nom_eleve, Compteurs,
     StatutAbsence,
 };
+use crate::composants_metier::avis_non_partis::RappelAvisNonPartis;
 use crate::noyau::coquille::use_droits;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
@@ -61,7 +62,7 @@ pub fn PageVieScolaire() -> impl IntoView {
         {move || match ctx.moi.get() {
             None => view! { <Squelette lignes=6 libelle="Chargement de la vie scolaire…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
-            Some(Ok(_)) if droits.get().lire_vs_absences => view! { <EcranVieScolaire/> }.into_any(),
+            Some(Ok(_)) if droits.get().lire_vs_absences => view! { <RappelAvisNonPartis/><EcranVieScolaire/> }.into_any(),
             Some(Ok(_)) => view! {
                 <EnTetePage titre="Vie scolaire".to_string()/>
                 <AccesRefuse message="Les absences de l'établissement ne sont pas accessibles avec votre profil."/>

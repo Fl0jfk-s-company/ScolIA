@@ -142,6 +142,9 @@ object RegistreEcrans {
         ecranMesRendezVous,
         ecranReunions,
         ecranSeancesPlaces,
+        ecranMonAccueil,
+        ecranAide,
+        ecranSupport,
     )
 
     fun pour(module: Module): EcranDeclare? = declares.firstOrNull { it.module == module }

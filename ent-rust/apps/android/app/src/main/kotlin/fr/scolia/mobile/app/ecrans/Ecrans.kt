@@ -67,6 +67,7 @@ import fr.scolia.mobile.core.EtatAppel
 import fr.scolia.mobile.core.EtatConnexion
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.Module
+import fr.scolia.mobile.core.Portail
 import fr.scolia.mobile.core.Profil
 import fr.scolia.mobile.core.Annonce
 import kotlinx.coroutines.launch
@@ -122,13 +123,14 @@ private fun Accueil(modele: AppModele, c: EtatConnexion.Connecte, ouvrir: (Modul
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // Une alerte en cours passe avant tout.
         BandeauAlerteEnCours(modele)
-        Titre("Bonjour")
+        Titre(Portail.traduire(modele.dictionnaire, "Bonjour"))
+        SectionAujourdhui(modele)
         val raccourcis = c.espace.modules.filter { it != Module.ACCUEIL && it != Module.PROFIL }.take(4)
         raccourcis.chunked(2).forEach { paire ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 paire.forEach { m ->
                     Card(Modifier.weight(1f).heightIn(min = 72.dp).clickable(role = Role.Button) { ouvrir(m) }) {
-                        Text(m.titre, Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
+                        Text(Portail.traduire(modele.dictionnaire, m.titre), Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
                     }
                 }
             }

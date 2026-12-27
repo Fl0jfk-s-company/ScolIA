@@ -68,6 +68,8 @@ async fn prise_de_fonctions_et_proces_verbal_signe() {
     assert_eq!(n, 1);
 
     assert!(c.ent.installation_pdf_for_actor(&agent, pv.id).await.unwrap().starts_with(b"%PDF"));
+    assert!(c.ent.exiger_mon_arrivee(&agent, None, Some(pv.id)).await.is_ok());
+    assert!(c.ent.exiger_mon_arrivee(&autre, None, Some(pv.id)).await.is_err());
     assert!(est_introuvable(&c.ent.installation_pdf_for_actor(&autre, pv.id).await.unwrap_err()));
     assert!(c.ent.installation_defi_for_actor(&dir, pv.id).await.is_err(), "l'agent d'abord");
     for (qui, apres) in [(&agent, "a_contresigner"), (&dir, "signe")] {
@@ -129,6 +131,9 @@ async fn dossier_d_arrivee_demande_depose_refuse_puis_accepte() {
     let p = deposer(diplome).await;
     assert!(c.ent.lire_piece_arrivee_for_actor(&agent, p).await.unwrap().octets.starts_with(b"%PDF"));
     assert!(c.ent.lire_piece_arrivee_for_actor(&dir, p).await.is_ok());
+    // Avant le premier jour, un rôle de gestion n'ouvre pas la pièce d'un collègue.
+    assert!(c.ent.exiger_mon_arrivee(&agent, Some(p), None).await.is_ok());
+    assert!(c.ent.exiger_mon_arrivee(&dir, Some(p), None).await.is_err());
     assert!(est_introuvable(&c.ent.lire_piece_arrivee_for_actor(&autre, p).await.unwrap_err()));
 
     let refus = ControlerPieceArriveeBody { motif: Some("illisible".into()), ..Default::default() };

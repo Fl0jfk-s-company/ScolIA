@@ -319,6 +319,25 @@ impl PgEnt {
         Err(introuvable())
     }
 
+    /// Avant le premier jour, la session ne prépare que sa propre arrivée, même avec un rôle de gestion déjà attribué : la pièce ou le
+    /// procès-verbal d'un collègue est introuvable.
+    pub async fn exiger_mon_arrivee(&self, a: &Acteur<'_>, piece: Option<Uuid>, pv: Option<Uuid>) -> Result<(), EntDbError> {
+        let moi = self.mon_agent(a).await?;
+        if let Some(piece) = piece {
+            if self.agent_de_la_piece(a.etablissement_id, piece).await? != moi {
+                return Err(introuvable());
+            }
+        }
+        if let Some(pv) = pv {
+            let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+            let p = pv_tx(&mut tx, a.etablissement_id, None, Some(pv), a.user_id).await?.ok_or_else(introuvable)?;
+            if p.agent_id != moi {
+                return Err(introuvable());
+            }
+        }
+        Ok(())
+    }
+
     pub async fn installation_pdf_for_actor(&self, a: &Acteur<'_>, id: Uuid) -> Result<Vec<u8>, EntDbError> {
         let p = self.pv_lisible(a, id).await?;
         self.pdf_du_circuit(a.etablissement_id, Some(p.circuit_id)).await

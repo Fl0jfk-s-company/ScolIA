@@ -2,7 +2,10 @@
 //! met dans ses e-mails (`/reset-mot-de-passe?token=…`), qui sert aussi à activer les comptes des familles et des
 //! élèves. La demande répond toujours de la même façon, pour ne pas révéler l'existence d'un compte.
 
+mod activer;
 pub mod modele;
+
+pub use activer::PageActiver;
 
 use ent_web_ui::{
     Alerte, Annonce, Bouton, ChampTexte, Icone, LienBouton, Niveau, NomIcone, Variante,

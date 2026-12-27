@@ -57,6 +57,8 @@ const ROUTES_EMETTRICES: &[&str] = &[
 const ROUTES_PUBLIQUES: &[&str] = &[
     "/auth/forgot-password",
     "/auth/reset-password",
+    "/activation/lettre",
+    "/activation/lettre/confirmer",
     "/auth/passkey/recuperation",
     "/auth/passkey/recuperation/confirmer",
     "/auth/passkey/recuperation/annuler",
@@ -210,17 +212,28 @@ pub fn lire_cookie(h: &HeaderMap, nom: &str) -> Option<String> {
         .map(|(_, v)| v.to_string())
 }
 
-fn cookie(config: &Config, valeur: &str, max_age: u64) -> HeaderValue {
+/// `max_age` absent : cookie de session, effacé à la fermeture du navigateur (poste partagé).
+fn cookie(config: &Config, valeur: &str, max_age: Option<u64>) -> HeaderValue {
     let secure = if config.secure { "; Secure" } else { "" };
+    let duree = max_age.map_or(String::new(), |s| format!("; Max-Age={s}"));
     HeaderValue::from_str(&format!(
-        "{}={valeur}; HttpOnly; Path=/; SameSite=Lax; Max-Age={max_age}{secure}",
+        "{}={valeur}; HttpOnly; Path=/; SameSite=Lax{duree}{secure}",
         config.nom_cookie()
     ))
     .expect("cookie valide")
 }
 
 fn effacer_cookie(config: &Config, h: &mut HeaderMap) {
-    h.append(header::SET_COOKIE, cookie(config, "", 0));
+    h.append(header::SET_COOKIE, cookie(config, "", Some(0)));
+}
+
+/// Témoin d'un poste partagé (socle 29, R-PO35) : il n'ouvre aucune session. Seul cookie transmis à l'API, sous forme
+/// d'en-tête ; un en-tête de ce nom venu du navigateur est écarté.
+const COOKIE_POSTE: &str = "scolia_poste_partage";
+const ENTETE_POSTE: &str = "x-ent-poste-partage";
+
+fn poste_partage(h: &HeaderMap) -> bool {
+    lire_cookie(h, COOKIE_POSTE).is_some()
 }
 
 /// Appelle l'API existante (en mémoire, sans réseau) en gardant méthode, en-têtes utiles,
@@ -246,7 +259,7 @@ async fn transmettre_avec(
         .body(corps)
         .expect("requête interne");
     for (nom, valeur) in parties.headers.iter() {
-        if nom != header::COOKIE && nom != header::AUTHORIZATION {
+        if nom != header::COOKIE && nom != header::AUTHORIZATION && nom != ENTETE_POSTE {
             nouvelle.headers_mut().append(nom.clone(), valeur.clone());
         }
     }
@@ -256,6 +269,12 @@ async fn transmettre_avec(
         {
             nouvelle.headers_mut().insert(header::COOKIE, v);
         }
+        }
+    }
+    if let Some(v) =
+        lire_cookie(&parties.headers, COOKIE_POSTE).and_then(|p| HeaderValue::from_str(&p).ok())
+    {
+        nouvelle.headers_mut().insert(ENTETE_POSTE, v);
     }
     if let Some(j) = jeton {
         nouvelle.headers_mut().insert(
@@ -284,7 +303,7 @@ fn reste_avant(expires_at: &str) -> u64 {
 }
 
 /// Réponse de connexion réussie d'ent-api → cookie posé, jeton retiré du corps.
-async fn poser_session(etat: &Etat, rep: Response) -> Response {
+async fn poser_session(etat: &Etat, rep: Response, partage: bool) -> Response {
     if rep.status() != StatusCode::OK {
         return rep;
     }
@@ -312,9 +331,10 @@ async fn poser_session(etat: &Etat, rep: Response) -> Response {
         .min(etat.config.duree_max.as_secs());
     let corps = serde_json::to_vec(&json).expect("JSON");
     parties.headers.remove(header::CONTENT_LENGTH);
-    parties
-        .headers
-        .append(header::SET_COOKIE, cookie(&etat.config, &jeton, max_age));
+    parties.headers.append(
+        header::SET_COOKIE,
+        cookie(&etat.config, &jeton, (!partage).then_some(max_age)),
+    );
     Response::from_parts(parties, Body::from(corps))
 }
 
@@ -391,9 +411,10 @@ async fn connexion(State(etat): State<Etat>, req: Request) -> Response {
     if let Err(m) = garde_csrf(&etat.config, req.headers()) {
         return texte(StatusCode::FORBIDDEN, m);
     }
+    let partage = poste_partage(req.headers());
     let req = imposer_client_web(req).await;
     let rep = transmettre(&etat, req, "/auth/login", None).await;
-    poser_session(&etat, rep).await
+    poser_session(&etat, rep, partage).await
 }
 
 async fn passkey_debut(State(etat): State<Etat>, req: Request) -> Response {
@@ -408,8 +429,9 @@ async fn passkey_fin(State(etat): State<Etat>, req: Request) -> Response {
     if let Err(m) = garde_csrf(&etat.config, req.headers()) {
         return texte(StatusCode::FORBIDDEN, m);
     }
+    let partage = poste_partage(req.headers());
     let rep = transmettre(&etat, req, "/auth/passkey/login/finish", None).await;
-    poser_session(&etat, rep).await
+    poser_session(&etat, rep, partage).await
 }
 
 /// Corps `{slug, etablissement_id?}` → (slug sûr pour un chemin, corps restant).
@@ -554,6 +576,7 @@ async fn relayer(State(etat): State<Etat>, req: Request) -> Response {
             return texte(StatusCode::FORBIDDEN, m);
         }
     }
+    let partage = poste_partage(req.headers());
     let elevation = !sure && ROUTES_ELEVATION.iter().any(|r| chemin == *r);
     let cible = match req.uri().query() {
         Some(q) => format!("{chemin}?{q}"),
@@ -568,8 +591,10 @@ async fn relayer(State(etat): State<Etat>, req: Request) -> Response {
         // Session élevée : cookie ré-émis avec la nouvelle expiration (lue en base).
         if let Ok(s) = session_courante(&etat, &jeton).await {
             let max_age = s.expire_dans.min(etat.config.duree_max.as_secs());
-            rep.headers_mut()
-                .append(header::SET_COOKIE, cookie(&etat.config, &jeton, max_age));
+            rep.headers_mut().append(
+                header::SET_COOKIE,
+                cookie(&etat.config, &jeton, (!partage).then_some(max_age)),
+            );
         }
     }
     rep

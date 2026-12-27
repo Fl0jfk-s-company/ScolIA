@@ -168,9 +168,10 @@ struct Accueil: View {
         List {
             // Une alerte en cours passe avant tout.
             BandeauAlerteEnCours(modele: modele, alertes: alertes) { versionAlertes += 1 }
+            SectionAujourdhui(modele: modele)
             Section {
                 ForEach(espace.modules.filter { $0 != .accueil && $0 != .profil }.prefix(4)) { m in
-                    Button { ouvrir(m) } label: { Label(m.titre, systemImage: m.symbole) }
+                    Button { ouvrir(m) } label: { Label(Portail.traduire(modele.dictionnaire, m.titre), systemImage: m.symbole) }
                 }
             }
             if espace.profil == .personnel {

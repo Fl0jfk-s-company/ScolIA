@@ -95,11 +95,20 @@ pub async fn reglage_nature(
     .bind(nature)
     .fetch_optional(&mut *conn)
     .await?;
-    Ok(r.map(|(desactivee, via_brique)| ReglageNature {
-        desactivee,
-        via_brique,
-    })
-    .unwrap_or_else(|| reglage_par_defaut(nature)))
+    let mut reglage = r
+        .map(|(desactivee, via_brique)| ReglageNature {
+            desactivee,
+            via_brique,
+        })
+        .unwrap_or_else(|| reglage_par_defaut(nature));
+    // Année de doublon : un seul outil prévient les familles (R-MSE9). `via_brique` reste vrai : l'ancien chemin n'avise pas non plus.
+    if crate::doublon::avis_familles_confies_ailleurs(conn, etablissement_id, nature).await? {
+        reglage = ReglageNature {
+            desactivee: true,
+            via_brique: true,
+        };
+    }
+    Ok(reglage)
 }
 
 /// Réglage d'une nature jamais réglée par l'établissement. **La vie scolaire passe par la brique dès le départ** (préférences,

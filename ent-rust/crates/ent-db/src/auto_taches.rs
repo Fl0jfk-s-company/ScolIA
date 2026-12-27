@@ -122,6 +122,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "comptes.relances_activation",
+        28,
+        "Rappel des comptes invités jamais activés (trois puis dix jours après), fermeture des invitations sans suite",
+        3600,
+        false,
+    ),
+    t(
         "copies.repro",
         44,
         "Rappel des copies à retirer et effacement des fichiers à imprimer",
@@ -294,6 +301,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "portail.nettoyage",
+        29,
+        "Effacement des rappels personnels de l'année passée et des nombres d'audience anciens",
+        3600,
+        false,
+    ),
+    t(
         "publications.echeances",
         17,
         "Envoi des publications programmées et fin d'affichage",
@@ -363,6 +377,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         36,
         "Escalade des préoccupations non prises en charge",
         600,
+        false,
+    ),
+    t(
+        "support.nettoyage",
+        28,
+        "Effacement des demandes de support closes depuis trois ans et des comparaisons de plus de deux ans",
+        86400,
         false,
     ),
     t(

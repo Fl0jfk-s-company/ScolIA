@@ -188,6 +188,23 @@ async fn moi_bearer(b: &Banc, jeton: &str) -> StatusCode {
         .status()
 }
 
+/// Poste partagé : le cookie disparaît avec le navigateur, il n'a pas de durée.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn poste_partage_cookie_sans_duree() {
+    let Some(b) = banc().await else { return };
+    let (etab, email) = compte(&b, "prof").await;
+    let r = nav(&b, reqwest::Method::POST, "/web/session/connexion")
+        .header(header::COOKIE, "scolia_poste_partage=abc")
+        .json(&json!({ "email": email, "password": MDP, "etablissement_id": etab }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let c = set_cookie(&r).expect("Set-Cookie");
+    assert!(!c.contains("Max-Age") && !c.contains("Expires"), "{c}");
+    assert!(c.contains("HttpOnly"), "{c}");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn connexion_mot_de_passe_pose_un_cookie_httponly_sans_jeton_dans_le_corps() {
     let Some(b) = banc().await else { return };

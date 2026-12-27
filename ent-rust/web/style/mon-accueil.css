@@ -1,0 +1,31 @@
+/* Socle 29 : « Mon accueil », rappels, signalements, réglage des accueils. */
+.mac-formulaire { display: grid; gap: var(--esp-4); max-width: 46rem; margin-bottom: var(--esp-5); }
+.mac-formulaire > fieldset { display: grid; gap: var(--esp-3); border: 0; padding: 0; margin: 0; min-width: 0; }
+.mac-formulaire > fieldset > legend { font-weight: var(--graisse-titre); font-size: var(--taille-l); margin-bottom: var(--esp-2); }
+.mac-formulaire--ligne { grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); align-items: end; }
+.mac-tuiles { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--esp-2); max-width: 46rem; }
+.mac-tuile { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--esp-2); padding: var(--esp-2) var(--esp-3); background: var(--c-surface); border-radius: var(--rayon); box-shadow: var(--ombre-1); }
+.mac-tuile--masquee .mac-tuile__titre { color: var(--c-attenue); }
+.mac-tuile__titre { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.mac-tuile__actions { display: flex; gap: var(--esp-2); }
+.mac-section { margin-top: var(--esp-6, 2rem); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--esp-3); justify-items: start; }
+.mac-section > * { min-width: 0; max-width: 100%; }
+.mac-section > .ui-liste, .mac-section > form, .mac-section > .mac-tuiles, .mac-section > .mac-apercu, .mac-section > .mac-audience { width: 100%; }
+.mac-liens { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2); margin-top: var(--esp-3); }
+.mac-paire { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--esp-3); align-items: end; margin-bottom: var(--esp-3); }
+.mac-details { width: 100%; }
+.mac-details > summary { display: flex; align-items: center; gap: var(--esp-2); min-height: var(--cible); cursor: pointer; padding: var(--esp-2) 0; font-weight: var(--graisse-forte); }
+/* Un signe d'ouverture dessiné : le marqueur du navigateur disparaît avec `display: flex`. */
+.mac-details > summary::before { content: ""; width: .5em; height: .5em; margin-inline: .15em; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); flex-shrink: 0; }
+.mac-details[open] > summary::before { transform: rotate(45deg); }
+.mac-apercu { display: grid; gap: var(--esp-3); padding: var(--esp-3); border: 1px dashed var(--c-ligne); border-radius: var(--rayon); }
+.mac-audience { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--esp-4); align-items: start; }
+.mac-rappel__case { width: 1.35rem; height: 1.35rem; flex-shrink: 0; }
+.mac-rappel__corps { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; }
+.mac-rappel--fait .mac-rappel__texte { text-decoration: line-through; color: var(--c-attenue); }
+.mac-retour { display: grid; gap: var(--esp-2); padding: var(--esp-4); margin-bottom: var(--esp-3); width: 100%; background: var(--c-surface); border-radius: var(--rayon); box-shadow: var(--ombre-1); justify-items: start; }
+.mac-retour__tete { display: flex; flex-wrap: wrap; gap: var(--esp-2); align-items: center; }
+.mac-retour__texte, .mac-retour__reponse { overflow-wrap: anywhere; white-space: pre-line; }
+.accueil-discret { display: flex; justify-content: flex-end; margin: 0 0 var(--esp-2); }
+.accueil-liens { display: flex; flex-wrap: wrap; gap: var(--esp-2) var(--esp-4); align-items: center; margin-bottom: var(--esp-4); }
+.accueil-pied { display: flex; flex-wrap: wrap; gap: var(--esp-2) var(--esp-4); margin-top: var(--esp-5); padding-top: var(--esp-3); border-top: 1px solid var(--c-ligne); font-size: var(--taille-s); }

@@ -224,7 +224,7 @@ Branche `ent-socle1-ecrans-roles` (fusionnée avec `ent-socle1-recuperation`). N
 
 **Nouvelle connexion.** La famille d'appareil (navigateur et système) est notée à chaque connexion réussie. À partir du deuxième appareil, la personne reçoit un e-mail sans lien. Une messagerie en panne ne bloque pas la connexion.
 
-**Confirmation forte.** `POST /auth/passkey/confirmer/start` puis `finish` rendent une preuve valable 5 minutes, une seule fois, à envoyer à la place du mot de passe actuel. Toute action qui demandait le mot de passe l'accepte donc sans changement. Côté web, le composant `ConfirmerParPasskey` se pose sous le champ. Côté serveur, `confirmation_ou_repli` sert aux gestes qui ne doivent jamais être empêchés : sans clé ni mot de passe, elle rend `Confirmation::Repli`, à journaliser, au lieu de refuser.
+**Confirmation forte.** `POST /auth/passkey/confirmer/start` puis `finish` rendent une preuve valable 5 minutes, une seule fois, à envoyer à la place du mot de passe actuel. Toute action qui demandait le mot de passe l'accepte donc sans changement. Côté web, le composant `ConfirmerParPasskey` se pose sous le champ. Côté serveur, `confirmation_ou_repli` sert aux gestes qui ne doivent jamais être empêchés : sans clé ni mot de passe, elle rend `Confirmation::Repli`, à journaliser, au lieu de refuser. L'envoi d'une alerte d'urgence l'emploie : le champ `confirmation` est facultatif, lu après l'envoi, et le journal `urgence_declenchee` note `forte` ou `repli`.
 
 **Délai de retrait.** `passkey_reset_delai_heures` (politique de sécurité de l'établissement) : tout de suite par défaut, sinon 4 ou 24 heures pendant lesquelles la personne prévenue peut annuler.
 
