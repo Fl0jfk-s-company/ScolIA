@@ -166,6 +166,16 @@ impl ApiClient {
         .await
     }
 
+    /// `GET /comptabilite/exercices/{id}/archive` : écritures validées, empreintes et sceaux (vérifiable hors ligne).
+    pub async fn cg_archive(&self, exercice: Uuid) -> Result<ArchiveExerciceDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/exercices/{exercice}/archive"),
+            None,
+        )
+        .await
+    }
+
     /// `GET /comptabilite/analytique/axes`.
     pub async fn cg_axes(&self) -> Result<Vec<AxeDto>, ApiError> {
         self.appel(Methode::Get, "/comptabilite/analytique/axes", None)
