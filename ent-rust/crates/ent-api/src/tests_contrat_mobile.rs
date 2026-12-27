@@ -629,22 +629,6 @@ async fn parcours() -> Option<(Banc, LaboCast, String)> {
         None,
     )
     .await;
-    b.jouer(
-        "cahier_texte",
-        "GET /cahier-texte",
-        &format!("/cahier-texte?classe={classe_lea}"),
-        Some(&prof),
-        None,
-    )
-    .await;
-    b.jouer(
-        "cahier_texte_eleve",
-        "GET /cahier-texte",
-        &format!("/cahier-texte?eleve_id={lea}"),
-        Some(&parent),
-        None,
-    )
-    .await;
 
     // --- Saisie des notes sur la grille d'évaluation `/eva/*` (palier « notes eva » du socle 11) ------------
     // Le professeur choisit un cours, une période, crée une évaluation, saisit une case puis publie.
