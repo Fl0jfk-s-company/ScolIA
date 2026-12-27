@@ -1,0 +1,2 @@
+# Messagerie : raccourcis joints et réponse d'absence (lecture ; la pose d'un raccourci reste sur le web).
+GET /messagerie/fils/{id}/contexte
