@@ -231,12 +231,12 @@ pub fn SalleVisio(source: Source) -> impl IntoView {
                 secondes.update_value(|s| *s += 1);
                 match salle.phase.try_get_untracked() {
                     Some(Phase::Attente { .. }) => {
-                        if secondes.get_value() % RELANCE_ATTENTE_S == 0 {
+                        if secondes.get_value().is_multiple_of(RELANCE_ATTENTE_S) {
                             salle.rejoindre(true);
                         }
                     }
                     Some(Phase::Salle { avec_serveur, .. }) => {
-                        if secondes.get_value() % RELECTURE_SALLE_S == 0 {
+                        if secondes.get_value().is_multiple_of(RELECTURE_SALLE_S) {
                             salle.relire();
                         }
                         let lu = if avec_serveur {
