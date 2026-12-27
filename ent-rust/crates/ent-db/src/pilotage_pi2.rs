@@ -112,10 +112,11 @@ impl PgEnt {
         if !composition_valide(tuiles) {
             return Err(refus("composition invalide : 20 tuiles au plus, largeurs 4, 6, 8 ou 12, aucune tuile en double"));
         }
-        let catalogue = self.pilotage_catalogue(etab, acteur, role).await?;
+        // Les indicateurs diffusés par l'établissement, et non ceux que l'acteur peut lire lui-même : on compose le tableau des autres.
+        let diffuses = self.pilotage_parametrage(etab, acteur, role).await?;
         if tuiles
             .iter()
-            .any(|(c, _)| !catalogue.iter().any(|i| &i.code == c))
+            .any(|(c, _)| !diffuses.iter().any(|i| !i.masque && &i.code == c))
         {
             return Err(refus("une tuile ne désigne pas un indicateur disponible"));
         }

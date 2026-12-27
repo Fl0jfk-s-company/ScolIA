@@ -39,6 +39,19 @@ pub struct IndicateurReglage {
 /// Au-delà, plus aucune cellule d'un établissement ne s'afficherait (et la colonne est un SMALLINT).
 const SEUIL_MAX: i64 = 1000;
 
+/// Droits qu'un indicateur exige de son lecteur, d'après sa colonne `lecteurs_action` (« a + b » : tous exigés). `assiduite.statistiques`,
+/// prévu par la conception, n'existe pas au catalogue des actions : il se traduit par le droit de lire les absences de l'établissement.
+/// `None` (droit inconnu) : personne ne lit l'indicateur, plutôt que tout le monde.
+pub(crate) fn actions_requises(lecteurs: &str) -> Option<Vec<Action>> {
+    lecteurs
+        .split('+')
+        .map(|a| match a.trim() {
+            "assiduite.statistiques" => Some(Action::AbsencesLire),
+            autre => Action::parse(autre),
+        })
+        .collect()
+}
+
 fn introuvable() -> EntDbError {
     EntDbError::Domain(DomainError::NotFound)
 }
@@ -68,10 +81,11 @@ struct LigneIndicateur {
     complement: bool,
     masque: Option<bool>,
     k_etab: Option<i16>,
+    lecteurs_action: String,
 }
 
 const SELECT_INDICATEUR: &str = "SELECT i.code, i.domaine_code, i.libelle, i.sensibilite, i.unite, v.id AS version_id, v.periode_min, \
-        v.k_defaut, v.complement, p.masque, p.k AS k_etab \
+        v.k_defaut, v.complement, p.masque, p.k AS k_etab, i.lecteurs_action \
      FROM ref_pil_indicateur i \
      JOIN ref_pil_indicateur_version v ON v.indicateur_code = i.code \
           AND v.version = (SELECT max(version) FROM ref_pil_indicateur_version WHERE indicateur_code = i.code AND valide_du <= $2) \
@@ -85,6 +99,17 @@ impl PgEnt {
         } else {
             Err(EntDbError::Forbidden)
         }
+    }
+
+    /// L'acteur a-t-il, sur tout l'établissement, chacun des droits exigés par l'indicateur (en plus de `pilotage.lire`) ?
+    pub(crate) async fn pilotage_peut_lire(&self, etab: Uuid, acteur: Uuid, role: &str, lecteurs: &str) -> Result<bool, EntDbError> {
+        let Some(actions) = actions_requises(lecteurs) else { return Ok(false) };
+        for action in actions {
+            if !self.a_action_etablissement(etab, acteur, role, action).await? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     async fn pilotage_axes(conn: &mut sqlx::PgConnection, version: Uuid) -> Result<Vec<String>, EntDbError> {
@@ -108,10 +133,23 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
+        // Une poignée de combinaisons de droits au catalogue : chacune n'est vérifiée qu'une fois, la transaction rendue (jamais deux
+        // connexions à la fois).
+        drop(tx);
+        let mut droits: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
+        for l in &lignes {
+            if let std::collections::hash_map::Entry::Vacant(e) = droits.entry(l.lecteurs_action.clone()) {
+                e.insert(self.pilotage_peut_lire(etab, acteur, role, &l.lecteurs_action).await?);
+            }
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut sortie = Vec::new();
         for l in lignes {
             let Some(sens) = Sensibilite::depuis(&l.sensibilite) else { continue };
             if sens == Sensibilite::S2 || l.masque == Some(true) {
+                continue;
+            }
+            if droits.get(&l.lecteurs_action) != Some(&true) {
                 continue;
             }
             let k = pilotage::k_applique(i64::from(l.k_defaut), sens, l.k_etab.map(i64::from)).map_err(erreur)?;
@@ -308,4 +346,19 @@ impl PgEnt {
 fn last_of_month(d: NaiveDate) -> NaiveDate {
     let (y, m) = if d.month() == 12 { (d.year() + 1, 1) } else { (d.year(), d.month() + 1) };
     NaiveDate::from_ymd_opt(y, m, 1).expect("mois valide") - Duration::days(1)
+}
+
+#[cfg(test)]
+mod tests_droits {
+    use super::*;
+
+    #[test]
+    fn les_droits_d_un_indicateur_s_ajoutent_et_un_droit_inconnu_ferme() {
+        assert_eq!(actions_requises("pilotage.lire"), Some(vec![Action::PilotageLire]));
+        assert_eq!(
+            actions_requises("pilotage.lire + assiduite.statistiques"),
+            Some(vec![Action::PilotageLire, Action::AbsencesLire])
+        );
+        assert_eq!(actions_requises("pilotage.lire + rien.du_tout"), None);
+    }
 }
