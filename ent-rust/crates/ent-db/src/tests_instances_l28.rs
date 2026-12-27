@@ -207,4 +207,31 @@ async fn election_des_parents_puis_seance_et_deliberation() {
     ent.election_recours_decider_for_actor(etab, dir, "direction", r, true).await.unwrap();
     let compo = ent.instance_composition_for_actor(etab, dir, "direction", ca, jour + Duration::days(1)).await.unwrap();
     assert_eq!(compo.en_exercice_deliberatif, 0);
+
+    // DEM9 : instance de l'organisme de gestion. Pas de contrôle de légalité : l'acte adopté s'applique le jour même.
+    let og = ent
+        .instance_creer_for_actor(etab, dir, "direction", CreerInstance { type_code: Some("ag_organisme".into()), libelle: None, annee_id: annee, du: debut, au: None })
+        .await
+        .unwrap()
+        .id;
+    let siege = ent
+        .instance_siege_ajouter_for_actor(etab, dir, "direction", og, crate::instances_dem0::AjouterSiege { college_code: Some("membres".into()), qualite: None, titulaire_siege_id: None, voix: None, libelle: None })
+        .await
+        .unwrap()
+        .id;
+    ent.mandat_saisir_for_actor(etab, dir, "direction", crate::instances_dem0::SaisirMandat { siege_id: siege, personne_id: parents[1], fondement: "designation".into(), du: debut, au_prevu: None, designant: Some("Association de parents".into()), piece_id: None })
+        .await
+        .unwrap();
+    let so = ent.seance_creer_for_actor(etab, dir, "direction", CreerSeance { instance_id: og, ..creer(jour) }).await.unwrap();
+    ent.seance_point_ajouter_for_actor(etab, dir, "direction", so.id, AjouterPoint { objet_type: Some("tarif".into()), objet_id: Some(Uuid::from_u128(47)), ..point() }).await.unwrap();
+    ent.seance_convoquer_for_actor(etab, dir, "direction", so.id).await.unwrap();
+    let d = ent.seance_detail_for_actor(etab, dir, "direction", so.id).await.unwrap();
+    let presences = d.membres.iter().map(|m| Presence { mandat_id: m.mandat_id, statut: "present".into(), represente_par: None }).collect();
+    ent.seance_presences_for_actor(etab, dir, "direction", so.id, presences).await.unwrap();
+    ent.seance_ouvrir_for_actor(etab, dir, "direction", so.id).await.unwrap();
+    let pid = ent.seance_detail_for_actor(etab, dir, "direction", so.id).await.unwrap().points[0].id;
+    let acte = ent.seance_voter_for_actor(etab, dir, "direction", pid, Voter { pour: 1, ..voter() }).await.unwrap().unwrap();
+    assert_eq!(acte.executoire_le, Some(jour), "{acte:?}");
+    assert_eq!(ent.deliberation_executoire(etab, "tarif", Uuid::from_u128(47)).await.unwrap(), Some(jour));
+    assert!(ent.deliberation_transmettre_for_actor(etab, dir, "direction", acte.id, jour, None).await.is_err(), "rien à transmettre");
 }

@@ -1067,7 +1067,7 @@ fn Acte(d: Deliberation, ecr: Ecriture) -> impl IntoView {
             <p>{d.instance_libelle.clone()}</p>
             <details><summary>"Texte"</summary><p class="inst-texte">{d.texte.clone()}</p></details>
             {d.executoire_le.map(|x| view! { <p>{format!("Exécutoire le {}", x.format("%d/%m/%Y"))}</p> })}
-            {(d.etat == "adoptee").then(|| view! {
+            {(d.etat == "adoptee" && d.executoire_le.is_none()).then(|| view! {
                 <form class="fgc-formulaire" on:submit=transmettre novalidate=true>
                     <ChampTexte id=format!("accuse-{id}") libelle="Référence de l'accusé de réception" valeur=accuse/>
                     <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecr.en_cours>"Déclarer transmise aujourd'hui"</Bouton>

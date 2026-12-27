@@ -608,9 +608,19 @@ impl PgEnt {
             .await
             .map_err(db)?;
             let id = Uuid::new_v4();
+            // Privé et organisme de gestion : aucune autorité à qui transmettre, l'acte adopté s'applique le jour de la séance.
+            let (sans_controle,): (bool,) = sqlx::query_as(
+                "SELECT COALESCE((SELECT t.regime <> 'public' FROM ent_instance i JOIN ref_instance_type t ON t.id = i.type_id WHERE i.etablissement_id = $1 AND i.id = $2), false)",
+            )
+            .bind(etab)
+            .bind(s.instance_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            let immediat = (adopte && sans_controle).then_some(s.date_seance);
             sqlx::query(
-                "INSERT INTO ent_deliberation (id, etablissement_id, instance_id, vote_id, exercice, numero, intitule, texte, objet_type, objet_id, portee, nominative, adoptee, etat)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",
+                "INSERT INTO ent_deliberation (id, etablissement_id, instance_id, vote_id, exercice, numero, intitule, texte, objet_type, objet_id, portee, nominative, adoptee, etat, transmise_le, executoire_le)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15)",
             )
             .bind(id)
             .bind(etab)
@@ -626,6 +636,7 @@ impl PgEnt {
             .bind(cmd.nominative)
             .bind(adopte)
             .bind(if adopte { "adoptee" } else { "rejetee" })
+            .bind(immediat)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
@@ -738,7 +749,7 @@ impl PgEnt {
         self.sea_exiger(etab, acteur, role, Action::InstancesGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = deliberation(&mut tx, etab, id).await?;
-        if d.etat != "adoptee" {
+        if d.etat != "adoptee" || d.executoire_le.is_some() {
             return Err(refus(RefusMetier::Conflit, "seule une délibération adoptée, non encore transmise, se transmet"));
         }
         if transmise_le > domain_eleve::horloge::jour_paris() {
@@ -842,7 +853,7 @@ impl PgEnt {
     pub async fn deliberation_executoire(&self, etab: Uuid, objet_type: &str, objet_id: Uuid) -> Result<Option<NaiveDate>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r: (Option<NaiveDate>,) = sqlx::query_as(
-            "SELECT min(executoire_le) FROM ent_deliberation WHERE etablissement_id = $1 AND objet_type = $2 AND objet_id = $3 AND adoptee AND etat = 'transmise'",
+            "SELECT min(executoire_le) FROM ent_deliberation WHERE etablissement_id = $1 AND objet_type = $2 AND objet_id = $3 AND adoptee AND etat IN ('adoptee', 'transmise') AND executoire_le IS NOT NULL",
         )
         .bind(etab)
         .bind(objet_type)
