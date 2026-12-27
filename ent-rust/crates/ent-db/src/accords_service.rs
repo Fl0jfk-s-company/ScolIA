@@ -527,7 +527,9 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, "preuve_reglee", Some(o.id), None, None, None, acteur, None, Some(&preuve)).await?;
+        // Le détail du journal n'admet que des minuscules (contrainte `ent_acc_journal_detail_check`).
+        let detail = preuve.to_ascii_lowercase();
+        journaliser(&mut tx, etab, "preuve_reglee", Some(o.id), None, None, None, acteur, None, Some(&detail)).await?;
         tx.commit().await.map_err(db)?;
         self.accords_objet(etab, objet_code).await
     }
