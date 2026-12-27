@@ -1418,7 +1418,9 @@ jobs:
   mobile-ios-captures:
     name: Captures iOS (SwiftUI, simulateur, artefact PNG)
     needs: portee
-    if: needs.portee.outputs.mobile == 'true' && github.event_name != 'merge_group'
+    # Ni en file ni au push sur ENT : la branche y a déjà été capturée par sa PR, et les machines macOS gratuites
+    # sont parfois indisponibles (job annulé « not acquired by Runner »), ce qui peignait ENT en rouge à tort.
+    if: needs.portee.outputs.mobile == 'true' && github.event_name != 'merge_group' && github.event_name != 'push'
     continue-on-error: true
     runs-on: macos-15
     timeout-minutes: 45

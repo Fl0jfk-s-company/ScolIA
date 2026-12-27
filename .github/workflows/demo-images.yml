@@ -142,7 +142,7 @@ jobs:
     needs: preparer
     if: needs.preparer.outputs.construire == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 160
     env:
       CARGO_BUILD_JOBS: "2" # ent-api/ent-db : pic mémoire (voir ent-rust.yml, frontend-build-serveur)
       LEPTOS_OUTPUT_NAME: ent-web
@@ -178,13 +178,10 @@ jobs:
           sudo swapon /mnt/ent-swapfile
       - name: Build Leptos du serveur (release)
         run: |
-          # Un essai à -j2 borné à 60 min ; échec ou OOM : un seul nouvel essai à -j1 (même schéma que ent-rust.yml).
+          # ent-web-app a grossi : à -j2 la compilation ne tient plus en mémoire. Un seul essai, à -j1.
           build() { "$GITHUB_WORKSPACE/scripts/ci/plafond.sh" cargo leptos build --release --server-only; }
           export -f build
-          timeout 60m bash -c build || {
-            echo "::warning::build échoué ou bloqué, nouvel essai à -j1"
-            CARGO_BUILD_JOBS=1 timeout 50m bash -c build
-          }
+          CARGO_BUILD_JOBS=1 timeout 130m bash -c build
       - name: Binaire et chemin de ent-api/static (figé dans le binaire)
         run: |
           mkdir -p "$RUNNER_TEMP/serveur"
