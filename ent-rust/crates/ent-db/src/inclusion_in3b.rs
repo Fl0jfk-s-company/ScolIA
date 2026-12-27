@@ -107,6 +107,8 @@ pub struct MonSignalement {
     pub id: Uuid,
     pub code: String,
     pub libelle: String,
+    /// Prénom de l'enfant concerné (une famille de plusieurs enfants doit savoir de qui il s'agit).
+    pub prenom: String,
     pub signale_le: DateTime<Utc>,
     pub traite_le: Option<DateTime<Utc>>,
     pub reponse: Option<String>,
@@ -328,14 +330,15 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let l: Vec<(Uuid, Uuid, String, DateTime<Utc>, Option<DateTime<Utc>>, Option<String>)> = sqlx::query_as(
-            "SELECT id, eleve_id, code, signale_le, traite_le, reponse FROM ent_inc_signalement
-              WHERE etablissement_id = $1 AND signale_par = $2 ORDER BY signale_le DESC LIMIT 50")
+        let l: Vec<(Uuid, Uuid, String, String, DateTime<Utc>, Option<DateTime<Utc>>, Option<String>)> = sqlx::query_as(
+            "SELECT s.id, s.eleve_id, s.code, COALESCE(e.prenom, ''), s.signale_le, s.traite_le, s.reponse FROM ent_inc_signalement s
+               LEFT JOIN ent_eleve e ON e.etablissement_id = s.etablissement_id AND e.id = s.eleve_id
+              WHERE s.etablissement_id = $1 AND s.signale_par = $2 ORDER BY s.signale_le DESC LIMIT 50")
             .bind(etab).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         let mut permis: std::collections::HashMap<Uuid, bool> = std::collections::HashMap::new();
         let mut v = Vec::new();
-        for (id, eleve, code, signale_le, traite_le, reponse) in l {
+        for (id, eleve, code, prenom, signale_le, traite_le, reponse) in l {
             let ok = match permis.get(&eleve) {
                 Some(b) => *b,
                 None => {
@@ -345,7 +348,7 @@ impl PgEnt {
                 }
             };
             if ok {
-                v.push(MonSignalement { id, libelle: libelle(&code), code, signale_le, traite_le, reponse });
+                v.push(MonSignalement { id, libelle: libelle(&code), code, prenom, signale_le, traite_le, reponse });
             }
         }
         Ok(v)

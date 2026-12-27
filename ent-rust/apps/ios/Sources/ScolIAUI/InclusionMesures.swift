@@ -299,7 +299,7 @@ private struct VueMesuresFamille: View {
                 }) { liste, _ in
                     if liste.isEmpty { Text("Aucun signalement.") }
                     ForEach(liste) { s in
-                        Ligne(titre: s.libelle, detail: "Signalé le \(dateFr(s.signaleLe))", droite: InclusionMesures.etatSignalement(s))
+                        Ligne(titre: s.prenom.isEmpty ? s.libelle : "\(s.prenom) — \(s.libelle)", detail: "Signalé le \(dateFr(s.signaleLe))", droite: InclusionMesures.etatSignalement(s))
                     }
                 }
             }

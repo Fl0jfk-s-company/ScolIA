@@ -315,7 +315,7 @@ private fun MesuresFamille(modele: AppModele, eleveId: String) {
         Rubrique("Mes signalements")
         if (signalements.isNullOrEmpty()) Text("Aucun signalement.")
         signalements?.forEach { s ->
-            Ligne(s.libelle, "Signalé le ${dateFr(s.signaleLe)}", droite = if (s.traiteLe != null) "Traité" else "En attente")
+            Ligne(if (s.prenom.isEmpty()) s.libelle else "${s.prenom} — ${s.libelle}", "Signalé le ${dateFr(s.signaleLe)}", droite = if (s.traiteLe != null) "Traité" else "En attente")
             Text(InclusionMesures.libelleReponse(s.reponse), style = MaterialTheme.typography.bodySmall)
         }
         aSignaler?.let { m ->
