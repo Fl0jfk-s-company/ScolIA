@@ -1339,19 +1339,18 @@ fn libelle_titre(n: &str) -> &'static str {
 /// partent avec la catégorie `copies_identite`. La trace « transmis le » (sans donnée d'élève) et les oppositions (par élève, pas
 /// par sortie) restent. Rend le nombre de lignes détruites.
 pub(crate) async fn purger_dossier(conn: &mut PgConnection, etab: Uuid, jours: i32) -> Result<i64, EntDbError> {
+    // Requêtes écrites en entier : la garde des écritures financières doit pouvoir lire la table visée.
+    const PURGES: [&str; 2] = [
+        "DELETE FROM ent_sortie_prefecture_ligne x USING ent_sortie s, ent_annee_scolaire an
+          WHERE x.etablissement_id = $1 AND s.etablissement_id = x.etablissement_id AND s.id = x.sortie_id
+            AND an.id = s.annee_id AND s.etat IN ('close','refusee','annulee') AND an.date_fin + $2::int < ent_aujourdhui_etab($1)",
+        "DELETE FROM ent_sortie_piece_vue x USING ent_sortie s, ent_annee_scolaire an
+          WHERE x.etablissement_id = $1 AND s.etablissement_id = x.etablissement_id AND s.id = x.sortie_id
+            AND an.id = s.annee_id AND s.etat IN ('close','refusee','annulee') AND an.date_fin + $2::int < ent_aujourdhui_etab($1)",
+    ];
     let mut total = 0i64;
-    for table in ["ent_sortie_prefecture_ligne", "ent_sortie_piece_vue"] {
-        let n = sqlx::query(&format!(
-            "DELETE FROM {table} x USING ent_sortie s, ent_annee_scolaire an
-              WHERE x.etablissement_id = $1 AND s.etablissement_id = x.etablissement_id AND s.id = x.sortie_id
-                AND an.id = s.annee_id AND s.etat IN ('close','refusee','annulee') AND an.date_fin + $2::int < ent_aujourdhui_etab($1)"
-        ))
-        .bind(etab)
-        .bind(jours)
-        .execute(&mut *conn)
-        .await
-        .map_err(db)?
-        .rows_affected();
+    for sql in PURGES {
+        let n = sqlx::query(sql).bind(etab).bind(jours).execute(&mut *conn).await.map_err(db)?.rows_affected();
         total += n as i64;
     }
     Ok(total)
