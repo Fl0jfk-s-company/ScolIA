@@ -244,7 +244,9 @@ pub(crate) async fn alerter(
             "SELECT p.user_id FROM ent_astreinte_semaine s
                JOIN ent_agent a ON a.etablissement_id = s.etablissement_id AND a.id = s.agent_id
                JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
-              WHERE s.etablissement_id = $1 AND s.annulee_le IS NULL AND $2::date BETWEEN s.debut AND s.fin AND p.user_id IS NOT NULL",
+              WHERE s.etablissement_id = $1 AND s.annulee_le IS NULL AND $2::date BETWEEN s.debut AND s.fin AND p.user_id IS NOT NULL
+                AND EXISTS (SELECT 1 FROM ent_membership m WHERE m.etablissement_id = s.etablissement_id AND m.user_id = p.user_id
+                              AND COALESCE(m.etat, 'ouvert') = 'ouvert' AND (m.date_fin IS NULL OR m.date_fin >= ent_aujourdhui_etab($1)))",
         )
         .bind(etab)
         .bind(local.date())

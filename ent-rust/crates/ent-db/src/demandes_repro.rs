@@ -1676,6 +1676,22 @@ impl PgEnt {
         if !ok {
             return Err(RefusDemande::Conflit("Ce site n'a personne pour imprimer."));
         }
+        // Le site cible doit proposer le format et les finitions de la demande, comme au dépôt.
+        let (manque,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_dem_repro v JOIN ent_dem_repro_site_reglage s
+                                ON s.etablissement_id = v.etablissement_id AND s.site_id = $3
+                             WHERE v.etablissement_id = $1 AND v.demande_id = $2
+                               AND ((v.perforation AND NOT s.perforation) OR (v.plastification AND NOT s.plastification)
+                                 OR (v.reliure AND NOT s.reliure) OR (v.format = 'a3' AND NOT s.a3)))",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(site_cible)
+        .fetch_one(&mut *tx)
+        .await?;
+        if manque {
+            return Err(RefusDemande::Conflit("Ce site ne propose pas le format ou la finition demandée."));
+        }
         let n = sqlx::query(
             "UPDATE ent_dem_repro SET site_id = $3, retrait_lieu_id = NULL, etat = 'a_imprimer', en_impression_le = NULL
               WHERE etablissement_id = $1 AND demande_id = $2 AND etat IN ('a_imprimer', 'en_impression')",
