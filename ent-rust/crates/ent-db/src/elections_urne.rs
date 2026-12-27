@@ -132,7 +132,7 @@ impl PgEnt {
         )
         .bind(election_id)
         .bind(etab)
-        .bind(&publique)
+        .bind(hex(&publique))
         .bind(i16::from(seuil))
         .bind(i16::from(parts))
         .bind(&empreintes)
@@ -247,7 +247,7 @@ impl PgEnt {
             .bind(Uuid::new_v4())
             .bind(etab)
             .bind(election_id)
-            .bind(chiffre)
+            .bind(hex(chiffre))
             .bind(&recu)
             .execute(&mut *tx)
             .await
@@ -310,7 +310,7 @@ impl PgEnt {
     ) -> Result<Depouillement, EntDbError> {
         exiger_actif(essai)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let u: Option<(Vec<u8>, i16, Vec<String>, String)> = sqlx::query_as(
+        let u: Option<(String, i16, Vec<String>, String)> = sqlx::query_as(
             "SELECT cle_publique, seuil, empreintes_parts, etat FROM ent_urne WHERE etablissement_id = $1 AND election_id = $2 FOR UPDATE",
         )
         .bind(etab)
@@ -350,7 +350,7 @@ impl PgEnt {
                 )
             })?;
         let secrete = SecretKey::from(cle);
-        if secrete.public_key().as_bytes().as_slice() != publique.as_slice() {
+        if hex(secrete.public_key().as_bytes()) != publique {
             return Err(refus(
                 RefusMetier::Invalide,
                 "les parts ne reconstituent pas la clé",
@@ -362,7 +362,7 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-        let bulletins: Vec<(Vec<u8>,)> = sqlx::query_as("SELECT chiffre FROM ent_urne_bulletin WHERE etablissement_id = $1 AND election_id = $2 ORDER BY empreinte")
+        let bulletins: Vec<(String,)> = sqlx::query_as("SELECT chiffre FROM ent_urne_bulletin WHERE etablissement_id = $1 AND election_id = $2 ORDER BY empreinte")
             .bind(etab)
             .bind(election_id)
             .fetch_all(&mut *tx)
@@ -374,9 +374,8 @@ impl PgEnt {
             nuls: 0,
         };
         for (chiffre,) in bulletins {
-            let clair = secrete
-                .unseal(&chiffre)
-                .ok()
+            let clair = dehex(&chiffre)
+                .and_then(|c| secrete.unseal(&c).ok())
                 .and_then(|c| String::from_utf8(c).ok());
             match clair.as_deref() {
                 Some("blanc") => resultat.blancs += 1,

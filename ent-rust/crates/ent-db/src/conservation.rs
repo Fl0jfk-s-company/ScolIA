@@ -279,6 +279,18 @@ pub fn categorie(code: &str) -> Option<&'static Categorie> {
     CATALOGUE.iter().find(|c| c.code == code)
 }
 
+/// Tables du socle 46 (vie démocratique) : mandats, élections, séances, délibérations, urne, associations de parents,
+/// projets et formation des élèves élus.
+pub fn socle_instances(t: &ClasseTable) -> bool {
+    let n = t.nom;
+    n == "ent_mandat"
+        || n.starts_with("ent_scrutin")
+        || (t.domaine == "etablissement"
+            && ["ent_election", "ent_seance", "ent_deliberation", "ent_urne", "ent_asso_", "ent_formation_delegues", "ent_projet_eleves"]
+                .iter()
+                .any(|p| n.starts_with(p)))
+}
+
 /// Catégorie de conservation **proposée** pour une table (R-RG12). Carte à relire par le DPO ;
 /// elle ne décide aucune durée appliquée.
 pub fn categorie_de_table(t: &ClasseTable) -> &'static str {
@@ -288,7 +300,11 @@ pub fn categorie_de_table(t: &ClasseTable) -> &'static str {
         return "jrn.modification";
     }
     // Socle 46 : mandats d'instance et tout ce qui touche à l'élection des délégués (candidats, voix, tirages, résultats).
-    if n == "ent_mandat" || n.starts_with("ent_scrutin") {
+    // Les accords des parents aux associations suivent le dossier du parent.
+    if n.starts_with("ent_asso_") {
+        return "adm.personne";
+    }
+    if socle_instances(t) {
         return "ins.mandat";
     }
     if t.sante && !matches!(t.domaine, "personnels_absences" | "assiduite") {
