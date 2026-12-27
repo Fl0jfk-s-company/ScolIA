@@ -364,7 +364,6 @@ pub fn AppCoquille() -> impl IntoView {
                 ),
                 colloscope_cpge.get() == Some(true),
             ),
-            ),
             total_non_lus.get(),
         );
         // Socle 28 : un module fermé quitte le menu ; qui peut le rouvrir le garde, pour consulter.
