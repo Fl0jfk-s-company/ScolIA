@@ -89,7 +89,6 @@ mod eleves_gestion;
 mod eleves_qualite;
 mod espaces;
 mod evaluations;
-mod evenements_invitations;
 mod evaluations_v10;
 mod evaluations_v11;
 mod evaluations_v14;
@@ -102,6 +101,7 @@ mod evaluations_v4b;
 mod evaluations_v6;
 mod evaluations_v7;
 mod evaluations_v8;
+mod evenements_invitations;
 mod examens;
 mod examens_centre;
 mod examens_certifs_ceremonie;
@@ -384,7 +384,8 @@ pub use parcours::{
 pub use personnels_arrivee::{lire_correspondances, ResultatCreationAgent};
 pub use publications::lien_preuve_diffusion;
 pub use publications_medias::{
-    adresse_image_publication, lien_courriers_publication, ImagePublicationDto, SignalementImageDto, TraductionDto,
+    adresse_image_publication, lien_courriers_publication, ImagePublicationDto,
+    SignalementImageDto, TraductionDto,
 };
 pub use registre_statistiques::{
     adresse_export_employeur, adresse_registre_csv, LigneRegistreAppel, StatClasseAssiduite,
@@ -485,6 +486,7 @@ pub use ent_types::ecole::{
     PageCahierJournalDto as PageCahierJournalApi, PositionLivretDto as PositionLivretApi,
 };
 pub use ent_types::edt::EdtCreneauDto as Creneau;
+pub use ent_types::evenements_invitations as types_evenements_invitations;
 /// Types des finances (S2-9), partagés avec `ent-api`.
 pub use ent_types::finances as types_finances;
 pub use ent_types::finances_auto as types_finances_auto;
@@ -496,7 +498,6 @@ pub use ent_types::inscriptions as types_inscriptions;
 pub use ent_types::inscriptions_decisions as types_inscriptions_decisions;
 pub use ent_types::inscriptions_pieces as types_inscriptions_pieces;
 pub use ent_types::invitations as types_invitations;
-pub use ent_types::evenements_invitations as types_evenements_invitations;
 pub use ent_types::partenariats as types_partenariats;
 pub use ent_types::portail as types_portail;
 pub use ent_types::referentiel::{
@@ -521,6 +522,7 @@ pub use ent_types::vie_scolaire::{
     SeanceSansAppelDto as SeanceSansAppel, TableauJourDto as TableauJour,
     VerificationAppelsDto as VerificationAppels,
 };
+pub use evenements_invitations::adresse_export_invites;
 pub use finances_comptes::{
     SaisieDesignation, SaisieOrganisme, SaisiePart, SaisiePiece, SaisiePriseEnCharge,
 };
@@ -532,7 +534,6 @@ pub use instances::{
     ScrutinDetailApi, SiegeInstance, TypeInstance,
 };
 pub use invitations::adresse_export_invitation;
-pub use evenements_invitations::adresse_export_invites;
 pub use partenariats::adresse_export_partenariat;
 pub use postbac::{
     AnneeCrousApi, BeneficeBts, CandidatBts, CandidatProposeBts, CfaPartenaire, Choix, ClasseBts,

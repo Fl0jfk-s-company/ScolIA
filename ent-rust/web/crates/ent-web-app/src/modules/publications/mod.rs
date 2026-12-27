@@ -448,7 +448,8 @@ pub fn PageInformations() -> impl IntoView {
 /// Lien vers la rédaction, pour le seul titulaire d'un mandat de parent.
 #[component]
 fn LienRepresentant() -> impl IntoView {
-    let mandats = LocalResource::new(|| async { session::client().mes_mandats_representant().await });
+    let mandats =
+        LocalResource::new(|| async { session::client().mes_mandats_representant().await });
     view! {
         {move || matches!(mandats.get(), Some(Ok(l)) if !l.is_empty()).then(|| view! {
             <p><a href="/web/publications/representants">"Écrire aux parents au titre de mon mandat"</a></p>

@@ -10,8 +10,7 @@ mod equipe;
 use ent_web_api::types_evenements_invitations::*;
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    use_notifications, Bouton, ChampTexte, EnTetePage, EtatVide, Notifications, Squelette,
-    Variante,
+    use_notifications, Bouton, ChampTexte, EnTetePage, EtatVide, Notifications, Squelette, Variante,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -56,7 +55,8 @@ fn libelle_reponse(etat: &str) -> &'static str {
 
 #[component]
 pub fn PageMesInvitationsEvenements() -> impl IntoView {
-    let liste = LocalResource::new(|| async { session::client().mes_invitations_evenements().await });
+    let liste =
+        LocalResource::new(|| async { session::client().mes_invitations_evenements().await });
     let recharger = Callback::new(move |_| liste.refetch());
     view! {
         <Title text="Mes invitations"/>
@@ -87,12 +87,17 @@ fn Invitation(invitation: MonInvitationDto, recharger: Callback<()>) -> impl Int
                 vient,
                 accompagnants: accompagnants.get_untracked().trim().parse().unwrap_or(0),
             };
-            geste(notifications, recharger, "Réponse enregistrée.", async move {
-                session::client()
-                    .repondre_invitation_evenement(id, &b)
-                    .await
-                    .map(|_| ())
-            });
+            geste(
+                notifications,
+                recharger,
+                "Réponse enregistrée.",
+                async move {
+                    session::client()
+                        .repondre_invitation_evenement(id, &b)
+                        .await
+                        .map(|_| ())
+                },
+            );
         })
     };
     let quand = match &invitation.lieu {

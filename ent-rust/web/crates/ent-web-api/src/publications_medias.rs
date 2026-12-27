@@ -51,7 +51,8 @@ pub fn lien_courriers_publication(publication: Uuid) -> String {
 
 impl ApiClient {
     pub async fn images_publication(&self, id: Uuid) -> Result<Vec<ImagePublicationDto>, ApiError> {
-        self.appel(Methode::Get, &format!("/publications/{id}/images"), None).await
+        self.appel(Methode::Get, &format!("/publications/{id}/images"), None)
+            .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -79,10 +80,20 @@ impl ApiClient {
     }
 
     pub async fn supprimer_image_publication(&self, id: Uuid, image: Uuid) -> Result<(), ApiError> {
-        self.appel(Methode::Delete, &format!("/publications/{id}/images/{image}"), None).await
+        self.appel(
+            Methode::Delete,
+            &format!("/publications/{id}/images/{image}"),
+            None,
+        )
+        .await
     }
 
-    pub async fn signaler_image_publication(&self, id: Uuid, image: Uuid, motif: &str) -> Result<(), ApiError> {
+    pub async fn signaler_image_publication(
+        &self,
+        id: Uuid,
+        image: Uuid,
+        motif: &str,
+    ) -> Result<(), ApiError> {
         self.appel(
             Methode::Post,
             &format!("/publications/{id}/images/{image}/signaler"),
@@ -92,10 +103,15 @@ impl ApiClient {
     }
 
     pub async fn signalements_images(&self) -> Result<Vec<SignalementImageDto>, ApiError> {
-        self.appel(Methode::Get, "/publications/signalements", None).await
+        self.appel(Methode::Get, "/publications/signalements", None)
+            .await
     }
 
-    pub async fn traiter_signalement_image(&self, id: Uuid, maintenir: bool) -> Result<(), ApiError> {
+    pub async fn traiter_signalement_image(
+        &self,
+        id: Uuid,
+        maintenir: bool,
+    ) -> Result<(), ApiError> {
         self.appel(
             Methode::Post,
             &format!("/publications/signalements/{id}/traiter"),
@@ -105,7 +121,12 @@ impl ApiClient {
     }
 
     pub async fn traductions_publication(&self, id: Uuid) -> Result<Vec<TraductionDto>, ApiError> {
-        self.appel(Methode::Get, &format!("/publications/{id}/traductions"), None).await
+        self.appel(
+            Methode::Get,
+            &format!("/publications/{id}/traductions"),
+            None,
+        )
+        .await
     }
 
     pub async fn saisir_traduction_publication(
@@ -124,7 +145,11 @@ impl ApiClient {
         .await
     }
 
-    pub async fn relire_traduction_publication(&self, id: Uuid, traduction: Uuid) -> Result<(), ApiError> {
+    pub async fn relire_traduction_publication(
+        &self,
+        id: Uuid,
+        traduction: Uuid,
+    ) -> Result<(), ApiError> {
         self.appel(
             Methode::Post,
             &format!("/publications/{id}/traductions/{traduction}/relire"),

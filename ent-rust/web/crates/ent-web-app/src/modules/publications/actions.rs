@@ -4,7 +4,8 @@
 
 use ent_types::publications::PublicationDto;
 use ent_web_ui::{
-    Badge, Bouton, Case, ChampTexte, EtatVide, Selection, Squelette, Taille, TonEtat, Variante, ZoneTexte,
+    Badge, Bouton, Case, ChampTexte, EtatVide, Selection, Squelette, Taille, TonEtat, Variante,
+    ZoneTexte,
 };
 use leptos::prelude::*;
 use uuid::Uuid;
@@ -41,7 +42,9 @@ pub fn RetraitPublication(p: PublicationDto, ecriture: Ecriture) -> impl IntoVie
             let erreur_audience = audience.get_untracked();
             ecriture.lancer(async move {
                 if erreur_audience {
-                    session::client().retirer_publication_erreur_audience(id, &m).await?;
+                    session::client()
+                        .retirer_publication_erreur_audience(id, &m)
+                        .await?;
                 } else {
                     session::client().retirer_publication(id, &m).await?;
                 }

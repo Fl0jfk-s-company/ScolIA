@@ -3,10 +3,12 @@
 
 use ent_types::publications::ConfirmationPublicationBody;
 use ent_types::publications_an8::{
-    ApercuRepresentantDto, MandatBody, PartenaireBody, PublicationRepresentantDto, RedactionRepresentantBody,
-    SuspensionBody,
+    ApercuRepresentantDto, MandatBody, PartenaireBody, PublicationRepresentantDto,
+    RedactionRepresentantBody, SuspensionBody,
 };
-use ent_web_ui::{Bouton, Case, ChampTexte, EnTetePage, Selection, Squelette, Taille, Variante, ZoneTexte};
+use ent_web_ui::{
+    Bouton, Case, ChampTexte, EnTetePage, Selection, Squelette, Taille, Variante, ZoneTexte,
+};
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
@@ -26,11 +28,15 @@ const LIMITES: [(&str, &str); 6] = [
 
 #[component]
 pub fn PageRepresentants() -> impl IntoView {
-    let mandats = LocalResource::new(|| async { session::client().mes_mandats_representant().await });
-    let miennes = LocalResource::new(|| async { session::client().publications_representants(false).await });
+    let mandats =
+        LocalResource::new(|| async { session::client().mes_mandats_representant().await });
+    let miennes =
+        LocalResource::new(|| async { session::client().publications_representants(false).await });
     // Le serveur refuse ces deux lectures hors direction : la section reste alors absente.
-    let tous_mandats = LocalResource::new(|| async { session::client().mandats_representants().await });
-    let toutes = LocalResource::new(|| async { session::client().publications_representants(true).await });
+    let tous_mandats =
+        LocalResource::new(|| async { session::client().mandats_representants().await });
+    let toutes =
+        LocalResource::new(|| async { session::client().publications_representants(true).await });
     let classes = LocalResource::new(|| async { session::client().classes(aujourdhui()).await });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {
         miennes.refetch();
@@ -44,17 +50,32 @@ pub fn PageRepresentants() -> impl IntoView {
     let apercu: RwSignal<Option<(Uuid, ApercuRepresentantDto)>> = RwSignal::new(None);
     let preparer = move |_: ()| {
         let Ok(mandat_id) = Uuid::parse_str(&mandat.get_untracked()) else {
-            ecriture.erreur.set(Some("Choisissez au titre de quel mandat vous écrivez.".to_string()));
+            ecriture.erreur.set(Some(
+                "Choisissez au titre de quel mandat vous écrivez.".to_string(),
+            ));
             return;
         };
-        let body = RedactionRepresentantBody { mandat_id, titre: titre.get_untracked(), corps: corps.get_untracked() };
+        let body = RedactionRepresentantBody {
+            mandat_id,
+            titre: titre.get_untracked(),
+            corps: corps.get_untracked(),
+        };
         ecriture.lancer(async move {
-            let cree = session::client().creer_publication_representant(&body).await?;
-            if let Some(id) = cree.get("id").and_then(|v| v.as_str()).and_then(|s| Uuid::parse_str(s).ok()) {
+            let cree = session::client()
+                .creer_publication_representant(&body)
+                .await?;
+            if let Some(id) = cree
+                .get("id")
+                .and_then(|v| v.as_str())
+                .and_then(|s| Uuid::parse_str(s).ok())
+            {
                 let a = session::client().apercu_representant(id).await?;
                 apercu.set(Some((id, a)));
             }
-            Ok("Brouillon prêt : vérifiez le nombre de destinataires avant de publier.".to_string())
+            Ok(
+                "Brouillon prêt : vérifiez le nombre de destinataires avant de publier."
+                    .to_string(),
+            )
         });
     };
 
@@ -180,7 +201,10 @@ pub fn PageRepresentants() -> impl IntoView {
 fn etat_rep(p: &PublicationRepresentantDto) -> String {
     let base = match (p.statut.as_str(), p.suspendue) {
         (_, true) => "Suspendue".to_string(),
-        ("publiee", _) => format!("Publiée — {} destinataire(s), {} lue(s)", p.nb_destinataires, p.nb_lues),
+        ("publiee", _) => format!(
+            "Publiée — {} destinataire(s), {} lue(s)",
+            p.nb_destinataires, p.nb_lues
+        ),
         ("brouillon", _) => "Brouillon".to_string(),
         ("retiree", _) => "Retirée".to_string(),
         _ => "Terminée".to_string(),
@@ -218,10 +242,16 @@ fn LigneMienne(p: PublicationRepresentantDto, ecriture: Ecriture) -> impl IntoVi
 }
 
 #[component]
-fn SectionLimites(publications: Vec<PublicationRepresentantDto>, ecriture: Ecriture) -> impl IntoView {
+fn SectionLimites(
+    publications: Vec<PublicationRepresentantDto>,
+    ecriture: Ecriture,
+) -> impl IntoView {
     let limite = RwSignal::new("injure".to_string());
     let motif = RwSignal::new(String::new());
-    let options = LIMITES.iter().map(|(v, l)| (v.to_string(), l.to_string())).collect::<Vec<_>>();
+    let options = LIMITES
+        .iter()
+        .map(|(v, l)| (v.to_string(), l.to_string()))
+        .collect::<Vec<_>>();
     view! {
         <section class="ra-section">
             <h2 class="vs-section-titre">"Publications de parents : limites légales"</h2>

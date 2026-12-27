@@ -4,8 +4,8 @@
 use ent_web_api::types_evenements_invitations::*;
 use ent_web_api::{adresse_export_invites, ApiError};
 use ent_web_ui::{
-    use_notifications, AccesRefuse, Bouton, ChampTexte, EnTetePage, EtatVide, Selection,
-    Squelette, Taille, Variante, ZoneTexte,
+    use_notifications, AccesRefuse, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette,
+    Taille, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -84,9 +84,12 @@ fn Contenu(tableau: TableauInvitationDto, recharger: Callback<()>) -> impl IntoV
             reponse_avant: lire_publication(&avant.get_untracked()).map(paris_vers_utc),
             message: message.get_untracked(),
         };
-        geste(notifications, recharger, "Invitation enregistrée.", async move {
-            session::client().regler_invitation(id, &b).await
-        });
+        geste(
+            notifications,
+            recharger,
+            "Invitation enregistrée.",
+            async move { session::client().regler_invitation(id, &b).await },
+        );
     });
     let action = move |nom: &'static str, retour: &'static str| {
         Callback::new(move |_| {
@@ -180,20 +183,30 @@ fn Ligne(evenement: Uuid, ligne: LigneInviteDto, recharger: Callback<()>) -> imp
                 vient,
                 accompagnants: accompagnants.get_untracked().trim().parse().unwrap_or(0),
             };
-            geste(notifications, recharger, "Réponse enregistrée.", async move {
-                session::client()
-                    .saisir_invite_evenement(evenement, id, &b)
-                    .await
-            });
+            geste(
+                notifications,
+                recharger,
+                "Réponse enregistrée.",
+                async move {
+                    session::client()
+                        .saisir_invite_evenement(evenement, id, &b)
+                        .await
+                },
+            );
         })
     };
     let pointer = move |presents: Option<i16>| {
         Callback::new(move |_| {
-            geste(notifications, recharger, "Pointage enregistré.", async move {
-                session::client()
-                    .pointer_invite_evenement(evenement, id, presents)
-                    .await
-            });
+            geste(
+                notifications,
+                recharger,
+                "Pointage enregistré.",
+                async move {
+                    session::client()
+                        .pointer_invite_evenement(evenement, id, presents)
+                        .await
+                },
+            );
         })
     };
     let resume = format!(

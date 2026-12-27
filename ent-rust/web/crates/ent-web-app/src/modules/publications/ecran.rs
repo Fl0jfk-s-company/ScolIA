@@ -153,8 +153,10 @@ pub fn PageEcranHall() -> impl IntoView {
         async move { session::client().flux_ecran(jeton).await }
     });
     Effect::new(move |_| {
-        if let Ok(h) = set_interval_with_handle(move || tour.update(|t| *t = t.wrapping_add(1)), Duration::from_secs(60))
-        {
+        if let Ok(h) = set_interval_with_handle(
+            move || tour.update(|t| *t = t.wrapping_add(1)),
+            Duration::from_secs(60),
+        ) {
             on_cleanup(move || h.clear());
         }
     });

@@ -62,7 +62,11 @@ pub fn AccordsAttendus(ecriture: Ecriture) -> impl IntoView {
 }
 
 #[component]
-pub fn ModifierEtRenvoyer(p: PublicationDto, signal: SignalApercu, ecriture: Ecriture) -> impl IntoView {
+pub fn ModifierEtRenvoyer(
+    p: PublicationDto,
+    signal: SignalApercu,
+    ecriture: Ecriture,
+) -> impl IntoView {
     let id = p.id;
     let titre = RwSignal::new(p.titre.clone());
     let chapeau = RwSignal::new(p.chapeau.clone().unwrap_or_default());
@@ -77,7 +81,9 @@ pub fn ModifierEtRenvoyer(p: PublicationDto, signal: SignalApercu, ecriture: Ecr
         );
         ecriture.lancer(async move {
             let c = (!c.trim().is_empty()).then_some(c);
-            session::client().modifier_et_renvoyer_publication(id, &t, c.as_deref(), &k, &m).await?;
+            session::client()
+                .modifier_et_renvoyer_publication(id, &t, c.as_deref(), &k, &m)
+                .await?;
             signal.set(None);
             Ok("Votre version est renvoyée à l'auteur pour accord.".to_string())
         });
@@ -98,7 +104,8 @@ pub fn ModifierEtRenvoyer(p: PublicationDto, signal: SignalApercu, ecriture: Ecr
 
 #[component]
 pub fn Budget(id: Uuid) -> impl IntoView {
-    let b = LocalResource::new(move || async move { session::client().budget_publication(id).await });
+    let b =
+        LocalResource::new(move || async move { session::client().budget_publication(id).await });
     view! {
         {move || match b.get() {
             Some(Ok(b)) if b.nb_au_dela > 0 => view! {
@@ -166,15 +173,26 @@ pub fn Lettre(
     let classe = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
     let assembler = Callback::new(move |_| {
-        let dates = (du.get_untracked().parse::<chrono::NaiveDate>(), au.get_untracked().parse::<chrono::NaiveDate>());
+        let dates = (
+            du.get_untracked().parse::<chrono::NaiveDate>(),
+            au.get_untracked().parse::<chrono::NaiveDate>(),
+        );
         let (Ok(d), Ok(a)) = dates else {
             erreur.set(Some("Choisissez le début et la fin de la période.".into()));
             return;
         };
         erreur.set(None);
         let critere = match classe.get_untracked().parse::<Uuid>() {
-            Ok(c) => CritereAudienceDto { sens: "inclure".into(), type_: "classe".into(), cible_id: Some(c) },
-            Err(_) => CritereAudienceDto { sens: "inclure".into(), type_: "etablissement".into(), cible_id: None },
+            Ok(c) => CritereAudienceDto {
+                sens: "inclure".into(),
+                type_: "classe".into(),
+                cible_id: Some(c),
+            },
+            Err(_) => CritereAudienceDto {
+                sens: "inclure".into(),
+                type_: "etablissement".into(),
+                cible_id: None,
+            },
         };
         let e = editorial.get_untracked();
         let body = AssemblerLettreBody {
@@ -188,7 +206,10 @@ pub fn Lettre(
         };
         ecriture.lancer(async move {
             session::client().assembler_lettre(&body).await?;
-            Ok("Brouillon de lettre créé : relisez-le dans « Mes publications » avant de publier.".to_string())
+            Ok(
+                "Brouillon de lettre créé : relisez-le dans « Mes publications » avant de publier."
+                    .to_string(),
+            )
         });
     });
     view! {

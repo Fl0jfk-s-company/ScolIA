@@ -47,7 +47,8 @@ pub fn MediasAuteur(id: Uuid, modifiable: bool, courriers: bool) -> impl IntoVie
 
 #[component]
 fn ImagesAuteur(id: Uuid, modifiable: bool) -> impl IntoView {
-    let images = LocalResource::new(move || async move { session::client().images_publication(id).await });
+    let images =
+        LocalResource::new(move || async move { session::client().images_publication(id).await });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| images.refetch()));
     view! {
         <RetourEcriture ecriture=ecriture/>
@@ -98,8 +99,17 @@ fn AjoutImage(id: Uuid, ecriture: Ecriture) -> impl IntoView {
             if c.is_empty() {
                 return Vec::new();
             }
-            let f = FiltreListeEleves { classe: c, statut: "actif".into(), limite: 100, ..Default::default() };
-            session::client().eleves_liste(&f).await.map(|l| l.eleves).unwrap_or_default()
+            let f = FiltreListeEleves {
+                classe: c,
+                statut: "actif".into(),
+                limite: 100,
+                ..Default::default()
+            };
+            session::client()
+                .eleves_liste(&f)
+                .await
+                .map(|l| l.eleves)
+                .unwrap_or_default()
         }
     });
     let choisir = move |_| {
@@ -125,13 +135,20 @@ fn AjoutImage(id: Uuid, ecriture: Ecriture) -> impl IntoView {
         };
         let texte = alt.get_untracked();
         let sans = aucune.get_untracked();
-        let ids: Vec<Uuid> = if sans { Vec::new() } else { choisis.get_untracked().iter().map(|(i, _)| *i).collect() };
+        let ids: Vec<Uuid> = if sans {
+            Vec::new()
+        } else {
+            choisis.get_untracked().iter().map(|(i, _)| *i).collect()
+        };
         if texte.trim().chars().count() < 3 {
             erreur.set(Some("Décrivez l'image (texte alternatif).".into()));
             return;
         }
         if !sans && ids.is_empty() {
-            erreur.set(Some("Indiquez les élèves reconnaissables, ou attestez qu'aucune personne ne l'est.".into()));
+            erreur.set(Some(
+                "Indiquez les élèves reconnaissables, ou attestez qu'aucune personne ne l'est."
+                    .into(),
+            ));
             return;
         }
         erreur.set(None);
@@ -204,17 +221,30 @@ fn AjoutImage(id: Uuid, ecriture: Ecriture) -> impl IntoView {
 
 #[component]
 fn LanguesAuteur(id: Uuid) -> impl IntoView {
-    let liste = LocalResource::new(move || async move { session::client().traductions_publication(id).await });
+    let liste =
+        LocalResource::new(
+            move || async move { session::client().traductions_publication(id).await },
+        );
     let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
     let langue = RwSignal::new(String::new());
     let falc = RwSignal::new(false);
     let titre = RwSignal::new(String::new());
     let corps = RwSignal::new(String::new());
     let saisir = Callback::new(move |_| {
-        let (l, f, t, c) = (langue.get_untracked(), falc.get_untracked(), titre.get_untracked(), corps.get_untracked());
+        let (l, f, t, c) = (
+            langue.get_untracked(),
+            falc.get_untracked(),
+            titre.get_untracked(),
+            corps.get_untracked(),
+        );
         ecriture.lancer(async move {
-            session::client().saisir_traduction_publication(id, &l, f, &t, &c).await?;
-            Ok("Enregistrée. Elle reste invisible des destinataires tant qu'elle n'est pas relue.".to_string())
+            session::client()
+                .saisir_traduction_publication(id, &l, f, &t, &c)
+                .await?;
+            Ok(
+                "Enregistrée. Elle reste invisible des destinataires tant qu'elle n'est pas relue."
+                    .to_string(),
+            )
         });
     });
     view! {
@@ -277,8 +307,12 @@ pub fn MediasFil(id: Uuid) -> impl IntoView {
 
 #[component]
 fn ContenuFil(id: Uuid) -> impl IntoView {
-    let images = LocalResource::new(move || async move { session::client().images_publication(id).await });
-    let traductions = LocalResource::new(move || async move { session::client().traductions_publication(id).await });
+    let images =
+        LocalResource::new(move || async move { session::client().images_publication(id).await });
+    let traductions =
+        LocalResource::new(
+            move || async move { session::client().traductions_publication(id).await },
+        );
     let ecriture = Ecriture::nouveau(Callback::new(move |_| images.refetch()));
     view! {
         <RetourEcriture ecriture=ecriture/>
