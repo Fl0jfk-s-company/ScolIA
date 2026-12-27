@@ -137,7 +137,7 @@ impl PgEnt {
         if b.periode_fin < b.periode_debut || (b.periode_fin - b.periode_debut).num_days() > 366 {
             return Err(refus("la période va d'un jour à un an, dans l'ordre"));
         }
-        if b.periode_debut > Utc::now().date_naive() + Duration::days(1) {
+        if b.periode_debut > domain_eleve::horloge::jour_paris() + Duration::days(1) {
             return Err(refus("la période n'a pas commencé"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;

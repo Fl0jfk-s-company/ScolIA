@@ -140,7 +140,7 @@ async fn constat(
         }
         "restauration" => {
             "SELECT $1::uuid IS NOT NULL AND EXISTS (SELECT 1 FROM plt_exercice_pra WHERE nature = 'restauration' AND reussi
-                                                        AND fait_le > current_date - interval '12 months')"
+                                                        AND fait_le > ent_aujourdhui_etab($1) - interval '12 months')"
         }
         "personnels_ouverts" => {
             "SELECT NOT EXISTS (SELECT 1 FROM mes_porte WHERE etablissement_id = $1 AND porte = 'ouvert_personnels'

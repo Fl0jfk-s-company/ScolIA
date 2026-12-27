@@ -132,7 +132,7 @@ impl PgEnt {
              SELECT c.id, c.libelle, count(DISTINCT u.id) FILTER (WHERE x.public = 'eleves'),
                     count(DISTINCT u.id) FILTER (WHERE x.public = 'familles')
                FROM c JOIN x ON x.classe_id = c.id JOIN ent_user u ON u.id = x.compte_id JOIN ent_membership m ON m.user_id = u.id
-              WHERE {el} AND ($2 OR m.role IN ('parent', 'eleve')) GROUP BY c.id, c.libelle ORDER BY c.libelle, c.id"
+              WHERE m.etablissement_id = $1 AND {el} AND ($2 OR m.role IN ('parent', 'eleve')) GROUP BY c.id, c.libelle ORDER BY c.libelle, c.id"
         ))
         .bind(etab)
         .bind(Role::parse(role).is_some_and(|r| r.can_gerer_personnels()))
@@ -141,7 +141,7 @@ impl PgEnt {
         .map_err(db)?;
         let personnels = if Role::parse(role).is_some_and(|r| r.can_gerer_personnels()) {
             let n: i64 = sqlx::query_scalar(&format!(
-                "SELECT count(*) FROM ent_membership m JOIN ent_user u ON u.id = m.user_id WHERE {el} AND m.role NOT IN ('parent', 'eleve')"
+                "SELECT count(*) FROM ent_membership m JOIN ent_user u ON u.id = m.user_id WHERE m.etablissement_id = $1 AND {el} AND m.role NOT IN ('parent', 'eleve')"
             ))
             .bind(etab)
             .fetch_one(&mut *tx)
@@ -187,7 +187,7 @@ impl PgEnt {
             }
             sqlx::query_as(&format!(
                 "SELECT u.id, {NOM}, u.email, m.role, NULL::uuid, NULL::text FROM ent_membership m JOIN ent_user u ON u.id = m.user_id
-                  WHERE {el} AND m.role NOT IN ('parent', 'eleve') ORDER BY {ordre}, 2, u.id LIMIT $2"
+                  WHERE m.etablissement_id = $1 AND {el} AND m.role NOT IN ('parent', 'eleve') ORDER BY {ordre}, 2, u.id LIMIT $2"
             ))
             .bind(etab)
             .bind(LETTRES_MAX)

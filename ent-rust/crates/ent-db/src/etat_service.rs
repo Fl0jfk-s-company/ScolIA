@@ -379,7 +379,7 @@ impl PgEnt {
         if !["restauration", "bascule", "papier"].contains(&nature) || !(10..=2000).contains(&constat.chars().count()) || !(1..=10_080).contains(&minutes) {
             return Err(refus("nature : restauration, bascule ou papier ; constat de 10 à 2 000 caractères ; durée en minutes"));
         }
-        if fait_le > Utc::now().date_naive() {
+        if fait_le > domain_eleve::horloge::jour_paris() {
             return Err(refus("un exercice se consigne une fois fait"));
         }
         let id = Uuid::new_v4();
