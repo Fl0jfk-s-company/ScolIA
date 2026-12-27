@@ -19,12 +19,14 @@ pub(super) fn Remettre(element: Uuid, nom: String, fait: Callback<()>) -> impl I
     let espaces = LocalResource::new(|| async { session::client().espaces().await });
     let choisi = RwSignal::new(String::new());
     let eleves = RwSignal::new(Vec::<(EleveCasier, RwSignal<bool>)>::new());
+    let sans_eleve = RwSignal::new(false);
     let consigne = RwSignal::new(String::new());
     let famille = RwSignal::new(false);
     let date = RwSignal::new(String::new());
     let ecriture = Ecriture::nouveau(fait);
 
     Effect::new(move |_| {
+        sans_eleve.set(false);
         let Ok(espace) = choisi.get().parse::<Uuid>() else {
             eleves.set(Vec::new());
             return;
@@ -33,6 +35,7 @@ pub(super) fn Remettre(element: Uuid, nom: String, fait: Callback<()>) -> impl I
             match session::client().casier_eleves(espace).await {
                 Ok(l) => {
                     ecriture.erreur.set(None);
+                    sans_eleve.set(l.is_empty());
                     eleves.set(l.into_iter().map(|e| (e, RwSignal::new(true))).collect());
                 }
                 Err(e) => ecriture.erreur.set(Some(message_echec(e))),
@@ -93,6 +96,9 @@ pub(super) fn Remettre(element: Uuid, nom: String, fait: Callback<()>) -> impl I
                 <li><Case id=format!("casier-{}", e.eleve_id) libelle=e.nom_affiche coche=coche/></li>
             }).collect_view()}
         </ul>
+        <Show when=move || sans_eleve.get()>
+            <p>"Aucun élève dans cet espace aujourd'hui."</p>
+        </Show>
         <ChampTexte id="casier-consigne" libelle="Consigne (facultative)" valeur=consigne/>
         <ChampTexte id="casier-date" libelle="À partir du (vide : tout de suite)" valeur=date genre="date"/>
         <Case id="casier-famille" libelle="Montrer aussi à la famille" coche=famille/>

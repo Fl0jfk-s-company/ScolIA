@@ -127,6 +127,7 @@ fn Ajout(ecriture: Ecriture) -> impl IntoView {
     view! {
         <details>
             <summary>"Ajouter un travail"</summary>
+            <p>"Seuls vos travaux, déposés par vous seul ou à plusieurs, peuvent entrer dans votre portfolio."</p>
             <form class="documents__outils" role="search" on:submit=move |ev| { ev.prevent_default(); chercher(); }>
                 <ChampTexte id="pf-recherche" libelle="Nom du document" valeur=saisie genre="search"/>
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| chercher())>"Chercher"</Bouton>

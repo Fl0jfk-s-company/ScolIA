@@ -330,10 +330,7 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
             commente.set(Some(c));
             commentaires_ouverts.set(true);
         }),
-        remettre: Callback::new(move |c: Cible| {
-            remettre.set(Some(c));
-            remise_ouverte.set(true);
-        }),
+        remettre: None,
         convertir: None,
     };
     let bureautique =
@@ -343,6 +340,10 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
             let r = session::client().bureautique_convertir(c.id).await?;
             Ok(r.message)
         });
+    });
+    let ouvrir_remise = Callback::new(move |c: Cible| {
+        remettre.set(Some(c));
+        remise_ouverte.set(true);
     });
     let ouvrir_regle = Callback::new(move |c: Cible| {
         regle_choisie.set("aucune".to_string());
@@ -418,10 +419,15 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
                     .get()
                     .and_then(Result::ok)
                     .is_some_and(|d| d.espace.role == "animateur" && d.espace.type_espace != "personnel");
+                let anime = detail
+                    .get()
+                    .and_then(Result::ok)
+                    .is_some_and(|d| d.espace.role == "animateur");
                 let active = bureautique.get().and_then(Result::ok).is_some_and(|r| r.conversion == "simulee");
                 let actions = Actions {
                     regle: anime_partage.then_some(ouvrir_regle),
                     convertir: active.then_some(convertir),
+                    remettre: anime.then_some(ouvrir_remise),
                     ..actions
                 };
                 view! { <Listing contenu=c espace=id actions=actions/> }.into_any()
@@ -574,7 +580,8 @@ struct Actions {
     jeter: Callback<Cible>,
     /// Règle d'accès d'un dossier ; `None` hors des espaces partagés que j'anime.
     regle: Option<Callback<Cible>>,
-    remettre: Callback<Cible>,
+    /// Remise au casier ; `None` si je n'anime pas cet espace.
+    remettre: Option<Callback<Cible>>,
     /// Commentaires d'un fichier ; le booléen dit s'il est masqué.
     commenter: Callback<(Cible, bool)>,
     /// Aperçu converti ; `None` tant que l'établissement n'a pas activé la conversion.
@@ -671,9 +678,9 @@ fn LigneFichier(e: ElementVue, ecrire: bool, membre: bool, actions: Actions) -> 
                     let c = StoredValue::new(c4.clone());
                     view! { <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| f.run(c.get_value()))>"Aperçu converti"</Bouton> }
                 })}
-                {disponible.then(|| {
+                {actions.remettre.filter(|_| disponible).map(|f| {
                     let c = StoredValue::new(c3);
-                    view! { <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| actions.remettre.run(c.get_value()))>"Remettre aux élèves"</Bouton> }
+                    view! { <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| f.run(c.get_value()))>"Remettre aux élèves"</Bouton> }
                 })}
                 <BoutonsCommuns cible=cible ecrire=ecrire membre=membre actions=actions/>
             </span>
