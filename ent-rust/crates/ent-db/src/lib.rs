@@ -1027,6 +1027,7 @@ pub mod edt_abonnements;
 pub mod edt_ateliers;
 pub mod edt_demandes;
 pub mod edt_diagnostic;
+pub mod edt_generation;
 mod edt_publication_notifications;
 pub mod edt_ports;
 pub mod edt_versions;
@@ -1575,6 +1576,8 @@ mod tests_edt_t4;
 mod tests_edt_t5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_edt_t6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_edt_t8;
 #[cfg(all(test, feature = "labo"))]
 mod tests_edt_t13;
 #[cfg(all(test, feature = "labo"))]

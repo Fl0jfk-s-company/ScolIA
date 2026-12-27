@@ -211,6 +211,7 @@ mod voyages_appels;
 mod voyages_argent;
 mod voyages_v13;
 mod edt_ateliers;
+mod edt_generation;
 mod edt_s2;
 mod edt_t1;
 mod edt_t5;

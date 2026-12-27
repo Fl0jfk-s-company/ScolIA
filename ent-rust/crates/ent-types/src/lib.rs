@@ -99,6 +99,7 @@ pub mod edt_t3;
 pub mod edt_t4;
 pub mod edt_t5;
 pub mod edt_t6;
+pub mod edt_t8;
 pub mod edt_voeux;
 pub mod eleve_protection;
 pub mod eleve_synthese;

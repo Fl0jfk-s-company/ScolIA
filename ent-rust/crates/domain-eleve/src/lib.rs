@@ -93,6 +93,7 @@ mod stage;
 pub mod stage_dossier;
 mod stage_param;
 mod edt_contrainte;
+pub mod edt_moteur;
 mod absence_rh;
 mod lsun_export;
 pub mod csv_travail;

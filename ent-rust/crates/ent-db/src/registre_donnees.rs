@@ -1260,6 +1260,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_edt_abonnement", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_edt_annulation_masse", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_edt_besoin", "emploi_du_temps_structure", Portee::Etablissement).export(),
+    t("ent_edt_calcul_reglage", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_edt_calendrier_ab", "emploi_du_temps_structure", Portee::Etablissement),
     // Socle 10, lot T14 : ateliers à inscription (campagnes, public, ateliers ; vœux et affectations des élèves).
     t("ent_edt_choix", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
@@ -1280,6 +1281,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_edt_exception", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     // Archive datée des exceptions levées ou remplacées (A0, AR-15) : rien ne s'efface.
     t("ent_edt_exception_levee", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
+    t("ent_edt_generation", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
+    t("ent_edt_generation_manque", "emploi_du_temps_structure", Portee::Etablissement).export(),
     t("ent_edt_import", "emploi_du_temps_structure", Portee::Etablissement),
     // Socle 10, lot T5 : version individuelle d'un élève (l'effet est porté par `ent_cours_membre`).
     t("ent_edt_individuelle", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
