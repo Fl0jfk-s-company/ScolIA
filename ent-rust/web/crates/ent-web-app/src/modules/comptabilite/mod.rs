@@ -11,6 +11,7 @@ mod immobilisations;
 mod lettrage;
 mod modele;
 mod reglementation;
+mod ventilation;
 
 use ent_types::comptabilite::{EcritureDto, ExerciceDto};
 use ent_web_api::ApiError;
@@ -39,6 +40,7 @@ use modele::{
     phrase_totaux, plus_anciens_brouillards, totaux_balance, LigneSaisie,
 };
 use reglementation::Reglementation;
+use ventilation::Ventilation;
 
 #[component]
 pub fn PageEcritures() -> impl IntoView {
@@ -102,6 +104,7 @@ pub fn PageEcritures() -> impl IntoView {
                 {move || moteur.get().a("comptabilite.saisir").then(|| view! { <SaisirOd axes=axes ecriture=ecriture/> })}
                 <Balance exercice=exercice balance=balance ecriture=ecriture/>
                 <Analytique exercice=exercice axes=axes ecriture=ecriture/>
+                <Ventilation exercice=exercice axes=axes ecriture=ecriture/>
                 <Budget exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <Etats exercice=exercice/>
                 <Lettrage rev=budget_rev ecriture=ecriture/>
