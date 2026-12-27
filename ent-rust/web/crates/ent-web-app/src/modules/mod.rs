@@ -217,6 +217,7 @@ pub mod signatures;
 pub mod situation_familiale;
 pub mod situations_eleve;
 pub mod sorties_acces;
+pub mod sorties_exceptionnelles;
 pub mod specialites;
 pub mod stages;
 pub mod structure_lieux;

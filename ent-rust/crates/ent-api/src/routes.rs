@@ -358,7 +358,7 @@ pub fn router() -> Router<AppState> {
         )
         .route(
             "/eleves/{id}/sorties/demandes",
-            post(demander_sortie_exceptionnelle),
+            get(list_demandes_sortie_eleve).post(demander_sortie_exceptionnelle),
         )
         .route(
             "/vs/sorties/demandes",
@@ -866,6 +866,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::internat::routes());
     let r = r.merge(crate::accueil::routes());
     let r = r.merge(crate::accueil_securite::routes());
+    let r = r.merge(crate::accueil_recherche::routes());
     // Socle 40, lot R5 : catalogue des plats et menus versionnés (`repas_menus.rs`).
     let r = r.merge(crate::repas_menus::routes());
     // Socle 4, lot A8 : fiche de rentrée des familles (`fiche_rentree.rs`).
@@ -7818,6 +7819,26 @@ async fn demander_sortie_exceptionnelle(
     ))
 }
 
+async fn list_demandes_sortie_eleve(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<DemandeSortieDto>>, (StatusCode, String)> {
+    let list = state
+        .ent
+        .demandes_sortie_eleve_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(
+        enrich_demandes_sortie(
+            &state,
+            session.etablissement_id,
+            list.iter().map(DemandeSortieDto::from).collect(),
+        )
+        .await?,
+    ))
+}
+
 async fn list_demandes_sortie_en_attente(
     State(state): State<AppState>,
     session: EntSession,
@@ -7877,12 +7898,13 @@ async fn controle_sortie_badge(
 ) -> Result<Json<ControleSortieDto>, (StatusCode, String)> {
     let creneau = SortieCreneau::parse(&body.creneau)
         .ok_or_else(|| (StatusCode::BAD_REQUEST, "créneau invalide (matin|midi|soir)".into()))?;
-    let jour = body.jour.unwrap_or_else(today_utc);
-    let maintenant = body
-        .heure
-        .as_deref()
-        .and_then(|h| NaiveTime::parse_from_str(h, "%H:%M").ok())
-        .or_else(|| Some(Utc::now().time()));
+    // DR-03 : jour et heure de l'établissement ; ceux envoyés par le client sont ignorés.
+    let (jour, heure) = state
+        .ent
+        .horloge_sortie(session.etablissement_id)
+        .await
+        .map_err(map_db)?;
+    let maintenant = Some(heure);
     let c = state
         .ent
         .controle_sortie_for_actor(
@@ -7966,7 +7988,15 @@ async fn list_controles_sortie(
     session: EntSession,
     Query(q): Query<ControlesSortieQuery>,
 ) -> Result<Json<Vec<ControleSortieDto>>, (StatusCode, String)> {
-    let jour = q.jour.unwrap_or_else(today_utc);
+    let jour = match q.jour {
+        Some(j) => j,
+        None => state
+            .ent
+            .horloge_sortie(session.etablissement_id)
+            .await
+            .map_err(map_db)?
+            .0,
+    };
     let list = state
         .ent
         .list_controles_sortie_jour_for_actor(session.etablissement_id, &session.role, jour)

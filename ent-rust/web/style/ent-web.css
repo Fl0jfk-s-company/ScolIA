@@ -692,6 +692,12 @@
     .fiche-urgence a { color: inherit; text-decoration: none; }
 }
 
+/* Billet d'entrée (socle 12) */
+.billet-entree { border: 1px solid; padding: 1rem; max-width: 22rem; margin-bottom: 1rem; }
+@media print {
+    .sans-impression { display: none !important; }
+}
+
 /* Sorties et voyages (socle 42, lot V0a) */
 .voy-barre, .voy-filtres, .voy-actions { display: flex; flex-wrap: wrap; gap: var(--esp-3); align-items: end; margin-block: var(--esp-3); }
 .voy-tableau { display: flex; flex-wrap: wrap; gap: var(--esp-4); padding: var(--esp-4); margin-block: var(--esp-3); background: var(--c-surface); border-radius: var(--rayon); box-shadow: var(--ombre-1); font-variant-numeric: tabular-nums; }

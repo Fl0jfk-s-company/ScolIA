@@ -14,10 +14,12 @@ pub mod accueil;
 pub mod alertes;
 pub mod boursiers;
 pub mod conflits;
+pub mod demandes;
 pub mod dispenses;
 pub mod dossier;
 pub mod dossier_annuel;
 pub mod dossier_modele;
+pub mod gestes;
 pub mod modele;
 pub mod motifs;
 pub mod pauses;
@@ -84,6 +86,7 @@ pub fn PageAssiduite() -> impl IntoView {
         <p>
             <a href="/web/assiduite/alertes">"Alertes de suivi"</a>
             " · " <a href="/web/assiduite/conflits">"Appels hors ligne"</a>
+            " · " <a href="/web/assiduite/demandes">"Demandes d'autorisation d'absence"</a>
             " · " <a href="/web/assiduite/registre">"Registre d'appel"</a>
             " · " <a href="/web/assiduite/statistiques">"Statistiques"</a>
             " · " <a href="/web/assiduite/dispenses">"Dispenses de présence"</a>
@@ -469,6 +472,7 @@ fn DetailEpisode(
                             {(e.etat == "qualifie").then(|| view! { <Badge libelle=libelle_qualification(&e.qualification)/> })}
                             {e.prevenue.then(|| view! { <Badge libelle="Prévenue par la famille" ton=TonEtat::Ok/> })}
                         </p>
+                        <gestes::RelancesEpisode episode=e.id/>
                         <h3>"Séances"</h3>
                         <ul class="asd-seances">
                             {e.seances

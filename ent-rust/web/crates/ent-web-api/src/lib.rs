@@ -33,6 +33,7 @@ mod apprentissage_imports;
 mod apprentissage_qualite;
 mod apprentissage_suivi;
 mod assiduite;
+mod assiduite_gestes;
 mod assiduite_tableau;
 mod auth;
 mod bourses;
@@ -334,6 +335,9 @@ pub use alertes_suivi::{
 };
 pub use appel_hors_ligne::ConflitHorsLigne;
 pub use assiduite::FiltreEpisodesApi;
+pub use assiduite_gestes::{
+    ArretDuMois, DemandeAbsence, RelanceEpisode, TraceExport, LIEUX_LOCALISATION, REFUS_DEMANDE,
+};
 pub use cahier::depot_fichier;
 pub use collegues::{
     CollegueAnnuaire, ConversationCollegue, DetailCollegue, MembreCollegue, MessageCollegue,

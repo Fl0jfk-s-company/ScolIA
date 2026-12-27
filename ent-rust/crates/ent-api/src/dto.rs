@@ -2222,12 +2222,10 @@ impl From<&domain_eleve::RecapSortieEleve> for RecapSortieDto {
 #[derive(Debug, Deserialize)]
 pub struct ControleSortieBody {
     pub eleve_id: Uuid,
-    pub jour: Option<NaiveDate>,
     pub creneau: String,
     /// Site du portail de contrôle (ex. « SiteA ») — pour règle changement de site EDT.
     pub site_portail: Option<String>,
-    /// Heure locale `HH:MM` (défaut = maintenant UTC).
-    pub heure: Option<String>,
+    // DR-03 : ni jour ni heure ici ; le serveur prend ceux de l'établissement (champs envoyés ignorés).
 }
 
 #[derive(Debug, Deserialize)]

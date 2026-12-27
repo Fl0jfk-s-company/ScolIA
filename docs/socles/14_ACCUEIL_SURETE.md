@@ -44,6 +44,15 @@
 * **R-AC21** Réglages : conservation (12 mois par défaut), saisie rétroactive, catégories masquées (jamais « autre »).
 * **R-AC22** Au terme de la conservation, les textes sont effacés.
 
+## 3 ter. Élève introuvable et sorties exceptionnelles (implémenté, à compiler et vérifier)
+
+* **R-AC30** Une recherche s'ouvre depuis un appel, le portail ou autre (`accueil.alerte` ou `sorties.controler`) ; une seule ouverte par élève.
+* **R-AC31** Dernières traces du jour (cours prévu, appel, infirmerie sans motif, portail, remise) et contacts (autorité parentale puis urgence, hors personnes visées par une interdiction).
+* **R-AC32** Étapes horodatées en ajout seul, liste de contrôle ; **alertes simulées**, aucun envoi.
+* **R-AC33** Clôture unique avec issue et compte rendu (migration 7840).
+* **AS3** La famille demande une sortie exceptionnelle (web et mobile) et lit la réponse ; jour passé refusé.
+* **DR-03** Le contrôle au portail prend le jour et l'heure de l'établissement ; ceux du client sont ignorés.
+
 ## 4. Choix par défaut (D-069)
 
 6 mois de conservation de l'identité ; 18 h de visite ouverte ; accueil sans droit de relecture du registre.

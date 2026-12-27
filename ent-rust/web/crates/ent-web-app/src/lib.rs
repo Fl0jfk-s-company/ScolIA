@@ -188,6 +188,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("assiduite/regle") view=modules::assiduite_vs::regle::PageRegleAssiduite/>
                         <Route path=path!("assiduite/sorties") view=modules::assiduite_vs::accords_sortie::PageAccordsSortie/>
                         <Route path=path!("assiduite/boursiers") view=modules::assiduite_vs::boursiers::PageAbsencesBoursiers/>
+                        <Route path=path!("assiduite/demandes") view=modules::assiduite_vs::demandes::PageDemandesAbsence/>
                         <Route path=path!("assiduite/retards") view=modules::assiduite_vs::retards::PageRetards/>
                         <Route path=path!("assiduite/accueil") view=modules::assiduite_vs::accueil::PageAccueilEleve/>
                         <Route path=path!("absences") view=modules::absences::PageAbsences/>
@@ -388,6 +389,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("surete") view=modules::surete::PageSurete/>
                     <Route path=path!("surete/registre") view=modules::surete::PageRegistreSecurite/>
                     <Route path=path!("portail") view=modules::surete::PagePortail/>
+                    <Route path=path!("eleve-introuvable") view=modules::surete::PageRecherche/>
+                    <Route path=path!("sorties-exceptionnelles") view=modules::sorties_exceptionnelles::PageSortiesExceptionnelles/>
                     <Route path=path!("messages/boites") view=modules::messagerie::PageBoitesService/>
                     <Route path=path!("messages/non-traites") view=modules::messagerie_suivi::PageNonTraites/>
                     <Route path=path!("messages/liens-a-verifier") view=modules::messagerie_suivi::PageLiensAVerifier/>

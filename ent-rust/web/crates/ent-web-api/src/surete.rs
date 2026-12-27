@@ -3,6 +3,7 @@
 
 use chrono::NaiveDate;
 use ent_types::accueil::*;
+use ent_types::recherche_eleve::*;
 use ent_types::sorties_portail::*;
 use serde_json::json;
 use uuid::Uuid;
@@ -101,18 +102,16 @@ impl ApiClient {
         .map(|_| ())
     }
 
-    /// Contrôle au portail : le jour et l'heure de l'appareil sont envoyés (le serveur est en UTC).
+    /// Contrôle au portail : le jour et l'heure sont ceux du serveur (fuseau de l'établissement).
     pub async fn controler_sortie(
         &self,
         eleve: Uuid,
-        jour: NaiveDate,
         creneau: &str,
-        heure: &str,
     ) -> Result<ControlePortailDto, ApiError> {
         self.appel(
             Methode::Post,
             "/vs/sorties/controle",
-            Some(json!({ "eleve_id": eleve, "jour": jour, "creneau": creneau, "heure": heure })),
+            Some(json!({ "eleve_id": eleve, "creneau": creneau })),
         )
         .await
     }
@@ -194,5 +193,84 @@ impl ApiClient {
     pub async fn regler_main_courante(&self, b: &McReglageDto) -> Result<McReglageDto, ApiError> {
         self.appel(Methode::Put, "/accueil/main-courante/reglage", corps(b)?)
             .await
+    }
+}
+
+impl ApiClient {
+    /// Demandes de sortie exceptionnelle d'un élève, tous statuts.
+    pub async fn demandes_sortie_eleve(
+        &self,
+        eleve: Uuid,
+    ) -> Result<Vec<DemandeSortiePortailDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/eleves/{eleve}/sorties/demandes"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn demander_sortie(
+        &self,
+        eleve: Uuid,
+        jour: NaiveDate,
+        creneau: &str,
+        motif: &str,
+    ) -> Result<DemandeSortiePortailDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/eleves/{eleve}/sorties/demandes"),
+            Some(json!({ "jour": jour, "creneau": creneau, "motif": motif })),
+        )
+        .await
+    }
+
+    pub async fn recherches_eleves(&self) -> Result<Vec<RechercheDto>, ApiError> {
+        self.appel(Methode::Get, "/accueil/recherches", None).await
+    }
+
+    pub async fn recherche_eleve(&self, id: Uuid) -> Result<RechercheDetailDto, ApiError> {
+        self.appel(Methode::Get, &format!("/accueil/recherches/{id}"), None)
+            .await
+    }
+
+    pub async fn ouvrir_recherche(
+        &self,
+        eleve: Uuid,
+        origine: &str,
+    ) -> Result<RechercheDetailDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/accueil/recherches",
+            Some(json!({ "eleve_id": eleve, "origine": origine })),
+        )
+        .await
+    }
+
+    pub async fn noter_etape_recherche(
+        &self,
+        id: Uuid,
+        code: &str,
+        note: &str,
+    ) -> Result<RechercheDetailDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/accueil/recherches/{id}/etapes"),
+            Some(json!({ "code": code, "note": note })),
+        )
+        .await
+    }
+
+    pub async fn clore_recherche(
+        &self,
+        id: Uuid,
+        b: &ClotureRechercheDto,
+    ) -> Result<RechercheDetailDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/accueil/recherches/{id}/cloture"),
+            corps(b)?,
+        )
+        .await
     }
 }

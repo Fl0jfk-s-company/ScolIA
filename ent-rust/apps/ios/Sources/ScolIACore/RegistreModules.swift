@@ -63,6 +63,8 @@ public enum RegistreModules {
             MiseEnSurete.declaration,
             AppelParent.declaration,
             RemiseEleve.declaration,
+            EleveIntrouvable.declaration,
+            SortieDemande.declaration,
             .positionnerCompetences,
             .personnesAutorisees,
             .sorties,

@@ -64,6 +64,8 @@ enum RegistreEcrans {
             ecranMiseEnSurete,
             ecranAppelParent,
             ecranRemiseEleve,
+            ecranEleveIntrouvable,
+            ecranSortieDemande,
             ecranEnvoiInfirmerie,
             ecranExclusionsCours,
             ecranFileDiscipline,

@@ -65,6 +65,8 @@ object RegistreModules {
         MiseEnSurete.DECLARATION,
         AppelParent.DECLARATION,
         RemiseEleve.DECLARATION,
+        EleveIntrouvable.DECLARATION,
+        SortieDemande.DECLARATION,
         EnvoiInfirmerie.DECLARATION,
         ExclusionsCours.DECLARATION,
         FileDiscipline.DECLARATION,

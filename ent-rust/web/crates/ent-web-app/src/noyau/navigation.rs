@@ -476,6 +476,8 @@ pub const VISITEURS: &str = "/web/visiteurs";
 pub const MAIN_COURANTE: &str = "/web/main-courante";
 pub const SURETE: &str = "/web/surete";
 pub const PORTAIL_SORTIES: &str = "/web/portail";
+pub const ELEVE_INTROUVABLE: &str = "/web/eleve-introuvable";
+pub const SORTIES_EXCEPTIONNELLES: &str = "/web/sorties-exceptionnelles";
 pub const MESSAGES_BOITES: &str = "/web/messages/boites";
 pub const MESSAGES_NON_TRAITES: &str = "/web/messages/non-traites";
 pub const MESSAGES_LIENS: &str = "/web/messages/liens-a-verifier";
@@ -728,6 +730,14 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if moteur.peut_declarer_absence() {
         v.push(entree("Accueil : élève", ACCUEIL_ELEVE, NomIcone::Personne));
+    }
+    // Socle 12 (AS7a) : billets d'entrée et retards.
+    if moteur.a("localisation.poser") || moteur.a("appel.verifier") {
+        v.push(entree(
+            "Retards et billets",
+            "/web/assiduite/retards",
+            NomIcone::Agenda,
+        ));
     }
     if moteur.a("notifications.parametrer") {
         v.push(entree(
@@ -1650,6 +1660,22 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Ecole,
         ));
     }
+    if droits.personnel
+        && (moteur.a_etablissement("accueil.alerte") || moteur.a_etablissement("sorties.controler"))
+    {
+        v.push(entree(
+            "Élève introuvable",
+            ELEVE_INTROUVABLE,
+            NomIcone::Annonce,
+        ));
+    }
+    if droits.portail_famille || droits.mes_absences {
+        v.push(entree(
+            "Sortie exceptionnelle",
+            SORTIES_EXCEPTIONNELLES,
+            NomIcone::Ecole,
+        ));
+    }
     if moteur.a_etablissement("periscolaire.gerer") {
         v.push(entree("Partenariats", PARTENARIATS, NomIcone::Annonce));
     }
@@ -2215,6 +2241,7 @@ mod tests {
                 CDI_FAMILLE,
                 FICHES_DIALOGUE,
                 MESSAGES,
+                SORTIES_EXCEPTIONNELLES,
                 MES_CONVENTIONS_STAGE,
                 MES_PARTENARIATS,
                 REINSCRIPTION,
@@ -2310,6 +2337,7 @@ mod tests {
                 PARLER,
                 FICHES_DIALOGUE,
                 MESSAGES,
+                SORTIES_EXCEPTIONNELLES,
                 MES_CONVENTIONS_STAGE,
                 MON_ORIENTATION,
                 MENUS_CANTINE
@@ -2811,6 +2839,7 @@ mod tests {
                 CDI_FAMILLE,
                 FICHES_DIALOGUE,
                 MESSAGES,
+                SORTIES_EXCEPTIONNELLES,
                 MES_CONVENTIONS_STAGE,
                 MES_PARTENARIATS,
                 REINSCRIPTION,

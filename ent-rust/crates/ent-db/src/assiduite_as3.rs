@@ -345,6 +345,10 @@ pub struct DemandeAsd {
     pub etat: String,
     pub decision_code: Option<String>,
     pub cree_le: chrono::DateTime<chrono::Utc>,
+    /// Renseigné par la file des demandes seulement.
+    #[sqlx(default)]
+    #[serde(default)]
+    pub eleve_nom: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -2205,7 +2209,9 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let rows = sqlx::query_as::<_, DemandeAsd>(
-            "SELECT id, eleve_id, type, jour_debut, jour_fin, heure_debut, heure_fin, motif_id, etat, decision_code, cree_le
+            "SELECT id, eleve_id, type, jour_debut, jour_fin, heure_debut, heure_fin, motif_id, etat, decision_code, cree_le,
+                    (SELECT trim(e.prenom || ' ' || e.nom) FROM ent_eleve e
+                      WHERE e.etablissement_id = ent_asd_demande.etablissement_id AND e.id = ent_asd_demande.eleve_id) AS eleve_nom
                FROM ent_asd_demande
               WHERE etablissement_id = $1 AND ($2::uuid IS NULL OR eleve_id = $2)
               ORDER BY (etat = 'en_attente') DESC, cree_le DESC, id LIMIT 200",

@@ -19,6 +19,7 @@ pub mod accords_renouvellement;
 pub mod accueil;
 pub mod accueil_securite;
 pub mod accueil_public;
+pub mod recherche_eleve;
 pub mod afaire;
 pub mod agenda;
 pub mod annuaire_tel;

@@ -1,0 +1,3 @@
+# Socle 14 (AS3) : la famille demande une sortie exceptionnelle et suit la réponse ; la décision reste sur le web.
+GET /eleves/{id}/sorties/demandes
+POST /eleves/{id}/sorties/demandes
