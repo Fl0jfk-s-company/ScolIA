@@ -384,9 +384,12 @@ impl PgEnt {
         if ctx.masque == Some(true) {
             return Err(introuvable());
         }
+        // La transaction est rendue avant la vérification des droits, qui prend sa propre connexion : jamais deux à la fois.
+        drop(tx);
         if !self.pilotage_peut_lire(etab, acteur, role, &ctx.lecteurs_action).await? {
             return Err(EntDbError::Forbidden);
         }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let regles = regles(&ctx)?;
         let lignes: Vec<LigneValeur> = sqlx::query_as(
             "SELECT v.modalite_1_id, v.modalite_2_id, v.numerateur::float8 AS numerateur, v.denominateur::float8 AS denominateur, \

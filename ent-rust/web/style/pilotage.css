@@ -5,7 +5,13 @@
 .pil-masque { color: var(--couleur-texte-secondaire, #475467); }
 .pil-groupe { margin-block: var(--esp-3); }
 .pil-indicateur { display: flex; flex-wrap: wrap; gap: var(--esp-2); align-items: center; }
-.pil-tuiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: var(--esp-3); list-style: none; padding: 0; }
+.pil-tuiles { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--esp-3); list-style: none; padding: 0; }
 .pil-tuile { border: 1px solid var(--couleur-bordure, #d0d5dd); border-radius: 0.5rem; padding: var(--esp-3); }
 .pil-tuile__valeur { font-size: 1.75rem; font-variant-numeric: tabular-nums; margin: 0; }
+.pil-tuile { grid-column: span 4; }
+.pil-tuile--6 { grid-column: span 6; }
+.pil-tuile--8 { grid-column: span 8; }
+.pil-tuile--12 { grid-column: span 12; }
+@media (max-width: 900px) { .pil-tuile { grid-column: span 6; } .pil-tuile--8, .pil-tuile--12 { grid-column: span 12; } }
+@media (max-width: 640px) { .pil-tuiles .pil-tuile { grid-column: span 12; } }
 @media (max-width: 640px) { .pil-tableau th, .pil-tableau td { padding: var(--esp-1) var(--esp-2); } }

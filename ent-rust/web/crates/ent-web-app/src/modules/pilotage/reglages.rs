@@ -18,6 +18,8 @@ pub fn Reglages(
     apres: Callback<()>,
 ) -> impl IntoView {
     let version = RwSignal::new(0u32);
+    // Tenu ici : la liste se relit après chaque réglage, le profil choisi ne doit pas revenir à « Direction ».
+    let profil = RwSignal::new("direction".to_string());
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {
         version.update(|v| *v += 1);
         apres.run(());
@@ -35,7 +37,7 @@ pub fn Reglages(
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
                 Some(Ok(l)) => view! {
                     <Indicateurs indicateurs=l.clone() ecriture=ecriture/>
-                    <Modeles indicateurs=l ecriture=ecriture version=version/>
+                    <Modeles indicateurs=l ecriture=ecriture version=version profil=profil/>
                 }.into_any(),
             }}
         </details>
@@ -76,7 +78,7 @@ fn Indicateurs(indicateurs: Vec<ReglageIndicateurDto>, ecriture: Ecriture) -> im
                     <li class="pil-indicateur">
                         <span>{libelle_affiche(&i.libelle)}</span>
                         {masque.then(|| view! { <Badge libelle="Masqué"/> })}
-                        <ChampTexte id=format!("pil-k-{}", i.code) libelle="Seuil" valeur=seuil genre="number"/>
+                        <ChampTexte id=format!("pil-k-{}", i.code) libelle=format!("Seuil : {}", libelle_affiche(&i.libelle)) valeur=seuil genre="number"/>
                         {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
                         <Bouton variante=Variante::Discret on_click=Callback::new(enregistrer)>"Enregistrer le seuil"</Bouton>
                         <Bouton variante=Variante::Secondaire on_click=Callback::new(basculer)>{if masque { "Rétablir" } else { "Masquer" }}</Bouton>
@@ -92,8 +94,8 @@ fn Modeles(
     indicateurs: Vec<ReglageIndicateurDto>,
     ecriture: Ecriture,
     version: RwSignal<u32>,
+    profil: RwSignal<String>,
 ) -> impl IntoView {
-    let profil = RwSignal::new("direction".to_string());
     let modele = LocalResource::new(move || {
         let _ = version.get();
         let p = profil.get();

@@ -14,9 +14,10 @@ use super::contexte::Contexte;
 use super::modele::*;
 use super::reglages::Reglages;
 use super::suivi::{Objectifs, Vigies};
-use crate::noyau::coquille::use_droits_moteur;
+use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::navigation::entrees_avec_moteur;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 
@@ -34,6 +35,8 @@ pub fn PagePilotage() -> impl IntoView {
     let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
     let version_tableau = RwSignal::new(0u32);
     let discret = RwSignal::new(false);
+    // Tenu ici : le tableau se reconstruit quand le catalogue se relit, le profil choisi doit rester.
+    let profil = RwSignal::new("direction".to_string());
     let apres_reglage = Callback::new(move |_| {
         catalogue.refetch();
         version_tableau.update(|v| *v += 1);
@@ -159,7 +162,7 @@ pub fn PagePilotage() -> impl IntoView {
             _ => None,
         }}
         {move || match (periode.get(), catalogue.get()) {
-            (Some((p, _)), Some(Ok(cat))) => Some(view! { <TableauDeBord periode=p catalogue=cat version=version_tableau discret=discret/> }),
+            (Some((p, _)), Some(Ok(cat))) => Some(view! { <TableauDeBord periode=p catalogue=cat version=version_tableau discret=discret profil=profil/> }),
             _ => None,
         }}
         {move || match (periode.get(), catalogue.get()) {
@@ -304,8 +307,9 @@ fn TableauDeBord(
     catalogue: Vec<IndicateurDto>,
     version: RwSignal<u32>,
     discret: RwSignal<bool>,
+    profil: RwSignal<String>,
 ) -> impl IntoView {
-    let profil = RwSignal::new("direction".to_string());
+    let (droits, moteur) = (use_droits(), use_droits_moteur());
     let tableau = LocalResource::new(move || {
         let _ = version.get();
         let p = profil.get();
@@ -332,10 +336,11 @@ fn TableauDeBord(
                             };
                             let page = page_du_domaine(&u.code);
                             let code = u.code.clone();
-                            view! { <li class="pil-tuile">
+                            view! { <li class=format!("pil-tuile pil-tuile--{}", u.largeur)>
                                 <h3>{u.libelle}</h3>
                                 <p class="pil-tuile__valeur">{move || if discret.get() { "•••".to_string() } else { valeur.clone() }}</p>
-                                {page.map(|a| view! { <p><a href=a>"Ouvrir le module"</a></p> })}
+                                {move || page.filter(|a| entrees_avec_moteur(droits.get(), &moteur.get()).iter().any(|e| e.href == *a))
+                                    .map(|a| view! { <p><a href=a>"Ouvrir le module"</a></p> })}
                                 {u.epinglee.then(|| view! {
                                     <Bouton variante=Variante::Discret on_click=Callback::new(move |_| {
                                         let c = code.clone();

@@ -36,6 +36,9 @@ pub struct IndicateurReglage {
     pub masque: bool,
 }
 
+/// Au-delà, plus aucune cellule d'un établissement ne s'afficherait (et la colonne est un SMALLINT).
+const SEUIL_MAX: i64 = 1000;
+
 /// Droits qu'un indicateur exige de son lecteur, d'après sa colonne `lecteurs_action` (« a + b » : tous exigés). `assiduite.statistiques`,
 /// prévu par la conception, n'existe pas au catalogue des actions : il se traduit par le droit de lire les absences de l'établissement.
 /// `None` (droit inconnu) : personne ne lit l'indicateur, plutôt que tout le monde.
@@ -130,23 +133,23 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-        let mut sortie = Vec::new();
-        // Une poignée de combinaisons de droits au catalogue : chacune n'est vérifiée qu'une fois.
+        // Une poignée de combinaisons de droits au catalogue : chacune n'est vérifiée qu'une fois, la transaction rendue (jamais deux
+        // connexions à la fois).
+        drop(tx);
         let mut droits: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
+        for l in &lignes {
+            if let std::collections::hash_map::Entry::Vacant(e) = droits.entry(l.lecteurs_action.clone()) {
+                e.insert(self.pilotage_peut_lire(etab, acteur, role, &l.lecteurs_action).await?);
+            }
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut sortie = Vec::new();
         for l in lignes {
             let Some(sens) = Sensibilite::depuis(&l.sensibilite) else { continue };
             if sens == Sensibilite::S2 || l.masque == Some(true) {
                 continue;
             }
-            let permis = match droits.get(&l.lecteurs_action) {
-                Some(p) => *p,
-                None => {
-                    let p = self.pilotage_peut_lire(etab, acteur, role, &l.lecteurs_action).await?;
-                    droits.insert(l.lecteurs_action.clone(), p);
-                    p
-                }
-            };
-            if !permis {
+            if droits.get(&l.lecteurs_action) != Some(&true) {
                 continue;
             }
             let k = pilotage::k_applique(i64::from(l.k_defaut), sens, l.k_etab.map(i64::from)).map_err(erreur)?;
@@ -213,6 +216,9 @@ impl PgEnt {
         let l = l.ok_or_else(introuvable)?;
         let sens = Sensibilite::depuis(&l.sensibilite).ok_or_else(introuvable)?;
         pilotage::k_applique(i64::from(l.k_defaut), sens, k).map_err(erreur)?;
+        if k.is_some_and(|k| k > SEUIL_MAX) {
+            return Err(refus("le seuil ne dépasse pas 1000"));
+        }
         sqlx::query(
             "INSERT INTO pil_parametre_indicateur (id, etablissement_id, indicateur_code, masque, k, modifie_par_user_id) VALUES ($1,$2,$3,$4,$5,$6) \
              ON CONFLICT (etablissement_id, indicateur_code) DO UPDATE SET masque = EXCLUDED.masque, k = EXCLUDED.k, \
