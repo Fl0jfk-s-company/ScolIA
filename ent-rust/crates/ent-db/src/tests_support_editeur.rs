@@ -220,6 +220,29 @@ async fn acces_accorde_par_la_direction_borne_trace_et_coupe() {
     sqlx::query("UPDATE sup_autorisation SET demandee_le = now() - interval '8 days' WHERE id = $1").bind(id).execute(ent.pool_verif()).await.unwrap();
     assert!(ent.support_decider(etab, dir, "direction", id, &accord(true, Some(LABO_PASSWORD))).await.is_err());
 
+    // Facturation bornée à un élève : le dossier est tracé même sans ligne à montrer. Clore la demande coupe l'accès.
+    let traces = |action: &'static str| {
+        let pool = ent.pool_verif();
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM acc_trace WHERE etablissement_id = $1 AND sujet_eleve_id = $2 AND action = $3")
+                .bind(etab)
+                .bind(lea)
+                .bind(action)
+                .fetch_one(pool)
+                .await
+                .unwrap()
+        }
+    };
+    let avant = traces("support_facturation").await;
+    let b = DemanderAcces { eleve: Some(lea), ..acces(&["facturation", "comptes"]) };
+    let coupe = ent.plateforme_support_demander_acces(etab, n, sam, &b).await.unwrap();
+    ent.support_decider(etab, dir, "direction", coupe, &accord(true, Some(LABO_PASSWORD))).await.unwrap();
+    ent.plateforme_support_lire(etab, coupe, sam, "facturation").await.unwrap();
+    assert_eq!(traces("support_facturation").await, avant + 1);
+    let demande_id = ent.support(etab, dir, "direction").await.unwrap().demandes[0].id;
+    ent.support_changer(etab, sec, "administratif", demande_id, "close").await.unwrap();
+    assert!(interdit(&ent.plateforme_support_lire(etab, coupe, sam, "comptes").await), "demande close, accès coupé");
+
     // La base elle-même refuse un domaine de santé et plus de quatre heures.
     for sql in [
         "INSERT INTO sup_autorisation_domaine (etablissement_id, autorisation_id, domaine) VALUES ($2, $1, 'sante')",

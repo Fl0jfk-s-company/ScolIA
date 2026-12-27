@@ -236,15 +236,15 @@ async fn le_professeur_compare_ses_notes_et_rien_n_est_garde() {
     let depots = || async { ent.doublon(w.etab, w.direction, "direction").await.unwrap().depots.len() };
     let avant = depots().await;
     let l = lire_tableau("moyennes", "Élève;Moyenne\nAbbott Test;12,50\nBones Test;11\n").unwrap();
-    let r = ent.doublon_mes_notes(w.etab, w.prof, w.cours_maths, w.t1, &l).await.unwrap();
+    let r = ent.doublon_mes_notes(w.etab, w.prof, "prof", w.cours_maths, w.t1, &l).await.unwrap();
     assert_eq!((r.elements, r.concordants, r.ecarts.len()), (2, 1, 1), "{:?}", r.ecarts);
     assert!(r.ecarts[0].eleve.contains("Bones") || r.ecarts[0].eleve.contains("BONES"));
     assert_eq!(r.ecarts[0].valeur_officiel.as_deref(), Some("11,00"));
     assert_eq!(depots().await, avant);
     // Le cours d'un autre, une période d'ailleurs : refusés.
-    assert!(interdit(&ent.doublon_mes_notes(w.etab, w.prof, w.cours_fr, w.t1, &l).await));
-    assert!(interdit(&ent.doublon_mes_notes(w.etab, w.direction, w.cours_maths, w.t1, &l).await));
-    assert!(ent.doublon_mes_notes(w.etab, w.prof, w.cours_maths, Uuid::new_v4(), &l).await.is_err());
+    assert!(interdit(&ent.doublon_mes_notes(w.etab, w.prof, "prof", w.cours_fr, w.t1, &l).await));
+    assert!(interdit(&ent.doublon_mes_notes(w.etab, w.direction, "direction", w.cours_maths, w.t1, &l).await));
+    assert!(ent.doublon_mes_notes(w.etab, w.prof, "prof", w.cours_maths, Uuid::new_v4(), &l).await.is_err());
 }
 
 #[tokio::test]

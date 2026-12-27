@@ -413,6 +413,10 @@ impl PortAlerte for AucuneAlerte {
     }
 }
 
+/// Ajouté à la consigne quand la liste des élèves ne se charge pas.
+pub const LISTE_INDISPONIBLE: &str =
+    " La liste de vos élèves ne s'affiche pas : faites l'appel à la voix ou sur papier.";
+
 /// Page d'alerte : la consigne ; la liste des élèves en charge seulement pour un personnel.
 pub async fn page_alerte(
     port: &dyn PortAlerte,
@@ -421,16 +425,26 @@ pub async fn page_alerte(
     p: Public,
     a: &AlerteEnCours,
 ) -> PageAlerte {
+    let mut consigne = a.consigne.clone();
     let eleves = if p == Public::Famille {
         vec![]
     } else {
-        port.eleves_en_charge(etab, acteur)
-            .await
-            .unwrap_or_default()
+        // Une liste illisible ou trop lente se dit : un professeur ne doit pas croire qu'il n'a personne.
+        let lu = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            port.eleves_en_charge(etab, acteur),
+        );
+        match lu.await {
+            Ok(Ok(l)) => l,
+            _ => {
+                consigne.push_str(LISTE_INDISPONIBLE);
+                vec![]
+            }
+        }
     };
     let a_pointer = eleves.iter().filter(|e| e.eleve_id.is_some()).count();
     PageAlerte {
-        consigne: a.consigne.clone(),
+        consigne,
         eleves_en_charge: eleves,
         action_securite: (a_pointer > 0).then(|| ActionPortail {
             libelle: "Je suis en sécurité avec mes élèves".into(),

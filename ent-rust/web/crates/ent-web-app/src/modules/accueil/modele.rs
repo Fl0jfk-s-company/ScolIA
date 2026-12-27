@@ -91,6 +91,15 @@ pub fn bouton_discret(discret: bool) -> &'static str {
     }
 }
 
+/// Élèves signalés manquants que la personne vient de décocher : elle les a retrouvés.
+pub fn retrouves(cherches: &[uuid::Uuid], manquants: &[uuid::Uuid]) -> Vec<uuid::Uuid> {
+    cherches
+        .iter()
+        .filter(|c| !manquants.contains(c))
+        .copied()
+        .collect()
+}
+
 pub fn bouton_securite(total: usize, manquants: usize) -> String {
     match (total.saturating_sub(manquants), manquants) {
         (0, _) => "Je n'ai aucun de ces élèves avec moi".into(),
@@ -153,6 +162,14 @@ mod tests {
 
     fn b(code: &str, g: GraviteBandeau, masquable: bool) -> Bandeau {
         Bandeau::nouveau(code, g, "texte", masquable, None)
+    }
+
+    #[test]
+    fn un_eleve_cherche_le_reste_tant_qu_il_n_est_pas_decoche() {
+        let (a, b) = (uuid::Uuid::from_u128(1), uuid::Uuid::from_u128(2));
+        assert!(retrouves(&[a, b], &[a, b]).is_empty());
+        assert_eq!(retrouves(&[a, b], &[a]), vec![b]);
+        assert!(retrouves(&[], &[a]).is_empty());
     }
 
     #[test]

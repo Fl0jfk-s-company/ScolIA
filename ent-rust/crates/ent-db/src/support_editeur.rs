@@ -289,6 +289,21 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        // Demande close : l'accès accordé s'arrête, et une demande d'accès restée sans réponse tombe.
+        if etat == "close" {
+            sqlx::query(
+                "UPDATE sup_autorisation SET etat = CASE etat WHEN 'accordee' THEN 'revoquee' ELSE 'refusee' END,
+                        revoquee_par = CASE WHEN etat = 'accordee' THEN $3 END, revoquee_le = CASE WHEN etat = 'accordee' THEN now() END,
+                        decidee_par = CASE WHEN etat = 'accordee' THEN decidee_par ELSE $3 END, decidee_le = coalesce(decidee_le, now())
+                  WHERE etablissement_id = $1 AND demande_id = $2 AND (etat = 'demandee' OR (etat = 'accordee' AND fin_le > now()))",
+            )
+            .bind(etab)
+            .bind(demande)
+            .bind(acteur)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -739,6 +754,24 @@ async fn lire_domaine(conn: &mut PgConnection, etab: Uuid, domaine: &str, noms: 
     let qui = |id: Uuid, nom: &str| if noms { nom.to_string() } else { reference(id) };
     let mut eleves = BTreeSet::new();
     let borne = eleve.is_some() || classe.is_some();
+    // Lecture bornée à un élève ou à une classe : ces dossiers sont ouverts, quel que soit le domaine ; chacun reçoit sa trace. Les
+    // comptes d'élèves lus sans borne aussi.
+    if borne || domaine == "comptes" {
+        let ids: Vec<Uuid> = sqlx::query_scalar(&format!(
+            "SELECT e.id FROM ent_eleve e WHERE e.etablissement_id = $1 AND {SUJET}
+                AND ($4 OR EXISTS (SELECT 1 FROM ent_eleve_compte ec WHERE ec.etablissement_id = $1 AND ec.eleve_id = e.id
+                     AND ec.user_id IN (SELECT u.id FROM ent_membership m JOIN ent_user u ON u.id = m.user_id
+                                         WHERE m.etablissement_id = $1 ORDER BY m.role, u.id LIMIT {LIGNES_MAX})))"
+        ))
+        .bind(etab)
+        .bind(eleve)
+        .bind(classe)
+        .bind(borne)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        eleves.extend(ids);
+    }
     let vue = match domaine {
         "comptes" => {
             // Borné à un élève ou à une classe : les comptes de ces élèves et de leurs responsables.
@@ -846,9 +879,6 @@ async fn lire_domaine(conn: &mut PgConnection, etab: Uuid, domaine: &str, noms: 
             .fetch_all(conn)
             .await
             .map_err(db)?;
-            if let Some(e) = eleve {
-                eleves.insert(e);
-            }
             VueSupport {
                 titres: vec!["Évaluation", "Date", "État", "Publiée", "Résultats"],
                 lignes: l
@@ -872,9 +902,6 @@ async fn lire_domaine(conn: &mut PgConnection, etab: Uuid, domaine: &str, noms: 
             .fetch_all(conn)
             .await
             .map_err(db)?;
-            if let Some(e) = eleve {
-                eleves.insert(e);
-            }
             VueSupport {
                 titres: vec!["Facture", "État", "Total", "Émise le"],
                 lignes: l

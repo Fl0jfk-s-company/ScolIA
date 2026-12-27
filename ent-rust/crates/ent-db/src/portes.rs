@@ -266,7 +266,7 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         let suspendu: Option<bool> =
-            sqlx::query_scalar("SELECT etat = 'suspendu' FROM plt_etablissement_contrat WHERE etablissement_id = $1")
+            sqlx::query_scalar("SELECT etat IN ('suspendu', 'termine') FROM plt_etablissement_contrat WHERE etablissement_id = $1")
                 .bind(etab)
                 .fetch_optional(&mut *tx)
                 .await
@@ -417,6 +417,15 @@ impl PgEnt {
         let motif = motif_net(b.motif.as_deref());
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if b.ouvrir {
+            let fini: Option<bool> =
+                sqlx::query_scalar("SELECT etat = 'termine' FROM plt_etablissement_contrat WHERE etablissement_id = $1")
+                    .bind(etab)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(db)?;
+            if fini == Some(true) {
+                return Err(conflit("le contrat est terminé : l'ENT ne se rouvre pas"));
+            }
             let r = reglage(&mut tx, etab).await?;
             let decl = declarations(&mut tx, etab).await?;
             if !remplis(&prerequis_de(&mut tx, etab, porte, &r, &decl).await?) {

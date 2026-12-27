@@ -37,11 +37,14 @@ pub fn PageAccueil() -> impl IntoView {
     let jour = aujourdhui();
     // Le détail ou le mode discret, demandé pour cette fois ; sans demande, le réglage de la personne s'applique.
     let discret = RwSignal::new(None::<bool>);
+    // Une alerte déclenchée ou levée pendant que la page est ouverte la fait relire.
+    let ctx = use_portail();
+    let alerte = Memo::new(move |_| ctx.and_then(|p| p.alerte()));
     let portail = LocalResource::new(move || {
+        alerte.track();
         let d = discret.get();
         async move { session::client().portail_aujourdhui(d).await }
     });
-    let ctx = use_portail();
     let t = move |fr: &str| ctx.map_or_else(|| fr.to_string(), |p| p.traduire(fr));
     let langue = Memo::new(move |_| ctx.map_or_else(|| "fr".to_string(), |p| p.langue()));
 
@@ -264,9 +267,16 @@ fn PageAlerteVue(
         eleves_en_charge,
         action_securite,
     } = alerte;
-    // Élèves que la personne peut pointer elle-même ; par défaut, tous sont avec elle.
+    // Élèves que la personne peut pointer elle-même ; par défaut, tous sont avec elle, sauf ceux déjà signalés manquants :
+    // les décocher dit qu'ils sont retrouvés.
+    let cherches: Vec<uuid::Uuid> = eleves_en_charge
+        .iter()
+        .filter(|e| e.est_manquant())
+        .filter_map(|e| e.eleve_id)
+        .collect();
     let a_pointer: Vec<uuid::Uuid> = eleves_en_charge.iter().filter_map(|e| e.eleve_id).collect();
-    let manquants = RwSignal::new(Vec::<uuid::Uuid>::new());
+    let manquants = RwSignal::new(cherches.clone());
+    let cherches = StoredValue::new(cherches);
     let ecriture = Ecriture::nouveau(on_fait);
     let pointage = action_securite.is_some() && !a_pointer.is_empty();
     let total = a_pointer.len();
@@ -289,9 +299,10 @@ fn PageAlerteVue(
                             </span>
                             {e.eleve_id.filter(|_| pointage).map(|id| {
                                 let nom = e.libelle.clone();
+                                let coche = cherches.with_value(|c| c.contains(&id));
                                 view! {
                                     <label class="ui-case" for=format!("alerte-{id}")>
-                                        <input id=format!("alerte-{id}") type="checkbox"
+                                        <input id=format!("alerte-{id}") type="checkbox" checked=coche
                                             aria-label=format!("{nom} n'est pas avec moi")
                                             on:change=move |ev| {
                                                 let coche = event_target_checked(&ev);
@@ -314,8 +325,9 @@ fn PageAlerteVue(
                     <Bouton en_cours=Signal::derive(move || ecriture.en_cours.get())
                         on_click=Callback::new(move |_| {
                             let m = manquants.get_untracked();
+                            let retrouves = cherches.with_value(|c| modele::retrouves(c, &m));
                             ecriture.lancer(async move {
-                                let f = session::client().portail_en_securite(m).await?;
+                                let f = session::client().portail_en_securite(m, retrouves).await?;
                                 Ok(modele::phrase_en_securite(f.en_securite, f.manquants))
                             });
                         })>

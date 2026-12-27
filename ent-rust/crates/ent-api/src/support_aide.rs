@@ -56,7 +56,7 @@ async fn doublon_deposer(State(s): State<AppState>, se: EntSession, Json(b): Jso
 async fn mes_notes(State(s): State<AppState>, se: EntSession, Json(b): Json<ComparerMesNotes>) -> Res<Json<MesNotesComparees>> {
     let officiel = lire_tableau("moyennes", &b.tableau).map_err(|m| (StatusCode::UNPROCESSABLE_ENTITY, m))?;
     s.ent
-        .doublon_mes_notes(se.etablissement_id, se.user_id, b.cours_id, b.periode_id, &officiel)
+        .doublon_mes_notes(se.etablissement_id, se.user_id, &se.role, b.cours_id, b.periode_id, &officiel)
         .await
         .map(Json)
         .map_err(map_db)

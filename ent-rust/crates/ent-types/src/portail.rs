@@ -144,6 +144,15 @@ pub struct EleveEnCharge {
     pub presence: String,
 }
 
+/// État d'un élève cherché pendant une alerte.
+pub const SIGNALE_MANQUANT: &str = "signalé manquant";
+
+impl EleveEnCharge {
+    pub fn est_manquant(&self) -> bool {
+        self.presence == SIGNALE_MANQUANT
+    }
+}
+
 /// La page d'alerte (mode `alerte`) : la consigne officielle ; la liste des élèves en charge seulement pour
 /// les personnels (jamais de détail opérationnel pour les familles, §10.1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

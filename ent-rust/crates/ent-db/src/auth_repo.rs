@@ -738,6 +738,20 @@ impl PgAuthRepo {
         Ok(())
     }
 
+    /// Raccourcit le délai d'inactivité d'une session (poste partagé) ; ne l'allonge jamais.
+    pub async fn borner_inactivite(&self, session_id: Uuid, secondes: i32) -> Result<(), AuthError> {
+        sqlx::query(
+            "UPDATE ent_session SET inactivite_max_secs = least(coalesce(inactivite_max_secs, $2), $2)
+              WHERE id = $1 AND revoked_at IS NULL AND (inactivite_max_secs IS NULL OR inactivite_max_secs > $2)",
+        )
+        .bind(session_id)
+        .bind(secondes)
+        .execute(&self.pool)
+        .await
+        .map_err(|_| AuthError::InvalidSession)?;
+        Ok(())
+    }
+
     /// Sessions actives d'une personne (écran « appareils connectés »).
     pub async fn list_sessions_actives(
         &self,

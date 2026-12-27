@@ -494,6 +494,9 @@ pub struct SessionPortail {
     /// Incident en cours ou maintenance proche.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service: Option<crate::etat_service::BandeauService>,
+    /// Alerte en cours dans l'établissement : la consigne, montrée sur tous les écrans.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alerte: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -525,6 +528,9 @@ pub struct EnSecurite {
     /// Élèves de ma séance qui ne sont pas avec moi.
     #[serde(default)]
     pub manquants: Vec<Uuid>,
+    /// Élèves signalés manquants que j'ai retrouvés. Sans cette confirmation, ils restent cherchés.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub retrouves: Vec<uuid::Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,9 +1,10 @@
-//! Ce que le portail dit de la session (socle 29) : langue de l'accueil, poste partagé, mesure permise. Lu une fois, puis
-//! quand un réglage change. Un échec laisse le comportement ordinaire : français, poste personnel, rien de compté.
+//! Ce que le portail dit de la session (socle 29) : langue de l'accueil, poste partagé, alerte en cours, mesure permise. Relu
+//! pendant l'usage. Un échec laisse le comportement ordinaire : français, poste personnel, rien de compté.
 
 use ent_types::mise_en_service::EtatModules;
 use ent_types::portail_langue::traduire;
 use ent_types::portail_perso::SessionPortail;
+use ent_web_ui::{Alerte, Niveau};
 use leptos::prelude::*;
 
 use super::session;
@@ -28,6 +29,12 @@ impl Portail {
     pub fn modules(&self) -> EtatModules {
         self.session
             .with(|s| s.as_ref().map(|s| s.modules.clone()).unwrap_or_default())
+    }
+
+    /// Consigne d'une alerte en cours dans l'établissement.
+    pub fn alerte(&self) -> Option<String> {
+        self.session
+            .with(|s| s.as_ref().and_then(|s| s.alerte.clone()))
     }
 
     pub fn traduire(&self, fr: &str) -> String {
@@ -59,11 +66,13 @@ pub fn fournir(connue: Signal<bool>, chemin: Memo<String>) -> Portail {
     });
     Effect::new(move |_| {
         if let Some(Some(s)) = lu.get() {
-            p.session.set(Some(s));
+            if p.session.with_untracked(|avant| avant.as_ref() != Some(&s)) {
+                p.session.set(Some(s));
+            }
         }
     });
-    // Une panne annoncée en cours de journée doit se voir : relu en changeant de page, au plus toutes les cinq minutes.
-    // Jamais sur un minuteur, qui tiendrait la session ouverte sans personne devant l'écran.
+    veiller(p);
+    // Une panne annoncée en cours de journée doit se voir : relu aussi en changeant de page, au plus toutes les cinq minutes.
     let lu_le = StoredValue::new(chrono::Utc::now());
     Effect::new(move |deja: Option<()>| {
         chemin.track();
@@ -85,6 +94,94 @@ pub fn fournir(connue: Signal<bool>, chemin: Memo<String>) -> Portail {
         }
     });
     p
+}
+
+/// Une alerte déclenchée en cours de journée doit apparaître sur un écran déjà ouvert : relu chaque minute, seulement si
+/// quelqu'un s'est servi de l'écran il y a peu. Un écran laissé seul ne tient donc pas la session ouverte ; il se relit au
+/// premier geste.
+fn veiller(p: Portail) {
+    Effect::new(move |deja: Option<()>| {
+        if deja.is_some() {
+            return;
+        }
+        let maintenant = || chrono::Utc::now().timestamp();
+        let geste_le = StoredValue::new(maintenant());
+        let lu_le = StoredValue::new(maintenant());
+        let relire = move || {
+            if p.session.with_untracked(Option::is_some) {
+                lu_le.set_value(maintenant());
+                p.rafraichir();
+            }
+        };
+        let geste = move || {
+            let t = maintenant();
+            geste_le.set_value(t);
+            if t - lu_le.get_value() >= 120 {
+                relire();
+            }
+        };
+        let ecoutes = [
+            window_event_listener(leptos::ev::pointerdown, move |_| geste()),
+            window_event_listener(leptos::ev::pointermove, move |_| geste()),
+        ];
+        let clavier = window_event_listener(leptos::ev::keydown, move |_| geste());
+        let minuteur = set_interval_with_handle(
+            move || {
+                let partage = p
+                    .session
+                    .with_untracked(|s| s.as_ref().is_some_and(|s| s.poste.is_some()));
+                if maintenant() - geste_le.get_value() < delai_veille(partage) {
+                    relire();
+                }
+            },
+            std::time::Duration::from_secs(60),
+        )
+        .ok();
+        on_cleanup(move || {
+            for e in ecoutes {
+                e.remove();
+            }
+            clavier.remove();
+            if let Some(h) = minuteur {
+                h.clear();
+            }
+        });
+    });
+}
+
+/// Secondes pendant lesquelles on relit encore après le dernier geste. Sur un poste partagé, une minute : la session doit
+/// s'éteindre au délai de l'établissement.
+fn delai_veille(poste_partage: bool) -> i64 {
+    if poste_partage {
+        61
+    } else {
+        600
+    }
+}
+
+/// Alerte en cours : la consigne en tête de chaque page. L'accueil la montre déjà en entier.
+#[component]
+pub fn BandeauAlerte(portail: Portail, #[prop(into)] chemin: Signal<String>) -> impl IntoView {
+    let consigne = Memo::new(move |_| {
+        portail.alerte().filter(|_| {
+            chemin.with(|c| c != crate::noyau::navigation::ACCUEIL)
+                || portail
+                    .session
+                    .with(|s| s.as_ref().is_some_and(|s| s.porte_fermee.is_some()))
+        })
+    });
+    move || {
+        consigne.get().map(|c| {
+            view! {
+                <div class="mes-regime">
+                    <Alerte niveau=Niveau::Erreur titre="Alerte en cours">
+                        <p>{c}</p>
+                        <p><a href=crate::noyau::navigation::ACCUEIL>"Ouvrir la page d'alerte"</a></p>
+                    </Alerte>
+                </div>
+            }
+        })
+    }
 }
 
 /// Poste partagé : sans geste pendant le délai fixé par l'établissement, la session se ferme.

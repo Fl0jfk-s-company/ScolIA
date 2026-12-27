@@ -324,6 +324,9 @@ fn reponse_limite(retry_after_secs: u64) -> Response {
 pub fn identifiant_limite(champ: &str, id: &str) -> String {
     if champ == "contact" {
         ent_db::droits_demandes::normaliser_contact(id)
+    } else if champ == "code" {
+        // Le code d'une lettre s'écrit avec ou sans tirets : un seul seau.
+        ent_types::activation_lettre::code_lettre_propre(id).unwrap_or_else(|| id.trim().to_uppercase())
     } else {
         id.to_string()
     }

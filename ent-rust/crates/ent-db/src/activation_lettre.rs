@@ -132,9 +132,10 @@ impl PgEnt {
              SELECT c.id, c.libelle, count(DISTINCT u.id) FILTER (WHERE x.public = 'eleves'),
                     count(DISTINCT u.id) FILTER (WHERE x.public = 'familles')
                FROM c JOIN x ON x.classe_id = c.id JOIN ent_user u ON u.id = x.compte_id JOIN ent_membership m ON m.user_id = u.id
-              WHERE {el} GROUP BY c.id, c.libelle ORDER BY c.libelle, c.id"
+              WHERE {el} AND ($2 OR m.role IN ('parent', 'eleve')) GROUP BY c.id, c.libelle ORDER BY c.libelle, c.id"
         ))
         .bind(etab)
+        .bind(Role::parse(role).is_some_and(|r| r.can_gerer_personnels()))
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
@@ -201,12 +202,13 @@ impl PgEnt {
                    FROM ({PAR_CLASSE}) x JOIN ({CLASSES}) c ON c.id = x.classe_id
                    JOIN ent_eleve e ON e.etablissement_id = $1 AND e.id = x.eleve_id
                    JOIN ent_user u ON u.id = x.compte_id JOIN ent_membership m ON m.user_id = u.id
-                  WHERE {el} AND x.classe_id = $2 AND x.public = $3 ORDER BY g, tri, u.id LIMIT $4"
+                  WHERE {el} AND x.classe_id = $2 AND x.public = $3 AND ($5 OR m.role IN ('parent', 'eleve')) ORDER BY g, tri, u.id LIMIT $4"
             ))
             .bind(etab)
             .bind(classe)
             .bind(&b.public)
             .bind(LETTRES_MAX)
+            .bind(gere_personnels)
             .fetch_all(&mut *tx)
             .await
         } else {
@@ -355,7 +357,8 @@ impl PgEnt {
         let verifiees: Vec<(String, String)> = sqlx::query_as(
             "SELECT DISTINCT ON (c.type) c.type, c.valeur FROM ent_personne p
                JOIN ent_personne_coordonnee c ON c.etablissement_id = p.etablissement_id AND c.personne_id = p.id
-              WHERE p.etablissement_id = $1 AND p.user_id = $2 AND c.au IS NULL AND c.verifiee_le IS NOT NULL AND c.type IN ('email', 'mobile')
+              WHERE p.etablissement_id = $1 AND p.user_id = $2 AND c.au IS NULL AND c.verifiee_le IS NOT NULL
+                AND c.verification_voie IN ('code_email', 'code_sms') AND c.type IN ('email', 'mobile')
               ORDER BY c.type, c.principal DESC, c.verifiee_le DESC",
         )
         .bind(etab)
@@ -380,12 +383,15 @@ impl PgEnt {
         .map_err(db)?;
         // L'envoi est compté avant de partir : une panne ne permet pas d'en demander sans fin.
         tx.commit().await.map_err(db)?;
-        let (parti, envoye_a) = if let Some(to) = mobile {
+        let mut parti = None;
+        if let Some(to) = mobile {
             let masque = masquer_telephone(&to);
             let body = format!("ScolIA : votre code d'activation est {code} (valable {CONFIRMATION_MINUTES} min). Ne le donnez à personne.");
             let r = self.sms().send(OutgoingSms { to, body }).await;
-            (matches!(r, Ok(ref r) if self.sms_envoi_reussi(r)), masque)
-        } else {
+            parti = matches!(r, Ok(ref r) if self.sms_envoi_reussi(r)).then_some(masque);
+        }
+        // Pas de mobile, ou SMS en panne : le même code part par courriel.
+        if parti.is_none() {
             let masque = masquer_email(&courriel);
             let r = self
                 .mailer()
@@ -400,12 +406,12 @@ Si ce n'est pas vous, prévenez l'établissement : quelqu'un a votre lettre.\n"
                     attachments: vec![],
                 })
                 .await;
-            (matches!(r, Ok(ref r) if self.envoi_reussi(r)), masque)
-        };
-        if !parti {
+            parti = matches!(r, Ok(ref r) if self.envoi_reussi(r)).then_some(masque);
+        }
+        let Some(envoye_a) = parti else {
             tracing::warn!("lettre d'activation : code de confirmation non envoyé");
             return Err(EntDbError::EnvoiImpossible);
-        }
+        };
         Ok(SuiteLettre { envoye_a: Some(envoye_a), jeton: None })
     }
 

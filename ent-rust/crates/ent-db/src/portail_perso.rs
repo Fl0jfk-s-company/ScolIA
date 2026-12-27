@@ -777,6 +777,14 @@ impl PgEnt {
         }))
     }
 
+    /// Sur un poste partagé, la session s'éteint côté serveur après le délai de l'établissement : fermer l'onglet ne la garde pas.
+    pub async fn portail_poste_borner(&self, session: Uuid, minutes: i16) -> Result<(), EntDbError> {
+        self.auth
+            .borner_inactivite(session, i32::from(minutes.max(1)) * 60)
+            .await?;
+        Ok(())
+    }
+
     // ── Plusieurs établissements (P9) ───────────────────────────────────────────────────────────────────────────────
 
     /// Établissements où la personne a un accès ouvert : le nom et l'adresse de connexion, rien d'autre (R-PO34).
@@ -1254,9 +1262,28 @@ impl PgEnt {
     ) -> Result<Audience, EntDbError> {
         self.exiger_action_etab(etab, acteur, role, Action::PortailModelesGerer)
             .await?;
-        let jours = jours.clamp(1, 365);
+        // Périodes fixes et longues : deux périodes voisines ne se soustraient pas pour isoler une journée.
+        let jours = match jours {
+            ..=7 => 7,
+            8..=30 => 30,
+            _ => 365,
+        };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let active = reglage_etab(&mut tx, etab).await?.mesure_active;
+        // Un profil de moins de cinq personnes désignerait quelqu'un : son activité n'entre dans aucun tableau.
+        let effectifs: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT role, count(*) FROM ent_membership WHERE etablissement_id = $1 AND etat = 'ouvert' GROUP BY 1",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut effectif_par_profil: std::collections::HashMap<&'static str, i64> = Default::default();
+        for (role, n) in &effectifs {
+            if let Ok(base) = base_de(role) {
+                *effectif_par_profil.entry(code_profil(profil_du_role(base))).or_default() += n;
+            }
+        }
         let l: Vec<(String, String, String, i64)> = sqlx::query_as(
             "SELECT profil_code, support, ecran_code, sum(nombre)::bigint FROM ent_portail_audience
               WHERE etablissement_id = $1 AND jour > $2 - $3::int GROUP BY 1, 2, 3",
@@ -1267,6 +1294,10 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let l: Vec<_> = l
+            .into_iter()
+            .filter(|x| effectif_par_profil.get(x.0.as_str()).copied().unwrap_or(0) >= AUDIENCE_SEUIL)
+            .collect();
         let par = |cle: &dyn Fn(&(String, String, String, i64)) -> String, max: usize| {
             let mut m: Vec<(String, i64)> = Vec::new();
             for x in &l {

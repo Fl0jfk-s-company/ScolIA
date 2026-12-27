@@ -44,7 +44,7 @@ async fn alerte_reelle_eleves_en_charge_et_pointage_d_un_geste() {
     let (d, p) = (&cast.direction, &cast.prof);
 
     let sans = ent
-        .portail_en_securite(etab, p.user_id, p.role.as_str(), &[], utc(jour, 8, 30))
+        .portail_en_securite(etab, p.user_id, p.role.as_str(), &[], &[], utc(jour, 8, 30))
         .await;
     assert!(sans.is_err(), "aucune alerte ouverte");
 
@@ -92,16 +92,16 @@ async fn alerte_reelle_eleves_en_charge_et_pointage_d_un_geste() {
     // Un élève d'une autre classe est refusé, rien n'est écrit ; sinon, un geste pointe toute la séance.
     let r = p.role.as_str();
     let ailleurs = ent
-        .portail_en_securite(etab, p.user_id, r, &[cast.eleve_tom_id], utc(jour, 8, 30))
+        .portail_en_securite(etab, p.user_id, r, &[cast.eleve_tom_id], &[], utc(jour, 8, 30))
         .await;
     assert!(est_forbidden(&ailleurs));
     let parent = &cast.parent_lea;
     assert!(est_forbidden(
-        &ent.portail_en_securite(etab, parent.user_id, parent.role.as_str(), &[], utc(jour, 8, 30))
+        &ent.portail_en_securite(etab, parent.user_id, parent.role.as_str(), &[], &[], utc(jour, 8, 30))
             .await
     ));
     let (surs, manquants) = ent
-        .portail_en_securite(etab, p.user_id, r, &[cast.eleve_lea_id], utc(jour, 8, 31))
+        .portail_en_securite(etab, p.user_id, r, &[cast.eleve_lea_id], &[], utc(jour, 8, 31))
         .await
         .unwrap();
     assert_eq!((surs as usize, manquants), (ids.len() - 1, 1));
@@ -110,7 +110,23 @@ async fn alerte_reelle_eleves_en_charge_et_pointage_d_un_geste() {
         let attendu = if x.eleve_id == Some(cast.eleve_lea_id) { "signalé manquant" } else { "en sécurité" };
         assert_eq!(x.presence, attendu, "{}", x.libelle);
     }
-    ent.lever_alerte_a(etab, d.user_id, d.role.as_str(), al.id, utc(jour, 9, 0))
+    // Un second geste ne fait pas disparaître l'élève cherchée ; après la sonnerie, le professeur garde sa classe ; il dit
+    // expressément qu'il l'a retrouvée.
+    let (_, manquants) = ent
+        .portail_en_securite(etab, p.user_id, r, &[], &[], utc(jour, 12, 30))
+        .await
+        .unwrap();
+    assert_eq!(manquants, 1, "toujours cherchée");
+    let (surs, manquants) = ent
+        .portail_en_securite(etab, p.user_id, r, &[], &[cast.eleve_lea_id], utc(jour, 12, 31))
+        .await
+        .unwrap();
+    assert_eq!((surs as usize, manquants), (ids.len(), 0));
+    // La consigne suit la personne sur tous les écrans ; la famille ne la voit pas ici (réglage ci-dessus).
+    let a_1230 = jour.and_hms_opt(12, 30, 0).unwrap();
+    assert!(ent.portail_alerte_consigne(etab, r, a_1230).await.unwrap().is_some());
+    assert!(ent.portail_alerte_consigne(etab, "parent", a_1230).await.unwrap().is_none());
+    ent.lever_alerte_a(etab, d.user_id, d.role.as_str(), al.id, utc(jour, 13, 0))
         .await
         .unwrap();
 }

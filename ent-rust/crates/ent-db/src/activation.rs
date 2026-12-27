@@ -87,6 +87,9 @@ impl PgEnt {
                FROM mes_relance r JOIN ent_user u ON u.id = r.compte_id
                JOIN ent_membership m ON m.user_id = u.id AND m.etablissement_id = $1
               WHERE r.etablissement_id = $1 AND r.resultat = 'echec' AND NOT {COMPTE_ACTIVE} AND m.role <> 'eleve'
+                AND NOT EXISTS (SELECT 1 FROM ent_personne pe JOIN ent_personne_reserve pr
+                                    ON pr.etablissement_id = pe.etablissement_id AND pr.personne_id = pe.id
+                                 WHERE pe.etablissement_id = $1 AND pe.user_id = u.id AND pr.ne_pas_solliciter)
               ORDER BY u.id, r.le DESC LIMIT 200"
         ))
         .bind(etab)

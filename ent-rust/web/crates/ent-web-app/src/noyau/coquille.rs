@@ -412,6 +412,7 @@ pub fn AppCoquille() -> impl IntoView {
                         <Palette entrees=palette_entrees moteur=moteur/>
                         <PanneauAssistant moteur=moteur/>
                         {move || (!en_enrolement.get()).then(|| view! {
+                            <portail::BandeauAlerte portail=portail chemin=courant/>
                             <BandeauEtatService portail=portail chemin=courant/>
                             <AideEcran chemin=courant/>
                         })}

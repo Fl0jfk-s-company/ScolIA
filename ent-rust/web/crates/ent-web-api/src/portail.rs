@@ -39,11 +39,15 @@ impl ApiClient {
     pub async fn portail_en_securite(
         &self,
         manquants: Vec<Uuid>,
+        retrouves: Vec<Uuid>,
     ) -> Result<EnSecuriteFait, ApiError> {
         self.appel(
             Methode::Post,
             "/portail/alerte/en-securite",
-            corps(&EnSecurite { manquants })?,
+            corps(&EnSecurite {
+                manquants,
+                retrouves,
+            })?,
         )
         .await
     }

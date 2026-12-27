@@ -15,7 +15,7 @@ use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use ent_auth::Role;
-use ent_types::portail::EleveEnCharge;
+use ent_types::portail::{EleveEnCharge, SIGNALE_MANQUANT};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -56,6 +56,8 @@ struct Ouverte {
     kind: String,
     exercice: bool,
     recente: bool,
+    /// Heure de Paris.
+    declenchee: NaiveDateTime,
 }
 
 async fn alerte_ouverte(
@@ -63,10 +65,11 @@ async fn alerte_ouverte(
     etab: Uuid,
     maintenant: NaiveDateTime,
 ) -> Result<Option<Ouverte>, EntDbError> {
-    let l: Option<(Uuid, String, bool, bool)> = sqlx::query_as(
+    let l: Option<(Uuid, String, bool, bool, NaiveDateTime)> = sqlx::query_as(
         "SELECT id, kind, exercice,
                 declenchee_le AT TIME ZONE 'Europe/Paris' <= $2 + interval '10 minutes'
-                AND declenchee_le AT TIME ZONE 'Europe/Paris' > $2 - make_interval(hours => $3)
+                AND declenchee_le AT TIME ZONE 'Europe/Paris' > $2 - make_interval(hours => $3),
+                declenchee_le AT TIME ZONE 'Europe/Paris'
            FROM ent_accueil_alerte WHERE etablissement_id = $1 AND levee_le IS NULL",
     )
     .bind(etab)
@@ -75,11 +78,12 @@ async fn alerte_ouverte(
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(l.map(|(id, kind, exercice, recente)| Ouverte {
+    Ok(l.map(|(id, kind, exercice, recente, declenchee)| Ouverte {
         id,
         kind,
         exercice,
         recente,
+        declenchee,
     }))
 }
 
@@ -127,7 +131,7 @@ async fn eleves_des_seances(
             libelle: format!("{} {prenom}", nom.to_uppercase()),
             presence: match (pointage.as_deref(), etat.as_deref()) {
                 (Some("en_securite"), _) => "en sécurité",
-                (Some("manquant"), _) => "signalé manquant",
+                (Some("manquant"), _) => SIGNALE_MANQUANT,
                 (_, Some("absent")) => "absent à l'appel",
                 (_, Some("present" | "retard")) => "présent à l'appel",
                 _ => "appel non fait",
@@ -170,12 +174,12 @@ impl PortAlerte for AlerteSocle14<'_> {
                 return Ok(vec![]);
             };
             drop(tx);
-            let seances = self
+            let (seances, jour) = self
                 .ent
-                .mes_seances_en_cours(etab, acteur, self.role, self.maintenant)
+                .mes_seances_alerte(etab, acteur, self.role, a.declenchee, self.maintenant)
                 .await?;
             let mut tx = TenantTx::begin(self.ent.pool(), etab).await.map_err(db)?;
-            eleves_des_seances(&mut tx, etab, &seances, self.maintenant.date(), a.id).await
+            eleves_des_seances(&mut tx, etab, &seances, jour, a.id).await
         })
     }
 }
@@ -204,41 +208,117 @@ impl PgEnt {
         Ok(v)
     }
 
+    /// Élèves dont le professeur répond pendant une alerte : ceux qu'il avait au déclenchement, même après la sonnerie ; à défaut
+    /// (alerte pendant une récréation), ceux de sa séance en cours.
+    async fn mes_seances_alerte(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        declenchee: NaiveDateTime,
+        maintenant: NaiveDateTime,
+    ) -> Result<(Vec<Seance>, NaiveDate), EntDbError> {
+        let v = self
+            .mes_seances_en_cours(etab, acteur, role, declenchee)
+            .await?;
+        if !v.is_empty() {
+            return Ok((v, declenchee.date()));
+        }
+        let v = self
+            .mes_seances_en_cours(etab, acteur, role, maintenant)
+            .await?;
+        Ok((v, maintenant.date()))
+    }
+
+    /// Consigne à montrer sur tous les écrans pendant une alerte, selon la personne. Un exercice n'est jamais montré aux familles.
+    pub async fn portail_alerte_consigne(
+        &self,
+        etab: Uuid,
+        role: &str,
+        maintenant: NaiveDateTime,
+    ) -> Result<Option<String>, EntDbError> {
+        let port = AlerteSocle14 {
+            ent: self,
+            role,
+            maintenant,
+        };
+        let Some(a) = port.alerte_en_cours(etab).await?.filter(|a| !a.oubliee) else {
+            return Ok(None);
+        };
+        Ok(match Role::parse(role) {
+            Some(r) if r.is_staff() => Some(a.consigne),
+            _ if !a.pour_familles => None,
+            Some(Role::Eleve) => Some(CONSIGNE_ELEVE.into()),
+            _ => Some(CONSIGNE_FAMILLE.into()),
+        })
+    }
+
     /// « Je suis en sécurité avec mes élèves » (POR-227) : pointe d'un coup les élèves de sa séance en cours, sauf ceux
-    /// déclarés manquants. Aucun droit d'alerte nécessaire : la personne ne peut pointer que **ses** élèves du moment.
+    /// déclarés manquants. Un élève déjà signalé manquant, par qui que ce soit, le reste tant que la personne ne dit pas
+    /// expressément qu'elle l'a retrouvé (`retrouves`). Aucun droit d'alerte nécessaire : la personne ne peut pointer que **ses** élèves du moment.
     pub async fn portail_en_securite(
         &self,
         etab: Uuid,
         acteur: Uuid,
         role: &str,
         manquants: &[Uuid],
+        retrouves: &[Uuid],
         maintenant: DateTime<Utc>,
     ) -> Result<(i64, i64), EntDbError> {
         if !Role::parse(role).is_some_and(Role::is_staff) {
             return Err(EntDbError::Forbidden);
         }
         let local = heure_paris(maintenant);
-        let seances = self
-            .mes_seances_en_cours(etab, acteur, role, local)
-            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let Some(a) = alerte_ouverte(&mut tx, etab, local).await? else {
             return Err(conflit("aucune alerte ouverte"));
         };
-        let miens: Vec<Uuid> = eleves_des_seances(&mut tx, etab, &seances, local.date(), a.id)
+        drop(tx);
+        let (seances, jour) = self
+            .mes_seances_alerte(etab, acteur, role, a.declenchee, local)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Relue sous verrou : ni levée entre-temps, ni deux pointages mêlés.
+        let ouverte: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM ent_accueil_alerte WHERE etablissement_id = $1 AND id = $2 AND levee_le IS NULL FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(a.id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        if ouverte.is_none() {
+            return Err(conflit("aucune alerte ouverte"));
+        }
+        let eleves: Vec<EleveEnCharge> = eleves_des_seances(&mut tx, etab, &seances, jour, a.id)
             .await?
             .into_iter()
+            .filter(|e| e.eleve_id.is_some())
+            .collect();
+        let deja: Vec<Uuid> = eleves
+            .iter()
+            .filter(|e| e.est_manquant())
             .filter_map(|e| e.eleve_id)
             .collect();
+        let miens: Vec<Uuid> = eleves.iter().filter_map(|e| e.eleve_id).collect();
         if miens.is_empty() {
             return Err(conflit("vous n'avez pas d'élèves en charge en ce moment"));
         }
-        if manquants.iter().any(|m| !miens.contains(m)) {
+        if manquants
+            .iter()
+            .chain(retrouves)
+            .any(|m| !miens.contains(m))
+        {
             return Err(EntDbError::Forbidden);
         }
         let (mut surs, mut absents) = (0, 0);
         for e in &miens {
-            let manquant = manquants.contains(e);
+            let manquant =
+                manquants.contains(e) || (deja.contains(e) && !retrouves.contains(e));
+            if manquant && deja.contains(e) {
+                absents += 1;
+                continue;
+            }
             sqlx::query(
                 "INSERT INTO ent_accueil_alerte_pointage (id, etablissement_id, alerte_id, eleve_id, statut, par, a) \
                  VALUES ($1,$2,$3,$4,$5,$6,$7)",

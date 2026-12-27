@@ -112,6 +112,20 @@ async fn session_portail(
             .map_err(map_db)?,
         None => None,
     };
+    if let Some(p) = &poste {
+        s.ent
+            .portail_poste_borner(se.session_id, p.inactivite_minutes)
+            .await
+            .map_err(map_db)?;
+    }
+    let alerte = s
+        .ent
+        .portail_alerte_consigne(se.etablissement_id, &se.role, PgEnt::maintenant_local())
+        .await
+        .unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "alerte en cours non lue");
+            None
+        });
     let mesure = s
         .ent
         .portail_mesure_permise(se.etablissement_id, se.user_id)
@@ -139,6 +153,7 @@ async fn session_portail(
         modules,
         porte_fermee,
         service,
+        alerte,
     }))
 }
 
@@ -162,6 +177,7 @@ async fn en_securite(
             se.user_id,
             &se.role,
             &b.manquants,
+            &b.retrouves,
             chrono::Utc::now(),
         )
         .await

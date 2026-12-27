@@ -257,7 +257,25 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        Ok(l.into_iter()
+        tx.commit().await.map_err(db)?;
+        // Un élève que la personne ne peut pas voir reste compté, sans nom ni valeur.
+        let mut caches = std::collections::HashSet::new();
+        for e in l.iter().filter_map(|x| x.2).collect::<std::collections::HashSet<_>>() {
+            match self.exiger_eleve_visible(etab, acteur, role, e).await {
+                Ok(()) => {}
+                Err(EntDbError::Domain(_) | EntDbError::Forbidden) => {
+                    caches.insert(e);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        let l = l.into_iter().map(|mut x| {
+            if x.2.is_some_and(|e| caches.contains(&e)) {
+                (x.1, x.2, x.4, x.5, x.8) = ("Élève protégé".into(), None, None, None, None);
+            }
+            x
+        });
+        Ok(l
             .map(|(id, sujet, eleve_id, indicateur, valeur_scolia, valeur_officiel, nature, etat, explication)| EcartVue {
                 id,
                 sujet,
@@ -345,10 +363,15 @@ impl PgEnt {
         &self,
         etab: Uuid,
         acteur: Uuid,
+        role: &str,
         cours: Uuid,
         periode: Uuid,
         officiel: &[LigneOfficielle],
     ) -> Result<MesNotesComparees, EntDbError> {
+        // Casquette de parent : les droits du professeur ne suivent pas.
+        if !ent_auth::Role::parse(role).is_some_and(|r| r.is_staff()) {
+            return Err(EntDbError::Forbidden);
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Jour de référence : aujourd'hui pendant la période, sinon son dernier (ou premier) jour.
         let jour: Option<NaiveDate> = sqlx::query_scalar(
