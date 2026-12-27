@@ -22,7 +22,6 @@ use ent_db::espaces::{
 use ent_db::{FilCommentaires, NouveauCommentaire, NouveauSignalement, ReglageModeration, ResultatRecherche, Signalement};
 use ent_db::{FichePortfolio, Portfolio, TableauEspaces};
 use ent_db::{EleveCasier, EnvoiCasier, ModeConversion, NouvelleRemise, ReglageBureautique, RemiseRecue, ResultatConversion};
-use ent_db::cahier::ParentPiece;
 use ent_db::Acteur;
 use ent_db::espaces_cours::{CibleAncree, ModeRepartition, NouveauGroupe, LigneHistoriqueMembre, MembreEffectifVue, VisibiliteArrivant};
 use serde::Deserialize;
@@ -711,8 +710,7 @@ async fn casier_eleves(State(s): State<AppState>, se: EntSession, Path(id): Path
     s.ent.casier_eleves(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(Json).map_err(map_db)
 }
 
-/// ET8 : joindre un document d'un espace au cahier de textes (`travail`, `seance`), à sa remise (`remise`, l'élève) ou à un
-/// message (`message`). La pièce est une copie figée ; les droits du module qui reçoit s'appliquent aussi.
+/// ET8 : joindre un document d'un espace à sa remise (`remise`, l'élève) ou à un message (`message`). La pièce est une copie figée ; les droits du module qui reçoit s'appliquent aussi.
 #[derive(Deserialize)]
 struct JoindreElement {
     vers: String,
@@ -723,8 +721,6 @@ async fn joindre_element(State(s): State<AppState>, se: EntSession, Path(id): Pa
     let a = Acteur { etablissement_id: se.etablissement_id, user_id: se.user_id, role: &se.role };
     let maintenant = Utc::now();
     let r = match j.vers.as_str() {
-        "travail" => s.ent.espaces_joindre_au_cahier(&a, id, ParentPiece::Travail(j.cible_id), maintenant).await.map(|_| ()),
-        "seance" => s.ent.espaces_joindre_au_cahier(&a, id, ParentPiece::Seance(j.cible_id), maintenant).await.map(|_| ()),
         "remise" => s.ent.espaces_joindre_a_la_remise(&a, id, j.cible_id, maintenant).await.map(|_| ()),
         "message" => s.ent.espaces_joindre_au_message(se.etablissement_id, se.user_id, &se.role, id, j.cible_id, maintenant).await.map(|_| ()),
         _ => return Err((StatusCode::BAD_REQUEST, "Destination inconnue.".into())),
