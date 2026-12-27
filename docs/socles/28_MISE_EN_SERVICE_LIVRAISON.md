@@ -35,6 +35,12 @@ Fin de contrat : une porte ne se rouvre plus.
 
 Écarts du double fonctionnement : deux ans. Demandes de support, accords et urgences : trois ans après la clôture. Tâche quotidienne `support.nettoyage`.
 
+## Essayé au navigateur (27 décembre 2026)
+
+Établissement de démonstration, profils direction, professeur, parent et élève, écran d'ordinateur et de téléphone : tous les écrans des socles 28 et 29 s'ouvrent sans erreur, sans défaut relevé par l'outil d'accessibilité axe, sans débordement après correction. Gestes joués en vrai : alerte lancée (bandeau vu par un professeur sans recharger, en moins d'une minute, consigne adaptée côté famille) puis levée ; demande au support ; lettre d'activation imprimée ; comparaison d'un tableau d'effectifs ; session d'un poste partagé fermée avec le navigateur.
+
+Les demandes et messages qu'une personne a écrits au support figurent dans l'extrait de ses données (droit d'accès).
+
 ## Laissé de côté, volontairement
 
 - **Écriture par le support** (MSE-255, MSE-261) : le support lit, il ne modifie rien.
