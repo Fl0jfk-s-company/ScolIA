@@ -13,7 +13,7 @@ public struct ResultatEspace: Decodable, Identifiable, Sendable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case id, dossier, nom
-        case espaceId = "espace_id", espaceLibelle = "espace_libelle", dossierParentId = "dossier_parent_id"
+        case espaceId, espaceLibelle, dossierParentId
     }
 }
 
@@ -26,7 +26,7 @@ public struct CommentaireEspace: Decodable, Identifiable, Sendable, Equatable {
     public let etat: String
     public let aMoi: Bool
 
-    enum CodingKeys: String, CodingKey { case id, texte, etat; case parentId = "parent_id", auteurNom = "auteur_nom", aMoi = "a_moi" }
+    enum CodingKeys: String, CodingKey { case id, texte, etat; case parentId, auteurNom, aMoi }
 }
 
 public struct FilCommentaires: Decodable, Sendable, Equatable {
@@ -34,7 +34,7 @@ public struct FilCommentaires: Decodable, Sendable, Equatable {
     public let peutCommenter: Bool
     public let commentaires: [CommentaireEspace]
 
-    enum CodingKeys: String, CodingKey { case ouverts, commentaires; case peutCommenter = "peut_commenter" }
+    enum CodingKeys: String, CodingKey { case ouverts, commentaires; case peutCommenter }
 }
 
 public struct RemiseRecue: Decodable, Identifiable, Sendable, Equatable {
@@ -46,7 +46,7 @@ public struct RemiseRecue: Decodable, Identifiable, Sendable, Equatable {
     public let retire: Bool
     public var id: String { remiseId }
 
-    enum CodingKeys: String, CodingKey { case nom, consigne, ouvert, retire; case remiseId = "remise_id", deNom = "de_nom" }
+    enum CodingKeys: String, CodingKey { case nom, consigne, ouvert, retire; case remiseId, deNom }
 }
 
 public struct TravailPortfolio: Decodable, Identifiable, Sendable, Equatable {
@@ -63,7 +63,7 @@ public struct PropositionPortfolio: Decodable, Identifiable, Sendable, Equatable
     public let deNom: String
     public let message: String?
 
-    enum CodingKeys: String, CodingKey { case id, nom, message; case deNom = "de_nom" }
+    enum CodingKeys: String, CodingKey { case id, nom, message; case deNom }
 }
 
 public struct Portfolio: Decodable, Sendable, Equatable {

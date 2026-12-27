@@ -709,7 +709,7 @@ mod tests_messagerie_m6;
 mod tests_messagerie_m7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m8;
-#[cfg(test)]
+#[cfg(all(test, feature = "labo"))]
 mod tests_msg_cartes;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m10;

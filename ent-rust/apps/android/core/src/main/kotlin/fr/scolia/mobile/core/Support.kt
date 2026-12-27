@@ -87,7 +87,7 @@ data class PreuveConfirmation(val preuve: String) {
 }
 
 object Support {
-    val MODULE = Module("SUPPORT", "Support ScolIA", 139, "personne")
+    val MODULE = Module("SUPPORT", "Support ScolIA", 217, "personne")
 
     val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.PERSONNEL && c.a("support.demander") }
 

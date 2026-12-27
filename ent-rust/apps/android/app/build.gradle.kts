@@ -85,6 +85,7 @@ android {
         unitTests.all { t ->
             t.dependsOn(preparerImageRobolectric)
             val dossier = dossierImageRobolectric.get().asFile
+            t.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
             t.systemProperty("robolectric.offline", "true")
             t.systemProperty("robolectric.dependency.dir", dossier.absolutePath)
             if (capturesActives) {

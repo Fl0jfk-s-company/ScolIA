@@ -42,7 +42,7 @@ object NoteService {
     const val CHEMIN = "/publications"
     const val TOUS = "etablissement"
 
-    val MODULE = Module("NOTE_SERVICE", "Note de service", 145, "message")
+    val MODULE = Module("NOTE_SERVICE", "Note de service", 113, "message")
 
     /** Viser des personnels demande le droit à la portée de l'établissement. */
     val DECLARATION: DeclarationModule = declarer(MODULE) { c ->

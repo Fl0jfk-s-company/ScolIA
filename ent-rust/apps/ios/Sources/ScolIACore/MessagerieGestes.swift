@@ -6,7 +6,7 @@ import Foundation
 public struct CarteAction: Codable, Sendable {
     public let messageId: String
     public let nature: String
-    enum CodingKeys: String, CodingKey { case messageId = "message_id", nature }
+    enum CodingKeys: String, CodingKey { case messageId, nature }
 
     /// Libellé d'un raccourci joint à un message (`nil` si le code est inconnu de cette version).
     public var libelle: String? {
@@ -24,7 +24,7 @@ public struct CarteAction: Codable, Sendable {
 public struct AbsentDuFil: Codable, Sendable {
     public let nom: String
     public let jusquAu: String
-    enum CodingKeys: String, CodingKey { case nom, jusquAu = "jusqu_au" }
+    enum CodingKeys: String, CodingKey { case nom, jusquAu }
 
     /// Réponse d'absence d'un personnel : jamais le motif.
     public var phrase: String {

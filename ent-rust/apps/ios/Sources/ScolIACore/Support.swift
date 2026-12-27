@@ -89,7 +89,7 @@ struct PreuveConfirmation: Decodable, Sendable {
 }
 
 public extension Module {
-    static let support = Module(id: "support", titre: "Support ScolIA", ordre: 139, symbole: "person.badge.key")
+    static let support = Module(id: "support", titre: "Support ScolIA", ordre: 217, symbole: "person.badge.key")
 }
 
 public enum Support {

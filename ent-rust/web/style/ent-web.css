@@ -877,7 +877,6 @@
 .classe-section .ui-liste__element > details[open] { flex: 1 1 100%; }
 @media (max-width: 899px) {
   .classe-section .ui-liste__element > .ui-liste__principal { flex: 1 1 100%; }
-  }
 }
 
 /* Cartes du self (socle 40) */

@@ -98,7 +98,7 @@ public struct MaSeanceMobile: Decodable, Equatable, Identifiable, Sendable {
 }
 
 public extension Module {
-    static let mesInstances = Module(id: "mesInstances", titre: "Mes instances", ordre: 154, symbole: "person.3")
+    static let mesInstances = Module(id: "mesInstances", titre: "Mes instances", ordre: 219, symbole: "person.3")
     static let instances = Module(id: "instances", titre: "Instances", ordre: 147, symbole: "list.bullet")
 }
 
@@ -236,14 +236,12 @@ public struct DestinationRepMobile: Decodable, Equatable, Sendable {
     public let classeId: String?
     public let libelle: String
     public let representants: [String]
-    enum CodingKeys: String, CodingKey { case classeId = "classe_id", libelle, representants }
 }
 
 public struct MessageRepMobile: Decodable, Equatable, Sendable {
     public let auteur: String
     public let deMoi: Bool
     public let texte: String
-    enum CodingKeys: String, CodingKey { case auteur, deMoi = "de_moi", texte }
 }
 
 public struct FilRepMobile: Decodable, Equatable, Identifiable, Sendable {
@@ -281,7 +279,6 @@ public struct ScrutinSeanceMobile: Decodable, Equatable, Identifiable, Sendable 
     public let votants: Int
     public let attendus: Int
     public let mesVoix: Int
-    enum CodingKeys: String, CodingKey { case id, intitule, instanceLibelle = "instance_libelle", secret, votants, attendus, mesVoix = "mes_voix" }
 }
 
 public struct VoteSeanceMobile: Decodable, Equatable, Sendable {

@@ -10,7 +10,7 @@ public struct EspaceTravail: Decodable, Identifiable, Sendable, Equatable {
     public let libelle: String
     public let nbMembres: Int
 
-    enum CodingKeys: String, CodingKey { case id, libelle; case typeEspace = "type_espace"; case nbMembres = "nb_membres" }
+    enum CodingKeys: String, CodingKey { case id, libelle; case typeEspace; case nbMembres }
 
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -26,7 +26,7 @@ public struct DossierEspace: Decodable, Identifiable, Sendable, Equatable {
     public let nom: String
     public let nbElements: Int
 
-    enum CodingKeys: String, CodingKey { case id, nom; case nbElements = "nb_elements" }
+    enum CodingKeys: String, CodingKey { case id, nom; case nbElements }
 
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -44,7 +44,7 @@ public struct FichierEspace: Decodable, Identifiable, Sendable, Equatable {
     public let auteurNom: String
     public let taille: Int?
 
-    enum CodingKeys: String, CodingKey { case id, nom, etat, taille; case auteurNom = "auteur_nom" }
+    enum CodingKeys: String, CodingKey { case id, nom, etat, taille; case auteurNom }
 
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -62,7 +62,7 @@ public struct ContenuEspace: Decodable, Sendable {
     public let peutEcrire: Bool
     public let role: String?
 
-    enum CodingKeys: String, CodingKey { case dossiers, elements, role; case peutEcrire = "peut_ecrire" }
+    enum CodingKeys: String, CodingKey { case dossiers, elements, role; case peutEcrire }
 }
 
 public struct CollegueEspace: Decodable, Identifiable, Sendable, Equatable {
@@ -71,7 +71,7 @@ public struct CollegueEspace: Decodable, Identifiable, Sendable, Equatable {
     public let fonction: String?
     public var id: String { personneId }
 
-    enum CodingKeys: String, CodingKey { case fonction; case personneId = "personne_id"; case nomAffiche = "nom_affiche" }
+    enum CodingKeys: String, CodingKey { case fonction; case personneId; case nomAffiche }
 }
 
 public struct VersionFichier: Decodable, Identifiable, Sendable, Equatable {
@@ -82,7 +82,7 @@ public struct VersionFichier: Decodable, Identifiable, Sendable, Equatable {
     public let courante: Bool
     public var id: Int { numero }
 
-    enum CodingKeys: String, CodingKey { case numero, taille, etat, courante; case auteurNom = "auteur_nom" }
+    enum CodingKeys: String, CodingKey { case numero, taille, etat, courante; case auteurNom }
 }
 
 public struct LigneCorbeille: Decodable, Identifiable, Sendable, Equatable {
@@ -92,7 +92,7 @@ public struct LigneCorbeille: Decodable, Identifiable, Sendable, Equatable {
     public let nom: String
     public let purgeLe: String
 
-    enum CodingKeys: String, CodingKey { case genre, id, nom; case purgeLe = "purge_le" }
+    enum CodingKeys: String, CodingKey { case genre, id, nom; case purgeLe }
 }
 
 public struct MembreEspace: Decodable, Identifiable, Sendable, Equatable {
@@ -101,7 +101,7 @@ public struct MembreEspace: Decodable, Identifiable, Sendable, Equatable {
     public let role: String
     public var id: String { personneId }
 
-    enum CodingKeys: String, CodingKey { case role; case personneId = "personne_id"; case nomAffiche = "nom_affiche" }
+    enum CodingKeys: String, CodingKey { case role; case personneId; case nomAffiche }
 }
 
 public struct DetailEspace: Decodable, Sendable {
