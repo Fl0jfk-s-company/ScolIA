@@ -51,7 +51,7 @@ pub fn PageVisio() -> impl IntoView {
         <SallesDuJour/>
         {move || famille.get().then(|| view! { <RendezVousFamille/> })}
         {move || personnel.get().then(|| view! {
-            <p><a href="/web/messages">"Appeler des collègues : ouvrez une conversation"</a></p>
+            <p><a href="/web/collegues">"Appeler des collègues : ouvrez une conversation entre collègues"</a></p>
         })}
         <section class="ra-section" aria-labelledby="visio-manque">
             <h2 id="visio-manque" class="vs-section-titre">"Pas encore disponible"</h2>

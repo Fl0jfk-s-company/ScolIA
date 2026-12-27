@@ -221,3 +221,5 @@ Dans chaque module métier :
 - Le conteneur `#visio-scene` est rempli par l'îlot : Leptos ne le reconstruit pas pendant la liaison (la phase de la page passe par un `Memo`).
 - Le jeton va de la réponse HTTP à l'îlot sans signal ni stockage. Toute sortie de page coupe micro, caméra et liaison (`media::quitter`), et une réponse tardive est ignorée.
 - CSP : `connect-src` reçoit le seul serveur de `ENT_LIVEKIT_URL`. Changer de version du paquet : voir `static/vendor/README.txt` (empreinte testée).
+- L'adresse d'un serveur média en `.invalid` (service simulé) n'est jamais jointe : la salle dit que l'image et le son attendent le serveur, sans charger le client LiveKit.
+- **Compiler le WebAssembly avec peu de mémoire** (environ 14 Go) : `cargo leptos build` peut être tué. Compiler le seul `cdylib` avec `--config 'profile.dev.package.ent-web-app.codegen-units=256'` et `RUSTFLAGS="--cfg erase_components"` dans `target/front`, retirer la section `name` du `.wasm` avant `wasm-bindgen`, et nommer le résultat `pkg/ent-web.wasm`.
