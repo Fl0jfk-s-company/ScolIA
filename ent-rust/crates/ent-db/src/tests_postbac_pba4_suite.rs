@@ -67,7 +67,7 @@ async fn attestation_concours_et_droits() {
                 nature: "cpge".into(),
                 code: format!(
                     "SU{}",
-                    &Uuid::new_v4().simple().to_string()[..8].to_uppercase()
+                    Uuid::new_v4().simple().to_string()[..8].to_uppercase()
                 ),
                 libelle: "MPSI".into(),
                 formation_code: None,
