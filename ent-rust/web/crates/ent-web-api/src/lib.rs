@@ -543,7 +543,7 @@ pub use roles::{
 pub use sante_acces::{AccesMajeur, AccesSante, CompteLie};
 pub use sante_accidents::{AccidentEleve, SaisieAccidentEleve};
 pub use sante_conservation::{
-    AccordsLiaison, DemandeLiaison, Destruction, DonneesEchues, DossierLiaison, DureeConservation,
+    AccordsLiaison, DemandeLiaison, Destruction, DonneesEchues, DossierLiaison, DureeConservation as DureeConservationSante,
     GelDossier, LiaisonConsigne, LiaisonFaite, LiaisonInaptitude, LiaisonPai, LiaisonVaccination,
     LigneADetruire, LigneEchue, ResultatDestruction, TitulaireAccord,
 };

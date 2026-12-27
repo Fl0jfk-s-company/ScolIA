@@ -2620,8 +2620,8 @@ mod tests {
                 EXAMENS_MES_SURVEILLANCES,
                 RENDEZ_VOUS,
                 MES_RENDEZ_VOUS,
-                FICHES_DIALOGUE,
                 INFORMATIONS,
+                FICHES_DIALOGUE,
                 MESSAGES_COLLEGUES,
                 MESSAGES
             ]
@@ -3924,7 +3924,7 @@ mod tests {
             liens[1].href, NOTIFICATIONS,
             "préférences de notification pour tous"
         );
-        assert_eq!(avec_espaces(liens_compte(), false).len(), 2);
+        assert_eq!(avec_espaces(liens_compte(), false).len(), 3);
         assert_eq!(avec_espaces(liens_compte(), true)[0].href, ESPACES);
         // Le lien « Compte » est actif sur ses sous-pages, pas sur la politique de l'établissement.
         assert!(ent_web_ui::lien_actif(SECURITE, "/web/securite"));
