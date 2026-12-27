@@ -25,7 +25,8 @@
         "nb_accuses": 1,
         "pieces": []
       }
-    ]
+    ],
+    "peut_repondre": true
   },
   "route": "GET /messages/fils/{id}",
   "statut": 200

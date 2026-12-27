@@ -158,6 +158,7 @@ pub fn PageDeclarerIncident() -> impl IntoView {
             titre="Déclarer un incident".to_string()
             sous_titre="Décrivez ce que vous avez vu ou entendu, sans interprétation. La vie scolaire prend le relais : vous serez informé de l'avancement, en un mot.".to_string()
         />
+        <conseil_suites::MesSeancesConseil/>
         {move || recu.get().map(|d| view! { <AccuseDeclaration d=d/> })}
         <FormulaireDeclaration version=version recu=recu/>
         <section class="classe-section" aria-labelledby="dis-rapports">

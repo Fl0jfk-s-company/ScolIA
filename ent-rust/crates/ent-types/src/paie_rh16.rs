@@ -101,6 +101,29 @@ pub struct ValidationCalculDto {
     pub depot_erreur: Option<String>,
 }
 
+/// Mon choix sur le bulletin électronique (L3243-2 : remis sous forme électronique sauf opposition).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OppositionBulletinDto {
+    pub opposition: bool,
+    pub depuis: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+/// Corps de `PUT /rh/moi/bulletins/opposition`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct DefinirOppositionBody {
+    pub opposition: bool,
+}
+
+/// Corps de `PUT /paie/employeurs/{id}/mentions` : ce que le bulletin doit porter sur l'employeur (R3243-1).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct MentionsEmployeurBody {
+    pub adresse: String,
+    /// `85.31Z`.
+    pub code_ape: String,
+}
+
 /// Un employeur de paie proposé pour lancer un calcul.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct EmployeurPaieDto {

@@ -56,6 +56,8 @@ pub const DIALOGUE_SOCIAL: &str = "contribution_dialogue_social";
 pub const CPF_CDD: &str = "cpf_cdd";
 pub const REDUCTION_HS_SAL: &str = "reduction_cotisations_hs";
 pub const RGDU: &str = "reduction_generale";
+/// Part de la réduction générale imputée sur la retraite complémentaire (organisme Agirc-Arrco).
+pub const RGDU_RETRAITE: &str = "reduction_generale_retraite";
 pub const CSG_DEDUCTIBLE: &str = "csg_deductible";
 pub const CSG_NON_DEDUCTIBLE: &str = "csg_non_deductible";
 pub const CRDS: &str = "crds";
@@ -160,6 +162,12 @@ pub const CATALOGUE: &[Rubrique] = &[
         300
     ),
     rub!(RGDU, "Réduction générale dégressive unique", Reduction, 310),
+    rub!(
+        RGDU_RETRAITE,
+        "Réduction générale, part retraite complémentaire",
+        Reduction,
+        311
+    ),
     rub!(CSG_DEDUCTIBLE, "CSG déductible", Cotisation, 400),
     rub!(CSG_NON_DEDUCTIBLE, "CSG non déductible", Cotisation, 401),
     rub!(CRDS, "CRDS", Cotisation, 402),
@@ -191,6 +199,35 @@ pub fn ordre(code: &str) -> Option<u32> {
         .map(|r| r.ordre)
 }
 
+/// Les lignes du solde de tout compte passent par les primes : elles gardent leur vrai nom sur le bulletin et le reçu.
+const LIBELLES_SORTIE: &[(&str, &str)] = &[
+    ("indemnite_precarite", "Indemnité de fin de contrat (CDD)"),
+    (
+        "indemnite_conges_payes",
+        "Indemnité compensatrice de congés payés",
+    ),
+    ("indemnite_rupture", "Indemnité de rupture du contrat"),
+    ("indemnite_preavis", "Indemnité compensatrice de préavis"),
+];
+
 pub fn libelle(code: &str) -> Option<&'static str> {
+    if let Some(reste) = code.strip_prefix(PRIME_PREFIXE) {
+        if let Some((_, l)) = LIBELLES_SORTIE.iter().find(|(c, _)| *c == reste) {
+            return Some(l);
+        }
+    }
     CATALOGUE.iter().find(|r| r.code == code).map(|r| r.libelle)
+}
+
+#[cfg(test)]
+mod essais_libelles_de_sortie {
+    use super::*;
+
+    #[test]
+    fn les_lignes_du_solde_ne_sont_pas_des_primes_anonymes() {
+        for (code, attendu) in LIBELLES_SORTIE {
+            assert_eq!(libelle(&format!("{PRIME_PREFIXE}{code}")), Some(*attendu));
+        }
+        assert_eq!(libelle(&format!("{PRIME_PREFIXE}assiduite")), None);
+    }
 }

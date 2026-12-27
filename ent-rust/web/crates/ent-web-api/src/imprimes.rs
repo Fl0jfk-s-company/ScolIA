@@ -55,3 +55,29 @@ impl ApiClient {
         self.appel(Methode::Get, &chemin, None).await
     }
 }
+
+impl ApiClient {
+    /// `GET /courriers/imprimes/masques/apercu` : `classes` vide = toutes ; rien n'est imprimé ni tracé.
+    pub async fn masques_apercu(
+        &self,
+        classes: &[String],
+    ) -> Result<ent_types::masques::MasqueApercuDto, ApiError> {
+        let chemin = format!(
+            "/courriers/imprimes/masques/apercu?classes={}",
+            segment(&classes.join(","))
+        );
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    pub async fn masques_pdf(
+        &self,
+        classes: &[String],
+        second_bac: bool,
+    ) -> Result<Imprime, ApiError> {
+        let chemin = format!(
+            "/courriers/imprimes/masques?classes={}&second_bac={second_bac}",
+            segment(&classes.join(","))
+        );
+        self.appel(Methode::Get, &chemin, None).await
+    }
+}

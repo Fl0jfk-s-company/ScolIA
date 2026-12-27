@@ -44,6 +44,7 @@ fn d(cle: &str, valeur: impl ToString) -> DonneeRendu {
 
 /// Les données du bulletin, telles que le moteur de rendu les relit (`ligne.NNN` = rubrique, nature, base, taux, montant,
 /// séparés par une tabulation ; une rubrique qui en porte une est refusée en amont).
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn donnees_bulletin(b: &MonBulletinDto) -> Vec<DonneeRendu> {
     let r = &b.resume;
     let mut v = vec![
@@ -217,6 +218,17 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             let b = lire_bulletin(&mut tx, a.etablissement_id, None, bulletin_id).await?;
+            let (_, donnees) = crate::paie_bulletin_fige::figer(&mut tx, a.etablissement_id, bulletin_id, chrono::Utc::now()).await?;
+            let opposition: bool = sqlx::query_scalar(
+                "SELECT s.opposition_bulletin_electronique FROM ent_paie_bulletin b JOIN ent_rh_salarie s \
+                   ON s.etablissement_id = b.etablissement_id AND s.id = b.salarie_id \
+                  WHERE b.etablissement_id = $1 AND b.id = $2",
+            )
+            .bind(a.etablissement_id)
+            .bind(bulletin_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
             tx.commit().await.map_err(db)?;
             let periode = MOIS
                 .get((b.resume.mois as usize).wrapping_sub(1))
@@ -229,13 +241,14 @@ impl PgEnt {
                     sujet: SujetDoc::Agent(agent_id),
                     titre: format!("Bulletin de paie - {periode}"),
                     annee_scolaire_id: None,
-                    donnees: donnees_bulletin(&b),
+                    donnees,
                     destinataires: vec![DestinataireDoc {
                         personne_id: None,
                         agent_id: Some(agent_id),
                         nom: Some(nom),
                         adresse: None,
-                        au_coffre: true,
+                        // Opposition au bulletin électronique (L3243-2) : pas de mise à disposition, l'employeur remet le papier.
+                        au_coffre: !opposition,
                     }],
                     source: Some(("paie".into(), "bulletin".into(), bulletin_id)),
                     au_nom_de_agent_id: None,

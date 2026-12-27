@@ -17,7 +17,7 @@ use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 
 /// `(identifiant du foyer, libellé)` des foyers des responsables.
-fn foyers(responsables: &[ResponsableDto]) -> Vec<(String, String)> {
+pub(super) fn foyers(responsables: &[ResponsableDto]) -> Vec<(String, String)> {
     let mut v: Vec<(Uuid, Option<String>, Vec<String>)> = Vec::new();
     for r in responsables {
         let Some(f) = r.foyer_id else { continue };

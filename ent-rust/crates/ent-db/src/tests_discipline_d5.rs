@@ -383,6 +383,18 @@ async fn d5_conseil_de_bout_en_bout() {
     assert!(interdit(ent.discipline_auditionner_for_actor(etab, cast.parent_tom.user_id, "parent", s2.id,
         aud(QualiteAudition::Eleve, None, true)).await));
 
+    // Porte d'entrée des membres : le parent élu et le secrétaire y trouvent la séance ouverte et le dossier ; ni la
+    // séance reportée, ni un parent écarté, ni une personne qui ne siège pas.
+    let sup = ent.discipline_mes_seances_conseil_for_actor(etab, c.comptes[13], "parent").await.expect("mes séances");
+    assert_eq!(sup.iter().map(|x| x.id).collect::<Vec<_>>(), vec![s2.id]);
+    assert_eq!(sup[0].dossiers.iter().map(|x| x.procedure_id).collect::<Vec<_>>(), vec![p]);
+    assert!(!sup[0].secretaire);
+    let sec = ent.discipline_mes_seances_conseil_for_actor(etab, cast.prof.user_id, "prof").await.unwrap();
+    assert!(sec.iter().any(|x| x.id == s2.id && x.secretaire));
+    for (u, r) in [(cast.parent_lea.user_id, "parent"), (cast.parent_tom.user_id, "parent")] {
+        assert!(ent.discipline_mes_seances_conseil_for_actor(etab, u, r).await.unwrap().is_empty());
+    }
+
     // Votes à bulletin secret : partage sans voix prépondérante refusé ; rejet ; puis adoption.
     let vote = |categorie, pour, contre, blancs, prep| Voter {
         procedure_id: p, categorie, duree_jours: None, avec_sursis: false, pour, contre, blancs_nuls: blancs,

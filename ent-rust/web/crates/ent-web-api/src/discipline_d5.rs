@@ -214,6 +214,24 @@ pub struct DossierAppel {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct DossierDeSeance {
+    pub procedure_id: Uuid,
+    pub numero: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MaSeanceConseil {
+    pub id: Uuid,
+    pub numero: String,
+    pub debut: DateTime<Utc>,
+    pub lieu: String,
+    pub etat: String,
+    pub secretaire: bool,
+    pub accessible_jusqu_au: NaiveDate,
+    pub dossiers: Vec<DossierDeSeance>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct TachesConseil {
     pub seances_a_venir: Vec<SeanceVue>,
     pub copies_recteur_dues: Vec<SeanceVue>,
@@ -515,6 +533,12 @@ impl ApiClient {
             None,
         )
         .await
+    }
+
+    /// Séances où la personne connectée siège (membres élus ou désignés, parents et élèves compris).
+    pub async fn discipline_conseil_mes_seances(&self) -> Result<Vec<MaSeanceConseil>, ApiError> {
+        self.appel(Methode::Get, &format!("{BASE}/mes-seances"), None)
+            .await
     }
 
     pub async fn discipline_conseil_taches(&self) -> Result<TachesConseil, ApiError> {
