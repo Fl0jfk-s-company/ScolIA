@@ -36,7 +36,7 @@ CREATE INDEX IF NOT EXISTS ent_eleve_opposition_sortie_eleve_idx
     ON ent_eleve_opposition_sortie (etablissement_id, eleve_id, cree_le DESC);
 
 CREATE OR REPLACE FUNCTION ent_eleve_opposition_sortie_garde() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF TG_OP = 'DELETE' THEN
         RAISE EXCEPTION '% est en ajout seul', TG_TABLE_NAME USING ERRCODE = '42501';

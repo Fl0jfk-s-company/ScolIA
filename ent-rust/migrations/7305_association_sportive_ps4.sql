@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS public.ent_as_saison (
     id UUID PRIMARY KEY,
     etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     saison SMALLINT NOT NULL CHECK (saison BETWEEN 2000 AND 2200),
-    cotisation_centimes INTEGER CHECK (cotisation_centimes IS NULL OR cotisation_centimes BETWEEN 0 AND 100000),
+    tarif_centimes INTEGER CHECK (tarif_centimes IS NULL OR tarif_centimes BETWEEN 0 AND 100000),
     maj_par UUID NOT NULL,
     maj_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_as_saison_uq UNIQUE (etablissement_id, id),
@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS public.ent_as_adhesion (
     saison SMALLINT NOT NULL CHECK (saison BETWEEN 2000 AND 2200),
     etat TEXT NOT NULL CHECK (etat IN ('attente_autorisation', 'valide', 'retiree')),
     -- Montant dû, copié de la saison : une donnée, pas un paiement.
-    cotisation_centimes INTEGER CHECK (cotisation_centimes IS NULL OR cotisation_centimes BETWEEN 0 AND 100000),
+    tarif_centimes INTEGER CHECK (tarif_centimes IS NULL OR tarif_centimes BETWEEN 0 AND 100000),
     autorisee_le DATE,
     autorisation_source TEXT CHECK (autorisation_source IS NULL OR autorisation_source IN ('famille', 'secretariat', 'majeur')),
     autorisee_par UUID,

@@ -32,7 +32,7 @@ pub fn PageMonAssociationSportive() -> impl IntoView {
                 view! { <EtatVide titre="Aucun élève" message="Aucun élève n'est rattaché à votre compte."/> }.into_any()
             }
             Some(Ok(m)) => {
-                let cotisation = format!("Cotisation de la saison : {}.", euros(m.cotisation_centimes));
+                let cotisation = format!("Cotisation de la saison : {}.", euros(m.tarif_centimes));
                 view! {
                     <p>{cotisation}</p>
                     {m.eleves.into_iter().map(|e| view! { <BlocEleve e=e ecriture=ecriture/> }).collect_view()}

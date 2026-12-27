@@ -52,7 +52,7 @@ async fn adhesion_autorisation_convocation_et_presence() {
         direction,
         "direction",
         &CotisationAsBody {
-            cotisation_centimes: Some(2500),
+            tarif_centimes: Some(2500),
         },
     )
     .await
@@ -70,7 +70,7 @@ async fn adhesion_autorisation_convocation_et_presence() {
         .await
         .unwrap();
     assert_eq!(
-        (a.etat.as_str(), a.cotisation_centimes),
+        (a.etat.as_str(), a.tarif_centimes),
         ("valide", Some(2500))
     );
     // Sans autorisation : en attente.

@@ -341,7 +341,6 @@ pub const TACHES: &[TacheDeclaree] = &[
         3600,
         true,
     ),
-    t("securite_locaux.echeances", 44, "Rappel des échéances de sécurité des locaux", 3600, true),
     t(
         "rh.compteurs",
         49,
@@ -349,6 +348,7 @@ pub const TACHES: &[TacheDeclaree] = &[
         900,
         false,
     ),
+    t("securite_locaux.echeances", 44, "Rappel des échéances de sécurité des locaux", 3600, true),
     t(
         "structure.fermetures_levees",
         5,

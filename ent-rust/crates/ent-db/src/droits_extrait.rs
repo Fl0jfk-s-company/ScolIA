@@ -1120,6 +1120,7 @@ fn non_remis_du_domaine(code: &str) -> Option<&'static str> {
         "inscriptions" => "échanges de travail, envois et réservations de places liés aux demandes d'inscription",
         "administratif" => "décisions internes et rapprochements de fiches",
         "personnels" => "données de travail sur les personnels",
+        "periscolaire" => "autorisations de l'association sportive, rangs des tirages au sort et conventions avec des partenaires",
         "assiduite" => "relances, compteurs et suivis internes de l'assiduité",
         "vie_scolaire" => "discipline et suivis : incidents, punitions, sanctions, procédures, signalements, observations",
         "cahier_de_textes" => "relances, résumés et aménagements de travail simulés",

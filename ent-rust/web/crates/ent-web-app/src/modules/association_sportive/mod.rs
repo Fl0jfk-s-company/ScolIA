@@ -104,7 +104,7 @@ fn Cotisation(gestion: bool, version: RwSignal<u32>, ecriture: Ecriture) -> impl
                 None => view! { <Squelette lignes=1 libelle="Chargement…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| saison.refetch())/> }.into_any(),
                 Some(Ok(s)) => view! {
-                    <p>{format!("Saison {}-{} : {}. L'encaissement se fait dans les finances.", s.saison, s.saison + 1, euros(s.cotisation_centimes))}</p>
+                    <p>{format!("Saison {}-{} : {}. L'encaissement se fait dans les finances.", s.saison, s.saison + 1, euros(s.tarif_centimes))}</p>
                 }.into_any(),
             }}
             {gestion.then(|| view! {
@@ -191,7 +191,7 @@ fn LigneAdhesion(a: AdhesionAsDto, gestion: bool, ecriture: Ecriture) -> impl In
         <li class="per-ligne">
             <strong>{nom}</strong>
             <Badge libelle=libelle.to_string() ton=ton/>
-            <span class="texte-attenue">{format!("Cotisation : {}", euros(a.cotisation_centimes))}</span>
+            <span class="texte-attenue">{format!("Cotisation : {}", euros(a.tarif_centimes))}</span>
             {gestion.then(|| view! {
                 {attente.then(|| view! {
                     <Bouton

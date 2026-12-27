@@ -111,7 +111,7 @@ CREATE TABLE IF NOT EXISTS public.ent_per_tirage_rang (
 );
 
 CREATE OR REPLACE FUNCTION public.ent_per_tirage_garde() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     RAISE EXCEPTION '% : la trace d''un tirage ne se modifie ni ne se supprime', TG_TABLE_NAME USING ERRCODE = '23514';
 END;

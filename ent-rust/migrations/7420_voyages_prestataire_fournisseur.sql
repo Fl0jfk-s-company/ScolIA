@@ -30,7 +30,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ent_prestataire_fournisseur_fourn_actif_uq
 
 -- Les seules colonnes modifiables sont celles du détachement ; jamais de suppression.
 CREATE OR REPLACE FUNCTION ent_prestataire_fournisseur_garde() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF TG_OP = 'DELETE' THEN
         RAISE EXCEPTION '% : jamais supprimé (détacher)', TG_TABLE_NAME USING ERRCODE = '42501';

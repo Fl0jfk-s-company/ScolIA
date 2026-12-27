@@ -4343,6 +4343,10 @@ async fn c8_visite_d_une_journee_liste_fermee_prevenue_tracee_et_close_seule() {
     let auj = jour(&fx).await;
     entree(&fx, cours, seance_a(&fx, auj - Duration::days(1)).await, "Entrée publiée.", "maintenant").await;
     entree(&fx, cours, seance_a(&fx, auj).await, "Brouillon invisible.", "brouillon").await;
+    // La séance insérée à la main ne porte pas de cours (la génération de l'emploi du temps le pose) : la lecture
+    // « edt » de la visite filtre sur lui.
+    sqlx::query("UPDATE ent_edt_seance SET cours_id = $3 WHERE etablissement_id = $1 AND jour = $2 AND classe = 'CDT-A'")
+        .bind(etab).bind(auj).bind(cours).execute(ent.pool()).await.unwrap();
     let (dir, prof, visiteur) = (&fx.cast.direction, &fx.cast.profs[0], &fx.cast.compta);
     let agent_visiteur = agent_de(&fx, visiteur.user_id).await;
     let agent_prof = agent_de(&fx, prof.user_id).await;

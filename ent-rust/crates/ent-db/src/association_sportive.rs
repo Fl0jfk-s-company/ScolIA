@@ -244,7 +244,7 @@ async fn cotisation_tx(
     saison: i16,
 ) -> Result<Option<i32>, EntDbError> {
     let l: Option<(Option<i32>,)> = sqlx::query_as(
-        "SELECT cotisation_centimes FROM ent_as_saison WHERE etablissement_id = $1 AND saison = $2",
+        "SELECT tarif_centimes FROM ent_as_saison WHERE etablissement_id = $1 AND saison = $2",
     )
     .bind(etab)
     .bind(saison)
@@ -265,17 +265,17 @@ type LigneAdhesion = (
 );
 
 const COLS_ADHESION: &str =
-    "id, eleve_id, saison, etat, cotisation_centimes, autorisee_le, autorisation_source";
+    "id, eleve_id, saison, etat, tarif_centimes, autorisee_le, autorisation_source";
 
 fn dto_adhesion(l: LigneAdhesion, libelle: String) -> AdhesionAsDto {
-    let (id, eleve_id, saison, etat, cotisation_centimes, autorisee_le, autorisation_source) = l;
+    let (id, eleve_id, saison, etat, tarif_centimes, autorisee_le, autorisation_source) = l;
     AdhesionAsDto {
         id,
         eleve_id,
         eleve_libelle: libelle,
         saison,
         etat,
-        cotisation_centimes,
+        tarif_centimes,
         autorisee_le,
         autorisation_source,
     }
@@ -314,7 +314,7 @@ async fn creer_adhesion_tx(
     let id = Uuid::new_v4();
     let cotisation = cotisation_tx(&mut *conn, etab, saison).await?;
     sqlx::query(
-        "INSERT INTO ent_as_adhesion (id, etablissement_id, eleve_id, saison, etat, cotisation_centimes, autorisee_le, autorisation_source, autorisee_par, cree_par)
+        "INSERT INTO ent_as_adhesion (id, etablissement_id, eleve_id, saison, etat, tarif_centimes, autorisee_le, autorisation_source, autorisee_par, cree_par)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(id).bind(etab).bind(eleve).bind(saison)
@@ -566,10 +566,10 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let saison = saison_de(aujourdhui_tx(&mut tx, etab).await?);
-        let cotisation_centimes = cotisation_tx(&mut tx, etab, saison).await?;
+        let tarif_centimes = cotisation_tx(&mut tx, etab, saison).await?;
         Ok(SaisonAsDto {
             saison,
-            cotisation_centimes,
+            tarif_centimes,
             deux_titulaires: deux_titulaires_tx(&mut tx, etab).await?,
         })
     }
@@ -583,7 +583,7 @@ impl PgEnt {
         b: &CotisationAsBody,
     ) -> Result<SaisonAsDto, EntDbError> {
         self.as_gestion(etab, actor, role).await?;
-        if b.cotisation_centimes
+        if b.tarif_centimes
             .is_some_and(|c| !(0..=100_000).contains(&c))
         {
             return Err(invalide("Cotisation invalide (1 000 € au plus)."));
@@ -591,10 +591,10 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let saison = saison_de(aujourdhui_tx(&mut tx, etab).await?);
         sqlx::query(
-            "INSERT INTO ent_as_saison (id, etablissement_id, saison, cotisation_centimes, maj_par) VALUES ($1, $2, $3, $4, $5)
-             ON CONFLICT (etablissement_id, saison) DO UPDATE SET cotisation_centimes = EXCLUDED.cotisation_centimes, maj_par = EXCLUDED.maj_par, maj_le = now()",
+            "INSERT INTO ent_as_saison (id, etablissement_id, saison, tarif_centimes, maj_par) VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT (etablissement_id, saison) DO UPDATE SET tarif_centimes = EXCLUDED.tarif_centimes, maj_par = EXCLUDED.maj_par, maj_le = now()",
         )
-        .bind(Uuid::new_v4()).bind(etab).bind(saison).bind(b.cotisation_centimes).bind(actor)
+        .bind(Uuid::new_v4()).bind(etab).bind(saison).bind(b.tarif_centimes).bind(actor)
         .execute(&mut *tx).await.map_err(ecriture)?;
         journal_tx(
             &mut tx,
@@ -602,7 +602,7 @@ impl PgEnt {
             None,
             "as_cotisation",
             "Cotisation de l'association sportive",
-            json!({ "saison": saison, "centimes": b.cotisation_centimes }),
+            json!({ "saison": saison, "centimes": b.tarif_centimes }),
             actor,
         )
         .await?;
@@ -610,7 +610,7 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(SaisonAsDto {
             saison,
-            cotisation_centimes: b.cotisation_centimes,
+            tarif_centimes: b.tarif_centimes,
             deux_titulaires,
         })
     }
@@ -1545,7 +1545,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         let saison = saison_de(jour);
-        let cotisation_centimes = cotisation_tx(&mut tx, etab, saison).await?;
+        let tarif_centimes = cotisation_tx(&mut tx, etab, saison).await?;
         let miens = mes_eleves_tx(&mut tx, etab, actor).await?;
         let noms = libelles_eleves_tx(
             &mut tx,
@@ -1666,7 +1666,7 @@ impl PgEnt {
         });
         Ok(MesAsDto {
             saison,
-            cotisation_centimes,
+            tarif_centimes,
             eleves,
         })
     }

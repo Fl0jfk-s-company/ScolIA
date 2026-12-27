@@ -42,7 +42,7 @@ ALTER TABLE public.ent_dem_repro_site_reglage ADD COLUMN IF NOT EXISTS conservat
     CHECK (conservation_jours BETWEEN 1 AND 60);
 
 CREATE OR REPLACE FUNCTION ent_dem_repro_garde() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF TG_OP = 'DELETE' THEN
         RAISE EXCEPTION 'ent_dem_repro : suppression interdite (NJ-89)' USING ERRCODE = '23001';

@@ -26,7 +26,7 @@ impl ApiClient {
         &self,
         centimes: Option<i32>,
     ) -> Result<SaisonAsDto, ApiError> {
-        let corps = json!({ "cotisation_centimes": centimes });
+        let corps = json!({ "tarif_centimes": centimes });
         self.appel(Methode::Post, &format!("{AS}/saison"), Some(corps))
             .await
     }

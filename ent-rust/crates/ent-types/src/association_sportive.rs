@@ -21,7 +21,7 @@ pub struct SaisonAsDto {
     /// Année civile de la rentrée (2026 pour 2026-2027).
     pub saison: i16,
     /// Cotisation demandée ; donnée seulement, l'encaissement reste au module finances.
-    pub cotisation_centimes: Option<i32>,
+    pub tarif_centimes: Option<i32>,
     /// Réglage : l'adhésion d'un mineur exige l'accord des deux titulaires (défaut : un seul).
     #[serde(default)]
     pub deux_titulaires: bool,
@@ -35,7 +35,7 @@ pub struct ReglageAsBody {
 #[derive(Clone, Debug, Deserialize)]
 pub struct CotisationAsBody {
     #[serde(default)]
-    pub cotisation_centimes: Option<i32>,
+    pub tarif_centimes: Option<i32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -47,7 +47,7 @@ pub struct AdhesionAsDto {
     pub saison: i16,
     /// `attente_autorisation`, `valide`, `retiree`.
     pub etat: String,
-    pub cotisation_centimes: Option<i32>,
+    pub tarif_centimes: Option<i32>,
     pub autorisee_le: Option<NaiveDate>,
     pub autorisation_source: Option<String>,
 }
@@ -270,7 +270,7 @@ pub struct MonEleveAsDto {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MesAsDto {
     pub saison: i16,
-    pub cotisation_centimes: Option<i32>,
+    pub tarif_centimes: Option<i32>,
     pub eleves: Vec<MonEleveAsDto>,
 }
 
