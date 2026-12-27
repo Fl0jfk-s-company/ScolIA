@@ -97,12 +97,12 @@ struct VueCommentaires: View {
                     }
                 }
                 Button("Signaler ce document") { aSignaler = ("element", elementId) }
-                if let (cible, id) = aSignaler {
+                if let vise = aSignaler {
                     Section("Motif du signalement. Le 3018 et le 119 sont gratuits.") {
-                        ForEach(Echanges.motifs, id: \.0) { code, libelle in
-                            Button(libelle) {
+                        ForEach(Echanges.motifs, id: \.0) { m in
+                            Button(m.1) {
                                 aSignaler = nil
-                                agir("Signalement envoyé.") { try await modele.client!.signalerEspace(cible, id: id, motif: code) }
+                                agir("Signalement envoyé.") { try await modele.client!.signalerEspace(vise.0, id: vise.1, motif: m.0) }
                             }
                         }
                         Button("Annuler") { aSignaler = nil }
@@ -230,9 +230,9 @@ struct EcranCasier: View {
                             .buttonStyle(.borderless)
                         if d.enfant == nil {
                             Menu("Qui le voit") {
-                                ForEach(Echanges.visibilites, id: \.0) { code, libelle in
-                                    Button((t.visibilite == code ? "✓ " : "") + libelle) {
-                                        agir("Enregistré.") { try await modele.client!.reglerPortfolio(t, visibilite: code) }
+                                ForEach(Echanges.visibilites, id: \.0) { v in
+                                    Button((t.visibilite == v.0 ? "✓ " : "") + v.1) {
+                                        agir("Enregistré.") { try await modele.client!.reglerPortfolio(t, visibilite: v.0) }
                                     }
                                 }
                                 Button("Retirer du portfolio", role: .destructive) {

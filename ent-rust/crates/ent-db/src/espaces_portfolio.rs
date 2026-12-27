@@ -9,7 +9,7 @@ use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use crate::droits_demandes::eleve_majeur_le;
-use crate::espaces::LienTelechargement;
+use crate::espaces::{LienTelechargement, RoleEspace};
 use crate::espaces_casier::eleves_de_l_espace;
 use crate::espaces_contenu::acces_element;
 use crate::espaces_service::{
@@ -245,7 +245,7 @@ impl PgEnt {
                 let espaces = self.espaces_lister(etab, user, role, maintenant).await?;
                 let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
                 let jour = jour_a(&mut tx, etab, maintenant).await?;
-                for esp in espaces.iter().filter(|x| x.role == "animateur" && matches!(x.type_espace.as_str(), "cours" | "groupe" | "classe")) {
+                for esp in espaces.iter().filter(|x| x.role == RoleEspace::Animateur && matches!(x.type_espace.as_str(), "cours" | "groupe" | "classe")) {
                     if eleves_de_l_espace(&mut tx, etab, esp.id, jour).await?.iter().any(|x| x.eleve_id == e) {
                         return Ok((e, Lecteur::Professeur));
                     }
