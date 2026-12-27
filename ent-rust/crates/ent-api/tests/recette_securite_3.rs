@@ -105,6 +105,8 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("GET", "/offres-partenaires/{slug}"),
     ("GET", "/invitation-evenement/{slug}"),
     ("POST", "/invitation-evenement/{slug}/reponses"),
+    ("POST", "/invitation-evenement/{slug}/lien/consulter"),
+    ("POST", "/invitation-evenement/{slug}/lien/renvoyer"),
 ];
 const HANDLERS_PUBLICS: &[&str] = &["ui_page"];
 

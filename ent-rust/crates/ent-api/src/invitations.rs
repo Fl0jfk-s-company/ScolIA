@@ -1,7 +1,7 @@
 //! Invitations à un événement.
 //!
-//! **Routes publiques** (sans session) : lecture de l'invitation publiée et réponse après identification par
-//! prénom et nom. Établissement imposé par l'adresse (D-012) ; débit borné dans `anti_abus.rs`. L'autorité est
+//! **Routes publiques** (sans session) : lecture de l'invitation publiée, réponse avec un lien personnel (ou
+//! libre si la liste n'est pas obligatoire) et renvoi du lien à l'adresse connue. Établissement imposé par l'adresse (D-012) ; débit borné dans `anti_abus.rs`. L'autorité est
 //! `ent-db`.
 
 use axum::extract::{Path, Query, State};
@@ -26,6 +26,8 @@ pub fn routes() -> Router<AppState> {
         // Public.
         .route("/invitation-evenement/{slug}", get(publique))
         .route("/invitation-evenement/{slug}/reponses", post(repondre))
+        .route("/invitation-evenement/{slug}/lien/consulter", post(consulter))
+        .route("/invitation-evenement/{slug}/lien/renvoyer", post(renvoyer))
         // Équipe.
         .route("/invitations-evenements", get(liste).post(creer))
         .route(
@@ -36,7 +38,9 @@ pub fn routes() -> Router<AppState> {
         .route("/invitations-evenements/{id}/invites", post(ajouter))
         .route("/invitations-evenements/{id}/reponses", post(saisir))
         .route("/invitations-evenements/{id}/export.csv", get(export))
+        .route("/invitations-evenements/{id}/liens", post(envoyer_liens))
         .route("/invitations-evenements/invites/{id}", delete(retirer))
+        .route("/invitations-evenements/invites/{id}/lien", post(creer_lien).delete(annuler_lien))
         .route(
             "/invitations-evenements/reponses/{id}",
             delete(effacer_reponse),
@@ -80,6 +84,67 @@ async fn repondre(
             message: "Merci. La confirmation vous est envoyée par courriel.".into(),
         }),
     ))
+}
+
+async fn consulter(
+    State(s): State<AppState>,
+    t: TenantHote,
+    Path(slug): Path<String>,
+    Query(q): Query<EtabQuery>,
+    Json(b): Json<InvJetonBody>,
+) -> Res<impl IntoResponse> {
+    let e = t.etablissement_effectif(q.etablissement_id)?;
+    let d = s.ent.inv_lien_consulter(e, &slug, &b.jeton).await.map_err(map)?;
+    Ok(([(header::CACHE_CONTROL, "private, no-store")], Json(d)))
+}
+
+async fn renvoyer(
+    State(s): State<AppState>,
+    t: TenantHote,
+    Path(slug): Path<String>,
+    Query(q): Query<EtabQuery>,
+    Json(b): Json<InvRenvoiBody>,
+) -> Res<(StatusCode, Json<AccuseDto>)> {
+    let e = t.etablissement_effectif(q.etablissement_id)?;
+    s.ent.inv_lien_renvoyer(e, &slug, &b.email).await.map_err(map)?;
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(AccuseDto {
+            message: "Si cette adresse est celle d'un invité, son lien vient de lui être envoyé.".into(),
+        }),
+    ))
+}
+
+async fn envoyer_liens(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<AccuseDto>> {
+    let (e, u, r) = acteur!(se);
+    let (n, sans) = s.ent.inv_envoyer_liens(e, u, r, id).await.map_err(map)?;
+    Ok(Json(AccuseDto {
+        message: format!("{n} invité(s) sans réponse contacté(s), {sans} sans adresse connue."),
+    }))
+}
+
+async fn creer_lien(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<impl IntoResponse> {
+    let (e, u, r) = acteur!(se);
+    let lien = s.ent.inv_lien_creer(e, u, r, id).await.map_err(map)?;
+    Ok(([(header::CACHE_CONTROL, "private, no-store")], Json(InvLienCreeDto { lien })))
+}
+
+async fn annuler_lien(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    let (e, u, r) = acteur!(se);
+    s.ent.inv_lien_annuler(e, u, r, id).await.map_err(map)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn liste(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<InvEvenementDto>>> {

@@ -48,6 +48,9 @@ pub struct InvInviteDto {
     pub classe: String,
     /// `None` : pas encore de réponse.
     pub presence: Option<bool>,
+    /// Un lien personnel est en cours de validité.
+    #[serde(default)]
+    pub lien_actif: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -83,6 +86,9 @@ pub struct InvPersonneBody {
     pub nom: String,
     #[serde(default)]
     pub naissance: Option<NaiveDate>,
+    /// Adresse où envoyer le lien personnel.
+    #[serde(default)]
+    pub email: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -136,10 +142,14 @@ pub struct InvPubliqueDto {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InvRepondreBody {
-    pub prenom: String,
-    pub nom: String,
+    /// Jeton du lien personnel : il désigne l'invité, `prenom` et `nom` sont alors ignorés.
     #[serde(default)]
-    pub naissance: Option<NaiveDate>,
+    pub jeton: Option<String>,
+    /// Réponse libre, seulement quand la liste n'est pas obligatoire.
+    #[serde(default)]
+    pub prenom: String,
+    #[serde(default)]
+    pub nom: String,
     pub email: String,
     pub presence: bool,
     pub personnes: i32,
@@ -148,34 +158,38 @@ pub struct InvRepondreBody {
     pub site_web: String,
 }
 
-/// Invité reconnu : **prénom et nom** exacts (accents et casse ignorés). La date de naissance ne sert qu'à départager
-/// des homonymes : elle ne permet pas de se faire reconnaître, ni d'être devinée par essais.
-/// `invites` : (identifiant, prénom, nom, naissance).
-pub fn reconnaitre(
-    invites: &[(Uuid, String, String, Option<NaiveDate>)],
-    prenom: &str,
-    nom: &str,
-    naissance: Option<NaiveDate>,
-) -> Option<Uuid> {
+/// Lien personnel : le jeton, jamais dans un chemin d'adresse.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InvJetonBody {
+    pub jeton: String,
+}
+
+/// Demande de renvoi du lien à l'adresse connue de l'établissement.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InvRenvoiBody {
+    pub email: String,
+}
+
+/// Ce que voit le porteur d'un lien personnel : son nom et sa réponse, rien d'autre.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InvLienDto {
+    pub prenom: String,
+    pub nom: String,
+    pub presence: Option<bool>,
+    pub personnes: i32,
+    pub email: String,
+}
+
+/// Lien à remettre à la main (invité sans adresse). Il remplace le précédent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InvLienCreeDto {
+    pub lien: String,
+}
+
+/// Comparaison des noms saisis à la liste des invités (masquage des élèves protégés seulement).
+pub fn meme_nom(a: (&str, &str), b: (&str, &str)) -> bool {
     let n = |t: &str| crate::evaluations_v6::normaliser(t).trim().to_string();
-    let (prenom, nom) = (n(prenom), n(nom));
-    if prenom.is_empty() || nom.is_empty() {
-        return None;
-    }
-    let homonymes: Vec<_> = invites
-        .iter()
-        .filter(|i| n(&i.1) == prenom && n(&i.2) == nom)
-        .collect();
-    match homonymes.as_slice() {
-        [] => None,
-        [seul] => Some(seul.0),
-        plusieurs => {
-            naissance?;
-            let mut meme_jour = plusieurs.iter().filter(|i| i.3 == naissance);
-            let premier = meme_jour.next()?;
-            meme_jour.next().is_none().then_some(premier.0)
-        }
-    }
+    n(a.0) == n(b.0) && n(a.1) == n(b.1)
 }
 
 #[cfg(test)]
@@ -183,21 +197,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn prenom_et_nom_exiges_la_date_departage() {
-        let jour = NaiveDate::from_ymd_opt(2010, 3, 2);
-        let autre = NaiveDate::from_ymd_opt(2011, 4, 5);
-        let (a, b, c) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
-        let liste = vec![
-            (a, "Zoé".to_string(), "Le Goff".to_string(), jour),
-            (b, "Léo".to_string(), "Le Goff".to_string(), jour),
-            (c, "Léo".to_string(), "Le Goff".to_string(), autre),
-        ];
-        assert_eq!(reconnaitre(&liste, "ZOE", "le-goff", None), Some(a));
-        // La date seule, avec un prénom ou un nom, ne suffit jamais.
-        assert_eq!(reconnaitre(&liste, "Zoe", "faux", jour), None);
-        assert_eq!(reconnaitre(&liste, "", "Le Goff", jour), None);
-        // Homonymes : la date les départage, sans elle on ne choisit pas.
-        assert_eq!(reconnaitre(&liste, "Léo", "Le Goff", autre), Some(c));
-        assert_eq!(reconnaitre(&liste, "Léo", "Le Goff", None), None);
+    fn meme_nom_ignore_accents_casse_et_tirets() {
+        assert!(meme_nom(("Zoé", "Le Goff"), ("ZOE", "le-goff")));
+        assert!(!meme_nom(("Zoé", "Le Goff"), ("Zoé", "Autre")));
     }
 }
