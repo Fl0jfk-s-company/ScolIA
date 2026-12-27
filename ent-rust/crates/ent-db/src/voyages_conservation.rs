@@ -165,7 +165,7 @@ impl PgEnt {
             "SELECT count(*) FROM ent_sortie_piece_depot d
                JOIN ent_sortie_piece_demandee pd ON pd.etablissement_id = d.etablissement_id AND pd.id = d.piece_id
                JOIN ent_sortie s ON s.etablissement_id = pd.etablissement_id AND s.id = pd.sortie_id
-              WHERE d.etablissement_id = $1 AND s.etat IN ('rentree','close','refusee','annulee') AND s.fin + make_interval(days => $2) < now()",
+              WHERE d.etablissement_id = $1 AND s.fin + make_interval(days => $2) < now()",
         )
         .bind(a.etablissement_id)
         .bind(duree("copies_identite"))
@@ -217,8 +217,9 @@ impl PgEnt {
         Ok(total)
     }
 
-    /// Cœur de la purge. Les fichiers sont marqués supprimés au registre dans la transaction, puis détruits du stockage une
-    /// fois la transaction validée (un échec de destruction laisse le fichier inscrit « supprimé », illisible, à reprendre).
+    /// Cœur de la purge. Une fois la transaction validée, chaque fichier est détruit du stockage puis marqué supprimé au
+    /// registre. Une destruction qui échoue laisse la ligne du registre intacte : plus rien ne référence le fichier, le balayage
+    /// quotidien des objets orphelins (`passages_quotidiens`, famille `fichiers_voyages`) le reprend.
     async fn purger_categorie(&self, etab: Uuid, par: Option<Uuid>, categorie: &str, toujours_tracer: bool) -> Result<PurgeVue, EntDbError> {
         let mut t = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let propres = self.durees(&mut t, etab).await?;
@@ -239,12 +240,14 @@ impl PgEnt {
                 (n as i64, Vec::new())
             }
             "copies_identite" => {
-                // Pièces déposées par les familles : détruites `jours` jours après la fin du séjour (jamais avant son terme).
+                // Pièces déposées par les familles : détruites `jours` jours après la fin du séjour (jamais avant son terme). Seule la
+                // date de fin compte (prolongée ou reportée, elle bouge avec le séjour) : une sortie dont personne n'a saisi le
+                // retour ne garde pas des copies d'identité indéfiniment, et plus aucun dépôt n'y est possible.
                 let objets: Vec<String> = sqlx::query_scalar(
                     "DELETE FROM ent_sortie_piece_depot d USING ent_sortie_piece_demandee pd, ent_sortie s
                       WHERE d.etablissement_id = $1 AND pd.etablissement_id = d.etablissement_id AND pd.id = d.piece_id
                         AND s.etablissement_id = pd.etablissement_id AND s.id = pd.sortie_id
-                        AND s.etat IN ('rentree','close','refusee','annulee') AND s.fin + make_interval(days => $2) < now()
+                        AND s.fin + make_interval(days => $2) < now()
                       RETURNING d.cle_objet",
                 )
                 .bind(etab)
@@ -309,14 +312,16 @@ impl PgEnt {
                 (ids.len() as i64, objets)
             }
         };
-        if !objets.is_empty() {
-            sqlx::query("UPDATE ent_objet SET supprime_le = now() WHERE etablissement_id = $1 AND cle_objet = ANY($2) AND supprime_le IS NULL")
-                .bind(etab)
-                .bind(&objets)
-                .execute(&mut *t)
-                .await
-                .map_err(db)?;
-        }
+        // Un devis repris d'un courrier garde le même fichier au dossier de la sortie : celui-là n'est jamais détruit ici.
+        let objets: Vec<String> = sqlx::query_scalar(
+            "SELECT c FROM unnest($2::text[]) c
+              WHERE NOT EXISTS (SELECT 1 FROM ent_sortie_document x WHERE x.etablissement_id = $1 AND x.cle_objet = c)",
+        )
+        .bind(etab)
+        .bind(&objets)
+        .fetch_all(&mut *t)
+        .await
+        .map_err(db)?;
         if nb > 0 || toujours_tracer {
             sqlx::query("INSERT INTO ent_sortie_purge (id, etablissement_id, categorie, nb_lignes, nb_objets, fait_par_user_id) VALUES ($1,$2,$3,$4,$5,$6)")
                 .bind(Uuid::new_v4())
@@ -332,8 +337,12 @@ impl PgEnt {
         t.commit().await.map_err(db)?;
         for cle in &objets {
             if let Err(e) = self.objet_supprimer(cle).await {
-                tracing::warn!(%etab, erreur = ?std::mem::discriminant(&e), "conservation : fichier purgé non détruit du stockage, à reprendre");
+                tracing::warn!(%etab, erreur = ?std::mem::discriminant(&e), "conservation : fichier non détruit du stockage, repris par le balayage quotidien");
+                continue;
             }
+            let mut t = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            crate::objets::marquer_objet_supprime(&mut *t, etab, cle).await?;
+            t.commit().await.map_err(db)?;
         }
         Ok(PurgeVue { categorie: categorie.to_string(), nb_lignes: nb, objets })
     }

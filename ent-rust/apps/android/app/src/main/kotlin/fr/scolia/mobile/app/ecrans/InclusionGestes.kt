@@ -546,7 +546,8 @@ fun EcranInclusionAesh(modele: AppModele) {
             }
             if (mes == null && gestion == null && synthese == null) Text(InclusionAesh.INDISPONIBLE)
 
-            plagesDe?.let { a -> DialoguePlages(modele, g, a, fermer = { plagesDe = null }, apres = { plagesDe = null; recharger() }) }
+            // Des plages en conflit sont enregistrées quand même : fermer relit la liste, sinon une reprise renverrait les anciennes.
+            plagesDe?.let { a -> DialoguePlages(modele, g, a, fermer = { plagesDe = null; recharger() }, apres = { plagesDe = null; recharger() }) }
             finDe?.let { a ->
                 Dialogue(
                     "Terminer l'accompagnement ?", g, "Terminer",
