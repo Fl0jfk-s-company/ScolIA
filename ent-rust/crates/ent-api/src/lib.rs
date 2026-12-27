@@ -110,6 +110,7 @@ mod internat_argent;
 mod repas_menus;
 mod internat_nuit;
 mod accueil;
+mod accueil_securite;
 mod fiche_rentree;
 mod dossier_suivi;
 mod visio;

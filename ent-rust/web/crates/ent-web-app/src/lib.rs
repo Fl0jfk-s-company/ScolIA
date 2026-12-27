@@ -384,7 +384,9 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("messages/nouveau") view=modules::messagerie::PageNouveauMessage/>
                     <Route path=path!("messages/mot-classe") view=modules::messagerie::PageMotDeClasse/>
                     <Route path=path!("visiteurs") view=modules::surete::PageVisiteurs/>
+                    <Route path=path!("main-courante") view=modules::surete::PageMainCourante/>
                     <Route path=path!("surete") view=modules::surete::PageSurete/>
+                    <Route path=path!("surete/registre") view=modules::surete::PageRegistreSecurite/>
                     <Route path=path!("portail") view=modules::surete::PagePortail/>
                     <Route path=path!("messages/boites") view=modules::messagerie::PageBoitesService/>
                     <Route path=path!("messages/non-traites") view=modules::messagerie_suivi::PageNonTraites/>
@@ -392,6 +394,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("parametres/messagerie") view=modules::messagerie_suivi::PagePlageCalme/>
                     <Route path=path!("parametres/etablissement") view=modules::reglages_etablissement::PageReglagesEtablissement/>
                     <Route path=path!("parametres/notes") view=modules::reglages_notes::PageReglagesNotes/>
+                    <Route path=path!("parametres/avis") view=modules::notifications::natures::PageReglagesAvis/>
                     <Route path=path!("parametres/responsables-interdits") view=modules::dossier::PageResponsablesInterdits/>
                     <Route path=path!("messages/:id") view=modules::messagerie::PageConversation/>
                     <Route path=path!("securite") view=modules::securite::PageSecurite/>

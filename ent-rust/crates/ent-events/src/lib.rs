@@ -487,6 +487,10 @@ pub mod types {
     pub const ACCUEIL_ALERTE_DECLENCHEE: &str = "accueil.alerte_declenchee";
     /// Alerte de mise en sûreté levée (AC4).
     pub const ACCUEIL_ALERTE_LEVEE: &str = "accueil.alerte_levee";
+    /// Compte rendu du registre de sécurité validé (AC5) : identifiants seulement.
+    pub const ACCUEIL_COMPTE_RENDU_VALIDE: &str = "accueil.compte_rendu_valide";
+    /// Ligne inscrite à la main courante (AC6) : nature, catégorie, destinataire ; jamais de texte.
+    pub const ACCUEIL_MAIN_COURANTE: &str = "accueil.main_courante";
     // Socle 4, lot A8 : fiche de rentrée. Identifiants et compteurs ; jamais de nom, de coordonnée ni de remarque.
     /// Campagne de fiche de rentrée ouverte (année, nombre de fiches).
     pub const FICHE_RENTREE_OUVERTE: &str = "fiche_rentree.ouverte";

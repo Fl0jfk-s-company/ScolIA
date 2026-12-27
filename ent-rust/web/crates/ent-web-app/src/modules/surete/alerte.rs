@@ -30,6 +30,7 @@ pub fn PageSurete() -> impl IntoView {
             titre="Mise en sûreté".to_string()
             sous_titre="Alerte en cours, personnes à l'abri et élèves à retrouver.".to_string()
         />
+        <p class="fin-rangee"><a href="/web/surete/registre">"Registre de sécurité et rappels d'exercice"</a></p>
         <RetourEcriture ecriture=ecriture/>
         {move || match ouverte.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),

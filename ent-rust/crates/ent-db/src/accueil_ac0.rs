@@ -415,6 +415,7 @@ impl PgEnt {
         .map_err(db)?
         {
             total += self.anonymiser_visites_a(etab, Utc::now()).await?;
+            total += self.effacer_main_courante_a(etab, Utc::now()).await?;
         }
         Ok(total)
     }

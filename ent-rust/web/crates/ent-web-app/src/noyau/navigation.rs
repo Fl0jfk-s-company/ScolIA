@@ -170,6 +170,8 @@ pub const SALLES: &str = "/web/salles";
 pub const REGLAGES_ETABLISSEMENT: &str = "/web/parametres/etablissement";
 /// Règles de calcul et coefficients (`periodes.verrouiller`, `matieres.gerer`).
 pub const REGLAGES_NOTES: &str = "/web/parametres/notes";
+/// Direction : quel circuit prévient, avis par avis (`notifications.parametrer`).
+pub const REGLAGES_AVIS: &str = "/web/parametres/avis";
 pub const SIGNALEMENTS: &str = "/web/signalements";
 /// Discipline (socle 13, D1) : file de traitement (`discipline.incidents.traiter`) et déclaration (`incidents.declarer`).
 pub const DISCIPLINE: &str = "/web/discipline";
@@ -471,6 +473,7 @@ pub const FICHES_FUSIONS: &str = "/web/fiches/fusions";
 pub const FICHES_REGLAGES: &str = "/web/fiches/reglages";
 /// Suivi de la messagerie (socle 16) : atteints depuis la boîte de messages, sans entrée de menu propre.
 pub const VISITEURS: &str = "/web/visiteurs";
+pub const MAIN_COURANTE: &str = "/web/main-courante";
 pub const SURETE: &str = "/web/surete";
 pub const PORTAIL_SORTIES: &str = "/web/portail";
 pub const MESSAGES_BOITES: &str = "/web/messages/boites";
@@ -725,6 +728,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if moteur.peut_declarer_absence() {
         v.push(entree("Accueil : élève", ACCUEIL_ELEVE, NomIcone::Personne));
+    }
+    if moteur.a("notifications.parametrer") {
+        v.push(entree(
+            "Avis aux familles",
+            REGLAGES_AVIS,
+            NomIcone::Annonce,
+        ));
     }
     if moteur.peut_signaler_assiduite() {
         v.push(entree("Signalements", SIGNALEMENTS, NomIcone::Annonce));
@@ -1622,6 +1632,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.personnel && moteur.a_etablissement("accueil.visiteurs") {
         v.push(entree("Visiteurs", VISITEURS, NomIcone::Personne));
+    }
+    if droits.personnel && moteur.a_etablissement("accueil.main_courante") {
+        v.push(entree("Main courante", MAIN_COURANTE, NomIcone::Annonce));
     }
     if droits.personnel && moteur.a_etablissement("accueil.alerte") {
         v.push(entree("Mise en sûreté", SURETE, NomIcone::Annonce));

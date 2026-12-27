@@ -129,3 +129,70 @@ impl ApiClient {
         .await
     }
 }
+
+impl ApiClient {
+    /// Main courante du jour (AC6).
+    pub async fn main_courante_jour(&self) -> Result<McJourDto, ApiError> {
+        self.appel(Methode::Get, "/accueil/main-courante", None)
+            .await
+    }
+
+    pub async fn noter_main_courante(&self, b: &McSaisieDto) -> Result<McEntreeDto, ApiError> {
+        self.appel(Methode::Post, "/accueil/main-courante", corps(b)?)
+            .await
+    }
+
+    pub async fn corriger_main_courante(
+        &self,
+        id: Uuid,
+        b: &McSaisieDto,
+    ) -> Result<McEntreeDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/accueil/main-courante/{id}/correction"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    pub async fn suivre_main_courante(
+        &self,
+        id: Uuid,
+        texte: &str,
+    ) -> Result<McEntreeDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/accueil/main-courante/{id}/suite"),
+            Some(json!({ "texte": texte })),
+        )
+        .await
+    }
+
+    pub async fn main_courante_a_suivre(&self) -> Result<Vec<McEntreeDto>, ApiError> {
+        self.appel(Methode::Get, "/accueil/main-courante/a-suivre", None)
+            .await
+    }
+
+    pub async fn main_courante_historique(
+        &self,
+        du: &str,
+        au: &str,
+    ) -> Result<Vec<McEntreeDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/accueil/main-courante/historique?du={du}&au={au}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn main_courante_reglage(&self) -> Result<McReglageDto, ApiError> {
+        self.appel(Methode::Get, "/accueil/main-courante/reglage", None)
+            .await
+    }
+
+    pub async fn regler_main_courante(&self, b: &McReglageDto) -> Result<McReglageDto, ApiError> {
+        self.appel(Methode::Put, "/accueil/main-courante/reglage", corps(b)?)
+            .await
+    }
+}

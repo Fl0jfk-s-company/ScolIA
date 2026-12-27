@@ -808,8 +808,10 @@ mod orientation_redoublement;
 mod accueil_ac1;
 mod accueil_ac2;
 mod accueil_ac4;
+mod accueil_ac5;
 mod fiche_rentree;
 mod accueil_ac3;
+mod accueil_ac6;
 mod internat_securite;
 mod internat_sorties;
 #[allow(unused_imports)]
@@ -1869,6 +1871,12 @@ mod tests_accueil_ac2;
 mod tests_accueil_ac3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_accueil_ac4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_fiche_rentree;
 #[cfg(all(test, feature = "labo"))]

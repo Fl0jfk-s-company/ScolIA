@@ -865,6 +865,7 @@ pub fn router() -> Router<AppState> {
     ));
     let r = r.merge(crate::internat::routes());
     let r = r.merge(crate::accueil::routes());
+    let r = r.merge(crate::accueil_securite::routes());
     // Socle 40, lot R5 : catalogue des plats et menus versionnés (`repas_menus.rs`).
     let r = r.merge(crate::repas_menus::routes());
     // Socle 4, lot A8 : fiche de rentrée des familles (`fiche_rentree.rs`).
