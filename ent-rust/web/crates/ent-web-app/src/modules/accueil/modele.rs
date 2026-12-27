@@ -77,13 +77,23 @@ impl AvancementAppel {
 /// Légende non vide de la tuile : « 2 faits », « 1 en cours »… (le sens ne dépend pas de la couleur).
 pub fn legende_appels(etats: &[AvancementAppel]) -> Vec<(&'static str, String)> {
     use AvancementAppel::*;
-    [(Fait, "fait", "faits"), (EnCours, "en cours", "en cours"), (AFaire, "à faire", "à faire"), (AVenir, "à venir", "à venir")]
-        .into_iter()
-        .filter_map(|(e, un, plusieurs)| {
-            let n = etats.iter().filter(|x| **x == e).count();
-            (n > 0).then(|| (e.classe(), format!("{n} {}", if n > 1 { plusieurs } else { un })))
+    [
+        (Fait, "fait", "faits"),
+        (EnCours, "en cours", "en cours"),
+        (AFaire, "à faire", "à faire"),
+        (AVenir, "à venir", "à venir"),
+    ]
+    .into_iter()
+    .filter_map(|(e, un, plusieurs)| {
+        let n = etats.iter().filter(|x| **x == e).count();
+        (n > 0).then(|| {
+            (
+                e.classe(),
+                format!("{n} {}", if n > 1 { plusieurs } else { un }),
+            )
         })
-        .collect()
+    })
+    .collect()
 }
 
 /// Début du titre d'un bandeau : la gravité est dite en toutes lettres, jamais portée par la seule couleur.

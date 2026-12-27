@@ -11,8 +11,8 @@ use ent_types::imports_sts::{
     ApercuStsDto, BilanStsDto, ImportStsBody, LigneServiceStsDto, LigneStructureStsDto,
 };
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, Case, ChargementLong, EnTetePage, EtatVide, Niveau, Squelette, TonEtat,
-    Variante,
+    AccesRefuse, Alerte, Badge, Bouton, Case, ChargementLong, EnTetePage, EtatVide, Niveau,
+    Squelette, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;

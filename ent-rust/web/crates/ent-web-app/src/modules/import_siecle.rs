@@ -11,8 +11,8 @@ use ent_types::inscriptions::{
     TraiterLigneBody,
 };
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, Case, ChargementLong, EnTetePage, EtatVide, Niveau, Squelette, TonEtat,
-    Variante,
+    AccesRefuse, Alerte, Badge, Bouton, Case, ChargementLong, EnTetePage, EtatVide, Niveau,
+    Squelette, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;

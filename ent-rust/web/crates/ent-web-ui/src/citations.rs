@@ -12,8 +12,18 @@ pub struct Citation {
     pub source: &'static str,
 }
 
-const fn c(texte: &'static str, auteur: &'static str, reference: &'static str, source: &'static str) -> Citation {
-    Citation { texte, auteur, reference, source }
+const fn c(
+    texte: &'static str,
+    auteur: &'static str,
+    reference: &'static str,
+    source: &'static str,
+) -> Citation {
+    Citation {
+        texte,
+        auteur,
+        reference,
+        source,
+    }
 }
 
 pub const CITATIONS: [Citation; 17] = [
@@ -66,7 +76,11 @@ mod tests {
     fn recueil_de_15_a_20_citations_toutes_sourcees_et_distinctes() {
         assert!((15..=20).contains(&CITATIONS.len()));
         for x in CITATIONS {
-            assert!(!x.auteur.is_empty() && !x.reference.is_empty(), "{}", x.texte);
+            assert!(
+                !x.auteur.is_empty() && !x.reference.is_empty(),
+                "{}",
+                x.texte
+            );
             assert!(x.source.starts_with("http"), "{}", x.texte);
         }
         let textes: std::collections::HashSet<_> = CITATIONS.iter().map(|x| x.texte).collect();

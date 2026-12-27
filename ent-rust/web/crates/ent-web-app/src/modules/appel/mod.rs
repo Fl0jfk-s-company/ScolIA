@@ -205,7 +205,10 @@ pub fn PageAppel() -> impl IntoView {
 }
 
 /// Ce que dit la pastille d'une séance : l'appel fait ou à faire, comme sur l'accueil.
-pub(crate) fn etat_seance(m: Option<Moment>, fait: Option<bool>) -> Option<(&'static str, TonEtat)> {
+pub(crate) fn etat_seance(
+    m: Option<Moment>,
+    fait: Option<bool>,
+) -> Option<(&'static str, TonEtat)> {
     if fait == Some(true) {
         return Some(("Appel fait", TonEtat::Ok));
     }

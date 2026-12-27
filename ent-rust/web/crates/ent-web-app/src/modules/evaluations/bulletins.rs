@@ -7,8 +7,8 @@ use ent_types::evaluations::{
     BulletinDto, ExportLivretDto, GenererBulletinsBody, PublierBulletinsBody,
 };
 use ent_web_ui::{
-    Alerte, Badge, Bouton, ChampTexte, ChargementLong, Confirmation, EnTetePage, EtatVide, Niveau, Squelette,
-    Taille, TonEtat, Variante,
+    Alerte, Badge, Bouton, ChampTexte, ChargementLong, Confirmation, EnTetePage, EtatVide, Niveau,
+    Squelette, Taille, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;

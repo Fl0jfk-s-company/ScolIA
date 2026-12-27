@@ -27,9 +27,8 @@ use super::modele::{cibles_action_groupee, selection_masquee};
 use super::modele_v2::{
     confirmation_non_pointes_requise, envois, est_modifiee, etat_affiche, libelle_canal,
     libelle_incoherence, libelle_lieu, libelle_transition, minutes_valides, non_saisis,
-    phrase_ligne, resume,
-    Choix, Compteurs, EleveV2, EtatAppel, EtatLigne, FeuilleV2, SaisieV2, MAX_MOTIF_TEXTE,
-    MOTIFS_CORRECTION,
+    phrase_ligne, resume, Choix, Compteurs, EleveV2, EtatAppel, EtatLigne, FeuilleV2, SaisieV2,
+    MAX_MOTIF_TEXTE, MOTIFS_CORRECTION,
 };
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::temps::date_heure_paris;
@@ -514,7 +513,10 @@ fn EcranFeuille(
             on:keydown=move |ev: leptos::ev::KeyboardEvent| {
                 if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key()) && en_cours_appel {
                     ev.prevent_default();
-                    preparer();
+                    // Comme le bouton : pas de second envoi pendant le premier.
+                    if !en_cours.get_untracked() {
+                        preparer();
+                    }
                 }
             }
         >
@@ -883,12 +885,13 @@ fn LigneEleve(
             return;
         }
         let touche = ev.key();
+        // Dans les minutes de retard, ↑ et ↓ gardent leur sens : changer la valeur.
+        if dans_texte {
+            return;
+        }
         if touche == "ArrowUp" || touche == "ArrowDown" {
             ev.prevent_default();
             aller_a_la_ligne(&ev, touche == "ArrowDown");
-            return;
-        }
-        if dans_texte {
             return;
         }
         if touche == " " {

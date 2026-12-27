@@ -707,7 +707,14 @@ mod tests {
     fn marquer_les_non_saisis_n_ecrase_aucune_situation_connue() {
         use EtatLigne::*;
         assert_eq!(
-            non_saisis(&[NonPointe, Absent, Localise, NonPointe, AttenduAilleurs, Retard]),
+            non_saisis(&[
+                NonPointe,
+                Absent,
+                Localise,
+                NonPointe,
+                AttenduAilleurs,
+                Retard
+            ]),
             [0, 3]
         );
         assert!(non_saisis(&[Present]).is_empty());
