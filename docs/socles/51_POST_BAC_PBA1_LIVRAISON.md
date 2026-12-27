@@ -32,3 +32,7 @@ Exclusion gist (aucun chevauchement par élève), une seule période ouverte, p�
 3. **`PUT /eleves/{id}/inscriptions/{annee_id}` sans `statut_apprenant`** : la route le remplace par « scolaire » ; sur une année commencée avec faits, un élève non « scolaire » verra donc sa mise à jour refusée jusqu'à ce que la route conserve la valeur existante.
 4. **Faits** : seules les absences (`ent_absence`) comptent pour PBA0 ; les notes et la discipline sont à ajouter quand les domaines liront le statut.
 5. Retrait de la colonne annuelle (lot PBA14, sur décision).
+
+## Suite (26 décembre 2026) : événements et PBA-271
+* `eleve.statut_ouvert`, `eleve.statut_change`, `eleve.statut_annule` écrits dans la transaction (identifiants et codes seulement) ; aucun consommateur encore.
+* PBA-271 : changement de statut en masse (groupe ou élèves choisis, 500 au plus) : aperçu puis confirmation avec empreinte, une seule transaction ; web `/web/postbac/statut`. Aucune migration.

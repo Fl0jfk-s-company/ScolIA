@@ -43,6 +43,11 @@ fn Nouvelle(ecriture: Ecriture) -> impl IntoView {
     let correspondant = RwSignal::new(String::new());
     let catalogue = LocalResource::new(|| async { session::client().catalogue_sante().await });
     let codes = RwSignal::new(Vec::<String>::new());
+    // Les mesures cochées ne passent jamais d'un élève à l'autre.
+    Effect::new(move |_| {
+        eleve.track();
+        codes.set(Vec::new());
+    });
     let saisie = move || -> Option<(Uuid, String)> {
         let Some((e, _)) = eleve.get_untracked() else {
             ecriture
@@ -92,7 +97,7 @@ fn Nouvelle(ecriture: Ecriture) -> impl IntoView {
             <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(proposer)>"Départ : demander l'accord de la famille"</Bouton>
             <details>
                 <summary>"Arrivée : mesures reçues"</summary>
-                {move || catalogue.get().and_then(Result::ok).map(|c| c.amenagements.into_iter().map(|a| {
+                {move || eleve.with(|_| catalogue.get()).and_then(Result::ok).map(|c| c.amenagements.into_iter().map(|a| {
                     let coche = RwSignal::new(false);
                     let code = a.code.clone();
                     Effect::new(move |_| {

@@ -64,7 +64,7 @@ private struct FileDuMatinVue: View {
                 let f = VieScolaireJour.perimetre(complete, toutEtablissement: toutEtablissement)
                 let compteurs = VieScolaireJour.compteurs(f)
                 Section {
-                    Text("Au \(dateFr(f.jour)) à \(Inclusion.heure(f.heureLocale)).").font(.footnote)
+                    Text("Au \(dateFr(f.jour)) à \(Inclusion.heure(f.heureLocale)).").font(Academie.police(.footnote))
                     if !complete.mesClasses.isEmpty {
                         Toggle("Tout l'établissement", isOn: $toutEtablissement)
                     }
@@ -123,8 +123,8 @@ private struct FileDuMatinVue: View {
     @ViewBuilder private func ligne(_ e: EntreeFile) -> some View {
         Section {
             Ligne(titre: VieScolaireJour.nomEleve(e), detail: VieScolaireJour.detail(e), droite: VieScolaireJour.libelleCategorie(e.categorie))
-            if VieScolaireJour.prisParUnAutre(e, monId: monId) { Text("Pris en charge par un collègue.").font(.footnote) }
-            if VieScolaireJour.prisParMoi(e, monId: monId) { Text("Vous l'avez pris en charge.").font(.footnote) }
+            if VieScolaireJour.prisParUnAutre(e, monId: monId) { Text("Pris en charge par un collègue.").font(Academie.police(.footnote)) }
+            if VieScolaireJour.prisParMoi(e, monId: monId) { Text("Vous l'avez pris en charge.").font(Academie.police(.footnote)) }
             if VieScolaireJour.peutPrendre(e, monId: monId), let a = e.alerteId {
                 Button("Je prends") {
                     lancer(VieScolaireJour.intentionPrendre(a), succes: "Alerte prise en charge pour quinze minutes.") { k in _ = try await modele.client!.prendreAlerte(a, cle: k) }
@@ -181,7 +181,7 @@ private struct ExclusVue: View {
     var body: some View {
         List {
             Chargeur(modele: modele, cle: "exclus", charger: { direct(try await modele.client!.exclusDuJour()) }) { x, recharger in
-                Text("Élèves exclus de cours dont l'arrivée à la vie scolaire n'est pas confirmée.").font(.footnote)
+                Text("Élèves exclus de cours dont l'arrivée à la vie scolaire n'est pas confirmée.").font(Academie.police(.footnote))
                 if x.exclus.isEmpty { Text("Aucun élève exclu en attente.") }
                 ForEach(x.exclus) { e in
                     Ligne(titre: VieScolaireJour.libelleExclu(e), detail: VieScolaireJour.detailExclu(e), droite: e.urgent ? "Urgent" : nil)
@@ -202,7 +202,7 @@ private struct AbsencesATraiterVue: View {
                     Ligne(titre: a.eleveLabel ?? "Élève", detail: "Du \(dateFr(a.debut)) au \(dateFr(a.fin)) · \(a.motif)", droite: a.statut)
                 }
             }
-            Text("Le traitement détaillé (décisions, courriers) se fait sur le web.").font(.footnote)
+            Text("Le traitement détaillé (décisions, courriers) se fait sur le web.").font(Academie.police(.footnote))
         }
     }
 }

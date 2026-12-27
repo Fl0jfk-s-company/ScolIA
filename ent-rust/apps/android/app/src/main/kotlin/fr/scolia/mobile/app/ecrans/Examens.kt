@@ -23,6 +23,7 @@ import fr.scolia.mobile.core.certificationsEleve
 import fr.scolia.mobile.core.invitationsEleve
 import fr.scolia.mobile.core.mesPassagesOraux
 import fr.scolia.mobile.core.mesConvocationsExamens
+import fr.scolia.mobile.core.mesInscriptionsExamens
 import fr.scolia.mobile.core.mesResultatsExamens
 
 /**
@@ -59,6 +60,18 @@ private fun SectionsExamens(modele: AppModele, eleveId: String, prenom: String, 
             Examens.complementsConvocation(c).forEach {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            HorizontalDivider()
+        }
+    }
+
+    Titre("Inscriptions")
+    Chargeur("inscriptions-examens", modele::sessionPerdue, {
+        Lecture(client.mesInscriptionsExamens(), false, System.currentTimeMillis())
+    }) { toutes, _ ->
+        val l = Examens.inscriptionsDe(eleveId, toutes)
+        if (l.isEmpty()) Text("Aucune inscription pour $prenom.", Modifier.testTag("examens-inscriptions-vide"))
+        l.forEach { i ->
+            Ligne(Examens.libelleExamen(i.examen), Examens.etatInscription(i), modifier = Modifier.testTag("inscription-${i.inscriptionId}"))
             HorizontalDivider()
         }
     }

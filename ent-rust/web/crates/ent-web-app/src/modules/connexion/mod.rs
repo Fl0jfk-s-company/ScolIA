@@ -79,6 +79,17 @@ fn message_erreur(e: &ApiError) -> String {
     }
 }
 
+const MESSAGE_CODE_REFUSE: &str =
+    "Ce code n'a pas été accepté. Vérifiez-le : chaque code ne sert qu'une fois.";
+
+/// Refus d'un code de secours.
+fn message_code_refuse(e: &ApiError) -> String {
+    match e {
+        ApiError::NonConnecte | ApiError::Interdit(_) => MESSAGE_CODE_REFUSE.into(),
+        autre => message_erreur(autre),
+    }
+}
+
 /// Message générique quand le second facteur est abandonné.
 const MESSAGE_SECOND_FACTEUR_ECHOUE: &str =
     "La vérification par passkey a échoué. Saisissez à nouveau votre mot de passe.";
@@ -375,6 +386,44 @@ pub fn PageConnexion() -> impl IntoView {
         }
     };
 
+    // Sans passkey sous la main : un code de secours la remplace (lot A8). Le mot de passe déjà saisi est renvoyé avec.
+    let code_secours = RwSignal::new(String::new());
+    let connexion_code = {
+        let ouvrir_session = ouvrir_session.clone();
+        Callback::new(move |_| {
+            let code = code_secours.get_untracked().trim().to_string();
+            if en_cours.get_untracked() || code.is_empty() {
+                return;
+            }
+            let Some(etab) = etab_valide() else { return };
+            erreur.set(None);
+            en_cours.set(true);
+            let ouvrir_session = ouvrir_session.clone();
+            spawn_local(async move {
+                let resultat = session::client()
+                    .connexion_code_secours(
+                        email.get_untracked().trim(),
+                        &mot_de_passe.get_untracked(),
+                        etab,
+                        &code,
+                    )
+                    .await;
+                en_cours.set(false);
+                code_secours.set(String::new());
+                match resultat {
+                    Ok(Connexion::Ouverte(s)) => {
+                        appliquer(second_facteur, EvenementSecondFacteur::Reussite);
+                        ouvrir_session(s);
+                    }
+                    Ok(Connexion::PasskeyRequise(_)) => {
+                        erreur.set(Some(MESSAGE_CODE_REFUSE.into()))
+                    }
+                    Err(e) => erreur.set(Some(message_code_refuse(&e))),
+                }
+            });
+        })
+    };
+
     let reessayer_second_facteur = {
         let finir_passkey = finir_passkey.clone();
         Callback::new(move |_| {
@@ -504,6 +553,20 @@ pub fn PageConnexion() -> impl IntoView {
                                 }
                             })
                     }}
+
+                    <Show when=move || second_facteur.with(Option::is_some) && !en_cours.get()>
+                        <details class="connexion__code">
+                            <summary>"Je n'ai pas ma passkey : utiliser un code de secours"</summary>
+                            <ChampTexte
+                                id="code-secours"
+                                libelle="Code de secours"
+                                valeur=code_secours
+                                autocomplete="one-time-code"
+                                aide="Un des codes que vous avez notés dans « Sécurité du compte ». Il ne sert qu'une fois."
+                            />
+                            <Bouton variante=Variante::Secondaire on_click=connexion_code>"Me connecter avec ce code"</Bouton>
+                        </details>
+                    </Show>
 
                     <Bouton soumettre=true variante=Variante::Primaire en_cours=Signal::derive(move || en_cours.get())>
                         "Continuer"

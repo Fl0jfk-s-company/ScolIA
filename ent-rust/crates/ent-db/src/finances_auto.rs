@@ -993,9 +993,9 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::FacturationLire)
             .await?;
         let mut tx = self.fin_tx(etab).await?;
-        let r: Option<(bool, i32, i64, bool, bool, Option<i16>)> = sqlx::query_as(
+        let r: Option<(bool, i32, i64, bool, bool, Option<i16>, bool)> = sqlx::query_as(
             "SELECT relances_nocturnes, ecart_a_verifier_bps, exception_seuil_direction_centimes, aides_deduites,
-                    accord_payeur_credit, lot_prelevement_jour
+                    accord_payeur_credit, lot_prelevement_jour, arret_prelevements_depart_auto
                FROM ent_fin_parametres WHERE etablissement_id = $1",
         )
         .bind(etab)
@@ -1010,7 +1010,8 @@ impl PgEnt {
             aides_deduites,
             accord_payeur_credit,
             lot_prelevement_jour,
-        ) = r.unwrap_or((true, 2000, 15_000, true, false, None));
+            arret_prelevements_depart_auto,
+        ) = r.unwrap_or((true, 2000, 15_000, true, false, None, false));
         Ok(ReglagesFacturationAutoDto {
             relances_nocturnes,
             ecart_a_verifier_bps,
@@ -1018,6 +1019,7 @@ impl PgEnt {
             aides_deduites,
             accord_payeur_credit,
             lot_prelevement_jour,
+            arret_prelevements_depart_auto,
         })
     }
 
@@ -1055,10 +1057,10 @@ impl PgEnt {
         }
         sqlx::query(
             "INSERT INTO ent_fin_parametres (etablissement_id, relances_nocturnes, ecart_a_verifier_bps,
-                    exception_seuil_direction_centimes, aides_deduites, updated_by, accord_payeur_credit, lot_prelevement_jour)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                    exception_seuil_direction_centimes, aides_deduites, updated_by, accord_payeur_credit, lot_prelevement_jour, arret_prelevements_depart_auto)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
              ON CONFLICT (etablissement_id) DO UPDATE SET accord_payeur_credit = $7, relances_nocturnes = $2, ecart_a_verifier_bps = $3,
-                    exception_seuil_direction_centimes = $4, aides_deduites = $5, updated_by = $6, lot_prelevement_jour = $8, updated_at = now()",
+                    exception_seuil_direction_centimes = $4, aides_deduites = $5, updated_by = $6, lot_prelevement_jour = $8, arret_prelevements_depart_auto = $9, updated_at = now()",
         )
         .bind(etab)
         .bind(r.relances_nocturnes)
@@ -1068,6 +1070,7 @@ impl PgEnt {
         .bind(actor)
         .bind(r.accord_payeur_credit)
         .bind(r.lot_prelevement_jour)
+        .bind(r.arret_prelevements_depart_auto)
         .execute(&mut *tx)
         .await
         .map_err(db)?;

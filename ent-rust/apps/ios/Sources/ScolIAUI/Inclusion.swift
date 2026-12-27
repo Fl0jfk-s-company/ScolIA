@@ -80,7 +80,7 @@ private struct DetailAccompagne: View {
             Section("Ajouter une note") {
                 TextField("Note (\(Inclusion.noteMax) caractères au plus)", text: $texte, axis: .vertical).lineLimit(3...8)
                 Text(tente ? (erreurTexte ?? "") : "Décrivez les faits, sans nommer de trouble ni de diagnostic.")
-                    .font(.footnote).foregroundStyle(tente && erreurTexte != nil ? .red : .secondary)
+                    .font(Academie.police(.footnote)).foregroundStyle(tente && erreurTexte != nil ? .red : .secondary)
                 if let e = erreur { MessageErreur(texte: e) }
                 Button("Enregistrer la note") {
                     tente = true
@@ -170,7 +170,7 @@ private struct ListeAmenagements: View {
                     VStack(alignment: .leading) {
                         Ligne(titre: m.libelle, detail: m.explication.isEmpty ? nil : m.explication)
                         // L'avis de l'élève n'est jamais rendu à sa famille (confidentialité de l'élève).
-                        if !famille, let avis = m.avis, !avis.isEmpty { Text("Mon avis : \(Inclusion.libelleAvis(avis))").font(.subheadline) }
+                        if !famille, let avis = m.avis, !avis.isEmpty { Text("Mon avis : \(Inclusion.libelleAvis(avis))").font(Academie.police(.subheadline)) }
                         // Seul l'élève donne son avis (INC-283) ; le serveur refuse tout autre appelant.
                         if !famille { AvisEleve(modele: modele, eleveId: eleveId, mesure: m, recharger: recharger) }
                     }
@@ -191,14 +191,14 @@ private struct AvisEleve: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Cette mesure, pour moi :").font(.caption)
+            Text("Cette mesure, pour moi :").font(Academie.police(.caption))
             ForEach(Inclusion.avis, id: \.self) { avis in
                 Button(Inclusion.libelleAvis(avis)) { donner(avis) }
                     .buttonStyle(.bordered)
                     .disabled(envoi)
                     .accessibilityIdentifier("avis-\(mesure.code)-\(avis)")
             }
-            if let message { Text(message).foregroundStyle(.red).font(.caption) }
+            if let message { Text(message).foregroundStyle(.red).font(Academie.police(.caption)) }
         }
     }
 

@@ -215,6 +215,9 @@ pub enum EdtImportParseError {
     ClasseInconnue(String),
     #[error("ligne {0} : {1}")]
     Ligne(usize, Box<EdtImportParseError>),
+    /// Fichier d'un logiciel d'emploi du temps refusé (lecture ou contenu), en clair.
+    #[error("{0}")]
+    Fichier(String),
 }
 
 /// Les valeurs distinctes d'une liste, les cinq premières puis le nombre restant : tout se corrige en

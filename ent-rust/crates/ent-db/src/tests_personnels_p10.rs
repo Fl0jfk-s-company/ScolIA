@@ -344,6 +344,24 @@ async fn qualite_des_personnels_sans_nom() {
     assert_eq!(q.sans_passkey, 4);
     assert_eq!(q.engagements_limites_sans_fin, 1);
     assert_eq!(q.delegations_ouvertes_60_jours, 1);
+    assert_eq!(
+        (q.invitations_en_attente, q.services_vacants, q.classes_sans_pp, q.creneaux_sans_service, q.intervenants_sans_referent),
+        (0, 0, 0, 0, 0)
+    );
+    // Une qualification expirée compte une fois ; renouvelée, elle ne compte plus.
+    let propre = agent_de(ent, c.etab, c.propre).await;
+    for (jours, attendu) in [(-1, 1), (300, 0)] {
+        sqlx::query("INSERT INTO ent_agent_qualification (id, etablissement_id, agent_id, code, valable_jusqu_au) VALUES ($1, $2, $3, 'sst', $4)")
+            .bind(Uuid::new_v4())
+            .bind(c.etab)
+            .bind(propre)
+            .bind(c.jour + Duration::days(jours))
+            .execute(ent.pool())
+            .await
+            .expect("qualification");
+        let q = ent.qualite_personnels_for_actor(c.etab, c.direction, "direction").await.unwrap();
+        assert_eq!(q.qualifications_expirees, attendu);
+    }
     // Fermer l'accès du parti remet sa tuile à zéro.
     ent.acces_fermer_for_actor(c.etab, c.direction, "direction", c.parti, "depart").await.unwrap();
     let q = ent.qualite_personnels_for_actor(c.etab, c.direction, "direction").await.unwrap();

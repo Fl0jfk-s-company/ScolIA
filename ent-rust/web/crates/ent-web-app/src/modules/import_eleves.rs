@@ -1,44 +1,19 @@
-//! `/web/imports/eleves` : import d'un tableau d'élèves collé depuis un tableur, pour les
+//! Partie « coller un tableau » de `/web/imports/eleves` (voir `echanges_ecrans`) : import d'un tableau d'élèves collé depuis un tableur, pour les
 //! établissements sans export SIECLE. Aperçu d'abord ; le serveur (droit `imports.appliquer`)
 //! contrôle chaque ligne, repère les élèves déjà présents et n'écrit qu'à la validation.
 
 use ent_types::inscriptions::{ImportBody, LotImportDto};
-use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, Case, EnTetePage, Niveau, Squelette, ZoneTexte,
-};
+use ent_web_ui::{Alerte, Badge, Bouton, Case, Niveau, ZoneTexte};
 use leptos::prelude::*;
-use leptos_meta::Title;
 
 use crate::modules::import_siecle::{
     lignes_a_detailler, peut_valider, statut_ligne, ChangementsClasse, FoyersDesParents,
 };
-use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
-use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
 #[component]
-pub fn PageImportEleves() -> impl IntoView {
-    let droits = use_droits();
-    let ctx = session::use_session();
-    view! {
-        <Title text="Importer des élèves"/>
-        <EnTetePage
-            surtitre="Démarrage de l'établissement".to_string()
-            titre="Importer un tableau d'élèves".to_string()
-            sous_titre="Copiez votre tableau avec sa ligne de titres, séparé par des points-virgules : nom, prenom et date_naissance sont obligatoires ; sexe, ine, classe, regime (externe, demi_pension, interne), resp1_nom, resp1_prenom, resp1_email, resp1_telephone, resp1_lien et les mêmes avec resp2 sont facultatifs.".to_string()
-        />
-        {move || match ctx.moi.get() {
-            None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
-            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
-            Some(Ok(_)) if !droits.get().personnel => view! { <AccesRefuse message="Cette page est réservée au personnel."/> }.into_any(),
-            Some(Ok(_)) => view! { <Depot/> }.into_any(),
-        }}
-    }
-}
-
-#[component]
-fn Depot() -> impl IntoView {
+pub(crate) fn Depot() -> impl IntoView {
     let contenu = RwSignal::new(String::new());
     let legaux = RwSignal::new(false);
     let lot = RwSignal::new(None::<LotImportDto>);
@@ -62,7 +37,8 @@ fn Depot() -> impl IntoView {
     };
     view! {
         <RetourEcriture ecriture=ecr/>
-        <section class="fgc-section">
+        <section class="fgc-section" aria-labelledby="eleves-coller">
+            <h2 id="eleves-coller" class="vs-section-titre">"Ou coller un tableau"</h2>
             <ZoneTexte id="eleves-contenu" libelle="Tableau" valeur=contenu/>
             <Case id="eleves-legaux" libelle="Sans colonne « responsable légal » : tous les responsables du tableau sont légaux".to_string() coche=legaux/>
             <div class="fgc-actions"><Bouton en_cours=ecr.en_cours on_click=Callback::new(lire)>"Voir l'aperçu"</Bouton></div>

@@ -1,5 +1,6 @@
 //! Mise en place d'une école : préremplissage et contrôles purs, testés sans navigateur.
 
+use chrono::NaiveTime;
 use ent_types::referentiel_admin::NiveauDto;
 use ent_web_api::{EcoleProfilApi, EcoleProfilSaisiApi, JoursEcoleApi};
 use uuid::Uuid;
@@ -12,6 +13,10 @@ pub struct FicheProfil {
     pub directeur: String,
     pub seuil: String,
     pub mois: String,
+    /// « HH:MM » : au-delà, l'appel non clôturé est signalé en retard.
+    pub limite_matin: String,
+    pub limite_apres_midi: String,
+    pub alerte: bool,
     pub jours: [bool; 7],
 }
 
@@ -30,6 +35,9 @@ impl FicheProfil {
                         .unwrap_or_default(),
                     seuil: e.seuil_signalement.to_string(),
                     mois: e.mois_signalement.clone(),
+                    limite_matin: heure_texte(e.heure_limite_matin, "09:30"),
+                    limite_apres_midi: heure_texte(e.heure_limite_apres_midi, "14:30"),
+                    alerte: e.alerte_appel_retard.unwrap_or(true),
                     jours: [j.lun, j.mar, j.mer, j.jeu, j.ven, j.sam, j.dim],
                 }
             }
@@ -39,10 +47,22 @@ impl FicheProfil {
                 directeur: String::new(),
                 seuil: "4".to_string(),
                 mois: "civil".to_string(),
+                limite_matin: "09:30".to_string(),
+                limite_apres_midi: "14:30".to_string(),
+                alerte: true,
                 jours: [true, true, false, true, true, false, false],
             },
         }
     }
+}
+
+fn heure_texte(h: Option<NaiveTime>, defaut: &str) -> String {
+    h.map_or_else(|| defaut.to_string(), |h| h.format("%H:%M").to_string())
+}
+
+fn heure_saisie(t: &str) -> Result<NaiveTime, String> {
+    NaiveTime::parse_from_str(t.trim(), "%H:%M")
+        .map_err(|_| "Heure limite de l'appel : au format 09:30.".to_string())
 }
 
 /// Saisie prête à envoyer, ou le message à afficher.
@@ -76,6 +96,9 @@ pub fn composer_profil(site: &str, f: &FicheProfil) -> Result<EcoleProfilSaisiAp
         },
         seuil_signalement: Some(seuil),
         mois_signalement: Some(f.mois.clone()),
+        heure_limite_matin: Some(heure_saisie(&f.limite_matin)?),
+        heure_limite_apres_midi: Some(heure_saisie(&f.limite_apres_midi)?),
+        alerte_appel_retard: Some(f.alerte),
     })
 }
 
@@ -138,12 +161,20 @@ mod tests {
             },
             seuil_signalement: 6,
             mois_signalement: "glissant".into(),
+            heure_limite_matin: NaiveTime::from_hms_opt(10, 0, 0),
+            heure_limite_apres_midi: None,
+            alerte_appel_retard: Some(false),
         };
         let s = composer_profil(&e.site_id.to_string(), &FicheProfil::de(Some(&e))).unwrap();
         assert_eq!(s.directeur_user_id, e.directeur_user_id);
         assert_eq!(s.uai_ecole, e.uai_ecole);
         assert_eq!(s.jours, e.jours);
         assert_eq!(s.seuil_signalement, Some(6));
+        assert_eq!(s.heure_limite_matin, e.heure_limite_matin);
+        assert_eq!(
+            s.heure_limite_apres_midi,
+            NaiveTime::from_hms_opt(14, 30, 0)
+        );
     }
 
     #[test]

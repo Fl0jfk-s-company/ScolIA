@@ -56,6 +56,7 @@ mod repas;
 mod repas_r0;
 mod cdi;
 mod repas_droit;
+mod repas_r3_r9_r12;
 mod repas_menus;
 mod repas_plats;
 mod retard;
@@ -346,7 +347,7 @@ pub use repas::{
 pub use cdi::lieu;
 pub use cdi::{
     code_barres_depuis_numero, code_barres_saisi_admis, code_barres_valide, isbn13_depuis, issn_depuis, normaliser_texte,
-    normaliser_titre, refus_transition_statut, Adaptation, DevenirRetrait, DomaineExemplaire, EtatExemplaire,
+    normaliser_titre, manuel_degrade, refus_transition_statut, Adaptation, DevenirRetrait, DomaineExemplaire, EtatExemplaire,
     ModeAcquisition, NatureNotice, NiveauLecture, RoleAuteur, StatutExemplaire,
     duree_nature_par_defaut, echeance as echeance_pret, refus_pret, regle_par_defaut, CategorieEmprunteur,
 };
@@ -380,10 +381,15 @@ pub use ecole_appel::{
 };
 pub use repas_droit::{
     calculer_droit, causes_classees, expliquer_droit, service_ouvert_le, CauseNonRepas, Droit, EntreeDroit,
-    FormuleCode, SourceNonRepas, StatutDroit,
+    FormuleCode, SourceNonRepas, StatutDroit, limite_reservation,
+};
+pub use repas_r3_r9_r12::{
+    consigne_alimentaire, decider_carte, effectif_corrige, egalim_valide, grammes_par_convive, information_egalim,
+    pesee_valide, repartir_options, taux_presence, temoin_conserve_jusqu_au, temperature_conforme, Carte, FaitsCarte,
+    InstantPrevision, RaisonCarte, GRAMMES_MAX, NATURES_PESEE, POINTS_TEMPERATURE,
 };
 pub use repas_r0::{
-    controle_jour_dispense, controle_jour_dispense_regle, controle_jour_passage, empreinte_badge, heure_limite_defaut, heure_paris,
+    controle_jour_dispense,controle_jour_dispense_regle, controle_jour_passage, empreinte_badge, heure_limite_defaut, heure_paris,
     CauseDispense, CausePassage, NatureRefus, RefusRepas, SaisiePosteriori, DELAI_A_POSTERIORI_JOURS,
     HEURE_LIMITE_DEFAUT, HORIZON_DISPENSE_JOURS, PREFIXE_EMPREINTE_BADGE,
 };

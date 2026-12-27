@@ -88,6 +88,8 @@ pub fn routes() -> Router<AppState> {
         // Scolarité (D3) : déclencheurs de facturation.
         .route("/scolarite/eleves/{id}/regime", post(regime))
         .route("/scolarite/eleves/{id}/sortie", post(sortie))
+        .route("/scolarite/eleves/{id}/sortie/apercu", get(apercu_sortie))
+        .route("/scolarite/eleves/{id}/sortie/arret-prelevements", post(arret_prelevements_sortie).delete(reprise_prelevements_sortie))
 }
 
 #[derive(Deserialize)]
@@ -740,6 +742,48 @@ async fn regime(
             .await
             .map_err(map_db)?,
     ))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FiltreApercuSortie {
+    date: chrono::NaiveDate,
+}
+
+async fn apercu_sortie(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Query(q): Query<FiltreApercuSortie>,
+) -> Res<Json<ApercuSortieDto>> {
+    Ok(Json(
+        st.ent
+            .apercu_sortie_for_actor(s.etablissement_id, s.user_id, &s.role, id, q.date)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn arret_prelevements_sortie(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Query(q): Query<FiltreApercuSortie>,
+) -> Res<Json<ArretPrelevementsDto>> {
+    Ok(Json(
+        st.ent
+            .arreter_prelevements_depart_for_actor(s.etablissement_id, s.user_id, &s.role, id, q.date)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn reprise_prelevements_sortie(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent
+        .reprendre_prelevements_depart_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn sortie(

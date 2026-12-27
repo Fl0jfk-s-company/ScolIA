@@ -28,6 +28,8 @@ fn pilotage_exige_une_session() {
             format!("/pilotage/valeurs?code=effectifs.au_jour&periode_id={p}"),
             format!("/pilotage/comparaison?code=effectifs.au_jour&periode_id={p}"),
             format!("/pilotage/tableau?profil=direction&periode_id={p}"),
+            "/pilotage/parametrage".to_string(),
+            "/pilotage/modeles/direction".to_string(),
         ] {
             let r = m.appel("GET", &chemin, None, None).await;
             assert_eq!(r.statut.as_u16(), 401, "{chemin} : {}", r.texte);
@@ -51,6 +53,8 @@ fn famille_et_eleve_recoivent_403_sur_toutes_les_routes() {
             ("GET", format!("/pilotage/comparaison?code=effectifs.au_jour&periode_id={p}"), None),
             ("GET", format!("/pilotage/tableau?profil=direction&periode_id={p}"), None),
             ("PUT", "/pilotage/modeles/direction".to_string(), Some(json!({"tuiles": [{"code": "effectifs.au_jour", "largeur": 6}]}))),
+            ("GET", "/pilotage/modeles/direction".to_string(), None),
+            ("GET", "/pilotage/parametrage".to_string(), None),
             ("DELETE", "/pilotage/modeles/direction".to_string(), None),
             ("POST", "/pilotage/epingles".to_string(), Some(json!({"code": "effectifs.au_jour"}))),
             ("DELETE", "/pilotage/epingles/effectifs.au_jour".to_string(), None),

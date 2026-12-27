@@ -6,7 +6,7 @@ use axum::extract::{Path, State};
 use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ent_db::examens_ex3::{Controle, DeplacerPlace, ModifSalle, NouvelleSalle, PaireVoisins, PlaceVue, PlanVue, SalleVue};
+use ent_db::examens_ex3::{Controle, DeplacerPlace, ModifSalle, NouvelleSalle, PaireVoisins, PlaceVue, PlanVue, SalleVue, VoisinsVue};
 use ent_db::EntDbError;
 use serde::Serialize;
 use uuid::Uuid;
@@ -29,7 +29,7 @@ pub fn routes() -> Router<AppState> {
         .route("/examens/epreuves/{id}/controle", get(controle))
         .route("/examens/candidats/{id}/place", post(deplacer))
         .route("/examens/candidats/{id}/place/liberation", post(liberer))
-        .route("/examens/sessions/{id}/voisins", post(voisin_ajouter))
+        .route("/examens/sessions/{id}/voisins", get(voisins).post(voisin_ajouter))
         .route("/examens/sessions/{id}/voisins/retrait", post(voisin_retirer))
         .layer(axum::middleware::map_response(sans_cache))
 }
@@ -95,6 +95,10 @@ async fn deplacer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid
 async fn liberer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
     st.ent.examens_place_liberer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await
         .map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn voisins(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<VoisinsVue>>> {
+    json(st.ent.examens_voisins_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
 async fn voisin_ajouter(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(p): Json<PaireVoisins>) -> Res<StatusCode> {

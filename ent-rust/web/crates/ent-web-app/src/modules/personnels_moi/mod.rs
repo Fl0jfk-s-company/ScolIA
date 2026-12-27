@@ -8,16 +8,19 @@ pub mod modele;
 use chrono::NaiveDate;
 use ent_types::personnels::FicheAgentDto;
 use ent_web_ui::{
-    AccesRefuse, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Variante,
+    AccesRefuse, Bouton, Case, ChampTexte, EnTetePage, EtatVide, LienBouton, Selection, Squelette,
+    Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
 use crate::composants_metier::confirmation_detaillee::ConfirmationDetaillee;
+use crate::modules::visites::RappelVisites;
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::navigation::{MON_DOSSIER_ARRIVEE, MON_SERVICE};
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 use modele::{
@@ -42,7 +45,12 @@ pub fn PageMonEspace() -> impl IntoView {
             Some(Ok(_)) if !droits.get().personnel => {
                 view! { <AccesRefuse message="Cette page est réservée au personnel de l'établissement."/> }.into_any()
             }
-            Some(Ok(moi)) => view! { <MonAgent user=moi.user_id/> }.into_any(),
+            Some(Ok(moi)) => view! {
+                <RappelVisites/>
+                <p><LienBouton href=MON_SERVICE.to_string() variante=Variante::Secondaire>"Mon service : vœux, cours à venir, état à signer"</LienBouton></p>
+                <p><LienBouton href=MON_DOSSIER_ARRIVEE.to_string() variante=Variante::Secondaire>"Mon dossier : pièces à fournir, procès-verbal d'installation"</LienBouton></p>
+                <MonAgent user=moi.user_id/>
+            }.into_any(),
         }}
     }
 }

@@ -31,18 +31,18 @@ struct AppelerFamille: View {
 
     @ViewBuilder
     private func ordre(_ j: Joignables) -> some View {
-        ForEach(AppelFamille.avertissements(j), id: \.self) { Text($0).font(.footnote) }
+        ForEach(AppelFamille.avertissements(j), id: \.self) { Text($0).font(Academie.police(.footnote)) }
         if !j.aNePasAppeler.isEmpty {
-            Text("Ne pas appeler").font(.headline).foregroundStyle(.red)
+            Text("Ne pas appeler").font(Academie.police(.headline)).foregroundStyle(.red)
             ForEach(j.aNePasAppeler, id: \.nom) { Text("\($0.nom) : \($0.raison)").foregroundStyle(.red) }
         }
         if j.contacts.isEmpty { Text(AppelFamille.messagePersonne) }
         ForEach(j.contacts, id: \.rang) { c in
             VStack(alignment: .leading, spacing: 4) {
-                Text("\(c.rang). \(c.nom)").font(.headline)
-                Text(AppelFamille.detail(c)).font(.subheadline)
-                ForEach(c.mentions, id: \.self) { Text($0).font(.footnote) }
-                if !c.plages.isEmpty { Text("Joignable : \(c.plages.joined(separator: " ; "))").font(.footnote) }
+                Text("\(c.rang). \(c.nom)").font(Academie.police(.headline))
+                Text(AppelFamille.detail(c)).font(Academie.police(.subheadline))
+                ForEach(c.mentions, id: \.self) { Text($0).font(Academie.police(.footnote)) }
+                if !c.plages.isEmpty { Text("Joignable : \(c.plages.joined(separator: " ; "))").font(Academie.police(.footnote)) }
                 ForEach(AppelFamille.numeros(c), id: \.self) { n in
                     Button("Appeler \(n)") {
                         if let url = URL(string: QuiAppeler.lienTel(n)) { ouvrir(url) }

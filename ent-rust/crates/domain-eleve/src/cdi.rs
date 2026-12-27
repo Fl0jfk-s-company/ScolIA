@@ -239,6 +239,18 @@ impl NatureNotice {
     }
 }
 
+/// Manuel rendu : la dégradation n'est proposée que pour un écart significatif (abîmé ou hors service, et pire qu'à la remise).
+pub fn manuel_degrade(remis: EtatExemplaire, rendu: EtatExemplaire) -> bool {
+    let rang = |e| match e {
+        EtatExemplaire::Neuf => 0,
+        EtatExemplaire::Bon => 1,
+        EtatExemplaire::Use => 2,
+        EtatExemplaire::Abime => 3,
+        EtatExemplaire::HorsService => 4,
+    };
+    rang(rendu) >= 3 && rang(rendu) > rang(remis)
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Statuts d'exemplaire
 // ---------------------------------------------------------------------------------------------------------------
@@ -398,6 +410,15 @@ pub fn echeance(jour: chrono::NaiveDate, duree_jours: i32) -> chrono::NaiveDate 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn un_manuel_use_n_est_pas_degrade() {
+        use EtatExemplaire::*;
+        assert!(!manuel_degrade(Neuf, Use));
+        assert!(!manuel_degrade(Abime, Abime));
+        assert!(manuel_degrade(Bon, Abime));
+        assert!(manuel_degrade(Abime, HorsService));
+    }
 
     #[test]
     fn isbn13_valide_et_nettoye() {

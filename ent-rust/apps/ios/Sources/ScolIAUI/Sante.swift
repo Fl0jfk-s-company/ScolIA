@@ -75,8 +75,8 @@ private struct FileDeLInfirmerie: View {
         List {
             Chargeur(modele: modele, cle: "sante-file#\(version)", charger: { direct(try await modele.client!.fileInfirmerie()) }) { f, recharger in
                 if !f.infirmerie.ouverte {
-                    Text(Sante.libelleCause(f.infirmerie.cause)).font(.headline).foregroundStyle(.red)
-                    if let c = f.infirmerie.consigne, !c.isEmpty { Text(c).font(.subheadline) }
+                    Text(Sante.libelleCause(f.infirmerie.cause)).font(Academie.police(.headline)).foregroundStyle(.red)
+                    if let c = f.infirmerie.consigne, !c.isEmpty { Text(c).font(Academie.police(.subheadline)) }
                 }
                 if let m = message { MessageErreur(texte: m) }
                 Section("En route (\(f.enRoute.count))") {
@@ -89,12 +89,16 @@ private struct FileDeLInfirmerie: View {
                     if f.presents.isEmpty { Text("Personne à l'infirmerie.") }
                     ForEach(f.presents) { m in
                         LignePresent(modele: modele, mouvement: m) { retour in message = retour; recharger() }
+                        NavigationLink("Famille et remise") {
+                            FicheFamilleSante(modele: modele, mouvement: m, remis: recharger)
+                        }
+                        .accessibilityIdentifier("famille-\(m.id)")
                     }
                 }
                 if !f.aValider.isEmpty {
                     Section("Premiers secours à valider (\(f.aValider.count))") {
                         ForEach(f.aValider) { Ligne(titre: $0.eleveNom, detail: $0.classe, droite: heureHm($0.arriveeLe)) }
-                        Text("La validation se fait sur le web.").font(.footnote)
+                        Text("La validation se fait sur le web.").font(Academie.police(.footnote))
                     }
                 }
             }
@@ -107,13 +111,16 @@ private struct LigneEnRoute: View {
     let mouvement: MouvementInfirmerie
     let termine: (String?) -> Void
     @State private var envoi = false
+    @State private var confidentiel = false
 
     var body: some View {
         VStack(alignment: .leading) {
             Ligne(titre: mouvement.eleveNom + (mouvement.urgent ? " · urgent" : ""), detail: mouvement.classe, droite: heureHm(mouvement.envoyeLe))
+            Toggle("Arrivée confidentielle (aucun lieu publié, hors vue de la vie scolaire)", isOn: $confidentiel)
+                .accessibilityIdentifier("confidentiel-\(mouvement.id)")
             Button("Est arrivé(e)") {
                 envoi = true
-                let corps = ArriveeBody(eleveId: mouvement.eleveId)
+                let corps = ArriveeBody(eleveId: mouvement.eleveId, confidentiel: confidentiel)
                 Task { @MainActor in
                     let retour = await ecrire(modele) {
                         _ = try await modele.cles.executer(Sante.intentionArrivee(corps)) { k in
@@ -193,9 +200,9 @@ private struct DialogueIssue: View {
                     }
                 }
                 if let c = choix, Sante.issueGrave(c) {
-                    Text("Cette issue est enregistrée au registre et signalée à la vie scolaire.").font(.footnote)
+                    Text("Cette issue est enregistrée au registre et signalée à la vie scolaire.").font(Academie.police(.footnote))
                 }
-                Text("La remise à la famille, à l'internat ou au transport se fait sur le web (contrôle d'identité).").font(.footnote)
+                Text("La remise à la famille, à l'internat ou au transport se fait depuis « Famille et remise ».").font(Academie.police(.footnote))
             }
             .navigationTitle("Issue de \(mouvement.eleveNom)")
             .toolbar {
@@ -243,7 +250,7 @@ private struct RegistreDesPai: View {
                 ForEach(lignes.filter(Sante.aTraiter) + lignes.filter { !Sante.aTraiter($0) }) { l in
                     Ligne(titre: "\(l.nom) \(l.prenom)", detail: detailRegistre(l), droite: l.echeance.map { "échéance \(dateFr($0))" })
                 }
-                Text("La rédaction et les signatures se font sur le web.").font(.footnote)
+                Text("La rédaction et les signatures se font sur le web.").font(Academie.police(.footnote))
             }
         }
     }
@@ -294,7 +301,7 @@ private struct PaiDe: View {
                         }
                         SignerPai(modele: modele, pai: pai, version: v, recharger: recharger)
                     }
-                    Text("Le contenu détaillé se consulte sur le web.").font(.footnote)
+                    Text("Le contenu détaillé se consulte sur le web.").font(Academie.police(.footnote))
                 } else {
                     Text("Aucun PAI à afficher.")
                 }

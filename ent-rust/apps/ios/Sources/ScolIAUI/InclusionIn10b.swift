@@ -25,7 +25,7 @@ struct EcranElevesAmenages: View {
                 let aOuvrir = InclusionIn10b.aOuvrir(liste)
                 if aOuvrir > 0 {
                     Text(aOuvrir == 1 ? "1 élève dont vous n'avez pas pris connaissance." : "\(aOuvrir) élèves dont vous n'avez pas pris connaissance.")
-                        .font(.subheadline)
+                        .font(Academie.police(.subheadline))
                 }
                 ForEach(liste) { e in
                     VStack(alignment: .leading) {
@@ -75,15 +75,15 @@ private struct Convocation: View {
             Ligne(titre: "\(InclusionIn10b.libelleNature(c.nature)) — \(c.prenom) \(c.nom)",
                   detail: [InclusionIn10b.quand(c, dateFr: dateFr), c.lieu].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " — "),
                   droite: InclusionIn10b.libelleStatut(c.statut))
-            Text("Vous êtes convoqué en tant que : \(InclusionIn10b.libelleQualite(c.qualite))").font(.caption)
+            Text("Vous êtes convoqué en tant que : \(InclusionIn10b.libelleQualite(c.qualite))").font(Academie.police(.caption))
             // Texte traduit générique (sans donnée d'élève), uniquement dans la langue demandée, avec la mention de référence.
             if let m = InclusionIn10b.traductionAffichable(c, langue: langue) {
                 Text(m.texte).padding(.top, 4)
-                Text(InclusionIn10b.mentionTraduction).font(.caption)
+                Text(InclusionIn10b.mentionTraduction).font(Academie.police(.caption))
             }
             // Relevé codé d'une réunion diffusée : jamais le compte rendu.
             if let r = c.releve, !r.isEmpty {
-                Text("Décisions prises").font(.subheadline.bold())
+                Text("Décisions prises").font(Academie.police(.subheadline).bold())
                 ForEach(Array(r.enumerated()), id: \.offset) { _, d in Text("• \(InclusionIn10b.libelleDecision(d))") }
             }
         }

@@ -20,7 +20,7 @@ struct EcranInternatVoeux: View {
                 if l.isEmpty { Text(InternatVoeux.aucuneAnnee) }
                 ForEach(l) { VoeuxEnfant(modele: modele, a: $0) }
             }
-            Section { Text(InternatVoeux.mentionWeb).font(.footnote).foregroundStyle(.secondary) }
+            Section { Text(InternatVoeux.mentionWeb).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
         }
         .navigationTitle("Vœux de cohabitation")
         .masqueSiCapture()
@@ -66,7 +66,7 @@ private struct Saisie: View {
                 Text(InternatVoeux.resume(v, choix))
                 ForEach(Array(choix.enumerated()), id: \.element) { i, id in
                     VStack(alignment: .leading) {
-                        Text(InternatVoeux.ligneChoix(v, id, i + 1)).font(.headline)
+                        Text(InternatVoeux.ligneChoix(v, id, i + 1)).font(Academie.police(.headline))
                         if i > 0 {
                             Button("Passer au rang \(i)") { choix = InternatVoeux.monter(choix, id) }.disabled(envoi)
                         }

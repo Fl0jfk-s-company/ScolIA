@@ -7,3 +7,7 @@ GET /eleves/{id}/repas/dispenses
 POST /eleves/{id}/repas/dispenses
 POST /eleves/{id}/repas/dispenses/{id}/annuler
 GET /menus-cantine
+# R4 : calendrier des repas et réservations.
+GET /eleves/{id}/repas/calendrier
+POST /eleves/{id}/repas/reservations
+POST /eleves/{id}/repas/reservations/{id}/annuler

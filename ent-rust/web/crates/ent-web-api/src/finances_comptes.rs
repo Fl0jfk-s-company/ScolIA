@@ -6,10 +6,11 @@
 
 use chrono::NaiveDate;
 use ent_types::finances_comptes::{
-    CompteDto, CompteEnfantDto, CompteIncompletDto, ConsequenceDto, DesignationAAccepterDto,
-    DesignationMandatBody, GuichetCompteDto, GuichetPayeurDto, JournalLigneDto, PayeursDto,
-    PriseEnChargeDto, RapportAlertesDto, RegleFratrieDto, ResultatConsequencesDto,
-    ResultatDesignationDto, TacheDto, TrancheImposeeBody,
+    AccuseDemandeDto, CompteDto, CompteEnfantDto, CompteIncompletDto, ConsequenceDto,
+    DesignationAAccepterDto, DesignationMandatBody, GuichetCompteDto, GuichetPayeurDto,
+    JournalLigneDto, MonCompteDto, PayeursDto, PriseEnChargeDto, RapportAlertesDto,
+    RapportRepriseDto, RegleFratrieDto, ResultatConsequencesDto, ResultatDesignationDto, TacheDto,
+    TrancheImposeeBody,
 };
 use serde::Serialize;
 use uuid::Uuid;
@@ -64,7 +65,41 @@ pub struct SaisiePriseEnCharge {
     pub plafond_centimes: Option<i64>,
 }
 
+/// Corps de `POST /finances/famille/demande-repartition` : un parent seul demande au secrétariat de répartir la facture.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SaisieDemandeRepartition {
+    pub eleve_id: Uuid,
+    pub categorie: String,
+    pub commentaire: Option<String>,
+}
+
 impl ApiClient {
+    /// `POST /finances/comptes/reprise` : crée les comptes payeurs des foyers existants (reprise, sans doublon).
+    pub async fn finances_reprendre_comptes(&self) -> Result<RapportRepriseDto, ApiError> {
+        self.appel(Methode::Post, "/finances/comptes/reprise", None)
+            .await
+    }
+
+    /// `GET /finances/mes-comptes` : les comptes payeurs de la personne connectée.
+    pub async fn finances_mes_comptes(&self) -> Result<Vec<MonCompteDto>, ApiError> {
+        self.appel(Methode::Get, "/finances/mes-comptes", None)
+            .await
+    }
+
+    /// `POST /finances/famille/demande-repartition` : crée une tâche pour le secrétariat, ne change rien.
+    pub async fn finances_demander_repartition(
+        &self,
+        saisie: &SaisieDemandeRepartition,
+    ) -> Result<AccuseDemandeDto, ApiError> {
+        let corps = serde_json::to_value(saisie).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            "/finances/famille/demande-repartition",
+            Some(corps),
+        )
+        .await
+    }
+
     /// `GET /finances/guichet/recherche` : nom et prénom complets du payeur présent (5 résultats au plus, sans
     /// adresse ni solde). Soumise au quota du guichet et journalisée. `auth` : `presentiel`, `espace_connecte` ou
     /// `rappel_numero_enregistre`.

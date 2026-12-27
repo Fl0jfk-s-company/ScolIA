@@ -6,7 +6,7 @@
 //! Les actions de l'agent sur lui-même (contact d'urgence, photo, pause) n'exigent aucune action à
 //! accorder : seulement d'être un agent de l'établissement (portée `moi`, §14.2).
 
-use chrono::{Duration, NaiveDate};
+use chrono::{Duration, NaiveDate, Utc};
 use ent_auth::{Action, Role};
 use ent_events::types;
 use ent_types::personnels::*;
@@ -21,7 +21,7 @@ use crate::personnels::{
     publier_tx, CODES_QUALIFICATION, FAMILLES_FONCTION, LIENS_URGENCE, MOTIFS_RESTREINTE,
     PAUSE_MAX_JOURS, SYSTEMES_IDENTIFIANT,
 };
-use crate::service::{EntDbError, PgEnt};
+use crate::service::{EntDbError, OperationCompte, PgEnt};
 use crate::tenant_tx::TenantTx;
 
 /// id, code, libellé, famille, profil proposé, établissement (NULL = fournie).
@@ -103,9 +103,12 @@ impl PgEnt {
             .map_err(db)?;
         let engagements = engagements_agent_tx(&mut tx, etab, agent_id, jour, true).await?;
         let fonctions = fonctions_tx(&mut tx, etab, agent_id).await?;
-        let disciplines: Vec<AgentDisciplineDto> = sqlx::query_as::<_, (Uuid, Option<Uuid>, Option<String>, bool, NaiveDate, Option<NaiveDate>)>(
-            "SELECT id, matiere_id, code_discipline_poste, principale, du, au FROM ent_agent_discipline
-              WHERE etablissement_id = $1 AND agent_id = $2 AND annule_le IS NULL ORDER BY du",
+        type LigneDiscipline = (Uuid, Option<Uuid>, Option<String>, bool, NaiveDate, Option<NaiveDate>, Option<String>);
+        let disciplines: Vec<AgentDisciplineDto> = sqlx::query_as::<_, LigneDiscipline>(
+            "SELECT d.id, d.matiere_id, d.code_discipline_poste, d.principale, d.du, d.au, m.libelle
+               FROM ent_agent_discipline d
+               LEFT JOIN ent_matiere m ON m.etablissement_id = d.etablissement_id AND m.id = d.matiere_id
+              WHERE d.etablissement_id = $1 AND d.agent_id = $2 AND d.annule_le IS NULL ORDER BY d.du",
         )
         .bind(etab)
         .bind(agent_id)
@@ -113,9 +116,10 @@ impl PgEnt {
         .await
         .map_err(db)?
         .into_iter()
-        .map(|(id, matiere_id, code, principale, du, au)| AgentDisciplineDto {
+        .map(|(id, matiere_id, code, principale, du, au, matiere_libelle)| AgentDisciplineDto {
             id,
             matiere_id,
+            matiere_libelle,
             code_discipline_poste: code,
             principale,
             du,
@@ -177,7 +181,61 @@ impl PgEnt {
         } else {
             None
         };
+        let compte: Option<(Uuid, String, String, Option<NaiveDate>, i64)> = if self
+            .a_action_etablissement(etab, actor, role, Action::PersonnelsGerer)
+            .await?
+        {
+            sqlx::query_as(
+                "SELECT m.user_id, m.role, m.etat, m.date_fin,
+                        (SELECT count(*) FROM ent_passkey_credential c WHERE c.user_id = m.user_id)
+                   FROM ent_personne p
+                   JOIN ent_membership m ON m.etablissement_id = p.etablissement_id AND m.user_id = p.user_id
+                  WHERE p.etablissement_id = $1 AND p.id = $2",
+            )
+            .bind(etab)
+            .bind(a.personne_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+        } else {
+            None
+        };
+        // PRS-106 : l'agent voit, par fonction, qui a ouvert sa fiche (« Consultations de mon dossier »).
+        if !soi {
+            crate::acces_traces::ecrire_trace_tx(
+                &mut tx,
+                etab,
+                Uuid::new_v4(),
+                actor,
+                role,
+                None,
+                "fiche_agent",
+                &crate::acces_traces::ContexteTrace {
+                    perimetre: crate::acces_traces::Perimetre::Dans,
+                    motif: None,
+                    personne: Some(a.personne_id),
+                },
+                Utc::now(),
+            )
+            .await?;
+        }
         tx.commit().await.map_err(db)?;
+        let acces = match compte {
+            None => None,
+            // Un accès de parent n'est pas un accès de personnel : il ne se gère pas ici.
+            Some((_, profil, ..)) if !Role::parse(&profil).is_some_and(Role::is_staff) => None,
+            Some((user_id, profil, etat, date_fin, passkeys)) => {
+                let gerable = match self
+                    .cible_compte_autorisee(etab, actor, role, user_id, OperationCompte::Acces)
+                    .await
+                {
+                    Ok(_) => true,
+                    Err(EntDbError::Forbidden) => false,
+                    Err(e) => return Err(e),
+                };
+                Some(AccesAgentDto { user_id, profil, etat, date_fin, passkeys, gerable })
+            }
+        };
         Ok(FicheAgentDto {
             agent_id,
             identite,
@@ -202,6 +260,7 @@ impl PgEnt {
             qualifications,
             identifiants,
             contacts_urgence,
+            acces,
         })
     }
 
@@ -461,6 +520,7 @@ impl PgEnt {
         Ok(AgentDisciplineDto {
             id,
             matiere_id: body.matiere_id,
+            matiere_libelle: None,
             code_discipline_poste: code.map(str::to_string),
             principale: body.principale,
             du,

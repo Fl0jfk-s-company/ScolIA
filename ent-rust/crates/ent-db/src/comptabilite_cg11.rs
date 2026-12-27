@@ -376,6 +376,98 @@ async fn cle_dto(conn: &mut sqlx::PgConnection, etab: Uuid, id: Uuid) -> Result<
     })
 }
 
+
+/// Fonctions soumises à un régime pendant le doublon et leur régime par défaut (§33.1).
+pub const FONCTIONS_REGIME: [(&str, &str); 5] = [
+    ("budget_achats", "reel"),
+    ("factures_paiements", "reel"),
+    ("facturation_familles", "hors_scolia"),
+    ("realise_produits", "reel"),
+    ("rapprochement_caisse", "parallele"),
+];
+
+impl PgEnt {
+    /// Régime en vigueur de chaque fonction : la dernière décision, sinon la valeur par défaut du doublon (`comptabilite.lire`).
+    pub async fn cg_regimes_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<RegimeFonctionDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteLire).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<(String, String, String, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT DISTINCT ON (fonction) fonction, regime, motif, decide_le FROM ent_cg_regime_fonction \
+              WHERE etablissement_id = $1 ORDER BY fonction, decide_le DESC, id",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(FONCTIONS_REGIME
+            .iter()
+            .map(|(fonction, defaut)| match l.iter().find(|(f, ..)| f == fonction) {
+                Some((_, regime, motif, le)) => RegimeFonctionDto {
+                    fonction: (*fonction).to_string(),
+                    regime: regime.clone(),
+                    par_defaut: false,
+                    motif: Some(motif.clone()),
+                    decide_le: Some(*le),
+                },
+                None => RegimeFonctionDto { fonction: (*fonction).to_string(), regime: (*defaut).to_string(), par_defaut: true, motif: None, decide_le: None },
+            })
+            .collect())
+    }
+
+    /// Décide le régime d'une fonction (`comptabilite.parametrer`, décision de la direction, jamais automatique) : motif obligatoire,
+    /// historique conservé. Décider le régime déjà en vigueur est refusé (rien à changer).
+    pub async fn cg_decider_regime_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &DecideRegimeBody,
+        maintenant: DateTime<Utc>,
+    ) -> Result<Vec<RegimeFonctionDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::ComptabiliteParametrer).await?;
+        if !FONCTIONS_REGIME.iter().any(|(f, _)| *f == b.fonction) {
+            return Err(refus("fonction inconnue"));
+        }
+        if !matches!(b.regime.as_str(), "reel" | "parallele" | "hors_scolia") {
+            return Err(refus("régime : réel, parallèle ou hors ScolIA"));
+        }
+        let motif = b.motif.trim();
+        if motif.chars().count() < 3 || motif.chars().count() > 300 {
+            return Err(refus("motif de 3 à 300 caractères"));
+        }
+        let en_vigueur = self
+            .cg_regimes_a(etab, actor, role)
+            .await
+            .ok()
+            .and_then(|l| l.into_iter().find(|r| r.fonction == b.fonction));
+        if let Some(r) = en_vigueur {
+            if r.regime == b.regime && !r.par_defaut {
+                return Err(conflit("ce régime est déjà en vigueur"));
+            }
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO ent_cg_regime_fonction (id, etablissement_id, fonction, regime, motif, decide_par_user_id, decide_le) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(&b.fonction)
+        .bind(&b.regime)
+        .bind(motif)
+        .bind(actor)
+        .bind(maintenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        geste(&mut tx, etab, actor, "regime_fonction_decide", Some(id), Some(&format!("{}:{}", b.fonction, b.regime)), maintenant).await?;
+        tx.commit().await.map_err(db)?;
+        self.cg_regimes_a(etab, actor, role).await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -5,10 +5,14 @@
 //! ni de famille (R-CG21).
 
 mod achats;
+mod catalogue;
+mod contrats;
 mod fournisseurs;
 pub(crate) mod modele;
 
 pub use achats::PageAchats;
+pub use catalogue::{PageCatalogueAchats, ADRESSE_CATALOGUE_ACHATS};
+pub use contrats::{PageContrats, ADRESSE_CONTRATS};
 pub use fournisseurs::PageFournisseurs;
 
 use leptos::prelude::*;

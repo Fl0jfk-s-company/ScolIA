@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::{ApiClient, ApiError, Methode};
 
 impl ApiClient {
-    /// `GET /personnels/qualite` : cinq décomptes, jamais de nom.
+    /// `GET /personnels/qualite` : les décomptes de qualité, jamais de nom.
     pub async fn personnels_qualite(&self) -> Result<QualitePersonnelsDto, ApiError> {
         self.appel(Methode::Get, "/personnels/qualite", None).await
     }

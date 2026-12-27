@@ -1,9 +1,17 @@
 package fr.scolia.mobile.app.ui
 
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import fr.scolia.mobile.app.R
 
 /**
  * Jetons « Académie » : mêmes valeurs que `ent-rust/web/crates/ent-web-ui/style/ui.css`
@@ -45,4 +53,49 @@ object Academie {
         surfaceVariant = Color(0xFF25282D), onSurfaceVariant = Color(0xFFB5AFA2),
         outline = Color(0xFF4A4D54), error = Color(0xFFE59A7A),
     )
+
+    // Polices embarquées dans res/font (DESIGN_SYSTEM_SCOLIA.md §2) ; licences OFL dans assets/licences.
+    val Inter = FontFamily(
+        Font(R.font.inter_regular, FontWeight.Normal),
+        Font(R.font.inter_medium, FontWeight.Medium),
+        Font(R.font.inter_semibold, FontWeight.SemiBold),
+    )
+    val Cormorant = FontFamily(
+        Font(R.font.cormorant_garamond_semibold, FontWeight.SemiBold),
+        Font(R.font.cormorant_garamond_medium_italic, FontWeight.Medium, FontStyle.Italic),
+    )
+    val Cinzel = FontFamily(Font(R.font.cinzel_semibold, FontWeight.SemiBold))
+    val SourceSerif = FontFamily(
+        Font(R.font.source_serif_regular, FontWeight.Normal),
+        Font(R.font.source_serif_italic, FontWeight.Normal, FontStyle.Italic),
+    )
+
+    private fun TextStyle.titre(taille: Int, ligne: Int) =
+        copy(fontFamily = Cormorant, fontWeight = FontWeight.SemiBold, fontSize = taille.sp, lineHeight = ligne.sp, letterSpacing = 0.sp)
+
+    private fun TextStyle.texte() = copy(fontFamily = Inter)
+
+    /**
+     * Titres en Cormorant Garamond (agrandi : son œil est petit), interface en Inter. Les tailles restent en `sp` :
+     * le réglage « taille du texte » du système est respecté.
+     */
+    val typographie: Typography = Typography().let { t ->
+        t.copy(
+            displayLarge = t.displayLarge.titre(60, 64),
+            displayMedium = t.displayMedium.titre(50, 56),
+            displaySmall = t.displaySmall.titre(40, 46),
+            headlineLarge = t.headlineLarge.titre(36, 42),
+            headlineMedium = t.headlineMedium.titre(32, 38),
+            headlineSmall = t.headlineSmall.titre(28, 34),
+            titleLarge = t.titleLarge.titre(26, 32),
+            titleMedium = t.titleMedium.texte(),
+            titleSmall = t.titleSmall.texte(),
+            bodyLarge = t.bodyLarge.texte(),
+            bodyMedium = t.bodyMedium.texte(),
+            bodySmall = t.bodySmall.texte(),
+            labelLarge = t.labelLarge.texte(),
+            labelMedium = t.labelMedium.texte(),
+            labelSmall = t.labelSmall.texte(),
+        )
+    }
 }

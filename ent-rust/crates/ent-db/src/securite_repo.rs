@@ -30,6 +30,8 @@ pub(crate) fn roles_passkey_defaut(env_non_prod: bool, moteur_configure: bool) -
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PolitiqueSecurite {
     pub passkey_obligatoire_roles: Vec<String>,
+    /// Délai avant l'effet d'une réinitialisation de passkeys par la direction (0, 4 ou 24 heures ; 0 par défaut).
+    pub passkey_reset_delai_heures: i32,
 }
 
 impl PgEnt {
@@ -38,20 +40,17 @@ impl PgEnt {
         &self,
         etablissement_id: Uuid,
     ) -> Result<PolitiqueSecurite, EntDbError> {
-        let row: Option<(Vec<String>,)> = sqlx::query_as(
-            "SELECT passkey_obligatoire_roles FROM ent_politique_securite
+        let row: Option<(Vec<String>, i32)> = sqlx::query_as(
+            "SELECT passkey_obligatoire_roles, passkey_reset_delai_heures FROM ent_politique_securite
               WHERE etablissement_id = $1",
         )
         .bind(etablissement_id)
         .fetch_optional(&mut *crate::tenant_tx::TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?)
         .await
         .map_err(db)?;
-        Ok(PolitiqueSecurite {
-            passkey_obligatoire_roles: match row {
-                Some((r,)) => r,
-                None => self.roles_passkey_par_defaut(),
-            },
-        })
+        let (passkey_obligatoire_roles, passkey_reset_delai_heures) =
+            row.unwrap_or_else(|| (self.roles_passkey_par_defaut(), 0));
+        Ok(PolitiqueSecurite { passkey_obligatoire_roles, passkey_reset_delai_heures })
     }
 
     /// Rôles soumis à la passkey tant que la politique n'a jamais été fixée (audit S3).
@@ -114,9 +113,13 @@ impl PgEnt {
         actor_user_id: Uuid,
         actor_role: &str,
         roles: &[String],
+        reset_delai_heures: Option<i32>,
     ) -> Result<PolitiqueSecurite, EntDbError> {
         if !matches!(Role::parse(actor_role), Some(Role::Admin | Role::Direction)) {
             return Err(EntDbError::Forbidden);
+        }
+        if reset_delai_heures.is_some_and(|h| ![0, 4, 24].contains(&h)) {
+            return Err(EntDbError::SaisieInvalide("Délai : immédiat, 4 heures ou 24 heures."));
         }
         let mut canon: Vec<String> = Vec::new();
         for r in roles {
@@ -135,19 +138,22 @@ impl PgEnt {
             self.passkey_engine()?;
         }
         let mut txw = crate::tenant_tx::TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
-        sqlx::query(
+        let (delai,): (i32,) = sqlx::query_as(
             "INSERT INTO ent_politique_securite
-                 (etablissement_id, passkey_obligatoire_roles, modifie_par_user_id, modifie_at)
-             VALUES ($1, $2, $3, now())
+                 (etablissement_id, passkey_obligatoire_roles, modifie_par_user_id, modifie_at, passkey_reset_delai_heures)
+             VALUES ($1, $2, $3, now(), COALESCE($4, 0))
              ON CONFLICT (etablissement_id) DO UPDATE
                 SET passkey_obligatoire_roles = EXCLUDED.passkey_obligatoire_roles,
                     modifie_par_user_id = EXCLUDED.modifie_par_user_id,
-                    modifie_at = now()",
+                    passkey_reset_delai_heures = COALESCE($4, ent_politique_securite.passkey_reset_delai_heures),
+                    modifie_at = now()
+             RETURNING passkey_reset_delai_heures",
         )
         .bind(etablissement_id)
         .bind(&canon)
         .bind(actor_user_id)
-        .execute(&mut *txw)
+        .bind(reset_delai_heures)
+        .fetch_one(&mut *txw)
         .await
         .map_err(db)?;
         txw.commit().await.map_err(db)?;
@@ -178,11 +184,12 @@ impl PgEnt {
             actor_role,
             "politique_securite",
             "Politique de sécurité : passkey obligatoire",
-            serde_json::json!({ "passkey_obligatoire_roles": canon }),
+            serde_json::json!({ "passkey_obligatoire_roles": canon, "passkey_reset_delai_heures": delai }),
         )
         .await;
         Ok(PolitiqueSecurite {
             passkey_obligatoire_roles: canon,
+            passkey_reset_delai_heures: delai,
         })
     }
 

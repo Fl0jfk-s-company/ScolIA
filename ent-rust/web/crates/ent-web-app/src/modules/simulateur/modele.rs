@@ -14,9 +14,10 @@ pub fn centiemes(v: i64) -> String {
     }
 }
 
-/// « 97,5 » (ou « 97.5 ») → 9750 centièmes. Deux décimales au plus.
+/// « 97,5 » (ou « 97.5 ») → 9750 centièmes. Deux décimales au plus ; les espaces de milliers sont admises.
 pub fn lire_centiemes(s: &str) -> Option<i64> {
-    let s = s.trim().replace(',', ".");
+    let s: String = s.chars().filter(|c| !c.is_whitespace()).collect();
+    let s = s.replace(',', ".");
     let (negatif, s) = match s.strip_prefix('-') {
         Some(r) => (true, r),
         None => (false, s.as_str()),
@@ -128,6 +129,8 @@ mod tests {
         assert_eq!(centiemes(-160), "-1,6");
         assert_eq!(centiemes(5), "0,05");
         assert_eq!(lire_centiemes("97,5"), Some(9750));
+        assert_eq!(lire_centiemes("1 200,50"), Some(120_050));
+        assert_eq!(lire_centiemes("12\u{202f}000"), Some(1_200_000));
         assert_eq!(lire_centiemes("-1.05"), Some(-105));
         assert_eq!(lire_centiemes("1,234"), None);
         assert_eq!(lire_centiemes(""), None);

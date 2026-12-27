@@ -1,0 +1,11 @@
+{
+  "corps": {
+    "conflit": false,
+    "eleve_id": "e1",
+    "fait_id": "f1",
+    "marque": "present",
+    "renvoi_infirmerie": false
+  },
+  "route": "POST /internat/appels/{id}/pointages",
+  "statut": 201
+}

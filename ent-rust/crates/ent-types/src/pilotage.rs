@@ -127,3 +127,23 @@ pub struct TuileModeleBody {
 pub struct EpingleBody {
     pub code: String,
 }
+
+/// Réglage d'un indicateur (`GET /pilotage/parametrage`) : masqués compris.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ReglageIndicateurDto {
+    pub code: String,
+    pub domaine: String,
+    pub libelle: String,
+    /// Seuil de départ de l'indicateur : l'établissement peut le relever, jamais l'abaisser.
+    pub k_defaut: i64,
+    pub k: i64,
+    pub masque: bool,
+}
+
+/// Composition en vigueur d'un profil (`GET /pilotage/modeles/{profil}`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ModeleDto {
+    pub profil: String,
+    pub modele_etablissement: bool,
+    pub tuiles: Vec<TuileModeleBody>,
+}

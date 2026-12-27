@@ -89,3 +89,7 @@ Droits (D-017) : `formulaires.creer` (établissement ou **mes classes** ; direct
 - Tests Postgres 16 local (données fictives), `--test-threads=1` : FO2 8/8, FO3 7/7, FO0 et FO1 (régression : leur purge supprime d'abord les tables FO2 et FO3), `tests_rls`, registres, fusion.
 - Jamais `cargo fmt --all` : seuls les **fichiers nouveaux** sont formatés (`rustfmt`) ; aucun `#[ignore]` ; aucun test ne dépend de l'heure réelle (jours lus en base avec de larges marges, expirations écrites à l'instant voulu).
 - `cargo +1.99.0 metadata --locked` : voir le message de fin de lot.
+
+## Suite du 2026-12-26 : « qui a consenti », papier et guichet
+
+`/web/autorisations/suivi` (grille d'une classe par accord et usage, détail par élève) ; `GET /accords/objets/{code}/eleves/{eleve_id}/suivi` et `POST /accords/saisie` (droit `autorisations.gerer`). La saisie crée la décision du responsable (canal `papier` ou `guichet`, agent tracé) ; refusée si l'objet exige S2, si le texte a changé, ou si le responsable a répondu en ligne depuis la date du papier. Limites : responsable sans compte non saisissable ; aucune pièce numérisée jointe ; signature électronique S1/S2 toujours sans écran ; mobile : rien (saisie réservée au web, D-003).

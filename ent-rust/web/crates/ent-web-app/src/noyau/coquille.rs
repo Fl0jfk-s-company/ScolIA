@@ -291,6 +291,49 @@ pub fn AppCoquille() -> impl IntoView {
                     .is_ok_and(|l| !l.is_empty())
         }
     });
+    let livret = LocalResource::new(move || {
+        let d = droits.get();
+        async move {
+            let client = session::client();
+            if d.portail_famille || d.mes_absences {
+                client.lsl_moi().await.is_ok_and(|l| !l.is_empty())
+            } else if d.mes_classes {
+                client.lsl_classes().await.is_ok_and(|l| !l.is_empty())
+                    || client.lsl_mes_cours().await.is_ok_and(|l| !l.is_empty())
+            } else {
+                false
+            }
+        }
+    });
+    let mes_instances = LocalResource::new(move || {
+        droits.track();
+        async move {
+            let client = session::client();
+            client.mes_elections().await.is_ok_and(|l| !l.is_empty())
+                || client.mes_seances().await.is_ok_and(|l| !l.is_empty())
+        }
+    });
+    // Étudiant de CPGE : « Mon colloscope » seulement s'il a des colles ou un trinôme.
+    let colloscope_cpge = LocalResource::new(move || {
+        let concerne = droits.get().mes_absences;
+        async move {
+            concerne
+                && session::client()
+                    .cpge_mon_colloscope()
+                    .await
+                    .is_ok_and(|m| !m.colles.is_empty() || !m.camarades.is_empty())
+        }
+    });
+    let classe_atsem = LocalResource::new(move || {
+        let personnel = droits.get().profil_de_base;
+        async move {
+            personnel
+                && session::client()
+                    .classes_atsem()
+                    .await
+                    .is_ok_and(|l| !l.is_empty())
+        }
+    });
     let entrees = Signal::derive(move || {
         let mut base = navigation::entrees_avec_moteur(droits.get(), &moteur.get());
         if !ecole.get() {
@@ -299,22 +342,46 @@ pub fn AppCoquille() -> impl IntoView {
         if ecole_seule.get() {
             base = navigation::sans_second_degre(base);
         }
+        base = navigation::avec_classe_atsem(base, classe_atsem.get() == Some(true));
+        let base = navigation::avec_livret(base, livret.get() == Some(true));
+        let base = navigation::avec_mes_instances(base, mes_instances.get() == Some(true));
         navigation::avec_compteur_messages(
-            navigation::avec_mon_bts(
-                navigation::avec_inclusion(base, &acces_inclusion.get()),
-                dossiers_bts.get() == Some(true),
+            navigation::avec_mon_colloscope(
+                navigation::avec_mon_bts(
+                    navigation::avec_inclusion(base, &acces_inclusion.get()),
+                    dossiers_bts.get() == Some(true),
+                ),
+                colloscope_cpge.get() == Some(true),
             ),
             total_non_lus.get(),
+        )
+    });
+    // Personnel et parent à la fois : « Changer d'espace » (PRS-29). Un compte de famille seul n'est pas interrogé.
+    let securite = session::use_session().securite;
+    let casquettes = LocalResource::new(move || {
+        let concerne =
+            droits.get().personnel || securite.get().is_some_and(|m| m.casquette == "parent");
+        async move {
+            concerne
+                && session::client()
+                    .casquettes()
+                    .await
+                    .is_ok_and(|l| l.casquettes.len() > 1)
+        }
+    });
+    let liens_compte = Signal::derive(move || {
+        navigation::avec_espaces(
+            navigation::liens_compte(),
+            casquettes.get().unwrap_or(false),
         )
     });
     // Palette de commandes (lot P6) : « Aller à » = la navigation de l'écran + le compte.
     let palette_entrees = Signal::derive(move || {
         let mut v = entrees.get();
-        v.extend(navigation::liens_compte());
+        v.extend(liens_compte.get());
         v
     });
     let courant = Signal::derive(move || location.pathname.get());
-    let liens_pied = Signal::derive(navigation::liens_compte);
     let rail = Signal::derive(move || navigation::ecran_de_saisie(&location.pathname.get()));
     let epingles = Signal::derive(navigation::entrees_epinglees);
     let identite = Signal::derive(move || {
@@ -357,7 +424,7 @@ pub fn AppCoquille() -> impl IntoView {
                         etablissement=etablissement
                         identite=identite
                         rail=rail
-                        liens_pied=liens_pied
+                        liens_pied=liens_compte
                         epingles=epingles
                         on_deconnexion=deconnecter
                     >

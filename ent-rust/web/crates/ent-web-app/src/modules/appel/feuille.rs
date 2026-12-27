@@ -26,9 +26,9 @@ use super::modele::{arret_apres, message_arret, Arret};
 use super::modele::{cibles_action_groupee, selection_masquee};
 use super::modele_v2::{
     confirmation_non_pointes_requise, envois, est_modifiee, etat_affiche, libelle_canal,
-    libelle_incoherence, libelle_lieu, libelle_transition, minutes_valides, phrase_ligne, resume,
-    Choix, Compteurs, EleveV2, EtatAppel, EtatLigne, FeuilleV2, SaisieV2, MAX_MOTIF_TEXTE,
-    MOTIFS_CORRECTION,
+    libelle_incoherence, libelle_lieu, libelle_transition, minutes_valides, non_saisis,
+    phrase_ligne, resume, Choix, Compteurs, EleveV2, EtatAppel, EtatLigne, FeuilleV2, SaisieV2,
+    MAX_MOTIF_TEXTE, MOTIFS_CORRECTION,
 };
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::temps::date_heure_paris;
@@ -230,6 +230,17 @@ fn EcranFeuille(
                 l[i].selection.set(valeur);
             }
         });
+    };
+
+    let marquer_non_saisis_presents = move || {
+        let cibles = etats.with_untracked(|e| non_saisis(e));
+        let n = cibles.len();
+        lignes.with_value(|l| {
+            for i in cibles {
+                l[i].choix.set(Some(Choix::Present));
+            }
+        });
+        annonce.set(format!("{n} élève(s) non saisi(s) marqué(s) présent(s)"));
     };
 
     let preparer = move || {
@@ -479,14 +490,36 @@ fn EcranFeuille(
         }}
 
         <div class="appel-stats">
-            <Statistique libelle="Élèves" valeur=Signal::derive(move || compteurs.get().total().to_string())/>
             <Statistique libelle="Présents" valeur=compter(Choix::Present) ton=TonEtat::Ok/>
             <Statistique libelle="Absents" valeur=compter(Choix::Absent) ton=TonEtat::Mal/>
             <Statistique libelle="Retards" valeur=compter(Choix::Retard) ton=TonEtat::Avertissement/>
-            <Statistique libelle="Ailleurs" valeur=Signal::derive(move || compteurs.get().ailleurs.to_string())/>
+            <Statistique libelle="Non saisis" valeur=Signal::derive(move || compteurs.get().non_pointes.to_string())/>
+            <Show when=move || { compteurs.get().ailleurs > 0 }>
+                <Statistique libelle="Ailleurs" valeur=Signal::derive(move || compteurs.get().ailleurs.to_string())/>
+            </Show>
         </div>
+        <div class="accueil-veine" aria-hidden="true"></div>
+        <Show when=move || en_cours_appel && compteurs.get().non_pointes != 0>
+            <div class="appel-rapide">
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| marquer_non_saisis_presents())>
+                    "Marquer les non-saisis présents"
+                </Bouton>
+            </div>
+        </Show>
 
-        <section class="ui-tableau-cadre" aria-label="Liste des élèves">
+        <section
+            class="ui-tableau-cadre"
+            aria-label="Liste des élèves"
+            on:keydown=move |ev: leptos::ev::KeyboardEvent| {
+                if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key()) && en_cours_appel {
+                    ev.prevent_default();
+                    // Comme le bouton : pas de second envoi pendant le premier.
+                    if !en_cours.get_untracked() {
+                        preparer();
+                    }
+                }
+            }
+        >
             <div class="ui-tableau-outils" role="group" aria-label="Filtres">
                 <Recherche id="recherche" libelle="Rechercher un élève" valeur=recherche placeholder="Rechercher un élève"/>
                 <div class="appel-pastilles" role="group" aria-label="Filtrer par statut">
@@ -553,6 +586,7 @@ fn EcranFeuille(
                                     on:change=move |ev| tout_selectionner(event_target_checked(&ev))
                                 />
                             </th>
+                            <th scope="col" class="appel-tableau__numero">"N°"</th>
                             <th scope="col">"Élève"</th>
                             <th scope="col">"Statut"</th>
                             <th scope="col">{if lecture_seule { "Actions" } else { "Retard" }}</th>
@@ -588,7 +622,7 @@ fn EcranFeuille(
                 {if lecture_seule {
                     "Appel en lecture : utilisez « Corriger » pour modifier une ligne."
                 } else {
-                    "Raccourcis sur une ligne : P présent, A absent, R retard · Espace coche la ligne. Les élèves déjà prévenus ou localisés sont pré-remplis."
+                    "Raccourcis : ↑ ↓ élève · P présent, A absent, R retard · Espace coche la ligne · Ctrl (ou ⌘) + Entrée valide l'appel. Les élèves déjà prévenus ou localisés sont pré-remplis."
                 }}
             </p>
         </section>
@@ -777,6 +811,30 @@ fn EcranFeuille(
     }
 }
 
+/// ↑ ↓ : passe à la ligne voisine, sur son statut coché (sinon le premier). ← → changent le statut.
+fn aller_a_la_ligne(ev: &leptos::ev::KeyboardEvent, suivante: bool) {
+    let Some(ligne) = ev
+        .current_target()
+        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+    else {
+        return;
+    };
+    let voisine = if suivante {
+        ligne.next_element_sibling()
+    } else {
+        ligne.previous_element_sibling()
+    };
+    let Some(voisine) = voisine else {
+        return;
+    };
+    let cible = ["input[type=radio]:checked", "input[type=radio]", "input"]
+        .iter()
+        .find_map(|s| voisine.query_selector(s).ok().flatten());
+    if let Some(c) = cible.and_then(|c| c.dyn_into::<web_sys::HtmlElement>().ok()) {
+        let _ = c.focus();
+    }
+}
+
 /// Message d'une correction refusée : conflit de version, délai dépassé, droit absent.
 fn message_correction(e: &ApiError) -> String {
     match e {
@@ -823,10 +881,19 @@ fn LigneEleve(
             .dyn_into::<web_sys::HtmlInputElement>()
             .map(|i| matches!(i.type_().as_str(), "text" | "number"))
             .unwrap_or(false);
-        if dans_texte || ev.ctrl_key() || ev.alt_key() || ev.meta_key() {
+        if ev.ctrl_key() || ev.alt_key() || ev.meta_key() {
             return;
         }
         let touche = ev.key();
+        // Dans les minutes de retard, ↑ et ↓ gardent leur sens : changer la valeur.
+        if dans_texte {
+            return;
+        }
+        if touche == "ArrowUp" || touche == "ArrowDown" {
+            ev.prevent_default();
+            aller_a_la_ligne(&ev, touche == "ArrowDown");
+            return;
+        }
         if touche == " " {
             let sur_radio = event_target::<web_sys::HtmlInputElement>(&ev).type_() == "radio";
             if !sur_radio && !lecture {
@@ -902,6 +969,7 @@ fn LigneEleve(
                     on:change=move |ev| ligne.selection.set(event_target_checked(&ev))
                 />
             </td>
+            <td class="appel-tableau__numero">{index + 1}</td>
             <th scope="row" class="appel-ligne__eleve">
                 <span class="appel-eleve">
                     <Avatar nom=nom.clone()/>

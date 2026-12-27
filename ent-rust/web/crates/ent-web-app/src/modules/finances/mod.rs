@@ -69,6 +69,10 @@ pub fn PageComptabilite() -> impl IntoView {
                     "Consommations à facturer"
                 </LienBouton>
                 " "
+                <LienBouton href=crate::modules::finances_sortie::ADRESSE_SOLDE_SORTIE variante=Variante::Secondaire>
+                    "Solde de sortie d'un élève"
+                </LienBouton>
+                " "
                 <LienBouton href=crate::noyau::navigation::REDUCTIONS variante=Variante::Secondaire>
                     "Réductions (fratrie, personnel)"
                 </LienBouton>

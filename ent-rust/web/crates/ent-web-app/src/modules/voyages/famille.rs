@@ -87,6 +87,14 @@ fn Page(p: PageFamilleDto, recharger: Callback<()>) -> impl IntoView {
             {p.consignes_transport.clone().map(|l| view! { <li>{format!("Transport : {l}")}</li> })}
             {p.prix_centimes.map(|c| view! { <li>{format!("Participation demandée : {}", montant(c))}</li> })}
             {p.paiement_modalites.clone().map(|m| view! { <li>{format!("Paiement : {m}")}</li> })}
+            {p.reunion.clone().map(|r| view! {
+                <li>{format!(
+                    "Réunion d'information des parents : {}, {}{}",
+                    date_heure_paris(r.planifiee_le),
+                    r.lieu,
+                    if r.deplacee { " (date modifiée)" } else { "" }
+                )}</li>
+            })}
             {p.etapes.iter().map(|e| {
                 let lieu = e.lieu.clone().unwrap_or_default();
                 view! { <li>{format!("{} {lieu}", date_heure_paris(e.debut))}</li> }

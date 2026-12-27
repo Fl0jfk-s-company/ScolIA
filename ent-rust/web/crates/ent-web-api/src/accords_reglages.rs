@@ -29,10 +29,51 @@ pub struct VersionTexteAccord {
 pub struct ObjetAutorisation {
     pub code: String,
     #[serde(default)]
+    pub libelle: String,
+    #[serde(default)]
+    pub actif: bool,
+    #[serde(default)]
+    pub sujet_type: String,
+    #[serde(default)]
     pub version_publiee: Option<i32>,
 }
 
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct TraductionsAccord {
+    pub version: i32,
+    pub texte_francais: String,
+    #[serde(default)]
+    pub traductions: Vec<crate::TraductionAccord>,
+}
+
 impl ApiClient {
+    pub async fn accords_traductions(&self, code: &str) -> Result<TraductionsAccord, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/accords/objets/{code}/traductions"),
+            None,
+        )
+        .await
+    }
+
+    /// Texte vide : la traduction de cette langue est retirée.
+    pub async fn accords_traduire(
+        &self,
+        code: &str,
+        langue: &str,
+        version_vue: i32,
+        texte: &str,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "version_vue": version_vue, "texte": texte });
+        self.appel::<Value>(
+            Methode::Post,
+            &format!("/accords/objets/{code}/traductions/{langue}"),
+            Some(corps),
+        )
+        .await
+        .map(|_| ())
+    }
+
     pub async fn accords_catalogue_etablissement(
         &self,
     ) -> Result<Vec<AutorisationCatalogue>, ApiError> {

@@ -33,12 +33,12 @@ struct PublicationDuFil: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(VoyagesGestes.titrePublication(publication)).font(.headline)
+            Text(VoyagesGestes.titrePublication(publication)).font(Academie.police(.headline))
             if !publication.texte.isEmpty { Text(publication.texte) }
             ForEach(publication.photos, id: \.id) { p in
                 PhotoDuFil(modele: modele, sortieId: sortieId, photoId: p.id, nom: p.nom)
             }
-            if let m = VoyagesGestes.libelleMasquees(publication) { Text(m).font(.footnote).foregroundStyle(.secondary) }
+            if let m = VoyagesGestes.libelleMasquees(publication) { Text(m).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
         }
     }
 }
@@ -56,7 +56,7 @@ private struct PhotoDuFil: View {
             if let image {
                 Image(uiImage: image).resizable().scaledToFit().accessibilityLabel("Photo du voyage : \(nom)")
             } else if indisponible {
-                Text("Photo indisponible.").font(.footnote).foregroundStyle(.secondary)
+                Text("Photo indisponible.").font(Academie.police(.footnote)).foregroundStyle(.secondary)
             } else {
                 ProgressView().accessibilityLabel("Chargement de la photo")
             }
@@ -174,7 +174,7 @@ struct EcranFilVoyage: View {
     private func contenu(_ fil: FilVoyage) -> some View {
         let ouvert = fil.actif && fil.fermeLe == nil
         Section {
-            Text("Les familles des participants lisent ici les nouvelles du voyage.").font(.footnote)
+            Text("Les familles des participants lisent ici les nouvelles du voyage.").font(Academie.police(.footnote))
             if fil.fermeLe != nil {
                 Text("Le fil est fermé.")
             } else if !fil.actif {

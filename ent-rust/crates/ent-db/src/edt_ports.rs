@@ -445,7 +445,7 @@ impl PgEnt {
     }
 
     /// Indisponibilités du lieu (travaux, examen…) en heures murales de l'établissement.
-    async fn indisponibilites_lieu_locales(
+    pub(crate) async fn indisponibilites_lieu_locales(
         &self,
         etab: Uuid,
         lieu_id: Uuid,

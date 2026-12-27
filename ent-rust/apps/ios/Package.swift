@@ -22,7 +22,8 @@ let package = Package(
     ],
     targets: [
         .target(name: "ScolIACore"),
-        .target(name: "ScolIAUI", dependencies: ["ScolIACore"]),
+        // Polices « Académie » (OFL, licences à côté des fichiers), enregistrées au lancement par `Academie`.
+        .target(name: "ScolIAUI", dependencies: ["ScolIACore"], resources: [.process("Polices")]),
         .testTarget(name: "ScolIACoreTests", dependencies: ["ScolIACore"]),
     ] + cibleCaptures
 )

@@ -44,10 +44,16 @@ struct EcranBulletins: View {
                     .buttonStyle(.plain)
                 }
             }
+            PhotosFamilleEcole(modele: modele, eleveId: eleveId)
             // Livret du premier degré : la section n'apparaît que s'il y a une période validée.
             Chargeur(modele: modele, cle: "livret-\(eleveId)", charger: {
                 Lecture(valeur: try await modele.client!.livretFamille(eleveId), horsLigne: false, horodatage: Date())
             }) { periodes, _ in
+                if !periodes.isEmpty {
+                    NavigationLink("Voir le livret en PDF") {
+                        PdfBulletin(modele: modele, id: eleveId, titre: "Livret scolaire") { try await $0.livretFamillePdf(eleveId) }
+                    }
+                }
                 ForEach(Array(periodes.enumerated()), id: \.offset) { _, p in
                     Section("Livret scolaire · \(p.periode) · \(p.annee)") {
                         ForEach(Array(p.domaines.enumerated()), id: \.offset) { _, d in
@@ -81,10 +87,10 @@ private struct DetailBulletinEcran: View {
                         VStack(alignment: .leading) {
                             Ligne(titre: BulletinsScolaires.matiere(l), detail: BulletinsScolaires.ligne(l, d.contenu.presentation))
                             if let t = BulletinsScolaires.travaille(l) {
-                                Text(t).font(.footnote).foregroundStyle(.secondary)
+                                Text(t).font(Academie.police(.footnote)).foregroundStyle(.secondary)
                             }
                             if let a = l.appreciation?.trimmingCharacters(in: .whitespacesAndNewlines), !a.isEmpty {
-                                Text(a).font(.footnote).foregroundStyle(.secondary)
+                                Text(a).font(Academie.police(.footnote)).foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -95,7 +101,7 @@ private struct DetailBulletinEcran: View {
             }
             DemandesBulletin(modele: modele, id: id)
         }
-        .navigationTitle("Bulletin")
+        .navigationTitle(titre)
         .masqueSiCapture()
     }
 }
@@ -120,7 +126,7 @@ private struct DemandesBulletin: View {
                 ForEach(demandes) { d in
                     VStack(alignment: .leading) {
                         Ligne(titre: BulletinsScolaires.intitule(d), detail: BulletinsScolaires.etat(d))
-                        if let m = d.message { Text(m).font(.footnote).foregroundStyle(.secondary) }
+                        if let m = d.message { Text(m).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
                         if let r = d.reponse, !r.isEmpty { Text("Réponse : \(r)") }
                     }
                 }
@@ -132,7 +138,7 @@ private struct DemandesBulletin: View {
             }
             TextField("Matière (facultatif)", text: $matiere)
             TextField("Votre question", text: $message, axis: .vertical).lineLimit(3...8)
-            Text(BulletinsScolaires.mentionSante).font(.footnote).foregroundStyle(.secondary)
+            Text(BulletinsScolaires.mentionSante).font(Academie.police(.footnote)).foregroundStyle(.secondary)
             if let e = erreur { MessageErreur(texte: e) }
             Button("Envoyer la demande") { confirmer = true }
                 .disabled(envoi || BulletinsScolaires.composer(cible: cible, matiere: matiere, message: message) == nil)
@@ -167,10 +173,12 @@ private struct DemandesBulletin: View {
     }
 }
 
-/// Le bulletin en PDF, affiché dans l'appli (en mémoire, aucun partage ni copie durable) sur un geste explicite.
+/// Un PDF servi par l'ENT, affiché dans l'appli (en mémoire, aucun partage ni copie durable) sur un geste explicite.
 private struct PdfBulletin: View {
     let modele: AppModele
     let id: String
+    var titre = "Bulletin"
+    var charger_pdf: (@MainActor (ApiClient) async throws -> Data)?
     @State private var pdf: PDFDocument?
     @State private var erreur: String?
 
@@ -181,7 +189,7 @@ private struct PdfBulletin: View {
             } else if let e = erreur {
                 Form { MessageErreur(texte: e) }
             } else {
-                ProgressView("Ouverture du bulletin…")
+                ProgressView("Ouverture du document…")
             }
         }
         .navigationTitle("Bulletin")
@@ -193,7 +201,9 @@ private struct PdfBulletin: View {
     @MainActor
     private func charger() async {
         do {
-            let d = try await modele.client!.bulletinPdf(id)
+            let client = modele.client!
+            let d: Data
+            if let charger_pdf { d = try await charger_pdf(client) } else { d = try await client.bulletinPdf(id) }
             if CoffreDocuments.estPdf(d), let p = PDFDocument(data: d) { pdf = p } else { erreur = BulletinsScolaires.messagePdfIllisible }
         } catch ErreurApi.nonAuthentifie {
             modele.sessionPerdue()

@@ -135,6 +135,19 @@ pub const TACHES: &[Tache] = &[
         budget_jetons: 800,
         version_consignes: 1,
     },
+    // CH7 : résumé d'un fil de messagerie que la personne a le droit de lire (le service de messagerie en juge). Les messages partent
+    // noms masqués ; un fil qui parle de santé ou de besoins particuliers n'est jamais envoyé.
+    Tache {
+        code: "messagerie.fil_resumer",
+        capacites: &["assistant.etat.lire"],
+        classe: ClasseTraitement::Standard,
+        avec_modele: true,
+        degradable: false,
+        profils: &[Profil::Personnel],
+        budget_appels_capacites: 1,
+        budget_jetons: 800,
+        version_consignes: 1,
+    },
     // I-015 : traduire un message déjà écrit, pour sa lecture. La porte est celle de la messagerie (`ent-db/msg_traductions.rs`),
     // pas `ia.utiliser` : les familles ne reçoivent aucun droit d'assistant.
     Tache {

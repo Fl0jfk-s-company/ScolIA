@@ -1297,6 +1297,8 @@ impl PgEnt {
             if deja.is_some() {
                 continue;
             }
+            crate::postbac_pba10::atelier_exiger_tx(&mut tx, etab, crate::postbac_pba10::CibleAtelier::Groupe(*groupe), eleve, cmd.date_effet)
+                .await?;
             sqlx::query(
                 "INSERT INTO ent_affectation (id, etablissement_id, annee_id, eleve_id, groupe_id, date_debut, date_fin, source)
                  VALUES ($1,$2,$3,$4,$5,$6,$7,'saisie')",

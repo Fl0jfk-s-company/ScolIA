@@ -1,0 +1,8 @@
+{
+  "corps": {
+    "limite": "2027-01-10",
+    "reunion_id": "r1"
+  },
+  "route": "POST /inclusion/reunions/{id}/bilans/demande",
+  "statut": 201
+}

@@ -1,6 +1,8 @@
 //! Routes `/postbac/crous/*` du socle 51, lot PBA5 (étudiants boursiers, dispenses d'assiduité, procédure contradictoire, liste
 //! CROUS signée puis figée ; PBA-151, 153 à 158). Aucune règle ici : droits (`postbac.crous`, `postbac.crous.signer`), délai d'un
 //! mois, dispenses, procédure contradictoire et figement de la liste sont contrôlés dans `ent-db`.
+//! Aussi : réglage, suivi d'assiduité des boursiers, listes de l'année, information préalable (PBA-152, 159, 266) et
+//! `/postbac/mon-dossier-bourse/*`, le libre-service de l'étudiant (PBA-154, 160), sans droit de catalogue.
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -8,6 +10,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
 use serde::Deserialize;
+use ent_db::postbac_pba5_suite::ReglageBourse;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -26,7 +29,15 @@ pub fn routes() -> Router<AppState> {
         .route("/postbac/crous/justificatifs", get(justificatif_lister).post(justificatif_demander))
         .route("/postbac/crous/justificatifs/{id}/reponse", post(justificatif_reponse))
         .route("/postbac/crous/justificatifs/{id}/conclure", post(justificatif_conclure))
-        .route("/postbac/crous/listes", post(liste_preparer))
+        .route("/postbac/crous/listes", get(listes).post(liste_preparer))
+        .route("/postbac/crous/reglage", get(reglage_lire).post(reglage_ecrire))
+        .route("/postbac/crous/suivi", get(suivi))
+        .route("/postbac/crous/lignes/{id}/informer", post(ligne_informer))
+        .route("/postbac/mon-dossier-bourse", get(mon_dossier))
+        .route("/postbac/mon-dossier-bourse/justificatifs/{id}", post(mon_justificatif))
+        .route("/postbac/mon-dossier-bourse/informations/{id}", post(mon_observation))
+        .route("/postbac/mon-dossier-bourse/designations", post(designer))
+        .route("/postbac/mon-dossier-bourse/designations/{id}/revoquer", post(revoquer))
         .route("/postbac/crous/listes/{id}", get(liste_lire))
         .route("/postbac/crous/listes/{id}/lignes", post(ligne_ajouter))
         .route("/postbac/crous/lignes/{id}/retirer", post(ligne_retirer))
@@ -87,7 +98,7 @@ async fn justificatif_lister(State(st): State<AppState>, s: EntSession, Query(q)
         d.iter()
             .map(|x| {
                 json!({"id": x.id, "eleve_id": x.eleve_id, "nom": x.nom, "prenom": x.prenom, "echeance": x.echeance,
-                       "repondue": x.repondue, "echue": x.echue, "issue": x.issue})
+                       "repondue": x.repondue, "reponse_texte": x.reponse_texte, "echue": x.echue, "issue": x.issue})
             })
             .collect(),
     ))
@@ -143,7 +154,8 @@ async fn liste_lire(State(st): State<AppState>, s: EntSession, Path(id): Path<Uu
     let (l, lignes) = st.ent.postbac_liste_lire(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
     let lignes: Vec<Value> = lignes
         .iter()
-        .map(|x| json!({"id": x.id, "eleve_id": x.eleve_id, "nom": x.nom, "prenom": x.prenom, "nature": x.nature, "date_fait": x.date_fait, "demande_id": x.demande_id}))
+        .map(|x| json!({"id": x.id, "eleve_id": x.eleve_id, "nom": x.nom, "prenom": x.prenom, "nature": x.nature, "date_fait": x.date_fait, "demande_id": x.demande_id,
+                        "informe_le": x.informe_le, "repondre_avant": x.repondre_avant, "delai_ecoule": x.delai_ecoule, "observation": x.observation}))
         .collect();
     Ok(Json(json!({"id": l.id, "annee_id": l.annee_id, "signee": l.signee, "transmise": l.transmise, "lignes": lignes})))
 }
@@ -178,4 +190,116 @@ async fn liste_signer(State(st): State<AppState>, s: EntSession, Path(id): Path<
 async fn liste_transmettre(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<ReponseBody>) -> Res<StatusCode> {
     st.ent.postbac_liste_transmettre(s.etablissement_id, s.user_id, &s.role, id, b.objet_id).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn listes(State(st): State<AppState>, s: EntSession, Query(q): Query<AnneeQuery>) -> Res<Json<Vec<Value>>> {
+    let l = st.ent.postbac_listes(s.etablissement_id, s.user_id, &s.role, q.annee_id).await.map_err(map_db)?;
+    Ok(Json(
+        l.iter()
+            .map(|x| json!({"id": x.id, "preparee_le": x.preparee_le, "signee": x.signee, "transmise": x.transmise, "lignes": x.lignes}))
+            .collect(),
+    ))
+}
+
+fn reglage_json(r: ReglageBourse) -> Value {
+    json!({"seuil_presence_pct": r.seuil_presence_pct, "periode_jours": r.periode_jours,
+           "delai_justificatif_jours": r.delai_justificatif_jours, "delai_information_jours": r.delai_information_jours})
+}
+
+async fn reglage_lire(State(st): State<AppState>, s: EntSession) -> Res<Json<Value>> {
+    let r = st.ent.postbac_bourse_reglage(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    Ok(Json(reglage_json(r)))
+}
+
+#[derive(Deserialize)]
+struct ReglageBody {
+    seuil_presence_pct: i32,
+    periode_jours: i32,
+    delai_justificatif_jours: i32,
+    delai_information_jours: i32,
+}
+
+async fn reglage_ecrire(State(st): State<AppState>, s: EntSession, Json(b): Json<ReglageBody>) -> Res<StatusCode> {
+    let r = ReglageBourse {
+        seuil_presence_pct: b.seuil_presence_pct,
+        periode_jours: b.periode_jours,
+        delai_justificatif_jours: b.delai_justificatif_jours,
+        delai_information_jours: b.delai_information_jours,
+    };
+    st.ent.postbac_bourse_reglage_ecrire(s.etablissement_id, s.user_id, &s.role, r).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn suivi(State(st): State<AppState>, s: EntSession, Query(q): Query<AnneeQuery>) -> Res<Json<Vec<Value>>> {
+    let l = st.ent.postbac_boursiers_suivi(s.etablissement_id, s.user_id, &s.role, q.annee_id).await.map_err(map_db)?;
+    Ok(Json(
+        l.iter()
+            .map(|x| {
+                json!({"eleve_id": x.eleve_id, "nom": x.nom, "prenom": x.prenom, "source": x.source, "attendues": x.attendues,
+                       "manquees": x.manquees, "presence_pct": x.presence_pct, "sous_seuil": x.sous_seuil,
+                       "premiere_absence": x.premiere_absence, "signalable": x.signalable,
+                       "apprenti_depuis": x.apprenti_depuis, "parti_le": x.parti_le, "deja_signale": x.deja_signale})
+            })
+            .collect(),
+    ))
+}
+
+#[derive(Deserialize)]
+struct InformerBody {
+    canal: String,
+}
+
+async fn ligne_informer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<InformerBody>) -> Res<Json<Value>> {
+    let avant = st.ent.postbac_liste_informer(s.etablissement_id, s.user_id, &s.role, id, &b.canal).await.map_err(map_db)?;
+    Ok(Json(json!({"repondre_avant": avant})))
+}
+
+async fn mon_dossier(State(st): State<AppState>, s: EntSession) -> Res<Json<Value>> {
+    let d = st.ent.postbac_mon_dossier_bourse(s.etablissement_id, s.user_id).await.map_err(map_db)?;
+    let demandes: Vec<Value> = d
+        .demandes
+        .iter()
+        .map(|x| json!({"id": x.id, "echeance": x.echeance, "repondue": x.repondue, "reponse_texte": x.reponse_texte, "issue": x.issue}))
+        .collect();
+    let informations: Vec<Value> = d
+        .informations
+        .iter()
+        .map(|x| {
+            json!({"id": x.id, "nature": x.nature, "date_fait": x.date_fait, "informe_le": x.informe_le,
+                   "repondre_avant": x.repondre_avant, "observation": x.observation, "liste_signee": x.liste_signee})
+        })
+        .collect();
+    let personnes: Vec<Value> =
+        d.personnes.iter().map(|x| json!({"user_id": x.user_id, "nom": x.nom, "designation_id": x.designation_id})).collect();
+    Ok(Json(json!({"boursier": d.boursier, "majeur": d.majeur, "demandes": demandes, "informations": informations, "personnes": personnes})))
+}
+
+#[derive(Deserialize)]
+struct TexteBody {
+    texte: String,
+}
+
+async fn mon_justificatif(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<TexteBody>) -> Res<Json<Value>> {
+    st.ent.postbac_mon_justificatif_repondre(s.etablissement_id, s.user_id, id, &b.texte).await.map_err(map_db)?;
+    Ok(Json(json!({"ok": true})))
+}
+
+async fn mon_observation(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<TexteBody>) -> Res<Json<Value>> {
+    st.ent.postbac_mon_observation(s.etablissement_id, s.user_id, id, &b.texte).await.map_err(map_db)?;
+    Ok(Json(json!({"ok": true})))
+}
+
+#[derive(Deserialize)]
+struct DesignationBody {
+    user_id: Uuid,
+}
+
+async fn designer(State(st): State<AppState>, s: EntSession, Json(b): Json<DesignationBody>) -> Res<Json<Value>> {
+    st.ent.postbac_designer(s.etablissement_id, s.user_id, b.user_id).await.map_err(map_db)?;
+    Ok(Json(json!({"ok": true})))
+}
+
+async fn revoquer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Value>> {
+    st.ent.postbac_designation_revoquer(s.etablissement_id, s.user_id, id).await.map_err(map_db)?;
+    Ok(Json(json!({"ok": true})))
 }

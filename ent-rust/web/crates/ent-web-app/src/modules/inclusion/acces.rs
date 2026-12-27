@@ -250,10 +250,10 @@ fn Journal() -> impl IntoView {
             Some(Ok(Some(l))) => view! {
                 <table class="ui-tableau">
                     <caption class="visuellement-cache">"Journal des accès à l'inclusion"</caption>
-                    <thead><tr><th scope="col">"Quand"</th><th scope="col">"Profil"</th><th scope="col">"Sur quoi"</th><th scope="col">"Geste"</th></tr></thead>
+                    <thead><tr><th scope="col">"Quand"</th><th scope="col">"Qui"</th><th scope="col">"Profil"</th><th scope="col">"Élève"</th><th scope="col">"Sur quoi"</th><th scope="col">"Geste"</th></tr></thead>
                     <tbody>
                         {l.into_iter().map(|j| view! {
-                            <tr><td>{date_heure_paris(j.le)}</td><td>{j.acteur_role}</td><td>{j.objet}</td><td>{j.action}</td></tr>
+                            <tr><td>{date_heure_paris(j.le)}</td><td>{j.acteur_nom.unwrap_or_else(|| "Compte inconnu".to_string())}</td><td>{j.acteur_role}</td><td>{j.eleve_nom.unwrap_or_else(|| "—".to_string())}</td><td>{j.objet}</td><td>{j.action}</td></tr>
                         }).collect_view()}
                     </tbody>
                 </table>

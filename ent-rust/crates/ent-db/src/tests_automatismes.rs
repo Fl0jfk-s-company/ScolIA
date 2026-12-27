@@ -4,6 +4,7 @@
 use super::*;
 use chrono::NaiveDate;
 use uuid::Uuid;
+use ent_types::regles::{GelReglesBody, IgnorerAnomalieBody, NouvelleRegleBody, ReglerVigilanceBody};
 
 const MDP: &str = "MotDePasse-S31-Aa9!";
 
@@ -223,4 +224,164 @@ async fn regles_redaction_quatre_yeux_execution_idempotence_et_journal() {
     let r = c.ent.executer_regle(c.etab, v2, el3, "vs.retard_enregistre", lundi, true, false, &FaitsEnMemoire::default()).await.unwrap();
     assert_eq!((r.decision.resultat, r.effets_sautes, r.taches_creees), (Resultat::EffetsProduits, 1, 0));
     assert_eq!(taches_regles(&c.ent, c.etab, el3).await, 0);
+}
+
+#[tokio::test]
+async fn pilotage_des_regles_recette_simulation_passage_exclusion_et_gel() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let direction = c.direction;
+    let autre = compte(&c.ent, c.etab, "direction").await;
+    let famille = compte(&c.ent, c.etab, "parent").await;
+    let eleve = eleve(&c.ent, c.etab).await;
+    let jour = c.ent.aujourdhui_etablissement(c.etab).await.unwrap();
+    sqlx::query("UPDATE ent_eleve SET date_entree = $2 WHERE id = $1").bind(eleve).bind(jour - chrono::Duration::days(60)).execute(c.ent.pool_verif()).await.unwrap();
+    for i in 0..14 {
+        sqlx::query("INSERT INTO ent_retard (id, etablissement_id, eleve_id, jour, minutes) VALUES ($1, $2, $3, $4, 5)")
+            .bind(Uuid::new_v4())
+            .bind(c.etab)
+            .bind(eleve)
+            .bind(jour - chrono::Duration::days(i))
+            .execute(c.ent.pool_verif())
+            .await
+            .unwrap();
+    }
+    // Rien sans règle, et le modèle est refusé aux familles.
+    assert_eq!(c.ent.regles_balayer(c.etab).await.unwrap(), 0);
+    let b = NouvelleRegleBody { recette: "retards_repetes".into(), seuil: 3, jours: 7, niveau: None };
+    assert!(c.ent.regle_depuis_recette(c.etab, famille, "parent", &b).await.is_err());
+    let regle = c.ent.regle_depuis_recette(c.etab, direction, "direction", &b).await.unwrap();
+    let page = c.ent.regles_page(c.etab, autre, "direction").await.unwrap();
+    let r = &page.regles[0];
+    assert_eq!((r.etat.as_str(), r.redigee_par_moi), ("brouillon", false));
+    // Un brouillon ne produit rien ; la simulation n'écrit rien.
+    assert_eq!(c.ent.regles_balayer(c.etab).await.unwrap(), 0);
+    let s = c.ent.regle_simuler(c.etab, autre, "direction", r.version_id).await.unwrap();
+    assert!(s.eleves.iter().any(|e| e.eleve_id == eleve), "{s:?}");
+    assert!(c.ent.regle_journal(c.etab, autre, "direction", regle).await.unwrap().is_empty());
+    c.ent.valider_version_for_actor(c.etab, autre, "direction", r.version_id).await.unwrap();
+
+    // Élève mis à part, puis gel : rien. Sans eux : une tâche, une seule par semaine.
+    c.ent.regle_exclure(c.etab, autre, "direction", regle, eleve, None, true).await.unwrap();
+    assert_eq!(c.ent.regles_balayer(c.etab).await.unwrap(), 0);
+    c.ent.regle_exclure(c.etab, autre, "direction", regle, eleve, None, false).await.unwrap();
+    c.ent.regles_geler(c.etab, autre, "direction", Some(&GelReglesBody { motif: "deuil".into(), jours: 2 })).await.unwrap();
+    assert_eq!(c.ent.regles_balayer(c.etab).await.unwrap(), 0);
+    c.ent.regles_geler(c.etab, autre, "direction", None).await.unwrap();
+    // Dernier jour ouvré : les règles n'agissent pas le week-end.
+    let ouvre = (0..7).map(|i| jour - chrono::Duration::days(i)).find(|j| crate::discipline_d2::est_ouvre(*j)).unwrap();
+    assert!(c.ent.regles_balayer_au(c.etab, ouvre).await.unwrap() > 0);
+    assert_eq!(c.ent.regles_balayer_au(c.etab, ouvre).await.unwrap(), 0);
+    assert_eq!(c.ent.regle_journal(c.etab, autre, "direction", regle).await.unwrap().len(), 1);
+    c.ent.regle_suspendre(c.etab, autre, "direction", r.version_id, true).await.unwrap();
+    c.ent.regle_archiver(c.etab, direction, "direction", regle).await.unwrap();
+    assert!(c.ent.regles_page(c.etab, autre, "direction").await.unwrap().regles.is_empty());
+}
+
+/// Les billets d'entrée comptent (hors annulés et hors car), un retard vu par l'appel et par le billet ne compte qu'une
+/// fois, et ce qui a déjà donné une tâche n'en rouvre pas une la semaine suivante.
+#[tokio::test]
+async fn regle_des_retards_billets_sans_doublon_ni_rappel_des_memes_faits() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let direction = c.direction;
+    let autre = compte(&c.ent, c.etab, "direction").await;
+    let jour = c.ent.aujourdhui_etablissement(c.etab).await.unwrap();
+    let ouvre = (0..7).map(|i| jour - chrono::Duration::days(i)).find(|j| crate::discipline_d2::est_ouvre(*j)).unwrap();
+    let billet = |eleve: Uuid, recul: i64, compte: bool, annule: bool| {
+        sqlx::query(
+            "INSERT INTO ent_asd_retard (id, etablissement_id, eleve_id, jour, arrivee_heure, minutes, motif_code, compte, cree_par, annule_le, annule_par, annule_motif)
+             VALUES ($1, $2, $3, $4, '08:20', 10, 'autre', $5, $6, CASE WHEN $7 THEN now() END, CASE WHEN $7 THEN $6 END, CASE WHEN $7 THEN 'erreur' END)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(c.etab)
+        .bind(eleve)
+        .bind(ouvre - chrono::Duration::days(recul))
+        .bind(compte)
+        .bind(direction)
+        .bind(annule)
+    };
+    let (trois, deux) = (eleve(&c.ent, c.etab).await, eleve(&c.ent, c.etab).await);
+    // Présents depuis deux mois : sans date, l'entrée est le jour de l'essai, donc après le dernier jour ouvré le week-end.
+    sqlx::query("UPDATE ent_eleve SET date_entree = $2 WHERE id = ANY($1)")
+        .bind(vec![trois, deux])
+        .bind(jour - chrono::Duration::days(60))
+        .execute(c.ent.pool_verif())
+        .await
+        .unwrap();
+    for i in 0..3 {
+        billet(trois, i, true, false).execute(c.ent.pool_verif()).await.unwrap();
+    }
+    // Deux retards comptés ; les autres : annulé, car, et le même jour déjà vu par l'appel.
+    for (i, compte, annule) in [(0, true, false), (1, true, false), (2, true, true), (3, false, false)] {
+        billet(deux, i, compte, annule).execute(c.ent.pool_verif()).await.unwrap();
+    }
+    sqlx::query("INSERT INTO ent_retard (id, etablissement_id, eleve_id, jour, minutes) VALUES ($1, $2, $3, $4, 5)")
+        .bind(Uuid::new_v4())
+        .bind(c.etab)
+        .bind(deux)
+        .bind(ouvre)
+        .execute(c.ent.pool_verif())
+        .await
+        .unwrap();
+    let inconnu = NouvelleRegleBody { recette: "retards_repetes".into(), seuil: 3, jours: 30, niveau: Some("ZZ9".into()) };
+    assert!(c.ent.regle_depuis_recette(c.etab, direction, "direction", &inconnu).await.is_err());
+    let b = NouvelleRegleBody { niveau: None, ..inconnu };
+    let regle = c.ent.regle_depuis_recette(c.etab, direction, "direction", &b).await.unwrap();
+    let version = c.ent.regles_page(c.etab, autre, "direction").await.unwrap().regles[0].version_id;
+    c.ent.valider_version_for_actor(c.etab, autre, "direction", version).await.unwrap();
+    assert!(c.ent.regles_balayer_au(c.etab, ouvre).await.unwrap() > 0);
+    let journal = c.ent.regle_journal(c.etab, autre, "direction", regle).await.unwrap();
+    assert_eq!(journal.iter().map(|x| x.eleve_id).collect::<Vec<_>>(), vec![trois]);
+    // Deux semaines plus tard, les mêmes retards sont toujours dans les trente jours : rien de neuf, rien à faire.
+    assert_eq!(c.ent.regles_balayer_au(c.etab, ouvre + chrono::Duration::days(14)).await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn controles_coches_seulement_et_vigilance_eteinte_par_defaut() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let (etab, dir) = (c.etab, c.direction);
+    let eleve = eleve(&c.ent, etab).await;
+    let famille = compte(&c.ent, etab, "parent").await;
+    assert!(c.ent.controles_page(etab, famille, "parent").await.is_err());
+    let p = c.ent.controles_page(etab, dir, "direction").await.unwrap();
+    assert!(p.controles.iter().all(|x| !x.actif && x.anomalies.is_empty()) && !p.vigilance_active);
+    c.ent.controle_activer(etab, dir, "direction", "eleve_sans_classe", true).await.unwrap();
+    let p = c.ent.controles_page(etab, dir, "direction").await.unwrap();
+    let a = &p.controles.iter().find(|x| x.code == "eleve_sans_classe").unwrap().anomalies;
+    assert_eq!(a.len(), 1);
+    let id = a[0].id;
+    c.ent.anomalie_prendre(etab, dir, "direction", id).await.unwrap();
+    assert!(c.ent.anomalie_prendre(etab, dir, "direction", id).await.is_err());
+    c.ent.anomalie_ignorer(etab, dir, "direction", id, &IgnorerAnomalieBody { motif: "normal_ici".into(), jours: 30 }).await.unwrap();
+    // Toutes les requêtes des contrôles sont valides.
+    for code in ["eleve_sans_responsable", "eleve_sans_naissance", "classe_sans_pp"] {
+        c.ent.controle_activer(etab, dir, "direction", code, true).await.unwrap();
+    }
+    // L'élève sort : ses anomalies se referment.
+    sqlx::query("UPDATE ent_eleve SET status = 'sorti' WHERE id = $1").bind(eleve).execute(c.ent.pool_verif()).await.unwrap();
+    c.ent.controles_passer_partout().await.unwrap();
+    let p = c.ent.controles_page(etab, dir, "direction").await.unwrap();
+    assert!(p.controles.iter().all(|x| x.anomalies.is_empty()), "{p:?}");
+    sqlx::query("UPDATE ent_eleve SET status = 'actif' WHERE id = $1").bind(eleve).execute(c.ent.pool_verif()).await.unwrap();
+
+    // Vigilance : refusée sans les deux confirmations ; puis il faut deux indices.
+    let jour = c.ent.aujourdhui_etablissement(etab).await.unwrap();
+    for i in 0..4 {
+        sqlx::query("INSERT INTO ent_retard (id, etablissement_id, eleve_id, jour, minutes) VALUES ($1,$2,$3,$4,5)")
+            .bind(Uuid::new_v4()).bind(etab).bind(eleve).bind(jour - chrono::Duration::days(i)).execute(c.ent.pool_verif()).await.unwrap();
+    }
+    // Un billet du même jour que l'appel ne compte pas une seconde fois.
+    sqlx::query("INSERT INTO ent_asd_retard (id, etablissement_id, eleve_id, jour, arrivee_heure, minutes, motif_code, compte, cree_par) VALUES ($1,$2,$3,$4,'08:20',10,'autre',true,$5)")
+        .bind(Uuid::new_v4()).bind(etab).bind(eleve).bind(jour).bind(dir).execute(c.ent.pool_verif()).await.unwrap();
+    let mut b = ReglerVigilanceBody { actif: true, seuil_retards: 4, seuil_absences: 1, analyse_impact_faite: true, familles_informees: false };
+    assert!(c.ent.vigilance_regler(etab, dir, "direction", &b).await.is_err());
+    b.familles_informees = true;
+    c.ent.vigilance_regler(etab, dir, "direction", &b).await.unwrap();
+    assert!(c.ent.controles_page(etab, dir, "direction").await.unwrap().vigilance.is_empty());
+    sqlx::query("INSERT INTO ent_absence (id, etablissement_id, eleve_id, debut, fin, motif) SELECT $1,$2,$3,$4,$4, code FROM ent_absence_motif LIMIT 1")
+        .bind(Uuid::new_v4()).bind(etab).bind(eleve).bind(jour).execute(c.ent.pool_verif()).await.unwrap();
+    let v = c.ent.controles_page(etab, dir, "direction").await.unwrap().vigilance;
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].faits[0], "4 retards");
+    c.ent.vigilance_vu(etab, dir, "direction", eleve).await.unwrap();
+    assert!(c.ent.controles_page(etab, dir, "direction").await.unwrap().vigilance.is_empty());
 }

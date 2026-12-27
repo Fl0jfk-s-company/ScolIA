@@ -217,14 +217,20 @@ pub struct Bornes {
 /// Valeur la plus haute acceptée pour toute durée (100 ans) : garde contre une saisie absurde.
 pub const DUREE_MAX_MOIS: u16 = 1200;
 
+/// Conservation des traces d'accès, en mois : mêmes bornes pour la règle affichée et pour le réglage que lit la purge.
+pub const TRACES_MOIS_MIN: u16 = 12;
+pub const TRACES_MOIS_MAX: u16 = 36;
+
 /// Bornes d'une catégorie. Seules les bornes **vérifiées** [V] sont posées ; les autres durées restent
 /// libres dans [0 ; 1200] mois, sous la responsabilité de l'établissement et de son DPO.
 pub fn bornes(code: &str, profil: Profil) -> Bornes {
     match code {
-        // Traces d'accès : durée bornée à 6–36 mois (S-541, CNIL 2021-122).
+        // Traces d'accès : de 12 mois (plancher S-541, tenu par la base) à 36 mois (CNIL 2021-122). La purge n'applique
+        // qu'une durée : pas d'archive.
         "acc.trace" => Bornes {
-            utilite_min: Some(6),
-            utilite_max: Some(36),
+            utilite_min: Some(TRACES_MOIS_MIN),
+            utilite_max: Some(TRACES_MOIS_MAX),
+            intermediaire_max: Some(0),
             ..Bornes::default()
         },
         "acc.trace_controle" => Bornes {
@@ -279,6 +285,18 @@ pub fn categorie(code: &str) -> Option<&'static Categorie> {
     CATALOGUE.iter().find(|c| c.code == code)
 }
 
+/// Tables du socle 46 (vie démocratique) : mandats, élections, séances, délibérations, urne, associations de parents,
+/// projets et formation des élèves élus.
+pub fn socle_instances(t: &ClasseTable) -> bool {
+    let n = t.nom;
+    n == "ent_mandat"
+        || n.starts_with("ent_scrutin")
+        || (t.domaine == "etablissement"
+            && ["ent_election", "ent_seance", "ent_deliberation", "ent_urne", "ent_asso_", "ent_formation_delegues", "ent_projet_eleves"]
+                .iter()
+                .any(|p| n.starts_with(p)))
+}
+
 /// Catégorie de conservation **proposée** pour une table (R-RG12). Carte à relire par le DPO ;
 /// elle ne décide aucune durée appliquée.
 pub fn categorie_de_table(t: &ClasseTable) -> &'static str {
@@ -288,7 +306,11 @@ pub fn categorie_de_table(t: &ClasseTable) -> &'static str {
         return "jrn.modification";
     }
     // Socle 46 : mandats d'instance et tout ce qui touche à l'élection des délégués (candidats, voix, tirages, résultats).
-    if n == "ent_mandat" || n.starts_with("ent_scrutin") {
+    // Les accords des parents aux associations suivent le dossier du parent.
+    if n.starts_with("ent_asso_") {
+        return "adm.personne";
+    }
+    if socle_instances(t) {
         return "ins.mandat";
     }
     if t.sante && !matches!(t.domaine, "personnels_absences" | "assiduite") {
@@ -378,6 +400,8 @@ pub fn categorie_de_table(t: &ClasseTable) -> &'static str {
         }
         // Palier G5 : le registre des violations a sa catégorie (art. 33.5) ; la violation de plateforme la suit.
         "conformite" if n.starts_with("rgp_violation") => "rgpd.violation",
+        // Traces d'accès : leur durée est le réglage que la purge applique.
+        "conformite" if n == "acc_trace" => "acc.trace",
         "conformite" => "rgpd.gouvernance",
         "documents" => "doc.document",
         "espaces" => "esp.espace",

@@ -1,6 +1,6 @@
 use chrono::{DateTime, Duration, Utc};
 use ent_auth::{
-    assert_password_max_len, assert_password_policy, generate_session_token, hash_password, hash_token, normalize_email,
+    assert_password_max_len, assert_password_policy, assert_password_policy_pour, generate_session_token, hash_password, hash_token, normalize_email,
     verify_password, AuthError, Role,
 };
 use crate::tenant_tx::TenantTx;
@@ -349,7 +349,7 @@ impl PgAuthRepo {
         role: &str,
     ) -> Result<(String, &'static str, String), AuthError> {
         let email = normalize_email(email)?;
-        assert_password_policy(password)?;
+        assert_password_policy_pour(password, &email)?;
         if etablissement_id.is_nil() {
             return Err(AuthError::NotMember);
         }
@@ -586,6 +586,15 @@ impl PgAuthRepo {
             self.login_attempt_refund(k).await?;
         }
         self.login_attempt_refund(&global_key).await?;
+        // Lot A8 : le mot de passe n'est connu qu'ici ; une empreinte aux anciens paramètres est refaite. Au mieux.
+        if ent_auth::besoin_de_rehacher(&password_hash) {
+            if let Ok(h) = hash_password(password) {
+                let repo = crate::comptes_securite_repo::PgComptesSecuriteRepo::new(self.pool.clone());
+                if let Err(e) = repo.remplacer_empreinte(user_id, &password_hash, &h).await {
+                    tracing::warn!("empreinte de mot de passe non renouvelée : {e}");
+                }
+            }
+        }
 
         Ok(LoginIdentity {
             user_id,
@@ -1341,6 +1350,12 @@ impl PgAuthRepo {
         if !self.verify_current_password(user_id, current_password).await? {
             return Err(AuthError::InvalidCredentials);
         }
+        let (email,): (String,) = sqlx::query_as("SELECT email FROM ent_user WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|_| AuthError::InvalidCredentials)?;
+        assert_password_policy_pour(new_password, &email)?;
 
         let new_hash = hash_password(new_password)?;
         sqlx::query("UPDATE ent_user SET password_hash = $2, activation_attendue = false, updated_at = now() WHERE id = $1")
@@ -1473,6 +1488,13 @@ impl PgAuthRepo {
         let Some((user_id,)) = row else {
             return Err(AuthError::ResetTokenInvalide);
         };
+        // Refus ici : la transaction est annulée, le lien reste donc utilisable avec un autre mot de passe.
+        let (email,): (String,) = sqlx::query_as("SELECT email FROM ent_user WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| AuthError::InvalidCredentials)?;
+        assert_password_policy_pour(new_password, &email)?;
         // Les autres liens encore actifs du même compte meurent avec celui-ci.
         sqlx::query(
             "UPDATE ent_password_reset SET used_at = now()
@@ -1553,6 +1575,16 @@ impl PgAuthRepo {
             // Échec déjà comptabilisé (incrément avant vérification).
             Ok(false)
         }
+    }
+
+    /// Lot A8 : compte un essai de code de secours **avant** de le vérifier (clé distincte de la connexion). `false` :
+    /// trop d'essais, à refuser.
+    pub async fn essai_code_secours(&self, user_id: Uuid) -> Result<bool, AuthError> {
+        Ok(!self.login_attempt(&format!("secours:{user_id}"), reauth_max_failed()).await?.verrouille)
+    }
+
+    pub async fn code_secours_reussi(&self, user_id: Uuid) -> Result<(), AuthError> {
+        self.clear_login_failures(&format!("secours:{user_id}")).await
     }
 
     /// Purge les jetons de réinitialisation expirés ou consommés (> 1 jour).

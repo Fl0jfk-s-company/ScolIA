@@ -32,7 +32,7 @@ struct EcranDemandesEdt: View {
 
     var body: some View {
         List {
-            if let m = message { Section { Text(m).font(.headline) } }
+            if let m = message { Section { Text(m).font(Academie.police(.headline)) } }
             if !blocage.isEmpty { Section { ForEach(blocage, id: \.self) { Text($0).foregroundStyle(.red) } } }
             Chargeur(modele: modele, cle: "demandes-edt", charger: {
                 let file = try await ouvertSinon([DemandeEdt]()) { try await modele.client!.fileDemandesEdt() }
@@ -59,7 +59,7 @@ struct EcranDemandesEdt: View {
                         NavigationStack {
                             Form {
                                 Section(DemandesEdt.resume(d)) {
-                                    ForEach(d.precisions, id: \.self) { Text($0).font(.footnote) }
+                                    ForEach(d.precisions, id: \.self) { Text($0).font(Academie.police(.footnote)) }
                                     TextField("Motif du refus", text: $motif, axis: .vertical).lineLimit(2...6)
                                         .onChange(of: motif) { _, v in if v.count > DemandesEdt.motifMax { motif = String(v.prefix(DemandesEdt.motifMax)) } }
                                     if tente, let e = DemandesEdt.motifRefus(motif).erreur { Text(e).foregroundStyle(.red) }
@@ -101,7 +101,7 @@ struct EcranDemandesEdt: View {
                 }
                 Section {
                     if let e = erreur, aRefuser == nil { MessageErreur(texte: e) }
-                    Text(DemandesEdt.depotWeb).font(.footnote)
+                    Text(DemandesEdt.depotWeb).font(Academie.police(.footnote))
                 }
             }
         }
@@ -180,11 +180,11 @@ private struct CorpsDemande: View {
     let d: DemandeEdt
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(DemandesEdt.resume(d)).font(.headline)
-            ForEach(d.precisions, id: \.self) { Text($0).font(.subheadline) }
+            Text(DemandesEdt.resume(d)).font(Academie.police(.headline))
+            ForEach(d.precisions, id: \.self) { Text($0).font(Academie.police(.subheadline)) }
             Text(DemandesEdt.libelleEtat(d.etat))
-            if let r = d.raison, !r.isEmpty { Text("Raison : \(r)").font(.footnote).foregroundStyle(.secondary) }
-            if let m = d.decisionMotif, !m.isEmpty { Text("Motif de la décision : \(m)").font(.footnote).foregroundStyle(.secondary) }
+            if let r = d.raison, !r.isEmpty { Text("Raison : \(r)").font(Academie.police(.footnote)).foregroundStyle(.secondary) }
+            if let m = d.decisionMotif, !m.isEmpty { Text("Motif de la décision : \(m)").font(Academie.police(.footnote)).foregroundStyle(.secondary) }
         }
         .accessibilityElement(children: .combine)
     }

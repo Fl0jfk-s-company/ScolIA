@@ -1,0 +1,6 @@
+# Discipline (socle 13, D11) : vie scolaire vue par la famille (et, pour les seules procédures, par l'élève destinataire),
+# contestation d'une punition par un représentant légal. Observations de défense et signatures restent sur le web.
+GET /eleves/{id}/discipline/punitions-famille
+GET /eleves/{id}/discipline/procedures-famille
+GET /discipline/famille/eleves/{id}/suivis
+POST /discipline/punitions/{id}/contester

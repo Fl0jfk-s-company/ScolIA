@@ -79,14 +79,14 @@ private struct FormulaireObservation: View {
                             .lineLimit(3...6)
                             .accessibilityIdentifier("observation-texte")
                         Text(tente ? (erreurTexte ?? "") : "\(texte.trimmingCharacters(in: .whitespacesAndNewlines).count)/\(NoterFait.texteMax)")
-                            .font(.footnote)
+                            .font(Academie.police(.footnote))
                             .foregroundStyle(tente && erreurTexte != nil ? .red : .secondary)
                     }
                     Section("Visible de la famille ?") {
                         Picker("Visible de la famille", selection: $visibilite) {
                             ForEach(Visibilite.allCases) { Text($0.libelle).tag($0) }
                         }
-                        Text(NoterFait.confirmation(sens: sens, visibleFamille: visibilite.valeur, nom: nom)).font(.footnote)
+                        Text(NoterFait.confirmation(sens: sens, visibleFamille: visibilite.valeur, nom: nom)).font(Academie.police(.footnote))
                     }
                     if let e = erreur { Section { MessageErreur(texte: e) } }
                 }

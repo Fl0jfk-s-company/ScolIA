@@ -282,6 +282,14 @@ public enum ComptoirCdi {
         return message.contains("déroger") || message.contains("derogation") || message.contains("dérogation")
     }
 
+    /// ISBN-13 (EAN 978/979, clé vérifiée) contenu dans un code lu ou saisi, sinon `nil`.
+    public static func isbn13(_ lu: String) -> String? {
+        let t = lu.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "-", with: "").replacingOccurrences(of: " ", with: "")
+        guard t.count == 13, t.allSatisfy({ $0.isASCII && $0.isNumber }), t.hasPrefix("978") || t.hasPrefix("979") else { return nil }
+        let somme = t.enumerated().reduce(0) { acc, c in acc + (c.element.wholeNumberValue ?? 0) * (c.offset % 2 == 0 ? 1 : 3) }
+        return somme % 10 == 0 ? t : nil
+    }
+
     public static func intentionPret(_ personneId: String, _ code: String) -> String { "cdi-pret:\(personneId):\(code)" }
 
     public static func intentionRetour(_ code: String) -> String { "cdi-retour:\(code)" }

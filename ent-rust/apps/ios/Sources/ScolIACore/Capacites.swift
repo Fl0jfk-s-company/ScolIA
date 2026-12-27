@@ -17,12 +17,16 @@ public struct Espace: Equatable, Sendable {
     public let punit: Bool
     /// Droit `incidents.declarer` : déclarer un incident depuis la ligne d'appel (affichage seulement).
     public let incident: Bool
+    /// Droit `edt.maintenant_lire` : demander dans l'annuaire si un collègue est là (affichage seulement, le serveur juge).
+    public let presence: Bool
+    /// Droit `internat.appel.valider` : bouton « Valider l'appel » de nuit (affichage seulement).
+    public let valideInternat: Bool
     /// Onglets visibles (TabView : 4 + « Plus » géré par iOS au-delà de 5).
     public var onglets: [Module] { Array(modules.prefix(4)) }
     public var autres: [Module] { Array(modules.dropFirst(4)) }
     public func contient(_ m: Module) -> Bool { modules.contains(m) }
 
-    public init(profil: Profil, modules: [Module], enrolementRequis: Bool, enseigne: Bool = false, observe: Bool = false, punit: Bool = false, incident: Bool = false) {
+    public init(profil: Profil, modules: [Module], enrolementRequis: Bool, enseigne: Bool = false, observe: Bool = false, punit: Bool = false, incident: Bool = false, presence: Bool = false, valideInternat: Bool = false) {
         self.profil = profil
         self.modules = modules
         self.enrolementRequis = enrolementRequis
@@ -30,6 +34,8 @@ public struct Espace: Equatable, Sendable {
         self.observe = observe
         self.punit = punit
         self.incident = incident
+        self.presence = presence
+        self.valideInternat = valideInternat
     }
 }
 
@@ -63,7 +69,9 @@ public enum Capacites {
         return Espace(profil: profil, modules: tries + visibles.filter { $0 == .profil }, enrolementRequis: false, enseigne: enseigne,
                       observe: profil == .personnel && droits.contains { $0.action == "discipline.observer" },
                       punit: profil == .personnel && droits.contains { $0.action == "punitions.donner" },
-                      incident: profil == .personnel && droits.contains { $0.action == "incidents.declarer" })
+                      incident: profil == .personnel && droits.contains { $0.action == "incidents.declarer" },
+                      presence: profil == .personnel && droits.contains { $0.action == "edt.maintenant_lire" },
+                      valideInternat: profil == .personnel && droits.contains { $0.action == "internat.appel.valider" })
     }
 
     /// Élève (compte lié à un élève) ou parent ; tout autre compte est du personnel.

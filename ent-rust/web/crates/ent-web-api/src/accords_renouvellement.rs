@@ -54,6 +54,20 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /accords/campagne/relancer` : nombre de comptes prévenus.
+    pub async fn accords_relancer_campagne(&self) -> Result<i64, ApiError> {
+        let r: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                "/accords/campagne/relancer",
+                Some(serde_json::json!({})),
+            )
+            .await?;
+        Ok(r.get("destinataires")
+            .and_then(serde_json::Value::as_i64)
+            .unwrap_or(0))
+    }
+
     /// `GET /accords/revue`.
     pub async fn accords_revue(&self) -> Result<Vec<RevueObjetDto>, ApiError> {
         self.appel(Methode::Get, "/accords/revue", None).await

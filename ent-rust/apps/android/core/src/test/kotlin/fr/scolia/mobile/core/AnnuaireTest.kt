@@ -48,6 +48,18 @@ class AnnuaireTest {
         assertEquals("Point à vérifier avec la direction.", Annuaire.libelleAlerte("inconnue"))
     }
 
+    @Test
+    fun la_presence_se_demande_avec_le_droit_et_ne_dit_jamais_le_lieu() {
+        val me = Me("u", "x@y.fr", "e", "cpe", null, 1, "complete", "passkey", "mobile", false)
+        val avec = Capacites.espacePour(me, listOf(Droit("edt.maintenant_lire", "etablissement")))
+        val a = AgentResume("g1", "Severus Rogue", userId = "u1")
+        assertTrue(Annuaire.presenceDemandable(a, avec))
+        assertFalse(Annuaire.presenceDemandable(a, Capacites.espacePour(me, emptyList())))
+        assertFalse(Annuaire.presenceDemandable(a.copy(userId = null), avec))
+        assertFalse(Annuaire.presenceDemandable(a.copy(etat = "parti"), avec))
+        assertEquals("Pas de cours prévu en ce moment.", Annuaire.phrasePresence(PresenceProfesseur(false)))
+    }
+
     private fun client(s: FauxServeur) = ApiClient(FauxServeur.BASE, s, { "jeton" }, appli = "android/1.0.0 (build 1)")
 
     @Test
@@ -78,6 +90,7 @@ class AnnuaireTest {
             mapOf(
                 "annuaire" to { c -> c.annuaire("") },
                 "mes_services" to { c -> c.mesServices() },
+                "presence" to { c -> assertTrue(c.presenceMaintenant("u1").present) },
             ),
         )
     }

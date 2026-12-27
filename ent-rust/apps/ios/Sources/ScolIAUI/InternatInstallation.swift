@@ -22,7 +22,7 @@ struct EcranInternatInstallation: View {
             Section("Bilan de la semaine") {
                 AvecEnfants(modele: modele) { enfant in BilansEnfant(modele: modele, enfant: enfant) }
             }
-            Section { Text(InternatInstallation.mentionWeb).font(.footnote).foregroundStyle(.secondary) }
+            Section { Text(InternatInstallation.mentionWeb).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
         }
         .navigationTitle("Internat : installation")
         .masqueSiCapture()
@@ -120,7 +120,7 @@ private struct BilansEnfant: View {
             if bilans.isEmpty { Text(InternatInstallation.aucunBilan) }
             ForEach(bilans.prefix(8)) { b in
                 VStack(alignment: .leading) {
-                    Text(InternatInstallation.titreBilan(b)).font(.headline)
+                    Text(InternatInstallation.titreBilan(b)).font(Academie.police(.headline))
                     ForEach(Array((b.lignes ?? []).enumerated()), id: \.offset) { _, l in
                         Ligne(titre: InternatInstallation.libelleNature(l.nature), detail: l.texte)
                     }

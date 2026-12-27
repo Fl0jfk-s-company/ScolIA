@@ -344,3 +344,57 @@ async fn annee_cloturee_signale_les_sorties_non_closes_a_la_direction() {
     .unwrap();
     assert_eq!(avis, 1);
 }
+
+/// V7c : majorité atteinte et responsables modifiés : le journal garde la source et le porteur est prévenu, une seule fois par
+/// événement, sans nom ni motif ; un élève qui n'est pas participant ne déclenche rien.
+#[tokio::test]
+async fn majorite_et_responsables_modifies_previennent_le_porteur_sans_rien_envoyer() {
+    let Some(x) = suivi().await else { return };
+    let eleve = x.c.eleves[0];
+    evenement(&x, eleve, "eleve.majeur", json!({})).await;
+    assert_eq!(journal(&x, "repercussion_participant_majeur").await, 1);
+    evenement(&x, eleve, "eleve.lien_updated", json!({})).await;
+    assert_eq!(journal(&x, "repercussion_signataires_modifies").await, 1);
+    let avis = |kind: &'static str| {
+        let x = &x;
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = $3",
+            )
+            .bind(x.c.etab)
+            .bind(x.c.prof)
+            .bind(kind)
+            .fetch_one(x.c.ent.pool_verif())
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(avis("voyages_repercussion_majeur").await, 1);
+    assert_eq!(avis("voyages_repercussion_signataires").await, 1);
+    // Un second changement le même jour : au journal, sans second avis.
+    evenement(&x, eleve, "eleve.lien_updated", json!({})).await;
+    assert_eq!(journal(&x, "repercussion_signataires_modifies").await, 2);
+    assert_eq!(avis("voyages_repercussion_signataires").await, 1);
+    // Rien n'a bougé pour le participant, et la famille n'a reçu aucun avis.
+    assert_ne!(etat(&x, x.p0).await, "retire");
+    let familles: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND kind LIKE 'voyages_repercussion_%' AND destinataire_user_id = ANY($2)",
+    )
+    .bind(x.c.etab)
+    .bind(vec![x.parent_a, x.parent_b, x.parent_c])
+    .fetch_one(x.c.ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(familles, 0);
+    // Un élève qui n'est inscrit à aucune sortie : rien.
+    let avant = journal(&x, "repercussion_participant_majeur").await;
+    let autre = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, created_at, updated_at) VALUES ($1,$2,'Hors','Sortie','actif', now(), now())")
+        .bind(autre)
+        .bind(x.c.etab)
+        .execute(x.c.ent.pool_verif())
+        .await
+        .unwrap();
+    evenement(&x, autre, "eleve.majeur", json!({})).await;
+    assert_eq!(journal(&x, "repercussion_participant_majeur").await, avant);
+}

@@ -3,6 +3,11 @@
 //! résultent comme conformes.
 
 pub const NAT: &[(&str, &str, i64)] = &[
+    // Congés payés : validés d'office dans la démo pour qu'un solde de tout compte fonctionne (à la main ailleurs).
+    ("cp_taux_dixieme", "", 100_000),
+    ("cp_jours_droit_annuel", "", 30),
+    ("cp_diviseur_jour_ouvrable", "", 26),
+    ("cp_precarite_dans_assiette", "", 1),
     ("plafond_ss_mensuel", "", 400_500),
     ("plafond_ss_horaire", "", 3_000),
     ("smic_horaire", "", 1_202),

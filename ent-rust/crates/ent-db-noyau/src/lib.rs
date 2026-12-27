@@ -109,6 +109,8 @@ pub mod psy_repo;
 pub mod push_repo;
 #[path = "../../ent-db/src/quotient_repo.rs"]
 pub mod quotient_repo;
+#[path = "../../ent-db/src/comptes_securite_repo.rs"]
+pub mod comptes_securite_repo;
 #[path = "../../ent-db/src/recuperation_repo.rs"]
 pub mod recuperation_repo;
 #[path = "../../ent-db/src/registre_donnees.rs"]

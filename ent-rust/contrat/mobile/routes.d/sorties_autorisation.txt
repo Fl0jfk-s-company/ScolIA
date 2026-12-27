@@ -4,4 +4,3 @@
 # Titulaire, campagne ouverte et décision unique jugés par le serveur ; le calendrier .ics reste sur le web.
 # La liste des invitations et la signature sont déclarées dans `engagement_voyage.txt`.
 GET /voyages/{id}/engagement/{participant}
-POST /voyages/{id}/engagement/{participant}/opposition

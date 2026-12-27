@@ -26,6 +26,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/pilotage/indicateurs", get(catalogue))
         .route("/pilotage/indicateurs/{code}", put(parametrer))
+        .route("/pilotage/parametrage", get(parametrage))
         .route(
             "/pilotage/periodes",
             get(lire_periodes).post(ouvrir_periode),
@@ -36,7 +37,9 @@ pub fn routes() -> Router<AppState> {
         .route("/pilotage/tableau", get(tableau))
         .route(
             "/pilotage/modeles/{profil}",
-            put(definir_modele).delete(reinitialiser_modele),
+            get(lire_modele)
+                .put(definir_modele)
+                .delete(reinitialiser_modele),
         )
         .route("/pilotage/epingles", post(epingler))
         .route(
@@ -295,6 +298,49 @@ async fn tableau(
                     .valeurs
                     .map(|v| v.into_iter().map(|y| en_dto(y, &l)).collect()),
             })
+            .collect(),
+    }))
+}
+
+async fn parametrage(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<ReglageIndicateurDto>>> {
+    let l = st
+        .ent
+        .pilotage_parametrage(s.etablissement_id, s.user_id, &s.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(
+        l.into_iter()
+            .map(|i| ReglageIndicateurDto {
+                code: i.code,
+                domaine: i.domaine,
+                libelle: i.libelle,
+                k_defaut: i.k_defaut,
+                k: i.k,
+                masque: i.masque,
+            })
+            .collect(),
+    ))
+}
+
+async fn lire_modele(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(profil): Path<String>,
+) -> Res<Json<ModeleDto>> {
+    let (tuiles, modele_etablissement) = st
+        .ent
+        .pilotage_modele_composition(s.etablissement_id, s.user_id, &s.role, &profil)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(ModeleDto {
+        profil,
+        modele_etablissement,
+        tuiles: tuiles
+            .into_iter()
+            .map(|(code, largeur)| TuileModeleBody { code, largeur })
             .collect(),
     }))
 }

@@ -1702,3 +1702,19 @@ async fn cg6_bon_a_payer_previent_et_alimente_l_a_faire() {
     assert!(!textes.is_empty());
     assert!(textes.iter().all(|(t, x)| !t.contains("Énergie") && !x.contains("Énergie") && !x.contains('€') && !x.contains("6 000")));
 }
+
+/// Qui commande ou demande des achats choisit un fournisseur (nom et référence, actifs seulement) sans lire les fiches ; sans droit, rien.
+#[tokio::test]
+async fn cg5_choix_de_fournisseur_pour_qui_commande() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (c, prof) = cadre_commandes(&ent, &cast).await;
+    let actif = fournisseur(&ent, &c, "Assurances Seine", None).await;
+    let bloque = fournisseur(&ent, &c, "Papeterie Nord", None).await;
+    ent.cg_bloquer_fournisseur_a(c.etab, c.sec, SEC, bloque.id, &MotifBody { motif: "litige".into() }, t(10, 10)).await.unwrap();
+    // Le prof qui demande des achats ne lit pas les fiches, mais choisit un fournisseur actif.
+    interdit(ent.cg_fournisseurs_a(c.etab, prof, PROF, &FiltreFournisseurs::default()).await);
+    let choix = ent.cg_fournisseurs_choix_a(c.etab, prof, PROF).await.unwrap();
+    assert!(choix.iter().any(|f| f.id == actif.id && f.raison_sociale == "Assurances Seine"));
+    assert!(choix.iter().all(|f| f.id != bloque.id), "un fournisseur bloqué ne se choisit pas");
+    interdit(ent.cg_fournisseurs_choix_a(c.etab, Uuid::new_v4(), PROF).await);
+}

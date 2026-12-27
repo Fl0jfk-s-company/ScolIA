@@ -34,6 +34,7 @@ pub async fn charger_documents(
     etab: Uuid,
     direction: Uuid,
 ) -> Result<(usize, usize, Vec<String>), ErreurDemo> {
+    // La direction : l'administrateur technique ne lit pas le registre des documents.
     let a = Acteur {
         etablissement_id: etab,
         user_id: direction,

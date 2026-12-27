@@ -49,7 +49,7 @@ private struct VoyagesFamille: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Ligne(titre: "\(v.titre) · \(v.enfantPrenom)", detail: "\(Voyages.periode(v.debut, v.fin)) · \(Voyages.lieu(v.destination, v.destinationLibelle))",
                               droite: Sorties.libelleParticipant(v.etatParticipant))
-                        Text(Voyages.libelleEtat(v.etat)).font(.footnote)
+                        Text(Voyages.libelleEtat(v.etat)).font(Academie.police(.footnote))
                         if let rv = v.pointRendezVous, !rv.isEmpty { Text("Rendez-vous : \(rv)") }
                         PartDuVoyage(modele: modele, sortieId: v.sortieId)
                     }
@@ -57,7 +57,7 @@ private struct VoyagesFamille: View {
                         EcranSortieEnFamille(modele: modele, id: v.sortieId)
                     }
                 }
-                if !voyages.isEmpty { Text("L'autorisation se signe dans « Sorties : autorisations » ; les paiements se font sur le web.").font(.footnote) }
+                if !voyages.isEmpty { Text("L'autorisation se signe dans « Sorties : autorisations » ; les paiements se font sur le web.").font(Academie.police(.footnote)) }
             }
             if !voyages.isEmpty { JournalDesVoyages(modele: modele) }
         }
@@ -76,7 +76,7 @@ private struct PartDuVoyage: View {
                 VStack(alignment: .leading) {
                     Ligne(titre: "Ma part · \(p.elevePrenom)", detail: "Versé \(Voyages.euros(p.verseCentimes)) sur \(Voyages.euros(p.partCentimes))", droite: Voyages.libelleReste(p))
                     if let e = Voyages.prochaineEcheance(p, aujourdhui: Restauration.iso(Date())) {
-                        Text("Prochaine échéance : \(dateFr(e.date)) · \(Voyages.euros(e.centimes))").font(.footnote)
+                        Text("Prochaine échéance : \(dateFr(e.date)) · \(Voyages.euros(e.centimes))").font(Academie.police(.footnote))
                     }
                 }
             }
@@ -93,7 +93,7 @@ private struct JournalDesVoyages: View {
         }) { journaux, _ in
             ForEach(journaux.filter { !$0.publications.isEmpty }) { j in
                 Section("Journal · \(j.titre)") {
-                    Text(j.auteur).font(.footnote)
+                    Text(j.auteur).font(Academie.police(.footnote))
                     ForEach(j.publications) { p in
                         PublicationDuFil(modele: modele, sortieId: j.sortieId, publication: p)
                     }
@@ -129,7 +129,7 @@ private struct VoyagesEncadrant: View {
                         Ligne(titre: titre, detail: detail, droite: Voyages.libelleEtat(v.etat))
                     }
                 }
-                Text("La validation, l'argent, la liste des participants et les pièces jointes se gèrent sur le web.").font(.footnote)
+                Text("La validation, l'argent, la liste des participants et les pièces jointes se gèrent sur le web.").font(Academie.police(.footnote))
             }
         }
     }
@@ -159,6 +159,7 @@ private struct DetailEncadrant: View {
                     NavigationLink("Carte d'assistance") { EcranCarteAssistance(modele: modele, id: id) }
                     if d.peutSuivreSignatures {
                         NavigationLink("Suivi des signatures") { EcranSuiviSignatures(modele: modele, id: id) }
+                        NavigationLink("Participants et pièces d'identité") { EcranParticipantsPieces(modele: modele, id: id) }
                     }
                 } else {
                     Text("Information non disponible.")

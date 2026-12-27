@@ -27,12 +27,12 @@ struct EcranCarteRetrait: View {
             if let e = erreur { Section { MessageErreur(texte: e) } }
             if let c = resultat {
                 Section {
-                    Text(CarteRetrait.libelleVerdict(c.verdict)).font(.headline)
+                    Text(CarteRetrait.libelleVerdict(c.verdict)).font(Academie.police(.headline))
                         .foregroundStyle(CarteRetrait.autorisee(c) ? Color.primary : Color.red)
                     Ligne(titre: "\(c.elevePrenom) \(c.eleveNom)", detail: c.classe)
                     Ligne(titre: "\(c.personnePrenom) \(c.personneNom)", detail: c.relation)
                     ForEach(CarteRetrait.alertes(c), id: \.self) { Text($0) }
-                    if CarteRetrait.autorisee(c) { Text(CarteRetrait.messagePiece).font(.footnote) }
+                    if CarteRetrait.autorisee(c) { Text(CarteRetrait.messagePiece).font(Academie.police(.footnote)) }
                 }
             }
         }

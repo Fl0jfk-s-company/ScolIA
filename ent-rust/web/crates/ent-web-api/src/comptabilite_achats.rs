@@ -43,6 +43,12 @@ impl ApiClient {
             .await
     }
 
+    /// `GET /comptabilite/fournisseurs/choix` : fournisseurs actifs (nom et référence seulement), pour qui commande.
+    pub async fn cg_fournisseurs_choix(&self) -> Result<Vec<FournisseurChoixDto>, ApiError> {
+        self.appel(Methode::Get, "/comptabilite/fournisseurs/choix", None)
+            .await
+    }
+
     /// `GET /comptabilite/fournisseurs?etat=…&q=…`.
     pub async fn cg_fournisseurs(
         &self,
@@ -267,10 +273,106 @@ impl ApiClient {
 
     // ── Demandes d'achat ────────────────────────────────────────────────────────────────────────────────
 
+    /// `GET /comptabilite/achats/contrats` : contrats et abonnements (achats.commander, achats.valider ou budget.voter).
+    pub async fn cg_contrats(&self) -> Result<Vec<ContratDto>, ApiError> {
+        self.appel(Methode::Get, "/comptabilite/achats/contrats", None)
+            .await
+    }
+
+    /// `GET /comptabilite/achats/contrats/a-echoir?jours=` : contrats dont la date limite de résiliation approche.
+    pub async fn cg_contrats_a_echoir(&self, jours: i64) -> Result<Vec<ContratDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/achats/contrats/a-echoir?jours={jours}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/achats/contrats/{id}` : le contrat et ses échéances.
+    pub async fn cg_contrat(&self, id: Uuid) -> Result<ContratDetailDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/achats/contrats/{id}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/achats/contrats` (achats.commander).
+    pub async fn cg_creer_contrat(
+        &self,
+        b: &CreerContratBody,
+    ) -> Result<ContratDetailDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/comptabilite/achats/contrats",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/achats/contrats/{id}/resilier` : motif obligatoire côté écran, journalisé côté serveur.
+    pub async fn cg_resilier_contrat(
+        &self,
+        id: Uuid,
+        motif: &str,
+    ) -> Result<ContratDetailDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/achats/contrats/{id}/resilier"),
+            Some(corps(&DecisionDemandeBody {
+                motif: Some(motif.to_string()),
+            })?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/achats/contrats/{id}/echeances/{echeance}/commander` : passe une échéance en commande.
+    pub async fn cg_commander_echeance(
+        &self,
+        id: Uuid,
+        echeance: Uuid,
+    ) -> Result<CommandeDetailDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/achats/contrats/{id}/echeances/{echeance}/commander"),
+            None,
+        )
+        .await
+    }
+
     /// `GET /comptabilite/achats/catalogue`.
     pub async fn cg_catalogue_achat(&self) -> Result<Vec<ArticleCatalogueDto>, ApiError> {
         self.appel(Methode::Get, "/comptabilite/achats/catalogue", None)
             .await
+    }
+
+    /// `POST /comptabilite/achats/catalogue` (achats.commander) : un article du catalogue d'achat.
+    pub async fn cg_creer_article(
+        &self,
+        b: &CreerArticleBody,
+    ) -> Result<ArticleCatalogueDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/comptabilite/achats/catalogue",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `PUT /comptabilite/achats/catalogue/{id}` : seuls les champs présents changent.
+    pub async fn cg_modifier_article(
+        &self,
+        id: Uuid,
+        b: &ModifierArticleBody,
+    ) -> Result<ArticleCatalogueDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/comptabilite/achats/catalogue/{id}"),
+            Some(corps(b)?),
+        )
+        .await
     }
 
     /// `GET /comptabilite/achats/demandes?portee=mes|a_valider|toutes&etat=…`.

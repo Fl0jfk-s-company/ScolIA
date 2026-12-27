@@ -1151,7 +1151,16 @@ impl PgEnt {
         {
             return Err(EntDbError::Forbidden);
         }
-        let saisie = saisie_de(body).normaliser()?;
+        let mut saisie = PersonneSaisie {
+            nom: body.nom.clone(),
+            prenom: body.prenom.clone(),
+            civilite: body.civilite.clone(),
+            email: body.email.clone(),
+            telephone: body.telephone.clone(),
+            telephone_2: None,
+            adresse: body.adresse.clone(),
+        }
+        .normaliser()?;
         let personne_id = {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             agent_tx(&mut tx, etab, agent_id, false).await?.personne_id
@@ -1173,6 +1182,10 @@ impl PgEnt {
             avant.ok_or_else(introuvable)?;
         if fusionnee.is_some() {
             return Err(conflit("Cette fiche est fusionnée dans une autre."));
+        }
+        if body.coordonnees_inchangees {
+            saisie.telephone.clone_from(&telephone);
+            saisie.adresse.clone_from(&adresse);
         }
         let mut champs: Vec<&str> = Vec::new();
         for (n, a, b) in [

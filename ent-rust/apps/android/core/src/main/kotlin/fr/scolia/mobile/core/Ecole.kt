@@ -147,6 +147,39 @@ data class MembreEquipeClasse(
     val au: String? = null,
 )
 
+/** Une classe au tableau de l'école (`GET /ecoles/tableau`). */
+@Serializable
+data class ClasseTableau(
+    @SerialName("classe_id") val classeId: String,
+    val libelle: String,
+    val effectif: Long = 0,
+    val matin: String,
+    @SerialName("apres_midi") val apresMidi: String,
+)
+
+/** Élève dont les absences sans motif légitime atteignent le seuil. */
+@Serializable
+data class AlerteEleveEcole(
+    @SerialName("eleve_id") val eleveId: String,
+    val nom: String,
+    val prenom: String,
+    val classe: String,
+    @SerialName("demi_journees") val demiJournees: Long,
+)
+
+@Serializable
+data class EcoleTableau(
+    @SerialName("site_id") val siteId: String,
+    val nom: String,
+    val seuil: Int,
+    @SerialName("sans_classe") val sansClasse: String? = null,
+    val classes: List<ClasseTableau> = emptyList(),
+    val alertes: List<AlerteEleveEcole> = emptyList(),
+)
+
+@Serializable
+data class TableauEcoles(val jour: String, val ecoles: List<EcoleTableau> = emptyList())
+
 /** Saisie en cours d'une ligne d'appel (avant envoi). `statut` nul : l'élève n'est pas encore pointé. */
 data class SaisieAppel(val statut: String? = null, val heure: String = "", val motif: String = "inconnu")
 
@@ -352,9 +385,29 @@ object Ecole {
         else -> "${page.entrees.size} ${if (page.entrees.size > 1) "entrées" else "entrée"} · à viser par la direction."
     }
 
+    // ---------- Tableau de l'école ----------
+
+    fun libelleEtatAppel(etat: String) = when (etat) {
+        "fait" -> "fait"
+        "en_cours" -> "en cours"
+        "a_faire" -> "à faire"
+        "en_retard" -> "en retard"
+        "sans_classe" -> "pas de classe"
+        else -> etat
+    }
+
+    fun nombreEnRetard(classes: List<ClasseTableau>): Int =
+        classes.sumOf { c -> listOf(c.matin, c.apresMidi).count { it == "en_retard" } }
+
+    fun resumeRetards(classes: List<ClasseTableau>): String = when (val n = nombreEnRetard(classes)) {
+        0 -> "Aucun appel en retard."
+        1 -> "1 appel en retard."
+        else -> "$n appels en retard."
+    }
+
     // ---------- Livret ----------
 
-    val PERIODES = listOf("T1", "T2", "T3", "S1", "S2")
+    val PERIODES = listOf("T1", "T2", "T3", "S1", "S2", "BF")
     val MAITRISES = listOf("non_atteints", "partiellement_atteints", "atteints", "depasses")
     const val APPRECIATION_MAX = 600
 
@@ -364,6 +417,7 @@ object Ecole {
         "T3" -> "Trimestre 3"
         "S1" -> "Semestre 1"
         "S2" -> "Semestre 2"
+        "BF" -> "Bilan de fin de cycle"
         else -> code
     }
 
@@ -531,3 +585,6 @@ suspend fun ApiClient.viserLivretEcole(annee: String, eleve: String, periode: St
 
 suspend fun ApiClient.equipeClasseEcole(classeId: String): List<MembreEquipeClasse> =
     get("/ecoles/classes/${ApiClient.seg(classeId)}/equipe", ListSerializer(MembreEquipeClasse.serializer()))
+
+suspend fun ApiClient.tableauEcoles(jour: String): TableauEcoles =
+    get("/ecoles/tableau?jour=${ApiClient.q(jour)}", TableauEcoles.serializer())

@@ -167,9 +167,37 @@ async fn l_emploi_du_temps_d_une_annee_close_ne_bloque_pas_la_suivante() {
         .await
         .expect_err("classe inconnue");
     assert!(inconnue.to_string().contains("6 A"), "{inconnue}");
+    sqlx::query(
+        "INSERT INTO ent_matiere (id, etablissement_id, code, libelle)
+         VALUES (gen_random_uuid(), $1, 'MAT', 'MATHS')",
+    )
+    .bind(etab)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_cours (id, etablissement_id, annee_id, libelle, matiere_id, classe_id, ouvert_le, source)
+         SELECT gen_random_uuid(), $1, cl.annee_id, 'MATHS', m.id, cl.id, a.date_debut, 'saisie'
+           FROM ent_classe cl
+           JOIN ent_annee_scolaire a ON a.id = cl.annee_id
+           JOIN ent_matiere m ON m.etablissement_id = cl.etablissement_id
+          WHERE cl.etablissement_id = $1 AND cl.code = '6A'",
+    )
+    .bind(etab)
+    .execute(ent.pool())
+    .await
+    .unwrap();
     ent.importer_edt_csv_format_for_actor(etab, "direction", dir, &fichier("6A"), false, "pronote")
         .await
         .expect("import");
+    let lies: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_edt_creneau WHERE etablissement_id = $1 AND cours_id IS NOT NULL",
+    )
+    .bind(etab)
+    .fetch_one(ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(lies, 1, "le créneau importé est rattaché au cours de la classe");
     let encore = ent
         .importer_edt_csv_format_for_actor(etab, "direction", dir, &fichier("6A"), true, "pronote")
         .await

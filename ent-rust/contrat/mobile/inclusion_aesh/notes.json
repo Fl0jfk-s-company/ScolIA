@@ -1,0 +1,11 @@
+{
+  "corps": [
+    {
+      "cree_le": "2026-12-15T10:00:00Z",
+      "id": "n1",
+      "texte": "Séance calme, consignes reformulées."
+    }
+  ],
+  "route": "GET /inclusion/accompagnements/{id}/notes",
+  "statut": 200
+}

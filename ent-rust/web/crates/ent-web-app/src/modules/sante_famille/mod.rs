@@ -27,12 +27,18 @@ use modele::{enfant_choisi, peut_signer};
 #[component]
 pub fn PageSanteEnfant() -> impl IntoView {
     let enfants = LocalResource::new(|| async { session::client().enfants_famille().await });
+    // Avertissement de la messagerie de l'infirmerie (S10) : affiché seulement si le serveur le donne.
+    let messagerie =
+        LocalResource::new(|| async { session::client().sante_messagerie_avertissement().await });
     view! {
         <Title text="Santé de mon enfant"/>
         <EnTetePage
             titre="Santé de mon enfant".to_string()
             sous_titre="Projet d'accueil individualisé, passages à l'infirmerie et aménagements.".to_string()
         />
+        {move || messagerie.get().and_then(Result::ok).map(|a| view! {
+            <Alerte niveau=Niveau::Info titre="Écrire à l'infirmerie"><p>{a.avertissement}</p></Alerte>
+        })}
         {move || match enfants.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement de vos enfants…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| enfants.refetch())/> }.into_any(),

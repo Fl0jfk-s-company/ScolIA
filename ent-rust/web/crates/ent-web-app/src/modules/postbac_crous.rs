@@ -13,6 +13,7 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use crate::modules::apprentissage_suivi::date_saisie;
+use crate::modules::postbac_crous_suivi::SuiviBoursiers;
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -161,6 +162,7 @@ fn Sections(annee: Uuid) -> impl IntoView {
             move || async move { session::client().postbac_justificatifs(annee).await },
         );
     view! {
+        <SuiviBoursiers annee=annee/>
         <Boursiers annee=annee/>
         <Justificatif annee=annee demandes=demandes/>
         <Liste annee=annee demandes=demandes/>
@@ -282,7 +284,7 @@ fn Boursiers(annee: Uuid) -> impl IntoView {
 #[component]
 fn Justificatif(annee: Uuid, demandes: Demandes) -> impl IntoView {
     let eleve = RwSignal::new(String::new());
-    let delai = RwSignal::new("8".to_string());
+    let delai = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
     let ecr = Ecriture::nouveau(Callback::new(move |_| demandes.refetch()));
     let demander = move |_| {
@@ -290,13 +292,20 @@ fn Justificatif(annee: Uuid, demandes: Demandes) -> impl IntoView {
             Ok(e) => e,
             Err(m) => return erreur.set(Some(m)),
         };
-        let Ok(j) = delai.get_untracked().trim().parse::<i64>() else {
-            return erreur.set(Some("Délai attendu en jours (nombre entier).".to_string()));
+        let saisi = delai.get_untracked();
+        let j = match saisi.trim() {
+            "" => None,
+            t => match t.parse::<i64>() {
+                Ok(j) => Some(j),
+                Err(_) => {
+                    return erreur.set(Some("Délai attendu en jours (nombre entier).".to_string()))
+                }
+            },
         };
         erreur.set(None);
         ecr.lancer(async move {
             let d = session::client()
-                .postbac_justificatif_demander(e, annee, Some(j))
+                .postbac_justificatif_demander(e, annee, j)
                 .await?;
             Ok(format!(
                 "Justificatif demandé ; échéance le {}.",
@@ -311,7 +320,7 @@ fn Justificatif(annee: Uuid, demandes: Demandes) -> impl IntoView {
             <p>"Un défaut d'assiduité n'est signalé qu'après une demande de justificatif datée, conclue en défaveur de l'étudiant."</p>
             <div class="fgc-formulaire">
                 <ChoixEtudiant id="pj-eleve" valeur=eleve/>
-                <ChampTexte id="pj-delai".to_string() libelle="Délai de réponse (jours)" valeur=delai aide="8 par défaut."/>
+                <ChampTexte id="pj-delai".to_string() libelle="Délai de réponse (jours)" valeur=delai aide="Vide : le délai réglé par l'établissement."/>
                 {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
                 <div class="fgc-actions"><Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(demander)>"Demander un justificatif"</Bouton></div>
             </div>
@@ -344,6 +353,7 @@ fn UneDemande(demande: DemandeSuivieApi, ecriture: Ecriture) -> impl IntoView {
         <li>
             {format!("{} {}, réponse attendue le {} ", demande.nom, demande.prenom, demande.echeance.format("%d/%m/%Y"))}
             <Badge libelle=etat ton=TonEtat::Neutre/>
+            {demande.reponse_texte.map(|t| view! { <p>"Réponse de l'étudiant : "{t}</p> })}
             {ouverte.then(|| view! {
                 <div class="fgc-actions">
                     {(!demande.repondue).then(|| view! {
@@ -378,12 +388,20 @@ fn Liste(annee: Uuid, demandes: Demandes) -> impl IntoView {
             Some(l) => session::client().postbac_liste(l).await.map(Some),
         }
     });
-    let ecr = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    let listes =
+        LocalResource::new(move || async move { session::client().postbac_listes(annee).await });
+    let ecr = Ecriture::nouveau(Callback::new(move |_| {
+        liste.refetch();
+        listes.refetch();
+    }));
     let preparer = move |_| {
         erreur.set(None);
         leptos::task::spawn_local(async move {
             match session::client().postbac_liste_preparer(annee).await {
-                Ok(l) => courante.set(Some(l)),
+                Ok(l) => {
+                    courante.set(Some(l));
+                    listes.refetch();
+                }
                 Err(e) => erreur.set(Some(e.to_string())),
             }
         });
@@ -394,6 +412,24 @@ fn Liste(annee: Uuid, demandes: Demandes) -> impl IntoView {
             <h2 id="pc-liste" class="vs-section-titre">"Liste CROUS"</h2>
             {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
             <div class="fgc-actions"><Bouton variante=Variante::Secondaire on_click=Callback::new(preparer)>"Préparer ou rouvrir la liste"</Bouton></div>
+            {move || match listes.get() {
+                Some(Ok(l)) if !l.is_empty() => view! {
+                    <h3>"Listes de l'année"</h3>
+                    <ul>
+                        {l.into_iter().map(|x| {
+                            let id = x.id;
+                            view! {
+                                <li>
+                                    {format!("Préparée le {}, {} ligne(s) : {} ", x.preparee_le.format("%d/%m/%Y"), x.lignes, etat_liste(x.signee, x.transmise))}
+                                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| courante.set(Some(id)))>"Ouvrir"</Bouton>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+                Some(Err(e)) => view! { <p class="fgc-erreur" role="alert">{e.to_string()}</p> }.into_any(),
+                _ => ().into_any(),
+            }}
             {move || match (courante.get(), liste.get()) {
                 (None, _) | (_, Some(Ok(None))) => view! { <EtatVide titre="Aucune liste ouverte" message="Préparez la liste de l'année pour y ajouter des lignes."/> }.into_any(),
                 (_, None) => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
@@ -430,6 +466,9 @@ fn UneListe(
                                 view! {
                                     <li>
                                         {format!("{} {} — {}, fait du {}", x.nom, x.prenom, libelle_nature(&x.nature), x.date_fait.format("%d/%m/%Y"))}
+                                        <p>{etat_information(x.informe_le, x.repondre_avant, x.delai_ecoule)}</p>
+                                        {x.observation.clone().map(|t| view! { <p>"Observations de l'étudiant : "{t}</p> })}
+                                        {(!figee && x.informe_le.is_none()).then(|| view! { <Informer ligne=lid ecriture=ecriture/> })}
                                         {(!figee).then(|| view! {
                                             " "
                                             <Bouton
@@ -459,6 +498,43 @@ fn UneListe(
                 <EtapeConfirmee liste=id ecriture=ecriture transmettre=true nombre=nombre/>
             })}
         </article>
+    }
+}
+
+/// Où en est l'information préalable d'une ligne (R-PBA42).
+pub fn etat_information(
+    informe: Option<chrono::NaiveDate>,
+    avant: Option<chrono::NaiveDate>,
+    ecoule: bool,
+) -> String {
+    match (informe, avant) {
+        (Some(i), Some(a)) if !ecoule => format!(
+            "Informé le {}, observations attendues jusqu'au {}.",
+            i.format("%d/%m/%Y"),
+            a.format("%d/%m/%Y")
+        ),
+        (Some(i), _) => format!("Informé le {}, délai écoulé.", i.format("%d/%m/%Y")),
+        _ => "Pas encore informé : la liste ne peut pas être signée.".to_string(),
+    }
+}
+
+/// Information préalable de l'étudiant porté sur la liste.
+#[component]
+fn Informer(ligne: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let informer = move |canal: &'static str| {
+        ecriture.lancer(async move {
+            session::client()
+                .postbac_liste_informer(ligne, canal)
+                .await?;
+            Ok("Étudiant informé.".to_string())
+        });
+    };
+    view! {
+        <div class="fgc-actions">
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| informer("application"))>"Informer dans l'ENT"</Bouton>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| informer("courrier"))>"Informé par courrier"</Bouton>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| informer("main_propre"))>"Informé en main propre"</Bouton>
+        </div>
     }
 }
 
@@ -581,6 +657,14 @@ mod tests {
             issues_possibles(false, true),
             ["justifie", "non_justifie", "sans_reponse"]
         );
+    }
+
+    #[test]
+    fn information_prealable() {
+        let d = chrono::NaiveDate::from_ymd_opt(2026, 11, 2);
+        assert!(etat_information(None, None, false).starts_with("Pas encore"));
+        assert!(etat_information(d, d, false).contains("jusqu'au"));
+        assert!(etat_information(d, d, true).ends_with("délai écoulé."));
     }
 
     #[test]

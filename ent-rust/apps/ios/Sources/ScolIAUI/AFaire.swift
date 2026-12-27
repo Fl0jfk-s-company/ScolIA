@@ -21,14 +21,14 @@ struct EcranAFaire: View {
                 }) { l, _ in
                     Section {
                         Text(AFaire.resume(l))
-                        if let m = l.mention { Text(m).font(.footnote).foregroundStyle(.secondary) }
+                        if let m = l.mention { Text(m).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
                         ForEach(l.taches ?? []) { t in
                             VStack(alignment: .leading) {
                                 Ligne(titre: t.titre ?? "", detail: AFaire.detail(t))
                                 if AFaire.estCarte(t) {
                                     Button(t.action?.libelle ?? "Voir") { ouverte = t }
                                 } else if let lien = AFaire.libelleLien(t) {
-                                    Text("\(lien) (à ouvrir sur le web)").font(.footnote).foregroundStyle(.secondary)
+                                    Text("\(lien) (à ouvrir sur le web)").font(Academie.police(.footnote)).foregroundStyle(.secondary)
                                 }
                             }
                         }

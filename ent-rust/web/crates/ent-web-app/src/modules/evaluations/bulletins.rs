@@ -7,8 +7,8 @@ use ent_types::evaluations::{
     BulletinDto, ExportLivretDto, GenererBulletinsBody, PublierBulletinsBody,
 };
 use ent_web_ui::{
-    Alerte, Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Niveau, Squelette,
-    Taille, TonEtat, Variante,
+    Alerte, Badge, Bouton, ChampTexte, ChargementLong, Confirmation, EnTetePage, EtatVide, Niveau,
+    Squelette, Taille, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -160,6 +160,9 @@ fn Bulletins(classe: Uuid, periode: Uuid) -> impl IntoView {
                 <ChampTexte id="bul-motif" libelle="Motif d'une nouvelle version" valeur=motif aide="Obligatoire à partir de la version 2."/>
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=generer>"Générer les bulletins"</Bouton>
                 <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| confirmer.set(true))>"Publier aux familles"</Bouton>
+                <Show when=move || ecriture.en_cours.get()>
+                    <ChargementLong libelle="Préparation des bulletins…" lignes=1/>
+                </Show>
             </div>
             <Confirmation
                 ouvert=confirmer

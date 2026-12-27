@@ -1,0 +1,12 @@
+{
+  "corps": {
+    "clos_le": null,
+    "id": "00000000-0000-0000-0000-000000000401",
+    "libelle": "Inventaire de juin",
+    "localisation_id": "00000000-0000-0000-0000-000000000402",
+    "ouvert_le": "2027-06-01",
+    "scannes": 4
+  },
+  "route": "POST /cdi/recolements/{id}/scans",
+  "statut": 200
+}

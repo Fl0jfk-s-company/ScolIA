@@ -39,6 +39,8 @@ async fn catalogue_parametres_periodes_et_controle_de_demande() {
     ent.pilotage_parametrer(etab, dir, "direction", "effectifs.au_jour", false, Some(8)).await.unwrap();
     assert!(ent.pilotage_parametrer(etab, dir, "direction", "effectifs.age_retard", false, Some(5)).await.is_err(), "baisse sous S1");
     assert!(ent.pilotage_parametrer(etab, dir, "direction", "effectifs.au_jour", false, Some(3)).await.is_err());
+    // 65541 tiendrait dans la colonne une fois tronqué (5) : refusé, comme tout seuil au-delà de 1000.
+    assert!(ent.pilotage_parametrer(etab, dir, "direction", "effectifs.au_jour", false, Some(65_541)).await.is_err());
     assert!(ent.pilotage_parametrer(etab, dir, "direction", "inconnu.x", false, None).await.is_err());
     let cat = ent.pilotage_catalogue(etab, dir, "direction").await.unwrap();
     assert_eq!(cat.iter().find(|i| i.code == "effectifs.au_jour").unwrap().k, 8);
@@ -57,6 +59,12 @@ async fn catalogue_parametres_periodes_et_controle_de_demande() {
     // Masquer : l'indicateur disparaît du catalogue et de toute demande.
     ent.pilotage_parametrer(etab, dir, "direction", "effectifs.moyen", true, None).await.unwrap();
     assert!(ent.pilotage_catalogue(etab, dir, "direction").await.unwrap().iter().all(|i| i.code != "effectifs.moyen"));
+    // Les réglages, eux, le montrent encore (pour le rétablir), avec les seuils de départ et appliqué ; ils sont réservés à qui paramètre.
+    let reglages = ent.pilotage_parametrage(etab, dir, "direction").await.unwrap();
+    assert!(reglages.iter().find(|i| i.code == "effectifs.moyen").unwrap().masque);
+    let jour = reglages.iter().find(|i| i.code == "effectifs.au_jour").unwrap();
+    assert_eq!((jour.k_defaut, jour.k, jour.masque), (5, 9, false));
+    assert!(matches!(ent.pilotage_parametrage(etab, cast.cpe.user_id, "cpe").await, Err(EntDbError::Forbidden)));
     assert!(ent.pilotage_demande_controler(etab, dir, "direction", "effectifs.moyen", &["niv"], "mois", true).await.is_err());
 
     // Demandes : axe non déclaré, trop d'axes, période trop fine, jour réservé à l'établissement entier.

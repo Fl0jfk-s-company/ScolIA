@@ -4,6 +4,7 @@
 GET /periscolaire/activites
 GET /periscolaire/activites/{id}/seances
 GET /periscolaire/activites/{id}/inscriptions
+GET /periscolaire/seances/{id}/attendus
 GET /periscolaire/seances/{id}/appel
 POST /periscolaire/seances/{id}/appel
 GET /periscolaire/seances/{id}/remise/{id}

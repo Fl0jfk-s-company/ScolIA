@@ -29,6 +29,14 @@ class PeriscolaireTest {
     }
 
     @Test
+    fun la_liste_proposee_a_l_appel_vient_du_serveur() = runTest {
+        val rep = """[{"id":"p1","eleve_id":"e3","eleve_libelle":"Noé Martin","etat":"inscrit","ponctuel":true}]"""
+        val s = FauxServeur(mapOf("GET /periscolaire/seances/s1/attendus" to ReponseHttp(200, rep)))
+        val l = client(s).attendusSeance("s1")
+        assertEquals(listOf("e3"), Periscolaire.inscritsAppeles(l).map { it.eleveId })
+    }
+
+    @Test
     fun appel_envoie_un_statut_par_inscrit_avec_la_cle() = runTest {
         val rep = """{"seance":{"id":"s1","activite_id":"a1","jour":"2026-12-01","etat":"tenue"},"presences":[{"eleve_id":"e1","statut":"present","eleve_libelle":"Léa Durand"}]}"""
         val s = FauxServeur(mapOf("POST /periscolaire/seances/s1/appel" to ReponseHttp(200, rep)))

@@ -1,6 +1,11 @@
 //! Import de l'emploi du temps (tableau collé depuis le logiciel d'emploi du temps) :
 //! `/web/edt/import`. Aperçu d'abord ; le serveur décide des droits, des classes, des professeurs
 //! et des conflits.
+//!
+//! La même page dépose un fichier aSc Timetables ou FET (proposition à vérifier avant ajout) et
+//! exporte la structure vers ces logiciels.
+
+mod logiciels;
 
 use ent_types::edt::{ImportEdtBody, ResultatImportEdtDto};
 use ent_web_ui::{Bouton, EnTetePage, Variante, ZoneTexte};
@@ -86,6 +91,7 @@ pub fn PageImportEdt() -> impl IntoView {
                 </ul>
             </section>
         })}
+        <logiciels::ImportLogiciel/>
     }
 }
 

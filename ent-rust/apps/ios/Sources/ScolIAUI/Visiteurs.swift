@@ -59,7 +59,7 @@ struct EcranVisiteurs: View {
                 if let oublies = p.departNonEnregistre, !oublies.isEmpty {
                     Section("Départ non enregistré") {
                         Text("Ces visites sont ouvertes depuis plus de 18 h : elles ne sont plus comptées sur site. L'heure réelle de départ se régularise sur le web.")
-                            .font(.footnote)
+                            .font(Academie.police(.footnote))
                         ForEach(oublies) { v in
                             Ligne(titre: Visiteurs.identite(v), detail: "\(Visiteurs.detail(v)) · arrivé à \(Visiteurs.heure(v.arriveeLe))")
                         }
@@ -121,7 +121,7 @@ private struct FormulaireArrivee: View {
     private func champ(_ titre: String, _ texte: Binding<String>, _ e: String?) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             TextField(titre, text: texte)
-            if tente, let e { Text(e).font(.footnote).foregroundStyle(.red) }
+            if tente, let e { Text(e).font(Academie.police(.footnote)).foregroundStyle(.red) }
         }
     }
 
@@ -129,7 +129,7 @@ private struct FormulaireArrivee: View {
         Form {
             Section {
                 Text("L'heure d'arrivée est celle du serveur. Ne notez jamais de numéro de pièce d'identité : indiquez seulement qu'elle a été vue.")
-                    .font(.subheadline)
+                    .font(Academie.police(.subheadline))
             }
             Section("Le visiteur") {
                 champ("Nom", $nom, Visiteurs.erreurNom(nom))
