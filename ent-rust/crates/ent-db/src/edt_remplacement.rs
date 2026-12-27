@@ -1240,6 +1240,50 @@ impl PgEnt {
                 return Err(conflit());
             }
         }
+        // La salle cible doit aussi être libre hors de l'emploi du temps : travaux, examen, fermeture ou
+        // réservation d'un collègue (même verrou par salle que la réservation).
+        let salle_id: (Uuid,) = sqlx::query_as(
+            "SELECT id FROM ent_salle WHERE etablissement_id = $1 AND lower(code) = lower($2) AND actif",
+        )
+        .bind(etab)
+        .bind(salle)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 12))")
+            .bind(salle_id.0)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        // Les cours sont déjà écartés ci-dessus (sans compter la séance elle-même) : ici, les indisponibilités.
+        let debut = jour.and_time(plan.plan.heure_debut);
+        let fin = jour.and_time(plan.plan.heure_fin);
+        if self
+            .indisponibilites_lieu_locales(etab, salle_id.0, jour, jour)
+            .await?
+            .iter()
+            .any(|(d, f)| *d < fin && debut < *f)
+        {
+            return Err(conflit());
+        }
+        let tz = crate::agenda::tz_sql("$1");
+        let (reservee,): (bool,) = sqlx::query_as(&format!(
+            "SELECT EXISTS (SELECT 1 FROM ent_agenda_reservation r
+               WHERE r.etablissement_id = $1 AND r.salle_id = $2 AND r.statut IN ('demandee', 'confirmee')
+                 AND (r.debut AT TIME ZONE {tz})::date = $3 AND (r.debut AT TIME ZONE {tz})::time < $5
+                 AND (r.fin AT TIME ZONE {tz})::time > $4)"
+        ))
+        .bind(etab)
+        .bind(salle_id.0)
+        .bind(jour)
+        .bind(plan.plan.heure_debut)
+        .bind(plan.plan.heure_fin)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if reservee {
+            return Err(conflit());
+        }
         // Un remplacement existant garde son remplaçant : seule la salle change.
         let (kind, rempl) = match &existante {
             Some((_, k, r, _)) if k == "remplacement" => ("remplacement", *r),

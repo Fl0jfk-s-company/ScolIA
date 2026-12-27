@@ -1,6 +1,7 @@
 package fr.scolia.mobile.app.ecrans
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -102,7 +103,7 @@ private suspend fun <T> ecrire(modele: AppModele, intention: String, onErreur: (
         onErreur(x.message); null
     }
 
-private enum class VueDemandes { MES, DEPOSER, FILE }
+private enum class VueDemandes { MES, DEPOSER, FILE, COPIES }
 
 /**
  * Demandes à l'établissement (socle N1) : ouvrir une demande et y répondre, déposer une demande au guichet, suivre ses demandes et les annuler ; pour un
@@ -128,10 +129,11 @@ fun EcranDemandes(modele: AppModele) {
         Titre("Demandes")
         info?.let { Card(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("demandes-info")) { Text(it, Modifier.padding(16.dp)) } }
         MessageErreur(erreur)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton({ vue = VueDemandes.MES; info = null; erreur = null }, Modifier.heightIn(min = 48.dp).testTag("demandes-onglet-mes")) { Text("Mes demandes") }
             Button({ vue = VueDemandes.DEPOSER; info = null; erreur = null }, Modifier.heightIn(min = 48.dp).testTag("demandes-onglet-deposer")) { Text("Déposer") }
             OutlinedButton({ vue = VueDemandes.FILE; info = null; erreur = null }, Modifier.heightIn(min = 48.dp).testTag("demandes-onglet-file")) { Text("Ma file") }
+            OutlinedButton({ vue = VueDemandes.COPIES; info = null; erreur = null }, Modifier.heightIn(min = 48.dp).testTag("demandes-onglet-copies")) { Text("Copies") }
         }
         when (vue) {
             VueDemandes.MES -> Chargeur("demandes-mes#$version", modele::sessionPerdue, { directe(Demandes.ordonner(client.mesDemandes())) }) { l, recharger ->
@@ -147,6 +149,7 @@ fun EcranDemandes(modele: AppModele) {
                 }
                 TextButton(onClick = recharger, modifier = Modifier.heightIn(min = 48.dp)) { Text("Actualiser") }
             }
+            VueDemandes.COPIES -> VueCopies(modele)
             VueDemandes.DEPOSER -> Deposer(modele, onDepose = { info = "Demande ${it} déposée."; version++; vue = VueDemandes.MES })
             VueDemandes.FILE -> Chargeur("demandes-file#$version", modele::sessionPerdue, { directe(Demandes.ordonnerFile(client.maFileDemandes())) }) { l, recharger ->
                 if (l.isEmpty()) Text("Aucune demande dans votre file.", style = MaterialTheme.typography.bodyMedium)

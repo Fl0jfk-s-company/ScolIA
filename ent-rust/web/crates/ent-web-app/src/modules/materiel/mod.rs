@@ -3,6 +3,8 @@
 //! sont listés, le rappel reste un geste humain. Lot M3 : tout le personnel réserve le matériel mobile marqué réservable.
 
 mod inventaire;
+mod materiel_astreinte;
+pub use materiel_astreinte::PageAstreinte;
 mod modele;
 
 use ent_web_ui::{Bouton, ChampTexte, EnTetePage, Selection, Squelette, Variante, ZoneTexte};
@@ -45,6 +47,7 @@ pub fn PageMateriel() -> impl IntoView {
             sous_titre="Inventaire, prêts et demandes d'intervention.".to_string()
         />
         <RetourEcriture ecriture=ecriture/>
+        <p><a href="/web/materiel/astreinte">"Astreinte"</a></p>
         <Signaler ecriture=ecriture/>
         <Reserver reservables=reservables reservations=reservations ecriture=ecriture/>
         <section aria-labelledby="mat-demandes">
@@ -208,6 +211,7 @@ fn Signaler(ecriture: Ecriture) -> impl IntoView {
             <Selection id="mat-urgence" libelle="Urgence" valeur=urgence options=urgences/>
             <ChampTexte id="mat-lieu" libelle="Où ? (salle, couloir, équipement)" valeur=lieu/>
             <ZoneTexte id="mat-description" libelle="Ce qui se passe" valeur=description/>
+            <materiel_astreinte::AvantEnvoi nature=nature lieu=lieu/>
             {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
             <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                 match composer_signalement(&nature.get_untracked(), &urgence.get_untracked(), &lieu.get_untracked(), &description.get_untracked()) {

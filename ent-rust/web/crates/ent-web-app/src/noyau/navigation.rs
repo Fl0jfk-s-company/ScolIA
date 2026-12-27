@@ -304,6 +304,12 @@ pub const CRENEAU_COMMUN: &str = "/web/creneau-commun";
 pub const VOYAGES: &str = "/web/voyages";
 /// Socle 44 : matériel (inventaire, prêts, demandes d'intervention).
 pub const MATERIEL: &str = "/web/materiel";
+/// Socle 44 : clés et casiers.
+pub const CLES_CASIERS: &str = "/web/materiel/cles";
+/// Socle 44 (RM7) : sécurité des locaux.
+pub const SECURITE_LOCAUX: &str = "/web/materiel/securite";
+/// Socle 44 : astreinte technique.
+pub const ASTREINTE: &str = "/web/materiel/astreinte";
 /// Socle 45 : CDI du personnel (catalogue, comptoir, séries, réglages) selon le moteur de droits.
 pub const CDI: &str = "/web/cdi";
 /// Socle 36 : l'élève demande à parler à un adulte.
@@ -1696,6 +1702,15 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.a("agenda.lieux.lire") {
         v.push(entree("Salles", SALLES, NomIcone::Salle));
         v.push(entree("Matériel", MATERIEL, NomIcone::Ecole));
+        v.push(entree("Clés et casiers", CLES_CASIERS, NomIcone::Ecole));
+        v.push(entree(
+            "Sécurité des locaux",
+            SECURITE_LOCAUX,
+            NomIcone::Ecole,
+        ));
+        if moteur.a("agenda.lieux.gerer") {
+            v.push(entree("Astreinte", ASTREINTE, NomIcone::Ecole));
+        }
     }
     if moteur.a("ia.utiliser") {
         v.push(entree("Assistant", ASSISTANT, NomIcone::Messages));

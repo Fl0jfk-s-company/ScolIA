@@ -31,6 +31,7 @@ private enum VueDemandes: String, CaseIterable, Identifiable {
     case mes = "Mes demandes"
     case deposer = "Déposer"
     case file = "Ma file"
+    case copies = "Copies"
     var id: String { rawValue }
 }
 
@@ -67,6 +68,8 @@ struct EcranDemandes: View {
                     .onChange(of: vue) { _, _ in info = nil; erreur = nil }
             }
             switch vue {
+            case .copies:
+                VueCopies(modele: modele)
             case .mes:
                 Chargeur(modele: modele, cle: "demandes-mes#\(version)", charger: { direct(Demandes.ordonner(try await modele.client!.mesDemandes())) }) { l, recharger in
                     if l.isEmpty { Text("Aucune demande.").font(Academie.police(.subheadline)) }

@@ -134,6 +134,7 @@ pub mod demandes_files;
 pub mod demandes_hse;
 /// Lot N1-3 : reprographie, file d'impression par site, « prête » par geste authentifié.
 pub mod demandes_repro;
+pub mod demandes_repro_fichiers;
 /// Socle N1, lot N1-5 : reprise des données du Next.js (R9), guichet en lecture seule.
 pub mod demandes_reprise;
 /// Lot N1-2 : prise en charge, délégation, réaffectation, consultation, désignation, requalification, preuves.
@@ -1256,6 +1257,9 @@ pub mod voyages_programmation;
 pub mod materiel_m3;
 pub mod materiel_m4;
 pub mod materiel_m5;
+pub mod materiel_astreinte;
+pub mod materiel_cles;
+pub mod materiel_securite;
 pub mod voyages_repercussions;
 pub mod voyages_recap;
 pub mod voyages_reprise;
@@ -2220,6 +2224,12 @@ mod tests_materiel_m3;
 mod tests_materiel_m4;
 #[cfg(test)]
 mod tests_materiel_m5;
+#[cfg(test)]
+mod tests_materiel_cles;
+#[cfg(test)]
+mod tests_materiel_astreinte;
+#[cfg(test)]
+mod tests_materiel_securite;
 #[cfg(test)]
 mod tests_voyages_v7;
 #[cfg(all(test, feature = "labo"))]

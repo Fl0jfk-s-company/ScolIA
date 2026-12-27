@@ -97,6 +97,8 @@ val ecransHistoriques: List<EcranDeclare> = listOf(
     EcranDeclare(Module.MESSAGERIE) { m, c, _ -> EcranMessagerie(m, c.espace.profil, c.me.eleveId) },
     EcranDeclare(Module.SIGNALER) { m, _, _ -> EcranSignaler(m) },
     EcranDeclare(Module.MATERIEL) { m, _, _ -> EcranMateriel(m) },
+    EcranDeclare(fr.scolia.mobile.core.Astreinte.MODULE) { m, _, _ -> EcranAstreinte(m) },
+    EcranDeclare(fr.scolia.mobile.core.MaterielCles.MODULE) { m, _, _ -> EcranMesCles(m) },
     EcranDeclare(fr.scolia.mobile.core.Invitations.MODULE) { m, _, _ -> EcranInvitations(m) },
     EcranDeclare(fr.scolia.mobile.core.Partenariats.MODULE) { m, _, _ -> EcranPartenariats(m) },
     EcranDeclare(Module.FORMULAIRES) { m, _, _ -> EcranFormulaires(m) },

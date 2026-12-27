@@ -28,6 +28,7 @@ pub fn alerte_urgente(kind: &str) -> bool {
                 | "internat_etude_non_pointee"
                 | "acces.alerte"
                 | "absent_puis_present"
+                | "ressources.alerte_securite"
         )
 }
 

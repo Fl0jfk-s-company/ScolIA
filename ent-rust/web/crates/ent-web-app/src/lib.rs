@@ -113,7 +113,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("demandes/mes") view=modules::demandes::PageMesDemandes/>
                         <Route path=path!("demandes/file") view=modules::demandes::PageMaFile/>
                         <Route path=path!("demandes/hse") view=modules::demandes::PageHse/>
-                        <Route path=path!("demandes/copies") view=modules::demandes::PageCopies/>
+                        <Route path=path!("demandes/copies") view=modules::copies::PageCopies/>
                         <Route path=path!("demandes/reglages") view=modules::demandes::PageReglagesDemandes/>
                         <Route path=path!("demandes/registre-sst") view=modules::demandes::PageRegistreSst/>
                         <Route path=path!("demandes/:id") view=modules::demandes::PageDossier/>
@@ -336,6 +336,9 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("creneau-commun") view=modules::agenda::creneau::PageCreneauCommun/>
                     <Route path=path!("voyages") view=modules::voyages::PageVoyages/>
                     <Route path=path!("materiel") view=modules::materiel::PageMateriel/>
+                    <Route path=path!("materiel/astreinte") view=modules::materiel::PageAstreinte/>
+                    <Route path=path!("materiel/cles") view=modules::materiel_cles::PageCles/>
+                    <Route path=path!("materiel/securite") view=modules::materiel_securite::PageSecuriteLocaux/>
                     <Route path=path!("cdi") view=modules::cdi::PageCdi/>
                     <Route path=path!("cdi/mes-prets") view=modules::cdi::PageMesPretsCdi/>
                     <Route path=path!("cdi/portail") view=modules::cdi::PagePortailCdi/>
