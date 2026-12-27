@@ -78,8 +78,8 @@ mod comptabilite_regie;
 mod comptabilite_reglementaire;
 mod comptabilite_tresorerie;
 mod comptes_invitations;
-mod conseils_s23;
 mod comptes_securite;
+mod conseils_s23;
 mod courriers;
 mod demandes;
 mod demandes_copies;
@@ -162,11 +162,11 @@ pub use inclusion::{
     AvisARendreInclusion, BesoinInclusion, DossierInclusion, MesureVersionInclusion,
     SignatureVersionInclusion, VersionInclusion, VersionResumeInclusion,
 };
+mod echanges_ecrans;
 pub mod inclusion_dispositifs;
 pub mod inclusion_pilotage;
 pub mod inclusion_reunions;
 pub mod inclusion_suivi;
-mod echanges_ecrans;
 mod individu;
 mod inscriptions;
 mod inscriptions_decisions;
@@ -543,9 +543,10 @@ pub use roles::{
 pub use sante_acces::{AccesMajeur, AccesSante, CompteLie};
 pub use sante_accidents::{AccidentEleve, SaisieAccidentEleve};
 pub use sante_conservation::{
-    AccordsLiaison, DemandeLiaison, Destruction, DonneesEchues, DossierLiaison, DureeConservation as DureeConservationSante,
-    GelDossier, LiaisonConsigne, LiaisonFaite, LiaisonInaptitude, LiaisonPai, LiaisonVaccination,
-    LigneADetruire, LigneEchue, ResultatDestruction, TitulaireAccord,
+    AccordsLiaison, DemandeLiaison, Destruction, DonneesEchues, DossierLiaison,
+    DureeConservation as DureeConservationSante, GelDossier, LiaisonConsigne, LiaisonFaite,
+    LiaisonInaptitude, LiaisonPai, LiaisonVaccination, LigneADetruire, LigneEchue,
+    ResultatDestruction, TitulaireAccord,
 };
 pub use sante_consignes::{
     ConsigneSante, ConsignesDuJour, ConsignesEleveSante, EntreeConsigne, LigneConsignesDuJour,
