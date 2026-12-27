@@ -879,6 +879,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::remise_gestes::routes());
     // Socle 4, lot A8 : fiche de rentrée des familles (`fiche_rentree.rs`).
     let r = r.merge(crate::fiche_rentree::routes());
+    // Socle 10, lot X16 : logiciels d'emploi du temps aSc et FET (`edt_logiciels.rs`).
+    let r = r.merge(crate::edt_logiciels::routes());
     // Socle 4, lots A7 et A10 : demandes des familles, assurance, identifiants (`dossier_suivi.rs`).
     let r = r.merge(crate::dossier_suivi::routes());
     // Socle 4, lots A11 et A10 : « qui recevra », « appeler la famille », import d'identifiants (`dossier_appel.rs`).
@@ -960,8 +962,10 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::edt_s2::routes());
     let r = r.merge(crate::edt_t5::routes());
     let r = r.merge(crate::edt_t6::routes());
+    let r = r.merge(crate::edt_t1::routes());
     let r = r.merge(crate::edt_t13::routes());
     let r = r.merge(crate::edt_t9::routes());
+    let r = r.merge(crate::edt_ateliers::routes());
     // Socle 2, lot S2-7 : évaluations, conseils, bulletins, livrets.
     let r = r.merge(crate::evaluations::routes());
     let r = r.merge(crate::conseils_s23::routes());

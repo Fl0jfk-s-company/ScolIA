@@ -660,31 +660,6 @@ struct AgendaPersonnel: View {
     }
 }
 
-private let jours = ["", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"]
-
-struct ListeEdt: View {
-    let modele: AppModele
-    let chemin: String
-    /// Élève ou enfant : ses changements d'emploi du temps (socle 10) s'affichent avant la grille.
-    var changementsPour: String?
-    var body: some View {
-        List {
-            if let id = changementsPour { ChangementsEdtSection(modele: modele, eleveId: id) }
-            Chargeur(modele: modele, cle: chemin, charger: { try await modele.lecteur!.lire(chemin, [EdtCreneau].self) }) { cr, _ in
-                if cr.isEmpty { Text("Aucun cours.") }
-                ForEach(Array(Set(cr.map(\.jourSemaine))).sorted(), id: \.self) { j in
-                    Section(j < jours.count ? jours[j] : "") {
-                        ForEach(cr.filter { $0.jourSemaine == j }.sorted { $0.heureDebut < $1.heureDebut }) { s in
-                            Ligne(titre: "\(s.heureDebut.prefix(5))–\(s.heureFin.prefix(5)) · \(s.matiereLibelle)",
-                                  detail: [s.classe, s.profLabel, s.salle.map { "salle \($0)" }].compactMap { $0 }.joined(separator: " · "))
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 struct EcranEdt: View {
     let modele: AppModele
     let me: Me
@@ -692,11 +667,11 @@ struct EcranEdt: View {
     var body: some View {
         switch espace.profil {
         case .eleve:
-            if let id = me.eleveId { ListeEdt(modele: modele, chemin: Chemins.edtEleve(id, aujourdHui()), changementsPour: id) }
+            if let id = me.eleveId { MaSemaine(modele: modele, moi: me.userId, eleveId: id) }
         case .famille:
-            AvecEnfants(modele: modele, rubrique: "emploi_du_temps") { ListeEdt(modele: modele, chemin: Chemins.edtEleve($0.id, aujourdHui()), changementsPour: $0.id) }
+            AvecEnfants(modele: modele, rubrique: "emploi_du_temps") { MaSemaine(modele: modele, moi: me.userId, eleveId: $0.id).id($0.id) }
         default:
-            ListeEdt(modele: modele, chemin: Chemins.mesCreneaux(aujourdHui()))
+            MaSemaine(modele: modele, moi: me.userId)
         }
     }
 }

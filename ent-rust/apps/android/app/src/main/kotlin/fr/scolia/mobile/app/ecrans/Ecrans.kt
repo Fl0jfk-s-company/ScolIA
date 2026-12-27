@@ -59,7 +59,6 @@ import fr.scolia.mobile.core.appelDetail
 import fr.scolia.mobile.core.corrigerLigne
 import fr.scolia.mobile.core.pointerRetard
 import fr.scolia.mobile.core.Chemins
-import fr.scolia.mobile.core.EdtCreneau
 import fr.scolia.mobile.core.EnfantFamille
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.EtatAppel
@@ -577,34 +576,11 @@ private fun AgendaPersonnel(modele: AppModele) {
 
 // ---------- Emploi du temps ----------
 
-private val JOURS = listOf("", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche")
-
-@Composable
-private fun ListeEdt(creneaux: List<EdtCreneau>) {
-    if (creneaux.isEmpty()) Text("Aucun cours.")
-    LazyColumn {
-        creneaux.groupBy { it.jourSemaine }.toSortedMap().forEach { (j, cr) ->
-            item(key = "j$j") { Titre(JOURS.getOrElse(j) { "" }) }
-            items(cr.sortedBy { it.heureDebut }, key = { it.id }) { s ->
-                Ligne("${s.heureDebut.take(5)}–${s.heureFin.take(5)} · ${s.matiereLibelle}", listOfNotNull(s.classe, s.profLabel, s.salle?.let { "salle $it" }).joinToString(" · "))
-            }
-        }
-    }
-}
-
 @Composable
 private fun EcranEdt(modele: AppModele, c: EtatConnexion.Connecte) {
-    val l = modele.lecteur!!
-    val jour = aujourdHui()
     when (c.espace.profil) {
-        Profil.ELEVE -> c.me.eleveId?.let { id ->
-            ChangementsEdt(modele, id)
-            Chargeur(id, modele::sessionPerdue, { l.lire(Chemins.edtEleve(id, jour), Chemins.listeCreneaux) }) { cr, _ -> ListeEdt(cr) }
-        }
-        Profil.FAMILLE -> AvecEnfants(modele, "emploi_du_temps") { e ->
-            ChangementsEdt(modele, e.id)
-            Chargeur(e.id, modele::sessionPerdue, { l.lire(Chemins.edtEleve(e.id, jour), Chemins.listeCreneaux) }) { cr, _ -> ListeEdt(cr) }
-        }
-        else -> Chargeur(jour, modele::sessionPerdue, { l.lire(Chemins.mesCreneaux(jour), Chemins.listeCreneaux) }) { cr, _ -> ListeEdt(cr) }
+        Profil.ELEVE -> c.me.eleveId?.let { MaSemaine(modele, c.me.userId, it) }
+        Profil.FAMILLE -> AvecEnfants(modele, "emploi_du_temps") { e -> MaSemaine(modele, c.me.userId, e.id) }
+        else -> MaSemaine(modele, c.me.userId, null)
     }
 }

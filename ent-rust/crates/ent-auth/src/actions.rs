@@ -848,6 +848,9 @@ pub enum Action {
     EdtDemandeTraiter,
     EdtDemandeReglage,
     EdtAbonner,
+    /// Socle 10, lot T14 (EDT-209, 210) : campagnes d'ateliers à inscription (créer, ouvrir, répartir, ajuster, publier).
+    /// Les élèves et les familles n'ont pas de modèle de droits : ils saisissent pour eux, contrôlé par le service.
+    EdtChoixEleves,
     /// Heures constatées (A7, ABP-200, 213, 214, 219) : lire les heures d'un agent et l'état annuel, dans son périmètre
     /// d'employeur. Direction et secrétariat (l'OGEC lit par `paie.absences`).
     PersonnelsHeuresLire,
@@ -1734,6 +1737,7 @@ impl Action {
         EdtDemandeTraiter,
         EdtDemandeReglage,
         EdtAbonner,
+        EdtChoixEleves,
         CompetencesAttestationsSaisir,
         CompetencesAttestationsCorriger,
         // Prévention des atteintes aux élèves (migration 7010).
@@ -2219,6 +2223,7 @@ impl Action {
             Self::EdtDemandeTraiter => "edt.demande_traiter",
             Self::EdtDemandeReglage => "edt.demande_reglage",
             Self::EdtAbonner => "edt.abonner",
+            Self::EdtChoixEleves => "edt.choix_eleves",
             Self::PersonnelsHeuresLire => "personnels.heures.lire",
             Self::PersonnelsHeuresValider => "personnels.heures.valider",
             Self::PersonnelsHeuresSigner => "personnels.heures.signer",
@@ -2754,6 +2759,7 @@ impl Action {
             Self::EdtDemandeFaire => "Demander un déplacement, un échange, une salle ou un rattrapage pour ses propres séances, répondre à l'échange proposé par un collègue et suivre ses demandes",
             Self::EdtDemandeTraiter => "Traiter les demandes des professeurs (accepter, refuser avec motif) ; l'acceptation applique la modification avec ses contrôles",
             Self::EdtAbonner => "S'abonner à son emploi du temps (ou à celui d'un enfant) dans un agenda externe par un lien secret révocable",
+            Self::EdtChoixEleves => "Gérer les ateliers à inscription : ouvrir une campagne, répartir les élèves selon leurs vœux, ajuster et publier les listes",
             Self::EdtDemandeReglage => "Régler l'auto-acceptation des changements de salle sans conflit demandés par les professeurs",
             Self::EdtVoeuxSaisir => "Saisir ses propres vœux et indisponibilités pour l'emploi du temps, voir leur arbitrage et leur satisfaction",
             Self::PersonnelsHeuresLire => "Lire les heures constatées d'un agent et son état annuel",
@@ -3341,6 +3347,7 @@ impl Action {
             | Self::EdtDemandeTraiter
             | Self::EdtDemandeReglage
             | Self::EdtAbonner
+            | Self::EdtChoixEleves
             | Self::PersonnelsHeuresLire
             | Self::PersonnelsHeuresValider
             | Self::PersonnelsHeuresSigner
@@ -4203,6 +4210,10 @@ fn socle_10_edt(role: Role, d: &mut Vec<(Action, Portee)>) {
         Role::Direction | Role::Administratif | Role::Cpe | Role::Prof | Role::Personnel
     ) {
         d.push(etab(EdtAbonner));
+    }
+    // Lot T14 : ateliers à inscription (adjoint, secrétariat, vie scolaire).
+    if matches!(role, Role::Direction | Role::Administratif | Role::Cpe) {
+        d.push(etab(EdtChoixEleves));
     }
 }
 
@@ -5622,6 +5633,18 @@ mod tests {
             assert_eq!(a(r, EdtAbonner), attendu, "{r:?} abonner");
         }
         assert_eq!(EdtAbonner.portees_admises(), &[Portee::Etablissement]);
+    }
+
+    /// Socle 10, lot T14 : ateliers à inscription : direction, secrétariat, vie scolaire.
+    #[test]
+    fn edt_t14_modeles_par_defaut() {
+        use Action::*;
+        let a = |r: Role, x: Action| modele_par_defaut(r).iter().any(|(y, _)| *y == x);
+        for r in [Role::Admin, Role::Direction, Role::Administratif, Role::Cpe, Role::Compta, Role::Prof, Role::Infirmerie, Role::Psy, Role::Accueil, Role::Personnel, Role::Parent, Role::Eleve] {
+            let attendu = matches!(r, Role::Direction | Role::Administratif | Role::Cpe);
+            assert_eq!(a(r, EdtChoixEleves), attendu, "{r:?} choix_eleves");
+        }
+        assert_eq!(EdtChoixEleves.portees_admises(), &[Portee::Etablissement]);
     }
 
     /// Socle 10, lot T6 : contraintes et vœux. Gérer : direction et secrétariat ; arbitrer : direction seule ; saisir ses

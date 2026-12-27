@@ -58,7 +58,12 @@ pub fn PageEdtPublication() -> impl IntoView {
                 view! { <AccesRefuse message="La publication de l'emploi du temps est réservée à la direction et à qui la prépare."/> }.into_any()
             }
             Some(Ok(_)) => view! {
-                <p><LienBouton href="/web/edt/import".to_string() variante=Variante::Secondaire>"Importer un emploi du temps"</LienBouton></p>
+                <p>
+                    <LienBouton href="/web/edt/demain".to_string() variante=Variante::Secondaire>"Préparer demain"</LienBouton>
+                    <LienBouton href="/web/edt/perturbations".to_string() variante=Variante::Secondaire>"Grève et perturbations"</LienBouton>
+                    <LienBouton href="/web/edt/atelier".to_string() variante=Variante::Secondaire>"Construire une version"</LienBouton>
+                    <LienBouton href="/web/edt/import".to_string() variante=Variante::Secondaire>"Importer un emploi du temps"</LienBouton>
+                </p>
                 <Annees/>
             }.into_any(),
         }}

@@ -123,6 +123,7 @@ object RegistreModules {
         EcrireEtablissement.DECLARATION,
         DroitsDonnees.DECLARATION,
         PropositionsDossier.DECLARATION,
+        EdtMobile.DECLARATION_DEMAIN,
         DemandesFamille.DECLARATION,
         Procurations.DECLARATION,
         InclusionMesures.DECLARATION,

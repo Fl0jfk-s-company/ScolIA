@@ -21,10 +21,10 @@
 //! **Auto-acceptation (S-80, Q-EDT13)** : un seul interrupteur par établissement (par défaut oui) : une demande de **salle** sans
 //! aucun conflit ni avertissement est acceptée et appliquée à l'instant (`auto = true`). Les déplacements, rattrapages et
 //! échanges restent soumis à l'adjoint.
-//! **Échange** : le collègue accepte ou refuse d'abord, puis l'adjoint décide. Limite assumée : l'acceptation par l'adjoint
-//! enregistre l'accord des trois parties et publie `edt.echange_accepte` mais n'applique PAS le double déplacement (deux séances
-//! à permuter se gênent mutuellement tant qu'une primitive transactionnelle de permutation n'existe pas : T8/T12) ;
-//! l'adjoint le réalise avec les modifications du lot T3.
+//! **Échange** : le collègue accepte ou refuse d'abord, puis l'adjoint décide. Son accord applique les deux mouvements **dans la
+//! même transaction** : chaque séance prend le créneau de l'autre (chaque professeur garde son cours et sa salle). Les
+//! contrôles de la première ignorent la seconde, qui va se libérer. Un seul conflit sur l'un des deux mouvements et rien n'est
+//! appliqué : la demande reste à l'adjoint.
 //! **Rien ne se supprime** : une demande reste en base, ses transitions sont dans `ent_edt_demande_journal` (ajout seul, sans texte libre).
 
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
@@ -135,6 +135,8 @@ pub struct ResultatDemande {
 struct SeanceDem {
     prof_user_id: Uuid,
     jour: NaiveDate,
+    heure_debut: NaiveTime,
+    heure_fin: NaiveTime,
     etat: String,
     cours_id: Option<Uuid>,
 }
@@ -148,7 +150,7 @@ fn texte(t: Option<&str>, max: usize) -> Result<Option<String>, EntDbError> {
 }
 
 async fn seance(tx: &mut sqlx::PgConnection, etab: Uuid, id: Uuid) -> Result<SeanceDem, EntDbError> {
-    sqlx::query_as("SELECT prof_user_id, jour, etat, cours_id FROM ent_edt_seance WHERE etablissement_id = $1 AND id = $2")
+    sqlx::query_as("SELECT prof_user_id, jour, heure_debut, heure_fin, etat, cours_id FROM ent_edt_seance WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(id)
         .fetch_optional(&mut *tx)
@@ -178,7 +180,7 @@ async fn charger(tx: &mut sqlx::PgConnection, etab: Uuid, id: Uuid, verrou: bool
     sqlx::query_as(&sql).bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)
 }
 
-/// Le changement de séance que la demande demande, ou `None` pour un échange (non appliqué ici).
+/// Le changement de séance que la demande demande, ou `None` pour un échange (deux mouvements : voir `appliquer_echange`).
 fn changement(d: &Demande, cours_id: Option<Uuid>) -> Result<Option<ChangementSeance>, EntDbError> {
     Ok(match d.nature.as_str() {
         "deplacement" => Some(ChangementSeance::Deplacement {
@@ -214,7 +216,50 @@ fn commande(d: &Demande, ch: ChangementSeance, apercu: bool) -> CmdModifierSeanc
     }
 }
 
+/// Ce qu'il faut faire pour mettre une séance à la place d'une autre : dans la journée elle change d'heures, sinon de jour.
+fn mouvement(de: &SeanceDem, vers: &SeanceDem) -> ChangementSeance {
+    if de.jour == vers.jour {
+        ChangementSeance::ChangementHoraire { heure_debut: vers.heure_debut, heure_fin: vers.heure_fin }
+    } else {
+        ChangementSeance::Deplacement { nouveau_jour: vers.jour, heure_debut: vers.heure_debut, heure_fin: vers.heure_fin, lieu_id: None }
+    }
+}
+
+/// Résultat d'un échange : la modification de la séance du demandeur, les événements, ou les conflits qui l'empêchent.
+enum Echange {
+    Fait(Option<Uuid>, Vec<ent_events::MetierEvent>),
+    Bloque(Vec<ConflitModif>),
+}
+
 impl PgEnt {
+    /// Les deux mouvements d'un échange, dans la transaction de l'appelant (qui l'abandonne si l'échange est bloqué).
+    async fn appliquer_echange(&self, tx: &mut TenantTx<'_>, a: &Acteur<'_>, d: &Demande) -> Result<Echange, EntDbError> {
+        let e = a.etablissement_id;
+        let autre = d.collegue_seance_id.ok_or_else(invalide)?;
+        let mienne = seance(tx, e, d.seance_id).await?;
+        let sienne = seance(tx, e, autre).await?;
+        // L'emploi du temps a pu changer depuis le dépôt : chacun doit toujours tenir la séance qu'il cède.
+        if mienne.prof_user_id != d.demandeur_user_id || Some(sienne.prof_user_id) != d.collegue_user_id {
+            return Err(conflit());
+        }
+        let mut evs = Vec::new();
+        let mut modification = None;
+        let mouvements = [
+            (d.seance_id, mouvement(&mienne, &sienne), vec![autre], format!("demande-{}", d.id)),
+            (autre, mouvement(&sienne, &mienne), Vec::new(), format!("demande-{}-retour", d.id)),
+        ];
+        for (seance_id, ch, ignorees, cle) in mouvements {
+            let cmd = CmdModifierSeance { seance_id: Some(seance_id), cle: Some(cle), ..commande(d, ch, false) };
+            let (r, ev) = self.edt_modifier_seance_demande(tx, a, &cmd, d.id, &ignorees).await?;
+            if !r.applique {
+                return Ok(Echange::Bloque(r.conflits));
+            }
+            modification = modification.or(r.modification_id);
+            evs.extend(ev);
+        }
+        Ok(Echange::Fait(modification, evs))
+    }
+
     /// EDT-180 à EDT-183 : dépose une demande pour une de SES séances à venir. Une demande de salle sans conflit est acceptée
     /// seule si l'interrupteur de l'établissement le permet (S-80).
     pub async fn edt_demande_deposer(&self, a: &Acteur<'_>, cmd: &CmdDemande) -> Result<ResultatDemande, EntDbError> {
@@ -259,6 +304,10 @@ impl PgEnt {
             Some(cs) => {
                 let c = seance(&mut tx, e, cs).await?;
                 if c.prof_user_id == a.user_id || c.jour < aujourdhui || !matches!(c.etat.as_str(), "prevue" | "modifiee" | "deplacee" | "ajoutee") {
+                    return Err(invalide());
+                }
+                // Le même créneau ne s'échange pas ; au-delà de soixante jours un déplacement n'est plus possible.
+                if (c.jour, c.heure_debut, c.heure_fin) == (s.jour, s.heure_debut, s.heure_fin) || (c.jour - s.jour).num_days().abs() > 60 {
                     return Err(invalide());
                 }
                 Some(c.prof_user_id)
@@ -335,13 +384,13 @@ impl PgEnt {
             });
         }
         let (apercu, _) = self
-            .edt_modifier_seance_demande(&mut tx, a, &commande(&d, ch.clone(), true), d.id)
+            .edt_modifier_seance_demande(&mut tx, a, &commande(&d, ch.clone(), true), d.id, &[])
             .await?;
         if !apercu.conflits.is_empty() {
             return Ok(ResultatDemande { demande: d, appliquee: false, conflits: apercu.conflits });
         }
         let (r, mut evs) = self
-            .edt_modifier_seance_demande(&mut tx, a, &commande(&d, ch, false), d.id)
+            .edt_modifier_seance_demande(&mut tx, a, &commande(&d, ch, false), d.id, &[])
             .await?;
         if !r.applique {
             return Ok(ResultatDemande { demande: d, appliquee: false, conflits: r.conflits });
@@ -460,19 +509,29 @@ impl PgEnt {
         let mut modification_id = None;
         let mut evs = Vec::new();
         if dec.accepte {
-            if let Some(ch) = changement(&d, cours)? {
-                let (r, ev) = self
-                    .edt_modifier_seance_demande(&mut tx, a, &commande(&d, ch, false), id)
-                    .await?;
-                if !r.applique {
+            let resultat = if d.nature == "echange" {
+                self.appliquer_echange(&mut tx, a, &d).await?
+            } else {
+                let ch = changement(&d, cours)?.ok_or_else(invalide)?;
+                let (r, ev) = self.edt_modifier_seance_demande(&mut tx, a, &commande(&d, ch, false), id, &[]).await?;
+                if r.applique {
+                    Echange::Fait(r.modification_id, ev)
+                } else {
+                    Echange::Bloque(r.conflits)
+                }
+            };
+            match resultat {
+                Echange::Fait(m, ev) => {
+                    modification_id = m;
+                    evs = ev;
+                }
+                Echange::Bloque(conflits) => {
                     drop(tx); // rien d'appliqué ; seul le blocage est journalisé
                     let mut tx = TenantTx::begin(self.pool(), e).await?;
                     journal(&mut tx, e, id, "bloquee", a.user_id).await?;
                     tx.commit().await.map_err(db)?;
-                    return Ok(ResultatDemande { demande: d, appliquee: false, conflits: r.conflits });
+                    return Ok(ResultatDemande { demande: d, appliquee: false, conflits });
                 }
-                modification_id = r.modification_id;
-                evs = ev;
             }
         }
         let sql = format!(

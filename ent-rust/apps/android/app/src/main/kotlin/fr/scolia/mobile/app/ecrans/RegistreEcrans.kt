@@ -124,6 +124,7 @@ object RegistreEcrans {
         ecranEcrireEtablissement,
         ecranDroitsDonnees,
         ecranPropositionsDossier,
+        ecranEdtDemain,
         ecranDemandesFamille,
         ecranProcurations,
         ecranInclusionMesures,

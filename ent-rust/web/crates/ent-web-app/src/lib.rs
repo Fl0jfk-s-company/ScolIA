@@ -553,6 +553,10 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("postbac/statut") view=modules::postbac_statut::PagePostbacStatut/>
                         <Route path=path!("postbac/crous") view=modules::postbac_crous::PagePostbacCrous/>
                         <Route path=path!("edt/publications") view=modules::edt_publication::PageEdtPublication/>
+                        <Route path=path!("edt/demain") view=modules::edt_demain::PageDemainEdt/>
+                        <Route path=path!("edt/perturbations") view=modules::edt_perturbations::PagePerturbationsEdt/>
+                        <Route path=path!("edt/contraintes") view=modules::edt_contraintes::PageContraintesEdt/>
+                        <Route path=path!("edt/atelier") view=modules::edt_atelier::PageAtelierEdt/>
                         <Route path=path!("edt/import") view=modules::edt_import::PageImportEdt/>
                         <Route path=path!("personnels/signature") view=modules::personnels_signature::PagePouvoirsSignature/>
                         <Route path=path!("structure/salles") view=modules::structure_lieux::PageStructureLieux/>
@@ -666,6 +670,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("edt/demandes") view=modules::edt_demandes::PageMesDemandesEdt/>
                         <Route path=path!("edt/demandes/file") view=modules::edt_demandes::PageFileDemandesEdt/>
                         <Route path=path!("edt/abonnements") view=modules::edt_abonnements::PageAbonnementsEdt/>
+                        <Route path=path!("edt/ateliers-inscription") view=modules::edt_ateliers::PageAteliersInscription/>
+                        <Route path=path!("edt/voeux") view=modules::edt_voeux::PageVoeuxEdt/>
                         <Route path=path!("inclusion/parametres") view=modules::inclusion::PageParametresInclusion/>
                         <Route path=path!("personnels/missions/types") view=modules::personnels_types_mission::PageTypesMission/>
                         <Route path=path!("personnels/visites") view=modules::visites::PageVisites/>
