@@ -310,6 +310,16 @@ const N_INSINV: Neutralisation = Neutralisation::Maj {
     set: "statut = 'annulee'",
     ou: "statut IN ('a_envoyer', 'non_envoyee', 'envoyee')",
 };
+/// Invitation à un événement restée ouverte : close à la restauration, pour qu'une copie ne sollicite plus personne.
+const N_EVTINV: Neutralisation = Neutralisation::Maj {
+    set: "etat = 'close'",
+    ou: "etat = 'ouverte'",
+};
+/// Lien personnel d'un invité : sans effet dans une base restaurée.
+const N_INVLIEN: Neutralisation = Neutralisation::Maj {
+    set: "lien_hash = NULL, lien_expire_le = NULL",
+    ou: "lien_hash IS NOT NULL",
+};
 const N_AGINV: Neutralisation = Neutralisation::Maj {
     set: "annulee_le = now()",
     ou: "utilisee_le IS NULL AND annulee_le IS NULL",
@@ -1289,7 +1299,7 @@ pub const REGISTRE: &[ClasseTable] = &[
         .hors_export_par_eleve("journal du personnel (format, classe, effectif, empreinte, auteur de l'export) : aucun élève n'y est rattaché, l'extrait d'un élève ne le contient jamais"),
     t("ent_eva_regle", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_event_traitement", "communication_technique", Portee::Etablissement).neutralise(Neutralisation::JournalSeul("marqueurs « déjà traité » des consommateurs d'événements : à conserver pour ne pas rejouer")).exc(Exception::SansRls, "marqueurs d'idempotence relus par `rejouer_consommateur` en dehors d'un contexte d'établissement, avec ent_outbox"),
-    t("ent_evt_invitation", "emploi_du_temps_structure", Portee::Etablissement),
+    t("ent_evt_invitation", "emploi_du_temps_structure", Portee::Etablissement).neutralise(N_EVTINV),
     t("ent_evt_invite", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_exa_amenagement_decision", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_exa_amenagement_lecture", "evaluations_pedagogie", Portee::Etablissement).perso(),
@@ -1712,7 +1722,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_internat_voeu_cohabitation", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_internat_zone", "vie_pratique", Portee::Etablissement),
     t("ent_inv_evenement", "emploi_du_temps_structure", Portee::Etablissement),
-    t("ent_inv_invite", "emploi_du_temps_structure", Portee::Etablissement).perso().export().exc(Exception::SansHorodatage, "liste des invités d'un événement, datée par ent_inv_evenement.cree_le"),
+    t("ent_inv_invite", "emploi_du_temps_structure", Portee::Etablissement).perso().export().hors_export(&["lien_hash"]).neutralise(N_INVLIEN),
     t("ent_inv_reponse", "emploi_du_temps_structure", Portee::Etablissement).perso(),
     t("ent_ip_dossier", "sante", Portee::Etablissement).perso().sante(),
     t("ent_ip_dossier_preoccupation", "sante", Portee::Etablissement).perso().sante(),
@@ -2066,23 +2076,23 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_psy_entretien", "sante", Portee::Etablissement).perso().sante(),
     t("ent_psy_rdv", "sante", Portee::Etablissement).perso().sante(),
     t("ent_pub_audience_critere", "communication_technique", Portee::Etablissement),
+    t("ent_pub_destinataire", "communication_technique", Portee::Etablissement).perso().export(),
     t("ent_pub_ecran", "communication_technique", Portee::Etablissement).perso(),
     t("ent_pub_ecran_publication", "communication_technique", Portee::Etablissement).perso(),
-    t("ent_pub_mandat", "communication_technique", Portee::Etablissement).perso().export(),
-    t("ent_pub_partenaire", "communication_technique", Portee::Etablissement),
-    t("ent_pub_signature_mandat", "communication_technique", Portee::Etablissement),
-    t("ent_pub_suspension", "communication_technique", Portee::Etablissement).perso(),
-    t("ent_pub_destinataire", "communication_technique", Portee::Etablissement).perso().export(),
     t("ent_pub_image", "communication_technique", Portee::Etablissement).perso(),
     t("ent_pub_image_eleve", "communication_technique", Portee::Etablissement).perso().export(),
     t("ent_pub_journal", "communication_technique", Portee::Etablissement).perso(),
     t("ent_pub_lecture", "communication_technique", Portee::Etablissement).perso().export(),
     t("ent_pub_lot_papier", "communication_technique", Portee::Etablissement).perso(),
+    t("ent_pub_mandat", "communication_technique", Portee::Etablissement).perso().export(),
+    t("ent_pub_partenaire", "communication_technique", Portee::Etablissement),
     t("ent_pub_publication", "communication_technique", Portee::Etablissement),
     t("ent_pub_resume", "communication_technique", Portee::Etablissement).perso(),
     t("ent_pub_resume_preference", "communication_technique", Portee::Etablissement).perso().export(),
     t("ent_pub_rubrique", "communication_technique", Portee::Etablissement),
     t("ent_pub_signalement", "communication_technique", Portee::Etablissement).perso(),
+    t("ent_pub_signature_mandat", "communication_technique", Portee::Etablissement),
+    t("ent_pub_suspension", "communication_technique", Portee::Etablissement).perso(),
     t("ent_pub_traduction", "communication_technique", Portee::Etablissement).perso(),
     t("ent_pub_trame", "communication_technique", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "trames fournies par ScolIA, évoluent par migration, jamais modifiées par un établissement"),
     t("ent_pub_validation_delegation", "communication_technique", Portee::Etablissement).perso(),
