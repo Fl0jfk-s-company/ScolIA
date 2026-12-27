@@ -375,6 +375,45 @@ async fn lien_public_voeux_et_export() {
     assert!(ent.session_voeux_deposer(etab, lea.0, lea.1, s.id, voeux(c.eleve_tom_id)).await.is_err());
     let v = ent.session_voeux_deposer(etab, lea.0, lea.1, s.id, voeux(c.eleve_lea_id)).await.unwrap();
     assert_eq!(v.voeux.mes_voeux.len(), 1);
+    // Un second responsable classe autrement : le premier est prévenu, l'organisateur voit les deux versions.
+    let autre = (c.parent_tom.user_id, Role::Parent.as_str());
+    let (second,): (Uuid,) = sqlx::query_as(
+        "INSERT INTO ent_eleve_lien
+         SELECT (jsonb_populate_record(NULL::ent_eleve_lien,
+                     to_jsonb(l) || jsonb_build_object('id', $4::uuid, 'eleve_id', $3::uuid))).*
+           FROM ent_eleve_lien l WHERE l.etablissement_id = $1 AND l.user_id = $2 LIMIT 1
+         RETURNING id",
+    )
+    .bind(etab)
+    .bind(autre.0)
+    .bind(c.eleve_lea_id)
+    .bind(Uuid::new_v4())
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    let s = ent.session_creneau_ajouter(etab, dir.0, dir.1, s.id, creneau(1)).await.unwrap();
+    let second_creneau = s.creneaux.iter().map(|x| x.id).find(|x| *x != cr).unwrap();
+    let autrement = SaisieVoeux {
+        eleve_id: c.eleve_lea_id,
+        creneaux: vec![second_creneau, cr],
+        accompagnants: 0,
+    };
+    let prevenu = "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND titre = 'Vœux remplacés'";
+    let compter = || sqlx::query_as::<_, (i64,)>(prevenu).bind(etab).bind(lea.0).fetch_one(ent.pool_verif());
+    let avant = compter().await.unwrap().0;
+    ent.session_voeux_deposer(etab, autre.0, autre.1, s.id, autrement).await.unwrap();
+    assert_eq!(compter().await.unwrap().0, avant + 1);
+    let d = ent.session_lire(etab, dir.0, dir.1, s.id).await.unwrap().voeux.desaccords;
+    assert!(d.len() == 1 && d[0].versions.len() == 2 && d[0].versions[0].creneaux.len() == 2, "{d:?}");
+    assert!(ent.session_lire(etab, lea.0, lea.1, s.id).await.unwrap().voeux.desaccords.is_empty());
+    // Vœux retirés par le second : plus de désaccord.
+    let retrait = SaisieVoeux {
+        eleve_id: c.eleve_lea_id,
+        creneaux: vec![],
+        accompagnants: 0,
+    };
+    ent.session_voeux_deposer(etab, autre.0, autre.1, s.id, retrait).await.unwrap();
+    sqlx::query("DELETE FROM ent_eleve_lien WHERE id = $1").bind(second).execute(ent.pool_verif()).await.unwrap();
     // Annuler la séance prévient aussi les familles qui n'ont encore que des vœux.
     let essai = AnnulationSession {
         motif: "Salle prise".into(),

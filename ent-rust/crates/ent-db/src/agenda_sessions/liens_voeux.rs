@@ -42,6 +42,7 @@ pub(super) async fn voeux_du_detail(
         je_peux_deposer: !je_gere && !repartie && s.statut == "ouverte" && dans_les_delais && !noms.is_empty(),
         mes_voeux: vec![],
         nb_eleves: 0,
+        desaccords: vec![],
     };
     if je_gere {
         let (nb,): (i64,) = sqlx::query_as(
@@ -54,6 +55,7 @@ pub(super) async fn voeux_du_detail(
         .await
         .map_err(db)?;
         v.nb_eleves = nb;
+        v.desaccords = desaccords(conn, etab, s.id).await?;
         return Ok(v);
     }
     let eleves: Vec<Uuid> = noms.iter().map(|n| n.0).collect();
@@ -76,6 +78,62 @@ pub(super) async fn voeux_du_detail(
         }
     }
     Ok(v)
+}
+
+/// Élèves pour qui des déposants encore en droit ont classé différemment, la version la plus récente d'abord.
+async fn desaccords(conn: &mut PgConnection, etab: Uuid, session: Uuid) -> Result<Vec<DesaccordVoeux>, EntDbError> {
+    type Ligne = (Uuid, String, Uuid, String, String, Uuid, DateTime<Utc>);
+    let lignes: Vec<Ligne> = sqlx::query_as(
+        "SELECT v.eleve_id, btrim(e.nom || ' ' || e.prenom), v.depose_par_user_id,
+                COALESCE(u.display_name, 'Compte supprimé'), v.origine, v.creneau_id, v.cree_le
+           FROM ent_agenda_session_voeu v
+           JOIN ent_eleve e ON e.etablissement_id = v.etablissement_id AND e.id = v.eleve_id
+           LEFT JOIN ent_user u ON u.id = v.depose_par_user_id
+          WHERE v.etablissement_id = $1 AND v.session_id = $2
+          ORDER BY e.nom, e.prenom, v.eleve_id, v.depose_par_user_id, v.rang",
+    )
+    .bind(etab)
+    .bind(session)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let mut eleves: Vec<(DesaccordVoeux, Vec<(Uuid, String)>)> = Vec::new();
+    for (eleve_id, eleve, par, auteur, origine, creneau, le) in lignes {
+        if eleves.last().is_none_or(|e| e.0.eleve_id != eleve_id) {
+            eleves.push((DesaccordVoeux { eleve_id, eleve, versions: vec![] }, vec![]));
+        }
+        let Some((d, deposants)) = eleves.last_mut() else { continue };
+        if deposants.last().is_none_or(|x| x.0 != par) {
+            deposants.push((par, origine));
+            d.versions.push(VersionVoeux { auteur, depose_le: le, creneaux: vec![] });
+        }
+        if let Some(version) = d.versions.last_mut() {
+            version.creneaux.push(creneau);
+        }
+    }
+    let mut droits: BTreeMap<Uuid, BTreeSet<Uuid>> = BTreeMap::new();
+    let mut sortie = Vec::new();
+    for (mut d, deposants) in eleves {
+        if d.versions.iter().all(|x| x.creneaux == d.versions[0].creneaux) {
+            continue;
+        }
+        let mut valables = Vec::new();
+        for (version, (par, origine)) in d.versions.into_iter().zip(deposants) {
+            if let std::collections::btree_map::Entry::Vacant(v) = droits.entry(par) {
+                let role = if origine == "famille" { "parent" } else { "eleve" };
+                v.insert(mes_eleves(conn, etab, par, role, true).await?);
+            }
+            if droits.get(&par).is_some_and(|e| e.contains(&d.eleve_id)) {
+                valables.push(version);
+            }
+        }
+        if valables.iter().any(|x| x.creneaux != valables[0].creneaux) {
+            valables.sort_by_key(|x| std::cmp::Reverse(x.depose_le));
+            d.versions = valables;
+            sortie.push(d);
+        }
+    }
+    Ok(sortie)
 }
 
 /// Vœux retenus d'un élève.
@@ -308,6 +366,19 @@ impl PgEnt {
         if valides != v.creneaux.len() as i64 {
             return Err(invalide("créneau indisponible"));
         }
+        let avant: Vec<(Uuid,)> = sqlx::query_as(
+            "SELECT creneau_id FROM ent_agenda_session_voeu
+              WHERE etablissement_id = $1 AND session_id = $2 AND eleve_id = $3 AND depose_par_user_id = $4
+              ORDER BY rang",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(v.eleve_id)
+        .bind(user)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let change = !v.creneaux.is_empty() && !avant.iter().map(|a| a.0).eq(v.creneaux.iter().copied());
         sqlx::query(
             "DELETE FROM ent_agenda_session_voeu
               WHERE etablissement_id = $1 AND session_id = $2 AND eleve_id = $3 AND depose_par_user_id = $4",
@@ -337,6 +408,40 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+        }
+        if change {
+            // Les vœux d'un autre responsable, différents, ne compteront plus : il en est prévenu, s'il a
+            // toujours l'autorité parentale.
+            let autres: Vec<(Uuid, Uuid)> = sqlx::query_as(
+                "SELECT depose_par_user_id, creneau_id FROM ent_agenda_session_voeu
+                  WHERE etablissement_id = $1 AND session_id = $2 AND eleve_id = $3
+                    AND depose_par_user_id <> $4 AND origine = 'famille'
+                  ORDER BY depose_par_user_id, rang",
+            )
+            .bind(etab)
+            .bind(id)
+            .bind(v.eleve_id)
+            .bind(user)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            let mut listes: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
+            for (par, creneau) in autres {
+                listes.entry(par).or_default().push(creneau);
+            }
+            let mut destinataires = Vec::new();
+            for (par, liste) in listes {
+                if liste != v.creneaux && mes_eleves(&mut tx, etab, par, "parent", true).await?.contains(&v.eleve_id) {
+                    destinataires.push((par, Some(v.eleve_id)));
+                }
+            }
+            let corps = format!(
+                "Des vœux différents des vôtres ont été déposés pour « {} » : les plus récents seront pris en \
+                 compte. Ouvrez « Inscriptions aux séances » pour modifier les vôtres.",
+                s.titre
+            );
+            prevenir(&mut tx, etab, user, id, "session_inscription", "Vœux remplacés", &corps, &destinataires)
+                .await?;
         }
         tx.commit().await.map_err(db)?;
         self.session_lire(etab, user, role, id).await

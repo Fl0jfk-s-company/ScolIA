@@ -36,6 +36,51 @@ fn libelle_creneau(c: &CreneauSession) -> String {
     )
 }
 
+/// Avertissement au personnel : les versions de chaque responsable, datées, la plus récente d'abord.
+fn desaccords(liste: &[DesaccordVoeux], creneaux: &[CreneauSession]) -> impl IntoView {
+    let choix = |ids: &[Uuid]| {
+        ids.iter()
+            .enumerate()
+            .filter_map(|(i, id)| {
+                creneaux
+                    .iter()
+                    .find(|c| c.id == *id)
+                    .map(|c| format!("{}. {}", i + 1, libelle_creneau(c)))
+            })
+            .collect::<Vec<_>>()
+            .join(" ; ")
+    };
+    let eleves = liste
+        .iter()
+        .map(|d| {
+            let versions = d
+                .versions
+                .iter()
+                .enumerate()
+                .map(|(i, v)| {
+                    let quand = a_paris(v.depose_le);
+                    let retenue = if i == 0 { " (compte)" } else { "" };
+                    let texte = format!(
+                        "{}, le {} à {}{retenue} : {}",
+                        v.auteur,
+                        date_longue(quand.date()),
+                        quand.format("%H:%M"),
+                        choix(&v.creneaux)
+                    );
+                    view! { <li>{texte}</li> }
+                })
+                .collect_view();
+            view! { <p>{d.eleve.clone()}</p><ul class="jvs-liste">{versions}</ul> }
+        })
+        .collect_view();
+    view! {
+        <div role="alert" class="pile">
+            <h3>"Désaccord entre responsables"</h3>
+            {eleves}
+        </div>
+    }
+}
+
 /// Bloc réservé à l'organisateur, hors du détail relu : l'adresse et l'aperçu ne s'effacent pas.
 #[component]
 pub fn OutilsOrganisateur(
@@ -115,6 +160,7 @@ pub fn OutilsOrganisateur(
                         }}
                     })}
                     {d.voeux.repartie.then(|| view! { <p>"Les places ont été réparties."</p> })}
+                    {(!d.voeux.desaccords.is_empty()).then(|| desaccords(&d.voeux.desaccords, &d.creneaux))}
                 }
             })}
             {move || apercu.get().map(|a| {

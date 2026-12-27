@@ -1,7 +1,7 @@
 //! Types JSON des routes `/agenda/sessions*` (socle 19, lot AG6 : sessions collectives à places limitées).
 //! Aucune règle ici : le serveur décide des droits et de ce que chaque lecteur voit.
 
-use chrono::{NaiveDate, NaiveTime};
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -142,6 +142,25 @@ pub struct VoeuxSession {
     pub mes_voeux: Vec<VoeuxEleve>,
     /// Élèves pour qui des vœux sont déposés (organisateur seulement, 0 sinon).
     pub nb_eleves: i64,
+    /// Élèves dont les responsables ont classé différemment (organisateur seulement).
+    #[serde(default)]
+    pub desaccords: Vec<DesaccordVoeux>,
+}
+
+/// Des vœux différents pour un même élève.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DesaccordVoeux {
+    pub eleve_id: Uuid,
+    pub eleve: String,
+    /// De la plus récente (celle qui compte) à la plus ancienne.
+    pub versions: Vec<VersionVoeux>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VersionVoeux {
+    pub auteur: String,
+    pub depose_le: DateTime<Utc>,
+    pub creneaux: Vec<Uuid>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
