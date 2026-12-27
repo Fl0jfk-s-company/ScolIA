@@ -175,6 +175,7 @@ fn NouveauContrat(ecriture: Ecriture) -> impl IntoView {
     let compte = RwSignal::new(String::new());
     let periodicite = RwSignal::new("mensuelle".to_string());
     let montant = RwSignal::new(String::new());
+    let tva = RwSignal::new("20".to_string());
     let debut = RwSignal::new(String::new());
     let fin = RwSignal::new(String::new());
     let tacite = RwSignal::new(true);
@@ -185,6 +186,7 @@ fn NouveauContrat(ecriture: Ecriture) -> impl IntoView {
         &compte.get_untracked(),
         &periodicite.get_untracked(),
         &montant.get_untracked(),
+        &tva.get_untracked(),
         &debut.get_untracked(),
         &fin.get_untracked(),
         tacite.get_untracked(),
@@ -221,8 +223,9 @@ fn NouveauContrat(ecriture: Ecriture) -> impl IntoView {
                             <ChampTexte id="ct-compte" libelle="Compte de charge (ex. 6135)" valeur=compte inputmode="numeric" requis=true/>
                             <Selection id="ct-periodicite" libelle="Périodicité" valeur=periodicite options=options_periodicite requis=true/>
                             <ChampTexte id="ct-montant" libelle="Montant d'une échéance (€ HT)" valeur=montant inputmode="decimal" requis=true/>
-                            <ChampTexte id="ct-debut" libelle="Début" valeur=debut aide="AAAA-MM-JJ" requis=true/>
-                            <ChampTexte id="ct-fin" libelle="Fin" valeur=fin aide="AAAA-MM-JJ" requis=true/>
+                            <ChampTexte id="ct-tva" libelle="TVA en % (0 pour une assurance ou un contrat sans TVA)" valeur=tva inputmode="decimal" requis=true/>
+                            <ChampTexte id="ct-debut" libelle="Début" valeur=debut genre="date" requis=true/>
+                            <ChampTexte id="ct-fin" libelle="Fin" valeur=fin genre="date" requis=true/>
                             <Case id="ct-tacite" libelle="Reconduction tacite" coche=tacite/>
                             <ChampTexte id="ct-preavis" libelle="Préavis de résiliation en jours (facultatif)" valeur=preavis inputmode="numeric"/>
                             <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Créer le contrat"</Bouton>

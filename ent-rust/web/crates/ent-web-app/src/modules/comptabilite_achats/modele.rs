@@ -331,7 +331,8 @@ pub fn phrase_contrat(c: &ContratDto) -> String {
     t
 }
 
-/// Saisie du formulaire de contrat ; les montants sont en euros hors taxe, la TVA est celle du compte quand elle est vide.
+/// Saisie du formulaire de contrat ; les montants sont en euros hors taxe. La TVA est demandée :
+/// vide, le serveur retiendrait 20 %, faux pour une assurance.
 #[allow(clippy::too_many_arguments)]
 pub fn composer_contrat(
     fournisseur: &str,
@@ -339,6 +340,7 @@ pub fn composer_contrat(
     compte: &str,
     periodicite: &str,
     montant: &str,
+    tva: &str,
     debut: &str,
     fin: &str,
     tacite: bool,
@@ -363,6 +365,9 @@ pub fn composer_contrat(
     if montant_echeance_ht_centimes <= 0 {
         return Err("Montant d'une échéance : supérieur à zéro.".into());
     }
+    let tva_bp = tva_bp_depuis_saisie(tva)?
+        .filter(|t| *t <= 3000)
+        .ok_or_else(|| "TVA : de 0 à 30 %.".to_string())?;
     let date = |s: &str, nom: &str| {
         NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d")
             .map_err(|_| format!("{nom} : au format AAAA-MM-JJ."))
@@ -388,7 +393,7 @@ pub fn composer_contrat(
         fournisseur_id,
         objet: objet.to_string(),
         compte_numero: compte.to_string(),
-        tva_bp: None,
+        tva_bp: Some(tva_bp),
         periodicite: periodicite.to_string(),
         montant_echeance_ht_centimes,
         date_debut,
@@ -958,6 +963,7 @@ mod tests {
             "6135",
             "mensuelle",
             "120,50",
+            "20",
             "2027-01-01",
             "2027-12-31",
             true,
@@ -972,6 +978,22 @@ mod tests {
             ),
             (12_050, Some(60), "Maintenance copieurs")
         );
+        assert_eq!(b.tva_bp, Some(2000));
+        for tva in ["", "31"] {
+            let r = composer_contrat(
+                f,
+                "x",
+                "616",
+                "annuelle",
+                "1",
+                tva,
+                "2027-01-01",
+                "2027-02-01",
+                false,
+                "",
+            );
+            assert!(r.is_err(), "TVA {tva:?}");
+        }
         for (champ, mauvais) in [
             (
                 "fournisseur",
@@ -981,6 +1003,7 @@ mod tests {
                     "6135",
                     "mensuelle",
                     "1",
+                    "20",
                     "2027-01-01",
                     "2027-02-01",
                     false,
@@ -995,6 +1018,7 @@ mod tests {
                     "6135",
                     "mensuelle",
                     "1",
+                    "20",
                     "2027-01-01",
                     "2027-02-01",
                     false,
@@ -1009,6 +1033,7 @@ mod tests {
                     "61a",
                     "mensuelle",
                     "1",
+                    "20",
                     "2027-01-01",
                     "2027-02-01",
                     false,
@@ -1023,6 +1048,7 @@ mod tests {
                     "6135",
                     "hebdo",
                     "1",
+                    "20",
                     "2027-01-01",
                     "2027-02-01",
                     false,
@@ -1037,6 +1063,7 @@ mod tests {
                     "6135",
                     "annuelle",
                     "0",
+                    "20",
                     "2027-01-01",
                     "2027-02-01",
                     false,
@@ -1051,6 +1078,7 @@ mod tests {
                     "6135",
                     "annuelle",
                     "1",
+                    "20",
                     "2027-02-01",
                     "2027-01-01",
                     false,
@@ -1065,6 +1093,7 @@ mod tests {
                     "6135",
                     "annuelle",
                     "1",
+                    "20",
                     "2027-01-01",
                     "2027-02-01",
                     false,
