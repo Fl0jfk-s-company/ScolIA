@@ -5,7 +5,7 @@ use crate::publications::ConfirmationPublication;
 use crate::publications_an2b::{texte_avis_retrait, ModifierEtRenvoyer};
 use crate::publications_an6::AssemblerLettre;
 use crate::tests_evaluations::labo;
-use chrono::{Duration, Utc};
+use chrono::Duration;
 use domain_eleve::publication::{CreerPublication, CritereAudience, SensCritere, TypeCritere};
 use ent_auth::Role;
 use uuid::Uuid;
@@ -76,7 +76,7 @@ async fn lettre_assemblee_en_brouillon() {
     let cf = ConfirmationPublication { empreinte: ap.empreinte, nb_destinataires: ap.nb_destinataires };
     ent.pub_valider_for_actor(etab, adm, ra, v.id, cf.clone()).await.unwrap();
     ent.pub_publier_for_actor(etab, dir, rd, v.id, cf).await.unwrap();
-    let jour = Utc::now().date_naive();
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
     let l = ent
         .pub_lettre_assembler_for_actor(
             etab,
@@ -112,4 +112,35 @@ async fn preference_du_resume_et_reglage_des_delegations() {
     // Un parent ne voit ni ne règle les délégations de validation.
     let r = ent.pub_delegations_for_actor(etab, lily, Role::Parent.as_str()).await;
     assert!(r.is_err());
+}
+
+#[tokio::test]
+async fn image_ajoutee_apres_la_correction_du_valideur_annule_l_accord() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let (dir, rd) = (cast.direction.user_id, Role::Direction.as_str());
+    let (adm, ra) = (cast.admin.user_id, Role::Admin.as_str());
+    let v = ent.pub_creer_for_actor(etab, dir, rd, cmd("Fête du sport")).await.unwrap();
+    ent.pub_soumettre_for_actor(etab, dir, rd, v.id).await.unwrap();
+    let m = ModifierEtRenvoyer {
+        titre: "Fête du sport".into(),
+        chapeau: None,
+        corps: "Rendez-vous au stade.".into(),
+        commentaire: "Lieu précisé".into(),
+    };
+    ent.pub_modifier_et_renvoyer_for_actor(etab, adm, ra, v.id, m).await.unwrap();
+    let image = crate::publications_an5::AjoutImage {
+        content_type: "image/png".into(),
+        octets: crate::tests_publications_an5_an7::PNG.to_vec(),
+        texte_alternatif: "Le stade vide".into(),
+        aucune_personne: true,
+        eleves: vec![],
+    };
+    ent.pub_image_ajouter_for_actor(etab, dir, rd, v.id, image).await.unwrap();
+    // Le valideur n'a pas vu l'image : l'auteur soumet de nouveau.
+    assert!(ent.pub_accepter_modification_for_actor(etab, dir, v.id, 2).await.is_err());
+    assert_eq!(ent.pub_soumettre_for_actor(etab, dir, rd, v.id).await.unwrap().statut, "soumise");
+    assert_eq!(ent.pub_images_for_actor(etab, adm, ra, v.id).await.unwrap().len(), 1);
 }

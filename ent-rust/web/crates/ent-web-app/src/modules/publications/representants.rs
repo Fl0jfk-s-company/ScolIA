@@ -48,6 +48,13 @@ pub fn PageRepresentants() -> impl IntoView {
     let titre = RwSignal::new(String::new());
     let corps = RwSignal::new(String::new());
     let apercu: RwSignal<Option<(Uuid, ApercuRepresentantDto)>> = RwSignal::new(None);
+    // Texte ou mandat changé après l'aperçu : on ne confirme que ce qu'on vient de voir.
+    Effect::new(move |_| {
+        mandat.track();
+        titre.track();
+        corps.track();
+        apercu.set(None);
+    });
     let preparer = move |_: ()| {
         let Ok(mandat_id) = Uuid::parse_str(&mandat.get_untracked()) else {
             ecriture.erreur.set(Some(
@@ -117,6 +124,8 @@ pub fn PageRepresentants() -> impl IntoView {
                                         let conf = conf.clone();
                                         ecriture.lancer(async move {
                                             session::client().publier_representant(id, &conf).await?;
+                                            titre.set(String::new());
+                                            corps.set(String::new());
                                             apercu.set(None);
                                             Ok("Publication envoyée.".to_string())
                                         });

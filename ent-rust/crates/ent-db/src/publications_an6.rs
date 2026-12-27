@@ -306,6 +306,8 @@ impl PgEnt {
             return Ok(0);
         }
         let semaine = local.date() - chrono::Duration::days(i64::from(isodow - 1));
+        // Borné à l'heure réglée : ce qui paraît ensuite attend le résumé suivant, sans avis immédiat le week-end.
+        let echeance = maintenant - (local - (semaine + chrono::Duration::days(i64::from(jour - 1))).and_time(heure));
         let cibles: Vec<(Uuid, i64)> = sqlx::query_as(&format!(
             "SELECT d.user_id, count(DISTINCT p.id)
                FROM ent_pub_destinataire d
@@ -324,7 +326,7 @@ impl PgEnt {
               GROUP BY d.user_id"
         ))
         .bind(etab)
-        .bind(maintenant)
+        .bind(echeance)
         .fetch_all(&mut *tx)
         .await?;
         let mut envoyes = 0;

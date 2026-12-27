@@ -566,6 +566,31 @@ pub(crate) async fn charger(
     })
 }
 
+/// Natures à circuit propre (AN8) : une publication de représentants ne passe jamais par les routes du personnel
+/// (même si son auteur est aussi agent) ; une information de partenaire ne part pas sans second regard, dispense
+/// de la direction comprise.
+pub(crate) async fn exiger_circuit_ordinaire(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    diffusion: bool,
+) -> Result<(), EntDbError> {
+    let (nature, validee): (String, bool) = sqlx::query_as(
+        "SELECT nature, valide_par_user_id IS NOT NULL FROM ent_pub_publication WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(id)
+    .fetch_one(conn)
+    .await?;
+    if nature == "representants" {
+        return Err(EntDbError::ConflitDossier("une publication de représentants se gère depuis la page des représentants"));
+    }
+    if diffusion && nature == "partenaire" && !validee {
+        return Err(EntDbError::ConflitDossier("une information de partenaire se soumet à validation avant de partir"));
+    }
+    Ok(())
+}
+
 /// Diffusion : écrit l'audience résolue, passe la publication à « publiée », journalise, émet l'événement et met en
 /// file les avis neutres (aucun texte, D27). Partagée par la publication confirmée et la publication programmée.
 pub(crate) async fn diffuser(
@@ -789,6 +814,7 @@ impl PgEnt {
         if b.auteur != user {
             return Err(introuvable());
         }
+        exiger_circuit_ordinaire(&mut tx, etab, id, false).await?;
         if !StatutPublication::parse(&b.statut).is_some_and(|s| s.modifiable()) {
             return Err(EntDbError::ConflitDossier(
                 "seul un brouillon ou une publication renvoyée se modifie (une publication se retire ou se corrige)",
@@ -944,6 +970,7 @@ impl PgEnt {
         if b.auteur != user {
             return Err(introuvable());
         }
+        exiger_circuit_ordinaire(&mut tx, etab, id, true).await?;
         let actuel = match b.statut.as_str() {
             "brouillon" | "validee" => StatutPublication::parse(&b.statut),
             "programmee" if b.reconfirmation => Some(StatutPublication::Programmee),

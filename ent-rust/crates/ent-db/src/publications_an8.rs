@@ -268,17 +268,6 @@ impl PgEnt {
     ) -> Result<Uuid, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let (type_mandat, classe, organisation) = mandat_actif(&mut tx, etab, user, b.mandat_id).await?;
-        let (recentes,): (i64,) = sqlx::query_as(
-            "SELECT count(*) FROM ent_pub_signature_mandat WHERE etablissement_id = $1 AND mandat_id = $2
-               AND cree_le > now() - interval '7 days'",
-        )
-        .bind(etab)
-        .bind(b.mandat_id)
-        .fetch_one(&mut *tx)
-        .await?;
-        if recentes >= PLAFOND_HEBDOMADAIRE {
-            return Err(EntDbError::ConflitDossier("dix publications au plus par semaine et par mandat"));
-        }
         let critere = CritereAudience {
             sens: SensCritere::Inclure,
             type_: if type_mandat == "representant_classe" { TypeCritere::Classe } else { TypeCritere::Etablissement },
@@ -388,6 +377,19 @@ impl PgEnt {
                 return Err(EntDbError::ConflitDossier(
                     "les destinataires ont changé depuis l'aperçu : refaire l'aperçu",
                 ));
+            }
+            // Compté sur ce qui part vraiment : un brouillon refait après l'aperçu ne coûte rien.
+            let (recentes,): (i64,) = sqlx::query_as(
+                "SELECT count(*) FROM ent_pub_signature_mandat s
+                   JOIN ent_pub_publication p ON p.etablissement_id = s.etablissement_id AND p.id = s.publication_id
+                  WHERE s.etablissement_id = $1 AND s.mandat_id = $2 AND p.publiee_le > now() - interval '7 days'",
+            )
+            .bind(etab)
+            .bind(mandat)
+            .fetch_one(&mut *tx)
+            .await?;
+            if recentes >= PLAFOND_HEBDOMADAIRE {
+                return Err(EntDbError::ConflitDossier("dix publications au plus par semaine et par mandat"));
             }
             diffuser(&mut tx, etab, id, b.version, user, &a).await?;
         } else {

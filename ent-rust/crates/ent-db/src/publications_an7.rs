@@ -185,6 +185,10 @@ impl PgEnt {
         if p.statut != "publiee" || p.public_vise == "personnels" {
             return Err(EntDbError::ConflitDossier("seule une publication publiée aux familles s'imprime"));
         }
+        // Audience au consentement, suspension possible : jamais de lot papier pour les représentants.
+        if p.nature == "representants" {
+            return Err(EntDbError::ConflitDossier("une publication de représentants ne s'imprime pas ici"));
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         // Les élèves de l'audience figée à la publication, bornés à la portée actuelle de l'auteur.
         let eleves: Vec<(Uuid,)> = sqlx::query_as(

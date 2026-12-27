@@ -167,10 +167,18 @@ impl PgEnt {
         .bind(publication)
         .fetch_optional(&mut *tx)
         .await?;
-        drop(tx);
         if destinataire.is_some() {
             return Ok(());
         }
+        // Le valideur délégué voit les images de ce qu'on lui soumet : on ne valide pas ce qu'on n'a pas vu.
+        let b = charger(&mut tx, etab, publication, false).await?;
+        if b.statut == "soumise"
+            && b.auteur != user
+            && crate::publications_an2b::delegation_couvre(&mut tx, etab, user, publication).await?
+        {
+            return Ok(());
+        }
+        drop(tx);
         self.pub_visible(etab, user, role, publication).await.map(|_| ()).map_err(|_| introuvable())
     }
 
@@ -281,6 +289,7 @@ impl PgEnt {
             .execute(&mut *tx)
             .await?;
         }
+        reprendre_validation(&mut tx, etab, publication).await?;
         tx.commit().await?;
         let ok = self.pub_images_autorisees(etab, publication, &[id]).await?;
         Ok(ImagePublication {
@@ -364,6 +373,7 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await?;
         let (cle,) = cle.ok_or_else(introuvable)?;
+        reprendre_validation(&mut tx, etab, publication).await?;
         crate::objets::marquer_objet_supprime(&mut *tx, etab, &cle).await?;
         tx.commit().await?;
         self.objet_supprimer(&cle).await
@@ -479,15 +489,20 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let image: Option<(Uuid,)> = sqlx::query_as(
-            "SELECT image_id FROM ent_pub_signalement
-              WHERE etablissement_id = $1 AND id = $2 AND traite_le IS NULL FOR UPDATE",
+        let image: Option<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT s.image_id, p.auteur_user_id FROM ent_pub_signalement s
+               JOIN ent_pub_publication p ON p.etablissement_id = s.etablissement_id AND p.id = s.publication_id
+              WHERE s.etablissement_id = $1 AND s.id = $2 AND s.traite_le IS NULL FOR UPDATE OF s",
         )
         .bind(etab)
         .bind(signalement)
         .fetch_optional(&mut *tx)
         .await?;
-        let (image,) = image.ok_or_else(introuvable)?;
+        let (image, auteur) = image.ok_or_else(introuvable)?;
+        // L'auteur peut retirer son image, pas écarter seul un signalement qui le vise (sauf la direction).
+        if maintenir && auteur == user && Role::parse(role) != Some(Role::Direction) {
+            return Err(EntDbError::ConflitDossier("une autre personne doit décider du maintien de votre image"));
+        }
         // La décision porte sur l'image : elle solde tous ses signalements ouverts.
         sqlx::query(
             "UPDATE ent_pub_signalement SET traite_le = now(), traite_par_user_id = $3, decision = $4, modifie_le = now()
@@ -513,6 +528,20 @@ impl PgEnt {
         tx.commit().await?;
         Ok(())
     }
+}
+
+/// Une image ajoutée ou retirée après la correction du valideur : l'accord de l'auteur ne suffit plus, il soumet de
+/// nouveau.
+async fn reprendre_validation(conn: &mut sqlx::PgConnection, etab: Uuid, publication: Uuid) -> Result<(), EntDbError> {
+    sqlx::query(
+        "UPDATE ent_pub_publication SET accord_version = NULL, modifie_le = now()
+          WHERE etablissement_id = $1 AND id = $2 AND statut = 'renvoyee' AND accord_version IS NOT NULL",
+    )
+    .bind(etab)
+    .bind(publication)
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 fn etat_image(masquee: bool, autorisee: bool) -> &'static str {

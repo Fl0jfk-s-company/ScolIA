@@ -106,6 +106,7 @@ impl PgEnt {
         if b.auteur != user {
             return Err(introuvable());
         }
+        crate::publications::exiger_circuit_ordinaire(&mut tx, etab, id, false).await?;
         let actuel = StatutPublication::parse(&b.statut).ok_or(EntDbError::ConflitDossier("état inconnu"))?;
         if !actuel.peut_passer_a(StatutPublication::Soumise) {
             return Err(EntDbError::ConflitDossier("seul un brouillon ou une publication renvoyée se soumet"));
@@ -284,6 +285,7 @@ impl PgEnt {
         if b.auteur != user {
             return Err(introuvable());
         }
+        crate::publications::exiger_circuit_ordinaire(&mut tx, etab, id, true).await?;
         let reprogrammation = b.statut == "programmee" && b.reconfirmation;
         if !(matches!(b.statut.as_str(), "brouillon" | "validee") || reprogrammation) {
             return Err(EntDbError::ConflitDossier("cette publication ne se programme pas dans son état"));
@@ -664,6 +666,7 @@ impl PgEnt {
         if b.auteur != user {
             return Err(introuvable());
         }
+        crate::publications::exiger_circuit_ordinaire(&mut tx, etab, id, false).await?;
         if b.statut != "publiee" {
             return Err(EntDbError::ConflitDossier("seule une publication en ligne se corrige"));
         }
