@@ -410,7 +410,7 @@ impl<'a> Etat<'a> {
                 candidats.push((gene.len(), alea.suivant(), jour, debut, gene));
             }
         }
-        candidats.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+        candidats.sort_by_key(|a| (a.0, a.1));
         for (_, _, jour, debut, gene) in candidats.into_iter().take(6) {
             let anciennes: Vec<(usize, Position)> =
                 gene.iter().filter_map(|&q| self.oter(q).map(|x| (q, x))).collect();
@@ -448,8 +448,10 @@ impl<'a> Etat<'a> {
 
     fn raison(&self, p: usize) -> Raison {
         let piece = &self.e.pieces[p];
-        let mut r = Raison::default();
-        r.aucune_salle_du_type = self.exige_salle(p) && self.salles_possibles(p).is_empty();
+        let mut r = Raison {
+            aucune_salle_du_type: self.exige_salle(p) && self.salles_possibles(p).is_empty(),
+            ..Default::default()
+        };
         let n = self.e.demi_journees.len();
         for &jour in &self.e.jours {
             for debut in 0..n {
@@ -545,17 +547,23 @@ pub fn generer(entree: &Entree, r: Reglage) -> Resultat {
     let index: HashMap<Uuid, usize> = e.cours.iter().enumerate().map(|(i, c)| (c.id, i)).collect();
     // Une pièce dont le cours est inconnu (fermé) est laissée de côté.
     e.pieces.retain(|p| index.contains_key(&p.cours_id) && p.duree >= 1);
-    let n = e.cours.len();
-    let mut conflit = vec![vec![false; n]; n];
-    for i in 0..n {
-        for j in 0..n {
-            let (a, b) = (&e.cours[i], &e.cours[j]);
-            conflit[i][j] = i != j
-                && (a.classe_id.is_some() && a.classe_id == b.classe_id
-                    || a.groupe_id.is_some() && a.groupe_id == b.groupe_id
-                    || !a.eleves.is_disjoint(&b.eleves));
-        }
-    }
+    let conflit: Vec<Vec<bool>> = e
+        .cours
+        .iter()
+        .enumerate()
+        .map(|(i, a)| {
+            e.cours
+                .iter()
+                .enumerate()
+                .map(|(j, b)| {
+                    i != j
+                        && (a.classe_id.is_some() && a.classe_id == b.classe_id
+                            || a.groupe_id.is_some() && a.groupe_id == b.groupe_id
+                            || !a.eleves.is_disjoint(&b.eleves))
+                })
+                .collect()
+        })
+        .collect();
     let total = e.pieces.len();
     let mut etat = Etat {
         e: &e,

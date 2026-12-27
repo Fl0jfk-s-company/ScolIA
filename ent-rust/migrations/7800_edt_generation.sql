@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS ent_edt_generation_manque (
     classe_prise INTEGER NOT NULL,
     salle_prise INTEGER NOT NULL,
     aucune_salle_du_type BOOLEAN NOT NULL,
+    cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (generation_id, ordre),
     CONSTRAINT ent_edt_generation_manque_fk FOREIGN KEY (generation_id, etablissement_id)
         REFERENCES ent_edt_generation (id, etablissement_id) ON DELETE CASCADE,
