@@ -525,7 +525,7 @@ pub fn valider(r: &Regle) -> Result<(), Vec<String>> {
 // ---------------------------------------------------------------------------------------------
 
 /// Lecture des faits : fournie par les ports des socles (lecture seule, contexte système de l'établissement).
-pub trait LecteurFaits {
+pub trait LecteurFaits: Send + Sync {
     fn lire(&self, fait: &str, fenetre_jours: Option<u16>) -> Option<Valeur>;
 }
 

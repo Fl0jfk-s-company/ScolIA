@@ -277,6 +277,7 @@ mod publications;
 mod referentiel;
 mod referentiel_admin;
 mod registre_statistiques;
+mod regles;
 mod remplacements_surveillants;
 mod repartition;
 pub mod restauration;

@@ -115,6 +115,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "controles.passage",
+        31,
+        "Passage des contrôles de cohérence",
+        3600,
+        false,
+    ),
+    t(
         "delegation.balayage",
         1,
         "Expiration des délégations échues",
@@ -291,6 +298,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t("rdv.rappels", 19, "Rappels de rendez-vous", 300, true),
+    t(
+        "regles.balayage",
+        31,
+        "Passage des règles de l'établissement",
+        3600,
+        false,
+    ),
     t(
         "remplacements.purge",
         15,

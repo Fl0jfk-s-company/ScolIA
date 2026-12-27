@@ -18,6 +18,7 @@ pub mod client_ip;
 pub mod flux_limite;
 mod dossier;
 mod automatismes;
+mod regles;
 mod transversaux;
 mod specialites;
 mod repartition;

@@ -33,6 +33,55 @@ pub(crate) fn fournisseur() -> Option<Box<dyn Fournisseur + Send + Sync>> {
     mistral().map(|m| Box::new(AdaptateurMistral(m)) as Box<dyn Fournisseur + Send + Sync>)
 }
 
+/// Faux modèle des essais : aucun réseau, réponses fixes qui commencent par « SIMULÉ ». N'existe que si `ENT_IA_SIMULE=1` **et**
+/// `ENT_ENV` non productif **et** aucune clé Mistral : en production, il ne peut pas répondre à la place du vrai modèle.
+struct ModeleSimule;
+
+const MARQUE_SIMULE: &str = "[SIMULÉ : aucun modèle réel n'a été interrogé]";
+
+impl Fournisseur for ModeleSimule {
+    fn code(&self) -> &'static str {
+        "simule"
+    }
+
+    fn completer<'a>(
+        &'a self,
+        requete: &'a RequeteModele,
+    ) -> Pin<Box<dyn Future<Output = Result<ReponseModele, ErreurModele>> + Send + 'a>> {
+        Box::pin(async move {
+            let caracteres: usize = requete.messages.iter().map(|m| m.contenu.chars().count()).sum();
+            let corps = match requete.tache_code {
+                "message.preparer" => format!(
+                    "Objet : Message d'essai\n\n{MARQUE_SIMULE}\nMadame, Monsieur,\n\nVoici à quoi ressemblera le message rédigé à partir de votre consigne.\n\nCordialement"
+                ),
+                // Aucun chiffre dans ces textes : la validation des sorties rejette un nombre absent de ce qui a été envoyé.
+                "messagerie.fil_resumer" => format!("{MARQUE_SIMULE}\nRésumé d'essai : voici à quoi ressemblera le résumé du fil."),
+                _ => format!("{MARQUE_SIMULE}\nVoici à quoi ressemblera la réponse du modèle."),
+            };
+            Ok(ReponseModele {
+                // Estimation grossière (4 caractères par jeton) pour que le tableau des coûts ait des chiffres à montrer.
+                jetons_entree: u32::try_from(caracteres / 4).unwrap_or(u32::MAX),
+                jetons_sortie: u32::try_from(corps.chars().count() / 4).unwrap_or(u32::MAX),
+                texte: corps,
+                tronquee: false,
+            })
+        })
+    }
+}
+
+fn simulation_autorisee(drapeau: Option<&str>, env: Option<&str>) -> bool {
+    drapeau.map(str::trim) == Some("1") && crate::moteur_documents::non_prod(env)
+}
+
+/// Le modèle branché : Mistral si la clé est posée, sinon le faux modèle quand les essais l'autorisent, sinon rien.
+pub(crate) fn modele_branche() -> Option<Arc<dyn Fournisseur>> {
+    if let Some(m) = mistral() {
+        return Some(Arc::new(AdaptateurMistral(m)));
+    }
+    simulation_autorisee(std::env::var("ENT_IA_SIMULE").ok().as_deref(), std::env::var("ENT_ENV").ok().as_deref())
+        .then(|| Arc::new(ModeleSimule) as Arc<dyn Fournisseur>)
+}
+
 /// Mistral vu par le cœur : mêmes messages, aucun réessai, aucune erreur détaillée.
 struct AdaptateurMistral(Arc<Mistral>);
 
@@ -122,7 +171,7 @@ pub(crate) async fn envoyer_au_modele(
         ));
     }
     entree.avec_modele = true;
-    let Some(m) = mistral() else {
+    let Some(m) = modele_branche() else {
         tracer(entree).await?;
         return Ok(Issue::Indisponible);
     };
@@ -159,11 +208,11 @@ pub(crate) async fn envoyer_au_modele(
             exclus: &exclus,
             nonce: &nonce,
         },
-        &AdaptateurMistral(m),
+        m.as_ref(),
     )
     .await;
     entree.avec_modele = sortie.fournisseur_appele;
-    entree.fournisseur_code = sortie.fournisseur_appele.then_some("mistral");
+    entree.fournisseur_code = sortie.fournisseur_appele.then(|| m.code());
     entree.appliquer_mesure(&MesureIa {
         jetons_entree: i32::try_from(sortie.jetons_entree).ok(),
         jetons_sortie: i32::try_from(sortie.jetons_sortie).ok(),
@@ -222,6 +271,34 @@ pub(crate) async fn envoyer_au_modele(
 
 #[cfg(test)]
 mod tests {
+    /// Les réponses du faux modèle passent la même validation que celles d'un vrai modèle.
+    #[tokio::test]
+    async fn les_reponses_simulees_sont_montrables() {
+        for code in ["messagerie.fil_resumer", "message.preparer", "texte.reformuler", "conversation.repondre"] {
+            let d = ent_ia::DemandeEnvoi {
+                tache: ent_ia::tache(code).unwrap(),
+                consigne: "Aide.",
+                historique: &[],
+                extraits: &[],
+                demande: "Merci de venir lundi.",
+                personnes: &[],
+                exclus: &[],
+                nonce: "0123456789abcdef0123456789abcdef",
+            };
+            let s = ent_ia::envoyer(&d, &super::ModeleSimule).await;
+            assert!(s.resultat.is_ok(), "{code} : {:?}", s.resultat);
+        }
+    }
+
+    #[test]
+    fn le_faux_modele_jamais_en_production() {
+        use super::simulation_autorisee as s;
+        assert!(s(Some("1"), Some("lab")));
+        assert!(!s(Some("1"), Some("production")));
+        assert!(!s(Some("1"), None));
+        assert!(!s(None, Some("lab")));
+    }
+
     /// Aucune route de l'assistant n'appelle le fournisseur hors de ce module.
     #[test]
     fn un_seul_point_d_envoi() {

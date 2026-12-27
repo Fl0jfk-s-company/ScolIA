@@ -183,6 +183,7 @@ pub mod recherche;
 pub mod referentiel;
 pub mod referentiel_admin;
 pub mod reglages;
+pub mod regles;
 pub mod remise_gestes;
 pub mod remplacements_surveillants;
 pub mod repartition;

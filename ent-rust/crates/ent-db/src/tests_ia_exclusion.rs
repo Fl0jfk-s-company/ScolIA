@@ -92,6 +92,25 @@ async fn poser_lever_et_historique() {
         traces.iter().all(|(_, p)| p == "{}"),
         "aucun contenu au journal"
     );
+
+    // Un fil de messagerie : jamais pour un élève marqué, jamais pour une boîte confidentielle (C3).
+    for (de, sensibilite, attendu) in [(eleve, "C2", true), (autre, "C2", false), (autre, "C3", true)] {
+        let fil = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO ent_msg_fil (id, etablissement_id, eleve_id, sujet, created_by_user_id, audience, sensibilite) \
+             VALUES ($1, $2, $3, 'Essai hors IA', $4, 'responsables', $5)",
+        )
+        .bind(fil)
+        .bind(etab)
+        .bind(de)
+        .bind(adm)
+        .bind(sensibilite)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+        assert_eq!(ent.ia_fil_hors_ia(etab, fil).await.unwrap(), attendu, "{sensibilite}");
+        assert!(ent.ia_fil_hors_ia(Uuid::new_v4(), fil).await.unwrap(), "autre établissement : refusé");
+    }
 }
 
 #[tokio::test]
