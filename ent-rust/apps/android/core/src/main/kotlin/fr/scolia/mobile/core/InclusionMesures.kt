@@ -48,6 +48,8 @@ data class MonSignalement(
     val id: String,
     val code: String,
     val libelle: String,
+    /** Prénom de l'enfant concerné (famille de plusieurs enfants). */
+    val prenom: String = "",
     @SerialName("signale_le") val signaleLe: String,
     @SerialName("traite_le") val traiteLe: String? = null,
     val reponse: String? = null,

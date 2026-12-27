@@ -73,6 +73,8 @@ public struct MonSignalement: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
     public let code: String
     public let libelle: String
+    /// Prénom de l'enfant concerné (famille de plusieurs enfants).
+    public let prenom: String
     public let signaleLe: String
     public let traiteLe: String?
     public let reponse: String?

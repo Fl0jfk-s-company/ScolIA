@@ -10,6 +10,7 @@ mod a_decider;
 mod achats;
 mod annulation;
 mod autres_repas;
+mod bilan_pieces;
 mod bilan_sortie;
 mod budget;
 mod campagne;
@@ -21,7 +22,9 @@ mod documents;
 mod edition;
 mod engagement;
 mod espace_famille;
+mod etranger;
 mod famille;
+mod fijais;
 mod fil;
 mod guichet;
 mod modele_famille;
@@ -33,6 +36,7 @@ mod message_transporteur;
 pub mod modele;
 mod modele_achats;
 mod modele_bilan;
+mod modele_bilan_pieces;
 mod modele_campagne;
 mod modele_conservation;
 mod modele_controle;
@@ -41,17 +45,22 @@ mod modele_documents;
 mod modele_edition;
 mod modele_engagement;
 mod modele_equipe;
+mod modele_etranger;
+mod modele_fijais;
 mod modele_guichet;
 mod modele_jour_j;
+mod modele_premier_degre;
 mod modele_programmation;
 mod modele_programme;
 mod modele_repercussions;
 mod modele_sante_sortie;
 mod modele_serie;
 mod modele_terrain;
+mod modele_tiers;
 mod options_car;
 mod pieces;
 mod porteur;
+mod premier_degre;
 mod prestataires;
 mod programmation;
 mod programme;
@@ -63,6 +72,7 @@ mod sante_sortie;
 mod serie;
 mod suivi;
 mod terrain;
+mod tiers_prestataire;
 mod transmissions;
 mod tri_courrier;
 mod urgence;
@@ -572,6 +582,9 @@ fn Fiche(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
         <annulation::Annulation d=d.clone() ecriture=ecriture/>
         <cuisine::Cuisine d=d.clone() ecriture=ecriture/>
         <controle::Controle d=d.clone() ecriture=ecriture/>
+        <premier_degre::PremierDegre d=d.clone()/>
+        <fijais::Fijais d=d.clone()/>
+        <etranger::Etranger d=d.clone()/>
         <documents::OrdresMission d=d.clone() ecriture=ecriture/>
         <documents::Reunion d=d.clone() ecriture=ecriture/>
         <jour_j::JourJ d=d.clone() ecriture=ecriture/>
@@ -579,6 +592,7 @@ fn Fiche(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
         <sante_sortie::SanteSortie d=d.clone() ecriture=ecriture/>
         <urgence::ContactsUrgence d=d.clone() ecriture=ecriture/>
         <bilan_sortie::Bilan d=d.clone() ecriture=ecriture/>
+        <bilan_pieces::PiecesBilan d=d.clone()/>
         <espace_famille::EspaceFamille id=id/>
         <fil::FilEquipe id=id/>
         <budget::Budget id=id etat=s.etat.clone() version=s.version recharger=recharger/>

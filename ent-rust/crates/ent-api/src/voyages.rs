@@ -76,6 +76,17 @@ pub fn routes() -> Router<AppState> {
         .route("/voyages/{id}/deliberation", get(deliberation).post(deliberation_enregistrer))
         .route("/voyages/{id}/ariane", get(ariane).post(ariane_declarer))
         .route("/voyages/{id}/ariane/retrait", post(ariane_retirer))
+        // Lot V8-b : honorabilité des accompagnateurs non EN (FIJAIS) ; direction (`voyages.valider`), accord et état civil aussi pour le porteur.
+        .route("/voyages-fijais/reglage", get(fijais_reglage).put(fijais_regler))
+        .route("/voyages/{id}/fijais", get(fijais))
+        .route("/voyages/{id}/fijais/liste-dsden", get(fijais_liste_dsden))
+        .route("/voyages/{id}/fijais/transmise", post(fijais_transmise))
+        .route("/voyages/{id}/fijais/avis-recu", post(fijais_avis_recu))
+        .route("/voyages/{id}/fijais/derogation", post(fijais_deroger))
+        .route("/voyages/{id}/fijais/{pid}/suivi", post(fijais_suivre))
+        .route("/voyages/{id}/fijais/{pid}/accord", post(fijais_accord))
+        .route("/voyages/{id}/fijais/{pid}/accord/retrait", post(fijais_retirer_accord))
+        .route("/voyages/{id}/fijais/{pid}/exemption", post(fijais_exempter))
         .route("/voyages/{id}/appel-depart", post(appel_depart))
         .route("/voyages/{id}/retour", post(retour))
         .route("/voyages/{id}/participants/{pid}/personnes-autorisees", get(personnes_autorisees))
@@ -638,6 +649,88 @@ async fn ariane_retirer(
     Json(b): Json<ent_db::voyages_ariane::ArianeRetrait>,
 ) -> Res<Json<ent_db::voyages_ariane::ArianeEtat>> {
     Ok(Json(s.ent.voyage_ariane_retirer(&acteur(&session), id, b).await.map_err(map_db)?))
+}
+
+async fn fijais_reglage(State(s): State<AppState>, session: EntSession) -> Res<Json<ent_db::voyages_fijais::ReglageVue>> {
+    Ok(Json(s.ent.voyage_fijais_reglage(&acteur(&session)).await.map_err(map_db)?))
+}
+
+async fn fijais_regler(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<ent_db::voyages_fijais::ReglageSaisie>,
+) -> Res<Json<ent_db::voyages_fijais::ReglageVue>> {
+    Ok(Json(s.ent.voyage_fijais_regler(&acteur(&session), b).await.map_err(map_db)?))
+}
+
+async fn fijais(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<ent_db::voyages_fijais::FijaisEtat>> {
+    Ok(Json(s.ent.voyage_fijais(&acteur(&session), id).await.map_err(map_db)?))
+}
+
+async fn fijais_liste_dsden(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<ent_db::voyages_fijais::ListeDsden>> {
+    Ok(Json(s.ent.voyage_fijais_liste_dsden(&acteur(&session), id).await.map_err(map_db)?))
+}
+
+async fn fijais_transmise(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_db::voyages_fijais::GesteSaisie>,
+) -> Res<Json<ent_db::voyages_fijais::FijaisEtat>> {
+    Ok(Json(s.ent.voyage_fijais_transmise(&acteur(&session), id, b).await.map_err(map_db)?))
+}
+
+async fn fijais_avis_recu(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_db::voyages_fijais::GesteSaisie>,
+) -> Res<Json<ent_db::voyages_fijais::FijaisEtat>> {
+    Ok(Json(s.ent.voyage_fijais_avis_recu(&acteur(&session), id, b).await.map_err(map_db)?))
+}
+
+async fn fijais_deroger(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_db::voyages_fijais::DerogationSaisie>,
+) -> Res<(StatusCode, Json<ent_db::voyages_fijais::FijaisEtat>)> {
+    let v = s.ent.voyage_fijais_deroger(&acteur(&session), id, b).await.map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(v)))
+}
+
+async fn fijais_suivre(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path((id, pid)): Path<(Uuid, Uuid)>,
+) -> Res<Json<ent_db::voyages_fijais::FijaisEtat>> {
+    Ok(Json(s.ent.voyage_fijais_suivre(&acteur(&session), id, pid).await.map_err(map_db)?))
+}
+
+async fn fijais_accord(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path((id, pid)): Path<(Uuid, Uuid)>,
+    Json(b): Json<ent_db::voyages_fijais::AccordSaisie>,
+) -> Res<Json<ent_db::voyages_fijais::FijaisEtat>> {
+    Ok(Json(s.ent.voyage_fijais_accord(&acteur(&session), id, pid, b).await.map_err(map_db)?))
+}
+
+async fn fijais_retirer_accord(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path((id, pid)): Path<(Uuid, Uuid)>,
+) -> Res<Json<ent_db::voyages_fijais::FijaisEtat>> {
+    Ok(Json(s.ent.voyage_fijais_retirer_accord(&acteur(&session), id, pid).await.map_err(map_db)?))
+}
+
+async fn fijais_exempter(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path((id, pid)): Path<(Uuid, Uuid)>,
+    Json(b): Json<ent_db::voyages_fijais::ExemptionSaisie>,
+) -> Res<Json<ent_db::voyages_fijais::FijaisEtat>> {
+    Ok(Json(s.ent.voyage_fijais_exempter(&acteur(&session), id, pid, b).await.map_err(map_db)?))
 }
 
 async fn personnes_autorisees(

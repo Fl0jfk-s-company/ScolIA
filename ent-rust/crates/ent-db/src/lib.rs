@@ -1194,11 +1194,17 @@ pub mod voyages_annulation;
 pub mod voyages_appel;
 pub mod voyages_appel_etape;
 pub mod voyages_ariane;
+pub mod voyages_v9;
+pub mod voyages_fijais;
 pub mod voyages_terrain;
 pub mod voyages_bilan;
+pub mod voyages_bilan_pieces;
+pub mod voyages_tiers;
 pub mod voyages_conservation;
 pub mod voyages_ia;
 pub mod voyages_deliberation;
+pub mod voyages_premier_degre;
+pub mod voyages_premier_degre_repo;
 pub mod voyages_programmation;
 pub mod materiel_m3;
 pub mod materiel_m4;
@@ -2158,13 +2164,21 @@ mod tests_voyages_v6a;
 #[cfg(test)]
 mod tests_voyages_v8;
 #[cfg(test)]
+mod tests_voyages_v8_premier_degre;
+#[cfg(test)]
 mod tests_voyages_v9;
+#[cfg(test)]
+mod tests_voyages_v9_etranger;
 #[cfg(test)]
 mod tests_voyages_v5;
 #[cfg(test)]
 mod tests_voyages_v11;
 #[cfg(test)]
 mod tests_voyages_v15;
+#[cfg(test)]
+mod tests_voyages_v13;
+#[cfg(test)]
+mod tests_voyages_v8b;
 #[cfg(test)]
 mod tests_voyages_v12;
 #[cfg(test)]

@@ -1149,3 +1149,7 @@ Migrations 732 à 737 et 739 à 742 reprises telles quelles (la 738, inscription
 **Plage 7620 à 7649** réservée à ce paquet (branche `claude/premier-degre-l35`). **7620** `ecole_l35_reglages_livret` (heures limites de l’appel par école, période « BF » du livret ; additive, rejouable).
 ### Socle 42, lot L22 (voyages hors argent, 2026-12-27)
 **7410** `voyages_conservation_purge_auto` (plage 7410-7439 réservée à ce fil) : la trace de purge accepte les catégories `copies_identite` et un auteur absent (passage quotidien = le système) ; additive, rejouable, aucune table nouvelle.
+
+### Socle 42, lot L22 second morceau (2026-12-27)
+**7411** `voyages_premier_degre` (réglage, drapeau cycle 3, suivi de l'IEN et transmission à la DSDEN) ; **7413** `voyages_fijais` (réglage, suivi sans résultat, état civil minimal effaçable, traces d'effacement et dérogations) ; **7415** `voyages_v9_opposition_pieces` (OST/IST à ajout seul, pièces d'identité vues, codes d'exigence) ; **7416** `voyages_v9_prefecture` (lignes et transmission du dossier préfecture, code de rappel) ; **7418** `voyages_conservation_dossier` (catégories de purge) ; **7419** `voyages_bilan_pieces` (pièces du bilan pédagogique) ; **7420** `voyages_prestataire_fournisseur` (lien daté prestataire ↔ fournisseur de la comptabilité). Toutes additives, rejouables, avec RLS ; 7412, 7414, 7417, 7421 inutilisées.
+**7414** `voyages_fijais_reglage_histo` (historique en ajout seul des changements du réglage « contrôle FIJAIS exigé » : qui, quand, avant, après).

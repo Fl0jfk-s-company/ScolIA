@@ -82,16 +82,19 @@ const EXPORTS_ARGENT: Famille = Famille {
            ORDER BY o.cree_le, o.id LIMIT $4",
 };
 
-/// Pièces déposées par les familles et pièces de courrier entrant dont la ligne n'existe plus (purgée à échéance, ou remplacée) mais
+/// Pièces déposées par les familles ou un agent, pièces du bilan pédagogique et pièces de courrier entrant dont la ligne n'existe plus (purgée à échéance, ou remplacée) mais
 /// dont le fichier n'a pas pu être détruit sur le moment.
 const FICHIERS_VOYAGES: Famille = Famille {
     nom: "fichiers_voyages",
     sql: "SELECT o.id, o.cle_objet FROM ent_objet o
            WHERE o.etablissement_id = $1 AND o.supprime_le IS NULL
-             AND (o.cle_objet LIKE $1::text || '/sortie\\_piece\\_famille/%' OR o.cle_objet LIKE $1::text || '/courrier/%')
+             AND (o.cle_objet LIKE $1::text || '/sortie\\_piece\\_famille/%' OR o.cle_objet LIKE $1::text || '/sortie\\_piece\\_agent/%'
+                  OR o.cle_objet LIKE $1::text || '/voyages\\_bilan/%' OR o.cle_objet LIKE $1::text || '/courrier/%')
              AND ent_aujourdhui_etab($1, o.cree_le) + $3::int <= COALESCE($2::date, ent_aujourdhui_etab($1, now()))
              AND NOT EXISTS (SELECT 1 FROM ent_sortie_piece_depot d
                               WHERE d.etablissement_id = $1 AND d.cle_objet = o.cle_objet)
+             AND NOT EXISTS (SELECT 1 FROM ent_sortie_bilan_piece b
+                              WHERE b.etablissement_id = $1 AND b.cle_objet = o.cle_objet AND b.retire_le IS NULL)
              AND NOT EXISTS (SELECT 1 FROM ent_courrier_piece c
                               WHERE c.etablissement_id = $1 AND c.cle_objet = o.cle_objet)
              AND NOT EXISTS (SELECT 1 FROM ent_sortie_document x
@@ -301,6 +304,14 @@ impl PgEnt {
             Err(e) => {
                 b.erreurs += 1;
                 tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : purge de conservation des voyages en échec");
+            }
+        }
+        // Socle 42, V8b : états civils FIJAIS restants effacés (avis reçu, sortie close, année terminée).
+        match self.voyages_fijais_effacer_echus(etab).await {
+            Ok(n) => b.conservation_voyages_purgees += n,
+            Err(e) => {
+                b.erreurs += 1;
+                tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : effacement des états civils FIJAIS en échec");
             }
         }
         // Socle 42 : rappels de l'organisateur et relances J-21, J-10, J-5 (jamais de rattrapage en masse).

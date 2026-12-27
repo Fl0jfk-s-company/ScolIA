@@ -159,6 +159,7 @@ private struct DetailEncadrant: View {
                     NavigationLink("Carte d'assistance") { EcranCarteAssistance(modele: modele, id: id) }
                     if d.peutSuivreSignatures {
                         NavigationLink("Suivi des signatures") { EcranSuiviSignatures(modele: modele, id: id) }
+                        NavigationLink("Participants et pièces d'identité") { EcranParticipantsPieces(modele: modele, id: id) }
                     }
                 } else {
                     Text("Information non disponible.")

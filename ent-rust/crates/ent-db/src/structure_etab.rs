@@ -937,6 +937,7 @@ pub fn registre() -> Vec<DefinitionParam> {
         entier("masques.ecart_vertical", "Masques téléphones : écart entre rangées (mm)", 6, 40, 10, 7),
         entier("masques.bloc_largeur", "Masques téléphones : largeur du bac (mm)", 100, 400, 360, 7),
         entier("masques.bloc_hauteur", "Masques téléphones : hauteur du bac (mm)", 100, 263, 260, 7),
+        booleen("voyages.copie_identite_conservee", "Voyages à l'étranger : autoriser un agent à conserver une copie d'une pièce d'identité (sinon, la pièce est seulement vue et notée) ; la copie est détruite un mois après le retour", false, 42),
     ]
 }
 

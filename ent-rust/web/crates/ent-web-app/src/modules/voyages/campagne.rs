@@ -60,7 +60,7 @@ fn contenu(
         <section aria-labelledby="voy-campagne">
             <h2 id="voy-campagne" class="vs-section-titre">"Campagne d'autorisations"</h2>
             <Cloture id=id ecriture=ecriture/>
-            <Attestation id=id s=s.clone() ecriture=ecriture/>
+            {m.reprise.then(|| view! { <Attestation id=id s=s.clone() ecriture=ecriture/> })}
             <Desaccord id=id s=s ecriture=ecriture/>
         </section>
     }

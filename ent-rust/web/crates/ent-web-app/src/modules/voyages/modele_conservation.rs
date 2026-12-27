@@ -19,6 +19,27 @@ pub fn libelle_categorie(c: &str) -> &'static str {
     }
 }
 
+/// Ce que la purge détruit (et ce qu'elle laisse), pour les catégories dont le contenu mérite d'être dit. Les durées sont
+/// celles de la ligne de la catégorie (raccourcissables) : ce texte ne les répète pas.
+pub fn description_categorie(c: &str) -> Option<&'static str> {
+    match c {
+        "copies_identite" => Some(
+            "Détruit les copies de pièces d'identité conservées par un agent (seulement si l'établissement l'a autorisé) ; la mention « pièce vue » reste.",
+        ),
+        "autorisations_parentales" => Some(
+            "Détruit seulement les scans des coupons signés, après la fin de l'année scolaire de la sortie (sortie close, refusée ou annulée). La décision de chaque famille (qui, quand, empreinte) reste comme preuve.",
+        ),
+        "dossier" => Some(
+            "Détruit, une fois la sortie terminée, les fichiers nominatifs (listes, autorisations d'adulte), les pièces du bilan pédagogique, la nationalité et le titre de séjour du dossier préfecture et les pièces d'identité vues. Les pièces comptables ne sont jamais touchées ; la trace « transmis le » du dossier préfecture reste.",
+        ),
+        "fiches_hors_ligne" => Some(
+            "Rien n'est purgé ici : la fiche d'urgence est générée à la demande et n'est pas stockée. Seule reste la trace d'accès, sans contenu, gardée comme preuve d'accès à des données de santé.",
+        ),
+        "pieces_comptables" => Some("Jamais purgées : obligation légale de conservation."),
+        _ => None,
+    }
+}
+
 pub fn duree(jours: i32) -> String {
     match jours {
         0 => "à la fin du dossier".to_string(),
@@ -95,6 +116,37 @@ mod tests {
     fn regles() {
         assert!(ligne_regle(&regle(true, true)).contains("défaut"));
         assert!(ligne_regle(&regle(false, false)).contains("non modifiable"));
+    }
+
+    #[test]
+    fn descriptions_des_categories_purgees() {
+        // Les trois catégories purgées automatiquement depuis le second morceau L22 sont décrites.
+        for c in ["copies_identite", "autorisations_parentales", "dossier"] {
+            assert!(description_categorie(c).is_some(), "{c}");
+        }
+        assert!(description_categorie("autorisations_parentales")
+            .unwrap()
+            .contains("scans"));
+        assert!(description_categorie("dossier")
+            .unwrap()
+            .contains("pièces comptables"));
+        assert!(description_categorie("fiches_hors_ligne")
+            .unwrap()
+            .contains("Rien n'est purgé"));
+        assert!(description_categorie("inconnue").is_none());
+        // Toute catégorie connue a un libellé propre (aucune « Catégorie inconnue »).
+        for c in [
+            "contacts_chauffeur",
+            "courrier_non_rattache",
+            "copies_identite",
+            "fiches_hors_ligne",
+            "journal_photos",
+            "autorisations_parentales",
+            "dossier",
+            "pieces_comptables",
+        ] {
+            assert_ne!(libelle_categorie(c), "Catégorie inconnue");
+        }
     }
 
     #[test]

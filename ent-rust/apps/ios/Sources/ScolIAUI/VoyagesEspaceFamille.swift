@@ -80,6 +80,7 @@ struct EcranSortieEnFamille: View {
             if let l = p.consignesTransport, !l.isEmpty { Text("Transport : \(l)") }
             if let c = p.prixCentimes { Text("Participation demandée : \(Voyages.euros(c))") }
             if let m = p.paiementModalites, !m.isEmpty { Text("Paiement : \(m)") }
+            if let r = VoyagesGestes.libelleReunion(p.reunion) { Text(r).font(.headline) }
             ForEach(Array(p.etapes.enumerated()), id: \.offset) { _, e in
                 Text("\(VoyagesGestes.dateHeure(e.debut)) \(e.lieu ?? "")")
             }
@@ -102,6 +103,9 @@ struct EcranSortieEnFamille: View {
             if !e.peutRepondre {
                 Text("Les réponses et les documents sont donnés par un responsable légal.")
             } else {
+                FichierAOuvrir(modele: modele, libelle: "Voir l'autorisation de sortie du territoire (PDF)", nom: "Autorisation de sortie du territoire.pdf") {
+                    try await modele.client!.astEnfantSortie(id, participant: e.participantId)
+                }
                 if p.info.demanderPanier {
                     Text(VoyagesGestes.libellePanier(e.panier)).font(Academie.police(.footnote))
                     if p.reponsesOuvertes {
