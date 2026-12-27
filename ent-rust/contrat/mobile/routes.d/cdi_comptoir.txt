@@ -7,3 +7,7 @@ POST /cdi/comptoir/prets-en-cours
 POST /cdi/prets
 POST /cdi/prets/{id}/prolongation
 POST /cdi/retours
+# Inventaire (récolement) au scanner : droit `cdi.exemplaires`. Ouvrir et clore une campagne restent sur le web.
+GET /cdi/recolements
+POST /cdi/recolements/{id}/scans
+GET /cdi/recolements/{id}/bilan
