@@ -54,7 +54,11 @@ fn Proposee(q: PropositionPortfolio, ecriture: Ecriture) -> impl IntoView {
     let repondre = move |accepter: bool| {
         ecriture.lancer(async move {
             session::client().portfolio_repondre(id, accepter).await?;
-            Ok(if accepter { "Ajouté à votre portfolio, visible de vous seul.".to_string() } else { "Proposition déclinée.".to_string() })
+            Ok(if accepter {
+                "Ajouté à votre portfolio, visible de vous seul.".to_string()
+            } else {
+                "Proposition déclinée.".to_string()
+            })
         });
     };
     view! {

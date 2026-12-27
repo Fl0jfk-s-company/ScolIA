@@ -25,12 +25,12 @@ use super::modele::{
 use super::plus_tard::PlusTard;
 use super::traduction::{a_demander, CorpsTraduit};
 use super::{focaliser, focaliser_si_perdu, suivre_le_flux, traiter_echec};
+use crate::modules::documents::{joindre_choisis, ChoisirDocuments};
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
 use crate::noyau::non_lus::use_non_lus;
-use crate::modules::documents::{joindre_choisis, ChoisirDocuments};
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 

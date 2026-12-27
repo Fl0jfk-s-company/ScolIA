@@ -162,7 +162,8 @@ fn Ligne(e: EspaceAdministre, ecriture: Ecriture) -> impl IntoView {
 #[component]
 fn Effacement(a_effacer: Vec<EspaceAdministre>, ecriture: Ecriture) -> impl IntoView {
     if a_effacer.is_empty() {
-        return view! { <p>"Aucun espace archivé n'a dépassé la durée de conservation."</p> }.into_any();
+        return view! { <p>"Aucun espace archivé n'a dépassé la durée de conservation."</p> }
+            .into_any();
     }
     let choix: Vec<(Uuid, String, RwSignal<bool>)> = a_effacer
         .into_iter()

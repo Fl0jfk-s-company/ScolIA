@@ -52,6 +52,10 @@ pub struct Signalement {
     pub detail: Option<String>,
     pub etat: String,
     pub cree_le: DateTime<Utc>,
+    /// Une décision m'est demandée.
+    pub a_traiter: bool,
+    /// Je suis l'auteur du contenu signalé : je ne peux pas classer.
+    pub me_concerne: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -93,9 +97,19 @@ impl ApiClient {
     }
 
     /// Joindre un document à un travail, à sa remise ou à un message (copie figée).
-    pub async fn espaces_joindre(&self, element: Uuid, vers: &str, cible: Uuid) -> Result<(), ApiError> {
+    pub async fn espaces_joindre(
+        &self,
+        element: Uuid,
+        vers: &str,
+        cible: Uuid,
+    ) -> Result<(), ApiError> {
         let chemin = format!("/espaces/elements/{element}/joindre");
-        self.appel(Methode::Post, &chemin, Some(json!({ "vers": vers, "cible_id": cible }))).await
+        self.appel(
+            Methode::Post,
+            &chemin,
+            Some(json!({ "vers": vers, "cible_id": cible })),
+        )
+        .await
     }
 
     pub async fn espaces_commentaire_retirer(&self, id: Uuid) -> Result<(), ApiError> {
@@ -159,7 +173,8 @@ impl ApiClient {
         motif: &str,
         detail: &str,
     ) -> Result<(), ApiError> {
-        let corps = json!({ "cible_type": cible, "cible_id": id, "motif": motif, "detail": detail });
+        let corps =
+            json!({ "cible_type": cible, "cible_id": id, "motif": motif, "detail": detail });
         self.appel(Methode::Post, "/espaces/signalements", Some(corps))
             .await
     }
@@ -176,8 +191,12 @@ impl ApiClient {
         decision: &str,
     ) -> Result<(), ApiError> {
         let chemin = format!("/espaces/signalements/{id}/traiter");
-        self.appel(Methode::Post, &chemin, Some(json!({ "decision": decision })))
-            .await
+        self.appel(
+            Methode::Post,
+            &chemin,
+            Some(json!({ "decision": decision })),
+        )
+        .await
     }
 
     pub async fn espaces_moderation_reglage(&self) -> Result<ReglageModeration, ApiError> {

@@ -187,10 +187,18 @@ struct EcranCasier: View {
         if profil == .famille { qui = try await client.mesEnfants().map { ($0.id, $0.prenom) } }
         var tout: [DossierCasier] = []
         for (enfant, prenom) in qui {
-            let remises = (try? await client.casierRecu(enfant)) ?? []
-            tout.append(DossierCasier(enfant: enfant, prenom: prenom, remises: remises, portfolio: try? await client.portfolio(enfant)))
+            let remises = try await siPermis { try await client.casierRecu(enfant) } ?? []
+            let portfolio = try await siPermis { try await client.portfolio(enfant) }
+            tout.append(DossierCasier(enfant: enfant, prenom: prenom, remises: remises, portfolio: portfolio))
         }
         return tout
+    }
+
+    /// Un refus du serveur se lit comme une rubrique absente ; une panne ou une session perdue reste une erreur.
+    private func siPermis<T>(_ lire: () async throws -> T) async throws -> T? {
+        do { return try await lire() }
+        catch ErreurApi.interdit { return nil }
+        catch ErreurApi.introuvable { return nil }
     }
 
     @ViewBuilder

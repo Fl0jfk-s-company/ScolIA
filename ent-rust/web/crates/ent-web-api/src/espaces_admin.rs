@@ -89,8 +89,12 @@ impl ApiClient {
 
     pub async fn espaces_quota_profil(&self, profil: &str, gio: i64) -> Result<(), ApiError> {
         let corps = json!({ "profil": profil, "gio": gio });
-        self.appel(Methode::Put, "/espaces/administration/quota-profil", Some(corps))
-            .await
+        self.appel(
+            Methode::Put,
+            "/espaces/administration/quota-profil",
+            Some(corps),
+        )
+        .await
     }
 
     pub async fn espaces_quota_ajuster(&self, espace: Uuid, gio: i64) -> Result<(), ApiError> {
@@ -101,8 +105,12 @@ impl ApiClient {
 
     pub async fn espaces_conservation(&self, mois: i32) -> Result<(), ApiError> {
         let corps = json!({ "mois": mois });
-        self.appel(Methode::Put, "/espaces/administration/conservation", Some(corps))
-            .await
+        self.appel(
+            Methode::Put,
+            "/espaces/administration/conservation",
+            Some(corps),
+        )
+        .await
     }
 
     pub async fn espaces_contentieux_poser(
@@ -176,8 +184,12 @@ impl ApiClient {
 
     pub async fn portfolio_repondre(&self, id: Uuid, accepter: bool) -> Result<(), ApiError> {
         let chemin = format!("/portfolio/propositions/{id}");
-        self.appel(Methode::Post, &chemin, Some(json!({ "accepter": accepter })))
-            .await
+        self.appel(
+            Methode::Post,
+            &chemin,
+            Some(json!({ "accepter": accepter })),
+        )
+        .await
     }
 
     pub async fn portfolio_lien(&self, id: Uuid, eleve: Option<Uuid>) -> Result<Lien, ApiError> {

@@ -214,7 +214,9 @@ fn FormulaireDonner(
                         let a_joindre = documents.get_untracked();
                         let mut refus = None;
                         for t in &r.travaux {
-                            if let Err(m) = joindre_choisis(a_joindre.clone(), "travail", t.id).await {
+                            if let Err(m) =
+                                joindre_choisis(a_joindre.clone(), "travail", t.id).await
+                            {
                                 refus.get_or_insert(m);
                             }
                         }

@@ -13,9 +13,9 @@ pub mod modele;
 mod portfolio;
 
 pub use casier::CasierRecu;
-pub use portfolio::PortfolioEleve;
 pub use espace::PageEspace;
 pub use joindre::{joindre_choisis, ChoisirDocuments};
+pub use portfolio::PortfolioEleve;
 
 use ent_web_api::{EspaceResume, PartageRecu};
 use ent_web_ui::{

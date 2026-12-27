@@ -485,21 +485,40 @@ impl PgEnt {
         }
         let mut documents = 0u64;
         if valider {
+            // Entre les deux signatures, un espace a pu être rouvert, gelé, ou la durée allongée : la condition est revérifiée.
+            let mois: Option<i32> =
+                sqlx::query_scalar("SELECT mois_apres_archivage FROM ent_espace_conservation_reglage WHERE etablissement_id = $1")
+                    .bind(etab)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(db)?;
+            let limite = maintenant - Duration::days(i64::from(mois.unwrap_or(CONSERVATION_DEFAUT_MOIS)) * 30);
+            let encore: Vec<Uuid> = sqlx::query(&format!(
+                "{SELECT_ADMINISTRE}{} AND e.id IN (SELECT c.espace_id FROM ent_espace_lot_cible c WHERE c.etablissement_id = $1 AND c.lot_id = $3)
+                 FOR UPDATE OF e",
+                condition_a_effacer()
+            ))
+            .bind(etab)
+            .bind(limite)
+            .bind(lot_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?
+            .iter()
+            .map(|r| r.get(0))
+            .collect();
             documents = sqlx::query(
                 "UPDATE ent_espace_element x
                     SET etat_avant_corbeille = x.etat, etat = 'corbeille', corbeille_le = $3,
                         corbeille_par_personne_id = $4, corbeille_lot_id = $2, modifie_le = $3
-                   FROM ent_espace_lot_cible c
-                   JOIN ent_espace e ON e.etablissement_id = c.etablissement_id AND e.id = c.espace_id AND e.etat = 'archive'
-                  WHERE c.etablissement_id = $1 AND c.lot_id = $2 AND x.etablissement_id = $1 AND x.espace_id = c.espace_id
-                    AND x.etat IN ('analyse', 'disponible', 'quarantaine', 'masque')
-                    AND NOT EXISTS (SELECT 1 FROM ent_espace_contentieux g WHERE g.etablissement_id = $1
-                                       AND g.espace_id = x.espace_id AND g.leve_le IS NULL)",
+                  WHERE x.etablissement_id = $1 AND x.espace_id = ANY($5)
+                    AND x.etat IN ('analyse', 'disponible', 'quarantaine', 'masque')",
             )
             .bind(etab)
             .bind(lot_id)
             .bind(maintenant)
             .bind(moi.personne)
+            .bind(&encore)
             .execute(&mut *tx)
             .await
             .map_err(db)?

@@ -34,6 +34,7 @@ import fr.scolia.mobile.app.ui.MessageErreur
 import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.core.CommentaireEspace
 import fr.scolia.mobile.core.Echanges
+import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.MODULE_CASIER
 import fr.scolia.mobile.core.Profil
@@ -83,6 +84,15 @@ private fun rememberAction(modele: AppModele, apres: () -> Unit): Triple<String?
         }
     }
     return Triple(message, erreur, lancer)
+}
+
+/** Un refus du serveur se lit comme une rubrique absente ; une panne ou une session perdue reste une erreur. */
+private suspend fun <T> siPermis(lire: suspend () -> T): T? = try {
+    lire()
+} catch (_: ErreurApi.Interdit) {
+    null
+} catch (_: ErreurApi.Introuvable) {
+    null
 }
 
 /** Recherche par nom dans ce que je peux ouvrir. */
@@ -205,7 +215,7 @@ fun EcranCasier(modele: AppModele, profil: Profil) {
             val qui: List<Pair<String?, String>> =
                 if (profil == Profil.FAMILLE) client.mesEnfants().map { it.id to it.prenom } else listOf(null to "")
             val tout = qui.map { (id, prenom) ->
-                Triple(id to prenom, runCatching { client.casierRecu(id) }.getOrDefault(emptyList()), runCatching { client.portfolio(id) }.getOrNull())
+                Triple(id to prenom, siPermis { client.casierRecu(id) }.orEmpty(), siPermis { client.portfolio(id) })
             }
             Lecture(tout, false, System.currentTimeMillis())
         }) { tout, _ ->

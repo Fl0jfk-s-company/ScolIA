@@ -1275,7 +1275,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_espace_gel", "espaces", Portee::Etablissement).perso().export(),
     t("ent_espace_journal", "espaces", Portee::Etablissement).perso().export(),
     t("ent_espace_lot", "espaces", Portee::Etablissement).perso().export(),
-    t("ent_espace_lot_cible", "espaces", Portee::Etablissement),
+    t("ent_espace_lot_cible", "espaces", Portee::Etablissement).exc(Exception::SansHorodatage, "espaces visés par un lot, figés avec lui et datés par lui (propose_le, traite_le)"),
     t("ent_espace_masquage", "espaces", Portee::Etablissement).perso().export(),
     t("ent_espace_membre_ajoute", "espaces", Portee::Etablissement).perso().export(),
     t("ent_espace_membre_exclu", "espaces", Portee::Etablissement).perso().export(),

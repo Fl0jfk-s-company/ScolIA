@@ -102,9 +102,10 @@ pub(super) fn Commentaires(
     masque: bool,
     apres: Callback<()>,
 ) -> impl IntoView {
-    let fil = LocalResource::new(move || async move {
-        session::client().espaces_commentaires(element).await
-    });
+    let fil =
+        LocalResource::new(
+            move || async move { session::client().espaces_commentaires(element).await },
+        );
     let ecriture = Ecriture::nouveau(Callback::new(move |_| fil.refetch()));
     let texte = RwSignal::new(String::new());
     let reponse_a = RwSignal::new(None::<(Uuid, String)>);
@@ -174,7 +175,8 @@ pub(super) fn Commentaires(
 
 /// Chaque commentaire suivi de ses réponses.
 fn ordonner(liste: Vec<Commentaire>) -> Vec<Commentaire> {
-    let (racines, reponses): (Vec<_>, Vec<_>) = liste.into_iter().partition(|c| c.parent_id.is_none());
+    let (racines, reponses): (Vec<_>, Vec<_>) =
+        liste.into_iter().partition(|c| c.parent_id.is_none());
     let mut ordre = Vec::new();
     for r in racines {
         let id = r.id;
@@ -215,7 +217,7 @@ fn LigneCommentaire(
                         Ok("Commentaire retiré. Les animateurs de l'espace peuvent encore le lire.".to_string())
                     }))>"Retirer"</Bouton>
                 })}
-                {peut_moderer.then(|| view! {
+                {(peut_moderer && (visible || masque)).then(|| view! {
                     <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| ecriture.lancer(async move {
                         session::client().espaces_commentaire_masquer(id, (!masque).then_some("autre")).await?;
                         Ok(if masque { "Commentaire rétabli.".to_string() } else { "Commentaire masqué.".to_string() })
@@ -262,8 +264,7 @@ fn FormulaireSignalement(
 /// La file de ce que je dois traiter. Rien à montrer : rien ne s'affiche.
 #[component]
 pub(super) fn Signalements() -> impl IntoView {
-    let file =
-        LocalResource::new(|| async { session::client().espaces_signalements().await });
+    let file = LocalResource::new(|| async { session::client().espaces_signalements().await });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| file.refetch()));
     view! {
         {move || file.get().and_then(Result::ok).filter(|l| !l.is_empty()).map(|l| view! {
@@ -279,7 +280,7 @@ pub(super) fn Signalements() -> impl IntoView {
 #[component]
 fn LigneSignalement(s: Signalement, ecriture: Ecriture) -> impl IntoView {
     let id = s.id;
-    let ouvert = s.etat == "ouvert" || s.etat == "transmis";
+    let (ouvert, me_concerne) = (s.a_traiter, s.me_concerne);
     let decider = move |decision: &'static str, annonce: &'static str| {
         ecriture.lancer(async move {
             session::client()
@@ -308,7 +309,9 @@ fn LigneSignalement(s: Signalement, ecriture: Ecriture) -> impl IntoView {
             {ouvert.then(|| view! {
                 <span class="documents__actions">
                     <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=Callback::new(move |_| decider("masquer", "Contenu masqué."))>"Masquer le contenu"</Bouton>
-                    <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| decider("classer", "Signalement classé."))>"Classer"</Bouton>
+                    {(!me_concerne).then(|| view! {
+                        <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| decider("classer", "Signalement classé."))>"Classer"</Bouton>
+                    })}
                     <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| decider("transmettre", "Transmis à la vie scolaire."))>"Transmettre à la vie scolaire"</Bouton>
                 </span>
             })}

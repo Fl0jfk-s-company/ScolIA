@@ -21,6 +21,7 @@ use super::fichiers::lire_fichiers;
 use super::modele::{convertible, libelle_droit, libelle_role, taille_lisible};
 use super::ADRESSE;
 use crate::modules::cahier::fichiers::ouvrir_adresse;
+use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -602,9 +603,11 @@ fn Listing(contenu: Contenu, espace: Uuid, actions: Actions) -> impl IntoView {
 
 #[component]
 fn BoutonsCommuns(cible: Cible, ecrire: bool, membre: bool, actions: Actions) -> impl IntoView {
+    let droits = use_droits();
     let c = StoredValue::new(cible);
     view! {
-        {membre.then(|| view! {
+        // Un partage se fait entre personnels : un élève n'a pas le bouton.
+        {(membre && droits.get_untracked().personnel).then(|| view! {
             <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| actions.partager.run(c.get_value()))>"Partager"</Bouton>
         })}
         {ecrire.then(|| view! {

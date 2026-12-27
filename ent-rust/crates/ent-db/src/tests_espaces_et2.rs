@@ -1100,7 +1100,34 @@ async fn et6_commentaires_moderation_signalement_et_recherche_respectent_les_dro
     let vu = m.ent.espaces_commentaires(etab, h.user_id, hr, element, t).await.unwrap();
     assert!(vu.commentaires.iter().any(|c| c.id == c2 && c.texte.is_none() && c.etat == "masque"));
 
-    // Fermer les commentaires, mettre un élève en lecture seule.
+    // Mis en lecture seule, l'élève lit mais ne commente plus ; la main rendue, il peut de nouveau.
+    let p_h: Uuid = sqlx::query_scalar("SELECT p.id FROM ent_personne p JOIN ent_eleve_compte c ON c.etablissement_id = p.etablissement_id AND c.eleve_id = p.eleve_id
+          WHERE c.etablissement_id = $1 AND c.user_id = $2")
+        .bind(etab).bind(h.user_id).fetch_one(m.ent.pool_verif()).await.unwrap();
+    m.ent.espaces_membre_geler(etab, prof, pr, espace, p_h, true, t).await.unwrap();
+    assert!(!m.ent.espaces_commentaires(etab, h.user_id, hr, element, t).await.unwrap().peut_commenter);
+    assert!(m.ent.espaces_commenter(etab, h.user_id, hr, element, dire("quand même", None), t).await.is_err());
+    m.ent.espaces_membre_geler(etab, prof, pr, espace, p_h, false, t).await.unwrap();
+    assert!(m.ent.espaces_commentaires(etab, h.user_id, hr, element, t).await.unwrap().peut_commenter);
+
+    // Ce qu'un élève a retiré ne revient pas à l'écran par un « rétablir ».
+    m.ent.espaces_commentaire_retirer(etab, h.user_id, hr, c1, t).await.unwrap();
+    assert!(conflit(m.ent.espaces_commentaire_masquer(etab, prof, pr, c1, None, t).await));
+
+    // Un signalement qui vise le professeur : il ne sait pas qui a signalé et ne peut pas le classer lui-même.
+    let vise = crate::NouveauSignalement { cible_type: "element".into(), cible_id: element, motif: "autre".into(), detail: Some("de Harry".into()) };
+    m.ent.espaces_signaler(etab, h.user_id, hr, vise, t).await.unwrap();
+    let s = m.ent.espaces_signalements(etab, prof, pr, t).await.unwrap().into_iter().find(|s| s.cible_type == "element").unwrap();
+    assert!(s.me_concerne && s.a_traiter && s.detail.is_none() && s.signale_par_nom == "un membre de l'espace");
+    assert!(m.ent.espaces_signalement_traiter(etab, prof, pr, s.id, "classer", t).await.is_err());
+    m.ent.espaces_signalement_traiter(etab, prof, pr, s.id, "transmettre", t).await.unwrap();
+    assert!(!m.ent.espaces_signalements(etab, prof, pr, t).await.unwrap().iter().any(|x| x.a_traiter));
+    let (cr, cpe) = (m.cpe.role.as_str(), m.cpe.user_id);
+    let chez_cpe = m.ent.espaces_signalements(etab, cpe, cr, t).await.unwrap();
+    assert!(chez_cpe[0].id == s.id && chez_cpe[0].a_traiter && chez_cpe[0].detail.is_some(), "ce qui est transmis arrive en tête");
+    m.ent.espaces_signalement_traiter(etab, cpe, cr, s.id, "classer", t).await.unwrap();
+
+    // Fermer les commentaires.
     m.ent.espaces_commentaires_regler(etab, prof, pr, espace, false, t).await.unwrap();
     assert!(m.ent.espaces_commenter(etab, h.user_id, hr, element, dire("encore", None), t).await.is_err());
     m.ent.espaces_commenter(etab, prof, pr, element, dire("Commentaires fermés.", None), t).await.unwrap();
@@ -1152,4 +1179,123 @@ async fn et8_joindre_un_document_copie_la_version_et_respecte_les_deux_droits() 
     let a = crate::Acteur { etablissement_id: etab, user_id: h.user_id, role: h.role.as_str() };
     assert!(m.ent.espaces_joindre_a_la_remise(&a, element, Uuid::new_v4(), t).await.is_err());
     assert!(m.ent.espaces_joindre_au_cahier(&a, element, crate::cahier::ParentPiece::Seance(Uuid::new_v4()), t).await.is_err());
+}
+
+/// ET9, ET11 : un effacement se propose et se valide à deux, la condition est revérifiée à la seconde signature, un gel
+/// l'arrête ; après trente jours, les documents masqués et les commentaires partent aussi.
+#[tokio::test]
+async fn et11_effacement_a_deux_signatures_gel_et_fin_des_preuves() {
+    let Some((m, espace, _)) = cours_ouvert_avec_eleves().await else { return };
+    let (etab, t) = (m.etab, m.maintenant);
+    let (pr, prof) = (m.prof.role.as_str(), m.prof.user_id);
+    let (dr, dir) = (m.direction.role.as_str(), m.direction.user_id);
+    let racine = |nom: &str, taille: usize| DemandeDepot { dossier_id: None, nom: nom.into(), taille: taille as i64, mime: None, commentaire: None, si_existe: None };
+    let p = pdf_unique(910);
+    deposer_et_analyser(&m.ent, etab, prof, pr, espace, racine("ancien.pdf", p.len()), &p, t).await;
+    let element: Uuid = sqlx::query_scalar("SELECT id FROM ent_espace_element WHERE espace_id = $1 AND nom = 'ancien.pdf'")
+        .bind(espace).fetch_one(m.ent.pool_verif()).await.unwrap();
+    m.ent.espaces_commenter(etab, prof, pr, element, crate::NouveauCommentaire { texte: "À revoir".into(), parent_id: None }, t).await.unwrap();
+    m.ent.espaces_element_masquer(etab, prof, pr, element, Some("autre".into()), t).await.unwrap();
+    m.ent.espaces_cours_archiver(etab, prof, pr, espace, t).await.unwrap();
+
+    // Trop récent, puis proposable ; le professeur n'a pas accès au tableau.
+    assert!(m.ent.espaces_tableau(etab, prof, pr, t).await.is_err());
+    assert!(invalide(m.ent.espaces_lot_proposer(etab, dir, dr, vec![espace], t).await));
+    let tard = t + Duration::days(400);
+    let lot = m.ent.espaces_lot_proposer(etab, dir, dr, vec![espace], tard).await.unwrap();
+    assert!(m.ent.espaces_lot_traiter(etab, dir, dr, lot, true, tard).await.is_err(), "jamais seul");
+
+    // Une seconde personne de la direction.
+    let second = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_user (id, email, password_hash, display_name, created_at, updated_at) VALUES ($1, $2, 'x', 'Seconde signature', now(), now())")
+        .bind(second).bind(format!("{second}@essai.test")).execute(m.ent.pool_verif()).await.unwrap();
+    sqlx::query("INSERT INTO ent_membership (etablissement_id, user_id, role, created_at) VALUES ($1, $2, 'direction', now())")
+        .bind(etab).bind(second).execute(m.ent.pool_verif()).await.unwrap();
+    collegue(&m.ent, etab, second).await;
+
+    // La durée est allongée entre les deux signatures : rien ne part.
+    m.ent.espaces_conservation_regler(etab, dir, dr, 24, tard).await.unwrap();
+    assert_eq!(m.ent.espaces_lot_traiter(etab, second, dr, lot, true, tard).await.unwrap(), 0);
+    m.ent.espaces_conservation_regler(etab, dir, dr, 12, tard).await.unwrap();
+
+    // Un gel posé après la proposition l'arrête aussi ; levé, un nouveau lot aboutit.
+    let lot = m.ent.espaces_lot_proposer(etab, dir, dr, vec![espace], tard).await.unwrap();
+    m.ent.espaces_contentieux_poser(etab, dir, dr, espace, "Recours", tard).await.unwrap();
+    assert_eq!(m.ent.espaces_lot_traiter(etab, second, dr, lot, true, tard).await.unwrap(), 0);
+    assert!(invalide(m.ent.espaces_lot_proposer(etab, dir, dr, vec![espace], tard).await));
+    let gel = m.ent.espaces_tableau(etab, dir, dr, tard).await.unwrap().gros.into_iter().find(|e| e.id == espace).unwrap().contentieux.unwrap();
+    m.ent.espaces_contentieux_lever(etab, dir, dr, gel, tard).await.unwrap();
+    let lot = m.ent.espaces_lot_proposer(etab, dir, dr, vec![espace], tard).await.unwrap();
+    assert_eq!(m.ent.espaces_lot_traiter(etab, second, dr, lot, true, tard).await.unwrap(), 1);
+    assert!(conflit(m.ent.espaces_lot_traiter(etab, second, dr, lot, true, tard).await));
+
+    // Trente jours plus tard, plus rien : ni le document masqué, ni ses commentaires.
+    m.ent.espaces_purger_corbeille(etab, 100, tard + Duration::days(31)).await.unwrap();
+    let (etat, commentaires): (String, i64) = sqlx::query_as(
+        "SELECT e.etat, (SELECT count(*) FROM ent_espace_commentaire c WHERE c.element_id = e.id) FROM ent_espace_element e WHERE e.id = $1",
+    )
+    .bind(element).fetch_one(m.ent.pool_verif()).await.unwrap();
+    assert_eq!((etat.as_str(), commentaires), ("efface", 0));
+}
+
+/// ET10 : l'élève verse ses travaux, choisit qui les voit ; professeur et famille ne voient que ce qui leur est ouvert.
+#[tokio::test]
+async fn et10_portfolio_visibilite_propositions_et_version_figee() {
+    let Some((m, espace, comptes)) = cours_ouvert_avec_eleves().await else { return };
+    let (etab, t) = (m.etab, m.maintenant);
+    let (pr, prof) = (m.prof.role.as_str(), m.prof.user_id);
+    fiches_eleves(&m).await;
+    let (h, g) = (&comptes[0], &comptes[1]);
+    let (hr, gr) = (h.role.as_str(), g.role.as_str());
+    let h_eleve: Uuid = sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2")
+        .bind(etab).bind(h.user_id).fetch_one(m.ent.pool_verif()).await.unwrap();
+    let racine = |nom: &str, taille: usize| DemandeDepot { dossier_id: None, nom: nom.into(), taille: taille as i64, mime: None, commentaire: None, si_existe: None };
+    let (p, q) = (pdf_unique(911), pdf_unique(912));
+    deposer_et_analyser(&m.ent, etab, h.user_id, hr, espace, racine("mon-expose.pdf", p.len()), &p, t).await;
+    deposer_et_analyser(&m.ent, etab, prof, pr, espace, racine("corrige.pdf", q.len()), &q, t).await;
+    let id_de = |nom: &'static str| {
+        let ent = &m.ent;
+        async move {
+            sqlx::query_scalar::<_, Uuid>("SELECT id FROM ent_espace_element WHERE espace_id = $1 AND nom = $2")
+                .bind(espace).bind(nom).fetch_one(ent.pool_verif()).await.unwrap()
+        }
+    };
+    let (mien, du_prof) = (id_de("mon-expose.pdf").await, id_de("corrige.pdf").await);
+    let fiche = |v: &str| crate::FichePortfolio { titre: "Mon exposé".into(), matiere: None, reflexion: None, visibilite: v.into() };
+
+    // On ne verse que ses propres travaux, une seule fois.
+    assert!(m.ent.portfolio_verser(etab, h.user_id, hr, du_prof, fiche("moi"), t).await.is_err());
+    assert!(m.ent.portfolio_verser(etab, g.user_id, gr, mien, fiche("moi"), t).await.is_err());
+    let id = m.ent.portfolio_verser(etab, h.user_id, hr, mien, fiche("moi"), t).await.unwrap();
+    assert!(conflit(m.ent.portfolio_verser(etab, h.user_id, hr, mien, fiche("moi"), t).await));
+
+    // « Moi seulement » : le professeur ne voit rien et n'a pas de lien ; un collègue et un autre élève sont « introuvables ».
+    assert!(m.ent.portfolio_voir(etab, prof, pr, Some(h_eleve), t).await.unwrap().elements.is_empty());
+    assert!(introuvable(m.ent.portfolio_lien(etab, prof, pr, id, Some(h_eleve), t).await));
+    assert!(introuvable(m.ent.portfolio_voir(etab, m.autre.user_id, m.autre.role.as_str(), Some(h_eleve), t).await));
+    assert!(m.ent.portfolio_voir(etab, g.user_id, gr, Some(h_eleve), t).await.is_err());
+    m.ent.portfolio_modifier(etab, h.user_id, hr, id, fiche("mes_professeurs")).await.unwrap();
+    assert!(introuvable(m.ent.portfolio_modifier(etab, g.user_id, gr, id, fiche("famille")).await));
+    assert_eq!(m.ent.portfolio_voir(etab, prof, pr, Some(h_eleve), t).await.unwrap().elements.len(), 1);
+    m.ent.portfolio_lien(etab, prof, pr, id, Some(h_eleve), t).await.unwrap();
+
+    // Une proposition du professeur : l'élève décide, une fois.
+    m.ent.portfolio_proposer(etab, prof, pr, du_prof, h_eleve, Some("À garder".into()), t).await.unwrap();
+    let vues = m.ent.portfolio_voir(etab, h.user_id, hr, None, t).await.unwrap().propositions;
+    assert_eq!(vues.len(), 1);
+    assert!(introuvable(m.ent.portfolio_repondre(etab, g.user_id, gr, vues[0].id, true, t).await));
+    m.ent.portfolio_repondre(etab, h.user_id, hr, vues[0].id, true, t).await.unwrap();
+    assert!(introuvable(m.ent.portfolio_repondre(etab, h.user_id, hr, vues[0].id, false, t).await));
+    let apres = m.ent.portfolio_voir(etab, h.user_id, hr, None, t).await.unwrap();
+    assert_eq!((apres.elements.len(), apres.propositions.len()), (2, 0));
+
+    // Le document mis à la corbeille reste au portfolio tant que l'élève l'y garde ; retiré, il s'efface.
+    m.ent.espaces_element_corbeille(etab, h.user_id, hr, mien, t).await.unwrap();
+    let plus_tard = t + Duration::days(31);
+    m.ent.espaces_purger_corbeille(etab, 100, plus_tard).await.unwrap();
+    m.ent.portfolio_lien(etab, h.user_id, hr, id, None, plus_tard).await.unwrap();
+    m.ent.portfolio_retirer(etab, h.user_id, hr, id, plus_tard).await.unwrap();
+    m.ent.espaces_purger_corbeille(etab, 100, plus_tard).await.unwrap();
+    let etat: String = sqlx::query_scalar("SELECT etat FROM ent_espace_element WHERE id = $1").bind(mien).fetch_one(m.ent.pool_verif()).await.unwrap();
+    assert_eq!(etat, "efface");
 }

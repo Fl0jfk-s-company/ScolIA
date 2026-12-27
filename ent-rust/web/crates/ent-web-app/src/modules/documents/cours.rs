@@ -33,7 +33,10 @@ pub(super) fn CoursPanneau(detail: EspaceDetail, apres: Callback<()>) -> impl In
     // Élèves en lecture seule ; la liste n'est demandée que par un animateur.
     let geles = LocalResource::new(move || async move {
         if animateur {
-            session::client().espaces_geles(id).await.unwrap_or_default()
+            session::client()
+                .espaces_geles(id)
+                .await
+                .unwrap_or_default()
         } else {
             Vec::new()
         }

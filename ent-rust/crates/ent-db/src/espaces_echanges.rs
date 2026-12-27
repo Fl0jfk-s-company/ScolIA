@@ -82,6 +82,10 @@ pub struct Signalement {
     pub detail: Option<String>,
     pub etat: String,
     pub cree_le: DateTime<Utc>,
+    /// Vrai si une décision m'est encore demandée.
+    pub a_traiter: bool,
+    /// Je suis l'auteur du contenu signalé : je ne peux pas classer, et le nom de qui a signalé m'est caché.
+    pub me_concerne: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -134,9 +138,23 @@ fn exiger_motif(motif: &str) -> Result<(), EntDbError> {
     }
 }
 
-/// La vie scolaire traite les signalements de tous les espaces où il y a des élèves, sans en être membre.
+/// La vie scolaire et la direction traitent les signalements de tous les espaces où il y a des élèves, et ceux qu'on leur
+/// transmet, sans être membres de l'espace.
 fn est_vie_scolaire(role: &str) -> bool {
-    Role::parse(role) == Some(Role::Cpe)
+    matches!(Role::parse(role), Some(Role::Cpe | Role::Direction))
+}
+
+/// Un élève mis en lecture seule ne commente pas non plus.
+async fn est_gele(conn: &mut PgConnection, etab: Uuid, espace: Uuid, personne: Uuid) -> Result<bool, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_espace_gel WHERE etablissement_id = $1 AND espace_id = $2 AND personne_id = $3)",
+    )
+    .bind(etab)
+    .bind(espace)
+    .bind(personne)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)
 }
 
 async fn mots_alerte(conn: &mut PgConnection, etab: Uuid) -> Result<Option<String>, EntDbError> {
@@ -166,23 +184,44 @@ fn peut_commenter(acces: Acces, esp: &EspaceLigne, ouverts: bool, etat_element: 
 }
 
 /// Les animateurs d'un espace à la date (identifiants de personne).
-async fn animateurs(conn: &mut PgConnection, etab: Uuid, espace: Uuid, jour: NaiveDate) -> Result<Vec<Uuid>, EntDbError> {
+async fn animateurs(conn: &mut PgConnection, etab: Uuid, espace: &EspaceLigne, jour: NaiveDate) -> Result<Vec<Uuid>, EntDbError> {
+    if espace.type_espace == "personnel" {
+        return sqlx::query_scalar(
+            "SELECT personne_id FROM ent_espace_ancrage
+              WHERE etablissement_id = $1 AND espace_id = $2 AND type = 'personne' AND personne_id IS NOT NULL",
+        )
+        .bind(etab)
+        .bind(espace.id)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db);
+    }
     sqlx::query_scalar("SELECT DISTINCT personne_id FROM ent_espace_membres_a($1, $2, $3) WHERE role = 'animateur'")
         .bind(etab)
-        .bind(espace)
+        .bind(espace.id)
         .bind(jour)
         .fetch_all(&mut *conn)
         .await
         .map_err(db)
 }
 
+/// Les CPE ; sans CPE (premier degré, petit établissement), la direction.
 async fn personnes_vie_scolaire(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+    let cpe = personnes_du_role(conn, etab, "cpe").await?;
+    if cpe.is_empty() {
+        return personnes_du_role(conn, etab, "direction").await;
+    }
+    Ok(cpe)
+}
+
+async fn personnes_du_role(conn: &mut PgConnection, etab: Uuid, role: &str) -> Result<Vec<Uuid>, EntDbError> {
     sqlx::query_scalar(
         "SELECT DISTINCT p.id FROM ent_membership m
            JOIN ent_personne p ON p.etablissement_id = m.etablissement_id AND p.user_id = m.user_id
-          WHERE m.etablissement_id = $1 AND m.role = 'cpe' AND p.fusionnee_dans IS NULL",
+          WHERE m.etablissement_id = $1 AND m.role = $2 AND p.fusionnee_dans IS NULL",
     )
     .bind(etab)
+    .bind(role)
     .fetch_all(&mut *conn)
     .await
     .map_err(db)
@@ -274,6 +313,7 @@ impl PgEnt {
         let (el, esp, acces) = acces_element(&mut tx, etab, element_id, moi, jour, false, false).await?;
         let ouverts = commentaires_ouverts(&mut tx, etab, esp.id).await?;
         let anime = acces.anime();
+        let peut = peut_commenter(acces, &esp, ouverts, &el.etat) && !est_gele(&mut tx, etab, esp.id, moi.personne).await?;
         let lignes = sqlx::query(
             "SELECT c.id, c.parent_id, btrim(COALESCE(p.prenom || ' ', '') || p.nom), c.texte, c.etat, c.cree_le,
                     c.auteur_personne_id, c.alerte
@@ -305,7 +345,7 @@ impl PgEnt {
                 }
             })
             .collect();
-        Ok(FilCommentaires { ouverts, peut_commenter: peut_commenter(acces, &esp, ouverts, &el.etat), peut_moderer: anime, commentaires })
+        Ok(FilCommentaires { ouverts, peut_commenter: peut, peut_moderer: anime, commentaires })
     }
 
     /// ETR-165, ETR-166 : commenter un document, ou répondre à un commentaire (un seul niveau).
@@ -326,7 +366,7 @@ impl PgEnt {
         let jour = jour_a(&mut tx, etab, maintenant).await?;
         let (el, esp, acces) = acces_element(&mut tx, etab, element_id, moi, jour, true, false).await?;
         let ouverts = commentaires_ouverts(&mut tx, etab, esp.id).await?;
-        if !peut_commenter(acces, &esp, ouverts, &el.etat) {
+        if !peut_commenter(acces, &esp, ouverts, &el.etat) || est_gele(&mut tx, etab, esp.id, moi.personne).await? {
             return Err(interdit("Les commentaires ne vous sont pas ouverts sur ce document."));
         }
         let deja: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_espace_commentaire WHERE etablissement_id = $1 AND element_id = $2")
@@ -384,7 +424,7 @@ impl PgEnt {
             avertir_sur(&mut tx, etab, p, "espaces.commentaire", "Nouveau commentaire sur un document", "Ouvrez vos espaces dans ENT.", id, ev, maintenant, &[]).await?;
         }
         if alerte {
-            for p in animateurs(&mut tx, etab, esp.id, jour).await?.into_iter().filter(|p| *p != moi.personne) {
+            for p in animateurs(&mut tx, etab, &esp, jour).await?.into_iter().filter(|p| *p != moi.personne) {
                 avertir_sur(&mut tx, etab, p, "espaces.alerte_mots", "Un commentaire mérite votre attention", "Ouvrez vos espaces dans ENT.", id, ev, maintenant, &["push"]).await?;
             }
         }
@@ -441,6 +481,10 @@ impl PgEnt {
         if !acces.anime() {
             return Err(interdit("Seul un animateur de l'espace masque un commentaire."));
         }
+        // Ce que son auteur a retiré ne revient pas à l'écran, même par un masquage suivi d'un rétablissement.
+        if c.etat == "retire_auteur" {
+            return Err(conflit("Ce commentaire a déjà été retiré par son auteur."));
+        }
         let etat = if motif.is_some() { "masque" } else { "visible" };
         sqlx::query(
             "UPDATE ent_espace_commentaire SET etat = $3, masque_motif_code = $4, masque_par = $5
@@ -491,7 +535,11 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
                 if let Some(avant) = avant {
-                    sqlx::query("UPDATE ent_espace_element SET etat = $3, modifie_le = $4 WHERE etablissement_id = $1 AND id = $2 AND etat = 'masque'")
+                    sqlx::query(
+                        // L'analyse a pu aboutir pendant le masquage : une version saine existe, le document est disponible.
+                        "UPDATE ent_espace_element SET etat = CASE WHEN version_courante_id IS NULL THEN $3 ELSE 'disponible' END, modifie_le = $4
+                          WHERE etablissement_id = $1 AND id = $2 AND etat = 'masque'",
+                    )
                         .bind(etab)
                         .bind(el.id)
                         .bind(if avant == "masque" { "disponible" } else { avant.as_str() })
@@ -622,6 +670,7 @@ impl PgEnt {
         }
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
+        let mut auteur_contenu = None;
         let element_id = match n.cible_type.as_str() {
             "element" => n.cible_id,
             "commentaire" => {
@@ -630,16 +679,36 @@ impl PgEnt {
                 if c.etat != "visible" {
                     return Err(introuvable());
                 }
+                auteur_contenu = Some(c.auteur);
                 c.element
             }
             _ => return Err(invalide("Contenu à signaler inconnu.")),
         };
         let (el, esp, _) = acces_element(&mut tx, etab, element_id, moi, jour, false, false).await?;
+        let animateurs = animateurs(&mut tx, etab, &esp, jour).await?;
+        // Hors des espaces avec élèves, la vie scolaire ne voit que ce qu'on lui transmet : si le contenu vient d'un
+        // animateur, il ne peut pas être le seul prévenu de son propre signalement.
+        let transmis = !espace_avec_eleves(&esp.type_espace) && animateurs.contains(&auteur_contenu.unwrap_or(el.auteur));
+        if transmis {
+            let deja: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM ent_espace_signalement WHERE etablissement_id = $1 AND cible_id = $2
+                                   AND auteur_personne_id = $3 AND etat = 'transmis')",
+            )
+            .bind(etab)
+            .bind(n.cible_id)
+            .bind(moi.personne)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if deja {
+                return Ok(());
+            }
+        }
         let id = Uuid::new_v4();
         let cree = sqlx::query(
             "INSERT INTO ent_espace_signalement
-                (id, etablissement_id, espace_id, element_id, cible_type, cible_id, auteur_personne_id, motif_code, detail, cree_le)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                (id, etablissement_id, espace_id, element_id, cible_type, cible_id, auteur_personne_id, motif_code, detail, cree_le, etat)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
              ON CONFLICT (etablissement_id, cible_id, auteur_personne_id) WHERE etat = 'ouvert' DO NOTHING",
         )
         .bind(id)
@@ -652,6 +721,7 @@ impl PgEnt {
         .bind(&n.motif)
         .bind(detail)
         .bind(maintenant)
+        .bind(if transmis { "transmis" } else { "ouvert" })
         .execute(&mut *tx)
         .await
         .map_err(db)?
@@ -660,8 +730,8 @@ impl PgEnt {
             return Ok(());
         }
         let ev = publier_evenement(&mut tx, etab, "espaces.signalement", id, Some(user), json!({ "espace_id": esp.id, "signalement_id": id })).await?;
-        let mut file = animateurs(&mut tx, etab, esp.id, jour).await?;
-        if espace_avec_eleves(&esp.type_espace) {
+        let mut file = animateurs;
+        if transmis || espace_avec_eleves(&esp.type_espace) {
             file.extend(personnes_vie_scolaire(&mut tx, etab).await?);
         }
         file.sort_unstable();
@@ -684,10 +754,24 @@ impl PgEnt {
         exiger_personnel(role)?;
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
+        let vie_scolaire = est_vie_scolaire(role);
+        // Les espaces d'abord : le plafond de la liste ne doit pas faire disparaître mes signalements derrière ceux des autres.
+        let espaces: Vec<Uuid> = sqlx::query_scalar("SELECT DISTINCT espace_id FROM ent_espace_signalement WHERE etablissement_id = $1")
+            .bind(etab)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+        let mut miens = Vec::new();
+        for espace in espaces {
+            if self.signalements_de_l_espace(&mut tx, etab, espace, moi, jour, vie_scolaire).await? {
+                miens.push(espace);
+            }
+        }
         let lignes = sqlx::query(
             "SELECT s.id, e.libelle, s.element_id, x.nom, s.cible_type, c.texte,
                     btrim(COALESCE(ac.prenom || ' ', '') || ac.nom), btrim(COALESCE(ps.prenom || ' ', '') || ps.nom),
-                    s.motif_code, s.detail, s.etat, s.cree_le, s.espace_id
+                    s.motif_code, s.detail, s.etat, s.cree_le, ac.id = $3,
+                    s.etat = 'ouvert' OR ($4 AND s.etat = 'transmis')
                FROM ent_espace_signalement s
                JOIN ent_espace e ON e.etablissement_id = s.etablissement_id AND e.id = s.espace_id
                JOIN ent_espace_element x ON x.etablissement_id = s.etablissement_id AND x.id = s.element_id
@@ -696,48 +780,42 @@ impl PgEnt {
                JOIN ent_personne ac ON ac.etablissement_id = s.etablissement_id
                  AND ac.id = COALESCE(c.auteur_personne_id, x.auteur_personne_id)
                JOIN ent_personne ps ON ps.etablissement_id = s.etablissement_id AND ps.id = s.auteur_personne_id
-              WHERE s.etablissement_id = $1
-              ORDER BY (s.etat <> 'ouvert'), s.cree_le DESC
+              WHERE s.etablissement_id = $1 AND (s.espace_id = ANY($2) OR ($4 AND s.etat = 'transmis'))
+              ORDER BY (s.etat = 'ouvert' OR ($4 AND s.etat = 'transmis')) DESC, s.cree_le DESC, s.id
               LIMIT 300",
         )
         .bind(etab)
+        .bind(&miens)
+        .bind(moi.personne)
+        .bind(vie_scolaire)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let vie_scolaire = est_vie_scolaire(role);
-        let mut espaces: std::collections::HashMap<Uuid, bool> = std::collections::HashMap::new();
-        let mut file = Vec::new();
-        for r in &lignes {
-            let espace: Uuid = r.get(12);
-            let mienne = match espaces.get(&espace) {
-                Some(v) => *v,
-                None => {
-                    let v = self.signalements_de_l_espace(&mut tx, etab, espace, moi, jour, vie_scolaire).await?;
-                    espaces.insert(espace, v);
-                    v
+        Ok(lignes
+            .iter()
+            .map(|r| {
+                let me_concerne: bool = r.get(12);
+                Signalement {
+                    id: r.get(0),
+                    espace_libelle: r.get(1),
+                    element_id: r.get(2),
+                    element_nom: r.get(3),
+                    cible_type: r.get(4),
+                    extrait: r.get(5),
+                    contenu_auteur_nom: r.get(6),
+                    signale_par_nom: if me_concerne { "un membre de l'espace".to_string() } else { r.get(7) },
+                    motif: r.get(8),
+                    detail: if me_concerne { None } else { r.get(9) },
+                    etat: r.get(10),
+                    cree_le: r.get(11),
+                    a_traiter: r.get(13),
+                    me_concerne,
                 }
-            };
-            if !mienne {
-                continue;
-            }
-            file.push(Signalement {
-                id: r.get(0),
-                espace_libelle: r.get(1),
-                element_id: r.get(2),
-                element_nom: r.get(3),
-                cible_type: r.get(4),
-                extrait: r.get(5),
-                contenu_auteur_nom: r.get(6),
-                signale_par_nom: r.get(7),
-                motif: r.get(8),
-                detail: r.get(9),
-                etat: r.get(10),
-                cree_le: r.get(11),
-            });
-        }
-        Ok(file)
+            })
+            .collect())
     }
 
+    /// Mes espaces animés ; ceux où il y a des élèves pour la vie scolaire. Un espace disparu n'est à personne.
     async fn signalements_de_l_espace(
         &self,
         conn: &mut PgConnection,
@@ -747,7 +825,7 @@ impl PgEnt {
         jour: NaiveDate,
         vie_scolaire: bool,
     ) -> Result<bool, EntDbError> {
-        let esp = ligne_espace(conn, etab, espace, false).await?.ok_or_else(introuvable)?;
+        let Some(esp) = ligne_espace(conn, etab, espace, false).await? else { return Ok(false) };
         if vie_scolaire && espace_avec_eleves(&esp.type_espace) {
             return Ok(true);
         }
@@ -774,21 +852,34 @@ impl PgEnt {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
         let r = sqlx::query(
-            "SELECT espace_id, element_id, cible_type, cible_id, motif_code, etat FROM ent_espace_signalement
-              WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+            "SELECT s.espace_id, s.element_id, s.cible_type, s.cible_id, s.motif_code, s.etat,
+                    COALESCE(c.auteur_personne_id, x.auteur_personne_id) = $3
+               FROM ent_espace_signalement s
+               JOIN ent_espace_element x ON x.etablissement_id = s.etablissement_id AND x.id = s.element_id
+               LEFT JOIN ent_espace_commentaire c
+                 ON c.etablissement_id = s.etablissement_id AND s.cible_type = 'commentaire' AND c.id = s.cible_id
+              WHERE s.etablissement_id = $1 AND s.id = $2 FOR UPDATE OF s",
         )
         .bind(etab)
         .bind(signalement_id)
+        .bind(moi.personne)
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
         let (espace, element): (Uuid, Uuid) = (r.get(0), r.get(1));
         let (cible_type, cible, motif, avant): (String, Uuid, String, String) = (r.get(2), r.get(3), r.get(4), r.get(5));
-        if !self.signalements_de_l_espace(&mut tx, etab, espace, moi, jour, est_vie_scolaire(role)).await? {
+        let vie_scolaire = est_vie_scolaire(role);
+        if !(vie_scolaire && avant == "transmis")
+            && !self.signalements_de_l_espace(&mut tx, etab, espace, moi, jour, vie_scolaire).await?
+        {
             return Err(introuvable());
         }
-        if avant != "ouvert" && !(avant == "transmis" && est_vie_scolaire(role)) {
+        // Personne ne classe un signalement qui vise son propre contenu.
+        if etat == "classe" && r.get::<bool, _>(6) {
+            return Err(interdit("Ce signalement vise un de vos contenus : masquez-le ou transmettez-le à la vie scolaire."));
+        }
+        if avant != "ouvert" && !(avant == "transmis" && vie_scolaire) {
             return Err(conflit("Ce signalement est déjà traité."));
         }
         if etat == "masque" {
@@ -797,7 +888,7 @@ impl PgEnt {
             } else {
                 sqlx::query(
                     "UPDATE ent_espace_commentaire SET etat = 'masque', masque_motif_code = $3, masque_par = $4
-                      WHERE etablissement_id = $1 AND id = $2",
+                      WHERE etablissement_id = $1 AND id = $2 AND etat = 'visible'",
                 )
                 .bind(etab)
                 .bind(cible)
