@@ -36,8 +36,8 @@ pub mod modele_dossier;
 mod organisme;
 mod periodes;
 mod pilotage;
-mod reglementaire;
 mod reglages;
+mod reglementaire;
 mod signature_lien;
 mod suivi;
 mod visites;
@@ -133,6 +133,7 @@ pub fn PageStages() -> impl IntoView {
                     })}
                     <p><a href="/web/stages/college">"Collège, seconde et immersion : qui a trouvé, conventions importées"</a></p>
                     {move || moteur.get().a_etablissement("stages.preparer").then(|| view! { <reglementaire::SectionParapheur/> })}
+                    {move || moteur.get().a_etablissement("sante.saisir").then(|| view! { <reglementaire::SectionAptitudes/> })}
                     <Segmente nom="stg-section" legende="Section" options=opts valeur=section/>
                     {move || {
                         let choisie = section.get();

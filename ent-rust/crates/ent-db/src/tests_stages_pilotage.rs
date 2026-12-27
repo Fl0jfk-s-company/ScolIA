@@ -66,6 +66,16 @@ async fn st11_tableau_export_et_role_refuse() {
     assert_eq!(t.lignes.iter().map(|l| l.signes).sum::<u32>(), 0);
     assert!(t.sans_stage.is_empty());
 
+    // Convention signée ailleurs puis importée : le stage est signé sans ligne `ent_stage_convention`.
+    sqlx::query("UPDATE ent_stage SET etat = 'signe' WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(s.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let t = ent.pilotage_stages_for_actor(&adm, &filtre).await.unwrap();
+    assert_eq!(t.lignes.iter().map(|l| l.signes).sum::<u32>(), 1);
+
     // Un nom d'organisme qui commence par « = » ne devient pas une formule.
     sqlx::query(
         "UPDATE ent_entreprise SET raison_sociale = '=1+1' WHERE etablissement_id = $1 AND id = $2",

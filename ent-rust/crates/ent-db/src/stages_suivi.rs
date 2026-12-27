@@ -1328,29 +1328,39 @@ impl PgEnt {
             if borne.as_ref().is_some_and(|b| !b.contains(&etab)) {
                 continue;
             }
-            let mut tx = tenant(self.pool(), etab).await?;
-            let jour = jour_etab(&mut tx, etab).await?;
-            for sql in [
-                "UPDATE ent_stage SET etat = 'en_cours', version = version + 1
-                  WHERE etablissement_id = $1 AND etat = 'signe' AND du <= $2 AND au >= $2",
-                "UPDATE ent_stage SET etat = 'termine', version = version + 1
-                  WHERE etablissement_id = $1 AND etat IN ('signe', 'en_cours') AND au < $2",
-                "UPDATE ent_stage s SET etat = 'evalue', version = s.version + 1
-                  WHERE s.etablissement_id = $1 AND s.etat = 'termine' AND s.au < $2
-                    AND EXISTS (SELECT 1 FROM ent_stage_evaluation v
-                                 WHERE v.etablissement_id = s.etablissement_id AND v.stage_id = s.id
-                                   AND v.etat = 'validee')",
-            ] {
-                total += sqlx::query(sql)
-                    .bind(etab)
-                    .bind(jour)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(ecriture)?
-                    .rows_affected();
+            // Un établissement en échec n'arrête pas les autres : il sera repris au passage suivant.
+            match self.avancer_etats_stages_etab(etab).await {
+                Ok(n) => total += n,
+                Err(e) => tracing::warn!(%etab, "avancement des stages : {e}"),
             }
-            fin(tx).await?;
         }
+        Ok(total)
+    }
+
+    async fn avancer_etats_stages_etab(&self, etab: Uuid) -> R<u64> {
+        let mut total = 0;
+        let mut tx = tenant(self.pool(), etab).await?;
+        let jour = jour_etab(&mut tx, etab).await?;
+        for sql in [
+            "UPDATE ent_stage SET etat = 'en_cours', version = version + 1
+              WHERE etablissement_id = $1 AND etat = 'signe' AND du <= $2 AND au >= $2",
+            "UPDATE ent_stage SET etat = 'termine', version = version + 1
+              WHERE etablissement_id = $1 AND etat IN ('signe', 'en_cours') AND au < $2",
+            "UPDATE ent_stage s SET etat = 'evalue', version = s.version + 1
+              WHERE s.etablissement_id = $1 AND s.etat = 'termine' AND s.au < $2
+                AND EXISTS (SELECT 1 FROM ent_stage_evaluation v
+                             WHERE v.etablissement_id = s.etablissement_id AND v.stage_id = s.id
+                               AND v.etat = 'validee')",
+        ] {
+            total += sqlx::query(sql)
+                .bind(etab)
+                .bind(jour)
+                .execute(&mut *tx)
+                .await
+                .map_err(ecriture)?
+                .rows_affected();
+        }
+        fin(tx).await?;
         Ok(total)
     }
 }

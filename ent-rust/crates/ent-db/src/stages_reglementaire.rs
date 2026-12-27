@@ -484,7 +484,15 @@ impl PgEnt {
         if !etat::modifiable(&courant) {
             return Err(refus_stage(StageErreur::StageNonModifiable));
         }
-        if b.derogation_organisme_le.is_some_and(|d| d > chrono::Utc::now().date_naive() + chrono::Duration::days(1)) {
+        let (eleve,): (Uuid,) = sqlx::query_as("SELECT eleve_id FROM ent_stage WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(ecriture)?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
+        let jour = jour_etab(&mut tx, etab).await?;
+        if b.derogation_organisme_le.is_some_and(|d| d > jour) {
             return Err(invalide("la date de dérogation de l'organisme ne peut pas être dans le futur"));
         }
         sqlx::query(
@@ -540,6 +548,7 @@ impl PgEnt {
         .await
         .map_err(ecriture)?
         .ok_or_else(introuvable)?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
         if !travaux || courant == etat::ANNULE {
             return Err(conflit("ce stage ne prévoit pas de travaux réglementés"));
         }

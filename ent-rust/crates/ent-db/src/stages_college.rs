@@ -185,7 +185,8 @@ async fn eleves_de_la_periode(
 ) -> R<Vec<ElevePeriode>> {
     let l: Vec<(Uuid, String, String, Option<String>)> = sqlx::query_as(
         "SELECT e.id, e.nom, e.prenom, e.classe FROM ent_eleve e
-          WHERE e.etablissement_id = $1 AND e.fusionne_dans IS NULL AND EXISTS (
+          WHERE e.etablissement_id = $1 AND e.fusionne_dans IS NULL
+            AND (e.date_sortie IS NULL OR e.date_sortie > $3) AND EXISTS (
                 SELECT 1 FROM ent_stage_periode_public x
                  WHERE x.etablissement_id = $1 AND x.periode_id = $2 AND (
                        x.eleve_id = e.id
@@ -582,7 +583,7 @@ impl PgEnt {
             .await
             .map_err(ecriture)?;
         let relances: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
-            "SELECT eleve_id, max(cree_le)::date FROM ent_stage_relance
+            "SELECT eleve_id, (max(cree_le) AT TIME ZONE 'Europe/Paris')::date FROM ent_stage_relance
               WHERE etablissement_id = $1 AND periode_id = $2 GROUP BY eleve_id",
         )
         .bind(etab)

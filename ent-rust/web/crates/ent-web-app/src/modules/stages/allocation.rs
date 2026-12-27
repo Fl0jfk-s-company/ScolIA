@@ -124,7 +124,13 @@ pub fn PageAllocation() -> impl IntoView {
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     let donnees = LocalResource::new(move || {
         let _ = version.get();
-        let choisie = annee.get().trim().parse::<i32>().ok();
+        // Une année en cours de frappe (« 20 ») ne part pas au serveur.
+        let choisie = annee
+            .get()
+            .trim()
+            .parse::<i32>()
+            .ok()
+            .filter(|a| (2000..=2100).contains(a));
         async move {
             let t = session::client().allocation_tableau(choisie).await?;
             // Les décisions de l'année précédente servent aux rattrapages.

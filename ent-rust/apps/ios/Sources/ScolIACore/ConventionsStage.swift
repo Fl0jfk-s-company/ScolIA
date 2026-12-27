@@ -166,6 +166,12 @@ public enum ConventionsStage {
 
     public static let urgence = "En cas de danger immédiat, appelez le 17 ou le 112."
 
+    /// La phrase du serveur, ou les numéros de base si elle manque ou est vide.
+    public static func urgence(_ c: MaConvention) -> String {
+        guard let m = c.messageUrgence, !m.isEmpty else { return urgence }
+        return m
+    }
+
     public static func messageParti(_ type: String) -> String {
         type == "protege"
             ? "Votre message est parti. L'organisme ne reçoit plus rien de notre part pour ce stage."

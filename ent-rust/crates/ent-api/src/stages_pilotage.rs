@@ -71,6 +71,7 @@ async fn export(
                         header::CONTENT_DISPOSITION,
                         "attachment; filename=\"stages-pilotage.csv\"",
                     ),
+                    (header::CACHE_CONTROL, "private, no-store"),
                 ],
                 octets,
             )

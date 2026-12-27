@@ -704,8 +704,12 @@ impl ApiClient {
     }
 
     pub async fn stages_reglement(&self, id: Uuid) -> Result<ReglementStageDto, ApiError> {
-        self.appel(Methode::Get, &format!("/stages/dossiers/{id}/reglementaire"), None)
-            .await
+        self.appel(
+            Methode::Get,
+            &format!("/stages/dossiers/{id}/reglementaire"),
+            None,
+        )
+        .await
     }
 
     pub async fn stages_modifier_reglement(
@@ -761,8 +765,11 @@ impl ApiClient {
         id: Uuid,
         b: &DerogerExigenceBody,
     ) -> Result<(), ApiError> {
-        self.stages_sans_retour(&format!("/stages/dossiers/{id}/derogation-exigence"), corps(b)?)
-            .await
+        self.stages_sans_retour(
+            &format!("/stages/dossiers/{id}/derogation-exigence"),
+            corps(b)?,
+        )
+        .await
     }
 
     pub async fn stages_aptitudes(&self) -> Result<Vec<AptitudeStageDto>, ApiError> {

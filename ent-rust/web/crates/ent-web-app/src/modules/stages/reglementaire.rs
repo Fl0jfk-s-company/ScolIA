@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
 fn date(t: &str) -> Option<NaiveDate> {
@@ -68,7 +69,8 @@ fn libelle_avis(a: Option<&str>) -> &'static str {
 
 #[component]
 pub fn SectionReglementaire(id: Uuid, modifiable: bool, ecriture: Ecriture) -> impl IntoView {
-    let reglement = LocalResource::new(move || async move { session::client().stages_reglement(id).await });
+    let reglement =
+        LocalResource::new(move || async move { session::client().stages_reglement(id).await });
     view! {
         <section class="stg-groupe" aria-labelledby="stg-h-reglement">
             <h2 id="stg-h-reglement">"Contrôles réglementaires"</h2>
@@ -86,7 +88,11 @@ fn Complements(r: ReglementStageDto, modifiable: bool, ecriture: Ecriture) -> im
     let moteur = use_droits_moteur();
     let (id, version) = (r.stage_id, r.version);
     let description = RwSignal::new(r.travaux_description.clone().unwrap_or_default());
-    let organisme = RwSignal::new(r.derogation_organisme_le.map(|d| d.to_string()).unwrap_or_default());
+    let organisme = RwSignal::new(
+        r.derogation_organisme_le
+            .map(|d| d.to_string())
+            .unwrap_or_default(),
+    );
     let habilitation = RwSignal::new(r.habilitation_requise);
     let montant = RwSignal::new(
         r.gratification_horaire_centimes
@@ -115,7 +121,11 @@ fn Complements(r: ReglementStageDto, modifiable: bool, ecriture: Ecriture) -> im
             "" => 0,
             t => match t.parse::<i16>() {
                 Ok(m) => m,
-                Err(_) => return ecriture.erreur.set(Some("Le nombre de minutes est invalide.".into())),
+                Err(_) => {
+                    return ecriture
+                        .erreur
+                        .set(Some("Le nombre de minutes est invalide.".into()))
+                }
             },
         };
         let corps = ModifierReglementBody {
@@ -152,7 +162,9 @@ fn Complements(r: ReglementStageDto, modifiable: bool, ecriture: Ecriture) -> im
     };
     let ajouter = move |_| {
         let Some(le) = date(&delivree.get()) else {
-            return ecriture.erreur.set(Some("La date de délivrance est invalide.".into()));
+            return ecriture
+                .erreur
+                .set(Some("La date de délivrance est invalide.".into()));
         };
         let corps = AjouterHabilitationBody {
             titre: titre.get(),
@@ -257,7 +269,9 @@ pub fn SectionDerogations() -> impl IntoView {
     let lieux = RwSignal::new(String::new());
     let declarer = move |_| {
         let Some(declaree_le) = date(&le.get()) else {
-            return ecriture.erreur.set(Some("La date de déclaration est invalide.".into()));
+            return ecriture
+                .erreur
+                .set(Some("La date de déclaration est invalide.".into()));
         };
         let corps = DeclarerDerogationBody {
             declaree_le,
@@ -320,6 +334,9 @@ pub fn SectionAptitudes() -> impl IntoView {
             <h2 id="stg-h-aptitudes">"Avis d'aptitude à rendre"</h2>
             <RetourEcriture ecriture=ecriture/>
             <Alerte niveau=Niveau::Info titre="Seuls « apte », « non apte » ou « à revoir » sont enregistrés : aucun motif médical."/>
+            {move || liste.get().and_then(Result::err).map(|e| view! {
+                <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/>
+            })}
             {move || liste.get().and_then(Result::ok).map(|l| view! {
                 {l.is_empty().then(|| view! { <p class="texte-attenue">"Aucun avis en attente."</p> })}
                 <ul class="stg-liste">

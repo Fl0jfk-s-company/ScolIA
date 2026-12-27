@@ -460,7 +460,7 @@ async fn lien_tuteur_signalements_et_evaluation_de_pfmp() {
     assert!(ent.lien_tuteur_lire(etab, &j).await.is_err());
 
     // Le calendrier fait avancer un stage signé ; évaluation déjà validée, il finit « évalué ».
-    sqlx::query("UPDATE ent_stage SET etat = 'signe', du = current_date - 10, au = current_date - 3 WHERE etablissement_id = $1 AND id = $2")
+    sqlx::query("UPDATE ent_stage SET etat = 'signe', du = ent_aujourdhui_etab($1) - 10, au = ent_aujourdhui_etab($1) - 3 WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(stage)
         .execute(&pool)

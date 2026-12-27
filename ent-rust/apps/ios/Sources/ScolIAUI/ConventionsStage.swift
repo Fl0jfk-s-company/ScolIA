@@ -55,7 +55,7 @@ private struct CarteConvention: View {
             if let e = erreur { MessageErreur(texte: e) }
             if c.etat == "signee" {
                 NavigationLink("J'ai un problème") { AlerteStage(modele: modele, stageId: c.stageId, estEleve: estEleve,
-                                                                   urgence: c.messageUrgence ?? ConventionsStage.urgence) }
+                                                                   urgence: ConventionsStage.urgence(c)) }
             }
         }
     }

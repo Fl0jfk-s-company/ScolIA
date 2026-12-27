@@ -198,8 +198,10 @@ impl PgEnt {
                      ORDER BY (st.etat IN ('recherche', 'rompu')), st.du DESC NULLS LAST LIMIT 1) s ON true
                LEFT JOIN ent_entreprise o ON o.etablissement_id = $1 AND o.id = s.entreprise_id
                CROSS JOIN LATERAL (
-                    SELECT EXISTS (SELECT 1 FROM ent_stage_convention k
-                                    WHERE k.etablissement_id = $1 AND k.stage_id = s.id AND k.etat = 'signee')
+                    -- Une convention signée ailleurs puis importée n'a pas de ligne ent_stage_convention.
+                    SELECT (EXISTS (SELECT 1 FROM ent_stage_convention k
+                                     WHERE k.etablissement_id = $1 AND k.stage_id = s.id AND k.etat = 'signee')
+                              OR COALESCE(s.etat = ANY($7), false))
                              AND s.etat IS DISTINCT FROM 'rompu' AS signe,
                            EXISTS (SELECT 1 FROM ent_stage_attestation t
                                     WHERE t.etablissement_id = $1 AND t.stage_id = s.id AND t.etat = 'signee') AS attestee
@@ -214,6 +216,7 @@ impl PgEnt {
         .bind(jour - Duration::days(DELAI_CONTACT_DEBUT))
         .bind(jour - Duration::days(DELAI_ATTESTATION))
         .bind(classe)
+        .bind(crate::stages_suivi::ETATS_SUIVI.to_vec())
         .fetch_all(&mut *tx)
         .await
         .map_err(ecriture)?;

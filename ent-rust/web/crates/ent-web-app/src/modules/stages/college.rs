@@ -59,8 +59,11 @@ fn telecharger(
 async fn lire_lot(input: web_sys::HtmlInputElement) -> Result<Vec<FichierImportBody>, String> {
     use base64::Engine as _;
     let liste = input.files().ok_or("Choisissez au moins un PDF.")?;
+    if liste.length() > 30 {
+        return Err("Choisissez 30 fichiers au plus : importez le reste ensuite.".into());
+    }
     let mut sortie = Vec::new();
-    for i in 0..liste.length().min(30) {
+    for i in 0..liste.length() {
         let Some(fichier) = liste.get(i) else {
             continue;
         };
