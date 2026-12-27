@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS public.ent_vigilance_vu (
     eleve_id UUID NOT NULL,
     vu_par UUID NOT NULL,
     jusqu_au DATE NOT NULL,
+    vu_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_vigilance_vu_uq UNIQUE (etablissement_id, eleve_id)
 );
 

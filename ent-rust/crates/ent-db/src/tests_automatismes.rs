@@ -300,6 +300,13 @@ async fn regle_des_retards_billets_sans_doublon_ni_rappel_des_memes_faits() {
         .bind(annule)
     };
     let (trois, deux) = (eleve(&c.ent, c.etab).await, eleve(&c.ent, c.etab).await);
+    // Présents depuis deux mois : sans date, l'entrée est le jour de l'essai, donc après le dernier jour ouvré le week-end.
+    sqlx::query("UPDATE ent_eleve SET date_entree = $2 WHERE id = ANY($1)")
+        .bind(vec![trois, deux])
+        .bind(jour - chrono::Duration::days(60))
+        .execute(c.ent.pool_verif())
+        .await
+        .unwrap();
     for i in 0..3 {
         billet(trois, i, true, false).execute(c.ent.pool_verif()).await.unwrap();
     }

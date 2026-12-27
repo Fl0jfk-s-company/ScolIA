@@ -910,6 +910,8 @@ pub const REGISTRE: &[ClasseTable] = &[
         // Comme le bulletin : rien du conseil avant sa publication à la famille.
         .export_si("EXISTS (SELECT 1 FROM ent_conseil_classe c JOIN ent_bulletin b ON b.etablissement_id = c.etablissement_id AND b.periode_id = c.periode_id WHERE c.etablissement_id = x.etablissement_id AND c.id = x.conseil_id AND c.statut = 'tenu' AND b.eleve_id = x.eleve_id AND b.publie_le IS NOT NULL)"),
     t("ent_contrainte_publiee", "emploi_du_temps_structure", Portee::Etablissement),
+    t("ent_controle_anomalie", "conformite", Portee::Etablissement).perso(),
+    t("ent_controle_reglage", "conformite", Portee::Etablissement),
     t("ent_convention_stage", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_coord_reprise_marque", "dossier_personnes", Portee::Technique),
     t("ent_coordonnee_verification", "dossier_personnes", Portee::Etablissement).perso().neutralise(N_COORD),
@@ -1501,8 +1503,6 @@ pub const REGISTRE: &[ClasseTable] = &[
     // CH11 (2604) : compteurs de consommation du modèle (jour, personne, tâche), reconstructibles depuis le journal.
     // CH5a (2606, 2607) : conversations (texte scellé, propriétaire seul), préférences typées, trace de formation.
     // CH2 (2601) : journal de l'IA, ajout seul, sans contenu d'échange (acteur, tâche, mode, décision, mesure).
-    t("ent_controle_anomalie", "conformite", Portee::Etablissement).perso(),
-    t("ent_controle_reglage", "conformite", Portee::Etablissement),
     t("ent_ia_consommation", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_conversation", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_documentation", "conformite", Portee::Etablissement).perso(),
@@ -2034,8 +2034,6 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_planning_exception", "personnels", Portee::Etablissement).perso().export(),
     t("ent_planning_regle", "personnels", Portee::Etablissement).perso().export(),
     t("ent_plateforme_tache_passage", "conformite", Portee::Technique),
-    t("ent_vigilance_reglage", "conformite", Portee::Etablissement),
-    t("ent_vigilance_vu", "conformite", Portee::Etablissement).perso(),
     t("ent_po_affectation", "inscriptions", Portee::Etablissement).perso(),
     t("ent_po_creneau", "inscriptions", Portee::Etablissement),
     t("ent_po_edition", "inscriptions", Portee::Etablissement),
@@ -2453,6 +2451,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_trv_seance", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_user", "identite_acces", Portee::CompteMultiEtablissement).perso().export(),
     // Socle 33 (visio), lot VI1 (2660) : salles issues d'un contexte, sessions, participations, invités, journal, réglages.
+    t("ent_vigilance_reglage", "conformite", Portee::Etablissement),
+    t("ent_vigilance_vu", "conformite", Portee::Etablissement).perso(),
     t("ent_visio_invite", "messagerie", Portee::Etablissement).perso(),
     t("ent_visio_journal", "messagerie", Portee::Etablissement).perso(),
     t("ent_visio_participation", "messagerie", Portee::Etablissement).perso(),
