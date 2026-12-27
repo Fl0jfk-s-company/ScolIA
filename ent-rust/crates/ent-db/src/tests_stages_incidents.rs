@@ -160,6 +160,11 @@ async fn arrets_rupture_accident_et_appel() {
         .unwrap();
     assert!(semaine.jours_stage.contains(&jour));
     assert!(semaine.seances.iter().all(|x| x.jour != jour));
+    assert!(ent
+        .list_edt_eleve_jour_for_actor(etab, "direction", dir.user_id, cast.eleve_lea_id, jour)
+        .await
+        .unwrap()
+        .is_empty());
 
     // Jour au lycée : le professeur sans lien avec le dossier ne peut rien.
     assert!(matches!(

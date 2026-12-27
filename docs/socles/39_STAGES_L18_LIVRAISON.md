@@ -23,6 +23,8 @@ La PFMP (dispositif `pfmp`, migration 7323) est ajoutée aux dispositifs, **inac
 lycée professionnel ; la section 39 des socles l'inclut. Accord du coordinateur le 27 décembre 2026.
 
 ## Pas fait
+- ST7 : la vue jour de l'emploi du temps affiche « aucun cours » sans dire « en stage » ; sa correction n'a pas été
+  rejouée au navigateur.
 - ST7 : seuls les publics « classe entière » comptent ; pas de salles nommées libérées ni d'emploi du temps de
   remplacement pour l'élève resté au lycée.
 - ST1 : offres et candidatures, avenants, reprise des données de l'ancien module.

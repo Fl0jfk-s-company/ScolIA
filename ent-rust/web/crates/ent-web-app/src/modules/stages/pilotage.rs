@@ -203,7 +203,7 @@ fn CoursTouches() -> impl IntoView {
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| impact.refetch())/> }.into_any(),
             Some(Ok(None)) => ().into_any(),
             Some(Ok(Some(i))) if i.classes.is_empty() => view! {
-                <p class="texte-attenue">"Aucun cours publié sur ces dates pour les classes de la période."</p>
+                <p class="texte-attenue">"Aucun cours libéré sur ces dates : il faut qu'une classe entière soit concernée et que son emploi du temps soit publié."</p>
             }.into_any(),
             Some(Ok(Some(i))) => view! {
                 <p>{format!(

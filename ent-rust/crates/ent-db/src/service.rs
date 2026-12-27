@@ -7711,7 +7711,17 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?
             .into_iter()
             .collect();
+        // Socle 39, ST7 : en stage, l'élève n'a pas cours.
+        let en_stage: bool = sqlx::query_scalar("SELECT ent_eleve_en_stage($1, $2, $3)")
+            .bind(etablissement_id)
+            .bind(eleve_id)
+            .bind(jour)
+            .fetch_one(&mut *tx)
+            .await?;
         tx.commit().await?;
+        if en_stage {
+            return Ok(Vec::new());
+        }
         let list = self
             .list_edt_creneaux_jour(etablissement_id, jour)
             .await?
