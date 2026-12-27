@@ -273,6 +273,225 @@ pub fn motif_obligatoire(m: &str) -> Result<String, String> {
     Ok(m.to_string())
 }
 
+// ───────────────────────── Contrats et abonnements ─────────────────────────
+
+pub const PERIODICITES: [(&str, &str); 4] = [
+    ("mensuelle", "Mensuelle"),
+    ("trimestrielle", "Trimestrielle"),
+    ("semestrielle", "Semestrielle"),
+    ("annuelle", "Annuelle"),
+];
+
+pub fn libelle_periodicite(p: &str) -> &'static str {
+    PERIODICITES
+        .iter()
+        .find(|(c, _)| *c == p)
+        .map_or("Périodicité inconnue", |(_, l)| *l)
+}
+
+pub fn libelle_etat_contrat(etat: &str) -> &'static str {
+    match etat {
+        "actif" => "Actif",
+        "resilie" => "Résilié",
+        _ => "État inconnu",
+    }
+}
+
+pub fn libelle_etat_echeance(etat: &str) -> &'static str {
+    match etat {
+        "prevue" => "Prévue",
+        "commandee" => "Commandée",
+        "annulee" => "Annulée",
+        _ => "État inconnu",
+    }
+}
+
+/// « Maintenance copieurs · F-0007 · Mensuelle · 120,00 € HT · fin le 31/08/2027 ; à résilier avant le 30/06/2027 ».
+pub fn phrase_contrat(c: &ContratDto) -> String {
+    let mut t = format!(
+        "{} · {} · {} · {} HT · du {} au {}",
+        c.objet,
+        c.fournisseur_numero,
+        libelle_periodicite(&c.periodicite),
+        euros(c.montant_echeance_ht_centimes),
+        c.date_debut.format("%d/%m/%Y"),
+        c.date_fin.format("%d/%m/%Y")
+    );
+    if c.etat == "actif" {
+        t.push_str(&format!(
+            " · {} ; à résilier avant le {}",
+            if c.reconduction_tacite {
+                "reconduction tacite"
+            } else {
+                "sans reconduction"
+            },
+            c.date_limite_resiliation.format("%d/%m/%Y")
+        ));
+    }
+    t
+}
+
+/// Saisie du formulaire de contrat ; les montants sont en euros hors taxe. La TVA est demandée :
+/// vide, le serveur retiendrait 20 %, faux pour une assurance.
+#[allow(clippy::too_many_arguments)]
+pub fn composer_contrat(
+    fournisseur: &str,
+    objet: &str,
+    compte: &str,
+    periodicite: &str,
+    montant: &str,
+    tva: &str,
+    debut: &str,
+    fin: &str,
+    tacite: bool,
+    preavis: &str,
+) -> Result<CreerContratBody, String> {
+    let fournisseur_id = fournisseur
+        .parse()
+        .map_err(|_| "Choisissez le fournisseur.".to_string())?;
+    let objet = objet.trim();
+    if objet.is_empty() || objet.chars().count() > 200 {
+        return Err("Objet : 1 à 200 caractères.".into());
+    }
+    let compte = compte.trim();
+    if compte.is_empty() || !compte.bytes().all(|b| b.is_ascii_digit()) {
+        return Err("Compte de charge : numéro du compte (chiffres).".into());
+    }
+    if !PERIODICITES.iter().any(|(c, _)| *c == periodicite) {
+        return Err("Choisissez la périodicité.".into());
+    }
+    let montant_echeance_ht_centimes = centimes_depuis_saisie(montant)
+        .map_err(|_| "Montant d'une échéance : un montant en euros, hors taxe.".to_string())?;
+    if montant_echeance_ht_centimes <= 0 {
+        return Err("Montant d'une échéance : supérieur à zéro.".into());
+    }
+    let tva_bp = tva_bp_depuis_saisie(tva)?
+        .filter(|t| *t <= 3000)
+        .ok_or_else(|| "TVA : de 0 à 30 %.".to_string())?;
+    let date = |s: &str, nom: &str| {
+        NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d")
+            .map_err(|_| format!("{nom} : au format AAAA-MM-JJ."))
+    };
+    let date_debut = date(debut, "Début")?;
+    let date_fin = date(fin, "Fin")?;
+    if date_fin <= date_debut {
+        return Err("La fin doit suivre le début.".into());
+    }
+    let preavis_jours = if preavis.trim().is_empty() {
+        None
+    } else {
+        let p: i32 = preavis
+            .trim()
+            .parse()
+            .map_err(|_| "Préavis : un nombre de jours.".to_string())?;
+        if !(0..=730).contains(&p) {
+            return Err("Préavis : de 0 à 730 jours.".into());
+        }
+        Some(p)
+    };
+    Ok(CreerContratBody {
+        fournisseur_id,
+        objet: objet.to_string(),
+        compte_numero: compte.to_string(),
+        tva_bp: Some(tva_bp),
+        periodicite: periodicite.to_string(),
+        montant_echeance_ht_centimes,
+        date_debut,
+        date_fin,
+        reconduction_tacite: tacite,
+        preavis_jours,
+    })
+}
+
+// ───────────────────────── Catalogue d'achat ─────────────────────────
+
+/// « BOITE-A4 · Ramette A4 500 feuilles · 4,20 € HT l'unité · TVA 20 % ». Un article désactivé le dit.
+pub fn phrase_article(a: &ArticleCatalogueDto) -> String {
+    let mut t = format!(
+        "{} · {} · {} HT / {} · TVA {} %",
+        a.code,
+        a.designation,
+        euros(a.prix_unitaire_ht_centimes),
+        a.unite,
+        format_tva(a.tva_bp)
+    );
+    if let Some(f) = &a.fournisseur_numero {
+        t.push_str(&format!(" · fournisseur {f}"));
+    }
+    if !a.actif {
+        t.push_str(" · désactivé");
+    }
+    t
+}
+
+/// 2000 points de base → « 20 » ; 550 → « 5,5 ».
+pub fn format_tva(bp: i32) -> String {
+    if bp % 100 == 0 {
+        (bp / 100).to_string()
+    } else {
+        format!(
+            "{},{}",
+            bp / 100,
+            format!("{:02}", bp % 100).trim_end_matches('0')
+        )
+    }
+}
+
+/// Taux de TVA saisi en pourcentage (« 20 », « 5,5 »), vide : le taux par défaut du serveur.
+pub fn tva_bp_depuis_saisie(s: &str) -> Result<Option<i32>, String> {
+    let s = s.trim().replace(',', ".").replace('%', "");
+    let s = s.trim();
+    if s.is_empty() {
+        return Ok(None);
+    }
+    let v: f64 = s
+        .parse()
+        .map_err(|_| "TVA : un pourcentage (ex. 20 ou 5,5).".to_string())?;
+    if !(0.0..=100.0).contains(&v) {
+        return Err("TVA : de 0 à 100 %.".into());
+    }
+    Ok(Some((v * 100.0).round() as i32))
+}
+
+pub fn composer_article(
+    code: &str,
+    designation: &str,
+    unite: &str,
+    prix: &str,
+    tva: &str,
+    categorie: &str,
+    fournisseur: &str,
+) -> Result<CreerArticleBody, String> {
+    let code = code.trim().to_uppercase();
+    if code.len() < 2
+        || code.len() > 30
+        || !code
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_' || c == '-')
+    {
+        return Err("Code : 2 à 30 majuscules, chiffres, _ ou -.".into());
+    }
+    let designation = designation.trim();
+    if designation.is_empty() || designation.chars().count() > 200 {
+        return Err("Désignation : 1 à 200 caractères.".into());
+    }
+    let prix_unitaire_ht_centimes = centimes_depuis_saisie(prix)
+        .map_err(|_| "Prix unitaire : un montant en euros, hors taxe.".to_string())?;
+    if prix_unitaire_ht_centimes <= 0 {
+        return Err("Prix unitaire : supérieur à zéro.".into());
+    }
+    let nettoye = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_string());
+    Ok(CreerArticleBody {
+        code,
+        designation: designation.to_string(),
+        unite: nettoye(unite),
+        prix_unitaire_ht_centimes,
+        tva_bp: tva_bp_depuis_saisie(tva)?,
+        categorie_code: nettoye(categorie),
+        fournisseur_id: nettoye(fournisseur).and_then(|f| f.parse().ok()),
+    })
+}
+
 // ───────────────────────── Demandes ─────────────────────────
 
 pub fn libelle_etat_demande(etat: &str) -> &'static str {
@@ -697,6 +916,196 @@ pub fn phrase_resultat_reception(r: &ReceptionResultatDto) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn catalogue_saisie_et_phrase() {
+        let b = composer_article(" boite-a4 ", "Ramette A4", "", "4,20", "5,5", "", "").unwrap();
+        assert_eq!(
+            (
+                b.code.as_str(),
+                b.prix_unitaire_ht_centimes,
+                b.tva_bp,
+                b.unite
+            ),
+            ("BOITE-A4", 420, Some(550), None)
+        );
+        assert_eq!(
+            composer_article("AB", "x", "boîte", "1", "", "", "")
+                .unwrap()
+                .tva_bp,
+            None
+        );
+        for mauvais in [
+            composer_article("a", "x", "", "1", "", "", ""),
+            composer_article("AB", " ", "", "1", "", "", ""),
+            composer_article("AB", "x", "", "0", "", "", ""),
+            composer_article("AB", "x", "", "1", "150", "", ""),
+            composer_article("A B", "x", "", "1", "", "", ""),
+        ] {
+            assert!(mauvais.is_err());
+        }
+        assert_eq!(
+            (
+                format_tva(2000).as_str(),
+                format_tva(550).as_str(),
+                format_tva(210).as_str()
+            ),
+            ("20", "5,5", "2,1")
+        );
+    }
+
+    #[test]
+    fn contrat_saisie_et_phrase() {
+        let f = "6f1c1f0e-0000-4000-8000-000000000001";
+        let b = composer_contrat(
+            f,
+            " Maintenance copieurs ",
+            "6135",
+            "mensuelle",
+            "120,50",
+            "20",
+            "2027-01-01",
+            "2027-12-31",
+            true,
+            "60",
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                b.montant_echeance_ht_centimes,
+                b.preavis_jours,
+                b.objet.as_str()
+            ),
+            (12_050, Some(60), "Maintenance copieurs")
+        );
+        assert_eq!(b.tva_bp, Some(2000));
+        for tva in ["", "31"] {
+            let r = composer_contrat(
+                f,
+                "x",
+                "616",
+                "annuelle",
+                "1",
+                tva,
+                "2027-01-01",
+                "2027-02-01",
+                false,
+                "",
+            );
+            assert!(r.is_err(), "TVA {tva:?}");
+        }
+        for (champ, mauvais) in [
+            (
+                "fournisseur",
+                composer_contrat(
+                    "",
+                    "x",
+                    "6135",
+                    "mensuelle",
+                    "1",
+                    "20",
+                    "2027-01-01",
+                    "2027-02-01",
+                    false,
+                    "",
+                ),
+            ),
+            (
+                "objet",
+                composer_contrat(
+                    f,
+                    " ",
+                    "6135",
+                    "mensuelle",
+                    "1",
+                    "20",
+                    "2027-01-01",
+                    "2027-02-01",
+                    false,
+                    "",
+                ),
+            ),
+            (
+                "compte",
+                composer_contrat(
+                    f,
+                    "x",
+                    "61a",
+                    "mensuelle",
+                    "1",
+                    "20",
+                    "2027-01-01",
+                    "2027-02-01",
+                    false,
+                    "",
+                ),
+            ),
+            (
+                "périodicité",
+                composer_contrat(
+                    f,
+                    "x",
+                    "6135",
+                    "hebdo",
+                    "1",
+                    "20",
+                    "2027-01-01",
+                    "2027-02-01",
+                    false,
+                    "",
+                ),
+            ),
+            (
+                "montant",
+                composer_contrat(
+                    f,
+                    "x",
+                    "6135",
+                    "annuelle",
+                    "0",
+                    "20",
+                    "2027-01-01",
+                    "2027-02-01",
+                    false,
+                    "",
+                ),
+            ),
+            (
+                "dates",
+                composer_contrat(
+                    f,
+                    "x",
+                    "6135",
+                    "annuelle",
+                    "1",
+                    "20",
+                    "2027-02-01",
+                    "2027-01-01",
+                    false,
+                    "",
+                ),
+            ),
+            (
+                "préavis",
+                composer_contrat(
+                    f,
+                    "x",
+                    "6135",
+                    "annuelle",
+                    "1",
+                    "20",
+                    "2027-01-01",
+                    "2027-02-01",
+                    false,
+                    "9999",
+                ),
+            ),
+        ] {
+            assert!(mauvais.is_err(), "{champ}");
+        }
+        assert_eq!(libelle_periodicite("trimestrielle"), "Trimestrielle");
+        assert_eq!(libelle_etat_echeance("commandee"), "Commandée");
+    }
 
     fn fournisseur(etat: &str) -> FournisseurDto {
         FournisseurDto {

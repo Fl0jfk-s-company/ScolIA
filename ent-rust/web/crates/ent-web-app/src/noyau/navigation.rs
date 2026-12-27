@@ -421,6 +421,8 @@ pub const ECRITURES_COMPTABLES: &str = "/web/comptabilite/ecritures";
 /// Socle 48 (CG-W1, CG-W2) : fournisseurs et achats (droits `fournisseurs.gerer`, `achats.*`).
 pub const FOURNISSEURS: &str = "/web/comptabilite/fournisseurs";
 pub const ACHATS: &str = "/web/comptabilite/achats";
+pub const CONTRATS: &str = "/web/comptabilite/contrats";
+pub const CATALOGUE_ACHATS: &str = "/web/comptabilite/catalogue-achats";
 /// Socle 48 (CG-W3, CG-W4) : factures et paiements fournisseurs.
 pub const FACTURES_FOURNISSEURS: &str = "/web/comptabilite/factures";
 /// Socle 48 (CG20, CG21) : pièces entrantes (dépôt, lecture, validation).
@@ -1809,6 +1811,22 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     {
         v.push(entree("Achats", ACHATS, NomIcone::Salle));
     }
+    if moteur.a_etablissement("achats.commander")
+        || moteur.a_etablissement("achats.valider")
+        || moteur.a_etablissement("budget.voter")
+    {
+        v.push(entree("Contrats et abonnements", CONTRATS, NomIcone::Salle));
+    }
+    if moteur.a_etablissement("achats.demander")
+        || moteur.a_etablissement("achats.valider")
+        || moteur.a_etablissement("achats.commander")
+    {
+        v.push(entree(
+            "Catalogue d'achat",
+            CATALOGUE_ACHATS,
+            NomIcone::Salle,
+        ));
+    }
     if moteur.a_etablissement("achats.demander")
         || moteur.a_etablissement("achats.valider")
         || moteur.a_etablissement("comptabilite.saisir")
@@ -3137,6 +3155,26 @@ mod tests {
         assert!(v.contains(&ACHATS.to_string()));
         let v = adresses(droits_du_role("parent"), &DroitsMoteur::default());
         assert!(!v.contains(&ACHATS.to_string()));
+    }
+
+    /// Socle 48 (CG4a) : contrats et abonnements pour les achats et le budget, jamais pour un parent ni sans droit.
+    #[test]
+    fn contrats_selon_le_moteur_de_droits() {
+        let sans = adresses(droits_du_role("administratif"), &DroitsMoteur::default());
+        assert!(!sans.contains(&CONTRATS.to_string()));
+        for d in ["achats.commander", "achats.valider", "budget.voter"] {
+            let m = DroitsMoteur::new(vec![droit(d, "etablissement")]);
+            assert!(
+                adresses(droits_du_role("administratif"), &m).contains(&CONTRATS.to_string()),
+                "{d}"
+            );
+        }
+        let v = adresses(droits_du_role("parent"), &DroitsMoteur::default());
+        assert!(!v.contains(&CONTRATS.to_string()));
+        assert!(!v.contains(&CATALOGUE_ACHATS.to_string()));
+        let demander = DroitsMoteur::new(vec![droit("achats.demander", "etablissement")]);
+        let v = adresses(droits_du_role("prof"), &demander);
+        assert!(v.contains(&CATALOGUE_ACHATS.to_string()) && !v.contains(&CONTRATS.to_string()));
     }
 
     /// Socle 48 (CG6b) : notes de frais pour qui dépose, valide, comptabilise ou rembourse ; jamais pour un parent.

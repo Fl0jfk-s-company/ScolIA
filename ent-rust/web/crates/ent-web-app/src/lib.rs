@@ -335,6 +335,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("comptabilite/reductions") view=modules::finances::reductions::PageReductions/>
                     <Route path=path!("comptabilite/suivi") view=modules::finances_suivi::PageSuiviFacturation/>
                     <Route path=path!("comptabilite/consommations") view=modules::finances_consommations::PageConsommations/>
+                    <Route path=path!("comptabilite/solde-sortie") view=modules::finances_sortie::PageSoldeSortie/>
                     <Route path=path!("comptabilite/grilles") view=modules::finances_grilles::PageGrilles/>
                     <Route path=path!("comptabilite/grilles/:id") view=modules::finances_grilles::PageGrille/>
                     <Route path=path!("restauration") view=modules::restauration::PageRestauration/>
@@ -359,6 +360,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("comptabilite/ecritures") view=modules::comptabilite::PageEcritures/>
                     <Route path=path!("comptabilite/fournisseurs") view=modules::comptabilite_achats::PageFournisseurs/>
                     <Route path=path!("comptabilite/achats") view=modules::comptabilite_achats::PageAchats/>
+                    <Route path=path!("comptabilite/catalogue-achats") view=modules::comptabilite_achats::PageCatalogueAchats/>
+                    <Route path=path!("comptabilite/contrats") view=modules::comptabilite_achats::PageContrats/>
                     <Route path=path!("comptabilite/factures") view=modules::comptabilite_factures::PageFactures/>
                     <Route path=path!("comptabilite/notes-frais") view=modules::comptabilite_notes_frais::PageNotesFrais/>
                     <Route path=path!("comptabilite/recurrences") view=modules::comptabilite_recurrences::PageRecurrences/>

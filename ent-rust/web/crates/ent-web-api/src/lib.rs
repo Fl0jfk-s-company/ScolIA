@@ -568,7 +568,8 @@ pub use ent_types::vie_scolaire::{
     VerificationAppelsDto as VerificationAppels,
 };
 pub use finances_comptes::{
-    SaisieDesignation, SaisieOrganisme, SaisiePart, SaisiePiece, SaisiePriseEnCharge,
+    SaisieDemandeRepartition, SaisieDesignation, SaisieOrganisme, SaisiePart, SaisiePiece,
+    SaisiePriseEnCharge,
 };
 pub use inscriptions::ClientPreinscription;
 pub use instances::{

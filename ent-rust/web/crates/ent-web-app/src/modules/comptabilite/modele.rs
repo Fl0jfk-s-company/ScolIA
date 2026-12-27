@@ -359,6 +359,20 @@ pub fn composer_section(
     })
 }
 
+/// « Archive de l'exercice du 01/09/2026 au 31/08/2027 : 1 240 écritures validées, 12 sceaux (à vérifier hors ligne avec ent-verif). »
+pub fn phrase_archive(a: &ent_types::comptabilite::ArchiveExerciceDto) -> String {
+    format!(
+        "Archive de l'exercice du {} au {} : {} écriture{} validée{}, {} sceau{} (vérifiable hors ligne avec l'outil ent-verif).",
+        a.du.format("%d/%m/%Y"),
+        a.au.format("%d/%m/%Y"),
+        a.ecritures.len(),
+        if a.ecritures.len() > 1 { "s" } else { "" },
+        if a.ecritures.len() > 1 { "s" } else { "" },
+        a.sceaux.len(),
+        if a.sceaux.len() > 1 { "x" } else { "" },
+    )
+}
+
 pub fn phrase_fec(f: &FecDto) -> String {
     let nature = if f.provisoire {
         "provisoire"
@@ -379,6 +393,26 @@ pub fn phrase_fec(f: &FecDto) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn phrase_d_archive() {
+        let a = ent_types::comptabilite::ArchiveExerciceDto {
+            version: 1,
+            etablissement_id: Uuid::nil(),
+            exercice_id: Uuid::nil(),
+            du: "2026-09-01".parse().unwrap(),
+            au: "2027-08-31".parse().unwrap(),
+            ecritures: vec![],
+            sceaux: vec![],
+        };
+        let p = phrase_archive(&a);
+        assert!(
+            p.contains("du 01/09/2026 au 31/08/2027")
+                && p.contains("0 écriture validée")
+                && p.contains("0 sceau "),
+            "{p}"
+        );
+    }
 
     fn l(c: &str, d: &str, k: &str) -> LigneSaisie {
         LigneSaisie {

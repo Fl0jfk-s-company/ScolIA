@@ -1306,3 +1306,99 @@ async fn ancien_export_refuse_un_iban_different_du_creancier_valide() {
     let e = ent.exporter_prelevements_for_actor(etab, u, r, &export).await.unwrap_err();
     assert!(!refus_creancier(&e), "{e:?}");
 }
+
+/// 7290 : l'arrêt au départ d'un élève tient d'un lot à l'autre, se lève, et ne touche pas un lot dont le fichier est produit.
+#[tokio::test]
+async fn l_arret_au_depart_tient_d_un_lot_a_l_autre_et_epargne_un_fichier_produit() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (_, (vu, vr)) = couple_n3(&ent, &c).await;
+    let (gu, gr) = compta(&c);
+    let an = annee_alea();
+    let jour = d(an, 2, 10);
+    let maintenant = midi(jour);
+    let pool = ent.pool_verif();
+    creancier_pret(&ent, &c, IBAN_CRED_A).await;
+    let f = famille(&ent, &c, c.parent_lea.user_id, &[(1, 4_000, d(an, 3, 5))]).await;
+    let eleve: Uuid = sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_lien WHERE foyer_id = $1")
+        .bind(f.foyer)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    // Une facture du seul élève : mars et avril.
+    let facture = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_fac_facture (id, etablissement_id, foyer_id, numero, libelle, statut, total_centimes) VALUES ($1,$2,$3,$4,'Cantine','brouillon',20000)")
+        .bind(facture)
+        .bind(etab)
+        .bind(f.foyer)
+        .bind(format!("F3-{}", &facture.simple().to_string()[..10]))
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ent_fac_ligne (id, etablissement_id, facture_id, libelle, quantite, montant_unitaire_centimes, eleve_id) VALUES ($1,$2,$3,'Cantine',1,20000,$4)")
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(facture)
+        .bind(eleve)
+        .execute(pool)
+        .await
+        .unwrap();
+    for (rang, mois) in [(1, 3), (2, 4)] {
+        sqlx::query("INSERT INTO ent_fac_echeance (id, etablissement_id, facture_id, rang, libelle, montant_centimes, date_echeance) VALUES ($1,$2,$3,$4,'Cantine',10000,$5)")
+            .bind(Uuid::new_v4())
+            .bind(etab)
+            .bind(facture)
+            .bind(rang)
+            .bind(d(an, mois, 5))
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+    sqlx::query("UPDATE ent_fac_facture SET statut = 'emise', emise_at = now() WHERE id = $1")
+        .bind(facture)
+        .execute(pool)
+        .await
+        .unwrap();
+    ent.preparer_prenotifications(etab, gu, gr, Some(f.foyer), jour, maintenant)
+        .await
+        .unwrap();
+    for p in ent.prenotifications_for_actor(etab, gu, gr, Some(f.foyer)).await.unwrap() {
+        if p.remise_prouvee_le.is_none() {
+            let b = RemiseCourrierBody { jour, reference: "LRAR 7290".into() };
+            ent.remise_courrier(etab, gu, gr, p.id, &b, jour).await.unwrap();
+        }
+    }
+    let mars = PreparerLotBody { mois: format!("{an}-03"), serie: None };
+    let depart = d(an, 3, 1);
+    let lot = ent.preparer_lot(etab, gu, gr, &mars, jour, maintenant).await.unwrap();
+    assert_eq!(lot.lot.nb_lignes, 2, "{:?}", lot.ecartes);
+
+    // Le lot préparé porte la ligne : elle est annulée, et le lot est signalé à refaire.
+    let avant = ent.apercu_sortie_for_actor(etab, gu, gr, eleve, depart).await.unwrap();
+    assert_eq!((avant.prelevements_a_venir, avant.echeances_a_venir, avant.echeances_arretees), (1, 1, 0), "{avant:?}");
+    let r = ent.arreter_prelevements_depart_for_actor(etab, gu, gr, eleve, depart).await.unwrap();
+    assert_eq!((r.annules, r.factures, r.lots_a_refaire, r.remis), (1, 1, 1, 0), "{r:?}");
+    assert!(matches!(ent.valider_lot(etab, vu, vr, lot.lot.id, maintenant).await, Err(EntDbError::ConflitDossier(_))));
+    ent.annuler_lot_for_actor(etab, vu, vr, lot.lot.id, "départ d'un élève").await.unwrap();
+
+    // Le lot refait ne reprend pas l'échéance et dit pourquoi ; la facture de la famille part.
+    let lot = ent.preparer_lot(etab, gu, gr, &mars, jour, maintenant).await.unwrap();
+    assert_eq!(lot.lot.nb_lignes, 1, "{:?}", lot.ecartes);
+    assert!(lot.ecartes.iter().any(|e| e.motif.contains("départ de l'élève")), "{:?}", lot.ecartes);
+    let pendant = ent.apercu_sortie_for_actor(etab, gu, gr, eleve, depart).await.unwrap();
+    assert_eq!((pendant.prelevements_a_venir, pendant.echeances_a_venir, pendant.echeances_arretees), (0, 0, 2), "{pendant:?}");
+    ent.annuler_lot_for_actor(etab, vu, vr, lot.lot.id, "départ annulé").await.unwrap();
+
+    // Levé (réservé à la gestion) : le lot reprend tout.
+    let prof = (c.prof.user_id, Role::Prof.as_str());
+    assert!(matches!(ent.reprendre_prelevements_depart_for_actor(etab, prof.0, prof.1, eleve).await, Err(EntDbError::Forbidden)));
+    ent.reprendre_prelevements_depart_for_actor(etab, gu, gr, eleve).await.unwrap();
+    let lot = ent.preparer_lot(etab, gu, gr, &mars, jour, maintenant).await.unwrap();
+    assert_eq!(lot.lot.nb_lignes, 2, "{:?}", lot.ecartes);
+
+    // Fichier produit : il a pu être déposé, la ligne n'est plus touchée.
+    ent.valider_lot(etab, vu, vr, lot.lot.id, maintenant).await.unwrap();
+    ent.fichier_lot(etab, vu, vr, lot.lot.id, maintenant).await.unwrap();
+    let r = ent.arreter_prelevements_depart_for_actor(etab, gu, gr, eleve, depart).await.unwrap();
+    assert_eq!((r.annules, r.remis, r.lots_a_refaire), (0, 1, 0), "{r:?}");
+}
