@@ -73,6 +73,10 @@ const FICHIERS_SQL_MESSAGERIE: &[(&str, &str)] = &[
         "ia_commandes.rs",
         "assistant CH3b : brouillon de l'auteur seul, sujet et destinataires du fil lus après `peut_lire_fil` (`ia_cible_message_relue`), jamais de message",
     ),
+    (
+        "msg_traductions.rs",
+        "traduction I-015 : chaque lecture passe par `actor_can_access_fil` ; refus de contenu avant tout envoi",
+    ),
     ("registre_donnees.rs", "catalogue statique des tables"),
     ("migrate.rs", "migrations (rôle propriétaire)"),
     ("pra.rs", "sauvegarde / restauration (rôle propriétaire)"),
@@ -228,6 +232,7 @@ const TABLES_CONTENU: &[&str] = &[
     // M7a : mots du carnet et signatures.
     "ent_msg_mot",
     "ent_msg_mot_signature",
+    "ent_msg_traduction",
 ];
 
 /// Le texte d'une fonction **sans ses commentaires** (`//`, `///`, `/* … */`) : un nom de contrôle cité dans un

@@ -163,6 +163,7 @@ pub fn PageMesChangements() -> impl IntoView {
             titre="Signaler un changement".to_string()
             sous_titre="Votre demande est vérifiée par le secrétariat avant d'être enregistrée.".to_string()
         />
+        <p><a href="/web/famille/procurations">"Demander une procuration temporaire"</a></p>
         <RetourEcriture ecriture=ecriture/>
         {move || match enfants.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
@@ -308,6 +309,7 @@ pub fn PageFileDemandes() -> impl IntoView {
             titre="Demandes des familles".to_string()
             sous_titre="Rien n'est enregistré sans votre décision.".to_string()
         />
+        <p><a href="/web/procurations">"Procurations temporaires"</a>" · "<a href="/web/cartes-retrait">"Cartes de retrait"</a></p>
         <RetourEcriture ecriture=ecriture/>
         {move || match file.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des demandes…"/> }.into_any(),

@@ -153,8 +153,17 @@ pub async fn charger_socle(
 
     // Une salle doit être liée à un site existant (garde SQL) : un site unique pour l'établissement fictif.
     // Identité de l'établissement : documents et bulletins la lisent dans le profil. Jamais réécrite si elle existe.
-    let acteur_profil = Acteur { etablissement_id: etab, user_id: admin, role: "admin" };
-    if ent.structure_profil(&acteur_profil).await.map_err(etape("profil de l'établissement"))?.is_none() {
+    let acteur_profil = Acteur {
+        etablissement_id: etab,
+        user_id: admin,
+        role: "admin",
+    };
+    if ent
+        .structure_profil(&acteur_profil)
+        .await
+        .map_err(etape("profil de l'établissement"))?
+        .is_none()
+    {
         let val = |c: &str| {
             etab_t
                 .colonnes
@@ -180,7 +189,11 @@ pub async fn charger_socle(
                 regime_local: None,
                 tutelle_libelle: val("organisme_gestion"),
                 adresse: val("adresse").map(|a| {
-                    format!("{a}, {} {}", val("code_postal").unwrap_or_default(), val("commune").unwrap_or_default())
+                    format!(
+                        "{a}, {} {}",
+                        val("code_postal").unwrap_or_default(),
+                        val("commune").unwrap_or_default()
+                    )
                 }),
                 telephone: val("telephone"),
                 courriel_contact: val("courriel"),
@@ -357,6 +370,53 @@ pub async fn charger_comptes_personnel(
         }
     }
     Ok(crees)
+}
+
+/// Les comptes du personnel créent leur fiche avec le nom complet dans `nom` (déclencheur de reprise des comptes) : on sépare
+/// nom et prénom d'après le fichier 07, par le service de séparation (la DSN exige les prénoms). Rejouable : seules les
+/// fiches sans prénom sont proposées. Retourne le nombre de fiches séparées.
+pub async fn charger_noms_personnel(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<usize, ErreurDemo> {
+    let perso = jeu
+        .tables
+        .get("07_personnels")
+        .ok_or(ErreurDemo::Lecture("07_personnels".into()))?;
+    // Nom affiché à la création du compte → (nom, prénom).
+    let connus: std::collections::BTreeMap<String, (&str, &str)> = perso
+        .colonne("prenom")
+        .into_iter()
+        .zip(perso.colonne("nom"))
+        .map(|(p, n)| (format!("{p} {n}").trim().to_string(), (n, p)))
+        .collect();
+    let mut faits = 0;
+    loop {
+        let items: Vec<ent_db::SeparationNom> = ent
+            .propositions_separation_noms_for_actor(etab, admin, "admin", 500)
+            .await
+            .map_err(etape("noms à séparer"))?
+            .into_iter()
+            .filter_map(|p| {
+                let (nom, prenom) = connus.get(p.nom_actuel.trim())?;
+                Some(ent_db::SeparationNom {
+                    personne_id: p.personne_id,
+                    nom: (*nom).to_string(),
+                    prenom: (*prenom).to_string(),
+                })
+            })
+            .take(200)
+            .collect();
+        if items.is_empty() {
+            return Ok(faits);
+        }
+        faits += ent
+            .separer_noms_for_actor(etab, admin, "admin", &items)
+            .await
+            .map_err(etape("séparation du nom et du prénom"))?;
+    }
 }
 
 /// Palier 5 : les élèves (fichier 11), puis **leur inscription dans la classe du référentiel** à la date d'entrée (sans
@@ -1276,7 +1336,8 @@ pub async fn charger_edt(
         poses += 1;
     }
     let codes: Vec<String> = grille.iter().map(|g| g.code.clone()).collect();
-    poses += crate::charger_edt_postbac::placer(ent, jeu, &acteur, annee.id, version.id, &codes).await?;
+    poses +=
+        crate::charger_edt_postbac::placer(ent, jeu, &acteur, annee.id, version.id, &codes).await?;
     publier_edt(ent, &acteur, version.id, annee.date_debut).await?;
     Ok((poses, groupes))
 }
@@ -1568,7 +1629,25 @@ pub async fn charger_roles_paie(
                 Action::RhContratSigner,
                 Action::RhEcheancesLire,
                 Action::RhRegistreLire,
+                Action::RhRecruter,
+                Action::RhTempsGerer,
+                Action::RhTempsValider,
+                Action::RhSstGerer,
+                Action::RhEntretiensGerer,
+                Action::RhFormationGerer,
+                Action::RhRapports,
+                Action::RhRegimeLire,
+                Action::RhRegimeConfirmer,
+                Action::RhEtatsExporter,
+                Action::RhPayeurParametrer,
+                Action::RhEtatArreter,
+                Action::RhPublicGerer,
+                Action::RhCollectiviteGerer,
                 Action::PaieRemunerationsGerer,
+                Action::PaieIbanValider,
+                Action::PaiePayer,
+                Action::PaieDsnDeposer,
+                Action::PaieDsnGenerer,
                 Action::PaieLireRemunerations,
                 Action::PaieVariablesGerer,
                 Action::PaieVariablesDecider,
@@ -1808,7 +1887,10 @@ pub async fn charger_compta_donnees(
                 // Encaissements des familles, rejets et paiements de fournisseurs : ces écritures naissent des faits (règlements
                 // comptabilisés, lots de paiement). Les saisir aussi les compterait deux fois : le 411 et le 401 ne diraient
                 // plus ce qui reste à encaisser ou à payer.
-                if idx.iter().any(|&i| cp[i].starts_with("401") || cp[i].starts_with("411")) {
+                if idx
+                    .iter()
+                    .any(|&i| cp[i].starts_with("401") || cp[i].starts_with("411"))
+                {
                     continue;
                 }
                 for &i in &idx {
@@ -2480,6 +2562,14 @@ pub async fn charger_paie_bulletins(
         &mut refus_vus,
     )
     .await?;
+    // RH3c : compteurs de congés réglés depuis septembre et remplis (« Mes compteurs »).
+    let depuis = NaiveDate::from_ymd_opt(2026, 9, 1);
+    let now = chrono::Utc::now();
+    if let Err(e) = ent.rh_installer_reglages_conges_a(etab, gest.user_id, rg, depuis, now).await {
+        refus_vus.push(format!("réglages des compteurs : {e}"));
+    } else if let Err(e) = ent.rh_passer_compteurs_a(etab, gest.user_id, rg, now).await {
+        refus_vus.push(format!("compteurs : {e}"));
+    }
     Ok((valides, refus_vus))
 }
 
@@ -2878,7 +2968,10 @@ pub async fn charger_achats_fournisseurs(
     }
 
     // Catalogue d'achat livré : sans lui, aucune demande d'achat ne peut être saisie.
-    if let Err(e) = ent.cg_initialiser_categories_achat_a(etab, admin, "admin", now).await {
+    if let Err(e) = ent
+        .cg_initialiser_categories_achat_a(etab, admin, "admin", now)
+        .await
+    {
         refus_vus.push(format!("catégories d'achat : {e}"));
     }
 
@@ -2976,7 +3069,10 @@ pub async fn charger_achats_fournisseurs(
             refus_vus.push(format!("contre-appel {} : {e}", fnom[i]));
             continue;
         }
-        if let Err(e) = ent.cg_valider_iban_a(etab, compta.user_id, &compta.role, banque, iban_le).await {
+        if let Err(e) = ent
+            .cg_valider_iban_a(etab, compta.user_id, &compta.role, banque, iban_le)
+            .await
+        {
             refus_vus.push(format!("validation de l'IBAN {} : {e}", fnom[i]));
         }
     }
@@ -3078,7 +3174,12 @@ pub async fn charger_achats_fournisseurs(
 
 /// L'export des prélèvements exige un créancier validé à deux : l'administrateur le propose, le comptable le valide.
 /// Daté d'avant-hier pour que le délai d'un nouveau compte soit passé. Rien à faire s'il existe déjà.
-async fn creancier_de_demo(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Result<(), ErreurDemo> {
+async fn creancier_de_demo(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<(), ErreurDemo> {
     let deja = ent
         .creanciers_for_actor(etab, admin, "admin")
         .await
@@ -3086,7 +3187,10 @@ async fn creancier_de_demo(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> R
     if !deja.is_empty() {
         return Ok(());
     }
-    let comptes = jeu.tables.get("14_comptes").ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let comptes = jeu
+        .tables
+        .get("14_comptes")
+        .ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
     let (cm, cp, cw) = (
         comptes.colonne("courriel"),
         comptes.colonne("profil"),
@@ -3760,7 +3864,10 @@ pub async fn charger_facturation_familles(
                     etab,
                     admin,
                     role,
-                    &ExportPrelevementsBody { date_execution: execution, format: Some("csv".into()) },
+                    &ExportPrelevementsBody {
+                        date_execution: execution,
+                        format: Some("csv".into()),
+                    },
                 )
                 .await
             {

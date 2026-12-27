@@ -13,7 +13,9 @@
 mod catalogue;
 mod comptoir;
 mod emprunteur;
+mod lieu;
 mod modele;
+mod pertes;
 mod reglages;
 mod series;
 
@@ -35,6 +37,7 @@ fn droits_cdi(m: &DroitsMoteur) -> DroitsCdi {
         exemplaires: m.a("cdi.exemplaires"),
         preter: m.a("cdi.preter"),
         parametrer: m.a("cdi.parametrer"),
+        localiser: m.a("assiduite.suivre"),
     }
 }
 
@@ -82,6 +85,8 @@ pub fn PageCdi() -> impl IntoView {
                 </div>
                 {move || match section_valide(d, &section.get()) {
                     "comptoir" => view! { <comptoir::Comptoir droits=d/> }.into_any(),
+                    "pertes" => view! { <pertes::Pertes droits=d/> }.into_any(),
+                    "lieu" => view! { <lieu::Presences droits=d/> }.into_any(),
                     "series" => view! { <series::SeriesClasse/> }.into_any(),
                     "mes-prets" => view! { <emprunteur::MesPrets/> }.into_any(),
                     "reglages" => view! { <reglages::Reglages/> }.into_any(),

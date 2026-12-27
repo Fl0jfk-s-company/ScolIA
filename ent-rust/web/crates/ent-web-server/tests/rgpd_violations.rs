@@ -46,6 +46,10 @@ async fn pages_du_registre_dans_la_coquille() {
     for (chemin, attendu) in [
         ("/web/incident", "Signaler un incident de données"),
         ("/web/incident", "Chargement de vos signalements"),
+        ("/web/rgpd", "Protection des données"),
+        ("/web/rgpd/registre", "Chargement du registre"),
+        ("/web/rgpd/durees", "Chargement des durées"),
+        ("/web/rgpd/analyse-impact", "Chargement de l"),
         ("/web/rgpd/violations", "Registre des violations"),
         ("/web/rgpd/violations", "Chargement du registre"),
         (

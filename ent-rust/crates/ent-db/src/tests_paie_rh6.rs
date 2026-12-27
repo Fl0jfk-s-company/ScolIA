@@ -363,11 +363,12 @@ async fn cloture_et_immuabilite() {
         .await
         .unwrap();
     // (Un recalcul complet d'un autre test, concurrent, a pu clore avant nous : on vérifie surtout l'état final.)
-    assert_eq!(r.creees, 0);
+    // La fin du contrat ouvre une seule échéance nouvelle : son signalement, sous cinq jours ouvrés.
+    assert_eq!(r.creees, 1);
     assert!(r.closes <= 5);
-    assert!(du_salarie(&ent, &c, s.id, jour(2026, 12, 21), 730)
-        .await
-        .is_empty());
+    let restantes = du_salarie(&ent, &c, s.id, jour(2026, 12, 21), 730).await;
+    assert_eq!(restantes.len(), 1);
+    assert_eq!(restantes[0].nature, "signalement_dsn");
     let etats: Vec<(String, String, Option<String>)> = sqlx::query_as(
         "SELECT nature, etat, close_motif FROM ent_rh_echeance WHERE etablissement_id = $1 AND salarie_id = $2 ORDER BY nature",
     )
@@ -376,7 +377,7 @@ async fn cloture_et_immuabilite() {
     .fetch_all(ent.pool_verif())
     .await
     .unwrap();
-    assert_eq!(etats.len(), 6);
+    assert_eq!(etats.len(), 7);
     assert!(etats
         .iter()
         .filter(|e| e.1 == "close")

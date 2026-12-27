@@ -333,6 +333,7 @@ fn le_debug_ne_montre_jamais_le_contenu() {
         texte: "Camille Durand".into(),
         jetons_entree: 1,
         jetons_sortie: 1,
+        tronquee: false,
     };
     assert!(!format!("{r:?}").contains("Camille"));
 }

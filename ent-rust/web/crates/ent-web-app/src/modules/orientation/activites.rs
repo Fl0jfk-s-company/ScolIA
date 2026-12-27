@@ -9,6 +9,7 @@ use leptos::prelude::*;
 use uuid::Uuid;
 
 use super::choix::{ChoixEleve, ChoixPersonnel};
+use super::gestes::{EquipeRetraits, ModifierActivite};
 use super::modele::{
     instant_depuis_saisie, libelle_etat_activite, libelle_mode_public, libelle_presence, plage_fr,
     ETATS_PRESENCE,
@@ -117,6 +118,7 @@ fn Fiche(a: ActiviteOri, ecriture: Ecriture) -> impl IntoView {
     };
     let niveaux = LocalResource::new(|| async { session::client().ori_plan().await });
     let niveau = RwSignal::new(String::new());
+    let modifiable = a.clone();
     view! {
         <details>
             <summary>
@@ -176,7 +178,11 @@ fn Fiche(a: ActiviteOri, ecriture: Ecriture) -> impl IntoView {
                     })>"Annuler l'activité"</Bouton>
                 })}
             </div>
-            {(brouillon || publiee).then(|| view! { <Equipe id=id ecriture=ecriture volontaires=a.mode_public == "volontaires"/> })}
+            {(brouillon || publiee).then(|| view! {
+                <ModifierActivite a=modifiable ecriture=ecriture/>
+                <EquipeRetraits id=id ecriture=ecriture/>
+                <Equipe id=id ecriture=ecriture volontaires=a.mode_public == "volontaires"/>
+            })}
             {(!brouillon).then(|| view! { <Participants id=id/> })}
         </details>
     }

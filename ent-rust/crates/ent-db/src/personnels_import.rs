@@ -328,7 +328,10 @@ impl PgEnt {
                 return ("complete", format!("Adresse ajoutée, engagement à saisir : {}", motif(e)));
             }
         }
-        if !s.matricule.is_empty() && fiche.matricule_interne.is_none() {
+        if !s.matricule.is_empty()
+            && fiche.matricule_interne.is_none()
+            && !matches!(self.poser_matricule_agent(etab, agent_id, &s.matricule).await, Ok(true))
+        {
             return ("complete", format!("Adresse ajoutée ; matricule {} non repris.", s.matricule));
         }
         ("complete", "Adresse ajoutée à la fiche existante.".to_string())
