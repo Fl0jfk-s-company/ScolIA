@@ -1,0 +1,5 @@
+{
+  "corps": null,
+  "route": "DELETE /inclusion/reunions/{id}/convoques/{participant}",
+  "statut": 204
+}

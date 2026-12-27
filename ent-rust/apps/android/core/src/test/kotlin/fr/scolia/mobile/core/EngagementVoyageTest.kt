@@ -42,8 +42,45 @@ class EngagementVoyageTest {
     }
 
     @Test
-    fun le_module_se_montre_aux_familles_seulement() {
+    fun accepter_une_sortie_a_prix_renvoie_le_prix_affiche_et_refuser_non() = runTest {
+        val s = FauxServeur(mapOf("POST /voyages/s1/engagement/p1/signer" to ReponseHttp(200, """{"etat":"accepte"}""")))
+        val c = client(s)
+        val e = EngagementVoyage("s1", "p1", "Voyage à Rome", "2027-03-01T06:00:00Z", "2027-03-06T20:00:00Z", null, "Léa", null, true, "Rome", "3 fois", 45000)
+        c.signerEngagementVoyage(e, "accepte", "k1")
+        assertEquals("""{"decision":"accepte","prix_centimes":45000}""", s.recues.last().corps)
+        c.signerEngagementVoyage(e, "refuse", "k2")
+        assertEquals("""{"decision":"refuse"}""", s.recues.last().corps)
+        assertEquals("Participation : 450,00 € par élève", EngagementVoyageEcran.libellePrix(e))
+        assertEquals("engagement-voyage:s1:p1:accepte:45000", EngagementVoyageEcran.intention(e, "accepte"))
+        assertEquals("engagement-voyage:s1:p1:refuse", EngagementVoyageEcran.intention(e, "refuse"))
+        assertEquals("Paiement : 3 fois", EngagementVoyageEcran.libellePaiement(e))
+        assertEquals("Voyage à Rome · Léa, du 01/03/2027 au 06/03/2027. Participation : 450,00 € par élève", EngagementVoyageEcran.resumeConfirmation(e))
+    }
+
+    @Test
+    fun sans_prix_annonce_rien_n_est_affiche() {
+        val e = EngagementVoyage("s1", "p1", "Sortie", "2027-03-01T06:00:00Z", "2027-03-01T16:00:00Z", null, "Léa", null, true)
+        assertEquals(null, EngagementVoyageEcran.libellePrix(e))
+        assertEquals(null, EngagementVoyageEcran.libellePaiement(e))
+        assertEquals("Sortie · Léa, le 01/03/2027.", EngagementVoyageEcran.resumeConfirmation(e))
+    }
+
+    @Test
+    fun opposition_pour_le_titulaire_seulement() = runTest {
+        val s = FauxServeur(mapOf("POST /voyages/s1/engagement/p1/opposition" to ReponseHttp(204, "")))
+        val e = EngagementVoyage("s1", "p1", "Sortie", "2027-03-01T06:00:00Z", "2027-03-01T16:00:00Z", null, "Léa", null, true)
+        client(s).opposerEngagementVoyage(e, "k1")
+        assertEquals("POST", s.recues.last().methode)
+        assertTrue(EngagementVoyageEcran.peutOpposer(Profil.FAMILLE, e))
+        assertFalse(EngagementVoyageEcran.peutOpposer(Profil.ELEVE, e))
+        assertFalse(EngagementVoyageEcran.peutOpposer(Profil.FAMILLE, e.copy(signable = false)))
+        assertTrue(EngagementVoyageEcran.intentionOpposition(e).startsWith(EngagementVoyageEcran.famille(e)))
+    }
+
+    @Test
+    fun le_module_se_montre_aux_familles_et_aux_eleves_pas_au_personnel() {
         assertTrue(Capacites.espacePour(me("parent"), emptyList()).contient(EngagementVoyageEcran.MODULE))
+        assertTrue(Capacites.espacePour(me("eleve"), emptyList()).contient(EngagementVoyageEcran.MODULE))
         assertFalse(Capacites.espacePour(me("prof"), emptyList()).contient(EngagementVoyageEcran.MODULE))
     }
 
@@ -54,6 +91,7 @@ class EngagementVoyageTest {
             mapOf(
                 "liste" to { c -> c.engagementsVoyage() },
                 "signer" to { c -> c.signerEngagementVoyage(EngagementVoyage("s1", "p1", "V", "2027-03-01T06:00:00Z", "2027-03-02T06:00:00Z", null, "Léa"), "accepte") },
+                "opposition" to { c -> c.opposerEngagementVoyage(EngagementVoyage("s1", "p1", "V", "2027-03-01T06:00:00Z", "2027-03-02T06:00:00Z", null, "Léa")) },
             ),
         )
     }

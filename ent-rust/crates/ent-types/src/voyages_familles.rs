@@ -98,6 +98,19 @@ pub struct PageFamilleDto {
     pub enfants: Vec<EnfantPageDto>,
     /// Faux après le départ : plus de dépôt ni de choix de panier.
     pub reponses_ouvertes: bool,
+    /// Réunion d'information des parents, si l'organisateur en a planifié une (socle 42, V5) : l'avis est lisible ici, rien n'est
+    /// envoyé de lui-même (R-SV3) ; un envoi aux familles reste un geste confirmé de la direction.
+    #[serde(default)]
+    pub reunion: Option<ReunionPageDto>,
+}
+
+/// Date et lieu de la réunion d'information des parents.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ReunionPageDto {
+    pub planifiee_le: DateTime<Utc>,
+    pub lieu: String,
+    /// La réunion a été déplacée au moins une fois.
+    pub deplacee: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]

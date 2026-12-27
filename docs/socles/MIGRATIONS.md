@@ -1147,3 +1147,5 @@ Migrations 732 à 737 et 739 à 742 reprises telles quelles (la 738, inscription
 
 ### Socle 50, paquet L35 (premier degré, 2026-12-26)
 **Plage 7620 à 7649** réservée à ce paquet (branche `claude/premier-degre-l35`). **7620** `ecole_l35_reglages_livret` (heures limites de l’appel par école, période « BF » du livret ; additive, rejouable).
+### Socle 42, lot L22 (voyages hors argent, 2026-12-27)
+**7410** `voyages_conservation_purge_auto` (plage 7410-7439 réservée à ce fil) : la trace de purge accepte les catégories `copies_identite` et un auteur absent (passage quotidien = le système) ; additive, rejouable, aucune table nouvelle.

@@ -1,0 +1,15 @@
+{
+  "corps": [
+    {
+      "a_relancer": true,
+      "eleve_id": "e1",
+      "en_vigueur_du": "2026-11-02",
+      "jours": 12,
+      "nom": "Martin",
+      "prenom": "Léa",
+      "version_id": "v1"
+    }
+  ],
+  "route": "GET /inclusion/mesures/non-lues",
+  "statut": 200
+}

@@ -1,0 +1,7 @@
+{
+  "corps": {
+    "id": "s2"
+  },
+  "route": "POST /inclusion/mesures/signalements",
+  "statut": 201
+}

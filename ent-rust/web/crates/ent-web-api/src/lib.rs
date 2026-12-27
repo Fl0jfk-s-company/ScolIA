@@ -317,6 +317,7 @@ mod voyages_engagement;
 mod voyages_equipe;
 mod voyages_fil;
 pub use voyages_fil::{FilDto, FilFamilleDto, NouvellePublication, PhotoFilDto, PublicationFilDto};
+mod voyages_documents;
 mod voyages_familles;
 mod voyages_guichet;
 mod voyages_series;
@@ -331,6 +332,7 @@ pub use voyages_cuisine::{
     AnnulationDto, ApercuRepasDto, AvisRepasDto, CommandeRepasDto, ExterneRepasDto, LigneRepasDto,
     PanierDto, RepasDto, SansPanierDto,
 };
+pub use voyages_documents::{DocumentAdulteDto, ReunionDto};
 pub use voyages_equipe::{
     CarteAssistanceDto, CelluleSuiviDto, LigneSuiviSignaturesDto, MessageTransporteurDto,
     PieceJointeDto, PiecesJointesDto, RecapCommunesDto, SuiviRelanceDto, SuiviSignaturesDto,

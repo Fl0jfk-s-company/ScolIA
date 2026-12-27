@@ -1,4 +1,5 @@
-# « Autorisation de voyage » (famille) : accepter ou refuser, pour son enfant, l'engagement d'une sortie ou d'un voyage.
+# « Autorisation de voyage » (famille et élève majeur) : accepter ou refuser l'engagement d'une sortie ou d'un voyage (prix affiché renvoyé), ou s'y opposer (titulaire).
 # Fixtures dans `contrat/mobile/engagement_voyage/`, décodées par `EngagementVoyageTest` (Kotlin) et `EngagementVoyageTests` (Swift).
 GET /voyages-engagements
 POST /voyages/{id}/engagement/{participant}/signer
+POST /voyages/{id}/engagement/{participant}/opposition

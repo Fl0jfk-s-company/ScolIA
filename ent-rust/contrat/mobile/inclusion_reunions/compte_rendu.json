@@ -1,0 +1,8 @@
+{
+  "corps": {
+    "avertissement": false,
+    "id": "c2"
+  },
+  "route": "POST /inclusion/reunions/{id}/comptes-rendus",
+  "statut": 201
+}

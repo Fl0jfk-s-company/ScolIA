@@ -1,0 +1,27 @@
+{
+  "corps": {
+    "agent_id": "g1",
+    "agent_nom": "Durand Claire",
+    "au": null,
+    "du": "2026-09-01",
+    "eleve_id": "e1",
+    "id": "a1",
+    "minutes_notifiees": 720,
+    "minutes_planifiees": 120,
+    "motif_fin": null,
+    "nom": "Martin",
+    "plages": [
+      {
+        "debut": "08:00:00",
+        "fin": "10:00:00",
+        "jour_semaine": 1,
+        "nature": "cours"
+      }
+    ],
+    "prenom": "Léa",
+    "temporaire": false,
+    "type_accompagnement": "individuelle"
+  },
+  "route": "POST /inclusion/accompagnements",
+  "statut": 201
+}

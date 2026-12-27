@@ -390,6 +390,14 @@ impl PgEnt {
         let depots = depots_tx(&mut t, etab, id).await?;
         let reponses = reponses_tx(&mut t, etab, id).await?;
         let choix = paniers(&reponses);
+        let reunion: Option<(DateTime<Utc>, String, i32)> = sqlx::query_as(
+            "SELECT planifiee_le, lieu, version FROM ent_sortie_reunion WHERE etablissement_id = $1 AND sortie_id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *t)
+        .await
+        .map_err(db)?;
         t.commit().await.map_err(db)?;
         let enfants = enfants
             .into_iter()
@@ -429,6 +437,7 @@ impl PgEnt {
             pieces,
             enfants,
             reponses_ouvertes: d.debut > Utc::now() && matches!(d.etat.as_str(), "ouverte" | "prete"),
+            reunion: reunion.map(|(planifiee_le, lieu, version)| ReunionPageDto { planifiee_le, lieu, deplacee: version > 1 }),
         })
     }
 

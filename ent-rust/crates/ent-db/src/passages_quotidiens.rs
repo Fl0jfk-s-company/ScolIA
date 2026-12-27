@@ -22,10 +22,11 @@
 //!   son inscription au registre (une écriture encore en cours ou un commit lent ne sont jamais touchés) ;
 //! * **borné** : au plus [`LOT_BALAYAGE`] objets par famille, par établissement et par passage (le reste attend le
 //!   passage suivant) ;
-//! * **périmètre fermé** : seules trois familles de clés sont balayées, chacune avec sa table de référence — photos
+//! * **périmètre fermé** : seules quatre familles de clés sont balayées, chacune avec sa table de référence — photos
 //!   d'élèves de forme immuable `{etab}/trombi/{eleve}/{uuid}.{ext}` (la forme historique n'est jamais touchée),
 //!   exports `{etab}/voyages-argent/{uuid}.csv` et copies de bulletin faites pour un lien court
-//!   `{etab}/documents-copies/{uuid}.pdf` (jamais référencées : le lien expire en quelques minutes) ;
+//!   `{etab}/documents-copies/{uuid}.pdf` (jamais référencées : le lien expire en quelques minutes), pièces de voyage
+//!   déposées par les familles ou reçues par courrier, une fois leur ligne purgée ou remplacée ;
 //! * **jamais un objet référencé** : la requête exclut toute clé présente dans la table de référence ;
 //! * **journalisé** : une ligne de journal d'application par passage, par établissement et par famille (nombres
 //!   seulement, jamais de clé : celle d'une photo contient l'identifiant de l'élève) ; la trace durable de chaque
@@ -81,6 +82,23 @@ const EXPORTS_ARGENT: Famille = Famille {
            ORDER BY o.cree_le, o.id LIMIT $4",
 };
 
+/// Pièces déposées par les familles et pièces de courrier entrant dont la ligne n'existe plus (purgée à échéance, ou remplacée) mais
+/// dont le fichier n'a pas pu être détruit sur le moment.
+const FICHIERS_VOYAGES: Famille = Famille {
+    nom: "fichiers_voyages",
+    sql: "SELECT o.id, o.cle_objet FROM ent_objet o
+           WHERE o.etablissement_id = $1 AND o.supprime_le IS NULL
+             AND (o.cle_objet LIKE $1::text || '/sortie\\_piece\\_famille/%' OR o.cle_objet LIKE $1::text || '/courrier/%')
+             AND ent_aujourdhui_etab($1, o.cree_le) + $3::int <= COALESCE($2::date, ent_aujourdhui_etab($1, now()))
+             AND NOT EXISTS (SELECT 1 FROM ent_sortie_piece_depot d
+                              WHERE d.etablissement_id = $1 AND d.cle_objet = o.cle_objet)
+             AND NOT EXISTS (SELECT 1 FROM ent_courrier_piece c
+                              WHERE c.etablissement_id = $1 AND c.cle_objet = o.cle_objet)
+             AND NOT EXISTS (SELECT 1 FROM ent_sortie_document x
+                              WHERE x.etablissement_id = $1 AND x.cle_objet = o.cle_objet)
+           ORDER BY o.cree_le, o.id LIMIT $4",
+};
+
 /// Copies de bulletin sans la rubrique « accompagnements », écrites pour un seul lien court
 /// (`lien_document_for_actor`) : aucune ligne métier ne les référence, elles partent toutes après le délai de grâce.
 const COPIES_DOCUMENTS: Famille = Famille {
@@ -102,6 +120,10 @@ pub struct BilanPassagesQuotidiens {
     pub exports_purges: usize,
     /// Publications du journal de voyage détruites à la fin du séjour + 15 jours (VOY-179 ; audit 2026-12-19, G1).
     pub journaux_voyage_purges: usize,
+    /// Lignes de voyage purgées à échéance : contacts de chauffeur, courriers non rattachés, pièces déposées par les familles (socle 42, V15).
+    pub conservation_voyages_purgees: usize,
+    /// Fichiers de voyage sans ligne (destruction manquée) balayés.
+    pub fichiers_voyages: usize,
     /// Objets de photo orphelins balayés.
     pub photos_orphelines: usize,
     /// Objets d'export orphelins balayés.
@@ -138,6 +160,8 @@ impl BilanPassagesQuotidiens {
         self.acomptes_alertes += autre.acomptes_alertes;
         self.exports_purges += autre.exports_purges;
         self.journaux_voyage_purges += autre.journaux_voyage_purges;
+        self.conservation_voyages_purgees += autre.conservation_voyages_purgees;
+        self.fichiers_voyages += autre.fichiers_voyages;
         self.photos_orphelines += autre.photos_orphelines;
         self.exports_orphelins += autre.exports_orphelins;
         self.copies_documents += autre.copies_documents;
@@ -269,6 +293,14 @@ impl PgEnt {
             Err(e) => {
                 b.erreurs += 1;
                 tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : purge du journal de voyage en échec");
+            }
+        }
+        // Socle 42, V15 : durées de conservation (contacts de chauffeur, courriers non rattachés, pièces des familles).
+        match self.voyages_conservation_passage(etab).await {
+            Ok(n) => b.conservation_voyages_purgees += n,
+            Err(e) => {
+                b.erreurs += 1;
+                tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : purge de conservation des voyages en échec");
             }
         }
         // Socle 42 : rappels de l'organisateur et relances J-21, J-10, J-5 (jamais de rattrapage en masse).
@@ -414,6 +446,7 @@ impl PgEnt {
             (&PHOTOS, &mut b.photos_orphelines),
             (&EXPORTS_ARGENT, &mut b.exports_orphelins),
             (&COPIES_DOCUMENTS, &mut b.copies_documents),
+            (&FICHIERS_VOYAGES, &mut b.fichiers_voyages),
         ] {
             match self.balayer_objets_orphelins(etab, famille, jour).await {
                 Ok(n) => *compteur += n,
