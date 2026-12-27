@@ -111,14 +111,27 @@ async fn annuler_un_lot_applique_garde_ceux_qui_ont_servi() {
         contenu: format!(
             "nom;prenom;date_naissance;sexe;ine;resp1_nom;resp1_prenom;resp1_email\n\
              Intact{s};Lia;01/04/2014;F;INE{s}A;Parent{s};Sam;sam{s}@ex.fr\n\
-             Servi{s};Noa;02/05/2014;M;;;;\n"
+             Servi{s};Noa;02/05/2014;M;;;;\n\
+             Protege{s};Max;03/06/2014;M;;Tuteur{s};Ana;ana{s}@ex.fr\n"
         ),
     };
     let lot = ent.previsualiser_import_for_actor(etab, a, ar, &corps).await.unwrap();
     // Un lot non appliqué ne se défait pas.
     assert!(ent.annuler_import_applique_a(etab, a, ar, lot.id).await.is_err());
     let lot = ent.appliquer_import_for_actor(etab, a, ar, lot.id).await.unwrap();
-    assert_eq!(lot.nb_creees, 2);
+    assert_eq!(lot.nb_creees, 3);
+    // Un lien suspendu depuis l'import (mesure de protection) : la fiche a vécu, sans ligne au journal.
+    let protege = lot.lignes.iter().find(|l| l.eleve_nom.starts_with("Protege")).unwrap().eleve_id.unwrap();
+    let liens = sqlx::query(
+        "UPDATE ent_eleve_lien SET suspendu_le = now() + interval '1 minute', suspension_motif = 'ordonnance' \
+          WHERE etablissement_id = $1 AND eleve_id = $2",
+    )
+    .bind(etab)
+    .bind(protege)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(liens.rows_affected(), 1);
     let servi = lot.lignes.iter().find(|l| l.eleve_nom.starts_with("Servi")).unwrap().eleve_id.unwrap();
     // La fiche a servi depuis : une entrée de journal postérieure.
     sqlx::query(
@@ -139,10 +152,20 @@ async fn annuler_un_lot_applique_garde_ceux_qui_ont_servi() {
     ));
     let bilan = ent.annuler_import_applique_a(etab, a, ar, lot.id).await.unwrap();
     assert_eq!(bilan.annules, 1);
-    assert_eq!(bilan.gardes, vec![format!("Servi{s} Noa")]);
+    assert_eq!(bilan.gardes, vec![format!("Servi{s} Noa"), format!("Protege{s} Max")]);
+    let fermees: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM eleve_acces_famille_ferme f JOIN ent_eleve e ON e.id = f.eleve_id \
+          WHERE f.etablissement_id = $1 AND e.nom = $2",
+    )
+    .bind(etab)
+    .bind(format!("Intact{s}"))
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(fermees, 1, "l'espace famille de la fiche annulée est fermé");
     // Le même fichier redéposé recrée l'élève retiré et reconnaît l'élève gardé.
     let relu = ent.previsualiser_import_for_actor(etab, a, ar, &corps).await.unwrap();
-    assert_eq!((relu.nb_a_creer, relu.nb_existantes, relu.nb_rejets), (1, 1, 0));
+    assert_eq!((relu.nb_a_creer, relu.nb_existantes, relu.nb_rejets), (1, 2, 0));
     let relu = ent.appliquer_import_for_actor(etab, a, ar, relu.id).await.unwrap();
     assert_eq!(relu.nb_creees, 1);
     // Un lot entièrement défait passe à « annulé » et ne se rejoue pas.

@@ -239,6 +239,8 @@ impl PgEnt {
             };
             match self.enregistrer_rtransaction_for_actor(etab, actor, role, &body).await {
                 Ok(_) => r.enregistres += 1,
+                // Une panne n'est pas un refus : on s'arrête (redéposer le fichier ne double rien).
+                Err(e @ EntDbError::Sqlx(_)) => return Err(e),
                 Err(e) => r.a_voir.push(format!("{} ({}) : {e}", rejet.end_to_end_id, rejet.code)),
             }
         }

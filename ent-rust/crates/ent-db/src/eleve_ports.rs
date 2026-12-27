@@ -641,8 +641,9 @@ const TABLES_DE_L_IMPORT: [&str; 10] = [
     "ent_metier_event",
 ];
 
-/// Parmi `eleves`, ceux qui ont vécu depuis l'import : une ligne dans n'importe quelle table portant `eleve_id` hors
-/// celles de l'import, une affectation ou une scolarisation d'une autre origine, une entrée de journal ou un événement
+/// Parmi `eleves`, ceux qui ont vécu depuis l'import : une ligne dans n'importe quelle table qui les désigne (colonne
+/// `eleve_id` ou clé étrangère vers la fiche, sous tout nom) hors celles de l'import, une affectation ou une
+/// scolarisation d'une autre origine, une fiche, une identité ou un lien modifié, une entrée de journal ou un événement
 /// postérieur. La liste des tables vient du catalogue : une table ajoutée demain protège aussi, sans rien déclarer.
 pub(crate) async fn eleves_avec_donnees_depuis_import_tx(
     conn: &mut PgConnection,
@@ -651,24 +652,33 @@ pub(crate) async fn eleves_avec_donnees_depuis_import_tx(
     lot_id: Uuid,
     applique_le: chrono::DateTime<chrono::Utc>,
 ) -> Result<std::collections::HashSet<Uuid>, EntDbError> {
-    let tables: Vec<(String, String, bool)> = sqlx::query_as(
-        "SELECT c.table_name::text, c.data_type::text, EXISTS (SELECT 1 FROM information_schema.columns e \
-                WHERE e.table_schema = c.table_schema AND e.table_name = c.table_name \
-                  AND e.column_name = 'etablissement_id') \
-           FROM information_schema.columns c JOIN information_schema.tables t USING (table_schema, table_name) \
-          WHERE c.column_name = 'eleve_id' AND t.table_type = 'BASE TABLE' AND c.table_schema = current_schema() \
-          ORDER BY 1",
+    // `eleve_id` partout, plus les colonnes qui visent la fiche sous un autre nom (interdiction de contact, doublon,
+    // fusion, tutorat…), lues dans les clés étrangères.
+    let tables: Vec<(String, String, String, bool)> = sqlx::query_as(
+        "WITH colonnes AS ( \
+           SELECT c.table_name::text AS t, c.column_name::text AS col, c.data_type::text AS typ \
+             FROM information_schema.columns c JOIN information_schema.tables b USING (table_schema, table_name) \
+            WHERE c.column_name = 'eleve_id' AND b.table_type = 'BASE TABLE' AND c.table_schema = current_schema() \
+           UNION \
+           SELECT r.relname::text, a.attname::text, 'uuid' \
+             FROM pg_constraint k JOIN pg_class r ON r.oid = k.conrelid \
+             JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = ANY(k.conkey) \
+            WHERE k.contype = 'f' AND k.confrelid = 'ent_eleve'::regclass AND r.relnamespace = current_schema()::regnamespace \
+              AND a.attname <> 'etablissement_id') \
+         SELECT t, col, typ, EXISTS (SELECT 1 FROM information_schema.columns e WHERE e.table_schema = current_schema() \
+                AND e.table_name = colonnes.t AND e.column_name = 'etablissement_id') \
+           FROM colonnes ORDER BY 1, 2",
     )
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
     let mut gardes = std::collections::HashSet::new();
     let textes: Vec<String> = eleves.iter().map(Uuid::to_string).collect();
-    for (table, type_colonne, a_etab) in tables {
+    for (table, nom_colonne, type_colonne, a_etab) in tables {
         if TABLES_DE_L_IMPORT.contains(&table.as_str()) {
             continue;
         }
-        let colonne = if type_colonne == "uuid" { "eleve_id::text" } else { "eleve_id" };
+        let colonne = if type_colonne == "uuid" { format!("\"{nom_colonne}\"::text") } else { format!("\"{nom_colonne}\"") };
         let filtre = if a_etab { "etablissement_id = $1" } else { "$1::uuid IS NOT NULL" };
         let trouves: Vec<String> = sqlx::query_scalar(&format!(
             "SELECT DISTINCT {colonne} FROM \"{table}\" WHERE {filtre} AND {colonne} = ANY($2)"
@@ -689,7 +699,12 @@ pub(crate) async fn eleves_avec_donnees_depuis_import_tx(
          UNION SELECT eleve_id FROM ent_journal_modif WHERE etablissement_id = $1 AND eleve_id = ANY($2) \
                AND created_at > $4 \
          UNION SELECT eleve_id FROM ent_metier_event WHERE etablissement_id = $1 AND eleve_id = ANY($2) \
-               AND created_at > $4",
+               AND created_at > $4 \
+         UNION SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2) AND updated_at > $4 \
+         UNION SELECT eleve_id FROM ent_eleve_identite WHERE etablissement_id = $1 AND eleve_id = ANY($2) \
+               AND enregistre_le > $4 \
+         UNION SELECT eleve_id FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = ANY($2) \
+               AND (created_at > $4 OR updated_at > $4 OR suspendu_le > $4)",
     )
     .bind(etab)
     .bind(eleves)
@@ -720,7 +735,7 @@ pub(crate) async fn annuler_creation_import_tx(
         "UPDATE ent_eleve_scolarisation SET date_sortie = date_entree, motif_sortie = 'autre', \
             motif_sortie_libre = 'Import annulé', cloture_le = now(), cloture_par = $3 \
           WHERE etablissement_id = $1 AND eleve_id = $2 AND date_sortie IS NULL",
-        "UPDATE ent_eleve_identifiant SET statut = 'revoque', valide_au = greatest(valide_du, CURRENT_DATE), \
+        "UPDATE ent_eleve_identifiant SET statut = 'revoque', valide_au = greatest(valide_du, ent_aujourdhui_etab($1)), \
             motif = 'Import annulé' WHERE etablissement_id = $1 AND eleve_id = $2 AND statut <> 'revoque' \
             AND $3::uuid IS NOT NULL",
         "DELETE FROM ent_ech_memoire WHERE etablissement_id = $1 AND eleve_id = $2 AND $3::uuid IS NOT NULL",
@@ -731,6 +746,8 @@ pub(crate) async fn annuler_creation_import_tx(
     ] {
         sqlx::query(sql).bind(etab).bind(eleve_id).bind(actor).execute(&mut *conn).await.map_err(db)?;
     }
+    // Les liens restent (trace), mais l'espace famille de la fiche annulée est fermé.
+    crate::conservation_ports_ent::fermer_famille_tx(&mut *conn, etab, eleve_id).await?;
     sqlx::query(
         "INSERT INTO ent_journal_modif (id, etablissement_id, eleve_id, domaine, action, libelle, \
                                          payload, visible_famille, actor_user_id, created_at) \
