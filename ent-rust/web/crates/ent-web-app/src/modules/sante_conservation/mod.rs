@@ -70,7 +70,7 @@ fn Durees(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
     view! {
         <section aria-labelledby="durees">
             <h3 id="durees" class="vs-section-titre">"Durées de conservation"</h3>
-            <p>"Valeurs proposées par la conception, à confirmer par le délégué à la protection des données."</p>
+            <p>"Rien n'est proposé à la destruction tant que la durée n'est pas enregistrée. Les valeurs préremplies sont à confirmer avec le délégué à la protection des données."</p>
             {move || match durees.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement des durées…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| durees.refetch())/> }.into_any(),
@@ -79,7 +79,7 @@ fn Durees(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
                     view! {
                         <ul class="voy-liste voy-liste--simple">
                             {l.into_iter().map(|d| {
-                                let saisie = RwSignal::new(d.mois.map(|m| m.to_string()).unwrap_or_default());
+                                let saisie = RwSignal::new(d.mois.or(d.defaut.filter(|_| d.fixee_le.is_none())).map(|m| m.to_string()).unwrap_or_default());
                                 let code = d.categorie.clone();
                                 let champ = format!("duree-{}", d.categorie);
                                 view! {

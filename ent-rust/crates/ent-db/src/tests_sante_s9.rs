@@ -52,6 +52,47 @@ async fn s9_echus_gel_destruction_confirmee_et_journal() {
         FixerDuree { categorie: "consignes".into(), mois: Some(12) }).await.unwrap();
     assert!(d.iter().any(|x| x.categorie == "crises" && x.mois.is_none()), "sans durée dans la conception : rien");
 
+    // Purge éteinte : une durée non enregistrée ne propose rien, même pour des données anciennes.
+    let e = ent.sante_conservation_echus_for_actor(etab, inf, INF).await.unwrap();
+    assert!(e.lignes.iter().all(|l| l.categorie == "consignes"), "les passages n'ont pas de durée enregistrée");
+    ent.sante_conservation_fixer_for_actor(etab, dir, "direction",
+        FixerDuree { categorie: "mouvements".into(), mois: Some(12) }).await.unwrap();
+
+    // Le journal seul n'ouvre rien : la ligne doit être désignée, dans la même transaction, pour le même élève.
+    let journal = "INSERT INTO ent_san_destruction (id, etablissement_id, lot_id, categorie, eleve_id, nb_lignes,
+                       reference_max, duree_mois, confirme_par) VALUES ($1, $2, $1, $3, $4, 1, CURRENT_DATE, 12, $5)";
+    let cible = "INSERT INTO ent_san_destruction_cible (destruction_id, etablissement_id, cible_id) VALUES ($1, $2, $3)";
+    let suppr = "DELETE FROM ent_san_consigne WHERE id = $1";
+    let essai = |categorie: &'static str, sur: Uuid, designee: Option<Uuid>| async move {
+        let mut tx = pool.begin().await.unwrap();
+        let d = Uuid::new_v4();
+        sqlx::query(journal).bind(d).bind(etab).bind(categorie).bind(sur).bind(inf).execute(&mut *tx).await.unwrap();
+        if let Some(c) = designee {
+            sqlx::query(cible).bind(d).bind(etab).bind(c).execute(&mut *tx).await.unwrap();
+        }
+        let r = sqlx::query(suppr).bind(vieille).execute(&mut *tx).await;
+        tx.rollback().await.unwrap();
+        r.is_ok()
+    };
+    assert!(!essai("consignes", eleve, None).await, "journal sans cible");
+    assert!(!essai("consignes", eleve, Some(recente)).await, "une autre ligne désignée");
+    assert!(!essai("pai", eleve, Some(vieille)).await, "une autre catégorie");
+    assert!(!essai("consignes", cast.eleves[1].id, Some(vieille)).await, "un autre élève");
+    // Un journal validé ne rouvre rien dans la transaction suivante, et n'accepte plus de cible.
+    let ancien = Uuid::new_v4();
+    sqlx::query(journal).bind(ancien).bind(etab).bind("consignes").bind(eleve).bind(inf).execute(pool).await.unwrap();
+    assert!(sqlx::query(cible).bind(ancien).bind(etab).bind(vieille).execute(pool).await.is_err());
+    // Dossier gelé : la base refuse le journal de l'élève, et la cible même inscrite sous un autre élève.
+    let g = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_san_gel (id, etablissement_id, eleve_id, motif, pose_par) VALUES ($1, $2, $3, 'contentieux', $4)")
+        .bind(g).bind(etab).bind(eleve).bind(inf).execute(pool).await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    let d = Uuid::new_v4();
+    sqlx::query(journal).bind(d).bind(etab).bind("consignes").bind(cast.eleves[1].id).bind(inf).execute(&mut *tx).await.unwrap();
+    assert!(sqlx::query(cible).bind(d).bind(etab).bind(vieille).execute(&mut *tx).await.is_err());
+    tx.rollback().await.unwrap();
+    sqlx::query("UPDATE ent_san_gel SET leve_le = now(), leve_par = $2 WHERE id = $1").bind(g).bind(inf).execute(pool).await.unwrap();
+
     // Hors destruction, la base refuse toujours toute suppression.
     assert!(sqlx::query("DELETE FROM ent_san_consigne WHERE id = $1").bind(vieille).execute(pool).await.is_err());
     assert!(sqlx::query("DELETE FROM ent_san_mouvement WHERE id = $1").bind(passage).execute(pool).await.is_err());

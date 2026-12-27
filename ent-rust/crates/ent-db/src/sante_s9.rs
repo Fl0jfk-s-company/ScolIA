@@ -1,9 +1,9 @@
 //! Socle 34 santé, lot S9 : conservation, destruction et dossier de liaison (`34_SANTE.md` §10.14, §18, §30.3 ;
 //! SAN-290, SAN-291 ; R-S25, R-S44). Migration 7500. **Aucune donnée de soins (N-2)** : le lot S5 reste exclu.
 //!
-//! - **Durées** (§18) : par catégorie et par établissement ; les valeurs par défaut sont celles de la conception
-//!   (soumises au DPO, Q-S6) ; une catégorie sans durée dans la conception n'est **jamais** proposée tant qu'elle n'est
-//!   pas réglée. Fixées par la direction ou le DPO.
+//! - **Durées** (§18) : par catégorie et par établissement. Les valeurs de la conception (soumises au DPO, Q-S6) sont
+//!   **proposées** à la saisie ; une catégorie n'est **jamais** proposée à la destruction tant que la direction ou le DPO
+//!   n'a pas enregistré sa durée.
 //! - **Échus** : liste calculée à la demande ; rien n'est détruit automatiquement. Un dossier **gelé** (contentieux,
 //!   enquête…) ou d'un élève décédé n'est jamais proposé.
 //! - **Destruction** (SAN-291) : revue puis confirmation par l'infirmière ou le médecin du cercle (la conception ne
@@ -155,7 +155,7 @@ pub struct DureeVue {
     pub categorie: &'static str,
     pub libelle: &'static str,
     pub depart: &'static str,
-    /// Durée appliquée ; `None` : jamais proposé à la destruction.
+    /// Durée fixée par l'établissement ; `None` : jamais proposé à la destruction.
     pub mois: Option<i32>,
     pub defaut: Option<i32>,
     pub fixee_le: Option<DateTime<Utc>>,
@@ -363,7 +363,8 @@ impl PgEnt {
                     categorie: c.code,
                     libelle: c.libelle,
                     depart: c.depart,
-                    mois: f.map_or(c.defaut, |x| x.1),
+                    // Rien n'est proposé tant que l'établissement n'a pas fixé la durée lui-même.
+                    mois: f.and_then(|x| x.1),
                     defaut: c.defaut,
                     fixee_le: f.map(|x| x.2),
                 }
@@ -511,6 +512,29 @@ impl PgEnt {
         Ok(())
     }
 
+    /// Inscrit les lignes visées : les lignes échues, les versions des PAI, les instantanés de l'ancien module.
+    async fn s9_designer(conn: &mut PgConnection, etab: Uuid, destruction: Uuid, code: &str, eleve: Option<Uuid>,
+                         ids: &[Uuid]) -> Result<(), EntDbError> {
+        sqlx::query(
+            "INSERT INTO ent_san_destruction_cible (destruction_id, etablissement_id, cible_id)
+             SELECT $2, $1, c.id FROM (
+                 SELECT unnest($3::uuid[]) AS id
+                 UNION SELECT v.id FROM ent_san_pai_version v
+                        WHERE $5 = 'pai' AND v.etablissement_id = $1 AND v.pai_id = ANY ($3)
+                 UNION SELECT i.id FROM ent_pai_version_instantane i
+                        WHERE $5 = 'dossier' AND i.etablissement_id = $1 AND (i.eleve_id = $4 OR i.pai_id IN
+                              (SELECT p.id FROM ent_pai p WHERE p.etablissement_id = $1 AND p.eleve_id = $4))) c")
+            .bind(etab)
+            .bind(destruction)
+            .bind(ids)
+            .bind(eleve)
+            .bind(code)
+            .execute(conn)
+            .await
+            .map_err(db)?;
+        Ok(())
+    }
+
     /// Supprime les lignes échues d'une catégorie ; les enfants d'abord.
     async fn s9_supprimer(conn: &mut PgConnection, etab: Uuid, lot: Uuid, code: &str, eleve: Option<Uuid>,
                           ids: &[Uuid]) -> Result<(), EntDbError> {
@@ -652,11 +676,12 @@ impl PgEnt {
             if nb != l.nb {
                 return Err(refus(RefusMetier::Conflit, "La liste a changé depuis la revue : revoyez-la."));
             }
-            // La ligne du journal d'abord : c'est elle qui autorise la suppression en base.
+            // La ligne du journal et ses cibles d'abord : elles seules autorisent la suppression en base.
+            let destruction = Uuid::new_v4();
             sqlx::query("INSERT INTO ent_san_destruction (id, etablissement_id, lot_id, categorie, eleve_id, nb_lignes,
                                                           reference_max, duree_mois, confirme_par)
                          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)")
-                .bind(Uuid::new_v4())
+                .bind(destruction)
                 .bind(etab)
                 .bind(lot)
                 .bind(reglage.categorie)
@@ -669,6 +694,7 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             let ids: Vec<Uuid> = cibles.iter().map(|c| c.0).collect();
+            Self::s9_designer(&mut tx, etab, destruction, reglage.categorie, l.eleve_id, &ids).await?;
             Self::s9_supprimer(&mut tx, etab, lot, reglage.categorie, l.eleve_id, &ids).await?;
             total += nb;
         }

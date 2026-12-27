@@ -14,6 +14,9 @@ pub struct DureeConservation {
     pub depart: String,
     pub mois: Option<i32>,
     pub defaut: Option<i32>,
+    /// Présent quand l'établissement a enregistré sa durée.
+    #[serde(default)]
+    pub fixee_le: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]

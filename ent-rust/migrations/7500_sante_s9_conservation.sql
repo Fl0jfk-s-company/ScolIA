@@ -9,9 +9,12 @@
 -- 4. `ent_san_destruction_objet` : objets du magasin à effacer (pièces), marqués une fois effacés.
 -- 5. `ent_san_liaison` : trace d'un dossier de liaison préparé avec accord (le contenu n'est jamais conservé).
 --
+-- 6. `ent_san_destruction_cible` : identifiants des lignes que la destruction vise ; seules celles-là peuvent partir.
+--
 -- **ASSOUPLISSEMENT DE GARDES EXISTANTES, VOLONTAIRE** : les déclencheurs qui interdisaient tout `DELETE` sur les
 -- tables de santé ne l'interdisent plus **lorsque la même transaction a d'abord inscrit une ligne au journal des
--- destructions** pour la catégorie de la table (et, si la table porte `eleve_id`, pour cet élève). `UPDATE` reste
+-- destructions** pour la catégorie de la table (et, si la table porte `eleve_id`, pour cet élève) **et désigné la
+-- ligne** (ou sa ligne mère) dans `ent_san_destruction_cible`. `UPDATE` reste
 -- gardé à l'identique ; les fonctions de garde ne sont pas modifiées. Hors de ce cas, tout `DELETE` reste refusé.
 -- Additive et rejouable ; RLS par `ent_rls_poser`.
 
@@ -104,6 +107,59 @@ DROP TRIGGER IF EXISTS ent_san_destruction_controle_trg ON public.ent_san_destru
 CREATE TRIGGER ent_san_destruction_controle_trg BEFORE INSERT ON public.ent_san_destruction
     FOR EACH ROW EXECUTE FUNCTION public.ent_san_destruction_controle();
 
+CREATE UNIQUE INDEX IF NOT EXISTS ent_san_destruction_etab_id_uniq ON public.ent_san_destruction (etablissement_id, id);
+
+-- Les lignes visées par une destruction : ajoutées dans la transaction qui écrit le journal, jamais après.
+CREATE TABLE IF NOT EXISTS public.ent_san_destruction_cible (
+    destruction_id UUID NOT NULL,
+    etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
+    cible_id UUID NOT NULL,
+    PRIMARY KEY (destruction_id, cible_id),
+    CONSTRAINT ent_san_destruction_cible_fk FOREIGN KEY (etablissement_id, destruction_id)
+        REFERENCES public.ent_san_destruction (etablissement_id, id) ON DELETE RESTRICT
+);
+CREATE INDEX IF NOT EXISTS ent_san_destruction_cible_idx ON public.ent_san_destruction_cible (etablissement_id, cible_id);
+DROP TRIGGER IF EXISTS ent_san_destruction_cible_ajout_seul_trg ON public.ent_san_destruction_cible;
+CREATE TRIGGER ent_san_destruction_cible_ajout_seul_trg BEFORE UPDATE OR DELETE ON public.ent_san_destruction_cible
+    FOR EACH ROW EXECUTE FUNCTION public.ent_san_ajout_seul();
+
+-- La ligne d'un dossier gelé n'est jamais désignée, quel que soit l'élève inscrit au journal.
+CREATE OR REPLACE FUNCTION public.ent_san_destruction_cible_controle() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM public.ent_san_destruction d WHERE d.etablissement_id = NEW.etablissement_id
+                    AND d.id = NEW.destruction_id AND d.xact = pg_current_xact_id()) THEN
+        RAISE EXCEPTION 'ent_san_destruction_cible : la destruction est close' USING ERRCODE = '23514';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM public.ent_san_gel g
+         WHERE g.etablissement_id = NEW.etablissement_id AND g.leve_le IS NULL AND g.eleve_id IN (
+            SELECT eleve_id FROM public.ent_san_mouvement WHERE id = NEW.cible_id
+            UNION ALL SELECT eleve_id FROM public.ent_san_accident WHERE id = NEW.cible_id
+            UNION ALL SELECT eleve_id FROM public.ent_san_pai WHERE id = NEW.cible_id
+            UNION ALL SELECT p.eleve_id FROM public.ent_san_pai_version v
+                        JOIN public.ent_san_pai p ON p.id = v.pai_id WHERE v.id = NEW.cible_id
+            UNION ALL SELECT eleve_id FROM public.ent_san_consigne WHERE id = NEW.cible_id
+            UNION ALL SELECT eleve_id FROM public.ent_san_inaptitude WHERE id = NEW.cible_id
+            UNION ALL SELECT eleve_id FROM public.ent_san_vaccination_admission WHERE id = NEW.cible_id
+            UNION ALL SELECT eleve_id FROM public.ent_san_crise_cas WHERE id = NEW.cible_id
+            UNION ALL SELECT eleve_id FROM public.ent_san_eviction WHERE id = NEW.cible_id
+            UNION ALL SELECT eleve_id FROM public.ent_san_acces WHERE id = NEW.cible_id
+            UNION ALL SELECT eleve_id FROM public.ent_infirmerie_passage WHERE id = NEW.cible_id
+            UNION ALL SELECT eleve_id FROM public.ent_pai_version_instantane WHERE id = NEW.cible_id
+            UNION ALL SELECT eleve_id FROM public.ent_pai WHERE id = NEW.cible_id
+            UNION ALL SELECT eleve_id FROM public.ent_fiche_sante WHERE id = NEW.cible_id)) THEN
+        RAISE EXCEPTION 'ent_san_destruction_cible : dossier gelé' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS ent_san_destruction_cible_controle_trg ON public.ent_san_destruction_cible;
+CREATE TRIGGER ent_san_destruction_cible_controle_trg BEFORE INSERT ON public.ent_san_destruction_cible
+    FOR EACH ROW EXECUTE FUNCTION public.ent_san_destruction_cible_controle();
+
 CREATE TABLE IF NOT EXISTS public.ent_san_destruction_objet (
     id UUID PRIMARY KEY,
     etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
@@ -138,12 +194,15 @@ CREATE TRIGGER ent_san_liaison_ajout_seul_trg BEFORE UPDATE OR DELETE ON public.
     FOR EACH ROW EXECUTE FUNCTION public.ent_san_ajout_seul();
 
 -- ─────────────── Autorisation de suppression : la transaction qui a écrit le journal ───────────────
-CREATE OR REPLACE FUNCTION public.ent_san_destruction_ouverte(p_etab UUID, p_categories TEXT[], p_eleve UUID)
+DROP FUNCTION IF EXISTS public.ent_san_destruction_ouverte(UUID, TEXT[], UUID) CASCADE;
+CREATE OR REPLACE FUNCTION public.ent_san_destruction_ouverte(p_etab UUID, p_categories TEXT[], p_eleve UUID, p_cible UUID)
 RETURNS BOOLEAN
 LANGUAGE sql VOLATILE
 SET search_path = pg_catalog, public, pg_temp
 AS $$
     SELECT EXISTS (SELECT 1 FROM public.ent_san_destruction d
+                     JOIN public.ent_san_destruction_cible c
+                       ON c.etablissement_id = d.etablissement_id AND c.destruction_id = d.id AND c.cible_id = p_cible
                     WHERE d.etablissement_id = p_etab AND d.xact = pg_current_xact_id()
                       AND d.categorie = ANY (p_categories) AND (p_eleve IS NULL OR d.eleve_id = p_eleve))
 $$;
@@ -155,43 +214,43 @@ DECLARE
     g RECORD;
 BEGIN
     FOR g IN SELECT * FROM (VALUES
-        ('ent_san_mouvement', 'ent_san_mouvement_garde_trg', 'ent_san_mouvement_garde', 'mouvements,urgences', true),
-        ('ent_san_mouvement_correction', 'ent_san_mouvement_correction_ajout_seul_trg', 'ent_san_ajout_seul', 'mouvements,urgences', false),
-        ('ent_san_mouvement_mesure', 'ent_san_mouvement_mesure_ajout_seul_trg', 'ent_san_ajout_seul', 'mouvements,urgences', false),
-        ('ent_san_appel_famille', 'ent_san_appel_famille_ajout_seul_trg', 'ent_san_ajout_seul', 'mouvements,urgences', false),
-        ('ent_san_remise', 'ent_san_remise_ajout_seul_trg', 'ent_san_ajout_seul', 'mouvements,urgences', true),
-        ('ent_san_presentation_refusee', 'ent_san_presentation_refusee_ajout_seul_trg', 'ent_san_ajout_seul', 'mouvements,urgences', false),
-        ('ent_san_consigne', 'ent_san_consigne_garde_trg', 'ent_san_consigne_garde', 'consignes', true),
-        ('ent_san_consigne_audience', 'ent_san_consigne_audience_ajout_seul_trg', 'ent_san_ajout_seul', 'consignes', false),
-        ('ent_san_pai', 'ent_san_pai_garde_trg', 'ent_san_pai_garde', 'pai', true),
-        ('ent_san_pai_version', 'ent_san_pai_version_garde_trg', 'ent_san_pai_version_garde', 'pai', false),
-        ('ent_san_pai_version_consigne', 'ent_san_pai_version_consigne_ajout_seul_trg', 'ent_san_ajout_seul', 'pai', false),
-        ('ent_san_pai_signature', 'ent_san_pai_signature_ajout_seul_trg', 'ent_san_ajout_seul', 'pai', false),
-        ('ent_san_pai_opposition', 'ent_san_pai_opposition_garde_trg', 'ent_san_pai_opposition_garde', 'pai', false),
-        ('ent_san_pai_ordonnance', 'ent_san_pai_ordonnance_ajout_seul_trg', 'ent_san_ajout_seul', 'pai', false),
-        ('ent_san_pai_reconduction', 'ent_san_pai_reconduction_garde_trg', 'ent_san_pai_reconduction_garde', 'pai', false),
-        ('ent_san_pai_formation', 'ent_san_pai_formation_garde_trg', 'ent_san_pai_formation_garde', 'pai', false),
-        ('ent_san_inaptitude', 'ent_san_inaptitude_garde_trg', 'ent_san_inaptitude_garde', 'inaptitudes', true),
-        ('ent_san_vaccination_admission', 'ent_san_vaccination_admission_ajout_seul_trg', 'ent_san_ajout_seul', 'vaccination', true),
-        ('ent_san_accident', 'ent_san_accident_ajout_seul_trg', 'ent_san_ajout_seul', 'accidents', true),
-        ('ent_san_crise_cas', 'ent_san_crise_cas_garde_trg', 'ent_san_crise_cas_garde', 'crises', true),
-        ('ent_san_crise_contacts', 'ent_san_crise_contacts_ajout_seul_trg', 'ent_san_ajout_seul', 'crises', false),
-        ('ent_san_eviction', 'ent_san_eviction_garde_trg', 'ent_san_eviction_garde', 'crises', true),
-        ('ent_san_acces', 'ent_san_acces_garde_trg', 'ent_san_acces_garde', 'acces', true),
+        ('ent_san_mouvement', 'ent_san_mouvement_garde_trg', 'ent_san_mouvement_garde', 'mouvements,urgences', true, 'id'),
+        ('ent_san_mouvement_correction', 'ent_san_mouvement_correction_ajout_seul_trg', 'ent_san_ajout_seul', 'mouvements,urgences', false, 'mouvement_id'),
+        ('ent_san_mouvement_mesure', 'ent_san_mouvement_mesure_ajout_seul_trg', 'ent_san_ajout_seul', 'mouvements,urgences', false, 'mouvement_id'),
+        ('ent_san_appel_famille', 'ent_san_appel_famille_ajout_seul_trg', 'ent_san_ajout_seul', 'mouvements,urgences', false, 'mouvement_id'),
+        ('ent_san_remise', 'ent_san_remise_ajout_seul_trg', 'ent_san_ajout_seul', 'mouvements,urgences', true, 'mouvement_id'),
+        ('ent_san_presentation_refusee', 'ent_san_presentation_refusee_ajout_seul_trg', 'ent_san_ajout_seul', 'mouvements,urgences', false, 'mouvement_id'),
+        ('ent_san_consigne', 'ent_san_consigne_garde_trg', 'ent_san_consigne_garde', 'consignes', true, 'id'),
+        ('ent_san_consigne_audience', 'ent_san_consigne_audience_ajout_seul_trg', 'ent_san_ajout_seul', 'consignes', false, 'consigne_id'),
+        ('ent_san_pai', 'ent_san_pai_garde_trg', 'ent_san_pai_garde', 'pai', true, 'id'),
+        ('ent_san_pai_version', 'ent_san_pai_version_garde_trg', 'ent_san_pai_version_garde', 'pai', false, 'pai_id'),
+        ('ent_san_pai_version_consigne', 'ent_san_pai_version_consigne_ajout_seul_trg', 'ent_san_ajout_seul', 'pai', false, 'version_id'),
+        ('ent_san_pai_signature', 'ent_san_pai_signature_ajout_seul_trg', 'ent_san_ajout_seul', 'pai', false, 'version_id'),
+        ('ent_san_pai_opposition', 'ent_san_pai_opposition_garde_trg', 'ent_san_pai_opposition_garde', 'pai', false, 'version_id'),
+        ('ent_san_pai_ordonnance', 'ent_san_pai_ordonnance_ajout_seul_trg', 'ent_san_ajout_seul', 'pai', false, 'pai_id'),
+        ('ent_san_pai_reconduction', 'ent_san_pai_reconduction_garde_trg', 'ent_san_pai_reconduction_garde', 'pai', false, 'pai_id'),
+        ('ent_san_pai_formation', 'ent_san_pai_formation_garde_trg', 'ent_san_pai_formation_garde', 'pai', false, 'pai_id'),
+        ('ent_san_inaptitude', 'ent_san_inaptitude_garde_trg', 'ent_san_inaptitude_garde', 'inaptitudes', true, 'id'),
+        ('ent_san_vaccination_admission', 'ent_san_vaccination_admission_ajout_seul_trg', 'ent_san_ajout_seul', 'vaccination', true, 'id'),
+        ('ent_san_accident', 'ent_san_accident_ajout_seul_trg', 'ent_san_ajout_seul', 'accidents', true, 'id'),
+        ('ent_san_crise_cas', 'ent_san_crise_cas_garde_trg', 'ent_san_crise_cas_garde', 'crises', true, 'id'),
+        ('ent_san_crise_contacts', 'ent_san_crise_contacts_ajout_seul_trg', 'ent_san_ajout_seul', 'crises', false, 'cas_id'),
+        ('ent_san_eviction', 'ent_san_eviction_garde_trg', 'ent_san_eviction_garde', 'crises', true, 'id'),
+        ('ent_san_acces', 'ent_san_acces_garde_trg', 'ent_san_acces_garde', 'acces', true, 'id'),
         ('ent_infirmerie_passage_correction', 'ent_infirmerie_passage_correction_ajout_seul',
-            'ent_trg_infirmerie_passage_correction_ajout_seul', 'dossier', false),
+            'ent_trg_infirmerie_passage_correction_ajout_seul', 'dossier', false, 'passage_id'),
         ('ent_pai_version_instantane', 'ent_pai_version_instantane_ajout_seul',
-            'ent_trg_pai_version_instantane_ajout_seul', 'dossier', false)
-    ) AS v(tab, nom, fonction, categories, par_eleve)
+            'ent_trg_pai_version_instantane_ajout_seul', 'dossier', false, 'id')
+    ) AS v(tab, nom, fonction, categories, par_eleve, cible)
     LOOP
         EXECUTE format('DROP TRIGGER IF EXISTS %I ON public.%I', g.nom, g.tab);
         EXECUTE format('CREATE TRIGGER %I BEFORE UPDATE ON public.%I FOR EACH ROW EXECUTE FUNCTION public.%I()',
                        g.nom, g.tab, g.fonction);
         EXECUTE format('DROP TRIGGER IF EXISTS %I ON public.%I', g.nom || '_suppr', g.tab);
         EXECUTE format('CREATE TRIGGER %I BEFORE DELETE ON public.%I FOR EACH ROW WHEN (NOT public.ent_san_destruction_ouverte('
-                       || 'OLD.etablissement_id, %L::text[], %s)) EXECUTE FUNCTION public.%I()',
+                       || 'OLD.etablissement_id, %L::text[], %s, OLD.%I)) EXECUTE FUNCTION public.%I()',
                        g.nom || '_suppr', g.tab, '{' || g.categories || '}',
-                       CASE WHEN g.par_eleve THEN 'OLD.eleve_id' ELSE 'NULL::uuid' END, g.fonction);
+                       CASE WHEN g.par_eleve THEN 'OLD.eleve_id' ELSE 'NULL::uuid' END, g.cible, g.fonction);
     END LOOP;
 END $$;
 
@@ -204,4 +263,4 @@ ALTER TABLE public.ent_san_acces ADD CONSTRAINT ent_san_acces_categorie_check CH
     'liaison')) NOT VALID;
 
 SELECT public.ent_rls_poser(ARRAY['ent_san_conservation', 'ent_san_gel', 'ent_san_destruction',
-    'ent_san_destruction_objet', 'ent_san_liaison']);
+    'ent_san_destruction_objet', 'ent_san_destruction_cible', 'ent_san_liaison']);
