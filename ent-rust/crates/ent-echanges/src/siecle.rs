@@ -9,7 +9,7 @@
 //! réels : le lecteur est volontairement **tolérant sur la forme** (champ en attribut ou en
 //! balise, structure de l'élève en balise ou dans `STRUCTURES_ELEVE`) mais **ne devine pas le
 //! sens** : une valeur non reconnue est signalée dans le rapport, jamais inventée. Les codes
-//! de régime SIECLE ne sont pas repris (table non confirmée). Les codes de parenté (10 père,
+//! de régime (`CODE_REGIME`) suivent la nomenclature nationale. Les codes de parenté (10 père,
 //! 20 mère, 30 tuteur) sont une hypothèse annoncée dans le rapport.
 //!
 //! Sécurité : `roxmltree` refuse toute DTD (pas d'entités externes ni d'expansion), le nombre
@@ -80,6 +80,8 @@ pub struct EleveSiecle {
     /// `M` ou `F`.
     pub sexe: Option<String>,
     pub division: Option<String>,
+    /// `externe`, `demi_pension` ou `interne` (depuis `CODE_REGIME`).
+    pub regime: Option<String>,
     pub responsables: Vec<ResponsableSiecle>,
 }
 
@@ -356,11 +358,7 @@ pub fn lire(f: &FichiersSiecle) -> Result<LectureSiecle, ErreurSiecle> {
          de plusieurs établissements. Relisez l'aperçu avant de valider."
             .into(),
     );
-    rapport.notes.push(
-        "Le régime (externe, demi-pensionnaire, interne) n'est pas repris : la table des codes \
-         SIECLE n'est pas confirmée. Les adresses et le NUMEN ne sont jamais lus."
-            .into(),
-    );
+    rapport.notes.push("Les adresses et le NUMEN ne sont jamais lus.".into());
 
     let doc = analyser(f.eleves)?;
     rapport.uai = uai_de(&doc);
@@ -443,6 +441,7 @@ pub fn lire(f: &FichiersSiecle) -> Result<LectureSiecle, ErreurSiecle> {
                 date_naissance: champ(&n, "DATE_NAISS").unwrap_or_default(),
                 sexe: None,
                 division: divisions.get(&eleve_id).cloned(),
+                regime: None,
                 responsables: Vec::new(),
             });
             continue;
@@ -468,6 +467,31 @@ pub fn lire(f: &FichiersSiecle) -> Result<LectureSiecle, ErreurSiecle> {
         if division.is_none() {
             rapport.nb_sans_division += 1;
         }
+        // Codes de la nomenclature nationale (BCN), un caractère.
+        let regime = match champ(&n, "CODE_REGIME").as_deref() {
+            None => None,
+            Some("0" | "1") => Some("externe"),
+            Some("2" | "6") => Some("demi_pension"),
+            Some("3" | "5") => Some("interne"),
+            Some("4") => {
+                // Inscrit à l'internat sans y dormir : les repas sont le seul service repris.
+                rapport.avertir(
+                    "regime_a_verifier",
+                    "interne externé : repris en demi-pension, à vérifier".into(),
+                    Some(&eleve_id),
+                );
+                Some("demi_pension")
+            }
+            Some(_) => {
+                rapport.avertir(
+                    "regime_inconnu",
+                    "code de régime non reconnu : non repris".into(),
+                    Some(&eleve_id),
+                );
+                None
+            }
+        }
+        .map(str::to_string);
         eleves.push(EleveSiecle {
             eleve_id,
             ine,
@@ -476,6 +500,7 @@ pub fn lire(f: &FichiersSiecle) -> Result<LectureSiecle, ErreurSiecle> {
             date_naissance,
             sexe: sexe_n,
             division,
+            regime,
             responsables: Vec::new(),
         });
     }
@@ -752,7 +777,7 @@ pub fn vers_csv_scolia(eleves: &[EleveSiecle]) -> String {
             e.sexe.clone().unwrap_or_default(),
             e.ine.clone().unwrap_or_default(),
             e.division.clone().unwrap_or_default(),
-            String::new(),
+            e.regime.clone().unwrap_or_default(),
         ];
         for i in 0..2 {
             match e.responsables.get(i) {

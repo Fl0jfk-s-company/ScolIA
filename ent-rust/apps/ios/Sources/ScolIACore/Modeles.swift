@@ -321,6 +321,8 @@ public struct EnfantFamille: Codable, Identifiable, Hashable, Sendable {
     public let peutVoirNotes: Bool
     public let peutVoirVs: Bool
     public let peutJustifierAbsence: Bool
+    /// Ce responsable peut autoriser les sorties (le serveur reste juge). Absent : traité comme faux.
+    public var peutAutoriserSorties: Bool? = nil
     /// Rubriques ouvertes à ce responsable. Absent (cache ou serveur plus ancien) : tout s'affiche, le serveur juge.
     public var rubriques: [String]? = nil
 
@@ -425,15 +427,23 @@ public struct MsgPiece: Codable, Identifiable, Sendable {
 public struct Message: Codable, Identifiable, Sendable {
     public let id: String
     public let filId: String
+    /// Absent d'un cache plus ancien.
+    public let auteurUserId: String?
     public let auteurLabel: String?
     public let corps: String
     public let createdAt: String
     public let pieces: [MsgPiece]
+    /// Traduction pour la langue du lecteur ; `corps` reste l'original.
+    public let traduction: Traduction?
 }
 
 public struct FilDetail: Codable, Sendable {
     public let fil: MsgFil
     public let messages: [Message]
+    /// `false` : lecture seule (fil gelé ou clos, participation suspendue).
+    public let peutRepondre: Bool?
+    /// Personnel : langue lue par la famille, quand ce n'est pas le français.
+    public let langueFamille: String?
 }
 
 public struct Annonce: Codable, Identifiable, Sendable {

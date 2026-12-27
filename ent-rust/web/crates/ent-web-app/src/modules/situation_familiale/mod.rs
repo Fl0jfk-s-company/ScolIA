@@ -7,6 +7,13 @@ mod liens;
 pub mod modele;
 mod residence;
 
+/// `(identifiant, libellé)` des foyers des responsables d'un élève.
+pub(crate) fn foyers_des_responsables(
+    responsables: &[ent_types::dossier::ResponsableDto],
+) -> Vec<(String, String)> {
+    residence::foyers(responsables)
+}
+
 use ent_web_api::ApiError;
 use ent_web_ui::{EnTetePage, EtatVide, Squelette};
 use leptos::prelude::*;
@@ -58,6 +65,9 @@ pub fn PageSituationFamiliale() -> impl IntoView {
                 view! {
                     <p><a href=format!("/web/eleves/{eleve}/dossier")>"Retour au dossier"</a></p>
                     <EnTetePage titre=titre surtitre="Situation familiale".to_string()/>
+                    <Show when=move || moteur.with(|d| d.a("personnes.gerer"))>
+                        <p><a href=format!("/web/eleves/{eleve}/famille/separation")>"Séparer un foyer…"</a></p>
+                    </Show>
                     <liens::Liens responsables=responsables.get_value() recharger=recharger/>
                     <interdictions::Interdictions eleve=eleve responsables=responsables.get_value()
                         contacts=contacts liste=interdictions recharger=recharger/>

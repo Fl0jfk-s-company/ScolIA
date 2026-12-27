@@ -570,19 +570,10 @@ impl PgFoyerRepo {
         eleve_id: Uuid,
         droit: Option<DroitLien>,
     ) -> Result<Vec<Uuid>, DomainError> {
-        let vue = DroitLien::vue_sql(droit);
-        sqlx::query_scalar(&format!(
-            "SELECT DISTINCT l.user_id FROM {vue} l
-              WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.user_id IS NOT NULL
-                AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve nps
-                                 WHERE nps.etablissement_id = l.etablissement_id AND nps.personne_id = l.personne_id
-                                   AND nps.ne_pas_solliciter)"
-        ))
-        .bind(etablissement_id)
-        .bind(eleve_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
-        .await
-        .map_err(map_sqlx)
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        crate::dossier_destinataires::comptes_a_prevenir(&mut tx, etablissement_id, eleve_id, droit, false)
+            .await
+            .map_err(map_sqlx)
     }
 
     /// Liens à qui une communication à propos de l'élève peut être adressée (M0a, D1 et D6) :
@@ -818,7 +809,8 @@ impl PgFoyerRepo {
         .map_err(map_sqlx)
     }
 
-    /// E-mails des **payeurs actifs** d'un foyer (facture, quittance : D-014).
+    /// E-mails des **payeurs actifs** d'un foyer (facture, quittance : D-014), sans celui qu'une interdiction de
+    /// communication (ou une ordonnance de protection) vise pour un des enfants du compte.
     pub async fn emails_payeurs_foyer(
         &self,
         etablissement_id: Uuid,
@@ -832,6 +824,15 @@ impl PgFoyerRepo {
             JOIN ent_fin_payeur_compte pc ON pc.etablissement_id = l.etablissement_id AND pc.lien_id = l.id AND pc.foyer_id = $2
             WHERE l.etablissement_id = $1
               AND u.email IS NOT NULL AND trim(u.email) <> ''
+              -- La facture du compte porte tous ses enfants : interdit de communication pour l'un, rien ne part.
+              AND NOT EXISTS (
+                SELECT 1
+                  FROM ent_fin_payeur_compte pc2
+                  JOIN ent_eleve_lien l2 ON l2.etablissement_id = pc2.etablissement_id AND l2.id = pc2.lien_id
+                 CROSS JOIN LATERAL ent_lien_interdictions(l2.etablissement_id, l2.eleve_id, l2.id, l2.personne_id,
+                                                           l2.created_at) x
+                 WHERE pc2.etablissement_id = l.etablissement_id AND pc2.foyer_id = $2 AND l2.user_id = l.user_id
+                   AND ('communication' = ANY (x.objet) OR x.fondement = 'ordonnance_protection'))
             ORDER BY u.email
             "#,
         )

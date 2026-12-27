@@ -90,8 +90,10 @@ private struct FicheAllegee: View {
                     }
                 }
             }
+            AppelerFamille(modele: modele, eleveId: ligne.id)
         }
         .navigationTitle(FicheEleve.nomComplet(ligne))
+        .masqueSiCapture()
     }
 }
 #endif

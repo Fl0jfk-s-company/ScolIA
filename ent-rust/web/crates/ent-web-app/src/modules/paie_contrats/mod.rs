@@ -3,9 +3,13 @@
 //! Le serveur reste l'autorité : droits, types et motifs, séparation préparation / signature, journalisation des lectures.
 
 mod documents;
-mod fichiers;
+pub mod dossier_paie;
+mod employeur;
+pub(crate) mod fichiers;
 pub mod modele;
 mod pieces_attendues;
+mod profil;
+mod solde;
 
 use ent_types::paie_rh::{ContratDto, SalarieDto};
 use ent_web_api::ApiError;
@@ -48,6 +52,7 @@ pub fn PageSalaries() -> impl IntoView {
             if salaries || pieces {
                 view! {
                     {salaries.then(|| view! { <Salaries/> })}
+                    {pieces.then(|| view! { <employeur::Employeurs/> })}
                     {pieces.then(|| view! { <pieces_attendues::PiecesAttendues/> })}
                 }.into_any()
             } else {
@@ -67,6 +72,8 @@ enum Geste {
     Fin(Uuid),
     Essai(Uuid),
     Annuler(Uuid),
+    Profil(Uuid),
+    Solde(Uuid),
 }
 
 #[component]
@@ -110,7 +117,7 @@ fn Salaries() -> impl IntoView {
                             {l.into_iter().map(|s| {
                                 let employeur = noms.iter().find(|(id, _)| *id == s.employeur_id).map(|(_, n)| n.clone()).unwrap_or_else(|| "Employeur".to_string());
                                 let pour_choix = s.clone();
-                                let nom = agents.iter().find(|(id, _)| *id == s.agent_id).map(|(_, n)| n.clone());
+                                let nom = agents.iter().find(|(id, _)| *id == s.agent_id).map(|(_, n)| n.clone()).or_else(|| s.nom.clone());
                                 let iban = match (&s.iban_masque, s.iban_en_attente) {
                                     (_, true) => "IBAN en attente de validation".to_string(),
                                     (Some(i), false) => format!("IBAN {i}"),
@@ -149,6 +156,16 @@ fn Contrats(salarie: SalarieDto, version: RwSignal<u32>, ecriture: Ecriture) -> 
             <h2 id="ctr-titre" class="vs-section-titre">{format!("Contrats du salarié {}", salarie.matricule)}</h2>
             {move || moteur.get().peut_lire_salaries_rh().then(|| view! { <Dossier salarie=sid version=version ecriture=ecriture/> })}
             {move || moteur.get().peut_preparer_contrats().then(|| view! { <Preparation salarie=sid ecriture=ecriture/> })}
+            {move || {
+                let m = moteur.get();
+                let annuler = m.peut_calculer_paie();
+                m.peut_lire_calculs_paie().then(|| view! {
+                    <solde::Soldes salarie=sid version=version annuler=annuler ecriture=ecriture/>
+                    {annuler.then(|| view! {
+                        <p><a href=ent_web_api::lien_archive_du_salarie(sid) target="_blank" rel="external noopener noreferrer">"Archive de tous ses bulletins, à lui remettre à son départ (nouvel onglet)"</a></p>
+                    })}
+                })
+            }}
             {move || match contrats.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement des contrats…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| contrats.refetch())/> }.into_any(),
@@ -167,6 +184,8 @@ fn Contrats(salarie: SalarieDto, version: RwSignal<u32>, ecriture: Ecriture) -> 
                 Geste::Essai(id) => view! { <Essai contrat=id geste=geste ecriture=ecriture/> }.into_any(),
                 Geste::Annuler(id) => view! { <Annulation contrat=id geste=geste ecriture=ecriture/> }.into_any(),
                 Geste::Fin(id) => view! { <Fin contrat=id geste=geste ecriture=ecriture/> }.into_any(),
+                Geste::Profil(id) => view! { <profil::Profil contrat=id geste=geste version=version ecriture=ecriture/> }.into_any(),
+                Geste::Solde(id) => view! { <solde::Solde contrat=id geste=geste ecriture=ecriture/> }.into_any(),
             })}
         </section>
     }
@@ -188,6 +207,9 @@ fn ligne_contrat(
     let essai = peut_renouveler_essai(&c) && m.peut_gerer_dossiers_rh();
     let annuler = peut_annuler_contrat(&c) && m.peut_preparer_contrats();
     let avenants = c.avenants.clone();
+    let signe = matches!(c.etat.as_str(), "signe" | "en_cours" | "rompu" | "termine");
+    let cotisation = signe && m.peut_calculer_paie();
+    let solde = signe && (c.au.is_some() || c.fin_le.is_some()) && m.peut_calculer_paie();
     let duree = c.duree_hebdo_minutes.map(phrase_duree);
     let signatures = match (c.signe_salarie_le, c.signe_employeur_le) {
         (Some(s), Some(e)) => Some(format!(
@@ -219,6 +241,12 @@ fn ligne_contrat(
             })}
             {remu.then(|| view! {
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| geste.set(Some(Geste::Remuneration(id))))>"Rémunération"</Bouton>
+            })}
+            {cotisation.then(|| view! {
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| geste.set(Some(Geste::Profil(id))))>"Profil de cotisation"</Bouton>
+            })}
+            {solde.then(|| view! {
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| geste.set(Some(Geste::Solde(id))))>"Solde de tout compte"</Bouton>
             })}
             {avenant.then(|| view! {
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| geste.set(Some(Geste::Avenant(id))))>"Préparer un avenant"</Bouton>
@@ -307,7 +335,7 @@ fn Preparation(salarie: Uuid, ecriture: Ecriture) -> impl IntoView {
             {move || (type_contrat.get() == "cdd" && motif.get() == "remplacement").then(|| {
                 let mut options = vec![(String::new(), "Choisir…".to_string())];
                 if let Some(Ok(l)) = collegues.get() {
-                    options.extend(l.into_iter().filter(|c| c.id != salarie).map(|c| (c.id.to_string(), format!("Salarié {}", c.matricule))));
+                    options.extend(l.into_iter().filter(|c| c.id != salarie).map(|c| (c.id.to_string(), c.nom.clone().map_or_else(|| format!("Salarié {}", c.matricule), |n| format!("{n} (matricule {})", c.matricule)))));
                 }
                 view! { <Selection id="ctr-remplace" libelle="Salarié remplacé" valeur=remplace options=options requis=true/> }
             })}

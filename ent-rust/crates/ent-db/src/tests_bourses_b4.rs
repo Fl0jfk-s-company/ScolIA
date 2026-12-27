@@ -91,6 +91,7 @@ async fn la_famille_lit_les_versements_de_ses_enfants_sans_la_reference_et_la_co
     let a_verser = ent.bourses_echeances_liste_for_actor(etab, compta, "compta", Some("prevue".into()), Some(2)).await.unwrap();
     assert!(a_verser.iter().any(|x| x.dossier_id == d.id && x.trimestre == 2));
     assert!(a_verser.iter().all(|x| x.statut == "prevue" && x.trimestre == 2));
+    assert!(a_verser.iter().filter(|x| x.dossier_id == d.id).all(|x| x.eleve_nom.is_some() && x.eleve_prenom.is_some()), "la liste dit à qui verser");
     assert!(matches!(ent.bourses_echeances_liste_for_actor(etab, compta, "compta", Some("payee".into()), None).await, Err(EntDbError::Refus(RefusMetier::Invalide, _))));
     assert!(matches!(ent.bourses_echeances_liste_for_actor(etab, compta, "compta", None, Some(4)).await, Err(EntDbError::Refus(RefusMetier::Invalide, _))));
     assert!(ent.bourses_echeances_liste_for_actor(etab, cast.parent_lea.user_id, "parent", None, None).await.is_err());

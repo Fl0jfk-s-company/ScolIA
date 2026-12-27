@@ -90,6 +90,15 @@ async fn fonds_social_anonyme_decision_urgence_credits_et_application() {
         .so6_instruire(etab, ass, "psy", demande, "t2", "parent_seul", "favorable")
         .await
         .is_err());
+    // La direction ne lit pas la liste nominative : elle inscrit et décide en urgence depuis les dossiers anonymes en attente.
+    assert!(ent.so6_demandes_nominatives(etab, direction, "direction").await.is_err());
+    let attente = ent.so6_en_attente(etab, direction, "direction").await.unwrap();
+    assert!(attente.iter().any(|d| d.demande_id == demande && d.avis_ass.as_deref() == Some("favorable")));
+    assert!(!serde_json::to_string(&attente).unwrap().contains(&cast.eleve_lea_id.to_string()), "aucune identité");
+    for (qui, role) in [(parent, "parent"), (ass, "psy"), (compta, "compta")] {
+        assert!(ent.so6_en_attente(etab, qui, role).await.is_err(), "{role}");
+    }
+    assert!(!ent.so6_demandes_nominatives(etab, ass, "psy").await.unwrap()[0].eleve_nom.is_empty());
     // Séance : la commission ne voit que des dossiers anonymes.
     let seance = ent
         .so6_commission_creer(
@@ -110,6 +119,9 @@ async fn fonds_social_anonyme_decision_urgence_credits_et_application() {
         .unwrap();
     assert_eq!(dossiers.len(), 1);
     assert_eq!(dossiers[0].numero_anonyme, numero);
+    let seances = ent.so6_commissions(etab, membre, "cpe").await.unwrap();
+    assert!(seances.iter().any(|c| c.id == seance && c.dossiers == 1));
+    assert!(ent.so6_commissions(etab, parent, "parent").await.is_err());
     let json = serde_json::to_string(&dossiers).unwrap();
     assert!(
         !json.contains(&cast.eleve_lea_id.to_string()),
@@ -133,11 +145,13 @@ async fn fonds_social_anonyme_decision_urgence_credits_et_application() {
         .so6_decider(etab, membre, "cpe", seance, demande, 1_000, "cantine")
         .await
         .is_err());
+    assert!(ent.so6_en_attente(etab, direction, "direction").await.unwrap().is_empty(), "décidé : plus en attente");
     // Application : réservée au gestionnaire, une fois ; l'identité n'apparaît qu'ici.
     assert!(ent.so6_a_appliquer(etab, membre, "cpe").await.is_err());
     let a_faire = ent.so6_a_appliquer(etab, compta, "compta").await.unwrap();
     assert_eq!(a_faire.len(), 1);
     assert_eq!(a_faire[0].eleve_id, cast.eleve_lea_id);
+    assert!(!a_faire[0].eleve_nom.is_empty());
     ent.so6_appliquer(etab, compta, "compta", decision, None)
         .await
         .unwrap();
@@ -172,6 +186,8 @@ async fn fonds_social_anonyme_decision_urgence_credits_et_application() {
         .execute(ent.pool_verif())
         .await
         .unwrap();
+    let a_ratifier = ent.so6_urgences_a_ratifier(etab, membre, "cpe").await.unwrap();
+    assert!(a_ratifier.iter().any(|u| u.decision_id == urgente && u.montant_accorde_centimes == 1_000));
     let r = ent.so6_ratifier(etab, direction, "direction", urgente).await;
     assert!(
         matches!(r, Err(crate::service::EntDbError::Refus(crate::service::RefusMetier::Conflit, _))),
