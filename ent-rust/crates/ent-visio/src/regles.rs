@@ -200,6 +200,10 @@ pub fn composition_valide(c: Contexte, presents: &[Qualite]) -> Result<(), Refus
     if eleves && !k.eleves_admis {
         return Err(Refus::EleveInterdit);
     }
+    // La salle d'essai n'a qu'une personne : un élève seul n'est pas « entre élèves » (VIS-252).
+    if c == Contexte::Essai && presents.len() <= 1 {
+        return Ok(());
+    }
     if eleves && !adulte {
         return Err(if exterieur {
             Refus::ExterieurAvecEleves

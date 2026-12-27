@@ -500,6 +500,10 @@ pub enum Action {
     VisioAnimer,
     /// Socle 33, lot VI1c : paramétrer la visio de l'établissement (enregistrement, seuils).
     VisioParametrer,
+    /// Socle 33, lot VI1 : appeler un collègue ou un groupe depuis une conversation (personnels).
+    VisioAppeler,
+    /// Socle 33, lot VI5 : inviter un extérieur par lien nominatif vérifié par code.
+    VisioInviterExterne,
     /// Socle 30, lot CH1 : utiliser l'assistant (tâches de base, pour soi). Nécessaire mais jamais suffisant : l'assistant ne lit
     /// que ce que les droits de la personne lui ouvrent déjà, et seulement si l'établissement a activé l'IA.
     IaUtiliser,
@@ -1690,6 +1694,8 @@ impl Action {
         VisioEntrer,
         VisioAnimer,
         VisioParametrer,
+        VisioAppeler,
+        VisioInviterExterne,
         IaUtiliser,
         IaParametrer,
         IaJournalLire,
@@ -2032,6 +2038,8 @@ impl Action {
             Self::VisioEntrer => "visio.entrer",
             Self::VisioAnimer => "visio.animer",
             Self::VisioParametrer => "visio.parametrer",
+            Self::VisioAppeler => "visio.appeler",
+            Self::VisioInviterExterne => "visio.inviter_externe",
             Self::IaUtiliser => "ia.utiliser",
             Self::IaParametrer => "ia.parametrer",
             Self::IaJournalLire => "ia.journal.lire",
@@ -2558,6 +2566,8 @@ impl Action {
             Self::VisioEntrer => "Rejoindre une salle de visioconférence dont on est un participant attendu",
             Self::VisioAnimer => "Tenir une salle de visioconférence : ouvrir, admettre, exclure, fermer",
             Self::VisioParametrer => "Paramétrer la visioconférence de l'établissement",
+            Self::VisioAppeler => "Appeler des collègues en visio depuis une conversation",
+            Self::VisioInviterExterne => "Inviter une personne extérieure à une visio par lien nominatif",
             Self::IaUtiliser => "Utiliser l'assistant IA (dans la limite de ses propres droits)",
             Self::IaParametrer => "Paramétrer l'IA de l'établissement : activation, quotas, tâches ouvertes, coupe-circuit",
             Self::IaJournalLire => "Lire le journal de l'IA de l'établissement (sans le contenu des échanges)",
@@ -3195,7 +3205,7 @@ impl Action {
             | Self::SuiviVeilleLire
             | Self::SuiviPastilleLire
             | Self::SuiviStatistiquesLire => &[Portee::Etablissement],
-            Self::VisioEntrer | Self::VisioAnimer | Self::VisioParametrer => &[Portee::Etablissement],
+            Self::VisioEntrer | Self::VisioAnimer | Self::VisioParametrer | Self::VisioAppeler | Self::VisioInviterExterne => &[Portee::Etablissement],
             // Socle 30, lot CH1 : droits d'usage de l'IA ; ils ne donnent accès à aucune donnée (celles-ci viennent des socles).
             Self::IaUtiliser | Self::IaParametrer | Self::IaJournalLire | Self::IaDonneesSensibles => &[Portee::Etablissement],
             // Socle 23, lot B1 : la planification des conseils est d'établissement entier.
@@ -4615,6 +4625,10 @@ fn socle_8_notifications(role: Role, d: &mut Vec<(Action, Portee)>) {
 fn socle_33_visio(role: Role, d: &mut Vec<(Action, Portee)>) {
     use Action::*;
     d.push((VisioEntrer, Portee::Etablissement));
+    d.push((VisioAppeler, Portee::Etablissement));
+    if matches!(role, Role::Admin | Role::Direction | Role::Administratif) {
+        d.push((VisioInviterExterne, Portee::Etablissement));
+    }
     if matches!(role, Role::Admin | Role::Direction | Role::Administratif | Role::Cpe | Role::Prof | Role::Infirmerie | Role::Psy) {
         d.push((VisioAnimer, Portee::Etablissement));
     }

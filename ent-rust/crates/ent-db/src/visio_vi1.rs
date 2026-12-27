@@ -61,7 +61,7 @@ impl LigneSalle {
 const COLONNES_SALLE: &str =
     "id, contexte, contexte_id, cle_media, salle_attente, e2ee, chat_ouvert, etat";
 
-async fn journaliser(
+pub(crate) async fn journaliser(
     c: &mut PgConnection,
     etab: Uuid,
     salle: Option<Uuid>,
@@ -423,6 +423,26 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+        // R-VI17 : le chat s'efface avec la session, sauf compte rendu de réunion annoncé.
+        sqlx::query(
+            "DELETE FROM ent_visio_message m WHERE m.etablissement_id = $1 AND m.session_id = $2 \
+               AND NOT EXISTS (SELECT 1 FROM ent_visio_salle s WHERE s.etablissement_id = $1 AND s.id = $3 AND s.chat_conserve)",
+        )
+        .bind(etab)
+        .bind(session_id)
+        .bind(salle_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        sqlx::query(
+            "UPDATE ent_visio_sous_groupe SET fin = GREATEST($3, debut) WHERE etablissement_id = $1 AND session_id = $2 AND fin IS NULL",
+        )
+        .bind(etab)
+        .bind(session_id)
+        .bind(maintenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         journaliser(
             &mut tx,
             etab,

@@ -71,7 +71,7 @@ impl PgEnt {
         })
     }
 
-    async fn visio_nom_usage(
+    pub(crate) async fn visio_nom_usage(
         &self,
         etab: Uuid,
         user: Uuid,
@@ -186,6 +186,9 @@ impl PgEnt {
                 peut_publier: droits.peut_publier,
                 peut_partager_ecran: droits.peut_partager_ecran,
                 peut_moderer: droits.peut_moderer,
+                micro: droits.peut_publier,
+                camera: droits.peut_publier,
+                donnees: droits.peut_publier,
                 valide_jusqu_a: maintenant + Duration::seconds(VALIDITE_JETON_SECONDES),
             })
             .map_err(|_| conflit("le serveur de visioconférence est indisponible"))?;

@@ -282,6 +282,8 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
         ),
         // Vérification publique des documents (socle 7, D3) : un code de 60 bits ne se devine pas, mais la page est
         // publique ; seau par IP (le dépôt de fichier, plus lourd, est plus strict).
+        // Invité de visio sans compte (socle 33) : lien et code, cinq essais en base ; plafond par IP en plus.
+        "/visio/invitation/entrer" => r("VISIO_INVITE", Some(Quota::new(30, 300)), None, None),
         "/verifier/{code}" => r("VERIFIER_CODE", Some(Quota::new(30, 300)), None, None),
         "/verifier" => r("VERIFIER_DEPOT", Some(Quota::new(10, 300)), None, None),
         // Maître d'apprentissage (socle 51, PBA9) : jeton de 256 bits dans l'adresse ; seau par IP.
@@ -398,6 +400,7 @@ mod tests_pf2 {
             "/edt/abonnements/flux/{jeton}",
             "/invitations/personnel/consulter",
             "/invitations/personnel/accepter",
+            "/visio/invitation/entrer",
             "/auth/oidc/complete",
             "/auth/oidc/public",
         ] {
