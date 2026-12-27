@@ -60,7 +60,7 @@ async fn s9_echus_gel_destruction_confirmee_et_journal() {
 
     // Le journal seul n'ouvre rien : la ligne doit être désignée, dans la même transaction, pour le même élève.
     let journal = "INSERT INTO ent_san_destruction (id, etablissement_id, lot_id, categorie, eleve_id, nb_lignes,
-                       reference_max, duree_mois, confirme_par) VALUES ($1, $2, $1, $3, $4, 1, CURRENT_DATE, 12, $5)";
+                       reference_max, duree_mois, confirme_par) VALUES ($1, $2, $1, $3, $4, 1, ent_aujourdhui(), 12, $5)";
     let cible = "INSERT INTO ent_san_destruction_cible (destruction_id, etablissement_id, cible_id) VALUES ($1, $2, $3)";
     let suppr = "DELETE FROM ent_san_consigne WHERE id = $1";
     let essai = |categorie: &'static str, sur: Uuid, designee: Option<Uuid>| async move {
