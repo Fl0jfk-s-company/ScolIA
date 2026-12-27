@@ -29,16 +29,60 @@ pub fn phrase_synthese(a: &ApercuSortieDto) -> String {
     }
 }
 
-/// Prélèvements encore à venir sur les factures de l'élève : à arrêter ou ajuster à la main avec la famille.
+/// Ce que le départ change pour les prélèvements : l'arrêt proposé (ou fait seul), ceux déjà remis à la banque et ceux
+/// d'une facture partagée, qui restent à traiter à la main avec la famille.
 pub fn phrase_prelevements(a: &ApercuSortieDto) -> Option<String> {
-    (a.prelevements_a_venir > 0).then(|| {
-        format!(
-            "{} prélèvement{} à venir ({}) sur les factures de cet élève : à vérifier avec la famille avant le départ. Une facture partagée avec un frère ou une sœur peut en porter une partie.",
+    let mut morceaux = Vec::new();
+    let pluriel = |n: i64| if n > 1 { "s" } else { "" };
+    if a.prelevements_a_venir > 0 {
+        let debut = format!(
+            "{} prélèvement{} prévu{} ({})",
             a.prelevements_a_venir,
-            if a.prelevements_a_venir > 1 { "s" } else { "" },
+            pluriel(a.prelevements_a_venir),
+            pluriel(a.prelevements_a_venir),
             euros(a.prelevements_a_venir_centimes)
+        );
+        morceaux.push(if a.arret_automatique {
+            format!(
+                "{debut} : arrêt{} automatique à l'enregistrement de la sortie",
+                pluriel(a.prelevements_a_venir)
+            )
+        } else {
+            format!("{debut} : l'arrêt est proposé ci-dessous")
+        });
+    }
+    if a.prelevements_remis > 0 {
+        morceaux.push(format!(
+            "{} prélèvement{} déjà remis à la banque : jamais modifié{}, à traiter avec la famille",
+            a.prelevements_remis,
+            pluriel(a.prelevements_remis),
+            pluriel(a.prelevements_remis)
+        ));
+    }
+    if a.prelevements_partages > 0 {
+        morceaux.push(format!(
+            "{} prélèvement{} sur une facture partagée avec un frère ou une sœur : non arrêté{}",
+            a.prelevements_partages,
+            pluriel(a.prelevements_partages),
+            pluriel(a.prelevements_partages)
+        ));
+    }
+    (!morceaux.is_empty()).then(|| format!("{}.", morceaux.join(". ")))
+}
+
+/// Compte rendu après la confirmation de l'arrêt.
+pub fn phrase_arret(r: &ent_web_api::types_finances::ArretPrelevementsDto) -> String {
+    if r.annules == 0 {
+        "Aucun prélèvement prévu à arrêter.".into()
+    } else {
+        format!(
+            "{} prélèvement{} arrêté{} ({}).",
+            r.annules,
+            if r.annules > 1 { "s" } else { "" },
+            if r.annules > 1 { "s" } else { "" },
+            euros(r.montant_centimes)
         )
-    })
+    }
 }
 
 #[cfg(test)]
@@ -59,6 +103,7 @@ mod tests {
             total_credit_centimes: avoirs.iter().sum(),
             prelevements_a_venir: prelev.0,
             prelevements_a_venir_centimes: prelev.1,
+            ..Default::default()
         }
     }
 
@@ -77,6 +122,24 @@ mod tests {
         assert!(p.contains("en 2 lignes") && p.contains("15/01/2027"), "{p}");
         assert_eq!(phrase_prelevements(&apercu(&[], (0, 0))), None);
         let q = phrase_prelevements(&apercu(&[], (2, 9_000))).unwrap();
-        assert!(q.starts_with("2 prélèvements à venir"), "{q}");
+        assert!(
+            q.starts_with("2 prélèvements prévus") && q.contains("proposé"),
+            "{q}"
+        );
+        let mut auto = apercu(&[], (1, 4_500));
+        auto.arret_automatique = true;
+        auto.prelevements_remis = 1;
+        auto.prelevements_partages = 2;
+        let t = phrase_prelevements(&auto).unwrap();
+        assert!(
+            t.contains("automatique")
+                && t.contains("déjà remis")
+                && t.contains("2 prélèvements sur une facture partagée"),
+            "{t}"
+        );
+        assert_eq!(
+            phrase_arret(&Default::default()),
+            "Aucun prélèvement prévu à arrêter."
+        );
     }
 }

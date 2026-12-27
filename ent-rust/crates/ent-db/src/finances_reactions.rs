@@ -110,6 +110,17 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
             finances::facturer_sortie(tx, etab, eleve, d, e.id, None, causalite)
                 .await
                 .map_err(err)?;
+            // Réglage de l'établissement : l'arrêt des prélèvements « prévus » se fait seul (sinon il est proposé à l'écran).
+            let (auto,): (bool,) = sqlx::query_as(
+                "SELECT COALESCE((SELECT arret_prelevements_depart_auto FROM ent_fin_parametres WHERE etablissement_id = $1), false)",
+            )
+            .bind(etab)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|x| err(finances::db(x)))?;
+            if auto {
+                finances::arreter_prelevements_depart_tx(tx, etab, eleve, d).await.map_err(err)?;
+            }
         }
         // Désistement après validation : la facture de l'année suivante ne doit pas partir.
         types::INSCRIPTION_DESISTEMENT | types::ADMISSION_ETAPE_CHANGEE => {

@@ -22,6 +22,10 @@ pub struct ReglagesFacturationAutoDto {
     /// Jour du mois (1 à 28) où le lot de prélèvements est préparé et annoncé à la comptabilité ; vide : jamais.
     #[serde(default)]
     pub lot_prelevement_jour: Option<i16>,
+    /// Au départ d'un élève, les prélèvements encore « prévus » de ses seules factures sont annulés sans confirmation
+    /// (sinon l'arrêt est proposé et confirmé en un clic). Un prélèvement déjà remis à la banque n'est jamais modifié.
+    #[serde(default)]
+    pub arret_prelevements_depart_auto: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

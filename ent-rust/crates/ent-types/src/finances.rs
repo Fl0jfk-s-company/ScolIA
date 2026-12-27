@@ -639,9 +639,27 @@ pub struct ApercuSortieDto {
     /// Avoirs que la sortie proposerait (un par ligne facturée dont des mois sont postérieurs à la sortie).
     pub avoirs: Vec<ApercuAvoirDto>,
     pub total_credit_centimes: i64,
-    /// Prélèvements SEPA encore à venir (prévus ou exportés) sur les factures de cet élève, à la date de sortie ou après.
+    /// Prélèvements « prévus » sur les seules factures de cet élève, à la date de sortie ou après : l'arrêt est proposé.
     pub prelevements_a_venir: i64,
     pub prelevements_a_venir_centimes: i64,
+    /// Déjà remis à la banque : jamais modifiés, à traiter à la main avec la famille.
+    #[serde(default)]
+    pub prelevements_remis: i64,
+    /// « Prévus » mais sur une facture partagée avec un frère ou une sœur : jamais arrêtés automatiquement.
+    #[serde(default)]
+    pub prelevements_partages: i64,
+    /// Réglage de l'établissement : l'arrêt se fait seul à l'enregistrement de la sortie.
+    #[serde(default)]
+    pub arret_automatique: bool,
+}
+
+/// Résultat de l'arrêt des prélèvements au départ.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArretPrelevementsDto {
+    pub annules: i64,
+    pub montant_centimes: i64,
+    pub remis: i64,
+    pub partages: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

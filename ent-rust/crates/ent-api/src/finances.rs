@@ -89,6 +89,7 @@ pub fn routes() -> Router<AppState> {
         .route("/scolarite/eleves/{id}/regime", post(regime))
         .route("/scolarite/eleves/{id}/sortie", post(sortie))
         .route("/scolarite/eleves/{id}/sortie/apercu", get(apercu_sortie))
+        .route("/scolarite/eleves/{id}/sortie/arret-prelevements", post(arret_prelevements_sortie))
 }
 
 #[derive(Deserialize)]
@@ -758,6 +759,20 @@ async fn apercu_sortie(
     Ok(Json(
         st.ent
             .apercu_sortie_for_actor(s.etablissement_id, s.user_id, &s.role, id, q.date)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn arret_prelevements_sortie(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Query(q): Query<FiltreApercuSortie>,
+) -> Res<Json<ArretPrelevementsDto>> {
+    Ok(Json(
+        st.ent
+            .arreter_prelevements_depart_for_actor(s.etablissement_id, s.user_id, &s.role, id, q.date)
             .await
             .map_err(map_db)?,
     ))

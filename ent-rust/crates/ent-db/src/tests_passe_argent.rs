@@ -386,3 +386,79 @@ async fn l_apercu_de_sortie_ne_change_rien_et_suit_les_droits() {
     let inconnu = ent.apercu_sortie_for_actor(etab, u, r, Uuid::new_v4(), d(2031, 1, 15)).await;
     assert!(inconnu.is_err());
 }
+
+/// F16 : l'arrêt des prélèvements au départ n'annule que les « prévus » à partir de la date, jamais un prélèvement déjà remis.
+#[tokio::test]
+async fn l_arret_des_prelevements_au_depart_ne_touche_pas_ce_qui_est_remis() {
+    let Some((ent, c)) = labo().await else { return };
+    let (etab, u, r) = (c.etablissement_id, c.compta.user_id, Role::Compta.as_str());
+    crate::tests_finances_f3::etablissement_anterieur(&ent, etab).await;
+    let article = article(&ent, &c, "ARR", "scolarite").await;
+    let f = foyer(&ent, etab, "Foyer arret").await;
+    let compte = compte_du_foyer(&ent, etab, f).await;
+    let e = eleve(&ent, etab, "Arret").await;
+    lien_non_payeur(&ent, etab, e, f).await;
+    piece_accord(&ent, &c, e, "scolarite", vec![(compte, 10_000)], d(2030, 9, 1)).await;
+    ent.facturer_consommation_for_actor(etab, u, r, &ConsommationBody {
+        source: "sortie-arret".into(),
+        eleve_id: e,
+        article_id: article,
+        libelle: "Demi-pension".into(),
+        quantite: 1,
+        montant_unitaire_centimes: 30_000,
+        periode_debut: Some(d(2030, 9, 1)),
+        periode_fin: Some(d(2031, 6, 30)),
+    })
+    .await
+    .unwrap();
+    let (facture,): (Uuid,) = sqlx::query_as("SELECT facture_id FROM ent_fac_ligne WHERE etablissement_id = $1 AND eleve_id = $2 LIMIT 1")
+        .bind(etab)
+        .bind(e)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    let mandat = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_fac_sepa_mandat (id, etablissement_id, foyer_id, rum, iban, titulaire, statut, signe_at)
+         VALUES ($1, $2, $3, $4, 'FR7630006000011234567890189', 'Titulaire', 'actif', now())",
+    )
+    .bind(mandat)
+    .bind(etab)
+    .bind(f)
+    .bind(format!("ARRET-{}", mandat.simple()))
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let mut ids = Vec::new();
+    for (statut, jour) in [("prevu", d(2031, 2, 5)), ("prevu", d(2031, 3, 5)), ("exporte", d(2031, 2, 5)), ("prevu", d(2030, 12, 5))] {
+        let id = Uuid::new_v4();
+        sqlx::query("INSERT INTO ent_fac_sepa_prelevement (id, etablissement_id, mandat_id, facture_id, foyer_id, montant_centimes, date_execution, end_to_end_id, statut) VALUES ($1,$2,$3,$4,$5,3000,$6,$7,$8)")
+            .bind(id)
+            .bind(etab)
+            .bind(mandat)
+            .bind(facture)
+            .bind(f)
+            .bind(jour)
+            .bind(format!("AR-{}", &id.simple().to_string()[..16]))
+            .bind(statut)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+        ids.push(id);
+    }
+    let depart = d(2031, 1, 15);
+    let apercu = ent.apercu_sortie_for_actor(etab, u, r, e, depart).await.unwrap();
+    assert_eq!((apercu.prelevements_a_venir, apercu.prelevements_a_venir_centimes, apercu.prelevements_remis), (2, 6_000, 1), "{apercu:?}");
+    // Un professeur ne confirme rien.
+    assert!(matches!(ent.arreter_prelevements_depart_for_actor(etab, c.prof.user_id, "prof", e, depart).await, Err(EntDbError::Forbidden)));
+    let arret = ent.arreter_prelevements_depart_for_actor(etab, u, r, e, depart).await.unwrap();
+    assert_eq!((arret.annules, arret.montant_centimes, arret.remis), (2, 6_000, 1), "{arret:?}");
+    let statuts: Vec<String> = sqlx::query_scalar("SELECT statut FROM ent_fac_sepa_prelevement WHERE id = ANY($1) ORDER BY array_position($1, id)")
+        .bind(&ids)
+        .fetch_all(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(statuts, ["annule", "annule", "exporte", "prevu"], "avant la date et déjà remis : inchangés");
+    // Rejouer ne change plus rien.
+    assert_eq!(ent.arreter_prelevements_depart_for_actor(etab, u, r, e, depart).await.unwrap().annules, 0);
+}

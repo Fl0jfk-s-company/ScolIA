@@ -309,6 +309,21 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /scolarite/eleves/{id}/sortie/arret-prelevements?date=` : annule les prélèvements « prévus » des seules factures
+    /// de l'élève (jamais un prélèvement déjà remis à la banque).
+    pub async fn arreter_prelevements_depart(
+        &self,
+        eleve: Uuid,
+        date: chrono::NaiveDate,
+    ) -> Result<ArretPrelevementsDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/scolarite/eleves/{eleve}/sortie/arret-prelevements?date={date}"),
+            None,
+        )
+        .await
+    }
+
     /// `POST /finances/consommations` : une consommation ajoutée à la facturation du foyer payeur (clé de source unique).
     /// Sans `confirmer_doublon`, une consommation identique déjà facturée répond en conflit « doublon probable ».
     pub async fn facturer_consommation(
