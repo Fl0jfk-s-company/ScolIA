@@ -1,7 +1,7 @@
 //! Modèle d'écran de l'atelier (pur, testé en natif).
 
 use ent_types::edt_t1::{ConflitPlanDto, PlacementEdtDto, PositionPlacementDto, RapportRepriseDto};
-use ent_types::edt_t8::{GenerationEdtDto, ManqueGenerationDto};
+use ent_types::edt_t8::{GenerationEdtDto, ManqueGenerationDto, ReglageCalculDto};
 use ent_types::referentiel_admin::{AnneeStatutDto, CreneauGrilleDto};
 use ent_types::structure_cours::CoursDto;
 use ent_web_api::SalleApi;
@@ -145,6 +145,47 @@ pub fn bilan_reprise(r: &RapportRepriseDto) -> Vec<String> {
     v
 }
 
+/// Le réglage saisi (heures de journée en heures, pauses en minutes), ou le message à afficher.
+pub fn reglage_saisi(
+    pause_eleves: &str,
+    pause_profs: &str,
+    amplitude_eleves: &str,
+    amplitude_profs: &str,
+    obligatoire: bool,
+) -> Result<ReglageCalculDto, String> {
+    let pause = |t: &str| {
+        t.trim()
+            .parse::<i16>()
+            .ok()
+            .filter(|m| (0..=240).contains(m))
+            .ok_or_else(|| "La pause se saisit en minutes, de 0 (pas de limite) à 240.".to_string())
+    };
+    let amplitude = |t: &str| {
+        t.trim()
+            .replace(',', ".")
+            .parse::<f64>()
+            .ok()
+            .map(|h| (h * 60.0).round())
+            .filter(|m| *m == 0.0 || (60.0..=900.0).contains(m))
+            .map(|m| m as i16)
+            .ok_or_else(|| {
+                "La journée se saisit en heures, de 1 à 15, ou 0 (pas de limite).".to_string()
+            })
+    };
+    Ok(ReglageCalculDto {
+        pause_eleves: pause(pause_eleves)?,
+        pause_profs: pause(pause_profs)?,
+        amplitude_eleves: amplitude(amplitude_eleves)?,
+        amplitude_profs: amplitude(amplitude_profs)?,
+        obligatoire,
+    })
+}
+
+/// Des minutes en heures, pour la saisie (« 9 », « 8.5 »).
+pub fn en_heures(minutes: i16) -> String {
+    format!("{}", f64::from(minutes) / 60.0)
+}
+
 /// La phrase qui résume un calcul.
 pub fn bilan_generation(g: &GenerationEdtDto) -> String {
     match (g.etat.as_str(), g.motif_echec.as_deref()) {
@@ -166,6 +207,18 @@ pub fn bilan_generation(g: &GenerationEdtDto) -> String {
                 phrase.push_str(&format!(
                     " {} préférence(s) non suivie(s).",
                     g.voeux_non_suivis
+                ));
+            }
+            if g.pauses_courtes > 0 {
+                phrase.push_str(&format!(
+                    " {} journée(s) avec une pause de midi trop courte.",
+                    g.pauses_courtes
+                ));
+            }
+            if g.journees_longues > 0 {
+                phrase.push_str(&format!(
+                    " {} journée(s) trop longue(s).",
+                    g.journees_longues
                 ));
             }
             if g.cours_sans_heures > 0 {
@@ -214,6 +267,10 @@ pub fn raison_manque(m: &ManqueGenerationDto) -> String {
         (m.classe_prise, "les élèves ont déjà un cours"),
         (m.salle_prise, "aucune salle n'est libre"),
         (m.plage_fermee, "la plage est fermée"),
+        (
+            m.journee_hors_limite,
+            "la pause de midi ou la longueur de journée serait dépassée",
+        ),
     ]
     .into_iter()
     .filter(|(n, _)| *n > 0)
@@ -274,6 +331,7 @@ mod tests {
             classe_prise: 0,
             salle_prise: 0,
             aucune_salle_du_type: false,
+            journee_hors_limite: 0,
         };
         assert_eq!(
             raison_manque(&m),
@@ -284,5 +342,17 @@ mod tests {
             ..m
         };
         assert!(raison_manque(&m).ends_with("aucune salle du type demandé."));
+    }
+
+    #[test]
+    fn le_reglage_se_saisit_en_heures_et_minutes() {
+        let r = reglage_saisi("60", "45", "8,5", "0", true).expect("valide");
+        assert_eq!(
+            (r.amplitude_eleves, r.amplitude_profs, r.obligatoire),
+            (510, 0, true)
+        );
+        assert_eq!(en_heures(510), "8.5");
+        assert!(reglage_saisi("300", "45", "9", "10", false).is_err());
+        assert!(reglage_saisi("60", "45", "0.5", "10", false).is_err());
     }
 }

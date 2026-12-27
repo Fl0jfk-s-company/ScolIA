@@ -1,6 +1,6 @@
 //! Génération et réparation de l'emploi du temps : routes `/edt/…` d'`ent-api` (lots T8b et T16).
 
-use ent_types::edt_t8::{GenerationEdtDto, GenererEdtBody};
+use ent_types::edt_t8::{GenerationEdtDto, GenererEdtBody, ReglageCalculDto};
 use uuid::Uuid;
 
 use crate::{ApiClient, ApiError, Methode};
@@ -31,6 +31,19 @@ impl ApiClient {
 
     pub async fn generation_edt(&self, id: Uuid) -> Result<GenerationEdtDto, ApiError> {
         self.appel(Methode::Get, &format!("/edt/generations/{id}"), None)
+            .await
+    }
+
+    pub async fn reglage_calcul_edt(&self) -> Result<ReglageCalculDto, ApiError> {
+        self.appel(Methode::Get, "/edt/calcul/reglage", None).await
+    }
+
+    pub async fn ecrire_reglage_calcul_edt(
+        &self,
+        r: &ReglageCalculDto,
+    ) -> Result<ReglageCalculDto, ApiError> {
+        let corps = serde_json::to_value(r).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Put, "/edt/calcul/reglage", Some(corps))
             .await
     }
 }

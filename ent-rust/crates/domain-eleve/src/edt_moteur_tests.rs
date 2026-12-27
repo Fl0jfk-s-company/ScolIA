@@ -265,3 +265,46 @@ fn un_verrou_hors_des_jours_ouvres_reste() {
     let r = generer(&e, Reglage { mode: Mode::Recalculer, ..Default::default() });
     assert!(r.placements.iter().any(|(i, p)| *i == e.pieces[0].id && *p == place));
 }
+
+
+/// Matin 8 h-13 h (le dernier créneau déborde sur midi), après-midi à partir de 13 h.
+fn avec_horaires(e: &mut Entree) {
+    e.demi_journees = ["matin", "matin", "matin", "matin", "matin", "apres_midi", "apres_midi", "apres_midi"]
+        .map(String::from)
+        .to_vec();
+    e.horaires = (0..8).map(|i| (480 + 60 * i, 540 + 60 * i)).collect();
+}
+
+fn seuil(minutes: u16, obligatoire: bool) -> Option<Seuil> {
+    Some(Seuil { minutes, obligatoire, poids: 30 })
+}
+
+#[test]
+fn la_pause_de_midi_et_l_amplitude_obligatoires_sont_tenues() {
+    let mut e = college();
+    avec_horaires(&mut e);
+    let l = Limite { pause: seuil(60, true), amplitude: seuil(540, true) };
+    e.limites_cours = e.cours.iter().map(|c| (c.id, l)).collect();
+    e.limite_profs = l;
+    let r = generer(&e, Reglage::default());
+    verifier(&e, &r);
+    assert!(r.non_placees.is_empty(), "{:?}", r.non_placees);
+    assert_eq!((r.qualite.pauses_courtes, r.qualite.journees_longues), (0, 0));
+}
+
+#[test]
+fn une_limite_impossible_est_dite_et_une_limite_souhaitee_ne_bloque_pas() {
+    let mut e = entree();
+    avec_horaires(&mut e);
+    e.jours = vec![1];
+    e.cours.push(cours(1, 1, &[1]));
+    pieces(&mut e, 1, 4, 1);
+    e.limites_cours.insert(id(1), Limite { pause: None, amplitude: seuil(120, true) });
+    let r = generer(&e, Reglage::default());
+    assert_eq!(r.placements.len(), 2);
+    assert!(r.non_placees[0].raison.journee_hors_limite > 0);
+    e.limites_cours.insert(id(1), Limite { pause: None, amplitude: seuil(120, false) });
+    let r = generer(&e, Reglage::default());
+    assert!(r.non_placees.is_empty());
+    assert_eq!(r.qualite.journees_longues, 1);
+}
