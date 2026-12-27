@@ -146,7 +146,7 @@ impl PgEnt {
         }
         let animer = personnel && self.visio_peut_animer(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let jour = maintenant.date_naive();
+        let jour = domain_eleve::horloge::date_paris(maintenant);
         let acces = match contexte {
             Contexte::Seance => acces_seance(&mut tx, etab, actor, personnel, id).await?,
             Contexte::Rdv => acces_rdv(&mut tx, etab, actor, role, id).await?,
@@ -303,7 +303,7 @@ async fn acces_rdv(
     let Some((r,)) = part else { return Ok(None) };
     let qualite = match r.as_str() {
         "responsable" if role == "parent" => Qualite::Parent,
-        "eleve" => match eleve_du_compte(c, etab, actor, debut.date_naive()).await? {
+        "eleve" => match eleve_du_compte(c, etab, actor, domain_eleve::horloge::date_paris(debut)).await? {
             Some((_, q)) => q,
             None => return Ok(None),
         },
@@ -360,7 +360,7 @@ async fn acces_reunion(
     } else if role == "parent" {
         Qualite::Parent
     } else {
-        eleve_du_compte(c, etab, actor, debut.date_naive())
+        eleve_du_compte(c, etab, actor, domain_eleve::horloge::date_paris(debut))
             .await?
             .map(|(_, q)| q)
             .unwrap_or(Qualite::Eleve)

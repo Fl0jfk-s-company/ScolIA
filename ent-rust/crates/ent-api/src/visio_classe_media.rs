@@ -97,4 +97,17 @@ mod tests {
         let visio = include_str!("../../ent-visio/Cargo.toml");
         assert!(!visio.lines().any(|l| l.trim_start().starts_with("default")));
     }
+
+    /// L'image de production déclare `ENT_ENV=prod` et ne compile aucune feature : les deux verrous y sont fermés.
+    #[test]
+    fn image_de_production_sans_simulateur() {
+        let image = include_str!("../../../Dockerfile");
+        let instructions: Vec<&str> = image
+            .lines()
+            .filter(|l| !l.trim_start().starts_with('#'))
+            .collect();
+        assert!(instructions.iter().any(|l| l.contains("ENT_ENV=prod")));
+        assert!(!instructions.iter().any(|l| l.contains("--features") || l.contains("--all-features")));
+        assert!(!instructions.iter().any(|l| l.contains("ENT_VISIO_SERVICE")));
+    }
 }

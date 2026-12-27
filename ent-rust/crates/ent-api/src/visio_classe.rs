@@ -121,7 +121,7 @@ async fn du_jour(State(s): State<AppState>, se: EntSession, Query(q): Query<Jour
     let maintenant = Utc::now();
     let l = s
         .ent
-        .visio_classe_du_jour_a(se.etablissement_id, se.user_id, &se.role, q.jour.unwrap_or_else(|| maintenant.date_naive()), maintenant)
+        .visio_classe_du_jour_a(se.etablissement_id, se.user_id, &se.role, q.jour.unwrap_or_else(domain_eleve::horloge::jour_paris), maintenant)
         .await
         .map_err(map_db)?;
     Ok(Json(l).into_response())
@@ -463,7 +463,7 @@ async fn enregistrer_preferences(State(s): State<AppState>, se: EntSession, Json
 async fn charte(State(s): State<AppState>, se: EntSession) -> Res<Response> {
     let lue = s
         .ent
-        .visio_charte_lue(se.etablissement_id, se.user_id, Utc::now().year())
+        .visio_charte_lue(se.etablissement_id, se.user_id, domain_eleve::horloge::jour_paris().year())
         .await
         .map_err(map_db)?;
     Ok(Json(serde_json::json!({ "lue": lue })).into_response())
@@ -472,7 +472,7 @@ async fn charte(State(s): State<AppState>, se: EntSession) -> Res<Response> {
 async fn accuser_charte(State(s): State<AppState>, se: EntSession) -> Res<StatusCode> {
     let maintenant = Utc::now();
     s.ent
-        .visio_charte_accuser_a(se.etablissement_id, se.user_id, maintenant.year(), maintenant)
+        .visio_charte_accuser_a(se.etablissement_id, se.user_id, domain_eleve::horloge::jour_paris().year(), maintenant)
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)

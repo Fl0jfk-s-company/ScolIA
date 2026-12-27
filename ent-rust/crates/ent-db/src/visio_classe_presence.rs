@@ -213,7 +213,7 @@ impl PgEnt {
         if !est_personnel(role) || !self.visio_peut_animer(etab, actor, role).await? {
             return Err(EntDbError::Forbidden);
         }
-        if n.au < n.du || n.au > n.du + Duration::days(366) || n.du < maintenant.date_naive() - Duration::days(1) {
+        if n.au < n.du || n.au > n.du + Duration::days(366) || n.du < domain_eleve::horloge::date_paris(maintenant) - Duration::days(1) {
             return Err(refus("période invalide"));
         }
         self.exiger_eleve_visible(etab, actor, role, n.eleve_id).await?;

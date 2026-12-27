@@ -341,7 +341,8 @@ impl PgEnt {
         if contexte == Contexte::Fil && session.as_ref().is_none_or(|s| s.hote_personne_id == actor) {
             acces.role = RoleSalle::Hote;
         }
-        let tient = acces.role == RoleSalle::Hote;
+        // Salle d'essai (VIS-252) : chacun ouvre la sienne, y compris un élève, qui y reste simple participant.
+        let tient = acces.role == RoleSalle::Hote || contexte == Contexte::Essai;
         let (debut, fin) = match (&acces.horaire, &session) {
             (Some(h), _) => *h,
             (None, Some(s)) => (s.debut_prevu, s.fin_prevue),
