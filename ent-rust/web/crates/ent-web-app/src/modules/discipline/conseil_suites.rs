@@ -165,6 +165,10 @@ fn AvisDuConseil(procedure: Uuid, ecriture: Ecriture) -> impl IntoView {
             <h2 id="cd-avis-titre" class="dis-titre-section">"Avis du conseil"</h2>
             {move || match avis.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement de l'avis…"/> }.into_any(),
+                // 409 : la séance n'a pas encore eu lieu, ce n'est pas une erreur.
+                Some(Err(ent_web_api::ApiError::Conflit(_))) => view! {
+                    <p class="texte-attenue">"Le conseil n'a pas encore rendu son avis."</p>
+                }.into_any(),
                 Some(Err(e)) => view! {
                     <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| avis.refetch())/>
                 }.into_any(),

@@ -719,7 +719,7 @@ fn Extrait(d: ExtraitDossierDto, ecriture: Ecriture) -> impl IntoView {
                     "Incident {} du {} · rôle : {} · {}",
                     i.numero,
                     date_heure_paris(i.survenu_le),
-                    i.role.replace('_', " "),
+                    libelle(&super::modele::ROLES, &i.role).to_lowercase(),
                     i.texte_famille.unwrap_or_else(|| "aucun texte communiqué".to_string()),
                 )}</li>
             }).collect_view()}
