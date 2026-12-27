@@ -72,7 +72,7 @@ pub fn PageImportEleves() -> impl IntoView {
             titre="Importer des élèves depuis un tableur".to_string()
             sous_titre="Rien n'est enregistré avant votre validation : vous voyez d'abord ce qui sera créé, ce qui existe déjà et ce qui est rejeté.".to_string()
         />
-        <Personnel><ImportCsv/></Personnel>
+        <Personnel><ImportCsv/><crate::modules::import_eleves::Depot/></Personnel>
     }
 }
 

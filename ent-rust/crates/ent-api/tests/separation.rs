@@ -1651,6 +1651,9 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/affichage/flux"),
     ("GET", "/offres-partenaires"),
     ("GET", "/offres-partenaires/{slug}"),
+    // Socle 43 : suivi d'une offre par le partenaire, sans compte. Le code (haché en base, daté, révocable) est dans
+    // le corps et tient lieu d'identité ; établissement tiré de l'adresse, débit limité ; seulement des effectifs.
+    ("POST", "/offres-partenaires-suivi"),
     ("GET", "/invitation-evenement/{slug}"),
     ("POST", "/invitation-evenement/{slug}/reponses"),
     ("POST", "/invitation-evenement/{slug}/lien/consulter"),
