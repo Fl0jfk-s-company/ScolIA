@@ -1644,8 +1644,7 @@ async fn attribuer(conn: &mut PgConnection, etab: Uuid, e: &Election) -> Result<
     // (liste, rang du candidat dans la liste, qualité, rang du siège, attribution)
     let mut sieges: Vec<(Uuid, i16, &'static str, u32, &'static str)> = Vec::new();
     let mut explication = Vec::new();
-    let pourvus: u32;
-    if e.mode_code == PROPORTIONNELLE {
+    let pourvus: u32 = if e.mode_code == PROPORTIONNELLE {
         let exprimes: u32 = entree.iter().map(|l| l.voix).sum();
         let res = match calcul::proportionnelle(e.sieges, &entree) {
             calcul::Resultat::Egalite(_) => return etat_departage(conn, etab, e.id).await,
@@ -1668,7 +1667,7 @@ async fn attribuer(conn: &mut PgConnection, etab: Uuid, e: &Election) -> Result<
                 }
             }
         }
-        pourvus = rang_tit;
+        rang_tit
     } else {
         let elus = match calcul::plurinominal(e.sieges, &entree) {
             Err(_) => return etat_departage(conn, etab, e.id).await,
@@ -1685,8 +1684,8 @@ async fn attribuer(conn: &mut PgConnection, etab: Uuid, e: &Election) -> Result<
                 sieges.push((*id, 2, "suppleant", rang, "suppleance"));
             }
         }
-        pourvus = elus.len() as u32;
-    }
+        elus.len() as u32
+    };
     if pourvus < e.sieges {
         explication.push(format!("Carence : {} siège(s) restent vacants.", e.sieges - pourvus));
     }

@@ -232,6 +232,7 @@ CREATE TABLE IF NOT EXISTS public.ent_election_recours (
     decision         TEXT CHECK (decision IS NULL OR decision IN ('rejete', 'annulation')),
     decide_le        DATE,
     saisi_par        UUID NOT NULL,
+    saisi_le         TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_election_recours_decision_chk CHECK ((decision IS NULL) = (decide_le IS NULL)),
     CONSTRAINT ent_election_recours_election_fk FOREIGN KEY (etablissement_id, election_id)
         REFERENCES public.ent_election (etablissement_id, id) ON DELETE RESTRICT
