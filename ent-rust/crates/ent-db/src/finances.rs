@@ -3298,7 +3298,7 @@ pub(crate) async fn arreter_prelevements_depart_tx(
     let (annules, montant, lots): (i64, i64, i64) = sqlx::query_as(&format!(
         "WITH cibles AS ({PRELEVEMENTS_DEPART}),
               maj AS (UPDATE ent_fac_sepa_prelevement p SET statut = 'annule'
-                       FROM cibles c WHERE p.id = c.id AND p.statut = 'prevu' AND c.exclusif AND NOT c.parti
+                       FROM cibles c WHERE p.etablissement_id = $1 AND p.id = c.id AND p.statut = 'prevu' AND c.exclusif AND NOT c.parti
                    RETURNING p.montant_centimes, p.lot_id)
          SELECT count(*), COALESCE(sum(montant_centimes), 0)::BIGINT, count(DISTINCT lot_id) FROM maj"
     ))
