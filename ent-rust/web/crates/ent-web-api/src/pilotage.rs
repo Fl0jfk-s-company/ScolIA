@@ -274,4 +274,108 @@ impl ApiClient {
         )
         .await
     }
+    /// `GET /pilotage/rapports` (droit `pilotage.rapports.lire`).
+    pub async fn pil_rapports(&self) -> Result<Vec<RapportDto>, ApiError> {
+        self.appel(Methode::Get, "/pilotage/rapports", None).await
+    }
+
+    /// `POST /pilotage/rapports` : depuis une trame.
+    pub async fn pil_creer_rapport(&self, b: &CreerRapportBody) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/pilotage/rapports", Some(corps(b)?))
+            .await
+    }
+
+    /// `GET /pilotage/rapports/{id}`.
+    pub async fn pil_rapport(&self, id: Uuid) -> Result<RapportDetailDto, ApiError> {
+        self.appel(Methode::Get, &format!("/pilotage/rapports/{id}"), None)
+            .await
+    }
+
+    /// `PUT /pilotage/rapports/{id}/sections`.
+    pub async fn pil_section(&self, id: Uuid, b: &SectionBody) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/pilotage/rapports/{id}/sections"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /pilotage/rapports/{id}/figer`.
+    pub async fn pil_figer_rapport(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/pilotage/rapports/{id}/figer"),
+            None,
+        )
+        .await
+    }
+
+    /// `PUT /pilotage/rapports/{id}` : séance d'instance ou erratum.
+    pub async fn pil_suite_rapport(&self, id: Uuid, b: &SuiteRapportBody) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/pilotage/rapports/{id}"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /pilotage/rapports/{id}/document` : page HTML à imprimer.
+    pub async fn pil_document_rapport(&self, id: Uuid) -> Result<Vec<u8>, ApiError> {
+        let (statut, octets) = crate::transport::envoyer_octets(
+            &self.url(&format!("/pilotage/rapports/{id}/document")),
+            self.auth(),
+        )
+        .await?;
+        if (200..300).contains(&statut) {
+            Ok(octets)
+        } else {
+            Err(ApiError::depuis_statut(
+                statut,
+                String::from_utf8_lossy(&octets).into_owned(),
+            ))
+        }
+    }
+
+    /// `GET /pilotage/campagnes` (droit `pilotage.enquetes.lire`).
+    pub async fn pil_campagnes(&self) -> Result<Vec<CampagneDto>, ApiError> {
+        self.appel(Methode::Get, "/pilotage/campagnes", None).await
+    }
+
+    /// `POST /pilotage/campagnes`.
+    pub async fn pil_ouvrir_campagne(&self, b: &OuvrirCampagneBody) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/pilotage/campagnes", Some(corps(b)?))
+            .await
+    }
+
+    /// `GET /pilotage/campagnes/{id}`.
+    pub async fn pil_lignes_campagne(&self, id: Uuid) -> Result<Vec<LigneEnqueteDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/pilotage/campagnes/{id}"), None)
+            .await
+    }
+
+    /// `PUT /pilotage/campagnes/{id}`.
+    pub async fn pil_saisir_ligne(&self, id: Uuid, b: &SaisirLigneBody) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/pilotage/campagnes/{id}"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /pilotage/campagnes/{id}/etape`.
+    pub async fn pil_etape_campagne(
+        &self,
+        id: Uuid,
+        b: &EtapeCampagneBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/pilotage/campagnes/{id}/etape"),
+            Some(corps(b)?),
+        )
+        .await
+    }
 }

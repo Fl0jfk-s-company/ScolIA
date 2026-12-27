@@ -46,6 +46,14 @@ pub fn routes() -> Router<AppState> {
         .route("/pilotage/commentaires/{id}", axum::routing::delete(retirer_commentaire))
         .route("/pilotage/export", get(exporter))
         .route("/pilotage/vigies", get(vigies).put(regler_vigie))
+        .route("/pilotage/rapports", get(rapports).post(creer_rapport))
+        .route("/pilotage/rapports/{id}", get(rapport).put(suite_rapport))
+        .route("/pilotage/rapports/{id}/sections", put(section_rapport))
+        .route("/pilotage/rapports/{id}/figer", post(figer_rapport))
+        .route("/pilotage/rapports/{id}/document", get(document_rapport))
+        .route("/pilotage/campagnes", get(campagnes).post(ouvrir_campagne))
+        .route("/pilotage/campagnes/{id}", get(lignes_campagne).put(saisir_ligne))
+        .route("/pilotage/campagnes/{id}/etape", post(etape_campagne))
         .route("/pilotage/concordance", get(concordance_lots).post(concordance_importer))
         .route("/pilotage/concordance/{id}", get(concordance_ecarts))
         .route("/pilotage/concordance/ecarts/{id}", put(concordance_expliquer))
@@ -597,6 +605,142 @@ async fn concordance_ecarts(State(st): State<AppState>, s: EntSession, Path(id):
 async fn concordance_expliquer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<ExpliquerEcartBody>) -> Res<StatusCode> {
     st.ent
         .pilotage_concordance_expliquer(s.etablissement_id, s.user_id, &s.role, id, &b.cause, b.commentaire.as_deref())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn rapport_dto(r: ent_db::pilotage_pi6::Rapport) -> RapportDto {
+    RapportDto {
+        id: r.id,
+        trame: r.trame,
+        titre: r.titre,
+        etat: r.etat,
+        instance_libelle: r.instance_libelle,
+        seance_le: r.seance_le,
+        reference_deliberation: r.reference_deliberation,
+    }
+}
+
+async fn rapports(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<RapportDto>>> {
+    let l = st.ent.pilotage_rapports(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    Ok(Json(l.into_iter().map(rapport_dto).collect()))
+}
+
+async fn creer_rapport(State(st): State<AppState>, s: EntSession, Json(b): Json<CreerRapportBody>) -> Res<StatusCode> {
+    st.ent.pilotage_rapport_creer(s.etablissement_id, s.user_id, &s.role, &b.trame, b.periode_id).await.map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn rapport(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<RapportDetailDto>> {
+    let d = st.ent.pilotage_rapport(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    Ok(Json(RapportDetailDto {
+        rapport: rapport_dto(d.rapport),
+        sections: d
+            .sections
+            .into_iter()
+            .map(|(x, chiffres)| SectionRapportDto { id: x.id, titre: x.titre, texte: x.texte, indicateur_code: x.indicateur_code, chiffres })
+            .collect(),
+        errata: d.errata.into_iter().map(|(t, date)| (date_heure_fr(date), t)).collect(),
+    }))
+}
+
+async fn section_rapport(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<SectionBody>) -> Res<StatusCode> {
+    st.ent
+        .pilotage_rapport_section(s.etablissement_id, s.user_id, &s.role, id, b.id, &b.titre, &b.texte, b.indicateur_code.as_deref(), b.retirer)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn figer_rapport(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.pilotage_rapport_figer(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn suite_rapport(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<SuiteRapportBody>) -> Res<StatusCode> {
+    st.ent
+        .pilotage_rapport_suite(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            b.instance_libelle.as_deref(),
+            b.seance_le,
+            b.reference_deliberation.as_deref(),
+            b.erratum.as_deref(),
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn document_rapport(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<impl axum::response::IntoResponse> {
+    let html = st.ent.pilotage_rapport_html(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8".to_string()),
+            (axum::http::header::CONTENT_DISPOSITION, "attachment; filename=\"rapport.html\"".to_string()),
+        ],
+        html,
+    ))
+}
+
+async fn campagnes(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<CampagneDto>>> {
+    let l = st.ent.pilotage_campagnes(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    Ok(Json(
+        l.into_iter()
+            .map(|c| CampagneDto {
+                id: c.id,
+                modele: c.modele,
+                libelle: c.libelle,
+                echeance: c.echeance,
+                etat: c.etat,
+                version: c.version,
+                transmise_le: c.transmise_le,
+                canal: c.canal,
+            })
+            .collect(),
+    ))
+}
+
+async fn ouvrir_campagne(State(st): State<AppState>, s: EntSession, Json(b): Json<OuvrirCampagneBody>) -> Res<StatusCode> {
+    st.ent
+        .pilotage_campagne_ouvrir(s.etablissement_id, s.user_id, &s.role, &b.modele, b.periode_id, b.echeance, b.precedent_id, b.motif.as_deref())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn lignes_campagne(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<LigneEnqueteDto>>> {
+    let l = st.ent.pilotage_campagne_lignes(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    Ok(Json(
+        l.into_iter()
+            .map(|x| LigneEnqueteDto { id: x.id, rubrique: x.rubrique, valeur: x.valeur, source: x.source, explication: x.explication })
+            .collect(),
+    ))
+}
+
+async fn saisir_ligne(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<SaisirLigneBody>) -> Res<StatusCode> {
+    st.ent
+        .pilotage_campagne_saisir(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            b.ligne_id,
+            b.rubrique.as_deref(),
+            b.valeur.as_deref(),
+            b.explication.as_deref(),
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn etape_campagne(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<EtapeCampagneBody>) -> Res<StatusCode> {
+    st.ent
+        .pilotage_campagne_etape(s.etablissement_id, s.user_id, &s.role, id, &b.etape, b.date, b.texte.as_deref())
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)

@@ -280,3 +280,104 @@ pub struct ExpliquerEcartBody {
     pub cause: String,
     pub commentaire: Option<String>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RapportDto {
+    pub id: Uuid,
+    pub trame: String,
+    pub titre: String,
+    /// « brouillon » ou « fige ».
+    pub etat: String,
+    pub instance_libelle: Option<String>,
+    pub seance_le: Option<NaiveDate>,
+    pub reference_deliberation: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SectionRapportDto {
+    pub id: Uuid,
+    pub titre: String,
+    pub texte: String,
+    pub indicateur_code: Option<String>,
+    /// (cellule, valeur affichée).
+    pub chiffres: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RapportDetailDto {
+    pub rapport: RapportDto,
+    pub sections: Vec<SectionRapportDto>,
+    /// (date, texte).
+    pub errata: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CreerRapportBody {
+    pub trame: String,
+    pub periode_id: Uuid,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SectionBody {
+    /// `null` : nouvelle section.
+    pub id: Option<Uuid>,
+    pub titre: String,
+    pub texte: String,
+    pub indicateur_code: Option<String>,
+    pub retirer: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SuiteRapportBody {
+    pub instance_libelle: Option<String>,
+    pub seance_le: Option<NaiveDate>,
+    pub reference_deliberation: Option<String>,
+    pub erratum: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CampagneDto {
+    pub id: Uuid,
+    pub modele: String,
+    pub libelle: String,
+    pub echeance: NaiveDate,
+    pub etat: String,
+    pub version: i32,
+    pub transmise_le: Option<NaiveDate>,
+    pub canal: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LigneEnqueteDto {
+    pub id: Uuid,
+    pub rubrique: String,
+    pub valeur: Option<String>,
+    /// « calcul » (non modifiable) ou « saisie ».
+    pub source: String,
+    pub explication: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct OuvrirCampagneBody {
+    pub modele: String,
+    pub periode_id: Uuid,
+    pub echeance: NaiveDate,
+    pub precedent_id: Option<Uuid>,
+    pub motif: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SaisirLigneBody {
+    pub ligne_id: Option<Uuid>,
+    pub rubrique: Option<String>,
+    pub valeur: Option<String>,
+    pub explication: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct EtapeCampagneBody {
+    /// « soumettre », « valider », « renvoyer », « transmettre » ou « clore ».
+    pub etape: String,
+    pub date: Option<NaiveDate>,
+    pub texte: Option<String>,
+}

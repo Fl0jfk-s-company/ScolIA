@@ -5,6 +5,7 @@
 
 mod concordance;
 mod contexte;
+mod documents;
 pub(crate) mod modele;
 mod page;
 mod reglages;

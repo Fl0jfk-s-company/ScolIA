@@ -81,3 +81,57 @@ async fn concordance_compare_et_explique() {
     let l = lots.iter().find(|l| l.id == lot).unwrap();
     assert_eq!((l.total, l.identiques, l.a_expliquer), (2, 0, 1));
 }
+
+#[tokio::test]
+async fn rapport_fige_et_enquete_validee() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (etab, dir, prof) = (cast.etablissement_id, cast.direction.user_id, cast.prof.user_id);
+    donner(
+        &ent,
+        etab,
+        dir,
+        &[
+            "pilotage.lire", "pilotage.parametrer", "pilotage.rapports.lire", "pilotage.rapports.rediger", "pilotage.rapports.valider",
+            "pilotage.enquetes.lire", "pilotage.enquetes.preparer", "pilotage.enquetes.gerer", "pilotage.enquetes.valider",
+        ],
+    )
+    .await;
+    donner(&ent, etab, prof, &["pilotage.lire"]).await;
+    let jour = domain_eleve::horloge::jour_paris();
+    let (annee,): (Uuid,) = sqlx::query_as("SELECT ent_assurer_annee($1, $2)").bind(etab).bind(jour).fetch_one(ent.pool_verif()).await.unwrap();
+    let periode = ent.pilotage_periode_assurer(etab, dir, "direction", annee, "jour", jour, jour).await.unwrap();
+    ent.pilotage_recalculer(etab, dir, "direction", "effectifs.au_jour", periode).await.unwrap();
+    // Sans division dans la base d'essai, ce calcul peut n'avoir rien à compter : les écrans doivent le supporter.
+    let _ = ent.pilotage_recalculer(etab, dir, "direction", "structure.divisions", periode).await;
+
+    assert!(matches!(ent.pilotage_rapport_creer(etab, prof, "prof", "rentree", periode).await, Err(EntDbError::Forbidden)));
+    let r = ent.pilotage_rapport_creer(etab, dir, "direction", "rentree", periode).await.unwrap();
+    let d = ent.pilotage_rapport(etab, dir, "direction", r).await.unwrap();
+    assert_eq!(d.sections.len(), 3);
+    let s = d.sections[2].0.id;
+    ent.pilotage_rapport_section(etab, dir, "direction", r, Some(s), "Organisation", "<b>Rentrée calme</b>", None, false).await.unwrap();
+    ent.pilotage_rapport_figer(etab, dir, "direction", r).await.unwrap();
+    assert!(ent.pilotage_rapport_section(etab, dir, "direction", r, Some(s), "Autre", "", None, false).await.is_err());
+    ent.pilotage_rapport_suite(etab, dir, "direction", r, Some("Conseil d'établissement"), Some(jour), None, Some("Une coquille")).await.unwrap();
+    let html = ent.pilotage_rapport_html(etab, dir, "direction", r).await.unwrap();
+    assert!(html.contains("&lt;b&gt;Rentrée calme") && !html.contains("<b>Rentrée") && html.contains("Erratum"), "{html}");
+
+    let c = ent.pilotage_campagne_ouvrir(etab, dir, "direction", "EQ-12", periode, jour, None, None).await.unwrap();
+    ent.pilotage_campagne_saisir(etab, dir, "direction", c, None, Some("Nombre de postes"), None, None).await.unwrap();
+    assert!(ent.pilotage_campagne_etape(etab, dir, "direction", c, "soumettre", None, None).await.is_err());
+    let l = ent.pilotage_campagne_lignes(etab, dir, "direction", c).await.unwrap()[0].id;
+    ent.pilotage_campagne_saisir(etab, dir, "direction", c, Some(l), None, Some("12"), None).await.unwrap();
+    for (etape, date, texte) in [("soumettre", None, None), ("valider", None, None), ("transmettre", Some(jour), Some("BEE"))] {
+        ent.pilotage_campagne_etape(etab, dir, "direction", c, etape, date, texte).await.unwrap();
+    }
+    assert!(ent.pilotage_campagne_ouvrir(etab, dir, "direction", "EQ-12", periode, jour, Some(c), None).await.is_err());
+    let v2 = ent.pilotage_campagne_ouvrir(etab, dir, "direction", "EQ-12", periode, jour, Some(c), Some("Erreur de saisie")).await.unwrap();
+    let toutes = ent.pilotage_campagnes(etab, dir, "direction").await.unwrap();
+    assert!(toutes.iter().any(|x| x.id == v2 && x.version == 2) && !toutes.iter().any(|x| x.id == c));
+
+    // Un chiffre calculé ne se corrige pas à la main.
+    let k = ent.pilotage_campagne_ouvrir(etab, dir, "direction", "EQ-01", periode, jour, None, None).await.unwrap();
+    if let Some(x) = ent.pilotage_campagne_lignes(etab, dir, "direction", k).await.unwrap().iter().find(|x| x.source == "calcul") {
+        assert!(ent.pilotage_campagne_saisir(etab, dir, "direction", k, Some(x.id), None, Some("0"), None).await.is_err());
+    }
+}
