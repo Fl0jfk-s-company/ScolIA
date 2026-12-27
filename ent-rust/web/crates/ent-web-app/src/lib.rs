@@ -390,6 +390,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("orientation") view=modules::orientation::PageOrientation/>
                         <Route path=path!("mon-orientation") view=modules::orientation::PageMonOrientation/>
                     <Route path=path!("fiches-dialogue") view=modules::fiches_dialogue::PageFichesDialogue/>
+                    <Route path=path!("livret") view=modules::livret::PageLivret/>
                     <Route path=path!("pilotage") view=modules::pilotage::PagePilotage/>
                         <Route path=path!("pilotage/simulateur") view=modules::simulateur::PageSimulateur/>
                     <Route path=path!("mes-mandats") view=modules::mandats::PageMandatsFamille/>
@@ -486,6 +487,12 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("sante/registre") view=modules::sante_registre::PageRegistreSante/>
                         <Route path=path!("ecoles") view=modules::ecole::PageEcoles/>
                         <Route path=path!("instances") view=modules::instances::PageInstances/>
+                        <Route path=path!("instances/elections") view=modules::instances_l28::PageElectionsCa/>
+                        <Route path=path!("instances/elections/:id") view=modules::instances_l28::PageElectionCa/>
+                        <Route path=path!("instances/seances") view=modules::instances_l28::PageSeances/>
+                        <Route path=path!("instances/seances/:id") view=modules::instances_l28::PageSeance/>
+                        <Route path=path!("instances/actes") view=modules::instances_l28::PageActes/>
+                        <Route path=path!("mes-instances") view=modules::instances_l28::PageMesInstances/>
                         <Route path=path!("instances/:id") view=modules::instances::PageInstance/>
                         <Route path=path!("elections/delegues") view=modules::instances::PageCampagneDelegues/>
                         <Route path=path!("elections/delegues/:id") view=modules::instances::PageScrutin/>

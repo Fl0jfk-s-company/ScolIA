@@ -176,6 +176,8 @@ pub const POSTBAC_STATUT: &str = "/web/postbac/statut";
 pub const POSTBAC_CROUS: &str = "/web/postbac/crous";
 /// Socle 46 : instances, mandats et élection des délégués (droit `instances.lire`, accordé au personnel qui lit les notes).
 pub const INSTANCES: &str = "/web/instances";
+/// Électeurs et élus : élections, séances et actes publiés.
+pub const MES_INSTANCES: &str = "/web/mes-instances";
 pub const MES_CLASSES: &str = "/web/mes-classes";
 pub const VIE_SCOLAIRE: &str = "/web/vie-scolaire";
 pub const JOURNEE: &str = "/web/journee";
@@ -464,6 +466,8 @@ pub const MON_ORIENTATION: &str = "/web/mon-orientation";
 pub const AVIS_PAP: &str = "/web/inclusion/avis";
 /// Socle 23 : fiches de dialogue d'orientation (famille, élève, professeur principal, établissement).
 pub const FICHES_DIALOGUE: &str = "/web/fiches-dialogue";
+/// Socle 23, lot B11 : livret scolaire du lycée.
+pub const LIVRET: &str = "/web/livret";
 /// Socle 47 : pilotage (droit `pilotage.lire`).
 pub const PILOTAGE: &str = "/web/pilotage";
 pub const SIMULATEUR: &str = "/web/pilotage/simulateur";
@@ -1692,6 +1696,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Ecole,
         ));
     }
+    // Familles, élèves et professeurs : ajouté par `avec_livret` s'il y a un livret à voir.
+    if moteur.a_etablissement("lsl.viser")
+        || moteur.a_etablissement("lsl.engagements")
+        || moteur.a_etablissement("exports.officiels")
+    {
+        v.push(entree("Livret du lycée", LIVRET, NomIcone::Ecole));
+    }
     if droits.personnel {
         v.push(entree("Collègues", MESSAGES_COLLEGUES, NomIcone::Messages));
     }
@@ -2108,6 +2119,26 @@ pub fn sans_premier_degre(mut entrees: Vec<EntreeNav>) -> Vec<EntreeNav> {
         ]
         .contains(&e.href.as_str())
     });
+    entrees
+}
+
+/// « Mes instances » pour qui est électeur ou membre d'une instance (familles, élèves, personnels).
+pub fn avec_mes_instances(mut entrees: Vec<EntreeNav>, concerne: bool) -> Vec<EntreeNav> {
+    if concerne && !entrees.iter().any(|e| e.href == MES_INSTANCES) {
+        entrees.push(entree("Mes instances", MES_INSTANCES, NomIcone::Personne));
+    }
+    entrees
+}
+
+/// « Livret scolaire » pour les familles, les élèves et les professeurs concernés par une première ou une terminale.
+pub fn avec_livret(mut entrees: Vec<EntreeNav>, concerne: bool) -> Vec<EntreeNav> {
+    if concerne && !entrees.iter().any(|e| e.href == LIVRET) {
+        let i = entrees
+            .iter()
+            .position(|e| e.href == FICHES_DIALOGUE)
+            .map_or(entrees.len(), |i| i + 1);
+        entrees.insert(i, entree("Livret du lycée", LIVRET, NomIcone::Ecole));
+    }
     entrees
 }
 

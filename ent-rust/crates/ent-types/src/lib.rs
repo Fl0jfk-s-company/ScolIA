@@ -120,6 +120,7 @@ pub mod internat_securite;
 pub mod internat_sorties;
 pub mod internat_vie;
 pub mod invitations;
+pub mod lsl;
 pub mod masques;
 pub mod materiel;
 pub mod mentions;

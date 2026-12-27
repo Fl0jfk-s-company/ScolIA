@@ -19,6 +19,10 @@ import fr.scolia.mobile.core.InstanceMobile
 import fr.scolia.mobile.core.Instances
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.MandatMobile
+import fr.scolia.mobile.core.mesSeances
+import fr.scolia.mobile.core.mesElections
+import fr.scolia.mobile.core.MonElectionMobile
+import fr.scolia.mobile.core.MaSeanceMobile
 import fr.scolia.mobile.core.anneeCouranteInstances
 import fr.scolia.mobile.core.compositionInstance
 import fr.scolia.mobile.core.instancesDeLAnnee
@@ -43,6 +47,7 @@ fun EcranInstances(modele: AppModele) {
     val client = modele.client!!
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Instances")
+        MesElectionsEtSeances(modele)
         Text("Mes mandats", style = MaterialTheme.typography.titleSmall)
         Chargeur("instances-mes-mandats", modele::sessionPerdue, { directe(sansOracle<List<MandatMobile>>(emptyList()) { client.mesMandatsInstances() }) }) { liste, _ ->
             if (liste.isEmpty()) Text("Vous ne siégez dans aucune instance en ce moment.")
@@ -78,5 +83,35 @@ private fun UneInstance(modele: AppModele, i: InstanceMobile) {
         )
     }) { c, _ ->
         Ligne(i.libelle, "depuis le ${dateFr(i.du)}", droite = c?.let { Instances.libelleComposition(it) })
+    }
+}
+
+@Composable
+fun EcranMesInstances(modele: AppModele) {
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Titre("Mes instances")
+        MesElectionsEtSeances(modele)
+    }
+}
+
+@Composable
+private fun MesElectionsEtSeances(modele: AppModele) {
+    val client = modele.client!!
+    Text("Mes élections", style = MaterialTheme.typography.titleSmall)
+    Chargeur("instances-mes-elections", modele::sessionPerdue, { directe(sansOracle<List<MonElectionMobile>>(emptyList()) { client.mesElections() }) }) { liste, _ ->
+        if (liste.isEmpty()) Text("Vous n'êtes électeur d'aucune élection en cours.")
+        liste.forEach { m ->
+            Ligne(m.election.libelle, "Scrutin du ${dateFr(m.election.dateScrutin)}", droite = Instances.libelleEtatElection(m.election.etat))
+            m.listes.forEach { l -> Text("${l.libelle} : ${l.candidats.joinToString { it.nom }}") }
+            if (m.elus.isNotEmpty()) Text("Élus : ${m.elus.joinToString { it.nom }}")
+        }
+    }
+    Text("Mes séances", style = MaterialTheme.typography.titleSmall)
+    Chargeur("instances-mes-seances", modele::sessionPerdue, { directe(sansOracle<List<MaSeanceMobile>>(emptyList()) { client.mesSeances() }) }) { liste, _ ->
+        if (liste.isEmpty()) Text("Aucune convocation en cours.")
+        liste.forEach { d ->
+            Ligne("${d.seance.instanceLibelle} n° ${d.seance.numero}", "${dateFr(d.seance.dateSeance)} à ${d.seance.heure}")
+            d.points.forEach { Text(Instances.libellePoint(it)) }
+        }
     }
 }

@@ -505,6 +505,10 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("eva_v15_destinataire", &["id"], "journal V15 en ajout seul (718) : preuve de ce qui a été destiné à chaque personne à la publication pour cette fiche ; reste sur la fiche d'origine, lisible via la fusion"),
     r("eva_v15_duplicata", &["id"], "journal V15 en ajout seul (718) : preuve de ce qui a été délivré en duplicata pour cette fiche ; reste sur la fiche d'origine, lisible via la fusion"),
     r("eva_v15_transfert", &["id"], "journal V15 en ajout seul (718) : preuve de ce qui a été transféré pour cette fiche ; reste sur la fiche d'origine, lisible via la fusion"),
+    r("lsl_appreciation_annuelle", &["id"], "appréciation annuelle du livret, rattachée au cours suivi par cette fiche, avec son historique en ajout seul : reste sur la fiche concernée"),
+    r("lsl_demande_explication", &["id"], "demande d'explication sur l'avis visé de cette fiche et sa réponse : reste sur la fiche concernée"),
+    d("lsl_engagement", &["id"]),
+    r("lsl_visa", &["id"], "visa du chef d'établissement sur l'avis de cette fiche (un par élève et par année) : jamais déplacé, à refaire sur la fiche conservée"),
     r("orn_fiche", &["id"], "fiche de dialogue d'orientation (une par élève et par campagne), signée par la famille : jamais déplacée automatiquement, la direction revoit après une fusion"),
 ];
 
@@ -558,6 +562,7 @@ pub fn domaine_fusion(table: &str) -> &'static str {
         ("ent_rep_", "Scolarité"),
         ("ent_spe_", "Scolarité"),
         ("ent_ori_", "Évaluations"),
+        ("lsl_", "Évaluations"),
         ("orn_", "Évaluations"),
         ("ent_conseil", "Évaluations"),
         ("ent_exa_", "Évaluations"),

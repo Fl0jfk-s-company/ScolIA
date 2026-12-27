@@ -198,6 +198,7 @@ pub mod inclusion_in5b;
 pub mod inclusion_in6;
 pub mod inclusion_in7a;
 pub mod inclusion_in7b;
+pub mod lsl;
 pub mod inclusion_in11b;
 pub mod inclusion_in8a;
 pub mod inclusion_in8d;
@@ -329,6 +330,8 @@ mod tests_restauration_r2;
 mod tests_instances_dem0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_elections_dem1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_instances_l28;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r5;
 #[cfg(all(test, feature = "labo"))]
@@ -652,6 +655,8 @@ mod restauration_r1;
 mod restauration_r2;
 pub mod instances_dem0;
 pub mod elections_dem1;
+pub mod elections_ca;
+pub mod seances_instances;
 mod restauration_r5;
 mod restauration_r5_menus;
 #[allow(unused_imports)]
@@ -1808,6 +1813,8 @@ mod tests_examens_ex13;
 mod tests_inclusion_in7a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in7b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_lsl;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in8a;
 #[cfg(all(test, feature = "labo"))]

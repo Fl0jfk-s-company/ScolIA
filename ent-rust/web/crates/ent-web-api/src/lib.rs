@@ -146,8 +146,10 @@ mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;
 mod instances;
+mod instances_l28;
 mod invitations;
 mod journee_vs;
+mod lsl;
 mod materiel;
 mod mentions;
 mod remise_gestes;
@@ -586,6 +588,11 @@ pub use instances::{
     CollegeInstance, CompositionApi, DelegueApi, EtatCollege, InstanceApi, LigneCampagne,
     LigneComposition, MandatApi, RegleInstance, ResultatApi, SaisieApi, ScrutinApi,
     ScrutinDetailApi, SiegeInstance, TypeInstance,
+};
+pub use instances_l28::{
+    CandidatListe, DelaiActe, Deliberation, Depouillement, Electeur, ElectionCa, ElectionDetail,
+    Elu, ListeElection, MembreSeance, MonElection, PointSeance, ProcesVerbal, Reclamation, Recours,
+    Seance, SeanceDetail, VoteSeance,
 };
 pub use invitations::adresse_export_invitation;
 pub use partenariats::adresse_export_partenariat;

@@ -18,6 +18,7 @@ struct EcranInstances: View {
 
     var body: some View {
         List {
+            MesElectionsEtSeances(modele: modele)
             Section("Mes mandats") {
                 Chargeur(modele: modele, cle: "instances-mes-mandats", charger: {
                     do { return direct(try await modele.client!.mesMandatsInstances()) }
@@ -43,6 +44,50 @@ struct EcranInstances: View {
             }
         }
         .navigationTitle("Instances")
+    }
+}
+
+struct EcranMesInstances: View {
+    let modele: AppModele
+
+    var body: some View {
+        List { MesElectionsEtSeances(modele: modele) }
+            .navigationTitle("Mes instances")
+    }
+}
+
+private struct MesElectionsEtSeances: View {
+    let modele: AppModele
+
+    var body: some View {
+        Section("Mes élections") {
+            Chargeur(modele: modele, cle: "instances-mes-elections", charger: {
+                do { return direct(try await modele.client!.mesElections()) }
+                catch ErreurApi.interdit { return direct([MonElectionMobile]()) }
+                catch ErreurApi.introuvable { return direct([MonElectionMobile]()) }
+            }) { liste, _ in
+                if liste.isEmpty { Text("Vous n'êtes électeur d'aucune élection en cours.") }
+                ForEach(liste) { m in
+                    Ligne(titre: m.election.libelle, detail: "Scrutin du \(dateFr(m.election.dateScrutin))",
+                          droite: Instances.libelleEtatElection(m.election.etat))
+                    ForEach(m.listes, id: \.libelle) { l in Text("\(l.libelle) : \(l.candidats.map(\.nom).joined(separator: ", "))") }
+                    if !m.elus.isEmpty { Text("Élus : \(m.elus.map(\.nom).joined(separator: ", "))") }
+                }
+            }
+        }
+        Section("Mes séances") {
+            Chargeur(modele: modele, cle: "instances-mes-seances", charger: {
+                do { return direct(try await modele.client!.mesSeances()) }
+                catch ErreurApi.interdit { return direct([MaSeanceMobile]()) }
+                catch ErreurApi.introuvable { return direct([MaSeanceMobile]()) }
+            }) { liste, _ in
+                if liste.isEmpty { Text("Aucune convocation en cours.") }
+                ForEach(liste) { d in
+                    Ligne(titre: "\(d.seance.instanceLibelle) n° \(d.seance.numero)", detail: "\(dateFr(d.seance.dateSeance)) à \(d.seance.heure)")
+                    ForEach(d.points.indices, id: \.self) { i in Text(Instances.libellePoint(d.points[i])) }
+                }
+            }
+        }
     }
 }
 

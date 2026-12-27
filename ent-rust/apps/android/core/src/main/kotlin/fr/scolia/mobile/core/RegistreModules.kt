@@ -110,6 +110,7 @@ object RegistreModules {
         DemandesAValider.DECLARATION,
         PeriodesStage.DECLARATION,
         Instances.DECLARATION,
+        Instances.DECLARATION_MES,
         Invitations.DECLARATION,
         Partenariats.DECLARATION,
         RevisionsNotes.DECLARATION,

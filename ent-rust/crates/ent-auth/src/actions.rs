@@ -519,6 +519,12 @@ pub enum Action {
     OrientationSuivre,
     /// Socle 23, lot B8c : publier les avis, décider, résoudre un désaccord, conduire les appels.
     OrientationDecider,
+    /// Socle 23, lot B11 : appréciation annuelle du livret (professeur du cours).
+    LslSaisir,
+    /// Viser l'avis pour l'examen et répondre aux demandes d'explication.
+    LslViser,
+    /// Saisir les engagements et responsabilités de l'élève.
+    LslEngagements,
     /// Gérer les sorties (règles, autorisations, demandes exceptionnelles).
     SortiesGerer,
     /// Contrôler les sorties au portail (scan de badge).
@@ -1707,6 +1713,9 @@ impl Action {
         OrientationCampagnesGerer,
         OrientationSuivre,
         OrientationDecider,
+        LslSaisir,
+        LslViser,
+        LslEngagements,
         AccueilAlerte,
         EdtContraintesGerer,
         EdtVoeuxGerer,
@@ -2049,6 +2058,9 @@ impl Action {
             Self::OrientationCampagnesGerer => "orientation.campagnes_gerer",
             Self::OrientationSuivre => "orientation.suivre",
             Self::OrientationDecider => "orientation.decider",
+            Self::LslSaisir => "lsl.saisir",
+            Self::LslViser => "lsl.viser",
+            Self::LslEngagements => "lsl.engagements",
             Self::AccueilAlerte => "accueil.alerte",
             Self::SortiesGerer => "sorties.gerer",
             Self::SortiesControler => "sorties.controler",
@@ -2578,6 +2590,9 @@ impl Action {
             Self::OrientationCampagnesGerer => "Gérer les destinations et les campagnes d\'orientation",
             Self::OrientationSuivre => "Suivre les campagnes d\'orientation (état, calendrier)",
             Self::OrientationDecider => "Publier les avis d'orientation, décider et conduire les appels",
+            Self::LslSaisir => "Rédiger l'appréciation annuelle du livret scolaire du lycée",
+            Self::LslViser => "Viser l'avis pour l'examen et répondre aux demandes d'explication",
+            Self::LslEngagements => "Saisir les engagements et responsabilités des élèves (livret)",
             Self::AccueilAlerte => "Déclencher et lever une alerte de mise en sûreté, voir les présents, pointer les élèves",
             Self::SortiesGerer => "Gérer les sorties (règles, autorisations, demandes)",
             Self::SortiesControler => "Contrôler les sorties au portail",
@@ -3214,7 +3229,7 @@ impl Action {
             // Socle 30, lot CH1 : droits d'usage de l'IA ; ils ne donnent accès à aucune donnée (celles-ci viennent des socles).
             Self::IaUtiliser | Self::IaParametrer | Self::IaJournalLire | Self::IaDonneesSensibles => &[Portee::Etablissement],
             // Socle 23, lot B1 : la planification des conseils est d'établissement entier.
-            Self::ConseilsPlanifier | Self::ConseilsDeleguer | Self::ConseilsParametrer | Self::ConseilsPreparer | Self::ConseilsTenir | Self::OrientationCampagnesGerer | Self::OrientationSuivre | Self::OrientationDecider => &[Portee::Etablissement],
+            Self::ConseilsPlanifier | Self::ConseilsDeleguer | Self::ConseilsParametrer | Self::ConseilsPreparer | Self::ConseilsTenir | Self::OrientationCampagnesGerer | Self::OrientationSuivre | Self::OrientationDecider | Self::LslSaisir | Self::LslViser | Self::LslEngagements => &[Portee::Etablissement],
             // E1 : lectures d'identité par groupe, 4 portées (comme `_` ci-dessous) ;
             // les écritures et la gouvernance sont d'établissement entier.
             Self::ElevesAnnuaire
@@ -4711,6 +4726,14 @@ fn socle_23_conseils_b1(role: Role, d: &mut Vec<(Action, Portee)>) {
     }
     if matches!(role, Role::Admin | Role::Direction) {
         d.push((OrientationDecider, Portee::Etablissement));
+        d.push((LslViser, Portee::Etablissement));
+    }
+    // Lot B11 : le professeur rédige (le service exige qu'il enseigne le cours) ; la vie scolaire saisit les engagements.
+    if matches!(role, Role::Prof) {
+        d.push((LslSaisir, Portee::Etablissement));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Cpe) {
+        d.push((LslEngagements, Portee::Etablissement));
     }
 }
 

@@ -43,4 +43,17 @@ final class InstancesTests: XCTestCase {
         XCTAssertFalse(Capacites.espace(me: me("prof"), droits: []).contient(.instances))
         XCTAssertFalse(Capacites.espace(me: me("parent"), droits: droit).contient(.instances))
     }
+
+    func testMesElectionsEtSeancesSeDecodent() async throws {
+        let s = FauxServeur([
+            "GET /mes-instances/elections": (200, try fixture("mes_elections")),
+            "GET /mes-instances/seances": (200, try fixture("mes_seances")),
+        ])
+        let c = ApiClient(baseURL: FauxServeur.base, transport: s, jeton: { "jeton" }, nouvelleCle: { "cle-neuve" })
+        let m = try await c.mesElections()[0]
+        XCTAssertEqual(Instances.libelleEtatElection(m.election.etat), "Résultats proclamés")
+        XCTAssertEqual(m.elus.first?.nom, "Martin Claire")
+        let d = try await c.mesSeances()[0]
+        XCTAssertEqual(Instances.libellePoint(d.points[0]), "Voyage à Rome : adopté")
+    }
 }
