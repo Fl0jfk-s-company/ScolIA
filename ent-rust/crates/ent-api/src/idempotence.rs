@@ -196,6 +196,8 @@ fn reponse_sensible(chemin: &str) -> bool {
         || p.ends_with("/lien")
         // Carte de retrait émise : la réponse porte le code en clair, gardé seulement en empreinte ailleurs.
         || (p.contains("/remise/eleves/") && p.ends_with("/cartes"))
+        // Cartes du self : même raison, le code n'est rendu qu'à l'émission.
+        || ["/repas/badges", "/repas/badges/remplacer", "/repas/cartes/lot"].iter().any(|m| p.ends_with(m))
 }
 
 const TYPE_CONTENU_MAX: usize = 120;
@@ -512,6 +514,10 @@ mod tests_pilote {
             assert!(reponse_sensible(p), "{p}");
         }
         assert!(reponse_sensible("/remise/eleves/11111111-1111-1111-1111-111111111111/cartes"));
+        for p in ["/repas/badges", "/repas/badges/remplacer", "/repas/cartes/lot"] {
+            assert!(reponse_sensible(p), "{p}");
+        }
+        assert!(!reponse_sensible("/repas/self/geste"));
         assert!(!reponse_sensible("/remise/procurations/1/decision"));
         assert!(!reponse_sensible("/mobile/labo/ecrire"));
         assert!(!reponse_sensible("/messages/lien-utile/envoi"));
