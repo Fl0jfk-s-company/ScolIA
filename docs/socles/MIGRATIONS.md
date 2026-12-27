@@ -1155,3 +1155,7 @@ Migrations 732 à 737 et 739 à 742 reprises telles quelles (la 738, inscription
 **7414** `voyages_fijais_reglage_histo` (historique en ajout seul des changements du réglage « contrôle FIJAIS exigé » : qui, quand, avant, après).
 **7650** `echanges_exports` (socle 9, lots X7 et X17, plage L34 : 7650 à 7679) : `ent_ech_export`, registre en ajout seul des exports produits (type, périmètre, nombre de personnes, auteur, date ; aucune donnée exportée) ; RLS. Compteur RLS **+1**.
 **Plage 7620 à 7649** réservée à ce paquet (branche `claude/premier-degre-l35`). **7620** `ecole_l35_reglages_livret` (heures limites de l’appel par école, période « BF » du livret ; additive, rejouable). **7621** `ecole_l35_alerte_photos` (alerte d’appel en retard par école, photos de classe et élèves désignés, avec RLS ; additive).
+
+**7651** `echanges_exports_sds` (socle 9, lot X17) : le registre des exports accepte aussi `sds`.
+
+**7652** `echanges_memoire_source` (socle 9, lot X2b) : `ent_ech_memoire`, empreinte (jamais la valeur) de la dernière valeur reçue par champ d'élève ; RLS. Compteur RLS **+1**.

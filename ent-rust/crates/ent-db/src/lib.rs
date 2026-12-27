@@ -923,6 +923,7 @@ pub mod structure_enseignements;
 pub mod structure_groupes;
 pub mod structure_calendrier;
 pub mod calendrier_ics;
+pub mod echanges_memoire;
 pub mod echanges_ecrans;
 pub mod referentiels_globaux;
 pub mod maquette;

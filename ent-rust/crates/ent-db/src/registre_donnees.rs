@@ -1216,6 +1216,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_ech_export", "echanges", Portee::Etablissement),
     t("ent_ech_lot", "echanges", Portee::Etablissement),
     t("ent_ech_lot_etape", "echanges", Portee::Etablissement),
+    t("ent_ech_memoire", "dossier_eleve", Portee::Etablissement).perso(),
     t("ent_ech_profil", "echanges", Portee::Etablissement),
     t("ent_ech_profil_degre", "echanges", Portee::Etablissement),
     t("ent_ech_reception", "echanges", Portee::Etablissement).fichiers(Fichiers::Reference),
