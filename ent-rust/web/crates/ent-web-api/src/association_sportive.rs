@@ -31,6 +31,12 @@ impl ApiClient {
             .await
     }
 
+    pub async fn as_fixer_reglage(&self, deux_titulaires: bool) -> Result<(), ApiError> {
+        let corps = json!({ "deux_titulaires": deux_titulaires });
+        self.appel(Methode::Post, &format!("{AS}/reglage"), Some(corps))
+            .await
+    }
+
     pub async fn as_adhesions(&self) -> Result<Vec<AdhesionAsDto>, ApiError> {
         self.appel(Methode::Get, &format!("{AS}/adhesions"), None)
             .await

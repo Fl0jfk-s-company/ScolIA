@@ -422,6 +422,60 @@ async fn dto_equipe_tx(
     })
 }
 
+/// L'accord des titulaires suffit-il ? Un seul par défaut ; les deux si l'établissement l'exige. Un titulaire dont
+/// l'autorité ou le droit de communication est suspendu n'est pas dans `actifs` : son accord ne compte pas et il n'est
+/// pas attendu.
+pub fn accord_suffisant(deux: bool, actifs: &[Uuid], accords: &[Uuid]) -> bool {
+    if deux {
+        !actifs.is_empty() && actifs.iter().all(|p| accords.contains(p))
+    } else {
+        actifs.iter().any(|p| accords.contains(p))
+    }
+}
+
+async fn deux_titulaires_tx(conn: &mut PgConnection, etab: Uuid) -> Result<bool, EntDbError> {
+    let v: Option<bool> = sqlx::query_scalar(
+        "SELECT deux_titulaires FROM ent_as_reglage WHERE etablissement_id = $1",
+    )
+    .bind(etab)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
+    Ok(v.unwrap_or(false))
+}
+
+/// Les titulaires de l'autorité parentale en droit d'agir : (personne, compte).
+async fn titulaires_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+) -> Result<Vec<(Uuid, Option<Uuid>)>, EntDbError> {
+    sqlx::query_as(
+        "SELECT DISTINCT personne_id, user_id FROM ent_eleve_lien_rubrique
+          WHERE rubrique = 'activites' AND NOT restreint AND autorite_parentale AND etablissement_id = $1 AND eleve_id = $2",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .fetch_all(conn)
+    .await
+    .map_err(db)
+}
+
+async fn accords_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    adhesion: Uuid,
+) -> Result<Vec<Uuid>, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT personne_id FROM ent_as_autorisation WHERE etablissement_id = $1 AND adhesion_id = $2",
+    )
+    .bind(etab)
+    .bind(adhesion)
+    .fetch_all(conn)
+    .await
+    .map_err(db)
+}
+
 /// Les élèves du compte : (élève, lui-même ?). Titulaire de l'autorité parentale sans interdiction, ou élève.
 async fn mes_eleves_tx(
     conn: &mut PgConnection,
@@ -516,6 +570,7 @@ impl PgEnt {
         Ok(SaisonAsDto {
             saison,
             cotisation_centimes,
+            deux_titulaires: deux_titulaires_tx(&mut tx, etab).await?,
         })
     }
 
@@ -551,11 +606,43 @@ impl PgEnt {
             actor,
         )
         .await?;
+        let deux_titulaires = deux_titulaires_tx(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
         Ok(SaisonAsDto {
             saison,
             cotisation_centimes: b.cotisation_centimes,
+            deux_titulaires,
         })
+    }
+
+    /// Réglage : un titulaire suffit (défaut) ou les deux. Les adhésions déjà validées ne changent pas.
+    pub async fn as_fixer_reglage_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &ReglageAsBody,
+    ) -> Result<(), EntDbError> {
+        self.as_gestion(etab, actor, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query(
+            "INSERT INTO ent_as_reglage (etablissement_id, deux_titulaires, maj_par) VALUES ($1, $2, $3)
+             ON CONFLICT (etablissement_id) DO UPDATE SET deux_titulaires = EXCLUDED.deux_titulaires, maj_par = EXCLUDED.maj_par, maj_le = now()",
+        )
+        .bind(etab).bind(b.deux_titulaires).bind(actor)
+        .execute(&mut *tx).await.map_err(ecriture)?;
+        journal_tx(
+            &mut tx,
+            etab,
+            None,
+            "as_reglage",
+            "Autorisation d'adhésion à l'association sportive",
+            json!({ "deux_titulaires": b.deux_titulaires }),
+            actor,
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
     }
 
     /// Les adhésions de la saison courante (lecture, ou encadrant d'une équipe pour la composer).
@@ -1548,12 +1635,23 @@ impl PgEnt {
                 )
                 .collect();
             let libelle = noms.get(&eleve).cloned().unwrap_or_default();
+            let deja_autorise = match adhesion.as_ref() {
+                Some(a) if !soi => {
+                    let accords = accords_tx(&mut tx, etab, a.0).await?;
+                    titulaires_tx(&mut tx, etab, eleve)
+                        .await?
+                        .iter()
+                        .any(|t| t.1 == Some(actor) && accords.contains(&t.0))
+                }
+                _ => false,
+            };
             eleves.push(MonEleveAsDto {
                 eleve_id: eleve,
                 eleve_libelle: libelle.clone(),
                 adhesion: adhesion.map(|a| dto_adhesion(a, libelle)),
                 // Le majeur décide lui-même ; pour le mineur, seul un titulaire.
                 peut_autoriser: soi == majeur,
+                deja_autorise,
                 convocations,
             });
         }
@@ -1585,19 +1683,51 @@ impl PgEnt {
                 "L'élève est majeur : il décide lui-même de son adhésion.",
             ));
         }
-        let autorisation =
-            (soi == majeur).then_some((jour, if soi { "majeur" } else { "famille" }));
         let saison = saison_de(jour);
         let existante = adhesion_en_cours_tx(&mut tx, etab, b.eleve_id, saison).await?;
-        let id = match (existante, autorisation) {
-            (Some(a), Some((d, s))) if a.3 == "attente_autorisation" => {
-                valider_adhesion_tx(&mut tx, etab, a.0, d, s, actor).await?;
-                a.0
-            }
-            (Some(_), _) => return Err(conflit("Une adhésion existe déjà pour cette saison.")),
-            (None, a) => creer_adhesion_tx(&mut tx, etab, b.eleve_id, saison, a, actor).await?,
+        let attente = existante
+            .as_ref()
+            .is_some_and(|a| a.3 == "attente_autorisation");
+        // Le majeur, ou un titulaire pour le mineur ; l'élève mineur ne fait que demander.
+        let peut = soi == majeur;
+        if existante.is_some() && !(attente && peut) {
+            return Err(conflit("Une adhésion existe déjà pour cette saison."));
+        }
+        let id = match existante {
+            Some(a) => a.0,
+            None => creer_adhesion_tx(&mut tx, etab, b.eleve_id, saison, None, actor).await?,
         };
-        if autorisation.is_none() {
+        let mut valide = false;
+        if peut && soi {
+            valider_adhesion_tx(&mut tx, etab, id, jour, "majeur", actor).await?;
+            valide = true;
+        } else if peut {
+            let titulaires = titulaires_tx(&mut tx, etab, b.eleve_id).await?;
+            let deja = accords_tx(&mut tx, etab, id).await?;
+            let mut nouveau = false;
+            for (personne, _) in titulaires.iter().filter(|t| t.1 == Some(actor)) {
+                if !deja.contains(personne) {
+                    sqlx::query(
+                        "INSERT INTO ent_as_autorisation (etablissement_id, adhesion_id, personne_id, autorisee_le, autorisee_par)
+                         VALUES ($1, $2, $3, $4, $5)",
+                    )
+                    .bind(etab).bind(id).bind(personne).bind(jour).bind(actor)
+                    .execute(&mut *tx).await.map_err(ecriture)?;
+                    nouveau = true;
+                }
+            }
+            let actifs: Vec<Uuid> = titulaires.iter().map(|t| t.0).collect();
+            let accords = accords_tx(&mut tx, etab, id).await?;
+            if accord_suffisant(deux_titulaires_tx(&mut tx, etab).await?, &actifs, &accords) {
+                valider_adhesion_tx(&mut tx, etab, id, jour, "famille", actor).await?;
+                valide = true;
+            } else if !nouveau {
+                return Err(conflit(
+                    "Votre autorisation est déjà enregistrée ; celle de l'autre titulaire est attendue.",
+                ));
+            }
+        }
+        if !valide {
             prevenir_familles_tx(
                 &mut tx,
                 etab,
@@ -1689,6 +1819,18 @@ impl PgEnt {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn accord_des_titulaires() {
+        let (a, b) = (uuid::Uuid::from_u128(1), uuid::Uuid::from_u128(2));
+        assert!(super::accord_suffisant(false, &[a, b], &[b]));
+        assert!(!super::accord_suffisant(true, &[a, b], &[b]));
+        assert!(super::accord_suffisant(true, &[a, b], &[a, b]));
+        // Le titulaire suspendu n'est plus actif : son accord ne compte pas, il n'est pas attendu.
+        assert!(!super::accord_suffisant(false, &[a], &[b]));
+        assert!(super::accord_suffisant(true, &[a], &[a]));
+        assert!(!super::accord_suffisant(true, &[], &[]));
+    }
+
     use super::*;
 
     fn d(s: &str) -> NaiveDate {

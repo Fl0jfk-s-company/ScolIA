@@ -21,6 +21,7 @@ pub fn routes() -> Router<AppState> {
             "/association-sportive/saison",
             get(saison).post(fixer_cotisation),
         )
+        .route("/association-sportive/reglage", post(fixer_reglage))
         .route(
             "/association-sportive/adhesions",
             get(adhesions).post(adherer),
@@ -101,6 +102,18 @@ async fn acces(State(s): State<AppState>, se: EntSession) -> Res<Json<AccesAsDto
 async fn saison(State(s): State<AppState>, se: EntSession) -> Res<Json<SaisonAsDto>> {
     s.ent
         .as_saison_for_actor(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn fixer_reglage(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<ReglageAsBody>,
+) -> Res<Json<()>> {
+    s.ent
+        .as_fixer_reglage_for_actor(se.etablissement_id, se.user_id, &se.role, &b)
         .await
         .map(Json)
         .map_err(map_db)
