@@ -155,6 +155,8 @@ pub const ICONES: &[&str] = &["dossier", "livre", "crayon", "equipe", "calendrie
 pub struct EspaceResume {
     pub id: Uuid,
     pub type_espace: String,
+    /// `propose`, `ouvert` ou `archive`.
+    pub etat: String,
     pub libelle: String,
     pub description: Option<String>,
     pub couleur_code: String,

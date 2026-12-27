@@ -60,6 +60,7 @@ object RegistreEcrans {
         ecranVisitesStage,
         ecranAFaire,
         ecranDocuments,
+        ecranCasier,
         ecranParapheur,
         ecranEcrireFamille,
         ecranEspaces,

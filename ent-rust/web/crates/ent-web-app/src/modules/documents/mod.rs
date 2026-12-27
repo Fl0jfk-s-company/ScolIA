@@ -2,11 +2,20 @@
 //! parcourir, envoyer, télécharger, partager, renommer, déplacer, corbeille, versions, membres. Le serveur reste seul juge
 //! des droits : un espace hors de portée répond « introuvable », et l'écran ne montre que les actions que le rôle permet.
 
+mod administration;
+mod casier;
+mod cours;
+mod echanges;
 mod espace;
 mod fichiers;
+mod joindre;
 pub mod modele;
+mod portfolio;
 
+pub use casier::CasierRecu;
 pub use espace::PageEspace;
+pub use joindre::{joindre_choisis, ChoisirDocuments};
+pub use portfolio::PortfolioEleve;
 
 use ent_web_api::{EspaceResume, PartageRecu};
 use ent_web_ui::{
@@ -17,6 +26,10 @@ use leptos_meta::Title;
 use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
 
+use self::administration::AdministrationEspaces;
+use self::casier::MesRemises;
+use self::cours::NouveauxEspaces;
+use self::echanges::{MotsAlerte, RechercheDocuments, Signalements};
 use self::espace::BoutonTelecharger;
 use self::modele::{libelle_droit, libelle_role, taille_lisible};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -39,6 +52,11 @@ pub fn PageDocuments() -> impl IntoView {
     let libelle = RwSignal::new(String::new());
     let ecriture = Ecriture::nouveau(Callback::new(move |_| espaces.refetch()));
     let aller = use_navigate();
+    let autres = RwSignal::new(false);
+    let ouvrir_espace = {
+        let aller = aller.clone();
+        Callback::new(move |id: uuid::Uuid| aller(&format!("{ADRESSE}/{id}"), Default::default()))
+    };
 
     let creer = Callback::new(move |_| {
         let nom = libelle.get_untracked().trim().to_string();
@@ -62,9 +80,14 @@ pub fn PageDocuments() -> impl IntoView {
             sous_titre="Votre espace personnel, les espaces partagés entre collègues et ce qu'on vous a confié.".to_string()
         />
         <RetourEcriture ecriture=ecriture/>
+        <RechercheDocuments/>
+        <Signalements/>
         <div class="documents__outils">
             <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| { libelle.set(String::new()); nouveau.set(true); })>
                 "Nouvel espace partagé"
+            </Bouton>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| autres.set(true))>
+                "Projet ou classe"
             </Bouton>
         </div>
         <h2>"Espaces"</h2>
@@ -73,6 +96,10 @@ pub fn PageDocuments() -> impl IntoView {
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| espaces.refetch())/> }.into_any(),
             Some(Ok(l)) => view! { <ListeEspaces espaces=l/> }.into_any(),
         }}
+        <MesRemises/>
+        <ReglageBureautique/>
+        <MotsAlerte/>
+        <AdministrationEspaces/>
         <h2>"Partagés avec moi"</h2>
         {move || match partages.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement des partages…"/> }.into_any(),
@@ -84,6 +111,14 @@ pub fn PageDocuments() -> impl IntoView {
                 view! { <ListePartages partages=l/> }.into_any()
             }
         }}
+        <Dialogue ouvert=autres titre="Projet ou classe" id="doc-autres">
+            <Show when=move || autres.get()>
+                <NouveauxEspaces aller=ouvrir_espace/>
+            </Show>
+            <div class="ui-dialogue__actions">
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| autres.set(false))>"Fermer"</Bouton>
+            </div>
+        </Dialogue>
         <Dialogue ouvert=nouveau titre="Nouvel espace partagé" id="doc-nouvel-espace">
             <ChampTexte id="doc-espace-nom" libelle="Nom de l'espace" valeur=libelle requis=true/>
             <p>"Vous pourrez ensuite inviter des collègues depuis l'espace."</p>
@@ -92,6 +127,31 @@ pub fn PageDocuments() -> impl IntoView {
                 <Bouton variante=Variante::Primaire on_click=creer>"Créer"</Bouton>
             </div>
         </Dialogue>
+    }
+}
+
+/// Réglage de l'établissement, pour la direction : la conversion est éteinte tant qu'on ne l'active pas.
+#[component]
+fn ReglageBureautique() -> impl IntoView {
+    let reglage = LocalResource::new(|| async { session::client().bureautique_reglage().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| reglage.refetch()));
+    view! {
+        {move || reglage.get().and_then(Result::ok).filter(|r| r.peut_regler).map(|r| {
+            let active = r.conversion == "simulee";
+            view! {
+                <h2>"Conversion de documents"</h2>
+                <RetourEcriture ecriture=ecriture/>
+                <p>{if active {
+                    "Mode simulé : le bouton « Aperçu converti » apparaît, mais aucun document n'est converti ni envoyé."
+                } else {
+                    "Éteinte. Le moteur de conversion n'est pas encore installé."
+                }}</p>
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ecriture.lancer(async move {
+                    session::client().bureautique_regler(!active).await?;
+                    Ok(if active { "Conversion éteinte.".to_string() } else { "Mode simulé activé.".to_string() })
+                }))>{if active { "Éteindre" } else { "Activer le mode simulé" }}</Bouton>
+            }
+        })}
     }
 }
 

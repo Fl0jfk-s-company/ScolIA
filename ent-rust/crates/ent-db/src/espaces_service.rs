@@ -214,7 +214,23 @@ pub(crate) async fn role_dans_espace(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(roles.iter().filter_map(|r| RoleEspace::depuis_code(r)).max())
+    let role = roles.iter().filter_map(|r| RoleEspace::depuis_code(r)).max();
+    match role {
+        // Élève mis en lecture seule par un animateur (modération, §9.4) : il lit toujours, il ne dépose plus.
+        Some(r) if !r.est_animateur() => {
+            let gele: Option<i32> = sqlx::query_scalar(
+                "SELECT 1 FROM ent_espace_gel WHERE etablissement_id = $1 AND espace_id = $2 AND personne_id = $3",
+            )
+            .bind(etab)
+            .bind(espace.id)
+            .bind(personne)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?;
+            Ok(Some(if gele.is_some() { RoleEspace::Lecteur } else { r }))
+        }
+        autre => Ok(autre),
+    }
 }
 
 /// L'espace et mon rôle, ou « introuvable » (un non-membre ne sait pas que l'espace existe).
@@ -507,6 +523,7 @@ async fn resume(
     Ok(EspaceResume {
         id: e.id,
         type_espace: e.type_espace.clone(),
+        etat: e.etat.clone(),
         libelle: e.libelle.clone(),
         description: e.description.clone(),
         couleur_code: e.couleur_code.clone(),

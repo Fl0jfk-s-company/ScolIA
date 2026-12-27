@@ -56,6 +56,7 @@ enum RegistreEcrans {
             ecranVisitesStage,
             ecranAFaire,
             ecranDocuments,
+            ecranCasier,
             ecranParapheur,
             ecranEspaces,
             ecranEcrireFamille,

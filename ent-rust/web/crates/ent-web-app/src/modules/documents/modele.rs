@@ -45,6 +45,36 @@ pub fn libelle_role(code: &str) -> &'static str {
     }
 }
 
+/// Motifs d'un retrait : codes courts attendus par le serveur.
+pub fn motif_libelles() -> Vec<(String, String)> {
+    [
+        ("ne_participe_plus", "Ne participe plus"),
+        ("erreur_ajout", "Ajouté par erreur"),
+        ("demande_personne", "À sa demande"),
+        ("comportement", "Comportement"),
+    ]
+    .into_iter()
+    .map(|(c, l)| (c.to_string(), l.to_string()))
+    .collect()
+}
+
+pub fn roles_options() -> Vec<(String, String)> {
+    ["lecteur", "contributeur", "animateur"]
+        .into_iter()
+        .map(|c| (c.to_string(), libelle_role(c).to_string()))
+        .collect()
+}
+
+/// Fichiers bureautiques qu'un moteur de conversion saura prévisualiser (le serveur tranche).
+pub fn convertible(nom: &str) -> bool {
+    nom.rsplit_once('.').is_some_and(|(_, e)| {
+        [
+            "docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf", "doc", "xls",
+        ]
+        .contains(&e.to_ascii_lowercase().as_str())
+    })
+}
+
 pub fn libelle_droit(code: &str) -> &'static str {
     if code == "ecriture" {
         "Lecture et modification"

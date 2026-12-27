@@ -20,6 +20,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use crate::modules::documents::{CasierRecu, PortfolioEleve};
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -53,12 +54,37 @@ pub fn PageMesDocuments() -> impl IntoView {
             Some(Ok(_)) => {
                 let d = droits.get();
                 if d.personnel || d.portail_famille || d.mes_absences {
-                    view! { <Coffre famille=d.portail_famille demandeur={d.portail_famille || d.mes_absences}/> }.into_any()
+                    view! {
+                        <CasiersRecus famille=d.portail_famille eleve={d.mes_absences && !d.portail_famille && !d.personnel}/>
+                        <Coffre famille=d.portail_famille demandeur={d.portail_famille || d.mes_absences}/>
+                    }.into_any()
                 } else {
                     view! { <AccesRefuse message="Cette page est réservée aux familles, aux élèves et au personnel."/> }.into_any()
                 }
             }
         }}
+    }
+}
+
+/// Les documents remis par les professeurs : le mien (élève) ou celui de chaque enfant.
+#[component]
+fn CasiersRecus(famille: bool, eleve: bool) -> impl IntoView {
+    let enfants = LocalResource::new(move || async move {
+        if famille {
+            session::client().enfants_famille().await
+        } else {
+            Ok(Vec::new())
+        }
+    });
+    view! {
+        {eleve.then(|| view! {
+            <CasierRecu enfant=None titre="Mon casier".to_string()/>
+            <PortfolioEleve enfant=None titre="Mon portfolio".to_string()/>
+        })}
+        {move || enfants.get().and_then(Result::ok).map(|l| l.into_iter().map(|e| view! {
+            <CasierRecu enfant=Some(e.id) titre=format!("Remis à {}", e.prenom)/>
+            <PortfolioEleve enfant=Some(e.id) titre=format!("Portfolio de {}", e.prenom)/>
+        }).collect_view())}
     }
 }
 

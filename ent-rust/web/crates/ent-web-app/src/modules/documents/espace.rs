@@ -14,10 +14,14 @@ use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use uuid::Uuid;
 
+use super::casier::Remettre;
+use super::cours::{a_un_cours, CoursPanneau};
+use super::echanges::Commentaires;
 use super::fichiers::lire_fichiers;
-use super::modele::{libelle_droit, libelle_role, taille_lisible};
+use super::modele::{convertible, libelle_droit, libelle_role, taille_lisible};
 use super::ADRESSE;
 use crate::modules::cahier::fichiers::ouvrir_adresse;
+use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -56,7 +60,7 @@ pub(super) fn BoutonTelecharger(element: Uuid, nom: String) -> impl IntoView {
 
 /// Choix d'un collègue par recherche ; `choisi` reçoit la personne retenue.
 #[component]
-fn ChoixCollegue(id: &'static str, choisi: RwSignal<Option<Collegue>>) -> impl IntoView {
+pub(super) fn ChoixCollegue(id: &'static str, choisi: RwSignal<Option<Collegue>>) -> impl IntoView {
     let recherche = RwSignal::new(String::new());
     let resultats = RwSignal::new(Vec::<Collegue>::new());
     let message = RwSignal::new(None::<String>);
@@ -222,6 +226,13 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
     let jeter = RwSignal::new(None::<(Cible, Option<ApercuCorbeilleDossier>)>);
     let jeter_ouvert = RwSignal::new(false);
     let membres_ouvert = RwSignal::new(false);
+    let remettre = RwSignal::new(None::<Cible>);
+    let remise_ouverte = RwSignal::new(false);
+    let commente = RwSignal::new(None::<(Cible, bool)>);
+    let commentaires_ouverts = RwSignal::new(false);
+    let regler = RwSignal::new(None::<Cible>);
+    let regle_ouverte = RwSignal::new(false);
+    let regle_choisie = RwSignal::new("aucune".to_string());
     let corbeille_ouvert = RwSignal::new(false);
 
     let creer_dossier = Callback::new(move |_| {
@@ -315,7 +326,42 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
             versions_ouvert.set(true);
         }),
         jeter: demander_corbeille,
+        regle: None,
+        commenter: Callback::new(move |c: (Cible, bool)| {
+            commente.set(Some(c));
+            commentaires_ouverts.set(true);
+        }),
+        remettre: None,
+        convertir: None,
     };
+    let bureautique =
+        LocalResource::new(|| async { session::client().bureautique_reglage().await });
+    let convertir = Callback::new(move |c: Cible| {
+        ecriture.lancer(async move {
+            let r = session::client().bureautique_convertir(c.id).await?;
+            Ok(r.message)
+        });
+    });
+    let ouvrir_remise = Callback::new(move |c: Cible| {
+        remettre.set(Some(c));
+        remise_ouverte.set(true);
+    });
+    let ouvrir_regle = Callback::new(move |c: Cible| {
+        regle_choisie.set("aucune".to_string());
+        regler.set(Some(c));
+        regle_ouverte.set(true);
+    });
+    let valider_regle = Callback::new(move |_| {
+        let Some(c) = regler.get_untracked() else {
+            return;
+        };
+        let regle = regle_choisie.get_untracked();
+        regle_ouverte.set(false);
+        ecriture.lancer(async move {
+            session::client().espace_dossier_regle(c.id, &regle).await?;
+            Ok("Accès au dossier mis à jour.".to_string())
+        });
+    });
 
     let role = Memo::new(move |_| detail.get().and_then(Result::ok).map(|d| d.espace.role));
     let libelle_espace = Signal::derive(move || {
@@ -369,7 +415,24 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
             Some(Ok(c)) if c.dossiers.is_empty() && c.elements.is_empty() => view! {
                 <EtatVide titre="Dossier vide" message="Envoyez un fichier ou créez un dossier."/>
             }.into_any(),
-            Some(Ok(c)) => view! { <Listing contenu=c espace=id actions=actions/> }.into_any(),
+            Some(Ok(c)) => {
+                let anime_partage = detail
+                    .get()
+                    .and_then(Result::ok)
+                    .is_some_and(|d| d.espace.role == "animateur" && d.espace.type_espace != "personnel");
+                let anime = detail
+                    .get()
+                    .and_then(Result::ok)
+                    .is_some_and(|d| d.espace.role == "animateur");
+                let active = bureautique.get().and_then(Result::ok).is_some_and(|r| r.conversion == "simulee");
+                let actions = Actions {
+                    regle: anime_partage.then_some(ouvrir_regle),
+                    convertir: active.then_some(convertir),
+                    remettre: anime.then_some(ouvrir_remise),
+                    ..actions
+                };
+                view! { <Listing contenu=c espace=id actions=actions/> }.into_any()
+            }
         }}
 
         <Dialogue ouvert=nouveau_dossier titre="Nouveau dossier" id="doc-nouveau-dossier">
@@ -434,13 +497,49 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| versions_ouvert.set(false))>"Fermer"</Bouton>
             </div>
         </Dialogue>
+        <Dialogue ouvert=commentaires_ouverts titre="Commentaires" id="doc-commentaires">
+            {move || commente.get().filter(|_| commentaires_ouverts.get()).map(|(c, masque)| view! {
+                <Commentaires element=c.id espace=id nom=c.nom masque=masque apres=Callback::new(move |_| {
+                    commentaires_ouverts.set(false);
+                    contenu.refetch();
+                })/>
+            })}
+            <div class="ui-dialogue__actions">
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| commentaires_ouverts.set(false))>"Fermer"</Bouton>
+            </div>
+        </Dialogue>
+        <Dialogue ouvert=remise_ouverte titre="Remettre aux élèves" id="doc-remettre">
+            {move || remettre.get().filter(|_| remise_ouverte.get()).map(|c| view! {
+                <Remettre element=c.id nom=c.nom fait=Callback::new(move |_| remise_ouverte.set(false))/>
+            })}
+            <div class="ui-dialogue__actions">
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| remise_ouverte.set(false))>"Fermer"</Bouton>
+            </div>
+        </Dialogue>
+        <Dialogue ouvert=regle_ouverte titre="Accès au dossier" id="doc-regle">
+            <p>{move || regler.get().map(|c| format!("« {} » : qui peut faire quoi ? Ce réglage restreint les droits, il n'en ajoute jamais.", c.nom))}</p>
+            <Selection id="doc-regle-choix" libelle="Accès" valeur=regle_choisie options=vec![
+                ("aucune".to_string(), "Comme le reste de l'espace".to_string()),
+                ("lecture_seule_eleves".to_string(), "Les élèves lisent seulement".to_string()),
+                ("depot_sans_lecture".to_string(), "Boîte de dépôt : on dépose sans voir les autres".to_string()),
+                ("animateurs_seuls".to_string(), "Réservé aux animateurs".to_string()),
+            ]/>
+            <div class="ui-dialogue__actions">
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| regle_ouverte.set(false))>"Annuler"</Bouton>
+                <Bouton variante=Variante::Primaire on_click=valider_regle>"Appliquer"</Bouton>
+            </div>
+        </Dialogue>
         <Dialogue ouvert=membres_ouvert titre="Membres" id="doc-membres">
             {move || {
                 let d = detail.get().and_then(Result::ok);
                 let aller = aller.clone();
-                d.filter(|_| membres_ouvert.get()).map(|d| view! {
-                    <Membres detail=d apres=Callback::new(move |_| detail.refetch())
-                        quitte=Callback::new(move |_| aller(ADRESSE, Default::default()))/>
+                d.filter(|_| membres_ouvert.get()).map(|d| if a_un_cours(&d.espace.type_espace) {
+                    view! { <CoursPanneau detail=d apres=Callback::new(move |_| { detail.refetch(); contenu.refetch(); })/> }.into_any()
+                } else {
+                    view! {
+                        <Membres detail=d apres=Callback::new(move |_| detail.refetch())
+                            quitte=Callback::new(move |_| aller(ADRESSE, Default::default()))/>
+                    }.into_any()
                 })
             }}
             <div class="ui-dialogue__actions">
@@ -480,6 +579,14 @@ struct Actions {
     partager: Callback<Cible>,
     versions: Callback<Cible>,
     jeter: Callback<Cible>,
+    /// Règle d'accès d'un dossier ; `None` hors des espaces partagés que j'anime.
+    regle: Option<Callback<Cible>>,
+    /// Remise au casier ; `None` si je n'anime pas cet espace.
+    remettre: Option<Callback<Cible>>,
+    /// Commentaires d'un fichier ; le booléen dit s'il est masqué.
+    commenter: Callback<(Cible, bool)>,
+    /// Aperçu converti ; `None` tant que l'établissement n'a pas activé la conversion.
+    convertir: Option<Callback<Cible>>,
 }
 
 #[component]
@@ -496,9 +603,11 @@ fn Listing(contenu: Contenu, espace: Uuid, actions: Actions) -> impl IntoView {
 
 #[component]
 fn BoutonsCommuns(cible: Cible, ecrire: bool, membre: bool, actions: Actions) -> impl IntoView {
+    let droits = use_droits();
     let c = StoredValue::new(cible);
     view! {
-        {membre.then(|| view! {
+        // Un partage se fait entre personnels : un élève n'a pas le bouton.
+        {(membre && droits.get_untracked().personnel).then(|| view! {
             <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| actions.partager.run(c.get_value()))>"Partager"</Bouton>
         })}
         {ecrire.then(|| view! {
@@ -527,6 +636,10 @@ fn LigneDossier(
             <A href=format!("{ADRESSE}/{espace}?dossier={}", d.id)><strong>{d.nom.clone()}"/"</strong></A>
             <span class="documents__note">{format!("{} élément(s)", d.nb_elements)}</span>
             <span class="documents__actions">
+                {actions.regle.map(|regle| {
+                    let c = StoredValue::new(cible.clone());
+                    view! { <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| regle.run(c.get_value()))>"Accès"</Bouton> }
+                })}
                 <BoutonsCommuns cible=cible ecrire=ecrire membre=membre actions=actions/>
             </span>
         </li>
@@ -541,7 +654,12 @@ fn LigneFichier(e: ElementVue, ecrire: bool, membre: bool, actions: Actions) -> 
         nom: e.nom.clone(),
     };
     let c2 = cible.clone();
+    let c3 = cible.clone();
+    let c4 = cible.clone();
     let en_analyse = e.etat == "analyse";
+    let disponible = e.etat == "disponible";
+    let masque = e.etat == "masque";
+    let c5 = StoredValue::new(cible.clone());
     view! {
         <li>
             {if en_analyse {
@@ -549,12 +667,24 @@ fn LigneFichier(e: ElementVue, ecrire: bool, membre: bool, actions: Actions) -> 
             } else {
                 view! { <BoutonTelecharger element=e.id nom=e.nom.clone()/> }.into_any()
             }}
+            {masque.then(|| view! { <Badge libelle="Masqué".to_string() ton=TonEtat::Neutre/> })}
             <span class="documents__note">
                 {e.taille.map(taille_lisible)}" · "{e.auteur_nom.clone()}" · "{date_heure_paris(e.modifie_le)}
                 {e.version_numero.filter(|v| *v > 1).map(|v| format!(" · version {v}"))}
             </span>
             <span class="documents__actions">
                 <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| actions.versions.run(c2.clone()))>"Versions"</Bouton>
+                {(disponible || masque).then(|| view! {
+                    <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| actions.commenter.run((c5.get_value(), masque)))>"Commentaires"</Bouton>
+                })}
+                {actions.convertir.filter(|_| disponible && convertible(&c4.nom)).map(|f| {
+                    let c = StoredValue::new(c4.clone());
+                    view! { <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| f.run(c.get_value()))>"Aperçu converti"</Bouton> }
+                })}
+                {actions.remettre.filter(|_| disponible).map(|f| {
+                    let c = StoredValue::new(c3);
+                    view! { <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| f.run(c.get_value()))>"Remettre aux élèves"</Bouton> }
+                })}
                 <BoutonsCommuns cible=cible ecrire=ecrire membre=membre actions=actions/>
             </span>
         </li>

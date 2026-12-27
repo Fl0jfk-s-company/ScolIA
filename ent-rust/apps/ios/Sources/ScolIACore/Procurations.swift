@@ -48,7 +48,7 @@ public struct SaisieProcuration: Equatable, Sendable {
 }
 
 public extension Module {
-    static let procurations = Module(id: "procurations", titre: "Procurations", ordre: 115, symbole: "person.badge.clock")
+    static let procurations = Module(id: "procurations", titre: "Procurations", ordre: 146, symbole: "person.badge.clock")
 }
 
 public enum Procurations {

@@ -744,6 +744,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_bulletin", "evaluations_pedagogie", Portee::Etablissement).perso().fichiers(Fichiers::Objet).export()
         // Un bulletin jamais publié n'a pas été remis à la famille (un bulletin remplacé après publication, si).
         .export_si("x.publie_le IS NOT NULL"),
+    t("ent_bureautique_reglage", "espaces", Portee::Etablissement),
     t("ent_cahier_texte", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_calendrier_cible", "emploi_du_temps_structure", Portee::Etablissement).exc(Exception::SansHorodatage, "table de liaison (calendrier ↔ cible), datée par le calendrier"),
     t("ent_calendrier_evenement", "emploi_du_temps_structure", Portee::Etablissement),
@@ -754,6 +755,8 @@ pub const REGISTRE: &[ClasseTable] = &[
         .perso()
         .export()
         .hors_export(&["empreinte"]),
+    t("ent_casier_distribution", "espaces", Portee::Etablissement).perso().export(),
+    t("ent_casier_remise", "espaces", Portee::Etablissement).perso().export(),
     t("ent_catalogue_indicateur", "dossier_eleve", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "catalogue du logiciel (pastilles de l'élève), égal à `domain_eleve::CATALOGUE_INDICATEURS`, évolue par migration, jamais modifié par un établissement"),
     t("ent_cdi_abonnement", "vie_pratique", Portee::Etablissement),
     t("ent_cdi_autorite", "vie_pratique", Portee::Etablissement),
@@ -1391,6 +1394,9 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_equipe_type", "personnels", Portee::Etablissement).exc(Exception::EtabNullable, "types d'équipes fournis par ScolIA (etablissement_id NULL autorisé), types propres par établissement"),
     t("ent_espace", "espaces", Portee::Etablissement).perso().export(),
     t("ent_espace_ancrage", "espaces", Portee::Etablissement).perso().export(),
+    t("ent_espace_commentaire", "espaces", Portee::Etablissement).perso().export(),
+    t("ent_espace_conservation_reglage", "espaces", Portee::Etablissement),
+    t("ent_espace_contentieux", "espaces", Portee::Etablissement).perso().export(),
     // Dérivés (aperçus, vignettes, texte extrait) : RECONSTRUCTIBLES (E12), régénérés après restauration ; jamais exportés.
     t("ent_espace_derive", "espaces", Portee::Etablissement).perso().fichiers(Fichiers::Reference),
     t("ent_espace_dossier", "espaces", Portee::Etablissement).perso().export(),
@@ -1398,9 +1404,14 @@ pub const REGISTRE: &[ClasseTable] = &[
     // Intention d'un envoi direct (nom, dossier, élément visé) attachée à sa réservation de quota : l'effet de bord (l'envoi) est neutralisé
     // par la table de réservation ; ici il n'y a aucun état à suspendre.
     t("ent_espace_envoi", "espaces", Portee::Etablissement).perso().neutralise(Neutralisation::JournalSeul("intention d'envoi : l'état à suspendre est celui de ent_espace_reservation (neutralisée à la restauration)")),
+    t("ent_espace_gel", "espaces", Portee::Etablissement).perso().export(),
     t("ent_espace_journal", "espaces", Portee::Etablissement).perso().export(),
+    t("ent_espace_lot", "espaces", Portee::Etablissement).perso().export(),
+    t("ent_espace_lot_cible", "espaces", Portee::Etablissement).exc(Exception::SansHorodatage, "espaces visés par un lot, figés avec lui et datés par lui (propose_le, traite_le)"),
+    t("ent_espace_masquage", "espaces", Portee::Etablissement).perso().export(),
     t("ent_espace_membre_ajoute", "espaces", Portee::Etablissement).perso().export(),
     t("ent_espace_membre_exclu", "espaces", Portee::Etablissement).perso().export(),
+    t("ent_espace_moderation_reglage", "espaces", Portee::Etablissement),
     t("ent_espace_occupation", "espaces", Portee::Etablissement),
     t("ent_espace_partage", "espaces", Portee::Etablissement).perso().export(),
     t("ent_espace_quota_profil", "espaces", Portee::Etablissement),
@@ -1408,6 +1419,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     // supprimées, et les compteurs d'occupation sont recalculés par `espaces_reconcilier_occupation`.
     t("ent_espace_reservation", "espaces", Portee::Etablissement).perso().fichiers(Fichiers::Reference).neutralise(N_ESPACE_RESERVATION),
     t("ent_espace_role_calcule", "espaces", Portee::Etablissement),
+    t("ent_espace_signalement", "espaces", Portee::Etablissement).perso().export(),
     t("ent_espace_version", "espaces", Portee::Etablissement).perso().fichiers(Fichiers::Reference).export(),
     t("ent_espace_version_figee", "espaces", Portee::Etablissement),
     t("ent_etablissement", "etablissement", Portee::Technique),
@@ -2202,6 +2214,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_po_edition", "inscriptions", Portee::Etablissement),
     t("ent_po_visite", "inscriptions", Portee::Etablissement).perso(),
     t("ent_politique_securite", "identite_acces", Portee::Etablissement),
+    t("ent_portfolio_element", "espaces", Portee::Etablissement).perso().export(),
+    t("ent_portfolio_proposition", "espaces", Portee::Etablissement).perso().export(),
     t("ent_postbac_boursier", "dossier_eleve", Portee::Etablissement).perso(),
     t("ent_postbac_designation", "dossier_eleve", Portee::Etablissement).perso(),
     t("ent_postbac_dispense_assiduite", "dossier_eleve", Portee::Etablissement).perso(),
