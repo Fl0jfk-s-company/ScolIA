@@ -5,7 +5,7 @@ import Foundation
 // (préfixe `/inclusion/`), jamais dans les journaux. Le client n'affiche que ce que le serveur renvoie ; le serveur juge chaque appel.
 
 public extension Module {
-    static let inclusionMesures = Module(id: "inclusionMesures", titre: "Mesures en classe", ordre: 341, symbole: "checklist.checked")
+    static let inclusionMesures = Module(id: "inclusionMesures", titre: "Mesures en classe", ordre: 115, symbole: "checklist.checked")
 }
 
 /// `POST /inclusion/mesures/application` : `statut` `appliquee` ou `impossible` ; `motif` seulement pour `impossible`.
@@ -119,7 +119,7 @@ public enum InclusionMesures {
     public static let declaration = DeclarationModule(.inclusionMesures) { c in
         switch c.profil {
         case .eleve, .famille: return true
-        case .personnel: return c.a(InclusionReunions.actionAmenagementsLire) || c.a(InclusionMesures.actionGestion) || c.dejaVisibles.contains(.aesh)
+        case .personnel: return c.a(InclusionReunions.actionAmenagementsLire) || c.a(InclusionMesures.actionGestion)
         }
     }
 

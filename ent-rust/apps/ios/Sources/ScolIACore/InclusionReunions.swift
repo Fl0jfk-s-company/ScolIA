@@ -6,7 +6,7 @@ import Foundation
 // (préfixe `/inclusion/`), jamais dans les journaux, le compte rendu n'est jamais copié ailleurs que dans l'écran.
 
 public extension Module {
-    static let inclusionReunions = Module(id: "inclusionReunions", titre: "Réunions et bilans", ordre: 343, symbole: "person.3.sequence")
+    static let inclusionReunions = Module(id: "inclusionReunions", titre: "Réunions et bilans", ordre: 117, symbole: "person.3.sequence")
 }
 
 /// Un convoqué : `libelle` est le nom d'un agent ou d'un intervenant extérieur, absent pour la famille et l'élève.
@@ -120,7 +120,7 @@ public struct PresenceBody: Encodable, Equatable, Sendable {
 
 /// Décision codée sans mesure (`demande_mdph`, `orientation`, `autre`) ; les décisions qui ajoutent ou retirent une mesure du
 /// catalogue restent sur le web (le mobile n'a pas le catalogue).
-public struct DecisionBody: Encodable, Equatable, Sendable {
+public struct DecisionReunionBody: Encodable, Equatable, Sendable {
     public let decision: String
     public let mesureCode: String?
     public init(decision: String, mesureCode: String? = nil) { self.decision = decision; self.mesureCode = mesureCode }
@@ -128,8 +128,8 @@ public struct DecisionBody: Encodable, Equatable, Sendable {
 
 public struct TenirBody: Encodable, Equatable, Sendable {
     public let presences: [PresenceBody]
-    public let decisions: [DecisionBody]
-    public init(presences: [PresenceBody], decisions: [DecisionBody]) { self.presences = presences; self.decisions = decisions }
+    public let decisions: [DecisionReunionBody]
+    public init(presences: [PresenceBody], decisions: [DecisionReunionBody]) { self.presences = presences; self.decisions = decisions }
 }
 
 public struct CompteRenduBody: Encodable, Equatable, Sendable {
@@ -209,7 +209,7 @@ public enum InclusionReunions {
 
     /// Direction et référent (gestion), professeurs (bilans à rédiger). Le serveur reste juge.
     public static let declaration = DeclarationModule(.inclusionReunions) { c in
-        c.profil == .personnel && (c.a(InclusionReunions.actionGestion) || c.enseigne)
+        c.profil == .personnel && (c.a(InclusionReunions.actionGestion))
     }
 
     /// Droit qui ouvre la gestion des réunions ; le serveur reste juge (un référent sans ce droit est aussi accepté).
@@ -341,7 +341,7 @@ public enum InclusionReunions {
     /// Présences saisies pour tous les convoqués (une valeur par convoqué), décisions sans mesure ; sans doublon.
     public static func corpsTenue(presences: [String: Bool], decisions: [String]) -> TenirBody {
         var vues = Set<String>()
-        let d = decisions.filter { decisionsSansMesure.contains($0) && vues.insert($0).inserted }.map { DecisionBody(decision: $0) }
+        let d = decisions.filter { decisionsSansMesure.contains($0) && vues.insert($0).inserted }.map { DecisionReunionBody(decision: $0) }
         let p = presences.keys.sorted().map { PresenceBody(participantId: $0, present: presences[$0] ?? false) }
         return TenirBody(presences: p, decisions: d)
     }

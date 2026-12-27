@@ -5,7 +5,7 @@ import Foundation
 // Santé indirecte : jamais de cache hors ligne (préfixe `/inclusion/`), jamais dans les journaux.
 
 public extension Module {
-    static let inclusionAesh = Module(id: "inclusionAesh", titre: "Accompagnements AESH", ordre: 342, symbole: "person.2.badge.gearshape")
+    static let inclusionAesh = Module(id: "inclusionAesh", titre: "Accompagnements AESH", ordre: 116, symbole: "person.2.badge.gearshape")
 }
 
 /// `GET /inclusion/accompagnements` : un accompagnement ; `au` vide tant qu'il est en cours ; `du` et `au` au format `AAAA-MM-JJ`.

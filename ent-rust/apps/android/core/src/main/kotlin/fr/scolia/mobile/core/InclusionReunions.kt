@@ -103,11 +103,11 @@ data class DemanderBilansBody(val limite: String? = null)
 data class NouveauBilanBody(val matiere: String, val texte: String)
 
 object InclusionReunions {
-    val MODULE = Module("INCLUSION_REUNIONS", "Réunions et bilans", 343, "inclusion")
+    val MODULE = Module("INCLUSION_REUNIONS", "Réunions et bilans", 117, "inclusion")
 
     /** Personnel (gestionnaire, référent ou professeur à qui l'on demande un bilan : le serveur juge). Les familles ont « Convocations ». */
     val DECLARATION: DeclarationModule = declarer(MODULE) { c ->
-        c.profil == Profil.PERSONNEL && (c.a("accompagnement.gerer") || c.a("amenagements.lire") || Module.AESH in c.dejaVisibles)
+        c.profil == Profil.PERSONNEL && (c.a("accompagnement.gerer") || c.a("amenagements.lire"))
     }
 
     const val INDISPONIBLE = "Information non disponible."

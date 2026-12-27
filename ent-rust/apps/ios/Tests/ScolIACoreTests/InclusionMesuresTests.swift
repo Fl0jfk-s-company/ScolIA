@@ -116,6 +116,6 @@ final class InclusionMesuresTests: XCTestCase {
         XCTAssertFalse(d.visiblePour(ctx(.personnel)))
         XCTAssertTrue(d.visiblePour(ctx(.personnel, [Droit(action: "amenagements.lire", portee: "mes_classes")])))
         XCTAssertTrue(d.visiblePour(ctx(.personnel, [Droit(action: "accompagnement.gerer", portee: "etablissement")])))
-        XCTAssertTrue(d.visiblePour(ctx(.personnel, vus: [.aesh])))
+        XCTAssertFalse(d.visiblePour(ctx(.personnel, vus: [.aesh])))
     }
 }
