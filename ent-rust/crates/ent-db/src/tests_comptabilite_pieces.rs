@@ -429,6 +429,12 @@ async fn cg21_facturx_xml_incorpore_et_ecarts() {
     assert_eq!(ecart(&ent.cg_piece_a(c.etab, c.sec, SEC, p3.id).await.unwrap()).map(|k| k.gravite), Some("fraude".to_string()));
     let r = ent.cg_relire_piece_a(c.etab, c.sec, SEC, p3.id, &RelirePieceBody { fournisseur_id: Some(f.id) }, t(12, 14)).await.unwrap();
     assert!(r.controles.iter().any(|k| k.code == "facturx_ecart"), "{:?}", r.controles);
+    // 3 bis. XML sans IBAN (profil court), IBAN imprimé inconnu du fournisseur : le contrôle de l'IBAN porte sur le papier.
+    let sans_iban = cii("FA-2026-0105", IBAN_A, "120.00").replace(&format!("<ram:IBANID>{IBAN_A}</ram:IBANID>"), "");
+    let p5 = deposer(&ent, &c, avec_xml_incorpore(facture_pdf("FA-2026-0105", IBAN_B, "120,00"), &sans_iban), None).await.unwrap();
+    let d5 = ent.cg_piece_a(c.etab, c.sec, SEC, p5.id).await.unwrap();
+    assert_eq!(champ(&d5, "total_ttc").map(|x| x.source), Some("structure".to_string()));
+    assert!(d5.controles.iter().any(|k| k.code == "iban_different" && k.gravite == "fraude"), "{:?}", d5.controles);
     // 4. XML illisible (pas une facture) : le PDF se lit par son texte, comme un PDF ordinaire.
     let p4 = deposer(&ent, &c, avec_xml_incorpore(facture_pdf("FA-2026-0104", IBAN_A, "120,00"), "<rsm:CrossIndustryInvoice><cassé"), None).await.unwrap();
     let d4 = ent.cg_piece_a(c.etab, c.sec, SEC, p4.id).await.unwrap();

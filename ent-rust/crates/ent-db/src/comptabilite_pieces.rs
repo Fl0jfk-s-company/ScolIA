@@ -529,9 +529,9 @@ impl PgEnt {
         }
         let ancres_de = |lignes: Vec<(String, String)>| lignes.into_iter().map(|(champ, libelle)| lec::Ancre { champ, libelle }).collect::<Vec<_>>();
         // XML structuré : le texte de la pièce est celui du serveur (marqueur) ; ni ancres ni règles, rien n'est deviné.
-        let mut structuree = if mime == "application/xml" { lec::lire_structure(pages) } else { None };
-        // Factur-X : la lecture du XML incorporé prime ; celle du texte imprimé sert à détecter un écart.
-        let mut lecture_texte: Option<lec::Lecture> = None;
+        let structuree = if mime == "application/xml" { lec::lire_structure(pages) } else { None };
+        // Factur-X : la lecture du XML incorporé prime ; celle du texte imprimé la complète et sert à détecter un écart.
+        let mut facturx: Option<lec::Lecture> = None;
         if structuree.is_none() {
             let texte: Option<String> = sqlx::query_scalar("SELECT texte FROM ent_cg_piece_structure WHERE etablissement_id = $1 AND piece_id = $2")
                 .bind(etab)
@@ -539,12 +539,15 @@ impl PgEnt {
                 .fetch_optional(&mut *conn)
                 .await
                 .map_err(db)?;
-            if let Some(l) = texte.and_then(|t| lec::lire_structure(&[t])) {
-                lecture_texte = Some(lec::lire(pages, &[]));
-                structuree = Some(l);
-            }
+            facturx = texte.and_then(|t| lec::lire_structure(&[t]));
         }
-        let mut lecture = structuree.clone().unwrap_or_else(|| lec::lire(pages, &[]));
+        let mut lecture_texte = if structuree.is_some() { lec::Lecture::default() } else { lec::lire(pages, &[]) };
+        let assembler = |texte: &lec::Lecture| match (&structuree, &facturx) {
+            (Some(s), _) => s.clone(),
+            (None, Some(x)) => lec::completer_par_texte(x, texte),
+            (None, None) => texte.clone(),
+        };
+        let mut lecture = assembler(&lecture_texte);
         let mut fournisseur = fournisseur;
         if fournisseur.is_none() {
             fournisseur = self.fournisseur_reconnu(conn, etab, &lecture).await?;
@@ -557,7 +560,8 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             if !a.is_empty() {
-                lecture = lec::lire(pages, &ancres_de(a));
+                lecture_texte = lec::lire(pages, &ancres_de(a));
+                lecture = assembler(&lecture_texte);
             }
         }
         let passe: i16 = sqlx::query_scalar(
@@ -664,8 +668,8 @@ impl PgEnt {
             &lec::ContexteControle { jour, tolerance_centimes: tolerance.max(0), doublon, iban: statut_iban, fournisseur_connu: fournisseur.is_some(), mediane_ttc: mediane },
         );
         let mut controles = controles;
-        if let Some(t) = &lecture_texte {
-            controles.extend(lec::controle_ecart_structure(&lec::ecarts_structure(&lecture, t)));
+        if let Some(x) = &facturx {
+            controles.extend(lec::controle_ecart_structure(&lec::ecarts_structure(x, &lecture_texte)));
         }
         for k in &controles {
             sqlx::query("INSERT INTO ent_cg_lecture_controle (id, etablissement_id, piece_id, passe, code, gravite, message, cree_le) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)")

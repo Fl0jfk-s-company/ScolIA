@@ -4,7 +4,8 @@
 //! d'objet suivi, aucune action du PDF. Un flux de fichier incorporé n'est jamais dans un flux d'objets : il se lit directement.
 //! Bornes : au plus [`CANDIDATS_MAX`] fichiers incorporés examinés, flux compressé ≤ [`FLUX_MAX`], XML décompressé ≤ [`XML_MAX`]
 //! (une bombe de décompression est coupée au plafond). Filtre admis : aucun ou `FlateDecode` seul. Tout autre cas donne `None` : la
-//! facture se lit alors par son texte, comme un PDF ordinaire.
+//! facture se lit alors par son texte, comme un PDF ordinaire. Même réponse si le PDF porte deux factures CII différentes (une révision
+//! qui en remplace une autre, ou un piège) : rien ne dit laquelle vaut, on ne devine pas.
 
 use crate::inflate;
 
@@ -33,6 +34,7 @@ fn ressemble_cii(xml: &[u8]) -> bool {
 pub fn xml_incorpore(pdf: &[u8]) -> Option<Vec<u8>> {
     let mut depuis = 0;
     let mut examines = 0;
+    let mut trouve: Option<Vec<u8>> = None;
     while let Some(p) = trouver(pdf, b"/EmbeddedFile", depuis) {
         depuis = p + b"/EmbeddedFile".len();
         // `/EmbeddedFiles` (arbre de noms) n'est pas un flux : on ne retient que `/Type /EmbeddedFile` suivi d'un non-« s ».
@@ -41,7 +43,7 @@ pub fn xml_incorpore(pdf: &[u8]) -> Option<Vec<u8>> {
         }
         examines += 1;
         if examines > CANDIDATS_MAX {
-            return None;
+            break;
         }
         let Some(obj) = trouver_arriere(pdf, b"obj", p, 4000) else { continue };
         let Some(flux) = trouver(pdf, b"stream", p) else { continue };
@@ -57,10 +59,7 @@ pub fn xml_incorpore(pdf: &[u8]) -> Option<Vec<u8>> {
             debut += 1;
         }
         let Some(fin) = trouver(pdf, b"endstream", debut) else { continue };
-        let mut donnees = &pdf[debut..fin];
-        while donnees.last().is_some_and(|o| *o == b'\n' || *o == b'\r') {
-            donnees = &donnees[..donnees.len() - 1];
-        }
+        let donnees = &pdf[debut..fin];
         if donnees.is_empty() || donnees.len() > FLUX_MAX {
             continue;
         }
@@ -69,20 +68,24 @@ pub fn xml_incorpore(pdf: &[u8]) -> Option<Vec<u8>> {
             if trouver(dict, b"/FlateDecode", 0).is_none() || trouver(dict, b"/DecodeParms", 0).is_some() {
                 continue;
             }
+            // Le retour à la ligne avant `endstream` reste : `zlib` s'arrête seul, et la somme de contrôle peut finir par cet octet.
             match inflate::zlib(donnees, XML_MAX) {
                 Ok(x) => x,
                 Err(_) => continue,
             }
         } else if donnees.len() <= XML_MAX {
-            donnees.to_vec()
+            donnees.trim_ascii_end().to_vec()
         } else {
             continue;
         };
         if ressemble_cii(&xml) {
-            return Some(xml);
+            match &trouve {
+                Some(deja) if *deja != xml => return None,
+                _ => trouve = Some(xml),
+            }
         }
     }
-    None
+    trouve
 }
 
 #[cfg(test)]
@@ -122,6 +125,26 @@ mod tests {
         assert!(xml_incorpore(&pdf_avec("", &gros)).is_none());
         let z = inflate::fixtures::zlib_stocke(&[b'<'; XML_MAX + 10]);
         assert!(xml_incorpore(&pdf_avec("/Filter /FlateDecode", &z)).is_none());
+    }
+
+    /// Une somme de contrôle qui finit par un retour à la ligne (un fichier sur cent environ) ne fait pas perdre le XML.
+    #[test]
+    fn somme_de_controle_finissant_par_un_retour_a_la_ligne() {
+        let (xml, z) = (0..600)
+            .map(|i| format!("{XML}<!--{}-->", "!".repeat(i)))
+            .map(|x| (x.clone(), inflate::fixtures::zlib_stocke(x.as_bytes())))
+            .find(|(_, z)| z.last() == Some(&b'\n'))
+            .unwrap();
+        assert_eq!(xml_incorpore(&pdf_avec("/Filter /FlateDecode", &z)).as_deref(), Some(xml.as_bytes()));
+    }
+
+    #[test]
+    fn deux_factures_differentes_on_ne_devine_pas() {
+        let mut p = pdf_avec("", XML.as_bytes());
+        p.extend_from_slice(&pdf_avec("", XML.as_bytes()));
+        assert!(xml_incorpore(&p).is_some(), "deux copies identiques");
+        p.extend_from_slice(&pdf_avec("", XML.replace("urn:x", "urn:y").as_bytes()));
+        assert!(xml_incorpore(&p).is_none());
     }
 
     #[test]
