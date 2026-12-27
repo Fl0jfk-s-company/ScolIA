@@ -60,7 +60,7 @@ struct SectionMotFamillesEcole: View {
 
     var body: some View {
         Chargeur(modele: modele, cle: "ecole-mot:\(classe.id)", charger: {
-            lu(try await modele.client!.classeEcole(classe.id, jour))
+            lu(try await modele.client!.classeEcole(classe.id, jour: jour))
         }) { detail, _ in
             Section("Un mot au carnet pour les \(detail.eleves.count) élèves") {
                 TextField("Votre mot", text: $corps, axis: .vertical).lineLimit(4...12)
