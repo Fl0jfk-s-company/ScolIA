@@ -152,13 +152,22 @@ anti-bourrage. Hors périmètre, par conception.
 ```text
 1. GET  /pra/inventaire                      (Direction/Admin)  → inventaire.json
 2. scripts/sauvegarde-postgres.sh                               → ent.dump + SHA256
-3. restauration (scripts/restauration-postgres.sh, ou snapshot RDB)
+3. scripts/restauration-postgres.sh                             (toujours, voir la règle ci-dessous)
 4. démarrer une instance pointant la base restaurée
 5. POST /pra/inventaire/verifier             (même établissement, corps = inventaire.json)
    → { conforme: true, tables_conformes: N }   preuve ligne à ligne
 6. ent-api rejouer-suppressions, puis --executer                → ce qui avait été effacé ne revient pas
    L'ENT est fermé à tous (503) jusque-là ; la vérification de l'étape 5 passe, elle se fait avant le rejeu.
 ```
+
+**Règle : toujours passer par notre script.** `scripts/restauration-postgres.sh` marque la base « effacements à rejouer » : l'ENT est
+fermé d'office. Un instantané de l'hébergeur remis en service directement n'a pas cette marque ; si le stockage est illisible à ce
+moment-là, l'ENT peut s'ouvrir avec des données déjà supprimées (cas accepté, D-344). Pour repartir d'un instantané :
+
+1. le restaurer sur une instance **à part**, à laquelle aucun ENT n'est connecté ;
+2. en faire un dump avec `scripts/sauvegarde-postgres.sh` ;
+3. restaurer ce dump sur la base cible avec `scripts/restauration-postgres.sh`, puis reprendre à l'étape 4 ;
+4. supprimer l'instance à part et ce dump : ils contiennent les données effacées.
 
 L'étape 5 **refuse** un inventaire dont la portée n'est pas l'établissement de la
 session (`403`) : un manifeste d'un autre tenant ne peut pas servir de référence.

@@ -160,6 +160,7 @@ curl -s -H "Authorization: Bearer $ENT_METRICS_TOKEN" https://ent.example/metric
 | Inventaire de référence | `GET /pra/inventaire` (Direction/Admin) → `inventaire.json` |
 | Sauvegarde logique | `DATABASE_URL=… bash scripts/sauvegarde-postgres.sh` (loopback) |
 | Restauration | `CONFIRM_RESTORE=oui DATABASE_URL=… bash scripts/restauration-postgres.sh --depuis <ent.dump> --base <cible>` |
+| Règle | **Toujours restaurer par ce script**, instantané de l'hébergeur compris (d'abord sur une instance à part, puis dump) : lui seul ferme l'ENT d'office (`ent-rust-observabilite-pra.md` §2.3, D-344) |
 | Après une restauration (obligatoire) | `ent-api rejouer-suppressions`, puis `--executer` : l'ENT reste fermé à tous tant que les effacements ne sont pas refaits (`socles/27_L26_CONSERVATION_ARCHIVES_LIVRAISON.md`) |
 | Preuve de fidélité | `POST /pra/inventaire/verifier` (corps = `inventaire.json`) → `{ conforme: true }` |
 | Exercice complet | `bash scripts/pra-exercice.sh` (dump → base jetable → restauration → volumétries → RTO) |

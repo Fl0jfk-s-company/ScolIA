@@ -55,7 +55,9 @@ Paquet ZIP au format SEDA 2.2 (`manifest.xml` et `content/`), contrôlé sur le 
 - aucune tâche de fond ne part : aucun message à une personne effacée ;
 - la porte « Données réelles » ne s'ouvre pas ; elle ne s'ouvre pas non plus si le journal n'est pas lisible.
 
-**Journal illisible au démarrage** : l'ENT s'ouvre quand même s'il a été comparé au journal il y a moins de deux heures (une panne passagère ne ferme pas les écoles). Sinon il reste fermé et rouvre seul à la première comparaison réussie, tentée toutes les 15 secondes. Une panne en cours de route ne ferme pas un ENT ouvert.
+**Journal illisible au démarrage** : l'ENT s'ouvre quand même s'il a été comparé au journal il y a moins de deux heures (une panne passagère ne ferme pas les écoles). Sinon il reste fermé et rouvre seul à la première comparaison réussie, tentée toutes les 15 secondes. Une panne en cours de route ne ferme pas un ENT ouvert. Choix et cas accepté : D-344.
+
+**Toujours restaurer par `scripts/restauration-postgres.sh`**, instantané de l'hébergeur compris (`../ent-rust-observabilite-pra.md` §2.3).
 
 **Le geste** : `ent-api rejouer-suppressions` (essai à blanc), puis `--executer`. L'ENT rouvre seul, sans redémarrage. Un échec le laisse fermé, relancer reprend où il s'était arrêté. `--journal-perdu` réécrit le journal d'après la base quand c'est le stockage qui a été perdu ; refusé si un rejeu est attendu.
 
