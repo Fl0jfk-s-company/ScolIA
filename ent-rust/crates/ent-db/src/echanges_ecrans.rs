@@ -282,7 +282,7 @@ impl PgEnt {
     }
 
     /// Annuaire de l'année courante au format OneRoster 1.1 CSV (archive ZIP) : élèves présents et enseignants, jamais
-    /// les responsables ni les élèves protégés. L'export est inscrit au registre avant d'être servi.
+    /// les responsables, les élèves protégés, les agents à identité restreinte, partis ou au compte fermé. L'export est inscrit au registre avant d'être servi.
     pub async fn exports_oneroster_a(
         &self,
         etab: Uuid,
@@ -330,7 +330,14 @@ impl PgEnt {
         let services: Vec<(Uuid, String, String, Uuid)> = sqlx::query_as(
             "SELECT DISTINCT u.id, COALESCE(u.display_name, ''), u.email, s.classe_id FROM ent_service_enseignement s \
                JOIN ent_user u ON u.id = s.prof_user_id \
-              WHERE s.etablissement_id = $1 AND s.annee_id = $2 AND s.classe_id IS NOT NULL ORDER BY 2, 1",
+              WHERE s.etablissement_id = $1 AND s.annee_id = $2 AND s.classe_id IS NOT NULL \
+                AND NOT EXISTS (SELECT 1 FROM ent_membership m WHERE m.etablissement_id = $1 AND m.user_id = u.id \
+                      AND (m.etat = 'ferme' OR m.date_fin < ent_jour_etablissement($1))) \
+                AND NOT EXISTS (SELECT 1 FROM ent_personne p \
+                      JOIN ent_agent a ON a.etablissement_id = p.etablissement_id AND a.personne_id = p.id \
+                      WHERE p.etablissement_id = $1 AND p.user_id = u.id \
+                        AND (a.identite_restreinte OR ent_agent_etat($1, a.id, ent_jour_etablissement($1)) = 'parti')) \
+              ORDER BY 2, 1",
         )
         .bind(etab)
         .bind(annee.id)

@@ -10,7 +10,7 @@ use ent_types::echanges_ecrans::{ExportTraceDto, LotImportResumeDto, PreControle
 use serde::Deserialize;
 
 use crate::auth::EntSession;
-use crate::routes::map_db;
+use crate::routes::{map_db, tracer_acces};
 use crate::AppState;
 
 type Res<T> = Result<T, (StatusCode, String)>;
@@ -62,6 +62,8 @@ async fn oneroster(State(s): State<AppState>, session: EntSession) -> Res<impl I
         .exports_oneroster_a(session.etablissement_id, session.user_id, &session.role)
         .await
         .map_err(map_db)?;
+    // Fichier nominatif : tracé au journal des accès sensibles, comme les autres exports.
+    tracer_acces(&s, &session, "export", "oneroster", "Annuaire OneRoster").await?;
     Ok((
         [
             (header::CONTENT_TYPE, "application/zip"),
