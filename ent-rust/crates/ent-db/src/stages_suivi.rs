@@ -152,7 +152,12 @@ async fn signalements(
             heure: r.get("heure"),
             motif: r.get("motif"),
             etat: r.get("etat"),
-            traite_note: r.get("traite_note"),
+            // La note de traitement est interne à l'établissement.
+            traite_note: if tuteur_seul {
+                None
+            } else {
+                r.get("traite_note")
+            },
         })
         .collect())
 }
@@ -237,7 +242,10 @@ async fn inscrire(
     heure: Option<NaiveTime>,
     motif: Option<&str>,
 ) -> R<Option<(Uuid, NaiveDate)>> {
-    if !ETATS_SUIVI.contains(&d.etat.as_str()) || d.etat == "clos" {
+    // Des faits se disent souvent après la rupture ou la clôture : l'appel de l'élève reste toujours ouvert.
+    let appel = matches!(type_signalement, "aide" | "protege");
+    let ouvert = ETATS_SUIVI.contains(&d.etat.as_str()) && d.etat != "clos";
+    if !(ouvert || appel && matches!(d.etat.as_str(), "rompu" | "clos")) {
         return Err(refus(
             RefusMetier::Conflit,
             "ce stage n'est pas en cours de suivi",
@@ -262,6 +270,12 @@ async fn inscrire(
         return Err(refus(
             RefusMetier::Invalide,
             "ce jour n'est pas dans les dates du stage",
+        ));
+    }
+    if type_signalement == "presence_ok" && jour > aujourdhui {
+        return Err(refus(
+            RefusMetier::Invalide,
+            "ce jour n'est pas encore passé",
         ));
     }
     let (ouverts, deja): (i64, bool) = sqlx::query_as(
@@ -345,10 +359,23 @@ impl PgEnt {
         Ok((d, droits))
     }
 
-    /// Adresses à prévenir : le référent, et la famille (autorité parentale) quand `famille`.
-    async fn adresses_suivi(&self, etab: Uuid, d: &Dossier, famille: bool) -> R<Vec<String>> {
+    /// Adresses à prévenir : le référent, la famille (autorité parentale) quand `famille`, la direction quand
+    /// `direction` ou quand le dossier n'a pas de référent.
+    async fn adresses_suivi(
+        &self,
+        etab: Uuid,
+        d: &Dossier,
+        famille: bool,
+        direction: bool,
+    ) -> R<Vec<String>> {
         let mut tx = tenant(self.pool(), etab).await?;
         let mut personnes: Vec<Uuid> = d.referent.into_iter().collect();
+        let direction = if direction || d.referent.is_none() {
+            self.porteurs_du_droit_conn(&mut tx, etab, Action::StagesParametrer)
+                .await?
+        } else {
+            Vec::new()
+        };
         if famille {
             let jour = jour_etab(&mut tx, etab).await?;
             let t = titulaires_destinataires(
@@ -364,10 +391,12 @@ impl PgEnt {
         let l: Vec<(Option<String>,)> = sqlx::query_as(
             "SELECT COALESCE(NULLIF(p.email, ''), u.email) FROM ent_personne p
                LEFT JOIN ent_user u ON u.id = p.user_id
-              WHERE p.etablissement_id = $1 AND p.id = ANY($2)",
+              WHERE p.etablissement_id = $1 AND p.id = ANY($2)
+             UNION ALL SELECT email FROM ent_user WHERE id = ANY($3)",
         )
         .bind(etab)
         .bind(&personnes)
+        .bind(&direction)
         .fetch_all(&mut *tx)
         .await
         .map_err(ecriture)?;
@@ -401,11 +430,13 @@ impl PgEnt {
             let eleve = format!("{} {}", fiche.eleve_prenom, fiche.eleve_nom);
             let ecole = self.nom_etablissement_document(etab).await?;
             let famille = matches!(type_signalement, "absence" | "retard");
+            // L'écran de l'élève le promet : un signalement protégé est lu du référent et de la direction.
+            let direction = matches!(type_signalement, "protege" | "aide" | "incident");
             let objet = match type_signalement {
                 "absence" => format!("Stage de {eleve} : absence signalée le {}", jour_fr(jour)),
                 "retard" => format!("Stage de {eleve} : retard signalé le {}", jour_fr(jour)),
                 "incident" => format!("Stage de {eleve} : incident signalé"),
-                "aide" => format!("Stage de {eleve} : votre élève demande de l'aide"),
+                "aide" => format!("Stage de {eleve} : une demande d'aide vous attend"),
                 _ => "Un signalement vous attend dans l'ENT".to_string(),
             };
             let corps = if type_signalement == "protege" {
@@ -413,7 +444,7 @@ impl PgEnt {
             } else {
                 format!("Bonjour,\n\n{objet}.\nLe détail est dans l'ENT, rubrique Stages.\n\n{ecole}\n")
             };
-            for adresse in self.adresses_suivi(etab, &d, famille).await? {
+            for adresse in self.adresses_suivi(etab, &d, famille, direction).await? {
                 self.courriel(&adresse, &objet, corps.clone(), Vec::new()).await;
             }
             Ok(())
@@ -548,8 +579,9 @@ impl PgEnt {
         }
         let mut tx = tenant(self.pool(), etab).await?;
         let l: Option<(Uuid, Uuid)> = sqlx::query_as(
-            "SELECT stage_id, contact_id FROM ent_stage_lien_tuteur
-              WHERE etablissement_id = $1 AND jeton_sha256 = $2 AND revoque_le IS NULL AND expire_le > now()",
+            "SELECT l.stage_id, l.contact_id FROM ent_stage_lien_tuteur l
+               JOIN ent_entreprise_contact c ON c.etablissement_id = l.etablissement_id AND c.id = l.contact_id AND c.actif
+              WHERE l.etablissement_id = $1 AND l.jeton_sha256 = $2 AND l.revoque_le IS NULL AND l.expire_le > now()",
         )
         .bind(etab)
         .bind(sha256_hex(jeton.as_bytes()))
@@ -558,8 +590,13 @@ impl PgEnt {
         .map_err(ecriture)?;
         let (stage, contact) = l.ok_or_else(introuvable)?;
         let d = dossier(&mut tx, etab, stage).await?;
+        let jour = jour_etab(&mut tx, etab).await?;
         fin(tx).await?;
-        if d.tuteur != Some(contact) || !ETATS_SUIVI.contains(&d.etat.as_str()) {
+        // Un stage raccourci depuis l'envoi raccourcit aussi le lien.
+        let echu = d
+            .au
+            .is_none_or(|au| jour > au + Duration::days(JOURS_APRES_STAGE));
+        if d.tuteur != Some(contact) || !ETATS_SUIVI.contains(&d.etat.as_str()) || echu {
             return Err(introuvable());
         }
         Ok((stage, d))
@@ -721,7 +758,7 @@ impl PgEnt {
         fin(tx).await?;
         let eleve = format!("{} {}", fiche.eleve_prenom, fiche.eleve_nom);
         let ecole = self.nom_etablissement_document(etab).await?;
-        for adresse in self.adresses_suivi(etab, &d, false).await? {
+        for adresse in self.adresses_suivi(etab, &d, false, false).await? {
             self.courriel(
                 &adresse,
                 &format!("Stage de {eleve} : l'avis du tuteur est arrivé"),
@@ -805,7 +842,7 @@ impl PgEnt {
                JOIN ent_eleve e ON e.etablissement_id = s.etablissement_id AND e.id = s.eleve_id
                LEFT JOIN ent_entreprise o ON o.etablissement_id = s.etablissement_id AND o.id = s.entreprise_id
                LEFT JOIN ent_stage_evaluation v ON v.etablissement_id = s.etablissement_id AND v.stage_id = s.id
-              WHERE s.etablissement_id = $1 AND s.etat IN ('signe', 'en_cours', 'interrompu', 'termine', 'evalue')
+              WHERE s.etablissement_id = $1 AND s.etat IN ('signe', 'en_cours', 'interrompu', 'rompu', 'termine', 'evalue')
                 AND ($4 OR ($2::uuid IS NOT NULL AND s.referent_personne_id = $2))
               ORDER BY a_traiter DESC, s.du, e.nom LIMIT 500",
         )

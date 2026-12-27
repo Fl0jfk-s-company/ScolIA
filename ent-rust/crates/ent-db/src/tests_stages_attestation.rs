@@ -142,6 +142,53 @@ async fn attestation_signee_contestee_puis_semaines_et_accueil() {
         .await
         .unwrap();
 
+    // Un jour arrêté ou passé au lycée n'est pas un jour en entreprise.
+    let arret = |du: Option<chrono::NaiveDate>| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query("DELETE FROM ent_stage_arret WHERE etablissement_id = $1 AND stage_id = $2")
+                .bind(etab)
+                .bind(stage)
+                .execute(&pool)
+                .await
+                .unwrap();
+            if let Some(du) = du {
+                sqlx::query(
+                    "INSERT INTO ent_stage_arret (id, etablissement_id, stage_id, type, du, motif_code, etat_avant, decide_par)
+                     VALUES ($3, $1, $2, 'rupture', $4, 'commun_accord', 'signe', $3)",
+                )
+                .bind(etab)
+                .bind(stage)
+                .bind(Uuid::new_v4())
+                .bind(du)
+                .execute(&pool)
+                .await
+                .unwrap();
+            }
+        }
+    };
+    let (du,): (chrono::NaiveDate,) = sqlx::query_as("SELECT du FROM ent_stage WHERE id = $1")
+        .bind(stage)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let mut tx = crate::tenant_tx::TenantTx::begin(&pool, etab).await.unwrap();
+    let prevus: Vec<_> = (0..5).map(|n| du + chrono::Duration::days(n)).collect();
+    arret(Some(prevus[2])).await;
+    let (retires, ouvert) =
+        crate::stages_attestation::jours_retires(&mut tx, etab, stage, &prevus)
+            .await
+            .unwrap();
+    assert_eq!((retires.len(), ouvert), (3, Some(prevus[2])));
+    tx.commit().await.unwrap();
+    // Rompu dès le premier jour : rien à attester.
+    arret(Some(du)).await;
+    assert!(ent
+        .preparer_attestation_stage_for_actor(&adm, stage, corps(), &moteur(), BASE)
+        .await
+        .is_err());
+    arret(None).await;
+
     let a = ent
         .preparer_attestation_stage_for_actor(&adm, stage, corps(), &moteur(), BASE)
         .await
@@ -250,6 +297,39 @@ async fn attestation_signee_contestee_puis_semaines_et_accueil() {
         (2, 5, "a_signer")
     );
     assert_eq!(coffre().await, 0);
+
+    // Convention rompue après deux jours : l'attestation ne porte que les jours faits.
+    let rompre = |etat: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query("UPDATE ent_stage SET etat = $3 WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(stage)
+                .bind(etat)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    };
+    rompre("rompu").await;
+    arret(Some(prevus[2])).await;
+    let refaite = |motif: &str| PreparerAttestationBody {
+        jours_absents: Some(vec![]),
+        activites: None,
+        motif_correction: Some(motif.into()),
+    };
+    let c = ent
+        .preparer_attestation_stage_for_actor(&adm, stage, refaite("Rupture"), &moteur(), BASE)
+        .await
+        .unwrap();
+    assert_eq!((c.jours_prevus, c.jours_effectifs), (2, 2));
+    rompre("termine").await;
+    arret(None).await;
+    let b = ent
+        .preparer_attestation_stage_for_actor(&adm, stage, refaite("Rétabli"), &moteur(), BASE)
+        .await
+        .unwrap();
+    assert_eq!(b.jours_effectifs, 5);
 
     // Sur papier cette fois.
     let pdf = ent
