@@ -433,7 +433,7 @@ fn ComptesRendus(id: Uuid, ecriture: Ecriture, avertissement: RwSignal<bool>) ->
                 Some(Ok(Some(l))) if l.is_empty() => view! { <p class="texte-attenue">"Aucun compte rendu."</p> }.into_any(),
                 Some(Ok(Some(l))) => l.into_iter().map(|c| view! {
                     <p class="texte-attenue">{date_heure_paris(c.le)}</p>
-                    <p style="white-space: pre-wrap">{c.texte}</p>
+                    <p class="msg__corps">{c.texte}</p>
                 }).collect_view().into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
                 _ => ().into_any(),
@@ -486,7 +486,7 @@ fn BilansDemandes(id: Uuid, planifiee: bool, ecriture: Ecriture) -> impl IntoVie
                     {b.bilans.is_empty().then(|| view! { <p class="texte-attenue">"Aucun bilan reçu."</p> })}
                     {b.bilans.into_iter().map(|x| view! {
                         <p><strong>{x.matiere}</strong></p>
-                        <p style="white-space: pre-wrap">{x.texte}</p>
+                        <p class="msg__corps">{x.texte}</p>
                     }).collect_view()}
                 }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| bilans.refetch())/> }.into_any(),

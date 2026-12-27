@@ -364,7 +364,7 @@ fn DetailSession(id: Uuid, recharger: Callback<()>) -> impl IntoView {
                     view! {
                         <h2>{d.titre.clone()}</h2>
                         <p><Badge libelle=libelle_statut(&d.statut) ton=TonEtat::Info/></p>
-                        {d.description.clone().map(|t| view! { <p style="white-space: pre-wrap">{t}</p> })}
+                        {d.description.clone().map(|t| view! { <p class="msg__corps">{t}</p> })}
                         {d.limite_le.map(|l| view! { <p>{format!("Inscriptions jusqu'au {}.", date_longue(l))}</p> })}
                         {d.motif_annulation.clone().map(|m| view! { <p>{format!("Annulée : {m}")}</p> })}
                         {voeux.map(|d| view! { <VoeuxFamille detail=d ecriture=ecriture/> })}

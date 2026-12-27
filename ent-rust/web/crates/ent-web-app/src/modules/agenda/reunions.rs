@@ -560,7 +560,7 @@ fn CorpsReunion(d: ReunionDetail, ecriture: Ecriture, brouillon: Brouillon) -> i
 
             <h3>"Compte rendu"</h3>
             {(!editable).then(|| view! {
-                <p style="white-space: pre-wrap">
+                <p class="msg__corps">
                     {cr_enregistre.clone().unwrap_or_else(|| "Pas encore diffusé.".to_string())}
                 </p>
             })}

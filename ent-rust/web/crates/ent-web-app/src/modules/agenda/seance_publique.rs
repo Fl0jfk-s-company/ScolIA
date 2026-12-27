@@ -51,7 +51,7 @@ pub fn PageSeancePublique() -> impl IntoView {
                 .into_any(),
                 Some(Ok(s)) => view! {
                     <h1>{s.titre}</h1>
-                    {s.description.map(|t| view! { <p style="white-space: pre-wrap">{t}</p> })}
+                    {s.description.map(|t| view! { <p class="msg__corps">{t}</p> })}
                     <ul>
                         {s.creneaux
                             .into_iter()

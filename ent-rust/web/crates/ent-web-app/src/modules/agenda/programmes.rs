@@ -398,7 +398,7 @@ fn DetailProgramme(id: Uuid) -> impl IntoView {
                                                             <li>
                                                                 <span>{format!("{classe} : {}, {quand}{heures}{lieu} ", p.intervenant_nom)}</span>
                                                                 <Badge libelle=libelle_statut(&p.statut) ton=TonEtat::Info/>
-                                                                {p.idee.clone().map(|t| view! { <p style="white-space: pre-wrap">{t}</p> })}
+                                                                {p.idee.clone().map(|t| view! { <p class="msg__corps">{t}</p> })}
                                                                 {p.commentaire.clone().map(|t| view! { <p class="texte-attenue">{t}</p> })}
                                                                 {(a_decider || p.je_peux_retirer).then(|| view! {
                                                                     <ChampTexte
