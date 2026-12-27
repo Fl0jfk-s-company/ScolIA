@@ -8,7 +8,8 @@
 //!   calcul pur de `domain_eleve::residence`. Quand on ne sait pas, on répond « plusieurs foyers », jamais un choix arbitraire.
 //! * Droits : écriture `personnes.gerer` (agent en conflit d'intérêts refusé, R-A18) ; lecture `responsables.lire`, adresses
 //!   `responsables.adresses.lire` (F2). Aucune adresse ni aucun nom dans les journaux ni les événements.
-//! * Hors de ce lot : séparation d'un foyer (ADM-21), protection d'une adresse (ADM-25), base d'adresses locale (ADM-27), propositions de
+//! * Séparation d'un foyer (ADM-21) : `dossier_separation.rs`.
+//! * Hors de ce lot : protection d'une adresse (ADM-25), base d'adresses locale (ADM-27), propositions de
 //!   la famille (A7), vacances dans le rythme (R-A3).
 
 use super::*;
@@ -368,6 +369,69 @@ async fn tracer_tx(
         conn, etab, type_evt, agregat, agregat_id, eleve_id, payload, actor,
     )
     .await
+}
+
+/// Ouvre une adresse pour un foyer à la date d'effet et ferme la précédente : (nature de l'écriture, commune changée).
+async fn adresse_poser_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    foyer: Uuid,
+    usage: &str,
+    n: &AdresseNettoyee,
+    effet: NaiveDate,
+) -> Result<(&'static str, bool), EntDbError> {
+    let courante: Option<(Uuid, NaiveDate, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT fa.id, fa.du, a.commune_cog, a.commune_libelle FROM ent_foyer_adresse fa
+           JOIN ent_adresse a ON a.etablissement_id = fa.etablissement_id AND a.id = fa.adresse_id
+          WHERE fa.etablissement_id = $1 AND fa.foyer_id = $2 AND fa.usage = $3 AND fa.au IS NULL",
+    )
+    .bind(etab)
+    .bind(foyer)
+    .bind(usage)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    let aid = adresse_inserer_tx(&mut *conn, etab, n, actor).await?;
+    let mut commune_changee = false;
+    let nature = if let Some((fa_id, du, cog, lib)) = courante {
+        if effet <= du {
+            return Err(invalide(
+                "la date d'effet doit suivre le début de l'adresse actuelle",
+            ));
+        }
+        sqlx::query("UPDATE ent_foyer_adresse SET au = $3 WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(fa_id)
+            .bind(effet.pred_opt().unwrap_or(effet))
+            .execute(&mut *conn)
+            .await
+            .map_err(db)?;
+        commune_changee = if cog.is_some() || n.cog.is_some() {
+            cog != n.cog
+        } else {
+            lib != n.commune
+        };
+        "demenagement"
+    } else {
+        "creation"
+    };
+    sqlx::query(
+        "INSERT INTO ent_foyer_adresse (id, etablissement_id, foyer_id, adresse_id, usage, du, nature, cree_par)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(foyer)
+    .bind(aid)
+    .bind(usage)
+    .bind(effet)
+    .bind(nature)
+    .bind(actor)
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| db_excl(e, "une adresse est déjà enregistrée pour cette période"))?;
+    Ok((nature, commune_changee))
 }
 
 // ── Lecture d'un foyer ──────────────────────────────────────────────────────────────────────────────────────────
@@ -1030,59 +1094,9 @@ impl PgEnt {
             Some(d) => d,
             None => super::ports::aujourdhui_tx(&mut tx, etab).await?,
         };
-        let courante: Option<(Uuid, NaiveDate, Option<String>, Option<String>)> = sqlx::query_as(
-            "SELECT fa.id, fa.du, a.commune_cog, a.commune_libelle FROM ent_foyer_adresse fa
-               JOIN ent_adresse a ON a.etablissement_id = fa.etablissement_id AND a.id = fa.adresse_id
-              WHERE fa.etablissement_id = $1 AND fa.foyer_id = $2 AND fa.usage = $3 AND fa.au IS NULL",
-        )
-        .bind(etab)
-        .bind(foyer)
-        .bind(usage)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
         let ancienne = adresse_courante_tx(&mut tx, etab, foyer).await?;
-        let aid = adresse_inserer_tx(&mut tx, etab, &n, actor).await?;
-        let mut commune_changee = false;
-        let nature = if let Some((fa_id, du, cog, lib)) = courante {
-            if effet <= du {
-                return Err(invalide(
-                    "la date d'effet doit suivre le début de l'adresse actuelle",
-                ));
-            }
-            sqlx::query(
-                "UPDATE ent_foyer_adresse SET au = $3 WHERE etablissement_id = $1 AND id = $2",
-            )
-            .bind(etab)
-            .bind(fa_id)
-            .bind(effet.pred_opt().unwrap_or(effet))
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
-            commune_changee = if cog.is_some() || n.cog.is_some() {
-                cog != n.cog
-            } else {
-                lib != n.commune
-            };
-            "demenagement"
-        } else {
-            "creation"
-        };
-        sqlx::query(
-            "INSERT INTO ent_foyer_adresse (id, etablissement_id, foyer_id, adresse_id, usage, du, nature, cree_par)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
-        )
-        .bind(Uuid::new_v4())
-        .bind(etab)
-        .bind(foyer)
-        .bind(aid)
-        .bind(usage)
-        .bind(effet)
-        .bind(nature)
-        .bind(actor)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| db_excl(e, "une adresse est déjà enregistrée pour cette période"))?;
+        let (nature, commune_changee) =
+            adresse_poser_tx(&mut tx, etab, actor, foyer, usage, &n, effet).await?;
         let mut effets = effet_tx(&mut tx, etab, foyer, commune_changee).await?;
         // Une date d'effet à venir ne change pas encore les courriers d'aujourd'hui.
         if effet <= super::ports::aujourdhui_tx(&mut tx, etab).await? {
@@ -1256,101 +1270,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         foyer_ouvert_tx(&mut tx, etab, b.foyer_id, false).await?;
-        let existantes = residences_tx(&mut tx, etab, eleve).await?;
-        for e in existantes.iter().filter_map(residence_domaine) {
-            if !periodes_se_chevauchent(e.du, e.au, r.du, r.au) {
-                continue;
-            }
-            let fixe = |m: ModeResidence| {
-                matches!(
-                    m,
-                    ModeResidence::Principale
-                        | ModeResidence::Accueil
-                        | ModeResidence::InternatTiers
-                )
-            };
-            let refus = match (fixe(e.mode), fixe(r.mode), e.mode, r.mode) {
-                (true, true, _, _) => Some("une seule résidence principale (ou d'accueil) à une date"),
-                (true, _, _, ModeResidence::Alternee) | (_, true, ModeResidence::Alternee, _) => {
-                    Some("une résidence alternée ne se cumule pas avec une résidence principale : fermer l'une des deux")
-                }
-                (_, _, ModeResidence::Alternee, ModeResidence::Alternee) if e.foyer_id == r.foyer_id => {
-                    Some("ce foyer a déjà une résidence alternée sur cette période")
-                }
-                (_, _, ModeResidence::Temporaire, ModeResidence::Temporaire) => Some("une seule résidence temporaire à une date"),
-                _ => None,
-            };
-            if let Some(m) = refus {
-                return Err(conflit_msg(m));
-            }
-        }
-        let id = Uuid::new_v4();
-        let (rt, rc, rr, rref, rb, rj) = match &r.rythme {
-            None => (None, None, None, None, None, None),
-            Some(Rythme::Semaines {
-                cycle,
-                rang,
-                ref_date,
-                bascule,
-            }) => (
-                Some("semaines"),
-                Some(i16::from(*cycle)),
-                Some(i16::from(*rang)),
-                Some(*ref_date),
-                Some(bascule.code()),
-                None,
-            ),
-            Some(Rythme::Jours {
-                cycle_jours,
-                jours,
-                ref_date,
-            }) => (
-                Some("jours"),
-                Some(*cycle_jours as i16),
-                None,
-                Some(*ref_date),
-                None,
-                Some(jours.iter().map(|j| *j as i16).collect::<Vec<i16>>()),
-            ),
-            Some(Rythme::Libre) => (Some("libre"), None, None, None, None, None),
-        };
-        sqlx::query(
-            "INSERT INTO ent_eleve_residence (id, etablissement_id, eleve_id, foyer_id, mode, rythme_type, rythme_cycle, rythme_rang,
-                                              rythme_ref, rythme_bascule, rythme_jours, motif_temporaire, du, au, fondement, cree_par)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
-        )
-        .bind(id)
-        .bind(etab)
-        .bind(eleve)
-        .bind(b.foyer_id)
-        .bind(mode.code())
-        .bind(rt)
-        .bind(rc)
-        .bind(rr)
-        .bind(rref)
-        .bind(rb)
-        .bind(rj)
-        .bind(&motif)
-        .bind(b.du)
-        .bind(b.au)
-        .bind(b.fondement.trim())
-        .bind(actor)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| db_excl(e, "une seule résidence principale à une date"))?;
-        tracer_tx(
-            &mut tx,
-            etab,
-            actor,
-            "eleve_residence_changee",
-            "Résidence d'un élève définie",
-            types::ELEVE_RESIDENCE_CHANGEE,
-            AggregateKind::Eleve,
-            eleve,
-            Some(eleve),
-            json!({ "eleve_id": eleve, "residence_id": id, "foyer_id": b.foyer_id, "mode": mode.code(), "geste": "definie" }),
-        )
-        .await?;
+        let id = residence_inserer_tx(&mut tx, etab, actor, eleve, &r, b.fondement.trim(), motif.as_deref()).await?;
         let lignes = residences_tx(&mut tx, etab, eleve).await?;
         let ligne = lignes
             .iter()
@@ -1619,6 +1539,114 @@ impl PgEnt {
     }
 }
 
+/// Contrôle les chevauchements, enregistre une résidence déjà vérifiée et la trace. L'appelant tient le verrou de l'élève.
+async fn residence_inserer_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    eleve: Uuid,
+    r: &Residence,
+    fondement: &str,
+    motif: Option<&str>,
+) -> Result<Uuid, EntDbError> {
+    let existantes = residences_tx(&mut *conn, etab, eleve).await?;
+    for e in existantes.iter().filter_map(residence_domaine) {
+        if !periodes_se_chevauchent(e.du, e.au, r.du, r.au) {
+            continue;
+        }
+        let fixe = |m: ModeResidence| {
+            matches!(
+                m,
+                ModeResidence::Principale
+                    | ModeResidence::Accueil
+                    | ModeResidence::InternatTiers
+            )
+        };
+        let refus = match (fixe(e.mode), fixe(r.mode), e.mode, r.mode) {
+            (true, true, _, _) => Some("une seule résidence principale (ou d'accueil) à une date"),
+            (true, _, _, ModeResidence::Alternee) | (_, true, ModeResidence::Alternee, _) => {
+                Some("une résidence alternée ne se cumule pas avec une résidence principale : fermer l'une des deux")
+            }
+            (_, _, ModeResidence::Alternee, ModeResidence::Alternee) if e.foyer_id == r.foyer_id => {
+                Some("ce foyer a déjà une résidence alternée sur cette période")
+            }
+            (_, _, ModeResidence::Temporaire, ModeResidence::Temporaire) => Some("une seule résidence temporaire à une date"),
+            _ => None,
+        };
+        if let Some(m) = refus {
+            return Err(conflit_msg(m));
+        }
+    }
+    let id = Uuid::new_v4();
+    let (rt, rc, rr, rref, rb, rj) = match &r.rythme {
+        None => (None, None, None, None, None, None),
+        Some(Rythme::Semaines {
+            cycle,
+            rang,
+            ref_date,
+            bascule,
+        }) => (
+            Some("semaines"),
+            Some(i16::from(*cycle)),
+            Some(i16::from(*rang)),
+            Some(*ref_date),
+            Some(bascule.code()),
+            None,
+        ),
+        Some(Rythme::Jours {
+            cycle_jours,
+            jours,
+            ref_date,
+        }) => (
+            Some("jours"),
+            Some(*cycle_jours as i16),
+            None,
+            Some(*ref_date),
+            None,
+            Some(jours.iter().map(|j| *j as i16).collect::<Vec<i16>>()),
+        ),
+        Some(Rythme::Libre) => (Some("libre"), None, None, None, None, None),
+    };
+    sqlx::query(
+        "INSERT INTO ent_eleve_residence (id, etablissement_id, eleve_id, foyer_id, mode, rythme_type, rythme_cycle, rythme_rang,
+                                          rythme_ref, rythme_bascule, rythme_jours, motif_temporaire, du, au, fondement, cree_par)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
+    )
+    .bind(id)
+    .bind(etab)
+    .bind(eleve)
+    .bind(r.foyer_id)
+    .bind(r.mode.code())
+    .bind(rt)
+    .bind(rc)
+    .bind(rr)
+    .bind(rref)
+    .bind(rb)
+    .bind(rj)
+    .bind(motif)
+    .bind(r.du)
+    .bind(r.au)
+    .bind(fondement)
+    .bind(actor)
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| db_excl(e, "une seule résidence principale à une date"))?;
+    tracer_tx(
+        &mut *conn,
+        etab,
+        actor,
+        "eleve_residence_changee",
+        "Résidence d'un élève définie",
+        types::ELEVE_RESIDENCE_CHANGEE,
+        AggregateKind::Eleve,
+        eleve,
+        Some(eleve),
+        json!({ "eleve_id": eleve, "residence_id": id, "foyer_id": r.foyer_id, "mode": r.mode.code(), "geste": "definie" }),
+    )
+    .await?;
+    Ok(id)
+}
+
 async fn effet_tx(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -1649,3 +1677,7 @@ async fn effet_tx(
         fiches_mises_a_jour: 0,
     })
 }
+
+// ADM-21 : assistant de séparation (réutilise les écritures de ce module).
+#[path = "dossier_separation.rs"]
+mod separation;

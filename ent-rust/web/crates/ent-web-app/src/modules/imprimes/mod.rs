@@ -1,5 +1,9 @@
 //! « Trombinoscope, cartes et fiches » : `/web/documents/imprimes`. Une classe, un PDF. Le serveur vérifie les
-//! droits élève par élève ; l'écran dit combien d'élèves ont été laissés de côté.
+//! droits élève par élève ; l'écran dit combien d'élèves ont été laissés de côté. Les masques des boîtes à
+//! téléphones (toutes les classes d'un coup) sont dans `masques.rs`.
+
+mod masques;
+pub mod modele;
 
 use ent_web_api::Imprime;
 use ent_web_ui::{
@@ -29,7 +33,7 @@ pub fn PageImprimes() -> impl IntoView {
         <EnTetePage
             surtitre="Documents".to_string()
             titre="Trombinoscope, cartes et fiches".to_string()
-            sous_titre="Une classe, un PDF à imprimer.".to_string()
+            sous_titre="Des PDF à imprimer, classe par classe.".to_string()
         />
         {move || match ctx.moi.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
@@ -112,6 +116,7 @@ fn Formulaire() -> impl IntoView {
                 </a>
             </p>
         })}
+        <masques::Masques/>
         </div>
     }
 }

@@ -23,6 +23,17 @@ pub const ROLES: &[(&str, &str, &str)] = &[
         "647000",
         "Autres charges sociales (prévoyance, santé)",
     ),
+    (
+        "charge_mobilite",
+        "633100",
+        "Versement mobilité",
+    ),
+    ("charge_fnal", "633200", "Allocation logement (FNAL)"),
+    (
+        "charge_formation",
+        "633300",
+        "Formation professionnelle continue",
+    ),
     ("dette_net", "421000", "Personnel, rémunérations dues"),
     ("dette_acomptes", "425000", "Personnel, avances et acomptes"),
     ("dette_saisies", "427000", "Personnel, oppositions"),
@@ -105,6 +116,42 @@ fn charge_autres(rubrique: &str) -> bool {
     matches!(rubrique, rub::PREVOYANCE | rub::MUTUELLE)
 }
 
+/// Rôle de charge d'une part patronale. Versement mobilité, FNAL et formation sont des « impôts, taxes et versements assimilés
+/// sur rémunérations » (plan comptable général, comptes 6331 à 6333), pas des charges de sécurité sociale ; la dette reste due à
+/// l'URSSAF qui les recouvre.
+fn role_charge(rubrique: &str) -> usize {
+    match rubrique {
+        _ if charge_autres(rubrique) => 1,
+        rub::VERSEMENT_MOBILITE => 2,
+        rub::FNAL => 3,
+        rub::FORMATION | rub::CPF_CDD => 4,
+        _ => 0,
+    }
+}
+
+/// Les rôles de charge patronale, dans l'ordre des indices de `role_charge`.
+const CHARGES: [(&str, &str); 5] = [
+    ("charge_cotisations", "Cotisations patronales"),
+    ("charge_autres", "Prévoyance et santé, part patronale"),
+    ("charge_mobilite", "Versement mobilité"),
+    ("charge_fnal", "FNAL"),
+    ("charge_formation", "Formation professionnelle"),
+];
+
+/// Part de la réduction générale imputée à la retraite complémentaire (Agirc-Arrco, FAQ « réduction générale 2026 ») :
+/// montant global moins la part URSSAF, elle-même au prorata des taux URSSAF dans le total des taux. `reduction` et le résultat
+/// sont positifs ; `taux_retraite_pm` est le taux patronal de retraite complémentaire et CEG, `taux_total_pm` le coefficient
+/// maximal (Tmin + Tdelta).
+pub fn part_retraite_reduction(reduction: i64, taux_retraite_pm: i64, taux_total_pm: i64) -> i64 {
+    if reduction <= 0 || taux_total_pm <= 0 || !(0..=taux_total_pm).contains(&taux_retraite_pm) {
+        return 0;
+    }
+    let urssaf = (i128::from(reduction) * i128::from(taux_total_pm - taux_retraite_pm)
+        + i128::from(taux_total_pm / 2))
+        / i128::from(taux_total_pm);
+    reduction - urssaf as i64
+}
+
 /// Une ligne du journal : (rubrique, nature, montant salarié, montant employeur).
 pub type LigneJournal<'a> = (&'a str, &'a str, i64, i64);
 
@@ -113,29 +160,27 @@ pub const LIBELLE_NET: &str = "Salaires nets à payer";
 pub const LIBELLE_PAS: &str = "Prélèvement à la source";
 
 /// Écriture de paie d'un journal : lignes regroupées par compte, et écart (débits − crédits, 0 si équilibrée).
-/// `compte(role)` donne le compte du schéma ; `net_a_payer` et `pas` viennent des totaux des bulletins.
+/// `compte(role)` donne le compte du schéma ; `net_a_payer` et `pas` viennent des totaux des bulletins ; `reduction_retraite` est la
+/// part de la réduction générale qui diminue la dette envers la retraite complémentaire (voir `part_retraite_reduction`).
 pub fn ecriture_paie(
     lignes: &[LigneJournal<'_>],
     net_a_payer: i64,
     pas: i64,
+    reduction_retraite: i64,
     compte: &dyn Fn(&str) -> String,
 ) -> (Vec<LigneEcriture>, i64) {
     let mut remuneration = 0i64;
-    let mut cot_pat_standard = 0i64;
-    let mut cot_pat_autres = 0i64;
-    let mut dette_urssaf = 0i64;
-    let mut dette_autres = 0i64;
+    let mut charges = [0i64; 5];
+    // La réduction générale est d'abord tout entière sur l'URSSAF, puis la part retraite est reportée.
+    let mut dette_urssaf = reduction_retraite;
+    let mut dette_autres = -reduction_retraite;
     let mut acomptes = 0i64;
     let mut saisies = 0i64;
     for (r, nature, sal, pat) in lignes {
         match *nature {
             "gain" | "non_soumis" => remuneration += sal,
             "cotisation" | "reduction" => {
-                if charge_autres(r) {
-                    cot_pat_autres += pat;
-                } else {
-                    cot_pat_standard += pat;
-                }
+                charges[role_charge(r)] += pat;
                 let d = sal + pat;
                 match organisme(r) {
                     Organisme::Urssaf => dette_urssaf += d,
@@ -170,18 +215,9 @@ pub fn ecriture_paie(
         remuneration,
         0,
     );
-    poser(
-        "charge_cotisations",
-        "Cotisations patronales",
-        cot_pat_standard,
-        0,
-    );
-    poser(
-        "charge_autres",
-        "Prévoyance et santé, part patronale",
-        cot_pat_autres,
-        0,
-    );
+    for ((role, libelle), montant) in CHARGES.into_iter().zip(charges) {
+        poser(role, libelle, montant, 0);
+    }
     poser("dette_net", LIBELLE_NET, 0, net_a_payer);
     poser("dette_acomptes", "Acomptes retenus", 0, acomptes);
     poser("dette_saisies", "Saisies sur salaire", 0, saisies);
@@ -275,7 +311,7 @@ mod tests {
             ("acompte", "retenue", 10_000, 0),
             ("prelevement_source", "retenue", 5_000, 0),
         ];
-        let (v, ecart) = ecriture_paie(&l, 165_000, 5_000, &defaut);
+        let (v, ecart) = ecriture_paie(&l, 165_000, 5_000, 0, &defaut);
         assert_eq!(ecart, 0, "{v:?}");
         let get = |role: &str| v.iter().find(|x| x.role == role).cloned().unwrap();
         assert_eq!(get("charge_remuneration").debit_centimes, 200_000);
@@ -299,7 +335,7 @@ mod tests {
             ("assurance_chomage", "cotisation", 0, 4_000),
             ("ags", "cotisation", 0, 250),
         ];
-        let (v, ecart) = ecriture_paie(&l, 100_000, 0, &defaut);
+        let (v, ecart) = ecriture_paie(&l, 100_000, 0, 0, &defaut);
         assert_eq!(ecart, 0);
         let u = v.iter().find(|x| x.role == "dette_urssaf").unwrap();
         assert_eq!(u.credit_centimes, 4_250);
@@ -307,9 +343,43 @@ mod tests {
     }
 
     #[test]
+    fn fnal_mobilite_formation_en_comptes_633_et_reduction_ventilee() {
+        // 2 000 de brut ; réduction de 398,10 dont la part retraite est au taux 6,01 sur 39,81 = 60,10.
+        let part = part_retraite_reduction(39_810, 60_100, 398_100);
+        assert_eq!(part, 6_010);
+        assert_eq!(part_retraite_reduction(39_810, 500_000, 398_100), 0);
+        let l = [
+            ("salaire_base", "gain", 200_000, 0),
+            ("fnal", "cotisation", 0, 200),
+            ("versement_mobilite", "cotisation", 0, 3_000),
+            ("formation_professionnelle", "cotisation", 0, 1_100),
+            ("cpf_cdd", "cotisation", 0, 2_000),
+            ("maladie_maternite_invalidite_deces", "cotisation", 0, 40_000),
+            ("retraite_complementaire_t1", "cotisation", 0, 12_000),
+            ("reduction_generale", "reduction", 0, -39_810),
+        ];
+        let (v, ecart) = ecriture_paie(&l, 200_000, 0, part, &defaut);
+        assert_eq!(ecart, 0, "{v:?}");
+        let get = |role: &str| v.iter().find(|x| x.role == role).cloned().unwrap();
+        assert_eq!(get("charge_fnal").compte, "633200");
+        assert_eq!(get("charge_fnal").debit_centimes, 200);
+        assert_eq!(get("charge_mobilite").debit_centimes, 3_000);
+        assert_eq!(get("charge_formation").debit_centimes, 3_100);
+        assert_eq!(get("charge_cotisations").debit_centimes, 40_000 + 12_000 - 39_810);
+        assert_eq!(
+            get("dette_autres_organismes").credit_centimes,
+            12_000 - 6_010
+        );
+        assert_eq!(
+            get("dette_urssaf").credit_centimes,
+            200 + 3_000 + 1_100 + 2_000 + 40_000 - (39_810 - 6_010)
+        );
+    }
+
+    #[test]
     fn ecart_signale() {
         let l = [("salaire_base", "gain", 100_000, 0)];
-        let (_, ecart) = ecriture_paie(&l, 90_000, 0, &defaut);
+        let (_, ecart) = ecriture_paie(&l, 90_000, 0, 0, &defaut);
         assert_eq!(ecart, 10_000);
     }
 

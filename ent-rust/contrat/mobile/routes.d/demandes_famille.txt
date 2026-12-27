@@ -1,0 +1,4 @@
+# Famille, « Signaler un changement » (socle 4, A7) : déposer, relire, retirer. La décision reste au secrétariat (web).
+GET /dossier/demandes-famille/mes
+POST /dossier/demandes-famille/mes
+POST /dossier/demandes-famille/mes/{id}/retirer

@@ -100,7 +100,10 @@ fn Apercu() -> impl IntoView {
         };
         ecriture.lancer(async move {
             session::client().reprendre_prelevements_depart(id).await?;
-            Ok("Arrêt levé : les prochains lots reprendront les échéances de cet élève.".to_string())
+            Ok(
+                "Arrêt levé : les prochains lots reprendront les échéances de cet élève."
+                    .to_string(),
+            )
         });
     });
     // Changer la date efface l'aperçu, qui ne la concerne plus.
