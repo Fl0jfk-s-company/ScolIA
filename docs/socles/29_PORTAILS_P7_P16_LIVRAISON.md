@@ -12,7 +12,7 @@ Suite de `29_PORTAILS.md`. Migrations 7260 et 7261. État : implémenté, testé
 | P10 personnalisation, liens | Ordre, épingles, tuiles masquées, modèle par profil, raccourcis, liens de l'établissement, journal, « voir comme » sur des exemples fictifs | « Mon accueil » et « Accueils et liens » (direction) | Liens affichés ; l'ordre se règle sur le web |
 | P11 rappels personnels | Lus par leur seul auteur (deuxième barrière dans la base), effacés à la fin de l'année | « Mes rappels » | Oui |
 | P12 langues, accessibilité, signalements | Sept langues, sens de lecture, signalements avec réponse | Page « Accessibilité », « Signaler », écran de traitement | Langue, signalement |
-| P13 mesure | Nombres par jour, profil et écran ; aucun compte, aucun appareil, aucune adresse ; rien sous 5 ouvertures | Tableau pour la direction | Ouverture comptée |
+| P13 mesure | Nombres par jour, profil et écran ; aucun compte, aucun appareil, aucune adresse ; rien sous 5 ouvertures, ni pour un profil de moins de 5 personnes | Tableau pour la direction | Ouverture comptée |
 | P16 widgets, postes partagés, résumé | Résumé du matin sans modèle externe | Poste partagé : écran discret et session fermée seule | Widget Android et iPhone : un nombre, jamais un nom |
 
 ## Réglages par défaut
@@ -20,7 +20,14 @@ Suite de `29_PORTAILS.md`. Migrations 7260 et 7261. État : implémenté, testé
 - L'accueil montre l'alerte réelle aux familles, sans dire sa nature. L'établissement peut décocher. Un exercice n'est jamais montré aux familles.
 - Mesure d'audience active, refusable par la personne et par l'établissement.
 - Mode discret : actif d'office au profil « accueil » et sur un poste partagé.
-- Poste partagé : fermeture après 10 minutes.
+- Poste partagé : fermeture après 10 minutes, tenue aussi par le serveur ; fermer le navigateur ferme la session.
+
+## Pendant une alerte
+
+- La consigne s'affiche en tête de chaque page web, en une minute au plus sur un écran en service, et au premier geste sur un écran resté seul.
+- Le professeur garde la liste des élèves qu'il avait au déclenchement, même après la sonnerie.
+- Un élève signalé manquant, par qui que ce soit, reste cherché tant que quelqu'un ne dit pas expressément qu'il est retrouvé.
+- Si la liste des élèves ne se charge pas, l'écran le dit et demande un appel à la voix ou sur papier.
 
 ## Sécurité
 

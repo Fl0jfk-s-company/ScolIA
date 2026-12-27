@@ -21,6 +21,12 @@ Suite de `28_MISE_EN_SERVICE.md` ; l'activation des comptes a sa propre note (`2
 - Une invitation sans réponse se ferme après 60 jours (30, 60, 90 ou jamais).
 - L'accord donné au support dure une heure, quatre au plus, et se coupe à tout moment ; une demande sans réponse tombe après sept jours.
 
+## Sécurité des personnes
+
+Un contrat suspendu ou terminé met l'ENT en lecture seule, **sauf** l'appel, l'infirmerie et la fiche d'urgence, les visiteurs et les remises d'élèves, la nuit et l'appel à l'internat, les signalements et mesures de protection, et l'alerte. Une porte fermée aux personnels laisse passer l'alerte et sa consigne. Un module fermé laisse passer la fiche d'urgence et les premiers secours.
+
+Fin de contrat : une porte ne se rouvre plus.
+
 ## Console de l'éditeur
 
 `ent-api plateforme-support` et `ent-api plateforme-service` travaillent directement en base ; aucune route HTTP ne crée un incident ni n'ouvre un accès. Une personne doit être habilitée par `plateforme-domaine operateur-ajouter` (engagement de confidentialité daté), puis nommée par `plateforme-support nommer`.
