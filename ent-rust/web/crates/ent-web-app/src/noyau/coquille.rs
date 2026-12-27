@@ -291,6 +291,16 @@ pub fn AppCoquille() -> impl IntoView {
                     .is_ok_and(|l| !l.is_empty())
         }
     });
+    let classe_atsem = LocalResource::new(move || {
+        let personnel = droits.get().profil_de_base;
+        async move {
+            personnel
+                && session::client()
+                    .classes_atsem()
+                    .await
+                    .is_ok_and(|l| !l.is_empty())
+        }
+    });
     let entrees = Signal::derive(move || {
         let mut base = navigation::entrees_avec_moteur(droits.get(), &moteur.get());
         if !ecole.get() {
@@ -299,6 +309,7 @@ pub fn AppCoquille() -> impl IntoView {
         if ecole_seule.get() {
             base = navigation::sans_second_degre(base);
         }
+        base = navigation::avec_classe_atsem(base, classe_atsem.get() == Some(true));
         navigation::avec_compteur_messages(
             navigation::avec_mon_bts(
                 navigation::avec_inclusion(base, &acces_inclusion.get()),

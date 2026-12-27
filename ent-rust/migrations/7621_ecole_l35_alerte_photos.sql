@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS public.ent_ecole_photo_eleve (
     etablissement_id  UUID NOT NULL,
     photo_id          UUID NOT NULL,
     eleve_id          UUID NOT NULL,
+    cree_le           TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (etablissement_id, photo_id, eleve_id),
     CONSTRAINT ent_ecole_photo_eleve_photo_fk FOREIGN KEY (etablissement_id, photo_id)
         REFERENCES public.ent_ecole_photo (etablissement_id, id) ON DELETE CASCADE,

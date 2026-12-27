@@ -682,9 +682,6 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree("Équipe de classe", EQUIPE_ECOLE, NomIcone::Ecole));
         v.push(entree("Photos de classe", PHOTOS_CLASSE, NomIcone::Ecole));
     }
-    if droits.profil_de_base {
-        v.push(entree("Ma classe (ATSEM)", ECOLE_ATSEM, NomIcone::Ecole));
-    }
     // La direction vise le cahier journal et le livret, et corrige l'appel : elle ouvre les mêmes écrans que le
     // professeur, sur toutes les classes.
     if !droits.mes_classes && droits.personnel && moteur.a("cahier.viser") {
@@ -1977,6 +1974,15 @@ pub fn sans_premier_degre(mut entrees: Vec<EntreeNav>) -> Vec<EntreeNav> {
     entrees
 }
 
+/// « Ma classe » n'est proposée qu'à la personne affectée aujourd'hui comme ATSEM : les autres personnels n'y
+/// trouveraient rien.
+pub fn avec_classe_atsem(mut entrees: Vec<EntreeNav>, atsem: bool) -> Vec<EntreeNav> {
+    if atsem {
+        entrees.push(entree("Ma classe (ATSEM)", ECOLE_ATSEM, NomIcone::Ecole));
+    }
+    entrees
+}
+
 /// Retire l'appel par séance et le cahier de textes au professeur des écoles (toutes ses classes sont du premier
 /// degré) : il a « Appel de l'école » et « Cahier journal », les deux paires se confondent.
 pub fn sans_second_degre(mut entrees: Vec<EntreeNav>) -> Vec<EntreeNav> {
@@ -2034,6 +2040,15 @@ mod tests {
         let a_la_page = |v: Vec<EntreeNav>| v.iter().any(|e| e.href == MON_BTS);
         assert!(a_la_page(avec_mon_bts(Vec::new(), true)));
         assert!(!a_la_page(avec_mon_bts(Vec::new(), false)));
+    }
+
+    #[test]
+    fn ma_classe_atsem_seulement_a_l_atsem() {
+        let present = |l: Vec<EntreeNav>| l.iter().any(|e| e.href == ECOLE_ATSEM);
+        let base = entrees(droits_du_role("personnel"));
+        assert!(!present(base.clone()));
+        assert!(!present(avec_classe_atsem(base.clone(), false)));
+        assert!(present(avec_classe_atsem(base, true)));
     }
 
     #[test]

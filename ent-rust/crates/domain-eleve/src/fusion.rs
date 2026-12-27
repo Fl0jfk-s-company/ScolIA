@@ -224,6 +224,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     d("ent_ecole_appel_ligne", &["etablissement_id", "appel_id", "eleve_id"]),
     d("ent_ecole_livret_periode", &["etablissement_id", "annee_id", "eleve_id", "periode"]),
     d("ent_ecole_livret_position", &["etablissement_id", "annee_id", "eleve_id", "periode", "domaine"]),
+    d("ent_ecole_photo_eleve", &["etablissement_id", "photo_id", "eleve_id"]),
     d("ent_edt_abonnement", &["id"]),
     r("ent_edt_individuelle", &["id"], "version individuelle d'emploi du temps (socle 10, T5) : fait daté de la décision, dont l'effet est porté par `ent_cours_membre` (lui aussi immuable et laissé sur la fiche) ; elle reste sur la fiche pour laquelle elle a été décidée"),
     r("ent_edt_localisation_journal", &["id"], "journal en ajout seul (déclencheur) des lectures « où est cet élève » : trace de qui a regardé, reste sur la fiche consultée"),
