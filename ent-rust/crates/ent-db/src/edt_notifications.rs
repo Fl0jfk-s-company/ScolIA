@@ -444,6 +444,7 @@ async fn destinataires(
             affecte_la_journee: true,
         });
     }
+    // Un élève en stage ce jour-là n'a pas cours (socle 39, ST7) : ni lui ni sa famille ne sont prévenus.
     // Public à la date (chaque jour concerné) et « le changement modifie-t-il la journée de l'élève ? » : la séance
     // était la première ou la dernière de sa journée, ou il ne lui reste plus de séance ce jour-là.
     let mut eleves: BTreeMap<Uuid, bool> = BTreeMap::new();
@@ -459,7 +460,8 @@ async fn destinataires(
                                       WHERE a.etablissement_id = e.etablissement_id AND a.eleve_id = e.id
                                         AND a.date_debut <= $2 AND (a.date_fin IS NULL OR a.date_fin >= $2)
                                         AND (($4::uuid IS NULL AND a.classe_id = $3) OR a.groupe_id = $4))
-                             OR ($4::uuid IS NULL AND e.classe_id = $3))",
+                             OR ($4::uuid IS NULL AND e.classe_id = $3))
+                        AND NOT ent_eleve_en_stage(e.etablissement_id, e.id, $2)",
                 )
                 .bind(etab)
                 .bind(jour)
@@ -478,7 +480,8 @@ async fn destinataires(
     for jour in jours.iter().filter(|_| cours_pour_public.is_some()) {
         let cours = cours_pour_public.expect("filtré");
         let rows: Vec<(Uuid, bool)> = sqlx::query_as(
-            "WITH pub AS (SELECT DISTINCT eleve_id FROM ent_public_cours_jour($1, $2, $3)),
+            "WITH pub AS (SELECT DISTINCT x.eleve_id FROM ent_public_cours_jour($1, $2, $3) x
+                           WHERE NOT ent_eleve_en_stage($1, x.eleve_id, $2)),
                   reste AS (SELECT p.eleve_id, min(o.heure_debut) AS d, max(o.heure_fin) AS f
                               FROM pub p
                               JOIN ent_edt_seance o ON o.etablissement_id = $1 AND o.jour = $2 AND o.id <> $4

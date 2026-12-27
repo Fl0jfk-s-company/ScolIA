@@ -113,6 +113,31 @@ struct Notif {
     corps: String,
 }
 
+/// Convention de stage déclarée d'un jour (socle 39) : l'élève n'a pas cours ce jour-là.
+async fn mettre_en_stage(ent: &PgEnt, etab: Uuid, eleve: Uuid, jour: NaiveDate, par: Uuid) {
+    let entreprise = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_entreprise (id, etablissement_id, raison_sociale, created_by_user_id) VALUES ($1,$2,'Garage du labo',$3)")
+        .bind(entreprise)
+        .bind(etab)
+        .bind(par)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_convention_stage (id, etablissement_id, eleve_id, entreprise_id, debut, fin, tuteur_nom, created_by_user_id)
+         VALUES ($1,$2,$3,$4,$5,$5,'Tuteur',$6)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(eleve)
+    .bind(entreprise)
+    .bind(jour)
+    .bind(par)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+}
+
 async fn notifs(ent: &PgEnt, user: Uuid, kind_prefixe: &str) -> Vec<Notif> {
     sqlx::query_as(
         "SELECT kind, titre, corps FROM ent_notification WHERE destinataire_user_id = $1 AND kind LIKE $2 || '%' ORDER BY created_at, id",
@@ -565,6 +590,8 @@ async fn t4_destinataires_public_a_la_date_inclusion_exclusion_majeur_et_interdi
     );
     // Le lendemain (hors inclusion) : Neville n'est plus concerné.
     let s2 = seance_du(&ent, c.cr, c.lundi + Duration::days(7)).await;
+    // Harry est en stage ce jour-là : le changement ne le concerne pas (socle 39, ST7).
+    mettre_en_stage(&ent, e, harry.id, c.lundi + Duration::days(7), cast.cpe.user_id).await;
     ent.edt_modifier_seance(&g, &cmd(s2, ChangementSeance::Annulation))
         .await
         .unwrap();
@@ -575,6 +602,14 @@ async fn t4_destinataires_public_a_la_date_inclusion_exclusion_majeur_et_interdi
         avant,
         "hors de la période d'inclusion : rien"
     );
+    assert_eq!(
+        recu(harry.compte.as_ref().unwrap().user_id).await,
+        1,
+        "en stage : rien de plus"
+    );
+    if let Some(co) = &hermione.compte {
+        assert_eq!(recu(co.user_id).await, 1, "sa camarade au lycée est prévenue");
+    }
 }
 
 // ───────────────────────── Alias : un seul message par changement, quel que soit l'écrivain ─────────────────────────
@@ -720,6 +755,20 @@ async fn t4_tableau_demain_permanences_salles_fermees_absents_et_droits() {
         .edt_eleves_sans_cours(&cpe, jour, Some(h(9, 0)), None)
         .await
         .is_err());
+    // Un élève en stage ce jour-là n'est pas attendu en permanence (socle 39, ST7).
+    mettre_en_stage(&ent, e, cast.eleves[0].id, jour, cast.cpe.user_id).await;
+    let en_moins = ent
+        .edt_eleves_sans_cours(&cpe, jour, Some(h(8, 0)), Some(h(9, 0)))
+        .await
+        .unwrap();
+    assert!(en_moins.iter().all(|x| x.eleve_id != cast.eleves[0].id) && !en_moins.is_empty());
+    let t_stage = ent.edt_tableau_demain(&g, Some(jour)).await.unwrap();
+    let perm_stage = t_stage
+        .permanences
+        .iter()
+        .find(|p| p.heure_debut == h(8, 0))
+        .expect("permanence de 8 h");
+    assert_eq!(perm_stage.effectif, perm.effectif - 1);
     // Une séance neutralisée est un « ailleurs » (examen, sortie) : pas de permanence pour elle.
     // Notifications : celles de l'emploi du temps sont comptées (envoyées / à envoyer).
     distribuer(&ent, e).await;
@@ -809,6 +858,27 @@ async fn t4_maintenant_eleve_journalise_interdiction_protection_et_presence_du_p
             .unwrap(),
         Maintenant::PasDeCours
     );
+    // Élève en stage ce jour-là (socle 39, ST7) : jamais annoncé en classe. Avant sa convention, il y est.
+    let hermione = cast.eleves.iter().find(|x| x.prenom == "Hermione").unwrap();
+    assert!(matches!(
+        ent.edt_maintenant_eleve(&cpe, hermione.id, "recherche", None, Some(pendant))
+            .await
+            .unwrap(),
+        Maintenant::EnCours { .. }
+    ));
+    mettre_en_stage(&ent, e, hermione.id, c.lundi, cast.cpe.user_id).await;
+    assert_eq!(
+        ent.edt_maintenant_eleve(&cpe, hermione.id, "recherche", None, Some(pendant))
+            .await
+            .unwrap(),
+        Maintenant::PasDeCours
+    );
+    sqlx::query("UPDATE ent_convention_stage SET statut = 'annulee' WHERE etablissement_id = $1 AND eleve_id = $2")
+        .bind(e)
+        .bind(hermione.id)
+        .execute(ent.pool())
+        .await
+        .unwrap();
     // Séance annulée : plus « en cours » (permanence).
     ent.edt_modifier_seance(&g, &cmd(s, ChangementSeance::Annulation))
         .await

@@ -15,6 +15,8 @@ Branche `claude/project-thread-oqwiiw`, 27 décembre 2026. Conception : socle 39
 - ST7 : un élève en stage n'a plus de cours à son emploi du temps (web, Android, iOS, agenda exporté) ; l'appel et
   l'emploi du temps lisent la même règle (`ent_eleve_en_stage`). Sur le pilotage, les cours touchés par une période,
   par classe et par intervenant, avec des dates à simuler.
+  La même règle vaut pour la vie scolaire (contre-revue) : un élève en stage n'est ni compté en permanence, ni annoncé « en cours »
+  par « où est l'élève », ni prévenu (lui et sa famille) d'un changement de cours ce jour-là.
 
 Migrations 7320 à 7347. Base empilée : paquet 15 (PR 776).
 
