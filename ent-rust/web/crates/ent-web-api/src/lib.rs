@@ -94,6 +94,7 @@ mod discipline_vs;
 mod documents_coffre;
 mod documents_courrier;
 mod documents_identite;
+mod documents_lots;
 mod documents_signatures;
 mod dossier;
 mod dossier_appel;
@@ -415,6 +416,7 @@ pub use dispenses_presence::{
     CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,
 };
 pub use documents_coffre::{lien_export_coffre, lien_fichier_coffre};
+pub use documents_lots::{lien_document_acces, lien_impression_envoi};
 pub use documents_signatures::{lien_document_a_signer, lien_piece_circuit};
 pub use dossier::ResultatLien;
 pub use dossier_annuel::{

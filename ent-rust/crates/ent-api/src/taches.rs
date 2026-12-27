@@ -1122,6 +1122,19 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
         );
         None
     };
+    // Socle 7 (D7) : envois de documents par lot, dont les envois programmés. `ENT_TACHES_LOTS=0` désactive la tâche.
+    let lots_documents = (std::env::var("ENT_TACHES_LOTS").unwrap_or_default() != "0").then(|| {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                let moteur = crate::moteur_documents::MoteurDocuments::depuis_env();
+                if let Err(e) = ent.traiter_envois_documents_tache(&moteur.moteur()).await {
+                    tracing::warn!("envois de documents par lot : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            }
+        })
+    });
     let purge_pieces = taches_pieces_actives.then(|| {
         let ent = state.ent.clone();
         let retention = ent_db::documents_pieces_taches::retention_infectees_depuis_env();
@@ -1256,6 +1269,9 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
 
     let resultat = travail.await;
     purge_periodique.abort();
+    if let Some(t) = lots_documents {
+        t.abort();
+    }
     if let Some(t) = expediteur_inscriptions {
         t.abort();
     }

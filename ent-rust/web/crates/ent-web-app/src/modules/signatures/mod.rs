@@ -90,13 +90,64 @@ fn ASigner(parapheur: bool) -> impl IntoView {
                 None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Rien à signer" message=vide/> }.into_any(),
-                Some(Ok(l)) => view! {
-                    <ul class="ui-liste">
-                        {l.into_iter().map(|x| view! { <Ligne l=x ecriture=ecriture/> }).collect_view()}
-                    </ul>
-                }.into_any(),
+                Some(Ok(l)) => {
+                    let a_la_suite: Vec<Uuid> = l.iter().filter(|x| parapheur && propose(x, "passkey")).map(|x| x.signataire_id).collect();
+                    view! {
+                        {(a_la_suite.len() > 1).then(|| view! { <ALaSuite ids=a_la_suite ecriture=ecriture/> })}
+                        <ul class="ui-liste">
+                            {l.into_iter().map(|x| view! { <Ligne l=x ecriture=ecriture/> }).collect_view()}
+                        </ul>
+                    }.into_any()
+                }
             }}
         </section>
+    }
+}
+
+/// Le parapheur chargé : les signatures s'enchaînent, avec une confirmation par la clé d'accès pour **chaque** document
+/// (la preuve reste propre à chacun). La première erreur arrête la série.
+#[component]
+fn ALaSuite(ids: Vec<Uuid>, ecriture: Ecriture) -> impl IntoView {
+    let nombre = ids.len();
+    let signer = move |_| {
+        let ids = ids.clone();
+        ecriture.lancer(async move {
+            let mut faits = 0usize;
+            for id in ids {
+                let suite: Result<(), ent_web_api::ApiError> = async {
+                    let defi = session::client().signature_defi_passkey(id).await?;
+                    let credential = crate::noyau::webauthn::signer_defi(&defi.options)
+                        .await
+                        .map_err(|e| ent_web_api::ApiError::Invalide(e.to_string()))?;
+                    session::client()
+                        .signature_passkey(&SignerPasskeyDto {
+                            defi_id: defi.defi_id,
+                            credential,
+                        })
+                        .await?;
+                    Ok(())
+                }
+                .await;
+                match suite {
+                    Ok(()) => faits += 1,
+                    // Des signatures sont déjà posées : la liste se recharge et ne les propose plus.
+                    Err(e) if faits > 0 => {
+                        return Ok(format!(
+                            "{faits} document(s) signé(s), puis arrêt : {}",
+                            crate::noyau::ecriture::message_echec(e)
+                        ))
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+            Ok(format!("{faits} document(s) signé(s)."))
+        });
+    };
+    view! {
+        <p>
+            <Bouton en_cours=ecriture.en_cours on_click=Callback::new(signer)>{format!("Signer les {nombre} à la suite")}</Bouton>
+            " "<span class="texte-attenue">"Relisez chaque document avant : votre clé d'accès vous est demandée pour chacun."</span>
+        </p>
     }
 }
 

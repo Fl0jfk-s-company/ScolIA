@@ -1143,6 +1143,11 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_dispense_vs", "assiduite", Portee::Etablissement).perso().sante().export(),
     t("ent_disponibilite", "emploi_du_temps_structure", Portee::Etablissement),
     t("ent_doc_a_signer", "dossier_eleve", Portee::Etablissement).perso().export(),
+    t("ent_doc_acces_beneficiaire", "documents", Portee::Etablissement).perso().export()
+        .exc(Exception::SansHorodatage, "table de liaison (accès, personne), datée par l'accès temporaire"),
+    t("ent_doc_acces_document", "documents", Portee::Etablissement)
+        .exc(Exception::SansHorodatage, "table de liaison (accès, document), datée par l'accès temporaire"),
+    t("ent_doc_acces_temporaire", "documents", Portee::Etablissement).perso().export(),
     t("ent_doc_circuit", "documents", Portee::Etablissement).perso().export().fichiers(Fichiers::Objet),
     t("ent_doc_compteur", "documents", Portee::Etablissement),
     t("ent_doc_consultation", "documents", Portee::Etablissement).perso().export(),
@@ -1160,6 +1165,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_doc_horodatage_service", "documents", Portee::Etablissement),
     t("ent_doc_identite", "documents", Portee::Etablissement),
     t("ent_doc_journal", "documents", Portee::Etablissement).perso().export(),
+    t("ent_doc_lot", "documents", Portee::Etablissement),
+    t("ent_doc_lot_element", "documents", Portee::Etablissement).perso().export(),
     t("ent_doc_mise_a_disposition", "documents", Portee::Etablissement).perso().export(),
     t("ent_doc_nature_param", "documents", Portee::Etablissement),
     t("ent_doc_nature_texte", "documents", Portee::Etablissement),
