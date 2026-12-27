@@ -230,7 +230,7 @@ pub fn Demander(options: OptionsCopiesDto, ecriture: Ecriture) -> impl IntoView 
             <fieldset class="ui-champ">
                 <legend class="ui-champ__libelle">"Pour quelles classes ou quels groupes"</legend>
                 <ChampTexte id="cop-filtre" libelle="Filtrer la liste" valeur=filtre/>
-                <div class="ui-liste">
+                <div class="ui-liste cop-cibles">
                     {lignes.with_value(|l| l.iter().enumerate().map(|(i, (nom, x))| {
                         let (nom, x) = (nom.clone(), *x);
                         let visible = {

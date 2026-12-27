@@ -272,6 +272,7 @@
 /* Dialogue de confirmation */
 .dialogue__corps { display: grid; gap: var(--esp-3); }
 .dialogue__liste { max-height: 40vh; overflow: auto; margin: 0; padding-left: var(--esp-5); }
+.cop-cibles { max-height: 22rem; overflow-y: auto; }
 .dialogue__avert { font-size: var(--taille-s); color: var(--c-attenue); }
 .dialogue__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--esp-2); margin-top: var(--esp-4); }
 
