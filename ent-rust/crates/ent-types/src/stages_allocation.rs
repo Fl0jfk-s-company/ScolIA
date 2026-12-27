@@ -5,6 +5,44 @@ use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+/// Niveaux dont les montants sont connus (code, libellé).
+pub const NIVEAUX_ALLOCATION: [(&str, &str); 30] = [
+    ("cap_1", "CAP, 1re année"),
+    ("cap_2", "CAP, 2e année"),
+    ("cap_un_an", "CAP en un an"),
+    ("cap3_1", "CAP en trois ans, 1re année"),
+    ("cap3_2", "CAP en trois ans, 2e année"),
+    ("cap3_3", "CAP en trois ans, 3e année"),
+    ("bac_2de", "Bac pro, seconde"),
+    ("bac_1re", "Bac pro, première"),
+    ("bac_tle", "Bac pro, terminale"),
+    ("bac_un_an", "Bac pro en un an"),
+    ("bma_1", "BMA / DTMS, 1re année"),
+    ("bma_2", "BMA / DTMS, 2e année"),
+    ("bma_un_an", "BMA / DTMS en un an"),
+    ("bnma_1", "BNMA, 1re année"),
+    ("bnma_2", "BNMA, 2e année"),
+    ("bnma_3", "BNMA, 3e année"),
+    ("bnma_un_an", "BNMA en un an"),
+    ("cs_3", "Certificat de spécialisation, niveau 3"),
+    ("cs_4", "Certificat de spécialisation, niveau 4"),
+    ("fcil_3", "FCIL, niveau 3"),
+    ("fcil_4", "FCIL, niveau 4"),
+    ("avenir_3", "AvenirPro+, après un niveau 3"),
+    ("avenir_4", "AvenirPro+, après un niveau 4"),
+    ("capa_1", "CAP agricole, 1re année"),
+    ("capa_2", "CAP agricole, 2e année"),
+    ("capa_un_an", "CAP agricole en un an"),
+    ("agri_2de", "Bac pro agricole, seconde"),
+    ("agri_1re", "Bac pro agricole, première"),
+    ("agri_tle", "Bac pro agricole, terminale"),
+    ("agri_un_an", "Bac pro agricole en un an"),
+];
+
+pub fn libelle_niveau(code: &str) -> Option<&'static str> {
+    NIVEAUX_ALLOCATION.iter().find(|n| n.0 == code).map(|n| n.1)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BaremeAllocationDto {
     pub niveau: String,

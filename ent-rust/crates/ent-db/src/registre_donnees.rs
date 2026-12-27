@@ -2402,6 +2402,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_stage_exigence_derogation", "stages", Portee::Etablissement).perso(),
     t("ent_stage_export", "stages", Portee::Etablissement).perso(),
     t("ent_stage_fait", "stages", Portee::Etablissement).perso(),
+    t("ent_stage_gratification", "stages", Portee::Etablissement),
     t("ent_stage_habilitation", "stages", Portee::Etablissement).perso(),
     t("ent_stage_horaire_exception", "stages", Portee::Etablissement).exc(Exception::SansHorodatage, "détail d'un stage, daté par ent_stage"),
     t("ent_stage_horaire_type", "stages", Portee::Etablissement).exc(Exception::SansHorodatage, "détail d'un stage, daté par ent_stage"),
@@ -2718,6 +2719,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ref_scrutin_mode", "etablissement", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "modes de scrutin nationaux, évoluent par migration, jamais modifiés par un établissement"),
     t("ref_stage_bareme", "stages", Portee::ReferentielGlobal),
     t("ref_stage_dispositif", "stages", Portee::ReferentielGlobal),
+    t("ref_stage_gratification", "stages", Portee::ReferentielGlobal),
     t("ref_version", "referentiel", Portee::ReferentielGlobal),
     // Socle 28, lots R2 et R3 : pilotage de la reprise et file de rapprochement (preuve : conservation « mes.reprise », durée à décider).
     // Les résumés minimisés de la file sont mis à NULL à la purge de la zone (MSE-179).

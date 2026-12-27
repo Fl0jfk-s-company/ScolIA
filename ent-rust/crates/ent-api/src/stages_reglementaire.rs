@@ -18,6 +18,7 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/stages/derogations", get(derogations).post(declarer_derogation))
+        .route("/stages/gratification-minimum", get(gratifications).post(ajouter_gratification))
         .route("/stages/dossiers/{id}/reglementaire", get(reglement).put(modifier_reglement))
         .route("/stages/dossiers/{id}/aptitude", post(demander_aptitude))
         .route("/stages/dossiers/{id}/habilitations", post(ajouter_habilitation))
@@ -45,6 +46,26 @@ async fn declarer_derogation(
         .declarer_derogation_stage_for_actor(se.etablissement_id, se.user_id, &se.role, b)
         .await
         .map(|d| (StatusCode::CREATED, Json(d)))
+        .map_err(map_db)
+}
+
+async fn gratifications(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<GratificationMinimumDto>>> {
+    s.ent
+        .gratifications_minimales_stage_for_actor(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn ajouter_gratification(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<NouvelleGratificationBody>,
+) -> Res<(StatusCode, Json<Vec<GratificationMinimumDto>>)> {
+    s.ent
+        .ajouter_gratification_minimale_stage_for_actor(se.etablissement_id, se.user_id, &se.role, b)
+        .await
+        .map(|l| (StatusCode::CREATED, Json(l)))
         .map_err(map_db)
 }
 

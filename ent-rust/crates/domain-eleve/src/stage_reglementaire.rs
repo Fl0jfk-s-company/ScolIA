@@ -4,7 +4,8 @@
 //! habilitation électrique, gratification, plafond de six mois, quotas, indicateur de risque.
 //!
 //! Tout est **pur** (sans base ni horloge). Les valeurs légales sont des règles **versionnées**
-//! ([`REGLES`]) : un changement de texte ajoute une version datée, on ne réécrit pas l'ancienne.
+//! ([`REGLES`]) : un changement de texte ajoute une version datée, on ne réécrit pas l'ancienne. Le minimum horaire de
+//! gratification, revu chaque 1er janvier, vient de la base (`ref_stage_gratification`, `ent_stage_gratification`).
 
 use chrono::{Datelike, Duration, Months, NaiveDate};
 
@@ -22,8 +23,6 @@ pub struct ReglesStage {
     pub gratification_alerte_jours: u32,
     /// L124-5 : six mois (6 × 22 jours) au plus par année dans un même organisme.
     pub plafond_jours: u32,
-    /// L124-6 : 15 % du plafond horaire de la sécurité sociale. **[H]** à confirmer chaque année.
-    pub gratification_horaire_min_centimes: i32,
     /// R4153-40 : travaux réglementés par dérogation à partir de 15 ans.
     pub age_travaux_reglementes: i32,
     /// R4153-41 : durée de validité d'une dérogation déclarée, en mois.
@@ -38,21 +37,13 @@ const BASE: ReglesStage = ReglesStage {
     gratification_jours: 44,
     gratification_alerte_jours: 35,
     plafond_jours: 6 * 22,
-    gratification_horaire_min_centimes: 435,
     age_travaux_reglementes: 15,
     derogation_mois: 36,
     aptitude_mois: 12,
 };
 
 /// Versions, de la plus ancienne à la plus récente.
-pub const REGLES: &[ReglesStage] = &[
-    BASE,
-    ReglesStage {
-        depuis: (2026, 1, 1),
-        gratification_horaire_min_centimes: 450,
-        ..BASE
-    },
-];
+pub const REGLES: &[ReglesStage] = &[BASE];
 
 /// La version applicable au `jour` (la plus ancienne avant la première date).
 pub fn regles_au(jour: NaiveDate) -> &'static ReglesStage {
@@ -125,6 +116,10 @@ pub struct FaitsReglementaires {
     pub habilitations: Vec<Habilitation>,
     /// Clause de gratification : montant horaire en centimes (`None` : aucune clause).
     pub gratification_horaire_centimes: Option<i32>,
+    /// L124-6 : minimum horaire en centimes au premier puis au dernier jour (15 % du plafond horaire de la sécurité
+    /// sociale, ou version de l'établissement).
+    pub gratification_min_debut: i32,
+    pub gratification_min_fin: i32,
     /// Présence prévue de ce stage, puis des autres stages du même élève, même organisme, même année.
     pub minutes_stage: u32,
     pub minutes_autres: u32,
@@ -181,7 +176,7 @@ fn controler_derogation(
 /// Contrôles réglementaires d'un stage daté. Codes bloquants : `travaux_observation`, `travaux_age`,
 /// `derogation_etablissement`, `derogation_organisme`, `aptitude`, `habilitation_electrique`,
 /// `gratification_sans_clause`, `gratification_sous_minimum`, `plafond_six_mois`. Alertes : les mêmes
-/// documents qui expirent pendant le stage (`*_expire`), `gratification_seuil`, `quota_referent`,
+/// documents qui expirent pendant le stage (`*_expire`), `gratification_seuil`, `gratification_hausse`, `quota_referent`,
 /// `quota_organisme`.
 pub fn controler_reglementaire(f: &FaitsReglementaires) -> Vec<Controle> {
     let mut v = Vec::new();
@@ -251,8 +246,12 @@ pub fn controler_reglementaire(f: &FaitsReglementaires) -> Vec<Controle> {
     if total > r.gratification_jours * r.minutes_par_jour {
         match f.gratification_horaire_centimes {
             None => v.push(controle("gratification_sans_clause", Niveau::Bloquant, None, jours)),
-            Some(m) if m < r.gratification_horaire_min_centimes => {
+            Some(m) if m < f.gratification_min_debut => {
                 v.push(controle("gratification_sous_minimum", Niveau::Bloquant, None, jours))
+            }
+            // Le minimum augmente pendant le stage : la convention doit prévoir la hausse.
+            Some(m) if m < f.gratification_min_fin => {
+                v.push(controle("gratification_hausse", Niveau::Alerte, None, jours))
             }
             Some(_) => {}
         }
@@ -380,6 +379,8 @@ mod tests {
             habilitation_requise: false,
             habilitations: vec![],
             gratification_horaire_centimes: None,
+            gratification_min_debut: 450,
+            gratification_min_fin: 450,
             minutes_stage: 35 * 60,
             minutes_autres: 0,
             stagiaires_referent: 1,
@@ -410,8 +411,7 @@ mod tests {
 
     #[test]
     fn versions_des_regles_et_echeances() {
-        assert_eq!(regles_au(d(2025, 12, 31)).gratification_horaire_min_centimes, 435);
-        assert_eq!(regles_au(d(2026, 1, 1)).gratification_horaire_min_centimes, 450);
+        assert_eq!(regles_au(d(2026, 1, 1)).gratification_jours, 44);
         assert_eq!(regles_au(d(2000, 1, 1)).gratification_jours, 44);
         assert_eq!(echeance(d(2024, 3, 1), 36), d(2027, 2, 28));
         assert_eq!(echeance(d(2026, 10, 1), 12), d(2027, 9, 30));
@@ -536,6 +536,21 @@ mod tests {
         let v = controler_reglementaire(&f);
         assert_eq!(v.len(), 2);
         assert!(v.iter().all(|c| c.niveau == Niveau::Alerte));
+    }
+
+    #[test]
+    fn minimum_de_gratification_qui_augmente_pendant_le_stage() {
+        let mut f = faits();
+        f.minutes_stage = jours(45);
+        f.gratification_min_debut = 435;
+        for (clause, attendu) in [
+            (434, vec!["gratification_sous_minimum"]),
+            (435, vec!["gratification_hausse"]),
+            (450, vec![]),
+        ] {
+            f.gratification_horaire_centimes = Some(clause);
+            assert_eq!(codes(&f), attendu, "{clause}");
+        }
     }
 
     #[test]

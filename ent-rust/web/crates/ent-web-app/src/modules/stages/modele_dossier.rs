@@ -126,6 +126,7 @@ pub fn phrase_controle(c: &ControleStageDto) -> String {
         "habilitation_expire" => "L'habilitation électrique expire pendant le stage.",
         "gratification_seuil" => "Le cumul chez cet organisme approche du seuil de gratification (plus de 44 jours).",
         "gratification_sans_clause" => "Plus de 44 jours chez cet organisme sur l'année : la gratification est obligatoire.",
+        "gratification_hausse" => "Le minimum légal augmente pendant le stage : la convention doit prévoir la hausse.",
         "gratification_sous_minimum" => "Le montant de la gratification est sous le minimum légal.",
         "plafond_six_mois" => "Plus de six mois chez le même organisme sur l'année.",
         "quota_referent" => "L'enseignant référent dépasse le nombre de stagiaires fixé.",

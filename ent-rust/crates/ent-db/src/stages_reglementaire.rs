@@ -6,7 +6,7 @@
 //! habilitations `stages.preparer` ; avis d'aptitude `sante.saisir` (infirmerie) seulement ; nuit et dérogation
 //! d'exigence `stages.parametrer` (direction).
 
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use domain_eleve::stage_reglementaire::{
     annee_enseignement, echeance, indicateur_risque, minutes_presence, regles_au, AvisAptitude,
     FaitsReglementaires, FaitsRisque, Habilitation,
@@ -72,6 +72,25 @@ pub(crate) async fn lire_reglement(conn: &mut PgConnection, etab: Uuid, stage: U
     .await
     .map_err(ecriture)?;
     Ok(r.unwrap_or_default())
+}
+
+/// Le minimum horaire applicable à un jour : la date d'effet la plus récente, puis la version la plus haute (celle de
+/// l'établissement prime à date égale). Avant la première date connue, la plus ancienne.
+async fn gratification_minimum(conn: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> R<i32> {
+    let (m,): (i32,) = sqlx::query_as(
+        "SELECT horaire_min_centimes
+           FROM (SELECT depuis, 0 AS version, horaire_min_centimes FROM ref_stage_gratification
+                 UNION ALL
+                 SELECT depuis, version, horaire_min_centimes FROM ent_stage_gratification
+                  WHERE etablissement_id = $1) g
+          ORDER BY (depuis <= $2) DESC, abs(depuis - $2), version DESC LIMIT 1",
+    )
+    .bind(etab)
+    .bind(jour)
+    .fetch_one(conn)
+    .await
+    .map_err(ecriture)?;
+    Ok(m)
 }
 
 /// Codes d'exigences non légales dérogées sur ce stage.
@@ -191,6 +210,9 @@ pub(crate) async fn relever_faits(
     .await
     .map_err(ecriture)?;
 
+    let gratification_min_debut = gratification_minimum(&mut *conn, etab, d.du).await?;
+    let gratification_min_fin = gratification_minimum(&mut *conn, etab, d.au).await?;
+
     Ok(FaitsReglementaires {
         naissance: d.naissance,
         du: d.du,
@@ -214,6 +236,8 @@ pub(crate) async fn relever_faits(
             })
             .collect(),
         gratification_horaire_centimes: reglement.gratification_horaire_centimes,
+        gratification_min_debut,
+        gratification_min_fin,
         minutes_stage: minutes_presence(h, d.du, d.au),
         minutes_autres,
         stagiaires_referent: u32::try_from(par_referent).unwrap_or(u32::MAX),
@@ -386,6 +410,91 @@ impl PgEnt {
         .await?;
         fin(tx).await?;
         self.derogations_stage_for_actor(etab, acteur, role).await
+    }
+
+    /// Minimums horaires de gratification : référence et versions de l'établissement, la plus récente d'abord.
+    pub async fn gratifications_minimales_stage_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> R<Vec<GratificationMinimumDto>> {
+        if !self.peut_lire_stages_etablissement(etab, acteur, role).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = tenant(self.pool(), etab).await?;
+        let jour = jour_etab(&mut tx, etab).await?;
+        let l: Vec<(NaiveDate, i32, i32, String)> = sqlx::query_as(
+            "SELECT depuis, 0, horaire_min_centimes, texte_source FROM ref_stage_gratification
+             UNION ALL
+             SELECT depuis, version, horaire_min_centimes, texte_source FROM ent_stage_gratification
+              WHERE etablissement_id = $1
+             ORDER BY 1 DESC, 2 DESC",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(ecriture)?;
+        fin(tx).await?;
+        let actuelle = l.iter().position(|x| x.0 <= jour);
+        Ok(l.into_iter()
+            .enumerate()
+            .map(|(n, (depuis, version, horaire_min_centimes, source))| GratificationMinimumDto {
+                depuis,
+                version,
+                horaire_min_centimes,
+                source,
+                en_vigueur: actuelle == Some(n),
+            })
+            .collect())
+    }
+
+    /// Une nouvelle version du minimum (direction) : les précédentes restent.
+    pub async fn ajouter_gratification_minimale_stage_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        b: NouvelleGratificationBody,
+    ) -> R<Vec<GratificationMinimumDto>> {
+        if !self.a_action_etablissement(etab, acteur, role, Action::StagesParametrer).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        if !(1..=100_000).contains(&b.horaire_min_centimes) {
+            return Err(invalide("le montant horaire de la gratification est invalide"));
+        }
+        if !(2015..=2200).contains(&b.depuis.year()) {
+            return Err(invalide("la date d'effet est invalide"));
+        }
+        let source = requis(&b.source, 300)?;
+        let mut tx = tenant(self.pool(), etab).await?;
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO ent_stage_gratification
+                (id, etablissement_id, depuis, version, horaire_min_centimes, texte_source, saisi_par)
+             SELECT $1, $2, $3, COALESCE(MAX(version), 0) + 1, $4, $5, $6 FROM ent_stage_gratification
+              WHERE etablissement_id = $2 AND depuis = $3",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(b.depuis)
+        .bind(b.horaire_min_centimes)
+        .bind(source)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(ecriture)?;
+        evenement(
+            &mut tx,
+            etab,
+            "stages.gratification_minimum",
+            id,
+            acteur,
+            json!({ "depuis": b.depuis.to_string(), "horaire_min_centimes": b.horaire_min_centimes }),
+        )
+        .await?;
+        fin(tx).await?;
+        self.gratifications_minimales_stage_for_actor(etab, acteur, role).await
     }
 
     /// Compléments réglementaires, avis, habilitations et indicateur de risque d'un dossier.

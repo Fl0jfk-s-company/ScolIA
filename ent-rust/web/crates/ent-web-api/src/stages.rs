@@ -703,6 +703,21 @@ impl ApiClient {
             .await
     }
 
+    pub async fn stages_gratifications_minimales(
+        &self,
+    ) -> Result<Vec<GratificationMinimumDto>, ApiError> {
+        self.appel(Methode::Get, "/stages/gratification-minimum", None)
+            .await
+    }
+
+    pub async fn stages_ajouter_gratification_minimale(
+        &self,
+        b: &NouvelleGratificationBody,
+    ) -> Result<Vec<GratificationMinimumDto>, ApiError> {
+        self.appel(Methode::Post, "/stages/gratification-minimum", corps(b)?)
+            .await
+    }
+
     pub async fn stages_reglement(&self, id: Uuid) -> Result<ReglementStageDto, ApiError> {
         self.appel(
             Methode::Get,
