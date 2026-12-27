@@ -2201,7 +2201,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_san_crise_contacts", "sante", Portee::Etablissement).perso(),
     // Socle 34, lot S9 (7500) : journal des destructions (sans contenu) et pièces à effacer du magasin.
     t("ent_san_destruction", "sante", Portee::Etablissement).perso().sante(),
-    t("ent_san_destruction_cible", "sante", Portee::Etablissement),
+    t("ent_san_destruction_cible", "sante", Portee::Etablissement)
+        .exc(Exception::SansHorodatage, "ligne de détail de la destruction (ajout seul), datée par son entrée au journal"),
     t("ent_san_destruction_objet", "sante", Portee::Etablissement),
     // Socle 34, lot S2a (6410) : fermetures de l'infirmerie, registre des mouvements (sans motif ni soin),
     // corrections en ajout seul, mesures de premiers secours.
