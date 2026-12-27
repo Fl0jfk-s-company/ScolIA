@@ -1138,3 +1138,5 @@ Migrations 732 à 737 et 739 à 742 reprises telles quelles (la 738, inscription
 ### Socle 23, lots B8b, B8c et B9 (2026-12-24)
 **6940** `orientation_b8b_fiches` (plage 6940-6949 réservée à ce fil) (fiches de dialogue : questions de campagne, fiche par élève, dépôts signés en versions (ajout seul), vœux, réponses, confirmation du second responsable, informations, avis du conseil, décision et réponse, entretiens, appel et pièces ; garde-fous : appel clos en lecture seule, questions modifiables en brouillon seulement ; RLS sur les 14 tables ; trois réglages ajoutés à `orn_campagne`).
 **6941** correctifs de la revue de sécurité et défis de passkey (`orn_defi`) ; **6942** lien personnel (`orn_lien`, réglage `lien_sans_compte`) ; **6943** réglage `pdf_courriel` (décoché par défaut) et dernière ouverture d'un lien ; **6944** `orn_redoublement`. Toutes additives, rejouables, avec RLS.
+
+**7650** `echanges_exports` (socle 9, lots X7 et X17, plage L34 : 7650 à 7679) : `ent_ech_export`, registre en ajout seul des exports produits (type, périmètre, nombre de personnes, auteur, date ; aucune donnée exportée) ; RLS. Compteur RLS **+1**.

@@ -312,7 +312,8 @@ impl PgEnt {
         .await?;
         let eleves: Vec<(Uuid, String, String, String, Option<Uuid>)> = sqlx::query_as(
             "SELECT e.id, e.prenom, e.nom, COALESCE(u.email, ''), c.id FROM ent_eleve e \
-               LEFT JOIN ent_user u ON u.id = e.user_id \
+               LEFT JOIN ent_eleve_compte k ON k.etablissement_id = e.etablissement_id AND k.eleve_id = e.id \
+               LEFT JOIN ent_user u ON u.id = k.user_id \
                LEFT JOIN ent_classe c ON c.etablissement_id = e.etablissement_id AND c.annee_id = $2 \
                     AND lower(c.code) = lower(e.classe) \
               WHERE e.etablissement_id = $1 AND e.fusionne_dans IS NULL AND e.status = 'actif' \
