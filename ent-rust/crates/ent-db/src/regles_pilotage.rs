@@ -86,15 +86,18 @@ pub(crate) fn phrase(r: &Regle) -> String {
         PeriodeLimite::Mois => "mois",
     };
     let si = if conditions.is_empty() { String::new() } else { format!(", si {conditions}") };
-    format!("Pour {population}{si} : créer {effets}. Au plus une fois par élève et par {periode}.")
+    format!("Pour {population}{si} : créer {effets}. Au plus une fois par élève et par {periode} ; ce qui a déjà donné une tâche n'est pas recompté.")
 }
 
-/// Les élèves présents au `jour` avec, pour chacun, les faits que la règle lit.
+/// Les élèves présents au `jour` avec, pour chacun, les faits que la règle lit. `deja` : jour où la règle a déjà agi pour
+/// l'élève ; ce qui date de ce jour ou d'avant a déjà donné une tâche et n'est pas recompté (sinon les mêmes retards
+/// rouvriraient une tâche à chaque période tant qu'ils restent dans la fenêtre).
 async fn faits_du_jour(
     conn: &mut PgConnection,
     etab: Uuid,
     regle: &Regle,
     jour: NaiveDate,
+    deja: &HashMap<Uuid, NaiveDate>,
 ) -> Result<Vec<(Uuid, FaitsEnMemoire)>, EntDbError> {
     let eleves = sqlx::query(
         "SELECT e.id, e.regime,
@@ -131,29 +134,57 @@ async fn faits_du_jour(
     for c in &regle.conditions {
         let Some(n) = c.fenetre_jours else { continue };
         let requete = match c.fait.as_str() {
+            // Deux sources : l'appel et les billets d'entrée (hors annulés et hors retards de car). Le même retard peut
+            // être dans les deux : on garde, par jour, la plus élevée des deux.
             "vs.retards_n_jours" => {
-                "SELECT eleve_id, count(*) AS n FROM ent_retard WHERE etablissement_id = $1 AND jour BETWEEN $2 AND $3 GROUP BY eleve_id"
+                "SELECT eleve_id, jour, max(n) FROM (
+                    SELECT eleve_id, jour, count(*) AS n FROM ent_retard
+                     WHERE etablissement_id = $1 AND jour BETWEEN $2 AND $3 GROUP BY eleve_id, jour
+                    UNION ALL
+                    SELECT eleve_id, jour, count(*) AS n FROM ent_asd_retard
+                     WHERE etablissement_id = $1 AND jour BETWEEN $2 AND $3 AND compte AND annule_le IS NULL GROUP BY eleve_id, jour
+                 ) t GROUP BY eleve_id, jour"
             }
             "vs.absences_n_jours" => {
-                "SELECT eleve_id, count(*) AS n FROM ent_absence WHERE etablissement_id = $1 AND debut BETWEEN $2 AND $3
-                   AND statut <> 'annulee_present' GROUP BY eleve_id"
+                "SELECT eleve_id, debut, count(*) FROM ent_absence WHERE etablissement_id = $1 AND debut BETWEEN $2 AND $3
+                   AND statut <> 'annulee_present' GROUP BY eleve_id, debut"
             }
             _ => continue,
         };
-        let lignes: Vec<(Uuid, i64)> = sqlx::query_as(requete)
+        let lignes: Vec<(Uuid, NaiveDate, i64)> = sqlx::query_as(requete)
             .bind(etab)
             .bind(jour - Duration::days(i64::from(n) - 1))
             .bind(jour)
             .fetch_all(&mut *conn)
             .await
             .map_err(db)?;
-        let par_eleve: HashMap<Uuid, i64> = lignes.into_iter().collect();
+        let mut par_eleve: HashMap<Uuid, i64> = HashMap::new();
+        for (eleve, le, n) in lignes {
+            if deja.get(&eleve).is_none_or(|d| le > *d) {
+                *par_eleve.entry(eleve).or_default() += n;
+            }
+        }
         for (id, f) in &mut faits {
             let v = Valeur::Entier(par_eleve.get(id).copied().unwrap_or(0));
             f.0.insert((c.fait.clone(), c.fenetre_jours), v);
         }
     }
     Ok(faits)
+}
+
+/// Dernier jour (heure de l'établissement) où la version a agi, par élève.
+async fn derniers_effets(conn: &mut PgConnection, etab: Uuid, version: Uuid) -> Result<HashMap<Uuid, NaiveDate>, EntDbError> {
+    let l: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+        "SELECT cible_id, max(ent_aujourdhui_etab(etablissement_id, cree_le)) FROM ent_auto_regle_execution
+          WHERE etablissement_id = $1 AND version_id = $2 AND resultat = 'effets_produits' AND cree_le >= now() - interval '367 days'
+          GROUP BY cible_id",
+    )
+    .bind(etab)
+    .bind(version)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(l.into_iter().collect())
 }
 
 /// Élèves mis à part d'une règle à la date.
@@ -233,7 +264,7 @@ impl PgEnt {
                 },
             ));
         }
-        regles.sort_by(|a, b| b.0.cmp(&a.0));
+        regles.sort_by_key(|a| std::cmp::Reverse(a.0));
         let gel = gel_en_cours(&mut tx, etab, jour).await?;
         let niveaux: Vec<String> = sqlx::query_scalar("SELECT code FROM ent_niveau WHERE etablissement_id = $1 AND actif ORDER BY ordre, code")
             .bind(etab)
@@ -266,10 +297,26 @@ impl PgEnt {
         if !(1..=1000).contains(&b.seuil) || !(1..=366).contains(&b.jours) {
             return Err(invalide("Seuil de 1 à 1000, période de 1 à 366 jours."));
         }
-        let niveau = b.niveau.as_deref().map(str::trim).filter(|n| !n.is_empty());
+        // Le code exact du niveau : une règle sur un niveau inconnu ne s'appliquerait jamais, sans que personne le voie.
+        let niveau: Option<String> = match b.niveau.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+            None => None,
+            Some(n) => {
+                self.exiger_personnels(etab, actor, role, Action::AutomatismesCreer).await?;
+                let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+                let code: Option<String> = sqlx::query_scalar(
+                    "SELECT code FROM ent_niveau WHERE etablissement_id = $1 AND upper(code) = upper($2) ORDER BY (code = $2) DESC LIMIT 1",
+                )
+                .bind(etab)
+                .bind(n)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+                Some(code.ok_or_else(|| invalide("Niveau inconnu dans l'établissement."))?)
+            }
+        };
         let regle = Regle {
             declencheur: r.declencheur.into(),
-            population: niveau.map_or(Population::Tous, |n| Population::Niveau(n.to_uppercase())),
+            population: niveau.clone().map_or(Population::Tous, Population::Niveau),
             conditions: vec![Condition { fait: r.fait.into(), operateur: Operateur::SupEgal, valeur: Valeur::Entier(b.seuil), fenetre_jours: Some(b.jours) }],
             au_moins: None,
             jours_ouvres_seulement: true,
@@ -277,8 +324,8 @@ impl PgEnt {
             une_fois_par: PeriodeLimite::Semaine,
             plafond_jour: PLAFOND_JOUR_DEFAUT,
         };
-        let titre = match niveau {
-            Some(n) => format!("{} ({})", r.titre, n.to_uppercase()),
+        let titre = match &niveau {
+            Some(n) => format!("{} ({n})", r.titre),
             None => r.titre.to_string(),
         };
         Ok(self.creer_regle_for_actor(etab, actor, role, &titre, &regle).await?.0)
@@ -295,6 +342,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (regle, _, regle_id) = charger_regle(&mut tx, etab, version).await?;
         let mut faites: HashSet<(Uuid, String)> = HashSet::new();
+        let mut derniers: HashMap<Uuid, NaiveDate> = HashMap::new();
         let mut par_eleve: HashMap<Uuid, u32> = HashMap::new();
         let (mut total, mut pic) = (0u32, 0u32);
         for recul in (0..JOURS_SIMULES).rev() {
@@ -305,7 +353,7 @@ impl PgEnt {
             }
             let hors = exclus(&mut tx, etab, regle_id, jour).await?;
             let mut du_jour = 0u32;
-            for (eleve, faits) in faits_du_jour(&mut tx, etab, &regle, jour).await? {
+            for (eleve, faits) in faits_du_jour(&mut tx, etab, &regle, jour, &derniers).await? {
                 if hors.contains(&eleve) {
                     continue;
                 }
@@ -324,6 +372,7 @@ impl PgEnt {
                 );
                 if d.resultat == Resultat::EffetsProduits {
                     faites.insert((eleve, periode));
+                    derniers.insert(eleve, jour);
                     du_jour += regle.effets.len() as u32;
                     *par_eleve.entry(eleve).or_default() += 1;
                 }
@@ -338,6 +387,8 @@ impl PgEnt {
             .into_iter()
             .map(|(id, fois)| EleveSimuleDto { eleve_id: id, nom: noms.get(&id).cloned().unwrap_or_default(), fois })
             .collect();
+        // Fiches cachées à cette personne : comptées, jamais nommées.
+        self.retirer_eleves_caches(etab, actor, role, &mut eleves, |e| e.eleve_id).await?;
         eleves.sort_by(|a, b| b.fois.cmp(&a.fois).then_with(|| a.nom.cmp(&b.nom)));
         let mut avertissements = Vec::new();
         if total > 20 * JOURS_SIMULES as u32 * 5 / 7 {
@@ -406,9 +457,12 @@ impl PgEnt {
         let ids: Vec<Uuid> = l.iter().map(|x| x.0).collect();
         let noms = noms(&mut tx, etab, &ids).await?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
+        let mut lignes: Vec<ExecutionRegleDto> = l
+            .into_iter()
             .map(|(eleve_id, le, pourquoi)| ExecutionRegleDto { eleve_id, nom: noms.get(&eleve_id).cloned().unwrap_or_default(), le, pourquoi })
-            .collect())
+            .collect();
+        self.retirer_eleves_caches(etab, actor, role, &mut lignes, |x| x.eleve_id).await?;
+        Ok(lignes)
     }
 
     pub async fn regle_exclusions(&self, etab: Uuid, actor: Uuid, role: &str, regle: Uuid) -> Result<Vec<ExclusionRegleDto>, EntDbError> {
@@ -425,9 +479,12 @@ impl PgEnt {
         let ids: Vec<Uuid> = l.iter().map(|x| x.0).collect();
         let noms = noms(&mut tx, etab, &ids).await?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter()
+        let mut lignes: Vec<ExclusionRegleDto> = l
+            .into_iter()
             .map(|(eleve_id, jusqu_au)| ExclusionRegleDto { eleve_id, nom: noms.get(&eleve_id).cloned().unwrap_or_default(), jusqu_au })
-            .collect())
+            .collect();
+        self.retirer_eleves_caches(etab, actor, role, &mut lignes, |x| x.eleve_id).await?;
+        Ok(lignes)
     }
 
     /// Met un élève à part d'une règle (correction à la main), ou le remet (`exclure = false`).
@@ -515,7 +572,7 @@ impl PgEnt {
         Ok(n)
     }
 
-    /// Passage quotidien d'un établissement : chaque règle **active** est évaluée pour chaque élève présent. Seuls les
+    /// Passage d'un établissement (toutes les heures) : chaque règle **active** est évaluée pour chaque élève présent. Seuls les
     /// élèves qui remplissent les conditions passent par le moteur (et donc au journal). Rend le nombre de tâches créées.
     pub async fn regles_balayer(&self, etab: Uuid) -> Result<usize, EntDbError> {
         let jour = self.aujourdhui_etablissement(etab).await?;
@@ -540,7 +597,8 @@ impl PgEnt {
                 continue;
             }
             let hors = exclus(&mut tx, etab, regle_id, jour).await?;
-            for (eleve, faits) in faits_du_jour(&mut tx, etab, &regle, jour).await? {
+            let derniers = derniers_effets(&mut tx, etab, v).await?;
+            for (eleve, faits) in faits_du_jour(&mut tx, etab, &regle, jour, &derniers).await? {
                 let d = evaluer(
                     &regle,
                     &Contexte { declencheur: &regle.declencheur, jour, jour_ouvre: ouvre, gel: false, deja_fait_periode: false, effets_du_jour: 0, faits: &faits },
@@ -567,11 +625,17 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         let mut creees = 0;
+        // Plafond du jour atteint : une seule ligne au journal par passage, pas une par élève restant.
+        let mut pleines: HashSet<Uuid> = HashSet::new();
         for (v, eleve, declencheur, faits) in a_executer {
-            if faites.contains(&(v, eleve, periodes[&v].clone())) {
+            if pleines.contains(&v) || faites.contains(&(v, eleve, periodes[&v].clone())) {
                 continue;
             }
-            creees += self.executer_regle(etab, v, eleve, &declencheur, jour, ouvre, false, &faits).await?.taches_creees;
+            let e = self.executer_regle(etab, v, eleve, &declencheur, jour, ouvre, false, &faits).await?;
+            if e.decision.resultat == Resultat::Plafond {
+                pleines.insert(v);
+            }
+            creees += e.taches_creees;
         }
         Ok(creees)
     }

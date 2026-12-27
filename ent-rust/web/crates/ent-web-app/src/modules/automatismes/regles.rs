@@ -14,6 +14,7 @@ use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::temps::a_paris;
 
 pub fn libelle_etat(e: &str) -> &'static str {
     match e {
@@ -133,9 +134,10 @@ fn Modele(r: RecetteRegleDto, niveaux: Vec<String>, ecriture: Ecriture) -> impl 
     let seuil = RwSignal::new(r.seuil_defaut.to_string());
     let jours = RwSignal::new(r.jours_defaut.to_string());
     let niveau = RwSignal::new(String::new());
-    let options: Vec<(String, String)> = std::iter::once((String::new(), "Tout l'établissement".to_string()))
-        .chain(niveaux.into_iter().map(|n| (n.clone(), n)))
-        .collect();
+    let options: Vec<(String, String)> =
+        std::iter::once((String::new(), "Tout l'établissement".to_string()))
+            .chain(niveaux.into_iter().map(|n| (n.clone(), n)))
+            .collect();
     view! {
         <li class="per-carte">
             <strong>{r.titre.clone()}</strong>
@@ -238,8 +240,10 @@ fn Ecarter(regle: Uuid, eleve: Uuid, nom: String, ecriture: Ecriture) -> impl In
 
 #[component]
 fn Simulation(regle: Uuid, version: Uuid, peut_ecarter: bool, ecriture: Ecriture) -> impl IntoView {
-    let sim = LocalResource::new(move || async move { session::client().regle_simuler(version).await });
-    move || match sim.get() {
+    let sim =
+        LocalResource::new(move || async move { session::client().regle_simuler(version).await });
+    move || {
+        match sim.get() {
         None => view! { <Squelette lignes=3 libelle="Calcul sur les quatre dernières semaines…"/> }.into_any(),
         Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| sim.refetch())/> }.into_any(),
         Some(Ok(s)) => view! {
@@ -257,15 +261,20 @@ fn Simulation(regle: Uuid, version: Uuid, peut_ecarter: bool, ecriture: Ecriture
             </div>
         }.into_any(),
     }
+    }
 }
 
 #[component]
 fn Journal(regle: Uuid, ecriture: Ecriture) -> impl IntoView {
     let donnees = LocalResource::new(move || async move {
         let c = session::client();
-        Ok::<_, ent_web_api::ApiError>((c.regle_journal(regle).await?, c.regle_exclusions(regle).await?))
+        Ok::<_, ent_web_api::ApiError>((
+            c.regle_journal(regle).await?,
+            c.regle_exclusions(regle).await?,
+        ))
     });
-    move || match donnees.get() {
+    move || {
+        match donnees.get() {
         None => view! { <Squelette lignes=3 libelle="Chargement du journal…"/> }.into_any(),
         Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| donnees.refetch())/> }.into_any(),
         Some(Ok((journal, exclus))) => view! {
@@ -275,7 +284,7 @@ fn Journal(regle: Uuid, ecriture: Ecriture) -> impl IntoView {
                 <ul>
                     {journal.into_iter().map(|x| view! {
                         <li>
-                            {format!("{} · {} · {} ", x.le.format("%d/%m/%Y"), x.nom, x.pourquoi)}
+                            {format!("{} · {} · {} ", a_paris(x.le).format("%d/%m/%Y"), x.nom, x.pourquoi)}
                             <Ecarter regle=regle eleve=x.eleve_id nom=x.nom.clone() ecriture=ecriture/>
                         </li>
                     }).collect_view()}
@@ -287,7 +296,10 @@ fn Journal(regle: Uuid, ecriture: Ecriture) -> impl IntoView {
                         let eleve = e.eleve_id;
                         view! {
                             <li>
-                                {format!("{} ", e.nom)}
+                                {match e.jusqu_au {
+                                    Some(j) => format!("{} (jusqu'au {}) ", e.nom, j.format("%d/%m/%Y")),
+                                    None => format!("{} ", e.nom),
+                                }}
                                 <Bouton variante=Variante::Discret libelle_accessible=format!("Appliquer de nouveau la règle à {}", e.nom) en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
                                     session::client().regle_reintegrer(regle, eleve).await?;
                                     Ok("La règle s'applique de nouveau à cet élève.".to_string())
@@ -298,5 +310,6 @@ fn Journal(regle: Uuid, ecriture: Ecriture) -> impl IntoView {
                 </ul>
             </div>
         }.into_any(),
+    }
     }
 }
