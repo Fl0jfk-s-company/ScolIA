@@ -414,9 +414,146 @@ pub fn message_apres_envoi(piece: &IssuePiece) -> String {
     }
 }
 
+/// Ce que l'aperçu d'un envoi groupé annonce avant confirmation.
+pub fn phrase_apercu_lot(a: &ent_web_api::ApercuLotMessages) -> String {
+    let mut t = format!(
+        "{} conversation(s) seront ouvertes pour {} élève(s).",
+        a.nb_fils, a.nb_eleves
+    );
+    if a.eleves_hors_droits > 0 {
+        t.push_str(&format!(
+            " {} élève(s) ne sont pas joignables avec vos droits.",
+            a.eleves_hors_droits
+        ));
+    }
+    if a.exclus > 0 {
+        t.push_str(&format!(" {} responsable(s) sont écartés.", a.exclus));
+    }
+    t
+}
+
+pub fn libelle_signal(code: &str) -> &'static str {
+    match code {
+        "frequence_elevee" => "échanges très fréquents",
+        "hors_plage" => "messages hors des heures ouvrées",
+        "aucun_lien_avec_l_eleve" => "aucun lien d'enseignement ou de mission avec l'élève",
+        "fil_ouvert_par_l_adulte" => "conversation ouverte par l'adulte",
+        _ => "autre signal",
+    }
+}
+
+pub fn phrase_depart(fils: &[ent_web_api::FilARedistribuer]) -> String {
+    let clos = fils.iter().filter(|f| f.action == "clore").count();
+    format!(
+        "{} conversation(s) à reprendre, {clos} échange(s) interne(s) à clore.",
+        fils.len() - clos
+    )
+}
+
+pub fn libelle_type_mot(code: &str) -> &'static str {
+    match code {
+        "information" => "Information",
+        "observation" => "Observation",
+        "oubli" => "Oubli",
+        "retard" => "Retard",
+        "demande_rdv" => "Demande de rendez-vous",
+        "autorisation" => "Autorisation",
+        _ => "Mot",
+    }
+}
+
+/// Lignes « qui recevra » d'un message du personnel : une par foyer, puis les exclusions agrégées (sans nom ni cause).
+pub fn lignes_destinataires(a: &ent_web_api::ApercuDestinataires) -> Vec<String> {
+    if a.decision.get("Permis").is_none() || a.conversations.is_empty() {
+        return vec!["Vous ne pouvez pas écrire à la famille de cet élève.".to_string()];
+    }
+    let mut lignes: Vec<String> = a
+        .conversations
+        .iter()
+        .map(|c| {
+            let noms = c
+                .destinataires
+                .iter()
+                .map(|d| match d.lien.trim() {
+                    "" => d.nom_affiche.clone(),
+                    lien => format!("{} ({lien})", d.nom_affiche),
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            if a.conversations.len() > 1 {
+                format!("Foyer {} : {noms}", c.numero)
+            } else {
+                noms
+            }
+        })
+        .collect();
+    if a.destinataire_est_l_eleve {
+        lignes.insert(0, "Élève majeur : le message lui est adressé.".to_string());
+    }
+    if a.exclus > 0 {
+        lignes.push(format!("{} responsable(s) ne le recevront pas.", a.exclus));
+    }
+    lignes
+}
+
+/// Motifs de signalement acceptés par le serveur, avec leur libellé.
+pub const MOTIFS_SIGNALEMENT: [(&str, &str); 5] = [
+    ("harcelement", "Harcèlement"),
+    ("maltraitance", "Maltraitance ou danger pour un enfant"),
+    ("menace", "Menace"),
+    ("injure", "Injure"),
+    ("autre", "Autre"),
+];
+
+pub fn libelle_motif(code: &str) -> &str {
+    MOTIFS_SIGNALEMENT
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map_or(code, |(_, l)| l)
+}
+
+/// Message après un signalement : confirmation et, s'il y en a un, le numéro à rappeler à la personne.
+pub fn annonce_signalement(p: &ent_web_api::SignalementPose) -> (String, Option<String>) {
+    let mut texte = "Signalement enregistré, la direction est prévenue.".to_string();
+    if p.fil_gele {
+        texte.push_str(" La conversation est conservée en l'état.");
+    }
+    let rappel = p
+        .rappel
+        .as_deref()
+        .map(|n| format!("Vous pouvez aussi appeler le {n}."));
+    (texte, rappel)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn les_destinataires_sont_dits_par_foyer_et_le_refus_est_neutre() {
+        let mut a: ent_web_api::ApercuDestinataires = serde_json::from_value(serde_json::json!({
+            "decision": {"Permis": "Matrice"},
+            "conversations": [
+                {"numero": 1, "destinataires": [{"nom_affiche": "Mme Durand", "lien": "mère"}]},
+                {"numero": 2, "destinataires": [{"nom_affiche": "M. Durand", "lien": ""}]}
+            ],
+            "exclus": 1
+        }))
+        .unwrap();
+        assert_eq!(
+            lignes_destinataires(&a),
+            [
+                "Foyer 1 : Mme Durand (mère)",
+                "Foyer 2 : M. Durand",
+                "1 responsable(s) ne le recevront pas."
+            ]
+        );
+        a.decision = serde_json::json!({"Refuse": "Matrice"});
+        assert_eq!(
+            lignes_destinataires(&a),
+            ["Vous ne pouvez pas écrire à la famille de cet élève."]
+        );
+    }
 
     fn fil(sujet: &str, date: &str, non_lus: i64, archive: bool) -> FilBoite {
         FilBoite {
@@ -700,5 +837,36 @@ mod tests {
             "POTTER Harry (4B)"
         );
         assert_eq!(libelle_eleve("POTTER", "Harry", Some(" ")), "POTTER Harry");
+    }
+
+    #[test]
+    fn signalement_rappelle_le_numero_et_dit_le_gel() {
+        let (t, r) = annonce_signalement(&ent_web_api::SignalementPose {
+            fil_gele: true,
+            rappel: Some("3018".into()),
+        });
+        assert!(t.contains("conservée"));
+        assert_eq!(r.as_deref(), Some("Vous pouvez aussi appeler le 3018."));
+        assert_eq!(libelle_motif("harcelement"), "Harcèlement");
+        assert_eq!(libelle_motif("inconnu"), "inconnu");
+    }
+
+    #[test]
+    fn apercu_dit_les_ecartes_sans_les_nommer() {
+        let mut a = ent_web_api::ApercuLotMessages {
+            lot_id: uuid::Uuid::nil(),
+            nb_eleves: 3,
+            nb_fils: 4,
+            eleves_hors_droits: 0,
+            exclus: 0,
+        };
+        assert_eq!(
+            phrase_apercu_lot(&a),
+            "4 conversation(s) seront ouvertes pour 3 élève(s)."
+        );
+        a.exclus = 1;
+        a.eleves_hors_droits = 2;
+        let t = phrase_apercu_lot(&a);
+        assert!(t.contains("2 élève(s)") && t.contains("1 responsable(s)"));
     }
 }

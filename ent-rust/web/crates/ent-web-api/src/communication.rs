@@ -115,6 +115,9 @@ pub struct MessageFil {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct DetailFil {
     pub fil: FilBoite,
+    /// `Some(false)` : lecture seule (fil gelé ou clos, participation suspendue).
+    #[serde(default)]
+    pub peut_repondre: Option<bool>,
     #[serde(default)]
     pub messages: Vec<MessageFil>,
     /// Personnel : langue d'une famille du fil qui n'est pas le français.

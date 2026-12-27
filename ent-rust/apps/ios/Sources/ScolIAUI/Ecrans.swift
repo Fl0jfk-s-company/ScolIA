@@ -717,6 +717,9 @@ struct EcranMessagerie: View {
                     EcranNouveauMessage(modele: modele, profil: profil, eleveId: eleveId) { envoye = $0; rechargement += 1 }
                 }
             }
+            if profil != .personnel {
+                NavigationLink("Mots à signer") { EcranMotsASigner(modele: modele, profil: profil, eleveId: eleveId) }
+            }
             Chargeur(modele: modele, cle: "fils#\(rechargement)", charger: { try await modele.lecteur!.lire(Chemins.fils, [MsgFil].self) }) { fils, _ in
                 if fils.isEmpty { Text("Aucun message.") }
                 ForEach(fils.sorted { $0.lastMessageAt > $1.lastMessageAt }) { f in
@@ -756,6 +759,9 @@ struct EcranFil: View {
                             Text("\(m.auteurLabel ?? "—") · \(dateFr(m.createdAt))").font(Academie.police(.caption))
                             CorpsTraduit(corps: m.corps, traduction: traductions[m.id] ?? m.traduction, enDemande: demandes.contains(m.id),
                                          traduire: { traduire(m.id) }, signaler: { signaler(m.id) })
+                            if let moi = modele.monUserId, MessagerieGestes.peutGerer(auteurUserId: m.auteurUserId, corps: m.corps, moi: moi) {
+                                GestesMessageMobile(modele: modele, messageId: m.id, corps: m.corps) { rechargement += 1 }
+                            }
                             ForEach(m.pieces) { p in
                                 NavigationLink("Ouvrir \(PiecesMessage.libelle(p))") { VisionneusePiece(modele: modele, piece: p) }
                             }
@@ -766,12 +772,17 @@ struct EcranFil: View {
                 .task(id: d.messages.map(\.id)) {
                     for id in Traductions.aDemander(d.messages, deja: demandees) { traduire(id) }
                 }
-                Section("Répondre") {
-                    if let l = d.langueFamille { Text("Cette famille lit en \(Traductions.nom(l)) : faites des phrases courtes.").font(Academie.police(.footnote)) }
-                    TextField("Votre réponse", text: $reponse, axis: .vertical).lineLimit(2...8)
-                    if let e = erreur { MessageErreur(texte: e) }
-                    Button("Envoyer") { confirmer = true }
-                        .disabled(reponse.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || envoi)
+                SectionGestesConversation(modele: modele, filId: filId) { rechargement += 1 }
+                if d.peutRepondre == false {
+                    Section { Text(MessagerieGestes.filFerme) }
+                } else {
+                    Section("Répondre") {
+                        if let l = d.langueFamille { Text("Cette famille lit en \(Traductions.nom(l)) : faites des phrases courtes.").font(Academie.police(.footnote)) }
+                        TextField("Votre réponse", text: $reponse, axis: .vertical).lineLimit(2...8)
+                        if let e = erreur { MessageErreur(texte: e) }
+                        Button("Envoyer") { confirmer = true }
+                            .disabled(reponse.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || envoi)
+                    }
                 }
             }
         }

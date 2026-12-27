@@ -17,6 +17,7 @@ use ent_db::structure_calendrier::{
     FermetureSaisie, HistoriqueFermeture, Jour, JourService, ModeleSaisie, RapportAdoption,
     RegleSemaineSaisie, ResultatEvenement, ResultatFermeture, SemainesVue,
 };
+use ent_db::calendrier_ics::RapportImportIcs;
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -46,6 +47,7 @@ pub fn routes() -> Router<AppState> {
             post(evenement_retablir),
         )
         .route("/structure/calendrier/adoption", post(adopter))
+        .route("/structure/calendrier/import-ics", post(importer_ics))
         .route("/structure/calendrier/modele-saisie", get(modele))
         .route("/structure/calendrier/jour", get(jour))
         .route("/structure/calendrier/jours", get(jours))
@@ -196,6 +198,28 @@ async fn adopter(
                 b.apercu,
                 b.accepter_differences,
             )
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+struct ImportIcsBody {
+    annee_id: Uuid,
+    /// Contenu du fichier `.ics`.
+    texte: String,
+    #[serde(default = "vrai")]
+    apercu: bool,
+}
+
+async fn importer_ics(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<ImportIcsBody>,
+) -> Res<Json<RapportImportIcs>> {
+    Ok(Json(
+        s.ent
+            .structure_calendrier_importer_ics(&acteur(&session), b.annee_id, &b.texte, b.apercu)
             .await
             .map_err(map_db)?,
     ))

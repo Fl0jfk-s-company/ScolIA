@@ -6,13 +6,14 @@
 
 use axum::extract::{Path, State};
 use axum::http::{header, StatusCode};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::Utc;
 use ent_db::Acteur;
 use ent_types::paie_rh16::{
     BulletinConsulteDto, BulletinReferenceDto, ConsultationDirectionDto, ConsulterBulletinBody,
-    DepotBulletinsDto, MonBulletinDto, MonBulletinResumeDto,
+    DefinirOppositionBody, DepotBulletinsDto, MentionsEmployeurBody, MonBulletinDto,
+    MonBulletinResumeDto, OppositionBulletinDto,
 };
 use uuid::Uuid;
 
@@ -26,6 +27,16 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/rh/moi/bulletins", get(mes_bulletins))
         .route("/rh/moi/bulletins/consultations", get(mes_consultations))
+        .route(
+            "/rh/moi/bulletins/opposition",
+            get(mon_opposition).put(definir_opposition),
+        )
+        .route("/rh/moi/bulletins/archive", get(mon_archive))
+        .route(
+            "/paie/salaries/{id}/bulletins/archive",
+            get(archive_du_salarie),
+        )
+        .route("/paie/employeurs/{id}/mentions", put(mentions_employeur))
         .route("/rh/moi/bulletins/{id}", get(mon_bulletin))
         .route("/rh/moi/bulletins/{id}/pdf", get(mon_bulletin_pdf))
         .route("/paie/salaries/{id}/bulletins", get(bulletins_du_salarie))
@@ -70,6 +81,93 @@ async fn mon_bulletin(
         .rh_mon_bulletin_a(s.etablissement_id, s.user_id, id, Utc::now())
         .await
         .map(Json)
+        .map_err(map_db)
+}
+
+/// `GET /rh/moi/bulletins/opposition` : mon choix sur le bulletin électronique.
+async fn mon_opposition(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<OppositionBulletinDto>> {
+    st.ent
+        .rh_mon_opposition_a(s.etablissement_id, s.user_id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+/// `PUT /rh/moi/bulletins/opposition` : poser ou lever mon opposition.
+async fn definir_opposition(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<DefinirOppositionBody>,
+) -> Res<Json<OppositionBulletinDto>> {
+    st.ent
+        .rh_definir_mon_opposition_a(s.etablissement_id, s.user_id, b.opposition, Utc::now())
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+fn piece_jointe(
+    octets: Vec<u8>,
+    type_mime: &'static str,
+    nom: &'static str,
+) -> axum::response::Response {
+    let mut r = axum::response::Response::new(axum::body::Body::from(octets));
+    let h = r.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        header::HeaderValue::from_static(type_mime),
+    );
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        header::HeaderValue::from_static("nosniff"),
+    );
+    h.insert(
+        header::CONTENT_DISPOSITION,
+        header::HeaderValue::from_static(nom),
+    );
+    r
+}
+
+const NOM_ARCHIVE: &str = "attachment; filename=\"bulletins.zip\"";
+
+/// `GET /rh/moi/bulletins/archive` : tous mes bulletins figés, à emporter.
+async fn mon_archive(State(st): State<AppState>, s: EntSession) -> Res<axum::response::Response> {
+    let z = st
+        .ent
+        .rh_mon_archive_bulletins_a(s.etablissement_id, s.user_id, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(piece_jointe(z, "application/zip", NOM_ARCHIVE))
+}
+
+/// `GET /paie/salaries/{id}/bulletins/archive` : l'archive à remettre au départ (`paie.calculer`, jamais la sienne).
+async fn archive_du_salarie(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<axum::response::Response> {
+    let z = st
+        .ent
+        .paie_archive_bulletins_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(piece_jointe(z, "application/zip", NOM_ARCHIVE))
+}
+
+/// `PUT /paie/employeurs/{id}/mentions` (`paie.calculer`) : adresse et code APE portés au bulletin.
+async fn mentions_employeur(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<MentionsEmployeurBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .paie_employeur_mentions_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)
 }
 

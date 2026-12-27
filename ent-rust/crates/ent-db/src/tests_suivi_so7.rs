@@ -93,8 +93,16 @@ async fn cellule_de_veille_codee_membres_seuls_et_cloture() {
     let t = ent.so7_tableau(etab, direction, "direction").await.unwrap();
     assert_eq!(t.len(), 1);
     assert_eq!(t[0].referent_user_id, Some(direction));
+    assert!(!t[0].eleve_nom.is_empty());
     assert_eq!((t[0].actions_ouvertes, t[0].actions_en_retard), (1, 1));
     assert!(ent.so7_tableau(etab, hors, "psy").await.is_err());
+    assert!(ent
+        .so7_actions(etab, cpe, "cpe", situation)
+        .await
+        .unwrap()
+        .iter()
+        .any(|a| a.id == action));
+    assert!(ent.so7_actions(etab, hors, "psy", situation).await.is_err());
     ent.so7_action_faite(etab, cpe, "cpe", action)
         .await
         .unwrap();
@@ -142,6 +150,18 @@ async fn cellule_de_veille_codee_membres_seuls_et_cloture() {
             .len(),
         1
     );
+    assert!(ent
+        .so7_reunions(etab, cpe, "cpe")
+        .await
+        .unwrap()
+        .iter()
+        .any(|r| r.id == reunion));
+    assert!(ent
+        .so7_titulaires(etab, cpe, "cpe", situation)
+        .await
+        .unwrap()
+        .iter()
+        .any(|t| t.user_id == parent_lea));
     // Information des titulaires : seulement un titulaire de l'élève ; opposition posée une fois.
     assert!(ent
         .so7_famille_informer(etab, cpe, "cpe", situation, parent_tom)

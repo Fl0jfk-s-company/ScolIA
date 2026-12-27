@@ -26,3 +26,16 @@ impl ApiClient {
         .await
     }
 }
+
+impl crate::ApiClient {
+    /// `POST /edt/import` : aperçu (`dry_run`) ou ajout des créneaux d'un tableau collé.
+    pub async fn importer_edt(
+        &self,
+        b: &ent_types::edt::ImportEdtBody,
+    ) -> Result<ent_types::edt::ResultatImportEdtDto, crate::ApiError> {
+        let corps =
+            serde_json::to_value(b).map_err(|e| crate::ApiError::Decodage(e.to_string()))?;
+        self.appel(crate::Methode::Post, "/edt/import", Some(corps))
+            .await
+    }
+}

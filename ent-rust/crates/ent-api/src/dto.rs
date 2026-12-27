@@ -1209,6 +1209,9 @@ pub struct FilDetailDto {
     /// M0b (D24) : message différé par la plage calme, remis à cet instant.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remise_prevue_le: Option<String>,
+    /// `false` : ce compte lit le fil sans pouvoir y répondre (fil gelé ou clos, participation suspendue).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub peut_repondre: Option<bool>,
     /// M0b (D22) : autres fils créés pour les autres foyers du même élève.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub autres_fils: Vec<Uuid>,
