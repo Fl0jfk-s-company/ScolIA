@@ -110,6 +110,15 @@ async fn fo8_reprise_explicite_campagne_suivi_et_revue() {
     let suivi = ent.accords_campagne_suivi(etab, dir, DIR).await.unwrap().unwrap();
     assert_eq!((suivi.total_a_reprendre, suivi.total_renouveles), (1, 0));
 
+    // Relance (FRM-209) : un seul compte à prévenir, droit exigé, un envoi par jour au plus.
+    assert_eq!((suivi.a_relancer, suivi.derniere_relance), (1, None));
+    assert!(matches!(ent.accords_campagne_relancer(etab, lea, "parent").await, Err(EntDbError::Forbidden)));
+    assert_eq!(ent.accords_campagne_relancer(etab, dir, DIR).await.unwrap().destinataires, 1);
+    let r = ent.accords_campagne_relancer(etab, dir, DIR).await;
+    assert!(matches!(r, Err(EntDbError::ConflitDossier(_))), "{r:?}");
+    let suivi = ent.accords_campagne_suivi(etab, dir, DIR).await.unwrap().unwrap();
+    assert!(suivi.derniere_relance.is_some());
+
     // Titulaire visé par une interdiction (D-342) : aucune reprise proposée, puisqu'elle serait refusée.
     let personne: Uuid = sqlx::query_scalar("SELECT personne_id FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
         .bind(etab)

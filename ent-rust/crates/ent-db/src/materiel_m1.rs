@@ -432,6 +432,18 @@ impl PgEnt {
         if !regles::pretable(&etat) {
             return Err(conflit());
         }
+        // Socle 44 RM5 : une clé de l'organigramme se remet par « Clés » (passe général, accusé, intervenant).
+        let cle_suivie: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_materiel_cles_cle WHERE etablissement_id = $1 AND bien_id = $2)",
+        )
+        .bind(a.etablissement_id)
+        .bind(s.bien_id)
+        .fetch_one(&mut *t)
+        .await
+        .map_err(db)?;
+        if cle_suivie {
+            return Err(conflit());
+        }
         let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)")
             .bind(a.etablissement_id)
             .fetch_one(&mut *t)
@@ -656,6 +668,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         suivre(&mut t, a, id, "ouverte", None).await?;
+        crate::materiel_astreinte::alerter(&mut t, a.etablissement_id, id, Utc::now()).await?;
         let v = intervention(&mut t, a, id).await?;
         t.commit().await.map_err(db)?;
         Ok(v)

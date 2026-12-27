@@ -1,0 +1,10 @@
+# Inclusion : accompagnement AESH (IN4a) : affectation, plages, fin, synthèse, mes accompagnés, notes.
+# Fixtures dans `contrat/mobile/inclusion_aesh/`, décodées par `Inclusion*Test` (Kotlin) et le test Swift correspondant.
+GET /inclusion/accompagnements
+POST /inclusion/accompagnements
+POST /inclusion/accompagnements/{id}/fin
+GET /inclusion/mes-accompagnes
+POST /inclusion/accompagnements/{id}/notes
+GET /inclusion/accompagnements/{id}/notes
+POST /inclusion/accompagnements/{id}/plages
+GET /inclusion/accompagnement-synthese

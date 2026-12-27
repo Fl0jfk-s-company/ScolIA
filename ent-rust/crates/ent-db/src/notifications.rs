@@ -580,7 +580,7 @@ pub(crate) fn canal_externe_neutre(kind: &str) -> bool {
         || kind.starts_with("internat_sortie_")
         || matches!(
             kind,
-            "campagne" | "annonce" | "messagerie_famille" | "messagerie_collegue" | "messagerie_courriel" | "formulaire" | "internat_retour_demande" | "inclusion_accueil" | "inclusion_accueil_fin"
+            "campagne" | "annonce" | "messagerie_famille" | "messagerie_collegue" | "messagerie_courriel" | "formulaire" | "internat_retour_demande" | "inclusion_accueil" | "inclusion_accueil_fin" | "session_message" | "session_annulee"
         )
 }
 /// Écran que l'appli ouvre au toucher d'un push (`cible`) : la messagerie pour les messages, sinon « Mes notifications ».
@@ -1180,13 +1180,14 @@ impl Expediteur {
         let mut groupes: std::collections::BTreeMap<(Uuid, Uuid, String), Vec<EnvoiReclame>> =
             Default::default();
         for e in a_envoyer {
-            let resume = e.regroupable && e.canal != "sms" && {
+            // Les avis de publications reportés au soir sont toujours groupés, quelle que soit la préférence.
+            let resume = e.regroupable && e.canal != "sms" && (e.cle_dedup.as_deref().is_some_and(|c| c.starts_with("pub:")) || {
                 let mut c = TenantTx::begin(&self.pool, e.etablissement_id).await.map_err(db)?;
                 preferences_de(&mut c, e.etablissement_id, e.destinataire_user_id)
                     .await?
                     .resume
                     == "quotidien"
-            };
+            });
             if resume {
                 groupes
                     .entry((e.etablissement_id, e.destinataire_user_id, e.canal.clone()))

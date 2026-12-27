@@ -1,0 +1,316 @@
+//! Règles de l'établissement (socle 31) : `/web/automatismes/regles`. Partir d'un modèle, voir ce que la règle aurait
+//! fait, la faire valider par une autre personne, la suspendre, mettre un élève à part. Aucune règle par défaut.
+
+use ent_types::regles::*;
+use ent_web_ui::{
+    AccesRefuse, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, TonEtat,
+    Variante,
+};
+use leptos::prelude::*;
+use leptos_meta::Title;
+use uuid::Uuid;
+
+use crate::noyau::coquille::{use_droits, use_droits_moteur};
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::session;
+use crate::noyau::temps::a_paris;
+
+pub fn libelle_etat(e: &str) -> &'static str {
+    match e {
+        "active" => "Active",
+        "suspendue" => "Suspendue",
+        _ => "À valider",
+    }
+}
+
+const MOTIFS: [(&str, &str); 5] = [
+    ("deuil", "Deuil"),
+    ("evenement_grave", "Événement grave"),
+    ("greve", "Grève"),
+    ("fermeture", "Fermeture"),
+    ("autre", "Autre"),
+];
+
+fn libelle_motif(m: &str) -> &'static str {
+    MOTIFS.iter().find(|x| x.0 == m).map_or("Autre", |x| x.1)
+}
+
+#[component]
+pub fn PageRegles() -> impl IntoView {
+    let droits = use_droits();
+    let moteur = use_droits_moteur();
+    let ctx = session::use_session();
+    view! {
+        <Title text="Règles"/>
+        <EnTetePage
+            surtitre="Automatismes".to_string()
+            titre="Les règles de l'établissement".to_string()
+            sous_titre="Une règle crée des tâches pour le personnel, et rien d'autre. Elle ne tourne qu'après validation par une seconde personne.".to_string()
+        />
+        <p><a href="/web/automatismes">"Voir tout ce que ScolIA fait automatiquement"</a></p>
+        <p><a href="/web/automatismes/controles">"Contrôles de cohérence et vigilance"</a></p>
+        {move || match ctx.moi.get() {
+            None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
+            Some(Ok(_)) if !droits.get().personnel || !moteur.get().a("automatismes.lire") => {
+                view! { <AccesRefuse message="Cette page est réservée à l'administration et à la direction."/> }.into_any()
+            }
+            Some(Ok(_)) => view! { <Corps/> }.into_any(),
+        }}
+    }
+}
+
+#[component]
+fn Corps() -> impl IntoView {
+    let page = LocalResource::new(|| async { session::client().regles().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| page.refetch()));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || match page.get() {
+            None => view! { <Squelette lignes=4 libelle="Chargement des règles…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| page.refetch())/> }.into_any(),
+            Some(Ok(p)) => view! { <Contenu p=p ecriture=ecriture/> }.into_any(),
+        }}
+    }
+}
+
+#[component]
+fn Contenu(p: PageReglesDto, ecriture: Ecriture) -> impl IntoView {
+    let (valider, creer) = (p.peut_valider, p.peut_creer);
+    let vide = p.regles.is_empty();
+    view! {
+        {(valider && (!vide || p.gel.is_some())).then(|| view! { <Gel gel=p.gel.clone() ecriture=ecriture/> })}
+        {vide.then(|| view! { <EtatVide titre="Aucune règle" message="Rien n'est automatisé par des règles dans cet établissement."/> })}
+        <ul class="per-liste">
+            {p.regles.into_iter().map(|r| view! { <Carte r=r valider=valider creer=creer ecriture=ecriture/> }).collect_view()}
+        </ul>
+        {creer.then(|| view! {
+            <h2>"Partir d'un modèle"</h2>
+            <ul class="per-liste">
+                {p.recettes.into_iter().map(|r| view! { <Modele r=r niveaux=p.niveaux.clone() ecriture=ecriture/> }).collect_view()}
+            </ul>
+        })}
+    }
+}
+
+/// Suspension de toutes les règles (et levée).
+#[component]
+fn Gel(gel: Option<GelReglesDto>, ecriture: Ecriture) -> impl IntoView {
+    if let Some(g) = gel {
+        return view! {
+            <div class="per-carte">
+                <p><strong>{format!("Toutes les règles sont suspendues jusqu'au {} ({}).", g.jusqu_au.format("%d/%m/%Y"), libelle_motif(&g.motif).to_lowercase())}</strong></p>
+                <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async {
+                    session::client().regles_geler(None).await?;
+                    Ok("Les règles reprennent.".to_string())
+                }))>"Reprendre les règles"</Bouton>
+            </div>
+        }
+        .into_any();
+    }
+    let motif = RwSignal::new("evenement_grave".to_string());
+    let jours = RwSignal::new("7".to_string());
+    view! {
+        <details class="per-carte">
+            <summary>"Suspendre toutes les règles"</summary>
+            <Selection id="gel-motif" libelle="Motif" valeur=motif options=MOTIFS.iter().map(|m| (m.0.to_string(), m.1.to_string())).collect()/>
+            <ChampTexte id="gel-jours" libelle="Nombre de jours (14 au plus)" valeur=jours genre="number"/>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let m = motif.get_untracked();
+                let j = jours.get_untracked().trim().parse::<u16>().unwrap_or(0);
+                ecriture.lancer(async move {
+                    session::client().regles_geler(Some((&m, j))).await?;
+                    Ok("Toutes les règles sont suspendues.".to_string())
+                });
+            })>"Suspendre toutes les règles"</Bouton>
+        </details>
+    }
+    .into_any()
+}
+
+#[component]
+fn Modele(r: RecetteRegleDto, niveaux: Vec<String>, ecriture: Ecriture) -> impl IntoView {
+    let code = r.code.clone();
+    let seuil = RwSignal::new(r.seuil_defaut.to_string());
+    let jours = RwSignal::new(r.jours_defaut.to_string());
+    let niveau = RwSignal::new(String::new());
+    let options: Vec<(String, String)> =
+        std::iter::once((String::new(), "Tout l'établissement".to_string()))
+            .chain(niveaux.into_iter().map(|n| (n.clone(), n)))
+            .collect();
+    view! {
+        <li class="per-carte">
+            <strong>{r.titre.clone()}</strong>
+            <p>{r.description.clone()}</p>
+            <ChampTexte id=format!("seuil-{code}") libelle="À partir de (nombre de fois)" valeur=seuil genre="number"/>
+            <ChampTexte id=format!("jours-{code}") libelle="Sur les derniers jours" valeur=jours genre="number"/>
+            <Selection id=format!("niveau-{code}") libelle="Élèves concernés" valeur=niveau options=options/>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours libelle_accessible=format!("Préparer la règle : {}", r.titre) on_click=Callback::new(move |_| {
+                let b = NouvelleRegleBody {
+                    recette: code.clone(),
+                    seuil: seuil.get_untracked().trim().parse().unwrap_or(0),
+                    jours: jours.get_untracked().trim().parse().unwrap_or(0),
+                    niveau: Some(niveau.get_untracked()).filter(|n| !n.is_empty()),
+                };
+                ecriture.lancer(async move {
+                    session::client().regle_creer(&b).await?;
+                    Ok("Règle préparée. Elle ne fait rien tant qu'elle n'est pas validée.".to_string())
+                });
+            })>"Préparer la règle"</Bouton>
+        </li>
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Volet {
+    Ferme,
+    Simulation,
+    Journal,
+}
+
+#[component]
+fn Carte(r: RegleDto, valider: bool, creer: bool, ecriture: Ecriture) -> impl IntoView {
+    let (id, version) = (r.id, r.version_id);
+    let volet = RwSignal::new(Volet::Ferme);
+    let basculer = move |v: Volet| volet.update(|x| *x = if *x == v { Volet::Ferme } else { v });
+    let action = move |a: &'static str, message: &'static str| {
+        ecriture.lancer(async move {
+            session::client().regle_version_action(version, a).await?;
+            Ok(message.to_string())
+        });
+    };
+    let ton = match r.etat.as_str() {
+        "active" => TonEtat::Ok,
+        "suspendue" => TonEtat::Avertissement,
+        _ => TonEtat::Info,
+    };
+    let etat = r.etat.clone();
+    let titre = r.titre.clone();
+    view! {
+        <li class="per-carte">
+            <div class="per-carte__tete">
+                <strong>{r.titre.clone()}</strong>
+                <Badge libelle=libelle_etat(&r.etat).to_string() ton=ton/>
+            </div>
+            <p>{r.phrase.clone()}</p>
+            {(etat != "brouillon").then(|| view! { <p class="texte-attenue">{format!("Sur 30 jours : {} tâche(s) créée(s), {} traitée(s).", r.effets_30_jours, r.faites_30_jours)}</p> })}
+            {(etat == "brouillon" && r.redigee_par_moi).then(|| view! { <p class="texte-attenue">"Vous l'avez préparée : une autre personne habilitée doit la valider."</p> })}
+            <div class="per-carte__actions">
+                {(valider || creer).then(|| view! {
+                    <Bouton variante=Variante::Discret on_click=Callback::new(move |_| basculer(Volet::Simulation))>"Voir ce qu'elle aurait fait"</Bouton>
+                })}
+                {(valider && etat == "brouillon" && !r.redigee_par_moi).then(|| view! {
+                    <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| action("valider", "Règle validée et active."))>"Valider et activer"</Bouton>
+                })}
+                {(valider && etat == "active").then(|| view! {
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| action("suspendre", "Règle suspendue."))>"Suspendre"</Bouton>
+                })}
+                {(valider && etat == "suspendue").then(|| view! {
+                    <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| action("reprendre", "Règle reprise."))>"Reprendre"</Bouton>
+                })}
+                {(valider && etat != "brouillon").then(|| view! {
+                    <Bouton variante=Variante::Discret on_click=Callback::new(move |_| basculer(Volet::Journal))>"Journal et élèves mis à part"</Bouton>
+                })}
+                {creer.then(|| view! {
+                    <Bouton variante=Variante::Discret libelle_accessible=format!("Retirer la règle : {titre}") en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                        session::client().regle_retirer(id).await?;
+                        Ok("Règle retirée.".to_string())
+                    }))>"Retirer"</Bouton>
+                })}
+            </div>
+            {move || match volet.get() {
+                Volet::Ferme => ().into_any(),
+                Volet::Simulation => view! { <Simulation regle=id version=version peut_ecarter=valider ecriture=ecriture/> }.into_any(),
+                Volet::Journal => view! { <Journal regle=id ecriture=ecriture/> }.into_any(),
+            }}
+        </li>
+    }
+}
+
+/// Bouton « ne plus appliquer à cet élève » (correction à la main).
+#[component]
+fn Ecarter(regle: Uuid, eleve: Uuid, nom: String, ecriture: Ecriture) -> impl IntoView {
+    view! {
+        <Bouton variante=Variante::Discret libelle_accessible=format!("Ne plus appliquer la règle à {nom}") en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+            session::client().regle_exclure(regle, eleve).await?;
+            Ok("Élève mis à part de la règle.".to_string())
+        }))>"Mettre à part"</Bouton>
+    }
+}
+
+#[component]
+fn Simulation(regle: Uuid, version: Uuid, peut_ecarter: bool, ecriture: Ecriture) -> impl IntoView {
+    let sim =
+        LocalResource::new(move || async move { session::client().regle_simuler(version).await });
+    move || {
+        match sim.get() {
+        None => view! { <Squelette lignes=3 libelle="Calcul sur les quatre dernières semaines…"/> }.into_any(),
+        Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| sim.refetch())/> }.into_any(),
+        Some(Ok(s)) => view! {
+            <div>
+                <p>{format!("Sur les {} derniers jours, la règle aurait créé {} tâche(s) pour {} élève(s), {} au plus le même jour. Rien n'a été écrit.", s.jours, s.taches, s.eleves.len(), s.pic_par_jour)}</p>
+                {s.avertissements.iter().map(|a| view! { <p class="per-refus">{a.clone()}</p> }).collect_view()}
+                <ul>
+                    {s.eleves.into_iter().take(50).map(|e| view! {
+                        <li>
+                            {format!("{} : {} fois ", e.nom, e.fois)}
+                            {peut_ecarter.then(|| view! { <Ecarter regle=regle eleve=e.eleve_id nom=e.nom.clone() ecriture=ecriture/> })}
+                        </li>
+                    }).collect_view()}
+                </ul>
+            </div>
+        }.into_any(),
+    }
+    }
+}
+
+#[component]
+fn Journal(regle: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let donnees = LocalResource::new(move || async move {
+        let c = session::client();
+        Ok::<_, ent_web_api::ApiError>((
+            c.regle_journal(regle).await?,
+            c.regle_exclusions(regle).await?,
+        ))
+    });
+    move || {
+        match donnees.get() {
+        None => view! { <Squelette lignes=3 libelle="Chargement du journal…"/> }.into_any(),
+        Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| donnees.refetch())/> }.into_any(),
+        Some(Ok((journal, exclus))) => view! {
+            <div>
+                <h3>"Ce que la règle a fait"</h3>
+                {journal.is_empty().then(|| view! { <p class="texte-attenue">"Rien pour le moment."</p> })}
+                <ul>
+                    {journal.into_iter().map(|x| view! {
+                        <li>
+                            {format!("{} · {} · {} ", a_paris(x.le).format("%d/%m/%Y"), x.nom, x.pourquoi)}
+                            <Ecarter regle=regle eleve=x.eleve_id nom=x.nom.clone() ecriture=ecriture/>
+                        </li>
+                    }).collect_view()}
+                </ul>
+                <h3>"Élèves mis à part"</h3>
+                {exclus.is_empty().then(|| view! { <p class="texte-attenue">"Aucun."</p> })}
+                <ul>
+                    {exclus.into_iter().map(|e| {
+                        let eleve = e.eleve_id;
+                        view! {
+                            <li>
+                                {match e.jusqu_au {
+                                    Some(j) => format!("{} (jusqu'au {}) ", e.nom, j.format("%d/%m/%Y")),
+                                    None => format!("{} ", e.nom),
+                                }}
+                                <Bouton variante=Variante::Discret libelle_accessible=format!("Appliquer de nouveau la règle à {}", e.nom) en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                    session::client().regle_reintegrer(regle, eleve).await?;
+                                    Ok("La règle s'applique de nouveau à cet élève.".to_string())
+                                }))>"Remettre"</Bouton>
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            </div>
+        }.into_any(),
+    }
+    }
+}

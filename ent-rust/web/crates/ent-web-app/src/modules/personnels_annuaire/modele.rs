@@ -2,8 +2,9 @@
 //! filtres d'état, lignes de la fiche. Aucune règle métier : le serveur décide ce qui est lisible (téléphone jamais
 //! rendu, motif d'identité restreinte, contacts d'urgence réservés).
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use ent_types::personnels::{AgentResumeDto, EngagementDto, InvitationDto, QualificationDto};
+use ent_types::personnels_renouvellement::RenouvellementDto;
 use ent_web_ui::TonEtat;
 
 /// Filtres d'état de l'annuaire : (valeur du `<select>`, états demandés au serveur, libellé).
@@ -49,30 +50,7 @@ pub fn ton_etat(etat: &str) -> TonEtat {
     }
 }
 
-pub fn libelle_nature(code: &str) -> &'static str {
-    match code {
-        "titulaire" => "Titulaire",
-        "stagiaire" => "Stagiaire",
-        "contractuel" => "Contractuel",
-        "vacataire" => "Vacataire",
-        "maitre_contractuel" => "Maître contractuel",
-        "maitre_agree" => "Maître agréé",
-        "delegue_auxiliaire" => "Délégué auxiliaire",
-        "aed" => "Assistant d'éducation",
-        "aesh" => "AESH",
-        "assistant_langue" => "Assistant de langue",
-        "salarie_organisme" => "Salarié d'un organisme",
-        "agent_collectivite" => "Agent de collectivité",
-        "mis_a_disposition" => "Mis à disposition",
-        "intervenant" => "Intervenant",
-        "benevole" => "Bénévole",
-        "service_civique" => "Service civique",
-        "apprenti" => "Apprenti",
-        "stagiaire_ecole" => "Stagiaire d'école",
-        "a_preciser" => "Nature à préciser",
-        _ => "Nature inconnue",
-    }
-}
+pub use ent_types::personnels_installation::libelle_nature_engagement as libelle_nature;
 
 pub fn libelle_alerte(code: &str) -> &'static str {
     match code {
@@ -142,7 +120,11 @@ pub fn engagement_en_cours(e: &EngagementDto, jour: NaiveDate) -> bool {
 }
 
 pub fn phrase_qualification(q: &QualificationDto) -> String {
-    let base = q.precision.clone().unwrap_or_else(|| q.code.clone());
+    let base = match (&q.precision, libelle_qualification(&q.code)) {
+        (Some(p), "Autre") => p.clone(),
+        (Some(p), l) => format!("{l} : {p}"),
+        (None, l) => l.to_string(),
+    };
     match q.valable_jusqu_au {
         Some(d) if q.expiree => format!("{base} (expirée depuis le {})", d.format("%d/%m/%Y")),
         Some(d) => format!("{base} (valable jusqu'au {})", d.format("%d/%m/%Y")),
@@ -238,6 +220,222 @@ pub fn phrase_invitation(i: &InvitationDto) -> String {
         libelle_profil(&i.profil).to_lowercase(),
         i.expire_le.format("%d/%m/%Y")
     )
+}
+
+// ---------------------------------------------------------------------------------------------
+// Gestes de la fiche (accès, engagements, qualifications)
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GesteAcces {
+    Fermer,
+    Suspendre,
+    Rouvrir,
+    RetirerPasskeys,
+}
+
+pub fn libelle_acces(etat: &str) -> &'static str {
+    match etat {
+        "ouvert" => "Accès ouvert",
+        "suspendu" => "Accès suspendu",
+        "ferme" => "Accès fermé",
+        _ => "État de l'accès inconnu",
+    }
+}
+
+pub fn ton_acces(etat: &str) -> TonEtat {
+    match etat {
+        "ouvert" => TonEtat::Ok,
+        "suspendu" => TonEtat::Avertissement,
+        _ => TonEtat::Neutre,
+    }
+}
+
+fn options(l: &[(&str, &str)]) -> Vec<(String, String)> {
+    l.iter()
+        .map(|(c, l)| (c.to_string(), l.to_string()))
+        .collect()
+}
+
+pub fn options_motifs_acces(g: GesteAcces) -> Vec<(String, String)> {
+    match g {
+        GesteAcces::Fermer => options(&[
+            ("depart", "Départ de l'établissement"),
+            ("fin_contrat", "Fin de contrat"),
+            ("mutation", "Mutation"),
+            ("erreur", "Compte ouvert par erreur"),
+            ("autre", "Autre motif"),
+        ]),
+        GesteAcces::Suspendre => options(&[
+            ("conservatoire", "Mesure conservatoire"),
+            ("conge", "Congé"),
+            ("autre", "Autre motif"),
+        ]),
+        GesteAcces::Rouvrir | GesteAcces::RetirerPasskeys => vec![],
+    }
+}
+
+/// Ce que le geste entraîne, en toutes lettres.
+pub fn message_geste_acces(g: GesteAcces, nom: &str) -> String {
+    match g {
+        GesteAcces::Fermer => format!("{nom} ne pourra plus se connecter et ses sessions sont closes tout de suite. Son travail (notes, cahier de textes, messages) est conservé. Vous pourrez rouvrir l'accès."),
+        GesteAcces::Suspendre => format!("{nom} ne pourra plus se connecter tant que l'accès n'est pas rouvert. Ses sessions sont closes tout de suite, rien n'est effacé."),
+        GesteAcces::Rouvrir => format!("{nom} pourra de nouveau se connecter avec ses identifiants habituels, sans nouvelle invitation."),
+        GesteAcces::RetirerPasskeys => format!("Toutes les passkeys de {nom} sont retirées. Vérifiez d'abord son identité de vive voix : c'est ce qu'un usurpateur demanderait. La personne est prévenue par e-mail."),
+    }
+}
+
+pub fn phrase_retrait(retirees: u64, effectif_le: Option<DateTime<Utc>>) -> String {
+    match effectif_le {
+        Some(d) => format!(
+            "Retrait demandé : il prendra effet le {}. La personne est prévenue.",
+            d.with_timezone(&chrono::Local).format("%d/%m/%Y à %H:%M")
+        ),
+        None if retirees == 0 => "Aucune passkey à retirer.".into(),
+        None => {
+            "Passkeys retirées. La personne en enregistre une nouvelle à sa prochaine connexion."
+                .into()
+        }
+    }
+}
+
+pub fn lire_date(saisie: &str) -> Option<NaiveDate> {
+    NaiveDate::parse_from_str(saisie.trim(), "%Y-%m-%d").ok()
+}
+
+pub fn ecrire_date(d: Option<NaiveDate>) -> String {
+    d.map(|d| d.to_string()).unwrap_or_default()
+}
+
+/// Gestes qui ont un sens dans l'état de l'engagement (le plus courant d'abord).
+pub fn gestes_possibles(e: &EngagementDto) -> Vec<&'static str> {
+    let mut g = Vec::new();
+    if e.suspendu {
+        g.push("reprendre");
+    }
+    if e.au.is_some() {
+        g.push("renouveler");
+        g.push("prolonger");
+    }
+    g.push("terminer");
+    if !e.suspendu {
+        g.push("suspendre");
+    }
+    g.push("corriger");
+    g
+}
+
+pub fn options_gestes(gestes: &[&'static str]) -> Vec<(String, String)> {
+    gestes
+        .iter()
+        .map(|g| {
+            let l = match *g {
+                "renouveler" => "Renouveler jusqu'au…",
+                "prolonger" => "Retirer la date de fin",
+                "terminer" => "Fixer la fin",
+                "suspendre" => "Suspendre (congé, détachement…)",
+                "reprendre" => "Reprise du travail",
+                _ => "Annuler cette ligne (saisie par erreur)",
+            };
+            (g.to_string(), l.to_string())
+        })
+        .collect()
+}
+
+pub fn options_motifs_suspension() -> Vec<(String, String)> {
+    options(&[
+        ("conge_parental", "Congé parental"),
+        ("conge_long", "Congé long"),
+        ("disponibilite", "Disponibilité"),
+        ("detachement", "Détachement"),
+        ("formation", "Formation"),
+        ("autre", "Autre motif"),
+    ])
+}
+
+pub fn options_motifs_restreinte() -> Vec<(String, String)> {
+    options(&[
+        ("menace", "Menace"),
+        ("protection_judiciaire", "Protection judiciaire"),
+        ("autre", "Autre raison"),
+    ])
+}
+
+pub fn options_civilite() -> Vec<(String, String)> {
+    options(&[("", "Non renseignée"), ("mme", "Madame"), ("m", "Monsieur")])
+}
+
+const QUALIFICATIONS: [(&str, &str); 14] = [
+    ("secourisme", "Secourisme (PSC)"),
+    ("sst", "Sauveteur secouriste du travail (SST)"),
+    ("encadrement_sortie", "Encadrement de sorties"),
+    ("surveillance_baignade", "Surveillance de baignade"),
+    ("bnssa", "BNSSA"),
+    ("bafa", "BAFA"),
+    ("permis_b", "Permis B"),
+    ("permis_transport", "Permis transport de personnes"),
+    ("habilitation_electrique", "Habilitation électrique"),
+    ("ssiap", "Sécurité incendie (SSIAP)"),
+    ("caces", "Conduite d'engins (CACES)"),
+    ("haccp", "Hygiène alimentaire (HACCP)"),
+    ("langue", "Langue"),
+    ("autre", "Autre"),
+];
+
+/// Durées d'un accès de secours (48 h au plus).
+pub fn options_secours() -> Vec<(String, String)> {
+    [
+        ("12", "La journée (12 h)"),
+        ("24", "24 heures"),
+        ("48", "48 heures"),
+    ]
+    .map(|(v, l)| (v.to_string(), l.to_string()))
+    .to_vec()
+}
+
+pub fn options_qualifications() -> Vec<(String, String)> {
+    options(&QUALIFICATIONS)
+}
+
+pub fn libelle_qualification(code: &str) -> &'static str {
+    QUALIFICATIONS
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map_or("Qualification", |(_, l)| l)
+}
+
+/// Résultat ou aperçu d'un renouvellement : ce qui prend fin à la même date reste à reprendre à la main.
+pub fn phrase_renouvellement(r: &RenouvellementDto) -> String {
+    let a = &r.a_renouveler;
+    let restes: Vec<String> = [
+        (a.interventions, "service", "services"),
+        (a.missions, "mission", "missions"),
+        (a.responsabilites_groupes, "groupe", "groupes"),
+        (a.equipes, "équipe", "équipes"),
+    ]
+    .iter()
+    .filter(|(n, _, _)| *n > 0)
+    .map(|(n, un, des)| format!("{n} {}", if *n == 1 { un } else { des }))
+    .collect();
+    let mut p = format!(
+        "Engagement {} jusqu'au {}.",
+        if r.applique {
+            "renouvelé"
+        } else {
+            "à renouveler"
+        },
+        r.au.format("%d/%m/%Y")
+    );
+    if r.acces_rouvert {
+        p.push_str(" Son accès est rouvert.");
+    }
+    if !restes.is_empty() {
+        p.push_str(&format!(
+            " À reprendre ensuite, car leur fin ne bouge pas : {}.",
+            restes.join(", ")
+        ));
+    }
+    p
 }
 
 #[cfg(test)]
@@ -344,20 +542,23 @@ mod tests {
         let mut q = QualificationDto {
             id: Uuid::nil(),
             code: "sst".into(),
-            precision: Some("Secourisme (SST)".into()),
+            precision: Some("recyclage 2026".into()),
             obtenue_le: None,
             valable_jusqu_au: Some(jour(6, 30)),
             expiree: true,
         };
         assert_eq!(
             phrase_qualification(&q),
-            "Secourisme (SST) (expirée depuis le 30/06/2026)"
+            "Sauveteur secouriste du travail (SST) : recyclage 2026 (expirée depuis le 30/06/2026)"
         );
         q.expiree = false;
         assert!(phrase_qualification(&q).contains("valable jusqu'au 30/06/2026"));
         q.valable_jusqu_au = None;
         q.precision = None;
-        assert_eq!(phrase_qualification(&q), "sst");
+        assert_eq!(
+            phrase_qualification(&q),
+            "Sauveteur secouriste du travail (SST)"
+        );
     }
 
     fn invitation(canal: &str, etat: &str) -> InvitationDto {
@@ -410,5 +611,63 @@ mod tests {
             phrase_invitation(&invitation("email", "en_attente")),
             "Par e-mail à a***@ecole.fr — profil enseignant — expire le 11/12/2026"
         );
+    }
+
+    #[test]
+    fn les_gestes_suivent_l_etat_de_l_engagement() {
+        let ouvert = engagement(jour(9, 1), None, None);
+        assert_eq!(
+            gestes_possibles(&ouvert),
+            ["terminer", "suspendre", "corriger"]
+        );
+        let mut borne = engagement(jour(9, 1), Some(jour(12, 31)), None);
+        assert_eq!(gestes_possibles(&borne)[0], "renouveler");
+        borne.suspendu = true;
+        assert_eq!(gestes_possibles(&borne)[0], "reprendre");
+        assert!(!gestes_possibles(&borne).contains(&"suspendre"));
+        for (_, l) in options_gestes(&["renouveler", "prolonger", "suspendre", "reprendre"]) {
+            assert!(!l.contains("par erreur"), "{l}");
+        }
+    }
+
+    #[test]
+    fn un_renouvellement_annonce_ce_qui_reste_a_reprendre() {
+        use ent_types::personnels_renouvellement::ARenouvelerDto;
+        let mut r = RenouvellementDto {
+            engagement: engagement(jour(9, 1), Some(jour(12, 31)), None),
+            au_avant: jour(12, 31),
+            au: NaiveDate::from_ymd_opt(2027, 8, 31).unwrap(),
+            applique: false,
+            acces_avant: "ouvert".into(),
+            acces_rouvert: false,
+            a_renouveler: ARenouvelerDto::default(),
+        };
+        assert_eq!(
+            phrase_renouvellement(&r),
+            "Engagement à renouveler jusqu'au 31/08/2027."
+        );
+        r.applique = true;
+        r.acces_rouvert = true;
+        r.a_renouveler.interventions = 2;
+        r.a_renouveler.missions = 1;
+        let p = phrase_renouvellement(&r);
+        assert!(p.contains("renouvelé") && p.contains("rouvert"));
+        assert!(p.contains("2 services, 1 mission."));
+    }
+
+    #[test]
+    fn les_dates_de_formulaire_se_lisent_et_s_ecrivent() {
+        assert_eq!(lire_date("2026-09-01"), Some(jour(9, 1)));
+        assert_eq!(lire_date(""), None);
+        assert_eq!(ecrire_date(Some(jour(9, 1))), "2026-09-01");
+        assert_eq!(ecrire_date(None), "");
+    }
+
+    #[test]
+    fn retirer_des_passkeys_dit_quand_cela_prend_effet() {
+        assert!(phrase_retrait(2, None).contains("retirées"));
+        assert!(phrase_retrait(0, None).contains("Aucune"));
+        assert!(phrase_retrait(0, Some(Utc::now())).contains("prendra effet"));
+        assert!(message_geste_acces(GesteAcces::RetirerPasskeys, "A").contains("identité"));
     }
 }

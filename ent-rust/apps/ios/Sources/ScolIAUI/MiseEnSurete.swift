@@ -59,7 +59,7 @@ struct EcranMiseEnSurete: View {
             }) { etat, recharger in
                 if let alerte = etat.alerte {
                     Section {
-                        Text("\(MiseEnSurete.titre(alerte)) depuis \(MiseEnSurete.heure(alerte.declencheeLe))").font(.headline)
+                        Text("\(MiseEnSurete.titre(alerte)) depuis \(MiseEnSurete.heure(alerte.declencheeLe))").font(Academie.police(.headline))
                             .accessibilityAddTraits(.updatesFrequently)
                         if let p = etat.presents { Text(MiseEnSurete.resume(p)) }
                     }
@@ -82,7 +82,7 @@ struct EcranMiseEnSurete: View {
                                 }
                             }
                             if (p.aChercher ?? []).count > ids.count {
-                                Text("Et \((p.aChercher ?? []).count - ids.count) autres : voir la liste complète sur le web.").font(.footnote)
+                                Text("Et \((p.aChercher ?? []).count - ids.count) autres : voir la liste complète sur le web.").font(Academie.police(.footnote))
                             }
                         }
                         .task(id: ids) { await chargerNoms(ids) }

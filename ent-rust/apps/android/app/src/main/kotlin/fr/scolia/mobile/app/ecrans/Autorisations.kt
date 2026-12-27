@@ -52,6 +52,8 @@ import fr.scolia.mobile.core.SujetRenouvellement
 import fr.scolia.mobile.core.planRenouvellement
 import fr.scolia.mobile.core.reprendreChoix
 import fr.scolia.mobile.core.deciderAccord
+import fr.scolia.mobile.core.conclureSignatureAccord
+import fr.scolia.mobile.core.preparerSignatureAccord
 import fr.scolia.mobile.core.mesAccords
 import fr.scolia.mobile.core.retirerAccord
 import kotlinx.coroutines.launch
@@ -128,6 +130,8 @@ private fun EcranDecision(modele: AppModele, s: MesAccordsSujet, a: MonAccord, r
     var envoi by remember { mutableStateOf(false) }
     var erreur by remember { mutableStateOf<String?>(null) }
     var resultat by remember { mutableStateOf<String?>(null) }
+    var annonce by remember { mutableStateOf<String?>(null) }
+    var langue by remember { mutableStateOf(Autorisations.langueInitiale(a)) }
     val portee = rememberCoroutineScope()
 
     fun lancer(retrait: Boolean) {
@@ -138,6 +142,17 @@ private fun EcranDecision(modele: AppModele, s: MesAccordsSujet, a: MonAccord, r
                 if (retrait) {
                     val c = Autorisations.corpsRetrait(a, s.eleveId)
                     modele.cles.executer(Autorisations.intentionRetirer(c)) { k -> client.retirerAccord(c, k) }
+                } else if (Autorisations.seSigne(a)) {
+                    // Sans clé d'idempotence : le serveur reprend la même demande, et la réponse change une fois signé.
+                    val d = client.preparerSignatureAccord(Autorisations.corps(a, s.eleveId, choix.toMap()))
+                    val id = d.demandeId
+                    if (!d.enregistree) {
+                        if (!d.signee || id == null) {
+                            annonce = Autorisations.A_SIGNER
+                            return@launch
+                        }
+                        client.conclureSignatureAccord(id)
+                    }
                 } else {
                     val c = Autorisations.corps(a, s.eleveId, choix.toMap())
                     modele.cles.executer(Autorisations.intentionDecider(c)) { k -> client.deciderAccord(c, k) }
@@ -174,7 +189,21 @@ private fun EcranDecision(modele: AppModele, s: MesAccordsSujet, a: MonAccord, r
             return@Column
         }
         if (a.texteProvisoire) Text("Ce texte est provisoire : l'établissement doit encore le confirmer.", color = MaterialTheme.colorScheme.error)
-        if (a.texte.isNotBlank()) Text(a.texte, Modifier.testTag("accord-texte"))
+        if (a.traductions.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                (listOf("fr") + a.traductions.map { it.langue }).forEach { l ->
+                    TextButton(onClick = { langue = l }, enabled = l != langue, modifier = Modifier.heightIn(min = 48.dp).testTag("langue-$l")) {
+                        Text(Autorisations.nomLangue(l))
+                    }
+                }
+            }
+        }
+        if (a.texte.isNotBlank()) Text(Autorisations.texte(a, langue), Modifier.testTag("accord-texte"))
+        if (langue != "fr") {
+            // Le français fait foi : il reste toujours affiché sous la traduction.
+            Text("Texte français (il fait foi)", style = MaterialTheme.typography.titleSmall)
+            Text(a.texte, Modifier.testTag("accord-texte-francais"))
+        }
         a.usages.forEach { u ->
             val accorde = choix[u.code]
             Row(
@@ -195,12 +224,13 @@ private fun EcranDecision(modele: AppModele, s: MesAccordsSujet, a: MonAccord, r
                 Switch(checked = accorde == true, onCheckedChange = null)
             }
         }
+        annonce?.let { Text(it, Modifier.testTag("autorisation-a-signer"), color = MaterialTheme.colorScheme.primary) }
         MessageErreur(erreur)
         Button(
             onClick = { confirmer = true },
             enabled = !envoi && Autorisations.complet(a, choix) && Autorisations.modifie(a, choix),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("autorisation-enregistrer"),
-        ) { Text("Enregistrer mon choix") }
+        ) { Text(if (Autorisations.seSigne(a)) "Signer mon choix" else "Enregistrer mon choix") }
         if (Autorisations.retraitPossible(a)) {
             OutlinedButton(onClick = { retirer = true }, enabled = !envoi, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("autorisation-retirer")) {
                 Text("Retirer mon accord")

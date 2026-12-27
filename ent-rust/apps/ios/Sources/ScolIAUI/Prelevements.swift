@@ -27,10 +27,10 @@ struct EcranPrelevements: View {
                     if vivants.isEmpty { Text("Aucun mandat de prélèvement. La création se fait sur le site web.") }
                     ForEach(vivants) { m in
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Mandat \(m.rum)").font(.headline)
+                            Text("Mandat \(m.rum)").font(Academie.police(.headline))
                             Text("\(Prelevements.libelleStatut(m.statut)) — \(Prelevements.libelleOrigine(m.origine))")
-                            Text("Compte \(m.ibanMasque) (\(m.titulaire))").font(.subheadline).foregroundStyle(.secondary)
-                            if m.aResigner { Text("Ce mandat reste valable ; signez-le en ligne pour en conserver la preuve.").font(.subheadline) }
+                            Text("Compte \(m.ibanMasque) (\(m.titulaire))").font(Academie.police(.subheadline)).foregroundStyle(.secondary)
+                            if m.aResigner { Text("Ce mandat reste valable ; signez-le en ligne pour en conserver la preuve.").font(Academie.police(.subheadline)) }
                             if Prelevements.asigner(m) {
                                 NavigationLink("Lire et signer") { SignatureMandat(modele: modele, m: m) { version += 1 } }
                             }
@@ -42,9 +42,9 @@ struct EcranPrelevements: View {
                     Section("Incidents de prélèvement") {
                         ForEach(incidents) { i in
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("\(Prelevements.libelleIncident(i.nature)) — \(Prelevements.euros(i.montantCentimes))").font(.headline)
+                                Text("\(Prelevements.libelleIncident(i.nature)) — \(Prelevements.euros(i.montantCentimes))").font(Academie.police(.headline))
                                 Text(i.explication)
-                                Text(Prelevements.libelleSuite(i.suite)).font(.subheadline).foregroundStyle(.secondary)
+                                Text(Prelevements.libelleSuite(i.suite)).font(Academie.police(.subheadline)).foregroundStyle(.secondary)
                             }
                             .accessibilityElement(children: .combine)
                         }
@@ -54,9 +54,9 @@ struct EcranPrelevements: View {
                     Section("Mes crédits") {
                         ForEach(credits) { c in
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("\(Prelevements.euros(c.resteCentimes)) — \(c.libelleOrigine)").font(.headline)
+                                Text("\(Prelevements.euros(c.resteCentimes)) — \(c.libelleOrigine)").font(Academie.police(.headline))
                                 ForEach(c.remboursements) { r in
-                                    Text("Remboursement de \(Prelevements.euros(r.montantCentimes)) : \(Prelevements.libelleRemboursement(r.statut))").font(.subheadline).foregroundStyle(.secondary)
+                                    Text("Remboursement de \(Prelevements.euros(r.montantCentimes)) : \(Prelevements.libelleRemboursement(r.statut))").font(Academie.police(.subheadline)).foregroundStyle(.secondary)
                                 }
                                 if c.resteCentimes > 0 { Text("Pour imputer ce crédit sur une pièce ou demander son remboursement, rendez-vous sur le site web.") }
                             }
@@ -68,10 +68,10 @@ struct EcranPrelevements: View {
                     Section("Mon plan de paiement") {
                         ForEach(Prelevements.plansVisibles(plans)) { p in
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("\(Prelevements.euros(p.totalCentimes)) en \(p.nbEcheances) mensualités — \(p.foyer)").font(.headline)
+                                Text("\(Prelevements.euros(p.totalCentimes)) en \(p.nbEcheances) mensualités — \(p.foyer)").font(Academie.police(.headline))
                                 Text(Prelevements.libellePlan(p.statut))
                                 ForEach(p.echeances) { e in
-                                    Text("\(e.dateEcheance) : \(Prelevements.euros(e.montantCentimes))").font(.subheadline).foregroundStyle(.secondary)
+                                    Text("\(e.dateEcheance) : \(Prelevements.euros(e.montantCentimes))").font(Academie.police(.subheadline)).foregroundStyle(.secondary)
                                 }
                             }
                             .accessibilityElement(children: .combine)
@@ -83,8 +83,8 @@ struct EcranPrelevements: View {
                     if actives.isEmpty { Text("Aucun prélèvement annoncé pour le moment.") }
                     ForEach(actives) { p in
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("\(Prelevements.libelleNature(p.nature)) — \(Prelevements.euros(Prelevements.total(p)))").font(.headline)
-                            ForEach(p.echeances) { Text(Prelevements.ligne($0)).font(.subheadline) }
+                            Text("\(Prelevements.libelleNature(p.nature)) — \(Prelevements.euros(Prelevements.total(p)))").font(Academie.police(.headline))
+                            ForEach(p.echeances) { Text(Prelevements.ligne($0)).font(Academie.police(.subheadline)) }
                         }
                         .accessibilityElement(children: .combine)
                     }
@@ -110,7 +110,7 @@ private struct SignatureMandat: View {
         Form {
             Section { Text("Compte \(m.ibanMasque) (\(m.titulaire))") }
             if let r = resultat {
-                Section { Text(r).font(.headline).accessibilityAddTraits(.updatesFrequently) }
+                Section { Text(r).font(Academie.police(.headline)).accessibilityAddTraits(.updatesFrequently) }
             } else if let d = defi {
                 Section { Text(d.texte) }
                 Section {

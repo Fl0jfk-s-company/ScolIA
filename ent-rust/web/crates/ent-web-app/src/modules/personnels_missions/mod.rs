@@ -3,6 +3,7 @@
 //! `missions.gerer`. Le serveur reste l'autorité (éligibilité, rôle appliqué au périmètre, historique).
 
 pub mod modele;
+mod suite;
 
 use ent_types::personnels::AgentResumeDto;
 use ent_types::personnels_missions::{MissionDto, TableauPpDto, TypeMissionDto};
@@ -24,8 +25,10 @@ use crate::noyau::temps::aujourdhui;
 use modele::{
     candidats_pp, corps_nomination, libelle_avertissement, libelle_statut, nominations_pp,
     options_natures, periode, peut_annuler, peut_terminer, phrase_annuler, phrase_sans_pp,
-    phrase_terminer, pp_en_cours, resume_perimetre, statut, ton_statut, types_nommables,
+    phrase_simulation, phrase_terminer, pp_en_cours, resume_perimetre, statut, ton_statut,
+    types_nommables,
 };
+use suite::{ExpliquerAcces, OptionsAgents, PasserLaMain, Reconduction};
 
 #[component]
 pub fn PageMissions() -> impl IntoView {
@@ -63,6 +66,24 @@ fn Missions() -> impl IntoView {
         let _ = version.get();
         let h = historique.get();
         async move { session::client().missions_personnel(h).await }
+    });
+    // Une seule lecture de l'annuaire pour tous les « à qui ? » de la page.
+    let annuaire =
+        LocalResource::new(|| async { session::client().annuaire_personnel("", "actif").await });
+    let agents: OptionsAgents = StoredValue::new(vec![(String::new(), "Choisir".to_string())]);
+    let annuaire_lu = RwSignal::new(false);
+    Effect::new(move |_| {
+        if let Some(r) = annuaire.get() {
+            agents.update_value(|v| {
+                v.truncate(1);
+                v.extend(
+                    r.unwrap_or_default()
+                        .into_iter()
+                        .map(|a| (a.agent_id.to_string(), a.nom_affiche)),
+                );
+            });
+            annuaire_lu.set(true);
+        }
     });
     let a_terminer = RwSignal::new(None::<MissionDto>);
     let a_annuler = RwSignal::new(None::<MissionDto>);
@@ -117,7 +138,8 @@ fn Missions() -> impl IntoView {
                 Some(Ok(l)) if l.is_empty() => {
                     view! { <EtatVide titre="Aucune mission" message="Aucune mission ne vous est confiée pour le moment."/> }.into_any()
                 }
-                Some(Ok(l)) => view! { <ListeMissions missions=l gerer=false terminer=demander_terminer annuler=demander_annuler/> }.into_any(),
+                Some(Ok(_)) if !annuaire_lu.get() => view! { <Squelette lignes=2 libelle="Chargement de vos missions…"/> }.into_any(),
+                Some(Ok(l)) => view! { <ListeMissions missions=l gerer=false miennes=true agents=agents ecriture=ecriture terminer=demander_terminer annuler=demander_annuler/> }.into_any(),
             }}
         </section>
         <section class="mis-section" aria-labelledby="mis-etab">
@@ -129,12 +151,20 @@ fn Missions() -> impl IntoView {
                 Some(Ok(l)) if l.is_empty() => {
                     view! { <EtatVide titre="Aucune mission" message="Aucune mission ne correspond."/> }.into_any()
                 }
+                Some(Ok(_)) if !annuaire_lu.get() => view! { <Squelette lignes=4 libelle="Chargement des missions…"/> }.into_any(),
                 Some(Ok(l)) => {
                     let gerer = moteur.get().peut_gerer_missions();
-                    view! { <ListeMissions missions=l gerer=gerer terminer=demander_terminer annuler=demander_annuler/> }.into_any()
+                    view! { <ListeMissions missions=l gerer=gerer miennes=false agents=agents ecriture=ecriture terminer=demander_terminer annuler=demander_annuler/> }.into_any()
                 }
             }}
         </section>
+        {move || (moteur.get().peut_gerer_missions() && annuaire_lu.get()).then(|| view! {
+            <section class="mis-section" aria-labelledby="mis-outils">
+                <h2 id="mis-outils" class="vs-section-titre">"Outils"</h2>
+                <Reconduction ecriture=ecriture/>
+                <ExpliquerAcces agents=agents ecriture=ecriture/>
+            </section>
+        })}
         <ConfirmationDetaillee
             ouvert=ouvert_terminer
             id="mis-terminer"
@@ -160,6 +190,9 @@ fn Missions() -> impl IntoView {
 fn ListeMissions(
     missions: Vec<MissionDto>,
     gerer: bool,
+    miennes: bool,
+    agents: OptionsAgents,
+    ecriture: Ecriture,
     terminer: Callback<MissionDto>,
     annuler: Callback<MissionDto>,
 ) -> impl IntoView {
@@ -170,6 +203,8 @@ fn ListeMissions(
                 let s = statut(&m, jour);
                 let m_terminer = m.clone();
                 let m_annuler = m.clone();
+                // Dans « Mes missions », on confie la sienne ; dans la liste de l'établissement, on la transfère.
+                let a_passer = ((miennes || gerer) && peut_terminer(&m)).then(|| m.clone());
                 let proposer_terminer = gerer && peut_terminer(&m);
                 let proposer_annuler = gerer && peut_annuler(&m);
                 view! {
@@ -198,6 +233,7 @@ fn ListeMissions(
                                 })}
                             </div>
                         })}
+                        {a_passer.map(|m| view! { <PasserLaMain mission=m definitif=gerer agents=agents ecriture=ecriture/> })}
                     </li>
                 }
             }).collect_view()}
@@ -307,6 +343,27 @@ fn FormulaireNomination(donnees: Referentiels, ecriture: Ecriture) -> impl IntoV
             }
         }
     };
+    let apercu = RwSignal::new(None::<String>);
+    let simuler = Callback::new(move |_| {
+        match corps_nomination(
+            &type_id.get_untracked(),
+            &agent_id.get_untracked(),
+            &nature.get_untracked(),
+            &cible.get_untracked(),
+        ) {
+            Err(raison) => erreur.set(Some(raison.to_string())),
+            Ok(corps) => {
+                erreur.set(None);
+                // Lecture seule : pas d'écriture annoncée, la page ne se recharge pas.
+                leptos::task::spawn_local(async move {
+                    match session::client().simuler_mission(&corps).await {
+                        Ok(s) => apercu.set(Some(phrase_simulation(&s))),
+                        Err(e) => erreur.set(Some(crate::noyau::ecriture::message_echec(e))),
+                    }
+                });
+            }
+        }
+    });
     view! {
         <form class="mis-formulaire" on:submit=soumettre novalidate=true>
             <Selection id="mis-type" libelle="Type de mission" valeur=type_id options=options_types requis=true/>
@@ -318,14 +375,36 @@ fn FormulaireNomination(donnees: Referentiels, ecriture: Ecriture) -> impl IntoV
             {move || match nature.get().as_str() {
                 "classe" => view! { <Selection id="mis-cible-classe" libelle="Classe" valeur=cible options=options_classes.clone() requis=true/> }.into_any(),
                 "niveau" => view! { <Selection id="mis-cible-niveau" libelle="Niveau" valeur=cible options=options_niveaux.clone() requis=true/> }.into_any(),
+                "discipline" => view! { <Discipline cible=cible/> }.into_any(),
                 _ => ().into_any(),
             }}
             {move || erreur.get().map(|m| view! { <p class="mis-erreur" role="alert">{m}</p> })}
+            {move || apercu.get().map(|m| view! { <Alerte niveau=Niveau::Info titre=m/> })}
             <p class="texte-attenue">"Les dates, l'éligibilité et les droits appliqués sont décidés par le serveur."</p>
             <div class="mis-actions">
                 <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Nommer"</Bouton>
+                <Bouton variante=Variante::Secondaire on_click=simuler>"Voir ce que cela ouvre"</Bouton>
             </div>
         </form>
+    }
+}
+
+/// Discipline à coordonner : une matière de l'établissement, sous le code que le serveur sait retrouver.
+#[component]
+fn Discipline(cible: RwSignal<String>) -> impl IntoView {
+    let matieres =
+        LocalResource::new(|| async { session::client().matieres_structure(false).await });
+    view! {
+        {move || match matieres.get() {
+            None => view! { <Squelette lignes=1 libelle="Chargement des matières…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| matieres.refetch())/> }.into_any(),
+            Some(Ok(l)) => {
+                let options = std::iter::once((String::new(), "—".to_string()))
+                    .chain(l.into_iter().map(|m| (ent_types::personnels_missions::code_discipline(&m.libelle), m.libelle)))
+                    .collect::<Vec<_>>();
+                view! { <Selection id="mis-cible-discipline" libelle="Discipline" valeur=cible options=options requis=true/> }.into_any()
+            }
+        }}
     }
 }
 

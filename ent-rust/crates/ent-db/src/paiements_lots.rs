@@ -28,7 +28,7 @@ use uuid::Uuid;
 use crate::champs_chiffres::ChampsSensibles;
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
 use crate::finances::{
-    aujourd_hui, conflit, db, echeances_couvertes, facture_row, introuvable, invalide,
+    aujourd_hui, conflit, db, echeance_arretee, echeances_couvertes, facture_row, introuvable, invalide,
     mode_paiement, params_tx, prochain_numero, verrou_foyer, FactureRow, SELECT_FACTURE,
 };
 use crate::finances_sepa::encaisser_tx;
@@ -536,6 +536,20 @@ impl PgEnt {
                             code: "dossier_suspendu",
                             motif: format!(
                                 "facture {} : échéance antérieure à la recevabilité d'une procédure de surendettement",
+                                f.numero
+                            ),
+                        });
+                        continue;
+                    }
+                    // Départ de l'élève : l'arrêt tient jusqu'à l'avoir de sortie (7290).
+                    if e.date_echeance <= dernier && echeance_arretee(&mut tx, etab, f.id, e.date_echeance).await? {
+                        ecartes.push(Ecarte {
+                            foyer,
+                            facture: Some(f.id),
+                            echeance: Some(e.id),
+                            code: "reporte_comptabilite",
+                            motif: format!(
+                                "facture {} : prélèvements arrêtés au départ de l'élève, avoir de sortie à valider",
                                 f.numero
                             ),
                         });

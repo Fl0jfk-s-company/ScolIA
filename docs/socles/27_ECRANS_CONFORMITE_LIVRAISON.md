@@ -11,12 +11,18 @@
 | Durées de conservation | `/web/rgpd/durees` | durée proposée, bornes, raison ; ajuster une durée, valider les règles |
 | Analyse d'impact | `/web/rgpd/analyse-impact` | questionnaire et mesures préremplis, corrections, validation, révision |
 
-Serveur : `ent-api/src/rgpd_conformite.rs` (26 routes), formes JSON dans `ent-types/src/rgpd_conformite.rs`. Aucune migration : les tables des lots G1, G2 et G9 suffisent.
+Serveur : `ent-api/src/rgpd_conformite.rs` (27 routes), formes JSON dans `ent-types/src/rgpd_conformite.rs`. Migration 7024 : journal du registre (`rgp_registre_journal`, en ajout seul).
 
 ## Règles tenues
 
 - Le catalogue est une **proposition**. Rien n'est marqué validé sans geste d'une personne autorisée, et aucun écran n'écrit « conforme » (R-RG9).
 - Le délégué à la protection des données est facultatif. La direction propose les durées ; seule la personne qui porte le droit `conservation.regles.valider` les valide.
+- **La durée affichée est celle qui s'applique.** Pour les traces d'accès, une seule source : le réglage `acces_trace_mois`, lu par la purge à travers `acc_trace_mois_retenus`. Valider la règle écrit ce réglage ; changer le réglage rouvre la règle au délégué. Pendant les 30 jours qui suivent un raccourcissement, la page montre l'ancienne durée et la date du changement. Bornes communes : 12 à 36 mois.
+- Les autres nettoyages automatiques s'affichent sur leur catégorie avec la durée lue là où la tâche la lit (`ent-db/src/conservation_nettoyages.rs`). Un essai refuse une purge du planificateur absente de cette liste.
+- Le délégué valide la version qu'il a sous les yeux : une proposition remplacée entre-temps est refusée, rien n'est validé à moitié.
+- Changer le statut de l'établissement ajoute tout de suite le visa des archives aux règles validées ; il ne le retire que par une proposition à valider.
+- Chaque changement du registre, des destinataires, des sous-traitants locaux et du statut garde l'ancien texte et le nouveau (« Dernières modifications du registre »).
+- « Garder les textes proposés » ne touche pas aux traitements hors ScolIA : leur base légale se choisit.
 - Une durée ne sort pas des bornes du catalogue. Aucun écran ne lance d'élimination.
 - Une base légale qui demande un arbitrage reste signalée, elle n'est pas choisie en silence.
 - Autorisation côté serveur sur chaque route, cloisonnement par établissement (`TenantTx`, RLS).

@@ -429,6 +429,9 @@ async fn droits_du_moteur_navigation_et_refus() {
             navigation::DEMANDES,
             navigation::MES_DEMANDES,
             navigation::MON_AGENDA,
+            navigation::REUNIONS,
+            navigation::ABONNEMENT_AGENDA,
+            navigation::SESSIONS,
             navigation::CHANGEMENTS_EDT,
             navigation::AGENDA,
             navigation::MON_CAHIER,
@@ -442,6 +445,7 @@ async fn droits_du_moteur_navigation_et_refus() {
             navigation::REPARTITION,
             navigation::EXAMENS_MES_CONVOCATIONS,
             navigation::RENDEZ_VOUS,
+            navigation::MES_RENDEZ_VOUS,
             navigation::FORMULAIRES,
             navigation::FORMULAIRES_A_REPONDRE,
             navigation::INFORMATIONS,
@@ -455,6 +459,7 @@ async fn droits_du_moteur_navigation_et_refus() {
             navigation::CDI_FAMILLE,
             navigation::FICHES_DIALOGUE,
             navigation::MESSAGES,
+            navigation::MON_ASSOCIATION_SPORTIVE,
             navigation::MES_CONVENTIONS_STAGE,
             navigation::MES_PARTENARIATS,
             navigation::REINSCRIPTION,
@@ -463,6 +468,7 @@ async fn droits_du_moteur_navigation_et_refus() {
             navigation::MES_INFORMATIONS,
             navigation::MES_COORDONNEES,
             navigation::MON_ORIENTATION,
+            navigation::REPAS_FAMILLE,
             navigation::MENUS_CANTINE
         ]
     );

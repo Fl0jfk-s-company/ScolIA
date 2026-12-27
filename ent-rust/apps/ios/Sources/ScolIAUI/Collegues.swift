@@ -309,10 +309,10 @@ private struct FilCollegues: View {
     private func bulle(_ m: ColMessage, _ liste: [ColMessage]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text((m.deMoi ? "Moi" : m.auteurNom) + " · " + Collegues.quand(m.creeLe) + (m.modifieLe != nil && !m.retire ? " · corrigé" : ""))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(Academie.police(.caption)).foregroundStyle(.secondary)
             if let r = m.reponseA {
                 Text("↪ " + (liste.first { $0.id == r }.map { "\($0.auteurNom) : \(Collegues.citation($0))" } ?? "Réponse à un message précédent"))
-                    .font(.footnote).lineLimit(1)
+                    .font(Academie.police(.footnote)).lineLimit(1)
             }
             if m.retire {
                 Text("Message retiré").foregroundStyle(.secondary)
@@ -320,7 +320,7 @@ private struct FilCollegues: View {
                 if !m.corps.isEmpty { Text(m.corps) }
                 ForEach(m.pieces) { p in
                     if let etat = Collegues.libelleEtatPiece(p.etat) {
-                        Text("\(p.nom) : \(etat)").font(.subheadline)
+                        Text("\(p.nom) : \(etat)").font(Academie.police(.subheadline))
                     } else {
                         Button("\(p.nom) (\(Collegues.libelleTaille(p.taille)))") { aVoir = p }.buttonStyle(.borderless)
                     }
@@ -332,7 +332,7 @@ private struct FilCollegues: View {
                         Button("Retirer") { aRetirer = m }
                     }
                 }
-                .font(.footnote)
+                .font(Academie.police(.footnote))
                 .buttonStyle(.borderless)
             }
         }

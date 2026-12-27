@@ -1,0 +1,33 @@
+{
+  "corps": {
+    "annulee_motif": null,
+    "convoques": [
+      {
+        "id": "p1",
+        "libelle": "Claire Durand",
+        "present": null,
+        "qualite": "professeur"
+      }
+    ],
+    "decisions": [
+      {
+        "decision": "orientation",
+        "mesure_code": null,
+        "mesure_libelle": null
+      }
+    ],
+    "diffuse_le": null,
+    "eleve_id": "e1",
+    "heure": "14:30:00",
+    "id": "r1",
+    "jour": "2027-01-12",
+    "lieu": "Salle 12",
+    "nature": "ess",
+    "nom": "Martin",
+    "prenom": "Léa",
+    "reports": 0,
+    "statut": "tenue"
+  },
+  "route": "POST /inclusion/reunions/{id}/tenue",
+  "statut": 200
+}

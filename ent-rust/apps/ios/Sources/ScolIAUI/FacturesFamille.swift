@@ -48,12 +48,12 @@ struct EcranFactures: View {
                             NavigationLink("Voir en PDF") { VisionneuseFacture(modele: modele, id: f.id) }
                         }
                         ForEach(Array((c.mandats ?? []).enumerated()), id: \.offset) { _, m in
-                            Text("Mandat \(m.rum ?? "") · \(m.ibanMasque ?? "") · \(m.titulaire ?? "")").font(.footnote)
+                            Text("Mandat \(m.rum ?? "") · \(m.ibanMasque ?? "") · \(m.titulaire ?? "")").font(Academie.police(.footnote))
                         }
                     }
                 }
             }
-            Section { Text(FacturesFamille.mentionWeb).font(.footnote).foregroundStyle(.secondary) }
+            Section { Text(FacturesFamille.mentionWeb).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
         }
         .navigationTitle("Mes factures")
         .masqueSiCapture()

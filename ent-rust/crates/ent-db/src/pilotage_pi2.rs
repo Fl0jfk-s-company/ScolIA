@@ -60,6 +60,36 @@ impl PgEnt {
         Ok(Some(l))
     }
 
+    /// Composition en vigueur d'un profil (celle de l'établissement, sinon celle par défaut), pour la modifier. Droit `pilotage.parametrer`.
+    /// Le second élément dit si l'établissement a la sienne.
+    pub async fn pilotage_modele_composition(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        profil: &str,
+    ) -> Result<(Vec<(String, i16)>, bool), EntDbError> {
+        if !self
+            .a_action_etablissement(etab, acteur, role, Action::PilotageParametrer)
+            .await?
+        {
+            return Err(EntDbError::Forbidden);
+        }
+        if !profil_tableau_valide(profil) {
+            return Err(refus("profil de tableau inconnu"));
+        }
+        Ok(match self.pilotage_modele_lire(etab, profil).await? {
+            Some(t) => (t, true),
+            None => (
+                modele_par_defaut(profil)
+                    .into_iter()
+                    .map(|(c, l)| (c.to_string(), l))
+                    .collect(),
+                false,
+            ),
+        })
+    }
+
     /// Définit (remplace) le modèle de tableau d'un profil pour l'établissement. Droit `pilotage.parametrer`. Chaque tuile doit être un
     /// indicateur visible du catalogue (ni réservé au service, ni masqué) ; largeurs 4, 6, 8 ou 12 ; au plus 20 tuiles.
     pub async fn pilotage_modele_definir(
@@ -82,10 +112,11 @@ impl PgEnt {
         if !composition_valide(tuiles) {
             return Err(refus("composition invalide : 20 tuiles au plus, largeurs 4, 6, 8 ou 12, aucune tuile en double"));
         }
-        let catalogue = self.pilotage_catalogue(etab, acteur, role).await?;
+        // Les indicateurs diffusés par l'établissement, et non ceux que l'acteur peut lire lui-même : on compose le tableau des autres.
+        let diffuses = self.pilotage_parametrage(etab, acteur, role).await?;
         if tuiles
             .iter()
-            .any(|(c, _)| !catalogue.iter().any(|i| &i.code == c))
+            .any(|(c, _)| !diffuses.iter().any(|i| !i.masque && &i.code == c))
         {
             return Err(refus("une tuile ne désigne pas un indicateur disponible"));
         }
@@ -259,14 +290,20 @@ impl PgEnt {
                 false,
             ),
         };
-        let mut epingles: Vec<(String,)> = {
+        // Un indicateur masqué n'est plus au catalogue : sa tuile garde son nom, jamais un code technique.
+        let (mut epingles, noms): (Vec<(String,)>, Vec<(String, String)>) = {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-            sqlx::query_as("SELECT tuile_code FROM pil_epingle WHERE etablissement_id = $1 AND user_id = $2 ORDER BY ordre")
+            let noms = sqlx::query_as("SELECT code, libelle FROM ref_pil_indicateur")
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db)?;
+            let epingles = sqlx::query_as("SELECT tuile_code FROM pil_epingle WHERE etablissement_id = $1 AND user_id = $2 ORDER BY ordre")
                 .bind(etab)
                 .bind(acteur)
                 .fetch_all(&mut *tx)
                 .await
-                .map_err(db)?
+                .map_err(db)?;
+            (epingles, noms)
         };
         epingles.retain(|(c,)| !modele.iter().any(|(m, _)| m == c));
         let mut tuiles = Vec::new();
@@ -288,7 +325,10 @@ impl PgEnt {
                 },
             };
             tuiles.push(Tuile {
-                libelle: info.map_or_else(|| code.clone(), |i| i.libelle.clone()),
+                libelle: noms
+                    .iter()
+                    .find(|(c, _)| *c == code)
+                    .map_or_else(|| code.clone(), |(_, l)| l.clone()),
                 code,
                 largeur,
                 epinglee,

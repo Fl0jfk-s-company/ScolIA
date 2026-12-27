@@ -25,8 +25,8 @@ struct EcranEcrireFamille: View {
                     ForEach(liste.eleves) { e in
                         NavigationLink { RedactionMessage(modele: modele, eleve: e) } label: {
                             VStack(alignment: .leading) {
-                                Text(FicheEleve.nomComplet(e)).font(.headline)
-                                if let c = e.classe { Text(c).font(.subheadline).foregroundStyle(.secondary) }
+                                Text(FicheEleve.nomComplet(e)).font(Academie.police(.headline))
+                                if let c = e.classe { Text(c).font(Academie.police(.subheadline)).foregroundStyle(.secondary) }
                             }
                             .accessibilityElement(children: .combine)
                         }
@@ -55,7 +55,7 @@ private struct RedactionMessage: View {
     var body: some View {
         Form {
             if let r = resultat {
-                Section { Text(r).font(.headline).accessibilityAddTraits(.updatesFrequently) }
+                Section { Text(r).font(Academie.police(.headline)).accessibilityAddTraits(.updatesFrequently) }
             } else {
                 Chargeur(modele: modele, cle: "apercu#\(eleve.id)", charger: { direct(try await modele.client!.apercuDestinataires(eleve.id)) }) { a, _ in
                     Section {

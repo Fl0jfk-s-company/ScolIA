@@ -1,0 +1,19 @@
+{
+  "corps": {
+    "copie_autorisee": false,
+    "pieces": [
+      {
+        "agent_user_id": "00000000-0000-4000-8000-000000000094",
+        "copie_conservee": false,
+        "cree_le": "2027-02-20T09:00:00Z",
+        "id": "00000000-0000-4000-8000-000000000095",
+        "participant_id": "00000000-0000-4000-8000-000000000091",
+        "type_piece": "cni",
+        "valable_jusqu_au": null,
+        "vue_le": "2027-02-20"
+      }
+    ]
+  },
+  "route": "POST /voyages/{id}/participants/{pid}/pieces-vues",
+  "statut": 201
+}

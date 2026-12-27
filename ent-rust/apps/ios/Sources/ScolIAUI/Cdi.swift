@@ -20,7 +20,7 @@ struct EcranCdi: View {
                     Chargeur(modele: modele, cle: "cdi-enfant-\(enfant.id)", charger: { direct(try await modele.client!.pretsEnfantCdi(enfant.id)) }) { p, _ in
                         Ligne(titre: enfant.prenom, detail: Cdi.libelleFamille(p), droite: p.prochaineEcheance.map { "prochaine échéance \(Cdi.jour($0))" })
                     }
-                    Text("Les titres ne sont pas montrés aux familles.").font(.footnote)
+                    Text("Les titres ne sont pas montrés aux familles.").font(Academie.police(.footnote))
                 }
             }
             .navigationTitle("CDI")
@@ -42,7 +42,7 @@ private struct MesPretsCdiVue: View {
         List {
             Chargeur(modele: modele, cle: "cdi-moi-\(version)", charger: { direct(try await modele.client!.mesPretsCdi()) }) { m, _ in
                 Section("Mes prêts") {
-                    if let message { Text(message).font(.footnote) }
+                    if let message { Text(message).font(Academie.police(.footnote)) }
                     if m.prets.isEmpty { Text("Aucun prêt en cours.") }
                     ForEach(Cdi.pretsTries(m.prets)) { p in
                         VStack(alignment: .leading) {

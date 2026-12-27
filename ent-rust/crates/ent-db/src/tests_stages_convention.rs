@@ -26,7 +26,7 @@ impl CachetEtablissement for Cachet {
     }
 }
 
-fn moteur() -> Moteur<'static> {
+pub(super) fn moteur() -> Moteur<'static> {
     Moteur {
         rendu: &RenduPdfDocuments,
         cachet: &Cachet,

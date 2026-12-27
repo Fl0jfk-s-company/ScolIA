@@ -1,0 +1,15 @@
+{
+  "corps": [
+    {
+      "appliquees": 8,
+      "code": "temps_supplementaire",
+      "eleve_id": "e1",
+      "impossibles": 2,
+      "libelle": "Temps supplémentaire",
+      "nom": "Martin",
+      "prenom": "Léa"
+    }
+  ],
+  "route": "GET /inclusion/mesures/application/synthese",
+  "statut": 200
+}

@@ -1,0 +1,402 @@
+//! Socle 9, lots X2c, X7 et X17 : ce que les écrans d'imports et d'exports lisent et écrivent.
+//!
+//! * historique des lots d'import (`imports.appliquer`) ;
+//! * contrôle des données avant un export, et registre des exports produits (`exports.officiels`) ;
+//! * annuaire sortant au format OneRoster 1.1 CSV (`exports.officiels` et `eleves.exporter`), **expérimental** : aucun
+//!   responsable, aucun élève protégé.
+
+use chrono::{DateTime, NaiveDate, Utc};
+use ent_auth::Action;
+use ent_types::echanges_ecrans::*;
+use uuid::Uuid;
+
+use crate::droits_remise::csv_cellule;
+use crate::service::{EntDbError, PgEnt};
+use crate::tenant_tx::TenantTx;
+
+const INCOMPLETS_MONTRES: usize = 50;
+const PLAFOND_ANNUAIRE: i64 = 20_000;
+
+fn csv(entetes: &str, lignes: &[Vec<String>]) -> Vec<u8> {
+    let mut out = String::from(entetes);
+    out.push_str("\r\n");
+    for l in lignes {
+        out.push_str(&l.iter().map(|c| csv_cellule(c)).collect::<Vec<_>>().join(","));
+        out.push_str("\r\n");
+    }
+    out.into_bytes()
+}
+
+/// Les fichiers de l'archive OneRoster, à partir des données déjà filtrées.
+pub(crate) struct Annuaire {
+    pub etablissement: (Uuid, String),
+    pub annee: (Uuid, String, NaiveDate, NaiveDate),
+    pub classes: Vec<(Uuid, String, String)>,
+    /// identifiant, prénom, nom, adresse électronique, classes.
+    pub eleves: Vec<(Uuid, String, String, String, Vec<Uuid>)>,
+    pub enseignants: Vec<(Uuid, String, String, String, Vec<Uuid>)>,
+}
+
+impl Annuaire {
+    pub(crate) fn fichiers(&self) -> Vec<(String, Vec<u8>)> {
+        let org = self.etablissement.0.to_string();
+        let annee = self.annee.0.to_string();
+        let manifest = csv(
+            "propertyName,value",
+            &[
+                ("manifest.version", "1.0"),
+                ("oneroster.version", "1.1"),
+                ("file.academicSessions", "bulk"),
+                ("file.classes", "bulk"),
+                ("file.courses", "bulk"),
+                ("file.enrollments", "bulk"),
+                ("file.orgs", "bulk"),
+                ("file.users", "bulk"),
+            ]
+            .map(|(k, v)| vec![k.to_string(), v.to_string()]),
+        );
+        let orgs = csv(
+            "sourcedId,status,dateLastModified,name,type,identifier,parentSourcedId",
+            &[vec![org.clone(), String::new(), String::new(), self.etablissement.1.clone(), "school".into(), String::new(), String::new()]],
+        );
+        let sessions = csv(
+            "sourcedId,status,dateLastModified,title,type,startDate,endDate,parentSourcedId,schoolYear",
+            &[vec![
+                annee.clone(),
+                String::new(),
+                String::new(),
+                self.annee.1.clone(),
+                "schoolYear".into(),
+                self.annee.2.to_string(),
+                self.annee.3.to_string(),
+                String::new(),
+                self.annee.3.format("%Y").to_string(),
+            ]],
+        );
+        // Un cours par classe : ScolIA n'exporte pas la répartition par matière.
+        let cours: Vec<Vec<String>> = self
+            .classes
+            .iter()
+            .map(|(id, code, libelle)| {
+                vec![format!("cours-{id}"), String::new(), String::new(), annee.clone(), libelle.clone(), code.clone(), String::new(), org.clone(), String::new(), String::new()]
+            })
+            .collect();
+        let courses = csv(
+            "sourcedId,status,dateLastModified,schoolYearSourcedId,title,courseCode,grades,orgSourcedId,subjects,subjectCodes",
+            &cours,
+        );
+        let classes: Vec<Vec<String>> = self
+            .classes
+            .iter()
+            .map(|(id, code, libelle)| {
+                vec![id.to_string(), String::new(), String::new(), libelle.clone(), String::new(), format!("cours-{id}"), code.clone(), "homeroom".into(), String::new(), org.clone(), annee.clone(), String::new(), String::new(), String::new()]
+            })
+            .collect();
+        let classes = csv(
+            "sourcedId,status,dateLastModified,title,grades,courseSourcedId,classCode,classType,location,schoolSourcedId,termSourcedIds,subjects,subjectCodes,periods",
+            &classes,
+        );
+        let mut users = Vec::new();
+        let mut inscriptions = Vec::new();
+        for (role, gens) in [("student", &self.eleves), ("teacher", &self.enseignants)] {
+            for (id, prenom, nom, mail, ses_classes) in gens {
+                users.push(vec![id.to_string(), String::new(), String::new(), "true".into(), org.clone(), role.into(), if mail.is_empty() { id.to_string() } else { mail.clone() }, String::new(), prenom.clone(), nom.clone(), String::new(), String::new(), mail.clone(), String::new(), String::new(), String::new(), String::new(), String::new()]);
+                for c in ses_classes {
+                    inscriptions.push(vec![format!("{c}-{id}"), String::new(), String::new(), c.to_string(), org.clone(), id.to_string(), role.into(), String::new(), String::new(), String::new()]);
+                }
+            }
+        }
+        let users = csv(
+            "sourcedId,status,dateLastModified,enabledUser,orgSourcedIds,role,username,userIds,givenName,familyName,middleName,identifier,email,sms,phone,agentSourcedIds,grades,password",
+            &users,
+        );
+        let enrollments = csv(
+            "sourcedId,status,dateLastModified,classSourcedId,schoolSourcedId,userSourcedId,role,primary,beginDate,endDate",
+            &inscriptions,
+        );
+        [
+            ("manifest.csv", manifest),
+            ("orgs.csv", orgs),
+            ("academicSessions.csv", sessions),
+            ("courses.csv", courses),
+            ("classes.csv", classes),
+            ("users.csv", users),
+            ("enrollments.csv", enrollments),
+        ]
+        .into_iter()
+        .map(|(n, o)| (n.to_string(), o))
+        .collect()
+    }
+}
+
+impl PgEnt {
+    /// Les 100 derniers lots d'import.
+    pub async fn imports_historique_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<LotImportResumeDto>, EntDbError> {
+        if !self.a_action_etablissement(etab, actor, role, Action::ImportsAppliquer).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let lots: Vec<(Uuid, String, String, String, DateTime<Utc>, i64, i64, i64)> = sqlx::query_as(
+            "SELECT l.id, l.format, l.nom_fichier, l.statut, l.created_at, count(x.id), \
+                    count(x.id) FILTER (WHERE x.statut = 'creee'), count(x.id) FILTER (WHERE x.statut = 'rejet') \
+               FROM ent_import_lot l \
+               LEFT JOIN ent_import_ligne x ON x.etablissement_id = l.etablissement_id AND x.lot_id = l.id \
+              WHERE l.etablissement_id = $1 GROUP BY l.id ORDER BY l.created_at DESC, l.id LIMIT 100",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await?;
+        Ok(lots
+            .into_iter()
+            .map(|(id, format, nom_fichier, statut, cree_le, nb_lignes, nb_creees, nb_rejets)| LotImportResumeDto {
+                id,
+                format,
+                nom_fichier,
+                statut,
+                cree_le,
+                nb_lignes,
+                nb_creees,
+                nb_rejets,
+            })
+            .collect())
+    }
+
+    /// Ce qui manque aux élèves présents (d'une classe ou de l'établissement) avant un export. Les élèves protégés ne
+    /// sont comptés nulle part.
+    pub async fn exports_precontrole_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        classe: Option<&str>,
+    ) -> Result<PreControleExportDto, EntDbError> {
+        self.exiger_export_officiel(etab, actor, role).await?;
+        let classe = classe.map(str::trim).filter(|c| !c.is_empty());
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let eleves: Vec<(Uuid, String, String, Option<String>, Option<String>, Option<NaiveDate>, Option<String>)> =
+            sqlx::query_as(
+                "SELECT e.id, e.nom, e.prenom, e.classe, e.ine, e.date_naissance, e.sexe FROM ent_eleve e \
+                  WHERE e.etablissement_id = $1 AND e.fusionne_dans IS NULL AND e.status = 'actif' \
+                    AND NOT ent_eleve_confidentiel($1, e.id) AND ($2::text IS NULL OR lower(e.classe) = lower($2)) \
+                  ORDER BY lower(e.classe) NULLS LAST, lower(e.nom), lower(e.prenom), e.id",
+            )
+            .bind(etab)
+            .bind(classe)
+            .fetch_all(&mut *tx)
+            .await?;
+        let classes: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT classe FROM ent_eleve WHERE etablissement_id = $1 AND status = 'actif' \
+                AND fusionne_dans IS NULL AND COALESCE(classe, '') <> '' ORDER BY classe",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await?;
+        let vide = |v: &Option<String>| v.as_deref().is_none_or(|s| s.trim().is_empty());
+        let mut r = PreControleExportDto {
+            nb_eleves: eleves.len() as i64,
+            sans_ine: 0,
+            sans_date_naissance: 0,
+            sans_sexe: 0,
+            incomplets: Vec::new(),
+            classes,
+        };
+        for (id, nom, prenom, classe, ine, naissance, sexe) in eleves {
+            let mut manques = Vec::new();
+            if vide(&ine) {
+                r.sans_ine += 1;
+                manques.push("INE".to_string());
+            }
+            if naissance.is_none() {
+                r.sans_date_naissance += 1;
+                manques.push("date de naissance".to_string());
+            }
+            if vide(&sexe) {
+                r.sans_sexe += 1;
+                manques.push("sexe".to_string());
+            }
+            if !manques.is_empty() && r.incomplets.len() < INCOMPLETS_MONTRES {
+                r.incomplets.push(EleveIncompletDto { id, nom, prenom, classe, manques });
+            }
+        }
+        Ok(r)
+    }
+
+    /// Inscrit un export au registre (ajout seul). Le droit est vérifié par l'export lui-même.
+    pub async fn exports_inscrire_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        type_export: &str,
+        perimetre: &str,
+        nb_personnes: Option<i32>,
+    ) -> Result<(), EntDbError> {
+        let perimetre: String = perimetre.chars().take(200).collect();
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        sqlx::query(
+            "INSERT INTO ent_ech_export (id, etablissement_id, type_export, perimetre, nb_personnes, cree_par) \
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(type_export)
+        .bind(perimetre)
+        .bind(nb_personnes)
+        .bind(actor)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Les 100 derniers exports produits.
+    pub async fn exports_registre_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<ExportTraceDto>, EntDbError> {
+        self.exiger_export_officiel(etab, actor, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let l: Vec<(String, String, Option<i32>, Option<String>, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT x.type_export, x.perimetre, x.nb_personnes, COALESCE(NULLIF(btrim(u.display_name), ''), u.email), \
+                    x.cree_le FROM ent_ech_export x LEFT JOIN ent_user u ON u.id = x.cree_par \
+              WHERE x.etablissement_id = $1 ORDER BY x.cree_le DESC, x.id LIMIT 100",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await?;
+        Ok(l.into_iter()
+            .map(|(type_export, perimetre, nb_personnes, par, le)| ExportTraceDto {
+                type_export,
+                perimetre,
+                nb_personnes,
+                par,
+                le,
+            })
+            .collect())
+    }
+
+    /// Annuaire de l'année courante au format OneRoster 1.1 CSV (archive ZIP) : élèves présents et enseignants, jamais
+    /// les responsables, les élèves protégés, les agents à identité restreinte, partis ou au compte fermé. L'export est inscrit au registre avant d'être servi.
+    pub async fn exports_oneroster_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<u8>, EntDbError> {
+        self.exiger_export_officiel(etab, actor, role).await?;
+        if !self.a_action_etablissement(etab, actor, role, Action::ElevesExporter).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        let annee = self
+            .referentiel_annee_courante(etab)
+            .await?
+            .ok_or(EntDbError::SaisieInvalide("aucune année scolaire courante : la choisir avant d'exporter"))?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let nom: String = sqlx::query_scalar("SELECT nom FROM ent_etablissement WHERE id = $1")
+            .bind(etab)
+            .fetch_optional(&mut *tx)
+            .await?
+            .unwrap_or_else(|| "Établissement".to_string());
+        let classes: Vec<(Uuid, String, String)> = sqlx::query_as(
+            "SELECT id, code, libelle FROM ent_classe WHERE etablissement_id = $1 AND annee_id = $2 ORDER BY code",
+        )
+        .bind(etab)
+        .bind(annee.id)
+        .fetch_all(&mut *tx)
+        .await?;
+        let eleves: Vec<(Uuid, String, String, String, Option<Uuid>)> = sqlx::query_as(
+            "SELECT e.id, e.prenom, e.nom, COALESCE(u.email, ''), c.id FROM ent_eleve e \
+               LEFT JOIN ent_eleve_compte k ON k.etablissement_id = e.etablissement_id AND k.eleve_id = e.id \
+               LEFT JOIN ent_user u ON u.id = k.user_id \
+               LEFT JOIN ent_classe c ON c.etablissement_id = e.etablissement_id AND c.annee_id = $2 \
+                    AND lower(c.code) = lower(e.classe) \
+              WHERE e.etablissement_id = $1 AND e.fusionne_dans IS NULL AND e.status = 'actif' \
+                AND NOT ent_eleve_confidentiel($1, e.id) ORDER BY lower(e.nom), lower(e.prenom), e.id LIMIT $3",
+        )
+        .bind(etab)
+        .bind(annee.id)
+        .bind(PLAFOND_ANNUAIRE + 1)
+        .fetch_all(&mut *tx)
+        .await?;
+        if eleves.len() as i64 > PLAFOND_ANNUAIRE {
+            return Err(EntDbError::SaisieInvalide("annuaire trop volumineux pour un export en un fichier"));
+        }
+        let services: Vec<(Uuid, String, String, Uuid)> = sqlx::query_as(
+            "SELECT DISTINCT u.id, COALESCE(u.display_name, ''), u.email, s.classe_id FROM ent_service_enseignement s \
+               JOIN ent_user u ON u.id = s.prof_user_id \
+              WHERE s.etablissement_id = $1 AND s.annee_id = $2 AND s.classe_id IS NOT NULL \
+                AND NOT EXISTS (SELECT 1 FROM ent_membership m WHERE m.etablissement_id = $1 AND m.user_id = u.id \
+                      AND (m.etat = 'ferme' OR m.date_fin < ent_jour_etablissement($1))) \
+                AND NOT EXISTS (SELECT 1 FROM ent_personne p \
+                      JOIN ent_agent a ON a.etablissement_id = p.etablissement_id AND a.personne_id = p.id \
+                      WHERE p.etablissement_id = $1 AND p.user_id = u.id \
+                        AND (a.identite_restreinte OR ent_agent_etat($1, a.id, ent_jour_etablissement($1)) = 'parti')) \
+              ORDER BY 2, 1",
+        )
+        .bind(etab)
+        .bind(annee.id)
+        .fetch_all(&mut *tx)
+        .await?;
+        drop(tx);
+        let mut enseignants: Vec<(Uuid, String, String, String, Vec<Uuid>)> = Vec::new();
+        for (id, affiche, mail, classe) in services {
+            match enseignants.iter_mut().find(|e| e.0 == id) {
+                Some(e) => e.4.push(classe),
+                None => {
+                    // Le compte ne porte qu'un nom affiché : dernier mot pour le nom, le reste pour le prénom.
+                    let (prenom, nom) = affiche.trim().rsplit_once(' ').unwrap_or(("", affiche.trim()));
+                    enseignants.push((id, prenom.to_string(), nom.to_string(), mail, vec![classe]));
+                }
+            }
+        }
+        let annuaire = Annuaire {
+            etablissement: (etab, nom),
+            annee: (annee.id, annee.libelle, annee.date_debut, annee.date_fin),
+            classes,
+            eleves: eleves.into_iter().map(|(id, p, n, m, c)| (id, p, n, m, c.into_iter().collect())).collect(),
+            enseignants,
+        };
+        let nb = i32::try_from(annuaire.eleves.len() + annuaire.enseignants.len()).unwrap_or(i32::MAX);
+        let octets = ent_object::zip::ecrire(&annuaire.fichiers())
+            .ok_or(EntDbError::SaisieInvalide("annuaire trop volumineux pour un export en un fichier"))?;
+        self.exports_inscrire_a(etab, actor, "oneroster", "établissement, année courante", Some(nb)).await?;
+        Ok(octets)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn archive_oneroster_complete_et_sans_formule() {
+        let classe = Uuid::new_v4();
+        let d = |m, j| NaiveDate::from_ymd_opt(2026, m, j).unwrap();
+        let a = Annuaire {
+            etablissement: (Uuid::new_v4(), "Collège".into()),
+            annee: (Uuid::new_v4(), "2026-2027".into(), d(9, 1), d(12, 31)),
+            classes: vec![(classe, "6A".into(), "Sixième A".into())],
+            eleves: vec![(Uuid::new_v4(), "=cmd".into(), "Martin".into(), String::new(), vec![classe])],
+            enseignants: vec![(Uuid::new_v4(), "Lou".into(), "Petit".into(), "lou@ex.fr".into(), vec![classe])],
+        };
+        let f = a.fichiers();
+        assert_eq!(f.len(), 7);
+        let texte = |n: &str| String::from_utf8(f.iter().find(|x| x.0 == n).unwrap().1.clone()).unwrap();
+        assert_eq!(texte("enrollments.csv").lines().count(), 3);
+        assert_eq!(texte("users.csv").lines().count(), 3);
+        // Une cellule qui commencerait une formule de tableur est neutralisée.
+        assert!(!texte("users.csv").contains(",=cmd"));
+        // Chaque ligne a autant de colonnes que son en-tête.
+        for (nom, o) in &f {
+            let t = String::from_utf8(o.clone()).unwrap();
+            let n = t.lines().next().unwrap().matches(',').count();
+            assert!(t.lines().all(|l| l.matches(',').count() == n), "{nom}");
+        }
+    }
+}

@@ -40,3 +40,51 @@ pub struct ResultatImportEdtDto {
     #[serde(default)]
     pub messages: Vec<String>,
 }
+
+/// Correspondances choisies par l'établissement : nom lu dans le fichier → valeur ScolIA
+/// (courriel pour un professeur, code pour une classe ou une salle, libellé pour une matière).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CorrespondancesEdtDto {
+    #[serde(default)]
+    pub professeurs: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub classes: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub matieres: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub salles: std::collections::BTreeMap<String, String>,
+}
+
+/// Corps de `POST /edt/logiciels/import`. `format` : `asc`, `fet` ou `fet_csv`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportEdtLogicielBody {
+    pub format: String,
+    pub contenu_b64: String,
+    #[serde(default)]
+    pub correspondances: CorrespondancesEdtDto,
+    pub dry_run: bool,
+}
+
+/// Proposition (aperçu) ou bilan d'application d'un import de logiciel d'emploi du temps.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PropositionEdtDto {
+    pub dry_run: bool,
+    /// Séances lues dans le fichier.
+    pub lues: usize,
+    /// Créneaux qui seraient (ou ont été) ajoutés.
+    pub nouveaux: Vec<String>,
+    pub deja_presents: usize,
+    pub ajoutes: usize,
+    pub conflits: Vec<String>,
+    /// Séances du fichier non reprises, avec la raison.
+    pub ecartees: Vec<String>,
+    /// Créneaux en place pour les classes du fichier, absents du fichier (jamais supprimés).
+    pub absents_du_fichier: Vec<String>,
+}
+
+/// Réponse de `GET /edt/logiciels/export`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportEdtDto {
+    pub nom_fichier: String,
+    pub contenu: String,
+}

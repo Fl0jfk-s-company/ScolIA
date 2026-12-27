@@ -25,6 +25,33 @@ pub struct IndicateurCatalogue {
     pub axes: Vec<String>,
 }
 
+/// Un indicateur tel que celui qui règle le pilotage le voit : masqués compris, avec le seuil de départ et le seuil appliqué.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndicateurReglage {
+    pub code: String,
+    pub domaine: String,
+    pub libelle: String,
+    pub k_defaut: i64,
+    pub k: i64,
+    pub masque: bool,
+}
+
+/// Au-delà, plus aucune cellule d'un établissement ne s'afficherait (et la colonne est un SMALLINT).
+const SEUIL_MAX: i64 = 1000;
+
+/// Droits qu'un indicateur exige de son lecteur, d'après sa colonne `lecteurs_action` (« a + b » : tous exigés). `assiduite.statistiques`,
+/// prévu par la conception, n'existe pas au catalogue des actions : il se traduit par le droit de lire les absences de l'établissement.
+/// `None` (droit inconnu) : personne ne lit l'indicateur, plutôt que tout le monde.
+pub(crate) fn actions_requises(lecteurs: &str) -> Option<Vec<Action>> {
+    lecteurs
+        .split('+')
+        .map(|a| match a.trim() {
+            "assiduite.statistiques" => Some(Action::AbsencesLire),
+            autre => Action::parse(autre),
+        })
+        .collect()
+}
+
 fn introuvable() -> EntDbError {
     EntDbError::Domain(DomainError::NotFound)
 }
@@ -54,10 +81,11 @@ struct LigneIndicateur {
     complement: bool,
     masque: Option<bool>,
     k_etab: Option<i16>,
+    lecteurs_action: String,
 }
 
 const SELECT_INDICATEUR: &str = "SELECT i.code, i.domaine_code, i.libelle, i.sensibilite, i.unite, v.id AS version_id, v.periode_min, \
-        v.k_defaut, v.complement, p.masque, p.k AS k_etab \
+        v.k_defaut, v.complement, p.masque, p.k AS k_etab, i.lecteurs_action \
      FROM ref_pil_indicateur i \
      JOIN ref_pil_indicateur_version v ON v.indicateur_code = i.code \
           AND v.version = (SELECT max(version) FROM ref_pil_indicateur_version WHERE indicateur_code = i.code AND valide_du <= $2) \
@@ -71,6 +99,17 @@ impl PgEnt {
         } else {
             Err(EntDbError::Forbidden)
         }
+    }
+
+    /// L'acteur a-t-il, sur tout l'établissement, chacun des droits exigés par l'indicateur (en plus de `pilotage.lire`) ?
+    pub(crate) async fn pilotage_peut_lire(&self, etab: Uuid, acteur: Uuid, role: &str, lecteurs: &str) -> Result<bool, EntDbError> {
+        let Some(actions) = actions_requises(lecteurs) else { return Ok(false) };
+        for action in actions {
+            if !self.a_action_etablissement(etab, acteur, role, action).await? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     async fn pilotage_axes(conn: &mut sqlx::PgConnection, version: Uuid) -> Result<Vec<String>, EntDbError> {
@@ -94,10 +133,23 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
+        // Une poignée de combinaisons de droits au catalogue : chacune n'est vérifiée qu'une fois, la transaction rendue (jamais deux
+        // connexions à la fois).
+        drop(tx);
+        let mut droits: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
+        for l in &lignes {
+            if let std::collections::hash_map::Entry::Vacant(e) = droits.entry(l.lecteurs_action.clone()) {
+                e.insert(self.pilotage_peut_lire(etab, acteur, role, &l.lecteurs_action).await?);
+            }
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut sortie = Vec::new();
         for l in lignes {
             let Some(sens) = Sensibilite::depuis(&l.sensibilite) else { continue };
             if sens == Sensibilite::S2 || l.masque == Some(true) {
+                continue;
+            }
+            if droits.get(&l.lecteurs_action) != Some(&true) {
                 continue;
             }
             let k = pilotage::k_applique(i64::from(l.k_defaut), sens, l.k_etab.map(i64::from)).map_err(erreur)?;
@@ -111,6 +163,38 @@ impl PgEnt {
                 k,
                 complement: l.complement,
                 axes: Self::pilotage_axes(&mut tx, l.version_id).await?,
+            });
+        }
+        Ok(sortie)
+    }
+
+    /// Réglages des indicateurs (droit `pilotage.parametrer`) : les masqués y restent, pour pouvoir les rétablir. Les indicateurs réservés au
+    /// service n'y figurent pas, ils ne se paramètrent pas.
+    pub async fn pilotage_parametrage(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<IndicateurReglage>, EntDbError> {
+        self.pilotage_exiger(etab, acteur, role, Action::PilotageParametrer).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
+        let lignes: Vec<LigneIndicateur> = sqlx::query_as(&format!("{SELECT_INDICATEUR} ORDER BY i.code"))
+            .bind(etab)
+            .bind(jour)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+        let mut sortie = Vec::new();
+        for l in lignes {
+            let Some(sens) = Sensibilite::depuis(&l.sensibilite) else { continue };
+            if sens == Sensibilite::S2 {
+                continue;
+            }
+            let k_defaut = pilotage::k_applique(i64::from(l.k_defaut), sens, None).map_err(erreur)?;
+            let k = pilotage::k_applique(i64::from(l.k_defaut), sens, l.k_etab.map(i64::from)).map_err(erreur)?;
+            sortie.push(IndicateurReglage {
+                code: l.code,
+                domaine: l.domaine_code,
+                libelle: l.libelle,
+                k_defaut,
+                k,
+                masque: l.masque == Some(true),
             });
         }
         Ok(sortie)
@@ -132,6 +216,9 @@ impl PgEnt {
         let l = l.ok_or_else(introuvable)?;
         let sens = Sensibilite::depuis(&l.sensibilite).ok_or_else(introuvable)?;
         pilotage::k_applique(i64::from(l.k_defaut), sens, k).map_err(erreur)?;
+        if k.is_some_and(|k| k > SEUIL_MAX) {
+            return Err(refus("le seuil ne dépasse pas 1000"));
+        }
         sqlx::query(
             "INSERT INTO pil_parametre_indicateur (id, etablissement_id, indicateur_code, masque, k, modifie_par_user_id) VALUES ($1,$2,$3,$4,$5,$6) \
              ON CONFLICT (etablissement_id, indicateur_code) DO UPDATE SET masque = EXCLUDED.masque, k = EXCLUDED.k, \
@@ -259,4 +346,19 @@ impl PgEnt {
 fn last_of_month(d: NaiveDate) -> NaiveDate {
     let (y, m) = if d.month() == 12 { (d.year() + 1, 1) } else { (d.year(), d.month() + 1) };
     NaiveDate::from_ymd_opt(y, m, 1).expect("mois valide") - Duration::days(1)
+}
+
+#[cfg(test)]
+mod tests_droits {
+    use super::*;
+
+    #[test]
+    fn les_droits_d_un_indicateur_s_ajoutent_et_un_droit_inconnu_ferme() {
+        assert_eq!(actions_requises("pilotage.lire"), Some(vec![Action::PilotageLire]));
+        assert_eq!(
+            actions_requises("pilotage.lire + assiduite.statistiques"),
+            Some(vec![Action::PilotageLire, Action::AbsencesLire])
+        );
+        assert_eq!(actions_requises("pilotage.lire + rien.du_tout"), None);
+    }
 }

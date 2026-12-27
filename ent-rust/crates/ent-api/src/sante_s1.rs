@@ -14,8 +14,8 @@ use axum::{Json, Router};
 use chrono::NaiveDate;
 use ent_db::sante_acc::FicheUrgence;
 use ent_db::sante_s1::{
-    AccesMajeurVue, AjoutMembre, AttestationVue, Attester, DossierAvisDpo, EtatModuleSante, FiltreJournal,
-    LigneAccesSante, MembreCercleVue,
+    AccesMajeurVue, AjoutMembre, AttestationVue, Attester, CompteLieVue, DossierAvisDpo, EtatModuleSante,
+    FiltreJournal, LigneAccesSante, MembreCercleVue,
 };
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
@@ -48,6 +48,7 @@ pub fn routes() -> Router<AppState> {
         // Majorité : accès rouverts par l'élève (R-S13)
         .route("/sante/majorite/acces", get(majorite).post(majorite_ouvrir))
         .route("/sante/majorite/acces/{id}/revocation", post(majorite_revoquer))
+        .route("/sante/majorite/comptes", get(majorite_comptes))
 }
 
 fn json<T: Serialize>(r: Result<T, EntDbError>) -> Res<Json<T>> {
@@ -160,6 +161,10 @@ async fn urgence(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>
 
 async fn majorite(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<AccesMajeurVue>>> {
     json(st.ent.sante_acces_majeur_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn majorite_comptes(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<CompteLieVue>>> {
+    json(st.ent.sante_acces_majeur_comptes_for_actor(s.etablissement_id, s.user_id, &s.role).await)
 }
 
 #[derive(Deserialize)]

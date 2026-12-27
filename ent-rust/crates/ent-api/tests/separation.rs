@@ -1072,6 +1072,25 @@ fn specs_domaine_edt() -> Vec<Spec> {
                 &[Direction, Administratif, Cpe, Prof, Parent, ParentAutreFoyer, ParentSansDrapeaux, Eleve],
                 &[Direction, Administratif, Cpe, Prof, Parent, ParentAutreFoyer, ParentSansDrapeaux, Eleve]) },
             ecrire_sur_b("edt-abonnement-revocation-B", "DELETE", "/edt/abonnements/{appel}", None),
+            // Socle 10, lot T14 : ateliers à inscription. Gestion : direction, secrétariat, vie scolaire ; « les miens » :
+            // ces mêmes rôles pour un élève désigné, l'élève lui-même et ses responsables.
+            Spec { b: Attendu::RefuseOuIndistinct, ..lire("edt-ateliers-campagnes", "/edt/ateliers-inscription/campagnes",
+                &[Direction, Administratif, Cpe], &[Direction, Administratif, Cpe]) },
+            lire("edt-ateliers-campagne", "/edt/ateliers-inscription/campagnes/{appel}", &[], &[]),
+            lire("edt-ateliers-mes", "/edt/ateliers-inscription/mes?eleve_id={eleve}",
+                &[Direction, Administratif, Cpe, Parent, ParentAutreFoyer, ParentSansDrapeaux, Eleve],
+                &[Direction, Administratif, Cpe]),
+            ecrire_sur_b("edt-atelier-ajout-B", "POST", "/edt/ateliers-inscription/campagnes/{appel}/ateliers",
+                Some(r#"{"libelle":"x","capacite":10}"#)),
+            ecrire_sur_b("edt-atelier-retrait-B", "DELETE", "/edt/ateliers-inscription/ateliers/{appel}", None),
+            ecrire_sur_b("edt-atelier-ouvrir-B", "POST", "/edt/ateliers-inscription/campagnes/{appel}/ouvrir", None),
+            ecrire_sur_b("edt-atelier-clore-B", "POST", "/edt/ateliers-inscription/campagnes/{appel}/clore", None),
+            ecrire_sur_b("edt-atelier-repartir-B", "POST", "/edt/ateliers-inscription/campagnes/{appel}/repartir", None),
+            ecrire_sur_b("edt-atelier-publier-B", "POST", "/edt/ateliers-inscription/campagnes/{appel}/publier", None),
+            ecrire_sur_b("edt-atelier-affecter-B", "PUT", "/edt/ateliers-inscription/campagnes/{appel}/affectations",
+                Some(r#"{"eleve_id":"{eleve}","atelier_id":null}"#)),
+            ecrire_sur_b("edt-atelier-voeux-B", "PUT", "/edt/ateliers-inscription/campagnes/{appel}/voeux",
+                Some(r#"{"eleve_id":"{eleve}","atelier_ids":[]}"#)),
             ecrire_sur_b("edt-demande-echange-B", "POST", "/edt/demandes/{appel}/echange", Some(r#"{"accepte":true}"#)),
             ecrire_sur_b("edt-demande-annuler-B", "POST", "/edt/demandes/{appel}/annuler", None),
             ecrire_sur_b("edt-demande-decision-B", "POST", "/edt/demandes/{appel}/decision", Some(r#"{"accepte":false,"motif":"x"}"#)),
@@ -1542,6 +1561,8 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("GET", "/cahier/c3/calendrier/{jeton}"),
     // Socle 10, lot T9 : flux iCal de l'emploi du temps, même principe (jeton haché, révocable, expirant, droits relus).
     ("GET", "/edt/abonnements/flux/{jeton}"),
+    // Socle 19, lot AG10 : flux iCal de l'agenda personnel, même principe.
+    ("GET", "/agenda/abonnements/flux/{jeton}"),
     ("GET", "/auth/etablissement"), // C2 : fiche publique de l'établissement de l'adresse
     ("POST", "/auth/passkey/login/start"),
     ("POST", "/auth/passkey/login/finish"),
@@ -1626,10 +1647,17 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/portes-ouvertes/lien/avis"),
     // Invitations à un événement : page publique d'un événement publié et réponse sans compte (identification par deux
     // critères sur trois), établissement tiré de l'adresse, débit limité ; aucune donnée personnelle en lecture.
+    // Écran du hall (socle 17, AN12) : jeton d'appareil haché et révocable dans le corps, débit limité, no-store.
+    ("POST", "/affichage/flux"),
     ("GET", "/offres-partenaires"),
     ("GET", "/offres-partenaires/{slug}"),
+    // Socle 43 : suivi d'une offre par le partenaire, sans compte. Le code (haché en base, daté, révocable) est dans
+    // le corps et tient lieu d'identité ; établissement tiré de l'adresse, débit limité ; seulement des effectifs.
+    ("POST", "/offres-partenaires-suivi"),
     ("GET", "/invitation-evenement/{slug}"),
     ("POST", "/invitation-evenement/{slug}/reponses"),
+    ("POST", "/invitation-evenement/{slug}/lien/consulter"),
+    ("POST", "/invitation-evenement/{slug}/lien/renvoyer"),
 ];
 /// Pages HTML de l'application (coquilles sans donnée) servies par `ui_page`.
 const HANDLERS_PUBLICS: &[&str] = &["ui_page"];

@@ -201,10 +201,15 @@ pub struct ReconductionCibleBody {
 pub struct PropositionReconductionDto {
     pub mission_id: Uuid,
     pub type_code: String,
+    #[serde(default)]
+    pub type_libelle: String,
+    /// La cible à choisir est un groupe (sinon une classe).
+    #[serde(default)]
+    pub vise_groupe: bool,
     pub agent_id: Uuid,
     pub agent: String,
     /// `reconductible` (périmètre inchangé), `cible_a_choisir` (classe ou groupe : choisir la suivante),
-    /// `agent_sans_engagement` (aucun engagement actif au début de l'année suivante).
+    /// `agent_sans_engagement` (aucun engagement actif au début de l'année suivante), `deja_reconduite`.
     pub etat: String,
     pub appliquee: bool,
 }
@@ -288,4 +293,53 @@ pub struct FiltreMissions {
     /// Inclut les missions terminées et annulées.
     #[serde(default)]
     pub avec_historique: bool,
+}
+
+/// Code d'une discipline à partir de son nom (« Physique-chimie » : `physique_chimie`) : sans accent, 60 caractères au
+/// plus. Le même calcul sert à nommer un coordinateur et à retrouver ses matières.
+pub fn code_discipline(nom: &str) -> String {
+    let mut out = String::new();
+    for c in nom.trim().to_lowercase().chars() {
+        let s = match c {
+            'à' | 'â' | 'ä' | 'á' | 'ã' => "a",
+            'ç' => "c",
+            'é' | 'è' | 'ê' | 'ë' => "e",
+            'î' | 'ï' | 'í' => "i",
+            'ô' | 'ö' | 'ó' => "o",
+            'ù' | 'û' | 'ü' | 'ú' => "u",
+            'œ' => "oe",
+            'æ' => "ae",
+            'ñ' => "n",
+            c if c.is_ascii_alphanumeric() => {
+                out.push(c);
+                continue;
+            }
+            _ => {
+                if !out.is_empty() && !out.ends_with('_') {
+                    out.push('_');
+                }
+                continue;
+            }
+        };
+        out.push_str(s);
+    }
+    if !out.starts_with(|c: char| c.is_ascii_lowercase()) {
+        out.insert_str(0, "d_");
+    }
+    out.truncate(60);
+    out.trim_end_matches('_').to_string()
+}
+
+#[cfg(test)]
+mod tests_discipline {
+    use super::code_discipline;
+
+    #[test]
+    fn le_code_est_stable_et_admis_par_la_base() {
+        assert_eq!(code_discipline(" Physique-Chimie "), "physique_chimie");
+        assert_eq!(code_discipline("Éducation musicale"), "education_musicale");
+        assert_eq!(code_discipline("2nde langue"), "d_2nde_langue");
+        assert_eq!(code_discipline("physique_chimie"), "physique_chimie");
+        assert!(code_discipline(&"é".repeat(90)).len() <= 60);
+    }
 }

@@ -126,3 +126,40 @@ Charge : identifiants, jamais de nom. `activite.inscription` (confirmée, en att
 Les listes du serveur rendent aussi `eleve_libelle` (« Prénom Nom ») pour l'appel et « qui monte » sur mobile.
 
 Validé : tests du lot, RLS, registre des données et RGPD (traitement `periscolaire_transports`), séparation (72), ent-auth, clippy `-D warnings`. Non validé : CI complète, revue croisée.
+
+**Études et garderie (2026-12-26, migration 7300) : écrit, non compilé.** Grille hebdomadaire par inscription, exception d'un soir (reste, ne reste pas ; l'accueil ne peut que signaler un départ), liste proposée à l'appel calculée par le serveur (`/periscolaire/seances/{id}/attendus`, utilisée par le web, Android et iOS), tableau « hors cours ce soir » (`/web/periscolaire/ce-soir`) et bouton d'appel d'assiduité sur les séances d'étude et d'accompagnement. Non fait : exception saisie par la famille, facturation d'un soir occasionnel, rapprochement avec les absences du jour, accès mobile au tableau.
+
+### Lot L23, partie A (2026-12-26) : codé, non compilé
+
+| Point | Contenu |
+|---|---|
+| PS0 | Responsables de groupe : plus de `DELETE` ; période vide (`au = du - 1`, migration 7290). |
+| PS1 | Organisateurs, critères d'accès (niveau, classe, groupe, régime, âge), payeur (famille, établissement, organisateur), accord des titulaires par le moteur d'accords du socle 18 (migration 7291). |
+| PS7 | Mode « priorités puis tirage » réglable par établissement et par activité ; aperçu, confirmation avec la même graine, trace figée et rejeu. |
+| PS8 | Reconduction avec aperçu puis confirmation ; nouvelle activité en brouillon ; inscrits repris en `attente_autorisation`. |
+
+Choix à valider : les règles ne remettent pas en cause les inscriptions déjà placées ; aucune autorisation n'est reportée d'une année sur l'autre ; priorités disponibles limitées à « déjà inscrit » et « sans autre activité ». Pas d'écran mobile (actes de gestion). Les critères de classe et de groupe existent côté serveur, pas encore à l'écran.
+
+## 14. PS5, PS9, PS10 (lot L23, partie D) — codé, non compilé ni testé
+
+- **PS5** (migration 7310) : transport adapté (logistique seulement, aucun motif médical) ; fichier des abonnés par autorité organisatrice (journalisé) ; alerte « dernier car » comparant le dernier départ à la fin des cours (séances EDT) et des activités, marge de 5 minutes, familles prévenues sur confirmation, une fois par élève et par jour.
+- **PS9** (migration 7311) : la vitrine publique existait (partenariats). Ajoutés : convention avec alertes d'échéance et d'assurance ; code de suivi du partenaire (90 jours au plus, empreinte seule en base), qui exige une convention signée en cours et ne montre que des nombres.
+  - Choix à montrer au DPO (27 décembre 2026) : les petits effectifs ne sont pas masqués, le partenaire peut lire « 1 inscrit ». Il reçoit ces élèves et aucun trait n'accompagne le chiffre. Le code de suivi est la seule identification : la route est publique, débit limité, réponse 404 uniforme. À ajouter aux essais : code expiré et code révoqué.
+- **PS10** (migration 7312) : covoiturage (consentement, réciprocité, quartier ou commune sans chiffre ni voie, noms après accord, comptes sous interdiction et parents du même enfant écartés) ; fil d'information des services ; indicateurs.
+- **Non fait** : écrans mobiles (les familles reçoivent les notifications) ; l'entrée « Covoiturage » est un lien depuis « Activités », pas une entrée de menu.
+
+## 15. PS4, association sportive (lot L23, partie C) : codé, non compilé ni testé
+
+- **Modèle** (migration 7305, tables `ent_as_*`) : cotisation par saison (la saison change au 1er août), adhésion, équipes, créneaux, membres, rencontres (entraînement, rencontre, compétition ; cadre UNSS ; niveau), convocations (rôle, réponse, présence, résultat individuel).
+- **Autorisation** : un mineur n'est adhérent validé qu'avec l'accord d'**un** titulaire de l'autorité parentale (famille en ligne, ou secrétariat sur pièce) ; sa propre demande reste en attente ; l'élève majeur décide seul.
+- **Cotisation** : une donnée copiée sur l'adhésion. Aucun encaissement, aucune facture : le module finances reste seul (liaison à décider).
+- **Aptitude** : lue à la volée dans les inaptitudes d'EPS (socle 34), jamais recopiée ; montrée au seul encadrement, sans motif (`apte`, `adaptee`, `non_apte`). Inaptitude totale : pas de convocation comme participant, possible comme jeune officiel.
+- **Droits** : aucune action nouvelle. `periscolaire.gerer` gère tout ; `periscolaire.lire` lit ; le professeur désigné encadrant d'une équipe compose, convoque et saisit pour elle. Pour qu'un coordonnateur EPS crée les équipes, lui donner `periscolaire.gerer` par un rôle paramétrable (D-017).
+- **Écrans** : web `/web/association-sportive` (personnel) et `/web/mon-as` (famille, élève) ; mobile : convocations et réponse.
+- **À valider** : un seul titulaire suffit ; pas d'export UNSS (licences) ni de certificat médical, volontairement.
+
+### Autorisation de l'association sportive (réglage, 27 décembre 2026)
+
+- **Décidé par le coordinateur** : réglage d'établissement, un seul titulaire de l'autorité parentale par défaut, ou les deux (migration 7306). Un titulaire dont l'autorité parentale ou le droit de communication est suspendu n'est ni attendu ni accepté. L'élève majeur décide seul.
+- Une autorisation papier saisie par le secrétariat vaut accord complet : il ne l'enregistre qu'une fois les signatures exigées reçues.
+- **Question ouverte pour le juriste** : un seul titulaire suffit-il pour l'adhésion à l'association sportive (acte usuel) ?

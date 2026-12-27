@@ -10,15 +10,23 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ent_db::accords_fo8::{CampagneVue, PlanRenouvellement, ReprendreSaisie, RevueObjet, SuiviCampagne};
+use ent_db::accords_fo8::{CampagneVue, PlanRenouvellement, RelanceBilan, ReprendreSaisie, RevueObjet, SuiviCampagne};
 use ent_db::accords::{
     BilanReprise, DecisionDetail, DecisionSaisie, DemandeVerification, EntreeCatalogue, MaDecision, MesAccordsSujet,
     NouvelObjet, ObjetAccord, RedactionVersion, UsageAccord, VerdictEleve, VerdictSujet, VersionAccord,
+};
+use ent_db::accords_guichet::{SaisieAgent, SuiviEleve};
+use ent_db::accords_signature::{ConclusionSaisie, DemandeSignatureVue};
+use ent_db::accords_traduction::{TraductionSaisie, TraductionsObjet};
+use ent_db::Acteur;
+use ent_types::accords_coherence::{
+    BilanControle, BilanDeclaration, CoherenceDto, DeclarerUsagesBody, MonUsageDto, TraiterIncoherenceBody,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::auth::EntSession;
+use crate::moteur_documents::MoteurDocuments;
 use crate::routes::map_db;
 use crate::AppState;
 
@@ -46,7 +54,27 @@ pub fn routes() -> Router<AppState> {
         .route("/accords/renouvellement/reprendre", post(renouvellement_reprendre))
         .route("/accords/campagne", get(campagne_suivi).post(campagne_ouvrir))
         .route("/accords/campagne/cloturer", post(campagne_cloturer))
+        .route("/accords/campagne/relancer", post(campagne_relancer))
+        // « Qui a consenti » et saisie d'une réponse reçue sur papier ou au guichet (FO3).
+        .route(
+            "/accords/objets/{code}/eleves/{eleve_id}/suivi",
+            get(suivi_eleve),
+        )
+        .route("/accords/saisie", post(saisie_agent))
         .route("/accords/revue", get(revue_catalogue))
+        // Cohérence accord ↔ usage (FO5) : tableau, contrôle, traitement, saisie d'un usage ; « où mes accords servent ».
+        .route("/accords/coherence", get(coherence))
+        .route("/accords/coherence/controler", post(coherence_controler))
+        .route("/accords/coherence/{id}/traiter", post(coherence_traiter))
+        .route("/accords/usages", post(usages_declarer))
+        .route("/accords/usages/{id}/retirer", post(usage_retirer))
+        .route("/accords/mes/usages", get(mes_usages))
+        // Signature d'un accord qui exige une preuve (FO3).
+        .route("/accords/signature/preparer", post(signature_preparer))
+        .route("/accords/signature/conclure", post(signature_conclure))
+        // Traductions des textes (FO8), saisies par l'établissement.
+        .route("/accords/objets/{code}/traductions", get(traductions))
+        .route("/accords/objets/{code}/traductions/{langue}", post(traduire))
         // Port `verifier` pour un acteur humain, et grille d'une classe.
         .route("/accords/verifier", post(verifier))
         .route("/classes/{classe_id}/autorisations", get(grille_classe))
@@ -271,6 +299,126 @@ async fn campagne_suivi(State(s): State<AppState>, se: EntSession) -> Res<Json<O
     s.ent.accords_campagne_suivi(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
 }
 
+async fn campagne_relancer(State(s): State<AppState>, se: EntSession) -> Res<Json<RelanceBilan>> {
+    s.ent
+        .accords_campagne_relancer(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn suivi_eleve(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path((code, eleve_id)): Path<(String, Uuid)>,
+) -> Res<Json<SuiviEleve>> {
+    s.ent
+        .accords_suivi_eleve(se.etablissement_id, se.user_id, &se.role, &code, eleve_id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn saisie_agent(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(d): Json<SaisieAgent>,
+) -> Res<Json<MaDecision>> {
+    s.ent
+        .accords_saisir_agent(se.etablissement_id, se.user_id, &se.role, d)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
 async fn revue_catalogue(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<RevueObjet>>> {
     s.ent.accords_revue_catalogue(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+}
+
+// ---------------------------------------------------------------------------
+// Signature (FO3) et traductions (FO8)
+// ---------------------------------------------------------------------------
+
+async fn signature_preparer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(d): Json<DecisionSaisie>,
+) -> Res<Json<DemandeSignatureVue>> {
+    let moteur = MoteurDocuments::depuis_env();
+    let acteur = Acteur { etablissement_id: se.etablissement_id, user_id: se.user_id, role: &se.role };
+    s.ent.accords_preparer_signature(&acteur, d, &moteur.moteur()).await.map(Json).map_err(map_db)
+}
+
+async fn signature_conclure(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(c): Json<ConclusionSaisie>,
+) -> Res<Json<MaDecision>> {
+    s.ent.accords_conclure_signature(se.etablissement_id, se.user_id, c.demande_id).await.map(Json).map_err(map_db)
+}
+
+async fn traductions(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(code): Path<String>,
+) -> Res<Json<TraductionsObjet>> {
+    s.ent.accords_traductions(se.etablissement_id, se.user_id, &se.role, &code).await.map(Json).map_err(map_db)
+}
+
+async fn traduire(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path((code, langue)): Path<(String, String)>,
+    Json(t): Json<TraductionSaisie>,
+) -> Res<StatusCode> {
+    s.ent
+        .accords_traduire(se.etablissement_id, se.user_id, &se.role, &code, &langue, t)
+        .await
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn coherence(State(s): State<AppState>, se: EntSession) -> Res<Json<CoherenceDto>> {
+    s.ent.accords_coherence(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+}
+
+async fn coherence_controler(State(s): State<AppState>, se: EntSession) -> Res<Json<BilanControle>> {
+    s.ent.accords_coherence_controler(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+}
+
+async fn coherence_traiter(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<TraiterIncoherenceBody>,
+) -> Res<StatusCode> {
+    s.ent
+        .accords_traiter_incoherence(se.etablissement_id, se.user_id, &se.role, id, b)
+        .await
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn usages_declarer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<DeclarerUsagesBody>,
+) -> Res<Json<BilanDeclaration>> {
+    s.ent
+        .accords_declarer_classe(se.etablissement_id, se.user_id, &se.role, b)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn usage_retirer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    s.ent
+        .accords_retirer_usage(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn mes_usages(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<MonUsageDto>>> {
+    s.ent.accords_mes_usages(se.etablissement_id, se.user_id).await.map(Json).map_err(map_db)
 }

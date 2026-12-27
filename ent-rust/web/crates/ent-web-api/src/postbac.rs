@@ -169,6 +169,8 @@ pub struct EpreuveBts {
 pub struct DetailReferentielBts {
     pub referentiel: ReferentielBts,
     pub epreuves: Vec<EpreuveBts>,
+    #[serde(default)]
+    pub stages: Vec<crate::ExigenceStageBts>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -217,6 +219,7 @@ pub struct CandidatProposeBts {
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct ModeApercuBts {
+    pub epreuve_id: Uuid,
     pub epreuve_code: String,
     pub actuel: Option<String>,
     pub propose: String,
@@ -848,6 +851,8 @@ pub struct DemandeSuivieApi {
     pub prenom: String,
     pub echeance: NaiveDate,
     pub repondue: bool,
+    #[serde(default)]
+    pub reponse_texte: Option<String>,
     pub echue: bool,
     pub issue: Option<String>,
 }
@@ -861,6 +866,14 @@ pub struct LigneCrousApi {
     pub nature: String,
     pub date_fait: NaiveDate,
     pub demande_id: Option<Uuid>,
+    #[serde(default)]
+    pub informe_le: Option<NaiveDate>,
+    #[serde(default)]
+    pub repondre_avant: Option<NaiveDate>,
+    #[serde(default)]
+    pub delai_ecoule: bool,
+    #[serde(default)]
+    pub observation: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]

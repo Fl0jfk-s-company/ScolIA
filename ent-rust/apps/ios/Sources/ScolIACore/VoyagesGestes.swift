@@ -178,6 +178,13 @@ public struct EtapePageSortie: Decodable, Equatable, Sendable {
     public let lieu: String?
 }
 
+/// Réunion d'information des parents (`reunion` de la page famille) ; `deplacee` : la date a changé au moins une fois.
+public struct ReunionSortie: Decodable, Equatable, Sendable {
+    public let planifieeLe: String
+    public let lieu: String
+    public let deplacee: Bool
+}
+
 /// `GET /voyages-familles/{id}`.
 public struct PageSortieFamille: Decodable, Equatable, Sendable {
     public let sortieId: String
@@ -194,6 +201,7 @@ public struct PageSortieFamille: Decodable, Equatable, Sendable {
     public let pieces: [PieceDemandeeVoyage]
     public let enfants: [EnfantSortie]
     public let reponsesOuvertes: Bool
+    public let reunion: ReunionSortie?
 }
 
 // MARK: - Suivi des signatures
@@ -289,6 +297,17 @@ public extension ApiClient {
         try await getBrut("/voyages-familles/\(seg(id))/enfants/\(seg(participant))/pieces/\(seg(piece))")
     }
 
+    /// L'autorisation de sortie du territoire préparée (PDF), en mémoire ; le serveur juge le droit (autorité parentale, mineur).
+    func astEnfantSortie(_ id: String, participant: String) async throws -> Data {
+        try await getBrut("/voyages/famille/\(seg(id))/participants/\(seg(participant))/ast")
+    }
+
+    /// « Pièce d'identité vue » : seul le type est envoyé, aucune photo, aucune copie.
+    func noterPieceVue(_ id: String, participant: String, type: String, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/voyages/\(seg(id))/participants/\(seg(participant))/pieces-vues",
+                              corps: try Self.encodeur.encode(["type_piece": type]), cle: cle)
+    }
+
     func suiviSignaturesVoyage(_ id: String) async throws -> SuiviSignatures { try await get("/voyages/\(seg(id))/exigences") }
 
     func apercuRelanceVoyage(_ id: String) async throws -> ApercuRelanceVoyage { try await get("/voyages/\(seg(id))/relance/apercu") }
@@ -344,6 +363,37 @@ public enum VoyagesGestes {
         let n = nom.components(separatedBy: interdits).joined().trimmingCharacters(in: .whitespaces)
         let court = String(n.suffix(120))
         return court.isEmpty || court == "." || court == ".." ? "fichier" : court
+    }
+
+    /// « Réunion d'information des parents : 14/01/2027 à 18:30 · Salle 3 (date modifiée) » ; `nil` sans réunion.
+    public static func libelleReunion(_ r: ReunionSortie?) -> String? {
+        guard let r else { return nil }
+        return "Réunion d'information des parents : \(dateHeure(r.planifieeLe))" + (r.lieu.isEmpty ? "" : " · \(r.lieu)")
+            + (r.deplacee ? " (date modifiée)" : "")
+    }
+
+    public static let piecesIdentite: [(code: String, libelle: String)] = [
+        ("cni", "Carte nationale d'identité"), ("passeport", "Passeport"), ("titre_sejour", "Titre de séjour"),
+    ]
+
+    /// Bloqué : le serveur n'en donne pas la cause et le mobile n'en cherche pas.
+    public static func estBloque(_ p: ParticipantVoyage) -> Bool { p.etat == "bloque" }
+
+    public static func detailParticipant(_ p: ParticipantVoyage) -> String {
+        var morceaux: [String] = []
+        if let c = p.classe, !c.isEmpty { morceaux.append(c) }
+        if estBloque(p) {
+            morceaux.append("Bloqué")
+        } else if !p.etat.isEmpty {
+            morceaux.append(Sorties.libelleParticipant(p.etat))
+        }
+        return morceaux.joined(separator: " · ")
+    }
+
+    public static func questionPieceVue(_ p: ParticipantVoyage, _ code: String) -> String {
+        let libelle = piecesIdentite.first { $0.code == code }?.libelle ?? code
+        return "Confirmer que vous avez vu la pièce d'identité de \(p.prenom) \(p.nom) (\(libelle)) ? "
+            + "Seule la mention « vue » est notée : aucune photo n'est prise, aucune copie n'est conservée."
     }
 
     public static func libellePanier(_ choix: String?) -> String {

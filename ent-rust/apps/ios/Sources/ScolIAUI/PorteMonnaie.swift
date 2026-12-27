@@ -19,13 +19,13 @@ struct EcranPorteMonnaie: View {
                 if liste.isEmpty { Text("Aucun porte-monnaie : la cantine n'est pas gérée ainsi pour ce compte.") }
                 ForEach(PorteMonnaie.ordonnes(liste)) { p in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(p.eleveLibelle).font(.headline)
-                        Text(Recus.euros(p.soldeCentimes)).font(.title2)
+                        Text(p.eleveLibelle).font(Academie.police(.headline))
+                        Text(Recus.euros(p.soldeCentimes)).font(Academie.police(.title2))
                         Text(PorteMonnaie.libelleEtat(p.etat))
-                            .font(.subheadline)
+                            .font(Academie.police(.subheadline))
                             .foregroundStyle(PorteMonnaie.enAlerte(p) ? Color.red : Color.secondary)
                         ForEach(p.mouvements) { m in
-                            Text(PorteMonnaie.ligne(m)).font(.footnote)
+                            Text(PorteMonnaie.ligne(m)).font(Academie.police(.footnote))
                         }
                     }
                     .accessibilityElement(children: .combine)

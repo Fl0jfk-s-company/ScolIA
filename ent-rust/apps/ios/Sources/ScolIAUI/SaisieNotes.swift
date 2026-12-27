@@ -153,7 +153,7 @@ private struct NouvelleEvaluation: View {
                 DatePicker("Date", selection: $date, displayedComponents: .date)
                 TextField("Sur", text: $bareme).keyboardType(.decimalPad)
                 TextField("Coefficient", text: $coef).keyboardType(.decimalPad)
-                Text("Non publiée : les familles ne la verront qu'après « Publier ».").font(.footnote)
+                Text("Non publiée : les familles ne la verront qu'après « Publier ».").font(Academie.police(.footnote))
                 if let e = erreur { MessageErreur(texte: e) }
             }
             .navigationTitle("Nouvelle évaluation")
@@ -261,7 +261,7 @@ private struct SaisieEvaluation: View {
                 if let e = erreur { MessageErreur(texte: e) }
                 if let i = info { Text(i) }
                 if !evaluation.ouverte { Text("Évaluation \(evaluation.etat == "annulee" ? "annulée" : "non ouverte") : lecture seule.") }
-                Text("Codes : " + SaisieNotes.codesRapides.map { "\($0.code) \($0.libelle.lowercased())" }.joined(separator: ", ")).font(.footnote)
+                Text("Codes : " + SaisieNotes.codesRapides.map { "\($0.code) \($0.libelle.lowercased())" }.joined(separator: ", ")).font(Academie.police(.footnote))
             }
             ForEach(brouillon.eleves) { l in
                 caseEleve(l)
@@ -305,9 +305,9 @@ private struct SaisieEvaluation: View {
             HStack {
                 VStack(alignment: .leading) {
                     Text(nom)
-                    if let m = l.mouvement { Text(m).font(.footnote) }
+                    if let m = l.mouvement { Text(m).font(Academie.police(.footnote)) }
                     if brouillon.caseDe(id)?.saisieOuverte == false {
-                        Text("Saisie fermée (période arrêtée) : sur le web, avec un motif.").font(.footnote)
+                        Text("Saisie fermée (période arrêtée) : sur le web, avec un motif.").font(Academie.police(.footnote))
                     }
                 }
                 Spacer()
@@ -322,8 +322,8 @@ private struct SaisieEvaluation: View {
             }
             if brouillon.modifiee(id), case .erreur(let m) = a { MessageErreur(texte: m) }
             else if brouillon.videeSansEffet(id) {
-                Text("Une note ne s'efface pas : saisissez un code (abs, nn…) ou corrigez sur le web.").font(.footnote)
-            } else if brouillon.modifiee(id), case .statut(let s) = a { Text(SaisieNotes.libelleStatut(s)).font(.footnote) }
+                Text("Une note ne s'efface pas : saisissez un code (abs, nn…) ou corrigez sur le web.").font(Academie.police(.footnote))
+            } else if brouillon.modifiee(id), case .statut(let s) = a { Text(SaisieNotes.libelleStatut(s)).font(Academie.police(.footnote)) }
             if let r = brouillon.refus(id) { MessageErreur(texte: r) }
             if let k = brouillon.conflit(id) {
                 VStack(alignment: .leading) {

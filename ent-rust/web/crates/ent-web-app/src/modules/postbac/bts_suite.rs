@@ -33,7 +33,7 @@ pub(crate) fn semaines(dixiemes: i64) -> String {
 
 #[component]
 pub fn ChampPiece(
-    id: &'static str,
+    #[prop(into)] id: String,
     libelle: &'static str,
     fichier: RwSignal<Option<FichierChoisi>>,
 ) -> impl IntoView {
@@ -57,9 +57,10 @@ pub fn ChampPiece(
             }
         });
     };
+    let pour = id.clone();
     view! {
         <div class="ui-champ">
-            <label class="ui-champ__libelle" for=id>{libelle}</label>
+            <label class="ui-champ__libelle" for=pour>{libelle}</label>
             <input id=id class="ui-champ__controle" type="file" accept=".pdf,image/jpeg,image/png" node_ref=champ on:change=choisir/>
             <p class="ui-champ__aide">"PDF, JPEG ou PNG, 5 Mo au plus."</p>
             {move || erreur.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}

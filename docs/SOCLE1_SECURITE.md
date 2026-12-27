@@ -29,8 +29,8 @@ Aucune fuite inter-établissements trouvée dans l'échantillon audité — mais
 | A5 | WebAuthn fail-closed : `rp_id` `scolia.fr` validé au démarrage, liste d'origines (sous-domaines, applis natives) | Élevée | implémenté + testé en local (natives iOS : voir détail) |
 | A6 | Cookie `HttpOnly` en production pour le web (fin du jeton en `localStorage`), sur la base du prototype `ent-web-session` et de A3 | Élevée | implémenté + testé en local (relais intégré à `ent-web-server`, base seule juge de l'expiration, cookie ré-émis après enrôlement, frontend sans jeton, reconnexion rapide ; **essai navigateur réel à faire**, voir `SESSION_WEB_COOKIE_ETUDE.md` §15) |
 | A7 | OIDC : `email_verified` obligatoire, state lié au navigateur, URL de découverte contrôlée (SSRF), secret client chiffré | Moyenne | implémenté + testé en local |
-| A8 | Récupération : codes de secours, délai et notification sur reset passkey par la direction, alerte si compteur de signature régresse, changement forcé du mot de passe temporaire, liste de mots de passe compromis, `needs_rehash` | Moyenne | **partiel** : récupération de passkey en libre-service par e-mail (D-018) implémentée + testée en local (migration 097, voir ci-dessous) ; compteur de signature régressé refusé + journalisé, mise à jour atomique ; reste : codes de secours, délai/notification sur le reset par la direction, mot de passe temporaire, mots de passe compromis, `needs_rehash` |
-| A9 | Alerte de nouvelle connexion (nouvel appareil), ré-authentification passkey pour les actions sensibles | Moyenne | à faire |
+| A8 | Récupération : codes de secours, délai et notification sur reset passkey par la direction, alerte si compteur de signature régresse, changement forcé du mot de passe temporaire, liste de mots de passe compromis, `needs_rehash` | Moyenne | implémenté : récupération en libre-service par e-mail (D-018, migration 097) ; compteur de signature régressé refusé et journalisé ; **codes de secours** (migration 7020), délai réglable (0, 4 ou 24 h) et avis par e-mail quand la direction retire des passkeys, mots de passe trop connus refusés (liste embarquée, aucun appel extérieur), empreinte refaite à la connexion quand ses paramètres ont vieilli. Mot de passe temporaire : sans objet, plus aucun n'est émis depuis le lot P0 |
+| A9 | Alerte de nouvelle connexion (nouvel appareil), ré-authentification passkey pour les actions sensibles | Moyenne | implémenté : avis par e-mail au premier usage d'un appareil inconnu ; preuve de passkey acceptée partout où le mot de passe actuel est demandé (voir « Lots A8 et A9 (fin) »). À brancher sur l'alerte d'urgence quand la PR 764 sera versée |
 
 ### B. Rôles et droits
 | # | Lot | Gravité | Statut |
@@ -50,7 +50,7 @@ Aucune fuite inter-établissements trouvée dans l'échantillon audité — mais
 | C1 | Correctifs ponctuels : filtres manquants (`periode_repo`, `competence_repo`, `update_credential`), `is_member` sur remplaçant EDT et absence RH, `user_labels` filtré par établissement, messages `NotMember`/`EmailTaken` neutres | Moyenne | implémenté + testé en local (détail « C1 / C6 » ci-dessous ; reste : invitation de rattachement, parcours parent, `update_credential`) |
 | C2 | Établissement déduit de l'adresse (D-012) : table `etablissement` + domaines, middleware `Host`, session refusée si autre domaine, plus d'`etablissement_id` saisi | Élevée | en cours (session cloud) |
 | C2 | Établissement déduit de l'adresse (D-012) : table `etablissement` + domaines, middleware `Host`, session refusée si autre domaine, plus d'`etablissement_id` saisi | Élevée | implémenté + testé en local (détail ci-dessous) |
-| C3 | Type `Tenant` obtenu seulement de la session, imposé aux accès aux données sensibles et au stockage de fichiers | Structurant | à faire |
+| C3 | Type `Tenant` obtenu seulement de la session, imposé aux accès aux données sensibles et au stockage de fichiers | Structurant | partiel : garde de propriété des clés de fichiers (voir fin du document) |
 | C4 | Row-Level Security PostgreSQL sur les tables les plus sensibles (santé, psy, sanctions, facturation), rôle applicatif non propriétaire | Défense en profondeur | **pilote** implémenté + testé en local (22 tables, désactivé par défaut) — `docs/RLS_ISOLATION.md` |
 | C5 | FK composites `(etablissement_id, id)` sur les tables enfants prioritaires | Défense en profondeur | à faire |
 | C6 | Matrice de séparation étendue : personne membre de deux établissements, références croisées en écriture, test statique des requêtes sans `etablissement_id` | Élevée | implémenté + testé en local (matrice : 40 tests, 2292 cas ; garde statique ; détail ci-dessous) |
@@ -217,3 +217,15 @@ Branche `ent-socle1-ecrans-roles` (fusionnée avec `ent-socle1-recuperation`). N
 - `/personnel/search` renvoie 100 personnes au plus : au-delà, un membre non listé s'affiche par un identifiant abrégé et l'ajout se fait par la recherche.
 - Les liens des e-mails de récupération pointent vers `/recuperation-passkey/<étape>` (sans `/web`) : les pages Leptos sont servies à ces adresses exactes ; le jeton est retiré de la barre d'adresse et l'action part d'un bouton (un aperçu de messagerie ne consomme pas le jeton).
 - Le nom du « 403 » d'escalade est interprété par l'écran (le serveur ne distingue pas l'escalade des autres refus) : le message évoque aussi la perte du droit de gérer les rôles.
+
+## Lots A8 et A9 (fin) : codes de secours, nouvelle connexion, confirmation forte
+
+**Codes de secours.** Dix codes à usage unique, réservés à qui a une passkey, créés par la personne depuis « Sécurité du compte ». Ils ne s'affichent qu'une fois ; la base ne garde que leur empreinte. Un code remplace la passkey, jamais le mot de passe. Un code faux donne la même réponse qu'un mauvais mot de passe ; les essais sont limités par compte. Chaque usage prévient la personne par e-mail et dit combien il en reste.
+
+**Nouvelle connexion.** La famille d'appareil (navigateur et système) est notée à chaque connexion réussie. À partir du deuxième appareil, la personne reçoit un e-mail sans lien. Une messagerie en panne ne bloque pas la connexion.
+
+**Confirmation forte.** `POST /auth/passkey/confirmer/start` puis `finish` rendent une preuve valable 5 minutes, une seule fois, à envoyer à la place du mot de passe actuel. Toute action qui demandait le mot de passe l'accepte donc sans changement. Côté web, le composant `ConfirmerParPasskey` se pose sous le champ. Côté serveur, `confirmation_ou_repli` sert aux gestes qui ne doivent jamais être empêchés : sans clé ni mot de passe, elle rend `Confirmation::Repli`, à journaliser, au lieu de refuser.
+
+**Délai de retrait.** `passkey_reset_delai_heures` (politique de sécurité de l'établissement) : tout de suite par défaut, sinon 4 ou 24 heures pendant lesquelles la personne prévenue peut annuler.
+
+**C3 (partiel).** Une clé de fichier préfixée par un autre établissement est refusée par `ent-db/src/objets.rs`, à l'écriture comme à la lecture, quel que soit l'appelant.

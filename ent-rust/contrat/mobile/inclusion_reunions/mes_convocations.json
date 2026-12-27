@@ -1,0 +1,19 @@
+{
+  "corps": [
+    {
+      "eleve_id": "e1",
+      "heure": "14:30:00",
+      "jour": "2027-01-12",
+      "lieu": "Salle 12",
+      "nature": "ess",
+      "nom": "Martin",
+      "prenom": "Léa",
+      "qualite": "professeur",
+      "releve": null,
+      "reunion_id": "r1",
+      "statut": "planifiee"
+    }
+  ],
+  "route": "GET /inclusion/mes-convocations",
+  "statut": 200
+}

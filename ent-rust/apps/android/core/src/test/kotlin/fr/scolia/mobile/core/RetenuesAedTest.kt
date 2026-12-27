@@ -96,4 +96,35 @@ class RetenuesAedTest {
         )
         ContratModule.verifier("exclusions_cours", mapOf("exclusions" to { c -> c.exclusionsDuJour("2027-03-08") }))
     }
+
+    private fun liste(etat: String, vararg l: Pair<String, String?>) =
+        ListeRetenue(s("s1", "2027-03-08", "16:00:00", etat), l.map { LigneRetenue("a${it.first}", it.first, "e", "N", presence = it.second) })
+
+    @Test
+    fun pointage_hors_ligne_envoie_seulement_ce_qui_manque() = runTest {
+        val j = JournalRetenue()
+        j.noter("s1", PointerRetenueBody(listOf(PointageRetenue("p1", "present"), PointageRetenue("p2", "absent"), PointageRetenue("p3", "present"), PointageRetenue("p4", "present"))))
+        val relu = JournalRetenue().apply { importer(j.exporter()) }
+        assertEquals(4, relu.nbEnAttente())
+        var envoye: PointerRetenueBody? = null
+        val b = relu.envoyer("s1", { liste("planifiee", "p1" to null, "p2" to "absent", "p3" to "excuse") }) { _, c -> envoye = c }
+        assertEquals(listOf("p1"), envoye!!.lignes.map { it.punitionId })
+        assertEquals(BilanRetenue(1, 1, 1), b)
+        assertEquals(0, relu.nbEnAttente())
+    }
+
+    @Test
+    fun pointage_hors_ligne_garde_le_journal_si_l_envoi_echoue() = runTest {
+        val j = JournalRetenue()
+        j.noter("s1", PointerRetenueBody(listOf(PointageRetenue("p1", "present"))))
+        runCatching { j.envoyer("s1", { liste("planifiee", "p1" to null) }) { _, _ -> throw ErreurApi.HorsLigne(null) } }
+        assertEquals(1, j.nbEnAttente())
+    }
+
+    @Test
+    fun exclusion_non_transmise() {
+        assertTrue(ExclusionRepli.nonTransmise(ErreurApi.HorsLigne(null)))
+        assertTrue(ExclusionRepli.nonTransmise(ErreurApi.Serveur(503)))
+        assertFalse(ExclusionRepli.nonTransmise(ErreurApi.NonAuthentifie("x")))
+    }
 }

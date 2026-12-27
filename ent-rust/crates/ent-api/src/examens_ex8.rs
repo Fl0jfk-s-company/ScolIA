@@ -20,6 +20,7 @@ type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
+        .route("/examens/mes-copies", get(mes_epreuves))
         .route("/examens/epreuves/{id}/copies", get(liste).post(ouvrir))
         .route("/examens/epreuves/{id}/copies/comptage", get(comptage))
         .route("/examens/epreuves/{id}/copies/repartition", post(repartir))
@@ -57,6 +58,10 @@ struct Correcteurs {
 #[derive(Debug, Deserialize)]
 struct Correcteur {
     correcteur_id: Uuid,
+}
+
+async fn mes_epreuves(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::examens_ex8::MesCopiesEpreuve>>> {
+    json(st.ent.examens_mes_copies_epreuves_for_actor(s.etablissement_id, s.user_id, &s.role).await)
 }
 
 async fn liste(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<CopieVue>>> {

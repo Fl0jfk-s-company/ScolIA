@@ -19,4 +19,12 @@ ignore = [
     # donc aucun code SQLite n'est compilé ni lié. Constaté le 2026-11-09 ; À FAIRE RELIRE.
     # À revoir à la montée de sqlx (>= 0.9) ou si SQLite est activé. Revue : 2027-02-01.
     "RUSTSEC-2026-0459",
+    # RUSTSEC-2026-0620 — `curve25519-dalek` 4.1.4, erreur de calcul du seul backend AVX-512.
+    # La crate vient de `crypto_box` 0.9.1 (urne du vote électronique) ; la version corrigée
+    # (>= 5.1.0) n'est pas compatible avec `crypto_box` stable. D'après l'avis, les versions
+    # 4.x n'activent AVX-512 qu'avec un compilateur nightly (l'ENT compile en stable) et la
+    # multiplication x25519 utilisée par `crypto_box` n'est pas concernée. Constaté le
+    # 2026-12-27 ; À FAIRE RELIRE. À retirer quand `crypto_box` >= 0.10 stable est pris.
+    # Revue : 2027-02-01.
+    "RUSTSEC-2026-0620",
 ]

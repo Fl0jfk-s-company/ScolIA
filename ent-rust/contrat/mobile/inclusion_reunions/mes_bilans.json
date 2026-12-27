@@ -1,0 +1,17 @@
+{
+  "corps": [
+    {
+      "deja_rediges": [
+        "Français"
+      ],
+      "eleve_id": "e1",
+      "jour": "2027-01-12",
+      "limite": "2027-01-10",
+      "nom": "Martin",
+      "prenom": "Léa",
+      "reunion_id": "r1"
+    }
+  ],
+  "route": "GET /inclusion/mes-bilans-a-rediger",
+  "statut": 200
+}

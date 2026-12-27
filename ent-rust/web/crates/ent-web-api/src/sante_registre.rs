@@ -111,4 +111,43 @@ impl ApiClient {
         )
         .await
     }
+
+    /// `GET /sante/registre/export?du=&au=` : CSV d'inspection (tracé par le serveur).
+    pub async fn sante_registre_export(
+        &self,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<Vec<u8>, ApiError> {
+        let (statut, octets) = crate::transport::envoyer_octets(
+            &self.url(&format!("/sante/registre/export?du={du}&au={au}")),
+            self.auth(),
+        )
+        .await?;
+        if (200..300).contains(&statut) {
+            Ok(octets)
+        } else {
+            Err(ApiError::depuis_statut(
+                statut,
+                String::from_utf8_lossy(&octets).into_owned(),
+            ))
+        }
+    }
+
+    /// `POST /sante/mouvements/{id}/corrections` : `champ` `arrivee_le`, `issue_le` (avec une heure) ou
+    /// `annulation` (sans heure) ; la correction reste visible.
+    pub async fn sante_corriger_mouvement(
+        &self,
+        id: Uuid,
+        champ: &str,
+        valeur: Option<DateTime<Utc>>,
+        motif: &str,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde::de::IgnoredAny>(
+            Methode::Post,
+            &format!("/sante/mouvements/{id}/corrections"),
+            Some(json!({ "champ": champ, "valeur": valeur, "motif": motif })),
+        )
+        .await
+        .map(|_| ())
+    }
 }

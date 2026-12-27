@@ -10,6 +10,8 @@
 
 pub mod catalogue;
 pub mod differences;
+pub mod edt_logiciels;
+pub mod facture_xml;
 pub mod garde_fous;
 pub mod memoire_source;
 pub mod rapprochement;

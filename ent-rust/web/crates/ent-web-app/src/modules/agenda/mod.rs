@@ -6,13 +6,21 @@
 //! l'audience sous les droits de l'auteur (R-AG8) et du fuseau de l'établissement ; les sources
 //! absentes sont **dites** (R-AG1). La date du jour n'est posée qu'après l'hydratation.
 
+pub mod abonnement;
+pub mod accueil_jour;
+pub mod campagnes;
+pub mod creneau;
 pub mod modele;
+pub mod programmes;
 pub mod rdv;
+pub mod rdv_creation;
+pub mod reunions;
 pub mod salles;
 pub mod salles_actions;
 pub mod salles_formulaire;
 pub mod salles_grille;
 pub mod salles_reglages;
+pub mod sessions;
 
 use chrono::NaiveDate;
 use ent_types::agenda::{

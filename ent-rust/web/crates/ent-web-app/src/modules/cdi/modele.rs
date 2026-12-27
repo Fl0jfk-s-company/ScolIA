@@ -34,11 +34,18 @@ pub fn sections(d: DroitsCdi) -> Vec<(&'static str, &'static str)> {
     let mut v = Vec::new();
     if d.lire {
         v.push(("catalogue", "Catalogue"));
+        v.push(("portail", "Portail"));
     }
     if d.preter {
         v.push(("comptoir", "Comptoir"));
         v.push(("series", "Séries de classe"));
         v.push(("pertes", "Pertes"));
+        v.push(("avis", "Relances et avis"));
+        v.push(("manuels", "Manuels"));
+    }
+    if d.exemplaires {
+        v.push(("fonds", "Le fonds"));
+        v.push(("periodiques", "Périodiques"));
     }
     if d.preter || d.localiser {
         v.push(("lieu", "Présences"));
@@ -53,6 +60,28 @@ pub fn sections(d: DroitsCdi) -> Vec<(&'static str, &'static str)> {
 }
 
 /// La section demandée si elle est proposée, sinon la première.
+/// Besoin d'un titre pour la classe choisie.
+pub fn resume_besoin(b: &ent_types::cdi_manuels::BesoinManuelDto) -> String {
+    let manque = if b.manque > 0 {
+        format!(", il en manque {}", b.manque)
+    } else {
+        String::new()
+    };
+    format!(
+        "{} : {} remis sur {} élève(s), {} disponible(s){manque}",
+        b.titre, b.remis, b.attendus, b.disponibles
+    )
+}
+
+/// États proposés au retour d'un manuel.
+pub const ETATS_RETOUR: [(&str, &str); 5] = [
+    ("neuf", "Neuf"),
+    ("bon", "Bon"),
+    ("use", "Usé"),
+    ("abime", "Abîmé"),
+    ("hors_service", "Hors service"),
+];
+
 /// R-CDI10 : attendu, et l'heure d'arrivée est dépassée de plus de dix minutes le jour même.
 pub fn non_arrive(
     statut: &str,
@@ -87,6 +116,14 @@ pub fn libelle_issue(code: &str) -> &'static str {
     }
 }
 
+/// « 12 attendus, 10 scannés, 2 manquants » : ce qui frappe d'abord.
+pub fn resume_recolement(b: &ent_types::cdi_stock::BilanRecolementCdi) -> String {
+    format!(
+        "{} attendu(s), {} scanné(s), {} manquant(s).",
+        b.attendus, b.scannes, b.manquants_total
+    )
+}
+
 pub const JOURS_SEMAINE: [(&str, &str); 7] = [
     ("1", "Lundi"),
     ("2", "Mardi"),
@@ -107,6 +144,102 @@ pub fn section_valide(d: DroitsCdi, demandee: &str) -> &'static str {
         .find(|(c, _)| *c == demandee)
         .or(s.first())
         .map_or("catalogue", |(c, _)| *c)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Périodiques
+// ---------------------------------------------------------------------------------------------------------------
+
+/// « 42,5 » → 4250 centimes ; vide : pas de coût.
+pub fn centimes_saisis(texte: &str) -> Result<Option<i64>, String> {
+    let t = texte.trim().replace(',', ".");
+    if t.is_empty() {
+        return Ok(None);
+    }
+    let (euros, centimes) = t.split_once('.').unwrap_or((t.as_str(), ""));
+    let chiffres = |s: &str| s.chars().all(|c| c.is_ascii_digit());
+    if euros.is_empty()
+        || euros.len() > 9
+        || !chiffres(euros)
+        || centimes.len() > 2
+        || !chiffres(centimes)
+    {
+        return Err("Coût invalide (exemple : 42,50).".to_string());
+    }
+    let e: i64 = euros.parse().map_err(|_| "Coût invalide.".to_string())?;
+    let c: i64 = format!("{centimes:0<2}")
+        .parse()
+        .map_err(|_| "Coût invalide.".to_string())?;
+    Ok(Some(e * 100 + c))
+}
+
+/// Une date saisie (`AAAA-MM-JJ`, ce que rend un champ de date).
+pub fn date_saisie(texte: &str) -> Option<chrono::NaiveDate> {
+    chrono::NaiveDate::parse_from_str(texte.trim(), "%Y-%m-%d").ok()
+}
+
+/// Gestes de bulletinage proposés selon l'état (le serveur reste juge).
+pub fn gestes_numero(etat: &str) -> &'static [(&'static str, &'static str)] {
+    match etat {
+        "attendu" => &[
+            ("recu", "Reçu"),
+            ("manquant", "Manquant"),
+            ("reclame", "Réclamer"),
+        ],
+        "manquant" => &[
+            ("recu", "Reçu"),
+            ("reclame", "Réclamer"),
+            ("attendu", "Remettre en attente"),
+        ],
+        "reclame" => &[
+            ("recu", "Reçu"),
+            ("reclame", "Relancer"),
+            ("manquant", "Manquant"),
+        ],
+        "recu" => &[("attendu", "Annuler la réception")],
+        _ => &[],
+    }
+}
+
+pub fn libelle_etat_numero(etat: &str) -> &str {
+    match etat {
+        "attendu" => "attendu",
+        "recu" => "reçu",
+        "manquant" => "manquant",
+        "reclame" => "réclamé",
+        autre => autre,
+    }
+}
+
+/// Texte de réclamation à copier, un par fournisseur, pour les numéros en souffrance.
+pub fn lettres_reclamation(
+    numeros: &[ent_types::cdi_periodiques::NumeroCdiDto],
+) -> Vec<(String, String)> {
+    let mut par: std::collections::BTreeMap<String, Vec<String>> =
+        std::collections::BTreeMap::new();
+    for n in numeros {
+        par.entry(
+            n.fournisseur
+                .clone()
+                .unwrap_or_else(|| "Fournisseur non renseigné".to_string()),
+        )
+        .or_default()
+        .push(format!(
+            "- {}, {} (attendu le {})",
+            n.titre,
+            n.libelle,
+            n.date_prevue.format("%d/%m/%Y")
+        ));
+    }
+    par.into_iter()
+        .map(|(f, lignes)| {
+            let texte = format!(
+                "Madame, Monsieur,\n\nSauf erreur de notre part, nous n'avons pas reçu les numéros suivants :\n{}\n\nMerci de nous les faire parvenir.\nCordialement,\nLe CDI",
+                lignes.join("\n")
+            );
+            (f, texte)
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -722,7 +855,7 @@ mod tests {
             localiser: false,
         };
         let codes = |d| sections(d).into_iter().map(|(c, _)| c).collect::<Vec<_>>();
-        assert_eq!(codes(lecteur), ["catalogue", "mes-prets"]);
+        assert_eq!(codes(lecteur), ["catalogue", "portail", "mes-prets"]);
         let docu = DroitsCdi {
             lire: true,
             cataloguer: true,
@@ -735,9 +868,14 @@ mod tests {
             codes(docu),
             [
                 "catalogue",
+                "portail",
                 "comptoir",
                 "series",
                 "pertes",
+                "avis",
+                "manuels",
+                "fonds",
+                "periodiques",
                 "lieu",
                 "mes-prets",
                 "reglages"
@@ -1086,5 +1224,15 @@ mod tests {
         assert!(issues_perte("degradation", false)
             .iter()
             .any(|(c, _)| *c == "repare"));
+    }
+
+    #[test]
+    fn les_saisies_des_periodiques() {
+        assert_eq!(centimes_saisis("42,5"), Ok(Some(4250)));
+        assert_eq!(centimes_saisis(""), Ok(None));
+        assert!(centimes_saisis("-3").is_err());
+        assert!(centimes_saisis("1.234").is_err());
+        assert!(date_saisie("2026-09-01").is_some());
+        assert_eq!(gestes_numero("recu").len(), 1);
     }
 }

@@ -235,6 +235,26 @@ pub struct ConsommationIaDto {
     pub plafond_mensuel_centimes: i64,
 }
 
+/// Une fonction de l'assistant dans le tableau des coûts du mois.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneCoutIaDto {
+    pub tache_code: String,
+    /// Demandes envoyées au modèle (les réponses sans modèle ne coûtent rien et ne sont pas comptées).
+    pub demandes: i64,
+    pub cout_estime_centimes: u64,
+}
+
+/// `GET /ia/consommation/etablissement` : le mois en cours, sans personne ni contenu.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CoutsIaDto {
+    pub lignes: Vec<LigneCoutIaDto>,
+    /// Calculé sur le total des jetons : peut être un peu inférieur à la somme des lignes (arrondies au-dessus).
+    pub total_estime_centimes: u64,
+    pub plafond_mensuel_centimes: i64,
+    /// Les chiffres viennent du faux modèle des essais.
+    pub simule: bool,
+}
+
 /// `POST /ia/retours` : mon retour sur une de mes demandes. Motifs : `inexact`, `incomplet`, `ton`, `inutilisable`, `sensible`, `autre`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RetourIaBody {

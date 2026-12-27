@@ -26,7 +26,7 @@ struct EcranExclusionsCours: View {
                 let jour = String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
                 return direct(ExclusionsCours.ordonner(try await modele.client!.exclusionsDuJour(jour)))
             }) { l, recharger in
-                Text(ExclusionsCours.resume(l)).font(.subheadline)
+                Text(ExclusionsCours.resume(l)).font(Academie.police(.subheadline))
                 ForEach(l) { e in
                     HStack {
                         Ligne(titre: e.eleveNom + (e.classe.map { " (\($0))" } ?? ""), detail: ExclusionsCours.statut(e) + "\n" + ExclusionsCours.detail(e))

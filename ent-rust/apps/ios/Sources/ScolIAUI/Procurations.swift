@@ -36,7 +36,7 @@ private struct ProcurationsEnfant: View {
     var body: some View {
         Form {
             Section {
-                Text("Confier pour trois mois au plus les actes du quotidien. Le secrétariat vérifie avant que cela vaille.").font(.subheadline)
+                Text("Confier pour trois mois au plus les actes du quotidien. Le secrétariat vérifie avant que cela vaille.").font(Academie.police(.subheadline))
                 if let i = info { Text(i) }
                 if let e = erreur { MessageErreur(texte: e) }
             }

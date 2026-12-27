@@ -5,5 +5,6 @@
 
 pub(crate) mod modele;
 mod page;
+mod reglages;
 
 pub use page::PagePilotage;

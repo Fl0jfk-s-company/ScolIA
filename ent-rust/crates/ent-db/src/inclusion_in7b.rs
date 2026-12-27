@@ -207,6 +207,7 @@ impl PgEnt {
                FROM ent_inc_tutorat t WHERE t.etablissement_id = $1 AND t.id = $2 FOR SHARE OF t")
             .bind(etab).bind(id).fetch_optional(&mut *conn).await.map_err(db)?.ok_or_else(introuvable)?;
         let est_tuteur = tuteur_user == Some(acteur);
+        self.exiger_eleve_visible_conn(conn, etab, acteur, role, eleve).await?;
         if self.in7b_gere(conn, etab, acteur, role, eleve).await? || (!gestion_seule && est_tuteur) {
             Ok((eleve, clos, est_tuteur))
         } else {
@@ -305,8 +306,10 @@ impl PgEnt {
               WHERE t.etablissement_id = $1 AND t.au IS NULL AND p.user_id = $2
               ORDER BY e.nom, e.prenom LIMIT 100")
             .bind(etab).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?;
+        let ids: Vec<Uuid> = l.iter().map(|x| x.1).collect();
+        let caches = self.eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &ids).await?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(tutorat_id, eleve_id, nom, prenom, objectif, du, derniere_rencontre)| MonTutore {
+        Ok(l.into_iter().filter(|x| !caches.contains(&x.1)).map(|(tutorat_id, eleve_id, nom, prenom, objectif, du, derniere_rencontre)| MonTutore {
             tutorat_id, eleve_id, nom, prenom, objectif, du, derniere_rencontre }).collect())
     }
 

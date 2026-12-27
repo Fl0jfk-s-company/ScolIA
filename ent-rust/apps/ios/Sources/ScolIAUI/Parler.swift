@@ -22,11 +22,11 @@ struct EcranParler: View {
     var body: some View {
         List {
             Section {
-                Text("Si tu es en danger maintenant, appelle d'abord.").font(.headline).foregroundStyle(.red)
+                Text("Si tu es en danger maintenant, appelle d'abord.").font(Academie.police(.headline)).foregroundStyle(.red)
                 ForEach(ParlerQuelquun.urgence) { Text("\($0.code) : \($0.libelle)") }
             }
             Section { Text(ParlerQuelquun.confidentialite) }
-            if let r = resultat { Section { Text(r).font(.headline).accessibilityAddTraits(.updatesFrequently) } }
+            if let r = resultat { Section { Text(r).font(Academie.police(.headline)).accessibilityAddTraits(.updatesFrequently) } }
             if let e = erreur { Section { MessageErreur(texte: e) } }
             Chargeur(modele: modele, cle: "parler-adultes", charger: {
                 direct((try? await modele.client!.adultesDeConfiance()) ?? [])
@@ -72,8 +72,8 @@ struct EcranParler: View {
 
     private func ligne(_ d: MaDemande) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(ParlerQuelquun.titre(d)).font(.headline)
-            Text(ParlerQuelquun.statut(d)).font(.subheadline).foregroundStyle(.secondary)
+            Text(ParlerQuelquun.titre(d)).font(Academie.police(.headline))
+            Text(ParlerQuelquun.statut(d)).font(Academie.police(.subheadline)).foregroundStyle(.secondary)
             ForEach(d.reponses, id: \.le) { Text("« \($0.texte) »") }
             ForEach(d.rendezVous) { r in
                 Text(ParlerQuelquun.libelleRdv(r))

@@ -139,6 +139,9 @@ pub struct LigneJournal {
     pub eleve_id: Option<Uuid>,
     pub objet: String,
     pub action: String,
+    pub acteur_nom: Option<String>,
+    /// Absent sans élève visé, ou pour un élève protégé que le lecteur ne doit pas connaître.
+    pub eleve_nom: Option<String>,
 }
 
 fn etat_invite(du: NaiveDate, au: NaiveDate, revoque: Option<DateTime<Utc>>, jour: NaiveDate) -> &'static str {
@@ -591,11 +594,22 @@ impl PgEnt {
                 return Err(introuvable());
             }
         }
-        let l = sqlx::query_as::<_, LigneJournal>(
-            "SELECT id, le, acteur_user_id, acteur_role, eleve_id, objet, action FROM ent_inc_acces
-              WHERE etablissement_id = $1 AND ($2::uuid IS NULL OR eleve_id = $2)
-              ORDER BY le DESC, id LIMIT $3")
+        let mut l = sqlx::query_as::<_, LigneJournal>(
+            "SELECT a.id, a.le, a.acteur_user_id, a.acteur_role, a.eleve_id, a.objet, a.action,
+                    (SELECT coalesce(nullif(u.display_name, ''), u.email) FROM ent_user u WHERE u.id = a.acteur_user_id) AS acteur_nom,
+                    (SELECT concat_ws(' ', e.prenom, e.nom) FROM ent_eleve e
+                      WHERE e.etablissement_id = a.etablissement_id AND e.id = a.eleve_id) AS eleve_nom
+               FROM ent_inc_acces a
+              WHERE a.etablissement_id = $1 AND ($2::uuid IS NULL OR a.eleve_id = $2)
+              ORDER BY a.le DESC, a.id LIMIT $3")
             .bind(etab).bind(eleve).bind(limite).fetch_all(&mut *tx).await.map_err(db)?;
+        let ids: Vec<Uuid> = l.iter().filter_map(|x| x.eleve_id).collect();
+        let caches = self.eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &ids).await?;
+        for x in &mut l {
+            if x.eleve_id.is_some_and(|e| caches.contains(&e)) {
+                x.eleve_nom = None;
+            }
+        }
         inc_tracer(&mut tx, etab, acteur, role, eleve, "journal", "lire").await?;
         tx.commit().await.map_err(db)?;
         Ok(l)

@@ -111,6 +111,9 @@ pub struct AppareilSession {
 pub struct PolitiqueSecurite {
     /// Rôles pour lesquels la passkey est obligatoire.
     pub passkey_obligatoire_roles: Vec<String>,
+    /// Délai avant qu'une réinitialisation de passkey prenne effet : 0 (tout de suite), 4 ou 24 heures.
+    #[serde(default)]
+    pub passkey_reset_delai_heures: i32,
 }
 
 /// Défi d'enrôlement renvoyé par `POST /auth/passkey/register/start`.

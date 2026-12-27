@@ -26,7 +26,7 @@ struct EcranMesMissions: View {
                     ForEach(m) { x in
                         VStack(alignment: .leading, spacing: 4) {
                             Ligne(titre: x.typeLibelle, detail: MesMissions.ligneMission(x), droite: MesMissions.etatMission(x))
-                            if !x.droitsAppliques { Text("Aucun droit n'est rattaché à cette mission.").font(.footnote) }
+                            if !x.droitsAppliques { Text("Aucun droit n'est rattaché à cette mission.").font(Academie.police(.footnote)) }
                         }
                     }
                 }
@@ -40,12 +40,12 @@ struct EcranMesMissions: View {
                     ForEach(p) { x in
                         VStack(alignment: .leading, spacing: 4) {
                             Ligne(titre: MesMissions.origineSignature(x.origine), detail: "\(MesMissions.documents(x)) · \(MesMissions.periode(x.du, x.au))", droite: MesMissions.etatPouvoir(x))
-                            if let f = x.formule, !f.isEmpty { Text(f).font(.footnote) }
+                            if let f = x.formule, !f.isEmpty { Text(f).font(Academie.police(.footnote)) }
                         }
                     }
                 }
             }
-            Text("Les nominations, délégations et intérims se gèrent sur le web.").font(.footnote)
+            Text("Les nominations, délégations et intérims se gèrent sur le web.").font(Academie.police(.footnote))
         }
         .navigationTitle("Missions et signatures")
     }

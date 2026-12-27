@@ -146,7 +146,7 @@ object Sante {
     /** Chemins de santé : aucune lecture ne doit passer par le cache hors ligne. */
     const val PREFIXE_CHEMINS = "/sante/"
 
-    /** Issues que le mobile propose : la remise à la famille, à l'internat ou au transport reste sur le web (contrôle d'identité). */
+    /** Issues que le mobile propose : la remise à la famille, à l'internat ou au transport passe par la fiche « famille et remise ». */
     val ISSUES = listOf("retour_classe", "secours", "parti_sans_autorisation", "non_arrive")
 
     /** Numéros d'appel des secours que le serveur accepte. */

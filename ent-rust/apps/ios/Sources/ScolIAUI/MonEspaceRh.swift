@@ -21,7 +21,7 @@ struct EcranMonEspaceRh: View {
                 Section { Text(PaieMoi.sansDossier) }
             } else if let echeances {
                 Section("Mes échéances") {
-                    if echeances.isEmpty { Text(PaieMoi.aucuneEcheance).font(.footnote) }
+                    if echeances.isEmpty { Text(PaieMoi.aucuneEcheance).font(Academie.police(.footnote)) }
                     ForEach(Array(PaieMoi.trierEcheances(echeances).enumerated()), id: \.offset) { _, e in
                         Ligne(titre: PaieMoi.libelleNature(e.nature),
                               detail: "\(PaieMoi.date(e.le)) · \(PaieMoi.phraseDelai(e.joursRestants))",
@@ -29,13 +29,13 @@ struct EcranMonEspaceRh: View {
                     }
                 }
                 Section("Mes visites") {
-                    if visites.isEmpty { Text(PaieMoi.aucuneVisite).font(.footnote) }
+                    if visites.isEmpty { Text(PaieMoi.aucuneVisite).font(Academie.police(.footnote)) }
                     ForEach(Array(visites.enumerated()), id: \.offset) { _, v in
                         Ligne(titre: PaieMoi.libelleMotif(v.motif),
                               detail: PaieMoi.detailVisite(v),
                               droite: PaieMoi.libelleEtat(v.etat))
                     }
-                    Text(PaieMoi.avisConfidentiel).font(.footnote)
+                    Text(PaieMoi.avisConfidentiel).font(Academie.police(.footnote))
                 }
                 // Rien à afficher tant que l'établissement n'exige aucune formation de moi.
                 if !formations.isEmpty { SectionMesFormations(formations: formations) }
@@ -97,7 +97,7 @@ private struct SectionMonIban: View {
 
     var body: some View {
         Section("Mon IBAN") {
-            if let message { Text(message).font(.footnote) }
+            if let message { Text(message).font(Academie.police(.footnote)) }
             ForEach(ibans, id: \.salarieId) { i in
                 Text("\(i.employeur) : \(i.ibanMasque ?? "aucun IBAN, votre salaire ne peut pas être viré")")
                 if let a = i.enAttenteMasque { Text("En attente de validation : \(a)") }

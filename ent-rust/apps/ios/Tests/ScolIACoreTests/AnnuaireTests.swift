@@ -41,6 +41,16 @@ final class AnnuaireTests: XCTestCase {
         XCTAssertEqual(Annuaire.libelleAlerte("inconnue"), "Point à vérifier avec la direction.")
     }
 
+    func testLaPresenceSeDemandeAvecLeDroit() {
+        let avec = Capacites.espace(me: me("cpe"), droits: [Droit(action: "edt.maintenant_lire", portee: "etablissement")])
+        let a = AgentResume(agentId: "g1", nomAffiche: "Severus Rogue", userId: "u1")
+        XCTAssertTrue(Annuaire.presenceDemandable(a, espace: avec))
+        XCTAssertFalse(Annuaire.presenceDemandable(a, espace: Capacites.espace(me: me("cpe"), droits: [])))
+        XCTAssertFalse(Annuaire.presenceDemandable(AgentResume(agentId: "g1", nomAffiche: "S"), espace: avec))
+        XCTAssertFalse(Annuaire.presenceDemandable(AgentResume(agentId: "g1", nomAffiche: "S", etat: "parti", userId: "u1"), espace: avec))
+        XCTAssertEqual(Annuaire.phrasePresence(PresenceProfesseur(present: false)), "Pas de cours prévu en ce moment.")
+    }
+
     func testRoutesAppelees() async throws {
         let s = FauxServeur([
             "GET /personnels/annuaire?q=rogue%20p&limite=50": (200, #"[{"agent_id":"g1","nom_affiche":"Severus Rogue","fonction_code":"prof","fonction_libelle":"Professeur","famille":"enseignant","etat":"actif","email":"s@x.fr","user_id":null,"identite_restreinte":false}]"#),
@@ -58,6 +68,7 @@ final class AnnuaireTests: XCTestCase {
         try await ContratModule.verifier("annuaire", cas: [
             "annuaire": { _ = try await $0.annuaire(recherche: "") },
             "mes_services": { _ = try await $0.mesServices() },
+            "presence": { c in let p = try await c.presenceMaintenant("u1"); XCTAssertTrue(p.present) },
         ])
     }
 }

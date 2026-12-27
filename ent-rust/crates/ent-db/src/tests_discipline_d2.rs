@@ -1295,7 +1295,7 @@ async fn d2_confiscation_et_contestation_par_la_famille() {
         .await
         .unwrap()
         .iter()
-        .any(|x| x.id == k.id));
+        .any(|x| x.id == k.id && !x.eleve_nom.trim().is_empty()));
     let r = ent
         .discipline_repondre_contestation_for_actor(
             etab,
@@ -1313,6 +1313,13 @@ async fn d2_confiscation_et_contestation_par_la_famille() {
         .discipline_contestation_famille_for_actor(etab, cast.parent_lea.user_id, "parent", k.id)
         .await
         .expect("le parent lit la réponse");
+    let fam = ent
+        .discipline_punitions_famille_for_actor(etab, cast.parent_lea.user_id, "parent", lea)
+        .await
+        .unwrap();
+    let carte = fam.iter().find(|f| f.id == p).expect("punition levée");
+    assert_eq!(carte.contestation_issue.as_deref(), Some("levee"));
+    assert!(carte.contestation_reponse.is_some() && !carte.contestation_en_cours);
     assert!(vu.reponse.is_some());
     assert!(ent
         .discipline_contestation_famille_for_actor(etab, cast.parent_tom.user_id, "parent", k.id)

@@ -3,8 +3,10 @@
 //! serveur) ; types d'`ent-types::personnels_missions`.
 
 use chrono::NaiveDate;
+use ent_types::personnels_delegations::DelegationObjetDto;
 use ent_types::personnels_missions::{
-    LotMissionsDto, MissionDto, NommerMissionBody, NommerPpLotBody, TableauPpDto, TypeMissionDto,
+    ExplicationAccesDto, LotMissionsDto, MissionDto, NommerMissionBody, NommerPpLotBody,
+    ReconductionDto, ReconduireMissionsBody, SimulationDto, TableauPpDto, TypeMissionDto,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -47,6 +49,72 @@ impl ApiClient {
             Methode::Post,
             &format!("/personnels/missions/{id}/annuler"),
             None,
+        )
+        .await
+    }
+
+    /// `POST /personnels/missions/{id}/transferer` : fin la veille, nouvelle mission le jour dit, même périmètre.
+    pub async fn transferer_mission(
+        &self,
+        id: Uuid,
+        agent: Uuid,
+        le: NaiveDate,
+    ) -> Result<MissionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/personnels/missions/{id}/transferer"),
+            Some(json!({ "agent_id": agent, "le": le })),
+        )
+        .await
+    }
+
+    /// `POST /personnels/missions/simuler` (PRS-102) : ce que la mission ouvrirait, rien n'est écrit.
+    pub async fn simuler_mission(
+        &self,
+        corps: &NommerMissionBody,
+    ) -> Result<SimulationDto, ApiError> {
+        let v = serde_json::to_value(corps)
+            .map_err(|_| ApiError::Decodage("requête illisible".into()))?;
+        self.appel(Methode::Post, "/personnels/missions/simuler", Some(v))
+            .await
+    }
+
+    /// `POST /personnels/missions/reconduire` (PRS-65) : proposition, ou application.
+    pub async fn reconduire_missions(
+        &self,
+        corps: &ReconduireMissionsBody,
+    ) -> Result<ReconductionDto, ApiError> {
+        let v = serde_json::to_value(corps)
+            .map_err(|_| ApiError::Decodage("requête illisible".into()))?;
+        self.appel(Methode::Post, "/personnels/missions/reconduire", Some(v))
+            .await
+    }
+
+    /// `GET /personnels/acces/expliquer` (PRS-101) : pourquoi cet agent voit cet élève. Consultation tracée.
+    pub async fn expliquer_acces(
+        &self,
+        agent: Uuid,
+        eleve: Uuid,
+    ) -> Result<ExplicationAccesDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/personnels/acces/expliquer?agent_id={agent}&eleve_id={eleve}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /personnels/delegations/mission` (PRS-80) : confier SA mission jusqu'à une date.
+    pub async fn deleguer_mission(
+        &self,
+        mission: Uuid,
+        delegataire: Uuid,
+        au: NaiveDate,
+    ) -> Result<DelegationObjetDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/personnels/delegations/mission",
+            Some(json!({ "mission_id": mission, "delegataire_agent_id": delegataire, "au": au })),
         )
         .await
     }

@@ -139,6 +139,8 @@ pub struct Relance {
     pub repondants: i64,
     /// Professeurs concernés sans aucune réponse : destinataires de la relance (socle 8).
     pub retardataires: Vec<Uuid>,
+    /// Noms des retardataires, par ordre alphabétique (affichage).
+    pub retardataires_noms: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -153,6 +155,7 @@ pub struct DemandePlage {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct LigneAgent {
     pub agent_user_id: Uuid,
+    pub nom: String,
     pub nb_voeux: i64,
     pub nb_statutaires: i64,
     pub nb_en_attente: i64,
@@ -352,6 +355,18 @@ async fn repondants(tx: &mut TenantTx<'_>, etab: Uuid, campagne: Uuid) -> Result
     .map_err(db)
 }
 
+/// Noms affichables des comptes (nom d'usage, à défaut l'adresse).
+async fn noms_agents(tx: &mut TenantTx<'_>, ids: &[Uuid]) -> Result<BTreeMap<Uuid, String>, EntDbError> {
+    let l: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, coalesce(nullif(btrim(display_name), ''), email) FROM ent_user WHERE id = ANY($1)",
+    )
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db)?;
+    Ok(l.into_iter().collect())
+}
+
 /// La campagne accepte des saisies : ouverte, et la date limite (jour de l'établissement) n'est pas passée.
 async fn exiger_saisie_ouverte(tx: &mut TenantTx<'_>, etab: Uuid, c: &Campagne) -> Result<(), EntDbError> {
     if c.etat != "ouverte" {
@@ -533,12 +548,15 @@ impl PgEnt {
             json!({ "campagne_id": id, "limite_le": c.limite_le, "retardataires": retardataires }),
         )
         .await?;
+        let mut retardataires_noms: Vec<String> = noms_agents(&mut tx, &retardataires).await?.into_values().collect();
+        retardataires_noms.sort_by_key(|n| n.to_lowercase());
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
         Ok(Relance {
             concernes: concernes.len() as i64,
             repondants: concernes.len() as i64 - retardataires.len() as i64,
             retardataires,
+            retardataires_noms,
         })
     }
 
@@ -850,6 +868,7 @@ impl PgEnt {
             }
             let l = agents.entry(v.agent_user_id).or_insert(LigneAgent {
                 agent_user_id: v.agent_user_id,
+                nom: String::new(),
                 nb_voeux: 0,
                 nb_statutaires: 0,
                 nb_en_attente: 0,
@@ -882,13 +901,20 @@ impl PgEnt {
                 }
             }
         }
+        let ids: Vec<Uuid> = agents.keys().copied().collect();
+        let noms = noms_agents(&mut tx, &ids).await?;
+        let mut par_agent: Vec<LigneAgent> = agents.into_values().collect();
+        for l in &mut par_agent {
+            l.nom = noms.get(&l.agent_user_id).cloned().unwrap_or_default();
+        }
+        par_agent.sort_by_key(|l| l.nom.to_lowercase());
         Ok(SyntheseVoeux {
             campagne,
             concernes: concernes.len() as i64,
             repondants: concernes.iter().filter(|p| reponses.contains(p)).count() as i64,
             en_attente,
             plages_demandees,
-            par_agent: agents.into_values().collect(),
+            par_agent,
             contradictions,
         })
     }

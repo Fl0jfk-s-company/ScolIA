@@ -43,7 +43,7 @@ use crate::tenant_tx::TenantTx;
 const JOURS_ENTRE_RELANCES_EN_RETARD: i64 = 7;
 
 /// Une classe pour une période : dates, échéance, état.
-struct ClassePeriode {
+pub(crate) struct ClassePeriode {
     periode_id: Uuid,
     classe_id: Uuid,
     annee_id: Uuid,
@@ -158,7 +158,7 @@ pub(crate) fn message_relance(
     (objet, message)
 }
 
-async fn classe_periode_tx(
+pub(crate) async fn classe_periode_tx(
     tx: &mut TenantTx<'_>,
     etab: Uuid,
     periode: Uuid,
@@ -318,7 +318,7 @@ impl PgEnt {
         Err(EntDbError::Forbidden)
     }
 
-    async fn eva_v16_caches(&self, etab: Uuid, acteur: Uuid, role: &str, ids: &[Uuid]) -> Result<HashSet<Uuid>, EntDbError> {
+    pub(crate) async fn eva_v16_caches(&self, etab: Uuid, acteur: Uuid, role: &str, ids: &[Uuid]) -> Result<HashSet<Uuid>, EntDbError> {
         let profil = self.profil_champs(etab, acteur, role).await?;
         self.proteges_caches(etab, role, &profil, ids).await
     }
@@ -827,7 +827,7 @@ impl PgEnt {
         })
     }
 
-    async fn eva_v16_manques_bac_tx(
+    pub(crate) async fn eva_v16_manques_bac_tx(
         tx: &mut TenantTx<'_>,
         etab: Uuid,
         cp: &ClassePeriode,

@@ -93,6 +93,15 @@ pub struct PaireVoisins {
     pub eleve_b_id: Uuid,
 }
 
+/// Une paire à séparer, telle que la gestion la relit.
+#[derive(Debug, Clone, Serialize)]
+pub struct VoisinsVue {
+    pub eleve_a_id: Uuid,
+    pub nom_a: String,
+    pub eleve_b_id: Uuid,
+    pub nom_b: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Probleme {
     /// `candidat_sans_place`, `salle_sans_responsable`, `capacite_depassee`, `voisins_adjacents`, `aucune_salle`, `salle_sans_surveillant`.
@@ -230,6 +239,21 @@ impl PgEnt {
             .bind(Uuid::new_v4()).bind(etab).bind(session).bind(a).bind(b).bind(acteur).execute(&mut *tx).await.map_err(erreur_garde)?;
         tx.commit().await.map_err(db)?;
         Ok(())
+    }
+
+    /// Paires à séparer d'une session (gestion).
+    pub async fn examens_voisins_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, session: Uuid) -> Result<Vec<VoisinsVue>, EntDbError> {
+        self.exa_gestion(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<(Uuid, String, Uuid, String)> = sqlx::query_as(
+            "SELECT v.eleve_a_id, a.prenom || ' ' || a.nom, v.eleve_b_id, b.prenom || ' ' || b.nom
+               FROM ent_exa_voisin_separe v
+               JOIN ent_eleve a ON a.etablissement_id = v.etablissement_id AND a.id = v.eleve_a_id
+               JOIN ent_eleve b ON b.etablissement_id = v.etablissement_id AND b.id = v.eleve_b_id
+              WHERE v.etablissement_id = $1 AND v.session_id = $2 ORDER BY 2, 4 LIMIT 500")
+            .bind(etab).bind(session).fetch_all(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l.into_iter().map(|(eleve_a_id, nom_a, eleve_b_id, nom_b)| VoisinsVue { eleve_a_id, nom_a, eleve_b_id, nom_b }).collect())
     }
 
     pub async fn examens_voisin_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, session: Uuid, p: PaireVoisins) -> Result<(), EntDbError> {

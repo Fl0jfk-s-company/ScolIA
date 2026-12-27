@@ -56,6 +56,24 @@ impl ApiClient {
             .await
     }
 
+    pub async fn cdi_retirer_responsable(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/cdi/lieu/responsables/{id}/retrait"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn cdi_annuler_fermeture(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/cdi/lieu/fermetures/{id}/annulation"),
+            None,
+        )
+        .await
+    }
+
     pub async fn cdi_ajouter_venues(
         &self,
         n: &NouvelleVenueCdi,

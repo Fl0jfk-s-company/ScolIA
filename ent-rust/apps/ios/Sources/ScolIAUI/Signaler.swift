@@ -26,12 +26,12 @@ struct EcranSignaler: View {
         Form {
             Section {
                 Text("Une donnée personnelle perdue, envoyée à la mauvaise personne ou consultée sans droit ? Signalez-le tout de suite : la direction a 72 heures pour agir. Aucune suite ne vise la personne qui signale.")
-                    .font(.subheadline)
+                    .font(Academie.police(.subheadline))
             }
             if let r = recu {
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Signalement \(r.reference) enregistré").font(.headline)
+                        Text("Signalement \(r.reference) enregistré").font(Academie.police(.headline))
                         Text(r.message.isEmpty ? "Merci : la direction est prévenue." : r.message)
                     }
                     .accessibilityElement(children: .combine)
@@ -39,10 +39,10 @@ struct EcranSignaler: View {
             }
             Section("Que s'est-il passé ?") {
                 TextField("En une phrase", text: $intitule, axis: .vertical).lineLimit(1...3)
-                if tente, let e = erreurIntitule { Text(e).font(.footnote).foregroundStyle(.red) }
+                if tente, let e = erreurIntitule { Text(e).font(Academie.police(.footnote)).foregroundStyle(.red) }
                 TextField("Précisions (facultatif)", text: $precisions, axis: .vertical).lineLimit(3...8)
                 Text(tente ? (erreurPrecisions ?? "") : "Ce qui est touché, combien de personnes à peu près, ce que vous avez déjà fait. N'y recopiez pas les données elles-mêmes.")
-                    .font(.footnote).foregroundStyle(tente && erreurPrecisions != nil ? .red : .secondary)
+                    .font(Academie.police(.footnote)).foregroundStyle(tente && erreurPrecisions != nil ? .red : .secondary)
                 Toggle("Aucune donnée personnelle n'est touchée (tentative d'hameçonnage, virus bloqué…)", isOn: $sansDonnee)
                 if let e = erreur { MessageErreur(texte: e) }
                 Button("Signaler") {

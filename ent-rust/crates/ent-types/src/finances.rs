@@ -632,6 +632,54 @@ pub struct SortieBody {
     pub motif: Option<String>,
 }
 
+/// Ce que coûterait ou rendrait une sortie à cette date, sans rien écrire (F16).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApercuSortieDto {
+    pub date_sortie: NaiveDate,
+    /// Avoirs que la sortie proposerait (un par ligne facturée dont des mois sont postérieurs à la sortie).
+    pub avoirs: Vec<ApercuAvoirDto>,
+    pub total_credit_centimes: i64,
+    /// Prélèvements « prévus » sur les seules factures de cet élève, à la date de sortie ou après : l'arrêt est proposé.
+    pub prelevements_a_venir: i64,
+    pub prelevements_a_venir_centimes: i64,
+    /// Échéances postérieures à la sortie, pas encore dans un lot : les prochains lots les prélèveraient.
+    #[serde(default)]
+    pub echeances_a_venir: i64,
+    /// Échéances que les lots ne reprennent plus : l'arrêt est en cours.
+    #[serde(default)]
+    pub echeances_arretees: i64,
+    /// Déjà partis à la banque (ou dans un fichier de lot produit) : jamais modifiés, à traiter à la main avec la famille.
+    #[serde(default)]
+    pub prelevements_remis: i64,
+    /// « Prévus » mais sur une facture partagée avec un frère ou une sœur : jamais arrêtés automatiquement.
+    #[serde(default)]
+    pub prelevements_partages: i64,
+    /// Réglage de l'établissement : l'arrêt se fait seul à l'enregistrement de la sortie.
+    #[serde(default)]
+    pub arret_automatique: bool,
+}
+
+/// Résultat de l'arrêt des prélèvements au départ.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArretPrelevementsDto {
+    pub annules: i64,
+    pub montant_centimes: i64,
+    pub remis: i64,
+    pub partages: i64,
+    /// Factures dont les échéances postérieures au départ ne seront plus reprises par les lots.
+    #[serde(default)]
+    pub factures: i64,
+    /// Lots déjà préparés qui portaient ces prélèvements : ils ne peuvent plus partir, il faut les annuler et les refaire.
+    #[serde(default)]
+    pub lots_a_refaire: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApercuAvoirDto {
+    pub libelle: String,
+    pub credit_centimes: i64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EvenementScolariteDto {
     pub eleve_id: Uuid,

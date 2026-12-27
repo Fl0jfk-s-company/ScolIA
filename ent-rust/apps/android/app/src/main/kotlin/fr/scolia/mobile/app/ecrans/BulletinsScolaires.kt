@@ -50,6 +50,7 @@ import fr.scolia.mobile.core.bulletinsEleve
 import fr.scolia.mobile.core.bulletinPdf
 import fr.scolia.mobile.core.detailBulletin
 import fr.scolia.mobile.core.livretFamille
+import fr.scolia.mobile.core.livretFamillePdf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -88,6 +89,7 @@ private fun ListeBulletins(modele: AppModele, eleveId: String, prenom: String?, 
         }
     }
     LivretPremierDegre(modele, eleveId)
+    PhotosFamille(modele, eleveId)
 }
 
 /** Livret du premier degré : la section n'apparaît que s'il y a une période validée. */
@@ -97,7 +99,10 @@ private fun LivretPremierDegre(modele: AppModele, eleveId: String) {
     Chargeur("livret-$eleveId", modele::sessionPerdue, {
         Lecture(client.livretFamille(eleveId), false, System.currentTimeMillis())
     }) { periodes, _ ->
-        if (periodes.isNotEmpty()) Titre("Livret scolaire")
+        if (periodes.isNotEmpty()) {
+            Titre("Livret scolaire")
+            PdfDocument(modele, "livret-pdf-$eleveId", "livret-fichier", "Voir le livret en PDF") { client.livretFamillePdf(eleveId) }
+        }
         periodes.forEach { p ->
             Text("${p.periode} · ${p.annee}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("livret-periode"))
             p.domaines.forEach { d -> Ligne(d.domaine, d.maitrise, modifier = Modifier.testTag("livret-ligne")) }
@@ -138,18 +143,24 @@ private fun DetailBulletinEcran(modele: AppModele, id: String, retour: () -> Uni
 @Composable
 private fun PdfBulletin(modele: AppModele, id: String) {
     val client = modele.client!!
+    PdfDocument(modele, "bulletin-$id", "bulletin", "Voir le bulletin en PDF") { client.bulletinPdf(id) }
+}
+
+/** Un PDF servi par l'ENT, affiché dans l'appli (rendu en mémoire, aucun partage ni copie durable) sur un geste explicite. */
+@Composable
+private fun PdfDocument(modele: AppModele, cle: String, tag: String, bouton: String, charger: suspend () -> ByteArray) {
     val contexte = LocalContext.current
     val largeur = contexte.resources.displayMetrics.widthPixels
-    var demande by remember(id) { mutableStateOf(false) }
-    var pages by remember(id) { mutableStateOf<List<Bitmap>?>(null) }
-    var erreur by remember(id) { mutableStateOf<String?>(null) }
+    var demande by remember(cle) { mutableStateOf(false) }
+    var pages by remember(cle) { mutableStateOf<List<Bitmap>?>(null) }
+    var erreur by remember(cle) { mutableStateOf<String?>(null) }
     if (!demande) {
-        Button(onClick = { demande = true }, modifier = Modifier.fillMaxWidth().testTag("bulletin-pdf")) { Text("Voir le bulletin en PDF") }
+        Button(onClick = { demande = true }, modifier = Modifier.fillMaxWidth().testTag("$tag-pdf")) { Text(bouton) }
         return
     }
-    LaunchedEffect(id) {
+    LaunchedEffect(cle) {
         try {
-            val octets = client.bulletinPdf(id)
+            val octets = charger()
             if (!CoffreDocuments.estPdf(octets)) erreur = BulletinsScolaires.MESSAGE_PDF_ILLISIBLE
             else pages = withContext(Dispatchers.IO) { rendre(contexte, octets, largeur) }
         } catch (e: ErreurApi.NonAuthentifie) {
@@ -164,11 +175,11 @@ private fun PdfBulletin(modele: AppModele, id: String) {
     }
     MessageErreur(erreur)
     val p = pages
-    if (p == null && erreur == null) Text("Ouverture du bulletin…")
+    if (p == null && erreur == null) Text("Ouverture du document…")
     p?.forEachIndexed { i, page ->
         Image(
             page.asImageBitmap(), contentDescription = "Page ${i + 1} sur ${p.size}", contentScale = ContentScale.FillWidth,
-            modifier = Modifier.fillMaxWidth().testTag("bulletin-page-$i"),
+            modifier = Modifier.fillMaxWidth().testTag("$tag-page-$i"),
         )
     }
 }

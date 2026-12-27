@@ -6,7 +6,11 @@
 use crate::{ErreurDemo, Jeu};
 use chrono::{Duration, NaiveDate, NaiveTime, TimeZone, Utc};
 use domain_eleve::publication::{CreerPublication, CritereAudience, SensCritere, TypeCritere};
-use domain_eleve::{CreerRepasActivite, FormuleCode, JoursMasque, RepasActiviteKind};
+
+use domain_eleve::{
+    Allergene, CategoriePlat, CreerRepasActivite, FormuleCode, JoursMasque, OptionMenu,
+    PresenceAllergene, RepasActiviteKind,
+};
 use ent_auth::{Action, Portee};
 use ent_db::competences_c1::{AjouterElement, CreerReferentiel};
 use ent_db::competences_c2::Positionner;
@@ -16,7 +20,9 @@ use ent_db::inclusion_in2::{NouveauBesoin, OuvrirDossier};
 use ent_db::instances_dem0::{AjouterSiege, CreerInstance};
 use ent_db::materiel_m1::{BienSaisie, InterventionSaisie, PretSaisie};
 use ent_db::orientation_or2::NouvelleActivite;
-use ent_db::{Droit, FormuleSaisie, PgEnt, RoleSaisie};
+
+use ent_db::{Droit, FormuleSaisie, LigneMenuSaisie, PgEnt, PlatSaisi, RoleSaisie};
+use ent_discipline::{ObjetConfisque, Origine, RemisePrevue, SensObservation};
 use ent_types::absences_personnels::DeclarerAbsenceBody;
 use ent_types::accueil::VisiteSaisieDto;
 use ent_types::comptabilite::ImporterReleveBody;
@@ -29,6 +35,7 @@ use ent_types::periscolaire::{
     AbonnerBody, ArretBody, CreerActiviteBody, CreerLigneBody, GenererSeancesBody, InscrireBody,
 };
 use ent_types::stages::{CreerPeriodeStageBody, CreerStageBody, PublicPeriodeDto};
+use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 
 fn etape<E: std::fmt::Display>(nom: &'static str) -> impl FnOnce(E) -> ErreurDemo {
@@ -49,6 +56,7 @@ struct Eleve {
 #[derive(Debug, Default)]
 pub struct RapportServices {
     pub formules_repas: usize,
+    pub menus: usize,
     pub activites: usize,
     pub inscriptions_activites: usize,
     pub lignes_transport: usize,
@@ -76,6 +84,9 @@ pub struct RapportServices {
     pub lots_prelevement: usize,
     pub signalements: usize,
     pub niveau_suivi_active: usize,
+    pub observations: usize,
+    pub confiscations: usize,
+    pub contestations: usize,
 }
 
 fn heure(h: u32, m: u32) -> NaiveTime {
@@ -109,6 +120,7 @@ pub async fn charger_services(
         .collect();
     let aujourd_hui = Utc::now().date_naive();
     restauration(ent, etab, direction, &mut r).await?;
+    menus(ent, jeu, etab, direction, &mut r).await?;
     periscolaire(ent, etab, direction, &eleves, aujourd_hui, &mut r).await?;
     transports(ent, etab, direction, &eleves, aujourd_hui, &mut r).await?;
     materiel(ent, etab, direction, &eleves, aujourd_hui, &mut r).await?;
@@ -130,6 +142,7 @@ pub async fn charger_services(
     lot_de_prelevements(ent, etab, direction, &mut r).await?;
     signalements(ent, jeu, etab, direction, &eleves, aujourd_hui, &mut r).await?;
     niveau_de_coordination(ent, jeu, etab, direction, aujourd_hui, &mut r).await?;
+    discipline_au_quotidien(ent, jeu, etab, &reels, &eleves, &mut r).await?;
     Ok(r)
 }
 
@@ -202,6 +215,146 @@ async fn restauration(
         .await
         .map_err(etape("formule de repas"))?;
         r.formules_repas += 1;
+    }
+    Ok(())
+}
+
+/// Allergènes annoncés par le jeu pour un menu, rapportés au plat concerné.
+fn allergenes_du(mots: &str) -> Vec<Allergene> {
+    mots.split(',')
+        .filter_map(|m| match m.trim() {
+            "gluten" => Some(Allergene::Gluten),
+            "lait" => Some(Allergene::Lait),
+            "poisson" => Some(Allergene::Poisson),
+            "arachide" => Some(Allergene::Arachides),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Plats et menus publiés du self (les écrans « Menus » du web et des applis), à partir des menus du jeu. Chaque
+/// plat reçoit ses quatorze déclarations : sans elles il n'est pas publiable.
+async fn menus(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    direction: Uuid,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    let Some(service) = ent
+        .list_repas_activites(etab)
+        .await
+        .map_err(etape("services de restauration"))?
+        .into_iter()
+        .find(|a| a.kind == RepasActiviteKind::Midi)
+    else {
+        return Ok(());
+    };
+    // Le jeu réduit de la CI n'a pas ce fichier : les autres services se chargent quand même.
+    let Some(t) = jeu.tables.get("63_restauration_menus") else {
+        return Ok(());
+    };
+    let (dates, entrees, plats, desserts, mentions) = (
+        t.colonne("date"),
+        t.colonne("entree"),
+        t.colonne("plat"),
+        t.colonne("dessert"),
+        t.colonne("allergenes"),
+    );
+    let mut connus: std::collections::HashMap<String, Uuid> = ent
+        .plats_lister_for_actor(etab, "direction", false)
+        .await
+        .map_err(etape("plats"))?
+        .into_iter()
+        .map(|p| (p.libelle, p.id))
+        .collect();
+    for i in 0..dates.len() {
+        let jour = NaiveDate::parse_from_str(dates[i], "%Y-%m-%d")
+            .map_err(|_| ErreurDemo::Ecriture(format!("date illisible : {}", dates[i])))?;
+        let deja = ent
+            .menus_semaine_for_actor(etab, "direction", service.id, jour)
+            .await
+            .map_err(etape("menus de la semaine"))?;
+        if deja.iter().any(|m| m.jour == jour) {
+            continue;
+        }
+        let dessert = desserts[i];
+        let dessert_lait = ["Yaourt", "Fromage", "Mousse"]
+            .iter()
+            .any(|m| dessert.starts_with(m));
+        let annonces = allergenes_du(mentions[i]);
+        let mut lignes = Vec::new();
+        for (libelle, categorie) in [
+            (entrees[i], CategoriePlat::Entree),
+            (plats[i], CategoriePlat::Plat),
+            (dessert, CategoriePlat::Dessert),
+        ] {
+            let plat_id = match connus.get(libelle) {
+                Some(id) => *id,
+                None => {
+                    let presents: Vec<Allergene> = match categorie {
+                        CategoriePlat::Plat => annonces
+                            .iter()
+                            .copied()
+                            .filter(|a| *a != Allergene::Arachides)
+                            .filter(|a| !(*a == Allergene::Lait && dessert_lait))
+                            .collect(),
+                        CategoriePlat::Dessert => annonces
+                            .iter()
+                            .copied()
+                            .filter(|a| {
+                                (*a == Allergene::Arachides && libelle.contains("arachide"))
+                                    || (*a == Allergene::Lait && dessert_lait)
+                            })
+                            .collect(),
+                        _ => Vec::new(),
+                    };
+                    let id = ent
+                        .plat_creer_for_actor(
+                            etab,
+                            "direction",
+                            PlatSaisi {
+                                libelle: libelle.into(),
+                                categorie,
+                                vegetarien: categorie != CategoriePlat::Plat
+                                    || libelle.contains("végétarien"),
+                                origine_viande: None,
+                                de_saison: false,
+                            },
+                        )
+                        .await
+                        .map_err(etape("plat"))?;
+                    let presences: Vec<_> = Allergene::TOUS
+                        .into_iter()
+                        .map(|a| {
+                            let p = if presents.contains(&a) {
+                                PresenceAllergene::Present
+                            } else {
+                                PresenceAllergene::Absent
+                            };
+                            (a, p)
+                        })
+                        .collect();
+                    ent.plat_allergenes_poser_for_actor(etab, "direction", id, &presences)
+                        .await
+                        .map_err(etape("allergènes du plat"))?;
+                    connus.insert(libelle.to_string(), id);
+                    id
+                }
+            };
+            lignes.push(LigneMenuSaisie {
+                option: None::<OptionMenu>,
+                plat_id,
+            });
+        }
+        let (menu_id, _) = ent
+            .menu_brouillon_poser_for_actor(etab, "direction", service.id, jour, &lignes)
+            .await
+            .map_err(etape("menu"))?;
+        ent.menu_publier_for_actor(etab, "direction", direction, menu_id, None)
+            .await
+            .map_err(etape("publication du menu"))?;
+        r.menus += 1;
     }
     Ok(())
 }
@@ -2196,6 +2349,176 @@ async fn niveau_de_coordination(
             .await
         {
             eprintln!("cercle veille : {e}");
+        }
+    }
+    Ok(())
+}
+
+/// Quelques gestes de vie scolaire : des observations et des objets confisqués saisis par le CPE, et une punition contestée
+/// par une famille. Les exclusions de cours naissent d'un appel et ne sont pas chargées.
+async fn discipline_au_quotidien(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    reels: &BTreeMap<String, Uuid>,
+    eleves: &[Eleve],
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    let Some((cpe, role_cpe)) = session_de(ent, jeu, etab, "cpe", 0).await? else {
+        return Ok(());
+    };
+    let Some(premier) = eleves.get(5) else {
+        return Ok(());
+    };
+    if !ent
+        .discipline_observations_eleve_for_actor(etab, cpe, &role_cpe, premier.id)
+        .await
+        .map_err(etape("observations"))?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    for (rang, sens, texte, visible) in [
+        (
+            5,
+            SensObservation::Positive,
+            "A aidé une camarade à rattraper son cours.",
+            true,
+        ),
+        (
+            38,
+            SensObservation::Positive,
+            "Participation remarquée depuis la rentrée.",
+            true,
+        ),
+        (
+            77,
+            SensObservation::Negative,
+            "Trois oublis de matériel cette semaine.",
+            true,
+        ),
+        (
+            121,
+            SensObservation::Negative,
+            "Agitation répétée en permanence.",
+            false,
+        ),
+    ] {
+        let Some(e) = eleves.get(rang) else {
+            continue;
+        };
+        match ent
+            .discipline_observer_for_actor(
+                etab,
+                cpe,
+                &role_cpe,
+                &[e.id],
+                sens,
+                None,
+                texte,
+                Some(visible),
+                None,
+                Origine::Ecran,
+            )
+            .await
+        {
+            Ok(v) => r.observations += v.len(),
+            Err(err) => eprintln!("observation refusée : {err}"),
+        }
+    }
+    for (rang, objet, remise) in [
+        (12, ObjetConfisque::Telephone, RemisePrevue::EleveFinJournee),
+        (64, ObjetConfisque::Telephone, RemisePrevue::Famille),
+        (
+            150,
+            ObjetConfisque::Ecouteurs,
+            RemisePrevue::EleveFinJournee,
+        ),
+    ] {
+        let Some(e) = eleves.get(rang) else {
+            continue;
+        };
+        match ent
+            .discipline_confisquer_for_actor(
+                etab,
+                cpe,
+                &role_cpe,
+                e.id,
+                objet,
+                None,
+                remise,
+                None,
+                Origine::Ecran,
+            )
+            .await
+        {
+            Ok(_) => r.confiscations += 1,
+            Err(err) => eprintln!("confiscation refusée : {err}"),
+        }
+    }
+    contester_des_punitions(ent, jeu, etab, (cpe, &role_cpe), reels, r).await
+}
+
+/// Deux familles contestent la punition de leur enfant : la direction a des réponses à rendre.
+async fn contester_des_punitions(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    cpe: (Uuid, &str),
+    reels: &BTreeMap<String, Uuid>,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    let liens = jeu
+        .tables
+        .get("12_liens_responsables")
+        .ok_or(ErreurDemo::Lecture("12_liens_responsables".into()))?;
+    let comptes = jeu
+        .tables
+        .get("14_comptes")
+        .ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let (responsables, enfants) = (liens.colonne("responsable_id"), liens.colonne("eleve_id"));
+    let (sujets, courriels, mdps) = (
+        comptes.colonne("sujet_id"),
+        comptes.colonne("courriel"),
+        comptes.colonne("mot_de_passe_demo"),
+    );
+    let compte: HashMap<&str, usize> = sujets.iter().enumerate().map(|(i, s)| (*s, i)).collect();
+    // Les punitions datent du chargement de la vie scolaire : on parcourt les familles jusqu'à en trouver deux.
+    for (responsable, enfant) in responsables.iter().zip(&enfants).take(400) {
+        if r.contestations >= 2 {
+            break;
+        }
+        let (Some(&i), Some(&eleve)) = (compte.get(responsable), reels.get(*enfant)) else {
+            continue;
+        };
+        let donnees = ent
+            .discipline_punitions_eleve_for_actor(etab, cpe.0, cpe.1, eleve)
+            .await
+            .map_err(etape("punitions"))?;
+        if !donnees.is_empty() {
+            let session = ent
+                .login(courriels[i], mdps[i], etab)
+                .await
+                .map_err(etape("connexion d'une famille"))?;
+            let punitions = ent
+                .discipline_punitions_famille_for_actor(etab, session.user_id, &session.role, eleve)
+                .await
+                .unwrap_or_default();
+            if let Some(p) = punitions.iter().find(|p| p.contestable) {
+                match ent
+                    .discipline_contester_punition_for_actor(
+                        etab,
+                        session.user_id,
+                        &session.role,
+                        p.id,
+                        "Notre enfant dit ne pas avoir été à l'origine des faits (démonstration).",
+                    )
+                    .await
+                {
+                    Ok(_) => r.contestations += 1,
+                    Err(err) => eprintln!("contestation refusée : {err}"),
+                }
+            }
         }
     }
     Ok(())

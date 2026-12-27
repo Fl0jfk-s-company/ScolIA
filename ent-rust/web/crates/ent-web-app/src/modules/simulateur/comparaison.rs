@@ -50,7 +50,7 @@ pub fn Comparer(liste: Vec<SimScenarioResume>) -> impl IntoView {
                     let rangs = l.iter().map(|s| s.annees.len()).max().unwrap_or(0) as u32;
                     view! {
                         <div class="ui-tableau-defile">
-                            <table class="ui-table">
+                            <table class="ui-tableau">
                                 <caption>"Élèves (divisions) et écart avec le départ"</caption>
                                 <thead><tr>
                                     <th scope="col">"Année"</th>

@@ -1457,13 +1457,18 @@ impl PgEnt {
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         annee_tx(&mut tx, etab, b.annee_source_id).await?;
         let (debut, fin) = annee_tx(&mut tx, etab, b.annee_cible_id).await?;
-        let sources: Vec<(Uuid, Uuid, String, Uuid, String, bool, bool)> = sqlx::query_as(
+        type Source = (Uuid, Uuid, String, Uuid, String, bool, bool, String, bool);
+        let sources: Vec<Source> = sqlx::query_as(
             "SELECT m.id, m.type_id, t.code, m.agent_id, btrim(coalesce(pe.prenom || ' ', '') || pe.nom),
                     EXISTS (SELECT 1 FROM ent_mission_perimetre p
                              WHERE p.etablissement_id = m.etablissement_id AND p.mission_id = m.id
                                AND p.nature IN ('classe', 'groupe')),
                     EXISTS (SELECT 1 FROM ent_mission r WHERE r.etablissement_id = m.etablissement_id
-                               AND r.origine = 'reconduction' AND r.origine_ref = m.id AND r.annule_le IS NULL)
+                               AND r.origine = 'reconduction' AND r.origine_ref = m.id AND r.annule_le IS NULL),
+                    t.libelle,
+                    EXISTS (SELECT 1 FROM ent_mission_perimetre p
+                             WHERE p.etablissement_id = m.etablissement_id AND p.mission_id = m.id
+                               AND p.nature = 'groupe')
                FROM ent_mission m
                JOIN ent_mission_type t ON t.id = m.type_id AND t.annuelle AND t.actif
                     AND t.proprietaire_socle IS NULL
@@ -1483,7 +1488,7 @@ impl PgEnt {
             .map(|c| (c.mission_id, c.cible_id))
             .collect();
         let mut props = Vec::new();
-        for (mid, type_id, code, agent, nom, vise_classe, deja) in sources {
+        for (mid, type_id, code, agent, nom, vise_classe, deja, type_libelle, vise_groupe) in sources {
             let (engage,): (bool,) = sqlx::query_as(
                 "SELECT EXISTS (SELECT 1 FROM ent_agent_engagement e
                                  WHERE e.etablissement_id = $1 AND e.agent_id = $2
@@ -1567,6 +1572,8 @@ impl PgEnt {
             props.push(PropositionReconductionDto {
                 mission_id: mid,
                 type_code: code,
+                type_libelle,
+                vise_groupe,
                 agent_id: agent,
                 agent: nom,
                 etat: etat.to_string(),

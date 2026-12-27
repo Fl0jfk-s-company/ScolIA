@@ -68,6 +68,9 @@ fn FormulaireProfil(
     let directeur = RwSignal::new(String::new());
     let seuil = RwSignal::new(String::new());
     let mois = RwSignal::new(String::new());
+    let limite_matin = RwSignal::new(String::new());
+    let limite_apres_midi = RwSignal::new(String::new());
+    let alerte = RwSignal::new(true);
     let jours: [(&str, RwSignal<bool>); 7] = [
         "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche",
     ]
@@ -81,6 +84,9 @@ fn FormulaireProfil(
         directeur.set(f.directeur);
         seuil.set(f.seuil);
         mois.set(f.mois);
+        limite_matin.set(f.limite_matin);
+        limite_apres_midi.set(f.limite_apres_midi);
+        alerte.set(f.alerte);
         for ((_, coche), valeur) in jours.iter().zip(f.jours) {
             coche.set(valeur);
         }
@@ -95,6 +101,9 @@ fn FormulaireProfil(
             directeur: directeur.get_untracked(),
             seuil: seuil.get_untracked(),
             mois: mois.get_untracked(),
+            limite_matin: limite_matin.get_untracked(),
+            limite_apres_midi: limite_apres_midi.get_untracked(),
+            alerte: alerte.get_untracked(),
             jours: jours.map(|(_, c)| c.get_untracked()),
         };
         let saisie = match composer_profil(&site.get_untracked(), &f) {
@@ -140,6 +149,9 @@ fn FormulaireProfil(
         <div class="ui-barre-filtres">
             <ChampTexte id="ec-seuil" libelle="Seuil de signalement (demi-journées)" valeur=seuil/>
             <Selection id="ec-mois" libelle="Période de comptage" valeur=mois options=mois_options/>
+            <ChampTexte id="ec-lim-matin" libelle="Appel du matin attendu avant" valeur=limite_matin genre="time"/>
+            <ChampTexte id="ec-lim-apm" libelle="Appel de l'après-midi attendu avant" valeur=limite_apres_midi genre="time"/>
+            <Case id="ec-alerte".to_string() libelle="Prévenir l'enseignant, puis le directeur, d'un appel en retard" coche=alerte/>
             <Bouton en_cours=en_cours on_click=enregistrer>"Enregistrer l'école"</Bouton>
         </div>
     }

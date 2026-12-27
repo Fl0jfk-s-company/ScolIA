@@ -582,6 +582,28 @@ impl PolitiqueFichiers {
         self.taille_max(usage).div_ceil(3) * 4 + 16 * KIB
     }
 
+    /// Taille et antivirus seulement, pour un texte dont l'appelant contrôle lui-même la forme (facture électronique XML) : aucun type
+    /// n'est reconnu ici et le nom n'est pas contrôlé. Même règle d'échec fermé que [`Self::valider`].
+    pub fn analyser_texte(&self, usage: UsageFichier, nom: &str, octets: &[u8]) -> Result<(), ErreurFichier> {
+        let max = self.taille_max(usage);
+        if octets.is_empty() {
+            return Err(ErreurFichier::Vide);
+        }
+        if octets.len() > max {
+            return Err(ErreurFichier::TropGros { max });
+        }
+        match self.analyseur.analyser(&ContexteAnalyse {
+            usage,
+            type_fichier: TypeFichier::Texte,
+            nom,
+            octets,
+        }) {
+            VerdictAnalyse::Sain => Ok(()),
+            VerdictAnalyse::Infecte(m) => Err(ErreurFichier::Infecte(m)),
+            VerdictAnalyse::Indisponible => Err(ErreurFichier::AnalyseIndisponible),
+        }
+    }
+
     /// Valide un dépôt. `declare` = type annoncé par le client (jamais fiable).
     pub fn valider(
         &self,

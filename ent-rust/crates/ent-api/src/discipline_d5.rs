@@ -16,7 +16,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use ent_db::discipline_d3::{Decision, ExemplaireVue};
 use ent_db::discipline_d5::{
     AjouterMembre, AuditionVue, Auditionner, Convoquer, DecisionConseil, DecisionConseilVue, DossierAppel,
-    DossierMembre, FormerRecours, MembreVue, MotifReport, OuvrirSeance, PlanifierSeance, RecoursVue, ReporterSeance,
+    DossierMembre, FormerRecours, MaSeanceConseil, MembreVue, MotifReport, OuvrirSeance, PlanifierSeance, RecoursVue, ReporterSeance,
     SeanceDetail, SeanceVue, SiegeEntree, TachesConseil, TrancherRecours, VoteVue, Voter,
 };
 use ent_db::discipline_d6::{AvisConseil, AvisVue, DecisionApresAvis, DecisionApresAvisVue};
@@ -57,6 +57,8 @@ pub fn routes() -> Router<AppState> {
         .route("/discipline/conseil/seances/{id}/copie-recteur", post(copie_recteur))
         .route("/discipline/conseil/seances/{id}/procedures/{pid}/dossier", get(dossier_membre))
         .route("/discipline/conseil/taches", get(taches))
+        // Porte d'entrée des membres qui siègent (DIS-204) : le siège fait foi, aucun droit d'action requis.
+        .route("/discipline/conseil/mes-seances", get(mes_seances))
         // Lot D6 (privé) : avis du conseil, décision du chef après avis.
         .route("/discipline/conseil/seances/{id}/avis", post(avis))
         .route("/discipline/procedures/{id}/avis-conseil", get(avis_procedure))
@@ -600,6 +602,15 @@ async fn decisions_apres_avis(State(state): State<AppState>, session: EntSession
     state
         .ent
         .discipline_decisions_apres_avis_dues_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn mes_seances(State(state): State<AppState>, session: EntSession) -> Res<Json<Vec<MaSeanceConseil>>> {
+    state
+        .ent
+        .discipline_mes_seances_conseil_for_actor(session.etablissement_id, session.user_id, &session.role)
         .await
         .map(Json)
         .map_err(map_db)

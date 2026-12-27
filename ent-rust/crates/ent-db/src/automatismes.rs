@@ -123,6 +123,15 @@ pub const AUTOMATISMES: &[AutomatismeDeclare] = &[
         Some("assiduite.verification"),
     ),
     a(
+        "controles.passage",
+        31,
+        "Contrôles de cohérence",
+        "Repère les fiches à corriger, pour les seuls contrôles que l'établissement a cochés. Ne corrige rien.",
+        false,
+        Mode::Obligatoire,
+        Some("controles.passage"),
+    ),
+    a(
         "delegation.balayage",
         1,
         "Expiration des délégations",
@@ -202,6 +211,15 @@ pub const AUTOMATISMES: &[AutomatismeDeclare] = &[
         true,
         Mode::Obligatoire,
         Some("notifications.expedition"),
+    ),
+    a(
+        "regles.balayage",
+        31,
+        "Règles de l'établissement",
+        "Crée les tâches prévues par les règles que l'établissement a créées puis fait valider. Aucune règle par défaut.",
+        false,
+        Mode::Obligatoire,
+        Some("regles.balayage"),
     ),
     a(
         "rgpd.purges",

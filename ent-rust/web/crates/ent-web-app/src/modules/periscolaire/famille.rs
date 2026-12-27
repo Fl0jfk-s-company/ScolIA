@@ -29,6 +29,8 @@ pub fn PageActivitesEnfant() -> impl IntoView {
             sous_titre="Études, ateliers et accompagnement : inscription, liste d'attente et prochaines séances.".to_string()
         />
         <RetourEcriture ecriture=ecriture/>
+        <p><a href="/web/covoiturage">"Covoiturage entre familles"</a></p>
+        <super::services::InfosFamille/>
         {move || match activites.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des activités…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| activites.refetch())/> }.into_any(),

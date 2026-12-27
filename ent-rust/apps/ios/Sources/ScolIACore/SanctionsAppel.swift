@@ -196,3 +196,19 @@ public extension ApiClient {
         try decoder(try await envoyer("POST", "/discipline/incidents", corps: try Self.encodeur.encode(corps), cle: cle))
     }
 }
+
+/// Repli quand l'exclusion n'a pas pu être transmise : l'élève ne doit pas circuler sans que la vie scolaire le sache.
+public enum ExclusionRepli {
+    public static let consigne = "L'exclusion n'est peut-être PAS transmise à la vie scolaire. Gardez l'élève en classe, ou faites-le accompagner et prévenez la vie scolaire de vive voix ou par téléphone. Réessayez dès que le réseau revient."
+    public static let prevenue = "J'ai prévenu la vie scolaire"
+
+    public static func banniere(_ nom: String) -> String { "Exclusion de \(nom) non transmise : prévenez la vie scolaire, puis réessayez." }
+
+    /// Échec sans réponse fiable du serveur ; un refus motivé s'affiche tel quel.
+    public static func nonTransmise(_ e: Error) -> Bool {
+        switch e as? ErreurApi {
+        case .horsLigne, .serveur: return true
+        default: return false
+        }
+    }
+}

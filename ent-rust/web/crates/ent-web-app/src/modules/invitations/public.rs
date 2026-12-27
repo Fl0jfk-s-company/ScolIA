@@ -6,7 +6,7 @@ use ent_web_ui::{Alerte, Bouton, Case, ChampTexte, Niveau, Selection, Squelette}
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_meta::Title;
-use leptos_router::hooks::{use_params_map, use_query_map};
+use leptos_router::hooks::{use_location, use_params_map, use_query_map};
 use uuid::Uuid;
 
 use crate::noyau::temps::date_heure_paris;
@@ -64,7 +64,7 @@ fn Invitation(client: ClientAccueilPublic, slug: String) -> impl IntoView {
                     {if !i.ouvert {
                         view! { <Alerte niveau=Niveau::Info titre="Les réponses sont closes."/> }.into_any()
                     } else {
-                        view! { <Reponse client=client slug=slug invitation=i/> }.into_any()
+                        view! { <Acces client=client slug=slug invitation=i/> }.into_any()
                     }}
                 }.into_any()
             }
@@ -72,20 +72,114 @@ fn Invitation(client: ClientAccueilPublic, slug: String) -> impl IntoView {
     }
 }
 
+/// Avec `#lien=…` : la réponse de l'invité désigné. Sans lien : réponse libre si la liste est ouverte,
+/// sinon demande de renvoi du lien.
 #[component]
-fn Reponse(client: ClientAccueilPublic, slug: String, invitation: InvPubliqueDto) -> impl IntoView {
+fn Acces(client: ClientAccueilPublic, slug: String, invitation: InvPubliqueDto) -> impl IntoView {
+    let jeton = location_jeton();
+    let source = StoredValue::new((client, slug, invitation));
+    match jeton {
+        Some(jeton) => {
+            let j = StoredValue::new(jeton);
+            let lien = LocalResource::new(move || {
+                let (client, slug, _) = source.get_value();
+                async move { client.lien_invitation(&slug, j.get_value()).await }
+            });
+            view! {
+                {move || match lien.get() {
+                    None => view! { <Squelette lignes=3 libelle="Chargement de votre invitation…"/> }.into_any(),
+                    Some(Err(_)) => {
+                        let (client, slug, _) = source.get_value();
+                        view! {
+                            <Alerte niveau=Niveau::Erreur titre="Ce lien n'est plus valable."/>
+                            <Renvoi client=client slug=slug/>
+                        }.into_any()
+                    }
+                    Some(Ok(l)) => {
+                        let (client, slug, invitation) = source.get_value();
+                        view! { <Reponse client=client slug=slug invitation=invitation jeton=j.get_value() connu=l/> }.into_any()
+                    }
+                }}
+            }.into_any()
+        }
+        None => {
+            let (client, slug, invitation) = source.get_value();
+            if invitation.liste_obligatoire {
+                view! {
+                    <p>"Cette invitation est personnelle. Ouvrez le lien reçu par courriel, ou demandez-le à nouveau."</p>
+                    <Renvoi client=client slug=slug/>
+                }.into_any()
+            } else {
+                view! { <Reponse client=client slug=slug invitation=invitation/> }.into_any()
+            }
+        }
+    }
+}
+
+/// Le jeton est lu dans le fragment de l'adresse, jamais envoyé avec la page.
+fn location_jeton() -> Option<String> {
+    use_location()
+        .hash
+        .get_untracked()
+        .trim_start_matches('#')
+        .strip_prefix("lien=")
+        .filter(|j| !j.is_empty())
+        .map(str::to_string)
+}
+
+#[component]
+fn Renvoi(client: ClientAccueilPublic, slug: String) -> impl IntoView {
+    let email = RwSignal::new(String::new());
+    let retour = RwSignal::new(None::<(bool, String)>);
+    let en_cours = RwSignal::new(false);
+    let cible = StoredValue::new((client, slug));
+    let envoyer = Callback::new(move |_| {
+        let (client, slug) = cible.get_value();
+        let e = email.get_untracked();
+        en_cours.set(true);
+        spawn_local(async move {
+            let r = client.renvoyer_lien_invitation(&slug, e).await;
+            en_cours.set(false);
+            retour.set(Some(match r {
+                Ok(a) => (true, a.message),
+                Err(e) => (false, e.message_utilisateur()),
+            }));
+        });
+    });
+    view! {
+        <h2>"Recevoir mon lien"</h2>
+        <ChampTexte id="inv-renvoi" libelle="Adresse e-mail connue de l'établissement" valeur=email genre="email" autocomplete="email"/>
+        {move || retour.get().map(|(ok, texte)| view! {
+            <Alerte niveau=if ok { Niveau::Succes } else { Niveau::Erreur } titre=texte/>
+        })}
+        <Bouton on_click=envoyer en_cours=en_cours>"Recevoir mon lien"</Bouton>
+    }
+}
+
+#[component]
+fn Reponse(
+    client: ClientAccueilPublic,
+    slug: String,
+    invitation: InvPubliqueDto,
+    #[prop(optional, into)] jeton: Option<String>,
+    #[prop(optional, into)] connu: Option<InvLienDto>,
+) -> impl IntoView {
     let t = || RwSignal::new(String::new());
-    let (prenom, nom, naissance, email, site_web) = (t(), t(), t(), t(), t());
-    let presence = RwSignal::new(true);
-    let personnes = RwSignal::new("1".to_string());
+    let (prenom, nom, email, site_web) = (t(), t(), t(), t());
+    if let Some(c) = &connu {
+        email.set(c.email.clone());
+    }
+    let presence = RwSignal::new(connu.as_ref().and_then(|c| c.presence).unwrap_or(true));
+    let personnes = RwSignal::new(connu.as_ref().map_or(1, |c| c.personnes.max(1)).to_string());
+    let jeton = StoredValue::new(jeton);
     let retour = RwSignal::new(None::<(bool, String)>);
     let en_cours = RwSignal::new(false);
     let cible = StoredValue::new((client, slug));
     let envoyer = Callback::new(move |_| {
         let b = InvRepondreBody {
+            jeton: jeton.get_value(),
             prenom: prenom.get_untracked(),
             nom: nom.get_untracked(),
-            naissance: naissance.get_untracked().parse().ok(),
             email: email.get_untracked(),
             presence: presence.get_untracked(),
             personnes: personnes.get_untracked().parse().unwrap_or(1),
@@ -111,12 +205,13 @@ fn Reponse(client: ClientAccueilPublic, slug: String, invitation: InvPubliqueDto
         {invitation.complet.then(|| view! {
             <Alerte niveau=Niveau::Info titre="Toutes les places sont prises : seules les réponses négatives sont enregistrées."/>
         })}
-        {invitation.liste_obligatoire.then(|| view! {
-            <p>"Indiquez le prénom et le nom de la personne invitée (par exemple l'élève). La date de naissance ne sert qu'en cas d'homonymes."</p>
-        })}
-        <ChampTexte id="inv-prenom" libelle="Prénom de la personne invitée" valeur=prenom/>
-        <ChampTexte id="inv-nom" libelle="Nom de la personne invitée" valeur=nom/>
-        <ChampTexte id="inv-naissance" libelle="Date de naissance" valeur=naissance genre="date"/>
+        {match connu {
+            Some(c) => view! { <p>{format!("Réponse pour {} {}.", c.prenom, c.nom)}</p> }.into_any(),
+            None => view! {
+                <ChampTexte id="inv-prenom" libelle="Prénom de la personne invitée" valeur=prenom/>
+                <ChampTexte id="inv-nom" libelle="Nom de la personne invitée" valeur=nom/>
+            }.into_any(),
+        }}
         <ChampTexte id="inv-email" libelle="Votre adresse e-mail" valeur=email genre="email" autocomplete="email" requis=true/>
         <Case id="inv-presence" libelle="Je viendrai" coche=presence/>
         {move || presence.get().then(|| view! {

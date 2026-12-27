@@ -20,6 +20,45 @@ pub const ISSUES: [(&str, &str); 4] = [
     ("non_arrive", "Jamais arrivé"),
 ];
 
+/// Mesures de premiers secours (codes du serveur).
+pub const MESURES_SECOURS: [(&str, &str); 10] = [
+    ("repos_allonge", "Repos allongé"),
+    ("froid", "Froid"),
+    ("pansement", "Pansement"),
+    ("lavage_plaie", "Lavage de plaie"),
+    ("surveillance", "Surveillance"),
+    ("position_laterale", "Position latérale de sécurité"),
+    ("sucre", "Sucre"),
+    ("appel_15", "Appel du 15"),
+    ("appel_famille", "Appel à la famille"),
+    ("appel_infirmiere", "Appel à l'infirmière"),
+];
+
+pub const ISSUES_SECOURS: [(&str, &str); 3] = [
+    ("retour_classe", "Retour en classe"),
+    ("secours", "Secours appelés"),
+    ("parti_sans_autorisation", "Parti sans autorisation"),
+];
+
+/// Au moins une mesure ; un numéro si les secours ont été appelés (et seulement alors).
+pub fn valider_secours(
+    mesures: &[String],
+    issue: &str,
+    numero: &str,
+) -> Result<Option<String>, &'static str> {
+    if mesures.is_empty() {
+        return Err("Cochez au moins une mesure.");
+    }
+    if issue != "secours" {
+        return Ok(None);
+    }
+    if NUMEROS_SECOURS.iter().any(|(c, _)| *c == numero) {
+        Ok(Some(numero.to_string()))
+    } else {
+        Err("Indiquez le numéro appelé.")
+    }
+}
+
 pub const NUMEROS_SECOURS: [(&str, &str); 4] = [
     ("15", "15 (SAMU)"),
     ("18", "18 (pompiers)"),
@@ -47,6 +86,48 @@ fn libelle_dans(liste: &[(&str, &str)], code: &str, defaut: &'static str) -> Str
         .find(|(c, _)| *c == code)
         .map(|(_, l)| l.to_string())
         .unwrap_or_else(|| defaut.to_string())
+}
+
+pub const RESULTATS_APPEL: [(&str, &str); 4] = [
+    ("joint", "Joint"),
+    ("messagerie", "Message laissé"),
+    ("sans_reponse", "Sans réponse"),
+    ("numero_errone", "Numéro erroné"),
+];
+pub const MODES_REMISE: [(&str, &str); 4] = [
+    ("famille", "Avec la famille"),
+    ("transport_famille", "Transport organisé par la famille"),
+    ("majeur_seul", "Élève majeur, seul"),
+    ("internat", "Retour à l'internat"),
+];
+pub const PREUVES: [(&str, &str); 2] = [
+    ("remis_a", "Coché « remis à »"),
+    ("signature_tablette", "Signature sur la tablette"),
+];
+
+pub fn libelle_de(liste: &[(&str, &str)], code: &str) -> String {
+    libelle_dans(liste, code, "Inconnu")
+}
+
+/// « Molly Weasley (mère, responsable légal) · 06… · peut venir le chercher ».
+pub fn resume_joignable(j: &ent_web_api::Joignable) -> String {
+    let mut s = format!(
+        "{} ({}{})",
+        j.nom,
+        j.relation,
+        if j.titulaire {
+            ", responsable légal"
+        } else {
+            ""
+        }
+    );
+    for t in [&j.telephone, &j.telephone_2].into_iter().flatten() {
+        s.push_str(&format!(" · {t}"));
+    }
+    if j.peut_recuperer {
+        s.push_str(" · peut venir le chercher");
+    }
+    s
 }
 
 pub fn libelle_issue(code: &str) -> String {
@@ -284,5 +365,14 @@ mod tests {
         assert!(d.contains("saisie différée") && d.contains("Nuit d'internat"));
         assert!(phrase_issue("Alex Martin", "retour_classe").contains("retour en classe"));
         assert_eq!(options_de(&ISSUES, Some("—")).len(), 5);
+    }
+
+    #[test]
+    fn les_premiers_secours_exigent_une_mesure_et_le_numero() {
+        let m = vec!["froid".to_string()];
+        assert!(valider_secours(&[], "retour_classe", "").is_err());
+        assert_eq!(valider_secours(&m, "retour_classe", "15"), Ok(None));
+        assert!(valider_secours(&m, "secours", "").is_err());
+        assert_eq!(valider_secours(&m, "secours", "15"), Ok(Some("15".into())));
     }
 }

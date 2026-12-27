@@ -3,6 +3,8 @@ package fr.scolia.mobile.core
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 // ---------- Autorisations et consentements de la famille (socle 18, accords) ----------
 // Sources : `ent-db/src/accords.rs` (`MesAccordsSujet`, `MonAccord`, `MonUsage`, `DecisionSaisie`, `MaDecision`),
@@ -31,6 +33,21 @@ data class MonAccord(
     @SerialName("texte_provisoire") val texteProvisoire: Boolean = false,
     val usages: List<MonUsage> = emptyList(),
     val qualite: String = "",
+    @SerialName("preuve_min") val preuveMin: String = "",
+    /** Traductions saisies par l'établissement ; `texte` (français) fait foi. */
+    val traductions: List<TraductionAccord> = emptyList(),
+    @SerialName("langue_preferee") val languePreferee: String? = null,
+)
+
+@Serializable
+data class TraductionAccord(val langue: String, val texte: String)
+
+/** `POST /accords/signature/preparer` : le document préparé (absent quand un refus complet est enregistré sans signature). */
+@Serializable
+data class DemandeSignatureAccord(
+    @SerialName("demande_id") val demandeId: String? = null,
+    val signee: Boolean = false,
+    val enregistree: Boolean = false,
 )
 
 /** `GET /accords/mes` : les accords d'un sujet (un enfant de la famille, ou la personne elle-même quand `eleveId` est absent). */
@@ -71,6 +88,19 @@ data class MaDecision(
 /** Logique d'écran pure (testée hors Android). Le serveur reste la référence pour toute règle. */
 object Autorisations {
     const val MESSAGE_COUPURE = "La connexion a échoué : votre choix n'est peut-être pas enregistré. Renvoyez-le sans le modifier (il ne sera pas enregistré deux fois) ou rouvrez l'écran pour vérifier."
+
+    const val A_SIGNER = "Le document est prêt : signez-le dans « Documents », puis revenez ici et touchez à nouveau le bouton."
+
+    /** Une preuve S2 se signe avec un document ; les autres accords se répondent directement. */
+    fun seSigne(a: MonAccord) = a.preuveMin == "S2"
+
+    /** Langue affichée au départ : celle du compte si le texte existe dans cette langue, sinon le français. */
+    fun langueInitiale(a: MonAccord): String = a.languePreferee?.takeIf { l -> a.traductions.any { it.langue == l } } ?: "fr"
+
+    fun texte(a: MonAccord, langue: String): String = a.traductions.firstOrNull { it.langue == langue }?.texte ?: a.texte
+
+    fun nomLangue(code: String): String =
+        java.util.Locale.forLanguageTag(code).let { it.getDisplayLanguage(it) }.replaceFirstChar { it.uppercase() }.ifBlank { code }
 
     /** Choix proposé au départ : ma décision connue ; `null` pour un usage jamais décidé ou à renouveler (il faut décider). */
     fun choixInitial(a: MonAccord): Map<String, Boolean> =
@@ -120,3 +150,13 @@ suspend fun ApiClient.deciderAccord(corps: DecisionBody, cle: String? = null): M
 
 suspend fun ApiClient.retirerAccord(corps: RetraitBody, cle: String? = null): MaDecision =
     post("/accords/retirer", json.encodeToString(RetraitBody.serializer(), corps), MaDecision.serializer(), cle = cle)
+
+suspend fun ApiClient.preparerSignatureAccord(corps: DecisionBody): DemandeSignatureAccord =
+    post("/accords/signature/preparer", json.encodeToString(DecisionBody.serializer(), corps), DemandeSignatureAccord.serializer())
+
+suspend fun ApiClient.conclureSignatureAccord(demandeId: String): MaDecision =
+    post(
+        "/accords/signature/conclure",
+        buildJsonObject { put("demande_id", demandeId) }.toString(),
+        MaDecision.serializer(),
+    )

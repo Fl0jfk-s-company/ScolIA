@@ -264,4 +264,11 @@ final class EcoleTests: XCTestCase {
             XCTFail("403 attendu, reçu \(error)")
         }
     }
+
+    func testRetardsDuTableauEtBilanDeCycle() {
+        let c = { (m: String, a: String) in ClasseTableau(classeId: "c", libelle: "CP", effectif: 20, matin: m, apresMidi: a) }
+        XCTAssertEqual(Ecole.resumeRetards([c("fait", "a_faire")]), "Aucun appel en retard.")
+        XCTAssertEqual(Ecole.resumeRetards([c("en_retard", "en_retard")]), "2 appels en retard.")
+        XCTAssertEqual(Ecole.libellePeriode("BF"), "Bilan de fin de cycle")
+    }
 }

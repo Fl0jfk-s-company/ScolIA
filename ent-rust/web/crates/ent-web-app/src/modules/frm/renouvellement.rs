@@ -9,8 +9,8 @@ use ent_types::accords_renouvellement::{
     SujetRenouvellement,
 };
 use ent_web_ui::{
-    Alerte, Badge, Bouton, Case, EnTetePage, EtatVide, Niveau, Squelette, TonEtat, Variante,
-    ZoneTexte,
+    Alerte, Badge, Bouton, Case, Confirmation, EnTetePage, EtatVide, Niveau, Squelette, TonEtat,
+    Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -329,6 +329,7 @@ fn SuiviCarte(s: SuiviCampagneDto, ecriture: Ecriture) -> impl IntoView {
                 </li>
             }).collect_view()}
         </ul>
+        {ouverte.then(|| view! { <Relance a_relancer=s.a_relancer derniere=s.derniere_relance ecriture=ecriture/> })}
         {ouverte.then(|| view! {
             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                 ecriture.lancer(async move {
@@ -336,6 +337,32 @@ fn SuiviCarte(s: SuiviCampagneDto, ecriture: Ecriture) -> impl IntoView {
                     Ok("La campagne est close.".to_string())
                 });
             })>"Clore la campagne"</Bouton>
+        })}
+    }
+}
+
+/// Relance des familles qui n'ont pas encore renouvelé : confirmation avant l'envoi, un envoi par jour au plus.
+#[component]
+fn Relance(
+    a_relancer: i64,
+    derniere: Option<chrono::NaiveDate>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let ouvert = RwSignal::new(false);
+    let envoyer = Callback::new(move |_| {
+        ecriture.lancer(async move {
+            let n = session::client().accords_relancer_campagne().await?;
+            Ok(format!("Relance envoyée à {n} compte(s)."))
+        });
+    });
+    view! {
+        {derniere.map(|d| view! { <p class="texte-attenue">{format!("Dernière relance : {}.", d.format("%d/%m/%Y"))}</p> })}
+        {(a_relancer > 0).then(|| view! {
+            <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours
+                on_click=Callback::new(move |_| ouvert.set(true))>"Relancer les familles"</Bouton>
+            <Confirmation ouvert=ouvert id="camp-relance" titre="Envoyer la relance ?"
+                message=format!("{a_relancer} compte(s) recevront un message dans ScolIA, puis par e-mail ou notification selon leurs réglages. Le message ne cite aucun nom ni autorisation.")
+                libelle_confirmer="Envoyer" libelle_annuler="Retour" on_confirmer=envoyer/>
         })}
     }
 }

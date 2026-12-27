@@ -144,7 +144,7 @@ const ANNONCE_ADRESSEE: &str = "SELECT p.version_courante, v.titre,
         EXISTS (SELECT 1 FROM ent_pub_lecture l WHERE l.etablissement_id = p.etablissement_id AND l.publication_id = p.id
                    AND l.user_id = d.user_id AND COALESCE(l.version_numero, 1) >= p.version_courante) AS deja_lue
    FROM ent_pub_destinataire d
-   JOIN ent_pub_publication p ON p.etablissement_id = d.etablissement_id AND p.id = d.publication_id AND p.statut = 'publiee'
+   JOIN ent_pub_publication p ON p.etablissement_id = d.etablissement_id AND p.id = d.publication_id AND p.statut = 'publiee' AND NOT ent_pub_est_suspendue(p.etablissement_id, p.id)
    JOIN ent_pub_version v ON v.etablissement_id = p.etablissement_id AND v.publication_id = p.id AND v.numero = p.version_courante
   WHERE d.etablissement_id = $1 AND d.user_id = $2 AND d.publication_id = $4 AND d.retire_le IS NULL
     AND (d.eleve_id IS NULL OR $3 <> 'parent' OR EXISTS (

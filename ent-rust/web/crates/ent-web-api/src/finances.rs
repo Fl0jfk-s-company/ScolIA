@@ -295,6 +295,45 @@ impl ApiClient {
             .await
     }
 
+    /// `GET /scolarite/eleves/{id}/sortie/apercu?date=` : ce qu'une sortie à cette date proposerait (lecture seule).
+    pub async fn apercu_sortie(
+        &self,
+        eleve: Uuid,
+        date: chrono::NaiveDate,
+    ) -> Result<ApercuSortieDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/scolarite/eleves/{eleve}/sortie/apercu?date={date}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /scolarite/eleves/{id}/sortie/arret-prelevements?date=` : annule les prélèvements « prévus » des seules factures
+    /// de l'élève (jamais un prélèvement déjà remis à la banque).
+    pub async fn arreter_prelevements_depart(
+        &self,
+        eleve: Uuid,
+        date: chrono::NaiveDate,
+    ) -> Result<ArretPrelevementsDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/scolarite/eleves/{eleve}/sortie/arret-prelevements?date={date}"),
+            None,
+        )
+        .await
+    }
+
+    /// `DELETE /scolarite/eleves/{id}/sortie/arret-prelevements` : lève l'arrêt, les lots reprennent les échéances.
+    pub async fn reprendre_prelevements_depart(&self, eleve: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/scolarite/eleves/{eleve}/sortie/arret-prelevements"),
+            None,
+        )
+        .await
+    }
+
     /// `POST /finances/consommations` : une consommation ajoutée à la facturation du foyer payeur (clé de source unique).
     /// Sans `confirmer_doublon`, une consommation identique déjà facturée répond en conflit « doublon probable ».
     pub async fn facturer_consommation(

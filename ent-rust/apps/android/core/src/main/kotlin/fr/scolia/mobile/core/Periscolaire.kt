@@ -103,6 +103,10 @@ suspend fun ApiClient.seancesActivite(activiteId: String): List<SeanceActivite> 
 suspend fun ApiClient.inscriptionsActivite(activiteId: String): List<InscriptionActivite> =
     get("/periscolaire/activites/${ApiClient.seg(activiteId)}/inscriptions", ListSerializer(InscriptionActivite.serializer()))
 
+/** La liste proposée à l'appel (grille du jour et présences exceptionnelles) : le serveur la compose. */
+suspend fun ApiClient.attendusSeance(seanceId: String): List<InscriptionActivite> =
+    get("/periscolaire/seances/${ApiClient.seg(seanceId)}/attendus", ListSerializer(InscriptionActivite.serializer()))
+
 suspend fun ApiClient.appelActivite(seanceId: String): AppelActivite =
     get("/periscolaire/seances/${ApiClient.seg(seanceId)}/appel", AppelActivite.serializer())
 

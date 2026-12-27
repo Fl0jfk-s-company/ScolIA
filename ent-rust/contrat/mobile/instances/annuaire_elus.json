@@ -1,0 +1,20 @@
+{
+  "elus": [
+    {
+      "instance_libelle": "Conseil d'administration de l'EPLE",
+      "college_libelle": "Représentants des parents d'élèves",
+      "qualite": "titulaire",
+      "nom": "Nadia Petit",
+      "classe": null
+    }
+  ],
+  "associations": [
+    {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "nom": "Association des parents",
+      "presentation": null,
+      "contact_public": "contact@exemple.fr",
+      "representants": []
+    }
+  ]
+}

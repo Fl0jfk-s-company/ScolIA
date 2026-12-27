@@ -117,6 +117,9 @@ fn ContenuSuivi(id: Uuid, ecriture: Ecriture) -> impl IntoView {
                                 }).collect_view()}
                             </ul>
                         })}
+                        {s.preuve_disponible.then(|| view! {
+                            <p><a href=ent_web_api::lien_preuve_diffusion(id) download="">"Télécharger la preuve de diffusion"</a></p>
+                        })}
                         {(!s.sans_prise.is_empty()).then(|| view! {
                             <h3 class="vs-section-titre">"Sans prise de connaissance"</h3>
                             <ul>
