@@ -237,4 +237,41 @@ impl ApiClient {
         )
         .await
     }
+    /// `GET /pilotage/concordance` (droit `pilotage.concordance`).
+    pub async fn pil_concordance_lots(&self) -> Result<Vec<LotConcordanceDto>, ApiError> {
+        self.appel(Methode::Get, "/pilotage/concordance", None)
+            .await
+    }
+
+    /// `POST /pilotage/concordance` : importe et compare.
+    pub async fn pil_concordance_importer(
+        &self,
+        b: &ImporterConcordanceBody,
+    ) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/pilotage/concordance", Some(corps(b)?))
+            .await
+    }
+
+    /// `GET /pilotage/concordance/{lot}`.
+    pub async fn pil_concordance_ecarts(
+        &self,
+        lot: Uuid,
+    ) -> Result<Vec<EcartConcordanceDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/pilotage/concordance/{lot}"), None)
+            .await
+    }
+
+    /// `PUT /pilotage/concordance/ecarts/{id}`.
+    pub async fn pil_concordance_expliquer(
+        &self,
+        id: Uuid,
+        b: &ExpliquerEcartBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/pilotage/concordance/ecarts/{id}"),
+            Some(corps(b)?),
+        )
+        .await
+    }
 }

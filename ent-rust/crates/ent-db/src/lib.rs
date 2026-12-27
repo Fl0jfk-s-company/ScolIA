@@ -685,6 +685,7 @@ pub mod pilotage_pi3;
 pub mod pilotage_pi4;
 pub mod pilotage_pi4b;
 pub mod pilotage_pi5;
+pub mod pilotage_pi10;
 pub mod pilotage_pi8;
 pub mod pilotage_periodes;
 pub mod postbac_pba1;

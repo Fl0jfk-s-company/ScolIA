@@ -59,3 +59,25 @@ async fn vigie_et_objectif() {
     assert!(lus.iter().any(|x| x.id == v2 && x.version == 2 && x.statut == "adopte"));
     assert!(!lus.iter().any(|x| x.id == v1));
 }
+
+#[tokio::test]
+async fn concordance_compare_et_explique() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (etab, dir, prof) = (cast.etablissement_id, cast.direction.user_id, cast.prof.user_id);
+    donner(&ent, etab, dir, &["pilotage.lire", "pilotage.parametrer", "pilotage.concordance"]).await;
+    donner(&ent, etab, prof, &["pilotage.lire"]).await;
+    let jour = domain_eleve::horloge::jour_paris();
+    let (annee,): (Uuid,) = sqlx::query_as("SELECT ent_assurer_annee($1, $2)").bind(etab).bind(jour).fetch_one(ent.pool_verif()).await.unwrap();
+    let periode = ent.pilotage_periode_assurer(etab, dir, "direction", annee, "jour", jour, jour).await.unwrap();
+    ent.pilotage_recalculer(etab, dir, "direction", "effectifs.au_jour", periode).await.unwrap();
+    let texte = "effectifs.au_jour;Établissement;100000\neffectifs.au_jour;Niveau inconnu;3";
+    assert!(matches!(ent.pilotage_concordance_importer(etab, prof, "prof", "charlemagne", periode, texte).await, Err(EntDbError::Forbidden)));
+    let lot = ent.pilotage_concordance_importer(etab, dir, "direction", "charlemagne", periode, texte).await.unwrap();
+    let ecarts = ent.pilotage_concordance_ecarts(etab, dir, "direction", lot).await.unwrap();
+    assert_eq!(ecarts.len(), 2);
+    assert_eq!(ecarts[1].valeur_scolia, None, "une cellule inconnue n'invente aucun zéro");
+    ent.pilotage_concordance_expliquer(etab, dir, "direction", ecarts[0].id, "definition", Some("élèves sortis comptés")).await.unwrap();
+    let lots = ent.pilotage_concordance_lots(etab, dir, "direction").await.unwrap();
+    let l = lots.iter().find(|l| l.id == lot).unwrap();
+    assert_eq!((l.total, l.identiques, l.a_expliquer), (2, 0, 1));
+}

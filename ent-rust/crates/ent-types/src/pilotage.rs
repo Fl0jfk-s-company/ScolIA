@@ -242,3 +242,41 @@ pub struct StatutObjectifBody {
     /// Référence de la délibération, ou motif d'abandon.
     pub texte: Option<String>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ImporterConcordanceBody {
+    /// « charlemagne », « siecle_bee » ou « autre ».
+    pub source: String,
+    pub periode_id: Uuid,
+    /// Lignes « indicateur ; cellule ; valeur ».
+    pub texte: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LotConcordanceDto {
+    pub id: Uuid,
+    pub source: String,
+    pub periode: String,
+    pub date: String,
+    pub total: i64,
+    pub identiques: i64,
+    pub a_expliquer: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct EcartConcordanceDto {
+    pub id: Uuid,
+    pub indicateur_code: String,
+    pub cellule: String,
+    pub valeur_source: f64,
+    /// `null` : pas de valeur ScolIA diffusable pour cette cellule.
+    pub valeur_scolia: Option<f64>,
+    pub cause: Option<String>,
+    pub commentaire: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ExpliquerEcartBody {
+    pub cause: String,
+    pub commentaire: Option<String>,
+}

@@ -9,6 +9,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use super::concordance::Concordance;
 use super::contexte::Contexte;
 use super::modele::*;
 use super::reglages::Reglages;
@@ -166,6 +167,10 @@ pub fn PagePilotage() -> impl IntoView {
                 <Vigies periode=p catalogue=cat.clone()/>
                 <Objectifs periode=p catalogue=cat/>
             }),
+            _ => None,
+        }}
+        {move || match periode.get() {
+            Some((p, _)) if moteur.get().a_etablissement("pilotage.concordance") => Some(view! { <Concordance periode=p/> }),
             _ => None,
         }}
         {move || moteur.get().a_etablissement("pilotage.parametrer").then(|| view! { <Reglages apres=apres_reglage/> })}

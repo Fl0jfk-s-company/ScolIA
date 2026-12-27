@@ -2589,6 +2589,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("pil_a_recalculer", "etablissement", Portee::Etablissement).neutralise(N_PURGE),
     t("pil_calcul", "etablissement", Portee::Etablissement).neutralise(N_PURGE),
     t("pil_commentaire", "etablissement", Portee::Etablissement).perso(),
+    t("pil_concordance_ecart", "etablissement", Portee::Etablissement),
+    t("pil_concordance_lot", "identite_acces", Portee::Etablissement).perso(),
     t("pil_epingle", "identite_acces", Portee::Etablissement).perso(),
     t("pil_export", "identite_acces", Portee::Etablissement).perso(),
     t("pil_instantane", "identite_acces", Portee::Etablissement).perso(),

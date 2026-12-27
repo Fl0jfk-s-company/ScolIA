@@ -450,6 +450,7 @@ pub enum Action {
     PilotageVigiesLire,
     PilotageVigiesGerer,
     PilotageObjectifsGerer,
+    PilotageConcordance,
     /// Socle 36, lot SO1 : suivi social : lire les niveaux d'activation (N-1, N-2) de l'établissement. AUCUN rôle par défaut (R-SOC1).
     SuiviNiveauLire,
     /// Socle 36, lot SO1 : suivi social : activer ou désactiver un niveau (attestation du DPO exigée). AUCUN rôle par défaut (R-SOC1).
@@ -1641,6 +1642,7 @@ impl Action {
         PilotageVigiesLire,
         PilotageVigiesGerer,
         PilotageObjectifsGerer,
+        PilotageConcordance,
         // Socle 36, lot SO1 (sans rôle par défaut).
         SuiviNiveauLire,
         SuiviNiveauGerer,
@@ -1990,6 +1992,7 @@ impl Action {
             Self::PilotageVigiesLire => "pilotage.vigies.lire",
             Self::PilotageVigiesGerer => "pilotage.vigies.gerer",
             Self::PilotageObjectifsGerer => "pilotage.objectifs.gerer",
+            Self::PilotageConcordance => "pilotage.concordance",
             Self::SuiviNiveauLire => "suivi.niveau.lire",
             Self::SuiviNiveauGerer => "suivi.niveau.gerer",
             Self::SuiviNiveauAttester => "suivi.niveau.attester",
@@ -2517,6 +2520,7 @@ impl Action {
             Self::PilotageVigiesLire => "Pilotage : lire les vigies, les accuser, les commenter et les clore",
             Self::PilotageVigiesGerer => "Pilotage : activer les vigies et régler leurs seuils",
             Self::PilotageObjectifsGerer => "Pilotage : fixer et suivre les objectifs de l'établissement",
+            Self::PilotageConcordance => "Pilotage : confronter les chiffres de l'ancien logiciel à ceux de ScolIA (année de doublon)",
             Self::PostbacCpge => "Post-bac : CPGE (convention, inscriptions parallèles, trinômes, colloscope, heures de colle, crédits)",
             Self::PostbacColles => "Post-bac : colleur de CPGE (ses colles du jour, notes de colle, report)",
             Self::PostbacBts => "Post-bac : BTS (référentiel, classes, candidats, modes d'épreuve, bénéfices de notes, stages, pondération)",
@@ -3173,7 +3177,8 @@ impl Action {
             | Self::PilotageCommenter
             | Self::PilotageVigiesLire
             | Self::PilotageVigiesGerer
-            | Self::PilotageObjectifsGerer => &[Portee::Etablissement],
+            | Self::PilotageObjectifsGerer
+            | Self::PilotageConcordance => &[Portee::Etablissement],
             Self::SuiviNiveauLire
             | Self::SuiviNiveauGerer
             | Self::SuiviNiveauAttester
@@ -4385,7 +4390,7 @@ fn socle_19_agenda(role: Role, d: &mut Vec<(Action, Portee)>) {
 /// `modele_par_defaut`, isolé pour que les fusions de branches ne s'y croisent pas.
 fn socle_47_pilotage(role: Role, d: &mut Vec<(Action, Portee)>) {
     if role == Role::Direction {
-        for a in [Action::PilotageLire, Action::PilotageParametrer, Action::PilotageExporter, Action::PilotageCommenter, Action::PilotageVigiesLire, Action::PilotageVigiesGerer, Action::PilotageObjectifsGerer] {
+        for a in [Action::PilotageLire, Action::PilotageParametrer, Action::PilotageExporter, Action::PilotageCommenter, Action::PilotageVigiesLire, Action::PilotageVigiesGerer, Action::PilotageObjectifsGerer, Action::PilotageConcordance] {
             d.push((a, Portee::Etablissement));
         }
     }

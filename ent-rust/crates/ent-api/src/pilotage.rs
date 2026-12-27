@@ -46,6 +46,9 @@ pub fn routes() -> Router<AppState> {
         .route("/pilotage/commentaires/{id}", axum::routing::delete(retirer_commentaire))
         .route("/pilotage/export", get(exporter))
         .route("/pilotage/vigies", get(vigies).put(regler_vigie))
+        .route("/pilotage/concordance", get(concordance_lots).post(concordance_importer))
+        .route("/pilotage/concordance/{id}", get(concordance_ecarts))
+        .route("/pilotage/concordance/ecarts/{id}", put(concordance_expliquer))
         .route("/pilotage/alertes", get(alertes))
         .route("/pilotage/alertes/{id}", put(suivre_alerte))
         .route("/pilotage/objectifs", get(objectifs).post(fixer_objectif))
@@ -544,6 +547,56 @@ async fn fixer_objectif(State(st): State<AppState>, s: EntSession, Json(b): Json
 async fn statut_objectif(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<StatutObjectifBody>) -> Res<StatusCode> {
     st.ent
         .pilotage_objectif_statut(s.etablissement_id, s.user_id, &s.role, id, &b.statut, b.adopte_le, b.texte.as_deref())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn concordance_lots(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<LotConcordanceDto>>> {
+    let l = st.ent.pilotage_concordance_lots(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    Ok(Json(
+        l.into_iter()
+            .map(|x| LotConcordanceDto {
+                id: x.id,
+                source: x.source,
+                periode: format!("{} au {}", x.debut.format("%d/%m/%Y"), x.fin.format("%d/%m/%Y")),
+                date: date_heure_fr(x.importe_le),
+                total: x.total,
+                identiques: x.identiques,
+                a_expliquer: x.a_expliquer,
+            })
+            .collect(),
+    ))
+}
+
+async fn concordance_importer(State(st): State<AppState>, s: EntSession, Json(b): Json<ImporterConcordanceBody>) -> Res<StatusCode> {
+    st.ent
+        .pilotage_concordance_importer(s.etablissement_id, s.user_id, &s.role, &b.source, b.periode_id, &b.texte)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn concordance_ecarts(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<EcartConcordanceDto>>> {
+    let l = st.ent.pilotage_concordance_ecarts(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    Ok(Json(
+        l.into_iter()
+            .map(|e| EcartConcordanceDto {
+                id: e.id,
+                indicateur_code: e.indicateur_code,
+                cellule: e.cellule,
+                valeur_source: e.valeur_source,
+                valeur_scolia: e.valeur_scolia,
+                cause: e.cause,
+                commentaire: e.commentaire,
+            })
+            .collect(),
+    ))
+}
+
+async fn concordance_expliquer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<ExpliquerEcartBody>) -> Res<StatusCode> {
+    st.ent
+        .pilotage_concordance_expliquer(s.etablissement_id, s.user_id, &s.role, id, &b.cause, b.commentaire.as_deref())
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
