@@ -214,21 +214,21 @@ mod remise_gestes;
 pub use accords_famille::*;
 pub use accords_guichet::*;
 pub use accords_reglages::*;
-mod messagerie_actions;
 mod activation_lettre;
+mod messagerie_actions;
 mod messagerie_boites;
 mod support_aide;
 mod surete;
 mod visio;
-pub use visio::{
-    AppelEntrantVisio, EntreeVisio, EtatSessionVisio, InvitationEnvoyeeVisio,
-    ParticipantSalleVisio, SalleDuJourVisio,
-};
 pub use casier::*;
 pub use echanges::*;
 pub use espaces::*;
 pub use espaces_admin::*;
 pub use espaces_cours::*;
+pub use visio::{
+    AppelEntrantVisio, EntreeVisio, EtatSessionVisio, InvitationEnvoyeeVisio,
+    ParticipantSalleVisio, SalleDuJourVisio,
+};
 mod caisse_guichet;
 mod orientation;
 mod orientation_affelnet;

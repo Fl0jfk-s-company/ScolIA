@@ -19,8 +19,8 @@ use leptos_meta::Title;
 
 use super::campagnes::ReserverEnCampagne;
 use super::rdv_creation::{DemanderUnRendezVous, ProposerUnRendezVous};
-use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::modules::visio::modele::page_salle;
+use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
