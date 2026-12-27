@@ -161,11 +161,16 @@ fun EcranEcole(modele: AppModele, moi: String?, peutRouvrir: Boolean) {
                 } else {
                     Text(Ecole.titreClasse(classe), style = MaterialTheme.typography.titleMedium)
                 }
-                Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf("tableau" to "Tableau", "appel" to "Appel", "cahier" to "Cahier", "livret" to "Livret", "equipe" to "Équipe").forEach { (code, titre) ->
-                        val m = Modifier.weight(1f).heightIn(min = 48.dp).testTag("ecole-section-$code")
-                        if (code == section) Button(onClick = { section = code }, modifier = m, contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)) { Text(titre) }
-                        else OutlinedButton(onClick = { section = code }, modifier = m, contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)) { Text(titre) }
+                listOf(
+                    listOf("tableau" to "Tableau", "appel" to "Appel", "cahier" to "Cahier", "livret" to "Livret"),
+                    listOf("equipe" to "Équipe", "mot" to "Mot", "photos" to "Photos"),
+                ).forEach { rangee ->
+                    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        rangee.forEach { (code, titre) ->
+                            val m = Modifier.weight(1f).heightIn(min = 48.dp).testTag("ecole-section-$code")
+                            if (code == section) Button(onClick = { section = code }, modifier = m, contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)) { Text(titre) }
+                            else OutlinedButton(onClick = { section = code }, modifier = m, contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)) { Text(titre) }
+                        }
                     }
                 }
                 HorizontalDivider()
@@ -174,6 +179,8 @@ fun EcranEcole(modele: AppModele, moi: String?, peutRouvrir: Boolean) {
                     "appel" -> SectionAppel(modele, classe, aujourdHui, peutRouvrir)
                     "cahier" -> SectionCahier(modele, classe, aujourdHui)
                     "livret" -> SectionLivret(modele, classe, aujourdHui)
+                    "mot" -> SectionMotFamilles(modele, classe, aujourdHui)
+                    "photos" -> SectionPhotos(modele, classe)
                     else -> SectionEquipe(modele, classe, aujourdHui, moi)
                 }
             }

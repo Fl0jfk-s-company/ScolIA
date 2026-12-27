@@ -83,6 +83,23 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
             }
         });
     }
+    // Premier degré : prévient des appels non clôturés à l'heure limite (une fois par personne et demi-journée).
+    if distributeur_actif() {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Err(e) = ent
+                    .tache_de_fond("ecole.appels_retard", &instance_id(), || async {
+                        ent.ecole_alerter_appels_en_retard(chrono::Utc::now()).await.map(|n| n as i64)
+                    })
+                    .await
+                {
+                    tracing::warn!("alerte des appels en retard : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(600)).await;
+            }
+        });
+    }
     // Rendez-vous d'inscription et portes ouvertes : reconfirmation avant le jour (une fois par rendez-vous) et purge.
     if distributeur_actif() {
         let ent = state.ent.clone();

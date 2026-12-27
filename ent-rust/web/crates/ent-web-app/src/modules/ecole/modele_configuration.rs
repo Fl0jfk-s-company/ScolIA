@@ -16,6 +16,7 @@ pub struct FicheProfil {
     /// « HH:MM » : au-delà, l'appel non clôturé est signalé en retard.
     pub limite_matin: String,
     pub limite_apres_midi: String,
+    pub alerte: bool,
     pub jours: [bool; 7],
 }
 
@@ -36,6 +37,7 @@ impl FicheProfil {
                     mois: e.mois_signalement.clone(),
                     limite_matin: heure_texte(e.heure_limite_matin, "09:30"),
                     limite_apres_midi: heure_texte(e.heure_limite_apres_midi, "14:30"),
+                    alerte: e.alerte_appel_retard.unwrap_or(true),
                     jours: [j.lun, j.mar, j.mer, j.jeu, j.ven, j.sam, j.dim],
                 }
             }
@@ -47,6 +49,7 @@ impl FicheProfil {
                 mois: "civil".to_string(),
                 limite_matin: "09:30".to_string(),
                 limite_apres_midi: "14:30".to_string(),
+                alerte: true,
                 jours: [true, true, false, true, true, false, false],
             },
         }
@@ -95,6 +98,7 @@ pub fn composer_profil(site: &str, f: &FicheProfil) -> Result<EcoleProfilSaisiAp
         mois_signalement: Some(f.mois.clone()),
         heure_limite_matin: Some(heure_saisie(&f.limite_matin)?),
         heure_limite_apres_midi: Some(heure_saisie(&f.limite_apres_midi)?),
+        alerte_appel_retard: Some(f.alerte),
     })
 }
 
@@ -159,6 +163,7 @@ mod tests {
             mois_signalement: "glissant".into(),
             heure_limite_matin: NaiveTime::from_hms_opt(10, 0, 0),
             heure_limite_apres_midi: None,
+            alerte_appel_retard: Some(false),
         };
         let s = composer_profil(&e.site_id.to_string(), &FicheProfil::de(Some(&e))).unwrap();
         assert_eq!(s.directeur_user_id, e.directeur_user_id);

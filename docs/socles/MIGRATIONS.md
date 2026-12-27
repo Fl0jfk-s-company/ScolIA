@@ -1143,4 +1143,4 @@ Migrations 732 à 737 et 739 à 742 reprises telles quelles (la 738, inscription
 **6941** correctifs de la revue de sécurité et défis de passkey (`orn_defi`) ; **6942** lien personnel (`orn_lien`, réglage `lien_sans_compte`) ; **6943** réglage `pdf_courriel` (décoché par défaut) et dernière ouverture d'un lien ; **6944** `orn_redoublement`. Toutes additives, rejouables, avec RLS.
 
 ### Socle 50, paquet L35 (premier degré, 2026-12-26)
-**Plage 7620 à 7649** réservée à ce paquet (branche `claude/premier-degre-l35`). **7620** `ecole_l35_reglages_livret` (heures limites de l’appel par école, période « BF » du livret ; additive, rejouable).
+**Plage 7620 à 7649** réservée à ce paquet (branche `claude/premier-degre-l35`). **7620** `ecole_l35_reglages_livret` (heures limites de l’appel par école, période « BF » du livret ; additive, rejouable). **7621** `ecole_l35_alerte_photos` (alerte d’appel en retard par école, photos de classe et élèves désignés, avec RLS ; additive).

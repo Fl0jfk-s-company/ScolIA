@@ -55,6 +55,10 @@ pub const TAUX_PAIE: &str = "/web/paie/taux";
 pub const ECOLES: &str = "/web/ecoles";
 pub const APPEL_ECOLE: &str = "/web/appel-ecole";
 pub const ECOLE_TABLEAU: &str = "/web/ecole-tableau";
+pub const MOT_CLASSE: &str = "/web/messages/mot-classe";
+pub const PHOTOS_CLASSE: &str = "/web/ecole-photos";
+/// Liste de classe de l'ATSEM (profil de base du personnel).
+pub const ECOLE_ATSEM: &str = "/web/ecole-atsem";
 pub const CAHIER_JOURNAL: &str = "/web/cahier-journal";
 pub const LIVRET_ECOLE: &str = "/web/livret-ecole";
 pub const EQUIPE_ECOLE: &str = "/web/equipe-ecole";
@@ -676,6 +680,10 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree("Cahier journal", CAHIER_JOURNAL, NomIcone::Ecole));
         v.push(entree("Livret scolaire", LIVRET_ECOLE, NomIcone::Ecole));
         v.push(entree("Équipe de classe", EQUIPE_ECOLE, NomIcone::Ecole));
+        v.push(entree("Photos de classe", PHOTOS_CLASSE, NomIcone::Ecole));
+    }
+    if droits.profil_de_base {
+        v.push(entree("Ma classe (ATSEM)", ECOLE_ATSEM, NomIcone::Ecole));
     }
     // La direction vise le cahier journal et le livret, et corrige l'appel : elle ouvre les mêmes écrans que le
     // professeur, sur toutes les classes.
@@ -684,6 +692,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree("Appel de l'école", APPEL_ECOLE, NomIcone::Ecole));
         v.push(entree("Cahier journal", CAHIER_JOURNAL, NomIcone::Ecole));
         v.push(entree("Livret scolaire", LIVRET_ECOLE, NomIcone::Ecole));
+        v.push(entree("Photos de classe", PHOTOS_CLASSE, NomIcone::Ecole));
     }
     if droits.voir_classes {
         v.push(entree("Classes", CLASSES, NomIcone::Ecole));
@@ -1961,6 +1970,7 @@ pub fn sans_premier_degre(mut entrees: Vec<EntreeNav>) -> Vec<EntreeNav> {
             CAHIER_JOURNAL,
             LIVRET_ECOLE,
             EQUIPE_ECOLE,
+            PHOTOS_CLASSE,
         ]
         .contains(&e.href.as_str())
     });
@@ -2067,6 +2077,7 @@ mod tests {
                 CAHIER_JOURNAL,
                 LIVRET_ECOLE,
                 EQUIPE_ECOLE,
+                PHOTOS_CLASSE,
                 ADRESSE_PREVENTION,
                 DELEGATIONS,
                 SIGNALER_HARCELEMENT,

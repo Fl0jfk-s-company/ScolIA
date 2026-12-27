@@ -37,7 +37,7 @@ struct EcranEcole: View {
     @State private var classeId: String?
     @State private var section = "appel"
 
-    private let sections = [("tableau", "Tableau"), ("appel", "Appel"), ("cahier", "Cahier"), ("livret", "Livret"), ("equipe", "Équipe")]
+    private let sections = [("tableau", "Tableau"), ("appel", "Appel"), ("cahier", "Cahier"), ("livret", "Livret"), ("equipe", "Équipe"), ("mot", "Mot"), ("photos", "Photos")]
 
     var body: some View {
         Chargeur(modele: modele, cle: "ecole-classes", charger: {
@@ -69,6 +69,8 @@ struct EcranEcole: View {
                     case "appel": SectionAppelEcole(modele: modele, peutRouvrir: peutRouvrir, classe: classe, jour: aujourdhui).id("appel-\(classe.id)")
                     case "cahier": SectionCahierEcole(modele: modele, classe: classe, aujourdhui: aujourdhui).id("cahier-\(classe.id)")
                     case "livret": SectionLivretEcole(modele: modele, classe: classe, jour: aujourdhui).id("livret-\(classe.id)")
+                    case "mot": SectionMotFamillesEcole(modele: modele, classe: classe, jour: aujourdhui).id("mot-\(classe.id)")
+                    case "photos": SectionPhotosEcole(modele: modele, classe: classe).id("photos-\(classe.id)")
                     default: SectionEquipeEcole(modele: modele, classe: classe, jour: aujourdhui, moi: moi)
                     }
                 }

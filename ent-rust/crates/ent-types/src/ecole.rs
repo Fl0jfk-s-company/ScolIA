@@ -35,6 +35,9 @@ pub struct EcoleProfilDto {
     pub heure_limite_matin: Option<NaiveTime>,
     #[serde(default)]
     pub heure_limite_apres_midi: Option<NaiveTime>,
+    /// Prévenir des appels en retard.
+    #[serde(default)]
+    pub alerte_appel_retard: Option<bool>,
 }
 
 /// Une ligne de l'appel d'une demi-journée (`GET /ecoles/appels/{id}`).
@@ -200,6 +203,8 @@ pub struct EcoleProfilSaisiDto {
     pub heure_limite_matin: Option<NaiveTime>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heure_limite_apres_midi: Option<NaiveTime>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alerte_appel_retard: Option<bool>,
 }
 
 /// Niveau posé sur une classe d'école (`GET /classes/{classe}/niveaux-ecole`).
@@ -260,4 +265,49 @@ pub struct ConventionCommuneDto {
     pub avec_naissance: bool,
     pub avec_regime: bool,
     pub actif: bool,
+}
+
+/// Une classe de l'ATSEM : prénoms et noms, rien d'autre.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClasseAtsemDto {
+    pub classe_id: Uuid,
+    pub libelle: String,
+    pub eleves: Vec<EleveAtsemDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EleveAtsemDto {
+    pub prenom: String,
+    pub nom: String,
+}
+
+/// Un élève et la possibilité de le montrer sur une photo de classe (droit à l'image, fil de la classe).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ElevePhotoClasseDto {
+    pub eleve_id: Uuid,
+    pub prenom: String,
+    pub nom: String,
+    pub autorise: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhotoClasseDto {
+    pub id: Uuid,
+    pub classe_id: Uuid,
+    pub legende: String,
+    pub publiee_le: chrono::DateTime<chrono::Utc>,
+    /// Faux quand une autorisation a été retirée depuis : la photo n'est plus montrée aux familles.
+    pub visible_familles: bool,
+}
+
+/// Dépôt d'une photo de classe.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhotoClasseSaisieDto {
+    pub legende: String,
+    pub mime_type: String,
+    pub contenu_base64: String,
+    /// Élèves reconnaissables.
+    pub eleves: Vec<Uuid>,
+    /// Aucun autre enfant n'est reconnaissable.
+    pub attestation: bool,
 }
