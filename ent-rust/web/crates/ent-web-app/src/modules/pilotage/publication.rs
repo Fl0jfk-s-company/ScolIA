@@ -13,7 +13,8 @@ use crate::noyau::session;
 
 #[component]
 pub fn Publier(periode: Uuid) -> impl IntoView {
-    let publiables = LocalResource::new(move || async move { session::client().pil_publiables(periode).await });
+    let publiables =
+        LocalResource::new(move || async move { session::client().pil_publiables(periode).await });
     let choisis = RwSignal::new(Vec::<String>::new());
     let titre = RwSignal::new("L'établissement en chiffres".to_string());
     let presentation = RwSignal::new(String::new());
@@ -69,6 +70,14 @@ pub fn Publier(periode: Uuid) -> impl IntoView {
     }
 }
 
+/// Les libellés du catalogue commencent par une minuscule : la page lue par les familles la relève.
+fn majuscule(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map(|p| p.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
+}
+
 #[component]
 pub fn PageEtablissementEnChiffres() -> impl IntoView {
     let moteur = use_droits_moteur();
@@ -88,7 +97,7 @@ pub fn PageEtablissementEnChiffres() -> impl IntoView {
                     <p>{format!("Chiffres du {}, publiés le {}.", p.periode, p.publiee_le)}</p>
                     {(!p.presentation.is_empty()).then(|| view! { <p>{p.presentation.clone()}</p> })}
                     <ul class="voy-liste voy-liste--simple">
-                        {p.chiffres.into_iter().map(|c| view! { <li><span>{c.libelle}</span><strong>{c.valeur}</strong></li> }).collect_view()}
+                        {p.chiffres.into_iter().map(|c| view! { <li><span>{format!("{} : ", majuscule(&c.libelle))}</span><strong>{c.valeur}</strong></li> }).collect_view()}
                     </ul>
                     {move || moteur.get().a_etablissement("pilotage.publier").then(|| view! {
                         <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {

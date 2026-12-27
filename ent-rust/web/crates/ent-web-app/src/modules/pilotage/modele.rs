@@ -229,6 +229,9 @@ pub fn libelle_domaine(code: &str) -> &'static str {
         "pedagogie" => "Pédagogie",
         "sante" => "Santé",
         "communication" => "Communication",
+        "discipline" => "Discipline",
+        "services" => "Services",
+        "personnels" => "Personnels",
         _ => "Autres",
     }
 }
@@ -427,7 +430,11 @@ mod tests {
             g[1].1.iter().map(|x| x.code.as_str()).collect::<Vec<_>>(),
             vec!["a.z", "b.x"]
         );
-        assert!(est_calcule("effectifs.au_jour") && !est_calcule("finances.facture"));
+        assert!(
+            est_calcule("effectifs.au_jour")
+                && est_calcule("finances.facture")
+                && !est_calcule("resultats.moyennes")
+        );
     }
 
     #[test]

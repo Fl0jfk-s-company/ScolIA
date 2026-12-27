@@ -1633,7 +1633,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree("Mon activité", MON_ACTIVITE, NomIcone::Personne));
     }
     if droits.portail_famille || droits.mes_absences {
-        v.push(entree("L'établissement en chiffres", ETABLISSEMENT_EN_CHIFFRES, NomIcone::Salle));
+        v.push(entree(
+            "L'établissement en chiffres",
+            ETABLISSEMENT_EN_CHIFFRES,
+            NomIcone::Salle,
+        ));
     }
     if droits.personnel && moteur.a("sante.saisir") {
         v.push(entree("Avis sur les PAP", AVIS_PAP, NomIcone::Personne));
@@ -2152,6 +2156,7 @@ mod tests {
                 REPARTITION_PAYEURS,
                 MES_INFORMATIONS,
                 MES_COORDONNEES,
+                ETABLISSEMENT_EN_CHIFFRES,
                 MON_ORIENTATION,
                 MENUS_CANTINE
             ],
@@ -2240,6 +2245,7 @@ mod tests {
                 FICHES_DIALOGUE,
                 MESSAGES,
                 MES_CONVENTIONS_STAGE,
+                ETABLISSEMENT_EN_CHIFFRES,
                 MON_ORIENTATION,
                 MENUS_CANTINE
             ]
@@ -2746,6 +2752,7 @@ mod tests {
                 REPARTITION_PAYEURS,
                 MES_INFORMATIONS,
                 MES_COORDONNEES,
+                ETABLISSEMENT_EN_CHIFFRES,
                 MON_ORIENTATION,
                 MENUS_CANTINE
             ]

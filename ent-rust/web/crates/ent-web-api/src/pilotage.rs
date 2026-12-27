@@ -381,22 +381,35 @@ impl ApiClient {
 
     /// `GET /pilotage/mon-activite` : la sienne seulement.
     pub async fn pil_mon_activite(&self) -> Result<MonActiviteDto, ApiError> {
-        self.appel(Methode::Get, "/pilotage/mon-activite", None).await
+        self.appel(Methode::Get, "/pilotage/mon-activite", None)
+            .await
     }
 
     pub async fn pil_publiables(&self, periode: Uuid) -> Result<Vec<ChiffrePublieDto>, ApiError> {
-        self.appel(Methode::Get, &format!("/pilotage/publiables?periode_id={periode}"), None).await
+        self.appel(
+            Methode::Get,
+            &format!("/pilotage/publiables?periode_id={periode}"),
+            None,
+        )
+        .await
     }
 
     pub async fn pil_publications(&self) -> Result<Vec<PublicationDto>, ApiError> {
-        self.appel(Methode::Get, "/pilotage/publications", None).await
+        self.appel(Methode::Get, "/pilotage/publications", None)
+            .await
     }
 
     pub async fn pil_publier(&self, b: &PublierBody) -> Result<(), ApiError> {
-        self.appel(Methode::Post, "/pilotage/publications", Some(corps(b)?)).await
+        self.appel(Methode::Post, "/pilotage/publications", Some(corps(b)?))
+            .await
     }
 
     pub async fn pil_retirer_publication(&self, id: Uuid) -> Result<(), ApiError> {
-        self.appel(Methode::Delete, &format!("/pilotage/publications/{id}"), None).await
+        self.appel(
+            Methode::Delete,
+            &format!("/pilotage/publications/{id}"),
+            None,
+        )
+        .await
     }
 }
