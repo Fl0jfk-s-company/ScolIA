@@ -76,12 +76,12 @@ CREATE INDEX IF NOT EXISTS ent_stage_contact_urgence_stage_idx
 -- l'élève est mineur au départ (ou de naissance inconnue), version bilingue si une seconde langue est choisie, et un
 -- contact d'urgence. Une pièce compte si elle est vérifiée et encore valable à la fin du stage.
 CREATE OR REPLACE FUNCTION ent_stage_mobilite_manquants(p_etab UUID, p_stage UUID)
-RETURNS TABLE (code TEXT) LANGUAGE sql STABLE AS $$
+RETURNS TABLE (code TEXT) LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
     WITH m AS (
         SELECT s.id AS stage_id, s.du, s.au, e.date_naissance, mo.convention_langue
-          FROM ent_stage_mobilite mo
-          JOIN ent_stage s ON s.etablissement_id = mo.etablissement_id AND s.id = mo.stage_id
-          JOIN ent_eleve e ON e.etablissement_id = s.etablissement_id AND e.id = s.eleve_id
+          FROM public.ent_stage_mobilite mo
+          JOIN public.ent_stage s ON s.etablissement_id = mo.etablissement_id AND s.id = mo.stage_id
+          JOIN public.ent_eleve e ON e.etablissement_id = s.etablissement_id AND e.id = s.eleve_id
          WHERE mo.etablissement_id = p_etab AND mo.stage_id = p_stage AND mo.retiree_le IS NULL
     ),
     exigees AS (
@@ -95,7 +95,7 @@ RETURNS TABLE (code TEXT) LANGUAGE sql STABLE AS $$
     )
     SELECT x.piece FROM exigees x
      WHERE NOT EXISTS (
-        SELECT 1 FROM ent_stage_mobilite_piece p
+        SELECT 1 FROM public.ent_stage_mobilite_piece p
          WHERE p.etablissement_id = p_etab AND p.stage_id = x.stage_id AND p.code = x.piece
            AND (p.etat = 'sans_objet'
                 OR (p.etat = 'verifiee' AND (p.valide_jusqu_au IS NULL OR x.au IS NULL OR p.valide_jusqu_au >= x.au))))

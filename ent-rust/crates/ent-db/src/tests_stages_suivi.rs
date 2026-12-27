@@ -435,6 +435,17 @@ async fn lien_tuteur_signalements_et_evaluation_de_pfmp() {
         Some(2)
     );
     etat("signe").await;
+    // Le second signalement protégé a remis le stage à l'abri : le lien reste fermé jusqu'à la levée.
+    assert!(ent.lien_tuteur_lire(etab, &j).await.is_err());
+    ent.lever_abri_stage_for_actor(
+        &direction,
+        stage,
+        ent_types::stages_abri::LeverAbriBody {
+            motif: "Entretien fait avec l'élève et la famille".into(),
+        },
+    )
+    .await
+    .unwrap();
     assert!(ent.lien_tuteur_lire(etab, &j).await.is_ok());
 
     // Un autre tuteur sur le dossier : le lien envoyé au précédent tombe.
