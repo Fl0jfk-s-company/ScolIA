@@ -85,17 +85,25 @@ fn ImportCsv() -> impl IntoView {
     let tous_legaux = RwSignal::new(false);
     let envoyer = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        let Some(c) = champ.get_untracked() else { return };
+        let Some(c) = champ.get_untracked() else {
+            return;
+        };
         let tous = tous_legaux.get_untracked();
         lot.set(None);
         ecriture.lancer(async move {
             let (nom, octets) = octets_choisis(&c)
                 .await
                 .map_err(ent_web_api::ApiError::Invalide)?
-                .ok_or_else(|| ent_web_api::ApiError::Invalide("Choisissez un fichier CSV.".into()))?;
+                .ok_or_else(|| {
+                    ent_web_api::ApiError::Invalide("Choisissez un fichier CSV.".into())
+                })?;
             let contenu = texte_csv(octets).map_err(ent_web_api::ApiError::Invalide)?;
             let l = session::client()
-                .previsualiser_import(&ImportBody { nom_fichier: nom, contenu, tous_responsables_legaux: tous })
+                .previsualiser_import(&ImportBody {
+                    nom_fichier: nom,
+                    contenu,
+                    tous_responsables_legaux: tous,
+                })
                 .await?;
             lot.set(Some(l));
             Ok("Fichier lu : vérifiez l'aperçu.".to_string())
@@ -132,11 +140,21 @@ fn ImportCsv() -> impl IntoView {
 }
 
 #[component]
-fn ApercuCsv(l: LotImportDto, lot: RwSignal<Option<LotImportDto>>, ecriture: Ecriture) -> impl IntoView {
+fn ApercuCsv(
+    l: LotImportDto,
+    lot: RwSignal<Option<LotImportDto>>,
+    ecriture: Ecriture,
+) -> impl IntoView {
     let id = l.id;
     let ouvert = l.statut == "previsualise";
     let a_faire = l.nb_a_creer > 0 || l.nb_changements_classe > 0;
-    let rejets: Vec<_> = l.lignes.iter().filter(|x| x.statut == "rejet").take(100).cloned().collect();
+    let rejets: Vec<_> = l
+        .lignes
+        .iter()
+        .filter(|x| x.statut == "rejet")
+        .take(100)
+        .cloned()
+        .collect();
     let autres_rejets = (l.nb_rejets as usize).saturating_sub(rejets.len());
     let relire = move || async move {
         let l = session::client().lot_import(id).await?;
@@ -198,7 +216,11 @@ fn ApercuCsv(l: LotImportDto, lot: RwSignal<Option<LotImportDto>>, ecriture: Ecr
 }
 
 #[component]
-fn Historique(lots: Vec<LotImportResumeDto>, lot: RwSignal<Option<LotImportDto>>, ecriture: Ecriture) -> impl IntoView {
+fn Historique(
+    lots: Vec<LotImportResumeDto>,
+    lot: RwSignal<Option<LotImportDto>>,
+    ecriture: Ecriture,
+) -> impl IntoView {
     view! {
         <ul>
             {lots.into_iter().map(|h| {
@@ -332,7 +354,8 @@ fn Exports() -> impl IntoView {
 
 #[component]
 fn Controle(c: PreControleExportDto) -> impl IntoView {
-    let autres = (c.sans_ine.max(c.sans_date_naissance).max(c.sans_sexe) as usize > 0) && c.incomplets.len() == 50;
+    let autres = (c.sans_ine.max(c.sans_date_naissance).max(c.sans_sexe) as usize > 0)
+        && c.incomplets.len() == 50;
     view! {
         <p>{format!("{} élève(s) : {} sans INE, {} sans date de naissance, {} sans sexe.", c.nb_eleves, c.sans_ine, c.sans_date_naissance, c.sans_sexe)}</p>
         <ul>

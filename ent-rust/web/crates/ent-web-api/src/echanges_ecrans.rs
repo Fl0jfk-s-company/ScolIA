@@ -9,7 +9,9 @@ use crate::{ApiClient, ApiError, Methode, PREFIXE_RELAIS};
 fn encoder(v: &str) -> String {
     v.bytes()
         .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
             _ => format!("%{b:02X}"),
         })
         .collect()
@@ -17,8 +19,15 @@ fn encoder(v: &str) -> String {
 
 /// Export de travail d'une classe sur une période : `quoi` vaut `lsl`, `lsun` ou `notanet`.
 pub fn lien_export_periode(quoi: &str, classe: &str, periode: Uuid) -> String {
-    let chemin = if quoi == "notanet" { "officiels/notanet-travail" } else { quoi };
-    format!("{PREFIXE_RELAIS}/exports/{chemin}?classe={}&periode_id={periode}", encoder(classe))
+    let chemin = if quoi == "notanet" {
+        "officiels/notanet-travail"
+    } else {
+        quoi
+    };
+    format!(
+        "{PREFIXE_RELAIS}/exports/{chemin}?classe={}&periode_id={periode}",
+        encoder(classe)
+    )
 }
 
 pub fn lien_export_parcoursup(classe: &str, annee_scolaire: &str) -> String {
@@ -48,10 +57,14 @@ impl ApiClient {
     }
 
     pub async fn annuler_import(&self, lot: Uuid) -> Result<LotImportDto, ApiError> {
-        self.appel(Methode::Post, &format!("/imports/{lot}/annuler"), None).await
+        self.appel(Methode::Post, &format!("/imports/{lot}/annuler"), None)
+            .await
     }
 
-    pub async fn exports_precontrole(&self, classe: &str) -> Result<PreControleExportDto, ApiError> {
+    pub async fn exports_precontrole(
+        &self,
+        classe: &str,
+    ) -> Result<PreControleExportDto, ApiError> {
         let chemin = if classe.is_empty() {
             "/exports/pre-controle".to_string()
         } else {
@@ -73,6 +86,7 @@ mod tests {
     fn les_parametres_sont_encodes() {
         assert!(lien_export_onde("CM2 A&B").ends_with("/exports/onde?classe=CM2%20A%26B"));
         assert!(lien_export_onde("").ends_with("/exports/onde"));
-        assert!(lien_export_periode("notanet", "3A", Uuid::nil()).contains("/exports/officiels/notanet-travail?classe=3A"));
+        assert!(lien_export_periode("notanet", "3A", Uuid::nil())
+            .contains("/exports/officiels/notanet-travail?classe=3A"));
     }
 }

@@ -1806,12 +1806,20 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree("Apprentis", APPRENTISSAGE, NomIcone::Ecole));
     }
     if moteur.a_etablissement("imports.appliquer") {
-        v.push(entree("Importer des élèves (CSV)", IMPORT_ELEVES, NomIcone::Ecole));
+        v.push(entree(
+            "Importer des élèves (CSV)",
+            IMPORT_ELEVES,
+            NomIcone::Ecole,
+        ));
         v.push(entree("Importer SIECLE", IMPORT_SIECLE, NomIcone::Ecole));
         v.push(entree("Importer STS-web", IMPORT_STS, NomIcone::Ecole));
     }
     if moteur.a_etablissement("exports.officiels") {
-        v.push(entree("Exports officiels", EXPORTS_OFFICIELS, NomIcone::Ecole));
+        v.push(entree(
+            "Exports officiels",
+            EXPORTS_OFFICIELS,
+            NomIcone::Ecole,
+        ));
     }
     if moteur.a_etablissement("personnels.gerer") {
         v.push(entree(
