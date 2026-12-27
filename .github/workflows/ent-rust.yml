@@ -152,6 +152,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
           echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: Clippy (bloquant sur les avertissements)
+        env:
+          CARGO_BUILD_JOBS: "1" # même raison que le clippy labo
         run: |
           $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo clippy --locked --workspace --all-targets -- -D warnings
           $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo clippy --locked -p ent-types --all-targets -- -D warnings
@@ -233,6 +235,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
           echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: Clippy labo (bloquant sur les avertissements)
+        # 27-12 (paquet 15) : à -j2, les deux clippy-driver d'ent-db (bibliothèque et essais) dépassent ensemble le
+        # plafond mémoire et l'étape est tuée (code 143). Un seul à la fois : mêmes contrôles, plus lent.
+        env:
+          CARGO_BUILD_JOBS: "1"
         run: $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo clippy --locked --workspace --all-targets --features ent-api/labo,ent-lab/labo -- -D warnings
       - uses: ./.github/actions/arret-rapide
         if: failure()
