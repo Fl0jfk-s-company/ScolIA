@@ -439,15 +439,17 @@ impl PgEnt {
             }
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        for table in ["ent_portail_modele", "ent_portail_raccourci"] {
-            sqlx::query(&format!(
-                "DELETE FROM {table} WHERE etablissement_id = $1 AND profil_code = $2"
-            ))
-            .bind(etab)
-            .bind(code_profil(profil))
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        // Deux requêtes en toutes lettres : la garde des écritures financières refuse une table composée.
+        for sql in [
+            "DELETE FROM ent_portail_modele WHERE etablissement_id = $1 AND profil_code = $2",
+            "DELETE FROM ent_portail_raccourci WHERE etablissement_id = $1 AND profil_code = $2",
+        ] {
+            sqlx::query(sql)
+                .bind(etab)
+                .bind(code_profil(profil))
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
         }
         for (i, c) in b.ordre.iter().enumerate() {
             sqlx::query(
