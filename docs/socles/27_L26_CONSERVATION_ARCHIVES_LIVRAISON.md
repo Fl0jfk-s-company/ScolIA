@@ -46,6 +46,8 @@ Paquet ZIP au format SEDA 2.2 (`manifest.xml` et `content/`), contrôlé sur le 
 ## Après une restauration (R-RG22)
 **Le journal des effacements** vit dans le stockage d'objets, hors de la base. Il ne porte que des identifiants, une nature et une date.
 - Comptes anonymisés et établissements supprimés : un objet par effacement (`journal_effacements`), écrit **avant** de valider. Si le stockage ne répond pas, rien n'est effacé.
+- Juste après la validation, un second objet confirme l'effacement (`journal_effacements_valides`). Sans lui, l'effacement n'a jamais été validé : il n'est pas rejoué et ne ferme pas l'ENT.
+- Un témoin est posé dans le stockage au premier démarrage. S'il n'y est plus, ce n'est pas le bon stockage : l'ENT se ferme au démarrage. Le stockage en mémoire des essais n'en a pas.
 - Fins de conservation et effacements accordés : une copie numérotée du registre de l'établissement après chaque suppression, reprise par la tâche de fond en cas de panne.
 
 **Une base restaurée se découvre en retard sur le journal**, au démarrage puis chaque heure. Le script de restauration la marque aussi. Alors :
@@ -53,11 +55,14 @@ Paquet ZIP au format SEDA 2.2 (`manifest.xml` et `content/`), contrôlé sur le 
 - aucune tâche de fond ne part : aucun message à une personne effacée ;
 - la porte « Données réelles » ne s'ouvre pas ; elle ne s'ouvre pas non plus si le journal n'est pas lisible.
 
+**Journal illisible au démarrage** : l'ENT s'ouvre quand même s'il a été comparé au journal il y a moins de deux heures (une panne passagère ne ferme pas les écoles). Sinon il reste fermé et rouvre seul à la première comparaison réussie, tentée toutes les 15 secondes. Une panne en cours de route ne ferme pas un ENT ouvert.
+
 **Le geste** : `ent-api rejouer-suppressions` (essai à blanc), puis `--executer`. L'ENT rouvre seul, sans redémarrage. Un échec le laisse fermé, relancer reprend où il s'était arrêté. `--journal-perdu` réécrit le journal d'après la base quand c'est le stockage qui a été perdu ; refusé si un rejeu est attendu.
 
 **À savoir**
 - Le journal doit survivre à la base : même stockage que les fichiers, versions gardées, jamais restauré avec elle (`PRA_STOCKAGE_OBJETS.md`).
 - Une suppression ne se lance pas si le registre ne peut pas être copié hors de la base. Une panne du stockage **pendant** l'exécution laisse un intervalle, jusqu'au passage suivant de la tâche, où une restauration ramènerait ce lot.
+- Une panne juste entre la validation d'un effacement et sa confirmation est rattrapée à la comparaison suivante (une heure au plus). Une restauration dans cet intervalle ramènerait le compte, qui redeviendrait candidat à l'anonymisation, ou l'établissement, dont la suppression serait à relancer.
 - Les purges à date fixe (visites, sanctions, demandes échues…) ne sont pas au journal : elles se refont seules, dès le premier passage des tâches.
 - Une suppression faite à la main par une personne (un message, une pièce) après la sauvegarde revient avec elle, comme toute autre saisie perdue ou ramenée.
 

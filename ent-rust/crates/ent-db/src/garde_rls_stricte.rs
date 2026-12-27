@@ -87,6 +87,8 @@ const EXCEPTIONS_ACCES_DIRECTS: &[(&str, &str, &str)] = &[
     ("auto_taches", ".execute(self.pool())", "ent_plateforme_tache_passage : journal de plateforme sans établissement ni RLS (socle 31, AU0) ; purge"),
     ("auto_taches", ".fetch_all(self.pool())", "ent_plateforme_tache_passage : journal de plateforme sans établissement ni RLS (socle 31, AU0) ; derniers passages"),
     ("journal_effacements", "self.pool().acquire()", "cons_rejeu_etat, cons_journal_effacement : tables techniques sans établissement ni RLS (socle 27, L26) ; restauration"),
+    ("conservation_rejeu", "self.pool().acquire()", "cons_rejeu_etat, cons_journal_effacement : tables techniques sans établissement ni RLS (socle 27, L26) ; restauration"),
+    ("journal_effacements", "self.pool().begin()", "cons_rejeu_etat, cons_journal_effacement : tables techniques sans établissement ni RLS (socle 27, L26) ; restauration"),
     ("journal_effacements", ".execute(self.pool())", "cons_rejeu_etat, cons_journal_effacement : tables techniques sans établissement ni RLS (socle 27, L26) ; restauration"),
     ("journal_effacements", ".fetch_one(self.pool())", "cons_rejeu_etat, cons_journal_effacement : tables techniques sans établissement ni RLS (socle 27, L26) ; restauration"),
     ("conservation_rejeu", ".fetch_one(self.pool())", "cons_rejeu_etat, cons_journal_effacement : tables techniques sans établissement ni RLS (socle 27, L26) ; restauration"),

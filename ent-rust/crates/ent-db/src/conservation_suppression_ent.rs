@@ -396,6 +396,7 @@ impl<'a> SuppresseurEnt<'a> {
         }
         .map_err(|e| format!("journal des effacements : {e}"))?;
         tx.commit().await.map_err(|e| motif("validation", &e))?;
+        self.ent.journal_confirmer().await;
 
         // Les lignes ont disparu : un objet qui résiste est compté, jamais une raison d'annuler.
         let mut bilan = BilanSuppression {

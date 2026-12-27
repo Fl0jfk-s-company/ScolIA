@@ -125,7 +125,9 @@ async fn l26_suppression_reelle_le_voisin_reste_intact() {
     );
     let j = ent.aujourdhui_etablissement(etab).await.unwrap();
     // L'exploitation se connecte avec le rôle propriétaire.
-    let admin = PgEnt::from_pool(ent.pool_verif().clone());
+    let mut admin = PgEnt::from_pool(ent.pool_verif().clone());
+    // Stockage en mémoire : la base d'essai est partagée, son journal vit dans les stockages de plusieurs essais.
+    admin.install_mail_dry_run();
     let suppresseur = SuppresseurEnt::new(&admin);
     let avant = suppresseur.essai_a_blanc(etab).await.unwrap();
     assert!(

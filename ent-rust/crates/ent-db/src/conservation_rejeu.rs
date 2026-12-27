@@ -11,7 +11,9 @@ use crate::conservation_effacement::ExecuteurEffacement;
 use crate::conservation_effacement_ent::ExecuteurEffacementEnt;
 use crate::conservation_socles::ExecuteurSocles;
 use crate::conservation_suppression_ent::SuppresseurEnt;
-use crate::journal_effacements::{NatureEffacement, JOURNAL_INTROUVABLE, TOUTE_LA_BASE};
+use crate::journal_effacements::{
+    noter_applique, NatureEffacement, JOURNAL_INTROUVABLE, TOUTE_LA_BASE,
+};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Utc};
@@ -486,6 +488,11 @@ impl PgEnt {
             for m in &manquants {
                 match m.nature {
                     NatureEffacement::Compte => self.compte_rejouer(m.numero, m.id).await?,
+                    // Jamais validé : son numéro est pris, rien n'est effacé.
+                    NatureEffacement::Annule => {
+                        let mut c = self.pool().acquire().await.map_err(db)?;
+                        noter_applique(&mut c, m.numero, m.nature, m.id).await?;
+                    }
                     NatureEffacement::Etablissement => {
                         suppresseur.rejouer(m.numero, m.id).await.map_err(|e| {
                             tracing::error!(etablissement = %m.id, erreur = %e, "suppression d'établissement non refaite");

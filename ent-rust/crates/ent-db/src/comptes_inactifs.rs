@@ -235,6 +235,7 @@ connecter.\n\nPour le garder, connectez-vous à l'ENT comme d'habitude avant cet
         self.journaliser_effacement(&mut tx, NatureEffacement::Compte, user)
             .await?;
         tx.commit().await.map_err(db)?;
+        self.journal_confirmer().await;
         self.compte_retirer_appareils(user, etabs).await
     }
 

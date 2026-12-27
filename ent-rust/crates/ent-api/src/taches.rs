@@ -29,24 +29,32 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
     r
 }
 
-/// Compare la base au journal des effacements. Une panne du stockage n'arrête pas l'ENT : elle est signalée, et la porte « Données
-/// réelles » refuse de s'ouvrir tant qu'elle dure.
-async fn verifier_rejeu(ent: &ent_db::PgEnt) {
-    match ent.rejeu_verifier_partout().await {
-        Ok(false) => {}
+/// À appeler avant la première requête : une base restaurée, ou dont on ne peut pas savoir si elle l'est, se ferme avant de servir.
+pub async fn avant_de_servir(state: &AppState) {
+    signaler_rejeu(state.ent.rejeu_verifier_au_demarrage().await);
+}
+
+/// Compare la base au journal des effacements ; vrai si rien ne manque. Une panne du stockage n'arrête pas un ENT ouvert : elle est
+/// signalée, et la porte « Données réelles » refuse de s'ouvrir tant qu'elle dure.
+async fn verifier_rejeu(ent: &ent_db::PgEnt) -> bool {
+    signaler_rejeu(ent.rejeu_verifier_partout().await)
+}
+
+fn signaler_rejeu(etat: Result<bool, ent_db::EntDbError>) -> bool {
+    match etat {
+        Ok(false) => return true,
         Ok(true) => tracing::error!(
             "base restaurée : des effacements restent à refaire, l'ENT reste fermé (ent-api rejouer-suppressions --executer)"
         ),
         Err(e) => tracing::error!("journal des effacements non vérifié : {e}"),
     }
+    false
 }
 
 /// Retient les tâches de fond (envois compris) tant qu'aucune vérification n'a réussi : une base restaurée sans le script ne doit
 /// rien adresser à une personne effacée parce que le journal était illisible au démarrage.
 async fn attendre_rejeu(ent: &ent_db::PgEnt) {
-    // Un état illisible n'ouvre rien : on attend.
-    while !matches!(ent.rejeu_verifier_partout().await, Ok(false)) {
-        verifier_rejeu(ent).await;
+    while !verifier_rejeu(ent).await {
         tokio::time::sleep(std::time::Duration::from_secs(15)).await;
     }
 }

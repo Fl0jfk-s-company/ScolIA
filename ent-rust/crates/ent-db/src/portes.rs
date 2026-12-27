@@ -29,7 +29,7 @@ pub struct Ouverture {
     pub regimes: Vec<(String, String)>,
     /// Contrat suspendu : lecture seule pour tous.
     pub suspendu: bool,
-    /// Sauvegarde restaurée, effacements pas encore refaits (R-RG22) : fermé à tous, direction comprise.
+    /// Sauvegarde restaurée, effacements pas encore refaits (R-RG22), ou impossible de le savoir : fermé à tous, direction comprise.
     pub rejeu_attendu: bool,
 }
 
@@ -262,7 +262,7 @@ impl PgEnt {
                 return Ok(o.clone());
             }
         }
-        let rejeu_attendu = self.rejeu_attendu(Some(etab)).await?;
+        let rejeu_attendu = self.rejeu_non_verifie(etab) || self.rejeu_attendu(Some(etab)).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let portes: Vec<String> =
             sqlx::query_scalar("SELECT porte FROM mes_porte WHERE etablissement_id = $1 AND etat = 'fermee'")

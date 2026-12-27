@@ -165,6 +165,38 @@ async fn statut(app: &axum::Router, jeton: &str) -> StatusCode {
     app.clone().oneshot(r).await.unwrap().status()
 }
 
+/// Un ENT qui démarre sur `base` avec ce stockage : la vérification réussit-elle, et que répond-il à la direction ?
+async fn demarrer(
+    base: &str,
+    stockage: Option<&Path>,
+    jeton: &str,
+) -> (Result<bool, String>, StatusCode) {
+    // Sans stockage : configuration S3 incomplète, donc illisible.
+    match stockage {
+        Some(d) => std::env::set_var("ENT_OBJECT_DIR", d),
+        None => std::env::set_var("ENT_OBJECT_BACKEND", "s3"),
+    }
+    let etat = AppState::nouveau(PgEnt::connect(base).await.unwrap());
+    std::env::remove_var("ENT_OBJECT_BACKEND");
+    let vu = etat
+        .ent
+        .rejeu_verifier_au_demarrage()
+        .await
+        .map_err(|e| e.to_string());
+    // L'état d'ouverture est gardé dix secondes.
+    tokio::time::sleep(std::time::Duration::from_secs(11)).await;
+    let s = statut(&app(etat), jeton).await;
+    (vu, s)
+}
+
+async fn adresse(pool: &PgPool, compte: Uuid) -> String {
+    sqlx::query_scalar("SELECT email FROM ent_user WHERE id = $1")
+        .bind(compte)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
 #[tokio::test]
 async fn restauration_sans_retour_des_donnees_effacees() {
     let Some(url) = std::env::var("ENT_DATABASE_URL")
@@ -267,6 +299,43 @@ async fn jouer(admin: &PgPool, url: &str, noms: &[String; 3], dossier: &Path, st
           VALUES ($1, $2, public.ent_aujourdhui() - 10, public.ent_aujourdhui() - 1, $3)", &[fin, t.parti, dir]),
     ]).await;
 
+    // Un compte dont l'anonymisation sera notée au journal, mais jamais validée.
+    let jamais = Uuid::new_v4();
+    sans_garde(&pool, &[("INSERT INTO ent_user (id, email, password_hash, display_name, created_at, updated_at)
+          VALUES ($1, 'zola-' || $1 || '@exemple.test', '!', 'Zola', now() - interval '4 years', now() - interval '4 years')", &[jamais])]).await;
+
+    // Le bon stockage reçoit un témoin. Un autre, vide, n'est pas « rien à rejouer » : il ferme, même vérifié à l'instant.
+    let jeton = &cast.direction.token;
+    assert_eq!(
+        demarrer(&origine, Some(stockage), jeton).await,
+        (Ok(false), StatusCode::OK)
+    );
+    let vide = dossier.join("stockage-vide");
+    std::fs::create_dir_all(&vide).unwrap();
+    let (vu, s) = demarrer(&origine, Some(&vide), jeton).await;
+    assert!(vu.is_err_and(|e| e.contains("introuvable")));
+    assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
+    // Une panne passagère ne ferme pas un ENT vérifié depuis peu ; dans le doute (vérifié il y a longtemps), elle le ferme.
+    assert_eq!(
+        demarrer(&origine, Some(stockage), jeton).await,
+        (Ok(false), StatusCode::OK)
+    );
+    let (vu, s) = demarrer(&origine, None, jeton).await;
+    assert!(vu.is_err());
+    assert_eq!(s, StatusCode::OK, "vérifié depuis peu");
+    sqlx::query("UPDATE cons_rejeu_etat SET verifie_le = now() - interval '3 hours'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (vu, s) = demarrer(&origine, None, jeton).await;
+    assert!(vu.is_err());
+    assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
+    // Il rouvre seul à la première vérification réussie.
+    assert_eq!(
+        demarrer(&origine, Some(stockage), jeton).await,
+        (Ok(false), StatusCode::OK)
+    );
+
     // 2. La sauvegarde.
     let sauvegarde = dossier.join("ent.dump");
     let o = Command::new("pg_dump")
@@ -341,6 +410,25 @@ async fn jouer(admin: &PgPool, url: &str, noms: &[String; 3], dossier: &Path, st
         "la base d'origine est à jour"
     );
 
+    // Un effacement noté au journal sans confirmation : la validation a échoué.
+    sans_garde(&pool, &[("INSERT INTO ent_compte_inactivite (user_id, prevenu_le) VALUES ($1, now() - interval '40 days')", &[jamais])]).await;
+    ent.comptes_inactifs_anonymiser(chrono::Utc::now())
+        .await
+        .unwrap();
+    let (lignee, numero): (Uuid, i64) = sqlx::query_as(
+        "SELECT r.lignee, j.numero FROM cons_journal_effacement j, cons_rejeu_etat r
+          WHERE r.lignee IS NOT NULL AND j.objet_id = $1 AND j.confirme_le IS NOT NULL",
+    )
+    .bind(jamais)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let confirmation = stockage
+        .join(lignee.to_string())
+        .join("journal_effacements_valides")
+        .join(format!("{}.json", Uuid::from_u128(numero as u128)));
+    std::fs::remove_file(&confirmation).unwrap();
+
     // Le journal gardé hors de la base ne porte aucun nom ni aucune adresse.
     let mut dossiers = vec![stockage.to_path_buf()];
     let mut journal = 0;
@@ -372,7 +460,6 @@ async fn jouer(admin: &PgPool, url: &str, noms: &[String; 3], dossier: &Path, st
     );
     let etat = AppState::nouveau(PgEnt::connect(&restauree).await.unwrap());
     let b = app(etat.clone());
-    let jeton = &cast.direction.token;
     assert_eq!(statut(&b, jeton).await, StatusCode::SERVICE_UNAVAILABLE);
 
     // Même restaurée sans le script (instantané de l'hébergeur), la base se découvre en retard sur le journal.
@@ -414,24 +501,52 @@ async fn jouer(admin: &PgPool, url: &str, noms: &[String; 3], dossier: &Path, st
     );
     assert_eq!(code, 0, "{sortie}");
     t.verifier_effaces(&pool_b, "après le rejeu").await;
-    let photos: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_eleve_photo WHERE eleve_id = $1")
-        .bind(t.photo)
-        .fetch_one(&pool_b)
-        .await
-        .unwrap();
-    assert_eq!(photos, 0, "la ligne photo revenue avec la sauvegarde est refaite effacée");
+    let photos: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM ent_eleve_photo WHERE eleve_id = $1")
+            .bind(t.photo)
+            .fetch_one(&pool_b)
+            .await
+            .unwrap();
+    assert_eq!(
+        photos, 0,
+        "la ligne photo revenue avec la sauvegarde est refaite effacée"
+    );
     let fin_b: String = sqlx::query_scalar("SELECT etat FROM cons_fin_contrat WHERE id = $1")
         .bind(fin)
         .fetch_one(&pool_b)
         .await
         .unwrap();
     assert_eq!(fin_b, "supprimee");
+    // Jamais validé : pas rejoué, et l'ENT ne reste pas fermé pour lui.
+    assert!(adresse(&pool_b, jamais).await.starts_with("zola-"));
+    let n = sqlx::query(
+        "DELETE FROM cons_journal_effacement WHERE nature = 'annule' AND objet_id = $1",
+    )
+    .bind(jamais)
+    .execute(&pool_b)
+    .await
+    .unwrap()
+    .rows_affected();
+    assert_eq!(n, 1);
     assert!(!etat.ent.rejeu_verifier_partout().await.unwrap());
     // L'état d'ouverture est gardé dix secondes.
     tokio::time::sleep(std::time::Duration::from_secs(11)).await;
     assert_eq!(statut(&b, jeton).await, StatusCode::OK);
     let autre = dossier.join("autre-stockage");
     std::fs::create_dir_all(&autre).unwrap();
+    // Le numéro est de nouveau pris ; une vraie anonymisation, plus tard, prend le suivant.
+    sans_garde(&pool_b, &[("INSERT INTO ent_compte_inactivite (user_id, prevenu_le) VALUES ($1, now() - interval '40 days')
+          ON CONFLICT (user_id) DO UPDATE SET prevenu_le = EXCLUDED.prevenu_le, anonymise_le = NULL", &[jamais])]).await;
+    etat.ent
+        .comptes_inactifs_anonymiser(chrono::Utc::now())
+        .await
+        .unwrap();
+    let natures: Vec<String> =
+        sqlx::query_scalar("SELECT nature FROM cons_journal_effacement ORDER BY numero")
+            .fetch_all(&pool_b)
+            .await
+            .unwrap();
+    assert_eq!(natures, ["compte", "etablissement", "annule", "compte"]);
     let (code, sortie) = outil(&restauree, &autre, &["rejouer-suppressions", "--executer"]);
     assert_eq!(code, 1, "journal introuvable : {sortie}");
 
@@ -446,6 +561,10 @@ async fn jouer(admin: &PgPool, url: &str, noms: &[String; 3], dossier: &Path, st
     assert_eq!(code, 0, "{sortie}");
     t.verifier_effaces(&pool_c, "après la seconde restauration")
         .await;
+    assert!(
+        adresse(&pool_c, jamais).await.ends_with("@anonyme.invalid"),
+        "validé cette fois : rejoué"
+    );
     let gardes: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgenabled = 'D'",
     )

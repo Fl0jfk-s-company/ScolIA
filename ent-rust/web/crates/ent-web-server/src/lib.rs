@@ -255,6 +255,7 @@ pub async fn routeur_complet_avec_taches() -> Result<(Router, SocketAddr), Strin
 async fn routeur_complet_avec(taches: bool) -> Result<(Router, SocketAddr), String> {
     let (state, _bind_api) = ent_api::boot_from_env().await?;
     if taches {
+        ent_api::taches::avant_de_servir(&state).await;
         // Les mêmes tâches de fond qu'`ent-api` (mêmes variables de désactivation).
         let state = state.clone();
         tokio::spawn(async move {

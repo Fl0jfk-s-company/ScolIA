@@ -115,7 +115,7 @@ pub fn refus(o: &Ouverture, role: Role, methode: &Method, chemin: &str) -> Optio
 
 pub fn info_porte(porte: &str) -> &'static str {
     if porte == REJEU_ATTENDU {
-        "L'ENT est en cours de rétablissement après une restauration. Il rouvrira dès que les vérifications seront terminées."
+        "L'ENT est en cours de rétablissement, après une restauration ou une panne. Il rouvrira dès que les vérifications seront terminées."
     } else if porte == OUVERT_FAMILLES {
         "L'ENT n'est pas encore ouvert aux familles et aux élèves. L'établissement vous préviendra du jour d'ouverture."
     } else {
