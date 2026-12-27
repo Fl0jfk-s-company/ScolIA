@@ -269,6 +269,72 @@ async fn election_des_parents_puis_seance_et_deliberation() {
     assert!(ent.urne_depouiller_avec(etab, u.id, &doublee, true).await.is_err(), "une part comptée une fois");
     let r = ent.urne_depouiller_avec(etab, u.id, &urne.parts[1..], true).await.unwrap();
     assert_eq!((r.voix, r.blancs, r.nuls), (vec![(apel, 1)], 1, 0));
+
+    // DEM7 : boîte des représentants. Parent de Tom est désigné pour la classe ; Parent de Léa lui écrit.
+    let tom: Uuid = sqlx::query_scalar("SELECT id FROM ent_personne WHERE etablissement_id = $1 AND user_id = $2").bind(etab).bind(cast.parent_tom.user_id).fetch_one(ent.pool_verif()).await.unwrap();
+    assert!(ent.representant_classe_designer(etab, dir, "direction", classe, tom).await.is_err(), "pas d'enfant dans la classe");
+    sqlx::query("INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, personne_id, lien, autorite_parentale) VALUES (gen_random_uuid(), $1, $2, $3, 'parent', true)")
+        .bind(etab)
+        .bind(eleves[3])
+        .bind(tom)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    ent.representant_classe_designer(etab, dir, "direction", classe, tom).await.unwrap();
+    assert!(ent.representant_classe_designer(etab, dir, "direction", classe, tom).await.is_err(), "déjà désigné");
+    let lea = cast.parent_lea.user_id;
+    let lui = cast.parent_tom.user_id;
+    let fil = ent.representants_ecrire(etab, lea, crate::rep_boite::NouveauFil { classe_id: Some(classe), sujet: "Cantine".into(), texte: "Les repas sont froids.".into() }).await.unwrap();
+    assert!(ent.representants_ecrire(etab, cast.compta.user_id, crate::rep_boite::NouveauFil { classe_id: Some(classe), sujet: "x".into(), texte: "x".into() }).await.is_err(), "réservé aux familles de la classe");
+    let recu = ent.representants_espace(etab, lui).await.unwrap();
+    assert!(recu.fils.iter().any(|f| f.id == fil && f.recu), "{recu:?}");
+    assert!(ent.representants_espace(etab, dir).await.unwrap().fils.is_empty(), "le personnel ne lit pas les fils des familles");
+    ent.representants_repondre(etab, lui, fil, "Je le porte au conseil.").await.unwrap();
+    assert!(ent.representants_repondre(etab, cast.compta.user_id, fil, "x").await.is_err());
+    assert_eq!(ent.representants_espace(etab, lea).await.unwrap().fils.iter().find(|f| f.id == fil).unwrap().messages.len(), 2);
+    assert!(ent.representants_publier(etab, lea, crate::rep_boite::NouvellePublication { classe_id: Some(classe), titre: "t".into(), texte: "t".into() }).await.is_err(), "pas représentante");
+    let pub1 = ent.representants_publier(etab, lui, crate::rep_boite::NouvellePublication { classe_id: Some(classe), titre: "Compte rendu".into(), texte: "Le conseil a eu lieu.".into() }).await.unwrap();
+    assert!(ent.representants_espace(etab, lea).await.unwrap().publications.iter().any(|x| x.id == pub1));
+    assert!(ent.representants_retirer_publication(etab, lea, "parent", pub1).await.is_err());
+    ent.representants_retirer_publication(etab, dir, "direction", pub1).await.unwrap();
+    assert!(ent.representants_espace(etab, lea).await.unwrap().publications.is_empty());
+    let d = ent.representants_classe_liste(etab, dir, "direction").await.unwrap();
+    ent.representant_classe_retirer(etab, dir, "direction", d[0].id).await.unwrap();
+    assert!(!ent.representants_espace(etab, lui).await.unwrap().fils.iter().any(|f| f.id == fil), "désignation terminée, fil plus lisible");
+
+    // DEM11 : vote sur tablette, éteint par défaut ; essayé par la porte d'essai.
+    let siege2 = ent
+        .instance_siege_ajouter_for_actor(etab, dir, "direction", og, crate::instances_dem0::AjouterSiege { college_code: Some("membres".into()), qualite: None, titulaire_siege_id: None, voix: None, libelle: None })
+        .await
+        .unwrap()
+        .id;
+    ent.mandat_saisir_for_actor(etab, dir, "direction", crate::instances_dem0::SaisirMandat { siege_id: siege2, personne_id: parents[0], fondement: "designation".into(), du: debut, au_prevu: None, designant: Some("Association de parents".into()), piece_id: None })
+        .await
+        .unwrap();
+    let sv = ent.seance_creer_for_actor(etab, dir, "direction", CreerSeance { instance_id: og, ..creer(jour) }).await.unwrap();
+    ent.seance_point_ajouter_for_actor(etab, dir, "direction", sv.id, AjouterPoint { objet_type: Some("libre".into()), objet_id: None, ..point() }).await.unwrap();
+    ent.seance_convoquer_for_actor(etab, dir, "direction", sv.id).await.unwrap();
+    let d = ent.seance_detail_for_actor(etab, dir, "direction", sv.id).await.unwrap();
+    assert_eq!(d.membres.len(), 2);
+    // Aucun type d'instance n'admet de procuration aujourd'hui : les deux membres sont présents, un seul a un compte.
+    let presences = d.membres.iter().map(|m| Presence { mandat_id: m.mandat_id, statut: "present".into(), represente_par: None }).collect();
+    ent.seance_presences_for_actor(etab, dir, "direction", sv.id, presences).await.unwrap();
+    ent.seance_ouvrir_for_actor(etab, dir, "direction", sv.id).await.unwrap();
+    let pid = ent.seance_detail_for_actor(etab, dir, "direction", sv.id).await.unwrap().points.iter().find(|p| p.nature == "vote").unwrap().id;
+    assert!(ent.vote_seance_ouvrir(etab, dir, "direction", pid, true).await.is_err(), "éteint par défaut");
+    assert!(!ent.mes_votes_seance(etab, lea).await.unwrap().actif);
+    let sc = ent.vote_seance_ouvrir_avec(etab, dir, "direction", pid, true, true).await.unwrap();
+    assert!(ent.vote_seance_ouvrir_avec(etab, dir, "direction", pid, true, true).await.is_err(), "un seul scrutin par point");
+    let mes = ent.mes_votes_seance_avec(etab, lea, true).await.unwrap();
+    assert_eq!(mes.scrutins.iter().find(|x| x.id == sc).unwrap().mes_voix, 1);
+    assert!(ent.vote_seance_voter_avec(etab, lui, sc, "pour", true).await.is_err(), "pas membre");
+    ent.vote_seance_voter_avec(etab, lea, sc, "pour", true).await.unwrap();
+    assert!(ent.vote_seance_voter_avec(etab, lea, sc, "pour", true).await.is_err(), "plus de voix");
+    let (lies,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_seance_scrutin_bulletin WHERE scrutin_id = $1 AND mandat_id IS NOT NULL").bind(sc).fetch_one(ent.pool_verif()).await.unwrap();
+    assert_eq!(lies, 0, "vote secret : aucun bulletin nominatif");
+    let acte = ent.vote_seance_clore_avec(etab, dir, "direction", sc, false, true).await.unwrap().unwrap();
+    assert!(acte.adoptee, "{acte:?}");
+    assert!(ent.vote_seance_clore_avec(etab, dir, "direction", sc, false, true).await.is_err(), "déjà clos");
 }
 
 /// Liste saisie à la main, réclamations, candidatures redéposées, suppléants de la bonne liste ; puis voix d'un suppléant,

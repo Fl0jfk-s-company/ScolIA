@@ -658,6 +658,8 @@ pub mod elections_dem1;
 pub mod elections_ca;
 pub mod elections_urne;
 pub mod seances_instances;
+pub mod rep_boite;
+pub mod vote_seance;
 pub mod espace_elu;
 pub mod vie_eleves;
 mod restauration_r5;
