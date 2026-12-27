@@ -722,7 +722,7 @@ impl PgAuthRepo {
                        THEN now() + make_interval(days => $2)
                        ELSE now() + make_interval(hours => $3) END,
                    inactivite_max_secs = CASE WHEN client = 'mobile' AND assurance = 'passkey' AND (appareil_id IS NOT NULL OR NOT $5)
-                       THEN NULL ELSE $4 END,
+                       THEN NULL ELSE least(coalesce(inactivite_max_secs, $4), $4) END,
                    last_seen_at = now()
              WHERE id = $1 AND portee = 'enrolement' AND revoked_at IS NULL
             "#,

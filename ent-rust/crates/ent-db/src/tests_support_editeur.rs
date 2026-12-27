@@ -189,6 +189,21 @@ async fn acces_accorde_par_la_direction_borne_trace_et_coupe() {
             assert!(l.lignes.iter().flatten().any(|c| c.contains("Potter")));
         }
     }
+    // Identité restreinte : jamais nommée au support, même quand la direction montre les noms.
+    let (nom, prenom): (String, String) = sqlx::query_as("SELECT nom, prenom FROM ent_eleve WHERE id = $1").bind(lea).fetch_one(ent.pool_verif()).await.unwrap();
+    let complet = format!("{nom} {prenom}");
+    let avant = ent.plateforme_support_lire(etab, id, sam, "structure").await.unwrap();
+    assert!(avant.lignes.iter().any(|l| l[0] == complet), "{avant:?}");
+    sqlx::query("INSERT INTO ent_eleve_confidentialite (id, etablissement_id, eleve_id, motif_scelle, du, decide_par) VALUES ($1,$2,$3,'enc:v1:test', ent_aujourdhui_etab($2) - 1, $4)")
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(lea)
+        .bind(dir)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let apres = ent.plateforme_support_lire(etab, id, sam, "structure").await.unwrap();
+    assert!(apres.lignes.len() == avant.lignes.len() && apres.lignes.iter().all(|l| l[0] != complet), "{apres:?}");
     sqlx::query("UPDATE sup_autorisation SET decidee_le = now() - interval '2 hours', fin_le = now() - interval '1 minute' WHERE id = $1")
         .bind(id)
         .execute(ent.pool_verif())

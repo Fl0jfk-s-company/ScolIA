@@ -751,7 +751,20 @@ const SUJET: &str = "($2::uuid IS NULL OR e.id = $2) AND ($3::uuid IS NULL OR EX
 
 async fn lire_domaine(conn: &mut PgConnection, etab: Uuid, domaine: &str, noms: bool, eleve: Option<Uuid>, classe: Option<Uuid>) -> Result<Lecture, EntDbError> {
     let jour = |d: DateTime<Utc>| d.format("%Y-%m-%d %H:%M").to_string();
-    let qui = |id: Uuid, nom: &str| if noms { nom.to_string() } else { reference(id) };
+    // Identité restreinte : jamais nommée au support, même avec l'accord sur les noms, ni l'élève ni les comptes qui lui sont liés.
+    let proteges: BTreeSet<Uuid> = sqlx::query_scalar(
+        "WITH p AS (SELECT e.id FROM ent_eleve e WHERE e.etablissement_id = $1 AND ent_eleve_confidentiel($1, e.id))
+         SELECT id FROM p
+         UNION SELECT ec.user_id FROM ent_eleve_compte ec JOIN p ON p.id = ec.eleve_id WHERE ec.etablissement_id = $1
+         UNION SELECT l.user_id FROM ent_eleve_lien l JOIN p ON p.id = l.eleve_id WHERE l.etablissement_id = $1 AND l.user_id IS NOT NULL",
+    )
+    .bind(etab)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?
+    .into_iter()
+    .collect();
+    let qui = |id: Uuid, nom: &str| if noms && !proteges.contains(&id) { nom.to_string() } else { reference(id) };
     let mut eleves = BTreeSet::new();
     let borne = eleve.is_some() || classe.is_some();
     // Lecture bornée à un élève ou à une classe : ces dossiers sont ouverts, quel que soit le domaine ; chacun reçoit sa trace. Les

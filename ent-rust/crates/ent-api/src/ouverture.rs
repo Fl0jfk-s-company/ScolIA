@@ -64,7 +64,11 @@ fn ecriture_permise(chemin: &str) -> bool {
 
 /// Routes d'import : rien n'y entre tant que la porte « données réelles » est fermée.
 fn est_import(chemin: &str) -> bool {
-    chemin.starts_with("/imports") || chemin.starts_with("/reprise")
+    chemin.starts_with("/imports")
+        || chemin.starts_with("/reprise")
+        || chemin == "/personnels/import"
+        || chemin == "/personnels/telephones/import"
+        || chemin == "/voyages/reprise/importer"
 }
 
 pub fn refus(o: &Ouverture, role: Role, methode: &Method, chemin: &str) -> Option<(StatusCode, String)> {
@@ -182,5 +186,8 @@ mod tests {
         let o = Ouverture { import_ferme: true, ..o() };
         assert!(refus(&o, Role::Direction, &Method::POST, "/imports/siecle").is_some());
         assert!(refus(&o, Role::Direction, &Method::GET, "/imports/siecle").is_none());
+        for c in ["/personnels/import", "/personnels/telephones/import", "/voyages/reprise/importer"] {
+            assert!(refus(&o, Role::Direction, &Method::POST, c).is_some(), "{c}");
+        }
     }
 }
