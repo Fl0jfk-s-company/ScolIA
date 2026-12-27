@@ -73,7 +73,7 @@ pub struct ReglagePeriscolaireDto {
 #[derive(Clone, Debug, Deserialize)]
 pub struct AttributionBody {
     pub apercu: bool,
-    /// Graine du tirage ; absente à l'aperçu, le serveur en choisit une et la rend.
+    /// Graine rendue par l'aperçu, à renvoyer pour confirmer. Elle se calcule des demandes et ne se choisit pas.
     #[serde(default)]
     pub graine: Option<i64>,
 }

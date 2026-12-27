@@ -464,6 +464,8 @@ pub fn Reconduction(activites: Vec<ActiviteDto>, recharger: Callback<()>) -> imp
     // L'aperçu ne recharge pas la liste, ce qui effacerait le choix et son résultat.
     let lecture = Ecriture::nouveau(Callback::new(|_| {}));
     let pour_envoi = StoredValue::new(choix.clone());
+    // Ce qui a été montré à l'aperçu : c'est cela, et rien d'autre, que la confirmation applique.
+    let vu = StoredValue::new(None::<(Vec<Uuid>, String, String, bool)>);
     let envoyer = move |a_blanc: bool| {
         let ids: Vec<Uuid> = pour_envoi.with_value(|c| {
             c.iter()
@@ -471,16 +473,27 @@ pub fn Reconduction(activites: Vec<ActiviteDto>, recharger: Callback<()>) -> imp
                 .map(|x| x.0)
                 .collect()
         });
-        let (d, f, i) = (
+        let saisie = (
+            ids,
             du.get_untracked(),
             au.get_untracked(),
             inscriptions.get_untracked(),
         );
+        let Some((ids, d, f, i)) = (if a_blanc {
+            Some(saisie)
+        } else {
+            vu.get_value()
+        }) else {
+            return;
+        };
         let canal = if a_blanc { lecture } else { ecriture };
         canal.lancer(async move {
             let r = session::client()
                 .periscolaire_reconduire(&ids, &d, &f, i, a_blanc)
                 .await?;
+            if a_blanc {
+                vu.set_value(Some((ids, d, f, i)));
+            }
             apercu.set(a_blanc.then_some(r));
             Ok(if a_blanc {
                 "Aperçu : rien n'est encore créé."
@@ -526,7 +539,7 @@ pub fn Reconduction(activites: Vec<ActiviteDto>, recharger: Callback<()>) -> imp
                 ouvert=confirmer
                 id="per-confirme-reconduction"
                 titre="Reconduire les activités"
-                message="Les activités choisies sont recréées en brouillon pour la nouvelle période."
+                message="Les activités de l'aperçu sont recréées en brouillon pour la nouvelle période."
                 libelle_confirmer="Reconduire"
                 on_confirmer=Callback::new(move |_| envoyer(false))
             />

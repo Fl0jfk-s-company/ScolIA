@@ -8,8 +8,8 @@ use ent_types::association_sportive::{
     AccesAsDto, AdhesionAsDto, ConvocationAsDto, EquipeAsDto, RencontreAsDto,
 };
 use ent_web_ui::{
-    AccesRefuse, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Taille,
-    TonEtat, Variante,
+    AccesRefuse, Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Selection,
+    Squelette, Taille, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -164,6 +164,8 @@ fn LigneAdhesion(a: AdhesionAsDto, gestion: bool, ecriture: Ecriture) -> impl In
     let nom = a.eleve_libelle.clone();
     let pour_autoriser = format!("Autorisation reçue au secrétariat : {nom}");
     let pour_retirer = format!("Retirer l'adhésion : {nom}");
+    let retirer = RwSignal::new(false);
+    let titre_retrait = pour_retirer.clone();
     view! {
         <li class="per-ligne">
             <strong>{nom}</strong>
@@ -192,15 +194,24 @@ fn LigneAdhesion(a: AdhesionAsDto, gestion: bool, ecriture: Ecriture) -> impl In
                     taille=Taille::Compacte
                     libelle_accessible=pour_retirer.clone()
                     en_cours=ecriture.en_cours
-                    on_click=Callback::new(move |_| {
+                    on_click=Callback::new(move |_| retirer.set(true))
+                >
+                    "Retirer"
+                </Bouton>
+                <Confirmation
+                    ouvert=retirer
+                    id=format!("as-retrait-{id}")
+                    titre=titre_retrait.clone()
+                    message="L'élève quitte ses équipes et ses convocations à venir sont annulées."
+                    libelle_confirmer="Retirer l'adhésion"
+                    danger=true
+                    on_confirmer=Callback::new(move |_| {
                         ecriture.lancer(async move {
                             session::client().as_retirer_adhesion(id).await?;
                             Ok("Adhésion retirée.".to_string())
                         });
                     })
-                >
-                    "Retirer"
-                </Bouton>
+                />
             })}
         </li>
     }
@@ -562,6 +573,8 @@ fn CarteRencontre(
     let pour_voir = format!("Convocations et résultats : {}", r.libelle);
     let pour_annuler = format!("Annuler : {}", r.libelle);
     let classement = r.classement;
+    let annuler = RwSignal::new(false);
+    let titre_annulation = pour_annuler.clone();
     view! {
         <li class="per-carte">
             <div class="per-carte__tete">
@@ -587,15 +600,25 @@ fn CarteRencontre(
                         taille=Taille::Compacte
                         libelle_accessible=pour_annuler.clone()
                         en_cours=ecriture.en_cours
-                        on_click=Callback::new(move |_| {
+                        on_click=Callback::new(move |_| annuler.set(true))
+                    >
+                        "Annuler la rencontre"
+                    </Bouton>
+                    <Confirmation
+                        ouvert=annuler
+                        id=format!("as-annulation-{id}")
+                        titre=titre_annulation.clone()
+                        message="L'annulation est définitive. Les élèves convoqués et leurs familles sont prévenus aussitôt."
+                        libelle_confirmer="Annuler la rencontre"
+                        libelle_annuler="Garder la rencontre"
+                        danger=true
+                        on_confirmer=Callback::new(move |_| {
                             ecriture.lancer(async move {
                                 session::client().as_annuler_rencontre(id).await?;
                                 Ok("Rencontre annulée, les familles sont prévenues.".to_string())
                             });
                         })
-                    >
-                        "Annuler la rencontre"
-                    </Bouton>
+                    />
                 })}
             </div>
             {move || (ouverte.get() == Some(id)).then(|| view! {

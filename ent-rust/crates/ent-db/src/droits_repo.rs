@@ -901,7 +901,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         // Lot P5 : remplacement en bloc SANS perdre l'historique. Les responsabilités actives qui ne sont plus
         // dans la liste se terminent la veille ; celles qui commençaient aujourd'hui ou plus tard sont closes à
-        // période vide (`au = du - 1`, migration 7290), jamais supprimées. Les nouveaux responsables commencent
+        // période vide (`au = du - 1`, migration 7299), jamais supprimées. Les nouveaux responsables commencent
         // aujourd'hui, au jour de l'établissement.
         let (jour,): (NaiveDate,) = sqlx::query_as("SELECT ent_aujourdhui_etab($1)")
             .bind(etablissement_id)

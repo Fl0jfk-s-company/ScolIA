@@ -2,7 +2,9 @@
 //! convocations, réponse, présences et résultats.
 
 use ent_types::association_sportive::{MaConvocationAsDto, MonEleveAsDto};
-use ent_web_ui::{Badge, Bouton, EnTetePage, EtatVide, Squelette, Taille, TonEtat, Variante};
+use ent_web_ui::{
+    Badge, Bouton, Confirmation, EnTetePage, EtatVide, Squelette, Taille, TonEtat, Variante,
+};
 use leptos::prelude::*;
 use leptos_meta::Title;
 
@@ -59,6 +61,8 @@ fn BlocEleve(e: MonEleveAsDto, ecriture: Ecriture) -> impl IntoView {
     let pour_adherer = format!("{texte} : {nom}");
     let pour_retirer = format!("Retirer l'adhésion : {nom}");
     let retirable = peut && etat.is_some();
+    let retirer = RwSignal::new(false);
+    let titre_retrait = pour_retirer.clone();
     view! {
         <section class="per-section">
             <h2 class="vs-section-titre">{nom}</h2>
@@ -87,15 +91,24 @@ fn BlocEleve(e: MonEleveAsDto, ecriture: Ecriture) -> impl IntoView {
                     variante=Variante::Discret
                     libelle_accessible=pour_retirer.clone()
                     en_cours=ecriture.en_cours
-                    on_click=Callback::new(move |_| {
+                    on_click=Callback::new(move |_| retirer.set(true))
+                >
+                    "Retirer l'adhésion"
+                </Bouton>
+                <Confirmation
+                    ouvert=retirer
+                    id=format!("as-mon-retrait-{eleve}")
+                    titre=titre_retrait.clone()
+                    message="L'élève quitte ses équipes et ses convocations à venir sont annulées."
+                    libelle_confirmer="Retirer l'adhésion"
+                    danger=true
+                    on_confirmer=Callback::new(move |_| {
                         ecriture.lancer(async move {
                             session::client().as_mon_retrait(eleve).await?;
                             Ok("Adhésion retirée.".to_string())
                         });
                     })
-                >
-                    "Retirer l'adhésion"
-                </Bouton>
+                />
             })}
             <h3>"Convocations"</h3>
             {if e.convocations.is_empty() {

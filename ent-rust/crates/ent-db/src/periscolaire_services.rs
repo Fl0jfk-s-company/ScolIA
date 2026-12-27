@@ -120,7 +120,7 @@ async fn dernier_car_tx(
            FROM ent_edt_seance s
            CROSS JOIN LATERAL ent_public_cours_jour(s.etablissement_id, s.jour, s.cours_id) p
           WHERE s.etablissement_id = $1 AND s.jour = $2 AND s.cours_id IS NOT NULL
-            AND s.etat IN ('prevue', 'modifiee', 'ajoutee', 'neutralisee') AND p.eleve_id = ANY($3)
+            AND s.etat IN ('prevue', 'modifiee', 'ajoutee') AND p.eleve_id = ANY($3)
           GROUP BY p.eleve_id",
     )
     .bind(etab)
@@ -139,7 +139,16 @@ async fn dernier_car_tx(
                 AND o.eleve_id = i.eleve_id AND o.annule_le IS NULL
           WHERE i.etablissement_id = $1 AND s.jour = $2 AND s.etat <> 'annulee' AND i.etat = 'inscrit' AND i.eleve_id = ANY($3)
             AND coalesce(o.sens = 'present', i.jours_presence IS NULL OR $4 = ANY(i.jours_presence))
-          GROUP BY i.eleve_id",
+          GROUP BY i.eleve_id
+         UNION ALL
+         -- Un élève non inscrit qui reste exceptionnellement ce soir.
+         SELECT o.eleve_id, max(a.heure_fin)
+           FROM ent_per_ponctuel o
+           JOIN ent_per_seance s ON s.etablissement_id = o.etablissement_id AND s.id = o.seance_id
+           JOIN ent_per_activite a ON a.etablissement_id = s.etablissement_id AND a.id = s.activite_id
+          WHERE o.etablissement_id = $1 AND s.jour = $2 AND s.etat <> 'annulee' AND o.sens = 'present' AND o.annule_le IS NULL
+            AND o.eleve_id = ANY($3)
+          GROUP BY o.eleve_id",
     )
     .bind(etab).bind(jour).bind(&ids).bind(wd).fetch_all(&mut *conn).await.map_err(db)?;
     let mut fins: HashMap<Uuid, (NaiveTime, &'static str)> =
@@ -335,7 +344,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         let r: Option<(Uuid,)> = sqlx::query_as(
-            "UPDATE ent_transport_adapte SET au = greatest(du, $3), clos_le = now()
+            "UPDATE ent_transport_adapte SET au = least(au, greatest(du, $3)), clos_le = now()
               WHERE etablissement_id = $1 AND id = $2 AND clos_le IS NULL RETURNING eleve_id",
         )
         .bind(etab)

@@ -1,5 +1,5 @@
 //! Socle 43, PS1, PS7 et PS8 : critères, payeur, tirage rejouable, reconduction. Aucune horloge réelle dans le tirage :
-//! la graine est imposée. Sans `ENT_DATABASE_URL` : ignorés en local et **en échec en CI**.
+//! la graine se calcule des demandes. Sans `ENT_DATABASE_URL` : ignorés en local et **en échec en CI**.
 
 use super::*;
 use chrono::{Duration, NaiveDate, NaiveTime};
@@ -178,11 +178,27 @@ async fn tirage_apercu_confirmation_et_rejeu() {
             a.id,
             &AttributionBody {
                 apercu: true,
+                graine: None,
+            },
+        )
+        .await
+        .unwrap();
+    // Une graine choisie n'a aucun effet : l'aperçu se refait à l'identique, on ne « relance » pas le sort.
+    let refait = c
+        .ent
+        .attribuer_places_for_actor(
+            c.etab,
+            c.direction,
+            "direction",
+            a.id,
+            &AttributionBody {
+                apercu: true,
                 graine: Some(7),
             },
         )
         .await
         .unwrap();
+    assert_eq!((refait.graine, &refait.rangs), (apercu.graine, &apercu.rangs));
     assert!(!apercu.applique);
     assert_eq!(apercu.rangs.iter().filter(|r| r.retenu).count(), 2);
     assert!(
@@ -215,7 +231,7 @@ async fn tirage_apercu_confirmation_et_rejeu() {
             a.id,
             &AttributionBody {
                 apercu: false,
-                graine: Some(7),
+                graine: Some(apercu.graine),
             },
         )
         .await
@@ -227,7 +243,7 @@ async fn tirage_apercu_confirmation_et_rejeu() {
         .await
         .unwrap();
     assert!(trace.rejeu_conforme);
-    assert_eq!(trace.graine, 7);
+    assert_eq!(trace.graine, apercu.graine);
     let liste = c
         .ent
         .inscriptions_for_actor(c.etab, c.direction, "direction", a.id)
@@ -246,7 +262,7 @@ async fn tirage_apercu_confirmation_et_rejeu() {
                 a.id,
                 &AttributionBody {
                     apercu: false,
-                    graine: Some(8)
+                    graine: Some(apercu.graine)
                 }
             )
             .await

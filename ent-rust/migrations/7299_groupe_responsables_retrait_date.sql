@@ -1,4 +1,4 @@
--- 7290 — Socle 43 (PS0) : le retrait d'un responsable de groupe ou d'atelier ne SUPPRIME plus sa ligne, même quand la
+-- 7299 — Socle 43 (PS0) : le retrait d'un responsable de groupe ou d'atelier ne SUPPRIME plus sa ligne, même quand la
 -- période commençait le jour même. Une période annulée avant d'avoir servi se termine la veille de son début
 -- (`au = du - 1`, période vide) : elle n'ouvre aucun droit (les lecteurs filtrent `du <= jour <= au`) et reste dans
 -- l'historique. La contrainte de dates et l'exclusion admettent cette période vide. Additive (assouplissement),

@@ -31,6 +31,22 @@ pub(crate) fn ordonner(candidats: &[(Uuid, i16)], graine: i64) -> Vec<(Uuid, i16
     v.into_iter().map(|(_, id, g)| (id, g)).collect()
 }
 
+/// Graine d'un tirage : l'empreinte de l'activité, des demandes, de leurs priorités et des places libres. Elle ne se
+/// choisit pas (refaire l'aperçu donne le même ordre) et change dès qu'une demande change.
+pub(crate) fn graine_de(activite: Uuid, candidats: &[(Uuid, i16)], libres: i64) -> i64 {
+    let mut v = candidats.to_vec();
+    v.sort_unstable();
+    let mut h = Sha256::new();
+    h.update(activite.as_bytes());
+    h.update(libres.to_be_bytes());
+    for (id, groupe) in v {
+        h.update(id.as_bytes());
+        h.update(groupe.to_be_bytes());
+    }
+    let e: [u8; 32] = h.finalize().into();
+    i64::from_be_bytes([e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7]]) & i64::MAX
+}
+
 /// Groupe de priorité : un bit par priorité réglée, la première pesant le plus ; 0 quand toutes sont remplies.
 pub(crate) fn groupe_priorite(remplies: &[bool]) -> i16 {
     remplies
@@ -87,8 +103,8 @@ async fn inscrits_tx(
 }
 
 impl PgEnt {
-    /// Aperçu (`apercu`, rien n'est écrit) ou tirage. La graine rendue à l'aperçu, renvoyée à la confirmation, donne
-    /// le même ordre tant que les candidats n'ont pas changé.
+    /// Aperçu (`apercu`, rien n'est écrit) ou tirage. La graine se calcule des demandes ([`graine_de`]) : la
+    /// confirmation renvoie celle de l'aperçu, et elle est refusée si les demandes ou les places ont changé depuis.
     pub async fn attribuer_places_for_actor(
         &self,
         etab: Uuid,
@@ -115,18 +131,6 @@ impl PgEnt {
         if faite {
             return Err(conflit("Le tirage de cette activité a déjà eu lieu."));
         }
-        let graine = match b.graine {
-            Some(g) => g,
-            None if b.apercu => {
-                let o = Uuid::new_v4().into_bytes();
-                i64::from_be_bytes([o[0], o[1], o[2], o[3], o[4], o[5], o[9], o[10]]) & i64::MAX
-            }
-            None => {
-                return Err(conflit(
-                    "Faites d'abord un aperçu, puis confirmez avec sa graine.",
-                ))
-            }
-        };
         let priorites = reglage_tx(&mut tx, etab).await?.priorites;
         let candidats = candidats_tx(&mut tx, etab, &a, &priorites).await?;
         if candidats.is_empty() {
@@ -136,10 +140,14 @@ impl PgEnt {
             Some(p) => (i64::from(p) - inscrits_tx(&mut tx, etab, activite).await?).max(0),
             None => candidats.len() as i64,
         };
-        let ordre = ordonner(
-            &candidats.iter().map(|c| (c.0, c.2)).collect::<Vec<_>>(),
-            graine,
-        );
+        let tires: Vec<(Uuid, i16)> = candidats.iter().map(|c| (c.0, c.2)).collect();
+        let graine = graine_de(activite, &tires, libres);
+        if !b.apercu && b.graine != Some(graine) {
+            return Err(conflit(
+                "Les demandes ou les places ont changé depuis l'aperçu : refaites-le avant d'attribuer.",
+            ));
+        }
+        let ordre = ordonner(&tires, graine);
         let eleve_de = |id: Uuid| {
             candidats
                 .iter()
@@ -309,6 +317,18 @@ mod tests {
         envers.reverse();
         assert_eq!(ordonner(&c, 42), ordonner(&envers, 42));
         assert_ne!(ordonner(&c, 42), ordonner(&c, 43));
+    }
+
+    #[test]
+    fn la_graine_depend_des_seules_demandes() {
+        let c = ids(5);
+        let mut envers = c.clone();
+        envers.reverse();
+        let a = Uuid::from_u128(99);
+        assert_eq!(graine_de(a, &c, 2), graine_de(a, &envers, 2));
+        assert_ne!(graine_de(a, &c, 2), graine_de(a, &c[1..], 2));
+        assert_ne!(graine_de(a, &c, 2), graine_de(a, &c, 3));
+        assert!(graine_de(a, &c, 2) >= 0);
     }
 
     #[test]
