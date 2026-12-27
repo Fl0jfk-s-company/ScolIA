@@ -11,7 +11,7 @@ public struct AppelAstreinte: Codable, Identifiable, Sendable {
     public var id: String { interventionId }
 }
 
-extension Module {
+public extension Module {
     static let astreinte = Module(id: "astreinte", titre: "Astreinte", ordre: 119, symbole: "bell.badge")
 }
 

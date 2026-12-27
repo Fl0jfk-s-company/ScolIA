@@ -182,15 +182,11 @@ public struct EluAnnuaireMobile: Decodable, Equatable, Sendable {
     public let qualite: String
     public let nom: String
     public let classe: String?
-    enum CodingKeys: String, CodingKey {
-        case instanceLibelle = "instance_libelle", collegeLibelle = "college_libelle", qualite, nom, classe
-    }
 }
 
 public struct AssociationMobile: Decodable, Equatable, Sendable {
     public let nom: String
     public let contactPublic: String?
-    enum CodingKeys: String, CodingKey { case nom, contactPublic = "contact_public" }
 }
 
 public struct AnnuaireElusMobile: Decodable, Equatable, Sendable {
@@ -203,7 +199,6 @@ public struct AccordAssoMobile: Decodable, Equatable, Sendable {
     public let associationId: String
     public let nom: String
     public let accorde: Bool
-    enum CodingKeys: String, CodingKey { case associationId = "association_id", nom, accorde }
 }
 
 public struct MesAccordsMobile: Decodable, Equatable, Sendable {
@@ -218,7 +213,6 @@ public struct ProjetElevesMobile: Decodable, Equatable, Identifiable, Sendable {
     public let titre: String
     public let etat: String
     public let reponse: String?
-    enum CodingKeys: String, CodingKey { case id, instanceLibelle = "instance_libelle", titre, etat, reponse }
 }
 
 public struct MesProjetsMobile: Decodable, Equatable, Sendable {

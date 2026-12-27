@@ -11,7 +11,7 @@
 //! pas d'écran de vote ni de remise des secrets, pas d'expertise.
 
 // Désactivée : hors des essais, rien n'appelle les portes internes.
-#![cfg_attr(not(test), allow(dead_code))]
+#![cfg_attr(not(all(test, feature = "labo")), allow(dead_code))]
 
 use crate::elections_ca::{exiger as exiger_etat, verrouiller};
 use crate::ref_commun::db;

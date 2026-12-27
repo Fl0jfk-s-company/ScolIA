@@ -630,7 +630,7 @@ mod tests_formulaires_fo2;
 mod tests_formulaires_fo4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_accords_fo3;
-#[cfg(test)]
+#[cfg(all(test, feature = "labo"))]
 mod tests_accords_fo5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_agenda_ag0;
@@ -1704,7 +1704,7 @@ mod tests_personnels_p16;
 mod tests_personnels_p8;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_prevision;
-#[cfg(test)]
+#[cfg(all(test, feature = "labo"))]
 mod tests_personnels_installation;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p9;
