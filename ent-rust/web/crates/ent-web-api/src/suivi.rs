@@ -122,13 +122,28 @@ impl ApiClient {
             "contenu_base64": contenu_base64,
             "hebergement_hds_ref": hebergement_hds_ref,
         });
-        self.appel::<()>(Methode::Post, &format!("/suivi/niveaux/{niveau}/avis"), Some(corps)).await
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/suivi/niveaux/{niveau}/avis"),
+            Some(corps),
+        )
+        .await
     }
 
     /// `POST /suivi/niveaux/{niveau}/etat` : active ou désactive un niveau.
-    pub async fn suivi_niveau_changer(&self, niveau: &str, actif: bool, motif: Option<&str>) -> Result<(), ApiError> {
+    pub async fn suivi_niveau_changer(
+        &self,
+        niveau: &str,
+        actif: bool,
+        motif: Option<&str>,
+    ) -> Result<(), ApiError> {
         let corps = serde_json::json!({ "actif": actif, "motif": motif });
-        self.appel::<()>(Methode::Post, &format!("/suivi/niveaux/{niveau}/etat"), Some(corps)).await
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/suivi/niveaux/{niveau}/etat"),
+            Some(corps),
+        )
+        .await
     }
 
     /// `GET /suivi/niveaux`.
