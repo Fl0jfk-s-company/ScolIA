@@ -11,25 +11,13 @@
 use chrono::{Datelike, Months, NaiveDate};
 use uuid::Uuid;
 
-/// Niveaux dont les montants sont connus : (code, libellé).
-pub const NIVEAUX_ALLOCATION: [(&str, &str); 13] = [
-    ("cap_1", "CAP, 1re année"),
-    ("cap_2", "CAP, 2e année"),
-    ("cap_un_an", "CAP en un an"),
-    ("bac_2de", "Bac pro, seconde"),
-    ("bac_1re", "Bac pro, première"),
-    ("bac_tle", "Bac pro, terminale"),
-    ("bac_un_an", "Bac pro en un an"),
-    ("bma_1", "BMA / DTMS, 1re année"),
-    ("bma_2", "BMA / DTMS, 2e année"),
-    ("cs_3", "Certificat de spécialisation, niveau 3"),
-    ("cs_4", "Certificat de spécialisation, niveau 4"),
-    ("fcil_3", "FCIL, niveau 3"),
-    ("fcil_4", "FCIL, niveau 4"),
-];
-
-pub fn libelle_niveau(code: &str) -> Option<&'static str> {
-    NIVEAUX_ALLOCATION.iter().find(|n| n.0 == code).map(|n| n.1)
+/// Niveaux qui partagent un seul plafond avec `niveau` sur deux années : la 2e et la 3e année d'un CAP en trois ans.
+pub fn niveau_au_plafond_commun(niveau: &str) -> Option<&'static str> {
+    match niveau {
+        "cap3_2" => Some("cap3_3"),
+        "cap3_3" => Some("cap3_2"),
+        _ => None,
+    }
 }
 
 /// Une version du barème. `version` 0 : référence fournie par ScolIA ; au-delà : version saisie par l'établissement.

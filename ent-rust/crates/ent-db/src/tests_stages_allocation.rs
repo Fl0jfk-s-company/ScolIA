@@ -343,6 +343,69 @@ async fn allocation_de_l_attestation_au_versement() {
     .await
     .unwrap();
 
+    // CAP en trois ans : la 2e et la 3e année partagent un plafond de 525 €. Il reste 15 € sur les 60 € calculés.
+    ent.activer_dispositif_stage_for_actor(etab, dir.user_id, "direction", "stage_individuel", true)
+        .await
+        .unwrap();
+    let mut avant = corps_creation(&cast, &dec);
+    avant.periode_id = None;
+    avant.dispositif_code = Some("stage_individuel".into());
+    avant.du = Some(d(2098, 3, 2));
+    avant.au = Some(d(2098, 3, 6));
+    let avant = ent
+        .creer_dossier_stage_for_actor(etab, adm.user_id, "administratif", avant)
+        .await
+        .unwrap()
+        .id;
+    let deuxieme = ent
+        .preparer_attribution_allocation_for_actor(
+            &ges,
+            AttributionBody {
+                eleve_id: cast.eleve_lea_id,
+                annee_debut: 2097,
+                niveau: "cap3_2".into(),
+                annee_entree: 2097,
+                cas_particulier: None,
+            },
+        )
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_stage_allocation (id, etablissement_id, stage_id, attribution_id, attestation_id, jours_attestes,
+                jours_payes, forfait_centimes, montant_centimes, beneficiaire_type, etat, echeance, calcule_par)
+         SELECT gen_random_uuid(), $1, $2, $3, a.id, 34, 34, 1500, 51000, 'titulaire', 'controlee', '2098-05-06', $4
+           FROM ent_stage_attestation a WHERE a.etablissement_id = $1 AND a.stage_id = $5 AND a.etat = 'signee'",
+    )
+    .bind(etab)
+    .bind(avant)
+    .bind(deuxieme)
+    .bind(ges.user_id)
+    .bind(stage)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let niveau = |code: &str| AttributionBody {
+        eleve_id: cast.eleve_lea_id,
+        annee_debut: 2098,
+        niveau: code.into(),
+        annee_entree: 2098,
+        cas_particulier: None,
+    };
+    for (code, attendu) in [("cap3_3", 1_500), ("cap_2", 6_000), ("bac_2de", 4_000)] {
+        ent.preparer_attribution_allocation_for_actor(&ges, niveau(code)).await.unwrap();
+        ent.calculer_allocation_for_actor(&ges, stage, calcul.clone()).await.unwrap();
+        let t = ent.tableau_allocation_for_actor(&ges, Some(2098)).await.unwrap();
+        let l = t.lignes.iter().find(|x| x.stage_id == stage).unwrap();
+        assert_eq!(l.montant_centimes, Some(attendu), "{code}");
+    }
+    // La référence couvre chaque niveau proposé à l'écran, et aucun plafond ne manque.
+    let b = ent.baremes_allocation_for_actor(&ges).await.unwrap();
+    assert!(b.iter().all(|x| x.version > 0 || x.plafond_centimes.is_some()), "{b:?}");
+    for (code, _) in NIVEAUX_ALLOCATION {
+        assert!(b.iter().any(|x| x.niveau == code), "{code}");
+    }
+    assert!(b.iter().all(|x| x.libelle != "Niveau inconnu"));
+
     // Quatre jours à 10 € : l'absence n'est pas payée.
     ent.calculer_allocation_for_actor(&ges, stage, calcul.clone())
         .await

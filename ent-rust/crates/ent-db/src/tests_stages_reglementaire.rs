@@ -249,6 +249,39 @@ async fn st2_gratification_plafond_et_quotas() {
     assert_eq!(statut(&s, "gratification"), Some("remplie"));
     assert!(!a_le_controle(&s, "plafond_six_mois"));
 
+    // Le minimum est daté : référence de 2027, puis version de l'établissement ; seule la direction l'ajoute.
+    let mini = |depuis, montant| NouvelleGratificationBody {
+        depuis,
+        horaire_min_centimes: montant,
+        source: "Arrêté d'essai".into(),
+    };
+    assert!(matches!(
+        ent.ajouter_gratification_minimale_stage_for_actor(etab, adm, "administratif", mini(du, 500)).await,
+        Err(EntDbError::Forbidden)
+    ));
+    let l = ent.gratifications_minimales_stage_for_actor(etab, adm, "administratif").await.unwrap();
+    let ligne = |a: i32| l.iter().find(|g| g.depuis == d(a, 1, 1)).map(|g| (g.version, g.horaire_min_centimes));
+    assert_eq!((ligne(2024), ligne(2026), ligne(2027)), (Some((0, 435)), Some((0, 450)), Some((0, 450))));
+    assert_eq!(l.iter().filter(|g| g.en_vigueur).count(), 1);
+    // Une hausse pendant le stage alerte ; un minimum supérieur dès le premier jour bloque.
+    ent.ajouter_gratification_minimale_stage_for_actor(etab, dir, "direction", mini(d(2098, 11, 1), 480))
+        .await
+        .unwrap();
+    let s = ent.dossier_stage_for_actor(etab, adm, "administratif", s.id).await.unwrap();
+    assert!(a_le_controle(&s, "gratification_hausse"), "{:?}", s.controles);
+    assert_eq!(statut(&s, "gratification"), Some("remplie"));
+    ent.ajouter_gratification_minimale_stage_for_actor(etab, dir, "direction", mini(du, 460))
+        .await
+        .unwrap();
+    let s = ent.dossier_stage_for_actor(etab, adm, "administratif", s.id).await.unwrap();
+    assert!(a_le_controle(&s, "gratification_sous_minimum"), "{:?}", s.controles);
+    // Corrigée à la même date, la dernière version l'emporte.
+    ent.ajouter_gratification_minimale_stage_for_actor(etab, dir, "direction", mini(du, 450))
+        .await
+        .unwrap();
+    let s = ent.dossier_stage_for_actor(etab, adm, "administratif", s.id).await.unwrap();
+    assert_eq!(statut(&s, "gratification"), Some("remplie"));
+
     // Quota atteint : un second élève chez le même référent déclenche une alerte, jamais un blocage.
     ent.modifier_parametres_stage_for_actor(
         etab,

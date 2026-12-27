@@ -6,8 +6,11 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// Avis d'aptitude (code, libellé).
-pub const AVIS_APTITUDE: [(&str, &str); 3] =
-    [("oui", "Apte"), ("non", "Non apte"), ("a_revoir", "À revoir")];
+pub const AVIS_APTITUDE: [(&str, &str); 3] = [
+    ("oui", "Apte"),
+    ("non", "Non apte"),
+    ("a_revoir", "À revoir"),
+];
 
 /// STG-104 : déclaration de dérogation « travaux réglementés » de l'établissement.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,6 +32,25 @@ pub struct DeclarerDerogationBody {
     pub lieux: String,
     #[serde(default)]
     pub reference: Option<String>,
+}
+
+/// Minimum horaire de gratification à partir d'une date.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GratificationMinimumDto {
+    pub depuis: NaiveDate,
+    /// 0 : référence fournie par ScolIA ; au-delà : version saisie par l'établissement.
+    pub version: i32,
+    pub horaire_min_centimes: i32,
+    pub source: String,
+    /// La ligne qui s'applique aujourd'hui.
+    pub en_vigueur: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NouvelleGratificationBody {
+    pub depuis: NaiveDate,
+    pub horaire_min_centimes: i32,
+    pub source: String,
 }
 
 /// `PUT /stages/dossiers/{id}/reglementaire` : remplace les compléments réglementaires du stage.

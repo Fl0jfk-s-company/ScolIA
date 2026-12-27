@@ -19,22 +19,6 @@ use crate::noyau::session;
 use crate::noyau::telechargement::enregistrer_telechargement;
 use crate::noyau::temps::date_en_phrase;
 
-const NIVEAUX: [(&str, &str); 13] = [
-    ("cap_1", "CAP, 1re année"),
-    ("cap_2", "CAP, 2e année"),
-    ("cap_un_an", "CAP en un an"),
-    ("bac_2de", "Bac pro, seconde"),
-    ("bac_1re", "Bac pro, première"),
-    ("bac_tle", "Bac pro, terminale"),
-    ("bac_un_an", "Bac pro en un an"),
-    ("bma_1", "BMA / DTMS, 1re année"),
-    ("bma_2", "BMA / DTMS, 2e année"),
-    ("cs_3", "Certificat de spécialisation, niveau 3"),
-    ("cs_4", "Certificat de spécialisation, niveau 4"),
-    ("fcil_3", "FCIL, niveau 3"),
-    ("fcil_4", "FCIL, niveau 4"),
-];
-
 const PIECES: [(&str, &str); 8] = [
     ("identite", "Pièce d'identité"),
     ("filiation", "Justificatif de filiation"),
@@ -375,7 +359,7 @@ fn Periode(
                 <details>
                     <summary>"Traiter"</summary>
                     {sans_decision.then(|| view! {
-                        <Selection id=format!("all-niv-{stage}") libelle="Niveau" valeur=niveau options=options(&NIVEAUX)/>
+                        <Selection id=format!("all-niv-{stage}") libelle="Niveau" valeur=niveau options=options(&NIVEAUX_ALLOCATION)/>
                         <ChampTexte id=format!("all-ent-{stage}") libelle="Rentrée d'entrée dans ce niveau" valeur=entree genre="number"/>
                         <Selection id=format!("all-cas-{stage}") libelle="Situation particulière" valeur=cas options=options(&[
                             ("", "Aucune"),
@@ -679,7 +663,7 @@ fn Baremes(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
                     </ul>
                 }.into_any(),
             }}
-            <Selection id="all-b-niv" libelle="Niveau" valeur=niveau options=options(&NIVEAUX)/>
+            <Selection id="all-b-niv" libelle="Niveau" valeur=niveau options=options(&NIVEAUX_ALLOCATION)/>
             <ChampTexte id="all-b-ent" libelle="À partir de la rentrée d'entrée" valeur=entree genre="number"/>
             <ChampTexte id="all-b-for" libelle="Forfait par jour (€)" valeur=forfait inputmode="decimal"/>
             <ChampTexte id="all-b-pla" libelle="Plafond annuel (€, vide si inconnu)" valeur=plafond inputmode="decimal"/>

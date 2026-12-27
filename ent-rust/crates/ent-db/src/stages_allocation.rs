@@ -88,6 +88,7 @@ struct Attribution {
     id: Uuid,
     eleve_id: Uuid,
     annee_debut: i32,
+    niveau: String,
     forfait: u32,
     plafond: Option<u32>,
     cas_particulier: Option<String>,
@@ -104,6 +105,7 @@ fn lire_attribution(r: &PgRow) -> Attribution {
         id: r.get("id"),
         eleve_id: r.get("eleve_id"),
         annee_debut: i32::from(r.get::<i16, _>("annee_debut")),
+        niveau: r.get("niveau"),
         forfait: u(r.get("forfait_centimes")),
         plafond: plafond.map(u),
         cas_particulier: r.get("cas_particulier"),
@@ -333,13 +335,20 @@ async fn evaluer(
     let (deja,): (i64,) = sqlx::query_as(
         "SELECT COALESCE(SUM(al.montant_centimes), 0)::bigint FROM ent_stage_allocation al
            JOIN ent_stage s ON s.etablissement_id = al.etablissement_id AND s.id = al.stage_id
-          WHERE al.etablissement_id = $1 AND al.attribution_id = $2 AND al.stage_id <> $3
+           JOIN ent_stage_allocation_attribution at
+             ON at.etablissement_id = al.etablissement_id AND at.id = al.attribution_id
+          WHERE al.etablissement_id = $1 AND al.stage_id <> $3
+            AND (at.id = $2
+                 OR (at.eleve_id = $5 AND at.niveau = $6 AND at.etat <> 'retiree' AND abs(at.annee_debut - $7) = 1))
             AND (al.etat <> 'calculee' OR s.au < $4 OR (s.au = $4 AND s.id < $3))",
     )
     .bind(etab)
     .bind(attr.id)
     .bind(stage)
     .bind(p.au)
+    .bind(attr.eleve_id)
+    .bind(niveau_au_plafond_commun(&attr.niveau))
+    .bind(attr.annee_debut)
     .fetch_one(&mut *conn)
     .await
     .map_err(ecriture)?;

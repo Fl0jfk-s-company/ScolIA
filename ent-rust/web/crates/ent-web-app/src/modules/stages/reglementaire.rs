@@ -5,7 +5,7 @@
 use chrono::NaiveDate;
 use ent_types::stages_reglementaire::{
     AjouterHabilitationBody, DeclarerDerogationBody, DerogerExigenceBody, ModifierReglementBody,
-    ReglementStageDto, AVIS_APTITUDE,
+    NouvelleGratificationBody, ReglementStageDto, AVIS_APTITUDE,
 };
 use ent_web_ui::{Alerte, Badge, Bouton, Case, ChampTexte, Niveau, Squelette, TonEtat, Variante};
 use leptos::prelude::*;
@@ -314,6 +314,86 @@ pub fn SectionDerogations() -> impl IntoView {
                 <ChampTexte id="stg-der-lieux" libelle="Lieux".to_string() valeur=lieux/>
                 <div class="stg-actions">
                     <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(declarer)>"Enregistrer la déclaration"</Bouton>
+                </div>
+            </fieldset>
+        })}
+    }
+}
+
+/// Le minimum horaire de gratification, par date d'effet : la référence, et les versions de l'établissement.
+#[component]
+pub fn SectionGratification() -> impl IntoView {
+    let moteur = use_droits_moteur();
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let liste = LocalResource::new(move || {
+        let _ = version.get();
+        async { session::client().stages_gratifications_minimales().await }
+    });
+    let depuis = RwSignal::new(String::new());
+    let montant = RwSignal::new(String::new());
+    let source = RwSignal::new(String::new());
+    let ajouter = move |_| {
+        let Some(depuis) = date(&depuis.get()) else {
+            return ecriture
+                .erreur
+                .set(Some("La date d'effet est invalide.".into()));
+        };
+        let horaire_min_centimes = match centimes(&montant.get()) {
+            Ok(Some(m)) => m,
+            Ok(None) => {
+                return ecriture
+                    .erreur
+                    .set(Some("Indiquez le montant horaire.".into()))
+            }
+            Err(e) => return ecriture.erreur.set(Some(e.to_string())),
+        };
+        let corps = NouvelleGratificationBody {
+            depuis,
+            horaire_min_centimes,
+            source: source.get(),
+        };
+        ecriture.lancer(async move {
+            session::client()
+                .stages_ajouter_gratification_minimale(&corps)
+                .await
+                .map(|_| "Minimum enregistré.".to_string())
+        });
+    };
+    view! {
+        <h2 class="stg-titre-section">"Gratification : minimum horaire"</h2>
+        <RetourEcriture ecriture=ecriture/>
+        {move || match liste.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement des minimums…"/> }.into_any(),
+            Some(Err(e)) => view! {
+                <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/>
+            }.into_any(),
+            Some(Ok(l)) => view! {
+                <ul class="stg-liste">
+                    {l.into_iter().map(|g| view! {
+                        <li class="stg-carte">
+                            {g.en_vigueur.then(|| view! { <Badge libelle="En vigueur" ton=TonEtat::Ok/>" " })}
+                            {format!(
+                                "{},{:02} € de l'heure depuis le {}{}. {}",
+                                g.horaire_min_centimes / 100,
+                                g.horaire_min_centimes % 100,
+                                g.depuis.format("%d/%m/%Y"),
+                                if g.version > 0 { " (saisi par l'établissement)" } else { "" },
+                                g.source
+                            )}
+                        </li>
+                    }).collect_view()}
+                </ul>
+            }.into_any(),
+        }}
+        {move || moteur.get().a("stages.parametrer").then(|| view! {
+            <fieldset class="stg-groupe">
+                <legend>"Nouveau minimum"</legend>
+                <ChampTexte id="stg-gra-le" libelle="À partir du".to_string() valeur=depuis genre="date"/>
+                <ChampTexte id="stg-gra-min" libelle="Montant horaire (€)".to_string() valeur=montant inputmode="decimal".to_string()/>
+                <ChampTexte id="stg-gra-src" libelle="Texte officiel".to_string() valeur=source/>
+                <div class="stg-actions">
+                    <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(ajouter)>"Ajouter ce minimum"</Bouton>
                 </div>
             </fieldset>
         })}
