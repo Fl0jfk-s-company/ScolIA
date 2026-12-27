@@ -222,6 +222,9 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("inclusion/mes-accompagnes") view=modules::inclusion::PageMesAccompagnes/>
                         <Route path=path!("inclusion/mes-amenagements") view=modules::inclusion::PageMesAmenagements/>
                         <Route path=path!("inclusion/mes-convocations") view=modules::inclusion::PageMesConvocations/>
+                        <Route path=path!("inclusion/reunions") view=modules::inclusion::PageReunionsInclusion/>
+                        <Route path=path!("inclusion/accompagnants") view=modules::inclusion::PageAccompagnantsInclusion/>
+                        <Route path=path!("inclusion/reprise") view=modules::inclusion::PageRepriseInclusion/>
                         // Socle 22, lot C1 : référentiels de compétences et paramètres de l'année.
                         <Route path=path!("competences/referentiels") view=modules::competences::PageReferentiels/>
                         <Route path=path!("competences/referentiels/:id") view=modules::competences::PageReferentiel/>
@@ -250,7 +253,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("sante/inaptitudes") view=modules::sante_inaptitudes::PageInaptitudes/>
                     <Route path=path!("infirmerie") view=modules::infirmerie::PageInfirmerie/>
                     <Route path=path!("infirmerie/eleves/:id") view=modules::infirmerie::PageInfirmerieEleve/>
-                    <Route path=path!("infirmerie/eleves/:id/urgence") view=modules::infirmerie::PageFicheUrgence/>
+                    <Route path=path!("infirmerie/eleves/:id/urgence") view=modules::sante_fiche::PageFicheUrgence/>
                     <Route path=path!("eleves") view=modules::eleves::PageListeEleves/>
                     <Route path=path!("eleves/:id") view=PageEleve/>
                     <Route path=path!("eleves/:id/gerer") view=modules::eleves_gestion::PageGererEleve/>

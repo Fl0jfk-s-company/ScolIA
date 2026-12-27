@@ -23,6 +23,7 @@ import fr.scolia.mobile.app.AppModele
 import fr.scolia.mobile.app.ui.Chargeur
 import fr.scolia.mobile.app.ui.Ligne
 import fr.scolia.mobile.app.ui.Titre
+import fr.scolia.mobile.core.AppelsVoyage
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.EtatConnexion
 import fr.scolia.mobile.core.Lecture
@@ -37,8 +38,8 @@ import java.time.ZoneId
 
 // Voyages et sorties (socle 42). Famille : « mon enfant » seulement, avec le journal (photos à la demande) et l'espace de la
 // sortie. Encadrant : les sorties que je porte ou que j'encadre, avec le fil, la carte d'assistance et le suivi des signatures
-// (gestes dans `VoyagesGestes.kt`). La validation et l'argent restent sur le web. Seule la fiche d'appel d'étape se garde hors
-// ligne (AppelsVoyage) ; un 403 ou un 404 se lit « aucune information ».
+// (gestes dans `VoyagesGestes.kt`). La validation et l'argent restent sur le web. Se gardent hors ligne la fiche d'appel
+// d'étape (AppelsVoyage) et les fiches d'urgence (FichesSecours) ; un 403 ou un 404 se lit « aucune information ».
 
 private fun <T> directVoyages(v: T): Lecture<T> = Lecture(v, false, System.currentTimeMillis())
 
@@ -125,6 +126,7 @@ private fun JournalDesVoyages(modele: AppModele) {
 private fun VoyagesEncadrant(modele: AppModele) {
     val client = modele.client!!
     var ouvert by remember { mutableStateOf<String?>(null) }
+    FichesSecoursGardees(modele)
     AppelsEtapeVoyage(modele)
     Chargeur("voyages-encadrant", modele::sessionPerdue, {
         directVoyages(try { client.voyagesAVenir() } catch (e: ErreurApi.Interdit) { emptyList() } catch (e: ErreurApi.Introuvable) { emptyList() })
@@ -144,6 +146,8 @@ private fun VoyagesEncadrant(modele: AppModele) {
                 ) { Text(if (ouvert == v.id) "Masquer" else "Détail") }
                 if (ouvert == v.id) DetailEncadrant(modele, v.id)
             }
+            // Le serveur juge : porteur, responsable ou encadrant de la sortie, prête ou en cours.
+            if (AppelsVoyage.appelPossible(v)) TelechargerFichesSecours(modele, v.id)
             HorizontalDivider()
         }
         Text("La validation, l'argent, la liste des participants et les fichiers du dossier se gèrent sur le web.", style = MaterialTheme.typography.bodySmall)

@@ -272,6 +272,19 @@ impl PgEnt {
             }
         }
         ins.map_err(db)?;
+        // Cahier de textes, évaluations, santé et signalements lisent encore `ent_aesh_affectation` : on y tient la même
+        // affectation, marquée pour ne pas être reproposée à la reprise.
+        let miroir = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO ent_aesh_affectation (id, etablissement_id, eleve_id, aesh_nom, aesh_user_id, heures_hebdo, date_debut, affecte_par_user_id)
+             SELECT $1, $2, $3, left(btrim(p.nom || ' ' || coalesce(p.prenom, '')), 120), p.user_id, $5, $6, $7
+               FROM ent_agent g JOIN ent_personne p ON p.etablissement_id = g.etablissement_id AND p.id = g.personne_id
+              WHERE g.etablissement_id = $2 AND g.id = $4")
+            .bind(miroir).bind(etab).bind(a.eleve_id).bind(a.agent_id)
+            .bind(Some((a.minutes_notifiees / 60) as i16).filter(|h| (1..=60).contains(h)))
+            .bind(du).bind(acteur).execute(&mut *tx).await.map_err(db)?;
+        sqlx::query("INSERT INTO ent_inc_reprise (id, etablissement_id, source, source_id, cible_id, eleve_id, par) VALUES ($1, $2, 'aesh', $3, $4, $5, $6)")
+            .bind(Uuid::new_v4()).bind(etab).bind(miroir).bind(id).bind(a.eleve_id).bind(acteur).execute(&mut *tx).await.map_err(db)?;
         inc_tracer(&mut tx, etab, acteur, role, Some(a.eleve_id), "accompagnement", "creer").await?;
         evenement(&mut tx, etab, types::AFFECTE, id, Some(a.eleve_id), acteur).await?;
         let v = charger(&mut tx, etab, None, Some(id), true).await?.pop().ok_or_else(introuvable)?;
@@ -350,6 +363,13 @@ impl PgEnt {
               WHERE etablissement_id = $1 AND id = $2 AND au IS NULL RETURNING eleve_id")
             .bind(etab).bind(id).bind(jour).bind(&t.motif).fetch_optional(&mut *tx).await.map_err(db)?;
         let eleve = eleve.ok_or_else(introuvable)?;
+        // La fin vaut aussi pour l'affectation lue par les autres modules (ancienne ou tenue en regard), sans rien effacer.
+        sqlx::query(
+            "UPDATE ent_aesh_affectation f SET date_fin = GREATEST(f.date_debut, $3::date - 1)
+               FROM ent_inc_reprise r
+              WHERE r.etablissement_id = $1 AND r.source = 'aesh' AND r.cible_id = $2
+                AND f.etablissement_id = r.etablissement_id AND f.id = r.source_id AND (f.date_fin IS NULL OR f.date_fin >= $3)")
+            .bind(etab).bind(id).bind(jour).execute(&mut *tx).await.map_err(db)?;
         inc_tracer(&mut tx, etab, acteur, role, Some(eleve), "accompagnement", "retirer").await?;
         evenement(&mut tx, etab, types::FIN, id, Some(eleve), acteur).await?;
         tx.commit().await.map_err(db)?;

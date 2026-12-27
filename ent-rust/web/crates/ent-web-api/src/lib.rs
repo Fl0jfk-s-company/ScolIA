@@ -134,9 +134,15 @@ mod ia;
 mod imports_sts;
 mod imprimes;
 mod inclusion;
+mod inclusion_suivi;
 pub use inclusion::{
     AvisARendreInclusion, BesoinInclusion, DossierInclusion, MesureVersionInclusion,
     SignatureVersionInclusion, VersionInclusion, VersionResumeInclusion,
+};
+pub use inclusion_suivi::{
+    AccompagnementInclusion, AeshAReprendre, AgentProposable, ApercuReprise, CandidatsInclusion,
+    CompteRenduInclusion, ConvoqueInclusion, DecisionInclusion, DispositifAReprendre,
+    FamilleConvocable, PlageInclusion, RepriseFaite, ReunionAReprendre, ReunionInclusion,
 };
 mod individu;
 mod inscriptions;
@@ -268,6 +274,7 @@ mod sante_accidents;
 mod sante_conservation;
 mod sante_consignes;
 mod sante_crises;
+mod sante_fiche;
 mod sante_inaptitudes;
 mod sante_messagerie;
 mod sante_module;
@@ -430,6 +437,7 @@ pub use sante_crises::{
     AdmissionVaccin, CasCrise, ContactArs, ContactsArs, CriseSanitaire, DecompteCrise,
     EcheanceVaccin, EleveARisque, Eviction, EvictionSaisie, StatutVaccin,
 };
+pub use sante_fiche::{FicheUrgenceSante, NumeroUrgence};
 pub use sante_inaptitudes::{InaptitudeEps, ResultatInaptitudeEps, SaisieInaptitude};
 pub use sante_messagerie::{
     AvertissementInfirmerie, EtatBoiteInfirmerie, PersonneBoiteInfirmerie, VerificationTexte,

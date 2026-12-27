@@ -212,7 +212,7 @@ pub const TROUSSES_SANTE: &str = "/web/sante/trousses";
 pub const CONSIGNES_SANTE: &str = "/web/sante/consignes";
 /// Inaptitudes à l'EPS (socle 34, S4) : cercle de soins, direction, professeurs d'EPS.
 pub const INAPTITUDES_EPS: &str = "/web/sante/inaptitudes";
-/// Accompagnement (S2-11) : PAP, PPS, aménagements ; élève : `/web/accompagnement/eleves/{id}`.
+/// Accompagnement (S2-11), hors menu depuis le socle 34 S12 (lien depuis l'inclusion) ; élève : `/web/accompagnement/eleves/{id}`.
 pub const ACCOMPAGNEMENT: &str = "/web/accompagnement";
 /// Aménagements des élèves d'un professeur et contraintes publiées (S2-11).
 pub const AMENAGEMENTS: &str = "/web/amenagements";
@@ -1063,9 +1063,6 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             REGISTRE_SANTE,
             NomIcone::Personne,
         ));
-    }
-    if moteur.peut_gerer_accompagnement() {
-        v.push(entree("Accompagnement", ACCOMPAGNEMENT, NomIcone::Personne));
     }
     if moteur.peut_lire_amenagements() || moteur.peut_lire_contraintes() {
         v.push(entree("Aménagements", AMENAGEMENTS, NomIcone::Ecole));
@@ -2685,7 +2682,8 @@ mod tests {
         assert!(v.contains(&INFIRMERIE.to_string()));
         assert!(!v.contains(&ACCOMPAGNEMENT.to_string()));
         let acc = DroitsMoteur::new(vec![droit("accompagnement.gerer", "etablissement")]);
-        assert!(adresses(droits_du_role("direction"), &acc).contains(&ACCOMPAGNEMENT.to_string()));
+        // Socle 34 S12 : plus d'entrée « Accompagnement » ; l'ancien écran se rejoint depuis l'inclusion.
+        assert!(!adresses(droits_du_role("direction"), &acc).contains(&ACCOMPAGNEMENT.to_string()));
         // Professeur : « Aménagements » (ses élèves), ni infirmerie ni accompagnement.
         let prof = DroitsMoteur::new(vec![
             droit("amenagements.lire", "mes_classes"),

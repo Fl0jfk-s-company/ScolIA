@@ -203,6 +203,7 @@ pub mod inclusion_in11b;
 pub mod inclusion_in8a;
 pub mod inclusion_in8d;
 pub mod inclusion_in9;
+pub mod inclusion_reprise;
 pub mod cdi;
 pub mod cdi_lieu;
 pub mod cdi_portail;
@@ -1776,6 +1777,8 @@ mod tests_examens_web_parite;
 mod tests_inclusion_in11b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in9;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inclusion_reprise;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in11a;
 #[cfg(all(test, feature = "labo"))]

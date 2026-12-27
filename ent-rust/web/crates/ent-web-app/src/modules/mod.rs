@@ -200,6 +200,7 @@ pub mod sante_conservation;
 pub mod sante_consignes;
 pub mod sante_crises;
 pub mod sante_famille;
+pub mod sante_fiche;
 pub mod sante_inaptitudes;
 pub mod sante_journal;
 pub mod sante_majorite;

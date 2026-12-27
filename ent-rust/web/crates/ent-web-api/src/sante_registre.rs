@@ -29,6 +29,10 @@ pub struct LigneRegistre {
     pub issue_le: Option<DateTime<Utc>>,
     pub secours_numero: Option<String>,
     #[serde(default)]
+    pub secours_appel_le: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub secours_arrivee_le: Option<DateTime<Utc>>,
+    #[serde(default)]
     pub mesures: Vec<String>,
     pub a_valider: bool,
     pub annule: bool,

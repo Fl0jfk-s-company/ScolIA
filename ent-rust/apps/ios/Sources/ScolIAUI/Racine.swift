@@ -27,6 +27,8 @@ public struct RacineScolIA: View {
                 EcranInvitation(modele: modele, inv: inv)
             } else {
                 switch modele.etat {
+                case .deconnecte where modele.fichesHorsSession:
+                    EcranFichesHorsSession(modele: modele)
                 case .deconnecte, .secondFacteur:
                     EcranConnexion(modele: modele)
                 case .connecte(let me, let espace):
@@ -50,7 +52,10 @@ public struct RacineScolIA: View {
                 modele.auPremierPlan()
                 // M5 : recalculé à chaque retour (connexion fraîche comprise, réglage changé entre-temps).
                 modele.appareilSansVerrou = Verrou.appareilSansCode()
-                if let t = arrierePlan, Date().timeIntervalSince(t) > Verrou.delai { modele.verrouille = true }
+                if let t = arrierePlan, Date().timeIntervalSince(t) > Verrou.delai {
+                    modele.verrouille = true
+                    modele.fichesHorsSession = false
+                }
                 arrierePlan = nil
             default: break
             }
@@ -140,6 +145,7 @@ struct EcranConnexion: View {
                     }
                 }
                 if let e = modele.erreur { Section { MessageErreur(texte: e) } }
+                AccesFichesSecours(modele: modele)
                 if let base = modele.actif?.baseURL {
                     // Ces pages s'ouvrent dans le navigateur : la réinitialisation passe par un lien reçu par e-mail.
                     Section {

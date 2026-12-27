@@ -295,6 +295,7 @@ mod inclusion_in7b;
 mod inclusion_in8a;
 mod inclusion_in8d;
 mod inclusion_in9;
+mod inclusion_reprise;
 mod cdi;
 mod cdi_portail;
 mod competences_c1;

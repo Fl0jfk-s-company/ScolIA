@@ -64,7 +64,10 @@ class MainActivity : FragmentActivity() {
         modele.appareilSansVerrou = Verrou(this).etat() == Verrou.Etat.AUCUN_VERROU_CONFIGURE
         // `verrouille` vaut déjà true au démarrage ; ici : retour après plus de 5 min.
         val depuis = modele.arrierePlanDepuis
-        if (depuis != 0L && SystemClock.elapsedRealtime() - depuis > Verrou.DELAI_MS) modele.verrouille = true
+        if (depuis != 0L && SystemClock.elapsedRealtime() - depuis > Verrou.DELAI_MS) {
+            modele.verrouille = true
+            modele.fichesHorsSession = false
+        }
     }
 
     override fun onPause() {

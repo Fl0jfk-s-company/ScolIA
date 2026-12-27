@@ -17,6 +17,8 @@ pub mod modeles;
 pub mod modeles_modele;
 pub mod parametres;
 pub mod parametres_modele;
+pub mod suivi;
+pub mod suivi_modele;
 
 pub use accompagnes::PageMesAccompagnes;
 pub use convocations::PageMesConvocations;
@@ -25,6 +27,7 @@ pub use eleves_amenages::PageElevesAmenages;
 pub use mes_amenagements::PageMesAmenagements;
 pub use modeles::PageModelesTraduits;
 pub use parametres::PageParametresInclusion;
+pub use suivi::{PageAccompagnantsInclusion, PageRepriseInclusion, PageReunionsInclusion};
 
 use ent_web_ui::{EnTetePage, EtatVide, Squelette};
 use leptos::prelude::*;

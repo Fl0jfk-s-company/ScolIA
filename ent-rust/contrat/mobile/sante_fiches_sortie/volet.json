@@ -1,0 +1,17 @@
+{
+  "corps": {
+    "alertes": [],
+    "consignes": [],
+    "en_attente_direction": 0,
+    "forme": "voyage",
+    "numeros_pays": null,
+    "participants": 1,
+    "premiers_secours": [],
+    "sortie_id": "00000000-0000-0000-0000-000000000001",
+    "titre": "Voyage à Marrakech",
+    "trousses": [],
+    "volet_clos": true
+  },
+  "route": "GET /sante/sorties/{id}/recapitulatif",
+  "statut": 200
+}

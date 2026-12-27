@@ -313,6 +313,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_inc_dossier", &["id"], "dossier d'inclusion en préparation : jamais fusionné automatiquement (CINC-27, R-INC18), le référent revoit après une fusion"),
     r("ent_inc_invite_eleve", &["id"], "élève désigné à un invité extérieur : jamais déplacé automatiquement (CINC-27, R-INC18), le référent revoit l'invitation après une fusion"),
     r("ent_inc_liaison", &["id"], "dossier de liaison (départ ou arrivée) d'un élève : jamais déplacé automatiquement (R-INC17, R-INC18), le référent revoit après une fusion"),
+    r("ent_inc_reprise", &["id"], "trace de reprise de l'ancien suivi d'accompagnement (ajout seul) : reste sur la fiche concernée"),
     r("ent_inc_retour_eleve", &["id"], "avis de l'élève sur une mesure (aide, gêne) : jamais déplacé automatiquement (R-INC18), le référent revoit après une fusion"),
     r("ent_inc_reunion", &["id"], "réunion d'équipe autour d'un élève : jamais déplacée automatiquement (R-INC18), le référent revoit après une fusion"),
     r("ent_inc_signalement", &["id"], "non-application d'une mesure signalée par la famille ou l'élève : jamais déplacée automatiquement (CINC-27, R-INC18), le référent revoit après une fusion"),

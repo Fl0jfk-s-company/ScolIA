@@ -152,10 +152,22 @@ Ne plus modifier `Capacites`, le `when` d'`EcranModule`, `icone()`, `routes.txt`
 
 ## Santé « famille et remise », récolement CDI (2026-12-26)
 
-- Infirmerie (`sante.registre.saisir`) : depuis un élève présent, fiche « Famille et remise » : joignables avec appel d'un geste (`tel:`), journal des appels, demande de rappel, information neutre, remise contrôlée (preuve « remis à », pas de signature sur tablette) et présentation refusée. Routes `GET /sante/mouvements/{id}/famille`, `POST …/famille/{appels,rappel,information}`, `POST …/remise[/refus]`. Aucune donnée de santé hors ligne.
+- Infirmerie (`sante.registre.saisir`) : depuis un élève présent, fiche « Famille et remise » : joignables avec appel d'un geste (`tel:`), journal des appels, demande de rappel, information neutre, remise contrôlée (preuve « remis à », pas de signature sur tablette) et présentation refusée. Routes `GET /sante/mouvements/{id}/famille`, `POST …/famille/{appels,rappel,information}`, `POST …/remise[/refus]`. Aucune donnée de santé hors ligne (hors fiches de sortie, plus bas).
 - CDI : module « Inventaire du CDI » (`cdi.exemplaires`) : `GET /cdi/recolements`, `POST /cdi/recolements/{id}/scans`, `GET …/bilan` (ouverture et clôture : web). Comptoir, mode « Vérifier » : un ISBN scanné cherche la notice (`GET /cdi/notices?q=`).
 - **Contrat** : routes dans `contrat/mobile/routes.d/{sante,cdi_comptoir}.txt` ; fixtures dorées `contrat/mobile/sante_famille/` et `cdi_recolement/` (données fictives), vérifiées contre les types du serveur par `ent-db/tests/contrat_mobile_sante_s2b.rs` et `ent-types/tests/contrat_mobile_cdi_recolement.rs` (`ENT_ECRIRE_FIXTURES=1` pour réécrire), décodées par les deux cœurs. Elles ne sont pas jouées en HTTP par le banc de parité (qui ne lit que `routes.txt`).
 - **Non compilé** (ni Gradle ni Xcode).
+
+## Fiches d'urgence hors ligne des sorties (socle 34, S7-min, SAN-223 ; 2026-12-27)
+
+Android et iOS, pour l'encadrant : écran « Voyages », bouton « Garder les fiches d'urgence (hors ligne) » sur une sortie prête ou en cours (le serveur juge : porteur, responsable ou encadrant ; chaque remise est tracée). Route `POST /sante/sorties/{id}/fiches-hors-ligne`, sans modification du serveur. **Seule donnée de santé gardée sur l'appareil.**
+
+- **Contenu** : la réponse du serveur telle quelle (joignables, consignes « sorties », trousses, numéros, filigrane), rien d'ajouté.
+- **Chiffrement** : Android, cache de l'appli (AES-256-GCM, clé Keystore non exportable, `noBackupFilesDir`) ; iOS, AES-GCM CryptoKit (clé au Keychain `WhenUnlockedThisDeviceOnly`) dans le cache `complete`, exclu des sauvegardes.
+- **Effacement** : à `efface_apres` (retour + 24 h, borné à 14 jours ; jamais servi ensuite, fichier purgé au démarrage et au retour au premier plan) ; à la déconnexion, au 401 et au retrait de l'établissement ; en ligne (démarrage, retour au premier plan, refus d'une nouvelle remise) quand la sortie n'est plus prête, en cours ou rentrée avec volet ouvert (`GET /voyages/{id}`, puis `GET /sante/sorties/{id}/recapitulatif` à la rentrée), ou quand l'utilisateur ne l'encadre plus ; bouton « Effacer de ce téléphone ».
+- **Sans réseau au démarrage** : l'écran de connexion propose les fiches gardées, derrière le verrou de l'appareil ; **sans verrou configuré, elles ne s'ouvrent pas** (données de santé).
+- **Écran** : filigrane nominatif du serveur ; `FLAG_SECURE` (Android), contenu masqué hors premier plan (iOS ne bloque pas les captures d'écran) ; `toString` / `description` masqués.
+- **Contrat** : `routes.d/sante.txt`, fixtures `contrat/mobile/sante_fiches_sortie/` vérifiées par `ent-db/tests/contrat_mobile_sante_s7.rs` et décodées par les deux cœurs.
+- **Limites** : des fiches échues restent chiffrées sur le disque tant que l'appli n'est pas rouverte ; pas de saisie de premiers secours ni de trousses (SAN-222, SAN-224) dans l'appli ; **non compilé** (ni Gradle ni Xcode).
 
 ## 9. API manquantes ou à adapter pour le mobile
 

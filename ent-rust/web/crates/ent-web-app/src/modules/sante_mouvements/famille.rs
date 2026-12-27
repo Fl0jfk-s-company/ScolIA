@@ -113,8 +113,16 @@ fn Personne(
     let resultat = RwSignal::new("joint".to_string());
     let personne = j.personne_id;
     // Autorisée : seule l'absence de pièce se refuse ; sinon le serveur calcule la cause.
-    let cause = if j.peut_recuperer { "piece_absente" } else { "non_autorisee" };
-    let refus = if j.peut_recuperer { format!("{} se présente sans pièce d'identité : refuser", j.nom) } else { format!("{} se présente : refuser", j.nom) };
+    let cause = if j.peut_recuperer {
+        "piece_absente"
+    } else {
+        "non_autorisee"
+    };
+    let refus = if j.peut_recuperer {
+        format!("{} se présente sans pièce d'identité : refuser", j.nom)
+    } else {
+        format!("{} se présente : refuser", j.nom)
+    };
     view! {
         <li class="voy-ligne">
             <span>{resume_joignable(&j)}</span>
@@ -185,7 +193,13 @@ fn Remettre(
 
 /// Consigne qu'une personne s'est présentée et ne peut pas emmener l'élève.
 #[component]
-fn Refuser(mouvement: Uuid, personne: Option<Uuid>, cause: &'static str, libelle: String, ecriture: Ecriture) -> impl IntoView {
+fn Refuser(
+    mouvement: Uuid,
+    personne: Option<Uuid>,
+    cause: &'static str,
+    libelle: String,
+    ecriture: Ecriture,
+) -> impl IntoView {
     view! {
         <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
             ecriture.lancer(async move { session::client().sante_refuser_presentation(mouvement, personne, cause).await });
