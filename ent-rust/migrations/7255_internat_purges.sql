@@ -3,7 +3,8 @@
 -- 1. `ent_internat_purge` : trace en ajout seul de chaque purge (catégorie, date limite, durée appliquée, nombre de lignes ;
 --    jamais un nom ni un élève).
 -- 2. Les gardes « ajout seul » de l'internat laissent passer la suppression dans la SEULE transaction qui pose
---    `ent.internat_purge = 'on'` (même procédé que `ent.absp_purge`, 2303). Hors purge, rien ne change.
+--    `ent.internat_purge = 'on'` (même procédé que `ent.absp_purge`, 2303). Hors purge, rien ne change, et une
+--    MODIFICATION reste refusée même pendant la purge : une garde commune aux deux gestes est donc coupée en deux.
 -- Additive et rejouable (E8) ; aucune colonne JSON.
 
 CREATE TABLE IF NOT EXISTS public.ent_internat_purge (
@@ -32,10 +33,11 @@ DO $$
 DECLARE
     r RECORD;
     def TEXT;
+    condition CONSTANT TEXT := 'WHEN (current_setting(''ent.internat_purge'', true) IS DISTINCT FROM ''on'') ';
 BEGIN
-    -- Déclencheurs de ligne, BEFORE, portant sur DELETE (tgtype : 1 = ligne, 2 = avant, 8 = suppression).
+    -- Déclencheurs de ligne, BEFORE, portant sur DELETE (tgtype : 1 = ligne, 2 = avant, 4 = ajout, 8 = suppression, 16 = modification).
     FOR r IN
-        SELECT t.oid AS oid, t.tgname AS nom, c.relname AS table_nom
+        SELECT t.oid AS oid, t.tgname AS nom, c.relname AS table_nom, (t.tgtype & 20) <> 0 AS mixte
           FROM pg_trigger t
           JOIN pg_class c ON c.oid = t.tgrelid
           JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -51,12 +53,17 @@ BEGIN
                'ent_internat_absence', 'ent_internat_sortie', 'ent_internat_i3_fait', 'ent_internat_lecture_sensible')
     LOOP
         def := pg_get_triggerdef(r.oid);
-        IF position('ent.internat_purge' IN def) = 0 AND position(' WHEN (' IN def) = 0 THEN
-            def := replace(def, ' FOR EACH ROW ',
-                ' FOR EACH ROW WHEN (current_setting(''ent.internat_purge'', true) IS DISTINCT FROM ''on'') ');
-            EXECUTE format('DROP TRIGGER %I ON public.%I', r.nom, r.table_nom);
-            EXECUTE def;
+        IF position('ent.internat_purge' IN def) > 0 OR position(' WHEN (' IN def) > 0 THEN
+            CONTINUE;
         END IF;
+        EXECUTE format('DROP TRIGGER %I ON public.%I', r.nom, r.table_nom);
+        IF r.mixte THEN
+            -- L'ajout et la modification gardent leur déclencheur, sans exception.
+            EXECUTE replace(replace(def, ' BEFORE DELETE OR ', ' BEFORE '), ' OR DELETE', '');
+        END IF;
+        EXECUTE format('DROP TRIGGER IF EXISTS %I ON public.%I', left(r.nom, 59) || '_sup', r.table_nom);
+        EXECUTE format('CREATE TRIGGER %I BEFORE DELETE ON public.%I FOR EACH ROW ', left(r.nom, 59) || '_sup', r.table_nom)
+            || condition || substring(def FROM 'EXECUTE FUNCTION .*$');
     END LOOP;
 END
 $$;

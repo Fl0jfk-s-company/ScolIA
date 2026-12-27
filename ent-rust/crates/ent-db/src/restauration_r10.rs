@@ -464,9 +464,19 @@ impl PgEnt {
                 continue;
             }
             let emis = if a_carte {
-                self.badge_remplacer_for_actor(etab, role, acteur, id, CauseFinBadge::Remplace).await?
+                self.badge_remplacer_for_actor(etab, role, acteur, id, CauseFinBadge::Remplace).await
             } else {
-                self.badge_emettre_for_actor(etab, role, acteur, id).await?
+                self.badge_emettre_for_actor(etab, role, acteur, id).await
+            };
+            // Un échec ne fait pas perdre les codes déjà émis, montrés cette seule fois : l'élève reste à traiter.
+            let emis = match emis {
+                Ok(e) => e,
+                Err(e) if lot.cartes.is_empty() => return Err(e),
+                Err(e) => {
+                    tracing::warn!("cartes d'une classe : une carte non émise, à relancer : {e}");
+                    lot.restants += 1;
+                    continue;
+                }
             };
             // Une photo illisible ou refusée donne une carte sans photo, jamais un échec du lot.
             let photo = photo_voulue

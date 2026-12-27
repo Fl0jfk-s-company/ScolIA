@@ -81,6 +81,15 @@ async fn la_purge_attend_une_regle_validee_epargne_les_geles_et_reste_la_seule_a
         .execute(b.ent.pool_verif())
         .await
         .is_err());
+    // Même pendant une purge, une ligne ne se modifie pas : seule la suppression passe.
+    let mut tx = b.ent.pool_verif().begin().await.unwrap();
+    sqlx::query("SELECT set_config('ent.internat_purge', 'on', true)").execute(&mut *tx).await.unwrap();
+    assert!(sqlx::query("UPDATE ent_internat_presence_fait SET nuit = nuit WHERE etablissement_id = $1")
+        .bind(b.etab)
+        .execute(&mut *tx)
+        .await
+        .is_err());
+    tx.rollback().await.unwrap();
     // Le droit de valider un lot est exigé.
     assert!(matches!(
         b.ent.internat_purger_a(b.etab, b.cpe, "cpe", "appels", bien_plus_tard()).await,

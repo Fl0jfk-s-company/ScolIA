@@ -115,6 +115,8 @@ public final class AppModele {
         journalSelf.vider()
         cache.effacer("repas.self.journal")
         cache.effacer("repas.self.liste")
+        // Le QR d'un élève ne reste pas sur un téléphone partagé après sa déconnexion.
+        cache.effacer("repas.qr")
     }
 
     /// QR de repas de l'élève, gardés quelques jours pour le présenter sans réseau.

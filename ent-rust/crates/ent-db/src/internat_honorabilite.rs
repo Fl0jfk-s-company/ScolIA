@@ -45,7 +45,7 @@ impl PgEnt {
         if s.user_id == actor {
             return Err(refus("nul n'enregistre sa propre vérification"));
         }
-        if s.verifie_le > maintenant.date_naive()
+        if s.verifie_le > domain_eleve::horloge::date_paris(maintenant)
             || s.echeance <= s.verifie_le
             || s.verifie_le.checked_add_months(Months::new(ECHEANCE_MAX_MOIS)).is_none_or(|max| s.echeance > max)
         {
@@ -67,7 +67,7 @@ impl PgEnt {
     /// La vérification en vigueur de chaque personne ; la lecture est journalisée dans la même transaction.
     pub async fn honorabilite_lister_a(&self, etab: Uuid, actor: Uuid, role: &str, maintenant: DateTime<Utc>) -> Result<Vec<HonorabiliteDto>, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::PersonnelsConfidentielGerer).await?;
-        let jour = maintenant.date_naive();
+        let jour = domain_eleve::horloge::date_paris(maintenant);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query("INSERT INTO ent_internat_honorabilite_lecture (id, etablissement_id, lu_par) VALUES ($1,$2,$3)")
             .bind(Uuid::new_v4()).bind(etab).bind(actor).execute(&mut *tx).await.map_err(db)?;

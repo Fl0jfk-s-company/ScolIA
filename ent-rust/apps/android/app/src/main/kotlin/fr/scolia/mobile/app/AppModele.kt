@@ -215,6 +215,8 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         journalSelf.vider()
         cache.effacer(CLE_JOURNAL_SELF)
         cache.effacer(CLE_LISTE_SELF)
+        // Le QR d'un élève ne reste pas sur un téléphone partagé après sa déconnexion.
+        cache.effacer(CLE_QR_REPAS)
     }
 
     /** QR de repas de l'élève, gardés quelques jours pour le présenter sans réseau. */

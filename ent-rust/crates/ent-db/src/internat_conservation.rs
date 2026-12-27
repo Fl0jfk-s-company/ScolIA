@@ -122,7 +122,7 @@ fn etapes(categorie: &str) -> Vec<(&'static str, String)> {
                 libre("b.eleve_id")
             );
             let sorties = format!(
-                "SELECT s.id FROM ent_internat_sortie s WHERE s.etablissement_id = $1 AND s.fin_ajustee::date <= $2 AND {}",
+                "SELECT s.id FROM ent_internat_sortie s WHERE s.etablissement_id = $1 AND (s.fin_ajustee AT TIME ZONE 'Europe/Paris')::date <= $2 AND {}",
                 libre("s.eleve_id")
             );
             vec![
@@ -134,7 +134,7 @@ fn etapes(categorie: &str) -> Vec<(&'static str, String)> {
         "journal_lectures" => vec![(
             "ent_internat_lecture_sensible",
             format!(
-                "etablissement_id = $1 AND a::date <= $2 AND (eleve_id IS NULL OR {}) \
+                "etablissement_id = $1 AND (a AT TIME ZONE 'Europe/Paris')::date <= $2 AND (eleve_id IS NULL OR {}) \
                  AND NOT EXISTS (SELECT 1 FROM unnest(ent_internat_lecture_sensible.eleve_ids) e(id) WHERE NOT {})",
                 libre("ent_internat_lecture_sensible.eleve_id"),
                 libre("e.id"),
@@ -168,7 +168,7 @@ impl PgEnt {
     /// Ce que la purge ferait, catégorie par catégorie, sans rien détruire.
     pub async fn internat_purges_apercu_a(&self, etab: Uuid, actor: Uuid, role: &str, maintenant: DateTime<Utc>) -> Result<Vec<PurgeInternatDto>, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::ConservationLotsValider).await?;
-        let jour = maintenant.date_naive();
+        let jour = domain_eleve::horloge::date_paris(maintenant);
         let mut sortie = Vec::new();
         for (categorie, cons) in CATEGORIES_PURGE {
             let mois = self.internat_duree_validee(etab, cons).await?;
@@ -206,7 +206,7 @@ impl PgEnt {
         let Some(mois) = self.internat_duree_validee(etab, cons).await? else {
             return Err(refus("aucune règle de conservation validée : rien n'est détruit"));
         };
-        let jour = maintenant.date_naive();
+        let jour = domain_eleve::horloge::date_paris(maintenant);
         let Some(limite) = date_limite(categorie, jour, mois) else {
             return Err(refus("durée de conservation inexploitable"));
         };
