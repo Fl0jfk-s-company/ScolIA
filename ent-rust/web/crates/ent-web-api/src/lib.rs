@@ -283,10 +283,12 @@ mod voyages_engagement;
 mod voyages_equipe;
 mod voyages_fil;
 pub use voyages_fil::{FilDto, FilFamilleDto, NouvellePublication, PhotoFilDto, PublicationFilDto};
+mod voyages_documents;
 mod voyages_familles;
 mod voyages_guichet;
 mod voyages_series;
 mod voyages_urgence;
+pub use voyages_documents::{DocumentAdulteDto, ReunionDto};
 pub use voyages_achats::{ImageSignatureDto, ImagesSignatureDto, ReglageSortiesDto};
 pub use voyages_argent::{
     AcompteVoyage, AideVoyage, AvoirVoyage, BordereauVoyage, DecisionAideVoyage,
