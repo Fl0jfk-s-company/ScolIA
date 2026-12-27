@@ -33,11 +33,47 @@ data class MaVisite(
     @SerialName("realisee_le") val realiseeLe: String? = null,
 )
 
+/** Une de mes formations obligatoires (`ent-types::paie_rh::SituationObligationDto`). */
+@Serializable
+data class MaFormationObligatoire(
+    @SerialName("type_habilitation") val type: String,
+    val echeance: String? = null,
+    val statut: String,
+)
+
+/** Mon IBAN chez un employeur : des masques seulement (`ent-types::paie_virements::MonIbanDto`). */
+@Serializable
+data class MonIban(
+    @SerialName("salarie_id") val salarieId: String,
+    val employeur: String,
+    @SerialName("iban_masque") val ibanMasque: String? = null,
+    @SerialName("en_attente_masque") val enAttenteMasque: String? = null,
+    @SerialName("dernier_refus") val dernierRefus: String? = null,
+)
+
+@Serializable
+private data class DemanderMonIbanBody(val iban: String, @SerialName("mot_de_passe") val motDePasse: String)
+
 // ---------- Appels ----------
 
 object CheminsPaieMoi {
     const val ECHEANCES = "/rh/moi/echeances"
     const val VISITES = "/rh/moi/visites"
+    const val IBAN = "/rh/moi/iban"
+    const val OBLIGATIONS = "/rh/moi/obligations"
+}
+
+suspend fun ApiClient.paieMesObligations(): List<MaFormationObligatoire> =
+    get(CheminsPaieMoi.OBLIGATIONS, ListSerializer(MaFormationObligatoire.serializer()))
+
+suspend fun ApiClient.paieMesIbans(): List<MonIban> = get(CheminsPaieMoi.IBAN, ListSerializer(MonIban.serializer()))
+
+/** Demande un changement d'IBAN, confirmé par le mot de passe ; une autre personne le valide. Aucune valeur gardée. */
+suspend fun ApiClient.paieDemanderMonIban(salarieId: String, iban: String, motDePasse: String) {
+    postSansReponse(
+        "${CheminsPaieMoi.IBAN}/${ApiClient.seg(salarieId)}",
+        json.encodeToString(DemanderMonIbanBody.serializer(), DemanderMonIbanBody(iban.trim(), motDePasse)),
+    )
 }
 
 /** Mes échéances ouvertes. Jamais mises en cache hors ligne : elles sont datées. */
@@ -53,6 +89,7 @@ suspend fun ApiClient.paieMesVisites(): List<MaVisite> =
 object PaieMoi {
     const val AUCUNE_ECHEANCE = "Rien à signaler : aucune échéance ouverte vous concernant."
     const val AUCUNE_VISITE = "Aucune visite enregistrée."
+    const val IBAN_ENVOYE = "Demande envoyée : votre gestionnaire doit la valider."
     const val SANS_DOSSIER = "Votre dossier RH n'est pas encore ouvert. Voyez le secrétariat."
     const val AVIS_CONFIDENTIEL = "L'avis du service de santé au travail ne figure jamais ici."
 
@@ -71,6 +108,36 @@ object PaieMoi {
         "aujourdhui" -> "Aujourd'hui"
         "proche" -> "Proche"
         else -> "À venir"
+    }
+
+    fun libelleFormation(code: String): String = when (code) {
+        "sst" -> "Sauveteur secouriste du travail"
+        "incendie" -> "Sécurité incendie"
+        "electrique" -> "Habilitation électrique"
+        "hygiene_alimentaire" -> "Hygiène alimentaire"
+        "produits_chimiques" -> "Produits chimiques"
+        "travail_en_hauteur" -> "Travail en hauteur"
+        "caces" -> "Conduite d'engins (CACES)"
+        else -> "Formation obligatoire"
+    }
+
+    fun libelleSituation(code: String): String = when (code) {
+        "manquante" -> "Manquante"
+        "expiree" -> "Périmée"
+        "a_renouveler" -> "À renouveler"
+        else -> "À jour"
+    }
+
+    /** « Aucune attestation », « Périmée depuis le… », « À recycler avant le… », « Valable jusqu'au… ». */
+    fun phraseFormation(f: MaFormationObligatoire): String {
+        val le = f.echeance?.let { date(it) }
+        return when {
+            f.statut == "manquante" -> "Aucune attestation"
+            le == null -> "Sans échéance"
+            f.statut == "expiree" -> "Périmée depuis le $le"
+            f.statut == "a_renouveler" -> "À recycler avant le $le"
+            else -> "Valable jusqu'au $le"
+        }
     }
 
     fun libelleMotif(code: String): String = when (code) {

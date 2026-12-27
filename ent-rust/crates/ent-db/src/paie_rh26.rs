@@ -79,6 +79,10 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         Self::rh_agent_existe(&mut tx, etab, agent).await?;
+        // R-RH41 : personne ne s'attribue sa propre habilitation.
+        if crate::individu::compte_est_agent(&mut tx, etab, actor, agent).await? {
+            return Err(EntDbError::Forbidden);
+        }
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_rh_habilitation (id, etablissement_id, agent_id, type_habilitation, obtenue_le, valide_jusqu_au, cree_par_user_id, cree_le) \

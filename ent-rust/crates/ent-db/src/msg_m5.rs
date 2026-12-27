@@ -945,6 +945,24 @@ impl PgEnt {
         Ok(r.is_some_and(|(s,)| s == "C3"))
     }
 
+    /// Un fil de messagerie qui ne part jamais au modèle : boîte confidentielle (C3 : infirmerie, psychologue, assistante
+    /// sociale) ou élève marqué « hors IA ». Un fil introuvable est refusé.
+    pub async fn ia_fil_hors_ia(&self, etab: Uuid, fil: Uuid) -> Result<bool, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let r: Option<bool> = sqlx::query_scalar(
+            "SELECT f.sensibilite = 'C3' OR EXISTS (SELECT 1 FROM ent_ia_exclusion x \
+                 WHERE x.etablissement_id = f.etablissement_id AND x.eleve_id = f.eleve_id AND x.levee_le IS NULL) \
+               FROM ent_msg_fil f WHERE f.etablissement_id = $1 AND f.id = $2",
+        )
+        .bind(etab)
+        .bind(fil)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(r.unwrap_or(true))
+    }
+
     /// Joint un **document du coffre** à un message par carte (CM-60) : jamais le fichier. L'auteur du message doit
     /// lui-même pouvoir lire le document ; les destinataires le liront selon **leurs** droits, relus à chaque lecture.
     pub async fn joindre_carte_document_for_actor(

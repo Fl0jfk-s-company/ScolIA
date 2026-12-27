@@ -905,6 +905,31 @@ impl PgEnt {
                  concernés avant de valider."
             ));
         }
+        // Un export SIECLE liste tous les élèves présents : ceux qui n'y sont pas sont
+        // peut-être partis. Rien n'est changé d'office, la sortie se saisit sur leur fiche.
+        if nom_fichier.to_ascii_lowercase().ends_with(".xml") {
+            let presents: Vec<Uuid> = lignes.iter().filter_map(|l| l.eleve_id).collect();
+            let absents: Vec<(String, i64)> = sqlx::query_as(
+                "SELECT btrim(nom || ' ' || prenom), count(*) OVER () FROM ent_eleve
+                  WHERE etablissement_id = $1 AND status = 'actif' AND NOT (id = ANY($2))
+                  ORDER BY nom, prenom LIMIT 5",
+            )
+            .bind(etab)
+            .bind(&presents)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            if let Some((_, total)) = absents.first() {
+                let noms: Vec<&str> = absents.iter().map(|a| a.0.as_str()).collect();
+                avertissements.push(format!(
+                    "{total} élève(s) actif(s) ne figurent pas dans ce fichier ({}{}). S'ils sont \
+                     partis, enregistrez leur sortie sur leur fiche : ils gardent sinon leur \
+                     ancienne classe.",
+                    noms.join(", "),
+                    if *total > 5 { ", …" } else { "" }
+                ));
+            }
+        }
         Ok(LotImportDto {
             responsables_legaux,
             avertissements,
@@ -1207,6 +1232,22 @@ impl PgEnt {
         let changees = self
             .appliquer_classes_du_lot(&mut tx, etab, actor, role, lot_id)
             .await?;
+        // Élèves déjà connus sans régime : celui du fichier leur est donné.
+        let connus: Vec<(Uuid, Value)> = sqlx::query_as(
+            "SELECT eleve_id, ent_import_ligne_donnees(l) FROM ent_import_ligne l
+              WHERE etablissement_id = $1 AND lot_id = $2 AND statut = 'existant'
+                AND eleve_id IS NOT NULL ORDER BY eleve_id",
+        )
+        .bind(etab)
+        .bind(lot_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for (eleve, donnees) in connus {
+            if let Some(regime) = valider_ligne(&donnees_map(&donnees)).0.regime {
+                eleve_ports::completer_regime_tx(&mut tx, etab, eleve, &regime).await?;
+            }
+        }
         sqlx::query(
             "UPDATE ent_import_lot SET statut = 'applique', applique_par = $3, applique_le = $4
               WHERE etablissement_id = $1 AND id = $2",

@@ -87,6 +87,15 @@ pub const AUTOMATISMES: &[AutomatismeDeclare] = &[
         Some("afaire.rapprochement"),
     ),
     a(
+        "annee.jalons",
+        29,
+        "Calendrier de l'année",
+        "Recalcule les dates d'après l'établissement et crée les à-faire à l'approche de chaque échéance. Coupé : le calendrier reste, sans rappel.",
+        false,
+        Mode::Reglable,
+        Some("annee.jalons"),
+    ),
+    a(
         "assiduite.arret_mois",
         12,
         "Arrêt du décompte d'assiduité",
@@ -112,6 +121,15 @@ pub const AUTOMATISMES: &[AutomatismeDeclare] = &[
         false,
         Mode::Obligatoire,
         Some("assiduite.verification"),
+    ),
+    a(
+        "controles.passage",
+        31,
+        "Contrôles de cohérence",
+        "Repère les fiches à corriger, pour les seuls contrôles que l'établissement a cochés. Ne corrige rien.",
+        false,
+        Mode::Obligatoire,
+        Some("controles.passage"),
     ),
     a(
         "delegation.balayage",
@@ -193,6 +211,15 @@ pub const AUTOMATISMES: &[AutomatismeDeclare] = &[
         true,
         Mode::Obligatoire,
         Some("notifications.expedition"),
+    ),
+    a(
+        "regles.balayage",
+        31,
+        "Règles de l'établissement",
+        "Crée les tâches prévues par les règles que l'établissement a créées puis fait valider. Aucune règle par défaut.",
+        false,
+        Mode::Obligatoire,
+        Some("regles.balayage"),
     ),
     a(
         "rgpd.purges",

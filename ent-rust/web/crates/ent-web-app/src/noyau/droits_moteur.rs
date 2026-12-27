@@ -173,6 +173,11 @@ impl DroitsMoteur {
         self.a("rh.entretiens.gerer")
     }
 
+    /// Décider les demandes et tenir le plan de formation (`rh.formation.gerer`, socle 49, RH8).
+    pub fn peut_gerer_formation_rh(&self) -> bool {
+        self.a("rh.formation.gerer")
+    }
+
     /// Générer et déposer les déclarations sociales nominatives (`paie.dsn.generer`, socle 49, RH17).
     pub fn peut_generer_dsn(&self) -> bool {
         self.a("paie.dsn.generer")
@@ -374,6 +379,11 @@ impl DroitsMoteur {
     /// Gérer la restauration : annuler un passage, saisir après coup, volumes (socle 40).
     pub fn peut_gerer_repas(&self) -> bool {
         self.a_etablissement("repas.gerer")
+    }
+
+    /// Exports comptables : produire, télécharger de nouveau, annuler (`facturation.exporter`, distinct de la gestion).
+    pub fn peut_exporter_facturation(&self) -> bool {
+        self.a_etablissement("facturation.exporter")
     }
 
     /// Générer, émettre, prélever, relancer, exporter (S2-9).

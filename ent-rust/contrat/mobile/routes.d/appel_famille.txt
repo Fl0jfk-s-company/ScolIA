@@ -1,0 +1,2 @@
+# Personnel, « Appeler la famille » depuis la fiche élève (socle 4, A11).
+GET /dossier/eleves/{id}/joignables
