@@ -414,7 +414,16 @@ fn reduction_generale_smic_gele_majorations_et_at_mp() {
     for rr in [&mut sans, &mut tres_haut] {
         rr.inserer("rgdu_tdelta_moins_50", "", 500_000, "v-t");
     }
-    let ecart = coef(&sans, &e).montant_pat_centimes - coef(&tres_haut, &e).montant_pat_centimes;
+    let total = |r: &Referentiel| -> i64 {
+        calculer(&e, r, &Cumuls::vides(2026))
+            .unwrap()
+            .lignes
+            .iter()
+            .filter(|l| l.rubrique.starts_with("reduction_generale"))
+            .map(|l| l.montant_pat_centimes)
+            .sum()
+    };
+    let ecart = total(&sans) - total(&tres_haut);
     assert_eq!(
         ecart, 893,
         "0,49 % de 1 823,04 euros, et non le taux AT/MP de 1,10 %"

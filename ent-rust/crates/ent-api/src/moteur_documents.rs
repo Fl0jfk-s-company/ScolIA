@@ -30,7 +30,7 @@ impl CachetEtablissement for CachetDeveloppement {
 }
 
 /// Vrai si `ENT_ENV` désigne explicitement un environnement non productif.
-fn non_prod(env: Option<&str>) -> bool {
+pub(crate) fn non_prod(env: Option<&str>) -> bool {
     env.map(|e| e.trim().to_ascii_lowercase())
         .is_some_and(|v| ENVS_NON_PROD.contains(&v.as_str()))
 }

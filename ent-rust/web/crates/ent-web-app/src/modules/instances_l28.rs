@@ -2,7 +2,7 @@
 //! `/web/instances/actes` et `/web/mes-instances` (électeurs et élus). Le serveur juge les droits et toutes les règles ;
 //! les écrans proposent l'étape suivante et transmettent. Aucune saisie de vote électronique.
 
-use ent_web_api::{ApiError, Deliberation, ElectionDetail, ListeElection, SeanceDetail};
+use ent_web_api::{ApiError, Deliberation, ElectionDetail, ListeElection, Seance, SeanceDetail};
 use ent_web_ui::{
     Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette,
     TonEtat, Variante, ZoneTexte,
@@ -139,7 +139,7 @@ fn FormElection(ecr: Ecriture) -> impl IntoView {
     let source = RwSignal::new(String::new());
     let categorie = RwSignal::new("parents".to_string());
     let libelle = RwSignal::new("Élection des parents au conseil d'administration".to_string());
-    let college = RwSignal::new("parents".to_string());
+    let college = RwSignal::new(String::new());
     let sieges = RwSignal::new("5".to_string());
     let date = RwSignal::new(String::new());
     let suppleants = RwSignal::new(true);
@@ -197,7 +197,7 @@ fn FormElection(ecr: Ecriture) -> impl IntoView {
                             ]/>
                             <Selection id="el-source" libelle="Instance dont les membres votent" valeur=source options=sources/>
                             <ChampTexte id="el-libelle" libelle="Intitulé" valeur=libelle requis=true/>
-                            <ChampTexte id="el-college" libelle="Collège des sièges" valeur=college aide="parents, enseignement_education… (vide : sans collège)"/>
+                            <ChampTexte id="el-college" libelle="Collège des sièges" valeur=college aide="Vide : déduit de « Qui vote ». Sinon parents, personnels_enseignement, personnels_atss, eleves…"/>
                             <ChampTexte id="el-sieges" libelle="Sièges titulaires" valeur=sieges requis=true/>
                             <ChampTexte id="el-date" libelle="Date du scrutin" valeur=date aide="AAAA-MM-JJ" requis=true/>
                             <Case id="el-suppleants" libelle="Avec suppléants" coche=suppleants/>
@@ -268,6 +268,7 @@ fn Election(d: ElectionDetail, ecr: Ecriture) -> impl IntoView {
             {(!["proclamee", "annulee"].contains(&etat.as_str())).then(|| view! { <Action ecr=ecr chemin=format!("{base}/etape/annuler") libelle="Annuler l'élection" reussite="Élection annulée."/> })}
         </div>
         {(etat != "annulee").then(|| view! { <CorpsElectoral id=e.id etat=etat.clone() ecr=ecr urne=e.urne correspondance=e.correspondance/> })}
+        {["ouverte", "liste_figee", "candidatures_arretees"].contains(&etat.as_str()).then(|| view! { <PersonneManquante id=e.id figee=etat != "ouverte" ecr=ecr/> })}
         <Candidatures d=d.clone() ecr=ecr/>
         {["close", "saisie", "ecart"].contains(&etat.as_str()).then(|| view! { <Saisie d=d.clone() ecr=ecr/> })}
         {(etat == "departage_requis").then(|| view! { <Departage d=d.clone() ecr=ecr/> })}
@@ -338,6 +339,59 @@ fn CorpsElectoral(
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
             }}
         </section>
+    }
+}
+
+/// Ajoute une personne à la liste tant qu'elle n'est pas figée ; ensuite, dépose une réclamation en son nom (R-IVD5).
+#[component]
+fn PersonneManquante(id: Uuid, figee: bool, ecr: Ecriture) -> impl IntoView {
+    let texte = RwSignal::new(String::new());
+    let trouvees = RwSignal::new(None::<Vec<(Uuid, String)>>);
+    let recherche = Ecriture::nouveau(Callback::new(|_| ()));
+    let chercher = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let q = texte.get_untracked();
+        recherche.lancer(async move {
+            let l = session::client().personnes_rechercher(q.trim()).await?;
+            let l: Vec<(Uuid, String)> = l
+                .into_iter()
+                .filter(|x| x.personne.fusionnee_dans.is_none())
+                .map(|x| {
+                    let prenom = x.personne.prenom.unwrap_or_default();
+                    (
+                        x.personne.id,
+                        format!("{} {prenom}", x.personne.nom).trim().to_string(),
+                    )
+                })
+                .collect();
+            let n = l.len();
+            trouvees.set(Some(l));
+            Ok(format!("{n} fiche(s) trouvée(s)."))
+        });
+    };
+    view! {
+        <details>
+            <summary>{if figee { "Une personne manque sur la liste figée" } else { "Ajouter une personne à la liste" }}</summary>
+            {figee.then(|| view! { <p>"La liste est figée : une réclamation est déposée au nom de la personne, puis vous la tranchez ci-dessous."</p> })}
+            <form class="fgc-formulaire" role="search" on:submit=chercher novalidate=true>
+                <ChampTexte id="el-personne" libelle="Nom de la personne" valeur=texte aide="Deux lettres au moins." requis=true/>
+                <div class="fgc-actions"><Bouton variante=Variante::Secondaire soumettre=true en_cours=recherche.en_cours>"Rechercher"</Bouton></div>
+            </form>
+            <RetourEcriture ecriture=recherche/>
+            <ul class="jvs-liste">{move || trouvees.get().unwrap_or_default().into_iter().map(|(p, nom)| {
+                let (chemin, corps, message) = if figee {
+                    (format!("/elections-ca/{id}/reclamations"), json!({ "objet": "Personne absente de la liste électorale", "personne_id": p }), "Réclamation déposée.")
+                } else {
+                    (format!("/elections-ca/{id}/electeurs"), json!({ "personne_id": p }), "Personne ajoutée à la liste.")
+                };
+                view! {
+                    <li>
+                        <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours libelle_accessible=format!("Choisir {nom}")
+                            on:click=move |_| poster(ecr, chemin.clone(), corps.clone(), message)>{nom.clone()}</Bouton>
+                    </li>
+                }
+            }).collect_view()}</ul>
+        </details>
     }
 }
 
@@ -565,7 +619,8 @@ fn Reclamations(d: ElectionDetail, ecr: Ecriture) -> impl IntoView {
                         {match r.decision {
                             Some(x) => view! { <p>{if x == "acceptee" { "Acceptée" } else { "Rejetée" }}</p> }.into_any(),
                             None => view! {
-                                <Action ecr=ecr chemin=format!("/elections-ca/reclamations/{rid}/decision") corps=json!({"acceptee": true}) libelle="Accepter" reussite="Réclamation acceptée."/>
+                                <Action ecr=ecr chemin=format!("/elections-ca/reclamations/{rid}/decision") corps=json!({"acceptee": true}) libelle="Accepter (inscrite sur la liste)" reussite="Réclamation acceptée : la personne est sur la liste."/>
+                                <Action ecr=ecr chemin=format!("/elections-ca/reclamations/{rid}/decision") corps=json!({"acceptee": true, "retirer": true}) libelle="Accepter et retirer de la liste" reussite="Réclamation acceptée : la personne ne vote plus."/>
                                 <Action ecr=ecr chemin=format!("/elections-ca/reclamations/{rid}/decision") corps=json!({"acceptee": false}) libelle="Rejeter" reussite="Réclamation rejetée."/>
                             }.into_any(),
                         }}
@@ -824,7 +879,40 @@ fn SeanceVueEcran(d: SeanceDetail, ecr: Ecriture) -> impl IntoView {
             {preparable.then(|| view! { <FormPoint seance=s.id ecr=ecr/> })}
         </section>
         {(etat == "convoquee" || en_seance).then(|| view! { <Presences d=d.clone() ecr=ecr/> })}
+        {(etat == "annulee" && s.convoquee_le.is_some()).then(|| view! { <SecondeConvocation seance=s.clone() ecr=ecr/> })}
         {(etat == "close").then(|| view! { <Pv seance=s.id texte=d.pv_texte.clone().unwrap_or_default() approuve=s.pv_etat == "approuve" ecr=ecr/> })}
+    }
+}
+
+/// Quorum non réuni : nouvelle réunion, même ordre du jour, sans condition de quorum.
+#[component]
+fn SecondeConvocation(seance: Seance, ecr: Ecriture) -> impl IntoView {
+    let date = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let Ok(d) = date_saisie(&date.get_untracked()) else {
+            return erreur.set(Some("Date au format AAAA-MM-JJ.".into()));
+        };
+        erreur.set(None);
+        poster(
+            ecr,
+            "/seances".into(),
+            json!({ "instance_id": seance.instance_id, "date_seance": d, "heure": format!("{}:00", seance.heure),
+                    "lieu": seance.lieu.clone(), "sans_quorum_de": seance.id }),
+            "Seconde réunion préparée avec le même ordre du jour : elle est dans la liste des séances, à convoquer.",
+        );
+    };
+    view! {
+        <section class="fgc-section" aria-label="Seconde convocation">
+            <h2 class="vs-section-titre">"Le quorum n'était pas réuni ?"</h2>
+            <p>"La seconde réunion reprend l'ordre du jour et siège sans quorum. Pour un conseil d'administration, elle se tient 5 à 8 jours après la première."</p>
+            <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                <ChampTexte id="se-seconde" libelle="Date de la seconde réunion" valeur=date aide="AAAA-MM-JJ" requis=true/>
+                {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                <div class="fgc-actions"><Bouton soumettre=true en_cours=ecr.en_cours>"Préparer la seconde réunion"</Bouton></div>
+            </form>
+        </section>
     }
 }
 

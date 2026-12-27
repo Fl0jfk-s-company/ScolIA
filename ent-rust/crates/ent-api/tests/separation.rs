@@ -324,6 +324,9 @@ fn specs_domaine_eleve_dossier() -> Vec<Spec> {
                 Some(r#"{"champs":{"nom_naissance":"Separation"},"effet_du":"{jour}","motif":"separation","piece_document_id":"00000000-0000-0000-0000-000000000001"}"#)),
             ecrire_sur_b("identite-usage-sur-B", "POST", "/eleves/{eleve}/identite/usages",
                 Some(r#"{"prenom_usage":"Separation"}"#)),
+            // Socle 4 (A11) : « qui recevra » et « appeler la famille » ne répondent jamais sur un élève de B.
+            ecrire_sur_b("destinataires-sur-B", "GET", "/dossier/eleves/{eleve}/destinataires", None),
+            ecrire_sur_b("joignables-sur-B", "GET", "/dossier/eleves/{eleve}/joignables", None),
             // Socle 2 (E3) : identifiants (G3) réservés à `eleves.identifiants.lire`
             // (Admin, Direction, Administratif) ; jamais la famille ni le professeur.
             lire("identifiants", "/eleves/{eleve}/identifiants",
@@ -1581,6 +1584,10 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/rgpd/demandes/sans-compte"),
     // Mentions légales et confidentialité : obligation de publication, établissement déduit de l'adresse.
     ("GET", "/public/mentions"),
+    // Lien d'embauche (socle 49, RH2d) : futur salarié sans compte ; le jeton à usage unique (empreinte seule en base,
+    // expirant, débit limité) fait foi ; même refus pour tout jeton invalide.
+    ("POST", "/public/rh/embauche/consulter"),
+    ("POST", "/public/rh/embauche/repondre"),
     // Vérification publique des documents (socle 7, D3) : le code (60 bits) ou l'empreinte du fichier fait foi ;
     // l'établissement vient de l'adresse, réponses identiques pour inconnu et autre établissement.
     ("GET", "/verifier/{code}"),

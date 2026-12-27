@@ -2,7 +2,7 @@
 //!
 //! L'autorité est `ent-db` (`paie_rh7.rs`). **Aucun contrôle de rôle codé en dur ici.** Aucune réponse n'est mise en cache.
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -22,6 +22,16 @@ pub fn routes() -> Router<AppState> {
         .route("/rh/sst/visites", get(visites).post(demander_visite))
         .route("/rh/sst/visites/{id}/demandee", post(visite_demandee))
         .route("/rh/sst/visites/{id}/avis", post(enregistrer_avis))
+        .route("/rh/sst/visites/{id}/annulation", post(annuler_visite))
+        .route("/rh/sst/salaries", get(salaries_sst))
+        .route(
+            "/rh/sst/duerp/fichier",
+            post(televerser_duerp).layer(DefaultBodyLimit::max(
+                ent_db::upload::PolitiqueFichiers::depuis_env()
+                    .limite_corps_base64(ent_db::upload::UsageFichier::Document),
+            )),
+        )
+        .route("/rh/sst/duerp/{id}/fichier", get(fichier_duerp))
         .route(
             "/rh/sst/amenagements",
             get(amenagements).post(decrire_amenagement),
@@ -50,6 +60,106 @@ pub fn routes() -> Router<AppState> {
             get(affichages).post(controler_affichage),
         )
         .layer(axum::middleware::map_response(sans_cache))
+}
+
+async fn annuler_visite(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    st.ent
+        .rh_annuler_visite_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn salaries_sst(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<SalarieChoixDto>>> {
+    st.ent
+        .rh_sst_salaries_a(s.etablissement_id, s.user_id, &s.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn televerser_duerp(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<TeleverserDuerpBody>,
+) -> Res<(StatusCode, Json<DuerpVersionDto>)> {
+    use base64::Engine;
+    let contenu = base64::engine::general_purpose::STANDARD
+        .decode(b.fichier.contenu_base64.trim())
+        .map_err(|_| {
+            (
+                StatusCode::BAD_REQUEST,
+                "contenu_base64 invalide".to_string(),
+            )
+        })?;
+    let fichier = ent_db::cahier::FichierDepot {
+        nom: b.fichier.nom,
+        mime_type: b.fichier.mime_type,
+        contenu,
+    };
+    st.ent
+        .rh_televerser_duerp_a(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            b.date_effet,
+            fichier,
+            Utc::now(),
+        )
+        .await
+        .map(|v| (StatusCode::CREATED, Json(v)))
+        .map_err(map_db)
+}
+
+async fn fichier_duerp(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<axum::response::Response> {
+    let (extension, octets) = st
+        .ent
+        .rh_fichier_duerp_a(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map_db)?;
+    let type_contenu = match extension.as_str() {
+        "pdf" => "application/pdf",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        _ => "application/octet-stream",
+    };
+    let mut r = axum::response::Response::new(axum::body::Body::from(octets));
+    let h = r.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        header::HeaderValue::from_static(type_contenu),
+    );
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        header::HeaderValue::from_static("nosniff"),
+    );
+    let nom: String = extension
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect();
+    h.insert(
+        header::CONTENT_DISPOSITION,
+        header::HeaderValue::from_str(&format!("attachment; filename=\"duerp.{nom}\"")).map_err(
+            |_| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "nom de fichier".to_string(),
+                )
+            },
+        )?,
+    );
+    Ok(r)
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {

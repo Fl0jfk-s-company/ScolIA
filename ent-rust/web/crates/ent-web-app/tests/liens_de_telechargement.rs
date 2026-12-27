@@ -11,11 +11,12 @@ const ADRESSES_VERIFIEES: &[&str] = &[
     // `data:` fabriquée sur place par `courriers/serie.rs::pdf`.
     "pdf(g)",
     "pdf(&d.pdf_base64)",
-    "lien",    // `data:` (FEC, grilles, virement) ou `lien_pdf_mon_bulletin`
+    "lien_archive_mes_bulletins()",            // préfixe du relais
     "adresse", // `data:` CSV fabriqué par `espace_elu.rs::adresse_csv`
-    "href",    // `data:` (exports de la facturation)
-    "export",  // `lien_export_coffre`
-    "ics",     // littéral `/web/api/agenda/…` (contrôle 2)
+    "lien",   // `data:` (FEC, grilles, virement) ou `lien_pdf_mon_bulletin`
+    "href",   // `data:` (exports de la facturation)
+    "export", // `lien_export_coffre`
+    "ics",    // littéral `/web/api/agenda/…` (contrôle 2)
     "ADRESSE_EXPORT_BOURSES_CSV", // `/web/api/assiduite/export/…`
     "adresse_export_employeur(id, d, f)", // test de `ent-web-api`
     "adresse_export_signalement(id, \"pdf\")", // test de `ent-web-api`
@@ -23,6 +24,8 @@ const ADRESSES_VERIFIEES: &[&str] = &[
     "move || lien_registre_pdf(&etat.get(), a_notifier.get())", // test de `modele`
     "pdf_appel_internat", // littéral `/web/api/internat/appels/{id}/pdf` (`internat/mod.rs`)
     "lien_fiche_pdf(v.id)", // test de `modele`
+    "ent_web_api::lien_fichier_dsn(id)", // préfixe du relais, test de `ent-web-api`
+    "ent_web_api::lien_fichier_duerp(id)", // préfixe du relais, test de `ent-web-api`
     "chemin_fichier(dossier_id, &p.code)", // pièces d'inscription (contrôle 2)
 ];
 

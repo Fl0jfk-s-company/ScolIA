@@ -130,8 +130,9 @@ CREATE TABLE IF NOT EXISTS public.ent_election_candidat (
     personne_id      UUID NOT NULL,
     rang             SMALLINT NOT NULL CHECK (rang BETWEEN 1 AND 80),
     CONSTRAINT ent_election_candidat_rang_uq UNIQUE (etablissement_id, liste_id, rang),
-    -- Une personne ne figure qu'une fois dans une élection (une seule liste).
-    CONSTRAINT ent_election_candidat_personne_uq UNIQUE (etablissement_id, election_id, personne_id),
+    -- Une personne ne figure que sur UNE liste déposée ou recevable : contrôlé par le service, l'élection verrouillée.
+    -- Une liste retirée ou refusée reste en trace et peut être redéposée corrigée avec les mêmes noms.
+    CONSTRAINT ent_election_candidat_liste_personne_uq UNIQUE (etablissement_id, liste_id, personne_id),
     CONSTRAINT ent_election_candidat_etab_id_uq UNIQUE (etablissement_id, id),
     CONSTRAINT ent_election_candidat_liste_fk FOREIGN KEY (etablissement_id, liste_id)
         REFERENCES public.ent_election_liste (etablissement_id, id) ON DELETE CASCADE,
@@ -231,6 +232,7 @@ CREATE TABLE IF NOT EXISTS public.ent_election_recours (
     decision         TEXT CHECK (decision IS NULL OR decision IN ('rejete', 'annulation')),
     decide_le        DATE,
     saisi_par        UUID NOT NULL,
+    saisi_le         TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_election_recours_decision_chk CHECK ((decision IS NULL) = (decide_le IS NULL)),
     CONSTRAINT ent_election_recours_election_fk FOREIGN KEY (etablissement_id, election_id)
         REFERENCES public.ent_election (etablissement_id, id) ON DELETE RESTRICT

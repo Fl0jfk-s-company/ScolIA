@@ -12,9 +12,12 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+
+mod import_identifiants;
 
 fn libelle_systeme(s: &str) -> &'static str {
     match s {
@@ -28,6 +31,7 @@ fn libelle_systeme(s: &str) -> &'static str {
 
 #[component]
 pub fn PageSituations() -> impl IntoView {
+    let moteur = use_droits_moteur();
     let saisie = RwSignal::new(String::new());
     let recherche = RwSignal::new(String::new());
     let choisi = RwSignal::new(None::<Uuid>);
@@ -92,6 +96,9 @@ pub fn PageSituations() -> impl IntoView {
             }.into_any(),
         }}
         {move || choisi.get().map(|e| view! { <Situation eleve=e/> })}
+        <Show when=move || moteur.with(|d| d.a("personnes.identifiants.gerer") || d.a("eleves.identifiants.gerer"))>
+            <import_identifiants::ImportIdentifiants/>
+        </Show>
     }
 }
 

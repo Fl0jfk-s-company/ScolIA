@@ -133,6 +133,35 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
             }
         });
     }
+    // Socle 31 : passage des règles que l'établissement a créées puis fait valider (aucune par défaut). Toutes les heures :
+    // chaque règle ne produit qu'une fois par élève et par période, et seulement des tâches.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(180)).await;
+            loop {
+                let r = ent
+                    .tache_de_fond("regles.balayage", &instance_id(), || async {
+                        let n = ent.regles_balayer_partout().await?;
+                        if n > 0 {
+                            tracing::info!(taches = n, "tâches créées par les règles");
+                        }
+                        Ok(n as i64)
+                    })
+                    .await;
+                if let Err(e) = r {
+                    tracing::warn!("passage des règles : {e}");
+                }
+                let r = ent
+                    .tache_de_fond("controles.passage", &instance_id(), || async { Ok(ent.controles_passer_partout().await? as i64) })
+                    .await;
+                if let Err(e) = r {
+                    tracing::warn!("passage des contrôles : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
     // Socle 5 (S3, STR-94) : exécution des levées programmées de fermetures exceptionnelles. Une
     // levée = un événement ; la levée programmée est effacée dans la même transaction, donc la
     // tâche est rejouable sans doublon de message.
@@ -745,6 +774,26 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
             })
         });
 
+    // Calendrier de l'année (I-029) : dates calculées recalculées chaque jour.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(80)).await;
+            loop {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("annee.jalons", &instance_id(), || {
+                        ent.jalons_passage_quotidien(chrono::Utc::now())
+                    })
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("calendrier de l'année : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(86_400)).await;
+            }
+        });
+    }
+
     // Socle 15 (A5) : état du remplacement des absences longues (« nommé » → « en cours » → « terminé »), une
     // seule notification par étape. Chaque minute, idempotente.
     let remplacements_absences = (std::env::var("ENT_TACHES_ABSENCES").unwrap_or_default() != "0")
@@ -928,6 +977,29 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                     }
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(21600)).await;
+            }
+        })
+    });
+
+    // Socle 49 (RH3c) : mois échus acquis, congés validés au socle 15 décomptés, annulés recrédités. Idempotent.
+    // Désactivable avec les autres tâches RH (`ENT_TACHES_RH=0`).
+    let _compteurs_rh = (std::env::var("ENT_TACHES_RH").unwrap_or_default() != "0").then(|| {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(200)).await;
+            loop {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("rh.compteurs", &instance_id(), || ent.rh_passage_compteurs(chrono::Utc::now()))
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("compteurs de congés : {e}");
+                }
+                // Formations obligatoires à recycler ou périmées : un avis par échéance, jamais deux.
+                if let Err(e) = ent.rh_prevenir_formations(chrono::Utc::now()).await {
+                    tracing::warn!("avis de formation : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(900)).await;
             }
         })
     });

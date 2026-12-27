@@ -201,7 +201,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         instance_ouverte(&mut tx, etab, cmd.instance_id).await?;
         if let Some(p) = cmd.sans_quorum_de {
-            let origine: Option<(Uuid, String)> = sqlx::query_as("SELECT instance_id, etat FROM ent_seance WHERE etablissement_id = $1 AND id = $2")
+            let origine: Option<(Uuid, String)> = sqlx::query_as("SELECT instance_id, CASE WHEN convoquee_le IS NULL THEN 'non_convoquee' ELSE etat END FROM ent_seance WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab)
                 .bind(p)
                 .fetch_optional(&mut *tx)
@@ -209,7 +209,7 @@ impl PgEnt {
                 .map_err(db)?;
             let (inst, etat) = origine.ok_or_else(introuvable)?;
             if inst != cmd.instance_id || etat != "annulee" {
-                return Err(refus(RefusMetier::Conflit, "la seconde convocation suit une séance ajournée faute de quorum"));
+                return Err(refus(RefusMetier::Conflit, "la seconde convocation suit une séance convoquée puis ajournée faute de quorum"));
             }
         }
         let id = Uuid::new_v4();
@@ -230,25 +230,22 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        // L'approbation du procès-verbal précédent entre seule à l'ordre du jour.
-        let precedent: Option<(Uuid, i32)> = sqlx::query_as(
-            "SELECT id, numero FROM ent_seance WHERE etablissement_id = $1 AND instance_id = $2 AND pv_etat = 'projet' ORDER BY numero DESC LIMIT 1",
-        )
-        .bind(etab)
-        .bind(cmd.instance_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
-        if let Some((pid, numero)) = precedent {
-            sqlx::query("INSERT INTO ent_seance_point (id, etablissement_id, seance_id, ordre, intitule, nature, objet_id) VALUES ($1,$2,$3,1,$4,'approbation_pv',$5)")
-                .bind(Uuid::new_v4())
-                .bind(etab)
-                .bind(id)
-                .bind(format!("Approbation du procès-verbal de la séance n° {numero}"))
-                .bind(pid)
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?;
+        points_approbation(&mut tx, etab, cmd.instance_id, id).await?;
+        // La seconde convocation reprend l'ordre du jour de la séance qui n'a pas pu se tenir.
+        if let Some(origine) = cmd.sans_quorum_de {
+            sqlx::query(
+                "INSERT INTO ent_seance_point (id, etablissement_id, seance_id, ordre, intitule, nature, objet_type, objet_id, projet_texte)
+                 SELECT gen_random_uuid(), p.etablissement_id, $3,
+                        (SELECT COALESCE(max(q.ordre), 0) FROM ent_seance_point q WHERE q.etablissement_id = $1 AND q.seance_id = $3) + row_number() OVER (ORDER BY p.ordre),
+                        p.intitule, p.nature, p.objet_type, p.objet_id, p.projet_texte
+                   FROM ent_seance_point p WHERE p.etablissement_id = $1 AND p.seance_id = $2 AND p.nature <> 'approbation_pv'",
+            )
+            .bind(etab)
+            .bind(origine)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         }
         let v = seance_vue(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
@@ -314,6 +311,8 @@ impl PgEnt {
         self.sea_exiger(etab, acteur, role, Action::InstancesGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let s = exiger_etat(&mut tx, etab, seance_id, &["preparation"], "séance déjà convoquée").await?;
+        // Un procès-verbal rédigé depuis la création de la séance entre aussi à l'ordre du jour.
+        points_approbation(&mut tx, etab, s.instance_id, seance_id).await?;
         let (points,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_seance_point WHERE etablissement_id = $1 AND seance_id = $2")
             .bind(etab)
             .bind(seance_id)
@@ -323,8 +322,9 @@ impl PgEnt {
         if points == 0 {
             return Err(refus(RefusMetier::Conflit, "l'ordre du jour est vide"));
         }
-        let regle: Option<(Option<i32>, Option<i32>)> = sqlx::query_as(
-            "SELECT r.delai_convocation_jours, r.delai_urgence_jours FROM ent_instance i JOIN ref_instance_regle r ON r.type_id = i.type_id
+        let regle: Option<(Option<i32>, Option<i32>, Option<i32>, Option<i32>)> = sqlx::query_as(
+            "SELECT r.delai_convocation_jours, r.delai_urgence_jours, r.seconde_conv_min_jours, r.seconde_conv_max_jours
+               FROM ent_instance i JOIN ref_instance_regle r ON r.type_id = i.type_id
               WHERE i.etablissement_id = $1 AND i.id = $2",
         )
         .bind(etab)
@@ -332,9 +332,21 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
+        let (delai, urgence, min, max) = regle.unwrap_or_default();
         let jour = domain_eleve::horloge::jour_paris();
-        let delai = regle.and_then(|(d, u)| if s.urgence { u.or(d) } else { d });
-        if let Some(d) = delai {
+        if let (Some(origine), Some(min)) = (s.sans_quorum_de, min) {
+            // Seconde convocation (R421-25) : son délai court depuis la séance qui n'a pas réuni le quorum.
+            let (premiere,): (NaiveDate,) = sqlx::query_as("SELECT date_seance FROM ent_seance WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(origine)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+            let ecart = (s.date_seance - premiere).num_days();
+            if ecart < i64::from(min) || max.is_some_and(|m| ecart > i64::from(m)) {
+                return Err(refus(RefusMetier::Conflit, "la seconde réunion n'est pas dans le délai prévu après la séance sans quorum (CA : 5 à 8 jours)"));
+            }
+        } else if let Some(d) = if s.urgence { urgence.or(delai) } else { delai } {
             if jour + Duration::days(i64::from(d)) > s.date_seance {
                 return Err(refus(RefusMetier::Conflit, "le délai de convocation de cette instance n'est pas respecté (convocation en urgence possible)"));
             }
@@ -349,20 +361,7 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let comptes: Vec<(Uuid,)> = sqlx::query_as(
-            "SELECT DISTINCT COALESCE(p.user_id, ec.user_id) FROM ent_mandat m
-               JOIN ent_personne p ON p.etablissement_id = m.etablissement_id AND p.id = m.personne_id
-               LEFT JOIN ent_eleve_compte ec ON ec.etablissement_id = p.etablissement_id AND ec.eleve_id = p.eleve_id
-              WHERE m.etablissement_id = $1 AND m.instance_id = $2 AND m.du <= $3 AND (m.clos_le IS NULL OR m.clos_le > $3)
-                AND COALESCE(p.user_id, ec.user_id) IS NOT NULL",
-        )
-        .bind(etab)
-        .bind(s.instance_id)
-        .bind(s.date_seance)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
-        let ids: Vec<Uuid> = comptes.iter().map(|(c,)| *c).collect();
+        let ids = comptes_des_membres(&mut tx, etab, &s).await?;
         let corps = format!("Séance du {} à {}. L'ordre du jour est dans « Mes instances ».", s.date_seance.format("%d/%m/%Y"), s.heure.format("%H:%M"));
         notifier_comptes(
             &mut tx,
@@ -406,6 +405,7 @@ impl PgEnt {
             let n = sqlx::query(
                 "INSERT INTO ent_seance_presence (etablissement_id, seance_id, mandat_id, statut, represente_par, saisi_par)
                  SELECT $1, $2, m.id, $4, $5, $6 FROM ent_mandat m WHERE m.etablissement_id = $1 AND m.id = $3 AND m.instance_id = $7
+                    AND m.du <= $8 AND COALESCE(m.clos_le, m.au_prevu, 'infinity'::date) > $8
                  ON CONFLICT (seance_id, mandat_id) DO UPDATE SET statut = EXCLUDED.statut, represente_par = EXCLUDED.represente_par, saisi_par = EXCLUDED.saisi_par, saisi_le = now()",
             )
             .bind(etab)
@@ -415,6 +415,7 @@ impl PgEnt {
             .bind(p.represente_par)
             .bind(acteur)
             .bind(s.instance_id)
+            .bind(s.date_seance)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
@@ -423,6 +424,20 @@ impl PgEnt {
             }
         }
         if max_proc > 0 {
+            // Une procuration est portée par un autre membre, présent à la séance.
+            let (sans_porteur,): (bool,) = sqlx::query_as(
+                "SELECT EXISTS (SELECT 1 FROM ent_seance_presence p WHERE p.etablissement_id = $1 AND p.seance_id = $2 AND p.represente_par IS NOT NULL
+                                   AND NOT EXISTS (SELECT 1 FROM ent_seance_presence q WHERE q.etablissement_id = $1 AND q.seance_id = $2
+                                                      AND q.mandat_id = p.represente_par AND q.statut = 'present'))",
+            )
+            .bind(etab)
+            .bind(seance_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if sans_porteur {
+                return Err(refus(RefusMetier::Conflit, "un membre représenté l'est par un membre présent"));
+            }
             let (trop,): (bool,) = sqlx::query_as(
                 "SELECT EXISTS (SELECT 1 FROM ent_seance_presence WHERE etablissement_id = $1 AND seance_id = $2 AND represente_par IS NOT NULL
                                  GROUP BY represente_par HAVING count(*) > $3)",
@@ -470,7 +485,26 @@ impl PgEnt {
         self.sea_exiger(etab, acteur, role, Action::InstancesGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if ajourner {
-            exiger_etat(&mut tx, etab, seance_id, &["preparation", "convoquee"], "une séance ouverte se clôt").await?;
+            let s = exiger_etat(&mut tx, etab, seance_id, &["preparation", "convoquee"], "une séance ouverte se clôt").await?;
+            // Les membres convoqués apprennent que la séance n'a pas lieu.
+            if s.convoquee && s.date_seance >= domain_eleve::horloge::jour_paris() {
+                let ids = comptes_des_membres(&mut tx, etab, &s).await?;
+                let corps = format!("La séance du {} à {} n'a pas lieu. Une nouvelle convocation suivra s'il y a lieu.", s.date_seance.format("%d/%m/%Y"), s.heure.format("%H:%M"));
+                notifier_comptes(
+                    &mut tx,
+                    &Avis {
+                        etablissement_id: etab,
+                        kind: "instances.convocation",
+                        titre: "Séance ajournée",
+                        corps: &corps,
+                        eleve_id: None,
+                        objet_id: seance_id,
+                        cle: format!("instances.ajournement:{seance_id}"),
+                    },
+                    &ids,
+                )
+                .await?;
+            }
             sqlx::query("UPDATE ent_seance SET etat = 'annulee' WHERE etablissement_id = $1 AND id = $2")
         } else {
             exiger_etat(&mut tx, etab, seance_id, &["ouverte"], "seule une séance ouverte se clôt").await?;
@@ -538,7 +572,7 @@ impl PgEnt {
                 return Err(refus(RefusMetier::Conflit, "quorum non atteint au moment du vote"));
             }
         }
-        if cmd.pour + cmd.contre + cmd.abstentions + cmd.refus > presents + representes {
+        if [cmd.pour, cmd.contre, cmd.abstentions, cmd.refus].iter().map(|v| u64::from(*v)).sum::<u64>() > u64::from(presents + representes) {
             return Err(refus(RefusMetier::Invalide, "plus de voix que de membres présents ou représentés"));
         }
         let preponderante = cmd.preponderante_pour && cmd.pour == cmd.contre;
@@ -640,7 +674,9 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-            evenement(&mut tx, etab, types::DELIBERATION_ADOPTEE, s.instance_id, acteur).await?;
+            if adopte {
+                evenement(&mut tx, etab, types::DELIBERATION_ADOPTEE, s.instance_id, acteur).await?;
+            }
             id_deliberation = Some(id);
         }
         let v = match id_deliberation {
@@ -711,7 +747,7 @@ impl PgEnt {
               WHERE s.etablissement_id = $1 AND s.etat IN ('convoquee', 'ouverte', 'close')
                 AND EXISTS (SELECT 1 FROM ent_mandat m JOIN ent_personne p ON p.etablissement_id = m.etablissement_id AND p.id = m.personne_id
                              WHERE m.etablissement_id = s.etablissement_id AND m.instance_id = s.instance_id
-                               AND m.du <= s.date_seance AND (m.clos_le IS NULL OR m.clos_le > s.date_seance)
+                               AND m.du <= s.date_seance AND COALESCE(m.clos_le, m.au_prevu, 'infinity'::date) > s.date_seance
                                AND (p.user_id = $2 OR p.eleve_id IN (SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2)))
               ORDER BY s.date_seance DESC LIMIT 40",
         )
@@ -754,6 +790,22 @@ impl PgEnt {
         }
         if transmise_le > domain_eleve::horloge::jour_paris() {
             return Err(refus(RefusMetier::Invalide, "la date de transmission n'est pas dans l'avenir"));
+        }
+        // Une date antérieure au vote rendrait l'acte exécutoire trop tôt.
+        let (adoptee_le,): (NaiveDate,) = sqlx::query_as(
+            "SELECT LEAST(s.date_seance, ent_aujourdhui_etab(v.etablissement_id, v.a)) FROM ent_deliberation d
+               JOIN ent_vote v ON v.etablissement_id = d.etablissement_id AND v.id = d.vote_id
+               JOIN ent_seance_point p ON p.etablissement_id = v.etablissement_id AND p.id = v.point_id
+               JOIN ent_seance s ON s.etablissement_id = p.etablissement_id AND s.id = p.seance_id
+              WHERE d.etablissement_id = $1 AND d.id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if transmise_le < adoptee_le {
+            return Err(refus(RefusMetier::Invalide, "la transmission ne précède pas la séance"));
         }
         let delai: Option<(i16,)> = sqlx::query_as("SELECT delai_jours FROM ent_acte_delai WHERE etablissement_id = $1 AND objet_type = $2")
             .bind(etab)
@@ -849,11 +901,11 @@ impl PgEnt {
     }
 
     /// Port des autres domaines : date à partir de laquelle la délibération adoptée sur cet objet s'applique.
-    /// `None` : aucune, rejetée, retirée, annulée ou pas encore transmise (R-IVD20).
+    /// Un simple avis n'autorise rien. `None` : aucune, rejetée, retirée, annulée ou pas encore transmise (R-IVD20).
     pub async fn deliberation_executoire(&self, etab: Uuid, objet_type: &str, objet_id: Uuid) -> Result<Option<NaiveDate>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r: (Option<NaiveDate>,) = sqlx::query_as(
-            "SELECT min(executoire_le) FROM ent_deliberation WHERE etablissement_id = $1 AND objet_type = $2 AND objet_id = $3 AND adoptee AND etat IN ('adoptee', 'transmise') AND executoire_le IS NOT NULL",
+            "SELECT min(executoire_le) FROM ent_deliberation WHERE etablissement_id = $1 AND objet_type = $2 AND objet_id = $3 AND adoptee AND etat IN ('adoptee', 'transmise') AND executoire_le IS NOT NULL AND portee = 'decision'",
         )
         .bind(etab)
         .bind(objet_type)
@@ -874,7 +926,9 @@ struct Seance {
     heure: NaiveTime,
     urgence: bool,
     quorum: Option<u32>,
-    sans_quorum: bool,
+    /// Séance d'origine d'une seconde convocation, qui siège sans quorum.
+    sans_quorum_de: Option<Uuid>,
+    convoquee: bool,
 }
 
 async fn exiger_etat(conn: &mut PgConnection, etab: Uuid, id: Uuid, etats: &[&str], message: &'static str) -> Result<Seance, EntDbError> {
@@ -896,19 +950,68 @@ async fn exiger_etat(conn: &mut PgConnection, etab: Uuid, id: Uuid, etats: &[&st
         heure: r.get("heure"),
         urgence: r.get("urgence"),
         quorum: r.get::<Option<i32>, _>("quorum_requis").map(|q| q as u32),
-        sans_quorum: r.get::<Option<Uuid>, _>("sans_quorum_de").is_some(),
+        sans_quorum_de: r.get("sans_quorum_de"),
+        convoquee: etat == "convoquee",
     })
 }
 
-/// Membres à voix délibérative présents et représentés, hors déportés du point.
+/// Comptes des membres en exercice le jour de la séance.
+async fn comptes_des_membres(conn: &mut PgConnection, etab: Uuid, s: &Seance) -> Result<Vec<Uuid>, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT DISTINCT COALESCE(p.user_id, ec.user_id) FROM ent_mandat m
+           JOIN ent_personne p ON p.etablissement_id = m.etablissement_id AND p.id = m.personne_id
+           LEFT JOIN ent_eleve_compte ec ON ec.etablissement_id = p.etablissement_id AND ec.eleve_id = p.eleve_id
+          WHERE m.etablissement_id = $1 AND m.instance_id = $2 AND m.du <= $3 AND COALESCE(m.clos_le, m.au_prevu, 'infinity'::date) > $3
+            AND COALESCE(p.user_id, ec.user_id) IS NOT NULL",
+    )
+    .bind(etab)
+    .bind(s.instance_id)
+    .bind(s.date_seance)
+    .fetch_all(conn)
+    .await
+    .map_err(db)
+}
+
+/// Met à l'ordre du jour l'approbation de chaque procès-verbal en projet de l'instance qui n'attend pas déjà la sienne
+/// dans une séance à venir ou en cours.
+async fn points_approbation(conn: &mut PgConnection, etab: Uuid, instance: Uuid, seance: Uuid) -> Result<(), EntDbError> {
+    sqlx::query(
+        "INSERT INTO ent_seance_point (id, etablissement_id, seance_id, ordre, intitule, nature, objet_id)
+         SELECT gen_random_uuid(), $1, $3,
+                (SELECT COALESCE(max(q.ordre), 0) FROM ent_seance_point q WHERE q.etablissement_id = $1 AND q.seance_id = $3) + row_number() OVER (ORDER BY a.numero),
+                'Approbation du procès-verbal de la séance n° ' || a.numero, 'approbation_pv', a.id
+           FROM ent_seance a
+          WHERE a.etablissement_id = $1 AND a.instance_id = $2 AND a.id <> $3 AND a.pv_etat = 'projet'
+            AND NOT EXISTS (SELECT 1 FROM ent_seance_point p JOIN ent_seance t ON t.etablissement_id = p.etablissement_id AND t.id = p.seance_id
+                             WHERE p.etablissement_id = $1 AND p.nature = 'approbation_pv' AND p.objet_id = a.id
+                               AND t.etat IN ('preparation', 'convoquee', 'ouverte'))",
+    )
+    .bind(etab)
+    .bind(instance)
+    .bind(seance)
+    .execute(conn)
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
+/// Voix délibératives présentes et représentées, hors déportés du point. Un suppléant ne compte que si son titulaire
+/// n'est ni présent ni représenté ; une procuration ne compte que si son porteur est présent.
 async fn comptes(conn: &mut PgConnection, etab: Uuid, s: &Seance, point: Option<Uuid>) -> Result<(u32, u32), EntDbError> {
     let (p, r): (i64, i64) = sqlx::query_as(
-        "SELECT count(*) FILTER (WHERE pr.statut = 'present'), count(*) FILTER (WHERE pr.statut = 'represente')
-           FROM ent_seance_presence pr
-           JOIN ent_mandat m ON m.etablissement_id = pr.etablissement_id AND m.id = pr.mandat_id
-           JOIN ent_instance_siege g ON g.etablissement_id = m.etablissement_id AND g.id = m.siege_id AND g.voix = 'deliberative'
-          WHERE pr.etablissement_id = $1 AND pr.seance_id = $2
-            AND NOT EXISTS (SELECT 1 FROM ent_seance_deport d WHERE d.etablissement_id = pr.etablissement_id AND d.point_id = $3 AND d.mandat_id = pr.mandat_id)",
+        "WITH pres AS (
+            SELECT pr.mandat_id, pr.statut, pr.represente_par, g.id AS siege, g.titulaire_siege_id AS titulaire
+              FROM ent_seance_presence pr
+              JOIN ent_mandat m ON m.etablissement_id = pr.etablissement_id AND m.id = pr.mandat_id
+              JOIN ent_instance_siege g ON g.etablissement_id = m.etablissement_id AND g.id = m.siege_id AND g.voix = 'deliberative'
+             WHERE pr.etablissement_id = $1 AND pr.seance_id = $2
+               AND NOT EXISTS (SELECT 1 FROM ent_seance_deport d WHERE d.etablissement_id = pr.etablissement_id AND d.point_id = $3 AND d.mandat_id = pr.mandat_id))
+         SELECT count(*) FILTER (WHERE a.statut = 'present'
+                    AND NOT EXISTS (SELECT 1 FROM pres t WHERE t.siege = a.titulaire AND t.statut IN ('present', 'represente'))),
+                count(*) FILTER (WHERE a.statut = 'represente'
+                    AND EXISTS (SELECT 1 FROM ent_seance_presence q WHERE q.etablissement_id = $1 AND q.seance_id = $2
+                                   AND q.mandat_id = a.represente_par AND q.statut = 'present'))
+           FROM pres a",
     )
     .bind(etab)
     .bind(s.id)
@@ -921,7 +1024,7 @@ async fn comptes(conn: &mut PgConnection, etab: Uuid, s: &Seance, point: Option<
 
 /// Quorum requis d'après la règle du type ; `None` si elle n'est pas définie (rien n'est inventé).
 async fn quorum_de(conn: &mut PgConnection, etab: Uuid, s: &Seance) -> Result<Option<u32>, EntDbError> {
-    if s.sans_quorum {
+    if s.sans_quorum_de.is_some() {
         return Ok(Some(0));
     }
     let mode: Option<(String,)> = sqlx::query_as("SELECT r.quorum_mode FROM ent_instance i JOIN ref_instance_regle r ON r.type_id = i.type_id WHERE i.etablissement_id = $1 AND i.id = $2")
@@ -933,7 +1036,7 @@ async fn quorum_de(conn: &mut PgConnection, etab: Uuid, s: &Seance) -> Result<Op
     let (en_exercice,): (i64,) = sqlx::query_as(
         "SELECT count(*) FROM ent_mandat m JOIN ent_instance_siege g ON g.etablissement_id = m.etablissement_id AND g.id = m.siege_id
           WHERE m.etablissement_id = $1 AND m.instance_id = $2 AND g.qualite = 'titulaire' AND g.voix = 'deliberative'
-            AND m.du <= $3 AND (m.clos_le IS NULL OR m.clos_le > $3)",
+            AND m.du <= $3 AND COALESCE(m.clos_le, m.au_prevu, 'infinity'::date) > $3",
     )
     .bind(etab)
     .bind(s.instance_id)
@@ -1002,7 +1105,7 @@ async fn detail(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<SeanceD
            JOIN ent_instance_siege g ON g.etablissement_id = m.etablissement_id AND g.id = m.siege_id
            JOIN ent_personne pe ON pe.etablissement_id = m.etablissement_id AND pe.id = m.personne_id
            LEFT JOIN ent_seance_presence pr ON pr.etablissement_id = m.etablissement_id AND pr.mandat_id = m.id AND pr.seance_id = $2
-          WHERE m.etablissement_id = $1 AND m.instance_id = $3 AND m.du <= $4 AND (m.clos_le IS NULL OR m.clos_le > $4)
+          WHERE m.etablissement_id = $1 AND m.instance_id = $3 AND m.du <= $4 AND COALESCE(m.clos_le, m.au_prevu, 'infinity'::date) > $4
           ORDER BY g.college_code, lower(pe.nom)",
     )
     .bind(etab)
@@ -1023,19 +1126,27 @@ async fn detail(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<SeanceD
             represente_par: r.get("represente_par"),
         })
         .collect();
-    let comptes = membres.iter().filter(|m| m.voix == "deliberative" && matches!(m.statut.as_deref(), Some("present" | "represente"))).count() as u32;
-    let (pv_texte,): (Option<String>,) = sqlx::query_as("SELECT pv_texte FROM ent_seance WHERE etablissement_id = $1 AND id = $2")
+    let (pv_texte, sans_quorum_de): (Option<String>, Option<Uuid>) = sqlx::query_as("SELECT pv_texte, sans_quorum_de FROM ent_seance WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(id)
         .fetch_one(&mut *conn)
         .await
         .map_err(db)?;
+    let s = Seance {
+        id,
+        instance_id: seance.instance_id,
+        date_seance: seance.date_seance,
+        heure: NaiveTime::MIN,
+        urgence: seance.urgence,
+        quorum: None,
+        sans_quorum_de,
+        convoquee: seance.etat == "convoquee",
+    };
+    let (presents, representes) = comptes(&mut *conn, etab, &s, None).await?;
+    let comptes = presents + representes;
     let quorum = match seance.quorum_requis {
         Some(q) => Some(q as u32),
-        None => {
-            let s = Seance { id, instance_id: seance.instance_id, date_seance: seance.date_seance, heure: NaiveTime::MIN, urgence: seance.urgence, quorum: None, sans_quorum: false };
-            quorum_de(conn, etab, &s).await?
-        }
+        None => quorum_de(conn, etab, &s).await?,
     };
     Ok(SeanceDetail {
         points: points

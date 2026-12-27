@@ -2,6 +2,11 @@
 //! intégré avec son socle, son caractère (obligatoire, réglable), son état, son dernier passage et ses paramètres
 //! bornés. Le serveur refuse de désactiver un automatisme obligatoire ; l'écran n'en propose pas le bouton.
 
+mod controles;
+mod regles;
+pub use controles::PageControles;
+pub use regles::PageRegles;
+
 use ent_types::automatismes::AutomatismeDto;
 use ent_web_ui::{
     AccesRefuse, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Squelette, TonEtat, Variante,
@@ -46,6 +51,7 @@ pub fn PageAutomatismes() -> impl IntoView {
             titre="Ce que ScolIA fait automatiquement ici".to_string()
             sous_titre="Tout ce qui tourne seul, ce qui se règle, et son dernier passage.".to_string()
         />
+        <p><a href="/web/automatismes/regles">"Les règles créées par l'établissement"</a></p>
         {move || match ctx.moi.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),

@@ -1178,6 +1178,10 @@ pub enum Action {
     /// Socle 46, lot DEM1 (IVD-148 à IVD-153) : saisir les résultats du bureau (deux saisies par deux personnes),
     /// calculer les sièges, tirer au sort. Direction, secrétariat et vie scolaire.
     ElectionsBureau,
+    /// Échéances du bâtiment (I-026) : consulter les contrôles, les passages, les pièces et le registre.
+    BatimentLire,
+    /// Échéances du bâtiment : tenir les contrôles, noter les passages, lever les réserves.
+    BatimentGerer,
 }
 
 /// Sur quoi une action s'applique.
@@ -1568,6 +1572,9 @@ impl Action {
         // Socle 6, lot P15a.
         PlanningGerer,
         PlanningLire,
+        // Échéances du bâtiment (I-026) : pas en fin de liste, des tests repèrent la fin par position.
+        BatimentLire,
+        BatimentGerer,
         // Socle 49, lot RH0 (droits RH et paie, sans rôle par défaut).
         RhParametrer,
         RhRecruter,
@@ -2054,6 +2061,8 @@ impl Action {
             Self::DocsSignerPublier => "docs_a_signer.publier",
             Self::ReferentielLire => "referentiel.lire",
             Self::ReferentielGerer => "referentiel.gerer",
+            Self::BatimentLire => "batiment.lire",
+            Self::BatimentGerer => "batiment.gerer",
             Self::PersonnesGerer => "personnes.gerer",
             Self::PersonnesIndividuRelier => "personnes.individu.relier",
             Self::PersonnesIndividuLever => "personnes.individu.lever",
@@ -2313,6 +2322,8 @@ impl Action {
             Self::NotesSaisir => "Saisir des notes",
             Self::CompetencesEvaluer => "Évaluer les compétences",
             Self::CompetencesReferentielsGerer => "Gérer les référentiels de compétences de l'établissement",
+            Self::BatimentLire => "Consulter les échéances et le registre du bâtiment",
+            Self::BatimentGerer => "Tenir les contrôles du bâtiment et leurs passages",
             Self::ExamensSessionGerer => "Organiser les examens : sessions, calendrier national, mesures d'aménagement",
             Self::ExamensParametrer => "Paramétrer les examens de l'établissement (règles, certifications)",
             Self::OrientationGerer => "Organiser l'orientation : calendrier, types d'activité, catalogue des formations",
@@ -2889,6 +2900,7 @@ impl Action {
             Self::ResponsablesProtegeLire => &[Self::ResponsablesProtegeGerer],
             // Socle 48, CG10 : gérer les immobilisations suppose de les lire.
             Self::ImmobilisationsLire => &[Self::ImmobilisationsGerer],
+            Self::BatimentLire => &[Self::BatimentGerer],
             // Socle 6 (§14.2) : inclusions explicites, aucune autre.
             Self::PersonnelsLire => &[Self::PersonnelsGerer],
             Self::AutomatismesLire => &[Self::AutomatismesRegler],
@@ -3026,6 +3038,8 @@ impl Action {
             | Self::CahierExporter
             | Self::CahierCloturer
             | Self::CompetencesReferentielsGerer
+            | Self::BatimentLire
+            | Self::BatimentGerer
             | Self::ExamensSessionGerer
             | Self::ExamensParametrer
             | Self::OrientationGerer
@@ -3544,6 +3558,7 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     socle_06_personnels(role, &mut d);
     socle_31_automatismes(role, &mut d);
     socle_07_documents(role, &mut d);
+    batiment_echeances(role, &mut d);
     socle_18_formulaires(role, &mut d);
     socle_22_competences(role, &mut d);
     socle_45_cdi(role, &mut d);
@@ -4907,6 +4922,14 @@ fn socle_32_espaces(role: Role, d: &mut Vec<(Action, Portee)>) {
     d.push(etab(EspacesPartager));
     if role == Role::Direction {
         d.push(etab(EspacesJournalLire));
+    }
+}
+
+/// Échéances du bâtiment (I-026). Bloc isolé : un agent technique reçoit ces droits par un rôle paramétré.
+fn batiment_echeances(role: Role, d: &mut Vec<(Action, Portee)>) {
+    if matches!(role, Role::Admin | Role::Direction | Role::Administratif) {
+        d.push((Action::BatimentLire, Portee::Etablissement));
+        d.push((Action::BatimentGerer, Portee::Etablissement));
     }
 }
 

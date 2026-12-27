@@ -158,12 +158,15 @@ async fn ma_reclamation(State(st): State<AppState>, s: EntSession, Path(id): Pat
 #[derive(Debug, Deserialize)]
 struct Decision {
     acceptee: bool,
+    /// Acceptée pour **retirer** la personne de la liste (sinon elle est inscrite si elle manque, ou reste inscrite).
+    #[serde(default)]
+    retirer: bool,
     motif: Option<String>,
 }
 
 async fn decider_reclamation(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Decision>) -> Res<StatusCode> {
     let (e, u, r) = acteur!(s);
-    fait(st.ent.election_reclamation_decider_for_actor(e, u, r, id, c.acceptee, c.motif).await)
+    fait(st.ent.election_reclamation_decider_for_actor(e, u, r, id, c.acceptee, c.retirer, c.motif).await)
 }
 
 async fn deposer_liste(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<DeposerListe>) -> Res<StatusCode> {
