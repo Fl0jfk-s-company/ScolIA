@@ -366,8 +366,8 @@ impl PgEnt {
         if valides != v.creneaux.len() as i64 {
             return Err(invalide("créneau indisponible"));
         }
-        let avant: Vec<(Uuid,)> = sqlx::query_as(
-            "SELECT creneau_id FROM ent_agenda_session_voeu
+        let avant: Vec<(Uuid, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT creneau_id, cree_le FROM ent_agenda_session_voeu
               WHERE etablissement_id = $1 AND session_id = $2 AND eleve_id = $3 AND depose_par_user_id = $4
               ORDER BY rang",
         )
@@ -378,7 +378,6 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let change = !v.creneaux.is_empty() && !avant.iter().map(|a| a.0).eq(v.creneaux.iter().copied());
         sqlx::query(
             "DELETE FROM ent_agenda_session_voeu
               WHERE etablissement_id = $1 AND session_id = $2 AND eleve_id = $3 AND depose_par_user_id = $4",
@@ -409,11 +408,12 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        if change {
-            // Les vœux d'un autre responsable, différents, ne compteront plus : il en est prévenu, s'il a
-            // toujours l'autorité parentale.
-            let autres: Vec<(Uuid, Uuid)> = sqlx::query_as(
-                "SELECT depose_par_user_id, creneau_id FROM ent_agenda_session_voeu
+        if !v.creneaux.is_empty() {
+            // Les vœux d'un autre responsable, différents, cessent de compter : il en est prévenu, s'il a toujours
+            // l'autorité parentale. Un nouveau dépôt identique suffit à reprendre la main ; celui qui était déjà
+            // écarté n'est pas prévenu à chaque modification.
+            let autres: Vec<(Uuid, Uuid, DateTime<Utc>)> = sqlx::query_as(
+                "SELECT depose_par_user_id, creneau_id, cree_le FROM ent_agenda_session_voeu
                   WHERE etablissement_id = $1 AND session_id = $2 AND eleve_id = $3
                     AND depose_par_user_id <> $4 AND origine = 'famille'
                   ORDER BY depose_par_user_id, rang",
@@ -425,13 +425,14 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-            let mut listes: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
-            for (par, creneau) in autres {
-                listes.entry(par).or_default().push(creneau);
+            let mut listes: BTreeMap<Uuid, (Vec<Uuid>, DateTime<Utc>)> = BTreeMap::new();
+            for (par, creneau, le) in autres {
+                listes.entry(par).or_insert_with(|| (vec![], le)).0.push(creneau);
             }
             let mut destinataires = Vec::new();
-            for (par, liste) in listes {
-                if liste != v.creneaux && mes_eleves(&mut tx, etab, par, "parent", true).await?.contains(&v.eleve_id) {
+            for (par, (liste, le)) in listes {
+                let deja_ecarte = avant.first().is_some_and(|a| a.1 >= le) && !avant.iter().map(|a| a.0).eq(liste.iter().copied());
+                if liste != v.creneaux && !deja_ecarte && mes_eleves(&mut tx, etab, par, "parent", true).await?.contains(&v.eleve_id) {
                     destinataires.push((par, Some(v.eleve_id)));
                 }
             }

@@ -406,6 +406,15 @@ async fn lien_public_voeux_et_export() {
     let d = ent.session_lire(etab, dir.0, dir.1, s.id).await.unwrap().voeux.desaccords;
     assert!(d.len() == 1 && d[0].versions.len() == 2 && d[0].versions[0].creneaux.len() == 2, "{d:?}");
     assert!(ent.session_lire(etab, lea.0, lea.1, s.id).await.unwrap().voeux.desaccords.is_empty());
+    // Le second modifie encore : le premier, déjà écarté, n'est pas prévenu une deuxième fois.
+    let encore = SaisieVoeux { eleve_id: c.eleve_lea_id, creneaux: vec![second_creneau], accompagnants: 0 };
+    ent.session_voeux_deposer(etab, autre.0, autre.1, s.id, encore).await.unwrap();
+    assert_eq!(compter().await.unwrap().0, avant + 1);
+    // Le premier redépose les mêmes vœux : il reprend la main, et le second l'apprend.
+    let au_second = || sqlx::query_as::<_, (i64,)>(prevenu).bind(etab).bind(autre.0).fetch_one(ent.pool_verif());
+    let n = au_second().await.unwrap().0;
+    ent.session_voeux_deposer(etab, lea.0, lea.1, s.id, voeux(c.eleve_lea_id)).await.unwrap();
+    assert_eq!(au_second().await.unwrap().0, n + 1);
     // Vœux retirés par le second : plus de désaccord.
     let retrait = SaisieVoeux {
         eleve_id: c.eleve_lea_id,
