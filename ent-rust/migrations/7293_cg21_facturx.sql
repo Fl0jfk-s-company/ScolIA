@@ -1,4 +1,4 @@
--- 7292 — Socle 48, lot CG21 : Factur-X. Le XML incorporé à un PDF est lu sans OCR ; la lecture structurée est conservée à part du texte
+-- 7293 — Socle 48, lot CG21 : Factur-X. Le XML incorporé à un PDF est lu sans OCR ; la lecture structurée est conservée à part du texte
 -- du PDF (ajout seul) pour comparer les deux : un écart entre le XML et ce qui est imprimé est un contrôle `facturx_ecart`
 -- (décision humaine, jamais de rejet ni de validation automatique). Additive et rejouable.
 CREATE TABLE IF NOT EXISTS public.ent_cg_piece_structure (
