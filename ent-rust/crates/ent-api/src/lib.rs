@@ -125,6 +125,8 @@ mod visio_classe;
 mod visio_classe_media;
 pub use visio_classe_media::controle_demarrage_visio;
 mod visio_transport;
+mod visio_continuite;
+mod visio_enregistrement;
 mod internat_securite;
 mod internat_rentree;
 mod internat_sorties;

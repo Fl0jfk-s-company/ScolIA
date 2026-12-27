@@ -906,6 +906,20 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_conseil_classe_dossier_journal", "evaluations_pedagogie", Portee::Etablissement).perso().export()
         // Comme le bulletin : rien du conseil avant sa publication à la famille.
         .export_si("EXISTS (SELECT 1 FROM ent_conseil_classe c JOIN ent_bulletin b ON b.etablissement_id = c.etablissement_id AND b.periode_id = c.periode_id WHERE c.etablissement_id = x.etablissement_id AND c.id = x.conseil_id AND c.statut = 'tenu' AND b.eleve_id = x.eleve_id AND b.publie_le IS NOT NULL)"),
+    // Socle 33, continuité pédagogique (7600, 7601, 7603).
+    t("ent_continuite_activation", "messagerie", Portee::Etablissement).perso(),
+    t("ent_continuite_activation_perimetre", "messagerie", Portee::Etablissement),
+    t("ent_continuite_bilan", "messagerie", Portee::Etablissement).perso(),
+    t("ent_continuite_cellule", "messagerie", Portee::Etablissement).perso(),
+    t("ent_continuite_contact", "messagerie", Portee::Etablissement).perso(),
+    t("ent_continuite_demi_groupe_eleve", "messagerie", Portee::Etablissement).perso(),
+    t("ent_continuite_journal", "messagerie", Portee::Etablissement).perso(),
+    t("ent_continuite_plan", "messagerie", Portee::Etablissement).perso(),
+    t("ent_continuite_prioritaire", "messagerie", Portee::Etablissement).perso(),
+    t("ent_continuite_sans_equipement", "messagerie", Portee::Etablissement).perso(),
+    t("ent_continuite_scenario", "messagerie", Portee::Etablissement),
+    t("ent_continuite_scenario_niveau", "messagerie", Portee::Etablissement),
+    t("ent_continuite_section", "messagerie", Portee::Etablissement),
     t("ent_contrainte_publiee", "emploi_du_temps_structure", Portee::Etablissement),
     t("ent_convention_stage", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_coord_reprise_marque", "dossier_personnes", Portee::Technique),
@@ -2427,6 +2441,11 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_trv_responsable", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("ent_trv_seance", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_user", "identite_acces", Portee::CompteMultiEtablissement).perso().export(),
+    // Socle 33, enregistrement (7602) et capacité réservée (7603).
+    t("ent_visio_capacite", "messagerie", Portee::Etablissement),
+    t("ent_visio_enregistrement", "messagerie", Portee::Etablissement).perso(),
+    t("ent_visio_enregistrement_eleve", "messagerie", Portee::Etablissement).perso(),
+    t("ent_visio_enregistrement_journal", "messagerie", Portee::Etablissement).perso(),
     // Socle 33 (visio), lot VI1 (2660) : salles issues d'un contexte, sessions, participations, invités, journal, réglages.
     t("ent_visio_appel", "messagerie", Portee::Etablissement).perso(),
     t("ent_visio_appel_destinataire", "messagerie", Portee::Etablissement).perso(),

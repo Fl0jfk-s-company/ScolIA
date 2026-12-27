@@ -682,6 +682,22 @@ pub use visio_classe_outils::{
     AttenteRdv, PreferencesVisio, SondageVisio, SousGroupeVisio,
 };
 pub use visio_classe_presence::{DistanceVisio, EntreeHistorique, NouvelleDistance, PresenceVisio};
+mod visio_continuite_activation;
+mod visio_continuite_exploitation;
+mod visio_continuite_plan;
+mod visio_enregistrement;
+// Service d'enregistrement SIMULÉ : jamais dans un binaire de production (feature `labo` ou tests).
+#[cfg(any(test, feature = "labo"))]
+mod visio_enregistrement_simule;
+#[cfg(any(test, feature = "labo"))]
+pub use visio_enregistrement_simule::{simulation_permise, EnregistrementSimule};
+pub use visio_continuite_activation::{
+    Activation, ApercuActivation, DemandeActivation, EleveNomme, JourContinuite, LigneTableau, Perimetre, PretOuvert,
+    SeanceProposee,
+};
+pub use visio_continuite_exploitation::{BilanPurge, LigneJournalVisio, MaConnexion, UsageVisio};
+pub use visio_continuite_plan::{ControlesPreparation, MembreCellule, PlanDetail, ScenarioContinuite};
+pub use visio_enregistrement::{AccordPresent, Enregistrement};
 pub use visio_rdv::EntreeVisio;
 mod conseils_b1;
 mod conseils_b2;
@@ -1878,6 +1894,7 @@ mod tests_orientation_fiches;
 mod tests_visio_vi1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_visio_classe;
+mod tests_visio_continuite;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ia_ch1;
 #[cfg(all(test, feature = "labo"))]
