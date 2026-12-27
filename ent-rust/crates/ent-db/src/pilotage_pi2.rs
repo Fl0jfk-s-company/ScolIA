@@ -289,14 +289,20 @@ impl PgEnt {
                 false,
             ),
         };
-        let mut epingles: Vec<(String,)> = {
+        // Un indicateur masqué n'est plus au catalogue : sa tuile garde son nom, jamais un code technique.
+        let (mut epingles, noms): (Vec<(String,)>, Vec<(String, String)>) = {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-            sqlx::query_as("SELECT tuile_code FROM pil_epingle WHERE etablissement_id = $1 AND user_id = $2 ORDER BY ordre")
+            let noms = sqlx::query_as("SELECT code, libelle FROM ref_pil_indicateur")
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db)?;
+            let epingles = sqlx::query_as("SELECT tuile_code FROM pil_epingle WHERE etablissement_id = $1 AND user_id = $2 ORDER BY ordre")
                 .bind(etab)
                 .bind(acteur)
                 .fetch_all(&mut *tx)
                 .await
-                .map_err(db)?
+                .map_err(db)?;
+            (epingles, noms)
         };
         epingles.retain(|(c,)| !modele.iter().any(|(m, _)| m == c));
         let mut tuiles = Vec::new();
@@ -318,7 +324,10 @@ impl PgEnt {
                 },
             };
             tuiles.push(Tuile {
-                libelle: info.map_or_else(|| code.clone(), |i| i.libelle.clone()),
+                libelle: noms
+                    .iter()
+                    .find(|(c, _)| *c == code)
+                    .map_or_else(|| code.clone(), |(_, l)| l.clone()),
                 code,
                 largeur,
                 epinglee,

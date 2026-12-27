@@ -36,6 +36,9 @@ pub struct IndicateurReglage {
     pub masque: bool,
 }
 
+/// Au-delà, plus aucune cellule d'un établissement ne s'afficherait (et la colonne est un SMALLINT).
+const SEUIL_MAX: i64 = 1000;
+
 fn introuvable() -> EntDbError {
     EntDbError::Domain(DomainError::NotFound)
 }
@@ -175,6 +178,9 @@ impl PgEnt {
         let l = l.ok_or_else(introuvable)?;
         let sens = Sensibilite::depuis(&l.sensibilite).ok_or_else(introuvable)?;
         pilotage::k_applique(i64::from(l.k_defaut), sens, k).map_err(erreur)?;
+        if k.is_some_and(|k| k > SEUIL_MAX) {
+            return Err(refus("le seuil ne dépasse pas 1000"));
+        }
         sqlx::query(
             "INSERT INTO pil_parametre_indicateur (id, etablissement_id, indicateur_code, masque, k, modifie_par_user_id) VALUES ($1,$2,$3,$4,$5,$6) \
              ON CONFLICT (etablissement_id, indicateur_code) DO UPDATE SET masque = EXCLUDED.masque, k = EXCLUDED.k, \
