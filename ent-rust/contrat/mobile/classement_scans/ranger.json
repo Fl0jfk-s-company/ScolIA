@@ -1,0 +1,14 @@
+{
+  "corps": {
+    "accessible": true,
+    "code": null,
+    "confidentialite": "standard",
+    "eleve_id": "e1",
+    "id": "d1",
+    "source": "upload",
+    "tiroir": "administratif",
+    "titre": "Pièce numérisée : assurance_durand_nora.pdf"
+  },
+  "route": "POST /eleves/{id}/documents",
+  "statut": 201
+}

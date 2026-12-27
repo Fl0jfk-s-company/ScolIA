@@ -9,8 +9,9 @@ import java.time.format.DateTimeFormatter
 
 // ---------- Vie scolaire de l'enfant, côté famille (socle 20 : discipline D2, D3, D8) ----------
 // Sources : `ent-db/src/discipline_d2.rs` (`PunitionFamille`), `discipline_d3.rs` (`ProcedureFamille`, `SanctionFamille`),
-// `discipline_d8.rs` (`SuiviFamille`). Seule écriture : **contester une punition** (après confirmation) ; déposer des observations de défense,
-// signer une entrée de suivi et ouvrir une pièce engagent la famille et se font sur le web (D-003). Le serveur ne rend que
+// `discipline_d8.rs` (`SuiviFamille`). Écritures, toujours après confirmation : **contester une punition** et **déposer des observations
+// de défense** (ou demander un rendez-vous) dans une procédure, par la famille ou l'élève destinataire ; signer une entrée de suivi et
+// ouvrir une pièce (passkey) se font sur le web (D-003). Le serveur juge le délai et le droit ; le mobile ne contourne rien. Le serveur ne rend que
 // la part de l'enfant, avec les états en mots simples ; il refuse sans le droit `peut_voir_vs` du lien. Rien en cache hors ligne.
 
 @Serializable
@@ -61,8 +62,25 @@ data class ProcedureFamille(
     @SerialName("fin_delai_defense") val finDelaiDefense: String? = null,
     @SerialName("decision_possible_le") val decisionPossibleLe: String? = null,
     @SerialName("peut_deposer") val peutDeposer: Boolean = false,
+    /** Ce que l'appelant a déjà déposé dans cette procédure (jamais ce que d'autres ont déposé). */
+    @SerialName("mes_observations") val mesObservations: List<ObservationDeposee> = emptyList(),
     val sanction: SanctionDisciplinaire? = null,
 )
+
+/** Observation de défense déjà versée au dossier (`DefenseVue` : seuls les champs affichés). */
+@Serializable
+data class ObservationDeposee(
+    val id: String,
+    /** `ecrite` ou `rendez_vous_demande`. */
+    val nature: String,
+    val texte: String? = null,
+    /** Instant UTC du dépôt, daté par le serveur. */
+    @SerialName("cree_le") val creeLe: String = "",
+)
+
+/** Corps de `POST /discipline/procedures/{id}/observations`. */
+@Serializable
+data class DepotObservationsBody(val nature: String, val texte: String)
 
 @Serializable
 data class EntreeSuiviFamille(
@@ -87,7 +105,7 @@ data class SuiviFamille(
 object DisciplineFamille {
     const val PREFIXE_CHEMINS = "/discipline/"
 
-    const val MENTION_WEB = "Déposer des observations, signer une entrée de suivi et ouvrir les pièces se font sur le web."
+    const val MENTION_WEB = "Signer une entrée de suivi et ouvrir les pièces se font sur le web."
 
     const val SANS_DROIT = "Vous n'avez pas accès à la vie scolaire de cet enfant."
 
@@ -144,6 +162,53 @@ object DisciplineFamille {
         }
     }
 
+    // ---- Observations de défense (DIS-165, DIS-175) ----
+
+    const val NATURE_ECRITE = "ecrite"
+    const val NATURE_RENDEZ_VOUS = "rendez_vous_demande"
+    const val MAX_OBSERVATIONS = 8000
+    const val MAX_RENDEZ_VOUS = 300
+
+    /** Les deux gestes que le serveur accepte d'une famille ou d'un élève (code, libellé affiché). */
+    val NATURES_DEPOT: List<Pair<String, String>> = listOf(
+        NATURE_ECRITE to "Mes observations écrites",
+        NATURE_RENDEZ_VOUS to "Je demande à être reçu(e)",
+    )
+
+    const val QUESTION_DEPOSER = "Envoyer ce message à l'établissement ? Il sera versé au dossier de la procédure, daté à l'envoi, et ne pourra être ni modifié ni retiré."
+    const val MESSAGE_COUPURE_DEPOT = "La connexion a échoué : le message n'est peut-être pas déposé. Actualisez pour vérifier avant de recommencer."
+    const val RAPPEL_DELAI = "L'établissement vérifie le délai au moment de l'envoi."
+
+    fun libelleNatureDepot(code: String): String = NATURES_DEPOT.firstOrNull { it.first == code }?.second ?: lisible(code)
+
+    fun maxDepot(nature: String): Int = if (nature == NATURE_RENDEZ_VOUS) MAX_RENDEZ_VOUS else MAX_OBSERVATIONS
+
+    private fun longueur(t: String) = t.codePointCount(0, t.length)
+
+    /** Message prêt à envoyer, ou `null` (geste inconnu, texte vide ou trop long). Le serveur juge ensuite. */
+    fun depotObservations(nature: String, texte: String): DepotObservationsBody? {
+        if (NATURES_DEPOT.none { it.first == nature }) return null
+        val t = texte.trim()
+        return if (t.isEmpty() || longueur(t) > maxDepot(nature)) null else DepotObservationsBody(nature, t)
+    }
+
+    /** Délai affiché avant d'écrire et dans la confirmation ; `null` si le serveur n'en donne pas. */
+    fun delaiDefense(p: ProcedureFamille): String? =
+        p.finDelaiDefense?.let { "Vous pouvez déposer vos observations jusqu'au ${date(it)}. $RAPPEL_DELAI" }
+
+    fun infoDepot(o: ObservationDeposee): String {
+        val quand = instant(o.creeLe)?.let { " le ${JOUR.format(it)} à ${HEURE.format(it)}" }.orEmpty()
+        return "Votre message est déposé au dossier$quand."
+    }
+
+    fun ligneObservation(o: ObservationDeposee): String {
+        val quand = instant(o.creeLe)?.let { "${JOUR.format(it)} à ${HEURE.format(it)}" } ?: o.creeLe
+        val texte = o.texte?.trim()?.takeIf { it.isNotEmpty() }?.let { " : $it" }.orEmpty()
+        return "Déposé le $quand · ${libelleNatureDepot(o.nature)}$texte"
+    }
+
+    fun intentionDeposer(procedureId: String, b: DepotObservationsBody) = "observations:$procedureId:${b.nature}:${b.texte.hashCode()}"
+
     fun ordonnerSuivis(l: List<SuiviFamille>) = l.sortedWith(compareByDescending<SuiviFamille> { it.enCours }.thenByDescending { it.ouvertLe })
 
     const val MAX_CONTESTATION = 2000
@@ -182,6 +247,10 @@ suspend fun ApiClient.proceduresFamille(eleveId: String): List<ProcedureFamille>
 suspend fun ApiClient.suivisFamille(eleveId: String): List<SuiviFamille> =
     get("/discipline/famille/eleves/${ApiClient.seg(eleveId)}/suivis", ListSerializer(SuiviFamille.serializer()))
 
+/** Dépose des observations (ou une demande de rendez-vous) : 201 avec la ligne versée ; le serveur refuse hors délai ou sans le droit. */
+suspend fun ApiClient.deposerObservations(procedureId: String, corps: DepotObservationsBody, cle: String? = null): ObservationDeposee =
+    post("/discipline/procedures/${ApiClient.seg(procedureId)}/observations", json.encodeToString(DepotObservationsBody.serializer(), corps), ObservationDeposee.serializer(), cle = cle)
+
 suspend fun ApiClient.contesterPunition(punitionId: String, corps: ContesterBody, cle: String? = null): ContestationPunition =
     post("/discipline/punitions/${ApiClient.seg(punitionId)}/contester", json.encodeToString(ContesterBody.serializer(), corps), ContestationPunition.serializer(), cle = cle)
 
@@ -199,7 +268,7 @@ val DECLARATION_DISCIPLINE_FAMILLE = declarer(MODULE_DISCIPLINE_FAMILLE) { it.pr
  * (`procedures-famille`). Punitions, retenues et faits lui sont refusés (réservés aux représentants légaux).
  */
 object MaDiscipline {
-    const val PERIMETRE = "Vous voyez ici les procédures disciplinaires qui vous sont adressées. Les punitions, retenues et faits signalés ne sont pas encore consultables depuis le compte élève."
+    const val PERIMETRE = "Vous voyez ici les procédures disciplinaires qui vous sont adressées, et vous pouvez y déposer vos observations. Les punitions, retenues et faits signalés ne sont pas consultables depuis le compte élève : le serveur les réserve aux représentants légaux."
     const val VIDE = "Aucune procédure disciplinaire ne vous est adressée."
 }
 

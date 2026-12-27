@@ -9,10 +9,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import fr.scolia.mobile.core.ProcedureFamille
+import fr.scolia.mobile.core.deposerObservations
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -76,15 +84,11 @@ fun EcranDisciplineFamille(modele: AppModele) {
             SectionFaitsFamille(modele, enfant)
 
             Titre("Procédures disciplinaires")
-            Chargeur("procedures-${enfant.id}", modele::sessionPerdue, {
+            Chargeur("procedures-${enfant.id}#$recharges", modele::sessionPerdue, {
                 Lecture(client.proceduresFamille(enfant.id), false, System.currentTimeMillis())
             }) { l, _ ->
                 if (l.isEmpty()) Text("Aucune procédure pour ${enfant.prenom}.", Modifier.testTag("procedures-vide"))
-                l.forEach { p ->
-                    Ligne("Procédure disciplinaire", DisciplineFamille.detailProcedure(p), modifier = Modifier.testTag("procedure-${p.id}"))
-                    DisciplineFamille.complementsProcedure(p).forEach { Detail(it) }
-                    HorizontalDivider()
-                }
+                l.forEach { p -> CarteProcedure(modele, p) { info = it; recharges++ } }
             }
 
             Titre("Suivis éducatifs")
@@ -178,6 +182,8 @@ private fun BoutonContester(modele: AppModele, p: PunitionFamille, envoyee: (Str
 /** Ma discipline (élève) : les procédures adressées à l'élève, seule donnée que le serveur lui sert. */
 @Composable
 private fun EcranMaDiscipline(modele: AppModele, eleveId: String?) {
+    var recharges by remember { mutableIntStateOf(0) }
+    var info by remember { mutableStateOf<String?>(null) }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Ma discipline")
         Text(MaDiscipline.PERIMETRE, style = MaterialTheme.typography.bodyMedium)
@@ -185,17 +191,115 @@ private fun EcranMaDiscipline(modele: AppModele, eleveId: String?) {
             Text("Compte élève non lié.")
             return@Column
         }
-        Chargeur("mes-procedures-$eleveId", modele::sessionPerdue, {
+        info?.let { Text(it, Modifier.testTag("depot-info")) }
+        Chargeur("mes-procedures-$eleveId#$recharges", modele::sessionPerdue, {
             Lecture(modele.client!!.proceduresFamille(eleveId), false, System.currentTimeMillis())
         }) { l, _ ->
             if (l.isEmpty()) Text(MaDiscipline.VIDE, Modifier.testTag("ma-discipline-vide"))
-            l.forEach { p ->
-                Ligne("Procédure disciplinaire", DisciplineFamille.detailProcedure(p), modifier = Modifier.testTag("procedure-${p.id}"))
-                DisciplineFamille.complementsProcedure(p).forEach { Detail(it) }
-                HorizontalDivider()
-            }
+            l.forEach { p -> CarteProcedure(modele, p) { info = it; recharges++ } }
         }
     }
 }
 
 val ecranMaDiscipline = EcranDeclare(MODULE_MA_DISCIPLINE) { m, c, _ -> EcranMaDiscipline(m, c.me.eleveId) }
+
+/** Une procédure : état, faits, délai, ce que l'appelant a déjà déposé et, si le serveur l'autorise, le dépôt d'observations. */
+@Composable
+private fun CarteProcedure(modele: AppModele, p: ProcedureFamille, deposee: (String) -> Unit) {
+    Ligne("Procédure disciplinaire", DisciplineFamille.detailProcedure(p), modifier = Modifier.testTag("procedure-${p.id}"))
+    DisciplineFamille.complementsProcedure(p).forEach { Detail(it) }
+    if (p.mesObservations.isNotEmpty()) {
+        Text("Ce que vous avez déposé", style = MaterialTheme.typography.labelLarge)
+        p.mesObservations.forEach { Detail(DisciplineFamille.ligneObservation(it)) }
+    }
+    if (p.peutDeposer) BoutonObservations(modele, p, deposee)
+    HorizontalDivider()
+}
+
+/**
+ * Observations de défense (ou demande de rendez-vous) : choix du geste, texte, rappel du délai, puis confirmation.
+ * Le serveur juge le délai et le droit ; son refus s'affiche tel quel, jamais de contournement.
+ */
+@Composable
+private fun BoutonObservations(modele: AppModele, p: ProcedureFamille, deposee: (String) -> Unit) {
+    var ouvert by remember(p.id) { mutableStateOf(false) }
+    var nature by remember(p.id) { mutableStateOf(DisciplineFamille.NATURE_ECRITE) }
+    var texte by remember(p.id) { mutableStateOf("") }
+    var confirmer by remember(p.id) { mutableStateOf(false) }
+    var envoi by remember(p.id) { mutableStateOf(false) }
+    var erreur by remember(p.id) { mutableStateOf<String?>(null) }
+    val portee = rememberCoroutineScope()
+    OutlinedButton(onClick = { ouvert = true; confirmer = false; erreur = null }, modifier = Modifier.heightIn(min = 48.dp).testTag("observations-${p.id}")) {
+        Text("Présenter mes observations")
+    }
+    if (!ouvert) return
+    val corps = DisciplineFamille.depotObservations(nature, texte)
+    AlertDialog(
+        properties = DIALOGUE_SECURISE,
+        onDismissRequest = { if (!envoi) ouvert = false },
+        title = { Text("Présenter mes observations") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DisciplineFamille.delaiDefense(p)?.let { Text(it, Modifier.testTag("observations-delai")) }
+                if (confirmer) {
+                    Text(DisciplineFamille.libelleNatureDepot(nature), style = MaterialTheme.typography.labelLarge)
+                    Text(texte.trim())
+                    Text(DisciplineFamille.QUESTION_DEPOSER)
+                } else {
+                    DisciplineFamille.NATURES_DEPOT.forEach { (code, libelle) ->
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = nature == code, role = Role.RadioButton, onClick = { nature = code; texte = texte.take(DisciplineFamille.maxDepot(code)) }),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = nature == code, onClick = null)
+                            Text(libelle, Modifier.padding(start = 8.dp))
+                        }
+                    }
+                    OutlinedTextField(
+                        texte,
+                        { texte = it.take(DisciplineFamille.maxDepot(nature)) },
+                        label = { Text("Votre message") },
+                        supportingText = { Text("${texte.length}/${DisciplineFamille.maxDepot(nature)}") },
+                        modifier = Modifier.fillMaxWidth().testTag("observations-texte"),
+                    )
+                }
+                erreur?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !envoi && corps != null,
+                modifier = Modifier.testTag("observations-confirmer"),
+                onClick = {
+                    if (!confirmer) {
+                        confirmer = true
+                        return@TextButton
+                    }
+                    val b = corps ?: return@TextButton
+                    envoi = true
+                    erreur = null
+                    portee.launch {
+                        try {
+                            val o = modele.cles.executer(DisciplineFamille.intentionDeposer(p.id, b), "observations:${p.id}:") { k -> modele.client!!.deposerObservations(p.id, b, k) }
+                            ouvert = false
+                            deposee(DisciplineFamille.infoDepot(o))
+                        } catch (e: ErreurApi.NonAuthentifie) {
+                            modele.sessionPerdue()
+                        } catch (e: ErreurApi.AppliTropAncienne) {
+                            MiseAJour.exiger(e.message)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: ErreurApi.HorsLigne) {
+                            erreur = DisciplineFamille.MESSAGE_COUPURE_DEPOT
+                        } catch (e: Exception) {
+                            erreur = e.message ?: "L'envoi a échoué."
+                        } finally {
+                            envoi = false
+                        }
+                    }
+                },
+            ) { Text(if (confirmer) "Envoyer" else "Continuer") }
+        },
+        dismissButton = { TextButton(enabled = !envoi, onClick = { if (confirmer) confirmer = false else ouvert = false }) { Text(if (confirmer) "Retour" else "Annuler") } },
+    )
+}

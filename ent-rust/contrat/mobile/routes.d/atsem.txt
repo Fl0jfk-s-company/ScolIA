@@ -1,0 +1,4 @@
+# Premier degré : « Ma classe » de l'ATSEM (socle 50, L35). Lecture seule, aucun droit ajouté.
+# Fixtures dans `contrat/mobile/atsem/`, décodées par `AtsemTest` (Kotlin) et le test Swift correspondant.
+# La route figure aussi dans `ecole.txt` (lot E50-8) : même ligne, aucune route nouvelle.
+GET /ecoles/atsem/classes

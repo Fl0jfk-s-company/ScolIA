@@ -1,0 +1,5 @@
+{
+  "corps": { "appels_annee": 140, "appels_mois": 12, "cahier_annee": 90, "cahier_mois": 8, "notes_annee": 300, "notes_mois": 0 },
+  "route": "GET /pilotage/mon-activite",
+  "statut": 200
+}

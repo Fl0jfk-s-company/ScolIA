@@ -1,0 +1,16 @@
+{
+  "corps": [
+    {
+      "id": "00000000-0000-4000-8000-000000000041",
+      "titre": "L'établissement en chiffres",
+      "presentation": "Les effectifs du mois, relus par la direction.",
+      "publiee_le": "18/12/2026 à 10h00",
+      "periode": "01/12/2026 au 31/12/2026",
+      "chiffres": [
+        { "indicateur_code": "effectifs.au_jour", "libelle": "élèves présents dans l'établissement", "valeur": "412" }
+      ]
+    }
+  ],
+  "route": "GET /pilotage/publications",
+  "statut": 200
+}

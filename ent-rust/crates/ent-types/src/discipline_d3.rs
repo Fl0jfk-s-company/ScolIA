@@ -421,3 +421,112 @@ pub struct ObservationsBody {
     pub nature: String,
     pub texte: String,
 }
+
+#[cfg(test)]
+mod tests_contrat_mobile {
+    use super::*;
+    use chrono::TimeZone;
+    use std::path::PathBuf;
+
+    /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que ces types sérialisent.
+    /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
+    fn verifier(module: &str, nom: &str, route: &str, statut: u16, corps: serde_json::Value) {
+        let attendu = serde_json::json!({ "route": route, "statut": statut, "corps": corps });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../contrat/mobile/{module}/{nom}.json"));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")),
+        )
+        .unwrap();
+        assert_eq!(lu, attendu, "fixture {module}/{nom}");
+    }
+
+    fn observation() -> DefenseDto {
+        DefenseDto {
+            id: Uuid::from_u128(0x32),
+            nature: "ecrite".into(),
+            par_la_famille: true,
+            texte: Some("Notre fils reconnait les paroles mais conteste leur gravite.".into()),
+            presents: None,
+            copie_remise: None,
+            document_id: None,
+            tenue_le: Utc.with_ymd_and_hms(2027, 3, 10, 18, 45, 0).unwrap(),
+            saisie_declaree: false,
+            interprete_libelle: None,
+            interprete_langue: None,
+            cree_le: Utc.with_ymd_and_hms(2027, 3, 10, 18, 45, 0).unwrap(),
+        }
+    }
+
+    #[test]
+    fn fixtures_mobiles_identiques_aux_types() {
+        let jour = |m, j| NaiveDate::from_ymd_opt(2027, m, j).unwrap();
+        let procedures = vec![
+            ProcedureFamilleDto {
+                id: Uuid::from_u128(0x30),
+                numero: "PRO-2027-0003".into(),
+                etat: "Information envoyée".into(),
+                qualite: "representant_legal".into(),
+                faits_reproches: Some("Violence verbale envers un membre du personnel.".into()),
+                notification_effective_le: Some(Utc.with_ymd_and_hms(2027, 3, 9, 8, 0, 0).unwrap()),
+                fin_delai_defense: Some(jour(3, 21)),
+                decision_possible_le: Some(jour(3, 22)),
+                peut_deposer: true,
+                pieces: vec![PieceFamilleDto {
+                    exemplaire_id: Uuid::from_u128(0x31),
+                    nature: "information_engagement".into(),
+                    titre: "Information d'engagement".into(),
+                    contenu: "Une procedure disciplinaire est engagee.".into(),
+                    vos_droits: "Vous pouvez presenter votre defense et consulter le dossier.".into(),
+                    emise_le: Utc.with_ymd_and_hms(2027, 3, 9, 8, 0, 0).unwrap(),
+                    mode: "coffre".into(),
+                    etat: "distribuee".into(),
+                }],
+                mes_observations: vec![observation()],
+                sanction: None,
+            },
+            ProcedureFamilleDto {
+                id: Uuid::from_u128(0x33),
+                numero: "PRO-2027-0001".into(),
+                etat: "Décision rendue".into(),
+                qualite: "responsable_informe".into(),
+                faits_reproches: None,
+                notification_effective_le: None,
+                fin_delai_defense: None,
+                decision_possible_le: None,
+                peut_deposer: false,
+                pieces: vec![],
+                mes_observations: vec![],
+                sanction: Some(SanctionFamilleDto {
+                    categorie: "exclusion_temporaire".into(),
+                    libelle: "Exclusion temporaire".into(),
+                    duree_jours: Some(2),
+                    debut: Some(jour(2, 10)),
+                    fin: Some(jour(2, 11)),
+                    sursis: "non".into(),
+                    decision_le: jour(2, 5),
+                    recours_jusqu_au: Some(jour(2, 19)),
+                    efface_prevu_le: None,
+                }),
+            },
+        ];
+        verifier(
+            "discipline_famille",
+            "procedures",
+            "GET /eleves/{id}/discipline/procedures-famille",
+            200,
+            serde_json::to_value(procedures).unwrap(),
+        );
+        verifier(
+            "discipline_famille",
+            "observations",
+            "POST /discipline/procedures/{id}/observations",
+            201,
+            serde_json::to_value(observation()).unwrap(),
+        );
+    }
+}
