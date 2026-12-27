@@ -89,6 +89,10 @@ private struct FileDeLInfirmerie: View {
                     if f.presents.isEmpty { Text("Personne à l'infirmerie.") }
                     ForEach(f.presents) { m in
                         LignePresent(modele: modele, mouvement: m) { retour in message = retour; recharger() }
+                        NavigationLink("Famille et remise") {
+                            FicheFamilleSante(modele: modele, mouvement: m, remis: recharger)
+                        }
+                        .accessibilityIdentifier("famille-\(m.id)")
                     }
                 }
                 if !f.aValider.isEmpty {
@@ -107,13 +111,16 @@ private struct LigneEnRoute: View {
     let mouvement: MouvementInfirmerie
     let termine: (String?) -> Void
     @State private var envoi = false
+    @State private var confidentiel = false
 
     var body: some View {
         VStack(alignment: .leading) {
             Ligne(titre: mouvement.eleveNom + (mouvement.urgent ? " · urgent" : ""), detail: mouvement.classe, droite: heureHm(mouvement.envoyeLe))
+            Toggle("Arrivée confidentielle (aucun lieu publié, hors vue de la vie scolaire)", isOn: $confidentiel)
+                .accessibilityIdentifier("confidentiel-\(mouvement.id)")
             Button("Est arrivé(e)") {
                 envoi = true
-                let corps = ArriveeBody(eleveId: mouvement.eleveId)
+                let corps = ArriveeBody(eleveId: mouvement.eleveId, confidentiel: confidentiel)
                 Task { @MainActor in
                     let retour = await ecrire(modele) {
                         _ = try await modele.cles.executer(Sante.intentionArrivee(corps)) { k in
@@ -195,7 +202,7 @@ private struct DialogueIssue: View {
                 if let c = choix, Sante.issueGrave(c) {
                     Text("Cette issue est enregistrée au registre et signalée à la vie scolaire.").font(Academie.police(.footnote))
                 }
-                Text("La remise à la famille, à l'internat ou au transport se fait sur le web (contrôle d'identité).").font(Academie.police(.footnote))
+                Text("La remise à la famille, à l'internat ou au transport se fait depuis « Famille et remise ».").font(Academie.police(.footnote))
             }
             .navigationTitle("Issue de \(mouvement.eleveNom)")
             .toolbar {

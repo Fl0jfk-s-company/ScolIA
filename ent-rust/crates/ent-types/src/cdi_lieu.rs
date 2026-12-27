@@ -92,6 +92,7 @@ pub struct JourneeCdiDto {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResponsableCdiDto {
+    pub id: Uuid,
     pub nom: String,
     pub debut: NaiveTime,
     pub fin: NaiveTime,

@@ -1035,6 +1035,16 @@ Notes :
 
 **Parcours minimal** : démo de décembre et V1 de février 2027 = BIB0–BIB4 ; usage réel du pilote = BIB0–BIB7 (+ BIB8 pour un collège).
 
+### 27.1 bis Reste à coder du paquet L24 (état au 2026-12-26)
+
+Codé et testé : le lieu (BIB6), les pertes sans facturation (BIB7), récolement, désherbage, inventaire et import CSV (BIB5), titres de manuels, distribution et retour par classe (BIB8). La facturation des livres perdus attend la comptabilité (L7).
+
+Reste :
+- **BIB5** : mode passerelle, import MARC21, export UNIMARC ; dépouillement d'articles et reprise des sujets UNIMARC (périodiques, bulletinage et import UNIMARC sont codés).
+- **BIB8** : campagnes datées (classes, dates, salles), kits, accusé de réception des familles, échange au changement de groupe, retour demandé au départ.
+- **Morceau 3** : relances et avis (reste de BIB3), portail complet (BIB10), enseignement, projets et acquisitions (BIB11), conformité (BIB13).
+- **Mobile** (BIB9), en un seul bloc.
+
 ### 27.2 Migrations (plage imposée 2900–2919)
 | N° | Lot | Contenu |
 |---|---|---|

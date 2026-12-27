@@ -32,6 +32,7 @@ enum RegistreEcrans {
             ecranCdi,
             ecranConseilsClasse,
             ecranCdiComptoir,
+            ecranCdiRecolement,
             ecranCollegues,
             ecranExamensCentre,
             ecranPaieCompteurs,

@@ -270,6 +270,9 @@ pub fn App() -> impl IntoView {
                     </ParentRoute>
                     <Route path=path!("amenagements") view=modules::amenagements::PageAmenagements/>
                     <Route path=path!("sante-enfant") view=modules::sante_famille::PageSanteEnfant/>
+                    <Route path=path!("sante/pai") view=modules::sante_pai::PagePai/>
+                    <Route path=path!("sante/crises") view=modules::sante_crises::PageCrisesSante/>
+                    <Route path=path!("sante/trousses") view=modules::sante_trousses::PageTrousses/>
                     <Route path=path!("sante/consignes") view=modules::sante_consignes::PageConsignesSante/>
                     <Route path=path!("sante/inaptitudes") view=modules::sante_inaptitudes::PageInaptitudes/>
                     <Route path=path!("infirmerie") view=modules::infirmerie::PageInfirmerie/>
@@ -323,6 +326,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("materiel") view=modules::materiel::PageMateriel/>
                     <Route path=path!("cdi") view=modules::cdi::PageCdi/>
                     <Route path=path!("cdi/mes-prets") view=modules::cdi::PageMesPretsCdi/>
+                    <Route path=path!("cdi/portail") view=modules::cdi::PagePortailCdi/>
                     <Route path=path!("famille/cdi") view=modules::cdi::PageCdiFamille/>
                     <Route path=path!("voyages/nouveau") view=modules::voyages::PageNouveauVoyage/>
                     <Route path=path!("voyages/reglages-argent") view=modules::voyages::reglages_argent::PageReglagesArgent/>

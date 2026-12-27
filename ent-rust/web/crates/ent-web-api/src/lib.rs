@@ -49,6 +49,10 @@ mod cahier_c8;
 mod cahier_c9;
 mod cdi;
 mod cdi_lieu;
+mod cdi_manuels;
+mod cdi_periodiques;
+mod cdi_portail;
+mod cdi_stock;
 mod collegues;
 mod communication;
 mod communication_s28;
@@ -294,10 +298,14 @@ mod roles;
 mod sante;
 mod sante_accidents;
 mod sante_consignes;
+mod sante_crises;
 mod sante_inaptitudes;
 mod sante_module;
 mod sante_mouvements;
+mod sante_pai;
 mod sante_registre;
+mod sante_remise;
+mod sante_trousses;
 mod securite;
 mod simulateur;
 mod specialites;
@@ -467,6 +475,10 @@ pub use sante_consignes::{
     ConsigneSante, ConsignesDuJour, ConsignesEleveSante, EntreeConsigne, LigneConsignesDuJour,
     SaisieConsigne, TrousseConsigne,
 };
+pub use sante_crises::{
+    AdmissionVaccin, CasCrise, ContactArs, ContactsArs, CriseSanitaire, DecompteCrise,
+    EcheanceVaccin, EleveARisque, Eviction, EvictionSaisie, StatutVaccin,
+};
 pub use sante_inaptitudes::{InaptitudeEps, ResultatInaptitudeEps, SaisieInaptitude};
 pub use sante_module::{
     AttestationSante, DossierAvisDpoSante, DroitSanteParRole, EtatModuleSante, LigneJournalSante,
@@ -475,7 +487,18 @@ pub use sante_module::{
 pub use sante_mouvements::{
     EleveSignale, EnvoiSuivi, EtatInfirmerie, FileInfirmerie, MouvementSante, VueVieScolaireSante,
 };
+pub use sante_pai::{
+    ConsignePai, ConsigneSaisie, LignePai, OppositionPai, OppositionSaisie, PaiAChef, PaiDetail,
+    ReconductionPai, ResultatSerieChef, SerieChef, SignaturePaiV2, SignatureSaisie, VersionPai,
+    VersionSaisie,
+};
 pub use sante_registre::{EtatFermetures, FermetureInfirmerie, LigneRegistre};
+pub use sante_remise::{
+    AppelFamilleVu, FamilleRemise, Joignable, PersonneInterditeSante, RemiseEleveVue, RemiseSaisie,
+};
+pub use sante_trousses::{
+    InventaireTrousse, ProtocoleSoins, TrousseSaisie, TrousseUrgence, VersionProtocoleSoins,
+};
 pub use securite::EtatSession;
 pub use securite::{
     AppareilSession, ChallengeEnrolement, MoiSecurite, PasskeyCompte, PolitiqueSecurite,

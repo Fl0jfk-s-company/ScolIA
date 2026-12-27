@@ -20,6 +20,7 @@ struct EcranCdiComptoir: View {
     @State private var info: String?
     @State private var erreur: String?
     @State private var exemplaire: ExemplaireCdi?
+    @State private var notices: [NoticeCdi] = []
     @State private var occupe = false
     @State private var scanner = false
     @State private var derogation: OuvrirPretCdiBody?
@@ -88,6 +89,15 @@ struct EcranCdiComptoir: View {
                           droite: ComptoirCdi.libelleStatut(x.statut))
                 }
             }
+            if !notices.isEmpty {
+                Section("Notices") {
+                    ForEach(notices) { n in
+                        Ligne(titre: n.titre,
+                              detail: n.auteurs.map { a in [a.prenom, a.nom].compactMap { $0 }.joined(separator: " ") }.joined(separator: ", "),
+                              droite: n.exemplaires == 0 ? "Aucun exemplaire" : "\(n.disponibles)/\(n.exemplaires) disponibles")
+                    }
+                }
+            }
             Text("Le catalogage, les cartes et les séries de classe se font sur le web.").font(Academie.police(.footnote))
         }
         .navigationTitle("Comptoir du CDI")
@@ -126,7 +136,7 @@ struct EcranCdiComptoir: View {
     private var consigne: String {
         switch mode {
         case "retour": return "Scannez chaque exemplaire rendu : le retour est enregistré aussitôt."
-        case "verifier": return "Scannez un exemplaire pour lire son état."
+        case "verifier": return "Scannez un exemplaire pour lire son état, ou l'ISBN d'un livre pour trouver sa notice."
         default: return "Scannez la carte de l'emprunteur, puis les exemplaires à lui prêter."
         }
     }
@@ -135,6 +145,7 @@ struct EcranCdiComptoir: View {
         occupe = true
         info = nil
         erreur = nil
+        notices = []
         Task { @MainActor in
             defer { occupe = false }
             do {
@@ -210,7 +221,18 @@ struct EcranCdiComptoir: View {
     }
 
     private func verifier(_ code: String) {
-        agir { exemplaire = try await modele.client!.exemplaireParCodeCdi(code) }
+        agir {
+            exemplaire = nil
+            exemplaire = try await modele.client!.exemplaireParCodeCdi(code)
+        }
+    }
+
+    private func chercherIsbn(_ isbn: String) {
+        agir {
+            exemplaire = nil
+            notices = try await modele.client!.chercherNoticesCdi(isbn)
+            if notices.isEmpty { info = "Aucune notice pour l'ISBN \(isbn)." }
+        }
     }
 
     private func prolonger(_ p: PretComptoirCdi) {
@@ -228,6 +250,11 @@ struct EcranCdiComptoir: View {
     }
 
     private func traiter(_ lu: String) {
+        // En vérification, un EAN de livre (ISBN) cherche la notice plutôt qu'un exemplaire.
+        if mode == "verifier", let isbn = ComptoirCdi.isbn13(lu) {
+            chercherIsbn(isbn)
+            return
+        }
         switch ComptoirCdi.classer(lu) {
         case nil: erreur = "Code illisible : recommencez ou saisissez-le à la main."
         case .carte(let j)?: identifier(j)

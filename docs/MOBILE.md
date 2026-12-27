@@ -151,6 +151,12 @@ Ne plus modifier `Capacites`, le `when` d'`EcranModule`, `icone()`, `routes.txt`
 **Premier degré (socle 50, E50-8, 2026-12-19)** : module `École` (Android et iOS) : appel par demi-journée, cahier journal, livret par période, équipe de classe (lecture), sur les routes `/ecoles/*` ; liste des routes dans `contrat/mobile/routes.d/ecole.txt`. Détail : `socles/50_PREMIER_DEGRE_E50_8_LIVRAISON.md`.
 
 **Élève et personnes (socle 4, 2026-12-26)** : famille, « Signaler un changement » (`/dossier/demandes-famille/mes`, déposer, relire, retirer) et « Procurations » (`/famille/procurations`, demander, relire, révoquer) ; personnel, « Appeler la famille » sur la fiche élève (`/dossier/eleves/{id}/joignables`, à la demande, appel par `tel:`) ; accueil (`accueil.remise`), vérification d'une carte de retrait depuis « Remise d'un élève » (scan QR ou saisie, `POST /accueil/cartes-retrait/verifier`). Écritures confirmées, lectures directes (aucun cache), routes dans `contrat/mobile/routes.d/`. **Restent** : fixtures dorées de ces routes (banc serveur), compilation et essai des écrans.
+## Santé « famille et remise », récolement CDI (2026-12-26)
+
+- Infirmerie (`sante.registre.saisir`) : depuis un élève présent, fiche « Famille et remise » : joignables avec appel d'un geste (`tel:`), journal des appels, demande de rappel, information neutre, remise contrôlée (preuve « remis à », pas de signature sur tablette) et présentation refusée. Routes `GET /sante/mouvements/{id}/famille`, `POST …/famille/{appels,rappel,information}`, `POST …/remise[/refus]`. Aucune donnée de santé hors ligne.
+- CDI : module « Inventaire du CDI » (`cdi.exemplaires`) : `GET /cdi/recolements`, `POST /cdi/recolements/{id}/scans`, `GET …/bilan` (ouverture et clôture : web). Comptoir, mode « Vérifier » : un ISBN scanné cherche la notice (`GET /cdi/notices?q=`).
+- **À faire côté contrat** (hors `apps/`) : ces routes neuves ne sont pas encore dans `contrat/mobile/routes.d/`, ni jouées par le banc de parité, ni couvertes par des fixtures dorées.
+- **Non compilé** (ni Gradle ni Xcode).
 
 ## 9. API manquantes ou à adapter pour le mobile
 
