@@ -1,7 +1,7 @@
 -- Socle 32, lot ET6 (`32_BUREAUTIQUE.md` §9) : commentaires sous un document, signalements, masquage, élève mis en lecture
 -- seule et liste de mots d'alerte. Rien n'est supprimé pendant la vie de l'espace (preuve). Additif, rejouable.
 
-CREATE TABLE IF NOT EXISTS public.ent_espace_commentaire (
+CREATE TABLE IF NOT EXISTS ent_espace_commentaire (
     id UUID PRIMARY KEY,
     etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     element_id UUID NOT NULL,
@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS public.ent_espace_commentaire (
 CREATE INDEX IF NOT EXISTS ent_espace_commentaire_element_idx
     ON public.ent_espace_commentaire (etablissement_id, element_id, cree_le);
 
-CREATE TABLE IF NOT EXISTS public.ent_espace_signalement (
+CREATE TABLE IF NOT EXISTS ent_espace_signalement (
     id UUID PRIMARY KEY,
     etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     espace_id UUID NOT NULL,
@@ -47,7 +47,7 @@ CREATE INDEX IF NOT EXISTS ent_espace_signalement_file_idx
 CREATE INDEX IF NOT EXISTS ent_espace_signalement_element_idx
     ON public.ent_espace_signalement (etablissement_id, element_id);
 
-CREATE TABLE IF NOT EXISTS public.ent_espace_masquage (
+CREATE TABLE IF NOT EXISTS ent_espace_masquage (
     etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     element_id UUID NOT NULL,
     motif_code TEXT NOT NULL CHECK (motif_code IN ('blessant', 'donnees_personnelles', 'illicite', 'autre')),
@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS public.ent_espace_masquage (
     PRIMARY KEY (etablissement_id, element_id)
 );
 
-CREATE TABLE IF NOT EXISTS public.ent_espace_gel (
+CREATE TABLE IF NOT EXISTS ent_espace_gel (
     etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     espace_id UUID NOT NULL,
     personne_id UUID NOT NULL,
@@ -68,7 +68,7 @@ CREATE TABLE IF NOT EXISTS public.ent_espace_gel (
         REFERENCES ent_personne (etablissement_id, id) ON DELETE RESTRICT
 );
 
-CREATE TABLE IF NOT EXISTS public.ent_espace_moderation_reglage (
+CREATE TABLE IF NOT EXISTS ent_espace_moderation_reglage (
     etablissement_id UUID PRIMARY KEY CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     mots_alerte TEXT NOT NULL DEFAULT '' CHECK (char_length(mots_alerte) <= 4000),
     regle_par UUID NOT NULL,

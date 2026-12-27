@@ -3,14 +3,14 @@
 
 ALTER TABLE public.ent_espace ADD COLUMN IF NOT EXISTS quota_manuel BOOLEAN NOT NULL DEFAULT false;
 
-CREATE TABLE IF NOT EXISTS public.ent_espace_conservation_reglage (
+CREATE TABLE IF NOT EXISTS ent_espace_conservation_reglage (
     etablissement_id UUID PRIMARY KEY CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     mois_apres_archivage INTEGER NOT NULL DEFAULT 12 CHECK (mois_apres_archivage BETWEEN 1 AND 120),
     regle_par UUID NOT NULL,
     regle_le TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS public.ent_espace_contentieux (
+CREATE TABLE IF NOT EXISTS ent_espace_contentieux (
     id UUID PRIMARY KEY,
     etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     espace_id UUID NOT NULL,
@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS public.ent_espace_contentieux (
 CREATE UNIQUE INDEX IF NOT EXISTS ent_espace_contentieux_actif_uq
     ON public.ent_espace_contentieux (etablissement_id, espace_id) WHERE leve_le IS NULL;
 
-CREATE TABLE IF NOT EXISTS public.ent_espace_lot (
+CREATE TABLE IF NOT EXISTS ent_espace_lot (
     id UUID PRIMARY KEY,
     etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     propose_par UUID NOT NULL,
@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS public.ent_espace_lot (
     CONSTRAINT ent_espace_lot_double_validation CHECK (etat <> 'execute' OR traite_par <> propose_par)
 );
 
-CREATE TABLE IF NOT EXISTS public.ent_espace_lot_cible (
+CREATE TABLE IF NOT EXISTS ent_espace_lot_cible (
     etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     lot_id UUID NOT NULL,
     espace_id UUID NOT NULL,

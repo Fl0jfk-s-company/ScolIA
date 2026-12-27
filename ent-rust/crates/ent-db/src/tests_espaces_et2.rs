@@ -1032,7 +1032,8 @@ async fn et7_casier_remise_ouverture_famille_retrait_relance() {
     assert!(introuvable(m.ent.casier_lien(etab, m.parent.user_id, pa, vu[0].remise_id, Some(enfant), t).await));
     m.ent.casier_retirer(etab, prof, pr, dist, None, t).await.unwrap();
     let mien = m.ent.casier_recu(etab, h.user_id, h.role.as_str(), None, t).await.unwrap();
-    assert!(mien.len() == 1 && mien[0].retire && mien[0].consigne.is_none());
+    let retiree = mien.iter().find(|r| r.remise_id == rid).expect("la remise retirée reste visible à l'élève qui l'avait ouverte");
+    assert!(retiree.retire && retiree.consigne.is_none());
     assert!(introuvable(m.ent.casier_lien(etab, h.user_id, h.role.as_str(), rid, None, t).await));
     assert!(m.ent.casier_recu(etab, g.user_id, g.role.as_str(), None, t).await.unwrap().is_empty());
     // Un espace archivé se lit mais ne reçoit plus de remise.

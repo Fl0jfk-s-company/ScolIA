@@ -2,7 +2,7 @@
 -- choisit qui les voit, accepte ou non les propositions d'un professeur. Jamais public, jamais un autre élève.
 -- Additif, rejouable.
 
-CREATE TABLE IF NOT EXISTS public.ent_portfolio_element (
+CREATE TABLE IF NOT EXISTS ent_portfolio_element (
     id UUID PRIMARY KEY,
     etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     eleve_id UUID NOT NULL,
@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS public.ent_portfolio_element (
 CREATE UNIQUE INDEX IF NOT EXISTS ent_portfolio_element_actif_uq
     ON public.ent_portfolio_element (etablissement_id, eleve_id, element_id) WHERE retire_le IS NULL;
 
-CREATE TABLE IF NOT EXISTS public.ent_portfolio_proposition (
+CREATE TABLE IF NOT EXISTS ent_portfolio_proposition (
     id UUID PRIMARY KEY,
     etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     eleve_id UUID NOT NULL,
