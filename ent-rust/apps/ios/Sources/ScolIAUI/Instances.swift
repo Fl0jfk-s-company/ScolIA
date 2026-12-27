@@ -51,7 +51,10 @@ struct EcranMesInstances: View {
     let modele: AppModele
 
     var body: some View {
-        List { MesElectionsEtSeances(modele: modele) }
+        List {
+            MesElectionsEtSeances(modele: modele)
+            ElusAccordsEtProjets(modele: modele)
+        }
             .navigationTitle("Mes instances")
     }
 }
@@ -85,6 +88,65 @@ private struct MesElectionsEtSeances: View {
                 ForEach(liste) { d in
                     Ligne(titre: "\(d.seance.instanceLibelle) n° \(d.seance.numero)", detail: "\(dateFr(d.seance.dateSeance)) à \(d.seance.heure)")
                     ForEach(d.points.indices, id: \.self) { i in Text(Instances.libellePoint(d.points[i])) }
+                }
+            }
+        }
+    }
+}
+
+private struct ElusAccordsEtProjets: View {
+    let modele: AppModele
+    @State private var version = 0
+    @State private var message: String?
+
+    var body: some View {
+        Section("Mes projets (CVL, CVC)") {
+            Chargeur(modele: modele, cle: "instances-mes-projets", charger: {
+                do { return direct(try await modele.client!.mesProjetsEleves()) }
+                catch ErreurApi.interdit { return direct(MesProjetsMobile(projets: [])) }
+                catch ErreurApi.introuvable { return direct(MesProjetsMobile(projets: [])) }
+            }) { r, _ in
+                if r.projets.isEmpty { Text("Aucun projet. Un élu au CVL ou au CVC dépose un projet depuis le web.") }
+                ForEach(r.projets) { p in
+                    Ligne(titre: p.titre, detail: p.reponse.map { "Réponse : \($0)" } ?? p.instanceLibelle)
+                }
+            }
+        }
+        Section("Mes accords") {
+            if let message { Text(message) }
+            Chargeur(modele: modele, cle: "instances-mes-accords-\(version)", charger: {
+                do { return direct(try await modele.client!.mesAccordsAssociations()) }
+                catch ErreurApi.interdit { return direct(MesAccordsMobile(concerne: false, accords: [])) }
+                catch ErreurApi.introuvable { return direct(MesAccordsMobile(concerne: false, accords: [])) }
+            }) { r, _ in
+                if !r.concerne { Text("Les accords concernent les responsables d'élèves.") }
+                ForEach(r.accords, id: \.associationId) { x in
+                    Ligne(titre: x.nom, detail: x.accorde ? "Vos coordonnées sont transmises à cette association" : "Vos coordonnées ne sont pas transmises")
+                    Button(x.accorde ? "Retirer mon accord" : "Donner mon accord") {
+                        Task {
+                            do {
+                                try await modele.client!.poserAccordAssociation(x.associationId, accorde: !x.accorde)
+                                message = nil
+                                version += 1
+                            } catch { message = "Enregistrement impossible." }
+                        }
+                    }
+                }
+            }
+        }
+        Section("Annuaire des élus") {
+            Chargeur(modele: modele, cle: "instances-annuaire", charger: {
+                do { return direct(try await modele.client!.annuaireElus()) }
+                catch ErreurApi.interdit { return direct(AnnuaireElusMobile(elus: [], associations: [])) }
+                catch ErreurApi.introuvable { return direct(AnnuaireElusMobile(elus: [], associations: [])) }
+            }) { r, _ in
+                if r.elus.isEmpty { Text("Aucun élu en cours de mandat.") }
+                ForEach(r.elus.indices, id: \.self) { i in
+                    let e = r.elus[i]
+                    Ligne(titre: e.nom, detail: [e.instanceLibelle, e.collegeLibelle, e.classe].compactMap { $0 }.joined(separator: ", "))
+                }
+                ForEach(r.associations.indices, id: \.self) { i in
+                    Ligne(titre: r.associations[i].nom, detail: r.associations[i].contactPublic ?? "Association de parents")
                 }
             }
         }

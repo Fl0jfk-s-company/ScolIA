@@ -172,3 +172,47 @@ suspend fun ApiClient.mesElections(): List<MonElectionMobile> =
 
 suspend fun ApiClient.mesSeances(): List<MaSeanceMobile> =
     get("/mes-instances/seances", ListSerializer(MaSeanceMobile.serializer()))
+
+// Annuaire des élus, accords aux associations de parents et projets des élèves (CVL, CVC). La gestion (associations,
+// conservation, avis, réponses) et le dépôt d'un projet restent sur le web.
+@Serializable
+data class EluAnnuaireMobile(
+    @SerialName("instance_libelle") val instanceLibelle: String,
+    @SerialName("college_libelle") val collegeLibelle: String? = null,
+    val qualite: String,
+    val nom: String,
+    val classe: String? = null,
+)
+
+@Serializable
+data class AssociationMobile(val nom: String, @SerialName("contact_public") val contactPublic: String? = null)
+
+@Serializable
+data class AnnuaireElusMobile(val elus: List<EluAnnuaireMobile> = emptyList(), val associations: List<AssociationMobile> = emptyList())
+
+@Serializable
+data class AccordAssoMobile(@SerialName("association_id") val associationId: String, val nom: String, val accorde: Boolean)
+
+@Serializable
+data class MesAccordsMobile(val concerne: Boolean, val accords: List<AccordAssoMobile> = emptyList())
+
+@Serializable
+data class ProjetElevesMobile(
+    val id: String,
+    @SerialName("instance_libelle") val instanceLibelle: String,
+    val titre: String,
+    val etat: String,
+    val reponse: String? = null,
+)
+
+@Serializable
+data class MesProjetsMobile(val projets: List<ProjetElevesMobile> = emptyList())
+
+suspend fun ApiClient.annuaireElus(): AnnuaireElusMobile = get("/elus/annuaire", AnnuaireElusMobile.serializer())
+
+suspend fun ApiClient.mesAccordsAssociations(): MesAccordsMobile = get("/elus/mes-accords", MesAccordsMobile.serializer())
+
+suspend fun ApiClient.poserAccordAssociation(id: String, accorde: Boolean) =
+    postSansReponse("/elus/mes-accords/${ApiClient.seg(id)}", """{"accorde":$accorde}""")
+
+suspend fun ApiClient.mesProjetsEleves(): MesProjetsMobile = get("/mes-projets-eleves", MesProjetsMobile.serializer())

@@ -1,0 +1,23 @@
+{
+  "depot_possible": [],
+  "projets": [
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "instance_libelle": "Conseil des délégués pour la vie lycéenne",
+      "titre": "Foyer des élèves",
+      "description": "Des bancs et des tables.",
+      "porteurs_texte": null,
+      "porteur_nom": "Léa Martin",
+      "depose_le": "2026-12-01",
+      "echeance": "2027-01-31",
+      "en_retard": false,
+      "etat": "depose",
+      "avis_favorable": null,
+      "avis": null,
+      "transmis_le": null,
+      "reponse": null,
+      "repondu_le": null
+    }
+  ],
+  "formations": []
+}

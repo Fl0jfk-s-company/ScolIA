@@ -56,4 +56,19 @@ final class InstancesTests: XCTestCase {
         let d = try await c.mesSeances()[0]
         XCTAssertEqual(Instances.libellePoint(d.points[0]), "Voyage à Rome : adopté")
     }
+
+    func testAnnuaireAccordsEtProjetsSeDecodent() async throws {
+        let s = FauxServeur([
+            "GET /elus/annuaire": (200, try fixture("annuaire_elus")),
+            "GET /elus/mes-accords": (200, try fixture("mes_accords")),
+            "GET /mes-projets-eleves": (200, try fixture("mes_projets_eleves")),
+        ])
+        let c = ApiClient(baseURL: FauxServeur.base, transport: s, jeton: { "jeton" }, nouvelleCle: { "cle-neuve" })
+        let annuaire = try await c.annuaireElus()
+        XCTAssertEqual(annuaire.elus.first?.nom, "Nadia Petit")
+        let accords = try await c.mesAccordsAssociations()
+        XCTAssertEqual(accords.accords.first?.accorde, false)
+        let projets = try await c.mesProjetsEleves()
+        XCTAssertEqual(projets.projets.first?.titre, "Foyer des élèves")
+    }
 }
