@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS ent_agenda_session_public (
     id UUID PRIMARY KEY,
     etablissement_id UUID NOT NULL
         CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
+    cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     session_id UUID NOT NULL,
     kind TEXT NOT NULL CHECK (kind IN ('etablissement', 'niveau', 'classe')),
     cible_id UUID,
