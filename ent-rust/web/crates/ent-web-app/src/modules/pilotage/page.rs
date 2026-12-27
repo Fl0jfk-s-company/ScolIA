@@ -147,7 +147,7 @@ pub fn PagePilotage() -> impl IntoView {
                 let unite = unite_de(&cat, &c).to_string();
                 let libelle = cat.iter().find(|i| i.code == c).map(|i| libelle_affiche(&i.libelle)).unwrap_or_else(|| c.clone());
                 let peut_recalculer = moteur.get().a_etablissement("pilotage.parametrer") && est_calcule(&c);
-                Some(view! { <Valeurs code=c periode=p unite=unite libelle=libelle peut_recalculer=peut_recalculer discret=discret/> }.into_any())
+                Some(view! { <Valeurs code=c periode=p unite=unite libelle=libelle peut_recalculer=peut_recalculer discret=discret version=version_tableau/> }.into_any())
             }
             (Some(_), None, _) => Some(view! { <Alerte niveau=Niveau::Info titre="Choisissez d'abord une période."/> }.into_any()),
             _ => None,
@@ -210,6 +210,7 @@ fn Valeurs(
     libelle: String,
     peut_recalculer: bool,
     discret: RwSignal<bool>,
+    version: RwSignal<u32>,
 ) -> impl IntoView {
     let c2 = code.clone();
     let comparaison = LocalResource::new(move || {
@@ -217,7 +218,11 @@ fn Valeurs(
         async move { session::client().pil_comparaison(&c, periode).await }
     });
     let code_rc = code.clone();
-    let ecriture = Ecriture::nouveau(Callback::new(move |_| comparaison.refetch()));
+    // Les tuiles du tableau se relisent aussi après un recalcul.
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        comparaison.refetch();
+        version.update(|v| *v += 1);
+    }));
     view! {
         <section aria-labelledby="pil-valeurs">
             <h2 id="pil-valeurs" class="vs-section-titre">{libelle}</h2>
