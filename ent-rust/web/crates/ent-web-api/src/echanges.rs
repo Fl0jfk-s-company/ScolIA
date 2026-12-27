@@ -96,7 +96,7 @@ impl ApiClient {
         self.appel(Methode::Post, &chemin, Some(corps)).await
     }
 
-    /// Joindre un document à un travail, à sa remise ou à un message (copie figée).
+    /// Joindre un document à sa remise ou à un message (copie figée).
     pub async fn espaces_joindre(
         &self,
         element: Uuid,
