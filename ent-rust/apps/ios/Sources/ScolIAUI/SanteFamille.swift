@@ -70,8 +70,8 @@ struct FicheFamilleSante: View {
                 }
             }
         }
-        if f.majeur && !f.confidentiel {
-            Toggle("Élève majeur : il accepte que sa famille soit contactée.", isOn: $accord)
+        if f.majeur {
+            Toggle("Élève majeur : il accepte que sa famille soit contactée ou vienne le chercher.", isOn: $accord)
                 .accessibilityIdentifier("accord-majeur")
         }
     }

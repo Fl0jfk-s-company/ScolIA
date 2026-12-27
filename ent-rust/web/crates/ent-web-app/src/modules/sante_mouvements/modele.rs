@@ -104,12 +104,6 @@ pub const PREUVES: [(&str, &str); 2] = [
     ("remis_a", "Coché « remis à »"),
     ("signature_tablette", "Signature sur la tablette"),
 ];
-pub const CAUSES_REFUS: [(&str, &str); 4] = [
-    ("interdite", "Personne interdite"),
-    ("non_autorisee", "Non autorisée à venir le chercher"),
-    ("inconnue", "Inconnue au dossier"),
-    ("piece_absente", "Pas de pièce d'identité"),
-];
 
 pub fn libelle_de(liste: &[(&str, &str)], code: &str) -> String {
     libelle_dans(liste, code, "Inconnu")

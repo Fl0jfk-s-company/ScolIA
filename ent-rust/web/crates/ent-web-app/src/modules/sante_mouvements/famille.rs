@@ -7,7 +7,7 @@ use leptos::prelude::*;
 use uuid::Uuid;
 
 use super::modele::{
-    libelle_de, options_de, resume_joignable, CAUSES_REFUS, MODES_REMISE, PREUVES, RESULTATS_APPEL,
+    libelle_de, options_de, resume_joignable, MODES_REMISE, PREUVES, RESULTATS_APPEL,
 };
 use crate::noyau::ecriture::Ecriture;
 use crate::noyau::erreurs::ErreurChargement;
@@ -72,6 +72,9 @@ fn Fiche(mouvement: Uuid, f: FamilleRemise, ecriture: Ecriture) -> impl IntoView
         <div class="smv-formulaire">
             {f.consigne.clone().map(|c| view! { <p class="smv-erreur" role="alert">{c}</p> })}
             {(!interdites.is_empty()).then(|| view! { <p class="smv-erreur">{format!("Ne pas remettre à : {interdites}")}</p> })}
+            {(f.remise.is_none()).then(|| f.interdites.clone().into_iter().map(|p| view! {
+                <Refuser mouvement=mouvement personne=Some(p.personne_id) cause="interdite" libelle=format!("{} se présente : refuser", p.nom) ecriture=ecriture/>
+            }).collect_view())}
             {f.interdiction_non_nominative.then(|| view! { <p class="smv-erreur">"Interdiction sans personne désignée : aucune remise accompagnée sans la direction."</p> })}
             {f.confidentiel.then(|| view! { <Badge libelle="Passage confidentiel : la famille n'est pas prévenue" ton=TonEtat::Avertissement/> })}
             {f.interne_ce_soir.then(|| view! { <Badge libelle="Interne ce soir" ton=TonEtat::Avertissement/> })}
@@ -109,6 +112,9 @@ fn Personne(
 ) -> impl IntoView {
     let resultat = RwSignal::new("joint".to_string());
     let personne = j.personne_id;
+    // Autorisée : seule l'absence de pièce se refuse ; sinon le serveur calcule la cause.
+    let cause = if j.peut_recuperer { "piece_absente" } else { "non_autorisee" };
+    let refus = if j.peut_recuperer { format!("{} se présente sans pièce d'identité : refuser", j.nom) } else { format!("{} se présente : refuser", j.nom) };
     view! {
         <li class="voy-ligne">
             <span>{resume_joignable(&j)}</span>
@@ -118,6 +124,7 @@ fn Personne(
                 let a = accord.get_untracked();
                 ecriture.lancer(async move { session::client().sante_appeler_famille(mouvement, personne, &r, a).await.map(|_| "Appel consigné.".to_string()) });
             })>"Consigner l'appel"</Bouton>
+            <Refuser mouvement=mouvement personne=Some(personne) cause=cause libelle=refus ecriture=ecriture/>
         </li>
     }
 }
@@ -133,7 +140,6 @@ fn Remettre(
     let personne = RwSignal::new(String::new());
     let piece = RwSignal::new(false);
     let preuve = RwSignal::new("remis_a".to_string());
-    let cause = RwSignal::new("non_autorisee".to_string());
     let autorisees: Vec<(String, String)> = joignables
         .iter()
         .filter(|j| j.peut_recuperer)
@@ -173,13 +179,16 @@ fn Remettre(
             })}
             <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=remettre>"Enregistrer la remise"</Bouton>
         </div>
-        <div class="smv-formulaire">
-            <Selection id=format!("smv-refus-{mouvement}") libelle="Présentation refusée : motif" valeur=cause options=options_de(&CAUSES_REFUS, None)/>
-            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                let c = cause.get_untracked();
-                let p = personne.get_untracked().parse().ok();
-                ecriture.lancer(async move { session::client().sante_refuser_presentation(mouvement, p, &c).await });
-            })>"Consigner le refus"</Bouton>
-        </div>
+        <Refuser mouvement=mouvement personne=None cause="inconnue" libelle="Une personne inconnue se présente : refuser".to_string() ecriture=ecriture/>
+    }
+}
+
+/// Consigne qu'une personne s'est présentée et ne peut pas emmener l'élève.
+#[component]
+fn Refuser(mouvement: Uuid, personne: Option<Uuid>, cause: &'static str, libelle: String, ecriture: Ecriture) -> impl IntoView {
+    view! {
+        <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+            ecriture.lancer(async move { session::client().sante_refuser_presentation(mouvement, personne, cause).await });
+        })>{libelle}</Bouton>
     }
 }

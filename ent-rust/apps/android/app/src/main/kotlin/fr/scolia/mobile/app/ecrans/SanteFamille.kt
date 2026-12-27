@@ -138,10 +138,10 @@ private fun ContenuFamille(modele: AppModele, f: FamilleSante, recharger: () -> 
                 }
             }
         }
-        if (f.majeur && !f.confidentiel) {
+        if (f.majeur) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(accord, { accord = it }, modifier = Modifier.testTag("accord-majeur"))
-                Text("Élève majeur : il accepte que sa famille soit contactée.")
+                Text("Élève majeur : il accepte que sa famille soit contactée ou vienne le chercher.")
             }
         }
 

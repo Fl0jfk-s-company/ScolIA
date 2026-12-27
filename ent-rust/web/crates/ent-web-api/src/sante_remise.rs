@@ -21,6 +21,7 @@ pub struct Joignable {
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct PersonneInterditeSante {
+    pub personne_id: Uuid,
     pub nom: String,
 }
 
