@@ -429,6 +429,22 @@ async fn signataires_modifies(tx: &mut PgConnection, etab: Uuid, eleve: Uuid, ev
         if !journaliser_source(tx, etab, sortie, action, evt).await? {
             continue;
         }
+        // Un import ou une fiche reprise en plusieurs fois modifie beaucoup de liens le même jour : un seul avis par sortie et
+        // par jour, le journal garde chaque modification.
+        let deja_avise: bool = sqlx::query_scalar(
+            "SELECT count(*) > 1 FROM ent_sortie_journal
+              WHERE etablissement_id = $1 AND sortie_id = $2 AND action = $3
+                AND ent_aujourdhui_etab($1, a) = ent_aujourdhui_etab($1, now())",
+        )
+        .bind(etab)
+        .bind(sortie)
+        .bind(action)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(sql)?;
+        if !majeur && deja_avise {
+            continue;
+        }
         let (nature, titre, corps) = if majeur {
             (
                 "voyages_repercussion_majeur",

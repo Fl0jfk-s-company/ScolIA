@@ -288,7 +288,6 @@ mod voyages_familles;
 mod voyages_guichet;
 mod voyages_series;
 mod voyages_urgence;
-pub use voyages_documents::{DocumentAdulteDto, ReunionDto};
 pub use voyages_achats::{ImageSignatureDto, ImagesSignatureDto, ReglageSortiesDto};
 pub use voyages_argent::{
     AcompteVoyage, AideVoyage, AvoirVoyage, BordereauVoyage, DecisionAideVoyage,
@@ -299,6 +298,7 @@ pub use voyages_cuisine::{
     AnnulationDto, ApercuRepasDto, AvisRepasDto, CommandeRepasDto, ExterneRepasDto, LigneRepasDto,
     PanierDto, RepasDto, SansPanierDto,
 };
+pub use voyages_documents::{DocumentAdulteDto, ReunionDto};
 pub use voyages_equipe::{
     CarteAssistanceDto, CelluleSuiviDto, LigneSuiviSignaturesDto, MessageTransporteurDto,
     PieceJointeDto, PiecesJointesDto, RecapCommunesDto, SuiviRelanceDto, SuiviSignaturesDto,

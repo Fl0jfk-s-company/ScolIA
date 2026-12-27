@@ -41,7 +41,7 @@ pub struct LigneDocument {
 }
 
 pub fn ordonner_documents(mut docs: Vec<DocumentAdulteDto>) -> Vec<LigneDocument> {
-    docs.sort_by(|a, b| b.emis_le.cmp(&a.emis_le));
+    docs.sort_by_key(|d| std::cmp::Reverse(d.emis_le));
     let mut vus: Vec<(uuid::Uuid, String)> = Vec::new();
     docs.into_iter()
         .map(|d| {

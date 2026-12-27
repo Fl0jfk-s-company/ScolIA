@@ -103,6 +103,8 @@ async fn passage_quotidien_purge_les_pieces_des_familles_apres_le_sejour() {
     )
     .bind(Uuid::new_v4()).bind(etab).bind(piece).bind(x.p0).bind("b".repeat(64)).bind(x.parent_a)
     .execute(x.c.ent.pool_verif()).await.unwrap();
+    sqlx::query("INSERT INTO ent_objet (id, etablissement_id, cle_objet, taille, sha256) VALUES ($1,$2,'cle/copie-identite',10,$3)")
+        .bind(Uuid::new_v4()).bind(etab).bind("b".repeat(64)).execute(x.c.ent.pool_verif()).await.unwrap();
     let depots = || async {
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ent_sortie_piece_depot WHERE etablissement_id = $1 AND piece_id = $2")
             .bind(etab).bind(piece).fetch_one(x.c.ent.pool_verif()).await.unwrap()
@@ -110,8 +112,8 @@ async fn passage_quotidien_purge_les_pieces_des_familles_apres_le_sejour() {
     // Le séjour n'a pas eu lieu : rien n'est échu.
     assert_eq!(x.c.ent.voyages_conservation_passage(etab).await.unwrap(), 0);
     assert_eq!(depots().await, 1);
-    // Séjour terminé depuis 20 jours : la durée de 31 jours n'est pas atteinte.
-    sqlx::query("UPDATE ent_sortie SET debut = now() - interval '21 days', fin = now() - interval '20 days', etat = 'close' WHERE etablissement_id = $1 AND id = $2")
+    // Séjour terminé depuis 20 jours (retour jamais saisi) : la durée de 31 jours n'est pas atteinte.
+    sqlx::query("UPDATE ent_sortie SET debut = now() - interval '21 days', fin = now() - interval '20 days', etat = 'en_cours' WHERE etablissement_id = $1 AND id = $2")
         .bind(etab).bind(sortie).execute(x.c.ent.pool_verif()).await.unwrap();
     assert_eq!(x.c.ent.voyages_conservation_passage(etab).await.unwrap(), 0);
     assert_eq!(depots().await, 1);
@@ -120,6 +122,9 @@ async fn passage_quotidien_purge_les_pieces_des_familles_apres_le_sejour() {
         .bind(etab).bind(sortie).execute(x.c.ent.pool_verif()).await.unwrap();
     assert_eq!(x.c.ent.voyages_conservation_passage(etab).await.unwrap(), 1);
     assert_eq!(depots().await, 0);
+    let marque: bool = sqlx::query_scalar("SELECT supprime_le IS NOT NULL FROM ent_objet WHERE etablissement_id = $1 AND cle_objet = 'cle/copie-identite'")
+        .bind(etab).fetch_one(x.c.ent.pool_verif()).await.unwrap();
+    assert!(marque, "le registre garde la date de destruction");
     let (nb, objets, auteur): (i32, i32, Option<Uuid>) = sqlx::query_as(
         "SELECT nb_lignes, nb_objets, fait_par_user_id FROM ent_sortie_purge WHERE etablissement_id = $1 AND categorie = 'copies_identite'",
     )

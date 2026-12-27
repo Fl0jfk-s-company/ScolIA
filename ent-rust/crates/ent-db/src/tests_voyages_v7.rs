@@ -371,6 +371,10 @@ async fn majorite_et_responsables_modifies_previennent_le_porteur_sans_rien_envo
     };
     assert_eq!(avis("voyages_repercussion_majeur").await, 1);
     assert_eq!(avis("voyages_repercussion_signataires").await, 1);
+    // Un second changement le même jour : au journal, sans second avis.
+    evenement(&x, eleve, "eleve.lien_updated", json!({})).await;
+    assert_eq!(journal(&x, "repercussion_signataires_modifies").await, 2);
+    assert_eq!(avis("voyages_repercussion_signataires").await, 1);
     // Rien n'a bougé pour le participant, et la famille n'a reçu aucun avis.
     assert_ne!(etat(&x, x.p0).await, "retire");
     let familles: i64 = sqlx::query_scalar(
