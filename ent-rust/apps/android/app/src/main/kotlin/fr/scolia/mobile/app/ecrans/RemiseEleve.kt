@@ -69,6 +69,11 @@ private fun <T> directe(v: T): Lecture<T> = Lecture(v, false, System.currentTime
 fun EcranRemiseEleve(modele: AppModele) {
     var eleve by remember { mutableStateOf<EleveLigne?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
+    var carte by remember { mutableStateOf(false) }
+    if (carte) {
+        EcranCarteRetrait(modele) { carte = false }
+        return
+    }
     val actuel = eleve
     if (actuel != null) {
         RemiseUnEleve(modele, actuel, fermer = { eleve = null }, fait = { info = it; eleve = null })
@@ -83,6 +88,7 @@ fun EcranRemiseEleve(modele: AppModele) {
         info?.let {
             Card(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("remise-info")) { Text(it, Modifier.padding(16.dp)) }
         }
+        OutlinedButton(onClick = { info = null; carte = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("remise-carte")) { Text("Vérifier une carte de retrait") }
         Text("Cherchez l'élève : le serveur vous dit qui peut le prendre aujourd'hui.", style = MaterialTheme.typography.bodyMedium)
         OutlinedTextField(
             saisie, { saisie = it },

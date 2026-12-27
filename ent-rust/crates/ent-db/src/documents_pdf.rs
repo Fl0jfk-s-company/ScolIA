@@ -255,10 +255,15 @@ impl RenduDocument for RenduPdfDocuments {
         match d.nature.famille {
             FamilleTrame::Attestation => RenduPdfAttestation.rendre(d),
             FamilleTrame::Bulletin => {
-                let b = crate::paie_rh16_depot::bulletin_depuis_donnees(d.donnees).ok_or_else(
-                    || ErreurRendu::Impossible("données du bulletin incomplètes".into()),
-                )?;
-                let octets = crate::paie_rh16_pdf::rendre_bulletin_pdf(&b, d.entite_raison_sociale);
+                let octets = match crate::paie_bulletin_fige::BulletinComplet::depuis_donnees(d.donnees) {
+                    Some(c) => c.rendre(),
+                    None => {
+                        let b = crate::paie_rh16_depot::bulletin_depuis_donnees(d.donnees).ok_or_else(
+                            || ErreurRendu::Impossible("données du bulletin incomplètes".into()),
+                        )?;
+                        crate::paie_rh16_pdf::rendre_bulletin_pdf(&b, d.entite_raison_sociale)
+                    }
+                };
                 let nb_pages = compter_pages(&octets);
                 Ok(DocumentRendu {
                     octets,

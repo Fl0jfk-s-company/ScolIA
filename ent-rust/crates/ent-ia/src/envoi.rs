@@ -229,6 +229,14 @@ pub async fn envoyer(d: &DemandeEnvoi<'_>, fournisseur: &dyn Fournisseur) -> Sor
             .min(crate::orchestrateur::MAX_JETONS_SORTIE),
     };
     match fournisseur.completer(&requete).await {
+        // Une traduction coupée par la limite ne se montre jamais (I-015).
+        Ok(rep) if rep.tronquee && d.tache.code == "message.traduire" => SortieEnvoi {
+            resultat: Err(RefusEnvoi::SortieRejetee),
+            fournisseur_appele: true,
+            jetons_entree: rep.jetons_entree,
+            jetons_sortie: rep.jetons_sortie,
+            elements_masques,
+        },
         Ok(rep) => {
             let sources: Vec<&str> = sources.iter().map(String::as_str).collect();
             let resultat = validation_sortie::valider(&rep.texte, &sources, &pseudo)
@@ -283,6 +291,7 @@ mod tests {
                     texte: "Entendu.".into(),
                     jetons_entree: 1,
                     jetons_sortie: 1,
+                    tronquee: false,
                 })
             })
         }

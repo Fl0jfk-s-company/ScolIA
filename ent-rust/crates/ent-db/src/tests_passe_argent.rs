@@ -300,3 +300,51 @@ async fn une_reduction_du_catalogue_au_dela_du_seuil_demande_la_direction() {
     ent.accorder_reduction_for_actor(etab, du, dr, totale, e).await.unwrap();
     assert_eq!(posees(ent.reductions_for_actor(etab, u, r, Some(AN30.into())).await.unwrap()).len(), 2);
 }
+
+/// Saisie à l'écran : une consommation identique déjà facturée (autre clé de source) demande confirmation ; la liste dit ce qui
+/// existe ; la même clé rejouée ne double rien ; les sources automatiques (voie sans contrôle) ne sont pas arrêtées.
+#[tokio::test]
+async fn une_consommation_saisie_deux_fois_demande_confirmation() {
+    let Some((ent, c)) = labo().await else { return };
+    let (etab, u, r) = (c.etablissement_id, c.compta.user_id, Role::Compta.as_str());
+    crate::tests_finances_f3::etablissement_anterieur(&ent, etab).await;
+    let article = article(&ent, &c, "DBL", "scolarite").await;
+    let f = foyer(&ent, etab, "Foyer doublon").await;
+    let compte = compte_du_foyer(&ent, etab, f).await;
+    let e = eleve(&ent, etab, "Doublon").await;
+    lien_non_payeur(&ent, etab, e, f).await;
+    piece_accord(&ent, &c, e, "scolarite", vec![(compte, 10_000)], d(2030, 9, 1)).await;
+    let corps = |source: &str| ConsommationBody {
+        source: source.into(),
+        eleve_id: e,
+        article_id: article,
+        libelle: "Sortie piscine".into(),
+        quantite: 1,
+        montant_unitaire_centimes: 900,
+        periode_debut: Some(d(2030, 10, 1)),
+        periode_fin: Some(d(2030, 10, 1)),
+    };
+    // Rien avant ; première saisie acceptée.
+    assert!(ent.consommations_eleve_for_actor(etab, u, r, e).await.unwrap().is_empty());
+    let premiere = ent.facturer_consommation_controlee_for_actor(etab, u, r, &corps("manuel:a"), false).await.unwrap();
+    assert_eq!(premiere.lignes_creees, 1);
+    // Même clé rejouée (double envoi du même formulaire) : rien de plus, sans demander confirmation.
+    let rejeu = ent.facturer_consommation_controlee_for_actor(etab, u, r, &corps("manuel:a"), false).await.unwrap();
+    assert_eq!((rejeu.lignes_creees, rejeu.lignes_deja_presentes), (0, 1));
+    // Autre clé, même consommation : doublon probable, refusé tant qu'on ne confirme pas.
+    let doublon = ent.facturer_consommation_controlee_for_actor(etab, u, r, &corps("manuel:b"), false).await;
+    assert!(matches!(&doublon, Err(EntDbError::ConflitDossier(m)) if m.contains("doublon probable")), "{doublon:?}");
+    let liste = ent.consommations_eleve_for_actor(etab, u, r, e).await.unwrap();
+    assert_eq!(liste.len(), 1, "le doublon refusé n'a rien écrit");
+    assert_eq!((liste[0].libelle.as_str(), liste[0].total_centimes), ("Sortie piscine", 900));
+    // Confirmée : facturée de nouveau.
+    assert_eq!(ent.facturer_consommation_controlee_for_actor(etab, u, r, &corps("manuel:b"), true).await.unwrap().lignes_creees, 1);
+    assert_eq!(ent.consommations_eleve_for_actor(etab, u, r, e).await.unwrap().len(), 2);
+    // Une autre consommation (montant différent) n'est pas un doublon ; la source automatique n'est jamais arrêtée.
+    let mut autre = corps("manuel:c");
+    autre.montant_unitaire_centimes = 450;
+    assert_eq!(ent.facturer_consommation_controlee_for_actor(etab, u, r, &autre, false).await.unwrap().lignes_creees, 1);
+    assert_eq!(ent.facturer_consommation_for_actor(etab, u, r, &corps("auto:d")).await.unwrap().lignes_creees, 1);
+    // Droits : la liste suit la saisie.
+    assert!(matches!(ent.consommations_eleve_for_actor(etab, c.administratif.user_id, Role::Administratif.as_str(), e).await, Err(EntDbError::Forbidden)));
+}

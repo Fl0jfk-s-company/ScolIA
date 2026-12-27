@@ -12,6 +12,8 @@
 //! validés (RH17b), dépôt machine à machine.
 
 pub mod adaptateur;
+pub mod assemblage;
+pub mod codes;
 pub mod controle;
 pub mod date;
 pub mod dictionnaire;

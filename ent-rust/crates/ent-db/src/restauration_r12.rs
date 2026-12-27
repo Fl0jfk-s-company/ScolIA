@@ -4,6 +4,7 @@
 
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use domain_eleve::{temoin_conserve_jusqu_au, temperature_conforme, DomainError};
+use ent_auth::Action;
 use serde::Serialize;
 use sqlx::Row;
 use uuid::Uuid;
@@ -302,11 +303,10 @@ impl PgEnt {
         &self,
         etab: Uuid,
         role: &str,
+        acteur: Uuid,
         mois: NaiveDate,
     ) -> Result<RapprochementVue, EntDbError> {
-        if !Self::role_can_manage_repas(role) && !Self::role_can_lire_facturation(role) {
-            return Err(EntDbError::Forbidden);
-        }
+        self.repas_exiger_lecture_mois(etab, acteur, role).await?;
         let mois = premier_du_mois(mois);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let comptes: i64 = sqlx::query_scalar(
@@ -352,7 +352,7 @@ impl PgEnt {
         if repas_factures < 0 {
             return Err(refus("quantité facturée invalide"));
         }
-        let vue = self.repas_rapprochement_for_actor(etab, role, mois).await?;
+        let vue = self.repas_rapprochement_for_actor(etab, role, acteur, mois).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_repas_rapprochement (id, etablissement_id, mois, repas_factures, repas_servis, valide_par)
@@ -383,9 +383,8 @@ impl PgEnt {
         du: NaiveDate,
         au: NaiveDate,
     ) -> Result<Vec<DroitConstate>, EntDbError> {
-        if !Self::role_can_lire_facturation(role) {
-            return Err(EntDbError::Forbidden);
-        }
+        self.fin_exiger(etab, acteur, role, Action::FacturationLire)
+            .await?;
         if au < du || (au - du).num_days() > 366 {
             return Err(refus("période invalide (un an au plus)"));
         }

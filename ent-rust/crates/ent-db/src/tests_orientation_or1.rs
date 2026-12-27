@@ -75,8 +75,13 @@ async fn or1_referentiels_calendrier_parametres() {
     assert!(refus(ent.orientation_formation_ajouter_for_actor(etab, adm, "administratif", f(Some("0140001A"), "inconnu")).await));
     let fid = ent.orientation_formation_ajouter_for_actor(etab, adm, "administratif", f(Some("0140001A"), "public")).await.unwrap();
     assert!(ent.orientation_formations_for_actor(etab, adm, "administratif", false).await.unwrap().iter().any(|x| x.id == fid));
+    for r in ["parent", "prof"] {
+        assert!(ent.orientation_formations_for_actor(etab, adm, r, false).await.unwrap().iter().any(|x| x.id == fid), "{r}");
+    }
+    assert!(ent.orientation_formations_for_actor(etab, adm, "eleve", false).await.is_err());
     ent.orientation_referentiel_archiver_for_actor(etab, adm, "administratif", RefArchivable::Formation, fid, true).await.unwrap();
     assert!(!ent.orientation_formations_for_actor(etab, adm, "administratif", false).await.unwrap().iter().any(|x| x.id == fid));
+    assert!(!ent.orientation_formations_for_actor(etab, adm, "parent", true).await.unwrap().iter().any(|x| x.id == fid), "archives réservées à la gestion");
     assert!(introuvable(ent.orientation_referentiel_archiver_for_actor(etab, adm, "administratif", RefArchivable::Formation, Uuid::new_v4(), true).await));
 
     // Fiche Avenir et avis du chef : direction seule ; référentiel annuel, copie sans écraser.

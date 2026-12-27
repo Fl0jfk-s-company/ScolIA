@@ -627,7 +627,8 @@ impl PgEnt {
         }
         let sql = if servir {
             "UPDATE ent_repas_commensal_repas SET servi_le = now(), modifie_le = now()
-              WHERE etablissement_id = $1 AND id = $2 AND servi_le IS NULL AND annule_le IS NULL"
+              WHERE etablissement_id = $1 AND id = $2 AND servi_le IS NULL AND annule_le IS NULL
+                AND jour <= (now() AT TIME ZONE 'Europe/Paris')::date"
         } else {
             "UPDATE ent_repas_commensal_repas SET annule_le = now(), modifie_le = now()
               WHERE etablissement_id = $1 AND id = $2 AND servi_le IS NULL AND annule_le IS NULL"
@@ -644,7 +645,7 @@ impl PgEnt {
         if n == 0 {
             return Err(EntDbError::Refus(
                 RefusMetier::Conflit,
-                "ce repas est déjà servi ou annulé",
+                "ce repas est déjà servi ou annulé, ou à venir",
             ));
         }
         Ok(())
@@ -783,8 +784,8 @@ impl PgEnt {
         if !s.jours.actif_le(jour) || fermetures.contains(&jour) {
             return Err(invalide("le service est fermé ce jour"));
         }
-        let existante: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM ent_repas_commensal WHERE etablissement_id = $1 AND user_id = $2",
+        let existante: Option<(Uuid, bool)> = sqlx::query_as(
+            "SELECT id, actif FROM ent_repas_commensal WHERE etablissement_id = $1 AND user_id = $2",
         )
         .bind(etab)
         .bind(acteur)
@@ -792,7 +793,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let commensal = match existante {
-            Some(id) => id,
+            Some((_, false)) => {
+                return Err(invalide("votre accès au self est suspendu : voyez la restauration"))
+            }
+            Some((id, true)) => id,
             None => {
                 // Le nom est celui du compte, à défaut l'adresse : la restauration doit pouvoir le reconnaître.
                 let nom: Option<String> = sqlx::query_scalar(

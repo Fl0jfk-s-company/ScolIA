@@ -82,6 +82,8 @@ struct Candidat {
     regime: Option<String>,
     activite_id: Uuid,
     jours: [bool; 7],
+    /// L'inscription reconduite avait été close par une décision de la direction.
+    close_par_direction: bool,
 }
 
 impl PgEnt {
@@ -218,6 +220,8 @@ impl PgEnt {
                 Some("déjà inscrit à cette date".to_string())
             } else if externe {
                 Some("externe : pas d'inscription au forfait".to_string())
+            } else if c.close_par_direction {
+                Some("inscription close par la direction : à reprendre avec elle".to_string())
             } else {
                 None
             };
@@ -246,7 +250,9 @@ impl PgEnt {
                         Ok(_) => inscrits += 1,
                         // Un refus sur un élève (parti, protégé) n'arrête pas les autres ; une panne, si.
                         Err(
-                            e @ (EntDbError::Domain(DomainError::NotFound) | EntDbError::Refus(..)),
+                            e @ (EntDbError::Domain(DomainError::NotFound | DomainError::Conflit)
+                            | EntDbError::Refus(..)
+                            | EntDbError::ConflitDossier(..)),
                         ) => {
                             ecarte = Some(e.to_string());
                         }
@@ -315,6 +321,7 @@ impl PgEnt {
                 regime: r.get("regime"),
                 activite_id: activite,
                 jours,
+                close_par_direction: false,
             })
             .collect();
         self.repas_poser_lot(etab, acteur, role, candidats, debut, apercu)
@@ -343,7 +350,10 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query(
             "SELECT DISTINCT ON (g.eleve_id, g.activite_id) e.id, e.nom, e.prenom, e.classe, e.regime, g.activite_id,
-                    g.lun, g.mar, g.mer, g.jeu, g.ven, g.sam, g.dim
+                    g.lun, g.mar, g.mer, g.jeu, g.ven, g.sam, g.dim,
+                    EXISTS (SELECT 1 FROM ent_repas_fin_inscription f
+                             WHERE f.etablissement_id = g.etablissement_id AND f.eleve_id = g.eleve_id
+                               AND f.date_fin = g.date_fin) AS close_par_direction
                FROM ent_eleve_grille_repas g
                JOIN ent_eleve e ON e.etablissement_id = g.etablissement_id AND e.id = g.eleve_id
               WHERE g.etablissement_id = $1 AND g.date_fin BETWEEN $2 AND $3
@@ -376,6 +386,7 @@ impl PgEnt {
                     r.get("sam"),
                     r.get("dim"),
                 ],
+                close_par_direction: r.get("close_par_direction"),
             })
             .collect();
         self.repas_poser_lot(etab, acteur, role, candidats, debut, apercu)

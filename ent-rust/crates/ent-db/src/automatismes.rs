@@ -87,6 +87,15 @@ pub const AUTOMATISMES: &[AutomatismeDeclare] = &[
         Some("afaire.rapprochement"),
     ),
     a(
+        "annee.jalons",
+        29,
+        "Calendrier de l'année",
+        "Recalcule les dates d'après l'établissement et crée les à-faire à l'approche de chaque échéance. Coupé : le calendrier reste, sans rappel.",
+        false,
+        Mode::Reglable,
+        Some("annee.jalons"),
+    ),
+    a(
         "assiduite.arret_mois",
         12,
         "Arrêt du décompte d'assiduité",

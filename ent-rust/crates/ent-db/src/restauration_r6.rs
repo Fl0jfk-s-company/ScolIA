@@ -174,7 +174,7 @@ pub struct DemandeRemise {
 
 impl PgEnt {
     /// Qui voit le mois et les exports : la comptabilité (lecture de la facturation) ou la restauration.
-    async fn repas_exiger_lecture_mois(
+    pub(crate) async fn repas_exiger_lecture_mois(
         &self,
         etab: Uuid,
         acteur: Uuid,
@@ -340,7 +340,27 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let fermetures = fermetures_restauration(&mut tx, etab, du, au).await?;
+        // Un élève parti ne doit plus rien, même si son inscription n'a pas été close.
+        let presences: HashMap<Uuid, (Option<NaiveDate>, Option<NaiveDate>)> =
+            sqlx::query_as::<_, (Uuid, Option<NaiveDate>, Option<NaiveDate>)>(
+                "SELECT id, date_entree, date_sortie FROM ent_eleve
+                  WHERE etablissement_id = $1 AND (date_sortie < $3 OR date_entree > $2)",
+            )
+            .bind(etab)
+            .bind(du)
+            .bind(au)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?
+            .into_iter()
+            .map(|r| (r.0, (r.1, r.2)))
+            .collect();
         drop(tx);
+        let present = |eleve: Uuid, j: NaiveDate| {
+            presences.get(&eleve).is_none_or(|(entree, sortie)| {
+                entree.is_none_or(|d| d <= j) && sortie.is_none_or(|d| j <= d)
+            })
+        };
 
         let concernes: std::collections::BTreeSet<(Uuid, Uuid)> = inscrit
             .iter()
@@ -358,8 +378,8 @@ impl PgEnt {
             let mut j = du;
             while j <= au {
                 let k = (eleve, activite, j);
-                let inscrit_ce_jour = inscrit.contains(&k);
-                let reserve = reserves.contains(&k);
+                let inscrit_ce_jour = inscrit.contains(&k) && present(eleve, j);
+                let reserve = reserves.contains(&k) && present(eleve, j);
                 jours.push(JourLu {
                     entree: EntreeDroit {
                         formule: if inscrit_ce_jour {
@@ -849,6 +869,22 @@ impl PgEnt {
         controle_fin_inscription(aujourd_hui, date_fin, contact_le, aide_proposee)
             .map_err(invalide)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let a_venir: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve_grille_repas
+                             WHERE etablissement_id = $1 AND eleve_id = $2 AND date_debut > $3)",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .bind(date_fin)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if a_venir {
+            return Err(EntDbError::Refus(
+                RefusMetier::Conflit,
+                "une inscription commence après cette date : choisissez une fin postérieure à son début",
+            ));
+        }
         let n = sqlx::query(
             "UPDATE ent_eleve_grille_repas SET date_fin = $3
               WHERE etablissement_id = $1 AND eleve_id = $2 AND date_debut <= $3 AND (date_fin IS NULL OR date_fin > $3)",
