@@ -416,7 +416,7 @@ async fn desepingler(
 }
 
 fn date_heure_fr(d: chrono::DateTime<chrono::Utc>) -> String {
-    (d + chrono::Duration::hours(domain_eleve::horloge::decalage_paris_heures(d).into())).format("%d/%m/%Y %H:%M").to_string()
+    (d + chrono::Duration::hours(domain_eleve::horloge::decalage_paris_heures(d))).format("%d/%m/%Y %H:%M").to_string()
 }
 
 #[derive(Debug, Deserialize)]
