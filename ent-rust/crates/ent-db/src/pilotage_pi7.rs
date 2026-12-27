@@ -156,8 +156,11 @@ fn requete(code: &str) -> Option<&'static str> {
               WHERE s.etablissement_id = $1 AND s.etat IN ('prononcee','notifiee') AND s.decision_le BETWEEN $2 AND $3 AND $4::uuid IS NOT NULL \
               GROUP BY ROLLUP (s.categorie)"
         }
+        // La base compte les élèves impliqués, pas les faits : dix faits d'un même élève ne passent pas le seuil.
         "discipline.incidents" => {
-            "SELECT i.gravite, count(*)::float8, NULL::float8, count(*), NULL::bigint FROM ent_dis_incident i \
+            "SELECT i.gravite, count(DISTINCT i.id)::float8, NULL::float8, count(DISTINCT coalesce(x.eleve_id, i.id)), NULL::bigint \
+               FROM ent_dis_incident i LEFT JOIN ent_dis_implique x ON x.etablissement_id = i.etablissement_id AND x.incident_id = i.id \
+                    AND x.fin_le IS NULL AND x.eleve_id IS NOT NULL \
               WHERE i.etablissement_id = $1 AND i.etat NOT IN ('classe_sans_suite','fusionne') \
                 AND (i.survenu_le AT TIME ZONE 'Europe/Paris')::date BETWEEN $2 AND $3 AND $4::uuid IS NOT NULL GROUP BY ROLLUP (i.gravite)"
         }
@@ -187,10 +190,15 @@ fn requete(code: &str) -> Option<&'static str> {
               WHERE d.etablissement_id = $1 AND d.retire_le IS NULL AND p.publiee_le IS NOT NULL AND p.retiree_le IS NULL \
                 AND (p.publiee_le AT TIME ZONE 'Europe/Paris')::date BETWEEN $2 AND $3 AND $4::uuid IS NOT NULL HAVING count(*) > 0"
         }
+        // Présent : un engagement non annulé couvre la date ; sans aucun engagement saisi, la fiche créée avant la date.
         "personnels.effectifs" => {
             "SELECT NULL::text, count(*)::float8, NULL::float8, count(*), NULL::bigint FROM ent_agent a \
-              WHERE a.etablissement_id = $1 AND a.fusionne_dans_agent_id IS NULL AND (a.cree_le AT TIME ZONE 'Europe/Paris')::date <= $3 \
-                AND $2::date IS NOT NULL AND $4::uuid IS NOT NULL HAVING count(*) > 0"
+              WHERE a.etablissement_id = $1 AND a.fusionne_dans_agent_id IS NULL AND $2::date IS NOT NULL AND $4::uuid IS NOT NULL \
+                AND (EXISTS (SELECT 1 FROM ent_agent_engagement e WHERE e.etablissement_id = a.etablissement_id AND e.agent_id = a.id \
+                        AND e.annule_le IS NULL AND e.du <= $3 AND (e.au IS NULL OR e.au >= $3)) \
+                  OR ((a.cree_le AT TIME ZONE 'Europe/Paris')::date <= $3 AND NOT EXISTS (SELECT 1 FROM ent_agent_engagement e \
+                        WHERE e.etablissement_id = a.etablissement_id AND e.agent_id = a.id AND e.annule_le IS NULL))) \
+             HAVING count(*) > 0"
         }
         _ => return None,
     })

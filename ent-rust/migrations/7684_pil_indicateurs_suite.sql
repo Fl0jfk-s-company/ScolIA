@@ -5,7 +5,7 @@ INSERT INTO public.ref_pil_domaine (code, libelle, socle_source) VALUES
     ('resultats', 'Résultats et notes', 21),
     ('finances', 'Facturation et encaissements', 24),
     ('discipline', 'Climat et discipline', 13),
-    ('services', 'Vie de lélève et services', 41),
+    ('services', 'Vie de l''élève et services', 41),
     ('communication', 'Relation aux familles', 17),
     ('personnels', 'Personnels (collectif)', 15)
 ON CONFLICT (code) DO NOTHING;
@@ -21,10 +21,10 @@ INSERT INTO public.ref_pil_indicateur (code, domaine_code, libelle, sensibilite,
     ('discipline.sanctions', 'discipline', 'sanctions disciplinaires par catégorie', 'S1', 'effectif', 'pilotage.lire + discipline.pilotage.lire'),
     ('discipline.incidents', 'discipline', 'faits déclarés par gravité', 'S1', 'effectif', 'pilotage.lire + discipline.pilotage.lire'),
     ('services.sorties_nombre', 'services', 'sorties et voyages réalisés ou en cours, par nature', 'S0', 'effectif', 'pilotage.lire'),
-    ('services.sorties_participation', 'services', 'élèves partis au moins une fois sur leffectif', 'S0', 'taux', 'pilotage.lire'),
+    ('services.sorties_participation', 'services', 'élèves partis au moins une fois sur l''effectif', 'S0', 'taux', 'pilotage.lire'),
     ('services.internat_occupation', 'services', 'lits occupés à la date', 'S0', 'effectif', 'pilotage.lire'),
     ('communication.lecture_informations', 'communication', 'part des destinataires ayant lu les informations publiées', 'S0', 'taux', 'pilotage.lire'),
-    ('personnels.effectifs', 'personnels', 'personnels présents dans lannuaire', 'S0', 'effectif', 'pilotage.lire')
+    ('personnels.effectifs', 'personnels', 'personnels présents dans l''annuaire', 'S0', 'effectif', 'pilotage.lire')
 ON CONFLICT (code) DO NOTHING;
 
 INSERT INTO public.ref_pil_indicateur_version (id, indicateur_code, version, valide_du, definition, periode_min, k_defaut, complement)
@@ -40,10 +40,10 @@ FROM (VALUES
     ('discipline.sanctions', 'sanctions disciplinaires par catégorie', 10, false),
     ('discipline.incidents', 'faits déclarés par gravité', 10, false),
     ('services.sorties_nombre', 'sorties et voyages réalisés ou en cours, par nature', 3, false),
-    ('services.sorties_participation', 'élèves partis au moins une fois sur leffectif', 5, true),
+    ('services.sorties_participation', 'élèves partis au moins une fois sur l''effectif', 5, true),
     ('services.internat_occupation', 'lits occupés à la date', 5, false),
     ('communication.lecture_informations', 'part des destinataires ayant lu les informations publiées', 5, false),
-    ('personnels.effectifs', 'personnels présents dans lannuaire', 5, false)
+    ('personnels.effectifs', 'personnels présents dans l''annuaire', 5, false)
 ) AS v(code, definition, k, complement)
 ON CONFLICT (indicateur_code, version) DO NOTHING;
 
