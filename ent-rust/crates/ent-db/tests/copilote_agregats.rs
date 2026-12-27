@@ -435,6 +435,11 @@ async fn copilote_agrege_dans_la_portee_de_la_personne() {
     let jid = hors.journal_id.expect("demande journalisée");
     l.ent.ia_retour_poser(m.etab, prof, Role::Prof.as_str(), jid, false, Some("incomplet")).await.unwrap();
     assert!(l.ent.ia_retour_poser(m.etab, cast.admin.user_id, "admin", jid, true, None).await.is_err());
+    // Tableau des coûts : des compteurs par fonction, réservés à la direction.
+    l.ent.ia_envoi_reserver(m.etab, prof, ent_ia::Profil::Personnel, "texte.reformuler").await.unwrap().expect("quota libre");
+    let couts = l.ent.ia_couts_du_mois(m.etab, cast.admin.user_id, "admin").await.unwrap();
+    assert!(couts.iter().any(|c| c.tache_code == "texte.reformuler" && c.demandes == 1), "{couts:?}");
+    assert!(l.ent.ia_couts_du_mois(m.etab, prof, Role::Prof.as_str()).await.is_err());
     assert_eq!(demander(&l, &m, prof, Role::Prof, "Combien d'élèves en 4e ?").await.intention, "classe_introuvable");
     // Absences : Zoé (3B) n'apparaît pas ; les chiffres ne couvrent que la 3A.
     let rep = demander(&l, &m, prof, Role::Prof, "absences non justifiées des 3e").await;

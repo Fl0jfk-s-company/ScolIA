@@ -255,6 +255,8 @@ pub struct SuiviPublicationDto {
     pub non_touches_liste: Vec<EleveNonToucheDto>,
     #[serde(default)]
     pub sans_prise: Vec<PersonneSansPriseDto>,
+    #[serde(default)]
+    pub preuve_disponible: bool,
 }
 
 /// `POST /publications/{id}/relance/apercu`.
@@ -294,4 +296,72 @@ pub struct FamilleNonToucheeDto {
     #[serde(default)]
     pub classe: Option<String>,
     pub nb_informations_non_lues: i64,
+}
+
+// ───────────── AN2b et AN6 ─────────────
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DelegationValidationDto {
+    pub id: Uuid,
+    pub rubrique: String,
+    pub user_id: Uuid,
+    #[serde(default)]
+    pub nom: Option<String>,
+    pub debut: NaiveDate,
+    pub fin: NaiveDate,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersonnelChoixDto {
+    pub user_id: Uuid,
+    #[serde(default)]
+    pub nom: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DelegationsValidationDto {
+    pub delegations: Vec<DelegationValidationDto>,
+    pub personnels: Vec<PersonnelChoixDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NouvelleDelegationBody {
+    pub rubrique: String,
+    pub user_id: Uuid,
+    pub debut: NaiveDate,
+    pub fin: NaiveDate,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BudgetAttentionDto {
+    pub seuil: i64,
+    pub nb_destinataires: usize,
+    pub nb_au_dela: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidatLettreDto {
+    pub id: Uuid,
+    pub titre: String,
+    pub publiee_le: DateTime<Utc>,
+    pub public_vise: String,
+    pub tout_public: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AssemblerLettreBody {
+    pub titre: String,
+    #[serde(default)]
+    pub editorial: Option<String>,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    #[serde(default)]
+    pub publications: Vec<Uuid>,
+    pub public_vise: String,
+    pub criteres: Vec<CritereAudienceDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResumeHebdoDto {
+    pub recevoir: bool,
 }

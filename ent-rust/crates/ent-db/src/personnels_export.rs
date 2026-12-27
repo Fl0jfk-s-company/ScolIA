@@ -397,4 +397,133 @@ impl PgEnt {
             lignes: rows.len() as i64,
         })
     }
+
+    /// PRS-126 : une pièce du dossier d'un contrôle ou d'une inspection (`personnels`, `structure`, `emplois_du_temps`).
+    /// Aucune coordonnée personnelle, aucun élève nommé.
+    pub async fn exporter_dossier_controle_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        piece: &str,
+    ) -> Result<ExportCsv, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let jour = aujourdhui_tx(&mut tx, etab).await?;
+        let (sql, entetes): (&str, &[&str]) = match piece {
+            "personnels" => (
+                "SELECT ARRAY[
+                        CASE WHEN a.identite_restreinte OR a.personnel_mineur THEN 'Identité restreinte' ELSE p.nom END,
+                        CASE WHEN a.identite_restreinte OR a.personnel_mineur THEN '' ELSE coalesce(p.prenom, '') END,
+                        coalesce((SELECT string_agg(DISTINCT f.libelle, ', ') FROM ent_agent_fonction af JOIN ent_fonction f ON f.id = af.fonction_id
+                                   WHERE af.etablissement_id = $1 AND af.agent_id = a.id AND af.annule_le IS NULL
+                                     AND af.du <= $2 AND (af.au IS NULL OR af.au >= $2)), ''),
+                        coalesce((SELECT string_agg(DISTINCT coalesce(m.libelle, d.code_discipline_poste), ', ') FROM ent_agent_discipline d
+                                    LEFT JOIN ent_matiere m ON m.etablissement_id = d.etablissement_id AND m.id = d.matiere_id
+                                   WHERE d.etablissement_id = $1 AND d.agent_id = a.id AND d.annule_le IS NULL
+                                     AND d.du <= $2 AND (d.au IS NULL OR d.au >= $2)), ''),
+                        coalesce((SELECT string_agg(concat_ws(' ', replace(q.code, '_', ' '), q.precision,
+                                                              '(jusqu''au ' || to_char(q.valable_jusqu_au, 'DD/MM/YYYY') || ')'), ', ' ORDER BY q.code)
+                                    FROM ent_agent_qualification q
+                                   WHERE q.etablissement_id = $1 AND q.agent_id = a.id AND q.annule_le IS NULL), ''),
+                        (SELECT min(e.du)::text FROM ent_agent_engagement e
+                          WHERE e.etablissement_id = $1 AND e.agent_id = a.id AND e.annule_le IS NULL
+                            AND e.du <= $2 AND (e.au IS NULL OR e.au >= $2))]
+                   FROM ent_agent a
+                   JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+                  WHERE a.etablissement_id = $1 AND a.fusionne_dans_agent_id IS NULL
+                    AND EXISTS (SELECT 1 FROM ent_agent_engagement e WHERE e.etablissement_id = $1 AND e.agent_id = a.id
+                                   AND e.annule_le IS NULL AND e.du <= $2 AND (e.au IS NULL OR e.au >= $2))
+                  ORDER BY lower(p.nom), lower(coalesce(p.prenom, '')), a.id LIMIT $3",
+                &["nom", "prenom", "fonctions", "disciplines", "titres_declares", "en_poste_depuis"],
+            ),
+            "structure" => (
+                "SELECT ARRAY[coalesce(n.libelle, ''), c.code,
+                        (SELECT count(DISTINCT f.eleve_id)::text FROM ent_affectation f
+                          WHERE f.etablissement_id = $1 AND f.classe_id = c.id AND f.date_debut <= $2
+                            AND (f.date_fin IS NULL OR f.date_fin >= $2)),
+                        coalesce((SELECT string_agg(btrim(coalesce(p.prenom || ' ', '') || p.nom), ', ' ORDER BY p.nom)
+                                    FROM ent_mission m JOIN ent_mission_type t ON t.id = m.type_id AND t.code = 'professeur_principal'
+                                    JOIN ent_mission_perimetre x ON x.etablissement_id = m.etablissement_id AND x.mission_id = m.id
+                                    JOIN ent_agent a ON a.etablissement_id = m.etablissement_id AND a.id = m.agent_id
+                                    JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+                                   WHERE m.etablissement_id = $1 AND x.cible_id = c.id AND m.annule_le IS NULL
+                                     AND NOT (a.identite_restreinte OR a.personnel_mineur)
+                                     AND m.du <= $2 AND (m.au IS NULL OR m.au >= $2)), '')]
+                   FROM ent_classe c
+                   JOIN ent_annee_scolaire y ON y.etablissement_id = c.etablissement_id AND y.id = c.annee_id AND y.statut = 'courante'
+                   LEFT JOIN ent_niveau n ON n.etablissement_id = c.etablissement_id AND n.id = c.niveau_id
+                  WHERE c.etablissement_id = $1 AND c.archivee_le IS NULL
+                  ORDER BY n.ordre NULLS LAST, c.code LIMIT $3",
+                &["niveau", "classe", "effectif", "professeurs_principaux"],
+            ),
+            "emplois_du_temps" => (
+                "SELECT ARRAY[e.classe, (ARRAY['lundi','mardi','mercredi','jeudi','vendredi','samedi','dimanche'])[e.jour_semaine],
+                        to_char(e.heure_debut, 'HH24:MI'), to_char(e.heure_fin, 'HH24:MI'), e.matiere_libelle,
+                        CASE WHEN p.id IS NULL THEN '' WHEN a.identite_restreinte OR a.personnel_mineur THEN 'Identité restreinte'
+                             ELSE btrim(coalesce(p.prenom || ' ', '') || p.nom) END]
+                   FROM ent_edt_creneau e
+                   LEFT JOIN ent_agent a ON a.etablissement_id = e.etablissement_id AND a.id = e.agent_id
+                   LEFT JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+                  WHERE e.etablissement_id = $1 AND $2::date IS NOT NULL
+                  ORDER BY e.classe, e.jour_semaine, e.heure_debut, e.id LIMIT $3",
+                &["classe", "jour", "debut", "fin", "matiere", "enseignant"],
+            ),
+            _ => return Err(crate::personnels::introuvable()),
+        };
+        let lignes: Vec<Vec<Option<String>>> = sqlx::query_scalar(sql)
+            .bind(etab)
+            .bind(jour)
+            .bind(PLAFOND as i64 + 1)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+        if lignes.len() > PLAFOND {
+            return Err(invalide("Trop de lignes."));
+        }
+        let rows: Vec<Vec<String>> = lignes.into_iter().map(|l| l.into_iter().map(Option::unwrap_or_default).collect()).collect();
+        Self::tracer_export(&mut tx, etab, actor, &format!("dossier_controle_{piece}"), rows.len()).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(ExportCsv {
+            nom: format!("controle-{}-{jour}.csv", piece.replace('_', "-")),
+            contenu: assembler(entetes, &rows),
+            lignes: rows.len() as i64,
+        })
+    }
+
+    /// PRS-132 : missions rémunérées d'une année, pour la paie ou l'agent comptable. Nature et volume, jamais de montant.
+    pub async fn exporter_missions_remunerees_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        annee_id: Uuid,
+    ) -> Result<ExportCsv, EntDbError> {
+        use ent_types::personnels_prevision::{libelle_code, REMUNERATIONS_MISSION, UNITES_REMUNERATION};
+        let missions = self.missions_remunerees_for_actor(etab, actor, role, annee_id).await?;
+        let rows: Vec<Vec<String>> = missions
+            .into_iter()
+            .filter(|m| m.nature.as_deref().is_some_and(|n| n != "aucune"))
+            .map(|m| {
+                vec![
+                    m.agent,
+                    m.mission,
+                    m.du.to_string(),
+                    date(m.au),
+                    libelle_code(REMUNERATIONS_MISSION, m.nature.as_deref().unwrap_or("")),
+                    heures(m.volume),
+                    m.unite.map(|u| libelle_code(UNITES_REMUNERATION, &u)).unwrap_or_default(),
+                ]
+            })
+            .collect();
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let jour = aujourdhui_tx(&mut tx, etab).await?;
+        Self::tracer_export(&mut tx, etab, actor, "missions_remunerees", rows.len()).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(ExportCsv {
+            nom: format!("missions-remunerees-{jour}.csv"),
+            contenu: assembler(&["agent", "mission", "du", "au", "nature", "volume", "unite"], &rows),
+            lignes: rows.len() as i64,
+        })
+    }
 }

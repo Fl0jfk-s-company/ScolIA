@@ -12,6 +12,9 @@ use crate::icone::{Icone, NomIcone};
 #[component]
 pub fn EnTetePage(
     #[prop(into)] titre: Signal<String>,
+    /// Fin du titre en italique (maquettes : « Bonjour, *Claire.* », « Appel de la *4ᵉ B* »).
+    #[prop(optional, into)]
+    accent: Option<Signal<String>>,
     #[prop(optional, into)] surtitre: Option<Signal<String>>,
     #[prop(optional, into)] sous_titre: Option<Signal<String>>,
     /// Titre plus petit (écrans de travail).
@@ -23,7 +26,10 @@ pub fn EnTetePage(
         <header class=if compacte { "ui-entete-page ui-entete-page--compacte" } else { "ui-entete-page" }>
             <div class="ui-entete-page__textes">
                 {surtitre.map(|s| view! { <p class="ui-entete-page__surtitre">{move || s.get()}</p> })}
-                <h1 class="ui-entete-page__titre">{move || titre.get()}</h1>
+                <h1 class="ui-entete-page__titre">
+                    {move || titre.get()}
+                    {accent.map(|a| view! { " " <em>{move || a.get()}</em> })}
+                </h1>
                 {sous_titre.map(|s| view! { <p class="ui-entete-page__sous-titre">{move || s.get()}</p> })}
             </div>
             {children.map(|c| view! { <div class="ui-entete-page__actions">{c()}</div> })}

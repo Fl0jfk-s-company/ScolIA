@@ -6,3 +6,5 @@
 .anp-ligne__identite { display: flex; flex-direction: column; min-width: 12rem; }
 .anp-nom { font-weight: 600; }
 .anp-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+.anp-gestes { flex-basis: 100%; margin-top: 0.5rem; }
+.anp-gestes summary { cursor: pointer; }

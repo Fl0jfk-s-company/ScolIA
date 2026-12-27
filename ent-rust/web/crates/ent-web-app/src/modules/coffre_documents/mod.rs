@@ -5,6 +5,8 @@
 //! Le serveur reste l'autorité : lien avec autorité parentale relu au jour, sensibilité, parents séparés, document
 //! annulé ou remplacé. Rien de ce que l'écran affiche ne dépend d'un droit lu côté client.
 
+mod acces;
+mod envois;
 pub mod modele;
 
 use ent_types::documents_coffre::{AccuseDto, FiltreCoffreDto, LigneCoffreDto, NonOuvertDto};
@@ -134,6 +136,8 @@ fn Coffre(famille: bool, demandeur: bool) -> impl IntoView {
             }}
         </section>
         {move || moteur.get().a("documents.registre.lire").then(|| view! { <Suivi/> })}
+        {move || moteur.get().a("documents.emettre").then(|| view! { <envois::Envois/> })}
+        <acces::AccesTemporaires/>
     }
 }
 

@@ -14,7 +14,11 @@
 
 pub mod accueil;
 pub mod commission;
+pub mod conseil;
+pub mod conseil_seance;
+pub mod conseil_suites;
 mod creation_retenues;
+pub mod effacement;
 pub mod execution;
 pub mod famille;
 pub mod fiche;
@@ -28,8 +32,10 @@ pub mod modele_d8;
 pub mod modele_d9;
 pub mod pilotage;
 pub mod procedure_actions;
+pub mod procedure_complements;
 pub mod procedures;
 pub mod punitions;
+pub mod quotidien;
 pub mod remises;
 pub mod retenues;
 pub mod suivis;
@@ -62,6 +68,13 @@ use modele::{
 
 pub use accueil::PageAccueil;
 pub use commission::{PageCommission, PageSeanceCommission};
+pub use conseil::{PageConseil, PageMembresConseil, PagePlanifierSeance};
+pub use conseil_seance::PageSeanceConseil;
+pub use conseil_suites::{PageDossierMembre, PageProcedureConseil, PageRecoursSanction};
+pub use effacement::{
+    PageContestationsFaits, PageDossierDroits, PageEffacement, PageEffacementFamille,
+    PageSanctionExterne,
+};
 pub use execution::{PageExecution, PageExecutionSanction};
 pub use famille::PageProcedureFamille;
 pub use fiche::PageIncident;
@@ -69,6 +82,7 @@ pub use harcelement::{PageHarcelement, PageSignaler, PageSituation};
 pub use pilotage::{PagePilotage, PageSyntheseConseil};
 pub use procedures::{PageProcedure, PageProcedures};
 pub use punitions::{PageASuivre, PageDonnerPunition, PageMesPunitions};
+pub use quotidien::{PageConfiscations, PageContestations, PageExclusions, PageObservations};
 pub use remises::{PageRemises, PageSaisines};
 pub use retenues::{PagePlanningRetenues, PageSeanceRetenue};
 pub use suivis::{PageSuivi, PageSuivis};
@@ -94,6 +108,13 @@ fn ton_etat(etat: &str) -> TonEtat {
 /// La personne connectée a le profil direction (affichage seulement : le serveur revérifie).
 fn est_direction() -> Signal<bool> {
     a_le_profil(Role::Direction)
+}
+
+/// Gestes que le serveur réserve à la direction : un bouton qu'il refuserait ne s'affiche pas.
+#[component]
+fn ReserveDirection(children: ChildrenFn) -> impl IntoView {
+    let direction = est_direction();
+    view! { <Show when=move || direction.get()>{children()}</Show> }
 }
 
 /// La personne connectée a ce profil (affichage seulement).
@@ -137,6 +158,7 @@ pub fn PageDeclarerIncident() -> impl IntoView {
             titre="Déclarer un incident".to_string()
             sous_titre="Décrivez ce que vous avez vu ou entendu, sans interprétation. La vie scolaire prend le relais : vous serez informé de l'avancement, en un mot.".to_string()
         />
+        <conseil_suites::MesSeancesConseil/>
         {move || recu.get().map(|d| view! { <AccuseDeclaration d=d/> })}
         <FormulaireDeclaration version=version recu=recu/>
         <section class="classe-section" aria-labelledby="dis-rapports">

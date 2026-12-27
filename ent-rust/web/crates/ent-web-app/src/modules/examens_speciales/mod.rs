@@ -444,6 +444,8 @@ fn OrauxContenu(epreuve: Uuid, rep: Repertoire) -> impl IntoView {
                 Some(Ok(l)) => view! { <ul class="jvs-liste">{l.into_iter().map(|s| view! { <LigneSujet s=s rep=rep.get_value() ecriture=ecriture/> }).collect_view()}</ul> }.into_any(),
             }}
 
+            {move || moteur.get().a("examens.session_gerer").then(|| view! { <DeposerQuestion rep=rep.get_value() ecriture=ecriture/> })}
+
             <h3 class="vs-section-titre">"Passages"</h3>
             {move || match passages.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement des passages…"/> }.into_any(),
@@ -554,6 +556,7 @@ fn LignePassage(
     ecriture: Ecriture,
 ) -> impl IntoView {
     let id = p.id;
+    let moteur = use_droits_moteur();
     let verrouille = p.verrouille;
     let planifie = p.etat == "planifie";
     let ouvert = RwSignal::new(false);
@@ -629,6 +632,14 @@ fn LignePassage(
                 })}
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>"Notes"</Bouton>
             </div>
+            {(p.etat == "absent").then(|| {
+                let (candidat, rep, juries) = (p.candidat_id, rep.clone(), juries.clone());
+                view! {
+                    {move || moteur.get().a("examens.session_gerer").then(|| view! {
+                        <Rattrapage passage=id candidat=candidat rep=rep.clone() juries=juries.clone() ecriture=ecriture/>
+                    })}
+                }
+            })}
             {move || ouvert.get().then(|| view! {
                 <div class="exa-detail">
                     <RetourEcriture ecriture=ecrit/>
@@ -652,6 +663,107 @@ fn LignePassage(
                 </div>
             })}
         </li>
+    }
+}
+
+/// Grand oral : la question préparée par le candidat, qui sera tirée le jour du passage.
+#[component]
+fn DeposerQuestion(rep: Repertoire, ecriture: Ecriture) -> impl IntoView {
+    let candidat = RwSignal::new(String::new());
+    let texte = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let o_cand = options(&rep.candidats, Some("—"));
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let Ok(c) = Uuid::parse_str(&candidat.get_untracked()) else {
+            return erreur.set(Some("Choisissez le candidat.".into()));
+        };
+        let t = texte.get_untracked().trim().to_string();
+        if t.is_empty() {
+            return erreur.set(Some("Écrivez la question.".into()));
+        }
+        erreur.set(None);
+        ecriture.lancer(async move {
+            session_web::client()
+                .examens_oral_question_deposer(c, &t)
+                .await?;
+            texte.set(String::new());
+            Ok("Question déposée.".to_string())
+        });
+    };
+    view! {
+        <details>
+            <summary>"Déposer une question de grand oral"</summary>
+            <form class="exa-formulaire" on:submit=soumettre novalidate=true>
+                <Selection id="exa-q-cand" libelle="Candidat" valeur=candidat options=o_cand requis=true/>
+                <ZoneTexte id="exa-q-texte" libelle="Question" valeur=texte requis=true/>
+                {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+                <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Déposer"</Bouton>
+            </form>
+        </details>
+    }
+}
+
+/// Un passage marqué absent se rattrape par un nouveau passage ; l'absence reste en trace.
+#[component]
+fn Rattrapage(
+    passage: Uuid,
+    candidat: Uuid,
+    rep: Repertoire,
+    juries: Vec<JuryDto>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let jury = RwSignal::new(String::new());
+    let salle = RwSignal::new(String::new());
+    let jour = RwSignal::new(String::new());
+    let debut = RwSignal::new(String::new());
+    let fin = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let o_jury: Vec<(String, String)> = std::iter::once((String::new(), "—".to_string()))
+        .chain(juries.iter().map(|j| (j.id.to_string(), j.libelle.clone())))
+        .collect();
+    let o_salle = options(&rep.salles, Some("Aucune"));
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        match valider_passage_oral(
+            &candidat.to_string(),
+            &jury.get_untracked(),
+            &salle.get_untracked(),
+            &jour.get_untracked(),
+            &debut.get_untracked(),
+            &fin.get_untracked(),
+        ) {
+            Err(m) => erreur.set(Some(m)),
+            Ok(n) => {
+                erreur.set(None);
+                ecriture.lancer(async move {
+                    session_web::client()
+                        .examens_oral_rattrapage(
+                            passage,
+                            n.jury_id,
+                            n.salle_epreuve_id,
+                            n.debut,
+                            n.fin,
+                        )
+                        .await?;
+                    Ok("Rattrapage planifié.".to_string())
+                });
+            }
+        }
+    };
+    view! {
+        <details>
+            <summary>"Planifier un rattrapage"</summary>
+            <form class="exa-formulaire" on:submit=soumettre novalidate=true>
+                <Selection id=format!("exa-rat-j-{passage}") libelle="Jury" valeur=jury options=o_jury requis=true/>
+                <Selection id=format!("exa-rat-s-{passage}") libelle="Salle" valeur=salle options=o_salle/>
+                <ChampTexte id=format!("exa-rat-d-{passage}") libelle="Jour" valeur=jour genre="date" requis=true/>
+                <ChampTexte id=format!("exa-rat-h-{passage}") libelle="Début (heure de Paris)" valeur=debut genre="time" requis=true/>
+                <ChampTexte id=format!("exa-rat-f-{passage}") libelle="Fin" valeur=fin genre="time" requis=true/>
+                {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+                <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Planifier le rattrapage"</Bouton>
+            </form>
+        </details>
     }
 }
 

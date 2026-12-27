@@ -1,0 +1,16 @@
+[
+  {
+    "agent_id": "00000000-0000-0000-0000-000000000001",
+    "nom": "Camille Martin",
+    "type_habilitation": "sst",
+    "echeance": "2027-01-10",
+    "statut": "a_renouveler"
+  },
+  {
+    "agent_id": "00000000-0000-0000-0000-000000000001",
+    "nom": "Camille Martin",
+    "type_habilitation": "incendie",
+    "echeance": null,
+    "statut": "manquante"
+  }
+]

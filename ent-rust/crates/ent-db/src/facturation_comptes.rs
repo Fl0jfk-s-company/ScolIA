@@ -121,6 +121,27 @@ impl From<CompteRow> for CompteDto {
     }
 }
 
+/// Rattache à un organisme un compte payeur encore libre ; `false` s'il ne l'est pas. Droits et journal : `organismes.rs`.
+pub(crate) async fn rattacher_organisme_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    compte: Uuid,
+    organisme: Uuid,
+) -> Result<bool, EntDbError> {
+    let n = sqlx::query(
+        "UPDATE ent_fin_compte SET organisme_id = $3, updated_at = now()
+          WHERE etablissement_id = $1 AND id = $2 AND type_debiteur = 'organisme' AND organisme_id IS NULL",
+    )
+    .bind(etab)
+    .bind(compte)
+    .bind(organisme)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?
+    .rows_affected();
+    Ok(n > 0)
+}
+
 async fn compte_row(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<CompteRow, EntDbError> {
     sqlx::query_as::<_, CompteRow>(&format!("{SELECT_COMPTE} AND id = $2"))
         .bind(etab)
@@ -893,6 +914,26 @@ impl PgEnt {
             Some(actor),
         )
         .await?;
+        // Une seconde demande sur la tâche déjà ouverte en garde le nouveau commentaire.
+        sqlx::query(
+            "UPDATE ent_fin_tache SET detail = $6
+              WHERE etablissement_id = $1 AND nature = 'demande_repartition' AND eleve_id = $2
+                AND categorie = $3 AND compte_id = $4 AND statut = 'ouverte' AND detail <> $6 AND cree_par = $5",
+        )
+        .bind(etab)
+        .bind(b.eleve_id)
+        .bind(&b.categorie)
+        .bind(mon_compte)
+        .bind(actor)
+        .bind(
+            format!("demande d'un payeur : changement de répartition ({commentaire}) ; rien ne change sans acceptation ou pièce")
+                .chars()
+                .take(300)
+                .collect::<String>(),
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         journaliser_tx(
             &mut tx,
             &Acte::new(etab, Some(actor), role, Chemin::Famille, "repartition.demander", "tache")
@@ -1592,26 +1633,6 @@ async fn prise_en_charge_dto(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> R
         plafond_centimes: r.7,
         statut: r.8,
     })
-}
-
-/// Rattache un compte « organisme » encore libre à sa fiche d'organisme ; nombre de comptes modifiés (0 ou 1).
-/// Les droits et la trace sont à la charge de l'appelant (`organismes.rs`), dans la même transaction.
-pub(crate) async fn rattacher_organisme(
-    conn: &mut sqlx::PgConnection,
-    etab: uuid::Uuid,
-    compte: uuid::Uuid,
-    organisme: uuid::Uuid,
-) -> Result<u64, sqlx::Error> {
-    let fait = sqlx::query(
-        "UPDATE ent_fin_compte SET organisme_id = $3, updated_at = now()
-          WHERE etablissement_id = $1 AND id = $2 AND type_debiteur = 'organisme' AND organisme_id IS NULL",
-    )
-    .bind(etab)
-    .bind(compte)
-    .bind(organisme)
-    .execute(conn)
-    .await?;
-    Ok(fait.rows_affected())
 }
 
 #[cfg(test)]

@@ -21,7 +21,7 @@ struct EcranQuiAppeler: View {
                 }
                 ForEach(trouves) { n in
                     Section(n.libelle) {
-                        if let poste = n.poste { Text("Poste \(poste)").font(.footnote) }
+                        if let poste = n.poste { Text("Poste \(poste)").font(Academie.police(.footnote)) }
                         ForEach(QuiAppeler.appelables(n), id: \.titre) { a in bouton(a) }
                     }
                 }

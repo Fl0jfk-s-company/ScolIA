@@ -9,16 +9,24 @@
 //! * arrondi au centime « demi vers l'extérieur », ligne par ligne ;
 //! * maladie et allocations familiales employeur : **taux unique** depuis le 01/01/2026 (LFSS 2025, art. 18 : taux réduits supprimés,
 //!   fondus dans la réduction générale) ; avant 2026, seuils des taux réduits appréciés sur le mois ;
-//! * réduction générale (RGDU) appréciée **sur le mois** [NV : régularisation annuelle] ; SMIC propre à la réduction
+//! * **régularisation progressive** (plafond : CSS, art. R242-2) : assiettes plafonnées, tranche 2, chômage, APEC, CET et
+//!   abattement CSG calculés sur le cumul de l'année (rémunérations et plafonds) moins ce qui l'a déjà été ; les cumuls
+//!   `reg_*` portent ce suivi (une reprise en cours d'année les fournit, sinon la régularisation repart du premier mois calculé) ;
+//! * réduction générale (RGDU) : **régularisation progressive** sur les cumuls de l'année ; SMIC propre à la réduction
 //!   (`rgdu_smic_horaire` : celui du 1er janvier, toute l'année 2026), augmenté des heures supplémentaires et complémentaires ;
-//!   rémunération = **tout** le brut soumis, majorations comprises ;
+//!   rémunération = **tout** le brut soumis, majorations comprises ; part retraite complémentaire limitée à
+//!   `rgdu_retraite_compl_max` et ventilée sur sa propre rubrique (montant × 6,01 % / coefficient maximal) ;
 //! * réduction plafonnée aux cotisations patronales qu'elle couvre (maladie, vieillesse, allocations, FNAL, CSA, chômage, retraite
 //!   complémentaire et CEG, AT/MP dans la limite de `rgdu_at_mp_max` de la rémunération) [NV] ; prévoyance sur la tranche 1 [NV] ;
 //! * heures d'absence au-delà de l'horaire du contrat (mois de 23 jours ouvrés) : la retenue s'arrête au salaire de base ;
 //! * heures supplémentaires exonérées d'impôt : montant **net**, brut des heures moins la quote-part (brut des heures / brut
 //!   total) des cotisations et CSG déductibles, appliquée au mois [NV] ;
-//! * apprenti : cotisations salariales et CSG sur la part du brut au-delà du seuil (en part du SMIC) ; stagiaire : cotisations
-//!   (hors chômage, retraite complémentaire, prévoyance) et CSG sur la part au-delà de la franchise [NV] ;
+//! * apprenti : cotisations salariales et CSG sur la part du brut au-delà du seuil (en part du SMIC) ; contrat antérieur au
+//!   1er mars 2025 : seuil `apprenti_seuil_smic_anterieur` et aucune CSG ni CRDS ; stagiaire : cotisations (hors chômage,
+//!   retraite complémentaire, prévoyance) et CSG sur la part au-delà de la franchise [NV] ;
+//! * net imposable : la part patronale de la complémentaire santé est réintégrée, **pas** celle de la prévoyance (CGI, art. 83,
+//!   1° quater ; son dépassement du plafond de déduction n'est pas calculé) ; apprentis et stagiaires : exonérés jusqu'à
+//!   `exoneration_ir_apprenti_plafond` par an (CGI, art. 81 bis) ;
 //! * net social = brut moins toutes les retenues salariales (CSG et CRDS, prévoyance et complémentaire santé comprises) [NV].
 
 use crate::catalogue as rub;
@@ -108,6 +116,19 @@ pub fn valider(e: &Entrees) -> Result<(), ErreurCalcul> {
     Ok(())
 }
 
+/// Proratisation du plafond d'un mois (CSS, art. R242-2), en millionièmes : jours calendaires employés moins les jours
+/// d'absence non rémunérée, sur les jours du mois. Jamais nul (le moteur exige ]0 ; 1]) : un mois entier non payé rend 1.
+pub fn prorata_plafond(
+    jours_mois: u32,
+    jours_employes: u32,
+    jours_absence_non_remuneree: u32,
+) -> i64 {
+    let j = i64::from(jours_mois.max(1));
+    let e = i64::from(jours_employes).min(j);
+    let reste = (e - i64::from(jours_absence_non_remuneree)).max(0);
+    crate::montant::rapport(reste, UN, j).clamp(1, UN)
+}
+
 /// Assiettes d'une rémunération `x` (plafonnée, tranche 2, totale).
 struct Assiettes {
     total: i64,
@@ -156,7 +177,11 @@ impl Sortie {
         self.push(
             rubrique,
             nature,
-            base_sal.max(base_pat),
+            if base_pat.abs() > base_sal.abs() {
+                base_pat
+            } else {
+                base_sal
+            },
             taux_sal,
             taux_pat,
             ms,
@@ -378,9 +403,9 @@ pub fn calculer(
     let smic_mensuel = rapport(smic_horaire, heures_remunerees, 100);
     let pss = l.val("plafond_ss_mensuel", "");
     let plafond = pm_de(pss, e.prorata_plafond_pm);
-    let t2_max = pm_de(plafond, l.val("pss_multiple_t2", "") - UN);
 
     // Rémunérations soumises : salariale et patronale (apprenti, stagiaire).
+    let ancien_apprenti = apprenti && e.apprentissage_avant_mars_2025;
     let (brut_sal, brut_pat) = if stagiaire {
         let franchise = pm_de(
             rapport(l.val("plafond_ss_horaire", ""), heures_remunerees, 100),
@@ -389,19 +414,58 @@ pub fn calculer(
         let exces = (brut - franchise).max(0);
         (exces, exces)
     } else if apprenti {
-        let seuil = pm_de(smic_mensuel, l.val("apprenti_seuil_smic", ""));
+        let code = if ancien_apprenti {
+            "apprenti_seuil_smic_anterieur"
+        } else {
+            "apprenti_seuil_smic"
+        };
+        let seuil = pm_de(smic_mensuel, l.val(code, ""));
         ((brut - seuil).max(0), brut.max(0))
     } else {
         (brut.max(0), brut.max(0))
     };
-    let a_sal = assiettes(brut_sal, plafond, t2_max);
-    let a_pat = assiettes(brut_pat, plafond, t2_max);
+    // Régularisation progressive : cumul de l'année moins ce qui a déjà été soumis (t1, chômage : jamais négatifs ; t2 et CET
+    // peuvent l'être, c'est la régularisation).
+    let multiple_t2 = l.val("pss_multiple_t2", "") - UN;
+    let prec_plafond = cumuls.get("reg_plafond");
+    let prec_sal = cumuls.get("reg_rem_sal");
+    let prec_pat = cumuls.get("reg_rem_pat");
+    let cum_plafond = prec_plafond + plafond;
+    let cum_sal = prec_sal + brut_sal;
+    let cum_pat = prec_pat + brut_pat;
+    let du_mois = |prec: i64, cum: i64, total: i64| {
+        let p = assiettes(prec, prec_plafond, pm_de(prec_plafond, multiple_t2));
+        let c = assiettes(cum, cum_plafond, pm_de(cum_plafond, multiple_t2));
+        Assiettes {
+            total,
+            t1: c.t1 - p.t1,
+            t2: c.t2 - p.t2,
+        }
+    };
+    let a_sal = du_mois(prec_sal, cum_sal, brut_sal);
+    let a_pat = du_mois(prec_pat, cum_pat, brut_pat);
     let hors_stagiaire = !stagiaire;
-    let plafond_chomage = pm_de(plafond, l.val("pss_multiple_chomage", ""));
+    let multiple_chomage = l.val("pss_multiple_chomage", "");
+    let borne = |prec: i64, cum: i64, multiple: i64| {
+        cum.min(pm_de(cum_plafond, multiple)) - prec.min(pm_de(prec_plafond, multiple))
+    };
+    let chomage_sal_base = borne(prec_sal, cum_sal, multiple_chomage);
+    let chomage_pat_base = borne(prec_pat, cum_pat, multiple_chomage);
+    let cet_base = |prec: i64, cum: i64| {
+        let due = |x: i64, p: i64| {
+            if x > p {
+                x.min(p + pm_de(p, multiple_t2))
+            } else {
+                0
+            }
+        };
+        due(cum, cum_plafond) - due(prec, prec_plafond)
+    };
     let effectif = l.val("effectif_moyen", "");
 
     // ---- 3. Cotisations ---------------------------------------------------------------------------------------------------
-    if brut_pat > 0 || brut_sal > 0 {
+    let a_regulariser = prec_sal > prec_plafond || prec_pat > prec_plafond;
+    if brut_pat > 0 || brut_sal > 0 || a_regulariser {
         // Maladie : taux unique depuis 2026 ; avant, taux réduit jusqu'au seuil (en part du SMIC).
         let t = taux_selon_seuil(
             &l,
@@ -499,7 +563,7 @@ pub fn calculer(
             );
         }
         if hors_stagiaire {
-            let chomage_pat = a_pat.total.min(plafond_chomage);
+            let chomage_pat = chomage_pat_base;
             s.ligne(
                 rub::CHOMAGE,
                 Nature::Cotisation,
@@ -531,17 +595,9 @@ pub fn calculer(
                     Some(l.val("taux_retraite_compl_pat", cle)),
                 );
             }
-            // CET : due sur la rémunération qui dépasse le plafond, assiette tranches 1 et 2.
-            let cet_s = if a_sal.total > plafond {
-                a_sal.t1 + a_sal.t2
-            } else {
-                0
-            };
-            let cet_p = if a_pat.total > plafond {
-                a_pat.t1 + a_pat.t2
-            } else {
-                0
-            };
+            // CET : due sur la rémunération qui dépasse le plafond (cumul de l'année), assiette tranches 1 et 2.
+            let cet_s = cet_base(prec_sal, cum_sal);
+            let cet_p = cet_base(prec_pat, cum_pat);
             s.ligne(
                 rub::CET,
                 Nature::Cotisation,
@@ -554,8 +610,8 @@ pub fn calculer(
                 s.ligne(
                     rub::APEC,
                     Nature::Cotisation,
-                    a_sal.total.min(plafond_chomage),
-                    a_pat.total.min(plafond_chomage),
+                    chomage_sal_base,
+                    chomage_pat_base,
                     Some(l.val("taux_apec_sal", "")),
                     Some(l.val("taux_apec_pat", "")),
                 );
@@ -635,23 +691,14 @@ pub fn calculer(
     // SMIC de la réduction générale : paramètre distinct du SMIC en vigueur (gelé au 1er janvier).
     let smic_rgdu = rapport(l.val("rgdu_smic_horaire", ""), heures_remunerees, 100);
     let rem_rgdu = brut_pat.max(0);
-    if hors_stagiaire && smic_rgdu > 0 && rem_rgdu > 0 && rem_rgdu < pm_de(smic_rgdu, seuil_rgdu) {
-        let tmin = l.val("rgdu_tmin", "");
-        let tdelta = if effectif < l.val("seuil_effectif_50", "") {
-            l.val("rgdu_tdelta_moins_50", "")
-        } else {
-            l.val("rgdu_tdelta_50_et_plus", "")
-        };
-        let puissance = l.val("rgdu_puissance", "");
-        // Coefficient exact en virgule fixe (10^18), puis arrondi au dix-millième : aucun arrondi intermédiaire.
-        let fixe = crate::montant::ECHELLE_FIXE;
-        let ratio_fp =
-            seuil_rgdu as i128 * smic_rgdu as i128 * (fixe / UN as i128) / rem_rgdu as i128;
-        let x_fp = ((ratio_fp - fixe) / 2).clamp(0, fixe);
-        let pw_fp = crate::montant::puissance_fixe(x_fp, puissance);
-        let exact_fp = tmin as i128 * fixe + tdelta as i128 * pw_fp; // en millionièmes × 10^18
-        let coef_rgdu = crate::montant::arrondi_div(exact_fp, fixe * 100) as i64 * 100;
-        let plafond_cotis = s.pat(&[
+    // Régularisation progressive : coefficient sur les cumuls de l'année, moins les réductions déjà accordées.
+    let (mut rgdu_smic, mut rgdu_rem, mut rgdu_cap, mut rgdu_mois, mut rgdu_aa_mois) =
+        (0, 0, 0, 0, 0);
+    if hors_stagiaire {
+        rgdu_smic = smic_rgdu;
+        rgdu_rem = rem_rgdu;
+        let retraite = s.pat(&[rub::RETRAITE_T1, rub::RETRAITE_T2, rub::CEG_T1, rub::CEG_T2]);
+        rgdu_cap = s.pat(&[
             rub::MALADIE,
             rub::VIEILLESSE_PLAFONNEE,
             rub::VIEILLESSE_DEPLAFONNEE,
@@ -659,32 +706,77 @@ pub fn calculer(
             rub::FNAL,
             rub::CSA,
             rub::CHOMAGE,
-            rub::RETRAITE_T1,
-            rub::RETRAITE_T2,
-            rub::CEG_T1,
-            rub::CEG_T2,
         ]) + s
             .pat(&[rub::AT_MP])
             .min(pm_de(rem_rgdu, l.val("rgdu_at_mp_max", "")));
-        let red = pm_de(rem_rgdu, coef_rgdu).min(plafond_cotis);
+        if retraite != 0 {
+            rgdu_cap += retraite.min(pm_de(rem_rgdu, l.val("rgdu_retraite_compl_max", "")));
+        }
+        let cum_smic = cumuls.get("reg_smic_rgdu") + rgdu_smic;
+        let cum_rem = cumuls.get("reg_rem_rgdu") + rgdu_rem;
+        let cum_cap = cumuls.get("reg_rgdu_cap") + rgdu_cap;
+        let prec = cumuls.get("reg_rgdu");
+        let prec_aa = cumuls.get("reg_rgdu_aa");
+        let mut cible = 0;
+        let mut cible_aa = 0;
+        let mut coef_rgdu = 0;
+        if cum_smic > 0 && cum_rem > 0 && cum_rem < pm_de(cum_smic, seuil_rgdu) {
+            let tmin = l.val("rgdu_tmin", "");
+            let tdelta = if effectif < l.val("seuil_effectif_50", "") {
+                l.val("rgdu_tdelta_moins_50", "")
+            } else {
+                l.val("rgdu_tdelta_50_et_plus", "")
+            };
+            let puissance = l.val("rgdu_puissance", "");
+            // Coefficient exact en virgule fixe (10^18), puis arrondi au dix-millième : aucun arrondi intermédiaire.
+            let fixe = crate::montant::ECHELLE_FIXE;
+            let ratio_fp =
+                seuil_rgdu as i128 * cum_smic as i128 * (fixe / UN as i128) / cum_rem as i128;
+            let x_fp = ((ratio_fp - fixe) / 2).clamp(0, fixe);
+            let pw_fp = crate::montant::puissance_fixe(x_fp, puissance);
+            let exact_fp = tmin as i128 * fixe + tdelta as i128 * pw_fp; // en millionièmes × 10^18
+            coef_rgdu = crate::montant::arrondi_div(exact_fp, fixe * 100) as i64 * 100;
+            cible = pm_de(cum_rem, coef_rgdu).min(cum_cap).max(0);
+            if cible > 0 {
+                cible_aa =
+                    rapport(cible, l.val("rgdu_retraite_compl_max", ""), tmin + tdelta).min(cible);
+            }
+        }
+        rgdu_mois = cible - prec;
+        rgdu_aa_mois = cible_aa - prec_aa;
+        let taux = (coef_rgdu > 0).then_some(coef_rgdu);
         s.push(
             rub::RGDU,
             Nature::Reduction,
             rem_rgdu,
             None,
-            Some(coef_rgdu),
+            taux,
             0,
-            -red,
+            -(rgdu_mois - rgdu_aa_mois),
+        );
+        s.push(
+            rub::RGDU_RETRAITE,
+            Nature::Reduction,
+            rem_rgdu,
+            None,
+            taux,
+            0,
+            -rgdu_aa_mois,
         );
     }
 
     // ---- 5. CSG et CRDS -----------------------------------------------------------------------------------------------------
-    let reintegre_pat = s.pat(&[rub::PREVOYANCE, rub::MUTUELLE]);
-    let plafond_csg = pm_de(plafond, l.val("pss_multiple_csg", ""));
-    let abattue = brut_sal.min(plafond_csg);
-    let assiette_csg = pm_de(abattue, UN - l.val("abattement_csg_crds", ""))
-        + (brut_sal - abattue)
-        + reintegre_pat;
+    let reintegre_csg = s.pat(&[rub::PREVOYANCE, rub::MUTUELLE]);
+    // Impôt : la santé est un complément de rémunération imposable, la prévoyance non.
+    let reintegre_ir = s.pat(&[rub::MUTUELLE]);
+    let multiple_csg = l.val("pss_multiple_csg", "");
+    let abattue = borne(prec_sal, cum_sal, multiple_csg);
+    // Apprenti sous contrat antérieur au 1er mars 2025 : exonéré de CSG et de CRDS.
+    let assiette_csg = if ancien_apprenti {
+        0
+    } else {
+        pm_de(abattue, UN - l.val("abattement_csg_crds", "")) + (brut_sal - abattue) + reintegre_csg
+    };
     s.ligne(
         rub::CSG_DEDUCTIBLE,
         Nature::Cotisation,
@@ -737,7 +829,15 @@ pub fn calculer(
     } else {
         0
     };
-    let net_imposable = net_social + csg_nd_crds + reintegre_pat - exo_ir;
+    let imposable = net_social + csg_nd_crds + reintegre_ir - exo_ir;
+    let exo_apprenti = if (apprenti || stagiaire) && imposable > 0 {
+        let reste =
+            l.val("exoneration_ir_apprenti_plafond", "") - cumuls.get("exoneration_ir_apprenti");
+        imposable.min(reste.max(0))
+    } else {
+        0
+    };
+    let net_imposable = imposable - exo_apprenti;
 
     let non_soumis = primes_non_soumises + e.indemnites_non_soumises_centimes;
     if primes_non_soumises > 0 {
@@ -824,6 +924,15 @@ pub fn calculer(
         ("heures", heures_remunerees),
         ("heures_sup", h_sup),
         ("exoneration_ir_hs", exo_ir),
+        ("exoneration_ir_apprenti", exo_apprenti),
+        ("reg_plafond", plafond),
+        ("reg_rem_sal", brut_sal),
+        ("reg_rem_pat", brut_pat),
+        ("reg_smic_rgdu", rgdu_smic),
+        ("reg_rem_rgdu", rgdu_rem),
+        ("reg_rgdu_cap", rgdu_cap),
+        ("reg_rgdu", rgdu_mois),
+        ("reg_rgdu_aa", rgdu_aa_mois),
         ("cout_employeur", cout),
     ] {
         *c.valeurs.entry(k.to_string()).or_insert(0) += v;
@@ -918,6 +1027,17 @@ fn canonique(b: &Bulletin) -> String {
 
 pub fn empreinte_de(b: &Bulletin) -> String {
     sha256_hex(canonique(b).as_bytes())
+}
+
+/// Relecture d'un bulletin **enregistré** (lignes, totaux, références et cumuls conservés) : aucun recalcul, donc une évolution
+/// du moteur ne le rend pas illisible. L'ordre canonique est rétabli et l'empreinte vérifiée (intégrité).
+pub fn reconstituer(mut b: Bulletin) -> Result<Bulletin, String> {
+    b.lignes.sort();
+    b.references.sort();
+    if empreinte_de(&b) != b.empreinte {
+        return Err("le bulletin conservé ne correspond plus à son empreinte".to_string());
+    }
+    Ok(b)
 }
 
 /// Rejeu (R-RH51) : recalcule avec les mêmes entrées, le même instantané du référentiel et les mêmes cumuls d'entrée, et compare

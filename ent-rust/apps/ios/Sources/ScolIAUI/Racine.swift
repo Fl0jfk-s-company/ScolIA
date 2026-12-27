@@ -42,6 +42,8 @@ public struct RacineScolIA: View {
                 }
             }
         }
+        // Texte sans style explicite : Inter (les styles nommés passent par `Academie.police`).
+        .font(Academie.police(.body))
         .task { modele.appareilSansVerrou = Verrou.appareilSansCode() }
         // Lien d'invitation (Universal Link https://<etab>.scolia.fr/rejoindre?invitation=…).
         .onOpenURL { modele.rattacher($0.absoluteString) }
@@ -85,7 +87,7 @@ struct EcranRattachement: View {
                     Button("Continuer") { modele.rattacher(saisie) }
                         .disabled(saisie.isEmpty || modele.occupe)
                     // Recherche par nom ou ville : API d'annuaire public manquante (docs/MOBILE.md).
-                    Text("Recherche par nom ou ville : bientôt disponible.").font(.footnote).foregroundStyle(.secondary)
+                    Text("Recherche par nom ou ville : bientôt disponible.").font(Academie.police(.footnote)).foregroundStyle(.secondary)
                 }
                 if let e = modele.erreur { Section { MessageErreur(texte: e) } }
                 if !modele.rattachements.isEmpty {
@@ -175,8 +177,8 @@ struct EcranVerrou: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Image(systemName: "lock.fill").font(.largeTitle).accessibilityHidden(true)
-            Text("ScolIA est verrouillée").font(.title2).accessibilityAddTraits(.isHeader)
+            Image(systemName: "lock.fill").font(Academie.police(.largeTitle)).accessibilityHidden(true)
+            Text("ScolIA est verrouillée").font(Academie.police(.title2)).accessibilityAddTraits(.isHeader)
             Button("Déverrouiller") { Task { await deverrouiller() } }.buttonStyle(.borderedProminent)
         }
         .task { await deverrouiller() }
@@ -195,11 +197,11 @@ struct EcranMiseAJour: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Image(systemName: "arrow.down.app").font(.largeTitle).accessibilityHidden(true)
-            Text("Mise à jour nécessaire").font(.title2).accessibilityAddTraits(.isHeader)
+            Image(systemName: "arrow.down.app").font(Academie.police(.largeTitle)).accessibilityHidden(true)
+            Text("Mise à jour nécessaire").font(Academie.police(.title2)).accessibilityAddTraits(.isHeader)
             Text(message).multilineTextAlignment(.center)
             Text("Vos données restent sur le serveur de l'établissement : rien n'est perdu.")
-                .font(.footnote).multilineTextAlignment(.center)
+                .font(Academie.police(.footnote)).multilineTextAlignment(.center)
             Button("Mettre à jour") {
                 // Fiche de l'appli : `itms-apps://` ouvre l'App Store ; l'identifiant viendra avec la publication (MB14).
                 if let u = URL(string: "itms-apps://apps.apple.com/app/scolia") { ouvrir(u) }
@@ -218,8 +220,8 @@ struct BandeauAvertissement: View {
     let avertissement: Avertissement
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(avertissement.titre).font(.subheadline.bold())
-            Text(avertissement.texte).font(.footnote)
+            Text(avertissement.titre).font(Academie.police(.subheadline).bold())
+            Text(avertissement.texte).font(Academie.police(.footnote))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)

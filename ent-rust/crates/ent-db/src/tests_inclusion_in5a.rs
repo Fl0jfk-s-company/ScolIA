@@ -87,6 +87,11 @@ async fn in5a_reunions_convocations_releve_compte_rendu_et_diffusion() {
     assert!(refus(ent.inclusion_reunion_convoquer_for_actor(etab, dir, "direction", r.id, conv("cpe", Some(agent_cpe), None, Some("X"))).await), "un seul des trois");
     assert!(refus(ent.inclusion_reunion_convoquer_for_actor(etab, dir, "direction", r.id, conv("cpe", Some(agent_sans_compte), None, None)).await));
     assert!(introuvable(ent.inclusion_reunion_convoquer_for_actor(etab, dir, "direction", r.id, conv("cpe", Some(Uuid::new_v4()), None, None)).await));
+    // Liste des personnes convocables : les titulaires de cet élève, jamais ceux d'un autre ; gestionnaires seulement.
+    assert!(interdit(ent.inclusion_reunion_convocables_for_actor(etab, prof, "prof", r.id).await));
+    let possibles = ent.inclusion_reunion_convocables_for_actor(etab, dir, "direction", r.id).await.unwrap();
+    assert!(possibles.iter().any(|c| c.user_id == par && c.qualite == "famille"));
+    assert!(possibles.iter().all(|c| c.user_id != par_tom));
     ent.inclusion_reunion_convoquer_for_actor(etab, dir, "direction", r.id, famille(par)).await.unwrap();
     assert!(refus(ent.inclusion_reunion_convoquer_for_actor(etab, dir, "direction", r.id, famille(par)).await), "déjà convoquée");
     ent.inclusion_reunion_convoquer_for_actor(etab, dir, "direction", r.id, conv("cpe", Some(agent_cpe), None, None)).await.unwrap();
@@ -223,4 +228,29 @@ async fn in5a_reunions_convocations_releve_compte_rendu_et_diffusion() {
     }
     let traces: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_inc_acces WHERE objet = 'reunion' AND acteur_user_id = $1").bind(dir).fetch_one(pool).await.unwrap();
     assert!(traces >= 10);
+}
+
+/// Élève protégé : un référent qui n'est pas dans le cercle ne planifie rien, ne lit ni réunions ni tutorat, et le
+/// journal ne lui donne pas son nom ; la direction garde l'accès.
+#[tokio::test]
+async fn in5a_eleve_protege_ferme_au_referent_tiers() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let etab = cast.etablissement_id;
+    let (dir, compta, lea) = (cast.direction.user_id, cast.compta.user_id, cast.eleve_lea_id);
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let agent = agent_de(&ent, etab, Some(compta), "Referent protege").await;
+    ent.inclusion_referent_designer_for_actor(etab, dir, "direction", crate::inclusion_in1::DesignerReferent { agent_id: agent }).await.unwrap();
+    let r = ent.inclusion_reunion_planifier_for_actor(etab, compta, "compta", plan(lea, jour)).await.unwrap();
+    sqlx::query("INSERT INTO ent_eleve_confidentialite (id, etablissement_id, eleve_id, niveau, motif_scelle, du, decide_par)
+                 VALUES ($1, $2, $3, 'renforcee', 'enc:v1:mesure', '2020-01-01', $4)")
+        .bind(Uuid::new_v4()).bind(etab).bind(lea).bind(dir).execute(ent.pool_verif()).await.unwrap();
+    assert!(introuvable(ent.inclusion_reunion_planifier_for_actor(etab, compta, "compta", plan(lea, jour)).await));
+    assert!(introuvable(ent.inclusion_reunions_for_actor(etab, compta, "compta", lea).await));
+    assert!(introuvable(ent.inclusion_reunion_comptes_rendus_for_actor(etab, compta, "compta", r.id).await));
+    assert!(introuvable(ent.inclusion_reunion_bilans_for_actor(etab, compta, "compta", r.id).await));
+    assert!(introuvable(ent.inclusion_tutorats_for_actor(etab, compta, "compta", lea).await));
+    let j = ent.inclusion_journal_for_actor(etab, compta, "compta", None, None).await.unwrap();
+    assert!(j.iter().any(|l| l.eleve_id == Some(lea)) && j.iter().filter(|l| l.eleve_id == Some(lea)).all(|l| l.eleve_nom.is_none()));
+    let d = ent.inclusion_reunions_for_actor(etab, dir, "direction", lea).await.unwrap();
+    assert_eq!(d.len(), 1);
 }

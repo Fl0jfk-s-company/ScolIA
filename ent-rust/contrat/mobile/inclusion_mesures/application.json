@@ -1,0 +1,5 @@
+{
+  "corps": null,
+  "route": "POST /inclusion/mesures/application",
+  "statut": 204
+}

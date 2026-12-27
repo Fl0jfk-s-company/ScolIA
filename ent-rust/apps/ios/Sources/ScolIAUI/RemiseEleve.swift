@@ -21,11 +21,14 @@ struct EcranRemiseEleve: View {
         List {
             if let i = info { Section { Text(i).accessibilityAddTraits(.updatesFrequently) } }
             Section {
-                Text("Cherchez l'élève : le serveur vous dit qui peut le prendre aujourd'hui.").font(.subheadline)
+                NavigationLink("Vérifier une carte de retrait") { EcranCarteRetrait(modele: modele) }
+            }
+            Section {
+                Text("Cherchez l'élève : le serveur vous dit qui peut le prendre aujourd'hui.").font(Academie.police(.subheadline))
                 TextField("Nom ou prénom", text: $saisie)
                     .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
-                if !FicheEleve.termeRecevable(saisie) { Text("Au moins deux caractères.").font(.caption).foregroundStyle(.red) }
+                if !FicheEleve.termeRecevable(saisie) { Text("Au moins deux caractères.").font(Academie.police(.caption)).foregroundStyle(.red) }
                 Button("Rechercher") {
                     if FicheEleve.termeRecevable(saisie) { terme = saisie.trimmingCharacters(in: .whitespaces); decalage = 0 }
                 }
@@ -34,7 +37,7 @@ struct EcranRemiseEleve: View {
                 do { return direct(try await modele.client!.listerEleves(terme, decalage: decalage)) }
                 catch ErreurApi.interdit { return direct(EleveListe()) }
             }) { l, _ in
-                Text(FicheEleve.resume(l)).font(.subheadline)
+                Text(FicheEleve.resume(l)).font(Academie.police(.subheadline))
                 ForEach(l.eleves) { e in
                     Button { info = nil; eleve = e } label: { Ligne(titre: FicheEleve.nomComplet(e), detail: e.classe) }
                 }
@@ -81,7 +84,7 @@ private struct RemiseUnEleve: View {
                 catch ErreurApi.introuvable { return direct(Optional<PersonnesPourRemise>.none) }
             }) { p, _ in
                 if let p {
-                    if let b = RemiseEleve.messageBlocage(p) { Section { Text(b).font(.headline) } }
+                    if let b = RemiseEleve.messageBlocage(p) { Section { Text(b).font(Academie.police(.headline)) } }
                     if let interdites = p.interdites, !interdites.isEmpty {
                         Section("Ne pas remettre à") {
                             ForEach(interdites, id: \.personneId) { Ligne(titre: RemiseEleve.nomComplet($0), detail: "Prévenir la direction") }
@@ -106,9 +109,9 @@ private struct RemiseUnEleve: View {
                         }
                         Section {
                             Toggle("Pièce d'identité vue", isOn: $pieceVue)
-                            Text(RemiseEleve.messagePiece).font(.footnote)
-                            if tente && choisie == nil { Text("Choisissez la personne.").font(.footnote).foregroundStyle(.red) }
-                            if tente && !pieceVue { Text("Indiquez que la pièce d'identité a été vue.").font(.footnote).foregroundStyle(.red) }
+                            Text(RemiseEleve.messagePiece).font(Academie.police(.footnote))
+                            if tente && choisie == nil { Text("Choisissez la personne.").font(Academie.police(.footnote)).foregroundStyle(.red) }
+                            if tente && !pieceVue { Text("Indiquez que la pièce d'identité a été vue.").font(Academie.police(.footnote)).foregroundStyle(.red) }
                             Button("Remettre l'élève") {
                                 tente = true
                                 erreur = nil

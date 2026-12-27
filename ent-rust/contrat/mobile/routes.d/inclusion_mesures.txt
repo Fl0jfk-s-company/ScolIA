@@ -1,0 +1,10 @@
+# Inclusion : mesures en classe (IN3b) : application, non-application, signalements.
+# Fixtures dans `contrat/mobile/inclusion_mesures/`, décodées par `Inclusion*Test` (Kotlin) et le test Swift correspondant.
+POST /inclusion/mesures/application
+POST /inclusion/mesures/lecture
+GET /inclusion/mesures/mes-signalements
+GET /inclusion/mesures/non-lues
+POST /inclusion/mesures/signalements/{id}/reponse
+GET /inclusion/mesures/signalements
+POST /inclusion/mesures/signalements
+GET /inclusion/mesures/application/synthese

@@ -1,6 +1,9 @@
 //! Conversation : messages dans l'ordre, pièces jointes, réponse, archivage et classement.
 //! L'ouverture de la conversation enregistre l'accusé de lecture côté serveur (`GET /messages/fils/{id}`).
 
+use std::collections::HashSet;
+
+use ent_types::traduction::LANGUES_TRADUCTION;
 use ent_web_api::{ApiError, DetailFil, MessageFil};
 use ent_web_ui::{
     use_notifications, Alerte, Avatar, Badge, Bouton, ChampTexte, Confirmation, Dialogue,
@@ -13,13 +16,17 @@ use leptos_router::hooks::{use_navigate, use_params_map};
 use uuid::Uuid;
 
 use super::fichiers::{enregistrer_telechargement, lire_fichier_choisi, FichierChoisi, Lecture};
+use super::gestes::{GestesConversation, GestesMessage};
 use super::modele::{
     arret_definitif, auteur_affiche, en_local, libelle_accuses, libelle_date_heure,
     message_apres_envoi, nom_fichier_sur, ordonner_messages, taille_lisible, valider_dossier,
     valider_message, valider_priorite, IssuePiece, MIME_PIECES, PIECE_MAX_OCTETS,
 };
-use super::{focaliser, focaliser_si_perdu, traiter_echec};
-use crate::noyau::coquille::use_droits;
+use super::plus_tard::PlusTard;
+use super::traduction::{a_demander, CorpsTraduit};
+use super::{focaliser, focaliser_si_perdu, suivre_le_flux, traiter_echec};
+use crate::noyau::coquille::{use_droits, use_droits_moteur};
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
 use crate::noyau::non_lus::use_non_lus;
@@ -101,9 +108,39 @@ pub fn PageConversation() -> impl IntoView {
     }
 }
 
+/// Résumé du fil par l'assistant, à la demande : rien n'est envoyé sans ce clic, et rien n'est gardé.
+#[component]
+fn ResumeFil(fil: Uuid) -> impl IntoView {
+    let resume = RwSignal::new(None::<String>);
+    let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    let demander = move |_| {
+        resume.set(None);
+        ecriture.lancer(async move {
+            session::client()
+                .ia_resumer_fil(fil)
+                .await
+                .map_err(crate::modules::ia::modele::erreur_assistant)
+                .map(|r| {
+                    resume.set(Some(r.texte));
+                    "Résumé prêt.".to_string()
+                })
+        });
+    };
+    view! {
+        <Bouton variante=Variante::Secondaire en_cours=Signal::derive(move || ecriture.en_cours.get())
+            on_click=Callback::new(demander)>"Résumer ce fil"</Bouton>
+        <RetourEcriture ecriture=ecriture/>
+        {move || resume.get().map(|t| view! {
+            <p class="ia-reponse">{t}</p>
+            <p class="ui-champ__aide">"Résumé automatique : relisez le fil avant d'agir."</p>
+        })}
+    }
+}
+
 #[component]
 fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>) -> impl IntoView {
     let droits = use_droits();
+    let moteur = use_droits_moteur();
     let navigate = use_navigate();
     let notifications = use_notifications();
     let non_lus = use_non_lus();
@@ -148,9 +185,74 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
         }
     }
 
+    // --- Traduction (I-015) : demandée à l'ouverture pour les derniers messages, ou au bouton --------
+    let en_demande = RwSignal::new(HashSet::<Uuid>::new());
+    let demandes = StoredValue::new(HashSet::<Uuid>::new());
+    let traduire = Callback::new(move |message: Uuid| {
+        let Some(fid) = fil_id() else { return };
+        demandes.update_value(|d| {
+            d.insert(message);
+        });
+        en_demande.update(|d| {
+            d.insert(message);
+        });
+        spawn_local(async move {
+            let issue = session::client().traduire_message(fid, message).await;
+            en_demande.update(|d| {
+                d.remove(&message);
+            });
+            // Un refus ne gêne pas la lecture : l'original est déjà là.
+            if let Ok(t) = issue {
+                detail.update(|d| {
+                    if let Some(m) = d
+                        .as_mut()
+                        .and_then(|d| d.messages.iter_mut().find(|m| m.id == message))
+                    {
+                        m.traduction = (t.etat != "inutile").then_some(t);
+                    }
+                });
+            }
+        });
+    });
+    Effect::new(move |_| {
+        let a_faire = messages.with(|m| demandes.with_value(|d| a_demander(m, d)));
+        for id in a_faire {
+            traduire.run(id);
+        }
+    });
+    let signaler = Callback::new(move |message: Uuid| {
+        let Some(fid) = fil_id() else { return };
+        spawn_local(async move {
+            match session::client().signaler_traduction(fid, message).await {
+                Ok(_) => {
+                    notifications.succes("Traduction signalée : elle est masquée.");
+                    if let Ok(d) = session::client().detail_fil(fid).await {
+                        detail.set(Some(d));
+                    }
+                }
+                Err(e) => {
+                    notifications.info(e.message_utilisateur());
+                }
+            }
+        });
+    });
+    let langue_famille =
+        Memo::new(move |_| detail.with(|d| d.as_ref().and_then(|d| d.langue_famille.clone())));
+
     // --- Messages d'erreur d'actions (archivage, classement, téléchargement) -------------
     let erreur_action: RwSignal<Option<String>> = RwSignal::new(None);
     let en_action = RwSignal::new(false);
+
+    let recharger = Callback::new(move |_: ()| {
+        let Some(fid) = fil_id() else { return };
+        spawn_local(async move {
+            if let Ok(d) = session::client().detail_fil(fid).await {
+                detail.set(Some(d));
+            }
+        });
+    });
+
+    suivre_le_flux(recharger);
 
     // --- Téléchargement d'une pièce jointe ------------------------------------------------
     let telechargement: RwSignal<Option<Uuid>> = RwSignal::new(None);
@@ -423,12 +525,19 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
             <ol class="msg-fil">
                 <For
                     each=move || messages.get()
-                    key=|m| (m.id, m.nb_accuses, m.pieces.len())
-                    children=move |m| view! { <LigneMessage message=m mon_id=mon_id telechargement=telechargement telecharger=telecharger/> }
+                    key=|m| (m.id, m.nb_accuses, m.pieces.len(), m.corps.clone(), format!("{:?}", m.traduction))
+                    children=move |m| view! { <LigneMessage message=m mon_id=mon_id telechargement=telechargement telecharger=telecharger recharger=recharger en_demande=en_demande traduire=traduire signaler=signaler/> }
                 />
             </ol>
+            <GestesConversation fil_id=Signal::derive(fil_id) recharger=recharger/>
         </section>
 
+        <Show
+            when=move || detail.with(|d| d.as_ref().is_none_or(|d| d.peut_repondre != Some(false)))
+            fallback=|| view! {
+                <Alerte niveau=Niveau::Info titre="Cette conversation est fermée aux réponses pour le moment.".to_string()/>
+            }
+        >
         <section aria-labelledby="msg-reponse-titre" class="msg-section">
             <form class="msg-reponse carte" on:submit=envoyer novalidate>
                 <h2 id="msg-reponse-titre" class="msg-reponse__titre">"Répondre"</h2>
@@ -436,6 +545,12 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
                     <LienBouton href=format!("/web/assistant/message?fil={f}") variante=Variante::Secondaire>
                         "Rédiger avec l'assistant"
                     </LienBouton>
+                })}
+                {move || fil_id().filter(|_| droits.get().messagerie_personnel && moteur.with(|m| m.a("ia.utiliser")))
+                    .map(|f| view! { <ResumeFil fil=f/> })}
+                {move || langue_famille.get().map(|l| {
+                    let nom = LANGUES_TRADUCTION.iter().find(|(c, _)| *c == l).map(|(_, n)| (*n).to_string()).unwrap_or(l);
+                    view! { <p class="ui-champ__aide">{format!("Cette famille lit en {nom} : faites des phrases courtes.")}</p> }
                 })}
                 <ZoneTexte
                     id="msg-reponse"
@@ -488,8 +603,10 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
                 <div class="msg-reponse__actions">
                     <Bouton soumettre=true en_cours=en_envoi>"Envoyer la réponse"</Bouton>
                 </div>
+                <PlusTard fil_id=Signal::derive(fil_id) corps=corps recharger=recharger/>
             </form>
         </section>
+        </Show>
 
         <Confirmation
             ouvert=confirmer_archivage
@@ -535,6 +652,10 @@ fn LigneMessage(
     mon_id: Memo<Option<Uuid>>,
     telechargement: RwSignal<Option<Uuid>>,
     telecharger: Callback<(Uuid, String, String)>,
+    recharger: Callback<()>,
+    en_demande: RwSignal<HashSet<Uuid>>,
+    traduire: Callback<Uuid>,
+    signaler: Callback<Uuid>,
 ) -> impl IntoView {
     let mien = mon_id.get_untracked() == Some(message.auteur_user_id);
     let auteur = auteur_affiche(&message, mon_id.get_untracked());
@@ -555,7 +676,14 @@ fn LigneMessage(
                     <strong class="msg__auteur">{auteur}</strong>
                     <time class="msg__date" datetime=message.created_at.clone()>{date}</time>
                 </header>
-                <p class="msg__corps">{message.corps.clone()}</p>
+                <CorpsTraduit
+                    message_id=message.id
+                    corps=message.corps.clone()
+                    traduction=message.traduction.clone()
+                    en_demande=en_demande
+                    traduire=traduire
+                    signaler=signaler
+                />
                 {(!pieces.is_empty()).then(|| view! {
                     <ul class="msg__pieces" aria-label="Pièces jointes">
                         {pieces
@@ -583,6 +711,7 @@ fn LigneMessage(
                     </ul>
                 })}
                 {accuse.map(|a| view! { <p class="msg__accuse">{a}</p> })}
+                {(mien && message.corps != "Message retiré par son auteur.").then(|| view! { <GestesMessage message_id=message.id corps=message.corps.clone() recharger=recharger/> })}
             </article>
         </li>
     }

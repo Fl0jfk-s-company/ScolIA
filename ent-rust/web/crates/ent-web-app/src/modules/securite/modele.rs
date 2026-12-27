@@ -145,6 +145,37 @@ pub fn message_action_sensible(e: &ApiError) -> String {
 }
 
 // ---------------------------------------------------------------------------
+// Codes de secours et délai de réinitialisation (lots A8 et A9)
+// ---------------------------------------------------------------------------
+
+/// Phrase d'état ; jamais les codes eux-mêmes.
+pub fn phrase_codes(restants: i64) -> String {
+    match restants {
+        n if n <= 0 => "Vous n'avez aucun code de secours utilisable.".into(),
+        1 => "Il vous reste 1 code : créez-en de nouveaux.".into(),
+        n if n <= 3 => format!("Il vous reste {n} codes : pensez à en créer de nouveaux."),
+        n => format!("Il vous reste {n} codes utilisables."),
+    }
+}
+
+/// Contenu du fichier téléchargé : l'usage est rappelé, le compte n'est pas nommé (feuille perdue).
+pub fn texte_codes(codes: &[String]) -> String {
+    format!(
+        "Codes de secours ScolIA\r\nChaque code sert une seule fois, avec votre mot de passe.\r\n\r\n{}\r\n",
+        codes.join("\r\n")
+    )
+}
+
+/// Choix du délai avant qu'une réinitialisation de passkey prenne effet.
+pub fn options_delai_reset() -> Vec<(String, String)> {
+    vec![
+        ("0".into(), "Tout de suite".into()),
+        ("4".into(), "Après 4 heures".into()),
+        ("24".into(), "Après 24 heures".into()),
+    ]
+}
+
+// ---------------------------------------------------------------------------
 // Appareils connectés
 // ---------------------------------------------------------------------------
 
@@ -571,5 +602,25 @@ mod tests {
             .avertissement_auto_verrouillage("direction", 0)
             .is_none());
         assert!(sans_ajout.avertissement_effet().is_none());
+    }
+}
+
+#[cfg(test)]
+mod tests_codes {
+    use super::*;
+
+    #[test]
+    fn la_phrase_dit_quand_refaire_ses_codes() {
+        assert!(phrase_codes(0).contains("aucun"));
+        assert!(phrase_codes(1).contains("créez-en"));
+        assert!(phrase_codes(3).contains("pensez"));
+        assert_eq!(phrase_codes(10), "Il vous reste 10 codes utilisables.");
+    }
+
+    #[test]
+    fn le_fichier_porte_un_code_par_ligne() {
+        let t = texte_codes(&["AAAA-BBBB".into(), "CCCC-DDDD".into()]);
+        assert!(t.contains("AAAA-BBBB\r\nCCCC-DDDD"));
+        assert!(t.contains("une seule fois"));
     }
 }

@@ -5,7 +5,7 @@ use chrono::NaiveDate;
 use ent_types::personnels::{AgentResumeDto, QualificationBody};
 use ent_types::personnels_suivi::*;
 use ent_web_ui::{
-    Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Taille, Variante,
+    Bouton, ChampTexte, EnTetePage, EtatVide, LienBouton, Selection, Squelette, Taille, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -254,6 +254,7 @@ fn Arrivant(x: ArriveeDto, points: Vec<PointArriveeDto>, ecriture: Ecriture) -> 
                     </label>
                 }
             }).collect_view()}
+            <LienBouton href=format!("/web/personnels/agents/{agent}/dossier-arrivee") variante=Variante::Secondaire>"Pièces et prise de fonctions"</LienBouton>
         </details>
     }
 }

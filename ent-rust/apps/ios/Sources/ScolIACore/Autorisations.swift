@@ -38,11 +38,16 @@ public struct MonAccord: Decodable, Equatable, Identifiable, Sendable {
     public let texteProvisoire: Bool
     public let usages: [MonUsage]
     public let qualite: String
-    public init(objetCode: String, libelle: String, nature: String = "", versionCourante: Int = 1, texte: String = "", texteProvisoire: Bool = false, usages: [MonUsage] = [], qualite: String = "") {
+    public let preuveMin: String
+    /// Traductions saisies par l'établissement ; `texte` (français) fait foi.
+    public let traductions: [TraductionAccord]
+    public let languePreferee: String?
+    public init(objetCode: String, libelle: String, nature: String = "", versionCourante: Int = 1, texte: String = "", texteProvisoire: Bool = false, usages: [MonUsage] = [], qualite: String = "", preuveMin: String = "", traductions: [TraductionAccord] = [], languePreferee: String? = nil) {
         self.objetCode = objetCode; self.libelle = libelle; self.nature = nature; self.versionCourante = versionCourante
         self.texte = texte; self.texteProvisoire = texteProvisoire; self.usages = usages; self.qualite = qualite
+        self.preuveMin = preuveMin; self.traductions = traductions; self.languePreferee = languePreferee
     }
-    enum CodingKeys: String, CodingKey { case objetCode, libelle, nature, versionCourante, texte, texteProvisoire, usages, qualite }
+    enum CodingKeys: String, CodingKey { case objetCode, libelle, nature, versionCourante, texte, texteProvisoire, usages, qualite, preuveMin, traductions, languePreferee }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         objetCode = try c.decode(String.self, forKey: .objetCode)
@@ -53,8 +58,26 @@ public struct MonAccord: Decodable, Equatable, Identifiable, Sendable {
         texteProvisoire = try c.decodeIfPresent(Bool.self, forKey: .texteProvisoire) ?? false
         usages = try c.decodeIfPresent([MonUsage].self, forKey: .usages) ?? []
         qualite = try c.decodeIfPresent(String.self, forKey: .qualite) ?? ""
+        preuveMin = try c.decodeIfPresent(String.self, forKey: .preuveMin) ?? ""
+        traductions = try c.decodeIfPresent([TraductionAccord].self, forKey: .traductions) ?? []
+        languePreferee = try c.decodeIfPresent(String.self, forKey: .languePreferee)
     }
 }
+
+public struct TraductionAccord: Decodable, Equatable, Sendable {
+    public let langue: String
+    public let texte: String
+    public init(langue: String, texte: String) { self.langue = langue; self.texte = texte }
+}
+
+/// `POST /accords/signature/preparer` : le document préparé (sans identifiant quand un refus complet est enregistré).
+public struct DemandeSignatureAccord: Decodable, Equatable, Sendable {
+    public let demandeId: String?
+    public let signee: Bool
+    public let enregistree: Bool
+}
+
+public struct ConclusionSignatureBody: Encodable, Sendable { public let demandeId: String }
 
 /// `GET /accords/mes` : les accords d'un sujet (un enfant, ou la personne elle-même quand `eleveId` est absent).
 public struct MesAccordsSujet: Decodable, Equatable, Identifiable, Sendable {
@@ -108,6 +131,25 @@ public struct MaDecision: Decodable, Equatable, Sendable {
 /// Logique d'écran pure (testée hors iOS). Le serveur reste la référence pour toute règle.
 public enum Autorisations {
     public static let messageCoupure = "La connexion a échoué : votre choix n'est peut-être pas enregistré. Renvoyez-le sans le modifier (il ne sera pas enregistré deux fois) ou rouvrez l'écran pour vérifier."
+
+    public static let aSigner = "Le document est prêt : signez-le dans « Documents », puis revenez ici et touchez à nouveau le bouton."
+
+    /// Une preuve S2 se signe avec un document ; les autres accords se répondent directement.
+    public static func seSigne(_ a: MonAccord) -> Bool { a.preuveMin == "S2" }
+
+    /// Langue du compte si le texte existe dans cette langue, sinon le français.
+    public static func langueInitiale(_ a: MonAccord) -> String {
+        if let l = a.languePreferee, a.traductions.contains(where: { $0.langue == l }) { return l }
+        return "fr"
+    }
+
+    public static func texte(_ a: MonAccord, langue: String) -> String {
+        a.traductions.first { $0.langue == langue }?.texte ?? a.texte
+    }
+
+    public static func nomLangue(_ code: String) -> String {
+        Locale(identifier: code).localizedString(forLanguageCode: code)?.capitalized ?? code
+    }
 
     /// Choix proposé au départ : ma décision connue ; rien pour un usage jamais décidé ou à renouveler (il faut décider).
     public static func choixInitial(_ a: MonAccord) -> [String: Bool] {
@@ -167,6 +209,14 @@ public extension ApiClient {
     /// `cle` : même clé pour la même décision tant que l'issue est incertaine (voir `ClesIntention`).
     func deciderAccord(_ corps: DecisionBody, cle: String? = nil) async throws -> MaDecision {
         try decoder(try await envoyer("POST", "/accords/decider", corps: try Self.encodeur.encode(corps), cle: cle))
+    }
+
+    func preparerSignatureAccord(_ corps: DecisionBody) async throws -> DemandeSignatureAccord {
+        try decoder(try await envoyer("POST", "/accords/signature/preparer", corps: try Self.encodeur.encode(corps)))
+    }
+
+    func conclureSignatureAccord(_ demandeId: String) async throws -> MaDecision {
+        try decoder(try await envoyer("POST", "/accords/signature/conclure", corps: try Self.encodeur.encode(ConclusionSignatureBody(demandeId: demandeId))))
     }
 
     func retirerAccord(_ corps: RetraitBody, cle: String? = nil) async throws -> MaDecision {

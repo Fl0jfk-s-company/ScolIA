@@ -3170,6 +3170,176 @@ pub(crate) async fn facturer_sortie(
     Ok(res)
 }
 
+/// Prélèvements d'un départ. `exclusif` : la facture ne porte que cet élève. `parti` : remis à la banque, ou déjà dans un fichier
+/// de lot produit (il a pu être déposé : la banque prélèverait quand même). Une échéance antérieure au départ reste due.
+const PRELEVEMENTS_DEPART: &str = "SELECT p.id, p.lot_id, p.montant_centimes,
+        NOT EXISTS (SELECT 1 FROM ent_fac_ligne x WHERE x.etablissement_id = p.etablissement_id AND x.facture_id = p.facture_id
+                      AND x.eleve_id IS DISTINCT FROM $2) AS exclusif,
+        (p.statut = 'exporte' OR EXISTS (SELECT 1 FROM ent_pay_remise m WHERE m.etablissement_id = p.etablissement_id
+                      AND m.lot_id = p.lot_id)) AS parti
+   FROM ent_fac_sepa_prelevement p
+   LEFT JOIN ent_fac_echeance e ON e.etablissement_id = p.etablissement_id AND e.id = p.echeance_id
+  WHERE p.etablissement_id = $1 AND p.statut IN ('prevu', 'exporte') AND COALESCE(e.date_echeance, p.date_execution) >= $3
+    AND EXISTS (SELECT 1 FROM ent_fac_ligne l WHERE l.etablissement_id = p.etablissement_id AND l.facture_id = p.facture_id
+                  AND l.eleve_id = $2)";
+
+/// Factures émises du seul élève, avec une échéance à la date de départ ou après.
+const FACTURES_DEPART: &str = "SELECT f.id FROM ent_fac_facture f
+  WHERE f.etablissement_id = $1 AND f.type_piece = 'facture' AND f.statut = 'emise'
+    AND EXISTS (SELECT 1 FROM ent_fac_ligne l WHERE l.etablissement_id = f.etablissement_id AND l.facture_id = f.id
+                  AND l.eleve_id = $2)
+    AND NOT EXISTS (SELECT 1 FROM ent_fac_ligne x WHERE x.etablissement_id = f.etablissement_id AND x.facture_id = f.id
+                  AND x.eleve_id IS DISTINCT FROM $2)
+    AND EXISTS (SELECT 1 FROM ent_fac_echeance e WHERE e.etablissement_id = f.etablissement_id AND e.facture_id = f.id
+                  AND e.date_echeance >= $3)";
+
+/// Complète l'aperçu d'une sortie : prélèvements touchés, échéances que les prochains lots reprendraient, arrêt en cours.
+async fn completer_prelevements_depart(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    date: NaiveDate,
+    r: &mut ApercuSortieDto,
+) -> Result<(), EntDbError> {
+    (r.prelevements_a_venir, r.prelevements_a_venir_centimes, r.prelevements_remis, r.prelevements_partages) =
+        sqlx::query_as(&format!(
+            "SELECT count(*) FILTER (WHERE NOT parti AND exclusif),
+                    COALESCE(sum(montant_centimes) FILTER (WHERE NOT parti AND exclusif), 0)::BIGINT,
+                    count(*) FILTER (WHERE parti),
+                    count(*) FILTER (WHERE NOT parti AND NOT exclusif)
+               FROM ({PRELEVEMENTS_DEPART}) q"
+        ))
+        .bind(etab)
+        .bind(eleve)
+        .bind(date)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+    let factures: Vec<Uuid> = sqlx::query_scalar(FACTURES_DEPART)
+        .bind(etab)
+        .bind(eleve)
+        .bind(date)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+    for id in factures {
+        let f = facture_row(conn, etab, id).await?;
+        // Un foyer qui paie manuellement n'est jamais prélevé : rien à arrêter.
+        if mode_paiement(conn, etab, f.foyer_id).await? == "manuel" {
+            continue;
+        }
+        for (e, couvert) in echeances_couvertes(conn, etab, &f).await? {
+            if e.date_echeance < date || couvert >= e.montant_centimes || e.prelevement.is_some() {
+                continue;
+            }
+            if echeance_arretee(conn, etab, id, e.date_echeance).await? {
+                r.echeances_arretees += 1;
+            } else {
+                r.echeances_a_venir += 1;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// L'échéance est postérieure à un départ dont l'arrêt des prélèvements tient encore (règle unique, 7290).
+pub(crate) async fn echeance_arretee(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    facture: Uuid,
+    echeance: NaiveDate,
+) -> Result<bool, EntDbError> {
+    sqlx::query_scalar("SELECT public.ent_fin_echeance_arretee($1, $2, $3)")
+        .bind(etab)
+        .bind(facture)
+        .bind(echeance)
+        .fetch_one(conn)
+        .await
+        .map_err(db)
+}
+
+/// Arrête les prélèvements des seules factures de l'élève dès la date de départ : ceux déjà préparés sont annulés, et les lots
+/// suivants ne reprennent plus ces échéances. Ce qui est parti à la banque ou partagé est compté, pas touché.
+pub(crate) async fn arreter_prelevements_depart_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    date: NaiveDate,
+    actor: Option<Uuid>,
+    role: &str,
+) -> Result<ArretPrelevementsDto, EntDbError> {
+    // Les lots d'abord : un fichier ne peut pas être produit pendant l'arrêt.
+    sqlx::query(&format!(
+        "SELECT id FROM ent_pay_lot WHERE etablissement_id = $1 AND id IN (SELECT lot_id FROM ({PRELEVEMENTS_DEPART}) q)
+          ORDER BY id FOR UPDATE"
+    ))
+    .bind(etab)
+    .bind(eleve)
+    .bind(date)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    let factures: i64 = sqlx::query_scalar(&format!(
+        "WITH pose AS (
+            INSERT INTO ent_fin_arret_prelevement (etablissement_id, facture_id, a_compter_du, pose_par)
+            SELECT $1, f.id, $3, $4 FROM ({FACTURES_DEPART}) f
+            ON CONFLICT (etablissement_id, facture_id)
+            DO UPDATE SET a_compter_du = EXCLUDED.a_compter_du, pose_par = EXCLUDED.pose_par, pose_le = now()
+            RETURNING 1)
+         SELECT count(*) FROM pose"
+    ))
+    .bind(etab)
+    .bind(eleve)
+    .bind(date)
+    .bind(actor)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    let (annules, montant, lots): (i64, i64, i64) = sqlx::query_as(&format!(
+        "WITH cibles AS ({PRELEVEMENTS_DEPART}),
+              maj AS (UPDATE ent_fac_sepa_prelevement p SET statut = 'annule'
+                       FROM cibles c WHERE p.etablissement_id = $1 AND p.id = c.id AND p.statut = 'prevu' AND c.exclusif AND NOT c.parti
+                   RETURNING p.montant_centimes, p.lot_id)
+         SELECT count(*), COALESCE(sum(montant_centimes), 0)::BIGINT, count(DISTINCT lot_id) FROM maj"
+    ))
+    .bind(etab)
+    .bind(eleve)
+    .bind(date)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    let mut reste = ApercuSortieDto::default();
+    completer_prelevements_depart(conn, etab, eleve, date, &mut reste).await?;
+    let r = ArretPrelevementsDto {
+        annules,
+        montant_centimes: montant,
+        remis: reste.prelevements_remis,
+        partages: reste.prelevements_partages,
+        factures,
+        lots_a_refaire: lots,
+    };
+    if actor.is_some() || r.annules > 0 || r.factures > 0 {
+        let action = "prelevements.arret_depart";
+        let acte = match actor {
+            Some(a) => Acte::new(etab, Some(a), role, Chemin::Finances, action, "prelevement"),
+            None => Acte::systeme(etab, Chemin::Systeme, action, "prelevement"),
+        };
+        journaliser_tx(
+            conn,
+            &acte.eleve(eleve).montant(r.montant_centimes).detail(&format!(
+                "{} annulé(s) dès le {}, {} facture(s) arrêtée(s) ; {} déjà parti(s) à la banque, {} sur factures partagées (inchangés)",
+                r.annules,
+                date.format("%d/%m/%Y"),
+                r.factures,
+                r.remis,
+                r.partages
+            )),
+        )
+        .await?;
+    }
+    Ok(r)
+}
+
 /// La période continue d'absences justifiées autour de celle-ci : (début, fin, première absence de la suite). Deux
 /// absences se suivent si aucun jour de classe ne les sépare.
 async fn suite_d_absences(
@@ -4828,6 +4998,44 @@ impl PgEnt {
         Ok(rapport)
     }
 
+    /// Consommations déjà facturées à un élève (clé `conso:`), regroupées par saisie, les plus récentes d'abord (50 au plus) :
+    /// de quoi voir ce qui existe avant d'en ajouter une. Même droit que la saisie.
+    pub async fn consommations_eleve_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        eleve: Uuid,
+    ) -> Result<Vec<ConsommationDejaDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        let mut tx = self.fin_tx(etab).await?;
+        let rows: Vec<(String, Option<chrono::NaiveDate>, Option<chrono::NaiveDate>, i64, i64, String)> = sqlx::query_as(
+            "SELECT l.libelle, l.periode_debut, l.periode_fin,
+                    SUM(l.quantite::bigint * l.montant_unitaire_centimes)::bigint, COUNT(*)::bigint, MIN(f.statut)
+               FROM ent_fac_ligne l JOIN ent_fac_facture f ON f.id = l.facture_id
+              WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.source_cle LIKE 'conso:%'
+              GROUP BY regexp_replace(l.source_cle, ':[^:]+$', ''), l.libelle, l.periode_debut, l.periode_fin
+              ORDER BY MAX(f.created_at) DESC LIMIT 50",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(rows
+            .into_iter()
+            .map(|(libelle, periode_debut, periode_fin, total_centimes, nb_foyers, statut)| ConsommationDejaDto {
+                libelle,
+                periode_debut,
+                periode_fin,
+                total_centimes,
+                nb_foyers,
+                statut,
+            })
+            .collect())
+    }
+
     /// FIN-06 : facturer une consommation (repas, activité, séjour…) — au plus une
     /// ligne par (source, foyer payeur).
     pub async fn facturer_consommation_for_actor(
@@ -4836,6 +5044,21 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
         b: &ConsommationBody,
+    ) -> Result<ResultatSourceDto, EntDbError> {
+        self.facturer_consommation_controlee_for_actor(etab, actor, role, b, true)
+            .await
+    }
+
+    /// Saisie à l'écran : sans `confirmer_doublon`, une consommation identique déjà facturée (même élève, article, libellé,
+    /// montant par foyer et période, sous une autre clé de source) est refusée en conflit « doublon probable » ; l'écran
+    /// demande confirmation puis renvoie avec `confirmer_doublon`. Les sources automatiques passent par la voie sans contrôle.
+    pub async fn facturer_consommation_controlee_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &ConsommationBody,
+        confirmer_doublon: bool,
     ) -> Result<ResultatSourceDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationGerer)
             .await?;
@@ -4887,7 +5110,7 @@ impl PgEnt {
         let total = b.montant_unitaire_centimes * b.quantite as i64;
         let p = params_tx(&mut tx, etab).await?;
         let annee = annee_de(&p, b.periode_debut.unwrap_or_else(aujourd_hui));
-        let lignes = calcul::repartir(total, &parts)
+        let lignes: Vec<LigneAFacturer> = calcul::repartir(total, &parts)
             .into_iter()
             .filter(|(_, m)| *m != 0)
             .map(|(foyer, m)| LigneAFacturer {
@@ -4902,6 +5125,43 @@ impl PgEnt {
                 periode: b.periode_debut.zip(b.periode_fin),
             })
             .collect();
+        if !confirmer_doublon {
+            // Le contrôle se fait sous le verrou du foyer (pris dans l'ordre des identifiants) : deux validations simultanées de
+            // la même saisie ne passent plus toutes les deux.
+            let mut foyers: Vec<Uuid> = lignes.iter().map(|l| l.foyer_id).collect();
+            foyers.sort();
+            foyers.dedup();
+            for foyer in foyers {
+                verrou_foyer(&mut tx, etab, foyer).await?;
+            }
+            for l in &lignes {
+                let (existe,): (bool,) = sqlx::query_as(
+                    "SELECT EXISTS (
+                        SELECT 1 FROM ent_fac_ligne x JOIN ent_fac_facture f ON f.id = x.facture_id
+                         WHERE x.etablissement_id = $1 AND f.foyer_id = $2 AND x.eleve_id = $3 AND x.article_id = $4
+                           AND lower(btrim(x.libelle)) = lower(btrim($5)) AND x.montant_unitaire_centimes = $6
+                           AND x.periode_debut IS NOT DISTINCT FROM $7 AND x.periode_fin IS NOT DISTINCT FROM $8
+                           AND x.source_cle LIKE 'conso:%' AND x.source_cle <> $9)",
+                )
+                .bind(etab)
+                .bind(l.foyer_id)
+                .bind(b.eleve_id)
+                .bind(b.article_id)
+                .bind(&l.libelle)
+                .bind(l.unitaire)
+                .bind(b.periode_debut)
+                .bind(b.periode_fin)
+                .bind(&l.source_cle)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+                if existe {
+                    return Err(conflit(
+                        "doublon probable : la même consommation est déjà facturée à cet élève ; confirmez pour la facturer de nouveau",
+                    ));
+                }
+            }
+        }
         let r = inserer_lignes(
             &mut tx,
             etab,
@@ -5369,6 +5629,113 @@ impl PgEnt {
     }
 
     /// Sortie de l'élève : date et motif (le motif n'est pas dans l'événement).
+    /// F16 : aperçu d'une sortie à `date` (lecture seule) : avoirs qui seraient proposés et prélèvements à venir sur les
+    /// factures de l'élève. Ouvert à qui enregistre la sortie ou lit la facturation.
+    pub async fn apercu_sortie_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        eleve: Uuid,
+        date: NaiveDate,
+    ) -> Result<ApercuSortieDto, EntDbError> {
+        if self.fin_exiger(etab, actor, role, Action::ElevesGerer).await.is_err() {
+            self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+        }
+        let mut tx = self.fin_tx(etab).await?;
+        let (existe,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)")
+            .bind(etab)
+            .bind(eleve)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if !existe {
+            return Err(introuvable());
+        }
+        let mut r = ApercuSortieDto { date_sortie: date, ..Default::default() };
+        for annee in annees_facturees(&mut tx, etab, eleve).await? {
+            for l in lignes_eleve_annee(&mut tx, etab, eleve, &annee).await? {
+                let credit = credit_au_mois(&l, date);
+                if credit > 0 {
+                    r.total_credit_centimes += credit;
+                    r.avoirs.push(ApercuAvoirDto { libelle: l.libelle, credit_centimes: credit });
+                }
+            }
+        }
+        completer_prelevements_depart(&mut tx, etab, eleve, date, &mut r).await?;
+        r.arret_automatique = sqlx::query_as::<_, (bool,)>(
+            "SELECT COALESCE((SELECT arret_prelevements_depart_auto FROM ent_fin_parametres WHERE etablissement_id = $1), false)",
+        )
+        .bind(etab)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?
+        .0;
+        tx.commit().await.map_err(db)?;
+        Ok(r)
+    }
+
+    /// F16 : confirme l'arrêt des prélèvements « prévus » des seules factures de l'élève à partir de la date de départ.
+    /// Un prélèvement déjà remis à la banque ou porté par une facture partagée n'est jamais modifié.
+    pub async fn arreter_prelevements_depart_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        eleve: Uuid,
+        date: NaiveDate,
+    ) -> Result<ArretPrelevementsDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        let mut tx = self.fin_tx(etab).await?;
+        let (existe,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)")
+            .bind(etab)
+            .bind(eleve)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if !existe {
+            return Err(introuvable());
+        }
+        let r = arreter_prelevements_depart_tx(&mut tx, etab, eleve, date, Some(actor), role).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(r)
+    }
+
+    /// F16 : lève l'arrêt (départ annulé, ou solde encore dû sans avoir) ; les prochains lots reprennent les échéances.
+    pub async fn reprendre_prelevements_depart_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        eleve: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        let mut tx = self.fin_tx(etab).await?;
+        let n = sqlx::query(
+            "DELETE FROM ent_fin_arret_prelevement a WHERE a.etablissement_id = $1
+                AND EXISTS (SELECT 1 FROM ent_fac_ligne l WHERE l.etablissement_id = a.etablissement_id
+                               AND l.facture_id = a.facture_id AND l.eleve_id = $2)",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        if n == 0 {
+            return Err(introuvable());
+        }
+        journaliser_tx(
+            &mut tx,
+            &Acte::new(etab, Some(actor), role, Chemin::Finances, "prelevements.reprise_depart", "prelevement")
+                .eleve(eleve)
+                .detail(&format!("arrêt levé sur {n} facture(s)")),
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
     pub async fn enregistrer_sortie_for_actor(
         &self,
         etab: Uuid,

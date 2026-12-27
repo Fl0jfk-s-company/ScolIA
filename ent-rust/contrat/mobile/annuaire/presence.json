@@ -1,0 +1,7 @@
+{
+  "corps": {
+    "present": true
+  },
+  "route": "GET /edt/maintenant/professeurs/{id}",
+  "statut": 200
+}

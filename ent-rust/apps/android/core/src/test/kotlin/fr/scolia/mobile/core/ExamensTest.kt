@@ -25,6 +25,16 @@ class ExamensTest {
     }
 
     @Test
+    fun inscriptions_de_l_enfant_et_ce_qu_il_reste_a_faire() = runTest {
+        val s = FauxServeur(mapOf("GET /examens/mes-inscriptions" to ReponseHttp(200, """[
+          {"inscription_id":"i1","eleve_id":"e1","examen":"dnb","serie":null,"etat":"confirmee","options":[],"a_signer":"c1","deja_signee_par_moi":false,"signee":false,"peut_signer":true},
+          {"inscription_id":"i2","eleve_id":"e2","examen":"cap","serie":"X","etat":"preparee","options":["lv1:anglais"],"a_signer":null,"deja_signee_par_moi":false,"signee":false,"peut_signer":false}]""")))
+        val l = Examens.inscriptionsDe("e1", client(s).mesInscriptionsExamens())
+        assertEquals(listOf("i1"), l.map { it.inscriptionId })
+        assertEquals("À signer sur le web", Examens.etatInscription(l.first()))
+    }
+
+    @Test
     fun convocations_filtrees_par_enfant_et_triees() = runTest {
         val s = FauxServeur(mapOf("GET /examens/mes-convocations" to ReponseHttp(200, convocations)))
         val l = client(s).mesConvocationsExamens()

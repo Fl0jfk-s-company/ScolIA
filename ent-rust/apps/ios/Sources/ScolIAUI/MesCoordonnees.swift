@@ -38,14 +38,14 @@ struct EcranMesCoordonnees: View {
                 Section {
                     if let e = erreur { MessageErreur(texte: e) }
                     if let m = message { Text(m) }
-                    if lues.adressesMasquees { Text("Les adresses postales ne sont pas affichées pour ce compte.").font(.footnote) }
+                    if lues.adressesMasquees { Text("Les adresses postales ne sont pas affichées pour ce compte.").font(Academie.police(.footnote)) }
                     let v = MesCoordonnees.enVigueur(lues.coordonnees)
                     if v.isEmpty { Text(MesCoordonnees.aucune) }
                     ForEach(v) { c in
                         VStack(alignment: .leading, spacing: 4) {
                             Ligne(titre: MesCoordonnees.libelleType(c.type_) + (c.libelle.flatMap { $0.isEmpty ? nil : " · \($0)" } ?? ""),
                                   detail: MesCoordonnees.libelleVerification(c), droite: c.valeur)
-                            if !c.usages.isEmpty { Text(c.usages.map(MesCoordonnees.libelleUsage).joined(separator: " · ")).font(.caption) }
+                            if !c.usages.isEmpty { Text(c.usages.map(MesCoordonnees.libelleUsage).joined(separator: " · ")).font(Academie.police(.caption)) }
                             // Trois boutons sur une même ligne de liste : sans ce style, un toucher les déclencherait tous.
                             Button("Modifier la valeur") { ouvrir(.valeur(c)) }.buttonStyle(.borderless).disabled(envoi)
                             Button("Choisir les usages") { ouvrir(.usages(c)) }.buttonStyle(.borderless).disabled(envoi)
@@ -55,7 +55,7 @@ struct EcranMesCoordonnees: View {
                     Button("Ajouter une coordonnée") { ouvrir(.ajout) }.disabled(envoi)
                 }
 
-                Section { Text(MesCoordonnees.mentionWeb).font(.footnote).foregroundStyle(.secondary) }
+                Section { Text(MesCoordonnees.mentionWeb).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
                 .sheet(item: $geste) { g in
                     FeuilleCoordonnee(modele: modele, geste: g, envoi: envoi, erreur: erreur) { ok, action in Task { await agir(ok, recharger, action) } }
                 }
@@ -75,6 +75,7 @@ struct EcranMesCoordonnees: View {
                     if let c = retrait { Text("\(MesCoordonnees.libelleType(c.type_)) : \(c.valeur). L'établissement ne pourra plus vous joindre par ce moyen.") }
                 }
             }
+            LangueDesMessages(modele: modele)
         }
         .navigationTitle("Mes coordonnées")
         .masqueSiCapture()
@@ -106,6 +107,53 @@ struct EcranMesCoordonnees: View {
             modele.miseAJourRequise = m
         } catch {
             erreur = error.localizedDescription
+        }
+    }
+}
+
+/// Langue des messages (I-015). Sans préférences lisibles, rien n'est affiché.
+private struct LangueDesMessages: View {
+    let modele: AppModele
+    @State private var preferences: [String: JSONValue]?
+    @State private var choix = "fr"
+    @State private var envoi = false
+    @State private var retour: String?
+
+    var body: some View {
+        Group {
+            if let p = preferences {
+                Section("Langue des messages") {
+                    Text("Les messages de l'établissement peuvent vous être traduits. Le message d'origine reste visible et fait foi.").font(Academie.police(.footnote))
+                    Picker("Langue", selection: $choix) { ForEach(Traductions.langues, id: \.code) { Text($0.nom).tag($0.code) } }
+                    if let r = retour { Text(r) }
+                    Button("Enregistrer la langue") { enregistrer(p) }.disabled(envoi)
+                }
+            } else {
+                // Une vue vide ne lancerait pas la tâche de lecture.
+                Color.clear.frame(height: 0).listRowBackground(Color.clear)
+            }
+        }
+        .task {
+            if let p = try? await modele.client!.mesPreferencesContact() {
+                preferences = p
+                choix = Traductions.langueDe(p)
+            }
+        }
+    }
+
+    private func enregistrer(_ p: [String: JSONValue]) {
+        envoi = true
+        retour = nil
+        Task { @MainActor in
+            defer { envoi = false }
+            do {
+                preferences = try await modele.client!.definirMesPreferencesContact(Traductions.avecLangue(p, choix))
+                retour = "Langue enregistrée."
+            } catch ErreurApi.nonAuthentifie {
+                modele.sessionPerdue()
+            } catch {
+                retour = error.localizedDescription
+            }
         }
     }
 }

@@ -4,6 +4,7 @@
 //! décidés par le serveur.
 
 use ent_types::discipline_d3::*;
+use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -245,5 +246,113 @@ impl ApiClient {
             corps(b)?,
         )
         .await
+    }
+}
+
+/// Pièce d'un incident rattaché, vue pour la consultation du dossier (R-DS37).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct PieceDossierDto {
+    pub incident_piece_id: Uuid,
+    pub nature: String,
+    /// Seule la version occultée sort du cercle restreint ; absente : à occulter avant partage.
+    pub document_partageable_id: Option<Uuid>,
+}
+
+impl ApiClient {
+    /// `POST /discipline/procedures/{id}/assistants` : la personne qui assiste l'élève.
+    pub async fn discipline_ajouter_assistant(
+        &self,
+        id: Uuid,
+        nom: &str,
+        qualite: &str,
+    ) -> Result<DestinataireDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/discipline/procedures/{id}/assistants"),
+            Some(json!({ "nom": nom, "qualite": qualite })),
+        )
+        .await
+    }
+
+    /// `POST /discipline/procedures/{id}/silence-explique` (204).
+    pub async fn discipline_silence_explique(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/discipline/procedures/{id}/silence-explique"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /discipline/procedures/{id}/referent-pps` (204).
+    pub async fn discipline_referent_pps(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/discipline/procedures/{id}/referent-pps"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /discipline/procedures/{id}/protection-fonctionnelle` (204).
+    pub async fn discipline_protection_fonctionnelle(
+        &self,
+        id: Uuid,
+        personne_id: Uuid,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/discipline/procedures/{id}/protection-fonctionnelle"),
+            Some(json!({ "personne_id": personne_id })),
+        )
+        .await
+    }
+
+    /// `GET /discipline/procedures/{id}/dossier`.
+    pub async fn discipline_dossier_partageable(
+        &self,
+        id: Uuid,
+    ) -> Result<Vec<PieceDossierDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/discipline/procedures/{id}/dossier"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /discipline/sanctions/{id}/annuler`.
+    pub async fn discipline_annuler_sanction(
+        &self,
+        id: Uuid,
+        motif: &str,
+    ) -> Result<SanctionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/discipline/sanctions/{id}/annuler"),
+            Some(json!({ "motif": motif })),
+        )
+        .await
+    }
+
+    /// `POST /discipline/bordereaux` : numéros d'envoi des recommandés déposés ensemble.
+    pub async fn discipline_deposer_bordereau(
+        &self,
+        depose_le: chrono::NaiveDate,
+        bureau: Option<&str>,
+        envois: &[(Uuid, String)],
+    ) -> Result<(), ApiError> {
+        let envois: Vec<_> = envois
+            .iter()
+            .map(|(x, n)| json!({ "exemplaire_id": x, "numero_envoi": n }))
+            .collect();
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                "/discipline/bordereaux",
+                Some(json!({ "depose_le": depose_le, "bureau": bureau, "envois": envois })),
+            )
+            .await?;
+        Ok(())
     }
 }

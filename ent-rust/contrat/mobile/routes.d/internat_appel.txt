@@ -1,0 +1,9 @@
+# « Internat : appel de nuit » (socle 41, I10, personnel) : appels d'une nuit, ouverture, pointage, clôture, validation.
+# Fixtures dans `contrat/mobile/internat_appel/`, décodées par `InternatAppelTest` (Kotlin) et `InternatAppelTests` (Swift).
+# Droits et périmètre jugés par le serveur.
+GET /internat/appels
+POST /internat/appels
+GET /internat/appels/{id}
+POST /internat/appels/{id}/pointages
+POST /internat/appels/{id}/cloture
+POST /internat/appels/{id}/validation

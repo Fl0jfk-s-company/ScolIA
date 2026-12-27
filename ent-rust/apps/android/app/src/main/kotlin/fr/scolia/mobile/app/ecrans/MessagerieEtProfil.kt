@@ -17,6 +17,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -48,7 +52,13 @@ import fr.scolia.mobile.core.Chemins
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.EtatConnexion
 import fr.scolia.mobile.core.Lecture
+import fr.scolia.mobile.core.MessagerieGestes
 import fr.scolia.mobile.core.Profil
+import fr.scolia.mobile.core.Message
+import fr.scolia.mobile.core.Traduction
+import fr.scolia.mobile.core.Traductions
+import fr.scolia.mobile.core.signalerTraduction
+import fr.scolia.mobile.core.traduireMessage
 import kotlinx.coroutines.launch
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -80,12 +90,18 @@ import kotlinx.coroutines.withContext
 @Composable
 fun EcranMessagerie(modele: AppModele, profil: Profil, eleveId: String?) {
     var ecrit by rememberSaveable { mutableStateOf(false) }
+    var mots by rememberSaveable { mutableStateOf(false) }
     var envoye by rememberSaveable { mutableStateOf<String?>(null) }
     var filOuvert by rememberSaveable { mutableStateOf<String?>(null) }
     val f = filOuvert
     if (f != null) {
         BackHandler { filOuvert = null }
         EcranFil(modele, f) { filOuvert = null }
+        return
+    }
+    if (mots) {
+        BackHandler { mots = false }
+        EcranMotsASigner(modele, profil) { mots = false }
         return
     }
     if (ecrit) {
@@ -99,6 +115,9 @@ fun EcranMessagerie(modele: AppModele, profil: Profil, eleveId: String?) {
             Button(onClick = { envoye = null; ecrit = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("nouveau-message")) { Text("Nouveau message") }
         } else {
             Text("Pour écrire à une famille, utilisez « Écrire à une famille » ou le web.", style = MaterialTheme.typography.bodySmall)
+        }
+        if (profil != Profil.PERSONNEL) {
+            OutlinedButton(onClick = { mots = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("mots-a-signer")) { Text("Mots à signer") }
         }
         if (fils.isEmpty()) Text("Aucun message.")
         LazyColumn {
@@ -135,12 +154,51 @@ private fun EcranFil(modele: AppModele, filId: String, retour: () -> Unit) {
     OutlinedButton(onClick = retour, modifier = Modifier.heightIn(min = 48.dp)) { Text("Retour aux messages") }
     Chargeur(filId, modele::sessionPerdue, { Lecture(client.fil(filId), false, System.currentTimeMillis()) }) { d, recharger ->
         Titre(d.fil.sujet)
+        // Traductions demandées depuis cet écran : elles priment sur celles lues avec le fil.
+        var traductions by remember(filId) { mutableStateOf(mapOf<String, Traduction>()) }
+        var demandes by remember(filId) { mutableStateOf(setOf<String>()) }
+        val demandees = remember(filId) { mutableSetOf<String>() }
+        fun appeler(action: suspend () -> Unit) {
+            portee.launch {
+                try {
+                    action()
+                } catch (e: ErreurApi.NonAuthentifie) {
+                    modele.sessionPerdue()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    erreur = e.message
+                }
+            }
+        }
+        fun traduire(id: String) {
+            demandees.add(id)
+            demandes = demandes + id
+            appeler {
+                try {
+                    traductions = traductions + (id to client.traduireMessage(filId, id))
+                } finally {
+                    demandes = demandes - id
+                }
+            }
+        }
+        LaunchedEffect(d.messages) { Traductions.aDemander(d.messages, demandees).forEach(::traduire) }
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
             items(d.messages, key = { it.id }) { m ->
                 Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     Column(Modifier.padding(12.dp)) {
                         Text("${m.auteurLabel ?: "—"} · ${dateFr(m.createdAt)}", style = MaterialTheme.typography.labelLarge)
-                        Text(m.corps)
+                        CorpsTraduit(
+                            m,
+                            traductions[m.id] ?: m.traduction,
+                            enDemande = m.id in demandes,
+                            traduire = { traduire(m.id) },
+                            signaler = { appeler { client.signalerTraduction(filId, m.id) } },
+                        )
+                        val moi = (modele.etat as? EtatConnexion.Connecte)?.me?.userId
+                        if (moi != null && MessagerieGestes.peutGerer(m.auteurUserId, m.corps, moi)) {
+                            GestesMessageMobile(modele, m.id, m.corps, recharger)
+                        }
                         m.pieces.forEach { p ->
                             TextButton(onClick = { piece = p }, modifier = Modifier.heightIn(min = 48.dp).testTag("piece-${p.id}")) {
                                 Text("Ouvrir ${PiecesMessage.libelle(p)}")
@@ -150,9 +208,17 @@ private fun EcranFil(modele: AppModele, filId: String, retour: () -> Unit) {
                 }
             }
         }
-        OutlinedTextField(reponse, { reponse = it.take(5000) }, label = { Text("Répondre") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-        MessageErreur(erreur)
-        Button(onClick = { confirmer = true }, enabled = reponse.isNotBlank() && !envoi, modifier = Modifier.heightIn(min = 48.dp)) { Text("Envoyer") }
+        GestesConversationMobile(modele, filId, recharger)
+        if (d.peutRepondre == false) {
+            Text(MessagerieGestes.FIL_FERME)
+        } else {
+            d.langueFamille?.let {
+                Text("Cette famille lit en ${Traductions.nom(it)} : faites des phrases courtes.", style = MaterialTheme.typography.bodySmall)
+            }
+            OutlinedTextField(reponse, { reponse = it.take(5000) }, label = { Text("Répondre") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+            MessageErreur(erreur)
+            Button(onClick = { confirmer = true }, enabled = reponse.isNotBlank() && !envoi, modifier = Modifier.heightIn(min = 48.dp)) { Text("Envoyer") }
+        }
         if (confirmer) {
             // Envoi de message : confirmation humaine (CLAUDE.md).
             AlertDialog(properties = DIALOGUE_SECURISE, 
@@ -184,6 +250,51 @@ private fun EcranFil(modele: AppModele, filId: String, retour: () -> Unit) {
                 },
                 dismissButton = { TextButton(onClick = { confirmer = false }) { Text("Annuler") } },
             )
+        }
+    }
+}
+
+/** Corps d'un message : la traduction d'abord, l'original à un toucher et jamais perdu. */
+@Composable
+private fun CorpsTraduit(m: Message, t: Traduction?, enDemande: Boolean, traduire: () -> Unit, signaler: () -> Unit) {
+    if (t == null || t.etat == "inutile") {
+        Text(m.corps)
+        return
+    }
+    var original by rememberSaveable(m.id) { mutableStateOf(false) }
+    var signalee by rememberSaveable(m.id) { mutableStateOf(false) }
+    val l = Traductions.libelles(t.langue)
+    val sens = if (Traductions.droiteAGauche(t.langue)) LayoutDirection.Rtl else LayoutDirection.Ltr
+    /** Texte dans la langue du lecteur, aligné et orienté comme elle. */
+    @Composable
+    fun dansSaLangue(texte: String, petit: Boolean = false) {
+        CompositionLocalProvider(LocalLayoutDirection provides sens) {
+            Text(texte, Modifier.fillMaxWidth(), style = if (petit) MaterialTheme.typography.bodySmall else LocalTextStyle.current)
+        }
+    }
+    val texte = t.texte
+    when {
+        t.etat == "traduite" && texte != null -> {
+            if (original) Text(m.corps) else dansSaLangue(texte)
+            dansSaLangue(Traductions.mention(t.langue), petit = true)
+            TextButton(onClick = { original = !original }, modifier = Modifier.heightIn(min = 48.dp).testTag("traduction-original-${m.id}")) {
+                Text(if (original) l.voirTraduction else l.voirOriginal)
+            }
+            TextButton(enabled = !signalee, onClick = { signalee = true; signaler() }, modifier = Modifier.heightIn(min = 48.dp).testTag("traduction-signaler-${m.id}")) {
+                Text(l.signaler)
+            }
+        }
+        t.etat == "refusee" -> {
+            Text(m.corps)
+            dansSaLangue(Traductions.phraseNonTraduit(t), petit = true)
+        }
+        else -> {
+            Text(m.corps)
+            if (enDemande || t.etat == "en_cours") {
+                Text(l.enCours, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall)
+            } else {
+                TextButton(onClick = traduire, modifier = Modifier.heightIn(min = 48.dp).testTag("traduction-demander-${m.id}")) { Text(l.traduire) }
+            }
         }
     }
 }
@@ -382,6 +493,7 @@ fun EcranProfil(modele: AppModele, c: EtatConnexion.Connecte) {
             ) { Text("Ajouter une passkey") }
             MessageErreur(modele.erreur)
         }
+        SectionCasquettes(modele) // socle 6, P12 (Casquettes.kt)
         SectionMesAutresComptes(modele, c.me.email) // transverse individu (MesAutresComptes.kt)
         if (c.espace.profil == Profil.PERSONNEL) SectionMonEspaceRh(modele) // socle 49, RH-S1 (MonEspaceRh.kt)
         if (c.espace.profil == Profil.PERSONNEL) SectionMesBulletins(modele) // socle 49, RH16 (MesBulletins.kt)

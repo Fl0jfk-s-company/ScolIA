@@ -74,3 +74,28 @@ async fn familles_page_reponses_pieces_droits_et_cloisonnement() {
     c.ent.voyage_piece_retirer(&prof, s.id, piece).await.unwrap();
     assert!(c.ent.voyage_famille_deposer(&parent, s.id, p0, piece, "cni.pdf", &pdf("trop tard")).await.is_err());
 }
+
+/// V5 : la réunion d'information des parents, une fois planifiée, se lit sur la page de la famille (rien n'est envoyé) ;
+/// déplacée, la page le dit.
+#[tokio::test]
+async fn la_reunion_des_parents_se_lit_sur_la_page_de_la_famille() {
+    let Some(c) = cadre().await else { return };
+    let s = c.facultative("Voyage Londres").await;
+    let prof = c.prof_a();
+    let parent = c.a(c.parent, Role::Parent);
+    c.participant(s.id, c.eleves[0]).await;
+    assert!(c.ent.voyage_famille_page(&parent, s.id).await.unwrap().reunion.is_none());
+    let un_jour_avant = s.debut - chrono::Duration::days(1);
+    c.ent
+        .voyage_reunion_planifier(&prof, s.id, crate::voyages_terrain::ReunionSaisie { planifiee_le: un_jour_avant, lieu: "Salle polyvalente".into() })
+        .await
+        .unwrap();
+    let r = c.ent.voyage_famille_page(&parent, s.id).await.unwrap().reunion.expect("réunion visible");
+    assert_eq!((r.lieu.as_str(), r.deplacee), ("Salle polyvalente", false));
+    c.ent
+        .voyage_reunion_planifier(&prof, s.id, crate::voyages_terrain::ReunionSaisie { planifiee_le: un_jour_avant, lieu: "Gymnase".into() })
+        .await
+        .unwrap();
+    let r = c.ent.voyage_famille_page(&parent, s.id).await.unwrap().reunion.unwrap();
+    assert_eq!((r.lieu.as_str(), r.deplacee), ("Gymnase", true));
+}

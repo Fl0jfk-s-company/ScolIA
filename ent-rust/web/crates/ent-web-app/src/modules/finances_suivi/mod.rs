@@ -541,6 +541,7 @@ fn Reglages() -> impl IntoView {
                 let accord = RwSignal::new(r.accord_payeur_credit);
                 let ecart = RwSignal::new((r.ecart_a_verifier_bps / 100).to_string());
                 let seuil = RwSignal::new((r.exception_seuil_direction_centimes / 100).to_string());
+                let arret_auto = RwSignal::new(r.arret_prelevements_depart_auto);
                 let jour_lot = RwSignal::new(r.lot_prelevement_jour.map(|j| j.to_string()).unwrap_or_default());
                 let enregistrer = Callback::new(move |_| {
                     let (Ok(e), Ok(s)) = (ecart.get_untracked().trim().parse::<i32>(), seuil.get_untracked().trim().parse::<i64>()) else {
@@ -557,6 +558,7 @@ fn Reglages() -> impl IntoView {
                     };
                     let body = ReglagesFacturationAutoDto {
                         lot_prelevement_jour,
+                        arret_prelevements_depart_auto: arret_auto.get_untracked(),
                         relances_nocturnes: nocturnes.get_untracked(),
                         aides_deduites: aides.get_untracked(),
                         accord_payeur_credit: accord.get_untracked(),
@@ -576,6 +578,8 @@ fn Reglages() -> impl IntoView {
                             " Déduire les aides accordées par le fonds social"</label>
                         <label><input type="checkbox" prop:checked=move || accord.get() on:change=move |_| accord.update(|v| *v = !*v)/>
                             " Demander l'accord du foyer avant de déduire son avance d'une facture"</label>
+                        <label><input type="checkbox" prop:checked=move || arret_auto.get() on:change=move |_| arret_auto.update(|v| *v = !*v)/>
+                            " Au départ d'un élève, arrêter seul ses prélèvements à venir (sinon : proposé, à confirmer)"</label>
                         <ChampTexte id="reg-ecart" libelle="Signaler une facture qui diffère de l'an dernier de plus de (%)" valeur=ecart inputmode="numeric"/>
                         <ChampTexte id="reg-seuil" libelle="Au-delà de ce montant (€), un geste ou une réduction demande la direction" valeur=seuil inputmode="numeric"/>
                         <ChampTexte id="reg-lot" libelle="Annoncer le lot de prélèvements à partir du (jour du mois, vide : jamais)" valeur=jour_lot inputmode="numeric"/>

@@ -1151,7 +1151,16 @@ impl PgEnt {
         {
             return Err(EntDbError::Forbidden);
         }
-        let saisie = saisie_de(body).normaliser()?;
+        let mut saisie = PersonneSaisie {
+            nom: body.nom.clone(),
+            prenom: body.prenom.clone(),
+            civilite: body.civilite.clone(),
+            email: body.email.clone(),
+            telephone: body.telephone.clone(),
+            telephone_2: None,
+            adresse: body.adresse.clone(),
+        }
+        .normaliser()?;
         let personne_id = {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             agent_tx(&mut tx, etab, agent_id, false).await?.personne_id
@@ -1173,6 +1182,10 @@ impl PgEnt {
             avant.ok_or_else(introuvable)?;
         if fusionnee.is_some() {
             return Err(conflit("Cette fiche est fusionnée dans une autre."));
+        }
+        if body.coordonnees_inchangees {
+            saisie.telephone.clone_from(&telephone);
+            saisie.adresse.clone_from(&adresse);
         }
         let mut champs: Vec<&str> = Vec::new();
         for (n, a, b) in [
@@ -2003,5 +2016,36 @@ impl PgEnt {
             sortie.push(out);
         }
         Ok(sortie)
+    }
+}
+
+impl PgEnt {
+    /// Donne son matricule à une fiche qui n'en a pas, s'il n'est à personne d'autre. L'appelant a
+    /// déjà vérifié le droit de modifier la fiche.
+    pub(crate) async fn poser_matricule_agent(
+        &self,
+        etab: Uuid,
+        agent_id: Uuid,
+        matricule: &str,
+    ) -> Result<bool, EntDbError> {
+        if matricule.chars().count() > 40 {
+            return Ok(false);
+        }
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await?;
+        let fait = sqlx::query(
+            "UPDATE ent_agent SET matricule_interne = $3
+              WHERE etablissement_id = $1 AND id = $2 AND matricule_interne IS NULL
+                AND NOT EXISTS (SELECT 1 FROM ent_agent
+                                 WHERE etablissement_id = $1 AND matricule_interne = $3)",
+        )
+        .bind(etab)
+        .bind(agent_id)
+        .bind(matricule)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected()
+            > 0;
+        tx.commit().await?;
+        Ok(fait)
     }
 }

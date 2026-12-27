@@ -50,6 +50,29 @@ class InstancesTest {
     }
 
     @Test
+    fun mes_elections_et_seances_se_decodent() = runTest {
+        val s = FauxServeur(
+            mapOf(
+                "GET /mes-instances/elections" to ReponseHttp(200, fixture("mes_elections")),
+                "GET /mes-instances/seances" to ReponseHttp(200, fixture("mes_seances")),
+            ),
+        )
+        val c = client(s)
+        val m = c.mesElections().single()
+        assertEquals("Résultats proclamés", Instances.libelleEtatElection(m.election.etat))
+        assertEquals("Martin Claire", m.elus.single().nom)
+        assertEquals("Voyage à Rome : adopté", Instances.libellePoint(c.mesSeances().single().points.single()))
+    }
+
+    @Test
+    fun mes_instances_est_reservee_aux_familles_et_aux_eleves() {
+        fun ctx(p: Profil) = ContexteModule(p, emptyList(), false, emptySet())
+        assertTrue(Instances.DECLARATION_MES.visiblePour(ctx(Profil.FAMILLE)))
+        assertTrue(Instances.DECLARATION_MES.visiblePour(ctx(Profil.ELEVE)))
+        assertFalse(Instances.DECLARATION_MES.visiblePour(ctx(Profil.PERSONNEL)))
+    }
+
+    @Test
     fun visible_du_personnel_qui_lit_les_instances_seulement() {
         val d = Instances.DECLARATION
         fun ctx(p: Profil, vararg actions: String) =
@@ -59,5 +82,20 @@ class InstancesTest {
         assertFalse(d.visiblePour(ctx(Profil.FAMILLE, "instances.lire")))
         assertFalse(d.visiblePour(ctx(Profil.ELEVE, "instances.lire")))
         assertTrue(RegistreModules.declarations.any { it.module == Instances.MODULE })
+    }
+
+    @Test
+    fun annuaire_accords_et_projets_se_decodent() = runTest {
+        val s = FauxServeur(
+            mapOf(
+                "GET /elus/annuaire" to ReponseHttp(200, fixture("annuaire_elus")),
+                "GET /elus/mes-accords" to ReponseHttp(200, fixture("mes_accords")),
+                "GET /mes-projets-eleves" to ReponseHttp(200, fixture("mes_projets_eleves")),
+            ),
+        )
+        val c = client(s)
+        assertEquals("Nadia Petit", c.annuaireElus().elus.single().nom)
+        assertEquals(false, c.mesAccordsAssociations().accords.single().accorde)
+        assertEquals("Foyer des élèves", c.mesProjetsEleves().projets.single().titre)
     }
 }

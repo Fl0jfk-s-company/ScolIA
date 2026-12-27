@@ -107,26 +107,26 @@ private struct ContenuReleve: View {
     var body: some View {
         if releve.provisoire {
             Text(releve.mentionProvisoire ?? "Moyenne provisoire : elle peut encore changer jusqu'à l'arrêt des notes de la classe.")
-                .font(.callout)
+                .font(Academie.police(.callout))
                 .accessibilityIdentifier("releve-provisoire")
         }
         Ligne(titre: "Moyenne générale", detail: nil, droite: FamilleEvaluations.moyenne(releve.moyenneGeneraleM))
-        ForEach(releve.explicationGenerale, id: \.self) { Text($0).font(.subheadline) }
+        ForEach(releve.explicationGenerale, id: \.self) { Text($0).font(Academie.police(.subheadline)) }
         if let cal = releve.calendrier {
-            if let d = cal.dateArret { Text("Arrêt des notes le \(dateFr(d)).").font(.caption) }
-            if let d = cal.dateConseil { Text("Conseil de classe le \(dateFr(d)).").font(.caption) }
+            if let d = cal.dateArret { Text("Arrêt des notes le \(dateFr(d)).").font(Academie.police(.caption)) }
+            if let d = cal.dateConseil { Text("Conseil de classe le \(dateFr(d)).").font(Academie.police(.caption)) }
         }
         if releve.matieres.isEmpty { Text("Aucune note publiée pour cette période.") }
         ForEach(releve.matieres, id: \.matiereLibelle) { m in
             Section(m.matiereLibelle) {
                 Ligne(titre: m.matiereLibelle, detail: m.horsMoyenneGenerale ? "Ne compte pas dans la moyenne générale" : nil, droite: FamilleEvaluations.moyenne(m.moyenneM))
-                ForEach(m.explication, id: \.self) { Text($0).font(.subheadline) }
+                ForEach(m.explication, id: \.self) { Text($0).font(Academie.police(.subheadline)) }
                 ForEach(m.resultats) { r in
                     VStack(alignment: .leading, spacing: 2) {
                         Ligne(titre: r.titre, detail: dateFr(r.dateEval), droite: FamilleEvaluations.texteResultat(r))
-                        if let c = r.commentaire, !c.isEmpty { Text(c).font(.subheadline) }
+                        if let c = r.commentaire, !c.isEmpty { Text(c).font(Academie.police(.subheadline)) }
                         // Des statistiques, jamais un classement : aucun rang n'existe dans les données.
-                        if let s = r.stats { Text(FamilleEvaluations.phraseStats(s)).font(.caption) }
+                        if let s = r.stats { Text(FamilleEvaluations.phraseStats(s)).font(Academie.police(.caption)) }
                     }
                 }
             }
@@ -148,8 +148,8 @@ private struct ContenuAVenir: View {
         ForEach(aVenir.rattrapages) { r in
             VStack(alignment: .leading, spacing: 2) {
                 Ligne(titre: "\(FamilleEvaluations.libelleNatureRattrapage(r.nature)) : \(r.evaluationTitre)", detail: "\(r.matiereLibelle) · \(quand(r))")
-                if !r.modalite.isEmpty { Text(r.modalite).font(.caption) }
-                Text("À passer au plus tard le \(dateFr(r.echeance)).").font(.caption)
+                if !r.modalite.isEmpty { Text(r.modalite).font(Academie.police(.caption)) }
+                Text("À passer au plus tard le \(dateFr(r.echeance)).").font(Academie.police(.caption))
             }
         }
         ForEach(Array(aVenir.dispenses.enumerated()), id: \.offset) { _, d in
@@ -172,7 +172,7 @@ private struct GlossaireListe: View {
     var body: some View {
         Chargeur(modele: modele, cle: "glossaire", charger: { direct(try await ouvertSinon([EntreeGlossaire]()) { try await modele.client!.glossaire() }) }) { liste, _ in
             ForEach(Array(Set(liste.map(\.categorie))).sorted(), id: \.self) { cat in
-                Text(FamilleEvaluations.libelleCategorieGlossaire(cat)).font(.headline)
+                Text(FamilleEvaluations.libelleCategorieGlossaire(cat)).font(Academie.police(.headline))
                 ForEach(liste.filter { $0.categorie == cat }, id: \.terme) { e in
                     Ligne(titre: e.terme + (e.abreviation.isEmpty ? "" : " (\(e.abreviation))"), detail: e.definition)
                 }

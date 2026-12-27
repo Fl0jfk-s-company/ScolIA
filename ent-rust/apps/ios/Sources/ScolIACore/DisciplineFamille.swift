@@ -2,7 +2,7 @@ import Foundation
 
 // Vie scolaire de l'enfant, côté famille (socle 20 : discipline D2, D3, D8), miroir de `DisciplineFamille.kt`.
 // Sources : `ent-db/src/discipline_d2.rs` (`PunitionFamille`), `discipline_d3.rs` (`ProcedureFamille`, `SanctionFamille`),
-// `discipline_d8.rs` (`SuiviFamille`). **Lecture seule** : contester, déposer des observations, signer et ouvrir une pièce
+// `discipline_d8.rs` (`SuiviFamille`). Seule écriture : **contester une punition** (après confirmation) ; observations, signature et pièces
 // se font sur le web (D-003). Le serveur ne rend que la part de l'enfant, états en mots simples, et refuse sans le droit
 // `peut_voir_vs` du lien. Rien en cache hors ligne.
 
@@ -21,12 +21,16 @@ public struct PunitionFamille: Decodable, Equatable, Identifiable, Sendable {
     public let retenueFin: String?
     public let retenueLieu: String?
     public let reponse: String?
-    public init(id: String, numero: String = "", typeLibelle: String, motif: String = "", travail: String? = nil, echeance: String? = nil, donneeLe: String, etatLibelle: String = "", retenueDebut: String? = nil, retenueFin: String? = nil, retenueLieu: String? = nil, reponse: String? = nil) {
+    /// La famille peut encore contester (jugé par le serveur).
+    public let contestable: Bool
+    public let contestationEnCours: Bool
+    public init(id: String, numero: String = "", typeLibelle: String, motif: String = "", travail: String? = nil, echeance: String? = nil, donneeLe: String, etatLibelle: String = "", retenueDebut: String? = nil, retenueFin: String? = nil, retenueLieu: String? = nil, reponse: String? = nil, contestable: Bool = false, contestationEnCours: Bool = false) {
         self.id = id; self.numero = numero; self.typeLibelle = typeLibelle; self.motif = motif; self.travail = travail; self.echeance = echeance
         self.donneeLe = donneeLe; self.etatLibelle = etatLibelle; self.retenueDebut = retenueDebut; self.retenueFin = retenueFin
         self.retenueLieu = retenueLieu; self.reponse = reponse
+        self.contestable = contestable; self.contestationEnCours = contestationEnCours
     }
-    enum CodingKeys: String, CodingKey { case id, numero, typeLibelle, motif, travail, echeance, donneeLe, etatLibelle, retenueDebut, retenueFin, retenueLieu, reponse }
+    enum CodingKeys: String, CodingKey { case id, numero, typeLibelle, motif, travail, echeance, donneeLe, etatLibelle, retenueDebut, retenueFin, retenueLieu, reponse, contestable, contestationEnCours }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -41,7 +45,19 @@ public struct PunitionFamille: Decodable, Equatable, Identifiable, Sendable {
         retenueFin = try c.decodeIfPresent(String.self, forKey: .retenueFin)
         retenueLieu = try c.decodeIfPresent(String.self, forKey: .retenueLieu)
         reponse = try c.decodeIfPresent(String.self, forKey: .reponse)
+        contestable = try c.decodeIfPresent(Bool.self, forKey: .contestable) ?? false
+        contestationEnCours = try c.decodeIfPresent(Bool.self, forKey: .contestationEnCours) ?? false
     }
+}
+
+public struct ContesterBody: Encodable, Equatable, Sendable {
+    public let texte: String
+    public init(texte: String) { self.texte = texte }
+}
+
+public struct ContestationPunition: Decodable, Equatable, Sendable {
+    public let id: String
+    public let echeance: String
 }
 
 public struct SanctionDisciplinaire: Decodable, Equatable, Sendable {
@@ -128,7 +144,7 @@ public struct SuiviFamille: Decodable, Equatable, Identifiable, Sendable {
 public enum DisciplineFamille {
     public static let prefixeChemins = "/discipline/"
 
-    public static let mentionWeb = "Contester une punition, déposer des observations, signer une entrée de suivi et ouvrir les pièces se font sur le web."
+    public static let mentionWeb = "Déposer des observations, signer une entrée de suivi et ouvrir les pièces se font sur le web."
 
     public static let sansDroit = "Vous n'avez pas accès à la vie scolaire de cet enfant."
 
@@ -224,6 +240,20 @@ public enum DisciplineFamille {
         }.map(\.element)
     }
 
+    public static let maxContestation = 2000
+    public static let contestationEnCours = "Contestation en cours : l'établissement doit répondre par écrit."
+    public static let questionContester = "Envoyer cette contestation à la direction ? Elle sera enregistrée au dossier et ne pourra pas être modifiée."
+    public static let messageCoupure = "La connexion a échoué : la contestation n'est peut-être pas envoyée. Actualisez avant de recommencer."
+
+    public static func contestation(_ texte: String) -> ContesterBody? {
+        let t = texte.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty || t.unicodeScalars.count > maxContestation ? nil : ContesterBody(texte: t)
+    }
+
+    public static func infoContestation(_ c: ContestationPunition) -> String { "Contestation envoyée. Réponse attendue avant le \(date(c.echeance))." }
+
+    public static func intentionContester(_ punitionId: String, _ b: ContesterBody) -> String { "contester:\(punitionId):\(b.texte.hashValue)" }
+
     public static func detailSuivi(_ s: SuiviFamille) -> String {
         var parts = ["Ouvert le \(instant(s.ouvertLe).map(jour) ?? s.ouvertLe)", s.enCours ? "En cours" : "Terminé"]
         if let r = s.referentNom?.trimmingCharacters(in: .whitespaces), !r.isEmpty { parts.append("Référent : \(r)") }
@@ -243,11 +273,28 @@ public extension ApiClient {
     func suivisFamille(_ eleveId: String) async throws -> [SuiviFamille] { try await get("/discipline/famille/eleves/\(seg(eleveId))/suivis") }
 }
 
+public extension ApiClient {
+    func contesterPunition(_ punitionId: String, _ corps: ContesterBody, cle: String? = nil) async throws -> ContestationPunition {
+        let data = try await envoyer("POST", "/discipline/punitions/\(seg(punitionId))/contester", corps: try Self.encodeur.encode(corps), cle: cle)
+        return try decoder(data)
+    }
+}
+
+/// Ma discipline (élève) : le serveur ne sert au compte élève que les procédures dont il est destinataire ; punitions,
+/// retenues et faits lui sont refusés (réservés aux représentants légaux).
+public enum MaDiscipline {
+    public static let perimetre = "Vous voyez ici les procédures disciplinaires qui vous sont adressées. Les punitions, retenues et faits signalés ne sont pas encore consultables depuis le compte élève."
+    public static let vide = "Aucune procédure disciplinaire ne vous est adressée."
+}
+
 extension Module {
+    public static let maDiscipline = Module(id: "ma_discipline", titre: "Ma discipline", ordre: 128, symbole: "checkmark.shield")
+
     /// Vie scolaire de l'enfant (socle 20) : punitions, procédures, suivis ; lecture, pour la famille.
     public static let disciplineFamille = Module(id: "discipline_famille", titre: "Vie scolaire de l'enfant", ordre: 204, symbole: "checkmark.shield")
 }
 
 extension DeclarationModule {
+    public static let maDiscipline = DeclarationModule(.maDiscipline) { $0.profil == .eleve }
     public static let disciplineFamille = DeclarationModule(.disciplineFamille) { $0.profil == .famille }
 }

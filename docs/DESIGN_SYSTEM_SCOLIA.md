@@ -69,6 +69,24 @@ Chaque étape : capture de l'application comparée à la maquette avant de passe
 ## 9. Points ouverts
 
 - Licence de Michelangelus : à vérifier (lien attendu). Cormorant Garamond reste en place.
-- Citations antiques : la phrase sur Thésée et Ariane est une création ; un recueil de 15 à 20 citations à source vérifiée est requis avant la mise en production.
+- La phrase sur Thésée et Ariane (page 404 de la maquette) est une création de ScolIA : elle ne doit porter aucune attribution.
 
 Filets : veine `#CFC8B8` (champs, boutons), `#E0DACD` (cartes, tableaux). Une variante sombre provisoire (basalte) reste dans `ui.css`, à affiner.
+
+## 10. Attentes longues : la grue
+
+Planche « Chargements » : au-delà de 2 s (ouverture, import, génération de bulletins), la grue à poulies hisse un bloc de marbre, avec une phrase qui dit ce qui se passe et une citation. Composant web `ChargementLong` (`ent-web-ui`) : squelette immédiat, grue après 2 s en CSS seul, immobile si « mouvement réduit ». Employé sur l'accueil, l'import SIECLE, l'import STS et la génération des bulletins. Mobile : la planche prévoit des engrenages, pas encore faits.
+
+## 11. Recueil de citations
+
+17 citations dans `ent-rust/web/crates/ent-web-ui/src/citations.rs`, chacune avec auteur, référence dans l'œuvre et adresse de la page consultée le 26/12/2026. Traductions françaises faites par ScolIA : à relire par un professeur de lettres avant la mise en service. Sources de second rang (sites de citations) pour certaines : à recouper avec une édition critique. Toute nouvelle citation exige une source vérifiable.
+
+## 12. Polices des applis
+
+Android (`app/src/main/res/font`) et iOS (`Sources/ScolIAUI/Polices`) : Inter (interface), Cormorant Garamond (titres), Source Serif 4 et Cinzel (embarquées, emploi à étendre). Toutes sous **SIL Open Font License 1.1** ; textes de licence dans `assets/licences` (Android) et à côté des fichiers (iOS). Les `.ttf` sont les `.woff2` du web décompressés (sous-ensemble latin) : le « ᵉ » retombe sur la police du système.
+
+## 13. Écrans Accueil et Appel : écarts avec les maquettes (26/12)
+
+Repris : surtitres, titre avec fin en italique, veine d'or ; accueil enseignant (prochain cours, « Appels du jour », « Séances du jour ») ; appel (compteurs présents, absents, retards, non saisis, « Marquer les non-saisis présents », numéros, ↑ ↓, Ctrl ou ⌘ + Entrée).
+
+Non repris, faute de donnée ou de fonction côté serveur : prénom dans « Bonjour, Claire. » (la session n'a que l'adresse), semaine A/B, chapitre du cours, carte « ScolIA propose », colonne « 5 derniers appels », précision par élève, « Enregistrer le brouillon », liste « À faire » à cocher.

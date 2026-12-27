@@ -25,8 +25,8 @@ struct EcranAutorisations: View {
                                     ReprendreAccord(modele: modele, s: s, a: a) { version += 1 }
                                 } label: {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text("\(a.libelle) · \(s.prenom)").font(.headline)
-                                        Text("Reprendre mes choix de l'an dernier").font(.subheadline).foregroundStyle(.secondary)
+                                        Text("\(a.libelle) · \(s.prenom)").font(Academie.police(.headline))
+                                        Text("Reprendre mes choix de l'an dernier").font(Academie.police(.subheadline)).foregroundStyle(.secondary)
                                     }
                                     .accessibilityElement(children: .combine)
                                 }
@@ -48,9 +48,9 @@ struct EcranAutorisations: View {
                                 DecisionAccord(modele: modele, s: s, a: a) { version += 1 }
                             } label: {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(a.libelle).font(.headline)
+                                    Text(a.libelle).font(Academie.police(.headline))
                                     ForEach(a.usages) { u in
-                                        Text("\(u.libelle) : \(Autorisations.libelleUsage(u))").font(.subheadline).foregroundStyle(.secondary)
+                                        Text("\(u.libelle) : \(Autorisations.libelleUsage(u))").font(Academie.police(.subheadline)).foregroundStyle(.secondary)
                                     }
                                 }
                                 .accessibilityElement(children: .combine)
@@ -76,36 +76,47 @@ private struct DecisionAccord: View {
     @State private var envoi = false
     @State private var erreur: String?
     @State private var resultat: String?
+    @State private var annonce: String?
+    @State private var langue: String
 
     init(modele: AppModele, s: MesAccordsSujet, a: MonAccord, fini: @escaping () -> Void) {
         self.modele = modele; self.s = s; self.a = a; self.fini = fini
         _choix = State(initialValue: Autorisations.choixInitial(a))
+        _langue = State(initialValue: Autorisations.langueInitiale(a))
     }
 
     var body: some View {
         Form {
             if let r = resultat {
-                Section { Text(r).font(.headline).accessibilityAddTraits(.updatesFrequently) }
+                Section { Text(r).font(Academie.police(.headline)).accessibilityAddTraits(.updatesFrequently) }
             } else {
                 Section { Text("Pour \(s.prenom)") }
                 if a.texteProvisoire {
                     Text("Ce texte est provisoire : l'établissement doit encore le confirmer.").foregroundStyle(.red)
                 }
-                if !a.texte.isEmpty { Section { Text(a.texte) } }
+                if !a.traductions.isEmpty {
+                    Picker("Langue du texte", selection: $langue) {
+                        ForEach(["fr"] + a.traductions.map(\.langue), id: \.self) { Text(Autorisations.nomLangue($0)).tag($0) }
+                    }
+                }
+                if !a.texte.isEmpty { Section { Text(Autorisations.texte(a, langue: langue)) } }
+                // Le français fait foi : il reste toujours affiché sous la traduction.
+                if langue != "fr" { Section("Texte français (il fait foi)") { Text(a.texte) } }
                 Section {
                     ForEach(a.usages) { u in
                         Toggle(isOn: Binding(get: { choix[u.code] == true }, set: { choix[u.code] = $0 })) {
                             VStack(alignment: .leading) {
                                 Text(u.libelle)
-                                Text(libelle(choix[u.code])).font(.subheadline).foregroundStyle(.secondary)
+                                Text(libelle(choix[u.code])).font(Academie.police(.subheadline)).foregroundStyle(.secondary)
                             }
                         }
                         .disabled(envoi)
                     }
                 }
                 Section {
+                    if let m = annonce { Text(m) }
                     if let e = erreur { MessageErreur(texte: e) }
-                    Button("Enregistrer mon choix") { confirmer = true }
+                    Button(Autorisations.seSigne(a) ? "Signer mon choix" : "Enregistrer mon choix") { confirmer = true }
                         .disabled(envoi || !Autorisations.complet(a, choix) || !Autorisations.modifie(a, choix))
                     if Autorisations.retraitPossible(a) {
                         Button("Retirer mon accord", role: .destructive) { retirer = true }.disabled(envoi)
@@ -138,6 +149,16 @@ private struct DecisionAccord: View {
                 let c = Autorisations.corpsRetrait(a, eleveId: s.eleveId)
                 _ = try await modele.cles.executer(Autorisations.intentionRetirer(c)) { (k: String) async throws -> MaDecision in
                     try await modele.client!.retirerAccord(c, cle: k)
+                }
+            } else if Autorisations.seSigne(a) {
+                // Sans clé d'idempotence : le serveur reprend la même demande, et la réponse change une fois signé.
+                let d = try await modele.client!.preparerSignatureAccord(Autorisations.corps(a, eleveId: s.eleveId, choix))
+                if !d.enregistree {
+                    guard d.signee, let id = d.demandeId else {
+                        annonce = Autorisations.aSigner
+                        return
+                    }
+                    _ = try await modele.client!.conclureSignatureAccord(id)
                 }
             } else {
                 let c = Autorisations.corps(a, eleveId: s.eleveId, choix)
@@ -174,7 +195,7 @@ private struct ReprendreAccord: View {
     var body: some View {
         Form {
             if let r = resultat {
-                Section { Text(r).font(.headline).accessibilityAddTraits(.updatesFrequently) }
+                Section { Text(r).font(Academie.police(.headline)).accessibilityAddTraits(.updatesFrequently) }
             } else {
                 Section { Text("Pour \(s.prenom)") }
                 if a.texteProvisoire {
@@ -189,11 +210,11 @@ private struct ReprendreAccord: View {
                         HStack {
                             Text(u.libelle)
                             Spacer()
-                            Text(Renouvellement.libelleStatut(u.statut)).font(.subheadline).foregroundStyle(.secondary)
+                            Text(Renouvellement.libelleStatut(u.statut)).font(Academie.police(.subheadline)).foregroundStyle(.secondary)
                         }
                         .accessibilityElement(children: .combine)
                     }
-                    Text("Les points nouveaux ne sont jamais repris : décidez-les à part.").font(.footnote).foregroundStyle(.secondary)
+                    Text("Les points nouveaux ne sont jamais repris : décidez-les à part.").font(Academie.police(.footnote)).foregroundStyle(.secondary)
                 }
                 Section {
                     Toggle(Renouvellement.confirmation, isOn: $lu).disabled(envoi)

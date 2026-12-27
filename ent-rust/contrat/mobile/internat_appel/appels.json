@@ -1,0 +1,16 @@
+{
+  "corps": [
+    {
+      "complement": 0,
+      "etat": "ouvert",
+      "id": "a1",
+      "liste_figee_le": "2026-09-14T18:00:00Z",
+      "nb_attendus": 2,
+      "nuit": "2026-09-14",
+      "perimetre": "internat",
+      "type_appel": "soir"
+    }
+  ],
+  "route": "GET /internat/appels",
+  "statut": 200
+}

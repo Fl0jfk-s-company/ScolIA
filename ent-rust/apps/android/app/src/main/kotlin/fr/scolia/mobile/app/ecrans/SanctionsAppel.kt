@@ -27,6 +27,7 @@ import fr.scolia.mobile.app.AppModele
 import fr.scolia.mobile.app.ui.DIALOGUE_SECURISE
 import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.core.ErreurApi
+import fr.scolia.mobile.core.ExclusionRepli
 import fr.scolia.mobile.core.SanctionsAppel
 import fr.scolia.mobile.core.TypePunition
 import fr.scolia.mobile.core.declarerIncident
@@ -167,7 +168,7 @@ fun BoutonSanctions(modele: AppModele, appelId: String, eleveId: String, nom: St
                             val client = modele.client!!
                             try {
                                 fait = when (geste) {
-                                    GesteSanction.EXCLURE -> exclusion!!.let { b -> SanctionsAppel.infoExclusion(nom, modele.cles.executer(SanctionsAppel.intentionExclusion(appelId, b)) { k -> client.exclureDuCours(appelId, b, k) }) }
+                                    GesteSanction.EXCLURE -> exclusion!!.let { b -> SanctionsAppel.infoExclusion(nom, modele.cles.executer(SanctionsAppel.intentionExclusion(appelId, b)) { k -> client.exclureDuCours(appelId, b, k) }).also { modele.exclusionsNonTransmises.remove(eleveId) } }
                                     GesteSanction.PUNIR -> punition!!.let { b -> SanctionsAppel.infoPunition(nom, modele.cles.executer(SanctionsAppel.intentionPunition(b)) { k -> client.donnerPunition(b, k) }.first()) }
                                     GesteSanction.INCIDENT -> declaration!!.let { b -> SanctionsAppel.infoIncident(modele.cles.executer(SanctionsAppel.intentionIncident(b)) { k -> client.declarerIncident(b, k) }) }
                                     null -> null
@@ -178,10 +179,15 @@ fun BoutonSanctions(modele: AppModele, appelId: String, eleveId: String, nom: St
                                 MiseAJour.exiger(e.message)
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e
-                            } catch (e: ErreurApi.HorsLigne) {
-                                erreur = SanctionsAppel.MESSAGE_COUPURE
                             } catch (e: Exception) {
-                                erreur = e.message ?: "L'enregistrement a échoué."
+                                erreur = if (geste == GesteSanction.EXCLURE && ExclusionRepli.nonTransmise(e)) {
+                                    modele.exclusionsNonTransmises[eleveId] = nom
+                                    ExclusionRepli.CONSIGNE
+                                } else if (e is ErreurApi.HorsLigne) {
+                                    SanctionsAppel.MESSAGE_COUPURE
+                                } else {
+                                    e.message ?: "L'enregistrement a échoué."
+                                }
                             } finally {
                                 envoi = false
                             }

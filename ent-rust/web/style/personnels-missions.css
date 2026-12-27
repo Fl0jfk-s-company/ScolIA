@@ -9,3 +9,5 @@
 .mis-erreur { color: var(--couleur-danger, #b00020); margin: 0; }
 .mis-formulaire--large { max-width: 48rem; }
 .mis-pp-ligne { display: grid; gap: 0.25rem; padding-block: 0.5rem; border-block-end: 1px solid var(--couleur-bordure, #ddd); }
+.mis-suite { margin-top: 0.75rem; }
+.mis-suite summary { cursor: pointer; }

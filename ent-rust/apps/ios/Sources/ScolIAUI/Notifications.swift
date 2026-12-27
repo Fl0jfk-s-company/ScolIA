@@ -31,7 +31,7 @@ struct EcranNotifications: View {
                     ForEach(donnees.1.prefix(30)) { e in
                         VStack(alignment: .leading) {
                             Text(e.titre)
-                            Text(Notifications.libelleEnvoi(e)).font(.subheadline).foregroundStyle(.secondary)
+                            Text(Notifications.libelleEnvoi(e)).font(Academie.police(.subheadline)).foregroundStyle(.secondary)
                         }
                         .accessibilityElement(children: .combine)
                     }
@@ -104,7 +104,7 @@ private struct Reglages: View {
             Toggle(isOn: $sms) {
                 VStack(alignment: .leading) {
                     Text("SMS")
-                    Text("Désactivé tant que vous ne l'activez pas.").font(.footnote).foregroundStyle(.secondary)
+                    Text("Désactivé tant que vous ne l'activez pas.").font(Academie.police(.footnote)).foregroundStyle(.secondary)
                 }
             }
             .disabled(envoi)
@@ -127,7 +127,7 @@ private struct Reglages: View {
         } header: { Text("Heures calmes") } footer: { Text("Aucune notification pendant ces heures. Laissez vide pour les désactiver.") }
         Section {
             if let e = erreur { MessageErreur(texte: e) }
-            if enregistre { Text("Réglages enregistrés.").font(.headline).accessibilityAddTraits(.updatesFrequently) }
+            if enregistre { Text("Réglages enregistrés.").font(Academie.police(.headline)).accessibilityAddTraits(.updatesFrequently) }
             Button("Enregistrer") { Task { await enregistrer() } }
                 .disabled(envoi || erreurCalme != nil || nouveau == base)
         }

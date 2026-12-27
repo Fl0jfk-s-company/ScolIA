@@ -20,6 +20,13 @@ impl ApiClient {
             "password": mot_de_passe,
             "etablissement_id": etablissement_id,
         });
+        self.connexion_corps(corps).await
+    }
+
+    pub(crate) async fn connexion_corps(
+        &self,
+        corps: serde_json::Value,
+    ) -> Result<Connexion, ApiError> {
         let r: LoginResponseDto = if self.relais {
             let v: serde_json::Value = self
                 .appel_adresse(Methode::Post, "/web/session/connexion", Some(corps))

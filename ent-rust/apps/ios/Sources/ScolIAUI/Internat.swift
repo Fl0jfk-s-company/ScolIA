@@ -47,12 +47,12 @@ private struct InternatEnfant: View {
                     ForEach(absences) { a in
                         VStack(alignment: .leading) {
                             Ligne(titre: Internat.periode(a.duNuit, a.auNuit), detail: Internat.libelleStatutAbsence(a.statut))
-                            ForEach(Internat.complements(a), id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }
+                            ForEach(Internat.complements(a), id: \.self) { Text($0).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
                         }
                     }
                 }
             }
-            Section { Text(Internat.mentionWeb).font(.footnote).foregroundStyle(.secondary) }
+            Section { Text(Internat.mentionWeb).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
         }
         .confirmationDialog("Annoncer cette absence ?", isPresented: $confirmer, titleVisibility: .visible) {
             Button("Annoncer") { Task { await envoyer() } }

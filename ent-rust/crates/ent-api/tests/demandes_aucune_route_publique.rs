@@ -47,6 +47,22 @@ const ROUTES_DEMANDES_AUTORISEES: &[&str] = &[
     "/demandes/{id}/cloturer",
     "/demandes/{id}/relacher",
     "/demandes/{id}/fichiers/{fichier}/lien",
+    // L25 (copies) : session exigée par la signature de chaque route.
+    "/demandes/copies",
+    "/demandes/copies/fichiers",
+    "/demandes/copies/fichiers/{id}",
+    "/demandes/copies/options",
+    "/demandes/copies/agents",
+    "/demandes/copies/compteurs",
+    "/demandes/copies/sites/{site}",
+    "/demandes/copies/sites/{site}/lieux",
+    "/demandes/copies/sites/{site}/receptionnaires",
+    "/demandes/copies/{id}",
+    "/demandes/copies/{id}/fichiers/{fichier}/lien",
+    "/demandes/copies/{id}/retiree",
+    "/demandes/copies/{id}/annuler",
+    "/demandes/copies/{id}/probleme",
+    "/demandes/copies/{id}/transferer",
 ];
 
 fn routes_declarees() -> Vec<(String, String)> {

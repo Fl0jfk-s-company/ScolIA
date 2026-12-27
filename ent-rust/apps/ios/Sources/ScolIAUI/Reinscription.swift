@@ -38,12 +38,12 @@ struct EcranReinscription: View {
                     Section(Reinscription.titre(d)) {
                         Text(Reinscription.detail(d))
                         if let e = Reinscription.echeance(d) { Text(e) }
-                        if let f = d.fermeture?.motifPublic, !f.isEmpty { Text(f).font(.footnote) }
-                        if let m = d.decisionMotif, !m.isEmpty { Text("Motif : \(m)").font(.footnote) }
+                        if let f = d.fermeture?.motifPublic, !f.isEmpty { Text(f).font(Academie.police(.footnote)) }
+                        if let m = d.decisionMotif, !m.isEmpty { Text("Motif : \(m)").font(Academie.police(.footnote)) }
                         let pieces = Reinscription.piecesAttendues(d)
                         if !pieces.isEmpty {
-                            Text("Pièces à déposer sur le site de l'établissement :").font(.footnote)
-                            ForEach(pieces, id: \.self) { Text("• \($0)").font(.footnote) }
+                            Text("Pièces à déposer sur le site de l'établissement :").font(Academie.police(.footnote))
+                            ForEach(pieces, id: \.self) { Text("• \($0)").font(Academie.police(.footnote)) }
                         }
                         if Reinscription.peutConfirmer(d) {
                             Button("Confirmer la réinscription") { geste = .confirmer(d) }
@@ -131,22 +131,22 @@ private struct FormulaireReinscription: View {
                         }
                         .pickerStyle(.inline)
                         .labelsHidden()
-                        Text(Reinscription.confirmation(dossier, regime: regime)).font(.footnote)
+                        Text(Reinscription.confirmation(dossier, regime: regime)).font(Academie.police(.footnote))
                     }
                 } else {
                     Section("Motif du départ") {
                         TextField("Pourquoi ?", text: $motif, axis: .vertical)
                             .lineLimit(3...6)
                             .accessibilityIdentifier("depart-motif")
-                        if tente, let e = Reinscription.erreurMotif(motif) { Text(e).font(.footnote).foregroundStyle(.red) }
+                        if tente, let e = Reinscription.erreurMotif(motif) { Text(e).font(Academie.police(.footnote)).foregroundStyle(.red) }
                     }
                     Section("Date de départ (facultatif)") {
                         TextField("jj/mm/aaaa", text: $date)
                             .keyboardType(.numbersAndPunctuation)
                             .accessibilityIdentifier("depart-date")
-                        if tente, let e = Reinscription.erreurDate(date) { Text(e).font(.footnote).foregroundStyle(.red) }
+                        if tente, let e = Reinscription.erreurDate(date) { Text(e).font(Academie.police(.footnote)).foregroundStyle(.red) }
                     }
-                    Section { Text(Reinscription.confirmationDepart(dossier)).font(.footnote) }
+                    Section { Text(Reinscription.confirmationDepart(dossier)).font(Academie.police(.footnote)) }
                 }
                 if let e = erreur { Section { MessageErreur(texte: e) } }
             }

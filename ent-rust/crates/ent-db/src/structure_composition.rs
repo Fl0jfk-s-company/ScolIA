@@ -20,6 +20,7 @@ use serde_json::json;
 use sqlx::FromRow;
 use uuid::Uuid;
 
+use crate::postbac_pba10::{atelier_exiger_tx, atelier_manques_tx, CibleAtelier};
 use crate::ref_commun::{conflit, db, introuvable, invalide, Acteur};
 use crate::service::{EntDbError, PgEnt};
 use crate::structure_etab::structure::aujourdhui;
@@ -54,7 +55,8 @@ fn motif_code(m: Option<&str>) -> Result<Option<String>, EntDbError> {
 #[derive(Debug, Clone, Serialize)]
 pub struct Refus {
     pub eleve_id: Uuid,
-    /// `inconnu`, `non_scolarise`, `non_propose`, `dans_une_autre_classe`, `non_membre`.
+    /// `inconnu`, `non_scolarise`, `non_propose`, `dans_une_autre_classe`, `non_membre`,
+    /// `mineur_non_conforme` (atelier à travaux réglementés, R-PBA25).
     pub cause: String,
 }
 
@@ -230,6 +232,14 @@ impl PgEnt {
                     .map_err(db)?;
                     if membre {
                         deja.push(*e);
+                    } else if !atelier_manques_tx(t, etab, CibleAtelier::Groupe(g.id), *e, date)
+                        .await?
+                        .is_empty()
+                    {
+                        refuses.push(Refus {
+                            eleve_id: *e,
+                            cause: "mineur_non_conforme".into(),
+                        });
                     } else {
                         valides.push(*e);
                     }
@@ -913,6 +923,7 @@ impl PgEnt {
             .map_err(db)?;
             let (an_g, ouvert) = annee_g.ok_or_else(introuvable)?;
             let debut_g = date.max(ouvert);
+            atelier_exiger_tx(&mut t, etab, CibleAtelier::Groupe(*g), s.eleve_id, debut_g).await?;
             sqlx::query(
                 "INSERT INTO ent_affectation (id, etablissement_id, annee_id, eleve_id, groupe_id, date_debut,
                                                source, motif_code, decide_par)
@@ -1455,6 +1466,20 @@ impl PgEnt {
             .creer_groupe_sur(&mut t, a, &saisie, "groupe_cree")
             .await?;
         let mut events = vec![ev_b];
+        // Le groupe B d'un atelier à travaux réglementés reste un atelier réglementé (R-PBA25).
+        sqlx::query(
+            "INSERT INTO ent_atelier_reglemente (id, etablissement_id, derogation_id, groupe_id, cree_par_user_id)
+             SELECT $4, etablissement_id, derogation_id, $3, $5 FROM ent_atelier_reglemente
+              WHERE etablissement_id = $1 AND groupe_id = $2 AND retire_le IS NULL",
+        )
+        .bind(etab)
+        .bind(groupe_id)
+        .bind(gb.id)
+        .bind(Uuid::new_v4())
+        .bind(a.user_id)
+        .execute(&mut *t)
+        .await
+        .map_err(db)?;
         poser_motif_annulation(&mut t, "dedoublement", Some(a.user_id)).await?;
         let veille = date - Duration::days(1);
         for e in &b_ids {
@@ -1635,6 +1660,7 @@ impl PgEnt {
             {
                 return Err(invalide());
             }
+            atelier_exiger_tx(&mut t, etab, CibleAtelier::Groupe(j), s.eleve_id, du.max(aujourd)).await?;
         }
         let res = CorrectionResultat {
             applique: !s.apercu,

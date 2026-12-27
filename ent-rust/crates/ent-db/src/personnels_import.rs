@@ -3,7 +3,7 @@
 //! jamais tranchée d'office : la ligne reste « à vérifier ». Aucune invitation n'est envoyée.
 
 use ent_types::personnels::{
-    AgentFonctionBody,
+    AgentFonctionBody, ModifierIdentiteBody,
     CreerAgentBody, EngagementBody, ImportPersonnelBody, LigneImportDto, PersonneAgentBody,
     ResultatImportPersonnelDto,
 };
@@ -304,10 +304,16 @@ impl PgEnt {
             Err(e) => return ("erreur", motif(e)),
         };
         // La fiche retenue n'a ni adresse, ni téléphone : rien n'est écrasé.
-        let mut corps = identite(s);
-        corps.nom = fiche.identite.nom.clone();
-        corps.prenom = fiche.identite.prenom.clone();
-        corps.civilite = fiche.identite.civilite.clone();
+        let saisie = identite(s);
+        let mut corps = ModifierIdentiteBody {
+            nom: fiche.identite.nom.clone(),
+            prenom: fiche.identite.prenom.clone(),
+            civilite: fiche.identite.civilite.clone(),
+            email: saisie.email,
+            telephone: saisie.telephone,
+            adresse: None,
+            coordonnees_inchangees: false,
+        };
         let mut ecrit = self.modifier_identite_agent_for_actor(etab, actor, role, agent_id, &corps).await;
         // Le téléphone demande un droit de plus : l'adresse passe quand même.
         if matches!(ecrit, Err(EntDbError::Forbidden)) && corps.telephone.is_some() {
@@ -328,7 +334,10 @@ impl PgEnt {
                 return ("complete", format!("Adresse ajoutée, engagement à saisir : {}", motif(e)));
             }
         }
-        if !s.matricule.is_empty() && fiche.matricule_interne.is_none() {
+        if !s.matricule.is_empty()
+            && fiche.matricule_interne.is_none()
+            && !matches!(self.poser_matricule_agent(etab, agent_id, &s.matricule).await, Ok(true))
+        {
             return ("complete", format!("Adresse ajoutée ; matricule {} non repris.", s.matricule));
         }
         ("complete", "Adresse ajoutée à la fiche existante.".to_string())

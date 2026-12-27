@@ -72,4 +72,60 @@ impl ApiClient {
         )
         .await
     }
+
+    /// `DELETE /pilotage/epingles/{code}`.
+    pub async fn pil_desepingler(&self, code: &str) -> Result<(), ApiError> {
+        self.appel(Methode::Delete, &format!("/pilotage/epingles/{code}"), None)
+            .await
+    }
+
+    /// `GET /pilotage/parametrage` (droit `pilotage.parametrer`).
+    pub async fn pil_parametrage(&self) -> Result<Vec<ReglageIndicateurDto>, ApiError> {
+        self.appel(Methode::Get, "/pilotage/parametrage", None)
+            .await
+    }
+
+    /// `PUT /pilotage/indicateurs/{code}`.
+    pub async fn pil_parametrer(
+        &self,
+        code: &str,
+        b: &ParametrerIndicateurBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/pilotage/indicateurs/{code}"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /pilotage/modeles/{profil}`.
+    pub async fn pil_modele(&self, profil: &str) -> Result<ModeleDto, ApiError> {
+        self.appel(Methode::Get, &format!("/pilotage/modeles/{profil}"), None)
+            .await
+    }
+
+    /// `PUT /pilotage/modeles/{profil}`.
+    pub async fn pil_definir_modele(
+        &self,
+        profil: &str,
+        b: &DefinirModeleBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/pilotage/modeles/{profil}"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `DELETE /pilotage/modeles/{profil}` : revient au modèle par défaut.
+    pub async fn pil_reinitialiser_modele(&self, profil: &str) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/pilotage/modeles/{profil}"),
+            None,
+        )
+        .await
+    }
 }

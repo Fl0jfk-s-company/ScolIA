@@ -113,7 +113,7 @@ async fn restants_tx(
     let (a,): (i64,) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM ent_service_intervenant WHERE etablissement_id = $1 AND agent_id = $2 AND annule_le IS NULL AND du > $3)
               + (SELECT count(*) FROM ent_mission WHERE etablissement_id = $1 AND agent_id = $2 AND annule_le IS NULL AND du > $3)
-              + (SELECT count(*) FROM ent_groupe_responsable WHERE etablissement_id = $1 AND agent_id = $2 AND du > $3)
+              + (SELECT count(*) FROM ent_groupe_responsable WHERE etablissement_id = $1 AND agent_id = $2 AND du > $3 AND (au IS NULL OR au >= du))
               + (SELECT count(*) FROM ent_equipe_membre WHERE etablissement_id = $1 AND agent_id = $2 AND du > $3)",
     )
     .bind(etab).bind(agent).bind(date).fetch_one(&mut *conn).await.map_err(db)?;

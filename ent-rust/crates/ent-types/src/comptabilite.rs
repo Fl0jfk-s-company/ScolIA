@@ -1466,3 +1466,57 @@ pub struct FondsDedieDto {
     pub emploi_centimes: i64,
     pub report_centimes: i64,
 }
+
+// ---------------------------------------------------------------------------
+// Schémas comptables (CG1, consultation) : livrés et versionnés par ScolIA, jamais un schéma libre.
+// ---------------------------------------------------------------------------
+
+/// Une ligne d'un schéma : rôle du montant, sens et provenance du compte.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SchemaLigneDto {
+    pub ordre: i16,
+    pub role_montant: String,
+    /// `D` (débit) ou `C` (crédit).
+    pub sens: String,
+    /// `fixe` (compte du schéma), `fait` (compte fourni par le domaine) ou `tiers` (compte collectif du tiers).
+    pub source_compte: String,
+    pub compte_numero: Option<String>,
+    pub compte_libelle: Option<String>,
+    pub optionnel: bool,
+}
+
+/// Une version d'un schéma comptable : le fait générateur, le journal et les lignes de l'écriture produite.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SchemaComptableDto {
+    pub id: Uuid,
+    pub type_fait: String,
+    pub libelle: String,
+    pub journal_type: String,
+    pub version: i32,
+    pub du: NaiveDate,
+    pub au: Option<NaiveDate>,
+    pub lignes: Vec<SchemaLigneDto>,
+}
+
+// ---------------------------------------------------------------------------
+// Régimes des fonctions pendant l'année de doublon (CG8b, CGA-301).
+// ---------------------------------------------------------------------------
+
+/// Régime en vigueur d'une fonction : `reel` (ScolIA fait foi), `parallele` (l'outil actuel fait foi, ScolIA suit) ou `hors_scolia`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegimeFonctionDto {
+    /// `budget_achats`, `factures_paiements`, `facturation_familles`, `realise_produits` ou `rapprochement_caisse`.
+    pub fonction: String,
+    pub regime: String,
+    /// `true` tant que la direction n'a rien décidé : le régime est la valeur par défaut du doublon.
+    pub par_defaut: bool,
+    pub motif: Option<String>,
+    pub decide_le: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecideRegimeBody {
+    pub fonction: String,
+    pub regime: String,
+    pub motif: String,
+}

@@ -6,9 +6,7 @@ use ent_web_ui::{Alerte, Bouton, Niveau, Selection, Squelette, Variante, ZoneTex
 use leptos::prelude::*;
 use uuid::Uuid;
 
-use super::modele_equipe::{
-    dispensable, garder, libelle_etat_exigence, libelle_exigence, FILTRES_SUIVI,
-};
+use super::modele_equipe::{dispensable, garder, libelle_cellule, libelle_exigence, FILTRES_SUIVI};
 use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -119,7 +117,7 @@ fn Contenu(
                     let pid = l.participant_id;
                     let nom = format!("{} {}", l.prenom, l.nom);
                     let cellules = l.cellules.iter()
-                        .map(|c| format!("{} {}", libelle_exigence(&c.code), libelle_etat_exigence(&c.etat)))
+                        .map(|c| libelle_cellule(&c.code, &c.etat))
                         .collect::<Vec<_>>()
                         .join(", ");
                     let dispenses: Vec<String> = l.cellules.iter()

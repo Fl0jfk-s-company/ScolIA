@@ -41,6 +41,13 @@ object Annuaire {
         return listOfNotNull(a.nomAffiche, fonction, etat).joinToString(" · ")
     }
 
+    /** « Est-il là ? » se demande pour un collègue en poste qui a un compte, avec le droit `edt.maintenant_lire`. */
+    fun presenceDemandable(a: AgentResume, espace: Espace): Boolean = espace.presence && a.userId != null && a.etat == "actif"
+
+    /** Le serveur ne dit que « entre son premier et son dernier cours » : jamais où est la personne. */
+    fun phrasePresence(p: PresenceProfesseur): String =
+        if (p.present) "Présence prévue en ce moment, d'après l'emploi du temps." else "Pas de cours prévu en ce moment."
+
     /** Heures en clair : `3 h`, `1,5 h`. */
     fun heures(h: Double): String {
         val t = if (h % 1.0 == 0.0) h.toLong().toString() else "%.2f".format(java.util.Locale.FRANCE, h).trimEnd('0').trimEnd(',')
@@ -91,8 +98,14 @@ data class AgentResume(
     /** `prevu`, `actif`, `suspendu`, `parti`. */
     val etat: String = "actif",
     val email: String? = null,
+    /** Compte rattaché : sert seulement à demander si la personne est là. */
+    @SerialName("user_id") val userId: String? = null,
     @SerialName("identite_restreinte") val identiteRestreinte: Boolean = false,
 )
+
+/** `GET /edt/maintenant/professeurs/{id}`. */
+@Serializable
+data class PresenceProfesseur(val present: Boolean = false)
 
 /** Un service de l'agent connecté (matière, modalité, volume horaire). */
 @Serializable
@@ -131,3 +144,7 @@ suspend fun ApiClient.annuaire(recherche: String, limite: Int = 50): List<AgentR
 
 /** Mes services de l'année, mes heures attribuées et dues (portée « moi » : tout le personnel). */
 suspend fun ApiClient.mesServices(): MesServices = get("/personnels/moi/services", MesServices.serializer())
+
+/** Présence prévue d'un collègue en ce moment (`edt.maintenant_lire` : direction, vie scolaire, accueil). */
+suspend fun ApiClient.presenceMaintenant(userId: String): PresenceProfesseur =
+    get("/edt/maintenant/professeurs/${ApiClient.seg(userId)}", PresenceProfesseur.serializer())

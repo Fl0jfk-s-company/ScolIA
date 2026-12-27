@@ -18,21 +18,21 @@ impl std::fmt::Display for ErreurSignatures {
 }
 impl std::error::Error for ErreurSignatures {}
 
-fn trouver(h: &[u8], a: &[u8], depuis: usize) -> Option<usize> {
+pub(crate) fn trouver(h: &[u8], a: &[u8], depuis: usize) -> Option<usize> {
     if a.is_empty() || h.len() < a.len() || depuis > h.len() - a.len() {
         return None;
     }
     h[depuis..].windows(a.len()).position(|w| w == a).map(|p| p + depuis)
 }
 
-fn dernier(h: &[u8], a: &[u8]) -> Option<usize> {
+pub(crate) fn dernier(h: &[u8], a: &[u8]) -> Option<usize> {
     if a.is_empty() || h.len() < a.len() {
         return None;
     }
     h.windows(a.len()).rposition(|w| w == a)
 }
 
-fn entier_apres(h: &[u8], cle: &[u8], depuis: usize) -> Option<usize> {
+pub(crate) fn entier_apres(h: &[u8], cle: &[u8], depuis: usize) -> Option<usize> {
     let p = trouver(h, cle, depuis)? + cle.len();
     let s: String = h[p..]
         .iter()

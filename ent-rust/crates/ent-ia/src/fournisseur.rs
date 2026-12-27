@@ -58,6 +58,8 @@ pub struct ReponseModele {
     pub texte: String,
     pub jetons_entree: u32,
     pub jetons_sortie: u32,
+    /// La réponse a été coupée par la limite de jetons (`finish_reason = length`).
+    pub tronquee: bool,
 }
 
 impl std::fmt::Debug for ReponseModele {
@@ -168,6 +170,7 @@ impl Fournisseur for FournisseurSimule {
             texte: texte.to_string(),
             jetons_entree: estimer_jetons(requete.messages.iter().map(|m| m.contenu.as_str())),
             jetons_sortie: estimer_jetons(std::iter::once(texte)),
+            tronquee: false,
         });
         Box::pin(async move { resultat.ok_or(ErreurModele::Indisponible) })
     }

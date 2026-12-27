@@ -20,7 +20,7 @@ struct EcranReceptionsAchats: View {
 
     var body: some View {
         List {
-            if let message { Text(message).font(.footnote).foregroundStyle(.red) }
+            if let message { Text(message).font(Academie.police(.footnote)).foregroundStyle(.red) }
             Chargeur(modele: modele, cle: "achats-commandes-\(version)", charger: {
                 direct(try await ouvertSinon([CommandeAchat]()) { try await modele.client!.commandesAchats("emise") + modele.client!.commandesAchats("partielle") })
             }) { l, _ in
@@ -30,7 +30,7 @@ struct EcranReceptionsAchats: View {
                     ForEach(a) { c in CommandeVue(modele: modele, c: c, termine: fini) }
                 }
             }
-            Text("Les commandes, factures et paiements se font sur le web.").font(.footnote)
+            Text("Les commandes, factures et paiements se font sur le web.").font(Academie.police(.footnote))
         }
         .navigationTitle("Réceptions")
     }
@@ -52,7 +52,7 @@ private struct CommandeVue: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Ligne(titre: c.objet, detail: "\(c.numero) · \(c.fournisseurNom)", droite: Achats.libelleEtat(c.etat))
-            if let l = c.dateLivraisonPrevue { Text("Livraison prévue le \(Achats.jour(l))").font(.footnote) }
+            if let l = c.dateLivraisonPrevue { Text("Livraison prévue le \(Achats.jour(l))").font(Academie.police(.footnote)) }
             Button("Tout reçu conforme") { dialogue = true }
                 .disabled(envoi)
                 .frame(minHeight: 44)
@@ -149,8 +149,8 @@ private struct EcartsVue: View {
                     ForEach(saisies.indices, id: \.self) { i in
                         let l = detail.detail.lignes.first { $0.id == saisies[i].ligneId }
                         VStack(alignment: .leading) {
-                            Text(l?.designation ?? "").font(.headline)
-                            Text("Reste à recevoir : \(l?.resteARecevoir ?? 0) \(l?.unite ?? "")").font(.footnote)
+                            Text(l?.designation ?? "").font(Academie.police(.headline))
+                            Text("Reste à recevoir : \(l?.resteARecevoir ?? 0) \(l?.unite ?? "")").font(Academie.police(.footnote))
                             TextField("Reçu conforme", text: $saisies[i].conforme).keyboardType(.numberPad)
                             TextField("En écart", text: $saisies[i].ecart).keyboardType(.numberPad)
                         }

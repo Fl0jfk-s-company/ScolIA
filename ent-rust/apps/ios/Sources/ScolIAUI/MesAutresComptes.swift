@@ -32,13 +32,13 @@ struct EcranMesAutresComptes: View {
                     ForEach(Array(Individu.trierLiens(moi.liens).enumerated()), id: \.offset) { _, l in
                         Ligne(titre: Individu.libelleOrigine(l.origine), detail: Individu.detailLien(l))
                     }
-                    if !moi.liens.isEmpty { Text(Individu.lienFaux).font(.footnote) }
+                    if !moi.liens.isEmpty { Text(Individu.lienFaux).font(Academie.police(.footnote)) }
                 }
                 .onAppear { recharger = relancer }
                 Section("Demandes à confirmer") {
                     let demandes = Individu.trierDemandes(moi.declarationsRecues)
                     if demandes.isEmpty {
-                        Text(Individu.aucuneDemande).font(.footnote)
+                        Text(Individu.aucuneDemande).font(Academie.police(.footnote))
                     } else {
                         Text(Individu.introDemandes)
                         ForEach(demandes) { d in
@@ -62,7 +62,7 @@ struct EcranMesAutresComptes: View {
                 }
             }
             Section {
-                Text(Individu.aideDeclarer).font(.footnote)
+                Text(Individu.aideDeclarer).font(Academie.police(.footnote))
                 TextField("Adresse e-mail de l'autre compte", text: $email)
                     .keyboardType(.emailAddress)
                     .textContentType(.emailAddress)
@@ -78,7 +78,7 @@ struct EcranMesAutresComptes: View {
                 Text("Déclarer un autre compte")
             }
             Section("Pourquoi ?") {
-                Text(Individu.pourquoi).font(.footnote)
+                Text(Individu.pourquoi).font(Academie.police(.footnote))
             }
         }
         .navigationTitle("Mes autres comptes")

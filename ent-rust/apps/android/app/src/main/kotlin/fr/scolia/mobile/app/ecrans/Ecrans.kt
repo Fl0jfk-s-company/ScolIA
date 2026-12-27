@@ -48,9 +48,12 @@ import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.app.ui.dateFr
 import fr.scolia.mobile.app.ui.note
+import fr.scolia.mobile.core.ligneAnniversaires
 import fr.scolia.mobile.core.Absence
 import fr.scolia.mobile.core.Appel
 import fr.scolia.mobile.core.AppelHorsLigne
+import fr.scolia.mobile.core.ExclusionRepli
+import androidx.compose.ui.platform.testTag
 import fr.scolia.mobile.core.envoyerLotAppel
 import fr.scolia.mobile.core.CorrectionAppel
 import fr.scolia.mobile.core.CorrectionLigneBody
@@ -58,7 +61,6 @@ import fr.scolia.mobile.core.appelDetail
 import fr.scolia.mobile.core.corrigerLigne
 import fr.scolia.mobile.core.pointerRetard
 import fr.scolia.mobile.core.Chemins
-import fr.scolia.mobile.core.EdtCreneau
 import fr.scolia.mobile.core.EnfantFamille
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.EtatAppel
@@ -97,6 +99,8 @@ val ecransHistoriques: List<EcranDeclare> = listOf(
     EcranDeclare(Module.MESSAGERIE) { m, c, _ -> EcranMessagerie(m, c.espace.profil, c.me.eleveId) },
     EcranDeclare(Module.SIGNALER) { m, _, _ -> EcranSignaler(m) },
     EcranDeclare(Module.MATERIEL) { m, _, _ -> EcranMateriel(m) },
+    EcranDeclare(fr.scolia.mobile.core.Astreinte.MODULE) { m, _, _ -> EcranAstreinte(m) },
+    EcranDeclare(fr.scolia.mobile.core.MaterielCles.MODULE) { m, _, _ -> EcranMesCles(m) },
     EcranDeclare(fr.scolia.mobile.core.Invitations.MODULE) { m, _, _ -> EcranInvitations(m) },
     EcranDeclare(fr.scolia.mobile.core.Partenariats.MODULE) { m, _, _ -> EcranPartenariats(m) },
     EcranDeclare(Module.FORMULAIRES) { m, _, _ -> EcranFormulaires(m) },
@@ -127,6 +131,11 @@ private fun Accueil(modele: AppModele, c: EtatConnexion.Connecte, ouvrir: (Modul
                         Text(m.titre, Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
                     }
                 }
+            }
+        }
+        if (c.espace.profil == Profil.PERSONNEL) {
+            Chargeur("anniversaires-${aujourdHui()}", modele::sessionPerdue, { direct(modele.client!!.ligneAnniversaires()) }) { l, _ ->
+                if (l.isNotEmpty()) Text(l)
             }
         }
         if (c.espace.enseigne) {
@@ -205,6 +214,11 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
         }
     }
 
+    // Exclusion non transmise : le rappel reste affiché tant que le professeur n'a pas réessayé ou prévenu la vie scolaire.
+    modele.exclusionsNonTransmises.toMap().forEach { (eleveId, nom) ->
+        Text(ExclusionRepli.banniere(nom), color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("exclusion-non-transmise"))
+        TextButton(onClick = { modele.exclusionsNonTransmises.remove(eleveId) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(ExclusionRepli.PREVENUE) }
+    }
     val a = appel
     if (a == null) {
         Titre("Séances du jour")
@@ -571,34 +585,11 @@ private fun AgendaPersonnel(modele: AppModele) {
 
 // ---------- Emploi du temps ----------
 
-private val JOURS = listOf("", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche")
-
-@Composable
-private fun ListeEdt(creneaux: List<EdtCreneau>) {
-    if (creneaux.isEmpty()) Text("Aucun cours.")
-    LazyColumn {
-        creneaux.groupBy { it.jourSemaine }.toSortedMap().forEach { (j, cr) ->
-            item(key = "j$j") { Titre(JOURS.getOrElse(j) { "" }) }
-            items(cr.sortedBy { it.heureDebut }, key = { it.id }) { s ->
-                Ligne("${s.heureDebut.take(5)}–${s.heureFin.take(5)} · ${s.matiereLibelle}", listOfNotNull(s.classe, s.profLabel, s.salle?.let { "salle $it" }).joinToString(" · "))
-            }
-        }
-    }
-}
-
 @Composable
 private fun EcranEdt(modele: AppModele, c: EtatConnexion.Connecte) {
-    val l = modele.lecteur!!
-    val jour = aujourdHui()
     when (c.espace.profil) {
-        Profil.ELEVE -> c.me.eleveId?.let { id ->
-            ChangementsEdt(modele, id)
-            Chargeur(id, modele::sessionPerdue, { l.lire(Chemins.edtEleve(id, jour), Chemins.listeCreneaux) }) { cr, _ -> ListeEdt(cr) }
-        }
-        Profil.FAMILLE -> AvecEnfants(modele, "emploi_du_temps") { e ->
-            ChangementsEdt(modele, e.id)
-            Chargeur(e.id, modele::sessionPerdue, { l.lire(Chemins.edtEleve(e.id, jour), Chemins.listeCreneaux) }) { cr, _ -> ListeEdt(cr) }
-        }
-        else -> Chargeur(jour, modele::sessionPerdue, { l.lire(Chemins.mesCreneaux(jour), Chemins.listeCreneaux) }) { cr, _ -> ListeEdt(cr) }
+        Profil.ELEVE -> c.me.eleveId?.let { MaSemaine(modele, c.me.userId, it) }
+        Profil.FAMILLE -> AvecEnfants(modele, "emploi_du_temps") { e -> MaSemaine(modele, c.me.userId, e.id) }
+        else -> MaSemaine(modele, c.me.userId, null)
     }
 }

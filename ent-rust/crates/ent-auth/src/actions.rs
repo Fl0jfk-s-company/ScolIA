@@ -519,6 +519,12 @@ pub enum Action {
     OrientationSuivre,
     /// Socle 23, lot B8c : publier les avis, décider, résoudre un désaccord, conduire les appels.
     OrientationDecider,
+    /// Socle 23, lot B11 : appréciation annuelle du livret (professeur du cours).
+    LslSaisir,
+    /// Viser l'avis pour l'examen et répondre aux demandes d'explication.
+    LslViser,
+    /// Saisir les engagements et responsabilités de l'élève.
+    LslEngagements,
     /// Gérer les sorties (règles, autorisations, demandes exceptionnelles).
     SortiesGerer,
     /// Contrôler les sorties au portail (scan de badge).
@@ -646,6 +652,12 @@ pub enum Action {
     AgendaRdvGererService,
     /// Monter et piloter une campagne de rendez-vous (rencontres parents-professeurs, entretiens) : hôtes, plages, ouverture.
     AgendaCampagnesGerer,
+    /// Créer et tenir des sessions collectives à places limitées (socle 19, AG6).
+    AgendaSessionsGerer,
+    /// Voir les programmes d'interventions et s'y positionner (socle 19, AG6b).
+    AgendaProgrammesLire,
+    /// Créer un programme d'interventions, désigner ses responsables, décrire ses séances (AG6b).
+    AgendaProgrammesParametrer,
     // ── S2-8 : communication complète ───────────────────────────────────────
     /// Préparer, prévisualiser et lancer des campagnes d'information (COM-05).
     CampagnesLancer,
@@ -748,6 +760,12 @@ pub enum Action {
     /// Expliquer l'accès d'un agent à un élève et simuler une attribution (PRS-101, 102). Ne se
     /// donne que par qui la détient (anti-escalade).
     AccesRevue,
+    /// Ouvrir une visite d'une journée (inspection, formateur…) ou un accès de secours (PRS-120, 125).
+    AccesTemporaire,
+    /// Ouvrir une campagne de vœux, arbitrer les propositions, publier la répartition prévisionnelle (PRS-127 à 129).
+    ServicesVoeux,
+    /// Service dû, états de service et rémunération indicative des missions (PRS-130 à 132).
+    PersonnelsServiceDuGerer,
     // ── Socle 15, lots A0–A1 : absences des personnels (`15_ABSENCES_PERSONNELS.md` §23.1) ──
     /// Déclarer l'absence d'un AUTRE agent (secrétariat, comptabilité, direction). Déclarer la sienne ne demande aucun droit (portée « moi » traitée par le service : aucune action n'admet encore `Portee::Moi`).
     PersonnelsAbsencesDeclarer,
@@ -830,6 +848,9 @@ pub enum Action {
     EdtDemandeTraiter,
     EdtDemandeReglage,
     EdtAbonner,
+    /// Socle 10, lot T14 (EDT-209, 210) : campagnes d'ateliers à inscription (créer, ouvrir, répartir, ajuster, publier).
+    /// Les élèves et les familles n'ont pas de modèle de droits : ils saisissent pour eux, contrôlé par le service.
+    EdtChoixEleves,
     /// Heures constatées (A7, ABP-200, 213, 214, 219) : lire les heures d'un agent et l'état annuel, dans son périmètre
     /// d'employeur. Direction et secrétariat (l'OGEC lit par `paie.absences`).
     PersonnelsHeuresLire,
@@ -1172,6 +1193,10 @@ pub enum Action {
     /// Socle 46, lot DEM1 (IVD-148 à IVD-153) : saisir les résultats du bureau (deux saisies par deux personnes),
     /// calculer les sièges, tirer au sort. Direction, secrétariat et vie scolaire.
     ElectionsBureau,
+    /// Échéances du bâtiment (I-026) : consulter les contrôles, les passages, les pièces et le registre.
+    BatimentLire,
+    /// Échéances du bâtiment : tenir les contrôles, noter les passages, lever les réserves.
+    BatimentGerer,
 }
 
 /// Sur quoi une action s'applique.
@@ -1332,6 +1357,9 @@ impl Action {
         AgendaRdvConvoquer,
         AgendaRdvGererService,
         AgendaCampagnesGerer,
+        AgendaSessionsGerer,
+        AgendaProgrammesLire,
+        AgendaProgrammesParametrer,
         CampagnesLancer,
         RencontresGerer,
         FormulairesGerer,
@@ -1394,6 +1422,9 @@ impl Action {
         MissionsGerer,
         MissionsTypesGerer,
         AccesRevue,
+        AccesTemporaire,
+        ServicesVoeux,
+        PersonnelsServiceDuGerer,
         // Socle 29 (portails), lot P2.
         AfaireRapprocher,
         AfairePrendre,
@@ -1562,6 +1593,9 @@ impl Action {
         // Socle 6, lot P15a.
         PlanningGerer,
         PlanningLire,
+        // Échéances du bâtiment (I-026) : pas en fin de liste, des tests repèrent la fin par position.
+        BatimentLire,
+        BatimentGerer,
         // Socle 49, lot RH0 (droits RH et paie, sans rôle par défaut).
         RhParametrer,
         RhRecruter,
@@ -1691,6 +1725,9 @@ impl Action {
         OrientationCampagnesGerer,
         OrientationSuivre,
         OrientationDecider,
+        LslSaisir,
+        LslViser,
+        LslEngagements,
         AccueilAlerte,
         EdtContraintesGerer,
         EdtVoeuxGerer,
@@ -1700,6 +1737,7 @@ impl Action {
         EdtDemandeTraiter,
         EdtDemandeReglage,
         EdtAbonner,
+        EdtChoixEleves,
         CompetencesAttestationsSaisir,
         CompetencesAttestationsCorriger,
         // Prévention des atteintes aux élèves (migration 7010).
@@ -2033,6 +2071,9 @@ impl Action {
             Self::OrientationCampagnesGerer => "orientation.campagnes_gerer",
             Self::OrientationSuivre => "orientation.suivre",
             Self::OrientationDecider => "orientation.decider",
+            Self::LslSaisir => "lsl.saisir",
+            Self::LslViser => "lsl.viser",
+            Self::LslEngagements => "lsl.engagements",
             Self::AccueilAlerte => "accueil.alerte",
             Self::SortiesGerer => "sorties.gerer",
             Self::SortiesControler => "sorties.controler",
@@ -2042,6 +2083,8 @@ impl Action {
             Self::DocsSignerPublier => "docs_a_signer.publier",
             Self::ReferentielLire => "referentiel.lire",
             Self::ReferentielGerer => "referentiel.gerer",
+            Self::BatimentLire => "batiment.lire",
+            Self::BatimentGerer => "batiment.gerer",
             Self::PersonnesGerer => "personnes.gerer",
             Self::PersonnesIndividuRelier => "personnes.individu.relier",
             Self::PersonnesIndividuLever => "personnes.individu.lever",
@@ -2093,6 +2136,9 @@ impl Action {
             Self::AgendaRdvConvoquer => "agenda.rdv.convoquer",
             Self::AgendaRdvGererService => "agenda.rdv.gerer_service",
             Self::AgendaCampagnesGerer => "agenda.campagnes.gerer",
+            Self::AgendaSessionsGerer => "agenda.sessions.gerer",
+            Self::AgendaProgrammesLire => "agenda.programmes.lire",
+            Self::AgendaProgrammesParametrer => "agenda.programmes.parametrer",
             Self::CampagnesLancer => "campagnes.lancer",
             Self::RencontresGerer => "rencontres.gerer",
             Self::FormulairesGerer => "formulaires.gerer",
@@ -2136,6 +2182,9 @@ impl Action {
             Self::MissionsGerer => "missions.gerer",
             Self::MissionsTypesGerer => "missions.types.gerer",
             Self::AccesRevue => "acces.revue",
+            Self::AccesTemporaire => "acces.temporaire",
+            Self::ServicesVoeux => "services.voeux",
+            Self::PersonnelsServiceDuGerer => "personnels.service_du.gerer",
             Self::PersonnelsAbsencesDeclarer => "personnels.absences.declarer",
             Self::PersonnelsAbsencesSignaler => "personnels.absences.signaler",
             Self::PersonnelsAbsencesLireOrganisation => "personnels.absences.lire_organisation",
@@ -2174,6 +2223,7 @@ impl Action {
             Self::EdtDemandeTraiter => "edt.demande_traiter",
             Self::EdtDemandeReglage => "edt.demande_reglage",
             Self::EdtAbonner => "edt.abonner",
+            Self::EdtChoixEleves => "edt.choix_eleves",
             Self::PersonnelsHeuresLire => "personnels.heures.lire",
             Self::PersonnelsHeuresValider => "personnels.heures.valider",
             Self::PersonnelsHeuresSigner => "personnels.heures.signer",
@@ -2301,6 +2351,8 @@ impl Action {
             Self::NotesSaisir => "Saisir des notes",
             Self::CompetencesEvaluer => "Évaluer les compétences",
             Self::CompetencesReferentielsGerer => "Gérer les référentiels de compétences de l'établissement",
+            Self::BatimentLire => "Consulter les échéances et le registre du bâtiment",
+            Self::BatimentGerer => "Tenir les contrôles du bâtiment et leurs passages",
             Self::ExamensSessionGerer => "Organiser les examens : sessions, calendrier national, mesures d'aménagement",
             Self::ExamensParametrer => "Paramétrer les examens de l'établissement (règles, certifications)",
             Self::OrientationGerer => "Organiser l'orientation : calendrier, types d'activité, catalogue des formations",
@@ -2555,6 +2607,9 @@ impl Action {
             Self::OrientationCampagnesGerer => "Gérer les destinations et les campagnes d\'orientation",
             Self::OrientationSuivre => "Suivre les campagnes d\'orientation (état, calendrier)",
             Self::OrientationDecider => "Publier les avis d'orientation, décider et conduire les appels",
+            Self::LslSaisir => "Rédiger l'appréciation annuelle du livret scolaire du lycée",
+            Self::LslViser => "Viser l'avis pour l'examen et répondre aux demandes d'explication",
+            Self::LslEngagements => "Saisir les engagements et responsabilités des élèves (livret)",
             Self::AccueilAlerte => "Déclencher et lever une alerte de mise en sûreté, voir les présents, pointer les élèves",
             Self::SortiesGerer => "Gérer les sorties (règles, autorisations, demandes)",
             Self::SortiesControler => "Contrôler les sorties au portail",
@@ -2615,6 +2670,9 @@ impl Action {
             Self::AgendaRdvConvoquer => "Convoquer une famille (rendez-vous obligatoire)",
             Self::AgendaRdvGererService => "Gérer les rendez-vous d'un service",
             Self::AgendaCampagnesGerer => "Monter et piloter une campagne de rendez-vous",
+            Self::AgendaSessionsGerer => "Organiser des sessions à places limitées (ateliers, réunions, portes ouvertes)",
+            Self::AgendaProgrammesLire => "Voir les programmes d'interventions et s'y positionner",
+            Self::AgendaProgrammesParametrer => "Paramétrer les programmes d'interventions",
             Self::CampagnesLancer => "Lancer des campagnes d'information (e-mail, SMS, push)",
             Self::RencontresGerer => "Organiser les rencontres parents-professeurs",
             Self::FormulairesGerer => "Créer et publier formulaires, autorisations et consentements",
@@ -2662,6 +2720,9 @@ impl Action {
             Self::MissionsGerer => "Nommer, terminer et transférer les missions (professeur principal, référents…)",
             Self::MissionsTypesGerer => "Créer les types de missions propres à l'établissement",
             Self::AccesRevue => "Expliquer l'accès d'un agent à un élève et simuler une attribution",
+            Self::AccesTemporaire => "Ouvrir une visite d'une journée (inspection, formateur) ou un accès de secours",
+            Self::ServicesVoeux => "Recueillir les vœux de service, arbitrer et publier la répartition à venir",
+            Self::PersonnelsServiceDuGerer => "Tenir le service dû, les états de service et la nature de rémunération des missions",
             Self::PersonnelsAbsencesDeclarer => "Déclarer l'absence d'un collègue (la sienne ne demande aucun droit)",
             Self::PersonnelsAbsencesSignaler => "Signaler l'absence d'un agent, sans nature (accueil, vie scolaire)",
             Self::PersonnelsAbsencesLireOrganisation => "Voir les absences des personnels pour organiser la journée (sans la nature)",
@@ -2698,6 +2759,7 @@ impl Action {
             Self::EdtDemandeFaire => "Demander un déplacement, un échange, une salle ou un rattrapage pour ses propres séances, répondre à l'échange proposé par un collègue et suivre ses demandes",
             Self::EdtDemandeTraiter => "Traiter les demandes des professeurs (accepter, refuser avec motif) ; l'acceptation applique la modification avec ses contrôles",
             Self::EdtAbonner => "S'abonner à son emploi du temps (ou à celui d'un enfant) dans un agenda externe par un lien secret révocable",
+            Self::EdtChoixEleves => "Gérer les ateliers à inscription : ouvrir une campagne, répartir les élèves selon leurs vœux, ajuster et publier les listes",
             Self::EdtDemandeReglage => "Régler l'auto-acceptation des changements de salle sans conflit demandés par les professeurs",
             Self::EdtVoeuxSaisir => "Saisir ses propres vœux et indisponibilités pour l'emploi du temps, voir leur arbitrage et leur satisfaction",
             Self::PersonnelsHeuresLire => "Lire les heures constatées d'un agent et son état annuel",
@@ -2874,6 +2936,7 @@ impl Action {
             Self::ResponsablesProtegeLire => &[Self::ResponsablesProtegeGerer],
             // Socle 48, CG10 : gérer les immobilisations suppose de les lire.
             Self::ImmobilisationsLire => &[Self::ImmobilisationsGerer],
+            Self::BatimentLire => &[Self::BatimentGerer],
             // Socle 6 (§14.2) : inclusions explicites, aucune autre.
             Self::PersonnelsLire => &[Self::PersonnelsGerer],
             Self::AutomatismesLire => &[Self::AutomatismesRegler],
@@ -2945,6 +3008,9 @@ impl Action {
             | Self::AgendaRdvConvoquer
             | Self::AgendaRdvGererService
             | Self::AgendaCampagnesGerer
+            | Self::AgendaSessionsGerer
+            | Self::AgendaProgrammesLire
+            | Self::AgendaProgrammesParametrer
             | Self::RencontresGerer
             | Self::FormulairesGerer
             | Self::ConsentementsLire
@@ -3011,6 +3077,8 @@ impl Action {
             | Self::CahierExporter
             | Self::CahierCloturer
             | Self::CompetencesReferentielsGerer
+            | Self::BatimentLire
+            | Self::BatimentGerer
             | Self::ExamensSessionGerer
             | Self::ExamensParametrer
             | Self::OrientationGerer
@@ -3185,7 +3253,7 @@ impl Action {
             // Socle 30, lot CH1 : droits d'usage de l'IA ; ils ne donnent accès à aucune donnée (celles-ci viennent des socles).
             Self::IaUtiliser | Self::IaParametrer | Self::IaJournalLire | Self::IaDonneesSensibles => &[Portee::Etablissement],
             // Socle 23, lot B1 : la planification des conseils est d'établissement entier.
-            Self::ConseilsPlanifier | Self::ConseilsDeleguer | Self::ConseilsParametrer | Self::ConseilsPreparer | Self::ConseilsTenir | Self::OrientationCampagnesGerer | Self::OrientationSuivre | Self::OrientationDecider => &[Portee::Etablissement],
+            Self::ConseilsPlanifier | Self::ConseilsDeleguer | Self::ConseilsParametrer | Self::ConseilsPreparer | Self::ConseilsTenir | Self::OrientationCampagnesGerer | Self::OrientationSuivre | Self::OrientationDecider | Self::LslSaisir | Self::LslViser | Self::LslEngagements => &[Portee::Etablissement],
             // E1 : lectures d'identité par groupe, 4 portées (comme `_` ci-dessous) ;
             // les écritures et la gouvernance sont d'établissement entier.
             Self::ElevesAnnuaire
@@ -3279,6 +3347,7 @@ impl Action {
             | Self::EdtDemandeTraiter
             | Self::EdtDemandeReglage
             | Self::EdtAbonner
+            | Self::EdtChoixEleves
             | Self::PersonnelsHeuresLire
             | Self::PersonnelsHeuresValider
             | Self::PersonnelsHeuresSigner
@@ -3297,7 +3366,10 @@ impl Action {
             | Self::AutomatismesRegler
             | Self::AutomatismesCreer
             | Self::AutomatismesValider
-            | Self::AccesRevue => &[Portee::Etablissement],
+            | Self::AccesRevue
+            | Self::AccesTemporaire
+            | Self::ServicesVoeux
+            | Self::PersonnelsServiceDuGerer => &[Portee::Etablissement],
             // Socle 5, S6 : affecter peut être délégué à des classes ou groupes désignés (un adjoint « niveau 6e ») ;
             // composer son groupe : établissement, mes groupes, désignés.
             Self::AffectationsGerer => &[Portee::Etablissement, Portee::Designes],
@@ -3509,6 +3581,14 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     }
     if matches!(role, Role::Admin | Role::Direction) {
         d.push(etab(AccesRevue));
+        d.push(etab(AccesTemporaire));
+    }
+    // Lot P8 (§14.1) : la direction ouvre les vœux et arbitre ; le secrétariat prépare aussi les états de service.
+    if role == Role::Direction {
+        d.push(etab(ServicesVoeux));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Administratif) {
+        d.push(etab(PersonnelsServiceDuGerer));
     }
     // Modèles des socles récents : une fonction par socle (voir plus bas). Un nouveau socle ajoute
     // sa fonction et UNE ligne ici, dans l'ordre des lots ; l'ordre de la liste est conservé.
@@ -3529,6 +3609,7 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     socle_06_personnels(role, &mut d);
     socle_31_automatismes(role, &mut d);
     socle_07_documents(role, &mut d);
+    batiment_echeances(role, &mut d);
     socle_18_formulaires(role, &mut d);
     socle_22_competences(role, &mut d);
     socle_45_cdi(role, &mut d);
@@ -4130,6 +4211,10 @@ fn socle_10_edt(role: Role, d: &mut Vec<(Action, Portee)>) {
     ) {
         d.push(etab(EdtAbonner));
     }
+    // Lot T14 : ateliers à inscription (adjoint, secrétariat, vie scolaire).
+    if matches!(role, Role::Direction | Role::Administratif | Role::Cpe) {
+        d.push(etab(EdtChoixEleves));
+    }
 }
 
 fn socle_15_absences_personnels(role: Role, d: &mut Vec<(Action, Portee)>) {
@@ -4343,6 +4428,13 @@ fn socle_19_agenda(role: Role, d: &mut Vec<(Action, Portee)>) {
     if matches!(role, Role::Admin | Role::Direction | Role::Cpe | Role::Administratif) {
         d.push(etab(AgendaRdvGererService));
         d.push(etab(AgendaCampagnesGerer));
+        d.push(etab(AgendaSessionsGerer));
+    }
+    // Programmes d'interventions (AG6b) : tout le personnel les voit et s'y positionne ; direction et
+    // administrateur les paramètrent.
+    d.push(etab(AgendaProgrammesLire));
+    if matches!(role, Role::Admin | Role::Direction) {
+        d.push(etab(AgendaProgrammesParametrer));
     }
     if matches!(role, Role::Admin | Role::Direction | Role::Cpe) {
         d.push(etab(AgendaEvenementsPublier));
@@ -4670,6 +4762,14 @@ fn socle_23_conseils_b1(role: Role, d: &mut Vec<(Action, Portee)>) {
     }
     if matches!(role, Role::Admin | Role::Direction) {
         d.push((OrientationDecider, Portee::Etablissement));
+        d.push((LslViser, Portee::Etablissement));
+    }
+    // Lot B11 : le professeur rédige (le service exige qu'il enseigne le cours) ; la vie scolaire saisit les engagements.
+    if matches!(role, Role::Prof) {
+        d.push((LslSaisir, Portee::Etablissement));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Cpe) {
+        d.push((LslEngagements, Portee::Etablissement));
     }
 }
 
@@ -4884,6 +4984,14 @@ fn socle_32_espaces(role: Role, d: &mut Vec<(Action, Portee)>) {
     d.push(etab(EspacesPartager));
     if role == Role::Direction {
         d.push(etab(EspacesJournalLire));
+    }
+}
+
+/// Échéances du bâtiment (I-026). Bloc isolé : un agent technique reçoit ces droits par un rôle paramétré.
+fn batiment_echeances(role: Role, d: &mut Vec<(Action, Portee)>) {
+    if matches!(role, Role::Admin | Role::Direction | Role::Administratif) {
+        d.push((Action::BatimentLire, Portee::Etablissement));
+        d.push((Action::BatimentGerer, Portee::Etablissement));
     }
 }
 
@@ -5525,6 +5633,18 @@ mod tests {
             assert_eq!(a(r, EdtAbonner), attendu, "{r:?} abonner");
         }
         assert_eq!(EdtAbonner.portees_admises(), &[Portee::Etablissement]);
+    }
+
+    /// Socle 10, lot T14 : ateliers à inscription : direction, secrétariat, vie scolaire.
+    #[test]
+    fn edt_t14_modeles_par_defaut() {
+        use Action::*;
+        let a = |r: Role, x: Action| modele_par_defaut(r).iter().any(|(y, _)| *y == x);
+        for r in [Role::Admin, Role::Direction, Role::Administratif, Role::Cpe, Role::Compta, Role::Prof, Role::Infirmerie, Role::Psy, Role::Accueil, Role::Personnel, Role::Parent, Role::Eleve] {
+            let attendu = matches!(r, Role::Direction | Role::Administratif | Role::Cpe);
+            assert_eq!(a(r, EdtChoixEleves), attendu, "{r:?} choix_eleves");
+        }
+        assert_eq!(EdtChoixEleves.portees_admises(), &[Portee::Etablissement]);
     }
 
     /// Socle 10, lot T6 : contraintes et vœux. Gérer : direction et secrétariat ; arbitrer : direction seule ; saisir ses

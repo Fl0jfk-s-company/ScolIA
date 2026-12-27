@@ -22,16 +22,16 @@ struct EcranMesVariablesPaie: View {
     var body: some View {
         List {
             if let e = erreur { Section { MessageErreur(texte: e) } }
-            if let c = confirmation { Section { Text(c).font(.footnote) } }
+            if let c = confirmation { Section { Text(c).font(Academie.police(.footnote)) } }
             if sansDossier {
                 Section { Text("Votre dossier RH n'est pas encore ouvert. Voyez le secrétariat.") }
             } else if let periodes {
-                if periodes.isEmpty { Section { Text(PaieVariables.aucuneVariable).font(.footnote) } }
+                if periodes.isEmpty { Section { Text(PaieVariables.aucuneVariable).font(Academie.police(.footnote)) } }
                 ForEach(periodes.prefix(3)) { p in
                     Section("\(PaieVariables.moisEnLettres(p.mois)) · \(PaieVariables.libelleEtatPeriode(p.etat))") {
-                        if p.etat != "ouverte" { Text(PaieVariables.moisArrete).font(.footnote) }
+                        if p.etat != "ouverte" { Text(PaieVariables.moisArrete).font(Academie.police(.footnote)) }
                         let l = variables[p.id] ?? []
-                        if l.isEmpty { Text(PaieVariables.aucuneVariable).font(.footnote) }
+                        if l.isEmpty { Text(PaieVariables.aucuneVariable).font(Academie.police(.footnote)) }
                         ForEach(l) { v in
                             let ligne = Ligne(titre: PaieVariables.titre(v),
                                               detail: "\(PaieVariables.phraseQuantite(unite: v.unite, v.quantite)) · \(PaieVariables.libelleSource(v.sourceType))",
@@ -55,7 +55,7 @@ struct EcranMesVariablesPaie: View {
             NavigationStack {
                 Form {
                     Section(PaieVariables.titre(v)) {
-                        Text(PaieVariables.aideContestation).font(.footnote)
+                        Text(PaieVariables.aideContestation).font(Academie.police(.footnote))
                         TextField("Motif de la contestation", text: $motif, axis: .vertical)
                             .lineLimit(2...6)
                     }

@@ -56,7 +56,7 @@ fn invalide(m: &'static str) -> EntDbError {
     EntDbError::SaisieInvalide(m)
 }
 
-const MODALITES: [&str; 3] = ["sur_place", "telephone", "visio"];
+const MODALITES: [&str; 3] = ent_types::agenda::MODALITES_RDV;
 
 fn est_exclusion(e: &sqlx::Error) -> bool {
     e.as_database_error()
@@ -1684,7 +1684,12 @@ impl PgEnt {
         let mut out = Vec::new();
         for (id,) in ids {
             let l = charger(&mut tx, e, id, false).await?;
-            let rel = self.rdv_relation(&mut tx, a, &l).await?;
+            // Écarté de ce seul rendez-vous (interdiction, lien rompu) : il disparaît, les autres restent.
+            let rel = match self.rdv_relation(&mut tx, a, &l).await {
+                Ok(rel) => rel,
+                Err(EntDbError::Domain(domain_eleve::DomainError::NotFound)) => continue,
+                Err(erreur) => return Err(erreur),
+            };
             out.push(self.rdv_vue(&mut tx, e, &l, &rel, a.user_id).await?);
         }
         Ok(out)

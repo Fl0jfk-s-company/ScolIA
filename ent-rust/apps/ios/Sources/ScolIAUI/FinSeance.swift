@@ -25,7 +25,7 @@ struct EcranFinSeance: View {
                 HStack {
                     Button("‹ Veille") { jour = Calendar.current.date(byAdding: .day, value: -1, to: jour) ?? jour }
                     Spacer()
-                    Text(FinSeance.jourLisible(iso(jour))).font(.headline)
+                    Text(FinSeance.jourLisible(iso(jour))).font(Academie.police(.headline))
                     Spacer()
                     Button("Lendemain ›") { jour = Calendar.current.date(byAdding: .day, value: 1, to: jour) ?? jour }
                 }
@@ -52,8 +52,8 @@ struct EcranFinSeance: View {
 
     private func ligne(_ s: SeanceCahier) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("\(FinSeance.creneau(s)) · \(FinSeance.titreSeance(s))").font(.headline)
-            Text(FinSeance.etat(s)).font(.subheadline).foregroundStyle(.secondary)
+            Text("\(FinSeance.creneau(s)) · \(FinSeance.titreSeance(s))").font(Academie.police(.headline))
+            Text(FinSeance.etat(s)).font(Academie.police(.subheadline)).foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)
     }
@@ -86,7 +86,7 @@ private struct SeanceCahierVue: View {
     var body: some View {
         Form {
             Section { Text("\(FinSeance.jourLisible(seance.jour)) · \(FinSeance.creneau(seance))") }
-            if let r = resultat { Section { Text(r).font(.headline).accessibilityAddTraits(.updatesFrequently) } }
+            if let r = resultat { Section { Text(r).font(Academie.police(.headline)).accessibilityAddTraits(.updatesFrequently) } }
             if let e = erreur { Section { MessageErreur(texte: e) } }
             Section("Fait en classe") {
                 TextField("Ce qui a été fait", text: $contenu, axis: .vertical).lineLimit(3...10)
@@ -114,7 +114,7 @@ private struct SeanceCahierVue: View {
                 }
                 .disabled(envoi)
                 Text("Le travail à rendre en ligne, les pièces jointes et les variantes se préparent sur le web.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(Academie.police(.footnote)).foregroundStyle(.secondary)
             }
         }
         .navigationTitle(FinSeance.titreSeance(seance))

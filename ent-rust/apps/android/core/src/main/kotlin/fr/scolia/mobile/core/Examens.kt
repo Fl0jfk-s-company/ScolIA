@@ -83,6 +83,20 @@ data class ResultatExamen(
     @SerialName("date_resultat") val dateResultat: String,
 )
 
+/** Une inscription à un examen national (`GET /examens/mes-inscriptions`, EX12). La signature se fait sur le web. */
+@Serializable
+data class InscriptionExamen(
+    @SerialName("inscription_id") val inscriptionId: String,
+    @SerialName("eleve_id") val eleveId: String,
+    val examen: String,
+    val serie: String? = null,
+    val etat: String,
+    val options: List<String> = emptyList(),
+    @SerialName("deja_signee_par_moi") val dejaSigneeParMoi: Boolean = false,
+    val signee: Boolean = false,
+    @SerialName("peut_signer") val peutSigner: Boolean = false,
+)
+
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur décide. */
 object Examens {
     /** Aucune lecture ne doit passer par le cache hors ligne. */
@@ -187,6 +201,28 @@ object Examens {
         return parts.joinToString(" · ")
     }
 
+    fun libelleExamen(code: String) = when (code) {
+        "dnb" -> "Diplôme national du brevet"
+        "bac_general" -> "Baccalauréat général"
+        "bac_techno" -> "Baccalauréat technologique"
+        "bac_pro" -> "Baccalauréat professionnel"
+        "eam" -> "Épreuve anticipée de mathématiques"
+        "cap" -> "CAP"
+        else -> "Autre examen"
+    }
+
+    /** Ce qu'il reste à faire, en une ligne. */
+    fun etatInscription(i: InscriptionExamen): String = when {
+        i.peutSigner -> "À signer sur le web"
+        i.etat == "confirmee" && i.signee -> "Confirmation signée"
+        i.etat == "confirmee" && i.dejaSigneeParMoi -> "Vous avez signé, une autre signature manque"
+        i.etat == "confirmee" -> "Signature attendue"
+        i.etat == "deposee" -> "Dépôt déclaré par l'établissement"
+        else -> "En préparation au secrétariat"
+    }
+
+    fun inscriptionsDe(eleveId: String, l: List<InscriptionExamen>): List<InscriptionExamen> = l.filter { it.eleveId == eleveId }
+
     fun libelleEtatCeremonie(e: String) = when (e) {
         "convoquee" -> "Convocations envoyées"
         "tenue" -> "Tenue"
@@ -230,6 +266,10 @@ suspend fun ApiClient.mesPassagesOraux(): List<PassageOral> =
 /** `GET /examens/mes-resultats` : les résultats publiés de l'élève ou de tous les enfants du responsable (le serveur filtre). */
 suspend fun ApiClient.mesResultatsExamens(): List<ResultatExamen> =
     get("/examens/mes-resultats", ListSerializer(ResultatExamen.serializer()))
+
+/** `GET /examens/mes-inscriptions` : les inscriptions de l'élève ou des enfants mineurs du responsable. */
+suspend fun ApiClient.mesInscriptionsExamens(): List<InscriptionExamen> =
+    get("/examens/mes-inscriptions", ListSerializer(InscriptionExamen.serializer()))
 
 suspend fun ApiClient.certificationsEleve(eleveId: String): List<PassageCertification> =
     get("/examens/eleves/${ApiClient.seg(eleveId)}/certifications", ListSerializer(PassageCertification.serializer()))

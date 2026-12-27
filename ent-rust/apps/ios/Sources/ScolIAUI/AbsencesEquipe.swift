@@ -52,7 +52,7 @@ struct EcranAbsencesEquipe: View {
                     Button("Lendemain") { if let j = AbsencesPersonnel.jourDecale(jour, 1) { jour = j } }
                 }
                 .buttonStyle(.bordered)
-                Text(AbsencesPersonnel.jourLisible(jour)).font(.headline).accessibilityAddTraits(.isHeader)
+                Text(AbsencesPersonnel.jourLisible(jour)).font(Academie.police(.headline)).accessibilityAddTraits(.isHeader)
             }
             Chargeur(modele: modele, cle: "equipe-\(jour)", charger: { direct(try await ouvertSinon { try await modele.client!.absencesEquipe(du: jour, au: jour) }) }) { liste, _ in
                 if let liste {
@@ -108,12 +108,12 @@ struct EcranAbsencesEquipe: View {
     @ViewBuilder
     private func carte(_ a: AbsencePersonnel) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(a.agentLabel ?? "Un agent").font(.headline)
+            Text(a.agentLabel ?? "Un agent").font(Academie.police(.headline))
             Text(AbsencesPersonnel.periode(a))
             Text([a.natureLibelle, AbsencesPersonnel.libelleEtat(a.etat)].compactMap { $0 }.joined(separator: " · "))
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(Academie.police(.footnote)).foregroundStyle(.secondary)
             if a.decision == "externe" {
-                Text("L'employeur décide : l'établissement prend en compte.").font(.footnote).foregroundStyle(.secondary)
+                Text("L'employeur décide : l'établissement prend en compte.").font(Academie.police(.footnote)).foregroundStyle(.secondary)
             }
         }
         .accessibilityElement(children: .combine)

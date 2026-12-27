@@ -201,7 +201,10 @@ Détail, usage et justification de chaque colonne : `docs/D036_INVENTAIRE_JSON.m
 | `ent_journal_modif.payload` | exception | journal d'audit en ajout seul |
 | `ent_passkey_credential.passkey`, `ent_passkey_challenge.state` | exception | état opaque `webauthn-rs` |
 | `ent_cdt_historique.instantane` | exception | instantané d'historique |
+| `ent_etat_service.contenu` | exception | instantané figé de l'état de service signé |
 | `ent_bulletin.contenu` | exception | copie figée d'un bulletin publié |
+| `ent_dossier_proposition.champs` | exception | proposition de modification figée jusqu'à la décision |
+| `orn_defi.assertion` | exception | assertion `webauthn-rs` vérifiée, conservée comme preuve |
 | `ent_eleve_orphelin.ligne` | exception | quarantaine, instantané figé |
 | `ent_inscription_campagne_version.instantane` | exception | instantané d'historique |
 | `ent_eleve_fusion.resume` | exception | résumé figé (ajout seul) |
@@ -1127,6 +1130,9 @@ Migrations 732 à 737 et 739 à 742 reprises telles quelles (la 738, inscription
 
 **3033** `postbac_pba3b_session_annulee` (socle 51, PBA3-b : le lien épreuve de BTS / épreuve d'examen reste en ajout seul, sauf quand la session d'examens est annulée, pour la préparer à nouveau). Aucune table nouvelle.
 
+## Mise à jour du 2026-12-26 (paie, lots RH16 et RH19)
+**3096** `paie_bulletin_fige_opposition` (table `ent_paie_bulletin_fige` : PDF du bulletin complet figé à la validation, ajout seul, RLS ; colonnes `adresse` et `code_ape` de `ent_rh_employeur` ; gestes de journal `bulletin_opposition_posee/levee`, `bulletins_archive_lue`, `employeur_mentions_definies`, `certificat_travail_edite`, `recu_solde_edite`, `aesh_noms_lus`). Compteurs : +1 table avec RLS ; registre des données +1. **3097** `paie_formations_obligatoires` (table `ent_rh_formation_obligatoire` : formations exigées par fonction et recyclage ; gestes de journal `formation_obligatoire_definie/retiree`). Compteurs : +1 table avec RLS ; registre des données +1.
+
 ### Socle 8, lot N10 (urgence et crise, 2026-12-26)
 **3805** `ntf_urgence` (modèles d'urgence par établissement, gestes de préparation à usage unique, alertes et exercices, une ligne de suivi par personne jointe ou exclue ; RLS posée sur les quatre tables, aucune donnée semi-structurée ni tableau, D-036). Plage 3800–3899 : 3804 reste réservée aux diffusions (N9). Numéro de fichier présent dans le répertoire : prise en charge automatique par `build.rs` après les versées. Compteurs (règle 28) : registre des données **+4**, `TABLES_ELEVE` **+1** (`ent_ntf_urgence_cible`, « reste »), `Action::TOUTES` **+2**. Détail : `66_NOTIFICATIONS_URGENCE_LIVRAISON.md`.
 
@@ -1138,3 +1144,14 @@ Migrations 732 à 737 et 739 à 742 reprises telles quelles (la 738, inscription
 ### Socle 23, lots B8b, B8c et B9 (2026-12-24)
 **6940** `orientation_b8b_fiches` (plage 6940-6949 réservée à ce fil) (fiches de dialogue : questions de campagne, fiche par élève, dépôts signés en versions (ajout seul), vœux, réponses, confirmation du second responsable, informations, avis du conseil, décision et réponse, entretiens, appel et pièces ; garde-fous : appel clos en lecture seule, questions modifiables en brouillon seulement ; RLS sur les 14 tables ; trois réglages ajoutés à `orn_campagne`).
 **6941** correctifs de la revue de sécurité et défis de passkey (`orn_defi`) ; **6942** lien personnel (`orn_lien`, réglage `lien_sans_compte`) ; **6943** réglage `pdf_courriel` (décoché par défaut) et dernière ouverture d'un lien ; **6944** `orn_redoublement`. Toutes additives, rejouables, avec RLS.
+
+### Socle 50, paquet L35 (premier degré, 2026-12-26)
+**Plage 7620 à 7649** réservée à ce paquet (branche `claude/premier-degre-l35`). **7620** `ecole_l35_reglages_livret` (heures limites de l’appel par école, période « BF » du livret ; additive, rejouable).
+### Socle 42, lot L22 (voyages hors argent, 2026-12-27)
+**7410** `voyages_conservation_purge_auto` (plage 7410-7439 réservée à ce fil) : la trace de purge accepte les catégories `copies_identite` et un auteur absent (passage quotidien = le système) ; additive, rejouable, aucune table nouvelle.
+
+### Socle 42, lot L22 second morceau (2026-12-27)
+**7411** `voyages_premier_degre` (réglage, drapeau cycle 3, suivi de l'IEN et transmission à la DSDEN) ; **7413** `voyages_fijais` (réglage, suivi sans résultat, état civil minimal effaçable, traces d'effacement et dérogations) ; **7415** `voyages_v9_opposition_pieces` (OST/IST à ajout seul, pièces d'identité vues, codes d'exigence) ; **7416** `voyages_v9_prefecture` (lignes et transmission du dossier préfecture, code de rappel) ; **7418** `voyages_conservation_dossier` (catégories de purge) ; **7419** `voyages_bilan_pieces` (pièces du bilan pédagogique) ; **7420** `voyages_prestataire_fournisseur` (lien daté prestataire ↔ fournisseur de la comptabilité). Toutes additives, rejouables, avec RLS ; 7412, 7414, 7417, 7421 inutilisées.
+**7414** `voyages_fijais_reglage_histo` (historique en ajout seul des changements du réglage « contrôle FIJAIS exigé » : qui, quand, avant, après).
+**7650** `echanges_exports` (socle 9, lots X7 et X17, plage L34 : 7650 à 7679) : `ent_ech_export`, registre en ajout seul des exports produits (type, périmètre, nombre de personnes, auteur, date ; aucune donnée exportée) ; RLS. Compteur RLS **+1**.
+**Plage 7620 à 7649** réservée à ce paquet (branche `claude/premier-degre-l35`). **7620** `ecole_l35_reglages_livret` (heures limites de l’appel par école, période « BF » du livret ; additive, rejouable). **7621** `ecole_l35_alerte_photos` (alerte d’appel en retard par école, photos de classe et élèves désignés, avec RLS ; additive).

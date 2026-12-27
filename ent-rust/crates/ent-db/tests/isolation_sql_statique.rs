@@ -50,6 +50,7 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     ("recuperation_repo.rs", "UPDATE ent_session SET revoked_at = now() WHERE user_id = $1", "finalisation : révocation de toutes les sessions de la personne (A1)"),
     ("recuperation_repo.rs", "SET statut = 'terminee', closed_at = now() WHERE id = $1", "clôture par id lu dans la même transaction"),
     ("recuperation_repo.rs", "DELETE FROM ent_recuperation_passkey WHERE created_at < $1", "purge globale des demandes closes ou périmées (maintenance)"),
+    ("comptes_securite_repo.rs", "SELECT r.id FROM ent_recuperation_passkey r", "accès de secours : un seul par récupération de la PERSONNE (D-018), tous établissements ; l'ouverture qui suit est bornée à l'établissement"),
     // Changement d'e-mail en deux temps (RF-01, migration 255) : identité globale ; lignes
     // adressées par user_id (personne verrouillée), id créé/lu dans la même transaction ou
     // empreinte d'un jeton secret de 256 bits à usage unique.

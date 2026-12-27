@@ -37,9 +37,9 @@ pub(crate) struct Placement {
 }
 
 /// Ce qui est placé : une séance existante (exclue des comparaisons) ou une séance à créer.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct CiblePlacement {
-    pub exclu: Option<Uuid>,
+    pub exclu: Vec<Uuid>,
     pub cours_id: Option<Uuid>,
     pub classe_id: Option<Uuid>,
     pub prof_user_id: Uuid,
@@ -47,9 +47,15 @@ pub(crate) struct CiblePlacement {
 }
 
 impl CiblePlacement {
+    /// Ignore aussi ces séances : celles qu'un échange va libérer dans la même transaction.
+    pub(crate) fn sauf(mut self, autres: &[Uuid]) -> Self {
+        self.exclu.extend_from_slice(autres);
+        self
+    }
+
     pub(crate) fn de(s: &SeanceMod) -> Self {
         Self {
-            exclu: Some(s.id),
+            exclu: vec![s.id],
             cours_id: s.cours_id,
             classe_id: s.classe_id,
             prof_user_id: s.prof_user_id,
@@ -74,7 +80,7 @@ impl PgEnt {
     ) -> Result<Vec<ConflitModif>, EntDbError> {
         let mut out = Vec::new();
         let occ: Vec<String> = OCCUPANTS.iter().map(|s| (*s).to_string()).collect();
-        let exclu = cible.exclu.unwrap_or_else(Uuid::nil);
+        let exclu = cible.exclu.as_slice();
         // 1. Jour ouvré (calendrier, vacances, fermetures par site).
         let site: Option<Uuid> = match cible.classe_id {
             Some(c) => sqlx::query_scalar(
@@ -102,7 +108,7 @@ impl PgEnt {
             let (n, autre): (i64, Option<Uuid>) = sqlx::query_as(
                 "SELECT count(DISTINCT p1.eleve_id), (array_agg(o.id ORDER BY o.heure_debut))[1]
                    FROM ent_public_cours_jour($1, $2, $3) p1
-                   JOIN ent_edt_seance o ON o.etablissement_id = $1 AND o.jour = $2 AND o.id <> $4
+                   JOIN ent_edt_seance o ON o.etablissement_id = $1 AND o.jour = $2 AND o.id <> ALL($4)
                     AND o.etat = ANY($7) AND o.cours_id IS NOT NULL AND o.heure_debut < $6 AND $5 < o.heure_fin
                    JOIN LATERAL ent_public_cours_jour($1, $2, o.cours_id) p2 ON p2.eleve_id = p1.eleve_id",
             )
@@ -149,7 +155,7 @@ impl PgEnt {
         if p.intervenants {
             let (n, autre): (i64, Option<Uuid>) = sqlx::query_as(
                 "SELECT count(*), (array_agg(o.id ORDER BY o.heure_debut))[1] FROM ent_edt_seance o
-                  WHERE o.etablissement_id = $1 AND o.jour = $2 AND o.id <> $3 AND o.etat = ANY($6)
+                  WHERE o.etablissement_id = $1 AND o.jour = $2 AND o.id <> ALL($3) AND o.etat = ANY($6)
                     AND o.heure_debut < $5 AND $4 < o.heure_fin
                     AND coalesce(o.remplacant_user_id, o.prof_user_id) = ANY($7)",
             )
@@ -182,7 +188,7 @@ impl PgEnt {
                 "SELECT count(*), (array_agg(o.id ORDER BY o.heure_debut))[1]
                    FROM ent_edt_seance_lieu l
                    JOIN ent_edt_seance o ON o.id = l.seance_id AND o.etablissement_id = l.etablissement_id
-                  WHERE l.etablissement_id = $1 AND l.lieu_id = $2 AND o.jour = $3 AND o.id <> $4
+                  WHERE l.etablissement_id = $1 AND l.lieu_id = $2 AND o.jour = $3 AND o.id <> ALL($4)
                     AND o.etat = ANY($7) AND o.heure_debut < $6 AND $5 < o.heure_fin",
             )
             .bind(etab)
@@ -248,7 +254,7 @@ impl PgEnt {
                    JOIN ent_edt_seance_lieu ol ON ol.seance_id = o.id AND ol.etablissement_id = o.etablissement_id
                    JOIN ent_salle so ON so.id = ol.lieu_id AND so.etablissement_id = o.etablissement_id
                    JOIN ent_salle sn ON sn.etablissement_id = o.etablissement_id AND sn.id = $4
-                  WHERE o.etablissement_id = $1 AND o.jour = $2 AND o.id <> $3 AND o.etat = ANY($7)
+                  WHERE o.etablissement_id = $1 AND o.jour = $2 AND o.id <> ALL($3) AND o.etat = ANY($7)
                     AND coalesce(o.remplacant_user_id, o.prof_user_id) = $8
                     AND so.site_id IS NOT NULL AND sn.site_id IS NOT NULL AND so.site_id <> sn.site_id
                     AND o.heure_debut < ($6::time + interval '10 minutes')
@@ -461,7 +467,7 @@ impl PgEnt {
             None => None,
         };
         let cible = CiblePlacement {
-            exclu,
+            exclu: exclu.into_iter().collect(),
             cours_id: Some(*cours_id),
             classe_id,
             prof_user_id: creneau.prof_user_id,
@@ -643,7 +649,7 @@ impl PgEnt {
             .controler_placement(
                 tx,
                 etab,
-                &CiblePlacement::de(s),
+                &CiblePlacement::de(s).sauf(&ctx.ignorees),
                 &Placement {
                     jour: nouveau_jour,
                     debut: heure_debut,
@@ -1022,6 +1028,7 @@ impl PgEnt {
             forcer: None,
             apercu: false,
             lot_id: None,
+            ignorees: Vec::new(),
             evenements: std::sync::Mutex::new(Vec::new()),
         };
         self.evenement_modif_edt(&mut tx, a, &s, m.id, &m.type_, &ctx, EVT_SEANCE_RETABLIE)
@@ -1320,6 +1327,7 @@ impl PgEnt {
             forcer: None,
             apercu: false,
             lot_id: None,
+            ignorees: Vec::new(),
             evenements: std::sync::Mutex::new(Vec::new()),
         };
         let mut ligne = LigneModif {

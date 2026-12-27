@@ -6,7 +6,9 @@ use ent_web_ui::{Bouton, ChampTexte, EnTetePage, LienBouton, Squelette, Variante
 use leptos::prelude::*;
 use leptos_meta::Title;
 
-use super::modele_conservation::{a_purger, composer_duree, ligne_purge, ligne_regle};
+use super::modele_conservation::{
+    a_purger, composer_duree, description_categorie, ligne_purge, ligne_regle,
+};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
@@ -77,9 +79,11 @@ fn Regle(
     let categorie = r.categorie.clone();
     let c2 = categorie.clone();
     let (modifiable, purge_ici) = (r.modifiable, r.purge_ici);
+    let description = description_categorie(&r.categorie);
     view! {
         <li class="voy-ligne">
             <span>{texte}</span>
+            {description.map(|d| view! { <span class="texte-attenue">{d}</span> })}
             {purge_ici.then(|| view! { <span>{format!(" · {a_purger} à purger")}</span> })}
             {modifiable.then(|| view! {
                 <ChampTexte id=format!("voy-cons-{categorie}") libelle="Durée en jours (raccourcir seulement)" valeur=jours genre="number"/>

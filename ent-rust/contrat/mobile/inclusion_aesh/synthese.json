@@ -1,0 +1,13 @@
+{
+  "corps": [
+    {
+      "eleve_id": "e1",
+      "minutes_notifiees": 720,
+      "minutes_planifiees": 120,
+      "nom": "Martin",
+      "prenom": "Léa"
+    }
+  ],
+  "route": "GET /inclusion/accompagnement-synthese",
+  "statut": 200
+}

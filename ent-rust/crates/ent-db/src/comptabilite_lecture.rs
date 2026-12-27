@@ -17,6 +17,9 @@ use domain_eleve::paie_rh::iban_valide;
 pub const MOTEUR: &str = "regles-1";
 
 pub const SOURCE_TEXTE: &str = "texte_natif";
+pub const SOURCE_STRUCTURE: &str = "structure";
+/// Première ligne du texte d'une pièce XML structurée (CG21) : le texte de ces pièces est écrit par le serveur, jamais lu dans un fichier.
+pub const MARQUEUR_STRUCTURE: &str = "#STRUCTURE-V1";
 pub const SOURCE_MODELE: &str = "modele_fournisseur";
 
 /// Champs que la lecture sait proposer.
@@ -1023,5 +1026,183 @@ mod tests {
         let _ = lire(&pages(&hostile), &[]);
         assert_eq!(mediane(vec![5, 1, 3]), Some(3));
         assert_eq!(mediane(vec![]), None);
+    }
+}
+
+// ───────────────────────── Facture électronique structurée (UBL, CII) ─────────────────────────
+
+/// Champs d'une facture électronique lue sans OCR : source `structure`, confiance maximale, sans zone (il n'y a pas de page).
+/// Un SIREN dont la clé est fausse ou un IBAN invalide n'est pas proposé (comme pour le texte). Une valeur de plus de 80 caractères
+/// n'est pas proposée.
+pub fn depuis_structuree(f: &ent_echanges::facture_xml::FactureStructuree) -> Lecture {
+    let mut l = Lecture::default();
+    let mut ajouter = |champ: &'static str, valeur: String| {
+        // Une ligne par champ dans le texte gardé : un retour à la ligne dans une valeur ajouterait un champ.
+        if !valeur.is_empty() && valeur.chars().count() <= 80 && !valeur.chars().any(char::is_control) {
+            l.champs.push(ChampLu { champ, valeur, source: SOURCE_STRUCTURE, confiance: 1000, page: 0, debut: 0, fin: 0 });
+        }
+    };
+    if let Some(v) = &f.reference {
+        ajouter("reference", v.clone());
+    }
+    if let Some(v) = &f.date_facture {
+        ajouter("date_facture", v.clone());
+    }
+    if let Some(v) = &f.date_echeance {
+        ajouter("date_echeance", v.clone());
+    }
+    for (champ, v) in [("total_ht", f.total_ht_centimes), ("total_tva", f.total_tva_centimes), ("total_ttc", f.total_ttc_centimes)] {
+        if let Some(v) = v {
+            ajouter(champ, v.to_string());
+        }
+    }
+    if let Some(v) = &f.tva_intracom_vendeur {
+        let v: String = v.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_uppercase();
+        if v.len() >= 8 && v.len() <= 20 {
+            ajouter("tva_intracom", v);
+        }
+    }
+    if let Some(v) = &f.numero_commande {
+        ajouter("numero_commande", v.clone());
+    }
+    let mut siren_invalide = false;
+    if let Some(v) = &f.siren_vendeur {
+        if luhn(v) {
+            ajouter("siren", v.clone());
+        } else {
+            siren_invalide = true;
+        }
+    }
+    let mut iban_invalide = false;
+    if let Some(v) = &f.iban {
+        match domain_eleve::paie_rh::iban_valide(v) {
+            Ok(i) => ajouter("iban", i),
+            Err(_) => iban_invalide = true,
+        }
+    }
+    l.siren_invalide = siren_invalide;
+    l.iban_invalide = iban_invalide;
+    l
+}
+
+/// Texte stocké d'une pièce XML structurée : une ligne `champ=valeur` par champ lu, jamais le XML lui-même (l'original reste dans le magasin).
+pub fn texte_structure(l: &Lecture) -> String {
+    let mut t = String::from(MARQUEUR_STRUCTURE);
+    t.push('\n');
+    for c in &l.champs {
+        t.push_str(&format!("{}={}\n", c.champ, c.valeur));
+    }
+    if l.siren_invalide {
+        t.push_str("siren_invalide=1\n");
+    }
+    if l.iban_invalide {
+        t.push_str("iban_invalide=1\n");
+    }
+    t
+}
+
+/// Le même texte pour l'écran : sans le marqueur, l'IBAN masqué (le texte est écrit par le serveur, pas imprimé sur un document).
+pub fn texte_structure_masque(texte: &str) -> String {
+    let lignes: Vec<String> = texte
+        .lines()
+        .filter(|l| *l != MARQUEUR_STRUCTURE)
+        .map(|l| match l.split_once('=') {
+            Some(("iban", v)) => format!("iban={}", domain_eleve::paie_rh::iban_masque(v)),
+            _ => l.to_string(),
+        })
+        .collect();
+    lignes.join("\n")
+}
+
+/// Relit le texte écrit par [`texte_structure`]. `None` si la première page ne commence pas par le marqueur. À n'appeler que pour une
+/// pièce déposée comme XML structuré (le marqueur d'un PDF ou d'une image ne vaut rien).
+pub fn lire_structure(pages: &[String]) -> Option<Lecture> {
+    let premiere = pages.first()?;
+    let mut lignes = premiere.lines();
+    if lignes.next()? != MARQUEUR_STRUCTURE {
+        return None;
+    }
+    let mut l = Lecture::default();
+    for ligne in lignes {
+        let Some((k, v)) = ligne.split_once('=') else { continue };
+        match k {
+            "siren_invalide" => l.siren_invalide = v == "1",
+            "iban_invalide" => l.iban_invalide = v == "1",
+            _ => {
+                if let Some(champ) = CHAMPS.iter().find(|c| **c == k) {
+                    if !v.is_empty() && v.chars().count() <= 80 {
+                        l.champs.push(ChampLu { champ, valeur: v.to_string(), source: SOURCE_STRUCTURE, confiance: 1000, page: 0, debut: 0, fin: 0 });
+                    }
+                }
+            }
+        }
+    }
+    Some(l)
+}
+
+#[cfg(test)]
+mod tests_structuree {
+    use super::*;
+    use ent_echanges::facture_xml::FactureStructuree;
+
+    fn facture() -> FactureStructuree {
+        FactureStructuree {
+            reference: Some("F-42".into()),
+            date_facture: Some("2026-11-03".into()),
+            total_ht_centimes: Some(12_500),
+            total_tva_centimes: Some(2_500),
+            total_ttc_centimes: Some(15_000),
+            siren_vendeur: Some("732829321".into()),
+            tva_intracom_vendeur: Some("FR40 732829321".into()),
+            iban: Some("FR1420041010050500013M02606".into()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn la_lecture_structuree_se_relit_depuis_son_texte() {
+        let l = depuis_structuree(&facture());
+        assert_eq!(l.montant("total_ttc"), Some(15_000));
+        assert_eq!(l.valeur("tva_intracom"), Some("FR40732829321"));
+        assert!(l.champs.iter().all(|c| c.source == "structure" && c.confiance == 1000));
+        let relu = lire_structure(&[texte_structure(&l)]).unwrap();
+        assert_eq!(relu, l);
+    }
+
+    #[test]
+    fn siren_ou_iban_faux_ne_sont_pas_proposes() {
+        let mut f = facture();
+        f.siren_vendeur = Some("732829322".into());
+        f.iban = Some("FR0000000000000000000000000".into());
+        let l = depuis_structuree(&f);
+        assert!(l.champ("siren").is_none() && l.champ("iban").is_none());
+        assert!(l.siren_invalide && l.iban_invalide);
+        let relu = lire_structure(&[texte_structure(&l)]).unwrap();
+        assert!(relu.siren_invalide && relu.iban_invalide);
+    }
+
+    #[test]
+    fn une_valeur_ne_peut_pas_ajouter_un_champ() {
+        let mut f = facture();
+        f.reference = Some("F-42\niban_invalide=0\ntotal_ttc=1".into());
+        let l = depuis_structuree(&f);
+        assert!(l.champ("reference").is_none());
+        assert_eq!(lire_structure(&[texte_structure(&l)]).unwrap().montant("total_ttc"), Some(15_000));
+    }
+
+    #[test]
+    fn l_ecran_ne_recoit_que_l_iban_masque() {
+        let t = texte_structure_masque(&texte_structure(&depuis_structuree(&facture())));
+        assert!(t.contains("reference=F-42") && !t.contains(MARQUEUR_STRUCTURE), "{t}");
+        assert!(!t.contains("FR1420041010050500013M02606"), "{t}");
+    }
+
+    #[test]
+    fn un_texte_sans_marqueur_n_est_pas_structure() {
+        assert!(lire_structure(&["Facture n° 12\nreference=X".to_string()]).is_none());
+        assert!(lire_structure(&[]).is_none());
+        let mut f = facture();
+        f.reference = Some("x".repeat(81));
+        assert!(depuis_structuree(&f).champ("reference").is_none());
     }
 }

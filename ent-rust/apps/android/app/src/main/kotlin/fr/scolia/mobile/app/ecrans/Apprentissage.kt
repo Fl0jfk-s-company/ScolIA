@@ -57,6 +57,7 @@ fun EcranApprentissage(modele: AppModele, profil: Profil) {
 private fun MesContrats(modele: AppModele) {
     val client = modele.client!!
     val aujourdhui = java.time.LocalDate.now()
+    SectionMaBourse(modele)
     Text("Mon statut", style = MaterialTheme.typography.titleSmall)
     Chargeur("apprentissage-mon-statut", modele::sessionPerdue, { directe(sansOracle<List<PeriodeStatutMobile>>(emptyList()) { client.monStatutApprenant() }) }) { periodes, _ ->
         if (periodes.isEmpty()) Text("Aucun statut daté pour le moment.")

@@ -38,7 +38,7 @@ struct EcranCdiComptoir: View {
                 }
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("cdi-mode")
-                Text(consigne).font(.footnote)
+                Text(consigne).font(Academie.police(.footnote))
                 if let info { Text(info).accessibilityIdentifier("cdi-info") }
                 if let erreur { Text(erreur).foregroundStyle(.red).accessibilityIdentifier("cdi-erreur") }
                 Button("Scanner") { scanner = true }
@@ -61,7 +61,7 @@ struct EcranCdiComptoir: View {
             if let e = emprunteur {
                 Section("Emprunteur") {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(ComptoirCdi.nomComplet(e)).font(.headline)
+                        Text(ComptoirCdi.nomComplet(e)).font(Academie.police(.headline))
                         Text(ComptoirCdi.libelleCategorie(e.categorie))
                         Text(ComptoirCdi.libelleComptes(e))
                     }
@@ -98,7 +98,7 @@ struct EcranCdiComptoir: View {
                     }
                 }
             }
-            Text("Le catalogage, les cartes et les séries de classe se font sur le web.").font(.footnote)
+            Text("Le catalogage, les cartes et les séries de classe se font sur le web.").font(Academie.police(.footnote))
         }
         .navigationTitle("Comptoir du CDI")
         .sheet(isPresented: $scanner) {

@@ -1,0 +1,7 @@
+{
+  "corps": {
+    "id": "b2"
+  },
+  "route": "POST /inclusion/reunions/{id}/bilans",
+  "statut": 201
+}

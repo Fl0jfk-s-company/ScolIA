@@ -23,9 +23,9 @@ struct EcranBourses: View {
                 }
                 ForEach(dossiers) { d in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(d.elevePrenom) \(d.eleveNom) — \(d.anneeScolaire)").font(.headline)
+                        Text("\(d.elevePrenom) \(d.eleveNom) — \(d.anneeScolaire)").font(Academie.police(.headline))
                         Text("\(d.campagneLibelle) : \(d.statutLibelle)")
-                        ForEach(Bourses.lignes(d), id: \.self) { Text($0).font(.subheadline).foregroundStyle(.secondary) }
+                        ForEach(Bourses.lignes(d), id: \.self) { Text($0).font(Academie.police(.subheadline)).foregroundStyle(.secondary) }
                     }
                     .accessibilityElement(children: .combine)
                 }
