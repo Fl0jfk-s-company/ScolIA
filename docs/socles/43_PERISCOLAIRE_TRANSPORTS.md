@@ -144,6 +144,7 @@ Choix à valider : les règles ne remettent pas en cause les inscriptions déjà
 
 - **PS5** (migration 7310) : transport adapté (logistique seulement, aucun motif médical) ; fichier des abonnés par autorité organisatrice (journalisé) ; alerte « dernier car » comparant le dernier départ à la fin des cours (séances EDT) et des activités, marge de 5 minutes, familles prévenues sur confirmation, une fois par élève et par jour.
 - **PS9** (migration 7311) : la vitrine publique existait (partenariats). Ajoutés : convention avec alertes d'échéance et d'assurance ; code de suivi du partenaire (90 jours au plus, empreinte seule en base), qui exige une convention signée en cours et ne montre que des nombres.
+  - Choix à montrer au DPO (27 décembre 2026) : les petits effectifs ne sont pas masqués, le partenaire peut lire « 1 inscrit ». Il reçoit ces élèves et aucun trait n'accompagne le chiffre. Le code de suivi est la seule identification : la route est publique, débit limité, réponse 404 uniforme. À ajouter aux essais : code expiré et code révoqué.
 - **PS10** (migration 7312) : covoiturage (consentement, réciprocité, quartier ou commune sans chiffre ni voie, noms après accord, comptes sous interdiction et parents du même enfant écartés) ; fil d'information des services ; indicateurs.
 - **Non fait** : écrans mobiles (les familles reçoivent les notifications) ; l'entrée « Covoiturage » est un lien depuis « Activités », pas une entrée de menu.
 
