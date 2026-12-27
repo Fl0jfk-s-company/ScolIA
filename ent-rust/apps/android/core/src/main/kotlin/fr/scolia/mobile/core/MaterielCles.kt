@@ -32,7 +32,7 @@ data class MonCasier(
 data class MesCles(val cles: List<MaCle> = emptyList(), val casiers: List<MonCasier> = emptyList())
 
 object MaterielCles {
-    val MODULE = Module("MES_CLES", "Mes clés et mon casier", 128, "materiel")
+    val MODULE = Module("MES_CLES", "Mes clés et mon casier", 104, "materiel")
 
     val DECLARATION: DeclarationModule = declarer(MODULE) { it.profil == Profil.PERSONNEL || it.profil == Profil.ELEVE }
 

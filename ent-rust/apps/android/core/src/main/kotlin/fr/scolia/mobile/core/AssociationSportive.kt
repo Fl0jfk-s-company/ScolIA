@@ -51,7 +51,7 @@ suspend fun ApiClient.repondreConvocationSportive(id: String, reponse: String, c
 
 object AssociationSportive {
     /** Côté famille et élève : les convocations de l'association sportive. */
-    val MODULE = Module("ASSOCIATION_SPORTIVE", "Association sportive", 145, "calendrier")
+    val MODULE = Module("ASSOCIATION_SPORTIVE", "Association sportive", 102, "calendrier")
 
     val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.FAMILLE || c.profil == Profil.ELEVE }
 

@@ -12,7 +12,7 @@ public struct AppelAstreinte: Codable, Identifiable, Sendable {
 }
 
 extension Module {
-    static let astreinte = Module(id: "astreinte", titre: "Astreinte", ordre: 115, symbole: "bell.badge")
+    static let astreinte = Module(id: "astreinte", titre: "Astreinte", ordre: 119, symbole: "bell.badge")
 }
 
 public enum Astreinte {

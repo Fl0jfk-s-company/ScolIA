@@ -22,7 +22,7 @@ suspend fun ApiClient.accuserAstreinte(intervention: String) {
 }
 
 object Astreinte {
-    val MODULE = Module("ASTREINTE", "Astreinte", 115, "materiel")
+    val MODULE = Module("ASTREINTE", "Astreinte", 119, "materiel")
 
     val DECLARATION: DeclarationModule = declarer(MODULE) {
         it.profil == Profil.PERSONNEL && it.aEtablissement("agenda.lieux.lire")

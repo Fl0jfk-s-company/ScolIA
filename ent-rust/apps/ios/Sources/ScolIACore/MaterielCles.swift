@@ -30,7 +30,7 @@ public struct MesCles: Codable, Sendable {
 }
 
 public extension Module {
-    static let mesCles = Module(id: "mesCles", titre: "Mes clés et mon casier", ordre: 128, symbole: "key")
+    static let mesCles = Module(id: "mesCles", titre: "Mes clés et mon casier", ordre: 104, symbole: "key")
 }
 
 public enum MaterielCles {

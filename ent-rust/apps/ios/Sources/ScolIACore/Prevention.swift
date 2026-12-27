@@ -60,7 +60,7 @@ public struct EtatSeancePreventionBody: Encodable, Equatable, Sendable {
 }
 
 public extension Module {
-    static let maPrevention = Module(id: "ma_prevention", titre: "Prévention", ordre: 115, symbole: "shield")
+    static let maPrevention = Module(id: "ma_prevention", titre: "Prévention", ordre: 118, symbole: "shield")
     static let passationsPrevention = Module(id: "passations_prevention", titre: "Passations de prévention", ordre: 114, symbole: "shield.lefthalf.filled")
 }
 

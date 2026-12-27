@@ -41,7 +41,7 @@ public extension ApiClient {
 }
 
 public extension Module {
-    static let associationSportive = Module(id: "associationSportive", titre: "Association sportive", ordre: 145, symbole: "sportscourt")
+    static let associationSportive = Module(id: "associationSportive", titre: "Association sportive", ordre: 102, symbole: "sportscourt")
 }
 
 public enum AssociationSportive {
