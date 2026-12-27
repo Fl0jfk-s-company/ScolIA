@@ -252,6 +252,28 @@ impl ApiClient {
         .await
     }
 
+    /// Partage les conversations d'un absent avec son suppléant ; rend le nombre de conversations concernées.
+    pub async fn suppleance_messagerie(
+        &self,
+        absent: Uuid,
+        suppleant: Uuid,
+        terminer: bool,
+    ) -> Result<usize, ApiError> {
+        #[derive(serde::Deserialize)]
+        struct Suppleance {
+            conversations: usize,
+        }
+        let geste = if terminer { "terminer" } else { "confier" };
+        let r: Suppleance = self
+            .appel(
+                Methode::Post,
+                &format!("/messagerie/suppleances/{absent}/{geste}"),
+                Some(serde_json::json!({ "suppleant_user_id": suppleant })),
+            )
+            .await?;
+        Ok(r.conversations)
+    }
+
     pub async fn apercu_lot_messages(
         &self,
         eleves: &[Uuid],

@@ -692,6 +692,9 @@ pub fn router() -> Router<AppState> {
         // M9a : départ d'un personnel, redistribution de ses fils (MSG-182, direction).
         .route("/messagerie/departs/{user_id}/fils", get(proposer_redistribution_depart))
         .route("/messagerie/departs/{user_id}/redistribuer", post(redistribuer_fils_depart))
+        // M9 : partage des conversations avec un suppléant pendant une absence (direction).
+        .route("/messagerie/suppleances/{user_id}/confier", post(confier_au_suppleant))
+        .route("/messagerie/suppleances/{user_id}/terminer", post(terminer_suppleance))
         // M10c : signalements (MSG-220) et leur traitement par la direction (MSG-222).
         .route("/messagerie/fils/{id}/signalements", post(signaler_fil))
         .route("/messagerie/signalements", get(signalements_ouverts))
@@ -10456,6 +10459,44 @@ async fn redistribuer_fils_depart(
         .await
         .map_err(map_db)?;
     Ok(Json(v))
+}
+
+#[derive(serde::Deserialize)]
+struct SuppleanceBody {
+    suppleant_user_id: Uuid,
+}
+
+#[derive(serde::Serialize)]
+struct SuppleanceDto {
+    conversations: usize,
+}
+
+async fn confier_au_suppleant(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(user_id): Path<Uuid>,
+    Json(b): Json<SuppleanceBody>,
+) -> Result<Json<SuppleanceDto>, (StatusCode, String)> {
+    let conversations = state
+        .ent
+        .confier_au_suppleant_for_actor(session.etablissement_id, &session.role, user_id, b.suppleant_user_id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(SuppleanceDto { conversations }))
+}
+
+async fn terminer_suppleance(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(user_id): Path<Uuid>,
+    Json(b): Json<SuppleanceBody>,
+) -> Result<Json<SuppleanceDto>, (StatusCode, String)> {
+    let conversations = state
+        .ent
+        .terminer_suppleance_for_actor(session.etablissement_id, &session.role, user_id, b.suppleant_user_id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(SuppleanceDto { conversations }))
 }
 
 #[derive(serde::Deserialize)]

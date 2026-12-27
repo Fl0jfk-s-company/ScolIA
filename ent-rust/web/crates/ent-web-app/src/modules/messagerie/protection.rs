@@ -56,8 +56,54 @@ fn ReserveDirection(annuaire: Vec<CollegueAnnuaire>) -> impl IntoView {
     view! {
         {move || droits.get().direction.then(|| view! {
             <Depart annuaire=annuaire.clone()/>
+            <Suppleance annuaire=annuaire.clone()/>
             <Elimination/>
         })}
+    }
+}
+
+/// §11.2 : pendant une absence enregistrée, le suppléant rejoint les conversations avec les familles et les élèves.
+#[component]
+fn Suppleance(annuaire: Vec<CollegueAnnuaire>) -> impl IntoView {
+    let absent = RwSignal::new(String::new());
+    let suppleant = RwSignal::new(String::new());
+    let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    let occupe = Signal::derive(move || ecriture.en_cours.get());
+    let agir = move |terminer: bool| {
+        let (Ok(a), Ok(s)) = (
+            Uuid::parse_str(&absent.get_untracked()),
+            Uuid::parse_str(&suppleant.get_untracked()),
+        ) else {
+            ecriture.erreur.set(Some(
+                "Choisissez la personne absente et son suppléant.".into(),
+            ));
+            return;
+        };
+        ecriture.lancer(async move {
+            let n = session::client()
+                .suppleance_messagerie(a, s, terminer)
+                .await?;
+            Ok(if terminer {
+                format!("{n} conversation(s) retirée(s) au suppléant.")
+            } else {
+                format!("{n} conversation(s) partagée(s) avec le suppléant.")
+            })
+        });
+    };
+    let options = options_personnes(&annuaire);
+    let options_suppleant = options.clone();
+    view! {
+        <section aria-labelledby="suppleance-titre">
+            <h2 id="suppleance-titre">"Suppléance pendant une absence"</h2>
+            <p>"Le suppléant rejoint les conversations de la personne absente avec les familles et les élèves ; la personne absente les garde. Rien n'est envoyé aux familles."</p>
+            <Selection id="suppleance-absent" libelle="La personne absente" valeur=absent options=options desactive=occupe/>
+            <Selection id="suppleance-suppleant" libelle="Son suppléant" valeur=suppleant options=options_suppleant desactive=occupe/>
+            {move || ecriture.erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+            <div class="msg-suivi-actions">
+                <Bouton en_cours=occupe on_click=Callback::new(move |_| agir(false))>"Partager les conversations"</Bouton>
+                <Bouton variante=Variante::Secondaire en_cours=occupe on_click=Callback::new(move |_| agir(true))>"Terminer la suppléance"</Bouton>
+            </div>
+        </section>
     }
 }
 

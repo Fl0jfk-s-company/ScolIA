@@ -62,6 +62,106 @@ impl PgEnt {
         }
     }
 
+    /// §11.2 (R-M17) : pendant l'absence confirmée de `absent`, le suppléant rejoint ses conversations avec les
+    /// familles et les élèves (le titulaire les garde). Direction seule ; rejouable ; aucun message ni avis, le
+    /// motif de l'absence n'apparaît nulle part.
+    pub async fn confier_au_suppleant_for_actor(
+        &self,
+        etab: Uuid,
+        role: &str,
+        absent: Uuid,
+        suppleant: Uuid,
+    ) -> Result<usize, EntDbError> {
+        self.exiger_direction_msg(role).await?;
+        if absent == suppleant {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let ok: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2
+                              AND role NOT IN ('parent', 'eleve') AND etat = 'ouvert')
+                AND ent_msg_personne_du_compte($1, $2) IS NOT NULL",
+        )
+        .bind(etab)
+        .bind(suppleant)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if !ok {
+            return Err(EntDbError::Forbidden);
+        }
+        let absente: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_absp_absence ab
+                              JOIN ent_agent ag ON ag.etablissement_id = ab.etablissement_id AND ag.id = ab.agent_id
+                              JOIN ent_personne pe ON pe.etablissement_id = ag.etablissement_id AND pe.id = ag.personne_id
+                             WHERE ab.etablissement_id = $1 AND pe.user_id = $2
+                               AND ab.etat NOT IN ('signalee', 'refusee', 'annulee')
+                               AND ab.debut <= now() AND ab.fin > now())",
+        )
+        .bind(etab)
+        .bind(absent)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if !absente {
+            return Err(EntDbError::ConflitDossier(
+                "les conversations se partagent pendant une absence enregistrée et en cours",
+            ));
+        }
+        let fils: Vec<FilARedistribuer> = sqlx::query_as(SQL_FILS)
+            .bind(etab)
+            .bind(absent)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+        let mut ajoutes = 0;
+        for f in fils.iter().filter(|f| f.action == "redistribuer") {
+            let n = sqlx::query(
+                "INSERT INTO ent_msg_participant (id, etablissement_id, fil_id, personne_id, cote, qualite, raison)
+                 SELECT gen_random_uuid(), $1, $2, ent_msg_personne_du_compte($1, $3), 'etablissement', 'suppleant', 'mission'
+                  WHERE NOT EXISTS (SELECT 1 FROM ent_msg_participant p WHERE p.etablissement_id = $1 AND p.fil_id = $2
+                                      AND p.personne_id = ent_msg_personne_du_compte($1, $3) AND p.au IS NULL)",
+            )
+            .bind(etab)
+            .bind(f.fil_id)
+            .bind(suppleant)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            ajoutes += n.rows_affected() as usize;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(ajoutes)
+    }
+
+    /// Fin de la suppléance : le suppléant sort des conversations de `absent` qu'il avait rejointes à ce titre.
+    pub async fn terminer_suppleance_for_actor(
+        &self,
+        etab: Uuid,
+        role: &str,
+        absent: Uuid,
+        suppleant: Uuid,
+    ) -> Result<usize, EntDbError> {
+        self.exiger_direction_msg(role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query(
+            "UPDATE ent_msg_participant s SET au = now(), motif_sortie = 'autre'
+              WHERE s.etablissement_id = $1 AND s.qualite = 'suppleant' AND s.au IS NULL
+                AND s.personne_id = ent_msg_personne_du_compte($1, $3)
+                AND EXISTS (SELECT 1 FROM ent_msg_participant t
+                             WHERE t.etablissement_id = s.etablissement_id AND t.fil_id = s.fil_id AND t.au IS NULL
+                               AND t.personne_id = ent_msg_personne_du_compte($1, $2))",
+        )
+        .bind(etab)
+        .bind(absent)
+        .bind(suppleant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(n.rows_affected() as usize)
+    }
+
     /// MSG-182 : ce que le départ de `partant` touche dans la messagerie (aucune écriture).
     pub async fn proposer_redistribution_depart_for_actor(
         &self,

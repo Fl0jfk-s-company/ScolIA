@@ -125,6 +125,39 @@ async fn reponse_d_absence_sans_motif_et_seulement_pour_une_absence_confirmee() 
     let c = lire().await.unwrap();
     assert_eq!(c.absents.len(), 1, "{:?}", c.absents);
     assert!(!c.absents[0].nom.is_empty());
+    // Suppléance : direction seule, pendant l'absence ; le suppléant entre puis sort.
+    let suppleant = cast.profs.first().expect("un professeur").user_id;
+    let prof_lit = || ent.list_messages_for_actor(etab, suppleant, role(Role::Prof), fil);
+    assert!(prof_lit().await.is_err(), "témoin : le professeur n'est pas du fil");
+    assert!(ent
+        .confier_au_suppleant_for_actor(etab, role(Role::Cpe), cpe, suppleant)
+        .await
+        .is_err());
+    assert!(
+        ent.confier_au_suppleant_for_actor(etab, role(Role::Direction), cast.administratif.user_id, suppleant)
+            .await
+            .is_err(),
+        "pas de partage sans absence"
+    );
+    let n = ent
+        .confier_au_suppleant_for_actor(etab, role(Role::Direction), cpe, suppleant)
+        .await
+        .expect("partage");
+    assert!(n >= 1);
+    assert_eq!(
+        ent.confier_au_suppleant_for_actor(etab, role(Role::Direction), cpe, suppleant)
+            .await
+            .unwrap(),
+        0,
+        "rejouable"
+    );
+    assert!(prof_lit().await.is_ok(), "le suppléant lit la conversation");
+    assert!(ent
+        .terminer_suppleance_for_actor(etab, role(Role::Direction), cpe, suppleant)
+        .await
+        .unwrap()
+        >= 1);
+    assert!(prof_lit().await.is_err(), "après la suppléance il ne la lit plus");
     // L'agent absent ne se voit pas annoncer sa propre absence.
     assert!(ent
         .contexte_du_fil_for_actor(etab, cpe, role(Role::Cpe), fil)
