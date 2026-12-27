@@ -1,12 +1,15 @@
 //! Socle 9, lots X2c, X7 et X17 : historique des imports, contrôle avant export, registre et annuaire OneRoster.
 //! L'autorité est `ent-db` (`echanges_ecrans.rs`).
 
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::IntoResponse;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
-use ent_types::echanges_ecrans::{ExportTraceDto, LotImportResumeDto, PreControleExportDto};
+use ent_types::echanges_ecrans::{AnnulationImportDto, ExportTraceDto, LotImportResumeDto, PreControleExportDto,
+    RetourBanqueBody, RetourBanqueDto,
+    ImportAgendaBody, RapportImportAgendaDto, EcartImportDto};
+use uuid::Uuid;
 use serde::Deserialize;
 
 use crate::auth::EntSession;
@@ -18,9 +21,14 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/imports", get(historique))
+        .route("/banque/retours", post(retour_banque))
+        .route("/imports/agenda", post(importer_agenda))
+        .route("/imports/{id}/ecarts", get(ecarts).post(noter_ecarts))
+        .route("/imports/{id}/defaire", post(defaire))
         .route("/exports/pre-controle", get(pre_controle))
         .route("/exports/registre", get(registre))
         .route("/exports/oneroster.zip", get(oneroster))
+        .route("/exports/sds.zip", get(sds))
 }
 
 async fn historique(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<LotImportResumeDto>>> {
@@ -72,4 +80,61 @@ async fn oneroster(State(s): State<AppState>, session: EntSession) -> Res<impl I
         ],
         octets,
     ))
+}
+
+async fn sds(State(s): State<AppState>, session: EntSession) -> Res<impl IntoResponse> {
+    let octets = s
+        .ent
+        .exports_sds_a(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(map_db)?;
+    tracer_acces(&s, &session, "export", "sds", "Annuaire Microsoft School Data Sync").await?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/zip"),
+            (header::CONTENT_DISPOSITION, "attachment; filename=\"sds.zip\""),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        octets,
+    ))
+}
+
+async fn defaire(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<AnnulationImportDto>> {
+    s.ent
+        .annuler_import_applique_a(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn retour_banque(State(s): State<AppState>, session: EntSession, Json(b): Json<RetourBanqueBody>) -> Res<Json<RetourBanqueDto>> {
+    s.ent
+        .banque_traiter_retour_a(session.etablissement_id, session.user_id, &session.role, &b.contenu)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn importer_agenda(State(s): State<AppState>, session: EntSession, Json(b): Json<ImportAgendaBody>) -> Res<Json<RapportImportAgendaDto>> {
+    s.ent
+        .agenda_importer_ics_a(session.etablissement_id, session.user_id, &session.role, &b)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn ecarts(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<EcartImportDto>>> {
+    s.ent
+        .imports_ecarts_a(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn noter_ecarts(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<i64>> {
+    s.ent
+        .imports_ecarts_noter_a(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }

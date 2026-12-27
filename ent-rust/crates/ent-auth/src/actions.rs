@@ -445,6 +445,21 @@ pub enum Action {
     PilotageLire,
     /// Socle 47, lot PI1 : paramétrer le pilotage (masquer un indicateur, relever le seuil k, périodes).
     PilotageParametrer,
+    PilotageExporter,
+    PilotageCommenter,
+    PilotageVigiesLire,
+    PilotageVigiesGerer,
+    PilotageObjectifsGerer,
+    PilotageConcordance,
+    PilotageEnquetesLire,
+    PilotageEnquetesPreparer,
+    PilotageEnquetesGerer,
+    PilotageEnquetesValider,
+    PilotageRapportsLire,
+    PilotageRapportsRediger,
+    PilotageRapportsValider,
+    PilotageMonActivite,
+    PilotagePublier,
     /// Socle 36, lot SO1 : suivi social : lire les niveaux d'activation (N-1, N-2) de l'établissement. AUCUN rôle par défaut (R-SOC1).
     SuiviNiveauLire,
     /// Socle 36, lot SO1 : suivi social : activer ou désactiver un niveau (attestation du DPO exigée). AUCUN rôle par défaut (R-SOC1).
@@ -500,6 +515,20 @@ pub enum Action {
     VisioAnimer,
     /// Socle 33, lot VI1c : paramétrer la visio de l'établissement (enregistrement, seuils).
     VisioParametrer,
+    /// Socle 33, lot VI1 : appeler un collègue ou un groupe depuis une conversation (personnels).
+    VisioAppeler,
+    /// Socle 33, lot VI5 : inviter un extérieur par lien nominatif vérifié par code.
+    VisioInviterExterne,
+    /// Socle 33, lot VI8 : enregistrer un cours dont on est l'hôte, si l'établissement l'a permis (R-VI22).
+    VisioEnregistrer,
+    /// Socle 33, lot VI12 : lire le journal et l'usage agrégé de la visio (métadonnées, jamais le contenu).
+    VisioJournalLire,
+    /// Socle 33, lot VI6 : préparer le plan de continuité pédagogique, ses scénarios et ses bilans.
+    ContinuiteGerer,
+    /// Socle 33, lot VI7 : activer, prolonger ou désactiver la continuité (toujours un geste humain, R-VI27).
+    ContinuiteActiver,
+    /// Socle 33, lot VI7 : suivre les élèves pendant une continuité (contacts, non joints).
+    ContinuiteSuivre,
     /// Socle 30, lot CH1 : utiliser l'assistant (tâches de base, pour soi). Nécessaire mais jamais suffisant : l'assistant ne lit
     /// que ce que les droits de la personne lui ouvrent déjà, et seulement si l'établissement a activé l'IA.
     IaUtiliser,
@@ -798,6 +827,29 @@ pub enum Action {
     /// Socle 29, lot P4 : superviser les files par nombres (ouvertes, en retard, délai médian), jamais le
     /// contenu nominatif ni un classement de personnes (POR-161, POR-168).
     AfaireSuperviser,
+    /// Socle 29, lot P10 : ordre des tuiles et raccourcis de l'accueil par profil, « voir comme », postes partagés,
+    /// mesure d'audience (POR-220, POR-221, POR-223). N'ouvre aucune donnée de personne.
+    PortailModelesGerer,
+    /// Socle 28, MS2 : portes, prérequis et étapes de la mise en service (MSE-120 et suivants).
+    MiseEnServiceLire,
+    /// Socle 28, MS2 : attester un point, cocher une étape, régler les référents.
+    MiseEnServiceGerer,
+    /// Socle 28, MS2 : décision du chef d'établissement (MSE-126).
+    MiseEnServiceOuvrirPorte,
+    /// Socle 28, MS3.
+    ModulesActiver,
+    /// Socle 28, MS6.
+    ComptesActiverLot,
+    /// Socle 28, MS12 et MS13.
+    ContratLire,
+    /// Socle 28, MS8 : ouvrir une demande à l'équipe ScolIA et y répondre (S-565).
+    SupportDemander,
+    /// Socle 28, MS8 : accorder, refuser ou couper l'accès de l'équipe ScolIA aux données.
+    SupportAutoriser,
+    /// Socle 29, lot P10 : liens externes de l'établissement (POR-222).
+    PortailLiensGerer,
+    /// Socle 28, lot MS10 : lire et traiter les problèmes, idées et défauts d'accessibilité signalés.
+    RetoursTraiter,
     /// Socle 29, lot P5 : recherche globale côté serveur (élèves de sa portée, personnes, personnels, classes,
     /// groupes, salles), plafonnée par jour ; le texte des recherches n'est jamais conservé (R-PO19).
     RechercheGlobale,
@@ -1436,6 +1488,17 @@ impl Action {
         AfairePrendre,
         AfaireReattribuer,
         AfaireSuperviser,
+        PortailModelesGerer,
+        MiseEnServiceLire,
+        MiseEnServiceGerer,
+        MiseEnServiceOuvrirPorte,
+        ModulesActiver,
+        ComptesActiverLot,
+        ContratLire,
+        SupportDemander,
+        SupportAutoriser,
+        PortailLiensGerer,
+        RetoursTraiter,
         RechercheGlobale,
         RechercheDebloquer,
         // Socle 39, lot ST0 (en fin de catalogue : le catalogue historique est repéré par position).
@@ -1671,6 +1734,21 @@ impl Action {
         RegieGerer,
         PilotageLire,
         PilotageParametrer,
+        PilotageExporter,
+        PilotageCommenter,
+        PilotageVigiesLire,
+        PilotageVigiesGerer,
+        PilotageObjectifsGerer,
+        PilotageConcordance,
+        PilotageEnquetesLire,
+        PilotageEnquetesPreparer,
+        PilotageEnquetesGerer,
+        PilotageEnquetesValider,
+        PilotageRapportsLire,
+        PilotageRapportsRediger,
+        PilotageRapportsValider,
+        PilotageMonActivite,
+        PilotagePublier,
         // Socle 36, lot SO1 (sans rôle par défaut).
         SuiviNiveauLire,
         SuiviNiveauGerer,
@@ -1723,6 +1801,13 @@ impl Action {
         VisioEntrer,
         VisioAnimer,
         VisioParametrer,
+        VisioAppeler,
+        VisioInviterExterne,
+        VisioEnregistrer,
+        VisioJournalLire,
+        ContinuiteGerer,
+        ContinuiteActiver,
+        ContinuiteSuivre,
         IaUtiliser,
         IaParametrer,
         IaJournalLire,
@@ -2022,6 +2107,21 @@ impl Action {
             Self::RegieGerer => "regie.gerer",
             Self::PilotageLire => "pilotage.lire",
             Self::PilotageParametrer => "pilotage.parametrer",
+            Self::PilotageExporter => "pilotage.exporter",
+            Self::PilotageCommenter => "pilotage.commenter",
+            Self::PilotageVigiesLire => "pilotage.vigies.lire",
+            Self::PilotageVigiesGerer => "pilotage.vigies.gerer",
+            Self::PilotageObjectifsGerer => "pilotage.objectifs.gerer",
+            Self::PilotageConcordance => "pilotage.concordance",
+            Self::PilotageEnquetesLire => "pilotage.enquetes.lire",
+            Self::PilotageEnquetesPreparer => "pilotage.enquetes.preparer",
+            Self::PilotageEnquetesGerer => "pilotage.enquetes.gerer",
+            Self::PilotageEnquetesValider => "pilotage.enquetes.valider",
+            Self::PilotageRapportsLire => "pilotage.rapports.lire",
+            Self::PilotageRapportsRediger => "pilotage.rapports.rediger",
+            Self::PilotageRapportsValider => "pilotage.rapports.valider",
+            Self::PilotageMonActivite => "pilotage.mon_activite",
+            Self::PilotagePublier => "pilotage.publier",
             Self::SuiviNiveauLire => "suivi.niveau.lire",
             Self::SuiviNiveauGerer => "suivi.niveau.gerer",
             Self::SuiviNiveauAttester => "suivi.niveau.attester",
@@ -2072,6 +2172,13 @@ impl Action {
             Self::VisioEntrer => "visio.entrer",
             Self::VisioAnimer => "visio.animer",
             Self::VisioParametrer => "visio.parametrer",
+            Self::VisioAppeler => "visio.appeler",
+            Self::VisioInviterExterne => "visio.inviter_externe",
+            Self::VisioEnregistrer => "visio.enregistrer",
+            Self::VisioJournalLire => "visio.journal.lire",
+            Self::ContinuiteGerer => "continuite.gerer",
+            Self::ContinuiteActiver => "continuite.activer",
+            Self::ContinuiteSuivre => "continuite.suivre",
             Self::IaUtiliser => "ia.utiliser",
             Self::IaParametrer => "ia.parametrer",
             Self::IaJournalLire => "ia.journal.lire",
@@ -2209,6 +2316,17 @@ impl Action {
             Self::AfairePrendre => "afaire.file.prendre",
             Self::AfaireReattribuer => "afaire.file.reattribuer",
             Self::AfaireSuperviser => "afaire.superviser",
+            Self::PortailModelesGerer => "portail.modeles.gerer",
+            Self::MiseEnServiceLire => "mise_en_service.lire",
+            Self::MiseEnServiceGerer => "mise_en_service.gerer",
+            Self::MiseEnServiceOuvrirPorte => "mise_en_service.ouvrir_porte",
+            Self::ModulesActiver => "modules.activer",
+            Self::ComptesActiverLot => "comptes.activer_lot",
+            Self::ContratLire => "contrat.lire",
+            Self::SupportDemander => "support.demander",
+            Self::SupportAutoriser => "support.autoriser",
+            Self::PortailLiensGerer => "portail.liens.gerer",
+            Self::RetoursTraiter => "retours.traiter",
             Self::RechercheGlobale => "recherche.globale",
             Self::RechercheDebloquer => "recherche.debloquer",
             Self::PersonnelsAbsencesConserver => "personnels.absences.conserver",
@@ -2561,6 +2679,21 @@ impl Action {
             Self::FournisseursIbanValider => "Valider ou refuser l'IBAN d'un fournisseur proposé par une autre personne",
             Self::PilotageLire => "Pilotage : lire les indicateurs agrégés de l'établissement",
             Self::PilotageParametrer => "Pilotage : masquer un indicateur, relever son seuil de diffusion, ouvrir les périodes",
+            Self::PilotageExporter => "Pilotage : exporter les chiffres agrégés (masquage conservé, export tracé)",
+            Self::PilotageCommenter => "Pilotage : commenter une période (contexte d'un chiffre)",
+            Self::PilotageVigiesLire => "Pilotage : lire les vigies, les accuser, les commenter et les clore",
+            Self::PilotageVigiesGerer => "Pilotage : activer les vigies et régler leurs seuils",
+            Self::PilotageObjectifsGerer => "Pilotage : fixer et suivre les objectifs de l'établissement",
+            Self::PilotageConcordance => "Pilotage : confronter les chiffres de l'ancien logiciel à ceux de ScolIA (année de doublon)",
+            Self::PilotageEnquetesLire => "Pilotage : lire le calendrier et les réponses aux enquêtes",
+            Self::PilotageEnquetesPreparer => "Pilotage : préparer les réponses aux enquêtes et les transmettre",
+            Self::PilotageEnquetesGerer => "Pilotage : ouvrir et clore les campagnes d'enquête",
+            Self::PilotageEnquetesValider => "Pilotage : valider les réponses aux enquêtes et les corriger",
+            Self::PilotageRapportsLire => "Pilotage : lire les rapports aux instances",
+            Self::PilotageRapportsRediger => "Pilotage : rédiger les rapports",
+            Self::PilotageRapportsValider => "Pilotage : figer les rapports et les rattacher à une séance",
+            Self::PilotageMonActivite => "Pilotage : consulter sa propre activité (appels, cahier de textes, notes)",
+            Self::PilotagePublier => "Pilotage : publier « L'établissement en chiffres » aux familles",
             Self::PostbacCpge => "Post-bac : CPGE (convention, inscriptions parallèles, trinômes, colloscope, heures de colle, crédits)",
             Self::PostbacColles => "Post-bac : colleur de CPGE (ses colles du jour, notes de colle, report)",
             Self::PostbacBts => "Post-bac : BTS (référentiel, classes, candidats, modes d'épreuve, bénéfices de notes, stages, pondération)",
@@ -2611,6 +2744,13 @@ impl Action {
             Self::VisioEntrer => "Rejoindre une salle de visioconférence dont on est un participant attendu",
             Self::VisioAnimer => "Tenir une salle de visioconférence : ouvrir, admettre, exclure, fermer",
             Self::VisioParametrer => "Paramétrer la visioconférence de l'établissement",
+            Self::VisioAppeler => "Appeler des collègues en visio depuis une conversation",
+            Self::VisioInviterExterne => "Inviter une personne extérieure à une visio par lien nominatif",
+            Self::VisioEnregistrer => "Enregistrer un cours en visioconférence dont on est l'hôte",
+            Self::VisioJournalLire => "Lire le journal et l'usage de la visioconférence (sans contenu)",
+            Self::ContinuiteGerer => "Préparer le plan de continuité pédagogique et son bilan",
+            Self::ContinuiteActiver => "Activer ou désactiver la continuité pédagogique",
+            Self::ContinuiteSuivre => "Suivre les élèves pendant une continuité pédagogique",
             Self::IaUtiliser => "Utiliser l'assistant IA (dans la limite de ses propres droits)",
             Self::IaParametrer => "Paramétrer l'IA de l'établissement : activation, quotas, tâches ouvertes, coupe-circuit",
             Self::IaJournalLire => "Lire le journal de l'IA de l'établissement (sans le contenu des échanges)",
@@ -2750,6 +2890,17 @@ impl Action {
             Self::AfairePrendre => "Prendre en charge une tâche d'une file dont on est membre",
             Self::AfaireReattribuer => "Réattribuer une tâche prise à un collègue de la file (service)",
             Self::AfaireSuperviser => "Superviser les files par nombres (ouvertes, en retard, délai médian, tâches orphelines)",
+            Self::PortailModelesGerer => "Régler l'accueil de chaque profil : ordre des tuiles, raccourcis, postes partagés, mesure d'audience",
+            Self::MiseEnServiceLire => "Voir où en est la mise en service (portes, points à remplir, étapes)",
+            Self::MiseEnServiceGerer => "Remplir les points de la mise en service, cocher les étapes, essayer l'avis d'absence",
+            Self::MiseEnServiceOuvrirPorte => "Ouvrir ou fermer l'ENT aux personnels et aux familles",
+            Self::ModulesActiver => "Fermer ou rouvrir un module, dire s'il est en usage réel ou en doublon",
+            Self::ComptesActiverLot => "Suivre l'activation des comptes et aider une personne au guichet",
+            Self::ContratLire => "Lire le contrat avec ScolIA et les factures de l'abonnement",
+            Self::SupportDemander => "Demander de l'aide à l'équipe ScolIA",
+            Self::SupportAutoriser => "Accorder ou couper l'accès de l'équipe ScolIA aux données",
+            Self::PortailLiensGerer => "Tenir la liste des liens utiles de l'établissement",
+            Self::RetoursTraiter => "Lire et traiter les problèmes, idées et défauts d'accessibilité signalés",
             Self::RechercheGlobale => "Rechercher dans l'ENT (élèves de sa portée, personnes, personnels, classes, salles), plafonné par jour",
             Self::RechercheDebloquer => "Lever un blocage de recherche (anti-énumération)",
             Self::PersonnelsAbsencesConserver => "Geler, purger et protéger la conservation des absences de personnel",
@@ -3232,7 +3383,21 @@ impl Action {
             | Self::ApprentissageLivret
             | Self::ApprentissageDerogations
             | Self::InteropCfa => &[Portee::Etablissement],
-            Self::PilotageLire | Self::PilotageParametrer => &[Portee::Etablissement],
+            Self::PilotageLire | Self::PilotageParametrer | Self::PilotageExporter
+            | Self::PilotageCommenter
+            | Self::PilotageVigiesLire
+            | Self::PilotageVigiesGerer
+            | Self::PilotageObjectifsGerer
+            | Self::PilotageConcordance
+            | Self::PilotageEnquetesLire
+            | Self::PilotageEnquetesPreparer
+            | Self::PilotageEnquetesGerer
+            | Self::PilotageEnquetesValider
+            | Self::PilotageRapportsLire
+            | Self::PilotageRapportsRediger
+            | Self::PilotageRapportsValider
+            | Self::PilotageMonActivite
+            | Self::PilotagePublier => &[Portee::Etablissement],
             Self::SuiviNiveauLire
             | Self::SuiviNiveauGerer
             | Self::SuiviNiveauAttester
@@ -3264,7 +3429,9 @@ impl Action {
             | Self::SuiviVeilleLire
             | Self::SuiviPastilleLire
             | Self::SuiviStatistiquesLire => &[Portee::Etablissement],
-            Self::VisioEntrer | Self::VisioAnimer | Self::VisioParametrer => &[Portee::Etablissement],
+            Self::VisioEntrer | Self::VisioAnimer | Self::VisioParametrer | Self::VisioAppeler | Self::VisioInviterExterne => &[Portee::Etablissement],
+            Self::VisioEnregistrer | Self::VisioJournalLire | Self::ContinuiteGerer | Self::ContinuiteActiver => &[Portee::Etablissement],
+            Self::ContinuiteSuivre => &[Portee::Etablissement, Portee::MesClasses, Portee::MesGroupes, Portee::Designes],
             // Socle 30, lot CH1 : droits d'usage de l'IA ; ils ne donnent accès à aucune donnée (celles-ci viennent des socles).
             Self::IaUtiliser | Self::IaParametrer | Self::IaJournalLire | Self::IaDonneesSensibles => &[Portee::Etablissement],
             // Socle 23, lot B1 : la planification des conseils est d'établissement entier.
@@ -3393,6 +3560,17 @@ impl Action {
             | Self::AfairePrendre
             | Self::AfaireReattribuer
             | Self::AfaireSuperviser
+            | Self::PortailModelesGerer
+            | Self::MiseEnServiceLire
+            | Self::MiseEnServiceGerer
+            | Self::MiseEnServiceOuvrirPorte
+            | Self::ModulesActiver
+            | Self::ComptesActiverLot
+            | Self::ContratLire
+            | Self::SupportDemander
+            | Self::SupportAutoriser
+            | Self::PortailLiensGerer
+            | Self::RetoursTraiter
             | Self::RechercheGlobale
             | Self::RechercheDebloquer
             | Self::StagesOrganismesGerer
@@ -3613,6 +3791,7 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     socle_47_pilotage(role, &mut d);
     socle_12_assiduite(role, &mut d);
     socle_29_afaire(role, &mut d);
+    socle_28_mise_en_service(role, &mut d);
     socle_42_voyages(role, &mut d);
     socle_41_internat(role, &mut d);
     socle_14_accueil(role, &mut d);
@@ -4468,9 +4647,13 @@ fn socle_19_agenda(role: Role, d: &mut Vec<(Action, Portee)>) {
 /// `modele_par_defaut`, isolé pour que les fusions de branches ne s'y croisent pas.
 fn socle_47_pilotage(role: Role, d: &mut Vec<(Action, Portee)>) {
     if role == Role::Direction {
-        for a in [Action::PilotageLire, Action::PilotageParametrer] {
+        for a in [Action::PilotageLire, Action::PilotageParametrer, Action::PilotageExporter, Action::PilotageCommenter, Action::PilotageVigiesLire, Action::PilotageVigiesGerer, Action::PilotageObjectifsGerer, Action::PilotageConcordance, Action::PilotageEnquetesLire, Action::PilotageEnquetesPreparer, Action::PilotageEnquetesGerer, Action::PilotageEnquetesValider, Action::PilotageRapportsLire, Action::PilotageRapportsRediger, Action::PilotageRapportsValider, Action::PilotagePublier] {
             d.push((a, Portee::Etablissement));
         }
+    }
+    // « Mon activité » : chaque personnel ne voit que la sienne ; ni les familles, ni les élèves, ni l'administrateur de plateforme.
+    if matches!(role, Role::Direction | Role::Administratif | Role::Cpe | Role::Compta | Role::Prof | Role::Infirmerie | Role::Psy | Role::Accueil) {
+        d.push((Action::PilotageMonActivite, Portee::Etablissement));
     }
 }
 
@@ -4672,6 +4855,9 @@ fn socle_29_afaire(role: Role, d: &mut Vec<(Action, Portee)>) {
     if matches!(role, Role::Admin | Role::Direction) {
         d.push(etab(AfaireReattribuer));
         d.push(etab(AfaireSuperviser));
+        d.push(etab(PortailModelesGerer));
+        d.push(etab(PortailLiensGerer));
+        d.push(etab(RetoursTraiter));
     }
     // Lot P5 : la recherche est ouverte au personnel (chaque source applique ses propres droits) ; lever un
     // blocage est réservé à l'administrateur.
@@ -4680,6 +4866,25 @@ fn socle_29_afaire(role: Role, d: &mut Vec<(Action, Portee)>) {
     }
     if role == Role::Admin {
         d.push(etab(RechercheDebloquer));
+    }
+}
+
+/// Socle 28 (mise en service). Le secrétariat prépare et aide au guichet ; ouvrir une porte, fermer un module et lire le contrat
+/// reviennent à la direction et à l'administrateur.
+fn socle_28_mise_en_service(role: Role, d: &mut Vec<(Action, Portee)>) {
+    use Action::*;
+    let etab = |a: Action| (a, Portee::Etablissement);
+    if matches!(role, Role::Admin | Role::Direction | Role::Administratif) {
+        d.push(etab(MiseEnServiceLire));
+        d.push(etab(MiseEnServiceGerer));
+        d.push(etab(ComptesActiverLot));
+        d.push(etab(SupportDemander));
+    }
+    if matches!(role, Role::Admin | Role::Direction) {
+        d.push(etab(MiseEnServiceOuvrirPorte));
+        d.push(etab(ModulesActiver));
+        d.push(etab(ContratLire));
+        d.push(etab(SupportAutoriser));
     }
 }
 
@@ -4707,11 +4912,25 @@ fn socle_8_notifications(role: Role, d: &mut Vec<(Action, Portee)>) {
 fn socle_33_visio(role: Role, d: &mut Vec<(Action, Portee)>) {
     use Action::*;
     d.push((VisioEntrer, Portee::Etablissement));
+    d.push((VisioAppeler, Portee::Etablissement));
+    if matches!(role, Role::Admin | Role::Direction | Role::Administratif) {
+        d.push((VisioInviterExterne, Portee::Etablissement));
+    }
     if matches!(role, Role::Admin | Role::Direction | Role::Administratif | Role::Cpe | Role::Prof | Role::Infirmerie | Role::Psy) {
         d.push((VisioAnimer, Portee::Etablissement));
     }
     if matches!(role, Role::Admin | Role::Direction) {
         d.push((VisioParametrer, Portee::Etablissement));
+        d.push((VisioJournalLire, Portee::Etablissement));
+        d.push((ContinuiteGerer, Portee::Etablissement));
+        d.push((ContinuiteActiver, Portee::Etablissement));
+    }
+    if role == Role::Prof {
+        d.push((VisioEnregistrer, Portee::Etablissement));
+        d.push((ContinuiteSuivre, Portee::MesClasses));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Cpe) {
+        d.push((ContinuiteSuivre, Portee::Etablissement));
     }
 }
 

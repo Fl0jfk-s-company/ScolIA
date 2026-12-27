@@ -48,6 +48,13 @@ fn acteur(se: &EntSession) -> Acteur<'_> {
     Acteur { etablissement_id: se.etablissement_id, user_id: se.user_id, role: &se.role }
 }
 
+async fn exiger_la_mienne(s: &AppState, se: &EntSession, piece: Option<Uuid>, pv: Option<Uuid>) -> Res<()> {
+    if se.portee == ent_db::PorteeSession::Arrivee {
+        s.ent.exiger_mon_arrivee(&acteur(se), piece, pv).await.map_err(map_db)?;
+    }
+    Ok(())
+}
+
 fn pdf(octets: Vec<u8>, nom: &'static str) -> impl IntoResponse {
     let entetes: [(HeaderName, &'static str); 4] = [
         (header::CONTENT_TYPE, "application/pdf"),
@@ -93,6 +100,7 @@ async fn deposer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>
 }
 
 async fn piece(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<impl IntoResponse> {
+    exiger_la_mienne(&s, &se, Some(id), None).await?;
     let p = s.ent.lire_piece_arrivee_for_actor(&acteur(&se), id).await.map_err(map_db)?;
     Ok(pdf(p.octets, "inline; filename=\"piece.pdf\""))
 }
@@ -102,6 +110,7 @@ async fn controler(State(s): State<AppState>, se: EntSession, Path(id): Path<Uui
 }
 
 async fn pv_pdf(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<impl IntoResponse> {
+    exiger_la_mienne(&s, &se, None, Some(id)).await?;
     let octets = s.ent.installation_pdf_for_actor(&acteur(&se), id).await.map_err(map_db)?;
     Ok(pdf(octets, "inline; filename=\"proces-verbal-installation.pdf\""))
 }

@@ -48,6 +48,7 @@ const TYPES_ALERTES: &[&str] = &[
     types::INTERNAT_EXERCICE_A_FAIRE,
     types::INTERNAT_APPEL_EN_RETARD,
     types::INTERNAT_APPEL_CORRIGE,
+    types::INTERNAT_SANS_SURVEILLANT,
 ];
 
 /// Un événement plus ancien que cette limite n'est plus signalé : au premier passage du consommateur, l'historique encore
@@ -97,6 +98,11 @@ fn avis_pour(type_name: &str) -> Option<(&'static str, &'static str, &'static st
             "internat_exercice_a_faire",
             "Exercice de nuit à prévoir",
             "Un exercice d'évacuation de nuit reste à faire dans un bâtiment de l'internat : ouvrez les exercices de sécurité.",
+        )),
+        t if t == types::INTERNAT_SANS_SURVEILLANT => Some((
+            "internat_sans_surveillant",
+            "Bâtiment sans surveillant",
+            "Un bâtiment de l'internat n'a pas de surveillant cette nuit : ouvrez l'encadrement de nuit.",
         )),
         t if t == types::INTERNAT_APPEL_EN_RETARD => Some((
             "internat_appel_en_retard",
@@ -164,6 +170,26 @@ async fn traiter_alertes(tx: &mut PgConnection, evt: &EvenementDistribue) -> Res
     .fetch_all(&mut *tx)
     .await
     .map_err(|x| x.to_string())?;
+    // CIT-41 : l'astreinte de la nuit est prévenue en plus des responsables.
+    if e.type_name == types::INTERNAT_SANS_SURVEILLANT {
+        if let Some(nuit) = e.payload.get("nuit").and_then(|v| v.as_str()).and_then(|v| v.parse::<chrono::NaiveDate>().ok()) {
+            let astreinte: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT a.user_id FROM ent_internat_astreinte a
+                   JOIN ent_membership m ON m.etablissement_id = a.etablissement_id AND m.user_id = a.user_id
+                  WHERE a.etablissement_id = $1 AND a.retire_le IS NULL AND a.du <= $2 AND a.au >= $2",
+            )
+            .bind(etab)
+            .bind(nuit)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|x| x.to_string())?;
+            for u in astreinte {
+                if !destinataires.contains(&u) {
+                    destinataires.push(u);
+                }
+            }
+        }
+    }
     let mut corps_base = corps.to_string();
     if e.type_name == types::INTERNAT_RETOUR_DEMANDE {
         // La demande de retour désigne la SORTIE (titre, heure de fin dans le fuseau de l'établissement), jamais l'élève ;
@@ -209,6 +235,7 @@ async fn traiter_alertes(tx: &mut PgConnection, evt: &EvenementDistribue) -> Res
     let regroupe = e.type_name != types::INTERNAT_ALERTE
         && e.type_name != types::INTERNAT_RETOUR_DEMANDE
         && e.type_name != types::INTERNAT_EXERCICE_A_FAIRE
+        && e.type_name != types::INTERNAT_SANS_SURVEILLANT
         && e.type_name != types::INTERNAT_APPEL_EN_RETARD;
     let minute = e.created_at.timestamp().div_euclid(60);
     let debut_minute = DateTime::<Utc>::from_timestamp(minute * 60, 0).unwrap_or(e.created_at);

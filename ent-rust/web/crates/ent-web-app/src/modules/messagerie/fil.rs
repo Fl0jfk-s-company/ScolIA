@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use ent_types::traduction::LANGUES_TRADUCTION;
-use ent_web_api::{ApiError, DetailFil, MessageFil};
+use ent_web_api::{ApiError, ContexteFil, DetailFil, MessageFil};
 use ent_web_ui::{
     use_notifications, Alerte, Avatar, Badge, Bouton, ChampTexte, Confirmation, Dialogue,
     EnTetePage, LienBouton, Niveau, Selection, Squelette, TonEtat, Variante, ZoneTexte,
@@ -16,15 +16,18 @@ use leptos_router::hooks::{use_navigate, use_params_map};
 use uuid::Uuid;
 
 use super::fichiers::{enregistrer_telechargement, lire_fichier_choisi, FichierChoisi, Lecture};
-use super::gestes::{GestesConversation, GestesMessage};
+use super::gestes::{
+    CartesMessage, GestesConversation, GestesLigne, GestesMessage, RechargerContexte,
+};
 use super::modele::{
     arret_definitif, auteur_affiche, en_local, libelle_accuses, libelle_date_heure,
-    message_apres_envoi, nom_fichier_sur, ordonner_messages, taille_lisible, valider_dossier,
-    valider_message, valider_priorite, IssuePiece, MIME_PIECES, PIECE_MAX_OCTETS,
+    message_apres_envoi, nom_fichier_sur, ordonner_messages, phrase_absence, taille_lisible,
+    valider_dossier, valider_message, valider_priorite, IssuePiece, MIME_PIECES, PIECE_MAX_OCTETS,
 };
 use super::plus_tard::PlusTard;
 use super::traduction::{a_demander, CorpsTraduit};
 use super::{focaliser, focaliser_si_perdu, suivre_le_flux, traiter_echec};
+use crate::modules::documents::{joindre_choisis, ChoisirDocuments};
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -155,6 +158,26 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
                 .unwrap_or_default()
         })
     });
+
+    // --- Cartes d'action et réponse d'absence -------------------------------------------------
+    let contexte = RwSignal::new(ContexteFil::default());
+    let relire_contexte = Callback::new(move |_: ()| {
+        let Some(f) = fil.get_untracked().map(|f| f.id) else {
+            return;
+        };
+        spawn_local(async move {
+            // Un échec laisse la conversation lisible sans ces compléments.
+            if let Ok(c) = session::client().contexte_conversation(f).await {
+                contexte.set(c);
+            }
+        });
+    });
+    Effect::new(move |_| {
+        messages.with(Vec::len);
+        relire_contexte.run(());
+    });
+    provide_context(contexte);
+    provide_context(RechargerContexte(relire_contexte));
 
     // --- Élève concerné : la route du fil ne donne pas son nom --------------------------------
     // Personnel : libellés d'élèves ; famille : ses enfants ; élève : lui-même (pas de nom à chercher).
@@ -371,6 +394,7 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
     let fichier: RwSignal<Option<FichierChoisi>> = RwSignal::new(None);
     let en_envoi = RwSignal::new(false);
     let champ_fichier = NodeRef::<leptos::html::Input>::new();
+    let documents = RwSignal::new(Vec::<(Uuid, String)>::new());
 
     let choisir_fichier = move |_| {
         erreur_fichier.set(None);
@@ -417,6 +441,7 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
             erreur_envoi.set(None);
             en_envoi.set(true);
             let piece = fichier.get_untracked();
+            let a_joindre = documents.get_untracked();
             spawn_local(async move {
                 let client = session::client();
                 let message = match client.repondre_fil(fid, &texte).await {
@@ -439,6 +464,11 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
                         Err(e) => IssuePiece::Echec(traiter_echec(&e)),
                     },
                 };
+                // Les documents choisis suivent le message ; un refus est signalé sans le retirer.
+                if let Err(m) = joindre_choisis(a_joindre, "message", message.id).await {
+                    notifications.info(m);
+                }
+                documents.set(Vec::new());
                 corps.set(String::new());
                 fichier.set(None);
                 if let Some(champ) = champ_fichier.get_untracked() {
@@ -520,13 +550,18 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
                 })
         }}
 
+        {move || {
+            contexte.with(|c| c.absents.clone()).into_iter().map(|a| view! {
+                <Alerte niveau=Niveau::Info titre=phrase_absence(&a.nom, &a.jusqu_au)/>
+            }).collect_view()
+        }}
         <section aria-labelledby="msg-liste-titre" class="msg-section">
             <h2 id="msg-liste-titre" class="ui-sr">"Messages de la conversation"</h2>
             <ol class="msg-fil">
                 <For
                     each=move || messages.get()
                     key=|m| (m.id, m.nb_accuses, m.pieces.len(), m.corps.clone(), format!("{:?}", m.traduction))
-                    children=move |m| view! { <LigneMessage message=m mon_id=mon_id telechargement=telechargement telecharger=telecharger recharger=recharger en_demande=en_demande traduire=traduire signaler=signaler/> }
+                    children=move |m| view! { <LigneMessage premier=messages.with_untracked(|l| l.first().is_some_and(|p| p.id == m.id)) message=m mon_id=mon_id telechargement=telechargement telecharger=telecharger recharger=recharger en_demande=en_demande traduire=traduire signaler=signaler/> }
                 />
             </ol>
             <GestesConversation fil_id=Signal::derive(fil_id) recharger=recharger/>
@@ -573,7 +608,7 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
                         on:change=choisir_fichier
                     />
                     <p id="msg-fichier-aide" class="ui-champ__aide">
-                        {format!("PDF, JPEG, PNG ou texte, {} au maximum.", taille_lisible(PIECE_MAX_OCTETS as i64))}
+                        {format!("PDF, image, texte ou document bureautique, {} au maximum.", taille_lisible(PIECE_MAX_OCTETS as i64))}
                     </p>
                     {move || erreur_fichier.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
                     {move || {
@@ -589,6 +624,7 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
                             })
                     }}
                 </div>
+                {move || droits.get().messagerie_personnel.then(|| view! { <ChoisirDocuments id="msg-doc" choisis=documents/> })}
                 {move || {
                     erreur_envoi
                         .get()
@@ -648,6 +684,7 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
 
 #[component]
 fn LigneMessage(
+    premier: bool,
     message: MessageFil,
     mon_id: Memo<Option<Uuid>>,
     telechargement: RwSignal<Option<Uuid>>,
@@ -712,6 +749,8 @@ fn LigneMessage(
                 })}
                 {accuse.map(|a| view! { <p class="msg__accuse">{a}</p> })}
                 {(mien && message.corps != "Message retiré par son auteur.").then(|| view! { <GestesMessage message_id=message.id corps=message.corps.clone() recharger=recharger/> })}
+                <CartesMessage message_id=message.id mien=mien/>
+                <GestesLigne fil_id=message.fil_id message_id=message.id mien=mien premier=premier recharger=recharger/>
             </article>
         </li>
     }

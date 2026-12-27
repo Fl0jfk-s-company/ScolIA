@@ -9,6 +9,7 @@ use axum::{Json, Router};
 use chrono::{NaiveDate, Utc};
 use ent_db::internat_encadrement::{AstreinteSaisie, AstreinteVue, BesoinSaisie, BesoinVue, EtatNuit, ServiceSaisie, ServiceVue};
 use ent_db::EntDbError;
+use ent_types::internat_pilotage::{HonorabiliteDto, HonorabiliteSaisieDto};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -25,6 +26,7 @@ pub fn routes() -> Router<AppState> {
         .route("/internat/encadrement/planning", get(planning).post(service_planifier))
         .route("/internat/encadrement/planning/{id}", delete(service_retirer))
         .route("/internat/encadrement/etat", get(etat))
+        .route("/internat/encadrement/honorabilite", get(honorabilite).post(honorabilite_enregistrer))
         .route("/internat/encadrement/service/prise", post(prendre))
         .route("/internat/encadrement/service/fin", post(finir))
         .route("/internat/encadrement/service/transmission", post(transmettre))
@@ -89,6 +91,14 @@ async fn service_retirer(State(st): State<AppState>, s: EntSession, Path(id): Pa
 
 async fn etat(State(st): State<AppState>, s: EntSession, Query(n): Query<Nuit>) -> Res<Json<EtatNuit>> {
     json(st.ent.etat_nuit_a(s.etablissement_id, s.user_id, &s.role, n.nuit).await)
+}
+
+async fn honorabilite(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<HonorabiliteDto>>> {
+    json(st.ent.honorabilite_lister_a(s.etablissement_id, s.user_id, &s.role, Utc::now()).await)
+}
+
+async fn honorabilite_enregistrer(State(st): State<AppState>, s: EntSession, Json(b): Json<HonorabiliteSaisieDto>) -> Res<StatusCode> {
+    vide(st.ent.honorabilite_enregistrer_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now()).await)
 }
 
 async fn prendre(State(st): State<AppState>, s: EntSession, Json(b): Json<Batiment>) -> Res<StatusCode> {

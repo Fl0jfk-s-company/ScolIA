@@ -1,0 +1,15 @@
+{
+  "corps": [
+    {
+      "echeance_le": "2026-12-24",
+      "eleve": "Léa D.",
+      "eleve_id": "e1",
+      "en_retard": true,
+      "fait": false,
+      "id": "r1",
+      "texte": "Rapporter le livre"
+    }
+  ],
+  "route": "POST /portail/rappels",
+  "statut": 201
+}

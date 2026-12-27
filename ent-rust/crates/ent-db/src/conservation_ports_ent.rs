@@ -196,7 +196,7 @@ pub(crate) async fn rouvrir_compte_tx(c: &mut PgConnection, etab: Uuid, eleve: U
     Ok(())
 }
 
-async fn fermer_famille_tx(c: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn fermer_famille_tx(c: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
     sqlx::query("INSERT INTO eleve_acces_famille_ferme (etablissement_id, eleve_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
         .bind(etab)
         .bind(eleve)

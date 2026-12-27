@@ -2,6 +2,7 @@
 //! préfecture et, pour la direction seule, oppositions ou interdictions de sortie du territoire ; dossier préfecture
 //! (liste, PDF, trace de transmission). L'écran n'ajoute aucune règle ; rien n'est envoyé à la préfecture.
 
+use base64::Engine as _;
 use ent_types::voyages::{ParticipantDto, SortieDetailDto};
 use ent_web_api::{ApiError, DossierPrefectureDto, OppositionDto, PiecesVuesDto};
 use ent_web_ui::{
@@ -10,12 +11,12 @@ use ent_web_ui::{
 use leptos::prelude::*;
 use uuid::Uuid;
 
-use super::achats::telecharger;
+use super::achats::{lire_fichier, telecharger};
 use super::modele_etranger::{
     composer_nationalite, composer_opposition, composer_piece, consigne_copie, est_levee,
-    libelle_piece, ligne_prefecture, nom_fichier_ast, phrase_dossier, phrase_opposition,
-    phrase_piece, phrase_transmission, pieces_du_participant, types_copies, NATURES_TITRE,
-    TYPES_OPPOSITION, TYPES_PIECE,
+    libelle_piece, ligne_prefecture, nom_et_mime_copie, nom_fichier_ast, phrase_dossier,
+    phrase_opposition, phrase_piece, phrase_transmission, pieces_du_participant, types_copies,
+    NATURES_TITRE, TYPES_OPPOSITION, TYPES_PIECE,
 };
 use super::modele_premier_degre::lire_date;
 use super::premier_degre::date_du_jour;
@@ -37,6 +38,8 @@ pub fn Etranger(d: SortieDetailDto) -> impl IntoView {
             pieces.refetch();
             dossier.refetch();
         }));
+        // Dossiers ouverts : gardés ici pour survivre au rechargement des pièces après une saisie.
+        let ouverts = RwSignal::new(Vec::<Uuid>::new());
         view! {
             <section aria-labelledby="voy-etranger">
                 <h2 id="voy-etranger" class="vs-section-titre">"Sortie à l'étranger"</h2>
@@ -56,7 +59,7 @@ pub fn Etranger(d: SortieDetailDto) -> impl IntoView {
                                 let p = StoredValue::new(p);
                                 view! {
                                     <ul class="voy-liste">
-                                        {liste.into_iter().map(|x| view! { <DossierParticipant id=id p=x pieces=p direction=direction ecriture=ecriture/> }).collect_view()}
+                                        {liste.into_iter().map(|x| view! { <DossierParticipant id=id p=x pieces=p direction=direction ecriture=ecriture ouverts=ouverts/> }).collect_view()}
                                     </ul>
                                 }.into_any()
                             }}
@@ -76,10 +79,11 @@ fn DossierParticipant(
     pieces: StoredValue<PiecesVuesDto>,
     direction: bool,
     ecriture: Ecriture,
+    ouverts: RwSignal<Vec<Uuid>>,
 ) -> impl IntoView {
     let pid = p.id;
     let nom = format!("{} {}", p.prenom, p.nom);
-    let ouvert = RwSignal::new(false);
+    let ouvert = Signal::derive(move || ouverts.with(|v| v.contains(&pid)));
     let vues: Vec<String> = pieces.with_value(|e| {
         pieces_du_participant(e, pid)
             .into_iter()
@@ -87,6 +91,7 @@ fn DossierParticipant(
             .collect()
     });
     let copies = pieces.with_value(|e| types_copies(e, pid));
+    let copie_autorisee = pieces.with_value(|e| e.copie_autorisee);
     let (n1, n2, n3) = (nom.clone(), nom.clone(), nom.clone());
     view! {
         <li class="voy-carte">
@@ -97,11 +102,17 @@ fn DossierParticipant(
                 view! { <ul class="voy-liste voy-liste--simple">{vues.into_iter().map(|v| view! { <li class="voy-ligne">{v}</li> }).collect_view()}</ul> }.into_any()
             }}
             <Bouton variante=Variante::Secondaire libelle_accessible=format!("Dossier à l'étranger de {n1}")
-                on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>
+                on_click=Callback::new(move |_| ouverts.update(|v| {
+                    if let Some(i) = v.iter().position(|x| *x == pid) {
+                        v.remove(i);
+                    } else {
+                        v.push(pid);
+                    }
+                }))>
                 {move || if ouvert.get() { "Fermer le dossier" } else { "Ouvrir le dossier" }}
             </Bouton>
             {move || ouvert.get().then(|| view! {
-                <PieceVue id=id pid=pid ecriture=ecriture/>
+                <PieceVue id=id pid=pid ecriture=ecriture copie_autorisee=copie_autorisee/>
                 <Ast id=id pid=pid nom=n2.clone()/>
                 <Nationalite id=id pid=pid ecriture=ecriture/>
                 {direction.then(|| copies.iter().map(|t| view! { <CopieIdentite id=id pid=pid type_piece=t.clone() nom=n3.clone()/> }).collect_view())}
@@ -111,9 +122,11 @@ fn DossierParticipant(
     }
 }
 
-/// « Pièce vue » : date de vue et fin de validité si lue ; aucune copie n'est déposée depuis cet écran.
+/// « Pièce vue » : date de vue et fin de validité si lue. Une copie n'est proposée que si l'établissement a coché le réglage
+/// de conservation (le serveur revérifie) ; sans fichier choisi, seule la mention « vue » est enregistrée.
 #[component]
-fn PieceVue(id: Uuid, pid: Uuid, ecriture: Ecriture) -> impl IntoView {
+fn PieceVue(id: Uuid, pid: Uuid, ecriture: Ecriture, copie_autorisee: bool) -> impl IntoView {
+    let champ = NodeRef::<leptos::html::Input>::new();
     let type_piece = RwSignal::new("cni".to_string());
     let vue = date_du_jour();
     let valable = RwSignal::new(String::new());
@@ -131,8 +144,16 @@ fn PieceVue(id: Uuid, pid: Uuid, ecriture: Ecriture) -> impl IntoView {
                 Ok((t, v, f)) => {
                     erreur.set(None);
                     ecriture.lancer(async move {
-                        session::client().voyage_piece_vue_noter(id, pid, &t, v, f).await?;
-                        Ok("Pièce notée comme vue.".to_string())
+                        let copie = if copie_autorisee {
+                            lire_fichier(champ).await.map_err(ApiError::Decodage)?
+                        } else {
+                            None
+                        };
+                        let copie = copie.map(|(n, o)| (n, base64::engine::general_purpose::STANDARD.encode(o)));
+                        session::client()
+                            .voyage_piece_vue_noter(id, pid, &t, v, f, copie.as_ref().map(|(n, b)| (n.as_str(), b.as_str())))
+                            .await?;
+                        Ok(if copie.is_some() { "Pièce notée comme vue, copie conservée." } else { "Pièce notée comme vue." }.to_string())
                     })
                 }
             }
@@ -140,6 +161,11 @@ fn PieceVue(id: Uuid, pid: Uuid, ecriture: Ecriture) -> impl IntoView {
             <Selection id=format!("{p}-type") libelle="Pièce vue" valeur=type_piece options=options/>
             <ChampTexte id=format!("{p}-vue") libelle="Vue le" valeur=vue genre="date"/>
             <ChampTexte id=format!("{p}-fin") libelle="Valable jusqu'au (si la date est lue)" valeur=valable genre="date"/>
+            {copie_autorisee.then(|| view! {
+                <label for=format!("{p}-copie")>"Copie de la pièce (facultatif : PDF, JPEG ou PNG)"</label>
+                <input id=format!("{p}-copie") node_ref=champ type="file" accept="application/pdf,image/jpeg,image/png"/>
+                <p class="texte-attenue">"La copie n'est lisible que par la direction, chaque lecture est tracée, et elle est détruite 31 jours après la fin du séjour."</p>
+            })}
             {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
             <Bouton soumettre=true variante=Variante::Secondaire en_cours=ecriture.en_cours>"Noter la pièce comme vue"</Bouton>
         </form>
@@ -177,7 +203,18 @@ fn CopieIdentite(id: Uuid, pid: Uuid, type_piece: String, nom: String) -> impl I
             <Bouton variante=Variante::Secondaire libelle_accessible=acc
                 on_click=Callback::new(move |_| {
                     let t = type_piece.clone();
-                    telecharger("copie-piece-identite".to_string(), "application/octet-stream", erreur, async move { session::client().voyage_copie_identite(id, pid, &t).await })
+                    erreur.set(None);
+                    leptos::task::spawn_local(async move {
+                        match session::client().voyage_copie_identite(id, pid, &t).await {
+                            Ok(o) => {
+                                let (nom, mime) = nom_et_mime_copie(&t, &o);
+                                if let Err(m) = crate::noyau::telechargement::enregistrer_telechargement(&nom, mime, &o) {
+                                    erreur.set(Some(m));
+                                }
+                            }
+                            Err(e) => erreur.set(Some(crate::noyau::ecriture::message_echec(e))),
+                        }
+                    });
                 })>{format!("Relire la copie conservée ({piece})")}</Bouton>
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
         </div>

@@ -55,6 +55,7 @@ pub fn reglage_saisi(
     periode: &str,
     justificatif: &str,
     information: &str,
+    conservation: &str,
 ) -> Result<ReglageBourseApi, String> {
     let n = |s: &str| {
         s.trim()
@@ -66,6 +67,7 @@ pub fn reglage_saisi(
         periode_jours: n(periode)?,
         delai_justificatif_jours: n(justificatif)?,
         delai_information_jours: n(information)?,
+        conservation_listes_ans: n(conservation)?,
     })
 }
 
@@ -119,6 +121,7 @@ fn Reglage(apres: Callback<()>) -> impl IntoView {
     let periode = RwSignal::new(String::new());
     let justificatif = RwSignal::new(String::new());
     let information = RwSignal::new(String::new());
+    let conservation = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
     let lu = LocalResource::new(|| async { session::client().postbac_bourse_reglage().await });
     Effect::new(move |_| {
@@ -127,6 +130,7 @@ fn Reglage(apres: Callback<()>) -> impl IntoView {
             periode.set(r.periode_jours.to_string());
             justificatif.set(r.delai_justificatif_jours.to_string());
             information.set(r.delai_information_jours.to_string());
+            conservation.set(r.conservation_listes_ans.to_string());
         }
     });
     let ecr = Ecriture::nouveau(Callback::new(move |_| {
@@ -139,6 +143,7 @@ fn Reglage(apres: Callback<()>) -> impl IntoView {
             &periode.get_untracked(),
             &justificatif.get_untracked(),
             &information.get_untracked(),
+            &conservation.get_untracked(),
         ) {
             Ok(r) => r,
             Err(m) => return erreur.set(Some(m)),
@@ -158,6 +163,7 @@ fn Reglage(apres: Callback<()>) -> impl IntoView {
                 <ChampTexte id="pr-periode".to_string() libelle="Période observée (jours)" valeur=periode aide="30 par défaut."/>
                 <ChampTexte id="pr-justif".to_string() libelle="Délai de réponse au justificatif (jours)" valeur=justificatif aide="8 par défaut."/>
                 <ChampTexte id="pr-info".to_string() libelle="Délai après information, avant signature (jours)" valeur=information aide="8 par défaut ; 0 : aucun."/>
+                <ChampTexte id="pr-conservation".to_string() libelle="Conservation des listes CROUS (années)" valeur=conservation aide="3 par défaut ; ensuite elles sont effacées."/>
                 {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
                 <div class="fgc-actions"><Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(enregistrer)>"Enregistrer le réglage"</Bouton></div>
             </div>
@@ -361,7 +367,7 @@ mod tests {
 
     #[test]
     fn reglage_refuse_un_texte() {
-        assert!(reglage_saisi("80", "30", "8", "8").is_ok());
-        assert!(reglage_saisi("80 %", "30", "8", "8").is_err());
+        assert!(reglage_saisi("80", "30", "8", "8", "3").is_ok());
+        assert!(reglage_saisi("80 %", "30", "8", "8", "3").is_err());
     }
 }

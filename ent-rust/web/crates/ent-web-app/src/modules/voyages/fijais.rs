@@ -64,6 +64,14 @@ fn ContenuFijais(id: Uuid, f: FijaisDto, direction: bool, ecriture: Ecriture) ->
     let derogation = phrase_derogation(&f);
     let synthese = phrase_synthese(&f);
     let peut_deroger = direction && f.applicable && (f.alerte || f.bloque_prete);
+    if !f.exige {
+        // Contrôle arrêté par l'établissement : ni liste, ni état civil, ni étapes DSDEN (rien à collecter).
+        return view! {
+            <p>{synthese}</p>
+            <p class="texte-attenue">"Aucune collecte n'est demandée tant que le contrôle est arrêté dans les réglages des voyages ; il peut être rétabli à tout moment."</p>
+        }
+        .into_any();
+    }
     view! {
         <p>{synthese}</p>
         {alerte.map(|m| view! { <Alerte niveau=Niveau::Avertissement titre=m/> })}
@@ -82,6 +90,7 @@ fn ContenuFijais(id: Uuid, f: FijaisDto, direction: bool, ecriture: Ecriture) ->
         {direction.then(|| view! { <ListeDsden id=id/> })}
         {peut_deroger.then(|| view! { <Derogation id=id ecriture=ecriture/> })}
     }
+    .into_any()
 }
 
 #[component]

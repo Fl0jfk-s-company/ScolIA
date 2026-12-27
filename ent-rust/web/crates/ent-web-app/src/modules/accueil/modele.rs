@@ -136,6 +136,43 @@ pub fn sous_titre(mode: ModePortail) -> &'static str {
     }
 }
 
+/// Bouton qui passe de l'affichage détaillé à l'affichage discret, et retour.
+pub fn bouton_discret(discret: bool) -> &'static str {
+    if discret {
+        "Afficher le détail"
+    } else {
+        "Masquer le détail"
+    }
+}
+
+/// Élèves signalés manquants que la personne vient de décocher : elle les a retrouvés.
+pub fn retrouves(cherches: &[uuid::Uuid], manquants: &[uuid::Uuid]) -> Vec<uuid::Uuid> {
+    cherches
+        .iter()
+        .filter(|c| !manquants.contains(c))
+        .copied()
+        .collect()
+}
+
+pub fn bouton_securite(total: usize, manquants: usize) -> String {
+    match (total.saturating_sub(manquants), manquants) {
+        (0, _) => "Je n'ai aucun de ces élèves avec moi".into(),
+        (1, 0) => "Je suis en sécurité avec cet élève".into(),
+        (n, 0) => format!("Je suis en sécurité avec les {n} élèves"),
+        (n, m) => format!("Je suis en sécurité avec {n} élève(s), il en manque {m}"),
+    }
+}
+
+pub fn phrase_en_securite(surs: i64, manquants: i64) -> String {
+    if manquants == 0 {
+        format!("La direction sait que vos {surs} élèves sont en sécurité.")
+    } else {
+        format!(
+            "La direction sait que {surs} élève(s) sont en sécurité et que {manquants} manque(nt)."
+        )
+    }
+}
+
 /// Réservations de salle du jour non terminées : (salle, horaire et objet), « En cours » en tête de détail.
 pub fn salles_du_jour(
     reservations: &[ent_types::agenda::ReservationVue],
@@ -182,6 +219,14 @@ mod tests {
     }
 
     #[test]
+    fn un_eleve_cherche_le_reste_tant_qu_il_n_est_pas_decoche() {
+        let (a, b) = (uuid::Uuid::from_u128(1), uuid::Uuid::from_u128(2));
+        assert!(retrouves(&[a, b], &[a, b]).is_empty());
+        assert_eq!(retrouves(&[a, b], &[a]), vec![b]);
+        assert!(retrouves(&[], &[a]).is_empty());
+    }
+
+    #[test]
     fn la_securite_ne_se_masque_pas_et_le_reste_oui() {
         let tous = vec![
             b("alerte.ppms", GraviteBandeau::Securite, false),
@@ -192,6 +237,20 @@ mod tests {
         assert_eq!(v.len(), 1);
         assert_eq!(v[0].code, "alerte.ppms");
         assert_eq!(sans_masques(&tous, &[]).len(), 2);
+    }
+
+    #[test]
+    fn le_pointage_dit_combien_et_qui_manque() {
+        assert_eq!(
+            bouton_securite(24, 0),
+            "Je suis en sécurité avec les 24 élèves"
+        );
+        assert!(bouton_securite(24, 2).contains("22 élève(s), il en manque 2"));
+        assert_eq!(
+            bouton_securite(2, 2),
+            "Je n'ai aucun de ces élèves avec moi"
+        );
+        assert!(phrase_en_securite(24, 0).contains("vos 24 élèves"));
     }
 
     #[test]

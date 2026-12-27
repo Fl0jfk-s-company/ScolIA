@@ -60,18 +60,18 @@ struct SectionMotFamillesEcole: View {
 
     var body: some View {
         Chargeur(modele: modele, cle: "ecole-mot:\(classe.id)", charger: {
-            lu(try await modele.client!.classeEcole(classe.id, jour))
-        }) { detail, _ in
-            Section("Un mot au carnet pour les \(detail.eleves.count) élèves") {
+            lu(try await modele.client!.classeEcole(classe.id, jour: jour))
+        }) { (detail: ClasseDetailEcole, _) in
+            Section("Un mot au carnet pour les \((detail.eleves ?? []).count) élèves") {
                 TextField("Votre mot", text: $corps, axis: .vertical).lineLimit(4...12)
                 Button("Envoyer aux familles") { confirmer = true }
-                    .disabled(envoi || corps.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || detail.eleves.isEmpty)
+                    .disabled(envoi || corps.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (detail.eleves ?? []).isEmpty)
                 if let message { Text(message) }
             }
             .confirmationDialog("Envoyer ce mot aux familles ? Il ne pourra pas être repris.", isPresented: $confirmer, titleVisibility: .visible) {
                 Button("Envoyer") {
                     envoi = true
-                    let ids = detail.eleves.map(\.id)
+                    let ids = (detail.eleves ?? []).map(\.id)
                     let texte = corps
                     Task {
                         message = await action(modele) {

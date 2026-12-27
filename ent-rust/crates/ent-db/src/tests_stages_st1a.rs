@@ -69,12 +69,12 @@ async fn st1a_dispositifs_actives_par_la_direction() {
     };
     let etab = cast.etablissement_id;
     let dir = cast.direction.user_id;
-    // D-052 : ni PFMP ni apprentissage dans les dispositifs fournis.
+    // La PFMP est fournie depuis la migration 7323 ; l'apprentissage ne l'est pas (D-052).
     let liste = ent.dispositifs_stage_for_actor(etab, dir, "direction").await.unwrap();
     let codes: Vec<&str> = liste.iter().map(|x| x.code.as_str()).collect();
-    assert_eq!(codes, ["observation_college", "seconde_gt", "immersion", "stage_individuel", "autre_encadre", "stage_sts"]);
+    assert_eq!(codes, ["observation_college", "seconde_gt", "pfmp", "immersion", "stage_individuel", "autre_encadre", "stage_sts"]);
     assert!(liste.iter().all(|x| !x.actif), "rien d'actif tant que la direction n'a pas choisi");
-    assert!(liste.iter().all(|x| x.allocation == (x.code == "stage_sts") && x.regime_at == (x.code == "stage_sts")), "seul le stage de BTS relève du régime AT et ouvre une gratification");
+    assert!(liste.iter().all(|x| x.allocation == ["stage_sts", "pfmp"].contains(&x.code.as_str()) && x.regime_at == x.allocation), "seuls la PFMP et le stage de BTS relèvent du régime AT et ouvre une gratification");
     assert!(liste[0].observation_seule && !liste[1].observation_seule);
     // Lecture : secrétariat oui, professeur / CPE non ; activation : direction seulement.
     assert!(ent.dispositifs_stage_for_actor(etab, cast.administratif.user_id, "administratif").await.is_ok());
@@ -84,7 +84,7 @@ async fn st1a_dispositifs_actives_par_la_direction() {
     }
     let r = ent.activer_dispositif_stage_for_actor(etab, cast.administratif.user_id, "administratif", "observation_college", true).await;
     assert!(matches!(r, Err(EntDbError::Forbidden)), "{r:?}");
-    let r = ent.activer_dispositif_stage_for_actor(etab, dir, "direction", "pfmp", true).await;
+    let r = ent.activer_dispositif_stage_for_actor(etab, dir, "direction", "mobilite_internationale", true).await;
     assert!(est_refus(&r, StageErreur::DispositifInconnu), "{r:?}");
     ent.activer_dispositif_stage_for_actor(etab, dir, "direction", "observation_college", true).await.unwrap();
     let liste = ent.dispositifs_stage_for_actor(etab, dir, "direction").await.unwrap();
@@ -348,7 +348,7 @@ async fn st1a_periodes_cycle_de_vie_et_controles() {
     assert!(est_refus(&r, StageErreur::PeriodeHorsAnnee), "{r:?}");
     let r = ent.creer_periode_stage_for_actor(etab, dir, "direction", nouvelle("observation_college", d(2098, 12, 11), d(2098, 12, 7), classe3a())).await;
     assert!(est_refus(&r, StageErreur::PeriodeInvalide), "{r:?}");
-    let r = ent.creer_periode_stage_for_actor(etab, dir, "direction", nouvelle("pfmp", d(2098, 12, 7), d(2098, 12, 11), classe3a())).await;
+    let r = ent.creer_periode_stage_for_actor(etab, dir, "direction", nouvelle("mobilite_internationale", d(2098, 12, 7), d(2098, 12, 11), classe3a())).await;
     assert!(est_refus(&r, StageErreur::DispositifInconnu), "{r:?}");
     // Public d'un autre établissement : refusé (clé composée) ; public ambigu : refusé.
     let autre = ent.seed_labo_cast().await.unwrap();

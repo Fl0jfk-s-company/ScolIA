@@ -20,6 +20,7 @@ vocab! {
     Contexte {
         Seance => "seance", Rdv => "rdv", Reunion => "reunion", Conseil => "conseil",
         Instance => "instance", Fil => "fil", Permanence => "permanence", Continuite => "continuite",
+        Essai => "essai",
     }
 }
 

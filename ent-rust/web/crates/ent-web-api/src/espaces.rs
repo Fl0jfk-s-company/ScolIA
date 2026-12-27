@@ -12,6 +12,8 @@ use crate::{transport, ApiClient, ApiError, Methode};
 pub struct EspaceResume {
     pub id: Uuid,
     pub type_espace: String,
+    #[serde(default)]
+    pub etat: String,
     pub libelle: String,
     pub description: Option<String>,
     /// `lecteur`, `contributeur` ou `animateur`.

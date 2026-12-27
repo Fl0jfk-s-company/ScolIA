@@ -83,6 +83,7 @@ pub fn PagePrelevementsPersonnel() -> impl IntoView {
                 <SectionCreancier creanciers=c ecriture=ecriture/>
                 <SectionPrenotifications version=version ecriture=ecriture/>
                 <SectionLots version=version ecriture=ecriture/>
+                <crate::modules::echanges_ecrans::RetourBanque/>
             }.into_any(),
         }}
     }

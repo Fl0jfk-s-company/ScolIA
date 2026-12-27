@@ -281,6 +281,16 @@ impl FromRequestParts<AppState> for EntSession {
         {
             return Err((StatusCode::FORBIDDEN, ARRIVEE_PAS_COMMENCEE.into()));
         }
+        // Socle 28 (MS2, MS3, MS12) : porte fermée, module fermé, contrat suspendu.
+        let ouverture = state
+            .ent
+            .ouverture(info.etablissement_id)
+            .await
+            .map_err(crate::routes::map_db)?;
+        let role = ent_auth::Role::parse(&info.role).unwrap_or(ent_auth::Role::Parent);
+        if let Some(r) = crate::ouverture::refus(&ouverture, role, &parts.method, parts.uri.path()) {
+            return Err(r);
+        }
 
         Ok(Self {
             session_id: info.session_id,

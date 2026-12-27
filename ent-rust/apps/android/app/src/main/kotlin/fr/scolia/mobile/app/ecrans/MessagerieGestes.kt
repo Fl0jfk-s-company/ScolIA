@@ -50,6 +50,7 @@ import fr.scolia.mobile.core.enfantsMessagerie
 import fr.scolia.mobile.core.muetConversation
 import fr.scolia.mobile.core.retirerMessage
 import fr.scolia.mobile.core.signalerConversation
+import fr.scolia.mobile.core.signalerMessage
 import fr.scolia.mobile.core.signerMot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -142,6 +143,48 @@ fun GestesConversationMobile(modele: AppModele, filId: String, recharger: () -> 
                 }) { Text("Signaler") }
             },
             dismissButton = { TextButton(onClick = { signaler = false }) { Text("Annuler") } },
+        )
+    }
+}
+
+/** Sous le message d'une autre personne : le signaler. */
+@Composable
+fun SignalerMessageMobile(modele: AppModele, filId: String, messageId: String, recharger: () -> Unit) {
+    val client = modele.client!!
+    val g = rememberGesteMessagerie(modele)
+    var ouvert by remember { mutableStateOf(false) }
+    var motif by remember { mutableStateOf(MessagerieGestes.MOTIFS.first().first) }
+    TextButton(onClick = { ouvert = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("signaler-message-$messageId")) {
+        Text("Signaler ce message")
+    }
+    Retour(g)
+    if (ouvert) {
+        AlertDialog(
+            properties = DIALOGUE_SECURISE,
+            onDismissRequest = { ouvert = false },
+            title = { Text("Signaler ce message") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(MessagerieGestes.DANGER)
+                    MessagerieGestes.MOTIFS.forEach { (code, libelle) ->
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = motif == code, role = Role.RadioButton) { motif = code },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = motif == code, onClick = null)
+                            Text(libelle, Modifier.padding(start = 8.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    ouvert = false
+                    val choisi = motif
+                    g.lancer("signaler:$messageId:$choisi", recharger) { k -> MessagerieGestes.annonceSignalement(client.signalerMessage(filId, messageId, choisi, k)) }
+                }) { Text("Signaler") }
+            },
+            dismissButton = { TextButton(onClick = { ouvert = false }) { Text("Annuler") } },
         )
     }
 }

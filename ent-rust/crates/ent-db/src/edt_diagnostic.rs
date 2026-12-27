@@ -397,7 +397,7 @@ pub fn rapport(version_id: Uuid, problemes: Vec<Probleme>) -> RapportDiagnostic 
 }
 
 /// Créneaux de la grille touchés par `[debut, fin)`.
-fn indices_touches(grille: &[(NaiveTime, NaiveTime)], debut: NaiveTime, fin: NaiveTime) -> Vec<usize> {
+pub(crate) fn indices_touches(grille: &[(NaiveTime, NaiveTime)], debut: NaiveTime, fin: NaiveTime) -> Vec<usize> {
     grille.iter().enumerate().filter(|(_, (d, f))| *d < fin && debut < *f).map(|(i, _)| i).collect()
 }
 
@@ -407,6 +407,30 @@ impl PgEnt {
         self.exiger_edt(a, Action::EdtPublicationLire).await?;
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await?;
+        let c = charger_entree(&mut tx, e, version_id, false).await?;
+        Ok(rapport(version_id, diagnostiquer(&c.entree)))
+    }
+}
+
+/// Ce que le diagnostic et le moteur de génération lisent d'une version.
+pub(crate) struct Chargement {
+    pub annee: Uuid,
+    /// Période de la version ; à défaut, l'année scolaire.
+    pub debut: NaiveDate,
+    pub fin: NaiveDate,
+    /// Codes et horaires des créneaux de la grille, dans l'ordre.
+    pub codes: Vec<String>,
+    pub horaires: Vec<(NaiveTime, NaiveTime)>,
+    pub entree: EntreeDiagnostic,
+}
+
+/// `tous_les_eleves` : charge les élèves de chaque cours (moteur) au lieu des seuls cours verrouillés (diagnostic).
+pub(crate) async fn charger_entree(
+    tx: &mut sqlx::PgConnection,
+    e: Uuid,
+    version_id: Uuid,
+    tous_les_eleves: bool,
+) -> Result<Chargement, EntDbError> {
         // Période de la version ; à défaut, l'année scolaire.
         let (annee, debut, fin): (Uuid, NaiveDate, NaiveDate) = sqlx::query_as(
             "SELECT v.annee_id, coalesce(v.valable_du, a.date_debut), coalesce(v.valable_au, a.date_fin)
@@ -536,6 +560,9 @@ impl PgEnt {
             entree.verrous.push(VerrouDiag { placement_id: id, cours_id, jour, debut, fin, lieux });
         }
         let mut eleves: HashMap<Uuid, BTreeSet<Uuid>> = HashMap::new();
+        if tous_les_eleves {
+            cours_a_eleves.extend(cours.iter().map(|c| c.0));
+        }
         for c in &cours_a_eleves {
             let l: Vec<Uuid> = sqlx::query_scalar(
                 "SELECT DISTINCT af.eleve_id FROM ent_cours c
@@ -588,9 +615,9 @@ impl PgEnt {
         .map_err(db)?;
         let jours_ouvres = entree.jours();
         let tous: Vec<usize> = (0..horaires.len()).collect();
-        for (nature, lieu, jour, debut, fin, globale) in contraintes {
+        for (nature, lieu, jour, h_debut, h_fin, globale) in contraintes {
             let jours: Vec<i16> = jour.map_or_else(|| jours_ouvres.clone(), |j| vec![j]);
-            let idx = match (debut, fin) {
+            let idx = match (h_debut, h_fin) {
                 (Some(d), Some(f)) => indices_touches(&horaires, d, f),
                 _ => tous.clone(),
             };
@@ -633,9 +660,9 @@ impl PgEnt {
                 s.extend(jours.iter().map(|j| (*j, i)));
             }
         }
-        Ok(rapport(version_id, diagnostiquer(&entree)))
-    }
+        Ok(Chargement { annee, debut, fin, codes, horaires, entree })
 }
+
 
 #[cfg(test)]
 mod tests {

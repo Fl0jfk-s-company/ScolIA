@@ -8,8 +8,8 @@
 
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use domain_eleve::{
-    decider_carte, empreinte_badge, normaliser_code_badge, DomainError, FaitsCarte, PassageRepas,
-    PassageSource, RepasActiviteKind, StatutDroit,
+    decider_carte, empreinte_badge, est_qr_repas, normaliser_code_badge, CausePassage, DomainError, FaitsCarte,
+    PassageRepas, PassageSource, RepasActiviteKind, StatutDroit,
 };
 use ent_events::{types, AggregateKind, MetierEventDraft};
 use serde::{Deserialize, Serialize};
@@ -194,6 +194,23 @@ impl PgEnt {
         kind: RepasActiviteKind,
         maintenant: DateTime<Utc>,
     ) -> Result<CarteSelf, EntDbError> {
+        self.self_passage_interne(etab, role, acteur, code, eleve_choisi, kind, maintenant, None)
+            .await
+    }
+
+    /// Même passage, avec la cause « après coup » d'un geste pris sans réseau un autre jour.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn self_passage_interne(
+        &self,
+        etab: Uuid,
+        role: &str,
+        acteur: Uuid,
+        code: Option<&str>,
+        eleve_choisi: Option<Uuid>,
+        kind: RepasActiviteKind,
+        maintenant: DateTime<Utc>,
+        a_posteriori: Option<CausePassage>,
+    ) -> Result<CarteSelf, EntDbError> {
         Self::exiger_self(role)?;
         let jour = domain_eleve::horloge::date_paris(maintenant);
         let mut badge_clos = false;
@@ -202,6 +219,14 @@ impl PgEnt {
             code.map(str::trim).filter(|c| !c.is_empty()),
             eleve_choisi,
         ) {
+            // QR du jour montré par l'appli de l'élève (R10).
+            (Some(saisi), None) if est_qr_repas(saisi) => {
+                let id = self.repas_qr_resoudre(etab, saisi, jour).await?.ok_or(EntDbError::Refus(
+                    RefusMetier::Invalide,
+                    "QR périmé ou inconnu : l'élève rouvre son appli",
+                ))?;
+                (id, empreinte_badge(etab, saisi))
+            }
             (Some(saisi), None) => {
                 let mut trouve = None;
                 if let Some(c) = normaliser_code_badge(saisi) {
@@ -304,7 +329,7 @@ impl PgEnt {
                 badge_empreinte: empreinte,
                 source,
                 annule: false,
-                a_posteriori: None,
+                a_posteriori,
                 annule_cause: None,
             };
             self.repas.insert_passage(&p, Some(acteur)).await?;

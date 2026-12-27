@@ -1409,6 +1409,48 @@ impl PgEnt {
         self.lien_fichier(etab, user, role, element_id, numero, maintenant, Disposition::Inline).await
     }
 
+    /// La version courante d'un document que je peux lire, avec ses octets : pour en faire une copie figée dans un autre
+    /// module (ET8). Mêmes contrôles que le téléchargement, et la trace dans les espaces avec élèves.
+    pub(crate) async fn espaces_fichier_a_joindre(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        element_id: Uuid,
+        taille_max: i64,
+        maintenant: DateTime<Utc>,
+    ) -> Result<crate::cahier::FichierDepot, EntDbError> {
+        let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
+        let jour = jour_a(&mut tx, etab, maintenant).await?;
+        let (el, esp, _) = acces_element(&mut tx, etab, element_id, moi, jour, false, false).await?;
+        if contenu_illicite(&mut tx, etab, element_id).await? {
+            return Err(introuvable());
+        }
+        let v = sqlx::query(
+            "SELECT o.cle_objet, v.type_reel, o.taille FROM ent_espace_version v
+               JOIN ent_objet o ON o.etablissement_id = v.etablissement_id AND o.id = v.objet_id
+              WHERE v.etablissement_id = $1 AND v.element_id = $2 AND v.id = $3 AND v.etat = 'disponible'
+                AND v.elaguee_le IS NULL AND o.supprime_le IS NULL",
+        )
+        .bind(etab)
+        .bind(element_id)
+        .bind(el.version_courante)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(|| conflit("Ce fichier n'est pas encore disponible."))?;
+        let (cle, mime, taille): (String, Option<String>, i64) = (v.get(0), v.get(1), v.get(2));
+        if taille > taille_max {
+            return Err(conflit("Ce fichier est trop lourd pour être joint : partagez-le à la place."));
+        }
+        if espace_avec_eleves(&esp.type_espace) {
+            journaliser(&mut tx, etab, Some(esp.id), Some(el.id), Some(moi.personne), "element.telecharge", None, maintenant).await?;
+        }
+        tx.commit().await.map_err(db)?;
+        let contenu = self.objet_get(&cle).await?;
+        Ok(crate::cahier::FichierDepot { nom: el.nom, mime_type: mime.unwrap_or_else(|| "application/octet-stream".into()), contenu })
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn lien_fichier(
         &self,
@@ -1423,6 +1465,9 @@ impl PgEnt {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
         let (el, esp, _) = acces_element(&mut tx, etab, element_id, moi, jour, false, false).await?;
+        if contenu_illicite(&mut tx, etab, element_id).await? {
+            return Err(introuvable());
+        }
         let v = sqlx::query(
             "SELECT o.cle_objet, v.type_reel FROM ent_espace_version v
                JOIN ent_objet o ON o.etablissement_id = v.etablissement_id AND o.id = v.objet_id
@@ -2042,6 +2087,18 @@ async fn restaurer_elements(conn: &mut PgConnection, etab: Uuid, ids: &[Uuid], m
     Ok(())
 }
 
+/// Un document masqué comme contenu illicite est conservé (preuve) mais n'est plus servi à personne (CET-39).
+pub(crate) async fn contenu_illicite(conn: &mut PgConnection, etab: Uuid, element: Uuid) -> Result<bool, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_espace_masquage WHERE etablissement_id = $1 AND element_id = $2 AND motif_code = 'illicite')",
+    )
+    .bind(etab)
+    .bind(element)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)
+}
+
 /// Efface définitivement un élément de la corbeille : objets marqués supprimés au registre, quota rendu, état `efface`.
 /// Renvoie les clés d'objet à effacer **physiquement après validation** ; `None` si une version est figée par un autre
 /// socle (R-ET6) : l'élément reste.
@@ -2056,14 +2113,36 @@ pub(crate) async fn purger_element(
     if el.etat != "corbeille" {
         return Ok(None);
     }
+    // Un document masqué est gardé comme preuve tant que l'espace vit. Un lot d'effacement validé à deux met fin à la
+    // vie de l'espace : le document et ses commentaires partent alors, sinon ils resteraient sans limite de durée.
+    let par_lot: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_espace_element x
+                          JOIN ent_espace_lot l ON l.etablissement_id = x.etablissement_id AND l.id = x.corbeille_lot_id
+                         WHERE x.etablissement_id = $1 AND x.id = $2 AND l.etat = 'execute')",
+    )
+    .bind(etab)
+    .bind(element)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
     let figee: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_espace_version_figee f
                           JOIN ent_espace_version v ON v.etablissement_id = f.etablissement_id AND v.id = f.version_id
-                         WHERE v.etablissement_id = $1 AND v.element_id = $2 AND (f.jusqu_au IS NULL OR f.jusqu_au >= $3))",
+                         WHERE v.etablissement_id = $1 AND v.element_id = $2 AND (f.jusqu_au IS NULL OR f.jusqu_au >= $3))
+             OR EXISTS (SELECT 1 FROM ent_casier_distribution d
+                          JOIN ent_casier_remise r ON r.etablissement_id = d.etablissement_id AND r.distribution_id = d.id
+                         WHERE d.etablissement_id = $1 AND d.element_id = $2 AND r.retire_le IS NULL)
+             OR (NOT $4 AND EXISTS (SELECT 1 FROM ent_espace_masquage m WHERE m.etablissement_id = $1 AND m.element_id = $2))
+             OR EXISTS (SELECT 1 FROM ent_espace_contentieux g
+                          JOIN ent_espace_element x ON x.etablissement_id = g.etablissement_id AND x.espace_id = g.espace_id
+                         WHERE g.etablissement_id = $1 AND x.id = $2 AND g.leve_le IS NULL)
+             OR EXISTS (SELECT 1 FROM ent_espace_signalement s WHERE s.etablissement_id = $1 AND s.element_id = $2
+                          AND s.etat IN ('ouvert', 'transmis'))",
     )
     .bind(etab)
     .bind(element)
     .bind(jour)
+    .bind(par_lot)
     .fetch_one(&mut *conn)
     .await
     .map_err(db)?;
@@ -2100,6 +2179,18 @@ pub(crate) async fn purger_element(
         .execute(&mut *conn)
         .await
         .map_err(db)?;
+    if par_lot {
+        // Avec ceux des documents de l'espace déjà effacés un par un, que la vie de l'espace retenait.
+        sqlx::query(
+            "DELETE FROM ent_espace_commentaire c USING ent_espace_element x
+              WHERE c.etablissement_id = $1 AND x.etablissement_id = $1 AND x.id = c.element_id AND x.espace_id = $2 AND x.etat = 'efface'",
+        )
+        .bind(etab)
+        .bind(el.espace_id)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+    }
     if rendus > 0 {
         quota_rendre(conn, etab, el.espace_id, rendus, maintenant).await?;
     }

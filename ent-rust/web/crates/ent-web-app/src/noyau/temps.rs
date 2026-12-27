@@ -65,6 +65,11 @@ pub fn date_longue(d: NaiveDate) -> String {
     ))
 }
 
+/// La même date au milieu d'une phrase (« du lundi 5 janvier »), sans majuscule.
+pub fn date_en_phrase(d: NaiveDate) -> String {
+    date_longue(d).to_lowercase()
+}
+
 /// « Mardi 3 novembre 2026 ».
 pub fn date_complete(d: NaiveDate) -> String {
     format!("{} {}", date_longue(d), d.year())
@@ -148,6 +153,15 @@ pub fn paris_vers_utc(local: NaiveDateTime) -> DateTime<Utc> {
 pub fn date_heure_paris(utc: DateTime<Utc>) -> String {
     let l = a_paris(utc);
     format!("{}, {}", date_longue(l.date()), l.format("%H:%M"))
+}
+
+/// La même date au milieu d'une phrase, sans majuscule : « Déposé le dimanche 27 décembre, 05:34 ».
+pub fn date_heure_phrase(utc: DateTime<Utc>) -> String {
+    let d = date_heure_paris(utc);
+    let mut c = d.chars();
+    c.next()
+        .map(|p| p.to_lowercase().chain(c).collect())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

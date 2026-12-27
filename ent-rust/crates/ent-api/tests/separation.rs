@@ -1091,6 +1091,13 @@ fn specs_domaine_edt() -> Vec<Spec> {
                 Some(r#"{"eleve_id":"{eleve}","atelier_id":null}"#)),
             ecrire_sur_b("edt-atelier-voeux-B", "PUT", "/edt/ateliers-inscription/campagnes/{appel}/voeux",
                 Some(r#"{"eleve_id":"{eleve}","atelier_ids":[]}"#)),
+            // Socle 10, lots T8b et T16 : calcul automatique, réservé à qui construit l'emploi du temps.
+            Spec { b: Attendu::RefuseOuIndistinct, ..lire("edt-generations", "/edt/generations?annee_id={appel}",
+                &[Direction, Administratif, Cpe, Admin], &[Direction, Administratif, Cpe, Admin]) },
+            Spec { b: Attendu::RefuseOuIndistinct, ..lire("edt-calcul-reglage", "/edt/calcul/reglage",
+                &[Direction, Administratif, Cpe, Admin], &[Direction, Administratif, Cpe, Admin]) },
+            lire("edt-generation", "/edt/generations/{appel}", &[], &[]),
+            ecrire_sur_b("edt-generer-B", "POST", "/edt/versions/{appel}/generer", Some(r#"{"mode":"completer"}"#)),
             ecrire_sur_b("edt-demande-echange-B", "POST", "/edt/demandes/{appel}/echange", Some(r#"{"accepte":true}"#)),
             ecrire_sur_b("edt-demande-annuler-B", "POST", "/edt/demandes/{appel}/annuler", None),
             ecrire_sur_b("edt-demande-decision-B", "POST", "/edt/demandes/{appel}/decision", Some(r#"{"accepte":false,"motif":"x"}"#)),
@@ -1544,6 +1551,17 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/signature-stage/{jeton}/code"),
     ("POST", "/signature-stage/{jeton}/signature"),
     ("POST", "/signature-stage/{jeton}/papier"),
+    // Socle 39 : lien du tuteur en entreprise (jeton, établissement par l'adresse, débit limité par IP).
+    ("GET", "/suivi-stage/{jeton}"),
+    ("POST", "/suivi-stage/{jeton}/signalements"),
+    ("POST", "/suivi-stage/{jeton}/evaluation"),
+    ("GET", "/suivi-stage/{jeton}/attestation"),
+    ("GET", "/suivi-stage/{jeton}/attestation/pdf"),
+    ("POST", "/suivi-stage/{jeton}/attestation/code"),
+    ("POST", "/suivi-stage/{jeton}/attestation/signature"),
+    // Socle 28 (MSE-286) : lettre d'activation ; le code imprimé puis un second code tiennent lieu d'identité, débit limité.
+    ("POST", "/activation/lettre"),
+    ("POST", "/activation/lettre/confirmer"),
     ("GET", "/health"),
     ("GET", "/health/detail"), // supervision : 404 si métriques fermées, 401 sans jeton ; jamais de session
     ("GET", "/ready"),
@@ -1567,6 +1585,7 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/auth/passkey/login/start"),
     ("POST", "/auth/passkey/login/finish"),
     ("GET", "/auth/oidc/public"),
+    ("GET", "/sso/publics"),
     ("POST", "/auth/oidc/{slug}/start"),
     ("POST", "/auth/oidc/complete"),
     ("POST", "/auth/logout"),
@@ -1658,6 +1677,8 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/invitation-evenement/{slug}/reponses"),
     ("POST", "/invitation-evenement/{slug}/lien/consulter"),
     ("POST", "/invitation-evenement/{slug}/lien/renvoyer"),
+    // Visio (socle 33) : invité sans compte ; lien nominatif à usage limité et code, cinq essais, débit limité.
+    ("POST", "/visio/invitation/entrer"),
 ];
 /// Pages HTML de l'application (coquilles sans donnée) servies par `ui_page`.
 const HANDLERS_PUBLICS: &[&str] = &["ui_page"];
@@ -4148,4 +4169,20 @@ fn evaluations_v16_famille_et_eleve_recoivent_403_sur_toutes_les_routes() {
             }
         }
     });
+}
+
+/// Socle 28 (MS3) : chaque module que l'établissement peut fermer porte sur des routes qui existent ; sinon le fermer ne ferait rien.
+#[test]
+fn chaque_module_fermable_a_ses_routes() {
+    let routes = routes_src::routes();
+    for m in ent_types::mise_en_service::MODULES {
+        for p in m.api {
+            let prefixe = format!("/{p}");
+            assert!(
+                routes.iter().any(|r| r.chemin == prefixe || r.chemin.starts_with(&format!("{prefixe}/"))),
+                "{} : aucune route sous {prefixe}",
+                m.code
+            );
+        }
+    }
 }

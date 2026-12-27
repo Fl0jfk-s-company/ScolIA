@@ -75,6 +75,9 @@ async fn monde() -> Option<Monde> {
         )
         .await
         .expect("fournisseur de A");
+    ent.sso_reglage_definir_a(a, direction_a, Role::Direction.as_str(), SsoReglage { actif: true, passkey_personnel: false })
+        .await
+        .expect("ouverture");
     Some(Monde {
         ent,
         a,
@@ -92,6 +95,18 @@ impl Monde {
         self.transport.set_email(email);
         self.transport.set_subject(&format!("sub-{}", Uuid::new_v4()));
         self.transport.set_email_verified(Some(true));
+        self.sso_courant().await
+    }
+
+    /// La personne connectée dans A tente de lier un compte externe neuf, puis se connecte avec lui.
+    async fn lier_puis_connecter(&self, user: Uuid) -> Result<LoginOutcome, EntDbError> {
+        self.transport.set_subject(&format!("sub-{}", Uuid::new_v4()));
+        let (url, lien) = self.ent.oidc_lier_start(self.a, user, &self.slug).await?;
+        self.transport.arm_nonce(&param(&url, "nonce"));
+        self.transport.arm_code_challenge(&param(&url, "code_challenge"));
+        self.ent
+            .oidc_lier_terminer(self.a, user, "prof", "code", &param(&url, "state"), &lien)
+            .await?;
         self.sso_courant().await
     }
 
@@ -235,6 +250,7 @@ async fn s01_fournisseur_de_a_ne_rattache_pas_une_identite_aussi_dans_b() {
 
     let r = m.sso_affirme(&email).await;
     assert!(matches!(r, Err(EntDbError::OidcCompteInconnu)), "{r:?}");
+    assert!(matches!(m.lier_puis_connecter(victime).await, Err(EntDbError::Forbidden)), "liaison refusée");
     assert_eq!(m.rattachements(victime).await, 0, "aucun rattachement écrit");
     assert_eq!(m.sessions(victime).await, 0, "aucune session ouverte");
     // La victime n'a toujours aucune passkey : rien n'ouvre B à l'attaquant.
@@ -280,18 +296,18 @@ async fn s01_comptes_proteges_jamais_rattaches_par_email() {
     let mut ouverts = Vec::new();
     for role in [Role::Admin, Role::Direction, Role::Psy, Role::Infirmerie] {
         let (id, email) = m.compte(m.a, role).await;
-        if m.sso_affirme(&email).await.is_ok() || m.rattachements(id).await > 0 {
+        if m.sso_affirme(&email).await.is_ok() || m.lier_puis_connecter(id).await.is_ok() || m.rattachements(id).await > 0 {
             ouverts.push(role.as_str());
         }
     }
     let (id, email) = m.compte(m.a, Role::Personnel).await;
     crate::tests_paie_rh1::donner(&m.ent, m.a, id, &["sante.lire"]).await;
-    if m.sso_affirme(&email).await.is_ok() {
+    if m.sso_affirme(&email).await.is_ok() || m.lier_puis_connecter(id).await.is_ok() {
         ouverts.push("personnel avec droit de santé");
     }
     assert!(ouverts.is_empty(), "comptes pris par le fournisseur de la direction : {ouverts:?}");
-    let (_, email) = m.compte(m.a, Role::Prof).await;
-    m.sso_affirme(&email).await.expect("un professeur se rattache toujours");
+    let (prof, _) = m.compte(m.a, Role::Prof).await;
+    m.lier_puis_connecter(prof).await.expect("un professeur se lie quand l'établissement l'autorise");
 }
 
 /// Audit S-01 (d) : l'appartenance est contrôlée AVANT d'écrire le rattachement.
@@ -304,6 +320,7 @@ async fn s01_non_membre_de_a_jamais_rattache() {
     let (victime, email) = m.compte(m.b, Role::Prof).await;
     let r = m.sso_affirme(&email).await;
     assert!(matches!(r, Err(EntDbError::OidcCompteInconnu)), "{r:?}");
+    assert!(matches!(m.lier_puis_connecter(victime).await, Err(EntDbError::Forbidden)));
     assert_eq!(m.rattachements(victime).await, 0, "aucun rattachement fantôme");
 }
 
@@ -315,8 +332,8 @@ async fn s01_compte_propre_a_a_rattache_et_enrole_sans_mot_de_passe() {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
     m.passkey_obligatoire_profs().await;
-    let (prof, email) = m.compte(m.a, Role::Prof).await;
-    let session = session_enrolement(m.sso_affirme(&email).await);
+    let (prof, _) = m.compte(m.a, Role::Prof).await;
+    let session = session_enrolement(m.lier_puis_connecter(prof).await);
     assert_eq!(session.user_id, prof);
     assert_eq!(session.etablissement_id, m.a);
     assert_eq!(m.rattachements(prof).await, 1);

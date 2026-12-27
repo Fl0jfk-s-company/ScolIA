@@ -3,6 +3,8 @@ use ent_api::{app, boot_from_env};
 // Console de l'éditeur : violations de la plateforme (socle 27, complément G5 ; pas de route HTTP).
 mod console_contacts;
 mod console_referentiels;
+mod console_contrat;
+mod console_support;
 mod console_violations;
 use tracing_subscriber::EnvFilter;
 
@@ -66,6 +68,18 @@ fn main() {
     }
     if args.first().map(String::as_str) == Some("referentiels") {
         let code = rt.block_on(console_referentiels::lancer(&args[1..]));
+        std::process::exit(code);
+    }
+    if args.first().map(String::as_str) == Some("plateforme-contrat") {
+        let code = rt.block_on(console_contrat::lancer(&args[1..]));
+        std::process::exit(code);
+    }
+    if args.first().map(String::as_str) == Some("plateforme-support") {
+        let code = rt.block_on(console_support::lancer_support(&args[1..]));
+        std::process::exit(code);
+    }
+    if args.first().map(String::as_str) == Some("plateforme-service") {
+        let code = rt.block_on(console_support::lancer_service(&args[1..]));
         std::process::exit(code);
     }
     if args.first().map(String::as_str) == Some("plateforme-violation") {
@@ -446,6 +460,11 @@ async fn run_api() {
     // Audit 2026-12-19, constat S2 : en production, le mode « souple » laisse le client choisir son établissement
     // quand l'hôte est inconnu : le démarrage est refusé hors `strict` (labo / démo / dev : `ENT_ENV` non productif).
     if let Err(e) = ent_api::tenant::controle_demarrage(non_prod, ent_api::tenant::mode_tenant()) {
+        eprintln!("ent-api : {e}");
+        std::process::exit(1);
+    }
+    // Socle 33 (VI0) : le service média simulé est refusé en production.
+    if let Err(e) = ent_api::controle_demarrage_visio() {
         eprintln!("ent-api : {e}");
         std::process::exit(1);
     }

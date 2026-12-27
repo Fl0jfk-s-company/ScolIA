@@ -837,3 +837,147 @@ mod tests_contrat_mobile {
         assert_eq!(lu, attendu);
     }
 }
+
+// ───────────────────────── Suivi et évaluation pendant le stage (lots ST3 et ST5) ─────────────────────────
+
+/// Signalement pendant un stage. `type_signalement` : `presence_ok`, `absence`, `retard`, `incident` (tuteur),
+/// `aide`, `protege` (élève). `protege` n'est lu que du référent et de la direction.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignalementStageDto {
+    pub id: Uuid,
+    pub stage_id: Uuid,
+    pub type_signalement: String,
+    /// `tuteur`, `eleve`, `responsable` ou `referent`.
+    pub auteur: String,
+    pub jour: NaiveDate,
+    pub heure: Option<NaiveTime>,
+    pub motif: Option<String>,
+    /// `a_traiter` ou `traite`.
+    pub etat: String,
+    pub traite_note: Option<String>,
+}
+
+/// Corps d'un signalement (lien du tuteur, élève ou référent).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignalerStageBody {
+    pub type_signalement: String,
+    #[serde(default)]
+    pub jour: Option<NaiveDate>,
+    #[serde(default)]
+    pub heure: Option<NaiveTime>,
+    #[serde(default)]
+    pub motif: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TraiterSignalementStageBody {
+    pub note: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NiveauPositionnementDto {
+    pub code: String,
+    pub libelle: String,
+}
+
+/// Une compétence à évaluer, avec l'échelle qui s'y applique pour cet élève.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneEvaluationStageDto {
+    pub element_id: Uuid,
+    pub code: String,
+    pub libelle: String,
+    pub echelle: Vec<NiveauPositionnementDto>,
+    pub niveau_tuteur: Option<String>,
+    pub niveau_valide: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EvaluationStageDto {
+    /// `demandee` (au tuteur), `proposee` (par le tuteur), `validee` (par le référent).
+    pub etat: String,
+    pub lignes: Vec<LigneEvaluationStageDto>,
+    pub commentaire_tuteur: Option<String>,
+    pub bilan_referent: Option<String>,
+}
+
+/// Compétences d'un référentiel publié, proposées au choix du référent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReferentielStageDto {
+    pub libelle: String,
+    pub diplome: bool,
+    pub elements: Vec<ElementStageDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ElementStageDto {
+    pub id: Uuid,
+    pub code: String,
+    pub libelle: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DemanderEvaluationStageBody {
+    pub elements: Vec<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NiveauStageBody {
+    pub element_id: Uuid,
+    pub niveau: String,
+}
+
+/// Proposition du tuteur (lien) ou validation du référent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EvaluerStageBody {
+    pub niveaux: Vec<NiveauStageBody>,
+    #[serde(default)]
+    pub commentaire: Option<String>,
+}
+
+/// Ce que le référent et l'établissement voient d'un dossier en cours.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SuiviStageDto {
+    pub eleve: String,
+    pub organisme: String,
+    pub du: Option<NaiveDate>,
+    pub au: Option<NaiveDate>,
+    pub etat: String,
+    pub signalements: Vec<SignalementStageDto>,
+    pub evaluation: Option<EvaluationStageDto>,
+    /// Date du dernier envoi du lien au tuteur, s'il est encore valable.
+    pub lien_envoye_le: Option<NaiveDate>,
+    pub tuteur_nom: Option<String>,
+    pub tuteur_email: Option<String>,
+    /// L'appelant peut-il agir (référent ou `stages.preparer`) ?
+    pub peut_suivre: bool,
+    /// L'appelant peut-il valider l'évaluation (référent ou direction) ?
+    pub peut_valider: bool,
+}
+
+/// Ce que le tuteur voit par son lien : le strict nécessaire.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LienTuteurDto {
+    pub etablissement: String,
+    pub eleve: String,
+    pub organisme: String,
+    pub du: Option<NaiveDate>,
+    pub au: Option<NaiveDate>,
+    pub referent: Option<String>,
+    pub referent_email: Option<String>,
+    pub mes_signalements: Vec<SignalementStageDto>,
+    pub evaluation: Option<EvaluationStageDto>,
+}
+
+/// Un stage que je suis comme référent (ou tous, avec `stages.preparer`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StageSuiviDto {
+    pub stage_id: Uuid,
+    pub eleve: String,
+    pub organisme: String,
+    pub du: Option<NaiveDate>,
+    pub au: Option<NaiveDate>,
+    pub etat: String,
+    pub a_traiter: u32,
+    /// `demandee`, `proposee`, `validee` ou rien.
+    pub evaluation: Option<String>,
+}

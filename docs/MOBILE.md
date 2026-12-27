@@ -287,3 +287,17 @@ Restant (non bloquant, à traiter ; la compilation Android est faite, celle d'iO
 | Mes rendus (ordre 194) | élève | `socles/20_REMISE_COPIE_MOBILE_LIVRAISON.md` |
 
 Le bouton « rejoindre » de la visio d'un rendez-vous (`POST /visio/rdv/{creneau_id}/rejoindre`, socle 33) n'est **pas** codé : la route rend une adresse LiveKit et un jeton, et la salle exige le SDK LiveKit natif (Kotlin et Swift), une dépendance à valider (identité, licence, activité, dépendances, sécurité : règle « briques libres » de `CLAUDE.md`). Décision à prendre avant tout code.
+
+## Ajouts du 2026-12-26 (socle 28, MS8 à MS10 : aide, état du service, support)
+
+| Écran | Qui | Ordre | Routes |
+|---|---|---|---|
+| Aide (recherche, état du service, prise en main, nouveautés, fiches) | tout le monde | 145 | `/aide`, `/aide/recherche`, `/aide/suivi`, `/etat-service`, `/etat-service/alerte` |
+| Support ScolIA (accès de l'équipe, demandes) | personnel avec `support.demander` | 139 | `/support*`, `/auth/passkey/confirmer/*` |
+
+- **« ? » sur chaque écran** : `Aide.ecranWeb` relie l'écran de l'appli à l'adresse web que le serveur connaît (36 écrans, un test échoue si un nom change). Un écran absent de la table renvoie à l'aide générale.
+- **Bandeau de service** : lu dans `GET /portail/session` (champ `service`) à l'ouverture de l'appli, il mène à l'écran « Aide ». L'état du service n'est jamais mis en cache.
+- **Accès de l'équipe ScolIA** : l'accord exige la passkey (`POST /auth/passkey/confirmer/*`, preuve à usage unique) ou le mot de passe ; un refus ou une coupure se fait d'un geste. Le mot de passe est effacé de l'écran dès l'envoi et n'apparaît dans aucune trace. L'affichage dépend de `peut_autoriser`, le serveur reste seul juge.
+- **iOS, correctif** : `SessionPortail` déclarait des clés en `snake_case` alors que le décodeur commun les convertit déjà ; la porte fermée et la lecture seule n'étaient donc jamais lues. Les clés explicites sont retirées et le test passe désormais par le décodeur de l'appli.
+- Restent sur le web : le taux de prise en main, le rapport mensuel et la liste des intervenants habilités.
+- `:app` (Android) et les cibles Swift ne sont compilés qu'en CI ; le cœur Android est testé en local.

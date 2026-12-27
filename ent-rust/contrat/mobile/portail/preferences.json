@@ -1,0 +1,33 @@
+{
+  "corps": {
+    "ia_exclue": false,
+    "langue": "fr",
+    "langues": [
+      {
+        "code": "fr",
+        "droite_a_gauche": false,
+        "nom": "Français"
+      },
+      {
+        "code": "ar",
+        "droite_a_gauche": true,
+        "nom": "العربية"
+      }
+    ],
+    "mesure_refusee": false,
+    "mode_discret": true,
+    "personnalise": false,
+    "profil": "famille",
+    "tuiles": [
+      {
+        "code": "afaire.famille",
+        "epinglee": false,
+        "masquable": false,
+        "masquee": false,
+        "titre": "À faire"
+      }
+    ]
+  },
+  "route": "GET /portail/preferences",
+  "statut": 200
+}

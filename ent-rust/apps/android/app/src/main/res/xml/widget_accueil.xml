@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Contenu neutre (un nombre) : aucune donnée d'élève. `home_screen` seulement, pas l'écran verrouillé. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:initialLayout="@layout/widget_accueil"
+    android:minWidth="180dp"
+    android:minHeight="60dp"
+    android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen" />

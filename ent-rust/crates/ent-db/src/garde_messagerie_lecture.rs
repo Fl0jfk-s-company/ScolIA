@@ -34,6 +34,10 @@ const FICHIERS_SQL_MESSAGERIE: &[(&str, &str)] = &[
         "écrire mieux M4 : lots, modèles à portée, brouillons, correction, retrait, fusion et scission, tous bornés à l'auteur ou à `peut_lire_fil`",
     ),
     (
+        "msg_cartes.rs",
+        "cartes d'action et réponse d'absence : le fil se lit après `peut_lire_fil` ; une carte se pose sur son propre message, avec droit d'écrire",
+    ),
+    (
         "msg_m5.rs",
         "pièces M5 : chaque lecture passe par `actor_can_access_fil` (404 uniforme) ; l'analyse et la reprise sont des opérations de fond bornées par établissement",
     ),
@@ -229,6 +233,7 @@ const TABLES_CONTENU: &[&str] = &[
     "ent_msg_piece_acces",
     "ent_msg_lecture",
     "ent_msg_carte_document",
+    "ent_msg_carte_action",
     // M7a : mots du carnet et signatures.
     "ent_msg_mot",
     "ent_msg_mot_signature",

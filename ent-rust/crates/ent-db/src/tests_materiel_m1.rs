@@ -177,7 +177,8 @@ async fn inventaire_prets_et_retards() {
             .is_err(),
         "version périmée"
     );
-    let b3 = c
+    // La réforme passe par la sortie de l'inventaire (voir `tests_materiel_sortie`).
+    assert!(c
         .ent
         .materiel_bien_etat(
             &dir,
@@ -185,6 +186,24 @@ async fn inventaire_prets_et_retards() {
             EtatSaisie {
                 etat: "reforme".into(),
                 version: b2.version,
+            },
+        )
+        .await
+        .is_err());
+    c.ent.materiel_proprietaire(&dir, b.id, "etablissement").await.unwrap();
+    c.ent.materiel_effacement_attester(&dir, b.id, "reinitialisation", jour).await.unwrap();
+    let b3 = c.ent.materiel_sortie_biens(&dir).await.unwrap().into_iter().find(|x| x.id == b.id).unwrap();
+    c.ent
+        .materiel_sortir(
+            &dir,
+            b.id,
+            ent_types::materiel::SortieSaisieDto {
+                version: b3.version,
+                devenir: "rebut".into(),
+                decision_type: Some("deliberation_ca".into()),
+                decision_reference: Some("DEL-1".into()),
+                decision_date: Some(jour),
+                derogation_motif: None,
             },
         )
         .await
@@ -196,7 +215,7 @@ async fn inventaire_prets_et_retards() {
             b.id,
             EtatSaisie {
                 etat: "en_service".into(),
-                version: b3.version
+                version: b3.version + 1
             }
         )
         .await

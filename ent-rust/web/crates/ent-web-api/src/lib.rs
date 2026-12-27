@@ -18,6 +18,9 @@ mod accords_famille;
 mod accords_guichet;
 mod accords_reglages;
 mod stages;
+mod stages_attestation;
+mod stages_incidents;
+mod stages_visites;
 mod traductions;
 mod transport;
 
@@ -54,6 +57,7 @@ mod cahier_c6;
 mod cahier_c7;
 mod cahier_c8;
 mod cahier_c9;
+mod casier;
 mod cdi;
 mod cdi_lieu;
 mod cdi_manuels;
@@ -107,6 +111,7 @@ mod dossier_moi;
 mod dossier_personne;
 mod dossier_suivi;
 mod droits_moteur;
+mod echanges;
 mod ecole;
 mod ecole_photos;
 mod edt;
@@ -117,6 +122,7 @@ mod edt_t1;
 mod edt_t13;
 mod edt_t3;
 mod edt_t6;
+mod edt_t8;
 mod edt_voeux;
 mod eleves;
 mod eleves_exports;
@@ -126,6 +132,8 @@ mod eleves_identite;
 mod eleves_protection;
 mod eleves_qualite;
 mod espaces;
+mod espaces_admin;
+mod espaces_cours;
 mod evaluations;
 mod evaluations_v10;
 mod evaluations_v11;
@@ -181,10 +189,15 @@ pub use vie_eleves::{
     ProjetEleves, SuiviProjets,
 };
 mod espace_elu;
+mod representants;
 pub use espace_elu::{
     AccordAsso, AnnuaireElus, AssociationGeree, AssociationPublique, ConservationElections,
     DureeConservation, ElectionAPurger, EluAnnuaire, ExportAssociation, MesAccords, PurgeElection,
     RepresentantAsso,
+};
+pub use representants::{
+    DesignationRep, DestinationRep, EspaceRepresentants, FilRep, MessageRep, PublicationRep,
+    ScrutinSeance, VoteSeanceEtat,
 };
 mod invitations;
 mod journee_vs;
@@ -192,6 +205,11 @@ mod lsl;
 mod materiel;
 mod materiel_astreinte;
 mod materiel_cles;
+mod materiel_conventions;
+mod materiel_pertes;
+mod materiel_pilotage;
+mod materiel_rentree;
+mod materiel_resa;
 mod materiel_securite;
 mod mentions;
 mod remise_gestes;
@@ -199,10 +217,21 @@ pub use accords_famille::*;
 pub use accords_guichet::*;
 pub use accords_reglages::*;
 mod messagerie_actions;
+mod activation_lettre;
 mod messagerie_boites;
+mod support_aide;
 mod surete;
 mod surete_registre;
+mod visio;
+pub use visio::{
+    AppelEntrantVisio, EntreeVisio, EtatSessionVisio, InvitationEnvoyeeVisio,
+    ParticipantSalleVisio, SalleDuJourVisio,
+};
+pub use casier::*;
+pub use echanges::*;
 pub use espaces::*;
+pub use espaces_admin::*;
+pub use espaces_cours::*;
 mod caisse_guichet;
 mod ntf_natures;
 mod orientation;
@@ -292,6 +321,7 @@ pub mod internat_temps;
 mod internat_vie;
 mod internat_vigilances;
 pub mod menus_cantine;
+mod mise_en_service;
 mod mot_classe;
 mod paie_contrats;
 mod paie_dossier;
@@ -383,6 +413,7 @@ mod voyages_engagement;
 mod voyages_equipe;
 mod voyages_fil;
 pub use voyages_fil::{FilDto, FilFamilleDto, NouvellePublication, PhotoFilDto, PublicationFilDto};
+pub mod sso;
 mod voyages_documents;
 mod voyages_familles;
 mod voyages_guichet;
@@ -518,6 +549,7 @@ pub use examens_speciales::{
     PropositionPlanningDto, SignatureFraudeDto, SituationDto, SujetOralDto,
 };
 pub use imprimes::Imprime;
+pub use messagerie_actions::{AbsentDuFil, CarteAction, ContexteFil};
 pub use messagerie_actions::{
     ApercuDestinataires, ApercuLotMessages, BilanRedistribution, Brouillon, ConversationApercu,
     DestinataireApercu, FilARedistribuer, FluxMessages, LotElimination, MatriceMessagerie,
@@ -631,6 +663,7 @@ pub use bourses::{
 pub use discipline_d2::quotidien as discipline_quotidien;
 pub use echanges_ecrans::{
     lien_export_onde, lien_export_oneroster, lien_export_parcoursup, lien_export_periode,
+    lien_export_sds,
 };
 pub use ent_types::acces_traces as acces_traces_types;
 pub use ent_types::accueil_public as types_accueil_public;

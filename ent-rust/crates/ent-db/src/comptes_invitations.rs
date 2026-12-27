@@ -361,7 +361,7 @@ impl PgEnt {
                     url,
                     7 * 24 * 60,
                     "Activation de votre espace famille",
-                    "Un compte vient de vous être ouvert sur l'ENT de l'établissement de votre enfant.\nPour choisir votre mot de passe et activer votre accès, ouvrez ce lien (valable 7 jours)",
+                    ent_types::mise_en_service::MESSAGE_FAMILLES,
                 )
                 .await
             {
@@ -513,7 +513,7 @@ impl PgEnt {
                     url,
                     7 * 24 * 60,
                     "Activation de votre compte ENT",
-                    "Votre compte sur l'ENT de votre établissement n'est pas encore activé.\nPour choisir votre mot de passe et activer votre accès, ouvrez ce lien (valable 7 jours)",
+                    ent_types::mise_en_service::MESSAGE_RELANCE,
                 )
                 .await
             {

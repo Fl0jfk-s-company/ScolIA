@@ -399,7 +399,7 @@ fn attendu(d: &Destinataire) -> bool {
 }
 
 impl PgEnt {
-    async fn courriel(
+    pub(crate) async fn courriel(
         &self,
         a: &str,
         sujet: &str,
@@ -1058,6 +1058,12 @@ impl PgEnt {
         }
         let d = charger(&mut tx, etab, stage_id).await?;
         fin(tx).await?;
+        // Le tuteur reçoit son lien de suivi dès que la convention est signée ; le référent peut le renvoyer.
+        if d.tuteur_contact_id.is_some() {
+            if let Err(e) = self.envoyer_lien_tuteur(etab, stage_id, None, base_url).await {
+                tracing::warn!("stages : convention signée, lien du tuteur non envoyé : {e}");
+            }
+        }
         let pdf = self.pdf_convention(etab, circuit_id).await?;
         let eleve = format!("{} {}", d.eleve_prenom, d.eleve_nom);
         let ecole = self.nom_etablissement_stage(etab).await?;

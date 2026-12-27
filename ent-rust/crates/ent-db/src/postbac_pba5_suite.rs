@@ -32,6 +32,8 @@ pub struct ReglageBourse {
     pub delai_justificatif_jours: i32,
     /// Délai laissé à l'étudiant entre l'information et la signature de la liste (0 : aucun).
     pub delai_information_jours: i32,
+    /// Années pendant lesquelles les listes CROUS et leurs traces sont gardées.
+    pub conservation_listes_ans: i32,
 }
 
 pub const REGLAGE_DEFAUT: ReglageBourse = ReglageBourse {
@@ -39,6 +41,7 @@ pub const REGLAGE_DEFAUT: ReglageBourse = ReglageBourse {
     periode_jours: 30,
     delai_justificatif_jours: 8,
     delai_information_jours: 8,
+    conservation_listes_ans: 3,
 };
 
 /// Taux de présence (entier, arrondi vers le bas) ; `None` sans aucune demi-journée constatée.
@@ -143,7 +146,7 @@ pub(crate) async fn lire_reglage(
     etab: Uuid,
 ) -> Result<ReglageBourse, EntDbError> {
     let r: Option<ReglageBourse> = sqlx::query_as(
-        "SELECT seuil_presence_pct, periode_jours, delai_justificatif_jours, delai_information_jours \
+        "SELECT seuil_presence_pct, periode_jours, delai_justificatif_jours, delai_information_jours, conservation_listes_ans \
            FROM ent_postbac_reglage_bourse WHERE etablissement_id = $1",
     )
     .bind(etab)
@@ -282,14 +285,17 @@ impl PgEnt {
                 "délais : de 1 à 60 jours (justificatif), de 0 à 60 jours (information)",
             ));
         }
+        if !(1..=10).contains(&r.conservation_listes_ans) {
+            return Err(refus("conservation des listes : de 1 à 10 ans"));
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_postbac_reglage_bourse (etablissement_id, seuil_presence_pct, periode_jours, delai_justificatif_jours, \
-                    delai_information_jours, modifie_par_user_id) VALUES ($1,$2,$3,$4,$5,$6) \
+                    delai_information_jours, modifie_par_user_id, conservation_listes_ans) VALUES ($1,$2,$3,$4,$5,$6,$7) \
              ON CONFLICT (etablissement_id) DO UPDATE SET seuil_presence_pct = EXCLUDED.seuil_presence_pct, \
                     periode_jours = EXCLUDED.periode_jours, delai_justificatif_jours = EXCLUDED.delai_justificatif_jours, \
                     delai_information_jours = EXCLUDED.delai_information_jours, modifie_le = now(), \
-                    modifie_par_user_id = EXCLUDED.modifie_par_user_id",
+                    modifie_par_user_id = EXCLUDED.modifie_par_user_id, conservation_listes_ans = EXCLUDED.conservation_listes_ans",
         )
         .bind(etab)
         .bind(r.seuil_presence_pct)
@@ -297,11 +303,101 @@ impl PgEnt {
         .bind(r.delai_justificatif_jours)
         .bind(r.delai_information_jours)
         .bind(acteur)
+        .bind(r.conservation_listes_ans)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(())
+    }
+
+    /// Passage planifié : efface, dans chaque établissement, les listes CROUS plus anciennes que la durée de conservation,
+    /// avec leurs lignes, informations, demandes de justificatif et fichiers. Rend le nombre de listes effacées.
+    pub async fn purger_listes_crous(&self, jour: NaiveDate) -> Result<u64, EntDbError> {
+        let mut total = 0;
+        for etab in crate::tenant_tx::etablissements_systeme(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("postbac_purge_crous"),
+        )
+        .await
+        .map_err(db)?
+        {
+            total += self.purger_listes_crous_etablissement(etab, jour).await?;
+        }
+        Ok(total)
+    }
+
+    pub async fn purger_listes_crous_etablissement(&self, etab: Uuid, jour: NaiveDate) -> Result<u64, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let ans = lire_reglage(&mut tx, etab).await?.conservation_listes_ans;
+        let limite = jour - chrono::Months::new(12 * ans.clamp(1, 10) as u32);
+        sqlx::query("SELECT set_config('ent.purge_postbac', 'on', true)").execute(&mut *tx).await.map_err(db)?;
+        let listes: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM ent_postbac_liste_crous
+              WHERE etablissement_id = $1 AND COALESCE(transmis_le, signe_le, prepare_le)::date < $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(limite)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        // Un gel ou une demande de droit ouverte sur un étudiant retient tout ce qui le nomme (une liste signée ne se
+        // découpe pas). Le verrou fait attendre un gel posé pendant l'effacement.
+        crate::conservation_effacement::verrouiller_destruction(&mut tx, etab).await?;
+        let nommes: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT eleve_id FROM ent_postbac_liste_crous_ligne WHERE etablissement_id = $1 AND liste_id = ANY($2)
+             UNION SELECT eleve_id FROM ent_postbac_justificatif_demande WHERE etablissement_id = $1",
+        )
+        .bind(etab)
+        .bind(&listes)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut retenus = Vec::new();
+        for eleve in nommes {
+            if crate::conservation_moteur::blocage_sort_final(&mut tx, etab, "eleve", eleve).await?.is_some() {
+                retenus.push(eleve);
+            }
+        }
+        let listes: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT l FROM unnest($2::uuid[]) AS l WHERE NOT EXISTS (SELECT 1 FROM ent_postbac_liste_crous_ligne x
+                  WHERE x.etablissement_id = $1 AND x.liste_id = l AND x.eleve_id = ANY($3))",
+        )
+        .bind(etab)
+        .bind(&listes)
+        .bind(&retenus)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for sql in [
+            "DELETE FROM ent_postbac_info_crous WHERE etablissement_id = $1 AND liste_id = ANY($2)",
+            "DELETE FROM ent_postbac_liste_crous_ligne WHERE etablissement_id = $1 AND liste_id = ANY($2)",
+        ] {
+            sqlx::query(sql).bind(etab).bind(&listes).execute(&mut *tx).await.map_err(db)?;
+        }
+        sqlx::query("DELETE FROM ent_postbac_liste_crous WHERE etablissement_id = $1 AND id = ANY($2)")
+            .bind(etab)
+            .bind(&listes)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        sqlx::query(
+            "DELETE FROM ent_postbac_justificatif_demande d
+              WHERE d.etablissement_id = $1 AND COALESCE(d.conclu_le, d.demande_le)::date < $2
+                AND d.eleve_id <> ALL($3)
+                AND NOT EXISTS (SELECT 1 FROM ent_postbac_liste_crous_ligne x
+                                 WHERE x.etablissement_id = d.etablissement_id AND x.demande_id = d.id)",
+        )
+        .bind(etab)
+        .bind(limite)
+        .bind(&retenus)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        // Les fichiers que plus rien ne désigne sont détruits ; un échec est repris par le passage quotidien.
+        self.balayer_fichiers_crous(etab, jour).await?;
+        Ok(listes.len() as u64)
     }
 
     /// PBA-152 et PBA-159 : boursiers actifs de l'année avec leur assiduité sur la fenêtre réglée (les jours dispensés sont

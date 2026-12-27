@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -36,6 +37,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import fr.scolia.mobile.core.AnnuaireElusMobile
+import fr.scolia.mobile.core.CHOIX_VOTE_SEANCE
+import fr.scolia.mobile.core.EspaceRepMobile
+import fr.scolia.mobile.core.LIMITE_VOTE_SECRET
+import fr.scolia.mobile.core.VoteSeanceMobile
+import fr.scolia.mobile.core.ecrireAuxRepresentants
+import fr.scolia.mobile.core.espaceRepresentants
+import fr.scolia.mobile.core.mesVotesSeance
+import fr.scolia.mobile.core.repondreAuFil
+import fr.scolia.mobile.core.voterEnSeance
 import fr.scolia.mobile.core.MesAccordsMobile
 import fr.scolia.mobile.core.MesProjetsMobile
 import fr.scolia.mobile.core.annuaireElus
@@ -62,6 +72,7 @@ fun EcranInstances(modele: AppModele) {
     val client = modele.client!!
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Instances")
+        VotesEnSeance(modele)
         MesElectionsEtSeances(modele)
         Text("Mes mandats", style = MaterialTheme.typography.titleSmall)
         Chargeur("instances-mes-mandats", modele::sessionPerdue, { directe(sansOracle<List<MandatMobile>>(emptyList()) { client.mesMandatsInstances() }) }) { liste, _ ->
@@ -105,8 +116,95 @@ private fun UneInstance(modele: AppModele, i: InstanceMobile) {
 fun EcranMesInstances(modele: AppModele) {
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Mes instances")
+        VotesEnSeance(modele)
         MesElectionsEtSeances(modele)
+        RepresentantsParents(modele)
         ElusAccordsEtProjets(modele)
+    }
+}
+
+/** Absent tant que le vote sur tablette est éteint ou qu'aucun vote ne me concerne. */
+@Composable
+private fun VotesEnSeance(modele: AppModele) {
+    val client = modele.client!!
+    val portee = rememberCoroutineScope()
+    var version by remember { mutableIntStateOf(0) }
+    var message by remember { mutableStateOf<String?>(null) }
+    Chargeur("instances-votes-$version", modele::sessionPerdue, { directe(sansOracle(VoteSeanceMobile(false)) { client.mesVotesSeance() }) }) { r, _ ->
+        if (r.actif && r.scrutins.isNotEmpty()) {
+            Text("Votes en séance", style = MaterialTheme.typography.titleSmall)
+            message?.let { Text(it) }
+            r.scrutins.forEach { s ->
+                Ligne(s.intitule, "${s.instanceLibelle} : ${s.votants} voix sur ${s.attendus}" + if (s.secret) ", vote secret" else "")
+                if (s.secret) Text(LIMITE_VOTE_SECRET)
+                if (s.mesVoix > 0) {
+                    Text("Il vous reste ${s.mesVoix} voix à exprimer.")
+                    CHOIX_VOTE_SEANCE.forEach { (code, libelle) ->
+                        TextButton(onClick = {
+                            portee.launch {
+                                message = try {
+                                    client.voterEnSeance(s.id, code)
+                                    "Voix enregistrée."
+                                } catch (e: ErreurApi) {
+                                    "Vote impossible."
+                                }
+                                version++
+                            }
+                        }) { Text(libelle) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RepresentantsParents(modele: AppModele) {
+    val client = modele.client!!
+    val portee = rememberCoroutineScope()
+    var version by remember { mutableIntStateOf(0) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var sujet by remember { mutableStateOf("") }
+    var texte by remember { mutableStateOf("") }
+    var reponse by remember { mutableStateOf("") }
+    fun envoyer(action: suspend () -> Unit) {
+        portee.launch {
+            message = try {
+                action()
+                sujet = ""
+                texte = ""
+                reponse = ""
+                version++
+                "Envoyé."
+            } catch (e: ErreurApi) {
+                "Envoi impossible."
+            }
+        }
+    }
+    Text("Représentants des parents", style = MaterialTheme.typography.titleSmall)
+    message?.let { Text(it) }
+    Chargeur("instances-representants-$version", modele::sessionPerdue, { directe(sansOracle(EspaceRepMobile()) { client.espaceRepresentants() }) }) { r, _ ->
+        r.publications.forEach { p ->
+            Ligne(p.titre, "${p.auteur}, ${p.destinataire}")
+            Text(p.texte)
+        }
+        r.fils.forEach { f ->
+            Ligne(f.sujet, f.destinataire)
+            f.messages.forEach { m -> Text("${if (m.deMoi) "Vous" else m.auteur} : ${m.texte}") }
+            if (reponse.isNotBlank()) TextButton(onClick = { envoyer { client.repondreAuFil(f.id, reponse) } }) { Text("Envoyer ma réponse ici") }
+        }
+        if (r.fils.isNotEmpty()) OutlinedTextField(reponse, { reponse = it }, label = { Text("Ma réponse") })
+        if (r.destinations.isNotEmpty()) {
+            OutlinedTextField(sujet, { sujet = it }, label = { Text("Sujet") })
+            OutlinedTextField(texte, { texte = it }, label = { Text("Message") })
+            r.destinations.forEach { d ->
+                TextButton(
+                    onClick = { envoyer { client.ecrireAuxRepresentants(d.classeId, sujet, texte) } },
+                    enabled = sujet.isNotBlank() && texte.isNotBlank(),
+                ) { Text("Écrire à : ${d.libelle}") }
+            }
+        }
+        if (r.destinations.isEmpty() && r.fils.isEmpty() && r.publications.isEmpty()) Text("Aucun représentant à joindre pour le moment.")
     }
 }
 

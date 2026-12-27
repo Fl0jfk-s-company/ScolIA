@@ -7,14 +7,13 @@
 //!   de l'accueil, sans file ni cache ; une fermeture de demain est aussi annoncée (bandeau d'information).
 //! * **Publication** : une famille ne voit que ce que l'établissement lui a publié (`publie_familles`) ; un
 //!   personnel voit ce qui est publié pour lui ou pour les familles ; la direction voit tout.
-//! * **Alerte (socle 14)** : le port `PortAlerte` n'existe pas encore côté ENT ; l'accueil le lit derrière un
-//!   trait (`AucuneAlerte` en production, `AlerteSimulee` pour les tests et le labo). La page d'alerte est
-//!   alors **la page entière** : aucune autre tuile, bandeau de sécurité non masquable, familles : consigne
-//!   officielle seulement. Le bouton « Je suis en sécurité avec … » appartient au 14 et reste absent.
+//! * **Alerte (socle 14)** : lue derrière le port `PortAlerte` (`portail_alerte.rs` en production, `AlerteSimulee`
+//!   pour les tests). La page d'alerte est alors **la page entière** : aucune autre tuile, bandeau de sécurité non
+//!   masquable, familles : consigne officielle seulement.
 //! * Le jour vient de l'appelant (heure de l'établissement) : aucune horloge ici.
 //!
-//! Non calculés faute de source (voir `docs/PROJECT_STATUS.md`) : `veille_conseil` (23), `bascule` (5),
-//! `cohabitation` (D-032) ; bandeaux des socles 8 (canal SMS), 16 (urgence), 21 (guichet), 6 (remplacement).
+//! * **Conseils, fin d'année** : un professeur dont un conseil de classe approche, et une année terminée, changent
+//!   aussi le mode (`mode_affine`), quand rien de plus pressant ne prime.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -340,6 +339,38 @@ pub fn effets_du_mode(
     }
 }
 
+/// Mode affiné quand le calendrier ne dit rien de particulier : année terminée (tout le monde), conseil de classe
+/// proche (professeur). Rend aussi la tuile qui l'explique.
+pub fn mode_affine(
+    mode: ModePortail,
+    annee_finie: Option<&str>,
+    conseil: Option<&(String, NaiveDate)>,
+) -> (ModePortail, Option<TuilePortail>) {
+    match (mode, annee_finie, conseil) {
+        (ModePortail::Ordinaire, Some(annee), _) => (
+            ModePortail::Bascule,
+            Some(tuile_ok(
+                "annee.terminee",
+                "Année terminée",
+                format!("L'année {annee} est terminée. Les bulletins et les documents restent consultables."),
+            )),
+        ),
+        (ModePortail::Ordinaire, None, Some((classe, jour))) => {
+            let mut t = tuile_ok(
+                "conseil.proche",
+                "Conseil de classe",
+                format!("{classe} : conseil le {}.", date_longue(*jour)),
+            );
+            t.action = Some(ActionPortail {
+                libelle: "Vérifier mes notes et appréciations".into(),
+                lien: "/web/evaluations".into(),
+            });
+            (ModePortail::VeilleConseil, Some(t))
+        }
+        _ => (mode, None),
+    }
+}
+
 // ───────────────────────── Alerte (socle 14), derrière un trait ─────────────────────────
 
 pub type Futur<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -347,10 +378,15 @@ pub type Futur<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// Alerte déclenchée : seule la consigne **officielle** est connue de l'accueil.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlerteEnCours {
+    /// Consigne du personnel.
     pub consigne: String,
+    /// Les familles et les élèves la voient aussi (jamais pour un exercice).
+    pub pour_familles: bool,
+    /// Ouverte depuis trop longtemps : signalée au personnel, sans remplacer l'accueil.
+    pub oubliee: bool,
 }
 
-/// Port du socle 14 (alerte PPMS), tel que l'accueil le consomme. **Absent sur ENT** : voir la module-doc.
+/// Port du socle 14 (alerte PPMS), tel que l'accueil le consomme.
 pub trait PortAlerte: Send + Sync {
     fn alerte_en_cours(&self, etab: Uuid) -> Futur<'_, Result<Option<AlerteEnCours>, EntDbError>>;
     /// « Les élèves dont vous êtes responsable maintenant » (liste de présence), pour les personnels.
@@ -361,7 +397,7 @@ pub trait PortAlerte: Send + Sync {
     ) -> Futur<'_, Result<Vec<EleveEnCharge>, EntDbError>>;
 }
 
-/// Production tant que le socle 14 n'existe pas : jamais d'alerte.
+/// Jamais d'alerte (tests des autres modes, « voir comme »).
 pub struct AucuneAlerte;
 
 impl PortAlerte for AucuneAlerte {
@@ -377,6 +413,10 @@ impl PortAlerte for AucuneAlerte {
     }
 }
 
+/// Ajouté à la consigne quand la liste des élèves ne se charge pas.
+pub const LISTE_INDISPONIBLE: &str =
+    " La liste de vos élèves ne s'affiche pas : faites l'appel à la voix ou sur papier.";
+
 /// Page d'alerte : la consigne ; la liste des élèves en charge seulement pour un personnel.
 pub async fn page_alerte(
     port: &dyn PortAlerte,
@@ -385,17 +425,31 @@ pub async fn page_alerte(
     p: Public,
     a: &AlerteEnCours,
 ) -> PageAlerte {
+    let mut consigne = a.consigne.clone();
     let eleves = if p == Public::Famille {
         vec![]
     } else {
-        port.eleves_en_charge(etab, acteur)
-            .await
-            .unwrap_or_default()
+        // Une liste illisible ou trop lente se dit : un professeur ne doit pas croire qu'il n'a personne.
+        let lu = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            port.eleves_en_charge(etab, acteur),
+        );
+        match lu.await {
+            Ok(Ok(l)) => l,
+            _ => {
+                consigne.push_str(LISTE_INDISPONIBLE);
+                vec![]
+            }
+        }
     };
+    let a_pointer = eleves.iter().filter(|e| e.eleve_id.is_some()).count();
     PageAlerte {
-        consigne: a.consigne.clone(),
+        consigne,
         eleves_en_charge: eleves,
-        action_securite: None,
+        action_securite: (a_pointer > 0).then(|| ActionPortail {
+            libelle: "Je suis en sécurité avec mes élèves".into(),
+            lien: "/portail/alerte/en-securite".into(),
+        }),
     }
 }
 
@@ -409,6 +463,17 @@ pub fn bandeau_alerte(a: &AlerteEnCours) -> Bandeau {
     )
 }
 
+/// Alerte jamais levée : le personnel est invité à la lever, l'accueil reste utilisable.
+pub fn bandeau_alerte_oubliee() -> Bandeau {
+    Bandeau::nouveau(
+        "alerte.oubliee",
+        GraviteBandeau::Attention,
+        "Une alerte de mise en sûreté est ouverte depuis plus de 24 heures et n'a pas été levée.",
+        false,
+        Some("/web/surete"),
+    )
+}
+
 pub fn bandeau_alerte_indisponible() -> Bandeau {
     Bandeau::nouveau(
         "alerte.indisponible",
@@ -419,7 +484,7 @@ pub fn bandeau_alerte_indisponible() -> Bandeau {
     )
 }
 
-/// Alerte simulée (tests et labo) : tient lieu du socle 14 jusqu'à son arrivée.
+/// Alerte simulée (tests et labo).
 #[cfg(any(test, feature = "labo"))]
 #[derive(Default)]
 pub struct AlerteSimulee {
@@ -436,6 +501,8 @@ impl AlerteSimulee {
             etab,
             AlerteEnCours {
                 consigne: consigne.to_string(),
+                pour_familles: true,
+                oubliee: false,
             },
         ));
     }
@@ -447,6 +514,7 @@ impl AlerteSimulee {
             etab,
             acteur,
             EleveEnCharge {
+                eleve_id: None,
                 libelle: libelle.to_string(),
                 presence: presence.to_string(),
             },
@@ -540,6 +608,26 @@ mod tests {
             .unwrap()
             .evenements
             .push(e);
+    }
+
+    #[test]
+    fn conseil_proche_et_annee_terminee_ne_priment_sur_rien() {
+        let c = ("4B".to_string(), d(11, 26));
+        let (m, t) = mode_affine(ModePortail::Ordinaire, None, Some(&c));
+        assert_eq!(m, ModePortail::VeilleConseil);
+        assert!(t.unwrap().principal.unwrap().contains("4B"));
+        assert_eq!(
+            mode_affine(ModePortail::Ordinaire, Some("2025-2026"), Some(&c)).0,
+            ModePortail::Bascule
+        );
+        for m in [
+            ModePortail::JourneeModifiee,
+            ModePortail::Examens,
+            ModePortail::Rentree,
+            ModePortail::Vacances,
+        ] {
+            assert_eq!(mode_affine(m, Some("x"), Some(&c)), (m, None));
+        }
     }
 
     #[test]

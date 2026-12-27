@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::modele_commun::use_est_direction;
 use super::modele_pilotage::{date_fr, date_saisie, taux_occupation};
+use super::purges::Purges;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -19,6 +20,7 @@ use crate::noyau::temps::aujourdhui;
 #[component]
 pub fn PageRegistreInternat() -> impl IntoView {
     let direction = use_est_direction();
+    let moteur = crate::noyau::coquille::use_droits_moteur();
     let du = RwSignal::new((aujourdhui() - Duration::days(30)).to_string());
     let au = RwSignal::new(aujourdhui().to_string());
     view! {
@@ -38,6 +40,7 @@ pub fn PageRegistreInternat() -> impl IntoView {
             }}
         </section>
         {move || direction.get().then(|| view! { <Registre/> <Journal/> })}
+        {move || moteur.get().a("conservation.lots.valider").then(|| view! { <Purges/> })}
     }
 }
 

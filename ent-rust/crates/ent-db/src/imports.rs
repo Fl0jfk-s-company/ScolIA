@@ -17,10 +17,11 @@
 #![allow(clippy::type_complexity)]
 
 use crate::classes_rentree::Issue;
-use chrono::{Datelike, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use domain_eleve::DomainError;
 use ent_auth::Action;
 use ent_events::{types, AggregateKind, MetierEventDraft};
+use ent_types::echanges_ecrans::AnnulationImportDto;
 use ent_types::inscriptions::{
     ChangementClasseImportDto, FoyerParentsImportDto, ImportBody, LigneImportDto, LotImportDto,
     TraiterLigneBody,
@@ -591,6 +592,8 @@ impl PgEnt {
               WHERE etablissement_id = $1 AND date_naissance IS NOT DISTINCT FROM $4
                 AND ent_cle_recherche(nom) = ent_cle_recherche($2)
                 AND ent_cle_recherche(prenom) = ent_cle_recherche($3)
+                AND NOT EXISTS (SELECT 1 FROM ent_journal_modif j WHERE j.etablissement_id = $1
+                                   AND j.eleve_id = ent_eleve.id AND j.action = 'creation_annulee')
               ORDER BY (ine IS NULL) DESC LIMIT 1",
         )
         .bind(etab)
@@ -842,7 +845,7 @@ impl PgEnt {
         Ok(())
     }
 
-    async fn exiger_import(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
+    pub(crate) async fn exiger_import(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
         if self
             .a_action_etablissement(etab, actor, role, Action::ImportsAppliquer)
             .await?
@@ -1248,6 +1251,7 @@ impl PgEnt {
                 eleve_ports::completer_regime_tx(&mut tx, etab, eleve, &regime).await?;
             }
         }
+        crate::echanges_memoire::memoriser_lot_tx(&mut tx, etab, lot_id).await?;
         sqlx::query(
             "UPDATE ent_import_lot SET statut = 'applique', applique_par = $3, applique_le = $4
               WHERE etablissement_id = $1 AND id = $2",
@@ -1533,6 +1537,92 @@ impl PgEnt {
         .await?;
         tx.commit().await.map_err(db)?;
         self.lot_import(etab, lot_id).await
+    }
+
+    /// X2c : annule un lot **appliqué** par compensation. Seuls les élèves créés par le lot et restés tels quels (aucune
+    /// donnée ajoutée ni modification depuis) sont archivés ; les autres sont gardés et nommés. Les changements de classe
+    /// d'élèves déjà présents ne sont pas défaits. Rien n'est effacé.
+    pub async fn annuler_import_applique_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        lot_id: Uuid,
+    ) -> Result<AnnulationImportDto, EntDbError> {
+        self.exiger_import(etab, actor, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        verrouiller_imports_tx(&mut tx, etab).await?;
+        let lot: Option<(String, Option<DateTime<Utc>>)> = sqlx::query_as(
+            "SELECT statut, applique_le FROM ent_import_lot WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(lot_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let applique_le = match lot {
+            None => return Err(EntDbError::Domain(DomainError::NotFound)),
+            Some((s, Some(le))) if s == "applique" => le,
+            Some(_) => return Err(EntDbError::ConflitDossier("seul un lot appliqué se défait ainsi")),
+        };
+        let crees: Vec<(Uuid, String, String)> = sqlx::query_as(
+            "SELECT e.id, e.nom, e.prenom FROM ent_import_ligne l JOIN ent_eleve e \
+                ON e.etablissement_id = l.etablissement_id AND e.id = l.eleve_id \
+              WHERE l.etablissement_id = $1 AND l.lot_id = $2 AND l.statut = 'creee' ORDER BY l.numero FOR UPDATE OF e",
+        )
+        .bind(etab)
+        .bind(lot_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let ids: Vec<Uuid> = crees.iter().map(|c| c.0).collect();
+        let gardes = eleve_ports::eleves_avec_donnees_depuis_import_tx(&mut tx, etab, &ids, lot_id, applique_le).await?;
+        let mut bilan = AnnulationImportDto { annules: 0, gardes: Vec::new() };
+        for (id, nom, prenom) in crees {
+            if gardes.contains(&id) {
+                bilan.gardes.push(format!("{nom} {prenom}"));
+                continue;
+            }
+            eleve_ports::annuler_creation_import_tx(&mut tx, etab, id, lot_id, actor).await?;
+            sqlx::query(
+                "UPDATE ent_import_ligne SET statut = 'ignoree', traite_par = $4, traite_le = now() \
+                  WHERE etablissement_id = $1 AND lot_id = $2 AND eleve_id = $3",
+            )
+            .bind(etab)
+            .bind(lot_id)
+            .bind(id)
+            .bind(actor)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            bilan.annules += 1;
+        }
+        // Le lot n'est « annulé » que s'il ne reste aucun élève créé par lui : sinon on pourra recommencer.
+        if bilan.gardes.is_empty() {
+            sqlx::query(
+                "UPDATE ent_import_lot SET statut = 'annule', annule_par = $3, annule_le = now() \
+                  WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(lot_id)
+            .bind(actor)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
+        tx.publier(MetierEventDraft {
+            etablissement_id: etab,
+            type_name: types::IMPORT_LOT_ANNULE.into(),
+            aggregate: AggregateKind::Import,
+            aggregate_id: lot_id,
+            eleve_id: None,
+            payload: json!({ "lot_id": lot_id, "format": FORMAT_ELEVES_V1, "eleves_annules": bilan.annules,
+                "eleves_gardes": bilan.gardes.len() }),
+            actor_user_id: Some(actor.to_string()),
+        })
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(bilan)
     }
 
     /// IOP-04 : traiter un rejet. `ignorer` : la ligne est écartée ; `corriger` :

@@ -26,6 +26,7 @@ struct EcranPilotage: View {
                 if let refus = resultat.refus {
                     Text(refus)
                 } else if let t = resultat.tableau, let tuiles = t.tuiles, !tuiles.isEmpty {
+                    AlertesVue(modele: modele, tableau: t)
                     ForEach(Pilotage.trier(tuiles)) { TuileVue(modele: modele, t: $0, periode: t.periodeId) }
                 } else {
                     Text(Pilotage.tableauVide)
@@ -43,6 +44,22 @@ struct EcranPilotage: View {
         let client = modele.client!
         guard let periode = Pilotage.periodeDuJour(try await client.periodesPilotage(nature), nature, jour) else { return Resultat(tableau: nil, refus: Pilotage.aucunePeriode) }
         return Resultat(tableau: try await client.tableauPilotage(profil, periode.id), refus: nil)
+    }
+}
+
+/// Alertes non closes de la période, avant les tuiles : ce qui demande une action.
+private struct AlertesVue: View {
+    let modele: AppModele
+    let tableau: TableauPilotage
+
+    var body: some View {
+        Chargeur(modele: modele, cle: "pilotage-alertes-\(tableau.periodeId)", charger: {
+            Lecture(valeur: try await modele.client!.alertesPilotage(tableau.periodeId), horsLigne: false, horodatage: Date())
+        }) { alertes, _ in
+            ForEach(alertes.filter { $0.etat != "close" }) { a in
+                Text(Pilotage.ligneAlerte(a, tableau.tuiles?.first { $0.code == a.indicateurCode }?.libelle)).foregroundStyle(.red)
+            }
+        }
     }
 }
 

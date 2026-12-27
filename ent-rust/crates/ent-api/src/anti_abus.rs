@@ -80,6 +80,20 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
             Some(Quota::new(10, 900)),
             Some("token"),
         ),
+        // Lettre d'activation (MSE-286) : une classe entière partage la même adresse IP pendant une séance ; les essais sont en plus
+        // comptés en base, par lettre.
+        "/activation/lettre" => r(
+            "ACTIVATION_LETTRE",
+            Some(Quota::new(200, 900)),
+            Some(Quota::new(10, 900)),
+            Some("code"),
+        ),
+        "/activation/lettre/confirmer" => r(
+            "ACTIVATION_LETTRE_CONFIRMER",
+            Some(Quota::new(200, 900)),
+            Some(Quota::new(10, 900)),
+            Some("code"),
+        ),
         // Récupération de passkey (D-018) : demande = envoi d'e-mail (seau par IP
         // et par e-mail, strict) ; les jetons portent 256 bits, seau par IP/jeton.
         "/auth/passkey/recuperation" => r(
@@ -129,6 +143,17 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
             r("STAGE_LIEN_SIGNER", Some(Quota::new(30, 900)), None, None)
         }
         "/signature-stage/{jeton}/papier" => r("STAGE_LIEN_PAPIER", Some(Quota::new(10, 900)), None, None),
+        "/suivi-stage/{jeton}" => r("STAGE_SUIVI_LIRE", Some(Quota::new(60, 300)), None, None),
+        "/suivi-stage/{jeton}/attestation" | "/suivi-stage/{jeton}/attestation/pdf" => {
+            r("STAGE_ATTESTATION_LIRE", Some(Quota::new(60, 300)), None, None)
+        }
+        "/suivi-stage/{jeton}/attestation/code" => r("STAGE_ATTESTATION_CODE", Some(Quota::new(10, 900)), None, None),
+        "/suivi-stage/{jeton}/attestation/signature" => {
+            r("STAGE_ATTESTATION_SIGNER", Some(Quota::new(30, 900)), None, None)
+        }
+        "/suivi-stage/{jeton}/signalements" | "/suivi-stage/{jeton}/evaluation" => {
+            r("STAGE_SUIVI_ECRIRE", Some(Quota::new(30, 900)), None, None)
+        }
         "/auth/passkey/login/start" => {
             r("PASSKEY_LOGIN_START", Some(Quota::new(30, 300)), None, None)
         }
@@ -274,6 +299,9 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
         "/orientation/lien/{id}/code" => r("ORIENTATION_LIEN_CODE", Some(Quota::new(10, 900)), Some(Quota::new(5, 900)), Some("jeton")),
         "/orientation/lien/{id}/fiche" => r("ORIENTATION_LIEN_FICHE", Some(Quota::new(40, 900)), Some(Quota::new(20, 900)), Some("jeton")),
         "/auth/oidc/{slug}/start" => r("OIDC_START", Some(Quota::new(30, 300)), None, None),
+        "/auth/oidc/{slug}/lier" => r("OIDC_LIER", Some(Quota::new(30, 300)), None, None),
+        "/auth/oidc/lier/terminer" => r("OIDC_LIER_FIN", Some(Quota::new(60, 60)), None, None),
+        "/sso/publics" => r("OIDC_PUBLIC", Some(Quota::new(300, 60)), None, None),
         // Page de connexion et retour SSO : tout un établissement sort par une même IP (plafonds comme la connexion).
         "/auth/oidc/public" => r("OIDC_PUBLIC", Some(Quota::new(300, 60)), None, None),
         "/auth/oidc/complete" => r("OIDC_COMPLETE", Some(Quota::new(120, 60)), None, None),
@@ -298,6 +326,8 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
         ),
         // Vérification publique des documents (socle 7, D3) : un code de 60 bits ne se devine pas, mais la page est
         // publique ; seau par IP (le dépôt de fichier, plus lourd, est plus strict).
+        // Invité de visio sans compte (socle 33) : lien et code, cinq essais en base ; plafond par IP en plus.
+        "/visio/invitation/entrer" => r("VISIO_INVITE", Some(Quota::new(30, 300)), None, None),
         "/verifier/{code}" => r("VERIFIER_CODE", Some(Quota::new(30, 300)), None, None),
         "/verifier" => r("VERIFIER_DEPOT", Some(Quota::new(10, 300)), None, None),
         // Maître d'apprentissage (socle 51, PBA9) : jeton de 256 bits dans l'adresse ; seau par IP.
@@ -341,6 +371,9 @@ fn reponse_limite(retry_after_secs: u64) -> Response {
 pub fn identifiant_limite(champ: &str, id: &str) -> String {
     if champ == "contact" {
         ent_db::droits_demandes::normaliser_contact(id)
+    } else if champ == "code" {
+        // Le code d'une lettre s'écrit avec ou sans tirets : un seul seau.
+        ent_types::activation_lettre::code_lettre_propre(id).unwrap_or_else(|| id.trim().to_uppercase())
     } else {
         id.to_string()
     }
@@ -417,6 +450,7 @@ mod tests_pf2 {
             "/agenda/abonnements/flux/{jeton}",
             "/invitations/personnel/consulter",
             "/invitations/personnel/accepter",
+            "/visio/invitation/entrer",
             "/auth/oidc/complete",
             "/auth/oidc/public",
         ] {

@@ -61,6 +61,18 @@
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="scolia_general" />
 
+        <!-- Widget « À faire » : un nombre seulement, jamais un nom ; effacé à la déconnexion. -->
+        <receiver
+            android:name=".WidgetAccueil"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_accueil" />
+        </receiver>
+
         <!-- Photos prises par l'appli (ticket de note de frais, facture) : l'appareil photo écrit dans un fichier privé du cache,
              avec un accès temporaire à ce seul fichier. -->
         <provider

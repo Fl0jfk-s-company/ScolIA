@@ -956,6 +956,8 @@ impl PgEnt {
             Ok(e) => vec![e],
             // Titulaire sans enfant désigné : tous ses enfants mineurs candidats.
             Err(_) if eleve.is_none() && Role::parse(role) == Some(Role::Parent) => self.bts_enfants_candidats(etab, user).await?,
+            // Compte d'élève sans dossier rattaché (le menu pose la question à chaque page) : rien à montrer, pas une erreur.
+            Err(EntDbError::Domain(domain_eleve::DomainError::NotFound)) if eleve.is_none() && Role::parse(role) == Some(Role::Eleve) => Vec::new(),
             Err(e) => return Err(e),
         };
         let mut out = Vec::new();

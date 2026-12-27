@@ -1,0 +1,6 @@
+# Aide et état du service (socle 28, MS9 et MS10). Fixtures dans `contrat/mobile/aide/`, décodées par `AideTest` et `AideTests`.
+GET /aide
+GET /aide/recherche
+PUT /aide/suivi
+GET /etat-service
+PUT /etat-service/alerte

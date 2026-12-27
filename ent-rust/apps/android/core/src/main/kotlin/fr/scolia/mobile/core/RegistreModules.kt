@@ -44,12 +44,16 @@ object RegistreModules {
         Ecole.DECLARATION,
         DECLARATION_ANNONCES,
         DECLARATION_CANTINE,
+        SelfRestauration.DECLARATION_SELF,
+        SelfRestauration.DECLARATION_MON_REPAS,
+        DECLARATION_CASIER,
         DECLARATION_COMPETENCES,
         DECLARATION_DISCIPLINE_FAMILLE,
         DECLARATION_MA_DISCIPLINE,
         DECLARATION_BOURSES,
         DECLARATION_BULLETINS,
         ConventionsStage.DECLARATION,
+        VisitesStage.DECLARATION,
         DECLARATION_A_FAIRE,
         DECLARATION_DOCUMENTS,
         DECLARATION_PARAPHEUR,
@@ -143,6 +147,9 @@ object RegistreModules {
         MesRendezVous.DECLARATION,
         Reunions.DECLARATION,
         SeancesPlaces.DECLARATION,
+        Portail.DECLARATION,
+        Aide.DECLARATION,
+        Support.DECLARATION,
     )
 
     fun priorite(m: Module): Int? = declarations.firstOrNull { it.module == m }?.priorite

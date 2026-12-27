@@ -203,7 +203,8 @@ async fn listes(State(st): State<AppState>, s: EntSession, Query(q): Query<Annee
 
 fn reglage_json(r: ReglageBourse) -> Value {
     json!({"seuil_presence_pct": r.seuil_presence_pct, "periode_jours": r.periode_jours,
-           "delai_justificatif_jours": r.delai_justificatif_jours, "delai_information_jours": r.delai_information_jours})
+           "delai_justificatif_jours": r.delai_justificatif_jours, "delai_information_jours": r.delai_information_jours,
+           "conservation_listes_ans": r.conservation_listes_ans})
 }
 
 async fn reglage_lire(State(st): State<AppState>, s: EntSession) -> Res<Json<Value>> {
@@ -217,6 +218,12 @@ struct ReglageBody {
     periode_jours: i32,
     delai_justificatif_jours: i32,
     delai_information_jours: i32,
+    #[serde(default = "conservation_par_defaut")]
+    conservation_listes_ans: i32,
+}
+
+fn conservation_par_defaut() -> i32 {
+    ent_db::postbac_pba5_suite::REGLAGE_DEFAUT.conservation_listes_ans
 }
 
 async fn reglage_ecrire(State(st): State<AppState>, s: EntSession, Json(b): Json<ReglageBody>) -> Res<StatusCode> {
@@ -225,6 +232,7 @@ async fn reglage_ecrire(State(st): State<AppState>, s: EntSession, Json(b): Json
         periode_jours: b.periode_jours,
         delai_justificatif_jours: b.delai_justificatif_jours,
         delai_information_jours: b.delai_information_jours,
+        conservation_listes_ans: b.conservation_listes_ans,
     };
     st.ent.postbac_bourse_reglage_ecrire(s.etablissement_id, s.user_id, &s.role, r).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)

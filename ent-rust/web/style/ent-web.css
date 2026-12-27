@@ -30,6 +30,7 @@
 @import "personnels-repartition.css";
 @import "personnels-services.css";
 @import "inclusion.css";
+@import "visio.css";
 @import "competences.css";
 @import "competences-suivi.css";
 @import "personnels-revue.css";
@@ -58,6 +59,9 @@
 @import "pilotage.css";
 @import "cdi.css";
 @import "mentions.css";
+@import "mise-en-service.css";
+@import "aide.css";
+@import "mon-accueil.css";
 @import "invitations.css";
 @import "documents.css";
 
@@ -880,4 +884,14 @@
 .classe-section .ui-liste__element > details[open] { flex: 1 1 100%; }
 @media (max-width: 899px) {
   .classe-section .ui-liste__element > .ui-liste__principal { flex: 1 1 100%; }
+  }
+}
+
+/* Cartes du self (socle 40) */
+.cartes-lot { display: flex; flex-wrap: wrap; gap: var(--esp-3); }
+.carte-self { break-inside: avoid; overflow-wrap: anywhere; }
+.carte-self__photo { object-fit: cover; }
+@media print {
+    body:has(.cartes-lot) .classe-section:not(.cartes-classe):not(:has(.cartes-classe)) { display: none !important; }
+    body:has(.cartes-lot) .cartes-classe > :not(.cartes-lot) { display: none !important; }
 }

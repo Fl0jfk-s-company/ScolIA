@@ -77,6 +77,10 @@ fun EcranEspaces(modele: AppModele) {
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (lieu == null) {
             Titre("Mes espaces")
+            RechercheEspaces(modele) { r ->
+                lieux = listOf(Lieu(r.espaceId, r.espaceLibelle)) +
+                    listOfNotNull((if (r.dossier) r.id else r.dossierParentId)?.let { Lieu(r.espaceId, r.espaceLibelle, it, if (r.dossier) r.nom else null) })
+            }
             Chargeur("espaces-$version", modele::sessionPerdue, {
                 client.ouvrirMonEspace()
                 Lecture(client.espaces(), false, System.currentTimeMillis())
@@ -125,6 +129,7 @@ private fun DossierOuvert(
     var erreur by remember { mutableStateOf<String?>(null) }
     var aEnregistrer by remember { mutableStateOf<FichierEspace?>(null) }
     var aPartager by remember { mutableStateOf<FichierEspace?>(null) }
+    var aCommenter by remember { mutableStateOf<FichierEspace?>(null) }
     var nouveauDossier by remember { mutableStateOf(false) }
     var versions by remember { mutableStateOf<Pair<FichierEspace, Boolean>?>(null) }
     var numeroAEnregistrer by remember { mutableStateOf<Int?>(null) }
@@ -222,6 +227,7 @@ private fun DossierOuvert(
                             TextButton(onClick = { aEnregistrer = f; enregistrer.launch(f.nom) }, enabled = !occupe, modifier = Modifier.heightIn(min = 48.dp)) { Text("Enregistrer") }
                             if (c.role != null) TextButton(onClick = { aPartager = f }, enabled = !occupe, modifier = Modifier.heightIn(min = 48.dp)) { Text("Partager") }
                         }
+                        TextButton(onClick = { aCommenter = f }, modifier = Modifier.heightIn(min = 48.dp).testTag("commentaires-${f.id}")) { Text("Commentaires") }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { versions = f to c.peutEcrire }, enabled = !occupe, modifier = Modifier.heightIn(min = 48.dp)) { Text("Versions") }
                             if (c.peutEcrire) {
@@ -317,6 +323,7 @@ private fun DossierOuvert(
             },
         )
     }
+    aCommenter?.let { f -> FenetreCommentaires(modele, f.id, f.nom) { aCommenter = null } }
     aPartager?.let { f ->
         PartageFichier(modele, f, fermer = { aPartager = null }, partager = { c ->
             aPartager = null

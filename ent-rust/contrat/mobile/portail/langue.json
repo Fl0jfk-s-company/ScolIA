@@ -1,0 +1,14 @@
+{
+  "corps": {
+    "droite_a_gauche": true,
+    "langue": "ar",
+    "phrases": [
+      {
+        "fr": "À faire",
+        "traduction": "المطلوب"
+      }
+    ]
+  },
+  "route": "GET /portail/langue",
+  "statut": 200
+}

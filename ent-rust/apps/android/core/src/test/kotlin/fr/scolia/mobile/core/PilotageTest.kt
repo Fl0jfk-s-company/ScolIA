@@ -48,6 +48,13 @@ class PilotageTest {
     }
 
     @Test
+    fun une_alerte_se_lit_en_une_ligne() {
+        val a = AlertePilotage("1", "assiduite.taux_absence", "au_dessus", 8.0, 9.5, "ouverte")
+        assertEquals("Absences : 9,5, au-dessus de 8 (à traiter)", Pilotage.ligneAlerte(a, "Absences"))
+        assertEquals("assiduite.taux_absence : 9,5, au-dessus de 8 (close)", Pilotage.ligneAlerte(a.copy(etat = "close"), null))
+    }
+
+    @Test
     fun comparaison_sans_ecart_chiffre() {
         val sans = ComparaisonPilotage("effectifs.au_jour", listOf(ValeurPilotage(null, "publiable", 120.0)), null, emptyList())
         assertEquals(listOf("Cette période :", "120", "Même période l'an dernier :", Pilotage.NON_CALCULEE), Pilotage.lignesComparaison(sans))

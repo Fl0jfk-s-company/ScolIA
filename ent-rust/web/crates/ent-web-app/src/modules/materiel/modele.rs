@@ -5,7 +5,7 @@ use ent_types::materiel::EmprunteurDto;
 use ent_types::materiel::{
     BienDto, BienSaisieDto, ErreurImportDto, ImportRapportDto, InterventionDto,
     InterventionSaisieDto, ParcCategorieDto, PretDto, ReservationDto, ReservationSaisieDto,
-    TableauDto,
+    SortieBienDto, SortieSaisieDto, SortieTraceDto, TableauDto,
 };
 
 pub const CATEGORIES: [(&str, &str); 8] = [
@@ -57,6 +57,127 @@ pub fn libelle_etat_bien(e: &str) -> &'static str {
         "reforme" => "Réformé",
         _ => "—",
     }
+}
+
+pub const PROPRIETAIRES: [(&str, &str); 4] = [
+    ("", "Non renseigné"),
+    ("etablissement", "L'établissement"),
+    ("collectivite", "La collectivité"),
+    ("organisme_gestion", "L'organisme de gestion"),
+];
+pub const DEVENIRS: [(&str, &str); 6] = [
+    ("d3e", "Recyclage des appareils électriques (DEEE)"),
+    ("rebut", "Mise au rebut"),
+    ("don", "Don"),
+    ("cession", "Cession (vente)"),
+    ("transfert", "Transfert à un autre établissement"),
+    ("desaffectation", "Désaffectation"),
+];
+pub const DECISIONS: [(&str, &str); 4] = [
+    ("", "Pas encore de décision"),
+    (
+        "deliberation_ca",
+        "Délibération du conseil d'administration",
+    ),
+    ("decision_organisme", "Décision de l'organisme de gestion"),
+    ("decision_collectivite", "Décision de la collectivité"),
+];
+pub const METHODES: [(&str, &str); 4] = [
+    ("reinitialisation", "Réinitialisation complète"),
+    ("effacement_certifie", "Effacement certifié"),
+    ("destruction_support", "Destruction du support"),
+    ("sans_donnees", "Appareil sans aucune donnée stockée"),
+];
+
+pub fn options(t: &[(&str, &str)]) -> Vec<(String, String)> {
+    t.iter()
+        .map(|(c, l)| ((*c).to_string(), (*l).to_string()))
+        .collect()
+}
+
+fn libelle_manque(m: &str) -> &'static str {
+    match m {
+        "decision" => "décision",
+        "effacement" => "effacement des données",
+        "proprietaire" => "propriétaire",
+        "decision_proprietaire" => "décision du propriétaire",
+        _ => "—",
+    }
+}
+
+pub fn ligne_sortie_bien(b: &SortieBienDto, proposee: bool) -> String {
+    let proprietaire = b
+        .proprietaire
+        .as_deref()
+        .map(|p| cherche(&PROPRIETAIRES, p))
+        .unwrap_or("non renseigné");
+    let mut s = format!(
+        "{} · {} · propriétaire : {proprietaire}",
+        b.etiquette, b.libelle
+    );
+    if proposee {
+        s.push_str(" · PROPOSÉ À LA RÉFORME");
+    }
+    if b.numerique {
+        match b.efface_le {
+            Some(d) => s.push_str(&format!(" · données effacées le {}", jour(d))),
+            None => s.push_str(" · effacement des données non attesté"),
+        }
+    }
+    if b.prete {
+        s.push_str(" · prêté");
+    }
+    s
+}
+
+pub fn ligne_sortie(t: &SortieTraceDto) -> String {
+    let mut s = format!(
+        "{} · {} · sorti le {} · {}",
+        t.etiquette,
+        t.libelle,
+        jour(t.sorti_le),
+        cherche(&DEVENIRS, &t.devenir)
+    );
+    if let (Some(k), Some(r), Some(d)) = (&t.decision_type, &t.decision_reference, t.decision_date)
+    {
+        s.push_str(&format!(" · {} {r} du {}", cherche(&DECISIONS, k), jour(d)));
+    }
+    if let Some(m) = &t.derogation_motif {
+        let manques: Vec<&str> = t.manques.iter().map(|m| libelle_manque(m)).collect();
+        s.push_str(&format!(
+            " · dérogation de la direction ({}) : {m}",
+            manques.join(", ")
+        ));
+    }
+    s
+}
+
+/// Compose la demande de sortie. La décision est entière ou absente ; le serveur juge le reste.
+pub fn composer_sortie(
+    version: i32,
+    devenir: &str,
+    decision_type: &str,
+    reference: &str,
+    date: &str,
+    motif: &str,
+) -> Result<SortieSaisieDto, String> {
+    let non_vide = |t: &str| Some(t.trim().to_string()).filter(|t| !t.is_empty());
+    let (decision_type, decision_reference, decision_date) = if decision_type.is_empty() {
+        (None, None, None)
+    } else {
+        let r = non_vide(reference).ok_or("Indiquez la référence de la décision.")?;
+        let d = chrono::NaiveDate::parse_from_str(date.trim(), "%Y-%m-%d")
+            .map_err(|_| "Indiquez la date de la décision.")?;
+        (Some(decision_type.to_string()), Some(r), Some(d))
+    };
+    Ok(SortieSaisieDto {
+        version,
+        devenir: devenir.to_string(),
+        decision_type,
+        decision_reference,
+        decision_date,
+        derogation_motif: non_vide(motif),
+    })
 }
 
 pub fn libelle_etat_demande(e: &str) -> &'static str {
@@ -458,5 +579,19 @@ mod tests {
         assert!(
             l.contains("3 en service") && l.contains("1 perdu(s)") && l.contains("1 ancien(s)")
         );
+    }
+
+    #[test]
+    fn sortie_decision_entiere_ou_absente() {
+        let s = composer_sortie(3, "d3e", "", "ignorée", "", "  ").unwrap();
+        assert!(
+            s.decision_type.is_none()
+                && s.decision_reference.is_none()
+                && s.derogation_motif.is_none()
+        );
+        assert!(composer_sortie(3, "d3e", "deliberation_ca", " ", "2026-12-01", "").is_err());
+        assert!(composer_sortie(3, "d3e", "deliberation_ca", "DEL-14", "", "").is_err());
+        let s = composer_sortie(3, "don", "deliberation_ca", "DEL-14", "2026-12-01", "").unwrap();
+        assert_eq!(s.decision_reference.as_deref(), Some("DEL-14"));
     }
 }

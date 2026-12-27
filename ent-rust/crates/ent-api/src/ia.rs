@@ -389,7 +389,11 @@ async fn lancer_tache(
     // Tâches déterministes du cœur : décision, lectures et journal (refus compris) sont faits par le service.
     if matches!(
         t.code,
-        "assistant.etat" | "assistant.journal" | "classes.lister"
+        "assistant.etat"
+            | "assistant.journal"
+            | "classes.lister"
+            | "a_faire.expliquer"
+            | "matin.resumer"
     ) {
         let r = s
             .ent

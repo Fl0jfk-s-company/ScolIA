@@ -14,8 +14,14 @@ private struct LieuEspace: Hashable {
 struct EcranEspaces: View {
     let modele: AppModele
 
+    @State private var trouve: LieuEspace?
+
     var body: some View {
         List {
+            RechercheEspaces(modele: modele) { r in
+                trouve = LieuEspace(espaceId: r.espaceId, dossierId: r.dossier ? r.id : r.dossierParentId,
+                                    titre: r.dossier ? r.nom : r.espaceLibelle)
+            }
             Chargeur(modele: modele, cle: "espaces", charger: {
                 _ = try await modele.client!.ouvrirMonEspace()
                 return Lecture(valeur: try await modele.client!.espaces(), horsLigne: false, horodatage: Date())
@@ -35,6 +41,7 @@ struct EcranEspaces: View {
             }
         }
         .navigationTitle("Mes espaces")
+        .navigationDestination(item: $trouve) { lieu in DossierOuvert(modele: modele, lieu: lieu) }
     }
 }
 
@@ -62,6 +69,7 @@ private struct DossierOuvert: View {
     @State private var enregistrement = false
     @State private var aPartager: FichierEspace?
     @State private var versionsDe: FichierEspace?
+    @State private var aCommenter: FichierEspace?
     @State private var peutEcrireVersions = false
     @State private var corbeille = false
     @State private var membres = false
@@ -104,6 +112,7 @@ private struct DossierOuvert: View {
                         Text(f.nom).font(Academie.police(.headline))
                         Text(Espaces.detail(f)).font(Academie.police(.subheadline)).foregroundStyle(.secondary)
                         if f.etat != "analyse" {
+                            Button("Commentaires") { aCommenter = f }.buttonStyle(.borderless)
                             HStack {
                                 Button("Enregistrer") { enregistrer(f) }.disabled(occupe)
                                 if c.role != nil { Button("Partager") { aPartager = f }.disabled(occupe) }
@@ -119,6 +128,7 @@ private struct DossierOuvert: View {
                 }
             }
         }
+        .sheet(item: $aCommenter) { f in VueCommentaires(modele: modele, elementId: f.id, nom: f.nom) }
         .navigationTitle(lieu.titre)
         .masqueSiCapture()
         .fileImporter(isPresented: $choixFichier, allowedContentTypes: [.data]) { r in

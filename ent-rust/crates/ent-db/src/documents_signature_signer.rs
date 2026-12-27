@@ -523,7 +523,10 @@ async fn circuit_complet(
     let signes: i64 = r.get("signes");
     // Convention de stage : élève devenu majeur en cours de route, il signe lui-même et ses responsables ne sont
     // plus attendus.
-    let tit_ok = if nature == CONVENTION_STAGE.code && !naissances.is_empty() && !mineur {
+    // Attestation de stage : ni l'élève ni ses responsables ne sont parties.
+    let tit_ok = if nature == crate::documents::ATTESTATION_STAGE.code
+        || (nature == CONVENTION_STAGE.code && !naissances.is_empty() && !mineur)
+    {
         true
     } else if total_t == 0 {
         // E2 : un circuit sans titulaire (élève majeur seul, agents, externes) n'attend aucun titulaire.
@@ -1458,6 +1461,15 @@ impl PgEnt {
         }
         if c.etat != "complet" {
             return Err(refus(RefusMetier::Conflit, "le circuit n'est pas complet"));
+        }
+        let elimine: bool = sqlx::query_scalar("SELECT etat = 'elimine' FROM ent_doc_document WHERE etablissement_id = $1 AND id = $2")
+            .bind(a.etablissement_id)
+            .bind(c.document_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if elimine {
+            return Err(introuvable());
         }
         let r = sqlx::query(
             "SELECT pdf_signe_cle_objet, preuve_cle_objet, pdf_signe_sha256, preuve_sha256

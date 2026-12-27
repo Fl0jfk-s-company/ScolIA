@@ -5,7 +5,7 @@ use ent_types::materiel::EmprunteurDto;
 use ent_types::materiel::{
     BienDto, BienSaisieDto, EtiquetteDto, ImportRapportDto, InterventionDto, InterventionSaisieDto,
     InventaireDto, PointageDto, PretDto, ReservableDto, ReservationDto, ReservationSaisieDto,
-    TableauDto,
+    SortieBienDto, SortieReglagesDto, SortieSaisieDto, SortieTraceDto, TableauDto,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -277,5 +277,89 @@ impl ApiClient {
     pub async fn materiel_restitutions(&self) -> Result<Vec<PretDto>, ApiError> {
         self.appel(Methode::Get, "/materiel/restitutions", None)
             .await
+    }
+
+    /// `GET /materiel/sortie/biens` : les biens encore à l'inventaire, les « proposés à la réforme » en tête.
+    pub async fn materiel_sortie_biens(&self) -> Result<Vec<SortieBienDto>, ApiError> {
+        self.appel(Methode::Get, "/materiel/sortie/biens", None)
+            .await
+    }
+
+    /// `GET /materiel/sortie/registre` : les sorties enregistrées.
+    pub async fn materiel_sorties(&self) -> Result<Vec<SortieTraceDto>, ApiError> {
+        self.appel(Methode::Get, "/materiel/sortie/registre", None)
+            .await
+    }
+
+    /// `GET /materiel/sortie/reglages` : les exigences de sortie.
+    pub async fn materiel_sortie_reglages(&self) -> Result<SortieReglagesDto, ApiError> {
+        self.appel(Methode::Get, "/materiel/sortie/reglages", None)
+            .await
+    }
+
+    /// `POST /materiel/sortie/reglages` (direction).
+    pub async fn materiel_sortie_reglages_definir(
+        &self,
+        s: &SortieReglagesDto,
+    ) -> Result<SortieReglagesDto, ApiError> {
+        self.appel(Methode::Post, "/materiel/sortie/reglages", Some(corps(s)?))
+            .await
+    }
+
+    /// `POST /materiel/biens/{id}/proprietaire`.
+    pub async fn materiel_proprietaire(
+        &self,
+        id: Uuid,
+        proprietaire: &str,
+    ) -> Result<SortieBienDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/materiel/biens/{id}/proprietaire"),
+            Some(json!({ "proprietaire": proprietaire })),
+        )
+        .await
+    }
+
+    /// `POST /materiel/biens/{id}/proposition` : propose à la réforme ou retire la proposition.
+    pub async fn materiel_reforme_proposer(
+        &self,
+        id: Uuid,
+        proposer: bool,
+    ) -> Result<SortieBienDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/materiel/biens/{id}/proposition"),
+            Some(json!({ "proposer": proposer })),
+        )
+        .await
+    }
+
+    /// `POST /materiel/biens/{id}/effacement` (`efface_le` au format AAAA-MM-JJ).
+    pub async fn materiel_effacement_attester(
+        &self,
+        id: Uuid,
+        methode: &str,
+        efface_le: &str,
+    ) -> Result<SortieBienDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/materiel/biens/{id}/effacement"),
+            Some(json!({ "methode": methode, "efface_le": efface_le })),
+        )
+        .await
+    }
+
+    /// `POST /materiel/biens/{id}/sortie` : sort le bien de l'inventaire.
+    pub async fn materiel_sortir(
+        &self,
+        id: Uuid,
+        s: &SortieSaisieDto,
+    ) -> Result<SortieTraceDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/materiel/biens/{id}/sortie"),
+            Some(corps(s)?),
+        )
+        .await
     }
 }

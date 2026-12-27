@@ -6,7 +6,8 @@ use std::collections::HashMap;
 
 use chrono::NaiveDate;
 use ent_types::internat_pilotage::{
-    AstreinteDeclarationDto, BesoinEncadrementSaisieDto, ServiceNuitDto, ServiceNuitSaisieDto,
+    AstreinteDeclarationDto, BesoinEncadrementSaisieDto, HonorabiliteSaisieDto, ServiceNuitDto,
+    ServiceNuitSaisieDto,
 };
 use ent_web_ui::{
     Alerte, Badge, Bouton, ChampTexte, EnTetePage, Niveau, Selection, Squelette, TonEtat, Variante,
@@ -93,6 +94,7 @@ fn Corps(noms: Noms) -> impl IntoView {
         }}
         <Astreinte noms=noms/>
         {move || moteur.get().a("internat.gerer").then(|| view! { <Besoins noms=noms/> })}
+        {move || moteur.get().a("personnels.confidentiel.gerer").then(|| view! { <Honorabilite noms=noms/> })}
     }
 }
 
@@ -123,7 +125,11 @@ fn Nuit(nuit: NaiveDate, noms: StoredValue<Noms>) -> impl IntoView {
                             <Alerte niveau=Niveau::Avertissement titre="Astreinte incomplète">"Il faut au moins deux niveaux d'astreinte pour cette nuit."</Alerte>
                         })}
                         {etat.trous.iter().map(|t| {
-                            let titre = format!("{} : {} planifié(s) pour {} attendu(s)", Noms::de(&n.batiments, t.batiment_id), t.planifies, t.besoin);
+                            let titre = if t.planifies == 0 {
+                                format!("Bâtiment sans surveillant : {}", Noms::de(&n.batiments, t.batiment_id))
+                            } else {
+                                format!("{} : {} planifié(s) pour {} attendu(s)", Noms::de(&n.batiments, t.batiment_id), t.planifies, t.besoin)
+                            };
                             view! { <Alerte niveau=Niveau::Erreur titre=titre/> }
                         }).collect_view()}
                         {planning.is_empty().then(|| view! { <p class="texte-attenue">"Personne n'est planifié."</p> })}
@@ -387,6 +393,109 @@ fn Besoins(noms: StoredValue<Noms>) -> impl IntoView {
                 <Selection id="bes-jour" libelle="Soir" valeur=jour options=jours/>
                 <ChampTexte id="bes-eff" libelle="Effectif minimal" valeur=effectif genre="number"/>
                 <ChampTexte id="bes-du" libelle="À partir du" valeur=du genre="date"/>
+                <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(envoyer)>"Enregistrer"</Bouton>
+            </details>
+        </section>
+    }
+}
+
+/// Vérifications d'honorabilité (INT-219) : statut, date et échéance, rien d'autre. Affichées à la demande seulement,
+/// car chaque lecture est journalisée.
+#[component]
+fn Honorabilite(noms: StoredValue<Noms>) -> impl IntoView {
+    let ouverte = RwSignal::new(false);
+    let version = RwSignal::new(0u32);
+    let liste = LocalResource::new(move || {
+        let _ = version.get();
+        let voir = ouverte.get();
+        async move {
+            if voir {
+                session::client().internat_honorabilite().await.map(Some)
+            } else {
+                Ok(None)
+            }
+        }
+    });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let personne = RwSignal::new(String::new());
+    let statut = RwSignal::new("valide".to_string());
+    let verifie_le = RwSignal::new(String::new());
+    let echeance = RwSignal::new(String::new());
+    let statuts = vec![
+        ("valide".to_string(), "Valide".to_string()),
+        ("non_valide".to_string(), "Non valide".to_string()),
+    ];
+    let envoyer = move |(): ()| {
+        let (Ok(u), Some(le), Some(fin)) = (
+            Uuid::parse_str(&personne.get_untracked()),
+            date_saisie(&verifie_le.get_untracked()),
+            date_saisie(&echeance.get_untracked()),
+        ) else {
+            return ecriture.erreur.set(Some(
+                "Choisissez la personne, la date de vérification et l'échéance.".to_string(),
+            ));
+        };
+        let s = HonorabiliteSaisieDto {
+            user_id: u,
+            statut: statut.get_untracked(),
+            verifie_le: le,
+            echeance: fin,
+        };
+        ecriture.lancer(async move {
+            session::client()
+                .internat_enregistrer_honorabilite(&s)
+                .await?;
+            Ok("Vérification enregistrée.".to_string())
+        });
+    };
+    view! {
+        <section class="classe-section" aria-labelledby="enc-honorabilite">
+            <h2 id="enc-honorabilite">"Vérification d'honorabilité"</h2>
+            <p class="texte-attenue">"Seuls le statut, la date et l'échéance sont enregistrés. Ne saisissez et ne conservez ici aucun contenu de casier. Chaque consultation est journalisée."</p>
+            <RetourEcriture ecriture=ecriture/>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouverte.update(|o| *o = !*o))>
+                {move || if ouverte.get() { "Masquer les vérifications" } else { "Afficher les vérifications" }}
+            </Bouton>
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des vérifications…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(None)) => ().into_any(),
+                Some(Ok(Some(l))) if l.is_empty() => view! { <p class="texte-attenue">"Aucune vérification enregistrée."</p> }.into_any(),
+                Some(Ok(Some(l))) => {
+                    let n = noms.get_value();
+                    view! {
+                        <table class="ui-table">
+                            <caption>"Vérification en vigueur par personne"</caption>
+                            <thead>
+                                <tr>
+                                    <th scope="col">"Personne"</th>
+                                    <th scope="col">"Statut"</th>
+                                    <th scope="col">"Vérifiée le"</th>
+                                    <th scope="col">"Échéance"</th>
+                                    <th scope="col">"À jour"</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {l.into_iter().map(|h| view! {
+                                    <tr>
+                                        <th scope="row">{Noms::de(&n.personnels, h.user_id)}</th>
+                                        <td>{if h.statut == "valide" { "Valide" } else { "Non valide" }}</td>
+                                        <td>{date_fr(h.verifie_le)}</td>
+                                        <td>{date_fr(h.echeance)}</td>
+                                        <td>{if h.a_jour { "Oui" } else { "Non" }}</td>
+                                    </tr>
+                                }).collect_view()}
+                            </tbody>
+                        </table>
+                    }.into_any()
+                }
+            }}
+            <details>
+                <summary>"Enregistrer une vérification"</summary>
+                <Selection id="hon-personne" libelle="Personne" valeur=personne options=Noms::options(&noms.get_value().personnels)/>
+                <Selection id="hon-statut" libelle="Statut" valeur=statut options=statuts/>
+                <ChampTexte id="hon-verifie" libelle="Vérifiée le" valeur=verifie_le genre="date"/>
+                <ChampTexte id="hon-echeance" libelle="Échéance" valeur=echeance genre="date"/>
                 <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(envoyer)>"Enregistrer"</Bouton>
             </details>
         </section>

@@ -1,0 +1,5 @@
+{
+  "corps": null,
+  "route": "DELETE /support/autorisations/{id}",
+  "statut": 204
+}

@@ -2590,6 +2590,16 @@ async fn sso_oidc_rattachement_et_refus_des_inconnus() {
         .expect("mise à jour SSO");
     assert_eq!(provider.redirect_uri, idp.redirect_uri);
     assert_eq!(provider.scopes, "openid email");
+    // Socle 9, lot X8 : la connexion externe est éteinte tant que l'établissement ne l'a pas ouverte.
+    assert!(ent.list_oidc_providers_public(etab).await.unwrap().is_empty());
+    ent.sso_reglage_definir_a(
+        etab,
+        cast.direction.user_id,
+        Role::Direction.as_str(),
+        ent_types::sso::SsoReglage { actif: true, passkey_personnel: false },
+    )
+    .await
+    .expect("ouverture de la connexion externe");
     assert_eq!(
         ent.list_oidc_providers_public(etab).await.unwrap().len(),
         1,
@@ -2651,6 +2661,22 @@ async fn sso_oidc_rattachement_et_refus_des_inconnus() {
         .register_user(&idp.email, "SsoLocal1!", Some("Claire SSO"), etab, Role::Prof.as_str())
         .await
         .expect("compte local");
+
+    // Lot X8 : la même adresse électronique ne suffit plus ; sans liaison volontaire, le retour est refusé.
+    let (url, lien) = ent.oidc_start(etab, "idp-test").await.expect("start sans liaison");
+    transport.arm_nonce(&query_param(&url, "nonce"));
+    transport.arm_code_challenge(&query_param(&url, "code_challenge"));
+    assert!(matches!(
+        ent.oidc_complete("code-0", &query_param(&url, "state"), &lien).await,
+        Err(EntDbError::OidcCompteInconnu)
+    ));
+    // La personne connectée lie elle-même son compte externe.
+    let (url, lien) = ent.oidc_lier_start(etab, local.id, "idp-test").await.expect("liaison");
+    transport.arm_nonce(&query_param(&url, "nonce"));
+    transport.arm_code_challenge(&query_param(&url, "code_challenge"));
+    ent.oidc_lier_terminer(etab, local.id, Role::Prof.as_str(), "code-lien", &query_param(&url, "state"), &lien)
+        .await
+        .expect("compte externe lié par son titulaire");
 
     // 4) Parcours : autorisation → (IdP) → retour avec code + state.
     let (url, lien) = ent.oidc_start(etab, "idp-test").await.expect("start");

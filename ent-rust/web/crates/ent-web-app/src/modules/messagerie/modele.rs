@@ -16,9 +16,22 @@ const MOIS_COURTS: [&str; 12] = [
 pub const SUJET_MAX: usize = 200;
 pub const MESSAGE_MAX: usize = 10_000;
 /// Taille maximale d'une pièce jointe acceptée par le serveur (`MSG_PIECE_MAX_OCTETS`).
-pub const PIECE_MAX_OCTETS: usize = 256 * 1024;
-/// Types de pièces jointes proposés (sous-ensemble prudent de ceux acceptés par le serveur).
-pub const MIME_PIECES: [&str; 4] = ["application/pdf", "image/jpeg", "image/png", "text/plain"];
+pub const PIECE_MAX_OCTETS: usize = 20 * 1024 * 1024;
+/// Types de pièces jointes proposés (ceux que le serveur accepte et qu'un poste sait produire).
+pub const MIME_PIECES: [&str; 12] = [
+    "application/pdf",
+    "image/jpeg",
+    "image/png",
+    "image/gif",
+    "image/webp",
+    "text/plain",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "application/vnd.oasis.opendocument.text",
+    "application/vnd.oasis.opendocument.spreadsheet",
+    "application/vnd.oasis.opendocument.presentation",
+];
 /// Longueur maximale d'un libellé de dossier (règle du serveur).
 pub const DOSSIER_MAX: usize = 40;
 
@@ -368,7 +381,9 @@ pub fn valider_piece(nom: &str, mime: &str, taille: usize) -> Result<PieceValide
     }
     let mime = mime.trim().to_ascii_lowercase();
     if !MIME_PIECES.contains(&mime.as_str()) {
-        return Err("Type de fichier non accepté : PDF, image JPEG ou PNG, texte brut.".into());
+        return Err(
+            "Type de fichier non accepté : PDF, image, texte, document bureautique.".into(),
+        );
     }
     Ok(PieceValide {
         nom: nom_fichier_sur(nom),
@@ -497,6 +512,43 @@ pub fn lignes_destinataires(a: &ent_web_api::ApercuDestinataires) -> Vec<String>
 }
 
 /// Motifs de signalement acceptés par le serveur, avec leur libellé.
+/// Cartes d'action : (code serveur, libellé, écran où faire le geste).
+pub const CARTES_ACTION: [(&str, &str, &str); 5] = [
+    (
+        "justifier_absence",
+        "Justifier une absence",
+        crate::noyau::navigation::ABSENCES,
+    ),
+    (
+        "formulaire",
+        "Répondre à un formulaire",
+        crate::noyau::navigation::FORMULAIRES_A_REPONDRE,
+    ),
+    (
+        "signature",
+        "Signer un document",
+        crate::noyau::navigation::SIGNATURES,
+    ),
+    (
+        "rendez_vous",
+        "Prendre rendez-vous",
+        crate::noyau::navigation::RENDEZ_VOUS,
+    ),
+    (
+        "facture",
+        "Voir la facture",
+        crate::noyau::navigation::MES_FACTURES,
+    ),
+];
+
+/// Phrase de la réponse d'absence (jamais le motif).
+pub fn phrase_absence(nom: &str, jusqu_au: &str) -> String {
+    let date = chrono::NaiveDate::parse_from_str(jusqu_au, "%Y-%m-%d")
+        .map(|d| d.format("%d/%m/%Y").to_string())
+        .unwrap_or_else(|_| jusqu_au.to_string());
+    format!("{nom} est absent(e) jusqu'au {date} : la réponse peut tarder. En cas d'urgence, écrivez à la vie scolaire.")
+}
+
 pub const MOTIFS_SIGNALEMENT: [(&str, &str); 5] = [
     ("harcelement", "Harcèlement"),
     ("maltraitance", "Maltraitance ou danger pour un enfant"),
@@ -789,7 +841,7 @@ mod tests {
         assert!(valider_piece("a.pdf", "application/pdf", PIECE_MAX_OCTETS).is_ok());
         let trop = valider_piece("a.pdf", "application/pdf", PIECE_MAX_OCTETS + 1).unwrap_err();
         assert!(
-            trop.contains("trop volumineux") && trop.contains("256,0 Ko"),
+            trop.contains("trop volumineux") && trop.contains("20,0 Mo"),
             "{trop}"
         );
         assert!(valider_piece("a.exe", "application/x-msdownload", 10).is_err());

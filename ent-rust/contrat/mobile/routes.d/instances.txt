@@ -11,3 +11,9 @@ GET /elus/annuaire
 GET /elus/mes-accords
 POST /elus/mes-accords/{id}
 GET /mes-projets-eleves
+# Représentants des parents et vote de séance (éteint par défaut). Publier, désigner, ouvrir et clore restent sur le web.
+GET /representants
+POST /representants/fils
+POST /representants/fils/{id}/reponses
+GET /vote-seance/mes-votes
+POST /vote-seance/scrutins/{id}/voix

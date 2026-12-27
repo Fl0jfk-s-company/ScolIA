@@ -72,6 +72,10 @@ mod absences_personnels_rattrapages;
 mod absences_personnels_greves;
 mod stages;
 mod stages_convention;
+mod stages_suivi;
+mod stages_attestation;
+mod stages_incidents;
+mod stages_visites;
 mod personnels_services;
 mod dto;
 pub mod http_garde;
@@ -129,6 +133,7 @@ mod internat_pilotage;
 mod repas_famille;
 mod repas_gestion;
 mod repas_menus;
+mod repas_r10;
 mod repas_r2;
 mod repas_r3;
 mod repas_r9_r12;
@@ -140,7 +145,12 @@ mod fiche_rentree;
 mod dossier_suivi;
 mod dossier_appel;
 mod visio;
+mod visio_classe;
+mod visio_classe_media;
+pub use visio_classe_media::controle_demarrage_visio;
 mod visio_transport;
+mod visio_continuite;
+mod visio_enregistrement;
 mod internat_securite;
 mod internat_rentree;
 mod internat_sorties;
@@ -178,6 +188,11 @@ mod materiel;
 mod materiel_cles;
 mod materiel_astreinte;
 mod materiel_securite;
+mod materiel_conventions;
+mod materiel_pertes;
+mod materiel_pilotage;
+mod materiel_rentree;
+mod materiel_resa;
 mod mentions;
 mod comptes_invitations;
 mod comptes_securite;
@@ -197,6 +212,7 @@ mod voyages_appels;
 mod voyages_argent;
 mod voyages_v13;
 mod edt_ateliers;
+mod edt_generation;
 mod edt_s2;
 mod edt_t1;
 mod edt_t5;
@@ -208,6 +224,10 @@ mod routes;
 mod afaire;
 mod recherche;
 mod demandes;
+mod mise_en_service;
+mod activation_lettre;
+mod support_aide;
+mod ouverture;
 mod portail;
 mod assiduite;
 mod assiduite_familles;
@@ -353,6 +373,7 @@ mod instances_dem0;
 mod elections_dem1;
 mod instances_l28;
 mod espace_elu;
+mod representants;
 mod vie_eleves;
 mod competences_c2;
 mod competences_c7;
@@ -876,6 +897,10 @@ mod tests_rgpd_g5_http;
 mod tests_rgpd_g12_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_conformite_http;
+#[cfg(all(test, feature = "labo"))]
+mod tests_activation_lettre_http;
+#[cfg(all(test, feature = "labo"))]
+mod tests_support_aide_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_structure_s5;
 #[cfg(all(test, feature = "labo"))]
@@ -2967,7 +2992,7 @@ mod tests {
         // Le compte local existe **déjà** : le SSO ne crée pas de compte. Celui de la direction, qui déclare elle-même le
         // fournisseur, ne se rattache jamais par e-mail (audit du 2026-12-22, 01-01 ; `tests_correctif_s01`).
         let direction = register_and_login_role(&app, etab, &format!("dir-sso-{}@ent.local", Uuid::new_v4()), "direction").await;
-        register_and_login_role(&app, etab, &idp.email, "cpe").await;
+        let cpe = register_and_login_role(&app, etab, &idp.email, "cpe").await;
         let prof_email = format!("prof-sso-{}@ent.local", Uuid::new_v4());
         let prof = register_and_login_role(&app, etab, &prof_email, "prof").await;
         let parent_email = format!("par-sso-{}@ent.local", Uuid::new_v4());
@@ -3084,6 +3109,28 @@ mod tests {
         assert_eq!(dto["actif"], true);
         assert!(dto.get("client_secret").is_none(), "secret jamais exposé");
 
+        // X8 : éteinte par défaut, même avec un fournisseur configuré.
+        let eteint = app
+            .clone()
+            .oneshot(Request::builder().uri(format!("/auth/oidc/public?etablissement_id={etab}")).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert!(json_body(eteint).await.as_array().unwrap().is_empty());
+        let ouverture = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/sso/reglage")
+                    .header("authorization", format!("Bearer {direction}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(serde_json::to_vec(&json!({ "actif": true, "passkey_personnel": false })).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ouverture.status(), StatusCode::OK);
+
         // 3) Vue publique : slug + libellé seulement.
         let publics = app
             .clone()
@@ -3101,6 +3148,50 @@ mod tests {
         assert_eq!(liste[0]["slug"], "idp-test");
         assert_eq!(liste[0]["libelle"], "Annuaire de l'établissement");
         assert!(liste[0].get("issuer").is_none() && liste[0].get("client_id").is_none());
+
+        // La personne connectée lie son compte externe : jamais de rattachement sur la seule adresse, ni sans son mot de
+        // passe actuel (une session laissée ouverte ne suffit pas).
+        let lier = |mdp: &str| {
+            app.clone().oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/auth/oidc/idp-test/lier")
+                    .header("authorization", format!("Bearer {cpe}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(json!({ "current_password": mdp }).to_string()))
+                    .unwrap(),
+            )
+        };
+        for faux in ["", "FauxPass1!"] {
+            assert_eq!(lier(faux).await.unwrap().status(), StatusCode::FORBIDDEN);
+        }
+        let debut = lier("DevLocalPass1!").await.unwrap();
+        assert_eq!(debut.status(), StatusCode::OK);
+        let cookie_lien = debut
+            .headers()
+            .get("set-cookie")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split(';').next())
+            .expect("cookie de liaison")
+            .to_string();
+        let url = json_body(debut).await["url"].as_str().unwrap().to_string();
+        transport.arm_nonce(&param(&url, "nonce"));
+        transport.arm_code_challenge(&param(&url, "code_challenge"));
+        let lie = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/auth/oidc/lier/terminer")
+                    .header("authorization", format!("Bearer {cpe}"))
+                    .header("content-type", "application/json")
+                    .header("cookie", &cookie_lien)
+                    .body(Body::from(serde_json::to_vec(&json!({ "code": "code-lien", "state": param(&url, "state") })).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(lie.status(), StatusCode::NO_CONTENT);
 
         // 4) Parcours complet : start → (IdP) → complete → session.
         let start = app

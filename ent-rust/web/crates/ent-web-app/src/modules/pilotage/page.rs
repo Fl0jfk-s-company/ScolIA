@@ -9,8 +9,13 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use super::concordance::Concordance;
+use super::contexte::Contexte;
+use super::documents::{Enquetes, Rapports};
 use super::modele::*;
+use super::publication::Publier;
 use super::reglages::Reglages;
+use super::suivi::{Objectifs, Vigies};
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -150,13 +155,39 @@ pub fn PagePilotage() -> impl IntoView {
                 let unite = unite_de(&cat, &c).to_string();
                 let libelle = cat.iter().find(|i| i.code == c).map(|i| libelle_affiche(&i.libelle)).unwrap_or_else(|| c.clone());
                 let peut_recalculer = moteur.get().a_etablissement("pilotage.parametrer") && est_calcule(&c);
-                Some(view! { <Valeurs code=c periode=p unite=unite libelle=libelle peut_recalculer=peut_recalculer discret=discret version=version_tableau/> }.into_any())
+                Some(view! {
+                    <Valeurs code=c.clone() periode=p unite=unite libelle=libelle peut_recalculer=peut_recalculer discret=discret version=version_tableau/>
+                    <Contexte code=c periode=p/>
+                }.into_any())
             }
             (Some(_), None, _) => Some(view! { <Alerte niveau=Niveau::Info titre="Choisissez d'abord une période."/> }.into_any()),
             _ => None,
         }}
         {move || match (periode.get(), catalogue.get()) {
             (Some((p, _)), Some(Ok(cat))) => Some(view! { <TableauDeBord periode=p catalogue=cat version=version_tableau discret=discret profil=profil/> }),
+            _ => None,
+        }}
+        {move || match (periode.get(), catalogue.get()) {
+            (Some((p, _)), Some(Ok(cat))) => Some(view! {
+                <Vigies periode=p catalogue=cat.clone()/>
+                <Objectifs periode=p catalogue=cat/>
+            }),
+            _ => None,
+        }}
+        {move || match periode.get() {
+            Some((p, _)) if moteur.get().a_etablissement("pilotage.rapports.lire") => Some(view! { <Rapports periode=p/> }),
+            _ => None,
+        }}
+        {move || match periode.get() {
+            Some((p, _)) if moteur.get().a_etablissement("pilotage.publier") => Some(view! { <Publier periode=p/> }),
+            _ => None,
+        }}
+        {move || match periode.get() {
+            Some((p, _)) if moteur.get().a_etablissement("pilotage.enquetes.lire") => Some(view! { <Enquetes periode=p/> }),
+            _ => None,
+        }}
+        {move || match periode.get() {
+            Some((p, _)) if moteur.get().a_etablissement("pilotage.concordance") => Some(view! { <Concordance periode=p/> }),
             _ => None,
         }}
         {move || moteur.get().a_etablissement("pilotage.parametrer").then(|| view! { <Reglages apres=apres_reglage/> })}

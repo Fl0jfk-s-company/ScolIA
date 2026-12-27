@@ -84,6 +84,11 @@ impl RenduDocument for RenduPdfAttestation {
                 "Nous attestons que {prenom} {} est inscrit(e) dans notre établissement.",
                 nom.to_uppercase()
             )
+        } else if d.nature.code == ATTESTATION_ASSIDUITE.code {
+            format!(
+                "Nous attestons l'assiduité de {prenom} {} dans les conditions suivantes.",
+                nom.to_uppercase()
+            )
         } else {
             format!("Nous certifions que {prenom} {} est scolarisé(e) dans notre établissement à la date de ce document.", nom.to_uppercase())
         };
@@ -253,6 +258,11 @@ pub struct RenduPdfDocuments;
 impl RenduDocument for RenduPdfDocuments {
     fn rendre(&self, d: &DemandeRendu<'_>) -> Result<DocumentRendu, ErreurRendu> {
         match d.nature.famille {
+            FamilleTrame::Attestation if d.nature.code == crate::documents::ATTESTATION_STAGE.code => {
+                let octets = crate::stages_attestation::rendre(d)?;
+                let nb_pages = compter_pages(&octets);
+                Ok(DocumentRendu { octets, nb_pages: nb_pages.max(1) })
+            }
             FamilleTrame::Attestation => RenduPdfAttestation.rendre(d),
             FamilleTrame::Bulletin => {
                 let octets = match crate::paie_bulletin_fige::BulletinComplet::depuis_donnees(d.donnees) {

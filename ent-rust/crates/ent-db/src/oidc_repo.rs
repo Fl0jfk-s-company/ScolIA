@@ -41,6 +41,8 @@ pub struct OidcStateRow {
     pub redirect_uri: String,
     /// SHA-256 (hex) du secret de liaison au navigateur (`None` = état antérieur).
     pub binding_hash: Option<String>,
+    /// Parcours de liaison : le compte connecté qui l'a lancé (`None` = connexion).
+    pub lier_user_id: Option<Uuid>,
 }
 
 /// Paramètres d'enregistrement d'un fournisseur (endpoints déjà résolus par
@@ -70,6 +72,7 @@ pub struct OidcStateInsert<'a> {
     pub redirect_uri: &'a str,
     pub binding_hash: &'a str,
     pub expires_at: DateTime<Utc>,
+    pub lier_user_id: Option<Uuid>,
 }
 
 type ProviderCols = (
@@ -291,17 +294,18 @@ impl PgOidcRepo {
         Ok(row.map(|(u,)| u))
     }
 
-    /// Rattache un `sub` à un compte local (première connexion réussie).
+    /// Rattache un `sub` à un compte local. Un `sub` déjà rattaché à un autre compte n'est jamais repris :
+    /// `false`. Une personne n'a qu'un compte externe par fournisseur : lier le nouveau retire l'ancien, qui sinon
+    /// resterait une porte d'entrée que son écran ne montre pas.
     pub async fn link_identity(
         &self,
         provider_id: Uuid,
         subject: &str,
         user_id: Uuid,
-    ) -> Result<(), sqlx::Error> {
+    ) -> Result<bool, sqlx::Error> {
         sqlx::query(
             r#"INSERT INTO ent_oidc_identity (id, provider_id, subject, user_id)
-               VALUES ($1,$2,$3,$4)
-               ON CONFLICT (provider_id, subject) DO UPDATE SET user_id = EXCLUDED.user_id"#,
+               VALUES ($1,$2,$3,$4) ON CONFLICT (provider_id, subject) DO NOTHING"#,
         )
         .bind(Uuid::new_v4())
         .bind(provider_id)
@@ -309,7 +313,41 @@ impl PgOidcRepo {
         .bind(user_id)
         .execute(&self.pool)
         .await?;
-        Ok(())
+        if self.find_identity(provider_id, subject).await? != Some(user_id) {
+            return Ok(false);
+        }
+        sqlx::query("DELETE FROM ent_oidc_identity WHERE provider_id = $1 AND user_id = $2 AND subject <> $3")
+            .bind(provider_id)
+            .bind(user_id)
+            .bind(subject)
+            .execute(&self.pool)
+            .await?;
+        Ok(true)
+    }
+
+    /// Fournisseurs de l'établissement auxquels ce compte est lié (`slug`).
+    pub async fn liens_de(&self, etablissement_id: Uuid, user_id: Uuid) -> Result<Vec<String>, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT DISTINCT p.slug FROM ent_oidc_identity i JOIN ent_oidc_provider p ON p.id = i.provider_id \
+              WHERE p.etablissement_id = $1 AND i.user_id = $2 ORDER BY 1",
+        )
+        .bind(etablissement_id)
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await
+    }
+
+    pub async fn delier(&self, etablissement_id: Uuid, user_id: Uuid, slug: &str) -> Result<bool, sqlx::Error> {
+        let r = sqlx::query(
+            "DELETE FROM ent_oidc_identity i USING ent_oidc_provider p \
+              WHERE p.id = i.provider_id AND p.etablissement_id = $1 AND i.user_id = $2 AND p.slug = $3",
+        )
+        .bind(etablissement_id)
+        .bind(user_id)
+        .bind(slug)
+        .execute(&self.pool)
+        .await?;
+        Ok(r.rows_affected() > 0)
     }
 
     /// Ouvre un état de parcours (state/PKCE/nonce), à usage unique.
@@ -318,8 +356,8 @@ impl PgOidcRepo {
             r#"
             INSERT INTO ent_oidc_state (
                 id, token_hash, provider_id, etablissement_id, code_verifier,
-                nonce, redirect_uri, created_at, expires_at, binding_hash
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7, now(), $8, $9)
+                nonce, redirect_uri, created_at, expires_at, binding_hash, lier_user_id
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7, now(), $8, $9, $10)
             "#,
         )
         .bind(Uuid::new_v4())
@@ -331,6 +369,7 @@ impl PgOidcRepo {
         .bind(s.redirect_uri)
         .bind(s.expires_at)
         .bind(s.binding_hash)
+        .bind(s.lier_user_id)
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -339,16 +378,16 @@ impl PgOidcRepo {
     /// Consomme un état : `DELETE ... RETURNING` le rend **à usage unique**
     /// (un `state` rejoué ne trouve plus rien) et l'expiration est vérifiée.
     pub async fn take_state(&self, token_hash: &str) -> Result<Option<OidcStateRow>, sqlx::Error> {
-        let row: Option<(Uuid, Uuid, Uuid, String, String, String, Option<String>)> = sqlx::query_as(
+        let row: Option<(Uuid, Uuid, Uuid, String, String, String, Option<String>, Option<Uuid>)> = sqlx::query_as(
             r#"DELETE FROM ent_oidc_state
                WHERE token_hash = $1 AND expires_at > now()
-               RETURNING id, provider_id, etablissement_id, code_verifier, nonce, redirect_uri, binding_hash"#,
+               RETURNING id, provider_id, etablissement_id, code_verifier, nonce, redirect_uri, binding_hash, lier_user_id"#,
         )
         .bind(token_hash)
         .fetch_optional(&self.pool)
         .await?;
         Ok(row.map(
-            |(id, provider_id, etablissement_id, code_verifier, nonce, redirect_uri, binding_hash)| {
+            |(id, provider_id, etablissement_id, code_verifier, nonce, redirect_uri, binding_hash, lier_user_id)| {
                 OidcStateRow {
                     id,
                     provider_id,
@@ -357,6 +396,7 @@ impl PgOidcRepo {
                     nonce,
                     redirect_uri,
                     binding_hash,
+                    lier_user_id,
                 }
             },
         ))

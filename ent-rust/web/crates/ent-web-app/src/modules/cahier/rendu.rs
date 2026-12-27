@@ -24,6 +24,8 @@ use super::modele_c5::{
     conseil_depot_refuse, libelle_statut, message_accuse, phrase_echeance, ton_statut,
     valider_depot,
 };
+use crate::modules::documents::{joindre_choisis, ChoisirDocuments};
+use crate::noyau::ecriture::message_echec;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::{date_heure_paris, date_longue};
@@ -209,6 +211,7 @@ fn Depots(
     let annonce = RwSignal::new(String::new());
     let en_cours = RwSignal::new(false);
     let champ = NodeRef::<leptos::html::Input>::new();
+    let documents = RwSignal::new(Vec::<(Uuid, String)>::new());
     let nb_brouillon = remise
         .brouillon
         .as_ref()
@@ -252,8 +255,15 @@ fn Depots(
         erreur.set(None);
         let c = corps();
         en_cours.set(true);
+        let a_joindre = documents.get_untracked();
         spawn_local(async move {
             let r = session::client().cdt_brouillon(travail, &c).await;
+            if r.is_ok() {
+                if let Err(m) = joindre_choisis(a_joindre, "remise", travail).await {
+                    erreur.set(Some(m));
+                }
+                documents.set(Vec::new());
+            }
             en_cours.set(false);
             match r {
                 Ok(_) => {
@@ -273,7 +283,7 @@ fn Depots(
         erreur.set(None);
         if let Err(m) = valider_depot(
             &texte.get_untracked(),
-            fichiers.get_untracked().len(),
+            fichiers.get_untracked().len() + documents.get_untracked().len(),
             nb_brouillon,
         ) {
             err_texte.set(Some(m));
@@ -282,7 +292,28 @@ fn Depots(
         err_texte.set(None);
         let c = corps();
         en_cours.set(true);
+        let a_joindre = documents.get_untracked();
         spawn_local(async move {
+            // Des documents choisis : ils passent par le brouillon, que le dépôt reprend ensuite.
+            let mut c = c;
+            if !a_joindre.is_empty() {
+                let prepare = match session::client().cdt_brouillon(travail, &c).await {
+                    Ok(_) => {
+                        c.fichiers.clear();
+                        fichiers.set(vec![]);
+                        joindre_choisis(a_joindre, "remise", travail).await
+                    }
+                    Err(e) => Err(message_echec(e)),
+                };
+                if let Err(m) = prepare {
+                    en_cours.set(false);
+                    documents.set(Vec::new());
+                    erreur.set(Some(m));
+                    on_change.run(());
+                    return;
+                }
+                documents.set(Vec::new());
+            }
             let r = session::client().cdt_deposer(travail, &c).await;
             en_cours.set(false);
             match r {
@@ -337,6 +368,7 @@ fn Depots(
                             }).collect_view()}
                         </ul>
                     </div>
+                    <ChoisirDocuments id="cdt-rendu-doc" choisis=documents/>
                     <div class="cdt-actions">
                         <Bouton soumettre=true en_cours=en_cours>"Déposer"</Bouton>
                         <Bouton variante=Variante::Secondaire en_cours=en_cours on_click=Callback::new(brouillon)>"Enregistrer le brouillon"</Bouton>

@@ -141,7 +141,7 @@ fn Astreintes() -> impl IntoView {
             })}
             <ChampTexte id="ast-debut" libelle="Du" valeur=debut genre="date"/>
             <ChampTexte id="ast-fin" libelle="Au" valeur=fin genre="date"/>
-            <ChampTexte id="ast-tel" libelle="Numéro de service (facultatif)" valeur=telephone/>
+            <ChampTexte id="ast-tel" libelle="Numéro de service (il reçoit le SMS d'alerte ; vide : numéro du compte)" valeur=telephone/>
             <Case id="ast-remplacer" libelle="Remplacer l'astreinte déjà prévue (échange)" coche=remplacer/>
             <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                 let Ok(a) = Uuid::parse_str(&agent.get_untracked()) else { return };

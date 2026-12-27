@@ -33,6 +33,45 @@ pub fn PageIdentiteDocuments() -> impl IntoView {
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
             Some(Ok(d)) => view! { <Reglage initial=d/> }.into_any(),
         }}
+        <Elimination/>
+    }
+}
+
+/// Lot D9. Absent pour qui n'a pas le droit de le lire (le serveur refuse).
+#[component]
+fn Elimination() -> impl IntoView {
+    let etat =
+        LocalResource::new(|| async move { session::client().elimination_documents().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| etat.refetch()));
+    let regler = move |actif: bool| {
+        ecriture.lancer(async move {
+            let r = session::client().regler_elimination_documents(actif).await;
+            // Refusé : la case doit redire l'état réel, pas celui qu'on a tenté.
+            if r.is_err() {
+                etat.refetch();
+            }
+            r?;
+            Ok(if actif {
+                "Effacement allumé."
+            } else {
+                "Effacement éteint."
+            }
+            .to_string())
+        });
+    };
+    view! {
+        {move || etat.get().and_then(Result::ok).map(|actif| view! {
+            <fieldset>
+                <legend>"Fin de conservation"</legend>
+                <label>
+                    <input type="checkbox" prop:checked=actif
+                        on:change=move |ev| regler(event_target_checked(&ev))/>
+                    " Effacer les fichiers des documents des lots validés"
+                </label>
+                <p>"Éteint : rien n'est effacé, les lots attendent. Allumez après l'avis de votre délégué à la protection des données. Un effacement est définitif ; les bulletins de paie ne sont pas concernés."</p>
+                <RetourEcriture ecriture=ecriture/>
+            </fieldset>
+        })}
     }
 }
 

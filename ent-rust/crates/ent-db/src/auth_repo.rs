@@ -722,7 +722,7 @@ impl PgAuthRepo {
                        THEN now() + make_interval(days => $2)
                        ELSE now() + make_interval(hours => $3) END,
                    inactivite_max_secs = CASE WHEN client = 'mobile' AND assurance = 'passkey' AND (appareil_id IS NOT NULL OR NOT $5)
-                       THEN NULL ELSE $4 END,
+                       THEN NULL ELSE least(coalesce(inactivite_max_secs, $4), $4) END,
                    last_seen_at = now()
              WHERE id = $1 AND portee = 'enrolement' AND revoked_at IS NULL
             "#,
@@ -732,6 +732,20 @@ impl PgAuthRepo {
         .bind(session_web_max_heures() as i32)
         .bind(inactivite)
         .bind(self.session_liee)
+        .execute(&self.pool)
+        .await
+        .map_err(|_| AuthError::InvalidSession)?;
+        Ok(())
+    }
+
+    /// Raccourcit le délai d'inactivité d'une session (poste partagé) ; ne l'allonge jamais.
+    pub async fn borner_inactivite(&self, session_id: Uuid, secondes: i32) -> Result<(), AuthError> {
+        sqlx::query(
+            "UPDATE ent_session SET inactivite_max_secs = least(coalesce(inactivite_max_secs, $2), $2)
+              WHERE id = $1 AND revoked_at IS NULL AND (inactivite_max_secs IS NULL OR inactivite_max_secs > $2)",
+        )
+        .bind(session_id)
+        .bind(secondes)
         .execute(&self.pool)
         .await
         .map_err(|_| AuthError::InvalidSession)?;

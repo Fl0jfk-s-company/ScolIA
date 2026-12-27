@@ -9,7 +9,7 @@ description = "Postgres local ENT — garde URL, migrations, repos socle élève
 [features]
 # Labo : cast Harry Potter, mot de passe public `LABO_PASSWORD`, scénarios.
 # DÉSACTIVÉE par défaut ; jamais dans l'image de production (L4).
-labo = ["ent-db-noyau/labo"]
+labo = ["ent-db-noyau/labo", "ent-visio/simule"]
 
 [dependencies]
 ent-db-noyau = { path = "../ent-db-noyau" }
@@ -57,7 +57,7 @@ sha2 = "0.10"
 # de secret de Shamir (`blahaj`, MIT, reprise corrigée de `sharks`).
 crypto_box = { version = "0.9.1", features = ["seal"] }
 blahaj = "0.7"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
 url = "2"
 unicode-normalization = "0.1"
 uuid = { workspace = true }

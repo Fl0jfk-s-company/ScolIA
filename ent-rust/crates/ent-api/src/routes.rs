@@ -158,6 +158,15 @@ pub fn router() -> Router<AppState> {
         )
         .route("/auth/oidc/{slug}/start", post(oidc_start))
         .route("/auth/oidc/complete", post(oidc_complete))
+        .route("/auth/oidc/{slug}/lier", post(oidc_lier_start))
+        .route("/auth/oidc/lier/terminer", post(oidc_lier_terminer))
+        // X8 : mêmes services sous `/sso`, que le relais web peut appeler (aucune de ces routes n'émet de jeton).
+        .route("/sso/publics", get(oidc_public_providers))
+        .route("/sso/reglage", get(sso_reglage).put(sso_reglage_definir))
+        .route("/sso/fournisseurs", get(list_oidc_providers).put(upsert_oidc_provider))
+        .route("/sso/fournisseurs/{slug}", delete(delete_oidc_provider))
+        .route("/sso/mes-liens", get(sso_mes_liens))
+        .route("/sso/mes-liens/{slug}", delete(sso_delier))
         .route("/auth/logout", post(logout))
         .route("/auth/password", post(change_password))
         .route("/auth/forgot-password", post(forgot_password))
@@ -693,6 +702,9 @@ pub fn router() -> Router<AppState> {
         // M9a : départ d'un personnel, redistribution de ses fils (MSG-182, direction).
         .route("/messagerie/departs/{user_id}/fils", get(proposer_redistribution_depart))
         .route("/messagerie/departs/{user_id}/redistribuer", post(redistribuer_fils_depart))
+        // M9 : partage des conversations avec un suppléant pendant une absence (direction).
+        .route("/messagerie/suppleances/{user_id}/confier", post(confier_au_suppleant))
+        .route("/messagerie/suppleances/{user_id}/terminer", post(terminer_suppleance))
         // M10c : signalements (MSG-220) et leur traitement par la direction (MSG-222).
         .route("/messagerie/fils/{id}/signalements", post(signaler_fil))
         .route("/messagerie/signalements", get(signalements_ouverts))
@@ -871,6 +883,11 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::materiel_cles::routes());
     let r = r.merge(crate::materiel_astreinte::routes());
     let r = r.merge(crate::materiel_securite::routes());
+    let r = r.merge(crate::materiel_conventions::routes());
+    let r = r.merge(crate::materiel_pertes::routes());
+    let r = r.merge(crate::materiel_pilotage::routes());
+    let r = r.merge(crate::materiel_rentree::routes());
+    let r = r.merge(crate::materiel_resa::routes());
     let r = r.merge(crate::messagerie_m3::routes());
     let r = r.merge(crate::messagerie_m2_m4::routes());
     let r = r.merge(crate::messagerie_collegues::routes(
@@ -885,6 +902,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::repas_famille::routes());
     // Socle 40, lots R2 (self), R3 (prévision), R9 et R12 (gaspillage, hygiène).
     let r = r.merge(crate::repas_r2::routes());
+    let r = r.merge(crate::repas_r10::routes());
     let r = r.merge(crate::repas_r3::routes());
     let r = r.merge(crate::repas_r9_r12::routes());
     // Socle 40, R1 (écrans), R6, R7, R8 (`repas_gestion.rs`).
@@ -900,6 +918,10 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::dossier_appel::routes());
     // Socle 33, lot VI1c : visio, salle d'un rendez-vous (`visio.rs`).
     let r = r.merge(crate::visio::routes());
+    // Socle 33, lots VI1 à VI5 et VI10 : classe virtuelle (`visio_classe.rs`).
+    let r = r.merge(crate::visio_classe::routes());
+    // Socle 33, lots VI6, VI7, VI8, VI12 : continuité, enregistrement, exploitation.
+    let r = r.merge(crate::visio_continuite::routes()).merge(crate::visio_enregistrement::routes());
     // Socle 42, lot V0c : prestataires, devis, commandes, avenants, boîte de réception (`voyages_achats.rs`).
     let r = r.merge(crate::voyages_achats::routes());
 
@@ -960,6 +982,9 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::assiduite_verification::routes());
     let r = r.merge(crate::assiduite_tableau::routes());
     let r = r.merge(crate::portail::routes());
+    let r = r.merge(crate::mise_en_service::routes());
+    let r = r.merge(crate::support_aide::routes());
+    let r = r.merge(crate::activation_lettre::routes());
     let r = r.merge(crate::afaire::routes());
     let r = r.merge(crate::recherche::routes());
     // Demandes et flux de travail (socle N1, lot N1-4 : `demandes.rs`).
@@ -978,6 +1003,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::edt_t6::routes());
     let r = r.merge(crate::edt_t1::routes());
     let r = r.merge(crate::edt_t13::routes());
+    let r = r.merge(crate::edt_generation::routes());
     let r = r.merge(crate::edt_t9::routes());
     let r = r.merge(crate::edt_ateliers::routes());
     // Socle 2, lot S2-7 : évaluations, conseils, bulletins, livrets.
@@ -1136,6 +1162,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::instances_l28::routes());
     let r = r.merge(crate::vie_eleves::routes());
     let r = r.merge(crate::espace_elu::routes());
+    let r = r.merge(crate::representants::routes());
     let r = r.merge(crate::competences_c2::routes());
     let r = r.merge(crate::competences_c7::routes());
     let r = r.merge(crate::competences_c3::routes());
@@ -1239,6 +1266,10 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::stages::routes());
     // Stages, lot ST1 (c) : convention et signatures (dont les routes publiques du lien personnel).
     let r = r.merge(crate::stages_convention::routes());
+    let r = r.merge(crate::stages_suivi::routes());
+    let r = r.merge(crate::stages_attestation::routes());
+    let r = r.merge(crate::stages_incidents::routes());
+    let r = r.merge(crate::stages_visites::routes());
     // Socle 7, lot D3 : vérification publique des documents (routes SANS session, liste fermée de la matrice).
     let r = r.merge(crate::documents_verif::routes());
     // Socle 7, lot D12 (courrier) : registre du courrier.
@@ -2758,6 +2789,12 @@ pub struct OidcCompleteBody {
 }
 
 #[derive(Deserialize)]
+pub struct SsoLierBody {
+    #[serde(default)]
+    pub current_password: String,
+}
+
+#[derive(Deserialize)]
 pub struct OidcUpsertBody {
     pub slug: String,
     pub libelle: String,
@@ -3176,6 +3213,98 @@ pub(crate) fn oidc_binding_from_headers(headers: &HeaderMap) -> String {
         .find(|(k, _)| *k == OIDC_BINDING_COOKIE)
         .map(|(_, v)| v.trim().to_string())
         .unwrap_or_default()
+}
+
+/// La personne connectée ouvre un parcours pour lier son compte externe.
+///
+/// Le mot de passe actuel est redemandé, comme pour ajouter une passkey : sinon une session laissée ouverte suffirait à
+/// poser une porte d'entrée durable.
+async fn oidc_lier_start(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(slug): Path<String>,
+    Json(body): Json<SsoLierBody>,
+) -> Result<(HeaderMap, Json<OidcStartDto>), (StatusCode, String)> {
+    // Une session ouverte par un fournisseur externe ne sert pas à en lier un autre.
+    if session.assurance == ent_db::AssuranceSession::Sso {
+        return Err((StatusCode::FORBIDDEN, "connectez-vous avec votre mot de passe ou votre passkey pour lier un compte".into()));
+    }
+    state
+        .ent
+        .verifier_mot_de_passe_actuel(session.etablissement_id, session.user_id, &body.current_password)
+        .await
+        .map_err(|e| map_compte_sensible(&e).unwrap_or_else(|| map_db(e)))?;
+    let (url, binding) = state
+        .ent
+        .oidc_lier_start(session.etablissement_id, session.user_id, &slug)
+        .await
+        .map_err(|e| match e {
+            ent_db::EntDbError::Forbidden => (
+                StatusCode::FORBIDDEN,
+                "Votre compte doit d'abord avoir une passkey : ajoutez-la dans « Sécurité du compte », puis recommencez.".into(),
+            ),
+            autre => map_oidc(autre),
+        })?;
+    let mut headers = HeaderMap::new();
+    headers.insert(axum::http::header::SET_COOKIE, oidc_binding_cookie(&binding, OIDC_BINDING_MAX_AGE_SECS));
+    headers.insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
+    Ok((headers, Json(OidcStartDto { url })))
+}
+
+async fn oidc_lier_terminer(
+    State(state): State<AppState>,
+    session: EntSession,
+    headers: HeaderMap,
+    Json(body): Json<OidcCompleteBody>,
+) -> Result<(HeaderMap, StatusCode), (StatusCode, String)> {
+    let binding = oidc_binding_from_headers(&headers);
+    state
+        .ent
+        .oidc_lier_terminer(session.etablissement_id, session.user_id, &session.role, &body.code, &body.state, &binding)
+        .await
+        .map_err(map_oidc)?;
+    let mut out = HeaderMap::new();
+    out.insert(axum::http::header::SET_COOKIE, oidc_binding_cookie("", 0));
+    Ok((out, StatusCode::NO_CONTENT))
+}
+
+async fn sso_reglage(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Result<Json<ent_db::SsoReglage>, (StatusCode, String)> {
+    state.ent.sso_reglage_a(session.etablissement_id, &session.role).await.map(Json).map_err(map_oidc)
+}
+
+async fn sso_reglage_definir(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(body): Json<ent_db::SsoReglage>,
+) -> Result<Json<ent_db::SsoReglage>, (StatusCode, String)> {
+    state
+        .ent
+        .sso_reglage_definir_a(session.etablissement_id, session.user_id, &session.role, body)
+        .await
+        .map(Json)
+        .map_err(map_oidc)
+}
+
+async fn sso_mes_liens(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Result<Json<Vec<String>>, (StatusCode, String)> {
+    state.ent.sso_mes_liens_a(session.etablissement_id, session.user_id).await.map(Json).map_err(map_oidc)
+}
+
+async fn sso_delier(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(slug): Path<String>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    if state.ent.sso_delier_a(session.etablissement_id, session.user_id, &session.role, &slug).await.map_err(map_oidc)? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err((StatusCode::NOT_FOUND, "aucun compte lié à ce fournisseur".into()))
+    }
 }
 
 /// Retour de l'IdP : vérifie l'`id_token`, rattache au compte local et ouvre
@@ -10589,6 +10718,44 @@ async fn redistribuer_fils_depart(
         .await
         .map_err(map_db)?;
     Ok(Json(v))
+}
+
+#[derive(serde::Deserialize)]
+struct SuppleanceBody {
+    suppleant_user_id: Uuid,
+}
+
+#[derive(serde::Serialize)]
+struct SuppleanceDto {
+    conversations: usize,
+}
+
+async fn confier_au_suppleant(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(user_id): Path<Uuid>,
+    Json(b): Json<SuppleanceBody>,
+) -> Result<Json<SuppleanceDto>, (StatusCode, String)> {
+    let conversations = state
+        .ent
+        .confier_au_suppleant_for_actor(session.etablissement_id, session.user_id, &session.role, user_id, b.suppleant_user_id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(SuppleanceDto { conversations }))
+}
+
+async fn terminer_suppleance(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(user_id): Path<Uuid>,
+    Json(b): Json<SuppleanceBody>,
+) -> Result<Json<SuppleanceDto>, (StatusCode, String)> {
+    let conversations = state
+        .ent
+        .terminer_suppleance_for_actor(session.etablissement_id, session.user_id, &session.role, user_id, b.suppleant_user_id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(SuppleanceDto { conversations }))
 }
 
 #[derive(serde::Deserialize)]

@@ -1466,7 +1466,7 @@ impl PgEnt {
         {
             return Err(interdit());
         }
-        if doc.etat == "brouillon" {
+        if doc.etat == "brouillon" || doc.etat == "elimine" {
             return Err(introuvable());
         }
         let numero = version.unwrap_or(doc.version_courante);
