@@ -894,6 +894,7 @@ mod tests_rgpd_g5_http;
 mod tests_rgpd_g12_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_conformite_http;
+#[cfg(all(test, feature = "labo"))]
 mod tests_activation_lettre_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_support_aide_http;
