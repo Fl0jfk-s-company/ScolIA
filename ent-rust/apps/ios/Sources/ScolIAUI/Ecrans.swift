@@ -750,9 +750,14 @@ struct EcranFil: View {
     @State private var demandes: Set<String> = []
     @State private var demandees: Set<String> = []
 
+    @State private var contexte: ContexteFil?
+
     var body: some View {
         List {
             Chargeur(modele: modele, cle: "\(filId)#\(rechargement)", charger: { direct(try await modele.client!.fil(filId)) }) { d, _ in
+                if let absents = contexte?.absents, !absents.isEmpty {
+                    Section { ForEach(absents, id: \.nom) { a in Text(a.phrase).font(.footnote) } }
+                }
                 Section(d.fil.sujet) {
                     ForEach(d.messages) { m in
                         VStack(alignment: .leading, spacing: 4) {
@@ -765,11 +770,18 @@ struct EcranFil: View {
                             if let moi = modele.monUserId, m.auteurUserId != moi {
                                 SignalerMessageMobile(modele: modele, filId: filId, messageId: m.id) { rechargement += 1 }
                             }
+                            ForEach(contexte?.cartes.filter { $0.messageId == m.id } ?? [], id: \.nature) { c in
+                                if let l = c.libelle { Label("À faire : \(l)", systemImage: "arrow.forward.circle").font(.footnote) }
+                            }
                             ForEach(m.pieces) { p in
                                 NavigationLink("Ouvrir \(PiecesMessage.libelle(p))") { VisionneusePiece(modele: modele, piece: p) }
                             }
                         }
                     }
+                }
+                // Raccourcis joints et réponse d'absence : un échec laisse la conversation lisible.
+                .task(id: d.messages.map(\.id)) {
+                    contexte = try? await modele.client!.contexteConversation(filId)
                 }
                 // Traductions d'office, une seule fois par message.
                 .task(id: d.messages.map(\.id)) {

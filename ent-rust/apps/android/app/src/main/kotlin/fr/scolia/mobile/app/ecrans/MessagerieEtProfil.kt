@@ -49,6 +49,10 @@ import fr.scolia.mobile.app.ui.MessageErreur
 import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.app.ui.dateFr
 import fr.scolia.mobile.core.Chemins
+import fr.scolia.mobile.core.ContexteFil
+import fr.scolia.mobile.core.contexteConversation
+import fr.scolia.mobile.core.libelleCarte
+import fr.scolia.mobile.core.phraseAbsence
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.EtatConnexion
 import fr.scolia.mobile.core.Lecture
@@ -183,6 +187,17 @@ private fun EcranFil(modele: AppModele, filId: String, retour: () -> Unit) {
             }
         }
         LaunchedEffect(d.messages) { Traductions.aDemander(d.messages, demandees).forEach(::traduire) }
+        // Raccourcis joints et réponse d'absence : un échec laisse la conversation lisible.
+        var contexte by remember(filId) { mutableStateOf(ContexteFil()) }
+        LaunchedEffect(d.messages) {
+            try {
+                contexte = client.contexteConversation(filId)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+        contexte.absents.forEach { Text(phraseAbsence(it), style = MaterialTheme.typography.bodySmall) }
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
             items(d.messages, key = { it.id }) { m ->
                 Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
@@ -196,6 +211,8 @@ private fun EcranFil(modele: AppModele, filId: String, retour: () -> Unit) {
                             signaler = { appeler { client.signalerTraduction(filId, m.id) } },
                         )
                         val moi = (modele.etat as? EtatConnexion.Connecte)?.me?.userId
+                        contexte.cartes.filter { it.messageId == m.id }.mapNotNull { libelleCarte(it.nature) }
+                            .forEach { Text("À faire : $it", style = MaterialTheme.typography.labelMedium) }
                         if (moi != null && MessagerieGestes.peutGerer(m.auteurUserId, m.corps, moi)) {
                             GestesMessageMobile(modele, m.id, m.corps, recharger)
                         }
