@@ -51,6 +51,8 @@ pub mod comptabilite_regie;
 pub mod comptabilite_reglementaire;
 pub mod comptes_invitations;
 pub mod conseils;
+/// Socle 27 : gels, lots d'élimination, réquisitions, fin de contrat, versement aux archives.
+pub mod conservation;
 pub mod demandes;
 pub mod discipline;
 pub mod discipline_d1;

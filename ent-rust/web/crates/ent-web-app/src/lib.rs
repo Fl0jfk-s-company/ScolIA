@@ -643,6 +643,12 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("rgpd/durees") view=modules::rgpd_conformite::PageDureesConservation/>
                         <Route path=path!("rgpd/analyse-impact") view=modules::rgpd_conformite::PageAnalyseImpact/>
                         <Route path=path!("rgpd/acces") view=modules::acces_controle::PageAccesDossiers/>
+                        <Route path=path!("rgpd/conservation") view=modules::rgpd_conservation::PageConservation/>
+                        <Route path=path!("rgpd/conservation/lots/:id") view=modules::rgpd_conservation::PageLotConservation/>
+                        <Route path=path!("rgpd/gels") view=modules::rgpd_conservation::PageGels/>
+                        <Route path=path!("rgpd/requisitions") view=modules::rgpd_conservation::PageRequisitions/>
+                        <Route path=path!("rgpd/archives") view=modules::rgpd_conservation::PageArchives/>
+                        <Route path=path!("rgpd/fin-contrat") view=modules::rgpd_conservation::PageFinContrat/>
                         <Route path=path!("stages") view=modules::stages::PageStages/>
                         <Route path=path!("stages/mes-conventions") view=modules::stages::PageMesConventions/>
                         <Route path=path!("stages/organismes/:id") view=modules::stages::PageOrganisme/>

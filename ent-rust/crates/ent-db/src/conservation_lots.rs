@@ -281,8 +281,9 @@ impl PgEnt {
             tx.commit().await?;
             return Ok(None);
         }
-        // Deux personnes pour détruire des dossiers d'élèves (R-RG7).
-        let double = sort == "destruction" && retenus.iter().any(|(t, _)| t == "eleve");
+        // Deux personnes pour détruire, ou trier puis effacer, des dossiers d'élèves (R-RG7).
+        let double = matches!(sort.as_str(), "destruction" | "tri")
+            && retenus.iter().any(|(t, _)| t == "eleve");
         let id = Uuid::new_v4();
         let graine =
             i64::from_le_bytes(Uuid::new_v4().as_bytes()[..8].try_into().expect("8 octets")) >> 1;
@@ -351,18 +352,12 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let n: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM cons_echeance e
-              WHERE e.etablissement_id = $1 AND e.categorie_code = $2 AND e.etat = 'intermediaire'
-                AND e.sort_le IS NOT NULL AND e.sort_le <= $3
-                AND NOT EXISTS (SELECT 1 FROM cons_gel g WHERE g.etablissement_id = e.etablissement_id
-                                 AND g.objet_type = e.objet_type AND g.objet_id = e.objet_id AND g.leve_le IS NULL)
-                AND NOT (e.objet_type = 'eleve' AND public.ent_dis_eleve_gele(e.etablissement_id, e.objet_id))
-                AND NOT EXISTS (SELECT 1 FROM rgp_demande d WHERE d.etablissement_id = e.etablissement_id
-                                 AND d.etat NOT IN ('close', 'refusee')
-                                 AND ((d.sujet_type = e.objet_type AND d.sujet_id = e.objet_id)
-                                      OR EXISTS (SELECT 1 FROM rgp_demande_sujet s
-                                                  WHERE s.etablissement_id = d.etablissement_id AND s.demande_id = d.id
-                                                    AND s.sujet_type = e.objet_type AND s.sujet_id = e.objet_id)))",
+            &format!(
+                "SELECT count(*) FROM cons_echeance e
+                  WHERE e.etablissement_id = $1 AND e.categorie_code = $2 AND e.etat = 'intermediaire'
+                    AND e.sort_le IS NOT NULL AND e.sort_le <= $3 AND {}",
+                crate::conservation_socles::SANS_BLOCAGE
+            ),
         )
         .bind(etab)
         .bind(categorie_code)

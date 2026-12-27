@@ -362,6 +362,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("acc_nom_communique", "conformite", Portee::Etablissement).perso(),
     t("acc_purge", "conformite", Portee::Technique),
     t("acc_trace", "conformite", Portee::Etablissement).perso(),
+    t("arc_versement", "conformite", Portee::Etablissement).perso().fichiers(Fichiers::Objet),
+    t("arc_versement_objet", "conformite", Portee::Etablissement).perso(),
     t("brs_aide_attribution", "finances", Portee::Etablissement).perso().export(),
     t("brs_aide_dispositif", "finances", Portee::Etablissement),
     t("brs_bareme", "finances", Portee::Etablissement),
@@ -428,6 +430,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("cons_echeance", "conformite", Portee::Etablissement).perso(),
     t("cons_effacement", "conformite", Portee::Etablissement).perso(),
     t("cons_execution", "conformite", Portee::Etablissement),
+    t("cons_fichier_a_retirer", "conformite", Portee::Etablissement).fichiers(Fichiers::Objet),
     t("cons_fin_contrat", "conformite", Portee::Etablissement).perso(),
     t("cons_fin_contrat_approbation", "conformite", Portee::Etablissement).perso(),
     t("cons_gel", "conformite", Portee::Etablissement).perso(),
@@ -437,6 +440,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("cons_lot_journal", "conformite", Portee::Etablissement).perso(),
     t("cons_lot_objet", "conformite", Portee::Etablissement).perso(),
     t("cons_lot_validation", "conformite", Portee::Etablissement).perso(),
+    t("cons_piece", "conformite", Portee::Etablissement).perso().fichiers(Fichiers::Objet),
     // Socle 27, G1 : règles de conservation décidées par l'établissement ; le catalogue est dans le code.
     t("cons_reglage_sortie", "conformite", Portee::Etablissement).perso(),
     t("cons_regle", "conformite", Portee::Etablissement).perso(),
@@ -895,6 +899,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_competence_evaluation", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_competence_evaluation_journal", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_competence_item", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_compte_inactivite", "identite_acces", Portee::Technique).perso(),
     t("ent_conflit_interet", "identite_acces", Portee::Etablissement).perso().export(),
     t("ent_conseil_classe", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_conseil_classe_dossier", "evaluations_pedagogie", Portee::Etablissement).perso().export()

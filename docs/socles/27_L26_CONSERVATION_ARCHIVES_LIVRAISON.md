@@ -1,0 +1,48 @@
+# Socle 27, L26 — Fin de conservation, archives, réquisitions et fin de contrat (livraison)
+
+**État (2026-12-27)** : implémenté, essayé en local. Non validé pilote ; aucune suppression réelle n'a eu lieu hors des bases d'essai. Conception : `27_RGPD_ARCHIVES.md` (lots G6 à G8, G10). Migrations 7267 et 7269.
+
+## Ce que fait l'établissement
+| Besoin | Où |
+|---|---|
+| Voir ce qui a atteint sa durée, ce qui est protégé, ce qui arrive dans l'année (des nombres, jamais un nom) | Conformité, « Fin de conservation » |
+| Protéger un dossier (recours, contentieux, signalement, limitation), revoir ou lever la protection | idem, « Dossiers protégés » |
+| Relire un échantillon, retirer un dossier avec un motif, choisir ce qui va aux archives (tous, un sur N, initiales), valider, joindre le visa, supprimer | idem, « Relectures » |
+| Bordereau d'élimination (PDF, tableur) et certificat de destruction, sans nom | idem |
+| Préparer un versement (dossiers retenus ou registre des élèves d'une année close), le télécharger, noter la transmission puis l'accusé | « Archives » |
+| Réquisition avec sa pièce, protection immédiate, remises, clôture | « Réquisitions » |
+| Fin de contrat : export vérifié, archives remises, approbation par deux personnes | « Fin de contrat » |
+| Suivre plusieurs établissements | « Mes établissements » |
+
+## Garanties
+- Rien ne se supprime sans **règle validée**, relecture ouverte, validation (deux personnes pour un dossier d'élève), visa lorsqu'il est exigé, puis mot de passe ou passkey de la personne qui lance. La tâche de fond prépare les relectures en janvier et en juillet et finit une exécution interrompue ; elle n'en lance jamais.
+- Un dossier protégé, réquisitionné ou visé par une demande de droit ouverte n'entre dans aucun lot ; il est revérifié au moment de l'effacer.
+- Un dossier mis à part pour les archives ne s'efface qu'après l'**accusé de réception**.
+- La base ne lève ses gardes « ajout seul » que pour l'objet d'un lot en exécution (`ent_sort_final_en_cours`).
+- Les fichiers du stockage partent avec leur fiche, avec reprise en cas d'échec (`cons_fichier_a_retirer`). Contrôle automatique le lendemain ; le résultat figure au certificat.
+- Après une restauration, `ent-api rejouer-suppressions <instant> [--executer]` refait les suppressions postérieures à la sauvegarde, d'après une copie du registre gardée hors de la base. À lancer **avant** la réouverture.
+
+## Ce que l'exécution traite
+| Catégorie | Objet | Effet |
+|---|---|---|
+| `vs.justificatif` | année d'un élève | mots d'excuse, déclarations et justificatifs supprimés, absences gardées |
+| `eva.note` | année d'un élève | notes supprimées, bulletins gardés |
+| `sta.stage` | stage | stage, suivi et convention supprimés |
+| `scol.dossier` | élève | anonymisation : il reste une ligne « Ancien élève » |
+
+Les autres catégories ont leur nettoyage propre ou n'ont pas d'exécuteur : elles se conservent et l'écran le dit. Pour en ajouter une : une ligne dans `GENRES` (`conservation_socles.rs`) et un essai.
+
+## Versement aux archives
+Paquet ZIP au format SEDA 2.2 (`manifest.xml` et `content/`), contrôlé sur le schéma publié. ScolIA prépare le versement ; ce n'est pas un système d'archivage électronique (R-RG23). **À vérifier avec un service d'archives réel** : accord de versement, règles de gestion et métadonnées demandées.
+
+## Exploitation (aucune route web)
+- `ent-api supprimer-etablissement <uuid>` : essai à blanc par défaut ; `--executer --nom` exige une fin de contrat approuvée.
+- `ent-api comptes-inactifs compter|prevenir|anonymiser` : comptes sans rattachement ni connexion depuis 36 mois, prévenus 30 jours avant.
+
+## Alerte d'urgence et mise en sûreté
+La preuve d'identité se demande **après** l'envoi, dans les 30 minutes, sur le web et les applis. L'alerte est déjà partie : un refus ou un oubli ne la retient ni ne la ralentit.
+
+## Limites
+- Les durées restent à valider par l'établissement avec son délégué à la protection des données ; sans validation, rien n'est recensé.
+- Un versement est limité à 300 Mo par paquet.
+- La suppression réelle d'un établissement n'a été essayée que sur une base d'essai.

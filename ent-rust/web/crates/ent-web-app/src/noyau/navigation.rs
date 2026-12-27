@@ -1922,6 +1922,14 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         || moteur.peut_recevoir_demandes_droits()
         || moteur.peut_gerer_violations()
         || moteur.peut_consulter_traces_acces()
+        || [
+            "conservation.geler",
+            "conservation.requisition.gerer",
+            "conservation.fin_contrat.preparer",
+            "conservation.fin_contrat.approuver",
+        ]
+        .iter()
+        .any(|a| moteur.a_etablissement(a))
     {
         v.push(entree(
             "Protection des données",
@@ -2418,6 +2426,10 @@ mod tests {
             "droits.recevoir",
             "violations.gerer",
             "acces.consulter_traces",
+            "conservation.geler",
+            "conservation.requisition.gerer",
+            "conservation.fin_contrat.preparer",
+            "conservation.fin_contrat.approuver",
         ] {
             let m = DroitsMoteur::new(vec![droit(action, "etablissement")]);
             let v = adresses(droits_du_role("direction"), &m);

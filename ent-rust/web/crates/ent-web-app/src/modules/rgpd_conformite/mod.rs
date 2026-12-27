@@ -6,6 +6,7 @@
 //! | Registre des traitements | `/web/rgpd/registre` | `conformite.lire` ; compléter `conformite.gerer` ; valider `conformite.valider` |
 //! | Durées de conservation | `/web/rgpd/durees` | idem ; ajuster `conservation.regles.proposer` ; valider `conservation.regles.valider` |
 //! | Analyse d'impact | `/web/rgpd/analyse-impact` | idem registre |
+//! | Fin de conservation, « ne pas supprimer », réquisitions, archives, fin de contrat | `/web/rgpd/…` | voir `rgpd_conservation` |
 //!
 //! Règle d'écran : tout arrive prérempli, l'établissement garde ou modifie. Rien n'est jamais dit « conforme » (R-RG9).
 
@@ -18,6 +19,7 @@ pub use durees::PageDureesConservation;
 pub use impact::PageAnalyseImpact;
 pub use registre::PageRegistreTraitements;
 
+use ent_web_api::conservation_types::ConformiteEtablissementDto;
 use ent_web_api::rgpd_conformite_types::{
     DocumentBody, DocumentConformiteDto, MentionDto, PointOuvertDto, TableauConformiteDto,
 };
@@ -53,6 +55,44 @@ fn ecrans(m: &DroitsMoteur) -> Vec<(&'static str, &'static str, &'static str)> {
             "/web/rgpd/analyse-impact",
             "Analyse d'impact",
             "Les risques pour les personnes et les mesures prises.",
+        ));
+    }
+    let lire = m.a_etablissement("conformite.lire");
+    if lire {
+        v.push((
+            "/web/rgpd/conservation",
+            "Fin de conservation",
+            "Ce qui arrive au bout de sa durée, à relire avant suppression.",
+        ));
+    }
+    if lire || m.a_etablissement("conservation.geler") {
+        v.push((
+            "/web/rgpd/gels",
+            "Ne pas supprimer",
+            "Les dossiers gardés pour une raison précise.",
+        ));
+    }
+    if m.a_etablissement("conservation.requisition.gerer") {
+        v.push((
+            "/web/rgpd/requisitions",
+            "Réquisitions",
+            "Quand une autorité demande un dossier.",
+        ));
+    }
+    if lire {
+        v.push((
+            "/web/rgpd/archives",
+            "Archives",
+            "Préparer les versements au service d'archives.",
+        ));
+    }
+    if m.a_etablissement("conservation.fin_contrat.preparer")
+        || m.a_etablissement("conservation.fin_contrat.approuver")
+    {
+        v.push((
+            "/web/rgpd/fin-contrat",
+            "Fin de contrat",
+            "Récupérer vos données avant de partir.",
         ));
     }
     if m.peut_recevoir_demandes_droits() {
@@ -110,10 +150,55 @@ pub fn PageConformite() -> impl IntoView {
             </ul>
         </section>
         <Show when=move || lire.get()>
+            <SectionEtablissements/>
             <SectionTableau/>
             <SectionMentions/>
         </Show>
     }
+}
+
+/// Qui suit plusieurs établissements voit les nombres de chacun. Une seule ligne : rien à comparer.
+#[component]
+fn SectionEtablissements() -> impl IntoView {
+    let lignes = LocalResource::new(|| async { session::client().rgpd_mes_etablissements().await });
+    view! {
+        {move || match lignes.get() {
+            None => ().into_any(),
+            Some(Err(e)) => view! {
+                <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| lignes.refetch())/>
+            }.into_any(),
+            Some(Ok(l)) if l.len() < 2 => ().into_any(),
+            Some(Ok(l)) => view! {
+                <section class="classe-section" aria-labelledby="rgpd-etablissements">
+                    <h2 id="rgpd-etablissements">"Mes établissements"</h2>
+                    <ul class="ui-liste">
+                        {l.into_iter().map(|e| view! {
+                            <li class="ui-liste__element">
+                                <div class="ui-liste__principal">
+                                    <span class="ui-liste__titre">{e.nom.clone()}</span>
+                                    <span class="ui-liste__detail">{nombres_etablissement(&e)}</span>
+                                </div>
+                                {e.courant.then(|| view! {
+                                    <Badge libelle="Établissement affiché" ton=TonEtat::Info/>
+                                })}
+                            </li>
+                        }).collect_view()}
+                    </ul>
+                </section>
+            }.into_any(),
+        }}
+    }
+}
+
+fn nombres_etablissement(e: &ConformiteEtablissementDto) -> String {
+    format!(
+        "Points nécessaires : {}. Demandes ouvertes : {}, dont {} en retard. Violations ouvertes : {}. Durées à valider : {}.",
+        e.points_bloquants,
+        e.demandes_ouvertes,
+        e.demandes_en_retard,
+        e.violations_ouvertes,
+        e.durees_non_validees
+    )
 }
 
 #[component]
@@ -309,6 +394,13 @@ mod tests {
         }]);
         let v: Vec<_> = ecrans(&m).into_iter().map(|e| e.0).collect();
         assert_eq!(v, ["/web/rgpd/demandes"]);
+        let m = DroitsMoteur::new(vec![ent_web_api::DroitEffectif {
+            action: "conservation.fin_contrat.approuver".into(),
+            portee: "etablissement".into(),
+            cibles: Vec::new(),
+        }]);
+        let v: Vec<_> = ecrans(&m).into_iter().map(|e| e.0).collect();
+        assert_eq!(v, ["/web/rgpd/fin-contrat"]);
     }
 
     #[test]

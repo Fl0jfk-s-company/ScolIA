@@ -4,6 +4,7 @@ use ent_api::{app, boot_from_env};
 mod console_contacts;
 mod console_contrat;
 mod console_support;
+mod console_suppression;
 mod console_violations;
 use tracing_subscriber::EnvFilter;
 
@@ -79,6 +80,20 @@ fn main() {
     }
     if args.first().map(String::as_str) == Some("plateforme-violation") {
         let code = rt.block_on(console_violations::lancer(&args[1..]));
+        std::process::exit(code);
+    }
+    // Exploitation : fin de contrat (suppression d'un établissement) et comptes inactifs, sans route web.
+    if args.first().map(String::as_str) == Some("supprimer-etablissement") {
+        let code = rt.block_on(console_suppression::lancer_suppression(&args[1..]));
+        std::process::exit(code);
+    }
+    if args.first().map(String::as_str) == Some("comptes-inactifs") {
+        let code = rt.block_on(console_suppression::lancer_comptes(&args[1..]));
+        std::process::exit(code);
+    }
+    // Après une restauration, avant la réouverture : refait les suppressions postérieures à la sauvegarde.
+    if args.first().map(String::as_str) == Some("rejouer-suppressions") {
+        let code = rt.block_on(console_suppression::lancer_rejeu(&args[1..]));
         std::process::exit(code);
     }
     rt.block_on(run_api());
