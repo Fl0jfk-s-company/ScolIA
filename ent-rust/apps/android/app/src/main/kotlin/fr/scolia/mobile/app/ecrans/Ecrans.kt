@@ -52,6 +52,8 @@ import fr.scolia.mobile.core.ligneAnniversaires
 import fr.scolia.mobile.core.Absence
 import fr.scolia.mobile.core.Appel
 import fr.scolia.mobile.core.AppelHorsLigne
+import fr.scolia.mobile.core.ExclusionRepli
+import androidx.compose.ui.platform.testTag
 import fr.scolia.mobile.core.envoyerLotAppel
 import fr.scolia.mobile.core.CorrectionAppel
 import fr.scolia.mobile.core.CorrectionLigneBody
@@ -212,6 +214,11 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
         }
     }
 
+    // Exclusion non transmise : le rappel reste affiché tant que le professeur n'a pas réessayé ou prévenu la vie scolaire.
+    modele.exclusionsNonTransmises.toMap().forEach { (eleveId, nom) ->
+        Text(ExclusionRepli.banniere(nom), color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("exclusion-non-transmise"))
+        TextButton(onClick = { modele.exclusionsNonTransmises.remove(eleveId) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(ExclusionRepli.PREVENUE) }
+    }
     val a = appel
     if (a == null) {
         Titre("Séances du jour")

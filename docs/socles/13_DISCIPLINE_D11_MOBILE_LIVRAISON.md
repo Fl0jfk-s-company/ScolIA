@@ -25,7 +25,12 @@ Fixtures `contrat/mobile/retenues_aed/{seances,liste}.json`, `contrat/mobile/exc
 - **Depuis la ligne d'appel** (professeur, vie scolaire) : bouton « Sanction ou incident » à côté de « Noter un fait » (l'observation existait déjà). Trois gestes : exclure du cours (motif écrit pour la famille, travail obligatoire, accompagnement), donner une punition (type du règlement, motif écrit pour la famille, travail facultatif), déclarer un incident (rôle de l'élève, gravité, faits internes ; fait « à l'instant », en salle de cours). Les boutons suivent les droits `punitions.donner` et `incidents.declarer` (drapeaux `punit` et `incident` de l'espace) ; le serveur juge tout (droit sur l'élève, exclusion une fois par appel et par élève, contenu du motif famille). Écriture après confirmation, clé d'intention, aucun brouillon. Fixtures `contrat/mobile/sanctions_appel/{types,exclure,punir,incident}.json`.
 - **Famille** : section « Faits signalés » dans « Vie scolaire de l'enfant » (`GET /eleves/{id}/discipline/faits`) : texte rédigé pour la famille et suite décidée pour son enfant, jamais le texte interne ni un autre élève. Fixture `contrat/mobile/faits_famille/faits.json`.
 
+## Tranche 3 : élève, contestation, coupures (non compilé, non testé en local)
+- **Élève** : module « Ma discipline », limité aux procédures qui lui sont adressées (seule donnée que le serveur sert à un compte élève).
+- **Famille** : contestation écrite d'une punition quand le serveur la dit `contestable`, après confirmation.
+- **Exclusion non transmise** (réseau ou erreur 5xx) : consigne (garder l'élève ou le faire accompagner, prévenir la vie scolaire) et rappel sur l'écran d'appel, en mémoire seulement. Interprétation mobile de DIS-298 : le texte de R-DS52 n'est pas sur cette branche.
+- **Retenue hors ligne** : liste ouverte avec réseau ; pointages sans noms gardés chiffrés jusqu'à minuit ; à l'envoi, la séance est relue et seuls les élèves encore sans pointage partent. Envoi manuel.
+
 ## Reste de D11 (non fait ici)
-- **Élève** : le serveur ne sert les faits qu'au parent (`faits_famille` refuse tout autre rôle) ; un écran élève demande une décision serveur (ce qu'un élève mineur ou majeur voit de sa propre vie scolaire). Non codé.
-- Contester une punition, déposer des observations de défense, signer un suivi : web (D-003, engagent la famille).
-- Repli « exclusion non transmise » (DIS-298, R-DS52), appel de retenue hors ligne court (décision sur les baux d'écriture hors ligne), ajout d'une personne à un incident et incident à plusieurs depuis le mobile.
+- **Élève** : punitions, retenues et faits demandent une décision et une route serveur.
+- Observations de défense, signature d'un suivi : web. Ajout d'une personne à un incident et incident à plusieurs depuis le mobile.

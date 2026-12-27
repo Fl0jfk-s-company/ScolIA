@@ -3,12 +3,16 @@ package fr.scolia.mobile.core
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 
 // ---------- Discipline (socle 13, lot D11) : appel de retenue du surveillant (DIS-144, DIS-154) ----------
 // Sources : `ent-api/src/discipline_d2.rs` (planning, liste, pointer, clore), `ent-types/src/discipline_d2.rs`. La liste du
 // surveillant ne porte ni motif ni donneur (R-DS5) : l'appli ne les connaît jamais. Le serveur décide qui voit quelle séance
 // (vie scolaire : tout ; surveillant : ses séances) et refuse un pointage hors séance. Une absence à une retenue n'est pas
-// une absence d'assiduité. Lecture directe, aucune copie hors ligne.
+// une absence d'assiduité. Listes lues en direct, sans copie hors ligne ;
+// seuls les pointages non envoyés (identifiants de punition et présence, aucun nom) sont gardés chiffrés jusqu'à minuit.
 
 @Serializable
 data class SeanceRetenue(
@@ -133,4 +137,68 @@ suspend fun ApiClient.pointerRetenue(id: String, corps: PointerRetenueBody, cle:
 
 suspend fun ApiClient.clorePointageRetenue(id: String, cle: String? = null) {
     postSansReponse("/discipline/retenues/seances/${ApiClient.seg(id)}/clore", "{}", cle)
+}
+
+// ---------- Appel de retenue hors ligne ----------
+
+/** Résultat d'un envoi : envoyés, déjà enregistrés autrement (non réécrits), abandonnés (élève retiré, séance close). */
+data class BilanRetenue(val envoyes: Int, val dejaPointes: Int, val abandonnes: Int)
+
+/** Pointages de retenue pris sans réseau. La persistance chiffrée est celle de l'application, effacée à minuit et à la fin de session. */
+class JournalRetenue {
+    private val seances = LinkedHashMap<String, LinkedHashMap<String, PointageRetenue>>()
+
+    fun noter(seanceId: String, corps: PointerRetenueBody) {
+        val s = seances.getOrPut(seanceId) { LinkedHashMap() }
+        corps.lignes.forEach { s[it.punitionId] = it }
+    }
+
+    fun enAttente(seanceId: String): List<PointageRetenue> = seances[seanceId]?.values?.toList().orEmpty()
+
+    fun seancesEnAttente(): List<String> = seances.keys.toList()
+
+    fun nbEnAttente(): Int = seances.values.sumOf { it.size }
+
+    fun toutEffacer() = seances.clear()
+
+    fun exporter(): String = json.encodeToString(forme, seances.mapValues { it.value.values.toList() })
+
+    fun importer(texte: String) {
+        seances.clear()
+        json.decodeFromString(forme, texte).forEach { (id, l) -> if (l.isNotEmpty()) noter(id, PointerRetenueBody(l)) }
+    }
+
+    /**
+     * Relit la séance puis n'envoie que les élèves encore sans pointage : un pointage est définitif, rien n'est réécrit et un
+     * envoi dont la réponse s'est perdue n'est pas compté deux fois. Une erreur laisse le journal intact.
+     */
+    suspend fun envoyer(seanceId: String, lire: suspend (String) -> ListeRetenue, pointer: suspend (String, PointerRetenueBody) -> Unit): BilanRetenue {
+        val attente = enAttente(seanceId)
+        if (attente.isEmpty()) return BilanRetenue(0, 0, 0)
+        val liste = lire(seanceId)
+        val presences = liste.lignes.associate { it.punitionId to it.presence }
+        val ouverte = RetenuesAed.pointable(liste.seance)
+        val aEnvoyer = attente.filter { ouverte && it.punitionId in presences && presences[it.punitionId] == null }
+        if (aEnvoyer.isNotEmpty()) pointer(seanceId, PointerRetenueBody(aEnvoyer))
+        val autrement = attente.count { presences[it.punitionId] != null && presences[it.punitionId] != it.presence }
+        val dejaPareil = attente.count { presences[it.punitionId] == it.presence }
+        attente.forEach { seances[seanceId]?.remove(it.punitionId) }
+        if (seances[seanceId]?.isEmpty() == true) seances.remove(seanceId)
+        return BilanRetenue(aEnvoyer.size, autrement, attente.size - aEnvoyer.size - autrement - dejaPareil)
+    }
+
+    companion object {
+        const val GARDE = "Pas de réseau : le pointage est gardé sur le téléphone (jusqu'à minuit), à envoyer au retour du réseau."
+
+        fun libelleEnAttente(n: Int) = if (n == 1) "1 pointage de retenue non envoyé." else "$n pointages de retenue non envoyés."
+
+        fun libelleBilan(b: BilanRetenue): String = buildList {
+            add(if (b.envoyes == 1) "1 pointage envoyé" else "${b.envoyes} pointages envoyés")
+            if (b.dejaPointes > 0) add("${b.dejaPointes} déjà pointé(s) autrement, non réécrit(s) : voyez la vie scolaire")
+            if (b.abandonnes > 0) add("${b.abandonnes} abandonné(s) (élève retiré ou séance close) : prévenez la vie scolaire")
+        }.joinToString(", ") + "."
+
+        private val json = Json { ignoreUnknownKeys = true }
+        private val forme = MapSerializer(String.serializer(), ListSerializer(PointageRetenue.serializer()))
+    }
 }

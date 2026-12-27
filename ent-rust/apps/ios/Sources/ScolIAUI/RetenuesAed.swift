@@ -25,6 +25,9 @@ struct EcranRetenuesAed: View {
             } else {
                 List {
                     Section { Text("Les \(RetenuesAed.jours) prochains jours. Ouvrez une séance pour faire l'appel.").font(Academie.police(.subheadline)) }
+                    ForEach(modele.journalRetenue.seancesEnAttente(), id: \.self) { id in
+                        PointagesEnAttente(modele: modele, seanceId: id) {}
+                    }
                     Chargeur(modele: modele, cle: "retenues-seances", charger: {
                         let du = Date()
                         let au = Calendar.current.date(byAdding: .day, value: RetenuesAed.jours - 1, to: du) ?? du
@@ -41,6 +44,53 @@ struct EcranRetenuesAed: View {
             }
         }
         .masqueSiCapture()
+    }
+}
+
+/// Pointages gardés sur le téléphone pour une séance, avec leur envoi.
+private struct PointagesEnAttente: View {
+    let modele: AppModele
+    let seanceId: String
+    let envoye: () -> Void
+    @State private var envoi = false
+    @State private var message: String?
+
+    var body: some View {
+        let n = modele.journalRetenue.enAttente(seanceId).count
+        if n > 0 || message != nil {
+            Section {
+                if let m = message { Text(m).font(Academie.police(.footnote)) }
+                if n > 0 {
+                    Text(JournalRetenue.libelleEnAttente(n)).foregroundStyle(.red)
+                    Button("Envoyer maintenant") { Task { await envoyer() } }.disabled(envoi)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func envoyer() async {
+        envoi = true
+        defer { envoi = false }
+        do {
+            let traites = modele.journalRetenue.enAttente(seanceId)
+            let liste = try await modele.client!.listeRetenue(seanceId)
+            let corps = modele.journalRetenue.aEnvoyer(liste)
+            if let b = corps {
+                try await modele.cles.executer(RetenuesAed.intentionPointer(seanceId, b), famille: "retenue-\(seanceId)") { (k: String) in
+                    try await modele.client!.pointerRetenue(seanceId, b, cle: k)
+                }
+            }
+            message = JournalRetenue.libelleBilan(modele.journalRetenue.solder(liste, traites: traites, envoye: corps))
+            modele.enregistrerJournalRetenue()
+            envoye()
+        } catch ErreurApi.nonAuthentifie {
+            modele.sessionPerdue()
+        } catch ErreurApi.appliTropAncienne(let m) {
+            modele.miseAJourRequise = m
+        } catch {
+            message = error.localizedDescription
+        }
     }
 }
 
@@ -63,6 +113,7 @@ private struct AppelRetenue: View {
             Section { Button("‹ Les séances") { retour() } }
             if let i = info { Section { Text(i).accessibilityAddTraits(.updatesFrequently) } }
             if let e = erreur { Section { MessageErreur(texte: e) } }
+            PointagesEnAttente(modele: modele, seanceId: seance.id) { version += 1 }
             Section { Text(RetenuesAed.infoAbsence).font(Academie.police(.footnote)) }
             Chargeur(modele: modele, cle: "retenue-liste-\(seance.id)#\(version)", charger: { direct(try await modele.client!.listeRetenue(seance.id)) }) { l, _ in
                 let pointable = RetenuesAed.pointable(l.seance)
@@ -113,8 +164,37 @@ private struct AppelRetenue: View {
     @MainActor
     private func pointer() async {
         guard let corps = RetenuesAed.corps(choix: choix, travail: travail) else { return }
-        await executer(RetenuesAed.intentionPointer(seance.id, corps), "Appel enregistré.") { k in try await modele.client!.pointerRetenue(seance.id, corps, cle: k) }
-        if erreur == nil { choix = [:]; travail = [:] }
+        // Des pointages attendent déjà : les nouveaux les rejoignent et tout part après relecture.
+        if !modele.journalRetenue.enAttente(seance.id).isEmpty { garder(corps); return }
+        envoi = true
+        erreur = nil
+        defer { envoi = false }
+        do {
+            try await modele.cles.executer(RetenuesAed.intentionPointer(seance.id, corps), famille: "retenue-\(seance.id)") { (k: String) in
+                try await modele.client!.pointerRetenue(seance.id, corps, cle: k)
+            }
+            info = "Appel enregistré."
+            choix = [:]; travail = [:]
+            version += 1
+        } catch ErreurApi.nonAuthentifie {
+            modele.sessionPerdue()
+        } catch ErreurApi.appliTropAncienne(let m) {
+            modele.miseAJourRequise = m
+        } catch ErreurApi.horsLigne {
+            garder(corps)
+        } catch {
+            erreur = error.localizedDescription
+            version += 1
+        }
+    }
+
+    @MainActor
+    private func garder(_ corps: PointerRetenueBody) {
+        modele.journalRetenue.noter(seance.id, corps)
+        modele.enregistrerJournalRetenue()
+        choix = [:]; travail = [:]
+        info = JournalRetenue.garde
+        version += 1
     }
 
     @MainActor

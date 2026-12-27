@@ -33,6 +33,28 @@ public final class AppModele {
     public var journalAppel = JournalAppelHorsLigne()
     private static let cleJournalAppel = "appel.hors_ligne.journal"
 
+    /// Exclusions de cours dont l'envoi a échoué (élève → nom) : en mémoire seulement, rappelées sur l'écran d'appel.
+    public var exclusionsNonTransmises: [String: String] = [:]
+
+    /// Pointages de retenue pris sans réseau : mêmes règles que le journal d'appel (chiffré, minuit, fin de session).
+    public var journalRetenue = JournalRetenue()
+    private static let cleJournalRetenue = "retenue.hors_ligne.journal"
+
+    public func enregistrerJournalRetenue() {
+        guard journalRetenue.nbEnAttente() > 0, let data = try? journalRetenue.exporter() else {
+            cache.effacer(Self.cleJournalRetenue)
+            return
+        }
+        let maintenant = Date()
+        let minuit = Calendar.current.startOfDay(for: maintenant).addingTimeInterval(24 * 3600)
+        cache.ecrire(Self.cleJournalRetenue, EntreeCache(json: data, horodatage: maintenant, expire: minuit))
+    }
+
+    private func relireJournalRetenue() {
+        guard let e = cache.lire(Self.cleJournalRetenue) else { return }
+        if e.echue(Date()) || (try? journalRetenue.importer(e.json)) == nil { cache.effacer(Self.cleJournalRetenue) }
+    }
+
     public func enregistrerJournalAppel() {
         guard journalAppel.nbEnAttente() > 0, let data = try? journalAppel.exporter() else {
             cache.effacer(Self.cleJournalAppel)
@@ -50,6 +72,9 @@ public final class AppModele {
 
     private func effacerJournalAppel() {
         journalAppel.toutEffacer()
+        journalRetenue.toutEffacer()
+        cache.effacer(Self.cleJournalRetenue)
+        exclusionsNonTransmises = [:]
         cache.effacer(Self.cleJournalAppel)
         journalNuit.toutEffacer()
         cache.effacer("internat.appel_nuit.journal")
@@ -187,6 +212,7 @@ public final class AppModele {
         actif = liste.first { $0.id == defauts.string(forKey: "actif") } ?? liste.first
         // Après l'initialisation de toutes les propriétés stockées (appel de méthode sur `self`).
         relireJournalAppel()
+        relireJournalRetenue()
         relireJournalAppelsVoyage()
         if let a = actif {
             configurer(a)

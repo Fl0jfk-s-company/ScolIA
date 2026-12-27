@@ -5,6 +5,7 @@ import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Vie scolaire de l'enfant, côté famille (socle 20, lecture seule). */
@@ -77,5 +78,21 @@ class DisciplineFamilleTest {
         assertEquals("Terminé", DisciplineFamille.detailSuivi(l[1]).substringAfterLast(" · "))
         assertEquals("01/12/2026 · Point d etape : Progrès notables", DisciplineFamille.ligneEntree(l[0].entrees[0]))
         assertEquals("Decrochage scolaire", DisciplineFamille.lisible("decrochage_scolaire"))
+    }
+
+    @Test
+    fun contester_une_punition() = runTest {
+        val s = FauxServeur(mapOf("POST /discipline/punitions/u1/contester" to ReponseHttp(201, """{"id":"c1","punition_id":"u1","echeance":"2027-01-12"}""")))
+        assertNull(DisciplineFamille.contestation("   "))
+        assertNull(DisciplineFamille.contestation("a".repeat(DisciplineFamille.MAX_CONTESTATION + 1)))
+        val c = client(s).contesterPunition("u1", DisciplineFamille.contestation(" Erreur sur la date ")!!, "k1")
+        assertEquals("Contestation envoyée. Réponse attendue avant le 12/01/2027.", DisciplineFamille.infoContestation(c))
+    }
+
+    @Test
+    fun ma_discipline_pour_l_eleve_seul() {
+        assertTrue(Capacites.espacePour(me("eleve", "el1"), emptyList()).contient(MODULE_MA_DISCIPLINE))
+        assertFalse(Capacites.espacePour(me("parent"), emptyList()).contient(MODULE_MA_DISCIPLINE))
+        assertFalse(Capacites.espacePour(me("prof"), emptyList()).contient(MODULE_MA_DISCIPLINE))
     }
 }

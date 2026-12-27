@@ -19,8 +19,8 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 
 use super::modele_d3::{
-    corps_remise, corps_reponse_saisine, libelle_etat_remise, libelle_mode_remise,
-    libelle_nature_piece, options, ETATS_REMISE,
+    corps_remise, corps_reponse_saisine, date_optionnelle, libelle_etat_remise,
+    libelle_mode_remise, libelle_nature_piece, options, ETATS_REMISE,
 };
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -65,12 +65,87 @@ pub fn PageRemises() -> impl IntoView {
                 <EtatVide titre="Aucune remise à suivre" message="Toutes les pièces émises ont leur preuve de remise."/>
             }.into_any(),
             Some(Ok(l)) => view! {
+                <Bordereau exemplaires=l.clone() ecriture=ecriture/>
                 <ul class="dis-personnes">
                     {l.into_iter().map(|x| view! { <LigneRemise x=x ecriture=ecriture/> }).collect_view()}
                 </ul>
             }.into_any(),
         }}
     }
+}
+
+/// Dépôt groupé des recommandés pas encore déposés : un numéro d'envoi par pli, les champs vides restent à déposer.
+#[component]
+fn Bordereau(exemplaires: Vec<ExemplaireDto>, ecriture: Ecriture) -> impl IntoView {
+    let a_deposer: Vec<ExemplaireDto> = exemplaires
+        .into_iter()
+        .filter(|x| x.mode == "recommande" && x.etat == "emise" && x.bordereau_id.is_none())
+        .collect();
+    (!a_deposer.is_empty()).then(|| {
+        let ouvert = RwSignal::new(false);
+        let depose_le = RwSignal::new(String::new());
+        let bureau = RwSignal::new(String::new());
+        let plis: Vec<(ExemplaireDto, RwSignal<String>)> = a_deposer
+            .into_iter()
+            .map(|x| {
+                let numero = RwSignal::new(x.numero_envoi.clone().unwrap_or_default());
+                (x, numero)
+            })
+            .collect();
+        let champs = StoredValue::new(plis.iter().map(|(x, n)| (x.id, *n)).collect::<Vec<_>>());
+        let confirmer = move |_| {
+            let le = match date_optionnelle(&depose_le.get()) {
+                Ok(Some(d)) => d,
+                _ => {
+                    ecriture.erreur.set(Some("Indiquez la date du dépôt.".to_string()));
+                    return;
+                }
+            };
+            let envois: Vec<_> = champs
+                .get_value()
+                .into_iter()
+                .filter_map(|(id, n)| {
+                    let n = n.get().trim().to_string();
+                    (!n.is_empty()).then_some((id, n))
+                })
+                .collect();
+            if envois.is_empty() {
+                ecriture
+                    .erreur
+                    .set(Some("Saisissez au moins un numéro d'envoi.".to_string()));
+                return;
+            }
+            let b = bureau.get().trim().to_string();
+            ouvert.set(false);
+            ecriture.lancer(async move {
+                session::client()
+                    .discipline_deposer_bordereau(le, (!b.is_empty()).then_some(b.as_str()), &envois)
+                    .await
+                    .map(|_| format!("Bordereau enregistré : {} envoi(s).", envois.len()))
+            });
+        };
+        view! {
+            <div class="dis-actions">
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.set(true))>"Déposer un bordereau de recommandés"</Bouton>
+            </div>
+            <Dialogue ouvert=ouvert titre="Bordereau de recommandés".to_string() id="rem-bordereau".to_string()>
+                <ChampTexte id="rem-bord-date".to_string() libelle="Déposés le".to_string() valeur=depose_le genre="date" requis=true/>
+                <ChampTexte id="rem-bord-bureau".to_string() libelle="Bureau de poste (facultatif)".to_string() valeur=bureau/>
+                {plis.into_iter().map(|(x, numero)| {
+                    let libelle = format!(
+                        "Numéro d'envoi : {}, {}",
+                        libelle_nature_piece(&x.nature),
+                        x.nom.clone().unwrap_or_default()
+                    );
+                    view! { <ChampTexte id=format!("rem-bord-{}", x.id) libelle=libelle valeur=numero/> }
+                }).collect_view()}
+                <div class="ui-dialogue__actions">
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.set(false))>"Retour"</Bouton>
+                    <Bouton variante=Variante::Primaire on_click=Callback::new(confirmer)>"Enregistrer le dépôt"</Bouton>
+                </div>
+            </Dialogue>
+        }
+    })
 }
 
 #[component]

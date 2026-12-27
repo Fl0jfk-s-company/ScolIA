@@ -159,3 +159,14 @@ suspend fun ApiClient.donnerPunition(corps: DonnerPunitionBody, cle: String? = n
 
 suspend fun ApiClient.declarerIncident(corps: DeclarerIncidentBody, cle: String? = null): IncidentDeclare =
     post("/discipline/incidents", json.encodeToString(DeclarerIncidentBody.serializer(), corps), IncidentDeclare.serializer(), cle = cle)
+
+/** Repli quand l'exclusion n'a pas pu être transmise : l'élève ne doit pas circuler sans que la vie scolaire le sache. */
+object ExclusionRepli {
+    const val CONSIGNE = "L'exclusion n'est peut-être PAS transmise à la vie scolaire. Gardez l'élève en classe, ou faites-le accompagner et prévenez la vie scolaire de vive voix ou par téléphone. Réessayez dès que le réseau revient."
+    const val PREVENUE = "J'ai prévenu la vie scolaire"
+
+    fun banniere(nom: String) = "Exclusion de $nom non transmise : prévenez la vie scolaire, puis réessayez."
+
+    /** Échec sans réponse fiable du serveur ; un refus motivé s'affiche tel quel. */
+    fun nonTransmise(e: Throwable) = e is ErreurApi.HorsLigne || e is ErreurApi.Serveur
+}
