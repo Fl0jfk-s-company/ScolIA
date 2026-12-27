@@ -35,15 +35,11 @@ async fn banc() -> Option<Banc> {
     idp.subject = format!("sub-{}", Uuid::new_v4());
     let transport = Arc::new(FakeOidcTransport::new(idp.clone()));
     ent.set_oidc_transport(transport.clone());
-    ent.register_user(
-        &idp.email,
-        "SsoHttp1!SsoHttp",
-        Some("Compte SSO"),
-        etab,
-        "prof",
-    )
-    .await
-    .expect("compte");
+    let compte = ent
+        .register_user(&idp.email, "SsoHttp1!SsoHttp", Some("Compte SSO"), etab, "prof")
+        .await
+        .expect("compte")
+        .id;
     let direction = ent
         .register_user(&format!("dir-{}@ent.local", Uuid::new_v4()), "SsoHttp1!SsoHttp", Some("Direction"), etab, "direction")
         .await
@@ -68,18 +64,13 @@ async fn banc() -> Option<Banc> {
     ent.sso_reglage_definir_a(etab, direction, "direction", ent_db::SsoReglage { actif: true, passkey_personnel: false })
         .await
         .expect("ouverture");
-    // Le compte est déjà lié (le parcours de liaison est essayé côté base).
-    sqlx::query(
-        "INSERT INTO ent_oidc_identity (id, provider_id, subject, user_id) \
-         SELECT $1, p.id, $2, u.id FROM ent_oidc_provider p, ent_user u WHERE p.etablissement_id = $3 AND lower(u.email) = lower($4)",
-    )
-    .bind(Uuid::new_v4())
-    .bind(&idp.subject)
-    .bind(etab)
-    .bind(&idp.email)
-    .execute(ent.pool())
-    .await
-    .expect("liaison");
+    // La personne connectée lie son compte externe avant de se connecter avec.
+    let (url, lien) = ent.oidc_lier_start(etab, compte, "idp-http").await.expect("liaison");
+    transport.arm_nonce(&param(&url, "nonce"));
+    transport.arm_code_challenge(&param(&url, "code_challenge"));
+    ent.oidc_lier_terminer(etab, compte, "prof", "code", &param(&url, "state"), &lien)
+        .await
+        .expect("liaison terminée");
     Some(Banc {
         app: app(AppState::nouveau(ent)),
         etab,

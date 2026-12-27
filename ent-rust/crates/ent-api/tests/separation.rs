@@ -1543,6 +1543,7 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/auth/passkey/login/start"),
     ("POST", "/auth/passkey/login/finish"),
     ("GET", "/auth/oidc/public"),
+    ("GET", "/sso/publics"),
     ("POST", "/auth/oidc/{slug}/start"),
     ("POST", "/auth/oidc/complete"),
     ("POST", "/auth/logout"),
