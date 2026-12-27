@@ -4,7 +4,7 @@
 use super::*;
 use chrono::NaiveDate;
 use uuid::Uuid;
-use ent_types::regles::{GelReglesBody, NouvelleRegleBody};
+use ent_types::regles::{GelReglesBody, IgnorerAnomalieBody, NouvelleRegleBody, ReglerVigilanceBody};
 
 const MDP: &str = "MotDePasse-S31-Aa9!";
 
@@ -275,4 +275,51 @@ async fn pilotage_des_regles_recette_simulation_passage_exclusion_et_gel() {
     c.ent.regle_suspendre(c.etab, autre, "direction", r.version_id, true).await.unwrap();
     c.ent.regle_archiver(c.etab, direction, "direction", regle).await.unwrap();
     assert!(c.ent.regles_page(c.etab, autre, "direction").await.unwrap().regles.is_empty());
+}
+
+#[tokio::test]
+async fn controles_coches_seulement_et_vigilance_eteinte_par_defaut() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let (etab, dir) = (c.etab, c.direction);
+    let eleve = eleve(&c.ent, etab).await;
+    let famille = compte(&c.ent, etab, "parent").await;
+    assert!(c.ent.controles_page(etab, famille, "parent").await.is_err());
+    let p = c.ent.controles_page(etab, dir, "direction").await.unwrap();
+    assert!(p.controles.iter().all(|x| !x.actif && x.anomalies.is_empty()) && !p.vigilance_active);
+    c.ent.controle_activer(etab, dir, "direction", "eleve_sans_classe", true).await.unwrap();
+    let p = c.ent.controles_page(etab, dir, "direction").await.unwrap();
+    let a = &p.controles.iter().find(|x| x.code == "eleve_sans_classe").unwrap().anomalies;
+    assert_eq!(a.len(), 1);
+    let id = a[0].id;
+    c.ent.anomalie_prendre(etab, dir, "direction", id).await.unwrap();
+    assert!(c.ent.anomalie_prendre(etab, dir, "direction", id).await.is_err());
+    c.ent.anomalie_ignorer(etab, dir, "direction", id, &IgnorerAnomalieBody { motif: "normal_ici".into(), jours: 30 }).await.unwrap();
+    // Toutes les requêtes des contrôles sont valides.
+    for code in ["eleve_sans_responsable", "eleve_sans_naissance", "classe_sans_pp"] {
+        c.ent.controle_activer(etab, dir, "direction", code, true).await.unwrap();
+    }
+    // L'élève sort : ses anomalies se referment.
+    sqlx::query("UPDATE ent_eleve SET status = 'sorti' WHERE id = $1").bind(eleve).execute(c.ent.pool_verif()).await.unwrap();
+    c.ent.controles_passer_partout().await.unwrap();
+    let p = c.ent.controles_page(etab, dir, "direction").await.unwrap();
+    assert!(p.controles.iter().all(|x| x.anomalies.is_empty()), "{p:?}");
+    sqlx::query("UPDATE ent_eleve SET status = 'actif' WHERE id = $1").bind(eleve).execute(c.ent.pool_verif()).await.unwrap();
+
+    // Vigilance : refusée sans les deux confirmations ; puis il faut deux indices.
+    let jour = c.ent.aujourdhui_etablissement(etab).await.unwrap();
+    for i in 0..4 {
+        sqlx::query("INSERT INTO ent_retard (id, etablissement_id, eleve_id, jour, minutes) VALUES ($1,$2,$3,$4,5)")
+            .bind(Uuid::new_v4()).bind(etab).bind(eleve).bind(jour - chrono::Duration::days(i)).execute(c.ent.pool_verif()).await.unwrap();
+    }
+    let mut b = ReglerVigilanceBody { actif: true, seuil_retards: 4, seuil_absences: 1, analyse_impact_faite: true, familles_informees: false };
+    assert!(c.ent.vigilance_regler(etab, dir, "direction", &b).await.is_err());
+    b.familles_informees = true;
+    c.ent.vigilance_regler(etab, dir, "direction", &b).await.unwrap();
+    assert!(c.ent.controles_page(etab, dir, "direction").await.unwrap().vigilance.is_empty());
+    sqlx::query("INSERT INTO ent_absence (id, etablissement_id, eleve_id, debut, fin, motif) SELECT $1,$2,$3,$4,$4, code FROM ent_absence_motif LIMIT 1")
+        .bind(Uuid::new_v4()).bind(etab).bind(eleve).bind(jour).execute(c.ent.pool_verif()).await.unwrap();
+    let v = c.ent.controles_page(etab, dir, "direction").await.unwrap().vigilance;
+    assert_eq!(v.len(), 1);
+    c.ent.vigilance_vu(etab, dir, "direction", eleve).await.unwrap();
+    assert!(c.ent.controles_page(etab, dir, "direction").await.unwrap().vigilance.is_empty());
 }

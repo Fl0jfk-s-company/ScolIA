@@ -114,6 +114,15 @@ pub const AUTOMATISMES: &[AutomatismeDeclare] = &[
         Some("assiduite.verification"),
     ),
     a(
+        "controles.passage",
+        31,
+        "Contrôles de cohérence",
+        "Repère les fiches à corriger, pour les seuls contrôles que l'établissement a cochés. Ne corrige rien.",
+        false,
+        Mode::Obligatoire,
+        Some("controles.passage"),
+    ),
+    a(
         "delegation.balayage",
         1,
         "Expiration des délégations",

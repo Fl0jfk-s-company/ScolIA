@@ -98,11 +98,11 @@ async fn faits_du_jour(
 ) -> Result<Vec<(Uuid, FaitsEnMemoire)>, EntDbError> {
     let eleves = sqlx::query(
         "SELECT e.id, e.regime,
-                (SELECT n.code FROM ent_eleve_periode p
-                   JOIN ent_classe c ON c.etablissement_id = p.etablissement_id AND c.id = p.classe_id
-                   JOIN ent_niveau n ON n.etablissement_id = c.etablissement_id AND n.id = c.niveau_id
-                  WHERE p.etablissement_id = e.etablissement_id AND p.eleve_id = e.id AND p.kind = 'classe'
-                    AND p.date_debut <= $2 AND (p.date_fin IS NULL OR p.date_fin >= $2)
+                (SELECT coalesce(n.code, c.niveau) FROM ent_affectation a
+                   JOIN ent_classe c ON c.etablissement_id = a.etablissement_id AND c.id = a.classe_id
+                   LEFT JOIN ent_niveau n ON n.etablissement_id = c.etablissement_id AND n.id = c.niveau_id
+                  WHERE a.etablissement_id = e.etablissement_id AND a.eleve_id = e.id
+                    AND a.date_debut <= $2 AND (a.date_fin IS NULL OR a.date_fin >= $2)
                   LIMIT 1) AS niveau
            FROM ent_eleve e
           WHERE e.etablissement_id = $1 AND e.status = 'actif' AND e.fusionne_dans IS NULL
@@ -206,7 +206,12 @@ impl PgEnt {
                     (SELECT count(*) FROM ent_auto_regle_execution x
                        JOIN ent_auto_regle_version xv ON xv.etablissement_id = x.etablissement_id AND xv.id = x.version_id
                       WHERE x.etablissement_id = r.etablissement_id AND xv.regle_id = r.id AND x.resultat = 'effets_produits'
-                        AND x.cree_le >= now() - interval '30 days') AS effets
+                        AND x.cree_le >= now() - interval '30 days') AS effets,
+                    (SELECT count(*) FROM ent_auto_regle_execution x
+                       JOIN ent_auto_regle_version xv ON xv.etablissement_id = x.etablissement_id AND xv.id = x.version_id
+                       JOIN ent_afaire t ON t.etablissement_id = x.etablissement_id AND t.nature_code = 'regles.tache' AND t.objet_id = x.id
+                      WHERE x.etablissement_id = r.etablissement_id AND xv.regle_id = r.id AND t.etat = 'faite'
+                        AND x.cree_le >= now() - interval '30 days') AS faites
                FROM ent_auto_regle r
                JOIN ent_auto_regle_version v ON v.etablissement_id = r.etablissement_id AND v.regle_id = r.id AND v.etat <> 'archivee'
               WHERE r.etablissement_id = $1
@@ -230,12 +235,15 @@ impl PgEnt {
                     phrase: phrase(&regle),
                     redigee_par_moi: l.get::<Uuid, _>("redige_par") == actor,
                     effets_30_jours: l.get("effets"),
+                    faites_30_jours: l.get("faites"),
                 },
             ));
         }
         regles.sort_by(|a, b| b.0.cmp(&a.0));
         let gel = gel_en_cours(&mut tx, etab, jour).await?;
-        let niveaux: Vec<String> = sqlx::query_scalar("SELECT code FROM ent_niveau WHERE etablissement_id = $1 AND actif ORDER BY ordre, code")
+        let niveaux: Vec<String> = sqlx::query_scalar("SELECT code FROM ent_niveau WHERE etablissement_id = $1 AND actif
+             UNION SELECT niveau FROM ent_classe WHERE etablissement_id = $1 AND niveau_id IS NULL AND archivee_le IS NULL AND niveau IS NOT NULL
+             ORDER BY 1")
             .bind(etab)
             .fetch_all(&mut *tx)
             .await

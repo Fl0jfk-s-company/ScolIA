@@ -19,6 +19,13 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/regles", get(page).post(creer))
         .route("/regles/gel", post(geler).delete(degeler))
+        .route("/regles/controles", get(controles))
+        .route("/regles/controles/{code}/activer", post(activer))
+        .route("/regles/controles/{code}/desactiver", post(desactiver))
+        .route("/regles/anomalies/{id}/prendre", post(prendre))
+        .route("/regles/anomalies/{id}/ignorer", post(ignorer))
+        .route("/regles/vigilance", post(vigilance))
+        .route("/regles/vigilance/{eleve}/vu", post(vu))
         .route("/regles/versions/{v}/simulation", get(simuler))
         .route("/regles/versions/{v}/valider", post(valider))
         .route("/regles/versions/{v}/suspendre", post(suspendre))
@@ -79,4 +86,32 @@ async fn geler(State(s): State<AppState>, se: EntSession, Json(b): Json<GelRegle
 
 async fn degeler(State(s): State<AppState>, se: EntSession) -> Res<StatusCode> {
     s.ent.regles_geler(se.etablissement_id, se.user_id, &se.role, None).await.map(|_| FAIT).map_err(map_db)
+}
+
+async fn controles(State(s): State<AppState>, se: EntSession) -> Res<Json<PageControlesDto>> {
+    s.ent.controles_page(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+}
+
+async fn activer(State(s): State<AppState>, se: EntSession, Path(code): Path<String>) -> Res<StatusCode> {
+    s.ent.controle_activer(se.etablissement_id, se.user_id, &se.role, &code, true).await.map(|_| FAIT).map_err(map_db)
+}
+
+async fn desactiver(State(s): State<AppState>, se: EntSession, Path(code): Path<String>) -> Res<StatusCode> {
+    s.ent.controle_activer(se.etablissement_id, se.user_id, &se.role, &code, false).await.map(|_| FAIT).map_err(map_db)
+}
+
+async fn prendre(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    s.ent.anomalie_prendre(se.etablissement_id, se.user_id, &se.role, id).await.map(|_| FAIT).map_err(map_db)
+}
+
+async fn ignorer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<IgnorerAnomalieBody>) -> Res<StatusCode> {
+    s.ent.anomalie_ignorer(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(|_| FAIT).map_err(map_db)
+}
+
+async fn vigilance(State(s): State<AppState>, se: EntSession, Json(b): Json<ReglerVigilanceBody>) -> Res<StatusCode> {
+    s.ent.vigilance_regler(se.etablissement_id, se.user_id, &se.role, &b).await.map(|_| FAIT).map_err(map_db)
+}
+
+async fn vu(State(s): State<AppState>, se: EntSession, Path(eleve): Path<Uuid>) -> Res<StatusCode> {
+    s.ent.vigilance_vu(se.etablissement_id, se.user_id, &se.role, eleve).await.map(|_| FAIT).map_err(map_db)
 }

@@ -58,4 +58,40 @@ impl ApiClient {
             None => self.appel(Methode::Delete, "/regles/gel", None).await,
         }
     }
+
+    pub async fn controles(&self) -> Result<PageControlesDto, ApiError> {
+        self.appel(Methode::Get, "/regles/controles", None).await
+    }
+
+    pub async fn controle_activer(&self, code: &str, actif: bool) -> Result<(), ApiError> {
+        let verbe = if actif { "activer" } else { "desactiver" };
+        self.appel(Methode::Post, &format!("/regles/controles/{code}/{verbe}"), None).await
+    }
+
+    pub async fn anomalie_prendre(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(Methode::Post, &format!("/regles/anomalies/{id}/prendre"), None).await
+    }
+
+    pub async fn anomalie_ignorer(&self, id: Uuid, motif: &str, jours: u16) -> Result<(), ApiError> {
+        self.appel(Methode::Post, &format!("/regles/anomalies/{id}/ignorer"), Some(json!({ "motif": motif, "jours": jours }))).await
+    }
+
+    pub async fn suivi_vigilance_regler(&self, b: &ReglerVigilanceBody) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            "/regles/vigilance",
+            Some(json!({
+                "actif": b.actif,
+                "seuil_retards": b.seuil_retards,
+                "seuil_absences": b.seuil_absences,
+                "analyse_impact_faite": b.analyse_impact_faite,
+                "familles_informees": b.familles_informees,
+            })),
+        )
+        .await
+    }
+
+    pub async fn suivi_vigilance_vu(&self, eleve: Uuid) -> Result<(), ApiError> {
+        self.appel(Methode::Post, &format!("/regles/vigilance/{eleve}/vu"), None).await
+    }
 }

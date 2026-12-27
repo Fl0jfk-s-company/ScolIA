@@ -108,6 +108,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "controles.passage",
+        31,
+        "Passage des contrôles de cohérence",
+        3600,
+        false,
+    ),
+    t(
         "delegation.balayage",
         1,
         "Expiration des délégations échues",
