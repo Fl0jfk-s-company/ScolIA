@@ -86,6 +86,7 @@ mod notanet_export;
 mod parcoursup_export;
 pub mod pilotage;
 mod stage;
+pub mod stage_allocation;
 pub mod stage_dossier;
 mod stage_param;
 mod edt_contrainte;

@@ -16,8 +16,12 @@ use serde::{Deserialize, Serialize};
 mod accords_famille;
 mod accords_reglages;
 mod stages;
+mod stages_allocation;
 mod stages_attestation;
+mod stages_college;
 mod stages_incidents;
+mod stages_mobilite;
+mod stages_pilotage;
 mod stages_visites;
 mod transport;
 

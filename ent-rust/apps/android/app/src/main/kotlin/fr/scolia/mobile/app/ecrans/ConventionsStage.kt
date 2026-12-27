@@ -41,6 +41,7 @@ import fr.scolia.mobile.core.evaluerAccueilStage
 import fr.scolia.mobile.core.stagesAEvaluer
 import fr.scolia.mobile.core.alerterStage
 import fr.scolia.mobile.core.conventionStagePdf
+import fr.scolia.mobile.core.mesAllocationsStage
 import fr.scolia.mobile.core.mesConventionsStage
 import fr.scolia.mobile.core.monLienConvention
 import kotlinx.coroutines.CancellationException
@@ -68,6 +69,14 @@ fun EcranConventionsStage(modele: AppModele, estEleve: Boolean) {
             Chargeur("accueil-stage", modele::sessionPerdue, {
                 Lecture(client.stagesAEvaluer(), false, System.currentTimeMillis())
             }) { stages, _ -> stages.forEach { AvisAccueil(modele, it) } }
+        }
+        Chargeur("allocation-stage", modele::sessionPerdue, {
+            Lecture(client.mesAllocationsStage(), false, System.currentTimeMillis())
+        }) { a, _ ->
+            if (a.periodes.isNotEmpty()) Text("Allocation de PFMP")
+            a.periodes.forEach { p ->
+                Ligne(p.eleve, ConventionsStage.detailAllocation(p), modifier = Modifier.testTag("allocation-${p.stageId}"))
+            }
         }
         Chargeur("conventions-stage", modele::sessionPerdue, {
             Lecture(client.mesConventionsStage(), false, System.currentTimeMillis())
@@ -112,12 +121,12 @@ private fun CarteConvention(modele: AppModele, c: MaConvention, estEleve: Boolea
     }
     message?.let { Text(it, Modifier.testTag("convention-message")) }
     MessageErreur(erreur)
-    if (c.etat == "signee") AlerteStage(modele, c.stageId, estEleve)
+    if (c.etat == "signee") AlerteStage(modele, c.stageId, estEleve, ConventionsStage.urgence(c))
 }
 
 /** « J'ai un problème » : le référent est prévenu tout de suite. Rien n'est gardé sur l'appareil. */
 @Composable
-private fun AlerteStage(modele: AppModele, stageId: String, estEleve: Boolean) {
+private fun AlerteStage(modele: AppModele, stageId: String, estEleve: Boolean, urgence: String) {
     val client = modele.client!!
     val portee = rememberCoroutineScope()
     var ouvert by remember(stageId) { mutableStateOf(false) }
@@ -128,7 +137,7 @@ private fun AlerteStage(modele: AppModele, stageId: String, estEleve: Boolean) {
     var enCours by remember(stageId) { mutableStateOf(false) }
     OutlinedButton({ ouvert = !ouvert }, Modifier.fillMaxWidth().testTag("convention-probleme")) { Text("J'ai un problème") }
     if (!ouvert) return
-    Text(ConventionsStage.URGENCE)
+    Text(urgence)
     ConventionsStage.motifsAlerte(estEleve).forEach { (code, libelle) ->
         OutlinedButton({ type = code }, Modifier.fillMaxWidth().testTag("probleme-$code")) {
             Text(if (type == code) "● $libelle" else libelle)
@@ -142,7 +151,7 @@ private fun AlerteStage(modele: AppModele, stageId: String, estEleve: Boolean) {
             portee.launch {
                 try {
                     client.alerterStage(stageId, type, motif)
-                    message = "Votre message est parti."
+                    message = ConventionsStage.messageParti(type)
                     motif = ""
                     ouvert = false
                 } catch (e: CancellationException) {

@@ -51,6 +51,7 @@ pub fn SectionReglages() -> impl IntoView {
             }.into_any(),
             Some(Ok(p)) => view! { <FormulaireParametres p=p ecriture=ecriture/> }.into_any(),
         }}
+        <super::abri::ReglagesAbri/>
     }
 }
 

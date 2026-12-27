@@ -620,6 +620,11 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("stages/suivis/:id") view=modules::stages::PageSuivi/>
                         <Route path=path!("stages/visites") view=modules::stages::PageVisites/>
                         <Route path=path!("stages/semaines") view=modules::stages::PageSemaines/>
+                        <Route path=path!("stages/allocation") view=modules::stages::PageAllocation/>
+                        <Route path=path!("stages/college") view=modules::stages::PageCollege/>
+                        <Route path=path!("stages/pilotage") view=modules::stages::PagePilotage/>
+                        <Route path=path!("stages/recherche") view=modules::stages::PageRecherche/>
+                        <Route path=path!("stages/recherche/:eleve") view=modules::stages::PageJournalRecherche/>
                         <Route path=path!("stages/organismes/:id") view=modules::stages::PageOrganisme/>
                         <Route path=path!("stages/dossiers/:id") view=modules::stages::PageDossier/>
                         <Route path=path!("discipline/vigilance") view=modules::discipline::PageVigilance/>

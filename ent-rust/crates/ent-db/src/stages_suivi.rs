@@ -22,6 +22,7 @@ use crate::documents_signature::sha256_hex;
 use crate::documents_signature_repo::jour_etab;
 use crate::ref_commun::Acteur;
 use crate::service::{EntDbError, PgEnt, RefusMetier};
+use crate::stages_abri::{abri_actif, mettre_a_l_abri_tx, refus_abri};
 use crate::stage_repo::ecriture;
 use crate::stages_st1::{evenement, fin, introuvable, personne_de, tenant};
 use crate::stages_st1b::{charger, journaliser};
@@ -409,11 +410,18 @@ impl PgEnt {
                 _ => "Un signalement vous attend dans l'ENT".to_string(),
             };
             let corps = if type_signalement == "protege" {
-                format!("Bonjour,\n\nUn signalement protégé vous attend dans l'ENT, rubrique Stages.\n\n{ecole}\n")
+                format!("Bonjour,\n\nUn signalement protégé vous attend dans l'ENT, rubrique Stages. Les accès en ligne de l'organisme pour ce stage sont suspendus et rien ne lui a été envoyé.\n\n{ecole}\n")
             } else {
                 format!("Bonjour,\n\n{objet}.\nLe détail est dans l'ENT, rubrique Stages.\n\n{ecole}\n")
             };
-            for adresse in self.adresses_suivi(etab, &d, famille).await? {
+            let mut adresses = self.adresses_suivi(etab, &d, famille).await?;
+            if type_signalement == "protege" {
+                // STG-333 : la direction et l'astreinte sont prévenues tout de suite, à toute heure.
+                adresses.extend(self.adresses_abri(etab).await?);
+                adresses.sort();
+                adresses.dedup();
+            }
+            for adresse in adresses {
                 self.courriel(&adresse, &objet, corps.clone(), Vec::new()).await;
             }
             Ok(())
@@ -447,6 +455,10 @@ impl PgEnt {
         }
         let au =
             d.au.ok_or_else(|| refus(RefusMetier::Conflit, "le dossier n'a pas de dates"))?;
+        // R-SG28 : rien ne part vers l'organisme d'un stage mis à l'abri.
+        if abri_actif(&mut tx, etab, stage).await? {
+            return Err(refus_abri());
+        }
         let tuteur = d
             .tuteur
             .ok_or_else(|| refus(RefusMetier::Conflit, "le dossier n'a pas de tuteur"))?;
@@ -558,8 +570,10 @@ impl PgEnt {
         .map_err(ecriture)?;
         let (stage, contact) = l.ok_or_else(introuvable)?;
         let d = dossier(&mut tx, etab, stage).await?;
+        // Mise à l'abri : la page, les signalements, l'évaluation et l'attestation se ferment d'un coup (même 404).
+        let abri = abri_actif(&mut tx, etab, stage).await?;
         fin(tx).await?;
-        if d.tuteur != Some(contact) || !ETATS_SUIVI.contains(&d.etat.as_str()) {
+        if abri || d.tuteur != Some(contact) || !ETATS_SUIVI.contains(&d.etat.as_str()) {
             return Err(introuvable());
         }
         Ok((stage, d))
@@ -945,6 +959,9 @@ impl PgEnt {
         }
         let etab = a.etablissement_id;
         let mut tx = tenant(self.pool(), etab).await?;
+        if abri_actif(&mut tx, etab, stage).await? {
+            return Err(refus_abri());
+        }
         let (bons,): (i64,) = sqlx::query_as(
             "SELECT count(*) FROM cmp_element c
                JOIN cmp_referentiel_version v ON v.etablissement_id = c.etablissement_id AND v.id = c.version_id
@@ -1239,6 +1256,12 @@ impl PgEnt {
             b.motif.as_deref(),
         )
         .await?;
+        // STG-330 : la coupure est acquise dans la même transaction que le signalement.
+        if let Some((signalement, _)) = cree {
+            if b.type_signalement == "protege" {
+                mettre_a_l_abri_tx(&mut tx, etab, stage, None, Some(signalement)).await?;
+            }
+        }
         fin(tx).await?;
         if let Some((_, jour)) = cree {
             self.prevenir_signalement(etab, stage, &b.type_signalement, jour)

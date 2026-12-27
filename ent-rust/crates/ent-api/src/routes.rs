@@ -1181,8 +1181,13 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::stages_convention::routes());
     let r = r.merge(crate::stages_suivi::routes());
     let r = r.merge(crate::stages_attestation::routes());
+    // Allocation de PFMP en mode suivi (socle 39, lot ST6 : `stages_allocation.rs`).
+    let r = r.merge(crate::stages_allocation::routes());
     let r = r.merge(crate::stages_incidents::routes());
     let r = r.merge(crate::stages_visites::routes());
+    let r = r.merge(crate::stages_college::routes());
+    let r = r.merge(crate::stages_mobilite::routes());
+    let r = r.merge(crate::stages_pilotage::routes());
     // Socle 7, lot D3 : vérification publique des documents (routes SANS session, liste fermée de la matrice).
     let r = r.merge(crate::documents_verif::routes());
     // Socle 7, lot D12 (courrier) : registre du courrier.

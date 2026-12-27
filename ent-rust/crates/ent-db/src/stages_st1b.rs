@@ -449,7 +449,7 @@ pub(crate) async fn incrementer(conn: &mut PgConnection, etab: Uuid, id: Uuid) -
 /// Références de la fiche : même établissement (RLS), organisme non interdit, site et contacts de cet
 /// organisme et actifs, période publiée du même dispositif, référent connu.
 #[allow(clippy::too_many_arguments)]
-async fn verifier_references(
+pub(crate) async fn verifier_references(
     conn: &mut PgConnection,
     etab: Uuid,
     dispositif: &str,

@@ -960,7 +960,13 @@ impl PgEnt {
             "SELECT s.id, s.circuit_id, (s.lien_expire_le > now()), s.role, c.nature_code
                FROM ent_doc_signataire s
                JOIN ent_doc_circuit c ON c.etablissement_id = s.etablissement_id AND c.id = s.circuit_id
-              WHERE s.etablissement_id = $1 AND s.lien_jeton_sha256 = $2",
+              WHERE s.etablissement_id = $1 AND s.lien_jeton_sha256 = $2
+                AND NOT (s.role = 'externe' AND EXISTS (SELECT 1 FROM ent_stage_mise_a_l_abri m
+                     WHERE m.etablissement_id = s.etablissement_id AND m.levee_le IS NULL AND m.stage_id IN (
+                         SELECT v.stage_id FROM ent_stage_convention v
+                          WHERE v.etablissement_id = s.etablissement_id AND v.circuit_id = s.circuit_id
+                         UNION ALL SELECT x.stage_id FROM ent_stage_attestation x
+                          WHERE x.etablissement_id = s.etablissement_id AND x.circuit_id = s.circuit_id)))",
         )
         .bind(etab)
         .bind(sha256_hex(jeton.as_bytes()))

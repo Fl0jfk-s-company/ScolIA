@@ -1037,10 +1037,15 @@ pub mod absences_rh;
 pub(crate) use ent_db_noyau::stage_repo;
 mod stages_st1;
 mod stages_st1b;
+mod stages_abri;
+mod stages_allocation;
 mod stages_attestation;
 mod stages_incidents;
 mod stages_suivi;
 mod stages_visites;
+mod stages_college;
+mod stages_mobilite;
+mod stages_pilotage;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::edt_contrainte_repo;
 #[cfg(feature = "labo")]
@@ -1387,11 +1392,21 @@ mod tests_stages_convention;
 #[cfg(all(test, feature = "labo"))]
 mod tests_stages_suivi;
 #[cfg(all(test, feature = "labo"))]
+mod tests_stages_abri;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_allocation;
+#[cfg(all(test, feature = "labo"))]
 mod tests_stages_attestation;
 #[cfg(all(test, feature = "labo"))]
 mod tests_stages_incidents;
 #[cfg(all(test, feature = "labo"))]
 mod tests_stages_visites;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_college;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_mobilite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_pilotage;
 #[cfg(all(test, feature = "labo"))]
 mod tests_discipline_d1;
 #[cfg(all(test, feature = "labo"))]

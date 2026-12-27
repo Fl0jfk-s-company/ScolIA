@@ -22,6 +22,8 @@ data class MaConvention(
     val etat: String,
     /** Vrai si la signature de ce compte est encore attendue. */
     @SerialName("a_signer") val aSigner: Boolean = false,
+    /** Numéros d'urgence choisis par l'établissement, montrés avec « J'ai un problème ». */
+    @SerialName("message_urgence") val messageUrgence: String = "",
 )
 
 @Serializable
@@ -38,11 +40,40 @@ data class StageAEvaluer(
     @SerialName("peut_evaluer_accueil") val peutEvaluer: Boolean = false,
 )
 
+/** Une période dans le suivi de l'allocation (`MaPeriodeAllocationDto`, `ent-types/src/stages_allocation.rs`). */
+@Serializable
+data class MaPeriodeAllocation(
+    @SerialName("stage_id") val stageId: String,
+    val eleve: String,
+    val organisme: String,
+    val du: String? = null,
+    val au: String? = null,
+    val etat: String,
+    @SerialName("jours_payes") val joursPayes: Int? = null,
+    @SerialName("montant_centimes") val montantCentimes: Long? = null,
+)
+
+@Serializable
+data class MesAllocations(val periodes: List<MaPeriodeAllocation> = emptyList())
+
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur décide. */
 object ConventionsStage {
     val MODULE = Module("CONVENTIONS_STAGE", "Conventions de stage", 176, "valide")
 
     val DECLARATION: DeclarationModule = declarer(MODULE) { it.profil == Profil.FAMILLE || it.profil == Profil.ELEVE }
+
+    fun etatAllocation(etat: String): String = when (etat) {
+        "calculee" -> "Calculée, à contrôler"
+        "controlee" -> "Contrôlée"
+        "reportee_aplypro" -> "Transmise au paiement"
+        "versement_constate" -> "Versement constaté"
+        else -> "À calculer"
+    }
+
+    fun detailAllocation(p: MaPeriodeAllocation): String {
+        val montant = p.montantCentimes?.let { " · ${p.joursPayes ?: 0} jours, ${Recus.euros(it)}" } ?: ""
+        return "${p.organisme} · ${etatAllocation(p.etat)}$montant"
+    }
 
     fun chemin(stageId: String, fin: String) = "/stages/mes-conventions/${ApiClient.seg(stageId)}/$fin"
 
@@ -57,7 +88,7 @@ object ConventionsStage {
     /** `aide` pour tous, `protege` pour l'élève seul : le serveur le refuse à un responsable. */
     fun motifsAlerte(estEleve: Boolean): List<Pair<String, String>> = buildList {
         add("aide" to "J'ai besoin d'aide sur mon stage")
-        if (estEleve) add("protege" to "Discrimination ou violence sexiste ou sexuelle")
+        if (estEleve) add("protege" to "Violence, harcèlement, discrimination ou danger dans l'organisme")
     }
 
     /** L124-4 : quatre questions notées de 1 à 4, dans l'ordre attendu par le serveur. */
@@ -75,6 +106,13 @@ object ConventionsStage {
     const val AVIS_ACCUEIL = "Sans effet sur votre évaluation. L'organisme ne voit pas vos réponses."
 
     const val URGENCE = "En cas de danger immédiat, appelez le 17 ou le 112."
+
+    /** La phrase du serveur, ou les numéros de base si elle manque. */
+    fun urgence(c: MaConvention): String = c.messageUrgence.ifEmpty { URGENCE }
+
+    fun messageParti(type: String): String =
+        if (type == "protege") "Votre message est parti. L'organisme ne reçoit plus rien de notre part pour ce stage."
+        else "Votre message est parti."
 
     fun compteRendu(e: EnvoisConvention): String =
         if (e.envoyes > 0) "Votre lien de signature est parti par courriel."
@@ -96,6 +134,9 @@ suspend fun ApiClient.alerterStage(stageId: String, type: String, motif: String)
     }.toString()
     postSansReponse(ConventionsStage.chemin(stageId, "alerte"), corps)
 }
+
+suspend fun ApiClient.mesAllocationsStage(): MesAllocations =
+    get("/stages/mes-allocations", MesAllocations.serializer())
 
 suspend fun ApiClient.stagesAEvaluer(): List<StageAEvaluer> =
     get("/stages/mes-attestations", ListSerializer(StageAEvaluer.serializer())).filter { it.peutEvaluer }

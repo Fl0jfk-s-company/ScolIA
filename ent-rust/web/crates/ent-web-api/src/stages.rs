@@ -5,6 +5,7 @@
 
 use ent_types::referentiel::AnneeScolaireDto;
 use ent_types::stages::*;
+use ent_types::stages_abri::*;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -610,6 +611,44 @@ impl ApiClient {
             corps(b)?,
         )
         .await
+    }
+
+    /// `GET /stages/dossiers/{id}/abri` : mise à l'abri, référent et direction.
+    pub async fn stages_abri(&self, id: Uuid) -> Result<AbriStageDto, ApiError> {
+        self.appel(Methode::Get, &format!("/stages/dossiers/{id}/abri"), None)
+            .await
+    }
+
+    pub async fn stages_abri_declencher(&self, id: Uuid) -> Result<(), ApiError> {
+        self.stages_sans_retour(&format!("/stages/dossiers/{id}/abri"), None)
+            .await
+    }
+
+    pub async fn stages_abri_prevenir(
+        &self,
+        id: Uuid,
+        b: &PrevenirOrganismeBody,
+    ) -> Result<(), ApiError> {
+        self.stages_sans_retour(&format!("/stages/dossiers/{id}/abri/message"), corps(b)?)
+            .await
+    }
+
+    pub async fn stages_abri_lever(&self, id: Uuid, b: &LeverAbriBody) -> Result<(), ApiError> {
+        self.stages_sans_retour(&format!("/stages/dossiers/{id}/abri/levee"), corps(b)?)
+            .await
+    }
+
+    pub async fn stages_abri_reglages(&self) -> Result<ReglagesAbriDto, ApiError> {
+        self.appel(Methode::Get, "/stages/abri/reglages", None)
+            .await
+    }
+
+    pub async fn stages_abri_regler(
+        &self,
+        b: &ReglagesAbriDto,
+    ) -> Result<ReglagesAbriDto, ApiError> {
+        self.appel(Methode::Put, "/stages/abri/reglages", corps(b)?)
+            .await
     }
 
     pub async fn stages_alerter(&self, id: Uuid, b: &SignalerStageBody) -> Result<(), ApiError> {

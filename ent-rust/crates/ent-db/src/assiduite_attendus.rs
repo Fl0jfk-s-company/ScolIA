@@ -100,6 +100,11 @@ voulu AS (
                           AND r.du <= $2 AND (r.au IS NULL OR r.au >= $2))
        AND NOT EXISTS (SELECT 1 FROM ent_stage_jour_lycee y
                         WHERE y.etablissement_id = $1 AND y.stage_id = st.id AND y.jour = $2)
+       -- Mobilité (ST9) : tant qu'une pièce manque et que le départ n'est pas enregistré, l'élève est attendu au lycée.
+       AND NOT EXISTS (SELECT 1 FROM ent_stage_mobilite mo
+                        WHERE mo.etablissement_id = $1 AND mo.stage_id = st.id AND mo.retiree_le IS NULL
+                          AND mo.depart_le IS NULL
+                          AND EXISTS (SELECT 1 FROM ent_stage_mobilite_manquants($1, st.id)))
        AND st.du <= $2 AND st.au >= $2
        AND EXISTS (SELECT 1 FROM ent_stage_convention k
                     WHERE k.etablissement_id = $1 AND k.stage_id = st.id AND k.etat = 'signee')

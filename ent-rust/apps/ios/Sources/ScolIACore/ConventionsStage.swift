@@ -13,10 +13,13 @@ public struct MaConvention: Decodable, Equatable, Identifiable, Sendable {
     public let etat: String
     /// Vrai si la signature de ce compte est encore attendue.
     public let aSigner: Bool
+    /// Numéros d'urgence choisis par l'établissement, montrés avec « J'ai un problème ».
+    public let messageUrgence: String?
 
     public var id: String { stageId }
 
-    public init(stageId: String, eleve: String, organisme: String, du: String, au: String, etat: String, aSigner: Bool = false) {
+    public init(stageId: String, eleve: String, organisme: String, du: String, au: String, etat: String, aSigner: Bool = false,
+                messageUrgence: String? = nil) {
         self.stageId = stageId
         self.eleve = eleve
         self.organisme = organisme
@@ -24,6 +27,7 @@ public struct MaConvention: Decodable, Equatable, Identifiable, Sendable {
         self.au = au
         self.etat = etat
         self.aSigner = aSigner
+        self.messageUrgence = messageUrgence
     }
 }
 
@@ -44,6 +48,31 @@ public struct StageAEvaluer: Decodable, Equatable, Identifiable, Sendable {
     public let peutEvaluerAccueil: Bool
 
     public var id: String { stageId }
+}
+
+/// Une période dans le suivi de l'allocation (`MaPeriodeAllocationDto`).
+public struct MaPeriodeAllocation: Decodable, Equatable, Identifiable, Sendable {
+    public let stageId: String
+    public let eleve: String
+    public let organisme: String
+    public let etat: String
+    public let joursPayes: Int?
+    public let montantCentimes: Int64?
+
+    public var id: String { stageId }
+
+    public init(stageId: String, eleve: String, organisme: String, etat: String, joursPayes: Int? = nil, montantCentimes: Int64? = nil) {
+        self.stageId = stageId
+        self.eleve = eleve
+        self.organisme = organisme
+        self.etat = etat
+        self.joursPayes = joursPayes
+        self.montantCentimes = montantCentimes
+    }
+}
+
+public struct MesAllocations: Decodable, Equatable, Sendable {
+    public let periodes: [MaPeriodeAllocation]
 }
 
 /// L'avis de l'élève (L124-4) : notes de 1 à 4.
@@ -69,6 +98,8 @@ public extension DeclarationModule {
 }
 
 public extension ApiClient {
+    func mesAllocationsStage() async throws -> MesAllocations { try await get("/stages/mes-allocations") }
+
     func mesConventionsStage() async throws -> [MaConvention] { try await get("/stages/mes-conventions") }
 
     func monLienConvention(_ stageId: String) async throws -> EnvoisConvention {
@@ -108,10 +139,25 @@ public enum ConventionsStage {
         "\(c.organisme) · du \(MesMissions.jour(c.du)) au \(MesMissions.jour(c.au)) · \(etat(c))"
     }
 
+    public static func etatAllocation(_ etat: String) -> String {
+        switch etat {
+        case "calculee": return "Calculée, à contrôler"
+        case "controlee": return "Contrôlée"
+        case "reportee_aplypro": return "Transmise au paiement"
+        case "versement_constate": return "Versement constaté"
+        default: return "À calculer"
+        }
+    }
+
+    public static func detailAllocation(_ p: MaPeriodeAllocation) -> String {
+        let montant = p.montantCentimes.map { " · \(p.joursPayes ?? 0) jours, \(Recus.euros($0))" } ?? ""
+        return "\(p.organisme) · \(etatAllocation(p.etat))\(montant)"
+    }
+
     /// `aide` pour tous, `protege` pour l'élève seul : le serveur le refuse à un responsable.
     public static func motifsAlerte(estEleve: Bool) -> [(String, String)] {
         var l = [("aide", "J'ai besoin d'aide sur mon stage")]
-        if estEleve { l.append(("protege", "Discrimination ou violence sexiste ou sexuelle")) }
+        if estEleve { l.append(("protege", "Violence, harcèlement, discrimination ou danger dans l'organisme")) }
         return l
     }
 
@@ -119,6 +165,12 @@ public enum ConventionsStage {
     public static let avisAccueil = "Sans effet sur votre évaluation. L'organisme ne voit pas vos réponses."
 
     public static let urgence = "En cas de danger immédiat, appelez le 17 ou le 112."
+
+    public static func messageParti(_ type: String) -> String {
+        type == "protege"
+            ? "Votre message est parti. L'organisme ne reçoit plus rien de notre part pour ce stage."
+            : "Votre message est parti."
+    }
 
     public static func compteRendu(_ e: EnvoisConvention) -> String {
         e.envoyes > 0

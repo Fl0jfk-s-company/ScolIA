@@ -113,6 +113,7 @@ fn FicheDossier(d: StageDto, ecriture: Ecriture) -> impl IntoView {
             </div>
         })}
         <Convention d=d.clone() peut=Signal::derive(peut) ecriture=ecriture/>
+        <super::mobilite::SectionMobilite id=d.id ecriture=ecriture/>
         <section class="stg-groupe" aria-labelledby="stg-h-exigences">
             <h2 id="stg-h-exigences">"Avant de soumettre"</h2>
             <ul class="stg-liste">

@@ -244,6 +244,22 @@ async fn lien_tuteur_signalements_et_evaluation_de_pfmp() {
     ent.traiter_signalement_stage_for_actor(&prof, stage, protege, note("Entretien fait"))
         .await
         .unwrap();
+    // Le signalement protégé a mis le stage à l'abri (R-SG28) : la direction lève avant la suite.
+    let direction = Acteur {
+        etablissement_id: etab,
+        user_id: cast.direction.user_id,
+        role: "direction",
+    };
+    assert!(ent.lien_tuteur_lire(etab, &j).await.is_err());
+    ent.lever_abri_stage_for_actor(
+        &direction,
+        stage,
+        ent_types::stages_abri::LeverAbriBody {
+            motif: "Entretien fait, signalement non fondé".into(),
+        },
+    )
+    .await
+    .unwrap();
 
     // Évaluation : le référent choisit, le tuteur propose, le référent valide.
     let (e1, e2) =
