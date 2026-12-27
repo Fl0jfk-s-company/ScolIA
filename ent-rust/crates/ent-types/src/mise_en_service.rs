@@ -1030,7 +1030,7 @@ mod tests {
     #[test]
     fn la_tva_s_arrondit_au_centime() {
         assert_eq!(
-            (tva(100_00, 2000), tva(33, 2000), tva(0, 2000), tva(999, 0)),
+            (tva(10_000, 2000), tva(33, 2000), tva(0, 2000), tva(999, 0)),
             (20_00, 7, 0, 0)
         );
     }
