@@ -114,7 +114,7 @@ impl PgEnt {
             "SELECT m.etablissement_id, m.role, e.nom
                FROM ent_membership m
                LEFT JOIN ent_etablissement e ON e.id = m.etablissement_id
-              WHERE m.user_id = $1 AND ent_acces_ouvert(m.user_id, m.etablissement_id)
+              WHERE m.user_id = $1
               ORDER BY e.nom NULLS LAST, m.etablissement_id",
         )
         .bind(user)
@@ -123,6 +123,18 @@ impl PgEnt {
         .map_err(db)?;
         let mut sortie = Vec::new();
         for (etab, role_etab, nom) in rattachements {
+            // La suspension se lit dans des tables sous RLS : hors contexte, un agent suspendu passerait pour ouvert.
+            let mut tx = TenantTx::begin(self.pool(), etab).await?;
+            let ouvert: bool = sqlx::query_scalar("SELECT ent_acces_ouvert($1, $2)")
+                .bind(user)
+                .bind(etab)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+            tx.commit().await?;
+            if !ouvert {
+                continue;
+            }
             let est_courant = etab == courant;
             let role = if est_courant {
                 role_courant

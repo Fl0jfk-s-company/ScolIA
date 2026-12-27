@@ -255,6 +255,9 @@ async fn jouer(admin: &PgPool, url: &str, noms: &[String; 3], dossier: &Path, st
         ("INSERT INTO ent_eleve_scolarisation (id, etablissement_id, eleve_id, date_entree, motif_entree, date_sortie, motif_sortie, source, cloture_le)
           VALUES (gen_random_uuid(), $2, $1, '2002-09-01', 'premiere_inscription', '2006-07-04', 'fin_de_cycle', 'reprise', now())", &[t.eleve, t.etab]),
         ("UPDATE ent_eleve SET photo_key = 'essai' WHERE id = $1", &[t.photo]),
+        // Une vraie ligne photo : sa garde n'en admet la suppression que pour l'effacement désigné, au rejeu aussi.
+        ("INSERT INTO ent_eleve_photo (id, etablissement_id, eleve_id, object_key, mime, taille_octets, source)
+          VALUES (gen_random_uuid(), $2, $1, $2::text || '/trombi/' || $1::text || '/essai', 'image/jpeg', 1, 'etablissement')", &[t.photo, t.etab]),
         ("INSERT INTO ent_user (id, email, password_hash, display_name, created_at, updated_at)
           VALUES ($1, 'zola-' || $1 || '@exemple.test', '!', 'Zola', now() - interval '4 years', now() - interval '4 years')", &[t.compte]),
         ("INSERT INTO ent_compte_inactivite (user_id, prevenu_le) VALUES ($1, now() - interval '40 days')", &[t.compte]),
@@ -298,6 +301,7 @@ async fn jouer(admin: &PgPool, url: &str, noms: &[String; 3], dossier: &Path, st
         ("INSERT INTO cons_effacement (id, etablissement_id, demande_id, categorie_code, objet_type, objet_id, etat, execute_le)
           VALUES ($1, $2, gen_random_uuid(), 'vie.pratique', 'eleve_photo', $3, 'execute', now())", &[effacement, t.etab, t.photo]),
         ("UPDATE ent_eleve SET photo_key = NULL WHERE id = $1", &[t.photo]),
+        ("DELETE FROM ent_eleve_photo WHERE eleve_id = $1", &[t.photo]),
         ("UPDATE cons_fin_contrat SET etat = 'suppression_approuvee', export_reference = 'manifeste', export_verifie_le = now(),
                  export_verifie_par_compte_id = $2, archives_remises_le = public.ent_aujourdhui(), archives_remises_a = 'Archives' WHERE id = $1", &[fin, dir]),
     ]).await;
@@ -410,6 +414,12 @@ async fn jouer(admin: &PgPool, url: &str, noms: &[String; 3], dossier: &Path, st
     );
     assert_eq!(code, 0, "{sortie}");
     t.verifier_effaces(&pool_b, "après le rejeu").await;
+    let photos: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_eleve_photo WHERE eleve_id = $1")
+        .bind(t.photo)
+        .fetch_one(&pool_b)
+        .await
+        .unwrap();
+    assert_eq!(photos, 0, "la ligne photo revenue avec la sauvegarde est refaite effacée");
     let fin_b: String = sqlx::query_scalar("SELECT etat FROM cons_fin_contrat WHERE id = $1")
         .bind(fin)
         .fetch_one(&pool_b)

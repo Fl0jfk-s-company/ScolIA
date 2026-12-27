@@ -98,6 +98,8 @@ async fn preparer(pool: &sqlx::PgPool, etab: Uuid, valideur: Uuid, eleves: &[Uui
             // Parti : plus aucune inscription en cours. Sans cela, l'effacement refuserait (élève revenu).
             "UPDATE ent_eleve_inscription SET etat = 'terminee' WHERE etablissement_id = $1 AND eleve_id = $2 AND etat <> 'annulee'",
             "DELETE FROM ent_inscription_dossier WHERE etablissement_id = $1 AND eleve_id = $2",
+            // Le jeu de labo projette une montée l'an prochain : elle dirait l'élève attendu.
+            "DELETE FROM ent_eleve_scolarite_annee WHERE etablissement_id = $1 AND eleve_id = $2",
             "UPDATE ent_eleve SET statut = 'sorti' WHERE etablissement_id = $1 AND id = $2",
         ] {
             sqlx::query(sql).bind(etab).bind(e).execute(&mut *tx).await.unwrap();
@@ -180,6 +182,27 @@ async fn l26_http_dossier_de_la_relecture_a_l_effacement() {
     // Harry a tout ce qu'un vrai dossier contient : responsables, notes, absences, documents.
     let complet = cast.eleve_lea_id;
     preparer(&pool, etab, d1.user_id, &[verse, efface, garde, complet]).await;
+    // Réinscrit pour une année à venir, même sans rien d'autre : gardé.
+    let present = |a_venir: bool| {
+        let pool = pool.clone();
+        async move {
+            let ordre = if a_venir {
+                "INSERT INTO ent_eleve_scolarite_annee (id, etablissement_id, eleve_id, annee_scolaire, statut)
+                 VALUES (gen_random_uuid(), $1, $2, '2999-3000', 'projetee')"
+            } else {
+                "DELETE FROM ent_eleve_scolarite_annee WHERE etablissement_id = $1 AND eleve_id = $2"
+            };
+            exec(&pool, ordre, &[etab, efface]).await;
+            sqlx::query_scalar::<_, bool>("SELECT public.cons_eleve_present($1, $2, current_date)")
+                .bind(etab)
+                .bind(efface)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    assert!(present(true).await);
+    assert!(!present(false).await);
 
     // Sans session ni droit : rien.
     for uri in [

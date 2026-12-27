@@ -493,6 +493,10 @@ async fn run_api() {
 
     // `ConnectInfo<SocketAddr>` : adresse de la socket, seule IP non falsifiable
     // (base des gardes anti-abus ; voir `client_ip`).
+    // Avant de servir : une base restaurée se ferme avant la première requête.
+    if let Err(e) = state.ent.rejeu_verifier_partout().await {
+        tracing::error!("journal des effacements non vérifié : {e}");
+    }
     ent_api::taches::pendant(&state, async {
         axum::serve(
             listener,

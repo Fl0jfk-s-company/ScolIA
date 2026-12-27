@@ -363,13 +363,22 @@ impl PgEnt {
         // Avant de suspendre les gardes : ils passent par les mêmes contrôles et cascades que la première fois.
         for e in &effacements {
             sqlx::query(
-                "INSERT INTO cons_effacement_rejoue (etablissement_id, effacement_id) VALUES ($1, $2)",
+                "INSERT INTO cons_effacement_rejoue (etablissement_id, effacement_id, objet_type, objet_id)
+                 VALUES ($1, $2, $3, $4)",
             )
             .bind(etab)
             .bind(e.id)
+            .bind(&e.objet_type)
+            .bind(e.objet_id)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+            // Les gardes des photos et des coordonnées n'admettent la suppression que pour la ligne désignée.
+            sqlx::query("SELECT set_config('ent.effacement_rgpd', $1, true)")
+                .bind(e.id.to_string())
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
             ExecuteurEffacementEnt
                 .effacer(&mut tx, etab, &e.categorie, &e.objet_type, e.objet_id)
                 .await

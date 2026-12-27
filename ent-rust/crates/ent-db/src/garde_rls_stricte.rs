@@ -86,6 +86,17 @@ const EXCEPTIONS_ACCES_DIRECTS: &[(&str, &str, &str)] = &[
     ("auto_taches", "self.pool().acquire()", "verrou consultatif d'une tâche de fond, tenu sur la connexion qui écrit son passage ; ent_plateforme_tache_passage : journal de plateforme sans établissement ni RLS (socle 31, AU0)"),
     ("auto_taches", ".execute(self.pool())", "ent_plateforme_tache_passage : journal de plateforme sans établissement ni RLS (socle 31, AU0) ; purge"),
     ("auto_taches", ".fetch_all(self.pool())", "ent_plateforme_tache_passage : journal de plateforme sans établissement ni RLS (socle 31, AU0) ; derniers passages"),
+    ("journal_effacements", "self.pool().acquire()", "cons_rejeu_etat, cons_journal_effacement : tables techniques sans établissement ni RLS (socle 27, L26) ; restauration"),
+    ("journal_effacements", ".execute(self.pool())", "cons_rejeu_etat, cons_journal_effacement : tables techniques sans établissement ni RLS (socle 27, L26) ; restauration"),
+    ("journal_effacements", ".fetch_one(self.pool())", "cons_rejeu_etat, cons_journal_effacement : tables techniques sans établissement ni RLS (socle 27, L26) ; restauration"),
+    ("conservation_rejeu", ".fetch_one(self.pool())", "cons_rejeu_etat, cons_journal_effacement : tables techniques sans établissement ni RLS (socle 27, L26) ; restauration"),
+    ("conservation_rejeu", ".execute(self.pool())", "cons_rejeu_etat, cons_journal_effacement : tables techniques sans établissement ni RLS (socle 27, L26) ; restauration"),
+    ("conservation_rejeu", ".fetch_all(self.pool())", "ent_etablissement et ent_membership : sans RLS ; liste des établissements à vérifier"),
+    ("comptes_inactifs", ".execute(self.pool())", "ent_user, ent_membership, ent_compte_inactivite, ent_session et tables de connexion : par compte, sans RLS (socle 27, L26) ; les appareils, sous RLS, passent par TenantTx"),
+    ("comptes_inactifs", ".fetch_one(self.pool())", "ent_user, ent_membership, ent_compte_inactivite, ent_session et tables de connexion : par compte, sans RLS (socle 27, L26) ; les appareils, sous RLS, passent par TenantTx"),
+    ("comptes_inactifs", ".fetch_all(self.pool())", "ent_user, ent_membership, ent_compte_inactivite, ent_session et tables de connexion : par compte, sans RLS (socle 27, L26) ; les appareils, sous RLS, passent par TenantTx"),
+    ("comptes_inactifs", "self.pool().begin()", "ent_user, ent_membership, ent_compte_inactivite, ent_session et tables de connexion : par compte, sans RLS (socle 27, L26) ; les appareils, sous RLS, passent par TenantTx"),
+    ("conservation_fin_lecture", ".fetch_all(self.pool())", "ent_membership et ent_etablissement : sans RLS ; l'accès ouvert est vérifié ensuite dans le contexte de chaque établissement"),
 ];
 
 /// Lignes de code où le pool est employé comme exécuteur sans passer par `TenantTx`, `lire_par_etablissement`

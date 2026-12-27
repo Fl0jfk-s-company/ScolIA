@@ -622,6 +622,18 @@ impl PgEnt {
                 "valeur hors des bornes du réglage",
             ));
         }
+        // Seule la direction lève la règle des deux personnes : sinon qui propose la décocherait avant de valider seul.
+        if *code == "suppression_deux_personnes"
+            && valeur == 0
+            && !matches!(
+                ent_auth::Role::parse(role),
+                Some(ent_auth::Role::Direction | ent_auth::Role::Admin)
+            )
+        {
+            return Err(EntDbError::SaisieInvalide(
+                "seule la direction permet qu'une personne valide seule une suppression",
+            ));
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         self.poser_reglage_acces_tx(&mut tx, etab, acteur, code, valeur)
             .await?;

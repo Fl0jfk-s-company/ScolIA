@@ -41,10 +41,12 @@ async fn verifier_rejeu(ent: &ent_db::PgEnt) {
     }
 }
 
+/// Retient les tâches de fond (envois compris) tant qu'aucune vérification n'a réussi : une base restaurée sans le script ne doit
+/// rien adresser à une personne effacée parce que le journal était illisible au démarrage.
 async fn attendre_rejeu(ent: &ent_db::PgEnt) {
-    verifier_rejeu(ent).await;
     // Un état illisible n'ouvre rien : on attend.
-    while !matches!(ent.rejeu_attendu(None).await, Ok(false)) {
+    while !matches!(ent.rejeu_verifier_partout().await, Ok(false)) {
+        verifier_rejeu(ent).await;
         tokio::time::sleep(std::time::Duration::from_secs(15)).await;
     }
 }
