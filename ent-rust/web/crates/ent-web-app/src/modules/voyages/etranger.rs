@@ -37,6 +37,8 @@ pub fn Etranger(d: SortieDetailDto) -> impl IntoView {
             pieces.refetch();
             dossier.refetch();
         }));
+        // Dossiers ouverts : gardés ici pour survivre au rechargement des pièces après une saisie.
+        let ouverts = RwSignal::new(Vec::<Uuid>::new());
         view! {
             <section aria-labelledby="voy-etranger">
                 <h2 id="voy-etranger" class="vs-section-titre">"Sortie à l'étranger"</h2>
@@ -56,7 +58,7 @@ pub fn Etranger(d: SortieDetailDto) -> impl IntoView {
                                 let p = StoredValue::new(p);
                                 view! {
                                     <ul class="voy-liste">
-                                        {liste.into_iter().map(|x| view! { <DossierParticipant id=id p=x pieces=p direction=direction ecriture=ecriture/> }).collect_view()}
+                                        {liste.into_iter().map(|x| view! { <DossierParticipant id=id p=x pieces=p direction=direction ecriture=ecriture ouverts=ouverts/> }).collect_view()}
                                     </ul>
                                 }.into_any()
                             }}
@@ -76,10 +78,11 @@ fn DossierParticipant(
     pieces: StoredValue<PiecesVuesDto>,
     direction: bool,
     ecriture: Ecriture,
+    ouverts: RwSignal<Vec<Uuid>>,
 ) -> impl IntoView {
     let pid = p.id;
     let nom = format!("{} {}", p.prenom, p.nom);
-    let ouvert = RwSignal::new(false);
+    let ouvert = Signal::derive(move || ouverts.with(|v| v.contains(&pid)));
     let vues: Vec<String> = pieces.with_value(|e| {
         pieces_du_participant(e, pid)
             .into_iter()
@@ -97,7 +100,13 @@ fn DossierParticipant(
                 view! { <ul class="voy-liste voy-liste--simple">{vues.into_iter().map(|v| view! { <li class="voy-ligne">{v}</li> }).collect_view()}</ul> }.into_any()
             }}
             <Bouton variante=Variante::Secondaire libelle_accessible=format!("Dossier à l'étranger de {n1}")
-                on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>
+                on_click=Callback::new(move |_| ouverts.update(|v| {
+                    if let Some(i) = v.iter().position(|x| *x == pid) {
+                        v.remove(i);
+                    } else {
+                        v.push(pid);
+                    }
+                }))>
                 {move || if ouvert.get() { "Fermer le dossier" } else { "Ouvrir le dossier" }}
             </Bouton>
             {move || ouvert.get().then(|| view! {
