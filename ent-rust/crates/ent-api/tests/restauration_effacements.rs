@@ -261,7 +261,7 @@ async fn jouer(admin: &PgPool, url: &str, noms: &[String; 3], dossier: &Path, st
         ("INSERT INTO ent_etablissement (id, slug, nom) VALUES ($1, 'parti-' || substr($1::text, 1, 8), 'Lycée parti')
           ON CONFLICT (id) DO NOTHING", &[t.parti]),
         ("INSERT INTO cons_fin_contrat (id, etablissement_id, contrat_termine_le, suppression_prevue_le, cree_par_compte_id)
-          VALUES ($1, $2, current_date - 10, current_date - 1, $3)", &[fin, t.parti, dir]),
+          VALUES ($1, $2, public.ent_aujourdhui() - 10, public.ent_aujourdhui() - 1, $3)", &[fin, t.parti, dir]),
     ]).await;
 
     // 2. La sauvegarde.
@@ -285,7 +285,7 @@ async fn jouer(admin: &PgPool, url: &str, noms: &[String; 3], dossier: &Path, st
     sans_garde(&pool, &[
         ("INSERT INTO cons_lot (id, etablissement_id, categorie_code, regle_version, sort_final, visa_exige, validations_requises, etat,
                                 graine_echantillon, jour_de_reference)
-          VALUES ($1, $2, 'scol.dossier', 1, 'destruction', false, 1, 'en_execution', 1, current_date)", &[lot, t.etab]),
+          VALUES ($1, $2, 'scol.dossier', 1, 'destruction', false, 1, 'en_execution', 1, public.ent_aujourdhui())", &[lot, t.etab]),
         ("INSERT INTO cons_lot_objet (id, etablissement_id, lot_id, objet_type, objet_id) VALUES ($1, $2, $3, 'eleve', $4)",
             &[objet, t.etab, lot, t.eleve]),
         ("INSERT INTO cons_regle (id, etablissement_id, categorie_code, version, utilite_mois, intermediaire_mois, sort_final, visa_exige,
@@ -299,7 +299,7 @@ async fn jouer(admin: &PgPool, url: &str, noms: &[String; 3], dossier: &Path, st
           VALUES ($1, $2, gen_random_uuid(), 'vie.pratique', 'eleve_photo', $3, 'execute', now())", &[effacement, t.etab, t.photo]),
         ("UPDATE ent_eleve SET photo_key = NULL WHERE id = $1", &[t.photo]),
         ("UPDATE cons_fin_contrat SET etat = 'suppression_approuvee', export_reference = 'manifeste', export_verifie_le = now(),
-                 export_verifie_par_compte_id = $2, archives_remises_le = current_date, archives_remises_a = 'Archives' WHERE id = $1", &[fin, dir]),
+                 export_verifie_par_compte_id = $2, archives_remises_le = public.ent_aujourdhui(), archives_remises_a = 'Archives' WHERE id = $1", &[fin, dir]),
     ]).await;
     let r = ent
         .conservation_executer_lot(t.etab, lot, &ExecuteurSocles::new(pool.clone()))
