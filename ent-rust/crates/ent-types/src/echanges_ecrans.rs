@@ -49,3 +49,51 @@ pub struct ExportTraceDto {
     pub par: Option<String>,
     pub le: DateTime<Utc>,
 }
+
+/// Résultat de l'annulation d'un lot appliqué.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnnulationImportDto {
+    pub annules: i64,
+    /// Élèves gardés parce que leur fiche a servi depuis l'import.
+    pub gardes: Vec<String>,
+}
+
+/// Fichier de retour de la banque (pain.002) à traiter.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RetourBanqueBody {
+    pub contenu: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RetourBanqueDto {
+    /// Rejets enregistrés.
+    pub enregistres: i64,
+    /// Lignes non refusées par la banque.
+    pub acceptes: i64,
+    /// Ce qui n'a pas pu être enregistré, à traiter à la main : référence et raison.
+    pub a_voir: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImportAgendaBody {
+    pub texte: String,
+    /// Type d'événement de l'agenda donné à tout ce qui est repris.
+    pub type_code: String,
+    #[serde(default)]
+    pub apercu: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LigneImportAgendaDto {
+    pub titre: String,
+    pub jour: chrono::NaiveDate,
+    /// `a_ajouter`, `ajoute`, `deja_la`, `repete` ou `illisible`.
+    pub etat: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct RapportImportAgendaDto {
+    pub lignes: Vec<LigneImportAgendaDto>,
+    pub ajoutes: i64,
+    pub ecrit: bool,
+}

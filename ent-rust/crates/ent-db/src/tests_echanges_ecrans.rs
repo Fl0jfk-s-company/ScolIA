@@ -55,3 +55,58 @@ async fn historique_controle_registre_et_annuaire() {
     let registre = ent.exports_registre_a(etab, a, ar).await.unwrap();
     assert!(registre.iter().any(|x| x.type_export == "oneroster" && x.nb_personnes.is_some_and(|n| n >= 1)));
 }
+
+#[tokio::test]
+async fn annuler_un_lot_applique_garde_ceux_qui_ont_servi() {
+    let Some((ent, c)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = c.etablissement_id;
+    let (a, ar) = (c.administratif.user_id, Role::Administratif.as_str());
+    let s = Uuid::new_v4().simple().to_string()[..6].to_string();
+    let corps = ImportBody {
+        tous_responsables_legaux: true,
+        nom_fichier: format!("annul{s}.csv"),
+        contenu: format!(
+            "nom;prenom;date_naissance;sexe;ine;resp1_nom;resp1_prenom;resp1_email\n\
+             Intact{s};Lia;01/04/2014;F;INE{s}A;Parent{s};Sam;sam{s}@ex.fr\n\
+             Servi{s};Noa;02/05/2014;M;;;;\n"
+        ),
+    };
+    let lot = ent.previsualiser_import_for_actor(etab, a, ar, &corps).await.unwrap();
+    // Un lot non appliqué ne se défait pas.
+    assert!(ent.annuler_import_applique_a(etab, a, ar, lot.id).await.is_err());
+    let lot = ent.appliquer_import_for_actor(etab, a, ar, lot.id).await.unwrap();
+    assert_eq!(lot.nb_creees, 2);
+    let servi = lot.lignes.iter().find(|l| l.eleve_nom.starts_with("Servi")).unwrap().eleve_id.unwrap();
+    // La fiche a servi depuis : une entrée de journal postérieure.
+    sqlx::query(
+        "INSERT INTO ent_journal_modif (id, etablissement_id, eleve_id, domaine, action, libelle, payload, \
+            visible_famille, actor_user_id, created_at) \
+         VALUES ($1,$2,$3,'administratif','modification','Modifiée','{}',false,$4, now() + interval '1 minute')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(servi)
+    .bind(a)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(matches!(
+        ent.annuler_import_applique_a(etab, c.prof.user_id, Role::Prof.as_str(), lot.id).await,
+        Err(EntDbError::Forbidden)
+    ));
+    let bilan = ent.annuler_import_applique_a(etab, a, ar, lot.id).await.unwrap();
+    assert_eq!(bilan.annules, 1);
+    assert_eq!(bilan.gardes, vec![format!("Servi{s} Noa")]);
+    // Le même fichier redéposé recrée l'élève retiré et reconnaît l'élève gardé.
+    let relu = ent.previsualiser_import_for_actor(etab, a, ar, &corps).await.unwrap();
+    assert_eq!((relu.nb_a_creer, relu.nb_existantes, relu.nb_rejets), (1, 1, 0));
+    let relu = ent.appliquer_import_for_actor(etab, a, ar, relu.id).await.unwrap();
+    assert_eq!(relu.nb_creees, 1);
+    // Un lot entièrement défait passe à « annulé » et ne se rejoue pas.
+    let bilan = ent.annuler_import_applique_a(etab, a, ar, relu.id).await.unwrap();
+    assert_eq!((bilan.annules, bilan.gardes.len()), (1, 0));
+    assert!(ent.annuler_import_applique_a(etab, a, ar, relu.id).await.is_err());
+}

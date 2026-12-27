@@ -5,6 +5,7 @@
 //! * annuaire sortant au format OneRoster 1.1 CSV (`exports.officiels` et `eleves.exporter`), **expérimental** : aucun
 //!   responsable, aucun élève protégé.
 
+use crate::calendrier_ics::MomentIcs;
 use chrono::{DateTime, NaiveDate, Utc};
 use ent_auth::Action;
 use ent_types::echanges_ecrans::*;
@@ -164,6 +165,146 @@ impl PgEnt {
                 nb_rejets,
             })
             .collect())
+    }
+
+    /// X18 : enregistre les refus d'un compte rendu pain.002 comme des rejets de prélèvement (`facturation.gerer`). Chaque
+    /// rejet est enregistré pour lui-même : un échec n'empêche pas les autres, et il est nommé.
+    pub async fn banque_traiter_retour_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        contenu: &str,
+    ) -> Result<RetourBanqueDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        let cr = ent_bank::releve::pain002::lire_pain002(contenu)
+            .map_err(|_| EntDbError::SaisieInvalide("fichier illisible : déposez le compte rendu pain.002 de la banque, en XML, détaillé par prélèvement"))?;
+        let mut r = RetourBanqueDto { acceptes: cr.autres as i64, ..Default::default() };
+        for rejet in cr.rejets {
+            let mut tx = TenantTx::begin(self.pool(), etab).await?;
+            let prelevement: Option<Uuid> = sqlx::query_scalar(
+                "SELECT id FROM ent_fac_sepa_prelevement WHERE etablissement_id = $1 AND end_to_end_id = $2 \
+                  ORDER BY created_at DESC LIMIT 1",
+            )
+            .bind(etab)
+            .bind(&rejet.end_to_end_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            drop(tx);
+            let Some(prelevement_id) = prelevement else {
+                r.a_voir.push(format!("{} ({}) : aucun prélèvement de cette référence", rejet.end_to_end_id, rejet.code));
+                continue;
+            };
+            let body = ent_types::paiements_rtransactions::EnregistrerRtransactionBody {
+                type_rtransaction: "reject".into(),
+                prelevement_id,
+                code: rejet.code.clone(),
+                recue_le: None,
+                motif: None,
+            };
+            match self.enregistrer_rtransaction_for_actor(etab, actor, role, &body).await {
+                Ok(_) => r.enregistres += 1,
+                Err(e) => r.a_voir.push(format!("{} ({}) : {e}", rejet.end_to_end_id, rejet.code)),
+            }
+        }
+        Ok(r)
+    }
+
+    /// X15 : reprend les événements d'un fichier .ics dans l'agenda (`agenda.evenements.creer`). Tout arrive en
+    /// brouillon, visible de la seule personne qui importe jusqu'à publication. Un événement de même titre, même jour et
+    /// même début n'est pas recréé ; un événement répété est signalé, pas repris.
+    pub async fn agenda_importer_ics_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &ImportAgendaBody,
+    ) -> Result<RapportImportAgendaDto, EntDbError> {
+        self.exiger_action_etab(etab, actor, role, Action::AgendaEvenementsCreer).await?;
+        let evenements = crate::calendrier_ics::lire_evenements_ics(&b.texte);
+        if evenements.is_empty() {
+            return Err(EntDbError::SaisieInvalide("aucun événement lisible : déposez un fichier .ics"));
+        }
+        if evenements.len() > 500 {
+            return Err(EntDbError::SaisieInvalide("plus de 500 événements : découpez le fichier"));
+        }
+        let mut r = RapportImportAgendaDto { ecrit: !b.apercu, ..Default::default() };
+        for e in evenements {
+            let mut tx = TenantTx::begin(self.pool(), etab).await?;
+            let tz = crate::agenda::tz_sql("$2");
+            let mut murale = Vec::with_capacity(2);
+            for m in [Some(e.debut), e.fin] {
+                murale.push(match m {
+                    Some(MomentIcs::Jour(j)) => Some((j, None)),
+                    Some(MomentIcs::Local(h)) => Some((h.date(), Some(h.time()))),
+                    Some(MomentIcs::Utc(h)) => {
+                        let l: chrono::NaiveDateTime = sqlx::query_scalar(&format!("SELECT ($1::timestamp AT TIME ZONE 'UTC') AT TIME ZONE {tz}"))
+                            .bind(h)
+                            .bind(etab)
+                            .fetch_one(&mut *tx)
+                            .await?;
+                        Some((l.date(), Some(l.time())))
+                    }
+                    None => None,
+                });
+            }
+            let Some((jour, h_debut)) = murale[0] else { continue };
+            // DTEND est exclu pour les journées entières ; sans fin, un événement horaire dure une heure.
+            let (jour_fin, h_fin) = match (h_debut, murale[1]) {
+                (None, Some((j, None))) => (j.pred_opt().filter(|f| *f >= jour).unwrap_or(jour), None),
+                (None, _) => (jour, None),
+                (Some(_), Some((j, Some(h)))) => (j, Some(h)),
+                (Some(h), _) => {
+                    let (f, reste) = h.overflowing_add_signed(chrono::Duration::hours(1));
+                    (if reste == 0 { jour } else { jour.succ_opt().unwrap_or(jour) }, Some(f))
+                }
+            };
+            let titre: String = e.titre.chars().take(200).collect();
+            let existe: bool = sqlx::query_scalar(&format!(
+                "SELECT EXISTS (SELECT 1 FROM ent_agenda_evenement WHERE etablissement_id = $2 AND titre = $1 \
+                    AND jour_debut = $3 AND ($4::time IS NULL AND journee_entiere OR (debut AT TIME ZONE {tz})::time = $4) \
+                    AND statut <> 'annule')"
+            ))
+            .bind(&titre)
+            .bind(etab)
+            .bind(jour)
+            .bind(h_debut)
+            .fetch_one(&mut *tx)
+            .await?;
+            drop(tx);
+            let etat = if e.repete {
+                "repete"
+            } else if existe {
+                "deja_la"
+            } else if b.apercu {
+                "a_ajouter"
+            } else {
+                let n = ent_types::agenda::NouvelEvenement {
+                    type_code: b.type_code.clone(),
+                    titre: titre.clone(),
+                    description: e.description.map(|d| d.chars().take(4000).collect()),
+                    jour,
+                    jour_fin: Some(jour_fin),
+                    heure_debut: h_debut,
+                    heure_fin: h_fin,
+                    salle_id: None,
+                    lieu_texte: e.lieu.map(|l| l.chars().take(200).collect()),
+                    confidentialite: None,
+                    invites: Vec::new(),
+                    coupon: None,
+                };
+                match self.agenda_creer_evenement(etab, actor, role, n).await {
+                    Ok(_) => {
+                        r.ajoutes += 1;
+                        "ajoute"
+                    }
+                    Err(EntDbError::SaisieInvalide(_)) => "illisible",
+                    Err(autre) => return Err(autre),
+                }
+            };
+            r.lignes.push(LigneImportAgendaDto { titre, jour, etat: etat.into() });
+        }
+        Ok(r)
     }
 
     /// Ce qui manque aux élèves présents (d'une classe ou de l'établissement) avant un export. Les élèves protégés ne

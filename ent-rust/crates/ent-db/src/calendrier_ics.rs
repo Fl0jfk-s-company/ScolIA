@@ -2,7 +2,7 @@
 //! ministère (`Zone-A.ics`, `Zone-B.ics`, `Zone-C.ics`, Corse, outre-mer). L'établissement dépose le
 //! fichier qu'il a téléchargé : rien n'est saisi à la main et rien ne part à l'extérieur.
 
-use chrono::{Datelike, Days, NaiveDate};
+use chrono::{Datelike, Days, NaiveDate, NaiveDateTime};
 use serde::Serialize;
 
 use super::structure_calendrier::{EvenementSaisie, LigneOfficielle};
@@ -41,16 +41,99 @@ fn date_ics(v: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(v.get(..8)?, "%Y%m%d").ok()
 }
 
-/// Lit les périodes de vacances et de pont d'un fichier iCalendar (`DTEND` exclu, RFC 5545).
-pub fn lire_ics(texte: &str) -> Vec<PeriodeIcs> {
-    // Lignes repliées : une ligne qui commence par une espace ou une tabulation prolonge la précédente.
+/// Un événement d'un fichier iCalendar, pour la reprise dans l'agenda (X15).
+#[derive(Debug, Clone, PartialEq)]
+pub struct EvenementIcs {
+    pub titre: String,
+    pub description: Option<String>,
+    pub lieu: Option<String>,
+    pub debut: MomentIcs,
+    pub fin: Option<MomentIcs>,
+    /// Événement répété (`RRULE`) : il n'est pas repris à l'aveugle.
+    pub repete: bool,
+}
+
+/// Date seule (journée entière), heure murale, ou heure universelle (suffixe `Z`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MomentIcs {
+    Jour(NaiveDate),
+    Local(NaiveDateTime),
+    Utc(NaiveDateTime),
+}
+
+fn moment_ics(v: &str) -> Option<MomentIcs> {
+    let v = v.trim();
+    if v.len() == 8 {
+        return date_ics(v).map(MomentIcs::Jour);
+    }
+    let utc = v.ends_with('Z');
+    let h = NaiveDateTime::parse_from_str(v.trim_end_matches('Z'), "%Y%m%dT%H%M%S").ok()?;
+    Some(if utc { MomentIcs::Utc(h) } else { MomentIcs::Local(h) })
+}
+
+/// Lignes repliées : une ligne qui commence par une espace ou une tabulation prolonge la précédente.
+fn deplier(texte: &str) -> Vec<String> {
     let mut lignes: Vec<String> = Vec::new();
     for l in texte.lines() {
         match (l.strip_prefix(' ').or_else(|| l.strip_prefix('\t')), lignes.last_mut()) {
-            (Some(suite), Some(derniere)) => derniere.push_str(suite),
+            (Some(suite), Some(derniere)) => derniere.push_str(suite.trim_end_matches('\r')),
             _ => lignes.push(l.trim_end_matches('\r').to_string()),
         }
     }
+    lignes
+}
+
+fn texte_ics(v: &str) -> String {
+    v.replace("\\n", "\n").replace("\\N", "\n").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\").trim().to_string()
+}
+
+pub fn lire_evenements_ics(texte: &str) -> Vec<EvenementIcs> {
+    let mut sortie = Vec::new();
+    let (mut titre, mut description, mut lieu, mut debut, mut fin, mut repete) = (String::new(), None, None, None, None, false);
+    // Les rappels (VALARM) imbriqués dans un événement ont leur propre DESCRIPTION : on les saute.
+    let mut rappel = false;
+    for l in &deplier(texte) {
+        let (nom, valeur) = l.split_once(':').unwrap_or((l, ""));
+        let cle = nom.split(';').next().unwrap_or_default();
+        if cle == "BEGIN" && valeur == "VALARM" {
+            rappel = true;
+        } else if cle == "END" && valeur == "VALARM" {
+            rappel = false;
+        }
+        if rappel {
+            continue;
+        }
+        match cle {
+            "BEGIN" if valeur == "VEVENT" => {
+                (titre, description, lieu, debut, fin, repete) = (String::new(), None, None, None, None, false)
+            }
+            "SUMMARY" => titre = texte_ics(valeur),
+            "DESCRIPTION" => description = Some(texte_ics(valeur)).filter(|v| !v.is_empty()),
+            "LOCATION" => lieu = Some(texte_ics(valeur)).filter(|v| !v.is_empty()),
+            "DTSTART" => debut = moment_ics(valeur),
+            "DTEND" => fin = moment_ics(valeur),
+            "RRULE" | "RECURRENCE-ID" => repete = true,
+            "END" if valeur == "VEVENT" => {
+                if let (false, Some(debut)) = (titre.is_empty(), debut) {
+                    sortie.push(EvenementIcs {
+                        titre: titre.clone(),
+                        description: description.clone(),
+                        lieu: lieu.clone(),
+                        debut,
+                        fin,
+                        repete,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    sortie
+}
+
+/// Lit les périodes de vacances et de pont d'un fichier iCalendar (`DTEND` exclu, RFC 5545).
+pub fn lire_ics(texte: &str) -> Vec<PeriodeIcs> {
+    let lignes = deplier(texte);
     let mut sortie = Vec::new();
     let (mut libelle, mut du, mut au) = (String::new(), None, None);
     for l in &lignes {

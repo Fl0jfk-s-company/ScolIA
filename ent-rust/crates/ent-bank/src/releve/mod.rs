@@ -9,6 +9,7 @@
 
 pub mod camt;
 pub mod csv;
+pub mod pain002;
 pub mod regles;
 pub mod xml;
 
