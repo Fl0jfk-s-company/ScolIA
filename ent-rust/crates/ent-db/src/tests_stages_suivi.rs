@@ -154,10 +154,14 @@ async fn lien_tuteur_signalements_et_evaluation_de_pfmp() {
         .lien_tuteur_signaler(etab, &j, signal("presence_ok", jour, None))
         .await
         .is_err());
-    sqlx::query("UPDATE ent_stage SET du = $3 WHERE etablissement_id = $1 AND id = $2")
+    let aujourdhui = domain_eleve::horloge::jour_paris();
+    sqlx::query(
+        "UPDATE ent_stage SET du = $3, au = $4 WHERE etablissement_id = $1 AND id = $2",
+    )
         .bind(etab)
         .bind(stage)
-        .bind(domain_eleve::horloge::jour_paris() - chrono::Duration::days(2))
+        .bind(aujourdhui - chrono::Duration::days(2))
+        .bind(aujourdhui + chrono::Duration::days(10))
         .execute(&pool)
         .await
         .unwrap();
