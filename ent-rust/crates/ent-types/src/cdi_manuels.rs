@@ -1,5 +1,6 @@
 //! Manuels scolaires (socle 45, lot BIB8) : titres par niveau, distribution et retour par classe.
 
+use chrono::{NaiveDate, NaiveTime};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -68,6 +69,8 @@ pub struct EleveManuelsDto {
     pub eleve_id: Uuid,
     pub eleve: String,
     pub a_remettre: Vec<String>,
+    /// Exemplaires préparés pour lui, pas encore remis.
+    pub kit: Vec<ManuelCodeDto>,
     pub remises: Vec<RemiseManuelDto>,
 }
 
@@ -99,4 +102,83 @@ pub struct SuiteManuelDto {
     pub code_barres: String,
     /// `degrade`, `non_rendu` ou `a_rendre`.
     pub suite: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ManuelCodeDto {
+    pub titre: String,
+    pub code_barres: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KitsPreparesDto {
+    pub prepares: i64,
+    /// Lignes sans exemplaire disponible.
+    pub manquants: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglageManuels {
+    /// S-4511 : demander aux familles et aux élèves d'accuser réception.
+    pub accuse_actif: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NouveauPassageManuels {
+    pub classe_id: Uuid,
+    pub jour: NaiveDate,
+    pub heure: Option<NaiveTime>,
+    pub lieu: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NouvelleCampagneManuels {
+    /// `distribution` ou `retour`.
+    pub sorte: String,
+    pub libelle: String,
+    pub passages: Vec<NouveauPassageManuels>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PassageManuelsDto {
+    pub classe: String,
+    pub jour: NaiveDate,
+    pub heure: Option<NaiveTime>,
+    pub lieu: String,
+    /// Manuels encore à remettre (distribution) ou à rendre (retour).
+    pub restants: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CampagneManuelsDto {
+    pub id: Uuid,
+    pub sorte: String,
+    pub libelle: String,
+    pub close: bool,
+    pub passages: Vec<PassageManuelsDto>,
+}
+
+/// Changement de classe, de groupe ou d'option : ce que l'élève rend et ce qu'il reçoit.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EchangeManuelDto {
+    pub eleve_id: Uuid,
+    pub eleve: String,
+    pub a_rendre: Vec<ManuelCodeDto>,
+    pub a_remettre: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccuseManuelsDto {
+    pub id: Uuid,
+    pub eleve: String,
+    pub liste: Vec<String>,
+    pub demande_le: NaiveDate,
+    pub accuse_le: Option<NaiveDate>,
+}
+
+/// Vue de l'élève ou de sa famille.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ManuelsEleveDto {
+    pub manuels: Vec<ManuelCodeDto>,
+    pub accuse: Option<AccuseManuelsDto>,
 }

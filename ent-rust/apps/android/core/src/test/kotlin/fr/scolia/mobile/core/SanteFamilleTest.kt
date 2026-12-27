@@ -79,4 +79,19 @@ class SanteFamilleTest {
         assertEquals("piece_absente", FamilleRemise.presentation(JoignableSante("p1", "A", peutRecuperer = true)).cause)
         assertEquals("non_autorisee", FamilleRemise.presentation(JoignableSante("p1", "A")).cause)
     }
+
+    @Test
+    fun fixtures_du_contrat_decodees_par_le_vrai_client() = runTest {
+        ContratModule.verifier(
+            "sante_famille",
+            mapOf(
+                "famille" to { c -> c.familleSante("m1") },
+                "appel" to { c -> c.noterAppelFamille("m1", AppelFamilleBody("00000000-0000-0000-0000-000000000201", "joint"), "k") },
+                "rappel" to { c -> c.demanderRappelFamille("m1", AccordMajeurBody(), "k") },
+                "information" to { c -> c.informerFamille("m1", AccordMajeurBody(), "k") },
+                "remise" to { c -> c.remettreEleveSante("m1", FamilleRemise.corpsRemise("famille", "00000000-0000-0000-0000-000000000201", true, false), "k") },
+                "refus" to { c -> c.refuserPresentation("m1", PresentationBody(cause = "inconnue"), "k") },
+            ),
+        )
+    }
 }

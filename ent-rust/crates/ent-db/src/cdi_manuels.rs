@@ -21,7 +21,7 @@ fn conflit(m: &'static str) -> EntDbError {
 /// Élèves concernés par un titre : dans une classe du niveau, et, pour un titre d'enseignement optionnel, qui le suivent.
 /// `$1` = établissement ; `t` = le titre ; `a`, `c` = l'affectation de classe en cours et la classe.
 /// L'offre change d'identifiant chaque année : on compare son code, dans l'année de la classe.
-const CONCERNE: &str = "a.etablissement_id = $1 AND c.etablissement_id = $1 AND a.classe_id = c.id
+pub(crate) const CONCERNE: &str = "a.etablissement_id = $1 AND c.etablissement_id = $1 AND a.classe_id = c.id
     AND COALESCE(NULLIF(btrim(c.niveau), ''), (SELECT nv.libelle FROM ent_niveau nv WHERE nv.etablissement_id = $1 AND nv.id = c.niveau_id)) = t.niveau
     AND a.date_debut <= ent_aujourdhui_etab($1) AND (a.date_fin IS NULL OR a.date_fin >= ent_aujourdhui_etab($1))
     AND (t.offre_id IS NULL OR EXISTS (SELECT 1 FROM ent_eleve_enseignement ee
@@ -186,6 +186,17 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let titres = titres_tx(&mut tx, etab).await?;
+        let kits = sqlx::query(
+            "SELECT k.eleve_id, n.titre, x.code_barres FROM ent_manuel_kit k
+               JOIN ent_manuel_titre t ON t.etablissement_id = $1 AND t.id = k.titre_id
+               JOIN ent_cdi_notice n ON n.etablissement_id = $1 AND n.id = t.notice_id
+               JOIN ent_exemplaire x ON x.etablissement_id = $1 AND x.id = k.exemplaire_id
+              WHERE k.etablissement_id = $1 ORDER BY n.titre",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         let mut eleves: Vec<EleveManuelsDto> = Vec::new();
         let mut comptes: Vec<(Uuid, String, i64, i64)> = Vec::new();
@@ -195,7 +206,8 @@ impl PgEnt {
             let titre: String = l.get(3);
             let remise: Option<Uuid> = l.get(4);
             if eleves.last().is_none_or(|e| e.eleve_id != eleve_id) {
-                eleves.push(EleveManuelsDto { eleve_id, eleve: l.get(1), a_remettre: Vec::new(), remises: Vec::new() });
+                let kit = kits.iter().filter(|k| k.get::<Uuid, _>(0) == eleve_id).map(|k| ManuelCodeDto { titre: k.get(1), code_barres: k.get(2) }).collect();
+                eleves.push(EleveManuelsDto { eleve_id, eleve: l.get(1), a_remettre: Vec::new(), kit, remises: Vec::new() });
             }
             let i = comptes.iter().position(|c| c.0 == titre_id).unwrap_or_else(|| {
                 comptes.push((titre_id, titre.clone(), 0, 0));
@@ -234,7 +246,14 @@ impl PgEnt {
             .map_err(db)?
             .ok_or_else(introuvable)?;
         let (exemplaire, statut, etat, notice): (Uuid, String, String, Option<Uuid>) = (x.get(0), x.get(1), x.get(2), x.get(3));
-        if statut != StatutExemplaire::Disponible.code() {
+        let prepare_pour: Option<Uuid> = sqlx::query_scalar("SELECT eleve_id FROM ent_manuel_kit WHERE etablissement_id = $1 AND exemplaire_id = $2")
+            .bind(etab)
+            .bind(exemplaire)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        let dans_son_kit = prepare_pour == Some(m.eleve_id) && statut == StatutExemplaire::ExcluPret.code();
+        if statut != StatutExemplaire::Disponible.code() && !dans_son_kit {
             return Err(conflit("cet exemplaire n'est pas disponible"));
         }
         if etat == EtatExemplaire::HorsService.code() {
@@ -269,6 +288,8 @@ impl PgEnt {
         if deja {
             return Err(conflit("cet élève a déjà ce manuel"));
         }
+        // La ligne de kit de ce titre tombe ; un autre exemplaire préparé retourne en rayon.
+        crate::cdi_manuels_suivi::oublier_kit_tx(&mut tx, etab, acteur, titre_id, m.eleve_id, exemplaire).await?;
         sqlx::query("INSERT INTO ent_manuel_remise (id, etablissement_id, titre_id, exemplaire_id, eleve_id, etat_remise, remis_par) VALUES ($1,$2,$3,$4,$5,$6,$7)")
             .bind(Uuid::new_v4())
             .bind(etab)

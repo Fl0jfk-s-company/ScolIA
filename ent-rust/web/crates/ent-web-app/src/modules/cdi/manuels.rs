@@ -7,6 +7,7 @@ use ent_web_ui::{
 use leptos::prelude::*;
 use uuid::Uuid;
 
+use super::manuels_suivi::{GestesClasse, SuiviManuels};
 use super::modele::{nettoyer_code, resume_besoin, ETATS_RETOUR};
 use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -60,6 +61,7 @@ pub fn Manuels(cataloguer: bool) -> impl IntoView {
                             .collect::<Vec<_>>()}/>
                     {move || classe.get().parse::<Uuid>().ok().map(|id| view! { <Classe id=id ecriture=ecriture version=version/> })}
                 </section>
+                <SuiviManuels classes=r.classes.clone() cataloguer=cataloguer version=version/>
                 <Programme r=r cataloguer=cataloguer ecriture=ecriture/>
             }.into_any(),
         }}
@@ -119,6 +121,7 @@ fn Classe(id: Uuid, ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| donnees.refetch())/> }.into_any(),
             Some(Ok(d)) if d.eleves.is_empty() => view! { <EtatVide titre="Rien à distribuer" message="Aucun manuel au programme de cette classe."/> }.into_any(),
             Some(Ok(d)) => view! {
+                <GestesClasse id=id ecriture=ecriture/>
                 <ul class="voy-liste voy-liste--simple">
                     {d.besoins.iter().map(|b| view! {
                         <li class="voy-ligne">
@@ -167,6 +170,18 @@ fn Eleve(e: EleveManuelsDto, ecriture: Ecriture) -> impl IntoView {
     view! {
         <li class="voy-ligne">
             <strong>{e.eleve}</strong>
+            {(!e.kit.is_empty()).then(|| {
+                let liste = e.kit.iter().map(|k| format!("{} ({})", k.titre, k.code_barres)).collect::<Vec<_>>().join(", ");
+                view! {
+                    <p>{format!("Kit préparé : {liste}")}</p>
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                        ecriture.lancer(async move {
+                            let n = session::client().cdi_remettre_kit(eleve_id).await?;
+                            Ok(format!("{n} manuel(s) remis."))
+                        });
+                    })>"Remettre le kit"</Bouton>
+                }
+            })}
             {move || reste.get().then(|| view! {
                 <span>{move || format!("À remettre : {}", a_remettre.get().join(", "))}</span>
                 <form class="dis-ligne" on:submit=remettre>

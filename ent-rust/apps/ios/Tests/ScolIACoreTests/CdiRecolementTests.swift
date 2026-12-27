@@ -47,4 +47,12 @@ final class CdiRecolementTests: XCTestCase {
         XCTAssertTrue(Capacites.espace(me: me, droits: [Droit(action: "cdi.exemplaires", portee: "etablissement")]).modules.contains(.cdiRecolement))
         XCTAssertFalse(Capacites.espace(me: me, droits: [Droit(action: "cdi.preter", portee: "etablissement")]).modules.contains(.cdiRecolement))
     }
+
+    func testFixturesDuContratDecodeesParLeVraiClient() async throws {
+        try await ContratModule.verifier("cdi_recolement", cas: [
+            "campagnes": { _ = try await $0.recolementsCdi() },
+            "scan": { _ = try await $0.scannerRecolementCdi("c1", "CDI000001", cle: "k") },
+            "bilan": { _ = try await $0.bilanRecolementCdi("c1") },
+        ])
+    }
 }

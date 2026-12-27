@@ -140,6 +140,14 @@ pub const ACCIDENTS_ELEVES: &str = "/web/sante/accidents";
 pub const MODULE_SANTE: &str = "/web/sante/module";
 /// Registre des mouvements et fermetures de l'infirmerie (socle 34, SW2) : cercle de soins et direction.
 pub const REGISTRE_SANTE: &str = "/web/sante/registre";
+/// Journal des accès santé (socle 34, S1) : cercle de soins et DPO (`sante.journal.lire`).
+pub const JOURNAL_SANTE: &str = "/web/sante/journal";
+/// Fiche minimale ouverte en urgence par la vie scolaire (`sante.urgence.ouvrir`).
+pub const URGENCE_SANTE: &str = "/web/sante/urgence";
+/// Élève majeur : rouvrir ou retirer l'accès de ses proches à sa santé.
+pub const MAJORITE_SANTE: &str = "/web/sante/majorite";
+/// Boîte de l'infirmerie (socle 34, S10) : avertissement, contrôle d'un texte, alignement sur le cercle.
+pub const MESSAGERIE_SANTE: &str = "/web/sante/messagerie";
 pub const MES_DOCUMENTS: &str = "/web/mes-documents";
 /// Documents à signer, parapheur et suivi des signatures (socle 7, D6).
 pub const SIGNATURES: &str = "/web/signatures";
@@ -245,6 +253,8 @@ pub const INFIRMERIE: &str = "/web/infirmerie";
 pub const PAI: &str = "/web/sante/pai";
 /// Situations sanitaires, évictions et vaccinations d'admission (socle 34, S6 et S8).
 pub const CRISES_SANTE: &str = "/web/sante/crises";
+/// Durées de conservation, destruction, gels et dossier de liaison (socle 34, S9).
+pub const CONSERVATION_SANTE: &str = "/web/sante/conservation";
 /// Trousses d'urgence et protocoles de soins (socle 34, S2c).
 pub const TROUSSES_SANTE: &str = "/web/sante/trousses";
 /// Consignes de santé (socle 34, S2c) : liste du jour par audience, publication par le cercle de soins.
@@ -1147,6 +1157,16 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         ));
     }
     if moteur.peut_lire_sante()
+        || moteur.a("sante.module.gerer")
+        || moteur.a("sante.module.attester")
+    {
+        v.push(entree(
+            "Conservation santé",
+            CONSERVATION_SANTE,
+            NomIcone::Personne,
+        ));
+    }
+    if moteur.peut_lire_sante()
         || moteur.peut_saisir_sante()
         || moteur.peut_gerer_accompagnement()
         || moteur.peut_lire_amenagements()
@@ -1163,6 +1183,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         ));
     }
     if moteur.peut_envoyer_sante()
+        || moteur.a("sante.premiers_secours")
         || moteur.peut_saisir_registre_sante()
         || moteur.peut_lire_mouvements_sante()
     {
@@ -1176,6 +1197,34 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Accidents d'élèves",
             ACCIDENTS_ELEVES,
+            NomIcone::Personne,
+        ));
+    }
+    if moteur.a("sante.urgence.ouvrir") {
+        v.push(entree(
+            "Fiche d'urgence d'un élève",
+            URGENCE_SANTE,
+            NomIcone::Personne,
+        ));
+    }
+    if moteur.a("sante.journal.lire") {
+        v.push(entree(
+            "Journal des accès santé",
+            JOURNAL_SANTE,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel && (moteur.a("sante.cercle.gerer") || moteur.peut_lire_sante()) {
+        v.push(entree(
+            "Messagerie de l'infirmerie",
+            MESSAGERIE_SANTE,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.mes_absences {
+        v.push(entree(
+            "Qui voit ma santé",
+            MAJORITE_SANTE,
             NomIcone::Personne,
         ));
     }
@@ -2754,6 +2803,7 @@ mod tests {
                 AGENDA,
                 MON_CAHIER,
                 EVALUATIONS,
+                MAJORITE_SANTE,
                 ABSENCES,
                 PROCEDURE_FAMILLE,
                 MES_DOCUMENTS,

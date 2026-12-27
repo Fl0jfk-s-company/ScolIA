@@ -1,0 +1,8 @@
+{
+  "corps": {
+    "consigne": "Ne remettez pas l'élève. Gardez-le à l'infirmerie et appelez la direction.",
+    "id": "00000000-0000-0000-0000-000000000301"
+  },
+  "route": "POST /sante/mouvements/{id}/remise/refus",
+  "statut": 201
+}

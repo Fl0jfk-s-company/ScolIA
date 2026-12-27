@@ -72,4 +72,15 @@ final class SanteFamilleTests: XCTestCase {
         XCTAssertTrue(FamilleRemise.modes(famille(peut: false)).isEmpty)
         XCTAssertEqual(FamilleRemise.corpsRemise("internat", "p1", true, true), RemiseSanteBody(mode: "internat"))
     }
+
+    func testFixturesDuContratDecodeesParLeVraiClient() async throws {
+        try await ContratModule.verifier("sante_famille", cas: [
+            "famille": { _ = try await $0.familleSante("m1") },
+            "appel": { _ = try await $0.noterAppelFamille("m1", AppelFamilleBody(personneId: "00000000-0000-0000-0000-000000000201", resultat: "joint"), cle: "k") },
+            "rappel": { _ = try await $0.demanderRappelFamille("m1", AccordMajeurBody(), cle: "k") },
+            "information": { _ = try await $0.informerFamille("m1", AccordMajeurBody(), cle: "k") },
+            "remise": { _ = try await $0.remettreEleveSante("m1", FamilleRemise.corpsRemise("famille", "00000000-0000-0000-0000-000000000201", true, false), cle: "k") },
+            "refus": { _ = try await $0.refuserPresentation("m1", PresentationBody(cause: "inconnue"), cle: "k") },
+        ])
+    }
 }

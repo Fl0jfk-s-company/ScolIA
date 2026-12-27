@@ -14,6 +14,7 @@ use ent_db::cdi_pret::{
     CarteEmise, CategorieVue, EmprunteurVue, EnregistrerRetour, OuvrirPret, PretVue, ReglerCategorie, ResultatRetour,
 };
 use ent_db::EntDbError;
+use ent_types::cdi_avis::*;
 use ent_types::cdi_lieu::*;
 use ent_types::cdi_manuels::*;
 use ent_types::cdi_periodiques::*;
@@ -87,6 +88,22 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/manuels/remises/{id}/non-rendu", post(manuel_non_rendu))
         .route("/cdi/manuels/remises/{id}/classement", post(classer_manuel))
         .route("/cdi/manuels/suites", get(suites_manuels))
+        .route("/cdi/manuels/reglage", get(reglage_manuels).put(regler_manuels))
+        .route("/cdi/manuels/campagnes", get(campagnes_manuels).post(ouvrir_campagne_manuels))
+        .route("/cdi/manuels/campagnes/{id}/cloture", post(clore_campagne_manuels))
+        .route("/cdi/manuels/classes/{id}/kits", post(preparer_kits))
+        .route("/cdi/manuels/classes/{id}/kits/annulation", post(annuler_kits))
+        .route("/cdi/manuels/classes/{id}/accuses", post(demander_accuses))
+        .route("/cdi/manuels/eleves/{id}/kit", post(remettre_kit))
+        .route("/cdi/manuels/echanges", get(echanges_manuels))
+        .route("/cdi/manuels/accuses", get(accuses_manuels))
+        .route("/cdi/manuels/accuses/{id}/confirmation", post(accuser_manuels))
+        .route("/cdi/moi/manuels", get(mes_manuels))
+        .route("/cdi/enfants/{eleve_id}/manuels", get(manuels_enfant))
+        .route("/cdi/enfants/{eleve_id}/retards", get(titres_en_retard))
+        .route("/cdi/avis", get(avis_a_envoyer))
+        .route("/cdi/avis/envoi", post(envoyer_avis))
+        .route("/cdi/avis/reglage", get(reglage_avis).put(regler_avis))
         .route("/cdi/recolements", get(recolements).post(ouvrir_recolement))
         .route("/cdi/recolements/{id}/scans", post(scanner))
         .route("/cdi/recolements/{id}/bilan", get(bilan_recolement))
@@ -469,6 +486,82 @@ async fn classer_manuel(State(st): State<AppState>, s: EntSession, Path(id): Pat
 
 async fn suites_manuels(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<SuiteManuelDto>>> {
     json(st.ent.cdi_manuels_suites_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn reglage_manuels(State(st): State<AppState>, s: EntSession) -> Res<Json<ReglageManuels>> {
+    json(st.ent.cdi_manuel_reglage_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn regler_manuels(State(st): State<AppState>, s: EntSession, Json(b): Json<ReglageManuels>) -> Res<StatusCode> {
+    st.ent.cdi_manuel_regler_for_actor(s.etablissement_id, s.user_id, &s.role, b).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn campagnes_manuels(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<CampagneManuelsDto>>> {
+    json(st.ent.cdi_manuel_campagnes_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn ouvrir_campagne_manuels(State(st): State<AppState>, s: EntSession, Json(b): Json<NouvelleCampagneManuels>) -> Res<Json<Uuid>> {
+    json(st.ent.cdi_manuel_campagne_ouvrir_for_actor(s.etablissement_id, s.user_id, &s.role, b).await)
+}
+
+async fn clore_campagne_manuels(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.cdi_manuel_campagne_clore_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn preparer_kits(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<KitsPreparesDto>> {
+    json(st.ent.cdi_manuel_kits_preparer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn annuler_kits(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.cdi_manuel_kits_annuler_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn remettre_kit(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<i64>> {
+    json(st.ent.cdi_manuel_kit_remettre_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn echanges_manuels(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<EchangeManuelDto>>> {
+    json(st.ent.cdi_manuel_echanges_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn demander_accuses(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<i64>> {
+    json(st.ent.cdi_manuel_accuses_demander_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn accuses_manuels(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<AccuseManuelsDto>>> {
+    json(st.ent.cdi_manuel_accuses_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn accuser_manuels(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.cdi_manuel_accuser_for_user(s.etablissement_id, s.user_id, id).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn mes_manuels(State(st): State<AppState>, s: EntSession) -> Res<Json<ManuelsEleveDto>> {
+    json(st.ent.cdi_mes_manuels_for_user(s.etablissement_id, s.user_id).await)
+}
+
+async fn manuels_enfant(State(st): State<AppState>, s: EntSession, Path(eleve_id): Path<Uuid>) -> Res<Json<ManuelsEleveDto>> {
+    json(st.ent.cdi_manuels_enfant_for_user(s.etablissement_id, s.user_id, eleve_id).await)
+}
+
+async fn titres_en_retard(State(st): State<AppState>, s: EntSession, Path(eleve_id): Path<Uuid>) -> Res<Json<Vec<String>>> {
+    json(st.ent.cdi_titres_en_retard_for_user(s.etablissement_id, s.user_id, eleve_id).await)
+}
+
+async fn avis_a_envoyer(State(st): State<AppState>, s: EntSession) -> Res<Json<AvisAEnvoyerDto>> {
+    json(st.ent.cdi_avis_a_envoyer_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn envoyer_avis(State(st): State<AppState>, s: EntSession, Json(b): Json<EnvoyerAvisCdi>) -> Res<Json<i64>> {
+    json(st.ent.cdi_avis_envoyer_for_actor(s.etablissement_id, s.user_id, &s.role, b).await)
+}
+
+async fn reglage_avis(State(st): State<AppState>, s: EntSession) -> Res<Json<ReglageAvisCdi>> {
+    json(st.ent.cdi_avis_reglage_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn regler_avis(State(st): State<AppState>, s: EntSession, Json(b): Json<ReglageAvisCdi>) -> Res<StatusCode> {
+    st.ent.cdi_avis_regler_for_actor(s.etablissement_id, s.user_id, &s.role, b).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
 }
 
 async fn ajouter_venues(

@@ -40,6 +40,7 @@ pub fn sections(d: DroitsCdi) -> Vec<(&'static str, &'static str)> {
         v.push(("comptoir", "Comptoir"));
         v.push(("series", "Séries de classe"));
         v.push(("pertes", "Pertes"));
+        v.push(("avis", "Relances et avis"));
         v.push(("manuels", "Manuels"));
     }
     if d.exemplaires {
@@ -871,6 +872,7 @@ mod tests {
                 "comptoir",
                 "series",
                 "pertes",
+                "avis",
                 "manuels",
                 "fonds",
                 "periodiques",

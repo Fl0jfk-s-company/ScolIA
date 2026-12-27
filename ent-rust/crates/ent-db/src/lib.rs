@@ -190,6 +190,7 @@ pub mod sante_s7_pays;
 pub mod sante_s8;
 pub mod sante_s6;
 pub mod sante_s10;
+pub mod sante_s9;
 pub mod inclusion_in1;
 pub mod inclusion_in2;
 pub mod inclusion_in2b;
@@ -210,7 +211,9 @@ pub mod cdi;
 pub mod cdi_lieu;
 pub mod cdi_portail;
 pub mod cdi_projets;
+mod cdi_avis_envois;
 mod cdi_manuels;
+mod cdi_manuels_suivi;
 mod cdi_periodiques;
 pub mod cdi_stock;
 mod cdi_unimarc;
@@ -337,6 +340,8 @@ mod tests_cdi_portail;
 mod tests_cdi_stock;
 #[cfg(all(test, feature = "labo"))]
 mod tests_cdi_manuels;
+#[cfg(all(test, feature = "labo"))]
+mod tests_cdi_avis;
 #[cfg(all(test, feature = "labo"))]
 mod tests_cdi_bib4;
 #[cfg(all(test, feature = "labo"))]
@@ -1829,6 +1834,8 @@ mod tests_sante_s8;
 mod tests_sante_s6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_sante_s10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_sante_s9;
 #[cfg(all(test, feature = "labo"))]
 mod tests_sante_accidents;
 #[cfg(all(test, feature = "labo"))]

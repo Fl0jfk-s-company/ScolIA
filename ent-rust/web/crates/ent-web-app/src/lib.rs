@@ -282,6 +282,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("sante-enfant") view=modules::sante_famille::PageSanteEnfant/>
                     <Route path=path!("sante/pai") view=modules::sante_pai::PagePai/>
                     <Route path=path!("sante/crises") view=modules::sante_crises::PageCrisesSante/>
+                    <Route path=path!("sante/conservation") view=modules::sante_conservation::PageConservationSante/>
                     <Route path=path!("sante/trousses") view=modules::sante_trousses::PageTrousses/>
                     <Route path=path!("sante/consignes") view=modules::sante_consignes::PageConsignesSante/>
                     <Route path=path!("sante/inaptitudes") view=modules::sante_inaptitudes::PageInaptitudes/>
@@ -531,6 +532,10 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("paie/dsn") view=modules::paie_dsn::PageDsn/>
                         <Route path=path!("sante/accidents") view=modules::sante_accidents::PageAccidents/>
                         <Route path=path!("sante/module") view=modules::sante_module::PageModuleSante/>
+                        <Route path=path!("sante/journal") view=modules::sante_journal::PageJournalSante/>
+                        <Route path=path!("sante/urgence") view=modules::sante_urgence::PageUrgenceSante/>
+                        <Route path=path!("sante/majorite") view=modules::sante_majorite::PageAccesMajorite/>
+                        <Route path=path!("sante/messagerie") view=modules::sante_messagerie::PageMessagerieSante/>
                         <Route path=path!("sante/mouvements") view=modules::sante_mouvements::PageMouvementsSante/>
                         <Route path=path!("sante/registre") view=modules::sante_registre::PageRegistreSante/>
                         <Route path=path!("ecoles") view=modules::ecole::PageEcoles/>

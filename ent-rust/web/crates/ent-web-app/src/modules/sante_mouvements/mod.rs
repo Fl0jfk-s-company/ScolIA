@@ -25,7 +25,8 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use modele::{
     choix_issue, depuis, detail_mouvement, heure_paris, libelle_statut_envoi, options_de,
-    titre_etat, ton_etat, ton_statut_envoi, valider_repos, CONTEXTES, ISSUES, NUMEROS_SECOURS,
+    titre_etat, ton_etat, ton_statut_envoi, valider_repos, valider_secours, CONTEXTES, ISSUES,
+    ISSUES_SECOURS, MESURES_SECOURS, NUMEROS_SECOURS,
 };
 
 #[component]
@@ -46,6 +47,7 @@ pub fn PageMouvementsSante() -> impl IntoView {
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
             Some(Ok(_)) if !droits.get().personnel
                 || !(moteur.get().peut_envoyer_sante()
+                    || moteur.get().a("sante.premiers_secours")
                     || moteur.get().peut_saisir_registre_sante()
                     || moteur.get().peut_lire_mouvements_sante()) => {
                 view! { <AccesRefuse message="Cette page est réservée aux personnes qui envoient des élèves à l'infirmerie, aux soignants et à la vie scolaire."/> }.into_any()
@@ -62,7 +64,7 @@ fn Mouvements() -> impl IntoView {
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     view! {
         <RetourEcriture ecriture=ecriture/>
-        <Etat version=version/>
+        <Etat ecriture=ecriture version=version/>
         {move || moteur.get().peut_envoyer_sante().then(|| view! { <Envoi ecriture=ecriture version=version/> })}
         {move || moteur.get().peut_saisir_registre_sante().then(|| view! { <File ecriture=ecriture version=version/> })}
         {move || moteur.get().peut_lire_mouvements_sante().then(|| view! { <VieScolaire version=version/> })}
@@ -85,7 +87,10 @@ fn BandeauEtat(etat: EtatInfirmerie) -> impl IntoView {
 }
 
 #[component]
-fn Etat(version: RwSignal<u32>) -> impl IntoView {
+fn Etat(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
+    let secours = use_droits_moteur()
+        .get_untracked()
+        .a("sante.premiers_secours");
     let etat = LocalResource::new(move || {
         let _ = version.get();
         async { session::client().sante_etat_infirmerie().await }
@@ -96,9 +101,71 @@ fn Etat(version: RwSignal<u32>) -> impl IntoView {
             {move || match etat.get() {
                 None => view! { <Squelette lignes=1 libelle="Chargement…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| etat.refetch())/> }.into_any(),
-                Some(Ok(e)) => view! { <BandeauEtat etat=e/> }.into_any(),
+                Some(Ok(e)) => view! {
+                    <BandeauEtat etat=e/>
+                    {secours.then(|| view! { <PremiersSecours ecriture=ecriture/> })}
+                }.into_any(),
             }}
         </section>
+    }
+}
+
+// ── Premiers secours (vie scolaire) ────────────────────────────────────────────────────────────
+
+/// Saisie par codes, sans texte libre ; l'infirmière valide. Le serveur refuse en journée si
+/// l'infirmerie est ouverte.
+#[component]
+fn PremiersSecours(ecriture: Ecriture) -> impl IntoView {
+    let choisi = RwSignal::new(None::<(Uuid, String)>);
+    let contexte = RwSignal::new("journee".to_string());
+    let issue = RwSignal::new("retour_classe".to_string());
+    let numero = RwSignal::new(String::new());
+    let coches: Vec<(&'static str, &'static str, RwSignal<bool>)> = MESURES_SECOURS
+        .iter()
+        .map(|(c, l)| (*c, *l, RwSignal::new(false)))
+        .collect();
+    let liste = StoredValue::new(coches.clone());
+    let erreur = RwSignal::new(None::<String>);
+    let envoyer = Callback::new(move |_| {
+        let Some((eleve, _)) = choisi.get_untracked() else {
+            return;
+        };
+        let mesures: Vec<String> = liste
+            .get_value()
+            .iter()
+            .filter(|(_, _, s)| s.get_untracked())
+            .map(|(c, _, _)| (*c).to_string())
+            .collect();
+        match valider_secours(&mesures, &issue.get_untracked(), &numero.get_untracked()) {
+            Err(m) => erreur.set(Some(m.to_string())),
+            Ok(n) => {
+                erreur.set(None);
+                let c = contexte.get_untracked();
+                let i = issue.get_untracked();
+                ecriture.lancer(async move {
+                    session::client()
+                        .sante_premiers_secours(eleve, &c, &mesures, &i, n.as_deref())
+                        .await?;
+                    Ok("Premiers secours enregistrés.".to_string())
+                });
+            }
+        }
+    });
+    view! {
+        <h3 class="smv-titre">"Saisir des premiers secours"</h3>
+        <RechercheEleve id="smv-secours-eleve" libelle="Élève secouru" action="Choisir l'élève" on_choisir=Callback::new(move |e| choisi.set(Some(e)))/>
+        {move || choisi.get().map(|(_, nom)| view! {
+            <p>{format!("Élève choisi : {nom}")}</p>
+        })}
+        <Selection id="smv-secours-contexte" libelle="Contexte" valeur=contexte options=options_de(&CONTEXTES, None)/>
+        <fieldset>
+            <legend>"Mesures prises"</legend>
+            {coches.into_iter().map(|(c, l, s)| view! { <Case id=format!("smv-mesure-{c}") libelle=l coche=s/> }).collect_view()}
+        </fieldset>
+        <Selection id="smv-secours-issue" libelle="Issue" valeur=issue options=options_de(&ISSUES_SECOURS, None)/>
+        <Selection id="smv-secours-numero" libelle="Numéro appelé (si secours)" valeur=numero options=options_de(&NUMEROS_SECOURS, Some("—"))/>
+        {move || erreur.get().map(|m| view! { <p class="smv-erreur" role="alert">{m}</p> })}
+        <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || choisi.get().is_none()) en_cours=ecriture.en_cours on_click=envoyer>"Enregistrer"</Bouton>
     }
 }
 

@@ -325,10 +325,13 @@ mod rgpd_extrait;
 mod rgpd_violations;
 mod roles;
 mod sante;
+mod sante_acces;
 mod sante_accidents;
+mod sante_conservation;
 mod sante_consignes;
 mod sante_crises;
 mod sante_inaptitudes;
+mod sante_messagerie;
 mod sante_module;
 mod sante_mouvements;
 mod sante_pai;
@@ -513,7 +516,13 @@ pub use roles::{
     ActionCatalogue, CatalogueRoles, ConfirmationRecuperation, DroitApi, PersonnelApi,
     PorteeCatalogue, RoleApi, SaisieRole,
 };
+pub use sante_acces::{AccesMajeur, AccesSante, CompteLie};
 pub use sante_accidents::{AccidentEleve, SaisieAccidentEleve};
+pub use sante_conservation::{
+    AccordsLiaison, DemandeLiaison, Destruction, DonneesEchues, DossierLiaison, DureeConservation,
+    GelDossier, LiaisonConsigne, LiaisonFaite, LiaisonInaptitude, LiaisonPai, LiaisonVaccination,
+    LigneADetruire, LigneEchue, ResultatDestruction, TitulaireAccord,
+};
 pub use sante_consignes::{
     ConsigneSante, ConsignesDuJour, ConsignesEleveSante, EntreeConsigne, LigneConsignesDuJour,
     SaisieConsigne, TrousseConsigne,
@@ -523,6 +532,9 @@ pub use sante_crises::{
     EcheanceVaccin, EleveARisque, Eviction, EvictionSaisie, StatutVaccin,
 };
 pub use sante_inaptitudes::{InaptitudeEps, ResultatInaptitudeEps, SaisieInaptitude};
+pub use sante_messagerie::{
+    AvertissementInfirmerie, EtatBoiteInfirmerie, PersonneBoiteInfirmerie, VerificationTexte,
+};
 pub use sante_module::{
     AttestationSante, DossierAvisDpoSante, DroitSanteParRole, EtatModuleSante, LigneJournalSante,
     MembreCercleSante,
