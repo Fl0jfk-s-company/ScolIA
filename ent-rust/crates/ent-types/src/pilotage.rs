@@ -174,3 +174,71 @@ pub struct ExportTraceDto {
     pub auteur: String,
     pub date: String,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct VigieDto {
+    pub indicateur_code: String,
+    /// « au_dessus » ou « en_dessous ».
+    pub sens: String,
+    pub seuil: f64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AlerteVigieDto {
+    pub id: Uuid,
+    pub indicateur_code: String,
+    pub sens: String,
+    pub seuil: f64,
+    pub valeur: f64,
+    /// « ouverte », « accusee » ou « close ».
+    pub etat: String,
+    pub commentaire: Option<String>,
+    pub periode: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SuivreAlerteBody {
+    pub etat: String,
+    pub commentaire: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ObjectifDto {
+    pub id: Uuid,
+    pub intitule: String,
+    pub axe: String,
+    pub responsable: String,
+    pub indicateur_code: String,
+    pub valeur_depart: Option<f64>,
+    pub cible: f64,
+    pub echeance: NaiveDate,
+    pub statut: String,
+    pub version: i32,
+    pub adopte_le: Option<NaiveDate>,
+    pub instance_reference: Option<String>,
+    /// Valeur sur la période demandée ; `null` si non calculée ou masquée.
+    pub valeur_actuelle: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FixerObjectifBody {
+    pub intitule: String,
+    pub axe: String,
+    pub responsable: String,
+    pub indicateur_code: String,
+    pub valeur_depart: Option<f64>,
+    pub cible: f64,
+    pub echeance: NaiveDate,
+    /// Version à remplacer (révision).
+    pub precedent_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct StatutObjectifBody {
+    /// « adopte », « atteint » ou « abandonne ».
+    pub statut: String,
+    pub adopte_le: Option<NaiveDate>,
+    /// Référence de la délibération, ou motif d'abandon.
+    pub texte: Option<String>,
+}

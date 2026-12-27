@@ -447,6 +447,9 @@ pub enum Action {
     PilotageParametrer,
     PilotageExporter,
     PilotageCommenter,
+    PilotageVigiesLire,
+    PilotageVigiesGerer,
+    PilotageObjectifsGerer,
     /// Socle 36, lot SO1 : suivi social : lire les niveaux d'activation (N-1, N-2) de l'établissement. AUCUN rôle par défaut (R-SOC1).
     SuiviNiveauLire,
     /// Socle 36, lot SO1 : suivi social : activer ou désactiver un niveau (attestation du DPO exigée). AUCUN rôle par défaut (R-SOC1).
@@ -1635,6 +1638,9 @@ impl Action {
         PilotageParametrer,
         PilotageExporter,
         PilotageCommenter,
+        PilotageVigiesLire,
+        PilotageVigiesGerer,
+        PilotageObjectifsGerer,
         // Socle 36, lot SO1 (sans rôle par défaut).
         SuiviNiveauLire,
         SuiviNiveauGerer,
@@ -1981,6 +1987,9 @@ impl Action {
             Self::PilotageParametrer => "pilotage.parametrer",
             Self::PilotageExporter => "pilotage.exporter",
             Self::PilotageCommenter => "pilotage.commenter",
+            Self::PilotageVigiesLire => "pilotage.vigies.lire",
+            Self::PilotageVigiesGerer => "pilotage.vigies.gerer",
+            Self::PilotageObjectifsGerer => "pilotage.objectifs.gerer",
             Self::SuiviNiveauLire => "suivi.niveau.lire",
             Self::SuiviNiveauGerer => "suivi.niveau.gerer",
             Self::SuiviNiveauAttester => "suivi.niveau.attester",
@@ -2505,6 +2514,9 @@ impl Action {
             Self::PilotageParametrer => "Pilotage : masquer un indicateur, relever son seuil de diffusion, ouvrir les périodes",
             Self::PilotageExporter => "Pilotage : exporter les chiffres agrégés (masquage conservé, export tracé)",
             Self::PilotageCommenter => "Pilotage : commenter une période (contexte d'un chiffre)",
+            Self::PilotageVigiesLire => "Pilotage : lire les vigies, les accuser, les commenter et les clore",
+            Self::PilotageVigiesGerer => "Pilotage : activer les vigies et régler leurs seuils",
+            Self::PilotageObjectifsGerer => "Pilotage : fixer et suivre les objectifs de l'établissement",
             Self::PostbacCpge => "Post-bac : CPGE (convention, inscriptions parallèles, trinômes, colloscope, heures de colle, crédits)",
             Self::PostbacColles => "Post-bac : colleur de CPGE (ses colles du jour, notes de colle, report)",
             Self::PostbacBts => "Post-bac : BTS (référentiel, classes, candidats, modes d'épreuve, bénéfices de notes, stages, pondération)",
@@ -3157,7 +3169,11 @@ impl Action {
             | Self::ApprentissageLivret
             | Self::ApprentissageDerogations
             | Self::InteropCfa => &[Portee::Etablissement],
-            Self::PilotageLire | Self::PilotageParametrer | Self::PilotageExporter | Self::PilotageCommenter => &[Portee::Etablissement],
+            Self::PilotageLire | Self::PilotageParametrer | Self::PilotageExporter
+            | Self::PilotageCommenter
+            | Self::PilotageVigiesLire
+            | Self::PilotageVigiesGerer
+            | Self::PilotageObjectifsGerer => &[Portee::Etablissement],
             Self::SuiviNiveauLire
             | Self::SuiviNiveauGerer
             | Self::SuiviNiveauAttester
@@ -4369,7 +4385,7 @@ fn socle_19_agenda(role: Role, d: &mut Vec<(Action, Portee)>) {
 /// `modele_par_defaut`, isolé pour que les fusions de branches ne s'y croisent pas.
 fn socle_47_pilotage(role: Role, d: &mut Vec<(Action, Portee)>) {
     if role == Role::Direction {
-        for a in [Action::PilotageLire, Action::PilotageParametrer, Action::PilotageExporter, Action::PilotageCommenter] {
+        for a in [Action::PilotageLire, Action::PilotageParametrer, Action::PilotageExporter, Action::PilotageCommenter, Action::PilotageVigiesLire, Action::PilotageVigiesGerer, Action::PilotageObjectifsGerer] {
             d.push((a, Portee::Etablissement));
         }
     }

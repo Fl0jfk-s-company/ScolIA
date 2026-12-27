@@ -7,5 +7,6 @@ mod contexte;
 pub(crate) mod modele;
 mod page;
 mod reglages;
+mod suivi;
 
 pub use page::PagePilotage;

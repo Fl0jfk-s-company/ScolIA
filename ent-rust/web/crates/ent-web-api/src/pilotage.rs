@@ -177,4 +177,64 @@ impl ApiClient {
     pub async fn pil_exports(&self) -> Result<Vec<ExportTraceDto>, ApiError> {
         self.appel(Methode::Get, "/pilotage/exports", None).await
     }
+    /// `GET /pilotage/vigies` (droit `pilotage.vigies.lire`).
+    pub async fn pil_vigies(&self) -> Result<Vec<VigieDto>, ApiError> {
+        self.appel(Methode::Get, "/pilotage/vigies", None).await
+    }
+
+    /// `PUT /pilotage/vigies` (droit `pilotage.vigies.gerer`).
+    pub async fn pil_regler_vigie(&self, b: &VigieDto) -> Result<(), ApiError> {
+        self.appel(Methode::Put, "/pilotage/vigies", Some(corps(b)?))
+            .await
+    }
+
+    /// `GET /pilotage/alertes` : le serveur confronte les vigies à la période.
+    pub async fn pil_alertes(&self, periode: Uuid) -> Result<Vec<AlerteVigieDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/pilotage/alertes?periode_id={periode}"),
+            None,
+        )
+        .await
+    }
+
+    /// `PUT /pilotage/alertes/{id}`.
+    pub async fn pil_suivre_alerte(&self, id: Uuid, b: &SuivreAlerteBody) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/pilotage/alertes/{id}"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /pilotage/objectifs`.
+    pub async fn pil_objectifs(&self, periode: Uuid) -> Result<Vec<ObjectifDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/pilotage/objectifs?periode_id={periode}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /pilotage/objectifs` (droit `pilotage.objectifs.gerer`).
+    pub async fn pil_fixer_objectif(&self, b: &FixerObjectifBody) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/pilotage/objectifs", Some(corps(b)?))
+            .await
+    }
+
+    /// `PUT /pilotage/objectifs/{id}`.
+    pub async fn pil_statut_objectif(
+        &self,
+        id: Uuid,
+        b: &StatutObjectifBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/pilotage/objectifs/{id}"),
+            Some(corps(b)?),
+        )
+        .await
+    }
 }

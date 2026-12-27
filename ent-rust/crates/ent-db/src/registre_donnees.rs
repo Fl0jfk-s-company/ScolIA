@@ -2594,12 +2594,15 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("pil_instantane", "identite_acces", Portee::Etablissement).perso(),
     t("pil_instantane_valeur", "identite_acces", Portee::Etablissement).perso().exc(Exception::SansHorodatage, "ligne d'un instantané figé : l'horodatage est celui de l'instantané (`fige_le`)"),
     t("pil_modalite", "etablissement", Portee::Etablissement),
+    t("pil_objectif", "etablissement", Portee::Etablissement),
     t("pil_parametre_indicateur", "etablissement", Portee::Etablissement),
     t("pil_parametre_journal", "identite_acces", Portee::Etablissement).perso(),
     t("pil_periode", "etablissement", Portee::Etablissement),
     t("pil_tableau_modele", "etablissement", Portee::Etablissement),
     t("pil_tableau_modele_tuile", "etablissement", Portee::Etablissement),
     t("pil_valeur", "identite_acces", Portee::Etablissement).perso().neutralise(N_PURGE),
+    t("pil_vigie", "etablissement", Portee::Etablissement),
+    t("pil_vigie_declenchement", "identite_acces", Portee::Etablissement).perso(),
     // Socle 28, lot MS1a : tables de la plateforme (aucune donnée de la vie scolaire, jamais lues par un utilisateur
     // d'établissement ; l'opérateur ne voit que le contrat et l'identité, D-013).
     t("plt_etablissement_contrat", "plateforme", Portee::Technique).avec_etab(),

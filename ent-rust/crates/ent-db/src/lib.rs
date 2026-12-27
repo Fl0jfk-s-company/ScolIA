@@ -685,6 +685,7 @@ pub mod pilotage_pi3;
 pub mod pilotage_pi4;
 pub mod pilotage_pi4b;
 pub mod pilotage_pi5;
+pub mod pilotage_pi8;
 pub mod pilotage_periodes;
 pub mod postbac_pba1;
 /// Socle 51, lot PBA6 (calendrier) : alternance, exceptions, lieu attendu.
@@ -1865,6 +1866,8 @@ mod tests_pilotage_pi3;
 mod tests_pilotage_pi4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_pilotage_pi5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_pilotage_pi8;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba5;
 #[cfg(all(test, feature = "labo"))]

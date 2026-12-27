@@ -45,6 +45,11 @@ pub fn routes() -> Router<AppState> {
         .route("/pilotage/commentaires", get(commentaires).post(commenter))
         .route("/pilotage/commentaires/{id}", axum::routing::delete(retirer_commentaire))
         .route("/pilotage/export", get(exporter))
+        .route("/pilotage/vigies", get(vigies).put(regler_vigie))
+        .route("/pilotage/alertes", get(alertes))
+        .route("/pilotage/alertes/{id}", put(suivre_alerte))
+        .route("/pilotage/objectifs", get(objectifs).post(fixer_objectif))
+        .route("/pilotage/objectifs/{id}", put(statut_objectif))
         .route("/pilotage/exports", get(exports))
         .route(
             "/pilotage/epingles/{code}",
@@ -453,4 +458,93 @@ async fn exports(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<Expo
             })
             .collect(),
     ))
+}
+
+async fn vigies(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<VigieDto>>> {
+    let l = st.ent.pilotage_vigies(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    Ok(Json(l.into_iter().map(|v| VigieDto { indicateur_code: v.indicateur_code, sens: v.sens, seuil: v.seuil, active: v.active }).collect()))
+}
+
+async fn regler_vigie(State(st): State<AppState>, s: EntSession, Json(b): Json<VigieDto>) -> Res<StatusCode> {
+    st.ent
+        .pilotage_vigie_regler(s.etablissement_id, s.user_id, &s.role, &b.indicateur_code, &b.sens, b.seuil, b.active)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn alertes(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltrePeriode>) -> Res<Json<Vec<AlerteVigieDto>>> {
+    let l = st.ent.pilotage_vigies_alertes(s.etablissement_id, s.user_id, &s.role, f.periode_id).await.map_err(map_db)?;
+    Ok(Json(
+        l.into_iter()
+            .map(|a| AlerteVigieDto {
+                id: a.id,
+                indicateur_code: a.indicateur_code,
+                sens: a.sens,
+                seuil: a.seuil,
+                valeur: a.valeur,
+                etat: a.etat,
+                commentaire: a.commentaire,
+                periode: format!("{} au {}", a.debut.format("%d/%m/%Y"), a.fin.format("%d/%m/%Y")),
+            })
+            .collect(),
+    ))
+}
+
+async fn suivre_alerte(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<SuivreAlerteBody>) -> Res<StatusCode> {
+    st.ent
+        .pilotage_vigie_suivre(s.etablissement_id, s.user_id, &s.role, id, &b.etat, b.commentaire.as_deref())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn objectifs(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltrePeriode>) -> Res<Json<Vec<ObjectifDto>>> {
+    let l = st.ent.pilotage_objectifs(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    let mut sortie = Vec::with_capacity(l.len());
+    for o in l {
+        let valeur_actuelle = st
+            .ent
+            .pilotage_mesure(s.etablissement_id, s.user_id, &s.role, &o.indicateur_code, f.periode_id)
+            .await
+            .map_err(map_db)?;
+        sortie.push(ObjectifDto {
+            id: o.id,
+            intitule: o.intitule,
+            axe: o.axe,
+            responsable: o.responsable,
+            indicateur_code: o.indicateur_code,
+            valeur_depart: o.valeur_depart,
+            cible: o.cible,
+            echeance: o.echeance,
+            statut: o.statut,
+            version: o.version,
+            adopte_le: o.adopte_le,
+            instance_reference: o.instance_reference,
+            valeur_actuelle,
+        });
+    }
+    Ok(Json(sortie))
+}
+
+async fn fixer_objectif(State(st): State<AppState>, s: EntSession, Json(b): Json<FixerObjectifBody>) -> Res<StatusCode> {
+    let o = ent_db::pilotage_pi8::NouvelObjectif {
+        intitule: b.intitule,
+        axe: b.axe,
+        responsable: b.responsable,
+        indicateur_code: b.indicateur_code,
+        valeur_depart: b.valeur_depart,
+        cible: b.cible,
+        echeance: b.echeance,
+    };
+    st.ent.pilotage_objectif_fixer(s.etablissement_id, s.user_id, &s.role, o, b.precedent_id).await.map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn statut_objectif(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<StatutObjectifBody>) -> Res<StatusCode> {
+    st.ent
+        .pilotage_objectif_statut(s.etablissement_id, s.user_id, &s.role, id, &b.statut, b.adopte_le, b.texte.as_deref())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }

@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::contexte::Contexte;
 use super::modele::*;
 use super::reglages::Reglages;
+use super::suivi::{Objectifs, Vigies};
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -158,6 +159,13 @@ pub fn PagePilotage() -> impl IntoView {
         }}
         {move || match (periode.get(), catalogue.get()) {
             (Some((p, _)), Some(Ok(cat))) => Some(view! { <TableauDeBord periode=p catalogue=cat version=version_tableau discret=discret/> }),
+            _ => None,
+        }}
+        {move || match (periode.get(), catalogue.get()) {
+            (Some((p, _)), Some(Ok(cat))) => Some(view! {
+                <Vigies periode=p catalogue=cat.clone()/>
+                <Objectifs periode=p catalogue=cat/>
+            }),
             _ => None,
         }}
         {move || moteur.get().a_etablissement("pilotage.parametrer").then(|| view! { <Reglages apres=apres_reglage/> })}

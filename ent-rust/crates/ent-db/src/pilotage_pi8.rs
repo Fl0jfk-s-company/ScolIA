@@ -1,0 +1,344 @@
+//! Socle 47 (pilotage), lots PI8 et PI11 : vigies de tendance et objectifs. Toute valeur lue sort de la porte unique `pilotage_valeur`,
+//! pour la cellule « établissement » seulement ; une cellule masquée ne déclenche rien et ne nourrit aucune trajectoire (sinon le
+//! déclenchement révélerait ce que le seuil protège). Une vigie ne vise jamais une personne.
+
+use crate::internat_nuit::{db, refus};
+use crate::service::{EntDbError, PgEnt};
+use crate::tenant_tx::TenantTx;
+use chrono::{DateTime, NaiveDate, Utc};
+use domain_eleve::pilotage::Diffusion;
+use domain_eleve::DomainError;
+use ent_auth::Action;
+use uuid::Uuid;
+
+fn introuvable() -> EntDbError {
+    EntDbError::Domain(DomainError::NotFound)
+}
+
+#[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
+pub struct Vigie {
+    pub id: Uuid,
+    pub indicateur_code: String,
+    pub sens: String,
+    pub seuil: f64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
+pub struct Declenchement {
+    pub id: Uuid,
+    pub indicateur_code: String,
+    pub sens: String,
+    pub seuil: f64,
+    pub valeur: f64,
+    pub etat: String,
+    pub commentaire: Option<String>,
+    pub debut: NaiveDate,
+    pub fin: NaiveDate,
+    pub cree_le: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
+pub struct Objectif {
+    pub id: Uuid,
+    pub intitule: String,
+    pub axe: String,
+    pub responsable: String,
+    pub indicateur_code: String,
+    pub valeur_depart: Option<f64>,
+    pub cible: f64,
+    pub echeance: NaiveDate,
+    pub statut: String,
+    pub version: i32,
+    pub adopte_le: Option<NaiveDate>,
+    pub instance_reference: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct NouvelObjectif {
+    pub intitule: String,
+    pub axe: String,
+    pub responsable: String,
+    pub indicateur_code: String,
+    pub valeur_depart: Option<f64>,
+    pub cible: f64,
+    pub echeance: NaiveDate,
+}
+
+impl PgEnt {
+    async fn pi8_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
+        if self.a_action_etablissement(etab, acteur, role, action).await? {
+            Ok(())
+        } else {
+            Err(EntDbError::Forbidden)
+        }
+    }
+
+    async fn pi8_indicateur_visible(&self, etab: Uuid, acteur: Uuid, role: &str, code: &str) -> Result<(), EntDbError> {
+        if self.pilotage_catalogue(etab, acteur, role).await?.iter().any(|i| i.code == code) {
+            Ok(())
+        } else {
+            Err(introuvable())
+        }
+    }
+
+    /// Valeur de l'établissement pour un indicateur et une période : le taux en pourcentage quand il y en a un, sinon le nombre.
+    /// `None` si rien n'est calculé ou si la cellule n'est pas diffusable.
+    pub async fn pilotage_mesure(&self, etab: Uuid, acteur: Uuid, role: &str, code: &str, periode: Uuid) -> Result<Option<f64>, EntDbError> {
+        let valeurs = self.pilotage_valeur(etab, acteur, role, code, periode).await?;
+        Ok(valeurs
+            .iter()
+            .find(|v| v.modalite_1.is_none() && v.diffusion == Diffusion::Publiable)
+            .and_then(|v| v.taux.as_ref().map(|t| t.dixiemes as f64 / 10.0).or(v.numerateur)))
+    }
+
+    // ── Vigies ──
+
+    pub async fn pilotage_vigies(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<Vigie>, EntDbError> {
+        self.pi8_exiger(etab, acteur, role, Action::PilotageVigiesLire).await?;
+        let visibles = self.pilotage_catalogue(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<Vigie> = sqlx::query_as(
+            "SELECT id, indicateur_code, sens, seuil, active FROM pil_vigie WHERE etablissement_id = $1 ORDER BY indicateur_code, sens",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        Ok(l.into_iter().filter(|v| visibles.iter().any(|i| i.code == v.indicateur_code)).collect())
+    }
+
+    /// Active ou règle une vigie (une par indicateur et par sens).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn pilotage_vigie_regler(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        code: &str,
+        sens: &str,
+        seuil: f64,
+        active: bool,
+    ) -> Result<(), EntDbError> {
+        self.pi8_exiger(etab, acteur, role, Action::PilotageVigiesGerer).await?;
+        if !matches!(sens, "au_dessus" | "en_dessous") || !seuil.is_finite() || seuil < 0.0 {
+            return Err(refus("seuil ou sens invalide"));
+        }
+        self.pi8_indicateur_visible(etab, acteur, role, code).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query(
+            "INSERT INTO pil_vigie (id, etablissement_id, indicateur_code, sens, seuil, active) VALUES ($1,$2,$3,$4,$5,$6) \
+             ON CONFLICT (etablissement_id, indicateur_code, sens) DO UPDATE SET seuil = $5, active = $6, modifie_le = now()",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(code)
+        .bind(sens)
+        .bind(seuil)
+        .bind(active)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)
+    }
+
+    /// Confronte les vigies actives à la période (idempotent : une alerte par vigie et par période), puis rend les alertes non closes
+    /// et les closes de cette période, pour les seuls indicateurs que le lecteur voit.
+    pub async fn pilotage_vigies_alertes(&self, etab: Uuid, acteur: Uuid, role: &str, periode: Uuid) -> Result<Vec<Declenchement>, EntDbError> {
+        let vigies = self.pilotage_vigies(etab, acteur, role).await?;
+        for v in vigies.iter().filter(|v| v.active) {
+            let Some(valeur) = self.pilotage_mesure(etab, acteur, role, &v.indicateur_code, periode).await? else {
+                continue;
+            };
+            let franchi = if v.sens == "au_dessus" { valeur > v.seuil } else { valeur < v.seuil };
+            if !franchi {
+                continue;
+            }
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            sqlx::query(
+                "INSERT INTO pil_vigie_declenchement (id, etablissement_id, vigie_id, periode_id, valeur, seuil) VALUES ($1,$2,$3,$4,$5,$6) \
+                 ON CONFLICT (etablissement_id, vigie_id, periode_id) DO NOTHING",
+            )
+            .bind(Uuid::new_v4())
+            .bind(etab)
+            .bind(v.id)
+            .bind(periode)
+            .bind(valeur)
+            .bind(v.seuil)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            tx.commit().await.map_err(db)?;
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<Declenchement> = sqlx::query_as(
+            "SELECT d.id, v.indicateur_code, v.sens, d.seuil, d.valeur, d.etat, d.commentaire, p.debut, p.fin, d.cree_le \
+               FROM pil_vigie_declenchement d \
+               JOIN pil_vigie v ON v.etablissement_id = d.etablissement_id AND v.id = d.vigie_id \
+               JOIN pil_periode p ON p.etablissement_id = d.etablissement_id AND p.id = d.periode_id \
+              WHERE d.etablissement_id = $1 AND (d.etat <> 'close' OR d.periode_id = $2) ORDER BY d.cree_le DESC LIMIT 100",
+        )
+        .bind(etab)
+        .bind(periode)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        Ok(l.into_iter().filter(|d| vigies.iter().any(|v| v.indicateur_code == d.indicateur_code)).collect())
+    }
+
+    /// Accuse, commente, clôt ou rouvre une alerte. La clôture exige de dire ce qui a été fait.
+    pub async fn pilotage_vigie_suivre(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        etat: &str,
+        commentaire: Option<&str>,
+    ) -> Result<(), EntDbError> {
+        self.pi8_exiger(etab, acteur, role, Action::PilotageVigiesLire).await?;
+        if !matches!(etat, "ouverte" | "accusee" | "close") {
+            return Err(refus("état inconnu"));
+        }
+        let commentaire = commentaire.map(str::trim).filter(|c| !c.is_empty());
+        if commentaire.is_some_and(|c| c.chars().count() > 1000) {
+            return Err(refus("commentaire de 1 000 caractères au plus"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query(
+            "UPDATE pil_vigie_declenchement SET etat = $3, commentaire = COALESCE($4, commentaire), modifie_le = now(), modifie_par_user_id = $5 \
+              WHERE etablissement_id = $1 AND id = $2 AND ($3 <> 'close' OR COALESCE($4, commentaire) IS NOT NULL)",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(etat)
+        .bind(commentaire)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        if n == 0 {
+            return Err(if etat == "close" { refus("dites ce qui a été fait avant de clore") } else { introuvable() });
+        }
+        tx.commit().await.map_err(db)
+    }
+
+    // ── Objectifs ──
+
+    /// Objectifs en vigueur et passés (les versions remplacées ne sont pas listées).
+    pub async fn pilotage_objectifs(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<Objectif>, EntDbError> {
+        let visibles = self.pilotage_catalogue(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<Objectif> = sqlx::query_as(
+            "SELECT id, intitule, axe, responsable, indicateur_code, valeur_depart, cible, echeance, statut, version, adopte_le, instance_reference \
+               FROM pil_objectif WHERE etablissement_id = $1 AND statut <> 'revise' ORDER BY axe, echeance, intitule",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        Ok(l.into_iter().filter(|o| visibles.iter().any(|i| i.code == o.indicateur_code)).collect())
+    }
+
+    /// Crée un objectif, ou révise `precedent` : l'ancienne version reste en base, marquée révisée.
+    pub async fn pilotage_objectif_fixer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        o: NouvelObjectif,
+        precedent: Option<Uuid>,
+    ) -> Result<Uuid, EntDbError> {
+        self.pi8_exiger(etab, acteur, role, Action::PilotageObjectifsGerer).await?;
+        let intitule = o.intitule.trim();
+        if intitule.is_empty() || intitule.chars().count() > 200 || o.axe.chars().count() > 200 || o.responsable.chars().count() > 120 {
+            return Err(refus("intitulé requis ; textes trop longs refusés"));
+        }
+        if !o.cible.is_finite() || o.cible < 0.0 || o.valeur_depart.is_some_and(|v| !v.is_finite()) {
+            return Err(refus("cible invalide"));
+        }
+        self.pi8_indicateur_visible(etab, acteur, role, &o.indicateur_code).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let version = match precedent {
+            Some(p) => {
+                let v: Option<(i32,)> = sqlx::query_as(
+                    "UPDATE pil_objectif SET statut = 'revise', modifie_le = now() \
+                      WHERE etablissement_id = $1 AND id = $2 AND statut IN ('propose', 'adopte') RETURNING version",
+                )
+                .bind(etab)
+                .bind(p)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+                v.ok_or_else(introuvable)?.0 + 1
+            }
+            None => 1,
+        };
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO pil_objectif (id, etablissement_id, intitule, axe, responsable, indicateur_code, valeur_depart, cible, echeance, version, precedent_id) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(intitule)
+        .bind(o.axe.trim())
+        .bind(o.responsable.trim())
+        .bind(&o.indicateur_code)
+        .bind(o.valeur_depart)
+        .bind(o.cible)
+        .bind(o.echeance)
+        .bind(version)
+        .bind(precedent)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(id)
+    }
+
+    /// Adoption (date et référence de la délibération), atteinte ou abandon (avec motif).
+    pub async fn pilotage_objectif_statut(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        statut: &str,
+        adopte_le: Option<NaiveDate>,
+        texte: Option<&str>,
+    ) -> Result<(), EntDbError> {
+        self.pi8_exiger(etab, acteur, role, Action::PilotageObjectifsGerer).await?;
+        let texte = texte.map(str::trim).filter(|c| !c.is_empty());
+        match statut {
+            "adopte" if adopte_le.is_none() => return Err(refus("la date d'adoption est requise")),
+            "abandonne" if texte.is_none() => return Err(refus("le motif d'abandon est requis")),
+            "adopte" | "atteint" | "abandonne" => {}
+            _ => return Err(refus("statut inconnu")),
+        }
+        if texte.is_some_and(|t| t.chars().count() > 200) {
+            return Err(refus("200 caractères au plus"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query(
+            "UPDATE pil_objectif SET statut = $3, adopte_le = CASE WHEN $3 = 'adopte' THEN $4 ELSE adopte_le END, \
+                    instance_reference = CASE WHEN $3 = 'adopte' THEN $5 ELSE instance_reference END, \
+                    motif = CASE WHEN $3 = 'abandonne' THEN $5 ELSE motif END, modifie_le = now() \
+              WHERE etablissement_id = $1 AND id = $2 AND statut IN ('propose', 'adopte')",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(statut)
+        .bind(adopte_le)
+        .bind(texte)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        if n == 0 {
+            return Err(introuvable());
+        }
+        tx.commit().await.map_err(db)
+    }
+}
