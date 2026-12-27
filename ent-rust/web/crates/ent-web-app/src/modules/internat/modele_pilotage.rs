@@ -163,6 +163,19 @@ pub fn taux_occupation(occupes: i64, lits: i64) -> Option<i64> {
     (lits > 0).then(|| (occupes * 100 + lits / 2) / lits)
 }
 
+/// Nom lisible d'une catégorie de purge.
+pub fn libelle_categorie_purge(code: &str) -> &'static str {
+    match code {
+        "appels" => "Appels de nuit et présences",
+        "liaison" => "Fiches de liaison",
+        "cas" => "Cas (élèves manquants)",
+        "evenements" => "Événements de nuit",
+        "absences_sorties" => "Absences et sorties",
+        "journal_lectures" => "Journal des lectures sensibles",
+        _ => "Autres données",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
