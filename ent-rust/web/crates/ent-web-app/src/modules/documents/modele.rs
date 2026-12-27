@@ -65,6 +65,16 @@ pub fn roles_options() -> Vec<(String, String)> {
         .collect()
 }
 
+/// Fichiers bureautiques qu'un moteur de conversion saura prévisualiser (le serveur tranche).
+pub fn convertible(nom: &str) -> bool {
+    nom.rsplit_once('.').is_some_and(|(_, e)| {
+        [
+            "docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf", "doc", "xls",
+        ]
+        .contains(&e.to_ascii_lowercase().as_str())
+    })
+}
+
 pub fn libelle_droit(code: &str) -> &'static str {
     if code == "ecriture" {
         "Lecture et modification"

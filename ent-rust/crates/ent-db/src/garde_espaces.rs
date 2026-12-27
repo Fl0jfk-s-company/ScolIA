@@ -22,6 +22,7 @@ const FICHIERS_SQL_ESPACES: &[(&str, &str)] = &[
     ("espaces_quota.rs", "compteurs de quota et réservations (ET0)"),
     ("espaces_taches.rs", "analyse, expiration, purge, élagage, réconciliation"),
     ("espaces_cours.rs", "espaces de cours : proposition, ouverture, membres, reconduction (ET2)"),
+    ("espaces_casier.rs", "casier : appartenance à un espace et version remise (ET7)"),
     ("registre_donnees.rs", "catalogue statique des tables"),
     ("migrate.rs", "migrations (rôle propriétaire)"),
     ("pra.rs", "sauvegarde / restauration (rôle propriétaire)"),
@@ -116,7 +117,7 @@ fn fonctions(src: &str) -> Vec<(String, String)> {
 }
 
 const FICHIERS_DOMAINE: &[&str] =
-    &["espaces_service.rs", "espaces_contenu.rs", "espaces_partages.rs", "espaces_quota.rs", "espaces_taches.rs", "espaces_cours.rs"];
+    &["espaces_service.rs", "espaces_contenu.rs", "espaces_partages.rs", "espaces_quota.rs", "espaces_taches.rs", "espaces_cours.rs", "espaces_casier.rs"];
 
 /// 1. Le SQL des tables `ent_espace*` ne vit que dans les fichiers du domaine.
 #[test]
@@ -197,7 +198,10 @@ fn aucun_lien_sans_controle_des_droits() {
         for (nom, corps) in fonctions(&production(&lire(f))) {
             if corps.contains(".issue(") {
                 telechargement = true;
-                if !corps.contains("acces_element(") {
+                // Seule exception : le casier. Le destinataire n'a aucun rôle dans l'espace ; son droit vient de la remise,
+                // vérifiée par `casier_lecteur` (l'élève lui-même ou son responsable).
+                let casier = *f == "espaces_casier.rs" && nom == "casier_lien" && corps.contains("casier_lecteur(");
+                if !corps.contains("acces_element(") && !casier {
                     fautes.push(format!("{f}::{nom} émet un lien sans `acces_element`"));
                 }
             }

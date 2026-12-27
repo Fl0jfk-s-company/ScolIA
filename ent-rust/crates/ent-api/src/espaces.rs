@@ -19,7 +19,7 @@ use ent_db::espaces::{
     InvitationsNonVues, LienTelechargement, LigneCorbeille, LigneJournal, ModifEspace, NouveauMembre, NouvelEspace, PartageRecu,
     PartageVue, QuotaEspace, ReponseDepot, ResultatDepot, VersionVue, DossierVue,
 };
-use ent_db::{EleveCasier, EnvoiCasier, NouvelleRemise, RemiseRecue};
+use ent_db::{EleveCasier, EnvoiCasier, ModeConversion, NouvelleRemise, ReglageBureautique, RemiseRecue, ResultatConversion};
 use ent_db::espaces_cours::{CibleAncree, ModeRepartition, NouveauGroupe, LigneHistoriqueMembre, MembreEffectifVue, VisibiliteArrivant};
 use serde::Deserialize;
 use uuid::Uuid;
@@ -45,6 +45,9 @@ pub fn routes() -> Router<AppState> {
         .route("/casier/remises/{distribution_id}/retirer", post(casier_retirer))
         .route("/casier/remises/{distribution_id}/relancer", post(casier_relancer))
         .route("/casier/recu", get(casier_recu))
+        // Bureautique (ET5) : conversion éteinte par défaut, mode simulé.
+        .route("/bureautique/reglage", get(bureautique_reglage).put(bureautique_regler))
+        .route("/espaces/elements/{element_id}/conversion", post(convertir))
         .route("/casier/recu/{remise_id}/lien", post(casier_lien))
         .route("/espaces/quota", get(quota))
         .route("/espaces/invitations/non-vues", get(invitations_non_vues))
@@ -711,4 +714,23 @@ async fn casier_recu(State(s): State<AppState>, se: EntSession, Query(q): Query<
 
 async fn casier_lien(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Query(q): Query<QuelEnfant>) -> Res<Json<LienTelechargement>> {
     s.ent.casier_lien(se.etablissement_id, se.user_id, &se.role, id, q.enfant, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+// ───────────────────────── Bureautique (ET5) ─────────────────────────
+
+async fn bureautique_reglage(State(s): State<AppState>, se: EntSession) -> Res<Json<ReglageBureautique>> {
+    s.ent.bureautique_reglage(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+}
+
+#[derive(Debug, Deserialize)]
+struct Conversion {
+    conversion: ModeConversion,
+}
+
+async fn bureautique_regler(State(s): State<AppState>, se: EntSession, Json(c): Json<Conversion>) -> Res<StatusCode> {
+    s.ent.bureautique_regler(se.etablissement_id, se.user_id, &se.role, c.conversion, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn convertir(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<ResultatConversion>> {
+    s.ent.bureautique_convertir(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(Json).map_err(map_db)
 }

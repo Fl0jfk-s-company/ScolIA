@@ -2,11 +2,13 @@
 //! parcourir, envoyer, télécharger, partager, renommer, déplacer, corbeille, versions, membres. Le serveur reste seul juge
 //! des droits : un espace hors de portée répond « introuvable », et l'écran ne montre que les actions que le rôle permet.
 
+mod casier;
 mod cours;
 mod espace;
 mod fichiers;
 pub mod modele;
 
+pub use casier::CasierRecu;
 pub use espace::PageEspace;
 
 use ent_web_api::{EspaceResume, PartageRecu};
@@ -18,6 +20,7 @@ use leptos_meta::Title;
 use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
 
+use self::casier::MesRemises;
 use self::cours::NouveauxEspaces;
 use self::espace::BoutonTelecharger;
 use self::modele::{libelle_droit, libelle_role, taille_lisible};
@@ -83,6 +86,8 @@ pub fn PageDocuments() -> impl IntoView {
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| espaces.refetch())/> }.into_any(),
             Some(Ok(l)) => view! { <ListeEspaces espaces=l/> }.into_any(),
         }}
+        <MesRemises/>
+        <ReglageBureautique/>
         <h2>"Partagés avec moi"</h2>
         {move || match partages.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement des partages…"/> }.into_any(),
@@ -110,6 +115,31 @@ pub fn PageDocuments() -> impl IntoView {
                 <Bouton variante=Variante::Primaire on_click=creer>"Créer"</Bouton>
             </div>
         </Dialogue>
+    }
+}
+
+/// Réglage de l'établissement, pour la direction : la conversion est éteinte tant qu'on ne l'active pas.
+#[component]
+fn ReglageBureautique() -> impl IntoView {
+    let reglage = LocalResource::new(|| async { session::client().bureautique_reglage().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| reglage.refetch()));
+    view! {
+        {move || reglage.get().and_then(Result::ok).filter(|r| r.peut_regler).map(|r| {
+            let active = r.conversion == "simulee";
+            view! {
+                <h2>"Conversion de documents"</h2>
+                <RetourEcriture ecriture=ecriture/>
+                <p>{if active {
+                    "Mode simulé : le bouton « Aperçu converti » apparaît, mais aucun document n'est converti ni envoyé."
+                } else {
+                    "Éteinte. Le moteur de conversion n'est pas encore installé."
+                }}</p>
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ecriture.lancer(async move {
+                    session::client().bureautique_regler(!active).await?;
+                    Ok(if active { "Conversion éteinte.".to_string() } else { "Mode simulé activé.".to_string() })
+                }))>{if active { "Éteindre" } else { "Activer le mode simulé" }}</Bouton>
+            }
+        })}
     }
 }
 

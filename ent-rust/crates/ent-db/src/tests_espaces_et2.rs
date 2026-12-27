@@ -963,3 +963,82 @@ async fn et2_passe_d_ordonnanceur_propose_l_annee_en_cours() {
     assert_eq!(n, 1);
     assert_eq!(m.ent.espaces_proposer_annee_en_cours(m.etab, m.maintenant).await.unwrap().proposes, 0, "idempotente");
 }
+
+// ───────────────────────── Lots ET7 (casier) et ET5 (conversion éteinte) ─────────────────────────
+
+#[tokio::test]
+async fn et7_casier_remise_ouverture_famille_retrait_relance() {
+    let Some((m, espace, comptes)) = cours_ouvert_avec_eleves().await else { return };
+    let (etab, t) = (m.etab, m.maintenant);
+    let (pr, prof) = (m.prof.role.as_str(), m.prof.user_id);
+    let dossier = m.ent.espaces_dossier_creer(etab, prof, pr, espace, None, "Sujets", t).await.unwrap().id;
+    let p = pdf_unique(900);
+    deposer_et_analyser(&m.ent, etab, prof, pr, espace, depot_dans(dossier, "sujet.pdf", p.len()), &p, t).await;
+    let element: Uuid = sqlx::query_scalar("SELECT id FROM ent_espace_element WHERE espace_id = $1 AND nom = 'sujet.pdf'")
+        .bind(espace).fetch_one(m.ent.pool_verif()).await.unwrap();
+    fiches_eleves(&m).await;
+    let eleves = m.ent.casier_eleves(etab, prof, pr, espace, t).await.unwrap();
+    let h = &comptes[0];
+    let h_eleve: Uuid = sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2")
+        .bind(etab).bind(h.user_id).fetch_one(m.ent.pool_verif()).await.unwrap();
+    assert!(eleves.iter().any(|e| e.eleve_id == h_eleve));
+    let remise = |eleves: Vec<Uuid>| crate::NouvelleRemise {
+        element_id: element, espace_id: espace, eleves, consigne: Some("Pour lundi".into()), a_montrer_famille: false, disponible_le: None,
+    };
+    // Un élève qui n'est pas de l'espace, un élève qui remet, un collègue qui n'anime pas : refusés.
+    assert!(invalide(m.ent.casier_remettre(etab, prof, pr, remise(vec![Uuid::new_v4()]), t).await));
+    assert!(m.ent.casier_remettre(etab, h.user_id, h.role.as_str(), remise(vec![h_eleve]), t).await.is_err());
+    assert!(introuvable(m.ent.casier_remettre(etab, m.autre.user_id, m.autre.role.as_str(), remise(vec![h_eleve]), t).await));
+    let tous: Vec<Uuid> = eleves.iter().map(|e| e.eleve_id).collect();
+    let dist = m.ent.casier_remettre(etab, prof, pr, remise(tous.clone()), t).await.unwrap();
+
+    let mien = m.ent.casier_recu(etab, h.user_id, h.role.as_str(), None, t).await.unwrap();
+    assert_eq!(mien.len(), 1);
+    assert!(!mien[0].ouvert);
+    let rid = mien[0].remise_id;
+    // La remise d'un camarade n'est pas téléchargeable.
+    let g = &comptes[1];
+    assert!(introuvable(m.ent.casier_lien(etab, g.user_id, g.role.as_str(), rid, None, t).await));
+    m.ent.casier_lien(etab, h.user_id, h.role.as_str(), rid, None, t).await.unwrap();
+    let envois = m.ent.casier_envois(etab, prof, pr).await.unwrap();
+    let e = envois.iter().find(|e| e.id == dist).unwrap();
+    assert_eq!(e.destinataires.len(), tous.len());
+    assert_eq!(e.destinataires.iter().filter(|d| d.ouvert_le.is_some()).count(), 1);
+    // Relance : ceux qui n'ont pas ouvert, une seule fois.
+    assert_eq!(m.ent.casier_relancer(etab, prof, pr, dist, t).await.unwrap(), tous.len() - 1);
+    assert_eq!(m.ent.casier_relancer(etab, prof, pr, dist, t).await.unwrap(), 0);
+    // La famille : rien tant que ce n'est pas coché.
+    let enfant: Uuid = sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND user_id = $2 LIMIT 1")
+        .bind(etab).bind(m.parent.user_id).fetch_one(m.ent.pool_verif()).await.unwrap();
+    let pa = m.parent.role.as_str();
+    assert!(m.ent.casier_recu(etab, m.parent.user_id, pa, Some(enfant), t).await.unwrap().is_empty());
+    assert!(introuvable(m.ent.casier_recu(etab, m.parent.user_id, pa, Some(Uuid::new_v4()), t).await));
+    // Un collègue ne retire pas la remise d'autrui ; retirée, l'élève qui l'avait ouverte la voit retirée et ne la télécharge plus.
+    assert!(introuvable(m.ent.casier_retirer(etab, m.autre.user_id, m.autre.role.as_str(), dist, None, t).await));
+    m.ent.casier_retirer(etab, prof, pr, dist, None, t).await.unwrap();
+    let mien = m.ent.casier_recu(etab, h.user_id, h.role.as_str(), None, t).await.unwrap();
+    assert!(mien.len() == 1 && mien[0].retire && mien[0].consigne.is_none());
+    assert!(introuvable(m.ent.casier_lien(etab, h.user_id, h.role.as_str(), rid, None, t).await));
+    assert!(m.ent.casier_recu(etab, g.user_id, g.role.as_str(), None, t).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn et5_la_conversion_est_eteinte_tant_que_la_direction_ne_l_active_pas() {
+    let Some((m, espace, _)) = cours_ouvert_avec_eleves().await else { return };
+    let (etab, t) = (m.etab, m.maintenant);
+    let (pr, prof, dr, dir) = (m.prof.role.as_str(), m.prof.user_id, m.direction.role.as_str(), m.direction.user_id);
+    let dossier = m.ent.espaces_dossier_creer(etab, prof, pr, espace, None, "Bureau", t).await.unwrap().id;
+    let p = pdf_unique(600);
+    deposer_et_analyser(&m.ent, etab, prof, pr, espace, depot_dans(dossier, "fiche.pdf", p.len()), &p, t).await;
+    let element: Uuid = sqlx::query_scalar("SELECT id FROM ent_espace_element WHERE espace_id = $1 AND nom = 'fiche.pdf'")
+        .bind(espace).fetch_one(m.ent.pool_verif()).await.unwrap();
+    let r = m.ent.bureautique_reglage(etab, prof, pr).await.unwrap();
+    assert!(r.conversion == crate::ModeConversion::Eteinte && !r.peut_regler);
+    assert!(conflit(m.ent.bureautique_convertir(etab, prof, pr, element, t).await));
+    assert!(m.ent.bureautique_regler(etab, prof, pr, crate::ModeConversion::Simulee, t).await.is_err());
+    m.ent.bureautique_regler(etab, dir, dr, crate::ModeConversion::Simulee, t).await.unwrap();
+    // En mode simulé, un PDF n'a rien à convertir.
+    assert!(invalide(m.ent.bureautique_convertir(etab, prof, pr, element, t).await));
+    m.ent.bureautique_regler(etab, dir, dr, crate::ModeConversion::Eteinte, t).await.unwrap();
+    assert!(conflit(m.ent.bureautique_convertir(etab, prof, pr, element, t).await));
+}

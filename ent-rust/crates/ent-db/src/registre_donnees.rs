@@ -689,6 +689,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_bulletin", "evaluations_pedagogie", Portee::Etablissement).perso().fichiers(Fichiers::Objet).export()
         // Un bulletin jamais publié n'a pas été remis à la famille (un bulletin remplacé après publication, si).
         .export_si("x.publie_le IS NOT NULL"),
+    t("ent_bureautique_reglage", "espaces", Portee::Etablissement),
     t("ent_cahier_texte", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_calendrier_cible", "emploi_du_temps_structure", Portee::Etablissement).exc(Exception::SansHorodatage, "table de liaison (calendrier ↔ cible), datée par le calendrier"),
     t("ent_calendrier_evenement", "emploi_du_temps_structure", Portee::Etablissement),
