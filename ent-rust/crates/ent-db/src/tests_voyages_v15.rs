@@ -93,18 +93,19 @@ async fn purge_du_courrier_non_rattache() {
 async fn passage_quotidien_purge_les_pieces_des_familles_apres_le_sejour() {
     let Some(x) = crate::tests_voyages_v2a::suivi().await else { return };
     let (etab, sortie) = (x.c.etab, x.s.id);
+    let cle = format!("{etab}/sortie_piece_famille/copie-identite");
     let piece = Uuid::new_v4();
     sqlx::query("INSERT INTO ent_sortie_piece_demandee (id, etablissement_id, sortie_id, libelle) VALUES ($1,$2,$3,'Carte d''identité')")
         .bind(piece).bind(etab).bind(sortie)
         .execute(x.c.ent.pool_verif()).await.unwrap();
     sqlx::query(
         "INSERT INTO ent_sortie_piece_depot (id, etablissement_id, piece_id, participant_id, cle_objet, nom, mime, taille, sha256, depose_par_user_id)
-         VALUES ($1,$2,$3,$4,'cle/copie-identite','cni.pdf','application/pdf',10,$5,$6)",
+         VALUES ($1,$2,$3,$4,$7,'cni.pdf','application/pdf',10,$5,$6)",
     )
-    .bind(Uuid::new_v4()).bind(etab).bind(piece).bind(x.p0).bind("b".repeat(64)).bind(x.parent_a)
+    .bind(Uuid::new_v4()).bind(etab).bind(piece).bind(x.p0).bind("b".repeat(64)).bind(x.parent_a).bind(&cle)
     .execute(x.c.ent.pool_verif()).await.unwrap();
-    sqlx::query("INSERT INTO ent_objet (id, etablissement_id, cle_objet, taille, sha256) VALUES ($1,$2,'cle/copie-identite',10,$3)")
-        .bind(Uuid::new_v4()).bind(etab).bind("b".repeat(64)).execute(x.c.ent.pool_verif()).await.unwrap();
+    sqlx::query("INSERT INTO ent_objet (id, etablissement_id, cle_objet, taille, sha256) VALUES ($1,$2,$4,10,$3)")
+        .bind(Uuid::new_v4()).bind(etab).bind("b".repeat(64)).bind(&cle).execute(x.c.ent.pool_verif()).await.unwrap();
     let depots = || async {
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ent_sortie_piece_depot WHERE etablissement_id = $1 AND piece_id = $2")
             .bind(etab).bind(piece).fetch_one(x.c.ent.pool_verif()).await.unwrap()
@@ -122,8 +123,8 @@ async fn passage_quotidien_purge_les_pieces_des_familles_apres_le_sejour() {
         .bind(etab).bind(sortie).execute(x.c.ent.pool_verif()).await.unwrap();
     assert_eq!(x.c.ent.voyages_conservation_passage(etab).await.unwrap(), 1);
     assert_eq!(depots().await, 0);
-    let marque: bool = sqlx::query_scalar("SELECT supprime_le IS NOT NULL FROM ent_objet WHERE etablissement_id = $1 AND cle_objet = 'cle/copie-identite'")
-        .bind(etab).fetch_one(x.c.ent.pool_verif()).await.unwrap();
+    let marque: bool = sqlx::query_scalar("SELECT supprime_le IS NOT NULL FROM ent_objet WHERE etablissement_id = $1 AND cle_objet = $2")
+        .bind(etab).bind(&cle).fetch_one(x.c.ent.pool_verif()).await.unwrap();
     assert!(marque, "le registre garde la date de destruction");
     let (nb, objets, auteur): (i32, i32, Option<Uuid>) = sqlx::query_as(
         "SELECT nb_lignes, nb_objets, fait_par_user_id FROM ent_sortie_purge WHERE etablissement_id = $1 AND categorie = 'copies_identite'",

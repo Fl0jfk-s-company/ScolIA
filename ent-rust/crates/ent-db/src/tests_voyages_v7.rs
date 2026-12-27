@@ -388,6 +388,13 @@ async fn majorite_et_responsables_modifies_previennent_le_porteur_sans_rien_envo
     assert_eq!(familles, 0);
     // Un élève qui n'est inscrit à aucune sortie : rien.
     let avant = journal(&x, "repercussion_participant_majeur").await;
-    evenement(&x, Uuid::new_v4(), "eleve.majeur", json!({})).await;
+    let autre = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, created_at, updated_at) VALUES ($1,$2,'Hors','Sortie','actif', now(), now())")
+        .bind(autre)
+        .bind(x.c.etab)
+        .execute(x.c.ent.pool_verif())
+        .await
+        .unwrap();
+    evenement(&x, autre, "eleve.majeur", json!({})).await;
     assert_eq!(journal(&x, "repercussion_participant_majeur").await, avant);
 }
