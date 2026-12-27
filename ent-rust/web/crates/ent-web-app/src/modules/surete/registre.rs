@@ -173,10 +173,14 @@ fn Rappel(r: RappelExerciceDto, peut: bool, ecriture: Ecriture) -> impl IntoView
     } else {
         ""
     };
+    let frequence = if r.frequence_mois == 0 {
+        "sans périodicité".to_string()
+    } else {
+        format!("tous les {} mois", r.frequence_mois)
+    };
     let texte = format!(
-        "{} (tous les {} mois) : {}{dernier}{defaut}",
+        "{} ({frequence}) : {}{dernier}{defaut}",
         libelle(&ALERTES, &r.kind),
-        r.frequence_mois,
         texte_rappel(&r)
     );
     let enregistrer = move |_: ()| {
