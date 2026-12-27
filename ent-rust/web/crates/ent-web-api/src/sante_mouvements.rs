@@ -97,6 +97,32 @@ pub struct EnvoiSuivi {
 }
 
 impl ApiClient {
+    /// `POST /sante/mouvements/premiers-secours` : codes de mesures seulement, aucun texte libre.
+    pub async fn sante_premiers_secours(
+        &self,
+        eleve: Uuid,
+        contexte: &str,
+        mesures: &[String],
+        issue: &str,
+        secours_numero: Option<&str>,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde::de::IgnoredAny>(
+            Methode::Post,
+            "/sante/mouvements/premiers-secours",
+            Some(json!({
+                "eleve_id": eleve,
+                "contexte": contexte,
+                "mesures": mesures,
+                "issue": issue,
+                "secours_numero": secours_numero,
+            })),
+        )
+        .await
+        .map(|_| ())
+    }
+}
+
+impl ApiClient {
     /// `GET /sante/infirmerie/etat`.
     pub async fn sante_etat_infirmerie(&self) -> Result<EtatInfirmerie, ApiError> {
         self.appel(Methode::Get, "/sante/infirmerie/etat", None)

@@ -279,6 +279,7 @@ mod sante_s8;
 mod sante_s6;
 mod sante_accidents;
 mod sante_s10;
+mod sante_s9;
 mod inclusion_in1;
 mod inclusion_in2;
 mod inclusion_in2b;

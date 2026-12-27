@@ -154,7 +154,7 @@ Ne plus modifier `Capacites`, le `when` d'`EcranModule`, `icone()`, `routes.txt`
 
 - Infirmerie (`sante.registre.saisir`) : depuis un élève présent, fiche « Famille et remise » : joignables avec appel d'un geste (`tel:`), journal des appels, demande de rappel, information neutre, remise contrôlée (preuve « remis à », pas de signature sur tablette) et présentation refusée. Routes `GET /sante/mouvements/{id}/famille`, `POST …/famille/{appels,rappel,information}`, `POST …/remise[/refus]`. Aucune donnée de santé hors ligne.
 - CDI : module « Inventaire du CDI » (`cdi.exemplaires`) : `GET /cdi/recolements`, `POST /cdi/recolements/{id}/scans`, `GET …/bilan` (ouverture et clôture : web). Comptoir, mode « Vérifier » : un ISBN scanné cherche la notice (`GET /cdi/notices?q=`).
-- **À faire côté contrat** (hors `apps/`) : ces routes neuves ne sont pas encore dans `contrat/mobile/routes.d/`, ni jouées par le banc de parité, ni couvertes par des fixtures dorées.
+- **Contrat** : routes dans `contrat/mobile/routes.d/{sante,cdi_comptoir}.txt` ; fixtures dorées `contrat/mobile/sante_famille/` et `cdi_recolement/` (données fictives), vérifiées contre les types du serveur par `ent-db/tests/contrat_mobile_sante_s2b.rs` et `ent-types/tests/contrat_mobile_cdi_recolement.rs` (`ENT_ECRIRE_FIXTURES=1` pour réécrire), décodées par les deux cœurs. Elles ne sont pas jouées en HTTP par le banc de parité (qui ne lit que `routes.txt`).
 - **Non compilé** (ni Gradle ni Xcode).
 
 ## 9. API manquantes ou à adapter pour le mobile

@@ -20,6 +20,45 @@ pub const ISSUES: [(&str, &str); 4] = [
     ("non_arrive", "Jamais arrivé"),
 ];
 
+/// Mesures de premiers secours (codes du serveur).
+pub const MESURES_SECOURS: [(&str, &str); 10] = [
+    ("repos_allonge", "Repos allongé"),
+    ("froid", "Froid"),
+    ("pansement", "Pansement"),
+    ("lavage_plaie", "Lavage de plaie"),
+    ("surveillance", "Surveillance"),
+    ("position_laterale", "Position latérale de sécurité"),
+    ("sucre", "Sucre"),
+    ("appel_15", "Appel du 15"),
+    ("appel_famille", "Appel à la famille"),
+    ("appel_infirmiere", "Appel à l'infirmière"),
+];
+
+pub const ISSUES_SECOURS: [(&str, &str); 3] = [
+    ("retour_classe", "Retour en classe"),
+    ("secours", "Secours appelés"),
+    ("parti_sans_autorisation", "Parti sans autorisation"),
+];
+
+/// Au moins une mesure ; un numéro si les secours ont été appelés (et seulement alors).
+pub fn valider_secours(
+    mesures: &[String],
+    issue: &str,
+    numero: &str,
+) -> Result<Option<String>, &'static str> {
+    if mesures.is_empty() {
+        return Err("Cochez au moins une mesure.");
+    }
+    if issue != "secours" {
+        return Ok(None);
+    }
+    if NUMEROS_SECOURS.iter().any(|(c, _)| *c == numero) {
+        Ok(Some(numero.to_string()))
+    } else {
+        Err("Indiquez le numéro appelé.")
+    }
+}
+
 pub const NUMEROS_SECOURS: [(&str, &str); 4] = [
     ("15", "15 (SAMU)"),
     ("18", "18 (pompiers)"),
@@ -332,5 +371,14 @@ mod tests {
         assert!(d.contains("saisie différée") && d.contains("Nuit d'internat"));
         assert!(phrase_issue("Alex Martin", "retour_classe").contains("retour en classe"));
         assert_eq!(options_de(&ISSUES, Some("—")).len(), 5);
+    }
+
+    #[test]
+    fn les_premiers_secours_exigent_une_mesure_et_le_numero() {
+        let m = vec!["froid".to_string()];
+        assert!(valider_secours(&[], "retour_classe", "").is_err());
+        assert_eq!(valider_secours(&m, "retour_classe", "15"), Ok(None));
+        assert!(valider_secours(&m, "secours", "").is_err());
+        assert_eq!(valider_secours(&m, "secours", "15"), Ok(Some("15".into())));
     }
 }

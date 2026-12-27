@@ -52,4 +52,16 @@ class CdiRecolementTest {
         assertTrue(Capacites.espacePour(me, listOf(Droit("cdi.exemplaires", "etablissement"))).contient(RecolementCdiRegles.MODULE))
         assertFalse(Capacites.espacePour(me, listOf(Droit("cdi.preter", "etablissement"))).contient(RecolementCdiRegles.MODULE))
     }
+
+    @Test
+    fun fixtures_du_contrat_decodees_par_le_vrai_client() = runTest {
+        ContratModule.verifier(
+            "cdi_recolement",
+            mapOf(
+                "campagnes" to { c -> c.recolementsCdi() },
+                "scan" to { c -> c.scannerRecolementCdi("c1", "CDI000001", "k") },
+                "bilan" to { c -> c.bilanRecolementCdi("c1") },
+            ),
+        )
+    }
 }

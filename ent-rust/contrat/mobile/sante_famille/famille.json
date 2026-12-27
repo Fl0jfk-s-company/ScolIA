@@ -1,0 +1,49 @@
+{
+  "corps": {
+    "appels": [
+      {
+        "appele_le": "2027-03-08T09:20:00Z",
+        "personne_id": "00000000-0000-0000-0000-000000000201",
+        "resultat": "messagerie"
+      }
+    ],
+    "confidentiel": false,
+    "consigne": null,
+    "eleve_id": "00000000-0000-0000-0000-000000000065",
+    "interdiction_non_nominative": false,
+    "interdites": [
+      {
+        "nom": "MARTIN Paul",
+        "personne_id": "00000000-0000-0000-0000-000000000203"
+      }
+    ],
+    "interne_ce_soir": false,
+    "joignables": [
+      {
+        "nom": "MARTIN Anne",
+        "personne_id": "00000000-0000-0000-0000-000000000201",
+        "peut_recuperer": true,
+        "relation": "mère",
+        "telephone": "06 39 98 00 01",
+        "telephone_2": "02 61 91 00 01",
+        "titulaire": true
+      },
+      {
+        "nom": "PETIT Luc",
+        "personne_id": "00000000-0000-0000-0000-000000000202",
+        "peut_recuperer": false,
+        "relation": "voisin",
+        "telephone": null,
+        "telephone_2": "06 39 98 00 02",
+        "titulaire": false
+      }
+    ],
+    "majeur": false,
+    "mouvement_id": "00000000-0000-0000-0000-000000000001",
+    "presentations_refusees": 0,
+    "rappel_demande": false,
+    "remise": null
+  },
+  "route": "GET /sante/mouvements/{id}/famille",
+  "statut": 200
+}

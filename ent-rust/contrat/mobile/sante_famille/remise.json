@@ -1,0 +1,28 @@
+{
+  "corps": {
+    "a_posteriori": false,
+    "a_valider": false,
+    "annule": false,
+    "arrivee_le": "2027-03-08T09:10:00Z",
+    "arrivee_saisie_le": "2027-03-08T09:10:00Z",
+    "classe": "6e A",
+    "confidentiel": false,
+    "contexte": "journee",
+    "corrections": 0,
+    "eleve_id": "00000000-0000-0000-0000-000000000065",
+    "eleve_nom": "MARTIN Léa",
+    "envoye_le": "2027-03-08T09:05:00Z",
+    "id": "00000000-0000-0000-0000-000000000001",
+    "issue": "domicile",
+    "issue_le": "2027-03-08T10:00:00Z",
+    "mesures": [],
+    "origine": "classe",
+    "repos_jusqua": null,
+    "secours_appel_le": null,
+    "secours_arrivee_le": null,
+    "secours_numero": null,
+    "urgent": false
+  },
+  "route": "POST /sante/mouvements/{id}/remise",
+  "statut": 200
+}

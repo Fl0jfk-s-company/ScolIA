@@ -40,7 +40,7 @@ pub const MOTIFS_URGENCE: [&str; 6] = ["malaise", "blessure", "crise", "evacuati
 /// Fonctions du cercle de soins.
 pub const FONCTIONS_CERCLE: [&str; 4] = ["infirmier", "medecin", "remplacant", "referent_pai"];
 /// Catégories du journal des accès (aussi en base).
-pub const CATEGORIES_ACCES: [&str; 22] = ["fiche", "fiche_pdf", "pai", "pai_piece", "pai_organisation", "pai_a_reviser",
+pub const CATEGORIES_ACCES: [&str; 24] = ["fiche", "fiche_pdf", "pai", "pai_piece", "pai_organisation", "pai_a_reviser",
     "passages", "fiche_urgence", "fiche_urgence_complete", "journal", "configuration", "dossier_dpo",
     // Lot S2a (6410) : registre des mouvements, son export, « qui est à l'infirmerie ».
     "registre", "registre_export", "mouvements",
@@ -49,7 +49,9 @@ pub const CATEGORIES_ACCES: [&str; 22] = ["fiche", "fiche_pdf", "pai", "pai_piec
     // Lot S8 (6440) : situations sanitaires, évictions, exports de contacts pour l'ARS.
     "crise", "evictions", "crise_contacts",
     // Lot S6 (6441) : statut vaccinal d'admission.
-    "vaccination"];
+    "vaccination",
+    // Lot S9 (7500) : revue des données échues, dossier de liaison.
+    "conservation", "liaison"];
 
 pub(crate) fn refus(nature: RefusMetier, m: &'static str) -> EntDbError {
     EntDbError::Refus(nature, m)
@@ -193,6 +195,13 @@ pub struct AccesMajeurVue {
     pub user_id: Uuid,
     pub ouvert_le: DateTime<Utc>,
     pub revoque_le: Option<DateTime<Utc>>,
+}
+
+/// Compte lié à l'élève majeur, qu'il peut choisir de rouvrir (identité du compte seulement).
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct CompteLieVue {
+    pub user_id: Uuid,
+    pub nom: Option<String>,
 }
 
 /// Une ligne de la matrice des droits santé (dossier d'avis du DPO).
@@ -932,6 +941,27 @@ impl PgEnt {
         Ok(v)
     }
 
+    /// Les comptes liés à l'élève majeur (mêmes liens que ceux que l'ouverture accepte).
+    pub async fn sante_acces_majeur_comptes_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
+        -> Result<Vec<CompteLieVue>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let eleve = self.eleve_majeur_du_compte(&mut tx, etab, acteur, role).await?;
+        let v = sqlx::query_as(
+            "SELECT DISTINCT l.user_id, u.display_name AS nom
+               FROM ent_eleve_lien_famille l
+               JOIN ent_user u ON u.id = l.user_id
+              WHERE l.etablissement_id = $1 AND l.eleve_id = $2
+              ORDER BY nom, l.user_id",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(v)
+    }
+
     /// L'élève majeur rouvre l'accès d'un compte lié (lien actif) à sa santé.
     pub async fn sante_acces_majeur_ouvrir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, user_id: Uuid)
         -> Result<AccesMajeurVue, EntDbError> {
@@ -1108,17 +1138,18 @@ mod tests {
         assert!(!de("direction").contains(&"sante.journal.lire"));
         assert!(de("infirmerie").contains(&"sante.journal.lire"));
         assert!(m.iter().all(|x| !x.droits.contains(&"sante.module.attester")));
-        assert_eq!(CATEGORIES_ACCES.len(), 22);
+        assert_eq!(CATEGORIES_ACCES.len(), 24);
     }
 
     /// R-S32 : un seul service santé. Aucun module hors de ceux du service n'écrit dans une table de santé ; un
     /// nouveau chemin (route Leptos, mobile, IA, labo) passe par les mêmes commandes. Les tests sont exclus.
     #[test]
     fn un_seul_service_ecrit_la_sante() {
-        const PERMIS: [&str; 14] = ["ent-db/src/sante_accidents.rs", "ent-db/src/infirmerie_repo.rs", "ent-db/src/sante_acc.rs", "ent-db/src/sante_s1.rs",
+        const PERMIS: [&str; 15] = ["ent-db/src/sante_accidents.rs", "ent-db/src/infirmerie_repo.rs", "ent-db/src/sante_acc.rs", "ent-db/src/sante_s1.rs",
                                   "ent-db/src/sante_s2.rs", "ent-db/src/sante_s2b.rs", "ent-db/src/sante_s2c.rs",
                                   "ent-db/src/sante_s3.rs", "ent-db/src/sante_s3/renouvellement.rs",
-                                  "ent-db/src/sante_s3/inaptitudes.rs", "ent-db/src/sante_s7.rs", "ent-db/src/sante_s8.rs", "ent-db/src/sante_s6.rs", "ent-db/src/sante_s10.rs"];
+                                  "ent-db/src/sante_s3/inaptitudes.rs", "ent-db/src/sante_s7.rs", "ent-db/src/sante_s8.rs", "ent-db/src/sante_s6.rs", "ent-db/src/sante_s10.rs",
+                                  "ent-db/src/sante_s9.rs"];
         const TABLES: [&str; 6] = ["ent_san_", "ent_pai_", "ent_fiche_sante", "ent_infirmerie_passage", "ent_sante_",
                                    "ent_contrainte_publiee"];
         let racine = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

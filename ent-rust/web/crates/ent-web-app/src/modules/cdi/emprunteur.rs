@@ -7,6 +7,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use super::manuels_suivi::ManuelsEleve;
 use super::modele::{ligne_pret, ligne_reservation, phrase_famille};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -25,6 +26,7 @@ pub fn PageMesPretsCdi() -> impl IntoView {
         />
         <p><a href="/web/cdi/portail">"Portail du CDI : sélections, avis, listes, suggestions et projets"</a></p>
         <MesPrets/>
+        <ManuelsEleve/>
     }
 }
 
@@ -116,7 +118,7 @@ pub fn PageCdiFamille() -> impl IntoView {
                     {l.into_iter().map(|e| view! { <EnfantCdi e=e/> }).collect_view()}
                 </ul>
                 <p class="texte-attenue">
-                    "Pour votre vie privée, le titre des documents n'est pas affiché : votre enfant les retrouve dans son espace."
+                    "Pour sa vie privée, le titre des documents empruntés par votre enfant n'est pas affiché, sauf, avant 15 ans, après un long retard."
                 </p>
             }.into_any(),
         }}
@@ -129,6 +131,8 @@ fn EnfantCdi(e: Enfant) -> impl IntoView {
     let nom = format!("{} {}", e.prenom, e.nom);
     let prets =
         LocalResource::new(move || async move { session::client().cdi_prets_enfant(id).await });
+    let retards =
+        LocalResource::new(move || async move { session::client().cdi_titres_en_retard(id).await });
     view! {
         <li class="voy-ligne">
             <strong>{nom}</strong>
@@ -138,6 +142,11 @@ fn EnfantCdi(e: Enfant) -> impl IntoView {
                 Some(Err(err)) => view! { <ErreurChargement erreur=err on_reessayer=Callback::new(move |_| prets.refetch())/> }.into_any(),
                 Some(Ok(p)) => view! { <span>{phrase_famille(&p)}</span> }.into_any(),
             }}
+            {move || match retards.get() {
+                Some(Ok(l)) if !l.is_empty() => view! { <p>{format!("En retard depuis plus de trois semaines : {}", l.join(", "))}</p> }.into_any(),
+                _ => ().into_any(),
+            }}
+            <ManuelsEleve enfant=id/>
         </li>
     }
 }

@@ -1041,8 +1041,9 @@ Codé et testé : le lieu (BIB6), les pertes sans facturation (BIB7), récolemen
 
 Reste :
 - **BIB5** : mode passerelle, import MARC21, export UNIMARC ; dépouillement d'articles et reprise des sujets UNIMARC (périodiques, bulletinage et import UNIMARC sont codés).
-- **BIB8** : campagnes datées (classes, dates, salles), kits, accusé de réception des familles, échange au changement de groupe, retour demandé au départ.
-- **Morceau 3** : relances et avis (reste de BIB3), portail complet (BIB10), enseignement, projets et acquisitions (BIB11), conformité (BIB13).
+- **BIB8 (codé le 2026-12-27, à compiler et tester)** : campagnes datées, kits, accusé de réception (réglage désactivé par défaut), échanges, retour demandé au départ.
+- **Morceau 3** : portail complet (BIB10), enseignement, projets et acquisitions (BIB11), conformité (BIB13).
+- **BIB3** : relances et avis codés le 2026-12-27 (envoi confirmé, à compiler et tester) ; restent le report des échéances pendant les vacances et le bilan au départ côté secrétariat.
 - **Mobile** (BIB9), en un seul bloc.
 
 ### 27.2 Migrations (plage imposée 2900–2919)

@@ -691,6 +691,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_cdi_abonnement", "vie_pratique", Portee::Etablissement),
     t("ent_cdi_autorite", "vie_pratique", Portee::Etablissement),
     t("ent_cdi_avis", "vie_pratique", Portee::Etablissement).perso(),
+    t("ent_cdi_avis_envoi", "vie_pratique", Portee::Etablissement).perso(),
+    t("ent_cdi_avis_reglage", "vie_pratique", Portee::Etablissement),
     t("ent_cdi_commande", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_cdi_commande_ligne", "vie_pratique", Portee::Etablissement),
     t("ent_cdi_compteur", "vie_pratique", Portee::Etablissement),
@@ -1732,6 +1734,11 @@ pub const REGISTRE: &[ClasseTable] = &[
     // Mandat d'une personne (élu, membre de droit) : donnée personnelle ; l'export de portabilité des élus arrive avec DEM13 (§24.1).
     t("ent_mandat", "etablissement", Portee::Etablissement).perso(),
     t("ent_mandat_sepa_demande", "finances", Portee::Etablissement).perso().export(),
+    t("ent_manuel_accuse", "vie_pratique", Portee::Etablissement).perso(),
+    t("ent_manuel_campagne", "vie_pratique", Portee::Etablissement),
+    t("ent_manuel_kit", "vie_pratique", Portee::Etablissement).perso(),
+    t("ent_manuel_passage", "vie_pratique", Portee::Etablissement),
+    t("ent_manuel_reglage", "vie_pratique", Portee::Etablissement),
     t("ent_manuel_remise", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_manuel_titre", "vie_pratique", Portee::Etablissement),
     t("ent_materiel_bien", "vie_pratique", Portee::Etablissement),
@@ -2180,16 +2187,25 @@ pub const REGISTRE: &[ClasseTable] = &[
     // Socle 34, lot S2c (6412) : consignes fonctionnelles (codes, audiences, dates ; aucun texte libre).
     t("ent_san_consigne", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_san_consigne_audience", "sante", Portee::Etablissement).perso().sante().export(),
+    // Socle 34, lot S9 (7500) : durées de conservation réglées par l'établissement.
+    t("ent_san_conservation", "sante", Portee::Etablissement).perso(),
     // Socle 34, lot S8 (6440) : situations sanitaires, cas, évictions, exports de contacts pour l'ARS.
     t("ent_san_crise", "sante", Portee::Etablissement).perso(),
     t("ent_san_crise_cas", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_san_crise_contacts", "sante", Portee::Etablissement).perso(),
+    // Socle 34, lot S9 (7500) : journal des destructions (sans contenu) et pièces à effacer du magasin.
+    t("ent_san_destruction", "sante", Portee::Etablissement).perso().sante(),
+    t("ent_san_destruction_objet", "sante", Portee::Etablissement),
     // Socle 34, lot S2a (6410) : fermetures de l'infirmerie, registre des mouvements (sans motif ni soin),
     // corrections en ajout seul, mesures de premiers secours.
     t("ent_san_eviction", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_san_fermeture", "sante", Portee::Etablissement).perso(),
+    // Socle 34, lot S9 (7500) : gels de dossier.
+    t("ent_san_gel", "sante", Portee::Etablissement).perso().sante(),
     // Socle 34, lot S4 (6415) : inaptitudes à l'EPS.
     t("ent_san_inaptitude", "sante", Portee::Etablissement).perso().sante().export(),
+    // Socle 34, lot S9 (7500) : trace des dossiers de liaison préparés avec accord.
+    t("ent_san_liaison", "sante", Portee::Etablissement).perso().sante(),
     t("ent_san_mouvement", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_san_mouvement_correction", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_san_mouvement_mesure", "sante", Portee::Etablissement).perso().sante().export(),
