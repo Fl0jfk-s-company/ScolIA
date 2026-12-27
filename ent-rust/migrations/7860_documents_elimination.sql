@@ -10,8 +10,28 @@ CREATE TABLE IF NOT EXISTS public.ent_doc_elimination_reglage (
 SELECT ent_rls_poser(ARRAY['ent_doc_elimination_reglage']);
 
 -- Les documents passent par un lot : le catalogue les destine à la destruction (durées fixées par le délégué).
-UPDATE public.cons_regle SET sort_final = 'destruction'
- WHERE categorie_code = 'doc.document' AND sort_final = 'autre_socle' AND etat = 'proposee';
+-- Établissement par établissement : sous un rôle soumis à la RLS stricte, une mise à jour globale ne toucherait rien (comme 656).
+DO $$
+DECLARE
+    precedent TEXT := pg_catalog.current_setting('app.etablissement_id', true);
+    e UUID;
+BEGIN
+    FOR e IN SELECT id FROM public.ent_etablissement
+             UNION SELECT etablissement_id FROM public.ent_membership LOOP
+        PERFORM pg_catalog.set_config('app.etablissement_id', e::text, true);
+        UPDATE public.cons_regle SET sort_final = 'destruction'
+         WHERE etablissement_id = e AND categorie_code = 'doc.document' AND sort_final = 'autre_socle' AND etat = 'proposee';
+    END LOOP;
+    PERFORM pg_catalog.set_config('app.etablissement_id', COALESCE(precedent, ''), true);
+END
+$$;
+
+-- Un document annulé garde la trace de son annulation une fois éliminé (la vérification publique la dit encore).
+ALTER TABLE public.ent_doc_document DROP CONSTRAINT IF EXISTS ent_doc_document_annulation_chk;
+ALTER TABLE public.ent_doc_document ADD CONSTRAINT ent_doc_document_annulation_chk CHECK (
+    (etat = 'annule' AND annule_le IS NOT NULL OR etat = 'elimine' OR etat NOT IN ('annule', 'elimine') AND annule_le IS NULL)
+    AND (annule_le IS NULL) = (annule_par IS NULL)
+    AND (annule_le IS NULL) = (annule_motif IS NULL));
 
 -- Seule l'élimination (marqueur de transaction) fait passer un document à « éliminé ».
 CREATE OR REPLACE FUNCTION ent_doc_document_garde() RETURNS trigger
@@ -57,16 +77,16 @@ BEGIN
              OR (OLD.etat = 'emis' AND NEW.etat IN ('annule', 'gele'))
              OR (OLD.etat = 'gele' AND NEW.etat = 'emis')
              OR (OLD.etat IN ('emis', 'annule') AND NEW.etat = 'elimine'
-                 AND current_setting('ent.elimination_documents', true) = 'on')) THEN
+                 AND COALESCE(current_setting('ent.elimination_documents', true), '') = 'on')) THEN
         RAISE EXCEPTION 'ent_doc_document : transition % → % interdite', OLD.etat, NEW.etat USING ERRCODE = '23001';
     END IF;
     -- La version courante ne fait qu'avancer, d'une version à la fois (jamais en retrait).
     IF NEW.version_courante < OLD.version_courante OR NEW.version_courante > OLD.version_courante + 1 THEN
         RAISE EXCEPTION 'ent_doc_document : la version courante avance d''un pas' USING ERRCODE = '23001';
     END IF;
-    -- Un document annulé ne reçoit plus de version.
-    IF OLD.etat = 'annule' AND NEW.version_courante IS DISTINCT FROM OLD.version_courante THEN
-        RAISE EXCEPTION 'ent_doc_document : document annulé' USING ERRCODE = '23001';
+    -- Un document annulé ou éliminé ne reçoit plus de version.
+    IF OLD.etat IN ('annule', 'elimine') AND NEW.version_courante IS DISTINCT FROM OLD.version_courante THEN
+        RAISE EXCEPTION 'ent_doc_document : document annulé ou éliminé' USING ERRCODE = '23001';
     END IF;
     RETURN NEW;
 END

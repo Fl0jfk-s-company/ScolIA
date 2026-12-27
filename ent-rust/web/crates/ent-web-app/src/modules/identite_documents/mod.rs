@@ -45,9 +45,12 @@ fn Elimination() -> impl IntoView {
     let ecriture = Ecriture::nouveau(Callback::new(move |_| etat.refetch()));
     let regler = move |actif: bool| {
         ecriture.lancer(async move {
-            session::client()
-                .regler_elimination_documents(actif)
-                .await?;
+            let r = session::client().regler_elimination_documents(actif).await;
+            // Refusé : la case doit redire l'état réel, pas celui qu'on a tenté.
+            if r.is_err() {
+                etat.refetch();
+            }
+            r?;
             Ok(if actif {
                 "Effacement allumé."
             } else {

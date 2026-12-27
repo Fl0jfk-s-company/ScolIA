@@ -68,7 +68,8 @@ fn Classement() -> impl IntoView {
         </datalist>
         {move || (!lignes.get().is_empty()).then(|| view! {
             <table>
-                <thead><tr><th>"Fichier"</th><th>"Élève"</th><th>"État"</th></tr></thead>
+                <caption>"Fichiers à ranger"</caption>
+                <thead><tr><th scope="col">"Fichier"</th><th scope="col">"Élève"</th><th scope="col">"État"</th></tr></thead>
                 <tbody>
                     {lignes.get().into_iter().map(|l| {
                         let (eleve, etat) = (l.eleve, l.etat);

@@ -835,7 +835,8 @@ async fn etat_verifie(
     courante: i32,
     annule_le: Option<NaiveDate>,
 ) -> Result<EtatVerifie, EntDbError> {
-    if etat_doc == "annule" {
+    // Annulé, même éliminé depuis : un document annulé ne redevient jamais valable.
+    if etat_doc == "annule" || annule_le.is_some() {
         return Ok(EtatVerifie::Annule {
             le: annule_le.unwrap_or(NaiveDate::MIN),
         });
