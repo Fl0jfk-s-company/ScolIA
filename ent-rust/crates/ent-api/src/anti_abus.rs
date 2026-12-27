@@ -72,6 +72,13 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
             Some(Quota::new(5, 900)),
             Some("jeton"),
         ),
+        // Lien public d'une séance à places (socle 19) : lecture sans donnée personnelle ; jeton de 256 bits dans le corps.
+        "/public/seances/consulter" => r(
+            "SEANCE_PUBLIQUE",
+            Some(Quota::new(120, 900)),
+            Some(Quota::new(60, 900)),
+            Some("jeton"),
+        ),
         // Page publique des mentions légales : lecture sans donnée personnelle de tiers, plafonnée par IP.
         "/public/mentions" => r("MENTIONS", Some(Quota::new(120, 60)), None, None),
         "/auth/reset-password" => r(

@@ -83,6 +83,7 @@ pub fn App() -> impl IntoView {
                 // Stages, lot ST1 (c) : signature d'une convention par lien personnel, sans compte.
                 <Route path=path!("/web/signature-stage/:jeton") view=modules::stages::PageSignatureLien/>
                 <Route path=path!("/web/embauche") view=modules::rh_embauche::PageEmbauche/>
+                <Route path=path!("/web/seance-publique") view=modules::agenda::seance_publique::PageSeancePublique/>
                 // Socle 7, lot D3 : vérification publique d'un document (QR code), sans compte.
                 <Route path=path!("/web/verifier") view=modules::verification_documents::PageVerifierDocument/>
                 <Route path=path!("/web/verifier/:code") view=modules::verification_documents::PageVerifierDocument/>

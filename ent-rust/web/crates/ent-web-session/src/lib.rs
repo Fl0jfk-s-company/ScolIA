@@ -65,6 +65,7 @@ const ROUTES_PUBLIQUES: &[&str] = &[
     "/invitations/personnel/accepter",
     "/rgpd/demandes/sans-compte",
     "/public/mentions",
+    "/public/seances/consulter",
     "/public/rh/embauche/consulter",
     "/public/rh/embauche/repondre",
 ];

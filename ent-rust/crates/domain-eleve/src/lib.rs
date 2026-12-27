@@ -94,6 +94,7 @@ mod edt_contrainte;
 mod absence_rh;
 mod lsun_export;
 pub mod csv_travail;
+pub mod repartition_voeux;
 pub mod residence;
 mod protection;
 mod indicateur;

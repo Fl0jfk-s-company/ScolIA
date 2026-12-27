@@ -18,6 +18,8 @@ async fn nettoyer(ent: &PgEnt, etab: Uuid) {
         sqlx::query(sql).bind(etab).execute(ent.pool_verif()).await.unwrap();
     }
     for t in [
+        "ent_agenda_session_lien",
+        "ent_agenda_session_voeu",
         "ent_agenda_session_inscription",
         "ent_agenda_session_creneau",
         "ent_agenda_session_public",
@@ -286,5 +288,117 @@ async fn programmes_droits_contrainte_et_positionnement_unique() {
     // Un refus libère la classe ; le responsable positionne et c'est validé d'emblée.
     let v = ent.programme_positionner(etab, dir.0, dir.1, sid, saisie).await.unwrap();
     assert_eq!(v.couverture.iter().find(|x| x.classe_id == classe_id).unwrap().validees, 1);
+    // Exports : réservés à qui gère le programme.
+    assert!(ent.programme_couverture_csv(etab, prof.0, prof.1, p.id).await.is_err());
+    assert!(ent.programme_bilan_pdf(etab, parent.0, parent.1, p.id).await.is_err());
+    let csv = ent.programme_couverture_csv(etab, dir.0, dir.1, p.id).await.unwrap();
+    assert!(csv.contains("Consentement") && !csv.contains("Débat"), "{csv}");
+    let pdf = ent.programme_bilan_pdf(etab, dir.0, dir.1, p.id).await.unwrap();
+    assert!(pdf.starts_with(b"%PDF"));
+    // Séance type : correction, puis suppression refusée tant qu'une intervention est active.
+    let corrigee = NouvelleSeanceType {
+        niveau_id,
+        rang: 2,
+        theme: "Consentement et respect".into(),
+        contrainte: "libre".into(),
+    };
+    assert!(ent.programme_seance_modifier(etab, prof.0, prof.1, sid, corrigee.clone()).await.is_err());
+    let exterieur = NouvelleSeanceType { contrainte: "exterieur".into(), ..corrigee.clone() };
+    assert!(ent.programme_seance_modifier(etab, dir.0, dir.1, sid, exterieur).await.is_err());
+    let v = ent.programme_seance_modifier(etab, dir.0, dir.1, sid, corrigee).await.unwrap();
+    assert_eq!(v.seances[0].rang, 2);
+    assert!(ent.programme_seance_supprimer(etab, dir.0, dir.1, sid).await.is_err());
+    let actif = v.positionnements.iter().find(|x| x.statut == "valide").unwrap().id;
+    ent.programme_retirer(etab, dir.0, dir.1, actif, RetraitPositionnement { motif: "Annulée".into() })
+        .await
+        .unwrap();
+    let v = ent.programme_seance_supprimer(etab, dir.0, dir.1, sid).await.unwrap();
+    assert!(v.seances.is_empty() && v.positionnements.is_empty());
+    nettoyer(&ent, etab).await;
+}
+
+#[tokio::test]
+async fn lien_public_voeux_et_export() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let dir = (c.direction.user_id, Role::Direction.as_str());
+    let lea = (c.parent_lea.user_id, Role::Parent.as_str());
+    let n = NouvelleSession {
+        titre: "Forum".into(),
+        description: None,
+        nature: "forum".into(),
+        qui: "familles".into(),
+        limite_le: None,
+        accompagnants_max: 0,
+        audiences: vec![AudienceDto {
+            kind: "etablissement".into(),
+            cible_id: None,
+        }],
+    };
+    let s = ent.session_creer(etab, dir.0, dir.1, n).await.unwrap();
+    ent.session_voeux_regler(etab, dir.0, dir.1, s.id, ReglageVoeux { par_voeux: true })
+        .await
+        .unwrap();
+    let s = ent.session_creneau_ajouter(etab, dir.0, dir.1, s.id, creneau(1)).await.unwrap();
+    let cr = s.creneaux[0].id;
+    // Éteint par défaut ; réservé à l'organisateur.
+    assert!(ent.session_lien_etat(etab, dir.0, dir.1, s.id).await.unwrap().expire_le.is_none());
+    let trente = ActivationLien { jours: 30 };
+    assert!(ent.session_lien_activer(etab, lea.0, lea.1, s.id, trente.clone()).await.is_err());
+    let lien = ent.session_lien_activer(etab, dir.0, dir.1, s.id, trente).await.unwrap();
+    let jeton = lien.chemin.split_once('#').unwrap().1.to_string();
+    // Un brouillon ne se montre pas.
+    assert!(ent.session_publique(None, &jeton).await.is_err());
+    let apercu = ent
+        .session_ouvrir(etab, dir.0, dir.1, s.id, OuvertureSession::default())
+        .await
+        .unwrap();
+    let oui = OuvertureSession {
+        confirmer: true,
+        nb_destinataires: Some(apercu.nb_destinataires),
+    };
+    ent.session_ouvrir(etab, dir.0, dir.1, s.id, oui).await.unwrap();
+    let vue = ent.session_publique(Some(etab), &jeton).await.unwrap();
+    assert_eq!(vue.creneaux[0].places_restantes, 1);
+    assert!(ent.session_publique(Some(Uuid::new_v4()), &jeton).await.is_err());
+    // Vœux : pas d'inscription directe, pas de répartition avant la clôture.
+    let direct = InscrireSession {
+        eleve_id: c.eleve_lea_id,
+        accompagnants: 0,
+    };
+    assert!(ent.session_inscrire(etab, lea.0, lea.1, cr, direct).await.is_err());
+    let voeux = |eleve_id| SaisieVoeux {
+        eleve_id,
+        creneaux: vec![cr],
+        accompagnants: 0,
+    };
+    assert!(ent.session_voeux_deposer(etab, lea.0, lea.1, s.id, voeux(c.eleve_tom_id)).await.is_err());
+    let v = ent.session_voeux_deposer(etab, lea.0, lea.1, s.id, voeux(c.eleve_lea_id)).await.unwrap();
+    assert_eq!(v.voeux.mes_voeux.len(), 1);
+    assert!(ent
+        .session_repartir(etab, dir.0, dir.1, s.id, DemandeRepartition::default())
+        .await
+        .is_err());
+    ent.session_fermer(etab, dir.0, dir.1, s.id).await.unwrap();
+    let a = ent
+        .session_repartir(etab, dir.0, dir.1, s.id, DemandeRepartition::default())
+        .await
+        .unwrap();
+    assert!(!a.envoye && a.nb_places == 1);
+    let faux = DemandeRepartition {
+        confirmer: true,
+        empreinte: Some("autre".into()),
+    };
+    assert!(ent.session_repartir(etab, dir.0, dir.1, s.id, faux).await.is_err());
+    let oui = DemandeRepartition {
+        confirmer: true,
+        empreinte: Some(a.empreinte),
+    };
+    assert!(ent.session_repartir(etab, dir.0, dir.1, s.id, oui).await.unwrap().envoye);
+    assert!(ent.session_inscrits_csv(etab, lea.0, lea.1, s.id).await.is_err());
+    let csv = ent.session_inscrits_csv(etab, dir.0, dir.1, s.id).await.unwrap();
+    assert_eq!(csv.lines().count(), 2);
+    ent.session_lien_revoquer(etab, dir.0, dir.1, s.id).await.unwrap();
+    assert!(ent.session_publique(Some(etab), &jeton).await.is_err());
     nettoyer(&ent, etab).await;
 }

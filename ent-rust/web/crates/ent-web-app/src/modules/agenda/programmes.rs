@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::telechargement::enregistrer_telechargement;
 use crate::noyau::temps::date_longue;
 
 fn libelle_statut(code: &str) -> &'static str {
@@ -208,6 +209,37 @@ fn DetailProgramme(id: Uuid) -> impl IntoView {
     let theme = RwSignal::new(String::new());
     let contrainte = RwSignal::new("libre".to_string());
     let responsable = RwSignal::new(String::new());
+    // Séance type en cours de correction (le formulaire d'ajout sert alors à la modifier).
+    let modifiee = RwSignal::new(None::<Uuid>);
+    let quitter_seance = move || {
+        modifiee.set(None);
+        niveau.set(String::new());
+        rang.set("1".to_string());
+        theme.set(String::new());
+        contrainte.set("libre".to_string());
+    };
+    let exporter = move |pdf: bool| {
+        ecriture.lancer(async move {
+            let client = session::client();
+            let (nom, mime, octets) = if pdf {
+                (
+                    "bilan-interventions.pdf",
+                    "application/pdf",
+                    client.programme_bilan_pdf(id).await?,
+                )
+            } else {
+                (
+                    "couverture-interventions.csv",
+                    "text/csv",
+                    client.programme_couverture_csv(id).await?,
+                )
+            };
+            match enregistrer_telechargement(nom, mime, &octets) {
+                Ok(()) => Ok("Fichier téléchargé.".to_string()),
+                Err(m) => Ok(m),
+            }
+        });
+    };
 
     let personnes = move || -> Vec<(String, String)> {
         match annuaire.get() {
@@ -248,6 +280,16 @@ fn DetailProgramme(id: Uuid) -> impl IntoView {
                         <ul>
                             {d.couverture.iter().map(|c| view! { <li>{libelle_couverture(c)}</li> }).collect_view()}
                         </ul>
+                        {gere.then(|| view! {
+                            <p>
+                                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| exporter(false))>
+                                    "Exporter la couverture (CSV)"
+                                </Bouton>
+                                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| exporter(true))>
+                                    "Bilan annuel (PDF)"
+                                </Bouton>
+                            </p>
+                        })}
                         <h3>"Séances et interventions"</h3>
                         <ul>
                             {d.seances
@@ -265,10 +307,54 @@ fn DetailProgramme(id: Uuid) -> impl IntoView {
                                         .cloned()
                                         .collect();
                                     let classes = classes.clone();
+                                    let type_seance = s.clone();
+                                    let sid = s.id;
+                                    let suppression = RwSignal::new(false);
                                     view! {
                                         <li>
                                             <strong>{format!("{} · séance {} : {}", s.niveau, s.rang, s.theme)}</strong>
                                             <span class="texte-attenue">{format!(" — {contrainte_lib}")}</span>
+                                            {parametre.then(|| view! {
+                                                <Bouton
+                                                    variante=Variante::Discret
+                                                    taille=Taille::Compacte
+                                                    on_click=Callback::new(move |_| {
+                                                        modifiee.set(Some(sid));
+                                                        niveau.set(type_seance.niveau_id.to_string());
+                                                        rang.set(type_seance.rang.to_string());
+                                                        theme.set(type_seance.theme.clone());
+                                                        contrainte.set(type_seance.contrainte.clone());
+                                                    })
+                                                >
+                                                    "Modifier la séance"
+                                                </Bouton>
+                                                <Bouton
+                                                    variante=Variante::Discret
+                                                    taille=Taille::Compacte
+                                                    en_cours=ecriture.en_cours
+                                                    on_click=Callback::new(move |_| suppression.set(true))
+                                                >
+                                                    "Supprimer la séance"
+                                                </Bouton>
+                                                <Confirmation
+                                                    ouvert=suppression
+                                                    id=format!("prg-sup-{sid}")
+                                                    titre="Supprimer cette séance du programme ?"
+                                                    message="Elle ne sera plus attendue dans aucune classe. Impossible tant qu'une intervention y est prévue.".to_string()
+                                                    libelle_confirmer="Supprimer"
+                                                    libelle_annuler="Retour"
+                                                    danger=true
+                                                    on_confirmer=Callback::new(move |_| {
+                                                        ecriture.lancer(async move {
+                                                            session::client().programme_seance_supprimer(sid).await?;
+                                                            if modifiee.get_untracked() == Some(sid) {
+                                                                quitter_seance();
+                                                            }
+                                                            Ok("Séance supprimée.".to_string())
+                                                        });
+                                                    })
+                                                />
+                                            })}
                                             <ul>
                                                 {ici
                                                     .into_iter()
@@ -475,13 +561,22 @@ fn DetailProgramme(id: Uuid) -> impl IntoView {
                                         theme: theme.get_untracked(),
                                         contrainte: contrainte.get_untracked(),
                                     };
+                                    let cible = modifiee.get_untracked();
                                     ecriture.lancer_unique("Vérifiez les séances avant de recommencer.", async move {
+                                        if let Some(s) = cible {
+                                            session::client().programme_seance_modifier(s, &n).await?;
+                                            quitter_seance();
+                                            return Ok("Séance modifiée.".to_string());
+                                        }
                                         session::client().programme_seance_ajouter(id, &n).await?;
                                         theme.set(String::new());
                                         Ok("Séance ajoutée.".to_string())
                                     });
                                 }>
-                                    <h3>"Ajouter une séance au programme"</h3>
+                                    <h3>{move || if modifiee.get().is_some() { "Modifier la séance" } else { "Ajouter une séance au programme" }}</h3>
+                                    {d.niveaux.is_empty().then(|| view! {
+                                        <p class="ui-champ__aide">"Aucun niveau n'est défini : chargez la nomenclature nationale dans Référentiel, Structure."</p>
+                                    })}
                                     <Selection id="prg-niveau" libelle="Niveau" valeur=niveau options=choix_niveau.clone()/>
                                     <ChampTexte id="prg-rang" libelle="Rang" genre="number" valeur=rang/>
                                     <ChampTexte id="prg-theme" libelle="Thème" valeur=theme requis=true/>
@@ -492,8 +587,13 @@ fn DetailProgramme(id: Uuid) -> impl IntoView {
                                         options=CONTRAINTES_SEANCE.iter().map(|(c, l)| (c.to_string(), l.to_string())).collect()
                                     />
                                     <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>
-                                        "Ajouter la séance"
+                                        "Enregistrer la séance"
                                     </Bouton>
+                                    {move || modifiee.get().is_some().then(|| view! {
+                                        <Bouton variante=Variante::Discret on_click=Callback::new(move |_| quitter_seance())>
+                                            "Annuler la correction"
+                                        </Bouton>
+                                    })}
                                 </form>
                                 <form on:submit=move |ev| {
                                     ev.prevent_default();

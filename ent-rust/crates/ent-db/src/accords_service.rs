@@ -492,6 +492,46 @@ impl PgEnt {
         .map_err(db)
     }
 
+    /// La direction exige (ou non) la signature électronique d'une autorisation d'élève. On ne descend jamais
+    /// sous le niveau du catalogue ; les réponses déjà données restent.
+    pub async fn accords_regler_signature(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        objet_code: &str,
+        exigee: bool,
+    ) -> Result<ObjetAccord, EntDbError> {
+        self.exiger_accords_parametrer(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let o = objet_par_code(&mut tx, etab, objet_code).await?.ok_or_else(introuvable)?;
+        if o.sujet_type != "eleve" {
+            return Err(EntDbError::SaisieInvalide("la signature électronique ne porte que sur un élève"));
+        }
+        let plancher: Option<(String,)> = sqlx::query_as("SELECT preuve_min FROM ent_acc_catalogue WHERE code = $1")
+            .bind(objet_code)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        let plancher = plancher.map_or_else(|| "S1".to_string(), |p| p.0);
+        if !exigee && plancher == "S2" {
+            return Err(EntDbError::ConflitDossier("cette autorisation exige toujours la signature électronique"));
+        }
+        let preuve = if exigee { "S2".to_string() } else { plancher };
+        sqlx::query(
+            "UPDATE ent_acc_objet SET preuve_min = $3, modifie_le = now() WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(o.id)
+        .bind(&preuve)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        journaliser(&mut tx, etab, "preuve_reglee", Some(o.id), None, None, None, acteur, None, Some(&preuve)).await?;
+        tx.commit().await.map_err(db)?;
+        self.accords_objet(etab, objet_code).await
+    }
+
     /// Désactiver un objet (FRM-107, fin d'usage) : les décisions restent ; plus aucun usage n'est permis (`inconnu`).
     pub async fn accords_desactiver_objet(
         &self,

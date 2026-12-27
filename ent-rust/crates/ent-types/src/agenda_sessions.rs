@@ -126,6 +126,99 @@ pub struct SessionDetail {
     pub creneaux: Vec<CreneauSession>,
     pub eleves: Vec<EleveEligible>,
     pub inscriptions: Vec<InscriptionSession>,
+    pub voeux: VoeuxSession,
+}
+
+/// Répartition par vœux d'une séance, vue par le lecteur.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct VoeuxSession {
+    /// La séance est prévue par vœux.
+    pub par_voeux: bool,
+    /// La répartition a été faite (l'inscription directe redevient possible sur les places restantes).
+    pub repartie: bool,
+    /// Le lecteur peut déposer ou modifier des vœux maintenant.
+    pub je_peux_deposer: bool,
+    /// Mes vœux, par élève (jamais ceux d'un autre responsable).
+    pub mes_voeux: Vec<VoeuxEleve>,
+    /// Élèves pour qui des vœux sont déposés (organisateur seulement, 0 sinon).
+    pub nb_eleves: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VoeuxEleve {
+    pub eleve_id: Uuid,
+    /// Créneaux du plus voulu au moins voulu.
+    pub creneaux: Vec<Uuid>,
+    pub accompagnants: i16,
+}
+
+/// Dépôt des vœux d'un élève : la liste remplace la précédente ; vide, elle les retire.
+pub type SaisieVoeux = VoeuxEleve;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReglageVoeux {
+    pub par_voeux: bool,
+}
+
+/// Sans `confirmer` : aperçu. Pour confirmer, on renvoie l'empreinte de l'aperçu lu.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DemandeRepartition {
+    #[serde(default)]
+    pub confirmer: bool,
+    #[serde(default)]
+    pub empreinte: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ApercuRepartition {
+    pub empreinte: String,
+    pub nb_places: usize,
+    pub nb_premier_choix: usize,
+    pub nb_sans_place: usize,
+    /// Élèves dont deux responsables ont classé différemment : les vœux les plus récents comptent.
+    pub nb_divergents: usize,
+    pub nb_destinataires: usize,
+    pub envoye: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ActivationLien {
+    /// Durée de validité, 1 à 180 jours.
+    pub jours: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct EtatLienSession {
+    /// `None` : aucun lien actif (éteint).
+    pub expire_le: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+/// L'adresse n'est donnée qu'une fois, à l'activation.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LienSessionCree {
+    pub chemin: String,
+    pub expire_le: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct JetonSeance {
+    pub jeton: String,
+}
+
+/// Ce que montre la page publique : rien de nominatif, aucun identifiant.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SeancePublique {
+    pub titre: String,
+    pub description: Option<String>,
+    pub creneaux: Vec<CreneauPublic>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CreneauPublic {
+    pub jour: NaiveDate,
+    pub heure_debut: NaiveTime,
+    pub heure_fin: NaiveTime,
+    pub places_restantes: i64,
 }
 
 /// Envoi aux familles : `confirmer = false` donne seulement le nombre de destinataires.
