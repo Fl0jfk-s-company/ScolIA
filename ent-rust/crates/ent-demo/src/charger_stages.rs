@@ -12,7 +12,7 @@ use ent_db::{Acteur, PgEnt};
 use ent_types::stages::*;
 use uuid::Uuid;
 
-use crate::ErreurDemo;
+use crate::{ErreurDemo, Jeu};
 
 struct CachetDemo;
 
@@ -29,8 +29,58 @@ fn ecriture(quoi: &str, e: impl std::fmt::Display) -> ErreurDemo {
     ErreurDemo::Ecriture(format!("stages, {quoi} : {e}"))
 }
 
+/// Trois élèves de 16 ans ou plus dont un responsable a un compte : plus jeunes, la loi refuse le stage.
+async fn eleves_en_age_de_stage(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+) -> Result<Vec<Uuid>, ErreurDemo> {
+    let connectes = ent
+        .eleves_avec_famille_connectee(etab, 10_000)
+        .await
+        .map_err(|e| ecriture("élèves", e))?;
+    let t = jeu
+        .tables
+        .get("11_eleves")
+        .ok_or(ErreurDemo::Lecture("11_eleves".into()))?;
+    let aujourdhui = Utc::now().date_naive();
+    let mut eleves = Vec::new();
+    for (naissance, badge) in t
+        .colonne("date_naissance")
+        .into_iter()
+        .zip(t.colonne("numero_interne"))
+    {
+        let age_suffisant = naissance
+            .parse::<chrono::NaiveDate>()
+            .is_ok_and(|n| domain_eleve::stage_dossier::age_au(n, aujourdhui) >= 16);
+        if !age_suffisant {
+            continue;
+        }
+        let trouve = ent
+            .search_eleves(etab, badge, 5, domain_eleve::NiveauIdentite::Complet)
+            .await
+            .map_err(|e| ecriture("élèves", e))?
+            .into_iter()
+            .find(|e| e.numero_badge.as_deref() == Some(badge));
+        if let Some(e) = trouve {
+            if connectes.contains(&e.id) {
+                eleves.push(e.id);
+            }
+        }
+        if eleves.len() == 3 {
+            break;
+        }
+    }
+    Ok(eleves)
+}
+
 /// Rend le nombre de stages signés.
-pub async fn charger_stages(ent: &PgEnt, etab: Uuid, direction: Uuid) -> Result<usize, ErreurDemo> {
+pub async fn charger_stages(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    direction: Uuid,
+) -> Result<usize, ErreurDemo> {
     let a = Acteur {
         etablissement_id: etab,
         user_id: direction,
@@ -48,10 +98,7 @@ pub async fn charger_stages(ent: &PgEnt, etab: Uuid, direction: Uuid) -> Result<
     if !deja.is_empty() {
         return Ok(0);
     }
-    let eleves = ent
-        .eleves_avec_famille_connectee(etab, 3)
-        .await
-        .map_err(|e| ecriture("élèves", e))?;
+    let eleves = eleves_en_age_de_stage(ent, jeu, etab).await?;
     if eleves.is_empty() {
         return Ok(0);
     }
@@ -227,7 +274,16 @@ pub async fn charger_stages(ent: &PgEnt, etab: Uuid, direction: Uuid) -> Result<
                 DefinirHorairesBody {
                     version: s.version,
                     semaine_type: jours,
-                    exceptions: vec![],
+                    // Jours fériés : interdits aux mineurs en stage, donc sans horaires.
+                    exceptions: du
+                        .iter_days()
+                        .take_while(|j| *j <= au)
+                        .filter(|j| domain_eleve::stage_dossier::est_ferie(*j))
+                        .map(|jour| ExceptionHoraireDto {
+                            jour,
+                            plages: vec![],
+                        })
+                        .collect(),
                 },
             )
             .await
