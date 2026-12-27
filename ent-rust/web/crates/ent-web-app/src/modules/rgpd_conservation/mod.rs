@@ -39,6 +39,7 @@ use uuid::Uuid;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::temps::majuscule;
 use modele::{a_traiter, echeances_utiles, libelle_etat_lot, libelle_sort, lot_termine};
 
 #[component]
@@ -147,7 +148,7 @@ fn Vue(v: ConservationDto, ecriture: Ecriture, cree: RwSignal<Option<Uuid>>) -> 
                 view! {
                     <ul>
                         {echeances.into_iter().map(|e| view! {
-                            <li>{format!("{} : {}", e.libelle, e.nombre)}</li>
+                            <li>{format!("{} : {}", majuscule(&e.libelle), e.nombre)}</li>
                         }).collect_view()}
                     </ul>
                 }.into_any()
@@ -169,7 +170,7 @@ fn Vue(v: ConservationDto, ecriture: Ecriture, cree: RwSignal<Option<Uuid>>) -> 
                     <tbody>
                         {v.categories.into_iter().map(|c| view! {
                             <tr>
-                                <th scope="row">{c.libelle}</th>
+                                <th scope="row">{majuscule(&c.libelle)}</th>
                                 <td>{c.actifs}</td>
                                 <td>{c.intermediaires}</td>
                                 <td>{c.a_traiter}</td>
@@ -222,7 +223,7 @@ fn Tache(
     view! {
         <li class="ui-liste__element">
             <div class="ui-liste__principal">
-                <span class="ui-liste__titre">{c.libelle}</span>
+                <span class="ui-liste__titre">{majuscule(&c.libelle)}</span>
                 <span class="ui-liste__detail">{format!("Dossiers à traiter : {}", c.a_traiter)}</span>
                 <span class="ui-liste__detail">{c.effet}</span>
                 {(!c.regle_validee).then(|| view! {
@@ -240,7 +241,7 @@ fn ligne_relecture(l: LotDto) -> impl IntoView {
     view! {
         <li class="ui-liste__element">
             <div class="ui-liste__principal">
-                <a class="ui-liste__titre" href=href>{l.libelle}</a>
+                <a class="ui-liste__titre" href=href>{majuscule(&l.libelle)}</a>
                 <span class="ui-liste__detail">{format!("Dossiers : {}", l.objets)}</span>
             </div>
             <Badge libelle=libelle_etat_lot(&l.etat) ton=TonEtat::Neutre/>

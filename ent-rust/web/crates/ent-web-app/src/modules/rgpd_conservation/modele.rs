@@ -168,8 +168,8 @@ pub fn etapes(l: &LotDto) -> Vec<(String, Avancement)> {
     v.push((4, "Exécuter".into()));
     v.into_iter()
         .map(|(rang, libelle)| {
-            // Le choix des archives se fait pendant la validation.
-            let pendant_validation = rang == 1 && rang_courant == 2;
+            // Le choix des archives se fait pendant la validation ; il est fait dès que des dossiers sont mis à part.
+            let pendant_validation = rang == 1 && rang_courant == 2 && l.objets_a_verser == 0;
             let a = if e == Etape::Annule {
                 Avancement::PlusTard
             } else if rang == rang_courant || pendant_validation {
@@ -208,6 +208,12 @@ pub fn phrase_execution(l: &LotDto) -> String {
             "{} {} anonyme{}, définitivement.",
             dossiers(autres),
             if pluriel { "deviendront" } else { "deviendra" },
+            if pluriel { "s" } else { "" }
+        ),
+        "versement" if autres > 0 => format!(
+            "{} {} effacé{}, définitivement.",
+            dossiers(autres),
+            if pluriel { "seront" } else { "sera" },
             if pluriel { "s" } else { "" }
         ),
         _ => format!("Cette opération porte sur {}.", dossiers(l.objets)),
@@ -433,6 +439,9 @@ mod tests {
         assert_eq!(e[1].1, Avancement::Maintenant);
         assert_eq!(e[2].1, Avancement::Maintenant);
         assert_eq!(e[3].1, Avancement::PlusTard);
+        let mut l = lot("en_relecture", "tri");
+        l.objets_a_verser = 2;
+        assert_eq!(etapes(&l)[1].1, Avancement::Fait, "choix enregistré");
         let mut l = lot("valide", "destruction");
         l.visa_exige = false;
         let e = etapes(&l);
@@ -471,6 +480,12 @@ mod tests {
         assert_eq!(
             phrase_execution(&l),
             "12 dossiers deviendront anonymes, définitivement."
+        );
+        l.sort = "versement".into();
+        l.objets_a_verser = 3;
+        assert_eq!(
+            phrase_execution(&l),
+            "9 dossiers seront effacés, définitivement. 3 dossiers sont gardés pour les archives."
         );
     }
 

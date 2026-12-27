@@ -7,8 +7,8 @@ use ent_web_api::conservation_types::{
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, LienBouton, Niveau, Selection,
-    Squelette, TonEtat, Variante,
+    Alerte, Badge, Bouton, Case, ChampTexte, DroitsEnAttente, EnTetePage, EtatVide, LienBouton,
+    Niveau, Selection, Squelette, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -25,7 +25,7 @@ use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
-use crate::noyau::temps::date_heure_phrase;
+use crate::noyau::temps::{date_heure_phrase, majuscule};
 
 /// Ce que la personne peut faire dans une relecture ; le serveur revérifie.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -68,6 +68,8 @@ pub fn PageLotConservation() -> impl IntoView {
             viser: m.a_etablissement("conservation.visa.saisir"),
         })
     });
+    let attente = use_context::<DroitsEnAttente>();
+    let attente = Memo::new(move |_| attente.is_some_and(|a| a.0.get()));
     view! {
         <Title text="Relecture avant suppression"/>
         <p><a href="/web/rgpd/conservation">"Retour à la fin de conservation"</a></p>
@@ -88,7 +90,7 @@ pub fn PageLotConservation() -> impl IntoView {
                 <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| lot.refetch())/>
             }.into_any(),
             Some(Ok(l)) => view! {
-                <Relecture l=l droits=droits.get() ecriture=ecriture echantillon=echantillon version=version/>
+                <Relecture l=l droits=droits.get() attente=attente.get() ecriture=ecriture echantillon=echantillon version=version/>
             }.into_any(),
         }}
     }
@@ -98,6 +100,7 @@ pub fn PageLotConservation() -> impl IntoView {
 fn Relecture(
     l: LotDto,
     droits: Droits,
+    attente: bool,
     ecriture: Ecriture,
     echantillon: Echantillon,
     version: RwSignal<u32>,
@@ -116,13 +119,17 @@ fn Relecture(
     let tri = e == Etape::Valider
         && choix_archives_possible(&l.sort)
         && (droits.valider || droits.proposer);
-    let versement =
-        l.objets_a_verser > 0 && l.etat != "annule" && (droits.valider || droits.proposer);
+    let versement = l.objets_a_verser > 0
+        && !matches!(l.etat.as_str(), "annule" | "en_execution" | "execute")
+        && (droits.valider || droits.proposer);
     let annulable = droits.proposer && annulation_possible(&l.etat);
     let retires = l.objets_retires;
     let visa = l.visa.clone();
     let blocage = l.blocage.clone().unwrap_or_default();
     let action = match e {
+        Etape::Relire | Etape::Valider | Etape::Visa | Etape::Executer if attente => {
+            view! { <p role="status">"Vérification de vos droits…"</p> }.into_any()
+        }
         Etape::Relire if droits.valider => view! {
             <p>"Commencez par regarder quelques dossiers, tirés au sort."</p>
             <BoutonEchantillon id=id ecriture=ecriture echantillon=echantillon
@@ -173,7 +180,7 @@ fn Relecture(
     view! {
         <EnTetePage
             surtitre="Relecture avant suppression".to_string()
-            titre=l.libelle.clone()
+            titre=majuscule(&l.libelle)
             sous_titre=sous_titre
         />
         <p><Badge libelle=libelle_etat_lot(&l.etat) ton=TonEtat::Info/></p>

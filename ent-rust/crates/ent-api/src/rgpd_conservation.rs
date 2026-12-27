@@ -320,6 +320,11 @@ async fn executer(
     lire_lot(&s, &se, id).await
 }
 
+/// Repère court d'une relecture dans un nom de fichier.
+fn repere(id: Uuid) -> String {
+    id.simple().to_string()[..8].to_uppercase()
+}
+
 async fn bordereau_pdf(
     State(s): State<AppState>,
     se: EntSession,
@@ -333,7 +338,7 @@ async fn bordereau_pdf(
     Ok(fichier(
         o,
         "application/pdf",
-        format!("bordereau-elimination-{id}.pdf"),
+        format!("bordereau-elimination-{}.pdf", repere(id)),
     ))
 }
 
@@ -350,7 +355,7 @@ async fn bordereau_csv(
     Ok(fichier(
         ent_db::conservation_archives::csv_deux_colonnes(&l).into_bytes(),
         "text/csv; charset=utf-8",
-        format!("bordereau-elimination-{id}.csv"),
+        format!("bordereau-elimination-{}.csv", repere(id)),
     ))
 }
 
@@ -367,7 +372,7 @@ async fn certificat(
     Ok(fichier(
         o,
         "application/pdf",
-        format!("certificat-destruction-{id}.pdf"),
+        format!("certificat-destruction-{}.pdf", repere(id)),
     ))
 }
 

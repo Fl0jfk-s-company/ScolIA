@@ -42,6 +42,11 @@ Paquet ZIP au format SEDA 2.2 (`manifest.xml` et `content/`), contrôlé sur le 
 ## Alerte d'urgence et mise en sûreté
 La preuve d'identité se demande **après** l'envoi, dans les 30 minutes, sur le web et les applis. L'alerte est déjà partie : un refus ou un oubli ne la retient ni ne la ralentit.
 
+## Première passkey et portails (repris de la relecture de la mise en service)
+- L'écran de première passkey redemande le mot de passe après une connexion par mot de passe : le web envoyait un mot de passe vide, que le serveur refuse. Il montre aussi la consigne d'une alerte en cours, relue chaque minute.
+- « Je suis en sécurité » et la page d'alerte suivent l'heure de l'établissement, outre-mer compris.
+- Un personnel prépare son dossier d'arrivée même si l'ENT n'est pas encore ouvert aux personnels.
+
 ## Limites
 - Les durées restent à valider par l'établissement avec son délégué à la protection des données ; sans validation, rien n'est recensé.
 - Un versement est limité à 300 Mo par paquet.

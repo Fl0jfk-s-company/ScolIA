@@ -735,6 +735,16 @@ async fn socle1_passkey_obligatoire_session_d_enrolement_puis_complete() {
         let (st, _) = appel(&app, "GET", uri, Some(&jeton), None).await;
         assert_eq!(st, StatusCode::FORBIDDEN, "{uri} fermé avant l'enrôlement");
     }
+    // Une urgence n'attend pas la passkey : la consigne d'une alerte se lit, déclencher ou pointer reste fermé.
+    let (st, al) = appel(&app, "POST", "/accueil/alerte", Some(&dir.jeton), Some(json!({"kind": "incendie", "exercice": true}))).await;
+    assert_eq!(st, StatusCode::CREATED, "{al}");
+    let (st, s) = appel(&app, "GET", "/portail/session", Some(&jeton), None).await;
+    assert_eq!(st, StatusCode::OK, "{s}");
+    assert!(s["alerte"].is_string(), "consigne montrée : {s}");
+    for uri in ["/accueil/alerte", "/portail/alerte/en-securite"] {
+        let (st, _) = appel(&app, "POST", uri, Some(&jeton), Some(json!({}))).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{uri} fermé avant l'enrôlement");
+    }
     // Variantes de chemin : jamais de succès (slash final, sous-ressource).
     for (m, uri) in [("GET", "/auth/passkeys/"), ("DELETE", &*format!("/auth/passkeys/{}", Uuid::new_v4())),
                      ("GET", "/auth/me/")] {

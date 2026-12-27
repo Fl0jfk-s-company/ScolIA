@@ -414,7 +414,7 @@ const COLONNES_META: &str = "jour, classe, type_activite, etat, mode_pointage, h
 
 impl PgEnt {
     /// Heure murale de l'établissement (fuseau de `ent_etablissement_parametre`, Paris par défaut).
-    pub(crate) async fn maintenant_etablissement(
+    pub async fn maintenant_etablissement(
         &self,
         etablissement_id: Uuid,
     ) -> Result<NaiveDateTime, EntDbError> {

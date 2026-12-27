@@ -119,12 +119,6 @@ fn pourquoi(t: &ent_types::afaire::TacheAfaire, jour: NaiveDate) -> String {
 }
 
 impl PgEnt {
-    /// L'heure qu'il est dans l'établissement (outre-mer compris).
-    pub async fn maintenant_etablissement(&self, etab: Uuid) -> Result<NaiveDateTime, EntDbError> {
-        let mut tx = crate::TenantTx::begin(self.pool(), etab).await.map_err(EntDbError::Sqlx)?;
-        crate::afaire::heure_locale(&mut tx, etab, chrono::Utc::now()).await
-    }
-
     /// `GET /portail/aujourdhui` : la page d'accueil de l'acteur, sous ses droits.
     /// `maintenant` : heure locale de l'établissement ([`PgEnt::maintenant_local`]).
     pub async fn portail_aujourdhui(

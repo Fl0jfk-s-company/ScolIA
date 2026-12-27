@@ -44,7 +44,7 @@ pub fn nom_mois(m: u32) -> &'static str {
     .unwrap_or("")
 }
 
-fn majuscule(s: &str) -> String {
+pub fn majuscule(s: &str) -> String {
     let mut c = s.chars();
     c.next()
         .map(|p| p.to_uppercase().collect::<String>() + c.as_str())
