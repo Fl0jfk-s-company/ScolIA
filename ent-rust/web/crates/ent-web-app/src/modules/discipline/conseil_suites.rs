@@ -7,6 +7,7 @@
 //! | Dossier des membres | `/web/discipline/conseil/seances/:id/dossier/:pid` |
 //! | Recours contre une sanction | `/web/discipline/conseil/recours/:id` (identifiant de la sanction) |
 
+use super::ReserveDirection;
 use ent_types::discipline_d3::ProcedureDto;
 use ent_web_api::discipline_d5::{
     AvisVue, DecisionApresAvisBody, DossierAppel, DossierMembre, IssueBody, RecoursBody, RecoursVue,
@@ -108,6 +109,7 @@ pub fn PageProcedureConseil() -> impl IntoView {
 #[component]
 fn ProcedureConseil(p: ProcedureDto, ecriture: Ecriture) -> impl IntoView {
     let moteur = use_droits_moteur();
+    let direction = super::est_direction();
     let id = p.id;
     let saisissable = !est_close(&p.etat) && (p.etat == "engagee" || p.etat == "information_emise");
     let saisie = p.etat == "conseil_saisi";
@@ -129,7 +131,7 @@ fn ProcedureConseil(p: ProcedureDto, ecriture: Ecriture) -> impl IntoView {
             <LienBouton href=RACINE variante=Variante::Secondaire>"Tâches du conseil"</LienBouton>
         </EnTetePage>
         <p><NomEleve eleve=p.eleve_id/>" "<Badge libelle=libelle_etat_procedure(&p.etat) ton=TonEtat::Info/></p>
-        {move || (saisissable && moteur.get().a("discipline.conseil.gerer")).then(|| view! {
+        {move || (saisissable && direction.get() && moteur.get().a("discipline.conseil.gerer")).then(|| view! {
             <div class="dis-actions">
                 <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| ouvert.set(true))>"Saisir le conseil de discipline"</Bouton>
             </div>
@@ -142,7 +144,7 @@ fn ProcedureConseil(p: ProcedureDto, ecriture: Ecriture) -> impl IntoView {
             </div>
         </Dialogue>
         {saisie.then(|| view! {
-            <p>"Le conseil est saisi. "<a href="/web/discipline/conseil/nouvelle">"Planifier une séance"</a></p>
+            <p>"Le conseil est saisi. "<ReserveDirection><a href="/web/discipline/conseil/nouvelle">"Planifier une séance"</a></ReserveDirection></p>
         })}
         {prive.then(|| view! { <AvisDuConseil procedure=id ecriture=ecriture/> })}
         {sanction.map(|(sid, numero)| view! {
@@ -191,7 +193,7 @@ fn Avis(a: AvisVue, ecriture: Ecriture) -> impl IntoView {
         <p><a href=lien_seance(a.seance_id)>{format!("Séance {}", a.seance_numero)}</a>{format!(" · rendu le {}", date_longue(a.rendu_le))}</p>
         <p>{resume}</p>
         {move || (attendue && moteur.get().a("discipline.conseil.gerer")).then(|| view! {
-            <DecisionApresAvis procedure=procedure ecriture=ecriture/>
+            <ReserveDirection><DecisionApresAvis procedure=procedure ecriture=ecriture/></ReserveDirection>
         })}
     }
 }
@@ -371,7 +373,7 @@ pub fn PageRecoursSanction() -> impl IntoView {
             }.into_any(),
             Some(Ok(Some((sid, l)))) => view! { <Recours sanction=sid recours=l ecriture=ecriture/> }.into_any(),
         }}
-        {move || id().map(|sid| view! { <Appel sanction=sid/> })}
+        {move || id().map(|sid| view! { <ReserveDirection><Appel sanction=sid/></ReserveDirection> })}
     }
 }
 
@@ -443,7 +445,7 @@ fn Recours(sanction: Uuid, recours: Vec<RecoursVue>, ecriture: Ecriture) -> impl
                         <p>{ligne_recours(&r)}</p>
                         {r.issue_motif.clone().map(|m| view! { <p class="texte-attenue">{m}</p> })}
                         {r.sanction_nouvelle_id.map(|n| view! { <p><a href=lien_recours(n)>"Sanction qui la remplace"</a></p> })}
-                        {en_cours.then(|| view! { <Trancher recours=rid ecriture=ecriture/> })}
+                        {en_cours.then(|| view! { <ReserveDirection><Trancher recours=rid ecriture=ecriture/></ReserveDirection> })}
                     </li>
                 }
             }).collect_view()}

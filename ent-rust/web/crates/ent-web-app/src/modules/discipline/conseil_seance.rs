@@ -4,6 +4,7 @@
 //! La séance est tenue par la direction ou par le secrétaire désigné : les gestes de séance ne sont pas masqués selon
 //! le droit du moteur, le serveur juge et l'écran montre son refus tel quel.
 
+use super::ReserveDirection;
 use ent_web_api::discipline_d5::{
     AuditionBody, AvisBody, ConvocationBody, DecisionConseilBody, InscriptionVue, MembreVue,
     ReportBody, SeanceDetail, SeanceVue, SiegeBody, SiegeVue, VoteBody, VoteVue,
@@ -250,13 +251,13 @@ fn Seance(
 
         {move || (planifiee && gerer()).then(|| view! {
             <Ouverture seance=id sieges=sieges.get_value() ecriture=ecriture/>
-            <Report seance=id sieges=sieges.get_value() ecriture=ecriture reportee=reportee/>
+            <ReserveDirection><Report seance=id sieges=sieges.get_value() ecriture=ecriture reportee=reportee/></ReserveDirection>
         })}
         {move || (ouverte && gerer()).then(|| view! {
-            <Report seance=id sieges=sieges.get_value() ecriture=ecriture reportee=reportee/>
+            <ReserveDirection><Report seance=id sieges=sieges.get_value() ecriture=ecriture reportee=reportee/></ReserveDirection>
         })}
         <div class="dis-actions">
-            {move || ((planifiee || ouverte) && gerer()).then(|| view! { <Annulation seance=id ecriture=ecriture/> })}
+            {move || ((planifiee || ouverte) && gerer()).then(|| view! { <ReserveDirection><Annulation seance=id ecriture=ecriture/></ReserveDirection> })}
             {ouverte.then(|| view! { <Cloture seance=id ecriture=ecriture/> })}
         </div>
 
@@ -681,7 +682,7 @@ fn ProcedureInscrite(
                     {if consultatif {
                         view! { <Avis seance=seance procedure=pid adoptes=adoptes ecriture=ecriture/> }.into_any()
                     } else {
-                        view! { <Decision seance=seance procedure=pid adoptes=adoptes ecriture=ecriture/> }.into_any()
+                        view! { <ReserveDirection><Decision seance=seance procedure=pid adoptes=adoptes.clone() ecriture=ecriture/></ReserveDirection> }.into_any()
                     }}
                 </div>
             })}

@@ -9,6 +9,7 @@
 //! La séance est dans `conseil_seance`, la procédure, le dossier des membres et les recours dans `conseil_suites`.
 //! Aucune règle métier ici : le serveur décide, l'écran montre son refus tel quel.
 
+use super::ReserveDirection;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use ent_types::discipline_d3::DecisionBody;
 use ent_web_api::discipline_d5::{AvisVue, MembreBody, MembreVue, SeanceBody, SeanceVue};
@@ -220,7 +221,7 @@ pub fn PageConseil() -> impl IntoView {
             titre="Conseil de discipline".to_string()
             sous_titre="Séances à tenir, copies au recteur et recours en attente. Une saisine se fait depuis le dossier d'une procédure.".to_string()
         >
-            <LienBouton href="/web/discipline/conseil/nouvelle" variante=Variante::Primaire>"Planifier une séance"</LienBouton>
+            <ReserveDirection><LienBouton href="/web/discipline/conseil/nouvelle" variante=Variante::Primaire>"Planifier une séance"</LienBouton></ReserveDirection>
             <LienBouton href="/web/discipline/conseil/membres" variante=Variante::Secondaire>"Membres"</LienBouton>
             <LienBouton href="/web/discipline/procedures" variante=Variante::Secondaire>"Procédures"</LienBouton>
         </EnTetePage>

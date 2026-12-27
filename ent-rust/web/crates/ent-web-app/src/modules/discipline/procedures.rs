@@ -347,8 +347,8 @@ fn Dossier(p: ProcedureDto, version: RwSignal<u32>) -> impl IntoView {
             sous_titre=format!("{} · {}", libelle_instance(&p.instance), p.etat_libelle)
         >
             <LienBouton href="/web/discipline/procedures" variante=Variante::Secondaire>"Toutes les procédures"</LienBouton>
-            <LienBouton href=format!("/web/discipline/procedures/{id}/conseil") variante=Variante::Secondaire>"Conseil de discipline"</LienBouton>
-            <LienBouton href=format!("/web/discipline/procedures/{id}/contestations") variante=Variante::Secondaire>"Contestations des faits"</LienBouton>
+            <Show when=move || moteur.get().a("discipline.conseil.gerer")><LienBouton href=format!("/web/discipline/procedures/{id}/conseil") variante=Variante::Secondaire>"Conseil de discipline"</LienBouton></Show>
+            <Show when=move || moteur.get().a("discipline.procedures.engager")><LienBouton href=format!("/web/discipline/procedures/{id}/contestations") variante=Variante::Secondaire>"Contestations des faits"</LienBouton></Show>
         </EnTetePage>
         <RetourEcriture ecriture=ecriture/>
         <p><Badge libelle=libelle_etat_procedure(&p.etat) ton=ton(&p.etat)/>

@@ -110,6 +110,13 @@ fn est_direction() -> Signal<bool> {
     a_le_profil(Role::Direction)
 }
 
+/// Gestes que le serveur réserve à la direction : un bouton qu'il refuserait ne s'affiche pas.
+#[component]
+fn ReserveDirection(children: ChildrenFn) -> impl IntoView {
+    let direction = est_direction();
+    view! { <Show when=move || direction.get()>{children()}</Show> }
+}
+
 /// La personne connectée a ce profil (affichage seulement).
 fn a_le_profil(role: Role) -> Signal<bool> {
     let ctx = session::use_session();

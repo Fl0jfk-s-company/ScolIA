@@ -12,6 +12,7 @@
 //! tout geste irréversible demande une confirmation ; une lecture tracée (extraction, journal, archive) n'est lancée
 //! que sur demande, jamais à l'ouverture de la page.
 
+use super::ReserveDirection;
 use std::collections::HashMap;
 
 use chrono::NaiveDate;
@@ -310,6 +311,7 @@ fn LigneDemande(d: DemandeEffacementDto, nom: String, ecriture: Ecriture) -> imp
                 })
         });
     };
+    let nom_conf = nom.clone();
     view! {
         <li class="dis-personne" aria-label=format!("Demande de {nom}")>
             <strong>{nom.clone()}</strong>
@@ -320,6 +322,7 @@ fn LigneDemande(d: DemandeEffacementDto, nom: String, ecriture: Ecriture) -> imp
                 d.nouvel_etablissement.clone().map(|e| format!(" · part vers {e}")).unwrap_or_default(),
             )}</p>
             <p>{etat_demande(&d)}</p>
+            <ReserveDirection>
             {en_attente.then(|| view! {
                 <ZoneTexte id=format!("eff-motif-{id}") libelle="Motif du refus (obligatoire pour refuser, 20 caractères au moins)" valeur=motif/>
                 <div class="dis-actions">
@@ -336,7 +339,7 @@ fn LigneDemande(d: DemandeEffacementDto, nom: String, ecriture: Ecriture) -> imp
                     ouvert=accepter
                     id=format!("eff-acc-{id}")
                     titre="Accepter la demande d'effacement"
-                    message=format!("Les sanctions de {nom} seront effacées de son dossier, sauf l'exclusion définitive. C'est irréversible.")
+                    message=format!("Les sanctions de {nom_conf} seront effacées de son dossier, sauf l'exclusion définitive. C'est irréversible.")
                     libelle_confirmer="Accepter et effacer"
                     danger=true
                     on_confirmer=Callback::new(move |_| decider(true))
@@ -350,6 +353,7 @@ fn LigneDemande(d: DemandeEffacementDto, nom: String, ecriture: Ecriture) -> imp
                     on_confirmer=Callback::new(move |_| decider(false))
                 />
             })}
+            </ReserveDirection>
         </li>
     }
 }
@@ -360,6 +364,7 @@ fn LigneGel(g: GelDto, nom: String, ecriture: Ecriture) -> impl IntoView {
     let revue = RwSignal::new(String::new());
     let motif = RwSignal::new(String::new());
     let lever = RwSignal::new(false);
+    let nom_conf = nom.clone();
     view! {
         <li class="dis-personne" aria-label=format!("Gel de {nom}")>
             <strong>{format!("{nom} · {}", libelle(MOTIFS_GEL, &g.motif_code))}</strong>
@@ -370,6 +375,7 @@ fn LigneGel(g: GelDto, nom: String, ecriture: Ecriture) -> impl IntoView {
                 date_longue(g.debut),
                 date_longue(g.revue_le),
             )}</p>
+            <ReserveDirection>
             <ChampTexte id=format!("gel-revue-{id}") libelle="Prochaine revue (12 mois au plus)" valeur=revue genre="date"/>
             <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
                 let Some(le) = date_saisie(&revue.get_untracked()) else {
@@ -393,7 +399,7 @@ fn LigneGel(g: GelDto, nom: String, ecriture: Ecriture) -> impl IntoView {
                 ouvert=lever
                 id=format!("gel-conf-{id}")
                 titre="Lever le gel"
-                message=format!("Les effacements et les purges de {nom} retenus par ce gel reprendront. Une levée ne s'annule pas.")
+                message=format!("Les effacements et les purges de {nom_conf} retenus par ce gel reprendront. Une levée ne s'annule pas.")
                 libelle_confirmer="Lever le gel"
                 danger=true
                 on_confirmer=Callback::new(move |_| {
@@ -404,6 +410,7 @@ fn LigneGel(g: GelDto, nom: String, ecriture: Ecriture) -> impl IntoView {
                     });
                 })
             />
+            </ReserveDirection>
         </li>
     }
 }
@@ -515,6 +522,7 @@ fn GestesEleve(eleve: Uuid, nom: String, ecriture: Ecriture) -> impl IntoView {
             <ChampTexte id="dem-nouvel" libelle="Nouvel établissement (facultatif)" valeur=nouvel/>
             <Bouton variante=Variante::Secondaire on_click=Callback::new(saisir)>"Enregistrer la demande"</Bouton>
         </fieldset>
+        <ReserveDirection>
         <fieldset>
             <legend>"Geler le dossier"</legend>
             <Selection id="gel-motif" libelle="Motif" valeur=motif options=options(MOTIFS_GEL)/>
@@ -534,6 +542,7 @@ fn GestesEleve(eleve: Uuid, nom: String, ecriture: Ecriture) -> impl IntoView {
                 }
             })>"Constater le terme de la scolarité"</Bouton>
         </fieldset>
+        </ReserveDirection>
         <Confirmation
             ouvert=constater
             id="fin-conf"
