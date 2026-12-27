@@ -28,7 +28,17 @@ struct EcranMesRendezVous: View {
             Section {
                 if let i = info { Text(i) }
                 if let e = erreur { MessageErreur(texte: e) }
-                if famille { Button("Demander un rendez-vous") { demander = true } }
+                if famille {
+                    Button("Demander un rendez-vous") { demander = true }
+                    NavigationLink("Réunions et campagnes ouvertes") {
+                        AvecEnfants(modele: modele) { enfant in
+                            CampagnesOuvertes(modele: modele, enfant: enfant) { version += 1 }
+                                .id(enfant.id)
+                        }
+                        .navigationTitle("Campagnes ouvertes")
+                        .masqueSiCapture()
+                    }
+                }
                 Button("Actualiser") { version += 1 }.disabled(envoi)
             }
             Chargeur(modele: modele, cle: "rdv-\(version)", charger: {
@@ -200,6 +210,110 @@ private struct CarteRdv: View {
                 try await bloc(client, id, saisi, k)
             }
         })
+    }
+}
+
+private struct CampagnesOuvertes: View {
+    let modele: AppModele
+    let enfant: EnfantFamille
+    let change: () -> Void
+    @State private var ouverte: String?
+    @State private var version = 0
+    @State private var envoi = false
+    @State private var info: String?
+    @State private var erreur: String?
+    @State private var aConfirmer: ConfirmationRdv?
+
+    var body: some View {
+        Form {
+            Section("Pour \(enfant.prenom)") {
+                if let i = info { Text(i) }
+                if let e = erreur { MessageErreur(texte: e) }
+                Chargeur(modele: modele, cle: "rdv-campagnes-\(enfant.id)-\(version)", charger: {
+                    Lecture(valeur: try await modele.client!.campagnesOuvertes(enfant.id), horsLigne: false, horodatage: Date())
+                }) { liste, _ in
+                    if liste.isEmpty { Text("Aucune campagne ouverte pour \(enfant.prenom).") }
+                    ForEach(liste) { c in
+                        Text(c.nom).bold()
+                        Text(CampagnesRdv.resume(c)).font(.subheadline)
+                        Button("Voir les créneaux") { ouverte = c.id }
+                    }
+                }
+            }
+            if let campagne = ouverte {
+                Section("Créneaux") {
+                    Chargeur(modele: modele, cle: "rdv-creneaux-\(campagne)-\(enfant.id)-\(version)", charger: {
+                        Lecture(valeur: CampagnesRdv.parHote(try await modele.client!.creneauxCampagne(campagne, eleveId: enfant.id)),
+                                horsLigne: false, horodatage: Date())
+                    }) { hotes, _ in
+                        if hotes.isEmpty { Text("Aucun créneau à venir.") }
+                        ForEach(hotes) { h in
+                            Text(h.nom).bold()
+                            if h.pris { Text("Rendez-vous pris") }
+                            ForEach(h.reservables) { s in
+                                Button("Réserver : \(CampagnesRdv.libelleCreneau(s))") { reserver(h, s) }.disabled(envoi)
+                            }
+                            if h.attentePossible {
+                                Text("Complet.")
+                                Button("Liste d'attente") { attendre(campagne, h) }.disabled(envoi)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .confirmationDialog(aConfirmer?.titre ?? "", isPresented: Binding(get: { aConfirmer != nil }, set: { if !$0 { aConfirmer = nil } }),
+                            titleVisibility: .visible, presenting: aConfirmer) { c in
+            Button("Confirmer") { agir(c) }
+            Button("Retour", role: .cancel) {}
+        } message: { c in
+            Text(c.texte)
+        }
+    }
+
+    private func reserver(_ h: HoteCampagne, _ s: CreneauCampagne) {
+        let eleve = enfant.id
+        aConfirmer = ConfirmationRdv(titre: "Réserver ce créneau ?",
+                                     texte: "\(h.nom), \(CampagnesRdv.libelleCreneau(s)), pour \(enfant.prenom).",
+                                     succes: "Rendez-vous réservé.") {
+            try await modele.cles.executer("rdv-reserver:\(s.id):\(eleve)") { (k: String) in
+                try await modele.client!.reserverCreneauCampagne(s.id, eleveId: eleve, cle: k)
+            }
+        }
+    }
+
+    private func attendre(_ campagne: String, _ h: HoteCampagne) {
+        let eleve = enfant.id
+        aConfirmer = ConfirmationRdv(titre: "S'inscrire en liste d'attente ?", texte: "\(h.nom), pour \(enfant.prenom).",
+                                     succes: "Inscrit en liste d'attente : une place libérée vous sera proposée.") {
+            try await modele.cles.executer("rdv-attente:\(campagne):\(h.hoteUserId):\(eleve)") { (k: String) in
+                try await modele.client!.inscrireAttenteCampagne(campagne, hoteUserId: h.hoteUserId, eleveId: eleve, cle: k)
+            }
+        }
+    }
+
+    private func agir(_ c: ConfirmationRdv) {
+        Task { @MainActor in
+            envoi = true
+            info = nil
+            erreur = nil
+            defer { envoi = false }
+            do {
+                try await c.action()
+                info = c.succes
+                version += 1
+                change()
+            } catch ErreurApi.nonAuthentifie {
+                modele.sessionPerdue()
+            } catch ErreurApi.appliTropAncienne(let m) {
+                modele.miseAJourRequise = m
+            } catch ErreurApi.horsLigne {
+                erreur = "Pas de réseau : l'action n'est peut-être pas passée. Vérifiez « Mes rendez-vous » avant de recommencer."
+            } catch {
+                erreur = error.localizedDescription
+                version += 1
+            }
+        }
     }
 }
 

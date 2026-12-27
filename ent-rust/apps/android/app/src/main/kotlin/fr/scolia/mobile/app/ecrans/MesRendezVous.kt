@@ -36,6 +36,11 @@ import fr.scolia.mobile.app.ui.MessageErreur
 import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.core.ActionRdv
+import fr.scolia.mobile.core.CampagnesRdv
+import fr.scolia.mobile.core.campagnesOuvertes
+import fr.scolia.mobile.core.creneauxCampagne
+import fr.scolia.mobile.core.inscrireAttenteCampagne
+import fr.scolia.mobile.core.reserverCreneauCampagne
 import fr.scolia.mobile.core.EnfantFamille
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.Lecture
@@ -67,6 +72,9 @@ fun EcranMesRendezVous(modele: AppModele, famille: Boolean) {
     // Le formulaire de demande n'est vidé qu'après un succès.
     var demandes by remember { mutableIntStateOf(0) }
     var demander by remember { mutableStateOf(false) }
+    var campagnes by remember { mutableStateOf(false) }
+    // Survit au rechargement qui suit une réservation.
+    var campagne by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
     var erreur by remember { mutableStateOf<String?>(null) }
     var envoi by remember { mutableStateOf(false) }
@@ -117,6 +125,18 @@ fun EcranMesRendezVous(modele: AppModele, famille: Boolean) {
                                 demander = false
                             }
                         }
+                    }
+                }
+            }
+        }
+        if (famille) {
+            OutlinedButton(onClick = { campagnes = !campagnes }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("rdv-campagnes")) {
+                Text(if (campagnes) "Fermer les campagnes" else "Réunions et campagnes ouvertes")
+            }
+            if (campagnes) {
+                AvecEnfants(modele) { enfant ->
+                    key(enfant.id) {
+                        CampagnesOuvertes(modele, enfant, version, envoi, campagne, { campagne = it }) { aConfirmer = it }
                     }
                 }
             }
@@ -241,6 +261,78 @@ private fun CarteRdv(modele: AppModele, r: RdvIndividuel, envoi: Boolean, confir
         if (ActionRdv.ANNULER in actions) {
             bouton("Annuler le rendez-vous", "rdv-annuler") {
                 avecMotif(ActionRdv.ANNULER, "Annuler ce rendez-vous ?", "Rendez-vous annulé.") { m, k -> client.annulerRdv(r.id, m, k) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CampagnesOuvertes(
+    modele: AppModele,
+    enfant: EnfantFamille,
+    version: Int,
+    envoi: Boolean,
+    ouverte: String?,
+    ouvrir: (String) -> Unit,
+    confirmer: (ConfirmationRdv) -> Unit,
+) {
+    val client = modele.client!!
+    Chargeur("rdv-campagnes-${enfant.id}-$version", modele::sessionPerdue, {
+        Lecture(client.campagnesOuvertes(enfant.id), false, System.currentTimeMillis())
+    }) { liste, _ ->
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (liste.isEmpty()) Text("Aucune campagne ouverte pour ${enfant.prenom}.")
+            liste.forEach { c ->
+                Text(c.nom, style = MaterialTheme.typography.titleSmall)
+                Text(CampagnesRdv.resume(c))
+                if (ouverte != c.id) {
+                    OutlinedButton(onClick = { ouvrir(c.id) }, modifier = Modifier.heightIn(min = 48.dp).testTag("rdv-creneaux-${c.id}")) {
+                        Text("Voir les créneaux")
+                    }
+                } else {
+                    Chargeur("rdv-creneaux-${c.id}-${enfant.id}-$version", modele::sessionPerdue, {
+                        Lecture(CampagnesRdv.parHote(client.creneauxCampagne(c.id, enfant.id)), false, System.currentTimeMillis())
+                    }) { hotes, _ ->
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (hotes.isEmpty()) Text("Aucun créneau à venir.")
+                            hotes.forEach { h ->
+                                Text(h.nom, style = MaterialTheme.typography.titleSmall)
+                                if (h.pris) Text("Rendez-vous pris")
+                                h.reservables.forEach { s ->
+                                    val libelle = CampagnesRdv.libelleCreneau(s)
+                                    OutlinedButton(
+                                        onClick = {
+                                            confirmer(ConfirmationRdv("Réserver ce créneau ?", "${h.nom}, $libelle, pour ${enfant.prenom}.", "Rendez-vous réservé.") {
+                                                modele.cles.executer("rdv-reserver:${s.id}:${enfant.id}") { k -> client.reserverCreneauCampagne(s.id, enfant.id, k) }
+                                            })
+                                        },
+                                        enabled = !envoi,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("rdv-reserver-${s.id}"),
+                                    ) { Text("Réserver : $libelle") }
+                                }
+                                if (h.attentePossible) {
+                                    Text("Complet.")
+                                    OutlinedButton(
+                                        onClick = {
+                                            confirmer(ConfirmationRdv(
+                                                "S'inscrire en liste d'attente ?",
+                                                "${h.nom}, pour ${enfant.prenom}.",
+                                                "Inscrit en liste d'attente : une place libérée vous sera proposée.",
+                                            ) {
+                                                modele.cles.executer("rdv-attente:${c.id}:${h.hoteUserId}:${enfant.id}") { k ->
+                                                    client.inscrireAttenteCampagne(c.id, h.hoteUserId, enfant.id, k)
+                                                }
+                                            })
+                                        },
+                                        enabled = !envoi,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("rdv-attente-${h.hoteUserId}"),
+                                    ) { Text("Liste d'attente") }
+                                }
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider()
             }
         }
     }
