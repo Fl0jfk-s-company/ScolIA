@@ -31,7 +31,7 @@ fun EcranAtsem(modele: AppModele) {
             val l = try {
                 Atsem.ordonnees(modele.client!!.classesAtsem())
             } catch (e: ErreurApi.Interdit) {
-                null
+                emptyList() // le serveur refuse une personne non affectée comme ATSEM aujourd'hui : « aucune classe »
             }
             Lecture(l, false, System.currentTimeMillis())
         }) { classes, _ ->

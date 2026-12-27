@@ -351,6 +351,10 @@ public enum DisciplineFamille {
 
 public extension ApiClient {
     func punitionsFamille(_ eleveId: String) async throws -> [PunitionFamille] { try await get("/eleves/\(seg(eleveId))/discipline/punitions-famille") }
+    /// Élève : ses punitions et retenues quand l'établissement l'a autorisé (réglage) ; `nil` si le serveur refuse (réglage éteint).
+    func mesPunitions(_ eleveId: String) async throws -> [PunitionFamille]? {
+        do { return try await punitionsFamille(eleveId) } catch ErreurApi.interdit { return nil }
+    }
     func proceduresFamille(_ eleveId: String) async throws -> [ProcedureFamille] { try await get("/eleves/\(seg(eleveId))/discipline/procedures-famille") }
     func suivisFamille(_ eleveId: String) async throws -> [SuiviFamille] { try await get("/discipline/famille/eleves/\(seg(eleveId))/suivis") }
 }
@@ -371,7 +375,8 @@ public extension ApiClient {
 /// Ma discipline (élève) : le serveur ne sert au compte élève que les procédures dont il est destinataire ; punitions,
 /// retenues et faits lui sont refusés (réservés aux représentants légaux).
 public enum MaDiscipline {
-    public static let perimetre = "Vous voyez ici les procédures disciplinaires qui vous sont adressées, et vous pouvez y déposer vos observations. Les punitions, retenues et faits signalés ne sont pas consultables depuis le compte élève : le serveur les réserve aux représentants légaux."
+    public static let perimetre = "Vous voyez ici les procédures disciplinaires qui vous sont adressées, et vous pouvez y déposer vos observations. Si votre établissement l'a autorisé, vous voyez aussi vos propres punitions et retenues. Les faits signalés restent réservés aux représentants légaux."
+    public static let punitionsVide = "Aucune punition ni retenue."
     public static let vide = "Aucune procédure disciplinaire ne vous est adressée."
 }
 

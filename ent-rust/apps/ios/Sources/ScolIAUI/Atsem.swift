@@ -15,7 +15,7 @@ struct EcranAtsem: View {
         List {
             Chargeur(modele: modele, cle: "atsem-classes", charger: {
                 var classes: [ClasseAtsem]?
-                do { classes = Atsem.ordonnees(try await modele.client!.classesAtsem()) } catch ErreurApi.interdit { classes = nil }
+                do { classes = Atsem.ordonnees(try await modele.client!.classesAtsem()) } catch ErreurApi.interdit { classes = [] } // personne non affectée comme ATSEM aujourd'hui : refusée par le serveur
                 return Lecture(valeur: classes, horsLigne: false, horodatage: Date())
             }) { (classes: [ClasseAtsem]?, _) in
                 if let classes {

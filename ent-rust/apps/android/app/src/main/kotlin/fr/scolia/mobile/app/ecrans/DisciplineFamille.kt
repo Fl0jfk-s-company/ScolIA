@@ -47,6 +47,7 @@ import fr.scolia.mobile.core.DisciplineFamille
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.MODULE_DISCIPLINE_FAMILLE
 import fr.scolia.mobile.core.proceduresFamille
+import fr.scolia.mobile.core.mesPunitions
 import fr.scolia.mobile.core.punitionsFamille
 import fr.scolia.mobile.core.suivisFamille
 
@@ -192,6 +193,20 @@ private fun EcranMaDiscipline(modele: AppModele, eleveId: String?) {
             return@Column
         }
         info?.let { Text(it, Modifier.testTag("depot-info")) }
+        Chargeur("mes-punitions-$eleveId", modele::sessionPerdue, {
+            Lecture(modele.client!!.mesPunitions(eleveId)?.let { DisciplineFamille.ordonnerPunitions(it) }, false, System.currentTimeMillis())
+        }) { l, _ ->
+            // Réglage de l'établissement éteint : le serveur refuse, la section n'apparaît pas.
+            if (l != null) {
+                Titre("Mes punitions et retenues")
+                if (l.isEmpty()) Text(MaDiscipline.PUNITIONS_VIDE, Modifier.testTag("mes-punitions-vide"))
+                l.forEach { p ->
+                    Ligne(p.typeLibelle, DisciplineFamille.detailPunition(p), modifier = Modifier.testTag("ma-punition-${p.id}"))
+                    DisciplineFamille.complementsPunition(p).forEach { Detail(it) }
+                    HorizontalDivider()
+                }
+            }
+        }
         Chargeur("mes-procedures-$eleveId#$recharges", modele::sessionPerdue, {
             Lecture(modele.client!!.proceduresFamille(eleveId), false, System.currentTimeMillis())
         }) { l, _ ->
