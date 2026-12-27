@@ -145,6 +145,7 @@ mod materiel;
 mod mentions;
 pub use accords_famille::*;
 pub use accords_reglages::*;
+mod activation_lettre;
 mod messagerie_boites;
 mod support_aide;
 mod surete;

@@ -338,4 +338,72 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(())
     }
+
+    /// Un professeur compare ses propres moyennes à celles de l'autre logiciel : un cours où il saisit, une période (MSE-206). Rien
+    /// n'est gardé, ni le tableau ni le résultat ; personne d'autre n'en est averti.
+    pub async fn doublon_mes_notes(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        cours: Uuid,
+        periode: Uuid,
+        officiel: &[LigneOfficielle],
+    ) -> Result<MesNotesComparees, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Jour de référence : aujourd'hui pendant la période, sinon son dernier (ou premier) jour.
+        let jour: Option<NaiveDate> = sqlx::query_scalar(
+            "SELECT least(greatest(ent_aujourdhui_etab($1), p.date_debut), p.date_fin) FROM ent_periode p
+              WHERE p.etablissement_id = $1 AND p.id = $2",
+        )
+        .bind(etab)
+        .bind(periode)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let jour = jour.ok_or(domain_eleve::DomainError::NotFound)?;
+        let matiere: Option<Uuid> = sqlx::query_scalar(
+            "SELECT coalesce(c.matiere_id, c.id) FROM ent_cours c
+              WHERE c.etablissement_id = $1 AND c.id = $2 AND ent_prof_sur_cours($1, c.id, $3, $4, true)",
+        )
+        .bind(etab)
+        .bind(cours)
+        .bind(acteur)
+        .bind(jour)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let matiere = matiere.ok_or(EntDbError::Forbidden)?;
+        let liste: Vec<(Uuid, Option<String>, String)> = sqlx::query_as(
+            "SELECT e.id, upper(nullif(btrim(e.ine), '')), e.nom || ' ' || e.prenom FROM ent_public_cours_jour($1, $2, $3) x
+               JOIN ent_eleve e ON e.etablissement_id = $1 AND e.id = x.eleve_id ORDER BY 3, 1",
+        )
+        .bind(etab)
+        .bind(jour)
+        .bind(cours)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut scolia = Vec::with_capacity(liste.len());
+        for (id, ine, libelle) in liste {
+            let m = crate::evaluations_v1::moyennes_tx(&mut tx, etab, id, periode, false).await?;
+            let x = m.matieres.iter().find(|x| x.matiere_id == matiere).and_then(|x| x.moyenne.affichee_m);
+            scolia.push(LigneScolia { id, ine, libelle, valeurs: vec![x.map(|x| (x + 5) / 10)] });
+        }
+        let r = comparer("moyennes", &scolia, officiel);
+        let nom = |id: Option<Uuid>| id.and_then(|i| scolia.iter().find(|l| l.id == i)).map(|l| l.libelle.clone());
+        Ok(MesNotesComparees {
+            elements: r.elements as i64,
+            concordants: r.concordants as i64,
+            ecarts: r
+                .ecarts
+                .iter()
+                .map(|e| EcartMesNotes {
+                    eleve: nom(e.sujet).or_else(|| e.libelle_officiel.clone()).unwrap_or_default(),
+                    valeur_scolia: e.scolia.clone(),
+                    valeur_officiel: e.officiel.clone(),
+                    nature: e.nature.into(),
+                })
+                .collect(),
+        })
+    }
 }

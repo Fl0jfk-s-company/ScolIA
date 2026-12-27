@@ -930,6 +930,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::portail::routes());
     let r = r.merge(crate::mise_en_service::routes());
     let r = r.merge(crate::support_aide::routes());
+    let r = r.merge(crate::activation_lettre::routes());
     let r = r.merge(crate::afaire::routes());
     let r = r.merge(crate::recherche::routes());
     // Demandes et flux de travail (socle N1, lot N1-4 : `demandes.rs`).

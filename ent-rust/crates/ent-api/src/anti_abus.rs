@@ -67,6 +67,20 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
             Some(Quota::new(10, 900)),
             Some("token"),
         ),
+        // Lettre d'activation (MSE-286) : une classe entière partage la même adresse IP pendant une séance ; les essais sont en plus
+        // comptés en base, par lettre.
+        "/activation/lettre" => r(
+            "ACTIVATION_LETTRE",
+            Some(Quota::new(200, 900)),
+            Some(Quota::new(10, 900)),
+            Some("code"),
+        ),
+        "/activation/lettre/confirmer" => r(
+            "ACTIVATION_LETTRE_CONFIRMER",
+            Some(Quota::new(200, 900)),
+            Some(Quota::new(10, 900)),
+            Some("code"),
+        ),
         // Récupération de passkey (D-018) : demande = envoi d'e-mail (seau par IP
         // et par e-mail, strict) ; les jetons portent 256 bits, seau par IP/jeton.
         "/auth/passkey/recuperation" => r(

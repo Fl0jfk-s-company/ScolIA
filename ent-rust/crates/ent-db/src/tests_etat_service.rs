@@ -184,4 +184,26 @@ async fn un_avis_d_absence_non_parti_se_voit_le_jour_meme() {
     .await
     .unwrap();
     assert_eq!(avis(etab, cpe, "cpe").await.total, 0);
+    // L'envoi échoue à nouveau : la famille revient dans la liste, jusqu'à ce qu'elle soit jointe au téléphone (MSE-133).
+    sqlx::query(
+        "UPDATE ent_ntf_remise r SET statut = 'planifiee', transmise_le = NULL FROM ent_ntf_destinataire d
+          WHERE d.id = r.destinataire_id AND r.etablissement_id = $1 AND d.avis_id = $2 AND r.canal <> 'inapp'",
+    )
+    .bind(etab)
+    .bind(a[0].id)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    for (issue, total) in [("ne_repond_pas", 1), ("joint", 0)] {
+        sqlx::query("INSERT INTO ent_asd_contact (id, etablissement_id, eleve_id, canal, issue, auteur_user_id) VALUES ($1,$2,$3,'telephone',$4,$5)")
+            .bind(Uuid::new_v4())
+            .bind(etab)
+            .bind(eleve)
+            .bind(issue)
+            .bind(cpe)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+        assert_eq!(avis(etab, cpe, "cpe").await.total, total, "{issue}");
+    }
 }

@@ -1,7 +1,7 @@
 //! Socle 28, lots MS2, MS3 et MS6 : portes de la mise en service, prérequis, étapes de paramétrage, modules et régimes, suivi des
 //! comptes. Le catalogue est ici, en clair ; la base ne garde que ce qu'une personne a décidé.
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -383,7 +383,22 @@ pub struct ReglageMiseEnService {
     pub referent_support: Option<Uuid>,
     pub seuil_personnels: i16,
     pub relances_auto: bool,
+    /// Une invitation sans suite se ferme après ce nombre de jours (S-569) ; 0 : jamais.
+    #[serde(default = "invitations_jours_defaut")]
+    pub invitations_jours: i16,
 }
+
+const fn invitations_jours_defaut() -> i16 {
+    60
+}
+
+/// Choix proposés pour fermer les invitations sans suite.
+pub const INVITATIONS_JOURS: [(i16, &str); 4] = [
+    (30, "Après 30 jours"),
+    (60, "Après 60 jours"),
+    (90, "Après 90 jours"),
+    (0, "Jamais"),
+];
 
 impl Default for ReglageMiseEnService {
     fn default() -> Self {
@@ -392,6 +407,7 @@ impl Default for ReglageMiseEnService {
             referent_support: None,
             seuil_personnels: 80,
             relances_auto: true,
+            invitations_jours: invitations_jours_defaut(),
         }
     }
 }
@@ -779,6 +795,40 @@ pub struct ModuleVue {
     pub avise_familles: Option<bool>,
     pub modifie_le: Option<DateTime<Utc>>,
     pub modifie_par: Option<String>,
+    /// Titres des étapes du paramétrage que ce module attend encore (MSE-146).
+    #[serde(default)]
+    pub a_preparer: Vec<String>,
+}
+
+/// Étapes du paramétrage sans lesquelles un module ne sert à rien, parmi celles que le système vérifie seul.
+pub fn etapes_du_module(code: &str) -> &'static [&'static str] {
+    match code {
+        "assiduite" | "cahier" => &["annee", "eleves", "emploi_du_temps"],
+        "evaluations" | "conseils" | "orientation" | "examens" => &["annee", "classes", "eleves"],
+        "discipline" | "stages" | "apprentissage" | "postbac" | "internat" | "restauration"
+        | "transports" | "periscolaire" | "voyages" | "cdi" | "rencontres" | "bourses"
+        | "facturation" => &["eleves"],
+        "instances" => &["personnels", "eleves"],
+        "materiel" | "salles" | "paie" => &["personnels"],
+        _ => &[],
+    }
+}
+
+/// Date conseillée pour une porte, d'après la prochaine rentrée : données dès juin, personnels le 25 août, familles une semaine après
+/// la rentrée, quand les classes sont stables (MSE-134). `None` une fois la date passée.
+pub fn date_conseillee(porte: &str, aujourdhui: NaiveDate) -> Option<NaiveDate> {
+    let (mois, jour) = match porte {
+        DONNEES_REELLES => (6, 1),
+        OUVERT_PERSONNELS => (8, 25),
+        OUVERT_FAMILLES => (9, 8),
+        _ => return None,
+    };
+    let annee = if aujourdhui.month() > 9 {
+        aujourdhui.year() + 1
+    } else {
+        aujourdhui.year()
+    };
+    NaiveDate::from_ymd_opt(annee, mois, jour).filter(|d| *d >= aujourdhui)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -830,7 +880,17 @@ pub struct SuiviActivation {
     pub classes: Vec<LigneActivation>,
     pub relances_auto: bool,
     pub adresses_en_erreur: Vec<AdresseEnErreur>,
+    /// Invitations fermées faute de suite ; une nouvelle invitation les rouvre.
+    #[serde(default)]
+    pub fermes: i64,
+    /// Nombre de jours avant fermeture ; 0 : jamais.
+    #[serde(default)]
+    pub invitations_jours: i16,
 }
+
+/// Message envoyé aux familles, et rappel : ce que la direction relit avant d'ouvrir (MSE-221). Le lien suit le dernier mot.
+pub const MESSAGE_FAMILLES: &str = "Un compte vient de vous être ouvert sur l'ENT de l'établissement de votre enfant. Ce message ne demande jamais votre mot de passe ni un code.\nPour choisir votre mot de passe et activer votre accès, ouvrez ce lien (valable 7 jours)";
+pub const MESSAGE_RELANCE: &str = "Votre compte sur l'ENT de l'établissement n'est pas encore activé. Ce message ne demande jamais votre mot de passe ni un code.\nPour choisir votre mot de passe et activer votre accès, ouvrez ce lien (valable 7 jours)";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AdresseEnErreur {
@@ -982,5 +1042,43 @@ mod tests {
             .iter()
             .skip(1)
             .all(|(c, _)| bandeau_regime(c).is_some()));
+    }
+
+    #[test]
+    fn un_module_n_attend_que_des_etapes_verifiees() {
+        for m in MODULES {
+            for e in etapes_du_module(m.code) {
+                assert!(ETAPES.iter().any(|x| x.0 == *e && x.4), "{} : {e}", m.code);
+            }
+        }
+    }
+
+    #[test]
+    fn dates_conseillees_avant_la_prochaine_rentree() {
+        let d = |a, m, j| NaiveDate::from_ymd_opt(a, m, j).unwrap();
+        assert_eq!(
+            date_conseillee(DONNEES_REELLES, d(2026, 12, 26)),
+            Some(d(2027, 6, 1))
+        );
+        assert_eq!(
+            date_conseillee(OUVERT_PERSONNELS, d(2027, 7, 1)),
+            Some(d(2027, 8, 25))
+        );
+        assert_eq!(date_conseillee(DONNEES_REELLES, d(2027, 7, 1)), None);
+        assert_eq!(
+            date_conseillee(OUVERT_FAMILLES, d(2027, 9, 1)),
+            Some(d(2027, 9, 8))
+        );
+        assert_eq!(date_conseillee("autre", d(2027, 1, 1)), None);
+    }
+
+    #[test]
+    fn un_ancien_reglage_se_lit_encore() {
+        let r: ReglageMiseEnService =
+            serde_json::from_str(r#"{"referent_numerique":null,"referent_support":null,"seuil_personnels":80,"relances_auto":true}"#).unwrap();
+        assert_eq!(r, ReglageMiseEnService::default());
+        assert!(INVITATIONS_JOURS
+            .iter()
+            .any(|(j, _)| *j == r.invitations_jours));
     }
 }

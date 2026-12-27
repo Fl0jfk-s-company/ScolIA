@@ -3670,6 +3670,10 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         if self.email_change.est_gele(user_id).await? {
             return Ok(false);
         }
+        // S-569 : invitation restée sans suite et fermée. Réponse neutre ; l'établissement renvoie une invitation.
+        if self.activation_est_fermee(user_id).await? {
+            return Ok(false);
+        }
         // Réponse HTTP neutre (202) quoi qu'il arrive : si l'URL publique est
         // absente, la messagerie non prête ou l'envoi non confirmé, aucun jeton
         // ne reste actif ; on journalise seulement (côté serveur).

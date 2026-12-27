@@ -1,9 +1,27 @@
 //! Comparaison avec l'outil officiel (MS7) : lecture du fichier, tendance, bilan. Sans vue.
 
-use ent_types::doublon::{DepotVue, EcartVue, DOMAINES_DOUBLON};
-use ent_web_ui::TonEtat;
+use ent_types::doublon::{DepotVue, EcartVue, MesNotesComparees, DOMAINES_DOUBLON};
+use ent_web_ui::{Niveau, TonEtat};
 
 /// Texte d'un tableau exporté : UTF-8, sinon l'encodage des anciens logiciels sous Windows (les accents restent lisibles).
+/// Ce que le professeur lit d'abord.
+pub fn phrase_mes_notes(r: &MesNotesComparees) -> (String, Niveau) {
+    match (r.elements, r.ecarts.len()) {
+        (_, 0) => (
+            format!("Tout concorde : {} élève(s) comparé(s).", r.elements),
+            Niveau::Succes,
+        ),
+        (n, 1) => (
+            format!("Une différence sur {n} élève(s) comparé(s)."),
+            Niveau::Avertissement,
+        ),
+        (n, e) => (
+            format!("{e} différences sur {n} élève(s) comparé(s)."),
+            Niveau::Avertissement,
+        ),
+    }
+}
+
 pub fn decoder(octets: &[u8]) -> String {
     if let Ok(t) = std::str::from_utf8(octets) {
         return t.to_string();
@@ -124,6 +142,23 @@ mod tests {
             depose_le: DateTime::UNIX_EPOCH,
             depose_par: "Direction".into(),
         }
+    }
+
+    #[test]
+    fn bilan_des_notes_du_professeur() {
+        let mut r = MesNotesComparees {
+            elements: 28,
+            concordants: 28,
+            ecarts: Vec::new(),
+        };
+        assert!(phrase_mes_notes(&r).0.starts_with("Tout concorde"));
+        r.ecarts.push(ent_types::doublon::EcartMesNotes {
+            eleve: "X".into(),
+            valeur_scolia: None,
+            valeur_officiel: None,
+            nature: "differentes".into(),
+        });
+        assert!(phrase_mes_notes(&r).0.starts_with("Une différence"));
     }
 
     #[test]

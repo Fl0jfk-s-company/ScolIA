@@ -4,6 +4,8 @@
 mod activation;
 mod contrat;
 mod doublon;
+mod lettres;
+mod mes_notes;
 pub mod modele;
 pub mod modele_doublon;
 mod modules;
@@ -11,6 +13,8 @@ mod modules;
 pub use activation::PageActivation;
 pub use contrat::PageMonContrat;
 pub use doublon::PageDoublon;
+pub use lettres::PageSeanceActivation;
+pub use mes_notes::PageMesNotes;
 pub use modules::PageModules;
 
 use ent_types::mise_en_service::*;
@@ -21,7 +25,7 @@ use ent_web_ui::{
 use leptos::prelude::*;
 use leptos_meta::Title;
 
-use crate::noyau::coquille::use_droits_moteur;
+use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::temps::{date_heure_paris, date_longue};
@@ -49,6 +53,7 @@ pub fn PageMiseEnService() -> impl IntoView {
             {move || a("comptes.activer_lot").then(|| view! { <LienBouton href=navigation::ACTIVATION variante=Variante::Secondaire>"Comptes à activer"</LienBouton> })}
             <LienBouton href=navigation::DOUBLON variante=Variante::Secondaire>"Comparer avec l'ancien logiciel"</LienBouton>
             {move || a("contrat.lire").then(|| view! { <LienBouton href=navigation::MON_CONTRAT variante=Variante::Secondaire>"Mon contrat"</LienBouton> })}
+            <a href="/web/api/mise-en-service/dossier/pdf" target="_blank" rel="noopener">"Dossier à imprimer (nouvel onglet)"</a>
         </p>
         {move || match donnees.get() {
             None => view! { <Squelette lignes=8 libelle="Vérification en cours…"/> }.into_any(),
@@ -130,6 +135,8 @@ fn Porte(porte: PorteVue, gerer: bool, ouvrir: bool, recharger: Callback<()>) ->
         });
     };
     let champ_date = format!("mes-date-{}", porte.code);
+    let conseillee = date_conseillee(&porte.code, crate::noyau::temps::aujourdhui())
+        .filter(|d| porte.prevue_le != Some(*d));
     let champ_motif = format!("mes-motif-{}", porte.code);
     view! {
         <section class="mes-porte" aria-labelledby=titre_ref>
@@ -163,6 +170,11 @@ fn Porte(porte: PorteVue, gerer: bool, ouvrir: bool, recharger: Callback<()>) ->
                 <form class="mac-formulaire mac-formulaire--ligne" on:submit=planifier novalidate>
                     <ChampTexte id=champ_date libelle="Date visée (pour s'organiser)" valeur=prevue genre="date"/>
                     <Bouton soumettre=true variante=Variante::Secondaire>"Noter la date"</Bouton>
+                    {conseillee.map(|d| view! {
+                        <Bouton variante=Variante::Discret on_click=Callback::new(move |_| prevue.set(d.to_string()))>
+                            {format!("Date conseillée : {}", date_longue(d))}
+                        </Bouton>
+                    })}
                 </form>
             })}
         </section>
@@ -341,6 +353,8 @@ fn Reglage(
     let support = id(reglage.referent_support);
     let seuil = RwSignal::new(reglage.seuil_personnels.to_string());
     let relances = RwSignal::new(reglage.relances_auto);
+    let fermeture = RwSignal::new(reglage.invitations_jours.to_string());
+    let durees = modele::choix_fermeture(reglage.invitations_jours);
     let mut choix = vec![(String::new(), "Personne pour l'instant".to_string())];
     choix.extend(referents.into_iter().map(|p| (p.id.to_string(), p.nom)));
     let choix2 = choix.clone();
@@ -357,6 +371,7 @@ fn Reglage(
             referent_support: support.get_untracked().parse().ok(),
             seuil_personnels: s,
             relances_auto: relances.get_untracked(),
+            invitations_jours: fermeture.get_untracked().parse().unwrap_or(60),
         };
         ecriture.lancer(async move {
             session::client().mise_en_service_regler(&b).await?;
@@ -371,6 +386,8 @@ fn Reglage(
                 <Selection id="mes-ref-sup" libelle="Référent des familles" valeur=support options=choix2 aide="Répond aux difficultés de connexion."/>
                 <ChampTexte id="mes-seuil" libelle="Comptes du personnel à activer avant d'ouvrir (en %)" valeur=seuil inputmode="numeric"/>
                 <Case id="mes-relances" libelle="Relancer seul les comptes non activés, trois jours puis dix jours après l'invitation" coche=relances/>
+                <Selection id="mes-fermeture" libelle="Fermer une invitation restée sans réponse" valeur=fermeture options=durees
+                    aide="Le compte reste au dossier. Une nouvelle invitation ou une lettre le rouvre."/>
                 <RetourEcriture ecriture=ecriture/>
                 <p><Bouton soumettre=true en_cours=Signal::derive(move || ecriture.en_cours.get())>"Enregistrer"</Bouton></p>
             </form>
@@ -419,10 +436,17 @@ pub fn BandeauModule(
     #[prop(into)] chemin: Signal<String>,
 ) -> impl IntoView {
     let phrase = Memo::new(move |_| etat.with(|e| modele::bandeau(e, &chemin.get())));
+    // Notes en doublon : le professeur vérifie les siennes d'ici (MSE-206).
+    let droits = use_droits();
+    let comparer = Memo::new(move |_| {
+        droits.get().mes_classes && etat.with(|e| modele::notes_a_comparer(e, &chemin.get()))
+    });
     move || {
         phrase.get().map(|p| {
             view! {
-                <div class="mes-regime"><Alerte niveau=Niveau::Info titre=p/></div>
+                <div class="mes-regime"><Alerte niveau=Niveau::Info titre=p>
+                    {comparer.get().then(|| view! { <p><a href=navigation::COMPARER_MES_NOTES>"Comparer mes notes avec l'autre logiciel"</a></p> })}
+                </Alerte></div>
             }
         })
     }

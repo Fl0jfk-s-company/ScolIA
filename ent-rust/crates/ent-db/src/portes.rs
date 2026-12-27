@@ -79,20 +79,34 @@ pub(crate) const COMPTE_ACTIVE: &str = "(NOT u.activation_attendue
     OR EXISTS (SELECT 1 FROM ent_passkey_credential k WHERE k.user_id = u.id)
     OR EXISTS (SELECT 1 FROM ent_session s WHERE s.user_id = u.id))";
 
-async fn reglage(conn: &mut PgConnection, etab: Uuid) -> Result<ReglageMiseEnService, EntDbError> {
-    let l: Option<(Option<Uuid>, Option<Uuid>, i16, bool)> = sqlx::query_as(
-        "SELECT referent_numerique, referent_support, seuil_personnels, relances_auto FROM mes_reglage WHERE etablissement_id = $1",
+pub(crate) async fn reglage(conn: &mut PgConnection, etab: Uuid) -> Result<ReglageMiseEnService, EntDbError> {
+    let l: Option<(Option<Uuid>, Option<Uuid>, i16, bool, i16)> = sqlx::query_as(
+        "SELECT referent_numerique, referent_support, seuil_personnels, relances_auto, invitations_jours FROM mes_reglage WHERE etablissement_id = $1",
     )
     .bind(etab)
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(l.map_or_else(ReglageMiseEnService::default, |(a, b, c, d)| ReglageMiseEnService {
+    Ok(l.map_or_else(ReglageMiseEnService::default, |(a, b, c, d, e)| ReglageMiseEnService {
         referent_numerique: a,
         referent_support: b,
         seuil_personnels: c,
         relances_auto: d,
+        invitations_jours: e,
     }))
+}
+
+/// Constat d'une étape que le système vérifie seul.
+fn sql_etape(code: &str) -> &'static str {
+    match code {
+        "identite" => "SELECT EXISTS (SELECT 1 FROM ent_etablissement_profil WHERE etablissement_id = $1 AND uai IS NOT NULL)",
+        "annee" => "SELECT EXISTS (SELECT 1 FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante)",
+        "classes" => "SELECT EXISTS (SELECT 1 FROM ent_classe c JOIN ent_annee_scolaire a ON a.etablissement_id = c.etablissement_id AND a.id = c.annee_id WHERE c.etablissement_id = $1 AND a.courante)",
+        "personnels" => "SELECT EXISTS (SELECT 1 FROM ent_membership WHERE etablissement_id = $1 AND role = 'prof')",
+        "eleves" => "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND status = 'actif')",
+        "emploi_du_temps" => "SELECT EXISTS (SELECT 1 FROM ent_edt_creneau WHERE etablissement_id = $1)",
+        _ => "SELECT EXISTS (SELECT 1 FROM rgp_gouvernance WHERE etablissement_id = $1 AND dpo_nom IS NOT NULL)",
+    }
 }
 
 /// Constat du système pour un prérequis : rempli ou non, et ce qu'il a vu.
@@ -346,16 +360,7 @@ impl PgEnt {
         let mut etapes = Vec::new();
         for (code, titre, description, lien, automatique) in ETAPES {
             let faite = if *automatique {
-                let sql = match *code {
-                    "identite" => "SELECT EXISTS (SELECT 1 FROM ent_etablissement_profil WHERE etablissement_id = $1 AND uai IS NOT NULL)",
-                    "annee" => "SELECT EXISTS (SELECT 1 FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante)",
-                    "classes" => "SELECT EXISTS (SELECT 1 FROM ent_classe c JOIN ent_annee_scolaire a ON a.etablissement_id = c.etablissement_id AND a.id = c.annee_id WHERE c.etablissement_id = $1 AND a.courante)",
-                    "personnels" => "SELECT EXISTS (SELECT 1 FROM ent_membership WHERE etablissement_id = $1 AND role = 'prof')",
-                    "eleves" => "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND status = 'actif')",
-                    "emploi_du_temps" => "SELECT EXISTS (SELECT 1 FROM ent_edt_creneau WHERE etablissement_id = $1)",
-                    _ => "SELECT EXISTS (SELECT 1 FROM rgp_gouvernance WHERE etablissement_id = $1 AND dpo_nom IS NOT NULL)",
-                };
-                vrai(&mut tx, etab, sql).await?
+                vrai(&mut tx, etab, sql_etape(code)).await?
             } else {
                 cochees.iter().any(|c| c == code)
             };
@@ -605,6 +610,9 @@ impl PgEnt {
         if !(0..=100).contains(&b.seuil_personnels) {
             return Err(refus("la part va de 0 à 100 %"));
         }
+        if b.invitations_jours != 0 && !(15..=365).contains(&b.invitations_jours) {
+            return Err(refus("une invitation se ferme après 15 à 365 jours, ou jamais"));
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         for r in [b.referent_numerique, b.referent_support].into_iter().flatten() {
             let ok: bool = sqlx::query_scalar(
@@ -621,10 +629,10 @@ impl PgEnt {
             }
         }
         sqlx::query(
-            "INSERT INTO mes_reglage (etablissement_id, referent_numerique, referent_support, seuil_personnels, relances_auto, modifie_par)
-             VALUES ($1,$2,$3,$4,$5,$6)
+            "INSERT INTO mes_reglage (etablissement_id, referent_numerique, referent_support, seuil_personnels, relances_auto, modifie_par, invitations_jours)
+             VALUES ($1,$2,$3,$4,$5,$6,$7)
              ON CONFLICT (etablissement_id) DO UPDATE SET referent_numerique = $2, referent_support = $3, seuil_personnels = $4,
-                 relances_auto = $5, modifie_par = $6, modifie_le = now()",
+                 relances_auto = $5, modifie_par = $6, invitations_jours = $7, modifie_le = now()",
         )
         .bind(etab)
         .bind(b.referent_numerique)
@@ -632,16 +640,21 @@ impl PgEnt {
         .bind(b.seuil_personnels)
         .bind(b.relances_auto)
         .bind(acteur)
+        .bind(b.invitations_jours)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
         let oui = if b.relances_auto { "oui" } else { "non" };
+        let fin = match b.invitations_jours {
+            0 => "jamais fermées".to_string(),
+            j => format!("fermées après {j} jours"),
+        };
         journal_mes(
             &mut tx,
             etab,
             Some(acteur),
             "reglage",
-            &format!("Référents et seuils enregistrés ({} % des personnels, relances automatiques : {oui})", b.seuil_personnels),
+            &format!("Référents et seuils enregistrés ({} % des personnels, relances automatiques : {oui}, invitations {fin})", b.seuil_personnels),
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -751,6 +764,13 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        // Ce que chaque module attend encore : seulement ce que le système constate seul.
+        let mut manquent: Vec<(&str, &str)> = Vec::new();
+        for (code, titre, _, _, _) in ETAPES.iter().filter(|e| e.4) {
+            if !vrai(&mut tx, etab, sql_etape(code)).await? {
+                manquent.push((code, titre));
+            }
+        }
         Ok(MODULES
             .iter()
             .map(|m| {
@@ -766,6 +786,10 @@ impl PgEnt {
                     avise_familles: (m.code == MODULE_QUI_AVISE).then(|| x.is_some_and(|x| x.6)),
                     modifie_le: x.map(|x| x.4),
                     modifie_par: x.map(|x| x.5.clone()),
+                    a_preparer: etapes_du_module(m.code)
+                        .iter()
+                        .filter_map(|e| manquent.iter().find(|(c, _)| c == e).map(|(_, t)| (*t).to_string()))
+                        .collect(),
                 }
             })
             .collect())

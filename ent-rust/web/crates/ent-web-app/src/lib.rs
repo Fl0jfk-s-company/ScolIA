@@ -75,6 +75,8 @@ pub fn App() -> impl IntoView {
                 // Mot de passe oublié et choix du mot de passe : adresses des e-mails d'`ent-api`, sans session.
                 <Route path=path!("/mot-de-passe-oublie") view=modules::mot_de_passe::PageMotDePasseOublie/>
                 <Route path=path!("/reset-mot-de-passe") view=modules::mot_de_passe::PageNouveauMotDePasse/>
+                // Lettre d'activation imprimée (socle 28, MSE-286) : le code suit un « # ».
+                <Route path=path!("/web/activer") view=modules::mot_de_passe::PageActiver/>
                 // Obligation légale : pages publiques, sans compte.
                 <Route path=path!("/mentions-legales") view=modules::mentions::PageMentionsLegales/>
                 <Route path=path!("/confidentialite") view=modules::mentions::PageConfidentialite/>
@@ -113,6 +115,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("direction/mise-en-service") view=modules::mise_en_service::PageMiseEnService/>
                         <Route path=path!("direction/modules") view=modules::mise_en_service::PageModules/>
                         <Route path=path!("direction/doublon") view=modules::mise_en_service::PageDoublon/>
+                        <Route path=path!("activation-classe") view=modules::mise_en_service::PageSeanceActivation/>
+                        <Route path=path!("comparer-mes-notes") view=modules::mise_en_service::PageMesNotes/>
                         <Route path=path!("direction/activation") view=modules::mise_en_service::PageActivation/>
                         <Route path=path!("direction/contrat") view=modules::mise_en_service::PageMonContrat/>
                         <Route path=path!("direction/accueils") view=modules::mon_accueil::PageGestionAccueils/>

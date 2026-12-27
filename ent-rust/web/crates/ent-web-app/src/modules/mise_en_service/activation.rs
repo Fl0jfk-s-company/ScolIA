@@ -1,9 +1,10 @@
 //! `/web/direction/activation` (MS6) : qui a activé son compte, adresses à corriger, et le guichet pour les personnes présentes.
 
+use ent_types::activation_lettre::ImprimerLettres;
 use ent_types::mise_en_service::*;
 use ent_web_ui::{
-    Alerte, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, Taille,
-    Variante,
+    Alerte, Bouton, ChampTexte, EnTetePage, EtatVide, LienBouton, Niveau, Selection, Squelette,
+    Taille, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -11,8 +12,8 @@ use leptos_meta::Title;
 use super::modele;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
-use crate::noyau::session;
 use crate::noyau::temps::date_heure_paris;
+use crate::noyau::{navigation, session};
 
 #[component]
 pub fn PageActivation() -> impl IntoView {
@@ -35,6 +36,11 @@ pub fn PageActivation() -> impl IntoView {
             Some(Ok(s)) => view! { <Suivi s=s/> }.into_any(),
         }}
         <Guichet recharger=recharger/>
+        <super::lettres::Lettres recharger=recharger/>
+        <p class="mac-liens">
+            <LienBouton href=navigation::ACTIVATION_CLASSE variante=Variante::Secondaire>"Activer les comptes en classe"</LienBouton>
+            <a href="/web/activer" target="_blank" rel="noopener">"Voir la page où l'on saisit la lettre (nouvel onglet)"</a>
+        </p>
     }
 }
 
@@ -71,6 +77,7 @@ fn Suivi(s: SuiviActivation) -> impl IntoView {
     } else {
         "Les relances automatiques sont coupées (réglage de la mise en service)."
     };
+    let fermees = modele::phrase_fermees(s.fermes, s.invitations_jours);
     let sans_classe = s.classes.is_empty();
     let erreurs = s.adresses_en_erreur;
     view! {
@@ -78,6 +85,11 @@ fn Suivi(s: SuiviActivation) -> impl IntoView {
             <h2 id="act-pop">"Vue d'ensemble"</h2>
             <Tableau titre="Comptes par population" lignes=s.populations/>
             <p class="texte-attenue">{relances}</p>
+            <p class="texte-attenue">{fermees}</p>
+            <details class="mac-details">
+                <summary>"Relire le message envoyé aux familles"</summary>
+                {modele::message_en_clair(MESSAGE_FAMILLES).into_iter().map(|l| view! { <p>{l}</p> }).collect_view()}
+            </details>
         </section>
         <section class="mac-section" aria-labelledby="act-classes">
             <h2 id="act-classes">"Élèves et familles par classe"</h2>
@@ -175,6 +187,10 @@ fn Guichet(recharger: Callback<()>) -> impl IntoView {
                                     Ok("Lien prêt.".to_string())
                                 });
                             })>"Montrer le lien"</Bouton>
+                            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                                let b = ImprimerLettres { compte_id: Some(id), ..Default::default() };
+                                ecriture.lancer(super::lettres::telecharger(b));
+                            })>"Imprimer sa lettre"</Bouton>
                             <Bouton variante=Variante::Discret on_click=Callback::new(move |_| choisi.set(None))>"Annuler"</Bouton>
                         </p>
                     </div>

@@ -110,7 +110,7 @@ pub const TACHES: &[TacheDeclaree] = &[
     t(
         "comptes.relances_activation",
         28,
-        "Rappel des comptes invités jamais activés, trois jours puis dix jours après",
+        "Rappel des comptes invités jamais activés (trois puis dix jours après), fermeture des invitations sans suite",
         3600,
         false,
     ),

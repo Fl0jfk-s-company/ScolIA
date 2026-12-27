@@ -57,6 +57,8 @@ const ROUTES_EMETTRICES: &[&str] = &[
 const ROUTES_PUBLIQUES: &[&str] = &[
     "/auth/forgot-password",
     "/auth/reset-password",
+    "/activation/lettre",
+    "/activation/lettre/confirmer",
     "/auth/passkey/recuperation",
     "/auth/passkey/recuperation/confirmer",
     "/auth/passkey/recuperation/annuler",

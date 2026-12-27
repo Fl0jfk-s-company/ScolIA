@@ -332,6 +332,9 @@ pub const SITUATIONS_ELEVE: &str = "/web/situations-eleve";
 pub const MISE_EN_SERVICE: &str = "/web/direction/mise-en-service";
 pub const MODULES: &str = "/web/direction/modules";
 pub const ACTIVATION: &str = "/web/direction/activation";
+/// Séance d'activation du professeur principal, et comparaison de ses propres notes pendant l'année de doublon.
+pub const ACTIVATION_CLASSE: &str = "/web/activation-classe";
+pub const COMPARER_MES_NOTES: &str = "/web/comparer-mes-notes";
 pub const MON_CONTRAT: &str = "/web/direction/contrat";
 pub const DOUBLON: &str = "/web/direction/doublon";
 pub const SUPPORT: &str = "/web/support";
@@ -1707,6 +1710,14 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         || (droits.personnel && moteur.a_sur_perimetre("conseils.gerer"))
     {
         v.push(entree("Orientation", ORIENTATION, NomIcone::Salle));
+    }
+    // Professeur principal : activer les comptes de sa classe, lettres en main (MSE-291).
+    if droits.mes_classes && moteur.a_sur_perimetre("conseils.gerer") {
+        v.push(entree(
+            "Activer ma classe",
+            ACTIVATION_CLASSE,
+            NomIcone::Personne,
+        ));
     }
     if moteur.a_etablissement("bourses.gerer") {
         v.push(entree("Bourses", BOURSES, NomIcone::Salle));

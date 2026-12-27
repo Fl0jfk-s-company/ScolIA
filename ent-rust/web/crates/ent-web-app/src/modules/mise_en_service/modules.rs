@@ -91,6 +91,7 @@ fn Module(m: ModuleVue, recharger: Callback<()>) -> impl IntoView {
             m.modifie_par.unwrap_or_default()
         )
     });
+    let manque = super::modele::phrase_a_preparer(&m.a_preparer).filter(|_| actif);
     let bouton = if actif { "Fermer" } else { "Rouvrir" };
     let accessible = format!("{bouton} le module {}", m.titre);
     let (id_regime, id_essai) = (
@@ -105,6 +106,7 @@ fn Module(m: ModuleVue, recharger: Callback<()>) -> impl IntoView {
                 {m.essai.then(|| view! { <Badge libelle="Essai" ton=TonEtat::Info/> })}
             </div>
             <p class="texte-attenue">{m.description}</p>
+            {manque.map(|m| view! { <p>{m}</p> })}
             {trace.map(|t| view! { <p class="texte-attenue">{t}</p> })}
             <RetourEcriture ecriture=ecriture/>
             <div class="mac-liens">

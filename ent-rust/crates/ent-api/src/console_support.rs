@@ -207,8 +207,11 @@ async fn executer_service(args: &[String]) -> Result<(String, i32), String> {
         "surveiller" => {
             let l = ent.plateforme_surveiller().await.map_err(t)?;
             let alerte = l.iter().any(|x| x.avis_non_partis > 0 || x.envois_en_retard > 0);
-            let mut out = vec!["Établissement\tAvis d'absence du jour\tNon partis\tEnvois en retard\tEnvois en échec (24 h)".to_string()];
-            out.extend(l.iter().map(|x| format!("{}\t{}\t{}\t{}\t{}", x.slug, x.avis_du_jour, x.avis_non_partis, x.envois_en_retard, x.envois_en_echec)));
+            let mut out = vec!["Établissement\tAvis d'absence du jour\tNon partis\tEnvois en retard\tEnvois en échec (24 h)\tComptes\tActivés\tAvec passkey".to_string()];
+            out.extend(l.iter().map(|x| {
+                let avis = format!("{}\t{}\t{}\t{}\t{}", x.slug, x.avis_du_jour, x.avis_non_partis, x.envois_en_retard, x.envois_en_echec);
+                format!("{avis}\t{}\t{}\t{}", x.comptes, x.actives, x.avec_passkey)
+            }));
             return Ok((out.join("\n"), if alerte { 2 } else { 0 }));
         }
         "incident" => {

@@ -18,6 +18,7 @@ pub mod acces_traces;
 pub mod accords_renouvellement;
 pub mod accueil;
 pub mod accueil_public;
+pub mod activation_lettre;
 pub mod afaire;
 pub mod agenda;
 pub mod aide;

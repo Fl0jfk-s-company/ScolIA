@@ -11,7 +11,7 @@ fn d(a: i32, m: u32, j: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(a, m, j).unwrap()
 }
 
-fn interdit<T>(r: &Result<T, EntDbError>) -> bool {
+pub(crate) fn interdit<T>(r: &Result<T, EntDbError>) -> bool {
     matches!(r, Err(EntDbError::Forbidden))
 }
 
@@ -20,7 +20,7 @@ fn atteste(rempli: bool, deroger: bool, r: &str) -> AttesterPrerequis {
 }
 
 /// Établissement à soi : ces essais ferment des portes et suspendent un contrat.
-async fn etab_neuf(ent: &PgEnt, cast: &crate::seed::LaboCast) -> (Uuid, Uuid, Uuid) {
+pub(crate) async fn etab_neuf(ent: &PgEnt, cast: &crate::seed::LaboCast) -> (Uuid, Uuid, Uuid) {
     let etab = Uuid::new_v4();
     let sfx = &etab.simple().to_string()[..10];
     sqlx::query("INSERT INTO ent_etablissement (id, slug, nom) VALUES ($1, $2, $3)")
@@ -42,7 +42,7 @@ async fn etab_neuf(ent: &PgEnt, cast: &crate::seed::LaboCast) -> (Uuid, Uuid, Uu
     (etab, cast.direction.user_id, cast.administratif.user_id)
 }
 
-async fn compte(ent: &PgEnt, etab: Uuid, role: &str, nom: &str, invite_depuis: Option<i64>) -> Uuid {
+pub(crate) async fn compte(ent: &PgEnt, etab: Uuid, role: &str, nom: &str, invite_depuis: Option<i64>) -> Uuid {
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_user (id, email, password_hash, display_name, activation_attendue) VALUES ($1, $2, '!', $3, true)",

@@ -116,6 +116,9 @@ async fn avis_non_partis(conn: &mut PgConnection, etab: Uuid) -> Result<AvisNonP
                              WHERE d.etablissement_id = a.etablissement_id AND d.avis_id = a.id AND r.canal <> 'inapp'
                                AND (r.statut IN ('echec_temporaire', 'echec_definitif')
                                     OR (r.statut IN ('planifiee', 'reservee') AND r.planifiee_pour < now() - make_interval(mins => $2)))))
+                -- Famille déjà jointe depuis l'absence (MSE-133) : plus personne à appeler.
+                AND NOT EXISTS (SELECT 1 FROM ent_asd_contact k WHERE k.etablissement_id = a.etablissement_id AND k.eleve_id = a.eleve_id
+                                   AND k.issue IN ('joint', 'message_laisse') AND k.cree_le >= a.effet_le)
            FROM ent_ntf_avis a JOIN ent_eleve e ON e.etablissement_id = a.etablissement_id AND e.id = a.eleve_id
           WHERE a.etablissement_id = $1 AND a.nature = 'vie_scolaire.absence_constatee' AND a.statut <> 'annule' AND a.statut <> 'gele'
             AND a.confirme_apres < now() - make_interval(mins => $2)
@@ -428,7 +431,29 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-            out.push(Surveillance { etab, slug, avis_du_jour: a.avis_du_jour, avis_non_partis: a.total, envois_en_retard: retard, envois_en_echec: echecs });
+            // Bascule passkey d'un établissement (MSE-224) : où en sont les comptes, sans en nommer aucun.
+            let (comptes, actives, avec_passkey): (i64, i64, i64) = sqlx::query_as(&format!(
+                "SELECT count(*), count(*) FILTER (WHERE {}),
+                        count(*) FILTER (WHERE EXISTS (SELECT 1 FROM ent_passkey_credential k2 WHERE k2.user_id = u.id))
+                   FROM ent_membership m JOIN ent_user u ON u.id = m.user_id
+                  WHERE m.etablissement_id = $1 AND ent_acces_ouvert(u.id, $1)",
+                crate::portes::COMPTE_ACTIVE
+            ))
+            .bind(etab)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            out.push(Surveillance {
+                etab,
+                slug,
+                avis_du_jour: a.avis_du_jour,
+                avis_non_partis: a.total,
+                envois_en_retard: retard,
+                envois_en_echec: echecs,
+                comptes,
+                actives,
+                avec_passkey,
+            });
         }
         Ok(out)
     }
@@ -442,6 +467,9 @@ pub struct Surveillance {
     pub avis_non_partis: i64,
     pub envois_en_retard: i64,
     pub envois_en_echec: i64,
+    pub comptes: i64,
+    pub actives: i64,
+    pub avec_passkey: i64,
 }
 
 async fn point(conn: &mut PgConnection, incident: Uuid, texte: &str) -> Result<(), EntDbError> {

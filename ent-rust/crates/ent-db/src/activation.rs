@@ -22,12 +22,15 @@ fn ligne((libelle, comptes, invites, actives, avec_passkey, en_erreur): Compte6)
     LigneActivation { libelle, comptes, invites, actives, avec_passkey, en_erreur }
 }
 
+/// Invitation restée sans suite et fermée (S-569), sur `u` et l'établissement `$1`. Une invitation plus récente la rouvre.
+pub(crate) const FERMEE: &str = "EXISTS (SELECT 1 FROM mes_activation_fermee f
+    WHERE f.etablissement_id = $1 AND f.compte_id = u.id AND f.le > coalesce(u.derniere_invitation_le, '-infinity'))";
+
 /// Colonnes de comptage communes aux populations et aux classes, sur `u` (compte).
 fn compteurs() -> String {
     format!(
         "count(DISTINCT u.id),
-         count(DISTINCT u.id) FILTER (WHERE NOT {COMPTE_ACTIVE} AND EXISTS
-             (SELECT 1 FROM ent_password_reset r WHERE r.user_id = u.id)),
+         count(DISTINCT u.id) FILTER (WHERE NOT {COMPTE_ACTIVE} AND u.derniere_invitation_le IS NOT NULL AND NOT {FERMEE}),
          count(DISTINCT u.id) FILTER (WHERE {COMPTE_ACTIVE}),
          count(DISTINCT u.id) FILTER (WHERE EXISTS (SELECT 1 FROM ent_passkey_credential k2 WHERE k2.user_id = u.id)),
          count(DISTINCT u.id) FILTER (WHERE NOT {COMPTE_ACTIVE} AND EXISTS (SELECT 1 FROM mes_relance e
@@ -69,11 +72,15 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let auto: Option<bool> = sqlx::query_scalar("SELECT relances_auto FROM mes_reglage WHERE etablissement_id = $1")
-            .bind(etab)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
+        let r = crate::portes::reglage(&mut tx, etab).await?;
+        let fermes: i64 = sqlx::query_scalar(&format!(
+            "SELECT count(*) FROM ent_membership m JOIN ent_user u ON u.id = m.user_id
+              WHERE m.etablissement_id = $1 AND ent_acces_ouvert(u.id, $1) AND NOT {COMPTE_ACTIVE} AND {FERMEE}"
+        ))
+        .bind(etab)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         // Un élève en confidentialité renforcée ou une adresse protégée n'est pas nommé ici : il reste compté.
         let erreurs: Vec<(Uuid, String, String, DateTime<Utc>)> = sqlx::query_as(&format!(
             "SELECT DISTINCT ON (u.id) u.id, coalesce(nullif(btrim(u.display_name), ''), u.email), u.email, r.le
@@ -89,7 +96,9 @@ impl PgEnt {
         Ok(SuiviActivation {
             populations: populations.into_iter().map(ligne).collect(),
             classes: classes.into_iter().map(ligne).collect(),
-            relances_auto: auto.unwrap_or(true),
+            relances_auto: r.relances_auto,
+            fermes,
+            invitations_jours: r.invitations_jours,
             adresses_en_erreur: erreurs
                 .into_iter()
                 .map(|(compte_id, nom, courriel, le)| AdresseEnErreur { compte_id, nom, courriel, le })
@@ -108,20 +117,19 @@ impl PgEnt {
         let dus: Vec<(Uuid, String, i16)> = sqlx::query_as(&format!(
             "SELECT u.id, m.role, (1 + coalesce(d.rang, 0))::smallint
                FROM ent_membership m JOIN ent_user u ON u.id = m.user_id
-               JOIN LATERAL (SELECT min(created_at) AS invite_le FROM ent_password_reset WHERE user_id = u.id) i
-                 ON i.invite_le IS NOT NULL
                LEFT JOIN LATERAL (SELECT max(rang) AS rang, bool_or(resultat = 'echec') AS echec FROM mes_relance
                                    WHERE etablissement_id = $1 AND compte_id = u.id) d ON true
               WHERE m.etablissement_id = $1 AND u.activation_attendue AND NOT {COMPTE_ACTIVE} AND ent_acces_ouvert(u.id, $1)
                 AND coalesce((SELECT relances_auto FROM mes_reglage WHERE etablissement_id = $1), true)
                 AND NOT coalesce(d.echec, false)
-                AND i.invite_le <= $2 - make_interval(days => CASE coalesce(d.rang, 0) WHEN 0 THEN 3 WHEN 1 THEN 10 ELSE 100000 END)
-                AND NOT EXISTS (SELECT 1 FROM ent_password_reset r2 WHERE r2.user_id = u.id AND r2.created_at > $2 - interval '24 hours')
+                AND NOT {FERMEE}
+                AND u.premiere_invitation_le <= $2 - make_interval(days => CASE coalesce(d.rang, 0) WHEN 0 THEN 3 WHEN 1 THEN 10 ELSE 100000 END)
+                AND u.derniere_invitation_le <= $2 - interval '24 hours'
                 AND NOT EXISTS (SELECT 1 FROM eleve_compte_suspendu cs WHERE cs.etablissement_id = $1 AND cs.user_id = u.id)
                 AND NOT EXISTS (SELECT 1 FROM ent_personne pe JOIN ent_personne_reserve pr
                                     ON pr.etablissement_id = pe.etablissement_id AND pr.personne_id = pe.id
                                  WHERE pe.etablissement_id = $1 AND pe.user_id = u.id AND pr.ne_pas_solliciter)
-              ORDER BY i.invite_le, u.id LIMIT $3"
+              ORDER BY u.premiere_invitation_le, u.id LIMIT $3"
         ))
         .bind(etab)
         .bind(maintenant)
@@ -157,7 +165,7 @@ impl PgEnt {
                     url,
                     7 * 24 * 60,
                     "Rappel : activez votre compte ENT",
-                    "Votre compte sur l'ENT de l'établissement n'est pas encore activé. Ce message ne demande jamais votre mot de passe ni un code.\nPour activer votre accès, ouvrez ce lien (valable 7 jours)",
+                    MESSAGE_RELANCE,
                 )
                 .await
                 .is_ok();
@@ -183,9 +191,72 @@ impl PgEnt {
         Ok(n)
     }
 
+    /// Ferme les invitations restées sans suite (S-569). Le compte et la personne restent au dossier : seule l'activation par
+    /// « mot de passe oublié » n'est plus possible, jusqu'à la prochaine invitation, lettre ou activation au guichet.
+    pub async fn activation_fermer(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<i64, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let jours = crate::portes::reglage(&mut tx, etab).await?.invitations_jours;
+        // Lettres et séances anciennes : trois mois après leur fin, elles ne servent plus à rien.
+        for sql in [
+            "DELETE FROM mes_lettre_activation WHERE etablissement_id = $1 AND expire_le < $2 - interval '90 days'",
+            "DELETE FROM mes_seance_activation s WHERE s.etablissement_id = $1 AND s.expire_le < $2 - interval '90 days'
+                AND NOT EXISTS (SELECT 1 FROM mes_lettre_activation l WHERE l.etablissement_id = s.etablissement_id AND l.seance_id = s.id)",
+        ] {
+            sqlx::query(sql).bind(etab).bind(maintenant).execute(&mut *tx).await.map_err(db)?;
+        }
+        if jours <= 0 {
+            tx.commit().await.map_err(db)?;
+            return Ok(0);
+        }
+        let n = sqlx::query(&format!(
+            "INSERT INTO mes_activation_fermee (etablissement_id, compte_id, le)
+             SELECT $1, u.id, $2 FROM ent_membership m JOIN ent_user u ON u.id = m.user_id
+              WHERE m.etablissement_id = $1 AND NOT {COMPTE_ACTIVE} AND NOT {FERMEE}
+                AND u.derniere_invitation_le <= $2 - make_interval(days => $3)
+             ON CONFLICT (etablissement_id, compte_id) DO UPDATE SET le = EXCLUDED.le"
+        ))
+        .bind(etab)
+        .bind(maintenant)
+        .bind(i32::from(jours))
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected() as i64;
+        if n > 0 {
+            journal_mes(&mut tx, etab, None, "compte", &format!("{n} invitation(s) fermée(s), sans suite depuis {jours} jours")).await?;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(n)
+    }
+
+    /// Compte jamais activé dont toutes les invitations sont fermées : « mot de passe oublié » n'envoie rien.
+    pub(crate) async fn activation_est_fermee(&self, compte: Uuid) -> Result<bool, EntDbError> {
+        let ouverts: Vec<(Uuid, String)> = self.auth.list_memberships_for_user(compte).await?;
+        if ouverts.is_empty() {
+            return Ok(false);
+        }
+        for (etab, _) in ouverts {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let fermee: bool =
+                sqlx::query_scalar(&format!("SELECT EXISTS (SELECT 1 FROM ent_user u WHERE u.id = $2 AND NOT {COMPTE_ACTIVE} AND {FERMEE})"))
+                    .bind(etab)
+                    .bind(compte)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(db)?;
+            if !fermee {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     pub async fn activation_relancer_partout(&self, url: &str) -> Result<i64, EntDbError> {
         let mut n = 0;
         for etab in etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("activation_relances")).await? {
+            if let Err(e) = self.activation_fermer(etab, Utc::now()).await {
+                tracing::warn!(error = %e, "invitations sans suite non fermées");
+            }
             match self.activation_relancer(etab, url, Utc::now()).await {
                 Ok(x) => n += x,
                 Err(e) => tracing::warn!(error = %e, "relances d'activation non faites"),
@@ -229,7 +300,7 @@ impl PgEnt {
         Ok(v)
     }
 
-    async fn guichet_visible(&self, etab: Uuid, acteur: Uuid, role: &str, compte: Uuid, profil: &str) -> Result<bool, EntDbError> {
+    pub(crate) async fn guichet_visible(&self, etab: Uuid, acteur: Uuid, role: &str, compte: Uuid, profil: &str) -> Result<bool, EntDbError> {
         if profil != Role::Eleve.as_str() {
             return Ok(true);
         }

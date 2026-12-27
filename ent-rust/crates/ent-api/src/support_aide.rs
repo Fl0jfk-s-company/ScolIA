@@ -24,6 +24,7 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/mise-en-service/doublon", get(doublon).post(doublon_deposer))
+        .route("/mise-en-service/doublon/mes-notes", post(mes_notes))
         .route("/mise-en-service/doublon/{id}", get(doublon_ecarts))
         .route("/mise-en-service/doublon/ecarts/{id}", put(doublon_traiter))
         .route("/support", get(support).post(support_ouvrir))
@@ -48,6 +49,16 @@ async fn doublon_deposer(State(s): State<AppState>, se: EntSession, Json(b): Jso
         .doublon_deposer(se.etablissement_id, se.user_id, &se.role, &b, &officiel)
         .await
         .map(|id| (StatusCode::CREATED, Json(id)))
+        .map_err(map_db)
+}
+
+/// Le professeur compare ses propres notes ; rien n'est gardé (MSE-206).
+async fn mes_notes(State(s): State<AppState>, se: EntSession, Json(b): Json<ComparerMesNotes>) -> Res<Json<MesNotesComparees>> {
+    let officiel = lire_tableau("moyennes", &b.tableau).map_err(|m| (StatusCode::UNPROCESSABLE_ENTITY, m))?;
+    s.ent
+        .doublon_mes_notes(se.etablissement_id, se.user_id, b.cours_id, b.periode_id, &officiel)
+        .await
+        .map(Json)
         .map_err(map_db)
 }
 

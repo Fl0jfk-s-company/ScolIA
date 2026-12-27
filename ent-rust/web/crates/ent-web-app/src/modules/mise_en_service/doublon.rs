@@ -23,7 +23,9 @@ const PAGE: usize = 100;
 
 /// Octets du fichier choisi ; `None` si aucun.
 #[cfg(target_arch = "wasm32")]
-async fn octets_choisis(input: &web_sys::HtmlInputElement) -> Result<Option<Vec<u8>>, String> {
+pub(super) async fn octets_choisis(
+    input: &web_sys::HtmlInputElement,
+) -> Result<Option<Vec<u8>>, String> {
     let Some(f) = input.files().and_then(|l| l.get(0)) else {
         return Ok(None);
     };
@@ -37,7 +39,9 @@ async fn octets_choisis(input: &web_sys::HtmlInputElement) -> Result<Option<Vec<
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn octets_choisis(_input: &web_sys::HtmlInputElement) -> Result<Option<Vec<u8>>, String> {
+pub(super) async fn octets_choisis(
+    _input: &web_sys::HtmlInputElement,
+) -> Result<Option<Vec<u8>>, String> {
     Ok(None)
 }
 

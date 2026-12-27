@@ -30,6 +30,7 @@ pub fn routes() -> Router<AppState> {
         .route("/mise-en-service/essai-avis", post(essai_avis))
         .route("/mise-en-service/essai-avis/{id}", put(essai_avis_reponse))
         .route("/mise-en-service/journal", get(journal))
+        .route("/mise-en-service/dossier/pdf", get(dossier_pdf))
         .route("/mise-en-service/modules", get(modules))
         .route("/mise-en-service/modules/{code}", put(module_regler))
         .route("/mise-en-service/activation", get(activation))
@@ -136,6 +137,21 @@ async fn journal(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<Lign
         .map_err(map_db)
 }
 
+/// Portes, prérequis, étapes et journal, à imprimer ou à remettre au délégué à la protection des données (MSE-139).
+async fn dossier_pdf(State(s): State<AppState>, se: EntSession) -> Res<Response> {
+    let octets = s
+        .ent
+        .mise_en_service_dossier_pdf(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
+    let mut r = secret(octets, "application/pdf");
+    r.headers_mut().insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_static("inline; filename=\"mise-en-service.pdf\""),
+    );
+    Ok(r)
+}
+
 async fn modules(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<ModuleVue>>> {
     s.ent
         .modules_lister(se.etablissement_id, se.user_id, &se.role)
@@ -222,7 +238,7 @@ async fn facture_pdf(State(s): State<AppState>, se: EntSession, Path(id): Path<U
 }
 
 /// Réponse qui ne doit rester nulle part : lien d'activation, facture.
-fn secret(octets: Vec<u8>, type_contenu: &'static str) -> Response {
+pub(crate) fn secret(octets: Vec<u8>, type_contenu: &'static str) -> Response {
     let mut r = Response::new(Body::from(octets));
     let h = r.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static(type_contenu));

@@ -71,6 +71,8 @@ pub mod portail_fictif;
 pub mod portail_modes;
 pub mod portail_perso;
 pub mod activation;
+pub mod activation_lettre;
+pub mod mise_en_service_dossier;
 pub mod aide;
 pub mod contrat;
 pub mod doublon;
@@ -2057,6 +2059,8 @@ mod tests_portail_p1;
 mod tests_mise_en_service_ms2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_aide;
+#[cfg(all(test, feature = "labo"))]
+mod tests_activation_lettre;
 #[cfg(all(test, feature = "labo"))]
 mod tests_doublon;
 #[cfg(all(test, feature = "labo"))]

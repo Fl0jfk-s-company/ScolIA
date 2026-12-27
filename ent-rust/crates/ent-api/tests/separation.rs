@@ -1522,6 +1522,9 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/signature-stage/{jeton}/code"),
     ("POST", "/signature-stage/{jeton}/signature"),
     ("POST", "/signature-stage/{jeton}/papier"),
+    // Socle 28 (MSE-286) : lettre d'activation ; le code imprimé puis un second code tiennent lieu d'identité, débit limité.
+    ("POST", "/activation/lettre"),
+    ("POST", "/activation/lettre/confirmer"),
     ("GET", "/health"),
     ("GET", "/health/detail"), // supervision : 404 si métriques fermées, 401 sans jeton ; jamais de session
     ("GET", "/ready"),

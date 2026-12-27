@@ -70,7 +70,7 @@ fn Contenu(etat: EtatService, recharger: Callback<()>) -> impl IntoView {
     let rien_passe = etat.passes.is_empty();
     let signaler = format!("{}?ecran=etat-service", navigation::SIGNALER);
     view! {
-        {etat.avis.map(|a| view! { <ListeAvisNonPartis avis=a/> })}
+        {etat.avis.map(|a| view! { <ListeAvisNonPartis avis=a recharger=recharger/> })}
         <Alerte niveau=niveau titre=phrase/>
         {etat.en_cours.into_iter().map(|i| view! { <VueIncident incident=i/> }).collect_view()}
         <section class="mac-section" aria-labelledby="ets-prevu">

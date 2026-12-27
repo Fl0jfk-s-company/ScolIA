@@ -2,7 +2,9 @@
 //! d'`ent-api/src/support_aide.rs`.
 
 use ent_types::aide::{AideVue, FicheVue, MarquerAide};
-use ent_types::doublon::{DeposerDoublon, DoublonVue, EcartVue, TraiterEcart};
+use ent_types::doublon::{
+    ComparerMesNotes, DeposerDoublon, DoublonVue, EcartVue, MesNotesComparees, TraiterEcart,
+};
 use ent_types::etat_service::EtatService;
 use ent_types::mise_en_service::CocherEtape;
 use ent_types::support_editeur::*;
@@ -28,6 +30,15 @@ impl ApiClient {
     /// Rend l'identifiant du dépôt, pour en montrer les écarts.
     pub async fn doublon_deposer(&self, b: &DeposerDoublon) -> Result<Uuid, ApiError> {
         self.appel(Methode::Post, DOUBLON, corps(b)?).await
+    }
+
+    /// Le professeur compare un de ses cours ; rien n'est gardé.
+    pub async fn doublon_mes_notes(
+        &self,
+        b: &ComparerMesNotes,
+    ) -> Result<MesNotesComparees, ApiError> {
+        self.appel(Methode::Post, &format!("{DOUBLON}/mes-notes"), corps(b)?)
+            .await
     }
 
     pub async fn doublon_ecarts(&self, depot: Uuid) -> Result<Vec<EcartVue>, ApiError> {

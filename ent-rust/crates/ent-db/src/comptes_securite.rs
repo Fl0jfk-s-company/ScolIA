@@ -66,7 +66,7 @@ pub struct ResetPasskeys {
 }
 
 /// Douze caractères tirés d'octets aléatoires, sans biais (rejet au-delà du dernier multiple de 30).
-fn nouveau_code() -> String {
+pub(crate) fn nouveau_code() -> String {
     let mut code = String::with_capacity(14);
     let mut tires = 0;
     while tires < 12 {

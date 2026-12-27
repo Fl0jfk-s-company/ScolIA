@@ -22,3 +22,4 @@
 .mes-lien { overflow-wrap: anywhere; }
 .mes-regime { margin: 0 0 var(--esp-3); }
 @media (max-width: 40rem) { .mes-contrat { grid-template-columns: 1fr; } .mes-contrat dd { margin-bottom: var(--esp-2); } }
+.mes-tableau { margin: var(--esp-2) 0; font-size: clamp(2.5rem, 12vw, 6rem); font-weight: var(--graisse-forte); font-variant-numeric: tabular-nums; line-height: 1.1; }

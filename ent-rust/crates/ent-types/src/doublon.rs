@@ -70,6 +70,30 @@ pub struct DeposerDoublon {
     pub tableau: String,
 }
 
+/// Un professeur compare ses propres notes : un de ses cours, une période. Rien n'est gardé (MSE-206).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ComparerMesNotes {
+    pub cours_id: Uuid,
+    pub periode_id: Uuid,
+    /// Texte du tableau (CSV), lu puis oublié.
+    pub tableau: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct MesNotesComparees {
+    pub elements: i64,
+    pub concordants: i64,
+    pub ecarts: Vec<EcartMesNotes>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EcartMesNotes {
+    pub eleve: String,
+    pub valeur_scolia: Option<String>,
+    pub valeur_officiel: Option<String>,
+    pub nature: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DepotVue {
     pub id: Uuid,
