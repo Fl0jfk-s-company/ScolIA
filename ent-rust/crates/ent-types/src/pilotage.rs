@@ -147,3 +147,30 @@ pub struct ModeleDto {
     pub modele_etablissement: bool,
     pub tuiles: Vec<TuileModeleBody>,
 }
+
+/// Commentaire de contexte d'une période (IND : « grève », « épidémie »…).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CommentaireDto {
+    pub id: Uuid,
+    /// `null` : le commentaire porte sur toute la période.
+    pub indicateur_code: Option<String>,
+    pub texte: String,
+    pub auteur: String,
+    pub date: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CommenterBody {
+    pub periode_id: Uuid,
+    pub indicateur_code: Option<String>,
+    pub texte: String,
+}
+
+/// Trace d'un export (jamais les valeurs).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ExportTraceDto {
+    pub indicateur_code: String,
+    pub periode: String,
+    pub auteur: String,
+    pub date: String,
+}

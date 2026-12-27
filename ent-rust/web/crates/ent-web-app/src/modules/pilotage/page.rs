@@ -9,6 +9,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use super::contexte::Contexte;
 use super::modele::*;
 use super::reglages::Reglages;
 use crate::noyau::coquille::use_droits_moteur;
@@ -147,7 +148,10 @@ pub fn PagePilotage() -> impl IntoView {
                 let unite = unite_de(&cat, &c).to_string();
                 let libelle = cat.iter().find(|i| i.code == c).map(|i| libelle_affiche(&i.libelle)).unwrap_or_else(|| c.clone());
                 let peut_recalculer = moteur.get().a_etablissement("pilotage.parametrer") && est_calcule(&c);
-                Some(view! { <Valeurs code=c periode=p unite=unite libelle=libelle peut_recalculer=peut_recalculer discret=discret version=version_tableau/> }.into_any())
+                Some(view! {
+                    <Valeurs code=c.clone() periode=p unite=unite libelle=libelle peut_recalculer=peut_recalculer discret=discret version=version_tableau/>
+                    <Contexte code=c periode=p/>
+                }.into_any())
             }
             (Some(_), None, _) => Some(view! { <Alerte niveau=Niveau::Info titre="Choisissez d'abord une période."/> }.into_any()),
             _ => None,

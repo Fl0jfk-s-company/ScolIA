@@ -128,4 +128,53 @@ impl ApiClient {
         )
         .await
     }
+    /// `GET /pilotage/commentaires`.
+    pub async fn pil_commentaires(&self, periode: Uuid) -> Result<Vec<CommentaireDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/pilotage/commentaires?periode_id={periode}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /pilotage/commentaires` (droit `pilotage.commenter`).
+    pub async fn pil_commenter(&self, b: &CommenterBody) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/pilotage/commentaires", Some(corps(b)?))
+            .await
+    }
+
+    /// `DELETE /pilotage/commentaires/{id}` : retiré de l'affichage, conservé en base.
+    pub async fn pil_retirer_commentaire(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/pilotage/commentaires/{id}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /pilotage/export` : fichier CSV (droit `pilotage.exporter`), tracé par le serveur.
+    pub async fn pil_export(&self, code: &str, periode: Uuid) -> Result<Vec<u8>, ApiError> {
+        let (statut, octets) = crate::transport::envoyer_octets(
+            &self.url(&format!(
+                "/pilotage/export?code={code}&periode_id={periode}"
+            )),
+            self.auth(),
+        )
+        .await?;
+        if (200..300).contains(&statut) {
+            Ok(octets)
+        } else {
+            Err(ApiError::depuis_statut(
+                statut,
+                String::from_utf8_lossy(&octets).into_owned(),
+            ))
+        }
+    }
+
+    /// `GET /pilotage/exports` : journal des exports.
+    pub async fn pil_exports(&self) -> Result<Vec<ExportTraceDto>, ApiError> {
+        self.appel(Methode::Get, "/pilotage/exports", None).await
+    }
 }

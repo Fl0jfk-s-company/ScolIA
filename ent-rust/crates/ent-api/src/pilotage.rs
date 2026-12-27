@@ -42,6 +42,10 @@ pub fn routes() -> Router<AppState> {
                 .delete(reinitialiser_modele),
         )
         .route("/pilotage/epingles", post(epingler))
+        .route("/pilotage/commentaires", get(commentaires).post(commenter))
+        .route("/pilotage/commentaires/{id}", axum::routing::delete(retirer_commentaire))
+        .route("/pilotage/export", get(exporter))
+        .route("/pilotage/exports", get(exports))
         .route(
             "/pilotage/epingles/{code}",
             axum::routing::delete(desepingler),
@@ -393,4 +397,60 @@ async fn desepingler(
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+fn date_heure_fr(d: chrono::DateTime<chrono::Utc>) -> String {
+    (d + chrono::Duration::hours(domain_eleve::horloge::decalage_paris_heures(d).into())).format("%d/%m/%Y %H:%M").to_string()
+}
+
+#[derive(Debug, Deserialize)]
+struct FiltrePeriode {
+    periode_id: Uuid,
+}
+
+async fn commentaires(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltrePeriode>) -> Res<Json<Vec<CommentaireDto>>> {
+    let l = st.ent.pilotage_commentaires(s.etablissement_id, s.user_id, &s.role, f.periode_id).await.map_err(map_db)?;
+    Ok(Json(
+        l.into_iter()
+            .map(|c| CommentaireDto { id: c.id, indicateur_code: c.indicateur_code, texte: c.texte, auteur: c.auteur, date: date_heure_fr(c.cree_le) })
+            .collect(),
+    ))
+}
+
+async fn commenter(State(st): State<AppState>, s: EntSession, Json(b): Json<CommenterBody>) -> Res<StatusCode> {
+    st.ent
+        .pilotage_commenter(s.etablissement_id, s.user_id, &s.role, b.periode_id, b.indicateur_code.as_deref(), &b.texte)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn retirer_commentaire(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.pilotage_commentaire_retirer(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn exporter(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreValeurs>) -> Res<impl axum::response::IntoResponse> {
+    let csv = st.ent.pilotage_exporter(s.etablissement_id, s.user_id, &s.role, &f.code, f.periode_id).await.map_err(map_db)?;
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+            (axum::http::header::CONTENT_DISPOSITION, "attachment; filename=\"pilotage.csv\"".to_string()),
+        ],
+        format!("\u{feff}{csv}"),
+    ))
+}
+
+async fn exports(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ExportTraceDto>>> {
+    let l = st.ent.pilotage_exports(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    Ok(Json(
+        l.into_iter()
+            .map(|e| ExportTraceDto {
+                indicateur_code: e.indicateur_code,
+                periode: format!("{} au {}", e.debut.format("%d/%m/%Y"), e.fin.format("%d/%m/%Y")),
+                auteur: e.auteur,
+                date: date_heure_fr(e.cree_le),
+            })
+            .collect(),
+    ))
 }
