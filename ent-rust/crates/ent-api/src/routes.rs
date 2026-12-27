@@ -660,6 +660,7 @@ pub fn router() -> Router<AppState> {
         .route("/messages/fils", get(list_fils).post(ouvrir_fil))
         .route("/messages/fils/depuis-modele", post(ouvrir_fil_depuis_modele))
         .route("/messages/fils/{id}", get(get_fil))
+        .merge(crate::traductions::routes())
         .route("/messages/fils/{id}/repondre", post(repondre_fil))
         .route("/messages/fils/{id}/archiver", post(archiver_fil))
         .route("/messages/fils/{id}/desarchiver", post(desarchiver_fil))
@@ -849,6 +850,10 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::structure_offre::routes());
     // Socle 5, lot S3 : calendrier, semaines A/B, fermetures exceptionnelles (`structure_calendrier.rs`).
     let r = r.merge(crate::structure_calendrier::routes());
+    // Socle 9, lots X4 et X4 bis : communes, pays, adresses (`referentiels_globaux.rs`).
+    let r = r.merge(crate::referentiels_globaux::routes());
+    // Socle 5, lots S10 et S11 : maquette, dotation, exports de structure (`maquette.rs`).
+    let r = r.merge(crate::maquette::routes());
     // Socle 5, lot S7 : périodisations et grille horaire versionnée (`structure_periodes.rs`).
     let r = r.merge(crate::structure_periodes::routes());
     // Socle 5, lot S4 : l'objet « cours » et les postes vacants (`structure_cours.rs`).
@@ -867,10 +872,13 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::accueil::routes());
     // Socle 40, lot R5 : catalogue des plats et menus versionnés (`repas_menus.rs`).
     let r = r.merge(crate::repas_menus::routes());
+    let r = r.merge(crate::remise_gestes::routes());
     // Socle 4, lot A8 : fiche de rentrée des familles (`fiche_rentree.rs`).
     let r = r.merge(crate::fiche_rentree::routes());
     // Socle 4, lots A7 et A10 : demandes des familles, assurance, identifiants (`dossier_suivi.rs`).
     let r = r.merge(crate::dossier_suivi::routes());
+    // Socle 4, lots A11 et A10 : « qui recevra », « appeler la famille », import d'identifiants (`dossier_appel.rs`).
+    let r = r.merge(crate::dossier_appel::routes());
     // Socle 33, lot VI1c : visio, salle d'un rendez-vous (`visio.rs`).
     let r = r.merge(crate::visio::routes());
     // Socle 42, lot V0c : prestataires, devis, commandes, avenants, boîte de réception (`voyages_achats.rs`).
@@ -1029,6 +1037,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::formulaires_s18::routes());
     // Socle 27, lot G3a : guichet des demandes de droits (`rgpd_droits.rs`).
     let r = r.merge(crate::rgpd_droits::routes());
+    // Socle 27, G1, G2, G9 : registre des traitements, durées, analyse d'impact (`rgpd_conformite.rs`).
+    let r = r.merge(crate::rgpd_conformite::routes());
     // Socle 27, G12 : effacements accordés et accès après la sortie (`rgpd_effacement.rs`).
     let r = r.merge(crate::rgpd_effacement::routes());
     // Socle 27, lot G3b : extrait d'accès (`rgpd_extrait.rs`).
@@ -1104,6 +1114,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::paie_rh24::routes());
     let r = r.merge(crate::paie_rh25::routes());
     let r = r.merge(crate::paie_rh26::routes());
+    let r = r.merge(crate::paie_rh_listes::routes());
     let r = r.merge(crate::paie_rh8::routes());
     let r = r.merge(crate::paie_rh9::routes());
     let r = r.merge(crate::inclusion_in11a::routes());
@@ -1134,6 +1145,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::personnels_depart::routes());
     let r = r.merge(crate::remplacements_surveillants::routes());
     let r = r.merge(crate::annuaire_telephones::routes());
+    let r = r.merge(crate::anniversaires::routes()).merge(crate::simulateur::routes());
+    let r = r.merge(crate::batiment::routes()).merge(crate::annee_jalons::routes());
     let r = r.merge(crate::personnels_suivi::routes());
     // Automatismes (socle 31, lot AU2 : `automatismes.rs`).
     let r = r.merge(crate::automatismes::routes());
@@ -1223,10 +1236,13 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::paie_rh13b::routes());
     // Socle 49 (paie), RH13e : annualisation et régularisation : `paie_rh13e.rs`.
     let r = r.merge(crate::paie_rh13e::routes());
+    // Socle 49 (paie) : solde de tout compte : `paie_depart.rs`.
+    let r = r.merge(crate::paie_depart::routes());
     // Socle 49 (paie), RH19b : journal de paie, taxe sur les salaires : `paie_rh19b.rs`.
     let r = r.merge(crate::paie_rh19b::routes());
     // Socle 49 (paie), RH19c : écritures comptables en brouillard : `paie_rh19c.rs`.
     let r = r.merge(crate::paie_rh19c::routes());
+    let r = r.merge(crate::paie_virements::routes());
     #[cfg(feature = "labo")]
     let r = r
         .route("/labo/bootstrap", post(labo_bootstrap))
@@ -8868,6 +8884,8 @@ struct EdtImportDto {
     conflicts: usize,
     dry_run: bool,
     format: String,
+    deja_presents: usize,
+    messages: Vec<String>,
 }
 
 async fn importer_edt_csv(
@@ -8899,6 +8917,8 @@ async fn importer_edt_csv(
         conflicts: report.conflicts.len(),
         dry_run: body.dry_run,
         format,
+        deja_presents: report.deja_presents,
+        messages: report.messages,
     }))
 }
 
@@ -9854,7 +9874,9 @@ async fn ouvrir_fil(
                 vec![MessageDto::from(&premier.message)],
             )
             .await?,
+            langue_famille: None,
             remise_prevue_le: premier.remise_prevue_le.map(|d| d.to_rfc3339()),
+            peut_repondre: None,
             autres_fils: ouverts.iter().map(|o| o.fil.id).collect(),
         }),
     ))
@@ -9881,7 +9903,9 @@ async fn ouvrir_fil_depuis_modele(
         Json(FilDetailDto {
             fil: MsgFilDto::from(&fil),
             messages: enrich_messages(&state, session.etablissement_id, vec![MessageDto::from(&msg)]).await?,
+            langue_famille: None,
             remise_prevue_le: None,
+            peut_repondre: None,
             autres_fils: Vec::new(),
         }),
     ))
@@ -9986,10 +10010,39 @@ async fn get_fil(
         )
         .await
         .map_err(map_db)?;
+    let peut_repondre = state
+        .ent
+        .peut_ecrire_fil(session.etablissement_id, session.user_id, &session.role, &fil)
+        .await
+        .map_err(map_db)?;
+    let mut messages = enrich_messages(&state, session.etablissement_id, msgs.iter().map(MessageDto::from).collect()).await?;
+    // I-015 : jamais un échec de lecture à cause d'une aide à la lecture.
+    let mut langue_famille = None;
+    match state
+        .ent
+        .msg_traductions_du_fil(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            crate::ia_envoi::mistral().is_some(),
+        )
+        .await
+    {
+        Ok((mut traductions, famille)) => {
+            langue_famille = famille;
+            for m in &mut messages {
+                m.traduction = traductions.remove(&m.id);
+            }
+        }
+        Err(e) => tracing::warn!(canal = "messagerie", erreur = %e, "traductions non lues"),
+    }
     Ok(Json(FilDetailDto {
         fil: MsgFilDto::from(&fil),
-        messages: enrich_messages(&state, session.etablissement_id, msgs.iter().map(MessageDto::from).collect()).await?,
+        messages,
+        langue_famille,
         remise_prevue_le: None,
+        peut_repondre: Some(peut_repondre),
         autres_fils: Vec::new(),
     }))
 }

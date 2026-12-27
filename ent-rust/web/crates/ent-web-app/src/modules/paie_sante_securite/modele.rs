@@ -86,6 +86,36 @@ pub fn reste_a_faire(
     v
 }
 
+/// Date d'un champ `date` (`AAAA-MM-JJ`), obligatoire.
+pub fn lire_date(t: &str, quoi: &str) -> Result<NaiveDate, String> {
+    NaiveDate::parse_from_str(t.trim(), "%Y-%m-%d").map_err(|_| format!("Choisissez {quoi}."))
+}
+
+/// Date facultative : vide = aucune.
+pub fn lire_date_option(t: &str, quoi: &str) -> Result<Option<NaiveDate>, String> {
+    if t.trim().is_empty() {
+        Ok(None)
+    } else {
+        lire_date(t, quoi).map(Some)
+    }
+}
+
+pub fn libelle_salarie(matricule: &str, nom: Option<&str>) -> String {
+    match nom {
+        Some(n) => format!("{n} ({matricule})"),
+        None => format!("Matricule {matricule}"),
+    }
+}
+
+pub fn libelle_etat_action(code: &str) -> &'static str {
+    match code {
+        "a_faire" => "À faire",
+        "en_cours" => "En cours",
+        "faite" => "Faite",
+        _ => "Abandonnée",
+    }
+}
+
 pub fn phrase_date(d: NaiveDate) -> String {
     d.format("%d/%m/%Y").to_string()
 }
@@ -119,6 +149,16 @@ mod tests {
             ("Conforme", TonEtat::Ok)
         );
         assert_eq!(etat_affichage(Some(false), Some(j(12, 1))).1, TonEtat::Mal);
+    }
+
+    #[test]
+    fn dates_et_libelles_de_saisie() {
+        assert_eq!(lire_date("2026-12-09", "la date"), Ok(j(12, 9)));
+        assert!(lire_date("", "la date").is_err());
+        assert_eq!(lire_date_option("  ", "la date"), Ok(None));
+        assert_eq!(libelle_salarie("M12", Some("Anne Roy")), "Anne Roy (M12)");
+        assert_eq!(libelle_salarie("M12", None), "Matricule M12");
+        assert_eq!(libelle_etat_action("faite"), "Faite");
     }
 
     #[test]

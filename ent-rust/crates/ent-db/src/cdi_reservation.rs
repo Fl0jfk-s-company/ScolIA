@@ -85,7 +85,7 @@ pub(crate) async fn personne_de(c: &mut PgConnection, etab: Uuid, user: Uuid) ->
     }
 }
 
-async fn exiger_module_actif(c: &mut PgConnection, etab: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn exiger_module_actif(c: &mut PgConnection, etab: Uuid) -> Result<(), EntDbError> {
     let actif: Option<bool> =
         sqlx::query_scalar("SELECT actif FROM ent_cdi_parametres WHERE etablissement_id = $1")
             .bind(etab)

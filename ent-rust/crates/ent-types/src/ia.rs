@@ -87,6 +87,9 @@ pub struct FournisseurIaDto {
 #[serde(deny_unknown_fields)]
 pub struct ReglerFournisseurIaBody {
     pub actif: bool,
+    /// Référence du contrat signé avec le fournisseur. Absente : celle déjà enregistrée est gardée.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference_contrat: Option<String>,
 }
 
 /// `POST /ia/taches/{tache}` : le texte confié à l'assistant (jamais l'historique : le serveur n'en reçoit pas).

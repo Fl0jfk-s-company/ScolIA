@@ -19,13 +19,18 @@ use crate::routes::map_db;
 use crate::AppState;
 
 /// Fournisseur construit une fois depuis l'environnement d'exploitation (`None` = non branché).
-fn mistral() -> Option<Arc<Mistral>> {
+pub(crate) fn mistral() -> Option<Arc<Mistral>> {
     static M: OnceLock<Option<Arc<Mistral>>> = OnceLock::new();
     M.get_or_init(|| {
         let config = ConfigMistral::depuis_env().ok().flatten()?;
         Mistral::nouveau(config).ok().map(Arc::new)
     })
     .clone()
+}
+
+/// Fournisseur en service pour les autres modules (`None` = aucune clé : rien ne part).
+pub(crate) fn fournisseur() -> Option<Box<dyn Fournisseur + Send + Sync>> {
+    mistral().map(|m| Box::new(AdaptateurMistral(m)) as Box<dyn Fournisseur + Send + Sync>)
 }
 
 /// Faux modèle des essais : aucun réseau, réponses fixes qui commencent par « SIMULÉ ». N'existe que si `ENT_IA_SIMULE=1` **et**
@@ -58,6 +63,7 @@ impl Fournisseur for ModeleSimule {
                 jetons_entree: u32::try_from(caracteres / 4).unwrap_or(u32::MAX),
                 jetons_sortie: u32::try_from(corps.chars().count() / 4).unwrap_or(u32::MAX),
                 texte: corps,
+                tronquee: false,
             })
         })
     }
@@ -111,6 +117,7 @@ impl Fournisseur for AdaptateurMistral {
                     texte: r.texte,
                     jetons_entree: r.jetons_entree,
                     jetons_sortie: r.jetons_sortie,
+                    tronquee: r.motif_arret == "length",
                 })
                 .map_err(|_| ErreurModele::Indisponible)
         })

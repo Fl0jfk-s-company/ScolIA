@@ -47,7 +47,7 @@ pub struct LigneCoutIa {
 }
 
 /// Lit la consommation (appels du jour de `acteur`, jetons du mois de l'établissement).
-async fn lire_consommation(
+pub(crate) async fn lire_consommation(
     conn: &mut PgConnection,
     etab: Uuid,
     acteur: Uuid,
@@ -151,7 +151,7 @@ impl LigneReglage {
 const COLONNES: &str = "actif, conservation_jours, mention_retirable, formation_obligatoire, plafond_mensuel_centimes, \
                         quota_personnel_jour, quota_famille_jour, quota_eleve_jour";
 
-async fn lire_reglage(
+pub(crate) async fn lire_reglage(
     conn: &mut PgConnection,
     etab: Uuid,
     verrou: bool,
@@ -382,8 +382,10 @@ impl PgEnt {
             .map_err(db)?;
         if actif {
             sqlx::query(
-                "INSERT INTO ent_ia_fournisseur_autorise (id, etablissement_id, classe, fournisseur_code, modele_code, actif_du) \
-                 VALUES ($1,$2,'standard','mistral',$3, now() + interval '2 milliseconds')",
+                "INSERT INTO ent_ia_fournisseur_autorise (id, etablissement_id, classe, fournisseur_code, modele_code, actif_du, reference_contrat) \
+                 VALUES ($1,$2,'standard','mistral',$3, now() + interval '2 milliseconds', \
+                    (SELECT reference_contrat FROM ent_ia_fournisseur_autorise WHERE etablissement_id = $2 \
+                        AND fournisseur_code = 'mistral' AND reference_contrat IS NOT NULL ORDER BY actif_du DESC LIMIT 1))",
             )
             .bind(Uuid::new_v4())
             .bind(etab)
@@ -414,6 +416,86 @@ impl PgEnt {
         .await?;
         tx.commit().await.map_err(db)?;
         Ok(actif)
+    }
+
+    /// Référence du contrat du fournisseur en vigueur (`ia.parametrer`). Vide : effacée, plus rien ne part vers lui pour la traduction.
+    pub async fn ia_fournisseur_reference(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        reference: &str,
+    ) -> Result<(), EntDbError> {
+        self.ia_exiger(etab, acteur, role, Action::IaParametrer)
+            .await?;
+        let reference = reference.trim();
+        if reference.chars().count() > 200 {
+            return Err(refus("référence de contrat trop longue (200 caractères au plus)"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query(
+            "UPDATE ent_ia_fournisseur_autorise SET reference_contrat = NULLIF($2, '') \
+              WHERE etablissement_id = $1 AND classe = 'standard' AND actif_au IS NULL",
+        )
+        .bind(etab)
+        .bind(reference)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        if n == 0 {
+            return Err(refus("aucun fournisseur en vigueur : activez-le d'abord"));
+        }
+        journaliser(
+            &mut tx,
+            etab,
+            "ia.fournisseur_contrat",
+            "Référence du contrat du fournisseur modifiée",
+            acteur,
+            serde_json::json!({}),
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
+    /// Atteste (ou retire l'attestation) que l'analyse d'impact est faite (`ia.parametrer`) : date et auteur.
+    pub async fn ia_attester_aipd(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        attester: bool,
+    ) -> Result<(), EntDbError> {
+        self.ia_exiger(etab, acteur, role, Action::IaParametrer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query("INSERT INTO ent_ia_reglage (etablissement_id) VALUES ($1) ON CONFLICT (etablissement_id) DO NOTHING")
+            .bind(etab)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        sqlx::query(
+            "UPDATE ent_ia_reglage SET aipd_attestee_le = CASE WHEN $2 THEN now() END, \
+                    aipd_attestee_par = CASE WHEN $2 THEN $3::uuid END, updated_at = now() WHERE etablissement_id = $1",
+        )
+        .bind(etab)
+        .bind(attester)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        journaliser(
+            &mut tx,
+            etab,
+            "ia.aipd",
+            if attester { "Analyse d'impact attestée" } else { "Attestation d'analyse d'impact retirée" },
+            acteur,
+            serde_json::json!({}),
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
     }
 
     /// Un fournisseur est-il en vigueur pour la classe « standard » ? (lecture pour l'écran des réglages).

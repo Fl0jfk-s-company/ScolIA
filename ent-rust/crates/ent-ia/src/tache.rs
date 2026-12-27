@@ -148,6 +148,19 @@ pub const TACHES: &[Tache] = &[
         budget_jetons: 800,
         version_consignes: 1,
     },
+    // I-015 : traduire un message déjà écrit, pour sa lecture. La porte est celle de la messagerie (`ent-db/msg_traductions.rs`),
+    // pas `ia.utiliser` : les familles ne reçoivent aucun droit d'assistant.
+    Tache {
+        code: "message.traduire",
+        capacites: &["messagerie.message.traduire"],
+        classe: ClasseTraitement::Standard,
+        avec_modele: true,
+        degradable: false,
+        profils: &[Profil::Personnel, Profil::Responsable, Profil::EleveMajeur],
+        budget_appels_capacites: 6,
+        budget_jetons: 1024,
+        version_consignes: 1,
+    },
     // CH7b : répondre à une question à partir des documents publiés de l'établissement. Sans extrait trouvé, aucun appel au modèle ;
     // modèle coupé : les sources sont servies seules (R-CH25).
     Tache {

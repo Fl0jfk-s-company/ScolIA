@@ -1,0 +1,6 @@
+# Traduction des messages aux familles (I-015, lot C) : demander la traduction d'un message, la signaler fausse, et choisir
+# sa langue de lecture. Le réglage de l'établissement et l'attestation d'analyse d'impact restent sur le web.
+POST /messages/fils/{id}/messages/{message_id}/traduction
+POST /messages/fils/{id}/messages/{message_id}/traduction/signaler
+GET /dossier/moi/preferences
+PUT /dossier/moi/preferences
