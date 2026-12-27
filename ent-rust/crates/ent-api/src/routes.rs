@@ -158,6 +158,15 @@ pub fn router() -> Router<AppState> {
         )
         .route("/auth/oidc/{slug}/start", post(oidc_start))
         .route("/auth/oidc/complete", post(oidc_complete))
+        .route("/auth/oidc/{slug}/lier", post(oidc_lier_start))
+        .route("/auth/oidc/lier/terminer", post(oidc_lier_terminer))
+        // X8 : mêmes services sous `/sso`, que le relais web peut appeler (aucune de ces routes n'émet de jeton).
+        .route("/sso/publics", get(oidc_public_providers))
+        .route("/sso/reglage", get(sso_reglage).put(sso_reglage_definir))
+        .route("/sso/fournisseurs", get(list_oidc_providers).put(upsert_oidc_provider))
+        .route("/sso/fournisseurs/{slug}", delete(delete_oidc_provider))
+        .route("/sso/mes-liens", get(sso_mes_liens))
+        .route("/sso/mes-liens/{slug}", delete(sso_delier))
         .route("/auth/logout", post(logout))
         .route("/auth/password", post(change_password))
         .route("/auth/forgot-password", post(forgot_password))
@@ -2768,6 +2777,12 @@ pub struct OidcCompleteBody {
 }
 
 #[derive(Deserialize)]
+pub struct SsoLierBody {
+    #[serde(default)]
+    pub current_password: String,
+}
+
+#[derive(Deserialize)]
 pub struct OidcUpsertBody {
     pub slug: String,
     pub libelle: String,
@@ -3186,6 +3201,98 @@ pub(crate) fn oidc_binding_from_headers(headers: &HeaderMap) -> String {
         .find(|(k, _)| *k == OIDC_BINDING_COOKIE)
         .map(|(_, v)| v.trim().to_string())
         .unwrap_or_default()
+}
+
+/// La personne connectée ouvre un parcours pour lier son compte externe.
+///
+/// Le mot de passe actuel est redemandé, comme pour ajouter une passkey : sinon une session laissée ouverte suffirait à
+/// poser une porte d'entrée durable.
+async fn oidc_lier_start(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(slug): Path<String>,
+    Json(body): Json<SsoLierBody>,
+) -> Result<(HeaderMap, Json<OidcStartDto>), (StatusCode, String)> {
+    // Une session ouverte par un fournisseur externe ne sert pas à en lier un autre.
+    if session.assurance == ent_db::AssuranceSession::Sso {
+        return Err((StatusCode::FORBIDDEN, "connectez-vous avec votre mot de passe ou votre passkey pour lier un compte".into()));
+    }
+    state
+        .ent
+        .verifier_mot_de_passe_actuel(session.etablissement_id, session.user_id, &body.current_password)
+        .await
+        .map_err(|e| map_compte_sensible(&e).unwrap_or_else(|| map_db(e)))?;
+    let (url, binding) = state
+        .ent
+        .oidc_lier_start(session.etablissement_id, session.user_id, &slug)
+        .await
+        .map_err(|e| match e {
+            ent_db::EntDbError::Forbidden => (
+                StatusCode::FORBIDDEN,
+                "Votre compte doit d'abord avoir une passkey : ajoutez-la dans « Sécurité du compte », puis recommencez.".into(),
+            ),
+            autre => map_oidc(autre),
+        })?;
+    let mut headers = HeaderMap::new();
+    headers.insert(axum::http::header::SET_COOKIE, oidc_binding_cookie(&binding, OIDC_BINDING_MAX_AGE_SECS));
+    headers.insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
+    Ok((headers, Json(OidcStartDto { url })))
+}
+
+async fn oidc_lier_terminer(
+    State(state): State<AppState>,
+    session: EntSession,
+    headers: HeaderMap,
+    Json(body): Json<OidcCompleteBody>,
+) -> Result<(HeaderMap, StatusCode), (StatusCode, String)> {
+    let binding = oidc_binding_from_headers(&headers);
+    state
+        .ent
+        .oidc_lier_terminer(session.etablissement_id, session.user_id, &session.role, &body.code, &body.state, &binding)
+        .await
+        .map_err(map_oidc)?;
+    let mut out = HeaderMap::new();
+    out.insert(axum::http::header::SET_COOKIE, oidc_binding_cookie("", 0));
+    Ok((out, StatusCode::NO_CONTENT))
+}
+
+async fn sso_reglage(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Result<Json<ent_db::SsoReglage>, (StatusCode, String)> {
+    state.ent.sso_reglage_a(session.etablissement_id, &session.role).await.map(Json).map_err(map_oidc)
+}
+
+async fn sso_reglage_definir(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(body): Json<ent_db::SsoReglage>,
+) -> Result<Json<ent_db::SsoReglage>, (StatusCode, String)> {
+    state
+        .ent
+        .sso_reglage_definir_a(session.etablissement_id, session.user_id, &session.role, body)
+        .await
+        .map(Json)
+        .map_err(map_oidc)
+}
+
+async fn sso_mes_liens(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Result<Json<Vec<String>>, (StatusCode, String)> {
+    state.ent.sso_mes_liens_a(session.etablissement_id, session.user_id).await.map(Json).map_err(map_oidc)
+}
+
+async fn sso_delier(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(slug): Path<String>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    if state.ent.sso_delier_a(session.etablissement_id, session.user_id, &session.role, &slug).await.map_err(map_oidc)? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err((StatusCode::NOT_FOUND, "aucun compte lié à ce fournisseur".into()))
+    }
 }
 
 /// Retour de l'IdP : vérifie l'`id_token`, rattache au compte local et ouvre

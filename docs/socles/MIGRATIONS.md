@@ -1162,3 +1162,4 @@ Migrations 732 à 737 et 739 à 742 reprises telles quelles (la 738, inscription
 **7652** `echanges_memoire_source` (socle 9, lot X2b) : `ent_ech_memoire`, empreinte (jamais la valeur) de la dernière valeur reçue par champ d'élève ; RLS. Compteur RLS **+1**.
 ### Socle 51, restes du post-bac (2026-12-27)
 **7763** `postbac_crous_conservation` : durée de conservation des listes CROUS (réglage, 3 ans) et chemin de purge des trois gardes (`ent.purge_postbac`, le temps d’une transaction). Additive.
+**7655** `sso_reglage` (socle 9, lot X8) : `ent_sso_reglage` (connexion externe éteinte par défaut, par établissement ; RLS) et `ent_oidc_state.lier_user_id`. Compteur RLS **+1**.

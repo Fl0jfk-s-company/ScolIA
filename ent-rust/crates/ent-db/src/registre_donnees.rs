@@ -2640,6 +2640,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_spe_classe", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_spe_creneau", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("ent_spe_validation", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_sso_reglage", "identite_acces", Portee::Etablissement),
     t("ent_stage", "stages", Portee::Etablissement).perso(),
     t("ent_stage_accident", "stages", Portee::Etablissement).perso(),
     t("ent_stage_accueil_eval", "stages", Portee::Etablissement).perso(),

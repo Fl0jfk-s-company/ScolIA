@@ -399,6 +399,8 @@ pub const SECURITE: &str = "/web/securite";
 /// Personnel et parent à la fois : choisir son espace.
 pub const ESPACES: &str = "/web/changer-espace";
 pub const POLITIQUE_SECURITE: &str = "/web/direction/securite";
+/// Socle 9, X8 : connexion avec un compte externe (direction).
+pub const CONNEXION_EXTERNE: &str = "/web/direction/connexion-externe";
 /// Mentions légales et page sur les données (pages publiques), réglées par la direction (`referentiel.gerer`).
 pub const MENTIONS_REGLAGE: &str = "/web/direction/mentions-legales";
 /// Espaces de travail des personnels (`espaces.utiliser`).

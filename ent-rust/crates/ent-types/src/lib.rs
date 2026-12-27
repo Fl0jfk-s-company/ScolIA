@@ -228,6 +228,7 @@ pub mod sortie_acces;
 pub mod sorties;
 pub mod sorties_portail;
 pub mod specialites;
+pub mod sso;
 pub mod stages;
 pub mod stages_attestation;
 pub mod stages_incidents;
