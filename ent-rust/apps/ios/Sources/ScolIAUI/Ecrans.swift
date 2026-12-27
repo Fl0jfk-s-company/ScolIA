@@ -171,6 +171,11 @@ struct Accueil: View {
                     Button { ouvrir(m) } label: { Label(m.titre, systemImage: m.symbole) }
                 }
             }
+            if espace.profil == .personnel {
+                Chargeur(modele: modele, cle: "anniversaires", charger: { direct(try await modele.client!.ligneAnniversaires()) }) { l, _ in
+                    if !l.isEmpty { Text(l) }
+                }
+            }
             if espace.enseigne {
                 Section("Mes cours du jour") {
                     Chargeur(modele: modele, cle: "cours", charger: { try await modele.lecteur!.lire(Chemins.mesCreneaux(aujourdHui()), [EdtCreneau].self) }) { cr, _ in
@@ -712,6 +717,9 @@ struct EcranMessagerie: View {
                     EcranNouveauMessage(modele: modele, profil: profil, eleveId: eleveId) { envoye = $0; rechargement += 1 }
                 }
             }
+            if profil != .personnel {
+                NavigationLink("Mots à signer") { EcranMotsASigner(modele: modele, profil: profil, eleveId: eleveId) }
+            }
             Chargeur(modele: modele, cle: "fils#\(rechargement)", charger: { try await modele.lecteur!.lire(Chemins.fils, [MsgFil].self) }) { fils, _ in
                 if fils.isEmpty { Text("Aucun message.") }
                 ForEach(fils.sorted { $0.lastMessageAt > $1.lastMessageAt }) { f in
@@ -737,6 +745,10 @@ struct EcranFil: View {
     @State private var envoi = false
     @State private var rechargement = 0
     @State private var erreur: String?
+    /// Traductions demandées depuis cet écran : elles priment sur celles lues avec le fil.
+    @State private var traductions: [String: Traduction] = [:]
+    @State private var demandes: Set<String> = []
+    @State private var demandees: Set<String> = []
 
     var body: some View {
         List {
@@ -745,18 +757,32 @@ struct EcranFil: View {
                     ForEach(d.messages) { m in
                         VStack(alignment: .leading, spacing: 4) {
                             Text("\(m.auteurLabel ?? "—") · \(dateFr(m.createdAt))").font(.caption)
-                            Text(m.corps)
+                            CorpsTraduit(corps: m.corps, traduction: traductions[m.id] ?? m.traduction, enDemande: demandes.contains(m.id),
+                                         traduire: { traduire(m.id) }, signaler: { signaler(m.id) })
+                            if let moi = modele.monUserId, MessagerieGestes.peutGerer(auteurUserId: m.auteurUserId, corps: m.corps, moi: moi) {
+                                GestesMessageMobile(modele: modele, messageId: m.id, corps: m.corps) { rechargement += 1 }
+                            }
                             ForEach(m.pieces) { p in
                                 NavigationLink("Ouvrir \(PiecesMessage.libelle(p))") { VisionneusePiece(modele: modele, piece: p) }
                             }
                         }
                     }
                 }
-                Section("Répondre") {
-                    TextField("Votre réponse", text: $reponse, axis: .vertical).lineLimit(2...8)
-                    if let e = erreur { MessageErreur(texte: e) }
-                    Button("Envoyer") { confirmer = true }
-                        .disabled(reponse.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || envoi)
+                // Traductions d'office, une seule fois par message.
+                .task(id: d.messages.map(\.id)) {
+                    for id in Traductions.aDemander(d.messages, deja: demandees) { traduire(id) }
+                }
+                SectionGestesConversation(modele: modele, filId: filId) { rechargement += 1 }
+                if d.peutRepondre == false {
+                    Section { Text(MessagerieGestes.filFerme) }
+                } else {
+                    Section("Répondre") {
+                        if let l = d.langueFamille { Text("Cette famille lit en \(Traductions.nom(l)) : faites des phrases courtes.").font(.footnote) }
+                        TextField("Votre réponse", text: $reponse, axis: .vertical).lineLimit(2...8)
+                        if let e = erreur { MessageErreur(texte: e) }
+                        Button("Envoyer") { confirmer = true }
+                            .disabled(reponse.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || envoi)
+                    }
                 }
             }
         }
@@ -782,6 +808,76 @@ struct EcranFil: View {
             Text(String(reponse.prefix(300)))
         }
         .navigationTitle("Message")
+    }
+
+    private func traduire(_ id: String) {
+        demandees.insert(id)
+        demandes.insert(id)
+        Task { @MainActor in
+            defer { demandes.remove(id) }
+            do {
+                traductions[id] = try await modele.client!.traduireMessage(filId: filId, messageId: id)
+            } catch ErreurApi.nonAuthentifie {
+                modele.sessionPerdue()
+            } catch {
+                erreur = error.localizedDescription
+            }
+        }
+    }
+
+    private func signaler(_ id: String) {
+        Task { @MainActor in
+            do {
+                try await modele.client!.signalerTraduction(filId: filId, messageId: id)
+            } catch ErreurApi.nonAuthentifie {
+                modele.sessionPerdue()
+            } catch {
+                erreur = error.localizedDescription
+            }
+        }
+    }
+}
+
+/// Corps d'un message : la traduction d'abord, l'original à un toucher et jamais perdu.
+private struct CorpsTraduit: View {
+    let corps: String
+    let traduction: Traduction?
+    let enDemande: Bool
+    let traduire: () -> Void
+    let signaler: () -> Void
+    @State private var original = false
+    @State private var signalee = false
+
+    var body: some View {
+        if let t = traduction, t.etat != "inutile" {
+            let l = Traductions.libelles(t.langue)
+            if t.etat == "traduite", let texte = t.texte {
+                if original { Text(corps) } else { dansSaLangue(texte, t.langue) }
+                dansSaLangue(Traductions.mention(t.langue), t.langue).font(.footnote)
+                // Deux boutons sur une ligne de liste : sans ce style, un toucher les déclencherait tous.
+                Button(original ? l.voirTraduction : l.voirOriginal) { original.toggle() }.buttonStyle(.borderless)
+                Button(l.signaler) { signalee = true; signaler() }.buttonStyle(.borderless).disabled(signalee)
+            } else if t.etat == "refusee" {
+                Text(corps)
+                dansSaLangue(Traductions.phraseNonTraduit(t), t.langue).font(.footnote)
+            } else {
+                Text(corps)
+                if enDemande || t.etat == "en_cours" {
+                    Text(l.enCours).font(.footnote)
+                } else {
+                    Button(l.traduire, action: traduire).buttonStyle(.borderless)
+                }
+            }
+        } else {
+            Text(corps)
+        }
+    }
+
+    /// Texte dans la langue du lecteur, aligné et orienté comme elle.
+    private func dansSaLangue(_ texte: String, _ langue: String) -> some View {
+        Text(texte)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .environment(\.layoutDirection, Traductions.droiteAGauche(langue) ? .rightToLeft : .leftToRight)
     }
 }
 

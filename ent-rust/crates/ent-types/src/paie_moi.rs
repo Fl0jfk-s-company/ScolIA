@@ -87,4 +87,26 @@ mod tests {
         let e = serde_json::to_string(&fixture("echeances")).unwrap();
         assert!(!e.contains("\"id\"") && !e.contains("matricule") && !e.contains("preuve"));
     }
+
+    #[test]
+    fn fixture_des_obligations_identique_au_type() {
+        let ligne = |type_habilitation: &str, echeance: Option<chrono::NaiveDate>, statut: &str| {
+            crate::paie_rh::SituationObligationDto {
+                agent_id: uuid::Uuid::from_u128(1),
+                nom: "Camille Martin".into(),
+                type_habilitation: type_habilitation.into(),
+                echeance,
+                statut: statut.into(),
+            }
+        };
+        let l = vec![
+            ligne(
+                "sst",
+                chrono::NaiveDate::from_ymd_opt(2027, 1, 10),
+                "a_renouveler",
+            ),
+            ligne("incendie", None, "manquante"),
+        ];
+        assert_eq!(serde_json::to_value(&l).unwrap(), fixture("obligations"));
+    }
 }

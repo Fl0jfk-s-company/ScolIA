@@ -174,7 +174,7 @@ async fn restrictions(
             None => non_rattachee = true,
         }
     }
-    // D25 (481) : une interdiction posée par libellé (sans personne) vise tout lien de l'élève créé après elle et non
+    // D25 (481) : une interdiction posée par libellé (sans personne) vise tout lien de l'élève créé après elle, ou dont la personne porte ce nom (7032), et non
     // confirmé par la direction (`ent_msg_lien_decision`), comme la messagerie (`ent_eleve_lien_communicant`).
     if non_rattachee {
         let d25: Vec<(Uuid,)> = sqlx::query_as(
@@ -186,7 +186,8 @@ async fn restrictions(
                 AND ('communication' = ANY (i.objet) OR i.fondement = 'ordonnance_protection')
                 AND i.du <= ent_aujourdhui_etab(i.etablissement_id, $3)
                 AND (i.au IS NULL OR i.au >= ent_aujourdhui_etab(i.etablissement_id, $3))
-                AND l.created_at >= i.created_at
+                AND (l.created_at >= i.created_at
+                     OR ent_libelle_designe(i.personne_libelle, l.etablissement_id, l.personne_id))
                 AND NOT EXISTS (SELECT 1 FROM ent_msg_lien_decision v
                                  WHERE v.etablissement_id = l.etablissement_id AND v.lien_id = l.id
                                    AND v.interdiction_id = i.id AND v.decision = 'confirme')",

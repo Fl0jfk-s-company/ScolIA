@@ -1,0 +1,2 @@
+# Accueil, vérification d'une carte de retrait (socle 4, A5) ; droit accueil.remise. L'émission reste au web.
+POST /accueil/cartes-retrait/verifier

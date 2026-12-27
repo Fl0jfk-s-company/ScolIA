@@ -51,10 +51,31 @@ pub fn phrase_prelevements(a: &ApercuSortieDto) -> Option<String> {
             format!("{debut} : l'arrêt est proposé ci-dessous")
         });
     }
+    if a.echeances_a_venir > 0 {
+        morceaux.push(format!(
+            "{} échéance{} à venir, que les prochains lots prélèveraient{}",
+            a.echeances_a_venir,
+            pluriel(a.echeances_a_venir),
+            if a.arret_automatique {
+                " sans l'arrêt fait à l'enregistrement de la sortie"
+            } else {
+                ""
+            }
+        ));
+    }
+    if a.echeances_arretees > 0 {
+        morceaux.push(format!(
+            "{} échéance{} arrêtée{} jusqu'à l'émission de l'avoir de sortie",
+            a.echeances_arretees,
+            pluriel(a.echeances_arretees),
+            pluriel(a.echeances_arretees)
+        ));
+    }
     if a.prelevements_remis > 0 {
         morceaux.push(format!(
-            "{} prélèvement{} déjà remis à la banque : jamais modifié{}, à traiter avec la famille",
+            "{} prélèvement{} déjà parti{} à la banque (ou dans un fichier déjà produit) : jamais modifié{}, à traiter avec la famille",
             a.prelevements_remis,
+            pluriel(a.prelevements_remis),
             pluriel(a.prelevements_remis),
             pluriel(a.prelevements_remis)
         ));
@@ -72,17 +93,27 @@ pub fn phrase_prelevements(a: &ApercuSortieDto) -> Option<String> {
 
 /// Compte rendu après la confirmation de l'arrêt.
 pub fn phrase_arret(r: &ent_web_api::types_finances::ArretPrelevementsDto) -> String {
-    if r.annules == 0 {
-        "Aucun prélèvement prévu à arrêter.".into()
+    if r.annules == 0 && r.factures == 0 {
+        return "Aucun prélèvement à arrêter.".into();
+    }
+    let pluriel = |n: i64| if n > 1 { "s" } else { "" };
+    let mut t = if r.annules == 0 {
+        "Prélèvements arrêtés : les prochains lots ne reprendront plus ces échéances.".to_string()
     } else {
         format!(
             "{} prélèvement{} arrêté{} ({}).",
             r.annules,
-            if r.annules > 1 { "s" } else { "" },
-            if r.annules > 1 { "s" } else { "" },
+            pluriel(r.annules),
+            pluriel(r.annules),
             euros(r.montant_centimes)
         )
+    };
+    if r.lots_a_refaire > 0 {
+        t.push_str(
+            " Le lot déjà préparé qui les portait ne peut plus partir : annulez-le et refaites-le.",
+        );
     }
+    t
 }
 
 #[cfg(test)]
@@ -133,13 +164,29 @@ mod tests {
         let t = phrase_prelevements(&auto).unwrap();
         assert!(
             t.contains("automatique")
-                && t.contains("déjà remis")
+                && t.contains("déjà parti")
                 && t.contains("2 prélèvements sur une facture partagée"),
             "{t}"
         );
         assert_eq!(
             phrase_arret(&Default::default()),
-            "Aucun prélèvement prévu à arrêter."
+            "Aucun prélèvement à arrêter."
         );
+        let mut arrete = apercu(&[], (0, 0));
+        arrete.echeances_a_venir = 1;
+        arrete.echeances_arretees = 3;
+        let t = phrase_prelevements(&arrete).unwrap();
+        assert!(
+            t.contains("1 échéance à venir") && t.contains("3 échéances arrêtées jusqu'à"),
+            "{t}"
+        );
+        let fait = ent_web_api::types_finances::ArretPrelevementsDto {
+            annules: 1,
+            montant_centimes: 4_500,
+            factures: 1,
+            lots_a_refaire: 1,
+            ..Default::default()
+        };
+        assert!(phrase_arret(&fait).contains("refaites-le"));
     }
 }

@@ -51,3 +51,11 @@
 /* Grille de vérification d'identité : une suite de gestes numérotés. */
 .rgpd-grille { margin: 0; padding-inline-start: var(--esp-5); display: grid; gap: var(--esp-3); }
 .rgpd-grille p { margin: 2px 0 0; }
+
+/* Conformité : une rangée de champs avec son bouton, et un formulaire en colonne. */
+.rgpd-ligne { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--esp-3); margin-top: var(--esp-3); }
+.rgpd-ligne > .ui-champ { flex: 1 1 14rem; min-width: 0; }
+.rgpd-formulaire { display: grid; gap: var(--esp-3); margin-top: var(--esp-3); }
+.rgpd-carte > summary { cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
+/* Le retour d'un enregistrement reste visible au-dessus d'une longue liste de fiches. */
+.rgpd-retour { position: sticky; top: 0; z-index: 2; }

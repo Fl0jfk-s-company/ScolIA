@@ -120,6 +120,104 @@ pub(crate) async fn separer_nouveaux_payeurs_tx(
     oublier_anciens_payeurs_tx(conn, etab, eleve, &quittes).await
 }
 
+/// Écrit les payeurs d'un élève, déjà contrôlés, dans la transaction de l'appelant. L'appelant encadre par `avant_payeurs_tx` et
+/// `apres_payeurs_tx`. `noms` : (lien, personne, nom) des liens de l'élève.
+pub(super) async fn ecrire_payeurs_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    eleve_id: Uuid,
+    payeurs: &[PayeurSaisi],
+    partages: Option<&[Uuid]>,
+    noms: &[(Uuid, Uuid, String)],
+) -> Result<(), EntDbError> {
+    sqlx::query(
+        "UPDATE ent_eleve_lien SET est_payeur = false, part_paiement = NULL, updated_at = now()
+          WHERE etablissement_id = $1 AND eleve_id = $2",
+    )
+    .bind(etab)
+    .bind(eleve_id)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    for p in payeurs {
+        sqlx::query(
+            "UPDATE ent_eleve_lien SET est_payeur = true, part_paiement = $4, updated_at = now()
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND id = $3",
+        )
+        .bind(etab)
+        .bind(eleve_id)
+        .bind(p.lien_id)
+        .bind(p.part)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+    }
+    // Un réglage devenu sans objet s'efface : payeur sorti, foyer qui paie de nouveau ensemble, partage retiré ou devenu payeur.
+    let ensemble: Vec<Uuid> = payeurs.iter().filter(|p| p.seul == Some(false)).map(|p| p.lien_id).collect();
+    sqlx::query(
+        "DELETE FROM ent_eleve_lien_finance f USING ent_eleve_lien l
+          WHERE f.etablissement_id = $1 AND l.etablissement_id = $1 AND l.id = f.lien_id AND l.eleve_id = $2
+            AND CASE WHEN f.partage_finances THEN l.est_payeur OR ($4 AND NOT l.id = ANY ($5))
+                     ELSE NOT l.est_payeur OR l.id = ANY ($3) END",
+    )
+    .bind(etab)
+    .bind(eleve_id)
+    .bind(&ensemble)
+    .bind(partages.is_some())
+    .bind(partages.unwrap_or_default())
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    for p in payeurs.iter().filter(|p| p.seul == Some(true)) {
+        let Some((_, personne, nom)) = noms.iter().find(|n| n.0 == p.lien_id) else { continue };
+        let foyer = foyer_propre_tx(conn, etab, *personne, nom).await?;
+        sqlx::query(
+            "INSERT INTO ent_eleve_lien_finance (lien_id, etablissement_id, foyer_payeur_id, decide_par)
+             VALUES ($1, $2, $3, $4) ON CONFLICT (lien_id) DO NOTHING",
+        )
+        .bind(p.lien_id)
+        .bind(etab)
+        .bind(foyer)
+        .bind(actor)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+    }
+    for lien_id in partages.unwrap_or_default() {
+        sqlx::query(
+            "INSERT INTO ent_eleve_lien_finance (lien_id, etablissement_id, partage_finances, decide_par)
+             VALUES ($1, $2, true, $3) ON CONFLICT (lien_id) DO NOTHING",
+        )
+        .bind(lien_id)
+        .bind(etab)
+        .bind(actor)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+    }
+    verifier_parts_tx(conn, etab, eleve_id).await
+}
+
+/// Journal et événement d'un changement de payeurs.
+pub(super) async fn tracer_payeurs_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    eleve_id: Uuid,
+    payeurs: &[PayeurSaisi],
+    partages: Option<&[Uuid]>,
+) -> Result<(), EntDbError> {
+    let mut payload = json!({
+        "payeurs": payeurs.iter().map(|p| json!({ "lien_id": p.lien_id, "part": p.part, "seul": p.seul })).collect::<Vec<_>>()
+    });
+    if let Some(l) = partages {
+        payload["partages"] = json!(l);
+    }
+    journal_tx(&mut *conn, etab, Some(eleve_id), "payeurs_definis", "Payeurs définis", payload.clone(), false, actor).await?;
+    publier_tx(conn, etab, types::FOYER_PAYEUR_DEFINI, AggregateKind::Eleve, eleve_id, Some(eleve_id), payload, actor).await
+}
+
 impl PgEnt {
     /// Payeurs et parts, sans toucher au réglage « paie seul » ni aux partages.
     pub async fn definir_payeurs_for_actor(
@@ -183,105 +281,19 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let avant = avant_payeurs_tx(&mut tx, etab, eleve_id).await?;
-        sqlx::query(
-            "UPDATE ent_eleve_lien SET est_payeur = false, part_paiement = NULL, updated_at = now()
-              WHERE etablissement_id = $1 AND eleve_id = $2",
-        )
-        .bind(etab)
-        .bind(eleve_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
-        for p in payeurs {
-            sqlx::query(
-                "UPDATE ent_eleve_lien SET est_payeur = true, part_paiement = $4, updated_at = now()
-                  WHERE etablissement_id = $1 AND eleve_id = $2 AND id = $3",
-            )
-            .bind(etab)
-            .bind(eleve_id)
-            .bind(p.lien_id)
-            .bind(p.part)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
-        }
-        // Un réglage devenu sans objet s'efface : payeur sorti, foyer qui paie de nouveau ensemble, partage retiré ou devenu payeur.
-        let ensemble: Vec<Uuid> = payeurs.iter().filter(|p| p.seul == Some(false)).map(|p| p.lien_id).collect();
-        sqlx::query(
-            "DELETE FROM ent_eleve_lien_finance f USING ent_eleve_lien l
-              WHERE f.etablissement_id = $1 AND l.etablissement_id = $1 AND l.id = f.lien_id AND l.eleve_id = $2
-                AND CASE WHEN f.partage_finances THEN l.est_payeur OR ($4 AND NOT l.id = ANY ($5))
-                         ELSE NOT l.est_payeur OR l.id = ANY ($3) END",
-        )
-        .bind(etab)
-        .bind(eleve_id)
-        .bind(&ensemble)
-        .bind(partages.is_some())
-        .bind(partages.unwrap_or_default())
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
-        for p in payeurs.iter().filter(|p| p.seul == Some(true)) {
-            let Some(l) = liens.iter().find(|l| l.lien_id == p.lien_id) else { continue };
-            let nom = match &l.personne.prenom {
-                Some(prenom) => format!("{prenom} {}", l.personne.nom),
-                None => l.personne.nom.clone(),
-            };
-            let foyer = foyer_propre_tx(&mut tx, etab, l.personne.id, &nom).await?;
-            sqlx::query(
-                "INSERT INTO ent_eleve_lien_finance (lien_id, etablissement_id, foyer_payeur_id, decide_par)
-                 VALUES ($1, $2, $3, $4) ON CONFLICT (lien_id) DO NOTHING",
-            )
-            .bind(p.lien_id)
-            .bind(etab)
-            .bind(foyer)
-            .bind(actor)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
-        }
-        for lien_id in partages.unwrap_or_default() {
-            sqlx::query(
-                "INSERT INTO ent_eleve_lien_finance (lien_id, etablissement_id, partage_finances, decide_par)
-                 VALUES ($1, $2, true, $3) ON CONFLICT (lien_id) DO NOTHING",
-            )
-            .bind(lien_id)
-            .bind(etab)
-            .bind(actor)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
-        }
-        verifier_parts_tx(&mut tx, etab, eleve_id).await?;
+        let noms: Vec<(Uuid, Uuid, String)> = liens
+            .iter()
+            .map(|l| {
+                let nom = match &l.personne.prenom {
+                    Some(prenom) => format!("{prenom} {}", l.personne.nom),
+                    None => l.personne.nom.clone(),
+                };
+                (l.lien_id, l.personne.id, nom)
+            })
+            .collect();
+        ecrire_payeurs_tx(&mut tx, etab, actor, eleve_id, payeurs, partages, &noms).await?;
         apres_payeurs_tx(&mut tx, etab, eleve_id, &avant, partages.is_some(), true).await?;
-        let mut payload = json!({
-            "payeurs": payeurs.iter().map(|p| json!({ "lien_id": p.lien_id, "part": p.part, "seul": p.seul })).collect::<Vec<_>>()
-        });
-        if let Some(l) = partages {
-            payload["partages"] = json!(l);
-        }
-        journal_tx(
-            &mut tx,
-            etab,
-            Some(eleve_id),
-            "payeurs_definis",
-            "Payeurs définis",
-            payload.clone(),
-            false,
-            actor,
-        )
-        .await?;
-        publier_tx(
-            &mut tx,
-            etab,
-            types::FOYER_PAYEUR_DEFINI,
-            AggregateKind::Eleve,
-            eleve_id,
-            Some(eleve_id),
-            payload,
-            actor,
-        )
-        .await?;
+        tracer_payeurs_tx(&mut tx, etab, actor, eleve_id, payeurs, partages).await?;
         commit(tx).await?;
         let liens = self.responsables_bruts(etab, eleve_id).await?;
         let (vue, _) = self.vue_groupes_eleve(etab, actor, role, eleve_id).await?;

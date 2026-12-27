@@ -2,6 +2,7 @@
 //! `/web/inclusion/dossiers` (gestion), `/web/inclusion/a-signer` (direction, titulaires, élève), `/web/inclusion/avis`
 //! (médecin du cercle de soins). Le serveur juge les droits, les étapes et l'empreinte signée ; aucun diagnostic ici.
 
+use ent_web_api::ApiError;
 use ent_web_api::{DossierInclusion, VersionInclusion};
 use ent_web_ui::{
     Badge, Bouton, Case, EnTetePage, EtatVide, Selection, Squelette, TonEtat, Variante,
@@ -341,6 +342,11 @@ pub fn PageAvisInclusion() -> impl IntoView {
         <RetourEcriture ecriture=ecriture/>
         {move || match liste.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+            // Le menu propose l'écran à toute la santé ; seul le médecin du cercle de soins est accepté.
+            Some(Err(ApiError::Interdit(_))) => view! {
+                <EtatVide titre="Réservé au médecin"
+                    message="Les avis sur les PAP sont rendus par le médecin du cercle de soins de l'établissement."/>
+            }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
             Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune demande" message="Aucun avis n'est attendu."/> }.into_any(),
             Some(Ok(l)) => l.into_iter().map(|a| {

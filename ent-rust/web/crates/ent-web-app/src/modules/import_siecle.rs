@@ -11,8 +11,8 @@ use ent_types::inscriptions::{
     TraiterLigneBody,
 };
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, Case, EnTetePage, EtatVide, Niveau, Squelette, TonEtat,
-    Variante,
+    AccesRefuse, Alerte, Badge, Bouton, Case, EnTetePage, EtatVide, LienBouton, Niveau, Squelette,
+    TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -91,9 +91,11 @@ pub fn lignes_a_detailler(lot: &LotImportDto) -> (Vec<LigneImportDto>, usize) {
     (montrees, cachees)
 }
 
-/// Un lot ne se valide que s'il reste quelque chose à faire et qu'il n'est pas déjà traité.
+/// Un lot ne se valide que s'il reste quelque chose à faire et qu'il n'est pas déjà traité. Des
+/// élèves déjà présents suffisent : la validation complète leur régime s'il manque.
 pub fn peut_valider(lot: &LotImportDto) -> bool {
-    lot.statut == "previsualise" && (lot.nb_a_creer > 0 || lot.nb_changements_classe > 0)
+    lot.statut == "previsualise"
+        && (lot.nb_a_creer > 0 || lot.nb_changements_classe > 0 || lot.nb_existantes > 0)
 }
 
 /// Couples de responsables légaux des élèves à créer : (nom du couple, ligne à traiter,
@@ -219,7 +221,10 @@ pub fn PageImportSiecle() -> impl IntoView {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
             Some(Ok(_)) if !droits.get().personnel => view! { <AccesRefuse message="Cette page est réservée au personnel."/> }.into_any(),
-            Some(Ok(_)) => view! { <Import/> }.into_any(),
+            Some(Ok(_)) => view! {
+                <p><LienBouton href="/web/imports/eleves".to_string() variante=Variante::Secondaire>"Importer plutôt un tableau d'élèves"</LienBouton></p>
+                <Import/>
+            }.into_any(),
         }}
     }
 }
@@ -333,6 +338,13 @@ fn Apercu(apercu: ApercuSiecleDto, courant: RwSignal<Option<ApercuSiecleDto>>) -
         .unwrap_or_else(|| "non indiquée".into());
     let confirme = RwSignal::new(false);
     let ecr = Ecriture::nouveau(Callback::new(|_| {}));
+    let maj = Callback::new(move |l: LotImportDto| {
+        courant.update(|c| {
+            if let Some(a) = c {
+                a.lot = l;
+            }
+        });
+    });
     let valider = move |_| {
         ecr.lancer(async move {
             let l = session::client().appliquer_import(lot_id).await?;
@@ -386,12 +398,12 @@ fn Apercu(apercu: ApercuSiecleDto, courant: RwSignal<Option<ApercuSiecleDto>>) -
             }).collect_view()}
             {(cachees > 0).then(|| view! { <p>{format!("{cachees} autre(s) ligne(s) non affichée(s).")}</p> })}
             {avertissements_lot.into_iter().map(|a| view! { <Alerte niveau=Niveau::Info titre=a/> }).collect_view()}
-            <ChangementsClasse lot=lot_classes courant=courant/>
-            <FoyersDesParents lot=lot_couples courant=courant/>
+            <ChangementsClasse lot=lot_classes maj=maj/>
+            <FoyersDesParents lot=lot_couples maj=maj/>
             {if valider_ok {
                 view! {
                     <div class="fgc-formulaire">
-                        <Case id="sie-confirme" libelle=format!("J'ai relu l'aperçu : créer {nb_creer} élève(s) et changer {nb_classes} classe(s) maintenant") coche=confirme/>
+                        <Case id="sie-confirme" libelle=format!("J'ai relu l'aperçu : créer {nb_creer} élève(s) et changer {nb_classes} classe(s) maintenant ; un régime manquant est aussi complété") coche=confirme/>
                         <div class="fgc-actions">
                             <Bouton variante=Variante::Primaire en_cours=ecr.en_cours desactive=Signal::derive(move || !confirme.get()) on_click=Callback::new(valider)>"Valider l'import"</Bouton>
                         </div>
@@ -407,10 +419,7 @@ fn Apercu(apercu: ApercuSiecleDto, courant: RwSignal<Option<ApercuSiecleDto>>) -
 }
 
 #[component]
-fn ChangementsClasse(
-    lot: LotImportDto,
-    courant: RwSignal<Option<ApercuSiecleDto>>,
-) -> impl IntoView {
+pub(crate) fn ChangementsClasse(lot: LotImportDto, maj: Callback<LotImportDto>) -> impl IntoView {
     if lot.lignes.iter().all(|l| l.changement_classe.is_none()) {
         return ().into_any();
     }
@@ -431,12 +440,7 @@ fn ChangementsClasse(
                     .collect(),
             };
             session::client().traiter_ligne_import(ligne, &b).await?;
-            let lot = session::client().lot_import(lot_id).await?;
-            courant.update(|c| {
-                if let Some(a) = c {
-                    a.lot = lot;
-                }
-            });
+            maj.run(session::client().lot_import(lot_id).await?);
             Ok("Choix enregistré.".to_string())
         });
     };
@@ -498,10 +502,7 @@ fn ChangementsClasse(
 }
 
 #[component]
-fn FoyersDesParents(
-    lot: LotImportDto,
-    courant: RwSignal<Option<ApercuSiecleDto>>,
-) -> impl IntoView {
+pub(crate) fn FoyersDesParents(lot: LotImportDto, maj: Callback<LotImportDto>) -> impl IntoView {
     if lot.lignes.iter().all(|l| l.foyer_parents.is_none()) {
         return ().into_any();
     }
@@ -517,12 +518,7 @@ fn FoyersDesParents(
                 corrections: Default::default(),
             };
             session::client().traiter_ligne_import(ligne, &b).await?;
-            let l = session::client().lot_import(lot_id).await?;
-            courant.update(|c| {
-                if let Some(a) = c {
-                    a.lot = l;
-                }
-            });
+            maj.run(session::client().lot_import(lot_id).await?);
             Ok("Choix enregistré.".to_string())
         });
     };
@@ -624,6 +620,9 @@ mod tests {
         assert!(peut_valider(&lot(vec![], "previsualise", 2)));
         assert!(!peut_valider(&lot(vec![], "previsualise", 0)));
         assert!(!peut_valider(&lot(vec![], "applique", 2)));
+        let mut connus = lot(vec![], "previsualise", 0);
+        connus.nb_existantes = 3;
+        assert!(peut_valider(&connus));
     }
 
     fn change(n: i32, a_la_main: bool, decision: &str) -> LigneImportDto {
