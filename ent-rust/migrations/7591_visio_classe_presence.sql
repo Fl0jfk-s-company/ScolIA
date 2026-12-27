@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS public.ent_visio_distance_cours (
     etablissement_id  UUID NOT NULL,
     distance_id       UUID NOT NULL,
     cours_id          UUID NOT NULL,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (etablissement_id, distance_id, cours_id),
     CONSTRAINT ent_visio_distance_cours_fkey FOREIGN KEY (etablissement_id, distance_id)
         REFERENCES public.ent_visio_distance (etablissement_id, id) ON DELETE CASCADE

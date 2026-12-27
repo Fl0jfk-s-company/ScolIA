@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS public.ent_visio_sous_groupe_membre (
     etablissement_id  UUID NOT NULL,
     sous_groupe_id    UUID NOT NULL,
     personne_id       UUID NOT NULL,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (etablissement_id, sous_groupe_id, personne_id),
     CONSTRAINT ent_visio_sous_groupe_membre_fkey FOREIGN KEY (etablissement_id, sous_groupe_id)
         REFERENCES public.ent_visio_sous_groupe (etablissement_id, id) ON DELETE CASCADE
@@ -44,6 +45,7 @@ CREATE TABLE IF NOT EXISTS public.ent_visio_sondage_option (
     sondage_id        UUID NOT NULL,
     rang              SMALLINT NOT NULL,
     libelle           TEXT NOT NULL,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (etablissement_id, sondage_id, rang),
     CONSTRAINT ent_visio_sondage_option_chk CHECK (rang BETWEEN 1 AND 6 AND char_length(libelle) BETWEEN 1 AND 80),
     CONSTRAINT ent_visio_sondage_option_fkey FOREIGN KEY (etablissement_id, sondage_id)
@@ -54,6 +56,7 @@ CREATE TABLE IF NOT EXISTS public.ent_visio_sondage_reponse (
     sondage_id        UUID NOT NULL,
     personne_id       UUID NOT NULL,
     rang              SMALLINT NOT NULL,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (etablissement_id, sondage_id, personne_id),
     CONSTRAINT ent_visio_sondage_reponse_fkey FOREIGN KEY (etablissement_id, sondage_id, rang)
         REFERENCES public.ent_visio_sondage_option (etablissement_id, sondage_id, rang) ON DELETE CASCADE
