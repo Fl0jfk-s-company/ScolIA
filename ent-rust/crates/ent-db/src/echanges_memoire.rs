@@ -44,6 +44,15 @@ fn forme(champ: &str, v: &str) -> String {
 }
 
 async fn differences_tx(conn: &mut PgConnection, etab: Uuid, lot_id: Uuid) -> Result<Vec<Difference>, EntDbError> {
+    // Un lot d'un autre établissement n'existe pas ici.
+    let connu: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_import_lot WHERE etablissement_id = $1 AND id = $2)")
+        .bind(etab)
+        .bind(lot_id)
+        .fetch_one(&mut *conn)
+        .await?;
+    if !connu {
+        return Err(EntDbError::Domain(domain_eleve::DomainError::NotFound));
+    }
     let secret = ent_auth::SecretBox::from_env()?;
     let hmac = |p: &str, d: &[u8]| secret.hmac_hex(p, d).map_err(|e| e.to_string());
     let lignes: Vec<(Value, Uuid, String, String, Option<NaiveDate>, Option<String>)> = sqlx::query_as(
