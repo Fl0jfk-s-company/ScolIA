@@ -875,6 +875,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_cg_regie", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_regie_depense", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_regie_mouvement", "comptabilite", Portee::Etablissement).export(),
+    t("ent_cg_regime_fonction", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_releve", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_revision_compte", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_revision_visa", "comptabilite", Portee::Etablissement).export(),
