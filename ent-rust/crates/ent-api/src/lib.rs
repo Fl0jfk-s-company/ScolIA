@@ -34,6 +34,10 @@ mod paiements_porte_monnaie;
 mod paiements_reglement;
 mod personnels_depart;
 mod annuaire_telephones;
+mod anniversaires;
+mod batiment;
+mod annee_jalons;
+mod simulateur;
 mod personnels_suivi;
 mod remplacements_surveillants;
 mod personnels_planning;
@@ -76,9 +80,11 @@ mod paie_rh12c;
 mod paie_rh13a;
 mod paie_rh13b;
 mod paie_rh13e;
+mod paie_depart;
 mod paie_rh16;
 mod paie_rh19b;
 mod paie_rh19c;
+mod paie_virements;
 mod paie_rh22;
 mod paie_rh_temps;
 mod ical;
@@ -97,6 +103,7 @@ mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;
 mod documents_coffre;
+mod documents_signatures;
 mod documents_identite;
 mod courriers;
 mod courriers_imprimes;
@@ -110,7 +117,10 @@ mod internat_argent;
 mod repas_menus;
 mod internat_nuit;
 mod accueil;
+mod remise_gestes;
 mod fiche_rentree;
+mod dossier_suivi;
+mod dossier_appel;
 mod visio;
 mod visio_transport;
 mod internat_securite;
@@ -131,6 +141,8 @@ mod cahier_c9;
 mod referentiel_s2;
 mod structure;
 mod structure_calendrier;
+mod referentiels_globaux;
+mod maquette;
 mod structure_cours;
 mod structure_groupes;
 mod structure_offre;
@@ -183,6 +195,7 @@ mod discipline_d5;
 mod discipline_d8;
 mod discipline_d9;
 mod discipline_d10;
+mod prevention;
 mod discipline_d13;
 mod espaces;
 mod assiduite_tableau;
@@ -191,6 +204,7 @@ mod vie_scolaire;
 mod evaluations;
 mod evaluations_v3;
 mod evaluations_v4;
+mod conseils_s23;
 mod evaluations_v14;
 mod evaluations_v4b;
 mod evaluations_v5;
@@ -212,6 +226,8 @@ mod examens_ex8;
 mod examens_ex11;
 mod examens_ex10;
 mod competences_c5;
+mod competences_c2b;
+mod competences_c8a;
 mod examens_ex9;
 mod examens_ex12;
 mod suivi_so1;
@@ -236,18 +252,22 @@ mod orientation_or5;
 mod orientation_or7;
 mod orientation_or8;
 mod orientation_or9;
+mod orientation_fiches;
 mod orientation_or10;
 mod evaluations_v15;
 mod agenda;
 mod communication_s28;
+mod ntf_routes;
 mod publications_an1a;
 mod publications_an2a;
 mod publications_an3;
 mod accords_s18;
 mod ia;
 mod ia_envoi;
+mod traductions;
 mod formulaires_s18;
 // Socle 27, lot G3a : guichet des demandes de droits (`/rgpd/demandes`).
+mod rgpd_conformite;
 mod rgpd_droits;
 mod rgpd_effacement;
 mod acces_traces;
@@ -259,6 +279,8 @@ mod eleve_propositions;
 mod eleve_fusion;
 mod eleve_garde;
 mod eleve_protection;
+mod eleve_exports;
+mod organismes;
 mod eleve_synthese;
 mod sante;
 mod sante_s1;
@@ -310,6 +332,7 @@ mod paie_rh23;
 mod paie_rh24;
 mod paie_rh25;
 mod paie_rh26;
+mod paie_rh_listes;
 mod paie_rh8;
 mod paie_rh9;
 pub mod tenant;
@@ -692,6 +715,8 @@ mod tests_messagerie_m2_m4_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_certificat;
 #[cfg(all(test, feature = "labo"))]
+mod tests_demarches;
+#[cfg(all(test, feature = "labo"))]
 mod tests_internat;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p0;
@@ -756,11 +781,15 @@ mod tests_comptabilite_notes_frais;
 #[cfg(all(test, feature = "labo"))]
 mod tests_comptabilite_recurrences;
 #[cfg(all(test, feature = "labo"))]
+mod tests_cdi_lieu_http;
+#[cfg(all(test, feature = "labo"))]
 mod tests_postbac;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh12c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_dossier;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh13a;
 #[cfg(all(test, feature = "labo"))]
@@ -771,6 +800,8 @@ mod tests_paie_rh13e;
 mod tests_paie_rh19b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh19c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_virements;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh22;
 #[cfg(all(test, feature = "labo"))]
@@ -799,6 +830,8 @@ mod tests_acces_g4_http;
 mod tests_rgpd_g5_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g12_http;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_conformite_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_structure_s5;
 #[cfg(all(test, feature = "labo"))]
@@ -896,6 +929,14 @@ mod tests {
         .execute(&pool)
         .await
         .expect("créneau du professeur");
+        // Un élève créé par l'API est inscrit dans la classe du référentiel : le lien du professeur avec lui passe alors
+        // par les services (prof × classe) et les cours, plus par le seul texte du créneau.
+        ent_db::PgEnt::connect(&url)
+            .await
+            .expect("connexion")
+            .amorcer_referentiel(etab)
+            .await
+            .expect("référentiel du professeur");
     }
 
     async fn register_and_login_role(

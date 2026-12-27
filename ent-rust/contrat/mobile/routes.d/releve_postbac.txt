@@ -1,0 +1,2 @@
+# Relevé de notes post-bac (socle 51, BTS et CPGE) : PDF d' une période de notes, en mémoire seulement.
+GET /postbac/eleves/{id}/releve-notes/{periode}/pdf

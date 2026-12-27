@@ -15,8 +15,8 @@ use uuid::Uuid;
 
 use super::fichiers::{lire_fichier_choisi, FichierChoisi, Lecture};
 use super::modele::{
-    libelle_eleve, message_apres_envoi, taille_lisible, valider_message, valider_sujet, IssuePiece,
-    MIME_PIECES, PIECE_MAX_OCTETS,
+    libelle_eleve, lignes_destinataires, message_apres_envoi, taille_lisible, valider_message,
+    valider_sujet, IssuePiece, MIME_PIECES, PIECE_MAX_OCTETS,
 };
 use super::{focaliser, traiter_echec};
 use crate::noyau::droits::{droits_du_role, Droits};
@@ -368,7 +368,10 @@ fn Formulaire(mode: Mode) -> impl IntoView {
                 <dt>"À propos de"</dt>
                 <dd>{move || eleve.get().map(|(_, l)| l).unwrap_or_default()}</dd>
                 <dt>"Visible par"</dt>
-                <dd>{destinataires}</dd>
+                <dd>
+                    {destinataires}
+                    {(mode == Mode::Personnel).then(|| view! { <QuiRecevra eleve=eleve/> })}
+                </dd>
                 <dt>"Objet"</dt>
                 <dd>{move || sujet.get()}</dd>
                 <dt>"Message"</dt>
@@ -385,6 +388,30 @@ fn Formulaire(mode: Mode) -> impl IntoView {
                 <Bouton on_click=envoyer>"Envoyer le message"</Bouton>
             </div>
         </Dialogue>
+    }
+}
+
+/// Personnel : les personnes que le logiciel a calculées pour cet élève, dites avant l'envoi (R-M5).
+#[component]
+fn QuiRecevra(eleve: RwSignal<Option<(Uuid, String)>>) -> impl IntoView {
+    let apercu = LocalResource::new(move || {
+        let id = eleve.get().map(|(id, _)| id);
+        async move {
+            match id {
+                Some(id) => session::client()
+                    .apercu_destinataires_message(id)
+                    .await
+                    .ok(),
+                None => None,
+            }
+        }
+    });
+    view! {
+        <ul class="msg-destinataires">
+            {move || apercu.get().flatten().map(|a| {
+                lignes_destinataires(&a).into_iter().map(|l| view! { <li>{l}</li> }).collect_view()
+            })}
+        </ul>
     }
 }
 

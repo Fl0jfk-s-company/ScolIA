@@ -103,6 +103,8 @@ pub struct Droits {
     /// Messagerie côté personnel : écrire à propos de n'importe quel élève, modèles,
     /// archiver, classer (`PgEnt::role_can_messagerie_staff`).
     pub messagerie_personnel: bool,
+    /// Direction et administration : signalements, gel, élimination, départ d'un personnel (le serveur les réserve).
+    pub direction: bool,
     /// Politique de sécurité de l'établissement (passkey obligatoire par rôle) :
     /// `GET`/`PUT /etablissement/securite`, réservé à Admin et Direction.
     pub gerer_securite: bool,
@@ -115,6 +117,9 @@ pub struct Droits {
     pub cahier_ecrire: bool,
     /// Agenda « à faire » : élève (sur lui-même) et responsable (selon le lien).
     pub agenda: bool,
+    /// Profil de base du personnel (aucun droit propre) : c'est celui des AESH, à qui l'on propose leurs élèves
+    /// accompagnés (le serveur juge sur l'affectation en cours).
+    pub profil_de_base: bool,
 }
 
 pub fn droits_du_role(role: &str) -> Droits {
@@ -148,10 +153,12 @@ pub fn droits_du_role(role: &str) -> Droits {
         mes_classes: r == Role::Prof,
         messagerie: messagerie_personnel || matches!(r, Role::Parent | Role::Eleve),
         messagerie_personnel,
+        direction: matches!(r, Role::Admin | Role::Direction),
         gerer_securite: matches!(r, Role::Admin | Role::Direction),
         gerer_roles: matches!(r, Role::Admin | Role::Direction),
         cahier_ecrire: matches!(r, Role::Admin | Role::Direction | Role::Prof),
         agenda: matches!(r, Role::Parent | Role::Eleve),
+        profil_de_base: r == Role::Personnel,
     }
 }
 

@@ -383,6 +383,31 @@ async fn lieu_exterieur_disponibilites_et_indisponibilites() {
         .await
         .unwrap();
     assert_eq!(lieu.code, "GYM-MAIRIE");
+    // Temps de trajet non saisi : celui réglé par l'établissement.
+    sqlx::query(
+        "INSERT INTO ent_parametre (etablissement_id, cle, type_param, valeur_entier, version, socle_proprietaire)
+         VALUES ($1, 'structure.trajet_defaut_min', 'entier', 20, 1, 5)",
+    )
+    .bind(ea)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let regle = ent
+        .structure_lieu_creer(
+            &a,
+            LieuSaisie {
+                code: "PISCINE".into(),
+                libelle: "Piscine".into(),
+                adresse: None,
+                proprietaire: None,
+                convention_document_id: None,
+                trajet_minutes: None,
+                mode_trajet: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(regle.trajet_minutes, Some(20));
     assert!(est_domaine(
         &ent.structure_lieu_creer(
             &a,

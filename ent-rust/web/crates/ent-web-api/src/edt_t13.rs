@@ -36,14 +36,9 @@ pub struct DemandeApi {
     #[serde(default)]
     pub auto: bool,
     pub cree_le: DateTime<Utc>,
-    /// Professeur et séance du demandeur, en clair.
+    /// Lignes en clair du serveur : qui demande, quelle séance, quelle salle.
     #[serde(default)]
-    pub seance_texte: Option<String>,
-    /// Échange : professeur et séance du collègue.
-    #[serde(default)]
-    pub contre_texte: Option<String>,
-    #[serde(default)]
-    pub salle_texte: Option<String>,
+    pub precisions: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]

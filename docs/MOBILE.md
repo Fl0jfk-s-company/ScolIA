@@ -53,7 +53,7 @@ Le serveur décide de tout (D-003) : la liste d'écrans n'est qu'un **affichage*
 | Vie scolaire | `GET /vs/absences` (lecture ; traitement sur le web) |
 | Absences (famille) | `GET /famille/enfants`, `GET /famille/enfants/{id}/resume`, `POST /absences/{id}/justifier` |
 | Notes | `GET /eleves/{id}/notes` |
-| Cahier de textes | `GET /cahier-texte?eleve_id=` (élève, famille), `GET /cahier-texte?classe=` (personnel : le serveur exige la classe) |
+| Cahier de textes | `GET /cahier/mon-cahier?du=&au=&eleve_id=` (élève, famille), `GET /cahier/seances?du=&au=` (personnel : ses propres séances) ; quatorze jours avant et après |
 | EDT | `GET /eleves/{id}/edt?jour=`, `GET /edt/mes-creneaux?jour=` |
 | Messagerie | `GET /messages/fils`, `GET /messages/fils/{id}`, `POST /messages/fils/{id}/repondre` (**confirmation** avant envoi). Famille et élève : nouveau message (`GET /famille/enfants?pour=messagerie`, `POST /messages/fils`, confirmation). Pièces jointes reçues : `GET /messages/pieces/{id}`, affichées dans l'appli sans copie durable |
 | Mon compte | `GET /auth/sessions`, `DELETE /auth/sessions/{id}` (révoquer un autre appareil), `POST /auth/logout` ; ajout d'une passkey (mot de passe actuel) tant qu'il n'y en a aucune |
@@ -149,6 +149,8 @@ Refactor sans changement visible de `PLAN_DECOUPE_MOBILE` (D1 en partie, D3). Un
 Ne plus modifier `Capacites`, le `when` d'`EcranModule`, `icone()`, `routes.txt` ni `cles_ignorees.txt`. Le test de caractérisation `CapacitesCaracterisationTest` / `CapacitesCaracterisationTests` fige l’espace des 19 modules d’origine (20 avec Autorisations, famille seulement ; empreinte mise à jour) sur 4 096 jeux de droits par profil (empreinte FNV-1a partagée : `contrat/mobile/regles/espaces_fnv.txt`) ; `RegistreModulesTest` garde identifiants et ordres uniques. Si un module neuf change volontairement l'espace d'un profil, mettre à jour l'empreinte **dans la même PR, avec la justification de droits**. Les paliers D2 (client et modèles éclatés), D4 et D5 restent à faire.
 
 **Premier degré (socle 50, E50-8, 2026-12-19)** : module `École` (Android et iOS) : appel par demi-journée, cahier journal, livret par période, équipe de classe (lecture), sur les routes `/ecoles/*` ; liste des routes dans `contrat/mobile/routes.d/ecole.txt`. Détail : `socles/50_PREMIER_DEGRE_E50_8_LIVRAISON.md`.
+
+**Élève et personnes (socle 4, 2026-12-26)** : famille, « Signaler un changement » (`/dossier/demandes-famille/mes`, déposer, relire, retirer) et « Procurations » (`/famille/procurations`, demander, relire, révoquer) ; personnel, « Appeler la famille » sur la fiche élève (`/dossier/eleves/{id}/joignables`, à la demande, appel par `tel:`) ; accueil (`accueil.remise`), vérification d'une carte de retrait depuis « Remise d'un élève » (scan QR ou saisie, `POST /accueil/cartes-retrait/verifier`). Écritures confirmées, lectures directes (aucun cache), routes dans `contrat/mobile/routes.d/`. **Restent** : fixtures dorées de ces routes (banc serveur), compilation et essai des écrans.
 
 ## 9. API manquantes ou à adapter pour le mobile
 

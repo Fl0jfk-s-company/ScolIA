@@ -12,6 +12,8 @@ pub mod bts;
 mod absence;
 pub mod horloge;
 mod annonce;
+pub mod anniversaire;
+pub mod simulateur;
 pub mod publication;
 mod carnet;
 mod champs;
@@ -339,6 +341,7 @@ pub use repas::{
     JoursMasque, PassageRepas, PassageSource, PoserDispenseRepas, PoserGrilleRepas, RepasActivite,
     RepasActiviteKind, VolumeRepasJour,
 };
+pub use cdi::lieu;
 pub use cdi::{
     code_barres_depuis_numero, code_barres_saisi_admis, code_barres_valide, isbn13_depuis, issn_depuis, normaliser_texte,
     normaliser_titre, refus_transition_statut, Adaptation, DevenirRetrait, DomaineExemplaire, EtatExemplaire,

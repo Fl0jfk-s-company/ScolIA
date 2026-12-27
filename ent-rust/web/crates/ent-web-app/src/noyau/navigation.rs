@@ -32,6 +32,12 @@ pub const EDT_VOEUX: &str = "/web/edt/voeux";
 pub const DELEGATIONS: &str = "/web/delegations";
 /// Annuaire du personnel (socle 6, P11a) : ouvert à tout le personnel.
 pub const ANNUAIRE_PERSONNEL: &str = "/web/personnels/annuaire";
+/// Anniversaires de la semaine, ouverts à tout le personnel (le serveur filtre les élèves).
+pub const ANNIVERSAIRES: &str = "/web/anniversaires";
+/// Échéances réglementaires du bâtiment (`batiment.lire`).
+pub const BATIMENT: &str = "/web/batiment";
+/// Calendrier de l'année, pour tout le personnel.
+pub const CALENDRIER_ANNEE: &str = "/web/calendrier-annee";
 /// « Qui appeler ? » : numéros de l'établissement, ouverts à tout le personnel.
 pub const QUI_APPELER: &str = "/web/personnels/telephones";
 /// Planning de service des personnels et échanges.
@@ -51,6 +57,10 @@ pub const POUVOIRS_SIGNATURE: &str = "/web/personnels/signature";
 pub const CAMPAGNE_PAIE: &str = "/web/paie/campagne";
 /// Calculs de paie (socle 49, RH12b) : `paie.calculer` ou `paie.valider`.
 pub const CALCULS_PAIE: &str = "/web/paie/calculs";
+/// IBAN à valider et virement des nets (RH19d) : `paie.payer` ou `paie.iban.valider`.
+pub const VIREMENTS_PAIE: &str = "/web/paie/virements";
+/// Taux et paramètres nationaux (RH11) : `rh.parametrer`.
+pub const TAUX_PAIE: &str = "/web/paie/taux";
 /// Socle 4 : espace du premier degré.
 pub const ECOLES: &str = "/web/ecoles";
 pub const APPEL_ECOLE: &str = "/web/appel-ecole";
@@ -71,6 +81,7 @@ pub const VARIABLES_PAIE: &str = "/web/paie/variables";
 pub const MES_VARIABLES_PAIE: &str = "/web/rh/mes-variables";
 /// Temps de travail du personnel (socle 49, RH3b) : heures complémentaires et supplémentaires.
 pub const TEMPS_RH: &str = "/web/rh/temps";
+pub const COMPTEURS_RH: &str = "/web/rh/compteurs";
 pub const ECHEANCES_RH: &str = "/web/rh/echeances";
 pub const SALARIES_RH: &str = "/web/rh/salaries";
 /// Recrutement, DPAE et registre unique du personnel (socle 49, RH2c) : `rh.recruter`.
@@ -82,6 +93,16 @@ pub const DSN_PAIE: &str = "/web/paie/dsn";
 /// Santé et sécurité au travail (socle 49, RH-W6) : réservées à `rh.sst.gerer`.
 pub const SANTE_SECURITE_RH: &str = "/web/rh/sante-securite";
 pub const MISSIONS_PERSONNEL: &str = "/web/personnels/missions";
+/// Rapports RH agrégés (socle 49, RH9).
+pub const RAPPORTS_RH: &str = "/web/rh/rapports";
+/// Régimes des engagements (RH23) : `rh.regime.lire` ou `rh.regime.confirmer`.
+pub const REGIMES_RH: &str = "/web/rh/regimes";
+/// Payeurs externes et états mensuels (RH24).
+pub const ETATS_PAYEURS_RH: &str = "/web/rh/etats";
+/// Contrats publics de l'EPLE (RH25) : `rh.public.gerer`.
+pub const SUIVIS_PUBLICS_RH: &str = "/web/rh/suivis-publics";
+/// Agents de la collectivité (RH26) : `rh.collectivite.gerer`.
+pub const COLLECTIVITE_RH: &str = "/web/rh/collectivite";
 /// Types de mission (socle 6, P11h) : réservés à `missions.types.gerer`.
 pub const TYPES_MISSION_PERSONNEL: &str = "/web/personnels/missions/types";
 /// Équipes du personnel (socle 6, P11e) : proposées à qui a `equipes.gerer` ; le serveur filtre la lecture.
@@ -111,6 +132,8 @@ pub const MODULE_SANTE: &str = "/web/sante/module";
 /// Registre des mouvements et fermetures de l'infirmerie (socle 34, SW2) : cercle de soins et direction.
 pub const REGISTRE_SANTE: &str = "/web/sante/registre";
 pub const MES_DOCUMENTS: &str = "/web/mes-documents";
+/// Documents à signer, parapheur et suivi des signatures (socle 7, D6).
+pub const SIGNATURES: &str = "/web/signatures";
 /// Style, couleur et logo des documents (socle 7) : `documents.modeles.parametrer`.
 pub const IDENTITE_DOCUMENTS: &str = "/web/documents/identite";
 pub const AUTOMATISMES: &str = "/web/automatismes";
@@ -188,6 +211,8 @@ pub const ACCUEIL_DISCIPLINE: &str = "/web/discipline/accueil";
 pub const SUIVIS_DISCIPLINE: &str = "/web/discipline/suivis";
 pub const COMMISSION_DISCIPLINE: &str = "/web/discipline/commission";
 pub const HARCELEMENT_DISCIPLINE: &str = "/web/discipline/harcelement";
+/// Prévention (migration 7010) : campagnes annuelles (personnel) et information des familles.
+pub use crate::modules::prevention::{ADRESSE_MA_PREVENTION, ADRESSE_PREVENTION};
 pub const SIGNALER_HARCELEMENT: &str = "/web/discipline/signaler";
 pub const PROCEDURE_FAMILLE: &str = "/web/discipline/famille";
 /// Infirmerie (S2-11) : tableau du jour ; fiche d'un élève : `/web/infirmerie/eleves/{id}`.
@@ -222,6 +247,7 @@ pub const RATTRAPAGES: &str = "/web/personnel/rattrapages";
 pub const GREVES: &str = "/web/personnel/greves";
 pub const CAHIER: &str = "/web/cahier";
 /// Lot C6 : reports proposés, élèves en continuité.
+pub const CAHIER_AESH: &str = "/web/cahier/aesh";
 pub const CONTINUITE: &str = "/web/cahier/continuite";
 /// Lot C9 : progressions (plan privé de l'année, partage, planification, reconduction).
 pub const PROGRESSIONS: &str = "/web/cahier/progressions";
@@ -267,6 +293,8 @@ pub const INTERNAT: &str = "/web/internat";
 pub const INTERNAT_FAMILLE: &str = "/web/famille/internat";
 /// Évaluations, conseils, bulletins (S2-7).
 pub const EVALUATIONS: &str = "/web/evaluations";
+/// Conseils de classe (socle 23) : qui planifie, prépare ou tient un conseil.
+pub const CONSEILS_CLASSE: &str = "/web/conseils-classe";
 /// Pilotage des évaluations (socle 21, V10) : direction ; évaluations communes : personnel qui lit ou saisit des notes.
 pub const PILOTAGE_EVALUATIONS: &str = "/web/evaluations/pilotage";
 pub const EVALUATIONS_COMMUNES: &str = "/web/evaluations/communes";
@@ -288,6 +316,9 @@ pub const CORRECTIONS_NOTES: &str = "/web/evaluations/corrections";
 /// Référentiels de compétences et paramètres de l'année (socle 22, C1) : direction et administrateur ; le serveur reste juge.
 pub const COMPETENCES: &str = "/web/competences/referentiels";
 pub const COMPETENCES_ELEVES: &str = "/web/competences/eleves";
+pub const PROJETS_ANNEE: &str = "/web/competences/projets";
+pub const PRE_CONTROLE_LSU: &str = "/web/competences/pre-controle";
+pub const ATTESTATIONS_ELEVES: &str = "/web/competences/attestations";
 pub const MESSAGES: &str = "/web/messages";
 /// Messagerie entre collègues : tout le personnel.
 pub const MESSAGES_COLLEGUES: &str = "/web/collegues";
@@ -306,6 +337,11 @@ pub const A_FAIRE: &str = "/web/a-faire";
 /// Fiche de rentrée (socle 4, lot A8) : la famille y arrive par sa tâche de l'à-faire ; le secrétariat par le menu.
 pub const FICHE_RENTREE: &str = "/web/fiche-rentree";
 pub const FICHE_RENTREE_SECRETARIAT: &str = "/web/fiche-rentree/secretariat";
+/// Demandes de changement (socle 4, A7) : la famille les dépose, le secrétariat décide.
+pub const SIGNALER_CHANGEMENT: &str = "/web/signaler-changement";
+pub const DEMANDES_FAMILLES: &str = "/web/demandes-familles";
+/// Assurance, identifiants, décès, désaccord (socle 4, A9 et A10).
+pub const SITUATIONS_ELEVE: &str = "/web/situations-eleve";
 /// Files des personnels (socle 29, lot P4) : « Mes files » et supervision par nombres.
 pub const MES_FILES: &str = "/web/mes-files";
 pub const SUPERVISION_FILES: &str = "/web/supervision-files";
@@ -325,7 +361,19 @@ pub const REGLAGES_DEMANDES: &str = "/web/demandes/reglages";
 /// Protections (adresses à protéger, « ne pas solliciter ») : direction, le serveur reste juge.
 pub const PROTECTIONS: &str = "/web/direction/protections";
 /// Fiches reliées (transverse « individu ») : `personnes.individu.relier` ; « Mes autres comptes » sous le compte.
+/// Socle 27 : la rubrique mène au registre, aux durées, à l'analyse d'impact, aux demandes, aux violations et aux accès.
+pub const PROTECTION_DONNEES: &str = "/web/rgpd";
+pub const SIGNALER_INCIDENT_DONNEES: &str = "/web/incident";
+pub const MES_DONNEES: &str = "/web/mes-donnees";
 pub const FICHES_RELIEES: &str = "/web/direction/fiches-reliees";
+/// Fiches des personnes (socle 4, A2) : `personnes.gerer`.
+pub const PERSONNES: &str = "/web/personnes";
+/// Remettre un élève à l'accueil (socle 4, A5) : `accueil.remise`.
+pub const REMISE_ELEVE: &str = "/web/accueil-remise";
+/// Procurations temporaires (secrétariat : `remise.gerer` ; famille : la sienne) et cartes de retrait.
+pub const PROCURATIONS: &str = "/web/procurations";
+pub const CARTES_RETRAIT: &str = "/web/cartes-retrait";
+pub const MES_PROCURATIONS: &str = "/web/famille/procurations";
 pub const MES_COMPTES: &str = "/web/securite/mes-comptes";
 pub const ROLES: &str = "/web/direction/roles";
 pub const ROLES_NOUVEAU: &str = "/web/direction/roles/nouveau";
@@ -384,6 +432,15 @@ pub const NOTES_FRAIS: &str = "/web/comptabilite/notes-frais";
 pub const ACHATS_RECURRENTS: &str = "/web/comptabilite/recurrences";
 /// Socle 48 (CG7b) : trésorerie (droits `tresorerie.*`).
 pub const TRESORERIE: &str = "/web/comptabilite/tresorerie";
+/// Socle 25 (P1a à P1c) : caisse de guichet, enveloppes de l'accueil et remises de chèques (droits `facturation.*`).
+pub const CAISSE_GUICHET: &str = "/web/comptabilite/caisse-guichet";
+/// Socle 25 (P2 à P7) : prélèvements, mandats, incidents, plans d'apurement, recouvrement, remboursements (droit `facturation.lire`).
+pub const PRELEVEMENTS: &str = "/web/prelevements";
+pub const MANDATS: &str = "/web/mandats";
+pub const INCIDENTS_PRELEVEMENT: &str = "/web/incidents-prelevement";
+pub const PLANS_APUREMENT: &str = "/web/plans-apurement";
+pub const RECOUVREMENT: &str = "/web/recouvrement";
+pub const LOTS_REMBOURSEMENT: &str = "/web/lots-remboursement";
 pub const MES_FACTURES: &str = "/web/mes-factures";
 /// Socle 37 : orientation (droit `orientation.gerer`).
 pub const ORIENTATION: &str = "/web/orientation";
@@ -391,8 +448,11 @@ pub const ORIENTATION: &str = "/web/orientation";
 pub const MON_ORIENTATION: &str = "/web/mon-orientation";
 /// Socle 35 : avis du médecin sur un PAP (le serveur ne l'accepte que d'un médecin du cercle de soins).
 pub const AVIS_PAP: &str = "/web/inclusion/avis";
+/// Socle 23 : fiches de dialogue d'orientation (famille, élève, professeur principal, établissement).
+pub const FICHES_DIALOGUE: &str = "/web/fiches-dialogue";
 /// Socle 47 : pilotage (droit `pilotage.lire`).
 pub const PILOTAGE: &str = "/web/pilotage";
+pub const SIMULATEUR: &str = "/web/pilotage/simulateur";
 
 /// Socle 26 : gestion des bourses (droit `bourses.gerer`).
 pub const BOURSES: &str = "/web/bourses";
@@ -408,10 +468,6 @@ pub const COMPTES_DEBITEURS: &str = "/web/comptes-debiteurs";
 pub const JOURNAL_FINANCIER: &str = "/web/journal-financier";
 /// Socle 25 (P1d) : règlements, reçus et quittances (droit `paiements.lire`) ; l'espace famille est `/web/mes-recus`.
 pub const REGLEMENTS: &str = "/web/reglements";
-/// Socle 25 : prélèvements SEPA (lots, pré-notifications), d'où partent mandats, incidents, plans et recouvrement
-/// (pages auparavant sans entrée de menu : inventaire du 2026-12-26).
-pub const PRELEVEMENTS: &str = "/web/prelevements";
-pub const MANDATS_PRELEVEMENT: &str = "/web/mandats";
 pub const PORTE_MONNAIE: &str = "/web/porte-monnaie";
 pub const ATTESTATIONS: &str = "/web/attestations";
 pub const REPARTITION_PAYEURS: &str = "/web/repartition-payeurs";
@@ -428,7 +484,14 @@ pub const REGLAGES_AUTORISATIONS: &str = "/web/autorisations/reglages";
 pub const NOTIFICATIONS_RECUES: &str = "/web/mes-notifications";
 pub const MES_INFORMATIONS: &str = "/web/mes-informations";
 pub const FICHES_DOUBLONS: &str = "/web/fiches/doublons";
+/// Fusion de fiches et réglages des champs (socle 2, E6 et E5) : mêmes écrans « Qualité des fiches ».
+pub const FICHES_FUSIONS: &str = "/web/fiches/fusions";
+pub const FICHES_REGLAGES: &str = "/web/fiches/reglages";
 /// Suivi de la messagerie (socle 16) : atteints depuis la boîte de messages, sans entrée de menu propre.
+pub const VISITEURS: &str = "/web/visiteurs";
+pub const SURETE: &str = "/web/surete";
+pub const PORTAIL_SORTIES: &str = "/web/portail";
+pub const MESSAGES_BOITES: &str = "/web/messages/boites";
 pub const MESSAGES_NON_TRAITES: &str = "/web/messages/non-traites";
 pub const MESSAGES_LIENS: &str = "/web/messages/liens-a-verifier";
 pub const MESSAGERIE_PLAGE_CALME: &str = "/web/parametres/messagerie";
@@ -505,6 +568,20 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Fiche de rentrée",
             FICHE_RENTREE_SECRETARIAT,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel && moteur.a("dossier_admin.propositions.traiter") {
+        v.push(entree(
+            "Demandes des familles",
+            DEMANDES_FAMILLES,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel && moteur.a("personnes.gerer") {
+        v.push(entree(
+            "Situations et assurance",
+            SITUATIONS_ELEVE,
             NomIcone::Personne,
         ));
     }
@@ -782,12 +859,42 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Personne,
         ));
     }
+    // Prévention : la désignation sur une campagne ouvre la page sans droit particulier, le serveur filtre.
+    if droits.personnel {
+        v.push(entree("Prévention", ADRESSE_PREVENTION, NomIcone::Personne));
+    }
+    if droits.portail_famille {
+        v.push(entree(
+            "Prévention",
+            ADRESSE_MA_PREVENTION,
+            NomIcone::Personne,
+        ));
+    }
+    // Inclusion (C7) : l'AESH n'a aucun droit propre, ses élèves viennent de son affectation.
+    if droits.profil_de_base {
+        v.push(entree(
+            "Élèves accompagnés",
+            CAHIER_AESH,
+            NomIcone::Personne,
+        ));
+    }
     // Évaluations : personnel qui lit ou saisit des notes (moteur), familles, élèves.
     if (droits.personnel && (moteur.a("notes.saisir") || moteur.a("notes.lire")))
         || droits.portail_famille
         || droits.mes_absences
     {
         v.push(entree("Évaluations", EVALUATIONS, NomIcone::Ecole));
+    }
+    if droits.personnel
+        && (moteur.a("conseils.planifier")
+            || moteur.a("conseils.preparer")
+            || moteur.a("conseils.tenir"))
+    {
+        v.push(entree(
+            "Conseils de classe",
+            CONSEILS_CLASSE,
+            NomIcone::Agenda,
+        ));
     }
     // Socle 21 (V10) : le serveur reste juge (direction reconnue à `periodes.verrouiller`, professeur limité à ses groupes).
     if droits.personnel && moteur.a("periodes.verrouiller") {
@@ -861,6 +968,26 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Compétences des élèves",
             COMPETENCES_ELEVES,
+            NomIcone::Ecole,
+        ));
+    }
+    if droits.personnel && moteur.a("exports.officiels") {
+        v.push(entree(
+            "Pré-contrôle LSU",
+            PRE_CONTROLE_LSU,
+            NomIcone::Ecole,
+        ));
+    }
+    if droits.personnel && moteur.a("competences.evaluer") {
+        v.push(entree("Projets de l'année", PROJETS_ANNEE, NomIcone::Ecole));
+    }
+    if droits.personnel
+        && (moteur.a("competences.attestations_saisir")
+            || moteur.a("competences.attestations_corriger"))
+    {
+        v.push(entree(
+            "Attestations des élèves",
+            ATTESTATIONS_ELEVES,
             NomIcone::Ecole,
         ));
     }
@@ -946,6 +1073,12 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Personne,
         ));
         v.push(entree("Qui appeler ?", QUI_APPELER, NomIcone::Personne));
+        v.push(entree("Anniversaires", ANNIVERSAIRES, NomIcone::Personne));
+        v.push(entree(
+            "Calendrier de l'année",
+            CALENDRIER_ANNEE,
+            NomIcone::Salle,
+        ));
         v.push(entree("Organigramme", ORGANIGRAMME, NomIcone::Personne));
         v.push(entree(
             "Planning de service",
@@ -980,10 +1113,10 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.personnel && moteur.peut_voir_montants_paie() {
         v.push(entree("Recette de la paie", RECETTE_PAIE, NomIcone::Agenda));
     }
-    if droits.personnel && moteur.peut_recruter_rh() {
+    if droits.personnel && (moteur.peut_recruter_rh() || moteur.peut_gerer_dossiers_rh()) {
         v.push(entree("Recrutement RH", RECRUTEMENT_RH, NomIcone::Personne));
     }
-    if droits.personnel && moteur.peut_gerer_entretiens_rh() {
+    if droits.personnel && (moteur.peut_gerer_entretiens_rh() || moteur.peut_gerer_formation_rh()) {
         v.push(entree("Entretiens RH", ENTRETIENS_RH, NomIcone::Personne));
     }
     if droits.personnel && (moteur.peut_generer_dsn() || moteur.peut_deposer_dsn()) {
@@ -1013,6 +1146,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.personnel && (moteur.peut_gerer_temps_rh() || moteur.peut_valider_temps_rh()) {
         v.push(entree("Temps de travail RH", TEMPS_RH, NomIcone::Agenda));
     }
+    if droits.personnel && moteur.peut_gerer_temps_rh() {
+        v.push(entree(
+            "Congés et compteurs RH",
+            COMPTEURS_RH,
+            NomIcone::Agenda,
+        ));
+    }
     if droits.personnel && moteur.peut_lire_salaries_rh() {
         v.push(entree(
             "Salariés et contrats",
@@ -1026,6 +1166,16 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.personnel && moteur.peut_voir_montants_paie() {
         v.push(entree("Calculs de paie", CALCULS_PAIE, NomIcone::Agenda));
     }
+    if droits.personnel && (moteur.a("paie.payer") || moteur.a("paie.iban.valider")) {
+        v.push(entree(
+            "Virement des salaires",
+            VIREMENTS_PAIE,
+            NomIcone::Agenda,
+        ));
+    }
+    if droits.personnel && moteur.peut_parametrer_paie() {
+        v.push(entree("Taux de paie", TAUX_PAIE, NomIcone::Agenda));
+    }
     if droits.personnel && moteur.peut_parametrer_paie() {
         v.push(entree("Campagne de paie", CAMPAGNE_PAIE, NomIcone::Agenda));
     }
@@ -1033,6 +1183,55 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Santé et sécurité",
             SANTE_SECURITE_RH,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel
+        && [
+            "rh.rapports",
+            "paie.lire_agrege",
+            "paie.lire_remunerations",
+            "paie.remunerations.gerer",
+        ]
+        .iter()
+        .any(|a| moteur.a(a))
+    {
+        v.push(entree("Rapports RH", RAPPORTS_RH, NomIcone::Personne));
+    }
+    if droits.personnel && (moteur.a("rh.regime.lire") || moteur.a("rh.regime.confirmer")) {
+        v.push(entree(
+            "Régimes des engagements",
+            REGIMES_RH,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel
+        && [
+            "rh.payeur.parametrer",
+            "rh.etats.exporter",
+            "rh.etat.arreter",
+        ]
+        .iter()
+        .any(|a| moteur.a(a))
+    {
+        v.push(entree(
+            "États aux payeurs",
+            ETATS_PAYEURS_RH,
+            NomIcone::Agenda,
+        ));
+    }
+    // Menu : le seul gestionnaire ; la lecture par `rh.dossier.lire` reste possible par l'adresse.
+    if droits.personnel && moteur.a("rh.public.gerer") {
+        v.push(entree(
+            "Contrats publics",
+            SUIVIS_PUBLICS_RH,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel && moteur.a("rh.collectivite.gerer") {
+        v.push(entree(
+            "Agents de la collectivité",
+            COLLECTIVITE_RH,
             NomIcone::Personne,
         ));
     }
@@ -1078,6 +1277,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // Coffre de documents (socle 7, D12c) : chacun y retrouve ce qui lui est mis à disposition.
     if droits.personnel || droits.portail_famille || droits.mes_absences {
         v.push(entree("Mes documents", MES_DOCUMENTS, NomIcone::Messages));
+        v.push(entree("Signatures", SIGNATURES, NomIcone::Messages));
     }
     // Espaces de travail des personnels (socle 32) : fichiers personnels et partagés.
     if droits.personnel && moteur.a("espaces.utiliser") {
@@ -1269,6 +1469,16 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.portail_famille {
         v.push(entree("Santé", SANTE_ENFANT, NomIcone::Personne));
         v.push(entree("Activités", ACTIVITES_ENFANT, NomIcone::Agenda));
+        v.push(entree(
+            "Signaler un changement",
+            SIGNALER_CHANGEMENT,
+            NomIcone::Personne,
+        ));
+        v.push(entree(
+            "Procuration temporaire",
+            MES_PROCURATIONS,
+            NomIcone::Personne,
+        ));
     }
     // Socle 42 : la liste minimale des sorties est ouverte au personnel (`voyages.annuaire`) ; les
     // familles et les élèves voient les sorties où l'enfant est inscrit.
@@ -1340,7 +1550,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     // Socle 45 : le CDI (catalogue, prêts) pour le personnel qui le lit ; l'élève voit ses prêts, la famille ceux de
     // son enfant en nombres (le serveur reste juge).
-    if moteur.a("cdi.lire") {
+    if moteur.a("cdi.lire") || moteur.a("assiduite.suivre") {
         v.push(entree("CDI", CDI, NomIcone::Ecole));
     }
     if droits.mes_absences {
@@ -1424,6 +1634,18 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.portail_famille {
         v.push(entree("CDI de mon enfant", CDI_FAMILLE, NomIcone::Ecole));
     }
+    if droits.portail_famille
+        || droits.mes_absences
+        || droits.mes_classes
+        || moteur.a_etablissement("orientation.campagnes_gerer")
+        || moteur.a_etablissement("orientation.suivre")
+    {
+        v.push(entree(
+            "Fiches de dialogue",
+            FICHES_DIALOGUE,
+            NomIcone::Ecole,
+        ));
+    }
     if droits.personnel {
         v.push(entree("Collègues", MESSAGES_COLLEGUES, NomIcone::Messages));
     }
@@ -1453,6 +1675,23 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             "Invitations",
             INVITATIONS_EVENEMENTS,
             NomIcone::Annonce,
+        ));
+    }
+    if droits.personnel && moteur.a_etablissement("accueil.visiteurs") {
+        v.push(entree("Visiteurs", VISITEURS, NomIcone::Personne));
+    }
+    if droits.personnel && moteur.a_etablissement("accueil.alerte") {
+        v.push(entree("Mise en sûreté", SURETE, NomIcone::Annonce));
+    }
+    if droits.personnel
+        && (moteur.a_etablissement("sorties.controler")
+            || moteur.a_etablissement("sorties.gerer")
+            || moteur.a_etablissement("accueil.remise"))
+    {
+        v.push(entree(
+            "Sorties au portail",
+            PORTAIL_SORTIES,
+            NomIcone::Ecole,
         ));
     }
     if moteur.a_etablissement("periscolaire.gerer") {
@@ -1509,6 +1748,10 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if moteur.a_etablissement("pilotage.lire") {
         v.push(entree("Pilotage", PILOTAGE, NomIcone::Salle));
+        v.push(entree("Simulateur de moyens", SIMULATEUR, NomIcone::Salle));
+    }
+    if moteur.a_etablissement("batiment.lire") {
+        v.push(entree("Bâtiment : échéances", BATIMENT, NomIcone::Salle));
     }
     if droits.personnel && moteur.a("sante.saisir") {
         v.push(entree("Avis sur les PAP", AVIS_PAP, NomIcone::Personne));
@@ -1603,6 +1846,24 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     {
         v.push(entree("Trésorerie", TRESORERIE, NomIcone::Salle));
     }
+    // Socle 25 : caisse de guichet, enveloppes et remises de chèques ; le serveur reste juge.
+    if moteur.peut_lire_facturation() || moteur.a_etablissement("facturation.guichet") {
+        v.push(entree("Caisse de guichet", CAISSE_GUICHET, NomIcone::Salle));
+    }
+    // Socle 25 : le circuit comptable du prélèvement (mandats, lots SEPA, rejets, plans, relances, remboursements) n'avait
+    // aucune entrée de menu ; le serveur reste juge (`facturation.lire`).
+    if moteur.peut_lire_facturation() {
+        for (titre, href) in [
+            ("Prélèvements et lots SEPA", PRELEVEMENTS),
+            ("Mandats de prélèvement", MANDATS),
+            ("Rejets de prélèvement", INCIDENTS_PRELEVEMENT),
+            ("Plans d'apurement", PLANS_APUREMENT),
+            ("Relances et recouvrement", RECOUVREMENT),
+            ("Remboursements", LOTS_REMBOURSEMENT),
+        ] {
+            v.push(entree(titre, href, NomIcone::Salle));
+        }
+    }
     // Socle 24 : guichet (payeur présent) et payeurs d'un élève ; le serveur reste juge.
     if moteur.a_etablissement("facturation.guichet") || moteur.peut_lire_facturation() {
         v.push(entree(
@@ -1616,19 +1877,6 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Porte-monnaie de cantine",
             PORTE_MONNAIE,
-            NomIcone::Salle,
-        ));
-    }
-    // Ces deux pages lisent la facturation : le secrétariat, qui encaisse sans la lire, y serait refusé.
-    if moteur.peut_lire_facturation() {
-        v.push(entree(
-            "Prélèvements et recouvrement",
-            PRELEVEMENTS,
-            NomIcone::Salle,
-        ));
-        v.push(entree(
-            "Mandats de prélèvement",
-            MANDATS_PRELEVEMENT,
             NomIcone::Salle,
         ));
     }
@@ -1647,11 +1895,41 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Salle,
         ));
     }
+    if moteur.a_etablissement("personnes.gerer")
+        || moteur.a_etablissement("facturation.engagements")
+    {
+        v.push(entree("Organismes", "/web/organismes", NomIcone::Salle));
+    }
     if moteur.peut_gerer_repas() {
         v.push(entree(
             "Réglages de la restauration",
             REGLAGES_RESTAURATION,
             NomIcone::Salle,
+        ));
+    }
+    if droits.personnel && moteur.a("personnes.gerer") {
+        v.push(entree(
+            "Fiches des personnes",
+            PERSONNES,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel && moteur.a("accueil.remise") {
+        v.push(entree(
+            "Remettre un élève",
+            REMISE_ELEVE,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel && moteur.a("remise.gerer") {
+        v.push(entree("Procurations", PROCURATIONS, NomIcone::Personne));
+    }
+    // La carte se vérifie à l'accueil (`accueil.remise`) et s'émet au secrétariat (`remise.gerer`).
+    if droits.personnel && (moteur.a("remise.gerer") || moteur.a("accueil.remise")) {
+        v.push(entree(
+            "Cartes de retrait",
+            CARTES_RETRAIT,
+            NomIcone::Passkey,
         ));
     }
     // Transverse « individu » : relier les fiches d'une même personne (direction, secrétariat ; le serveur reste juge).
@@ -1691,6 +1969,24 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.a_etablissement("instances.lire") {
         v.push(entree("Instances", INSTANCES, NomIcone::Personne));
     }
+    if droits.personnel && moteur.peut_declarer_violations() {
+        v.push(entree(
+            "Incident de données",
+            SIGNALER_INCIDENT_DONNEES,
+            NomIcone::Annonce,
+        ));
+    }
+    if moteur.a_etablissement("conformite.lire")
+        || moteur.peut_recevoir_demandes_droits()
+        || moteur.peut_gerer_violations()
+        || moteur.peut_consulter_traces_acces()
+    {
+        v.push(entree(
+            "Protection des données",
+            PROTECTION_DONNEES,
+            NomIcone::Passkey,
+        ));
+    }
     // Administration des rôles : toujours en dernier.
     if droits.gerer_roles {
         v.push(entree("Rôles et droits", ROLES, NomIcone::Passkey));
@@ -1710,6 +2006,7 @@ pub fn liens_compte() -> Vec<EntreeNav> {
     vec![
         entree("Compte", SECURITE, NomIcone::Passkey),
         entree("Notifications", NOTIFICATIONS, NomIcone::Annonce),
+        entree("Mes données", MES_DONNEES, NomIcone::Personne),
     ]
 }
 
@@ -1772,10 +2069,39 @@ mod tests {
     use crate::noyau::droits::droits_du_role;
 
     #[test]
+    fn circuit_du_prelevement_au_menu_de_la_comptabilite() {
+        let comptable = DroitsMoteur::new(vec![droit("facturation.lire", "etablissement")]);
+        let compta = adresses(droits_du_role("compta"), &comptable);
+        for h in [
+            PRELEVEMENTS,
+            MANDATS,
+            INCIDENTS_PRELEVEMENT,
+            PLANS_APUREMENT,
+            RECOUVREMENT,
+            LOTS_REMBOURSEMENT,
+        ] {
+            assert!(compta.iter().any(|x| x == h), "{h} absent du menu compta");
+        }
+        let prof = adresses(droits_du_role("prof"), &DroitsMoteur::default());
+        assert!(!prof.iter().any(|x| x == PRELEVEMENTS));
+    }
+
+    #[test]
     fn mon_bts_seulement_avec_un_dossier() {
         let a_la_page = |v: Vec<EntreeNav>| v.iter().any(|e| e.href == MON_BTS);
         assert!(a_la_page(avec_mon_bts(Vec::new(), true)));
         assert!(!a_la_page(avec_mon_bts(Vec::new(), false)));
+    }
+
+    #[test]
+    fn les_eleves_accompagnes_sont_proposes_au_profil_de_base() {
+        let a_la_page = |role: &str| {
+            entrees(droits_du_role(role))
+                .iter()
+                .any(|e| e.href == CAHIER_AESH)
+        };
+        assert!(a_la_page("personnel"));
+        assert!(!a_la_page("prof") && !a_la_page("parent"));
     }
 
     #[test]
@@ -1807,10 +2133,13 @@ mod tests {
                 CAHIER_JOURNAL,
                 LIVRET_ECOLE,
                 EQUIPE_ECOLE,
+                ADRESSE_PREVENTION,
                 DELEGATIONS,
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
                 QUI_APPELER,
+                ANNIVERSAIRES,
+                CALENDRIER_ANNEE,
                 ORGANIGRAMME,
                 PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
@@ -1821,6 +2150,7 @@ mod tests {
                 MES_SERVICES,
                 SERVICES_PERSONNEL,
                 MES_DOCUMENTS,
+                SIGNATURES,
                 SPECIALITES,
                 REPARTITION,
                 TRANSVERSAUX,
@@ -1828,6 +2158,7 @@ mod tests {
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
                 RENDEZ_VOUS,
+                FICHES_DIALOGUE,
                 MESSAGES_COLLEGUES,
                 MESSAGES
             ]
@@ -1854,10 +2185,13 @@ mod tests {
                 CLASSES,
                 VIE_SCOLAIRE,
                 JOURNEE,
+                ADRESSE_PREVENTION,
                 DELEGATIONS,
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
                 QUI_APPELER,
+                ANNIVERSAIRES,
+                CALENDRIER_ANNEE,
                 ORGANIGRAMME,
                 PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
@@ -1868,6 +2202,7 @@ mod tests {
                 MES_SERVICES,
                 SERVICES_PERSONNEL,
                 MES_DOCUMENTS,
+                SIGNATURES,
                 SPECIALITES,
                 REPARTITION,
                 TRANSVERSAUX,
@@ -1899,10 +2234,13 @@ mod tests {
                 MON_AGENDA,
                 EDT_SEMAINE,
                 CLASSES,
+                ADRESSE_PREVENTION,
                 DELEGATIONS,
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
                 QUI_APPELER,
+                ANNIVERSAIRES,
+                CALENDRIER_ANNEE,
                 ORGANIGRAMME,
                 PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
@@ -1913,6 +2251,7 @@ mod tests {
                 MES_SERVICES,
                 SERVICES_PERSONNEL,
                 MES_DOCUMENTS,
+                SIGNATURES,
                 SPECIALITES,
                 REPARTITION,
                 TRANSVERSAUX,
@@ -1938,10 +2277,12 @@ mod tests {
                 CHANGEMENTS_EDT,
                 AGENDA,
                 MON_CAHIER,
+                ADRESSE_MA_PREVENTION,
                 EVALUATIONS,
                 ABSENCES,
                 PROCEDURE_FAMILLE,
                 MES_DOCUMENTS,
+                SIGNATURES,
                 SPECIALITES,
                 REPARTITION,
                 EXAMENS_MES_CONVOCATIONS,
@@ -1951,10 +2292,13 @@ mod tests {
                 INFORMATIONS,
                 SANTE_ENFANT,
                 ACTIVITES_ENFANT,
+                SIGNALER_CHANGEMENT,
+                MES_PROCURATIONS,
                 VOYAGES,
                 AUTORISATIONS,
                 INTERNAT_FAMILLE,
                 CDI_FAMILLE,
+                FICHES_DIALOGUE,
                 MESSAGES,
                 MES_CONVENTIONS_STAGE,
                 MES_PARTENARIATS,
@@ -1990,10 +2334,13 @@ mod tests {
                 CLASSES,
                 VIE_SCOLAIRE,
                 JOURNEE,
+                ADRESSE_PREVENTION,
                 DELEGATIONS,
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
                 QUI_APPELER,
+                ANNIVERSAIRES,
+                CALENDRIER_ANNEE,
                 ORGANIGRAMME,
                 PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
@@ -2004,6 +2351,7 @@ mod tests {
                 MES_SERVICES,
                 SERVICES_PERSONNEL,
                 MES_DOCUMENTS,
+                SIGNATURES,
                 SPECIALITES,
                 REPARTITION,
                 TRANSVERSAUX,
@@ -2036,6 +2384,7 @@ mod tests {
                 ABSENCES,
                 PROCEDURE_FAMILLE,
                 MES_DOCUMENTS,
+                SIGNATURES,
                 SPECIALITES,
                 EXAMENS_MES_CONVOCATIONS,
                 FORMULAIRES,
@@ -2045,6 +2394,7 @@ mod tests {
                 AUTORISATIONS,
                 CDI_MES_PRETS,
                 PARLER,
+                FICHES_DIALOGUE,
                 MESSAGES,
                 MES_CONVENTIONS_STAGE,
                 MON_ORIENTATION,
@@ -2075,11 +2425,11 @@ mod tests {
         let v = adresses(droits_du_role("administratif"), &secretariat);
         assert!(v.contains(&REGLEMENTS.to_string()));
         assert!(!v.contains(&PRELEVEMENTS.to_string()));
-        assert!(!v.contains(&MANDATS_PRELEVEMENT.to_string()));
+        assert!(!v.contains(&MANDATS.to_string()));
         let compta = DroitsMoteur::new(vec![droit("facturation.lire", "etablissement")]);
         let v = adresses(droits_du_role("compta"), &compta);
         assert!(v.contains(&PRELEVEMENTS.to_string()));
-        assert!(v.contains(&MANDATS_PRELEVEMENT.to_string()));
+        assert!(v.contains(&MANDATS.to_string()));
     }
 
     #[test]
@@ -2105,6 +2455,42 @@ mod tests {
         for absent in [REFERENTIEL, SIGNALEMENTS] {
             assert!(!seul.contains(&absent.to_string()));
         }
+    }
+
+    #[test]
+    fn la_protection_des_donnees_suit_les_droits_du_moteur() {
+        for action in [
+            "conformite.lire",
+            "droits.recevoir",
+            "violations.gerer",
+            "acces.consulter_traces",
+        ] {
+            let m = DroitsMoteur::new(vec![droit(action, "etablissement")]);
+            let v = adresses(droits_du_role("direction"), &m);
+            assert!(v.contains(&PROTECTION_DONNEES.to_string()), "{action}");
+        }
+        let declarer = DroitsMoteur::new(vec![droit("violations.declarer", "etablissement")]);
+        let prof = adresses(droits_du_role("prof"), &declarer);
+        assert!(prof.contains(&SIGNALER_INCIDENT_DONNEES.to_string()));
+        assert!(!prof.contains(&PROTECTION_DONNEES.to_string()));
+        let parent = adresses(droits_du_role("parent"), &declarer);
+        assert!(!parent.contains(&SIGNALER_INCIDENT_DONNEES.to_string()));
+        assert!(ent_web_ui::lien_actif(
+            PROTECTION_DONNEES,
+            "/web/rgpd/registre"
+        ));
+    }
+
+    #[test]
+    fn les_ecrans_de_remise_suivent_leurs_droits() {
+        let moteur = |action: &str| DroitsMoteur::new(vec![droit(action, "etablissement")]);
+        let v = adresses(droits_du_role("administratif"), &moteur("remise.gerer"));
+        assert!(v.contains(&PROCURATIONS.to_string()) && v.contains(&CARTES_RETRAIT.to_string()));
+        let v = adresses(droits_du_role("administratif"), &moteur("accueil.remise"));
+        assert!(!v.contains(&PROCURATIONS.to_string()));
+        assert!(v.contains(&REMISE_ELEVE.to_string()) && v.contains(&CARTES_RETRAIT.to_string()));
+        let v = adresses(droits_du_role("administratif"), &DroitsMoteur::default());
+        assert!(!v.contains(&CARTES_RETRAIT.to_string()));
     }
 
     #[test]
@@ -2524,10 +2910,12 @@ mod tests {
                 CHANGEMENTS_EDT,
                 AGENDA,
                 MON_CAHIER,
+                ADRESSE_MA_PREVENTION,
                 EVALUATIONS,
                 ABSENCES,
                 PROCEDURE_FAMILLE,
                 MES_DOCUMENTS,
+                SIGNATURES,
                 SPECIALITES,
                 REPARTITION,
                 EXAMENS_MES_CONVOCATIONS,
@@ -2537,10 +2925,13 @@ mod tests {
                 INFORMATIONS,
                 SANTE_ENFANT,
                 ACTIVITES_ENFANT,
+                SIGNALER_CHANGEMENT,
+                MES_PROCURATIONS,
                 VOYAGES,
                 AUTORISATIONS,
                 INTERNAT_FAMILLE,
                 CDI_FAMILLE,
+                FICHES_DIALOGUE,
                 MESSAGES,
                 MES_CONVENTIONS_STAGE,
                 MES_PARTENARIATS,
@@ -2910,7 +3301,8 @@ mod tests {
     #[test]
     fn le_compte_est_accessible_a_tous_les_profils() {
         let liens = liens_compte();
-        assert_eq!(liens.len(), 2);
+        assert_eq!(liens.len(), 3);
+        assert_eq!(liens[2].href, MES_DONNEES);
         assert_eq!(liens[0].href, SECURITE);
         assert_eq!(
             liens[1].href, NOTIFICATIONS,

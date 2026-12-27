@@ -787,6 +787,14 @@ mod foyers;
 pub use foyers::foyer_du_jour_tx;
 #[path = "dossier_liens_juridiques.rs"]
 mod liens_juridiques;
+#[path = "dossier_demandes.rs"]
+mod demandes_famille;
+#[path = "dossier_identifiants.rs"]
+mod identifiants_personnes;
+#[path = "dossier_joignables.rs"]
+mod joignables_appel;
+#[path = "dossier_import_identifiants.rs"]
+mod import_identifiants;
 #[path = "dossier_payeurs.rs"]
 mod payeurs;
 pub use payeurs::PayeurSaisi;
@@ -2194,6 +2202,25 @@ impl PgEnt {
             return Err(EntDbError::ConflitDossier(
                 "fusion impossible : la fiche en double porte un réglage (rubrique fermée, « paie seul » ou partage des données financières) ; \
                  le reporter sur la fiche conservée, puis le retirer ici",
+            ));
+        }
+        // Identifiants officiels et demandes en attente ne suivent pas (encore) la fusion : la refuser
+        // plutôt que les laisser orphelins sur la fiche absorbée.
+        let orphelins: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_personne_identifiant
+                             WHERE etablissement_id = $1 AND personne_id = $2 AND revoque_le IS NULL)
+                 OR EXISTS (SELECT 1 FROM ent_dossier_proposition
+                             WHERE etablissement_id = $1 AND personne_id = $2 AND statut = 'en_attente')",
+        )
+        .bind(etab)
+        .bind(source.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if orphelins {
+            return Err(EntDbError::ConflitDossier(
+                "fusion impossible : la fiche en double porte un identifiant officiel ou une demande en attente ; \
+                 traiter la demande, ou retirer l'identifiant pour le reporter sur la fiche conservée",
             ));
         }
         let fusion_id = Uuid::new_v4();

@@ -26,7 +26,7 @@ impl DroitLien {
 
     /// Liens à qui l'on écrit au sujet de l'enfant : la rubrique ouverte à ce responsable, ou à défaut de rubrique, aucune
     /// interdiction en cours (D-342). Fragment SQL constant, jamais construit depuis une entrée.
-    fn vue_sql(droit: Option<Self>) -> &'static str {
+    pub(crate) fn vue_sql(droit: Option<Self>) -> &'static str {
         match droit {
             Some(Self::Notes) => "(SELECT * FROM ent_eleve_lien_rubrique WHERE rubrique = 'notes')",
             Some(Self::VieScolaire) => "(SELECT * FROM ent_eleve_lien_rubrique WHERE rubrique = 'vie_scolaire')",
@@ -570,19 +570,10 @@ impl PgFoyerRepo {
         eleve_id: Uuid,
         droit: Option<DroitLien>,
     ) -> Result<Vec<Uuid>, DomainError> {
-        let vue = DroitLien::vue_sql(droit);
-        sqlx::query_scalar(&format!(
-            "SELECT DISTINCT l.user_id FROM {vue} l
-              WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.user_id IS NOT NULL
-                AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve nps
-                                 WHERE nps.etablissement_id = l.etablissement_id AND nps.personne_id = l.personne_id
-                                   AND nps.ne_pas_solliciter)"
-        ))
-        .bind(etablissement_id)
-        .bind(eleve_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
-        .await
-        .map_err(map_sqlx)
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        crate::dossier_destinataires::comptes_a_prevenir(&mut tx, etablissement_id, eleve_id, droit, false)
+            .await
+            .map_err(map_sqlx)
     }
 
     /// Liens à qui une communication à propos de l'élève peut être adressée (M0a, D1 et D6) :
@@ -818,7 +809,8 @@ impl PgFoyerRepo {
         .map_err(map_sqlx)
     }
 
-    /// E-mails des **payeurs actifs** d'un foyer (facture, quittance : D-014).
+    /// E-mails des **payeurs actifs** d'un foyer (facture, quittance : D-014), sans celui qu'une interdiction de
+    /// communication (ou une ordonnance de protection) vise pour un des enfants du compte.
     pub async fn emails_payeurs_foyer(
         &self,
         etablissement_id: Uuid,
@@ -832,6 +824,15 @@ impl PgFoyerRepo {
             JOIN ent_fin_payeur_compte pc ON pc.etablissement_id = l.etablissement_id AND pc.lien_id = l.id AND pc.foyer_id = $2
             WHERE l.etablissement_id = $1
               AND u.email IS NOT NULL AND trim(u.email) <> ''
+              -- La facture du compte porte tous ses enfants : interdit de communication pour l'un, rien ne part.
+              AND NOT EXISTS (
+                SELECT 1
+                  FROM ent_fin_payeur_compte pc2
+                  JOIN ent_eleve_lien l2 ON l2.etablissement_id = pc2.etablissement_id AND l2.id = pc2.lien_id
+                 CROSS JOIN LATERAL ent_lien_interdictions(l2.etablissement_id, l2.eleve_id, l2.id, l2.personne_id,
+                                                           l2.created_at) x
+                 WHERE pc2.etablissement_id = l.etablissement_id AND pc2.foyer_id = $2 AND l2.user_id = l.user_id
+                   AND ('communication' = ANY (x.objet) OR x.fondement = 'ordonnance_protection'))
             ORDER BY u.email
             "#,
         )
@@ -868,30 +869,13 @@ impl PgFoyerRepo {
         eleve_id: Uuid,
         droit: Option<DroitLien>,
     ) -> Result<Vec<String>, DomainError> {
-        let vue = DroitLien::vue_sql(droit);
-        let sql = format!(
-            r#"
-            SELECT DISTINCT lower(btrim(COALESCE(NULLIF(btrim(p.email), ''), NULLIF(btrim(u.email), '')))) AS adresse
-            FROM {vue} l
-            JOIN ent_personne p ON p.id = l.personne_id AND p.etablissement_id = l.etablissement_id
-            LEFT JOIN ent_user u ON u.id = p.user_id
-            LEFT JOIN ent_personne_preference pr ON pr.personne_id = p.id
-            WHERE l.etablissement_id = $1 AND l.eleve_id = $2
-              AND COALESCE(pr.canal_email, true)
-              AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve nps
-                               WHERE nps.etablissement_id = p.etablissement_id
-                                 AND nps.personne_id = p.id AND nps.ne_pas_solliciter)
-              AND COALESCE(NULLIF(btrim(p.email), ''), NULLIF(btrim(u.email), '')) IS NOT NULL
-            ORDER BY adresse
-            "#
-        );
-        let rows: Vec<(String,)> = sqlx::query_as(&sql)
-        .bind(etablissement_id)
-        .bind(eleve_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
-        .await
-        .map_err(map_sqlx)?;
-        Ok(rows.into_iter().map(|(e,)| e).collect())
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let rows = crate::dossier_destinataires::destinataires_responsables(&mut tx, etablissement_id, eleve_id, droit)
+            .await
+            .map_err(map_sqlx)?;
+        // Triées et sans doublon (deux parents, une même destination).
+        let uniques: std::collections::BTreeSet<String> = rows.into_iter().filter_map(|d| d.email).collect();
+        Ok(uniques.into_iter().collect())
     }
 
     // Façade conservée (socle 4, lot A0-c, docs/socles/04_ADMINISTRATIF.md) : exercée par les tests.
@@ -914,30 +898,13 @@ impl PgFoyerRepo {
         eleve_id: Uuid,
         droit: Option<DroitLien>,
     ) -> Result<Vec<String>, DomainError> {
-        let vue = DroitLien::vue_sql(droit);
-        let sql = format!(
-            r#"
-            SELECT DISTINCT COALESCE(NULLIF(btrim(p.telephone), ''), NULLIF(btrim(u.telephone), '')) AS numero
-            FROM {vue} l
-            JOIN ent_personne p ON p.id = l.personne_id AND p.etablissement_id = l.etablissement_id
-            LEFT JOIN ent_user u ON u.id = p.user_id
-            LEFT JOIN ent_personne_preference pr ON pr.personne_id = p.id
-            WHERE l.etablissement_id = $1 AND l.eleve_id = $2
-              AND COALESCE(pr.canal_sms, true)
-              AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve nps
-                               WHERE nps.etablissement_id = p.etablissement_id
-                                 AND nps.personne_id = p.id AND nps.ne_pas_solliciter)
-              AND COALESCE(NULLIF(btrim(p.telephone), ''), NULLIF(btrim(u.telephone), '')) IS NOT NULL
-            ORDER BY numero
-            "#
-        );
-        let rows: Vec<(String,)> = sqlx::query_as(&sql)
-        .bind(etablissement_id)
-        .bind(eleve_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
-        .await
-        .map_err(map_sqlx)?;
-        Ok(rows.into_iter().map(|(e,)| e).collect())
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let rows = crate::dossier_destinataires::destinataires_responsables(&mut tx, etablissement_id, eleve_id, droit)
+            .await
+            .map_err(map_sqlx)?;
+        // Triées et sans doublon (deux parents, une même destination).
+        let uniques: std::collections::BTreeSet<String> = rows.into_iter().filter_map(|d| d.telephone).collect();
+        Ok(uniques.into_iter().collect())
     }
 
     pub async fn list_liens_eleve(

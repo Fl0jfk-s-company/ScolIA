@@ -77,7 +77,7 @@ fn decoder(fichier_base64: &str) -> R<Vec<u8>> {
 }
 
 /// Envoi des codes : courriel, ou SMS pour un signataire qui n'a qu'un mobile.
-struct PortCourriel<'a>(&'a PgEnt);
+pub(crate) struct PortCourriel<'a>(pub(crate) &'a PgEnt);
 
 impl EnvoiCodeSignature for PortCourriel<'_> {
     fn envoyer<'a>(&'a self, destinataire: &'a str, texte: &'a str) -> FutureEnvoi<'a> {

@@ -48,6 +48,7 @@ import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.app.ui.dateFr
 import fr.scolia.mobile.app.ui.note
+import fr.scolia.mobile.core.ligneAnniversaires
 import fr.scolia.mobile.core.Absence
 import fr.scolia.mobile.core.Appel
 import fr.scolia.mobile.core.AppelHorsLigne
@@ -115,6 +116,8 @@ val ecransHistoriques: List<EcranDeclare> = listOf(
 private fun Accueil(modele: AppModele, c: EtatConnexion.Connecte, ouvrir: (Module) -> Unit) {
     val lecteur = modele.lecteur!!
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Une alerte en cours passe avant tout.
+        BandeauAlerteEnCours(modele)
         Titre("Bonjour")
         val raccourcis = c.espace.modules.filter { it != Module.ACCUEIL && it != Module.PROFIL }.take(4)
         raccourcis.chunked(2).forEach { paire ->
@@ -124,6 +127,11 @@ private fun Accueil(modele: AppModele, c: EtatConnexion.Connecte, ouvrir: (Modul
                         Text(m.titre, Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
                     }
                 }
+            }
+        }
+        if (c.espace.profil == Profil.PERSONNEL) {
+            Chargeur("anniversaires-${aujourdHui()}", modele::sessionPerdue, { direct(modele.client!!.ligneAnniversaires()) }) { l, _ ->
+                if (l.isNotEmpty()) Text(l)
             }
         }
         if (c.espace.enseigne) {
@@ -512,13 +520,15 @@ private fun EcranNotes(modele: AppModele, c: EtatConnexion.Connecte) {
 // ---------- Cahier de textes ----------
 
 @Composable
-private fun ListeCahier(modele: AppModele, chemin: String) {
+private fun ListeCahier(modele: AppModele, chemin: String, classe: String? = null) {
     Chargeur(chemin, modele::sessionPerdue, { modele.lecteur!!.lire(chemin, Chemins.listeCahier) }) { liste, _ ->
-        val aVenir = liste.filter { it.pourLe >= aujourdHui() }.sortedBy { it.pourLe }
-        if (aVenir.isEmpty()) Text("Rien à faire pour les prochains jours.")
+        val saisies = liste.filter { (classe == null || it.classe == classe) && it.contenu != null }
+            .sortedByDescending { it.jour + it.heureDebut }
+        if (saisies.isEmpty()) Text("Aucune séance renseignée ces deux dernières semaines.")
         // Colonne simple : l'écran parent défile déjà (travaux à faire au-dessus).
-        aVenir.forEach { e ->
-            Ligne("${e.matiereLibelle} · pour le ${dateFr(e.pourLe)}", "${e.titre}\n${e.consigne}".trim())
+        saisies.forEach { s ->
+            val c = s.contenu ?: return@forEach
+            Ligne("${s.matiereLibelle} · ${dateFr(s.jour)}", listOf(c.contenu, c.ressources).filter { it.isNotBlank() }.joinToString("\n"))
             HorizontalDivider()
         }
     }
@@ -531,12 +541,12 @@ private fun EcranAgenda(modele: AppModele, c: EtatConnexion.Connecte) {
         Profil.ELEVE -> Column(Modifier.verticalScroll(rememberScrollState())) {
             TravauxAFaire(modele, null, peutCocher = true)
             Titre("Cahier de textes")
-            ListeCahier(modele, Chemins.cahier(c.me.eleveId))
+            ListeCahier(modele, Chemins.cahierEleve(c.me.eleveId, aujourdHui()))
         }
         Profil.FAMILLE -> Column(Modifier.verticalScroll(rememberScrollState())) { AvecEnfants(modele, "cahier") {
             TravauxAFaire(modele, it.id, peutCocher = false)
             Titre("Cahier de textes")
-            ListeCahier(modele, Chemins.cahier(it.id))
+            ListeCahier(modele, Chemins.cahierEleve(it.id, aujourdHui()))
         } }
         else -> AgendaPersonnel(modele)
     }
@@ -559,7 +569,7 @@ private fun AgendaPersonnel(modele: AppModele) {
                     }
                 }
             }
-            Column(Modifier.verticalScroll(rememberScrollState())) { ListeCahier(modele, Chemins.cahierClasse(classe)) }
+            Column(Modifier.verticalScroll(rememberScrollState())) { ListeCahier(modele, Chemins.cahierSeances(aujourdHui()), classe) }
         }
     }
 }

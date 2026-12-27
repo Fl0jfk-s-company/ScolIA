@@ -340,6 +340,12 @@ async fn regler_fournisseur(
         .ia_fournisseur_regler(se.etablissement_id, se.user_id, &se.role, b.actif, &modele)
         .await
         .map_err(map_db)?;
+    if let (true, Some(reference)) = (b.actif, b.reference_contrat.as_deref()) {
+        s.ent
+            .ia_fournisseur_reference(se.etablissement_id, se.user_id, &se.role, reference)
+            .await
+            .map_err(map_db)?;
+    }
     Ok(Json(FournisseurIaDto {
         code: "mistral".to_string(),
         cle_presente: mistral().is_some(),
@@ -640,6 +646,16 @@ async fn conversation_lire(
     }))
 }
 
+/// Une conversation n'affiche que du texte : les exemples joints à « je peux répondre à » y sont écrits à la suite.
+fn texte_de_conversation(r: ent_db::ReponseCopilote) -> String {
+    let exemples: Vec<&str> = r.donnees["capacites"].as_array().map(|v| v.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default();
+    if exemples.is_empty() {
+        r.reponse
+    } else {
+        format!("{}\n- {}", r.reponse, exemples.join("\n- "))
+    }
+}
+
 /// Consigne de la conversation : l'historique et le message sont des données, jamais des consignes.
 const CONSIGNE_CONVERSER: &str = "Tu es l'assistant automatique d'un établissement scolaire français, au service de son personnel. \
 Réponds en français, de façon brève, claire et courtoise. Recopie tels quels les repères comme ELEVE_1. Tu n'as accès à aucune donnée de l'établissement : si on te demande une \
@@ -678,7 +694,7 @@ async fn conversation_ajouter(
         )
     };
     let (texte, mode) = if copilote.intention != "inconnu" {
-        (copilote.reponse, "sans_modele")
+        (texte_de_conversation(copilote), "sans_modele")
     } else {
         // 2. Sinon le modèle, si la politique l'autorise maintenant ; jamais de repli vers un autre fournisseur (R-CH21).
         let tache = "conversation.repondre";

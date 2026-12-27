@@ -406,6 +406,21 @@ impl PgEnt {
         if prendre_creneau_tx(&mut tx, etab, b.creneau_id, None, true).await? != e.id {
             return Err(introuvable());
         }
+        // Le jour même, un créneau dont l'heure est passée n'est plus proposé à l'inscription.
+        let (passe,): (bool,) = sqlx::query_as(
+            "SELECT (e.jour + c.debut) AT TIME ZONE ent_accueil_fuseau($1) <= now()
+               FROM ent_po_creneau c JOIN ent_po_edition e
+                 ON e.etablissement_id = c.etablissement_id AND e.id = c.edition_id
+              WHERE c.etablissement_id = $1 AND c.id = $2",
+        )
+        .bind(etab)
+        .bind(b.creneau_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if passe {
+            return Err(invalide("Ce créneau est passé, choisissez-en un autre."));
+        }
         let id = inserer_visite(&mut tx, etab, e.id, b.creneau_id, &s, "web").await?;
         prevenir_visiteur(&mut tx, etab, id, Avis::Confirmation).await?;
         for d in &e.destinataires {
@@ -502,6 +517,21 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let id = self.objet_du_lien(&mut tx, etab, "visite", jeton).await?;
         let edition = prendre_creneau_tx(&mut tx, etab, creneau, Some(id), true).await?;
+        // Le jour même, un créneau dont l'heure est passée n'est plus proposé au changement non plus.
+        let (passe,): (bool,) = sqlx::query_as(
+            "SELECT (e.jour + c.debut) AT TIME ZONE ent_accueil_fuseau($1) <= now()
+               FROM ent_po_creneau c JOIN ent_po_edition e
+                 ON e.etablissement_id = c.etablissement_id AND e.id = c.edition_id
+              WHERE c.etablissement_id = $1 AND c.id = $2",
+        )
+        .bind(etab)
+        .bind(creneau)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if passe {
+            return Err(invalide("Ce créneau est passé, choisissez-en un autre."));
+        }
         let n = sqlx::query(
             "UPDATE ent_po_visite v SET creneau_id = $3
               WHERE v.etablissement_id = $1 AND v.id = $2 AND v.edition_id = $4 AND v.statut = 'inscrit'
@@ -633,6 +663,10 @@ impl PgEnt {
             return Err(invalide("conservation : de 1 à 60 mois"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let jour_avant = match id {
+            Some(i) => Some(edition_tx(&mut tx, etab, i).await?.jour),
+            None => None,
+        };
         let requete = match id {
             None => format!(
                 "INSERT INTO ent_po_edition (id, etablissement_id, titre, jour, adresse, plan_url, telephone,
@@ -664,6 +698,20 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let e = e.ok_or_else(introuvable)?;
+        // Date changée : chaque inscrit reçoit la nouvelle, sinon il viendrait le mauvais jour.
+        if jour_avant.is_some_and(|j| j != e.jour) {
+            let inscrits: Vec<(Uuid,)> = sqlx::query_as(
+                "SELECT id FROM ent_po_visite WHERE etablissement_id = $1 AND edition_id = $2 AND statut = 'inscrit'",
+            )
+            .bind(etab)
+            .bind(e.id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            for (v,) in inscrits {
+                prevenir_visiteur(&mut tx, etab, v, Avis::Confirmation).await?;
+            }
+        }
         let dto = self.po_edition_dto(&mut tx, etab, &e).await?;
         tracer(
             &mut tx,
@@ -1064,13 +1112,14 @@ impl PgEnt {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let n = sqlx::query("DELETE FROM ent_po_affectation WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(id)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?
-            .rows_affected();
+        let n =
+            sqlx::query("DELETE FROM ent_po_affectation WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?
+                .rows_affected();
         if n == 0 {
             return Err(introuvable());
         }
@@ -1151,9 +1200,9 @@ impl PgEnt {
         edition_tx(&mut tx, etab, edition).await?;
         let nouvelle: Edition = sqlx::query_as(&format!(
             "INSERT INTO ent_po_edition (id, etablissement_id, titre, jour, adresse, plan_url, telephone,
-                 texte_accueil, destinataires, max_personnes)
+                 texte_accueil, destinataires, max_personnes, conservation_mois)
              SELECT $3, etablissement_id, $4, $5, adresse, plan_url, telephone, texte_accueil, destinataires,
-                    max_personnes
+                    max_personnes, conservation_mois
                FROM ent_po_edition WHERE etablissement_id = $1 AND id = $2
              RETURNING {COLS_ED}"
         ))

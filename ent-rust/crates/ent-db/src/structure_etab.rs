@@ -710,7 +710,7 @@ pub fn registre() -> Vec<DefinitionParam> {
         },
         DefinitionParam {
             cle: "appel.confirmation_avance_min",
-            libelle: "Minutes avant le cours à partir desquelles l'appel se valide sans confirmation",
+            libelle: "Appel fait en avance : aucune confirmation demandée jusqu'à ce nombre de minutes avant le début du cours",
             type_param: TypeParam::Entier,
             min: Some(0),
             max: Some(720),
@@ -791,7 +791,7 @@ pub fn registre() -> Vec<DefinitionParam> {
         },
         DefinitionParam {
             cle: "voyages.aide_seuil_seconde_validation_centimes",
-            libelle: "Aide ou report de voyage au-dessus duquel une seconde personne valide (centimes ; défaut 150 €)",
+            libelle: "Aide ou report de voyage au-dessus duquel une seconde personne valide (en euros)",
             type_param: TypeParam::Entier,
             min: Some(0),
             max: Some(10_000_000),
@@ -875,7 +875,7 @@ pub fn registre() -> Vec<DefinitionParam> {
         booleen("suivi.avis_danger_immediat", "En cas de danger immédiat signalé, envoyer à la cellule de protection un avis sans aucun détail", true, 36),
         booleen("repas.annulation_eleve_majeur", "Un élève majeur peut lui-même annuler ou remettre son repas", true, 40),
         booleen("repas.annulation_eleve_mineur", "Un élève mineur peut lui-même annuler ou remettre son repas", false, 40),
-        entier("publications.seuil_validation", "Nombre de personnes au-delà duquel une publication attend une seconde personne (0 : seulement pour tout l'établissement)", 0, 2000, 200, 17),
+        entier("publications.seuil_validation", "Une publication adressée à plus de ce nombre de personnes attend la validation d'une seconde personne (0 : seules celles adressées à tout l'établissement)", 0, 2000, 200, 17),
         entier("discipline.preavis_retenue_jours", "Jours ouvrés de préavis aux familles avant une retenue", 0, 10, 2, 13),
         booleen("inscriptions.messages_tous_responsables", "Messages d'inscription (décision, report de date, relance de pièces) envoyés à tous les titulaires de l'autorité parentale, et non au seul premier responsable", true, 3),
         entier("inscriptions.invitation_jours", "Durée de validité (jours) d'une invitation aux familles", 3, 60, 14, 3),
@@ -921,6 +921,22 @@ pub fn registre() -> Vec<DefinitionParam> {
         booleen("conseils.mention_mise_en_garde_travail", "Mention du conseil proposée : Mise en garde (travail)", true, 15),
         booleen("conseils.mention_mise_en_garde_conduite", "Mention du conseil proposée : Mise en garde (conduite)", true, 15),
         booleen("voyages.rappels_organisateur_auto", "Voyages : rappeler automatiquement à l'organisateur ce qui reste à faire avant le départ", true, 42),
+        booleen("anniversaires.eleves", "Anniversaires des élèves affichés au personnel", true, 6),
+        booleen("anniversaires.personnel", "Anniversaires du personnel affichés aux collègues", true, 6),
+        booleen(
+            "anniversaires.eleves_tout_le_personnel",
+            "Anniversaires des élèves : visibles de tout le personnel (et non des seuls élèves suivis)",
+            false,
+            6,
+        ),
+        entier("masques.colonnes", "Masques téléphones : colonnes d'encoches", 2, 12, 4, 7),
+        entier("masques.rangees", "Masques téléphones : rangées d'encoches", 1, 40, 12, 7),
+        entier("masques.encoche_largeur", "Masques téléphones : largeur d'une encoche (mm)", 40, 180, 80, 7),
+        entier("masques.encoche_hauteur", "Masques téléphones : hauteur d'une encoche (mm)", 5, 40, 10, 7),
+        entier("masques.ecart_horizontal", "Masques téléphones : écart entre colonnes (mm)", 2, 40, 8, 7),
+        entier("masques.ecart_vertical", "Masques téléphones : écart entre rangées (mm)", 6, 40, 10, 7),
+        entier("masques.bloc_largeur", "Masques téléphones : largeur du bac (mm)", 100, 400, 360, 7),
+        entier("masques.bloc_hauteur", "Masques téléphones : hauteur du bac (mm)", 100, 263, 260, 7),
     ]
 }
 

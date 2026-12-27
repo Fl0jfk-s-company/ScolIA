@@ -3,10 +3,29 @@
 
 use chrono::NaiveDate;
 use ent_web_api::types_inscriptions_pieces::{
-    AccordDto, AccordPapierBody, AccordsDossierDto, ControlePieceBody, DesaccordBody,
-    DispenseAccordBody, LeverDesaccordBody, PieceAttendueDto,
+    AccordDto, AccordPapierBody, AccordsDossierDto, ControlePieceBody, DepotFichiersBody,
+    DesaccordBody, DispenseAccordBody, LeverDesaccordBody, PieceAttendueDto,
 };
 use ent_web_ui::TonEtat;
+
+use crate::modules::evaluations_cohabitation::fichiers::FichierLu;
+
+/// Corps d'un dépôt à partir des fichiers lus : tous acceptés, au moins un, au plus cinquante.
+pub fn corps_depot(lus: Vec<FichierLu>) -> Result<DepotFichiersBody, String> {
+    use base64::Engine as _;
+    if lus.is_empty() {
+        return Err("Choisissez un fichier.".into());
+    }
+    if lus.len() > 50 {
+        return Err("Cinquante photos au plus.".into());
+    }
+    let mut fichiers = Vec::with_capacity(lus.len());
+    for l in lus {
+        let (_, octets) = l.map_err(|(nom, m)| format!("{nom} : {m}"))?;
+        fichiers.push(base64::engine::general_purpose::STANDARD.encode(octets));
+    }
+    Ok(DepotFichiersBody { fichiers })
+}
 
 pub const MOTIF_MIN: usize = 3;
 
@@ -40,6 +59,33 @@ pub fn ton_piece(statut: &str) -> TonEtat {
         "attendue" => TonEtat::Avertissement,
         _ => TonEtat::Neutre,
     }
+}
+
+/// Le fichier se lit une fois analysé (le serveur a compté ses pages) ; une pièce attendue ou dispensée n'en a pas.
+pub fn lisible(p: &PieceAttendueDto) -> bool {
+    p.nb_pages.is_some() && !matches!(p.statut.as_str(), "attendue" | "dispensee" | "reprise")
+}
+
+/// Pourquoi le fichier reçu n'est pas (encore) lisible.
+pub fn etat_fichier(p: &PieceAttendueDto) -> Option<&'static str> {
+    match p.fichier_etat.as_deref() {
+        Some("en_quarantaine") => Some("Fichier en cours d'analyse : il sera lisible ensuite."),
+        Some("infectee") => Some("Fichier refusé par l'antivirus : demandez un nouveau dépôt."),
+        Some("rejetee") => Some("Fichier inexploitable : demandez un nouveau dépôt."),
+        _ => None,
+    }
+}
+
+/// Un fichier se dépose (ou se remplace) tant que la pièce n'est ni acceptée, ni dispensée, ni reprise.
+pub fn deposable(p: &PieceAttendueDto) -> bool {
+    matches!(p.statut.as_str(), "attendue" | "refusee" | "deposee")
+}
+
+pub fn chemin_fichier(dossier: uuid::Uuid, code: &str) -> String {
+    format!(
+        "{}/inscriptions/dossiers/{dossier}/pieces/{code}/fichier",
+        ent_web_api::PREFIXE_RELAIS
+    )
 }
 
 /// Une pièce se contrôle quand un fichier est arrivé (déposée ou reprise) ; une pièce attendue peut seulement être dispensée.
@@ -282,6 +328,44 @@ mod tests {
             dispense_motif: None,
             conseil: String::new(),
         }
+    }
+
+    #[test]
+    fn le_lien_de_telechargement_passe_par_le_relais_de_session() {
+        let d = uuid::Uuid::from_u128(7);
+        assert_eq!(
+            chemin_fichier(d, "livret"),
+            format!("/web/api/inscriptions/dossiers/{d}/pieces/livret/fichier")
+        );
+    }
+
+    #[test]
+    fn un_fichier_non_lisible_dit_pourquoi() {
+        let mut p = piece("deposee", true);
+        assert!(etat_fichier(&p).is_none());
+        p.fichier_etat = Some("en_quarantaine".into());
+        assert!(etat_fichier(&p).unwrap().contains("analyse"));
+        p.fichier_etat = Some("recue".into());
+        assert!(etat_fichier(&p).is_none());
+    }
+
+    #[test]
+    fn le_depot_refuse_un_lot_incomplet_et_encode_les_fichiers() {
+        assert!(corps_depot(Vec::new()).is_err());
+        assert!(corps_depot(vec![Err(("a.pdf".into(), "fichier vide".into()))]).is_err());
+        assert!(corps_depot(vec![Ok(("a.pdf".into(), vec![1])); 51]).is_err());
+        let c = corps_depot(vec![Ok(("a.pdf".into(), b"abc".to_vec()))]).unwrap();
+        assert_eq!(c.fichiers, vec!["YWJj".to_string()]);
+    }
+
+    #[test]
+    fn le_fichier_se_lit_apres_analyse_et_se_depose_tant_qu_il_n_est_pas_accepte() {
+        let mut p = piece("deposee", true);
+        assert!(deposable(&p) && !lisible(&p));
+        p.nb_pages = Some(2);
+        assert!(lisible(&p));
+        assert!(!deposable(&piece("acceptee", true)));
+        assert!(!lisible(&piece("attendue", true)));
     }
 
     #[test]

@@ -254,6 +254,11 @@ private fun SaisieEvaluation(modele: AppModele, g: GrilleEva, ev: EvaluationEva,
     var info by remember { mutableStateOf<String?>(null) }
     var occupe by remember { mutableStateOf(false) }
     var publier by remember { mutableStateOf(false) }
+    var competences by rememberSaveable(ev.id) { mutableStateOf(false) }
+    if (competences) {
+        EcranCompetencesEvaluation(modele, ev.id) { competences = false }
+        return
+    }
     var evaluation by remember(ev.id) { mutableStateOf(ev) }
     val portee = rememberCoroutineScope()
     tick.let { }
@@ -308,6 +313,8 @@ private fun SaisieEvaluation(modele: AppModele, g: GrilleEva, ev: EvaluationEva,
                     },
                     modifier = Modifier.heightIn(min = 48.dp).testTag("eva-enregistrer"),
                 ) { Text(if (lot.cellules.isEmpty()) "Enregistrer" else "Enregistrer (${lot.cellules.size})") }
+                // Rien en attente : quitter l'écran des notes ne doit rien abandonner en silence.
+                OutlinedButton(onClick = { competences = true }, enabled = !occupe && !brouillon.enAttente(), modifier = Modifier.heightIn(min = 48.dp)) { Text("Compétences") }
                 val peutPublier = g.peutSaisir && evaluation.ouverte && (!evaluation.publiee || evaluation.retraitPossible)
                 if (peutPublier) {
                     // Rien en attente (case modifiée, en erreur ou en conflit) : publier ne doit rien abandonner en silence.

@@ -193,6 +193,20 @@ async fn la_famille_ne_voit_que_les_attestations_obtenues() {
     let r = ent.competences_attestations_eleve_for_actor(etab, cast.parent_lea.user_id, "parent", m.eleves[1]).await;
     assert!(matches!(r, Err(EntDbError::Forbidden)), "{r:?}");
 
+    // Un essai non obtenu reste parmi les manquants : la nouvelle saisie le remplace, sans doublon et avec son historique.
+    let autre = m.eleves[1];
+    let essai = ent
+        .competences_attestations_saisir_for_actor(etab, sec, "administratif", SaisirAttestations { type_id: psc, origine: None, lignes: vec![ligne(autre, "non_obtenue", None)] })
+        .await
+        .unwrap();
+    let reussi = ent
+        .competences_attestations_saisir_for_actor(etab, sec, "administratif", SaisirAttestations { type_id: psc, origine: None, lignes: vec![ligne(autre, "obtenue", Some(hier))] })
+        .await
+        .unwrap();
+    assert_eq!((reussi[0].id, reussi[0].statut.as_str(), reussi[0].version), (essai[0].id, "obtenue", 2));
+    let h = ent.competences_attestation_historique_for_actor(etab, dir, "direction", essai[0].id).await.unwrap();
+    assert_eq!(h.iter().map(|x| (x.geste.as_str(), x.statut.as_str())).collect::<Vec<_>>(), vec![("saisie", "non_obtenue"), ("correction", "obtenue")]);
+
     // Annulée : disparue pour la famille et le professeur, visible de la direction avec son historique.
     let annulee = ent
         .competences_attestation_annuler_for_actor(etab, sec, "administratif", psc_att[0].id, AnnulerAttestation { version: 1, motif: "Saisie sur le mauvais élève".into() })

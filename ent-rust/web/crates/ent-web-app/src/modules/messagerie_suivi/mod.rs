@@ -9,6 +9,7 @@
 //! lien à vérifier : seul l'élève concerné est nommé.
 
 mod liens;
+mod matrice;
 pub mod modele;
 mod non_traites;
 mod plage_calme;

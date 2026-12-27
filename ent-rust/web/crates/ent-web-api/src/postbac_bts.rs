@@ -106,6 +106,8 @@ pub struct MonStageBts {
 pub struct MonBts {
     pub candidat_id: Uuid,
     #[serde(default)]
+    pub eleve_id: Uuid,
+    #[serde(default)]
     pub eleve_nom: String,
     pub specialite: String,
     pub session: i16,
@@ -227,6 +229,29 @@ impl ApiClient {
             Some(corps),
         )
         .await
+    }
+
+    /// PDF du relevé de notes post-bac d'un étudiant pour une période de notes (le serveur juge le droit de lecture).
+    pub async fn postbac_releve_pdf(
+        &self,
+        eleve: Uuid,
+        periode: Uuid,
+    ) -> Result<Vec<u8>, ApiError> {
+        let (statut, octets) = crate::transport::envoyer_octets(
+            &self.url(&format!(
+                "/postbac/eleves/{eleve}/releve-notes/{periode}/pdf"
+            )),
+            self.auth(),
+        )
+        .await?;
+        if (200..300).contains(&statut) {
+            Ok(octets)
+        } else {
+            Err(ApiError::depuis_statut(
+                statut,
+                String::from_utf8_lossy(&octets).into_owned(),
+            ))
+        }
     }
 
     pub async fn bts_attestation_pdf(&self, id: Uuid) -> Result<Vec<u8>, ApiError> {

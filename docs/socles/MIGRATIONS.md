@@ -202,11 +202,15 @@ Détail, usage et justification de chaque colonne : `docs/D036_INVENTAIRE_JSON.m
 | `ent_passkey_credential.passkey`, `ent_passkey_challenge.state` | exception | état opaque `webauthn-rs` |
 | `ent_cdt_historique.instantane` | exception | instantané d'historique |
 | `ent_bulletin.contenu` | exception | copie figée d'un bulletin publié |
+| `ent_dossier_proposition.champs` | exception | proposition de modification figée jusqu'à la décision |
+| `orn_defi.assertion` | exception | assertion `webauthn-rs` vérifiée, conservée comme preuve |
 | `ent_eleve_orphelin.ligne` | exception | quarantaine, instantané figé |
 | `ent_inscription_campagne_version.instantane` | exception | instantané d'historique |
 | `ent_eleve_fusion.resume` | exception | résumé figé (ajout seul) |
 | `ent_structure_journal.avant` / `.apres` | exception | journal en ajout seul |
 | `ent_delegation.droits`, `ent_inscription_dossier.resolutions`, `ent_inscription_dossier.scolarite_actuelle`, `ent_signalement_assiduite.dossier` | normalisée (560–563), en lecture seule | retrait de la colonne : lot ultérieur |
+| `ent_dossier_proposition.champs` | exception | proposition de la famille en attente de décision |
+| `orn_defi.assertion` | exception | assertion WebAuthn vérifiée, conservée comme preuve |
 | `ent_inscription_campagne.regle_relance` | laissée | refonte prévue au socle finances 24–25 (lot F0) |
 | `ent_import_ligne.donnees`, `ent_personne_preference(_version).joignable`, `ent_etablissement_profil.jours_ouvres`, `ent_parametre.valeur`, `ent_eleve_fusion.conflits_resolus` / `.doublons_touches`, `ent_eleve_fusion_ligne.cle`, `ent_personne_fusion.instantane` | à normaliser | lot suivant (dette déclarée) |
 
@@ -1124,3 +1128,18 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 Migrations 732 à 737 et 739 à 742 reprises telles quelles (la 738, inscription par candidature et tirage, est abandonnée) ; `731_sortie_programmation` (V10a) renumérotée **744_sortie_programmation** (le 731 était pris par `731_sortie_inscription_paiement`). La migration 743 (matériel M1) de la même PR n'est pas reprise : le socle 44 est déjà dans ENT sous d'autres identifiants.
 
 **3033** `postbac_pba3b_session_annulee` (socle 51, PBA3-b : le lien épreuve de BTS / épreuve d'examen reste en ajout seul, sauf quand la session d'examens est annulée, pour la préparer à nouveau). Aucune table nouvelle.
+
+## Mise à jour du 2026-12-26 (paie, lots RH16 et RH19)
+**3096** `paie_bulletin_fige_opposition` (table `ent_paie_bulletin_fige` : PDF du bulletin complet figé à la validation, ajout seul, RLS ; colonnes `adresse` et `code_ape` de `ent_rh_employeur` ; gestes de journal `bulletin_opposition_posee/levee`, `bulletins_archive_lue`, `employeur_mentions_definies`, `certificat_travail_edite`, `recu_solde_edite`, `aesh_noms_lus`). Compteurs : +1 table avec RLS ; registre des données +1. **3097** `paie_formations_obligatoires` (table `ent_rh_formation_obligatoire` : formations exigées par fonction et recyclage ; gestes de journal `formation_obligatoire_definie/retiree`). Compteurs : +1 table avec RLS ; registre des données +1.
+
+### Socle 8, lot N10 (urgence et crise, 2026-12-26)
+**3805** `ntf_urgence` (modèles d'urgence par établissement, gestes de préparation à usage unique, alertes et exercices, une ligne de suivi par personne jointe ou exclue ; RLS posée sur les quatre tables, aucune donnée semi-structurée ni tableau, D-036). Plage 3800–3899 : 3804 reste réservée aux diffusions (N9). Numéro de fichier présent dans le répertoire : prise en charge automatique par `build.rs` après les versées. Compteurs (règle 28) : registre des données **+4**, `TABLES_ELEVE` **+1** (`ent_ntf_urgence_cible`, « reste »), `Action::TOUTES` **+2**. Détail : `66_NOTIFICATIONS_URGENCE_LIVRAISON.md`.
+
+### Socle 8, lot N9 (diffusions, 2026-12-26)
+**3804** `ntf_diffusion` (une diffusion : texte, audience type + référence, canaux, aperçu et son empreinte, quatre yeux, délai d'annulation, relance liée ; une ligne de suivi par personne jointe ou exclue, lue ou non ; RLS posée sur les deux tables). Numéro réservé par la conception du socle 8 (§19), posé après 3805 dans l'ordre de dépôt : sans effet, chaque migration est autonome.
+### Socle 23, lot B8a (2026-12-07)
+**2468** `orientation_b8a_campagnes` (orientation : `orn_destination` (catalogue de l'établissement), `orn_campagne` (une vivante par année et niveau, machine d'états en base : brouillon, active, gelée, close, archivée), `orn_campagne_destination`, `orn_etape` (étapes datées, ordre du circuit du mode), `orn_campagne_transition` (journal en ajout seul) ; déclencheurs `orn_campagne_garde`, `orn_campagne_naissance`, `orn_structure_garde` ; RLS ; additive, rejouable). Fin de tableau de `migrate.rs`, règle 38. **Plage 2460–2479** : 2465 à 2467 restent à B6 et B7.
+
+### Socle 23, lots B8b, B8c et B9 (2026-12-24)
+**6940** `orientation_b8b_fiches` (plage 6940-6949 réservée à ce fil) (fiches de dialogue : questions de campagne, fiche par élève, dépôts signés en versions (ajout seul), vœux, réponses, confirmation du second responsable, informations, avis du conseil, décision et réponse, entretiens, appel et pièces ; garde-fous : appel clos en lecture seule, questions modifiables en brouillon seulement ; RLS sur les 14 tables ; trois réglages ajoutés à `orn_campagne`).
+**6941** correctifs de la revue de sécurité et défis de passkey (`orn_defi`) ; **6942** lien personnel (`orn_lien`, réglage `lien_sans_compte`) ; **6943** réglage `pdf_courriel` (décoché par défaut) et dernière ouverture d'un lien ; **6944** `orn_redoublement`. Toutes additives, rejouables, avec RLS.

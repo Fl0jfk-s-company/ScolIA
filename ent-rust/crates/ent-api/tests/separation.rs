@@ -324,6 +324,9 @@ fn specs_domaine_eleve_dossier() -> Vec<Spec> {
                 Some(r#"{"champs":{"nom_naissance":"Separation"},"effet_du":"{jour}","motif":"separation","piece_document_id":"00000000-0000-0000-0000-000000000001"}"#)),
             ecrire_sur_b("identite-usage-sur-B", "POST", "/eleves/{eleve}/identite/usages",
                 Some(r#"{"prenom_usage":"Separation"}"#)),
+            // Socle 4 (A11) : « qui recevra » et « appeler la famille » ne répondent jamais sur un élève de B.
+            ecrire_sur_b("destinataires-sur-B", "GET", "/dossier/eleves/{eleve}/destinataires", None),
+            ecrire_sur_b("joignables-sur-B", "GET", "/dossier/eleves/{eleve}/joignables", None),
             // Socle 2 (E3) : identifiants (G3) réservés à `eleves.identifiants.lire`
             // (Admin, Direction, Administratif) ; jamais la famille ni le professeur.
             lire("identifiants", "/eleves/{eleve}/identifiants",
@@ -1591,15 +1594,24 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/accords/{id}/consulter"),
     ("POST", "/accords/{id}/code"),
     ("POST", "/accords/{id}/repondre"),
+    ("POST", "/orientation/lien/{id}/consulter"),
+    ("POST", "/orientation/lien/{id}/code"),
+    ("POST", "/orientation/lien/{id}/fiche"),
     ("GET", "/metrics"), // politique d'accès propre (jeton / désactivé)
     // Dépôt d'une demande de droit sans compte (socle 27, G3a, RGP-142) : l'établissement vient de l'adresse, la réponse est
     // invariable (R-RG42), débit limité par IP et par contact.
     ("POST", "/rgpd/demandes/sans-compte"),
     // Mentions légales et confidentialité : obligation de publication, établissement déduit de l'adresse.
     ("GET", "/public/mentions"),
+    // Lien d'embauche (socle 49, RH2d) : futur salarié sans compte ; le jeton à usage unique (empreinte seule en base,
+    // expirant, débit limité) fait foi ; même refus pour tout jeton invalide.
+    ("POST", "/public/rh/embauche/consulter"),
+    ("POST", "/public/rh/embauche/repondre"),
     // Vérification publique des documents (socle 7, D3) : le code (60 bits) ou l'empreinte du fichier fait foi ;
     // l'établissement vient de l'adresse, réponses identiques pour inconnu et autre établissement.
     ("GET", "/verifier/{code}"),
+    // Sans donnée : renvoie le navigateur vers la page publique de vérification.
+    ("GET", "/verifier"),
     ("POST", "/verifier"),
     // Préinscription (S2-3, D-014) : e-mail vérifié par code, invitation par jeton.
     ("POST", "/preinscription/demarrer"),
@@ -3479,6 +3491,43 @@ fn evaluations_v14_famille_et_eleve_recoivent_403_sur_les_routes_du_personnel() 
             let invalide = json!({"nom_fichier": "b.pdf", "contenu_base64": "pas du base64 !"});
             let r = m.appel("POST", &format!("/eva/v14/lots/{id}/fichiers"), Some(m.jeton(a)), Some(&invalide)).await;
             assert_eq!(r.statut.as_u16(), 403, "{a:?} : refus avant décodage : {}", r.texte);
+        }
+    });
+}
+
+/// Conseils de classe (socle 23) : les routes `/conseils/*` sont réservées au personnel. La famille et l'élève reçoivent
+/// **403** en lecture comme en écriture : ni ordre du jour, ni avis, ni examen, ni procès-verbal.
+#[test]
+fn conseils_famille_et_eleve_recoivent_403_sur_les_routes_du_personnel() {
+    let Some(m) = monde() else { return };
+    let id = Uuid::new_v4();
+    let autre = Uuid::new_v4();
+    let routes: Vec<(&str, String, Option<Value>)> = vec![
+        ("GET", "/conseils".into(), None),
+        ("POST", "/conseils".into(), Some(json!({"classe_id": id, "periode_id": autre, "jour": "2026-12-08", "heure": "17:00:00", "president_user_id": autre}))),
+        ("GET", format!("/conseils/{id}"), None),
+        ("POST", format!("/conseils/{id}/annuler"), Some(json!({"motif": "essai de la famille"}))),
+        ("POST", format!("/conseils/{id}/participants/recalculer"), None),
+        ("POST", format!("/conseils/{id}/preparation/ouvrir"), None),
+        ("GET", format!("/conseils/{id}/preparation"), None),
+        ("GET", format!("/conseils/{id}/avis"), None),
+        ("POST", format!("/conseils/{id}/avis"), Some(json!({"eleve_id": autre, "nature": "avis", "texte": "essai"}))),
+        ("GET", format!("/conseils/{id}/marquages"), None),
+        ("POST", format!("/conseils/{id}/seance/ouvrir"), None),
+        ("POST", format!("/conseils/{id}/seance/emargement"), Some(json!({"user_id": autre, "presence": "present"}))),
+        ("POST", format!("/conseils/{id}/seance/cloturer"), None),
+        ("GET", format!("/conseils/{id}/examens"), None),
+        ("POST", format!("/conseils/{id}/examens/en-lot"), Some(json!({"eleve_ids": [autre]}))),
+        ("GET", format!("/conseils/{id}/pv"), None),
+        ("POST", format!("/conseils/{id}/pv"), Some(json!({"texte_synthese": "essai"}))),
+        ("GET", format!("/conseils/{id}/synthese-delegues"), None),
+    ];
+    rt().block_on(async {
+        for a in [Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux] {
+            for (methode, chemin, corps) in &routes {
+                let r = m.appel(methode, chemin, Some(m.jeton(a)), corps.as_ref()).await;
+                assert_eq!(r.statut.as_u16(), 403, "{a:?} {methode} {chemin} : {}", r.texte);
+            }
         }
     });
 }

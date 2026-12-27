@@ -93,10 +93,8 @@ public struct EdtDemande: Decodable, Equatable, Identifiable, Sendable {
     public let etat: String
     public let decisionMotif: String?
     public let auto: Bool
-    /// Professeur et séance du demandeur, puis du collègue (échange), et salle voulue, en clair.
-    public let seanceTexte: String?
-    public let contreTexte: String?
-    public let salleTexte: String?
+    /// Lignes en clair du serveur : qui demande, quelle séance, celle du collègue, quelle salle.
+    public let precisions: [String]?
 }
 
 public struct ConflitDemande: Decodable, Equatable, Sendable {
@@ -238,10 +236,7 @@ public enum EdtMobile {
     }
 
     public static func detail(_ d: EdtDemande) -> String {
-        var l: [String] = []
-        if let s = d.seanceTexte { l.append((d.nature == "echange" ? "Séance cédée : " : "Séance : ") + s) }
-        if let c = d.contreTexte { l.append("Contre : \(c)") }
-        if let s = d.salleTexte { l.append("Salle demandée : \(s)") }
+        var l: [String] = d.precisions ?? []
         if let j = d.nouveauJour { l.append("Pour le \(AgendaMobile.titreJour(j))") }
         if let h = d.heureDebut { l.append(String(h.prefix(5)) + (d.heureFin.map { "–" + $0.prefix(5) } ?? "")) }
         if let r = d.raison, !r.isEmpty { l.append(r) }

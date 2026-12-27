@@ -444,3 +444,39 @@ async fn liste_des_calculs_pour_le_gestionnaire() {
     // Sans droit de lecture ni de calcul : refus.
     interdit(ent.paie_calculs_a(b.c.etab, cast.cpe.user_id, "cpe").await);
 }
+
+/// RH16 : le PDF est conservé à la première production et relu tel quel ; l'opposition est réversible et journalisée ;
+/// l'archive contient les bulletins validés.
+#[tokio::test]
+async fn bulletin_fige_opposition_et_archive() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let b = banc(&ent, &cast).await;
+    let id = bulletin(&ent, &b, annee_neuve(), 12, true, b.moi, b.contrat_moi, 152_000).await;
+    let moi = cast.prof.user_id;
+    let (_, premier) = ent.rh_mon_bulletin_pdf_a(b.c.etab, moi, id, t(9, 9)).await.unwrap();
+    // Le nom de l'employeur change : le fichier conservé ne change pas.
+    sqlx::query("UPDATE ent_rh_employeur SET raison_sociale = 'Autre nom' WHERE id = $1")
+        .bind(b.c.employeur)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let (_, second) = ent.rh_mon_bulletin_pdf_a(b.c.etab, moi, id, t(9, 10)).await.unwrap();
+    assert_eq!(premier, second);
+    assert!(sqlx::query("DELETE FROM ent_paie_bulletin_fige WHERE bulletin_id = $1")
+        .bind(id)
+        .execute(ent.pool_verif())
+        .await
+        .is_err());
+
+    let o = ent.rh_definir_mon_opposition_a(b.c.etab, moi, true, t(9, 11)).await.unwrap();
+    assert!(o.opposition && o.depuis.is_some());
+    let o = ent.rh_definir_mon_opposition_a(b.c.etab, moi, false, t(9, 12)).await.unwrap();
+    assert!(!o.opposition && o.depuis.is_none());
+
+    let zip = ent.rh_mon_archive_bulletins_a(b.c.etab, moi, t(9, 13)).await.unwrap();
+    let entrees = crate::documents_zip::lire_zip_stored(&zip).unwrap();
+    assert_eq!(entrees.len(), 1);
+    assert_eq!(entrees[0].1, premier);
+}

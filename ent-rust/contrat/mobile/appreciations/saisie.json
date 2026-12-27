@@ -1,0 +1,5 @@
+{
+  "corps": { "appreciation": { "aide_ia": false, "cours_id": "c1", "de_moi": true, "eleve_id": "e1", "etat": "brouillon", "id": "a1", "limite": 300, "longueur": 24, "maj_le": "2026-12-24T10:00:00Z", "periode_id": "p1", "texte": "Bon trimestre, continuez.", "type": "cours", "version": 2 }, "controles": [] },
+  "route": "POST /eva/v6/appreciations",
+  "statut": 200
+}

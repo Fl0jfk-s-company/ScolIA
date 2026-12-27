@@ -87,6 +87,9 @@ async fn entretiens_suivis_consentements_et_communications_derriere_le_niveau_1(
         .is_err());
     ent.so5_suivi_clore(etab, psy, "psy", suivi).await.unwrap();
     assert!(ent.so5_suivi_clore(etab, psy, "psy", suivi).await.is_err());
+    let titulaires = ent.so5_titulaires(etab, psy, "psy", lea).await.unwrap();
+    assert!(titulaires.iter().any(|t| t.user_id == parent_lea));
+    assert!(!titulaires.iter().any(|t| t.user_id == parent_tom));
     // Consentement d'un titulaire ; un compte étranger à l'élève est refusé ; retrait posé une fois.
     assert!(ent
         .so5_consentement_enregistrer(etab, psy, "psy", lea, "bilan", parent_tom)

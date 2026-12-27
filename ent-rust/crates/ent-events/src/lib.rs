@@ -455,6 +455,26 @@ pub mod types {
     pub const CONSEILS_TENU: &str = "conseils.tenu";
     /// Lot B4 : procès-verbal validé, synthèse des délégués validée (identifiants seulement).
     pub const CONSEILS_PV_PRODUIT: &str = "conseils.pv_produit";
+    pub const ORIENTATION_FICHES_GENEREES: &str = "orientation.fiches_generees";
+    pub const ORIENTATION_RELANCE: &str = "orientation.relance";
+    pub const ORIENTATION_CAMPAGNE_ETAT: &str = "orientation.campagne_etat";
+    pub const ORIENTATION_DEMANDE_DEPOSEE: &str = "orientation.demande_deposee";
+    pub const ORIENTATION_DEMANDE_CONFIRMEE: &str = "orientation.demande_confirmee";
+    pub const ORIENTATION_CONFLIT: &str = "orientation.conflit";
+    pub const ORIENTATION_CONFLIT_RESOLU: &str = "orientation.conflit_resolu";
+    pub const ORIENTATION_AVIS_ELEVE: &str = "orientation.avis_eleve";
+    pub const ORIENTATION_AVIS_PUBLIE: &str = "orientation.avis_publie";
+    pub const ORIENTATION_DECISION: &str = "orientation.decision";
+    pub const ORIENTATION_ENTRETIEN_TENU: &str = "orientation.entretien_tenu";
+    pub const ORIENTATION_APPEL_RECU: &str = "orientation.appel_recu";
+    pub const ORIENTATION_REPONSE_DECISION: &str = "orientation.reponse_decision";
+    pub const ORIENTATION_APPEL_RETIRE: &str = "orientation.appel_retire";
+    pub const ORIENTATION_APPEL_DECIDE: &str = "orientation.appel_decide";
+    pub const ORIENTATION_DESTINATIONS_MAJ: &str = "orientation.destinations_maj";
+    pub const ORIENTATION_CAMPAGNE_CREEE: &str = "orientation.campagne_creee";
+    pub const ORIENTATION_CAMPAGNE_ACTIVEE: &str = "orientation.campagne_activee";
+    pub const ORIENTATION_ETAPE_AJUSTEE: &str = "orientation.etape_ajustee";
+    pub const ORIENTATION_CAMPAGNE_ARCHIVEE: &str = "orientation.campagne_archivee";
     pub const CONSEILS_SYNTHESE_VALIDEE: &str = "conseils.synthese_validee";
     pub const ACCUEIL_VISITE_ARRIVEE: &str = "accueil.visite_arrivee";
     /// Départ d'un visiteur : durée en minutes.
@@ -610,6 +630,8 @@ pub mod types {
     pub const FOYER_MEMBRES_MODIFIES: &str = "foyer.membres_modifies";
     pub const FOYER_ADRESSE_CHANGEE: &str = "foyer.adresse_changee";
     pub const FOYER_ADRESSE_CORRIGEE: &str = "foyer.adresse_corrigee";
+    /// ADM-21 : un foyer s'est scindé (identifiants du foyer d'origine et des foyers issus seulement).
+    pub const FOYER_SEPARE: &str = "foyer.separe";
     pub const ELEVE_RESIDENCE_CHANGEE: &str = "eleve.residence_changee";
     pub const ELEVE_RESIDENCE_EXCEPTION: &str = "eleve.residence_exception";
     /// Socle 4, lot A4a : qualité d'un lien et fin d'un lien (qualités et codes seulement, jamais de motif).

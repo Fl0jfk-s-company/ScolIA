@@ -80,6 +80,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "annee.jalons",
+        29,
+        "Recalcul des dates du calendrier de l'année",
+        86400,
+        false,
+    ),
+    t(
         "assiduite.arret_mois",
         12,
         "Arrêt du décompte d'assiduité du mois terminé",
@@ -186,6 +193,20 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "inscriptions.accueil_envois",
+        3,
+        "Expédition des messages de rendez-vous et de portes ouvertes",
+        5,
+        true,
+    ),
+    t(
+        "inscriptions.accueil_purge",
+        3,
+        "Purge des rendez-vous et visiteurs au terme de leur conservation",
+        3600,
+        false,
+    ),
+    t(
         "inscriptions.campagnes_programmees",
         3,
         "Ouverture et fermeture programmées des campagnes",
@@ -283,6 +304,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         "Gels, sorties d'élèves et effacements validés",
         3600,
         true,
+    ),
+    t(
+        "rh.compteurs",
+        49,
+        "Compteurs de congés : acquisition mensuelle, décompte et recrédit",
+        900,
+        false,
     ),
     t(
         "structure.fermetures_levees",

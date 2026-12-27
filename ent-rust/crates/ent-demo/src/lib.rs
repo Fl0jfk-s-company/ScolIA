@@ -11,6 +11,7 @@ use std::path::Path;
 pub mod charger;
 pub mod charger_cdi_prets;
 pub mod charger_communication;
+pub mod charger_documents;
 pub mod charger_modules;
 mod charger_edt_postbac;
 pub mod charger_premier_degre;
