@@ -34,6 +34,7 @@ pub fn routes() -> Router<AppState> {
         .route("/comptabilite/exercices/{id}/reprise", post(reprendre_balance))
         .route("/comptabilite/exercices/{id}/sceaux", get(controler_sceaux))
         .route("/comptabilite/exercices/{id}/archive", get(archive))
+        .route("/comptabilite/schemas", get(schemas))
         .route("/comptabilite/exercices/{id}/comptes-annuels", get(comptes_annuels).post(generer_comptes_annuels))
         .route("/comptabilite/comptes-annuels/{id}/figer", post(figer_comptes_annuels))
         .route(
@@ -112,6 +113,7 @@ pub fn routes() -> Router<AppState> {
         .route("/comptabilite/analytique/lignes/{id}", put(repartir_ligne))
         .route("/comptabilite/analytique/realise", get(realise))
         .route("/comptabilite/analytique/cles", get(cles).put(definir_cle))
+        .route("/comptabilite/regimes", get(regimes).put(decider_regime))
         .route("/comptabilite/analytique/lignes/{id}/cle", post(appliquer_cle))
         .route("/comptabilite/analytique/synthese", get(synthese))
         .route("/comptabilite/exercices/{id}/unites", put(saisir_unite))
@@ -274,6 +276,15 @@ async fn creer_entite(
         .await
         .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(e)))
+}
+
+async fn schemas(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<SchemaComptableDto>>> {
+    Ok(Json(
+        st.ent
+            .cg_schemas_a(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn exercices(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ExerciceDto>>> {
@@ -608,6 +619,16 @@ async fn cles(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<CleRepa
 }
 
 /// Définit ou remplace une clé de répartition (CG11).
+async fn regimes(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<RegimeFonctionDto>>> {
+    Ok(Json(st.ent.cg_regimes_a(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?))
+}
+
+async fn decider_regime(State(st): State<AppState>, s: EntSession, Json(b): Json<DecideRegimeBody>) -> Res<Json<Vec<RegimeFonctionDto>>> {
+    Ok(Json(
+        st.ent.cg_decider_regime_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now()).await.map_err(map_db)?,
+    ))
+}
+
 async fn definir_cle(State(st): State<AppState>, s: EntSession, Json(b): Json<DefinirCleBody>) -> Res<Json<CleRepartitionDto>> {
     Ok(Json(
         st.ent.cg_definir_cle_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now()).await.map_err(map_db)?,

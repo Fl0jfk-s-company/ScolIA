@@ -71,6 +71,8 @@ fn LigneArticle(a: ArticleCatalogueDto, ecriture: Ecriture) -> impl IntoView {
     let moteur = use_droits_moteur();
     let id: Uuid = a.id;
     let actif = a.actif;
+    let nouveau_prix = RwSignal::new(String::new());
+    let code_article = a.code.clone();
     view! {
         <li class="voy-ligne">
             <Badge libelle=if actif { "Actif" } else { "Désactivé" } ton=if actif { TonEtat::Ok } else { TonEtat::Neutre }/>
@@ -87,6 +89,21 @@ fn LigneArticle(a: ArticleCatalogueDto, ecriture: Ecriture) -> impl IntoView {
                             Ok(if actif { "Article désactivé : il n'est plus proposé aux demandes." } else { "Article réactivé." }.to_string())
                         });
                     })>{if actif { "Désactiver" } else { "Réactiver" }}</Bouton>
+                <details>
+                    <summary>{format!("Changer le prix de {code_article}")}</summary>
+                    <ChampTexte id=format!("cat-prix-{id}") libelle="Nouveau prix unitaire (€ HT)" valeur=nouveau_prix inputmode="decimal"/>
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                        match prix_ht_depuis_saisie(&nouveau_prix.get_untracked()) {
+                            Err(m) => ecriture.erreur.set(Some(m)),
+                            Ok(p) => ecriture.lancer(async move {
+                                session::client()
+                                    .cg_modifier_article(id, &ModifierArticleBody { prix_unitaire_ht_centimes: Some(p), ..Default::default() })
+                                    .await?;
+                                Ok("Prix modifié : les prochaines demandes l'utilisent.".to_string())
+                            }),
+                        }
+                    })>"Enregistrer le prix"</Bouton>
+                </details>
             })}
         </li>
     }

@@ -169,7 +169,7 @@ fn DetailContrat(d: ContratDetailDto, ecriture: Ecriture) -> impl IntoView {
 #[component]
 fn NouveauContrat(ecriture: Ecriture) -> impl IntoView {
     let fournisseurs =
-        LocalResource::new(|| async { session::client().cg_fournisseurs(None, None).await });
+        LocalResource::new(|| async { session::client().cg_fournisseurs_choix().await });
     let fournisseur = RwSignal::new(String::new());
     let objet = RwSignal::new(String::new());
     let compte = RwSignal::new(String::new());
@@ -213,7 +213,7 @@ fn NouveauContrat(ecriture: Ecriture) -> impl IntoView {
                 None => view! { <Squelette lignes=2 libelle="Chargement des fournisseurs…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| fournisseurs.refetch())/> }.into_any(),
                 Some(Ok(l)) => {
-                    let options: Vec<(String, String)> = l.iter().filter(|f| f.etat == "actif")
+                    let options: Vec<(String, String)> = l.iter()
                         .map(|f| (f.id.to_string(), format!("{} · {}", f.numero, f.raison_sociale))).collect();
                     let options_periodicite = options_periodicite.clone();
                     view! {

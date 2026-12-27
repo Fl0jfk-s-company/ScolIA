@@ -43,6 +43,12 @@ impl ApiClient {
             .await
     }
 
+    /// `GET /comptabilite/fournisseurs/choix` : fournisseurs actifs (nom et référence seulement), pour qui commande.
+    pub async fn cg_fournisseurs_choix(&self) -> Result<Vec<FournisseurChoixDto>, ApiError> {
+        self.appel(Methode::Get, "/comptabilite/fournisseurs/choix", None)
+            .await
+    }
+
     /// `GET /comptabilite/fournisseurs?etat=…&q=…`.
     pub async fn cg_fournisseurs(
         &self,

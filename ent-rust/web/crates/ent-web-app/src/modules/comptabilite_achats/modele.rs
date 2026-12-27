@@ -453,6 +453,16 @@ pub fn tva_bp_depuis_saisie(s: &str) -> Result<Option<i32>, String> {
     Ok(Some((v * 100.0).round() as i32))
 }
 
+/// Prix hors taxe saisi en euros, strictement positif.
+pub fn prix_ht_depuis_saisie(s: &str) -> Result<i64, String> {
+    let c = centimes_depuis_saisie(s)
+        .map_err(|_| "Prix unitaire : un montant en euros, hors taxe.".to_string())?;
+    if c <= 0 {
+        return Err("Prix unitaire : supérieur à zéro.".into());
+    }
+    Ok(c)
+}
+
 pub fn composer_article(
     code: &str,
     designation: &str,
@@ -916,6 +926,14 @@ pub fn phrase_resultat_reception(r: &ReceptionResultatDto) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prix_modifie() {
+        assert_eq!(prix_ht_depuis_saisie("12,5"), Ok(1250));
+        for mauvais in ["", "0", "-3", "abc"] {
+            assert!(prix_ht_depuis_saisie(mauvais).is_err(), "{mauvais}");
+        }
+    }
 
     #[test]
     fn catalogue_saisie_et_phrase() {

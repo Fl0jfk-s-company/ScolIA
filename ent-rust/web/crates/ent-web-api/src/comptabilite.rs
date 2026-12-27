@@ -166,6 +166,27 @@ impl ApiClient {
         .await
     }
 
+    /// `GET /comptabilite/regimes` : régime en vigueur de chaque fonction pendant le doublon.
+    pub async fn cg_regimes(&self) -> Result<Vec<RegimeFonctionDto>, ApiError> {
+        self.appel(Methode::Get, "/comptabilite/regimes", None)
+            .await
+    }
+
+    /// `PUT /comptabilite/regimes` (`comptabilite.parametrer`) : décide le régime d'une fonction.
+    pub async fn cg_decider_regime(
+        &self,
+        b: &DecideRegimeBody,
+    ) -> Result<Vec<RegimeFonctionDto>, ApiError> {
+        self.appel(Methode::Put, "/comptabilite/regimes", Some(corps(b)?))
+            .await
+    }
+
+    /// `GET /comptabilite/schemas` : schémas comptables (versions et lignes), en lecture seule.
+    pub async fn cg_schemas(&self) -> Result<Vec<SchemaComptableDto>, ApiError> {
+        self.appel(Methode::Get, "/comptabilite/schemas", None)
+            .await
+    }
+
     /// `GET /comptabilite/exercices/{id}/archive` : écritures validées, empreintes et sceaux (vérifiable hors ligne).
     pub async fn cg_archive(&self, exercice: Uuid) -> Result<ArchiveExerciceDto, ApiError> {
         self.appel(
@@ -672,6 +693,42 @@ impl ApiClient {
             Methode::Get,
             &format!("/comptabilite/analytique/synthese?exercice={exercice}&axe={axe}"),
             None,
+        )
+        .await
+    }
+
+    /// `PUT /comptabilite/analytique/cles` (`comptabilite.parametrer`) : définit ou remplace une clé de répartition.
+    pub async fn cg_definir_cle(&self, b: &DefinirCleBody) -> Result<CleRepartitionDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            "/comptabilite/analytique/cles",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/analytique/lignes/{id}/cle` (`comptabilite.saisir`) : applique une clé à une ligne en brouillard.
+    pub async fn cg_appliquer_cle(&self, ligne: Uuid, cle_code: &str) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/analytique/lignes/{ligne}/cle"),
+            Some(corps(&AppliquerCleBody {
+                cle_code: cle_code.to_string(),
+            })?),
+        )
+        .await
+    }
+
+    /// `PUT /comptabilite/analytique/lignes/{id}` (`comptabilite.saisir`) : remplace la ventilation d'une ligne en brouillard.
+    pub async fn cg_repartir_ligne(
+        &self,
+        ligne: Uuid,
+        parts: Vec<PartAnalytiqueBody>,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/comptabilite/analytique/lignes/{ligne}"),
+            Some(corps(&RepartirLigneBody { parts })?),
         )
         .await
     }
