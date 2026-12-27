@@ -150,3 +150,36 @@ async fn annuler_un_lot_applique_garde_ceux_qui_ont_servi() {
     assert_eq!((bilan.annules, bilan.gardes.len()), (1, 0));
     assert!(ent.annuler_import_applique_a(etab, a, ar, relu.id).await.is_err());
 }
+
+#[tokio::test]
+async fn les_ecarts_suivent_la_memoire_de_la_source() {
+    let Some((ent, c)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = c.etablissement_id;
+    let (a, ar) = (c.administratif.user_id, Role::Administratif.as_str());
+    let s = Uuid::new_v4().simple().to_string();
+    let corps = |sexe: &str| ImportBody {
+        nom_fichier: "e.csv".into(),
+        contenu: format!("nom;prenom;date_naissance;sexe\nMem{s};Noa;12/03/2015;{sexe}\n"),
+        tous_responsables_legaux: false,
+    };
+    let lot = ent.previsualiser_import_for_actor(etab, a, ar, &corps("F")).await.unwrap();
+    ent.appliquer_import_for_actor(etab, a, ar, lot.id).await.unwrap();
+    // Même fichier : rien à signaler.
+    let lot = ent.previsualiser_import_for_actor(etab, a, ar, &corps("F")).await.unwrap();
+    assert!(ent.imports_ecarts_a(etab, a, ar, lot.id).await.unwrap().is_empty());
+    // Le tableur change : la fiche n'a pas bougé, c'est la source qui a changé.
+    let lot = ent.previsualiser_import_for_actor(etab, a, ar, &corps("M")).await.unwrap();
+    let e = ent.imports_ecarts_a(etab, a, ar, lot.id).await.unwrap();
+    assert_eq!((e.len(), e[0].classe.as_str()), (1, "source_modifiee"));
+    assert!(matches!(
+        ent.imports_ecarts_a(etab, c.prof.user_id, Role::Prof.as_str(), lot.id).await,
+        Err(EntDbError::Forbidden)
+    ));
+    // Une fois noté, le même fichier n'est plus « changé » : la fiche seule diffère encore.
+    assert_eq!(ent.imports_ecarts_noter_a(etab, a, ar, lot.id).await.unwrap(), 1);
+    let e = ent.imports_ecarts_a(etab, a, ar, lot.id).await.unwrap();
+    assert_eq!((e.len(), e[0].classe.as_str()), (1, "correction_locale"));
+}

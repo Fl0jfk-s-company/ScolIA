@@ -8,7 +8,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use ent_types::echanges_ecrans::{AnnulationImportDto, ExportTraceDto, LotImportResumeDto, PreControleExportDto,
     RetourBanqueBody, RetourBanqueDto,
-    ImportAgendaBody, RapportImportAgendaDto};
+    ImportAgendaBody, RapportImportAgendaDto, EcartImportDto};
 use uuid::Uuid;
 use serde::Deserialize;
 
@@ -23,6 +23,7 @@ pub fn routes() -> Router<AppState> {
         .route("/imports", get(historique))
         .route("/banque/retours", post(retour_banque))
         .route("/imports/agenda", post(importer_agenda))
+        .route("/imports/{id}/ecarts", get(ecarts).post(noter_ecarts))
         .route("/imports/{id}/defaire", post(defaire))
         .route("/exports/pre-controle", get(pre_controle))
         .route("/exports/registre", get(registre))
@@ -117,6 +118,22 @@ async fn retour_banque(State(s): State<AppState>, session: EntSession, Json(b): 
 async fn importer_agenda(State(s): State<AppState>, session: EntSession, Json(b): Json<ImportAgendaBody>) -> Res<Json<RapportImportAgendaDto>> {
     s.ent
         .agenda_importer_ics_a(session.etablissement_id, session.user_id, &session.role, &b)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn ecarts(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<EcartImportDto>>> {
+    s.ent
+        .imports_ecarts_a(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn noter_ecarts(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<i64>> {
+    s.ent
+        .imports_ecarts_noter_a(session.etablissement_id, session.user_id, &session.role, id)
         .await
         .map(Json)
         .map_err(map_db)

@@ -1,8 +1,8 @@
 //! Socle 9 : historique des imports, contrôle avant export, registre des exports et liens de téléchargement.
 
 use ent_types::echanges_ecrans::{
-    AnnulationImportDto, ExportTraceDto, ImportAgendaBody, LotImportResumeDto, PreControleExportDto,
-    RapportImportAgendaDto, RetourBanqueBody, RetourBanqueDto,
+    AnnulationImportDto, EcartImportDto, ExportTraceDto, ImportAgendaBody, LotImportResumeDto,
+    PreControleExportDto, RapportImportAgendaDto, RetourBanqueBody, RetourBanqueDto,
 };
 use ent_types::inscriptions::LotImportDto;
 use uuid::Uuid;
@@ -65,12 +65,29 @@ impl ApiClient {
             .await
     }
 
-    pub async fn traiter_retour_banque(&self, contenu: String) -> Result<RetourBanqueDto, ApiError> {
-        let c = serde_json::to_value(RetourBanqueBody { contenu }).map_err(|e| ApiError::Decodage(e.to_string()))?;
+    pub async fn import_ecarts(&self, lot: Uuid) -> Result<Vec<EcartImportDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/imports/{lot}/ecarts"), None)
+            .await
+    }
+
+    pub async fn noter_import_ecarts(&self, lot: Uuid) -> Result<i64, ApiError> {
+        self.appel(Methode::Post, &format!("/imports/{lot}/ecarts"), None)
+            .await
+    }
+
+    pub async fn traiter_retour_banque(
+        &self,
+        contenu: String,
+    ) -> Result<RetourBanqueDto, ApiError> {
+        let c = serde_json::to_value(RetourBanqueBody { contenu })
+            .map_err(|e| ApiError::Decodage(e.to_string()))?;
         self.appel(Methode::Post, "/banque/retours", Some(c)).await
     }
 
-    pub async fn importer_agenda(&self, b: &ImportAgendaBody) -> Result<RapportImportAgendaDto, ApiError> {
+    pub async fn importer_agenda(
+        &self,
+        b: &ImportAgendaBody,
+    ) -> Result<RapportImportAgendaDto, ApiError> {
         let c = serde_json::to_value(b).map_err(|e| ApiError::Decodage(e.to_string()))?;
         self.appel(Methode::Post, "/imports/agenda", Some(c)).await
     }

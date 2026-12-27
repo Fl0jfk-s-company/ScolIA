@@ -845,7 +845,7 @@ impl PgEnt {
         Ok(())
     }
 
-    async fn exiger_import(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
+    pub(crate) async fn exiger_import(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
         if self
             .a_action_etablissement(etab, actor, role, Action::ImportsAppliquer)
             .await?
@@ -1210,6 +1210,7 @@ impl PgEnt {
         let changees = self
             .appliquer_classes_du_lot(&mut tx, etab, actor, role, lot_id)
             .await?;
+        crate::echanges_memoire::memoriser_lot_tx(&mut tx, etab, lot_id).await?;
         sqlx::query(
             "UPDATE ent_import_lot SET statut = 'applique', applique_par = $3, applique_le = $4
               WHERE etablissement_id = $1 AND id = $2",

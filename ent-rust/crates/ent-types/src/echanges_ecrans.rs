@@ -97,3 +97,15 @@ pub struct RapportImportAgendaDto {
     pub ajoutes: i64,
     pub ecrit: bool,
 }
+
+/// X2b : un champ où le fichier déposé et la fiche ne disent pas la même chose.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct EcartImportDto {
+    pub eleve_id: Uuid,
+    pub eleve: String,
+    pub champ: String,
+    /// `ecart_initial`, `source_modifiee`, `correction_locale`, `conflit` ou `nouveau`.
+    pub classe: String,
+    pub valeur_fichier: String,
+    pub valeur_scolia: String,
+}

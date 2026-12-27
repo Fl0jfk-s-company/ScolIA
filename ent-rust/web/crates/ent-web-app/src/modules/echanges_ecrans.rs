@@ -4,8 +4,8 @@
 //! homologués** : l'écran le dit sur chacun.
 
 use ent_types::echanges_ecrans::{
-    AnnulationImportDto, ExportTraceDto, ImportAgendaBody, LotImportResumeDto, PreControleExportDto,
-    RapportImportAgendaDto, RetourBanqueDto,
+    AnnulationImportDto, EcartImportDto, ExportTraceDto, ImportAgendaBody, LotImportResumeDto,
+    PreControleExportDto, RapportImportAgendaDto, RetourBanqueDto,
 };
 use ent_types::inscriptions::{ImportBody, LotImportDto, TraiterLigneBody};
 use ent_web_ui::{
@@ -197,6 +197,7 @@ fn ApercuCsv(
                 </ul>
                 {(autres_rejets > 0).then(|| view! { <p>{format!("Et {autres_rejets} autre(s) ligne(s) rejetée(s).")}</p> })}
             })}
+            {(l.nb_existantes > 0).then(|| view! { <Ecarts lot=id ecriture=ecriture/> })}
             {ouvert.then(|| view! {
                 <div class="fgc-actions">
                     {a_faire.then(|| view! {
@@ -216,6 +217,49 @@ fn ApercuCsv(
                 <p class="texte-attenue">"Après validation, le lot peut encore être défait depuis la liste des fichiers : les fiches qui ont servi sont gardées."</p>
             })}
         </section>
+    }
+}
+
+pub fn libelle_ecart(classe: &str) -> &'static str {
+    match classe {
+        "source_modifiee" => "Le fichier a changé depuis la dernière fois",
+        "correction_locale" => "Corrigé dans ScolIA, le fichier n'a pas suivi",
+        "conflit" => "Le fichier et la fiche ont changé tous les deux",
+        "nouveau" => "Absent de la fiche",
+        _ => "Différent de la fiche",
+    }
+}
+
+/// X2b : ce qui diffère entre le fichier et les fiches des élèves déjà présents. Rien n'est modifié.
+#[component]
+fn Ecarts(lot: uuid::Uuid, ecriture: Ecriture) -> impl IntoView {
+    let liste =
+        LocalResource::new(move || async move { session::client().import_ecarts(lot).await });
+    view! {
+        {move || match liste.get() {
+            None => view! { <Squelette lignes=2 libelle="Comparaison avec les fiches…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucun écart avec les fiches existantes."</p> }.into_any(),
+            Some(Ok(l)) => view! {
+                <h3>{format!("{} écart(s) avec les fiches existantes", l.len())}</h3>
+                <p>"Aucune fiche n'est modifiée par le fichier. Corrigez la fiche ou le tableur selon ce qui est juste."</p>
+                <ul>
+                    {l.into_iter().map(|e: EcartImportDto| view! {
+                        <li>
+                            <a href=format!("/web/eleves/{}", e.eleve_id)>{e.eleve}</a>
+                            {format!(", {} : fichier « {} », fiche « {} ». {}.", e.champ.replace('_', " "), e.valeur_fichier, e.valeur_scolia, libelle_ecart(&e.classe))}
+                        </li>
+                    }).collect_view()}
+                </ul>
+                <div class="fgc-actions">
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                        let n = session::client().noter_import_ecarts(lot).await?;
+                        liste.refetch();
+                        Ok(format!("{n} écart(s) notés comme vus."))
+                    }))>"Noter comme vus"</Bouton>
+                </div>
+            }.into_any(),
+        }}
     }
 }
 
@@ -319,10 +363,16 @@ fn ImportAgenda() -> impl IntoView {
             let (_, octets) = octets_choisis(&c)
                 .await
                 .map_err(ent_web_api::ApiError::Invalide)?
-                .ok_or_else(|| ent_web_api::ApiError::Invalide("Choisissez un fichier .ics.".into()))?;
+                .ok_or_else(|| {
+                    ent_web_api::ApiError::Invalide("Choisissez un fichier .ics.".into())
+                })?;
             let texte = String::from_utf8_lossy(&octets).into_owned();
             let r = session::client()
-                .importer_agenda(&ImportAgendaBody { texte: texte.clone(), type_code: type_code.get_untracked(), apercu: true })
+                .importer_agenda(&ImportAgendaBody {
+                    texte: texte.clone(),
+                    type_code: type_code.get_untracked(),
+                    apercu: true,
+                })
                 .await?;
             contenu.set(texte);
             rapport.set(Some(r));
@@ -392,8 +442,12 @@ pub fn RetourBanque() -> impl IntoView {
             let (_, octets) = octets_choisis(&c)
                 .await
                 .map_err(ent_web_api::ApiError::Invalide)?
-                .ok_or_else(|| ent_web_api::ApiError::Invalide("Choisissez le fichier de la banque.".into()))?;
-            let r = session::client().traiter_retour_banque(String::from_utf8_lossy(&octets).into_owned()).await?;
+                .ok_or_else(|| {
+                    ent_web_api::ApiError::Invalide("Choisissez le fichier de la banque.".into())
+                })?;
+            let r = session::client()
+                .traiter_retour_banque(String::from_utf8_lossy(&octets).into_owned())
+                .await?;
             let message = format!("{} rejet(s) enregistré(s).", r.enregistres);
             bilan.set(Some(r));
             Ok(message)
@@ -515,6 +569,7 @@ fn Exports() -> impl IntoView {
             <p><a href=ent_web_api::lien_export_oneroster() rel="external">"Télécharger l'annuaire OneRoster (ZIP, accepté par Apple School Manager)"</a></p>
             <p><a href=ent_web_api::lien_export_sds() rel="external">"Télécharger l'annuaire Microsoft School Data Sync v2.1 (ZIP)"</a></p>
         </section>
+        <FluxDeDonnees/>
         <section class="fgc-section" aria-labelledby="exp-registre">
             <h2 id="exp-registre" class="vs-section-titre">"Exports déjà produits"</h2>
             <p><Bouton variante=Variante::Discret on_click=Callback::new(move |_| registre.refetch())>"Actualiser la liste"</Bouton></p>
@@ -524,6 +579,62 @@ fn Exports() -> impl IntoView {
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun export pour l'instant.".to_string()/> }.into_any(),
                 Some(Ok(l)) => view! { <Registre lignes=l/> }.into_any(),
             }}
+        </section>
+    }
+}
+
+/// X19 : ce qui entre et ce qui sort, en clair. La même liste, commentée, est dans `docs/conformite/FLUX_DE_DONNEES.md`.
+pub const FLUX: &[(&str, &str, &str)] = &[
+    (
+        "Entrée",
+        "Élèves et responsables (tableur, SIECLE)",
+        "fichier déposé par l'établissement",
+    ),
+    (
+        "Entrée",
+        "Structure et personnels (STS-web)",
+        "fichier déposé par l'établissement",
+    ),
+    (
+        "Entrée",
+        "Calendrier scolaire et agenda (.ics)",
+        "fichier déposé par l'établissement",
+    ),
+    (
+        "Entrée",
+        "Comptes rendus de la banque (pain.002)",
+        "fichier déposé par la comptabilité",
+    ),
+    (
+        "Sortie",
+        "Livrets, brevet, Parcoursup, ONDE",
+        "fichier de travail téléchargé, non homologué",
+    ),
+    (
+        "Sortie",
+        "Annuaire OneRoster et Microsoft SDS",
+        "archive téléchargée par un compte habilité",
+    ),
+    (
+        "Sortie",
+        "Prélèvements et virements (SEPA)",
+        "fichier remis à la banque par la comptabilité",
+    ),
+];
+
+#[component]
+fn FluxDeDonnees() -> impl IntoView {
+    view! {
+        <section class="fgc-section" aria-labelledby="exp-flux">
+            <h2 id="exp-flux" class="vs-section-titre">"Flux de données avec l'extérieur"</h2>
+            <p>"Aucun de ces flux ne part tout seul : chacun demande un geste d'une personne habilitée."</p>
+            <table class="ui-table">
+                <caption class="ui-sr">"Flux de données entrants et sortants"</caption>
+                <thead><tr><th scope="col">"Sens"</th><th scope="col">"Données"</th><th scope="col">"Comment"</th></tr></thead>
+                <tbody>
+                    {FLUX.iter().map(|(sens, quoi, comment)| view! { <tr><td>{*sens}</td><th scope="row">{*quoi}</th><td>{*comment}</td></tr> }).collect_view()}
+                </tbody>
+            </table>
         </section>
     }
 }
@@ -574,7 +685,15 @@ mod tests {
 
     #[test]
     fn chaque_export_a_un_libelle() {
-        for t in ["lsl", "lsun", "notanet", "parcoursup", "onde", "oneroster", "sds"] {
+        for t in [
+            "lsl",
+            "lsun",
+            "notanet",
+            "parcoursup",
+            "onde",
+            "oneroster",
+            "sds",
+        ] {
             assert_ne!(libelle_export(t), "Export");
         }
     }

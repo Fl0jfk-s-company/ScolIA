@@ -1817,7 +1817,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree("Importer STS-web", IMPORT_STS, NomIcone::Ecole));
     }
     if moteur.a_etablissement("agenda.evenements.creer") {
-        v.push(entree("Importer un agenda (.ics)", IMPORT_AGENDA, NomIcone::Ecole));
+        v.push(entree(
+            "Importer un agenda (.ics)",
+            IMPORT_AGENDA,
+            NomIcone::Ecole,
+        ));
     }
     if moteur.a_etablissement("exports.officiels") {
         v.push(entree(

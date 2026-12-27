@@ -628,8 +628,9 @@ pub async fn annuler_creation_eleve_tx(
 }
 
 /// Tables qu'un import écrit lui-même : une ligne n'y empêche pas l'annulation (contrôlées à part pour certaines).
-const TABLES_DE_L_IMPORT: [&str; 9] = [
+const TABLES_DE_L_IMPORT: [&str; 10] = [
     "ent_affectation",
+    "ent_ech_memoire",
     "ent_eleve_identifiant",
     "ent_eleve_identite",
     "ent_eleve_indicateur",
@@ -722,6 +723,7 @@ pub(crate) async fn annuler_creation_import_tx(
         "UPDATE ent_eleve_identifiant SET statut = 'revoque', valide_au = greatest(valide_du, CURRENT_DATE), \
             motif = 'Import annulé' WHERE etablissement_id = $1 AND eleve_id = $2 AND statut <> 'revoque' \
             AND $3::uuid IS NOT NULL",
+        "DELETE FROM ent_ech_memoire WHERE etablissement_id = $1 AND eleve_id = $2 AND $3::uuid IS NOT NULL",
         "UPDATE ent_affectation SET date_fin = date_debut WHERE etablissement_id = $1 AND eleve_id = $2 \
             AND date_fin IS NULL AND $3::uuid IS NOT NULL",
         "UPDATE ent_eleve SET classe_id = NULL, classe = NULL, status = 'sorti', statut = 'archive', ine = NULL, \
