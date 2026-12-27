@@ -65,6 +65,10 @@ pub const TAUX_PAIE: &str = "/web/paie/taux";
 pub const ECOLES: &str = "/web/ecoles";
 pub const APPEL_ECOLE: &str = "/web/appel-ecole";
 pub const ECOLE_TABLEAU: &str = "/web/ecole-tableau";
+pub const MOT_CLASSE: &str = "/web/messages/mot-classe";
+pub const PHOTOS_CLASSE: &str = "/web/ecole-photos";
+/// Liste de classe de l'ATSEM (profil de base du personnel).
+pub const ECOLE_ATSEM: &str = "/web/ecole-atsem";
 pub const CAHIER_JOURNAL: &str = "/web/cahier-journal";
 pub const LIVRET_ECOLE: &str = "/web/livret-ecole";
 pub const EQUIPE_ECOLE: &str = "/web/equipe-ecole";
@@ -833,6 +837,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree("Cahier journal", CAHIER_JOURNAL, NomIcone::Ecole));
         v.push(entree("Livret scolaire", LIVRET_ECOLE, NomIcone::Ecole));
         v.push(entree("Équipe de classe", EQUIPE_ECOLE, NomIcone::Ecole));
+        v.push(entree("Photos de classe", PHOTOS_CLASSE, NomIcone::Ecole));
     }
     // La direction vise le cahier journal et le livret, et corrige l'appel : elle ouvre les mêmes écrans que le
     // professeur, sur toutes les classes.
@@ -841,6 +846,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree("Appel de l'école", APPEL_ECOLE, NomIcone::Ecole));
         v.push(entree("Cahier journal", CAHIER_JOURNAL, NomIcone::Ecole));
         v.push(entree("Livret scolaire", LIVRET_ECOLE, NomIcone::Ecole));
+        v.push(entree("Photos de classe", PHOTOS_CLASSE, NomIcone::Ecole));
     }
     if droits.voir_classes {
         v.push(entree("Classes", CLASSES, NomIcone::Ecole));
@@ -2433,6 +2439,7 @@ pub fn sans_premier_degre(mut entrees: Vec<EntreeNav>) -> Vec<EntreeNav> {
             CAHIER_JOURNAL,
             LIVRET_ECOLE,
             EQUIPE_ECOLE,
+            PHOTOS_CLASSE,
         ]
         .contains(&e.href.as_str())
     });
@@ -2455,6 +2462,15 @@ pub fn avec_livret(mut entrees: Vec<EntreeNav>, concerne: bool) -> Vec<EntreeNav
             .position(|e| e.href == FICHES_DIALOGUE)
             .map_or(entrees.len(), |i| i + 1);
         entrees.insert(i, entree("Livret du lycée", LIVRET, NomIcone::Ecole));
+    }
+    entrees
+}
+
+/// « Ma classe » n'est proposée qu'à la personne affectée aujourd'hui comme ATSEM : les autres personnels n'y
+/// trouveraient rien.
+pub fn avec_classe_atsem(mut entrees: Vec<EntreeNav>, atsem: bool) -> Vec<EntreeNav> {
+    if atsem {
+        entrees.push(entree("Ma classe (ATSEM)", ECOLE_ATSEM, NomIcone::Ecole));
     }
     entrees
 }
@@ -2526,6 +2542,15 @@ mod tests {
     }
 
     #[test]
+    fn ma_classe_atsem_seulement_a_l_atsem() {
+        let present = |l: Vec<EntreeNav>| l.iter().any(|e| e.href == ECOLE_ATSEM);
+        let base = entrees(droits_du_role("personnel"));
+        assert!(!present(base.clone()));
+        assert!(!present(avec_classe_atsem(base.clone(), false)));
+        assert!(present(avec_classe_atsem(base, true)));
+    }
+
+    #[test]
     fn les_eleves_accompagnes_sont_proposes_au_profil_de_base() {
         let a_la_page = |role: &str| {
             entrees(droits_du_role(role))
@@ -2568,6 +2593,7 @@ mod tests {
                 CAHIER_JOURNAL,
                 LIVRET_ECOLE,
                 EQUIPE_ECOLE,
+                PHOTOS_CLASSE,
                 ADRESSE_PREVENTION,
                 DELEGATIONS,
                 SIGNALER_HARCELEMENT,

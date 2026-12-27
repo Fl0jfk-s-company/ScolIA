@@ -32,6 +32,8 @@ pub struct EcoleProfil {
     /// Au-delà, l'appel du matin ou de l'après-midi non clôturé est signalé en retard au tableau de l'école.
     pub heure_limite_matin: NaiveTime,
     pub heure_limite_apres_midi: NaiveTime,
+    /// Prévenir dans l'ENT l'enseignant, puis le directeur, d'un appel non clôturé à l'heure limite.
+    pub alerte_appel_retard: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -47,6 +49,9 @@ pub struct EcoleProfilSaisi {
     pub heure_limite_matin: Option<NaiveTime>,
     #[serde(default)]
     pub heure_limite_apres_midi: Option<NaiveTime>,
+    /// Absent : réglage conservé (cochée à la création).
+    #[serde(default)]
+    pub alerte_appel_retard: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -59,7 +64,7 @@ pub struct ClasseNiveau {
 
 const COLS: &str = "id, site_id, type_ecole, uai_ecole, directeur_user_id, ouvert_lun, ouvert_mar, ouvert_mer, \
                     ouvert_jeu, ouvert_ven, ouvert_sam, ouvert_dim, seuil_signalement, mois_signalement, \
-                    heure_limite_matin, heure_limite_apres_midi";
+                    heure_limite_matin, heure_limite_apres_midi, alerte_appel_retard";
 
 fn lire_profil(r: &sqlx::postgres::PgRow) -> EcoleProfil {
     EcoleProfil {
@@ -81,6 +86,7 @@ fn lire_profil(r: &sqlx::postgres::PgRow) -> EcoleProfil {
         mois_signalement: r.get("mois_signalement"),
         heure_limite_matin: r.get("heure_limite_matin"),
         heure_limite_apres_midi: r.get("heure_limite_apres_midi"),
+        alerte_appel_retard: r.get("alerte_appel_retard"),
     }
 }
 
@@ -149,9 +155,10 @@ impl PgEnt {
         let sql = format!(
             "INSERT INTO public.ent_ecole_profil (id, etablissement_id, site_id, type_ecole, uai_ecole, directeur_user_id,
                  ouvert_lun, ouvert_mar, ouvert_mer, ouvert_jeu, ouvert_ven, ouvert_sam, ouvert_dim,
-                 seuil_signalement, mois_signalement, heure_limite_matin, heure_limite_apres_midi)
+                 seuil_signalement, mois_signalement, heure_limite_matin, heure_limite_apres_midi,
+                 alerte_appel_retard)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-                     COALESCE($16, TIME '09:30'), COALESCE($17, TIME '14:30'))
+                     COALESCE($16, TIME '09:30'), COALESCE($17, TIME '14:30'), COALESCE($18, true))
              ON CONFLICT (etablissement_id, site_id) DO UPDATE SET
                  type_ecole = EXCLUDED.type_ecole, uai_ecole = EXCLUDED.uai_ecole,
                  directeur_user_id = EXCLUDED.directeur_user_id,
@@ -161,6 +168,7 @@ impl PgEnt {
                  mois_signalement = EXCLUDED.mois_signalement,
                  heure_limite_matin = COALESCE($16, ent_ecole_profil.heure_limite_matin),
                  heure_limite_apres_midi = COALESCE($17, ent_ecole_profil.heure_limite_apres_midi),
+                 alerte_appel_retard = COALESCE($18, ent_ecole_profil.alerte_appel_retard),
                  modifie_le = now()
              RETURNING {COLS}"
         );
@@ -183,6 +191,7 @@ impl PgEnt {
             .bind(mois)
             .bind(s.heure_limite_matin)
             .bind(s.heure_limite_apres_midi)
+            .bind(s.alerte_appel_retard)
             .fetch_one(&mut *tx)
             .await;
         let row = match row {

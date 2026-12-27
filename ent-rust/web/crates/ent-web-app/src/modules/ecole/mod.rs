@@ -12,6 +12,7 @@ pub mod modele_configuration;
 pub mod modele_equipe;
 pub mod modele_suivi;
 pub mod modele_tableau;
+pub mod photos;
 pub mod suivi;
 pub mod tableau;
 

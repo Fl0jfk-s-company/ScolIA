@@ -306,4 +306,12 @@ class EcoleTest {
         assertEquals("2 appels en retard.", Ecole.resumeRetards(listOf(c("en_retard", "en_retard"))))
         assertEquals("Bilan de fin de cycle", Ecole.libellePeriode("BF"))
     }
+
+    @Test
+    fun photoEtMotAuxFamilles() {
+        assertEquals("Choisissez une photo.", EcolePhotos.erreur(false, "", true))
+        assertEquals("Confirmez qu'aucun autre enfant n'est reconnaissable.", EcolePhotos.erreur(true, "Sortie", false))
+        assertNull(EcolePhotos.erreur(true, "Sortie", true))
+        assertEquals("Le mot est écrit pour 2 élèves.", EcolePhotos.phraseBilan(MotClasseBilan(listOf("a", "b"))))
+    }
 }

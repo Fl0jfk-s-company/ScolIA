@@ -787,6 +787,7 @@ pub fn router() -> Router<AppState> {
         .route("/ecoles/famille/livret/{eleve}/pdf", get(livret_famille_pdf_e3))
         .route("/ecoles/livret/{annee}/{eleve}/{periode}/pdf", get(livret_pdf_e3))
         .route("/ecoles/tableau", get(tableau_ecoles))
+        .merge(crate::ecole_photos::routes(lim(ent_db::upload::UsageFichier::Photo)))
         .route("/ecoles/livret/{annee}/{eleve}/{periode}", get(lire_livret_e3))
         .route("/ecoles/livret/{annee}/{eleve}/{periode}/positions", put(positionner_livret_e3))
         .route("/ecoles/livret/{annee}/{eleve}/{periode}/appreciation", put(apprecier_livret_e3))

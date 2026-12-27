@@ -2,6 +2,7 @@
 //! locale (feature `labo`).
 
 use super::*;
+use crate::tests_accords_fo1::{saisie as accord, vider_accords};
 use crate::tests_ecole_e0::{annee_depuis_2000, classe, saisie, site};
 use crate::tests_evaluations::labo;
 use chrono::{Datelike, Duration, NaiveDate, TimeZone, Utc, Weekday};
@@ -126,4 +127,112 @@ async fn bilan_de_cycle_et_livret_en_pdf_seulement_une_fois_vise() {
     assert!(ent.ecole_livret_famille_pdf_for_actor(etab, parent, "parent", lea).await.unwrap().starts_with(b"%PDF"));
     assert!(ent.ecole_livret_famille_pdf_for_actor(etab, cast.parent_tom.user_id, "parent", lea).await.is_err());
     assert!(matches!(ent.ecole_livret_periode_pdf_for_actor(etab, "parent", parent, annee, lea, "BF").await, Err(EntDbError::Forbidden)));
+}
+
+/// Une classe d'élémentaire avec Léa, dont le professeur du labo est titulaire et `atsem` l'ATSEM.
+async fn classe_tenue(ent: &PgEnt, etab: Uuid, lea: Uuid, titulaire: Uuid, atsem: Uuid) -> Uuid {
+    let s = site(ent, etab).await;
+    ent.ecole_profil_poser_for_actor(etab, "direction", saisie(s, "elementaire")).await.unwrap();
+    let c = classe(ent, etab, s).await;
+    let annee: Uuid = sqlx::query_scalar("SELECT annee_id FROM ent_classe WHERE id = $1").bind(c).fetch_one(ent.pool_verif()).await.unwrap();
+    annee_depuis_2000(ent, annee).await;
+    // Léa est partagée entre les essais : cette affectation, datée du jour, est la plus récente.
+    affecter(ent, etab, annee, c, lea).await;
+    sqlx::query("UPDATE ent_affectation SET date_debut = $3 WHERE classe_id = $1 AND eleve_id = $2")
+        .bind(c)
+        .bind(lea)
+        .bind(domain_eleve::horloge::jour_paris() - Duration::days(14))
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    for (qui, fonction) in [(titulaire, "titulaire"), (atsem, "atsem")] {
+        sqlx::query(
+            "INSERT INTO ent_ecole_classe_equipe (id, etablissement_id, classe_id, user_id, fonction, du, pose_par)
+             VALUES (gen_random_uuid(), $1, $2, $3, $4, '2000-01-01', $3)",
+        )
+        .bind(etab)
+        .bind(c)
+        .bind(qui)
+        .bind(fonction)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    }
+    c
+}
+
+#[tokio::test]
+async fn appel_en_retard_prevenu_une_fois_et_atsem_au_strict_minimum() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, lea, prof) = (cast.etablissement_id, cast.eleve_lea_id, cast.prof.user_id);
+    // Un second membre sans compte : il ne doit pas faire échouer l'alerte.
+    let (titulaire, atsem) = (prof, cast.cpe.user_id);
+    let c = classe_tenue(&ent, etab, lea, titulaire, atsem).await;
+    sqlx::query("INSERT INTO ent_ecole_classe_equipe (id, etablissement_id, classe_id, user_id, fonction, du, pose_par) VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), 'decharge', '2000-01-01', $3)")
+        .bind(etab).bind(c).bind(prof).execute(ent.pool_verif()).await.unwrap();
+    let libelle: String = sqlx::query_scalar("SELECT libelle FROM ent_classe WHERE id = $1").bind(c).fetch_one(ent.pool_verif()).await.unwrap();
+
+    let tard = Utc.from_utc_datetime(&lundi_passe().and_hms_opt(16, 0, 0).unwrap());
+    let avis = |qui: Uuid| {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'ecole_appel_retard' AND strpos(corps, $2) > 0")
+            .bind(qui)
+            .bind(format!("classe {libelle} "))
+            .fetch_one(ent.pool_verif())
+    };
+    ent.ecole_alerter_appels_etablissement(etab, tard).await.unwrap();
+    assert_eq!(avis(titulaire).await.unwrap(), 2, "matin et après-midi");
+    ent.ecole_alerter_appels_etablissement(etab, tard).await.unwrap();
+    assert_eq!(avis(titulaire).await.unwrap(), 2, "jamais deux fois");
+    assert_eq!(avis(atsem).await.unwrap(), 0, "l'ATSEM n'est pas alertée");
+
+    let classes = ent.ecole_atsem_classes_for_actor(etab, "administratif", atsem).await.unwrap();
+    assert_eq!(classes.iter().find(|x| x.classe_id == c).unwrap().eleves.len(), 1);
+    assert!(ent.ecole_atsem_classes_for_actor(etab, "administratif", titulaire).await.unwrap().iter().all(|x| x.classe_id != c), "titulaire : pas ATSEM");
+    assert!(matches!(ent.ecole_atsem_classes_for_actor(etab, "parent", cast.parent_lea.user_id).await, Err(EntDbError::Forbidden)));
+}
+
+/// PNG 2 × 2 réel.
+const PNG: &[u8] = &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0x08, 0x02, 0x00, 0x00, 0x00, 0xFD, 0xD4, 0x9A, 0x73, 0x00, 0x00, 0x00, 0x16, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x3C, 0x21, 0x27, 0xC7, 0xC0, 0xC0, 0xC0, 0xC4, 0xC0, 0xC0, 0xC0, 0xC0, 0xC0, 0x00, 0x00, 0x0D, 0x04, 0x01, 0x08, 0x7D, 0x71, 0xCA, 0x66, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82];
+
+#[tokio::test]
+async fn photo_de_classe_sous_droit_a_l_image() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, lea, prof, dir) = (cast.etablissement_id, cast.eleve_lea_id, cast.prof.user_id, cast.direction.user_id);
+    let parent = cast.parent_lea.user_id;
+    let c = classe_tenue(&ent, etab, lea, prof, Uuid::new_v4()).await;
+    vider_accords(&ent, etab).await;
+    ent.accords_activer_objet(etab, dir, "direction", "droit_image").await.unwrap();
+    ent.accords_publier_version(etab, dir, "direction", "droit_image", None).await.unwrap();
+
+    let photo = |attestation| crate::PhotoClasseSaisie {
+        legende: "Sortie au parc".into(),
+        content_type: "image/png".into(),
+        octets: PNG.to_vec(),
+        eleves: vec![lea],
+        attestation,
+    };
+    // Sans accord, puis sans attestation : refusée.
+    assert!(ent.ecole_photo_publier_for_actor(etab, "prof", prof, c, photo(true)).await.is_err());
+    ent.accords_decider(etab, parent, accord("droit_image", lea, &["fil_classe"], true)).await.unwrap();
+    assert!(ent.ecole_photo_publier_for_actor(etab, "prof", prof, c, photo(false)).await.is_err());
+    assert!(ent.ecole_photo_publier_for_actor(etab, "prof", Uuid::new_v4(), c, photo(true)).await.is_err(), "pas sa classe");
+    let p = ent.ecole_photo_publier_for_actor(etab, "prof", prof, c, photo(true)).await.unwrap();
+
+    assert_eq!(ent.ecole_photos_famille_for_actor(etab, parent, "parent", lea).await.unwrap().len(), 1);
+    assert!(!ent.ecole_photo_contenu_for_actor(etab, "parent", parent, p.id, Some(lea)).await.unwrap().1.is_empty());
+    assert!(ent.ecole_photos_famille_for_actor(etab, cast.parent_tom.user_id, "parent", lea).await.is_err());
+
+    // Accord retiré : la famille ne voit plus rien, le professeur le sait.
+    ent.accords_decider(etab, parent, accord("droit_image", lea, &["fil_classe"], false)).await.unwrap();
+    assert!(ent.ecole_photos_famille_for_actor(etab, parent, "parent", lea).await.unwrap().is_empty());
+    assert!(ent.ecole_photo_contenu_for_actor(etab, "parent", parent, p.id, Some(lea)).await.is_err());
+    assert!(!ent.ecole_photos_classe_for_actor(etab, "prof", prof, c).await.unwrap()[0].visible_familles);
+
+    ent.ecole_photo_retirer_for_actor(etab, "prof", prof, p.id).await.unwrap();
+    assert!(ent.ecole_photos_classe_for_actor(etab, "prof", prof, c).await.unwrap().is_empty());
+    vider_accords(&ent, etab).await;
 }

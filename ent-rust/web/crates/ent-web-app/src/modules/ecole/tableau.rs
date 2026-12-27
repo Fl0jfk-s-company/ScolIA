@@ -9,7 +9,7 @@ use leptos_meta::Title;
 
 use super::modele_tableau::{libelle_etat, resume_retards, ton_etat};
 use crate::noyau::erreurs::ErreurChargement;
-use crate::noyau::navigation::APPEL_ECOLE;
+use crate::noyau::navigation::{APPEL_ECOLE, MOT_CLASSE, PHOTOS_CLASSE};
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 
@@ -76,7 +76,11 @@ fn Ecoles(tableau: TableauEcolesApi) -> impl IntoView {
                             </tbody>
                         </table>
                     </div>
-                    <p><a href=APPEL_ECOLE>"Faire ou reprendre un appel"</a></p>
+                    <p>
+                        <a href=APPEL_ECOLE>"Faire ou reprendre un appel"</a>
+                        " · "<a href=MOT_CLASSE>"Mot aux familles d'une classe"</a>
+                        " · "<a href=PHOTOS_CLASSE>"Photos de classe"</a>
+                    </p>
                     <h3>{format!("Au seuil de {} demi-journées (du {} au {})", e.seuil, e.periode_du.format("%d/%m"), e.periode_au.format("%d/%m/%Y"))}</h3>
                     {if e.alertes.is_empty() {
                         view! { <p>"Aucun élève n'atteint le seuil."</p> }.into_any()

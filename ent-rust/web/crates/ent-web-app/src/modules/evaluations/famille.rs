@@ -60,6 +60,7 @@ fn Eleve(eleve: Uuid) -> impl IntoView {
         {move || Uuid::parse_str(&choix.get()).ok().map(|p| view! { <Releve eleve=eleve periode=p/> })}
         <Bulletins eleve=eleve/>
         <Livret eleve=eleve/>
+        <Photos eleve=eleve/>
         <Orientation eleve=eleve/>
         <VenuDAilleurs eleve=eleve/>
         <MesCompetences eleve=eleve/>
@@ -238,6 +239,34 @@ fn Bulletins(eleve: Uuid) -> impl IntoView {
 }
 
 /// Livret du premier degré : rien tant qu'aucune période n'est visée (et rien pour un élève du second degré).
+#[component]
+fn Photos(eleve: Uuid) -> impl IntoView {
+    let photos =
+        LocalResource::new(
+            move || async move { session::client().photos_classe_famille(eleve).await },
+        );
+    view! {
+        {move || match photos.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <section class="ra-section" aria-labelledby="fam-photos">
+                    <h2 id="fam-photos" class="vs-section-titre">"Photos de la classe"</h2>
+                    <p class="texte-attenue">"Réservées aux familles de la classe : merci de ne pas les rediffuser."</p>
+                    {l.into_iter().map(|p| {
+                        let alt = if p.legende.is_empty() { "Photo de la classe".to_string() } else { p.legende.clone() };
+                        view! {
+                            <figure>
+                                <img src=ent_web_api::lien_photo_classe(p.id, Some(eleve)) alt=alt loading="lazy" style="max-width:100%;height:auto"/>
+                                <figcaption>{format!("{} ({})", p.legende, p.publiee_le.format("%d/%m/%Y"))}</figcaption>
+                            </figure>
+                        }
+                    }).collect_view()}
+                </section>
+            }.into_any(),
+            _ => ().into_any(),
+        }}
+    }
+}
+
 #[component]
 fn Livret(eleve: Uuid) -> impl IntoView {
     let livret =

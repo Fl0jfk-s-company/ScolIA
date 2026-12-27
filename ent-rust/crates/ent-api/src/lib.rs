@@ -310,6 +310,7 @@ mod internat_encadrement;
 mod eleve_propositions;
 mod eleve_fusion;
 mod eleve_garde;
+mod ecole_photos;
 mod eleve_protection;
 mod eleve_exports;
 mod organismes;

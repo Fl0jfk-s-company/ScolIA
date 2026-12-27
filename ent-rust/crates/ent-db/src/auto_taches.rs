@@ -179,6 +179,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "ecole.appels_retard",
+        50,
+        "Alerte des appels en retard au premier degré",
+        600,
+        false,
+    ),
+    t(
         "eleve.doublons",
         2,
         "Détection des doublons d'élèves",

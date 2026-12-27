@@ -1232,6 +1232,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_ecole_livret_periode", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_ecole_livret_position", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_ecole_onde_export", "emploi_du_temps_structure", Portee::Etablissement),
+    t("ent_ecole_photo", "dossier_eleve", Portee::Etablissement).perso().fichiers(Fichiers::Objet),
+    t("ent_ecole_photo_eleve", "dossier_eleve", Portee::Etablissement).perso(),
     t("ent_ecole_profil", "emploi_du_temps_structure", Portee::Etablissement),
     // Socle 10, lot T9 : abonnements iCal (empreinte du jeton seule).
     t("ent_edt_abonnement", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),

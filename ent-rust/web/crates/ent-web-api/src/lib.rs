@@ -107,6 +107,7 @@ mod dossier_personne;
 mod dossier_suivi;
 mod droits_moteur;
 mod ecole;
+mod ecole_photos;
 mod edt;
 mod edt_ateliers;
 mod edt_publication;
@@ -446,6 +447,7 @@ pub use dossier_annuel::{
 };
 pub use droits_moteur::DroitEffectif;
 pub use ecole::{lien_livret_ecole_pdf, lien_livret_famille_pdf};
+pub use ecole_photos::lien_photo_classe;
 pub use edt_publication::bloquants_de;
 pub use edt_s2::RapportImportEdtApi;
 pub use edt_s2::{

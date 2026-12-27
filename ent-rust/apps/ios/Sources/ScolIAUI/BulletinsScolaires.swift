@@ -44,6 +44,7 @@ struct EcranBulletins: View {
                     .buttonStyle(.plain)
                 }
             }
+            PhotosFamilleEcole(modele: modele, eleveId: eleveId)
             // Livret du premier degré : la section n'apparaît que s'il y a une période validée.
             Chargeur(modele: modele, cle: "livret-\(eleveId)", charger: {
                 Lecture(valeur: try await modele.client!.livretFamille(eleveId), horsLigne: false, horodatage: Date())

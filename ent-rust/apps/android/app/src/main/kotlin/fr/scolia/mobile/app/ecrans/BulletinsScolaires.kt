@@ -89,6 +89,7 @@ private fun ListeBulletins(modele: AppModele, eleveId: String, prenom: String?, 
         }
     }
     LivretPremierDegre(modele, eleveId)
+    PhotosFamille(modele, eleveId)
 }
 
 /** Livret du premier degré : la section n'apparaît que s'il y a une période validée. */
