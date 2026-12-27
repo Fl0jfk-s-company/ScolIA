@@ -142,7 +142,7 @@ pub async fn charger_services(
     signalements(ent, jeu, etab, direction, &eleves, aujourd_hui, &mut r).await?;
     niveau_de_coordination(ent, jeu, etab, direction, aujourd_hui, &mut r).await?;
     fonds_et_veille(ent, jeu, etab, direction, &eleves, aujourd_hui, &mut r).await?;
-    menus_de_cantine(ent, etab, direction, aujourd_hui, &mut r).await?;
+    menus_de_cantine(ent, jeu, etab, direction, aujourd_hui, &mut r).await?;
     discipline_au_quotidien(ent, jeu, etab, &reels, &eleves, &mut r).await?;
     Ok(r)
 }
@@ -2388,6 +2388,7 @@ async fn contester_des_punitions(
 /// Des menus publiés pour les jours de classe à venir : sans eux, les familles et le self n'ont rien à montrer.
 async fn menus_de_cantine(
     ent: &PgEnt,
+    jeu: &Jeu,
     etab: Uuid,
     direction: Uuid,
     aujourd_hui: NaiveDate,
@@ -2479,31 +2480,42 @@ async fn menus_de_cantine(
         let liste: Vec<Uuid> = plats.iter().filter(|p| p.0 == c).map(|p| p.1).collect();
         liste[rang % liste.len()]
     };
-    let mut jour = aujourd_hui;
-    let mut rang = 0;
-    while rang < 8 {
-        if matches!(
-            jour.weekday(),
-            Weekday::Mon | Weekday::Tue | Weekday::Thu | Weekday::Fri
-        ) {
-            let lignes: Vec<LigneMenuSaisie> = [Entree, Plat, Accompagnement, Laitage, Dessert]
-                .into_iter()
-                .map(|c| LigneMenuSaisie {
-                    option: None,
-                    plat_id: de(c, rang),
-                })
-                .collect();
-            let (menu, _) = ent
-                .menu_brouillon_poser_for_actor(etab, "direction", midi, jour, &lignes)
-                .await
-                .map_err(etape("menu"))?;
-            ent.menu_publier_for_actor(etab, "direction", direction, menu, None)
-                .await
-                .map_err(etape("publication du menu"))?;
-            r.menus_cantine += 1;
-            rang += 1;
-        }
-        jour = jour.succ_opt().unwrap_or(jour);
+    // Les jours de classe du calendrier de démonstration : pas de menu pendant les vacances ni les jours fériés.
+    let calendrier = jeu
+        .tables
+        .get("02b_calendrier")
+        .ok_or(ErreurDemo::Lecture("02b_calendrier".into()))?;
+    let jours: Vec<NaiveDate> = calendrier
+        .colonne("jour")
+        .iter()
+        .zip(calendrier.colonne("ouvre").iter())
+        .filter(|(_, ouvre)| **ouvre == "1")
+        .filter_map(|(j, _)| j.parse().ok())
+        .filter(|j: &NaiveDate| {
+            *j >= aujourd_hui
+                && matches!(
+                    j.weekday(),
+                    Weekday::Mon | Weekday::Tue | Weekday::Thu | Weekday::Fri
+                )
+        })
+        .take(8)
+        .collect();
+    for (rang, jour) in jours.into_iter().enumerate() {
+        let lignes: Vec<LigneMenuSaisie> = [Entree, Plat, Accompagnement, Laitage, Dessert]
+            .into_iter()
+            .map(|c| LigneMenuSaisie {
+                option: None,
+                plat_id: de(c, rang),
+            })
+            .collect();
+        let (menu, _) = ent
+            .menu_brouillon_poser_for_actor(etab, "direction", midi, jour, &lignes)
+            .await
+            .map_err(etape("menu"))?;
+        ent.menu_publier_for_actor(etab, "direction", direction, menu, None)
+            .await
+            .map_err(etape("publication du menu"))?;
+        r.menus_cantine += 1;
     }
     Ok(())
 }

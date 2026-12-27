@@ -462,6 +462,8 @@ fn ContenuConfiguration() -> impl IntoView {
             <h2 id="suivi-cellule-titre">"Cellule protection"</h2>
             {move || match membres.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement de la cellule…"/> }.into_any(),
+                // La cellule n'est montrée qu'à qui peut la lire.
+                Some(Err(ent_web_api::ApiError::Interdit(_))) => ().into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| membres.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! {
                     <EtatVide titre="Cellule non composée" message="Aucun membre n'est désigné. La direction compose la cellule avant tout traitement."/>

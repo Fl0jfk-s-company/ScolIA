@@ -59,6 +59,7 @@ fn ContenuFonds() -> impl IntoView {
             <h2 id="fs-appliquer-titre">"Décisions à appliquer"</h2>
             {move || match a_appliquer.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+                Some(Err(ent_web_api::ApiError::Interdit(_))) => view! { <p class="texte-attenue">"L'application des aides revient à une autre personne."</p> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| a_appliquer.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Rien à appliquer" message="Aucune décision n'attend d'être appliquée."/> }.into_any(),
                 Some(Ok(l)) => view! {
