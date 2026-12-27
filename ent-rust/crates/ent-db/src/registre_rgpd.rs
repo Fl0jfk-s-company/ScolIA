@@ -797,18 +797,31 @@ impl PgEnt {
             .filter(|b| b.module.is_some() && !sante)
             .map(|b| b.code)
             .collect();
-        let n = sqlx::query(
+        // Un traitement hors ScolIA n'a pas de texte proposé : sa base légale se choisit, elle ne se devine pas.
+        let retenus: Vec<String> = sqlx::query_scalar(
             "UPDATE rgp_traitement SET etat = 'complete', modifie_le = now()
-              WHERE etablissement_id = $1 AND etat = 'a_completer' AND code <> ALL($2)",
+              WHERE etablissement_id = $1 AND etat = 'a_completer' AND NOT hors_scolia AND code <> ALL($2)
+          RETURNING libelle",
         )
         .bind(etab)
         .bind(&inactifs)
-        .execute(&mut *tx)
+        .fetch_all(&mut *tx)
         .await
-        .map_err(db)?
-        .rows_affected();
+        .map_err(db)?;
+        for l in &retenus {
+            noter_registre_tx(
+                &mut tx,
+                (etab, acteur, role),
+                "proposition_retenue",
+                l,
+                None,
+                None,
+                None,
+            )
+            .await?;
+        }
         tx.commit().await?;
-        Ok(n as usize)
+        Ok(retenus.len())
     }
 
     /// Le registre **généré** (RGP-104), avec ce que l'établissement a complété. Droit `conformite.lire`.
@@ -826,6 +839,41 @@ impl PgEnt {
         let versions = versions_courantes(&mut tx, etab).await?;
         let ecarts = ecarts_ouverts_par_traitement(&mut tx, etab).await?;
         Ok(assembler_registre(&ctx, &versions, &ecarts))
+    }
+
+    /// Les 200 derniers changements du registre et du statut. Droit `conformite.lire`.
+    pub async fn journal_registre(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<LigneJournalRegistre>, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::ConformiteLire)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let lignes = sqlx::query(
+            "SELECT j.le, j.evenement, j.objet, j.champ, j.ancienne_valeur, j.nouvelle_valeur,
+                    (SELECT btrim(coalesce(p.prenom || ' ', '') || p.nom) FROM ent_personne p
+                      WHERE p.etablissement_id = j.etablissement_id AND p.user_id = j.par_compte_id LIMIT 1) AS par
+               FROM rgp_registre_journal j
+              WHERE j.etablissement_id = $1 ORDER BY j.le DESC, j.id LIMIT 200",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        Ok(lignes
+            .iter()
+            .map(|r| LigneJournalRegistre {
+                le: r.get("le"),
+                par: r.get("par"),
+                evenement: r.get("evenement"),
+                objet: r.get("objet"),
+                champ: r.get("champ"),
+                ancienne: r.get("ancienne_valeur"),
+                nouvelle: r.get("nouvelle_valeur"),
+            })
+            .collect())
     }
 
     /// Complète une fiche : base légale retenue, responsable (RGP-102, RGP-105). Droit `conformite.gerer`.
@@ -916,7 +964,49 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         initialiser_tx(&mut tx, etab).await?;
-        let n = sqlx::query(
+        type Avant = (
+            String,
+            String,
+            String,
+            Option<String>,
+            String,
+            Option<String>,
+        );
+        let avant: Avant = sqlx::query_as(
+            "SELECT libelle, finalite, base_legale, base_legale_motif, responsable, responsable_libelle
+               FROM rgp_traitement WHERE etablissement_id = $1 AND code = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(code)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or(EntDbError::Domain(DomainError::NotFound))?;
+        for (champ, ancien, nouveau) in [
+            (
+                "finalite",
+                Some(avant.1.as_str()),
+                finalite.or(Some(avant.1.as_str())),
+            ),
+            ("base_legale", Some(avant.2.as_str()), Some(base_legale)),
+            ("base_legale_motif", avant.3.as_deref(), motif),
+            ("responsable", Some(avant.4.as_str()), Some(responsable)),
+            ("responsable_libelle", avant.5.as_deref(), resp_lib),
+        ] {
+            if ancien != nouveau {
+                noter_registre_tx(
+                    &mut tx,
+                    (etab, acteur, role),
+                    "fiche_modifiee",
+                    &avant.0,
+                    Some(champ),
+                    ancien,
+                    nouveau,
+                )
+                .await?;
+            }
+        }
+        sqlx::query(
             "UPDATE rgp_traitement SET base_legale = $3, base_legale_motif = $4, responsable = $5, responsable_libelle = $6,
                     finalite = COALESCE($7, finalite), etat = 'complete', modifie_le = now()
               WHERE etablissement_id = $1 AND code = $2",
@@ -930,11 +1020,7 @@ impl PgEnt {
         .bind(finalite)
         .execute(&mut *tx)
         .await
-        .map_err(db)?
-        .rows_affected();
-        if n == 0 {
-            return Err(EntDbError::Domain(DomainError::NotFound));
-        }
+        .map_err(db)?;
         tx.commit().await?;
         Ok(())
     }
@@ -994,6 +1080,16 @@ impl PgEnt {
                 "ce traitement hors ScolIA existe déjà",
             ));
         }
+        noter_registre_tx(
+            &mut tx,
+            (etab, acteur, role),
+            "traitement_ajoute",
+            libelle,
+            Some("finalite"),
+            None,
+            Some(finalite),
+        )
+        .await?;
         tx.commit().await?;
         Ok(code)
     }
@@ -1010,8 +1106,9 @@ impl PgEnt {
         self.exiger_action_etab(etab, acteur, role, Action::ConformiteGerer)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let id: Uuid = sqlx::query_scalar(
-            "SELECT id FROM rgp_traitement WHERE etablissement_id = $1 AND code = $2 AND hors_scolia FOR UPDATE",
+        let (id, libelle, finalite): (Uuid, String, String) = sqlx::query_as(
+            "SELECT id, libelle, finalite FROM rgp_traitement
+              WHERE etablissement_id = $1 AND code = $2 AND hors_scolia FOR UPDATE",
         )
         .bind(etab)
         .bind(code)
@@ -1045,6 +1142,16 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+        noter_registre_tx(
+            &mut tx,
+            (etab, acteur, role),
+            "traitement_retire",
+            &libelle,
+            Some("finalite"),
+            Some(&finalite),
+            None,
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -1061,21 +1168,29 @@ impl PgEnt {
         self.exiger_action_etab(etab, acteur, role, Action::ConformiteGerer)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let n = sqlx::query(
+        let retire: Option<(String, String)> = sqlx::query_as(
             "DELETE FROM rgp_destinataire_externe d USING rgp_traitement t
               WHERE d.etablissement_id = $1 AND t.etablissement_id = $1 AND t.id = d.traitement_id
-                AND t.code = $2 AND d.libelle = $3",
+                AND t.code = $2 AND d.libelle = $3
+          RETURNING t.libelle, d.libelle",
         )
         .bind(etab)
         .bind(code_traitement)
         .bind(libelle.trim())
-        .execute(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await
-        .map_err(db)?
-        .rows_affected();
-        if n == 0 {
-            return Err(EntDbError::Domain(DomainError::NotFound));
-        }
+        .map_err(db)?;
+        let (fiche, destinataire) = retire.ok_or(EntDbError::Domain(DomainError::NotFound))?;
+        noter_registre_tx(
+            &mut tx,
+            (etab, acteur, role),
+            "destinataire_retire",
+            &fiche,
+            Some("destinataire"),
+            Some(&destinataire),
+            None,
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -1134,16 +1249,16 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         initialiser_tx(&mut tx, etab).await?;
-        let id: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM rgp_traitement WHERE etablissement_id = $1 AND code = $2",
+        let fiche: Option<(Uuid, String)> = sqlx::query_as(
+            "SELECT id, libelle FROM rgp_traitement WHERE etablissement_id = $1 AND code = $2",
         )
         .bind(etab)
         .bind(code_traitement)
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let id = id.ok_or(EntDbError::Domain(DomainError::NotFound))?;
-        sqlx::query(
+        let (id, fiche) = fiche.ok_or(EntDbError::Domain(DomainError::NotFound))?;
+        let ajoute = sqlx::query(
             "INSERT INTO rgp_destinataire_externe (id, etablissement_id, traitement_id, libelle, nature)
              VALUES ($1, $2, $3, $4, $5) ON CONFLICT (etablissement_id, traitement_id, libelle) DO NOTHING",
         )
@@ -1154,7 +1269,20 @@ impl PgEnt {
         .bind(nature)
         .execute(&mut *tx)
         .await
-        .map_err(db)?;
+        .map_err(db)?
+        .rows_affected();
+        if ajoute > 0 {
+            noter_registre_tx(
+                &mut tx,
+                (etab, acteur, role),
+                "destinataire_ajoute",
+                &fiche,
+                Some("destinataire"),
+                None,
+                Some(libelle),
+            )
+            .await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -1415,6 +1543,48 @@ impl PgEnt {
 }
 
 /// Crée les fiches de base manquantes, préremplies. Idempotent. L'appelant a contrôlé le droit.
+/// Une ligne du journal du registre : qui a changé quoi, avec l'ancien texte et le nouveau.
+#[derive(Clone, Debug, Serialize)]
+pub struct LigneJournalRegistre {
+    pub le: DateTime<Utc>,
+    pub par: Option<String>,
+    pub evenement: String,
+    pub objet: String,
+    pub champ: Option<String>,
+    pub ancienne: Option<String>,
+    pub nouvelle: Option<String>,
+}
+
+/// Écrit une ligne au journal du registre (ajout seul), dans la transaction du changement.
+pub(crate) async fn noter_registre_tx(
+    c: &mut PgConnection,
+    (etab, acteur, role): (Uuid, Uuid, &str),
+    evenement: &str,
+    objet: &str,
+    champ: Option<&str>,
+    ancienne: Option<&str>,
+    nouvelle: Option<&str>,
+) -> Result<(), EntDbError> {
+    sqlx::query(
+        "INSERT INTO rgp_registre_journal (id, etablissement_id, evenement, objet, champ, ancienne_valeur, nouvelle_valeur,
+            par_compte_id, par_role)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(evenement)
+    .bind(objet)
+    .bind(champ)
+    .bind(ancienne)
+    .bind(nouvelle)
+    .bind(acteur)
+    .bind(role)
+    .execute(&mut *c)
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
 async fn initialiser_tx(c: &mut PgConnection, etab: Uuid) -> Result<usize, EntDbError> {
     let mut crees = 0;
     for b in TRAITEMENTS_BASE {

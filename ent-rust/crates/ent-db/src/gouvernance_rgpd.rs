@@ -126,8 +126,8 @@ impl PgEnt {
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         )
         .bind(id)
-        .bind(nom)
-        .bind(service)
+        .bind(&nom)
+        .bind(&service)
         .bind(s.region.and_then(|r| texte_court(r, 100)))
         .bind(pays)
         .bind(s.garanties.and_then(|r| texte_court(r, 1000)))
@@ -283,8 +283,8 @@ impl PgEnt {
         )
         .bind(Uuid::new_v4())
         .bind(etab)
-        .bind(nom)
-        .bind(service)
+        .bind(&nom)
+        .bind(&service)
         .bind(region)
         .bind(accord_connu)
         .bind(acteur)
@@ -296,6 +296,16 @@ impl PgEnt {
                 "ce sous-traitant est déjà déclaré",
             ));
         }
+        crate::registre_rgpd::noter_registre_tx(
+            &mut tx,
+            (etab, acteur, role),
+            "soustraitant_ajoute",
+            &format!("{} ({})", nom, service),
+            None,
+            None,
+            None,
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -325,6 +335,16 @@ impl PgEnt {
         if n == 0 {
             return Err(EntDbError::Domain(DomainError::NotFound));
         }
+        crate::registre_rgpd::noter_registre_tx(
+            &mut tx,
+            (etab, acteur, role),
+            "soustraitant_retire",
+            &format!("{} ({})", nom.trim(), service.trim()),
+            None,
+            None,
+            None,
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }

@@ -2923,6 +2923,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("rgp_mention", "conformite", Portee::Etablissement),
     t("rgp_questionnaire_reponse", "conformite", Portee::Etablissement).perso(),
     t("rgp_redirection", "conformite", Portee::Etablissement).perso(),
+    t("rgp_registre_journal", "conformite", Portee::Etablissement).perso(),
     // Réglages RGPD de l'établissement : valeurs numériques, aucune donnée personnelle ; leur journal garde seulement qui a changé quoi.
     t("rgp_reglage", "conformite", Portee::Etablissement),
     t("rgp_reglage_journal", "conformite", Portee::Etablissement).perso(),

@@ -105,6 +105,17 @@ pub struct RegistreDto {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangementRegistreDto {
+    pub le: DateTime<Utc>,
+    pub par: Option<String>,
+    pub evenement: String,
+    pub objet: String,
+    pub champ: Option<String>,
+    pub ancienne: Option<String>,
+    pub nouvelle: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FicheBody {
     pub finalite: Option<String>,
     pub base_legale: String,
@@ -190,6 +201,7 @@ pub struct BornesDto {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PropositionDureeDto {
+    pub version: i32,
     pub utilite_mois: Option<i32>,
     pub intermediaire_mois: Option<i32>,
     pub motif: Option<String>,
@@ -216,6 +228,18 @@ pub struct RegleConservationDto {
     pub proposition_en_cours: bool,
     pub proposition: Option<PropositionDureeDto>,
     pub bornes: BornesDto,
+    /// Nettoyages automatiques déjà en place, avec la durée qu'ils appliquent.
+    #[serde(default)]
+    pub nettoyages: Vec<String>,
+    /// Durée réglée plus courte qui remplacera celle affichée (traces d'accès : 30 jours après le changement).
+    #[serde(default)]
+    pub a_venir: Option<DureeAVenirDto>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DureeAVenirDto {
+    pub utilite_mois: i32,
+    pub le: Option<DateTime<Utc>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -240,7 +264,14 @@ pub struct AjusterDureeBody {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ValiderDureesBody {
-    pub codes: Vec<String>,
+    pub durees: Vec<DureeLueBody>,
+}
+
+/// Une durée à valider, avec la version que la personne a sous les yeux.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DureeLueBody {
+    pub code: String,
+    pub version: i32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
