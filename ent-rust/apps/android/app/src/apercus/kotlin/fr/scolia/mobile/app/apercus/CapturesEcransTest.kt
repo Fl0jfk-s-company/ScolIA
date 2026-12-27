@@ -206,7 +206,7 @@ class CapturesEcransTest {
                 laisserCharger(api)
                 capturer("${p.nom}__${module.name}")
             } catch (e: Throwable) {
-                echecs += "${p.nom}/${module.name} : ${e::class.simpleName} ${e.message?.lineSequence()?.firstOrNull()}"
+                echecs += "${p.nom}/${module.name} : ${e::class.simpleName} ${e.message?.lineSequence()?.take(4)?.joinToString(" ") { it.trim() }}"
             }
         }
         File(sortie, "${p.nom}__routes_sans_fixture.txt").writeText(api.absentes.joinToString("\n", postfix = "\n"))
