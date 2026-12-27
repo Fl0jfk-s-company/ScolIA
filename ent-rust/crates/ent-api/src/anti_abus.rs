@@ -208,6 +208,18 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
             None,
             None,
         ),
+        "/invitation-evenement/{slug}/lien/consulter" => r(
+            "INVITATION_EVENEMENT_LIEN",
+            Some(Quota::new(30, 900)),
+            None,
+            None,
+        ),
+        "/invitation-evenement/{slug}/lien/renvoyer" => r(
+            "INVITATION_EVENEMENT_RENVOI",
+            Some(Quota::new(10, 900)),
+            Some(Quota::new(3, 3600)),
+            Some("email"),
+        ),
         "/invitation-evenement/{slug}/reponses" => r(
             "INVITATION_EVENEMENT",
             Some(Quota::new(20, 900)),
