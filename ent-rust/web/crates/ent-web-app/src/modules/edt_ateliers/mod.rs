@@ -9,8 +9,8 @@ use ent_types::edt_ateliers::{
 };
 use ent_web_api::Enfant;
 use ent_web_ui::{
-    Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, TonEtat,
-    Variante,
+    Alerte, Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Niveau, Selection,
+    Squelette, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -356,6 +356,7 @@ fn Detail(detail: DetailCampagneAtelierDto, ecriture: Ecriture) -> impl IntoView
     let brouillon = etat == "brouillon";
     let ajustable = etat == "close" || etat == "repartie";
     let ateliers = StoredValue::new(detail.ateliers.clone());
+    let confirmer = RwSignal::new(false);
     let sans = detail
         .inscrits
         .iter()
@@ -397,13 +398,22 @@ fn Detail(detail: DetailCampagneAtelierDto, ecriture: Ecriture) -> impl IntoView
                     </ul>
                 }.into_any()
             }}
-            {brouillon.then(|| view! { <NouvelAtelier campagne=id ecriture=ecriture/> })}
+            {brouillon.then(|| view! { <NouvelAtelier campagne=id annee=detail.campagne.annee_id ecriture=ecriture/> })}
             <div class="edtd-actions">
                 {brouillon.then(|| view! { <Bouton on_click=etape("ouvrir", "Les choix sont ouverts.") en_cours=ecriture.en_cours>"Ouvrir les choix"</Bouton> })}
                 {(etat == "ouverte").then(|| view! { <Bouton on_click=etape("clore", "Les choix sont clos.") en_cours=ecriture.en_cours>"Clore les choix"</Bouton> })}
                 {ajustable.then(|| view! { <Bouton on_click=repartir en_cours=ecriture.en_cours>"Répartir les élèves"</Bouton> })}
-                {(etat == "repartie").then(|| view! { <Bouton on_click=etape("publier", "Les listes sont publiées.") en_cours=ecriture.en_cours>"Publier les listes"</Bouton> })}
+                {(etat == "close").then(|| view! { <Bouton variante=Variante::Secondaire on_click=etape("ouvrir", "Les choix sont rouverts.") en_cours=ecriture.en_cours>"Rouvrir les choix"</Bouton> })}
+                {(etat == "repartie").then(|| view! { <Bouton on_click=Callback::new(move |_| confirmer.set(true)) en_cours=ecriture.en_cours>"Publier les listes"</Bouton> })}
             </div>
+            <Confirmation
+                ouvert=confirmer
+                id="atl-publier"
+                titre="Publier les listes ?"
+                message="Les élèves et les familles verront leur atelier, et les élèves seront inscrits aux cours rattachés. La répartition ne pourra plus être modifiée ici."
+                libelle_confirmer="Publier"
+                on_confirmer=etape("publier", "Les listes sont publiées.")
+            />
             <h3>"Élèves"</h3>
             <table class="atl-eleves">
                 <caption class="ui-sr">"Choix et atelier de chaque élève"</caption>
@@ -438,16 +448,24 @@ fn LigneAtelier(atelier: AtelierDto, brouillon: bool, ecriture: Ecriture) -> imp
 }
 
 #[component]
-fn NouvelAtelier(campagne: Uuid, ecriture: Ecriture) -> impl IntoView {
+fn NouvelAtelier(campagne: Uuid, annee: Uuid, ecriture: Ecriture) -> impl IntoView {
     let libelle = RwSignal::new(String::new());
     let capacite = RwSignal::new("20".to_string());
     let salle = RwSignal::new(String::new());
+    let cours = RwSignal::new(String::new());
     let jour = RwSignal::new(String::new());
     let debut = RwSignal::new(String::new());
     let fin = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
     let salles =
         LocalResource::new(|| async { session::client().salles().await.unwrap_or_default() });
+    // Sans la liste des cours, l'atelier se crée quand même (sans cours rattaché).
+    let liste_cours = LocalResource::new(move || async move {
+        session::client()
+            .cours_structure(Some(annee), false, false)
+            .await
+            .unwrap_or_default()
+    });
     let ajouter = Callback::new(move |_| {
         erreur.set(None);
         let Ok(n) = capacite.get_untracked().trim().parse() else {
@@ -459,6 +477,7 @@ fn NouvelAtelier(campagne: Uuid, ecriture: Ecriture) -> impl IntoView {
             libelle: libelle.get_untracked(),
             capacite: n,
             salle_id: Uuid::parse_str(&salle.get_untracked()).ok(),
+            cours_id: Uuid::parse_str(&cours.get_untracked()).ok(),
             jour_semaine: jour.get_untracked().parse().ok(),
             heure_debut: heure(debut.get_untracked()),
             heure_fin: heure(fin.get_untracked()),
@@ -477,6 +496,11 @@ fn NouvelAtelier(campagne: Uuid, ecriture: Ecriture) -> impl IntoView {
             let mut options = vec![(String::new(), "Aucune salle".to_string())];
             options.extend(l.iter().map(|s| (s.id.to_string(), s.libelle.clone())));
             view! { <Selection id="atl-salle" libelle="Salle" valeur=salle options=options/> }
+        })}
+        {move || liste_cours.get().map(|l| {
+            let mut options = vec![(String::new(), "Aucun cours".to_string())];
+            options.extend(l.iter().map(|c| (c.id.to_string(), format!("{} · {}", c.cible_code, c.libelle))));
+            view! { <Selection id="atl-cours" libelle="Cours de l'emploi du temps (les élèves y seront inscrits à la publication)" valeur=cours options=options/> }
         })}
         <Selection id="atl-jour" libelle="Jour" valeur=jour options={
             let mut o = vec![(String::new(), "Non précisé".to_string())];
@@ -510,6 +534,7 @@ fn LigneEleve(
         .collect::<Vec<_>>()
         .join(", ");
     let actuel = eleve.atelier_id;
+    let choix_atelier = NodeRef::<leptos::html::Select>::new();
     let mention = match (eleve.rang, actuel, eleve.manuel) {
         (_, None, _) => String::new(),
         (Some(r), _, false) => format!("choix n° {r}"),
@@ -524,11 +549,16 @@ fn LigneEleve(
             <td>
                 {if ajustable {
                     view! {
-                        <select aria-label=format!("Atelier de {nom}") on:change=move |ev| {
+                        <select node_ref=choix_atelier disabled=move || ecriture.en_cours.get() aria-label=format!("Atelier de {nom}") on:change=move |ev| {
                             let atelier_id = Uuid::parse_str(&event_target_value(&ev)).ok();
+                            let liste = choix_atelier.get_untracked();
                             ecriture.lancer(async move {
-                                session::client().ateliers_affecter(campagne, &AffectationAtelierBody { eleve_id, atelier_id }).await?;
-                                Ok("Atelier modifié.".to_string())
+                                let r = session::client().ateliers_affecter(campagne, &AffectationAtelierBody { eleve_id, atelier_id }).await;
+                                if let (Err(_), Some(l)) = (&r, &liste) {
+                                    // Refusé (atelier complet) : la liste montre à nouveau l'atelier en place.
+                                    l.set_value(&actuel.map(|a| a.to_string()).unwrap_or_default());
+                                }
+                                r.map(|()| "Atelier modifié.".to_string())
                             });
                         }>
                             <option value="" selected=actuel.is_none()>"Sans atelier"</option>

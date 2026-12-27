@@ -164,6 +164,11 @@ async fn t13_echange_accepte_par_les_deux_puis_par_ladjoint_refus_du_collegue_sa
     assert!(est_404(ent.edt_demande_repondre_echange(&p, r.demande.id, true).await));
     // Le collègue voit la proposition dans ses demandes.
     assert_eq!(ent.edt_demandes_mes(&col).await.unwrap().len(), 1);
+    // Le collègue sait quelle séance il céderait, contre laquelle, et avec qui, avant de répondre.
+    let vue = ent.edt_demandes_mes(&col).await.unwrap();
+    let vue = vue.iter().find(|x| x.id == r.demande.id).unwrap();
+    assert!(vue.seance_texte.as_deref().is_some_and(|t| t.contains("08:00-09:00")), "{vue:?}");
+    assert!(vue.contre_texte.as_deref().is_some_and(|t| t.contains("10:00-11:00")), "{vue:?}");
     let d = ent.edt_demande_repondre_echange(&col, r.demande.id, true).await.unwrap();
     assert_eq!((d.etat.as_str(), d.collegue_accepte), ("en_attente_adjoint", Some(true)));
     let t = ent.edt_demande_traiter(&adm(&cast), r.demande.id, &CmdDecision { accepte: true, motif: None }).await.unwrap();

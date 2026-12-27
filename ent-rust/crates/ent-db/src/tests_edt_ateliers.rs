@@ -93,6 +93,10 @@ async fn t14_campagne_voeux_repartition_ajustement_publication() {
     assert!(est_refus(ent.edt_choix_repartir(&dir(&cast), c.id).await));
     ent.edt_choix_clore(&dir(&cast), c.id).await.unwrap();
     assert!(est_refus(ent.edt_choix_saisir(&lea, c.id, &voeux).await));
+    // Clôture trop rapide : on rouvre, la famille corrige, on clôt à nouveau.
+    ent.edt_choix_ouvrir(&dir(&cast), c.id).await.unwrap();
+    ent.edt_choix_saisir(&lea, c.id, &voeux).await.unwrap();
+    ent.edt_choix_clore(&dir(&cast), c.id).await.unwrap();
     let bilan = ent.edt_choix_repartir(&dir(&cast), c.id).await.unwrap();
     assert_eq!((bilan.affectes, bilan.premier_voeu, bilan.sans_atelier), (2, 1, 0));
     let avant = ent.edt_choix_detail(&dir(&cast), c.id).await.unwrap();
@@ -100,6 +104,8 @@ async fn t14_campagne_voeux_repartition_ajustement_publication() {
     // Même graine : la répartition rejouée est identique.
     ent.edt_choix_repartir(&dir(&cast), c.id).await.unwrap();
     assert_eq!(ent.edt_choix_detail(&dir(&cast), c.id).await.unwrap(), avant);
+    // Répartie : la saisie ne se rouvre plus.
+    assert!(est_refus(ent.edt_choix_ouvrir(&dir(&cast), c.id).await));
     // Rien n'est annoncé avant la publication.
     let mes = ent.edt_choix_mes(&lea, Some(cast.eleve_lea_id)).await.unwrap();
     assert_eq!((mes.len(), mes[0].atelier_id, mes[0].campagne.graine), (1, None, None));

@@ -86,6 +86,7 @@ fn CarteMaDemande(demande: DemandeApi, moi: Uuid, ecriture: Ecriture) -> impl In
         <li class="edtd-carte">
             <p class="edtd-carte__titre">{libelle_nature(&demande.nature)}</p>
             <p class="edtd-carte__resume">{resume(&demande)}</p>
+            {lignes_seances(&demande).into_iter().map(|t| view! { <p>{t}</p> }).collect_view()}
             <p>
                 <Badge libelle=libelle_etat(&demande.etat) ton=ton_etat(&demande.etat)/>
                 {demande.auto.then(|| view! { <Badge libelle="Acceptée automatiquement" ton=ent_web_ui::TonEtat::Info/> })}
@@ -230,6 +231,7 @@ fn CarteAdjoint(
         <li class="edtd-carte">
             <p class="edtd-carte__titre">{libelle_nature(&demande.nature)}</p>
             <p class="edtd-carte__resume">{resume(&demande)}</p>
+            {lignes_seances(&demande).into_iter().map(|t| view! { <p>{t}</p> }).collect_view()}
             <p><Badge libelle=libelle_etat(&demande.etat) ton=ton_etat(&demande.etat)/></p>
             {demande.raison.clone().map(|r| view! { <p class="texte-attenue">{format!("Raison du professeur : {r}")}</p> })}
             <div class="edtd-actions">

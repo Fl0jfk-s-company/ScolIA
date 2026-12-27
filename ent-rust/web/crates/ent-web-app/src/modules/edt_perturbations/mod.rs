@@ -4,7 +4,7 @@
 pub mod modele;
 
 use ent_types::edt_t3::{
-    AjoutSeance, AjoutSeanceBody, GreveEdtBody, PropositionSalleDto, SalleFermeeBody,
+    AjoutSeance, AjoutSeanceBody, GreveEdtBody, LotEdtBody, PropositionSalleDto, SalleFermeeBody,
     SeanceNonAssureeDto,
 };
 use ent_web_ui::{
@@ -73,8 +73,19 @@ fn Greve() -> impl IntoView {
     let jour = RwSignal::new(String::new());
     let demi = RwSignal::new("journee".to_string());
     let profs = RwSignal::new(Cases::new());
-    let apercu = RwSignal::new(None::<String>);
+    // La demande telle qu'elle a été montrée : c'est elle, et rien d'autre, qui est appliquée.
+    let apercu = RwSignal::new(None::<(GreveEdtBody, String)>);
     let ecr = Ecriture::nouveau(Callback::new(|_| ()));
+    // Un autre jour ou un autre moment : la liste ne vaut plus.
+    Effect::new(move |_| {
+        jour.track();
+        demi.track();
+        profs.set(Cases::new());
+    });
+    Effect::new(move |_| {
+        profs.with(|l| l.iter().for_each(|x| x.2.track()));
+        apercu.set(None);
+    });
     let chercher = move |_| {
         apercu.set(None);
         let (j, d) = (date(&jour.get_untracked()), demi.get_untracked());
@@ -90,7 +101,7 @@ fn Greve() -> impl IntoView {
             Ok(format!("{n} professeur(s) ont cours."))
         });
     };
-    let envoyer = move |a_blanc: bool| {
+    let preparer = move |_| {
         let Some(j) = date(&jour.get_untracked()) else {
             return;
         };
@@ -99,21 +110,33 @@ fn Greve() -> impl IntoView {
             demi_journee: demi.get_untracked(),
             intervenants: profs.with_untracked(cochees),
             cle: None,
-            apercu: a_blanc,
+            apercu: true,
         };
         ecr.lancer(async move {
             if b.intervenants.is_empty() {
                 return Ok("Cochez les professeurs absents.".to_string());
             }
             let r = session::client().greve_edt(&b).await?;
-            if a_blanc {
-                apercu.set(Some(bilan(&r.chiffres)));
-                Ok("Aperçu prêt.".to_string())
-            } else {
-                apercu.set(None);
-                profs.set(Cases::new());
-                Ok(format!("Cours annulés : {}", bilan(&r.chiffres)))
+            // Une case changée pendant l'aperçu : il ne vaut plus.
+            if profs.with_untracked(cochees) != b.intervenants
+                || date(&jour.get_untracked()) != Some(b.jour)
+                || demi.get_untracked() != b.demi_journee
+            {
+                return Ok("La saisie a changé : refaites l'aperçu.".to_string());
             }
+            apercu.set(Some((b, bilan(&r.chiffres))));
+            Ok("Aperçu prêt.".to_string())
+        });
+    };
+    let appliquer = move |_| {
+        let Some((mut b, _)) = apercu.get_untracked() else {
+            return;
+        };
+        b.apercu = false;
+        ecr.lancer(async move {
+            let r = session::client().greve_edt(&b).await?;
+            profs.set(Cases::new());
+            Ok(format!("Cours annulés : {}", bilan(&r.chiffres)))
         });
     };
     view! {
@@ -128,11 +151,11 @@ fn Greve() -> impl IntoView {
                     <legend>"Professeurs déclarés en grève (le motif affiché aux familles est « mouvement social », sans nom)"</legend>
                     {liste_cases("per-g", p)}
                 </fieldset>
-                <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| envoyer(true))>"Aperçu"</Bouton>
+                <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(preparer)>"Aperçu"</Bouton>
             }))}
-            {move || apercu.get().map(|t| view! {
+            {move || apercu.get().map(|(_, t)| view! {
                 <p role="status">{t}</p>
-                <Bouton en_cours=ecr.en_cours on_click=Callback::new(move |_| envoyer(false))>"Annuler ces cours et prévenir"</Bouton>
+                <Bouton en_cours=ecr.en_cours on_click=Callback::new(appliquer)>"Annuler ces cours et prévenir"</Bouton>
             })}
         </section>
     }
@@ -172,34 +195,52 @@ fn FormulaireLot(classes: Vec<(Uuid, String)>) -> impl IntoView {
     let nature = RwSignal::new("annulation".to_string());
     let motif = RwSignal::new("sortie".to_string());
     let [du, au] = [(); 2].map(|()| RwSignal::new(String::new()));
-    let apercu = RwSignal::new(None::<String>);
+    // La demande telle qu'elle a été montrée : c'est elle, et rien d'autre, qui est appliquée.
+    let apercu = RwSignal::new(None::<(LotEdtBody, String)>);
     let dernier = RwSignal::new(None::<Uuid>);
     let ecr = Ecriture::nouveau(Callback::new(|_| ()));
     let choisies = StoredValue::new(classes.clone());
-    let envoyer = move |a_blanc: bool| {
-        let c = choisies.with_value(cochees);
-        let b = corps_lot(
+    let lire = move || {
+        corps_lot(
             &nature.get_untracked(),
             &motif.get_untracked(),
             &du.get_untracked(),
             &au.get_untracked(),
-            &c,
-        );
+            &choisies.with_value(cochees),
+        )
+    };
+    Effect::new(move |_| {
+        for s in [nature, motif, du, au] {
+            s.track();
+        }
+        choisies.with_value(|l| l.iter().for_each(|x| x.2.track()));
+        apercu.set(None);
+    });
+    let preparer = move |_| {
+        let b = lire();
         ecr.lancer(async move {
             let b = match b {
                 Ok(b) => b,
                 Err(m) => return Ok(m),
             };
-            let cl = session::client();
-            if a_blanc {
-                apercu.set(Some(bilan(&cl.apercu_lot_edt(&b).await?)));
-                Ok("Aperçu prêt.".to_string())
-            } else {
-                let r = cl.appliquer_lot_edt(&b).await?;
-                apercu.set(None);
-                dernier.set(r.lot_id);
-                Ok(format!("Appliqué : {}", bilan(&r.chiffres)))
+            let texte = bilan(&session::client().apercu_lot_edt(&b).await?);
+            // Une case changée pendant l'aperçu : il ne vaut plus.
+            if lire().as_ref() != Ok(&b) {
+                return Ok("La saisie a changé : refaites l'aperçu.".to_string());
             }
+            apercu.set(Some((b, texte)));
+            Ok("Aperçu prêt.".to_string())
+        });
+    };
+    let appliquer = move |_| {
+        let Some((b, _)) = apercu.get_untracked() else {
+            return;
+        };
+        ecr.lancer(async move {
+            let r = session::client().appliquer_lot_edt(&b).await?;
+            apercu.set(None);
+            dernier.set(r.lot_id);
+            Ok(format!("Appliqué : {}", bilan(&r.chiffres)))
         });
     };
     let lever = move |lot: Uuid| {
@@ -218,11 +259,11 @@ fn FormulaireLot(classes: Vec<(Uuid, String)>) -> impl IntoView {
             <legend>"Classes concernées (aucune cochée : tout l'établissement)"</legend>
             {liste_cases("per-l", &classes)}
         </fieldset>
-        <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| envoyer(true))>"Aperçu"</Bouton>
+        <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(preparer)>"Aperçu"</Bouton>
         <RetourEcriture ecriture=ecr/>
-        {move || apercu.get().map(|t| view! {
+        {move || apercu.get().map(|(_, t)| view! {
             <p role="status">{t}</p>
-            <Bouton en_cours=ecr.en_cours on_click=Callback::new(move |_| envoyer(false))>"Appliquer et prévenir"</Bouton>
+            <Bouton en_cours=ecr.en_cours on_click=Callback::new(appliquer)>"Appliquer et prévenir"</Bouton>
         })}
         {move || dernier.get().map(|lot| view! {
             <Bouton variante=Variante::Danger en_cours=ecr.en_cours on_click=Callback::new(move |_| lever(lot))>"Annuler ce que je viens d'appliquer"</Bouton>
@@ -254,6 +295,13 @@ fn FormulaireSalle(salles: Vec<(Uuid, String)>) -> impl IntoView {
     let [du, au] = [(); 2].map(|()| RwSignal::new(String::new()));
     let props = RwSignal::new(Vec::<PropositionSalleDto>::new());
     let ecr = Ecriture::nouveau(Callback::new(|_| ()));
+    // Une autre salle ou d'autres dates : les propositions ne valent plus.
+    Effect::new(move |_| {
+        for s in [salle, du, au] {
+            s.track();
+        }
+        props.set(Vec::new());
+    });
     let noms = StoredValue::new(salles.clone());
     let nom = move |id: Uuid| {
         noms.with_value(|l| {
@@ -277,6 +325,9 @@ fn FormulaireSalle(salles: Vec<(Uuid, String)>) -> impl IntoView {
                 Err(m) => return Ok(m),
             };
             let l = session::client().propositions_salle_fermee(s, d, a).await?;
+            if demande() != Some((s, Ok((d, a)))) {
+                return Ok("La saisie a changé : relancez la recherche.".to_string());
+            }
             let n = l.len();
             props.set(l);
             Ok(format!("{n} séance(s) à déplacer."))

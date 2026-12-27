@@ -270,6 +270,8 @@ pub fn lire_asc(xml: &str) -> Result<ProjetEdt, ErreurEdt> {
         .map(|g| (attr(g, "id"), (attr(g, "name"), attr(g, "entireclass") == "1")))
         .collect();
 
+    let termes_par_id: HashMap<&str, &str> = elements(racine, "termsdef").map(|t| (attr(t, "id"), attr(t, "terms"))).collect();
+    // Une référence inconnue reste visible (« ? ») : la leçon est écartée, jamais prise pour un cours à une seule classe.
     let mut lecons: HashMap<&str, LeconAsc> = HashMap::new();
     for l in elements(racine, "lesson") {
         let id = attr(l, "id");
@@ -282,22 +284,19 @@ pub fn lire_asc(xml: &str) -> Result<ProjetEdt, ErreurEdt> {
             .filter(|(_, entiere)| !entiere)
             .map(|(nom, _)| *nom)
             .collect();
-        let termes = elements(racine, "termsdef")
-            .find(|t| attr(*t, "id") == attr(l, "termsdefid"))
-            .map(|t| attr(t, "terms"))
-            .unwrap_or("");
+        let termes = termes_par_id.get(attr(l, "termsdefid")).copied().unwrap_or("");
         lecons.insert(
             id,
             LeconAsc {
                 matiere: matieres.get(attr(l, "subjectid")).cloned().unwrap_or_default(),
                 classes: refs(l, "classids")
                     .iter()
-                    .filter_map(|c| classes.get(c).cloned())
+                    .map(|c| classes.get(c).cloned().unwrap_or_else(|| "?".into()))
                     .collect(),
                 sous_groupe: (!sous_groupes.is_empty()).then(|| sous_groupes.join(", ")),
                 profs: refs(l, "teacherids")
                     .iter()
-                    .filter_map(|t| profs.get(t).cloned())
+                    .map(|t| profs.get(t).cloned().unwrap_or_else(|| "?".into()))
                     .collect(),
                 salles: refs(l, "classroomids"),
                 duree: attr(l, "periodspercard").parse().unwrap_or(1).clamp(1, 24),

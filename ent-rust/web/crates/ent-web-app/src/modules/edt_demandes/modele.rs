@@ -61,6 +61,26 @@ pub fn resume(d: &DemandeApi) -> String {
     }
 }
 
+/// Les séances et la salle visées, une par ligne : nul ne répond ni ne décide sans savoir de qui et de quel cours il s'agit.
+pub fn lignes_seances(d: &DemandeApi) -> Vec<String> {
+    let echange = d.nature == "echange";
+    [
+        (
+            if echange {
+                "Séance cédée"
+            } else {
+                "Séance"
+            },
+            &d.seance_texte,
+        ),
+        ("Contre", &d.contre_texte),
+        ("Salle demandée", &d.salle_texte),
+    ]
+    .into_iter()
+    .filter_map(|(titre, t)| t.as_ref().map(|t| format!("{titre} : {t}")))
+    .collect()
+}
+
 /// Le demandeur peut retirer sa demande tant qu'elle n'est pas décidée.
 pub fn peut_annuler(d: &DemandeApi, moi: Uuid) -> bool {
     d.demandeur_user_id == moi
@@ -152,7 +172,25 @@ mod tests {
             decision_motif: None,
             auto: false,
             cree_le: Utc::now(),
+            seance_texte: None,
+            contre_texte: None,
+            salle_texte: None,
         }
+    }
+
+    #[test]
+    fn un_echange_dit_les_deux_seances() {
+        let mut d = demande("echange", "en_attente_collegue");
+        assert!(lignes_seances(&d).is_empty());
+        d.seance_texte = Some("Alice Martin · 5A".into());
+        d.contre_texte = Some("Paul Durand · 4B".into());
+        assert_eq!(
+            lignes_seances(&d),
+            vec![
+                "Séance cédée : Alice Martin · 5A",
+                "Contre : Paul Durand · 4B"
+            ]
+        );
     }
 
     #[test]

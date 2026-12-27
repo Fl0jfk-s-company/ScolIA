@@ -191,7 +191,8 @@ async fn ateliers(conn: &mut PgConnection, etab: Uuid, campagne: Uuid) -> Result
     Ok(lignes.into_iter().map(AtelierDto::from).collect())
 }
 
-/// Élèves du public : affectés à une classe ou un groupe admis pendant le cycle. `seul` restreint à un élève.
+/// Élèves du public : affectés à une classe ou un groupe admis pendant ce qui reste du cycle (un élève parti en cours de cycle
+/// ne bloque plus la publication ; cycle fini : ceux du dernier jour). `seul` restreint à un élève.
 async fn admis(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -205,7 +206,8 @@ async fn admis(
                           JOIN ent_affectation a ON a.etablissement_id = p.etablissement_id
                            AND (a.classe_id = p.classe_id OR a.groupe_id = p.groupe_id)
                          WHERE p.etablissement_id = $1 AND p.campagne_id = $2 AND a.eleve_id = e.id AND a.annee_id = $3
-                           AND a.date_debut <= $5 AND (a.date_fin IS NULL OR a.date_fin >= $4))
+                           AND a.date_debut <= $5
+                           AND (a.date_fin IS NULL OR a.date_fin >= least($5, greatest($4, ent_aujourdhui_etab($1)))))
           ORDER BY e.nom, e.prenom, e.id",
     )
     .bind(etab)
@@ -518,18 +520,18 @@ impl PgEnt {
         Ok(())
     }
 
-    /// Ouvre la saisie des vœux (au moins un atelier).
+    /// Ouvre la saisie des vœux (au moins un atelier), ou la rouvre après une clôture trop rapide (rien n'est encore réparti).
     pub async fn edt_choix_ouvrir(&self, a: &Acteur<'_>, id: Uuid) -> Result<(), EntDbError> {
         self.exiger_choix(a).await?;
         let etab = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        if campagne_verrouillee(&mut tx, etab, id).await?.etat != "brouillon" {
-            return Err(refus("seule une campagne en préparation peut être ouverte"));
+        if !matches!(campagne_verrouillee(&mut tx, etab, id).await?.etat.as_str(), "brouillon" | "close") {
+            return Err(refus("seule une campagne en préparation ou close peut être ouverte"));
         }
         if ateliers(&mut tx, etab, id).await?.is_empty() {
             return Err(refus("ajoutez au moins un atelier avant d'ouvrir la campagne"));
         }
-        sqlx::query("UPDATE ent_edt_choix_campagne SET etat = 'ouverte', ouverte_le = now() WHERE etablissement_id = $1 AND id = $2")
+        sqlx::query("UPDATE ent_edt_choix_campagne SET etat = 'ouverte', ouverte_le = now(), close_le = NULL WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(id)
             .execute(&mut *tx)
@@ -699,6 +701,7 @@ impl PgEnt {
         if c.etat != "repartie" {
             return Err(refus("répartissez les élèves avant de publier"));
         }
+        let presents: Vec<Uuid> = admis(&mut tx, etab, &c, None).await?.into_iter().map(|e| e.0).collect();
         if c.obligatoire {
             let affectes: HashSet<Uuid> = sqlx::query_scalar(
                 "SELECT eleve_id FROM ent_edt_choix_affectation WHERE etablissement_id = $1 AND campagne_id = $2",
@@ -710,7 +713,7 @@ impl PgEnt {
             .map_err(db)?
             .into_iter()
             .collect();
-            if admis(&mut tx, etab, &c, None).await?.iter().any(|e| !affectes.contains(&e.0)) {
+            if presents.iter().any(|e| !affectes.contains(e)) {
                 return Err(refus("des élèves n'ont pas d'atelier alors que la campagne est obligatoire"));
             }
         }
@@ -719,7 +722,7 @@ impl PgEnt {
              SELECT gen_random_uuid(), x.etablissement_id, s.cours_id, x.eleve_id, 'inclusion', 'decloisonnement', $3, $4, $5
                FROM ent_edt_choix_affectation x
                JOIN ent_edt_choix_session s ON s.id = x.session_id AND s.etablissement_id = x.etablissement_id
-              WHERE x.etablissement_id = $1 AND x.campagne_id = $2 AND s.cours_id IS NOT NULL
+              WHERE x.etablissement_id = $1 AND x.campagne_id = $2 AND s.cours_id IS NOT NULL AND x.eleve_id = ANY($6)
                 AND NOT EXISTS (SELECT 1 FROM ent_cours_membre m
                                  WHERE m.etablissement_id = x.etablissement_id AND m.cours_id = s.cours_id
                                    AND m.eleve_id = x.eleve_id AND m.nature = 'inclusion' AND m.annulee_le IS NULL
@@ -730,6 +733,7 @@ impl PgEnt {
         .bind(c.du)
         .bind(c.au)
         .bind(a.user_id)
+        .bind(&presents)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -782,7 +786,21 @@ impl PgEnt {
         .map_err(db)?;
         let mut sortie = Vec::new();
         for c in lignes {
-            if admis(&mut tx, etab, &c, Some(eleve)).await?.is_empty() {
+            let atelier_id: Option<Uuid> = if c.etat == "publiee" {
+                sqlx::query_scalar(
+                    "SELECT session_id FROM ent_edt_choix_affectation WHERE etablissement_id = $1 AND campagne_id = $2 AND eleve_id = $3",
+                )
+                .bind(etab)
+                .bind(c.id)
+                .bind(eleve)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?
+            } else {
+                None
+            };
+            // L'élève qui a changé de classe depuis garde l'atelier publié à son nom.
+            if atelier_id.is_none() && admis(&mut tx, etab, &c, Some(eleve)).await?.is_empty() {
                 continue;
             }
             let mut liste = ateliers(&mut tx, etab, c.id).await?;
@@ -799,19 +817,6 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-            let atelier_id: Option<Uuid> = if c.etat == "publiee" {
-                sqlx::query_scalar(
-                    "SELECT session_id FROM ent_edt_choix_affectation WHERE etablissement_id = $1 AND campagne_id = $2 AND eleve_id = $3",
-                )
-                .bind(etab)
-                .bind(c.id)
-                .bind(eleve)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?
-            } else {
-                None
-            };
             let mut campagne = CampagneAtelierDto::from(c);
             campagne.graine = None;
             sortie.push(MaCampagneAtelierDto { campagne, ateliers: liste, voeux: demandes, atelier_id });

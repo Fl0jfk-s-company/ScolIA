@@ -313,7 +313,7 @@ impl PgEnt {
         let classes = self.classes_courantes_edt(etablissement_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
         let matieres: Vec<String> = sqlx::query_scalar(
-            "SELECT libelle FROM ent_matiere WHERE etablissement_id = $1 ORDER BY libelle",
+            "SELECT libelle FROM ent_matiere WHERE etablissement_id = $1 AND archivee_le IS NULL ORDER BY libelle",
         )
         .bind(etablissement_id)
         .fetch_all(&mut *tx)

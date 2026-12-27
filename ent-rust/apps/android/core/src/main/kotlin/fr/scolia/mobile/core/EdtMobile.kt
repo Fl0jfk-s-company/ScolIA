@@ -108,6 +108,10 @@ data class EdtDemande(
     @SerialName("decision_motif") val decisionMotif: String? = null,
     val auto: Boolean = false,
     @SerialName("cree_le") val creeLe: String = "",
+    /** Professeur et séance du demandeur, puis du collègue (échange), et salle voulue, en clair. */
+    @SerialName("seance_texte") val seanceTexte: String? = null,
+    @SerialName("contre_texte") val contreTexte: String? = null,
+    @SerialName("salle_texte") val salleTexte: String? = null,
 )
 
 @Serializable
@@ -235,6 +239,9 @@ object EdtMobile {
     fun origine(d: EdtDemande, moi: String) = if (d.demandeurUserId == moi) "Votre demande" else "Un collègue vous propose un échange"
 
     fun detail(d: EdtDemande): String = listOfNotNull(
+        d.seanceTexte?.let { (if (d.nature == "echange") "Séance cédée : " else "Séance : ") + it },
+        d.contreTexte?.let { "Contre : $it" },
+        d.salleTexte?.let { "Salle demandée : $it" },
         d.nouveauJour?.let { "Pour le ${AgendaMobile.titreJour(it)}" },
         d.heureDebut?.let { debut -> debut.take(5) + (d.heureFin?.let { "–" + it.take(5) } ?: "") },
         d.raison?.takeIf { it.isNotBlank() },

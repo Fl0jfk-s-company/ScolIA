@@ -51,6 +51,27 @@ const COLS: &str = "id, etablissement_id, nature, demandeur_user_id, seance_id, 
         collegue_user_id, collegue_seance_id, collegue_accepte, collegue_repond_le, raison, etat, decide_par, decide_le,
         decision_motif, auto, modification_id, cree_le";
 
+/// Ce que la demande vise, en clair, pour celui qui répond ou décide : le professeur et sa séance, celle du collègue, la salle voulue.
+/// Une fois la demande close, la date et l'heure ne sont plus données (la séance a pu bouger depuis).
+fn cols_liste() -> String {
+    let seance = |prof: &str, seance: &str| {
+        format!(
+            "(SELECT concat_ws(' · ', coalesce(nullif(btrim(u.display_name), ''), u.email), nullif(btrim(s.classe), ''),
+                     nullif(btrim(s.matiere_libelle), ''),
+                     CASE WHEN d.etat LIKE 'en_attente%' THEN to_char(s.jour, 'DD/MM/YYYY') || ' ' || to_char(s.heure_debut, 'HH24:MI')
+                          || '-' || to_char(s.heure_fin, 'HH24:MI') END)
+                FROM ent_edt_seance s JOIN ent_user u ON u.id = {prof}
+               WHERE s.etablissement_id = d.etablissement_id AND s.id = {seance})"
+        )
+    };
+    format!(
+        "{COLS}, {} AS seance_texte, {} AS contre_texte,
+         (SELECT sa.libelle FROM ent_salle sa WHERE sa.etablissement_id = d.etablissement_id AND sa.id = d.lieu_id) AS salle_texte",
+        seance("d.demandeur_user_id", "d.seance_id"),
+        seance("d.collegue_user_id", "d.collegue_seance_id"),
+    )
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow, PartialEq, Eq)]
 pub struct Demande {
     pub id: Uuid,
@@ -74,6 +95,18 @@ pub struct Demande {
     pub auto: bool,
     pub modification_id: Option<Uuid>,
     pub cree_le: DateTime<Utc>,
+    /// Séance du demandeur, en clair (listes seulement).
+    #[sqlx(default)]
+    #[serde(default)]
+    pub seance_texte: Option<String>,
+    /// Échange : séance du collègue, en clair (listes seulement).
+    #[sqlx(default)]
+    #[serde(default)]
+    pub contre_texte: Option<String>,
+    /// Salle demandée (listes seulement).
+    #[sqlx(default)]
+    #[serde(default)]
+    pub salle_texte: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -567,9 +600,10 @@ impl PgEnt {
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await?;
         let sql = format!(
-            "SELECT {COLS} FROM ent_edt_demande
+            "SELECT {} FROM ent_edt_demande d
               WHERE etablissement_id = $1 AND (demandeur_user_id = $2 OR collegue_user_id = $2)
-              ORDER BY cree_le DESC, id"
+              ORDER BY cree_le DESC, id",
+            cols_liste()
         );
         let v = sqlx::query_as(&sql).bind(e).bind(a.user_id).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
@@ -585,7 +619,10 @@ impl PgEnt {
         }
         let e = a.etablissement_id;
         let mut tx = TenantTx::begin(self.pool(), e).await?;
-        let sql = format!("SELECT {COLS} FROM ent_edt_demande WHERE etablissement_id = $1 AND etat = $2 ORDER BY cree_le, id LIMIT 500");
+        let sql = format!(
+            "SELECT {} FROM ent_edt_demande d WHERE etablissement_id = $1 AND etat = $2 ORDER BY cree_le, id LIMIT 500",
+            cols_liste()
+        );
         let v = sqlx::query_as(&sql).bind(e).bind(etat).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(v)
