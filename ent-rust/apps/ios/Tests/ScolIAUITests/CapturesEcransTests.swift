@@ -30,6 +30,8 @@ private final class ServeurFixtures: Transport, @unchecked Sendable {
                   let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                   let route = o["route"] as? String, let statut = o["statut"] as? Int, statut == 200,
                   let corps = o["corps"], !vues.contains(route),
+                  // La fixture de `/portail/session` montre un ENT pas encore ouvert : elle masquerait les écrans.
+                  route != "GET /portail/session",
                   let json = try? JSONSerialization.data(withJSONObject: corps, options: [.fragmentsAllowed])
             else { continue }
             vues.insert(route)
