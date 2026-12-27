@@ -258,6 +258,28 @@ async fn poste_partage_reconnu_puis_retire() {
         .unwrap();
     let r = ent.portail_poste_reconnu(etab, &jeton).await.unwrap().expect("reconnu");
     assert_eq!(r.inactivite_minutes, 5);
+    // La session s'éteint côté serveur au délai du poste ; un délai plus long ne la rallonge pas.
+    let session = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_session (id, user_id, etablissement_id, token_hash, expires_at, created_at, client, last_seen_at,
+                                  inactivite_max_secs, assurance, portee)
+         VALUES ($1,$2,$3,$4, now() + interval '1 hour', now(), 'web', now(), 7200, 'mot_de_passe', 'complete')",
+    )
+    .bind(session)
+    .bind(d.user_id)
+    .bind(etab)
+    .bind(session.to_string())
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    ent.portail_poste_borner(session, 5).await.unwrap();
+    ent.portail_poste_borner(session, 60).await.unwrap();
+    let delai: Option<i32> = sqlx::query_scalar("SELECT inactivite_max_secs FROM ent_session WHERE id = $1")
+        .bind(session)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(delai, Some(300));
     assert!(ent.portail_poste_reconnu(Uuid::new_v4(), &jeton).await.unwrap().is_none());
     assert!(ent.portail_poste_reconnu(etab, "autre").await.unwrap().is_none());
     ent.portail_poste_retirer(etab, d.user_id, d.role.as_str(), poste.id)

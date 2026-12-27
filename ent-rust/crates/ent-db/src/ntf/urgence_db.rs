@@ -688,6 +688,18 @@ impl PgEnt {
         vue.ok_or_else(|| conflit("alerte introuvable"))
     }
 
+    /// Inscrit au journal comment l'auteur d'une alerte **déjà envoyée** s'est confirmé (`forte` ou `repli`).
+    pub async fn ntf_urgence_journaliser(&self, etab: Uuid, acteur: Uuid, role: &str, u: &UrgenceVue, saisie: Option<&str>) {
+        let confirmation = self.confirmation_ou_repli(etab, acteur, saisie).await;
+        let charge = serde_json::json!({
+            "alerte_id": u.id,
+            "modele": u.modele,
+            "exercice": u.exercice,
+            "confirmation": confirmation.as_str(),
+        });
+        self.audit_compte(etab, acteur, role, "urgence_declenchee", "Alerte d'urgence envoyée", charge).await;
+    }
+
     // ───────────────────── Suivi ─────────────────────
 
     /// Alertes en cours puis récentes de l'établissement (tableau de la direction).

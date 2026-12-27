@@ -277,6 +277,9 @@ async fn urgence_preparer(
 #[derive(Deserialize)]
 struct DeclencherBody {
     preparation_id: Uuid,
+    /// Mot de passe actuel ou preuve de passkey, facultatif : l'alerte part toujours, avec ou sans.
+    #[serde(default)]
+    confirmation: Option<String>,
 }
 
 async fn urgence_declencher(
@@ -284,11 +287,16 @@ async fn urgence_declencher(
     se: EntSession,
     Json(b): Json<DeclencherBody>,
 ) -> Res<Json<UrgenceVue>> {
-    s.ent
+    let vue = s
+        .ent
         .ntf_urgence_declencher_for_actor(se.etablissement_id, se.user_id, &se.role, b.preparation_id)
         .await
-        .map(Json)
-        .map_err(map_db)
+        .map_err(map_db)?;
+    // L'alerte est partie : la confirmation ne sert plus qu'au journal, elle ne la retarde ni ne la bloque.
+    s.ent
+        .ntf_urgence_journaliser(se.etablissement_id, se.user_id, &se.role, &vue, b.confirmation.as_deref())
+        .await;
+    Ok(Json(vue))
 }
 
 async fn urgence_suivi(
