@@ -353,6 +353,8 @@ async fn cg21_facture_electronique_structuree() {
     assert_eq!(champ(&d1, "date_echeance").unwrap().valeur, "2026-12-15");
     assert!(!champ(&d1, "iban").unwrap().valeur.contains("2004"), "l'IBAN reste masqué");
     assert!(d1.validees.is_empty());
+    let sans_espace: String = IBAN_A.split_whitespace().collect();
+    assert!(d1.pages.iter().all(|p| !p.texte.contains(&sans_espace) && !p.texte.contains("#STRUCTURE")), "le texte affiché masque aussi l'IBAN : {:?}", d1.pages);
     // L'original XML n'est pas servi en ligne.
     assert!(ent.cg_lien_piece_a(c.etab, c.sec, SEC, p1.id).await.is_err());
     // 2. Le même fichier ne se dépose pas deux fois.
@@ -432,4 +434,35 @@ async fn cg21_facturx_xml_incorpore_et_ecarts() {
     let d4 = ent.cg_piece_a(c.etab, c.sec, SEC, p4.id).await.unwrap();
     assert_eq!(champ(&d4, "total_ttc").map(|x| x.source), Some("texte_natif".to_string()));
     assert!(ecart(&d4).is_none());
+}
+
+/// CG21 : un XML passe par l'antivirus comme un PDF ; quarantaine jamais lue, analyse indisponible refusée.
+#[tokio::test(flavor = "multi_thread")]
+async fn cg21_facture_electronique_passe_par_l_antivirus() {
+    let Some((mut ent, cast)) = labo().await else { return };
+    ent.installer_politique_fichiers(PolitiqueFichiers::depuis_env().avec_analyseur(Arc::new(Antivirus)));
+    let (c, _prof) = cadre_factures(&ent, &cast).await;
+    let p = deposer(&ent, &c, facture_ubl("EICAR-1", IBAN_A, "100.00", "20.00", "120.00"), None).await.unwrap();
+    assert_eq!((p.etat.as_str(), p.mime.as_str()), ("quarantaine", "application/xml"));
+    let d = ent.cg_piece_a(c.etab, c.sec, SEC, p.id).await.unwrap();
+    assert!(d.pages.is_empty() && d.champs.is_empty());
+    let avant = nb_pieces(&ent, c.etab).await;
+    let hs = deposer(&ent, &c, facture_ubl("ANALYSEUR-HS", IBAN_A, "100.00", "20.00", "120.00"), None).await;
+    assert!(matches!(hs, Err(EntDbError::Fichier(ErreurFichier::AnalyseIndisponible))), "{hs:?}");
+    assert_eq!(nb_pieces(&ent, c.etab).await, avant);
+}
+
+/// CG21 : le XML extrait d'un Factur-X passe par l'antivirus : menace, le PDF entier est mis en quarantaine ; analyse indisponible, refus.
+#[tokio::test(flavor = "multi_thread")]
+async fn cg21_facturx_xml_extrait_passe_par_l_antivirus() {
+    let Some((mut ent, cast)) = labo().await else { return };
+    ent.installer_politique_fichiers(PolitiqueFichiers::depuis_env().avec_analyseur(Arc::new(Antivirus)));
+    let (c, _prof) = cadre_factures(&ent, &cast).await;
+    let p = deposer(&ent, &c, avec_xml_incorpore(facture_pdf("FA-2026-0201", IBAN_A, "120,00"), &cii("EICAR-2", IBAN_A, "120.00")), None).await.unwrap();
+    assert_eq!((p.etat.as_str(), p.mime.as_str()), ("quarantaine", "application/pdf"));
+    assert!(ent.cg_piece_a(c.etab, c.sec, SEC, p.id).await.unwrap().champs.is_empty());
+    let avant = nb_pieces(&ent, c.etab).await;
+    let hs = deposer(&ent, &c, avec_xml_incorpore(facture_pdf("FA-2026-0202", IBAN_A, "120,00"), &cii("ANALYSEUR-HS", IBAN_A, "120.00")), None).await;
+    assert!(matches!(hs, Err(EntDbError::Fichier(ErreurFichier::AnalyseIndisponible))), "{hs:?}");
+    assert_eq!(nb_pieces(&ent, c.etab).await, avant);
 }

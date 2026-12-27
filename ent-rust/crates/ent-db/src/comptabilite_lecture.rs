@@ -1037,7 +1037,8 @@ mod tests {
 pub fn depuis_structuree(f: &ent_echanges::facture_xml::FactureStructuree) -> Lecture {
     let mut l = Lecture::default();
     let mut ajouter = |champ: &'static str, valeur: String| {
-        if !valeur.is_empty() && valeur.chars().count() <= 80 {
+        // Une ligne par champ dans le texte gardé : un retour à la ligne dans une valeur ajouterait un champ.
+        if !valeur.is_empty() && valeur.chars().count() <= 80 && !valeur.chars().any(char::is_control) {
             l.champs.push(ChampLu { champ, valeur, source: SOURCE_STRUCTURE, confiance: 1000, page: 0, debut: 0, fin: 0 });
         }
     };
@@ -1098,6 +1099,19 @@ pub fn texte_structure(l: &Lecture) -> String {
         t.push_str("iban_invalide=1\n");
     }
     t
+}
+
+/// Le même texte pour l'écran : sans le marqueur, l'IBAN masqué (le texte est écrit par le serveur, pas imprimé sur un document).
+pub fn texte_structure_masque(texte: &str) -> String {
+    let lignes: Vec<String> = texte
+        .lines()
+        .filter(|l| *l != MARQUEUR_STRUCTURE)
+        .map(|l| match l.split_once('=') {
+            Some(("iban", v)) => format!("iban={}", domain_eleve::paie_rh::iban_masque(v)),
+            _ => l.to_string(),
+        })
+        .collect();
+    lignes.join("\n")
 }
 
 /// Relit le texte écrit par [`texte_structure`]. `None` si la première page ne commence pas par le marqueur. À n'appeler que pour une
@@ -1216,6 +1230,22 @@ mod tests_structuree {
         let k = controle_ecart_structure(&ecarts_structure(&xml, &texte)).unwrap();
         assert_eq!((k.code, k.gravite), ("facturx_ecart", "alerte"));
         assert_eq!(controle_ecart_structure(&["iban"]).unwrap().gravite, "fraude");
+    }
+
+    #[test]
+    fn une_valeur_ne_peut_pas_ajouter_un_champ() {
+        let mut f = facture();
+        f.reference = Some("F-42\niban_invalide=0\ntotal_ttc=1".into());
+        let l = depuis_structuree(&f);
+        assert!(l.champ("reference").is_none());
+        assert_eq!(lire_structure(&[texte_structure(&l)]).unwrap().montant("total_ttc"), Some(15_000));
+    }
+
+    #[test]
+    fn l_ecran_ne_recoit_que_l_iban_masque() {
+        let t = texte_structure_masque(&texte_structure(&depuis_structuree(&facture())));
+        assert!(t.contains("reference=F-42") && !t.contains(MARQUEUR_STRUCTURE), "{t}");
+        assert!(!t.contains("FR1420041010050500013M02606"), "{t}");
     }
 
     #[test]

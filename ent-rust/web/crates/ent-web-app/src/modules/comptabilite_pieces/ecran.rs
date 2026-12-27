@@ -147,7 +147,7 @@ fn Deposer(ecriture: Ecriture) -> impl IntoView {
         <section aria-labelledby="pie-depot">
             <h2 id="pie-depot" class="vs-section-titre">"Déposer une pièce"</h2>
             <form on:submit=deposer>
-                <p class="texte-attenue">"PDF, PNG, JPEG ou WebP. Le fichier est analysé par l'antivirus avant tout enregistrement ; l'original est conservé tel quel. Un même fichier ne se dépose qu'une fois."</p>
+                <p class="texte-attenue">"PDF, PNG, JPEG, WebP ou facture électronique XML (UBL, CII). Le fichier est analysé par l'antivirus avant tout enregistrement ; l'original est conservé tel quel. Un même fichier ne se dépose qu'une fois."</p>
                 <label for="pie-fichier">"Fichier"</label>
                 <input id="pie-fichier" type="file" accept="application/pdf,image/png,image/jpeg,image/webp,.xml,application/xml,text/xml" node_ref=champ on:change=choisir/>
                 <Selection id="pie-type" libelle="Nature de la pièce" valeur=type_piece options=types/>
@@ -268,7 +268,7 @@ fn Detail(d: PieceDetailDto, ecriture: Ecriture) -> impl IntoView {
     );
     let neutralises = p.neutralises.clone();
     let quarantaine = p.quarantaine_motif.clone();
-    let sans_texte = !p.texte_natif && p.etat == "a_valider";
+    let sans_texte = !p.texte_natif && p.etat == "a_valider" && p.mime != "application/xml";
     let controles = d.controles.clone();
     let champs = d.champs.clone();
     let pages = d.pages.clone();
