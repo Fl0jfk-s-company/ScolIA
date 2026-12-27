@@ -2,7 +2,9 @@
 //! intégré avec son socle, son caractère (obligatoire, réglable), son état, son dernier passage et ses paramètres
 //! bornés. Le serveur refuse de désactiver un automatisme obligatoire ; l'écran n'en propose pas le bouton.
 
+mod controles;
 mod regles;
+pub use controles::PageControles;
 pub use regles::PageRegles;
 
 use ent_types::automatismes::AutomatismeDto;

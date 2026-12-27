@@ -49,6 +49,7 @@ pub fn PageRegles() -> impl IntoView {
             sous_titre="Une règle crée des tâches pour le personnel, et rien d'autre. Elle ne tourne qu'après validation par une seconde personne.".to_string()
         />
         <p><a href="/web/automatismes">"Voir tout ce que ScolIA fait automatiquement"</a></p>
+        <p><a href="/web/automatismes/controles">"Contrôles de cohérence et vigilance"</a></p>
         {move || match ctx.moi.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
@@ -193,7 +194,7 @@ fn Carte(r: RegleDto, valider: bool, creer: bool, ecriture: Ecriture) -> impl In
                 <Badge libelle=libelle_etat(&r.etat).to_string() ton=ton/>
             </div>
             <p>{r.phrase.clone()}</p>
-            {(etat != "brouillon").then(|| view! { <p class="texte-attenue">{format!("{} tâche(s) créée(s) par cette règle sur 30 jours.", r.effets_30_jours)}</p> })}
+            {(etat != "brouillon").then(|| view! { <p class="texte-attenue">{format!("Sur 30 jours : {} tâche(s) créée(s), {} traitée(s).", r.effets_30_jours, r.faites_30_jours)}</p> })}
             {(etat == "brouillon" && r.redigee_par_moi).then(|| view! { <p class="texte-attenue">"Vous l'avez préparée : une autre personne habilitée doit la valider."</p> })}
             <div class="per-carte__actions">
                 {(valider || creer).then(|| view! {

@@ -1465,6 +1465,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     // CH11 (2604) : compteurs de consommation du modèle (jour, personne, tâche), reconstructibles depuis le journal.
     // CH5a (2606, 2607) : conversations (texte scellé, propriétaire seul), préférences typées, trace de formation.
     // CH2 (2601) : journal de l'IA, ajout seul, sans contenu d'échange (acteur, tâche, mode, décision, mesure).
+    t("ent_controle_anomalie", "conformite", Portee::Etablissement).perso(),
+    t("ent_controle_reglage", "conformite", Portee::Etablissement),
     t("ent_ia_consommation", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_conversation", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_documentation", "conformite", Portee::Etablissement).perso(),
@@ -1985,6 +1987,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_planning_exception", "personnels", Portee::Etablissement).perso().export(),
     t("ent_planning_regle", "personnels", Portee::Etablissement).perso().export(),
     t("ent_plateforme_tache_passage", "conformite", Portee::Technique),
+    t("ent_vigilance_reglage", "conformite", Portee::Etablissement),
+    t("ent_vigilance_vu", "conformite", Portee::Etablissement).perso(),
     t("ent_po_affectation", "inscriptions", Portee::Etablissement).perso(),
     t("ent_po_creneau", "inscriptions", Portee::Etablissement),
     t("ent_po_edition", "inscriptions", Portee::Etablissement),

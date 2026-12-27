@@ -39,6 +39,8 @@ pub struct RegleDto {
     pub redigee_par_moi: bool,
     /// Tâches créées par la règle depuis trente jours.
     pub effets_30_jours: i64,
+    /// Parmi elles, les tâches traitées (« faites »).
+    pub faites_30_jours: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,4 +108,62 @@ pub struct PageReglesDto {
     pub gel: Option<GelReglesDto>,
     pub peut_creer: bool,
     pub peut_valider: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnomalieDto {
+    pub id: Uuid,
+    pub libelle: String,
+    pub depuis: chrono::NaiveDate,
+    pub prise: bool,
+    /// Mise de côté jusqu'à cette date.
+    pub ignoree_jusqu_au: Option<chrono::NaiveDate>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControleDto {
+    pub code: String,
+    pub titre: String,
+    pub actif: bool,
+    pub anomalies: Vec<AnomalieDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VigilanceEleveDto {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    /// Les faits constatés sur quatre semaines, en clair : jamais de score.
+    pub faits: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PageControlesDto {
+    pub controles: Vec<ControleDto>,
+    pub peut_regler: bool,
+    pub peut_regler_vigilance: bool,
+    pub vigilance_active: bool,
+    pub seuil_retards: i32,
+    pub seuil_absences: i32,
+    pub vigilance: Vec<VigilanceEleveDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IgnorerAnomalieBody {
+    /// `normal_ici`, `en_cours`, `autre`.
+    pub motif: String,
+    pub jours: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReglerVigilanceBody {
+    pub actif: bool,
+    pub seuil_retards: i32,
+    pub seuil_absences: i32,
+    /// Obligatoires pour activer.
+    #[serde(default)]
+    pub analyse_impact_faite: bool,
+    #[serde(default)]
+    pub familles_informees: bool,
 }
