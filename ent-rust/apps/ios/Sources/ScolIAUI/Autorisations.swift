@@ -76,10 +76,13 @@ private struct DecisionAccord: View {
     @State private var envoi = false
     @State private var erreur: String?
     @State private var resultat: String?
+    @State private var annonce: String?
+    @State private var langue: String
 
     init(modele: AppModele, s: MesAccordsSujet, a: MonAccord, fini: @escaping () -> Void) {
         self.modele = modele; self.s = s; self.a = a; self.fini = fini
         _choix = State(initialValue: Autorisations.choixInitial(a))
+        _langue = State(initialValue: Autorisations.langueInitiale(a))
     }
 
     var body: some View {
@@ -91,7 +94,14 @@ private struct DecisionAccord: View {
                 if a.texteProvisoire {
                     Text("Ce texte est provisoire : l'établissement doit encore le confirmer.").foregroundStyle(.red)
                 }
-                if !a.texte.isEmpty { Section { Text(a.texte) } }
+                if !a.traductions.isEmpty {
+                    Picker("Langue du texte", selection: $langue) {
+                        ForEach(["fr"] + a.traductions.map(\.langue), id: \.self) { Text(Autorisations.nomLangue($0)).tag($0) }
+                    }
+                }
+                if !a.texte.isEmpty { Section { Text(Autorisations.texte(a, langue: langue)) } }
+                // Le français fait foi : il reste toujours affiché sous la traduction.
+                if langue != "fr" { Section("Texte français (il fait foi)") { Text(a.texte) } }
                 Section {
                     ForEach(a.usages) { u in
                         Toggle(isOn: Binding(get: { choix[u.code] == true }, set: { choix[u.code] = $0 })) {
@@ -104,8 +114,9 @@ private struct DecisionAccord: View {
                     }
                 }
                 Section {
+                    if let m = annonce { Text(m) }
                     if let e = erreur { MessageErreur(texte: e) }
-                    Button("Enregistrer mon choix") { confirmer = true }
+                    Button(Autorisations.seSigne(a) ? "Signer mon choix" : "Enregistrer mon choix") { confirmer = true }
                         .disabled(envoi || !Autorisations.complet(a, choix) || !Autorisations.modifie(a, choix))
                     if Autorisations.retraitPossible(a) {
                         Button("Retirer mon accord", role: .destructive) { retirer = true }.disabled(envoi)
@@ -138,6 +149,16 @@ private struct DecisionAccord: View {
                 let c = Autorisations.corpsRetrait(a, eleveId: s.eleveId)
                 _ = try await modele.cles.executer(Autorisations.intentionRetirer(c)) { (k: String) async throws -> MaDecision in
                     try await modele.client!.retirerAccord(c, cle: k)
+                }
+            } else if Autorisations.seSigne(a) {
+                // Sans clé d'idempotence : le serveur reprend la même demande, et la réponse change une fois signé.
+                let d = try await modele.client!.preparerSignatureAccord(Autorisations.corps(a, eleveId: s.eleveId, choix))
+                if !d.enregistree {
+                    guard d.signee, let id = d.demandeId else {
+                        annonce = Autorisations.aSigner
+                        return
+                    }
+                    _ = try await modele.client!.conclureSignatureAccord(id)
                 }
             } else {
                 let c = Autorisations.corps(a, eleveId: s.eleveId, choix)

@@ -100,6 +100,13 @@ pub(crate) async fn publier_evt(
 pub(crate) enum Preuve<'a> {
     Port(&'a dyn PortSignature),
     D6(Uuid),
+    /// Réponse recopiée par un agent (papier ou guichet, [`crate::accords_guichet`]) : aucune signature électronique,
+    /// le canal dit le niveau de preuve.
+    Agent {
+        canal: &'static str,
+        date_papier: Option<NaiveDate>,
+        agent: Uuid,
+    },
 }
 
 /// Ce que la vérification d'une signature D6 a établi.
@@ -1124,9 +1131,11 @@ impl PgEnt {
         signature: &dyn PortSignature,
         retrait: bool,
     ) -> Result<MaDecision, EntDbError> {
+        let (objet, eleve) = (d.objet_code.clone(), d.eleve_id);
         let tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (tx, m) = self.decider_dans_tx(tx, etab, user, d, Preuve::Port(signature), retrait, None).await?;
         tx.commit().await.map_err(db)?;
+        self.accords_reverifier(etab, &objet, eleve).await;
         Ok(m)
     }
 
@@ -1258,6 +1267,14 @@ impl PgEnt {
         } else {
             "accorde"
         };
+        let saisie_agent = match &preuve_demandee {
+            Preuve::Agent {
+                canal,
+                date_papier,
+                agent,
+            } => Some((*canal, *date_papier, *agent)),
+            _ => None,
+        };
         // Preuve (socle 7) : demandée pour un don, jamais pour un retrait (R-FC15). S2 sans brique : refus (pas de simulation).
         let (preuve, preuve_d6): (Option<Uuid>, Option<PreuveRetenue>) = if decision == "retire" || o.preuve_min == "S0" {
             (None, None)
@@ -1277,6 +1294,7 @@ impl PgEnt {
                         .await?,
                     None,
                 ),
+                Preuve::Agent { .. } => (None, None),
                 // Un refus ne demande aucune signature (il protège) : seule une décision qui accorde doit être prouvée.
                 Preuve::D6(_) if decision == "refuse" => (None, None),
                 Preuve::D6(signature_id) => {
@@ -1299,8 +1317,9 @@ impl PgEnt {
         sqlx::query(
             "INSERT INTO ent_acc_decision
                 (id, etablissement_id, objet_id, version_id, sujet_eleve_id, sujet_personne_id, decideur_user_id, qualite,
-                 decision, canal, preuve_signature_id, decide_le, empreinte, formulaire_soumission_id)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",
+                 decision, canal, preuve_signature_id, decide_le, empreinte, formulaire_soumission_id,
+                 saisie_par_user_id, date_signature_papier)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
         )
         .bind(id)
         .bind(etab)
@@ -1311,11 +1330,13 @@ impl PgEnt {
         .bind(user)
         .bind(qualite)
         .bind(decision)
-        .bind(preuve_d6.as_ref().map_or("en_ligne", |p| p.canal))
+        .bind(saisie_agent.map_or_else(|| preuve_d6.as_ref().map_or("en_ligne", |p| p.canal), |a| a.0))
         .bind(preuve)
         .bind(maintenant)
         .bind(empreinte_encodee(&refs))
         .bind(soumission_id)
+        .bind(saisie_agent.map(|a| a.2))
+        .bind(saisie_agent.and_then(|a| a.1))
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -1354,9 +1375,13 @@ impl PgEnt {
             Some(version_id),
             eleve_sujet,
             personne_sujet,
-            user,
+            saisie_agent.map_or(user, |a| a.2),
             Some(changes.len() as i32),
-            renouvellement.then_some("renouvellement"),
+            if saisie_agent.is_some() {
+                Some("saisie_agent")
+            } else {
+                renouvellement.then_some("renouvellement")
+            },
         )
         .await?;
         let usages_changes: Vec<&str> = changes.iter().map(|(_, c, _)| *c).collect();
@@ -1366,7 +1391,7 @@ impl PgEnt {
             if decision == "retire" { evenements::RETIRE } else { evenements::DECISION },
             id,
             eleve_sujet,
-            user,
+            saisie_agent.map_or(user, |a| a.2),
             json!({ "objet_id": o.id, "objet": o.code, "version": numero, "decision_id": id, "usages": usages_changes }),
         )
         .await?;
@@ -1376,7 +1401,7 @@ impl PgEnt {
             evenements::ETAT_MODIFIE,
             o.id,
             eleve_sujet,
-            user,
+            saisie_agent.map_or(user, |a| a.2),
             json!({ "objet_id": o.id, "objet": o.code, "usages": usages_changes }),
         )
         .await?;
@@ -1449,6 +1474,19 @@ impl PgEnt {
         .fetch_optional(&mut *conn)
         .await
         .map_err(db)?;
+        let langue: Option<String> = match &personne {
+            Some((pid, _)) => sqlx::query_as::<_, (Option<String>,)>(
+                "SELECT langue FROM ent_personne_preference WHERE etablissement_id = $1 AND personne_id = $2",
+            )
+            .bind(etab)
+            .bind(pid)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?
+            .and_then(|l| l.0)
+            .map(|l| l.split('-').next().unwrap_or_default().to_string()),
+            None => None,
+        };
         let mut sortie = Vec::new();
         let mut sujets: Vec<(Option<Uuid>, Uuid, String)> =
             enfants.into_iter().map(|(id, p)| (Some(id), id, p)).collect();
@@ -1532,7 +1570,12 @@ impl PgEnt {
                 .map_err(db)?
                 .into_iter()
                 .collect();
+                let traductions = crate::accords_traduction::traductions_de(&mut conn, etab, version_id).await?;
+                let langue_preferee = langue.clone().filter(|l| traductions.iter().any(|t| &t.langue == l));
                 accords.push(MonAccord {
+                    preuve_min: o.preuve_min.clone(),
+                    traductions,
+                    langue_preferee,
                     objet_code: o.code.clone(),
                     libelle: o.libelle.clone(),
                     nature: o.nature.clone(),

@@ -95,4 +95,15 @@ final class AutorisationsTests: XCTestCase {
         XCTAssertEqual(Set(j.keys), ["objet_code", "eleve_id"])
         XCTAssertEqual(Autorisations.libelleResultat(retrait: true), "Votre accord est retiré.")
     }
+
+    func testTraductionFrancaisParDefautEtSignatureS2() {
+        let fr = MonAccord(objetCode: "droit_image", libelle: "Image", texte: "Photos sur le site.")
+        XCTAssertFalse(Autorisations.seSigne(fr))
+        XCTAssertEqual(Autorisations.langueInitiale(fr), "fr")
+        let t = MonAccord(objetCode: "droit_image", libelle: "Image", texte: "Photos sur le site.", preuveMin: "S2", traductions: [TraductionAccord(langue: "en", texte: "Photos on the website.")], languePreferee: "en")
+        XCTAssertTrue(Autorisations.seSigne(t))
+        XCTAssertEqual(Autorisations.langueInitiale(t), "en")
+        XCTAssertEqual(Autorisations.texte(t, langue: "en"), "Photos on the website.")
+        XCTAssertEqual(Autorisations.texte(t, langue: "fr"), "Photos sur le site.")
+    }
 }

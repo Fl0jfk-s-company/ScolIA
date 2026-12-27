@@ -3,8 +3,8 @@
 
 use ent_web_api::{ApiError, AutorisationCatalogue, VersionTexteAccord};
 use ent_web_ui::{
-    AccesRefuse, Badge, Bouton, Case, Confirmation, EnTetePage, Squelette, TonEtat, Variante,
-    ZoneTexte,
+    AccesRefuse, Badge, Bouton, Case, ChampTexte, Confirmation, EnTetePage, Squelette, TonEtat,
+    Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -98,6 +98,7 @@ fn Carte(
             async move { session::client().accords_versions(&code).await }
         })
     };
+    let code_traductions = code.clone();
     let arreter = RwSignal::new(false);
     let id_arreter = format!("arreter-{code}");
     let arret = {
@@ -117,6 +118,7 @@ fn Carte(
                 Err(e) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| versions.refetch())/> }.into_any(),
                 Ok(v) => view! { <Texte code=code.clone() versions=v ecriture=ecriture/> }.into_any(),
             })}
+            <Traductions code=code_traductions/>
             <div class="abs-carte__actions">
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| arreter.set(true))>"Ne plus demander"</Bouton>
             </div>
@@ -220,4 +222,82 @@ fn Texte(code: String, versions: Vec<VersionTexteAccord>, ecriture: Ecriture) ->
             libelle_confirmer="Publier" libelle_annuler="Retour" on_confirmer=publication/>
     }
     .into_any()
+}
+
+/// Traductions du texte publié, saisies par l'établissement. Le français reste le texte qui fait foi ; un nouveau texte
+/// publié repart sans traduction.
+#[component]
+fn Traductions(code: String) -> impl IntoView {
+    let ouvert = RwSignal::new(false);
+    let c = code.clone();
+    let lu = LocalResource::new(move || {
+        let c = c.clone();
+        let voir = ouvert.get();
+        async move {
+            if voir {
+                session::client().accords_traductions(&c).await.map(Some)
+            } else {
+                Ok(None)
+            }
+        }
+    });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| lu.refetch()));
+    let langue = RwSignal::new(String::new());
+    let texte = RwSignal::new(String::new());
+    view! {
+        <Bouton variante=Variante::Discret on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>"Traductions"</Bouton>
+        <RetourEcriture ecriture=ecriture/>
+        {move || ouvert.get().then(|| {
+            let code = code.clone();
+            move || match lu.get() {
+                None | Some(Ok(None)) => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| lu.refetch())/> }.into_any(),
+                Some(Ok(Some(t))) => {
+                    let version = t.version;
+                    let enregistrer = {
+                        let code = code.clone();
+                        move |ev: leptos::ev::SubmitEvent| {
+                            ev.prevent_default();
+                            let code = code.clone();
+                            let l = langue.get_untracked().trim().to_lowercase();
+                            let saisi = texte.get_untracked();
+                            ecriture.lancer(async move {
+                                session::client().accords_traduire(&code, &l, version, &saisi).await?;
+                                Ok("Traduction enregistrée.".to_string())
+                            });
+                        }
+                    };
+                    let liste = t
+                        .traductions
+                        .iter()
+                        .map(|x| {
+                            let (l, contenu) = (x.langue.clone(), x.texte.clone());
+                            let libelle = format!("Modifier la traduction : {l}");
+                            let nom = super::modele::nom_langue(&x.langue).to_string();
+                            view! {
+                                <li>
+                                    <Bouton variante=Variante::Discret libelle_accessible=libelle
+                                        on_click=Callback::new(move |_| {
+                                            langue.set(l.clone());
+                                            texte.set(contenu.clone());
+                                        })>{nom}</Bouton>
+                                </li>
+                            }
+                        })
+                        .collect_view();
+                    let id = format!("trad-{code}-{version}");
+                    view! {
+                        <p class="texte-attenue">"Texte français (il fait foi) : "{t.texte_francais.clone()}</p>
+                        <ul>{liste}</ul>
+                        <form class="ra-formulaire" on:submit=enregistrer novalidate>
+                            <ChampTexte id=format!("{id}-langue") libelle="Code de la langue (en, ar, pt…)" valeur=langue requis=true/>
+                            <ZoneTexte id=format!("{id}-texte") libelle="Traduction (laisser vide pour la retirer)" valeur=texte/>
+                            <Bouton soumettre=true en_cours=ecriture.en_cours>"Enregistrer la traduction"</Bouton>
+                        </form>
+                    }
+                    .into_any()
+                }
+            }
+        })}
+    }
 }

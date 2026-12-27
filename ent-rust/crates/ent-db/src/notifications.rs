@@ -580,7 +580,7 @@ pub(crate) fn canal_externe_neutre(kind: &str) -> bool {
         || kind.starts_with("internat_sortie_")
         || matches!(
             kind,
-            "campagne" | "annonce" | "messagerie_famille" | "messagerie_collegue" | "messagerie_courriel" | "formulaire" | "internat_retour_demande" | "inclusion_accueil" | "inclusion_accueil_fin"
+            "campagne" | "annonce" | "messagerie_famille" | "messagerie_collegue" | "messagerie_courriel" | "formulaire" | "internat_retour_demande" | "inclusion_accueil" | "inclusion_accueil_fin" | "session_message" | "session_annulee"
         )
 }
 /// Écran que l'appli ouvre au toucher d'un push (`cible`) : la messagerie pour les messages, sinon « Mes notifications ».

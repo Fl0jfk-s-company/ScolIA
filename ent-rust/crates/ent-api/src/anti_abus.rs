@@ -267,6 +267,9 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
         // Flux d'agenda à jeton : relus périodiquement, souvent par les mêmes serveurs de calendrier.
         "/cahier/c3/calendrier/{jeton}" => r("CDT_CALENDRIER", Some(Quota::new(600, 60)), None, None),
         "/edt/abonnements/flux/{jeton}" => r("EDT_FLUX", Some(Quota::new(600, 60)), None, None),
+        "/agenda/abonnements/flux/{jeton}" => {
+            r("AGENDA_FLUX", Some(Quota::new(600, 60)), None, None)
+        }
         // Invitations du personnel : à la rentrée, toute une équipe accepte depuis la même IP.
         "/invitations/personnel/consulter" => r(
             "PERSONNEL_INVITATION_CONSULTER",
@@ -396,6 +399,7 @@ mod tests_pf2 {
         for g in [
             "/cahier/c3/calendrier/{jeton}",
             "/edt/abonnements/flux/{jeton}",
+            "/agenda/abonnements/flux/{jeton}",
             "/invitations/personnel/consulter",
             "/invitations/personnel/accepter",
             "/auth/oidc/complete",

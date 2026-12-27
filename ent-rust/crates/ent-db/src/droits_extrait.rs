@@ -444,6 +444,7 @@ pub fn rattachements_indirects() -> Vec<(&'static str, &'static str)> {
         ("ent_acc_decision", SUJET),
         ("ent_acc_desaccord", SUJET),
         ("ent_acc_journal", SUJET),
+        ("ent_acc_usage_declare", SUJET),
         (
             "ent_sortie_participant_fait",
             "x.participant_id IN (SELECT sp.id FROM public.ent_sortie_participant sp \

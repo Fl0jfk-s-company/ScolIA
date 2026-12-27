@@ -326,7 +326,14 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("agenda") view=modules::cahier::PageAgenda/>
                     <Route path=path!("mon-agenda") view=modules::agenda::PageMonAgenda/>
                     <Route path=path!("mes-rendez-vous") view=modules::agenda::rdv::PageMesRendezVous/>
+                    <Route path=path!("campagnes-rendez-vous") view=modules::agenda::campagnes::PageCampagnes/>
                     <Route path=path!("salles") view=modules::agenda::salles::PageSalles/>
+                    <Route path=path!("reunions") view=modules::agenda::reunions::PageReunions/>
+                    <Route path=path!("sessions") view=modules::agenda::sessions::PageSessions/>
+                    <Route path=path!("programmes-interventions") view=modules::agenda::programmes::PageProgrammes/>
+                    <Route path=path!("abonnement-agenda") view=modules::agenda::abonnement::PageAbonnementAgenda/>
+                    <Route path=path!("accueil-agenda") view=modules::agenda::accueil_jour::PageAccueilJour/>
+                    <Route path=path!("creneau-commun") view=modules::agenda::creneau::PageCreneauCommun/>
                     <Route path=path!("voyages") view=modules::voyages::PageVoyages/>
                     <Route path=path!("materiel") view=modules::materiel::PageMateriel/>
                     <Route path=path!("cdi") view=modules::cdi::PageCdi/>
@@ -407,6 +414,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("mes-mandats") view=modules::mandats::PageMandatsFamille/>
                     <Route path=path!("autorisations") view=modules::accords_famille::PageAutorisationsFamille/>
                     <Route path=path!("autorisations/reglages") view=modules::accords_famille::reglages::PageReglagesAutorisations/>
+                    <Route path=path!("autorisations/suivi") view=modules::accords_famille::suivi::PageSuiviAutorisations/>
+                    <Route path=path!("autorisations/coherence") view=modules::accords_famille::coherence::PageCoherenceAccords/>
                     <Route path=path!("mandats") view=modules::mandats::PageMandatsPersonnel/>
                     <Route path=path!("apprentissage") view=modules::apprentissage_suivi::PageApprentissageSuivi/>
                     <Route path=path!("apprentissage/cfa") view=modules::apprentissage_cfa::PageApprentissageCfa/>

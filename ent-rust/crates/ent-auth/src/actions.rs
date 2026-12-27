@@ -652,6 +652,12 @@ pub enum Action {
     AgendaRdvGererService,
     /// Monter et piloter une campagne de rendez-vous (rencontres parents-professeurs, entretiens) : hôtes, plages, ouverture.
     AgendaCampagnesGerer,
+    /// Créer et tenir des sessions collectives à places limitées (socle 19, AG6).
+    AgendaSessionsGerer,
+    /// Voir les programmes d'interventions et s'y positionner (socle 19, AG6b).
+    AgendaProgrammesLire,
+    /// Créer un programme d'interventions, désigner ses responsables, décrire ses séances (AG6b).
+    AgendaProgrammesParametrer,
     // ── S2-8 : communication complète ───────────────────────────────────────
     /// Préparer, prévisualiser et lancer des campagnes d'information (COM-05).
     CampagnesLancer,
@@ -1348,6 +1354,9 @@ impl Action {
         AgendaRdvConvoquer,
         AgendaRdvGererService,
         AgendaCampagnesGerer,
+        AgendaSessionsGerer,
+        AgendaProgrammesLire,
+        AgendaProgrammesParametrer,
         CampagnesLancer,
         RencontresGerer,
         FormulairesGerer,
@@ -2123,6 +2132,9 @@ impl Action {
             Self::AgendaRdvConvoquer => "agenda.rdv.convoquer",
             Self::AgendaRdvGererService => "agenda.rdv.gerer_service",
             Self::AgendaCampagnesGerer => "agenda.campagnes.gerer",
+            Self::AgendaSessionsGerer => "agenda.sessions.gerer",
+            Self::AgendaProgrammesLire => "agenda.programmes.lire",
+            Self::AgendaProgrammesParametrer => "agenda.programmes.parametrer",
             Self::CampagnesLancer => "campagnes.lancer",
             Self::RencontresGerer => "rencontres.gerer",
             Self::FormulairesGerer => "formulaires.gerer",
@@ -2653,6 +2665,9 @@ impl Action {
             Self::AgendaRdvConvoquer => "Convoquer une famille (rendez-vous obligatoire)",
             Self::AgendaRdvGererService => "Gérer les rendez-vous d'un service",
             Self::AgendaCampagnesGerer => "Monter et piloter une campagne de rendez-vous",
+            Self::AgendaSessionsGerer => "Organiser des sessions à places limitées (ateliers, réunions, portes ouvertes)",
+            Self::AgendaProgrammesLire => "Voir les programmes d'interventions et s'y positionner",
+            Self::AgendaProgrammesParametrer => "Paramétrer les programmes d'interventions",
             Self::CampagnesLancer => "Lancer des campagnes d'information (e-mail, SMS, push)",
             Self::RencontresGerer => "Organiser les rencontres parents-professeurs",
             Self::FormulairesGerer => "Créer et publier formulaires, autorisations et consentements",
@@ -2987,6 +3002,9 @@ impl Action {
             | Self::AgendaRdvConvoquer
             | Self::AgendaRdvGererService
             | Self::AgendaCampagnesGerer
+            | Self::AgendaSessionsGerer
+            | Self::AgendaProgrammesLire
+            | Self::AgendaProgrammesParametrer
             | Self::RencontresGerer
             | Self::FormulairesGerer
             | Self::ConsentementsLire
@@ -4399,6 +4417,13 @@ fn socle_19_agenda(role: Role, d: &mut Vec<(Action, Portee)>) {
     if matches!(role, Role::Admin | Role::Direction | Role::Cpe | Role::Administratif) {
         d.push(etab(AgendaRdvGererService));
         d.push(etab(AgendaCampagnesGerer));
+        d.push(etab(AgendaSessionsGerer));
+    }
+    // Programmes d'interventions (AG6b) : tout le personnel les voit et s'y positionne ; direction et
+    // administrateur les paramètrent.
+    d.push(etab(AgendaProgrammesLire));
+    if matches!(role, Role::Admin | Role::Direction) {
+        d.push(etab(AgendaProgrammesParametrer));
     }
     if matches!(role, Role::Admin | Role::Direction | Role::Cpe) {
         d.push(etab(AgendaEvenementsPublier));

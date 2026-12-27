@@ -1542,6 +1542,8 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("GET", "/cahier/c3/calendrier/{jeton}"),
     // Socle 10, lot T9 : flux iCal de l'emploi du temps, même principe (jeton haché, révocable, expirant, droits relus).
     ("GET", "/edt/abonnements/flux/{jeton}"),
+    // Socle 19, lot AG10 : flux iCal de l'agenda personnel, même principe.
+    ("GET", "/agenda/abonnements/flux/{jeton}"),
     ("GET", "/auth/etablissement"), // C2 : fiche publique de l'établissement de l'adresse
     ("POST", "/auth/passkey/login/start"),
     ("POST", "/auth/passkey/login/finish"),

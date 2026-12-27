@@ -284,6 +284,18 @@ pub const MON_CAHIER: &str = "/web/cahier/agenda";
 /// Mon agenda (socle 19, lot AG1) : événements, rendez-vous, cours et fermetures de la semaine.
 /// (`/web/agenda` reste « Travail à faire », cahier de textes.)
 pub const MON_AGENDA: &str = "/web/mon-agenda";
+/// Réunions (socle 19, lot AG7) : ordre du jour, convocation, présence, compte rendu.
+pub const REUNIONS: &str = "/web/reunions";
+/// Sessions à places (socle 19, AG6) : familles, élèves, et `agenda.sessions.gerer`.
+pub const SESSIONS: &str = "/web/sessions";
+/// Programmes d'interventions (AG6b) : `agenda.programmes.lire`.
+pub const PROGRAMMES_INTERVENTIONS: &str = "/web/programmes-interventions";
+/// Abonnement iCal de l'agenda personnel (AG10).
+pub const ABONNEMENT_AGENDA: &str = "/web/abonnement-agenda";
+/// Attendus du jour à l'accueil (AG9) : `accueil.visiteurs`.
+pub const ACCUEIL_AGENDA: &str = "/web/accueil-agenda";
+/// Créneau commun (AG2) : `agenda.lire_structure` et `edt.gerer` (lire l'occupation d'un collègue).
+pub const CRENEAU_COMMUN: &str = "/web/creneau-commun";
 /// Sorties et voyages (socle 42, lot V0a) : personnel selon le moteur de droits, familles et élèves.
 pub const VOYAGES: &str = "/web/voyages";
 /// Socle 44 : matériel (inventaire, prêts, demandes d'intervention).
@@ -418,6 +430,10 @@ pub const PUBLICATIONS: &str = "/web/publications";
 pub const INFORMATIONS: &str = "/web/informations";
 pub const RENCONTRES: &str = "/web/rencontres";
 pub const RENDEZ_VOUS: &str = "/web/rendez-vous";
+/// Rendez-vous individuels (socle 19, AG4) : proposer, demander, choisir un créneau.
+pub const MES_RENDEZ_VOUS: &str = "/web/mes-rendez-vous";
+/// Campagnes de rendez-vous (AG5) : `agenda.campagnes.gerer`.
+pub const CAMPAGNES_RDV: &str = "/web/campagnes-rendez-vous";
 /// Socle 30 : assistant IA (personnel) et ses réglages (`ia.parametrer`).
 pub const ASSISTANT: &str = "/web/assistant";
 pub const ASSISTANT_REGLAGES: &str = "/web/assistant/reglages";
@@ -510,6 +526,10 @@ pub const MES_COORDONNEES: &str = "/web/mes-coordonnees";
 pub const AUTORISATIONS: &str = "/web/autorisations";
 /// Autorisations demandées aux familles : direction (`autorisations.parametrer`).
 pub const REGLAGES_AUTORISATIONS: &str = "/web/autorisations/reglages";
+/// « Qui a consenti » et saisie papier ou guichet : secrétariat et direction (`autorisations.gerer`).
+pub const SUIVI_AUTORISATIONS: &str = "/web/autorisations/suivi";
+/// Cohérence accord ↔ usage (socle 18, FO5) : usages déclarés et écarts (`autorisations.gerer`).
+pub const COHERENCE_ACCORDS: &str = "/web/autorisations/coherence";
 pub const NOTIFICATIONS_RECUES: &str = "/web/mes-notifications";
 pub const MES_INFORMATIONS: &str = "/web/mes-informations";
 pub const FICHES_DOUBLONS: &str = "/web/fiches/doublons";
@@ -661,6 +681,29 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.personnel || droits.portail_famille || droits.mes_absences {
         v.push(entree("Mon agenda", MON_AGENDA, NomIcone::Agenda));
+        v.push(entree("Réunions", REUNIONS, NomIcone::Agenda));
+        v.push(entree(
+            "Agenda dans mon calendrier",
+            ABONNEMENT_AGENDA,
+            NomIcone::Agenda,
+        ));
+    }
+    if droits.portail_famille || droits.mes_absences || moteur.a("agenda.sessions.gerer") {
+        v.push(entree(
+            "Inscriptions aux séances",
+            SESSIONS,
+            NomIcone::Agenda,
+        ));
+    }
+    if droits.personnel && moteur.a("agenda.programmes.lire") {
+        v.push(entree(
+            "Programmes d'interventions",
+            PROGRAMMES_INTERVENTIONS,
+            NomIcone::Agenda,
+        ));
+    }
+    if droits.personnel && moteur.a("agenda.lire_structure") && moteur.a("edt.gerer") {
+        v.push(entree("Créneau commun", CRENEAU_COMMUN, NomIcone::Agenda));
     }
     if droits.emploi_du_temps {
         v.push(entree("Emploi du temps", EMPLOI_DU_TEMPS, NomIcone::Agenda));
@@ -1511,6 +1554,16 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.portail_famille || droits.mes_classes {
         v.push(entree("Rendez-vous", RENDEZ_VOUS, NomIcone::Agenda));
     }
+    if droits.portail_famille || droits.personnel {
+        v.push(entree("Mes rendez-vous", MES_RENDEZ_VOUS, NomIcone::Agenda));
+    }
+    if droits.personnel && moteur.a("agenda.campagnes.gerer") {
+        v.push(entree(
+            "Campagnes de rendez-vous",
+            CAMPAGNES_RDV,
+            NomIcone::Agenda,
+        ));
+    }
     if droits.portail_famille || droits.mes_absences || moteur.peut_gerer_formulaires() {
         v.push(entree(
             "Autorisations et consentements",
@@ -1574,6 +1627,18 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Autorisations à signer",
             AUTORISATIONS,
+            NomIcone::Messages,
+        ));
+    }
+    if droits.personnel && moteur.a("autorisations.gerer") {
+        v.push(entree(
+            "Suivi des autorisations",
+            SUIVI_AUTORISATIONS,
+            NomIcone::Messages,
+        ));
+        v.push(entree(
+            "Cohérence des accords",
+            COHERENCE_ACCORDS,
             NomIcone::Messages,
         ));
     }
@@ -1770,6 +1835,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.personnel && moteur.a_etablissement("accueil.visiteurs") {
         v.push(entree("Visiteurs", VISITEURS, NomIcone::Personne));
+        v.push(entree("Attendus du jour", ACCUEIL_AGENDA, NomIcone::Agenda));
     }
     if droits.personnel && moteur.a_etablissement("accueil.alerte") {
         v.push(entree("Mise en sûreté", SURETE, NomIcone::Annonce));
@@ -2283,6 +2349,8 @@ mod tests {
                 REMPLACEMENTS_SURVEILLANTS,
                 REGISTRE_SST,
                 MON_AGENDA,
+                REUNIONS,
+                ABONNEMENT_AGENDA,
                 EMPLOI_DU_TEMPS,
                 EDT_SEMAINE,
                 APPEL,
@@ -2320,6 +2388,7 @@ mod tests {
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
                 RENDEZ_VOUS,
+                MES_RENDEZ_VOUS,
                 FICHES_DIALOGUE,
                 INFORMATIONS,
                 MESSAGES_COLLEGUES,
@@ -2342,6 +2411,8 @@ mod tests {
                 REMPLACEMENTS_SURVEILLANTS,
                 REGISTRE_SST,
                 MON_AGENDA,
+                REUNIONS,
+                ABONNEMENT_AGENDA,
                 EMPLOI_DU_TEMPS,
                 EDT_SEMAINE,
                 APPEL,
@@ -2373,6 +2444,7 @@ mod tests {
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
                 INFORMATIONS,
+                MES_RENDEZ_VOUS,
                 MESSAGES_COLLEGUES,
                 MESSAGES,
                 INSCRIPTIONS,
@@ -2396,6 +2468,8 @@ mod tests {
                 REMPLACEMENTS_SURVEILLANTS,
                 REGISTRE_SST,
                 MON_AGENDA,
+                REUNIONS,
+                ABONNEMENT_AGENDA,
                 EDT_SEMAINE,
                 CLASSES,
                 ADRESSE_PREVENTION,
@@ -2423,6 +2497,7 @@ mod tests {
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
                 INFORMATIONS,
+                MES_RENDEZ_VOUS,
                 MESSAGES_COLLEGUES
             ],
             "ni vie scolaire, ni absences, pas de messagerie"
@@ -2439,6 +2514,9 @@ mod tests {
                 DEMANDES,
                 MES_DEMANDES,
                 MON_AGENDA,
+                REUNIONS,
+                ABONNEMENT_AGENDA,
+                SESSIONS,
                 CHANGEMENTS_EDT,
                 AGENDA,
                 MON_CAHIER,
@@ -2452,6 +2530,7 @@ mod tests {
                 REPARTITION,
                 EXAMENS_MES_CONVOCATIONS,
                 RENDEZ_VOUS,
+                MES_RENDEZ_VOUS,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
                 INFORMATIONS,
@@ -2493,6 +2572,8 @@ mod tests {
                 REMPLACEMENTS_SURVEILLANTS,
                 REGISTRE_SST,
                 MON_AGENDA,
+                REUNIONS,
+                ABONNEMENT_AGENDA,
                 EMPLOI_DU_TEMPS,
                 EDT_SEMAINE,
                 APPEL,
@@ -2524,6 +2605,7 @@ mod tests {
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
                 INFORMATIONS,
+                MES_RENDEZ_VOUS,
                 MESSAGES_COLLEGUES,
                 MESSAGES
             ]
@@ -2542,6 +2624,9 @@ mod tests {
                 DEMANDES,
                 MES_DEMANDES,
                 MON_AGENDA,
+                REUNIONS,
+                ABONNEMENT_AGENDA,
+                SESSIONS,
                 EMPLOI_DU_TEMPS,
                 CHANGEMENTS_EDT,
                 AGENDA,
@@ -2624,6 +2709,29 @@ mod tests {
     }
 
     #[test]
+    fn les_ecrans_de_l_agenda_suivent_leurs_droits() {
+        let moteur =
+            |a: &[&str]| DroitsMoteur::new(a.iter().map(|x| droit(x, "etablissement")).collect());
+        let v = adresses(
+            droits_du_role("administratif"),
+            &moteur(&["accueil.visiteurs"]),
+        );
+        assert!(
+            v.contains(&ACCUEIL_AGENDA.to_string()) && v.contains(&ABONNEMENT_AGENDA.to_string())
+        );
+        assert!(!v.contains(&CRENEAU_COMMUN.to_string()));
+        let v = adresses(
+            droits_du_role("direction"),
+            &moteur(&["agenda.lire_structure", "edt.gerer"]),
+        );
+        assert!(v.contains(&CRENEAU_COMMUN.to_string()));
+        let v = adresses(droits_du_role("prof"), &moteur(&["agenda.lire_structure"]));
+        assert!(
+            !v.contains(&CRENEAU_COMMUN.to_string()) && !v.contains(&ACCUEIL_AGENDA.to_string())
+        );
+    }
+
+    #[test]
     fn la_protection_des_donnees_suit_les_droits_du_moteur() {
         for action in [
             "conformite.lire",
@@ -2645,6 +2753,27 @@ mod tests {
             PROTECTION_DONNEES,
             "/web/rgpd/registre"
         ));
+    }
+
+    #[test]
+    fn les_seances_et_programmes_suivent_leurs_droits() {
+        let moteur =
+            |a: &[&str]| DroitsMoteur::new(a.iter().map(|x| droit(x, "etablissement")).collect());
+        let v = adresses(
+            droits_du_role("direction"),
+            &moteur(&["agenda.sessions.gerer", "agenda.programmes.lire"]),
+        );
+        assert!(
+            v.contains(&SESSIONS.to_string()) && v.contains(&PROGRAMMES_INTERVENTIONS.to_string())
+        );
+        let v = adresses(droits_du_role("prof"), &moteur(&["agenda.programmes.lire"]));
+        assert!(
+            v.contains(&PROGRAMMES_INTERVENTIONS.to_string()) && !v.contains(&SESSIONS.to_string())
+        );
+        let v = adresses(droits_du_role("parent"), &DroitsMoteur::default());
+        assert!(
+            v.contains(&SESSIONS.to_string()) && !v.contains(&PROGRAMMES_INTERVENTIONS.to_string())
+        );
     }
 
     #[test]
@@ -3113,6 +3242,9 @@ mod tests {
                 DEMANDES,
                 MES_DEMANDES,
                 MON_AGENDA,
+                REUNIONS,
+                ABONNEMENT_AGENDA,
+                SESSIONS,
                 CHANGEMENTS_EDT,
                 AGENDA,
                 MON_CAHIER,
@@ -3126,6 +3258,7 @@ mod tests {
                 REPARTITION,
                 EXAMENS_MES_CONVOCATIONS,
                 RENDEZ_VOUS,
+                MES_RENDEZ_VOUS,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
                 INFORMATIONS,
@@ -3265,6 +3398,25 @@ mod tests {
             "/web/direction/roles/6f1c3c80"
         ));
         assert!(!ent_web_ui::lien_actif(ROLES, POLITIQUE_SECURITE));
+    }
+
+    #[test]
+    fn suivi_des_autorisations_reserve_a_qui_les_gere() {
+        let gerer = DroitsMoteur::new(vec![droit("autorisations.gerer", "etablissement")]);
+        assert!(adresses(droits_du_role("administratif"), &gerer)
+            .contains(&SUIVI_AUTORISATIONS.to_string()));
+        assert!(adresses(droits_du_role("administratif"), &gerer)
+            .contains(&COHERENCE_ACCORDS.to_string()));
+        assert!(
+            !adresses(droits_du_role("parent"), &gerer).contains(&COHERENCE_ACCORDS.to_string())
+        );
+        assert!(
+            !adresses(droits_du_role("parent"), &gerer).contains(&SUIVI_AUTORISATIONS.to_string())
+        );
+        assert!(
+            !adresses(droits_du_role("administratif"), &DroitsMoteur::default())
+                .contains(&SUIVI_AUTORISATIONS.to_string())
+        );
     }
 
     #[test]

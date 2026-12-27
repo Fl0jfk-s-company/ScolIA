@@ -158,6 +158,8 @@ Ne plus modifier `Capacites`, le `when` d'`EcranModule`, `icone()`, `routes.txt`
 - **À faire côté contrat** (hors `apps/`) : ces routes neuves ne sont pas encore dans `contrat/mobile/routes.d/`, ni jouées par le banc de parité, ni couvertes par des fixtures dorées.
 - **Non compilé** (ni Gradle ni Xcode).
 
+**Mes rendez-vous (socle 19, AG4, 2026-12-26)** : tous les profils. Liste triée (actions d'abord), choix d'un créneau, refus d'une demande reçue, annulation, « Je ne peux plus », marquage tenu / non venu et jusqu'à trois créneaux proposés par l'hôte ; la famille demande un rendez-vous. Heures de Paris, gestes confirmés, aucun cache. API : `GET /agenda/rdv`, `/agenda/rdv/hotes`, `POST /agenda/rdv/demandes`, `/agenda/rdv/{id}/…` (`contrat/mobile/routes.d/mes_rendez_vous.txt`). Proposer un nouveau rendez-vous : web. **Restent** : fixtures dorées, compilation et essai des écrans.
+
 ## 9. API manquantes ou à adapter pour le mobile
 
 | # | Besoin | État | Proposition |
