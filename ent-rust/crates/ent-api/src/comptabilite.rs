@@ -34,6 +34,7 @@ pub fn routes() -> Router<AppState> {
         .route("/comptabilite/exercices/{id}/reprise", post(reprendre_balance))
         .route("/comptabilite/exercices/{id}/sceaux", get(controler_sceaux))
         .route("/comptabilite/exercices/{id}/archive", get(archive))
+        .route("/comptabilite/schemas", get(schemas))
         .route("/comptabilite/exercices/{id}/comptes-annuels", get(comptes_annuels).post(generer_comptes_annuels))
         .route("/comptabilite/comptes-annuels/{id}/figer", post(figer_comptes_annuels))
         .route(
@@ -274,6 +275,15 @@ async fn creer_entite(
         .await
         .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(e)))
+}
+
+async fn schemas(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<SchemaComptableDto>>> {
+    Ok(Json(
+        st.ent
+            .cg_schemas_a(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn exercices(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ExerciceDto>>> {

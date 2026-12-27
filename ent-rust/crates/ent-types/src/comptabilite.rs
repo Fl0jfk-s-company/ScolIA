@@ -1466,3 +1466,34 @@ pub struct FondsDedieDto {
     pub emploi_centimes: i64,
     pub report_centimes: i64,
 }
+
+// ---------------------------------------------------------------------------
+// Schémas comptables (CG1, consultation) : livrés et versionnés par ScolIA, jamais un schéma libre.
+// ---------------------------------------------------------------------------
+
+/// Une ligne d'un schéma : rôle du montant, sens et provenance du compte.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SchemaLigneDto {
+    pub ordre: i16,
+    pub role_montant: String,
+    /// `D` (débit) ou `C` (crédit).
+    pub sens: String,
+    /// `fixe` (compte du schéma), `fait` (compte fourni par le domaine) ou `tiers` (compte collectif du tiers).
+    pub source_compte: String,
+    pub compte_numero: Option<String>,
+    pub compte_libelle: Option<String>,
+    pub optionnel: bool,
+}
+
+/// Une version d'un schéma comptable : le fait générateur, le journal et les lignes de l'écriture produite.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SchemaComptableDto {
+    pub id: Uuid,
+    pub type_fait: String,
+    pub libelle: String,
+    pub journal_type: String,
+    pub version: i32,
+    pub du: NaiveDate,
+    pub au: Option<NaiveDate>,
+    pub lignes: Vec<SchemaLigneDto>,
+}

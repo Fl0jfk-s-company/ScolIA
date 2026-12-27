@@ -166,6 +166,12 @@ impl ApiClient {
         .await
     }
 
+    /// `GET /comptabilite/schemas` : schémas comptables (versions et lignes), en lecture seule.
+    pub async fn cg_schemas(&self) -> Result<Vec<SchemaComptableDto>, ApiError> {
+        self.appel(Methode::Get, "/comptabilite/schemas", None)
+            .await
+    }
+
     /// `GET /comptabilite/exercices/{id}/archive` : écritures validées, empreintes et sceaux (vérifiable hors ligne).
     pub async fn cg_archive(&self, exercice: Uuid) -> Result<ArchiveExerciceDto, ApiError> {
         self.appel(

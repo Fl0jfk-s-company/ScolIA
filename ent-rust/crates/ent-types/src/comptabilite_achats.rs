@@ -1294,3 +1294,11 @@ mod tests_contrat_mobile {
         );
     }
 }
+
+/// Choix d'un fournisseur (lecture limitée pour qui passe des commandes ou des contrats) : ni coordonnées, ni banque, ni montants.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FournisseurChoixDto {
+    pub id: Uuid,
+    pub numero: String,
+    pub raison_sociale: String,
+}

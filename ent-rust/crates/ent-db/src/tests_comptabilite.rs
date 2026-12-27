@@ -3029,3 +3029,24 @@ async fn a_nouveaux_des_tiers_ligne_a_ligne() {
     });
     assert_eq!((clients, fournisseurs), (-30_00, -700), "{prev:?}");
 }
+
+/// CG1 : les schémas comptables se consultent (versions, lignes, comptes) par qui lit la comptabilité, jamais sans ce droit.
+#[tokio::test]
+async fn les_schemas_comptables_se_consultent() {
+    let Some((ent, cast)) = labo().await else { return };
+    let c = cadre_cg(&ent, &cast).await;
+    let schemas = ent.cg_schemas_a(c.etab, c.compta, COMPTA).await.unwrap();
+    assert!(!schemas.is_empty(), "les schémas livrés sont posés avec l'entité");
+    for s in &schemas {
+        assert!(s.lignes.len() >= 2, "{} : une écriture a au moins deux lignes", s.type_fait);
+        assert!(s.lignes.iter().all(|l| l.sens == "D" || l.sens == "C"));
+        assert!(s.lignes.iter().all(|l| (l.source_compte == "fixe") == l.compte_numero.is_some()));
+    }
+    // Les versions d'un même fait se suivent, la plus récente d'abord.
+    for paire in schemas.windows(2) {
+        if paire[0].type_fait == paire[1].type_fait {
+            assert!(paire[0].version > paire[1].version);
+        }
+    }
+    interdit(ent.cg_schemas_a(c.etab, cast.prof.user_id, "prof").await);
+}
