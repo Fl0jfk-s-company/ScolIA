@@ -244,7 +244,7 @@ async fn calcul_au(conn: &mut PgConnection, etab: Uuid, s: &SortieLigne, mainten
     // La décision de la direction porte sur les accompagnateurs qu'elle avait sous les yeux : une personne ajoutée ensuite sans
     // avis reçu demande une nouvelle décision.
     let couvert = der.as_ref().is_some_and(|d| brutes.iter().filter(sans_avis).all(|l| l.encadrant_depuis <= d.cree_le));
-    let alerte = applicable && jours <= JOURS_ALERTE && nb_sans_avis > 0;
+    let alerte = applicable && !sortie_en_cours_ou_close(&s.etat) && jours <= JOURS_ALERTE && nb_sans_avis > 0;
     let accompagnateurs = brutes
         .iter()
         .map(|l| AccompagnateurVue {
@@ -272,6 +272,11 @@ async fn calcul_au(conn: &mut PgConnection, etab: Uuid, s: &SortieLigne, mainten
         derogation: der,
         accompagnateurs,
     })
+}
+
+/// Une sortie partie, rentrée, close ou annulée n'a plus de passage à « prête » à bloquer : ni alerte ni bandeau.
+fn sortie_en_cours_ou_close(etat: &str) -> bool {
+    matches!(etat, "en_cours" | "rentree" | "close" | "annulee")
 }
 
 /// Garde CV-28 : appelée là où une sortie deviendrait `prete`.
@@ -901,5 +906,20 @@ impl PgEnt {
         }
         t.commit().await.map_err(db)?;
         Ok(total)
+    }
+}
+
+#[cfg(test)]
+mod tests_etat_sortie {
+    use super::sortie_en_cours_ou_close;
+
+    #[test]
+    fn plus_d_alerte_une_fois_la_sortie_partie_ou_close() {
+        for e in ["en_cours", "rentree", "close", "annulee"] {
+            assert!(sortie_en_cours_ou_close(e), "{e}");
+        }
+        for e in ["ouverte", "prete", "soumise"] {
+            assert!(!sortie_en_cours_ou_close(e), "{e}");
+        }
     }
 }

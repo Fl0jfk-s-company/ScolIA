@@ -206,6 +206,31 @@ pub fn composer_nationalite(
     Ok((nat.to_string(), facultatif(nature), facultatif(numero)))
 }
 
+/// Nom et type d'un fichier de copie relu, d'après son contenu (le serveur ne renvoie que des PDF, JPEG ou PNG) : sans extension,
+/// le fichier téléchargé ne s'ouvre pas au double-clic.
+pub fn nom_et_mime_copie(piece: &str, octets: &[u8]) -> (String, &'static str) {
+    let (ext, mime) = if octets.starts_with(b"%PDF") {
+        ("pdf", "application/pdf")
+    } else if octets.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        ("jpg", "image/jpeg")
+    } else if octets.starts_with(&[0x89, b'P', b'N', b'G']) {
+        ("png", "image/png")
+    } else {
+        ("bin", "application/octet-stream")
+    };
+    let sur: String = piece
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let sur = sur.trim_matches('-');
+    let base = if sur.is_empty() {
+        "piece-identite"
+    } else {
+        sur
+    };
+    (format!("copie-{base}.{ext}"), mime)
+}
+
 pub fn nom_fichier_ast(nom: &str) -> String {
     let sur: String = nom
         .chars()
@@ -216,6 +241,26 @@ pub fn nom_fichier_ast(nom: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn la_copie_relue_a_une_extension_d_apres_son_contenu() {
+        assert_eq!(
+            super::nom_et_mime_copie("cni", b"%PDF-1.7 ..."),
+            ("copie-cni.pdf".to_string(), "application/pdf")
+        );
+        assert_eq!(
+            super::nom_et_mime_copie("cni", &[0xFF, 0xD8, 0xFF, 0xE0]).0,
+            "copie-cni.jpg"
+        );
+        assert_eq!(
+            super::nom_et_mime_copie("passeport", &[0x89, b'P', b'N', b'G', 1]).0,
+            "copie-passeport.png"
+        );
+        assert_eq!(
+            super::nom_et_mime_copie("", b"x").0,
+            "copie-piece-identite.bin"
+        );
+    }
+
     use super::*;
     use chrono::Utc;
     use ent_web_api::{LignePrefectureDto, TransmissionPrefectureDto};
