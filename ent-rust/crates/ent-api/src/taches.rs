@@ -870,6 +870,29 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
             }
         });
     }
+    // Socle 44 (RM8, RM9) : préventif, conventions et rentrée. Idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("materiel.preventif", &instance_id(), || ent.preventif_tache()).await.transpose() {
+                    tracing::warn!("entretien préventif : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("materiel.rentree", &instance_id(), || ent.rentree_rappels_tache()).await.transpose() {
+                    tracing::warn!("rappels de rentrée : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
     // Socle 44 (RM7) : échéances de sécurité des locaux. Idempotent.
     {
         let ent = state.ent.clone();

@@ -296,6 +296,11 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("materiel/astreinte") view=modules::materiel::PageAstreinte/>
                     <Route path=path!("materiel/cles") view=modules::materiel_cles::PageCles/>
                     <Route path=path!("materiel/securite") view=modules::materiel_securite::PageSecuriteLocaux/>
+                    <Route path=path!("materiel/reservations") view=modules::materiel_resa::PageResaMateriel/>
+                    <Route path=path!("materiel/pertes") view=modules::materiel_pertes::PagePertes/>
+                    <Route path=path!("materiel/rentree") view=modules::materiel_rentree::PageRentree/>
+                    <Route path=path!("materiel/conventions") view=modules::materiel_conventions::PageConventions/>
+                    <Route path=path!("materiel/pilotage") view=modules::materiel_pilotage::PagePilotage/>
                     <Route path=path!("cdi") view=modules::cdi::PageCdi/>
                     <Route path=path!("cdi/mes-prets") view=modules::cdi::PageMesPretsCdi/>
                     <Route path=path!("famille/cdi") view=modules::cdi::PageCdiFamille/>

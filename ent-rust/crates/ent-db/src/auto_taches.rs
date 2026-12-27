@@ -241,6 +241,8 @@ pub const TACHES: &[TacheDeclaree] = &[
         60,
         true,
     ),
+    t("materiel.preventif", 44, "Entretien préventif et fin des conventions de locaux", 3600, true),
+    t("materiel.rentree", 44, "Rappel des tâches de rentrée", 3600, true),
     t("materiel.veille", 44, "Alertes d'astreinte et relais", 60, true),
     t(
         "messagerie.courriels_secours",

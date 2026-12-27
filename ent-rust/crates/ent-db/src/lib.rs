@@ -1153,6 +1153,12 @@ pub mod materiel_m5;
 pub mod materiel_astreinte;
 pub mod materiel_cles;
 pub mod materiel_securite;
+pub mod materiel_conventions;
+pub mod materiel_pertes;
+pub mod materiel_pilotage;
+pub mod materiel_rentree;
+pub mod materiel_resa;
+pub mod materiel_conventions_preventif;
 pub mod voyages_repercussions;
 pub mod voyages_recap;
 pub mod voyages_reprise;
@@ -2068,6 +2074,16 @@ mod tests_materiel_cles;
 mod tests_materiel_astreinte;
 #[cfg(test)]
 mod tests_materiel_securite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_materiel_conventions;
+#[cfg(test)]
+mod tests_materiel_pertes;
+#[cfg(test)]
+mod tests_materiel_pilotage;
+#[cfg(test)]
+mod tests_materiel_rentree;
+#[cfg(test)]
+mod tests_materiel_resa;
 #[cfg(test)]
 mod tests_voyages_v7;
 #[cfg(all(test, feature = "labo"))]

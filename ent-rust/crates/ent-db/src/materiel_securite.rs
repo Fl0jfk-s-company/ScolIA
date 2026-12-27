@@ -951,6 +951,7 @@ impl PgEnt {
     pub async fn securite_dgi(&self, a: &Acteur<'_>) -> Result<Vec<SecuDgiDto>, EntDbError> {
         self.materiel_gerer(a).await?;
         let mut t = tx(self, a).await?;
+        crate::materiel_pilotage::materiel_pilotage_tracer(&mut t, a, "dgi", None, None).await?;
         let l: Vec<(Uuid, i32, DateTime<Utc>, String, String, String, Option<String>, Option<DateTime<Utc>>)> = sqlx::query_as(
             "SELECT d.id, d.numero, d.signale_le, d.lieu, d.description, \
                     COALESCE((SELECT u.display_name FROM ent_user u WHERE u.id = d.signale_par_user_id), 'Compte sans nom'), \

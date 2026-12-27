@@ -362,6 +362,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     d("ent_lien_attente", &["id"]),
     r("ent_mail_outbox", &["id"], "file d'envoi : messages déjà adressés"),
     d("ent_materiel_cles_attribution", &["id"]),
+    d("ent_materiel_pertes_dossier", &["id"]),
     d("ent_materiel_pret", &["id"]),
     r("ent_metier_event", &["id"], "événements déjà publiés : historique immuable"),
     d("ent_msg_brouillon", &["id"]),

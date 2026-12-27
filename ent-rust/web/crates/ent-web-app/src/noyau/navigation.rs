@@ -246,6 +246,12 @@ pub const MATERIEL: &str = "/web/materiel";
 pub const CLES_CASIERS: &str = "/web/materiel/cles";
 /// Socle 44 (RM7) : sécurité des locaux.
 pub const SECURITE_LOCAUX: &str = "/web/materiel/securite";
+/// Socle 44 (RM3, RM6, RM8 à RM10).
+pub const MATERIEL_RESERVE: &str = "/web/materiel/reservations";
+pub const PERTES: &str = "/web/materiel/pertes";
+pub const PREPARATION_RENTREE: &str = "/web/materiel/rentree";
+pub const LOCAUX_ENTRETIEN: &str = "/web/materiel/conventions";
+pub const PILOTAGE_MATERIEL: &str = "/web/materiel/pilotage";
 /// Socle 44 : astreinte technique.
 pub const ASTREINTE: &str = "/web/materiel/astreinte";
 /// Socle 45 : CDI du personnel (catalogue, comptoir, séries, réglages) selon le moteur de droits.
@@ -1403,8 +1409,29 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             SECURITE_LOCAUX,
             NomIcone::Ecole,
         ));
+        v.push(entree(
+            "Matériel réservé",
+            MATERIEL_RESERVE,
+            NomIcone::Ecole,
+        ));
+        v.push(entree("Pertes et dégradations", PERTES, NomIcone::Ecole));
+        v.push(entree(
+            "Pilotage du matériel",
+            PILOTAGE_MATERIEL,
+            NomIcone::Ecole,
+        ));
         if moteur.a("agenda.lieux.gerer") {
             v.push(entree("Astreinte", ASTREINTE, NomIcone::Ecole));
+            v.push(entree(
+                "Préparation de rentrée",
+                PREPARATION_RENTREE,
+                NomIcone::Ecole,
+            ));
+            v.push(entree(
+                "Locaux prêtés et entretien",
+                LOCAUX_ENTRETIEN,
+                NomIcone::Ecole,
+            ));
         }
     }
     if moteur.a("ia.utiliser") {
@@ -1587,6 +1614,10 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if moteur.a_etablissement("periscolaire.gerer") {
         v.push(entree("Partenariats", PARTENARIATS, NomIcone::Annonce));
+    }
+    // Socle 44 (RM6) : famille et élève déclarent une perte ou contestent une facturation.
+    if droits.portail_famille || droits.mes_absences {
+        v.push(entree("Pertes et dégradations", PERTES, NomIcone::Ecole));
     }
     // Élève et responsables : leurs conventions de stage.
     if droits.portail_famille || droits.mes_absences {
@@ -2150,6 +2181,7 @@ mod tests {
                 CDI_FAMILLE,
                 FICHES_DIALOGUE,
                 MESSAGES,
+                PERTES,
                 MES_CONVENTIONS_STAGE,
                 MES_PARTENARIATS,
                 REINSCRIPTION,
@@ -2244,6 +2276,7 @@ mod tests {
                 PARLER,
                 FICHES_DIALOGUE,
                 MESSAGES,
+                PERTES,
                 MES_CONVENTIONS_STAGE,
                 MON_ORIENTATION,
                 MENUS_CANTINE
@@ -2744,6 +2777,7 @@ mod tests {
                 CDI_FAMILLE,
                 FICHES_DIALOGUE,
                 MESSAGES,
+                PERTES,
                 MES_CONVENTIONS_STAGE,
                 MES_PARTENARIATS,
                 REINSCRIPTION,

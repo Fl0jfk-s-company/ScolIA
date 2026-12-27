@@ -152,6 +152,7 @@ impl PgEnt {
     pub async fn cles_tableau(&self, a: &Acteur<'_>) -> Result<TableauClesDto, EntDbError> {
         self.materiel_gerer(a).await?;
         let mut t = tx(self, a).await?;
+        crate::materiel_pilotage::materiel_pilotage_tracer(&mut t, a, "cles_tableau", None, None).await?;
         let cles = sqlx::query_as::<_, LigneCle>(
             "SELECT b.id, b.etiquette, b.libelle, k.type_cle, b.etat,
                     ARRAY(SELECT s.code FROM ent_materiel_cles_ouvre o JOIN ent_materiel_cles_serrure s
