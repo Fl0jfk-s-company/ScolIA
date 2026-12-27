@@ -523,7 +523,10 @@ async fn circuit_complet(
     let signes: i64 = r.get("signes");
     // Convention de stage : élève devenu majeur en cours de route, il signe lui-même et ses responsables ne sont
     // plus attendus.
-    let tit_ok = if nature == CONVENTION_STAGE.code && !naissances.is_empty() && !mineur {
+    // Attestation de stage : ni l'élève ni ses responsables ne sont parties.
+    let tit_ok = if nature == crate::documents::ATTESTATION_STAGE.code
+        || (nature == CONVENTION_STAGE.code && !naissances.is_empty() && !mineur)
+    {
         true
     } else if total_t == 0 {
         // E2 : un circuit sans titulaire (élève majeur seul, agents, externes) n'attend aucun titulaire.

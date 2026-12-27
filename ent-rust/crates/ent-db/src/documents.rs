@@ -415,8 +415,17 @@ pub const ACCORD_FAMILLE: NatureDecl = NatureDecl {
     langues: &["fr"],
 };
 
+/// Attestation de stage (socle 39, lot ST5) : signée par l'organisme, puis rangée au coffre de l'élève.
+pub const ATTESTATION_STAGE: NatureDecl = NatureDecl {
+    code: "stages.attestation_stage",
+    libelle: "Attestation de stage",
+    famille: FamilleTrame::Attestation,
+    ..CONVENTION_STAGE
+};
+
 pub const NATURES: &[NatureDecl] = &[
     ACCORD_FAMILLE,
+    ATTESTATION_STAGE,
     CERTIFICAT_SCOLARITE,
     ATTESTATION_INSCRIPTION,
     CERTIFICAT_PARCOURS,

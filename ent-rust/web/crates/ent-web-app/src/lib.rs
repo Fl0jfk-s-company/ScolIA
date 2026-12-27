@@ -82,6 +82,7 @@ pub fn App() -> impl IntoView {
                 // Parcours famille sans compte (S2-3) : publics, hors coquille.
                 // Stages, lot ST1 (c) : signature d'une convention par lien personnel, sans compte.
                 <Route path=path!("/web/signature-stage/:jeton") view=modules::stages::PageSignatureLien/>
+                <Route path=path!("/web/suivi-stage/:jeton") view=modules::stages::PageLienTuteur/>
                 <Route path=path!("/web/embauche") view=modules::rh_embauche::PageEmbauche/>
                 // Socle 7, lot D3 : vérification publique d'un document (QR code), sans compte.
                 <Route path=path!("/web/verifier") view=modules::verification_documents::PageVerifierDocument/>
@@ -770,6 +771,10 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("rgpd/acces") view=modules::acces_controle::PageAccesDossiers/>
                         <Route path=path!("stages") view=modules::stages::PageStages/>
                         <Route path=path!("stages/mes-conventions") view=modules::stages::PageMesConventions/>
+                        <Route path=path!("stages/suivis") view=modules::stages::PageSuivis/>
+                        <Route path=path!("stages/suivis/:id") view=modules::stages::PageSuivi/>
+                        <Route path=path!("stages/visites") view=modules::stages::PageVisites/>
+                        <Route path=path!("stages/semaines") view=modules::stages::PageSemaines/>
                         <Route path=path!("stages/organismes/:id") view=modules::stages::PageOrganisme/>
                         <Route path=path!("stages/dossiers/:id") view=modules::stages::PageDossier/>
                         <Route path=path!("discipline/vigilance") view=modules::discipline::PageVigilance/>

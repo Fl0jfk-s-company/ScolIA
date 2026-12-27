@@ -500,6 +500,8 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_spe_choix", &["etablissement_id", "campagne_id", "eleve_id", "creneau_id"], "créneaux choisis pour la découverte des spécialités : propres à la fiche (places et non-doublon), à reprendre à la main après une fusion"),
     r("ent_spe_validation", &["etablissement_id", "campagne_id", "eleve_id"], "validation des choix de spécialités : porte sur les choix restés sur la fiche"),
     d("ent_stage", &["id"]),
+    d("ent_stage_avis_accueil", &["id"]),
+    d("ent_stage_decompte", &["id"]),
     d("ent_stage_periode_public", &["id"]),
     r("ent_sui_acces_majeur", &["id"], "accès ouvert par l'élève majeur à un titulaire (socle 36 SO5), révoqué une fois au plus : historique qui reste sur la fiche concernée"),
     r("ent_sui_communication", &["id"], "communication d'un professionnel à un titulaire (socle 36 SO5), texte scellé, en ajout seul : la trace reste sur la fiche concernée"),

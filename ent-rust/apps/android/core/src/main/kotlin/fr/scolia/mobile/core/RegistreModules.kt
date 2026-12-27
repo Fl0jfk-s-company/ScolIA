@@ -50,6 +50,7 @@ object RegistreModules {
         DECLARATION_BOURSES,
         DECLARATION_BULLETINS,
         ConventionsStage.DECLARATION,
+        VisitesStage.DECLARATION,
         DECLARATION_A_FAIRE,
         DECLARATION_DOCUMENTS,
         DECLARATION_PARAPHEUR,

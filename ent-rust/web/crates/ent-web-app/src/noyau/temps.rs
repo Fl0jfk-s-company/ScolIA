@@ -65,6 +65,11 @@ pub fn date_longue(d: NaiveDate) -> String {
     ))
 }
 
+/// La même date au milieu d'une phrase (« du lundi 5 janvier »), sans majuscule.
+pub fn date_en_phrase(d: NaiveDate) -> String {
+    date_longue(d).to_lowercase()
+}
+
 /// « Mardi 3 novembre 2026 ».
 pub fn date_complete(d: NaiveDate) -> String {
     format!("{} {}", date_longue(d), d.year())
