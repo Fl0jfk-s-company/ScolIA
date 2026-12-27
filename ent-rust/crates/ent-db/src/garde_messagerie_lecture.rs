@@ -229,6 +229,7 @@ const TABLES_CONTENU: &[&str] = &[
     "ent_msg_piece_acces",
     "ent_msg_lecture",
     "ent_msg_carte_document",
+    "ent_msg_carte_action",
     // M7a : mots du carnet et signatures.
     "ent_msg_mot",
     "ent_msg_mot_signature",

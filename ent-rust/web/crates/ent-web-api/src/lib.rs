@@ -414,6 +414,7 @@ pub use examens_speciales::{
     PropositionPlanningDto, SignatureFraudeDto, SituationDto, SujetOralDto,
 };
 pub use imprimes::Imprime;
+pub use messagerie_actions::{AbsentDuFil, CarteAction, ContexteFil};
 pub use messagerie_actions::{
     ApercuDestinataires, ApercuLotMessages, BilanRedistribution, Brouillon, ConversationApercu,
     DestinataireApercu, FilARedistribuer, FluxMessages, LotElimination, MatriceMessagerie,

@@ -1,17 +1,87 @@
 //! Gestes sur une conversation ouverte : signaler, sourdine, et sur ses propres messages corriger ou retirer.
 //! Les délais (15 et 10 minutes) et les droits sont jugés par le serveur, dont le message est affiché tel quel.
 
+use ent_web_api::ContexteFil;
 use ent_web_ui::{
-    Alerte, Bouton, ChampTexte, Confirmation, Dialogue, Niveau, Selection, Taille, Variante,
-    ZoneTexte,
+    Alerte, Badge, Bouton, ChampTexte, Confirmation, Dialogue, LienBouton, Niveau, Selection,
+    Taille, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use uuid::Uuid;
 
-use super::modele::{annonce_signalement, valider_message, MOTIFS_SIGNALEMENT};
+use super::modele::{annonce_signalement, valider_message, CARTES_ACTION, MOTIFS_SIGNALEMENT};
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::Ecriture;
 use crate::noyau::session;
+
+/// Sous un message : les raccourcis joints, et pour l'auteur (personnel) de quoi en joindre un.
+#[component]
+pub fn CartesMessage(message_id: Uuid, mien: bool) -> impl IntoView {
+    let droits = use_droits();
+    let contexte = use_context::<RwSignal<ContexteFil>>().unwrap_or_default();
+    let choix = RwSignal::new(CARTES_ACTION[0].0.to_string());
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        if let Some(r) = use_context::<RechargerContexte>() {
+            r.0.run(());
+        }
+    }));
+    let occupe = Signal::derive(move || ecriture.en_cours.get());
+    let joindre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let n = choix.get_untracked();
+        ecriture.lancer(async move {
+            session::client().joindre_action(message_id, &n).await?;
+            Ok("Raccourci joint au message.".to_string())
+        });
+    };
+    let cartes = move || {
+        contexte.with(|c| {
+            c.cartes
+                .iter()
+                .filter(|a| a.message_id == message_id)
+                .filter_map(|a| CARTES_ACTION.iter().find(|(code, _, _)| *code == a.nature))
+                .copied()
+                .collect::<Vec<_>>()
+        })
+    };
+    let id = format!("msg-carte-{message_id}");
+    view! {
+        {move || {
+            let personnel = droits.get().messagerie_personnel;
+            let l = cartes();
+            (!l.is_empty()).then(|| view! {
+                <p class="msg-suivi-actions">
+                    {l.into_iter().map(|(_, libelle, adresse)| {
+                        if personnel {
+                            view! { <Badge libelle=format!("Raccourci : {libelle}") ton=TonEtat::Info/> }.into_any()
+                        } else {
+                            view! { <LienBouton href=adresse variante=Variante::Secondaire>{libelle}</LienBouton> }.into_any()
+                        }
+                    }).collect_view()}
+                </p>
+            })
+        }}
+        <Show when=move || mien && droits.get().messagerie_personnel>
+            <details class="msg-carte-joindre">
+                <summary>"Joindre un raccourci"</summary>
+                <form on:submit=joindre novalidate>
+                    <Selection
+                        id=id.clone()
+                        libelle="Geste attendu"
+                        valeur=choix
+                        options={CARTES_ACTION.iter().map(|(c, l, _)| (c.to_string(), l.to_string())).collect::<Vec<_>>()}
+                    />
+                    <Bouton soumettre=true en_cours=occupe taille=Taille::Compacte variante=Variante::Secondaire>"Joindre"</Bouton>
+                </form>
+            </details>
+        </Show>
+        {move || ecriture.erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+    }
+}
+
+/// Relit le contexte (cartes, absences) après un geste.
+#[derive(Clone, Copy)]
+pub struct RechargerContexte(pub Callback<()>);
 
 /// Sous un message : le signaler, et pour le personnel repartir d'ici sur un nouveau sujet.
 #[component]

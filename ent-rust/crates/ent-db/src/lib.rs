@@ -456,6 +456,8 @@ pub use msg_m4::{
     LOT_MAX_FILS, PROGRAMMATION_JOURS, RETRAIT_MINUTES,
 };
 mod msg_m5;
+mod msg_cartes;
+pub use msg_cartes::{AbsentDuFil, CarteAction, ContexteFil, NATURES_CARTE};
 mod msg_col;
 pub use msg_col::{
     abonnement_web_admis, Collaborateur, Collegue, Conversation, DetailConversation,

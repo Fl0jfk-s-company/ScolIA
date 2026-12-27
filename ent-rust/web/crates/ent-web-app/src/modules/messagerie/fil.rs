@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use ent_types::traduction::LANGUES_TRADUCTION;
-use ent_web_api::{ApiError, DetailFil, MessageFil};
+use ent_web_api::{ApiError, ContexteFil, DetailFil, MessageFil};
 use ent_web_ui::{
     use_notifications, Alerte, Avatar, Badge, Bouton, ChampTexte, Confirmation, Dialogue,
     EnTetePage, LienBouton, Niveau, Selection, Squelette, TonEtat, Variante, ZoneTexte,
@@ -16,11 +16,13 @@ use leptos_router::hooks::{use_navigate, use_params_map};
 use uuid::Uuid;
 
 use super::fichiers::{enregistrer_telechargement, lire_fichier_choisi, FichierChoisi, Lecture};
-use super::gestes::{GestesConversation, GestesLigne, GestesMessage};
+use super::gestes::{
+    CartesMessage, GestesConversation, GestesLigne, GestesMessage, RechargerContexte,
+};
 use super::modele::{
     arret_definitif, auteur_affiche, en_local, libelle_accuses, libelle_date_heure,
-    message_apres_envoi, nom_fichier_sur, ordonner_messages, taille_lisible, valider_dossier,
-    valider_message, valider_priorite, IssuePiece, MIME_PIECES, PIECE_MAX_OCTETS,
+    message_apres_envoi, nom_fichier_sur, ordonner_messages, phrase_absence, taille_lisible,
+    valider_dossier, valider_message, valider_priorite, IssuePiece, MIME_PIECES, PIECE_MAX_OCTETS,
 };
 use super::plus_tard::PlusTard;
 use super::traduction::{a_demander, CorpsTraduit};
@@ -124,6 +126,26 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
                 .unwrap_or_default()
         })
     });
+
+    // --- Cartes d'action et réponse d'absence -------------------------------------------------
+    let contexte = RwSignal::new(ContexteFil::default());
+    let relire_contexte = Callback::new(move |_: ()| {
+        let Some(f) = fil.get_untracked().map(|f| f.id) else {
+            return;
+        };
+        spawn_local(async move {
+            // Un échec laisse la conversation lisible sans ces compléments.
+            if let Ok(c) = session::client().contexte_conversation(f).await {
+                contexte.set(c);
+            }
+        });
+    });
+    Effect::new(move |_| {
+        messages.with(Vec::len);
+        relire_contexte.run(());
+    });
+    provide_context(contexte);
+    provide_context(RechargerContexte(relire_contexte));
 
     // --- Élève concerné : la route du fil ne donne pas son nom --------------------------------
     // Personnel : libellés d'élèves ; famille : ses enfants ; élève : lui-même (pas de nom à chercher).
@@ -489,6 +511,11 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
                 })
         }}
 
+        {move || {
+            contexte.with(|c| c.absents.clone()).into_iter().map(|a| view! {
+                <Alerte niveau=Niveau::Info titre=phrase_absence(&a.nom, &a.jusqu_au)/>
+            }).collect_view()
+        }}
         <section aria-labelledby="msg-liste-titre" class="msg-section">
             <h2 id="msg-liste-titre" class="ui-sr">"Messages de la conversation"</h2>
             <ol class="msg-fil">
@@ -680,6 +707,7 @@ fn LigneMessage(
                 })}
                 {accuse.map(|a| view! { <p class="msg__accuse">{a}</p> })}
                 {(mien && message.corps != "Message retiré par son auteur.").then(|| view! { <GestesMessage message_id=message.id corps=message.corps.clone() recharger=recharger/> })}
+                <CartesMessage message_id=message.id mien=mien/>
                 <GestesLigne fil_id=message.fil_id message_id=message.id mien=mien premier=premier recharger=recharger/>
             </article>
         </li>

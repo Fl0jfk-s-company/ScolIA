@@ -145,6 +145,29 @@ pub struct BilanRedistribution {
     pub clos: usize,
 }
 
+/// Carte d'action jointe à un message (code de nature, voir le serveur).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct CarteAction {
+    pub message_id: Uuid,
+    pub nature: String,
+}
+
+/// Personne de l'établissement du fil actuellement absente (jamais le motif).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct AbsentDuFil {
+    pub nom: String,
+    /// Dernier jour d'absence, `AAAA-MM-JJ`.
+    pub jusqu_au: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+pub struct ContexteFil {
+    #[serde(default)]
+    pub cartes: Vec<CarteAction>,
+    #[serde(default)]
+    pub absents: Vec<AbsentDuFil>,
+}
+
 #[derive(serde::Deserialize)]
 struct IdentifiantCree {
     id: Uuid,
@@ -324,6 +347,27 @@ impl ApiClient {
         motif: &str,
     ) -> Result<SignalementPose, ApiError> {
         self.signaler_message(fil_id, None, motif).await
+    }
+
+    /// `GET /messagerie/fils/{id}/contexte` : cartes d'action du fil et personnes de l'établissement absentes.
+    pub async fn contexte_conversation(&self, fil_id: Uuid) -> Result<ContexteFil, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/messagerie/fils/{fil_id}/contexte"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /messagerie/messages/{id}/actions` : joint à son propre message un raccourci vers le geste attendu.
+    pub async fn joindre_action(&self, message_id: Uuid, nature: &str) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/messagerie/messages/{message_id}/actions"),
+            Some(serde_json::json!({ "nature": nature })),
+        )
+        .await
+        .map(|_| ())
     }
 
     /// Signale un message précis d'une conversation (ou toute la conversation si `message_id` est absent).

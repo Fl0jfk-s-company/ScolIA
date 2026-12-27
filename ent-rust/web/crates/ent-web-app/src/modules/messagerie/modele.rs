@@ -512,6 +512,43 @@ pub fn lignes_destinataires(a: &ent_web_api::ApercuDestinataires) -> Vec<String>
 }
 
 /// Motifs de signalement acceptés par le serveur, avec leur libellé.
+/// Cartes d'action : (code serveur, libellé, écran où faire le geste).
+pub const CARTES_ACTION: [(&str, &str, &str); 5] = [
+    (
+        "justifier_absence",
+        "Justifier une absence",
+        crate::noyau::navigation::ABSENCES,
+    ),
+    (
+        "formulaire",
+        "Répondre à un formulaire",
+        crate::noyau::navigation::FORMULAIRES_A_REPONDRE,
+    ),
+    (
+        "signature",
+        "Signer un document",
+        crate::noyau::navigation::SIGNATURES,
+    ),
+    (
+        "rendez_vous",
+        "Prendre rendez-vous",
+        crate::noyau::navigation::RENDEZ_VOUS,
+    ),
+    (
+        "facture",
+        "Voir la facture",
+        crate::noyau::navigation::MES_FACTURES,
+    ),
+];
+
+/// Phrase de la réponse d'absence (jamais le motif).
+pub fn phrase_absence(nom: &str, jusqu_au: &str) -> String {
+    let date = chrono::NaiveDate::parse_from_str(jusqu_au, "%Y-%m-%d")
+        .map(|d| d.format("%d/%m/%Y").to_string())
+        .unwrap_or_else(|_| jusqu_au.to_string());
+    format!("{nom} est absent(e) jusqu'au {date} : la réponse peut tarder. En cas d'urgence, écrivez à la vie scolaire.")
+}
+
 pub const MOTIFS_SIGNALEMENT: [(&str, &str); 5] = [
     ("harcelement", "Harcèlement"),
     ("maltraitance", "Maltraitance ou danger pour un enfant"),

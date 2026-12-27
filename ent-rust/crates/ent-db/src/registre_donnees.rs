@@ -1767,6 +1767,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_msg_boite_horaire", "messagerie", Portee::Etablissement).exc(Exception::SansHorodatage, "plage horaire d'une boîte : valeur de paramétrage remplacée en bloc, sans historique propre"),
     t("ent_msg_boite_mission", "messagerie", Portee::Etablissement).exc(Exception::SansHorodatage, "liaison boîte ↔ type de mission : la date utile est celle de la mission (socle 6)"),
     t("ent_msg_brouillon", "messagerie", Portee::Etablissement).perso().export(),
+    t("ent_msg_carte_action", "messagerie", Portee::Etablissement).perso(),
     t("ent_msg_carte_document", "messagerie", Portee::Etablissement).perso(),
     t("ent_msg_etiquette", "messagerie", Portee::Etablissement).exc(Exception::SansHorodatage, "liste courte d'étiquettes d'une boîte : paramétrage sans date"),
     t("ent_msg_fil", "messagerie", Portee::Etablissement).perso().export(),
