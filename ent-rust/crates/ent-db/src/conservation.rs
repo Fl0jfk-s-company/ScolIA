@@ -280,13 +280,13 @@ pub fn categorie(code: &str) -> Option<&'static Categorie> {
 }
 
 /// Tables du socle 46 (vie démocratique) : mandats, élections, séances, délibérations, urne, associations de parents,
-/// projets et formation des élèves élus.
+/// représentants des parents, projets et formation des élèves élus.
 pub fn socle_instances(t: &ClasseTable) -> bool {
     let n = t.nom;
     n == "ent_mandat"
         || n.starts_with("ent_scrutin")
         || (t.domaine == "etablissement"
-            && ["ent_election", "ent_seance", "ent_deliberation", "ent_urne", "ent_asso_", "ent_formation_delegues", "ent_projet_eleves"]
+            && ["ent_election", "ent_seance", "ent_deliberation", "ent_urne", "ent_asso_", "ent_formation_delegues", "ent_projet_eleves", "ent_representant_"]
                 .iter()
                 .any(|p| n.starts_with(p)))
 }
