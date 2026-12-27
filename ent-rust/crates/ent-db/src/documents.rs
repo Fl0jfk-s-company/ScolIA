@@ -366,9 +366,17 @@ pub const CONVENTION_STAGE: NatureDecl = NatureDecl {
     langues: &["fr"],
 };
 
+/// Attestation d'assiduité (socle 51, PBA-161) : l'année scolaire en cours jusqu'au jour de la demande.
+pub const ATTESTATION_ASSIDUITE: NatureDecl = NatureDecl {
+    code: "assiduite.attestation",
+    libelle: "Attestation d'assiduité",
+    ..CERTIFICAT_SCOLARITE
+};
+
 pub const NATURES: &[NatureDecl] = &[
     CERTIFICAT_SCOLARITE,
     ATTESTATION_INSCRIPTION,
+    ATTESTATION_ASSIDUITE,
     CERTIFICAT_PARCOURS,
     COURRIER_SCOLARITE,
     COURRIER_FINANCIER,

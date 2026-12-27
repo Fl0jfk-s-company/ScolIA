@@ -114,7 +114,7 @@ async fn libre_service_reemission_annulation_et_signature() {
     assert_eq!(st, StatusCode::OK, "{b}");
     assert_eq!(b["enfants"][0]["eleve_id"], eleve.to_string());
     assert_eq!(b["enfants"].as_array().unwrap().len(), 1, "{b}");
-    assert_eq!(b["natures"].as_array().unwrap().len(), 2);
+    assert_eq!(b["natures"].as_array().unwrap().len(), 3);
     let (_, b) = appel(
         &app,
         "GET",
@@ -238,7 +238,7 @@ async fn libre_service_reemission_annulation_et_signature() {
         None,
     )
     .await;
-    assert_eq!(b["natures"].as_array().unwrap().len(), 1, "{b}");
+    assert_eq!(b["natures"].as_array().unwrap().len(), 2, "{b}");
 
     // Réémission et annulation : réservées au personnel.
     let motif = json!({"motif": "classe corrigée au dossier"});
@@ -345,4 +345,16 @@ async fn libre_service_reemission_annulation_et_signature() {
     )
     .await;
     assert_eq!(st, StatusCode::NO_CONTENT);
+
+    // Attestation d'assiduité (PBA-161) : refusée sans année scolaire en cours, délivrée ensuite.
+    let assiduite = json!({"nature_code": "assiduite.attestation", "eleve_id": eleve});
+    sqlx::query("INSERT INTO ent_annee_scolaire (id, etablissement_id, libelle, date_debut, date_fin) VALUES (gen_random_uuid(), $1, 'assiduite', $2, $3) ON CONFLICT DO NOTHING")
+        .bind(etab)
+        .bind(jour - chrono::Duration::days(60))
+        .bind(jour + chrono::Duration::days(60))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (st, b) = appel(&app, "POST", "/documents/libre-service", Some(&famille.jeton), Some(assiduite)).await;
+    assert_eq!(st, StatusCode::OK, "{b}");
 }

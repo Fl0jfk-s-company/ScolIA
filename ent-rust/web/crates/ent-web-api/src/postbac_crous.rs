@@ -13,6 +13,7 @@ pub struct ReglageBourseApi {
     pub periode_jours: i32,
     pub delai_justificatif_jours: i32,
     pub delai_information_jours: i32,
+    pub conservation_listes_ans: i32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -96,6 +97,7 @@ impl ApiClient {
             "periode_jours": r.periode_jours,
             "delai_justificatif_jours": r.delai_justificatif_jours,
             "delai_information_jours": r.delai_information_jours,
+            "conservation_listes_ans": r.conservation_listes_ans,
         });
         self.appel(Methode::Post, "/postbac/crous/reglage", Some(corps))
             .await

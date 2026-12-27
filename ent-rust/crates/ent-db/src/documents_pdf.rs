@@ -84,6 +84,11 @@ impl RenduDocument for RenduPdfAttestation {
                 "Nous attestons que {prenom} {} est inscrit(e) dans notre établissement.",
                 nom.to_uppercase()
             )
+        } else if d.nature.code == ATTESTATION_ASSIDUITE.code {
+            format!(
+                "Nous attestons l'assiduité de {prenom} {} dans les conditions suivantes.",
+                nom.to_uppercase()
+            )
         } else {
             format!("Nous certifions que {prenom} {} est scolarisé(e) dans notre établissement à la date de ce document.", nom.to_uppercase())
         };

@@ -132,4 +132,8 @@ async fn crous_procedure_complete_et_liste_figee() {
     // Une liste vide ne se signe pas.
     let vide = ent.postbac_liste_preparer(etab, vs, "cpe", annee).await.unwrap();
     assert!(ent.postbac_liste_signer(etab, dir, DIR, vide).await.is_err());
+    // Conservation : rien avant l'échéance (3 ans par défaut), tout ensuite ; hors purge, la liste reste figée.
+    assert_eq!(ent.purger_listes_crous_etablissement(etab, aujourdhui()).await.unwrap(), 0);
+    assert!(ent.purger_listes_crous_etablissement(etab, aujourdhui() + Duration::days(4 * 366)).await.unwrap() >= 1);
+    assert!(ent.postbac_liste_lire(etab, vs, "cpe", liste).await.is_err());
 }
