@@ -883,6 +883,11 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::materiel_cles::routes());
     let r = r.merge(crate::materiel_astreinte::routes());
     let r = r.merge(crate::materiel_securite::routes());
+    let r = r.merge(crate::materiel_conventions::routes());
+    let r = r.merge(crate::materiel_pertes::routes());
+    let r = r.merge(crate::materiel_pilotage::routes());
+    let r = r.merge(crate::materiel_rentree::routes());
+    let r = r.merge(crate::materiel_resa::routes());
     let r = r.merge(crate::messagerie_m3::routes());
     let r = r.merge(crate::messagerie_m2_m4::routes());
     let r = r.merge(crate::messagerie_collegues::routes(

@@ -16,6 +16,7 @@ use ent_db::materiel_m4::{
     PointageVue,
 };
 use ent_db::materiel_m5::TableauVue;
+use ent_types::materiel::{SortieBienDto, SortieReglagesDto, SortieSaisieDto, SortieTraceDto};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -31,6 +32,16 @@ pub fn routes() -> Router<AppState> {
         .route("/materiel/biens", get(biens).post(bien_creer))
         .route("/materiel/biens/scan", get(bien_scan))
         .route("/materiel/biens/{id}/etat", post(bien_etat))
+        .route("/materiel/biens/{id}/proprietaire", post(proprietaire))
+        .route("/materiel/biens/{id}/proposition", post(proposition))
+        .route("/materiel/biens/{id}/effacement", post(effacement))
+        .route("/materiel/biens/{id}/sortie", post(sortir))
+        .route("/materiel/sortie/biens", get(sortie_biens))
+        .route("/materiel/sortie/registre", get(sorties))
+        .route(
+            "/materiel/sortie/reglages",
+            get(sortie_reglages).post(sortie_reglages_definir),
+        )
         .route("/materiel/prets", get(prets).post(preter))
         .route("/materiel/prets/{id}/retour", post(retour))
         .route("/materiel/mes-prets", get(mes_prets))
@@ -433,6 +444,127 @@ async fn restitutions(State(s): State<AppState>, session: EntSession) -> Res<Jso
     Ok(Json(
         s.ent
             .materiel_restitutions(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+struct Proprietaire {
+    proprietaire: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct Proposition {
+    proposer: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct Effacement {
+    methode: String,
+    efface_le: chrono::NaiveDate,
+}
+
+async fn proprietaire(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<Proprietaire>,
+) -> Res<Json<SortieBienDto>> {
+    Ok(Json(
+        s.ent
+            .materiel_proprietaire(&acteur(&session), id, &b.proprietaire)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn proposition(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<Proposition>,
+) -> Res<Json<SortieBienDto>> {
+    Ok(Json(
+        s.ent
+            .materiel_reforme_proposer(&acteur(&session), id, b.proposer)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn effacement(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<Effacement>,
+) -> Res<Json<SortieBienDto>> {
+    Ok(Json(
+        s.ent
+            .materiel_effacement_attester(&acteur(&session), id, &b.methode, b.efface_le)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn sortir(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<SortieSaisieDto>,
+) -> Res<Json<SortieTraceDto>> {
+    Ok(Json(
+        s.ent
+            .materiel_sortir(&acteur(&session), id, b)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn sortie_biens(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<SortieBienDto>>> {
+    Ok(Json(
+        s.ent
+            .materiel_sortie_biens(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn sorties(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<SortieTraceDto>>> {
+    Ok(Json(
+        s.ent
+            .materiel_sorties(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn sortie_reglages(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<SortieReglagesDto>> {
+    Ok(Json(
+        s.ent
+            .materiel_sortie_reglages(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn sortie_reglages_definir(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<SortieReglagesDto>,
+) -> Res<Json<SortieReglagesDto>> {
+    Ok(Json(
+        s.ent
+            .materiel_sortie_reglages_definir(&acteur(&session), b)
             .await
             .map_err(map_db)?,
     ))

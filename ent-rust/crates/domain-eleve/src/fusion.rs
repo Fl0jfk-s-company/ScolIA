@@ -391,6 +391,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     d("ent_manuel_kit", &["id"]),
     d("ent_manuel_remise", &["id"]),
     d("ent_materiel_cles_attribution", &["id"]),
+    d("ent_materiel_pertes_dossier", &["id"]),
     d("ent_materiel_pret", &["id"]),
     r("ent_metier_event", &["id"], "événements déjà publiés : historique immuable"),
     d("ent_msg_brouillon", &["id"]),
