@@ -58,7 +58,7 @@ async fn export_fige_import_en_proposition_ecarts() {
     let c = ent.contrat_enregistrer(etab, coo, "direction", &NouveauContrat {
         eleve_id: eleve, source: "cfa_externe".into(), reference_source: Some(ref_cfa.clone()), employeur_entreprise_id: employeur,
         siret_execution: siret.clone(), diplome_code: "BTS-MCO".into(), rncp_code: None, opco_code: None, debut: lundi,
-        fin: lundi + Duration::days(364), debut_formation: Some(lundi), numero_depot: None, etat_initial: "projet".into(),
+        fin: lundi + Duration::days(364), debut_formation: Some(lundi), numero_depot: None, etat_initial: "projet".into(), duree_derogatoire: false,
     }).await.unwrap();
 
     // Le contrat est en cours (déposé) : seuls les contrats signés et au-delà sont exportés.
@@ -138,7 +138,7 @@ async fn export_evaluations_moyenne_par_matiere_figee() {
     let c = ent.contrat_enregistrer(etab, coo, "direction", &NouveauContrat {
         eleve_id: eleve, source: "cfa_externe".into(), reference_source: Some(format!("EV-{}", &Uuid::new_v4().simple().to_string()[..8])), employeur_entreprise_id: employeur,
         siret_execution: siret, diplome_code: "BTS-MCO".into(), rncp_code: None, opco_code: None, debut: d(2031, 9, 1),
-        fin: d(2033, 8, 31), debut_formation: Some(d(2031, 9, 1)), numero_depot: None, etat_initial: "projet".into(),
+        fin: d(2033, 8, 31), debut_formation: Some(d(2031, 9, 1)), numero_depot: None, etat_initial: "projet".into(), duree_derogatoire: false,
     }).await.unwrap();
     sqlx::query("UPDATE ent_apprentissage_contrat SET etat = 'en_cours', numero_depot = $2 WHERE id = $1").bind(c).bind(format!("D{}", &Uuid::new_v4().simple().to_string()[..8])).execute(ent.pool_verif()).await.unwrap();
     // 10/20 et 9/10, toutes deux publiées : (10 + 18) / 2 = 14. Une troisième, non publiée, n'est jamais exportée.

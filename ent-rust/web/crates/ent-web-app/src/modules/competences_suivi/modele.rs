@@ -538,6 +538,7 @@ mod tests {
 
     fn version(etat: &str, elements: Vec<ElementDto>) -> VersionDetailDto {
         VersionDetailDto {
+            peut_adapter: false,
             referentiel_id: id(1),
             version: VersionDto {
                 id: id(2),

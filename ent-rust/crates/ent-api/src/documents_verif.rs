@@ -12,9 +12,9 @@
 
 use axum::body::{to_bytes, Body};
 use axum::extract::{Path, State};
-use axum::http::{header, HeaderValue, StatusCode};
-use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Redirect, Response};
+use axum::routing::get;
 use axum::{Json, Router};
 use ent_db::documents_natures::{EtatVerifie, ReponseDepot, ReponseVerification, DEPOT_MAX_OCTETS};
 use serde_json::{json, Value};
@@ -28,8 +28,32 @@ pub fn routes() -> Router<AppState> {
         .route("/verifier/{code}", get(verifier_code))
         .route(
             "/verifier",
-            post(verifier_depot).layer(axum::extract::DefaultBodyLimit::max(DEPOT_MAX_OCTETS + 1)),
+            get(page_de_verification)
+                .post(verifier_depot)
+                .layer(axum::extract::DefaultBodyLimit::max(DEPOT_MAX_OCTETS + 1)),
         )
+}
+
+fn veut_une_page(entetes: &HeaderMap) -> bool {
+    entetes
+        .get(header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.contains("text/html"))
+}
+
+/// Renvoie vers la page de vérification ; un code qui n'a pas la forme d'un code n'est pas recopié dans l'adresse.
+fn vers_la_page(code: Option<&str>) -> Response {
+    let cible = match code {
+        Some(c) if c.len() <= 40 && c.chars().all(|x| x.is_ascii_alphanumeric() || x == '-') => {
+            format!("/web/verifier/{c}")
+        }
+        _ => "/web/verifier".to_string(),
+    };
+    Redirect::to(&cible).into_response()
+}
+
+async fn page_de_verification() -> Response {
+    vers_la_page(None)
 }
 
 /// En-têtes communs : jamais indexé, jamais mis en cache.
@@ -67,7 +91,12 @@ async fn verifier_code(
     State(s): State<AppState>,
     tenant: TenantHote,
     Path(code): Path<String>,
+    entetes: HeaderMap,
 ) -> Result<Response, (StatusCode, String)> {
+    // Un téléphone qui lit le QR code demande une page : on la lui sert, le résultat en JSON reste pour les outils.
+    if veut_une_page(&entetes) {
+        return Ok(vers_la_page(Some(&code)));
+    }
     let etab = tenant.etablissement_id.ok_or_else(hote_inconnu)?;
     // Un code lu sur un document ne dépasse jamais 40 caractères (séparateurs compris) : au-delà, même réponse.
     let rep = if code.chars().count() > 40 {

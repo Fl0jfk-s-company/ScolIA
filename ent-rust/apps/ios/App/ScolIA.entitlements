@@ -9,6 +9,9 @@
 		<string>webcredentials:scolia.fr</string>
 		<string>applinks:*.scolia.fr</string>
 	</array>
-	<!-- Notifications (aps-environment) : à ajouter quand le fournisseur sera choisi. -->
+	<!-- Notifications push (APNs). `development` ici ; la signature de distribution (App Store, TestFlight) le remplace par
+	     `production` d'après le profil. Exige la capacité « Push Notifications » sur l'identifiant fr.scolia.mobile. -->
+	<key>aps-environment</key>
+	<string>development</string>
 </dict>
 </plist>

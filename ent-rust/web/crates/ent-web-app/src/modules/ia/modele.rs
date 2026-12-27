@@ -1,6 +1,6 @@
 //! Logique pure de l'écran de l'assistant (testée sans navigateur).
 
-use ent_web_api::ia_types::TEXTE_IA_MAX;
+use ent_web_api::ia_types::{ConversationCompleteIaDto, TEXTE_IA_MAX};
 
 pub const TACHE_REFORMULER: &str = "texte.reformuler";
 
@@ -257,20 +257,23 @@ const SUGGESTIONS: &[(Portee, &[&str], &str)] = {
         (
             P,
             &["absences.lire"],
-            "Absences non justifiées des 3e depuis 7 jours ?",
+            "Absences non justifiées depuis 7 jours ?",
         ),
         (
             P,
             &["absences.lire"],
-            "Quels élèves de 4e ont le plus de retards ?",
+            "Quels élèves ont le plus de retards ?",
         ),
         (E, &["notes.lire"], "Quelle est la moyenne par niveau ?"),
+        (E, &["notes.lire"], "Quels élèves sont en difficulté ?"),
+        (E, &["facturation.lire"], "Factures impayées ?"),
+        (E, &["absences.lire"], "Qui est absent aujourd'hui ?"),
+        (E, &["eleves.annuaire"], "Liste des élèves de la 4B"),
         (
             E,
-            &["notes.lire"],
-            "Quels élèves de 3e sont en difficulté ?",
+            &["personnels.services.lire"],
+            "Qui sont les professeurs de la 4B ?",
         ),
-        (E, &["facturation.lire"], "Factures impayées ?"),
         (E, &["eleves.gerer"], "Combien d'élèves sans compte ?"),
         (E, &["discipline.alertes.lire"], "Alertes CPE ouvertes ?"),
         (E, &["ia.utiliser"], "Mes cours aujourd'hui ?"),
@@ -315,6 +318,48 @@ pub fn erreur_assistant(e: ent_web_api::ApiError) -> ent_web_api::ApiError {
             ent_web_api::ApiError::Conflit(message)
         }
         autre => autre,
+    }
+}
+
+/// Page que la réponse propose d'ouvrir, interne à l'ENT web seulement, avec son intitulé.
+pub fn lien_de_la_reponse(donnees: &serde_json::Value) -> Option<(String, &'static str)> {
+    let l = donnees
+        .get("lien")
+        .and_then(|v| v.as_str())
+        .filter(|l| l.starts_with("/web/"))?;
+    let libelle = match l {
+        "/web/assistant/message" => "Préparer un message",
+        "/web/eleves" => "Ouvrir la liste des élèves",
+        "/web/absences" => "Ouvrir les absences",
+        "/web/assiduite" => "Ouvrir l'assiduité",
+        _ => "Ouvrir la page",
+    };
+    Some((l.to_string(), libelle))
+}
+
+/// Un message refusé avant d'être enregistré (session, saisie, réseau) ; après un refus de l'assistant, il est dans la conversation.
+pub fn message_non_enregistre(e: &ent_web_api::ApiError) -> bool {
+    use ent_web_api::ApiError as E;
+    matches!(
+        e,
+        E::NonConnecte | E::Introuvable(_) | E::Invalide(_) | E::Reseau(_) | E::Indisponible
+    )
+}
+
+/// Retour d'un message de conversation : sans réponse, on dit pourquoi au lieu d'un simple « enregistré ».
+pub fn retour_message(v: &serde_json::Value, mention_habituelle: &str) -> String {
+    if !v["reponse"].is_null() {
+        return "Message enregistré.".to_string();
+    }
+    match v["mention"]
+        .as_str()
+        .filter(|m| !m.is_empty() && *m != mention_habituelle)
+    {
+        Some(pourquoi) => format!("Message enregistré, sans réponse. {pourquoi}"),
+        None => {
+            "Message enregistré, sans réponse : l'assistant ne peut pas répondre pour le moment."
+                .to_string()
+        }
     }
 }
 
@@ -402,6 +447,26 @@ pub fn liens_panneau(
         v.push(("Réglages de l'assistant", "/web/assistant/reglages"));
     }
     v
+}
+
+/// Texte du fichier « mes conversations » : une section par conversation, les messages dans l'ordre.
+pub fn export_conversations(conversations: &[ConversationCompleteIaDto]) -> String {
+    let mut texte = String::from("Mes conversations avec l'assistant\n");
+    for c in conversations {
+        texte.push_str(&format!(
+            "\n=== {} (effacée le {}) ===\n",
+            titre_affiche(&c.conversation.titre),
+            c.conversation.effacer_apres.format("%d/%m/%Y")
+        ));
+        for m in &c.messages {
+            texte.push_str(&format!(
+                "\n{} :\n{}\n",
+                auteur_lisible(&m.auteur),
+                m.contenu
+            ));
+        }
+    }
+    texte
 }
 
 #[cfg(test)]
@@ -545,5 +610,33 @@ mod tests_questions {
         );
         assert_eq!(l[1].0, None);
         assert!(eleves_de_la_reponse(&serde_json::Value::Null).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod tests_export {
+    use super::*;
+
+    #[test]
+    fn la_saisie_est_rendue_quand_rien_n_est_enregistre() {
+        use ent_web_api::ApiError as E;
+        assert!(message_non_enregistre(&E::Reseau("coupure".into())));
+        assert!(message_non_enregistre(&E::Invalide("trop long".into())));
+        assert!(!message_non_enregistre(&E::Interdit("quota".into())));
+        assert!(!message_non_enregistre(&E::Conflit("refus".into())));
+    }
+
+    #[test]
+    fn export_reprend_titre_auteurs_et_messages() {
+        let c: ConversationCompleteIaDto = serde_json::from_value(serde_json::json!({
+            "conversation": { "id": "00000000-0000-0000-0000-000000000001", "titre": "Essai",
+                "eleve_id": null, "cree_le": "2026-12-01T10:00:00Z", "maj_le": "2026-12-01T10:00:00Z", "effacer_apres": "2027-01-01T10:00:00Z" },
+            "messages": [{ "rang": 1, "auteur": "personne", "contenu": "Bonjour", "cree_le": "2026-12-01T10:00:00Z" }],
+            "mention": "m"
+        }))
+        .expect("conversation");
+        let t = export_conversations(&[c]);
+        assert!(t.contains("=== Essai (effacée le 01/01/2027) ==="), "{t}");
+        assert!(t.contains("Bonjour"), "{t}");
     }
 }

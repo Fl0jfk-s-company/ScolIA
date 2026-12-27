@@ -411,6 +411,32 @@ pub enum GesteElement {
     Aucun,
 }
 
+/// Un élément s'adapte s'il est ordinaire, positionnable et non retiré (le serveur reste juge).
+pub fn adaptable(e: &ElementDto) -> bool {
+    !e.adapte && e.retire_le.is_none() && e.nature != "bloc"
+}
+
+/// Saisie d'un élément adapté : erreurs (code, libellé) ou corps à envoyer.
+pub fn verifier_adaptation(
+    code: &str,
+    libelle: &str,
+    famille: &str,
+) -> Result<ent_types::competences::AdapterElementDto, (Option<String>, Option<String>)> {
+    let (code, libelle, famille) = (code.trim(), libelle.trim(), famille.trim());
+    let e_code = code.is_empty().then(|| "Indiquez un code.".to_string());
+    let e_libelle = libelle
+        .is_empty()
+        .then(|| "Indiquez le libellé adapté.".to_string());
+    if e_code.is_some() || e_libelle.is_some() {
+        return Err((e_code, e_libelle));
+    }
+    Ok(ent_types::competences::AdapterElementDto {
+        code: code.to_string(),
+        libelle_officiel: libelle.to_string(),
+        libelle_famille: (!famille.is_empty()).then(|| famille.to_string()),
+    })
+}
+
 /// Phrase lue par le lecteur d'écran pour une ligne d'élément (ne dépend pas de la couleur ni de l'indentation).
 pub fn phrase_element(l: &LigneArbre) -> String {
     let e = &l.element;
@@ -600,6 +626,18 @@ mod tests {
     }
 
     #[test]
+    fn un_element_adapte_ou_retire_ne_s_adapte_pas_et_la_saisie_est_verifiee() {
+        assert!(super::verifier_adaptation("C1-A", " Lire une phrase ", "")
+            .is_ok_and(|c| c.libelle_officiel == "Lire une phrase" && c.libelle_famille.is_none()));
+        assert_eq!(
+            super::verifier_adaptation(" ", "", "x")
+                .map(|_| ())
+                .map_err(|(a, b)| a.is_some() && b.is_some()),
+            Err(true)
+        );
+    }
+
+    #[test]
     fn un_code_est_ascii_et_borne_comme_le_serveur() {
         assert!(code_valide("fra.1-a_b"));
         assert!(!code_valide(""));
@@ -764,6 +802,7 @@ mod tests {
     #[test]
     fn les_obstacles_a_la_publication_sont_dits_a_l_avance() {
         let d = |elements: Vec<ElementDto>, etat: &str| VersionDetailDto {
+            peut_adapter: false,
             referentiel_id: id(),
             version: version(etat, 1),
             elements,
@@ -794,6 +833,7 @@ mod tests {
     fn supprimer_dans_un_brouillon_retirer_dans_une_version_publiee() {
         let e = el("c", "competence", None, 0, None);
         let d = |etat: &str| VersionDetailDto {
+            peut_adapter: false,
             referentiel_id: id(),
             version: version(etat, 1),
             elements: vec![],

@@ -11,14 +11,22 @@
 //! * heures : demandées (`rh.temps.gerer`), validées ou refusées (`rh.temps.valider`), **jamais par le salarié lui-même** ;
 //! * régularisation d'annualisation : **proposée** par le calcul, jamais appliquée seule ; décision motivée de la gestion.
 //!
+//! * **décompte des congés payés** (compteur `cp`, réglage proposé du 22 décembre 2026) : en jours ouvrables (défaut) ou
+//!   ouvrés selon l'employeur ; fériés chômés non décomptés ; le même mode vaut pour l'acquisition, le décompte, le solde et
+//!   l'indemnité (RH13b) ;
+//!
 //! Hors de ce lot : indemnité de congés payés et provision (RH13b), contrôles de contingent (RH4b), écrans (RH-W3).
 
 use crate::internat_nuit::{conflit, db, refus};
 use crate::paie_rh1::journaliser_detail;
 use crate::service::{EntDbError, PgEnt};
+use crate::structure_feries::{est_alsace_moselle, feries, Territoire};
 use crate::tenant_tx::TenantTx;
-use chrono::{DateTime, Datelike, NaiveDate, Utc};
-use domain_eleve::paie_rh::{acquisition_mois, ecart_annualisation, jours_ouvres};
+use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, NaiveTime, Utc};
+use domain_eleve::paie_rh::{
+    acquisition_mois, conges_pris_milli, convertir_conges, ecart_annualisation, jours_ouvres,
+    CONGES_OUVRABLES, CONGES_OUVRES,
+};
 use domain_eleve::DomainError;
 use ent_auth::Action;
 use ent_types::paie_rh::*;
@@ -91,6 +99,63 @@ pub(crate) async fn est_ma_fiche(
     .bind(salarie)
     .bind(actor)
     .fetch_one(conn)
+    .await
+    .map_err(db)
+}
+
+/// Mode de décompte des congés payés de l'employeur du salarié : (employeur, mode en vigueur).
+pub(crate) async fn mode_conges(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    salarie: Uuid,
+) -> Result<(Uuid, String), EntDbError> {
+    sqlx::query_as(
+        "SELECT e.id, e.conges_mode FROM ent_rh_salarie s \
+           JOIN ent_rh_employeur e ON e.etablissement_id = s.etablissement_id AND e.id = s.employeur_id \
+          WHERE s.etablissement_id = $1 AND s.id = $2",
+    )
+    .bind(etab)
+    .bind(salarie)
+    .fetch_one(conn)
+    .await
+    .map_err(db)
+}
+
+/// Fériés du territoire de l'établissement pour les années données : (date, code).
+async fn feries_etab(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    annees: std::ops::RangeInclusive<i32>,
+) -> Result<Vec<(NaiveDate, &'static str)>, EntDbError> {
+    let profil: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT departement_code, regime_local FROM ent_etablissement_profil WHERE etablissement_id = $1",
+    )
+    .bind(etab)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
+    let (dep, regime) = profil.unwrap_or((None, None));
+    let territoire = Territoire::depuis_departement(dep.as_deref());
+    let am = est_alsace_moselle(regime.as_deref(), dep.as_deref());
+    Ok(annees
+        .flat_map(|a| feries(a, territoire, am))
+        .map(|f| (f.date, f.code))
+        .collect())
+}
+
+/// Codes des fériés travaillés chez un employeur.
+pub(crate) async fn feries_travailles(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    employeur: Uuid,
+) -> Result<Vec<String>, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT code FROM ent_rh_ferie_travaille \
+          WHERE etablissement_id = $1 AND employeur_id = $2 AND retire_le IS NULL ORDER BY code",
+    )
+    .bind(etab)
+    .bind(employeur)
+    .fetch_all(conn)
     .await
     .map_err(db)
 }
@@ -168,11 +233,30 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(|| refus("ce type de compteur n'est pas déclaré"))?;
+        let conges_mode = match s.conges_mode.as_deref() {
+            Some(m @ (CONGES_OUVRABLES | CONGES_OUVRES)) => m.to_string(),
+            Some(_) => return Err(refus("mode de décompte : ouvrables ou ouvres")),
+            None => {
+                let tous_ouvres: bool = sqlx::query_scalar(
+                    "SELECT COALESCE(bool_and(conges_mode = 'ouvres'), false) FROM ent_rh_employeur \
+                      WHERE etablissement_id = $1",
+                )
+                .bind(etab)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+                if tous_ouvres {
+                    CONGES_OUVRES.to_string()
+                } else {
+                    CONGES_OUVRABLES.to_string()
+                }
+            }
+        };
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_rh_regle_acquisition (id, etablissement_id, type_id, du, au, quantite_mensuelle_milli, \
-                    plafond_milli, assimile_absences, source_texte, decide_par_user_id, decide_le) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, btrim($9), $10, $11)",
+                    plafond_milli, assimile_absences, source_texte, decide_par_user_id, decide_le, conges_mode) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, btrim($9), $10, $11, $12)",
         )
         .bind(id)
         .bind(etab)
@@ -185,6 +269,7 @@ impl PgEnt {
         .bind(&s.source_texte)
         .bind(actor)
         .bind(maintenant)
+        .bind(&conges_mode)
         .execute(&mut *tx)
         .await
         .map_err(|e| match e {
@@ -214,6 +299,7 @@ impl PgEnt {
             plafond_milli: s.plafond_milli,
             assimile_absences: s.assimile_absences,
             source_texte: s.source_texte.trim().to_string(),
+            conges_mode,
         })
     }
 
@@ -242,8 +328,10 @@ impl PgEnt {
             Option<i64>,
             bool,
             String,
+            String,
         )> = sqlx::query_as(
-            "SELECT r.id, t.code, r.du, r.au, r.quantite_mensuelle_milli, r.plafond_milli, r.assimile_absences, r.source_texte \
+            "SELECT r.id, t.code, r.du, r.au, r.quantite_mensuelle_milli, r.plafond_milli, r.assimile_absences, r.source_texte, \
+                    r.conges_mode \
                FROM ent_rh_regle_acquisition r \
                JOIN ent_rh_compteur_type t ON t.etablissement_id = r.etablissement_id AND t.id = r.type_id \
               WHERE r.etablissement_id = $1 ORDER BY t.code, r.du",
@@ -263,6 +351,7 @@ impl PgEnt {
                 plafond_milli: r.5,
                 assimile_absences: r.6,
                 source_texte: r.7,
+                conges_mode: r.8,
             })
             .collect())
     }
@@ -285,9 +374,11 @@ impl PgEnt {
             return Err(refus("l'acquisition d'un mois futur est refusée"));
         }
         // Règles en vigueur le premier du mois (une règle qui commence en cours de mois s'applique au mois suivant).
-        let regles: Vec<(Uuid, i64, Option<i64>)> = sqlx::query_as(
-            "SELECT type_id, quantite_mensuelle_milli, plafond_milli FROM ent_rh_regle_acquisition \
-              WHERE etablissement_id = $1 AND du <= $2 AND (au IS NULL OR au >= $2)",
+        let regles: Vec<(Uuid, i64, Option<i64>, String, String)> = sqlx::query_as(
+            "SELECT r.type_id, r.quantite_mensuelle_milli, r.plafond_milli, t.code, r.conges_mode \
+               FROM ent_rh_regle_acquisition r \
+               JOIN ent_rh_compteur_type t ON t.etablissement_id = r.etablissement_id AND t.id = r.type_id \
+              WHERE r.etablissement_id = $1 AND r.du <= $2 AND (r.au IS NULL OR r.au >= $2)",
         )
         .bind(etab)
         .bind(debut)
@@ -322,7 +413,16 @@ impl PgEnt {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(db)?;
-            for (type_id, mensuel, plafond) in &regles {
+            // Lu après le verrou du salarié : un changement de mode concurrent est déjà visible.
+            let (_, mode) = mode_conges(&mut tx, etab, salarie).await?;
+            for (type_id, mensuel, plafond, code, mode_regle) in &regles {
+                let dans_le_mode = |v: i64| {
+                    if code == "cp" {
+                        convertir_conges(v, mode_regle, &mode)
+                    } else {
+                        v
+                    }
+                };
                 let deja_fait: bool = sqlx::query_scalar(
                     "SELECT EXISTS (SELECT 1 FROM ent_rh_compteur_mvt WHERE etablissement_id = $1 AND type_id = $2 \
                         AND origine = 'acquisition' AND source_id = md5($3::uuid::text || $2::uuid::text || $4::date::text)::uuid)",
@@ -349,11 +449,11 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
                 let q = acquisition_mois(
-                    *mensuel,
+                    dans_le_mode(*mensuel),
                     u32::try_from(jours).unwrap_or(0),
                     jours_du_mois,
                     courant,
-                    *plafond,
+                    plafond.map(dans_le_mode),
                 );
                 if q == 0 {
                     sans_effet += 1;
@@ -426,11 +526,11 @@ impl PgEnt {
         if est_soi_meme(&mut tx, etab, salarie, actor).await? {
             return Err(EntDbError::Forbidden);
         }
-        // L'intervalle est [début, fin[ : la dernière journée absente est celle de l'instant précédant la fin, jours pris dans le
-        // fuseau de l'établissement.
-        let (du, dernier, etat): (NaiveDate, NaiveDate, String) = sqlx::query_as(
-            "SELECT ent_aujourdhui_etab($1, a.debut), ent_aujourdhui_etab($1, a.fin - interval '1 second'), a.etat \
-               FROM ent_absp_absence a \
+        // Dates à l'heure de l'établissement. La fin reculée de trois heures tombe sur le dernier jour d'absence.
+        let (debut, fin, etat): (NaiveDateTime, NaiveDateTime, String) = sqlx::query_as(
+            "SELECT a.debut AT TIME ZONE z.fuseau, a.fin AT TIME ZONE z.fuseau, a.etat FROM ent_absp_absence a \
+               CROSS JOIN LATERAL (SELECT COALESCE((SELECT p.fuseau FROM ent_etablissement_parametre p \
+                    WHERE p.etablissement_id = a.etablissement_id), 'Europe/Paris') AS fuseau) z \
                JOIN ent_rh_salarie s ON s.etablissement_id = a.etablissement_id AND s.agent_id = a.agent_id \
               WHERE a.etablissement_id = $1 AND a.id = $2 AND s.id = $3",
         )
@@ -444,11 +544,9 @@ impl PgEnt {
         if !["validee", "prise_en_compte", "traitee", "close", "passee"].contains(&etat.as_str()) {
             return Err(conflit("seule une absence validée se décompte"));
         }
-        let au = dernier.max(du);
-        let jours = i64::from(jours_ouvres(du, au));
-        if jours == 0 {
-            return Err(refus("aucun jour ouvré à décompter"));
-        }
+        let du = debut.date();
+        // L'intervalle est [début, fin[ : une journée entière finit à minuit, le lendemain de la dernière journée absente.
+        let au = (fin - chrono::Duration::hours(3)).date().max(du);
         let (type_id, libelle, unite): (Uuid, String, String) = sqlx::query_as(
             "SELECT id, libelle, unite FROM ent_rh_compteur_type WHERE etablissement_id = $1 AND code = $2",
         )
@@ -460,6 +558,26 @@ impl PgEnt {
         .ok_or_else(|| refus("ce type de compteur n'est pas déclaré"))?;
         if unite != "jours" {
             return Err(refus("un congé se décompte sur un compteur en jours"));
+        }
+        let quantite = if code == "cp" {
+            let (employeur, mode) = mode_conges(&mut tx, etab, salarie).await?;
+            let travailles = feries_travailles(&mut tx, etab, employeur).await?;
+            let chomes: Vec<NaiveDate> = feries_etab(&mut tx, etab, du.year()..=au.year() + 1)
+                .await?
+                .into_iter()
+                .filter(|(_, c)| !travailles.iter().any(|t| t == c))
+                .map(|(d, _)| d)
+                .collect();
+            // Une absence qui s'achève en matinée : reprise le jour même, rien n'est compté après.
+            let matinee = fin.date() == au
+                && fin.time() > NaiveTime::from_hms_opt(3, 0, 0).unwrap_or_default()
+                && fin.time() <= NaiveTime::from_hms_opt(13, 0, 0).unwrap_or_default();
+            conges_pris_milli(du, au, &mode, matinee, &|j| chomes.contains(&j))
+        } else {
+            i64::from(jours_ouvres(du, au)) * 1000
+        };
+        if quantite == 0 {
+            return Err(refus("aucun jour à décompter"));
         }
         let dejafait: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_rh_compteur_mvt WHERE etablissement_id = $1 AND type_id = $2 \
@@ -485,7 +603,7 @@ impl PgEnt {
         .bind(salarie)
         .bind(type_id)
         .bind(du)
-        .bind(-jours * 1000)
+        .bind(-quantite)
         .bind(absence)
         .bind(actor)
         .bind(maintenant)
@@ -564,8 +682,8 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(|| refus("ce type de compteur n'est pas déclaré"))?;
-        let prise: Option<i64> = sqlx::query_scalar(
-            "SELECT quantite_milli FROM ent_rh_compteur_mvt WHERE etablissement_id = $1 AND type_id = $2 \
+        let prise: Option<(i64, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT quantite_milli, cree_le FROM ent_rh_compteur_mvt WHERE etablissement_id = $1 AND type_id = $2 \
                 AND origine = 'prise' AND source_id = $3",
         )
         .bind(etab)
@@ -574,7 +692,25 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let prise = prise.ok_or_else(|| conflit("ce congé n'a pas été décompté"))?;
+        let (mut prise, prise_le) =
+            prise.ok_or_else(|| conflit("ce congé n'a pas été décompté"))?;
+        if code == "cp" {
+            // Le mode a pu changer depuis le décompte : on rend l'équivalent dans le mode en vigueur.
+            let (employeur, mode) = mode_conges(&mut tx, etab, salarie).await?;
+            let alors: Option<String> = sqlx::query_scalar(
+                "SELECT ancien FROM ent_rh_conges_mode WHERE etablissement_id = $1 AND employeur_id = $2 \
+                    AND cree_le > $3 ORDER BY cree_le, id LIMIT 1",
+            )
+            .bind(etab)
+            .bind(employeur)
+            .bind(prise_le)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+            if let Some(alors) = alors {
+                prise = -convertir_conges(-prise, &alors, &mode);
+            }
+        }
         let deja: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_rh_compteur_mvt WHERE etablissement_id = $1 AND type_id = $2 \
                 AND origine = 'correction' AND source_id = $3)",
@@ -626,6 +762,188 @@ impl PgEnt {
             unite,
             solde_milli: solde,
         })
+    }
+
+    /// Réglage proposé (RH22) : décompte des congés payés d'un employeur et fériés travaillés (`rh.parametrer`). Changer le
+    /// mode d'un employeur qui a déjà des congés comptés n'est permis qu'en tête de la période d'acquisition en cours
+    /// (1er juin), avant tout mouvement de cette période, avec une conversion confirmée : un mouvement de correction par
+    /// salarié, rien n'est réécrit.
+    pub async fn rh_regler_decompte_conges_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        employeur: Uuid,
+        s: &DecompteCongesBody,
+        maintenant: DateTime<Utc>,
+    ) -> Result<EmployeurDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::RhParametrer)
+            .await?;
+        if ![CONGES_OUVRABLES, CONGES_OUVRES].contains(&s.mode.as_str()) {
+            return Err(refus("mode de décompte : ouvrables ou ouvres"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let ancien: String = sqlx::query_scalar(
+            "SELECT conges_mode FROM ent_rh_employeur WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(employeur)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        let aujourd_hui: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, $2)")
+            .bind(etab)
+            .bind(maintenant)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+
+        // Fériés travaillés : codes connus du territoire ; un retrait se date.
+        let connus = feries_etab(&mut tx, etab, aujourd_hui.year()..=aujourd_hui.year()).await?;
+        if s.feries_travailles
+            .iter()
+            .any(|c| !connus.iter().any(|(_, k)| k == c))
+        {
+            return Err(refus("jour férié inconnu pour cet établissement"));
+        }
+        sqlx::query(
+            "UPDATE ent_rh_ferie_travaille SET retire_par_user_id = $3, retire_le = $4 \
+              WHERE etablissement_id = $1 AND employeur_id = $2 AND retire_le IS NULL AND NOT (code = ANY($5))",
+        )
+        .bind(etab)
+        .bind(employeur)
+        .bind(actor)
+        .bind(maintenant)
+        .bind(&s.feries_travailles)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        for code in &s.feries_travailles {
+            sqlx::query(
+                "INSERT INTO ent_rh_ferie_travaille (id, etablissement_id, employeur_id, code, cree_par_user_id, cree_le) \
+                 VALUES ($1, $2, $3, $4, $5, $6) \
+                 ON CONFLICT (etablissement_id, employeur_id, code) WHERE retire_le IS NULL DO NOTHING",
+            )
+            .bind(Uuid::new_v4())
+            .bind(etab)
+            .bind(employeur)
+            .bind(code)
+            .bind(actor)
+            .bind(maintenant)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
+
+        if ancien != s.mode {
+            // Les salariés sont verrouillés : aucun décompte ni acquisition ne passe pendant la conversion.
+            let salaries: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT id FROM ent_rh_salarie WHERE etablissement_id = $1 AND employeur_id = $2 ORDER BY id FOR UPDATE",
+            )
+            .bind(etab)
+            .bind(employeur)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            let debut_periode = NaiveDate::from_ymd_opt(
+                aujourd_hui.year() - i32::from(aujourd_hui.month() < 6),
+                6,
+                1,
+            )
+            .ok_or_else(|| refus("date invalide"))?;
+            let soldes: Vec<(Uuid, Uuid, i64, bool)> = sqlx::query_as(
+                "SELECT m.salarie_id, m.type_id, sum(m.quantite_milli)::BIGINT, \
+                        bool_or(m.origine IN ('acquisition', 'prise') AND m.date_mvt >= $3) \
+                   FROM ent_rh_compteur_mvt m \
+                   JOIN ent_rh_compteur_type t ON t.etablissement_id = m.etablissement_id AND t.id = m.type_id \
+                  WHERE m.etablissement_id = $1 AND t.code = 'cp' AND m.salarie_id = ANY($2) \
+                  GROUP BY m.salarie_id, m.type_id",
+            )
+            .bind(etab)
+            .bind(&salaries)
+            .bind(debut_periode)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            if !soldes.is_empty() {
+                if s.a_compter_du != Some(debut_periode) || soldes.iter().any(|x| x.3) {
+                    return Err(conflit(
+                        "le décompte ne change qu'au début d'une période d'acquisition (au 1er juin, avant toute \
+                         acquisition ou prise de la période)",
+                    ));
+                }
+                if !s.confirmer_conversion {
+                    return Err(conflit(
+                        "des soldes de congés existent : confirmez leur conversion",
+                    ));
+                }
+            }
+            let changement = Uuid::new_v4();
+            let motif = if s.mode == CONGES_OUVRES {
+                "décompte passé en jours ouvrés : solde converti (5/6)"
+            } else {
+                "décompte passé en jours ouvrables : solde converti (6/5)"
+            };
+            let mut convertis = 0i32;
+            for (salarie, type_id, solde, _) in &soldes {
+                let ecart = convertir_conges(*solde, &ancien, &s.mode) - solde;
+                if ecart == 0 {
+                    continue;
+                }
+                sqlx::query(
+                    "INSERT INTO ent_rh_compteur_mvt (id, etablissement_id, salarie_id, type_id, date_mvt, quantite_milli, \
+                            origine, source_id, motif, par_user_id, cree_le) \
+                     VALUES ($1, $2, $3, $4, $5, $6, 'correction', $7, $8, $9, $10)",
+                )
+                .bind(Uuid::new_v4())
+                .bind(etab)
+                .bind(salarie)
+                .bind(type_id)
+                .bind(debut_periode)
+                .bind(ecart)
+                .bind(changement)
+                .bind(motif)
+                .bind(actor)
+                .bind(maintenant)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+                convertis += 1;
+            }
+            sqlx::query(
+                "INSERT INTO ent_rh_conges_mode (id, etablissement_id, employeur_id, a_compter_du, ancien, nouveau, \
+                        soldes_convertis, par_user_id, cree_le) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+            )
+            .bind(changement)
+            .bind(etab)
+            .bind(employeur)
+            .bind(debut_periode)
+            .bind(&ancien)
+            .bind(&s.mode)
+            .bind(convertis)
+            .bind(actor)
+            .bind(maintenant)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            sqlx::query(
+                "UPDATE ent_rh_employeur SET conges_mode = $3, modifie_le = $4 WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(employeur)
+            .bind(&s.mode)
+            .bind(maintenant)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
+        tx.commit().await.map_err(db)?;
+        self.rh_employeurs_a(etab, actor, role)
+            .await?
+            .into_iter()
+            .find(|e| e.id == employeur)
+            .ok_or_else(introuvable)
     }
 
     /// Demande d'heure d'un salarié (`rh.temps.gerer`) : le salarié ne se saisit pas lui-même (R-RH22).

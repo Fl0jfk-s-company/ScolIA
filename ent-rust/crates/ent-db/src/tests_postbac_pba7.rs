@@ -71,6 +71,7 @@ fn nouveau(eleve: Uuid, employeur: Uuid, siret: &str, debut: NaiveDate, etat: &s
         debut_formation: Some(debut),
         numero_depot: numero.map(String::from),
         etat_initial: etat.into(),
+        duree_derogatoire: false,
     }
 }
 
@@ -131,6 +132,18 @@ async fn contrat_essai_rupture_maitre_et_lien() {
     assert!(ent.contrat_enregistrer(etab, coo, "direction", &mauvais).await.is_err(), "moins de 6 mois");
     mauvais.fin = lundi + Duration::days(365 * 3 + 30);
     assert!(ent.contrat_enregistrer(etab, coo, "direction", &mauvais).await.is_err(), "plus de 3 ans");
+    // VO45 : avec la durée dérogatoire légale, 4 ans sont admis, pas davantage (élève sans autre contrat : annulé ensuite).
+    mauvais.duree_derogatoire = true;
+    mauvais.fin = lundi.checked_add_months(chrono::Months::new(48)).unwrap() + Duration::days(1);
+    assert!(ent.contrat_enregistrer(etab, coo, "direction", &mauvais).await.is_err(), "plus de 4 ans");
+    let quatre_ans = NouveauContrat {
+        eleve_id: apprenant(&ent, etab).await,
+        fin: lundi.checked_add_months(chrono::Months::new(48)).unwrap(),
+        numero_depot: Some("DEP-48".into()),
+        ..mauvais.clone()
+    };
+    let c48 = ent.contrat_enregistrer(etab, coo, "direction", &quatre_ans).await.unwrap();
+    assert!(ent.contrat_lire(etab, coo, "direction", c48).await.unwrap().0.duree_derogatoire);
     let mut mauvais = ok.clone();
     mauvais.siret_execution = loop { let s = siret_valide(); if s[..9] != siret[..9] { break s; } };
     assert!(ent.contrat_enregistrer(etab, coo, "direction", &mauvais).await.is_err(), "autre entreprise");
@@ -158,9 +171,15 @@ async fn contrat_essai_rupture_maitre_et_lien() {
     assert_eq!(faits.len(), 7);
     assert!(faits.iter().any(|f| f.nature == "signature" && f.objet_id == Some(piece)));
     // Avenant : nouvelle fin dans les bornes, objet obligatoire.
-    assert!(ent.contrat_avenant(etab, coo, "direction", c2, lundi, Some(lundi + Duration::days(60)), "trop court", None).await.is_err());
-    assert!(ent.contrat_avenant(etab, coo, "direction", c2, lundi, None, " ", None).await.is_err());
-    ent.contrat_avenant(etab, coo, "direction", c2, lundi + Duration::days(200), Some(lundi + Duration::days(500)), "prolongation", None).await.unwrap();
+    assert!(ent.contrat_avenant(etab, coo, "direction", c2, lundi, Some(lundi + Duration::days(60)), "trop court", None, false).await.is_err());
+    assert!(ent.contrat_avenant(etab, coo, "direction", c2, lundi, None, " ", None, false).await.is_err());
+    ent.contrat_avenant(etab, coo, "direction", c2, lundi + Duration::days(200), Some(lundi + Duration::days(500)), "prolongation", None, false).await.unwrap();
+    // VO45 : au-delà de 3 ans, l'avenant exige la case ; une fois posée, elle reste.
+    let longue = Some(lundi.checked_add_months(chrono::Months::new(42)).unwrap());
+    assert!(ent.contrat_avenant(etab, coo, "direction", c2, lundi, longue, "42 mois sans la case", None, false).await.is_err());
+    ent.contrat_avenant(etab, coo, "direction", c2, lundi, longue, "42 mois", None, true).await.unwrap();
+    assert!(ent.contrat_lire(etab, coo, "direction", c2).await.unwrap().0.duree_derogatoire);
+    ent.contrat_avenant(etab, coo, "direction", c2, lundi, Some(lundi + Duration::days(500)), "retour", None, false).await.unwrap();
     assert_eq!(ent.contrat_lire(etab, coo, "direction", c2).await.unwrap().0.fin, lundi + Duration::days(500));
     // Gardes de la base : identité figée, pas de suppression, faits en ajout seul.
     assert!(sqlx::query("UPDATE ent_apprentissage_contrat SET eleve_id = $2 WHERE id = $1").bind(c1).bind(e2).execute(ent.pool_verif()).await.is_err());
@@ -236,4 +255,26 @@ async fn contrat_essai_rupture_maitre_et_lien() {
     assert!(f2.iter().any(|x| x.nature == "rupture" && x.motif_code.as_deref() == Some("accord") && x.objet_id.is_some()));
     assert!(ent.contrat_terminer(etab, coo, "direction", c2, apres).await.is_err(), "un contrat rompu ne se termine pas");
     assert!(ent.maitre_declarer(etab, coo, "direction", c2, personne, apres).await.is_err(), "contrat clos");
+}
+
+/// VO44 : la liquidation judiciaire de l'employeur est un motif légal de rupture (C. trav. L6222-18) : le motif saisi est gardé.
+#[tokio::test]
+async fn vo44_la_liquidation_judiciaire_est_un_motif_de_rupture() {
+    let Some((ent, cast)) = labo().await else { return };
+    let etab = cast.etablissement_id;
+    let coo = cast.direction.user_id;
+    donner(&ent, etab, coo, &["apprentissage.contrats"]).await;
+    let siret = siret_valide();
+    let employeur = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_entreprise (id, etablissement_id, raison_sociale, siret, created_by_user_id) VALUES ($1,$2,'Atelier Dupont',$3,$4)")
+        .bind(employeur).bind(etab).bind(&siret).bind(coo).execute(ent.pool_verif()).await.unwrap();
+    let debut = aujourdhui() - Duration::days(30);
+    for (motif, attendu) in [("liquidation_judiciaire", "liquidation_judiciaire"), ("inventé", "essai")] {
+        let eleve = apprenant(&ent, etab).await;
+        let numero = format!("DEP-{}", &Uuid::new_v4().simple().to_string()[..8]);
+        let c = ent.contrat_enregistrer(etab, coo, "direction", &nouveau(eleve, employeur, &siret, debut, "depose", Some(&numero))).await.unwrap();
+        ent.contrat_rompre(etab, coo, "direction", c, aujourdhui(), Some(motif), Uuid::new_v4()).await.unwrap();
+        let (_, faits) = ent.contrat_lire(etab, coo, "direction", c).await.unwrap();
+        assert!(faits.iter().any(|x| x.nature == "rupture" && x.motif_code.as_deref() == Some(attendu)), "{motif}");
+    }
 }

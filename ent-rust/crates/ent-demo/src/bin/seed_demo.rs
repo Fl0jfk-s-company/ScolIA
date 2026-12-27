@@ -331,6 +331,14 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    // Caisse de guichet : après les règlements des familles (espèces encaissées, chèques à remettre).
+                    match ent_demo::charger::charger_caisse_guichet(&ent, etab, admin).await {
+                        Ok((phrase, refus)) => {
+                            println!("{phrase}");
+                            refus.iter().for_each(|x| println!("  refus : {x}"));
+                        }
+                        Err(e) => eprintln!("caisse de guichet ignorée : {e}"),
+                    }
                     // Jeu réduit (CI) : sans évaluations ni absences, la vie scolaire est ignorée.
                     if jeu.tables.contains_key("15_evaluations") {
                         let mut vie = match ent_demo::charger_vie::Vie::ouvrir(&ent, &jeu, etab, admin).await {
@@ -495,6 +503,16 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                     match ent_demo::charger_vie_scolaire::charger_accords(&ent, etab, direction).await {
                         Ok(true) => println!("autorisations : sortie d'internat publiée"),
                         Ok(false) => println!("autorisations : déjà en place"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_documents::charger_documents(&ent, etab, direction).await {
+                        Ok((c, d, refus)) => {
+                            println!("documents : {c} certificat(s) au coffre des familles, {d} signature(s) demandée(s)");
+                            refus.iter().take(5).for_each(|r| println!("  refus : {r}"));
+                        }
                         Err(e) => {
                             eprintln!("{e}");
                             return ExitCode::from(1);

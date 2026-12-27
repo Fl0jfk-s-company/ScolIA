@@ -105,10 +105,10 @@ impl LigneLien {
             DroitRequis::Lien | DroitRequis::Sante => self.interdit,
         }
     }
-    fn email_utile(&self) -> Option<String> {
+    pub(crate) fn email_utile(&self) -> Option<String> {
         self.email.as_deref().map(|e| e.trim().to_lowercase()).filter(|e| e.contains('@'))
     }
-    fn telephone_utile(&self) -> Option<String> {
+    pub(crate) fn telephone_utile(&self) -> Option<String> {
         self.telephone.as_deref().map(ent_sms::normalize_phone).filter(|t| !t.is_empty())
     }
     pub fn a_une_coordonnee(&self) -> bool {

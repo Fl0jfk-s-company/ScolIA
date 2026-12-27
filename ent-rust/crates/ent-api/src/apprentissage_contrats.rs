@@ -48,7 +48,7 @@ fn contrat_json(c: ent_db::postbac_pba7::Contrat) -> Value {
     json!({"id": c.id, "eleve_id": c.eleve_id, "source": c.source, "reference_source": c.reference_source,
         "employeur_entreprise_id": c.employeur_entreprise_id, "siret_execution": c.siret_execution, "diplome_code": c.diplome_code,
         "rncp_code": c.rncp_code, "opco_code": c.opco_code, "debut": c.debut, "fin": c.fin, "debut_formation": c.debut_formation,
-        "numero_depot": c.numero_depot, "etat": c.etat})
+        "numero_depot": c.numero_depot, "etat": c.etat, "duree_derogatoire": c.duree_derogatoire})
 }
 
 #[derive(Deserialize)]
@@ -66,6 +66,8 @@ pub(crate) struct ContratBody {
     debut_formation: Option<NaiveDate>,
     numero_depot: Option<String>,
     etat_initial: String,
+    #[serde(default)]
+    duree_derogatoire: bool,
 }
 
 pub(crate) async fn creer(State(st): State<AppState>, s: EntSession, Json(b): Json<ContratBody>) -> Res<(StatusCode, Json<Uuid>)> {
@@ -83,6 +85,7 @@ pub(crate) async fn creer(State(st): State<AppState>, s: EntSession, Json(b): Js
         debut_formation: b.debut_formation,
         numero_depot: b.numero_depot,
         etat_initial: b.etat_initial,
+        duree_derogatoire: b.duree_derogatoire,
     };
     let id = st.ent.contrat_enregistrer(s.etablissement_id, s.user_id, &s.role, &n).await.map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(id)))
@@ -126,10 +129,12 @@ struct AvenantBody {
     nouvelle_fin: Option<NaiveDate>,
     detail: String,
     piece_objet_id: Option<Uuid>,
+    #[serde(default)]
+    duree_derogatoire: bool,
 }
 
 async fn avenant(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<AvenantBody>) -> Res<StatusCode> {
-    st.ent.contrat_avenant(s.etablissement_id, s.user_id, &s.role, id, b.date_effet, b.nouvelle_fin, &b.detail, b.piece_objet_id).await.map_err(map_db)?;
+    st.ent.contrat_avenant(s.etablissement_id, s.user_id, &s.role, id, b.date_effet, b.nouvelle_fin, &b.detail, b.piece_objet_id, b.duree_derogatoire).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -628,6 +628,7 @@ fn TableauV3(
                         </span>
                         <Badge libelle=lib ton=ton/>
                         <a class="eva3-col__meta" href=lien_rattrapage>"Rattrapages et absents"</a>
+                        <a class="eva3-col__meta" href=format!("/web/competences/evaluations/{}", e.id)>"Compétences"</a>
                         <span class="eva3-col__stats">
                             {move || match stats.get() {
                                 Some(s) => format!("moy. {}", moyenne_affichee(Some(s.moyenne_m))),
