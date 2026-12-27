@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS ent_agenda_programme (
 CREATE TABLE IF NOT EXISTS ent_agenda_programme_resp (
     etablissement_id UUID NOT NULL
         CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
+    cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     programme_id UUID NOT NULL,
     user_id UUID NOT NULL,
     PRIMARY KEY (etablissement_id, programme_id, user_id),
@@ -24,6 +25,7 @@ CREATE TABLE IF NOT EXISTS ent_agenda_seance_type (
     id UUID PRIMARY KEY,
     etablissement_id UUID NOT NULL
         CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
+    cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     programme_id UUID NOT NULL,
     niveau_id UUID NOT NULL,
     rang SMALLINT NOT NULL CHECK (rang BETWEEN 1 AND 20),
