@@ -366,7 +366,28 @@ pub const CONVENTION_STAGE: NatureDecl = NatureDecl {
     langues: &["fr"],
 };
 
+/// Accord de la famille à signer (socle 18, lot FO3) : texte de l'accord et réponses du décideur. Aucun exemplaire
+/// déposé : le décideur le lit et le signe par la brique de signature.
+pub const ACCORD_FAMILLE: NatureDecl = NatureDecl {
+    code: "accords.autorisation",
+    libelle: "Accord de la famille",
+    titre_neutre: "Document de l'établissement",
+    famille: FamilleTrame::Contrat,
+    serie: Serie::Adm,
+    sensibilite: Sensibilite::C2,
+    domaine: Domaine::Scolarite,
+    destinataires: Destinataires::Etablissement,
+    signature: SignatureEtab::CachetSeul,
+    verification: Verification::Aucune,
+    correction: Correction::NouvelleVersion,
+    mentions_neutres: true,
+    conservation: "scolarite_attestation",
+    actions_emission: &[],
+    langues: &["fr"],
+};
+
 pub const NATURES: &[NatureDecl] = &[
+    ACCORD_FAMILLE,
     CERTIFICAT_SCOLARITE,
     ATTESTATION_INSCRIPTION,
     CERTIFICAT_PARCOURS,

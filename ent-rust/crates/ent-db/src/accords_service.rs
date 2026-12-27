@@ -1131,9 +1131,11 @@ impl PgEnt {
         signature: &dyn PortSignature,
         retrait: bool,
     ) -> Result<MaDecision, EntDbError> {
+        let (objet, eleve) = (d.objet_code.clone(), d.eleve_id);
         let tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (tx, m) = self.decider_dans_tx(tx, etab, user, d, Preuve::Port(signature), retrait, None).await?;
         tx.commit().await.map_err(db)?;
+        self.accords_reverifier(etab, &objet, eleve).await;
         Ok(m)
     }
 
@@ -1472,6 +1474,19 @@ impl PgEnt {
         .fetch_optional(&mut *conn)
         .await
         .map_err(db)?;
+        let langue: Option<String> = match &personne {
+            Some((pid, _)) => sqlx::query_as::<_, (Option<String>,)>(
+                "SELECT langue FROM ent_personne_preference WHERE etablissement_id = $1 AND personne_id = $2",
+            )
+            .bind(etab)
+            .bind(pid)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?
+            .and_then(|l| l.0)
+            .map(|l| l.split('-').next().unwrap_or_default().to_string()),
+            None => None,
+        };
         let mut sortie = Vec::new();
         let mut sujets: Vec<(Option<Uuid>, Uuid, String)> =
             enfants.into_iter().map(|(id, p)| (Some(id), id, p)).collect();
@@ -1555,7 +1570,12 @@ impl PgEnt {
                 .map_err(db)?
                 .into_iter()
                 .collect();
+                let traductions = crate::accords_traduction::traductions_de(&mut conn, etab, version_id).await?;
+                let langue_preferee = langue.clone().filter(|l| traductions.iter().any(|t| &t.langue == l));
                 accords.push(MonAccord {
+                    preuve_min: o.preuve_min.clone(),
+                    traductions,
+                    langue_preferee,
                     objet_code: o.code.clone(),
                     libelle: o.libelle.clone(),
                     nature: o.nature.clone(),

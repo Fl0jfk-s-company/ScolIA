@@ -1,0 +1,194 @@
+//! Socle 19, lots AG6 (sessions à places) et AG6b (programmes d'interventions), contre la base locale de
+//! labo (feature `labo`). Sans `ENT_DATABASE_URL`, les scénarios sont ignorés. Aucun envoi réel.
+
+use super::*;
+use crate::tests_agenda_ag0::labo as labo_ag0;
+use chrono::{Duration, NaiveTime};
+use ent_auth::Role;
+use ent_types::agenda::AudienceDto;
+use ent_types::agenda_programmes::*;
+use ent_types::agenda_sessions::*;
+use uuid::Uuid;
+
+async fn nettoyer(ent: &PgEnt, etab: Uuid) {
+    for t in [
+        "ent_agenda_session_inscription",
+        "ent_agenda_session_creneau",
+        "ent_agenda_session_public",
+        "ent_agenda_session",
+        "ent_agenda_positionnement_fait",
+        "ent_agenda_positionnement",
+        "ent_agenda_seance_type",
+        "ent_agenda_programme_resp",
+        "ent_agenda_programme",
+    ] {
+        sqlx::query(&format!("DELETE FROM {t} WHERE etablissement_id = $1"))
+            .bind(etab)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+    }
+}
+
+async fn labo() -> Option<(PgEnt, LaboCast)> {
+    let (ent, cast) = labo_ag0().await?;
+    nettoyer(&ent, cast.etablissement_id).await;
+    Some((ent, cast))
+}
+
+fn creneau(capacite: i32) -> NouveauCreneau {
+    NouveauCreneau {
+        jour: domain_eleve::horloge::jour_paris() + Duration::days(10),
+        heure_debut: NaiveTime::from_hms_opt(17, 0, 0).unwrap(),
+        heure_fin: NaiveTime::from_hms_opt(18, 0, 0).unwrap(),
+        lieu: Some("Salle polyvalente".into()),
+        capacite,
+    }
+}
+
+#[tokio::test]
+async fn session_places_attente_cloisonnement_et_confirmation() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let dir = (c.direction.user_id, Role::Direction.as_str());
+    let lea = (c.parent_lea.user_id, Role::Parent.as_str());
+    let tom = (c.parent_tom.user_id, Role::Parent.as_str());
+    let nouvelle = NouvelleSession {
+        titre: "Réunion d'orientation".into(),
+        description: None,
+        nature: "information".into(),
+        qui: "familles".into(),
+        limite_le: None,
+        accompagnants_max: 0,
+        audiences: vec![AudienceDto {
+            kind: "etablissement".into(),
+            cible_id: None,
+        }],
+    };
+    // Un parent ne crée pas de session.
+    assert!(ent.session_creer(etab, lea.0, lea.1, nouvelle.clone()).await.is_err());
+    let s = ent.session_creer(etab, dir.0, dir.1, nouvelle).await.unwrap();
+    let s = ent.session_creneau_ajouter(etab, dir.0, dir.1, s.id, creneau(1)).await.unwrap();
+    let cr = s.creneaux[0].id;
+    // Brouillon : invisible des familles.
+    assert!(ent.session_lire(etab, lea.0, lea.1, s.id).await.is_err());
+    // Ouverture : rien ne part sans confirmation ni avec un nombre faux.
+    let apercu = ent
+        .session_ouvrir(etab, dir.0, dir.1, s.id, OuvertureSession::default())
+        .await
+        .unwrap();
+    assert!(!apercu.envoye && apercu.nb_destinataires > 0);
+    let faux = OuvertureSession {
+        confirmer: true,
+        nb_destinataires: Some(apercu.nb_destinataires + 1),
+    };
+    assert!(ent.session_ouvrir(etab, dir.0, dir.1, s.id, faux).await.is_err());
+    let oui = OuvertureSession {
+        confirmer: true,
+        nb_destinataires: Some(apercu.nb_destinataires),
+    };
+    assert!(ent.session_ouvrir(etab, dir.0, dir.1, s.id, oui).await.unwrap().envoye);
+    // Une place : Léa l'a, Tom attend.
+    let de = |eleve_id| InscrireSession {
+        eleve_id,
+        accompagnants: 0,
+    };
+    let v = ent.session_inscrire(etab, lea.0, lea.1, cr, de(c.eleve_lea_id)).await.unwrap();
+    assert_eq!(v.inscriptions[0].statut, "inscrit");
+    let mienne = v.inscriptions[0].id;
+    // Ni double inscription, ni enfant d'un autre foyer.
+    assert!(ent.session_inscrire(etab, lea.0, lea.1, cr, de(c.eleve_lea_id)).await.is_err());
+    assert!(ent.session_inscrire(etab, lea.0, lea.1, cr, de(c.eleve_tom_id)).await.is_err());
+    let v = ent.session_inscrire(etab, tom.0, tom.1, cr, de(c.eleve_tom_id)).await.unwrap();
+    assert_eq!(v.inscriptions.len(), 1, "une famille ne voit que la sienne");
+    assert_eq!(v.inscriptions[0].statut, "attente");
+    assert!(ent.session_desinscrire(etab, tom.0, tom.1, mienne).await.is_err());
+    // La désinscription fait monter la liste d'attente.
+    ent.session_desinscrire(etab, lea.0, lea.1, mienne).await.unwrap();
+    let v = ent.session_lire(etab, tom.0, tom.1, s.id).await.unwrap();
+    assert_eq!(v.inscriptions[0].statut, "inscrit");
+    // Pointage : pas avant le jour.
+    let p = PointagesSession {
+        pointages: vec![PointageSession {
+            inscription_id: v.inscriptions[0].id,
+            present: true,
+        }],
+    };
+    assert!(ent.session_pointer(etab, dir.0, dir.1, cr, p).await.is_err());
+    // Annulation confirmée.
+    let annulation = |confirmer, nb| AnnulationSession {
+        motif: "Salle indisponible".into(),
+        confirmer,
+        nb_destinataires: nb,
+    };
+    let a = ent
+        .session_annuler(etab, dir.0, dir.1, s.id, None, annulation(false, None))
+        .await
+        .unwrap();
+    assert_eq!(a.nb_destinataires, 1);
+    ent.session_annuler(etab, dir.0, dir.1, s.id, None, annulation(true, Some(1)))
+        .await
+        .unwrap();
+    assert!(ent.session_inscrire(etab, lea.0, lea.1, cr, de(c.eleve_lea_id)).await.is_err());
+    nettoyer(&ent, etab).await;
+}
+
+#[tokio::test]
+async fn programmes_droits_contrainte_et_positionnement_unique() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let dir = (c.direction.user_id, Role::Direction.as_str());
+    let prof = (c.prof.user_id, Role::Prof.as_str());
+    let parent = (c.parent_lea.user_id, Role::Parent.as_str());
+    assert!(ent.programmes_lister(etab, parent.0, parent.1).await.is_err());
+    let n = NouveauProgramme {
+        intitule: "EVARS collège".into(),
+    };
+    assert!(ent.programme_creer(etab, prof.0, prof.1, n.clone()).await.is_err());
+    let p = ent.programme_creer(etab, dir.0, dir.1, n).await.unwrap();
+    // Une classe de l'année courante avec son niveau, s'il y en a dans le jeu de labo.
+    let classe: Option<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT c.id, c.niveau_id FROM ent_classe c
+           JOIN ent_annee_scolaire a ON a.id = c.annee_id
+          WHERE c.etablissement_id = $1 AND a.courante AND c.niveau_id IS NOT NULL LIMIT 1",
+    )
+    .bind(etab)
+    .fetch_optional(ent.pool_verif())
+    .await
+    .unwrap();
+    let Some((classe_id, niveau_id)) = classe else {
+        nettoyer(&ent, etab).await;
+        return;
+    };
+    let seance = NouvelleSeanceType {
+        niveau_id,
+        rang: 1,
+        theme: "Consentement".into(),
+        contrainte: "libre".into(),
+    };
+    let p = ent.programme_seance_ajouter(etab, dir.0, dir.1, p.id, seance.clone()).await.unwrap();
+    assert!(ent.programme_seance_ajouter(etab, dir.0, dir.1, p.id, seance).await.is_err());
+    let sid = p.seances[0].id;
+    let saisie = SaisiePositionnement {
+        classe_id: Some(classe_id),
+        idee: Some("Débat".into()),
+        ..Default::default()
+    };
+    let v = ent.programme_positionner(etab, prof.0, prof.1, sid, saisie.clone()).await.unwrap();
+    assert_eq!(v.positionnements[0].statut, "propose");
+    let id = v.positionnements[0].id;
+    assert!(ent.programme_positionner(etab, dir.0, dir.1, sid, saisie.clone()).await.is_err());
+    let refus = |commentaire: Option<&str>| DecisionPositionnement {
+        decision: "refuse".into(),
+        commentaire: commentaire.map(str::to_string),
+    };
+    assert!(ent.programme_decider(etab, prof.0, prof.1, id, refus(Some("x"))).await.is_err());
+    assert!(ent.programme_decider(etab, dir.0, dir.1, id, refus(None)).await.is_err());
+    ent.programme_decider(etab, dir.0, dir.1, id, refus(Some("Pas ce créneau")))
+        .await
+        .unwrap();
+    // Un refus libère la classe ; le responsable positionne et c'est validé d'emblée.
+    let v = ent.programme_positionner(etab, dir.0, dir.1, sid, saisie).await.unwrap();
+    assert_eq!(v.couverture.iter().find(|x| x.classe_id == classe_id).unwrap().validees, 1);
+    nettoyer(&ent, etab).await;
+}

@@ -98,4 +98,17 @@ class AutorisationsTest {
     private companion object {
         fun <T> ListSerializer(s: kotlinx.serialization.KSerializer<T>) = kotlinx.serialization.builtins.ListSerializer(s)
     }
+
+    @Test
+    fun traduction_au_choix_francais_par_defaut_et_signature_s2() {
+        val a = accord()
+        assertFalse(Autorisations.seSigne(a))
+        assertEquals("fr", Autorisations.langueInitiale(a))
+        val t = a.copy(preuveMin = "S2", traductions = listOf(TraductionAccord("en", "Photos on the website.")), languePreferee = "en")
+        assertTrue(Autorisations.seSigne(t))
+        assertEquals("en", Autorisations.langueInitiale(t))
+        assertEquals("Photos on the website.", Autorisations.texte(t, "en"))
+        assertEquals("Photos sur le site.", Autorisations.texte(t, "fr"))
+        assertEquals("fr", Autorisations.langueInitiale(t.copy(languePreferee = "ar")))
+    }
 }

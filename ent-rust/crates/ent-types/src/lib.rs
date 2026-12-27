@@ -15,12 +15,15 @@
 
 pub mod absences_personnels;
 pub mod acces_traces;
+pub mod accords_coherence;
 pub mod accords_renouvellement;
 pub mod accueil;
 pub mod accueil_public;
 pub mod afaire;
 pub mod agenda;
+pub mod agenda_programmes;
 pub mod agenda_reunion;
+pub mod agenda_sessions;
 pub mod annee_jalons;
 pub mod anniversaires;
 pub mod annuaire_tel;

@@ -129,6 +129,8 @@ pub struct BilanPassagesQuotidiens {
     pub regie_relances: usize,
     /// Rappels à l'organisateur et relances d'autorisation aux familles des sorties (socle 42).
     pub voyages_rappels_relances: usize,
+    /// Incohérences accord / usage nouvellement détectées (socle 18, lot FO5 ; FRM-214).
+    pub incoherences_accords: usize,
     /// Étapes en échec (journalisées ; l'étape suivante et l'établissement suivant sont traités).
     pub erreurs: usize,
 }
@@ -151,6 +153,7 @@ impl BilanPassagesQuotidiens {
         self.cdi_relances += autre.cdi_relances;
         self.regie_relances += autre.regie_relances;
         self.voyages_rappels_relances += autre.voyages_rappels_relances;
+        self.incoherences_accords += autre.incoherences_accords;
         self.erreurs += autre.erreurs;
     }
 }
@@ -288,6 +291,14 @@ impl PgEnt {
             Err(e) => {
                 b.erreurs += 1;
                 tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : fin du jour de l'établissement illisible");
+            }
+        }
+        // Socle 18 (FO5) : contrôle de rattrapage des usages déclarés.
+        match self.accords_coherence_passage(etab, jour).await {
+            Ok(n) => b.incoherences_accords += n,
+            Err(e) => {
+                b.erreurs += 1;
+                tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : cohérence des accords en échec");
             }
         }
         // Arrêt automatique des notes à la date d'arrêt (réglage `arret_auto`), au jour de l'établissement.

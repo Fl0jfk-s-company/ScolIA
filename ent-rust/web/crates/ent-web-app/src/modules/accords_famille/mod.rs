@@ -1,13 +1,18 @@
 //! Autorisations à signer (socle 18), côté famille et élève : `/web/autorisations`. Dont l'autorisation annuelle de
 //! sortie d'internat, sans laquelle aucune sortie ne peut être demandée.
 
+pub mod coherence;
 mod modele;
 pub mod reglages;
 pub mod suivi;
 
-use ent_web_api::{AccordsDuSujet, ApiError, MonAccordFamille};
+use ent_types::documents_signature::{SignerCodeDto, SignerPasskeyDto};
+use ent_web_api::{
+    lien_document_a_signer, AccordsDuSujet, ApiError, DemandeSignatureAccord, MonAccordFamille,
+};
 use ent_web_ui::{
-    AccesRefuse, Badge, Bouton, Confirmation, EnTetePage, EtatVide, Selection, Squelette, TonEtat,
+    AccesRefuse, Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Selection,
+    Squelette, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -16,7 +21,7 @@ use uuid::Uuid;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
-use modele::{choix_initial, decisions, etat};
+use modele::{choix_initial, decisions, etat, nom_langue, se_signe, traduction};
 
 #[component]
 pub fn PageAutorisationsFamille() -> impl IntoView {
@@ -28,6 +33,7 @@ pub fn PageAutorisationsFamille() -> impl IntoView {
         <EnTetePage titre="Autorisations à signer".to_string()
             sous_titre="Votre réponse reste la vôtre : l'autre responsable ne la voit pas.".to_string()/>
         <RetourEcriture ecriture=ecriture/>
+        <UsagesDeMesAccords/>
         {move || match liste.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des autorisations…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Cet écran est réservé aux familles et aux élèves."/> }.into_any(),
@@ -46,6 +52,30 @@ pub fn PageAutorisationsFamille() -> impl IntoView {
                 }
             }
         }}
+    }
+}
+
+/// « Où mes accords servent » (FRM-217) : rien n'est affiché tant qu'aucun usage n'est déclaré.
+#[component]
+fn UsagesDeMesAccords() -> impl IntoView {
+    let usages = LocalResource::new(|| async { session::client().accords_mes_usages().await });
+    view! {
+        {move || usages.get().and_then(Result::ok).filter(|l| !l.is_empty()).map(|l| view! {
+            <section class="pile">
+                <h2 class="vs-section-titre">"Où vos accords sont utilisés"</h2>
+                <ul class="jvs-liste">
+                    {l.into_iter().map(|u| view! {
+                        <li class="jvs-ligne">
+                            {format!(
+                                "{} : {} ({}, {}), depuis le {}",
+                                u.prenom, u.intitule, u.objet, u.usage,
+                                u.depuis.format("%d/%m/%Y")
+                            )}
+                        </li>
+                    }).collect_view()}
+                </ul>
+            </section>
+        })}
     }
 }
 
@@ -84,12 +114,33 @@ fn CarteAccord(
             ouvert.set(ok);
         }
     };
+    let signature = se_signe(&accord);
+    // La préparation n'a pas de rechargement : la carte doit garder la demande à l'écran.
+    let preparation = Ecriture::nouveau(Callback::new(|_| {}));
+    let demande = RwSignal::new(None::<DemandeSignatureAccord>);
     let enregistrer = {
         let code = accord.objet_code.clone();
         Callback::new(move |_| {
             let Some(usages) = a_envoyer() else {
                 return;
             };
+            if signature {
+                let code = code.clone();
+                preparation.lancer(async move {
+                    let d = session::client()
+                        .preparer_signature_accord(&code, eleve_id, &usages)
+                        .await?;
+                    let phrase = if d.enregistree {
+                        ecriture.lancer(async { Ok("Votre refus est enregistré.".to_string()) });
+                        "Votre refus est enregistré."
+                    } else {
+                        demande.set(Some(d));
+                        "Relisez le document puis signez-le."
+                    };
+                    Ok(phrase.to_string())
+                });
+                return;
+            }
             let code = code.clone();
             ecriture.lancer(async move {
                 session::client()
@@ -123,15 +174,153 @@ fn CarteAccord(
         <article class="pile carte">
             <h3>{accord.libelle.clone()}</h3>
             <p><Badge libelle=statut ton=ton/></p>
-            {(!accord.texte.is_empty()).then(|| view! { <p class="msg__corps">{accord.texte.clone()}</p> })}
+            <Texte accord=accord.clone() base=base.clone()/>
             {champs}
             {move || manque.get().then(|| view! { <p class="ui-champ__erreur" role="alert">"Répondez à chaque ligne."</p> })}
             <div class="abs-carte__actions">
                 <Bouton on_click=Callback::new(verifier)>"Signer ma réponse"</Bouton>
             </div>
+            <RetourEcriture ecriture=preparation/>
+            {move || demande.get().map(|d| view! { <Signature demande=d ecriture=ecriture/> })}
             <Confirmation ouvert=ouvert id=format!("{base}-confirmer") titre="Signer votre réponse ?"
                 message="Elle est datée et conservée. Vous pourrez la changer ici."
                 libelle_confirmer="Signer" libelle_annuler="Relire" on_confirmer=enregistrer/>
         </article>
     }
+}
+
+/// Le texte de l'accord : la traduction choisie, et le français, qui fait foi, toujours à portée.
+#[component]
+fn Texte(accord: MonAccordFamille, base: String) -> impl IntoView {
+    let francais = accord.texte.clone();
+    if francais.is_empty() {
+        return ().into_any();
+    }
+    if accord.traductions.is_empty() {
+        return view! { <p class="msg__corps">{francais}</p> }.into_any();
+    }
+    let langue = RwSignal::new(
+        accord
+            .langue_preferee
+            .clone()
+            .unwrap_or_else(|| "fr".to_string()),
+    );
+    let mut options = vec![("fr".to_string(), nom_langue("fr"))];
+    options.extend(
+        accord
+            .traductions
+            .iter()
+            .map(|t| (t.langue.clone(), nom_langue(&t.langue))),
+    );
+    view! {
+        <Selection id=format!("{base}-langue") libelle="Langue du texte" valeur=langue options=options/>
+        {move || {
+            let l = langue.get();
+            match traduction(&accord, &l) {
+                None => view! { <p class="msg__corps">{francais.clone()}</p> }.into_any(),
+                Some(t) => view! {
+                    <p class="msg__corps" lang=l.clone() dir="auto">{t.to_string()}</p>
+                    <details>
+                        <summary>"Texte français (il fait foi)"</summary>
+                        <p class="msg__corps" lang="fr">{francais.clone()}</p>
+                    </details>
+                }.into_any(),
+            }
+        }}
+    }
+    .into_any()
+}
+
+/// Signature du document préparé : clé d'accès, ou code par SMS quand l'accord l'admet. La réponse n'est enregistrée
+/// qu'une fois le document signé.
+#[component]
+fn Signature(demande: DemandeSignatureAccord, ecriture: Ecriture) -> impl IntoView {
+    let (Some(demande_id), Some(signataire)) = (demande.demande_id, demande.signataire_id) else {
+        return ().into_any();
+    };
+    let par_passkey = demande.modes.iter().any(|m| m == "passkey");
+    let par_code = demande.modes.iter().any(|m| m == "code_sms");
+    let defi_code = RwSignal::new(None::<Uuid>);
+    let code = RwSignal::new(String::new());
+    let signer_passkey = move |_| {
+        ecriture.lancer(async move {
+            let defi = session::client().signature_defi_passkey(signataire).await?;
+            let credential = crate::noyau::webauthn::signer_defi(&defi.options)
+                .await
+                .map_err(ApiError::Invalide)?;
+            session::client()
+                .signature_passkey(&SignerPasskeyDto {
+                    defi_id: defi.defi_id,
+                    credential,
+                })
+                .await?;
+            session::client()
+                .conclure_signature_accord(demande_id)
+                .await?;
+            Ok("Votre réponse est signée et enregistrée.".to_string())
+        });
+    };
+    let envoyer = Ecriture::nouveau(Callback::new(|_| {}));
+    let envoyer_code = move |_| {
+        envoyer.lancer(async move {
+            let d = session::client().signature_envoyer_code(signataire).await?;
+            defi_code.set(Some(d.defi_id));
+            Ok(format!("Un code vient d'être envoyé à {}.", d.canal_masque))
+        });
+    };
+    let signer_code = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let Some(defi_id) = defi_code.get_untracked() else {
+            return;
+        };
+        let saisi = code.get_untracked().trim().to_string();
+        ecriture.lancer(async move {
+            session::client()
+                .signature_code(
+                    signataire,
+                    &SignerCodeDto {
+                        defi_id,
+                        code: saisi,
+                    },
+                )
+                .await?;
+            session::client()
+                .conclure_signature_accord(demande_id)
+                .await?;
+            Ok("Votre réponse est signée et enregistrée.".to_string())
+        });
+    };
+    let conclure = move |_| {
+        ecriture.lancer(async move {
+            session::client()
+                .conclure_signature_accord(demande_id)
+                .await?;
+            Ok("Votre réponse est signée et enregistrée.".to_string())
+        });
+    };
+    if demande.signee {
+        return view! {
+            <Bouton en_cours=ecriture.en_cours on_click=Callback::new(conclure)>"Enregistrer ma réponse signée"</Bouton>
+        }
+        .into_any();
+    }
+    view! {
+        <div class="abs-carte__actions">
+            <a class="ui-btn ui-btn--secondaire" href=lien_document_a_signer(signataire)>"Lire le document à signer"</a>
+            {par_passkey.then(|| view! {
+                <Bouton en_cours=ecriture.en_cours on_click=Callback::new(signer_passkey)>"Signer avec ma clé d'accès"</Bouton>
+            })}
+            {par_code.then(|| view! {
+                <Bouton variante=Variante::Secondaire en_cours=envoyer.en_cours on_click=Callback::new(envoyer_code)>"Recevoir un code"</Bouton>
+            })}
+        </div>
+        <RetourEcriture ecriture=envoyer/>
+        {move || defi_code.get().map(|_| view! {
+            <form class="ra-formulaire" on:submit=signer_code novalidate>
+                <ChampTexte id=format!("acc-code-{signataire}") libelle="Code reçu" valeur=code inputmode="numeric" autocomplete="one-time-code"/>
+                <Bouton soumettre=true en_cours=ecriture.en_cours>"Valider le code"</Bouton>
+            </form>
+        })}
+    }
+    .into_any()
 }

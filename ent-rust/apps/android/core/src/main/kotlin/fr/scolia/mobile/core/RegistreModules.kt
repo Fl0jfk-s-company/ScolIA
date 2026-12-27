@@ -124,6 +124,7 @@ object RegistreModules {
         Procurations.DECLARATION,
         MesRendezVous.DECLARATION,
         Reunions.DECLARATION,
+        SeancesPlaces.DECLARATION,
     )
 
     fun priorite(m: Module): Int? = declarations.firstOrNull { it.module == m }?.priorite

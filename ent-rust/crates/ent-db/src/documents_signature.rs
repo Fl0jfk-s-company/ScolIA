@@ -280,6 +280,21 @@ pub const NATURES_SIGNATURE: &[NatureSignature] = &[
         echeance_jours: 21,
         lien_personnel: true,
     },
+    // Accord du socle 18 : le décideur signe seul son propre document ; une preuve S2 ne se fait que par clé d'accès.
+    NatureSignature {
+        code: "accords.autorisation",
+        libelle: "Accord de la famille",
+        regle: RegleAccord::Un,
+        ordre: Ordre::Parallele,
+        eleve_cosigne: false,
+        modes_possibles: &[Passkey, CodeSms],
+        modes_defaut: &[Passkey, CodeSms],
+        modes_faibles: &[],
+        horodatage_defaut: false,
+        g0_admis: false,
+        echeance_jours: 14,
+        lien_personnel: false,
+    },
     // Autorisation courante (sortie, voyage) : un responsable suffit.
     NatureSignature {
         code: "voyages.autorisation_parentale",

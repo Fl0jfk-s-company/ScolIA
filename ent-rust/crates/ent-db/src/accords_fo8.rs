@@ -346,10 +346,12 @@ impl PgEnt {
             choix.push(ChoixUsage { code: code.clone(), accorde: true });
         }
         let saisie = DecisionSaisie { objet_code: d.objet_code, eleve_id: d.eleve_id, usages: choix };
+        let (objet, eleve) = (saisie.objet_code.clone(), saisie.eleve_id);
         let (tx, m) = self
             .decider_dans_tx_ex(tx, etab, user, saisie, Preuve::Port(&SignatureAbsente), false, None, true)
             .await?;
         tx.commit().await.map_err(db)?;
+        self.accords_reverifier(etab, &objet, eleve).await;
         Ok(m)
     }
 
