@@ -18,6 +18,7 @@ struct EcranInstances: View {
 
     var body: some View {
         List {
+            VotesEnSeance(modele: modele)
             MesElectionsEtSeances(modele: modele)
             Section("Mes mandats") {
                 Chargeur(modele: modele, cle: "instances-mes-mandats", charger: {
@@ -52,7 +53,9 @@ struct EcranMesInstances: View {
 
     var body: some View {
         List {
+            VotesEnSeance(modele: modele)
             MesElectionsEtSeances(modele: modele)
+            RepresentantsParents(modele: modele)
             ElusAccordsEtProjets(modele: modele)
         }
             .navigationTitle("Mes instances")
@@ -89,6 +92,102 @@ private struct MesElectionsEtSeances: View {
                     Ligne(titre: "\(d.seance.instanceLibelle) n° \(d.seance.numero)", detail: "\(dateFr(d.seance.dateSeance)) à \(d.seance.heure)")
                     ForEach(d.points.indices, id: \.self) { i in Text(Instances.libellePoint(d.points[i])) }
                 }
+            }
+        }
+    }
+}
+
+/// Absent tant que le vote sur tablette est éteint ou qu'aucun vote ne me concerne.
+private struct VotesEnSeance: View {
+    let modele: AppModele
+    @State private var version = 0
+    @State private var message: String?
+
+    var body: some View {
+        Chargeur(modele: modele, cle: "instances-votes-\(version)", charger: {
+            do { return direct(try await modele.client!.mesVotesSeance()) }
+            catch ErreurApi.interdit { return direct(VoteSeanceMobile()) }
+            catch ErreurApi.introuvable { return direct(VoteSeanceMobile()) }
+        }) { r, _ in
+            if r.actif && !r.scrutins.isEmpty {
+                Section("Votes en séance") {
+                    if let message { Text(message) }
+                    ForEach(r.scrutins) { s in
+                        Ligne(titre: s.intitule, detail: "\(s.instanceLibelle) : \(s.votants) voix sur \(s.attendus)\(s.secret ? ", vote secret" : "")")
+                        if s.mesVoix > 0 {
+                            Text("Il vous reste \(s.mesVoix) voix à exprimer.")
+                            ForEach(choixVoteSeance, id: \.code) { c in
+                                Button(c.libelle) {
+                                    Task {
+                                        do {
+                                            try await modele.client!.voterEnSeance(s.id, choix: c.code)
+                                            message = "Voix enregistrée."
+                                        } catch { message = "Vote impossible." }
+                                        version += 1
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct RepresentantsParents: View {
+    let modele: AppModele
+    @State private var version = 0
+    @State private var message: String?
+    @State private var sujet = ""
+    @State private var texte = ""
+    @State private var reponse = ""
+
+    private func envoyer(_ action: @escaping () async throws -> Void) {
+        Task {
+            do {
+                try await action()
+                sujet = ""; texte = ""; reponse = ""
+                message = "Envoyé."
+                version += 1
+            } catch { message = "Envoi impossible." }
+        }
+    }
+
+    var body: some View {
+        Section("Représentants des parents") {
+            if let message { Text(message) }
+            Chargeur(modele: modele, cle: "instances-representants-\(version)", charger: {
+                do { return direct(try await modele.client!.espaceRepresentants()) }
+                catch ErreurApi.interdit { return direct(EspaceRepMobile()) }
+                catch ErreurApi.introuvable { return direct(EspaceRepMobile()) }
+            }) { r, _ in
+                ForEach(r.publications) { p in
+                    Ligne(titre: p.titre, detail: "\(p.auteur), \(p.destinataire)")
+                    Text(p.texte)
+                }
+                ForEach(r.fils) { f in
+                    Ligne(titre: f.sujet, detail: f.destinataire)
+                    ForEach(f.messages.indices, id: \.self) { i in
+                        Text("\(f.messages[i].deMoi ? "Vous" : f.messages[i].auteur) : \(f.messages[i].texte)")
+                    }
+                    if !reponse.isEmpty {
+                        Button("Envoyer ma réponse ici") { envoyer { try await modele.client!.repondreAuFil(f.id, texte: reponse) } }
+                    }
+                }
+                if !r.fils.isEmpty { TextField("Ma réponse", text: $reponse) }
+                if !r.destinations.isEmpty {
+                    TextField("Sujet", text: $sujet)
+                    TextField("Message", text: $texte)
+                    ForEach(r.destinations.indices, id: \.self) { i in
+                        let d = r.destinations[i]
+                        Button("Écrire à : \(d.libelle)") {
+                            envoyer { try await modele.client!.ecrireAuxRepresentants(classeId: d.classeId, sujet: sujet, texte: texte) }
+                        }
+                        .disabled(sujet.isEmpty || texte.isEmpty)
+                    }
+                }
+                if r.destinations.isEmpty && r.fils.isEmpty && r.publications.isEmpty { Text("Aucun représentant à joindre pour le moment.") }
             }
         }
     }

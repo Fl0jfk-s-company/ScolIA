@@ -835,6 +835,7 @@ fn SeanceVueEcran(d: SeanceDetail, ecr: Ecriture) -> impl IntoView {
     let etat = s.etat.clone();
     let preparable = etat == "preparation" || etat == "convoquee";
     let en_seance = etat == "ouverte";
+    let seance_id = s.id;
     let quorum = match (s.quorum_requis, d.quorum_atteint) {
         (Some(q), _) => format!("Quorum requis : {q} · membres comptés : {}", d.comptes),
         (None, Some(true)) => format!("Quorum atteint ({} membres comptés)", d.comptes),
@@ -871,7 +872,10 @@ fn SeanceVueEcran(d: SeanceDetail, ecr: Ecriture) -> impl IntoView {
                             {p.projet_texte.clone().map(|t| view! { <p class="inst-texte">{t}</p> })}
                             {p.vote.clone().map(|v| view! { <p>{format!("Pour {}, contre {}, abstentions {}, refus {} : {}", v.pour, v.contre, v.abstentions, v.refus, if v.adopte { "adopté" } else { "rejeté" })}</p> })}
                             {preparable.then(|| view! { <Action ecr=ecr chemin=format!("/seances/points/{pid}/retrait") libelle="Retirer le point" reussite="Point retiré."/> })}
-                            {votable.then(|| view! { <FormVote point=pid ecr=ecr/> })}
+                            {votable.then(|| view! {
+                                <crate::modules::representants::VoteTablette seance=seance_id point=pid ecr=ecr/>
+                                <FormVote point=pid ecr=ecr/>
+                            })}
                         </li>
                     }
                 }).collect_view()}</ol> }.into_any()
@@ -1189,7 +1193,9 @@ pub fn PageMesInstances() -> impl IntoView {
         />
         <p><a href=crate::modules::vie_eleves::ADRESSE_MES_PROJETS>"Mes projets (CVL, CVC)"</a></p>
         <p><a href=crate::modules::espace_elu::ADRESSE_ANNUAIRE>"Annuaire des élus"</a></p>
+        <p><a href=crate::modules::representants::ADRESSE_REPRESENTANTS>"Représentants des parents"</a></p>
         <RetourEcriture ecriture=ecr/>
+        <crate::modules::representants::MesVotesSeance/>
         {move || match donnees.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| donnees.refetch())/> }.into_any(),

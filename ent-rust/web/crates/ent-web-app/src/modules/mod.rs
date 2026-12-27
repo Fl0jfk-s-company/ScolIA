@@ -200,6 +200,7 @@ pub mod remplacements;
 pub mod remplacements_surveillants;
 pub mod rendez_vous;
 pub mod repartition;
+pub mod representants;
 pub mod restauration;
 pub mod restauration_reglages;
 pub mod rgpd_conformite;

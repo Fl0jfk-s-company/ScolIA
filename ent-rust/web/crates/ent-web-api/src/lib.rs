@@ -152,10 +152,15 @@ pub use vie_eleves::{
     ProjetEleves, SuiviProjets,
 };
 mod espace_elu;
+mod representants;
 pub use espace_elu::{
     AccordAsso, AnnuaireElus, AssociationGeree, AssociationPublique, ConservationElections,
     DureeConservation, ElectionAPurger, EluAnnuaire, ExportAssociation, MesAccords, PurgeElection,
     RepresentantAsso,
+};
+pub use representants::{
+    DesignationRep, DestinationRep, EspaceRepresentants, FilRep, MessageRep, PublicationRep,
+    ScrutinSeance, VoteSeanceEtat,
 };
 mod invitations;
 mod journee_vs;

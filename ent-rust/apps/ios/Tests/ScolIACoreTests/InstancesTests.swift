@@ -71,4 +71,18 @@ final class InstancesTests: XCTestCase {
         let projets = try await c.mesProjetsEleves()
         XCTAssertEqual(projets.projets.first?.titre, "Foyer des élèves")
     }
+
+    func testRepresentantsEtVoteDeSeanceSeDecodent() async throws {
+        let s = FauxServeur([
+            "GET /representants": (200, try fixture("representants")),
+            "GET /vote-seance/mes-votes": (200, try fixture("mes_votes_seance")),
+        ])
+        let c = ApiClient(baseURL: FauxServeur.base, transport: s, jeton: { "jeton" }, nouvelleCle: { "cle-neuve" })
+        let e = try await c.espaceRepresentants()
+        XCTAssertEqual(e.fils.first?.sujet, "Cantine")
+        XCTAssertNil(e.destinations.last?.classeId)
+        let v = try await c.mesVotesSeance()
+        XCTAssertTrue(v.actif)
+        XCTAssertEqual(v.scrutins.first?.mesVoix, 1)
+    }
 }

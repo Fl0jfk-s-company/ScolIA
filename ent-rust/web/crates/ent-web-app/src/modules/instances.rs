@@ -109,6 +109,8 @@ pub fn PageInstances() -> impl IntoView {
                     <li><a href=crate::modules::vie_eleves::ADRESSE_VIE_ELEVES>"Projets, formation des délégués et mandats"</a></li>
                     <li><a href=crate::modules::espace_elu::ADRESSE_ANNUAIRE>"Annuaire des élus"</a></li>
                     <li><a href=crate::modules::espace_elu::ADRESSE_ASSOCIATIONS>"Associations de parents d'élèves"</a></li>
+                    <li><a href=crate::modules::representants::ADRESSE_REPRESENTANTS>"Représentants des parents"</a></li>
+                    <li><a href=crate::modules::representants::ADRESSE_DESIGNATIONS>"Désigner les représentants des classes"</a></li>
                     <li><a href=crate::modules::espace_elu::ADRESSE_CONSERVATION>"Conservation et destruction des élections"</a></li>
                 </ul>
                 <ListeInstances/>
