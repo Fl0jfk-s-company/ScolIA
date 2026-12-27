@@ -3,8 +3,7 @@
 //! jamais tranchée d'office : la ligne reste « à vérifier ». Aucune invitation n'est envoyée.
 
 use ent_types::personnels::{
-    ModifierIdentiteBody,
-    AgentFonctionBody,
+    AgentFonctionBody, ModifierIdentiteBody,
     CreerAgentBody, EngagementBody, ImportPersonnelBody, LigneImportDto, PersonneAgentBody,
     ResultatImportPersonnelDto,
 };
