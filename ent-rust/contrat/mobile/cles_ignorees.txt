@@ -47,14 +47,12 @@ ios messages_fil:fil.archive — modèle iOS en retard sur Android (le cœur Kot
 ios messages_fil:fil.created_at — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios messages_fil:fil.created_by_user_id — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios messages_fil:fil.priorite — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
-ios messages_fil:messages[].auteur_user_id — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios messages_fil:messages[].lu_par_moi — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios messages_fil:messages[].nb_accuses — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios messages_fils:[].archive — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios messages_fils:[].created_at — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios messages_fils:[].created_by_user_id — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios messages_fils:[].priorite — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
-ios messages_repondre:auteur_user_id — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios messages_repondre:lu_par_moi — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios messages_repondre:nb_accuses — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios note_periodes:[].date_debut — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md

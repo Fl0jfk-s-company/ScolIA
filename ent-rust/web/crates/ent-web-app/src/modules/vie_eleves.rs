@@ -49,7 +49,7 @@ fn Projet(p: ProjetEleves) -> impl IntoView {
             <Badge libelle=libelle_etat_projet(&p.etat) ton=TonEtat::Info/>
             {p.en_retard.then(|| view! { " " <Badge libelle="Réponse en retard" ton=TonEtat::Mal/> })}
         </p>
-        <p>{format!("{} · déposé par {} le {} · réponse attendue avant le {}",
+        <p>{format!("{} · déposé par {} le {} · réponse attendue au plus tard le {}",
             p.instance_libelle, p.porteur_nom, p.depose_le.format("%d/%m/%Y"), p.echeance.format("%d/%m/%Y"))}</p>
         <p style="white-space:pre-line">{p.description.clone()}</p>
         {p.porteurs_texte.clone().map(|t| view! { <p>{format!("Avec : {t}")}</p> })}
