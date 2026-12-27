@@ -2590,6 +2590,16 @@ async fn sso_oidc_rattachement_et_refus_des_inconnus() {
         .expect("mise à jour SSO");
     assert_eq!(provider.redirect_uri, idp.redirect_uri);
     assert_eq!(provider.scopes, "openid email");
+    // Socle 9, lot X8 : la connexion externe est éteinte tant que l'établissement ne l'a pas ouverte.
+    assert!(ent.list_oidc_providers_public(etab).await.unwrap().is_empty());
+    ent.sso_reglage_definir_a(
+        etab,
+        cast.direction.user_id,
+        Role::Direction.as_str(),
+        ent_types::sso::SsoReglage { actif: true, passkey_personnel: false },
+    )
+    .await
+    .expect("ouverture de la connexion externe");
     assert_eq!(
         ent.list_oidc_providers_public(etab).await.unwrap().len(),
         1,
