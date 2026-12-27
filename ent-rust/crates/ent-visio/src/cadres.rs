@@ -77,6 +77,11 @@ pub fn cadre(c: Contexte) -> Cadre {
             titre_neutre: true,
             ..base
         },
+        // Salle d'essai personnelle (VIS-252) : une seule personne, rien d'écrit ni d'enregistré.
+        Contexte::Essai => Cadre {
+            eleves_admis: true,
+            ..base
+        },
         Contexte::Continuite => Cadre {
             eleves_admis: true,
             ..base

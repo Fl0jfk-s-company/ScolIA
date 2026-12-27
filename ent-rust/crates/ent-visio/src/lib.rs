@@ -14,10 +14,13 @@
 pub mod cadres;
 pub mod livekit;
 pub mod port;
+pub mod service;
+#[cfg(any(test, feature = "simule"))]
+pub mod simule;
 pub mod regles;
 pub mod vocab;
 
 pub use cadres::{cadre, Cadre};
-pub use port::{DemandeJeton, JetonMedia, ServeurMedia};
+pub use port::{DemandeJeton, DroitsMedia, JetonMedia, ServeurMedia};
 pub use regles::Refus;
 pub use vocab::{CauseFermeture, Contexte, EtatSalle, Qualite, RoleSalle, StatutPresence};

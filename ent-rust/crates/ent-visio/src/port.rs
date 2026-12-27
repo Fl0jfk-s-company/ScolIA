@@ -18,7 +18,21 @@ pub struct DemandeJeton {
     pub peut_publier: bool,
     pub peut_partager_ecran: bool,
     pub peut_moderer: bool,
+    /// Micro et caméra permis (verrous de l'hôte) ; sans effet si `peut_publier` est faux.
+    pub micro: bool,
+    pub camera: bool,
+    /// Envoi de données par le canal média. Faux pour un élève mineur : son chat passe par l'ENT (R-VI14).
+    pub donnees: bool,
     pub valide_jusqu_a: DateTime<Utc>,
+}
+
+/// Droits de publication d'une personne déjà connectée (R-VI16 : on retire, puis on rend le droit ; on n'allume jamais).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DroitsMedia {
+    pub micro: bool,
+    pub camera: bool,
+    pub ecran: bool,
+    pub donnees: bool,
 }
 
 /// Jeton rendu : valable pour se connecter, jamais réutilisable comme lien (R-VI1).
@@ -41,6 +55,13 @@ pub trait ServeurMedia {
     fn emettre_jeton(&self, d: &DemandeJeton) -> Result<JetonMedia, ErreurMedia>;
     /// Coupe une personne côté serveur média (R-VI3 : exclusion, fin de contexte, sortie du public).
     fn retirer(&self, salle: &str, identite: Uuid) -> Result<(), ErreurMedia>;
+    /// Change les droits de publication d'une personne connectée (couper un micro, verrouiller, rendre la parole).
+    fn appliquer_droits(
+        &self,
+        salle: &str,
+        identite: Uuid,
+        droits: DroitsMedia,
+    ) -> Result<(), ErreurMedia>;
     /// Ferme la salle pour tous.
     fn fermer(&self, salle: &str) -> Result<(), ErreurMedia>;
 }
@@ -65,6 +86,9 @@ mod tests {
         fn retirer(&self, _: &str, _: Uuid) -> Result<(), ErreurMedia> {
             Ok(())
         }
+        fn appliquer_droits(&self, _: &str, _: Uuid, _: DroitsMedia) -> Result<(), ErreurMedia> {
+            Ok(())
+        }
         fn fermer(&self, _: &str) -> Result<(), ErreurMedia> {
             Ok(())
         }
@@ -85,6 +109,9 @@ mod tests {
                 peut_publier: true,
                 peut_partager_ecran: false,
                 peut_moderer: false,
+                micro: true,
+                camera: true,
+                donnees: true,
                 valide_jusqu_a: fin,
             })
             .unwrap();

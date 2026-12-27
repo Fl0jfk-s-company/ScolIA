@@ -660,8 +660,22 @@ mod internat_rentree;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::internat_repo;
 mod accueil_ac0;
+mod visio_classe;
+mod visio_classe_acces;
+mod visio_classe_invites;
+mod visio_classe_outils;
+mod visio_classe_presence;
 mod visio_rdv;
 mod visio_vi1;
+pub use visio_classe::{
+    AppelEntrant, EntreeClasse, EtatClasse, ModerationVisio, MessageVisio, ParticipantVisio,
+    ReglagesVisio, SalleDuJour,
+};
+pub use visio_classe_invites::{EntreeInvite, InvitationVisio, NouvelleInvitation};
+pub use visio_classe_outils::{
+    AttenteRdv, PreferencesVisio, SondageVisio, SousGroupeVisio,
+};
+pub use visio_classe_presence::{DistanceVisio, EntreeHistorique, NouvelleDistance, PresenceVisio};
 pub use visio_rdv::EntreeVisio;
 mod conseils_b1;
 mod conseils_b2;
@@ -1834,6 +1848,8 @@ mod tests_orientation_b8a;
 mod tests_orientation_fiches;
 #[cfg(all(test, feature = "labo"))]
 mod tests_visio_vi1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_visio_classe;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ia_ch1;
 #[cfg(all(test, feature = "labo"))]

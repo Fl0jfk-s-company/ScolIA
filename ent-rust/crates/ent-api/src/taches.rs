@@ -410,6 +410,25 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                 }
             })
         };
+        // Socle 33 : rappels des rendez-vous en visio et fermeture des salles dépassées.
+        {
+            let ent = state.ent.clone();
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                    let media = crate::visio_classe_media::serveur_media().ok().map(|(_, m)| m);
+                    if let Some(Err(e)) = ent
+                        .tache_de_fond_valeur("visio.passage", &instance_id(), || {
+                            ent.visio_passage_tache(media.as_deref(), chrono::Utc::now())
+                        })
+                        .await
+                        .transpose()
+                    {
+                        tracing::warn!(error = %e, "passage de la visioconférence en échec");
+                    }
+                }
+            });
+        }
         let rappels = {
             let ent = state.ent.clone();
             tokio::spawn(async move {
