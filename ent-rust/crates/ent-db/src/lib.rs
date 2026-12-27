@@ -357,8 +357,11 @@ pub mod formulaires;
 pub mod accords;
 mod accords_service;
 pub mod accords_fo3;
+pub mod accords_fo5;
 pub mod accords_fo8;
 pub mod accords_guichet;
+pub mod accords_signature;
+pub mod accords_traduction;
 pub mod frm_moteur;
 mod frm_service;
 pub mod frm_anonyme;
@@ -374,8 +377,10 @@ pub mod agenda;
 pub mod agenda_abonnements;
 pub mod agenda_accueil;
 pub mod agenda_lieux;
+pub mod agenda_programmes;
 pub mod agenda_rdv;
 pub mod agenda_reunion;
+pub mod agenda_sessions;
 pub mod rencontres;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::champs_chiffres;
@@ -572,6 +577,8 @@ mod tests_formulaires_fo2;
 mod tests_formulaires_fo4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_accords_fo3;
+#[cfg(test)]
+mod tests_accords_fo5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_agenda_ag0;
 #[cfg(all(test, feature = "labo"))]
@@ -582,6 +589,8 @@ mod tests_agenda_ag3;
 mod tests_agenda_ag4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_agenda_ag5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_agenda_ag6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_agenda_l12;
 mod ecole_e0;

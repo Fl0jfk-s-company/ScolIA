@@ -365,10 +365,12 @@ impl PgEnt {
             date_papier,
             agent: acteur,
         };
+        let (objet, eleve) = (saisie.objet_code.clone(), saisie.eleve_id);
         let (tx, m) = self
             .decider_dans_tx(tx, etab, s.decideur_user_id, saisie, preuve, false, None)
             .await?;
         tx.commit().await.map_err(db)?;
+        self.accords_reverifier(etab, &objet, eleve).await;
         Ok(m)
     }
 }

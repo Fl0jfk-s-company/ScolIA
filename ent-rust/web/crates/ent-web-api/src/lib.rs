@@ -13,6 +13,7 @@
 
 use serde::{Deserialize, Serialize};
 
+mod accords_coherence;
 mod accords_famille;
 mod accords_guichet;
 mod accords_reglages;
@@ -29,6 +30,7 @@ mod accueil_public;
 mod afaire;
 mod agenda;
 mod agenda_reunion;
+mod agenda_sessions;
 mod agenda_suite;
 mod appel;
 mod apprentissage_calendrier;

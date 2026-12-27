@@ -11,6 +11,7 @@ pub mod accueil_jour;
 pub mod campagnes;
 pub mod creneau;
 pub mod modele;
+pub mod programmes;
 pub mod rdv;
 pub mod rdv_creation;
 pub mod reunions;
@@ -19,6 +20,7 @@ pub mod salles_actions;
 pub mod salles_formulaire;
 pub mod salles_grille;
 pub mod salles_reglages;
+pub mod sessions;
 
 use chrono::NaiveDate;
 use ent_types::agenda::{

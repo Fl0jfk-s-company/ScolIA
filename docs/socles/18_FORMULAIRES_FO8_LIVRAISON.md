@@ -35,3 +35,9 @@ Tests de base de données (`tests_accords_fo8`, normal et RLS stricte), régress
 ## Suite du 2026-12-26 : relances (FRM-209)
 
 Migration `7205_acc_relance` (un envoi au plus par campagne et par jour), `POST /accords/campagne/relancer` (droit `autorisations.gerer`, avis neutre aux comptes qui ont encore un choix expiré et peuvent le décider), bouton avec confirmation sur `/web/frm/campagne`. Reste : traductions des textes, écran mobile (rien de nouveau : l'avis arrive par les notifications).
+
+## Suite du 2026-12-27 : traductions et écrans de signature (à compiler et tester)
+
+- Traductions : migration `7209_acc_traduction` (par version publiée, français jamais remplacé, aucune traduction automatique), saisie sur `/web/autorisations/reglages` (`autorisations.parametrer`), lecture famille web, Android et iOS avec le français toujours affiché.
+- Signature (FO3) : migration `7208_acc_signature_demande`, nature `accords.autorisation`, routes `POST /accords/signature/preparer` et `/conclure`. Seuls les accords à preuve **S2** passent par un document signé ; les accords S1 se répondent comme avant.
+- Limites : comme tout document, rien ne s'émet en production sans le vrai cachet ; objets à sujet « personne » non couverts ; renouvellement de rentrée non traduit et toujours refusé en S2 ; aucun essai de base écrit pour ces deux parcours.

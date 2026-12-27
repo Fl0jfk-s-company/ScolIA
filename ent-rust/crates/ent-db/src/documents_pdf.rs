@@ -270,6 +270,11 @@ impl RenduDocument for RenduPdfDocuments {
                 let nb_pages = compter_pages(&octets);
                 Ok(DocumentRendu { octets, nb_pages: nb_pages.max(1) })
             }
+            FamilleTrame::Contrat if d.nature.code == crate::documents::ACCORD_FAMILLE.code => {
+                let octets = crate::accords_signature::rendre(d)?;
+                let nb_pages = compter_pages(&octets);
+                Ok(DocumentRendu { octets, nb_pages: nb_pages.max(1) })
+            }
             _ => Err(ErreurRendu::Impossible(
                 "famille de nature non prise en charge par ce moteur".into(),
             )),
