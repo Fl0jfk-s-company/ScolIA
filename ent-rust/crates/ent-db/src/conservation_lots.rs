@@ -544,6 +544,23 @@ impl PgEnt {
         if l.objets == 0 {
             return Err(EntDbError::ConflitDossier("un lot vide ne se valide pas"));
         }
+        // Un tri des dossiers d'élèves se note avant validation (« aucun » est un choix explicite) : sinon tout serait
+        // anonymisé sans qu'on ait rien mis de côté pour les archives.
+        if l.sort_final == "tri" && l.categorie == "scol.dossier" {
+            let tri_fait: bool = sqlx::query_scalar(
+                "SELECT critere_tri IS NOT NULL FROM cons_lot WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(lot)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if !tri_fait {
+                return Err(EntDbError::ConflitDossier(
+                    "choisissez d'abord les dossiers à verser aux archives (ou « aucun »)",
+                ));
+            }
+        }
         let personne: Uuid = sqlx::query_scalar(
             "SELECT p.id FROM ent_personne p
               WHERE p.etablissement_id = $1 AND p.user_id = $2 AND p.fusionnee_dans IS NULL",
