@@ -113,6 +113,12 @@ async fn numero_d_astreinte_visible_la_semaine_seulement() {
     let l = c.ent.materiel_astreintes(&dir).await.unwrap();
     assert_eq!(l[0].telephone.as_deref(), Some("0600000000"));
     assert!(l[1].telephone.is_none() && !l[1].sans_numero);
+    // Le SMS d'alerte part au numéro de service de la semaine en cours ; les autres messages au numéro du compte.
+    let mut t = c.ent.pool().acquire().await.unwrap();
+    let alerte = crate::notifications::contacts_envoi(&mut t, c.etab, c.prof, crate::materiel_astreinte::KIND_ALERTE).await.unwrap().unwrap();
+    assert_eq!(alerte.telephone.as_deref(), Some("0600000000"));
+    let autre = crate::notifications::contacts_envoi(&mut t, c.etab, c.prof, "autre").await.unwrap().unwrap();
+    assert_ne!(autre.telephone.as_deref(), Some("0600000000"));
 }
 
 #[tokio::test]

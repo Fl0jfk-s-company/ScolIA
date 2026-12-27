@@ -55,7 +55,8 @@ async fn jour(c: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, EntDbError>
 
 async fn membre(c: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<(), EntDbError> {
     let ok: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 AND role NOT IN ('parent','eleve'))",
+        "SELECT EXISTS (SELECT 1 FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 AND role NOT IN ('parent','eleve')
+           AND COALESCE(etat, 'ouvert') = 'ouvert' AND (date_fin IS NULL OR date_fin >= ent_aujourdhui_etab($1)))",
     )
     .bind(etab)
     .bind(user)
@@ -366,6 +367,22 @@ impl PgEnt {
                 id
             }
         };
+        // Déclasser un passe général lèverait la réserve à la direction (remise, suite d'une perte).
+        if s.type_cle != "passe_general" && !direction(a) {
+            let type_actuel: Option<String> = sqlx::query_scalar(
+                "SELECT type_cle FROM ent_materiel_cles_cle WHERE etablissement_id = $1 AND bien_id = $2",
+            )
+            .bind(a.etablissement_id)
+            .bind(id)
+            .fetch_optional(&mut *t)
+            .await
+            .map_err(db)?;
+            if type_actuel.as_deref() == Some("passe_general")
+                && reglage(&mut t, a.etablissement_id).await?.passe_general_direction
+            {
+                return Err(interdit());
+            }
+        }
         sqlx::query(
             "INSERT INTO ent_materiel_cles_cle (etablissement_id, bien_id, type_cle) VALUES ($1,$2,$3)
              ON CONFLICT (etablissement_id, bien_id) DO UPDATE SET type_cle = $3",

@@ -327,6 +327,37 @@ pub(crate) async fn contacts_de(
     }))
 }
 
+/// Contacts à retenir pour une nature d'envoi. Alerte d'astreinte : le SMS part au « téléphone de service » saisi sur la
+/// semaine en cours de la personne, à défaut au numéro de son compte.
+pub(crate) async fn contacts_envoi(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    user: Uuid,
+    kind: &str,
+) -> Result<Option<Contacts>, EntDbError> {
+    let Some(mut contacts) = contacts_de(conn, etab, user).await? else {
+        return Ok(None);
+    };
+    if kind == crate::materiel_astreinte::KIND_ALERTE {
+        let service: Option<String> = sqlx::query_scalar(
+            "SELECT s.telephone_service FROM ent_astreinte_semaine s
+               JOIN ent_agent a ON a.etablissement_id = s.etablissement_id AND a.id = s.agent_id
+               JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+              WHERE s.etablissement_id = $1 AND p.user_id = $2 AND s.annulee_le IS NULL
+                AND ent_aujourdhui_etab($1) BETWEEN s.debut AND s.fin AND s.telephone_service IS NOT NULL",
+        )
+        .bind(etab)
+        .bind(user)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
+        if let Some(t) = service.filter(|t| !ent_sms::normalize_phone(t).is_empty()) {
+            contacts.telephone = Some(t);
+        }
+    }
+    Ok(Some(contacts))
+}
+
 /// Planifie les envois d'un message selon les préférences de la personne.
 /// Retourne le nombre d'envois nouvellement créés (0 si déjà planifiés).
 pub(crate) async fn planifier_envois(
@@ -334,7 +365,7 @@ pub(crate) async fn planifier_envois(
     e: &EnvoiAPlanifier<'_>,
     maintenant: DateTime<Utc>,
 ) -> Result<usize, EntDbError> {
-    let Some(contacts) = contacts_de(conn, e.etablissement_id, e.user_id).await? else {
+    let Some(contacts) = contacts_envoi(conn, e.etablissement_id, e.user_id, e.kind).await? else {
         return Ok(0);
     };
     let (pref, we) =
@@ -498,7 +529,7 @@ pub(crate) async fn notifier_personne_cibles(
     .await
     .map_err(db)?;
     e.notification_id = notif.map(|n| n.0);
-    let Some(contacts) = contacts_de(conn, e.etablissement_id, e.user_id).await? else {
+    let Some(contacts) = contacts_envoi(conn, e.etablissement_id, e.user_id, e.kind).await? else {
         return Ok(0);
     };
     let mut crees = 0usize;
@@ -1531,7 +1562,7 @@ impl Expediteur {
         maintenant: DateTime<Utc>,
     ) -> Result<Issue, EntDbError> {
         let mut c = TenantTx::begin(&self.pool, e.etablissement_id).await.map_err(db)?;
-        let Some(contacts) = contacts_de(&mut c, e.etablissement_id, e.destinataire_user_id).await?
+        let Some(contacts) = contacts_envoi(&mut c, e.etablissement_id, e.destinataire_user_id, &e.kind).await?
         else {
             return Ok(Issue::Ignore("destinataire_inconnu"));
         };
