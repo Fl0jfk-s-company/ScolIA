@@ -128,4 +128,288 @@ impl ApiClient {
         )
         .await
     }
+    /// `GET /pilotage/commentaires`.
+    pub async fn pil_commentaires(&self, periode: Uuid) -> Result<Vec<CommentaireDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/pilotage/commentaires?periode_id={periode}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /pilotage/commentaires` (droit `pilotage.commenter`).
+    pub async fn pil_commenter(&self, b: &CommenterBody) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/pilotage/commentaires", Some(corps(b)?))
+            .await
+    }
+
+    /// `DELETE /pilotage/commentaires/{id}` : retiré de l'affichage, conservé en base.
+    pub async fn pil_retirer_commentaire(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/pilotage/commentaires/{id}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /pilotage/export` : fichier CSV (droit `pilotage.exporter`), tracé par le serveur.
+    pub async fn pil_export(&self, code: &str, periode: Uuid) -> Result<Vec<u8>, ApiError> {
+        let (statut, octets) = crate::transport::envoyer_octets(
+            &self.url(&format!(
+                "/pilotage/export?code={code}&periode_id={periode}"
+            )),
+            self.auth(),
+        )
+        .await?;
+        if (200..300).contains(&statut) {
+            Ok(octets)
+        } else {
+            Err(ApiError::depuis_statut(
+                statut,
+                String::from_utf8_lossy(&octets).into_owned(),
+            ))
+        }
+    }
+
+    /// `GET /pilotage/exports` : journal des exports.
+    pub async fn pil_exports(&self) -> Result<Vec<ExportTraceDto>, ApiError> {
+        self.appel(Methode::Get, "/pilotage/exports", None).await
+    }
+    /// `GET /pilotage/vigies` (droit `pilotage.vigies.lire`).
+    pub async fn pil_vigies(&self) -> Result<Vec<VigieDto>, ApiError> {
+        self.appel(Methode::Get, "/pilotage/vigies", None).await
+    }
+
+    /// `PUT /pilotage/vigies` (droit `pilotage.vigies.gerer`).
+    pub async fn pil_regler_vigie(&self, b: &VigieDto) -> Result<(), ApiError> {
+        self.appel(Methode::Put, "/pilotage/vigies", Some(corps(b)?))
+            .await
+    }
+
+    /// `GET /pilotage/alertes` : le serveur confronte les vigies à la période.
+    pub async fn pil_alertes(&self, periode: Uuid) -> Result<Vec<AlerteVigieDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/pilotage/alertes?periode_id={periode}"),
+            None,
+        )
+        .await
+    }
+
+    /// `PUT /pilotage/alertes/{id}`.
+    pub async fn pil_suivre_alerte(&self, id: Uuid, b: &SuivreAlerteBody) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/pilotage/alertes/{id}"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /pilotage/objectifs`.
+    pub async fn pil_objectifs(&self, periode: Uuid) -> Result<Vec<ObjectifDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/pilotage/objectifs?periode_id={periode}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /pilotage/objectifs` (droit `pilotage.objectifs.gerer`).
+    pub async fn pil_fixer_objectif(&self, b: &FixerObjectifBody) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/pilotage/objectifs", Some(corps(b)?))
+            .await
+    }
+
+    /// `PUT /pilotage/objectifs/{id}`.
+    pub async fn pil_statut_objectif(
+        &self,
+        id: Uuid,
+        b: &StatutObjectifBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/pilotage/objectifs/{id}"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+    /// `GET /pilotage/concordance` (droit `pilotage.concordance`).
+    pub async fn pil_concordance_lots(&self) -> Result<Vec<LotConcordanceDto>, ApiError> {
+        self.appel(Methode::Get, "/pilotage/concordance", None)
+            .await
+    }
+
+    /// `POST /pilotage/concordance` : importe et compare.
+    pub async fn pil_concordance_importer(
+        &self,
+        b: &ImporterConcordanceBody,
+    ) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/pilotage/concordance", Some(corps(b)?))
+            .await
+    }
+
+    /// `GET /pilotage/concordance/{lot}`.
+    pub async fn pil_concordance_ecarts(
+        &self,
+        lot: Uuid,
+    ) -> Result<Vec<EcartConcordanceDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/pilotage/concordance/{lot}"), None)
+            .await
+    }
+
+    /// `PUT /pilotage/concordance/ecarts/{id}`.
+    pub async fn pil_concordance_expliquer(
+        &self,
+        id: Uuid,
+        b: &ExpliquerEcartBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/pilotage/concordance/ecarts/{id}"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+    /// `GET /pilotage/rapports` (droit `pilotage.rapports.lire`).
+    pub async fn pil_rapports(&self) -> Result<Vec<RapportDto>, ApiError> {
+        self.appel(Methode::Get, "/pilotage/rapports", None).await
+    }
+
+    /// `POST /pilotage/rapports` : depuis une trame.
+    pub async fn pil_creer_rapport(&self, b: &CreerRapportBody) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/pilotage/rapports", Some(corps(b)?))
+            .await
+    }
+
+    /// `GET /pilotage/rapports/{id}`.
+    pub async fn pil_rapport(&self, id: Uuid) -> Result<RapportDetailDto, ApiError> {
+        self.appel(Methode::Get, &format!("/pilotage/rapports/{id}"), None)
+            .await
+    }
+
+    /// `PUT /pilotage/rapports/{id}/sections`.
+    pub async fn pil_section(&self, id: Uuid, b: &SectionBody) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/pilotage/rapports/{id}/sections"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /pilotage/rapports/{id}/figer`.
+    pub async fn pil_figer_rapport(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/pilotage/rapports/{id}/figer"),
+            None,
+        )
+        .await
+    }
+
+    /// `PUT /pilotage/rapports/{id}` : séance d'instance ou erratum.
+    pub async fn pil_suite_rapport(&self, id: Uuid, b: &SuiteRapportBody) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/pilotage/rapports/{id}"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /pilotage/rapports/{id}/document` : page HTML à imprimer.
+    pub async fn pil_document_rapport(&self, id: Uuid) -> Result<Vec<u8>, ApiError> {
+        let (statut, octets) = crate::transport::envoyer_octets(
+            &self.url(&format!("/pilotage/rapports/{id}/document")),
+            self.auth(),
+        )
+        .await?;
+        if (200..300).contains(&statut) {
+            Ok(octets)
+        } else {
+            Err(ApiError::depuis_statut(
+                statut,
+                String::from_utf8_lossy(&octets).into_owned(),
+            ))
+        }
+    }
+
+    /// `GET /pilotage/campagnes` (droit `pilotage.enquetes.lire`).
+    pub async fn pil_campagnes(&self) -> Result<Vec<CampagneDto>, ApiError> {
+        self.appel(Methode::Get, "/pilotage/campagnes", None).await
+    }
+
+    /// `POST /pilotage/campagnes`.
+    pub async fn pil_ouvrir_campagne(&self, b: &OuvrirCampagneBody) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/pilotage/campagnes", Some(corps(b)?))
+            .await
+    }
+
+    /// `GET /pilotage/campagnes/{id}`.
+    pub async fn pil_lignes_campagne(&self, id: Uuid) -> Result<Vec<LigneEnqueteDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/pilotage/campagnes/{id}"), None)
+            .await
+    }
+
+    /// `PUT /pilotage/campagnes/{id}`.
+    pub async fn pil_saisir_ligne(&self, id: Uuid, b: &SaisirLigneBody) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/pilotage/campagnes/{id}"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /pilotage/campagnes/{id}/etape`.
+    pub async fn pil_etape_campagne(
+        &self,
+        id: Uuid,
+        b: &EtapeCampagneBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/pilotage/campagnes/{id}/etape"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /pilotage/mon-activite` : la sienne seulement.
+    pub async fn pil_mon_activite(&self) -> Result<MonActiviteDto, ApiError> {
+        self.appel(Methode::Get, "/pilotage/mon-activite", None)
+            .await
+    }
+
+    pub async fn pil_publiables(&self, periode: Uuid) -> Result<Vec<ChiffrePublieDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/pilotage/publiables?periode_id={periode}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn pil_publications(&self) -> Result<Vec<PublicationDto>, ApiError> {
+        self.appel(Methode::Get, "/pilotage/publications", None)
+            .await
+    }
+
+    pub async fn pil_publier(&self, b: &PublierBody) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/pilotage/publications", Some(corps(b)?))
+            .await
+    }
+
+    pub async fn pil_retirer_publication(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/pilotage/publications/{id}"),
+            None,
+        )
+        .await
+    }
 }

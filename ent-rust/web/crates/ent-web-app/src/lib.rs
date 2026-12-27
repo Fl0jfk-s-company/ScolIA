@@ -445,6 +445,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("livret") view=modules::livret::PageLivret/>
                     <Route path=path!("pilotage") view=modules::pilotage::PagePilotage/>
                         <Route path=path!("pilotage/simulateur") view=modules::simulateur::PageSimulateur/>
+                    <Route path=path!("etablissement-en-chiffres") view=modules::pilotage::PageEtablissementEnChiffres/>
+                    <Route path=path!("moi/activite") view=modules::pilotage::PageMonActivite/>
                     <Route path=path!("mes-mandats") view=modules::mandats::PageMandatsFamille/>
                     <Route path=path!("autorisations") view=modules::accords_famille::PageAutorisationsFamille/>
                     <Route path=path!("autorisations/reglages") view=modules::accords_famille::reglages::PageReglagesAutorisations/>

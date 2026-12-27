@@ -63,6 +63,21 @@ public struct ComparaisonPilotage: Decodable, Equatable, Sendable {
     }
 }
 
+/// Une alerte de vigie sur l'établissement (droit `pilotage.vigies.lire`) : un chiffre agrégé qui a franchi un seuil.
+public struct AlertePilotage: Decodable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let indicateurCode: String
+    /// `au_dessus` ou `en_dessous`.
+    public let sens: String
+    public let seuil: Double
+    public let valeur: Double
+    /// `ouverte`, `accusee` ou `close`.
+    public let etat: String
+    public init(id: String, indicateurCode: String, sens: String, seuil: Double, valeur: Double, etat: String) {
+        self.id = id; self.indicateurCode = indicateurCode; self.sens = sens; self.seuil = seuil; self.valeur = valeur; self.etat = etat
+    }
+}
+
 public extension Module {
     static let pilotage = Module(id: "pilotage", titre: "Pilotage", ordre: 283, symbole: "chart.bar")
 }
@@ -74,6 +89,12 @@ public extension ApiClient {
     /// Le tableau de bord d'un profil pour une période : les tuiles et leurs valeurs diffusables.
     func tableauPilotage(_ profil: String, _ periode: String) async throws -> TableauPilotage { try await get(Pilotage.cheminTableau(profil, periode)) }
 
+    /// Les alertes de vigie pour une période ; vide pour un compte sans le droit (le serveur seul décide).
+    func alertesPilotage(_ periode: String) async throws -> [AlertePilotage] {
+        do { return try await get(Pilotage.cheminAlertes(periode)) }
+        catch ErreurApi.interdit(_) { return [] }
+    }
+
     /// Une valeur comparée à la même période de l'an dernier.
     func comparaisonPilotage(_ code: String, _ periode: String) async throws -> ComparaisonPilotage { try await get(Pilotage.cheminComparaison(code, periode)) }
 }
@@ -83,6 +104,15 @@ public enum Pilotage {
     public static let declaration = DeclarationModule(.pilotage) { $0.profil == .personnel && $0.a("pilotage.lire") }
 
     public static let cheminPeriodes = "/pilotage/periodes"
+
+    public static func cheminAlertes(_ periode: String) -> String { "/pilotage/alertes?periode_id=\(q(periode))" }
+
+    /// « Effectif au jour J : 12, au-dessus de 10 (à traiter) » ; `libelle` vient de la tuile, à défaut le code.
+    public static func ligneAlerte(_ a: AlertePilotage, _ libelle: String?) -> String {
+        let sens = a.sens == "au_dessus" ? "au-dessus de" : "en dessous de"
+        let etat = a.etat == "ouverte" ? "à traiter" : a.etat == "accusee" ? "prise en compte" : "close"
+        return "\(libelle ?? a.indicateurCode) : \(nombre(a.valeur)), \(sens) \(nombre(a.seuil)) (\(etat))"
+    }
 
     /// Natures de période proposées (jamais un intervalle libre) : code serveur et libellé.
     public static let natures: [(code: String, libelle: String)] = [("mois", "Mois en cours"), ("jour", "Aujourd'hui"), ("annee", "Année scolaire")]

@@ -549,6 +549,10 @@ pub const LIVRET: &str = "/web/livret";
 /// Socle 47 : pilotage (droit `pilotage.lire`).
 pub const PILOTAGE: &str = "/web/pilotage";
 pub const SIMULATEUR: &str = "/web/pilotage/simulateur";
+/// Socle 47, §13.4 : chiffres figés publiés par la direction, lisibles par tous.
+pub const ETABLISSEMENT_EN_CHIFFRES: &str = "/web/etablissement-en-chiffres";
+/// Socle 47, §16 : sa propre activité, et elle seule.
+pub const MON_ACTIVITE: &str = "/web/moi/activite";
 
 /// Socle 26 : gestion des bourses (droit `bourses.gerer`).
 pub const BOURSES: &str = "/web/bourses";
@@ -2127,6 +2131,16 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.a_etablissement("batiment.lire") {
         v.push(entree("Bâtiment : échéances", BATIMENT, NomIcone::Salle));
     }
+    if moteur.a_etablissement("pilotage.mon_activite") {
+        v.push(entree("Mon activité", MON_ACTIVITE, NomIcone::Personne));
+    }
+    if droits.portail_famille || droits.mes_absences {
+        v.push(entree(
+            "L'établissement en chiffres",
+            ETABLISSEMENT_EN_CHIFFRES,
+            NomIcone::Salle,
+        ));
+    }
     if droits.personnel && moteur.a("sante.saisir") {
         v.push(entree("Avis sur les PAP", AVIS_PAP, NomIcone::Personne));
     }
@@ -2797,6 +2811,7 @@ mod tests {
                 REPARTITION_PAYEURS,
                 MES_INFORMATIONS,
                 MES_COORDONNEES,
+                ETABLISSEMENT_EN_CHIFFRES,
                 MON_ORIENTATION,
                 REPAS_FAMILLE,
                 MENUS_CANTINE
@@ -2897,6 +2912,7 @@ mod tests {
                 MESSAGES,
                 MON_ASSOCIATION_SPORTIVE,
                 MES_CONVENTIONS_STAGE,
+                ETABLISSEMENT_EN_CHIFFRES,
                 MON_ORIENTATION,
                 REPAS_FAMILLE,
                 MENUS_CANTINE
@@ -3530,6 +3546,7 @@ mod tests {
                 REPARTITION_PAYEURS,
                 MES_INFORMATIONS,
                 MES_COORDONNEES,
+                ETABLISSEMENT_EN_CHIFFRES,
                 MON_ORIENTATION,
                 REPAS_FAMILLE,
                 MENUS_CANTINE
