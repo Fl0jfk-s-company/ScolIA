@@ -80,7 +80,7 @@ fn options(liste: &[(&str, &str)]) -> Vec<(String, String)> {
 }
 
 /// Le lundi de la semaine d'un jour.
-fn lundi_de(jour: NaiveDate) -> NaiveDate {
+pub(crate) fn lundi_de(jour: NaiveDate) -> NaiveDate {
     jour - Duration::days(i64::from(jour.weekday().num_days_from_monday()))
 }
 
@@ -176,7 +176,7 @@ pub fn PageMenusFamille() -> impl IntoView {
 }
 
 #[component]
-fn ChoixSemaine(lundi: RwSignal<Option<NaiveDate>>) -> impl IntoView {
+pub(crate) fn ChoixSemaine(lundi: RwSignal<Option<NaiveDate>>) -> impl IntoView {
     let decaler = move |jours: i64| lundi.update(|l| *l = l.map(|l| l + Duration::days(jours)));
     view! {
         <div class="fgc-actions">

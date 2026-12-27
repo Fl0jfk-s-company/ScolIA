@@ -455,9 +455,24 @@ pub const GRILLES_TARIFAIRES: &str = "/web/comptabilite/grilles";
 /// Socle 24 (F8) : réductions de fratrie, de personnel et autres.
 pub const REDUCTIONS: &str = "/web/comptabilite/reductions";
 pub const RESTAURATION: &str = "/web/restauration";
+/// Socle 40 : self (R2), prévision (R3), gaspillage (R9), hygiène et comptes (R12).
+pub const REPAS_SELF: &str = "/web/repas/self";
+pub const REPAS_BADGES: &str = "/web/repas/badges";
+pub const REPAS_PREVISION: &str = "/web/repas/prevision";
+pub const REPAS_GASPILLAGE: &str = "/web/repas/gaspillage";
+pub const REPAS_HYGIENE: &str = "/web/repas/hygiene";
+pub const REPAS_COMPTES: &str = "/web/repas/comptes";
 pub const MENUS_CUISINE: &str = "/web/repas/menus";
 pub const MENUS_CANTINE: &str = "/web/menus-cantine";
+/// Socle 40 (R4) : repas de son enfant (ou les siens) : compté, réservations, absences au self.
+pub const REPAS_FAMILLE: &str = "/web/repas/famille";
 pub const REGLAGES_RESTAURATION: &str = "/web/repas/reglages";
+/// Socle 40 : inscriptions (R1), mois (R6), commensaux (R7), paniers (R8), repas du personnel.
+pub const REPAS_INSCRIPTIONS: &str = "/web/repas/inscriptions";
+pub const REPAS_MOIS: &str = "/web/repas/mois";
+pub const REPAS_COMMENSAUX: &str = "/web/repas/commensaux";
+pub const REPAS_PANIERS: &str = "/web/repas/paniers";
+pub const REPAS_MON_REPAS: &str = "/web/repas/mon-repas";
 /// Socle 48 : écritures comptables (droit `comptabilite.lire`, sans rôle par défaut).
 pub const ECRITURES_COMPTABLES: &str = "/web/comptabilite/ecritures";
 /// Socle 48 (CG-W1, CG-W2) : fournisseurs et achats (droits `fournisseurs.gerer`, `achats.*`).
@@ -1916,9 +1931,60 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // Socle 40 : restauration (self, consignes, volumes) selon le moteur de droits.
     if moteur.peut_scanner_repas() {
         v.push(entree("Restauration", RESTAURATION, NomIcone::Salle));
+        v.push(entree("Self", REPAS_SELF, NomIcone::Salle));
+        v.push(entree(
+            "Prévision des repas",
+            REPAS_PREVISION,
+            NomIcone::Salle,
+        ));
+        v.push(entree(
+            "Gaspillage et EGalim",
+            REPAS_GASPILLAGE,
+            NomIcone::Salle,
+        ));
+        v.push(entree(
+            "Hygiène de la cuisine",
+            REPAS_HYGIENE,
+            NomIcone::Salle,
+        ));
+    }
+    if moteur.peut_gerer_repas() {
+        v.push(entree("Badges du self", REPAS_BADGES, NomIcone::Salle));
+    }
+    if moteur.peut_gerer_repas() || (droits.personnel && moteur.peut_lire_facturation()) {
+        v.push(entree(
+            "Comptes de la cantine",
+            REPAS_COMPTES,
+            NomIcone::Salle,
+        ));
     }
     if moteur.peut_gerer_repas() {
         v.push(entree("Menus et plats", MENUS_CUISINE, NomIcone::Salle));
+        v.push(entree(
+            "Inscriptions au repas",
+            REPAS_INSCRIPTIONS,
+            NomIcone::Salle,
+        ));
+        v.push(entree(
+            "Commensaux et préférences",
+            REPAS_COMMENSAUX,
+            NomIcone::Salle,
+        ));
+        v.push(entree(
+            "Paniers et commandes",
+            REPAS_PANIERS,
+            NomIcone::Salle,
+        ));
+    }
+    if moteur.peut_gerer_repas() || (droits.personnel && moteur.peut_lire_facturation()) {
+        v.push(entree("Mois de restauration", REPAS_MOIS, NomIcone::Salle));
+    }
+    if droits.personnel && *moteur != DroitsMoteur::default() {
+        v.push(entree(
+            "Mon repas au self",
+            REPAS_MON_REPAS,
+            NomIcone::Salle,
+        ));
     }
     if moteur.a_etablissement("pilotage.lire") {
         v.push(entree("Pilotage", PILOTAGE, NomIcone::Salle));
@@ -1932,6 +1998,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.mes_absences || droits.portail_famille {
         v.push(entree("Mon orientation", MON_ORIENTATION, NomIcone::Salle));
+        v.push(entree("Repas à la cantine", REPAS_FAMILLE, NomIcone::Salle));
         v.push(entree(
             "Menus de la cantine",
             MENUS_CANTINE,
@@ -2569,6 +2636,7 @@ mod tests {
                 MES_INFORMATIONS,
                 MES_COORDONNEES,
                 MON_ORIENTATION,
+                REPAS_FAMILLE,
                 MENUS_CANTINE
             ],
             "une famille ne voit pas l'appel"
@@ -2666,6 +2734,7 @@ mod tests {
                 MESSAGES,
                 MES_CONVENTIONS_STAGE,
                 MON_ORIENTATION,
+                REPAS_FAMILLE,
                 MENUS_CANTINE
             ]
         );
@@ -3297,6 +3366,7 @@ mod tests {
                 MES_INFORMATIONS,
                 MES_COORDONNEES,
                 MON_ORIENTATION,
+                REPAS_FAMILLE,
                 MENUS_CANTINE
             ]
         );

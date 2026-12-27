@@ -51,7 +51,26 @@ public final class AppModele {
     private func effacerJournalAppel() {
         journalAppel.toutEffacer()
         cache.effacer(Self.cleJournalAppel)
+        journalNuit.toutEffacer()
+        cache.effacer("internat.appel_nuit.journal")
         effacerVoyages()
+    }
+
+    /// Appel de nuit à l'internat (I10) : pointages pris sans réseau, chiffrés, 24 h au plus.
+    public let journalNuit = JournalAppelNuit()
+
+    public func enregistrerJournalNuit() {
+        guard !journalNuit.enAttente().isEmpty, let data = try? journalNuit.exporter() else {
+            cache.effacer("internat.appel_nuit.journal")
+            return
+        }
+        let maintenant = Date()
+        cache.ecrire("internat.appel_nuit.journal", EntreeCache(json: data, horodatage: maintenant, expire: maintenant.addingTimeInterval(DureeCache.max)))
+    }
+
+    public func relireJournalNuit() {
+        guard journalNuit.enAttente().isEmpty, let e = cache.lire("internat.appel_nuit.journal") else { return }
+        if e.echue(Date()) || (try? journalNuit.importer(e.json)) == nil { cache.effacer("internat.appel_nuit.journal") }
     }
 
     /// Voyages (VOY-203, CV-41) : appels d'étape pris sans réseau et fiches d'appel, gardés chiffrés jusqu'à 14 jours (un séjour

@@ -360,6 +360,18 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("restauration") view=modules::restauration::PageRestauration/>
                     <Route path=path!("repas/menus") view=modules::restauration::PageMenusCuisine/>
                     <Route path=path!("menus-cantine") view=modules::restauration::PageMenusFamille/>
+                    <Route path=path!("repas/famille") view=modules::restauration::PageRepasFamille/>
+                    <Route path=path!("repas/self") view=modules::restauration::PageSelf/>
+                    <Route path=path!("repas/badges") view=modules::restauration::PageBadges/>
+                    <Route path=path!("repas/prevision") view=modules::restauration::PagePrevisionRepas/>
+                    <Route path=path!("repas/gaspillage") view=modules::restauration::PageGaspillage/>
+                    <Route path=path!("repas/hygiene") view=modules::restauration::PageHygiene/>
+                    <Route path=path!("repas/comptes") view=modules::restauration::PageComptesRepas/>
+                    <Route path=path!("repas/inscriptions") view=modules::restauration_gestion::PageInscriptionsRepas/>
+                    <Route path=path!("repas/mois") view=modules::restauration_gestion::PageMoisRepas/>
+                    <Route path=path!("repas/commensaux") view=modules::restauration_gestion::PageCommensauxRepas/>
+                    <Route path=path!("repas/paniers") view=modules::restauration_gestion::PagePaniersRepas/>
+                    <Route path=path!("repas/mon-repas") view=modules::restauration_gestion::PageMonRepas/>
                     <Route path=path!("internat") view=modules::internat::PageInternat/>
                     <Route path=path!("internat/appels/:id") view=modules::internat::PageAppelInternat/>
                     <Route path=path!("internat/demandes") view=modules::internat::demandes::PageDemandesInternat/>
@@ -374,6 +386,12 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("internat/exercices") view=modules::internat::exercices::PageExercicesInternat/>
                     <Route path=path!("internat/personnes") view=modules::internat::personnes::PagePersonnesInternat/>
                     <Route path=path!("internat/temps") view=modules::internat::temps::PageTempsInternat/>
+                    <Route path=path!("internat/plan") view=modules::internat::plan::PagePlanInternat/>
+                    <Route path=path!("internat/encadrement") view=modules::internat::encadrement::PageEncadrementInternat/>
+                    <Route path=path!("internat/bilans") view=modules::internat::bilans::PageBilansInternat/>
+                    <Route path=path!("internat/installation") view=modules::internat::installation::PageInstallationInternat/>
+                    <Route path=path!("internat/nuits-mois") view=modules::internat::nuits_mois::PageNuitsMoisInternat/>
+                    <Route path=path!("internat/registre") view=modules::internat::registre::PageRegistreInternat/>
                     <Route path=path!("famille/internat") view=modules::internat::famille::PageInternatFamille/>
                     <Route path=path!("internat/groupes/:id") view=modules::internat::groupes::PageGroupeInternat/>
                     <Route path=path!("comptabilite/ecritures") view=modules::comptabilite::PageEcritures/>

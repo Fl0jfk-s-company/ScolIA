@@ -6,7 +6,11 @@
 use crate::{ErreurDemo, Jeu};
 use chrono::{Duration, NaiveDate, NaiveTime, TimeZone, Utc};
 use domain_eleve::publication::{CreerPublication, CritereAudience, SensCritere, TypeCritere};
-use domain_eleve::{CreerRepasActivite, FormuleCode, JoursMasque, RepasActiviteKind};
+
+use domain_eleve::{
+    Allergene, CategoriePlat, CreerRepasActivite, FormuleCode, JoursMasque, OptionMenu,
+    PresenceAllergene, RepasActiviteKind,
+};
 use ent_auth::{Action, Portee};
 use ent_db::competences_c1::{AjouterElement, CreerReferentiel};
 use ent_db::competences_c2::Positionner;
@@ -16,7 +20,8 @@ use ent_db::inclusion_in2::{NouveauBesoin, OuvrirDossier};
 use ent_db::instances_dem0::{AjouterSiege, CreerInstance};
 use ent_db::materiel_m1::{BienSaisie, InterventionSaisie, PretSaisie};
 use ent_db::orientation_or2::NouvelleActivite;
-use ent_db::{Droit, FormuleSaisie, PgEnt, RoleSaisie};
+
+use ent_db::{Droit, FormuleSaisie, LigneMenuSaisie, PgEnt, PlatSaisi, RoleSaisie};
 use ent_discipline::{ObjetConfisque, Origine, RemisePrevue, SensObservation};
 use ent_types::absences_personnels::DeclarerAbsenceBody;
 use ent_types::accueil::VisiteSaisieDto;
@@ -51,6 +56,7 @@ struct Eleve {
 #[derive(Debug, Default)]
 pub struct RapportServices {
     pub formules_repas: usize,
+    pub menus: usize,
     pub activites: usize,
     pub inscriptions_activites: usize,
     pub lignes_transport: usize,
@@ -114,6 +120,7 @@ pub async fn charger_services(
         .collect();
     let aujourd_hui = Utc::now().date_naive();
     restauration(ent, etab, direction, &mut r).await?;
+    menus(ent, jeu, etab, direction, &mut r).await?;
     periscolaire(ent, etab, direction, &eleves, aujourd_hui, &mut r).await?;
     transports(ent, etab, direction, &eleves, aujourd_hui, &mut r).await?;
     materiel(ent, etab, direction, &eleves, aujourd_hui, &mut r).await?;
@@ -208,6 +215,146 @@ async fn restauration(
         .await
         .map_err(etape("formule de repas"))?;
         r.formules_repas += 1;
+    }
+    Ok(())
+}
+
+/// Allergènes annoncés par le jeu pour un menu, rapportés au plat concerné.
+fn allergenes_du(mots: &str) -> Vec<Allergene> {
+    mots.split(',')
+        .filter_map(|m| match m.trim() {
+            "gluten" => Some(Allergene::Gluten),
+            "lait" => Some(Allergene::Lait),
+            "poisson" => Some(Allergene::Poisson),
+            "arachide" => Some(Allergene::Arachides),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Plats et menus publiés du self (les écrans « Menus » du web et des applis), à partir des menus du jeu. Chaque
+/// plat reçoit ses quatorze déclarations : sans elles il n'est pas publiable.
+async fn menus(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    direction: Uuid,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    let Some(service) = ent
+        .list_repas_activites(etab)
+        .await
+        .map_err(etape("services de restauration"))?
+        .into_iter()
+        .find(|a| a.kind == RepasActiviteKind::Midi)
+    else {
+        return Ok(());
+    };
+    // Le jeu réduit de la CI n'a pas ce fichier : les autres services se chargent quand même.
+    let Some(t) = jeu.tables.get("63_restauration_menus") else {
+        return Ok(());
+    };
+    let (dates, entrees, plats, desserts, mentions) = (
+        t.colonne("date"),
+        t.colonne("entree"),
+        t.colonne("plat"),
+        t.colonne("dessert"),
+        t.colonne("allergenes"),
+    );
+    let mut connus: std::collections::HashMap<String, Uuid> = ent
+        .plats_lister_for_actor(etab, "direction", false)
+        .await
+        .map_err(etape("plats"))?
+        .into_iter()
+        .map(|p| (p.libelle, p.id))
+        .collect();
+    for i in 0..dates.len() {
+        let jour = NaiveDate::parse_from_str(dates[i], "%Y-%m-%d")
+            .map_err(|_| ErreurDemo::Ecriture(format!("date illisible : {}", dates[i])))?;
+        let deja = ent
+            .menus_semaine_for_actor(etab, "direction", service.id, jour)
+            .await
+            .map_err(etape("menus de la semaine"))?;
+        if deja.iter().any(|m| m.jour == jour) {
+            continue;
+        }
+        let dessert = desserts[i];
+        let dessert_lait = ["Yaourt", "Fromage", "Mousse"]
+            .iter()
+            .any(|m| dessert.starts_with(m));
+        let annonces = allergenes_du(mentions[i]);
+        let mut lignes = Vec::new();
+        for (libelle, categorie) in [
+            (entrees[i], CategoriePlat::Entree),
+            (plats[i], CategoriePlat::Plat),
+            (dessert, CategoriePlat::Dessert),
+        ] {
+            let plat_id = match connus.get(libelle) {
+                Some(id) => *id,
+                None => {
+                    let presents: Vec<Allergene> = match categorie {
+                        CategoriePlat::Plat => annonces
+                            .iter()
+                            .copied()
+                            .filter(|a| *a != Allergene::Arachides)
+                            .filter(|a| !(*a == Allergene::Lait && dessert_lait))
+                            .collect(),
+                        CategoriePlat::Dessert => annonces
+                            .iter()
+                            .copied()
+                            .filter(|a| {
+                                (*a == Allergene::Arachides && libelle.contains("arachide"))
+                                    || (*a == Allergene::Lait && dessert_lait)
+                            })
+                            .collect(),
+                        _ => Vec::new(),
+                    };
+                    let id = ent
+                        .plat_creer_for_actor(
+                            etab,
+                            "direction",
+                            PlatSaisi {
+                                libelle: libelle.into(),
+                                categorie,
+                                vegetarien: categorie != CategoriePlat::Plat
+                                    || libelle.contains("végétarien"),
+                                origine_viande: None,
+                                de_saison: false,
+                            },
+                        )
+                        .await
+                        .map_err(etape("plat"))?;
+                    let presences: Vec<_> = Allergene::TOUS
+                        .into_iter()
+                        .map(|a| {
+                            let p = if presents.contains(&a) {
+                                PresenceAllergene::Present
+                            } else {
+                                PresenceAllergene::Absent
+                            };
+                            (a, p)
+                        })
+                        .collect();
+                    ent.plat_allergenes_poser_for_actor(etab, "direction", id, &presences)
+                        .await
+                        .map_err(etape("allergènes du plat"))?;
+                    connus.insert(libelle.to_string(), id);
+                    id
+                }
+            };
+            lignes.push(LigneMenuSaisie {
+                option: None::<OptionMenu>,
+                plat_id,
+            });
+        }
+        let (menu_id, _) = ent
+            .menu_brouillon_poser_for_actor(etab, "direction", service.id, jour, &lignes)
+            .await
+            .map_err(etape("menu"))?;
+        ent.menu_publier_for_actor(etab, "direction", direction, menu_id, None)
+            .await
+            .map_err(etape("publication du menu"))?;
+        r.menus += 1;
     }
     Ok(())
 }

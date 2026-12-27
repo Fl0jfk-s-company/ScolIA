@@ -10634,7 +10634,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     }
 
     /// SE02 : l'établissement dit si l'élève majeur, et l'élève mineur, gèrent eux-mêmes leurs repas.
-    async fn exiger_eleve_gere_ses_repas(&self, etab: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
+    pub(crate) async fn exiger_eleve_gere_ses_repas(&self, etab: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
         let majeur = self.eleve_est_majeur(etab, eleve, today_utc()).await?;
         let cle = if majeur {
             "repas.annulation_eleve_majeur"
@@ -10834,7 +10834,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let (retires, fermetures) = self
             .non_repas_et_fermetures(cmd.etablissement_id, cmd.debut, cmd.fin)
             .await?;
-        Ok(domain_eleve::agreger_volumes_repas_hors(
+        let mut lignes = domain_eleve::agreger_volumes_repas_hors(
             &grilles,
             &activites,
             &dispenses,
@@ -10842,7 +10842,35 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             cmd.fin,
             cmd.kind,
             &|eleve, act, jour| fermetures.contains(&jour) || retires.contains(&(eleve, act, jour)),
-        )?)
+        )?;
+        // R4 : les repas réservés s'ajoutent aux inscrits au forfait (jamais un jour de fermeture).
+        for (activite_id, jour, nb) in self
+            .repas_reservations_par_jour(cmd.etablissement_id, cmd.debut, cmd.fin)
+            .await?
+        {
+            let Some(activite) = activites.iter().find(|a| a.id == activite_id) else {
+                continue;
+            };
+            if fermetures.contains(&jour) || cmd.kind.is_some_and(|k| k != activite.kind) {
+                continue;
+            }
+            let nb = u32::try_from(nb).unwrap_or(u32::MAX);
+            match lignes
+                .iter_mut()
+                .find(|l| l.jour == jour && l.activite_id == activite_id)
+            {
+                Some(l) => l.nb_prevus = l.nb_prevus.saturating_add(nb),
+                None => lignes.push(VolumeRepasJour {
+                    jour,
+                    activite_id,
+                    activite_code: activite.code.clone(),
+                    kind: activite.kind,
+                    nb_prevus: nb,
+                }),
+            }
+        }
+        lignes.sort_by(|a, b| (a.jour, &a.activite_code).cmp(&(b.jour, &b.activite_code)));
+        Ok(lignes)
     }
 
     pub async fn export_volumes_cuisine_for_actor(
@@ -10884,7 +10912,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let eleve = match self.eleves.resoudre_badge(etablissement_id, badge).await? {
             BadgeResolu::Eleve(e) => *e,
             BadgeResolu::Conteste => return Err(refus_repas(RefusRepas::BadgeConteste)),
-            BadgeResolu::Inconnu => return Err(DomainError::BadgeRepasInconnu.into()),
+            // Socle 40, R2 : la carte de restauration (`ent_repas_badge`), inconnue du dossier.
+            BadgeResolu::Inconnu => match self.badge_resoudre(etablissement_id, badge).await? {
+                Some(id) => self.eleves.get(etablissement_id, id).await?.ok_or(DomainError::NotFound)?,
+                None => return Err(DomainError::BadgeRepasInconnu.into()),
+            },
         };
         let passage = self
             .enregistrer_passage_self(

@@ -131,6 +131,7 @@ pub mod internat;
 pub mod internat_argent;
 pub mod internat_bilan;
 pub mod internat_nuit;
+pub mod internat_pilotage;
 pub mod internat_rentree;
 pub mod internat_securite;
 pub mod internat_sorties;

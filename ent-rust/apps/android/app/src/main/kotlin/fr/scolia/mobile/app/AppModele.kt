@@ -148,7 +148,29 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     private fun effacerJournalAppel() {
         journalAppel.toutEffacer()
         cache.effacer(CLE_JOURNAL_APPEL)
+        journalNuit.importer("[]")
+        cache.effacer("journal-appel-nuit")
         effacerVoyages()
+    }
+
+    /** Appel de nuit à l'internat (I10) : pointages pris sans réseau, chiffrés sur le téléphone, 24 h au plus. */
+    val journalNuit = fr.scolia.mobile.core.JournalAppelNuit()
+
+    fun enregistrerJournalNuit() {
+        if (journalNuit.enAttente().isEmpty()) {
+            cache.effacer("journal-appel-nuit")
+            return
+        }
+        val maintenant = System.currentTimeMillis()
+        cache.ecrire("journal-appel-nuit", EntreeCache(journalNuit.exporter(), maintenant, maintenant + DureeCache.MAX_MS))
+    }
+
+    fun relireJournalNuit() {
+        if (journalNuit.enAttente().isNotEmpty()) return
+        val e = cache.lire("journal-appel-nuit") ?: return
+        if (e.echue(System.currentTimeMillis()) || runCatching { journalNuit.importer(e.json) }.isFailure) {
+            cache.effacer("journal-appel-nuit")
+        }
     }
 
     /**
