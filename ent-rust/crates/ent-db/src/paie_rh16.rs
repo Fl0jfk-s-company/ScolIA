@@ -18,23 +18,27 @@ fn introuvable() -> EntDbError {
     EntDbError::Domain(DomainError::NotFound)
 }
 
-pub(crate) async fn mon_salarie(
+/// Toutes mes fiches de salarié (deux employeurs, réembauche), la plus ancienne d'abord ; jamais vide.
+pub(crate) async fn mes_fiches(
     tx: &mut TenantTx<'static>,
     etab: Uuid,
     actor: Uuid,
-) -> Result<Uuid, EntDbError> {
-    let salarie: Option<Uuid> = sqlx::query_scalar(
+) -> Result<Vec<Uuid>, EntDbError> {
+    let l: Vec<Uuid> = sqlx::query_scalar(
         "SELECT s.id FROM ent_rh_salarie s \
            JOIN ent_agent a ON a.etablissement_id = s.etablissement_id AND a.id = s.agent_id \
            JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id \
-          WHERE s.etablissement_id = $1 AND p.user_id = $2 ORDER BY s.cree_le LIMIT 1",
+          WHERE s.etablissement_id = $1 AND p.user_id = $2 ORDER BY s.cree_le, s.id",
     )
     .bind(etab)
     .bind(actor)
-    .fetch_optional(&mut **tx)
+    .fetch_all(&mut **tx)
     .await
     .map_err(db)?;
-    salarie.ok_or_else(introuvable)
+    if l.is_empty() {
+        return Err(introuvable());
+    }
+    Ok(l)
 }
 
 type LigneResume = (Uuid, String, i32, i32, i64, i64);
@@ -61,16 +65,16 @@ impl PgEnt {
         actor: Uuid,
     ) -> Result<Vec<MonBulletinResumeDto>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let salarie = mon_salarie(&mut tx, etab, actor).await?;
+        let fiches = mes_fiches(&mut tx, etab, actor).await?;
         let l: Vec<LigneResume> = sqlx::query_as(
             "SELECT b.id, b.numero, c.annee, c.mois, b.brut_centimes, b.net_a_payer_centimes \
                FROM ent_paie_bulletin b \
                JOIN ent_paie_calcul c ON c.etablissement_id = b.etablissement_id AND c.id = b.calcul_id \
-              WHERE b.etablissement_id = $1 AND b.salarie_id = $2 AND c.etat = 'valide' \
+              WHERE b.etablissement_id = $1 AND b.salarie_id = ANY($2) AND c.etat = 'valide' \
               ORDER BY c.annee DESC, c.mois DESC, b.id",
         )
         .bind(etab)
-        .bind(salarie)
+        .bind(&fiches)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
@@ -87,7 +91,17 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<MonBulletinDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let salarie = mon_salarie(&mut tx, etab, actor).await?;
+        let fiches = mes_fiches(&mut tx, etab, actor).await?;
+        let salarie: Uuid = sqlx::query_scalar(
+            "SELECT salarie_id FROM ent_paie_bulletin WHERE etablissement_id = $1 AND id = $2 AND salarie_id = ANY($3)",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(&fiches)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         let b = lire_bulletin(&mut tx, etab, Some(salarie), id).await?;
         sqlx::query(
             "INSERT INTO ent_paie_bulletin_lecture (id, etablissement_id, bulletin_id, lu_par_user_id, lu_le) VALUES ($1, $2, $3, $4, $5)",

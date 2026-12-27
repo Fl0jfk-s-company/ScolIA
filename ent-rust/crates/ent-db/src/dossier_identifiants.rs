@@ -16,6 +16,32 @@ struct LigneAssurance {
     au: NaiveDate,
 }
 
+/// Écrit un identifiant de personne ; `false` s'il est déjà attribué ou si la personne en a déjà un pour ce système.
+pub(super) async fn inserer_identifiant_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    personne: Uuid,
+    systeme: &str,
+    valeur: &str,
+    actor: Uuid,
+) -> Result<bool, EntDbError> {
+    let n = sqlx::query(
+        "INSERT INTO ent_personne_identifiant (id, etablissement_id, personne_id, systeme, valeur, cree_par)
+         VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(personne)
+    .bind(systeme)
+    .bind(valeur)
+    .bind(actor)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?
+    .rows_affected();
+    Ok(n > 0)
+}
+
 impl PgEnt {
     pub async fn assurances_eleve_for_actor(
         &self,
@@ -159,23 +185,7 @@ impl PgEnt {
         if p.fusionnee_dans.is_some() {
             return Err(EntDbError::ConflitDossier("personne fusionnée dans une autre fiche"));
         }
-        let id = Uuid::new_v4();
-        let pris = sqlx::query(
-            "INSERT INTO ent_personne_identifiant (id, etablissement_id, personne_id, systeme, valeur, cree_par)
-             VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING",
-        )
-        .bind(id)
-        .bind(etab)
-        .bind(personne_id)
-        .bind(&b.systeme)
-        .bind(valeur)
-        .bind(actor)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?
-        .rows_affected()
-            == 0;
-        if pris {
+        if !inserer_identifiant_tx(&mut tx, etab, personne_id, &b.systeme, valeur, actor).await? {
             return Err(EntDbError::ConflitDossier(
                 "identifiant déjà attribué, ou la personne en a déjà un pour ce système",
             ));

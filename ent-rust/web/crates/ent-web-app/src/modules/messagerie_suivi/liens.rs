@@ -1,4 +1,4 @@
-//! Liens à vérifier (`/web/messages/liens-a-verifier`, D25) : un lien familial a été créé après une
+//! Liens à vérifier (`/web/messages/liens-a-verifier`, D25) : un lien familial a été créé après, ou porte le nom visé par, une
 //! interdiction posée par libellé, quel qu'en soit l'objet. La direction décide, pour chaque lien, si la
 //! personne liée est visée (l'espace famille reste fermé) ou non (il s'ouvre), avec un
 //! motif conservé au journal. Seul l'élève est nommé : aucun nom de parent, aucune adresse, aucun
@@ -81,7 +81,7 @@ pub fn PageLiensAVerifier() -> impl IntoView {
         <EnTetePage
             surtitre="Messagerie".to_string()
             titre="Liens à vérifier".to_string()
-            sous_titre="Un lien a été créé après une interdiction posée sur un simple nom : l'espace famille reste fermé tant que vous n'avez pas décidé s'il est concerné.".to_string()
+            sous_titre="Une interdiction posée sur un simple nom peut viser ce lien (créé après elle, ou responsable portant ce nom) : les envois et l'espace famille restent fermés tant que vous n'avez pas décidé.".to_string()
         />
         <Annonce message=annonce/>
         <Annonce message=Signal::derive(move || ecriture.annonce.get())/>
