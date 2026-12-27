@@ -60,6 +60,11 @@ pub fn gestes(etat: &str) -> Gestes {
     }
 }
 
+/// Personne présumée hors contrôle (personnel interne) et pas encore suivie : la direction peut l'ajouter au suivi.
+pub fn hors_suivi(a: &AccompagnateurFijaisDto) -> bool {
+    !a.a_controler && a.etat == "a_demander"
+}
+
 pub fn nom_complet(a: &AccompagnateurFijaisDto) -> String {
     match &a.prenom {
         Some(p) if !p.is_empty() => format!("{p} {}", a.nom),
@@ -84,6 +89,9 @@ pub fn phrase_ligne(a: &AccompagnateurFijaisDto) -> String {
     }
     if a.a_controler && a.etat != "avis_recu" && a.etat != "exempte" {
         s.push_str(", à contrôler");
+    }
+    if hors_suivi(a) {
+        s.push_str(", présumé hors contrôle (personnel interne)");
     }
     s
 }
@@ -306,6 +314,27 @@ mod tests {
             par_defaut: false,
         };
         assert!(phrase_reglage(&r).contains("aucun blocage"));
+    }
+
+    #[test]
+    fn un_personnel_interne_non_suivi_peut_etre_ajoute_au_suivi() {
+        let mut a = AccompagnateurFijaisDto {
+            personne_id: uuid::Uuid::nil(),
+            nom: "Martin".into(),
+            prenom: None,
+            role: "encadrant".into(),
+            etat: "a_demander".into(),
+            a_controler: false,
+            accord_le: None,
+            transmise_le: None,
+            avis_le: None,
+            motif_exemption: None,
+            etat_civil_saisi: false,
+        };
+        assert!(hors_suivi(&a));
+        assert!(phrase_ligne(&a).contains("présumé hors contrôle"));
+        a.a_controler = true;
+        assert!(!hors_suivi(&a));
     }
 
     #[test]

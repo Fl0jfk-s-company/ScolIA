@@ -31,6 +31,7 @@ pub fn routes() -> Router<AppState> {
         .route("/voyages/{id}/participants/{pid}/opposition", get(oppositions).post(opposition_poser))
         .route("/voyages/{id}/participants/{pid}/opposition/levee", post(opposition_lever))
         .route("/voyages/{id}/pieces-vues", get(pieces_vues))
+        .route("/voyages/{id}/participants/{pid}/copie-identite", get(copie_identite))
         .route("/voyages/{id}/participants/{pid}/pieces-vues", post(piece_vue_noter).layer(limite))
         .route("/voyages/{id}/participants/{pid}/ast", get(ast_preparee))
         .route("/voyages/famille/{id}/participants/{pid}/ast", get(ast_famille))
@@ -69,6 +70,12 @@ async fn opposition_lever(
 
 async fn pieces_vues(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<PiecesVuesEtat>> {
     Ok(Json(s.ent.voyage_pieces_vues(&acteur(&session), id).await.map_err(map_db)?))
+}
+
+/// Relecture de la copie d'une pièce d'identité conservée : direction seulement, lecture tracée côté serveur.
+async fn copie_identite(State(s): State<AppState>, session: EntSession, Path((id, pid)): Path<(Uuid, Uuid)>) -> Res<axum::response::Response> {
+    let (nom, mime, octets) = s.ent.voyage_copie_identite_contenu(&acteur(&session), id, pid).await.map_err(map_db)?;
+    crate::routes::attachment_response_dyn(octets, &nom, &mime)
 }
 
 #[derive(Deserialize)]

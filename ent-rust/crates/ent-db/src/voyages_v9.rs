@@ -872,6 +872,32 @@ impl PgEnt {
         t.commit().await.map_err(db)?;
         Ok(v)
     }
+
+    /// Relecture de la copie d'une pièce d'identité conservée (réglage de l'établissement) : **direction seulement**, chaque lecture est
+    /// tracée au journal de la sortie (auteur et jour, jamais le nom de l'élève ni le contenu). `(nom, mime, octets)`.
+    pub async fn voyage_copie_identite_contenu(&self, a: &Acteur<'_>, id: Uuid, participant: Uuid) -> Result<(String, String, Vec<u8>), EntDbError> {
+        let mut t = tx(self, a).await?;
+        let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
+        if !est_direction(&acces) {
+            return Err(interdit());
+        }
+        let (cle, nom, mime, sha): (String, String, String, String) = sqlx::query_as(
+            "SELECT d.cle_objet, d.nom, d.mime, d.sha256 FROM ent_sortie_piece_depot d
+               JOIN ent_sortie_piece_demandee p ON p.etablissement_id = d.etablissement_id AND p.id = d.piece_id
+              WHERE d.etablissement_id = $1 AND p.sortie_id = $2 AND p.consigne = 'agent:copie' AND d.participant_id = $3",
+        )
+        .bind(a.etablissement_id)
+        .bind(id)
+        .bind(participant)
+        .fetch_optional(&mut *t)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        journaliser(&mut t, a, id, Fait::simple("copie_identite_consultee")).await?;
+        t.commit().await.map_err(db)?;
+        let octets = self.lire_objet_empreinte(a.etablissement_id, &cle, Some(&sha)).await?;
+        Ok((nom, mime, octets))
+    }
 }
 
 async fn pieces_vues_tx(e: &PgEnt, conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<PiecesVuesEtat, EntDbError> {

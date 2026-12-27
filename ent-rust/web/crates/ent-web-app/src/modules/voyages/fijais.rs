@@ -12,9 +12,9 @@ use leptos::prelude::*;
 use uuid::Uuid;
 
 use super::modele_fijais::{
-    composer_etat_civil, gestes, libelle_etat, lire_motif, liste_csv, message_arret_controle,
-    nom_complet, nom_fichier_liste, phrase_alerte, phrase_derogation, phrase_ligne, phrase_reglage,
-    phrase_synthese, CONSIGNE_MOTIF, SEXES,
+    composer_etat_civil, gestes, hors_suivi, libelle_etat, lire_motif, liste_csv,
+    message_arret_controle, nom_complet, nom_fichier_liste, phrase_alerte, phrase_derogation,
+    phrase_ligne, phrase_reglage, phrase_synthese, Gestes, CONSIGNE_MOTIF, SEXES,
 };
 use super::modele_premier_degre::{date_fr, lire_date};
 use super::premier_degre::date_du_jour;
@@ -92,7 +92,15 @@ fn LigneAccompagnateur(
     ecriture: Ecriture,
 ) -> impl IntoView {
     let pid = a.personne_id;
-    let g = gestes(&a.etat);
+    let hors = hors_suivi(&a);
+    let mut g = gestes(&a.etat);
+    if hors {
+        // Présumé hors contrôle : pas de geste d'accord ni d'exemption tant qu'il n'est pas ajouté au suivi.
+        g = Gestes {
+            suivre: true,
+            ..Gestes::default()
+        };
+    }
     let nom = nom_complet(&a);
     let phrase = phrase_ligne(&a);
     let (n1, n2, n3, n4) = (nom.clone(), nom.clone(), nom.clone(), nom.clone());
@@ -133,8 +141,8 @@ fn LigneAccompagnateur(
                     <Bouton variante=Variante::Discret en_cours=ecriture.en_cours libelle_accessible=format!("Rétablir {n4} au suivi")
                         on_click=Callback::new(move |_| ecriture.lancer(async move {
                             session::client().voyage_fijais_suivre(id, pid).await?;
-                            Ok("Accompagnateur rétabli au suivi.".to_string())
-                        }))>"Rétablir au suivi"</Bouton>
+                            Ok("Accompagnateur ajouté au suivi.".to_string())
+                        }))>{if hors { "Ajouter au contrôle FIJAIS" } else { "Rétablir au suivi" }}</Bouton>
                 })}
             </div>
             {(direction && g.exempter).then(|| view! {

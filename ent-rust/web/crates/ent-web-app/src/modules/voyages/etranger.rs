@@ -85,7 +85,12 @@ fn DossierParticipant(
             .map(phrase_piece)
             .collect()
     });
-    let (n1, n2) = (nom.clone(), nom.clone());
+    let a_copie = pieces.with_value(|e| {
+        pieces_du_participant(e, pid)
+            .iter()
+            .any(|x| x.copie_conservee)
+    });
+    let (n1, n2, n3) = (nom.clone(), nom.clone(), nom.clone());
     view! {
         <li class="voy-carte">
             <div class="voy-carte__tete"><strong class="voy-carte__titre">{nom}</strong></div>
@@ -102,6 +107,7 @@ fn DossierParticipant(
                 <PieceVue id=id pid=pid ecriture=ecriture/>
                 <Ast id=id pid=pid nom=n2.clone()/>
                 <Nationalite id=id pid=pid ecriture=ecriture/>
+                {(direction && a_copie).then(|| view! { <CopieIdentite id=id pid=pid nom=n3.clone()/> })}
                 {direction.then(|| view! { <Oppositions id=id pid=pid/> })}
             })}
         </li>
@@ -157,6 +163,23 @@ fn Ast(id: Uuid, pid: Uuid, nom: String) -> impl IntoView {
                     let f = fichier.clone();
                     telecharger(f, "application/pdf", erreur, async move { session::client().voyage_ast_preparee(id, pid).await })
                 })>"Télécharger l'AST préparée (PDF)"</Bouton>
+            {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+        </div>
+    }
+}
+
+/// Relecture de la copie d'une pièce d'identité conservée : direction seule, chaque lecture est tracée au journal de la sortie.
+#[component]
+fn CopieIdentite(id: Uuid, pid: Uuid, nom: String) -> impl IntoView {
+    let erreur = RwSignal::new(None::<String>);
+    let acc = format!("Relire la copie de la pièce d'identité de {nom}");
+    view! {
+        <div>
+            <p class="texte-attenue">"Chaque lecture de cette copie est enregistrée au journal de la sortie (qui, quand). La copie est détruite 31 jours après la fin du séjour."</p>
+            <Bouton variante=Variante::Secondaire libelle_accessible=acc
+                on_click=Callback::new(move |_| {
+                    telecharger("copie-piece-identite".to_string(), "application/octet-stream", erreur, async move { session::client().voyage_copie_identite(id, pid).await })
+                })>"Relire la copie conservée"</Bouton>
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
         </div>
     }
