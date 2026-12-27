@@ -10,7 +10,7 @@ use uuid::Uuid;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::session;
 use crate::noyau::telechargement::enregistrer_telechargement;
-use crate::noyau::temps::date_longue;
+use crate::noyau::temps::{a_paris, date_longue};
 
 /// Vœux classés proposés au plus à l'écran.
 const RANGS: usize = 5;
@@ -151,7 +151,7 @@ pub fn OutilsOrganisateur(
             {move || lien.get().and_then(Result::ok).map(|etat| match etat.expire_le {
                 None => view! { <p>"Aucun lien actif."</p> }.into_any(),
                 Some(e) => view! {
-                    <p>{format!("Lien actif jusqu'au {}.", date_longue(e.date_naive()))}</p>
+                    <p>{format!("Lien actif jusqu'au {}.", date_longue(a_paris(e).date()))}</p>
                     <Bouton
                         variante=Variante::Discret
                         on_click=Callback::new(move |_| {
@@ -189,6 +189,23 @@ pub fn OutilsOrganisateur(
             {move || adresse.get().map(|a| view! { <p><code>{a}</code></p> })}
         </section>
     }
+}
+
+/// Après la répartition : élèves pour qui mes vœux n'ont rien donné. Un autre responsable a pu obtenir une place ;
+/// elle ne se lit pas ici.
+pub fn voeux_non_retenus(d: &SessionDetail) -> Vec<String> {
+    d.voeux
+        .mes_voeux
+        .iter()
+        .filter(|v| !d.inscriptions.iter().any(|i| i.eleve_id == v.eleve_id))
+        .filter_map(|v| d.eleves.iter().find(|e| e.eleve_id == v.eleve_id))
+        .map(|e| {
+            format!(
+                "Les places sont réparties : vos vœux pour {} n'ont pas été retenus.",
+                e.nom
+            )
+        })
+        .collect()
 }
 
 /// Dépôt des vœux d'une famille ou d'un élève.

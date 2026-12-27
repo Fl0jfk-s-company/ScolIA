@@ -819,7 +819,8 @@ impl PgEnt {
         self.session_lire(etab, user, role, id).await
     }
 
-    /// Annule toute la session (`creneau = None`) ou un créneau ; les inscrits sont avisés.
+    /// Annule toute la session (`creneau = None`) ou un créneau ; les inscrits sont avisés, comme les familles qui
+    /// ont classé des vœux non encore répartis.
     pub async fn session_annuler(
         &self,
         etab: Uuid,
@@ -854,11 +855,16 @@ impl PgEnt {
         let inscrits: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
             "SELECT inscrit_par_user_id, eleve_id, origine FROM ent_agenda_session_inscription
               WHERE etablissement_id = $1 AND session_id = $2 AND statut <> 'annule'
+                AND ($3::uuid IS NULL OR creneau_id = $3)
+             UNION
+             SELECT depose_par_user_id, eleve_id, origine FROM ent_agenda_session_voeu
+              WHERE etablissement_id = $1 AND session_id = $2 AND $4
                 AND ($3::uuid IS NULL OR creneau_id = $3)",
         )
         .bind(etab)
         .bind(id)
         .bind(creneau)
+        .bind(s.par_voeux && s.repartie_le.is_none())
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;

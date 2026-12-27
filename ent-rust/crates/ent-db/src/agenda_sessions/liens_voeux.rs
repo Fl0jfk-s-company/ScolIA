@@ -272,7 +272,7 @@ impl PgEnt {
         }
         let distincts: BTreeSet<Uuid> = v.creneaux.iter().copied().collect();
         if v.creneaux.len() > 10 || distincts.len() != v.creneaux.len() {
-            return Err(invalide("10 créneaux différents au plus"));
+            return Err(invalide("chaque créneau une seule fois, 10 au plus"));
         }
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -415,8 +415,10 @@ impl PgEnt {
         let mut droits: BTreeMap<Uuid, BTreeSet<Uuid>> = BTreeMap::new();
         let mut retenus: BTreeMap<Uuid, Retenu> = BTreeMap::new();
         let mut divergents = BTreeSet::new();
+        // Tout déposant est prévenu, même quand les vœux d'un autre responsable ont compté à la place des siens.
+        let mut destinataires: Vec<(Uuid, Option<Uuid>)> = Vec::new();
         for ((eleve, par), liste) in listes {
-            if deja.contains(&eleve) || !public.contains(&eleve) {
+            if !public.contains(&eleve) {
                 continue;
             }
             // Le déposant doit toujours pouvoir agir pour l'élève (lien restreint ou rompu depuis : écarté).
@@ -425,6 +427,10 @@ impl PgEnt {
                 v.insert(mes_eleves(&mut tx, etab, par, role_depot, true).await?);
             }
             if !droits.get(&par).is_some_and(|e| e.contains(&eleve)) {
+                continue;
+            }
+            destinataires.push((par, (liste.origine == "famille").then_some(eleve)));
+            if deja.contains(&eleve) {
                 continue;
             }
             match retenus.get(&eleve) {
@@ -450,10 +456,6 @@ impl PgEnt {
             })
             .collect();
         let resultat = repartir(id, &libres, &demandes);
-        let destinataires: Vec<(Uuid, Option<Uuid>)> = retenus
-            .iter()
-            .map(|(eleve, r)| (r.par, (r.origine == "famille").then_some(*eleve)))
-            .collect();
         let nombre = destinataires.iter().map(|d| d.0).collect::<BTreeSet<_>>().len();
         let mut apercu = ApercuRepartition {
             empreinte: resultat.empreinte(),
@@ -509,7 +511,8 @@ impl PgEnt {
         Ok(apercu)
     }
 
-    /// Inscrits et liste d'attente, pour l'organisateur. Export de travail, journalisé sans contenu.
+    /// Inscrits, liste d'attente et, une fois la répartition faite, élèves restés sans place malgré leurs vœux.
+    /// Pour l'organisateur ; export de travail, journalisé sans contenu.
     pub async fn session_inscrits_csv(
         &self,
         etab: Uuid,
@@ -517,7 +520,7 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<String, EntDbError> {
-        let (mut tx, _) = self.tenue_en_transaction(etab, user, role, id).await?;
+        let (mut tx, s) = self.tenue_en_transaction(etab, user, role, id).await?;
         let lignes: Vec<(NaiveDate, NaiveTime, NaiveTime, Option<String>, String, String, String, i16, Option<String>)> =
             sqlx::query_as(
                 "SELECT c.jour, c.heure_debut, c.heure_fin, c.lieu, e.nom, e.prenom, i.statut,
@@ -554,7 +557,28 @@ impl PgEnt {
             csv += &cellules.iter().map(|c| cellule_csv(c)).collect::<Vec<_>>().join(";");
             csv += "\r\n";
         }
-        let detail = format!("{} lignes", lignes.len());
+        let mut sans_place: Vec<(String, String, i16)> = Vec::new();
+        if s.repartie_le.is_some() {
+            sans_place = sqlx::query_as(
+                "SELECT e.nom, e.prenom, max(v.accompagnants)
+                   FROM ent_agenda_session_voeu v
+                   JOIN ent_eleve e ON e.etablissement_id = v.etablissement_id AND e.id = v.eleve_id
+                  WHERE v.etablissement_id = $1 AND v.session_id = $2
+                    AND NOT EXISTS (SELECT 1 FROM ent_agenda_session_inscription i
+                         WHERE i.etablissement_id = $1 AND i.session_id = $2 AND i.eleve_id = v.eleve_id
+                           AND i.statut <> 'annule')
+                  GROUP BY e.id, e.nom, e.prenom ORDER BY e.nom, e.prenom, e.id",
+            )
+            .bind(etab)
+            .bind(id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
+        for (nom, prenom, accompagnants) in &sans_place {
+            csv += &format!(";;;;{};{};sans place;{accompagnants};\r\n", cellule_csv(nom), cellule_csv(prenom));
+        }
+        let detail = format!("{} lignes", lignes.len() + sans_place.len());
         journaliser(&mut tx, etab, "session", id, "export_inscrits", Some(user), None, Some(detail)).await?;
         tx.commit().await.map_err(db)?;
         Ok(csv)

@@ -375,6 +375,14 @@ async fn lien_public_voeux_et_export() {
     assert!(ent.session_voeux_deposer(etab, lea.0, lea.1, s.id, voeux(c.eleve_tom_id)).await.is_err());
     let v = ent.session_voeux_deposer(etab, lea.0, lea.1, s.id, voeux(c.eleve_lea_id)).await.unwrap();
     assert_eq!(v.voeux.mes_voeux.len(), 1);
+    // Annuler la séance prévient aussi les familles qui n'ont encore que des vœux.
+    let essai = AnnulationSession {
+        motif: "Salle prise".into(),
+        confirmer: false,
+        nb_destinataires: None,
+    };
+    let r = ent.session_annuler(etab, dir.0, dir.1, s.id, None, essai).await.unwrap();
+    assert!(!r.envoye && r.nb_destinataires == 1);
     assert!(ent
         .session_repartir(etab, dir.0, dir.1, s.id, DemandeRepartition::default())
         .await
@@ -398,6 +406,13 @@ async fn lien_public_voeux_et_export() {
     assert!(ent.session_inscrits_csv(etab, lea.0, lea.1, s.id).await.is_err());
     let csv = ent.session_inscrits_csv(etab, dir.0, dir.1, s.id).await.unwrap();
     assert_eq!(csv.lines().count(), 2);
+    // Place perdue ensuite : l'élève ressort « sans place », et sa famille lit que ses vœux n'ont rien donné.
+    let lu = ent.session_lire(etab, dir.0, dir.1, s.id).await.unwrap();
+    ent.session_desinscrire(etab, dir.0, dir.1, lu.inscriptions[0].id).await.unwrap();
+    let csv = ent.session_inscrits_csv(etab, dir.0, dir.1, s.id).await.unwrap();
+    assert!(csv.lines().count() == 2 && csv.contains(";sans place;0;"), "{csv}");
+    let v = ent.session_lire(etab, lea.0, lea.1, s.id).await.unwrap();
+    assert!(v.voeux.repartie && v.voeux.mes_voeux.len() == 1 && v.inscriptions.is_empty());
     ent.session_lien_revoquer(etab, dir.0, dir.1, s.id).await.unwrap();
     assert!(ent.session_publique(Some(etab), &jeton).await.is_err());
     nettoyer(&ent, etab).await;

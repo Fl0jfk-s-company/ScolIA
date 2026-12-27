@@ -13,7 +13,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
-use super::sessions_plus::{OutilsOrganisateur, VoeuxFamille};
+use super::sessions_plus::{voeux_non_retenus, OutilsOrganisateur, VoeuxFamille};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -361,6 +361,11 @@ fn DetailSession(id: Uuid, recharger: Callback<()>) -> impl IntoView {
                             .is_ok_and(|e| inscrits.with_value(|l| l.contains(&e)))
                     };
                     let voeux = (!gere && d.voeux.par_voeux && !d.voeux.repartie).then(|| d.clone());
+                    let non_retenus = if !gere && d.voeux.repartie && !annulee {
+                        voeux_non_retenus(&d)
+                    } else {
+                        vec![]
+                    };
                     view! {
                         <h2>{d.titre.clone()}</h2>
                         <p><Badge libelle=libelle_statut(&d.statut) ton=TonEtat::Info/></p>
@@ -368,6 +373,7 @@ fn DetailSession(id: Uuid, recharger: Callback<()>) -> impl IntoView {
                         {d.limite_le.map(|l| view! { <p>{format!("Inscriptions jusqu'au {}.", date_longue(l))}</p> })}
                         {d.motif_annulation.clone().map(|m| view! { <p>{format!("Annulée : {m}")}</p> })}
                         {voeux.map(|d| view! { <VoeuxFamille detail=d ecriture=ecriture/> })}
+                        {non_retenus.into_iter().map(|l| view! { <p>{l}</p> }).collect_view()}
                         {peut_inscrire.then(|| view! {
                             <Selection id="ses-eleve" libelle="Pour quel élève" valeur=eleve options=choix.clone()/>
                             {avec_accompagnants.then(|| view! {
