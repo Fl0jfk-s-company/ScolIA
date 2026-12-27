@@ -2079,6 +2079,9 @@ pub(crate) async fn purger_element(
                           JOIN ent_casier_remise r ON r.etablissement_id = d.etablissement_id AND r.distribution_id = d.id
                          WHERE d.etablissement_id = $1 AND d.element_id = $2 AND r.retire_le IS NULL)
              OR EXISTS (SELECT 1 FROM ent_espace_masquage m WHERE m.etablissement_id = $1 AND m.element_id = $2)
+             OR EXISTS (SELECT 1 FROM ent_espace_contentieux g
+                          JOIN ent_espace_element x ON x.etablissement_id = g.etablissement_id AND x.espace_id = g.espace_id
+                         WHERE g.etablissement_id = $1 AND x.id = $2 AND g.leve_le IS NULL)
              OR EXISTS (SELECT 1 FROM ent_espace_signalement s WHERE s.etablissement_id = $1 AND s.element_id = $2
                           AND s.etat IN ('ouvert', 'transmis'))",
     )

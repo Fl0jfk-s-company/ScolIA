@@ -40,6 +40,7 @@ public enum RegistreModules {
             Ecole.declaration,
             .annonces,
             .cantine,
+            .casier,
             .competences,
             .disciplineFamille,
             .bourses,

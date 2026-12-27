@@ -27,6 +27,10 @@ pub mod espaces;
 mod espaces_casier;
 pub use espaces_casier::{EleveCasier, EnvoiCasier, NouvelleRemise, RemiseRecue, SuiviRemise};
 mod espaces_contenu;
+mod espaces_admin;
+pub use espaces_admin::{EspaceAdministre, LotEffacement, QuotaProfil, TableauEspaces, VolumeType};
+mod espaces_portfolio;
+pub use espaces_portfolio::{FichePortfolio, Portfolio, PortfolioElement, PropositionPortfolio};
 mod espaces_echanges;
 pub use espaces_echanges::{
     Commentaire, FilCommentaires, NouveauCommentaire, NouveauSignalement, ReglageModeration, ResultatRecherche, Signalement,

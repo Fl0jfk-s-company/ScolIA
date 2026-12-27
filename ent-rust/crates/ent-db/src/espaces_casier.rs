@@ -75,7 +75,7 @@ pub struct RemiseRecue {
 }
 
 /// Les élèves d'un espace à la date (identifiant d'élève, jamais de personne).
-async fn eleves_de_l_espace(conn: &mut PgConnection, etab: Uuid, espace: Uuid, jour: NaiveDate) -> Result<Vec<EleveCasier>, EntDbError> {
+pub(crate) async fn eleves_de_l_espace(conn: &mut PgConnection, etab: Uuid, espace: Uuid, jour: NaiveDate) -> Result<Vec<EleveCasier>, EntDbError> {
     let l = sqlx::query(
         "SELECT DISTINCT p.eleve_id, btrim(COALESCE(p.prenom || ' ', '') || p.nom), lower(p.nom), lower(COALESCE(p.prenom, ''))
            FROM ent_espace_membres_a($1, $2, $3) m

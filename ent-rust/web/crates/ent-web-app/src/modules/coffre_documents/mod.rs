@@ -18,7 +18,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
-use crate::modules::documents::CasierRecu;
+use crate::modules::documents::{CasierRecu, PortfolioEleve};
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -75,9 +75,13 @@ fn CasiersRecus(famille: bool, eleve: bool) -> impl IntoView {
         }
     });
     view! {
-        {eleve.then(|| view! { <CasierRecu enfant=None titre="Mon casier".to_string()/> })}
+        {eleve.then(|| view! {
+            <CasierRecu enfant=None titre="Mon casier".to_string()/>
+            <PortfolioEleve enfant=None titre="Mon portfolio".to_string()/>
+        })}
         {move || enfants.get().and_then(Result::ok).map(|l| l.into_iter().map(|e| view! {
             <CasierRecu enfant=Some(e.id) titre=format!("Remis à {}", e.prenom)/>
+            <PortfolioEleve enfant=Some(e.id) titre=format!("Portfolio de {}", e.prenom)/>
         }).collect_view())}
     }
 }

@@ -349,7 +349,9 @@ impl PgEnt {
                                        AND (f.jusqu_au IS NULL OR f.jusqu_au >= $3))
                          OR EXISTS (SELECT 1 FROM ent_casier_distribution d
                                       JOIN ent_casier_remise r ON r.etablissement_id = d.etablissement_id AND r.distribution_id = d.id
-                                     WHERE d.etablissement_id = v.etablissement_id AND d.version_id = v.id AND r.retire_le IS NULL)),
+                                     WHERE d.etablissement_id = v.etablissement_id AND d.version_id = v.id AND r.retire_le IS NULL)
+                         OR EXISTS (SELECT 1 FROM ent_espace_contentieux g
+                                     WHERE g.etablissement_id = v.etablissement_id AND g.espace_id = e.espace_id AND g.leve_le IS NULL)),
                         v.taille, o.id, o.cle_objet, e.espace_id
                    FROM ent_espace_version v
                    JOIN ent_espace_element e ON e.etablissement_id = v.etablissement_id AND e.id = v.element_id

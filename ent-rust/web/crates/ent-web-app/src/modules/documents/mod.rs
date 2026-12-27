@@ -2,14 +2,17 @@
 //! parcourir, envoyer, télécharger, partager, renommer, déplacer, corbeille, versions, membres. Le serveur reste seul juge
 //! des droits : un espace hors de portée répond « introuvable », et l'écran ne montre que les actions que le rôle permet.
 
+mod administration;
 mod casier;
 mod cours;
 mod echanges;
 mod espace;
 mod fichiers;
 pub mod modele;
+mod portfolio;
 
 pub use casier::CasierRecu;
+pub use portfolio::PortfolioEleve;
 pub use espace::PageEspace;
 
 use ent_web_api::{EspaceResume, PartageRecu};
@@ -21,6 +24,7 @@ use leptos_meta::Title;
 use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
 
+use self::administration::AdministrationEspaces;
 use self::casier::MesRemises;
 use self::cours::NouveauxEspaces;
 use self::echanges::{MotsAlerte, RechercheDocuments, Signalements};
@@ -93,6 +97,7 @@ pub fn PageDocuments() -> impl IntoView {
         <MesRemises/>
         <ReglageBureautique/>
         <MotsAlerte/>
+        <AdministrationEspaces/>
         <h2>"Partagés avec moi"</h2>
         {move || match partages.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement des partages…"/> }.into_any(),
