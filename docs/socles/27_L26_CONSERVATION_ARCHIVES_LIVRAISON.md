@@ -36,7 +36,7 @@ Les autres catégories ont leur nettoyage propre ou n'ont pas d'exécuteur : ell
 Paquet ZIP au format SEDA 2.2 (`manifest.xml` et `content/`), contrôlé sur le schéma publié. ScolIA prépare le versement ; ce n'est pas un système d'archivage électronique (R-RG23). **À vérifier avec un service d'archives réel** : accord de versement, règles de gestion et métadonnées demandées.
 
 ## Exploitation (aucune route web)
-- `ent-api supprimer-etablissement <uuid>` : essai à blanc par défaut ; `--executer --nom` exige une fin de contrat approuvée.
+- `ent-api supprimer-etablissement <uuid>` : essai à blanc par défaut ; `--executer --nom` exige une fin de contrat approuvée. À lancer hors des heures d'usage : les écritures des tables concernées attendent la fin.
 - `ent-api comptes-inactifs compter|prevenir|anonymiser` : comptes sans rattachement ni connexion depuis 36 mois, prévenus 30 jours avant.
 
 ## Alerte d'urgence et mise en sûreté

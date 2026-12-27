@@ -971,6 +971,30 @@ impl PgEnt {
                 ),
             ));
         }
+        // Fin de conservation (L26) : ce qui attend une personne.
+        let (relectures, gels): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM cons_lot WHERE etablissement_id = $1 AND etat NOT IN ('execute', 'annule')),
+                    (SELECT count(*) FROM cons_gel WHERE etablissement_id = $1 AND leve_le IS NULL AND revue_le <= $2)",
+        )
+        .bind(etab)
+        .bind(jour)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if relectures > 0 {
+            p.push(point(
+                "relectures_ouvertes",
+                Gravite::Avertissement,
+                format!("{relectures} relecture(s) avant suppression en cours."),
+            ));
+        }
+        if gels > 0 {
+            p.push(point(
+                "gels_a_revoir",
+                Gravite::Avertissement,
+                format!("{gels} dossier(s) protégé(s) de la suppression à revoir."),
+            ));
+        }
         // Questionnaire et analyse d'impact (G9) : avertissements seulement.
         p.extend(self.points_aipd_tx(&mut tx, etab).await?);
         let pret = !p.iter().any(|x| x.gravite == Gravite::Bloquant);

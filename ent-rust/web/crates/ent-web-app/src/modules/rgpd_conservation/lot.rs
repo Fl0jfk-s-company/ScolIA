@@ -136,7 +136,7 @@ fn Relecture(
         }
         .into_any(),
         Etape::Relire | Etape::Valider => view! {
-            <p>"Une personne habilitée à valider doit relire ces dossiers."</p>
+            <p>"Une personne habilitée à valider doit relire ces dossiers. Personne ne l'est au départ : donnez le droit « Relire un lot d'élimination et le valider » dans Rôles et droits, à deux personnes pour des dossiers d'élèves."</p>
         }
         .into_any(),
         Etape::AttendreAutre => view! {

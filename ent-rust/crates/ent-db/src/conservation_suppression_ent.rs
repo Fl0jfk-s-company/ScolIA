@@ -320,6 +320,15 @@ impl<'a> SuppresseurEnt<'a> {
         contexte(&mut tx, etab)
             .await
             .map_err(|e| motif("contexte", &e))?;
+        // En cas d'interblocage avec l'activité des autres établissements, c'est à cette suppression de céder (elle recommence).
+        // Réglage réservé à certains rôles : sans lui, la reprise suffit.
+        sql(&mut tx, "SAVEPOINT sup_delai").await?;
+        if sql(&mut tx, "SET LOCAL deadlock_timeout = '100ms'")
+            .await
+            .is_err()
+        {
+            sql(&mut tx, "ROLLBACK TO SAVEPOINT sup_delai").await?;
+        }
         let lignes = compter(&mut tx, etab).await?;
         let cles = cles_objets(&mut tx, etab, &lignes).await?;
         let declencheurs = neutraliser_declencheurs(&mut tx, &lignes).await?;
@@ -390,7 +399,18 @@ impl<'a> SuppresseurEnt<'a> {
 impl SuppresseurEtablissement for SuppresseurEnt<'_> {
     fn supprimer(&self, etab: Uuid) -> PortFuture<'_> {
         Box::pin(async move {
-            match self.executer(etab).await {
+            // Interblocage ou sérialisation : tout a été annulé, on recommence.
+            let mut essai = 1;
+            let fait = loop {
+                match self.executer(etab).await {
+                    Err(e) if essai < 6 && (e.contains("40P01") || e.contains("40001")) => {
+                        tokio::time::sleep(std::time::Duration::from_millis(400 * essai)).await;
+                        essai += 1;
+                    }
+                    autre => break autre,
+                }
+            };
+            match fait {
                 Ok(b) => {
                     if let Ok(mut g) = self.bilan.lock() {
                         *g = b;
