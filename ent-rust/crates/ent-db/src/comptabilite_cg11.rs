@@ -376,28 +376,6 @@ async fn cle_dto(conn: &mut sqlx::PgConnection, etab: Uuid, id: Uuid) -> Result<
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn la_somme_des_parts_est_exacte() {
-        assert_eq!(repartir_proportionnel(100, &[1, 1, 1]), vec![34, 33, 33]);
-        assert_eq!(repartir_proportionnel(1_000, &[3, 1]), vec![750, 250]);
-        assert_eq!(repartir_proportionnel(1, &[1, 1, 1]), vec![1, 0, 0]);
-        for (m, p) in [(12_345_i64, vec![7_i64, 11, 13, 17]), (999_999, vec![1, 2, 3, 4, 5, 6])] {
-            let r = repartir_proportionnel(m, &p);
-            assert_eq!(r.iter().sum::<i64>(), m, "{m} {p:?}");
-            assert!(r.iter().all(|x| *x >= 0));
-        }
-    }
-
-    #[test]
-    fn plus_grand_reste() {
-        // 10 € répartis 2/3, 1/3 : 666,67 et 333,33 centimes (en centimes : 1000 × 2/3 = 666,67).
-        assert_eq!(repartir_proportionnel(1_000, &[2, 1]), vec![667, 333]);
-    }
-}
 
 /// Fonctions soumises à un régime pendant le doublon et leur régime par défaut (§33.1).
 pub const FONCTIONS_REGIME: [(&str, &str); 5] = [
@@ -487,5 +465,28 @@ impl PgEnt {
         geste(&mut tx, etab, actor, "regime_fonction_decide", Some(id), Some(&format!("{}:{}", b.fonction, b.regime)), maintenant).await?;
         tx.commit().await.map_err(db)?;
         self.cg_regimes_a(etab, actor, role).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn la_somme_des_parts_est_exacte() {
+        assert_eq!(repartir_proportionnel(100, &[1, 1, 1]), vec![34, 33, 33]);
+        assert_eq!(repartir_proportionnel(1_000, &[3, 1]), vec![750, 250]);
+        assert_eq!(repartir_proportionnel(1, &[1, 1, 1]), vec![1, 0, 0]);
+        for (m, p) in [(12_345_i64, vec![7_i64, 11, 13, 17]), (999_999, vec![1, 2, 3, 4, 5, 6])] {
+            let r = repartir_proportionnel(m, &p);
+            assert_eq!(r.iter().sum::<i64>(), m, "{m} {p:?}");
+            assert!(r.iter().all(|x| *x >= 0));
+        }
+    }
+
+    #[test]
+    fn plus_grand_reste() {
+        // 10 € répartis 2/3, 1/3 : 666,67 et 333,33 centimes (en centimes : 1000 × 2/3 = 666,67).
+        assert_eq!(repartir_proportionnel(1_000, &[2, 1]), vec![667, 333]);
     }
 }
