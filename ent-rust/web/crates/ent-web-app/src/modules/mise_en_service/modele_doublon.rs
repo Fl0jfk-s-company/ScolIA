@@ -1,6 +1,8 @@
 //! Comparaison avec l'outil officiel (MS7) : lecture du fichier, tendance, bilan. Sans vue.
 
-use ent_types::doublon::{DepotVue, EcartVue, MesNotesComparees, DOMAINES_DOUBLON};
+use ent_types::doublon::{
+    libelle_ecart, libelle_indicateur, DepotVue, EcartVue, MesNotesComparees, DOMAINES_DOUBLON,
+};
 use ent_web_ui::{Niveau, TonEtat};
 
 /// Texte d'un tableau exporté : UTF-8, sinon l'encodage des anciens logiciels sous Windows (les accents restent lisibles).
@@ -123,10 +125,33 @@ pub fn qui_avise(regime: &str, scolia_avise: bool) -> &'static str {
     }
 }
 
+/// « Effectif : absent de l'outil officiel » : le nom de ScolIA garde ses majuscules.
+pub fn phrase_ecart(indicateur: &str, nature: &str) -> String {
+    let n = libelle_ecart(nature);
+    let mut c = n.chars();
+    let suite = match c.next() {
+        Some(p) if !n.starts_with("ScolIA") => p.to_lowercase().chain(c).collect(),
+        _ => n.to_string(),
+    };
+    format!("{} : {suite}", libelle_indicateur(indicateur))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use chrono::{DateTime, NaiveDate};
+
+    #[test]
+    fn l_ecart_se_lit_en_une_phrase() {
+        assert_eq!(
+            phrase_ecart("effectif", "absent_scolia"),
+            "Effectif : absent de ScolIA"
+        );
+        assert_eq!(
+            phrase_ecart("effectif", "scolia_plus"),
+            "Effectif : ScolIA en compte plus"
+        );
+    }
 
     fn depot(domaine: &str, concordants: i32, ouverts: i64) -> DepotVue {
         let j = NaiveDate::from_ymd_opt(2027, 9, 6).unwrap();

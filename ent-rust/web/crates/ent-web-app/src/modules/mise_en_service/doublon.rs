@@ -15,7 +15,7 @@ use super::modele_doublon as modele;
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
-use crate::noyau::temps::{aujourdhui, date_heure_paris};
+use crate::noyau::temps::{aujourdhui, date_heure_phrase};
 use crate::noyau::{navigation, session};
 
 /// Écarts montrés d'un coup.
@@ -131,7 +131,7 @@ fn LigneDepot(d: DepotVue, choisi: RwSignal<Option<Uuid>>) -> impl IntoView {
         d.concordants,
         d.elements,
         d.ecarts_ouverts,
-        date_heure_paris(d.depose_le),
+        date_heure_phrase(d.depose_le),
         d.depose_par
     );
     view! {
@@ -323,11 +323,7 @@ fn LigneEcart(e: EcartVue, gerer: bool, relire: Callback<()>) -> impl IntoView {
     let texte = RwSignal::new(String::new());
     let champ = format!("dbl-ex-{id}");
     let valeurs = modele::valeurs(&e);
-    let quoi = format!(
-        "{} : {}",
-        libelle_indicateur(&e.indicateur),
-        libelle_ecart(&e.nature).to_lowercase()
-    );
+    let quoi = modele::phrase_ecart(&e.indicateur, &e.nature);
     let traiter = move |etat: &'static str| {
         let explication = Some(texte.get_untracked().trim().to_string()).filter(|t| !t.is_empty());
         if etat == "explique" && explication.is_none() {

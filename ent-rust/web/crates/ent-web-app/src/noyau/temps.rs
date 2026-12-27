@@ -150,6 +150,15 @@ pub fn date_heure_paris(utc: DateTime<Utc>) -> String {
     format!("{}, {}", date_longue(l.date()), l.format("%H:%M"))
 }
 
+/// La même date au milieu d'une phrase, sans majuscule : « Déposé le dimanche 27 décembre, 05:34 ».
+pub fn date_heure_phrase(utc: DateTime<Utc>) -> String {
+    let d = date_heure_paris(utc);
+    let mut c = d.chars();
+    c.next()
+        .map(|p| p.to_lowercase().chain(c).collect())
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests_paris {
     use super::*;

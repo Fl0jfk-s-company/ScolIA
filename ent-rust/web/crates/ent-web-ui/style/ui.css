@@ -408,7 +408,8 @@ textarea.ui-champ__controle { min-height: 96px; resize: vertical; padding: var(-
 /* Tableau dense (écrans de saisie) */
 .ui-tableau-cadre { border-radius: var(--rayon); background: var(--c-surface); box-shadow: var(--ombre-1); overflow: hidden; }
 .ui-tableau-outils { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: var(--esp-3) var(--esp-4); border-bottom: 1px solid var(--c-ligne); }
-.ui-tableau-defile { overflow-x: auto; }
+/* `relative` : une légende masquée (`.ui-sr`) reste dans la zone qui défile, sinon elle élargit la page. */
+.ui-tableau-defile { position: relative; overflow-x: auto; }
 .ui-tableau { width: 100%; border-collapse: collapse; }
 .ui-tableau th, .ui-tableau td { text-align: left; padding: 6px var(--esp-4); border-bottom: 1px solid var(--c-ligne); vertical-align: middle; }
 .ui-tableau thead th {

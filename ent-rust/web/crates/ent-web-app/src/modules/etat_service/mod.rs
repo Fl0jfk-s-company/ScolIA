@@ -14,7 +14,7 @@ use crate::composants_metier::avis_non_partis::ListeAvisNonPartis;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::portail::Portail;
-use crate::noyau::temps::date_heure_paris;
+use crate::noyau::temps::{date_heure_paris, date_heure_phrase};
 use crate::noyau::{navigation, session};
 
 /// Panne, ralentissement ou maintenance proche : une ligne, et la page qui dit tout.
@@ -124,8 +124,8 @@ fn VueIncident(incident: Incident) -> impl IntoView {
 fn LigneMaintenance(m: Maintenance) -> impl IntoView {
     let quand = format!(
         "Du {} au {}",
-        date_heure_paris(m.debut_le),
-        date_heure_paris(m.fin_le)
+        date_heure_phrase(m.debut_le),
+        date_heure_phrase(m.fin_le)
     );
     view! { <li class="ui-ligne"><span>{m.description}</span><span class="texte-attenue">{quand}</span></li> }
 }

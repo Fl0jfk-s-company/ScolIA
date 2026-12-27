@@ -4,7 +4,7 @@ use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use ent_types::support_editeur::*;
 use ent_web_ui::TonEtat;
 
-use crate::noyau::temps::{date_heure_paris, nom_mois};
+use crate::noyau::temps::{date_heure_paris, date_heure_phrase, nom_mois};
 
 /// Délai de réponse promis, en clair (une journée ouvrée compte dix heures).
 pub fn promesse(gravite: &str) -> String {
@@ -32,7 +32,7 @@ pub fn suivi(d: &DemandeSupport) -> String {
         "ouverte" if d.en_retard => "La réponse a pris du retard : l'équipe est prévenue.".into(),
         "ouverte" => format!(
             "Réponse attendue avant le {}.",
-            date_heure_paris(d.echeance_le)
+            date_heure_phrase(d.echeance_le)
         ),
         "prise" => format!(
             "{} s'en occupe.",

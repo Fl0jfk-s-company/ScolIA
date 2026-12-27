@@ -12,7 +12,7 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::portail::use_portail;
 use crate::noyau::session;
-use crate::noyau::temps::date_heure_paris;
+use crate::noyau::temps::date_heure_phrase;
 
 #[component]
 pub fn PageModules() -> impl IntoView {
@@ -87,7 +87,7 @@ fn Module(m: ModuleVue, recharger: Callback<()>) -> impl IntoView {
     let trace = m.modifie_le.map(|le| {
         format!(
             "Réglé le {} par {}.",
-            date_heure_paris(le),
+            date_heure_phrase(le),
             m.modifie_par.unwrap_or_default()
         )
     });

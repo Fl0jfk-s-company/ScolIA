@@ -15,7 +15,7 @@ use crate::noyau::confirmer_passkey::ConfirmerParPasskey;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
-use crate::noyau::temps::date_heure_paris;
+use crate::noyau::temps::{date_heure_paris, date_heure_phrase};
 
 #[component]
 pub fn PageSupport() -> impl IntoView {
@@ -139,7 +139,7 @@ fn Demande(d: DemandeSupport, recharger: Callback<()>) -> impl IntoView {
             .next()
             .unwrap_or_default()
             .to_lowercase(),
-        date_heure_paris(d.cree_le),
+        date_heure_phrase(d.cree_le),
         d.ouverte_par
     );
     let deplie = d.etat == "attente";
@@ -189,7 +189,7 @@ fn Demande(d: DemandeSupport, recharger: Callback<()>) -> impl IntoView {
                     let de = if m.editeur { format!("{} (équipe ScolIA)", m.auteur) } else { m.auteur };
                     view! {
                         <div class=classe>
-                            <p class="texte-attenue">{format!("{de}, le {}", date_heure_paris(m.le))}</p>
+                            <p class="texte-attenue">{format!("{de}, le {}", date_heure_phrase(m.le))}</p>
                             <p class="mac-retour__texte">{m.texte}</p>
                         </div>
                     }
@@ -257,7 +257,7 @@ fn Acces(a: AutorisationSupport, peut: bool, recharger: Callback<()>) -> impl In
             <p class="texte-attenue">{format!("Pour la demande n° {} : {}", a.demande_numero, a.demande_objet)}</p>
             <p class="mac-retour__texte">{a.motif}</p>
             <p><strong>"L'équipe verra : "</strong>{portee}</p>
-            {a.fin_le.filter(|_| ouvert).map(|f| view! { <p>{format!("L'accès se ferme seul le {}.", date_heure_paris(f))}</p> })}
+            {a.fin_le.filter(|_| ouvert).map(|f| view! { <p>{format!("L'accès se ferme seul le {}.", date_heure_phrase(f))}</p> })}
             <ListeConsultations l=a.consultations/>
             <RetourEcriture ecriture=ecriture/>
             {decider.then(|| view! {
@@ -316,7 +316,7 @@ fn Rapport(
                 <h2 id="sup-passes">"Accès passés"</h2>
                 {passees.into_iter().map(|a| {
                     let (etat, ton) = modele::etat_acces(&a, maintenant);
-                    let decision = a.decidee_le.map(|d| format!("Décidé le {} par {}.", date_heure_paris(d), a.decidee_par.clone().unwrap_or_default()));
+                    let decision = a.decidee_le.map(|d| format!("Décidé le {} par {}.", date_heure_phrase(d), a.decidee_par.clone().unwrap_or_default()));
                     let titre = format!("{}, demande n° {}", a.intervenant, a.demande_numero);
                     let portee = modele::portee(&a);
                     view! {

@@ -28,7 +28,7 @@ use leptos_meta::Title;
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
-use crate::noyau::temps::{date_heure_paris, date_longue};
+use crate::noyau::temps::{date_heure_paris, date_heure_phrase, date_longue};
 use crate::noyau::{navigation, session};
 
 #[component]
@@ -99,7 +99,7 @@ fn Porte(porte: PorteVue, gerer: bool, ouvrir: bool, recharger: Callback<()>) ->
             .change_par
             .clone()
             .unwrap_or_else(|| "la plateforme".into());
-        format!("Dernier changement le {} par {par}.", date_heure_paris(le))
+        format!("Dernier changement le {} par {par}.", date_heure_phrase(le))
     });
     let motif_affiche = porte
         .motif
@@ -211,7 +211,7 @@ fn Point(p: PrerequisVue, gerer: bool, ouvrir: bool, recharger: Callback<()>) ->
         format!(
             "{}, le {}",
             p.par.clone().unwrap_or_default(),
-            date_heure_paris(le)
+            date_heure_phrase(le)
         )
     });
     let plateforme = p.mode == "operateur" && p.etat == "manquant";
@@ -265,7 +265,7 @@ fn EssaiAvis(dernier: Option<TestAvis>, gerer: bool, recharger: Callback<()>) ->
         };
         format!(
             "Dernier essai le {} par {} : {r}.",
-            date_heure_paris(t.envoye_le),
+            date_heure_phrase(t.envoye_le),
             t.par
         )
     });

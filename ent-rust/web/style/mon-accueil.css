@@ -8,13 +8,16 @@
 .mac-tuile--masquee .mac-tuile__titre { color: var(--c-attenue); }
 .mac-tuile__titre { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
 .mac-tuile__actions { display: flex; gap: var(--esp-2); }
-.mac-section { margin-top: var(--esp-6, 2rem); display: grid; gap: var(--esp-3); justify-items: start; }
+.mac-section { margin-top: var(--esp-6, 2rem); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--esp-3); justify-items: start; }
 .mac-section > * { min-width: 0; max-width: 100%; }
 .mac-section > .ui-liste, .mac-section > form, .mac-section > .mac-tuiles, .mac-section > .mac-apercu, .mac-section > .mac-audience { width: 100%; }
 .mac-liens { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2); margin-top: var(--esp-3); }
 .mac-paire { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--esp-3); align-items: end; margin-bottom: var(--esp-3); }
 .mac-details { width: 100%; }
-.mac-details > summary { cursor: pointer; padding: var(--esp-2) 0; font-weight: var(--graisse-forte); }
+.mac-details > summary { display: flex; align-items: center; gap: var(--esp-2); min-height: var(--cible); cursor: pointer; padding: var(--esp-2) 0; font-weight: var(--graisse-forte); }
+/* Un signe d'ouverture dessiné : le marqueur du navigateur disparaît avec `display: flex`. */
+.mac-details > summary::before { content: ""; width: .5em; height: .5em; margin-inline: .15em; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); flex-shrink: 0; }
+.mac-details[open] > summary::before { transform: rotate(45deg); }
 .mac-apercu { display: grid; gap: var(--esp-3); padding: var(--esp-3); border: 1px dashed var(--c-ligne); border-radius: var(--rayon); }
 .mac-audience { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--esp-4); align-items: start; }
 .mac-rappel__case { width: 1.35rem; height: 1.35rem; flex-shrink: 0; }

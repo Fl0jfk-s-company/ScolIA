@@ -12,7 +12,7 @@ use leptos_meta::Title;
 use super::modele;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
-use crate::noyau::temps::date_heure_paris;
+use crate::noyau::temps::date_heure_phrase;
 use crate::noyau::{navigation, session};
 
 #[component]
@@ -59,7 +59,7 @@ fn Tableau(#[prop(into)] titre: String, lignes: Vec<LigneActivation>) -> impl In
                         let part = modele::part(l.actives, l.comptes);
                         view! {
                             <tr>
-                                <th scope="row">{l.libelle}</th><td>{l.comptes}</td><td>{format!("{} ({part} %)", l.actives)}</td>
+                                <th scope="row">{l.libelle}</th><td>{l.comptes}</td><td>{format!("{}\u{a0}({part}\u{a0}%)", l.actives)}</td>
                                 <td>{l.invites}</td><td>{l.avec_passkey}</td><td>{l.en_erreur}</td>
                             </tr>
                         }
@@ -105,7 +105,7 @@ fn Suivi(s: SuiviActivation) -> impl IntoView {
                 <p class="texte-attenue">"Le dernier message n'est pas parti. Corrigez l'adresse dans la fiche de la personne, puis renvoyez l'invitation."</p>
                 <ul class="ui-liste">
                     {erreurs.into_iter().map(|e| view! {
-                        <li class="ui-ligne"><span>{e.nom}</span><span class="texte-attenue">{format!("{}, le {}", e.courriel, date_heure_paris(e.le))}</span></li>
+                        <li class="ui-ligne"><span>{e.nom}</span><span class="texte-attenue">{format!("{}, le {}", e.courriel, date_heure_phrase(e.le))}</span></li>
                     }).collect_view()}
                 </ul>
             </section>
@@ -208,7 +208,7 @@ fn Guichet(recharger: Callback<()>) -> impl IntoView {
                                 <path d=trace class="mes-code__traits"/>
                             </svg>
                         })}
-                        <p>{format!("Valable jusqu'au {}, une seule fois.", date_heure_paris(l.expire_le))}</p>
+                        <p>{format!("Valable jusqu'au {}, une seule fois.", date_heure_phrase(l.expire_le))}</p>
                         <details><summary>"Le téléphone ne lit pas le code"</summary><p class="mes-lien">{l.lien}</p></details>
                         <p><Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
                             lien.set(None);

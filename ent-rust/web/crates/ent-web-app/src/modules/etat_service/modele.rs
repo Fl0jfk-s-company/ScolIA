@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use ent_types::etat_service::Incident;
 use ent_web_ui::Niveau;
 
-use crate::noyau::temps::date_heure_paris;
+use crate::noyau::temps::date_heure_phrase;
 
 pub fn niveau_bandeau(panne: bool) -> Niveau {
     if panne {
@@ -32,8 +32,12 @@ pub fn phrase_generale(en_cours: &[Incident]) -> (Niveau, &'static str) {
 
 pub fn duree(debut: DateTime<Utc>, fin: Option<DateTime<Utc>>) -> String {
     match fin {
-        None => format!("Depuis le {}", date_heure_paris(debut)),
-        Some(f) => format!("Du {} au {}", date_heure_paris(debut), date_heure_paris(f)),
+        None => format!("Depuis le {}", date_heure_phrase(debut)),
+        Some(f) => format!(
+            "Du {} au {}",
+            date_heure_phrase(debut),
+            date_heure_phrase(f)
+        ),
     }
 }
 
