@@ -1094,6 +1094,8 @@ fn specs_domaine_edt() -> Vec<Spec> {
             // Socle 10, lots T8b et T16 : calcul automatique, réservé à qui construit l'emploi du temps.
             Spec { b: Attendu::RefuseOuIndistinct, ..lire("edt-generations", "/edt/generations?annee_id={appel}",
                 &[Direction, Administratif, Cpe, Admin], &[Direction, Administratif, Cpe, Admin]) },
+            Spec { b: Attendu::RefuseOuIndistinct, ..lire("edt-calcul-reglage", "/edt/calcul/reglage",
+                &[Direction, Administratif, Cpe, Admin], &[Direction, Administratif, Cpe, Admin]) },
             lire("edt-generation", "/edt/generations/{appel}", &[], &[]),
             ecrire_sur_b("edt-generer-B", "POST", "/edt/versions/{appel}/generer", Some(r#"{"mode":"completer"}"#)),
             ecrire_sur_b("edt-demande-echange-B", "POST", "/edt/demandes/{appel}/echange", Some(r#"{"accepte":true}"#)),

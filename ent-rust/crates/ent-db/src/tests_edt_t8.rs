@@ -121,3 +121,33 @@ async fn l_impossible_est_dit_et_les_verrous_restent() {
     .unwrap();
     assert_eq!(garde, 1);
 }
+
+#[tokio::test]
+async fn les_limites_de_journee_se_reglent_et_les_contraintes_l_emportent() {
+    let Some((ent, cast)) = labo().await else { return };
+    let d = decor(&ent, &cast).await;
+    let e = cast.etablissement_id;
+    let dir = acteur(&cast, cast.direction.user_id, Role::Direction);
+    let prof = acteur(&cast, cast.prof.user_id, Role::Prof);
+    donner_cours(&ent, e, cast.prof.user_id, d.cours, 6.0).await;
+
+    let mut r = ent.edt_calcul_reglage(&dir).await.unwrap();
+    assert_eq!((r.pause_eleves, r.amplitude_eleves, r.obligatoire), (60, 540, false));
+    assert!(ent.edt_calcul_reglage(&prof).await.is_err());
+    r.amplitude_eleves = 30;
+    assert!(ent.edt_calcul_reglage_ecrire(&dir, r).await.is_err());
+    // Une heure de cours au plus par jour, obligatoire : cinq jours ne prennent pas six séances.
+    r.amplitude_eleves = 60;
+    r.obligatoire = true;
+    ent.edt_calcul_reglage_ecrire(&dir, r).await.unwrap();
+    assert_eq!(ent.edt_calcul_reglage(&dir).await.unwrap(), r);
+
+    let v = ent.edt_version_creer(&dir, d.annee_id, "Limites", None, None).await.unwrap();
+    let g = ent.edt_generation_demander(&dir, v.id, "completer", None).await.unwrap();
+    ent.edt_generation_executer(e, dir.role, g.id).await.unwrap();
+    let g = ent.edt_generation(&dir, g.id).await.unwrap();
+    assert_eq!(g.etat, "terminee");
+    assert!(g.non_placees >= 1, "{g:?}");
+    assert!(g.manques.iter().all(|m| m.journee_hors_limite > 0));
+    assert_eq!(g.journees_longues, 0);
+}

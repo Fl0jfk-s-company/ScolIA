@@ -45,6 +45,23 @@ pub struct Cours {
     pub eleves: BTreeSet<Uuid>,
 }
 
+/// Un seuil de journée : obligatoire (jamais aggravé) ou souhaité (se paie `poids`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Seuil {
+    pub minutes: u16,
+    pub obligatoire: bool,
+    pub poids: i64,
+}
+
+/// Limites d'une journée pour une personne (élèves d'un cours, ou professeur).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Limite {
+    /// Pause de midi minimale, quand la journée a des cours le matin et l'après-midi.
+    pub pause: Option<Seuil>,
+    /// Durée maximale du premier au dernier cours.
+    pub amplitude: Option<Seuil>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Entree {
     /// Jours ouvrés, dans l'ordre.
@@ -63,6 +80,13 @@ pub struct Entree {
     pub indispos: HashMap<Uuid, HashSet<Case>>,
     /// Indisponibilités dures par salle.
     pub lieux_bloques: HashMap<Uuid, HashSet<Case>>,
+    /// Début et fin de chaque créneau, en minutes depuis minuit (même ordre que `demi_journees`).
+    /// Vide : les limites de journée ne s'appliquent pas.
+    pub horaires: Vec<(u16, u16)>,
+    /// Limites côté élèves, par cours.
+    pub limites_cours: HashMap<Uuid, Limite>,
+    /// Limites de chaque professeur.
+    pub limite_profs: Limite,
     /// Plages que l'intervenant préfère éviter (vœux arbitrés « souples »).
     pub evites: HashMap<Uuid, HashSet<Case>>,
 }
@@ -102,6 +126,8 @@ pub struct Raison {
     pub classe_prise: u32,
     pub salle_prise: u32,
     pub aucune_salle_du_type: bool,
+    /// Cases écartées par une limite de journée obligatoire (pause de midi, amplitude).
+    pub journee_hors_limite: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,6 +147,10 @@ pub struct Qualite {
     pub repetitions: u32,
     /// Séances posées sur une plage que le professeur préférait éviter.
     pub voeux_non_suivis: u32,
+    /// Journées (classe ou professeur) dont la pause de midi est trop courte.
+    pub pauses_courtes: u32,
+    /// Journées (classe ou professeur) trop longues.
+    pub journees_longues: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -280,9 +310,81 @@ impl<'a> Etat<'a> {
             .collect()
     }
 
+    /// Minutes de dépassement `(pause, amplitude)` d'une journée occupée selon `masque`.
+    fn depassement(&self, masque: u64, l: &Limite) -> (i64, i64) {
+        let h = &self.e.horaires;
+        if h.len() < self.e.demi_journees.len() || masque == 0 {
+            return (0, 0);
+        }
+        let occupes = || (0..self.e.demi_journees.len()).filter(|i| masque & (1 << i) != 0);
+        let amplitude = l.amplitude.map_or(0, |s| {
+            let premier = occupes().next().map_or(0, |i| h[i].0);
+            let dernier = occupes().last().map_or(0, |i| h[i].1);
+            (i64::from(dernier) - i64::from(premier) - i64::from(s.minutes)).max(0)
+        });
+        let pause = l.pause.map_or(0, |s| {
+            let matin = occupes().filter(|&i| self.e.demi_journees[i] == "matin").last();
+            let apres = occupes().find(|&i| self.e.demi_journees[i] != "matin");
+            match (matin, apres) {
+                (Some(m), Some(a)) => (i64::from(s.minutes) - (i64::from(h[a].0) - i64::from(h[m].1))).max(0),
+                _ => 0,
+            }
+        });
+        (pause, amplitude)
+    }
+
+    /// Les journées touchées par `p` posée sur cette case : masques avant et après, avec leurs limites.
+    fn journees(&self, p: usize, jour: i16, debut: usize, ignores: &[usize]) -> Vec<(u64, u64, Limite)> {
+        let cours = self.cours(p);
+        let moi = self.cours_de[p];
+        let bits: u64 = (debut..debut + self.e.pieces[p].duree).fold(0, |m, i| m | (1 << i));
+        let mut v = Vec::with_capacity(1 + cours.intervenants.len());
+        let hors = |q: usize| q != p && !ignores.contains(&q);
+        if let Some(l) = self.e.limites_cours.get(&cours.id) {
+            let m = self.masque(jour, |q| {
+                let x = self.cours_de[q];
+                hors(q) && (x == moi || self.conflit_public[moi][x])
+            });
+            v.push((m, m | bits, *l));
+        }
+        if self.e.limite_profs != Limite::default() {
+            for a in &cours.intervenants {
+                let m = self.masque(jour, |q| hors(q) && self.cours(q).intervenants.contains(a));
+                v.push((m, m | bits, self.e.limite_profs));
+            }
+        }
+        v
+    }
+
+    /// Aucune limite obligatoire n'est aggravée.
+    fn limites_ok(&self, p: usize, jour: i16, debut: usize, ignores: &[usize]) -> bool {
+        self.journees(p, jour, debut, ignores).into_iter().all(|(avant, apres, l)| {
+            let (a, b) = (self.depassement(avant, &l), self.depassement(apres, &l));
+            !(l.pause.is_some_and(|s| s.obligatoire) && b.0 > a.0 || l.amplitude.is_some_and(|s| s.obligatoire) && b.1 > a.1)
+        })
+    }
+
+    /// Coût des limites souhaitées.
+    fn cout_limites(&self, p: usize, jour: i16, debut: usize) -> i64 {
+        let mut c = 0;
+        for (avant, apres, l) in self.journees(p, jour, debut, &[]) {
+            let (a, b) = (self.depassement(avant, &l), self.depassement(apres, &l));
+            for (seuil, x, y) in [(l.pause, a.0, b.0), (l.amplitude, a.1, b.1)] {
+                if let Some(s) = seuil {
+                    // Un forfait par journée qui dépasse, plus un point par quart d'heure en trop.
+                    c += s.poids * (i64::from(y > 0) - i64::from(x > 0)) + (y - x) / 15;
+                }
+            }
+        }
+        c
+    }
+
     /// Position libre (personnes et salle) sur cette case, ou `None`.
     fn libre(&self, p: usize, jour: i16, debut: usize) -> Option<Position> {
-        if !self.case_ouverte(p, jour, debut) || !self.gene(p, jour, debut).is_empty() {
+        if !self.case_ouverte(p, jour, debut)
+            || !self.gene(p, jour, debut).is_empty()
+            || !self.limites_ok(p, jour, debut, &[])
+        {
             return None;
         }
         self.salle_libre(p, jour, debut, &[]).map(|lieux| Position { jour, debut, lieux })
@@ -340,6 +442,7 @@ impl<'a> Etat<'a> {
                 }
             }
         }
+        c += self.cout_limites(p, pos.jour, pos.debut);
         // Les fins de journée en dernier.
         c += i64::try_from(pos.debut).unwrap_or(0) / 3;
         // Stabilité : déplacer une pièce déjà connue coûte.
@@ -404,7 +507,11 @@ impl<'a> Etat<'a> {
                         None => continue,
                     }
                 }
-                if gene.is_empty() || gene.len() > 2 || gene.iter().any(|&q| fige[q]) {
+                if gene.is_empty()
+                    || gene.len() > 2
+                    || gene.iter().any(|&q| fige[q])
+                    || !self.limites_ok(p, jour, debut, &gene)
+                {
                     continue;
                 }
                 candidats.push((gene.len(), alea.suivant(), jour, debut, gene));
@@ -485,6 +592,9 @@ impl<'a> Etat<'a> {
                 if self.salle_libre(p, jour, debut, &[]).is_none() {
                     r.salle_prise += 1;
                 }
+                if !self.limites_ok(p, jour, debut, &[]) {
+                    r.journee_hors_limite += 1;
+                }
             }
         }
         r.trop_long = r.cases == 0;
@@ -500,6 +610,25 @@ impl<'a> Etat<'a> {
             profs.extend(c.intervenants.iter().copied());
         }
         for &jour in &self.e.jours {
+            // Limites de journée : par classe (ou groupe) puis par professeur.
+            for k in &classes {
+                let du = |p: usize| {
+                    let c = self.cours(p);
+                    c.classe_id.or(c.groupe_id) == Some(*k)
+                };
+                let limite = self.e.cours.iter().find(|c| c.classe_id.or(c.groupe_id) == Some(*k));
+                if let Some(l) = limite.and_then(|c| self.e.limites_cours.get(&c.id)) {
+                    let (pause, amplitude) = self.depassement(self.masque(jour, du), l);
+                    q.pauses_courtes += u32::from(pause > 0);
+                    q.journees_longues += u32::from(amplitude > 0);
+                }
+            }
+            for a in &profs {
+                let m = self.masque(jour, |p| self.cours(p).intervenants.contains(a));
+                let (pause, amplitude) = self.depassement(m, &self.e.limite_profs);
+                q.pauses_courtes += u32::from(pause > 0);
+                q.journees_longues += u32::from(amplitude > 0);
+            }
             for k in &classes {
                 q.trous_classes += trous(self.masque(jour, |p| {
                     let c = self.cours(p);

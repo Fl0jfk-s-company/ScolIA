@@ -7,8 +7,8 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use chrono::{DateTime, Utc};
-use domain_eleve::edt_moteur::{self as moteur, Mode, Position, Raison, Reglage};
+use chrono::{DateTime, Timelike, Utc};
+use domain_eleve::edt_moteur::{self as moteur, Limite, Mode, Position, Raison, Reglage, Seuil};
 use ent_auth::Action;
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
@@ -39,7 +39,36 @@ pub struct ManqueGeneration {
     pub classe_prise: i32,
     pub salle_prise: i32,
     pub aucune_salle_du_type: bool,
+    pub journee_hors_limite: i32,
 }
+
+/// Pause de midi et amplitude des journées, en minutes (0 : pas de limite).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, FromRow)]
+pub struct ReglageCalcul {
+    pub pause_eleves: i16,
+    pub pause_profs: i16,
+    pub amplitude_eleves: i16,
+    pub amplitude_profs: i16,
+    /// Vrai : le calcul ne dépasse jamais ces limites (quitte à laisser des séances sans place).
+    pub obligatoire: bool,
+}
+
+impl Default for ReglageCalcul {
+    fn default() -> Self {
+        Self { pause_eleves: 60, pause_profs: 45, amplitude_eleves: 540, amplitude_profs: 600, obligatoire: false }
+    }
+}
+
+impl ReglageCalcul {
+    fn valide(&self) -> bool {
+        let pause = |m: i16| (0..=240).contains(&m);
+        let amplitude = |m: i16| m == 0 || (60..=900).contains(&m);
+        pause(self.pause_eleves) && pause(self.pause_profs) && amplitude(self.amplitude_eleves) && amplitude(self.amplitude_profs)
+    }
+}
+
+const SELECT_REGLAGE: &str = "SELECT pause_eleves, pause_profs, amplitude_eleves, amplitude_profs, obligatoire
+   FROM ent_edt_calcul_reglage WHERE etablissement_id = $1";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, FromRow)]
 pub struct GenerationEdt {
@@ -58,6 +87,8 @@ pub struct GenerationEdt {
     pub repetitions: i32,
     pub voeux_non_suivis: i32,
     pub budget_epuise: bool,
+    pub pauses_courtes: i32,
+    pub journees_longues: i32,
     pub cree_le: DateTime<Utc>,
     #[sqlx(skip)]
     #[serde(default)]
@@ -65,7 +96,8 @@ pub struct GenerationEdt {
 }
 
 const SELECT: &str = "SELECT id, version_source_id, version_id, mode, etat, motif_echec, placees, non_placees, deplacees,
-        cours_sans_heures, trous_classes, trous_professeurs, repetitions, voeux_non_suivis, budget_epuise, cree_le
+        cours_sans_heures, trous_classes, trous_professeurs, repetitions, voeux_non_suivis, budget_epuise, pauses_courtes,
+        journees_longues, cree_le
    FROM ent_edt_generation";
 
 fn mode_de(code: &str) -> Option<Mode> {
@@ -223,7 +255,8 @@ impl PgEnt {
             .ok_or_else(introuvable)?;
         g.manques = sqlx::query_as(
             "SELECT co.libelle AS cours_libelle, cl.code AS classe, m.duree, m.cases, m.trop_long, m.plage_fermee,
-                    m.intervenant_indisponible, m.intervenant_pris, m.classe_prise, m.salle_prise, m.aucune_salle_du_type
+                    m.intervenant_indisponible, m.intervenant_pris, m.classe_prise, m.salle_prise, m.aucune_salle_du_type,
+                    m.journee_hors_limite
                FROM ent_edt_generation_manque m
                JOIN ent_cours co ON co.id = m.cours_id AND co.etablissement_id = m.etablissement_id
                LEFT JOIN ent_classe cl ON cl.id = co.classe_id AND cl.etablissement_id = co.etablissement_id
@@ -235,6 +268,45 @@ impl PgEnt {
         .await
         .map_err(db)?;
         Ok(g)
+    }
+
+    pub async fn edt_calcul_reglage(&self, a: &Acteur<'_>) -> Result<ReglageCalcul, EntDbError> {
+        self.exiger_edt(a, Action::EdtGerer).await?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await?;
+        Ok(sqlx::query_as(SELECT_REGLAGE)
+            .bind(a.etablissement_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .unwrap_or_default())
+    }
+
+    pub async fn edt_calcul_reglage_ecrire(&self, a: &Acteur<'_>, r: ReglageCalcul) -> Result<ReglageCalcul, EntDbError> {
+        self.exiger_edt(a, Action::EdtGerer).await?;
+        if !r.valide() {
+            return Err(invalide());
+        }
+        let e = a.etablissement_id;
+        let mut tx = TenantTx::begin(self.pool(), e).await?;
+        sqlx::query(
+            "INSERT INTO ent_edt_calcul_reglage
+                (etablissement_id, pause_eleves, pause_profs, amplitude_eleves, amplitude_profs, obligatoire, modifie_par)
+             VALUES ($1,$2,$3,$4,$5,$6,$7)
+             ON CONFLICT (etablissement_id) DO UPDATE SET pause_eleves = $2, pause_profs = $3, amplitude_eleves = $4,
+                amplitude_profs = $5, obligatoire = $6, modifie_par = $7, modifie_le = now()",
+        )
+        .bind(e)
+        .bind(r.pause_eleves)
+        .bind(r.pause_profs)
+        .bind(r.amplitude_eleves)
+        .bind(r.amplitude_profs)
+        .bind(r.obligatoire)
+        .bind(a.user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(r)
     }
 
     /// Calcule et écrit la proposition. Toute erreur laisse le calcul en `echec`, sans brouillon partiel.
@@ -438,7 +510,8 @@ impl PgEnt {
         sqlx::query(
             "UPDATE ent_edt_generation SET etat = 'terminee', version_id = $3, placees = $4, non_placees = $5,
                     deplacees = $6, cours_sans_heures = $7, trous_classes = $8, trous_professeurs = $9, repetitions = $10,
-                    voeux_non_suivis = $11, budget_epuise = $12, termine_le = now()
+                    voeux_non_suivis = $11, budget_epuise = $12, pauses_courtes = $13, journees_longues = $14,
+                    termine_le = now()
               WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(e)
@@ -453,6 +526,8 @@ impl PgEnt {
         .bind(res.qualite.repetitions as i32)
         .bind(res.qualite.voeux_non_suivis as i32)
         .bind(res.budget_epuise)
+        .bind(res.qualite.pauses_courtes as i32)
+        .bind(res.qualite.journees_longues as i32)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -482,8 +557,9 @@ async fn inserer_manque(
 ) -> Result<(), EntDbError> {
     sqlx::query(
         "INSERT INTO ent_edt_generation_manque (generation_id, etablissement_id, ordre, cours_id, duree, cases, trop_long,
-                plage_fermee, intervenant_indisponible, intervenant_pris, classe_prise, salle_prise, aucune_salle_du_type)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
+                plage_fermee, intervenant_indisponible, intervenant_pris, classe_prise, salle_prise, aucune_salle_du_type,
+                journee_hors_limite)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",
     )
     .bind(generation)
     .bind(e)
@@ -498,6 +574,7 @@ async fn inserer_manque(
     .bind(r.classe_prise as i32)
     .bind(r.salle_prise as i32)
     .bind(r.aucune_salle_du_type)
+    .bind(r.journee_hors_limite as i32)
     .execute(&mut *tx)
     .await
     .map_err(db)?;
@@ -688,6 +765,7 @@ async fn preparer(
     }
     contraintes(tx, e, &charge, &mut entree).await?;
     voeux(tx, e, &charge, &mut entree).await?;
+    limites(tx, e, &charge, &mut entree).await?;
 
     Ok(Preparation { charge, entree, pieces, placements, besoins, cours_sans_heures })
 }
@@ -715,16 +793,7 @@ async fn contraintes(
     .fetch_all(&mut *tx)
     .await
     .map_err(db)?;
-    let niveaux: HashMap<Uuid, Uuid> = sqlx::query_as::<_, (Uuid, Uuid)>(
-        "SELECT id, niveau_id FROM ent_classe WHERE etablissement_id = $1 AND annee_id = $2 AND niveau_id IS NOT NULL",
-    )
-    .bind(e)
-    .bind(charge.annee)
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(db)?
-    .into_iter()
-    .collect();
+    let niveaux = niveaux_des_classes(tx, e, charge.annee).await?;
     let profs: BTreeSet<Uuid> = entree.cours.iter().flat_map(|c| c.intervenants.iter().copied()).collect();
     for (nature, force, niveau, classe, groupe, jour, h_debut, h_fin) in lignes {
         let jours: Vec<i16> = jour.map_or_else(|| entree.jours.clone(), |j| vec![j]);
@@ -759,6 +828,98 @@ async fn contraintes(
         // Les plages interdites à tout l'établissement sont déjà dans `interdits` (chargement commun).
     }
     Ok(())
+}
+
+/// Pause de midi et amplitude : le réglage de l'établissement (ou les valeurs par défaut), puis les contraintes
+/// d'établissement, de la plus générale à la plus précise (tous, niveau, classe, groupe).
+async fn limites(
+    tx: &mut sqlx::PgConnection,
+    e: Uuid,
+    charge: &Chargement,
+    entree: &mut moteur::Entree,
+) -> Result<(), EntDbError> {
+    let r: ReglageCalcul = sqlx::query_as(SELECT_REGLAGE)
+        .bind(e)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .unwrap_or_default();
+    let minutes = |t: &chrono::NaiveTime| u16::try_from(t.hour() * 60 + t.minute()).unwrap_or(0);
+    entree.horaires = charge.horaires.iter().map(|(d, f)| (minutes(d), minutes(f))).collect();
+    let seuil = |m: i16| {
+        u16::try_from(m).ok().filter(|m| *m > 0).map(|minutes| Seuil { minutes, obligatoire: r.obligatoire, poids: 30 })
+    };
+    let mut eleves = Limite { pause: seuil(r.pause_eleves), amplitude: seuil(r.amplitude_eleves) };
+    let mut profs = Limite { pause: seuil(r.pause_profs), amplitude: seuil(r.amplitude_profs) };
+
+    type Ligne = (String, String, Option<String>, Option<Uuid>, Option<Uuid>, Option<Uuid>, i16);
+    let lignes: Vec<Ligne> = sqlx::query_as(
+        "SELECT nature, force, niveau, niveau_id, classe_id, groupe_id, valeur FROM ent_edt_contrainte_etab
+          WHERE etablissement_id = $1 AND annee_id = $2 AND retiree_le IS NULL
+            AND nature IN ('pause_minimale', 'amplitude_max') AND valeur IS NOT NULL AND site_id IS NULL
+            AND 2 * (least(coalesce(valable_au, $4), $4) - greatest(coalesce(valable_du, $3), $3) + 1) >= $4 - $3 + 1
+          ORDER BY (niveau_id IS NOT NULL)::int + 2 * (classe_id IS NOT NULL)::int + 3 * (groupe_id IS NOT NULL)::int,
+                   cree_le, id",
+    )
+    .bind(e)
+    .bind(charge.annee)
+    .bind(charge.debut)
+    .bind(charge.fin)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db)?;
+    let niveaux = niveaux_des_classes(tx, e, charge.annee).await?;
+    let de_contrainte = |force: &str, niveau: &Option<String>, valeur: i16| Seuil {
+        minutes: u16::try_from(valeur).unwrap_or(0),
+        obligatoire: force == "dure",
+        poids: match niveau.as_deref() {
+            Some("faible") => 10,
+            Some("fort") => 60,
+            _ => 30,
+        },
+    };
+    let poser = |l: &mut Limite, nature: &str, s: Seuil| {
+        if nature == "pause_minimale" {
+            l.pause = Some(s);
+        } else {
+            l.amplitude = Some(s);
+        }
+    };
+    let generales = |x: &&Ligne| x.3.is_none() && x.4.is_none() && x.5.is_none();
+    for (nature, force, poids, _, _, _, valeur) in lignes.iter().filter(generales) {
+        let s = de_contrainte(force, poids, *valeur);
+        poser(&mut eleves, nature, s);
+        poser(&mut profs, nature, s);
+    }
+    entree.limite_profs = profs;
+    entree.limites_cours = entree.cours.iter().map(|c| (c.id, eleves)).collect();
+    for (nature, force, poids, niveau, classe, groupe, valeur) in lignes.iter().filter(|x| !generales(x)) {
+        let s = de_contrainte(force, poids, *valeur);
+        for c in &entree.cours {
+            let vise = classe.is_some_and(|x| c.classe_id == Some(x))
+                || groupe.is_some_and(|x| c.groupe_id == Some(x))
+                || niveau.is_some_and(|x| c.classe_id.and_then(|k| niveaux.get(&k)) == Some(&x));
+            if vise {
+                if let Some(l) = entree.limites_cours.get_mut(&c.id) {
+                    poser(l, nature, s);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn niveaux_des_classes(tx: &mut sqlx::PgConnection, e: Uuid, annee: Uuid) -> Result<HashMap<Uuid, Uuid>, EntDbError> {
+    Ok(sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT id, niveau_id FROM ent_classe WHERE etablissement_id = $1 AND annee_id = $2 AND niveau_id IS NOT NULL",
+    )
+    .bind(e)
+    .bind(annee)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db)?
+    .into_iter()
+    .collect())
 }
 
 /// Vœux arbitrés : « dur » bloque, « souple » se paie.

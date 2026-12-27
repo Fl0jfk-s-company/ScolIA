@@ -18,6 +18,18 @@ pub struct ManqueGenerationDto {
     pub classe_prise: i32,
     pub salle_prise: i32,
     pub aucune_salle_du_type: bool,
+    #[serde(default)]
+    pub journee_hors_limite: i32,
+}
+
+/// Pause de midi et amplitude des journées, en minutes (0 : pas de limite).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglageCalculDto {
+    pub pause_eleves: i16,
+    pub pause_profs: i16,
+    pub amplitude_eleves: i16,
+    pub amplitude_profs: i16,
+    pub obligatoire: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,6 +53,10 @@ pub struct GenerationEdtDto {
     pub repetitions: i32,
     pub voeux_non_suivis: i32,
     pub budget_epuise: bool,
+    #[serde(default)]
+    pub pauses_courtes: i32,
+    #[serde(default)]
+    pub journees_longues: i32,
     pub cree_le: DateTime<Utc>,
     #[serde(default)]
     pub manques: Vec<ManqueGenerationDto>,

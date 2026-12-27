@@ -6,7 +6,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ent_db::edt_generation::GenerationEdt;
+use ent_db::edt_generation::{GenerationEdt, ReglageCalcul};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -20,6 +20,7 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/edt/versions/{id}/generer", post(generer))
+        .route("/edt/calcul/reglage", get(reglage_lire).put(reglage_ecrire))
         .route("/edt/generations", get(lister))
         .route("/edt/generations/{id}", get(lire))
 }
@@ -60,4 +61,16 @@ async fn lister(State(s): State<AppState>, session: EntSession, Query(q): Query<
 
 async fn lire(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<GenerationEdt>> {
     Ok(Json(s.ent.edt_generation(&acteur(&session), id).await.map_err(map_db)?))
+}
+
+async fn reglage_lire(State(s): State<AppState>, session: EntSession) -> Res<Json<ReglageCalcul>> {
+    Ok(Json(s.ent.edt_calcul_reglage(&acteur(&session)).await.map_err(map_db)?))
+}
+
+async fn reglage_ecrire(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(r): Json<ReglageCalcul>,
+) -> Res<Json<ReglageCalcul>> {
+    Ok(Json(s.ent.edt_calcul_reglage_ecrire(&acteur(&session), r).await.map_err(map_db)?))
 }
