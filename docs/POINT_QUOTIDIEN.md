@@ -6,6 +6,26 @@ Légende des étapes d'un socle (D-021) : C = conception Opus, Pe = passe person
 
 ---
 
+## 2026-12-27 (dimanche soir, 18 h 45 Paris) — point du jour
+
+Point court (consigne d'économie du quota). Verdicts relevés sur les seuls runs nommés « ENT Rust ».
+
+**Sur ENT.** ENT = **57a4abe9** (paquet 14, #772 : paiements, messagerie, structure, élèves, paie et RH ; 10 h 29 UTC). Son run est affiché **rouge** uniquement parce que « Captures iOS » a été annulé : aucun test ni compilation n'a échoué. Même chose sur les deux têtes précédentes (ad57901f, d489ecaa). **Dernier run « ENT Rust » entièrement vert : 51ef4b27** (hier). Versées depuis hier soir : paquets 12 (argent des voyages, démo, comptabilité, notes de frais, documents RH, sécurité, CDI), 13 (mobile, prévention, rentrée, assistant IA, caisse et paiements, conseils, fiches, documents) et 14.
+
+**Prêt mais pas encore sur ENT.** **7 PR ouvertes vers ENT, dont 6 hors brouillon** (16 et 14 hier). Depuis hier soir : 3 PR de paquet versées et 14 fermées sans versement direct (reprises dans les paquets). Aucun run en cours dans la file de versement.
+
+**En cours** : fils de grappes, de code et de CI qui alimentent la file ; ce fil tient le point.
+
+**Conçu mais pas codé** : la file écrite sur ent-mc0hoe n'a pas été remise à jour depuis le 26 novembre.
+
+**Décisions attendues de Florian** : aucune.
+
+**À fournir par Florian plus tard** : rien de nouveau (F-09 comptes Apple et Google Play avant mars 2027, exports anonymisés Charlemagne ; voir `A_FOURNIR_PAR_FLORIAN.md`).
+
+**Ce qui a coincé** : le job « Captures iOS » annulé affiche trois têtes rouges de suite sans défaut de code. À corriger ou à sortir du verdict par le fil CI. Les paquets 13 et 14 ont chacun échoué une fois dans la file avant de passer.
+
+---
+
 ## 2026-12-26 (samedi soir, 18 h 45 Paris) — point du jour
 
 Point court (consigne d'économie du quota). Verdicts relevés sur les seuls runs nommés « ENT Rust ».
