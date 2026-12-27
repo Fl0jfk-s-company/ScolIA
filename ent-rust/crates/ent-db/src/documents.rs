@@ -366,6 +366,35 @@ pub const CONVENTION_STAGE: NatureDecl = NatureDecl {
     langues: &["fr"],
 };
 
+/// État de service annuel d'un enseignant (socle 6, lot P8) : l'agent signe, la direction contresigne. Aucune donnée de
+/// rémunération, de grade ni d'échelon (R-P11).
+pub const ETAT_SERVICE: NatureDecl = NatureDecl {
+    code: "personnels.etat_service",
+    libelle: "État de service",
+    titre_neutre: "Document de l'établissement",
+    famille: FamilleTrame::Contrat,
+    serie: Serie::Per,
+    sensibilite: Sensibilite::C2,
+    domaine: Domaine::Rh,
+    destinataires: Destinataires::Etablissement,
+    signature: SignatureEtab::CachetSeul,
+    verification: Verification::Aucune,
+    correction: Correction::NouvelleVersion,
+    mentions_neutres: true,
+    conservation: "etat_service",
+    actions_emission: &[Action::PersonnelsServiceDuGerer],
+    langues: &["fr"],
+};
+
+/// Procès-verbal d'installation (socle 6, lot P16, PRS-116) : l'agent signe, puis la direction.
+pub const PV_INSTALLATION: NatureDecl = NatureDecl {
+    code: "personnels.pv_installation",
+    libelle: "Procès-verbal d'installation",
+    conservation: "pv_installation",
+    actions_emission: &[Action::PersonnelsGerer],
+    ..ETAT_SERVICE
+};
+
 pub const NATURES: &[NatureDecl] = &[
     CERTIFICAT_SCOLARITE,
     ATTESTATION_INSCRIPTION,
@@ -375,6 +404,8 @@ pub const NATURES: &[NatureDecl] = &[
     COURRIER_VIE_SCOLAIRE,
     PAIE_BULLETIN,
     CONVENTION_STAGE,
+    ETAT_SERVICE,
+    PV_INSTALLATION,
 ];
 
 pub fn nature(code: &str) -> Option<&'static NatureDecl> {

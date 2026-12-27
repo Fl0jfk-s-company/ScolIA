@@ -69,6 +69,7 @@ mod comptabilite_reglementaire;
 mod comptabilite_tresorerie;
 mod comptes_invitations;
 mod conseils_s23;
+mod comptes_securite;
 mod courriers;
 mod demandes;
 mod discipline_d1;
@@ -259,12 +260,15 @@ mod paie_virements;
 mod periscolaire;
 mod personnels_depart;
 mod personnels_equipes;
+mod personnels_installation;
 mod personnels_missions;
 mod personnels_moi;
+mod personnels_prevision;
 mod personnels_repartition;
 mod personnels_revue;
 mod personnels_services;
 mod personnels_suivi;
+mod personnels_temporaires;
 mod personnels_types_mission;
 pub mod pilotage;
 mod planning_service;
@@ -349,6 +353,7 @@ pub use communication::{
     FilMessages, LibelleEleve, MessageFil, ModeleMessage, PieceMessage,
 };
 pub use communication_suivi::{FilNonTraite, LienAVerifier, NotificationRecue, ReglagePlageCalme};
+pub use comptes_securite::{EtatCodesSecours, PasskeysRetirees};
 pub use courriers::{
     ApercuCourrier, ApercuSerie, CasSerie, CertificatEmis, ChampCourrier, CibleCourrier,
     CourrierPrepare, DemandeCourrier, DepotSerie, DestinataireCourrier, EcarteSerie, FichierSerie,

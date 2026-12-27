@@ -4,13 +4,14 @@
 
 use ent_web_api::{ApiError, PolitiqueSecurite};
 use ent_web_ui::{
-    AccesRefuse, Alerte, Annonce, Bouton, Case, Dialogue, EnTetePage, Niveau, Squelette, Variante,
+    AccesRefuse, Alerte, Annonce, Bouton, Case, Dialogue, EnTetePage, Niveau, Selection, Squelette,
+    Variante,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_meta::Title;
 
-use super::modele::{EditionPolitique, ROLES_POLITIQUE};
+use super::modele::{options_delai_reset, EditionPolitique, ROLES_POLITIQUE};
 use crate::noyau::coquille::use_droits;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::reconnexion;
@@ -56,6 +57,9 @@ fn FormulairePolitique() -> impl IntoView {
         .collect();
     let edition = RwSignal::new(EditionPolitique::nouvelle(&[]));
     let pret = RwSignal::new(false);
+    // Délai avant qu'une réinitialisation de passkey prenne effet : valeur affichée et valeur enregistrée.
+    let delai = RwSignal::new("0".to_string());
+    let delai_enregistre = RwSignal::new("0".to_string());
     let cases = StoredValue::new(cases);
 
     // Remplit les cases à l'arrivée des données (et après chaque enregistrement).
@@ -67,6 +71,8 @@ fn FormulairePolitique() -> impl IntoView {
             }
         });
         edition.set(nouvelle);
+        delai.set(p.passkey_reset_delai_heures.to_string());
+        delai_enregistre.set(p.passkey_reset_delai_heures.to_string());
         pret.set(true);
     };
     Effect::new(move |_| {
@@ -94,7 +100,9 @@ fn FormulairePolitique() -> impl IntoView {
     let en_cours = RwSignal::new(false);
     let erreur = RwSignal::new(None::<String>);
     let annonce = RwSignal::new(String::new());
-    let modifiee = Signal::derive(move || edition.with(EditionPolitique::est_modifiee));
+    let roles_modifies = Signal::derive(move || edition.with(EditionPolitique::est_modifiee));
+    let modifiee =
+        Signal::derive(move || roles_modifies.get() || delai.get() != delai_enregistre.get());
     let resume = Signal::derive(move || edition.with(EditionPolitique::resume_changements));
     let mon_role = Signal::derive(move || ctx.securite.get().map(|m| m.role).unwrap_or_default());
     let mes_passkeys =
@@ -108,7 +116,10 @@ fn FormulairePolitique() -> impl IntoView {
         erreur.set(None);
         let roles = edition.with_untracked(EditionPolitique::a_envoyer);
         spawn_local(async move {
-            let resultat = session::client().definir_politique_securite(&roles).await;
+            let heures = delai.get_untracked().parse().unwrap_or(0);
+            let resultat = session::client()
+                .definir_politique_securite_delai(&roles, heures)
+                .await;
             en_cours.set(false);
             dialogue_ouvert.set(false);
             match resultat {
@@ -159,6 +170,13 @@ fn FormulairePolitique() -> impl IntoView {
                                 })
                                 .collect_view()}
                         </fieldset>
+                        <Selection
+                            id="politique-delai-reset"
+                            libelle="Quand la direction retire les passkeys d'un compte, le retrait prend effet"
+                            valeur=delai
+                            options=options_delai_reset()
+                            aide="La personne est prévenue par e-mail. Un délai lui laisse le temps de réagir si ce n'était pas elle."
+                        />
                         {move || edition.with(|e| e.avertissement_effet()).map(|m| view! { <Alerte niveau=Niveau::Avertissement titre=m/> })}
                         {move || {
                             edition
@@ -177,7 +195,8 @@ fn FormulairePolitique() -> impl IntoView {
             }
         }}
         <Dialogue ouvert=dialogue_ouvert titre="Enregistrer la politique de sécurité ?" id="dialogue-politique">
-            <p>{move || resume.get()}</p>
+            {move || roles_modifies.get().then(|| view! { <p>{resume.get()}</p> })}
+            {move || (delai.get() != delai_enregistre.get()).then(|| view! { <p>"Le délai de retrait des passkeys change."</p> })}
             {move || edition.with(|e| e.avertissement_effet()).map(|m| view! { <p>{m}</p> })}
             <div class="ui-dialogue__actions">
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| dialogue_ouvert.set(false))>

@@ -503,7 +503,7 @@ fn debut_de_jour(jour: NaiveDate) -> DateTime<Utc> {
 }
 
 /// Les comptes de l'établissement qui portent une action (moteur de droits, rôles D-017 compris).
-async fn comptes_avec_action(
+pub(crate) async fn comptes_avec_action(
     ent: &PgEnt,
     conn: &mut PgConnection,
     etab: Uuid,

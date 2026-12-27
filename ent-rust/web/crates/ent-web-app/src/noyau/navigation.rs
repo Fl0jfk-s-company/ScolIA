@@ -110,6 +110,14 @@ pub const SERVICES_PERSONNEL: &str = "/web/personnels/services";
 pub const MES_SERVICES: &str = "/web/mes-services";
 /// Revue des accès du personnel et qualité (socle 6, P11g) : réservée à `acces.revue`.
 pub const REVUE_ACCES_PERSONNEL: &str = "/web/personnels/revue-acces";
+/// Visites d'une journée (socle 6, P10) : au menu de qui les ouvre ; l'enseignant visité et le visiteur y viennent depuis
+/// « Mon espace » et leurs notifications.
+pub const VISITES: &str = "/web/personnels/visites";
+pub const PREPARATION_ANNEE: &str = "/web/personnels/prevision";
+pub const SERVICES_DUS: &str = "/web/personnels/service-du";
+/// Mon dossier d'arrivée : pièces demandées et procès-verbal d'installation.
+pub const MON_DOSSIER_ARRIVEE: &str = "/web/personnels/dossier-arrivee";
+pub const MON_SERVICE: &str = "/web/personnels/mon-service";
 /// Registre du courrier (socle 7, D12) : « Mon courrier » pour tout le personnel, registre selon `documents.courrier.gerer`.
 pub const REGISTRE_COURRIER: &str = "/web/documents/courrier";
 /// Courriers, convocations et listes à produire.
@@ -324,6 +332,8 @@ pub const MESSAGES: &str = "/web/messages";
 /// Messagerie entre collègues : tout le personnel.
 pub const MESSAGES_COLLEGUES: &str = "/web/collegues";
 pub const SECURITE: &str = "/web/securite";
+/// Personnel et parent à la fois : choisir son espace.
+pub const ESPACES: &str = "/web/changer-espace";
 pub const POLITIQUE_SECURITE: &str = "/web/direction/securite";
 /// Mentions légales et page sur les données (pages publiques), réglées par la direction (`referentiel.gerer`).
 pub const MENTIONS_REGLAGE: &str = "/web/direction/mentions-legales";
@@ -1289,6 +1299,23 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Passkey,
         ));
     }
+    if droits.personnel && moteur.peut_ouvrir_acces_temporaire() {
+        v.push(entree("Visites", VISITES, NomIcone::Personne));
+    }
+    if droits.personnel && moteur.peut_recueillir_voeux() {
+        v.push(entree(
+            "Préparer l'année suivante",
+            PREPARATION_ANNEE,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel && moteur.peut_gerer_service_du() {
+        v.push(entree(
+            "Service des enseignants",
+            SERVICES_DUS,
+            NomIcone::Personne,
+        ));
+    }
     // Coffre de documents (socle 7, D12c) : chacun y retrouve ce qui lui est mis à disposition.
     if droits.personnel || droits.portail_famille || droits.mes_absences {
         v.push(entree("Mes documents", MES_DOCUMENTS, NomIcone::Messages));
@@ -2042,6 +2069,14 @@ pub fn liens_compte() -> Vec<EntreeNav> {
     ]
 }
 
+/// Ajoute « Changer d'espace » pour un compte qui en ouvre plusieurs.
+pub fn avec_espaces(mut liens: Vec<EntreeNav>, plusieurs: bool) -> Vec<EntreeNav> {
+    if plusieurs {
+        liens.insert(0, entree("Changer d'espace", ESPACES, NomIcone::Personne));
+    }
+    liens
+}
+
 /// Niveau du premier degré (maternelle, élémentaire) ; un niveau absent reste admis (classe multiniveaux).
 pub fn niveau_premier_degre(niveau: Option<&str>) -> bool {
     niveau.is_none_or(|n| {
@@ -2606,6 +2641,46 @@ mod tests {
         }
         // Chemins disjoints : « Délégations » ne s'allume pas sur la revue.
         assert!(!ent_web_ui::lien_actif(DELEGATIONS, REVUE_ACCES_PERSONNEL));
+    }
+
+    #[test]
+    fn les_visites_sont_au_menu_de_qui_les_ouvre() {
+        let m = DroitsMoteur::new(vec![droit("acces.temporaire", "etablissement")]);
+        for role in ["admin", "direction"] {
+            assert!(
+                adresses(droits_du_role(role), &m).contains(&VISITES.to_string()),
+                "{role}"
+            );
+        }
+        let sans = adresses(droits_du_role("admin"), &DroitsMoteur::default());
+        assert!(!sans.contains(&VISITES.to_string()));
+        for role in ["parent", "eleve"] {
+            assert!(
+                !adresses(droits_du_role(role), &m).contains(&VISITES.to_string()),
+                "{role}"
+            );
+        }
+    }
+
+    #[test]
+    fn la_preparation_de_l_annee_et_le_service_du_suivent_le_moteur() {
+        for (action, page) in [
+            ("services.voeux", PREPARATION_ANNEE),
+            ("personnels.service_du.gerer", SERVICES_DUS),
+        ] {
+            let m = DroitsMoteur::new(vec![droit(action, "etablissement")]);
+            assert!(adresses(droits_du_role("direction"), &m).contains(&page.to_string()));
+            assert!(
+                !adresses(droits_du_role("direction"), &DroitsMoteur::default())
+                    .contains(&page.to_string())
+            );
+            for role in ["parent", "eleve"] {
+                assert!(
+                    !adresses(droits_du_role(role), &m).contains(&page.to_string()),
+                    "{role}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -3364,6 +3439,8 @@ mod tests {
             liens[1].href, NOTIFICATIONS,
             "préférences de notification pour tous"
         );
+        assert_eq!(avec_espaces(liens_compte(), false).len(), 2);
+        assert_eq!(avec_espaces(liens_compte(), true)[0].href, ESPACES);
         // Le lien « Compte » est actif sur ses sous-pages, pas sur la politique de l'établissement.
         assert!(ent_web_ui::lien_actif(SECURITE, "/web/securite"));
         assert!(!ent_web_ui::lien_actif(SECURITE, POLITIQUE_SECURITE));

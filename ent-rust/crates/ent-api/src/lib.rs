@@ -51,6 +51,9 @@ mod paiements_virements;
 mod paiements_rtransactions;
 mod personnels_repartition;
 mod personnels_revue;
+mod personnels_installation;
+mod personnels_prevision;
+mod personnels_temporaires;
 mod personnels_equipes;
 mod personnels_missions;
 mod absences_personnels;
@@ -157,6 +160,7 @@ mod comptabilite_pieces;
 mod materiel;
 mod mentions;
 mod comptes_invitations;
+mod comptes_securite;
 mod messagerie_collegues;
 mod messagerie_m2_m4;
 mod messagerie_m3;
@@ -701,6 +705,8 @@ async fn hsts_production(
 
 #[cfg(test)]
 mod tests_l6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptes_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_l3;
 #[cfg(all(test, feature = "labo"))]

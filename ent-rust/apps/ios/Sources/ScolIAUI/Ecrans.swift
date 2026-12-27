@@ -911,6 +911,7 @@ struct EcranProfil: View {
                     if let e = modele.erreur { MessageErreur(texte: e) }
                 }
             }
+            SectionCasquettes(modele: modele) // socle 6, P12 (Casquettes.swift)
             // Transverse individu (MesAutresComptes.swift) : demandes reçues, déclarer un autre compte.
             Section { NavigationLink("Mes autres comptes") { EcranMesAutresComptes(modele: modele, monEmail: me.email) } }
             if personnel {

@@ -885,6 +885,9 @@ pub(crate) use ent_db_noyau::passkey_repo;
 pub(crate) use ent_db_noyau::email_change_repo;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::recuperation_repo;
+#[allow(unused_imports)]
+pub(crate) use ent_db_noyau::comptes_securite_repo;
+pub mod comptes_securite;
 mod perimetre;
 pub mod acces;
 pub mod paiements_banque;
@@ -942,6 +945,12 @@ pub mod periscolaire_suites;
 pub mod personnels_planning;
 pub mod personnels_renouvellement;
 pub mod personnels_revue;
+mod personnels_etat_service_pdf;
+pub mod personnels_installation;
+mod personnels_installation_pdf;
+pub mod personnels_prevision;
+pub mod personnels_prevision_service;
+pub mod personnels_temporaires;
 pub mod personnels_equipes;
 pub mod personnels_missions;
 pub mod personnels_export;
@@ -1395,6 +1404,8 @@ mod tests_sso_securite;
 #[cfg(all(test, feature = "labo"))]
 mod tests_correctif_s01;
 #[cfg(all(test, feature = "labo"))]
+mod tests_comptes_securite;
+#[cfg(all(test, feature = "labo"))]
 mod tests_outbox;
 #[cfg(all(test, feature = "labo"))]
 mod tests_revue_finale;
@@ -1560,6 +1571,10 @@ mod tests_lot_c;
 mod tests_personnels_p16;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_personnels_prevision;
+#[cfg(test)]
+mod tests_personnels_installation;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p9;
 #[cfg(all(test, feature = "labo"))]

@@ -1,0 +1,3 @@
+# Changer d'espace dans la même session (personnels, socle 6, PRS-29) : un professeur qui est aussi parent.
+GET /auth/casquettes
+POST /auth/casquette

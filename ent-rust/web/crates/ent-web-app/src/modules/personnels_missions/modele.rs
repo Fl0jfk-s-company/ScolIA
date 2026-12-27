@@ -4,8 +4,10 @@
 use chrono::NaiveDate;
 use ent_types::personnels_missions::{
     CandidatPpDto, ClassePpDto, MissionDto, NommerMissionBody, NommerPpLotBody,
-    PerimetreMissionDto, PpClasseBody, TypeMissionDto,
+    PerimetreMissionDto, PpClasseBody, PropositionReconductionDto, RaisonAccesDto, ReconductionDto,
+    SimulationDto, TypeMissionDto,
 };
+use ent_types::referentiel::AnneeScolaireDto;
 use ent_web_ui::TonEtat;
 use uuid::Uuid;
 
@@ -125,6 +127,78 @@ pub fn phrase_terminer(m: &MissionDto) -> String {
     )
 }
 
+/// Année source (la courante) et la suivante : `None` tant que la suivante n'existe pas.
+pub fn annees_reconduction(l: &[AnneeScolaireDto]) -> Option<(AnneeScolaireDto, AnneeScolaireDto)> {
+    let source = l.iter().find(|a| a.courante)?;
+    let cible = l
+        .iter()
+        .filter(|a| a.date_debut > source.date_debut)
+        .min_by_key(|a| a.date_debut)?;
+    Some((source.clone(), cible.clone()))
+}
+
+pub fn libelle_etat_reconduction(p: &PropositionReconductionDto) -> (&'static str, TonEtat) {
+    match p.etat.as_str() {
+        _ if p.appliquee => ("Reconduite", TonEtat::Ok),
+        "reconductible" => ("Peut être reprise", TonEtat::Info),
+        "deja_reconduite" => ("Déjà reconduite", TonEtat::Ok),
+        "cible_a_choisir" if p.vise_groupe => {
+            ("Groupe : à nommer à la main", TonEtat::Avertissement)
+        }
+        "cible_a_choisir" => ("Classe à choisir", TonEtat::Avertissement),
+        "agent_sans_engagement" => ("Sans engagement l'an prochain", TonEtat::Avertissement),
+        _ => ("État inconnu", TonEtat::Neutre),
+    }
+}
+
+/// Au moins une mission peut être reprise telle quelle.
+pub fn pret_a_reconduire(r: &ReconductionDto) -> bool {
+    r.propositions
+        .iter()
+        .any(|p| p.etat == "reconductible" && !p.appliquee)
+}
+
+/// Une raison d'accès, en clair et datée.
+pub fn phrase_raison(r: &RaisonAccesDto) -> String {
+    let base = match r.origine.as_str() {
+        "role_etablissement" => "Son rôle couvre tout l'établissement",
+        "role_designe" => "Son rôle vise cet élève, sa classe ou son niveau",
+        "intervention" => match r.intervention_nature.as_deref() {
+            Some("titulaire") => "Enseigne dans un cours de l'élève",
+            Some("co_enseignant") => "Enseigne à deux dans un cours de l'élève",
+            Some("suppleant") => "Assure une suppléance dans un cours de l'élève",
+            _ => "Intervient dans un cours de l'élève",
+        },
+        "mission" => "A une mission qui concerne l'élève",
+        "groupe_responsable" => "Est responsable d'un groupe de l'élève",
+        _ => "Autre raison",
+    };
+    match (r.du, r.au) {
+        (Some(du), au) => format!("{base}, {}", periode(du, au)),
+        _ => base.to_string(),
+    }
+}
+
+/// Aperçu avant de nommer : ce que la mission ouvrirait.
+pub fn phrase_simulation(s: &SimulationDto) -> String {
+    if s.sans_effet_sur_les_droits {
+        return "Cette mission n'ouvre aucun droit nouveau.".into();
+    }
+    if s.agent_sans_compte {
+        return "Cette personne n'a pas encore de compte : la mission n'ouvrira ses droits qu'à la création de son compte.".into();
+    }
+    let e = match s.eleves_supplementaires {
+        0 => "Cette personne ne verra aucun élève de plus".to_string(),
+        1 => "Cette personne verra 1 élève de plus".to_string(),
+        n => format!("Cette personne verra {n} élèves de plus"),
+    };
+    format!(
+        "{e}, sur {} dans le périmètre, {}.",
+        s.eleves_du_perimetre,
+        periode(s.du, s.au)
+    )
+}
+
 pub fn phrase_annuler(m: &MissionDto) -> String {
     format!(
         "Annuler la mission « {} » de {} ? À utiliser pour une nomination faite par erreur ; pour la terminer normalement, choisissez « Terminer ».",
@@ -133,7 +207,7 @@ pub fn phrase_annuler(m: &MissionDto) -> String {
 }
 
 /// Natures de périmètre que l'écran sait choisir ; les autres (site, groupe, élèves…) restent à venir.
-const NATURES_CHOISISSABLES: [&str; 3] = ["etablissement", "niveau", "classe"];
+const NATURES_CHOISISSABLES: [&str; 4] = ["etablissement", "niveau", "classe", "discipline"];
 
 /// Types proposables à la nomination : actifs seulement, avec au moins une nature que l'écran sait choisir.
 pub fn types_nommables(types: &[TypeMissionDto]) -> Vec<&TypeMissionDto> {
@@ -180,7 +254,10 @@ pub fn corps_nomination(
     if !NATURES_CHOISISSABLES.contains(&nature) {
         return Err("Choisissez le périmètre de la mission.");
     }
-    let cible_id = if nature == "etablissement" {
+    if nature == "discipline" && cible.is_empty() {
+        return Err("Choisissez la discipline.");
+    }
+    let cible_id = if matches!(nature, "etablissement" | "discipline") {
         None
     } else {
         Some(Uuid::parse_str(cible).map_err(|_| "Choisissez la classe ou le niveau concerné.")?)
@@ -191,7 +268,7 @@ pub fn corps_nomination(
         perimetres: vec![PerimetreMissionDto {
             nature: nature.to_string(),
             cible_id,
-            discipline_code: None,
+            discipline_code: (nature == "discipline").then(|| cible.to_string()),
         }],
         ..Default::default()
     })
@@ -447,5 +524,67 @@ mod tests {
         assert_eq!(l.nominations[0].classe_id, Uuid::from_u128(2));
         assert!(nominations_pp(&[(Uuid::from_u128(1), String::new())]).is_err());
         assert!(nominations_pp(&[(Uuid::from_u128(1), "x".into())]).is_err());
+    }
+
+    #[test]
+    fn la_reconduction_vise_l_annee_qui_suit_la_courante() {
+        let an = |n: i32, courante: bool| AnneeScolaireDto {
+            id: Uuid::from_u128(n as u128),
+            libelle: format!("{n}-{}", n + 1),
+            date_debut: NaiveDate::from_ymd_opt(n, 9, 1).unwrap(),
+            date_fin: NaiveDate::from_ymd_opt(n + 1, 7, 5).unwrap(),
+            courante,
+        };
+        let l = [
+            an(2027, false),
+            an(2025, false),
+            an(2026, true),
+            an(2028, false),
+        ];
+        let (s, c) = annees_reconduction(&l).unwrap();
+        assert_eq!(
+            (s.libelle.as_str(), c.libelle.as_str()),
+            ("2026-2027", "2027-2028")
+        );
+        assert!(annees_reconduction(&l[1..3]).is_none());
+    }
+
+    #[test]
+    fn la_simulation_se_dit_en_une_phrase() {
+        let mut s = SimulationDto {
+            eleves_supplementaires: 12,
+            eleves_du_perimetre: 28,
+            actions: vec![],
+            du: NaiveDate::from_ymd_opt(2026, 9, 1).unwrap(),
+            au: None,
+            sans_effet_sur_les_droits: false,
+            agent_sans_compte: false,
+            avertissements: vec![],
+        };
+        assert!(phrase_simulation(&s).starts_with("Cette personne verra 12 élèves de plus, sur 28"));
+        s.eleves_supplementaires = 0;
+        assert!(phrase_simulation(&s).contains("aucun élève de plus"));
+        s.sans_effet_sur_les_droits = true;
+        assert!(phrase_simulation(&s).contains("aucun droit"));
+    }
+
+    #[test]
+    fn une_raison_dit_pourquoi_et_jusqu_a_quand() {
+        let r = RaisonAccesDto {
+            origine: "intervention".into(),
+            action: None,
+            service_id: None,
+            intervention_nature: Some("titulaire".into()),
+            mission_id: None,
+            mission_type_code: None,
+            groupe_id: None,
+            du: NaiveDate::from_ymd_opt(2026, 9, 1),
+            au: None,
+            lecture_seule: false,
+        };
+        assert_eq!(
+            phrase_raison(&r),
+            "Enseigne dans un cours de l'élève, depuis le 01/09/2026"
+        );
     }
 }

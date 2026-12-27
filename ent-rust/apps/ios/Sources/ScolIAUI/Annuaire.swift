@@ -2,7 +2,7 @@
 import ScolIACore
 import SwiftUI
 
-let ecranAnnuaire = EcranDeclare(.annuaire) { EcranAnnuaire(modele: $0.modele) }
+let ecranAnnuaire = EcranDeclare(.annuaire) { EcranAnnuaire(modele: $0.modele, espace: $0.espace) }
 let ecranMonService = EcranDeclare(.monService) { EcranMonService(modele: $0.modele) }
 
 private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: false, horodatage: Date()) }
@@ -12,6 +12,7 @@ private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: fal
 /// hors ligne.
 struct EcranAnnuaire: View {
     let modele: AppModele
+    let espace: Espace
     @State private var saisie = ""
 
     var body: some View {
@@ -34,6 +35,7 @@ struct EcranAnnuaire: View {
                         }
                         .frame(minHeight: 44, alignment: .leading)
                         .accessibilityElement(children: .combine)
+                        if Annuaire.presenceDemandable(a, espace: espace) { PresenceCollegue(modele: modele, agent: a) }
                     }
                     if liste.count >= Annuaire.limite {
                         Text("Seuls les \(Annuaire.limite) premiers sont affichés : précisez la recherche.").font(.footnote)
@@ -42,6 +44,40 @@ struct EcranAnnuaire: View {
             }
         }
         .navigationTitle("Annuaire")
+    }
+}
+
+/// « Est-il là ? » : demandé d'un geste, jamais affiché d'office ; la réponse vient de l'emploi du temps, sans dire où.
+private struct PresenceCollegue: View {
+    let modele: AppModele
+    let agent: AgentResume
+    @State private var phrase: String?
+    @State private var enCours = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let p = phrase { Text(p).font(.subheadline) }
+            Button(phrase == nil ? "Est-ce que cette personne est là ?" : "Vérifier de nouveau") { demander() }
+                .frame(minHeight: 44)
+                .disabled(enCours)
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Est-ce que \(agent.nomAffiche) est là en ce moment ?")
+        }
+    }
+
+    private func demander() {
+        guard let client = modele.client, let id = agent.userId, !enCours else { return }
+        enCours = true
+        Task { @MainActor in
+            defer { enCours = false }
+            do {
+                phrase = Annuaire.phrasePresence(try await client.presenceMaintenant(id))
+            } catch ErreurApi.nonAuthentifie {
+                modele.sessionPerdue()
+            } catch {
+                phrase = error.localizedDescription
+            }
+        }
     }
 }
 

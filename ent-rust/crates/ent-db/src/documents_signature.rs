@@ -295,6 +295,36 @@ pub const NATURES_SIGNATURE: &[NatureSignature] = &[
         echeance_jours: 14,
         lien_personnel: false,
     },
+    // État de service : l'enseignant signe (avec réserves s'il le veut), puis la direction.
+    NatureSignature {
+        code: "personnels.etat_service",
+        libelle: "État de service",
+        regle: RegleAccord::Aucun,
+        ordre: Ordre::Sequentiel,
+        eleve_cosigne: false,
+        modes_possibles: &[Passkey, Guichet, Papier],
+        modes_defaut: &[Passkey, Guichet, Papier],
+        modes_faibles: &[],
+        horodatage_defaut: false,
+        g0_admis: false,
+        echeance_jours: 30,
+        lien_personnel: false,
+    },
+    // Procès-verbal d'installation : l'agent, puis la direction, le jour de la prise de fonctions.
+    NatureSignature {
+        code: "personnels.pv_installation",
+        libelle: "Procès-verbal d'installation",
+        regle: RegleAccord::Aucun,
+        ordre: Ordre::Sequentiel,
+        eleve_cosigne: false,
+        modes_possibles: &[Passkey, Guichet, Papier],
+        modes_defaut: &[Passkey, Guichet, Papier],
+        modes_faibles: &[],
+        horodatage_defaut: false,
+        g0_admis: false,
+        echeance_jours: 30,
+        lien_personnel: false,
+    },
     // Contrat de travail : signature avancée recommandée (CDD) ; le code SMS est bloqué.
     NatureSignature {
         code: "rh.contrat_travail",

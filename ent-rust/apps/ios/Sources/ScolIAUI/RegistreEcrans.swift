@@ -26,6 +26,7 @@ enum RegistreEcrans {
             ecranPilotage,
             ecranAnnuaire,
             ecranQuiAppeler,
+            ecranEquipeEnfant,
             ecranPlanningService,
             ecranAssistantIa,
             ecranCdi,
