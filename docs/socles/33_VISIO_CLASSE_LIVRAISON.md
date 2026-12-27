@@ -43,4 +43,6 @@ Sans les trois variables LiveKit, les routes qui parlent au serveur média répo
 
 ## Vérifications
 
-Tests sur PostgreSQL 16 local : `tests_visio_vi1`, `tests_visio_classe` (dont RLS strict), `tests_rls`, `tests_d036`, `tests_search_path_t1`. La CI (PostgreSQL 18, suite complète, matrice de séparation) reste à passer.
+Sur PostgreSQL 16 local : `tests_visio_vi1`, `tests_visio_classe`, `tests_rls`, `tests_d036` (32 sur 32) ; matrice de séparation (74 sur 74) ; registre des données et migrations (20 sur 20) ; gardes « jour UTC » et « écritures financières » ; `ent-visio` (21 sur 21). Clippy passe sur `ent-visio`, `ent-db` et `ent-api` (labo), hors deux alertes d'un Clippy plus récent que celui de la CI sur des fichiers non touchés.
+
+Non vérifié ici : les tests unitaires de la bibliothèque `ent-api` (dont le garde-fou de `visio_classe_media.rs`) n'ont pas pu être compilés, faute de mémoire ; la suite complète, PostgreSQL 18 et le formatage avec Rust 1.99.0 restent à la CI.
