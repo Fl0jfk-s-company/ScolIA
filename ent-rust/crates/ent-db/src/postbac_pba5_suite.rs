@@ -341,6 +341,34 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        // Un gel ou une demande de droit ouverte sur un étudiant retient tout ce qui le nomme (une liste signée ne se
+        // découpe pas). Le verrou fait attendre un gel posé pendant l'effacement.
+        crate::conservation_effacement::verrouiller_destruction(&mut tx, etab).await?;
+        let nommes: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT eleve_id FROM ent_postbac_liste_crous_ligne WHERE etablissement_id = $1 AND liste_id = ANY($2)
+             UNION SELECT eleve_id FROM ent_postbac_justificatif_demande WHERE etablissement_id = $1",
+        )
+        .bind(etab)
+        .bind(&listes)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut retenus = Vec::new();
+        for eleve in nommes {
+            if crate::conservation_moteur::blocage_sort_final(&mut tx, etab, "eleve", eleve).await?.is_some() {
+                retenus.push(eleve);
+            }
+        }
+        let listes: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT l FROM unnest($2::uuid[]) AS l WHERE NOT EXISTS (SELECT 1 FROM ent_postbac_liste_crous_ligne x
+                  WHERE x.etablissement_id = $1 AND x.liste_id = l AND x.eleve_id = ANY($3))",
+        )
+        .bind(etab)
+        .bind(&listes)
+        .bind(&retenus)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         for sql in [
             "DELETE FROM ent_postbac_info_crous WHERE etablissement_id = $1 AND liste_id = ANY($2)",
             "DELETE FROM ent_postbac_liste_crous_ligne WHERE etablissement_id = $1 AND liste_id = ANY($2)",
@@ -356,11 +384,13 @@ impl PgEnt {
         sqlx::query(
             "DELETE FROM ent_postbac_justificatif_demande d
               WHERE d.etablissement_id = $1 AND COALESCE(d.conclu_le, d.demande_le)::date < $2
+                AND d.eleve_id <> ALL($3)
                 AND NOT EXISTS (SELECT 1 FROM ent_postbac_liste_crous_ligne x
                                  WHERE x.etablissement_id = d.etablissement_id AND x.demande_id = d.id)",
         )
         .bind(etab)
         .bind(limite)
+        .bind(&retenus)
         .execute(&mut *tx)
         .await
         .map_err(db)?;

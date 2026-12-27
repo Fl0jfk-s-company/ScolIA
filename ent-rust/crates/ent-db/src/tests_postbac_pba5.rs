@@ -141,7 +141,31 @@ async fn crous_procedure_complete_et_liste_figee() {
     assert!(ent.postbac_liste_signer(etab, dir, DIR, vide).await.is_err());
     // Conservation : rien avant l'échéance (3 ans par défaut), tout ensuite ; hors purge, la liste reste figée.
     assert_eq!(ent.purger_listes_crous_etablissement(etab, aujourdhui()).await.unwrap(), 0);
-    assert!(ent.purger_listes_crous_etablissement(etab, aujourdhui() + Duration::days(4 * 366)).await.unwrap() >= 1);
+    let plus_tard = aujourdhui() + Duration::days(4 * 366);
+    // Un étudiant sous gel : la liste qui le nomme reste.
+    sqlx::query(
+        "INSERT INTO cons_gel (id, etablissement_id, objet_type, objet_id, motif, pose_origine, reference_id, revue_le)
+         VALUES ($1, $2, 'eleve', $3, 'demande_droit', 'systeme', $1, ent_aujourdhui_etab($2) + 30)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(e)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    // Seule la liste vide en préparation part ; celle qui nomme l'étudiant reste.
+    assert_eq!(ent.purger_listes_crous_etablissement(etab, plus_tard).await.unwrap(), 1);
+    assert!(ent.postbac_liste_lire(etab, vs, "cpe", liste).await.is_ok());
+    sqlx::query(
+        "UPDATE cons_gel SET leve_le = now(), leve_origine = 'systeme', leve_motif = 'essai', modifie_le = now()
+          WHERE etablissement_id = $1 AND objet_id = $2",
+    )
+        .bind(etab)
+        .bind(e)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(ent.purger_listes_crous_etablissement(etab, plus_tard).await.unwrap() >= 1);
     assert!(ent.postbac_liste_lire(etab, vs, "cpe", liste).await.is_err());
     // Le fichier joint est détruit avec la liste ; le document de l'autre domaine reste.
     assert!(!ent.objet_existe(&cle_piece).await.unwrap());
