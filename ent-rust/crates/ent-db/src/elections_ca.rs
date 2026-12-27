@@ -1184,7 +1184,7 @@ impl PgEnt {
 
 // ───────────────────────────── Interne ─────────────────────────────
 
-struct Election {
+pub(crate) struct Election {
     id: Uuid,
     instance_id: Uuid,
     categorie: String,
@@ -1202,7 +1202,7 @@ struct Election {
     etat: String,
 }
 
-async fn verrouiller(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Election, EntDbError> {
+pub(crate) async fn verrouiller(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Election, EntDbError> {
     let r = sqlx::query(
         "SELECT id, instance_id, categorie, mode_code, sieges_titulaires, suppleants, college_code, source_instance_id, source_college_code,
                 date_reference, candidatures_le, date_scrutin, urne, correspondance, etat
@@ -1233,7 +1233,7 @@ async fn verrouiller(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<El
     })
 }
 
-fn exiger(e: &Election, etats: &[&str], message: &'static str) -> Result<(), EntDbError> {
+pub(crate) fn exiger(e: &Election, etats: &[&str], message: &'static str) -> Result<(), EntDbError> {
     if etats.contains(&e.etat.as_str()) {
         Ok(())
     } else {

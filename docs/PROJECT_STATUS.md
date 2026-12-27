@@ -3,6 +3,11 @@
 Date : 2026-11-05 (mise à jour du 2026-11-04). Branche : `ENT` (D-001).
 Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS_CALL_PROTOTYPE.md`).
 
+## Instances et vie lycéenne, socle 46 (2026-12-27, branche `claude/project-thread-bevi2h`)
+- **Implémenté et testé en local** : élections au conseil d'administration et internes, séances, délibérations et actes ; projets des élèves, formation des délégués, annuaire des élus, accords et export aux associations de parents, conservation des élections, instances du privé et de l'organisme de gestion. Migrations 7530 à 7535.
+- **Codé mais désactivé** : urne électronique (`elections_urne.rs`), sans route ni écran ; activation soumise à l'expertise indépendante et à la décision de Florian. Manques listés en tête du fichier. Dépendances ajoutées : `crypto_box` (MIT ou Apache-2.0), `blahaj` (MIT).
+- **Pas encore** : vote à distance et vote de séance sur tablette (DEM11), boîte et publications des représentants, compilation des écrans Android et iOS, contre-revue, CI, versement sur `ENT`.
+
 ## Sorties : petits manques (2026-12-24, branche `wt/reste`)
 - **Implémenté et testé en local** : écran « Réglages des sorties » (`/web/voyages/reglages`, direction et comptabilité ; boîte de la cuisine : direction) ; `Reply-To` des e-mails aux transporteurs et à la cuisine (adresse réglée, à défaut courriel de contact de l'établissement, à défaut adresse de l'expéditeur) ; signature d'un devis périmé seulement avec un accord exprès, noté dans l'intention signée ; « pas de panier » mémorisé, distinct de « pas encore calculé » (migration 6936).
 - **Pas encore** : relève des e-mails entrants (choix technique non arrêté), CI, contre-revue, vérification du build WebAssembly et du parcours en navigateur.

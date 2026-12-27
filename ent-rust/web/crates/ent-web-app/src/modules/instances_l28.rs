@@ -1155,7 +1155,7 @@ fn Acte(d: Deliberation, ecr: Ecriture) -> impl IntoView {
             <p>{d.instance_libelle.clone()}</p>
             <details><summary>"Texte"</summary><p class="inst-texte">{d.texte.clone()}</p></details>
             {d.executoire_le.map(|x| view! { <p>{format!("Exécutoire le {}", x.format("%d/%m/%Y"))}</p> })}
-            {(d.etat == "adoptee").then(|| view! {
+            {(d.etat == "adoptee" && d.executoire_le.is_none()).then(|| view! {
                 <form class="fgc-formulaire" on:submit=transmettre novalidate=true>
                     <ChampTexte id=format!("accuse-{id}") libelle="Référence de l'accusé de réception" valeur=accuse/>
                     <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecr.en_cours>"Déclarer transmise aujourd'hui"</Bouton>
@@ -1187,6 +1187,8 @@ pub fn PageMesInstances() -> impl IntoView {
             titre="Mes instances".to_string()
             sous_titre="Les élections où vous votez, les séances où vous siégez et les actes publiés.".to_string()
         />
+        <p><a href=crate::modules::vie_eleves::ADRESSE_MES_PROJETS>"Mes projets (CVL, CVC)"</a></p>
+        <p><a href=crate::modules::espace_elu::ADRESSE_ANNUAIRE>"Annuaire des élus"</a></p>
         <RetourEcriture ecriture=ecr/>
         {move || match donnees.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),

@@ -370,6 +370,10 @@ mod tests_elections_dem1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_instances_l28;
 #[cfg(all(test, feature = "labo"))]
+mod tests_espace_elu;
+#[cfg(all(test, feature = "labo"))]
+mod tests_vie_eleves;
+#[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r5_menus;
@@ -713,7 +717,10 @@ mod restauration_r4;
 pub mod instances_dem0;
 pub mod elections_dem1;
 pub mod elections_ca;
+pub mod elections_urne;
 pub mod seances_instances;
+pub mod espace_elu;
+pub mod vie_eleves;
 mod restauration_r5;
 mod restauration_r5_menus;
 mod restauration_r1e;

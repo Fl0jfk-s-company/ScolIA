@@ -83,4 +83,19 @@ class InstancesTest {
         assertFalse(d.visiblePour(ctx(Profil.ELEVE, "instances.lire")))
         assertTrue(RegistreModules.declarations.any { it.module == Instances.MODULE })
     }
+
+    @Test
+    fun annuaire_accords_et_projets_se_decodent() = runTest {
+        val s = FauxServeur(
+            mapOf(
+                "GET /elus/annuaire" to ReponseHttp(200, fixture("annuaire_elus")),
+                "GET /elus/mes-accords" to ReponseHttp(200, fixture("mes_accords")),
+                "GET /mes-projets-eleves" to ReponseHttp(200, fixture("mes_projets_eleves")),
+            ),
+        )
+        val c = client(s)
+        assertEquals("Nadia Petit", c.annuaireElus().elus.single().nom)
+        assertEquals(false, c.mesAccordsAssociations().accords.single().accorde)
+        assertEquals("Foyer des élèves", c.mesProjetsEleves().projets.single().titre)
+    }
 }

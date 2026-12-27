@@ -174,3 +174,64 @@ public enum Instances {
         return "\(libelleQualite(m.qualite)) · \(libelleFondement(m.fondement)) · depuis le \(m.du), \(fin)"
     }
 }
+
+// Annuaire des élus, accords aux associations de parents et projets des élèves (CVL, CVC).
+public struct EluAnnuaireMobile: Decodable, Equatable, Sendable {
+    public let instanceLibelle: String
+    public let collegeLibelle: String?
+    public let qualite: String
+    public let nom: String
+    public let classe: String?
+    enum CodingKeys: String, CodingKey {
+        case instanceLibelle = "instance_libelle", collegeLibelle = "college_libelle", qualite, nom, classe
+    }
+}
+
+public struct AssociationMobile: Decodable, Equatable, Sendable {
+    public let nom: String
+    public let contactPublic: String?
+    enum CodingKeys: String, CodingKey { case nom, contactPublic = "contact_public" }
+}
+
+public struct AnnuaireElusMobile: Decodable, Equatable, Sendable {
+    public let elus: [EluAnnuaireMobile]
+    public let associations: [AssociationMobile]
+    public init(elus: [EluAnnuaireMobile], associations: [AssociationMobile]) { self.elus = elus; self.associations = associations }
+}
+
+public struct AccordAssoMobile: Decodable, Equatable, Sendable {
+    public let associationId: String
+    public let nom: String
+    public let accorde: Bool
+    enum CodingKeys: String, CodingKey { case associationId = "association_id", nom, accorde }
+}
+
+public struct MesAccordsMobile: Decodable, Equatable, Sendable {
+    public let concerne: Bool
+    public let accords: [AccordAssoMobile]
+    public init(concerne: Bool, accords: [AccordAssoMobile]) { self.concerne = concerne; self.accords = accords }
+}
+
+public struct ProjetElevesMobile: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let instanceLibelle: String
+    public let titre: String
+    public let etat: String
+    public let reponse: String?
+    enum CodingKeys: String, CodingKey { case id, instanceLibelle = "instance_libelle", titre, etat, reponse }
+}
+
+public struct MesProjetsMobile: Decodable, Equatable, Sendable {
+    public let projets: [ProjetElevesMobile]
+    public init(projets: [ProjetElevesMobile]) { self.projets = projets }
+}
+
+public extension ApiClient {
+    func annuaireElus() async throws -> AnnuaireElusMobile { try await get("/elus/annuaire") }
+    func mesAccordsAssociations() async throws -> MesAccordsMobile { try await get("/elus/mes-accords") }
+    func poserAccordAssociation(_ id: String, accorde: Bool) async throws {
+        let corps = try JSONSerialization.data(withJSONObject: ["accorde": accorde])
+        _ = try await envoyer("POST", "/elus/mes-accords/\(seg(id))", corps: corps)
+    }
+    func mesProjetsEleves() async throws -> MesProjetsMobile { try await get("/mes-projets-eleves") }
+}
