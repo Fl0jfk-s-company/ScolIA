@@ -384,6 +384,64 @@ async fn cg21_facture_electronique_structuree() {
     assert_eq!(nb_pieces(&ent, c.etab).await, avant);
 }
 
+fn cii(reference: &str, iban: &str, ttc: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100" xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100" xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100">
+<rsm:ExchangedDocument><ram:ID>{reference}</ram:ID><ram:TypeCode>380</ram:TypeCode><ram:IssueDateTime><udt:DateTimeString format="102">20261115</udt:DateTimeString></ram:IssueDateTime></rsm:ExchangedDocument>
+<rsm:SupplyChainTradeTransaction><ram:ApplicableHeaderTradeAgreement><ram:SellerTradeParty><ram:SpecifiedLegalOrganization><ram:ID schemeID="0002">{SIREN_OK}</ram:ID></ram:SpecifiedLegalOrganization></ram:SellerTradeParty></ram:ApplicableHeaderTradeAgreement>
+<ram:ApplicableHeaderTradeSettlement><ram:InvoiceCurrencyCode>EUR</ram:InvoiceCurrencyCode>
+<ram:SpecifiedTradeSettlementPaymentMeans><ram:PayeePartyCreditorFinancialAccount><ram:IBANID>{iban}</ram:IBANID></ram:PayeePartyCreditorFinancialAccount></ram:SpecifiedTradeSettlementPaymentMeans>
+<ram:SpecifiedTradeSettlementHeaderMonetarySummation><ram:TaxBasisTotalAmount>100.00</ram:TaxBasisTotalAmount><ram:TaxTotalAmount currencyID="EUR">20.00</ram:TaxTotalAmount><ram:GrandTotalAmount>{ttc}</ram:GrandTotalAmount></ram:SpecifiedTradeSettlementHeaderMonetarySummation>
+</ram:ApplicableHeaderTradeSettlement></rsm:SupplyChainTradeTransaction></rsm:CrossIndustryInvoice>"#
+    )
+}
+
+/// Un PDF auquel on incorpore un fichier XML (flux en clair) : l'essentiel d'un Factur-X pour l'extraction.
+fn avec_xml_incorpore(mut pdf: Vec<u8>, xml: &str) -> Vec<u8> {
+    pdf.extend_from_slice(format!("\n99 0 obj\n<< /Type /EmbeddedFile /Subtype /text#2Fxml /Length {} >>\nstream\n{xml}\nendstream\nendobj\n", xml.len()).as_bytes());
+    pdf
+}
+
+/// CG21 : Factur-X (PDF avec XML CII incorporé) : le XML prime, le texte imprimé sert à détecter un écart (alerte, jamais un rejet).
+#[tokio::test]
+async fn cg21_facturx_xml_incorpore_et_ecarts() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (c, _prof) = cadre_factures(&ent, &cast).await;
+    let f = fournisseur_payable(&ent, &c, "Papeterie du Port", Some(SIREN_OK), IBAN_A, "0235000000").await;
+    let champ = |d: &PieceDetailDto, n: &str| d.champs.iter().find(|x| x.champ == n).cloned();
+    let ecart = |d: &PieceDetailDto| d.controles.iter().find(|k| k.code == "facturx_ecart").cloned();
+    // 1. XML et texte concordent : champs de source « structure », aucun écart.
+    let p1 = deposer(&ent, &c, avec_xml_incorpore(facture_pdf("FA-2026-0101", IBAN_A, "120,00"), &cii("FA-2026-0101", IBAN_A, "120.00")), None).await.unwrap();
+    assert_eq!((p1.etat.as_str(), p1.mime.as_str(), p1.fournisseur_id), ("a_valider", "application/pdf", Some(f.id)));
+    let d1 = ent.cg_piece_a(c.etab, c.sec, SEC, p1.id).await.unwrap();
+    let ttc = champ(&d1, "total_ttc").unwrap();
+    assert_eq!((ttc.valeur.as_str(), ttc.source.as_str(), ttc.page), ("12000", "structure", None));
+    assert!(ecart(&d1).is_none(), "{:?}", d1.controles);
+    assert!(!d1.pages.is_empty(), "le texte du PDF reste consultable");
+    // 2. Le XML dit 150 € quand le PDF imprime 120 € : alerte, la pièce reste à valider (décision humaine).
+    let p2 = deposer(&ent, &c, avec_xml_incorpore(facture_pdf("FA-2026-0102", IBAN_A, "120,00"), &cii("FA-2026-0102", IBAN_A, "150.00")), None).await.unwrap();
+    assert_eq!(p2.etat, "a_valider");
+    let k2 = ecart(&ent.cg_piece_a(c.etab, c.sec, SEC, p2.id).await.unwrap()).expect("écart signalé");
+    assert_eq!(k2.gravite, "alerte");
+    assert!(k2.message.contains("total ttc"), "{}", k2.message);
+    // 3. IBAN du XML différent de l'IBAN imprimé : fraude possible. Relecture : la même alerte revient.
+    let p3 = deposer(&ent, &c, avec_xml_incorpore(facture_pdf("FA-2026-0103", IBAN_A, "120,00"), &cii("FA-2026-0103", IBAN_B, "120.00")), None).await.unwrap();
+    assert_eq!(ecart(&ent.cg_piece_a(c.etab, c.sec, SEC, p3.id).await.unwrap()).map(|k| k.gravite), Some("fraude".to_string()));
+    let r = ent.cg_relire_piece_a(c.etab, c.sec, SEC, p3.id, &RelirePieceBody { fournisseur_id: Some(f.id) }, t(12, 14)).await.unwrap();
+    assert!(r.controles.iter().any(|k| k.code == "facturx_ecart"), "{:?}", r.controles);
+    // 3 bis. XML sans IBAN (profil court), IBAN imprimé inconnu du fournisseur : le contrôle de l'IBAN porte sur le papier.
+    let sans_iban = cii("FA-2026-0105", IBAN_A, "120.00").replace(&format!("<ram:IBANID>{IBAN_A}</ram:IBANID>"), "");
+    let p5 = deposer(&ent, &c, avec_xml_incorpore(facture_pdf("FA-2026-0105", IBAN_B, "120,00"), &sans_iban), None).await.unwrap();
+    let d5 = ent.cg_piece_a(c.etab, c.sec, SEC, p5.id).await.unwrap();
+    assert_eq!(champ(&d5, "total_ttc").map(|x| x.source), Some("structure".to_string()));
+    assert!(d5.controles.iter().any(|k| k.code == "iban_different" && k.gravite == "fraude"), "{:?}", d5.controles);
+    // 4. XML illisible (pas une facture) : le PDF se lit par son texte, comme un PDF ordinaire.
+    let p4 = deposer(&ent, &c, avec_xml_incorpore(facture_pdf("FA-2026-0104", IBAN_A, "120,00"), "<rsm:CrossIndustryInvoice><cassé"), None).await.unwrap();
+    let d4 = ent.cg_piece_a(c.etab, c.sec, SEC, p4.id).await.unwrap();
+    assert_eq!(champ(&d4, "total_ttc").map(|x| x.source), Some("texte_natif".to_string()));
+    assert!(ecart(&d4).is_none());
+}
+
 /// CG21 : un XML passe par l'antivirus comme un PDF ; quarantaine jamais lue, analyse indisponible refusée.
 #[tokio::test(flavor = "multi_thread")]
 async fn cg21_facture_electronique_passe_par_l_antivirus() {
@@ -396,6 +454,21 @@ async fn cg21_facture_electronique_passe_par_l_antivirus() {
     assert!(d.pages.is_empty() && d.champs.is_empty());
     let avant = nb_pieces(&ent, c.etab).await;
     let hs = deposer(&ent, &c, facture_ubl("ANALYSEUR-HS", IBAN_A, "100.00", "20.00", "120.00"), None).await;
+    assert!(matches!(hs, Err(EntDbError::Fichier(ErreurFichier::AnalyseIndisponible))), "{hs:?}");
+    assert_eq!(nb_pieces(&ent, c.etab).await, avant);
+}
+
+/// CG21 : le XML extrait d'un Factur-X passe par l'antivirus : menace, le PDF entier est mis en quarantaine ; analyse indisponible, refus.
+#[tokio::test(flavor = "multi_thread")]
+async fn cg21_facturx_xml_extrait_passe_par_l_antivirus() {
+    let Some((mut ent, cast)) = labo().await else { return };
+    ent.installer_politique_fichiers(PolitiqueFichiers::depuis_env().avec_analyseur(Arc::new(Antivirus)));
+    let (c, _prof) = cadre_factures(&ent, &cast).await;
+    let p = deposer(&ent, &c, avec_xml_incorpore(facture_pdf("FA-2026-0201", IBAN_A, "120,00"), &cii("EICAR-2", IBAN_A, "120.00")), None).await.unwrap();
+    assert_eq!((p.etat.as_str(), p.mime.as_str()), ("quarantaine", "application/pdf"));
+    assert!(ent.cg_piece_a(c.etab, c.sec, SEC, p.id).await.unwrap().champs.is_empty());
+    let avant = nb_pieces(&ent, c.etab).await;
+    let hs = deposer(&ent, &c, avec_xml_incorpore(facture_pdf("FA-2026-0202", IBAN_A, "120,00"), &cii("ANALYSEUR-HS", IBAN_A, "120.00")), None).await;
     assert!(matches!(hs, Err(EntDbError::Fichier(ErreurFichier::AnalyseIndisponible))), "{hs:?}");
     assert_eq!(nb_pieces(&ent, c.etab).await, avant);
 }
