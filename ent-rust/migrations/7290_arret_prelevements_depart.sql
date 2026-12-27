@@ -10,7 +10,7 @@ ALTER TABLE ent_fin_parametres
 -- vraiment dû), ou quand la comptabilité le lève.
 CREATE TABLE IF NOT EXISTS public.ent_fin_arret_prelevement (
     etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
-    facture_id UUID NOT NULL REFERENCES public.ent_fac_facture (id) ON DELETE CASCADE,
+    facture_id UUID NOT NULL REFERENCES public.ent_fac_facture (id),
     a_compter_du DATE NOT NULL,
     pose_par UUID,
     pose_le TIMESTAMPTZ NOT NULL DEFAULT now(),

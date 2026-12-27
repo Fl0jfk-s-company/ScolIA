@@ -1155,6 +1155,15 @@ impl PgEnt {
     ) -> Result<LotCasiersDto, EntDbError> {
         self.casiers_droit(a).await?;
         let mut t = tx(self, a).await?;
+        let classe_ici: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_classe WHERE etablissement_id = $1 AND id = $2)")
+            .bind(a.etablissement_id)
+            .bind(classe_id)
+            .fetch_one(&mut *t)
+            .await
+            .map_err(db)?;
+        if !classe_ici {
+            return Err(crate::sante_s1::introuvable());
+        }
         verrou(&mut t, a.etablissement_id).await?;
         let mut eleves: Vec<Uuid> = sqlx::query_scalar(
             "SELECT e.id FROM ent_eleve e WHERE e.etablissement_id = $1 AND e.status = 'actif'
