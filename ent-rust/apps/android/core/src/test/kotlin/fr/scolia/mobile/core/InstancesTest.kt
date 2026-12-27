@@ -98,4 +98,27 @@ class InstancesTest {
         assertEquals(false, c.mesAccordsAssociations().accords.single().accorde)
         assertEquals("Foyer des élèves", c.mesProjetsEleves().projets.single().titre)
     }
+
+    @Test
+    fun representants_et_vote_de_seance_se_decodent_et_s_envoient() = runTest {
+        val s = FauxServeur(
+            mapOf(
+                "GET /representants" to ReponseHttp(200, fixture("representants")),
+                "GET /vote-seance/mes-votes" to ReponseHttp(200, fixture("mes_votes_seance")),
+                "POST /representants/fils" to ReponseHttp(201, """{"id":"x"}"""),
+                "POST /representants/fils/f%201/reponses" to ReponseHttp(204, ""),
+                "POST /vote-seance/scrutins/s%201/voix" to ReponseHttp(204, ""),
+            ),
+        )
+        val c = client(s)
+        val e = c.espaceRepresentants()
+        assertEquals("Cantine", e.fils.single().sujet)
+        assertEquals(null, e.destinations.last().classeId)
+        val v = c.mesVotesSeance()
+        assertTrue(v.actif)
+        assertEquals(1, v.scrutins.single().mesVoix)
+        c.ecrireAuxRepresentants(null, "Sujet", "Texte")
+        c.repondreAuFil("f 1", "Merci")
+        c.voterEnSeance("s 1", "pour")
+    }
 }

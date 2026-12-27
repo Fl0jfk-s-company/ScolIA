@@ -4,6 +4,8 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.nullable
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 // ---------- Instances et vie démocratique (socle 46, lots DEM0 et DEM1), lecture seule ----------
 // Sources : `ent-api/src/instances_dem0.rs` (routes `/instances*` et `/mandats/mes`). Le personnel qui lit les notes (droit
@@ -216,3 +218,70 @@ suspend fun ApiClient.poserAccordAssociation(id: String, accorde: Boolean) =
     postSansReponse("/elus/mes-accords/${ApiClient.seg(id)}", """{"accorde":$accorde}""")
 
 suspend fun ApiClient.mesProjetsEleves(): MesProjetsMobile = get("/mes-projets-eleves", MesProjetsMobile.serializer())
+
+// Représentants des parents (DEM7) et vote de séance (DEM11, éteint par défaut : `actif` est faux tant que la plateforme ne
+// l'allume pas). Publier, désigner les représentants et ouvrir ou clore un vote restent sur le web.
+@Serializable
+data class DestinationRepMobile(
+    @SerialName("classe_id") val classeId: String? = null,
+    val libelle: String,
+    val representants: List<String> = emptyList(),
+)
+
+@Serializable
+data class MessageRepMobile(val auteur: String, @SerialName("de_moi") val deMoi: Boolean, val texte: String)
+
+@Serializable
+data class FilRepMobile(
+    val id: String,
+    val sujet: String,
+    val destinataire: String,
+    val recu: Boolean,
+    val messages: List<MessageRepMobile> = emptyList(),
+)
+
+@Serializable
+data class PublicationRepMobile(val id: String, val destinataire: String, val auteur: String, val titre: String, val texte: String)
+
+@Serializable
+data class EspaceRepMobile(
+    val destinations: List<DestinationRepMobile> = emptyList(),
+    val fils: List<FilRepMobile> = emptyList(),
+    val publications: List<PublicationRepMobile> = emptyList(),
+)
+
+@Serializable
+data class ScrutinSeanceMobile(
+    val id: String,
+    val intitule: String,
+    @SerialName("instance_libelle") val instanceLibelle: String,
+    val secret: Boolean,
+    val votants: Int,
+    val attendus: Int,
+    @SerialName("mes_voix") val mesVoix: Int,
+)
+
+@Serializable
+data class VoteSeanceMobile(val actif: Boolean, val scrutins: List<ScrutinSeanceMobile> = emptyList())
+
+/** Limite du vote secret, dite à l'écran (même phrase que le web). */
+const val LIMITE_VOTE_SECRET = "Vote secret : aucun écran ni aucun bulletin ne porte votre nom, mais un administrateur de la base de données pourrait rapprocher qui a voté quoi."
+
+/** Choix proposés sur un bulletin de séance : code envoyé et libellé affiché. */
+val CHOIX_VOTE_SEANCE = listOf("pour" to "Pour", "contre" to "Contre", "abstention" to "Abstention", "refus" to "Ne prend pas part au vote")
+
+suspend fun ApiClient.espaceRepresentants(): EspaceRepMobile = get("/representants", EspaceRepMobile.serializer())
+
+suspend fun ApiClient.ecrireAuxRepresentants(classeId: String?, sujet: String, texte: String) =
+    postSansReponse(
+        "/representants/fils",
+        buildJsonObject { put("classe_id", classeId); put("sujet", sujet); put("texte", texte) }.toString(),
+    )
+
+suspend fun ApiClient.repondreAuFil(fil: String, texte: String) =
+    postSansReponse("/representants/fils/${ApiClient.seg(fil)}/reponses", buildJsonObject { put("texte", texte) }.toString())
+
+suspend fun ApiClient.mesVotesSeance(): VoteSeanceMobile = get("/vote-seance/mes-votes", VoteSeanceMobile.serializer())
+
+suspend fun ApiClient.voterEnSeance(scrutin: String, choix: String) =
+    postSansReponse("/vote-seance/scrutins/${ApiClient.seg(scrutin)}/voix", buildJsonObject { put("choix", choix) }.toString())

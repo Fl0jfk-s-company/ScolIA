@@ -190,6 +190,8 @@ fn reponse_sensible(chemin: &str) -> bool {
         "/ia/",
         // Carte de retrait vérifiée à l'accueil : noms de l'élève et de l'adulte, verdict.
         "/accueil/cartes-retrait/",
+        // Bulletin de séance : l'empreinte d'un corps à quatre valeurs possibles, reliée à la session, dirait le vote.
+        "/vote-seance/scrutins/",
     ]
     .iter()
     .any(|m| p.contains(m))
@@ -510,6 +512,7 @@ mod tests_pilote {
             "/inclusion/mesures/lecture",
             "/inclusion/accompagnements/1/notes",
             "/ia/plans",
+            "/vote-seance/scrutins/1/voix",
         ] {
             assert!(reponse_sensible(p), "{p}");
         }
