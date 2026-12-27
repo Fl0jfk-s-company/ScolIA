@@ -611,6 +611,11 @@ impl PgEnt {
         } else {
             "Vous ne pourrez pas venir.".to_string()
         };
+        let modifier = if invite.is_some() {
+            "Pour la modifier, répondez de nouveau avec votre lien personnel."
+        } else {
+            "Pour la modifier, répondez de nouveau sur la page de l'invitation avec cette adresse."
+        };
         // Le courriel ne reprend aucun nom : l'adresse saisie n'est pas vérifiée.
         mettre_en_file(
             &mut tx,
@@ -619,8 +624,7 @@ impl PgEnt {
                 destinataire: &email,
                 sujet: &format!("Votre réponse : {}", e.titre),
                 corps: format!(
-                    "Bonjour,\n\nVotre réponse est enregistrée. {reponse}\n\n{}\nLe {}\n{}\n\nPour la modifier, \
-                     répondez de nouveau avec votre lien personnel.",
+                    "Bonjour,\n\nVotre réponse est enregistrée. {reponse}\n\n{}\nLe {}\n{}\n\n{modifier}",
                     e.titre,
                     date_fr(e.debut),
                     e.lieu
@@ -697,7 +701,9 @@ impl PgEnt {
         if e.ouvert(Utc::now()) {
             for c in contacts(&mut tx, etab, e.id).await? {
                 if c.adresses.iter().any(|a| a.eq_ignore_ascii_case(&email)) {
-                    envoyer_lien(&mut tx, etab, &e, c.invite, std::slice::from_ref(&email)).await?;
+                    // Le nouveau lien remplace l'ancien : l'autre responsable le reçoit aussi, sinon le sien
+                    // cesserait de valoir sans qu'il le sache.
+                    envoyer_lien(&mut tx, etab, &e, c.invite, &c.adresses).await?;
                 }
             }
         }
