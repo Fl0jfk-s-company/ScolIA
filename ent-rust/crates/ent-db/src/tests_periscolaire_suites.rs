@@ -351,3 +351,46 @@ async fn parent_interdit_absent_du_periscolaire() {
     assert_eq!(notifs(&c.ent, c.etab, interdit, "periscolaire.seance_annulee").await, 0);
     assert_eq!(notifs(&c.ent, c.etab, autre, "periscolaire.seance_annulee").await, 1);
 }
+
+#[tokio::test]
+async fn grille_exceptions_liste_proposee_et_hors_cours() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let a = c.activite("garderie", Some(2), None).await;
+    let (e1, e2, e3) = (eleve(&c.ent, c.etab).await, eleve(&c.ent, c.etab).await, eleve(&c.ent, c.etab).await);
+    let mut inscriptions = Vec::new();
+    for e in [e1, e2] {
+        let i = c.ent.inscrire_for_actor(c.etab, c.direction, "direction", a.id, &InscrireBody { eleve_id: e, autorisee_le: Some(c.jour), autorisation_source: Some("famille".into()) }).await.unwrap();
+        inscriptions.push(i.id);
+    }
+    // e2 ne reste pas le jour de la semaine d'aujourd'hui.
+    let wd = chrono::Datelike::weekday(&c.jour).number_from_monday() as i16;
+    let autres: Vec<i16> = (1..=7).filter(|j| *j != wd).collect();
+    let g = c.ent.poser_grille_soir_for_actor(c.etab, c.direction, "direction", inscriptions[1], &PoserGrilleBody { jours: autres }).await.unwrap();
+    assert_eq!(g.jours.len(), 6);
+    let s = c.seances(a.id, 0, 0).await[0].id;
+    let ids = |l: Vec<AttenduDto>| l.into_iter().map(|x| x.eleve_id).collect::<std::collections::HashSet<_>>();
+    assert_eq!(ids(c.ent.attendus_seance_for_actor(c.etab, c.direction, "direction", s).await.unwrap()), [e1].into());
+    // e3, non inscrit, reste exceptionnellement ; les places du soir (2) sont alors prises.
+    let ponctuel = |e: Uuid, sens: &str| PoserPonctuelBody { eleve_id: e, sens: Some(sens.into()) };
+    let l = c.ent.poser_ponctuel_for_actor(c.etab, c.direction, "direction", s, &ponctuel(e3, "present")).await.unwrap();
+    assert_eq!(ids(l), [e1, e3].into());
+    assert!(c.ent.poser_ponctuel_for_actor(c.etab, c.direction, "direction", s, &ponctuel(e2, "present")).await.is_err());
+    // L'accueil signale qu'un enfant ne reste pas, mais n'en ajoute pas.
+    let accueil = compte(&c.ent, c.etab, "accueil").await;
+    assert!(c.ent.poser_ponctuel_for_actor(c.etab, accueil, "accueil", s, &ponctuel(e2, "present")).await.is_err());
+    let l = c.ent.poser_ponctuel_for_actor(c.etab, accueil, "accueil", s, &ponctuel(e1, "absent")).await.unwrap();
+    assert_eq!(ids(l), [e3].into());
+    // Sans statut, seuls les attendus sont notés absents.
+    let appel = c.ent.faire_appel_for_actor(c.etab, c.direction, "direction", s, &AppelBody { presences: vec![] }).await.unwrap();
+    assert_eq!(appel.presences.iter().map(|p| (p.eleve_id, p.statut.as_str())).collect::<Vec<_>>(), vec![(e3, "absent")]);
+    let t = c.ent.hors_cours_for_actor(c.etab, accueil, "accueil", None).await.unwrap();
+    // e2 (hors grille) n'y est pas ; e1 y reste, marqué « ne reste pas ».
+    let mut vus: Vec<(Uuid, bool, &str)> = t.lignes.iter().map(|x| (x.eleve_id, x.ponctuel, x.situation.as_str())).collect();
+    vus.sort();
+    let mut voulus = vec![(e1, false, "ne_reste_pas"), (e3, true, "absent")];
+    voulus.sort();
+    assert_eq!(vus, voulus);
+    // Sans droit ni activité désignée : rien.
+    let parent = compte(&c.ent, c.etab, "parent").await;
+    assert!(c.ent.hors_cours_for_actor(c.etab, parent, "parent", None).await.is_err());
+}

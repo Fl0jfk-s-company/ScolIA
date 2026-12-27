@@ -218,6 +218,7 @@ fn Suivi(offre: PartOffreDto, recharger: Callback<()>) -> impl IntoView {
                 <Reglages offre=Some(fiche.get_value()) niveaux=d.niveaux.clone() recharger=recharger/>
                 <Dates offre=id dates=d.dates.clone() relire=relire/>
                 <Inscriptions detail=d relire=relire/>
+                <super::convention::ConventionOffre offre=id/>
             }.into_any(),
         }}
     }

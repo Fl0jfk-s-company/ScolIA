@@ -23,6 +23,7 @@ const ADRESSES_VERIFIEES: &[&str] = &[
     "pdf_appel_internat", // littéral `/web/api/internat/appels/{id}/pdf` (`internat/mod.rs`)
     "lien_fiche_pdf(v.id)", // test de `modele`
     "chemin_fichier(dossier_id, &p.code)", // pièces d'inscription (contrôle 2)
+    "move || adresse_export_autorite(&organisateur.get())", // test de `ent-web-api`
 ];
 
 /// Une adresse écrite sur place sous `/web/api`, ou un contenu `data:`, se vérifie d'elle-même.

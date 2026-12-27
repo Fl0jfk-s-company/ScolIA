@@ -93,6 +93,7 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/web/evenement/:slug") view=modules::invitations::PageInvitationPublique/>
                 <Route path=path!("/web/offres-partenaires") view=modules::partenariats::PageOffresPubliques/>
                 <Route path=path!("/web/offres-partenaires/:slug") view=modules::partenariats::PageOffrePublique/>
+                <Route path=path!("/web/partenaire-suivi") view=modules::partenariats::PageSuiviPartenaire/>
                 // Socle 27, lot G3a (F7) : dépôt d'une demande de droits sans compte, public, hors coquille.
                 // Fiche de dialogue d'orientation : lecture par lien personnel d'un responsable sans compte.
                 <Route path=path!("/web/fiche-orientation") view=modules::fiches_dialogue::PageFicheLien/>
@@ -167,9 +168,13 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("documents/imprimes") view=modules::imprimes::PageImprimes/>
                         <Route path=path!("documents/parcours") view=modules::parcours::PageParcours/>
                         <Route path=path!("periscolaire") view=modules::periscolaire::PageActivites/>
+                        <Route path=path!("periscolaire/ce-soir") view=modules::periscolaire::soir::PageHorsCours/>
                         <Route path=path!("periscolaire/facturation") view=modules::periscolaire::facturation::PageFacturationPeriscolaire/>
+                        <Route path=path!("association-sportive") view=modules::association_sportive::PageAssociationSportive/>
+                        <Route path=path!("mon-as") view=modules::association_sportive::famille::PageMonAssociationSportive/>
                         <Route path=path!("transports") view=modules::periscolaire::transports::PageTransports/>
                         <Route path=path!("activites-enfant") view=modules::periscolaire::famille::PageActivitesEnfant/>
+                        <Route path=path!("covoiturage") view=modules::periscolaire::covoiturage::PageCovoiturage/>
                         <Route path=path!("appel") view=modules::appel::PageAppel/>
                         <Route path=path!("classes") view=modules::classes::PageClasses/>
                         <Route path=path!("classes/:id") view=modules::classes::PageClasse/>

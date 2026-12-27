@@ -221,7 +221,8 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
         | "/portes-ouvertes/lien/consulter"
         | "/portes-ouvertes/lien/annuler"
         | "/portes-ouvertes/lien/changer"
-        | "/portes-ouvertes/lien/avis" => r(
+        | "/portes-ouvertes/lien/avis"
+        | "/offres-partenaires-suivi" => r(
             "ACCUEIL_PUBLIC_LIEN",
             Some(Quota::new(60, 900)),
             Some(Quota::new(20, 900)),

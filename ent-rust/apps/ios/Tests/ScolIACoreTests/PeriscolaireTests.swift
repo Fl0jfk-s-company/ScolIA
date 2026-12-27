@@ -24,6 +24,13 @@ final class PeriscolaireTests: XCTestCase {
         XCTAssertEqual(Periscolaire.phraseHoraire(a), "Lundi, mercredi, de 17:00 à 18:30")
     }
 
+    func testLaListeProposeeALAppelVientDuServeur() async throws {
+        let rep = #"[{"id":"p1","eleve_id":"e3","eleve_libelle":"Noé Martin","etat":"inscrit","ponctuel":true}]"#
+        let s = FauxServeur(["GET /periscolaire/seances/s1/attendus": (200, rep)])
+        let l = try await client(s).attendusSeance("s1")
+        XCTAssertEqual(Periscolaire.inscritsAppeles(l).map(\.eleveId), ["e3"])
+    }
+
     func testAppelEnvoieUnStatutParInscritAvecLaCle() async throws {
         let rep = #"{"seance":{"id":"s1","activite_id":"a1","jour":"2026-12-01","etat":"tenue"},"presences":[{"eleve_id":"e1","statut":"present","eleve_libelle":"Léa Durand"}]}"#
         let s = FauxServeur(["POST /periscolaire/seances/s1/appel": (200, rep)])

@@ -139,13 +139,20 @@ async fn inscription_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result
         .bind(etab).bind(id).fetch_optional(conn).await.map_err(db)?.ok_or_else(introuvable)
 }
 
-/// Place l'inscription : `inscrit` s'il reste une place, sinon `attente` (rang suivant). Écrit la ligne à facturer.
-async fn placer_tx(conn: &mut PgConnection, etab: Uuid, a: &LigneActivite, inscription: Uuid, eleve: Uuid) -> Result<String, EntDbError> {
+/// Place l'inscription : `inscrit` s'il reste une place, sinon `attente` (rang suivant). Écrit la ligne à facturer si la
+/// famille paie. Accord exigé non donné : `attente_autorisation` (aucune place). Tirage pas encore fait : `attente`.
+pub(crate) async fn placer_tx(ent: &PgEnt, conn: &mut PgConnection, etab: Uuid, a: &LigneActivite, inscription: Uuid, eleve: Uuid) -> Result<String, EntDbError> {
+    let regle = crate::periscolaire_regles::regle_placement_tx(ent, &mut *conn, etab, a.id, eleve).await?;
+    if regle.accord_manquant {
+        sqlx::query("UPDATE ent_per_inscription SET etat = 'attente_autorisation', rang_attente = NULL WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab).bind(inscription).execute(&mut *conn).await.map_err(ecriture)?;
+        return Ok("attente_autorisation".into());
+    }
     let (inscrits, _) = compte_inscrits(conn, etab, a.id).await?;
-    if a.places.is_none_or(|p| inscrits < i64::from(p)) {
+    if a.places.is_none_or(|p| inscrits < i64::from(p) && !regle.attend_tirage) {
         sqlx::query("UPDATE ent_per_inscription SET etat = 'inscrit', rang_attente = NULL WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(inscription).execute(&mut *conn).await.map_err(ecriture)?;
-        if let Some(m) = a.tarif_centimes.filter(|m| *m > 0) {
+        if let Some(m) = a.tarif_centimes.filter(|m| *m > 0 && regle.facturer) {
             sqlx::query(
                 "INSERT INTO ent_per_a_facturer (id, etablissement_id, inscription_id, activite_id, eleve_id, montant_centimes)
                  VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
@@ -276,6 +283,9 @@ impl PgEnt {
             return Err(conflit("Les inscriptions ne sont pas ouvertes pour cette activité."));
         }
         eleve_existe_tx(&mut tx, etab, b.eleve_id).await?;
+        if let Some(c) = crate::periscolaire_regles::critere_manquant_tx(&mut tx, etab, activite_id, b.eleve_id, jour.max(a.du)).await? {
+            return Err(conflit(crate::periscolaire_regles::message_critere(c)));
+        }
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_per_inscription (id, etablissement_id, activite_id, eleve_id, etat, autorisee_le, autorisation_source, demande_par)
@@ -287,7 +297,7 @@ impl PgEnt {
             if matches!(&e, sqlx::Error::Database(d) if d.is_unique_violation()) { conflit("Cet élève est déjà inscrit ou en attente.") } else { ecriture(e) }
         })?;
         if b.autorisee_le.is_some() {
-            placer_tx(&mut tx, etab, &a, id, b.eleve_id).await?;
+            placer_tx(self, &mut tx, etab, &a, id, b.eleve_id).await?;
         }
         let l = inscription_tx(&mut tx, etab, id).await?;
         let payload = json!({ "inscription_id": id, "activite_id": activite_id, "etat": l.etat });
@@ -300,6 +310,11 @@ impl PgEnt {
     /// L'autorisation arrive après la demande : la place est alors attribuée (ou la liste d'attente rejointe).
     pub async fn autoriser_inscription_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid, b: &AutoriserBody) -> Result<InscriptionDto, EntDbError> {
         self.exiger_personnels(etab, actor, role, Action::PeriscolaireGerer).await?;
+        self.autoriser_interne(etab, actor, id, b).await
+    }
+
+    /// Cœur de l'autorisation, sans contrôle de droit (voir `inscrire_interne`).
+    pub(crate) async fn autoriser_interne(&self, etab: Uuid, actor: Uuid, id: Uuid, b: &AutoriserBody) -> Result<InscriptionDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui_tx(&mut tx, etab).await?;
         verifier_autorisation(Some(b.autorisee_le), Some(&b.autorisation_source), jour)?;
@@ -313,7 +328,7 @@ impl PgEnt {
         }
         sqlx::query("UPDATE ent_per_inscription SET autorisee_le = $3, autorisation_source = $4 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(id).bind(b.autorisee_le).bind(&b.autorisation_source).execute(&mut *tx).await.map_err(ecriture)?;
-        placer_tx(&mut tx, etab, &a, id, l.eleve_id).await?;
+        placer_tx(self, &mut tx, etab, &a, id, l.eleve_id).await?;
         let l = inscription_tx(&mut tx, etab, id).await?;
         let payload = json!({ "inscription_id": id, "activite_id": l.activite_id, "etat": l.etat });
         journal_tx(&mut tx, etab, Some(l.eleve_id), "activite_autorisation", "Autorisation reçue", payload.clone(), actor).await?;
@@ -350,13 +365,19 @@ impl PgEnt {
             .bind(etab).bind(id).execute(&mut *tx).await.map_err(ecriture)?;
         let mut promues = Vec::new();
         if occupait && a.etat == "ouverte" {
-            let suivant: Option<(Uuid, Uuid)> = sqlx::query_as(
-                "SELECT id, eleve_id FROM ent_per_inscription WHERE etablissement_id = $1 AND activite_id = $2 AND etat = 'attente'
-                  ORDER BY rang_attente, created_at, id LIMIT 1",
-            )
-            .bind(etab).bind(a.id).fetch_optional(&mut *tx).await.map_err(db)?;
-            if let Some((sid, seleve)) = suivant {
-                placer_tx(&mut tx, etab, &a, sid, seleve).await?;
+            // Le premier de la liste dont l'accord tient encore ; un accord retiré laisse la place au suivant.
+            loop {
+                let suivant: Option<(Uuid, Uuid)> = sqlx::query_as(
+                    "SELECT id, eleve_id FROM ent_per_inscription WHERE etablissement_id = $1 AND activite_id = $2 AND etat = 'attente'
+                      ORDER BY rang_attente, created_at, id LIMIT 1",
+                )
+                .bind(etab).bind(a.id).fetch_optional(&mut *tx).await.map_err(db)?;
+                let Some((sid, seleve)) = suivant else { break };
+                match placer_tx(self, &mut tx, etab, &a, sid, seleve).await?.as_str() {
+                    "inscrit" => {}
+                    "attente_autorisation" => continue,
+                    _ => break,
+                }
                 let payload = json!({ "inscription_id": sid, "activite_id": a.id, "etat": "inscrit", "promue": true });
                 journal_tx(&mut tx, etab, Some(seleve), "activite_promue", "Place attribuée depuis la liste d'attente", payload.clone(), actor).await?;
                 publier_tx(&mut tx, etab, types::ACTIVITE_INSCRIPTION, AggregateKind::Eleve, seleve, Some(seleve), payload, actor).await?;
@@ -365,6 +386,7 @@ impl PgEnt {
                     &format!("Votre enfant est inscrit à l'activité « {} » : une place s'est libérée.", a.libelle),
                 ).await?;
                 promues.push(sid);
+                break;
             }
         }
         let payload = json!({ "inscription_id": id, "activite_id": a.id, "etat": "retire", "motif": b.motif });
@@ -442,7 +464,7 @@ impl PgEnt {
     }
 
     /// Lire les inscrits et les séances : droit de lecture, ou responsable / suppléant de l'activité (R-PS11).
-    async fn exiger_lecture_activite(&self, etab: Uuid, actor: Uuid, role: &str, activite_id: Uuid) -> Result<(), EntDbError> {
+    pub(crate) async fn exiger_lecture_activite(&self, etab: Uuid, actor: Uuid, role: &str, activite_id: Uuid) -> Result<(), EntDbError> {
         {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             let jour = aujourdhui_tx(&mut tx, etab).await?;
@@ -530,19 +552,22 @@ impl PgEnt {
         let inscrits: Vec<(Uuid,)> = sqlx::query_as("SELECT eleve_id FROM ent_per_inscription WHERE etablissement_id = $1 AND activite_id = $2 AND etat = 'inscrit'")
             .bind(etab).bind(activite_id).fetch_all(&mut *tx).await.map_err(db)?;
         let inscrits: std::collections::HashSet<Uuid> = inscrits.into_iter().map(|(e,)| e).collect();
+        // Liste proposée (grille du jour et exceptions) : elle seule est `absent` par défaut.
+        let attendus: std::collections::HashSet<Uuid> =
+            crate::periscolaire_soir::attendus_tx(&mut tx, etab, seance_id).await?.into_iter().map(|x| x.eleve_id).collect();
         let mut statuts: HashMap<Uuid, &str> = HashMap::new();
         for p in &b.presences {
             if !["present", "absent", "excuse"].contains(&p.statut.as_str()) {
                 return Err(invalide("Statut de présence inconnu."));
             }
-            if !inscrits.contains(&p.eleve_id) {
+            if !inscrits.contains(&p.eleve_id) && !attendus.contains(&p.eleve_id) {
                 return Err(invalide("Un élève de l'appel n'est pas inscrit à l'activité."));
             }
             if statuts.insert(p.eleve_id, &p.statut).is_some() {
                 return Err(invalide("Un élève ne figure qu'une fois dans l'appel."));
             }
         }
-        for e in &inscrits {
+        for e in attendus.iter().chain(statuts.keys().filter(|e| !attendus.contains(*e))) {
             let st = statuts.get(e).copied().unwrap_or("absent");
             sqlx::query(
                 "INSERT INTO ent_per_presence (id, etablissement_id, seance_id, eleve_id, statut, saisi_par) VALUES ($1, $2, $3, $4, $5, $6)

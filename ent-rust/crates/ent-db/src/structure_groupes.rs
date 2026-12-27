@@ -1281,7 +1281,7 @@ impl PgEnt {
         };
         let resp: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_groupe_responsable WHERE etablissement_id = $1 AND groupe_id = $2
-                AND (au IS NULL OR au > $3)",
+                AND (au IS NULL OR (au > $3 AND au >= du))",
         )
         .bind(etab)
         .bind(id)
@@ -1328,7 +1328,7 @@ impl PgEnt {
         .map_err(db)?;
         sqlx::query(
             "UPDATE ent_groupe_responsable SET au = $3, termine_par_user_id = $4
-              WHERE etablissement_id = $1 AND groupe_id = $2 AND (au IS NULL OR au > $3)",
+              WHERE etablissement_id = $1 AND groupe_id = $2 AND (au IS NULL OR (au > $3 AND au >= du))",
         )
         .bind(etab)
         .bind(id)
