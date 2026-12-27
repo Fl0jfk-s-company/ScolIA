@@ -295,7 +295,8 @@ impl PgOidcRepo {
     }
 
     /// Rattache un `sub` à un compte local. Un `sub` déjà rattaché à un autre compte n'est jamais repris :
-    /// `false`.
+    /// `false`. Une personne n'a qu'un compte externe par fournisseur : lier le nouveau retire l'ancien, qui sinon
+    /// resterait une porte d'entrée que son écran ne montre pas.
     pub async fn link_identity(
         &self,
         provider_id: Uuid,
@@ -312,7 +313,16 @@ impl PgOidcRepo {
         .bind(user_id)
         .execute(&self.pool)
         .await?;
-        Ok(self.find_identity(provider_id, subject).await? == Some(user_id))
+        if self.find_identity(provider_id, subject).await? != Some(user_id) {
+            return Ok(false);
+        }
+        sqlx::query("DELETE FROM ent_oidc_identity WHERE provider_id = $1 AND user_id = $2 AND subject <> $3")
+            .bind(provider_id)
+            .bind(user_id)
+            .bind(subject)
+            .execute(&self.pool)
+            .await?;
+        Ok(true)
     }
 
     /// Fournisseurs de l'établissement auxquels ce compte est lié (`slug`).

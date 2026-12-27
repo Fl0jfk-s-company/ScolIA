@@ -3056,19 +3056,23 @@ mod tests {
         assert_eq!(liste[0]["libelle"], "Annuaire de l'établissement");
         assert!(liste[0].get("issuer").is_none() && liste[0].get("client_id").is_none());
 
-        // La personne connectée lie son compte externe : jamais de rattachement sur la seule adresse.
-        let debut = app
-            .clone()
-            .oneshot(
+        // La personne connectée lie son compte externe : jamais de rattachement sur la seule adresse, ni sans son mot de
+        // passe actuel (une session laissée ouverte ne suffit pas).
+        let lier = |mdp: &str| {
+            app.clone().oneshot(
                 Request::builder()
                     .method("POST")
                     .uri("/auth/oidc/idp-test/lier")
                     .header("authorization", format!("Bearer {cpe}"))
-                    .body(Body::empty())
+                    .header("content-type", "application/json")
+                    .body(Body::from(json!({ "current_password": mdp }).to_string()))
                     .unwrap(),
             )
-            .await
-            .unwrap();
+        };
+        for faux in ["", "FauxPass1!"] {
+            assert_eq!(lier(faux).await.unwrap().status(), StatusCode::FORBIDDEN);
+        }
+        let debut = lier("DevLocalPass1!").await.unwrap();
         assert_eq!(debut.status(), StatusCode::OK);
         let cookie_lien = debut
             .headers()

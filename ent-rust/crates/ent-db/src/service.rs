@@ -2826,6 +2826,12 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
                 "slug, libellé, issuer, client_id et client_secret sont requis".into(),
             )));
         }
+        // Le slug sert de segment d'adresse ; « Mon annuaire » donnerait un bouton de connexion inutilisable.
+        if !slug.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            return Err(EntDbError::Oidc(OidcError::Discovery(
+                "identifiant du fournisseur : lettres sans accent, chiffres et tirets".into(),
+            )));
+        }
         let issuer = params.issuer.trim().trim_end_matches('/').to_string();
         // Garde SSRF (A7) : https obligatoire hors labo/test, cibles internes refusées.
         // Le transport HTTP réel revalide chaque requête (DNS résolu, redirections).
@@ -3045,8 +3051,13 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         Ok(self.oidc.liens_de(etab, user).await?)
     }
 
-    pub async fn sso_delier_a(&self, etab: Uuid, user: Uuid, slug: &str) -> Result<bool, EntDbError> {
-        Ok(self.oidc.delier(etab, user, slug).await?)
+    pub async fn sso_delier_a(&self, etab: Uuid, user: Uuid, role: &str, slug: &str) -> Result<bool, EntDbError> {
+        let fait = self.oidc.delier(etab, user, slug).await?;
+        if fait {
+            self.audit_acces(etab, Some(user), "", role, "sso_deliaison", &format!("Compte externe « {slug} » délié par son titulaire"))
+                .await;
+        }
+        Ok(fait)
     }
 
     /// Démarre un parcours SSO : renvoie l'URL d'autorisation de l'IdP (le

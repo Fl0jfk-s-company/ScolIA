@@ -532,9 +532,56 @@ async fn sso_liaison_et_connexion_ne_se_confondent_pas() {
         c.ent.oidc_lier_terminer(c.etab, autre, "prof", "code", &param(&url, "state"), &lien).await,
         Err(EntDbError::OidcCompteInconnu)
     ));
+    // Un seul compte externe par fournisseur : lier le nouveau retire l'ancien.
+    c.transport.set_subject("nouveau-sujet");
+    c.lier(user).await;
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_oidc_identity WHERE user_id = $1")
+        .bind(user)
+        .fetch_one(c.ent.pool())
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+    c.transport.set_subject(&c.idp.subject);
+    let (state, lien) = c.demarrer().await;
+    assert!(matches!(c.ent.oidc_complete("code", &state, &lien).await, Err(EntDbError::OidcCompteInconnu)), "ancien compte externe");
+    c.lier(user).await;
     // Le titulaire peut délier : la connexion est alors refusée.
     assert_eq!(c.ent.sso_mes_liens_a(c.etab, user).await.unwrap(), vec![c.slug.clone()]);
-    assert!(c.ent.sso_delier_a(c.etab, user, &c.slug).await.unwrap());
+    assert!(c.ent.sso_delier_a(c.etab, user, "prof", &c.slug).await.unwrap());
     let (state, lien) = c.demarrer().await;
     assert!(matches!(c.ent.oidc_complete("code", &state, &lien).await, Err(EntDbError::OidcCompteInconnu)));
+}
+
+/// Un établissement qui se servait déjà de son fournisseur avant X8 garde la connexion ; un autre reste éteint.
+#[tokio::test]
+async fn sso_deja_utilise_reste_ouvert_apres_la_migration() {
+    let Some(c) = ctx().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let migration = include_str!("../../../migrations/7655_sso_reglage.sql");
+    let oublier = || async {
+        sqlx::query("DELETE FROM ent_sso_reglage WHERE etablissement_id = $1")
+            .bind(c.etab)
+            .execute(c.ent.pool())
+            .await
+            .unwrap();
+        sqlx::raw_sql(migration).execute(c.ent.pool()).await.unwrap();
+        c.ent.sso_reglage_a(c.etab, Role::Direction.as_str()).await.unwrap()
+    };
+    assert!(!oublier().await.actif, "fournisseur déclaré, jamais utilisé : éteint");
+    c.ent
+        .sso_reglage_definir_a(c.etab, Uuid::new_v4(), Role::Direction.as_str(), SsoReglage { actif: true, passkey_personnel: false })
+        .await
+        .unwrap();
+    let user = c.compte_lie(&c.idp.email).await;
+    assert!(oublier().await.actif, "déjà utilisé : reste ouvert");
+    let (state, lien) = c.demarrer().await;
+    assert!(matches!(c.ent.oidc_complete("code", &state, &lien).await, Ok(crate::LoginOutcome::Session(s)) if s.user_id == user));
+    // Rejouée, elle ne rallume pas ce que la direction a éteint.
+    c.ent
+        .sso_reglage_definir_a(c.etab, Uuid::new_v4(), Role::Direction.as_str(), SsoReglage { actif: false, passkey_personnel: true })
+        .await
+        .unwrap();
+    sqlx::raw_sql(migration).execute(c.ent.pool()).await.unwrap();
+    assert!(!c.ent.sso_reglage_a(c.etab, Role::Direction.as_str()).await.unwrap().actif);
 }

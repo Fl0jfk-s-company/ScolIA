@@ -2698,6 +2698,12 @@ pub struct OidcCompleteBody {
 }
 
 #[derive(Deserialize)]
+pub struct SsoLierBody {
+    #[serde(default)]
+    pub current_password: String,
+}
+
+#[derive(Deserialize)]
 pub struct OidcUpsertBody {
     pub slug: String,
     pub libelle: String,
@@ -3098,20 +3104,35 @@ pub(crate) fn oidc_binding_from_headers(headers: &HeaderMap) -> String {
 }
 
 /// La personne connectée ouvre un parcours pour lier son compte externe.
+///
+/// Le mot de passe actuel est redemandé, comme pour ajouter une passkey : sinon une session laissée ouverte suffirait à
+/// poser une porte d'entrée durable.
 async fn oidc_lier_start(
     State(state): State<AppState>,
     session: EntSession,
     Path(slug): Path<String>,
+    Json(body): Json<SsoLierBody>,
 ) -> Result<(HeaderMap, Json<OidcStartDto>), (StatusCode, String)> {
     // Une session ouverte par un fournisseur externe ne sert pas à en lier un autre.
     if session.assurance == ent_db::AssuranceSession::Sso {
         return Err((StatusCode::FORBIDDEN, "connectez-vous avec votre mot de passe ou votre passkey pour lier un compte".into()));
     }
+    state
+        .ent
+        .verifier_mot_de_passe_actuel(session.etablissement_id, session.user_id, &body.current_password)
+        .await
+        .map_err(|e| map_compte_sensible(&e).unwrap_or_else(|| map_db(e)))?;
     let (url, binding) = state
         .ent
         .oidc_lier_start(session.etablissement_id, session.user_id, &slug)
         .await
-        .map_err(map_oidc)?;
+        .map_err(|e| match e {
+            ent_db::EntDbError::Forbidden => (
+                StatusCode::FORBIDDEN,
+                "Votre compte doit d'abord avoir une passkey : ajoutez-la dans « Sécurité du compte », puis recommencez.".into(),
+            ),
+            autre => map_oidc(autre),
+        })?;
     let mut headers = HeaderMap::new();
     headers.insert(axum::http::header::SET_COOKIE, oidc_binding_cookie(&binding, OIDC_BINDING_MAX_AGE_SECS));
     headers.insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
@@ -3167,7 +3188,7 @@ async fn sso_delier(
     session: EntSession,
     Path(slug): Path<String>,
 ) -> Result<StatusCode, (StatusCode, String)> {
-    if state.ent.sso_delier_a(session.etablissement_id, session.user_id, &slug).await.map_err(map_oidc)? {
+    if state.ent.sso_delier_a(session.etablissement_id, session.user_id, &session.role, &slug).await.map_err(map_oidc)? {
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err((StatusCode::NOT_FOUND, "aucun compte lié à ce fournisseur".into()))

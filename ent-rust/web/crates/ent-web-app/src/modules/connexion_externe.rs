@@ -164,6 +164,7 @@ pub fn MesComptesExternes(#[prop(into)] etablissement: Signal<Option<Uuid>>) -> 
         session::client().sso_mes_liens().await.unwrap_or_default()
     });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| liens.refetch()));
+    let mot_de_passe = RwSignal::new(String::new());
     view! {
         {move || fournisseurs.get().filter(|l| !l.is_empty()).map(|l| {
             let lies = liens.get().unwrap_or_default();
@@ -172,6 +173,10 @@ pub fn MesComptesExternes(#[prop(into)] etablissement: Signal<Option<Uuid>>) -> 
                     <h2 id="securite-externe-titre" class="securite__titre">"Comptes externes"</h2>
                     <p>"Après liaison, vous pouvez vous connecter avec ce compte. Votre passkey reste demandée."</p>
                     <RetourEcriture ecriture=ecriture/>
+                    {l.iter().any(|f| !lies.contains(&f.slug)).then(|| view! {
+                        <ChampTexte id="externe-mdp" libelle="Mot de passe actuel" valeur=mot_de_passe genre="password"
+                            autocomplete="current-password" aide="Demandé pour lier un compte : il prouve que c'est bien vous."/>
+                    })}
                     <ul>
                         {l.into_iter().map(|f| {
                             let lie = lies.contains(&f.slug);
@@ -181,12 +186,16 @@ pub fn MesComptesExternes(#[prop(into)] etablissement: Signal<Option<Uuid>>) -> 
                                     <span>{f.libelle.clone()}{if lie { " : lié " } else { " : non lié " }}</span>
                                     <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                                         let slug = slug.clone();
+                                        if !lie && mot_de_passe.with_untracked(String::is_empty) {
+                                            return ecriture.erreur.set(Some("Saisissez votre mot de passe actuel.".into()));
+                                        }
                                         ecriture.lancer(async move {
                                             if lie {
                                                 session::client().sso_delier(&slug).await?;
                                                 Ok("Compte délié.".to_string())
                                             } else {
-                                                let url = session::client().sso_lier(&slug).await?;
+                                                let url = session::client().sso_lier(&slug, &mot_de_passe.get_untracked()).await?;
+                                                mot_de_passe.set(String::new());
                                                 ouvrir(&url);
                                                 Ok("Ouverture du fournisseur…".to_string())
                                             }

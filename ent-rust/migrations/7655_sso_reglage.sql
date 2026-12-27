@@ -18,3 +18,11 @@ CREATE POLICY ent_rls_etablissement ON ent_sso_reglage FOR ALL
         OR ((SELECT ent_rls_etablissement()) IS NULL AND NOT (SELECT ent_rls_strict())));
 
 ALTER TABLE ent_oidc_state ADD COLUMN IF NOT EXISTS lier_user_id UUID;
+
+-- Un établissement dont des personnes se connectent déjà par leur fournisseur garde ce service, tel qu'il marchait ; la
+-- direction peut l'éteindre ou exiger une passkey du personnel. Sans effet ensuite : lier un compte suppose un réglage.
+INSERT INTO ent_sso_reglage (etablissement_id, actif, passkey_personnel)
+SELECT DISTINCT p.etablissement_id, true, false
+  FROM ent_oidc_provider p JOIN ent_oidc_identity i ON i.provider_id = p.id
+ WHERE p.actif
+ON CONFLICT (etablissement_id) DO NOTHING;

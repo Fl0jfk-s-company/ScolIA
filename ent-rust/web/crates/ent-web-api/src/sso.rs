@@ -84,11 +84,19 @@ impl ApiClient {
         }
     }
 
-    pub async fn sso_lier(&self, slug: &str) -> Result<String, ApiError> {
-        let c = serde_json::json!({ "slug": slug });
+    /// Ouvre le parcours de liaison ; le serveur vérifie d'abord le mot de passe actuel.
+    pub async fn sso_lier(&self, slug: &str, mot_de_passe: &str) -> Result<String, ApiError> {
+        let c = serde_json::json!({ "slug": slug, "current_password": mot_de_passe });
         let d: Depart = self
             .appel_adresse(Methode::Post, "/web/session/sso/lier", Some(c))
-            .await?;
+            .await
+            // Le serveur dit quoi faire (ajouter une passkey, se reconnecter) : on montre sa phrase.
+            .map_err(|e| match e {
+                ApiError::Interdit(m) if !m.to_lowercase().contains("mot de passe actuel") => {
+                    ApiError::Invalide(m)
+                }
+                autre => autre,
+            })?;
         Ok(d.url)
     }
 
