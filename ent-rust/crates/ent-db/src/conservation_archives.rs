@@ -128,10 +128,10 @@ fn manifeste(p: &Paquet, maintenant: DateTime<Utc>) -> String {
             dates(d.du, d.au)
         );
         for (j, f) in p.pieces.iter().enumerate().filter(|(_, f)| f.dossier == i) {
-            let _ = write!(
+            let _ = writeln!(
                 s,
                 "          <ArchiveUnit id=\"AU{i}P{j}\"><Content><DescriptionLevel>Item</DescriptionLevel><Title>{}</Title></Content>\
-                 <DataObjectReference><DataObjectGroupReferenceId>GOT{j}</DataObjectGroupReferenceId></DataObjectReference></ArchiveUnit>\n",
+                 <DataObjectReference><DataObjectGroupReferenceId>GOT{j}</DataObjectGroupReferenceId></DataObjectReference></ArchiveUnit>",
                 x(&f.titre)
             );
         }
