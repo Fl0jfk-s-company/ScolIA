@@ -53,6 +53,10 @@ BEGIN
                'ent_internat_absence', 'ent_internat_sortie', 'ent_internat_i3_fait', 'ent_internat_lecture_sensible')
     LOOP
         def := pg_get_triggerdef(r.oid);
+        -- Rejeu après une migration qui a recréé la garde commune : son ancienne moitié vient d'être supprimée.
+        IF def IS NULL THEN
+            CONTINUE;
+        END IF;
         IF position('ent.internat_purge' IN def) > 0 OR position(' WHEN (' IN def) > 0 THEN
             CONTINUE;
         END IF;
