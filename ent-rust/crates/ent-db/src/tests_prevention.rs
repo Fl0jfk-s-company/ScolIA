@@ -30,8 +30,14 @@ fn introuvable<T: std::fmt::Debug>(r: Result<T, EntDbError>) -> bool {
 async fn classe(ent: &PgEnt, etab: Uuid, eleve: Uuid) -> Uuid {
     let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
     let rentree = if jour.month() >= 9 { jour.year() } else { jour.year() - 1 };
-    let annee: Option<Uuid> = sqlx::query_scalar("SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 LIMIT 1")
+    // L'année qui contient aujourd'hui : l'établissement du jeu d'essai, partagé, peut en porter plusieurs, et une
+    // année prise au hasard refuse l'affectation (`affectation_hors_annee`).
+    let annee: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND $2 BETWEEN date_debut AND date_fin
+          ORDER BY date_debut DESC, id LIMIT 1",
+    )
         .bind(etab)
+        .bind(jour)
         .fetch_optional(ent.pool_verif())
         .await
         .unwrap();
@@ -52,6 +58,13 @@ async fn classe(ent: &PgEnt, etab: Uuid, eleve: Uuid) -> Uuid {
             a
         }
     };
+    let debut_annee: chrono::NaiveDate =
+        sqlx::query_scalar("SELECT date_debut FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(annee)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
     let c = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_classe (id, etablissement_id, annee_id, code, libelle) VALUES ($1, $2, $3, 'PREV', '6e Prévention')",
@@ -78,7 +91,7 @@ async fn classe(ent: &PgEnt, etab: Uuid, eleve: Uuid) -> Uuid {
     .bind(annee)
     .bind(eleve)
     .bind(c)
-    .bind(jour - Duration::days(30))
+    .bind((jour - Duration::days(30)).max(debut_annee))
     .execute(ent.pool_verif())
     .await
     .unwrap();
