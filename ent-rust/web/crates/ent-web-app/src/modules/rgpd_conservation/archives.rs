@@ -149,13 +149,15 @@ fn Versement(v: VersementDto, peut: bool, ecriture: Ecriture) -> impl IntoView {
             <p>{format!("{}. Éléments : {}. Préparé le {}.", v.service, v.objets, date_heure_phrase(v.cree_le))}</p>
             {v.transmis_le.map(|d| view! { <p>{format!("Transmis le {}.", le_jour(d))}</p> })}
             {v.accuse_le.map(|d| view! {
-                <p>{format!("Accusé {} du {}.", v.accuse_reference.clone().unwrap_or_default(), le_jour(d))}</p>
+                <p>{format!("Accusé {} du {}. Le paquet a été retiré d'ici ; le bordereau reste.", v.accuse_reference.clone().unwrap_or_default(), le_jour(d))}</p>
             })}
             {(etat != "annule").then(|| view! {
                 <div class="rgpd-carte__actions">
-                    <a class="ui-btn ui-btn--secondaire" href=format!("/web/api/rgpd/archives/{id}/paquet.zip") download="versement.zip">
-                        {format!("Télécharger le paquet ({})", taille_lisible(v.taille_octets))}
-                    </a>
+                    {(etat != "accuse").then(|| view! {
+                        <a class="ui-btn ui-btn--secondaire" href=format!("/web/api/rgpd/archives/{id}/paquet.zip") download="versement.zip">
+                            {format!("Télécharger le paquet ({})", taille_lisible(v.taille_octets))}
+                        </a>
+                    })}
                     <a class="ui-btn ui-btn--secondaire" href=format!("/web/api/rgpd/archives/{id}/bordereau.pdf") download="bordereau.pdf">"Bordereau en PDF"</a>
                 </div>
             })}

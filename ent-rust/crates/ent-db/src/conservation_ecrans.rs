@@ -36,7 +36,7 @@ pub struct FichierRecu {
 }
 
 /// Nom lisible d'un objet de lot, de gel ou de réquisition.
-pub(crate) async fn libelle_objet(
+async fn libelle_objet(
     c: &mut PgConnection,
     etab: Uuid,
     objet_type: &str,
@@ -55,7 +55,77 @@ pub(crate) async fn libelle_objet(
         .unwrap_or_else(|| "Donnée déjà supprimée".into()))
 }
 
+/// L'élève auquel un objet se rattache (lui-même, une de ses années, un de ses stages).
+async fn eleve_de_objet(
+    c: &mut PgConnection,
+    etab: Uuid,
+    objet_type: &str,
+    objet: Uuid,
+) -> Result<Option<Uuid>, EntDbError> {
+    let sql = match objet_type {
+        "eleve" => return Ok(Some(objet)),
+        "annee_eleve" => {
+            "SELECT eleve_id FROM ent_eleve_inscription WHERE etablissement_id = $1 AND id = $2"
+        }
+        "stage" => "SELECT eleve_id FROM ent_stage WHERE etablissement_id = $1 AND id = $2",
+        _ => return Ok(None),
+    };
+    sqlx::query_scalar(sql)
+        .bind(etab)
+        .bind(objet)
+        .fetch_optional(&mut *c)
+        .await
+        .map_err(db)
+}
+
+/// Ce qui remplace le nom d'un élève à confidentialité renforcée, pour qui n'a pas le droit d'ouvrir sa fiche.
+const ELEVE_PROTEGE: &str = "Élève protégé";
+
 impl PgEnt {
+    /// Libellés d'objets tels que `acteur` peut les lire : le nom d'un élève protégé reste masqué à qui ne verrait pas sa fiche.
+    /// Rend aussi l'élève de chaque objet.
+    async fn libelles_pour_acteur(
+        &self,
+        c: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        objets: &[(String, Uuid)],
+    ) -> Result<Vec<(String, Option<Uuid>)>, EntDbError> {
+        let mut eleves = Vec::with_capacity(objets.len());
+        for (t, o) in objets {
+            eleves.push(eleve_de_objet(&mut *c, etab, t, *o).await?);
+        }
+        let ids: Vec<Uuid> = eleves.iter().flatten().copied().collect();
+        let caches = self
+            .eleves_caches_a(&mut *c, etab, acteur, role, &ids)
+            .await?;
+        let mut v = Vec::with_capacity(objets.len());
+        for ((t, o), eleve) in objets.iter().zip(eleves) {
+            let libelle = if eleve.is_some_and(|e| caches.contains(&e)) {
+                ELEVE_PROTEGE.to_string()
+            } else {
+                libelle_objet(&mut *c, etab, t, *o).await?
+            };
+            v.push((libelle, eleve));
+        }
+        Ok(v)
+    }
+
+    /// Parmi `ids`, les élèves protégés que cet acteur ne doit pas voir.
+    pub(crate) async fn eleves_caches_a(
+        &self,
+        c: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        ids: &[Uuid],
+    ) -> Result<std::collections::HashSet<Uuid>, EntDbError> {
+        let profil = self.profil_champs_conn(&mut *c, etab, acteur, role).await?;
+        self.proteges_caches_conn(&mut *c, etab, role, &profil, ids)
+            .await
+    }
+
     async fn droits_conservation(
         &self,
         etab: Uuid,
@@ -162,6 +232,7 @@ impl PgEnt {
             .await?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         self.conservation_recenser(etab, jour).await?;
+        self.conservation_realigner(etab, jour).await?;
         self.conservation_passer_en_intermediaire(etab, jour)
             .await?;
         self.conservation_page(etab, acteur, role).await
@@ -188,11 +259,18 @@ impl PgEnt {
         };
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let objets: Vec<_> = gels
+            .iter()
+            .map(|g| (g.objet_type.clone(), g.objet_id))
+            .collect();
+        let libelles = self
+            .libelles_pour_acteur(&mut tx, etab, acteur, role, &objets)
+            .await?;
         let mut v = Vec::with_capacity(gels.len());
-        for g in gels {
+        for (g, (libelle, _)) in gels.into_iter().zip(libelles) {
             v.push(GelDto {
                 id: g.id,
-                libelle: libelle_objet(&mut tx, etab, &g.objet_type, g.objet_id).await?,
+                libelle,
                 levable: g.leve_le.is_none()
                     && !MotifGel::parse(&g.motif)
                         .is_some_and(|m| m.leve_par_evenement() || m == MotifGel::Requisition),
@@ -317,6 +395,7 @@ impl PgEnt {
                 "votre règle garde ces données définitivement : rien n'est à supprimer",
             ));
         }
+        self.conservation_realigner(etab, jour).await?;
         let lot = self
             .conservation_proposer_lot(etab, acteur, role, code, jour)
             .await?
@@ -338,8 +417,16 @@ impl PgEnt {
             .conservation_ouvrir_echantillon(etab, acteur, role, lot)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let paires: Vec<_> = objets
+            .iter()
+            .map(|o| (o.objet_type.clone(), o.objet_id))
+            .collect();
+        let libelles = self
+            .libelles_pour_acteur(&mut tx, etab, acteur, role, &paires)
+            .await?;
+        let mut eleves: Vec<Uuid> = libelles.iter().filter_map(|(_, e)| *e).collect();
         let mut v = Vec::with_capacity(objets.len());
-        for o in objets {
+        for (o, (libelle, _)) in objets.into_iter().zip(libelles) {
             let r = sqlx::query(
                 "SELECT e.fait_generateur_le, o.a_verser FROM cons_lot_objet o
                    JOIN cons_lot l ON l.etablissement_id = o.etablissement_id AND l.id = o.lot_id
@@ -355,7 +442,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
             v.push(LotObjetDto {
-                libelle: libelle_objet(&mut tx, etab, &o.objet_type, o.objet_id).await?,
+                libelle,
                 objet_type: o.objet_type,
                 objet_id: o.objet_id,
                 depuis_le: r.try_get("fait_generateur_le").map_err(db)?,
@@ -371,6 +458,21 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await?;
+        // R-RG8 : la trace nomme chaque élève relu, avant de servir la liste.
+        eleves.sort_unstable();
+        eleves.dedup();
+        for e in eleves {
+            self.tracer_consultation(
+                etab,
+                acteur,
+                role,
+                Some(e),
+                "conservation_echantillon",
+                "Relecture avant suppression en fin de conservation",
+                false,
+            )
+            .await?;
+        }
         Ok(LotEchantillonDto { objets: v, total })
     }
 
@@ -577,6 +679,13 @@ impl PgEnt {
         if l.blocage.is_some() || !matches!(l.etat.as_str(), "valide" | "vise" | "en_execution") {
             return Err(EntDbError::ConflitDossier("cette relecture n'est pas prête : il manque une validation, un visa ou l'accusé des archives"));
         }
+        // Le registre doit pouvoir sortir de la base avant qu'on efface : sinon une restauration ramènerait ce qui part ici.
+        self.conservation_copier_registre(etab).await.map_err(|e| {
+            tracing::error!(etablissement = %etab, erreur = %e, "registre des suppressions non copié : exécution refusée");
+            EntDbError::ConflitDossier(
+                "le stockage des preuves ne répond pas : rien n'a été supprimé, réessayez plus tard",
+            )
+        })?;
         self.audit_compte(
             etab,
             acteur,
@@ -618,6 +727,7 @@ impl PgEnt {
         jour: NaiveDate,
     ) -> Result<usize, EntDbError> {
         self.conservation_recenser(etab, jour).await?;
+        self.conservation_realigner(etab, jour).await?;
         let echu: bool = {
             let mut tx = TenantTx::begin(self.pool(), etab).await?;
             let b = sqlx::query_scalar(
@@ -907,7 +1017,11 @@ impl PgEnt {
                 reference: r.try_get("reference").map_err(db)?,
                 autorite: r.try_get("autorite").map_err(db)?,
                 recue_le: r.try_get("recue_le").map_err(db)?,
-                libelle: libelle_objet(&mut tx, etab, &ot, oi).await?,
+                libelle: self
+                    .libelles_pour_acteur(&mut tx, etab, acteur, role, &[(ot, oi)])
+                    .await?
+                    .remove(0)
+                    .0,
                 etat: r.try_get("etat").map_err(db)?,
                 remises: remises
                     .into_iter()

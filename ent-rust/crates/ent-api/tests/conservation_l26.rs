@@ -95,6 +95,10 @@ async fn preparer(pool: &sqlx::PgPool, etab: Uuid, valideur: Uuid, eleves: &[Uui
             "DELETE FROM ent_eleve_scolarisation WHERE etablissement_id = $1 AND eleve_id = $2",
             "INSERT INTO ent_eleve_scolarisation (id, etablissement_id, eleve_id, date_entree, motif_entree, date_sortie, motif_sortie, source, cloture_le)
              VALUES (gen_random_uuid(), $1, $2, '2002-09-01', 'premiere_inscription', '2006-07-04', 'fin_de_cycle', 'reprise', now())",
+            // Parti : plus aucune inscription en cours. Sans cela, l'effacement refuserait (élève revenu).
+            "UPDATE ent_eleve_inscription SET etat = 'terminee' WHERE etablissement_id = $1 AND eleve_id = $2 AND etat <> 'annulee'",
+            "DELETE FROM ent_inscription_dossier WHERE etablissement_id = $1 AND eleve_id = $2",
+            "UPDATE ent_eleve SET statut = 'sorti' WHERE etablissement_id = $1 AND id = $2",
         ] {
             sqlx::query(sql).bind(etab).bind(e).execute(&mut *tx).await.unwrap();
         }
@@ -371,6 +375,36 @@ async fn l26_http_dossier_de_la_relecture_a_l_effacement() {
     )
     .await;
 
+    // Accepté par les archives : la copie nominative est retirée d'ici, le bordereau reste.
+    assert_eq!(
+        telecharger(&app, &format!("{va}/paquet.zip"), &d1.token)
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        telecharger(&app, &format!("{va}/bordereau.pdf"), &d1.token)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let (en_attente, traces): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM cons_fichier_a_retirer f JOIN arc_versement v ON v.paquet_cle_objet = f.cle_objet
+                  WHERE v.id = $1 AND f.retire_le IS NULL),
+                (SELECT count(*) FROM ent_journal_modif WHERE eleve_id = $2 AND domaine = 'consultation'
+                    AND action IN ('versement_prepare', 'versement_telecharge', 'conservation_echantillon'))",
+    )
+    .bind(Uuid::parse_str(a["id"].as_str().unwrap()).unwrap())
+    .bind(verse)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(en_attente, 0, "le paquet a quitté le stockage");
+    assert_eq!(
+        traces, 3,
+        "relecture, préparation, téléchargement : au nom de l'élève"
+    );
+
     let l = poste(&app, &format!("{base}/execution"), &d2.token, oui).await;
     assert_eq!(l["etat"], "execute", "{l}");
     assert_eq!(
@@ -404,37 +438,14 @@ async fn l26_http_dossier_de_la_relecture_a_l_effacement() {
         .unwrap();
     assert_eq!(nom, "Zweig");
 
-    // R-RG22 : une sauvegarde restaurée ramène un nom ; le registre gardé hors de la base le fait repartir.
-    let avant = chrono::Utc::now() - chrono::Duration::hours(1);
-    let mut tx = pool.begin().await.unwrap();
-    sqlx::query("SELECT set_config('ent.identite_projection', 'on', true)")
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    sqlx::query("UPDATE ent_eleve SET nom = 'Zola' WHERE id = $1")
-        .bind(efface)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
-    let essai = state
+    // R-RG22 : le registre est copié hors de la base ; elle a tout appliqué, il n'y a rien à refaire. Le retour d'une vraie
+    // sauvegarde est joué par `restauration_effacements`.
+    let rejeu = state
         .ent
-        .conservation_rejouer_registre(etab, avant, false)
+        .conservation_rejouer_registre(etab, false)
         .await
         .unwrap();
-    assert_eq!((essai.lots, essai.dossiers), (1, 3));
-    let fait = state
-        .ent
-        .conservation_rejouer_registre(etab, avant, true)
-        .await
-        .unwrap();
-    assert_eq!(fait, essai);
-    let nom: String = sqlx::query_scalar("SELECT nom FROM ent_eleve WHERE id = $1")
-        .bind(efface)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(nom, "Ancien élève");
+    assert_eq!(rejeu, Default::default());
 
     // Les preuves : bordereau et certificat, sans aucun nom.
     for f in ["bordereau.pdf", "certificat.pdf"] {

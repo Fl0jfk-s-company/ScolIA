@@ -3,15 +3,18 @@
 //! Un compte est inactif quand il n'a plus **aucun** rattachement non fermé, dans aucun établissement, et qu'il n'a
 //! donné aucun signe de vie depuis [`MOIS_INACTIVITE`] mois. Il est prévenu par e-mail au moins [`PREAVIS_JOURS`]
 //! jours avant d'être **anonymisé** : adresse neutre, plus de nom, de téléphone, de mot de passe, de passkey, de
-//! code, de SSO, de session ni d'appareil. Les lignes métier qui le désignent restent.
+//! code, de SSO, de session ni d'appareil. Les lignes métier qui le désignent restent. Chaque anonymisation est au journal gardé
+//! hors de la base (`journal_effacements`) : une restauration ne ramène pas le compte.
 //!
 //! Appels système, **jamais automatiques** : aucune route web, seul l'outil d'exploitation les lance.
 
+use crate::journal_effacements::{noter_applique, NatureEffacement};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Utc};
 use ent_mail::OutgoingMail;
 use ent_types::conservation::ComptesInactifsDto;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 pub const MOIS_INACTIVITE: i32 = 36;
@@ -35,6 +38,50 @@ fn inactif() -> String {
                (SELECT max(p.last_used_at) FROM ent_passkey_credential p WHERE p.user_id = u.id))
              < $1::timestamptz - make_interval(months => {MOIS_INACTIVITE})"
     )
+}
+
+/// Retire tout ce qui identifie le compte et tout moyen de s'y connecter. Rend les établissements où des appareils peuvent rester.
+async fn effacer_compte(c: &mut PgConnection, user: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+    // Établissements où des appareils peuvent rester (tables sous RLS, vidées une à une ensuite).
+    let etabs: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT etablissement_id FROM ent_membership WHERE user_id = $1
+         UNION SELECT etablissement_id FROM ent_session WHERE user_id = $1
+         UNION SELECT etablissement_id FROM ent_passkey_credential WHERE user_id = $1",
+    )
+    .bind(user)
+    .fetch_all(&mut *c)
+    .await
+    .map_err(db)?;
+    for ordre in [
+        "DELETE FROM ent_session WHERE user_id = $1",
+        "DELETE FROM ent_passkey_credential WHERE user_id = $1",
+        "DELETE FROM ent_passkey_challenge WHERE user_id = $1",
+        "DELETE FROM ent_code_secours WHERE user_id = $1",
+        "DELETE FROM ent_password_reset WHERE user_id = $1",
+        "DELETE FROM ent_oidc_identity WHERE user_id = $1",
+        "DELETE FROM ent_appareil_connu WHERE user_id = $1",
+        "DELETE FROM ent_email_change WHERE user_id = $1",
+        "DELETE FROM ent_recuperation_passkey WHERE user_id = $1",
+        "DELETE FROM ent_profil_personnel WHERE user_id = $1",
+    ] {
+        sqlx::query(ordre)
+            .bind(user)
+            .execute(&mut *c)
+            .await
+            .map_err(db)?;
+    }
+    // Adresse neutre et unique (domaine réservé `.invalid`) ; l'empreinte n'est celle d'aucun mot de passe.
+    sqlx::query(
+        "UPDATE ent_user SET email = $2, password_hash = '!anonymise', display_name = NULL, telephone = NULL,
+                updated_at = now()
+          WHERE id = $1",
+    )
+    .bind(user)
+    .bind(format!("anonyme-{}@anonyme.invalid", user.simple()))
+    .execute(&mut *c)
+    .await
+    .map_err(db)?;
+    Ok(etabs)
 }
 
 impl PgEnt {
@@ -178,52 +225,44 @@ connecter.\n\nPour le garder, connectez-vous à l'ENT comme d'habitude avant cet
         if toujours.is_none() {
             return Ok(());
         }
-        // Établissements où des appareils peuvent rester (tables sous RLS, vidées une à une ensuite).
-        let etabs: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT etablissement_id FROM ent_membership WHERE user_id = $1
-             UNION SELECT etablissement_id FROM ent_session WHERE user_id = $1
-             UNION SELECT etablissement_id FROM ent_passkey_credential WHERE user_id = $1",
-        )
-        .bind(user)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
-        for ordre in [
-            "DELETE FROM ent_session WHERE user_id = $1",
-            "DELETE FROM ent_passkey_credential WHERE user_id = $1",
-            "DELETE FROM ent_passkey_challenge WHERE user_id = $1",
-            "DELETE FROM ent_code_secours WHERE user_id = $1",
-            "DELETE FROM ent_password_reset WHERE user_id = $1",
-            "DELETE FROM ent_oidc_identity WHERE user_id = $1",
-            "DELETE FROM ent_appareil_connu WHERE user_id = $1",
-            "DELETE FROM ent_email_change WHERE user_id = $1",
-            "DELETE FROM ent_recuperation_passkey WHERE user_id = $1",
-            "DELETE FROM ent_profil_personnel WHERE user_id = $1",
-        ] {
-            sqlx::query(ordre)
-                .bind(user)
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?;
-        }
-        // Adresse neutre et unique (domaine réservé `.invalid`) ; l'empreinte n'est celle d'aucun mot de passe.
-        sqlx::query(
-            "UPDATE ent_user SET email = $2, password_hash = '!anonymise', display_name = NULL, telephone = NULL,
-                    updated_at = now()
-              WHERE id = $1",
-        )
-        .bind(user)
-        .bind(format!("anonyme-{}@anonyme.invalid", user.simple()))
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
+        let etabs = effacer_compte(&mut tx, user).await?;
         sqlx::query("UPDATE ent_compte_inactivite SET anonymise_le = $2 WHERE user_id = $1")
             .bind(user)
             .bind(maintenant)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+        self.journaliser_effacement(&mut tx, NatureEffacement::Compte, user)
+            .await?;
         tx.commit().await.map_err(db)?;
+        self.compte_retirer_appareils(user, etabs).await
+    }
+
+    /// Après une restauration : refait l'anonymisation `numero` du journal, sans condition. Un compte que la base restaurée ne
+    /// connaît pas n'a rien à effacer.
+    pub(crate) async fn compte_rejouer(&self, numero: i64, user: Uuid) -> Result<(), EntDbError> {
+        let mut tx = self.pool().begin().await.map_err(db)?;
+        let etabs = effacer_compte(&mut tx, user).await?;
+        sqlx::query(
+            "INSERT INTO ent_compte_inactivite (user_id, prevenu_le, anonymise_le)
+             SELECT id, now(), now() FROM ent_user WHERE id = $1
+             ON CONFLICT (user_id) DO UPDATE SET anonymise_le = COALESCE(ent_compte_inactivite.anonymise_le, now())",
+        )
+        .bind(user)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        noter_applique(&mut tx, numero, NatureEffacement::Compte, user).await?;
+        // Avant de valider : un échec sur les appareils laisse l'événement à refaire.
+        self.compte_retirer_appareils(user, etabs).await?;
+        tx.commit().await.map_err(db)
+    }
+
+    async fn compte_retirer_appareils(
+        &self,
+        user: Uuid,
+        etabs: Vec<Uuid>,
+    ) -> Result<(), EntDbError> {
         for etab in etabs {
             let mut t = TenantTx::begin(self.pool(), etab).await?;
             for ordre in [

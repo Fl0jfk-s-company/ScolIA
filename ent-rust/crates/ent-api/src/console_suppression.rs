@@ -1,6 +1,6 @@
 //! Outils d'**exploitation** (aucune route web) :
 //! * `ent-api supprimer-etablissement <uuid>` : suppression réelle en fin de contrat (RGP-291, RGP-292) ;
-//! * `ent-api rejouer-suppressions <instant>` : après une restauration, refait les suppressions postérieures (R-RG22) ;
+//! * `ent-api rejouer-suppressions` : après une restauration, refait les suppressions que la sauvegarde ignore (R-RG22) ;
 //! * `ent-api comptes-inactifs <compter|prevenir|anonymiser>` : comptes sans rattachement (RGP-175).
 
 use chrono::Utc;
@@ -13,11 +13,12 @@ use uuid::Uuid;
 const VARIABLE_ADMIN: &str = "ENT_ADMIN_DATABASE_URL";
 
 const AIDE_SUPPRESSION: &str = "\
-ent-api supprimer-etablissement <uuid> [--executer --nom \"<nom exact>\"] [--attestation <fichier>]
+ent-api supprimer-etablissement <uuid> [--executer --nom \"<nom exact>\"] [--attestation <fichier>] [--bloquer-les-ecritures]
   Supprime les données d'un établissement en fin de contrat. Connexion : ENT_ADMIN_DATABASE_URL (rôle propriétaire
   des tables). Sans --executer : essai à blanc (lignes par table), rien n'est écrit.
   --executer exige --nom, et une fin de contrat approuvée par deux personnes, export vérifié, date atteinte,
-  archives remises, aucun gel ni demande ouverte. L'attestation est écrite dans le fichier (nouveau) et affichée.
+  archives remises, aucun gel ni demande ouverte. Les autres établissements continuent de travailler ; si la base ne le
+  permet pas, la commande s'arrête et l'explique : --bloquer-les-ecritures accepte alors d'attendre, en maintenance. L'attestation est écrite dans le fichier (nouveau) et affichée.
 Code de sortie : 0 succès ; 1 erreur ; 2 essai à blanc.
 ";
 
@@ -45,11 +46,12 @@ pub async fn lancer_suppression(args: &[String]) -> i32 {
     let Some(etab) = args.first().and_then(|v| Uuid::parse_str(v).ok()) else {
         return erreur(C, "UUID d'établissement invalide");
     };
-    let (mut executer, mut nom, mut fichier) = (false, None, None);
+    let (mut executer, mut nom, mut fichier, mut bloquer) = (false, None, None, false);
     let mut it = args.iter().skip(1);
     while let Some(a) = it.next() {
         match a.as_str() {
             "--executer" => executer = true,
+            "--bloquer-les-ecritures" => bloquer = true,
             "--nom" => nom = it.next().cloned(),
             "--attestation" => fichier = it.next().cloned(),
             _ => return erreur(C, "option inconnue (voir --aide)"),
@@ -61,7 +63,7 @@ pub async fn lancer_suppression(args: &[String]) -> i32 {
     let Ok(ent) = PgEnt::connect(&url).await else {
         return erreur(C, "connexion d'administration impossible");
     };
-    let suppresseur = SuppresseurEnt::new(&ent);
+    let suppresseur = SuppresseurEnt::new(&ent).bloquer_les_ecritures(bloquer);
     let nom_reel = match suppresseur.nom_etablissement(etab).await {
         Ok(Some(n)) => n,
         Ok(None) => return erreur(C, "établissement inconnu"),
@@ -203,28 +205,24 @@ pub async fn lancer_comptes(args: &[String]) -> i32 {
 }
 
 const AIDE_REJEU: &str = "\
-ent-api rejouer-suppressions <instant RFC 3339 de la sauvegarde> [--executer]
-  À lancer sur une base restaurée, AVANT de rouvrir le service. Refait les suppressions et effacements postérieurs à la
-  sauvegarde, d'après le registre gardé dans le stockage. Connexion : ENT_ADMIN_DATABASE_URL (administration) et le stockage
-  habituel. Sans --executer : compte seulement.
-Code de sortie : 0 succès ; 1 erreur, ne pas rouvrir ; 2 essai à blanc.
+ent-api rejouer-suppressions [--executer | --journal-perdu]
+  À lancer sur une base restaurée : l'ENT y reste fermé tant que ce n'est pas fait. Refait les suppressions que la base ne
+  connaît pas (établissements, comptes, dossiers, effacements accordés), d'après le journal gardé dans le stockage.
+  Connexion : ENT_ADMIN_DATABASE_URL (administration) et le stockage habituel. Sans option : compte seulement.
+  --journal-perdu : la base est à jour mais le stockage a été perdu ou changé ; réécrit le journal d'après la base.
+Code de sortie : 0 succès, l'ENT rouvre ; 1 erreur, il reste fermé ; 2 essai à blanc.
 ";
 
 pub async fn lancer_rejeu(args: &[String]) -> i32 {
     const C: &str = "rejouer-suppressions";
-    let Some(depuis) = args
-        .first()
-        .and_then(|a| chrono::DateTime::parse_from_rfc3339(a).ok())
-    else {
-        print!("{AIDE_REJEU}");
-        return i32::from(!matches!(
-            args.first().map(String::as_str),
-            Some("--aide" | "-h")
-        ));
-    };
-    let executer = match args.get(1).map(String::as_str) {
-        None => false,
-        Some("--executer") if args.len() == 2 => true,
+    let (executer, perdu) = match args {
+        [] => (false, false),
+        [a] if a == "--executer" => (true, false),
+        [a] if a == "--journal-perdu" => (false, true),
+        [a] if matches!(a.as_str(), "--aide" | "--help" | "-h") => {
+            print!("{AIDE_REJEU}");
+            return 0;
+        }
         _ => return erreur(C, "option inconnue (voir --aide)"),
     };
     let Ok(url) = std::env::var(VARIABLE_ADMIN) else {
@@ -233,28 +231,35 @@ pub async fn lancer_rejeu(args: &[String]) -> i32 {
     let Ok(ent) = PgEnt::connect(&url).await else {
         return erreur(C, "connexion d'administration impossible");
     };
-    let etablissements = match ent.conservation_etablissements().await {
-        Ok(v) => v,
-        Err(e) => return erreur(C, &e.to_string()),
-    };
-    for (id, nom) in etablissements {
-        match ent
-            .conservation_rejouer_registre(id, depuis.with_timezone(&Utc), executer)
-            .await
-        {
-            Ok(b) => println!(
-                "{nom} ({id}) : {} lot(s), {} dossier(s), {} effacement(s)",
-                b.lots, b.dossiers, b.effacements
-            ),
-            Err(e) => {
-                return erreur(
-                    C,
-                    &format!("{nom} ({id}) : {e}. Ne pas rouvrir le service."),
-                )
+    // Une sauvegarde d'une version antérieure ne connaît pas encore toutes les tables.
+    if let Err(e) = ent.migrate().await {
+        return erreur(C, &format!("mise à niveau de la base : {e}"));
+    }
+    if perdu {
+        return match ent.rejeu_journal_perdu().await {
+            Ok(n) => {
+                println!("Journal réécrit d'après la base : {n} élément(s).");
+                0
             }
-        }
+            Err(e) => erreur(C, &e.to_string()),
+        };
+    }
+    let b = match ent.rejouer_base(executer).await {
+        Ok(b) => b,
+        Err(e) => return erreur(C, &format!("{e}. L'ENT reste fermé.")),
+    };
+    println!(
+        "Établissements supprimés : {} ; comptes anonymisés : {}",
+        b.etablissements, b.comptes
+    );
+    for (nom, id, r) in b.registres {
+        println!(
+            "{nom} ({id}) : {} lot(s), {} dossier(s), {} effacement(s)",
+            r.lots, r.dossiers, r.effacements
+        );
     }
     if executer {
+        println!("Tout est refait : l'ENT rouvre.");
         0
     } else {
         println!("Essai à blanc : rien n'a été refait. Pour le faire : --executer.");

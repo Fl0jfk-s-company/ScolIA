@@ -41,6 +41,8 @@ pub const TABLES_VOLATILES: &[&str] = &[
     "ent_password_reset",
     "ent_recuperation_passkey",
     "ent_email_change",
+    // Dit où en est le rejeu des effacements : une base restaurée est marquée « à rejouer ».
+    "cons_rejeu_etat",
 ];
 
 /// Empreinte d'une table : nombre de lignes + digest du contenu.

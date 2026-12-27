@@ -1,10 +1,10 @@
 //! **Suppression réelle d'un établissement** en fin de contrat (RGP-291, RGP-292) : l'implémentation du port
 //! [`SuppresseurEtablissement`]. Aucune route web : seul l'outil d'exploitation l'appelle, avec une connexion
-//! d'**administration** (propriétaire des tables), car les déclencheurs « ajout seul » sont neutralisés le temps de
-//! la transaction.
+//! d'**administration**, car les gardes « ajout seul » sont suspendues pour cette seule transaction ([`crate::gardes_base`]).
 //!
 //! * Tout se fait dans **une** transaction : si une table résiste, rien n'est supprimé.
-//! * Chaque requête filtre `etablissement_id` ; les autres établissements ne perdent aucune ligne.
+//! * Chaque requête filtre `etablissement_id` ; les autres établissements ne perdent aucune ligne et continuent
+//!   de travailler pendant la suppression, sauf si l'exploitant a accepté de bloquer les écritures.
 //! * Les tables viennent du registre (`registre_donnees::REGISTRE`). La preuve reste (`cons_fin_contrat` et ses
 //!   approbations), comme les comptes `ent_user` (ils peuvent servir ailleurs), leurs passkeys, les tables de la
 //!   plateforme (contrat, factures d'abonnement) et la ligne `ent_etablissement`, désactivée.
@@ -12,6 +12,8 @@
 //!   puis les objets `{établissement}/…` sont effacés **après** la validation.
 
 use crate::conservation_fin::{PortFuture, SuppresseurEtablissement};
+use crate::gardes_base::{ident, motif, retablir, sql, suspendre};
+use crate::journal_effacements::{noter_applique, NatureEffacement};
 use crate::registre_donnees::{Portee, REGISTRE};
 use crate::service::PgEnt;
 use serde::Serialize;
@@ -43,24 +45,9 @@ pub struct BilanSuppression {
 
 pub struct SuppresseurEnt<'a> {
     ent: &'a PgEnt,
+    verrou_permis: bool,
     bilan: Mutex<BilanSuppression>,
     erreur: Mutex<Option<String>>,
-}
-
-/// Message sans donnée : table, code SQL, nom de contrainte.
-fn motif(table: &str, e: &sqlx::Error) -> String {
-    match e {
-        sqlx::Error::Database(d) => format!(
-            "{table} : code {} (contrainte {})",
-            d.code().as_deref().unwrap_or("?"),
-            d.constraint().unwrap_or("-")
-        ),
-        _ => format!("{table} : erreur de base"),
-    }
-}
-
-fn ident(n: &str) -> String {
-    format!("\"{}\"", n.replace('"', "\"\""))
 }
 
 /// Tables dont les lignes d'un établissement partent avec lui.
@@ -140,92 +127,97 @@ async fn cles_objets(
     Ok(cles)
 }
 
-/// Neutralise les déclencheurs DELETE/UPDATE actifs des tables touchées (et des filles sans colonne d'établissement
-/// atteintes par cascade). Rend de quoi les remettre dans l'état d'origine.
-async fn neutraliser_declencheurs(
+/// Les clés étrangères sont suspendues pendant la suppression : les lignes **d'ailleurs** qui désignent une ligne supprimée se
+/// traitent donc avant, gardes actives, comme la base l'aurait fait (cascade, mise à vide), et tout autre renvoi interdit la
+/// suppression. Les lignes de l'établissement partent toutes ensemble : leurs renvois entre elles ne comptent pas.
+async fn traiter_renvois(
     c: &mut PgConnection,
+    etab: Uuid,
     tables: &BTreeMap<String, i64>,
-) -> Result<Vec<(String, String, String)>, String> {
-    let liens: Vec<(String, String, bool)> = sqlx::query_as(
+) -> Result<(), String> {
+    let noms: Vec<String> = tables.keys().cloned().collect();
+    // Une ligne par clé étrangère : fille, mère, colonnes des deux côtés, règle, fille avec colonne d'établissement, clé qui la contient.
+    let cles: Vec<(String, String, Vec<String>, Vec<String>, String, bool, bool)> = sqlx::query_as(
         "SELECT f.relname::text, p.relname::text,
-                EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = f.oid AND a.attname = 'etablissement_id'
-                          AND NOT a.attisdropped)
+                ARRAY(SELECT a.attname::text FROM unnest(k.conkey) WITH ORDINALITY x (n, i)
+                        JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = x.n ORDER BY x.i),
+                ARRAY(SELECT a.attname::text FROM unnest(k.confkey) WITH ORDINALITY x (n, i)
+                        JOIN pg_attribute a ON a.attrelid = k.confrelid AND a.attnum = x.n ORDER BY x.i),
+                k.confdeltype::text,
+                EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = f.oid AND a.attname = 'etablissement_id' AND NOT a.attisdropped),
+                EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = f.oid AND a.attname = 'etablissement_id' AND a.attnum = ANY (k.conkey))
            FROM pg_constraint k
            JOIN pg_class f ON f.oid = k.conrelid
            JOIN pg_class p ON p.oid = k.confrelid
            JOIN pg_namespace n ON n.oid = f.relnamespace
-          WHERE k.contype = 'f' AND n.nspname = 'public' AND k.confdeltype IN ('c', 'n', 'd')",
-    )
-    .fetch_all(&mut *c)
-    .await
-    .map_err(|e| motif("pg_constraint", &e))?;
-    let mut touchees: BTreeSet<String> = tables.keys().cloned().collect();
-    loop {
-        let avant = touchees.len();
-        for (fille, mere, avec_etab) in &liens {
-            if !avec_etab && touchees.contains(mere) && !TABLES_PREUVE.contains(&fille.as_str()) {
-                touchees.insert(fille.clone());
-            }
-        }
-        if touchees.len() == avant {
-            break;
-        }
-    }
-    let noms: Vec<String> = touchees.into_iter().collect();
-    let declencheurs: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT r.relname::text, t.tgname::text, t.tgenabled::text
-           FROM pg_trigger t
-           JOIN pg_class r ON r.oid = t.tgrelid
-           JOIN pg_namespace n ON n.oid = r.relnamespace
-          WHERE NOT t.tgisinternal AND n.nspname = 'public' AND r.relname::text = ANY($1)
-            AND t.tgenabled <> 'D' AND (t.tgtype & 24) <> 0 AND NOT r.relispartition
-          ORDER BY 1, 2",
+          WHERE k.contype = 'f' AND n.nspname = 'public' AND p.relname::text = ANY ($1) AND k.conparentid = 0
+          ORDER BY 1, 2, k.conname",
     )
     .bind(&noms)
     .fetch_all(&mut *c)
     .await
-    .map_err(|e| motif("pg_trigger", &e))?;
-    for (table, nom, _) in &declencheurs {
-        sqlx::query(&format!(
-            "ALTER TABLE public.{} DISABLE TRIGGER {}",
-            ident(table),
-            ident(nom)
-        ))
-        .execute(&mut *c)
-        .await
-        .map_err(|e| motif(table, &e))?;
-    }
-    Ok(declencheurs)
-}
-
-async fn retablir_declencheurs(
-    c: &mut PgConnection,
-    liste: &[(String, String, String)],
-) -> Result<(), String> {
-    for (table, nom, mode) in liste {
-        let verbe = match mode.as_str() {
-            "R" => "ENABLE REPLICA TRIGGER",
-            "A" => "ENABLE ALWAYS TRIGGER",
-            _ => "ENABLE TRIGGER",
+    .map_err(|e| motif("pg_constraint", &e))?;
+    // Les lignes des autres établissements doivent se voir ici ; le contexte de l'établissement revient ensuite.
+    sql(
+        &mut *c,
+        "SELECT set_config('app.etablissement_id', '', true), set_config('app.rls_strict', 'off', true)",
+    )
+    .await?;
+    let visees = tables_visees();
+    for (fille, mere, col_f, col_m, regle, avec_etab, cle_avec_etab) in &cles {
+        let videe = visees.contains(fille.as_str());
+        if videe && *cle_avec_etab {
+            continue;
+        }
+        let jointure: String = col_f
+            .iter()
+            .zip(col_m)
+            .map(|(f, m)| format!("f.{} = p.{}", ident(f), ident(m)))
+            .collect::<Vec<_>>()
+            .join(" AND ");
+        let ailleurs = if videe && *avec_etab {
+            " AND f.etablissement_id IS DISTINCT FROM $1"
+        } else {
+            ""
         };
-        sqlx::query(&format!(
-            "ALTER TABLE public.{} {verbe} {}",
-            ident(table),
-            ident(nom)
-        ))
-        .execute(&mut *c)
-        .await
-        .map_err(|e| motif(table, &e))?;
+        let (f, p) = (ident(fille), ident(mere));
+        let condition = format!("p.etablissement_id = $1 AND {jointure}{ailleurs}");
+        let ordre = match regle.as_str() {
+            "c" => format!("DELETE FROM {f} f USING {p} p WHERE {condition}"),
+            "n" => format!(
+                "UPDATE {f} f SET {} FROM {p} p WHERE {condition}",
+                col_f
+                    .iter()
+                    .filter(|x| *x != "etablissement_id")
+                    .map(|x| format!("{} = NULL", ident(x)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            _ => {
+                let n: i64 = sqlx::query_scalar(&format!(
+                    "SELECT count(*) FROM {f} f JOIN {p} p ON {condition}"
+                ))
+                .bind(etab)
+                .fetch_one(&mut *c)
+                .await
+                .map_err(|e| motif(fille, &e))?;
+                if n > 0 {
+                    return Err(format!(
+                        "{n} ligne(s) gardée(s) de {fille} désignent {mere}"
+                    ));
+                }
+                continue;
+            }
+        };
+        sqlx::query(&ordre)
+            .bind(etab)
+            .execute(&mut *c)
+            .await
+            .map_err(|e| motif(fille, &e))?;
     }
-    Ok(())
-}
-
-async fn sql(c: &mut PgConnection, ordre: &str) -> Result<(), String> {
-    sqlx::query(ordre)
-        .execute(c)
+    contexte(&mut *c, etab)
         .await
-        .map(|_| ())
-        .map_err(|e| motif(ordre, &e))
+        .map_err(|e| motif("contexte", &e))
 }
 
 /// Cycle de clés étrangères : vide les colonnes facultatives entre les tables restantes. Vrai s'il a avancé.
@@ -266,14 +258,62 @@ async fn delier(c: &mut PgConnection, etab: Uuid, restantes: &[String]) -> Resul
     Ok(avance)
 }
 
+/// Vide les tables de l'établissement. Gardes suspendues sans verrou : les clés étrangères le sont aussi, une passe suffit.
+async fn vider(
+    c: &mut PgConnection,
+    etab: Uuid,
+    lignes: &BTreeMap<String, i64>,
+) -> Result<(), String> {
+    // Par passes : une table retenue par une clé étrangère attend que ses filles soient vidées.
+    let mut restantes: Vec<String> = lignes.keys().cloned().collect();
+    while !restantes.is_empty() {
+        let mut encore = Vec::new();
+        let mut dernier = String::new();
+        let avant = restantes.len();
+        for table in restantes {
+            sql(&mut *c, "SAVEPOINT sup_table").await?;
+            let fait = sqlx::query(&format!(
+                "DELETE FROM {} WHERE etablissement_id = $1",
+                ident(&table)
+            ))
+            .bind(etab)
+            .execute(&mut *c)
+            .await;
+            match fait {
+                Ok(_) => sql(&mut *c, "RELEASE SAVEPOINT sup_table").await?,
+                Err(e) => {
+                    sql(&mut *c, "ROLLBACK TO SAVEPOINT sup_table").await?;
+                    dernier = motif(&table, &e);
+                    encore.push(table);
+                }
+            }
+        }
+        if encore.len() == avant && !delier(&mut *c, etab, &encore).await? {
+            return Err(format!(
+                "{} table(s) impossibles à vider ; dernière : {dernier}",
+                encore.len()
+            ));
+        }
+        restantes = encore;
+    }
+    Ok(())
+}
+
 impl<'a> SuppresseurEnt<'a> {
-    /// `ent` doit être connecté avec un rôle propriétaire des tables.
+    /// `ent` doit être connecté avec le rôle d'administration.
     pub fn new(ent: &'a PgEnt) -> Self {
         Self {
             ent,
+            verrou_permis: false,
             bilan: Mutex::new(BilanSuppression::default()),
             erreur: Mutex::new(None),
         }
+    }
+
+    /// Accepte, si le rôle ne peut pas faire autrement, de bloquer les écritures de tous pendant la suppression (maintenance).
+    pub fn bloquer_les_ecritures(mut self, permis: bool) -> Self {
+        self.verrou_permis = permis;
+        self
     }
 
     pub fn bilan(&self) -> BilanSuppression {
@@ -310,7 +350,8 @@ impl<'a> SuppresseurEnt<'a> {
         Ok(v)
     }
 
-    async fn executer(&self, etab: Uuid) -> Result<BilanSuppression, String> {
+    /// `rejeu` : numéro du journal que cette suppression refait après une restauration.
+    async fn executer(&self, etab: Uuid, rejeu: Option<i64>) -> Result<BilanSuppression, String> {
         let mut tx = self
             .ent
             .pool()
@@ -331,44 +372,12 @@ impl<'a> SuppresseurEnt<'a> {
         }
         let lignes = compter(&mut tx, etab).await?;
         let cles = cles_objets(&mut tx, etab, &lignes).await?;
-        let declencheurs = neutraliser_declencheurs(&mut tx, &lignes).await?;
-        sql(&mut tx, "SET CONSTRAINTS ALL DEFERRED").await?;
-
-        // Par passes : une table retenue par une clé étrangère attend que ses filles soient vidées.
-        let mut restantes: Vec<String> = lignes.keys().cloned().collect();
-        while !restantes.is_empty() {
-            let mut encore = Vec::new();
-            let mut dernier = String::new();
-            let avant = restantes.len();
-            for table in restantes {
-                sql(&mut tx, "SAVEPOINT sup_table").await?;
-                let fait = sqlx::query(&format!(
-                    "DELETE FROM {} WHERE etablissement_id = $1",
-                    ident(&table)
-                ))
-                .bind(etab)
-                .execute(&mut *tx)
-                .await;
-                match fait {
-                    Ok(_) => sql(&mut tx, "RELEASE SAVEPOINT sup_table").await?,
-                    Err(e) => {
-                        sql(&mut tx, "ROLLBACK TO SAVEPOINT sup_table").await?;
-                        dernier = motif(&table, &e);
-                        encore.push(table);
-                    }
-                }
-            }
-            if encore.len() == avant && !delier(&mut tx, etab, &encore).await? {
-                return Err(format!(
-                    "{} table(s) impossibles à vider ; dernière : {dernier}",
-                    encore.len()
-                ));
-            }
-            restantes = encore;
-        }
-        // Les contrôles différés tombent ici, avant de remettre les déclencheurs.
-        sql(&mut tx, "SET CONSTRAINTS ALL IMMEDIATE").await?;
-        retablir_declencheurs(&mut tx, &declencheurs).await?;
+        traiter_renvois(&mut tx, etab, &lignes).await?;
+        let noms: Vec<String> = lignes.keys().cloned().collect();
+        let gardes = suspendre(&mut tx, &noms, rejeu.is_some() || self.verrou_permis).await?;
+        vider(&mut tx, etab, &lignes).await?;
+        // Les gardes reviennent avant toute autre écriture.
+        retablir(&mut tx, gardes).await?;
         let reste = compter(&mut tx, etab).await?;
         if !reste.is_empty() {
             let noms: Vec<&str> = reste.keys().map(String::as_str).collect();
@@ -379,6 +388,13 @@ impl<'a> SuppresseurEnt<'a> {
             .execute(&mut *tx)
             .await
             .map_err(|e| motif("ent_etablissement", &e))?;
+        // Au journal gardé hors de la base avant de valider : une sauvegarde restaurée ne ramènera pas l'établissement.
+        let nature = NatureEffacement::Etablissement;
+        match rejeu {
+            Some(numero) => noter_applique(&mut tx, numero, nature, etab).await,
+            None => self.ent.journaliser_effacement(&mut tx, nature, etab).await,
+        }
+        .map_err(|e| format!("journal des effacements : {e}"))?;
         tx.commit().await.map_err(|e| motif("validation", &e))?;
 
         // Les lignes ont disparu : un objet qui résiste est compté, jamais une raison d'annuler.
@@ -396,34 +412,65 @@ impl<'a> SuppresseurEnt<'a> {
     }
 }
 
+impl SuppresseurEnt<'_> {
+    async fn supprimer_tout(&self, etab: Uuid, rejeu: Option<i64>) -> Result<(), String> {
+        // Interblocage ou sérialisation : tout a été annulé, on recommence.
+        let mut essai = 1;
+        let fait = loop {
+            match self.executer(etab, rejeu).await {
+                Err(e) if essai < 6 && (e.contains("40P01") || e.contains("40001")) => {
+                    tokio::time::sleep(std::time::Duration::from_millis(400 * essai)).await;
+                    essai += 1;
+                }
+                autre => break autre,
+            }
+        };
+        match fait {
+            Ok(b) => {
+                if let Ok(mut g) = self.bilan.lock() {
+                    *g = b;
+                }
+                Ok(())
+            }
+            Err(e) => {
+                if let Ok(mut g) = self.erreur.lock() {
+                    *g = Some(e.clone());
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// Après une restauration : refait la suppression `numero` du journal, déjà approuvée et exécutée une première fois, et
+    /// remet sa preuve à jour.
+    pub(crate) async fn rejouer(&self, numero: i64, etab: Uuid) -> Result<(), String> {
+        self.supprimer_tout(etab, Some(numero)).await?;
+        let mut tx = self
+            .ent
+            .pool()
+            .begin()
+            .await
+            .map_err(|e| motif("transaction", &e))?;
+        contexte(&mut tx, etab)
+            .await
+            .map_err(|e| motif("contexte", &e))?;
+        // La fin de contrat restaurée peut être à une étape antérieure : sa garde refuserait de la dire supprimée.
+        let gardes = suspendre(&mut tx, &["cons_fin_contrat".to_string()], true).await?;
+        sqlx::query(
+            "UPDATE cons_fin_contrat SET etat = 'supprimee', supprimee_le = now()
+              WHERE etablissement_id = $1 AND etat NOT IN ('supprimee', 'annulee')",
+        )
+        .bind(etab)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| motif("cons_fin_contrat", &e))?;
+        retablir(&mut tx, gardes).await?;
+        tx.commit().await.map_err(|e| motif("validation", &e))
+    }
+}
+
 impl SuppresseurEtablissement for SuppresseurEnt<'_> {
     fn supprimer(&self, etab: Uuid) -> PortFuture<'_> {
-        Box::pin(async move {
-            // Interblocage ou sérialisation : tout a été annulé, on recommence.
-            let mut essai = 1;
-            let fait = loop {
-                match self.executer(etab).await {
-                    Err(e) if essai < 6 && (e.contains("40P01") || e.contains("40001")) => {
-                        tokio::time::sleep(std::time::Duration::from_millis(400 * essai)).await;
-                        essai += 1;
-                    }
-                    autre => break autre,
-                }
-            };
-            match fait {
-                Ok(b) => {
-                    if let Ok(mut g) = self.bilan.lock() {
-                        *g = b;
-                    }
-                    Ok(())
-                }
-                Err(e) => {
-                    if let Ok(mut g) = self.erreur.lock() {
-                        *g = Some(e.clone());
-                    }
-                    Err(e)
-                }
-            }
-        })
+        Box::pin(self.supprimer_tout(etab, None))
     }
 }

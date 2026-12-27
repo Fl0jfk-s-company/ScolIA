@@ -6,7 +6,50 @@ use crate::AppState;
 
 /// Démarre les tâches de fond, attend `travail` (le service HTTP), puis les arrête proprement. Un binaire qui les
 /// veut pour toute sa vie passe `std::future::pending()`.
+///
+/// Une base restaurée dont les effacements ne sont pas refaits (R-RG22) sert, fermée, mais ne lance aucune tâche : elle écrirait à des
+/// personnes effacées. Les tâches partent dès que le rejeu est fait, sans redémarrage.
 pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F::Output {
+    let mut travail = std::pin::pin!(travail);
+    tokio::select! {
+        r = &mut travail => return r,
+        () = attendre_rejeu(&state.ent) => {}
+    }
+    let veille = {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+                verifier_rejeu(&ent).await;
+            }
+        })
+    };
+    let r = taches_pendant(state, travail).await;
+    veille.abort();
+    r
+}
+
+/// Compare la base au journal des effacements. Une panne du stockage n'arrête pas l'ENT : elle est signalée, et la porte « Données
+/// réelles » refuse de s'ouvrir tant qu'elle dure.
+async fn verifier_rejeu(ent: &ent_db::PgEnt) {
+    match ent.rejeu_verifier_partout().await {
+        Ok(false) => {}
+        Ok(true) => tracing::error!(
+            "base restaurée : des effacements restent à refaire, l'ENT reste fermé (ent-api rejouer-suppressions --executer)"
+        ),
+        Err(e) => tracing::error!("journal des effacements non vérifié : {e}"),
+    }
+}
+
+async fn attendre_rejeu(ent: &ent_db::PgEnt) {
+    verifier_rejeu(ent).await;
+    // Un état illisible n'ouvre rien : on attend.
+    while !matches!(ent.rejeu_attendu(None).await, Ok(false)) {
+        tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+    }
+}
+
+async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) -> F::Output {
     // Socle 2 (S2-0) : distribution de l'outbox (réactions entre domaines) en
     // tâche de fond. Désactivable (`ENT_OUTBOX_DISTRIBUTEUR=0`) pour un
     // déploiement où un processus dédié s'en charge.

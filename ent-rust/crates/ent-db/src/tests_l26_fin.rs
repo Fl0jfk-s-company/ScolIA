@@ -166,9 +166,21 @@ async fn l26_suppression_reelle_le_voisin_reste_intact() {
     );
     let voisin_avant = suppresseur.essai_a_blanc(autre).await.unwrap();
 
-    let att = admin
-        .conservation_supprimer_etablissement(etab, j, &suppresseur)
-        .await;
+    // Le voisin écrit pendant toute la suppression, dans des tables qu'elle vide : elle ne l'attend pas, il ne l'attend pas.
+    let mut voisin_ecrit = ent.pool_verif().begin().await.unwrap();
+    for t in ["ent_eleve", "ent_membership", "ent_journal_modif"] {
+        sqlx::query(&format!("LOCK TABLE {t} IN ROW EXCLUSIVE MODE"))
+            .execute(&mut *voisin_ecrit)
+            .await
+            .unwrap();
+    }
+    let att = tokio::time::timeout(
+        std::time::Duration::from_secs(50),
+        admin.conservation_supprimer_etablissement(etab, j, &suppresseur),
+    )
+    .await
+    .expect("la suppression attend un autre établissement");
+    voisin_ecrit.rollback().await.unwrap();
     let att = att.unwrap_or_else(|e| panic!("{e} {:?}", suppresseur.derniere_erreur()));
     assert_eq!(att.approbations, 2);
     assert!(suppresseur.bilan().lignes.values().sum::<i64>() > 0);

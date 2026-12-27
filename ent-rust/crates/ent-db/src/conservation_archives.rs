@@ -209,6 +209,20 @@ async fn lire(
     versement_de(&r)
 }
 
+/// Le paquet nominatif quitte le stockage (repris par la tâche de fond en cas d'échec).
+async fn retirer_paquet(c: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<(), EntDbError> {
+    sqlx::query(
+        "INSERT INTO cons_fichier_a_retirer (id, etablissement_id, cle_objet)
+         SELECT gen_random_uuid(), $1, paquet_cle_objet FROM arc_versement WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(id)
+    .execute(&mut *c)
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
 impl PgEnt {
     /// Versements et années dont la liste des élèves peut partir (droit `conformite.lire`).
     pub async fn archives_page(
@@ -282,6 +296,15 @@ impl PgEnt {
             "conservation",
             "versement_prepare",
             "Préparation d'un versement aux archives",
+        )
+        .await?;
+        self.tracer_paquet(
+            etab,
+            acteur,
+            role,
+            (b.lot_id, b.annee_id),
+            "versement_prepare",
+            "Dossier mis dans un versement aux archives",
         )
         .await?;
         let id = Uuid::new_v4();
@@ -361,6 +384,55 @@ impl PgEnt {
         Ok(v)
     }
 
+    /// R-RG8 — avant de constituer ou de servir un paquet : aucun élève que cet acteur ne pourrait pas ouvrir, et une trace au nom
+    /// de chacun. Le refus ne dit pas qui.
+    async fn tracer_paquet(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        (lot, annee): (Option<Uuid>, Option<Uuid>),
+        action: &str,
+        libelle: &str,
+    ) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let eleves: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT objet_id FROM cons_lot_objet
+              WHERE etablissement_id = $1 AND lot_id = $2 AND objet_type = 'eleve' AND a_verser AND retire_le IS NULL
+             UNION SELECT eleve_id FROM ent_eleve_inscription WHERE etablissement_id = $1 AND annee_id = $3",
+        )
+        .bind(etab)
+        .bind(lot)
+        .bind(annee)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        if !self
+            .eleves_caches_a(&mut tx, etab, acteur, role, &eleves)
+            .await?
+            .is_empty()
+        {
+            return Err(EntDbError::ConflitDossier(
+                "ce paquet contient un dossier que votre rôle n'ouvre pas : demandez à la direction de s'en charger",
+            ));
+        }
+        sqlx::query(
+            "INSERT INTO ent_journal_modif (id, etablissement_id, eleve_id, domaine, action, libelle, payload, visible_famille, actor_user_id)
+             SELECT gen_random_uuid(), $1, e, 'consultation', $3, $4, jsonb_build_object('role', $5::text), false, $6 FROM unnest($2::uuid[]) e",
+        )
+        .bind(etab)
+        .bind(&eleves)
+        .bind(action)
+        .bind(libelle)
+        .bind(role)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     async fn emetteur(
         &self,
         c: &mut PgConnection,
@@ -422,7 +494,8 @@ impl PgEnt {
         let (mut dossiers, mut pieces, mut total) = (Vec::new(), Vec::new(), 0_usize);
         for (i, (eleve, nom, prenoms, naissance, numero)) in eleves.iter().enumerate() {
             let passages: Vec<(NaiveDate, Option<NaiveDate>, Option<String>)> = sqlx::query_as(
-                "SELECT date_entree, date_sortie, destination_libelle FROM ent_eleve_scolarisation
+                "SELECT date_entree, date_sortie, CASE WHEN NOT public.ent_eleve_confidentiel($1, $2) THEN destination_libelle END
+                   FROM ent_eleve_scolarisation
                   WHERE etablissement_id = $1 AND eleve_id = $2 ORDER BY date_entree",
             )
             .bind(etab)
@@ -668,7 +741,9 @@ impl PgEnt {
         )
         .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let (cle, sha): (String, String) = sqlx::query_as("SELECT paquet_cle_objet, paquet_sha256 FROM arc_versement WHERE etablissement_id = $1 AND id = $2 AND etat <> 'annule'")
+        let (cle, sha, etat, lot, annee): (String, String, String, Option<Uuid>, Option<Uuid>) = sqlx::query_as(
+            "SELECT paquet_cle_objet, paquet_sha256, etat, lot_id, annee_id FROM arc_versement WHERE etablissement_id = $1 AND id = $2 AND etat <> 'annule'",
+        )
             .bind(etab)
             .bind(id)
             .fetch_optional(&mut *tx)
@@ -676,6 +751,38 @@ impl PgEnt {
             .map_err(db)?
             .ok_or(EntDbError::Domain(DomainError::NotFound))?;
         tx.commit().await?;
+        if etat == "accuse" {
+            return Err(EntDbError::ConflitDossier(
+                "le service d'archives a accusé réception : le paquet a été retiré d'ici, seul le bordereau reste",
+            ));
+        }
+        if etat == "prepare" {
+            let perime: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM arc_versement_objet o JOIN cons_lot_objet l ON l.etablissement_id = $1 AND l.lot_id = $3
+                                   AND l.objet_type = o.objet_type AND l.objet_id = o.objet_id AND l.retire_le IS NOT NULL
+                                 WHERE o.etablissement_id = $1 AND o.versement_id = $2)",
+            )
+            .bind(etab)
+            .bind(id)
+            .bind(lot)
+            .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
+            .await
+            .map_err(db)?;
+            if perime {
+                return Err(EntDbError::ConflitDossier(
+                    "un dossier de ce paquet n'est plus à verser (élève revenu ou durée allongée) : annulez ce versement et préparez-en un autre",
+                ));
+            }
+        }
+        self.tracer_paquet(
+            etab,
+            acteur,
+            role,
+            (lot, annee),
+            "versement_telecharge",
+            "Dossier téléchargé dans un versement aux archives",
+        )
+        .await?;
         crate::objets::exiger_cle_de(etab, &cle)?;
         let octets = self.objet_get(&cle).await?;
         if hexa(&octets) != sha {
@@ -831,8 +938,11 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        // Remis et accepté : la copie nominative n'a plus de raison d'être ici. Bordereau, empreinte et accusé restent.
+        retirer_paquet(&mut tx, etab, id).await?;
         let v = lire(&mut tx, etab, id, false).await?;
         tx.commit().await?;
+        let _ = self.conservation_retirer_fichiers(etab).await;
         Ok(v)
     }
 
@@ -868,15 +978,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         // Le paquet nominatif d'un versement annulé quitte le stockage.
-        sqlx::query(
-            "INSERT INTO cons_fichier_a_retirer (id, etablissement_id, cle_objet)
-             SELECT gen_random_uuid(), $1, paquet_cle_objet FROM arc_versement WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
+        retirer_paquet(&mut tx, etab, id).await?;
         let v = lire(&mut tx, etab, id, false).await?;
         tx.commit().await?;
         let _ = self.conservation_retirer_fichiers(etab).await;

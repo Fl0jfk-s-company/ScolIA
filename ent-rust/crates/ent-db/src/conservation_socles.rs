@@ -11,7 +11,7 @@ use crate::conservation_execution::{ExecuteurSortFinal, PortFuture, Resultat};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::NaiveDate;
-use sqlx::{PgPool, Row};
+use sqlx::{PgConnection, PgPool, Row};
 use uuid::Uuid;
 
 fn db(e: sqlx::Error) -> EntDbError {
@@ -131,7 +131,7 @@ pub(crate) const GENRES: &[Genre] = &[
                 ligne « Ancien élève » sans identité, pour les effectifs.",
         faits: "SELECT e.id AS objet_id, e.id AS eleve_id, max(s.date_sortie) AS le
                   FROM ent_eleve e JOIN ent_eleve_scolarisation s ON s.etablissement_id = e.etablissement_id AND s.eleve_id = e.id
-                 WHERE e.etablissement_id = $1 AND e.fusionne_dans IS NULL
+                 WHERE e.etablissement_id = $1 AND e.fusionne_dans IS NULL AND NOT public.cons_eleve_present($1, e.id, $2)
                  GROUP BY e.id HAVING bool_and(s.date_sortie IS NOT NULL) AND max(s.date_sortie) < $2",
         fichiers: &[
             "SELECT storage_key FROM ent_eleve_document WHERE etablissement_id = $1 AND eleve_id = $2 AND storage_key IS NOT NULL",
@@ -221,7 +221,8 @@ pub(crate) const SANS_BLOCAGE: &str = "NOT EXISTS (SELECT 1 FROM cons_gel g WHER
 
 impl PgEnt {
     /// RGP-176, RGP-260 — recense les objets dont la durée a commencé à courir, pour les catégories validées seulement (R-RG1).
-    /// Appel système. Idempotent : un objet déjà suivi garde son échéance (R-RG39).
+    /// Appel système. Idempotent : un objet déjà suivi garde son échéance (R-RG39), sauf rendu à l'utilité courante puis frappé d'un
+    /// fait plus récent (élève revenu, puis reparti).
     pub async fn conservation_recenser(
         &self,
         etab: Uuid,
@@ -242,7 +243,11 @@ impl PgEnt {
                    FROM cons_regle r CROSS JOIN ({}) f
                   WHERE r.etablissement_id = $1 AND r.categorie_code = $3 AND r.etat = 'validee'
                     AND (r.utilite_mois IS NOT NULL OR r.intermediaire_mois IS NOT NULL)
-                 ON CONFLICT (etablissement_id, categorie_code, objet_type, objet_id) DO NOTHING",
+                 ON CONFLICT (etablissement_id, categorie_code, objet_type, objet_id) DO UPDATE
+                    SET fait_generateur_le = EXCLUDED.fait_generateur_le, intermediaire_le = EXCLUDED.intermediaire_le,
+                        sort_le = EXCLUDED.sort_le, regle_version = EXCLUDED.regle_version, etat = 'actif',
+                        calcule_le = now(), modifie_le = now()
+                  WHERE cons_echeance.etat = 'exclu' AND EXCLUDED.fait_generateur_le > cons_echeance.fait_generateur_le",
                 g.faits
             );
             n += sqlx::query(&sql)
@@ -258,6 +263,144 @@ impl PgEnt {
         }
         Ok(n)
     }
+
+    /// Remet les échéances d'accord avec la réalité, dans le sens qui protège seulement (appel système) : voir [`realigner_tx`].
+    pub async fn conservation_realigner(
+        &self,
+        etab: Uuid,
+        jour: NaiveDate,
+    ) -> Result<usize, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let n = realigner_tx(&mut tx, etab, jour, None).await?;
+        tx.commit().await?;
+        Ok(n)
+    }
+}
+
+/// Une échéance qui ne vaut plus : l'élève est revenu, une date a reculé, la règle validée garde plus longtemps ou autrement.
+///
+/// * une date recalculée **plus tardive** remplace l'ancienne ; plus courte, elle ne s'applique jamais en silence (R-RG39) ;
+/// * un objet qui n'est plus au bout de son utilité perd ses dates : elles reviendront avec un nouveau fait ;
+/// * dans les deux cas il quitte la conservation intermédiaire et les lots ouverts, validés compris ;
+/// * un lot préparé pour un autre sort que celui de la règle d'aujourd'hui, ou sans le visa qu'elle exige, se vide.
+///
+/// Prend le verrou de destruction : attend la fin d'une élimination en cours, et la suivante attend.
+pub(crate) async fn realigner_tx(
+    c: &mut PgConnection,
+    etab: Uuid,
+    jour: NaiveDate,
+    categorie: Option<&str>,
+) -> Result<usize, EntDbError> {
+    crate::conservation_effacement::verrouiller_destruction(&mut *c, etab).await?;
+    let mut n = 0;
+    for g in GENRES
+        .iter()
+        .filter(|g| categorie.is_none_or(|c| c == g.categorie))
+    {
+        let lignes: Vec<(Uuid, Uuid, String, bool, Option<NaiveDate>, Option<NaiveDate>, Option<NaiveDate>, i32, bool)> =
+            sqlx::query_as(&format!(
+                "WITH v AS (
+                    SELECT e.id, e.objet_id, e.etat, f.objet_id IS NULL AS sorti, e.regle_version,
+                           GREATEST(f.le, e.fait_generateur_le) AS fait,
+                           e.intermediaire_le AS inter_av, e.sort_le AS sort_av,
+                           (f.le + make_interval(months => COALESCE(r.utilite_mois, 0)))::date AS inter,
+                           ((f.le + make_interval(months => COALESCE(r.utilite_mois, 0)))::date
+                               + make_interval(months => r.intermediaire_mois))::date AS sort,
+                           r.version,
+                           e.etat = 'dans_lot' AND EXISTS (
+                               SELECT 1 FROM cons_lot_objet o JOIN cons_lot l ON l.etablissement_id = $1 AND l.id = o.lot_id
+                                WHERE o.etablissement_id = $1 AND o.objet_type = $4 AND o.objet_id = e.objet_id AND o.retire_le IS NULL
+                                  AND l.categorie_code = $3 AND l.etat NOT IN ('execute', 'annule')
+                                  AND (l.sort_final <> r.sort_final OR (r.visa_exige AND NOT l.visa_exige))) AS autre_sort
+                      FROM cons_echeance e
+                      JOIN cons_regle r ON r.etablissement_id = $1 AND r.categorie_code = $3 AND r.etat = 'validee'
+                      LEFT JOIN ({}) f ON f.objet_id = e.objet_id
+                     WHERE e.etablissement_id = $1 AND e.categorie_code = $3 AND e.objet_type = $4
+                       AND e.etat IN ('actif', 'intermediaire', 'dans_lot')),
+                 w AS (
+                    SELECT v.*, CASE WHEN sorti OR inter_av IS NULL THEN inter ELSE GREATEST(inter, inter_av) END AS inter_ap,
+                           CASE WHEN sorti OR inter_av IS NULL THEN sort
+                                WHEN sort IS NULL OR sort_av IS NULL THEN NULL
+                                ELSE GREATEST(sort, sort_av) END AS sort_ap
+                      FROM v)
+                 SELECT id, objet_id, etat, sorti, fait, inter_ap, sort_ap,
+                        CASE WHEN sorti THEN regle_version ELSE version END, autre_sort
+                   FROM w
+                  WHERE autre_sort
+                     OR (sorti AND (etat <> 'actif' OR inter_av <= $2))
+                     OR (NOT sorti AND (inter_ap IS DISTINCT FROM inter_av OR sort_ap IS DISTINCT FROM sort_av))
+                  ORDER BY id",
+                g.faits
+            ))
+            .bind(etab)
+            .bind(jour)
+            .bind(g.categorie)
+            .bind(g.objet_type)
+            .fetch_all(&mut *c)
+            .await
+            .map_err(db)?;
+        for (id, objet, etat, sorti, fait, inter, sort, version, autre_sort) in lignes {
+            let courant = sorti || inter.is_none_or(|d| d > jour);
+            let quitte_lot =
+                etat == "dans_lot" && (courant || autre_sort || sort.is_none_or(|d| d > jour));
+            let motif = if sorti {
+                "élève revenu, ou fait de départ disparu"
+            } else if autre_sort {
+                "la règle de conservation a changé"
+            } else {
+                "la date de fin de conservation a reculé"
+            };
+            if courant && etat != "actif" {
+                sqlx::query(
+                    "UPDATE cons_intermediaire SET rendu_le = now(), rendu_motif = $5
+                      WHERE etablissement_id = $1 AND categorie_code = $2 AND objet_type = $3 AND objet_id = $4 AND rendu_le IS NULL",
+                )
+                .bind(etab)
+                .bind(g.categorie)
+                .bind(g.objet_type)
+                .bind(objet)
+                .bind(motif)
+                .execute(&mut *c)
+                .await
+                .map_err(db)?;
+            }
+            if quitte_lot {
+                crate::conservation_lots::retirer_des_lots_ouverts(
+                    &mut *c,
+                    etab,
+                    Some(g.categorie),
+                    g.objet_type,
+                    objet,
+                    None,
+                    motif,
+                )
+                .await?;
+            }
+            sqlx::query(
+                "UPDATE cons_echeance SET etat = $3, fait_generateur_le = COALESCE($4, fait_generateur_le), intermediaire_le = $5,
+                        sort_le = $6, regle_version = $7, calcule_le = now(), modifie_le = now()
+                  WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(id)
+            .bind(if courant {
+                "actif"
+            } else if quitte_lot {
+                "intermediaire"
+            } else {
+                etat.as_str()
+            })
+            .bind(fait)
+            .bind(inter)
+            .bind(sort)
+            .bind(version)
+            .execute(&mut *c)
+            .await
+            .map_err(db)?;
+            n += 1;
+        }
+    }
+    Ok(n)
 }
 
 impl PgEnt {
@@ -301,17 +444,83 @@ impl PgEnt {
 /// Exécuteur des socles : ne touche jamais aux tables `cons_*` que tient l'appelant (seule la liste des fichiers à retirer lui appartient).
 pub struct ExecuteurSocles {
     pool: PgPool,
+    rejeu: bool,
+}
+
+/// Au moment exact d'effacer, dans la transaction qui efface : la raison de ne pas le faire, s'il y en a une. Dans le doute, on garde.
+async fn encore_utile(
+    c: &mut PgConnection,
+    etab: Uuid,
+    g: &Genre,
+    objet: Uuid,
+    sort_final: &str,
+) -> Result<Option<&'static str>, sqlx::Error> {
+    sqlx::query("SELECT set_config('lock_timeout', '15s', true)")
+        .execute(&mut *c)
+        .await?;
+    if g.objet_type == "eleve" {
+        // Sa ligne verrouillée, aucune inscription ni scolarité ne s'ajoute (leur clé étrangère attend) : celle qui était en
+        // cours est validée, donc lue juste après.
+        sqlx::query("SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+            .bind(etab)
+            .bind(objet)
+            .execute(&mut *c)
+            .await?;
+        let present: bool = sqlx::query_scalar(
+            "SELECT public.cons_eleve_present($1, $2, public.ent_aujourdhui_etab($1))",
+        )
+        .bind(etab)
+        .bind(objet)
+        .fetch_one(&mut *c)
+        .await?;
+        if present {
+            return Ok(Some("eleve_revenu"));
+        }
+    }
+    let regle: Option<(Option<i32>, Option<i32>)> = sqlx::query_as(
+        "SELECT utilite_mois, intermediaire_mois FROM cons_regle
+          WHERE etablissement_id = $1 AND categorie_code = $2 AND etat = 'validee' AND sort_final = $3",
+    )
+    .bind(etab)
+    .bind(g.categorie)
+    .bind(sort_final)
+    .fetch_optional(&mut *c)
+    .await?;
+    let Some((utilite, intermediaire)) = regle else {
+        return Ok(Some("regle_changee"));
+    };
+    let echu: bool = sqlx::query_scalar(&format!(
+        "WITH j AS MATERIALIZED (SELECT public.ent_aujourdhui_etab($1) AS jour)
+         SELECT EXISTS (SELECT 1 FROM ({}) f
+                         WHERE f.objet_id = $2
+                           AND ((f.le + make_interval(months => COALESCE($3::int, 0)))::date + make_interval(months => $4::int))::date
+                               <= (SELECT jour FROM j))",
+        g.faits.replace("$2", "(SELECT jour FROM j)")
+    ))
+    .bind(etab)
+    .bind(objet)
+    .bind(utilite)
+    .bind(intermediaire)
+    .fetch_one(&mut *c)
+    .await?;
+    Ok((!echu).then_some("duree_non_atteinte"))
 }
 
 impl ExecuteurSocles {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self { pool, rejeu: false }
+    }
+
+    /// Après une restauration : refait ce qui l'avait déjà été, sans revérifier l'utilité (elle l'a été au premier effacement).
+    pub fn rejeu(pool: PgPool) -> Self {
+        Self { pool, rejeu: true }
     }
 
     async fn retirer(
         &self,
         etab: Uuid,
         categorie: &str,
+        sort_final: &str,
         objet_type: &str,
         objet: Uuid,
     ) -> Result<Resultat, String> {
@@ -333,6 +542,14 @@ impl ExecuteurSocles {
         let mut tx = TenantTx::begin(&self.pool, etab)
             .await
             .map_err(|_| "executeur".to_string())?;
+        if !self.rejeu {
+            if let Some(raison) = encore_utile(&mut tx, etab, g, objet, sort_final)
+                .await
+                .map_err(echec)?
+            {
+                return Err(raison.into());
+            }
+        }
         let verse: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM arc_versement_objet o
                               JOIN arc_versement v ON v.etablissement_id = o.etablissement_id AND v.id = o.versement_id
@@ -441,14 +658,18 @@ impl ExecuteurSortFinal for ExecuteurSocles {
         objet_type: &str,
         objet_id: Uuid,
     ) -> PortFuture<'_, Resultat> {
-        let (c, t) = (categorie.to_string(), objet_type.to_string());
+        let (c, s, t) = (
+            categorie.to_string(),
+            sort_final.to_string(),
+            objet_type.to_string(),
+        );
         // Une règle « conservation définitive » ne supprime rien, même si un lot existait déjà.
         let garde = !matches!(sort_final, "destruction" | "tri");
         Box::pin(async move {
             if garde {
                 return Err("conservation_definitive".into());
             }
-            self.retirer(etab, &c, &t, objet_id).await
+            self.retirer(etab, &c, &s, &t, objet_id).await
         })
     }
 

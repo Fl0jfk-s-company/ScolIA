@@ -67,6 +67,8 @@ pub struct ReglageAcces {
     pub seuil_administratif: i32,
     /// 1 : l'extrait d'une demande RGPD s'assemble par une autre personne que celle qui a vérifié l'identité ; 0 : la même suffit.
     pub extrait_deux_personnes: i32,
+    /// 1 : deux personnes valident toute suppression en fin de conservation ; 0 : une seule suffit, sauf pour les dossiers d'élèves.
+    pub suppression_deux_personnes: i32,
 }
 
 impl Default for ReglageAcces {
@@ -80,6 +82,7 @@ impl Default for ReglageAcces {
             seuil_vie_scolaire: 200,
             seuil_administratif: 150,
             extrait_deux_personnes: 1,
+            suppression_deux_personnes: 1,
         }
     }
 }
@@ -145,6 +148,12 @@ const REGLAGES: &[(&str, &str, i32, i32)] = &[
         0,
         1,
     ),
+    (
+        "suppression_deux_personnes",
+        "Fin de conservation : deux personnes valident chaque suppression (toujours pour les dossiers d'élèves)",
+        0,
+        1,
+    ),
 ];
 
 fn valeur_de(r: &ReglageAcces, code: &str) -> i32 {
@@ -156,6 +165,7 @@ fn valeur_de(r: &ReglageAcces, code: &str) -> i32 {
         "acces_seuil_enseignant" => r.seuil_enseignant,
         "acces_seuil_vie_scolaire" => r.seuil_vie_scolaire,
         "extrait_deux_personnes" => r.extrait_deux_personnes,
+        "suppression_deux_personnes" => r.suppression_deux_personnes,
         _ => r.seuil_administratif,
     }
 }
@@ -268,15 +278,16 @@ pub(crate) async fn lire_reglage_acces(
     conn: &mut PgConnection,
     etab: Uuid,
 ) -> Result<ReglageAcces, EntDbError> {
-    let l: Option<(i32, i32, i32, i32, i32, i32, i32, i32)> = sqlx::query_as(
+    let l: Option<(i32, i32, i32, i32, i32, i32, i32, i32, i32)> = sqlx::query_as(
         "SELECT acces_trace_mois, acces_rafale_seuil, acces_rafale_fenetre_min, acces_seuil_direction,
-                acces_seuil_enseignant, acces_seuil_vie_scolaire, acces_seuil_administratif, extrait_deux_personnes
+                acces_seuil_enseignant, acces_seuil_vie_scolaire, acces_seuil_administratif, extrait_deux_personnes,
+                suppression_deux_personnes
            FROM rgp_reglage WHERE etablissement_id = $1",
     )
     .bind(etab)
     .fetch_optional(&mut *conn)
     .await?;
-    Ok(l.map(|(a, b, c, d, e, f, g, h)| ReglageAcces {
+    Ok(l.map(|(a, b, c, d, e, f, g, h, i)| ReglageAcces {
         trace_mois: a,
         rafale_seuil: b,
         rafale_fenetre_min: c,
@@ -285,6 +296,7 @@ pub(crate) async fn lire_reglage_acces(
         seuil_vie_scolaire: f,
         seuil_administratif: g,
         extrait_deux_personnes: h,
+        suppression_deux_personnes: i,
     })
     .unwrap_or_default())
 }

@@ -281,9 +281,13 @@ impl PgEnt {
             tx.commit().await?;
             return Ok(None);
         }
-        // Deux personnes pour détruire, ou trier puis effacer, des dossiers d'élèves (R-RG7).
+        // Deux personnes pour détruire, ou trier puis effacer (R-RG7). Réglable, sauf pour les dossiers d'élèves.
         let double = matches!(sort.as_str(), "destruction" | "tri")
-            && retenus.iter().any(|(t, _)| t == "eleve");
+            && (retenus.iter().any(|(t, _)| t == "eleve")
+                || crate::acces_controle::lire_reglage_acces(&mut tx, etab)
+                    .await?
+                    .suppression_deux_personnes
+                    == 1);
         let id = Uuid::new_v4();
         let graine =
             i64::from_le_bytes(Uuid::new_v4().as_bytes()[..8].try_into().expect("8 octets")) >> 1;

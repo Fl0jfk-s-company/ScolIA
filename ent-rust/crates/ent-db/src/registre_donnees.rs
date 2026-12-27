@@ -429,6 +429,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     // Socle 27, G6a : gels, échéances, conservation intermédiaire, registre des exécutions (identifiants d'objets seulement).
     t("cons_echeance", "conformite", Portee::Etablissement).perso(),
     t("cons_effacement", "conformite", Portee::Etablissement).perso(),
+    t("cons_effacement_rejoue", "conformite", Portee::Etablissement),
     t("cons_execution", "conformite", Portee::Etablissement),
     t("cons_fichier_a_retirer", "conformite", Portee::Etablissement).fichiers(Fichiers::Objet),
     t("cons_fin_contrat", "conformite", Portee::Etablissement).perso(),
@@ -436,6 +437,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("cons_gel", "conformite", Portee::Etablissement).perso(),
     t("cons_gel_journal", "conformite", Portee::Etablissement).perso(),
     t("cons_intermediaire", "conformite", Portee::Etablissement).perso(),
+    t("cons_journal_effacement", "conformite", Portee::Technique),
     t("cons_lot", "conformite", Portee::Etablissement).perso(),
     t("cons_lot_journal", "conformite", Portee::Etablissement).perso(),
     t("cons_lot_objet", "conformite", Portee::Etablissement).perso(),
@@ -445,6 +447,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("cons_reglage_sortie", "conformite", Portee::Etablissement).perso(),
     t("cons_regle", "conformite", Portee::Etablissement).perso(),
     t("cons_regle_journal", "conformite", Portee::Etablissement).perso(),
+    t("cons_rejeu_etat", "conformite", Portee::Technique),
     t("cons_requisition", "conformite", Portee::Etablissement).perso(),
     t("cons_requisition_remise", "conformite", Portee::Etablissement).perso(),
     t("cons_sortie", "conformite", Portee::Etablissement).perso(),
