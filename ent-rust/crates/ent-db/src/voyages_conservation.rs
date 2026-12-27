@@ -3,8 +3,17 @@
 //! - Les **durées de conservation** par catégorie ont un défaut dans le code (`CATEGORIES`) ; un établissement peut seulement les
 //!   **raccourcir** (jamais les allonger ; les pièces comptables, soumises à l'obligation légale, ne se raccourcissent pas).
 //! - Les purges réalisées ici portent sur ce qui vit dans cette base : **coordonnées de chauffeur** (rattrapage des dossiers
-//!   terminés) et **courriers entrants non rattachés** (pièces comprises ; les clés d'objet à supprimer du stockage sont rendues à
-//!   l'appelant). Les autres catégories sont déclarées (durée affichée) et relèvent des lots qui portent leurs données.
+//!   terminés), **courriers entrants non rattachés** (pièces comprises ; les clés d'objet à supprimer du stockage sont rendues à
+//!   l'appelant), **copies d'identité**, **autorisations parentales** et **dossier** (voir ci-dessous). `journal_photos` est purgée par
+//!   le journal de voyage (`voyages_journal_purger`) ; `fiches_hors_ligne` n'a rien à purger ici (aucun contenu n'est stocké : la fiche
+//!   est générée à la demande par le socle 34, qui n'en garde qu'une trace en ajout seul sans contenu, et refuse toute lecture après
+//!   l'heure d'effacement) ; `pieces_comptables` ne se purge pas (obligation légale).
+//! - **`autorisations_parentales`** : seul le **contenu personnel** est détruit : les scans de coupons signés (`scan_cle_objet` des faits
+//!   d'exigence), `durée` jours après la fin de l'année scolaire de la sortie, sortie close, refusée ou annulée. Les faits d'exigence (en
+//!   ajout seul : qui, quand, décision) et l'état agrégé restent : ils servent de preuve en cas de litige et d'argent.
+//! - **`dossier`** (5 ans après la fin de l'année scolaire, sortie terminée) : destruction des fichiers nominatifs (listes nominatives et
+//!   officielles, autorisations d'adulte) et des pièces du bilan pédagogique. Les budgets, devis, bons de commande, avenants, signatures,
+//!   le bilan chiffré et les décisions de solde ne sont jamais touchés : ils relèvent des pièces comptables (10 ans).
 //! - Chaque purge laisse une trace en ajout seul : catégorie, nombre de lignes et d'objets, jour, auteur — jamais un nom.
 //! - Geste de direction (`voyages.valider`). Rien n'est envoyé (R-SV3).
 
@@ -26,8 +35,8 @@ pub const CATEGORIES: [(&str, i32, bool, bool); 8] = [
     ("copies_identite", 31, true, true),
     ("fiches_hors_ligne", 1, true, false),
     ("journal_photos", 15, true, false),
-    ("autorisations_parentales", 365, true, false),
-    ("dossier", 1826, true, false),
+    ("autorisations_parentales", 365, true, true),
+    ("dossier", 1826, true, true),
     ("pieces_comptables", 3650, false, false),
 ];
 
@@ -163,11 +172,27 @@ impl PgEnt {
         .fetch_one(&mut *t)
         .await
         .map_err(db)?;
+        let scans: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM ({SCANS_ECHUS}) x"))
+            .bind(a.etablissement_id)
+            .bind(duree("autorisations_parentales"))
+            .fetch_one(&mut *t)
+            .await
+            .map_err(db)?;
+        let dossier: i64 = sqlx::query_scalar(&format!(
+            "SELECT (SELECT count(*) FROM ({DOCUMENTS_ECHUS}) d) + (SELECT count(*) FROM ({PIECES_BILAN_ECHUES}) p)"
+        ))
+        .bind(a.etablissement_id)
+        .bind(duree("dossier"))
+        .fetch_one(&mut *t)
+        .await
+        .map_err(db)?;
         t.commit().await.map_err(db)?;
         Ok(vec![
             EcheanceVue { categorie: "contacts_chauffeur", a_purger: contacts },
             EcheanceVue { categorie: "courrier_non_rattache", a_purger: courrier },
             EcheanceVue { categorie: "copies_identite", a_purger: copies },
+            EcheanceVue { categorie: "autorisations_parentales", a_purger: scans },
+            EcheanceVue { categorie: "dossier", a_purger: dossier },
         ])
     }
 
@@ -228,6 +253,39 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
                 (objets.len() as i64, objets)
+            }
+            "autorisations_parentales" => {
+                // Les scans de coupons signés partent ; les faits d'exigence (ajout seul) restent comme trace et preuve.
+                let objets: Vec<String> = sqlx::query_scalar(SCANS_ECHUS).bind(etab).bind(jours).fetch_all(&mut *t).await.map_err(db)?;
+                (objets.len() as i64, objets)
+            }
+            "dossier" => {
+                let mut objets: Vec<String> = sqlx::query_scalar(DOCUMENTS_ECHUS).bind(etab).bind(jours).fetch_all(&mut *t).await.map_err(db)?;
+                let pieces: Vec<(Uuid, String, bool)> =
+                    sqlx::query_as(&format!("SELECT p.id, p.cle_objet, p.retire_le IS NULL FROM ({PIECES_BILAN_ECHUES}) e JOIN ent_sortie_bilan_piece p ON p.etablissement_id = $1 AND p.id = e.id FOR UPDATE OF p"))
+                        .bind(etab)
+                        .bind(jours)
+                        .fetch_all(&mut *t)
+                        .await
+                        .map_err(db)?;
+                let ids: Vec<Uuid> = pieces.iter().map(|p| p.0).collect();
+                sqlx::query("DELETE FROM ent_sortie_bilan_piece_eleve WHERE etablissement_id = $1 AND piece_id = ANY($2)")
+                    .bind(etab)
+                    .bind(&ids)
+                    .execute(&mut *t)
+                    .await
+                    .map_err(db)?;
+                sqlx::query("DELETE FROM ent_sortie_bilan_piece WHERE etablissement_id = $1 AND id = ANY($2)")
+                    .bind(etab)
+                    .bind(&ids)
+                    .execute(&mut *t)
+                    .await
+                    .map_err(db)?;
+                // Lot V9 : nationalité, titre de séjour (dossier préfecture) et pièces vues partent avec le dossier.
+                let nb = (objets.len() + pieces.len()) as i64 + crate::voyages_v9::purger_dossier(&mut t, etab, jours).await?;
+                // Une pièce déjà retirée a vu son fichier détruit au retrait : seule la ligne disparaît.
+                objets.extend(pieces.into_iter().filter(|p| p.2).map(|p| p.1));
+                (nb, objets)
             }
             _ => {
                 let ids: Vec<Uuid> = sqlx::query_scalar(&format!("SELECT e.id FROM ent_courrier_entrant e WHERE e.etablissement_id = $1 AND {COURRIER_ECHU} FOR UPDATE"))
@@ -299,3 +357,26 @@ impl PgEnt {
 /// Un courrier échu : non rattaché à une sortie, reçu depuis plus de `$2` jours, sans devis qui s'y appuie.
 const COURRIER_ECHU: &str = "e.statut IN ('a_trier','ignore') AND e.sortie_id IS NULL AND e.recu_le < now() - make_interval(days => $2)
      AND NOT EXISTS (SELECT 1 FROM ent_sortie_devis d WHERE d.etablissement_id = e.etablissement_id AND d.courrier_id = e.id)";
+
+/// Scans de coupons signés échus : sortie terminée, `$2` jours après la fin de son année scolaire, fichier encore au registre.
+const SCANS_ECHUS: &str = "SELECT DISTINCT f.scan_cle_objet FROM ent_sortie_exigence_fait f
+       JOIN ent_sortie_exigence x ON x.etablissement_id = f.etablissement_id AND x.id = f.exigence_id
+       JOIN ent_sortie s ON s.etablissement_id = x.etablissement_id AND s.id = x.sortie_id
+       JOIN ent_annee_scolaire an ON an.id = s.annee_id
+       JOIN ent_objet o ON o.etablissement_id = f.etablissement_id AND o.cle_objet = f.scan_cle_objet AND o.supprime_le IS NULL
+      WHERE f.etablissement_id = $1 AND f.scan_cle_objet IS NOT NULL AND s.etat IN ('close','refusee','annulee')
+        AND an.date_fin + $2::int < ent_aujourdhui_etab($1)";
+
+/// Fichiers nominatifs du dossier échus (listes nominatives et officielles, autorisations d'adulte). Jamais les pièces comptables.
+const DOCUMENTS_ECHUS: &str = "SELECT DISTINCT d.cle_objet FROM ent_sortie_document d
+       JOIN ent_sortie s ON s.etablissement_id = d.etablissement_id AND s.id = d.sortie_id
+       JOIN ent_annee_scolaire an ON an.id = s.annee_id
+       JOIN ent_objet o ON o.etablissement_id = d.etablissement_id AND o.cle_objet = d.cle_objet AND o.supprime_le IS NULL
+      WHERE d.etablissement_id = $1 AND d.type IN ('liste_nominative','liste_officielle','autorisation_adulte')
+        AND s.etat IN ('close','refusee','annulee') AND an.date_fin + $2::int < ent_aujourdhui_etab($1)";
+
+/// Pièces du bilan pédagogique échues (retirées ou non).
+const PIECES_BILAN_ECHUES: &str = "SELECT p.id FROM ent_sortie_bilan_piece p
+       JOIN ent_sortie s ON s.etablissement_id = p.etablissement_id AND s.id = p.sortie_id
+       JOIN ent_annee_scolaire an ON an.id = s.annee_id
+      WHERE p.etablissement_id = $1 AND s.etat IN ('close','refusee','annulee') AND an.date_fin + $2::int < ent_aujourdhui_etab($1)";

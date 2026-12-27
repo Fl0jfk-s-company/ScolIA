@@ -41,6 +41,7 @@ const TYPES_VOYAGES: &[&str] = &[
     "voyages.autorisee",
     "voyages.annulee",
     "voyages.rappel_organisateur",
+    "voyages.dossier_prefecture_signale",
     "voyages.acompte_echeance",
     "voyages.bordereau_signale",
 ];
@@ -138,6 +139,13 @@ fn message_pour(type_name: &str, payload: &serde_json::Value, titre_sortie: &str
                 corps: message_rappel(code).to_string(),
             }
         }
+        // V9 : la direction est prévenue du dossier préfecture à préparer (jamais un nom, jamais les familles).
+        "voyages.dossier_prefecture_signale" => Message {
+            nature: "voyages_dossier_prefecture",
+            cible: Cible::Action(Action::VoyagesAutoriser),
+            titre: format!("Dossier préfecture à préparer : {titre_sortie}"),
+            corps: message_rappel("dossier_prefecture").to_string(),
+        },
         // V2a (mode suivi) : jamais un montant ni un nom dans l'avis, seulement le titre de la sortie.
         "voyages.acompte_echeance" => {
             let en_retard = payload.get("code").and_then(|v| v.as_str()) == Some("en_retard");

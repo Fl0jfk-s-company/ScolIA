@@ -343,6 +343,9 @@ pub fn message_rappel(code: &str) -> &'static str {
         "communication_parents" => {
             "Jour du départ : vérifiez la dernière information donnée aux familles."
         }
+        "dossier_prefecture" => {
+            "Voyage à l'étranger : vérifiez la nationalité des participants ; la liste des élèves de pays tiers est à transmettre à la préfecture (un mois avant le départ)."
+        }
         "signatures_en_attente" => {
             "Les inscriptions sont closes mais des autorisations manquent encore : relancez les familles ou passez par le guichet."
         }

@@ -2058,6 +2058,8 @@ impl PgEnt {
                 }
                 // V8a : public, un voyage ne s'autorise qu'avec une délibération du CA favorable et exécutoire (VOY-118).
                 crate::voyages_deliberation::exiger_executoire(&mut t, a, &s).await?;
+                // V8a (premier degré) : délai du directeur (sortie sans nuitée) ou réponse de l'IEN (voyage).
+                crate::voyages_premier_degre_repo::exiger_a_l_autorisation(&mut t, a, &s).await?;
                 // V0b : un budget validé est exigé, et le prix annoncé aux familles est figé (NX-55).
                 if ctx.a_budget() {
                     if let Some(ev) = crate::voyages_budget_repo::figer_a_l_autorisation(
@@ -2073,7 +2075,10 @@ impl PgEnt {
                 }
                 if s.liste_confirmee_le.is_some() {
                     // V9a (R-SV10) : la liste déjà confirmée ferait passer la sortie « prête ».
+                    crate::voyages_premier_degre_repo::exiger_encadrement(&mut t, a, &s).await?;
                     crate::voyages_ariane::exiger_declaration(&mut t, a, &s).await?;
+                    // V8-b (CV-28) : honorabilité des accompagnateurs non EN (FIJAIS).
+                    crate::voyages_fijais::exiger_avant_prete(&mut t, a, &s).await?;
                 }
                 etat = crate::voyages::apres_autorisation(s.liste_confirmee_le.is_some()).into();
                 accepter_eleves_et_classes(&mut t, a, id).await?;
@@ -2091,10 +2096,14 @@ impl PgEnt {
                 if !b.is_empty() {
                     return Err(detail_blocages(&b));
                 }
+                // V8a (premier degré) : taux d'encadrement, avant la confirmation de la liste (donc avant « prête »).
+                crate::voyages_premier_degre_repo::exiger_encadrement(&mut t, a, &s).await?;
                 liste = (Some(Utc::now()), Some(a.user_id));
                 if s.etat == "ouverte" {
                     // V9a (R-SV10) : à l'étranger, pas de « prête » sans déclaration Ariane.
                     crate::voyages_ariane::exiger_declaration(&mut t, a, &s).await?;
+                    // V8-b (CV-28) : honorabilité des accompagnateurs non EN (FIJAIS).
+                    crate::voyages_fijais::exiger_avant_prete(&mut t, a, &s).await?;
                     etat = "prete".into();
                 }
                 evenement = "voyages.liste_confirmee";

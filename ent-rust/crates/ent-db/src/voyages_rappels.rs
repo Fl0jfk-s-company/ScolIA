@@ -143,6 +143,8 @@ impl PgEnt {
                 events.push(ev);
             }
         }
+        // Lot V9 : dossier préfecture des élèves de pays tiers, signalé à J-35 au porteur et à la direction (jamais aux familles).
+        events.extend(crate::voyages_v9::rappels_prefecture(&mut t, etablissement_id, maintenant).await?);
         t.commit().await.map_err(db)?;
         let n = events.len();
         self.diffuser_apres_commit(&events);

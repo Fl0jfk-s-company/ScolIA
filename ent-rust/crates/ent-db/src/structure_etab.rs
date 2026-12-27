@@ -921,6 +921,7 @@ pub fn registre() -> Vec<DefinitionParam> {
         booleen("conseils.mention_mise_en_garde_travail", "Mention du conseil proposée : Mise en garde (travail)", true, 15),
         booleen("conseils.mention_mise_en_garde_conduite", "Mention du conseil proposée : Mise en garde (conduite)", true, 15),
         booleen("voyages.rappels_organisateur_auto", "Voyages : rappeler automatiquement à l'organisateur ce qui reste à faire avant le départ", true, 42),
+        booleen("voyages.copie_identite_conservee", "Voyages à l'étranger : autoriser un agent à conserver une copie d'une pièce d'identité (sinon, la pièce est seulement vue et notée) ; la copie est détruite un mois après le retour", false, 42),
     ]
 }
 

@@ -86,7 +86,7 @@ impl Cadre {
     }
 
     /// Consentement au droit à l'image : formulaire de classe, puis décision du parent de l'élève.
-    async fn formulaire_image(&self) -> Uuid {
+    pub(crate) async fn formulaire_image(&self) -> Uuid {
         let f = self
             .ent
             .creer_formulaire(
@@ -108,7 +108,7 @@ impl Cadre {
         f.id
     }
 
-    async fn decider_image(&self, formulaire: Uuid, parent: Uuid, eleve: Uuid, decision: &str) {
+    pub(crate) async fn decider_image(&self, formulaire: Uuid, parent: Uuid, eleve: Uuid, decision: &str) {
         self.ent
             .repondre_formulaire(
                 self.etab,
@@ -121,7 +121,7 @@ impl Cadre {
     }
 
     /// Deuxième parent (avec compte) de l'élève `eleve`, autorité parentale par défaut.
-    async fn parent_de(&self, eleve: Uuid) -> Uuid {
+    pub(crate) async fn parent_de(&self, eleve: Uuid) -> Uuid {
         let p = compte(&self.ent, self.etab, "parent").await;
         sqlx::query("INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, user_id) VALUES ($1,$2,$3,$4)")
             .bind(Uuid::new_v4())

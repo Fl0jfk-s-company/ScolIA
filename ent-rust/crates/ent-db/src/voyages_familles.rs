@@ -66,7 +66,7 @@ struct LigneReponse {
 }
 
 #[derive(FromRow)]
-struct LigneSortie {
+pub(crate) struct LigneSortie {
     debut: DateTime<Utc>,
     fin: DateTime<Utc>,
     etat: String,
@@ -161,7 +161,7 @@ fn paniers(reponses: &[LigneReponse]) -> HashMap<Uuid, String> {
 }
 
 /// Mon enfant à cette sortie, avec droit de répondre ; « introuvable » sinon.
-async fn mon_enfant(
+pub(crate) async fn mon_enfant(
     conn: &mut PgConnection,
     a: &Acteur<'_>,
     sortie: Uuid,

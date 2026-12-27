@@ -282,6 +282,14 @@ impl PgEnt {
                 tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : purge de conservation des voyages en échec");
             }
         }
+        // Socle 42, V8b : états civils FIJAIS restants effacés (avis reçu, sortie close, année terminée).
+        match self.voyages_fijais_effacer_echus(etab).await {
+            Ok(n) => b.conservation_voyages_purgees += n,
+            Err(e) => {
+                b.erreurs += 1;
+                tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : effacement des états civils FIJAIS en échec");
+            }
+        }
         // Socle 42 : rappels de l'organisateur et relances J-21, J-10, J-5 (jamais de rattrapage en masse).
         let instant = match (maintenant, jour) {
             (Some(m), _) => Ok(m),
