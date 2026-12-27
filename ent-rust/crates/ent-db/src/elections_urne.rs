@@ -48,10 +48,13 @@ fn hex(octets: &[u8]) -> String {
 }
 
 fn dehex(s: &str) -> Option<Vec<u8>> {
-    if s.len() % 2 != 0 || !s.is_ascii() {
+    if !s.len().is_multiple_of(2) || !s.is_ascii() {
         return None;
     }
-    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect()
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok())
+        .collect()
 }
 
 fn empreinte(octets: &[u8]) -> String {
@@ -60,36 +63,68 @@ fn empreinte(octets: &[u8]) -> String {
 
 /// Chiffrement du bulletin, destiné au poste de l'électeur : `liste = None` est un vote blanc.
 pub fn chiffrer_bulletin(cle_publique: &[u8], liste: Option<Uuid>) -> Result<Vec<u8>, EntDbError> {
-    let cle: [u8; 32] = cle_publique.try_into().map_err(|_| refus(RefusMetier::Invalide, "clé d'urne invalide"))?;
+    let cle: [u8; 32] = cle_publique
+        .try_into()
+        .map_err(|_| refus(RefusMetier::Invalide, "clé d'urne invalide"))?;
     let clair = liste.map_or_else(|| "blanc".to_string(), |l| l.to_string());
-    PublicKey::from(cle).seal(&mut OsRng, clair.as_bytes()).map_err(|_| refus(RefusMetier::Invalide, "chiffrement impossible"))
+    PublicKey::from(cle)
+        .seal(&mut OsRng, clair.as_bytes())
+        .map_err(|_| refus(RefusMetier::Invalide, "chiffrement impossible"))
 }
 
 fn exiger_actif(essai: bool) -> Result<(), EntDbError> {
     if VOTE_ELECTRONIQUE_ACTIF || essai {
         Ok(())
     } else {
-        Err(refus(RefusMetier::Conflit, "le vote électronique n'est pas activé"))
+        Err(refus(
+            RefusMetier::Conflit,
+            "le vote électronique n'est pas activé",
+        ))
     }
 }
 
 impl PgEnt {
     /// Scellement : clé générée, partagée, puis oubliée.
-    pub async fn urne_sceller(&self, etab: Uuid, election_id: Uuid, seuil: u8, parts: u8) -> Result<UrneScellee, EntDbError> {
-        self.urne_sceller_avec(etab, election_id, seuil, parts, false).await
+    pub async fn urne_sceller(
+        &self,
+        etab: Uuid,
+        election_id: Uuid,
+        seuil: u8,
+        parts: u8,
+    ) -> Result<UrneScellee, EntDbError> {
+        self.urne_sceller_avec(etab, election_id, seuil, parts, false)
+            .await
     }
 
-    pub(crate) async fn urne_sceller_avec(&self, etab: Uuid, election_id: Uuid, seuil: u8, parts: u8, essai: bool) -> Result<UrneScellee, EntDbError> {
+    pub(crate) async fn urne_sceller_avec(
+        &self,
+        etab: Uuid,
+        election_id: Uuid,
+        seuil: u8,
+        parts: u8,
+        essai: bool,
+    ) -> Result<UrneScellee, EntDbError> {
         exiger_actif(essai)?;
         if seuil < 2 || parts < seuil || parts > 15 {
-            return Err(refus(RefusMetier::Invalide, "seuil d'au moins 2, parts entre le seuil et 15"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "seuil d'au moins 2, parts entre le seuil et 15",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = verrouiller(&mut tx, etab, election_id).await?;
-        exiger_etat(&e, &["liste_figee", "candidatures_arretees"], "l'urne se scelle avant l'ouverture du vote")?;
+        exiger_etat(
+            &e,
+            &["liste_figee", "candidatures_arretees"],
+            "l'urne se scelle avant l'ouverture du vote",
+        )?;
         let secrete = SecretKey::generate(&mut OsRng);
         let publique = secrete.public_key().as_bytes().to_vec();
-        let parts_secretes: Vec<Vec<u8>> = Sharks(seuil).dealer(&secrete.to_bytes()).take(usize::from(parts)).map(|p| Vec::from(&p)).collect();
+        let parts_secretes: Vec<Vec<u8>> = Sharks(seuil)
+            .dealer(&secrete.to_bytes())
+            .take(usize::from(parts))
+            .map(|p| Vec::from(&p))
+            .collect();
         let empreintes: Vec<String> = parts_secretes.iter().map(|p| empreinte(p)).collect();
         let r = sqlx::query(
             "INSERT INTO ent_urne (election_id, etablissement_id, cle_publique, seuil, parts, empreintes_parts)
@@ -105,15 +140,26 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if r.rows_affected() == 0 {
-            return Err(refus(RefusMetier::Conflit, "l'urne de cette élection est déjà scellée"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "l'urne de cette élection est déjà scellée",
+            ));
         }
         tx.commit().await.map_err(db)?;
-        Ok(UrneScellee { cle_publique: publique, parts: parts_secretes.iter().map(|p| hex(p)).collect() })
+        Ok(UrneScellee {
+            cle_publique: publique,
+            parts: parts_secretes.iter().map(|p| hex(p)).collect(),
+        })
     }
 
     /// Secrets à usage unique, un par électeur inscrit sans secret : rendus une seule fois, pour être remis par un
     /// autre canal que la session ScolIA.
-    pub(crate) async fn urne_jetons_avec(&self, etab: Uuid, election_id: Uuid, essai: bool) -> Result<Vec<(Uuid, String)>, EntDbError> {
+    pub(crate) async fn urne_jetons_avec(
+        &self,
+        etab: Uuid,
+        election_id: Uuid,
+        essai: bool,
+    ) -> Result<Vec<(Uuid, String)>, EntDbError> {
         exiger_actif(essai)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let electeurs: Vec<(Uuid,)> = sqlx::query_as(
@@ -147,7 +193,16 @@ impl PgEnt {
     }
 
     /// Dépôt d'un bulletin déjà chiffré. Le secret est détruit à l'émargement ; rend le récépissé (empreinte).
-    pub(crate) async fn urne_voter_avec(&self, etab: Uuid, election_id: Uuid, electeur_id: Uuid, secret: &str, chiffre: &[u8], par: Uuid, essai: bool) -> Result<String, EntDbError> {
+    pub(crate) async fn urne_voter_avec(
+        &self,
+        etab: Uuid,
+        election_id: Uuid,
+        electeur_id: Uuid,
+        secret: &str,
+        chiffre: &[u8],
+        par: Uuid,
+        essai: bool,
+    ) -> Result<String, EntDbError> {
         exiger_actif(essai)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let e = verrouiller(&mut tx, etab, election_id).await?;
@@ -170,7 +225,10 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if consomme.rows_affected() == 0 {
-            return Err(refus(RefusMetier::Invalide, "secret de vote invalide ou déjà utilisé"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "secret de vote invalide ou déjà utilisé",
+            ));
         }
         sqlx::query("INSERT INTO ent_election_emargement (id, etablissement_id, election_id, electeur_id, modalite, saisi_par) VALUES ($1,$2,$3,$4,'electronique',$5)")
             .bind(Uuid::new_v4())
@@ -199,7 +257,12 @@ impl PgEnt {
     }
 
     /// Clôture : empreinte de l'urne (bulletins triés) figée avant tout dépouillement ; les secrets restants sont détruits.
-    pub(crate) async fn urne_clore_avec(&self, etab: Uuid, election_id: Uuid, essai: bool) -> Result<String, EntDbError> {
+    pub(crate) async fn urne_clore_avec(
+        &self,
+        etab: Uuid,
+        election_id: Uuid,
+        essai: bool,
+    ) -> Result<String, EntDbError> {
         exiger_actif(essai)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         verrouiller(&mut tx, etab, election_id).await?;
@@ -209,7 +272,14 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-        let sceau = empreinte(empreintes.iter().map(|e| e.0.as_str()).collect::<Vec<_>>().join("\n").as_bytes());
+        let sceau = empreinte(
+            empreintes
+                .iter()
+                .map(|e| e.0.as_str())
+                .collect::<Vec<_>>()
+                .join("\n")
+                .as_bytes(),
+        );
         let r = sqlx::query("UPDATE ent_urne SET etat = 'close', empreinte_close = $3 WHERE etablissement_id = $1 AND election_id = $2 AND etat = 'scellee'")
             .bind(etab)
             .bind(election_id)
@@ -231,7 +301,13 @@ impl PgEnt {
     }
 
     /// Dépouillement, urne close et parts réunies au seuil.
-    pub(crate) async fn urne_depouiller_avec(&self, etab: Uuid, election_id: Uuid, parts: &[String], essai: bool) -> Result<Depouillement, EntDbError> {
+    pub(crate) async fn urne_depouiller_avec(
+        &self,
+        etab: Uuid,
+        election_id: Uuid,
+        parts: &[String],
+        essai: bool,
+    ) -> Result<Depouillement, EntDbError> {
         exiger_actif(essai)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let u: Option<(Vec<u8>, i16, Vec<String>, String)> = sqlx::query_as(
@@ -246,21 +322,39 @@ impl PgEnt {
         if etat != "close" {
             return Err(refus(RefusMetier::Conflit, "l'urne doit être close"));
         }
-        let mut reconnues: Vec<Vec<u8>> = parts.iter().filter_map(|p| dehex(p.trim())).filter(|p| empreintes.contains(&empreinte(p))).collect();
+        let mut reconnues: Vec<Vec<u8>> = parts
+            .iter()
+            .filter_map(|p| dehex(p.trim()))
+            .filter(|p| empreintes.contains(&empreinte(p)))
+            .collect();
         reconnues.sort();
         reconnues.dedup();
         if reconnues.len() < seuil as usize {
-            return Err(refus(RefusMetier::Invalide, "pas assez de parts reconnues pour ouvrir l'urne"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "pas assez de parts reconnues pour ouvrir l'urne",
+            ));
         }
-        let lues: Vec<Share> = reconnues.iter().filter_map(|p| Share::try_from(p.as_slice()).ok()).collect();
+        let lues: Vec<Share> = reconnues
+            .iter()
+            .filter_map(|p| Share::try_from(p.as_slice()).ok())
+            .collect();
         let cle: [u8; 32] = Sharks(seuil as u8)
             .recover(&lues)
             .ok()
             .and_then(|s| s.try_into().ok())
-            .ok_or_else(|| refus(RefusMetier::Invalide, "les parts ne reconstituent pas la clé"))?;
+            .ok_or_else(|| {
+                refus(
+                    RefusMetier::Invalide,
+                    "les parts ne reconstituent pas la clé",
+                )
+            })?;
         let secrete = SecretKey::from(cle);
         if secrete.public_key().as_bytes().as_slice() != publique.as_slice() {
-            return Err(refus(RefusMetier::Invalide, "les parts ne reconstituent pas la clé"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "les parts ne reconstituent pas la clé",
+            ));
         }
         let listes: Vec<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_election_liste WHERE etablissement_id = $1 AND election_id = $2 ORDER BY id")
             .bind(etab)
@@ -274,12 +368,22 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-        let mut resultat = Depouillement { voix: listes.iter().map(|l| (l.0, 0)).collect(), blancs: 0, nuls: 0 };
+        let mut resultat = Depouillement {
+            voix: listes.iter().map(|l| (l.0, 0)).collect(),
+            blancs: 0,
+            nuls: 0,
+        };
         for (chiffre,) in bulletins {
-            let clair = secrete.unseal(&chiffre).ok().and_then(|c| String::from_utf8(c).ok());
+            let clair = secrete
+                .unseal(&chiffre)
+                .ok()
+                .and_then(|c| String::from_utf8(c).ok());
             match clair.as_deref() {
                 Some("blanc") => resultat.blancs += 1,
-                Some(texte) => match Uuid::parse_str(texte).ok().and_then(|id| resultat.voix.iter_mut().find(|v| v.0 == id)) {
+                Some(texte) => match Uuid::parse_str(texte)
+                    .ok()
+                    .and_then(|id| resultat.voix.iter_mut().find(|v| v.0 == id))
+                {
                     Some(v) => v.1 += 1,
                     None => resultat.nuls += 1,
                 },
