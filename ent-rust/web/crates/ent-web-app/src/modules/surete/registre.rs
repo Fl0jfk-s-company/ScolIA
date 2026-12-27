@@ -126,7 +126,8 @@ fn Contenu(
             <h2 id="reg-alertes" class="vs-section-titre">"Alertes et exercices"</h2>
             {r.entrees.is_empty().then(|| view! { <p>"Aucune alerte enregistrée."</p> })}
             <table class="fin-tableau">
-                <thead><tr><th>"Date"</th><th>"Nature"</th><th>"Compte rendu"</th></tr></thead>
+                <caption>"Alertes, exercices et comptes rendus"</caption>
+                <thead><tr><th scope="col">"Date"</th><th scope="col">"Nature"</th><th scope="col">"Compte rendu"</th></tr></thead>
                 <tbody>
                     {r.entrees.into_iter().map(|e| {
                         let id = e.alerte.id;
