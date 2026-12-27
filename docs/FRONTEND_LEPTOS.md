@@ -214,3 +214,10 @@ Dans chaque module métier :
 - **Adresse posée dans une balise** (`<img src>`, `<a href>` d'un fichier) : le navigateur la demande seul, sans le client API ; elle passe par le relais (`PREFIXE_RELAIS`).
 - **Un prélèvement rejeté dit quoi faire** : `rejet_suite` vaut `representation` (il sera présenté à nouveau, ne rien demander) ou `manuel` (à régler). Une famille à qui l'on demande de régler une échéance représentée paierait deux fois.
 - **Un salarié s'affiche par son nom**, le matricule en complément (`libelle_salarie`). Exception voulue : les échéances RH, sans nom.
+
+## Visio : l'îlot média (socle 33, D-343)
+
+- Seul `modules/visio/media.rs` parle à `window.entVisio` (`ent-web-server/static/visio.js`) ; tout le reste est du Leptos. Hors navigateur, le pont ne fait rien.
+- Le conteneur `#visio-scene` est rempli par l'îlot : Leptos ne le reconstruit pas pendant la liaison (la phase de la page passe par un `Memo`).
+- Le jeton va de la réponse HTTP à l'îlot sans signal ni stockage. Toute sortie de page coupe micro, caméra et liaison (`media::quitter`), et une réponse tardive est ignorée.
+- CSP : `connect-src` reçoit le seul serveur de `ENT_LIVEKIT_URL`. Changer de version du paquet : voir `static/vendor/README.txt` (empreinte testée).

@@ -289,6 +289,7 @@ Auto-hébergeable en France ; licence permissive ou copyleft faible (pas d'AGPL,
 
 ### 11.4 Client
 - **Web** : SDK `livekit-client` (JavaScript, Apache-2.0) dans **un îlot isolé** de la page de salle, version figée et vérifiée (empreinte), chargée depuis notre origine, sans CDN ; l'interface (boutons, liste, chat, sous-groupes) reste en Leptos et dialogue avec l'îlot par une interface étroite. C'est une **exception à D-002** à faire valider (Q-VI2), du même ordre que l'éditeur ArtCraft (code tiers isolé). Alternative : client Rust/WASM sur `web-sys` (`RTCPeerConnection` du navigateur) parlant le protocole LiveKit (`livekit-protocol`, Apache-2.0) : plus cohérent, beaucoup plus long.
+- **État au 2026-12-26 (lot VI1, web)** : îlot posé (D-343), écrans `/web/visio` et `/web/visio/rdv/:id` pour les **rendez-vous parents-professeurs** seulement. Manquent des routes serveur pour : la liste des personnes en attente (l'hôte admet « la famille » lue dans le fil du créneau), la sortie et la fermeture de salle, les invités sans compte, la visio depuis une conversation ou une séance. Le chiffrement de bout en bout (S-3302) n'est pas activé par le client web : l'écran le dit. Jamais essayé contre un serveur LiveKit réel.
 - **Mobile** (D-003) : SDK LiveKit Swift (iOS) et Android (Kotlin) [NV licences : Apache-2.0 attendu], écrans natifs ; usage quotidien : rejoindre un cours, un rendez-vous ; pas d'hôte de classe virtuelle sur téléphone en V1 (tablette : oui).
 
 ### 11.5 Exploitation [R]
