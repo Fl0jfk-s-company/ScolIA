@@ -353,8 +353,6 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        // Les pièces jointes ne sont pas effacées ici : leur identifiant vient de la saisie, il ne prouve pas que le
-        // fichier appartient à cette procédure.
         sqlx::query(
             "DELETE FROM ent_postbac_justificatif_demande d
               WHERE d.etablissement_id = $1 AND COALESCE(d.conclu_le, d.demande_le)::date < $2
@@ -367,6 +365,8 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
+        // Les fichiers que plus rien ne désigne sont détruits ; un échec est repris par le passage quotidien.
+        self.balayer_fichiers_crous(etab, jour).await?;
         Ok(listes.len() as u64)
     }
 

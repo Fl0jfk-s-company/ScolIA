@@ -111,7 +111,14 @@ async fn crous_procedure_complete_et_liste_figee() {
     assert!(sqlx::query("UPDATE ent_postbac_liste_crous SET signe_le = NULL WHERE id = $1").bind(liste).execute(ent.pool_verif()).await.is_err());
     assert!(sqlx::query("DELETE FROM ent_postbac_liste_crous_ligne WHERE id = $1").bind(ligne).execute(ent.pool_verif()).await.is_err());
     // Transmission : après signature seulement, une fois.
-    ent.postbac_liste_transmettre(etab, dir, DIR, liste, None).await.unwrap();
+    // La pièce jointe est un fichier déposé pour le CROUS : le document d'un autre domaine est refusé.
+    let (bulletin, cle_bulletin) = deposer(&ent, etab, "documents").await;
+    assert!(ent.postbac_liste_transmettre(etab, dir, DIR, liste, Some(bulletin)).await.is_err());
+    let (piece, cle_piece) = deposer(&ent, etab, "postbac-crous").await;
+    ent.postbac_liste_transmettre(etab, dir, DIR, liste, Some(piece)).await.unwrap();
+    // Le passage quotidien ne touche pas un fichier que la liste désigne.
+    ent.passages_quotidiens_etablissement(etab, Some(aujourdhui() + Duration::days(3))).await;
+    assert!(ent.objet_existe(&cle_piece).await.unwrap());
     assert!(ent.postbac_liste_transmettre(etab, dir, DIR, liste, None).await.is_err());
     let (l, lignes) = ent.postbac_liste_lire(etab, vs, "cpe", liste).await.unwrap();
     assert!(l.signee && l.transmise);
@@ -136,4 +143,36 @@ async fn crous_procedure_complete_et_liste_figee() {
     assert_eq!(ent.purger_listes_crous_etablissement(etab, aujourdhui()).await.unwrap(), 0);
     assert!(ent.purger_listes_crous_etablissement(etab, aujourdhui() + Duration::days(4 * 366)).await.unwrap() >= 1);
     assert!(ent.postbac_liste_lire(etab, vs, "cpe", liste).await.is_err());
+    // Le fichier joint est détruit avec la liste ; le document de l'autre domaine reste.
+    assert!(!ent.objet_existe(&cle_piece).await.unwrap());
+    assert!(ent.objet_existe(&cle_bulletin).await.unwrap());
+    assert!(supprime(&ent, etab, &cle_piece).await && !supprime(&ent, etab, &cle_bulletin).await);
+    // Destruction manquée (fichier resté sans ligne, registre non marqué) : le passage quotidien la reprend.
+    let (_, reste) = deposer(&ent, etab, "postbac-crous").await;
+    let b = ent.passages_quotidiens_etablissement(etab, Some(aujourdhui() + Duration::days(3))).await;
+    assert!(b.fichiers_crous >= 1);
+    assert!(!ent.objet_existe(&reste).await.unwrap() && supprime(&ent, etab, &reste).await);
+}
+
+async fn deposer(ent: &PgEnt, etab: Uuid, dossier: &str) -> (Uuid, String) {
+    let cle = ent_object::ObjectStore::key_for(etab, dossier, Uuid::new_v4(), "pdf");
+    ent.stocker_objet(etab, &cle, Some("application/pdf"), b"%PDF-1.4 essai").await.unwrap();
+    let mut t = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    let id = sqlx::query_scalar("SELECT id FROM ent_objet WHERE etablissement_id = $1 AND cle_objet = $2")
+        .bind(etab)
+        .bind(&cle)
+        .fetch_one(&mut *t)
+        .await
+        .unwrap();
+    (id, cle)
+}
+
+async fn supprime(ent: &PgEnt, etab: Uuid, cle: &str) -> bool {
+    let mut t = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    sqlx::query_scalar("SELECT supprime_le IS NOT NULL FROM ent_objet WHERE etablissement_id = $1 AND cle_objet = $2")
+        .bind(etab)
+        .bind(cle)
+        .fetch_one(&mut *t)
+        .await
+        .unwrap()
 }
