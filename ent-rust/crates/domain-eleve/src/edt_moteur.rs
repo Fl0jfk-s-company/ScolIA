@@ -319,11 +319,11 @@ impl<'a> Etat<'a> {
         let occupes = || (0..self.e.demi_journees.len()).filter(|i| masque & (1 << i) != 0);
         let amplitude = l.amplitude.map_or(0, |s| {
             let premier = occupes().next().map_or(0, |i| h[i].0);
-            let dernier = occupes().last().map_or(0, |i| h[i].1);
+            let dernier = occupes().next_back().map_or(0, |i| h[i].1);
             (i64::from(dernier) - i64::from(premier) - i64::from(s.minutes)).max(0)
         });
         let pause = l.pause.map_or(0, |s| {
-            let matin = occupes().filter(|&i| self.e.demi_journees[i] == "matin").last();
+            let matin = occupes().rfind(|&i| self.e.demi_journees[i] == "matin");
             let apres = occupes().find(|&i| self.e.demi_journees[i] != "matin");
             match (matin, apres) {
                 (Some(m), Some(a)) => (i64::from(s.minutes) - (i64::from(h[a].0) - i64::from(h[m].1))).max(0),
