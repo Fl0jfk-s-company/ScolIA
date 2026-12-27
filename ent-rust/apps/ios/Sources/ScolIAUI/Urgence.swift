@@ -2,7 +2,7 @@
 import ScolIACore
 import SwiftUI
 
-let ecranUrgence = EcranDeclare(.urgence) { EcranUrgence(modele: $0.modele) }
+let ecranUrgence = EcranDeclare(.urgence) { EcranUrgence(modele: $0.modele, passkey: $0.me.passkeyCount > 0) }
 
 private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: false, horodatage: Date()) }
 
@@ -28,28 +28,39 @@ func gesteUrgence(_ modele: AppModele, succes: String?, _ bloc: () async throws 
 /// figé à l'aperçu). Tant qu'aucun fournisseur n'est branché, la remise est simulée et l'écran le dit. Rien en cache hors ligne.
 struct EcranUrgence: View {
     let modele: AppModele
+    var passkey = false
     @State private var version = 0
     @State private var message: String?
+    /// La dernière alerte que j'ai envoyée, tant que je n'ai pas confirmé ni choisi « Plus tard ».
+    @State private var aConfirmer: String?
 
     var body: some View {
         List {
             if let message { Section { Text(message).accessibilityIdentifier("urgence-message") } }
+            if passkey, let id = aConfirmer {
+                Section {
+                    EncartConfirmationAlerte(modele: modele, confirmer: { p in try await modele.client!.urgenceConfirmer(id, preuve: p) }, fermer: { aConfirmer = nil })
+                        .id(id)
+                }
+            }
             Chargeur(modele: modele, cle: "urgence-modeles-\(version)", charger: { direct(try await modele.client!.urgenceModeles()) }) { modeles, _ in
                 let a = Urgence.modelesARevoir(modeles)
                 if a > 0 {
                     Text(a == 1 ? "Un modèle de message n'a pas été relu depuis plus d'un an." : "\(a) modèles de message n'ont pas été relus depuis plus d'un an.").font(.footnote)
                 }
-                Declencheur(modele: modele, modeles: Urgence.declenchables(modeles), fini: fini)
+                Declencheur(modele: modele, modeles: Urgence.declenchables(modeles), envoyee: envoyee, fini: fini)
             }
             Chargeur(modele: modele, cle: "urgence-alertes-\(version)", charger: { direct(try await modele.client!.urgenceAlertes()) }) { l, _ in
                 Section("Alertes") {
                     if l.isEmpty { Text(Urgence.aucuneAlerte).accessibilityIdentifier("urgence-aucune") }
-                    ForEach(Urgence.suivables(l)) { a in AlerteVue(modele: modele, a: a, version: version, fini: fini) }
+                    ForEach(Urgence.suivables(l)) { a in AlerteVue(modele: modele, a: a, version: version, envoyee: envoyee, fini: fini) }
                 }
             }
         }
         .navigationTitle("Alerte d'urgence")
     }
+
+    private func envoyee(_ id: String) { aConfirmer = id }
 
     private func fini(_ retour: String?) {
         message = retour
@@ -60,6 +71,7 @@ struct EcranUrgence: View {
 private struct Declencheur: View {
     let modele: AppModele
     let modeles: [ModeleUrgence]
+    let envoyee: (String) -> Void
     let fini: (String?) -> Void
     @State private var choix: String?
     @State private var exercice = false
@@ -91,7 +103,7 @@ private struct Declencheur: View {
                 if let erreur { MessageErreur(texte: erreur) }
             }
             if let a = apercu {
-                ConfirmationUrgence(modele: modele, a: a, annuler: { apercu = nil }) { retour in
+                ConfirmationUrgence(modele: modele, a: a, annuler: { apercu = nil }, envoyee: envoyee) { retour in
                     apercu = nil
                     choix = nil
                     phrase = ""
@@ -120,6 +132,7 @@ private struct ConfirmationUrgence: View {
     let modele: AppModele
     let a: ApercuUrgence
     let annuler: () -> Void
+    let envoyee: (String) -> Void
     let fini: (String?) -> Void
     @State private var envoi = false
 
@@ -152,6 +165,7 @@ private struct ConfirmationUrgence: View {
         let r = await gesteUrgence(modele, succes: nil) {
             fait = try await modele.cles.executer(Urgence.intentionDeclencher(a.preparationId)) { k in try await modele.client!.urgenceDeclencher(a.preparationId, cle: k) }
         }
+        if let u = fait { envoyee(u.id) }
         fini(r ?? fait.map(Urgence.messageApresEnvoi))
     }
 }
@@ -160,6 +174,7 @@ private struct AlerteVue: View {
     let modele: AppModele
     let a: AlerteUrgence
     let version: Int
+    let envoyee: (String) -> Void
     let fini: (String?) -> Void
 
     var body: some View {
@@ -178,7 +193,7 @@ private struct AlerteVue: View {
                 if s.exclus > 0 || s.nonJoignables > 0 { Text(Urgence.resumeAudience(s.urgence.audience)).font(.footnote) }
                 ForEach(s.suites) { x in Text("\(Urgence.titreSuite(x.modele)) : \(x.texte)").font(.footnote) }
             }
-            if a.statut == "en_cours" { SuiteUrgence(modele: modele, a: a, fini: fini) }
+            if a.statut == "en_cours" { SuiteUrgence(modele: modele, a: a, envoyee: envoyee, fini: fini) }
         }
         .buttonStyle(.borderless)
     }
@@ -188,6 +203,7 @@ private struct AlerteVue: View {
 private struct SuiteUrgence: View {
     let modele: AppModele
     let a: AlerteUrgence
+    let envoyee: (String) -> Void
     let fini: (String?) -> Void
     @State private var choix: String?
     @State private var phrase = ""
@@ -215,7 +231,7 @@ private struct SuiteUrgence: View {
             if let erreur { MessageErreur(texte: erreur) }
         }
         if let ap = apercu {
-            ConfirmationUrgence(modele: modele, a: ap, annuler: { apercu = nil }) { retour in
+            ConfirmationUrgence(modele: modele, a: ap, annuler: { apercu = nil }, envoyee: envoyee) { retour in
                 apercu = nil
                 choix = nil
                 phrase = ""
@@ -230,6 +246,67 @@ private struct SuiteUrgence: View {
         defer { envoi = false }
         erreur = await gesteUrgence(modele, succes: nil) {
             apercu = try await modele.client!.urgencePreparer(modele: code, exercice: a.exercice, avecFamilles: false, phrase: phrase, suiteDe: a.id)
+        }
+    }
+}
+
+// ---------- Après l'envoi : « c'est bien moi », facultatif ----------
+
+/// L'alerte est **déjà partie** : on propose seulement de confirmer avec la passkey, ou « Plus tard ». Sert aussi à la mise
+/// en sûreté. Un échec ne change rien à l'alerte.
+struct EncartConfirmationAlerte: View {
+    let modele: AppModele
+    let confirmer: (String) async throws -> Void
+    let fermer: () -> Void
+    @State private var envoi = false
+    @State private var confirmee = false
+    @State private var message: String?
+
+    // Explicite : avec des états privés, l'initialiseur automatique ne serait pas visible de `MiseEnSurete.swift`.
+    init(modele: AppModele, confirmer: @escaping (String) async throws -> Void, fermer: @escaping () -> Void) {
+        self.modele = modele
+        self.confirmer = confirmer
+        self.fermer = fermer
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(Urgence.confirmerTitre).font(.headline)
+            if let message { Text(message).accessibilityAddTraits(.updatesFrequently) }
+            if !confirmee {
+                Text(Urgence.confirmerFacultatif).font(.footnote)
+                Button(Urgence.confirmerPasskey) { Task { await confirmerAvecPasskey() } }
+                    .disabled(envoi)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("alerte-confirmer-passkey")
+            }
+            Button(confirmee ? "Fermer" : Urgence.plusTard) { fermer() }
+                .disabled(envoi)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("alerte-confirmer-plus-tard")
+        }
+        // Dans une liste, sans ce style, toucher la ligne déclencherait tous ses boutons à la fois.
+        .buttonStyle(.borderless)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("alerte-confirmer-auteur")
+    }
+
+    @MainActor
+    private func confirmerAvecPasskey() async {
+        envoi = true
+        message = nil
+        defer { envoi = false }
+        do {
+            let preuve = try await modele.client!.confirmerParPasskey(PasskeyApple(), rpId: LecteurRattachement.domaineScolia)
+            try await confirmer(preuve)
+            confirmee = true
+            message = Urgence.confirmee
+        } catch ErreurApi.nonAuthentifie {
+            modele.sessionPerdue()
+        } catch ErreurApi.appliTropAncienne(let m) {
+            modele.miseAJourRequise = m
+        } catch {
+            message = Urgence.nonConfirmee
         }
     }
 }

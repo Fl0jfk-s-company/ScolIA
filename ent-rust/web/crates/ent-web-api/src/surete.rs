@@ -62,6 +62,17 @@ impl ApiClient {
             .await
     }
 
+    /// Facultatif, après le déclenchement : « c'est bien moi » (mot de passe ou preuve de passkey).
+    pub async fn confirmer_alerte(&self, id: Uuid, confirmation: &str) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/alerte/{id}/confirmer"),
+            Some(json!({ "confirmation": confirmation })),
+        )
+        .await
+        .map(|_| ())
+    }
+
     pub async fn lever_alerte(&self, id: Uuid) -> Result<AlerteDto, ApiError> {
         self.appel(Methode::Post, &format!("/accueil/alerte/{id}/lever"), None)
             .await

@@ -826,6 +826,8 @@ mod tests_support_aide_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_conformite_http;
 #[cfg(all(test, feature = "labo"))]
+mod tests_alerte_confirmation_http;
+#[cfg(all(test, feature = "labo"))]
 mod tests_structure_s5;
 #[cfg(all(test, feature = "labo"))]
 mod tests {

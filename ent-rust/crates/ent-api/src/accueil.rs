@@ -14,6 +14,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::auth::EntSession;
+use crate::comptes_securite::{reponse_confirmation, ConfirmerAlerteBody};
 use crate::routes::map_db;
 use crate::AppState;
 
@@ -32,6 +33,7 @@ pub fn routes() -> Router<AppState> {
         .route("/accueil/visites/{id}/depart", post(depart))
         .route("/accueil/alerte", get(alerte_ouverte).post(declencher_alerte))
         .route("/accueil/alerte/{id}/lever", post(lever_alerte))
+        .route("/accueil/alerte/{id}/confirmer", post(confirmer_alerte))
         .route("/accueil/alerte/presents", get(presents_alerte))
         .route("/accueil/alerte/pointages", post(pointer_alerte))
 }
@@ -212,6 +214,21 @@ async fn declencher_alerte(
         .await
         .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(a)))
+}
+
+/// Facultatif, après l'envoi : l'auteur confirme que c'est bien lui. Rien n'est défait en cas d'échec.
+async fn confirmer_alerte(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ConfirmerAlerteBody>,
+) -> Res<StatusCode> {
+    let confirmee = s
+        .ent
+        .confirmer_alerte_a(se.etablissement_id, se.user_id, &se.role, id, b.confirmation.as_deref(), Utc::now())
+        .await
+        .map_err(map_db)?;
+    reponse_confirmation(confirmee)
 }
 
 async fn lever_alerte(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<AlerteDto>> {

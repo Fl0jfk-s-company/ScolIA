@@ -158,6 +158,8 @@ mod tests {
             "/internat/evenements",
             "/discipline/signalements",
             "/notifications/urgence/declencher",
+            "/notifications/urgence/1/confirmer",
+            "/accueil/alerte/1/confirmer",
         ] {
             assert!(refus(&o, Role::Cpe, &Method::POST, c).is_none(), "{c}");
         }

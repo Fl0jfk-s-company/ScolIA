@@ -100,6 +100,12 @@ internal data class DemandeUrgenceCorps(
 @Serializable
 internal data class DeclencherCorps(@SerialName("preparation_id") val preparationId: String)
 
+/** « C'est bien moi », après l'envoi d'une alerte : la preuve ne s'affiche jamais. */
+@Serializable
+internal data class ConfirmationAlerteCorps(val confirmation: String) {
+    override fun toString() = "ConfirmationAlerteCorps"
+}
+
 object CheminsUrgence {
     const val ALERTES = "/notifications/urgence"
     const val MODELES = "/notifications/urgence/modeles"
@@ -108,6 +114,7 @@ object CheminsUrgence {
     const val MES_ALERTES = "/notifications/urgence/mes-alertes"
     fun suivi(id: String) = "/notifications/urgence/${ApiClient.seg(id)}/suivi"
     fun accuser(id: String) = "/notifications/urgence/${ApiClient.seg(id)}/accuser"
+    fun confirmer(id: String) = "/notifications/urgence/${ApiClient.seg(id)}/confirmer"
 }
 
 /** Les modèles validés à froid de l'établissement. */
@@ -138,6 +145,11 @@ suspend fun ApiClient.urgencePreparer(
 suspend fun ApiClient.urgenceDeclencher(preparationId: String, cle: String? = null): AlerteUrgence =
     post(CheminsUrgence.DECLENCHER, json.encodeToString(DeclencherCorps.serializer(), DeclencherCorps(preparationId)), AlerteUrgence.serializer(), cle = cle)
 
+/** Facultatif, après l'envoi : l'auteur confirme que c'est bien lui. L'alerte est déjà partie quoi qu'il arrive. */
+suspend fun ApiClient.urgenceConfirmer(id: String, preuve: String) {
+    postSansReponse(CheminsUrgence.confirmer(id), json.encodeToString(ConfirmationAlerteCorps.serializer(), ConfirmationAlerteCorps(preuve)))
+}
+
 suspend fun ApiClient.urgenceSuivi(id: String): SuiviUrgence =
     get(CheminsUrgence.suivi(id), SuiviUrgence.serializer())
 
@@ -158,6 +170,12 @@ object Urgence {
 
     const val SIMULEE =
         "Remise simulée : aucun fournisseur n'est encore branché. Aucune notification, aucun SMS et aucun e-mail ne part ; l'alerte, le suivi et les accusés fonctionnent pour de bon."
+    const val CONFIRMER_TITRE = "Confirmer que c'est bien vous"
+    const val CONFIRMER_FACULTATIF = "Facultatif : l'alerte est déjà partie."
+    const val CONFIRMER_PASSKEY = "Confirmer avec ma passkey"
+    const val PLUS_TARD = "Plus tard"
+    const val CONFIRMEE = "Confirmé : c'est bien vous."
+    const val NON_CONFIRMEE = "Non confirmé : l'alerte est bien partie."
     const val AUCUNE_ALERTE = "Aucune alerte en cours."
     const val AUCUNE_RECUE = "Aucune alerte reçue."
     const val APERCU_EXPLICATION = "Voici exactement ce qui sera envoyé. Rien ne part tant que vous ne confirmez pas."
