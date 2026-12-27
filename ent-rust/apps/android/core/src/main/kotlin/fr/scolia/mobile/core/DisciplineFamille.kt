@@ -268,9 +268,18 @@ val DECLARATION_DISCIPLINE_FAMILLE = declarer(MODULE_DISCIPLINE_FAMILLE) { it.pr
  * (`procedures-famille`). Punitions, retenues et faits lui sont refusés (réservés aux représentants légaux).
  */
 object MaDiscipline {
-    const val PERIMETRE = "Vous voyez ici les procédures disciplinaires qui vous sont adressées, et vous pouvez y déposer vos observations. Les punitions, retenues et faits signalés ne sont pas consultables depuis le compte élève : le serveur les réserve aux représentants légaux."
+    const val PERIMETRE = "Vous voyez ici les procédures disciplinaires qui vous sont adressées, et vous pouvez y déposer vos observations. Si votre établissement l'a autorisé, vous voyez aussi vos propres punitions et retenues. Les faits signalés restent réservés aux représentants légaux."
+    const val PUNITIONS_VIDE = "Aucune punition ni retenue."
     const val VIDE = "Aucune procédure disciplinaire ne vous est adressée."
 }
+
+/** Élève : ses punitions et retenues quand l'établissement l'a autorisé (réglage) ; `null` si le serveur refuse (réglage éteint). */
+suspend fun ApiClient.mesPunitions(eleveId: String): List<PunitionFamille>? =
+    try {
+        punitionsFamille(eleveId)
+    } catch (e: ErreurApi.Interdit) {
+        null
+    }
 
 val MODULE_MA_DISCIPLINE = Module("MA_DISCIPLINE", "Ma discipline", 128, "valide")
 

@@ -1457,3 +1457,90 @@ async fn d2_gardes_et_rls_stricte() {
         .await
         .is_err());
 }
+
+// ─── T2 bis. L'élève voit ses propres punitions, seulement si l'établissement le coche ──────────────────────
+
+#[tokio::test]
+async fn d2_l_eleve_voit_ses_punitions_si_l_etablissement_le_coche() {
+    let Some(ent) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let cast = crate::tests_rls_stricte::seed_supplementaire(&ent).await;
+    let etab = cast.etablissement_id;
+    let (lea, tom) = (cast.eleve_lea_id, cast.eleve_tom_id);
+    let prof = (cast.prof.user_id, "prof");
+    let devoir = type_de(&ent, &cast, NaturePunition::DevoirSupplementaire).await;
+    ent.discipline_donner_punitions_for_actor(
+        prof.0,
+        prof.1,
+        donner(&cast, devoir, vec![(lea, "Bavardages répétés en cours.")], Some("Fiche d'exercices."), None),
+    )
+    .await
+    .expect("punition donnée");
+
+    // Un compte élève relié à la fiche de Léa, et un autre relié à celle de Tom.
+    let mut comptes = Vec::new();
+    for (eleve, nom) in [(lea, "lea"), (tom, "tom")] {
+        let user = Uuid::new_v4();
+        sqlx::query("INSERT INTO ent_user (id, email, password_hash, display_name, created_at, updated_at) VALUES ($1, $2, 'x', $3, now(), now())")
+            .bind(user)
+            .bind(format!("d2-eleve-{user}@labo.invalid"))
+            .bind(nom)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO ent_membership (user_id, etablissement_id, role, created_at) VALUES ($1, $2, 'eleve', now())")
+            .bind(user)
+            .bind(etab)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO ent_eleve_compte (etablissement_id, eleve_id, user_id) VALUES ($1, $2, $3) ON CONFLICT (etablissement_id, eleve_id) DO UPDATE SET user_id = EXCLUDED.user_id")
+            .bind(etab)
+            .bind(eleve)
+            .bind(user)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+        comptes.push(user);
+    }
+    let (compte_lea, compte_tom) = (comptes[0], comptes[1]);
+
+    // Réglage éteint (valeur de départ) : rien ne change, l'élève est refusé.
+    assert!(interdit(ent.discipline_punitions_famille_for_actor(etab, compte_lea, "eleve", lea).await));
+
+    let regler = |actif: bool| {
+        sqlx::query(
+            "INSERT INTO ent_parametre (etablissement_id, cle, type_param, valeur_booleen, version, socle_proprietaire)
+             VALUES ($1, 'discipline.eleve_voit_punitions', 'booleen', $2, 1, 13)
+             ON CONFLICT (etablissement_id, cle) DO UPDATE SET valeur_booleen = $2",
+        )
+        .bind(etab)
+        .bind(actif)
+        .execute(ent.pool_verif())
+    };
+    regler(true).await.unwrap();
+
+    // Réglage coché : Léa voit sa punition, le motif écrit pour la famille, sans contestation ni motif interne.
+    let vues = ent
+        .discipline_punitions_famille_for_actor(etab, compte_lea, "eleve", lea)
+        .await
+        .expect("l'élève lit les siennes");
+    assert_eq!(vues.len(), 1);
+    assert_eq!(vues[0].motif, "Bavardages répétés en cours.");
+    assert!(!vues[0].contestable && !vues[0].contestation_en_cours);
+    let json = serde_json::to_string(&vues).unwrap();
+    assert!(!json.contains("trois rappels"), "pas de motif interne : {json}");
+    // Jamais celles d'un autre élève, même réglage coché ; ni un autre rôle sans lien.
+    assert!(interdit(ent.discipline_punitions_famille_for_actor(etab, compte_tom, "eleve", lea).await));
+    assert!(interdit(ent.discipline_punitions_famille_for_actor(etab, compte_lea, "eleve", tom).await));
+    // Le parent garde son accès inchangé.
+    assert_eq!(
+        ent.discipline_punitions_famille_for_actor(etab, cast.parent_lea.user_id, "parent", lea).await.expect("parent").len(),
+        1
+    );
+
+    // Décoché de nouveau : refusé comme avant.
+    regler(false).await.unwrap();
+    assert!(interdit(ent.discipline_punitions_famille_for_actor(etab, compte_lea, "eleve", lea).await));
+}

@@ -2865,7 +2865,26 @@ impl PgEnt {
         Ok(v)
     }
 
-    /// Punitions de son enfant, pour un parent lié qui a la vie scolaire (`peut_voir_vs`, lien communicant) : jamais
+    /// L'élève est bien le titulaire de ce compte et l'établissement a coché `discipline.eleve_voit_punitions`.
+    async fn exiger_eleve_voit_punitions(&self, etab: Uuid, acteur: Uuid, eleve_id: Uuid) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let sien: Option<Uuid> = sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2")
+            .bind(etab)
+            .bind(acteur)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        let actif = crate::structure_etab::structure::booleen(&mut tx, etab, "discipline.eleve_voit_punitions").await?;
+        tx.commit().await.map_err(db)?;
+        if sien == Some(eleve_id) && actif {
+            Ok(())
+        } else {
+            Err(interdit())
+        }
+    }
+
+    /// Punitions de son enfant, pour un parent lié qui a la vie scolaire (`peut_voir_vs`, lien communicant), ou, si l'établissement
+    /// a coché `discipline.eleve_voit_punitions`, pour l'élève lui-même (les siennes seulement, sans contestation) : jamais
     /// les punitions annulées (elles n'ont pas existé pour la famille), ni le motif interne, ni le donneur.
     pub async fn discipline_punitions_famille_for_actor(
         &self,
@@ -2874,15 +2893,23 @@ impl PgEnt {
         role: &str,
         eleve_id: Uuid,
     ) -> Result<Vec<PunitionFamille>, EntDbError> {
-        if Role::parse(role) != Some(Role::Parent) {
-            return Err(interdit());
-        }
-        let s = self
-            .dossier_sections_for_actor(etab, acteur, role, eleve_id)
-            .await?;
-        if !s.vs {
-            return Err(interdit());
-        }
+        let par_l_eleve = match Role::parse(role) {
+            Some(Role::Parent) => {
+                let s = self
+                    .dossier_sections_for_actor(etab, acteur, role, eleve_id)
+                    .await?;
+                if !s.vs {
+                    return Err(interdit());
+                }
+                false
+            }
+            // L'élève ne lit ses punitions que si l'établissement a coché le réglage, et seulement les siennes.
+            Some(Role::Eleve) => {
+                self.exiger_eleve_voit_punitions(etab, acteur, eleve_id).await?;
+                true
+            }
+            _ => return Err(interdit()),
+        };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows: Vec<PunitionVue> = sqlx::query_as(&format!(
             "{SELECT_PUNITION} WHERE p.etablissement_id = $1 AND p.eleve_id = $2 AND p.etat <> 'annulee'
@@ -2942,11 +2969,12 @@ impl PgEnt {
                     retenue_debut: p.seance_debut,
                     retenue_fin: p.seance_fin,
                     retenue_lieu: p.seance_lieu,
-                    contestable: !en_cours
+                    contestable: !par_l_eleve
+                        && !en_cours
                         && !matches!(etat, EtatPunition::Annulee | EtatPunition::Levee)
                         && maintenant - p.donnee_le
                             <= Duration::days(regles_d2::CONTESTATION_RECEVABLE_JOURS),
-                    contestation_en_cours: en_cours,
+                    contestation_en_cours: en_cours && !par_l_eleve,
                     contestation_issue,
                     contestation_reponse,
                 }

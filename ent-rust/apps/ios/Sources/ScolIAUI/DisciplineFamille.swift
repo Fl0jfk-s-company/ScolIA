@@ -251,6 +251,24 @@ struct EcranMaDiscipline: View {
             Section { Text(MaDiscipline.perimetre).font(Academie.police(.subheadline)) }
             if let id = eleveId {
                 if let i = info { Section { Text(i) } }
+                Chargeur(modele: modele, cle: "mes-punitions-\(id)", charger: {
+                    var l: [PunitionFamille]?
+                    if let brutes = try await modele.client!.mesPunitions(id) { l = DisciplineFamille.ordonnerPunitions(brutes) }
+                    return Lecture(valeur: l, horsLigne: false, horodatage: Date())
+                }) { (l: [PunitionFamille]?, _) in
+                    // Réglage de l'établissement éteint : le serveur refuse, la section n'apparaît pas.
+                    if let l {
+                        Section("Mes punitions et retenues") {
+                            if l.isEmpty { Text(MaDiscipline.punitionsVide) }
+                            ForEach(l) { p in
+                                VStack(alignment: .leading) {
+                                    Ligne(titre: p.typeLibelle, detail: DisciplineFamille.detailPunition(p))
+                                    ForEach(DisciplineFamille.complementsPunition(p), id: \.self) { Text($0).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
+                                }
+                            }
+                        }
+                    }
+                }
                 Chargeur(modele: modele, cle: "mes-procedures-\(id)#\(recharges)", charger: {
                     Lecture(valeur: try await modele.client!.proceduresFamille(id), horsLigne: false, horodatage: Date())
                 }) { l, _ in
