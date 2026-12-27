@@ -350,7 +350,7 @@ impl PgEnt {
         let n = sqlx::query(
             "INSERT INTO ent_vigilance_vu (id, etablissement_id, eleve_id, vu_par, jusqu_au)
              SELECT $1, $2, id, $4, $5 FROM ent_eleve WHERE etablissement_id = $2 AND id = $3
-             ON CONFLICT (etablissement_id, eleve_id) DO UPDATE SET vu_par = EXCLUDED.vu_par, jusqu_au = EXCLUDED.jusqu_au",
+             ON CONFLICT (etablissement_id, eleve_id) DO UPDATE SET vu_par = EXCLUDED.vu_par, jusqu_au = EXCLUDED.jusqu_au, vu_le = now()",
         )
         .bind(Uuid::new_v4())
         .bind(etab)
