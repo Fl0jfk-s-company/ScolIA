@@ -4,7 +4,7 @@
 //! Aucune règle ici : droits, états, cloisonnement, journal et signalements sont dans `ent-db` (`voyages_v9.rs`).
 //! Aucune route n'envoie quoi que ce soit : la transmission à la préfecture est un geste humain tracé.
 
-use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
@@ -72,9 +72,20 @@ async fn pieces_vues(State(s): State<AppState>, session: EntSession, Path(id): P
     Ok(Json(s.ent.voyage_pieces_vues(&acteur(&session), id).await.map_err(map_db)?))
 }
 
+/// Type de la pièce dont la copie est relue (`cni`, `passeport`, `titre_sejour`, `ast`, `piece_signataire`).
+#[derive(Deserialize)]
+struct CopieQuery {
+    type_piece: String,
+}
+
 /// Relecture de la copie d'une pièce d'identité conservée : direction seulement, lecture tracée côté serveur.
-async fn copie_identite(State(s): State<AppState>, session: EntSession, Path((id, pid)): Path<(Uuid, Uuid)>) -> Res<axum::response::Response> {
-    let (nom, mime, octets) = s.ent.voyage_copie_identite_contenu(&acteur(&session), id, pid).await.map_err(map_db)?;
+async fn copie_identite(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path((id, pid)): Path<(Uuid, Uuid)>,
+    Query(q): Query<CopieQuery>,
+) -> Res<axum::response::Response> {
+    let (nom, mime, octets) = s.ent.voyage_copie_identite_contenu(&acteur(&session), id, pid, &q.type_piece).await.map_err(map_db)?;
     crate::routes::attachment_response_dyn(octets, &nom, &mime)
 }
 

@@ -14,8 +14,8 @@ use uuid::Uuid;
 use super::achats::telecharger;
 use super::modele_premier_degre::{
     date_fr, libelle_ecart_encadrement, libelle_ecart_ien, ligne_ien, ligne_transmission,
-    lire_date, lire_reference, phrase_delai, phrase_destination_a_corriger, phrase_echeances_ien,
-    phrase_encadrement, APPLICATIONS, EVENEMENTS_IEN,
+    lire_date, lire_reference, phrase_delai, phrase_echeances_ien, phrase_encadrement,
+    APPLICATIONS, DESTINATION_A_CORRIGER, EVENEMENTS_IEN,
 };
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -85,8 +85,8 @@ fn ContenuPremierDegre(
         });
     };
     view! {
-        {p.destination_a_corriger.as_deref().map(|pays| view! {
-            <Alerte niveau=Niveau::Avertissement titre=phrase_destination_a_corriger(pays)/>
+        {p.destination_a_corriger.is_some().then(|| view! {
+            <Alerte niveau=Niveau::Avertissement titre=DESTINATION_A_CORRIGER/>
         })}
         {p.encadrement.as_ref().map(|e| view! {
             <div>

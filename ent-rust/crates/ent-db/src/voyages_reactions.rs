@@ -42,6 +42,7 @@ const TYPES_VOYAGES: &[&str] = &[
     "voyages.annulee",
     "voyages.rappel_organisateur",
     "voyages.dossier_prefecture_signale",
+    "voyages.fijais_avis_manquant",
     "voyages.acompte_echeance",
     "voyages.bordereau_signale",
 ];
@@ -145,6 +146,13 @@ fn message_pour(type_name: &str, payload: &serde_json::Value, titre_sortie: &str
             cible: Cible::Action(Action::VoyagesAutoriser),
             titre: format!("Dossier préfecture à préparer : {titre_sortie}"),
             corps: message_rappel("dossier_prefecture").to_string(),
+        },
+        // Honorabilité des accompagnateurs : la direction décide (demander le retour, écarter la personne ou déroger). Jamais un nom.
+        "voyages.fijais_avis_manquant" => Message {
+            nature: "voyages_fijais_avis",
+            cible: Cible::Action(Action::VoyagesValider),
+            titre: format!("Honorabilité, avis manquant : {titre_sortie}"),
+            corps: message_rappel("fijais_avis").to_string(),
         },
         // V2a (mode suivi) : jamais un montant ni un nom dans l'avis, seulement le titre de la sortie.
         "voyages.acompte_echeance" => {

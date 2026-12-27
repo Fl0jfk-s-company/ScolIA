@@ -3206,19 +3206,19 @@ impl PgEnt {
                 "Ce dossier n'est plus modifiable.",
             ));
         }
-        let lignes = sqlx::query(
-            "DELETE FROM ent_sortie_encadrant WHERE id = $1 AND sortie_id = $2 AND etablissement_id = $3",
+        let personne: Option<Uuid> = sqlx::query_scalar(
+            "DELETE FROM ent_sortie_encadrant WHERE id = $1 AND sortie_id = $2 AND etablissement_id = $3 RETURNING personne_id",
         )
         .bind(encadrant_id)
         .bind(id)
         .bind(a.etablissement_id)
-        .execute(&mut *t)
+        .fetch_optional(&mut *t)
         .await
-        .map_err(db)?
-        .rows_affected();
-        if lignes == 0 {
+        .map_err(db)?;
+        let Some(personne) = personne else {
             return Err(introuvable());
-        }
+        };
+        crate::voyages_fijais::encadrant_retire(&mut t, a, id, personne).await?;
         journaliser(
             &mut t,
             a,

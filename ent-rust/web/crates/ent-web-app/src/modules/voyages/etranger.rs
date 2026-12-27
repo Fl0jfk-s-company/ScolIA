@@ -13,8 +13,9 @@ use uuid::Uuid;
 use super::achats::telecharger;
 use super::modele_etranger::{
     composer_nationalite, composer_opposition, composer_piece, consigne_copie, est_levee,
-    ligne_prefecture, nom_fichier_ast, phrase_dossier, phrase_opposition, phrase_piece,
-    phrase_transmission, pieces_du_participant, TYPES_OPPOSITION, TYPES_PIECE,
+    libelle_piece, ligne_prefecture, nom_fichier_ast, phrase_dossier, phrase_opposition,
+    phrase_piece, phrase_transmission, pieces_du_participant, types_copies, NATURES_TITRE,
+    TYPES_OPPOSITION, TYPES_PIECE,
 };
 use super::modele_premier_degre::lire_date;
 use super::premier_degre::date_du_jour;
@@ -85,11 +86,7 @@ fn DossierParticipant(
             .map(phrase_piece)
             .collect()
     });
-    let a_copie = pieces.with_value(|e| {
-        pieces_du_participant(e, pid)
-            .iter()
-            .any(|x| x.copie_conservee)
-    });
+    let copies = pieces.with_value(|e| types_copies(e, pid));
     let (n1, n2, n3) = (nom.clone(), nom.clone(), nom.clone());
     view! {
         <li class="voy-carte">
@@ -107,7 +104,7 @@ fn DossierParticipant(
                 <PieceVue id=id pid=pid ecriture=ecriture/>
                 <Ast id=id pid=pid nom=n2.clone()/>
                 <Nationalite id=id pid=pid ecriture=ecriture/>
-                {(direction && a_copie).then(|| view! { <CopieIdentite id=id pid=pid nom=n3.clone()/> })}
+                {direction.then(|| copies.iter().map(|t| view! { <CopieIdentite id=id pid=pid type_piece=t.clone() nom=n3.clone()/> }).collect_view())}
                 {direction.then(|| view! { <Oppositions id=id pid=pid/> })}
             })}
         </li>
@@ -170,16 +167,18 @@ fn Ast(id: Uuid, pid: Uuid, nom: String) -> impl IntoView {
 
 /// Relecture de la copie d'une pièce d'identité conservée : direction seule, chaque lecture est tracée au journal de la sortie.
 #[component]
-fn CopieIdentite(id: Uuid, pid: Uuid, nom: String) -> impl IntoView {
+fn CopieIdentite(id: Uuid, pid: Uuid, type_piece: String, nom: String) -> impl IntoView {
     let erreur = RwSignal::new(None::<String>);
-    let acc = format!("Relire la copie de la pièce d'identité de {nom}");
+    let piece = libelle_piece(&type_piece);
+    let acc = format!("Relire la copie conservée pour {nom} : {piece}");
     view! {
         <div>
             <p class="texte-attenue">"Chaque lecture de cette copie est enregistrée au journal de la sortie (qui, quand). La copie est détruite 31 jours après la fin du séjour."</p>
             <Bouton variante=Variante::Secondaire libelle_accessible=acc
                 on_click=Callback::new(move |_| {
-                    telecharger("copie-piece-identite".to_string(), "application/octet-stream", erreur, async move { session::client().voyage_copie_identite(id, pid).await })
-                })>"Relire la copie conservée"</Bouton>
+                    let t = type_piece.clone();
+                    telecharger("copie-piece-identite".to_string(), "application/octet-stream", erreur, async move { session::client().voyage_copie_identite(id, pid, &t).await })
+                })>{format!("Relire la copie conservée ({piece})")}</Bouton>
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
         </div>
     }
@@ -194,6 +193,10 @@ fn Nationalite(id: Uuid, pid: Uuid, ecriture: Ecriture) -> impl IntoView {
     let erreur = RwSignal::new(None::<String>);
     let efface = RwSignal::new(false);
     let p = format!("voy-nat-{pid}");
+    let natures: Vec<(String, String)> = NATURES_TITRE
+        .iter()
+        .map(|(c, l)| ((*c).to_string(), (*l).to_string()))
+        .collect();
     view! {
         <form class="voy-motif" on:submit=move |ev: leptos::ev::SubmitEvent| {
             ev.prevent_default();
@@ -210,7 +213,7 @@ fn Nationalite(id: Uuid, pid: Uuid, ecriture: Ecriture) -> impl IntoView {
         }>
             <ChampTexte id=format!("{p}-nat") libelle="Nationalité (pays ou adjectif)" valeur=nationalite
                 aide="Saisir la nationalité française dispense de la liste."/>
-            <ChampTexte id=format!("{p}-nature") libelle="Nature du titre de séjour (si étranger)" valeur=nature/>
+            <Selection id=format!("{p}-nature") libelle="Nature du titre de séjour (si étranger)" valeur=nature options=natures/>
             <ChampTexte id=format!("{p}-num") libelle="Numéro du titre" valeur=numero/>
             {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
             <div class="voy-actions">

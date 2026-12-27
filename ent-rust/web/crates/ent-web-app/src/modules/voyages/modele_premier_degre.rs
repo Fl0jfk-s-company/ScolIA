@@ -128,11 +128,8 @@ pub fn ligne_transmission(t: &TransmissionDsdenDto) -> String {
     s
 }
 
-pub fn phrase_destination_a_corriger(pays: &str) -> String {
-    format!(
-        "Le pays saisi borde la France : la destination devrait être « Zone frontalière » ({pays})."
-    )
-}
+pub const DESTINATION_A_CORRIGER: &str =
+    "Le pays saisi borde la France : la destination devrait être « Zone frontalière ».";
 
 #[cfg(test)]
 mod tests {

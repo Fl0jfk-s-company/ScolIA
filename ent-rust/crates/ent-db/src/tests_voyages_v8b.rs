@@ -223,3 +223,53 @@ async fn le_changement_du_reglage_fijais_laisse_une_trace_en_ajout_seul() {
     assert_eq!(l, vec![(true, false, c.dir), (false, true, c.dir)]);
     assert!(sqlx::query("DELETE FROM ent_sortie_fijais_reglage_histo WHERE etablissement_id = $1").bind(c.etab).execute(c.ent.pool_verif()).await.is_err());
 }
+
+/// Retirer un accompagnateur efface son état civil (trace sans nom) et son accord : rien n'est gardé « au cas où ».
+#[tokio::test]
+async fn le_retrait_d_un_accompagnateur_efface_son_etat_civil() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let (s, p) = voyage_avec_benevole(&c).await;
+    let dir = c.a(c.dir, Role::Direction);
+    let j = jour(&c).await;
+    c.ent.voyage_fijais_accord(&dir, s.id, p, AccordSaisie { accord_le: j, etat_civil: etat_civil() }).await.unwrap();
+    assert_eq!(nb_etat_civil(&c).await, 1);
+    let encadrant: Uuid = sqlx::query_scalar("SELECT id FROM ent_sortie_encadrant WHERE sortie_id = $1 AND personne_id = $2").bind(s.id).bind(p).fetch_one(c.ent.pool_verif()).await.unwrap();
+    c.ent.voyage_encadrant_retirer(&c.a(c.prof, Role::Prof), s.id, encadrant).await.unwrap();
+    assert_eq!(nb_etat_civil(&c).await, 0);
+    let (etat, accord): (String, Option<NaiveDate>) = sqlx::query_as("SELECT etat, accord_le FROM ent_sortie_fijais_suivi WHERE sortie_id = $1").bind(s.id).fetch_one(c.ent.pool_verif()).await.unwrap();
+    assert_eq!((etat.as_str(), accord), ("a_demander", None));
+    let causes: Vec<String> = sqlx::query_scalar("SELECT cause FROM ent_sortie_fijais_effacement WHERE sortie_id = $1").bind(s.id).fetch_all(c.ent.pool_verif()).await.unwrap();
+    assert_eq!(causes, ["retrait_encadrant"]);
+    assert!(c.ent.voyage_fijais_liste_dsden(&dir, s.id).await.unwrap().personnes.is_empty());
+}
+
+/// La dérogation porte sur les accompagnateurs présents : une personne ajoutée ensuite bloque de nouveau.
+#[tokio::test]
+async fn la_derogation_ne_couvre_pas_un_accompagnateur_ajoute_ensuite() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let (s, p) = voyage_avec_benevole(&c).await;
+    let dir = c.a(c.dir, Role::Direction);
+    sqlx::query("UPDATE ent_sortie SET debut = now() + interval '2 days', fin = now() + interval '4 days' WHERE id = $1").bind(s.id).execute(c.ent.pool_verif()).await.unwrap();
+    let motif = || DerogationSaisie { motif: "Retour attendu".into() };
+    assert!(!c.ent.voyage_fijais_deroger(&dir, s.id, motif()).await.unwrap().bloque_prete);
+    sqlx::query("UPDATE ent_sortie_encadrant SET cree_le = now() + interval '1 second' WHERE sortie_id = $1 AND personne_id = $2").bind(s.id).bind(p).execute(c.ent.pool_verif()).await.unwrap();
+    let e = c.ent.voyage_fijais(&dir, s.id).await.unwrap();
+    assert!(e.bloque_prete && e.derogation.is_some());
+}
+
+/// Une sortie déjà « prête » avant J-3 : la direction est prévenue une seule fois, sans nom.
+#[tokio::test]
+async fn avis_manquant_a_j_moins_3_signale_une_fois_a_la_direction() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let (s, _) = voyage_avec_benevole(&c).await;
+    sqlx::query("UPDATE ent_sortie SET etat = 'prete' WHERE id = $1").bind(s.id).execute(c.ent.pool_verif()).await.unwrap();
+    let debut: chrono::DateTime<Utc> = sqlx::query_scalar("SELECT debut FROM ent_sortie WHERE id = $1").bind(s.id).fetch_one(c.ent.pool_verif()).await.unwrap();
+    let nb = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ent_outbox WHERE etablissement_id = $1 AND type = 'voyages.fijais_avis_manquant'").bind(c.etab).fetch_one(c.ent.pool_verif()).await.unwrap()
+    };
+    c.ent.voyages_rappels_traiter(c.etab, debut - Duration::days(6)).await.unwrap();
+    assert_eq!(nb().await, 0, "trop tôt");
+    c.ent.voyages_rappels_traiter(c.etab, debut - Duration::days(3)).await.unwrap();
+    c.ent.voyages_rappels_traiter(c.etab, debut - Duration::days(2)).await.unwrap();
+    assert_eq!(nb().await, 1, "une seule fois par sortie");
+}

@@ -346,6 +346,9 @@ pub fn message_rappel(code: &str) -> &'static str {
         "dossier_prefecture" => {
             "Voyage à l'étranger : vérifiez la nationalité des participants ; la liste des élèves de pays tiers est à transmettre à la préfecture (un mois avant le départ)."
         }
+        "fijais_avis" => {
+            "Départ dans trois jours ou moins : au moins un accompagnateur n'a pas d'avis d'honorabilité reçu. Relancez la DSDEN, retirez la personne ou prenez une décision motivée."
+        }
         "signatures_en_attente" => {
             "Les inscriptions sont closes mais des autorisations manquent encore : relancez les familles ou passez par le guichet."
         }

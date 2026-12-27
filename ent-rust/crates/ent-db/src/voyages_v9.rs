@@ -698,13 +698,15 @@ impl PgEnt {
 // ───────────────────────── Pièces vues (VOY-199) ─────────────────────────
 
 /// Pièce « technique » qui porte les copies déposées par un agent : retirée de la page des familles dès sa création (jamais
-/// demandée à une famille), mais reconnue par la purge `copies_identite`.
-async fn piece_technique(conn: &mut PgConnection, etab: Uuid, sortie: Uuid, user: Uuid) -> Result<Uuid, EntDbError> {
+/// demandée à une famille), mais reconnue par la purge `copies_identite`. Une par **type** de pièce : la copie de l'AST ou de la
+/// pièce du signataire ne remplace pas celle de la pièce d'identité de l'élève.
+async fn piece_technique(conn: &mut PgConnection, etab: Uuid, sortie: Uuid, type_piece: &str, user: Uuid) -> Result<Uuid, EntDbError> {
     let existante: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM ent_sortie_piece_demandee WHERE etablissement_id = $1 AND sortie_id = $2 AND consigne = 'agent:copie' LIMIT 1",
+        "SELECT id FROM ent_sortie_piece_demandee WHERE etablissement_id = $1 AND sortie_id = $2 AND consigne = 'agent:copie:' || $3 LIMIT 1",
     )
     .bind(etab)
     .bind(sortie)
+    .bind(type_piece)
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
@@ -714,12 +716,13 @@ async fn piece_technique(conn: &mut PgConnection, etab: Uuid, sortie: Uuid, user
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_sortie_piece_demandee (id, etablissement_id, sortie_id, libelle, consigne, retiree_le, cree_par_user_id)
-         VALUES ($1,$2,$3,'Copie de pièce conservée par un agent','agent:copie', now(), $4)",
+         VALUES ($1,$2,$3,'Copie de pièce conservée par un agent','agent:copie:' || $5, now(), $4)",
     )
     .bind(id)
     .bind(etab)
     .bind(sortie)
     .bind(user)
+    .bind(type_piece)
     .execute(&mut *conn)
     .await
     .map_err(db)?;
@@ -797,7 +800,7 @@ impl PgEnt {
         let mut ancien: Option<String> = None;
         if let (Some((cle, info)), Some((mime, _, nom))) = (&objet, &valide) {
             crate::objets::enregistrer_objet(&mut *t, etab, info, Some(*mime)).await?;
-            let piece = piece_technique(&mut t, etab, id, a.user_id).await?;
+            let piece = piece_technique(&mut t, etab, id, &saisie.type_piece, a.user_id).await?;
             ancien = sqlx::query_scalar(
                 "SELECT cle_objet FROM ent_sortie_piece_depot WHERE etablissement_id = $1 AND piece_id = $2 AND participant_id = $3 FOR UPDATE",
             )
@@ -875,7 +878,16 @@ impl PgEnt {
 
     /// Relecture de la copie d'une pièce d'identité conservée (réglage de l'établissement) : **direction seulement**, chaque lecture est
     /// tracée au journal de la sortie (auteur et jour, jamais le nom de l'élève ni le contenu). `(nom, mime, octets)`.
-    pub async fn voyage_copie_identite_contenu(&self, a: &Acteur<'_>, id: Uuid, participant: Uuid) -> Result<(String, String, Vec<u8>), EntDbError> {
+    pub async fn voyage_copie_identite_contenu(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        participant: Uuid,
+        type_piece: &str,
+    ) -> Result<(String, String, Vec<u8>), EntDbError> {
+        if !type_piece_valide(type_piece) {
+            return Err(invalide());
+        }
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
         if !est_direction(&acces) {
@@ -884,11 +896,12 @@ impl PgEnt {
         let (cle, nom, mime, sha): (String, String, String, String) = sqlx::query_as(
             "SELECT d.cle_objet, d.nom, d.mime, d.sha256 FROM ent_sortie_piece_depot d
                JOIN ent_sortie_piece_demandee p ON p.etablissement_id = d.etablissement_id AND p.id = d.piece_id
-              WHERE d.etablissement_id = $1 AND p.sortie_id = $2 AND p.consigne = 'agent:copie' AND d.participant_id = $3",
+              WHERE d.etablissement_id = $1 AND p.sortie_id = $2 AND p.consigne = 'agent:copie:' || $4 AND d.participant_id = $3",
         )
         .bind(a.etablissement_id)
         .bind(id)
         .bind(participant)
+        .bind(type_piece)
         .fetch_optional(&mut *t)
         .await
         .map_err(db)?

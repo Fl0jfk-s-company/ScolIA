@@ -21,6 +21,15 @@ pub const TYPES_PIECE: [(&str, &str); 5] = [
     ("piece_signataire", "Pièce d'identité du signataire"),
 ];
 
+/// Natures de titre acceptées par le serveur pour la liste préfecture ; vide = pas de titre à indiquer.
+pub const NATURES_TITRE: [(&str, &str); 5] = [
+    ("", "Aucun titre à indiquer"),
+    ("titre_sejour", "Titre de séjour"),
+    ("visa", "Visa"),
+    ("recepisse", "Récépissé de demande"),
+    ("autre", "Autre document"),
+];
+
 pub fn libelle_piece(code: &str) -> &'static str {
     TYPES_PIECE
         .iter()
@@ -102,6 +111,17 @@ pub fn pieces_du_participant(e: &PiecesVuesDto, participant: Uuid) -> Vec<&Piece
         .collect()
 }
 
+/// Types de pièces dont une copie est conservée pour ce participant, chacun une fois (un bouton de relecture par type).
+pub fn types_copies(e: &PiecesVuesDto, participant: Uuid) -> Vec<String> {
+    let mut types: Vec<String> = Vec::new();
+    for p in pieces_du_participant(e, participant) {
+        if p.copie_conservee && !types.contains(&p.type_piece) {
+            types.push(p.type_piece.clone());
+        }
+    }
+    types
+}
+
 pub fn phrase_piece(p: &PieceVueDto) -> String {
     let mut s = format!(
         "{}, vue le {}",
@@ -128,7 +148,11 @@ pub fn consigne_copie(copie_autorisee: bool) -> &'static str {
 pub fn ligne_prefecture(l: &ent_web_api::LignePrefectureDto) -> String {
     let mut s = format!("{} {} : {}", l.prenom, l.nom, l.nationalite);
     if let Some(n) = &l.titre_nature {
-        s.push_str(&format!(", {n}"));
+        let libelle = NATURES_TITRE
+            .iter()
+            .find(|(c, _)| c == n)
+            .map_or(n.as_str(), |(_, l)| *l);
+        s.push_str(&format!(", {}", libelle.to_lowercase()));
     }
     s
 }
@@ -169,6 +193,11 @@ pub fn composer_nationalite(
     let nat = nationalite.trim();
     if nat.is_empty() {
         return Err("Indiquez la nationalité.".to_string());
+    }
+    if nature.trim().is_empty() != numero.trim().is_empty() {
+        return Err(
+            "Indiquez à la fois la nature et le numéro du titre, ou aucun des deux.".to_string(),
+        );
     }
     let facultatif = |t: &str| {
         let t = t.trim();
@@ -250,6 +279,14 @@ mod tests {
             copie_autorisee: false,
             pieces: vec![mk(a, false), mk(b, true)],
         };
+        assert!(types_copies(&e, a).is_empty());
+        let mut deux = e.clone();
+        deux.pieces.push(mk(b, true));
+        deux.pieces.push(PieceVueDto {
+            type_piece: "ast".into(),
+            ..mk(b, true)
+        });
+        assert_eq!(types_copies(&deux, b), ["cni", "ast"]);
         assert_eq!(pieces_du_participant(&e, a).len(), 1);
         let p = phrase_piece(pieces_du_participant(&e, b)[0]);
         assert!(p.contains("valable jusqu'au 01/02/2031") && p.ends_with("copie conservée"));
@@ -271,7 +308,7 @@ mod tests {
                 prenom: "Awa".into(),
                 date_naissance: None,
                 nationalite: "sénégalaise".into(),
-                titre_nature: Some("titre de séjour".into()),
+                titre_nature: Some("titre_sejour".into()),
                 titre_numero: Some("123".into()),
             }],
             nationalites_a_renseigner: 2,
@@ -299,10 +336,12 @@ mod tests {
     #[test]
     fn nationalite_et_fichier() {
         assert!(composer_nationalite("  ", "", "").is_err());
-        let (n, nat, num) = composer_nationalite(" malienne ", "", " 77 ").unwrap();
+        assert!(composer_nationalite("malienne", "", " 77 ").is_err());
+        assert!(composer_nationalite("malienne", "visa", "").is_err());
+        let (n, nat, num) = composer_nationalite(" malienne ", "visa", " 77 ").unwrap();
         assert_eq!(
-            (n.as_str(), nat, num),
-            ("malienne", None, Some("77".to_string()))
+            (n.as_str(), nat.as_deref(), num.as_deref()),
+            ("malienne", Some("visa"), Some("77"))
         );
         assert_eq!(nom_fichier_ast("Léa Martin"), "ast-preparee-L-a-Martin.pdf");
     }

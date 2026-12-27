@@ -336,7 +336,7 @@ async fn la_copie_d_identite_conservee_ne_se_relit_que_par_la_direction_avec_tra
     let piece = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_sortie_piece_demandee (id, etablissement_id, sortie_id, libelle, consigne, retiree_le)
-         VALUES ($1,$2,$3,'Copie de pièce conservée par un agent','agent:copie', now())",
+         VALUES ($1,$2,$3,'Copie de pièce conservée par un agent','agent:copie:cni', now())",
     )
     .bind(piece).bind(c.etab).bind(s.id)
     .execute(c.ent.pool_verif()).await.unwrap();
@@ -348,13 +348,17 @@ async fn la_copie_d_identite_conservee_ne_se_relit_que_par_la_direction_avec_tra
     .execute(c.ent.pool_verif()).await.unwrap();
     let lectures = || async { actions_journal(&c, s.id).await.iter().filter(|x| x.as_str() == "copie_identite_consultee").count() };
     // Un professeur, même porteur, ne relit pas la copie.
-    assert!(c.ent.voyage_copie_identite_contenu(&c.a(c.prof, Role::Prof), s.id, p).await.is_err());
+    assert!(c.ent.voyage_copie_identite_contenu(&c.a(c.prof, Role::Prof), s.id, p, "cni").await.is_err());
     assert_eq!(lectures().await, 0);
     // Un participant sans copie : introuvable, rien de tracé.
     let autre = participant(&c, s.id, c.eleves[1]).await;
-    assert!(c.ent.voyage_copie_identite_contenu(&c.a(c.dir, Role::Direction), s.id, autre).await.is_err());
+    assert!(c.ent.voyage_copie_identite_contenu(&c.a(c.dir, Role::Direction), s.id, autre, "cni").await.is_err());
     assert_eq!(lectures().await, 0);
     // La direction : la lecture est tracée (l'objet de ce test n'existe pas au stockage, la lecture elle-même échoue après la trace).
-    let _ = c.ent.voyage_copie_identite_contenu(&c.a(c.dir, Role::Direction), s.id, p).await;
+    let _ = c.ent.voyage_copie_identite_contenu(&c.a(c.dir, Role::Direction), s.id, p, "cni").await;
+    assert_eq!(lectures().await, 1);
+    // Une autre pièce du même élève (AST) n'a pas de copie : la CNI n'est pas servie à sa place, et un type inconnu est refusé.
+    assert!(c.ent.voyage_copie_identite_contenu(&c.a(c.dir, Role::Direction), s.id, p, "ast").await.is_err());
+    assert!(c.ent.voyage_copie_identite_contenu(&c.a(c.dir, Role::Direction), s.id, p, "autre").await.is_err());
     assert_eq!(lectures().await, 1);
 }

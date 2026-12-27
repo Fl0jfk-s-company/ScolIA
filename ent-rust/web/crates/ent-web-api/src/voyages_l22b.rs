@@ -571,9 +571,16 @@ impl ApiClient {
     }
 
     /// `GET /voyages/{id}/participants/{pid}/copie-identite` : copie d'une pièce d'identité conservée (direction seule, lecture tracée).
-    pub async fn voyage_copie_identite(&self, id: Uuid, pid: Uuid) -> Result<Vec<u8>, ApiError> {
-        self.octets_l22b(&format!("/voyages/{id}/participants/{pid}/copie-identite"))
-            .await
+    pub async fn voyage_copie_identite(
+        &self,
+        id: Uuid,
+        pid: Uuid,
+        type_piece: &str,
+    ) -> Result<Vec<u8>, ApiError> {
+        self.octets_l22b(&format!(
+            "/voyages/{id}/participants/{pid}/copie-identite?type_piece={type_piece}"
+        ))
+        .await
     }
 
     /// `GET /voyages/{id}/prefecture`.

@@ -16,10 +16,13 @@
 
 use chrono::{DateTime, NaiveDate, Utc};
 use ent_auth::Action;
+use ent_events::{AggregateKind, MetierEvent, MetierEventDraft};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
+use crate::outbox::Publier;
 use crate::ref_commun::{db, invalide, Acteur};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::voyages_repo::{charger_avec_acces, interdit, journaliser, journaliser_par, refus, texte, texte_opt, tx, Fait, SortieLigne};
@@ -95,6 +98,8 @@ struct LigneBrute {
     motif_exemption: Option<String>,
     etat_civil_saisi: bool,
     non_en_presume: bool,
+    /// Jour et heure où la personne a rejoint l'encadrement de la sortie.
+    encadrant_depuis: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -125,7 +130,7 @@ pub struct FijaisEtat {
     pub nb_sans_avis: i64,
     /// Avertissement : J-3 atteint et au moins un accompagnateur sans avis reçu.
     pub alerte: bool,
-    /// L'avertissement bloque le passage `prête` (aucune dérogation).
+    /// L'avertissement bloque le passage `prête` (aucune dérogation ne couvre tous les accompagnateurs sans avis).
     pub bloque_prete: bool,
     pub derogation: Option<DerogationVue>,
     pub accompagnateurs: Vec<AccompagnateurVue>,
@@ -151,6 +156,9 @@ pub struct ListeDsden {
 }
 
 // ───────────────────────── Aides ─────────────────────────
+
+/// Jours avant le départ où un accompagnateur sans avis reçu alerte la direction et bloque le passage `prete` (CV-28).
+const JOURS_ALERTE: i64 = 3;
 
 async fn aujourdhui(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, EntDbError> {
     sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(conn).await.map_err(db)
@@ -180,7 +188,7 @@ fn a_controler(l: &LigneBrute) -> bool {
 
 async fn lignes(conn: &mut PgConnection, etab: Uuid, s: &SortieLigne) -> Result<Vec<LigneBrute>, EntDbError> {
     sqlx::query_as::<_, LigneBrute>(
-        "SELECT en.personne_id, p.nom, p.prenom, en.role,
+        "SELECT en.personne_id, p.nom, p.prenom, en.role, en.cree_le AS encadrant_depuis,
                 f.etat, f.accord_le, f.transmise_le, f.avis_le, f.motif_exemption,
                 EXISTS (SELECT 1 FROM ent_sortie_fijais_etat_civil ec
                          WHERE ec.etablissement_id = en.etablissement_id AND ec.suivi_id = f.id) AS etat_civil_saisi,
@@ -219,16 +227,24 @@ async fn derogation(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result
 }
 
 async fn calcul(conn: &mut PgConnection, etab: Uuid, s: &SortieLigne) -> Result<FijaisEtat, EntDbError> {
+    calcul_au(conn, etab, s, Utc::now()).await
+}
+
+async fn calcul_au(conn: &mut PgConnection, etab: Uuid, s: &SortieLigne, maintenant: DateTime<Utc>) -> Result<FijaisEtat, EntDbError> {
     let (exige_regle, _) = exige(conn, etab).await?;
     let brutes = lignes(conn, etab, s).await?;
-    let jour = aujourdhui(conn, etab).await?;
+    let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, $2)").bind(etab).bind(maintenant).fetch_one(&mut *conn).await.map_err(db)?;
     let depart: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, $2)").bind(etab).bind(s.debut).fetch_one(&mut *conn).await.map_err(db)?;
     let jours = (depart - jour).num_days();
     let applicable = exige_regle && s.forme == "voyage";
     let der = derogation(conn, etab, s.id).await?;
     let nb_a_controler = brutes.iter().filter(|l| a_controler(l)).count() as i64;
-    let nb_sans_avis = brutes.iter().filter(|l| a_controler(l) && l.etat.as_deref() != Some("avis_recu")).count() as i64;
-    let alerte = applicable && jours <= 3 && nb_sans_avis > 0;
+    let sans_avis = |l: &&LigneBrute| a_controler(l) && l.etat.as_deref() != Some("avis_recu");
+    let nb_sans_avis = brutes.iter().filter(sans_avis).count() as i64;
+    // La décision de la direction porte sur les accompagnateurs qu'elle avait sous les yeux : une personne ajoutée ensuite sans
+    // avis reçu demande une nouvelle décision.
+    let couvert = der.as_ref().is_some_and(|d| brutes.iter().filter(sans_avis).all(|l| l.encadrant_depuis <= d.cree_le));
+    let alerte = applicable && jours <= JOURS_ALERTE && nb_sans_avis > 0;
     let accompagnateurs = brutes
         .iter()
         .map(|l| AccompagnateurVue {
@@ -252,7 +268,7 @@ async fn calcul(conn: &mut PgConnection, etab: Uuid, s: &SortieLigne) -> Result<
         nb_a_controler,
         nb_sans_avis,
         alerte,
-        bloque_prete: alerte && der.is_none(),
+        bloque_prete: alerte && !couvert,
         derogation: der,
         accompagnateurs,
     })
@@ -307,6 +323,88 @@ async fn trace(conn: &mut PgConnection, etab: Uuid, sortie: Uuid, cause: &str, n
     .await
     .map_err(db)?;
     Ok(())
+}
+
+/// La personne quitte l'encadrement : son état civil n'a plus de raison d'être (minimisation) et est effacé avec sa trace. Un accord
+/// non encore transmis retombe à `a_demander` : si elle revient, l'accord et l'état civil se redemandent.
+pub(crate) async fn encadrant_retire(conn: &mut PgConnection, a: &Acteur<'_>, sortie: Uuid, personne: Uuid) -> Result<(), EntDbError> {
+    let Some(l) = suivi(conn, a.etablissement_id, sortie, personne).await? else {
+        return Ok(());
+    };
+    effacer(conn, a.etablissement_id, sortie, vec![l.id], "retrait_encadrant", Some(a.user_id)).await?;
+    if l.etat == "accord_recueilli" {
+        sqlx::query(
+            "UPDATE ent_sortie_fijais_suivi SET etat = 'a_demander', accord_le = NULL, accord_par_user_id = NULL, maj_le = now()
+              WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(l.id)
+        .execute(conn)
+        .await
+        .map_err(db)?;
+    }
+    Ok(())
+}
+
+/// Rappel à la direction (une fois par sortie) : à J-3 ou après, un voyage déjà autorisé dont un accompagnateur à contrôler n'a pas
+/// d'avis reçu et que nulle décision ne couvre. La garde de `prete` ne suffit pas : une sortie peut être prête bien avant J-3, ou
+/// recevoir un accompagnateur après. Jamais un nom.
+pub(crate) async fn rappels_avis(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    maintenant: DateTime<Utc>,
+) -> Result<Vec<MetierEvent>, EntDbError> {
+    let sorties: Vec<SortieLigne> = sqlx::query_as(
+        "SELECT s.* FROM ent_sortie s
+          WHERE s.etablissement_id = $1 AND s.forme = 'voyage' AND s.etat IN ('ouverte', 'prete')
+            AND ent_aujourdhui_etab($1, s.debut) - ent_aujourdhui_etab($1, $2) BETWEEN 0 AND $3
+            AND NOT EXISTS (SELECT 1 FROM ent_sortie_rappel r
+                             WHERE r.etablissement_id = s.etablissement_id AND r.sortie_id = s.id AND r.code = 'fijais_avis')
+          ORDER BY s.debut, s.id",
+    )
+    .bind(etab)
+    .bind(maintenant)
+    .bind(JOURS_ALERTE as i32)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let mut events = Vec::new();
+    for s in sorties {
+        let e = calcul_au(conn, etab, &s, maintenant).await?;
+        if !e.bloque_prete {
+            continue;
+        }
+        let cree = sqlx::query(
+            "INSERT INTO ent_sortie_rappel (id, etablissement_id, sortie_id, code, jour, jours_avant)
+             VALUES ($1, $2, $3, 'fijais_avis', ent_aujourdhui_etab($2, $4), $5)
+             ON CONFLICT (sortie_id, code) DO NOTHING",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(s.id)
+        .bind(maintenant)
+        .bind(e.jours_avant_depart as i32)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        if cree == 0 {
+            continue;
+        }
+        events.push(
+            conn.publier(MetierEventDraft {
+                etablissement_id: etab,
+                type_name: "voyages.fijais_avis_manquant".to_string(),
+                aggregate: AggregateKind::Voyage,
+                aggregate_id: s.id,
+                eleve_id: None,
+                payload: json!({ "code": "fijais_avis", "jours_avant": e.jours_avant_depart }),
+                actor_user_id: None,
+            })
+            .await?,
+        );
+    }
+    Ok(events)
 }
 
 #[derive(Debug, FromRow)]

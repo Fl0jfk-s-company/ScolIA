@@ -312,16 +312,21 @@ impl PgEnt {
                 (ids.len() as i64, objets)
             }
         };
-        // Un devis repris d'un courrier garde le même fichier au dossier de la sortie : celui-là n'est jamais détruit ici.
-        let objets: Vec<String> = sqlx::query_scalar(
-            "SELECT c FROM unnest($2::text[]) c
-              WHERE NOT EXISTS (SELECT 1 FROM ent_sortie_document x WHERE x.etablissement_id = $1 AND x.cle_objet = c)",
-        )
-        .bind(etab)
-        .bind(&objets)
-        .fetch_all(&mut *t)
-        .await
-        .map_err(db)?;
+        // Un devis repris d'un courrier garde le même fichier au dossier de la sortie : celui-là n'est jamais détruit ici. La purge du
+        // dossier, elle, vise justement ces fichiers (la ligne du document reste, sans son fichier).
+        let objets: Vec<String> = if categorie == "dossier" {
+            objets
+        } else {
+            sqlx::query_scalar(
+                "SELECT c FROM unnest($2::text[]) c
+                  WHERE NOT EXISTS (SELECT 1 FROM ent_sortie_document x WHERE x.etablissement_id = $1 AND x.cle_objet = c)",
+            )
+            .bind(etab)
+            .bind(&objets)
+            .fetch_all(&mut *t)
+            .await
+            .map_err(db)?
+        };
         if nb > 0 || toujours_tracer {
             sqlx::query("INSERT INTO ent_sortie_purge (id, etablissement_id, categorie, nb_lignes, nb_objets, fait_par_user_id) VALUES ($1,$2,$3,$4,$5,$6)")
                 .bind(Uuid::new_v4())

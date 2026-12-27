@@ -44,7 +44,8 @@ CREATE TRIGGER ent_sortie_prefecture_transmission_immuable
     BEFORE UPDATE ON ent_sortie_prefecture_transmission
     FOR EACH ROW EXECUTE FUNCTION ent_sortie_ajout_seul();
 
--- Nouveau rappel (porteur et direction, jamais les familles) : le dossier préfecture est à préparer à J-35.
+-- Nouveaux rappels (jamais aux familles) : le dossier préfecture est à préparer à J-35 (porteur et direction) ; un accompagnateur
+-- sans avis d'honorabilité reçu à J-3 (direction seule).
 DO $$
 BEGIN
     ALTER TABLE ent_sortie_rappel DROP CONSTRAINT IF EXISTS ent_sortie_rappel_code_check;
@@ -52,7 +53,7 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ent_sortie_rappel_code_v9_chk') THEN
         ALTER TABLE ent_sortie_rappel ADD CONSTRAINT ent_sortie_rappel_code_v9_chk CHECK (code IN (
             'reunion_parents', 'dossier_bloque', 'effectif', 'liste_car', 'communication_parents',
-            'signatures_en_attente', 'dossier_prefecture'));
+            'signatures_en_attente', 'dossier_prefecture', 'fijais_avis'));
     END IF;
 END $$;
 

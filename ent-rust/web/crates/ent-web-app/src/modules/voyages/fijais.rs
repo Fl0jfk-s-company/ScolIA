@@ -337,7 +337,7 @@ fn Derogation(id: Uuid, ecriture: Ecriture) -> impl IntoView {
     view! {
         <div>
             <h3 class="vs-section-titre">"Dérogation motivée"</h3>
-            <p class="texte-attenue">"Avancer malgré l'absence d'avis reçu est une décision de la direction. Elle vaut pour toute la sortie et reste au journal."</p>
+            <p class="texte-attenue">"Avancer malgré l'absence d'avis reçu est une décision de la direction. Elle vaut pour les accompagnateurs présents aujourd'hui (une nouvelle décision est demandée si un autre est ajouté ensuite) et reste au journal."</p>
             <ZoneTexte id="voy-fijais-derogation" libelle="Motif de la dérogation" valeur=motif aide=CONSIGNE_MOTIF/>
             {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
             <Bouton variante=Variante::Danger en_cours=ecriture.en_cours

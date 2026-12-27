@@ -288,12 +288,6 @@ impl PgEnt {
             .execute(&mut *t)
             .await
             .map_err(db)?;
-        sqlx::query("UPDATE ent_objet SET supprime_le = now() WHERE etablissement_id = $1 AND cle_objet = $2 AND supprime_le IS NULL")
-            .bind(a.etablissement_id)
-            .bind(&cle)
-            .execute(&mut *t)
-            .await
-            .map_err(db)?;
         journaliser(&mut t, a, id, Fait::simple("bilan_piece_retiree")).await?;
         let pieces = pieces_de(&mut t, a.etablissement_id, id)
             .await?
@@ -301,8 +295,14 @@ impl PgEnt {
             .map(|(l, ok)| BilanPieceVue { id: l.id, nom: l.nom, mime: l.mime, taille: l.taille, depose_le: l.depose_le, montrable: ok })
             .collect();
         t.commit().await.map_err(db)?;
-        if let Err(e) = self.objet_supprimer(&cle).await {
-            tracing::warn!(erreur = ?std::mem::discriminant(&e), "bilan : fichier retiré non détruit du stockage, à reprendre");
+        // L'objet n'est dit supprimé qu'une fois le fichier détruit : sinon le passage quotidien (`fichiers_voyages`) le reprend.
+        match self.objet_supprimer(&cle).await {
+            Ok(_) => {
+                let mut t = tx(self, a).await?;
+                crate::objets::marquer_objet_supprime(&mut *t, a.etablissement_id, &cle).await?;
+                t.commit().await.map_err(db)?;
+            }
+            Err(e) => tracing::warn!(erreur = ?std::mem::discriminant(&e), "bilan : fichier retiré non détruit du stockage, repris par le passage quotidien"),
         }
         Ok(BilanPieces { pieces, peut_deposer: true })
     }

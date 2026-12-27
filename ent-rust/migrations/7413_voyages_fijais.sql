@@ -77,7 +77,7 @@ CREATE TABLE IF NOT EXISTS ent_sortie_fijais_effacement (
     etablissement_id UUID NOT NULL
         CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     sortie_id UUID NOT NULL,
-    cause TEXT NOT NULL CHECK (cause IN ('avis_recu', 'accord_retire', 'exemption', 'cloture', 'fin_annee')),
+    cause TEXT NOT NULL CHECK (cause IN ('avis_recu', 'accord_retire', 'exemption', 'retrait_encadrant', 'cloture', 'fin_annee')),
     nb_lignes INTEGER NOT NULL CHECK (nb_lignes >= 1),
     fait_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     -- NULL = le passage quotidien.
