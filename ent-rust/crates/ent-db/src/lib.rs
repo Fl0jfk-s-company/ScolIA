@@ -27,6 +27,10 @@ pub mod espaces;
 mod espaces_casier;
 pub use espaces_casier::{EleveCasier, EnvoiCasier, NouvelleRemise, RemiseRecue, SuiviRemise};
 mod espaces_contenu;
+mod espaces_echanges;
+pub use espaces_echanges::{
+    Commentaire, FilCommentaires, NouveauCommentaire, NouveauSignalement, ReglageModeration, ResultatRecherche, Signalement,
+};
 mod espaces_conversion;
 pub use espaces_conversion::{ModeConversion, ReglageBureautique, ResultatConversion};
 pub mod espaces_cours;

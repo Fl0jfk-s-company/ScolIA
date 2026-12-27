@@ -1015,11 +1015,29 @@ async fn et7_casier_remise_ouverture_famille_retrait_relance() {
     assert!(introuvable(m.ent.casier_recu(etab, m.parent.user_id, pa, Some(Uuid::new_v4()), t).await));
     // Un collègue ne retire pas la remise d'autrui ; retirée, l'élève qui l'avait ouverte la voit retirée et ne la télécharge plus.
     assert!(introuvable(m.ent.casier_retirer(etab, m.autre.user_id, m.autre.role.as_str(), dist, None, t).await));
+    // Rubrique « documents » fermée pour ce responsable (D-342) : plus de casier du tout.
+    let montre = crate::NouvelleRemise { a_montrer_famille: true, ..remise(vec![enfant]) };
+    m.ent.casier_remettre(etab, prof, pr, montre, t).await.unwrap();
+    let vu = m.ent.casier_recu(etab, m.parent.user_id, pa, Some(enfant), t).await.unwrap();
+    assert_eq!(vu.len(), 1);
+    m.ent.casier_lien(etab, m.parent.user_id, pa, vu[0].remise_id, Some(enfant), t).await.unwrap();
+    sqlx::query(
+        "INSERT INTO ent_eleve_lien_droit (id, etablissement_id, lien_id, droit_code, accorde, motif, decide_par)
+         SELECT gen_random_uuid(), l.etablissement_id, l.id, 'documents', false, 'essai', $3
+           FROM ent_eleve_lien l JOIN ent_personne p ON p.id = l.personne_id
+          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND p.user_id = $4",
+    )
+    .bind(etab).bind(enfant).bind(prof).bind(m.parent.user_id).execute(m.ent.pool_verif()).await.unwrap();
+    assert!(introuvable(m.ent.casier_recu(etab, m.parent.user_id, pa, Some(enfant), t).await));
+    assert!(introuvable(m.ent.casier_lien(etab, m.parent.user_id, pa, vu[0].remise_id, Some(enfant), t).await));
     m.ent.casier_retirer(etab, prof, pr, dist, None, t).await.unwrap();
     let mien = m.ent.casier_recu(etab, h.user_id, h.role.as_str(), None, t).await.unwrap();
     assert!(mien.len() == 1 && mien[0].retire && mien[0].consigne.is_none());
     assert!(introuvable(m.ent.casier_lien(etab, h.user_id, h.role.as_str(), rid, None, t).await));
     assert!(m.ent.casier_recu(etab, g.user_id, g.role.as_str(), None, t).await.unwrap().is_empty());
+    // Un espace archivé se lit mais ne reçoit plus de remise.
+    sqlx::query("UPDATE ent_espace SET etat = 'archive' WHERE id = $1").bind(espace).execute(m.ent.pool_verif()).await.unwrap();
+    assert!(conflit(m.ent.casier_remettre(etab, prof, pr, remise(tous.clone()), t).await));
 }
 
 #[tokio::test]
@@ -1041,4 +1059,63 @@ async fn et5_la_conversion_est_eteinte_tant_que_la_direction_ne_l_active_pas() {
     assert!(invalide(m.ent.bureautique_convertir(etab, prof, pr, element, t).await));
     m.ent.bureautique_regler(etab, dir, dr, crate::ModeConversion::Eteinte, t).await.unwrap();
     assert!(conflit(m.ent.bureautique_convertir(etab, prof, pr, element, t).await));
+}
+
+#[tokio::test]
+async fn et6_commentaires_moderation_signalement_et_recherche_respectent_les_droits() {
+    let Some((m, espace, comptes)) = cours_ouvert_avec_eleves().await else { return };
+    let (etab, t) = (m.etab, m.maintenant);
+    let (pr, prof) = (m.prof.role.as_str(), m.prof.user_id);
+    fiches_eleves(&m).await;
+    let (h, g) = (&comptes[0], &comptes[1]);
+    let (hr, gr) = (h.role.as_str(), g.role.as_str());
+    let dossier = m.ent.espaces_dossier_creer(etab, prof, pr, espace, None, "Exposés volcans", t).await.unwrap().id;
+    let p = pdf_unique(901);
+    deposer_et_analyser(&m.ent, etab, prof, pr, espace, depot_dans(dossier, "Éruption.pdf", p.len()), &p, t).await;
+    let element: Uuid = sqlx::query_scalar("SELECT id FROM ent_espace_element WHERE espace_id = $1 AND nom = 'Éruption.pdf'")
+        .bind(espace).fetch_one(m.ent.pool_verif()).await.unwrap();
+    let dire = |texte: &str, parent: Option<Uuid>| crate::NouveauCommentaire { texte: texte.into(), parent_id: parent };
+
+    // Commenter : membre oui, étranger à l'espace « introuvable ».
+    let c1 = m.ent.espaces_commenter(etab, h.user_id, hr, element, dire("Très clair, merci", None), t).await.unwrap();
+    let c2 = m.ent.espaces_commenter(etab, g.user_id, gr, element, dire("espèce de connard", Some(c1)), t).await.unwrap();
+    assert!(introuvable(m.ent.espaces_commenter(etab, m.autre.user_id, m.autre.role.as_str(), element, dire("x", None), t).await));
+    // L'alerte de mots n'est visible que de l'animateur, et ne masque rien.
+    let vu_eleve = m.ent.espaces_commentaires(etab, h.user_id, hr, element, t).await.unwrap();
+    assert!(vu_eleve.commentaires.iter().all(|c| !c.alerte && c.texte.is_some()));
+    let vu_prof = m.ent.espaces_commentaires(etab, prof, pr, element, t).await.unwrap();
+    assert!(vu_prof.peut_moderer && vu_prof.commentaires.iter().any(|c| c.id == c2 && c.alerte && c.parent_id == Some(c1)));
+
+    // Signaler puis traiter : l'élève n'a pas de file, le professeur masque, le texte n'est plus lu des autres.
+    let signal = crate::NouveauSignalement { cible_type: "commentaire".into(), cible_id: c2, motif: "blessant".into(), detail: None };
+    m.ent.espaces_signaler(etab, h.user_id, hr, signal.clone(), t).await.unwrap();
+    m.ent.espaces_signaler(etab, h.user_id, hr, signal, t).await.unwrap();
+    assert!(m.ent.espaces_signalements(etab, h.user_id, hr, t).await.is_err());
+    assert!(m.ent.espaces_signalements(etab, m.autre.user_id, m.autre.role.as_str(), t).await.unwrap().is_empty());
+    let file = m.ent.espaces_signalements(etab, prof, pr, t).await.unwrap();
+    assert_eq!(file.len(), 1, "un second signalement ouvert du même contenu ne s'ajoute pas");
+    assert_eq!(file[0].extrait.as_deref(), Some("espèce de connard"));
+    m.ent.espaces_signalement_traiter(etab, prof, pr, file[0].id, "masquer", t).await.unwrap();
+    let vu = m.ent.espaces_commentaires(etab, h.user_id, hr, element, t).await.unwrap();
+    assert!(vu.commentaires.iter().any(|c| c.id == c2 && c.texte.is_none() && c.etat == "masque"));
+
+    // Fermer les commentaires, mettre un élève en lecture seule.
+    m.ent.espaces_commentaires_regler(etab, prof, pr, espace, false, t).await.unwrap();
+    assert!(m.ent.espaces_commenter(etab, h.user_id, hr, element, dire("encore", None), t).await.is_err());
+    m.ent.espaces_commenter(etab, prof, pr, element, dire("Commentaires fermés.", None), t).await.unwrap();
+
+    // Recherche sans accents, limitée à ce qu'on peut ouvrir.
+    let r = m.ent.espaces_rechercher(etab, h.user_id, hr, "eruption", t).await.unwrap();
+    assert!(r.iter().any(|x| x.id == element && !x.dossier));
+    let r = m.ent.espaces_rechercher(etab, h.user_id, hr, "volcan", t).await.unwrap();
+    assert!(r.iter().any(|x| x.id == dossier && x.dossier));
+    assert!(m.ent.espaces_rechercher(etab, m.autre.user_id, m.autre.role.as_str(), "eruption", t).await.unwrap().is_empty());
+
+    // Un document masqué disparaît des résultats et de la lecture des autres élèves ; illicite, il n'est plus servi à personne.
+    m.ent.espaces_element_masquer(etab, prof, pr, element, Some("illicite".into()), t).await.unwrap();
+    assert!(m.ent.espaces_rechercher(etab, h.user_id, hr, "eruption", t).await.unwrap().is_empty());
+    assert!(introuvable(m.ent.espaces_commentaires(etab, h.user_id, hr, element, t).await));
+    assert!(introuvable(m.ent.espaces_lien_telechargement(etab, prof, pr, element, None, t).await));
+    m.ent.espaces_element_masquer(etab, prof, pr, element, None, t).await.unwrap();
+    m.ent.espaces_lien_telechargement(etab, prof, pr, element, None, t).await.unwrap();
 }

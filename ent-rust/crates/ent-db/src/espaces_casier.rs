@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::espaces::{LienTelechargement, RoleEspace};
 use crate::espaces_contenu::acces_element;
 use crate::espaces_service::{
-    avertir, conflit, exiger_membre, exiger_personnel, exiger_role, introuvable, invalide, jour_a, journaliser,
+    avertir, conflit, exiger_membre, exiger_ouvert, exiger_personnel, exiger_role, introuvable, invalide, jour_a, journaliser,
     publier_evenement, Moi,
 };
 use crate::notifications::db;
@@ -161,7 +161,9 @@ impl PgEnt {
         if disponible > jour + Duration::days(366) {
             return Err(invalide("La date de mise à disposition est trop lointaine."));
         }
-        exiger_animateur(&mut tx, etab, n.espace_id, moi, jour).await?;
+        let (esp, r) = exiger_membre(&mut tx, etab, n.espace_id, moi.personne, jour, false).await?;
+        exiger_role(r, RoleEspace::Animateur)?;
+        exiger_ouvert(&esp)?;
         let (el, _, _) = acces_element(&mut tx, etab, n.element_id, moi, jour, false, false).await?;
         let version = el.version_courante.filter(|_| el.etat == "disponible").ok_or_else(|| conflit("Ce fichier n'est pas encore disponible."))?;
         let permis: Vec<Uuid> = eleves_de_l_espace(&mut tx, etab, n.espace_id, jour).await?.into_iter().map(|e| e.eleve_id).collect();
@@ -335,7 +337,10 @@ impl PgEnt {
             }
             ("parent", Some(e)) => {
                 let ok: bool = sqlx::query_scalar(
-                    "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND user_id = $2 AND eleve_id = $3)",
+                    // La vue porte les fermetures de rubrique (D-342) et les interdictions : pas le lien familial brut.
+                    "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_documents l
+                       JOIN ent_personne p ON p.etablissement_id = l.etablissement_id AND p.id = l.personne_id
+                      WHERE l.etablissement_id = $1 AND p.user_id = $2 AND p.fusionnee_dans IS NULL AND l.eleve_id = $3)",
                 )
                 .bind(etab)
                 .bind(user)
@@ -419,7 +424,9 @@ impl PgEnt {
                JOIN ent_objet o ON o.etablissement_id = v.etablissement_id AND o.id = v.objet_id
               WHERE r.etablissement_id = $1 AND r.id = $2 AND r.eleve_id = $3 AND r.retire_le IS NULL AND d.disponible_le <= $4
                 AND (NOT $5 OR d.a_montrer_famille)
-                AND v.etat = 'disponible' AND v.elaguee_le IS NULL AND o.supprime_le IS NULL",
+                AND v.etat = 'disponible' AND v.elaguee_le IS NULL AND o.supprime_le IS NULL
+                AND NOT EXISTS (SELECT 1 FROM ent_espace_masquage m WHERE m.etablissement_id = d.etablissement_id
+                                   AND m.element_id = d.element_id AND m.motif_code = 'illicite')",
         )
         .bind(etab)
         .bind(remise_id)

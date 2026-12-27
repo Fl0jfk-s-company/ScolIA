@@ -19,6 +19,7 @@ use ent_db::espaces::{
     InvitationsNonVues, LienTelechargement, LigneCorbeille, LigneJournal, ModifEspace, NouveauMembre, NouvelEspace, PartageRecu,
     PartageVue, QuotaEspace, ReponseDepot, ResultatDepot, VersionVue, DossierVue,
 };
+use ent_db::{FilCommentaires, NouveauCommentaire, NouveauSignalement, ReglageModeration, ResultatRecherche, Signalement};
 use ent_db::{EleveCasier, EnvoiCasier, ModeConversion, NouvelleRemise, ReglageBureautique, RemiseRecue, ResultatConversion};
 use ent_db::espaces_cours::{CibleAncree, ModeRepartition, NouveauGroupe, LigneHistoriqueMembre, MembreEffectifVue, VisibiliteArrivant};
 use serde::Deserialize;
@@ -39,6 +40,18 @@ pub fn routes() -> Router<AppState> {
         .route("/espaces", get(lister).post(creer))
         .route("/espaces/mon-espace", post(ouvrir_mon_espace))
         .route("/espaces/collegues", get(collegues))
+        // Recherche (ETR-117), commentaires, modération et signalements (ET6, ETR-165 à 171).
+        .route("/espaces/recherche", get(rechercher))
+        .route("/espaces/elements/{element_id}/commentaires", get(commentaires).post(commenter))
+        .route("/espaces/elements/{element_id}/moderation", post(masquer_element))
+        .route("/espaces/commentaires/{commentaire_id}/retirer", post(retirer_commentaire))
+        .route("/espaces/commentaires/{commentaire_id}/moderation", post(masquer_commentaire))
+        .route("/espaces/{espace_id}/commentaires", post(regler_commentaires))
+        .route("/espaces/{espace_id}/geles", get(geles))
+        .route("/espaces/{espace_id}/geles/{personne_id}", put(geler))
+        .route("/espaces/signalements", get(signalements).post(signaler))
+        .route("/espaces/signalements/{signalement_id}/traiter", post(traiter_signalement))
+        .route("/espaces/moderation/reglage", get(moderation_reglage).put(moderation_regler))
         // Casier et distributions (ET7, ETR-200 à 209).
         .route("/espaces/{espace_id}/casier/eleves", get(casier_eleves))
         .route("/casier/remises", get(casier_envois).post(casier_remettre))
@@ -733,4 +746,94 @@ async fn bureautique_regler(State(s): State<AppState>, se: EntSession, Json(c): 
 
 async fn convertir(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<ResultatConversion>> {
     s.ent.bureautique_convertir(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+// ───────────────────────── Recherche, commentaires, modération (ET6) ─────────────────────────
+
+#[derive(Debug, Deserialize)]
+struct Recherche {
+    q: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct Moderation {
+    /// Absent : rétablir.
+    #[serde(default)]
+    motif: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Ouverture {
+    ouverts: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct Gel {
+    gele: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct Decision {
+    decision: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct MotsAlerte {
+    mots_alerte: String,
+}
+
+async fn rechercher(State(s): State<AppState>, se: EntSession, Query(r): Query<Recherche>) -> Res<Json<Vec<ResultatRecherche>>> {
+    s.ent.espaces_rechercher(se.etablissement_id, se.user_id, &se.role, &r.q, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+async fn commentaires(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<FilCommentaires>> {
+    s.ent.espaces_commentaires(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+async fn commenter(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(n): Json<NouveauCommentaire>) -> Res<(StatusCode, Json<Uuid>)> {
+    s.ent.espaces_commenter(se.etablissement_id, se.user_id, &se.role, id, n, Utc::now()).await.map(|v| (StatusCode::CREATED, Json(v))).map_err(map_db)
+}
+
+async fn retirer_commentaire(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    s.ent.espaces_commentaire_retirer(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn masquer_commentaire(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(m): Json<Moderation>) -> Res<StatusCode> {
+    s.ent.espaces_commentaire_masquer(se.etablissement_id, se.user_id, &se.role, id, m.motif, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn masquer_element(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(m): Json<Moderation>) -> Res<StatusCode> {
+    s.ent.espaces_element_masquer(se.etablissement_id, se.user_id, &se.role, id, m.motif, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn regler_commentaires(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(o): Json<Ouverture>) -> Res<StatusCode> {
+    s.ent.espaces_commentaires_regler(se.etablissement_id, se.user_id, &se.role, id, o.ouverts, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn geles(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<Uuid>>> {
+    s.ent.espaces_geles(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+async fn geler(State(s): State<AppState>, se: EntSession, Path((espace, personne)): Path<(Uuid, Uuid)>, Json(g): Json<Gel>) -> Res<StatusCode> {
+    s.ent.espaces_membre_geler(se.etablissement_id, se.user_id, &se.role, espace, personne, g.gele, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn signaler(State(s): State<AppState>, se: EntSession, Json(n): Json<NouveauSignalement>) -> Res<StatusCode> {
+    s.ent.espaces_signaler(se.etablissement_id, se.user_id, &se.role, n, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn signalements(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<Signalement>>> {
+    s.ent.espaces_signalements(se.etablissement_id, se.user_id, &se.role, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+async fn traiter_signalement(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(d): Json<Decision>) -> Res<StatusCode> {
+    s.ent.espaces_signalement_traiter(se.etablissement_id, se.user_id, &se.role, id, &d.decision, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn moderation_reglage(State(s): State<AppState>, se: EntSession) -> Res<Json<ReglageModeration>> {
+    s.ent.espaces_moderation_reglage(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+}
+
+async fn moderation_regler(State(s): State<AppState>, se: EntSession, Json(m): Json<MotsAlerte>) -> Res<StatusCode> {
+    s.ent.espaces_moderation_regler(se.etablissement_id, se.user_id, &se.role, &m.mots_alerte, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
 }

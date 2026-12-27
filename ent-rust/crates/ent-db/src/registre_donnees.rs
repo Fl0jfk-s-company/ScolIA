@@ -1262,6 +1262,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_equipe_type", "personnels", Portee::Etablissement).exc(Exception::EtabNullable, "types d'équipes fournis par ScolIA (etablissement_id NULL autorisé), types propres par établissement"),
     t("ent_espace", "espaces", Portee::Etablissement).perso().export(),
     t("ent_espace_ancrage", "espaces", Portee::Etablissement).perso().export(),
+    t("ent_espace_commentaire", "espaces", Portee::Etablissement).perso().export(),
     // Dérivés (aperçus, vignettes, texte extrait) : RECONSTRUCTIBLES (E12), régénérés après restauration ; jamais exportés.
     t("ent_espace_derive", "espaces", Portee::Etablissement).perso().fichiers(Fichiers::Reference),
     t("ent_espace_dossier", "espaces", Portee::Etablissement).perso().export(),
@@ -1269,9 +1270,12 @@ pub const REGISTRE: &[ClasseTable] = &[
     // Intention d'un envoi direct (nom, dossier, élément visé) attachée à sa réservation de quota : l'effet de bord (l'envoi) est neutralisé
     // par la table de réservation ; ici il n'y a aucun état à suspendre.
     t("ent_espace_envoi", "espaces", Portee::Etablissement).perso().neutralise(Neutralisation::JournalSeul("intention d'envoi : l'état à suspendre est celui de ent_espace_reservation (neutralisée à la restauration)")),
+    t("ent_espace_gel", "espaces", Portee::Etablissement).perso().export(),
     t("ent_espace_journal", "espaces", Portee::Etablissement).perso().export(),
+    t("ent_espace_masquage", "espaces", Portee::Etablissement).perso().export(),
     t("ent_espace_membre_ajoute", "espaces", Portee::Etablissement).perso().export(),
     t("ent_espace_membre_exclu", "espaces", Portee::Etablissement).perso().export(),
+    t("ent_espace_moderation_reglage", "espaces", Portee::Etablissement),
     t("ent_espace_occupation", "espaces", Portee::Etablissement),
     t("ent_espace_partage", "espaces", Portee::Etablissement).perso().export(),
     t("ent_espace_quota_profil", "espaces", Portee::Etablissement),
@@ -1279,6 +1283,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     // supprimées, et les compteurs d'occupation sont recalculés par `espaces_reconcilier_occupation`.
     t("ent_espace_reservation", "espaces", Portee::Etablissement).perso().fichiers(Fichiers::Reference).neutralise(N_ESPACE_RESERVATION),
     t("ent_espace_role_calcule", "espaces", Portee::Etablissement),
+    t("ent_espace_signalement", "espaces", Portee::Etablissement).perso().export(),
     t("ent_espace_version", "espaces", Portee::Etablissement).perso().fichiers(Fichiers::Reference).export(),
     t("ent_espace_version_figee", "espaces", Portee::Etablissement),
     t("ent_etablissement", "etablissement", Portee::Technique),

@@ -23,6 +23,7 @@ const FICHIERS_SQL_ESPACES: &[(&str, &str)] = &[
     ("espaces_taches.rs", "analyse, expiration, purge, élagage, réconciliation"),
     ("espaces_cours.rs", "espaces de cours : proposition, ouverture, membres, reconduction (ET2)"),
     ("espaces_casier.rs", "casier : appartenance à un espace et version remise (ET7)"),
+    ("espaces_echanges.rs", "commentaires, signalements, masquage (ET6)"),
     ("registre_donnees.rs", "catalogue statique des tables"),
     ("migrate.rs", "migrations (rôle propriétaire)"),
     ("pra.rs", "sauvegarde / restauration (rôle propriétaire)"),
@@ -117,7 +118,7 @@ fn fonctions(src: &str) -> Vec<(String, String)> {
 }
 
 const FICHIERS_DOMAINE: &[&str] =
-    &["espaces_service.rs", "espaces_contenu.rs", "espaces_partages.rs", "espaces_quota.rs", "espaces_taches.rs", "espaces_cours.rs", "espaces_casier.rs"];
+    &["espaces_service.rs", "espaces_contenu.rs", "espaces_partages.rs", "espaces_quota.rs", "espaces_taches.rs", "espaces_cours.rs", "espaces_casier.rs", "espaces_echanges.rs"];
 
 /// 1. Le SQL des tables `ent_espace*` ne vit que dans les fichiers du domaine.
 #[test]
@@ -235,11 +236,11 @@ fn aucune_horloge_dans_la_logique_des_espaces() {
     assert!(fautes.is_empty(), "horloge dans la logique des espaces (règle 33) : {fautes:?}");
 }
 
-/// 6. Migrations 2640 à 2644 : ni JSON, ni tableau, ni BYTEA ; RLS posée sur chaque table créée.
+/// 6. Migrations 2640 à 2644 et 7770 à 7772 : ni JSON, ni tableau, ni BYTEA ; RLS posée sur chaque table créée.
 #[test]
 fn migrations_des_espaces_sans_json_ni_tableau_ni_bytea_et_avec_rls() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../migrations");
-    for n in ["2640_esp_et0_quotas", "2641_esp_espaces_membres", "2642_esp_dossiers_elements_versions", "2643_esp_partages_journal", "2644_esp_et2_cours"] {
+    for n in ["2640_esp_et0_quotas", "2641_esp_espaces_membres", "2642_esp_dossiers_elements_versions", "2643_esp_partages_journal", "2644_esp_et2_cours", "7770_esp_casier", "7771_esp_conversion", "7772_esp_echanges"] {
         let sql = std::fs::read_to_string(dir.join(format!("{n}.sql"))).unwrap_or_else(|e| panic!("{n} : {e}"));
         let code: String = sql.lines().map(|l| l.split("--").next().unwrap_or("")).collect::<Vec<_>>().join("\n").to_ascii_lowercase();
         for interdit in ["jsonb", " json", "bytea", "[]", "array["] {

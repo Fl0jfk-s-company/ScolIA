@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use super::casier::Remettre;
 use super::cours::{a_un_cours, CoursPanneau};
+use super::echanges::Commentaires;
 use super::fichiers::lire_fichiers;
 use super::modele::{convertible, libelle_droit, libelle_role, taille_lisible};
 use super::ADRESSE;
@@ -226,6 +227,8 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
     let membres_ouvert = RwSignal::new(false);
     let remettre = RwSignal::new(None::<Cible>);
     let remise_ouverte = RwSignal::new(false);
+    let commente = RwSignal::new(None::<(Cible, bool)>);
+    let commentaires_ouverts = RwSignal::new(false);
     let regler = RwSignal::new(None::<Cible>);
     let regle_ouverte = RwSignal::new(false);
     let regle_choisie = RwSignal::new("aucune".to_string());
@@ -323,6 +326,10 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
         }),
         jeter: demander_corbeille,
         regle: None,
+        commenter: Callback::new(move |c: (Cible, bool)| {
+            commente.set(Some(c));
+            commentaires_ouverts.set(true);
+        }),
         remettre: Callback::new(move |c: Cible| {
             remettre.set(Some(c));
             remise_ouverte.set(true);
@@ -483,6 +490,17 @@ fn Espace(id: Uuid, dossier: Memo<Option<Uuid>>) -> impl IntoView {
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| versions_ouvert.set(false))>"Fermer"</Bouton>
             </div>
         </Dialogue>
+        <Dialogue ouvert=commentaires_ouverts titre="Commentaires" id="doc-commentaires">
+            {move || commente.get().filter(|_| commentaires_ouverts.get()).map(|(c, masque)| view! {
+                <Commentaires element=c.id espace=id nom=c.nom masque=masque apres=Callback::new(move |_| {
+                    commentaires_ouverts.set(false);
+                    contenu.refetch();
+                })/>
+            })}
+            <div class="ui-dialogue__actions">
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| commentaires_ouverts.set(false))>"Fermer"</Bouton>
+            </div>
+        </Dialogue>
         <Dialogue ouvert=remise_ouverte titre="Remettre aux élèves" id="doc-remettre">
             {move || remettre.get().filter(|_| remise_ouverte.get()).map(|c| view! {
                 <Remettre element=c.id nom=c.nom fait=Callback::new(move |_| remise_ouverte.set(false))/>
@@ -557,6 +575,8 @@ struct Actions {
     /// Règle d'accès d'un dossier ; `None` hors des espaces partagés que j'anime.
     regle: Option<Callback<Cible>>,
     remettre: Callback<Cible>,
+    /// Commentaires d'un fichier ; le booléen dit s'il est masqué.
+    commenter: Callback<(Cible, bool)>,
     /// Aperçu converti ; `None` tant que l'établissement n'a pas activé la conversion.
     convertir: Option<Callback<Cible>>,
 }
@@ -628,6 +648,8 @@ fn LigneFichier(e: ElementVue, ecrire: bool, membre: bool, actions: Actions) -> 
     let c4 = cible.clone();
     let en_analyse = e.etat == "analyse";
     let disponible = e.etat == "disponible";
+    let masque = e.etat == "masque";
+    let c5 = StoredValue::new(cible.clone());
     view! {
         <li>
             {if en_analyse {
@@ -635,12 +657,16 @@ fn LigneFichier(e: ElementVue, ecrire: bool, membre: bool, actions: Actions) -> 
             } else {
                 view! { <BoutonTelecharger element=e.id nom=e.nom.clone()/> }.into_any()
             }}
+            {masque.then(|| view! { <Badge libelle="Masqué".to_string() ton=TonEtat::Neutre/> })}
             <span class="documents__note">
                 {e.taille.map(taille_lisible)}" · "{e.auteur_nom.clone()}" · "{date_heure_paris(e.modifie_le)}
                 {e.version_numero.filter(|v| *v > 1).map(|v| format!(" · version {v}"))}
             </span>
             <span class="documents__actions">
                 <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| actions.versions.run(c2.clone()))>"Versions"</Bouton>
+                {(disponible || masque).then(|| view! {
+                    <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| actions.commenter.run((c5.get_value(), masque)))>"Commentaires"</Bouton>
+                })}
                 {actions.convertir.filter(|_| disponible && convertible(&c4.nom)).map(|f| {
                     let c = StoredValue::new(c4.clone());
                     view! { <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| f.run(c.get_value()))>"Aperçu converti"</Bouton> }

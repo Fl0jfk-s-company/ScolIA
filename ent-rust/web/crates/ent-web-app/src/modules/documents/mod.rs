@@ -4,6 +4,7 @@
 
 mod casier;
 mod cours;
+mod echanges;
 mod espace;
 mod fichiers;
 pub mod modele;
@@ -22,6 +23,7 @@ use leptos_router::hooks::use_navigate;
 
 use self::casier::MesRemises;
 use self::cours::NouveauxEspaces;
+use self::echanges::{MotsAlerte, RechercheDocuments, Signalements};
 use self::espace::BoutonTelecharger;
 use self::modele::{libelle_droit, libelle_role, taille_lisible};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -72,6 +74,8 @@ pub fn PageDocuments() -> impl IntoView {
             sous_titre="Votre espace personnel, les espaces partagés entre collègues et ce qu'on vous a confié.".to_string()
         />
         <RetourEcriture ecriture=ecriture/>
+        <RechercheDocuments/>
+        <Signalements/>
         <div class="documents__outils">
             <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| { libelle.set(String::new()); nouveau.set(true); })>
                 "Nouvel espace partagé"
@@ -88,6 +92,7 @@ pub fn PageDocuments() -> impl IntoView {
         }}
         <MesRemises/>
         <ReglageBureautique/>
+        <MotsAlerte/>
         <h2>"Partagés avec moi"</h2>
         {move || match partages.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement des partages…"/> }.into_any(),

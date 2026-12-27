@@ -1423,6 +1423,9 @@ impl PgEnt {
         let (mut tx, moi) = self.espaces_debut(etab, user, role).await?;
         let jour = jour_a(&mut tx, etab, maintenant).await?;
         let (el, esp, _) = acces_element(&mut tx, etab, element_id, moi, jour, false, false).await?;
+        if contenu_illicite(&mut tx, etab, element_id).await? {
+            return Err(introuvable());
+        }
         let v = sqlx::query(
             "SELECT o.cle_objet, v.type_reel FROM ent_espace_version v
                JOIN ent_objet o ON o.etablissement_id = v.etablissement_id AND o.id = v.objet_id
@@ -2042,6 +2045,18 @@ async fn restaurer_elements(conn: &mut PgConnection, etab: Uuid, ids: &[Uuid], m
     Ok(())
 }
 
+/// Un document masqué comme contenu illicite est conservé (preuve) mais n'est plus servi à personne (CET-39).
+pub(crate) async fn contenu_illicite(conn: &mut PgConnection, etab: Uuid, element: Uuid) -> Result<bool, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_espace_masquage WHERE etablissement_id = $1 AND element_id = $2 AND motif_code = 'illicite')",
+    )
+    .bind(etab)
+    .bind(element)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)
+}
+
 /// Efface définitivement un élément de la corbeille : objets marqués supprimés au registre, quota rendu, état `efface`.
 /// Renvoie les clés d'objet à effacer **physiquement après validation** ; `None` si une version est figée par un autre
 /// socle (R-ET6) : l'élément reste.
@@ -2062,7 +2077,10 @@ pub(crate) async fn purger_element(
                          WHERE v.etablissement_id = $1 AND v.element_id = $2 AND (f.jusqu_au IS NULL OR f.jusqu_au >= $3))
              OR EXISTS (SELECT 1 FROM ent_casier_distribution d
                           JOIN ent_casier_remise r ON r.etablissement_id = d.etablissement_id AND r.distribution_id = d.id
-                         WHERE d.etablissement_id = $1 AND d.element_id = $2 AND r.retire_le IS NULL)",
+                         WHERE d.etablissement_id = $1 AND d.element_id = $2 AND r.retire_le IS NULL)
+             OR EXISTS (SELECT 1 FROM ent_espace_masquage m WHERE m.etablissement_id = $1 AND m.element_id = $2)
+             OR EXISTS (SELECT 1 FROM ent_espace_signalement s WHERE s.etablissement_id = $1 AND s.element_id = $2
+                          AND s.etat IN ('ouvert', 'transmis'))",
     )
     .bind(etab)
     .bind(element)

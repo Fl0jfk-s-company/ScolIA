@@ -30,8 +30,17 @@ pub(super) fn CoursPanneau(detail: EspaceDetail, apres: Callback<()>) -> impl In
     let type_espace = StoredValue::new(detail.espace.type_espace.clone());
     let membres =
         LocalResource::new(move || async move { session::client().espace_cours_membres(id).await });
+    // Élèves en lecture seule ; la liste n'est demandée que par un animateur.
+    let geles = LocalResource::new(move || async move {
+        if animateur {
+            session::client().espaces_geles(id).await.unwrap_or_default()
+        } else {
+            Vec::new()
+        }
+    });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {
         membres.refetch();
+        geles.refetch();
         apres.run(());
     }));
     let date = RwSignal::new(String::new());
@@ -98,7 +107,13 @@ pub(super) fn CoursPanneau(detail: EspaceDetail, apres: Callback<()>) -> impl In
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| membres.refetch())/> }.into_any(),
             Some(Ok(l)) => view! {
                 <ul class="documents__lignes">
-                    {l.into_iter().map(|m| view! { <LigneMembreCours m=m espace=id animateur=animateur motif=motif ecriture=ecriture/> }).collect_view()}
+                    {
+                        let g = geles.get().unwrap_or_default();
+                        l.into_iter().map(|m| {
+                            let gele = g.contains(&m.personne_id);
+                            view! { <LigneMembreCours m=m gele=gele espace=id animateur=animateur motif=motif ecriture=ecriture/> }
+                        }).collect_view()
+                    }
                 </ul>
             }.into_any(),
         }}
@@ -127,6 +142,7 @@ pub(super) fn CoursPanneau(detail: EspaceDetail, apres: Callback<()>) -> impl In
 #[component]
 fn LigneMembreCours(
     m: MembreEffectif,
+    gele: bool,
     espace: Uuid,
     animateur: bool,
     motif: RwSignal<String>,
@@ -146,6 +162,7 @@ fn LigneMembreCours(
             <span class="documents__note">
                 {libelle_role(&role)}
                 {eleve.then_some(" · élève")}
+                {gele.then_some(" · en lecture seule")}
                 {m.origine.as_deref().map(|o| if o == "ajoute" { " · ajouté à la main" } else { " · automatique" })}
             </span>
             {animateur.then(|| view! {
@@ -154,6 +171,12 @@ fn LigneMembreCours(
                         session::client().espace_cours_role(espace, pid, autre_role).await?;
                         Ok("Rôle modifié.".to_string())
                     }))>{if autre_role == "lecteur" { "Passer en lecture" } else { "Laisser contribuer" }}</Bouton>
+                    {eleve.then(|| view! {
+                        <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| ecriture.lancer(async move {
+                            session::client().espaces_geler(espace, pid, !gele).await?;
+                            Ok(if gele { "Élève de nouveau libre de déposer et commenter.".to_string() } else { "Élève mis en lecture seule.".to_string() })
+                        }))>{if gele { "Lever la lecture seule" } else { "Suspendre ses dépôts" }}</Bouton>
+                    })}
                     {(!eleve && role != "animateur").then(|| view! {
                         <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| ecriture.lancer(async move {
                             session::client().espace_cours_transferer(espace, pid).await?;
