@@ -11,6 +11,13 @@ fn mail(p: &str) -> String {
     format!("{p}-{}@exemple.test", Uuid::new_v4().simple())
 }
 
+fn avec_lien(lien: &str, email: &str, personnes: i32) -> InvRepondreBody {
+    InvRepondreBody {
+        jeton: Some(lien.split_once("#lien=").expect("jeton dans le fragment").1.to_string()),
+        ..reponse("", "", email, personnes)
+    }
+}
+
 fn evenement() -> InvEvenementBody {
     let debut = Utc::now() + Duration::days(20);
     InvEvenementBody {
@@ -31,9 +38,9 @@ fn evenement() -> InvEvenementBody {
 
 fn reponse(prenom: &str, nom: &str, email: &str, personnes: i32) -> InvRepondreBody {
     InvRepondreBody {
+        jeton: None,
         prenom: prenom.into(),
         nom: nom.into(),
-        naissance: None,
         email: email.into(),
         presence: true,
         personnes,
@@ -61,11 +68,13 @@ async fn invitation_de_bout_en_bout() {
                         prenom: "Zoé".into(),
                         nom: "Invitée".into(),
                         naissance,
+                        email: None,
                     },
                     InvPersonneBody {
                         prenom: "Léo".into(),
                         nom: "Convié".into(),
                         naissance,
+                        email: None,
                     },
                 ],
             },
@@ -87,30 +96,36 @@ async fn invitation_de_bout_en_bout() {
     ent.inv_statut(etab, a, ar, id, "publie").await.unwrap();
     assert!(ent.inv_publique(etab, &slug).await.unwrap().ouvert);
 
+    let d = ent.inv_detail(etab, a, ar, id).await.unwrap();
+    let invite = |p: &str| d.invites.iter().find(|i| i.prenom == p).unwrap().id;
+    let (zoe, leo) = (invite("Zoé"), invite("Léo"));
     let famille = mail("famille");
-    // Inconnu de la liste : rien n'est écrit, aucun courriel.
+    // Connaître le nom ne suffit plus : sans lien, rien n'est écrit.
     assert!(ent
-        .inv_repondre(etab, &slug, &reponse("Ana", "Personne", &famille, 2))
+        .inv_repondre(etab, &slug, &reponse("Zoé", "Invitée", &famille, 2))
         .await
         .is_err());
-    ent.inv_repondre(etab, &slug, &reponse("zoe", "INVITEE", &famille, 3))
-        .await
-        .unwrap();
+    let ancien = ent.inv_lien_creer(etab, a, ar, zoe).await.unwrap();
+    let lien_zoe = ent.inv_lien_creer(etab, a, ar, zoe).await.unwrap();
+    // Le lien remplacé ne vaut plus.
+    assert!(ent.inv_repondre(etab, &slug, &avec_lien(&ancien, &famille, 1)).await.is_err());
+    ent.inv_repondre(etab, &slug, &avec_lien(&lien_zoe, &famille, 3)).await.unwrap();
     ent.expedier_envois_accueil_public(500).await.unwrap();
     assert!(courriels_vers(&ent, &famille) > 0);
-
-    // Un tiers qui connaît le nom ne peut pas écraser la réponse.
+    let jeton = lien_zoe.split_once("#lien=").unwrap().1;
+    let vu = ent.inv_lien_consulter(etab, &slug, jeton).await.unwrap();
+    assert_eq!((vu.prenom.as_str(), vu.presence, vu.personnes), ("Zoé", Some(true), 3));
+    ent.inv_repondre(etab, &slug, &avec_lien(&lien_zoe, &famille, 4)).await.unwrap();
+    // Il ne reste qu'une place : deux de plus sont refusées.
+    let lien_leo = ent.inv_lien_creer(etab, a, ar, leo).await.unwrap();
     assert!(ent
-        .inv_repondre(etab, &slug, &reponse("Zoé", "Invitée", &mail("tiers"), 1))
+        .inv_repondre(etab, &slug, &avec_lien(&lien_leo, &mail("autre"), 2))
         .await
         .is_err());
-    // La même adresse la modifie, sans doublon.
-    ent.inv_repondre(etab, &slug, &reponse("Zoé", "Invitée", &famille, 4))
-        .await
-        .unwrap();
-    // Il ne reste qu'une place : deux de plus sont refusées.
+    // Un lien annulé ne vaut plus.
+    ent.inv_lien_annuler(etab, a, ar, leo).await.unwrap();
     assert!(ent
-        .inv_repondre(etab, &slug, &reponse("Léo", "Convié", &mail("autre"), 2))
+        .inv_repondre(etab, &slug, &avec_lien(&lien_leo, &mail("autre"), 1))
         .await
         .is_err());
     let d = ent.inv_detail(etab, a, ar, id).await.unwrap();
@@ -120,7 +135,6 @@ async fn invitation_de_bout_en_bout() {
     );
 
     // L'équipe saisit une réponse reçue au téléphone.
-    let leo = d.invites.iter().find(|i| i.prenom == "Léo").unwrap().id;
     ent.inv_saisir(
         etab,
         a,
@@ -142,7 +156,7 @@ async fn invitation_de_bout_en_bout() {
 
     ent.inv_statut(etab, a, ar, id, "clos").await.unwrap();
     assert!(ent
-        .inv_repondre(etab, &slug, &reponse("Zoé", "Invitée", &famille, 1))
+        .inv_repondre(etab, &slug, &avec_lien(&lien_zoe, &famille, 1))
         .await
         .is_err());
 
@@ -227,16 +241,20 @@ async fn un_eleve_protege_est_indiscernable_d_un_inconnu() {
     .await
     .unwrap();
 
-    let email = mail("parent-ecarte");
-    let inconnu = ent
-        .inv_repondre(etab, &slug, &reponse("Aucun", "Personne", &email, 1))
-        .await
-        .expect_err("inconnu refusé");
-    let protege = ent
-        .inv_repondre(etab, &slug, &reponse(&prenom, &nom, &email, 1))
-        .await
-        .expect_err("protégé refusé de la même façon");
-    assert_eq!(inconnu.to_string(), protege.to_string());
+    // Ni lien à l'envoi, ni renvoi, et un lien posé avant la protection ne vaut plus.
+    let _ = (prenom.as_str(), eleve);
+    let (envoyes, _) = ent.inv_envoyer_liens(etab, c.direction.user_id, "direction", id).await.unwrap();
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    let pose: Option<String> = sqlx::query_scalar(
+        "SELECT lien_hash FROM ent_inv_invite WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(invite)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    drop(tx);
+    assert!(pose.is_none(), "élève protégé contacté ({envoyes} envois)");
 
     // Le secrétariat, tiers, ne voit ni son nom ni sa fiche dans la liste ni dans l'export.
     let tiers = (c.administratif.user_id, "administratif");

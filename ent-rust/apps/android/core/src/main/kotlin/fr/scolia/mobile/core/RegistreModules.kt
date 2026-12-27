@@ -128,6 +128,8 @@ object RegistreModules {
         DroitsDonnees.DECLARATION,
         PropositionsDossier.DECLARATION,
         EdtMobile.DECLARATION_DEMAIN,
+        MesInvitations.DECLARATION,
+        NoteService.DECLARATION,
         DemandesFamille.DECLARATION,
         Procurations.DECLARATION,
         InclusionMesures.DECLARATION,

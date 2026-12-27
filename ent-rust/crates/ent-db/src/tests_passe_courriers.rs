@@ -198,9 +198,9 @@ fn evenement(liste_obligatoire: bool) -> InvEvenementBody {
 
 fn reponse(prenom: &str, nom: &str, personnes: i32) -> InvRepondreBody {
     InvRepondreBody {
+        jeton: None,
         prenom: prenom.into(),
         nom: nom.into(),
-        naissance: None,
         email: format!("famille-{}@exemple.test", Uuid::new_v4().simple()),
         presence: true,
         personnes,
@@ -223,6 +223,7 @@ async fn l_invitation_ne_revele_ni_la_liste_ni_l_eleve_protege() {
             prenom: "Ada".into(),
             nom: "Listee".into(),
             naissance: None,
+            email: None,
         }],
     };
     ent.inv_ajouter_invites(etab, a, ar, id, &invites)

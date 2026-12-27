@@ -1647,10 +1647,14 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/portes-ouvertes/lien/avis"),
     // Invitations à un événement : page publique d'un événement publié et réponse sans compte (identification par deux
     // critères sur trois), établissement tiré de l'adresse, débit limité ; aucune donnée personnelle en lecture.
+    // Écran du hall (socle 17, AN12) : jeton d'appareil haché et révocable dans le corps, débit limité, no-store.
+    ("POST", "/affichage/flux"),
     ("GET", "/offres-partenaires"),
     ("GET", "/offres-partenaires/{slug}"),
     ("GET", "/invitation-evenement/{slug}"),
     ("POST", "/invitation-evenement/{slug}/reponses"),
+    ("POST", "/invitation-evenement/{slug}/lien/consulter"),
+    ("POST", "/invitation-evenement/{slug}/lien/renvoyer"),
 ];
 /// Pages HTML de l'application (coquilles sans donnée) servies par `ui_page`.
 const HANDLERS_PUBLICS: &[&str] = &["ui_page"];

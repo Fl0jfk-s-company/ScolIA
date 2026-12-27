@@ -18,7 +18,7 @@ use std::collections::BTreeSet;
 use chrono::{DateTime, NaiveDate, Utc};
 use domain_eleve::publication::{
     empreinte_diffusion, empreinte_version, plan_affichage, plan_contenu, plan_epingle, plan_motif, plan_programmation,
-    validation_requise_au_dela, StatutPublication, TypeCorrection, EPINGLES_MAX,
+    validation_requise_au_dela, StatutPublication, TypeCorrection,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -106,6 +106,7 @@ impl PgEnt {
         if b.auteur != user {
             return Err(introuvable());
         }
+        crate::publications::exiger_circuit_ordinaire(&mut tx, etab, id, false).await?;
         let actuel = StatutPublication::parse(&b.statut).ok_or(EntDbError::ConflitDossier("état inconnu"))?;
         if !actuel.peut_passer_a(StatutPublication::Soumise) {
             return Err(EntDbError::ConflitDossier("seul un brouillon ou une publication renvoyée se soumet"));
@@ -118,7 +119,7 @@ impl PgEnt {
         sqlx::query(
             "UPDATE ent_pub_publication
                 SET statut = 'soumise', soumise_le = now(), soumise_empreinte = $3, renvoi_commentaire = NULL,
-                    modifie_le = now()
+                    accord_version = NULL, modifie_le = now()
               WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(etab)
@@ -132,14 +133,21 @@ impl PgEnt {
     }
 
     /// Droit de valider : portée établissement (`annonces.publier` sans limite) et personne distincte de l'auteur.
-    async fn valideur(&self, etab: Uuid, user: Uuid, role: &str, auteur: Uuid) -> Result<(), EntDbError> {
-        if self.limite_publieur(etab, user, role).await?.is_some() {
-            return Err(EntDbError::Forbidden);
-        }
+    pub(crate) async fn valideur(&self, etab: Uuid, user: Uuid, role: &str, auteur: Uuid, id: Uuid) -> Result<(), EntDbError> {
         if user == auteur {
             return Err(EntDbError::Forbidden);
         }
-        Ok(())
+        match self.limite_publieur(etab, user, role).await {
+            Ok(None) => return Ok(()),
+            Ok(Some(_)) | Err(EntDbError::Forbidden) => {}
+            Err(e) => return Err(e),
+        }
+        // Délégation datée de la rubrique (« la CPE valide la vie scolaire »).
+        let mut conn = TenantTx::begin(self.pool(), etab).await?;
+        if crate::publications_an2b::delegation_couvre(&mut conn, etab, user, id).await? {
+            return Ok(());
+        }
+        Err(EntDbError::Forbidden)
     }
 
     /// Valide ce qu'on a vu : l'empreinte confirmée doit être celle de l'aperçu recalculé maintenant.
@@ -153,10 +161,7 @@ impl PgEnt {
     ) -> Result<PublicationVue, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let b = charger(&mut tx, etab, id, true).await?;
-        self.valideur(etab, user, role, b.auteur).await.map_err(|e| match e {
-            EntDbError::Forbidden if b.auteur == user => EntDbError::Forbidden,
-            e => e,
-        })?;
+        self.valideur(etab, user, role, b.auteur, id).await?;
         if b.statut != "soumise" {
             return Err(EntDbError::ConflitDossier("cette publication n'est pas en attente de validation"));
         }
@@ -199,12 +204,12 @@ impl PgEnt {
         let commentaire = plan_motif(commentaire).map_err(refus)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let b = charger(&mut tx, etab, id, true).await?;
-        self.valideur(etab, user, role, b.auteur).await?;
+        self.valideur(etab, user, role, b.auteur, id).await?;
         if b.statut != "soumise" {
             return Err(EntDbError::ConflitDossier("cette publication n'est pas en attente de validation"));
         }
         sqlx::query(
-            "UPDATE ent_pub_publication SET statut = 'renvoyee', renvoi_commentaire = $3, modifie_le = now()
+            "UPDATE ent_pub_publication SET statut = 'renvoyee', renvoi_commentaire = $3, accord_version = NULL, modifie_le = now()
               WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(etab)
@@ -224,10 +229,25 @@ impl PgEnt {
         user: Uuid,
         role: &str,
     ) -> Result<Vec<PublicationVue>, EntDbError> {
-        if self.limite_publieur(etab, user, role).await?.is_some() {
-            return Err(EntDbError::Forbidden);
-        }
+        let complet = match self.limite_publieur(etab, user, role).await {
+            Ok(limite) => limite.is_none(),
+            Err(EntDbError::Forbidden) => false,
+            Err(e) => return Err(e),
+        };
         let mut conn = TenantTx::begin(self.pool(), etab).await?;
+        if !complet {
+            let delegue: Option<(i32,)> = sqlx::query_as(
+                "SELECT 1 FROM ent_pub_validation_delegation WHERE etablissement_id = $1 AND user_id = $2
+                    AND revoquee_le IS NULL AND ent_aujourdhui_etab($1) BETWEEN debut AND fin LIMIT 1",
+            )
+            .bind(etab)
+            .bind(user)
+            .fetch_optional(&mut *conn)
+            .await?;
+            if delegue.is_none() {
+                return Err(EntDbError::Forbidden);
+            }
+        }
         let lignes: Vec<LignePub> = sqlx::query_as(&format!(
             "{SELECT_PUB} WHERE p.etablissement_id = $1 AND p.statut = 'soumise' AND p.auteur_user_id <> $2
               ORDER BY p.soumise_le, p.id LIMIT 200"
@@ -238,6 +258,9 @@ impl PgEnt {
         .await?;
         let mut out = Vec::with_capacity(lignes.len());
         for l in lignes {
+            if !complet && !crate::publications_an2b::delegation_couvre(&mut conn, etab, user, l.id).await? {
+                continue;
+            }
             let c = criteres_de(&mut conn, etab, l.id).await?;
             out.push(vue_de(l, c));
         }
@@ -262,6 +285,7 @@ impl PgEnt {
         if b.auteur != user {
             return Err(introuvable());
         }
+        crate::publications::exiger_circuit_ordinaire(&mut tx, etab, id, true).await?;
         let reprogrammation = b.statut == "programmee" && b.reconfirmation;
         if !(matches!(b.statut.as_str(), "brouillon" | "validee") || reprogrammation) {
             return Err(EntDbError::ConflitDossier("cette publication ne se programme pas dans son état"));
@@ -281,6 +305,7 @@ impl PgEnt {
         if b.public != domain_eleve::publication::PublicVise::Personnels
             && b.valide_par.is_none()
             && validation_requise_au_dela(&criteres, nb_users.len(), seuil)
+            && !crate::publications_an2b::dispense(&mut tx, etab, role).await?
         {
             return Err(EntDbError::ConflitDossier(
                 "cette publication touche l'établissement entier ou un large public : la soumettre à validation",
@@ -454,6 +479,10 @@ impl PgEnt {
                 .bind(b.auteur)
                 .fetch_optional(&mut *tx)
                 .await?;
+        let dispensee = match &role {
+            Some((r,)) => crate::publications_an2b::dispense(&mut tx, etab, r).await?,
+            None => false,
+        };
         let resolu = match role {
             None => None,
             Some((role,)) => match self.limite_publieur(etab, b.auteur, &role).await {
@@ -477,6 +506,7 @@ impl PgEnt {
                 && !domain_eleve::publication::variation_depasse(prevu.unwrap_or(0).max(0) as usize, nb.len())
                 && (b.public == domain_eleve::publication::PublicVise::Personnels
                     || b.valide_par.is_some()
+                    || dispensee
                     || !validation_requise_au_dela(criteres, nb.len(), seuil))
         });
         if !tenir {
@@ -560,9 +590,19 @@ impl PgEnt {
         }
         let (aujourdhui,): (NaiveDate,) =
             sqlx::query_as("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(&mut *tx).await?;
+        let jours_max =
+            crate::structure_etab::structure::entier(&mut tx, etab, "publications.epingle_jours_max").await?;
+        let epingles_max =
+            crate::structure_etab::structure::entier(&mut tx, etab, "publications.epingles_max").await?;
         let fin = match jusqu_au {
             None => None,
-            Some(j) => Some(plan_epingle(aujourdhui, j).map_err(refus)?),
+            Some(j) => {
+                let j = plan_epingle(aujourdhui, j).map_err(refus)?;
+                if j > aujourdhui + chrono::Duration::days(jours_max) {
+                    return Err(EntDbError::SaisieInvalide("cette épingle dépasse la durée réglée par l'établissement"));
+                }
+                Some(j)
+            }
         };
         if fin.is_some() {
             // Le destinataire qui en verrait déjà deux autres n'en verrait pas une troisième en tête.
@@ -582,9 +622,9 @@ impl PgEnt {
             .bind(aujourdhui)
             .fetch_one(&mut *tx)
             .await?;
-            if pire.unwrap_or(0) >= EPINGLES_MAX {
+            if pire.unwrap_or(0) >= epingles_max {
                 return Err(EntDbError::ConflitDossier(
-                    "deux publications sont déjà épinglées pour une partie de ce public : en désépingler une",
+                    "le nombre de publications épinglées réglé est atteint pour une partie de ce public : en désépingler une",
                 ));
             }
         }
@@ -626,6 +666,7 @@ impl PgEnt {
         if b.auteur != user {
             return Err(introuvable());
         }
+        crate::publications::exiger_circuit_ordinaire(&mut tx, etab, id, false).await?;
         if b.statut != "publiee" {
             return Err(EntDbError::ConflitDossier("seule une publication en ligne se corrige"));
         }

@@ -894,6 +894,18 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
             }
         });
     }
+    // Socle 17, AN6 : résumé hebdomadaire des publications non lues (jour et heure réglés par l'établissement).
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("publications.resume", &instance_id(), || ent.pub_resume_tache()).await.transpose() {
+                    tracing::warn!("résumé hebdomadaire des publications : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(900)).await;
+            }
+        });
+    }
     // Socle 27 : alertes à 10 puis 3 jours de l'échéance d'une demande de droits. Idempotent.
     {
         let ent = state.ent.clone();

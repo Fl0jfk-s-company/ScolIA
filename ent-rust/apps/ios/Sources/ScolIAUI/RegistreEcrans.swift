@@ -42,6 +42,8 @@ enum RegistreEcrans {
             ecranMonService,
             ecranCourrier,
             ecranAnnonces,
+            ecranMesInvitations,
+            ecranNoteService,
             ecranCantine,
             ecranCompetences,
             ecranDisciplineFamille,

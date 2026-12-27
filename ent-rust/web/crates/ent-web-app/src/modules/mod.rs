@@ -99,6 +99,7 @@ pub mod evaluations_pilotage;
 pub mod evaluations_rattrapages;
 pub mod evaluations_seances;
 pub mod evaluations_secretariat;
+pub mod evenements_invitations;
 pub mod examens;
 pub mod examens_centre;
 pub mod examens_certifs;

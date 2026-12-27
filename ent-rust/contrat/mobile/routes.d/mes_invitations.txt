@@ -1,0 +1,3 @@
+# Invitations reçues à un événement (lot AN10), tous les profils : lire les siennes et répondre pour soi.
+GET /invitations/miennes
+POST /invitations/{id}/reponse

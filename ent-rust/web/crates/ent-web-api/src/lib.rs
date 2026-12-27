@@ -135,6 +135,7 @@ mod evaluations_v5;
 mod evaluations_v6;
 mod evaluations_v7;
 mod evaluations_v8;
+mod evenements_invitations;
 mod examens;
 mod examens_centre;
 mod examens_certifs_ceremonie;
@@ -307,6 +308,9 @@ pub mod pilotage;
 mod planning_service;
 mod portail;
 mod publications;
+mod publications_an6;
+mod publications_an8;
+mod publications_medias;
 mod referentiel;
 mod referentiel_admin;
 mod registre_statistiques;
@@ -507,6 +511,10 @@ pub use parcours::{
 };
 pub use personnels_arrivee::{lire_correspondances, ResultatCreationAgent};
 pub use publications::lien_preuve_diffusion;
+pub use publications_medias::{
+    adresse_image_publication, lien_courriers_publication, ImagePublicationDto,
+    SignalementImageDto, TraductionDto,
+};
 pub use registre_statistiques::{
     adresse_export_employeur, adresse_registre_csv, LigneRegistreAppel, StatClasseAssiduite,
     StatJourAssiduite, StatNiveauAssiduite, StatistiquesAssiduite,
@@ -640,6 +648,7 @@ pub use ent_types::ecole::{
     TableauEcolesDto as TableauEcolesApi,
 };
 pub use ent_types::edt::EdtCreneauDto as Creneau;
+pub use ent_types::evenements_invitations as types_evenements_invitations;
 /// Types des finances (S2-9), partagés avec `ent-api`.
 pub use ent_types::finances as types_finances;
 pub use ent_types::finances_auto as types_finances_auto;
@@ -676,6 +685,7 @@ pub use ent_types::vie_scolaire::{
     SeanceSansAppelDto as SeanceSansAppel, TableauJourDto as TableauJour,
     VerificationAppelsDto as VerificationAppels,
 };
+pub use evenements_invitations::adresse_export_invites;
 pub use finances_comptes::{
     SaisieDemandeRepartition, SaisieDesignation, SaisieOrganisme, SaisiePart, SaisiePiece,
     SaisiePriseEnCharge,

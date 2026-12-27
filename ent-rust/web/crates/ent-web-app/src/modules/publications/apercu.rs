@@ -148,6 +148,8 @@ pub fn PanneauApercu(
             <ul>
                 {lignes_apercu(&apercu).into_iter().map(|l| view! { <li>{l}</li> }).collect_view()}
             </ul>
+            <super::an6::Budget id=id/>
+            {valideur.then(|| view! { <super::an6::ModifierEtRenvoyer p=p.clone() signal=signal ecriture=ecriture/> })}
             {obstacle(&apercu).map(|m| view! { <p class="texte-attenue" role="status">{m}</p> })}
             {move || erreur.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
             {(!valideur && !publiable && p.statut == "programmee").then(|| view! {
