@@ -331,7 +331,7 @@ fn Formulaire(mode: Mode) -> impl IntoView {
                     on:change=choisir_fichier
                 />
                 <p id="msg-fichier-aide" class="ui-champ__aide">
-                    {format!("PDF, JPEG, PNG ou texte, {} au maximum.", taille_lisible(PIECE_MAX_OCTETS as i64))}
+                    {format!("PDF, image, texte ou document bureautique, {} au maximum.", taille_lisible(PIECE_MAX_OCTETS as i64))}
                 </p>
                 {move || erreur_fichier.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
                 {move || {

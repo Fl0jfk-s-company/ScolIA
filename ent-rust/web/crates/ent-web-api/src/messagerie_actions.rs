@@ -145,6 +145,11 @@ pub struct BilanRedistribution {
     pub clos: usize,
 }
 
+#[derive(serde::Deserialize)]
+struct IdentifiantCree {
+    id: Uuid,
+}
+
 impl ApiClient {
     pub async fn vigilance_messagerie(&self) -> Result<Vec<SignalVigilance>, ApiError> {
         self.appel(Methode::Get, "/messagerie/vigilance", None)
@@ -318,12 +323,75 @@ impl ApiClient {
         fil_id: Uuid,
         motif: &str,
     ) -> Result<SignalementPose, ApiError> {
+        self.signaler_message(fil_id, None, motif).await
+    }
+
+    /// Signale un message précis d'une conversation (ou toute la conversation si `message_id` est absent).
+    pub async fn signaler_message(
+        &self,
+        fil_id: Uuid,
+        message_id: Option<Uuid>,
+        motif: &str,
+    ) -> Result<SignalementPose, ApiError> {
         self.appel(
             Methode::Post,
             &format!("/messagerie/fils/{fil_id}/signalements"),
-            Some(serde_json::json!({ "motif": motif })),
+            Some(serde_json::json!({ "message_id": message_id, "motif": motif })),
         )
         .await
+    }
+
+    /// `POST /messagerie/fils/{id}/fusionner` : les messages de `absorbe` rejoignent `garde`, qui reste seul.
+    pub async fn fusionner_conversations(
+        &self,
+        garde: Uuid,
+        absorbe: Uuid,
+    ) -> Result<usize, ApiError> {
+        #[derive(serde::Deserialize)]
+        struct Fusion {
+            messages_deplaces: usize,
+        }
+        let f: Fusion = self
+            .appel(
+                Methode::Post,
+                &format!("/messagerie/fils/{garde}/fusionner"),
+                Some(serde_json::json!({ "absorbe": absorbe })),
+            )
+            .await?;
+        Ok(f.messages_deplaces)
+    }
+
+    /// `POST /messagerie/fils/{id}/scinder` : le message et les suivants partent dans une nouvelle conversation.
+    pub async fn scinder_conversation(
+        &self,
+        fil_id: Uuid,
+        a_partir_du_message: Uuid,
+        nouveau_sujet: &str,
+    ) -> Result<Uuid, ApiError> {
+        let cree: IdentifiantCree = self
+            .appel(
+                Methode::Post,
+                &format!("/messagerie/fils/{fil_id}/scinder"),
+                Some(serde_json::json!({
+                    "a_partir_du_message": a_partir_du_message,
+                    "nouveau_sujet": nouveau_sujet,
+                })),
+            )
+            .await?;
+        Ok(cree.id)
+    }
+
+    /// `POST /messagerie/fils/{id}/separer` : le responsable connecté obtient sa propre copie de la conversation
+    /// commune ; les nouveaux messages ne sont plus partagés.
+    pub async fn separer_conversation(&self, fil_id: Uuid) -> Result<Uuid, ApiError> {
+        let cree: IdentifiantCree = self
+            .appel(
+                Methode::Post,
+                &format!("/messagerie/fils/{fil_id}/separer"),
+                Some(serde_json::json!({ "comptes": [] })),
+            )
+            .await?;
+        Ok(cree.id)
     }
 
     /// `GET /messages/flux` : y a-t-il du nouveau depuis `apres` ? Jamais de contenu. Sans `apres`, rend seulement le

@@ -16,7 +16,7 @@ use leptos_router::hooks::{use_navigate, use_params_map};
 use uuid::Uuid;
 
 use super::fichiers::{enregistrer_telechargement, lire_fichier_choisi, FichierChoisi, Lecture};
-use super::gestes::{GestesConversation, GestesMessage};
+use super::gestes::{GestesConversation, GestesLigne, GestesMessage};
 use super::modele::{
     arret_definitif, auteur_affiche, en_local, libelle_accuses, libelle_date_heure,
     message_apres_envoi, nom_fichier_sur, ordonner_messages, taille_lisible, valider_dossier,
@@ -495,7 +495,7 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
                 <For
                     each=move || messages.get()
                     key=|m| (m.id, m.nb_accuses, m.pieces.len(), m.corps.clone(), format!("{:?}", m.traduction))
-                    children=move |m| view! { <LigneMessage message=m mon_id=mon_id telechargement=telechargement telecharger=telecharger recharger=recharger en_demande=en_demande traduire=traduire signaler=signaler/> }
+                    children=move |m| view! { <LigneMessage premier=messages.with_untracked(|l| l.first().is_some_and(|p| p.id == m.id)) message=m mon_id=mon_id telechargement=telechargement telecharger=telecharger recharger=recharger en_demande=en_demande traduire=traduire signaler=signaler/> }
                 />
             </ol>
             <GestesConversation fil_id=Signal::derive(fil_id) recharger=recharger/>
@@ -540,7 +540,7 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
                         on:change=choisir_fichier
                     />
                     <p id="msg-fichier-aide" class="ui-champ__aide">
-                        {format!("PDF, JPEG, PNG ou texte, {} au maximum.", taille_lisible(PIECE_MAX_OCTETS as i64))}
+                        {format!("PDF, image, texte ou document bureautique, {} au maximum.", taille_lisible(PIECE_MAX_OCTETS as i64))}
                     </p>
                     {move || erreur_fichier.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
                     {move || {
@@ -615,6 +615,7 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
 
 #[component]
 fn LigneMessage(
+    premier: bool,
     message: MessageFil,
     mon_id: Memo<Option<Uuid>>,
     telechargement: RwSignal<Option<Uuid>>,
@@ -679,6 +680,7 @@ fn LigneMessage(
                 })}
                 {accuse.map(|a| view! { <p class="msg__accuse">{a}</p> })}
                 {(mien && message.corps != "Message retiré par son auteur.").then(|| view! { <GestesMessage message_id=message.id corps=message.corps.clone() recharger=recharger/> })}
+                <GestesLigne fil_id=message.fil_id message_id=message.id mien=mien premier=premier recharger=recharger/>
             </article>
         </li>
     }
