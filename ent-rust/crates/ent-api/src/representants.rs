@@ -75,7 +75,7 @@ fn cree(r: Result<Uuid, EntDbError>) -> Res<(StatusCode, Json<Cree>)> {
 async fn espace(State(st): State<AppState>, s: EntSession) -> Res<Json<EspaceRepresentants>> {
     json(
         st.ent
-            .representants_espace(s.etablissement_id, s.user_id)
+            .representants_espace(s.etablissement_id, s.user_id, &s.role)
             .await,
     )
 }

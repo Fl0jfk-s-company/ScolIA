@@ -55,6 +55,8 @@ pub struct Publication {
     pub texte: String,
     pub publie_le: DateTime<Utc>,
     pub de_moi: bool,
+    /// Je peux la retirer : c'est la mienne, ou je gère les instances.
+    pub retirable: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -220,8 +222,10 @@ async fn avertir(conn: &mut PgConnection, etab: Uuid, objet: Uuid, cle: String, 
 }
 
 impl PgEnt {
-    /// Tout ce que mon compte voit : à qui écrire, mes fils, les publications qui me concernent.
-    pub async fn representants_espace(&self, etab: Uuid, user: Uuid) -> Result<EspaceRepresentants, EntDbError> {
+    /// Tout ce que mon compte voit : à qui écrire, mes fils, les publications qui me concernent (toutes pour la
+    /// direction, qui peut les retirer).
+    pub async fn representants_espace(&self, etab: Uuid, user: Uuid, role: &str) -> Result<EspaceRepresentants, EntDbError> {
+        let gere = self.a_action_etablissement(etab, user, role, Action::InstancesGerer).await?;
         let jour = domain_eleve::horloge::jour_paris();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p = perimetre(&mut tx, etab, user, jour).await?;
@@ -241,8 +245,12 @@ impl PgEnt {
         for (c, _) in &p.classes_representees {
             miennes.push(destination(&mut tx, etab, Some(*c), jour).await?);
         }
-        let lignes = sqlx::query("SELECT id, classe_id, auteur_user_id, sujet, cree_le FROM ent_representant_fil WHERE etablissement_id = $1 ORDER BY cree_le DESC LIMIT 500")
+        let representees: Vec<Uuid> = p.classes_representees.iter().map(|c| c.0).collect();
+        let lignes = sqlx::query("SELECT id, classe_id, auteur_user_id, sujet, cree_le FROM ent_representant_fil WHERE etablissement_id = $1 AND (auteur_user_id = $2 OR classe_id = ANY($3) OR (classe_id IS NULL AND $4)) ORDER BY cree_le DESC LIMIT 500")
             .bind(etab)
+            .bind(user)
+            .bind(&representees)
+            .bind(p.etablissement_depuis.is_some())
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
@@ -251,7 +259,7 @@ impl PgEnt {
             let classe: Option<Uuid> = l.get("classe_id");
             let auteur: Uuid = l.get("auteur_user_id");
             let cree: DateTime<Utc> = l.get("cree_le");
-            let recu = auteur != user && p.represente(classe).is_some_and(|d| cree.date_naive() >= d);
+            let recu = auteur != user && p.represente(classe).is_some_and(|d| domain_eleve::horloge::date_paris(cree) >= d);
             if auteur != user && !recu {
                 continue;
             }
@@ -269,8 +277,13 @@ impl PgEnt {
             }
             fils.push(FilRep { id, sujet: l.get("sujet"), destinataire: libelle_boite(&mut tx, etab, classe).await?, recu, messages });
         }
-        let lignes = sqlx::query("SELECT id, classe_id, auteur_user_id, titre, texte, publie_le FROM ent_representant_publication WHERE etablissement_id = $1 AND retire_le IS NULL ORDER BY publie_le DESC LIMIT 200")
+        let lignes = sqlx::query("SELECT id, classe_id, auteur_user_id, titre, texte, publie_le FROM ent_representant_publication WHERE etablissement_id = $1 AND retire_le IS NULL AND ($2 OR auteur_user_id = $3 OR classe_id = ANY($4) OR classe_id = ANY($5) OR (classe_id IS NULL AND $6)) ORDER BY publie_le DESC LIMIT 200")
             .bind(etab)
+            .bind(gere)
+            .bind(user)
+            .bind(&representees)
+            .bind(&p.classes_enfants)
+            .bind(p.famille || p.etablissement_depuis.is_some())
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
@@ -278,13 +291,6 @@ impl PgEnt {
         for l in lignes {
             let classe: Option<Uuid> = l.get("classe_id");
             let auteur: Uuid = l.get("auteur_user_id");
-            let concerne = match classe {
-                None => p.famille,
-                Some(c) => p.classes_enfants.contains(&c),
-            };
-            if !(concerne || auteur == user || p.represente(classe).is_some()) {
-                continue;
-            }
             publications.push(Publication {
                 id: l.get("id"),
                 destinataire: libelle_boite(&mut tx, etab, classe).await?,
@@ -293,6 +299,7 @@ impl PgEnt {
                 texte: l.get("texte"),
                 publie_le: l.get("publie_le"),
                 de_moi: auteur == user,
+                retirable: gere || auteur == user,
             });
         }
         tx.commit().await.map_err(db)?;
@@ -362,7 +369,7 @@ impl PgEnt {
             .map_err(db)?;
         let (classe, auteur, cree) = f.ok_or_else(introuvable)?;
         let p = perimetre(&mut tx, etab, user, jour).await?;
-        if auteur != user && !p.represente(classe).is_some_and(|d| cree.date_naive() >= d) {
+        if auteur != user && !p.represente(classe).is_some_and(|d| domain_eleve::horloge::date_paris(cree) >= d) {
             return Err(introuvable());
         }
         let message = Uuid::new_v4();

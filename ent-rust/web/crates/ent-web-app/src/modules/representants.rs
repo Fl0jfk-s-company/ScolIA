@@ -3,7 +3,9 @@
 
 use chrono::Utc;
 use ent_web_api::{DestinationRep, FilRep, ScrutinSeance};
-use ent_web_ui::{Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Variante};
+use ent_web_ui::{
+    Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Variante, ZoneTexte,
+};
 use leptos::prelude::*;
 use leptos_meta::Title;
 use serde_json::{json, Value};
@@ -13,6 +15,7 @@ use crate::modules::instances_l28::FormVote;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::temps::a_paris;
 
 pub const ADRESSE_REPRESENTANTS: &str = "/web/representants";
 pub const ADRESSE_DESIGNATIONS: &str = "/web/instances/representants";
@@ -79,9 +82,9 @@ pub fn PageRepresentants() -> impl IntoView {
                             view! {
                                 <li class="pile carte">
                                     <p><strong>{p.titre}</strong></p>
-                                    <p>{format!("{}, {}, le {}", p.auteur, p.destinataire, p.publie_le.format("%d/%m/%Y"))}</p>
+                                    <p>{format!("{}, {}, le {}", p.auteur, p.destinataire, a_paris(p.publie_le).format("%d/%m/%Y"))}</p>
                                     <p class="inst-texte">{p.texte}</p>
-                                    {p.de_moi.then(|| view! { <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours
+                                    {p.retirable.then(|| view! { <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours
                                         on:click=move |_| poster(ecr, format!("/representants/publications/{id}/retrait"), json!({}), "Publication retirée.")>"Retirer"</Bouton> })}
                                 </li>
                             }
@@ -121,14 +124,14 @@ fn Fil(f: FilRep, ecr: Ecriture) -> impl IntoView {
             <p><strong>{f.sujet}</strong>{format!(" · {}", f.destinataire)}{if f.recu { " · reçu comme représentant" } else { "" }}</p>
             <ul>{f.messages.into_iter().map(|m| view! {
                 <li>
-                    <p>{format!("{}, le {}", if m.de_moi { "Vous".to_string() } else { m.auteur }, m.cree_le.format("%d/%m/%Y"))}</p>
+                    <p>{format!("{}, le {}", if m.de_moi { "Vous".to_string() } else { m.auteur }, a_paris(m.cree_le).format("%d/%m/%Y à %H:%M"))}</p>
                     <p class="inst-texte">{m.texte}</p>
                 </li>
             }).collect_view()}</ul>
             <details>
                 <summary>"Répondre"</summary>
                 <form class="fgc-formulaire" on:submit=repondre novalidate=true>
-                    <ChampTexte id=format!("rep-r-{id}") libelle="Votre réponse" valeur=texte requis=true/>
+                    <ZoneTexte id=format!("rep-r-{id}") libelle="Votre réponse" valeur=texte requis=true/>
                     <Bouton soumettre=true en_cours=ecr.en_cours>"Envoyer"</Bouton>
                 </form>
             </details>
@@ -161,7 +164,7 @@ fn FormFil(ecr: Ecriture, destinations: Vec<DestinationRep>) -> impl IntoView {
             <form class="fgc-formulaire" on:submit=envoyer novalidate=true>
                 <Selection id="rep-dest" libelle="À qui" valeur=dest options=options_destinations(&destinations)/>
                 <ChampTexte id="rep-sujet" libelle="Sujet" valeur=sujet requis=true/>
-                <ChampTexte id="rep-texte" libelle="Message" valeur=texte requis=true/>
+                <ZoneTexte id="rep-texte" libelle="Message" valeur=texte requis=true/>
                 {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
                 <Bouton soumettre=true en_cours=ecr.en_cours>"Envoyer"</Bouton>
             </form>
@@ -194,7 +197,7 @@ fn FormPublication(ecr: Ecriture, destinations: Vec<DestinationRep>) -> impl Int
             <form class="fgc-formulaire" on:submit=publier novalidate=true>
                 <Selection id="pub-dest" libelle="Pour" valeur=dest options=options_destinations(&destinations)/>
                 <ChampTexte id="pub-titre" libelle="Titre" valeur=titre requis=true/>
-                <ChampTexte id="pub-texte" libelle="Texte" valeur=texte requis=true/>
+                <ZoneTexte id="pub-texte" libelle="Texte" valeur=texte requis=true/>
                 {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
                 <Bouton soumettre=true en_cours=ecr.en_cours>"Publier"</Bouton>
             </form>

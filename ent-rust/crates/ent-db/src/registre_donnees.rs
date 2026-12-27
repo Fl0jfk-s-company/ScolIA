@@ -2288,7 +2288,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_seance_point", "etablissement", Portee::Etablissement).exc(Exception::SansHorodatage, "point d'ordre du jour, daté par sa séance"),
     t("ent_seance_presence", "etablissement", Portee::Etablissement).perso(),
     t("ent_seance_scrutin", "etablissement", Portee::Etablissement),
-    t("ent_seance_scrutin_bulletin", "etablissement", Portee::Etablissement).exc(Exception::SansHorodatage, "vote secret en séance : un bulletin ne porte ni date ni ordre"),
+    t("ent_seance_scrutin_bulletin", "etablissement", Portee::Etablissement).perso().exc(Exception::SansHorodatage, "vote en séance : un bulletin ne porte ni date ni ordre, et le mandat seulement si le vote est public"),
     t("ent_seance_scrutin_emargement", "etablissement", Portee::Etablissement).perso(),
     t("ent_semaine", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_semaine_type_regle", "evaluations_pedagogie", Portee::Etablissement),

@@ -40,6 +40,7 @@ pub struct PublicationRep {
     pub texte: String,
     pub publie_le: DateTime<Utc>,
     pub de_moi: bool,
+    pub retirable: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
