@@ -46,7 +46,7 @@ struct EcranClassementScans: View {
                 }
                 Button("Choisir des fichiers (PDF, JPEG, PNG)") { importer = true }
                     .buttonStyle(.borderless)
-                    .disabled(envoi || lignes.count >= ClassementScans.fichiersMax)
+                    .disabled(envoi || lignes.filter { !$0.rangee }.count >= ClassementScans.fichiersMax)
                 if let message { Text(message).font(.footnote) }
                 if let erreur { MessageErreur(texte: erreur) }
             }
@@ -103,7 +103,7 @@ struct EcranClassementScans: View {
     }
 
     private func ajouter(_ urls: [URL]) {
-        let place = max(0, ClassementScans.fichiersMax - lignes.count)
+        let place = max(0, ClassementScans.fichiersMax - lignes.filter { !$0.rangee }.count)
         message = urls.count > place ? "Seuls \(ClassementScans.fichiersMax) fichiers au plus sont pris à la fois." : nil
         var nouvelles: [LigneScan] = []
         var suivant = (lignes.map(\.id).max() ?? 0) + 1
@@ -140,7 +140,7 @@ struct EcranClassementScans: View {
                 let acces = l.url.startAccessingSecurityScopedResource()
                 let octets = try? Data(contentsOf: l.url)
                 if acces { l.url.stopAccessingSecurityScopedResource() }
-                let refus = ClassementScans.erreurFichier(type: type, octets: octets?.count ?? 0)
+                let refus = octets.flatMap { ClassementScans.erreurFichier(type: type, octets: $0.count) }
                 guard let octets, refus == nil else {
                     marquer(l.id) { $0.refus = refus ?? "fichier illisible" }
                     ko += 1

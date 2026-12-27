@@ -86,6 +86,8 @@ private class LslLivretGestes(private val modele: AppModele, private val portee:
                 modele.sessionPerdue()
             } catch (e: ErreurApi.AppliTropAncienne) {
                 MiseAJour.exiger(e.message)
+            } catch (e: ErreurApi.HorsLigne) {
+                erreur = LslLivret.MESSAGE_COUPURE
             } catch (e: ErreurApi.Interdit) {
                 erreur = "Cette action n'est pas disponible pour vous."
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -204,7 +206,7 @@ private fun LslDialogueAppreciation(
             OutlinedTextField(
                 texte, { texte = it; g.erreur = null },
                 label = { Text("Appréciation annuelle") },
-                supportingText = { Text("${texte.trim().length} / ${LslLivret.TEXTE_MAX} caractères") },
+                supportingText = { Text("${LslLivret.longueur(texte)} / ${LslLivret.TEXTE_MAX} caractères") },
                 minLines = 4,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -304,7 +306,7 @@ private fun LslDialogueDemande(g: LslLivretGestes, modele: AppModele, m: LslLivr
         OutlinedTextField(
             texte, { texte = it; g.erreur = null },
             label = { Text("Votre question") },
-            supportingText = { Text("${texte.trim().length} / ${LslLivret.MESSAGE_MAX} caractères") },
+            supportingText = { Text("${LslLivret.longueur(texte)} / ${LslLivret.MESSAGE_MAX} caractères") },
             minLines = 3,
             modifier = Modifier.fillMaxWidth(),
         )

@@ -185,6 +185,9 @@ object DisciplineFamille {
 
     private fun longueur(t: String) = t.codePointCount(0, t.length)
 
+    /** Longueur comptée comme le serveur : texte rogné, en caractères (pas en unités UTF-16). */
+    fun longueurDepot(texte: String): Int = longueur(texte.trim())
+
     /** Message prêt à envoyer, ou `null` (geste inconnu, texte vide ou trop long). Le serveur juge ensuite. */
     fun depotObservations(nature: String, texte: String): DepotObservationsBody? {
         if (NATURES_DEPOT.none { it.first == nature }) return null

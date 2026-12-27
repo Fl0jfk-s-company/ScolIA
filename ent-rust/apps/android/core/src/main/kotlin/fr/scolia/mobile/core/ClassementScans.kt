@@ -43,7 +43,7 @@ object ClassementScans {
         c.profil == Profil.PERSONNEL && c.a("documents.deposer")
     }
 
-    /** Fichiers par séance (le web en accepte 40 ; sur téléphone, une pile plus courte). */
+    /** Fichiers en attente à la fois, ceux déjà rangés ne comptent plus (le web en accepte 40 ; sur téléphone, une pile plus courte). */
     const val FICHIERS_MAX = 20
 
     /** Plafond serveur 10 Mio ; marge pour l'encodage base64 du corps. Au-delà, le dépôt se fait sur le web. */
@@ -118,6 +118,18 @@ object ClassementScans {
         octets <= 0 -> "Fichier vide."
         octets > OCTETS_MAX -> "Fichier trop lourd pour le téléphone : déposez-le depuis le web."
         else -> null
+    }
+
+    /** Lit au plus un octet de plus que le plafond : assez pour que [erreurFichier] refuse, sans charger un fichier énorme en mémoire. */
+    fun lireBorne(flux: java.io.InputStream): ByteArray {
+        val sortie = java.io.ByteArrayOutputStream()
+        val tampon = ByteArray(64 * 1024)
+        while (sortie.size() <= OCTETS_MAX) {
+            val n = flux.read(tampon, 0, minOf(tampon.size, OCTETS_MAX + 1 - sortie.size()))
+            if (n < 0) break
+            sortie.write(tampon, 0, n)
+        }
+        return sortie.toByteArray()
     }
 
     /** « Pièce numérisée : assurance.pdf », borné à la longueur acceptée par le serveur. */

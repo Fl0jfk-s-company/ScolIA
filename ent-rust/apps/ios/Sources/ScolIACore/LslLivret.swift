@@ -153,9 +153,12 @@ public enum LslLivret {
     /// Nombre d'appréciations restant à valider dans le cours (aucune, ou en brouillon).
     public static func restantes(_ c: LslLivretCours) -> Int { c.eleves.filter { $0.etat != "validee" }.count }
 
+    /// Longueur comptée comme le serveur : texte rogné, en caractères Unicode (pas en signes affichés).
+    public static func longueur(_ texte: String) -> Int { texte.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count }
+
     /// `nil` : recevable. Le serveur compte les caractères du texte rogné (1 à 600).
     public static func erreurAppreciation(_ texte: String) -> String? {
-        let n = texte.trimmingCharacters(in: .whitespacesAndNewlines).count
+        let n = longueur(texte)
         if n == 0 { return "Rédigez l'appréciation." }
         if n > texteMax { return "L'appréciation ne doit pas dépasser \(texteMax) caractères." }
         return nil
@@ -163,7 +166,7 @@ public enum LslLivret {
 
     /// `nil` : recevable (3 à 800 caractères, comme le serveur).
     public static func erreurMessage(_ texte: String) -> String? {
-        let n = texte.trimmingCharacters(in: .whitespacesAndNewlines).count
+        let n = longueur(texte)
         if n < messageMin { return "Écrivez votre question (au moins \(messageMin) caractères)." }
         if n > messageMax { return "Le message ne doit pas dépasser \(messageMax) caractères." }
         return nil

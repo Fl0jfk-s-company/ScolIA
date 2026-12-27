@@ -60,6 +60,17 @@ class ClassementScansTest {
     }
 
     @Test
+    fun lecture_bornee_au_plafond() {
+        assertEquals(listOf<Byte>(1, 2, 3), ClassementScans.lireBorne(byteArrayOf(1, 2, 3).inputStream()).toList())
+        assertEquals(0, ClassementScans.lireBorne(byteArrayOf().inputStream()).size)
+        // Un flux sans fin (taille non annoncée) s'arrête juste après le plafond, et la ligne est refusée.
+        val sansFin = object : java.io.InputStream() { override fun read() = 7 }
+        val lu = ClassementScans.lireBorne(sansFin)
+        assertEquals(ClassementScans.OCTETS_MAX + 1, lu.size)
+        assertTrue(ClassementScans.erreurFichier("application/pdf", lu.size)!!.contains("web"))
+    }
+
+    @Test
     fun depot_requete_json() = runTest {
         val s = FauxServeur(mapOf("POST /eleves/e1/documents" to ReponseHttp(201, """{"id":"d1","eleve_id":"e1","titre":"t","tiroir":"scolaire","confidentialite":"standard","source":"upload","code":null,"accessible":true}""")))
         val corps = ClassementScans.corps("Bulletin", "b.pdf", "scolaire", "application/pdf", byteArrayOf(1, 2, 3))

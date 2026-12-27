@@ -248,7 +248,7 @@ private fun BoutonObservations(modele: AppModele, p: ProcedureFamille, deposee: 
                 } else {
                     DisciplineFamille.NATURES_DEPOT.forEach { (code, libelle) ->
                         Row(
-                            Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = nature == code, role = Role.RadioButton, onClick = { nature = code; texte = texte.take(DisciplineFamille.maxDepot(code)) }),
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = nature == code, role = Role.RadioButton, onClick = { nature = code }),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(selected = nature == code, onClick = null)
@@ -257,9 +257,11 @@ private fun BoutonObservations(modele: AppModele, p: ProcedureFamille, deposee: 
                     }
                     OutlinedTextField(
                         texte,
-                        { texte = it.take(DisciplineFamille.maxDepot(nature)) },
+                        { texte = it },
                         label = { Text("Votre message") },
-                        supportingText = { Text("${texte.length}/${DisciplineFamille.maxDepot(nature)}") },
+                        // Jamais de coupure du texte saisi ou collé : trop long, le compteur le dit et « Continuer » reste fermé.
+                        isError = DisciplineFamille.longueurDepot(texte) > DisciplineFamille.maxDepot(nature),
+                        supportingText = { Text("${DisciplineFamille.longueurDepot(texte)}/${DisciplineFamille.maxDepot(nature)}") },
                         modifier = Modifier.fillMaxWidth().testTag("observations-texte"),
                     )
                 }

@@ -92,7 +92,7 @@ private struct EcranLslAppreciation: View {
         List {
             Section(cours.libelle) {
                 TextField("Appréciation annuelle", text: $texte, axis: .vertical).lineLimit(4...14)
-                Text(tente && erreurTexte != nil ? (erreurTexte ?? "") : "\(texte.trimmingCharacters(in: .whitespacesAndNewlines).count) / \(LslLivret.texteMax) caractères")
+                Text(tente && erreurTexte != nil ? (erreurTexte ?? "") : "\(LslLivret.longueur(texte)) / \(LslLivret.texteMax) caractères")
                     .font(.footnote).foregroundStyle(tente && erreurTexte != nil ? .red : .secondary)
                 Text("État actuel : \(LslLivret.libelleEtat(eleve.etat)).").font(.footnote).foregroundStyle(.secondary)
             }

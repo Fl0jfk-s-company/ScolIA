@@ -70,6 +70,7 @@ final class LslLivretTests: XCTestCase {
         XCTAssertNotNil(LslLivret.erreurAppreciation(String(repeating: "a", count: 601)))
         XCTAssertNotNil(LslLivret.erreurMessage("ab"))
         XCTAssertNil(LslLivret.erreurMessage(" abc "))
+        XCTAssertEqual(LslLivret.longueur(" e\u{301}te\u{301} "), 5)
         XCTAssertNil(LslLivret.erreurMessage(String(repeating: "a", count: 800)))
         XCTAssertNotNil(LslLivret.erreurMessage(String(repeating: "a", count: 801)))
     }

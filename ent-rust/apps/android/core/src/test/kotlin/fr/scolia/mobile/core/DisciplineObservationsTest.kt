@@ -20,6 +20,7 @@ class DisciplineObservationsTest {
     fun corps_valide_selon_le_geste() {
         assertNull(DisciplineFamille.depotObservations("ecrite", "   "))
         assertNull(DisciplineFamille.depotObservations("orale", "Texte"))
+        assertEquals(6, DisciplineFamille.longueurDepot("  Merci😀 "))
         assertNull(DisciplineFamille.depotObservations("ecrite", "a".repeat(DisciplineFamille.MAX_OBSERVATIONS + 1)))
         assertNull(DisciplineFamille.depotObservations("rendez_vous_demande", "a".repeat(DisciplineFamille.MAX_RENDEZ_VOUS + 1)))
         assertEquals(DepotObservationsBody("ecrite", "Texte"), DisciplineFamille.depotObservations("ecrite", "  Texte "))

@@ -41,6 +41,7 @@ import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.candidatsScan
 import fr.scolia.mobile.core.listerEleves
 import fr.scolia.mobile.core.rangerScan
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -80,6 +81,21 @@ private fun nomEtTaille(contexte: android.content.Context, uri: Uri): Pair<Strin
     return nom to taille
 }
 
+/**
+ * Contenu du fichier, borné : un octet de trop suffit à le savoir trop lourd (sa taille n'est pas toujours annoncée).
+ * `null` si le fichier n'est plus lisible (déplacé, supprimé, accès retiré, stockage en ligne injoignable) : la ligne le dit et
+ * les autres continuent.
+ */
+private suspend fun lireScan(contexte: android.content.Context, uri: Uri): ByteArray? = withContext(Dispatchers.IO) {
+    try {
+        contexte.contentResolver.openInputStream(uri)?.use { ClassementScans.lireBorne(it) }
+    } catch (e: IOException) {
+        null
+    } catch (e: SecurityException) {
+        null
+    }
+}
+
 @Composable
 fun EcranClassementScans(modele: AppModele) {
     val portee = rememberCoroutineScope()
@@ -98,7 +114,7 @@ fun EcranClassementScans(modele: AppModele) {
     val choisir = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         val debut = (lignes.maxOfOrNull { it.cle } ?: 0) + 1
-        val place = (ClassementScans.FICHIERS_MAX - lignes.size).coerceAtLeast(0)
+        val place = (ClassementScans.FICHIERS_MAX - lignes.count { !it.rangee }).coerceAtLeast(0)
         message = if (uris.size > place) "Seuls ${ClassementScans.FICHIERS_MAX} fichiers au plus sont pris à la fois." else null
         val nouvelles = uris.take(place).mapIndexed { i, u ->
             val (nom, taille) = nomEtTaille(contexte, u)
@@ -142,7 +158,7 @@ fun EcranClassementScans(modele: AppModele) {
         }
         OutlinedButton(
             onClick = { choisir.launch(ClassementScans.TYPES_ACCEPTES.toTypedArray()) },
-            enabled = !envoi && lignes.size < ClassementScans.FICHIERS_MAX,
+            enabled = !envoi && lignes.count { !it.rangee } < ClassementScans.FICHIERS_MAX,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("scans-choisir"),
         ) { Text("Choisir des fichiers (PDF, JPEG, PNG)") }
         message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -211,10 +227,10 @@ fun EcranClassementScans(modele: AppModele) {
                             for (l in lignes.filter { it.prete }) {
                                 val eleve = l.eleve ?: continue
                                 val type = l.type ?: continue
-                                val octets = withContext(Dispatchers.IO) { contexte.contentResolver.openInputStream(l.uri)?.use { it.readBytes() } }
-                                val refus = ClassementScans.erreurFichier(type, octets?.size ?: 0)
+                                val octets = lireScan(contexte, l.uri)
+                                val refus = if (octets == null) "fichier illisible" else ClassementScans.erreurFichier(type, octets.size)
                                 if (octets == null || refus != null) {
-                                    maj(l.cle) { it.copy(refus = refus ?: "fichier illisible") }
+                                    maj(l.cle) { it.copy(refus = refus) }
                                     ko++
                                     continue
                                 }
@@ -233,6 +249,9 @@ fun EcranClassementScans(modele: AppModele) {
                                     return@launch
                                 } catch (e: CancellationException) {
                                     throw e
+                                } catch (e: ErreurApi.HorsLigne) {
+                                    maj(l.cle) { it.copy(refus = ClassementScans.COUPURE) }
+                                    ko++
                                 } catch (e: ErreurApi.Interdit) {
                                     maj(l.cle) { it.copy(refus = "vous ne pouvez pas déposer dans ce dossier") }
                                     ko++

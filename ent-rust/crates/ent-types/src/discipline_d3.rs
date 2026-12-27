@@ -481,7 +481,8 @@ mod tests_contrat_mobile {
                     nature: "information_engagement".into(),
                     titre: "Information d'engagement".into(),
                     contenu: "Une procedure disciplinaire est engagee.".into(),
-                    vos_droits: "Vous pouvez presenter votre defense et consulter le dossier.".into(),
+                    vos_droits: "Vous pouvez presenter votre defense et consulter le dossier."
+                        .into(),
                     emise_le: Utc.with_ymd_and_hms(2027, 3, 9, 8, 0, 0).unwrap(),
                     mode: "coffre".into(),
                     etat: "distribuee".into(),

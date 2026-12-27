@@ -108,9 +108,15 @@ object LslLivret {
     /** Nombre d'appréciations restant à valider dans le cours (aucune, ou en brouillon). */
     fun restantes(c: LslLivretCours): Int = c.eleves.count { it.etat != "validee" }
 
+    /** Longueur comptée comme le serveur : texte rogné, en caractères (pas en unités UTF-16). */
+    fun longueur(texte: String): Int = texte.trim().let { it.codePointCount(0, it.length) }
+
+    /** Après une erreur de transport l'issue est incertaine : on invite à vérifier avant de recommencer. */
+    const val MESSAGE_COUPURE = "La connexion a échoué : l'envoi n'est peut-être pas parti. Rouvrez l'écran pour le vérifier avant de recommencer."
+
     /** `null` : recevable. Le serveur compte les caractères du texte rogné (1 à 600). */
     fun erreurAppreciation(texte: String): String? {
-        val n = texte.trim().length
+        val n = longueur(texte)
         return when {
             n == 0 -> "Rédigez l'appréciation."
             n > TEXTE_MAX -> "L'appréciation ne doit pas dépasser $TEXTE_MAX caractères."
@@ -120,7 +126,7 @@ object LslLivret {
 
     /** `null` : recevable (3 à 800 caractères, comme le serveur). */
     fun erreurMessage(texte: String): String? {
-        val n = texte.trim().length
+        val n = longueur(texte)
         return when {
             n < MESSAGE_MIN -> "Écrivez votre question (au moins $MESSAGE_MIN caractères)."
             n > MESSAGE_MAX -> "Le message ne doit pas dépasser $MESSAGE_MAX caractères."

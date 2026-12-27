@@ -58,7 +58,7 @@ public enum ClassementScans {
         c.profil == .personnel && c.a(ClassementScans.actionDeposer)
     }
 
-    /// Fichiers par séance (le web en accepte 40 ; sur téléphone, une pile plus courte).
+    /// Fichiers en attente à la fois, ceux déjà rangés ne comptent plus (le web en accepte 40 ; sur téléphone, une pile plus courte).
     public static let fichiersMax = 20
     /// Plafond serveur 10 Mio ; marge pour l'encodage base64 du corps. Au-delà, le dépôt se fait sur le web.
     public static let octetsMax = 7 * 1024 * 1024
