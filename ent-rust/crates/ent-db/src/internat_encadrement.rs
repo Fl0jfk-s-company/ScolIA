@@ -7,8 +7,10 @@
 //! * Le **planning de nuit** est tenu ici en attendant que le socle 6 expose ses postes `internat_nuit` et son astreinte (D-069) ;
 //!   les **trous** (effectif planifié inférieur au besoin) sont calculés par nuit et par bâtiment.
 //! * **Prise et fin de service** : la personne planifiée seule ; la **transmission** n'est possible qu'après la fin, une fois.
-//!   Hors lot (D-069) : numéros professionnels (socle 6), alertes `internat.sans_surveillant` (avis du socle 8), honorabilité (S-4111),
-//!   faits proposés à la transmission.
+//! * **Sans surveillant** (INT-214, migration 7256) : à l'heure d'ouverture, un bâtiment à surveiller sans personne planifiée est
+//!   signalé ; une heure après, un bâtiment dont personne n'a pris son service aussi.
+//! * **Honorabilité** (INT-219, S-4111) : si la garde est activée, on ne planifie que des personnes vérifiées (`internat_honorabilite`).
+//!   Hors lot (D-069) : numéros professionnels (socle 6), faits proposés à la transmission.
 //!
 //! Chaque fonction `*_a` reçoit l'instant : aucun test ne dépend de l'heure réelle.
 
@@ -176,6 +178,11 @@ impl PgEnt {
         if !membre {
             return Err(refus("le service de nuit se confie à un personnel de l'établissement"));
         }
+        if crate::internat_hebergement::parametres_tx(&mut tx, etab).await?.garde_honorabilite
+            && !crate::internat_honorabilite::honorabilite_a_jour_tx(&mut tx, etab, s.user_id, s.nuit).await?
+        {
+            return Err(refus("la vérification d'honorabilité de cette personne n'est pas à jour pour cette nuit"));
+        }
         sqlx::query("INSERT INTO ent_internat_service_nuit (id, etablissement_id, batiment_id, nuit, user_id, fonction, cree_par) VALUES ($1,$2,$3,$4,$5,$6,$7)")
             .bind(id).bind(etab).bind(s.batiment_id).bind(s.nuit).bind(s.user_id).bind(&s.fonction).bind(actor)
             .execute(&mut *tx).await.map_err(|e| match &e {
@@ -232,6 +239,63 @@ impl PgEnt {
         })
     }
 
+    /// INT-214 (tâche planifiée) : publie `internat.sans_surveillant`, une fois par bâtiment, nuit et motif, dès l'heure
+    /// d'ouverture (heure prévue de l'appel d'arrivée, à défaut 17 h). Aucune alerte si aucun interne n'est attendu.
+    /// Renvoie le nombre d'alertes émises.
+    pub async fn alerter_sans_surveillant_a(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<usize, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let nuit = nuit_a_tx(&mut tx, etab, maintenant).await?;
+        let ouverture: DateTime<Utc> = sqlx::query_scalar(
+            "SELECT ($2::date + COALESCE((SELECT heure_prevue FROM ent_internat_type_appel_actif \
+                       WHERE etablissement_id = $1 AND type = 'arrivee' AND actif), TIME '17:00')) AT TIME ZONE ent_internat_fuseau($1)")
+            .bind(etab).bind(nuit).fetch_one(&mut *tx).await.map_err(db)?;
+        if maintenant < ouverture {
+            return Ok(0);
+        }
+        let attendus: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_internat_attendu_calcule($1, $2) WHERE statut <> 'retire')")
+            .bind(etab).bind(nuit).fetch_one(&mut *tx).await.map_err(db)?;
+        if !attendus {
+            return Ok(0);
+        }
+        let jour = nuit.weekday().number_from_monday() as i16;
+        let l: Vec<(Uuid, i64, i64)> = sqlx::query_as(
+            "SELECT b.batiment_id, count(s.id), count(s.pris_le)
+               FROM (SELECT DISTINCT batiment_id FROM ent_internat_besoin_encadrement
+                      WHERE etablissement_id = $1 AND jour_semaine = $3 AND du <= $2 AND (au IS NULL OR au >= $2) AND effectif_min > 0) b
+               LEFT JOIN ent_internat_service_nuit s ON s.etablissement_id = $1 AND s.batiment_id = b.batiment_id AND s.nuit = $2 AND s.retire_le IS NULL
+              GROUP BY b.batiment_id ORDER BY b.batiment_id")
+            .bind(etab).bind(nuit).bind(jour).fetch_all(&mut *tx).await.map_err(db)?;
+        let mut emis = 0;
+        for (batiment, planifies, pris) in l {
+            let motif = match motif_sans_surveillant(planifies, pris, maintenant - ouverture) {
+                Some(m) => m,
+                None => continue,
+            };
+            let id: Option<Uuid> = sqlx::query_scalar(
+                "INSERT INTO ent_internat_alerte_surveillance (id, etablissement_id, batiment_id, nuit, motif, emis_le) VALUES ($1,$2,$3,$4,$5,$6) \
+                 ON CONFLICT (etablissement_id, batiment_id, nuit, motif) DO NOTHING RETURNING id")
+                .bind(Uuid::new_v4()).bind(etab).bind(batiment).bind(nuit).bind(motif).bind(maintenant)
+                .fetch_optional(&mut *tx).await.map_err(db)?;
+            if let Some(id) = id {
+                crate::finances::publier(
+                    &mut tx,
+                    etab,
+                    ent_events::types::INTERNAT_SANS_SURVEILLANT,
+                    ent_events::AggregateKind::Internat,
+                    id,
+                    None,
+                    serde_json::json!({ "batiment_id": batiment, "nuit": nuit, "motif": motif }),
+                    None,
+                    crate::outbox::Causalite::default(),
+                )
+                .await?;
+                emis += 1;
+            }
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(emis)
+    }
+
     /// Prise de service (la personne planifiée seule, la nuit de l'instant) ; sans effet si déjà prise.
     pub async fn service_nuit_prendre_a(&self, etab: Uuid, actor: Uuid, role: &str, batiment: Uuid, maintenant: DateTime<Utc>) -> Result<(), EntDbError> {
         self.fin_exiger(etab, actor, role, Action::InternatAppel).await?;
@@ -260,5 +324,30 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         Ok(())
+    }
+}
+
+/// INT-214 : pourquoi un bâtiment à surveiller est signalé (`None` : rien à signaler).
+fn motif_sans_surveillant(planifies: i64, pris: i64, depuis_ouverture: chrono::Duration) -> Option<&'static str> {
+    if planifies == 0 {
+        Some("personne_planifiee")
+    } else if pris == 0 && depuis_ouverture >= chrono::Duration::minutes(60) {
+        Some("service_non_pris")
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn un_batiment_sans_personne_est_signale_des_l_ouverture_un_service_non_pris_apres_une_heure() {
+        let m = chrono::Duration::minutes;
+        assert_eq!(motif_sans_surveillant(0, 0, m(0)), Some("personne_planifiee"));
+        assert_eq!(motif_sans_surveillant(1, 0, m(59)), None);
+        assert_eq!(motif_sans_surveillant(1, 0, m(60)), Some("service_non_pris"));
+        assert_eq!(motif_sans_surveillant(2, 1, m(600)), None);
     }
 }

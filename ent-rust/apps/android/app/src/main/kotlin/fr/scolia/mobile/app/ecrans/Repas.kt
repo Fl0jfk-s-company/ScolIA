@@ -1,6 +1,7 @@
 package fr.scolia.mobile.app.ecrans
 
 import android.content.Context
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -23,9 +25,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.google.zxing.BarcodeFormat
+import com.journeyapps.barcodescanner.BarcodeEncoder
 import fr.scolia.mobile.app.AppModele
 import fr.scolia.mobile.app.ui.Chargeur
 import fr.scolia.mobile.app.ui.DIALOGUE_SECURISE
@@ -39,6 +45,9 @@ import fr.scolia.mobile.core.EtatConnexion
 import fr.scolia.mobile.core.JourRepas
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.Profil
+import fr.scolia.mobile.core.QrRepas
+import fr.scolia.mobile.core.SelfRestauration
+import fr.scolia.mobile.core.qrRepas
 import fr.scolia.mobile.core.ReserverRepasBody
 import fr.scolia.mobile.core.Restauration
 import fr.scolia.mobile.core.allergenesMenus
@@ -49,6 +58,8 @@ import fr.scolia.mobile.core.menusCantine
 import fr.scolia.mobile.core.poserDispenseRepas
 import fr.scolia.mobile.core.reserverRepas
 import kotlinx.coroutines.launch
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -71,6 +82,7 @@ fun EcranRepas(modele: AppModele, c: EtatConnexion.Connecte) {
             OutlinedButton(onClick = { lundi = lundi.minusWeeks(1) }, modifier = Modifier.heightIn(min = 48.dp).testTag("semaine-precedente")) { Text("Semaine précédente") }
             OutlinedButton(onClick = { lundi = lundi.plusWeeks(1) }, modifier = Modifier.heightIn(min = 48.dp).testTag("semaine-suivante")) { Text("Semaine suivante") }
         }
+        if (c.espace.profil == Profil.ELEVE) MonQrRepas(modele)
         MenusDeLaSemaine(modele, lundi)
         Titre("Mes repas")
         when (c.espace.profil) {
@@ -78,6 +90,40 @@ fun EcranRepas(modele: AppModele, c: EtatConnexion.Connecte) {
             Profil.FAMILLE -> AvecEnfants(modele) { e -> DroitDe(modele, e.id, lundi) }
             else -> Text("Information non disponible.")
         }
+    }
+}
+
+/**
+ * QR du jour de l'élève (socle 40, R10), à présenter au self. Gardé chiffré quelques jours : il s'affiche sans réseau.
+ * L'écran interdit les captures (FLAG_SECURE) et le code ne vaut que le jour même.
+ */
+@Composable
+private fun MonQrRepas(modele: AppModele) {
+    val codec = remember { Json { ignoreUnknownKeys = true } }
+    var liste by remember { mutableStateOf<List<QrRepas>>(emptyList()) }
+    var ouvert by remember { mutableStateOf(false) }
+    val serialiseur = remember { ListSerializer(QrRepas.serializer()) }
+    LaunchedEffect(Unit) {
+        modele.qrRepasGardes()?.let { t -> runCatching { codec.decodeFromString(serialiseur, t) }.onSuccess { liste = it } }
+        try {
+            liste = modele.client!!.qrRepas()
+            modele.garderQrRepas(codec.encodeToString(serialiseur, liste))
+        } catch (e: ErreurApi.NonAuthentifie) {
+            modele.sessionPerdue()
+        } catch (e: ErreurApi.AppliTropAncienne) {
+            MiseAJour.exiger(e.message)
+        } catch (e: ErreurApi) {
+            // Sans réseau : les codes déjà gardés restent utilisables.
+        }
+    }
+    val qr = SelfRestauration.qrDuJour(liste, aujourdhui().toString()) ?: return
+    OutlinedButton(onClick = { ouvert = !ouvert }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("mon-qr-repas")) {
+        Text(if (ouvert) "Masquer mon QR du self" else "Mon QR du self")
+    }
+    if (ouvert) {
+        val image = remember(qr.charge) { BarcodeEncoder().encodeBitmap(qr.charge, BarcodeFormat.QR_CODE, 640, 640).asImageBitmap() }
+        Image(image, contentDescription = "Mon QR pour le self", modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+        Text("Valable aujourd'hui seulement.", style = MaterialTheme.typography.bodySmall)
     }
 }
 

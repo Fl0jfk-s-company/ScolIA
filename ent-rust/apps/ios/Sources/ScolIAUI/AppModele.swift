@@ -78,6 +78,7 @@ public final class AppModele {
         cache.effacer(Self.cleJournalAppel)
         journalNuit.toutEffacer()
         cache.effacer("internat.appel_nuit.journal")
+        effacerSelf()
         effacerVoyages()
     }
 
@@ -96,6 +97,63 @@ public final class AppModele {
     public func relireJournalNuit() {
         guard journalNuit.enAttente().isEmpty, let e = cache.lire("internat.appel_nuit.journal") else { return }
         if e.echue(Date()) || (try? journalNuit.importer(e.json)) == nil { cache.effacer("internat.appel_nuit.journal") }
+    }
+
+    /// Self sans réseau (socle 40, R10) : passages gardés (48 h) et liste du jour, chiffrés sur le téléphone.
+    public let journalSelf = JournalSelf()
+
+    public func enregistrerJournalSelf() {
+        guard !journalSelf.enAttente().isEmpty, let data = try? journalSelf.exporter() else {
+            cache.effacer("repas.self.journal")
+            return
+        }
+        let maintenant = Date()
+        cache.ecrire("repas.self.journal", EntreeCache(json: data, horodatage: maintenant,
+                                                       expire: maintenant.addingTimeInterval(SelfRestauration.validiteGeste),
+                                                       plafond: SelfRestauration.validiteGeste))
+    }
+
+    public func relireJournalSelf() {
+        guard journalSelf.enAttente().isEmpty, let e = cache.lire("repas.self.journal") else { return }
+        if e.echue(Date()) || (try? journalSelf.importer(e.json)) == nil { cache.effacer("repas.self.journal") }
+    }
+
+    /// La liste du jour du self, effacée à la fin du jour (`expireLe`, donné par le serveur).
+    public func garderListeSelf(_ brut: Data, expireLe: String) {
+        let maintenant = Date()
+        let expire = ISO8601DateFormatter().date(from: expireLe) ?? maintenant.addingTimeInterval(12 * 3600)
+        cache.ecrire("repas.self.liste", EntreeCache(json: brut, horodatage: maintenant, expire: expire))
+    }
+
+    public func listeSelfGardee() -> ListeSelf? {
+        guard let e = cache.lire("repas.self.liste") else { return nil }
+        let d = JSONDecoder()
+        d.keyDecodingStrategy = .convertFromSnakeCase
+        if e.echue(Date()) { cache.effacer("repas.self.liste"); return nil }
+        guard let l = try? d.decode(ListeSelf.self, from: e.json), String(l.jour.prefix(10)) == Cantine.aujourdhui() else { return nil }
+        return l
+    }
+
+    public func effacerListeSelf() { cache.effacer("repas.self.liste") }
+
+    private func effacerSelf() {
+        journalSelf.vider()
+        cache.effacer("repas.self.journal")
+        cache.effacer("repas.self.liste")
+        // Le QR d'un élève ne reste pas sur un téléphone partagé après sa déconnexion.
+        cache.effacer("repas.qr")
+    }
+
+    /// QR de repas de l'élève, gardés quelques jours pour le présenter sans réseau.
+    public func garderQrRepas(_ brut: Data) {
+        let maintenant = Date()
+        let duree: TimeInterval = 5 * 24 * 3600
+        cache.ecrire("repas.qr", EntreeCache(json: brut, horodatage: maintenant, expire: maintenant.addingTimeInterval(duree), plafond: duree))
+    }
+
+    public func qrRepasGardes() -> [QrRepas]? {
+        guard let e = cache.lire("repas.qr"), !e.echue(Date()) else { return nil }
+        return try? JSONDecoder().decode([QrRepas].self, from: e.json)
     }
 
     /// Voyages (VOY-203, CV-41) : appels d'étape pris sans réseau et fiches d'appel, gardés chiffrés jusqu'à 14 jours (un séjour

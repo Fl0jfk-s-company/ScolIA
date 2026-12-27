@@ -30,6 +30,7 @@ struct EcranRepas: View {
                 }
                 .buttonStyle(.bordered)
             }
+            if espace.profil == .eleve { Section { MonQrRepas(modele: modele) } }
             MenusDeLaSemaine(modele: modele, lundi: lundi)
             Section("Mes repas") {
                 switch espace.profil {

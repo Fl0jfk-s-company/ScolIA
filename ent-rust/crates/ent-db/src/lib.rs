@@ -360,6 +360,8 @@ mod tests_cdi_bib4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r2;
 #[cfg(all(test, feature = "labo"))]
+mod tests_restauration_r10;
+#[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_suites;
@@ -732,6 +734,7 @@ mod restauration_r1e;
 mod restauration_r6;
 mod restauration_r7;
 mod restauration_r8;
+mod restauration_r10;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::payeurs_tx;
 pub(crate) use ent_db_noyau::tenant_tx;
@@ -739,6 +742,8 @@ pub(crate) use ent_db_noyau::tenant_tx;
 pub(crate) use ent_db_noyau::sortie_repo;
 mod internat_cas;
 pub mod internat_encadrement;
+mod internat_conservation;
+mod internat_honorabilite;
 mod internat_hebergement;
 mod internat_nuit;
 mod internat_reactions;
@@ -1426,6 +1431,10 @@ pub use restauration_r9::{DonVue, EgalimVue, IndicateursRepas, PeseeVue};
 pub use restauration_r12::{droits_constates_csv, DroitConstate, RapprochementVue, TemoinVue, TemperatureVue};
 pub use restauration_r1e::{ElevePropose, InscriptionRepas, LotInscription, NonRepasVue};
 pub use restauration_r6::{DemandeRemise, LigneMois, MoisRestauration, Quantites};
+pub use restauration_r10::{
+    CarteLot, ConsignesSecours, EleveSecours, ListeSecours, LotCartes, QrJour, ReglageSelfMobile, ResultatGeste,
+    ServiceSecours,
+};
 pub use restauration_r7::{
     Commensal, CommensalSaisie, MonRepas, PreferenceEleveLigne, PreferencesEleve, PreferencesVue, RepasCommensal,
 };
@@ -2227,6 +2236,8 @@ mod tests_internat_i4_suites2;
 mod tests_internat_i4_suites3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat_sorties_avis;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat_i12_purges;
 #[cfg(all(test, feature = "labo"))]
 mod tests_horloge_fuseau;
 #[cfg(all(test, feature = "labo"))]

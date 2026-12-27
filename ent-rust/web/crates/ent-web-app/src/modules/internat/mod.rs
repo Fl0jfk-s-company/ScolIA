@@ -47,6 +47,7 @@ pub mod installation;
 pub mod modele_pilotage;
 pub mod nuits_mois;
 pub mod plan;
+pub mod purges;
 pub mod registre;
 
 use chrono::NaiveDate;
@@ -110,6 +111,9 @@ pub fn PageInternat() -> impl IntoView {
                     <LienBouton href="/web/internat/temps".to_string() variante=Variante::Secondaire>"Études et activités"</LienBouton>
                     {move || moteur.get().a("internat.gerer").then(|| view! {
                         <LienBouton href="/web/internat/organisation".to_string() variante=Variante::Secondaire>"Organiser la nuit"</LienBouton>
+                    })}
+                    {move || (!moteur.get().a("internat.lire") && moteur.get().a("conservation.lots.valider")).then(|| view! {
+                        <LienBouton href="/web/internat/registre".to_string() variante=Variante::Secondaire>"Données à échéance"</LienBouton>
                     })}
                     {move || moteur.get().a("internat.lire").then(|| view! {
                         <LienBouton href="/web/internat/plan".to_string() variante=Variante::Secondaire>"Plan des lits et séjours"</LienBouton>
