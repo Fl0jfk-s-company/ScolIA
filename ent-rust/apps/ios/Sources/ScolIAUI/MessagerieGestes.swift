@@ -63,6 +63,51 @@ struct SectionGestesConversation: View {
     }
 }
 
+/// Sous le message d'une autre personne : le signaler.
+struct SignalerMessageMobile: View {
+    let modele: AppModele
+    let filId: String
+    let messageId: String
+    let apres: () -> Void
+    @State private var ouvert = false
+    @State private var info: String?
+    @State private var erreur: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button("Signaler ce message", role: .destructive) { ouvert = true }
+                .buttonStyle(.borderless)
+            if let i = info { Text(i).accessibilityAddTraits(.updatesFrequently) }
+            if let e = erreur { MessageErreur(texte: e) }
+        }
+        .confirmationDialog("Signaler ce message", isPresented: $ouvert, titleVisibility: .visible) {
+            ForEach(MessagerieGestes.motifs, id: \.code) { m in
+                Button(m.libelle) { envoyer(m.code) }
+            }
+            Button("Annuler", role: .cancel) {}
+        } message: {
+            Text(MessagerieGestes.danger)
+        }
+    }
+
+    private func envoyer(_ motif: String) {
+        info = nil
+        erreur = nil
+        Task { @MainActor in
+            do {
+                info = try await modele.cles.executer("signaler:\(messageId):\(motif)") { k in
+                    MessagerieGestes.annonceSignalement(try await modele.client!.signalerMessage(filId, messageId: messageId, motif: motif, cle: k))
+                }
+                apres()
+            } catch ErreurApi.nonAuthentifie {
+                modele.sessionPerdue()
+            } catch {
+                erreur = error.localizedDescription
+            }
+        }
+    }
+}
+
 /// Sous un message que l'on a écrit : corriger ou retirer (délais jugés par le serveur).
 struct GestesMessageMobile: View {
     let modele: AppModele

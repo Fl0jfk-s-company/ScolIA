@@ -762,6 +762,9 @@ struct EcranFil: View {
                             if let moi = modele.monUserId, MessagerieGestes.peutGerer(auteurUserId: m.auteurUserId, corps: m.corps, moi: moi) {
                                 GestesMessageMobile(modele: modele, messageId: m.id, corps: m.corps) { rechargement += 1 }
                             }
+                            if let moi = modele.monUserId, m.auteurUserId != moi {
+                                SignalerMessageMobile(modele: modele, filId: filId, messageId: m.id) { rechargement += 1 }
+                            }
                             ForEach(m.pieces) { p in
                                 NavigationLink("Ouvrir \(PiecesMessage.libelle(p))") { VisionneusePiece(modele: modele, piece: p) }
                             }

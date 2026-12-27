@@ -90,6 +90,11 @@ public extension ApiClient {
         try await post("/messagerie/fils/\(seg(filId))/signalements", ["motif": motif], cle: cle)
     }
 
+    /// Signale un message précis d'une conversation (le serveur gèle le fil si le motif l'exige).
+    func signalerMessage(_ filId: String, messageId: String, motif: String, cle: String? = nil) async throws -> SignalementPose {
+        try await post("/messagerie/fils/\(seg(filId))/signalements", ["message_id": messageId, "motif": motif], cle: cle)
+    }
+
     func muetConversation(_ filId: String, muet: Bool, cle: String? = nil) async throws {
         _ = try await envoyer("POST", "/messages/fils/\(seg(filId))/muet",
                               corps: try JSONSerialization.data(withJSONObject: ["muet": muet]), cle: cle)

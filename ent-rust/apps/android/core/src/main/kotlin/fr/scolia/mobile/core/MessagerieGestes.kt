@@ -68,6 +68,15 @@ private fun corpsJson(cle: String, valeur: String) = buildJsonObject { put(cle, 
 suspend fun ApiClient.signalerConversation(filId: String, motif: String, cle: String? = null): SignalementPose =
     post("/messagerie/fils/${ApiClient.seg(filId)}/signalements", corpsJson("motif", motif), SignalementPose.serializer(), cle = cle)
 
+/** Signale un message précis d'une conversation (le serveur gèle le fil si le motif l'exige). */
+suspend fun ApiClient.signalerMessage(filId: String, messageId: String, motif: String, cle: String? = null): SignalementPose =
+    post(
+        "/messagerie/fils/${ApiClient.seg(filId)}/signalements",
+        buildJsonObject { put("message_id", messageId); put("motif", motif) }.toString(),
+        SignalementPose.serializer(),
+        cle = cle,
+    )
+
 suspend fun ApiClient.muetConversation(filId: String, muet: Boolean, cle: String? = null) =
     postSansReponse("/messages/fils/${ApiClient.seg(filId)}/muet", buildJsonObject { put("muet", muet) }.toString(), cle)
 

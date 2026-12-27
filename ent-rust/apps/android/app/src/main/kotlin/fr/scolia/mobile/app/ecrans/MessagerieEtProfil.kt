@@ -199,6 +199,9 @@ private fun EcranFil(modele: AppModele, filId: String, retour: () -> Unit) {
                         if (moi != null && MessagerieGestes.peutGerer(m.auteurUserId, m.corps, moi)) {
                             GestesMessageMobile(modele, m.id, m.corps, recharger)
                         }
+                        if (moi != null && m.auteurUserId != moi) {
+                            SignalerMessageMobile(modele, filId, m.id, recharger)
+                        }
                         m.pieces.forEach { p ->
                             TextButton(onClick = { piece = p }, modifier = Modifier.heightIn(min = 48.dp).testTag("piece-${p.id}")) {
                                 Text("Ouvrir ${PiecesMessage.libelle(p)}")
