@@ -3023,7 +3023,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("orn_voeu", "evaluations_pedagogie", Portee::Etablissement).export().perso(),
     t("pil_a_recalculer", "etablissement", Portee::Etablissement).neutralise(N_PURGE),
     t("pil_calcul", "etablissement", Portee::Etablissement).neutralise(N_PURGE),
-    t("pil_commentaire", "etablissement", Portee::Etablissement).perso(),
+    t("pil_commentaire", "identite_acces", Portee::Etablissement).perso(),
     t("pil_concordance_ecart", "etablissement", Portee::Etablissement),
     t("pil_concordance_lot", "identite_acces", Portee::Etablissement).perso(),
     t("pil_enquete_campagne", "etablissement", Portee::Etablissement),

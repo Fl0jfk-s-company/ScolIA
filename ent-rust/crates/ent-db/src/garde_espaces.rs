@@ -27,6 +27,8 @@ const FICHIERS_SQL_ESPACES: &[(&str, &str)] = &[
     ("espaces_echanges.rs", "commentaires, signalements, masquage (ET6)"),
     ("espaces_admin.rs", "volumes, quotas, gel, effacements programmés (ET9, ET11)"),
     ("espaces_portfolio.rs", "portfolio de l'élève (ET10)"),
+    ("visio_classe_outils.rs", "visio : vérifie en lecture que l'hôte accède au support qu'il montre (socle 33)"),
+    ("visio_continuite_plan.rs", "visio : compte en lecture les classes sans espace de cours ouvert (continuité pédagogique)"),
     ("registre_donnees.rs", "catalogue statique des tables"),
     ("migrate.rs", "migrations (rôle propriétaire)"),
     ("pra.rs", "sauvegarde / restauration (rôle propriétaire)"),
