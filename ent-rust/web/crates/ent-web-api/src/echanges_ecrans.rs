@@ -1,6 +1,9 @@
 //! Socle 9 : historique des imports, contrôle avant export, registre des exports et liens de téléchargement.
 
-use ent_types::echanges_ecrans::{ExportTraceDto, LotImportResumeDto, PreControleExportDto};
+use ent_types::echanges_ecrans::{
+    AnnulationImportDto, ExportTraceDto, ImportAgendaBody, LotImportResumeDto, PreControleExportDto,
+    RapportImportAgendaDto, RetourBanqueBody, RetourBanqueDto,
+};
 use ent_types::inscriptions::LotImportDto;
 use uuid::Uuid;
 
@@ -51,7 +54,27 @@ pub fn lien_export_oneroster() -> String {
     format!("{PREFIXE_RELAIS}/exports/oneroster.zip")
 }
 
+pub fn lien_export_sds() -> String {
+    format!("{PREFIXE_RELAIS}/exports/sds.zip")
+}
+
 impl ApiClient {
+    /// Défait un lot déjà appliqué : les fiches qui ont servi depuis sont gardées.
+    pub async fn defaire_import(&self, lot: Uuid) -> Result<AnnulationImportDto, ApiError> {
+        self.appel(Methode::Post, &format!("/imports/{lot}/defaire"), None)
+            .await
+    }
+
+    pub async fn traiter_retour_banque(&self, contenu: String) -> Result<RetourBanqueDto, ApiError> {
+        let c = serde_json::to_value(RetourBanqueBody { contenu }).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Post, "/banque/retours", Some(c)).await
+    }
+
+    pub async fn importer_agenda(&self, b: &ImportAgendaBody) -> Result<RapportImportAgendaDto, ApiError> {
+        let c = serde_json::to_value(b).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Post, "/imports/agenda", Some(c)).await
+    }
+
     pub async fn imports_historique(&self) -> Result<Vec<LotImportResumeDto>, ApiError> {
         self.appel(Methode::Get, "/imports", None).await
     }

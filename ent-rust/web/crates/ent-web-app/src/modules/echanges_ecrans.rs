@@ -3,7 +3,10 @@
 //! Aucune règle métier ici. Les exports destinés aux applications nationales sont des **fichiers de travail non
 //! homologués** : l'écran le dit sur chacun.
 
-use ent_types::echanges_ecrans::{ExportTraceDto, LotImportResumeDto, PreControleExportDto};
+use ent_types::echanges_ecrans::{
+    AnnulationImportDto, ExportTraceDto, ImportAgendaBody, LotImportResumeDto, PreControleExportDto,
+    RapportImportAgendaDto, RetourBanqueDto,
+};
 use ent_types::inscriptions::{ImportBody, LotImportDto, TraiterLigneBody};
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, EnTetePage, EtatVide, Niveau, Squelette, TonEtat, Variante,
@@ -43,6 +46,7 @@ pub fn libelle_export(type_export: &str) -> &'static str {
         "parcoursup" => "Parcoursup (fichier de travail)",
         "onde" => "ONDE (fichier de travail)",
         "oneroster" => "Annuaire OneRoster",
+        "sds" => "Annuaire Microsoft School Data Sync",
         _ => "Export",
     }
 }
@@ -209,7 +213,7 @@ fn ApercuCsv(
                         Ok("Lot abandonné : rien n'a été enregistré.".to_string())
                     }))>"Abandonner ce lot"</Bouton>
                 </div>
-                <p class="texte-attenue">"Un lot validé ne s'annule pas en bloc : les élèves créés se corrigent un par un sur leur fiche."</p>
+                <p class="texte-attenue">"Après validation, le lot peut encore être défait depuis la liste des fichiers : les fiches qui ont servi sont gardées."</p>
             })}
         </section>
     }
@@ -221,13 +225,21 @@ fn Historique(
     lot: RwSignal<Option<LotImportDto>>,
     ecriture: Ecriture,
 ) -> impl IntoView {
+    // Défaire retire des fiches : deux gestes, et le bilan reste affiché.
+    let a_confirmer = RwSignal::new(None::<uuid::Uuid>);
+    let bilan = RwSignal::new(None::<AnnulationImportDto>);
     view! {
+        {move || bilan.get().map(|b| view! {
+            <p role="status">{format!("{} fiche(s) retirée(s), {} gardée(s).", b.annules, b.gardes.len())}</p>
+            {(!b.gardes.is_empty()).then(|| view! { <p>{format!("Gardées parce qu'elles ont servi depuis l'import : {}.", b.gardes.join(", "))}</p> })}
+        })}
         <ul>
             {lots.into_iter().map(|h| {
                 let (libelle, ton) = statut_lot(&h.statut);
                 let id = h.id;
                 // Seuls les lots du tableur se reprennent ici ; les lots SIECLE gardent leur propre écran.
                 let ouvrable = h.statut == "previsualise" && h.format.starts_with("scolia_eleves");
+                let defaisable = h.statut == "applique" && h.format.starts_with("scolia_eleves");
                 view! {
                     <li>
                         <Badge ton=ton libelle=libelle/>
@@ -240,10 +252,173 @@ fn Historique(
                                 Ok("Lot rouvert.".to_string())
                             }))>"Reprendre"</Bouton>
                         })}
+                        {defaisable.then(|| view! {
+                            {move || if a_confirmer.get() == Some(id) {
+                                view! {
+                                    <span>"Retirer les élèves créés par ce fichier qui n'ont pas servi depuis ? "</span>
+                                    <Bouton variante=Variante::Danger en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                        let b = session::client().defaire_import(id).await?;
+                                        bilan.set(Some(b));
+                                        lot.set(None);
+                                        Ok("Import défait.".to_string())
+                                    }))>"Confirmer le retrait"</Bouton>
+                                    <Bouton variante=Variante::Discret on_click=Callback::new(move |_| a_confirmer.set(None))>"Ne rien retirer"</Bouton>
+                                }.into_any()
+                            } else {
+                                view! {
+                                    <Bouton variante=Variante::Discret on_click=Callback::new(move |_| a_confirmer.set(Some(id)))>"Défaire cet import"</Bouton>
+                                }.into_any()
+                            }}
+                        })}
                     </li>
                 }
             }).collect_view()}
         </ul>
+    }
+}
+
+// ----------------------------------------------------------------------------------- agenda (.ics)
+
+pub fn etat_evenement(etat: &str) -> (&'static str, TonEtat) {
+    match etat {
+        "a_ajouter" => ("À ajouter", TonEtat::Info),
+        "ajoute" => ("Ajouté", TonEtat::Ok),
+        "deja_la" => ("Déjà dans l'agenda", TonEtat::Neutre),
+        "repete" => ("Répété : à saisir comme série", TonEtat::Avertissement),
+        _ => ("Illisible", TonEtat::Mal),
+    }
+}
+
+#[component]
+pub fn PageImportAgenda() -> impl IntoView {
+    view! {
+        <Title text="Importer un agenda"/>
+        <EnTetePage
+            surtitre="Échanges avec l'extérieur".to_string()
+            titre="Importer un agenda (.ics)".to_string()
+            sous_titre="Vous voyez d'abord la liste. Ce qui est repris arrive en brouillon, visible de vous seul jusqu'à publication.".to_string()
+        />
+        <Personnel><ImportAgenda/></Personnel>
+    }
+}
+
+#[component]
+fn ImportAgenda() -> impl IntoView {
+    let rapport = RwSignal::new(None::<RapportImportAgendaDto>);
+    let contenu = RwSignal::new(String::new());
+    let type_code = RwSignal::new("evenement".to_string());
+    let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    let champ = NodeRef::<leptos::html::Input>::new();
+    let envoyer = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let Some(c) = champ.get_untracked() else {
+            return;
+        };
+        rapport.set(None);
+        ecriture.lancer(async move {
+            let (_, octets) = octets_choisis(&c)
+                .await
+                .map_err(ent_web_api::ApiError::Invalide)?
+                .ok_or_else(|| ent_web_api::ApiError::Invalide("Choisissez un fichier .ics.".into()))?;
+            let texte = String::from_utf8_lossy(&octets).into_owned();
+            let r = session::client()
+                .importer_agenda(&ImportAgendaBody { texte: texte.clone(), type_code: type_code.get_untracked(), apercu: true })
+                .await?;
+            contenu.set(texte);
+            rapport.set(Some(r));
+            Ok("Fichier lu : vérifiez la liste.".to_string())
+        });
+    };
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        <form class="fgc-formulaire" on:submit=envoyer novalidate=true>
+            <div class="ui-champ">
+                <label class="ui-champ__libelle" for="ics-type">"Type donné à ces événements"</label>
+                <select id="ics-type" class="ui-champ__controle" on:change=move |ev| type_code.set(event_target_value(&ev))>
+                    {ent_types::agenda::TYPES_INTEGRES.iter().filter(|t| t.0 != "feuille_semaine")
+                        .map(|(code, nom, _)| view! { <option value=*code selected=*code == "evenement">{*nom}</option> }).collect_view()}
+                </select>
+            </div>
+            <div class="ui-champ">
+                <label class="ui-champ__libelle" for="ics-fichier">"Fichier .ics (500 événements au plus)"</label>
+                <input id="ics-fichier" class="ui-champ__controle" type="file" accept=".ics,text/calendar" node_ref=champ/>
+            </div>
+            <div class="fgc-actions"><Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Lire le fichier"</Bouton></div>
+        </form>
+        {move || rapport.get().map(|r| {
+            let a_faire = !r.ecrit && r.lignes.iter().any(|l| l.etat == "a_ajouter");
+            view! {
+                <section class="fgc-section" aria-labelledby="ics-liste">
+                    <h2 id="ics-liste" class="vs-section-titre">{format!("{} événement(s) lu(s), {} ajouté(s)", r.lignes.len(), r.ajoutes)}</h2>
+                    <ul>
+                        {r.lignes.into_iter().map(|l| {
+                            let (libelle, ton) = etat_evenement(&l.etat);
+                            view! { <li><Badge ton=ton libelle=libelle/>{format!(" {} : {}", l.jour.format("%d/%m/%Y"), l.titre)}</li> }
+                        }).collect_view()}
+                    </ul>
+                    {a_faire.then(|| view! {
+                        <div class="fgc-actions">
+                            <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                let r = session::client()
+                                    .importer_agenda(&ImportAgendaBody { texte: contenu.get_untracked(), type_code: type_code.get_untracked(), apercu: false })
+                                    .await?;
+                                let message = format!("{} événement(s) ajouté(s) en brouillon.", r.ajoutes);
+                                rapport.set(Some(r));
+                                Ok(message)
+                            }))>"Ajouter à l'agenda"</Bouton>
+                        </div>
+                    })}
+                </section>
+            }
+        })}
+    }
+}
+
+// ----------------------------------------------------------------------------------- retours de la banque
+
+/// Dépôt du compte rendu de la banque (pain.002) : les refus deviennent des rejets de prélèvement.
+#[component]
+pub fn RetourBanque() -> impl IntoView {
+    let bilan = RwSignal::new(None::<RetourBanqueDto>);
+    let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    let champ = NodeRef::<leptos::html::Input>::new();
+    let envoyer = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let Some(c) = champ.get_untracked() else {
+            return;
+        };
+        bilan.set(None);
+        ecriture.lancer(async move {
+            let (_, octets) = octets_choisis(&c)
+                .await
+                .map_err(ent_web_api::ApiError::Invalide)?
+                .ok_or_else(|| ent_web_api::ApiError::Invalide("Choisissez le fichier de la banque.".into()))?;
+            let r = session::client().traiter_retour_banque(String::from_utf8_lossy(&octets).into_owned()).await?;
+            let message = format!("{} rejet(s) enregistré(s).", r.enregistres);
+            bilan.set(Some(r));
+            Ok(message)
+        });
+    };
+    view! {
+        <section class="fgc-section" aria-labelledby="banque-retour">
+            <h2 id="banque-retour" class="vs-section-titre">"Compte rendu de la banque"</h2>
+            <p>"Déposez le fichier XML « pain.002 » envoyé par la banque : chaque prélèvement refusé est enregistré comme un rejet."</p>
+            <RetourEcriture ecriture=ecriture/>
+            <form class="fgc-formulaire" on:submit=envoyer novalidate=true>
+                <div class="ui-champ">
+                    <label class="ui-champ__libelle" for="banque-fichier">"Fichier de la banque"</label>
+                    <input id="banque-fichier" class="ui-champ__controle" type="file" accept=".xml,text/xml" node_ref=champ/>
+                </div>
+                <div class="fgc-actions"><Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Lire le compte rendu"</Bouton></div>
+            </form>
+            {move || bilan.get().map(|b| view! {
+                <p role="status">{format!("{} rejet(s) enregistré(s), {} opération(s) acceptée(s) ou en attente.", b.enregistres, b.acceptes)}</p>
+                {(!b.a_voir.is_empty()).then(|| view! {
+                    <h3>"À voir à la main"</h3>
+                    <ul>{b.a_voir.into_iter().map(|l| view! { <li>{l}</li> }).collect_view()}</ul>
+                })}
+            })}
+        </section>
     }
 }
 
@@ -337,7 +512,8 @@ fn Exports() -> impl IntoView {
         <section class="fgc-section" aria-labelledby="exp-annuaire">
             <h2 id="exp-annuaire" class="vs-section-titre">"Annuaire pour Google, Microsoft ou Apple"</h2>
             <p>"Archive OneRoster 1.1 : élèves présents, enseignants et classes de l'année. Aucun responsable, aucun élève protégé. Format expérimental, à essayer d'abord sur un environnement de test."</p>
-            <p><a href=ent_web_api::lien_export_oneroster() rel="external">"Télécharger l'annuaire (ZIP)"</a></p>
+            <p><a href=ent_web_api::lien_export_oneroster() rel="external">"Télécharger l'annuaire OneRoster (ZIP, accepté par Apple School Manager)"</a></p>
+            <p><a href=ent_web_api::lien_export_sds() rel="external">"Télécharger l'annuaire Microsoft School Data Sync v2.1 (ZIP)"</a></p>
         </section>
         <section class="fgc-section" aria-labelledby="exp-registre">
             <h2 id="exp-registre" class="vs-section-titre">"Exports déjà produits"</h2>
@@ -398,7 +574,7 @@ mod tests {
 
     #[test]
     fn chaque_export_a_un_libelle() {
-        for t in ["lsl", "lsun", "notanet", "parcoursup", "onde", "oneroster"] {
+        for t in ["lsl", "lsun", "notanet", "parcoursup", "onde", "oneroster", "sds"] {
             assert_ne!(libelle_export(t), "Export");
         }
     }

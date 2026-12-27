@@ -56,6 +56,46 @@ async fn historique_controle_registre_et_annuaire() {
     assert!(registre.iter().any(|x| x.type_export == "oneroster" && x.nb_personnes.is_some_and(|n| n >= 1)));
 }
 
+/// Un enseignant à identité restreinte ou au compte fermé n'apparaît pas dans l'annuaire.
+#[tokio::test]
+async fn annuaire_sans_enseignant_protege_ni_parti() {
+    let Some((ent, c)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = c.etablissement_id;
+    let (a, ar) = (c.administratif.user_id, Role::Administratif.as_str());
+    let s = Uuid::new_v4().simple().to_string();
+    let (prof, mail) = (Uuid::new_v4(), format!("annu{s}@ex.fr"));
+    let sql = |q: &'static str| sqlx::query(q);
+    sql("INSERT INTO ent_user (id, email, password_hash, display_name) VALUES ($1, $2, 'x', 'Lou Annuaire')")
+        .bind(prof).bind(&mail).execute(ent.pool_verif()).await.unwrap();
+    sql("INSERT INTO ent_membership (user_id, etablissement_id, role) VALUES ($1, $2, 'prof')")
+        .bind(prof).bind(etab).execute(ent.pool_verif()).await.unwrap();
+    let classe = crate::tests_agenda_ag0::classe_4b(&ent, etab).await;
+    crate::tests_agenda_ag0::donner_service(&ent, etab, prof, classe).await;
+    let present = |zip: Vec<u8>| String::from_utf8_lossy(&zip).contains(&mail);
+    assert!(present(ent.exports_oneroster_a(etab, a, ar).await.unwrap()));
+
+    sql("UPDATE ent_membership SET etat = 'ferme', etat_depuis = now() WHERE user_id = $1")
+        .bind(prof).execute(ent.pool_verif()).await.unwrap();
+    assert!(!present(ent.exports_oneroster_a(etab, a, ar).await.unwrap()));
+    sql("UPDATE ent_membership SET etat = 'ouvert' WHERE user_id = $1")
+        .bind(prof).execute(ent.pool_verif()).await.unwrap();
+
+    // Le rattachement au compte a déjà créé la fiche de personne et la fiche d'agent.
+    let n = sql("UPDATE ent_agent a SET identite_restreinte = true FROM ent_personne p \
+                  WHERE p.etablissement_id = a.etablissement_id AND p.id = a.personne_id \
+                    AND p.etablissement_id = $1 AND p.user_id = $2")
+        .bind(etab)
+        .bind(prof)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(n.rows_affected(), 1);
+    assert!(!present(ent.exports_oneroster_a(etab, a, ar).await.unwrap()));
+}
+
 #[tokio::test]
 async fn annuler_un_lot_applique_garde_ceux_qui_ont_servi() {
     let Some((ent, c)) = labo().await else {

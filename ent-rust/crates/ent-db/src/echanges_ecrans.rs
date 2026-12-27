@@ -128,6 +128,41 @@ impl Annuaire {
         .map(|(n, o)| (n.to_string(), o))
         .collect()
     }
+
+    /// Microsoft School Data Sync, format CSV v2.1 (fichiers obligatoires et classes).
+    pub(crate) fn fichiers_sds(&self) -> Vec<(String, Vec<u8>)> {
+        let org = self.etablissement.0.to_string();
+        let orgs = csv(
+            "sourcedId,name,type,parentSourcedId",
+            &[vec![org.clone(), self.etablissement.1.clone(), "school".into(), String::new()]],
+        );
+        let (mut users, mut roles, mut inscriptions) = (Vec::new(), Vec::new(), Vec::new());
+        for (role, gens) in [("student", &self.eleves), ("teacher", &self.enseignants)] {
+            for (id, prenom, nom, mail, ses_classes) in gens {
+                let identifiant = if mail.is_empty() { id.to_string() } else { mail.clone() };
+                users.push(vec![id.to_string(), identifiant, nom.clone(), prenom.clone(), String::new(), mail.clone(), String::new(), String::new(), String::new()]);
+                roles.push(vec![id.to_string(), org.clone(), role.into(), String::new(), String::new(), "true".into(), String::new(), String::new()]);
+                for c in ses_classes {
+                    inscriptions.push(vec![c.to_string(), id.to_string(), role.into()]);
+                }
+            }
+        }
+        let classes: Vec<Vec<String>> = self
+            .classes
+            .iter()
+            .map(|(id, code, libelle)| vec![id.to_string(), org.clone(), libelle.clone(), String::new(), String::new(), code.clone()])
+            .collect();
+        [
+            ("orgs.csv", orgs),
+            ("users.csv", csv("sourcedId,username,familyName,givenName,activeDirectoryMatchId,email,phone,sms,userNumber", &users)),
+            ("roles.csv", csv("userSourcedId,orgSourcedId,role,sessionSourcedId,grade,isPrimary,roleStartDate,roleEndDate", &roles)),
+            ("classes.csv", csv("sourcedId,orgSourcedId,title,sessionSourcedIds,courseSourcedId,code", &classes)),
+            ("enrollments.csv", csv("classSourcedId,userSourcedId,role", &inscriptions)),
+        ]
+        .into_iter()
+        .map(|(n, o)| (n.to_string(), o))
+        .collect()
+    }
 }
 
 impl PgEnt {
@@ -422,14 +457,36 @@ impl PgEnt {
             .collect())
     }
 
-    /// Annuaire de l'année courante au format OneRoster 1.1 CSV (archive ZIP) : élèves présents et enseignants, jamais
-    /// les responsables ni les élèves protégés. L'export est inscrit au registre avant d'être servi.
-    pub async fn exports_oneroster_a(
+    /// Annuaire de l'année courante au format OneRoster 1.1 CSV (archive ZIP), aussi accepté par Apple School Manager :
+    /// élèves présents et enseignants, jamais les responsables, les élèves protégés, les agents à identité restreinte,
+    /// partis ou au compte fermé. L'export est inscrit au registre avant d'être servi.
+    pub async fn exports_oneroster_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<u8>, EntDbError> {
+        let a = self.annuaire_a(etab, actor, role).await?;
+        self.livrer_annuaire(etab, actor, "oneroster", &a, a.fichiers()).await
+    }
+
+    /// Le même annuaire au format Microsoft School Data Sync v2.1.
+    pub async fn exports_sds_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<u8>, EntDbError> {
+        let a = self.annuaire_a(etab, actor, role).await?;
+        self.livrer_annuaire(etab, actor, "sds", &a, a.fichiers_sds()).await
+    }
+
+    async fn livrer_annuaire(
         &self,
         etab: Uuid,
         actor: Uuid,
-        role: &str,
+        type_export: &str,
+        a: &Annuaire,
+        fichiers: Vec<(String, Vec<u8>)>,
     ) -> Result<Vec<u8>, EntDbError> {
+        let nb = i32::try_from(a.eleves.len() + a.enseignants.len()).unwrap_or(i32::MAX);
+        let octets = ent_object::zip::ecrire(&fichiers)
+            .ok_or(EntDbError::SaisieInvalide("annuaire trop volumineux pour un export en un fichier"))?;
+        self.exports_inscrire_a(etab, actor, type_export, "établissement, année courante", Some(nb)).await?;
+        Ok(octets)
+    }
+
+    async fn annuaire_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Annuaire, EntDbError> {
         self.exiger_export_officiel(etab, actor, role).await?;
         if !self.a_action_etablissement(etab, actor, role, Action::ElevesExporter).await? {
             return Err(EntDbError::Forbidden);
@@ -471,7 +528,14 @@ impl PgEnt {
         let services: Vec<(Uuid, String, String, Uuid)> = sqlx::query_as(
             "SELECT DISTINCT u.id, COALESCE(u.display_name, ''), u.email, s.classe_id FROM ent_service_enseignement s \
                JOIN ent_user u ON u.id = s.prof_user_id \
-              WHERE s.etablissement_id = $1 AND s.annee_id = $2 AND s.classe_id IS NOT NULL ORDER BY 2, 1",
+              WHERE s.etablissement_id = $1 AND s.annee_id = $2 AND s.classe_id IS NOT NULL \
+                AND NOT EXISTS (SELECT 1 FROM ent_membership m WHERE m.etablissement_id = $1 AND m.user_id = u.id \
+                      AND (m.etat = 'ferme' OR m.date_fin < ent_jour_etablissement($1))) \
+                AND NOT EXISTS (SELECT 1 FROM ent_personne p \
+                      JOIN ent_agent a ON a.etablissement_id = p.etablissement_id AND a.personne_id = p.id \
+                      WHERE p.etablissement_id = $1 AND p.user_id = u.id \
+                        AND (a.identite_restreinte OR ent_agent_etat($1, a.id, ent_jour_etablissement($1)) = 'parti')) \
+              ORDER BY 2, 1",
         )
         .bind(etab)
         .bind(annee.id)
@@ -489,18 +553,13 @@ impl PgEnt {
                 }
             }
         }
-        let annuaire = Annuaire {
+        Ok(Annuaire {
             etablissement: (etab, nom),
             annee: (annee.id, annee.libelle, annee.date_debut, annee.date_fin),
             classes,
             eleves: eleves.into_iter().map(|(id, p, n, m, c)| (id, p, n, m, c.into_iter().collect())).collect(),
             enseignants,
-        };
-        let nb = i32::try_from(annuaire.eleves.len() + annuaire.enseignants.len()).unwrap_or(i32::MAX);
-        let octets = ent_object::zip::ecrire(&annuaire.fichiers())
-            .ok_or(EntDbError::SaisieInvalide("annuaire trop volumineux pour un export en un fichier"))?;
-        self.exports_inscrire_a(etab, actor, "oneroster", "établissement, année courante", Some(nb)).await?;
-        Ok(octets)
+        })
     }
 }
 
@@ -519,6 +578,9 @@ mod tests {
             eleves: vec![(Uuid::new_v4(), "=cmd".into(), "Martin".into(), String::new(), vec![classe])],
             enseignants: vec![(Uuid::new_v4(), "Lou".into(), "Petit".into(), "lou@ex.fr".into(), vec![classe])],
         };
+        let sds = a.fichiers_sds();
+        assert_eq!(sds.len(), 5);
+        assert!(sds.iter().any(|x| x.0 == "roles.csv" && String::from_utf8_lossy(&x.1).contains("teacher")));
         let f = a.fichiers();
         assert_eq!(f.len(), 7);
         let texte = |n: &str| String::from_utf8(f.iter().find(|x| x.0 == n).unwrap().1.clone()).unwrap();

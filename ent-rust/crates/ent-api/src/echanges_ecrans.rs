@@ -13,7 +13,7 @@ use uuid::Uuid;
 use serde::Deserialize;
 
 use crate::auth::EntSession;
-use crate::routes::map_db;
+use crate::routes::{map_db, tracer_acces};
 use crate::AppState;
 
 type Res<T> = Result<T, (StatusCode, String)>;
@@ -27,6 +27,7 @@ pub fn routes() -> Router<AppState> {
         .route("/exports/pre-controle", get(pre_controle))
         .route("/exports/registre", get(registre))
         .route("/exports/oneroster.zip", get(oneroster))
+        .route("/exports/sds.zip", get(sds))
 }
 
 async fn historique(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<LotImportResumeDto>>> {
@@ -68,10 +69,29 @@ async fn oneroster(State(s): State<AppState>, session: EntSession) -> Res<impl I
         .exports_oneroster_a(session.etablissement_id, session.user_id, &session.role)
         .await
         .map_err(map_db)?;
+    // Fichier nominatif : tracé au journal des accès sensibles, comme les autres exports.
+    tracer_acces(&s, &session, "export", "oneroster", "Annuaire OneRoster").await?;
     Ok((
         [
             (header::CONTENT_TYPE, "application/zip"),
             (header::CONTENT_DISPOSITION, "attachment; filename=\"oneroster.zip\""),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        octets,
+    ))
+}
+
+async fn sds(State(s): State<AppState>, session: EntSession) -> Res<impl IntoResponse> {
+    let octets = s
+        .ent
+        .exports_sds_a(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(map_db)?;
+    tracer_acces(&s, &session, "export", "sds", "Annuaire Microsoft School Data Sync").await?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/zip"),
+            (header::CONTENT_DISPOSITION, "attachment; filename=\"sds.zip\""),
             (header::CACHE_CONTROL, "no-store"),
         ],
         octets,
