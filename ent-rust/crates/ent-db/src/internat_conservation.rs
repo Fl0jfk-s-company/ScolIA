@@ -286,6 +286,7 @@ mod tests {
             let e = etapes(c);
             assert!(!e.is_empty(), "{c}");
             assert!(e.iter().all(|(_, cond)| cond.contains("$1") && cond.contains("$2")), "{c}");
+            assert!(e.iter().all(|(table, _)| table.starts_with("ent_internat_")), "{c}");
         }
     }
 }
