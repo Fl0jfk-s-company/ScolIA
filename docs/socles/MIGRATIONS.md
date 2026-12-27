@@ -1160,3 +1160,5 @@ Migrations 732 à 737 et 739 à 742 reprises telles quelles (la 738, inscription
 **7651** `echanges_exports_sds` (socle 9, lot X17) : le registre des exports accepte aussi `sds`.
 
 **7652** `echanges_memoire_source` (socle 9, lot X2b) : `ent_ech_memoire`, empreinte (jamais la valeur) de la dernière valeur reçue par champ d'élève ; RLS. Compteur RLS **+1**.
+### Socle 51, restes du post-bac (2026-12-27)
+**7763** `postbac_crous_conservation` : durée de conservation des listes CROUS (réglage, 3 ans) et chemin de purge des trois gardes (`ent.purge_postbac`, le temps d’une transaction). Additive.

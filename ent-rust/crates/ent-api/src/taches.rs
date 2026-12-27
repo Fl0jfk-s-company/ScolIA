@@ -113,6 +113,9 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                 if let Err(e) = ent.purger_accueil_public().await {
                     tracing::warn!("purge des rendez-vous et visiteurs : {e}");
                 }
+                if let Err(e) = ent.purger_listes_crous(domain_eleve::horloge::jour_paris()).await {
+                    tracing::warn!("purge des listes CROUS : {e}");
+                }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         });

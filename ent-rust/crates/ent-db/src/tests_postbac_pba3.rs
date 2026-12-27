@@ -316,6 +316,8 @@ async fn bts_credits_attestation_tableau_et_mon_bts() {
     assert_eq!(moi[0].attestations.len(), 2);
     assert!(ent.bts_attestation_pdf(etab, compte, "eleve", a2).await.is_ok());
     assert!(ent.bts_moi(etab, parent, "parent", Some(eleve), jour).await.is_err());
+    // Un compte d'élève sans dossier : liste vide, pas une erreur (le menu la demande à chaque page).
+    assert!(ent.bts_moi(etab, Uuid::new_v4(), "eleve", None, jour).await.unwrap().is_empty());
 
     // Écrans de pilotage : contrôle des stages, pondération, tableau.
     let st = ent.bts_stages_controle(etab, dir, "direction", classe, jour).await.unwrap();

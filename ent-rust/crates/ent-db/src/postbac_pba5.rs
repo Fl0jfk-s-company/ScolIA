@@ -166,6 +166,22 @@ async fn controler_ligne(
     Ok(())
 }
 
+/// Une pièce jointe CROUS ne peut désigner qu'un fichier déposé sous `{etablissement}/postbac-crous/` : elle est détruite
+/// avec la liste, elle ne doit donc jamais pouvoir désigner le document d'un autre domaine.
+async fn piece_crous_verifier(conn: &mut sqlx::PgConnection, etab: Uuid, objet: Option<Uuid>) -> Result<(), EntDbError> {
+    let Some(objet) = objet else { return Ok(()) };
+    let connu: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM ent_objet WHERE etablissement_id = $1 AND id = $2 AND supprime_le IS NULL
+                        AND cle_objet LIKE $1::text || '/postbac-crous/%')",
+    )
+    .bind(etab)
+    .bind(objet)
+    .fetch_one(conn)
+    .await
+    .map_err(db)?;
+    if connu { Ok(()) } else { Err(refus("cette pièce jointe n'est pas un fichier déposé pour le CROUS")) }
+}
+
 impl PgEnt {
     pub(crate) async fn crous_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, signer: bool) -> Result<(), EntDbError> {
         let a = if signer { Action::PostbacCrousSigner } else { Action::PostbacCrous };
@@ -376,6 +392,7 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         self.crous_exiger(etab, acteur, role, false).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        piece_crous_verifier(&mut tx, etab, objet_id).await?;
         let n = sqlx::query(
             "UPDATE ent_postbac_justificatif_demande SET repondu_le = COALESCE(repondu_le, now()), objet_id = $3 \
               WHERE etablissement_id = $1 AND id = $2 AND issue IS NULL \
@@ -625,6 +642,7 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         self.crous_exiger(etab, acteur, role, true).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        piece_crous_verifier(&mut tx, etab, objet_id).await?;
         let n = sqlx::query(
             "UPDATE ent_postbac_liste_crous SET transmis_le = now(), transmis_par_user_id = $3, objet_id = $4 \
               WHERE etablissement_id = $1 AND id = $2 AND signe_le IS NOT NULL AND transmis_le IS NULL",

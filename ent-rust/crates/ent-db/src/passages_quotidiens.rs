@@ -22,7 +22,7 @@
 //!   son inscription au registre (une écriture encore en cours ou un commit lent ne sont jamais touchés) ;
 //! * **borné** : au plus [`LOT_BALAYAGE`] objets par famille, par établissement et par passage (le reste attend le
 //!   passage suivant) ;
-//! * **périmètre fermé** : seules quatre familles de clés sont balayées, chacune avec sa table de référence — photos
+//! * **périmètre fermé** : seules les familles de clés ci-dessous sont balayées (dont les fichiers CROUS `{etab}/postbac-crous/…`), chacune avec sa table de référence — photos
 //!   d'élèves de forme immuable `{etab}/trombi/{eleve}/{uuid}.{ext}` (la forme historique n'est jamais touchée),
 //!   exports `{etab}/voyages-argent/{uuid}.csv` et copies de bulletin faites pour un lien court
 //!   `{etab}/documents-copies/{uuid}.pdf` (jamais référencées : le lien expire en quelques minutes), pièces de voyage
@@ -113,6 +113,23 @@ const COPIES_DOCUMENTS: Famille = Famille {
            ORDER BY o.cree_le, o.id LIMIT $4",
 };
 
+/// Fichiers joints aux listes CROUS et aux demandes de justificatif : détruits dès qu'aucune ligne ne les désigne plus
+/// (liste effacée à échéance), et repris à chaque passage tant que la destruction échoue.
+const FICHIERS_CROUS: Famille = Famille {
+    nom: "fichiers_crous",
+    sql: "SELECT o.id, o.cle_objet FROM ent_objet o
+           WHERE o.etablissement_id = $1 AND o.supprime_le IS NULL
+             AND o.cle_objet LIKE $1::text || '/postbac-crous/%'
+             AND ent_aujourdhui_etab($1, o.cree_le) + $3::int <= COALESCE($2::date, ent_aujourdhui_etab($1, now()))
+             AND NOT EXISTS (SELECT 1 FROM ent_postbac_liste_crous l
+                              WHERE l.etablissement_id = $1 AND l.objet_id = o.id)
+             AND NOT EXISTS (SELECT 1 FROM ent_postbac_justificatif_demande d
+                              WHERE d.etablissement_id = $1 AND d.objet_id = o.id)
+             AND NOT EXISTS (SELECT 1 FROM ent_postbac_dispense_assiduite a
+                              WHERE a.etablissement_id = $1 AND a.objet_id = o.id)
+           ORDER BY o.cree_le, o.id LIMIT $4",
+};
+
 /// Bilan d'un passage (tous établissements).
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct BilanPassagesQuotidiens {
@@ -133,6 +150,8 @@ pub struct BilanPassagesQuotidiens {
     pub exports_orphelins: usize,
     /// Copies de bulletin faites pour un lien court, détruites.
     pub copies_documents: usize,
+    /// Fichiers CROUS sans ligne (liste effacée, destruction manquée) détruits.
+    pub fichiers_crous: usize,
     /// Classes dont les notes ont été arrêtées automatiquement à la date d'arrêt de la période (socle 21, M8).
     pub periodes_arretees: usize,
     /// Évaluations publiées automatiquement (programmées ou au délai maximal) et rappels envoyés (socle 21, V3).
@@ -170,6 +189,7 @@ impl BilanPassagesQuotidiens {
         self.photos_orphelines += autre.photos_orphelines;
         self.exports_orphelins += autre.exports_orphelins;
         self.copies_documents += autre.copies_documents;
+        self.fichiers_crous += autre.fichiers_crous;
         self.periodes_arretees += autre.periodes_arretees;
         self.publications_automatiques += autre.publications_automatiques;
         self.fin_de_periode += autre.fin_de_periode;
@@ -469,6 +489,7 @@ impl PgEnt {
             (&EXPORTS_ARGENT, &mut b.exports_orphelins),
             (&COPIES_DOCUMENTS, &mut b.copies_documents),
             (&FICHIERS_VOYAGES, &mut b.fichiers_voyages),
+            (&FICHIERS_CROUS, &mut b.fichiers_crous),
         ] {
             match self.balayer_objets_orphelins(etab, famille, jour).await {
                 Ok(n) => *compteur += n,
@@ -494,6 +515,11 @@ impl PgEnt {
         .fetch_one(&mut *t)
         .await?;
         Ok(m)
+    }
+
+    /// Détruit les fichiers CROUS que plus rien ne désigne (juste après un effacement de listes ; sinon au passage quotidien).
+    pub(crate) async fn balayer_fichiers_crous(&self, etab: Uuid, jour: NaiveDate) -> Result<usize, EntDbError> {
+        self.balayer_objets_orphelins(etab, &FICHIERS_CROUS, Some(jour)).await
     }
 
     /// Balaie les objets orphelins d'une famille pour un établissement (voir la documentation du module).

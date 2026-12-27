@@ -427,6 +427,47 @@ impl PgEnt {
         })
     }
 
+    /// L'assiduité de l'année en cours : la période et le nombre de demi-journées sans motif légitime (les jours
+    /// dispensés d'un étudiant ne comptent pas).
+    async fn lignes_assiduite(&self, etab: Uuid, eleve: Uuid, jour: NaiveDate) -> Result<Vec<DonneeRendu>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let debut: Option<NaiveDate> = sqlx::query_scalar(
+            "SELECT date_debut FROM ent_annee_scolaire
+              WHERE etablissement_id = $1 AND date_debut <= $2 AND date_fin >= $2 ORDER BY date_debut DESC LIMIT 1",
+        )
+        .bind(etab)
+        .bind(jour)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let debut = debut.ok_or_else(|| refus(RefusMetier::Conflit, "aucune année scolaire en cours : adressez-vous au secrétariat"))?;
+        let n: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM ent_asd_demi_journee d
+              WHERE d.etablissement_id = $1 AND d.eleve_id = $2 AND d.compte AND d.non_justifiee AND d.jour BETWEEN $3 AND $4
+                AND NOT EXISTS (SELECT 1 FROM ent_postbac_dispense_assiduite p
+                                 WHERE p.etablissement_id = d.etablissement_id AND p.eleve_id = d.eleve_id AND p.du <= d.jour AND p.au >= d.jour)",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .bind(debut)
+        .bind(jour)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let bilan = if n == 0 {
+            "Aucune absence sans motif légitime relevée.".to_string()
+        } else {
+            format!("Demi-journées d'absence sans motif légitime relevées : {n}.")
+        };
+        let periode = format!("Période : du {} au {}.", debut.format("%d/%m/%Y"), jour.format("%d/%m/%Y"));
+        Ok([periode, bilan]
+            .into_iter()
+            .enumerate()
+            .map(|(i, valeur)| DonneeRendu { cle: format!("{PREFIXE_LIGNE}{i:02}"), valeur })
+            .collect())
+    }
+
     /// Adresse postale **imprimable** d'une personne : jamais celle d'une personne dont une adresse est protégée
     /// (ADM-25, D7) — l'adresse parquée scellée du socle 4 n'est jamais relue ici, et la fiche ne la porte pas.
     pub async fn adresse_postale_permise(
@@ -577,12 +618,16 @@ impl PgEnt {
             _ => None,
         };
         let titre = format!("{} — {} {}", n.libelle, d.prenom, d.nom);
+        let mut donnees = d.en_donnees();
+        if n.code == ATTESTATION_ASSIDUITE.code {
+            donnees.extend(self.lignes_assiduite(a.etablissement_id, eleve_id, jour).await?);
+        }
         Ok(DemandeEmission {
             nature_code: n.code.to_string(),
             sujet: SujetDoc::Eleve(eleve_id),
             titre,
             annee_scolaire_id: None,
-            donnees: d.en_donnees(),
+            donnees,
             destinataires,
             source: None,
             au_nom_de_agent_id: au_nom_de,
