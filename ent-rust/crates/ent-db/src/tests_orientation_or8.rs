@@ -91,6 +91,8 @@ async fn or8_admission_sans_solution_reorientation() {
     assert!(ent.orientation_reorientations_for_actor(etab, par, "parent", Some(nv)).await.unwrap().iter().any(|x| x.id == r && x.etat == "procedure_ouverte"));
     // Nouvelle demande retirée par la famille.
     let r2 = ent.orientation_reorientation_demander_for_actor(etab, par, "parent", dem("Autre idée")).await.unwrap();
+    assert!(ent.orientation_reorientations_for_actor(etab, par, "parent", Some(nv)).await.unwrap().iter().any(|x| x.id == r2 && x.la_mienne));
+    assert!(ent.orientation_reorientations_for_actor(etab, adm, "administratif", Some(nv)).await.unwrap().iter().all(|x| x.id != r2 || !x.la_mienne));
     assert!(interdit(ent.orientation_reorientation_abandonner_for_actor(etab, cpe, "cpe", r2).await));
     ent.orientation_reorientation_abandonner_for_actor(etab, par, "parent", r2).await.unwrap();
 }

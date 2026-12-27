@@ -543,28 +543,30 @@ async fn destinataires_notes(
     etab: Uuid,
     eleve_id: Uuid,
 ) -> Result<Vec<Uuid>, String> {
-    let rows: Vec<(Uuid,)> = sqlx::query_as(
-        r#"
-        SELECT DISTINCT l.user_id
-          FROM ent_eleve_lien_rubrique l
-          JOIN ent_membership m ON m.user_id = l.user_id AND m.etablissement_id = l.etablissement_id
-         WHERE l.rubrique = 'notes' AND l.etablissement_id = $1 AND l.eleve_id = $2 AND m.role = 'parent'
-           AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve nps
-                            WHERE nps.etablissement_id = l.etablissement_id AND nps.personne_id = l.personne_id
-                              AND nps.ne_pas_solliciter)
-        UNION
-        SELECT c.user_id
-          FROM ent_eleve_compte c
-          JOIN ent_membership m ON m.user_id = c.user_id AND m.etablissement_id = c.etablissement_id
-         WHERE c.etablissement_id = $1 AND c.eleve_id = $2 AND m.role = 'eleve'
-        "#,
+    let mut comptes = crate::dossier_destinataires::comptes_a_prevenir(
+        &mut *tx,
+        etab,
+        eleve_id,
+        Some(crate::foyer_repo::DroitLien::Notes),
+        true,
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    let eleve: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT c.user_id
+           FROM ent_eleve_compte c
+           JOIN ent_membership m ON m.user_id = c.user_id AND m.etablissement_id = c.etablissement_id
+          WHERE c.etablissement_id = $1 AND c.eleve_id = $2 AND m.role = 'eleve'",
     )
     .bind(etab)
     .bind(eleve_id)
     .fetch_all(&mut *tx)
     .await
     .map_err(|e| e.to_string())?;
-    Ok(rows.into_iter().map(|(u,)| u).collect())
+    comptes.extend(eleve);
+    comptes.sort();
+    comptes.dedup();
+    Ok(comptes)
 }
 
 #[allow(clippy::too_many_arguments)]

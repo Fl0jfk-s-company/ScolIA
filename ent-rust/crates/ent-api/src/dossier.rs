@@ -50,6 +50,7 @@ pub fn routes() -> Router<AppState> {
         .route("/dossier/foyers/{id}/membres/{personne_id}/retirer", post(foyer_membre_retirer))
         .route("/dossier/foyers/{id}/demenager", post(foyer_demenager))
         .route("/dossier/foyers/{id}/adresse-corrigee", post(foyer_adresse_corriger))
+        .route("/dossier/foyers/{id}/separation", get(separation_preparer).post(foyer_separer))
         .route("/dossier/eleves/{id}/residence", get(residence_eleve))
         .route("/dossier/eleves/{id}/residences", post(residence_definir))
         .route("/dossier/eleves/{id}/residences/{rid}/fermer", post(residence_fermer))
@@ -2128,6 +2129,23 @@ async fn exception_annuler(
     Ok(Json(
         st.ent.exception_residence_changer_statut_for_actor(s.etablissement_id, s.user_id, &s.role, id, xid, false).await.map_err(map_db)?,
     ))
+}
+
+// ── Socle 4, ADM-21 : séparer un foyer (`dossier_separation.rs`) ────────────────────────────────────────────────
+
+use ent_types::dossier_separation::{SeparationBody, SeparationPreparationDto, SeparationResultatDto};
+
+async fn separation_preparer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<SeparationPreparationDto>> {
+    Ok(Json(st.ent.separation_preparer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?))
+}
+
+async fn foyer_separer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<SeparationBody>,
+) -> Res<Json<SeparationResultatDto>> {
+    Ok(Json(st.ent.foyer_separer_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b).await.map_err(map_db)?))
 }
 
 // ── Socle 4, lot A4a : qualité juridique d'un lien ──────────────────────────────────────────────────────────────

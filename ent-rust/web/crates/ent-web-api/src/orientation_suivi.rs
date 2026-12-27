@@ -41,6 +41,9 @@ pub struct ReorientationOri {
     pub avis_equipe: Option<String>,
     pub decision_motif: Option<String>,
     pub cree_le: DateTime<Utc>,
+    /// Demandée par le lecteur : lui seul la retire.
+    #[serde(default)]
+    pub la_mienne: bool,
 }
 
 #[derive(Deserialize)]

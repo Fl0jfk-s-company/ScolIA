@@ -188,10 +188,14 @@ fn reponse_sensible(chemin: &str) -> bool {
         "/inclusion/",
         // Réponses de l'assistant : jamais conservées en clair au registre.
         "/ia/",
+        // Carte de retrait vérifiée à l'accueil : noms de l'élève et de l'adulte, verdict.
+        "/accueil/cartes-retrait/",
     ]
     .iter()
     .any(|m| p.contains(m))
         || p.ends_with("/lien")
+        // Carte de retrait émise : la réponse porte le code en clair, gardé seulement en empreinte ailleurs.
+        || (p.contains("/remise/eleves/") && p.ends_with("/cartes"))
 }
 
 const TYPE_CONTENU_MAX: usize = 120;
@@ -507,6 +511,8 @@ mod tests_pilote {
         ] {
             assert!(reponse_sensible(p), "{p}");
         }
+        assert!(reponse_sensible("/remise/eleves/11111111-1111-1111-1111-111111111111/cartes"));
+        assert!(!reponse_sensible("/remise/procurations/1/decision"));
         assert!(!reponse_sensible("/mobile/labo/ecrire"));
         assert!(!reponse_sensible("/messages/lien-utile/envoi"));
     }

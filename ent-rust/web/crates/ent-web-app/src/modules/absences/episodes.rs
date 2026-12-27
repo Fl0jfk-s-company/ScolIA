@@ -13,8 +13,8 @@ use ent_types::assiduite::{
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    use_notifications, Alerte, Annonce, Badge, Bouton, Chargement, Dialogue, EtatVide, Niveau,
-    Selection, Squelette, Taille, TonEtat, Variante, ZoneTexte,
+    use_notifications, Alerte, Annonce, Badge, Bouton, Case, Chargement, Dialogue, EtatVide,
+    Niveau, Selection, Squelette, Taille, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -162,6 +162,13 @@ pub fn SectionEpisodes(
     let precision = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
     let en_cours = RwSignal::new(false);
+    let sante = RwSignal::new(false);
+    let motif_de_sante = Memo::new(move |_| {
+        piece_medicale(
+            &motifs.get().and_then(Result::ok).unwrap_or_default(),
+            &motif.get(),
+        )
+    });
     let piece = RwSignal::new(None::<FichierChoisi>);
     let champ = NodeRef::<leptos::html::Input>::new();
     let choisir = move |_| {
@@ -187,6 +194,7 @@ pub fn SectionEpisodes(
     Effect::new(move |_| {
         if ouvert.get() {
             precision.set(String::new());
+            sante.set(false);
             piece.set(None);
             if let Some(input) = champ.get_untracked() {
                 input.set_value("");
@@ -221,13 +229,7 @@ pub fn SectionEpisodes(
             }
         };
         let medicale = piece.with_untracked(Option::is_some)
-            && piece_medicale(
-                &motifs
-                    .get_untracked()
-                    .and_then(Result::ok)
-                    .unwrap_or_default(),
-                &motif.get_untracked(),
-            );
+            && (sante.get_untracked() || motif_de_sante.get_untracked());
         erreur.set(None);
         en_cours.set(true);
         spawn_local(async move {
@@ -351,8 +353,18 @@ pub fn SectionEpisodes(
                 <label class="ui-champ__libelle" for="abs-piece">"Pièce jointe (facultative)"</label>
                 <input id="abs-piece" class="ui-champ__controle" type="file" accept="image/*,application/pdf" node_ref=champ
                     aria-describedby="abs-piece-aide" on:change=choisir/>
-                <p id="abs-piece-aide" class="ui-champ__aide">"Photo ou PDF, 10 Mo au maximum. Seule la vie scolaire la consulte."</p>
+                <p id="abs-piece-aide" class="ui-champ__aide">"Photo ou PDF, 10 Mo au maximum."</p>
             </div>
+            // Une pièce non déclarée médicale s'ouvre à tout personnel habilité aux justificatifs ordinaires.
+            {move || if motif_de_sante.get() {
+                view! {
+                    <p class="ui-champ__aide">"Pièce de santé : seules les personnes habilitées aux justificatifs médicaux l'ouvrent, et chaque ouverture est enregistrée."</p>
+                }.into_any()
+            } else {
+                view! {
+                    <Case id="abs-piece-sante" libelle="Cette pièce contient une information de santé (son accès sera restreint)" coche=sante desactive=en_cours/>
+                }.into_any()
+            }}
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
             <div class="ui-dialogue__actions">
                 <Bouton variante=Variante::Secondaire desactive=en_cours on_click=Callback::new(move |_| ouvert.set(false))>

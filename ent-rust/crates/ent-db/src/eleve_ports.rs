@@ -83,6 +83,27 @@ impl StatutInitial {
     }
 }
 
+/// Reprend d'un fichier le régime d'un élève qui n'en a pas. Un régime déjà renseigné ne change
+/// jamais ici : il se modifie par la fiche, qui en garde l'historique pour la facturation.
+pub(crate) async fn completer_regime_tx(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    regime: &str,
+) -> Result<bool, EntDbError> {
+    let r = sqlx::query(
+        "UPDATE ent_eleve SET regime = $3, updated_at = now()
+          WHERE etablissement_id = $1 AND id = $2 AND coalesce(btrim(regime), '') = ''",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(regime)
+    .execute(conn)
+    .await
+    .map_err(db)?;
+    Ok(r.rows_affected() > 0)
+}
+
 /// Valeurs de départ d'un élève. Elles viennent de la déclaration de la famille (dossier) ou
 /// d'une ligne d'import, jamais d'une saisie directe dans les tables du socle 2.
 #[derive(Debug, Clone)]

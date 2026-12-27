@@ -1338,3 +1338,12 @@ Adresse à protéger : refus d'écrire une adresse si une adresse protégée att
 - Pas d'écran Leptos (A12b), pas de commande ADM-06 (rebond) ni ADM-75, pas de RLS (A14, 277–278).
 - Les anciens tests dont le téléphone attendu était brut attendent désormais l'E.164 : comportement voulu.
 
+
+## Lots A11 (suite) et A10 (import) — état au 2026-12-26
+
+**Implémenté, pas encore compilé ni testé ; non validé, non prêt pilote.** Aucune migration.
+
+- Port `dossier_destinataires` : envois d'e-mails et de SMS, comptes prévenus, campagne de fiche de rentrée, avis de notes.
+- `GET /dossier/eleves/{id}/destinataires?nature=information|bulletin|vie_scolaire` (« qui recevra ») et `GET /dossier/eleves/{id}/joignables?motif=urgence|absence` (ordre d'appel) ; personnel seulement, au plus ce que montre la fiche.
+- Import d'identifiants : `POST /dossier/identifiants/import/apercu` puis `/dossier/identifiants/import` (CSV `type;id;nom;prenom;date_naissance;email;systeme;valeur`, format ScolIA ; les fichiers AAF / BEE attendent leurs spécifications).
+- Reste : natures facture, signature, messagerie et courrier dans l'aperçu ; documents nominatifs (socle 7) ; relais de communication (R-A6) ; `ntf/destinataires.rs` lit encore l'adresse du **compte** avant celle de la fiche (à décider : basculer changerait l'adresse servie), comme `departs.rs` et `inscriptions_reactions.rs`.
