@@ -2674,8 +2674,8 @@ mod tests {
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
-                INFORMATIONS,
                 MES_RENDEZ_VOUS,
+                INFORMATIONS,
                 MESSAGES_COLLEGUES,
                 MESSAGES,
                 INSCRIPTIONS,
@@ -2727,8 +2727,8 @@ mod tests {
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
-                INFORMATIONS,
                 MES_RENDEZ_VOUS,
+                INFORMATIONS,
                 MESSAGES_COLLEGUES
             ],
             "ni vie scolaire, ni absences, pas de messagerie"
@@ -2837,8 +2837,8 @@ mod tests {
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
-                INFORMATIONS,
                 MES_RENDEZ_VOUS,
+                INFORMATIONS,
                 MESSAGES_COLLEGUES,
                 MESSAGES
             ]
