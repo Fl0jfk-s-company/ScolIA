@@ -99,6 +99,7 @@ mod edt_t1;
 mod edt_t13;
 mod edt_t3;
 mod edt_t6;
+mod edt_t8;
 mod edt_voeux;
 mod eleves;
 mod eleves_exports;

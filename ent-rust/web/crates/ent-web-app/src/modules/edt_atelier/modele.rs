@@ -1,6 +1,7 @@
 //! Modèle d'écran de l'atelier (pur, testé en natif).
 
 use ent_types::edt_t1::{ConflitPlanDto, PlacementEdtDto, PositionPlacementDto, RapportRepriseDto};
+use ent_types::edt_t8::{GenerationEdtDto, ManqueGenerationDto};
 use ent_types::referentiel_admin::{AnneeStatutDto, CreneauGrilleDto};
 use ent_types::structure_cours::CoursDto;
 use ent_web_api::SalleApi;
@@ -144,6 +145,87 @@ pub fn bilan_reprise(r: &RapportRepriseDto) -> Vec<String> {
     v
 }
 
+/// La phrase qui résume un calcul.
+pub fn bilan_generation(g: &GenerationEdtDto) -> String {
+    match (g.etat.as_str(), g.motif_echec.as_deref()) {
+        ("en_calcul", _) => "Calcul en cours…".to_string(),
+        ("terminee", _) => {
+            let mut t = vec![format!("{} séance(s) placée(s)", g.placees)];
+            if g.non_placees > 0 {
+                t.push(format!("{} sans place", g.non_placees));
+            }
+            if g.deplacees > 0 {
+                t.push(format!("{} déplacée(s)", g.deplacees));
+            }
+            let mut phrase = format!("{}.", t.join(", "));
+            phrase.push_str(&format!(
+                " Trous : {} pour les classes, {} pour les professeurs.",
+                g.trous_classes, g.trous_professeurs
+            ));
+            if g.voeux_non_suivis > 0 {
+                phrase.push_str(&format!(
+                    " {} préférence(s) non suivie(s).",
+                    g.voeux_non_suivis
+                ));
+            }
+            if g.cours_sans_heures > 0 {
+                phrase.push_str(&format!(
+                    " {} cours sans nombre d'heures, donc non placés.",
+                    g.cours_sans_heures
+                ));
+            }
+            if g.budget_epuise {
+                phrase.push_str(
+                    " Le temps de calcul a été atteint : un autre essai peut faire mieux.",
+                );
+            }
+            phrase
+        }
+        (_, Some("rien_a_placer")) => {
+            "Rien à placer : aucun cours de l'année n'a de nombre d'heures.".to_string()
+        }
+        (_, Some("grille_absente")) => {
+            "Aucune grille horaire : créez-la avant de calculer.".to_string()
+        }
+        (_, Some("interrompu")) => "Le calcul a été interrompu : relancez-le.".to_string(),
+        _ => "Le calcul a échoué : relancez-le.".to_string(),
+    }
+}
+
+/// Pourquoi une séance n'a pas de place, en clair.
+pub fn raison_manque(m: &ManqueGenerationDto) -> String {
+    let cours = match &m.classe {
+        Some(c) => format!("{c} {}", m.cours_libelle),
+        None => m.cours_libelle.clone(),
+    };
+    let debut = format!("{cours}, {} créneau(x) :", m.duree);
+    if m.aucune_salle_du_type {
+        return format!("{debut} aucune salle du type demandé.");
+    }
+    if m.trop_long {
+        return format!("{debut} aucune demi-journée n'est assez longue.");
+    }
+    let motifs = [
+        (m.intervenant_pris, "le professeur a déjà un cours"),
+        (
+            m.intervenant_indisponible,
+            "le professeur n'est pas disponible",
+        ),
+        (m.classe_prise, "les élèves ont déjà un cours"),
+        (m.salle_prise, "aucune salle n'est libre"),
+        (m.plage_fermee, "la plage est fermée"),
+    ]
+    .into_iter()
+    .filter(|(n, _)| *n > 0)
+    .map(|(n, t)| format!("{t} sur {n}"))
+    .collect::<Vec<_>>();
+    format!(
+        "{debut} sur {} créneaux possibles, {}.",
+        m.cases,
+        motifs.join(", ")
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,5 +258,31 @@ mod tests {
             libelle_conflit(&c, &[(a, "6A Maths".into())]),
             "Même salle en même temps : 6A Maths / un cours"
         );
+    }
+
+    #[test]
+    fn le_manque_est_dit_en_clair() {
+        let m = ManqueGenerationDto {
+            cours_libelle: "Maths".into(),
+            classe: Some("4B".into()),
+            duree: 1,
+            cases: 20,
+            trop_long: false,
+            plage_fermee: 0,
+            intervenant_indisponible: 8,
+            intervenant_pris: 12,
+            classe_prise: 0,
+            salle_prise: 0,
+            aucune_salle_du_type: false,
+        };
+        assert_eq!(
+            raison_manque(&m),
+            "4B Maths, 1 créneau(x) : sur 20 créneaux possibles, le professeur a déjà un cours sur 12, le professeur n'est pas disponible sur 8."
+        );
+        let m = ManqueGenerationDto {
+            aucune_salle_du_type: true,
+            ..m
+        };
+        assert!(raison_manque(&m).ends_with("aucune salle du type demandé."));
     }
 }
