@@ -269,7 +269,6 @@ async fn transmettre_avec(
         {
             nouvelle.headers_mut().insert(header::COOKIE, v);
         }
-        }
     }
     if let Some(v) =
         lire_cookie(&parties.headers, COOKIE_POSTE).and_then(|p| HeaderValue::from_str(&p).ok())
@@ -468,8 +467,10 @@ async fn sso_fin(State(etat): State<Etat>, req: Request) -> Response {
     if let Err(m) = garde_csrf(&etat.config, req.headers()) {
         return texte(StatusCode::FORBIDDEN, m);
     }
+    // Poste partagé : la connexion externe suit la même règle que les autres (cookie de session).
+    let partage = poste_partage(req.headers());
     let rep = transmettre_avec(&etat, req, "/auth/oidc/complete", None, true).await;
-    poser_session(&etat, rep).await
+    poser_session(&etat, rep, partage).await
 }
 
 async fn sso_lier(State(etat): State<Etat>, req: Request) -> Response {
