@@ -223,10 +223,13 @@ async fn ast_preparee_pdf_pour_la_gestion_et_refusee_aux_tiers() {
     assert!(t.contains("Alpha") && t.contains("Italie") && t.contains("Document préparé"), "{t}");
     assert!(!t.to_lowercase().contains("santé") && !t.contains("PAI"));
     assert!(actions_journal(&c, s.id).await.contains(&"ast_preparee".to_string()));
-    // Un parent passe par la route famille : sans lien d'autorité parentale sur l'enfant, rien.
+    // Un parent passe par la route famille : l'AST de son enfant, jamais celle d'un autre élève du voyage.
     let parent = c.a(c.parent, Role::Parent);
+    let p1 = participant(&c, s.id, c.eleves[1]).await;
     assert!(c.ent.voyage_ast_preparee(&parent, s.id, p0).await.is_err());
-    assert!(c.ent.voyage_famille_ast(&parent, s.id, p0).await.is_err());
+    let (_, octets) = c.ent.voyage_famille_ast(&parent, s.id, p0).await.expect("AST de mon enfant");
+    assert!(octets.starts_with(b"%PDF"));
+    assert!(c.ent.voyage_famille_ast(&parent, s.id, p1).await.is_err());
     // Une sortie qui n'est pas à l'étranger n'a pas d'AST.
     sqlx::query("UPDATE ent_sortie SET destination = 'france' WHERE etablissement_id = $1 AND id = $2").bind(c.etab).bind(s.id).execute(c.ent.pool_verif()).await.unwrap();
     assert!(c.ent.voyage_ast_preparee(&prof, s.id, p0).await.is_err());
