@@ -1071,6 +1071,12 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                     Ok(_) => {}
                     Err(e) => tracing::warn!("destruction des pièces d'identité (droits) : {e}"),
                 }
+                // Retour d'un absent : son suppléant sort de ses conversations.
+                match ent.suppleances_echues_tache().await {
+                    Ok(n) if n > 0 => tracing::info!(n, "suppléances de messagerie terminées"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("fin des suppléances de messagerie : {e}"),
+                }
                 // Conservation de la messagerie entre collègues (durée réglée par établissement).
                 if let Err(e) = ent.col_purger_tache().await {
                     tracing::warn!("purge de la messagerie entre collègues : {e}");

@@ -20,8 +20,10 @@ pub fn CartesMessage(message_id: Uuid, mien: bool) -> impl IntoView {
     let droits = use_droits();
     let contexte = use_context::<RwSignal<ContexteFil>>().unwrap_or_default();
     let choix = RwSignal::new(CARTES_ACTION[0].0.to_string());
+    // Lu ici : hors du rendu (retour d'un appel), le contexte n'est plus accessible.
+    let relire = use_context::<RechargerContexte>();
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {
-        if let Some(r) = use_context::<RechargerContexte>() {
+        if let Some(r) = relire {
             r.0.run(());
         }
     }));

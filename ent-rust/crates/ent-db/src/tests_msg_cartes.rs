@@ -1,6 +1,6 @@
 //! Messagerie : cartes d'action et réponse d'absence. Un **témoin** précède chaque attaque.
 
-use super::tests_messagerie_m1::{labo, ouvrir_un, role};
+use super::tests_messagerie_m1::{labo, lier, nouvel_utilisateur, ouvrir_un, role};
 use super::*;
 use ent_auth::Role;
 use uuid::Uuid;
@@ -127,25 +127,26 @@ async fn reponse_d_absence_sans_motif_et_seulement_pour_une_absence_confirmee() 
     assert!(!c.absents[0].nom.is_empty());
     // Suppléance : direction seule, pendant l'absence ; le suppléant entre puis sort.
     let suppleant = cast.profs.first().expect("un professeur").user_id;
+    let dir_u = cast.direction.user_id;
     let prof_lit = || ent.list_messages_for_actor(etab, suppleant, role(Role::Prof), fil);
     assert!(prof_lit().await.is_err(), "témoin : le professeur n'est pas du fil");
     assert!(ent
-        .confier_au_suppleant_for_actor(etab, role(Role::Cpe), cpe, suppleant)
+        .confier_au_suppleant_for_actor(etab, dir_u, role(Role::Cpe), cpe, suppleant)
         .await
         .is_err());
     assert!(
-        ent.confier_au_suppleant_for_actor(etab, role(Role::Direction), cast.administratif.user_id, suppleant)
+        ent.confier_au_suppleant_for_actor(etab, dir_u, role(Role::Direction), cast.administratif.user_id, suppleant)
             .await
             .is_err(),
         "pas de partage sans absence"
     );
     let n = ent
-        .confier_au_suppleant_for_actor(etab, role(Role::Direction), cpe, suppleant)
+        .confier_au_suppleant_for_actor(etab, dir_u, role(Role::Direction), cpe, suppleant)
         .await
         .expect("partage");
     assert!(n >= 1);
     assert_eq!(
-        ent.confier_au_suppleant_for_actor(etab, role(Role::Direction), cpe, suppleant)
+        ent.confier_au_suppleant_for_actor(etab, dir_u, role(Role::Direction), cpe, suppleant)
             .await
             .unwrap(),
         0,
@@ -153,11 +154,36 @@ async fn reponse_d_absence_sans_motif_et_seulement_pour_une_absence_confirmee() 
     );
     assert!(prof_lit().await.is_ok(), "le suppléant lit la conversation");
     assert!(ent
-        .terminer_suppleance_for_actor(etab, role(Role::Direction), cpe, suppleant)
+        .terminer_suppleance_for_actor(etab, dir_u, role(Role::Direction), cpe, suppleant)
         .await
         .unwrap()
         >= 1);
     assert!(prof_lit().await.is_err(), "après la suppléance il ne la lit plus");
+    // Personne ne termine la suppléance : elle cesse d'elle-même au retour de l'absent, pas avant.
+    ent.confier_au_suppleant_for_actor(etab, dir_u, role(Role::Direction), cpe, suppleant).await.unwrap();
+    assert_eq!(ent.suppleances_echues_terminer(etab).await.unwrap(), 0, "l'absence dure encore");
+    let fin = |v: &'static str| {
+        let ent = &ent;
+        async move {
+            let mut tx = ent.pool_verif().begin().await.unwrap();
+            sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await.unwrap();
+            sqlx::query(&format!(
+                "UPDATE ent_absp_absence SET fin = {v} WHERE etablissement_id = $1 AND agent_id IN (SELECT a.id FROM ent_agent a
+                   JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+                  WHERE a.etablissement_id = $1 AND p.user_id = $2)"
+            ))
+            .bind(etab)
+            .bind(cpe)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+        }
+    };
+    fin("now() - interval '1 minute'").await;
+    assert!(ent.suppleances_echues_terminer(etab).await.unwrap() >= 1);
+    assert!(prof_lit().await.is_err(), "l'absent est revenu : le suppléant ne lit plus");
+    fin("now() + interval '1 day'").await;
     // L'agent absent ne se voit pas annoncer sa propre absence.
     assert!(ent
         .contexte_du_fil_for_actor(etab, cpe, role(Role::Cpe), fil)
@@ -165,4 +191,55 @@ async fn reponse_d_absence_sans_motif_et_seulement_pour_une_absence_confirmee() 
         .unwrap()
         .absents
         .is_empty());
+}
+
+/// Un responsable qui demande sa conversation à part garde les raccourcis d'avant ; ceux posés ensuite de l'autre côté
+/// ne lui arrivent pas. Un message retiré perd les siens.
+#[tokio::test]
+async fn raccourcis_gardes_a_la_separation_et_retires_avec_le_message() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let (cpe, lily, harry) = (cast.cpe.user_id, cast.parent_lea.user_id, cast.eleve_lea_id);
+    let arthur = nouvel_utilisateur(&ent, etab, "parent", "Arthur").await;
+    lier(&ent, etab, harry, arthur, Some(cast.foyer_lea_id)).await;
+    let o = ouvrir_un(&ent, etab, Role::Cpe, cpe, harry, "Absence du matin").await;
+    let commun = o.fil.id;
+    let message = ent
+        .list_messages_for_actor(etab, cpe, role(Role::Cpe), commun)
+        .await
+        .unwrap()
+        .1[0]
+        .message
+        .id;
+    ent.ajouter_carte_action_for_actor(etab, cpe, role(Role::Cpe), message, "justifier_absence")
+        .await
+        .expect("carte");
+    let a_part = ent
+        .separer_fil_for_actor(etab, arthur, role(Role::Parent), commun, vec![])
+        .await
+        .expect("séparation");
+    ent.ajouter_carte_action_for_actor(etab, cpe, role(Role::Cpe), message, "facture")
+        .await
+        .expect("carte posée après la séparation");
+
+    let copie = ent
+        .contexte_du_fil_for_actor(etab, arthur, role(Role::Parent), a_part)
+        .await
+        .expect("témoin : Arthur lit sa conversation");
+    assert_eq!(copie.cartes.len(), 1, "{:?}", copie.cartes);
+    assert_eq!(copie.cartes[0].nature, "justifier_absence");
+    assert_ne!(copie.cartes[0].message_id, message, "la carte porte le message affiché");
+    let commun_lu = || ent.contexte_du_fil_for_actor(etab, lily, role(Role::Parent), commun);
+    assert_eq!(commun_lu().await.unwrap().cartes.len(), 2, "témoin");
+
+    ent.retirer_message_for_actor(etab, cpe, role(Role::Cpe), message, None)
+        .await
+        .expect("retrait");
+    assert!(commun_lu().await.unwrap().cartes.is_empty(), "message retiré : plus de raccourci");
+    assert!(ent
+        .ajouter_carte_action_for_actor(etab, cpe, role(Role::Cpe), message, "signature")
+        .await
+        .is_err());
 }

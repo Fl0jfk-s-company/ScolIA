@@ -63,9 +63,14 @@ impl PgEnt {
         let personnel = Role::parse(role).is_some_and(|r| r.is_staff());
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let cartes: Vec<CarteAction> = sqlx::query_as(
-            "SELECT c.message_id, c.nature FROM ent_msg_carte_action c
-               JOIN ent_msg m ON m.etablissement_id = c.etablissement_id AND m.id = c.message_id
-              WHERE c.etablissement_id = $1 AND m.fil_id = $2 ORDER BY c.cree_le, c.nature",
+            // Message retiré : ses raccourcis disparaissent avec lui. Conversation « à part » : les messages y sont des
+            // copies, elles gardent les raccourcis posés avant la séparation (jamais ceux posés ensuite de l'autre côté).
+            "SELECT m.id AS message_id, c.nature FROM ent_msg m
+               JOIN ent_msg_fil f ON f.etablissement_id = m.etablissement_id AND f.id = m.fil_id
+               JOIN ent_msg_carte_action c ON c.etablissement_id = m.etablissement_id
+                AND (c.message_id = m.id OR (c.message_id = m.copie_de AND c.cree_le <= f.reprise_m1_le))
+              WHERE m.etablissement_id = $1 AND m.fil_id = $2 AND m.retire_le IS NULL
+              GROUP BY m.id, c.nature ORDER BY min(c.cree_le), c.nature",
         )
         .bind(etab)
         .bind(fil_id)
@@ -117,17 +122,16 @@ impl PgEnt {
             ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let message: Option<(Uuid, Uuid)> = sqlx::query_as(
-            // Un message différé non remis n'a pas de carte : son annulation doit rester possible.
-            "SELECT fil_id, auteur_user_id FROM ent_msg
-              WHERE etablissement_id = $1 AND id = $2 AND (remise_prevue_le IS NULL OR remise_prevue_le <= now())",
+        let message: Option<(Uuid, Uuid, bool, bool)> = sqlx::query_as(
+            "SELECT fil_id, auteur_user_id, coalesce(remise_prevue_le > now(), false), retire_le IS NOT NULL
+               FROM ent_msg WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(etab)
         .bind(message_id)
         .fetch_optional(&mut *tx)
         .await?;
         tx.commit().await?;
-        let (fil_id, auteur) = message.ok_or(EntDbError::Domain(DomainError::NotFound))?;
+        let (fil_id, auteur, differe, retire) = message.ok_or(EntDbError::Domain(DomainError::NotFound))?;
         let fil = self
             .messages
             .get_fil(etab, fil_id)
@@ -138,6 +142,15 @@ impl PgEnt {
         }
         if auteur != user || !self.peut_ecrire_fil(etab, user, role, &fil).await? {
             return Err(EntDbError::Forbidden);
+        }
+        // Un message différé non remis n'a pas de carte : son annulation doit rester possible.
+        if differe {
+            return Err(EntDbError::ConflitDossier(
+                "ce message n'est pas encore remis : joignez le raccourci après sa remise",
+            ));
+        }
+        if retire {
+            return Err(EntDbError::ConflitDossier("ce message a été retiré"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         sqlx::query(

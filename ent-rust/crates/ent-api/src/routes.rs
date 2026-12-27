@@ -10479,7 +10479,7 @@ async fn confier_au_suppleant(
 ) -> Result<Json<SuppleanceDto>, (StatusCode, String)> {
     let conversations = state
         .ent
-        .confier_au_suppleant_for_actor(session.etablissement_id, &session.role, user_id, b.suppleant_user_id)
+        .confier_au_suppleant_for_actor(session.etablissement_id, session.user_id, &session.role, user_id, b.suppleant_user_id)
         .await
         .map_err(map_db)?;
     Ok(Json(SuppleanceDto { conversations }))
@@ -10493,7 +10493,7 @@ async fn terminer_suppleance(
 ) -> Result<Json<SuppleanceDto>, (StatusCode, String)> {
     let conversations = state
         .ent
-        .terminer_suppleance_for_actor(session.etablissement_id, &session.role, user_id, b.suppleant_user_id)
+        .terminer_suppleance_for_actor(session.etablissement_id, session.user_id, &session.role, user_id, b.suppleant_user_id)
         .await
         .map_err(map_db)?;
     Ok(Json(SuppleanceDto { conversations }))

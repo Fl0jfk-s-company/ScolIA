@@ -10,7 +10,7 @@
 //!   sont clos. Les messages écrits restent signés de leur auteur. Aucun avis n'est émis ; les familles voient le message à
 //!   leur prochaine lecture. L'exécution est **reprenable** : un fil déjà traité n'est pas retraité.
 //! * Ce lot ne lit pas le départ du socle 6 (`ent_agent_depart`) : la direction l'appelle après ou avant le départ, sur des
-//!   comptes. Le branchement automatique à l'exécution du départ (et la suppléance, §11.2) restent à faire.
+//!   comptes. Le branchement automatique à l'exécution du départ reste à faire.
 
 use ent_auth::Role;
 use ent_events::{types, AggregateKind, MetierEventDraft};
@@ -53,6 +53,12 @@ pub(crate) const SQL_FILS: &str = "SELECT f.id AS fil_id, f.nature,
                       AND px.fil_id = f.id AND px.boite_id IS NOT NULL)
   ORDER BY f.created_at, f.id";
 
+/// La personne `pe` est en absence confirmée, en ce moment.
+const ABSENCE_EN_COURS: &str = "EXISTS (SELECT 1 FROM ent_absp_absence ab
+        JOIN ent_agent ag ON ag.etablissement_id = ab.etablissement_id AND ag.id = ab.agent_id
+       WHERE ab.etablissement_id = pe.etablissement_id AND ag.personne_id = pe.id
+         AND ab.etat NOT IN ('signalee', 'refusee', 'annulee') AND ab.debut <= now() AND ab.fin > now())";
+
 impl PgEnt {
     pub(crate) async fn exiger_direction_msg(&self, role: &str) -> Result<(), EntDbError> {
         if matches!(Role::parse(role), Some(Role::Admin | Role::Direction)) {
@@ -68,6 +74,7 @@ impl PgEnt {
     pub async fn confier_au_suppleant_for_actor(
         &self,
         etab: Uuid,
+        actor: Uuid,
         role: &str,
         absent: Uuid,
         suppleant: Uuid,
@@ -90,14 +97,9 @@ impl PgEnt {
         if !ok {
             return Err(EntDbError::Forbidden);
         }
-        let absente: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM ent_absp_absence ab
-                              JOIN ent_agent ag ON ag.etablissement_id = ab.etablissement_id AND ag.id = ab.agent_id
-                              JOIN ent_personne pe ON pe.etablissement_id = ag.etablissement_id AND pe.id = ag.personne_id
-                             WHERE ab.etablissement_id = $1 AND pe.user_id = $2
-                               AND ab.etat NOT IN ('signalee', 'refusee', 'annulee')
-                               AND ab.debut <= now() AND ab.fin > now())",
-        )
+        let absente: bool = sqlx::query_scalar(&format!(
+            "SELECT EXISTS (SELECT 1 FROM ent_personne pe WHERE pe.etablissement_id = $1 AND pe.user_id = $2 AND {ABSENCE_EN_COURS})"
+        ))
         .bind(etab)
         .bind(absent)
         .fetch_one(&mut *tx)
@@ -131,13 +133,34 @@ impl PgEnt {
             ajoutes += n.rows_affected() as usize;
         }
         tx.commit().await.map_err(db)?;
+        self.tracer_suppleance(etab, Some(actor), "confiee", ajoutes).await?;
         Ok(ajoutes)
+    }
+
+    /// Qui a ouvert ou fermé une suppléance, et combien de conversations : ni noms, ni sujets.
+    async fn tracer_suppleance(&self, etab: Uuid, actor: Option<Uuid>, geste: &str, n: usize) -> Result<(), EntDbError> {
+        if n == 0 {
+            return Ok(());
+        }
+        self.events
+            .publish(MetierEventDraft {
+                etablissement_id: etab,
+                type_name: types::MESSAGERIE_FILS_REDISTRIBUES.to_string(),
+                aggregate: AggregateKind::MsgFil,
+                aggregate_id: Uuid::new_v4(),
+                eleve_id: None,
+                payload: json!({ "suppleance": geste, "conversations": n }),
+                actor_user_id: actor.map(|a| a.to_string()),
+            })
+            .await?;
+        Ok(())
     }
 
     /// Fin de la suppléance : le suppléant sort des conversations de `absent` qu'il avait rejointes à ce titre.
     pub async fn terminer_suppleance_for_actor(
         &self,
         etab: Uuid,
+        actor: Uuid,
         role: &str,
         absent: Uuid,
         suppleant: Uuid,
@@ -159,7 +182,49 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(n.rows_affected() as usize)
+        let n = n.rows_affected() as usize;
+        self.tracer_suppleance(etab, Some(actor), "terminee", n).await?;
+        Ok(n)
+    }
+
+    /// « Le titulaire redevient seul à son retour » (§11.2) : quand plus aucun titulaire du fil n'est absent, le suppléant
+    /// en sort de lui-même. Personne n'a à y penser, et l'accès aux échanges des familles ne survit pas à l'absence.
+    pub async fn suppleances_echues_terminer(&self, etab: Uuid) -> Result<usize, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query(&format!(
+            "UPDATE ent_msg_participant s SET au = now(), motif_sortie = 'autre'
+              WHERE s.etablissement_id = $1 AND s.qualite = 'suppleant' AND s.raison = 'mission' AND s.au IS NULL
+                AND NOT EXISTS (SELECT 1 FROM ent_msg_participant t
+                                  JOIN ent_personne pe ON pe.etablissement_id = t.etablissement_id AND pe.id = t.personne_id
+                                 WHERE t.etablissement_id = s.etablissement_id AND t.fil_id = s.fil_id AND t.au IS NULL
+                                   AND t.cote = 'etablissement' AND t.id <> s.id AND {ABSENCE_EN_COURS})"
+        ))
+        .bind(etab)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let n = n.rows_affected() as usize;
+        self.tracer_suppleance(etab, None, "echue", n).await?;
+        Ok(n)
+    }
+
+    /// La même chose pour tous les établissements (tâche planifiée) ; un échec n'arrête pas les autres.
+    pub async fn suppleances_echues_tache(&self) -> Result<usize, EntDbError> {
+        let etabs = crate::tenant_tx::etablissements_systeme(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("messagerie_suppleances"),
+        )
+        .await
+        .map_err(db)?;
+        let mut n = 0;
+        for etab in etabs {
+            match self.suppleances_echues_terminer(etab).await {
+                Ok(x) => n += x,
+                Err(e) => tracing::warn!(%etab, erreur = %e, "messagerie : fin des suppléances"),
+            }
+        }
+        Ok(n)
     }
 
     /// MSG-182 : ce que le départ de `partant` touche dans la messagerie (aucune écriture).
@@ -266,6 +331,17 @@ impl PgEnt {
                 bilan.clos += 1;
                 continue;
             }
+            // Le suppléant qui succède au partant reste : il ne sort plus à la fin de l'absence.
+            sqlx::query(
+                "UPDATE ent_msg_participant SET qualite = 'successeur' WHERE etablissement_id = $1 AND fil_id = $2
+                    AND personne_id = ent_msg_personne_du_compte($1, $3) AND qualite = 'suppleant' AND au IS NULL",
+            )
+            .bind(etab)
+            .bind(f.fil_id)
+            .bind(successeur)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
             sqlx::query(
                 "INSERT INTO ent_msg_participant (id, etablissement_id, fil_id, personne_id, cote, qualite, raison)
                  VALUES (gen_random_uuid(), $1, $2, ent_msg_personne_du_compte($1, $3), 'etablissement', 'successeur', 'mission')

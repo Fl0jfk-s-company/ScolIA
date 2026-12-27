@@ -95,7 +95,7 @@ fn Suppleance(annuaire: Vec<CollegueAnnuaire>) -> impl IntoView {
     view! {
         <section aria-labelledby="suppleance-titre">
             <h2 id="suppleance-titre">"Suppléance pendant une absence"</h2>
-            <p>"Le suppléant rejoint les conversations de la personne absente avec les familles et les élèves ; la personne absente les garde. Rien n'est envoyé aux familles."</p>
+            <p>"Le suppléant rejoint les conversations de la personne absente avec les familles et les élèves ; la personne absente les garde. Rien n'est envoyé aux familles, et le partage cesse de lui-même au retour de la personne absente."</p>
             <Selection id="suppleance-absent" libelle="La personne absente" valeur=absent options=options desactive=occupe/>
             <Selection id="suppleance-suppleant" libelle="Son suppléant" valeur=suppleant options=options_suppleant desactive=occupe/>
             {move || ecriture.erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
