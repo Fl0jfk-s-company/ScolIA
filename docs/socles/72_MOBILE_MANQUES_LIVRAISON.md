@@ -20,7 +20,16 @@ Les trois correctifs de la branche `claude/project-thread-72q36d` (liste d'élè
 
 ## Vérifications
 
-Tests Kotlin du cœur : 927 verts (dont les tests de visibilité des modules, mis à jour pour « Ma classe » chez le personnel sans droit). `ent-types` : test de contrat `discipline_d3` vert. **Non vérifié ici** : compilation Swift et Compose, tests Swift, fixtures contre le vrai serveur (celles de L29 sont écrites d'après les structures de la branche).
+Tests Kotlin du cœur : 928 verts. Tests Swift du cœur : 902 verts (image Swift 6.1 de la CI). `ent-types` : test de contrat `discipline_d3` vert.
+Écrans iPhone : syntaxe vérifiée seulement. **Non vérifié** : compilation des écrans Android (faite par la CI) et iPhone (SwiftUI, macOS requis),
+fixtures de L29 contre le vrai serveur (comparées aux structures et aux formats de la branche, dates comprises).
+
+## Contre-revue du 27 décembre
+
+- Observations de défense (Android) : changer de geste coupait le texte à 300 caractères sans le dire ; il reste entier et le compteur signale le dépassement.
+- Classer des scans (Android) : un fichier devenu illisible fermait l'application ; la ligne le dit et les autres partent. Lecture bornée au plafond.
+- Classer des scans : les pièces déjà rangées ne comptent plus dans les 20 en attente (l'écran se bloquait).
+- Coupure réseau : même message sur les deux applis (vérifier avant de recommencer). Longueurs comptées comme le serveur.
 
 ## Questions et décisions
 

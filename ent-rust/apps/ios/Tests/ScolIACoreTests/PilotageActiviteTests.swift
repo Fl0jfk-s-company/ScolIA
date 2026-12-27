@@ -24,10 +24,10 @@ final class PilotageActiviteTests: XCTestCase {
 
     func testLesPagesPublieesSeLisentTellesQueFigees() async throws {
         let s = FauxServeur([
-            "GET /pilotage/publications": (200, #"[{"id":"p1","titre":"L'établissement en chiffres","presentation":"","publiee_le":"18/12/2026 à 10h00","periode":"01/12/2026 au 31/12/2026","chiffres":[{"indicateur_code":"effectifs.au_jour","libelle":"élèves présents dans l'établissement","valeur":"412"}]}]"#),
+            "GET /pilotage/publications": (200, #"[{"id":"p1","titre":"L'établissement en chiffres","presentation":"","publiee_le":"18/12/2026 10:00","periode":"01/12/2026 au 31/12/2026","chiffres":[{"indicateur_code":"effectifs.au_jour","libelle":"élèves présents dans l'établissement","valeur":"412"}]}]"#),
         ])
         let l = try await client(s).publicationsChiffres()
-        XCTAssertEqual(PilotageChiffres.entete(l[0]), "Chiffres du 01/12/2026 au 31/12/2026, publiés le 18/12/2026 à 10h00.")
+        XCTAssertEqual(PilotageChiffres.entete(l[0]), "Chiffres du 01/12/2026 au 31/12/2026, publiés le 18/12/2026 10:00.")
         XCTAssertEqual(PilotageChiffres.ligne(l[0].chiffres[0]), "Élèves présents dans l'établissement : 412")
         XCTAssertTrue(s.recues.allSatisfy { $0.methode == "GET" })
     }

@@ -31,10 +31,10 @@ class PilotageActiviteTest {
     @Test
     fun les_pages_publiees_se_lisent_telles_que_figees() = runTest {
         val s = FauxServeur(mapOf(
-            "GET /pilotage/publications" to ReponseHttp(200, """[{"id":"p1","titre":"L'établissement en chiffres","presentation":"","publiee_le":"18/12/2026 à 10h00","periode":"01/12/2026 au 31/12/2026","chiffres":[{"indicateur_code":"effectifs.au_jour","libelle":"élèves présents dans l'établissement","valeur":"412"}]}]"""),
+            "GET /pilotage/publications" to ReponseHttp(200, """[{"id":"p1","titre":"L'établissement en chiffres","presentation":"","publiee_le":"18/12/2026 10:00","periode":"01/12/2026 au 31/12/2026","chiffres":[{"indicateur_code":"effectifs.au_jour","libelle":"élèves présents dans l'établissement","valeur":"412"}]}]"""),
         ))
         val l = client(s).publicationsChiffres()
-        assertEquals("Chiffres du 01/12/2026 au 31/12/2026, publiés le 18/12/2026 à 10h00.", PilotageChiffres.entete(l.single()))
+        assertEquals("Chiffres du 01/12/2026 au 31/12/2026, publiés le 18/12/2026 10:00.", PilotageChiffres.entete(l.single()))
         assertEquals("Élèves présents dans l'établissement : 412", PilotageChiffres.ligne(l.single().chiffres.single()))
         assertTrue(s.recues.all { it.methode == "GET" })
     }
