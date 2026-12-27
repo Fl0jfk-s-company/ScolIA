@@ -20,6 +20,8 @@ pub struct ConvoqueReunion {
     pub qualite: String,
     pub libelle: Option<String>,
     pub present: Option<bool>,
+    #[serde(default)]
+    pub droit_perdu: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
