@@ -62,6 +62,10 @@ pub fn routes() -> Router<AppState> {
         .route("/pilotage/objectifs", get(objectifs).post(fixer_objectif))
         .route("/pilotage/objectifs/{id}", put(statut_objectif))
         .route("/pilotage/exports", get(exports))
+        .route("/pilotage/mon-activite", get(mon_activite))
+        .route("/pilotage/publiables", get(publiables))
+        .route("/pilotage/publications", get(publications).post(publier))
+        .route("/pilotage/publications/{id}", axum::routing::delete(retirer_publication))
         .route(
             "/pilotage/epingles/{code}",
             axum::routing::delete(desepingler),
@@ -412,6 +416,63 @@ async fn desepingler(
         .pilotage_desepingler(s.etablissement_id, s.user_id, &s.role, &code)
         .await
         .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn mon_activite(State(st): State<AppState>, s: EntSession) -> Res<Json<MonActiviteDto>> {
+    let jour = domain_eleve::horloge::jour_paris();
+    let a = st.ent.pilotage_mon_activite(s.etablissement_id, s.user_id, &s.role, jour).await.map_err(map_db)?;
+    Ok(Json(MonActiviteDto {
+        appels_annee: a.appels_annee,
+        appels_mois: a.appels_mois,
+        cahier_annee: a.cahier_annee,
+        cahier_mois: a.cahier_mois,
+        notes_annee: a.notes_annee,
+        notes_mois: a.notes_mois,
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+struct FiltrePubliables {
+    periode_id: Uuid,
+}
+
+fn chiffre(c: ent_db::pilotage_pi9::ChiffrePublie) -> ChiffrePublieDto {
+    ChiffrePublieDto { indicateur_code: c.indicateur_code, libelle: c.libelle, valeur: c.valeur }
+}
+
+async fn publiables(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltrePubliables>) -> Res<Json<Vec<ChiffrePublieDto>>> {
+    let l = st.ent.pilotage_publiables(s.etablissement_id, s.user_id, &s.role, f.periode_id).await.map_err(map_db)?;
+    Ok(Json(l.into_iter().map(chiffre).collect()))
+}
+
+/// Tout membre connecté de l'établissement, familles comprises : uniquement des chiffres figés par la direction.
+async fn publications(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<PublicationDto>>> {
+    let l = st.ent.pilotage_publications(s.etablissement_id).await.map_err(map_db)?;
+    Ok(Json(
+        l.into_iter()
+            .map(|p| PublicationDto {
+                id: p.id,
+                titre: p.titre,
+                presentation: p.presentation,
+                publiee_le: date_heure_fr(p.publiee_le),
+                periode: format!("{} au {}", p.debut.format("%d/%m/%Y"), p.fin.format("%d/%m/%Y")),
+                chiffres: p.chiffres.into_iter().map(chiffre).collect(),
+            })
+            .collect(),
+    ))
+}
+
+async fn publier(State(st): State<AppState>, s: EntSession, Json(b): Json<PublierBody>) -> Res<StatusCode> {
+    st.ent
+        .pilotage_publier(s.etablissement_id, s.user_id, &s.role, b.periode_id, &b.titre, &b.presentation, &b.codes, b.confirme)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn retirer_publication(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.pilotage_retirer_publication(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -8,7 +8,9 @@ mod contexte;
 mod documents;
 pub(crate) mod modele;
 mod page;
+mod publication;
 mod reglages;
 mod suivi;
 
 pub use page::PagePilotage;
+pub use publication::{PageEtablissementEnChiffres, PageMonActivite};

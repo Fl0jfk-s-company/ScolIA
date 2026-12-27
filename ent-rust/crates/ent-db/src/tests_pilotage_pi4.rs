@@ -133,10 +133,10 @@ async fn ports_effectifs_structure_nuit_et_n1() {
             .unwrap();
     }
 
-    // Calcul de nuit : onze calculs (jour, mois, année), puis rien de plus le même jour.
+    // Calcul de nuit : vingt-cinq calculs (jour, mois, année), puis rien de plus le même jour.
     assert_eq!(
         ent.pilotage_calcul_nuit_systeme(etab, jour).await.unwrap(),
-        11
+        25
     );
     assert_eq!(
         ent.pilotage_calcul_nuit_systeme(etab, jour).await.unwrap(),

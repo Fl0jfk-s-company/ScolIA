@@ -381,3 +381,40 @@ pub struct EtapeCampagneBody {
     pub date: Option<NaiveDate>,
     pub texte: Option<String>,
 }
+
+/// « Mon activité » : la sienne seulement, sur l'année scolaire et le mois en cours.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MonActiviteDto {
+    pub appels_annee: i64,
+    pub appels_mois: i64,
+    pub cahier_annee: i64,
+    pub cahier_mois: i64,
+    pub notes_annee: i64,
+    pub notes_mois: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ChiffrePublieDto {
+    pub indicateur_code: String,
+    pub libelle: String,
+    pub valeur: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PublicationDto {
+    pub id: Uuid,
+    pub titre: String,
+    pub presentation: String,
+    pub publiee_le: String,
+    pub periode: String,
+    pub chiffres: Vec<ChiffrePublieDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PublierBody {
+    pub periode_id: Uuid,
+    pub titre: String,
+    pub presentation: String,
+    pub codes: Vec<String>,
+    pub confirme: bool,
+}

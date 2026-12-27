@@ -458,6 +458,8 @@ pub enum Action {
     PilotageRapportsLire,
     PilotageRapportsRediger,
     PilotageRapportsValider,
+    PilotageMonActivite,
+    PilotagePublier,
     /// Socle 36, lot SO1 : suivi social : lire les niveaux d'activation (N-1, N-2) de l'établissement. AUCUN rôle par défaut (R-SOC1).
     SuiviNiveauLire,
     /// Socle 36, lot SO1 : suivi social : activer ou désactiver un niveau (attestation du DPO exigée). AUCUN rôle par défaut (R-SOC1).
@@ -1657,6 +1659,8 @@ impl Action {
         PilotageRapportsLire,
         PilotageRapportsRediger,
         PilotageRapportsValider,
+        PilotageMonActivite,
+        PilotagePublier,
         // Socle 36, lot SO1 (sans rôle par défaut).
         SuiviNiveauLire,
         SuiviNiveauGerer,
@@ -2014,6 +2018,8 @@ impl Action {
             Self::PilotageRapportsLire => "pilotage.rapports.lire",
             Self::PilotageRapportsRediger => "pilotage.rapports.rediger",
             Self::PilotageRapportsValider => "pilotage.rapports.valider",
+            Self::PilotageMonActivite => "pilotage.mon_activite",
+            Self::PilotagePublier => "pilotage.publier",
             Self::SuiviNiveauLire => "suivi.niveau.lire",
             Self::SuiviNiveauGerer => "suivi.niveau.gerer",
             Self::SuiviNiveauAttester => "suivi.niveau.attester",
@@ -2549,6 +2555,8 @@ impl Action {
             Self::PilotageRapportsLire => "Pilotage : lire les rapports aux instances",
             Self::PilotageRapportsRediger => "Pilotage : rédiger les rapports",
             Self::PilotageRapportsValider => "Pilotage : figer les rapports et les rattacher à une séance",
+            Self::PilotageMonActivite => "Pilotage : consulter sa propre activité (appels, cahier de textes, notes)",
+            Self::PilotagePublier => "Pilotage : publier « L'établissement en chiffres » aux familles",
             Self::PostbacCpge => "Post-bac : CPGE (convention, inscriptions parallèles, trinômes, colloscope, heures de colle, crédits)",
             Self::PostbacColles => "Post-bac : colleur de CPGE (ses colles du jour, notes de colle, report)",
             Self::PostbacBts => "Post-bac : BTS (référentiel, classes, candidats, modes d'épreuve, bénéfices de notes, stages, pondération)",
@@ -3213,7 +3221,9 @@ impl Action {
             | Self::PilotageEnquetesValider
             | Self::PilotageRapportsLire
             | Self::PilotageRapportsRediger
-            | Self::PilotageRapportsValider => &[Portee::Etablissement],
+            | Self::PilotageRapportsValider
+            | Self::PilotageMonActivite
+            | Self::PilotagePublier => &[Portee::Etablissement],
             Self::SuiviNiveauLire
             | Self::SuiviNiveauGerer
             | Self::SuiviNiveauAttester
@@ -4425,9 +4435,13 @@ fn socle_19_agenda(role: Role, d: &mut Vec<(Action, Portee)>) {
 /// `modele_par_defaut`, isolé pour que les fusions de branches ne s'y croisent pas.
 fn socle_47_pilotage(role: Role, d: &mut Vec<(Action, Portee)>) {
     if role == Role::Direction {
-        for a in [Action::PilotageLire, Action::PilotageParametrer, Action::PilotageExporter, Action::PilotageCommenter, Action::PilotageVigiesLire, Action::PilotageVigiesGerer, Action::PilotageObjectifsGerer, Action::PilotageConcordance, Action::PilotageEnquetesLire, Action::PilotageEnquetesPreparer, Action::PilotageEnquetesGerer, Action::PilotageEnquetesValider, Action::PilotageRapportsLire, Action::PilotageRapportsRediger, Action::PilotageRapportsValider] {
+        for a in [Action::PilotageLire, Action::PilotageParametrer, Action::PilotageExporter, Action::PilotageCommenter, Action::PilotageVigiesLire, Action::PilotageVigiesGerer, Action::PilotageObjectifsGerer, Action::PilotageConcordance, Action::PilotageEnquetesLire, Action::PilotageEnquetesPreparer, Action::PilotageEnquetesGerer, Action::PilotageEnquetesValider, Action::PilotageRapportsLire, Action::PilotageRapportsRediger, Action::PilotageRapportsValider, Action::PilotagePublier] {
             d.push((a, Portee::Etablissement));
         }
+    }
+    // « Mon activité » : chaque personnel ne voit que la sienne ; ni les familles, ni les élèves, ni l'administrateur de plateforme.
+    if matches!(role, Role::Direction | Role::Administratif | Role::Cpe | Role::Compta | Role::Prof | Role::Infirmerie | Role::Psy | Role::Accueil) {
+        d.push((Action::PilotageMonActivite, Portee::Etablissement));
     }
 }
 

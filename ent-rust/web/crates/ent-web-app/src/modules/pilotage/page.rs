@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::concordance::Concordance;
 use super::contexte::Contexte;
 use super::documents::{Enquetes, Rapports};
+use super::publication::Publier;
 use super::modele::*;
 use super::reglages::Reglages;
 use super::suivi::{Objectifs, Vigies};
@@ -175,6 +176,10 @@ pub fn PagePilotage() -> impl IntoView {
         }}
         {move || match periode.get() {
             Some((p, _)) if moteur.get().a_etablissement("pilotage.rapports.lire") => Some(view! { <Rapports periode=p/> }),
+            _ => None,
+        }}
+        {move || match periode.get() {
+            Some((p, _)) if moteur.get().a_etablissement("pilotage.publier") => Some(view! { <Publier periode=p/> }),
             _ => None,
         }}
         {move || match periode.get() {

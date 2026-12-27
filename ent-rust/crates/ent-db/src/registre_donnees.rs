@@ -2602,6 +2602,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("pil_parametre_indicateur", "etablissement", Portee::Etablissement),
     t("pil_parametre_journal", "identite_acces", Portee::Etablissement).perso(),
     t("pil_periode", "etablissement", Portee::Etablissement),
+    t("pil_publication", "identite_acces", Portee::Etablissement).perso(),
+    t("pil_publication_ligne", "etablissement", Portee::Etablissement),
     t("pil_rapport", "etablissement", Portee::Etablissement),
     t("pil_rapport_chiffre", "etablissement", Portee::Etablissement),
     t("pil_rapport_erratum", "identite_acces", Portee::Etablissement).perso(),

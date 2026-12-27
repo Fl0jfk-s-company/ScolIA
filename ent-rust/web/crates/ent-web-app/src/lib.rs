@@ -358,6 +358,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("mon-orientation") view=modules::orientation::PageMonOrientation/>
                     <Route path=path!("fiches-dialogue") view=modules::fiches_dialogue::PageFichesDialogue/>
                     <Route path=path!("pilotage") view=modules::pilotage::PagePilotage/>
+                    <Route path=path!("etablissement-en-chiffres") view=modules::pilotage::PageEtablissementEnChiffres/>
+                    <Route path=path!("moi/activite") view=modules::pilotage::PageMonActivite/>
                     <Route path=path!("mes-mandats") view=modules::mandats::PageMandatsFamille/>
                     <Route path=path!("autorisations") view=modules::accords_famille::PageAutorisationsFamille/>
                     <Route path=path!("autorisations/reglages") view=modules::accords_famille::reglages::PageReglagesAutorisations/>

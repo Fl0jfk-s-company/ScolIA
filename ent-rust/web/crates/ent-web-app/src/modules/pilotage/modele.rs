@@ -73,6 +73,7 @@ pub fn phrase_valeur(v: &ValeurDto, unite: &str) -> String {
     }
     match v.numerateur {
         Some(n) if unite == "duree" => format!("{} j", nombre(n)),
+        Some(n) if unite == "montant" => format!("{} €", nombre(n)),
         Some(n) => nombre(n),
         None => "—".into(),
     }
@@ -250,7 +251,7 @@ pub fn groupes_catalogue(catalogue: &[IndicateurDto]) -> Vec<(&'static str, Vec<
 }
 
 /// Indicateurs que les ports du serveur savent calculer aujourd'hui (liste du serveur, `ent-db::pilotage_pi4`).
-pub const CALCULES: [&str; 10] = [
+pub const CALCULES: [&str; 27] = [
     "effectifs.au_jour",
     "effectifs.moyen",
     "effectifs.majeurs",
@@ -261,6 +262,23 @@ pub const CALCULES: [&str; 10] = [
     "structure.divisions",
     "assiduite.taux_absenteisme_depp",
     "assiduite.eleves_seuil_r131_7",
+    "inscriptions.entonnoir",
+    "inscriptions.desistements",
+    "inscriptions.reinscription_taux",
+    "resultats.mentions_conseil",
+    "resultats.non_notes",
+    "finances.facture",
+    "finances.encaisse",
+    "finances.recouvrement",
+    "finances.impayes_anciennete",
+    "discipline.punitions",
+    "discipline.sanctions",
+    "discipline.incidents",
+    "services.sorties_nombre",
+    "services.sorties_participation",
+    "services.internat_occupation",
+    "communication.lecture_informations",
+    "personnels.effectifs",
 ];
 
 /// Libellé du catalogue tel qu'il se lit à l'écran : sans les marques de mise en forme ni les codes internes de réglage.

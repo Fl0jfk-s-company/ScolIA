@@ -419,6 +419,10 @@ pub const AVIS_PAP: &str = "/web/inclusion/avis";
 pub const FICHES_DIALOGUE: &str = "/web/fiches-dialogue";
 /// Socle 47 : pilotage (droit `pilotage.lire`).
 pub const PILOTAGE: &str = "/web/pilotage";
+/// Socle 47, §13.4 : chiffres figés publiés par la direction, lisibles par tous.
+pub const ETABLISSEMENT_EN_CHIFFRES: &str = "/web/etablissement-en-chiffres";
+/// Socle 47, §16 : sa propre activité, et elle seule.
+pub const MON_ACTIVITE: &str = "/web/moi/activite";
 
 /// Socle 26 : gestion des bourses (droit `bourses.gerer`).
 pub const BOURSES: &str = "/web/bourses";
@@ -1624,6 +1628,12 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if moteur.a_etablissement("pilotage.lire") {
         v.push(entree("Pilotage", PILOTAGE, NomIcone::Salle));
+    }
+    if moteur.a_etablissement("pilotage.mon_activite") {
+        v.push(entree("Mon activité", MON_ACTIVITE, NomIcone::Personne));
+    }
+    if droits.portail_famille || droits.mes_absences {
+        v.push(entree("L'établissement en chiffres", ETABLISSEMENT_EN_CHIFFRES, NomIcone::Salle));
     }
     if droits.personnel && moteur.a("sante.saisir") {
         v.push(entree("Avis sur les PAP", AVIS_PAP, NomIcone::Personne));
