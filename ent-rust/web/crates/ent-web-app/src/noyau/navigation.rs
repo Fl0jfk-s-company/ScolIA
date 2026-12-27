@@ -474,6 +474,8 @@ pub const RENDEZ_VOUS: &str = "/web/rendez-vous";
 pub const MES_RENDEZ_VOUS: &str = "/web/mes-rendez-vous";
 /// Campagnes de rendez-vous (AG5) : `agenda.campagnes.gerer`.
 pub const CAMPAGNES_RDV: &str = "/web/campagnes-rendez-vous";
+/// Socle 33 : « Aujourd'hui en visio » (rendez-vous à distance).
+pub const VISIO: &str = "/web/visio";
 /// Socle 30 : assistant IA (personnel) et ses réglages (`ia.parametrer`).
 pub const ASSISTANT: &str = "/web/assistant";
 pub const ASSISTANT_REGLAGES: &str = "/web/assistant/reglages";
@@ -1727,6 +1729,10 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Agenda,
         ));
     }
+    // Visio (socle 33) : cours, rendez-vous et appels, pour les personnels, les familles et les élèves.
+    if droits.personnel || droits.portail_famille || droits.mes_absences {
+        v.push(entree("Visio", VISIO, NomIcone::Agenda));
+    }
     if droits.portail_famille || droits.mes_absences || moteur.peut_gerer_formulaires() {
         v.push(entree(
             "Autorisations et consentements",
@@ -2657,6 +2663,7 @@ mod tests {
                 EXAMENS_MES_SURVEILLANCES,
                 RENDEZ_VOUS,
                 MES_RENDEZ_VOUS,
+                VISIO,
                 INFORMATIONS,
                 FICHES_DIALOGUE,
                 MESSAGES_COLLEGUES,
@@ -2712,6 +2719,7 @@ mod tests {
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
                 MES_RENDEZ_VOUS,
+                VISIO,
                 INFORMATIONS,
                 MESSAGES_COLLEGUES,
                 MESSAGES,
@@ -2765,6 +2773,7 @@ mod tests {
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
                 MES_RENDEZ_VOUS,
+                VISIO,
                 INFORMATIONS,
                 MESSAGES_COLLEGUES
             ],
@@ -2799,6 +2808,7 @@ mod tests {
                 EXAMENS_MES_CONVOCATIONS,
                 RENDEZ_VOUS,
                 MES_RENDEZ_VOUS,
+                VISIO,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
                 INFORMATIONS,
@@ -2876,6 +2886,7 @@ mod tests {
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
                 MES_RENDEZ_VOUS,
+                VISIO,
                 INFORMATIONS,
                 MESSAGES_COLLEGUES,
                 MESSAGES
@@ -2910,6 +2921,7 @@ mod tests {
                 SIGNATURES,
                 SPECIALITES,
                 EXAMENS_MES_CONVOCATIONS,
+                VISIO,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
                 INFORMATIONS,
@@ -3534,6 +3546,7 @@ mod tests {
                 EXAMENS_MES_CONVOCATIONS,
                 RENDEZ_VOUS,
                 MES_RENDEZ_VOUS,
+                VISIO,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
                 INFORMATIONS,

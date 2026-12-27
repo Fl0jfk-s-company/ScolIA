@@ -1666,6 +1666,8 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/invitation-evenement/{slug}/reponses"),
     ("POST", "/invitation-evenement/{slug}/lien/consulter"),
     ("POST", "/invitation-evenement/{slug}/lien/renvoyer"),
+    // Visio (socle 33) : invité sans compte ; lien nominatif à usage limité et code, cinq essais, débit limité.
+    ("POST", "/visio/invitation/entrer"),
 ];
 /// Pages HTML de l'application (coquilles sans donnée) servies par `ui_page`.
 const HANDLERS_PUBLICS: &[&str] = &["ui_page"];

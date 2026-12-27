@@ -757,8 +757,38 @@ mod internat_rentree;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::internat_repo;
 mod accueil_ac0;
+mod visio_classe;
+mod visio_classe_acces;
+mod visio_classe_invites;
+mod visio_classe_outils;
+mod visio_classe_presence;
 mod visio_rdv;
 mod visio_vi1;
+pub use visio_classe::{
+    AppelEntrant, EntreeClasse, EtatClasse, ModerationVisio, MessageVisio, ParticipantVisio,
+    ReglagesVisio, SalleDuJour,
+};
+pub use visio_classe_invites::{EntreeInvite, InvitationVisio, NouvelleInvitation};
+pub use visio_classe_outils::{
+    AttenteRdv, PreferencesVisio, SondageVisio, SousGroupeVisio,
+};
+pub use visio_classe_presence::{DistanceVisio, EntreeHistorique, NouvelleDistance, PresenceVisio};
+mod visio_continuite_activation;
+mod visio_continuite_exploitation;
+mod visio_continuite_plan;
+mod visio_enregistrement;
+// Service d'enregistrement SIMULÉ : jamais dans un binaire de production (feature `labo` ou tests).
+#[cfg(any(test, feature = "labo"))]
+mod visio_enregistrement_simule;
+#[cfg(any(test, feature = "labo"))]
+pub use visio_enregistrement_simule::{simulation_permise, EnregistrementSimule};
+pub use visio_continuite_activation::{
+    Activation, ApercuActivation, DemandeActivation, EleveNomme, JourContinuite, LigneTableau, Perimetre, PretOuvert,
+    SeanceProposee,
+};
+pub use visio_continuite_exploitation::{BilanPurge, LigneJournalVisio, MaConnexion, UsageVisio};
+pub use visio_continuite_plan::{ControlesPreparation, MembreCellule, PlanDetail, ScenarioContinuite};
+pub use visio_enregistrement::{AccordPresent, Enregistrement};
 pub use visio_rdv::EntreeVisio;
 mod conseils_b1;
 mod conseils_b2;
@@ -2053,6 +2083,10 @@ mod tests_orientation_b8a;
 mod tests_orientation_fiches;
 #[cfg(all(test, feature = "labo"))]
 mod tests_visio_vi1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_visio_classe;
+#[cfg(all(test, feature = "labo"))]
+mod tests_visio_continuite;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ia_ch1;
 #[cfg(all(test, feature = "labo"))]

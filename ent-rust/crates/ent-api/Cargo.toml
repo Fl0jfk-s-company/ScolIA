@@ -71,7 +71,7 @@ required-features = ["labo"]
 [features]
 # Labo (L4) : /labo/bootstrap, /auth/register libre, aide labo de /login,
 # mot de passe public. DÉSACTIVÉE par défaut, jamais dans l'image de production.
-labo = ["ent-db/labo"]
+labo = ["ent-db/labo", "ent-visio/simule"]
 
 [dependencies]
 axum = { version = "0.8", features = ["macros"] }

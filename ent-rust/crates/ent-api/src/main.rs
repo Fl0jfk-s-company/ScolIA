@@ -449,6 +449,11 @@ async fn run_api() {
         eprintln!("ent-api : {e}");
         std::process::exit(1);
     }
+    // Socle 33 (VI0) : le service média simulé est refusé en production.
+    if let Err(e) = ent_api::controle_demarrage_visio() {
+        eprintln!("ent-api : {e}");
+        std::process::exit(1);
+    }
     match ent_sms::SmsService::from_env_strict(non_prod) {
         Err(e) => {
             eprintln!("ent-api : {e}");

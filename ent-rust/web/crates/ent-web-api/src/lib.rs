@@ -207,7 +207,12 @@ pub use accords_reglages::*;
 mod messagerie_actions;
 mod messagerie_boites;
 mod surete;
+mod visio;
 pub use espaces::*;
+pub use visio::{
+    AppelEntrantVisio, EntreeVisio, EtatSessionVisio, InvitationEnvoyeeVisio,
+    ParticipantSalleVisio, SalleDuJourVisio,
+};
 mod caisse_guichet;
 mod orientation;
 mod orientation_affelnet;

@@ -266,5 +266,6 @@ pub mod verification_documents;
 pub mod vie_eleves;
 pub mod vie_scolaire;
 pub mod virements;
+pub mod visio;
 pub mod visites;
 pub mod voyages;

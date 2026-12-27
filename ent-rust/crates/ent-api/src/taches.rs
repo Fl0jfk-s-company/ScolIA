@@ -459,6 +459,25 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                 }
             })
         };
+        // Socle 33 : rappels des rendez-vous en visio et fermeture des salles dépassées.
+        {
+            let ent = state.ent.clone();
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                    let media = crate::visio_classe_media::serveur_media().ok().map(|(_, m)| m);
+                    if let Some(Err(e)) = ent
+                        .tache_de_fond_valeur("visio.passage", &instance_id(), || {
+                            ent.visio_passage_tache(media.as_deref(), chrono::Utc::now())
+                        })
+                        .await
+                        .transpose()
+                    {
+                        tracing::warn!(error = %e, "passage de la visioconférence en échec");
+                    }
+                }
+            });
+        }
         let rappels = {
             let ent = state.ent.clone();
             tokio::spawn(async move {
@@ -1305,7 +1324,28 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
         })
     });
 
+    // Socle 33, lot VI12 : purge de la visio (détail des connexions à 30 jours, journal, contacts, enregistrements expirés),
+    // une fois par jour. Sans service d'enregistrement réel, les fichiers à effacer sont signalés, jamais perdus de vue.
+    let purge_visio = distributeur_actif().then(|| {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                match ent.visio_purger_tous_etablissements(None, chrono::Utc::now()).await {
+                    Ok(b) if b.enregistrements_restants > 0 => {
+                        tracing::warn!(?b, "visio : enregistrements expirés non effacés (aucun service d'enregistrement)")
+                    }
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("visio : purge planifiée : {e}"),
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(86_400)).await;
+            }
+        })
+    });
+
     let resultat = travail.await;
+    if let Some(t) = purge_visio {
+        t.abort();
+    }
     purge_periodique.abort();
     if let Some(t) = lots_documents {
         t.abort();

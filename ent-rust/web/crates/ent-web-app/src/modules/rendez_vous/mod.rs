@@ -11,8 +11,8 @@ pub mod modele;
 
 use ent_types::communication::{EnseignantCreneauxDto, LignePlanningDto, RencontreDto};
 use ent_web_ui::{
-    Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Taille, TonEtat,
-    Variante,
+    Badge, Bouton, ChampTexte, EnTetePage, EtatVide, LienBouton, Selection, Squelette, Taille,
+    TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -273,7 +273,12 @@ fn DetailRencontre(rencontre: RencontreDto) -> impl IntoView {
 }
 
 #[component]
-fn PlanningGroupe(lignes: Vec<LignePlanningDto>) -> impl IntoView {
+fn PlanningGroupe(
+    lignes: Vec<LignePlanningDto>,
+    /// Lien vers la salle : seulement pour les créneaux de l'enseignant connecté.
+    #[prop(optional)]
+    visio: bool,
+) -> impl IntoView {
     if lignes.is_empty() {
         return view! { <EtatVide titre="Aucun créneau" message="Ajoutez des créneaux pour un enseignant."/> }.into_any();
     }
@@ -281,10 +286,15 @@ fn PlanningGroupe(lignes: Vec<LignePlanningDto>) -> impl IntoView {
         {grouper_par_enseignant(&lignes).into_iter().map(|(nom, l)| view! {
             <h3>{nom}</h3>
             <ul class="jvs-liste">
-                {l.into_iter().map(|c| view! {
+                {l.into_iter().map(move |c| view! {
                     <li class="jvs-ligne">
                         <span>{format!("{} {}", date_longue(jour_de(c.debut)), plage(c.debut, c.fin))}</span>
                         <span class="texte-attenue">{qui(&c)}</span>
+                        {(visio && c.statut == "reserve").then(|| view! {
+                            <LienBouton href=format!("/web/visio/rdv/{}", c.creneau_id) taille=Taille::Compacte variante=Variante::Secondaire>
+                                "Visio"
+                            </LienBouton>
+                        })}
                     </li>
                 }).collect_view()}
             </ul>
@@ -351,7 +361,7 @@ pub fn PageRendezVous() -> impl IntoView {
             Some(Ok(l)) if !l.is_empty() => view! {
                 <section class="ra-section" aria-labelledby="rdv-mes">
                     <h2 id="rdv-mes" class="vs-section-titre">"Mes rendez-vous (enseignant)"</h2>
-                    <PlanningGroupe lignes=l/>
+                    <PlanningGroupe lignes=l visio=true/>
                 </section>
             }
             .into_any(),
@@ -420,6 +430,9 @@ fn ListeEnseignants(
                                         </Bouton>
                                     })}
                                     {mien.then(|| view! {
+                                        <LienBouton href=format!("/web/visio/rdv/{id}") taille=Taille::Compacte variante=Variante::Secondaire>
+                                            "Visio"
+                                        </LienBouton>
                                         <Bouton variante=Variante::Secondaire taille=Taille::Compacte
                                             en_cours=ecriture.en_cours libelle_accessible=a2
                                             on_click=Callback::new(move |_| {

@@ -9,7 +9,7 @@ description = "Postgres local ENT — garde URL, migrations, repos socle élève
 [features]
 # Labo : cast Harry Potter, mot de passe public `LABO_PASSWORD`, scénarios.
 # DÉSACTIVÉE par défaut ; jamais dans l'image de production (L4).
-labo = ["ent-db-noyau/labo"]
+labo = ["ent-db-noyau/labo", "ent-visio/simule"]
 
 [dependencies]
 ent-db-noyau = { path = "../ent-db-noyau" }

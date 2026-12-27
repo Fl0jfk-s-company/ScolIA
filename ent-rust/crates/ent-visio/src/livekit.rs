@@ -11,7 +11,7 @@
 //!
 //! Le secret n'est jamais journalisé : `Debug` de [`ConfigLiveKit`] le masque.
 
-use crate::port::{DemandeJeton, ErreurMedia, JetonMedia, ServeurMedia};
+use crate::port::{DemandeJeton, DroitsMedia, ErreurMedia, JetonMedia, ServeurMedia};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use hmac::{Hmac, Mac};
@@ -136,6 +136,21 @@ impl<T: TransportHttp> LiveKit<T> {
     }
 }
 
+/// Sources que la personne peut publier.
+fn sources(micro: bool, camera: bool, ecran: bool) -> Vec<&'static str> {
+    let mut s = Vec::new();
+    if micro {
+        s.push("microphone");
+    }
+    if camera {
+        s.push("camera");
+    }
+    if ecran {
+        s.extend(["screen_share", "screen_share_audio"]);
+    }
+    s
+}
+
 fn maintenant_reelle() -> i64 {
     chrono::Utc::now().timestamp()
 }
@@ -149,20 +164,27 @@ impl<T: TransportHttp> ServeurMedia for LiveKit<T> {
         if exp <= now {
             return Err(ErreurMedia::Refuse);
         }
+        let sources = sources(d.micro, d.camera, d.peut_partager_ecran);
+        // LiveKit lit une liste vide comme « toutes les sources » : sans source permise, on interdit de publier.
+        let publier = d.peut_publier && !sources.is_empty();
+        let mut video = json!({
+            "room": d.salle,
+            "roomJoin": true,
+            "canSubscribe": true,
+            "canPublish": publier,
+            "canPublishData": d.donnees && d.peut_publier,
+            "roomAdmin": d.peut_moderer,
+        });
+        if publier {
+            video["canPublishSources"] = json!(sources);
+        }
         let jeton = self.signer(&json!({
             "iss": self.config.cle_api,
             "sub": d.identite.to_string(),
             "name": d.nom_affiche,
             "nbf": now,
             "exp": exp,
-            "video": {
-                "room": d.salle,
-                "roomJoin": true,
-                "canSubscribe": true,
-                "canPublish": d.peut_publier,
-                "canPublishData": d.peut_publier,
-                "roomAdmin": d.peut_moderer,
-            },
+            "video": video,
         }));
         Ok(JetonMedia {
             jeton,
@@ -176,6 +198,32 @@ impl<T: TransportHttp> ServeurMedia for LiveKit<T> {
             "RemoveParticipant",
             salle,
             json!({ "room": salle, "identity": identite.to_string() }),
+        )
+    }
+
+    fn appliquer_droits(
+        &self,
+        salle: &str,
+        identite: Uuid,
+        droits: DroitsMedia,
+    ) -> Result<(), ErreurMedia> {
+        let liste: Vec<String> = sources(droits.micro, droits.camera, droits.ecran)
+            .iter()
+            .map(|s| s.to_ascii_uppercase())
+            .collect();
+        self.appel(
+            "UpdateParticipant",
+            salle,
+            json!({
+                "room": salle,
+                "identity": identite.to_string(),
+                "permission": {
+                    "canSubscribe": true,
+                    "canPublish": !liste.is_empty(),
+                    "canPublishData": droits.donnees,
+                    "canPublishSources": liste,
+                },
+            }),
         )
     }
 
@@ -259,6 +307,9 @@ mod tests {
             peut_publier: publier,
             peut_partager_ecran: false,
             peut_moderer: moderer,
+            micro: publier,
+            camera: publier,
+            donnees: publier,
             valide_jusqu_a: Utc.timestamp_opt(t0() + dans, 0).unwrap(),
         }
     }
