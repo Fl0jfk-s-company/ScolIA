@@ -52,7 +52,7 @@ data class SaisieProcuration(
 )
 
 object Procurations {
-    val MODULE = Module("PROCURATIONS", "Procurations", 146, "personne")
+    val MODULE = Module("PROCURATIONS", "Procurations", 101, "personne")
 
     /** Famille seulement ; le serveur exige un titulaire de l'autorité parentale. */
     val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.FAMILLE }

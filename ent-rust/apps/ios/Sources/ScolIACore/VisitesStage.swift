@@ -24,7 +24,7 @@ public struct VisiteAFaire: Decodable, Equatable, Identifiable, Sendable {
 }
 
 public extension Module {
-    static let mesStagiaires = Module(id: "mesStagiaires", titre: "Mes stagiaires", ordre: 213, symbole: "briefcase")
+    static let mesStagiaires = Module(id: "mesStagiaires", titre: "Mes stagiaires", ordre: 216, symbole: "briefcase")
 }
 
 public extension DeclarationModule {
