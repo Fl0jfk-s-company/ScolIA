@@ -146,7 +146,7 @@ struct LignePrescription {
 }
 
 const SELECT_PRESCRIPTION: &str = "SELECT p.id, p.verification_id, p.commission_id, \
-    COALESCE((SELECT c.libelle || ' (' || to_char(v.realisee_le, 'DD/MM/YYYY') || ')' FROM ent_materiel_securite_verification v \
+    COALESCE((SELECT c.libelle || ' (' || to_char(v.realisee_le, 'DD/MM/YYYY') || ')' FROM ent_materiel_securite_passage v \
                 JOIN ent_materiel_securite_controle c ON c.etablissement_id = v.etablissement_id AND c.id = v.controle_id \
                WHERE v.etablissement_id = p.etablissement_id AND v.id = p.verification_id), \
              (SELECT 'Commission de sécurité du ' || to_char(k.passee_le, 'DD/MM/YYYY') FROM ent_materiel_securite_commission k \
@@ -216,7 +216,7 @@ async fn controle_tx(c: &mut PgConnection, etab: Uuid, id: Uuid, jour: NaiveDate
 async fn verifications_tx(c: &mut PgConnection, etab: Uuid) -> Result<Vec<SecuVerificationDto>, EntDbError> {
     let l: Vec<(Uuid, Uuid, String, NaiveDate, Option<String>, String, Option<String>, NaiveDate)> = sqlx::query_as(
         "SELECT v.id, v.controle_id, c.libelle, v.realisee_le, v.organisme, v.resultat, v.rapport_ref, v.prochaine_le \
-           FROM ent_materiel_securite_verification v \
+           FROM ent_materiel_securite_passage v \
            JOIN ent_materiel_securite_controle c ON c.etablissement_id = v.etablissement_id AND c.id = v.controle_id \
           WHERE v.etablissement_id = $1 ORDER BY v.realisee_le DESC, v.saisie_le DESC LIMIT 2000",
     )
@@ -583,7 +583,7 @@ impl PgEnt {
         let prochaine = regles::plus_mois(s.realisee_le, mois);
         let id = Uuid::new_v4();
         sqlx::query(
-            "INSERT INTO ent_materiel_securite_verification (id, etablissement_id, controle_id, realisee_le, organisme, resultat, \
+            "INSERT INTO ent_materiel_securite_passage (id, etablissement_id, controle_id, realisee_le, organisme, resultat, \
              rapport_ref, prochaine_le, saisie_par_user_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
         )
         .bind(id)
@@ -709,7 +709,7 @@ impl PgEnt {
             return Err(invalide());
         }
         for (table, id) in [
-            ("ent_materiel_securite_verification", s.verification_id),
+            ("ent_materiel_securite_passage", s.verification_id),
             ("ent_materiel_securite_commission", s.commission_id),
         ] {
             if let Some(id) = id {

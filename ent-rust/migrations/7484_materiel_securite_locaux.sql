@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS public.ent_materiel_securite_controle (
 CREATE INDEX IF NOT EXISTS ent_materiel_securite_controle_echeance_idx
     ON public.ent_materiel_securite_controle (etablissement_id, prochaine_le) WHERE actif;
 
-CREATE TABLE IF NOT EXISTS public.ent_materiel_securite_verification (
+CREATE TABLE IF NOT EXISTS public.ent_materiel_securite_passage (
     id UUID PRIMARY KEY,
     etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     controle_id UUID NOT NULL,
@@ -51,8 +51,8 @@ CREATE TABLE IF NOT EXISTS public.ent_materiel_securite_verification (
     prochaine_le DATE NOT NULL,
     saisie_par_user_id UUID NOT NULL,
     saisie_le TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT ent_materiel_securite_verification_id_uq UNIQUE (etablissement_id, id),
-    CONSTRAINT ent_materiel_securite_verification_controle_fk FOREIGN KEY (etablissement_id, controle_id)
+    CONSTRAINT ent_materiel_securite_passage_id_uq UNIQUE (etablissement_id, id),
+    CONSTRAINT ent_materiel_securite_passage_controle_fk FOREIGN KEY (etablissement_id, controle_id)
         REFERENCES public.ent_materiel_securite_controle (etablissement_id, id) ON DELETE RESTRICT
 );
 
@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS public.ent_materiel_securite_prescription (
     CONSTRAINT ent_materiel_securite_prescription_levee_chk
         CHECK ((levee_le IS NULL) = (levee_par_user_id IS NULL) AND (levee_le IS NULL) = (justificatif IS NULL)),
     CONSTRAINT ent_materiel_securite_prescription_verification_fk FOREIGN KEY (etablissement_id, verification_id)
-        REFERENCES public.ent_materiel_securite_verification (etablissement_id, id) ON DELETE RESTRICT,
+        REFERENCES public.ent_materiel_securite_passage (etablissement_id, id) ON DELETE RESTRICT,
     CONSTRAINT ent_materiel_securite_prescription_commission_fk FOREIGN KEY (etablissement_id, commission_id)
         REFERENCES public.ent_materiel_securite_commission (etablissement_id, id) ON DELETE RESTRICT
 );
@@ -126,13 +126,13 @@ CREATE TABLE IF NOT EXISTS public.ent_materiel_securite_dgi (
     CONSTRAINT ent_materiel_securite_dgi_clos_chk CHECK ((clos_le IS NULL) = (clos_par_user_id IS NULL))
 );
 
-DROP TRIGGER IF EXISTS ent_materiel_securite_verification_immuable ON public.ent_materiel_securite_verification;
-CREATE TRIGGER ent_materiel_securite_verification_immuable BEFORE UPDATE OR DELETE ON public.ent_materiel_securite_verification
+DROP TRIGGER IF EXISTS ent_materiel_securite_passage_immuable ON public.ent_materiel_securite_passage;
+CREATE TRIGGER ent_materiel_securite_passage_immuable BEFORE UPDATE OR DELETE ON public.ent_materiel_securite_passage
     FOR EACH ROW EXECUTE FUNCTION public.ent_sortie_ajout_seul();
 DROP TRIGGER IF EXISTS ent_materiel_securite_commission_immuable ON public.ent_materiel_securite_commission;
 CREATE TRIGGER ent_materiel_securite_commission_immuable BEFORE UPDATE OR DELETE ON public.ent_materiel_securite_commission
     FOR EACH ROW EXECUTE FUNCTION public.ent_sortie_ajout_seul();
 
 SELECT ent_rls_poser(ARRAY['ent_materiel_securite_reglage', 'ent_materiel_securite_controle',
-    'ent_materiel_securite_verification', 'ent_materiel_securite_commission', 'ent_materiel_securite_prescription',
+    'ent_materiel_securite_passage', 'ent_materiel_securite_commission', 'ent_materiel_securite_prescription',
     'ent_materiel_securite_registre', 'ent_materiel_securite_dgi']);
