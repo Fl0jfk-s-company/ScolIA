@@ -65,6 +65,21 @@ async fn banc() -> Option<Banc> {
     )
     .await
     .expect("config SSO");
+    ent.sso_reglage_definir_a(etab, direction, "direction", ent_db::SsoReglage { actif: true, passkey_personnel: false })
+        .await
+        .expect("ouverture");
+    // Le compte est déjà lié (le parcours de liaison est essayé côté base).
+    sqlx::query(
+        "INSERT INTO ent_oidc_identity (id, provider_id, subject, user_id) \
+         SELECT $1, p.id, $2, u.id FROM ent_oidc_provider p, ent_user u WHERE p.etablissement_id = $3 AND lower(u.email) = lower($4)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(&idp.subject)
+    .bind(etab)
+    .bind(&idp.email)
+    .execute(ent.pool())
+    .await
+    .expect("liaison");
     Some(Banc {
         app: app(AppState::nouveau(ent)),
         etab,
@@ -240,11 +255,12 @@ async fn sso_complete_exige_le_cookie_du_navigateur_initial() {
 }
 
 #[tokio::test]
-async fn sso_email_non_verifie_donne_401_http() {
+async fn sso_compte_externe_non_lie_donne_401_http() {
     let Some(b) = banc().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
-    b.transport.set_email_verified(None);
+    // Même adresse que le compte, mais un `sub` qui n'a jamais été lié.
+    b.transport.set_subject(&format!("sub-{}", Uuid::new_v4()));
     let (state, valeur, _) = demarrer(&b).await;
     let cookie = format!("__Host-ent_oidc={valeur}");
     let (st, _, corps) = post(

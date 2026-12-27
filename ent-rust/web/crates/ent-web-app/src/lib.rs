@@ -64,6 +64,7 @@ pub fn App() -> impl IntoView {
         <Router>
             <Routes fallback=PageIntrouvable>
                 <Route path=path!("/web/connexion") view=modules::connexion::PageConnexion/>
+                <Route path=path!("/web/connexion/externe") view=modules::connexion_externe::PageRetourExterne/>
                 <Route path=path!("/web/securite/enrolement") view=modules::securite::PageEnrolement/>
                 <Route path=path!("/web/recuperation-passkey") view=modules::recuperation::PageDemandeRecuperation/>
                 // Liens des e-mails de récupération (D-018) : adresses telles que les envoie `ent-api`.
@@ -541,6 +542,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("referentiel/grilles") view=modules::grilles_structure::PageGrilles/>
                         <Route path=path!("referentiel/periodisations") view=modules::periodisations_structure::PagePeriodisations/>
                         <Route path=path!("direction/securite") view=modules::securite::PagePolitiqueSecurite/>
+                        <Route path=path!("direction/connexion-externe") view=modules::connexion_externe::PageReglageExterne/>
                         <Route path=path!("direction/mentions-legales") view=modules::mentions::PageReglageMentions/>
                         <Route path=path!("documents") view=modules::documents::PageDocuments/>
                         <Route path=path!("documents/:id") view=modules::documents::PageEspace/>

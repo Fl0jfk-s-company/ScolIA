@@ -10217,8 +10217,12 @@ async fn explorer_sso_oidc(
             "SsoLaboPass1!",
             Some("Claire SSO"),
             etab,
-            Role::Direction.as_str(),
+            Role::Prof.as_str(),
         )
+        .await
+        .map_err(|e| e.to_string())?;
+    let direction = ent
+        .register_user(&format!("sso-dir-{}@ent.local", Uuid::new_v4()), "SsoLaboPass1!", Some("Direction SSO"), etab, Role::Direction.as_str())
         .await
         .map_err(|e| e.to_string())?;
 
@@ -10226,7 +10230,7 @@ async fn explorer_sso_oidc(
     let provider = ent
         .upsert_oidc_provider_for_actor(
             etab,
-            user.id,
+            direction.id,
             Role::Direction.as_str(),
             ent_db::OidcProviderParams {
                 slug: "annuaire".into(),
@@ -10245,6 +10249,15 @@ async fn explorer_sso_oidc(
     }
     r.geste("direction : déclare un fournisseur SSO (endpoints résolus par découverte, pas saisis à la main)");
 
+    // Éteinte par défaut : la direction l'ouvre.
+    if !ent.list_oidc_providers_public(etab).await.map_err(|e| e.to_string())?.is_empty() {
+        return Err("la connexion externe doit être éteinte par défaut".into());
+    }
+    ent.sso_reglage_definir_a(etab, direction.id, Role::Direction.as_str(), ent_db::SsoReglage { actif: true, passkey_personnel: false })
+        .await
+        .map_err(|e| e.to_string())?;
+    r.geste("direction : ouvre la connexion externe (éteinte par défaut)");
+
     // 2) La page de connexion n'expose que slug + libellé.
     let publics = ent
         .list_oidc_providers_public(etab)
@@ -10254,6 +10267,15 @@ async fn explorer_sso_oidc(
         return Err("le fournisseur SSO n'apparaît pas sur la page de connexion".into());
     }
     r.geste("page de connexion : bouton SSO (slug + libellé seulement — ni issuer, ni client_id, ni secret)");
+
+    // La personne connectée lie elle-même son compte : jamais de rattachement sur l'adresse.
+    let (url, lien) = ent.oidc_lier_start(etab, user.id, &provider.slug).await.map_err(|e| e.to_string())?;
+    transport.arm_nonce(&param(&url, "nonce")?);
+    transport.arm_code_challenge(&param(&url, "code_challenge")?);
+    ent.oidc_lier_terminer(etab, user.id, Role::Prof.as_str(), "code-lien", &param(&url, "state")?, &lien)
+        .await
+        .map_err(|e| e.to_string())?;
+    r.geste("la personne connectée lie son compte externe (aucun rattachement sur la seule adresse)");
 
     // 3) Parcours complet : autorisation PKCE → retour → session.
     let (url, lien) = ent

@@ -248,6 +248,9 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
         "/orientation/lien/{id}/code" => r("ORIENTATION_LIEN_CODE", Some(Quota::new(10, 900)), Some(Quota::new(5, 900)), Some("jeton")),
         "/orientation/lien/{id}/fiche" => r("ORIENTATION_LIEN_FICHE", Some(Quota::new(40, 900)), Some(Quota::new(20, 900)), Some("jeton")),
         "/auth/oidc/{slug}/start" => r("OIDC_START", Some(Quota::new(30, 300)), None, None),
+        "/auth/oidc/{slug}/lier" => r("OIDC_LIER", Some(Quota::new(30, 300)), None, None),
+        "/auth/oidc/lier/terminer" => r("OIDC_LIER_FIN", Some(Quota::new(60, 60)), None, None),
+        "/sso/publics" => r("OIDC_PUBLIC", Some(Quota::new(300, 60)), None, None),
         // Page de connexion et retour SSO : tout un établissement sort par une même IP (plafonds comme la connexion).
         "/auth/oidc/public" => r("OIDC_PUBLIC", Some(Quota::new(300, 60)), None, None),
         "/auth/oidc/complete" => r("OIDC_COMPLETE", Some(Quota::new(120, 60)), None, None),

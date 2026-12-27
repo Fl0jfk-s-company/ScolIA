@@ -283,6 +283,7 @@ mod voyages_engagement;
 mod voyages_equipe;
 mod voyages_fil;
 pub use voyages_fil::{FilDto, FilFamilleDto, NouvellePublication, PhotoFilDto, PublicationFilDto};
+pub mod sso;
 mod voyages_familles;
 mod voyages_guichet;
 mod voyages_series;

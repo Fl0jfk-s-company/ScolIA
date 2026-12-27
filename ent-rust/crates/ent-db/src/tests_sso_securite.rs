@@ -58,6 +58,9 @@ async fn ctx() -> Option<Ctx> {
     )
     .await
     .expect("config SSO");
+    ent.sso_reglage_definir_a(etab, direction, Role::Direction.as_str(), SsoReglage { actif: true, passkey_personnel: false })
+        .await
+        .expect("ouverture");
     Some(Ctx {
         ent,
         etab,
@@ -79,6 +82,24 @@ impl Ctx {
         self.transport
             .arm_code_challenge(&param(&url, "code_challenge"));
         (param(&url, "state"), lien)
+    }
+
+    /// La personne connectée lie le compte que le faux IdP affirme en ce moment.
+    async fn lier(&self, user: Uuid) {
+        let (url, lien) = self.ent.oidc_lier_start(self.etab, user, &self.slug).await.expect("liaison");
+        self.transport.arm_nonce(&param(&url, "nonce"));
+        self.transport.arm_code_challenge(&param(&url, "code_challenge"));
+        self.ent
+            .oidc_lier_terminer(self.etab, user, "prof", "code", &param(&url, "state"), &lien)
+            .await
+            .expect("liaison terminée");
+    }
+
+    /// Compte professeur déjà lié au fournisseur.
+    async fn compte_lie(&self, email: &str) -> Uuid {
+        let id = self.compte_local(email).await;
+        self.lier(id).await;
+        id
     }
 
     async fn compte_local(&self, email: &str) -> Uuid {
@@ -133,7 +154,7 @@ async fn sso_secret_client_chiffre_en_base_et_dechiffre_a_l_echange() {
     assert!(!format!("{:?}", liste[0]).contains(&c.idp.client_secret));
 
     // À l'échange de code, l'IdP reçoit le secret EN CLAIR (déchiffré en mémoire).
-    c.compte_local(&c.idp.email).await;
+    c.compte_lie(&c.idp.email).await;
     let (state, lien) = c.demarrer().await;
     c.ent
         .oidc_complete("code", &state, &lien)
@@ -150,7 +171,7 @@ async fn sso_secret_herite_en_clair_lu_puis_rechiffre() {
     let Some(c) = ctx().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
-    c.compte_local(&c.idp.email).await;
+    c.compte_lie(&c.idp.email).await;
     // Simule une ligne antérieure à la migration : secret en clair.
     sqlx::query(
         "UPDATE ent_oidc_provider SET client_secret=$3 WHERE etablissement_id=$1 AND slug=$2",
@@ -194,7 +215,7 @@ async fn sso_changement_de_client_purge_identites_et_parcours() {
     let Some(c) = ctx().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
-    c.compte_local(&c.idp.email).await;
+    c.compte_lie(&c.idp.email).await;
     let (state, lien) = c.demarrer().await;
     c.ent.oidc_complete("code", &state, &lien).await.expect("connexion");
     c.demarrer().await; // parcours laissé en attente
@@ -238,42 +259,31 @@ async fn sso_changement_de_client_purge_identites_et_parcours() {
     assert_eq!(compter().await, (0, 0));
 }
 
-// ---- A7 : email_verified -----------------------------------------------------
+// ---- X8 : jamais de rattachement sur l'adresse --------------------------------
 
 #[tokio::test]
-async fn sso_rattachement_par_email_exige_email_verified_true() {
+async fn sso_jamais_de_rattachement_sur_la_seule_adresse() {
     let Some(c) = ctx().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
     let user = c.compte_local(&c.idp.email).await;
-    for faux in [Some(false), None] {
-        c.transport.set_email_verified(faux);
+    for verifie in [Some(false), None, Some(true)] {
+        c.transport.set_email_verified(verifie);
         let (state, lien) = c.demarrer().await;
         let r = c.ent.oidc_complete("code", &state, &lien).await;
-        assert!(
-            matches!(
-                r,
-                Err(EntDbError::Oidc(ent_oidc::OidcError::EmailNotVerified))
-            ),
-            "email_verified={faux:?} doit être refusé, obtenu {r:?}"
-        );
+        assert!(matches!(r, Err(EntDbError::OidcCompteInconnu)), "email_verified={verifie:?} : {r:?}");
     }
     let nb: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_oidc_identity WHERE user_id=$1")
         .bind(user)
         .fetch_one(c.ent.pool())
         .await
         .unwrap();
-    assert_eq!(nb, 0, "aucun rattachement créé par un e-mail non vérifié");
+    assert_eq!(nb, 0, "aucun rattachement créé");
 
-    // Vérifié → rattachement et session.
-    c.transport.set_email_verified(Some(true));
+    // La personne connectée lie son compte : la connexion ouvre alors sa session.
+    c.lier(user).await;
     let (state, lien) = c.demarrer().await;
-    match c
-        .ent
-        .oidc_complete("code", &state, &lien)
-        .await
-        .expect("connexion")
-    {
+    match c.ent.oidc_complete("code", &state, &lien).await.expect("connexion") {
         LoginOutcome::Session(s) => assert_eq!(s.user_id, user),
         other => panic!("session attendue : {other:?}"),
     }
@@ -287,7 +297,7 @@ async fn sso_rattachement_par_email_exige_email_verified_true() {
         }
         other => panic!("session attendue : {other:?}"),
     }
-    // Rattachement explicite existant par `sub` : l'état de l'e-mail n'a plus d'importance.
+    // Lié par `sub` : l'état de l'adresse n'a plus d'importance.
     c.transport.set_email_verified(None);
     let (state, lien) = c.demarrer().await;
     assert!(matches!(
@@ -303,7 +313,7 @@ async fn sso_retour_lie_au_navigateur_et_a_usage_unique() {
     let Some(c) = ctx().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
-    c.compte_local(&c.idp.email).await;
+    c.compte_lie(&c.idp.email).await;
 
     // Autre navigateur (cookie différent), cookie absent, cookie vide : refus.
     for mauvais in ["autre-navigateur", "", "   "] {
@@ -461,4 +471,70 @@ async fn passkey_compteur_regresse_refuse_journalise_et_non_ecrase() {
     .await
     .unwrap();
     assert_eq!(nb, 1, "la régression est journalisée");
+}
+
+// ---- X8 : éteinte par défaut, parcours de liaison étanche ----------------------
+
+#[tokio::test]
+async fn sso_eteint_rien_ne_part_ni_ne_revient() {
+    let Some(c) = ctx().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let user = c.compte_lie(&c.idp.email).await;
+    let (state, lien) = c.demarrer().await;
+    let direction = c
+        .ent
+        .register_user(&format!("dir3-{}@ent.local", Uuid::new_v4()), "SsoSecu1!SsoSecu", Some("Direction"), c.etab, Role::Direction.as_str())
+        .await
+        .expect("direction")
+        .id;
+    c.ent
+        .sso_reglage_definir_a(c.etab, direction, Role::Direction.as_str(), SsoReglage { actif: false, passkey_personnel: false })
+        .await
+        .unwrap();
+    assert!(c.ent.list_oidc_providers_public(c.etab).await.unwrap().is_empty());
+    assert!(c.ent.oidc_start(c.etab, &c.slug).await.is_err());
+    assert!(c.ent.oidc_lier_start(c.etab, user, &c.slug).await.is_err());
+    // Un parcours déjà ouvert ne se termine plus.
+    assert!(c.ent.oidc_complete("code", &state, &lien).await.is_err());
+    // Un établissement qui n'a rien réglé est éteint.
+    assert!(!c.ent.sso_reglage_a(Uuid::new_v4(), Role::Direction.as_str()).await.unwrap().actif);
+    assert!(matches!(
+        c.ent.sso_reglage_a(c.etab, Role::Prof.as_str()).await,
+        Err(EntDbError::Forbidden)
+    ));
+}
+
+#[tokio::test]
+async fn sso_liaison_et_connexion_ne_se_confondent_pas() {
+    let Some(c) = ctx().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let user = c.compte_local(&c.idp.email).await;
+    // Un parcours de liaison ne connecte personne.
+    let (url, lien) = c.ent.oidc_lier_start(c.etab, user, &c.slug).await.unwrap();
+    assert!(param(&url, "state").starts_with("lier."));
+    assert!(c.ent.oidc_complete("code", &param(&url, "state"), &lien).await.is_err());
+    // Il ne se termine que par celui qui l'a lancé.
+    let autre = c.compte_local(&format!("autre-{}@ent.local", Uuid::new_v4())).await;
+    let (url, lien) = c.ent.oidc_lier_start(c.etab, user, &c.slug).await.unwrap();
+    assert!(c
+        .ent
+        .oidc_lier_terminer(c.etab, autre, "prof", "code", &param(&url, "state"), &lien)
+        .await
+        .is_err());
+    // Un compte externe déjà lié n'est pas repris par un autre.
+    c.lier(user).await;
+    let (url, lien) = c.ent.oidc_lier_start(c.etab, autre, &c.slug).await.unwrap();
+    c.transport.arm_nonce(&param(&url, "nonce"));
+    c.transport.arm_code_challenge(&param(&url, "code_challenge"));
+    assert!(matches!(
+        c.ent.oidc_lier_terminer(c.etab, autre, "prof", "code", &param(&url, "state"), &lien).await,
+        Err(EntDbError::OidcCompteInconnu)
+    ));
+    // Le titulaire peut délier : la connexion est alors refusée.
+    assert_eq!(c.ent.sso_mes_liens_a(c.etab, user).await.unwrap(), vec![c.slug.clone()]);
+    assert!(c.ent.sso_delier_a(c.etab, user, &c.slug).await.unwrap());
+    let (state, lien) = c.demarrer().await;
+    assert!(matches!(c.ent.oidc_complete("code", &state, &lien).await, Err(EntDbError::OidcCompteInconnu)));
 }

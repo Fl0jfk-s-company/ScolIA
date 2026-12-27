@@ -371,6 +371,8 @@ impl SondeMetrique {
     }
 }
 
+pub use ent_types::sso::SsoReglage;
+
 /// Paramètres de création / mise à jour d'un fournisseur OIDC d'établissement.
 #[derive(Clone)]
 pub struct OidcProviderParams {
@@ -2737,36 +2739,29 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             && appartenances.iter().all(|(etab, _)| *etab == etablissement_id))
     }
 
-    /// Audit Fable 1, S-01 (`docs/audits/CORRECTIF_S01_B02.md`, règle T2) :
-    /// rattachement automatique d'un `sub` SSO à une identité trouvée par e-mail.
-    /// Permis seulement si l'identité est membre (ouvert) de l'établissement du
-    /// fournisseur, n'a d'appartenance nulle part ailleurs et n'a pas de passkey
-    /// (la personne a alors ses propres secrets : le rattachement se fait par
-    /// elle, pas par l'établissement).
-    async fn rattachement_sso_par_email_permis(
-        &self,
-        etablissement_id: Uuid,
-        user_id: Uuid,
-    ) -> Result<bool, EntDbError> {
+    /// Ce compte peut-il se lier (`liaison`) ou se connecter par un fournisseur externe de cet établissement ?
+    ///
+    /// La direction déclare elle-même le fournisseur, qui affirme ce qu'il veut. Un compte qui a une passkey peut
+    /// l'utiliser : elle reste demandée après le fournisseur. Sans passkey, sont refusés : direction, administration,
+    /// santé, psychologue et tout porteur d'un secret professionnel ; sauf réglage contraire de l'établissement, tout
+    /// le personnel ; et, à la liaison, un compte qui existe aussi ailleurs.
+    async fn sso_permis(&self, etablissement_id: Uuid, user_id: Uuid, liaison: bool) -> Result<bool, EntDbError> {
         if !self.auth.is_member(etablissement_id, user_id).await? {
             return Ok(false);
         }
-        if !self
-            .identite_propre_a_l_etablissement(etablissement_id, user_id)
-            .await?
+        if self.passkeys.count_for_user(user_id).await? > 0 {
+            return Ok(true);
+        }
+        let Some(r) = self.auth.role_in(etablissement_id, user_id).await?.as_deref().and_then(Role::parse) else {
+            return Ok(false);
+        };
+        if matches!(r, Role::Admin | Role::Direction | Role::Psy | Role::Infirmerie)
+            || self.porte_un_secret_professionnel(etablissement_id, user_id).await?
+            || (liaison && !self.identite_propre_a_l_etablissement(etablissement_id, user_id).await?)
         {
             return Ok(false);
         }
-        // 01-01 : la direction déclare elle-même son fournisseur, qui affirme l'adresse qu'il veut. Un compte que la
-        // hiérarchie des comptes lui interdit de toucher, ou tenu au secret professionnel, ne se rattache jamais ainsi.
-        if matches!(
-            self.auth.role_in(etablissement_id, user_id).await?.as_deref().and_then(Role::parse),
-            None | Some(Role::Admin | Role::Direction | Role::Psy | Role::Infirmerie)
-        ) || self.porte_un_secret_professionnel(etablissement_id, user_id).await?
-        {
-            return Ok(false);
-        }
-        Ok(self.passkeys.count_for_user(user_id).await? == 0)
+        Ok(!(r.is_staff() && self.sso_reglage_lu(etablissement_id).await?.passkey_personnel))
     }
 
     /// Un rôle paramétrable en cours donne-t-il à ce compte un droit de santé, de psychologue ou de protection ?
@@ -2910,6 +2905,9 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         &self,
         etablissement_id: Uuid,
     ) -> Result<Vec<OidcProviderPublic>, EntDbError> {
+        if !self.sso_reglage_lu(etablissement_id).await?.actif {
+            return Ok(Vec::new());
+        }
         Ok(self.oidc.list_public(etablissement_id).await?)
     }
 
@@ -2989,6 +2987,68 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         Ok(n)
     }
 
+    async fn sso_reglage_lu(&self, etab: Uuid) -> Result<SsoReglage, EntDbError> {
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await?;
+        let r: Option<(bool, bool)> = sqlx::query_as(
+            "SELECT actif, passkey_personnel FROM ent_sso_reglage WHERE etablissement_id = $1",
+        )
+        .bind(etab)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let (actif, passkey_personnel) = r.unwrap_or((false, true));
+        Ok(SsoReglage { actif, passkey_personnel })
+    }
+
+    pub async fn sso_reglage_a(&self, etab: Uuid, actor_role: &str) -> Result<SsoReglage, EntDbError> {
+        if !matches!(Role::parse(actor_role), Some(Role::Admin | Role::Direction)) {
+            return Err(EntDbError::Forbidden);
+        }
+        self.sso_reglage_lu(etab).await
+    }
+
+    pub async fn sso_reglage_definir_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        actor_role: &str,
+        reglage: SsoReglage,
+    ) -> Result<SsoReglage, EntDbError> {
+        if !matches!(Role::parse(actor_role), Some(Role::Admin | Role::Direction)) {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await?;
+        sqlx::query(
+            "INSERT INTO ent_sso_reglage (etablissement_id, actif, passkey_personnel, modifie_par) VALUES ($1,$2,$3,$4) \
+             ON CONFLICT (etablissement_id) DO UPDATE SET actif = excluded.actif, \
+             passkey_personnel = excluded.passkey_personnel, modifie_par = excluded.modifie_par, modifie_le = now()",
+        )
+        .bind(etab)
+        .bind(reglage.actif)
+        .bind(reglage.passkey_personnel)
+        .bind(actor)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        self.audit_acces(
+            etab,
+            Some(actor),
+            "",
+            actor_role,
+            "sso_reglage",
+            &format!("Connexion externe : active={}, passkey du personnel={}", reglage.actif, reglage.passkey_personnel),
+        )
+        .await;
+        Ok(reglage)
+    }
+
+    pub async fn sso_mes_liens_a(&self, etab: Uuid, user: Uuid) -> Result<Vec<String>, EntDbError> {
+        Ok(self.oidc.liens_de(etab, user).await?)
+    }
+
+    pub async fn sso_delier_a(&self, etab: Uuid, user: Uuid, slug: &str) -> Result<bool, EntDbError> {
+        Ok(self.oidc.delier(etab, user, slug).await?)
+    }
+
     /// Démarre un parcours SSO : renvoie l'URL d'autorisation de l'IdP (le
     /// `state` OIDC est notre jeton opaque, consommé au retour).
     ///
@@ -3001,6 +3061,31 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         etablissement_id: Uuid,
         slug: &str,
     ) -> Result<(String, String), EntDbError> {
+        self.oidc_ouvrir_parcours(etablissement_id, slug, None).await
+    }
+
+    /// La personne connectée ouvre un parcours pour lier son compte au compte externe.
+    pub async fn oidc_lier_start(
+        &self,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+        slug: &str,
+    ) -> Result<(String, String), EntDbError> {
+        if !self.sso_permis(etablissement_id, user_id, true).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        self.oidc_ouvrir_parcours(etablissement_id, slug, Some(user_id)).await
+    }
+
+    async fn oidc_ouvrir_parcours(
+        &self,
+        etablissement_id: Uuid,
+        slug: &str,
+        lier_user_id: Option<Uuid>,
+    ) -> Result<(String, String), EntDbError> {
+        if !self.sso_reglage_lu(etablissement_id).await?.actif {
+            return Err(EntDbError::OidcProviderInconnu);
+        }
         let provider = self
             .oidc
             .get_provider(etablissement_id, &slug.trim().to_lowercase())
@@ -3028,7 +3113,11 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             redirect_uri: provider.redirect_uri.clone(),
         };
 
-        let state_token = random_token();
+        // Le préfixe dit à la page de retour quoi appeler ; le serveur, lui, ne se fie qu'à la base.
+        let state_token = match lier_user_id {
+            Some(_) => format!("lier.{}", random_token()),
+            None => random_token(),
+        };
         let binding_secret = random_token();
         let (code_verifier, code_challenge) = generate_pkce();
         let nonce = random_token();
@@ -3052,27 +3141,50 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
                 redirect_uri: &provider.redirect_uri,
                 binding_hash: &hash_token(&binding_secret),
                 expires_at,
+                lier_user_id,
             })
             .await?;
         Ok((url, binding_secret))
     }
 
-    /// Termine le parcours SSO : vérifie l'`id_token` puis résout le **compte
-    /// local**. Aucune création automatique : une identité SSO inconnue est
-    /// refusée (un administrateur rattache le compte au préalable).
-    ///
-    /// Le rattachement automatique par e-mail est borné (S-01) : voir
-    /// [`Self::rattachement_sso_par_email_permis`].
-    ///
-    /// Le SSO ne **contourne pas** un 2ᵉ facteur déjà enrôlé : si le compte a
-    /// ≥ 1 passkey, une assertion est exigée après l'IdP (`PasskeyRequired`) —
-    /// sinon il suffirait de choisir « SSO » pour esquiver sa passkey.
-    pub async fn oidc_complete(
+    /// Termine une liaison : la personne toujours connectée doit être celle qui l'a lancée.
+    pub async fn oidc_lier_terminer(
+        &self,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+        role: &str,
+        code: &str,
+        state_token: &str,
+        browser_binding: &str,
+    ) -> Result<(), EntDbError> {
+        let (state, provider, subject) =
+            self.oidc_verifier_retour(code, state_token, browser_binding, Some(user_id)).await?;
+        if state.etablissement_id != etablissement_id || !self.sso_permis(etablissement_id, user_id, true).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        if !self.oidc.link_identity(provider.id, &subject, user_id).await? {
+            return Err(EntDbError::OidcCompteInconnu);
+        }
+        self.audit_acces(
+            etablissement_id,
+            Some(user_id),
+            "",
+            role,
+            "sso_liaison",
+            &format!("Compte externe « {} » lié par son titulaire", provider.slug),
+        )
+        .await;
+        Ok(())
+    }
+
+    /// Consomme le `state`, contrôle la liaison au navigateur et vérifie le jeton du fournisseur.
+    async fn oidc_verifier_retour(
         &self,
         code: &str,
         state_token: &str,
         browser_binding: &str,
-    ) -> Result<LoginOutcome, EntDbError> {
+        lieur: Option<Uuid>,
+    ) -> Result<(crate::oidc_repo::OidcStateRow, OidcProviderRow, String), EntDbError> {
         // Le state est consommé d'abord (usage unique, même en cas de refus ensuite).
         let state = self
             .oidc
@@ -3090,6 +3202,10 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         };
         if !lie {
             tracing::warn!("SSO : retour refusé, state non lié à ce navigateur");
+            return Err(EntDbError::OidcStateInvalide);
+        }
+        // Un parcours de liaison ne connecte personne, et un parcours de connexion ne lie rien.
+        if state.lier_user_id != lieur || !self.sso_reglage_lu(state.etablissement_id).await?.actif {
             return Err(EntDbError::OidcStateInvalide);
         }
         let provider = self
@@ -3127,62 +3243,29 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         )
         .await?;
 
-        // Résolution du compte local : d'abord le rattachement stable (sub),
-        // puis — à la **première** connexion — l'e-mail si un membre de
-        // l'établissement correspond. Sinon : refus (pas de provisioning
-        // implicite, donc pas de rôle inventé).
-        let user_id = match self
-            .oidc
-            .find_identity(provider.id, &identity.subject)
-            .await?
-        {
-            Some(user_id) => user_id,
-            None => {
-                // Rattachement par e-mail : l'IdP doit AFFIRMER que l'e-mail est vérifié
-                // (`email_verified == true`). Absent ou faux → refus : sinon un compte
-                // IdP à e-mail non vérifié pourrait usurper un compte local.
-                if identity.email_verified != Some(true) {
-                    tracing::warn!(provider = %provider.slug, "SSO : e-mail non vérifié, rattachement refusé");
-                    return Err(EntDbError::Oidc(OidcError::EmailNotVerified));
-                }
-                let email = identity
-                    .email
-                    .clone()
-                    .ok_or(EntDbError::OidcCompteInconnu)?;
-                let candidate = self
-                    .auth
-                    .find_user_id_by_email(&email)
-                    .await?
-                    .ok_or(EntDbError::OidcCompteInconnu)?;
-                // RF-01 : pas de rattachement par e-mail pendant le gel qui suit un
-                // changement d'adresse fait par un tiers.
-                if self.email_change.est_gele(candidate).await? {
-                    return Err(EntDbError::OidcCompteInconnu);
-                }
-                // Audit Fable 1, S-01 : le fournisseur ne fait foi que pour SON
-                // établissement. Contrôles AVANT d'écrire le rattachement.
-                if !self
-                    .rattachement_sso_par_email_permis(state.etablissement_id, candidate)
-                    .await?
-                {
-                    // Trace technique sans identifiant ; rien dans le journal de
-                    // l'établissement (D-013 : il ignore les autres appartenances).
-                    tracing::warn!(
-                        provider = %provider.slug,
-                        "SSO : rattachement par e-mail refusé (identité hors du seul établissement du fournisseur ou déjà dotée d'une passkey)"
-                    );
-                    return Err(EntDbError::OidcCompteInconnu);
-                }
-                self.oidc
-                    .link_identity(provider.id, &identity.subject, candidate)
-                    .await?;
-                candidate
-            }
-        };
+        Ok((state, provider, identity.subject))
+    }
 
-        // Non-membre : même réponse que « compte inconnu » (pas d'oracle
-        // d'appartenance inter-établissements, C1/D-013).
-        if !self.auth.is_member(state.etablissement_id, user_id).await? {
+    /// Termine une connexion externe : vérifie l'`id_token` puis retrouve le compte que la personne a lié elle-même.
+    /// Aucune création de compte, et **aucun rattachement sur l'adresse électronique**.
+    ///
+    /// Le SSO ne contourne pas un 2ᵉ facteur : si le compte a ≥ 1 passkey, une assertion est exigée après le
+    /// fournisseur (`PasskeyRequired`).
+    pub async fn oidc_complete(
+        &self,
+        code: &str,
+        state_token: &str,
+        browser_binding: &str,
+    ) -> Result<LoginOutcome, EntDbError> {
+        let (state, provider, subject) = self.oidc_verifier_retour(code, state_token, browser_binding, None).await?;
+        let user_id = self
+            .oidc
+            .find_identity(provider.id, &subject)
+            .await?
+            .ok_or(EntDbError::OidcCompteInconnu)?;
+        // Les droits ont pu changer depuis la liaison : on les relit. Même réponse que « compte inconnu » (pas
+        // d'oracle d'appartenance entre établissements, C1/D-013).
+        if !self.sso_permis(state.etablissement_id, user_id, false).await? {
             return Err(EntDbError::OidcCompteInconnu);
         }
         let role = self

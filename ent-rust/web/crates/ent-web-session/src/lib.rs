@@ -65,6 +65,7 @@ const ROUTES_PUBLIQUES: &[&str] = &[
     "/invitations/personnel/accepter",
     "/rgpd/demandes/sans-compte",
     "/public/mentions",
+    "/sso/publics",
 ];
 
 #[derive(Clone, Debug)]
@@ -109,6 +110,10 @@ pub fn passerelle(api: Router, config: Config) -> Router {
         .route("/web/session/passkey/debut", post(passkey_debut))
         .route("/web/session/passkey/fin", post(passkey_fin))
         .route("/web/session/deconnexion", post(deconnexion))
+        .route("/web/session/sso/debut", post(sso_debut))
+        .route("/web/session/sso/fin", post(sso_fin))
+        .route("/web/session/sso/lier", post(sso_lier))
+        .route("/web/session/sso/lier-fin", post(sso_lier_fin))
         .route("/web/session/etat", get(etat_session))
         .route("/web/api/{*chemin}", any(relayer))
         .with_state(etat)
@@ -217,7 +222,20 @@ fn effacer_cookie(config: &Config, h: &mut HeaderMap) {
 
 /// Appelle l'API existante (en mémoire, sans réseau) en gardant méthode, en-têtes utiles,
 /// corps et adresse du client (utilisée par l'anti-force brute d'ent-api).
+/// Cookie de liaison du parcours externe : le seul cookie qu'on fait suivre à ent-api, et seulement au retour.
+const COOKIE_SSO: &str = "__Host-ent_oidc";
+
 async fn transmettre(etat: &Etat, req: Request, chemin: &str, jeton: Option<&str>) -> Response {
+    transmettre_avec(etat, req, chemin, jeton, false).await
+}
+
+async fn transmettre_avec(
+    etat: &Etat,
+    req: Request,
+    chemin: &str,
+    jeton: Option<&str>,
+    lien_sso: bool,
+) -> Response {
     let (parties, corps) = req.into_parts();
     let mut nouvelle = Request::builder()
         .method(parties.method.clone())
@@ -227,6 +245,13 @@ async fn transmettre(etat: &Etat, req: Request, chemin: &str, jeton: Option<&str
     for (nom, valeur) in parties.headers.iter() {
         if nom != header::COOKIE && nom != header::AUTHORIZATION {
             nouvelle.headers_mut().append(nom.clone(), valeur.clone());
+        }
+    }
+    if lien_sso {
+        if let Some(v) = lire_cookie(&parties.headers, COOKIE_SSO)
+            .and_then(|v| HeaderValue::from_str(&format!("{COOKIE_SSO}={v}")).ok())
+        {
+            nouvelle.headers_mut().insert(header::COOKIE, v);
         }
     }
     if let Some(j) = jeton {
@@ -382,6 +407,67 @@ async fn passkey_fin(State(etat): State<Etat>, req: Request) -> Response {
     }
     let rep = transmettre(&etat, req, "/auth/passkey/login/finish", None).await;
     poser_session(&etat, rep).await
+}
+
+/// Corps `{slug, etablissement_id?}` → (slug sûr pour un chemin, corps restant).
+async fn slug_du_corps(req: Request) -> Option<(String, Request)> {
+    let (mut parties, corps) = req.into_parts();
+    let octets = to_bytes(corps, LIMITE_CORPS).await.ok()?;
+    let slug = serde_json::from_slice::<serde_json::Value>(&octets)
+        .ok()?
+        .get("slug")?
+        .as_str()?
+        .to_string();
+    if slug.is_empty()
+        || !slug
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return None;
+    }
+    parties.headers.remove(header::CONTENT_LENGTH);
+    Some((slug, Request::from_parts(parties, Body::from(octets))))
+}
+
+async fn sso_debut(State(etat): State<Etat>, req: Request) -> Response {
+    if let Err(m) = garde_csrf(&etat.config, req.headers()) {
+        return texte(StatusCode::FORBIDDEN, m);
+    }
+    let Some((slug, req)) = slug_du_corps(req).await else {
+        return texte(StatusCode::BAD_REQUEST, "fournisseur inconnu");
+    };
+    transmettre(&etat, req, &format!("/auth/oidc/{slug}/start"), None).await
+}
+
+async fn sso_fin(State(etat): State<Etat>, req: Request) -> Response {
+    if let Err(m) = garde_csrf(&etat.config, req.headers()) {
+        return texte(StatusCode::FORBIDDEN, m);
+    }
+    let rep = transmettre_avec(&etat, req, "/auth/oidc/complete", None, true).await;
+    poser_session(&etat, rep).await
+}
+
+async fn sso_lier(State(etat): State<Etat>, req: Request) -> Response {
+    if let Err(m) = garde_csrf(&etat.config, req.headers()) {
+        return texte(StatusCode::FORBIDDEN, m);
+    }
+    let Some(jeton) = lire_cookie(req.headers(), etat.config.nom_cookie()) else {
+        return texte(StatusCode::UNAUTHORIZED, "non connecté");
+    };
+    let Some((slug, req)) = slug_du_corps(req).await else {
+        return texte(StatusCode::BAD_REQUEST, "fournisseur inconnu");
+    };
+    transmettre(&etat, req, &format!("/auth/oidc/{slug}/lier"), Some(&jeton)).await
+}
+
+async fn sso_lier_fin(State(etat): State<Etat>, req: Request) -> Response {
+    if let Err(m) = garde_csrf(&etat.config, req.headers()) {
+        return texte(StatusCode::FORBIDDEN, m);
+    }
+    let Some(jeton) = lire_cookie(req.headers(), etat.config.nom_cookie()) else {
+        return texte(StatusCode::UNAUTHORIZED, "non connecté");
+    };
+    transmettre_avec(&etat, req, "/auth/oidc/lier/terminer", Some(&jeton), true).await
 }
 
 async fn deconnexion(State(etat): State<Etat>, req: Request) -> Response {

@@ -181,6 +181,7 @@ pub mod sortie_acces;
 pub mod sorties;
 pub mod sorties_portail;
 pub mod specialites;
+pub mod sso;
 pub mod stages;
 pub mod structure;
 pub mod structure_calendrier;

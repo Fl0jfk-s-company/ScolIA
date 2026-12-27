@@ -2323,6 +2323,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_spe_classe", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_spe_creneau", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("ent_spe_validation", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_sso_reglage", "identite_acces", Portee::Etablissement),
     t("ent_stage", "stages", Portee::Etablissement).perso(),
     t("ent_stage_activite", "stages", Portee::Etablissement).exc(Exception::SansHorodatage, "détail d'un stage, daté par ent_stage"),
     t("ent_stage_convention", "stages", Portee::Etablissement).perso(),
