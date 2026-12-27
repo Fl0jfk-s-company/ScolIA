@@ -36,6 +36,7 @@ pub struct Declenchement {
     pub debut: NaiveDate,
     pub fin: NaiveDate,
     pub cree_le: DateTime<Utc>,
+    pub periode_id: Uuid,
 }
 
 #[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
@@ -172,7 +173,7 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Vec<Declenchement> = sqlx::query_as(
-            "SELECT d.id, v.indicateur_code, v.sens, d.seuil, d.valeur, d.etat, d.commentaire, p.debut, p.fin, d.cree_le \
+            "SELECT d.id, v.indicateur_code, v.sens, d.seuil, d.valeur, d.etat, d.commentaire, p.debut, p.fin, d.cree_le, d.periode_id \
                FROM pil_vigie_declenchement d \
                JOIN pil_vigie v ON v.etablissement_id = d.etablissement_id AND v.id = d.vigie_id \
                JOIN pil_periode p ON p.etablissement_id = d.etablissement_id AND p.id = d.periode_id \
@@ -183,7 +184,28 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        Ok(l.into_iter().filter(|d| vigies.iter().any(|v| v.indicateur_code == d.indicateur_code)).collect())
+        drop(tx);
+        // La valeur d'une alerte est une copie : elle n'est rendue que si la cellule est encore diffusable (seuil relevé depuis).
+        let mut diffusables: std::collections::HashMap<(String, Uuid), bool> = std::collections::HashMap::new();
+        let mut sortie = Vec::with_capacity(l.len());
+        for d in l {
+            if !vigies.iter().any(|v| v.indicateur_code == d.indicateur_code) {
+                continue;
+            }
+            let cle = (d.indicateur_code.clone(), d.periode_id);
+            let visible = match diffusables.get(&cle) {
+                Some(v) => *v,
+                None => {
+                    let v = self.pilotage_mesure(etab, acteur, role, &cle.0, cle.1).await?.is_some();
+                    diffusables.insert(cle, v);
+                    v
+                }
+            };
+            if visible {
+                sortie.push(d);
+            }
+        }
+        Ok(sortie)
     }
 
     /// Accuse, commente, clôt ou rouvre une alerte. La clôture exige de dire ce qui a été fait.
@@ -204,6 +226,21 @@ impl PgEnt {
         if commentaire.is_some_and(|c| c.chars().count() > 1000) {
             return Err(refus("commentaire de 1 000 caractères au plus"));
         }
+        // On n'agit que sur l'alerte d'un indicateur qu'on voit.
+        let mut lecture = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let code: Option<(String,)> = sqlx::query_as(
+            "SELECT v.indicateur_code FROM pil_vigie_declenchement d \
+               JOIN pil_vigie v ON v.etablissement_id = d.etablissement_id AND v.id = d.vigie_id \
+              WHERE d.etablissement_id = $1 AND d.id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *lecture)
+        .await
+        .map_err(db)?;
+        drop(lecture);
+        let (code,) = code.ok_or_else(introuvable)?;
+        self.pi8_indicateur_visible(etab, acteur, role, &code).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
             "UPDATE pil_vigie_declenchement SET etat = $3, commentaire = COALESCE($4, commentaire), modifie_le = now(), modifie_par_user_id = $5 \

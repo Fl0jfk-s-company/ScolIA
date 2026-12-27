@@ -36,6 +36,13 @@ async fn vigie_et_objectif() {
             assert_eq!(a.valeur, v);
             assert!(ent.pilotage_vigie_suivre(etab, dir, "direction", a.id, "close", None).await.is_err());
             ent.pilotage_vigie_suivre(etab, dir, "direction", a.id, "close", Some("Campagne d'inscription lancée")).await.unwrap();
+            // Seuil de diffusion relevé après coup : la copie gardée par l'alerte ne sort plus.
+            if ent.pilotage_parametrer(etab, dir, "direction", code, false, Some(1000)).await.is_ok() {
+                let masquee = ent.pilotage_mesure(etab, dir, "direction", code, periode).await.unwrap().is_none();
+                let apres = ent.pilotage_vigies_alertes(etab, dir, "direction", periode).await.unwrap();
+                assert_eq!(!apres.iter().any(|a| a.indicateur_code == code), masquee);
+                ent.pilotage_parametrer(etab, dir, "direction", code, false, None).await.unwrap();
+            }
         }
         // Cellule sous le seuil : aucune alerte, sinon elle révélerait le chiffre protégé.
         None => assert!(!alertes.iter().any(|a| a.indicateur_code == code)),
