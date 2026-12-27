@@ -1497,3 +1497,26 @@ pub struct SchemaComptableDto {
     pub au: Option<NaiveDate>,
     pub lignes: Vec<SchemaLigneDto>,
 }
+
+// ---------------------------------------------------------------------------
+// Régimes des fonctions pendant l'année de doublon (CG8b, CGA-301).
+// ---------------------------------------------------------------------------
+
+/// Régime en vigueur d'une fonction : `reel` (ScolIA fait foi), `parallele` (l'outil actuel fait foi, ScolIA suit) ou `hors_scolia`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegimeFonctionDto {
+    /// `budget_achats`, `factures_paiements`, `facturation_familles`, `realise_produits` ou `rapprochement_caisse`.
+    pub fonction: String,
+    pub regime: String,
+    /// `true` tant que la direction n'a rien décidé : le régime est la valeur par défaut du doublon.
+    pub par_defaut: bool,
+    pub motif: Option<String>,
+    pub decide_le: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecideRegimeBody {
+    pub fonction: String,
+    pub regime: String,
+    pub motif: String,
+}

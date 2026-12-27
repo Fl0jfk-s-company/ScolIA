@@ -3050,3 +3050,28 @@ async fn les_schemas_comptables_se_consultent() {
     }
     interdit(ent.cg_schemas_a(c.etab, cast.prof.user_id, "prof").await);
 }
+
+/// CG8b (CGA-301) : le régime de chaque fonction est celui du doublon par défaut, change sur décision motivée de qui paramètre,
+/// garde son historique et refuse l'inconnu, le vide et le régime déjà en vigueur.
+#[tokio::test]
+async fn les_regimes_du_doublon_se_decident() {
+    let Some((ent, cast)) = labo().await else { return };
+    let c = cadre_cg(&ent, &cast).await;
+    let decider = |fonction: &str, regime: &str, motif: &str| DecideRegimeBody { fonction: fonction.into(), regime: regime.into(), motif: motif.into() };
+    let avant = ent.cg_regimes_a(c.etab, c.compta, COMPTA).await.unwrap();
+    assert_eq!(avant.len(), 5);
+    let caisse = |l: &[RegimeFonctionDto]| l.iter().find(|r| r.fonction == "rapprochement_caisse").cloned().unwrap();
+    if caisse(&avant).par_defaut {
+        assert_eq!(caisse(&avant).regime, "parallele");
+    }
+    interdit(ent.cg_decider_regime_a(c.etab, c.compta, COMPTA, &decider("rapprochement_caisse", "reel", "Bascule décidée"), t(9, 1)).await);
+    invalide(ent.cg_decider_regime_a(c.etab, c.sec, SEC, &decider("inconnue", "reel", "Bascule décidée"), t(9, 1)).await);
+    invalide(ent.cg_decider_regime_a(c.etab, c.sec, SEC, &decider("rapprochement_caisse", "auto", "Bascule décidée"), t(9, 1)).await);
+    invalide(ent.cg_decider_regime_a(c.etab, c.sec, SEC, &decider("rapprochement_caisse", "reel", "  "), t(9, 1)).await);
+    let apres = ent.cg_decider_regime_a(c.etab, c.sec, SEC, &decider("rapprochement_caisse", "reel", "Bascule décidée en conseil"), t(9, 2)).await.unwrap();
+    let r = caisse(&apres);
+    assert_eq!((r.regime.as_str(), r.par_defaut, r.motif.as_deref()), ("reel", false, Some("Bascule décidée en conseil")));
+    en_conflit(ent.cg_decider_regime_a(c.etab, c.sec, SEC, &decider("rapprochement_caisse", "reel", "Encore"), t(9, 3)).await);
+    let retour = ent.cg_decider_regime_a(c.etab, c.sec, SEC, &decider("rapprochement_caisse", "parallele", "Retour à l'outil actuel"), t(9, 4)).await.unwrap();
+    assert_eq!(caisse(&retour).regime, "parallele");
+}

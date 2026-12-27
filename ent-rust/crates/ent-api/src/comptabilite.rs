@@ -113,6 +113,7 @@ pub fn routes() -> Router<AppState> {
         .route("/comptabilite/analytique/lignes/{id}", put(repartir_ligne))
         .route("/comptabilite/analytique/realise", get(realise))
         .route("/comptabilite/analytique/cles", get(cles).put(definir_cle))
+        .route("/comptabilite/regimes", get(regimes).put(decider_regime))
         .route("/comptabilite/analytique/lignes/{id}/cle", post(appliquer_cle))
         .route("/comptabilite/analytique/synthese", get(synthese))
         .route("/comptabilite/exercices/{id}/unites", put(saisir_unite))
@@ -618,6 +619,16 @@ async fn cles(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<CleRepa
 }
 
 /// Définit ou remplace une clé de répartition (CG11).
+async fn regimes(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<RegimeFonctionDto>>> {
+    Ok(Json(st.ent.cg_regimes_a(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?))
+}
+
+async fn decider_regime(State(st): State<AppState>, s: EntSession, Json(b): Json<DecideRegimeBody>) -> Res<Json<Vec<RegimeFonctionDto>>> {
+    Ok(Json(
+        st.ent.cg_decider_regime_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now()).await.map_err(map_db)?,
+    ))
+}
+
 async fn definir_cle(State(st): State<AppState>, s: EntSession, Json(b): Json<DefinirCleBody>) -> Res<Json<CleRepartitionDto>> {
     Ok(Json(
         st.ent.cg_definir_cle_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now()).await.map_err(map_db)?,
