@@ -108,6 +108,17 @@ async fn perte_bareme_decision_contestation_transmission() {
         .await
         .unwrap();
 
+    // Sans autorité parentale (simple contact), le dossier de l'élève n'apparaît pas.
+    let autorite = |v: bool| {
+        sqlx::query("UPDATE ent_eleve_lien SET autorite_parentale = $3 WHERE etablissement_id = $1 AND user_id = $2")
+            .bind(c.etab)
+            .bind(c.parent)
+            .bind(v)
+            .execute(c.ent.pool_verif())
+    };
+    autorite(false).await.unwrap();
+    assert!(c.ent.pertes_tableau(&parent).await.unwrap().dossiers.is_empty());
+    autorite(true).await.unwrap();
     let vue = c.ent.pertes_tableau(&parent).await.unwrap();
     assert!(!vue.gerer && vue.baremes.is_empty());
     assert!(vue.dossiers[0].contestable);

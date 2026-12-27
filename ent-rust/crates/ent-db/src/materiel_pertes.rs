@@ -130,10 +130,10 @@ const SELECT_DOSSIER: &str = "SELECT d.id, b.etiquette, b.libelle, b.categorie, 
     JOIN ent_materiel_pret pr ON pr.id = d.pret_id
     LEFT JOIN ent_eleve e ON e.etablissement_id = d.etablissement_id AND e.id = d.eleve_id";
 
-/// Les élèves de l'acteur : ceux dont il est responsable, et lui-même.
+/// Les élèves de l'acteur : ceux dont il a l'autorité parentale (R-M6 : un simple contact n'y voit rien), et lui-même.
 async fn mes_eleves(c: &mut PgConnection, a: &Acteur<'_>) -> Result<Vec<Uuid>, EntDbError> {
     sqlx::query_scalar(
-        "SELECT eleve_id FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND user_id = $2
+        "SELECT eleve_id FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND user_id = $2 AND autorite_parentale
          UNION SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2",
     )
     .bind(a.etablissement_id)
@@ -141,6 +141,14 @@ async fn mes_eleves(c: &mut PgConnection, a: &Acteur<'_>) -> Result<Vec<Uuid>, E
     .fetch_all(c)
     .await
     .map_err(db)
+}
+
+/// Un gestionnaire ne tranche pas le dossier de son propre enfant : un collègue le fait.
+async fn interdit_sur_les_siens(c: &mut PgConnection, a: &Acteur<'_>, eleve: Option<Uuid>) -> Result<(), EntDbError> {
+    if eleve.is_some() && mes_eleves(c, a).await?.iter().any(|e| Some(*e) == eleve) {
+        return Err(refus("Ce dossier concerne votre enfant : un collègue doit le traiter."));
+    }
+    Ok(())
 }
 
 /// L'élève connecté et mineur ne conteste pas lui-même : l'autorité parentale le fait.
@@ -586,6 +594,7 @@ impl PgEnt {
         if d.version != s.version || d.decision.as_deref().is_some_and(|x| x != "recherche") {
             return Err(conflit());
         }
+        interdit_sur_les_siens(&mut t, a, d.eleve_id).await?;
         let gravite = s.gravite.clone().or_else(|| d.gravite.clone());
         if gravite.as_deref().is_some_and(|g| !GRAVITES.contains(&g)) {
             return Err(invalide());
@@ -715,6 +724,7 @@ impl PgEnt {
         if d.version != s.version || !d.conteste || d.issue.is_some() {
             return Err(conflit());
         }
+        interdit_sur_les_siens(&mut t, a, d.eleve_id).await?;
         let montant = if s.issue == "reduite" {
             match s.montant_centimes {
                 Some(m) if m >= 1 && d.montant_centimes.is_some_and(|x| m < x) => Some(m),
@@ -747,8 +757,23 @@ impl PgEnt {
         if s.dossier_ids.is_empty() || s.dossier_ids.len() > 500 {
             return Err(invalide());
         }
-        let tableau = self.pertes_tableau(a).await?;
         let mut t = tx(self, a).await?;
+        let lignes = sqlx::query_as::<_, LigneDossier>(&format!(
+            "{SELECT_DOSSIER} WHERE d.etablissement_id = $1 AND d.id = ANY($2)"
+        ))
+        .bind(a.etablissement_id)
+        .bind(&s.dossier_ids)
+        .fetch_all(&mut *t)
+        .await
+        .map_err(db)?;
+        t.commit().await.map_err(db)?;
+        // Masquage des identités protégées, hors transaction (F7).
+        let ids: Vec<Uuid> = lignes.iter().filter_map(|l| l.eleve_id).collect();
+        let caches = self
+            .eleves_caches_au_tiers(a.etablissement_id, a.user_id, a.role, &ids)
+            .await?;
+        let mut t = tx(self, a).await?;
+        crate::materiel_pilotage::materiel_pilotage_tracer(&mut t, a, "pertes", None, None).await?;
         let mut csv =
             String::from("dossier;eleve_id;eleve;etiquette;bien;nature;montant_euros;bareme\n");
         for id in &s.dossier_ids {
@@ -769,14 +794,14 @@ impl PgEnt {
             let (eleve, montant, bareme) = ligne.ok_or_else(|| {
                 refus("Un dossier n'est pas transmissible (non décidé, contesté, annulé ou déjà transmis).")
             })?;
-            let d = tableau
-                .dossiers
-                .iter()
-                .find(|d| d.id == *id)
-                .ok_or_else(introuvable)?;
+            let d = lignes.iter().find(|d| d.id == *id).ok_or_else(introuvable)?;
+            let personne = match d.eleve_id {
+                Some(e) if caches.contains(&e) => PROTEGE,
+                _ => d.personne.as_deref().map(str::trim).unwrap_or("Personnel"),
+            };
             csv.push_str(&format!(
                 "{id};{eleve};{};{};{};{};{},{:02};{}\n",
-                regles::champ_csv(&d.personne),
+                regles::champ_csv(personne),
                 regles::champ_csv(&d.etiquette),
                 regles::champ_csv(&d.libelle),
                 d.nature,

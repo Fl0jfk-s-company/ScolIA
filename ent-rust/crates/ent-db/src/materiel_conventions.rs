@@ -563,13 +563,22 @@ impl PgEnt {
         .await
         .map_err(db)?;
         t.commit().await.map_err(db)?;
-        let mut annulees = 0;
+        let (mut annulees, mut echecs) = (0, 0);
         for r in a_venir {
             let an = AnnulationReservation { motif: Some("Convention résiliée".to_string()), portee: None };
             match self.agenda_annuler_reservation(a, r, an).await {
                 Ok(n) => annulees += n,
-                Err(e) => tracing::warn!(error = %e, "réservation d'une convention résiliée non annulée"),
+                Err(e) => {
+                    echecs += 1;
+                    tracing::warn!(error = %e, "réservation d'une convention résiliée non annulée");
+                }
             }
+        }
+        // La convention est résiliée : on le dit plutôt que de laisser croire que les salles sont libérées.
+        if echecs > 0 {
+            return Err(EntDbError::ConflitDossierDetail(format!(
+                "La convention est résiliée, mais {echecs} réservation(s) n'ont pas pu être annulées : annulez-les dans l'agenda."
+            )));
         }
         Ok(annulees)
     }
