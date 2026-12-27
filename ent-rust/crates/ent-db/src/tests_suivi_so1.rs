@@ -251,3 +251,26 @@ async fn parametres_et_adultes_de_confiance() {
     ent.suivi_adulte_confiance_retirer(etab, dir, "direction", id).await.unwrap();
     assert!(ent.suivi_adulte_confiance_lister(etab, dir, "direction").await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn le_dpo_depose_son_avis_puis_la_direction_active_le_niveau() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let dir = cast.direction.user_id;
+    let pdf = ent_pdf::rendre_lignes(
+        ent_pdf::Meta { titre: "Avis".into(), auteur: "test".into(), creation: None },
+        "Avis du DPO",
+        &["Favorable.".to_string()],
+    );
+    // Sans le droit d'attester : refus, rien n'est déposé.
+    let refus = ent.suivi_niveau_deposer_avis(etab, dir, "direction", "n1", "avis.pdf", pdf.clone(), None).await;
+    assert!(matches!(refus, Err(EntDbError::Forbidden)), "{refus:?}");
+    donner(&ent, etab, dir, &["suivi.niveau.attester", "suivi.niveau.gerer", "suivi.niveau.lire"]).await;
+    assert!(ent.suivi_niveau_deposer_avis(etab, dir, "direction", "n1", "avis.txt", b"texte".to_vec(), None).await.is_err());
+    ent.suivi_niveau_deposer_avis(etab, dir, "direction", "n1", "avis.pdf", pdf, None).await.expect("dépôt");
+    ent.suivi_niveau_gerer(etab, dir, "direction", "n1", true, None).await.expect("activation");
+    let n1 = ent.suivi_niveaux_lire(etab, dir, "direction").await.unwrap();
+    assert!(n1.iter().any(|n| n.niveau == "n1" && n.actif && n.attestation_dpo));
+}

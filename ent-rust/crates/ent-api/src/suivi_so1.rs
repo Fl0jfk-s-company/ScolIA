@@ -4,7 +4,8 @@
 //! L'autorité est `ent-db` (`suivi_so1.rs`). **Aucun contrôle de rôle codé en dur ici.** Aucune réponse n'est mise en cache
 //! (le journal et les cercles ne se mettent jamais en cache navigateur ni proxy).
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
+use base64::Engine;
 use axum::http::{header, StatusCode};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
@@ -21,9 +22,12 @@ use crate::AppState;
 type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
+    let up = ent_db::upload::PolitiqueFichiers::depuis_env();
+    let corps_fichier = DefaultBodyLimit::max(up.limite_corps_base64(ent_db::upload::UsageFichier::Document));
     Router::new()
         .route("/suivi/niveaux", get(niveaux))
         .route("/suivi/niveaux/{niveau}/attestation", post(attester))
+        .route("/suivi/niveaux/{niveau}/avis", post(deposer_avis).layer(corps_fichier))
         .route("/suivi/niveaux/{niveau}/etat", post(changer))
         .route("/suivi/cercles/{cercle}/membres", get(membres).post(ajouter))
         .route("/suivi/cercles/membres/{id}", delete(retirer))
@@ -62,6 +66,13 @@ struct Attestation {
 }
 
 #[derive(Debug, Deserialize)]
+struct Avis {
+    nom: String,
+    contenu_base64: String,
+    hebergement_hds_ref: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct Etat {
     actif: bool,
     motif: Option<String>,
@@ -96,6 +107,17 @@ async fn niveaux(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<Nive
 
 async fn attester(State(st): State<AppState>, s: EntSession, Path(niveau): Path<String>, Json(a): Json<Attestation>) -> Res<StatusCode> {
     vide(st.ent.suivi_niveau_attester(s.etablissement_id, s.user_id, &s.role, &niveau, a.objet_id, a.hebergement_hds_ref.as_deref()).await)
+}
+
+async fn deposer_avis(State(st): State<AppState>, s: EntSession, Path(niveau): Path<String>, Json(a): Json<Avis>) -> Res<StatusCode> {
+    let octets = base64::engine::general_purpose::STANDARD
+        .decode(a.contenu_base64.trim())
+        .map_err(|_| (StatusCode::BAD_REQUEST, "contenu_base64 invalide".to_string()))?;
+    vide(
+        st.ent
+            .suivi_niveau_deposer_avis(s.etablissement_id, s.user_id, &s.role, &niveau, &a.nom, octets, a.hebergement_hds_ref.as_deref())
+            .await,
+    )
 }
 
 async fn changer(State(st): State<AppState>, s: EntSession, Path(niveau): Path<String>, Json(e): Json<Etat>) -> Res<StatusCode> {
