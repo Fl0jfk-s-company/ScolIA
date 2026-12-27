@@ -1348,6 +1348,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_fiche_rentree_section", "dossier_personnes", Portee::Etablissement).perso().export(),
     t("ent_fiche_sante", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_filiere", "structure_scolaire", Portee::Etablissement),
+    t("ent_fin_arret_prelevement", "finances", Portee::Etablissement).perso().export(),
     t("ent_fin_article", "finances", Portee::Etablissement).perso().export(),
     t("ent_fin_attestation", "finances", Portee::Etablissement).perso(),
     t("ent_fin_attestation_ligne", "finances", Portee::Etablissement).perso().exc(Exception::SansHorodatage, "ligne de détail de l'attestation (ajout seul), datée par l'attestation scellée"),
