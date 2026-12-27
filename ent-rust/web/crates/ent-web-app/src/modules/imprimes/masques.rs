@@ -92,7 +92,7 @@ fn Classes(capacite: u32, classes: Vec<MasqueClasseDto>) -> impl IntoView {
         </fieldset>
         <Case id="im-second-bac" libelle="Second bac pour les classes qui débordent" coche=second_bac/>
         <div class="ui-tableau-defile">
-            <table class="ui-table">
+            <table class="ui-tableau">
                 <caption>{format!("Aperçu : {capacite} encoches par bac")}</caption>
                 <thead>
                     <tr><th scope="col">"Classe"</th><th scope="col">"Élèves"</th><th scope="col">"Encoches libres"</th><th scope="col">"À vérifier"</th></tr>

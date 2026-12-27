@@ -30,9 +30,9 @@ struct EcranPeriscolaire: View {
                         SeancesActivite(modele: modele, activite: a)
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(a.libelle).font(.headline)
-                            Text(Periscolaire.phraseHoraire(a)).font(.subheadline)
-                            Text(Periscolaire.phraseEffectif(a)).font(.footnote).foregroundStyle(.secondary)
+                            Text(a.libelle).font(Academie.police(.headline))
+                            Text(Periscolaire.phraseHoraire(a)).font(Academie.police(.subheadline))
+                            Text(Periscolaire.phraseEffectif(a)).font(Academie.police(.footnote)).foregroundStyle(.secondary)
                         }
                         .accessibilityElement(children: .combine)
                     }
@@ -190,7 +190,7 @@ struct EcranTransport: View {
                     HStack {
                         Button("‹ Veille") { decalage -= 1 }
                         Spacer()
-                        Text(dateFr(jour)).font(.headline)
+                        Text(dateFr(jour)).font(Academie.police(.headline))
                         Spacer()
                         Button("Lendemain ›") { decalage += 1 }
                     }
@@ -245,10 +245,10 @@ struct EcranActivitesEnfant: View {
                 if activites.isEmpty { Text("Aucune activité n'est ouverte pour vos enfants.") }
                 ForEach(activites) { a in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(a.activite.libelle).font(.headline)
+                        Text(a.activite.libelle).font(Academie.police(.headline))
                         Text(a.eleveLibelle.isEmpty ? "Élève" : a.eleveLibelle)
-                        Text(Periscolaire.phraseHoraire(a.activite)).font(.subheadline)
-                        Text(PeriscolaireFamille.libelleEtat(a.inscriptionEtat)).font(.footnote).foregroundStyle(.secondary)
+                        Text(Periscolaire.phraseHoraire(a.activite)).font(Academie.police(.subheadline))
+                        Text(PeriscolaireFamille.libelleEtat(a.inscriptionEtat)).font(Academie.police(.footnote)).foregroundStyle(.secondary)
                         Button(PeriscolaireFamille.inscrit(a) ? "Retirer l'inscription" : "Inscrire mon enfant") { agir(a) }
                     }
                     .accessibilityElement(children: .contain)

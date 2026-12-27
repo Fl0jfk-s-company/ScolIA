@@ -107,13 +107,19 @@ pub fn PageAppel() -> impl IntoView {
     });
 
     let titre = Signal::derive(move || match seance.get() {
-        Some(c) => format!("{} · {}", c.classe, c.matiere_libelle),
+        Some(_) => "Appel de".to_string(),
+        None => "Faire l'appel".into(),
+    });
+    let accent = Signal::derive(move || seance.get().map(|c| c.classe).unwrap_or_default());
+    let titre_document = Signal::derive(move || match seance.get() {
+        Some(c) => format!("Appel · {} · {}", c.classe, c.matiere_libelle),
         None => "Faire l'appel".into(),
     });
     let sous_titre = Signal::derive(move || match seance.get() {
         Some(c) => {
             let mut s = format!(
-                "{} · {} – {}",
+                "{} · {} · {} – {}",
+                c.matiere_libelle,
                 date_longue(jour.get()),
                 heure_courte(&c.heure_debut),
                 heure_courte(&c.heure_fin)
@@ -137,7 +143,7 @@ pub fn PageAppel() -> impl IntoView {
     };
 
     view! {
-        <Title text=move || titre.get()/>
+        <Title text=move || titre_document.get()/>
         <nav class="fil-ariane" aria-label="Fil d'Ariane">
             <a href=navigation::ACCUEIL>"Aujourd'hui"</a>
             <span aria-hidden="true">" › "</span>
@@ -147,7 +153,7 @@ pub fn PageAppel() -> impl IntoView {
                 view! { <span aria-current="page">"Appel"</span> }.into_any()
             }}
         </nav>
-        <EnTetePage titre=titre sous_titre=sous_titre compacte=true>
+        <EnTetePage titre=titre accent=accent sous_titre=sous_titre compacte=true>
             <Show when=move || creneau_id.get().is_none()>
                 <label class="appel-jour">
                     <span class="ui-sr">"Date de l'appel"</span>
@@ -199,7 +205,10 @@ pub fn PageAppel() -> impl IntoView {
 }
 
 /// Ce que dit la pastille d'une séance : l'appel fait ou à faire, comme sur l'accueil.
-fn etat_seance(m: Option<Moment>, fait: Option<bool>) -> Option<(&'static str, TonEtat)> {
+pub(crate) fn etat_seance(
+    m: Option<Moment>,
+    fait: Option<bool>,
+) -> Option<(&'static str, TonEtat)> {
     if fait == Some(true) {
         return Some(("Appel fait", TonEtat::Ok));
     }

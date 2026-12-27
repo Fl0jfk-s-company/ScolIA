@@ -23,8 +23,8 @@ struct EcranRencontres: View {
                         CreneauxRencontre(modele: modele, r: r)
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(r.titre).font(.headline)
-                            Text("Pour \(r.elevePrenom)" + (r.classeLibelle.isEmpty ? "" : " · \(r.classeLibelle)")).font(.subheadline).foregroundStyle(.secondary)
+                            Text(r.titre).font(Academie.police(.headline))
+                            Text("Pour \(r.elevePrenom)" + (r.classeLibelle.isEmpty ? "" : " · \(r.classeLibelle)")).font(Academie.police(.subheadline)).foregroundStyle(.secondary)
                         }
                         .accessibilityElement(children: .combine)
                     }
@@ -64,7 +64,7 @@ private struct CreneauxRencontre: View {
         List {
             if let m = attente { Section { Text(m).accessibilityIdentifier("visio-attente") } }
             if let m = resultat {
-                Section { Text(m).font(.headline).accessibilityAddTraits(.updatesFrequently) }
+                Section { Text(m).font(Academie.police(.headline)).accessibilityAddTraits(.updatesFrequently) }
             }
             if let e = erreur { Section { MessageErreur(texte: e) } }
             Chargeur(modele: modele, cle: "rencontre-\(r.rencontreId)-\(r.eleveId)#\(version)", charger: {
@@ -85,7 +85,7 @@ private struct CreneauxRencontre: View {
                             HStack {
                                 VStack(alignment: .leading) {
                                     Text(Rencontres.libelleCreneau(c))
-                                    Text(Rencontres.libelleEtat(c.etat)).font(.subheadline).foregroundStyle(.secondary)
+                                    Text(Rencontres.libelleEtat(c.etat)).font(Academie.police(.subheadline)).foregroundStyle(.secondary)
                                 }
                                 Spacer()
                                 if Rencontres.reserverPossible(c) {
@@ -104,7 +104,7 @@ private struct CreneauxRencontre: View {
                     } header: {
                         VStack(alignment: .leading) {
                             Text(e.nom)
-                            if !e.matieres.isEmpty { Text(e.matieres).font(.footnote) }
+                            if !e.matieres.isEmpty { Text(e.matieres).font(Academie.police(.footnote)) }
                         }
                     }
                 }

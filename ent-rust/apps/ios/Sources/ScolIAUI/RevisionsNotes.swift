@@ -81,9 +81,9 @@ private struct RevisionsEleve: View {
                     NavigationStack {
                         Form {
                             Section("\(ev.titre) · \(ev.matiere)") {
-                                Text("Votre message est envoyé au professeur du cours.").font(.footnote)
+                                Text("Votre message est envoyé au professeur du cours.").font(Academie.police(.footnote))
                                 TextField("Ce qui vous semble à revoir", text: $texte, axis: .vertical).lineLimit(3...8)
-                                Text("\(texte.trimmingCharacters(in: .whitespacesAndNewlines).count)/\(RevisionsNotes.messageMax)").font(.caption)
+                                Text("\(texte.trimmingCharacters(in: .whitespacesAndNewlines).count)/\(RevisionsNotes.messageMax)").font(Academie.police(.caption))
                                 if let e = erreur { MessageErreur(texte: e) }
                             }
                         }
@@ -103,8 +103,8 @@ private struct RevisionsEleve: View {
                 ForEach(lues.revisions) { r in
                     VStack(alignment: .leading, spacing: 4) {
                         Ligne(titre: r.evaluationTitre, detail: "\(r.matiereLibelle) · \(RevisionsNotes.libelleEtat(r.etat))")
-                        Text(r.message).font(.callout)
-                        if let rep = r.reponse, !rep.isEmpty { Text("Réponse : \(rep)").font(.callout) }
+                        Text(r.message).font(Academie.police(.callout))
+                        if let rep = r.reponse, !rep.isEmpty { Text("Réponse : \(rep)").font(Academie.police(.callout)) }
                         if RevisionsNotes.retirable(r) {
                             Button("Retirer la demande", role: .destructive) { retrait = r }.buttonStyle(.borderless).disabled(envoi)
                         }

@@ -45,7 +45,7 @@ struct Chargeur<T, Contenu: View>: View {
             } else if let l = lecture {
                 if l.horsLigne {
                     Label("Hors ligne — données du \(l.horodatage.formatted(date: .abbreviated, time: .shortened)), en lecture seule.", systemImage: "wifi.slash")
-                        .font(.footnote)
+                        .font(Academie.police(.footnote))
                 }
                 contenu(l.valeur) { essai += 1 }
             } else {
@@ -82,10 +82,10 @@ struct Ligne: View {
         HStack {
             VStack(alignment: .leading) {
                 Text(titre)
-                if let d = detail, !d.isEmpty { Text(d).font(.subheadline).foregroundStyle(.secondary) }
+                if let d = detail, !d.isEmpty { Text(d).font(Academie.police(.subheadline)).foregroundStyle(.secondary) }
             }
             Spacer()
-            if let d = droite { Text(d).font(.headline) }
+            if let d = droite { Text(d).font(Academie.police(.headline)) }
         }
         .accessibilityElement(children: .combine)
     }
@@ -331,7 +331,7 @@ struct EcranAppel: View {
         let retards = a.lignes.filter { $0.etat == "retard" }.count
         List {
             Section {
-                Text("\(a.classe) · \(a.matiereLibelle ?? "")").font(.headline).accessibilityAddTraits(.isHeader)
+                Text("\(a.classe) · \(a.matiereLibelle ?? "")").font(Academie.police(.headline)).accessibilityAddTraits(.isHeader)
                 Text("\(a.lignes.count) élèves · \(absents) absent(s) · \(retards) retard(s)\(a.estClos ? " · appel clos" : "")")
                 if let e = erreur { MessageErreur(texte: e) }
                 let gestes = modele.journalAppel.enAttente(a.id).count
@@ -339,13 +339,13 @@ struct EcranAppel: View {
                     Text(AppelHorsLigne.libelleEnAttente(gestes)).foregroundStyle(.red)
                     Button("Envoyer maintenant") { lancer { try await envoyerLot(a.id, valider: false) } }
                 }
-                if let b = bilan { Text(b).font(.footnote) }
+                if let b = bilan { Text(b).font(Academie.police(.footnote)) }
                 if a.estClos { BoutonIncoherencesAppel(modele: modele, appelId: a.id, noms: Dictionary(a.lignes.map { ($0.eleveId, $0.eleveLabel ?? "Élève") }, uniquingKeysWith: { p, _ in p })) }
             }
             ForEach(a.lignes) { l in
                 VStack(alignment: .leading) {
                     Text(l.eleveLabel ?? "Élève")
-                    if let c = l.libelleCourt { Text(c.prefix(1).uppercased() + c.dropFirst()).font(.footnote.bold()).foregroundStyle(.blue) }
+                    if let c = l.libelleCourt { Text(c.prefix(1).uppercased() + c.dropFirst()).font(Academie.police(.footnote).bold()).foregroundStyle(.blue) }
                     BoutonAmenagements(modele: modele, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève")
                     if observe { BoutonObservation(modele: modele, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève") }
                     if punit || incident { BoutonSanctions(modele: modele, appelId: a.id, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève", punit: punit, incident: incident) }
@@ -507,13 +507,13 @@ struct EcranAbsences: View {
                                   detail: a.motif, droite: enfant.peutJustifierAbsence ? "Justifier" : nil)
                         }
                     }
-                    if !enfant.peutJustifierAbsence { Text("Votre compte n'a pas le droit de justifier les absences de cet enfant.").font(.footnote) }
+                    if !enfant.peutJustifierAbsence { Text("Votre compte n'a pas le droit de justifier les absences de cet enfant.").font(Academie.police(.footnote)) }
                 }
                 if !r.carnetASigner.isEmpty {
                     Section("Carnet à signer") {
                         ForEach(r.carnetASigner) { c in
                             Ligne(titre: c.titre, detail: dateFr(c.dateEntree))
-                            if let t = c.corps, !t.isEmpty { Text(t).font(.callout) }
+                            if let t = c.corps, !t.isEmpty { Text(t).font(Academie.police(.callout)) }
                             SignerCarnet(modele: modele, entreeId: c.id, titre: c.titre, recharger: { rechargement += 1 })
                         }
                     }
@@ -730,7 +730,7 @@ struct EcranMessagerie: View {
                 }
             }
             if !MessagerieFamille.peutEcrire(profil) {
-                Text("Pour écrire à une famille, utilisez « Écrire à une famille » ou le web.").font(.footnote)
+                Text("Pour écrire à une famille, utilisez « Écrire à une famille » ou le web.").font(Academie.police(.footnote))
             }
         }
         .navigationDestination(for: String.self) { EcranFil(modele: modele, filId: $0) }
@@ -756,7 +756,7 @@ struct EcranFil: View {
                 Section(d.fil.sujet) {
                     ForEach(d.messages) { m in
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("\(m.auteurLabel ?? "—") · \(dateFr(m.createdAt))").font(.caption)
+                            Text("\(m.auteurLabel ?? "—") · \(dateFr(m.createdAt))").font(Academie.police(.caption))
                             CorpsTraduit(corps: m.corps, traduction: traductions[m.id] ?? m.traduction, enDemande: demandes.contains(m.id),
                                          traduire: { traduire(m.id) }, signaler: { signaler(m.id) })
                             if let moi = modele.monUserId, MessagerieGestes.peutGerer(auteurUserId: m.auteurUserId, corps: m.corps, moi: moi) {
@@ -777,7 +777,7 @@ struct EcranFil: View {
                     Section { Text(MessagerieGestes.filFerme) }
                 } else {
                     Section("Répondre") {
-                        if let l = d.langueFamille { Text("Cette famille lit en \(Traductions.nom(l)) : faites des phrases courtes.").font(.footnote) }
+                        if let l = d.langueFamille { Text("Cette famille lit en \(Traductions.nom(l)) : faites des phrases courtes.").font(Academie.police(.footnote)) }
                         TextField("Votre réponse", text: $reponse, axis: .vertical).lineLimit(2...8)
                         if let e = erreur { MessageErreur(texte: e) }
                         Button("Envoyer") { confirmer = true }
@@ -853,17 +853,17 @@ private struct CorpsTraduit: View {
             let l = Traductions.libelles(t.langue)
             if t.etat == "traduite", let texte = t.texte {
                 if original { Text(corps) } else { dansSaLangue(texte, t.langue) }
-                dansSaLangue(Traductions.mention(t.langue), t.langue).font(.footnote)
+                dansSaLangue(Traductions.mention(t.langue), t.langue).font(Academie.police(.footnote))
                 // Deux boutons sur une ligne de liste : sans ce style, un toucher les déclencherait tous.
                 Button(original ? l.voirTraduction : l.voirOriginal) { original.toggle() }.buttonStyle(.borderless)
                 Button(l.signaler) { signalee = true; signaler() }.buttonStyle(.borderless).disabled(signalee)
             } else if t.etat == "refusee" {
                 Text(corps)
-                dansSaLangue(Traductions.phraseNonTraduit(t), t.langue).font(.footnote)
+                dansSaLangue(Traductions.phraseNonTraduit(t), t.langue).font(Academie.police(.footnote))
             } else {
                 Text(corps)
                 if enDemande || t.etat == "en_cours" {
-                    Text(l.enCours).font(.footnote)
+                    Text(l.enCours).font(Academie.police(.footnote))
                 } else {
                     Button(l.traduire, action: traduire).buttonStyle(.borderless)
                 }

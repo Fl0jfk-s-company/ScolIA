@@ -20,7 +20,7 @@ struct EcranFacturesAViser: View {
 
     var body: some View {
         List {
-            if let message { Text(message).font(.footnote).foregroundStyle(.red) }
+            if let message { Text(message).font(Academie.police(.footnote)).foregroundStyle(.red) }
             Chargeur(modele: modele, cle: "factures-a-viser-\(version)", charger: {
                 direct(try await ouvertSinon([FactureAViser]()) {
                     var toutes: [FactureAViser] = []
@@ -33,7 +33,7 @@ struct EcranFacturesAViser: View {
                     ForEach(l) { f in FactureVue(modele: modele, f: f, termine: fini) }
                 }
             }
-            Text("Le dépôt, les écarts, les paiements et les écritures se font sur le web.").font(.footnote)
+            Text("Le dépôt, les écarts, les paiements et les écritures se font sur le web.").font(Academie.police(.footnote))
         }
         .navigationTitle("Factures à viser")
     }
@@ -59,16 +59,16 @@ private struct FactureVue: View {
             Ligne(titre: "\(f.fournisseurNom) · \(f.numero)",
                   detail: "\(FacturesAViser.montant(f)) TTC · échéance \(FacturesAViser.jour(f.dateEcheance))",
                   droite: FacturesAViser.libelleEtat(f.etat))
-            if !f.referenceFournisseur.isEmpty { Text("Réf. fournisseur \(f.referenceFournisseur)").font(.footnote) }
+            if !f.referenceFournisseur.isEmpty { Text("Réf. fournisseur \(f.referenceFournisseur)").font(Academie.police(.footnote)) }
             Button(detail == nil ? "Voir le détail" : "Masquer le détail") { Task { await basculerDetail() } }
                 .disabled(envoi)
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("facture-detail-\(f.id)")
             if let d = detail {
                 ForEach(Array(d.lignes.enumerated()), id: \.offset) { _, l in
-                    Text("\(l.designation) × \(l.quantite) · \(Bourses.euros(l.totalHtCentimes)) HT").font(.footnote)
+                    Text("\(l.designation) × \(l.quantite) · \(Bourses.euros(l.totalHtCentimes)) HT").font(Academie.police(.footnote))
                 }
-                if let r = d.rapprochement { Text(FacturesAViser.libelleRapprochement(r)).font(.footnote) }
+                if let r = d.rapprochement { Text(FacturesAViser.libelleRapprochement(r)).font(Academie.police(.footnote)) }
             }
             if FacturesAViser.visable(f) {
                 Button(FacturesAViser.libelleVisa(f)) { visa = true }

@@ -277,6 +277,17 @@ pub fn est_modifiee(eleve: &EleveV2, saisie: &SaisieV2) -> bool {
     }
 }
 
+/// Lignes que « Marquer les non-saisis présents » touche : celles encore « Non pointé » à l'écran.
+/// Les absences déjà connues (famille prévenue, infirmerie, sortie…) ne sont jamais écrasées.
+pub fn non_saisis(etats: &[EtatLigne]) -> Vec<usize> {
+    etats
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| **e == EtatLigne::NonPointe)
+        .map(|(i, _)| i)
+        .collect()
+}
+
 /// Compteurs affichés (état effectif, saisies comprises).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Compteurs {
@@ -690,5 +701,22 @@ mod tests {
         assert_eq!(libelle_transition(None, "present"), "Présent");
         assert!(libelle_incoherence("present_alors_quen_sortie").contains("en sortie"));
         assert_eq!(libelle_incoherence("inconnu"), "à vérifier");
+    }
+
+    #[test]
+    fn marquer_les_non_saisis_n_ecrase_aucune_situation_connue() {
+        use EtatLigne::*;
+        assert_eq!(
+            non_saisis(&[
+                NonPointe,
+                Absent,
+                Localise,
+                NonPointe,
+                AttenduAilleurs,
+                Retard
+            ]),
+            [0, 3]
+        );
+        assert!(non_saisis(&[Present]).is_empty());
     }
 }

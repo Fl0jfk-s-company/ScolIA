@@ -53,7 +53,7 @@ private struct RedactionEtablissement: View {
                     let choisie = boites.first { $0.boiteId == boite } ?? (boites.count == 1 ? boites.first : nil)
                     let erreurSaisie = EcrireEtablissement.erreur(sujet: sujet, message: message)
                     Section {
-                        if let e = envoye { Text(e).font(.headline) }
+                        if let e = envoye { Text(e).font(Academie.police(.headline)) }
                         Text(prenom.map { "À propos de \($0). Choisissez le service à qui écrire." } ?? "Choisissez le service à qui écrire.")
                     }
                     Section("Service") {
@@ -62,15 +62,15 @@ private struct RedactionEtablissement: View {
                                 HStack(alignment: .top) {
                                     Image(systemName: choisie?.boiteId == b.boiteId ? "largecircle.fill.circle" : "circle")
                                     VStack(alignment: .leading) {
-                                        Text(b.libelle).font(.headline)
+                                        Text(b.libelle).font(Academie.police(.headline))
                                         let d = EcrireEtablissement.detail(b)
-                                        if !d.isEmpty { Text(d).font(.footnote).foregroundStyle(.secondary) }
-                                        if let a = b.messageAccueil, !a.isEmpty { Text(a).font(.callout) }
+                                        if !d.isEmpty { Text(d).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
+                                        if let a = b.messageAccueil, !a.isEmpty { Text(a).font(Academie.police(.callout)) }
                                         if choisie?.boiteId == b.boiteId {
                                             ForEach(Array(b.horaires.enumerated()), id: \.offset) { _, h in
-                                                Text(EcrireEtablissement.horaire(h)).font(.footnote)
+                                                Text(EcrireEtablissement.horaire(h)).font(Academie.police(.footnote))
                                             }
-                                            if !b.bandeauUrgence.isEmpty { Text(b.bandeauUrgence).font(.footnote).foregroundStyle(.red) }
+                                            if !b.bandeauUrgence.isEmpty { Text(b.bandeauUrgence).font(Academie.police(.footnote)).foregroundStyle(.red) }
                                         }
                                     }
                                 }
@@ -84,7 +84,7 @@ private struct RedactionEtablissement: View {
                         TextField("Message", text: $message, axis: .vertical).lineLimit(4...12)
                             .onChange(of: message) { _, v in if v.count > EcrireEtablissement.maxMessage { message = String(v.prefix(EcrireEtablissement.maxMessage)) } }
                         if tente, let e = erreurSaisie { Text(e).foregroundStyle(.red) }
-                        if choisie == nil { Text("Choisissez un service pour envoyer.").font(.footnote) }
+                        if choisie == nil { Text("Choisissez un service pour envoyer.").font(Academie.police(.footnote)) }
                         if let e = erreur { MessageErreur(texte: e) }
                         Button("Envoyer") { tente = true; if erreurSaisie == nil { erreur = nil; confirmer = true } }
                             .disabled(envoi || choisie == nil)

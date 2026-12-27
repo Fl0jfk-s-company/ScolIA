@@ -103,7 +103,7 @@ struct EcranSortieEnFamille: View {
                 Text("Les réponses et les documents sont donnés par un responsable légal.")
             } else {
                 if p.info.demanderPanier {
-                    Text(VoyagesGestes.libellePanier(e.panier)).font(.footnote)
+                    Text(VoyagesGestes.libellePanier(e.panier)).font(Academie.police(.footnote))
                     if p.reponsesOuvertes {
                         Button("Panier préparé par l'établissement") {
                             geste = .panier(participant: e.participantId, prenom: e.prenom, choix: "etablissement")
@@ -137,10 +137,10 @@ struct EcranSortieEnFamille: View {
         let depot = e.depots.first { $0.pieceId == piece.id }
         let c = CiblePiece(participant: e.participantId, prenom: e.prenom, piece: piece.id, libelle: piece.libelle)
         VStack(alignment: .leading, spacing: 6) {
-            Text(piece.libelle).font(.headline)
-            if let t = piece.consigne, !t.isEmpty { Text(t).font(.subheadline) }
-            if let d = piece.dateLimite { Text("Pour le \(dateFr(d))").font(.subheadline) }
-            Text(depot.map { "Reçu le \(VoyagesGestes.dateHeure($0.deposeLe))" } ?? "À déposer").font(.subheadline).foregroundStyle(.secondary)
+            Text(piece.libelle).font(Academie.police(.headline))
+            if let t = piece.consigne, !t.isEmpty { Text(t).font(Academie.police(.subheadline)) }
+            if let d = piece.dateLimite { Text("Pour le \(dateFr(d))").font(Academie.police(.subheadline)) }
+            Text(depot.map { "Reçu le \(VoyagesGestes.dateHeure($0.deposeLe))" } ?? "À déposer").font(Academie.police(.subheadline)).foregroundStyle(.secondary)
             if let nom = depot?.nom {
                 FichierAOuvrir(modele: modele, libelle: "Revoir \(nom)", nom: nom) {
                     try await modele.client!.relirePieceSortie(id, participant: c.participant, piece: c.piece)
@@ -214,7 +214,7 @@ private struct TelephoneDeSortie: View {
             TextField("Votre téléphone pendant la sortie", text: $numero)
                 .keyboardType(.phonePad)
                 .textContentType(.telephoneNumber)
-            Text("Communiqué aux seuls responsables et accompagnateurs de la sortie.").font(.footnote).foregroundStyle(.secondary)
+            Text("Communiqué aux seuls responsables et accompagnateurs de la sortie.").font(Academie.police(.footnote)).foregroundStyle(.secondary)
             Button("Enregistrer le téléphone") { enregistrer(numero) }
                 .buttonStyle(.borderless)
                 .disabled(envoi)

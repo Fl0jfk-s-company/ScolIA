@@ -46,7 +46,7 @@ private struct SectionsExamens: View {
                     ForEach(Array(l.enumerated()), id: \.offset) { _, c in
                         VStack(alignment: .leading) {
                             Ligne(titre: c.libelle, detail: Examens.detailConvocation(c))
-                            ForEach(Examens.complementsConvocation(c), id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }
+                            ForEach(Examens.complementsConvocation(c), id: \.self) { Text($0).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
                         }
                     }
                 }
@@ -71,7 +71,7 @@ private struct SectionsExamens: View {
                         ForEach(Array(passages.enumerated()), id: \.offset) { _, p in
                             Ligne(titre: "Passage d'oral", detail: Examens.detailPassageOral(p), droite: Examens.libelleEtatPassageOral(p.etat))
                         }
-                        if !passages.isEmpty { Text(Examens.mentionOraux).font(.footnote).foregroundStyle(.secondary) }
+                        if !passages.isEmpty { Text(Examens.mentionOraux).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
                     }
                 }
                 Section("Certifications") {
@@ -92,12 +92,12 @@ private struct SectionsExamens: View {
                         ForEach(invitations) { i in
                             VStack(alignment: .leading) {
                                 Ligne(titre: i.titre, detail: Examens.detailInvitation(i))
-                                ForEach(Examens.decisionsInvitation(i), id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }
+                                ForEach(Examens.decisionsInvitation(i), id: \.self) { Text($0).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
                             }
                         }
                     }
                 }
-                Section { Text(Examens.mentionWeb).font(.footnote).foregroundStyle(.secondary) }
+                Section { Text(Examens.mentionWeb).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
             }
         }
     }

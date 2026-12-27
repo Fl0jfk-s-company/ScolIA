@@ -24,7 +24,7 @@ struct EcranRetenuesAed: View {
                 AppelRetenue(modele: modele, seance: s) { ouverte = nil }
             } else {
                 List {
-                    Section { Text("Les \(RetenuesAed.jours) prochains jours. Ouvrez une séance pour faire l'appel.").font(.subheadline) }
+                    Section { Text("Les \(RetenuesAed.jours) prochains jours. Ouvrez une séance pour faire l'appel.").font(Academie.police(.subheadline)) }
                     Chargeur(modele: modele, cle: "retenues-seances", charger: {
                         let du = Date()
                         let au = Calendar.current.date(byAdding: .day, value: RetenuesAed.jours - 1, to: du) ?? du
@@ -63,7 +63,7 @@ private struct AppelRetenue: View {
             Section { Button("‹ Les séances") { retour() } }
             if let i = info { Section { Text(i).accessibilityAddTraits(.updatesFrequently) } }
             if let e = erreur { Section { MessageErreur(texte: e) } }
-            Section { Text(RetenuesAed.infoAbsence).font(.footnote) }
+            Section { Text(RetenuesAed.infoAbsence).font(Academie.police(.footnote)) }
             Chargeur(modele: modele, cle: "retenue-liste-\(seance.id)#\(version)", charger: { direct(try await modele.client!.listeRetenue(seance.id)) }) { l, _ in
                 let pointable = RetenuesAed.pointable(l.seance)
                 if l.lignes.isEmpty { Text("Aucun élève affecté à cette séance.") }
@@ -88,10 +88,10 @@ private struct AppelRetenue: View {
                 }
                 if pointable {
                     let restants = RetenuesAed.restants(l, choix: choix).count
-                    if restants > 0 { Text("\(restants) élève(s) sans pointage.").font(.footnote) }
+                    if restants > 0 { Text("\(restants) élève(s) sans pointage.").font(Academie.police(.footnote)) }
                     Button("Enregistrer l'appel") { erreur = nil; confirmerPointer = true }
                         .disabled(envoi || RetenuesAed.corps(choix: choix, travail: travail) == nil)
-                    if !RetenuesAed.peutClore(l) { Text(RetenuesAed.infoClore).font(.footnote) }
+                    if !RetenuesAed.peutClore(l) { Text(RetenuesAed.infoClore).font(Academie.police(.footnote)) }
                     Button("Clore la séance") { erreur = nil; confirmerClore = true }.disabled(envoi || !RetenuesAed.peutClore(l))
                 } else {
                     Text("Séance \(RetenuesAed.libelleEtat(l.seance.etat).lowercased()) : l'appel n'est plus modifiable ici.")

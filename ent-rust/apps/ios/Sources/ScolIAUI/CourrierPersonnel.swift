@@ -30,7 +30,7 @@ struct EcranCourrier: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(CourrierPersonnel.titre(c))
                             let d = CourrierPersonnel.detail(c)
-                            if !d.isEmpty { Text(d).font(.footnote).foregroundStyle(.secondary) }
+                            if !d.isEmpty { Text(d).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
                             HStack {
                                 ForEach(CourrierPersonnel.Suite.allCases, id: \.self) { s in
                                     Button(s.bouton) { erreur = nil; choix = (c, s) }
@@ -52,7 +52,7 @@ struct EcranCourrier: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(CourrierPersonnel.titre(c))
                             let d = CourrierPersonnel.detail(c)
-                            if !d.isEmpty { Text(d).font(.footnote).foregroundStyle(.secondary) }
+                            if !d.isEmpty { Text(d).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
                         }
                         .frame(minHeight: 44, alignment: .leading)
                         .accessibilityIdentifier("retard-\(c.id)")

@@ -42,7 +42,7 @@ struct EcranColles: View {
                             }
                         }
                     }
-                    Section { Text("Le report d'une colle se fait sur le web.").font(.footnote).foregroundStyle(.secondary) }
+                    Section { Text("Le report d'une colle se fait sur le web.").font(Academie.police(.footnote)).foregroundStyle(.secondary) }
                 }
                 .navigationTitle("Mes colles")
             }
@@ -85,8 +85,8 @@ private struct NotesColle: View {
         List {
             Section {
                 Button("Retour à mes colles") { retour() }
-                Text(ColleCpge.titre(colle)).font(.headline)
-                if let r = resultat { Text(r).font(.footnote) }
+                Text(ColleCpge.titre(colle)).font(Academie.police(.headline))
+                if let r = resultat { Text(r).font(Academie.police(.footnote)) }
             }
             if let e = erreur { Section { MessageErreur(texte: e) } }
             Section("Élèves") {
@@ -125,7 +125,7 @@ private struct LigneNoteColle: View {
             Toggle("Absent", isOn: $absent)
             if !absent { TextField("Note sur 20", text: $texte).keyboardType(.decimalPad) }
             TextField("Appréciation (facultatif)", text: $appreciation, axis: .vertical)
-            if let e, !(texte.isEmpty && appreciation.isEmpty && !absent) { Text(e).font(.footnote).foregroundStyle(.red) }
+            if let e, !(texte.isEmpty && appreciation.isEmpty && !absent) { Text(e).font(Academie.police(.footnote)).foregroundStyle(.red) }
             Button("Enregistrer") {
                 envoyer(texte, absent, appreciation)
                 texte = ""; appreciation = ""; absent = false

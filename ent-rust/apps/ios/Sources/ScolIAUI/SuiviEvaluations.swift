@@ -80,12 +80,12 @@ private struct AlertesVue: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Ligne(titre: SuiviEvaluations.nomComplet(e), droite: "Moy. \(SuiviEvaluations.moyenne(e.moyenneCoursM))")
                         ForEach(Array(e.alertes.enumerated()), id: \.offset) { _, al in
-                            Text(al.libelle).font(.subheadline.bold())
-                            ForEach(al.faits, id: \.self) { f in Text(f).font(.footnote) }
+                            Text(al.libelle).font(Academie.police(.subheadline).bold())
+                            ForEach(al.faits, id: \.self) { f in Text(f).font(Academie.police(.footnote)) }
                         }
                     }
                 }
-                if !a.mention.isEmpty { Text(a.mention).font(.footnote) }
+                if !a.mention.isEmpty { Text(a.mention).font(Academie.police(.footnote)) }
             }
         }
     }
@@ -105,12 +105,12 @@ struct EcranEvaluationsNonPubliees: View {
                     ForEach(n.evaluations) { e in
                         VStack(alignment: .leading, spacing: 4) {
                             Ligne(titre: e.titre, detail: "\(e.coursLibelle) · \(SuiviEvaluations.jour(e.dateEval))", droite: SuiviEvaluations.retard(e))
-                            Text(SuiviEvaluations.etat(e)).font(.footnote)
+                            Text(SuiviEvaluations.etat(e)).font(Academie.police(.footnote))
                         }
                     }
                 }
             }
-            Text("La relance des professeurs et la publication se font sur le web.").font(.footnote)
+            Text("La relance des professeurs et la publication se font sur le web.").font(Academie.police(.footnote))
         }
         .navigationTitle("Évaluations à publier")
     }

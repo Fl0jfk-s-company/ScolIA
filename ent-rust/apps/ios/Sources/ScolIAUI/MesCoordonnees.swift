@@ -38,14 +38,14 @@ struct EcranMesCoordonnees: View {
                 Section {
                     if let e = erreur { MessageErreur(texte: e) }
                     if let m = message { Text(m) }
-                    if lues.adressesMasquees { Text("Les adresses postales ne sont pas affichées pour ce compte.").font(.footnote) }
+                    if lues.adressesMasquees { Text("Les adresses postales ne sont pas affichées pour ce compte.").font(Academie.police(.footnote)) }
                     let v = MesCoordonnees.enVigueur(lues.coordonnees)
                     if v.isEmpty { Text(MesCoordonnees.aucune) }
                     ForEach(v) { c in
                         VStack(alignment: .leading, spacing: 4) {
                             Ligne(titre: MesCoordonnees.libelleType(c.type_) + (c.libelle.flatMap { $0.isEmpty ? nil : " · \($0)" } ?? ""),
                                   detail: MesCoordonnees.libelleVerification(c), droite: c.valeur)
-                            if !c.usages.isEmpty { Text(c.usages.map(MesCoordonnees.libelleUsage).joined(separator: " · ")).font(.caption) }
+                            if !c.usages.isEmpty { Text(c.usages.map(MesCoordonnees.libelleUsage).joined(separator: " · ")).font(Academie.police(.caption)) }
                             // Trois boutons sur une même ligne de liste : sans ce style, un toucher les déclencherait tous.
                             Button("Modifier la valeur") { ouvrir(.valeur(c)) }.buttonStyle(.borderless).disabled(envoi)
                             Button("Choisir les usages") { ouvrir(.usages(c)) }.buttonStyle(.borderless).disabled(envoi)
@@ -55,7 +55,7 @@ struct EcranMesCoordonnees: View {
                     Button("Ajouter une coordonnée") { ouvrir(.ajout) }.disabled(envoi)
                 }
 
-                Section { Text(MesCoordonnees.mentionWeb).font(.footnote).foregroundStyle(.secondary) }
+                Section { Text(MesCoordonnees.mentionWeb).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
                 .sheet(item: $geste) { g in
                     FeuilleCoordonnee(modele: modele, geste: g, envoi: envoi, erreur: erreur) { ok, action in Task { await agir(ok, recharger, action) } }
                 }
@@ -123,7 +123,7 @@ private struct LangueDesMessages: View {
         Group {
             if let p = preferences {
                 Section("Langue des messages") {
-                    Text("Les messages de l'établissement peuvent vous être traduits. Le message d'origine reste visible et fait foi.").font(.footnote)
+                    Text("Les messages de l'établissement peuvent vous être traduits. Le message d'origine reste visible et fait foi.").font(Academie.police(.footnote))
                     Picker("Langue", selection: $choix) { ForEach(Traductions.langues, id: \.code) { Text($0.nom).tag($0.code) } }
                     if let r = retour { Text(r) }
                     Button("Enregistrer la langue") { enregistrer(p) }.disabled(envoi)

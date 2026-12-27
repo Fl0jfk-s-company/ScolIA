@@ -19,7 +19,7 @@ struct EcranSortiesAutorisation: View {
                 if l.isEmpty { Text(SortiesAutorisation.aucune) }
                 ForEach(l) { CarteAutorisation(modele: modele, e: $0, recharger: recharger) }
             }
-            Section { Text(SortiesAutorisation.mentionWeb).font(.footnote).foregroundStyle(.secondary) }
+            Section { Text(SortiesAutorisation.mentionWeb).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
         }
         .navigationTitle("Autorisations de sortie")
         .masqueSiCapture()
@@ -45,11 +45,11 @@ private struct CarteAutorisation: View {
 
     var body: some View {
         Section(SortiesAutorisation.titre(e)) {
-            Text(SortiesAutorisation.libelleDecision(e)).font(.headline)
+            Text(SortiesAutorisation.libelleDecision(e)).font(Academie.police(.headline))
             ForEach(SortiesAutorisation.lignes(e), id: \.self) { Text($0) }
             Button("Voir le détail de la sortie") { Task { await voirDetail() } }.disabled(envoi || detail != nil)
             if let d = detail {
-                ForEach(Array(d.enumerated()), id: \.offset) { _, l in Text(l).font(.subheadline) }
+                ForEach(Array(d.enumerated()), id: \.offset) { _, l in Text(l).font(Academie.police(.subheadline)) }
             } else if detailErreur {
                 Text(SortiesAutorisation.detailIndisponible)
             }

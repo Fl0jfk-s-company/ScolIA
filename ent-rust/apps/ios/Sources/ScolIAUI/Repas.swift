@@ -67,7 +67,7 @@ private struct MenusDeLaSemaine: View {
             Button(filtre.isEmpty ? "Signaler des allergènes" : "Allergènes signalés : \(filtre.count)") { ouvert.toggle() }
                 .accessibilityIdentifier("filtre-allergenes")
             if ouvert {
-                Text("Ce choix reste sur ce téléphone : l'établissement ne le sait pas.").font(.footnote)
+                Text("Ce choix reste sur ce téléphone : l'établissement ne le sait pas.").font(Academie.police(.footnote))
                 ForEach(Restauration.allergenes, id: \.self) { a in
                     Button {
                         var f = filtre
@@ -96,7 +96,7 @@ private struct MenusDeLaSemaine: View {
                         let plats = Restauration.lignes(m).map(\.1).joined(separator: " · ")
                         VStack(alignment: .leading) {
                             Ligne(titre: Restauration.libelleJour(j), detail: plats.isEmpty ? "Menu non publié" : plats)
-                            if !m.notes.isEmpty { Text(m.notes).font(.footnote) }
+                            if !m.notes.isEmpty { Text(m.notes).font(Academie.police(.footnote)) }
                             AllergenesDuJour(menu: Restauration.allergenesDuJour(d.allergenes, j), filtre: filtre)
                         }
                     } else {
@@ -118,13 +118,13 @@ private struct AllergenesDuJour: View {
             ForEach(menu.lignes, id: \.ligne) { l in
                 let texte = "\(Restauration.libelleLigne(l.ligne)) : \(Restauration.texteAllergenes(l))"
                 if signales.contains(l.ligne) {
-                    Text("⚠ \(texte)").font(.footnote).foregroundStyle(.red)
+                    Text("⚠ \(texte)").font(Academie.police(.footnote)).foregroundStyle(.red)
                 } else {
-                    Text(texte).font(.footnote)
+                    Text(texte).font(Academie.police(.footnote))
                 }
             }
         } else {
-            Text("Allergènes non renseignés").font(.footnote)
+            Text("Allergènes non renseignés").font(Academie.police(.footnote))
         }
     }
 }
@@ -156,7 +156,7 @@ private struct DroitDe: View {
             ForEach(Array(d.droits.enumerated()), id: \.offset) { _, l in
                 LigneDeDroit(modele: modele, eleveId: eleveId, ligne: l, donnees: d) { retour in message = retour; version += 1 }
             }
-            Text("L'heure limite et les règles sont celles de l'établissement : le serveur confirme chaque demande.").font(.footnote)
+            Text("L'heure limite et les règles sont celles de l'établissement : le serveur confirme chaque demande.").font(Academie.police(.footnote))
         }
     }
 }
@@ -179,7 +179,7 @@ private struct LigneDeDroit: View {
                   detail: ligne.explication.isEmpty ? Restauration.libelleStatut(ligne.statut) : ligne.explication,
                   droite: Restauration.libelleStatut(ligne.statut))
             if let dispense {
-                Text("Dispense posée : \(Restauration.libelleCause(dispense.cause))").font(.footnote)
+                Text("Dispense posée : \(Restauration.libelleCause(dispense.cause))").font(Academie.police(.footnote))
                 Button("Annuler la dispense") { annuler(dispense) }
                     .buttonStyle(.bordered).disabled(envoi)
                     .accessibilityIdentifier("annule-\(dispense.id)")
@@ -249,7 +249,7 @@ private struct ChoixCause: View {
                         .accessibilityIdentifier("cause-\(c)")
                     }
                 }
-                Text("Aucun texte libre : la cause est choisie dans la liste.").font(.footnote)
+                Text("Aucun texte libre : la cause est choisie dans la liste.").font(Academie.police(.footnote))
             }
             .navigationTitle(titre)
             .toolbar {

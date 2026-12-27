@@ -22,7 +22,7 @@ struct EcranFileDiscipline: View {
             if let i = info { Section { Text(i).accessibilityAddTraits(.updatesFrequently) } }
             if let e = erreur { Section { MessageErreur(texte: e) } }
             Chargeur(modele: modele, cle: "discipline-file#\(version)", charger: { direct(try await modele.client!.fileDiscipline()) }) { l, recharger in
-                Text(FileDiscipline.resume(l)).font(.subheadline)
+                Text(FileDiscipline.resume(l)).font(Academie.police(.subheadline))
                 ForEach(l) { i in
                     HStack {
                         Ligne(titre: FileDiscipline.titre(i), detail: FileDiscipline.detail(i))

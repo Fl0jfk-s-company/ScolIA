@@ -43,7 +43,7 @@ import java.util.Date
 @Composable
 fun ThemeScolIA(contenu: @Composable () -> Unit) {
     val couleurs = if (isSystemInDarkTheme()) Academie.sombre else Academie.clair
-    MaterialTheme(colorScheme = couleurs) {
+    MaterialTheme(colorScheme = couleurs, typography = Academie.typographie) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { contenu() }
     }
 }

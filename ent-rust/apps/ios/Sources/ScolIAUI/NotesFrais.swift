@@ -60,7 +60,7 @@ struct EcranNotesFrais: View {
                             do { return direct(NotesFrais.ordonner(try await modele.client!.notesFrais(portee: portee))) }
                             catch ErreurApi.interdit { return direct([NoteFrais]()) }
                         }) { l, recharger in
-                            if l.isEmpty { Text(vue == .mes ? "Aucune note de frais." : "Aucune note à valider.").font(.subheadline) }
+                            if l.isEmpty { Text(vue == .mes ? "Aucune note de frais." : "Aucune note à valider.").font(Academie.police(.subheadline)) }
                             ForEach(l) { x in
                                 Button { info = nil; choisie = x } label: { Ligne(titre: NotesFrais.titre(x), detail: NotesFrais.detail(x)) }
                                     .buttonStyle(.plain)
@@ -68,7 +68,7 @@ struct EcranNotesFrais: View {
                             Button("Actualiser") { recharger() }
                         }
                     }
-                    Text("La comptabilisation et le règlement des notes se font sur le web.").font(.footnote)
+                    Text("La comptabilisation et le règlement des notes se font sur le web.").font(Academie.police(.footnote))
                 }
             }
         }
@@ -269,14 +269,14 @@ private struct FormulaireLigneNdf: View {
                     .disabled(ligne == nil || estimationEnCours)
                 if let e = estimation, e.signature == signature {
                     Text("Indemnité estimée : \(NotesFrais.euros(e.valeur.indemniteCentimes)) (\(e.valeur.cumulAvantKm) km déjà indemnisés cette année). Le barème du serveur fait foi à l'enregistrement.")
-                        .font(.subheadline)
+                        .font(Academie.police(.subheadline))
                         .accessibilityAddTraits(.updatesFrequently)
                 }
-                Text("Un trajet n'a pas de justificatif : le barème le justifie.").font(.footnote)
+                Text("Un trajet n'a pas de justificatif : le barème le justifie.").font(Academie.police(.footnote))
             } else {
                 TextField("Montant TTC (€)", text: $montant).keyboardType(.decimalPad)
                 TextField("Dont TVA (%)", text: $tva).keyboardType(.decimalPad)
-                Text("Justificatif (obligatoire)").font(.headline).accessibilityAddTraits(.isHeader)
+                Text("Justificatif (obligatoire)").font(Academie.police(.headline)).accessibilityAddTraits(.isHeader)
                 SelecteurJustificatifNdf(modele: modele, actif: !photoEnCours, onEnCours: { photoEnCours = $0 },
                                          onDepose: { id, nom in justificatif = id; nomFichier = nom }, onErreur: { erreur = $0 })
                 if photoEnCours { Text("Envoi du justificatif…").accessibilityAddTraits(.updatesFrequently) }
@@ -329,10 +329,10 @@ private struct NouvelleNdf: View {
             TextField("Objet de la note", text: $objet)
         }
         Section("Lignes de la note") {
-            if lignes.isEmpty { Text("Ajoutez une dépense ou un trajet : une note peut en porter plusieurs.").font(.subheadline) }
+            if lignes.isEmpty { Text("Ajoutez une dépense ou un trajet : une note peut en porter plusieurs.").font(Academie.police(.subheadline)) }
             ForEach(Array(lignes.enumerated()), id: \.offset) { i, l in
                 HStack {
-                    Text(NotesFrais.resume(l)).font(.subheadline)
+                    Text(NotesFrais.resume(l)).font(Academie.police(.subheadline))
                     Spacer()
                     Button("Retirer") { lignes.remove(at: i) }.buttonStyle(.borderless)
                 }
@@ -411,8 +411,8 @@ private struct DetailNdf: View {
             Chargeur(modele: modele, cle: "ndf-detail#\(note.id)#\(version)", charger: { direct(try await modele.client!.noteFrais(note.id)) }) { det, recharger in
                 let x = det.note
                 Ligne(titre: NotesFrais.titre(x), detail: NotesFrais.detail(x))
-                if let m = x.motifDecision { Text("Motif : \(m)").font(.subheadline) }
-                Text("Dépenses et trajets").font(.headline).accessibilityAddTraits(.isHeader)
+                if let m = x.motifDecision { Text("Motif : \(m)").font(Academie.police(.subheadline)) }
+                Text("Dépenses et trajets").font(Academie.police(.headline)).accessibilityAddTraits(.isHeader)
                 ForEach(det.lignes) { l in
                     Ligne(titre: l.libelle, detail: NotesFrais.ligne(l))
                     if l.justificatifObjetId != nil {
@@ -420,7 +420,7 @@ private struct DetailNdf: View {
                     }
                     if !aValider && NotesFrais.piecePossible(x, l) {
                         // Une pièce se joint à une dépense d'une note encore ouverte ; la note est ré-enregistrée avec ses autres lignes inchangées.
-                        Text("Joindre le justificatif de « \(l.libelle) »").font(.subheadline).accessibilityAddTraits(.isHeader)
+                        Text("Joindre le justificatif de « \(l.libelle) »").font(Academie.police(.subheadline)).accessibilityAddTraits(.isHeader)
                         SelecteurJustificatifNdf(modele: modele, actif: !pieceEnCours, onEnCours: { pieceEnCours = $0 },
                                                  onDepose: { objet, nom in
                                                      modif = ModifNdf(question: "Joindre « \(nom) » à la dépense « \(l.libelle) » ?",
@@ -430,7 +430,7 @@ private struct DetailNdf: View {
                     }
                 }
                 if let m = echec {
-                    Text("Non enregistré : \(m.question)").font(.subheadline)
+                    Text("Non enregistré : \(m.question)").font(Academie.police(.subheadline))
                     Button("Réessayer l'enregistrement") { Task { await modifier(m) } }.disabled(envoi)
                 }
                 if pieceEnCours { Text("Envoi du justificatif…").accessibilityAddTraits(.updatesFrequently) }
@@ -449,15 +449,15 @@ private struct DetailNdf: View {
                         }
                     }
                 }
-                ForEach(det.alertes, id: \.self) { Text($0).foregroundStyle(.red).font(.subheadline) }
+                ForEach(det.alertes, id: \.self) { Text($0).foregroundStyle(.red).font(Academie.police(.subheadline)) }
                 if !det.decisions.isEmpty {
-                    Text("Historique").font(.headline).accessibilityAddTraits(.isHeader)
+                    Text("Historique").font(Academie.police(.headline)).accessibilityAddTraits(.isHeader)
                     ForEach(Array(det.decisions.enumerated()), id: \.offset) { _, d in
                         Ligne(titre: (d.etape.isEmpty ? "étape" : d.etape) + " · " + d.decision, detail: d.motif)
                     }
                 }
                 if !aValider && NotesFrais.soumettable(x) && !NotesFrais.justificatifsComplets(det) {
-                    Text("Un justificatif manque : joignez-le à la dépense concernée avant de soumettre.").foregroundStyle(.red).font(.subheadline)
+                    Text("Un justificatif manque : joignez-le à la dépense concernée avant de soumettre.").foregroundStyle(.red).font(Academie.police(.subheadline))
                 }
                 if !aValider && NotesFrais.soumettable(x) {
                     Button("Soumettre") { demander(GesteNdf(code: "soumettre", libelle: "Soumettre", question: NotesFrais.questionSoumettre(x), motifObligatoire: false)) }

@@ -37,7 +37,7 @@ struct EcranAssistantIa: View {
         List {
             Section {
                 // Mention permanente (art. 50 du règlement européen sur l'IA) : jamais masquée.
-                Text(AssistantIa.mentionParDefaut).font(.footnote).accessibilityIdentifier("ia-mention")
+                Text(AssistantIa.mentionParDefaut).font(Academie.police(.footnote)).accessibilityIdentifier("ia-mention")
                 if vue != "accueil" {
                     Button("Retour à l'assistant") { vue = "accueil" }.frame(minHeight: 44).accessibilityIdentifier("ia-retour")
                 }
@@ -64,7 +64,7 @@ private struct AccueilVue: View {
             Section {
                 Text(AssistantIa.resumeEtat(e)).accessibilityIdentifier("ia-resume")
                 Chargeur(modele: modele, cle: "ia-quota", charger: { direct(try await modele.client!.consommationIa()) }) { c, _ in
-                    Text(AssistantIa.libelleQuota(c)).font(.footnote).accessibilityIdentifier("ia-quota")
+                    Text(AssistantIa.libelleQuota(c)).font(Academie.police(.footnote)).accessibilityIdentifier("ia-quota")
                 }
             }
             Section {
@@ -91,7 +91,7 @@ private struct ReformulerVue: View {
     var body: some View {
         let texte = AssistantIa.texteValide(saisie)
         Section("Reformuler un texte") {
-            Text("N'écrivez aucune donnée d'élève : le texte est confié tel quel à l'assistant.").font(.footnote)
+            Text("N'écrivez aucune donnée d'élève : le texte est confié tel quel à l'assistant.").font(Academie.police(.footnote))
             TextEditor(text: $saisie)
                 .frame(minHeight: 120)
                 .accessibilityIdentifier("ia-reformuler-texte")
@@ -99,7 +99,7 @@ private struct ReformulerVue: View {
                     if v.count > AssistantIa.texteMax { saisie = String(v.prefix(AssistantIa.texteMax)) }
                     reponse = nil
                 }
-            Text(AssistantIa.compteur(saisie)).font(.footnote)
+            Text(AssistantIa.compteur(saisie)).font(Academie.police(.footnote))
             Button("Reformuler") {
                 guard let texte else { return }
                 envoi = true; erreur = nil
@@ -115,7 +115,7 @@ private struct ReformulerVue: View {
             Section {
                 // Rendu en texte, jamais en HTML ni en Markdown interprété.
                 Text(verbatim: r.texte).accessibilityIdentifier("ia-reponse")
-                Text("\(AssistantIa.libelleMode(r)). \(AssistantIa.mention(r.mention))").font(.footnote)
+                Text("\(AssistantIa.libelleMode(r)). \(AssistantIa.mention(r.mention))").font(Academie.police(.footnote))
             }
         }
     }
@@ -131,7 +131,7 @@ private struct QuestionVue: View {
     var body: some View {
         let texte = AssistantIa.texteValide(saisie)
         Section("Une question aux documents") {
-            Text("Réponse à partir des documents validés de l'établissement, avec leurs sources.").font(.footnote)
+            Text("Réponse à partir des documents validés de l'établissement, avec leurs sources.").font(Academie.police(.footnote))
             TextField("Votre question", text: $saisie, axis: .vertical)
                 .lineLimit(2...6)
                 .frame(minHeight: 44)
@@ -157,7 +157,7 @@ private struct QuestionVue: View {
                 ForEach(r.sources) { s in
                     Ligne(titre: s.titre, detail: s.extrait.isEmpty ? nil : s.extrait).accessibilityIdentifier("ia-source-\(s.id)")
                 }
-                Text(AssistantIa.mention(r.mention)).font(.footnote)
+                Text(AssistantIa.mention(r.mention)).font(Academie.police(.footnote))
             }
         }
     }
@@ -174,7 +174,7 @@ private struct PreparerMessageVue: View {
     var body: some View {
         let texte = AssistantIa.texteValide(consigne)
         Section("Préparer une réponse") {
-            Text("L'assistant rédige un brouillon : rien n'est envoyé avant que vous le confirmiez sur sa carte.").font(.footnote)
+            Text("L'assistant rédige un brouillon : rien n'est envoyé avant que vous le confirmiez sur sa carte.").font(Academie.police(.footnote))
         }
         Chargeur(modele: modele, cle: "ia-fils", charger: { direct(Array(try await modele.client!.fils().prefix(30))) }) { l, _ in
             Section("Fil de messagerie") {
@@ -221,8 +221,8 @@ private struct BrouillonVue: View {
     var body: some View {
         Chargeur(modele: modele, cle: "ia-brouillon-\(id)-\(version)", charger: { direct(try await modele.client!.brouillonIa(id)) }) { b, _ in
             Section("Brouillon à confirmer") {
-                Text(AssistantIa.libelleEtatBrouillon(b)).font(.headline).accessibilityIdentifier("ia-brouillon-etat")
-                Text(AssistantIa.libelleNiveau(b.niveau)).font(.footnote)
+                Text(AssistantIa.libelleEtatBrouillon(b)).font(Academie.police(.headline)).accessibilityIdentifier("ia-brouillon-etat")
+                Text(AssistantIa.libelleNiveau(b.niveau)).font(Academie.police(.footnote))
                 // Aperçu rédigé par le serveur, rendu en texte.
                 Text(verbatim: b.apercu).accessibilityIdentifier("ia-brouillon-apercu")
             }
@@ -266,7 +266,7 @@ private struct BrouillonVue: View {
                     }
                     .disabled(envoi).frame(minHeight: 44).accessibilityIdentifier("ia-abandonner")
                 }
-                Text(AssistantIa.mention(b.mention)).font(.footnote)
+                Text(AssistantIa.mention(b.mention)).font(Academie.police(.footnote))
             }
         }
     }
@@ -282,11 +282,11 @@ private struct ConversationsVue: View {
         if let id = ouverte {
             Chargeur(modele: modele, cle: "ia-conv-\(id)", charger: { direct(try await modele.client!.conversationIa(id)) }) { c, _ in
                 Section(AssistantIa.titreConversation(c.conversation)) {
-                    Text(AssistantIa.detailConversation(c.conversation)).font(.footnote)
+                    Text(AssistantIa.detailConversation(c.conversation)).font(Academie.police(.footnote))
                     ForEach(AssistantIa.messagesTries(c.messages)) { m in
                         Ligne(titre: AssistantIa.libelleAuteur(m), detail: m.contenu).accessibilityIdentifier("ia-message-\(m.rang)")
                     }
-                    Text(AssistantIa.mention(c.mention)).font(.footnote)
+                    Text(AssistantIa.mention(c.mention)).font(Academie.police(.footnote))
                 }
                 Section {
                     Button("Retour aux conversations") { ouverte = nil; version += 1 }.frame(minHeight: 44).accessibilityIdentifier("ia-conv-fermer")
@@ -303,7 +303,7 @@ private struct ConversationsVue: View {
             }
         } else {
             Section("Mes conversations") {
-                if let message { Text(message).font(.footnote).accessibilityIdentifier("ia-conv-message") }
+                if let message { Text(message).font(Academie.police(.footnote)).accessibilityIdentifier("ia-conv-message") }
             }
             Chargeur(modele: modele, cle: "ia-convs-\(version)", charger: { direct(AssistantIa.conversationsTriees(try await modele.client!.conversationsIa())) }) { l, _ in
                 Section {

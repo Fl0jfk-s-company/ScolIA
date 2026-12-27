@@ -10,7 +10,7 @@ private struct NomEleve: View {
     let id: String
     @State private var nom = "Élève"
     var body: some View {
-        Text(nom).font(.headline)
+        Text(nom).font(Academie.police(.headline))
             .task {
                 if let f = try? await modele.client!.ficheEleve(id) { nom = "\(f.prenom) \(f.nom)" + (f.classe.map { " (\($0))" } ?? "") }
             }
@@ -71,7 +71,7 @@ private struct OngletSignaler: View {
         let e = SuiviPersonnel.erreurSignalement(eleveChoisi: eleve != nil, texte: texte)
         List {
             Section { Text(SuiviPersonnel.rappel) }
-            if let r = resultat { Section { Text(r).font(.headline).accessibilityAddTraits(.updatesFrequently) } }
+            if let r = resultat { Section { Text(r).font(Academie.police(.headline)).accessibilityAddTraits(.updatesFrequently) } }
             if let m = erreur { Section { MessageErreur(texte: m) } }
             Section("Élève concerné") {
                 if let choisi = eleve {
@@ -159,7 +159,7 @@ private struct OngletTraiter: View {
         VStack(alignment: .leading, spacing: 6) {
             NomEleve(modele: modele, id: p.eleveId)
             Text(SuiviPersonnel.titrePreoccupation(p)).foregroundStyle(p.dangerImmediat ? .red : .primary)
-            Text(SuiviPersonnel.statutPreoccupation(p)).font(.subheadline).foregroundStyle(.secondary)
+            Text(SuiviPersonnel.statutPreoccupation(p)).font(Academie.police(.subheadline)).foregroundStyle(.secondary)
             if ouvertePreoc == p.id {
                 Chargeur(modele: modele, cle: "suivi-preoc-detail-\(p.id)#\(version)", charger: {
                     direct(try await modele.client!.lirePreoccupation(p.id))
@@ -192,7 +192,7 @@ private struct OngletTraiter: View {
         VStack(alignment: .leading, spacing: 6) {
             NomEleve(modele: modele, id: d.eleveId)
             Text(SuiviPersonnel.titreDemande(d))
-            Text(SuiviPersonnel.statutDemande(d)).font(.subheadline).foregroundStyle(.secondary)
+            Text(SuiviPersonnel.statutDemande(d)).font(Academie.police(.subheadline)).foregroundStyle(.secondary)
             if d.clotureeLe == nil {
                 if ouverteDemande == d.id {
                     Chargeur(modele: modele, cle: "suivi-dem-detail-\(d.id)#\(version)", charger: {
