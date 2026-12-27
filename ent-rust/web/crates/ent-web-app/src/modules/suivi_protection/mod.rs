@@ -28,12 +28,14 @@ use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
     Squelette, Variante, ZoneTexte,
 };
+use leptos::html::Input;
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
 use crate::composants_metier::recherche_eleve::RechercheEleve;
-use crate::noyau::coquille::use_droits;
+use crate::modules::cahier::fichiers::{lire_fichier_choisi, FichierChoisi, Lecture};
+use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -424,7 +426,10 @@ pub fn PageSuiviConfiguration() -> impl IntoView {
 fn ContenuConfiguration() -> impl IntoView {
     let version = RwSignal::new(0u32);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
-    let niveaux = LocalResource::new(|| async { session::client().suivi_niveaux().await });
+    let niveaux = LocalResource::new(move || {
+        version.get();
+        async { session::client().suivi_niveaux().await }
+    });
     let membres = LocalResource::new(move || {
         version.get();
         async { session::client().suivi_membres("protection").await }
@@ -445,6 +450,7 @@ fn ContenuConfiguration() -> impl IntoView {
                                 <Badge libelle=if n.actif { "Actif" } else { "Inactif" } ton=if n.actif { ent_web_ui::TonEtat::Ok } else { ent_web_ui::TonEtat::Neutre }/>
                                 {(n.niveau != "n0").then(|| view! {
                                     <p class="texte-attenue">{if n.attestation_dpo { "Avis du DPO au dossier." } else { "Avis du DPO attendu avant l'activation." }}</p>
+                                    <ActionsNiveau niveau=n.niveau.clone() actif=n.actif atteste=n.attestation_dpo ecriture=ecriture/>
                                 })}
                             </li>
                         }).collect_view()}
@@ -463,6 +469,107 @@ fn ContenuConfiguration() -> impl IntoView {
                 Some(Ok(l)) => view! { <MembresCellule membres=l ecriture=ecriture/> }.into_any(),
             }}
         </section>
+    }
+}
+
+/// Le DPO dépose son avis, la direction active le niveau. Chaque geste n'est montré qu'à qui le serveur l'accepte.
+#[component]
+fn ActionsNiveau(niveau: String, actif: bool, atteste: bool, ecriture: Ecriture) -> impl IntoView {
+    let moteur = use_droits_moteur();
+    let fichier = RwSignal::new(None::<FichierChoisi>);
+    let hds = RwSignal::new(String::new());
+    let motif = RwSignal::new(String::new());
+    let champ: NodeRef<Input> = NodeRef::new();
+    let n2 = niveau == "n2";
+    let id_fichier = format!("suivi-avis-{niveau}");
+    let choisir = move |_| {
+        let Some(input) = champ.get() else { return };
+        leptos::task::spawn_local(async move {
+            match lire_fichier_choisi(&input).await {
+                Lecture::Fichier(f) => fichier.set(Some(f)),
+                Lecture::Aucun => fichier.set(None),
+                Lecture::Refuse(m) => {
+                    fichier.set(None);
+                    ecriture.erreur.set(Some(m));
+                }
+            }
+        });
+    };
+    let deposer = {
+        let niveau = niveau.clone();
+        Callback::new(move |_| {
+            use base64::Engine;
+            let Some(f) = fichier.get_untracked() else {
+                ecriture
+                    .erreur
+                    .set(Some("Choisissez l'avis du DPO (PDF ou image).".into()));
+                return;
+            };
+            let reference = hds.get_untracked().trim().to_string();
+            if n2 && reference.is_empty() {
+                ecriture.erreur.set(Some(
+                    "Indiquez la référence de l'hébergement de santé.".into(),
+                ));
+                return;
+            }
+            let niveau = niveau.clone();
+            ecriture.lancer(async move {
+                let b64 = base64::engine::general_purpose::STANDARD.encode(&f.octets);
+                session::client()
+                    .suivi_niveau_deposer_avis(
+                        &niveau,
+                        &f.nom,
+                        &b64,
+                        (!reference.is_empty()).then_some(reference.as_str()),
+                    )
+                    .await
+                    .map(|_| "Avis du DPO déposé et attesté.".to_string())
+            });
+        })
+    };
+    let basculer = {
+        let niveau = niveau.clone();
+        Callback::new(move |_| {
+            let niveau = niveau.clone();
+            let motif = motif.get_untracked().trim().to_string();
+            ecriture.lancer(async move {
+                session::client()
+                    .suivi_niveau_changer(
+                        &niveau,
+                        !actif,
+                        (!motif.is_empty()).then_some(motif.as_str()),
+                    )
+                    .await
+                    .map(|_| {
+                        if actif {
+                            "Niveau désactivé.".to_string()
+                        } else {
+                            "Niveau activé.".to_string()
+                        }
+                    })
+            });
+        })
+    };
+    let (id_fichier_champ, id_hds, id_motif) = (
+        id_fichier.clone(),
+        format!("suivi-hds-{niveau}"),
+        format!("suivi-motif-{niveau}"),
+    );
+    view! {
+        <Show when=move || moteur.get().a("suivi.niveau.attester")>
+            <label class="ui-champ" for=id_fichier.clone()>
+                <span>{if atteste { "Remplacer l'avis du DPO (PDF ou image)" } else { "Avis écrit du DPO (PDF ou image)" }}</span>
+                <input id=id_fichier_champ.clone() class="ui-champ__controle" type="file" accept="application/pdf,image/png,image/jpeg" node_ref=champ on:change=choisir/>
+            </label>
+            {n2.then(|| view! { <ChampTexte id=id_hds.clone() libelle="Référence de l'hébergement de données de santé" valeur=hds/> })}
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=deposer>"Déposer et attester"</Bouton>
+        </Show>
+        <Show when=move || atteste && moteur.get().a("suivi.niveau.gerer")>
+            <ChampTexte id=id_motif.clone() libelle="Motif (facultatif)" valeur=motif/>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=basculer>
+                {if actif { "Désactiver le niveau" } else { "Activer le niveau" }}
+            </Bouton>
+        </Show>
     }
 }
 

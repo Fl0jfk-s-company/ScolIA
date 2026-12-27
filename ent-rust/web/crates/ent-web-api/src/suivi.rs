@@ -109,6 +109,28 @@ fn corps<T: Serialize>(v: &T) -> Result<Option<serde_json::Value>, ApiError> {
 }
 
 impl ApiClient {
+    /// `POST /suivi/niveaux/{niveau}/avis` : le DPO dépose et atteste son avis (base64).
+    pub async fn suivi_niveau_deposer_avis(
+        &self,
+        niveau: &str,
+        nom: &str,
+        contenu_base64: &str,
+        hebergement_hds_ref: Option<&str>,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::json!({
+            "nom": nom,
+            "contenu_base64": contenu_base64,
+            "hebergement_hds_ref": hebergement_hds_ref,
+        });
+        self.appel_vide(Methode::Post, &format!("/suivi/niveaux/{niveau}/avis"), Some(corps)).await
+    }
+
+    /// `POST /suivi/niveaux/{niveau}/etat` : active ou désactive un niveau.
+    pub async fn suivi_niveau_changer(&self, niveau: &str, actif: bool, motif: Option<&str>) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "actif": actif, "motif": motif });
+        self.appel_vide(Methode::Post, &format!("/suivi/niveaux/{niveau}/etat"), Some(corps)).await
+    }
+
     /// `GET /suivi/niveaux`.
     pub async fn suivi_niveaux(&self) -> Result<Vec<NiveauSuiviDto>, ApiError> {
         self.appel(Methode::Get, "/suivi/niveaux", None).await

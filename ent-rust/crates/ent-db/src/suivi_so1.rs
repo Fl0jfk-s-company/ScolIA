@@ -14,9 +14,11 @@
 use crate::internat_nuit::{conflit, db, refus};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
+use crate::upload::{ErreurFichier, TypeFichier, UsageFichier};
 use chrono::{DateTime, NaiveDate, Utc};
 use domain_eleve::DomainError;
 use ent_auth::Action;
+use ent_object::ObjectStore;
 use uuid::Uuid;
 
 pub const CERCLES: [&str; 5] = ["protection", "psy", "social", "veille", "commission"];
@@ -212,6 +214,72 @@ impl PgEnt {
             return Err(refus("N-2 : la référence de l'hébergement HDS est obligatoire"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        Self::suivi_niveau_poser_avis(&mut tx, etab, acteur, role, niveau, objet_id, hds).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
+    /// Le DPO dépose son avis écrit (PDF ou image) depuis l'écran et l'atteste dans la même opération. N'active rien.
+    pub async fn suivi_niveau_deposer_avis(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        niveau: &str,
+        nom: &str,
+        octets: Vec<u8>,
+        hebergement_hds_ref: Option<&str>,
+    ) -> Result<(), EntDbError> {
+        self.suivi_exiger(etab, acteur, role, Action::SuiviNiveauAttester).await?;
+        if !NIVEAUX.contains(&niveau) {
+            return Err(refus("niveau inconnu (n1 ou n2)"));
+        }
+        let hds = hebergement_hds_ref.map(str::trim).filter(|s| !s.is_empty());
+        if niveau == "n2" && hds.is_none() {
+            return Err(refus("N-2 : la référence de l'hébergement HDS est obligatoire"));
+        }
+        let v = match self.politique_fichiers().valider(UsageFichier::Document, nom, None, &octets) {
+            Ok(v) => v,
+            Err(ErreurFichier::Infecte(_)) => return Err(refus("fichier refusé par le contrôle antivirus")),
+            Err(e) => return Err(EntDbError::Fichier(e)),
+        };
+        if !matches!(v.type_fichier, TypeFichier::Pdf | TypeFichier::Png | TypeFichier::Jpeg) {
+            return Err(refus("avis du DPO : PDF, PNG ou JPEG seulement"));
+        }
+        let contenu = match v.type_fichier {
+            TypeFichier::Pdf => ent_pdf::piece::desarmer_pdf(&octets)
+                .map_err(|e| EntDbError::ConflitDossierDetail(e.to_string()))?
+                .octets,
+            TypeFichier::Jpeg => ent_pdf::piece::jpeg_nettoye(&octets)
+                .map_err(|e| EntDbError::ConflitDossierDetail(e.to_string()))?
+                .octets,
+            _ => octets,
+        };
+        let cle = ObjectStore::key_for(etab, "sui_avis_dpo", Uuid::new_v4(), v.type_fichier.extension());
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Objet d'abord, ligne ensuite, dans la même transaction : un échec annule tout.
+        let info = self.objet_put(&cle, &contenu).await?;
+        crate::objets::enregistrer_objet(&mut *tx, etab, &info, Some(v.mime)).await?;
+        let objet_id: Uuid = sqlx::query_scalar("SELECT id FROM ent_objet WHERE etablissement_id = $1 AND cle_objet = $2")
+            .bind(etab)
+            .bind(&cle)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        Self::suivi_niveau_poser_avis(&mut tx, etab, acteur, role, niveau, objet_id, hds).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
+    async fn suivi_niveau_poser_avis(
+        tx: &mut TenantTx<'_>,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        niveau: &str,
+        objet_id: Uuid,
+        hds: Option<&str>,
+    ) -> Result<(), EntDbError> {
         sqlx::query(
             "INSERT INTO ent_sui_niveau (etablissement_id, niveau, actif, attestation_dpo_objet_id, hebergement_hds_ref, modifie_par_user_id) \
              VALUES ($1,$2,false,$3,$4,$5) \
@@ -223,12 +291,10 @@ impl PgEnt {
         .bind(objet_id)
         .bind(hds)
         .bind(acteur)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(erreur_ecriture)?;
-        Self::suivi_tracer(&mut tx, etab, acteur, role, "direction", "niveau_attestation", None, Some(niveau)).await?;
-        tx.commit().await.map_err(db)?;
-        Ok(())
+        Self::suivi_tracer(tx, etab, acteur, role, "direction", "niveau_attestation", None, Some(niveau)).await
     }
 
     /// Active ou désactive N-1 ou N-2. Refus sans attestation du DPO ; N-2 exige N-1 actif ; N-1 ne se désactive pas sous N-2.
