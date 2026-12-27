@@ -1,6 +1,6 @@
 //! Socle 50 (premier degré) : jours sans classe et tableau de l'école (appels faits, en retard, élèves au seuil).
 //! Droits du tableau : ceux de l'appel (`appel.faire_tout`, `appel.corriger`, `assiduite.suivre`) pour toute l'école ;
-//! le professeur n'y voit que ses classes.
+//! le professeur n'y voit que ses classes, sauf dans l'école dont il est le directeur déclaré (`ent_ecole_profil`).
 
 use chrono::{NaiveDate, NaiveTime};
 use domain_eleve::{compter_non_justifiees, periode_comptage, AbsenceDemiJournee, DemiJournee};
@@ -81,7 +81,7 @@ impl PgEnt {
         let (aujourd_hui, heure) = (local.date(), local.time());
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let profils = sqlx::query(
-            "SELECT p.site_id, s.libelle, p.seuil_signalement, p.mois_signalement,
+            "SELECT p.site_id, s.libelle, p.directeur_user_id, p.seuil_signalement, p.mois_signalement,
                     p.heure_limite_matin, p.heure_limite_apres_midi,
                     p.ouvert_lun, p.ouvert_mar, p.ouvert_mer, p.ouvert_jeu, p.ouvert_ven, p.ouvert_sam, p.ouvert_dim
                FROM public.ent_ecole_profil p
@@ -95,6 +95,7 @@ impl PgEnt {
         let mut ecoles = Vec::with_capacity(profils.len());
         for p in &profils {
             let site: Uuid = p.get("site_id");
+            let ses_classes_seules = prof && p.get::<Option<Uuid>, _>("directeur_user_id") != Some(user_id);
             let jours = domain_eleve::JoursMasque {
                 lun: p.get("ouvert_lun"),
                 mar: p.get("ouvert_mar"),
@@ -139,7 +140,7 @@ impl PgEnt {
                 if effectif == 0 {
                     continue;
                 }
-                if prof && !Self::tient_la_classe(&mut tx, etablissement_id, user_id, id, jour).await? {
+                if ses_classes_seules && !Self::tient_la_classe(&mut tx, etablissement_id, user_id, id, jour).await? {
                     continue;
                 }
                 let etat = |cloture: Option<bool>, limite: NaiveTime| match &sans_classe {

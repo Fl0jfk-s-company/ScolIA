@@ -108,7 +108,7 @@ impl PgEnt {
         let periodes = vec![LivretFamille {
             annee,
             periode: libelle_periode(periode).to_string(),
-            vise_le: vise_le.date_naive(),
+            vise_le: domain_eleve::heure_paris(vise_le).date(),
             domaines: l
                 .positions
                 .into_iter()

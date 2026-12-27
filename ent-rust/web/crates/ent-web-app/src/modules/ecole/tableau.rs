@@ -55,6 +55,7 @@ fn Ecoles(tableau: TableauEcolesApi) -> impl IntoView {
                     }}
                     <div class="ui-tableau-cadre">
                         <table class="ui-tableau">
+                            <caption class="texte-attenue">"Appels du jour et effectif, par classe"</caption>
                             <thead>
                                 <tr>
                                     <th scope="col">"Classe"</th>

@@ -56,6 +56,19 @@ async fn jour_ferme_refuse_l_appel_et_le_tableau_signale_retards_et_seuil() {
     // Un professeur sans cette classe n'en voit aucune.
     let t = ent.ecole_tableau_for_actor(etab, "prof", Uuid::new_v4(), lundi, le).await.unwrap();
     assert!(t.ecoles.iter().all(|e| e.classes.iter().all(|x| x.classe_id != c)));
+    // Le professeur déclaré directeur de l'école en voit toutes les classes.
+    let prof = cast.prof.user_id;
+    let diriger = |qui: Option<Uuid>| {
+        sqlx::query("UPDATE ent_ecole_profil SET directeur_user_id = $3 WHERE etablissement_id = $1 AND site_id = $2")
+            .bind(etab)
+            .bind(s)
+            .bind(qui)
+            .execute(ent.pool_verif())
+    };
+    diriger(Some(prof)).await.unwrap();
+    let t = ent.ecole_tableau_for_actor(etab, "prof", prof, lundi, le).await.unwrap();
+    assert!(t.ecoles.iter().any(|e| e.site_id == s && e.classes.iter().any(|x| x.classe_id == c)));
+    diriger(None).await.unwrap();
 
     // Appel du matin clôturé avec une absence sans motif : fait, et l'élève atteint le seuil de 1.
     let a = ent.ecole_appel_ouvrir_for_actor(etab, "direction", user, c, lundi, "matin").await.unwrap();
