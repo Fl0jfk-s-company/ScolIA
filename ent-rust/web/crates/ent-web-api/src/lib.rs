@@ -259,6 +259,7 @@ mod remplacements_surveillants;
 mod repartition;
 pub mod restauration;
 mod retards;
+mod rgpd_conformite;
 mod rgpd_droits;
 mod rgpd_effacement;
 mod rgpd_extrait;
@@ -519,6 +520,7 @@ pub use ent_types::referentiel::{
     EnseignementDto as EnseignementApi, RapportAmorcageDto as RapportAmorcageApi,
     ServiceDto as ServiceApi,
 };
+pub use ent_types::rgpd_conformite as rgpd_conformite_types;
 pub use ent_types::rgpd_droits as rgpd_droits_types;
 pub use ent_types::rgpd_effacement as rgpd_effacement_types;
 pub use ent_types::rgpd_extrait as rgpd_extrait_types;

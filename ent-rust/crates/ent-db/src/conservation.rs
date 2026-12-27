@@ -219,14 +219,20 @@ pub struct Bornes {
 /// Valeur la plus haute acceptée pour toute durée (100 ans) : garde contre une saisie absurde.
 pub const DUREE_MAX_MOIS: u16 = 1200;
 
+/// Conservation des traces d'accès, en mois : mêmes bornes pour la règle affichée et pour le réglage que lit la purge.
+pub const TRACES_MOIS_MIN: u16 = 12;
+pub const TRACES_MOIS_MAX: u16 = 36;
+
 /// Bornes d'une catégorie. Seules les bornes **vérifiées** [V] sont posées ; les autres durées restent
 /// libres dans [0 ; 1200] mois, sous la responsabilité de l'établissement et de son DPO.
 pub fn bornes(code: &str, profil: Profil) -> Bornes {
     match code {
-        // Traces d'accès : durée bornée à 6–36 mois (S-541, CNIL 2021-122).
+        // Traces d'accès : de 12 mois (plancher S-541, tenu par la base) à 36 mois (CNIL 2021-122). La purge n'applique
+        // qu'une durée : pas d'archive.
         "acc.trace" => Bornes {
-            utilite_min: Some(6),
-            utilite_max: Some(36),
+            utilite_min: Some(TRACES_MOIS_MIN),
+            utilite_max: Some(TRACES_MOIS_MAX),
+            intermediaire_max: Some(0),
             ..Bornes::default()
         },
         "acc.trace_controle" => Bornes {
@@ -240,6 +246,37 @@ pub fn bornes(code: &str, profil: Profil) -> Bornes {
         },
         _ => Bornes::default(),
     }
+}
+
+/// Contrôle d'une paire de durées : chaque durée dans ses bornes, et le **total** dans le plafond ou le
+/// plancher légal (sans quoi l'archive contournerait le maximum des traces, ou l'utilité nulle le
+/// minimum des pièces comptables).
+pub fn controler_durees(code: &str, profil: Profil, utilite: Option<i32>, intermediaire: Option<i32>) -> Result<(), &'static str> {
+    let b = bornes(code, profil);
+    for (v, min, max) in [
+        (utilite, b.utilite_min, b.utilite_max),
+        (intermediaire, b.intermediaire_min, b.intermediaire_max),
+    ] {
+        if let Some(v) = v {
+            if v > i32::from(DUREE_MAX_MOIS) {
+                return Err("durée trop longue");
+            }
+            if min.is_some_and(|m| v < i32::from(m)) {
+                return Err("durée inférieure au minimum légal connu");
+            }
+            if max.is_some_and(|m| v > i32::from(m)) {
+                return Err("durée supérieure au maximum légal connu");
+            }
+        }
+    }
+    let total = utilite.unwrap_or(0) + intermediaire.unwrap_or(0);
+    if code == "acc.trace" && total > 36 {
+        return Err("les traces d'accès se gardent 36 mois au plus, archive comprise");
+    }
+    if code == "fin.piece" && profil != Profil::Public && total < 120 {
+        return Err("les pièces comptables se gardent 10 ans au moins");
+    }
+    Ok(())
 }
 
 // Le sort final d'une catégorie ne s'ajuste pas (registre à conserver, sanctions effacées selon
@@ -349,6 +386,8 @@ pub fn categorie_de_table(t: &ClasseTable) -> &'static str {
         }
         // Palier G5 : le registre des violations a sa catégorie (art. 33.5) ; la violation de plateforme la suit.
         "conformite" if n.starts_with("rgp_violation") => "rgpd.violation",
+        // Traces d'accès : leur durée est le réglage que la purge applique.
+        "conformite" if n == "acc_trace" => "acc.trace",
         "conformite" => "rgpd.gouvernance",
         "documents" => "doc.document",
         "espaces" => "esp.espace",
