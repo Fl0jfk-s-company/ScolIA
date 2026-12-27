@@ -75,7 +75,7 @@ pub(crate) fn derniers_cars_manques(
                 .then(|| (*e, *depart, ligne.clone(), *fin, *source))
         })
         .collect();
-    v.sort_by(|a, b| (a.3, a.0).cmp(&(b.3, b.0)));
+    v.sort_by_key(|a| (a.3, a.0));
     v
 }
 

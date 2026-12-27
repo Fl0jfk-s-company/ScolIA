@@ -27,7 +27,7 @@ pub(crate) fn ordonner(candidats: &[(Uuid, i16)], graine: i64) -> Vec<(Uuid, i16
             (h.finalize().into(), *id, *groupe)
         })
         .collect();
-    v.sort_by(|a, b| (a.2, a.0, a.1).cmp(&(b.2, b.0, b.1)));
+    v.sort_by_key(|a| (a.2, a.0, a.1));
     v.into_iter().map(|(_, id, g)| (id, g)).collect()
 }
 
