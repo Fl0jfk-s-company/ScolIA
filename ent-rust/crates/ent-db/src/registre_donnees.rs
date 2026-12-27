@@ -2408,6 +2408,9 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_trv_positionnement", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_trv_responsable", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("ent_trv_seance", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_urne", "etablissement", Portee::Etablissement),
+    t("ent_urne_bulletin", "etablissement", Portee::Etablissement).exc(Exception::SansHorodatage, "secret du vote : un bulletin ne porte ni date ni ordre"),
+    t("ent_urne_jeton", "etablissement", Portee::Etablissement).perso(),
     t("ent_user", "identite_acces", Portee::CompteMultiEtablissement).perso().export(),
     // Socle 33 (visio), lot VI1 (2660) : salles issues d'un contexte, sessions, participations, invités, journal, réglages.
     t("ent_visio_invite", "messagerie", Portee::Etablissement).perso(),

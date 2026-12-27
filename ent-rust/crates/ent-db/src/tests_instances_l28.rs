@@ -234,4 +234,38 @@ async fn election_des_parents_puis_seance_et_deliberation() {
     assert_eq!(acte.executoire_le, Some(jour), "{acte:?}");
     assert_eq!(ent.deliberation_executoire(etab, "tarif", Uuid::from_u128(47)).await.unwrap(), Some(jour));
     assert!(ent.deliberation_transmettre_for_actor(etab, dir, "direction", acte.id, jour, None).await.is_err(), "rien à transmettre");
+
+    // DEM10 : urne électronique. L'interrupteur est fermé ; le mécanisme est essayé par la porte d'essai.
+    let u = ent.election_ouvrir_for_actor(etab, dir, "direction", ouvrir()).await.unwrap();
+    ent.election_corps_calculer_for_actor(etab, dir, "direction", u.id).await.unwrap();
+    ent.election_figer_for_actor(etab, dir, "direction", u.id).await.unwrap();
+    ent.election_liste_deposer_for_actor(etab, dir, "direction", u.id, liste("APE", &parents[..2])).await.unwrap();
+    let apel = ent.election_detail_for_actor(etab, dir, "direction", u.id).await.unwrap().listes[0].id;
+    assert!(ent.urne_sceller(etab, u.id, 2, 3).await.is_err(), "vote électronique non activé");
+    let urne = ent.urne_sceller_avec(etab, u.id, 2, 3, true).await.unwrap();
+    assert!(ent.urne_sceller_avec(etab, u.id, 2, 3, true).await.is_err(), "déjà scellée");
+    let jetons = ent.urne_jetons_avec(etab, u.id, true).await.unwrap();
+    assert_eq!(jetons.len(), 3);
+    ent.election_etape_for_actor(etab, dir, "direction", u.id, "arreter_candidatures").await.unwrap();
+    let voter = |i: usize, choix: Option<Uuid>| {
+        let (electeur, secret) = jetons[i].clone();
+        let chiffre = crate::elections_urne::chiffrer_bulletin(&urne.cle_publique, choix).unwrap();
+        (electeur, secret, chiffre)
+    };
+    let (e1, s1, c1) = voter(0, Some(apel));
+    assert!(ent.urne_voter_avec(etab, u.id, e1, "faux", &c1, dir, true).await.is_err());
+    let recu = ent.urne_voter_avec(etab, u.id, e1, &s1, &c1, dir, true).await.unwrap();
+    assert_eq!(recu.len(), 64);
+    assert!(ent.urne_voter_avec(etab, u.id, e1, &s1, &c1, dir, true).await.is_err(), "secret détruit");
+    assert!(ent.election_emarger_for_actor(etab, dir, "direction", u.id, e1, "urne").await.is_err(), "a déjà voté");
+    let (e2, s2, c2) = voter(1, None);
+    ent.urne_voter_avec(etab, u.id, e2, &s2, &c2, dir, true).await.unwrap();
+    assert!(sqlx::query("DELETE FROM ent_urne_bulletin WHERE election_id = $1").bind(u.id).execute(ent.pool_verif()).await.is_err(), "bulletins intangibles");
+    assert!(ent.urne_depouiller_avec(etab, u.id, &urne.parts[..2], true).await.is_err(), "urne ouverte");
+    ent.urne_clore_avec(etab, u.id, true).await.unwrap();
+    assert!(ent.urne_depouiller_avec(etab, u.id, &urne.parts[..1], true).await.is_err(), "sous le seuil");
+    let doublee = [urne.parts[0].clone(), urne.parts[0].clone()];
+    assert!(ent.urne_depouiller_avec(etab, u.id, &doublee, true).await.is_err(), "une part comptée une fois");
+    let r = ent.urne_depouiller_avec(etab, u.id, &urne.parts[1..], true).await.unwrap();
+    assert_eq!((r.voix, r.blancs, r.nuls), (vec![(apel, 1)], 1, 0));
 }
