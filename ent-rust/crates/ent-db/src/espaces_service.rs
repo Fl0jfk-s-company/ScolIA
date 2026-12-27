@@ -507,6 +507,7 @@ async fn resume(
     Ok(EspaceResume {
         id: e.id,
         type_espace: e.type_espace.clone(),
+        etat: e.etat.clone(),
         libelle: e.libelle.clone(),
         description: e.description.clone(),
         couleur_code: e.couleur_code.clone(),

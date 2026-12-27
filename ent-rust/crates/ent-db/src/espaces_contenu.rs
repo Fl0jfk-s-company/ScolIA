@@ -2059,7 +2059,10 @@ pub(crate) async fn purger_element(
     let figee: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_espace_version_figee f
                           JOIN ent_espace_version v ON v.etablissement_id = f.etablissement_id AND v.id = f.version_id
-                         WHERE v.etablissement_id = $1 AND v.element_id = $2 AND (f.jusqu_au IS NULL OR f.jusqu_au >= $3))",
+                         WHERE v.etablissement_id = $1 AND v.element_id = $2 AND (f.jusqu_au IS NULL OR f.jusqu_au >= $3))
+             OR EXISTS (SELECT 1 FROM ent_casier_distribution d
+                          JOIN ent_casier_remise r ON r.etablissement_id = d.etablissement_id AND r.distribution_id = d.id
+                         WHERE d.etablissement_id = $1 AND d.element_id = $2 AND r.retire_le IS NULL)",
     )
     .bind(etab)
     .bind(element)

@@ -19,6 +19,7 @@ use ent_db::espaces::{
     InvitationsNonVues, LienTelechargement, LigneCorbeille, LigneJournal, ModifEspace, NouveauMembre, NouvelEspace, PartageRecu,
     PartageVue, QuotaEspace, ReponseDepot, ResultatDepot, VersionVue, DossierVue,
 };
+use ent_db::{EleveCasier, EnvoiCasier, NouvelleRemise, RemiseRecue};
 use ent_db::espaces_cours::{CibleAncree, ModeRepartition, NouveauGroupe, LigneHistoriqueMembre, MembreEffectifVue, VisibiliteArrivant};
 use serde::Deserialize;
 use uuid::Uuid;
@@ -38,6 +39,13 @@ pub fn routes() -> Router<AppState> {
         .route("/espaces", get(lister).post(creer))
         .route("/espaces/mon-espace", post(ouvrir_mon_espace))
         .route("/espaces/collegues", get(collegues))
+        // Casier et distributions (ET7, ETR-200 à 209).
+        .route("/espaces/{espace_id}/casier/eleves", get(casier_eleves))
+        .route("/casier/remises", get(casier_envois).post(casier_remettre))
+        .route("/casier/remises/{distribution_id}/retirer", post(casier_retirer))
+        .route("/casier/remises/{distribution_id}/relancer", post(casier_relancer))
+        .route("/casier/recu", get(casier_recu))
+        .route("/casier/recu/{remise_id}/lien", post(casier_lien))
         .route("/espaces/quota", get(quota))
         .route("/espaces/invitations/non-vues", get(invitations_non_vues))
         .route("/espaces/invitations/vu", post(marquer_vu))
@@ -660,4 +668,47 @@ struct ProjetCorps {
 
 async fn projet_creer(State(s): State<AppState>, se: EntSession, Json(b): Json<ProjetCorps>) -> Res<(StatusCode, Json<Uuid>)> {
     s.ent.espaces_projet_creer(se.etablissement_id, se.user_id, &se.role, &b.libelle, Utc::now()).await.map(|v| (StatusCode::CREATED, Json(v))).map_err(map_db)
+}
+
+// ───────────────────────── Casier et distributions (ET7) ─────────────────────────
+
+async fn casier_eleves(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<EleveCasier>>> {
+    s.ent.casier_eleves(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+async fn casier_remettre(State(s): State<AppState>, se: EntSession, Json(n): Json<NouvelleRemise>) -> Res<(StatusCode, Json<Uuid>)> {
+    s.ent.casier_remettre(se.etablissement_id, se.user_id, &se.role, n, Utc::now()).await.map(|v| (StatusCode::CREATED, Json(v))).map_err(map_db)
+}
+
+async fn casier_envois(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<EnvoiCasier>>> {
+    s.ent.casier_envois(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct RetraitCasier {
+    #[serde(default)]
+    remise_id: Option<Uuid>,
+}
+
+async fn casier_retirer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, body: Option<Json<RetraitCasier>>) -> Res<StatusCode> {
+    let remise = body.map(|b| b.0.remise_id).unwrap_or_default();
+    s.ent.casier_retirer(se.etablissement_id, se.user_id, &se.role, id, remise, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn casier_relancer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<usize>> {
+    s.ent.casier_relancer(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+#[derive(Debug, Deserialize)]
+struct QuelEnfant {
+    #[serde(default)]
+    enfant: Option<Uuid>,
+}
+
+async fn casier_recu(State(s): State<AppState>, se: EntSession, Query(q): Query<QuelEnfant>) -> Res<Json<Vec<RemiseRecue>>> {
+    s.ent.casier_recu(se.etablissement_id, se.user_id, &se.role, q.enfant, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+async fn casier_lien(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Query(q): Query<QuelEnfant>) -> Res<Json<LienTelechargement>> {
+    s.ent.casier_lien(se.etablissement_id, se.user_id, &se.role, id, q.enfant, Utc::now()).await.map(Json).map_err(map_db)
 }

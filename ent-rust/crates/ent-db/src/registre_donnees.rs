@@ -699,6 +699,8 @@ pub const REGISTRE: &[ClasseTable] = &[
         .perso()
         .export()
         .hors_export(&["empreinte"]),
+    t("ent_casier_distribution", "espaces", Portee::Etablissement).perso().export(),
+    t("ent_casier_remise", "espaces", Portee::Etablissement).perso().export(),
     t("ent_catalogue_indicateur", "dossier_eleve", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "catalogue du logiciel (pastilles de l'élève), égal à `domain_eleve::CATALOGUE_INDICATEURS`, évolue par migration, jamais modifié par un établissement"),
     t("ent_cdi_autorite", "vie_pratique", Portee::Etablissement),
     t("ent_cdi_compteur", "vie_pratique", Portee::Etablissement),

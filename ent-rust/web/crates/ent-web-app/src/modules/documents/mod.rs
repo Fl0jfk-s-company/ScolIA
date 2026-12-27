@@ -2,6 +2,7 @@
 //! parcourir, envoyer, télécharger, partager, renommer, déplacer, corbeille, versions, membres. Le serveur reste seul juge
 //! des droits : un espace hors de portée répond « introuvable », et l'écran ne montre que les actions que le rôle permet.
 
+mod cours;
 mod espace;
 mod fichiers;
 pub mod modele;
@@ -17,6 +18,7 @@ use leptos_meta::Title;
 use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
 
+use self::cours::NouveauxEspaces;
 use self::espace::BoutonTelecharger;
 use self::modele::{libelle_droit, libelle_role, taille_lisible};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -39,6 +41,11 @@ pub fn PageDocuments() -> impl IntoView {
     let libelle = RwSignal::new(String::new());
     let ecriture = Ecriture::nouveau(Callback::new(move |_| espaces.refetch()));
     let aller = use_navigate();
+    let autres = RwSignal::new(false);
+    let ouvrir_espace = {
+        let aller = aller.clone();
+        Callback::new(move |id: uuid::Uuid| aller(&format!("{ADRESSE}/{id}"), Default::default()))
+    };
 
     let creer = Callback::new(move |_| {
         let nom = libelle.get_untracked().trim().to_string();
@@ -66,6 +73,9 @@ pub fn PageDocuments() -> impl IntoView {
             <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| { libelle.set(String::new()); nouveau.set(true); })>
                 "Nouvel espace partagé"
             </Bouton>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| autres.set(true))>
+                "Projet ou classe"
+            </Bouton>
         </div>
         <h2>"Espaces"</h2>
         {move || match espaces.get() {
@@ -84,6 +94,14 @@ pub fn PageDocuments() -> impl IntoView {
                 view! { <ListePartages partages=l/> }.into_any()
             }
         }}
+        <Dialogue ouvert=autres titre="Projet ou classe" id="doc-autres">
+            <Show when=move || autres.get()>
+                <NouveauxEspaces aller=ouvrir_espace/>
+            </Show>
+            <div class="ui-dialogue__actions">
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| autres.set(false))>"Fermer"</Bouton>
+            </div>
+        </Dialogue>
         <Dialogue ouvert=nouveau titre="Nouvel espace partagé" id="doc-nouvel-espace">
             <ChampTexte id="doc-espace-nom" libelle="Nom de l'espace" valeur=libelle requis=true/>
             <p>"Vous pourrez ensuite inviter des collègues depuis l'espace."</p>
