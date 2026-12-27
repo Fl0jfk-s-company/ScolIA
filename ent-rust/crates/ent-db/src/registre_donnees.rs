@@ -691,8 +691,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_cdi_abonnement", "vie_pratique", Portee::Etablissement),
     t("ent_cdi_autorite", "vie_pratique", Portee::Etablissement),
     t("ent_cdi_avis", "vie_pratique", Portee::Etablissement).perso(),
-    t("ent_cdi_avis_envoi", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_cdi_avis_reglage", "vie_pratique", Portee::Etablissement),
+    t("ent_cdi_avis_trace", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_cdi_commande", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_cdi_commande_ligne", "vie_pratique", Portee::Etablissement),
     t("ent_cdi_compteur", "vie_pratique", Portee::Etablissement),
@@ -2184,11 +2184,11 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_san_appel_famille", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_san_attestation", "sante", Portee::Etablissement).perso(),
     t("ent_san_cercle_membre", "sante", Portee::Etablissement).perso(),
+    // Socle 34, lot S9 (7500) : durées de conservation réglées par l'établissement.
+    t("ent_san_conservation", "sante", Portee::Etablissement).perso(),
     // Socle 34, lot S2c (6412) : consignes fonctionnelles (codes, audiences, dates ; aucun texte libre).
     t("ent_san_consigne", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_san_consigne_audience", "sante", Portee::Etablissement).perso().sante().export(),
-    // Socle 34, lot S9 (7500) : durées de conservation réglées par l'établissement.
-    t("ent_san_conservation", "sante", Portee::Etablissement).perso(),
     // Socle 34, lot S8 (6440) : situations sanitaires, cas, évictions, exports de contacts pour l'ARS.
     t("ent_san_crise", "sante", Portee::Etablissement).perso(),
     t("ent_san_crise_cas", "sante", Portee::Etablissement).perso().sante().export(),

@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS public.ent_cdi_avis_reglage (
     modifie_par             UUID
 );
 
-CREATE TABLE IF NOT EXISTS public.ent_cdi_avis_envoi (
+CREATE TABLE IF NOT EXISTS public.ent_cdi_avis_trace (
     id                UUID PRIMARY KEY,
     etablissement_id  UUID NOT NULL,
     sorte             TEXT NOT NULL,
@@ -19,8 +19,8 @@ CREATE TABLE IF NOT EXISTS public.ent_cdi_avis_envoi (
     destinataires     INTEGER NOT NULL,
     cree_le           TIMESTAMPTZ NOT NULL DEFAULT now(),
     envoye_par        UUID,
-    CONSTRAINT ent_cdi_avis_envoi_sorte_chk CHECK (sorte IN ('rappel', 'retard_famille', 'retard_pp', 'reservation', 'manuel_a_rendre')),
-    CONSTRAINT ent_cdi_avis_envoi_cle_uniq UNIQUE (etablissement_id, cle)
+    CONSTRAINT ent_cdi_avis_trace_sorte_chk CHECK (sorte IN ('rappel', 'retard_famille', 'retard_pp', 'reservation', 'manuel_a_rendre')),
+    CONSTRAINT ent_cdi_avis_trace_cle_uniq UNIQUE (etablissement_id, cle)
 );
 
-SELECT ent_rls_poser(ARRAY['ent_cdi_avis_reglage', 'ent_cdi_avis_envoi']);
+SELECT ent_rls_poser(ARRAY['ent_cdi_avis_reglage', 'ent_cdi_avis_trace']);

@@ -6,11 +6,11 @@ use crate::sante_s9::{Detruire, FixerDuree, LigneADetruire, PoserGel, PreparerLi
 use chrono::Duration;
 use uuid::Uuid;
 
-async fn consigne(pool: &sqlx::PgPool, etab: Uuid, eleve: Uuid, par: Uuid, du: chrono::NaiveDate, au: chrono::NaiveDate) -> Uuid {
+async fn consigne(pool: &sqlx::PgPool, etab: Uuid, eleve: Uuid, par: Uuid, code: &str, du: chrono::NaiveDate, au: chrono::NaiveDate) -> Uuid {
     let id = Uuid::new_v4();
     sqlx::query("INSERT INTO ent_san_consigne (id, etablissement_id, eleve_id, code, source, motif_manuelle, du, au, publie_par)
-                 VALUES ($1, $2, $3, 'eviter_chaleur', 'manuelle', 'mesure_temporaire', $4, $5, $6)")
-        .bind(id).bind(etab).bind(eleve).bind(du).bind(au).bind(par).execute(pool).await.unwrap();
+                 VALUES ($1, $2, $3, $7, 'manuelle', 'mesure_temporaire', $4, $5, $6)")
+        .bind(id).bind(etab).bind(eleve).bind(du).bind(au).bind(par).bind(code).execute(pool).await.unwrap();
     sqlx::query("INSERT INTO ent_san_consigne_audience (etablissement_id, consigne_id, audience) VALUES ($1, $2, 'professeurs')")
         .bind(etab).bind(id).execute(pool).await.unwrap();
     id
@@ -31,8 +31,8 @@ async fn s9_echus_gel_destruction_confirmee_et_journal() {
     let eleve = cast.eleves[2].id;
 
     // Une consigne et un passage anciens, une consigne encore valable.
-    let vieille = consigne(pool, etab, eleve, inf, jour - Duration::days(900), jour - Duration::days(850)).await;
-    let recente = consigne(pool, etab, eleve, inf, jour, jour + Duration::days(30)).await;
+    let vieille = consigne(pool, etab, eleve, inf, "eviter_chaleur", jour - Duration::days(900), jour - Duration::days(850)).await;
+    let recente = consigne(pool, etab, eleve, inf, "eviter_latex", jour, jour + Duration::days(30)).await;
     let passage = Uuid::new_v4();
     sqlx::query("INSERT INTO ent_san_mouvement (id, etablissement_id, eleve_id, origine, arrivee_le, arrivee_saisie_le,
                      arrivee_par, issue, issue_le, issue_saisie_le, issue_par)
@@ -114,7 +114,7 @@ async fn s9_dossier_de_liaison_avec_accord() {
     let pool = ent.pool_verif();
     let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
     let eleve = cast.eleves[0].id;
-    consigne(pool, etab, eleve, inf, jour, jour + Duration::days(30)).await;
+    consigne(pool, etab, eleve, inf, "ascenseur", jour, jour + Duration::days(30)).await;
 
     assert!(interdit(ent.sante_liaison_accords_for_actor(etab, prof, "prof", eleve).await));
     let a = ent.sante_liaison_accords_for_actor(etab, inf, INF, eleve).await.unwrap();

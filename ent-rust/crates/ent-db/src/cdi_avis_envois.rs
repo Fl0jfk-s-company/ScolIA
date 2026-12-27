@@ -230,7 +230,7 @@ async fn proposes_tx(c: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Resul
             format!("{n} manuel(s) scolaire(s) sont à rendre à l'établissement."),
         ));
     }
-    let partis: Vec<String> = sqlx::query_scalar("SELECT cle FROM ent_cdi_avis_envoi WHERE etablissement_id = $1")
+    let partis: Vec<String> = sqlx::query_scalar("SELECT cle FROM ent_cdi_avis_trace WHERE etablissement_id = $1")
         .bind(etab)
         .fetch_all(&mut *c)
         .await
@@ -289,7 +289,7 @@ impl PgEnt {
                 cle: format!("cdi:avis:{}", p.dto.cle),
             };
             notifier_comptes(&mut tx, &avis, &p.comptes).await?;
-            sqlx::query("INSERT INTO ent_cdi_avis_envoi (id, etablissement_id, sorte, cle, objet_id, destinataires, envoye_par) VALUES ($1,$2,$3,$4,$5,$6,$7)")
+            sqlx::query("INSERT INTO ent_cdi_avis_trace (id, etablissement_id, sorte, cle, objet_id, destinataires, envoye_par) VALUES ($1,$2,$3,$4,$5,$6,$7)")
                 .bind(Uuid::new_v4())
                 .bind(etab)
                 .bind(&p.dto.sorte)
