@@ -1183,7 +1183,10 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::regles::routes());
     let r = r.merge(crate::transversaux::routes()).merge(crate::specialites::routes()).merge(crate::repartition::routes());
     // Périscolaire et transports (socle 43, lots P0 et T0 : `periscolaire.rs`).
-    let r = r.merge(crate::periscolaire::routes());
+    let r = r.merge(crate::periscolaire::routes()).merge(crate::periscolaire_services::routes());
+    // Association sportive (socle 43, lot PS4 : `association_sportive.rs`).
+    let r = r.merge(crate::association_sportive::routes());
+    let r = r.merge(crate::periscolaire_regles::routes());
     // Planning de service des personnels non enseignants (socle 6, lot P15a : `personnels_planning.rs`).
     let r = r.merge(crate::personnels_planning::routes());
     // Renouvellement d'un engagement (socle 6, lot P16a : `personnels_renouvellement.rs`).

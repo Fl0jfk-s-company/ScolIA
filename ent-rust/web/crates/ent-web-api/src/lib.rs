@@ -250,6 +250,7 @@ mod batiment;
 pub use batiment::FichierBatiment;
 mod annuaire_tel;
 mod appel_hors_ligne;
+mod association_sportive;
 mod automatismes;
 mod dispenses_presence;
 mod dossier_annuel;
@@ -287,6 +288,8 @@ mod paie_rh_suivi;
 mod paie_rh_temps;
 mod paie_virements;
 mod periscolaire;
+mod periscolaire_regles;
+mod periscolaire_services;
 mod personnels_depart;
 mod personnels_equipes;
 mod personnels_installation;
@@ -677,6 +680,7 @@ pub use instances_l28::{
 };
 pub use invitations::adresse_export_invitation;
 pub use partenariats::adresse_export_partenariat;
+pub use periscolaire_services::adresse_export_autorite;
 pub use postbac::{
     AnneeCrousApi, BeneficeBts, CandidatBts, CandidatProposeBts, CfaPartenaire, Choix, ClasseBts,
     Colle, Colloscope, ConventionCpge, DemandeJustificatifApi, DemandeSuivieApi,

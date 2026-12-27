@@ -33,6 +33,7 @@ const ADRESSES_VERIFIEES: &[&str] = &[
     "ent_web_api::lien_fichier_duerp(id)", // préfixe du relais, test de `ent-web-api`
     "ent_web_api::lien_preuve_diffusion(id)", // test de `ent-web-api`
     "chemin_fichier(dossier_id, &p.code)", // pièces d'inscription (contrôle 2)
+    "move || adresse_export_autorite(&organisateur.get())", // test de `ent-web-api`
 ];
 
 /// Une adresse écrite sur place sous `/web/api`, ou un contenu `data:`, se vérifie d'elle-même.

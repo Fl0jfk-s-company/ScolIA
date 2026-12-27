@@ -89,6 +89,7 @@ fn Corps(gerer: bool) -> impl IntoView {
             }.into_any(),
         }}
         {gerer.then(|| view! { <NouvelleLigne ecriture=ecriture/> })}
+        <super::services::ServicesTransports gerer=gerer/>
     }
 }
 

@@ -1000,7 +1000,15 @@ pub mod regles_auto_db;
 pub mod regles_controles;
 pub mod regles_pilotage;
 pub mod periscolaire;
+pub mod periscolaire_soir;
 pub mod periscolaire_suites;
+/// Socle 43, PS4 : association sportive.
+pub mod association_sportive;
+mod periscolaire_reconduction;
+mod periscolaire_regles;
+mod periscolaire_tirage;
+pub mod periscolaire_services;
+pub mod partenariats_convention;
 pub mod personnels_planning;
 pub mod personnels_renouvellement;
 pub mod personnels_revue;
@@ -1646,6 +1654,12 @@ mod tests_paiements_p6bc;
 mod tests_periscolaire;
 #[cfg(all(test, feature = "labo"))]
 mod tests_periscolaire_suites;
+#[cfg(all(test, feature = "labo"))]
+mod tests_periscolaire_services;
+#[cfg(all(test, feature = "labo"))]
+mod tests_association_sportive;
+#[cfg(all(test, feature = "labo"))]
+mod tests_periscolaire_regles;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p15;
 #[cfg(all(test, feature = "labo"))]

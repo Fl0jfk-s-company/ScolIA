@@ -432,3 +432,66 @@ pub struct PerturbationDto {
     pub retard_minutes: Option<i16>,
     pub eleves_concernes: i64,
 }
+
+// ---- Études et garderie (PS2, PS3) -------------------------------------------------------------------------------
+
+/// `GET /periscolaire/seances/{id}/attendus` : la liste proposée à l'appel (grille du jour et exceptions).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AttenduDto {
+    /// Inscription, ou présence exceptionnelle.
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_libelle: String,
+    /// Toujours `inscrit` (même forme qu'une inscription pour les applis).
+    pub etat: String,
+    /// Ajouté pour ce soir seulement.
+    pub ponctuel: bool,
+}
+
+/// `GET /periscolaire/activites/{id}/grille` : les jours où chaque inscrit reste.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GrilleLigneDto {
+    pub inscription_id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_libelle: String,
+    /// Jours ISO (1 = lundi … 7 = dimanche).
+    pub jours: Vec<i16>,
+}
+
+/// `POST /periscolaire/inscriptions/{id}/grille`.
+#[derive(Clone, Debug, Deserialize)]
+pub struct PoserGrilleBody {
+    pub jours: Vec<i16>,
+}
+
+/// `POST /periscolaire/seances/{id}/ponctuel` : `present`, `absent`, ou absent du corps pour revenir à la grille.
+#[derive(Clone, Debug, Deserialize)]
+pub struct PoserPonctuelBody {
+    pub eleve_id: Uuid,
+    #[serde(default)]
+    pub sens: Option<String>,
+}
+
+/// Une ligne du tableau « hors cours ce soir ».
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HorsCoursLigneDto {
+    pub eleve_id: Uuid,
+    pub eleve_libelle: String,
+    pub seance_id: Uuid,
+    pub activite_libelle: String,
+    pub nature: String,
+    pub heure_debut: NaiveTime,
+    pub heure_fin: NaiveTime,
+    /// Suppléant, sinon responsable ; absent = personne de désigné.
+    pub encadrant: Option<String>,
+    pub ponctuel: bool,
+    /// `attendu`, `present`, `absent`, `excuse`, `remis`, `ne_reste_pas`, `annulee`.
+    pub situation: String,
+}
+
+/// `GET /periscolaire/hors-cours?jour=`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HorsCoursDto {
+    pub jour: NaiveDate,
+    pub lignes: Vec<HorsCoursLigneDto>,
+}

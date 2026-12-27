@@ -80,6 +80,7 @@ public enum RegistreModules {
             PeriscolaireModules.declarationActivites,
             PeriscolaireModules.declarationTransport,
             PeriscolaireModules.declarationActivitesEnfant,
+            AssociationSportive.declaration,
             declarationNotifications,
             declarationPorteMonnaie,
             declarationRecus,

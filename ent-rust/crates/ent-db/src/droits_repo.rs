@@ -900,27 +900,29 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         // Lot P5 : remplacement en bloc SANS perdre l'historique. Les responsabilités actives qui ne sont plus
-        // dans la liste se terminent la veille (ou disparaissent si elles commençaient aujourd'hui) ; les
-        // nouveaux responsables commencent aujourd'hui, au jour de l'établissement.
+        // dans la liste se terminent la veille ; celles qui commençaient aujourd'hui ou plus tard sont closes à
+        // période vide (`au = du - 1`, migration 7299), jamais supprimées. Les nouveaux responsables commencent
+        // aujourd'hui, au jour de l'établissement.
         let (jour,): (NaiveDate,) = sqlx::query_as("SELECT ent_aujourdhui_etab($1)")
             .bind(etablissement_id)
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
         sqlx::query(
-            "DELETE FROM ent_groupe_responsable
+            "UPDATE ent_groupe_responsable SET au = du - 1, termine_par_user_id = $5
               WHERE etablissement_id = $1 AND groupe_id = $2 AND du >= $3
-                AND (au IS NULL OR au >= $3) AND NOT (user_id = ANY($4))",
+                AND (au IS NULL OR (au >= $3 AND au >= du)) AND NOT (user_id = ANY($4))",
         )
         .bind(etablissement_id)
         .bind(groupe_id)
         .bind(jour)
         .bind(&uniques)
+        .bind(actor_user_id)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
         sqlx::query(
-            "UPDATE ent_groupe_responsable SET au = $3 - 1
+            "UPDATE ent_groupe_responsable SET au = $3 - 1, termine_par_user_id = $5
               WHERE etablissement_id = $1 AND groupe_id = $2 AND du < $3
                 AND (au IS NULL OR au >= $3) AND NOT (user_id = ANY($4))",
         )
@@ -928,6 +930,7 @@ impl PgEnt {
         .bind(groupe_id)
         .bind(jour)
         .bind(&uniques)
+        .bind(actor_user_id)
         .execute(&mut *tx)
         .await
         .map_err(db)?;

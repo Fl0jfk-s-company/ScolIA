@@ -90,6 +90,7 @@ object RegistreEcrans {
         ecranRelancesFamilles,
         ecranVisiteurs,
         ecranPeriscolaire,
+        ecranAssociationSportive,
         ecranTransport,
         ecranActivitesEnfant,
         ecranNotifications,

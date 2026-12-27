@@ -152,9 +152,14 @@ pub const REPARTITION: &str = "/web/repartition";
 /// Activités périscolaires et transports (socle 43, lots P0 et T0).
 pub const PERISCOLAIRE: &str = "/web/periscolaire";
 pub const ACTIVITES_ENFANT: &str = "/web/activites-enfant";
+/// Socle 43 (PS4) : association sportive (personnel) et espace famille / élève. Chemins disjoints.
+pub const ASSOCIATION_SPORTIVE: &str = "/web/association-sportive";
+pub const MON_ASSOCIATION_SPORTIVE: &str = "/web/mon-as";
 pub const TRANSPORTS: &str = "/web/transports";
 /// Socle 43 (PS6) : mise en facturation des activités et attestations de présence.
 pub const FACTURATION_PERISCOLAIRE: &str = "/web/periscolaire/facturation";
+/// Tableau « hors cours ce soir » (socle 43).
+pub const HORS_COURS: &str = "/web/periscolaire/ce-soir";
 /// Inclusion (socle 35) : accueil du module, selon `GET /inclusion/mes-acces` (entrée proposée à qui a une capacité).
 pub const INCLUSION: &str = "/web/inclusion";
 /// Examens (socle 38, EX-W1) : tableau des sessions (`examens.session_gerer` ou `examens.parametrer`) ; calendrier
@@ -1502,11 +1507,20 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.personnel && moteur.peut_lire_periscolaire() {
         v.push(entree("Périscolaire", PERISCOLAIRE, NomIcone::Agenda));
+        v.push(entree("Hors cours ce soir", HORS_COURS, NomIcone::Agenda));
     }
     if droits.personnel && moteur.peut_gerer_periscolaire() && moteur.peut_gerer_facturation() {
         v.push(entree(
             "Facturation périscolaire",
             FACTURATION_PERISCOLAIRE,
+            NomIcone::Agenda,
+        ));
+    }
+    // PS4 : direction, vie scolaire et professeurs (le serveur limite un encadrant à ses équipes).
+    if droits.personnel && (moteur.peut_lire_periscolaire() || moteur.a("notes.saisir")) {
+        v.push(entree(
+            "Association sportive",
+            ASSOCIATION_SPORTIVE,
             NomIcone::Agenda,
         ));
     }
@@ -1902,6 +1916,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree("Partenariats", PARTENARIATS, NomIcone::Annonce));
     }
     // Élève et responsables : leurs conventions de stage.
+    if droits.portail_famille || droits.mes_absences {
+        v.push(entree(
+            "Mon association sportive",
+            MON_ASSOCIATION_SPORTIVE,
+            NomIcone::Agenda,
+        ));
+    }
     if droits.portail_famille || droits.mes_absences {
         v.push(entree(
             "Conventions de stage",
@@ -2643,6 +2664,7 @@ mod tests {
                 CDI_FAMILLE,
                 FICHES_DIALOGUE,
                 MESSAGES,
+                MON_ASSOCIATION_SPORTIVE,
                 MES_CONVENTIONS_STAGE,
                 MES_PARTENARIATS,
                 REINSCRIPTION,
@@ -2747,6 +2769,7 @@ mod tests {
                 PARLER,
                 FICHES_DIALOGUE,
                 MESSAGES,
+                MON_ASSOCIATION_SPORTIVE,
                 MES_CONVENTIONS_STAGE,
                 MON_ORIENTATION,
                 REPAS_FAMILLE,
@@ -3373,6 +3396,7 @@ mod tests {
                 CDI_FAMILLE,
                 FICHES_DIALOGUE,
                 MESSAGES,
+                MON_ASSOCIATION_SPORTIVE,
                 MES_CONVENTIONS_STAGE,
                 MES_PARTENARIATS,
                 REINSCRIPTION,

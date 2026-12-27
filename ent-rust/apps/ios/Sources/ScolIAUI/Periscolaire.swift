@@ -73,7 +73,7 @@ private struct FeuilleAppel: View {
         List {
             Chargeur(modele: modele, cle: "appel-\(seanceId)", charger: {
                 let appel = try await modele.client!.appelActivite(seanceId)
-                let inscrits = try await modele.client!.inscriptionsActivite(appel.seance.activiteId)
+                let inscrits = try await modele.client!.attendusSeance(seanceId)
                 return direct((appel, inscrits))
             }) { donnees, _ in
                 Saisie(modele: modele, seanceId: seanceId, appel: donnees.0, inscrits: donnees.1)
@@ -104,7 +104,7 @@ private struct Saisie: View {
     var body: some View {
         let appeles = Periscolaire.inscritsAppeles(inscrits)
         if appeles.isEmpty {
-            Text("Aucun élève n'est inscrit à cette activité.")
+            Text("Aucun élève n'est attendu à cette séance.")
         } else {
             Section("Séance du \(dateFr(appel.seance.jour))") {
                 ForEach(appeles) { e in

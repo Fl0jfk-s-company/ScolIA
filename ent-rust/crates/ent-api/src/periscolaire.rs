@@ -34,6 +34,11 @@ pub fn routes() -> Router<AppState> {
         .route("/transports/import", post(importer))
         .route("/transports/lignes/{id}/avis", post(avis_transport))
         .route("/transports/perturbations", get(perturbations))
+        .route("/periscolaire/seances/{id}/attendus", get(attendus))
+        .route("/periscolaire/seances/{id}/ponctuel", post(poser_ponctuel))
+        .route("/periscolaire/activites/{id}/grille", get(grille))
+        .route("/periscolaire/inscriptions/{id}/grille", post(poser_grille))
+        .route("/periscolaire/hors-cours", get(hors_cours))
         .route("/periscolaire/seances/{id}/appel-assiduite", post(appel_assiduite))
         .route("/periscolaire/facturation", post(facturer))
         .route("/periscolaire/eleves/{id}/attestation", get(attestation))
@@ -197,4 +202,24 @@ struct JourQuery {
 
 async fn perturbations(State(s): State<AppState>, se: EntSession, Query(q): Query<JourQuery>) -> Res<Json<Vec<PerturbationDto>>> {
     s.ent.perturbations_transport_for_actor(se.etablissement_id, se.user_id, &se.role, q.jour).await.map(Json).map_err(map_db)
+}
+
+async fn attendus(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<AttenduDto>>> {
+    s.ent.attendus_seance_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
+}
+
+async fn poser_ponctuel(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<PoserPonctuelBody>) -> Res<Json<Vec<AttenduDto>>> {
+    s.ent.poser_ponctuel_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(Json).map_err(map_db)
+}
+
+async fn grille(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<GrilleLigneDto>>> {
+    s.ent.grille_soir_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
+}
+
+async fn poser_grille(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<PoserGrilleBody>) -> Res<Json<GrilleLigneDto>> {
+    s.ent.poser_grille_soir_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(Json).map_err(map_db)
+}
+
+async fn hors_cours(State(s): State<AppState>, se: EntSession, Query(q): Query<JourQuery>) -> Res<Json<HorsCoursDto>> {
+    s.ent.hors_cours_for_actor(se.etablissement_id, se.user_id, &se.role, q.jour).await.map(Json).map_err(map_db)
 }

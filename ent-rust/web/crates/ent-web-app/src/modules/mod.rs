@@ -21,6 +21,7 @@ pub mod apprentissage_mineurs;
 pub mod apprentissage_qualite;
 pub mod apprentissage_suivi;
 pub mod assiduite_vs;
+pub mod association_sportive;
 pub mod attestations;
 pub mod automatismes;
 pub mod batiment;

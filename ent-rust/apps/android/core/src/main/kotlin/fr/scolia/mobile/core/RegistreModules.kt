@@ -85,6 +85,7 @@ object RegistreModules {
         PeriscolaireModules.DECLARATION_ACTIVITES,
         PeriscolaireModules.DECLARATION_TRANSPORT,
         PeriscolaireModules.DECLARATION_ACTIVITES_ENFANT,
+        AssociationSportive.DECLARATION,
         DECLARATION_SUIVI_PERSONNEL,
         declarationNotifications,
         declarationPorteMonnaie,
