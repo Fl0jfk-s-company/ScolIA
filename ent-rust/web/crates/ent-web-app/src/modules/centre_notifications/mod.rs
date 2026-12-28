@@ -33,6 +33,8 @@ pub fn PageCentreNotifications() -> impl IntoView {
             sous_titre="Ce que l'établissement vous a signalé dans l'ENT.".to_string()
         >
             <LienBouton href=navigation::NOTIFICATIONS variante=Variante::Secondaire>"Régler mes notifications"</LienBouton>
+            <LienBouton href=navigation::MESSAGES_A_TOUS variante=Variante::Secondaire>"Messages à tous"</LienBouton>
+            <LienBouton href=navigation::ALERTES_URGENCE variante=Variante::Secondaire>"Alertes"</LienBouton>
         </EnTetePage>
         <Annonce message=annonce/>
         {move || match liste.get() {

@@ -27,6 +27,7 @@
 //!   les plafonds, jamais au-delà, même avec plusieurs expéditeurs.
 //! - *SMS* : désactivé par défaut (consentement explicite), jamais regroupé.
 
+use crate::ntf::retours::{garder_envoi, EnvoiAGarder, Garde};
 use crate::pg_err::map_sqlx;
 use crate::service::{EntDbError, PgEnt};
 use chrono::{DateTime, Duration, NaiveDateTime, NaiveTime, Utc};
@@ -948,6 +949,8 @@ enum Issue {
     Echec(String),
     Ignore(&'static str),
     Plafonne(&'static str),
+    /// Garde-fou nocturne (R-N54) : l'envoi repart en file pour cet instant.
+    Reporte(DateTime<Utc>),
 }
 
 /// Attente de verrou **cumulée d'un lot** (contre-revue, F1). Les avis d'un lot sont réclamés (`envoi`, `tentative_le`)
@@ -1132,6 +1135,10 @@ impl Expediteur {
         // 0. Socle 8 N1 : avis échus (délai de confirmation écoulé), remis dans l'ENT ; les canaux externes sont
         // transmis à l'ancien moteur, expédié aux étapes suivantes du même passage.
         crate::ntf::expedition::expedier_avis_dus(&self.pool, etab, maintenant).await?;
+        // 0c. N8 : relance par SMS des avis restés non lus, dans la fenêtre horaire.
+        crate::ntf::expedition::relancer_non_lus(&self.pool, etab, maintenant).await?;
+        // 0d. N13 : purge quotidienne, si l'établissement a validé ses durées.
+        crate::ntf::pilotage::purger_si_du(&self.pool, etab, maintenant).await?;
         // 0a. N9 : diffusions dont le délai d'annulation est écoulé.
         crate::ntf::diffusion_db::executer_dues(&self.pool, etab, maintenant).await?;
         // 0b. N2 : personnes sans compte (e-mail direct, adresse lue dans leur fiche au dernier moment).
@@ -1293,6 +1300,24 @@ impl Expediteur {
         use crate::ntf::expedition::IssueDirecte;
         if !self.mailer.is_ready() {
             return IssueDirecte::Ignore("canal_non_configure");
+        }
+        // Opposition, adresse en échec, canal suspendu (N5, N6). Une erreur de lecture n'envoie rien.
+        match self
+            .garder(
+                r.etablissement_id,
+                "email",
+                &r.destination,
+                "",
+                None,
+                &r.kind,
+                Utc::now(),
+            )
+            .await
+        {
+            Ok(Garde::Passe) => {}
+            Ok(Garde::Ecarte(m) | Garde::Plafonne(m)) => return IssueDirecte::Ignore(m),
+            Ok(Garde::Reporte(_)) => return IssueDirecte::Ignore("nuit"),
+            Err(err) => return IssueDirecte::Echec(err.to_string()),
         }
         let recu = self
             .mailer
@@ -1554,6 +1579,31 @@ impl Expediteur {
         Ok(ok.is_some())
     }
 
+    /// Garde-fous relus juste avant un envoi externe (socle 8, N5 et N6).
+    #[allow(clippy::too_many_arguments)]
+    async fn garder(
+        &self,
+        etab: Uuid,
+        canal: &str,
+        destination: &str,
+        texte: &str,
+        avis_id: Option<Uuid>,
+        kind: &str,
+        maintenant: DateTime<Utc>,
+    ) -> Result<Garde, EntDbError> {
+        let mut tx = TenantTx::begin(&self.pool, etab).await.map_err(db)?;
+        let envoi = EnvoiAGarder {
+            canal,
+            destination,
+            texte,
+            avis_id,
+            kind,
+        };
+        let verdict = garder_envoi(&mut tx, etab, envoi, maintenant).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(verdict)
+    }
+
     /// Envoie un message sur le canal de `e`. Réserve d'abord l'emplacement SMS.
     async fn expedier_un(
         &self,
@@ -1568,6 +1618,9 @@ impl Expediteur {
             return Ok(Issue::Ignore("destinataire_inconnu"));
         };
         drop(c);
+        let avis_id = (e.source_type.as_deref() == Some("evenement"))
+            .then_some(e.source_id)
+            .flatten();
         match e.canal.as_str() {
             "email" => {
                 let Some(to) = contacts.email else {
@@ -1575,6 +1628,23 @@ impl Expediteur {
                 };
                 if !self.mailer.is_ready() {
                     return Ok(Issue::Ignore("canal_non_configure"));
+                }
+                match self
+                    .garder(
+                        e.etablissement_id,
+                        "email",
+                        &to,
+                        "",
+                        avis_id,
+                        &e.kind,
+                        maintenant,
+                    )
+                    .await?
+                {
+                    Garde::Passe => {}
+                    Garde::Ecarte(m) => return Ok(Issue::Ignore(m)),
+                    Garde::Plafonne(m) => return Ok(Issue::Plafonne(m)),
+                    Garde::Reporte(quand) => return Ok(Issue::Reporte(quand)),
                 }
                 let (sujet, texte): (&str, &str) = if canal_externe_neutre(&e.kind) {
                     (SUJET_NEUTRE_EMAIL, TEXTE_NEUTRE_EMAIL)
@@ -1625,14 +1695,31 @@ impl Expediteur {
                 if !self.sms.is_ready() {
                     return Ok(Issue::Ignore("canal_non_configure"));
                 }
-                if let Some(motif) = self.reserver_sms(e, maintenant).await? {
-                    return Ok(Issue::Plafonne(motif));
-                }
                 let texte = if canal_externe_neutre(&e.kind) {
                     TEXTE_NEUTRE_SMS.to_string()
                 } else {
                     sms_texte(titre, corps)
                 };
+                match self
+                    .garder(
+                        e.etablissement_id,
+                        "sms",
+                        &tel,
+                        &texte,
+                        avis_id,
+                        &e.kind,
+                        maintenant,
+                    )
+                    .await?
+                {
+                    Garde::Passe => {}
+                    Garde::Ecarte(m) => return Ok(Issue::Ignore(m)),
+                    Garde::Plafonne(m) => return Ok(Issue::Plafonne(m)),
+                    Garde::Reporte(quand) => return Ok(Issue::Reporte(quand)),
+                }
+                if let Some(motif) = self.reserver_sms(e, maintenant).await? {
+                    return Ok(Issue::Plafonne(motif));
+                }
                 let r = self
                     .sms
                     .send(OutgoingSms {
@@ -1850,7 +1937,24 @@ impl Expediteur {
         bilan: &mut BilanExpedition,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
+        if let Issue::Reporte(quand) = issue {
+            bilan.reportes += 1;
+            let mut tx = TenantTx::begin(&self.pool, e.etablissement_id).await?;
+            sqlx::query(
+                "UPDATE ent_notification_envoi SET statut = 'en_attente', tentative_le = NULL, planifie_pour = $3
+                  WHERE etablissement_id = $1 AND id = $2 AND statut = 'envoi'",
+            )
+            .bind(e.etablissement_id)
+            .bind(e.id)
+            .bind(quand)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            tx.commit().await?;
+            return Ok(());
+        }
         let (statut, motif, mid) = match issue {
+            Issue::Reporte(_) => return Ok(()),
             Issue::Envoye(m) | Issue::Simule(m) if resume_id.is_some() => {
                 bilan.regroupes += 1;
                 ("regroupe", None, m)

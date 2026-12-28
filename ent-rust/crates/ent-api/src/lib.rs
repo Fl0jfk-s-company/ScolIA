@@ -312,6 +312,7 @@ mod agenda_programmes;
 mod agenda_reunion;
 mod agenda_sessions;
 mod communication_s28;
+mod ntf_pilotage_routes;
 mod ntf_routes;
 mod publications_an1a;
 mod publications_an2a;
