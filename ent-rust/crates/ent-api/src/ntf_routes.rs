@@ -60,6 +60,7 @@ pub fn routes() -> Router<AppState> {
         .route("/notifications/diffusions/{id}/relancer", post(diffusion_relancer))
         .route("/notifications/diffusions/{id}/suivi", get(diffusion_suivi))
         .route("/notifications/diffusions/{id}/lire", post(diffusion_lire))
+        .merge(crate::ntf_pilotage_routes::routes())
 }
 
 #[derive(Deserialize)]

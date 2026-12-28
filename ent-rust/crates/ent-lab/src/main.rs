@@ -1522,25 +1522,18 @@ async fn explorer_continuum_montee(
         confirmee.annee_scolaire, confirmee.statut.as_str()
     ));
 
-    let mails_reins = ent
-        .count_mails_kind(cast.etablissement_id, "reinscription_confirmee")
+    let avis_reins = ent
+        .count_avis_nature(
+            cast.etablissement_id,
+            "inscriptions.reinscription_confirmee",
+        )
         .await
         .map_err(|e| e.to_string())?;
-    if mails_reins < 1 {
-        return Err("SMTP confirmation réinscription attendu en outbox".into());
+    if avis_reins < 1 {
+        return Err("avis de confirmation de réinscription attendu".into());
     }
     r.geste(format!(
-        "SMTP confirmation réinscription dry-run → {mails_reins} mail(s) outbox"
-    ));
-    let push_reins = ent
-        .count_push_kind(cast.etablissement_id, "reinscription_confirmee")
-        .await
-        .map_err(|e| e.to_string())?;
-    if push_reins < 1 {
-        return Err("push confirmation réinscription attendu sur device Lily".into());
-    }
-    r.geste(format!(
-        "push confirmation réinscription dry-run → {push_reins} notif(s) outbox"
+        "avis réinscription → {avis_reins} avis de la brique"
     ));
 
     let narcissa_confirme = ent
@@ -5319,37 +5312,14 @@ async fn explorer_carnet(
     }
     r.geste("Lily reçoit la notif carnet dans sa messagerie");
 
-    let mails_carnet = ent
-        .count_mails_kind(cast.etablissement_id, "carnet")
+    let avis_carnet = ent
+        .count_avis_nature(cast.etablissement_id, "vie_scolaire.carnet_entree")
         .await
         .map_err(|e| e.to_string())?;
-    if mails_carnet < 1 {
-        return Err("SMTP carnet attendu en outbox (dry-run)".into());
+    if avis_carnet < 1 {
+        return Err("avis carnet attendu (brique de notifications)".into());
     }
-    if ent.mailer().count_with_subject_contains("Carnet") < 1 {
-        return Err("mailer mémoire doit tracer le sujet carnet".into());
-    }
-    r.geste(format!(
-        "SMTP carnet dry-run → {mails_carnet} mail(s) outbox"
-    ));
-
-    let sms_carnet = ent
-        .count_sms_kind(cast.etablissement_id, "carnet")
-        .await
-        .map_err(|e| e.to_string())?;
-    if sms_carnet < 1 {
-        return Err("SMS carnet attendu en outbox".into());
-    }
-    r.geste(format!("SMS carnet dry-run → {sms_carnet} SMS outbox"));
-
-    let push_carnet = ent
-        .count_push_kind(cast.etablissement_id, "carnet")
-        .await
-        .map_err(|e| e.to_string())?;
-    if push_carnet < 1 {
-        return Err("push carnet attendu sur device Lily".into());
-    }
-    r.geste(format!("push carnet dry-run → {push_carnet} notif(s) outbox"));
+    r.geste(format!("avis carnet → {avis_carnet} avis de la brique"));
 
     let interne = ent
         .creer_carnet_entree_for_actor(
@@ -9546,14 +9516,7 @@ async fn explorer_spine_notifications_famille(
         .map_err(|e| e.to_string())?;
     // Socle 26, BA0 (BD-03) : la décision de bourse ne notifie plus les responsables (lot BA2 : `aide.decision`).
     let _ = bourse.id;
-    let attendu: [(&str, Uuid); 5] = [
-        ("bulletin", bulletin.id),
-        ("doc_a_signer", doc.id),
-        ("facture", facture.id),
-        ("quittance", quittance.id),
-        ("conseil_decision", dossier.id),
-    ];
-    for (kind, source_id) in attendu {
+    for (kind, source_id) in [("facture", facture.id), ("quittance", quittance.id)] {
         if !mails
             .iter()
             .any(|m| m.kind == kind && m.source_id == Some(source_id))
@@ -9563,6 +9526,23 @@ async fn explorer_spine_notifications_famille(
             ));
         }
         r.geste(format!("notifié à la famille : {kind}"));
+    }
+    // Lot N11 : bulletin, document à signer et décision de conseil passent par la brique de notifications.
+    let _ = (bulletin.id, doc.id, dossier.id);
+    for nature in [
+        "evaluations.bulletin_publie",
+        "documents.a_signer",
+        "evaluations.conseil_decision",
+    ] {
+        if ent
+            .count_avis_nature(etab, nature)
+            .await
+            .map_err(|e| e.to_string())?
+            < 1
+        {
+            return Err(format!("spine famille : avis « {nature} » attendu"));
+        }
+        r.geste(format!("avis à la famille : {nature}"));
     }
 
     r.trou(

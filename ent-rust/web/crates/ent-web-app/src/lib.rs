@@ -802,6 +802,10 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("personnels/organigramme") view=modules::organigramme::PageOrganigramme/>
                         <Route path=path!("personnels/remplacements-surveillants") view=modules::remplacements_surveillants::PageRemplacementsSurveillants/>
                         <Route path=path!("mes-notifications") view=modules::centre_notifications::PageCentreNotifications/>
+                        <Route path=path!("notifications/suivi") view=modules::notifications::suivi::PageSuiviEnvois/>
+                        <Route path=path!("notifications/familles") view=modules::notifications::vie_scolaire::PageFamillesAPrevenir/>
+                        <Route path=path!("messages-a-tous") view=modules::notifications::diffusions::PageDiffusions/>
+                        <Route path=path!("alertes") view=modules::notifications::urgence::PageUrgence/>
                         <Route path=path!("mes-coordonnees") view=modules::mes_coordonnees::PageMesCoordonnees/>
                         <Route path=path!("personnes") view=modules::personnes::PagePersonnes/>
                         <Route path=path!("personnes/:id") view=modules::personnes::PageFichePersonne/>
