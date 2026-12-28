@@ -38,6 +38,7 @@ mod agenda_sessions;
 mod agenda_suite;
 mod appel;
 mod apprentissage_calendrier;
+mod apprentissage_financement;
 mod apprentissage_imports;
 mod apprentissage_mineurs;
 mod apprentissage_qualite;
@@ -632,6 +633,11 @@ pub use apprentissage_imports::{EcartImportApi, LigneImportApi, LigneImportEnvoi
 pub use apprentissage_mineurs::{
     AptitudeJeune, AtelierReglementeApi, CibleAtelierApi, ConformiteAtelier, InscritAtelierApi,
     PersonneInterneApi,
+};
+pub use apprentissage_financement::{
+    AFacturerApi, BaremeNpecApi, CertificatRealisationApi, DossierFinancementApi, EcheanceCfaApi,
+    FacturationGroupeeApi, FactureCfaApi, LigneRecapApi, RecapEmployeurApi, ReclamationCfaApi,
+    ReglageFinancementApi, RetenueApi, SansEmployeurApi,
 };
 pub use apprentissage_qualite::{
     BilanTaxeApi, ConvocationInstanceApi, HabilitationTaxeApi, ParticipantPerfectionnementApi,

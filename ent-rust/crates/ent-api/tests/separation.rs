@@ -1642,6 +1642,7 @@ const PUBLIQUES: &[(&str, &str)] = &[
     // expirant, révocable, débit limité) fait foi, l'établissement vient du jeton. Réponses identiques pour tout jeton refusé.
     // Maître d'apprentissage (socle 51, PBA9) : le jeton de son lien nominatif (empreinte seule en base, expirant, révocable,
     // journalisé, débit limité) fait foi ; l'établissement vient du jeton ; même réponse 404 pour tout lien refusé.
+    ("GET", "/apprentissage/maitre/{jeton}/assiduite"),
     ("GET", "/apprentissage/maitre/{jeton}/livret"),
     ("POST", "/apprentissage/maitre/{jeton}/livret"),
     ("GET", "/apprentissage/maitre/{jeton}/visites"),

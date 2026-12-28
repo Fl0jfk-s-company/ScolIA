@@ -51,6 +51,7 @@ struct EcranApprentissage: View {
                 ForEach(jours) { j in Ligne(titre: dateFr(j.jour), droite: Apprentissage.libelleLieu(j.lieu)) }
             }
         }
+        MesRecapsEmployeur(modele: modele)
         Chargeur(modele: modele, cle: "apprentissage-mes-contrats", charger: {
             do { return direct(try await modele.client!.mesContratsApprentissage()) }
             catch ErreurApi.interdit { return direct([MonContrat]()) }
@@ -85,6 +86,60 @@ struct EcranApprentissage: View {
                           droite: Apprentissage.libelleEtatContrat(c.etat))
                 }
             }
+        }
+    }
+}
+
+/// Ce qui part à l'employeur : l'apprenti le voit avant l'envoi et peut signaler une erreur.
+private struct MesRecapsEmployeur: View {
+    let modele: AppModele
+    @State private var version = 0
+
+    var body: some View {
+        Section("Envoyé à mon employeur") {
+            Chargeur(modele: modele, cle: "apprentissage-recaps-\(version)", charger: {
+                do { return direct(try await modele.client!.mesRecapsEmployeur()) }
+                catch ErreurApi.interdit { return direct([RecapEmployeur]()) }
+                catch ErreurApi.introuvable { return direct([RecapEmployeur]()) }
+            }) { liste, _ in
+                if liste.isEmpty { Text("Aucun récapitulatif pour le moment.") }
+                ForEach(liste) { r in UnRecapEmployeur(modele: modele, recap: r) { version += 1 } }
+            }
+        }
+    }
+}
+
+private struct UnRecapEmployeur: View {
+    let modele: AppModele
+    let recap: RecapEmployeur
+    let apres: () -> Void
+    @State private var texte = ""
+    @State private var message: String?
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Ligne(titre: "Semaine du \(dateFr(recap.du))", detail: recap.libelle)
+            if recap.lignes.isEmpty { Text("Aucune absence.") }
+            ForEach(Array(recap.lignes.enumerated()), id: \.offset) { _, l in
+                Ligne(titre: "\(dateFr(l.jour)) \(l.periode == "matin" ? "matin" : "après-midi")",
+                      detail: "\(l.minutesManquees) min", droite: l.justifiee ? "Justifiée" : "Non justifiée")
+            }
+            if recap.valideLe == nil {
+                TextField("Signaler une erreur", text: $texte)
+                Button("Envoyer") {
+                    Task {
+                        do {
+                            try await modele.client!.signalerRecapEmployeur(recap.id, texte: String(texte.prefix(500)))
+                            message = "Erreur signalée."
+                            apres()
+                        } catch {
+                            message = "Le signalement n'a pas pu être envoyé."
+                        }
+                    }
+                }
+                .disabled(texte.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            if let message { Text(message) }
         }
     }
 }

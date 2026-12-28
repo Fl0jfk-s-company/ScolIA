@@ -157,10 +157,10 @@ fn controler_niveau(niveau: Option<i16>) -> Result<(), EntDbError> {
 }
 
 /// Résultat de la résolution d'un lien employeur.
-struct LienResolu {
-    etab: Uuid,
-    lien: Uuid,
-    contrat: Uuid,
+pub(crate) struct LienResolu {
+    pub(crate) etab: Uuid,
+    pub(crate) lien: Uuid,
+    pub(crate) contrat: Uuid,
 }
 
 impl PgEnt {
@@ -648,7 +648,7 @@ impl PgEnt {
 
     /// Résout le jeton : lien non révoqué, non expiré, maître en fonction, contrat non clos. Tout échec est le même « introuvable »
     /// (R-PBA16) ; chaque consultation réussie est journalisée par `objet`.
-    async fn lien_resoudre(&self, tx: &mut sqlx::PgConnection, etab: Uuid, secret: &str, objet: &str) -> Result<LienResolu, EntDbError> {
+    pub(crate) async fn lien_resoudre(&self, tx: &mut sqlx::PgConnection, etab: Uuid, secret: &str, objet: &str) -> Result<LienResolu, EntDbError> {
         let ligne: Option<(Uuid, Uuid, Uuid)> = sqlx::query_as(
             "SELECT l.id, l.contrat_id, l.personne_id FROM ent_apprentissage_lien l \
               WHERE l.etablissement_id = $1 AND l.empreinte_jeton = $2 AND l.revoque_le IS NULL AND l.expire_le > now()",

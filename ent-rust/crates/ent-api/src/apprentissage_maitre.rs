@@ -23,6 +23,7 @@ type Res = Result<Response, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
+        .route("/apprentissage/maitre/{jeton}/assiduite", get(assiduite))
         .route("/apprentissage/maitre/{jeton}/livret", get(livret).post(livret_saisir))
         .route("/apprentissage/maitre/{jeton}/visites", get(visites))
         .route("/apprentissage/maitre/{jeton}/visites/{id}/confirmer", post(visite_confirmer))
@@ -66,6 +67,15 @@ async fn livret_saisir(State(st): State<AppState>, Path(jeton): Path<String>, Js
         .await
         .map_err(map_db)?;
     Ok(publique(json!({ "id": id }), StatusCode::CREATED))
+}
+
+async fn assiduite(State(st): State<AppState>, Path(jeton): Path<String>) -> Res {
+    let v = st.ent.lien_recaps(&jeton).await.map_err(map_db)?;
+    Ok(publique(json!(v.into_iter().map(crate::apprentissage_financement::recap_json).map(|mut r| {
+        // Le signalement de l'apprenti reste interne à l'établissement.
+        if let Some(o) = r.as_object_mut() { o.remove("signalement"); }
+        r
+    }).collect::<Vec<_>>()), StatusCode::OK))
 }
 
 async fn visites(State(st): State<AppState>, Path(jeton): Path<String>) -> Res {
