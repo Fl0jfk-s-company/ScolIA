@@ -2,19 +2,21 @@
 //!
 //! L'autorité est `ent-db` (`bourses_b0.rs`). **Aucun contrôle de rôle codé en dur ici.** Aucune réponse n'est mise en cache.
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{header, StatusCode};
+use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use ent_db::bourses_b0::{
     CampagneVue, CreerCampagne, DossierVue, HistoriqueDossierVue, InstruireDossier, MotiverDossier, OuvrirDossier,
 };
+use ent_db::upload::{PolitiqueFichiers, UsageFichier};
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::auth::EntSession;
-use crate::routes::map_db;
+use crate::routes::{attachment_response_dyn, map_db, tracer_acces};
 use crate::AppState;
 
 type Res<T> = Result<T, (StatusCode, String)>;
@@ -32,6 +34,11 @@ pub fn routes() -> Router<AppState> {
         .route("/eleves/{id}/bourses/dossiers", get(de_l_eleve))
         .route("/moi/bourses", get(mes_dossiers))
         .route("/bourses/dossiers/{id}/pieces", get(pieces).post(joindre_piece))
+        .route(
+            "/bourses/dossiers/{id}/pieces/depot",
+            post(deposer_piece).layer(DefaultBodyLimit::max(PolitiqueFichiers::depuis_env().limite_corps_base64(UsageFichier::Document))),
+        )
+        .route("/bourses/pieces/{id}/fichier", get(fichier_piece))
         .route("/bourses/pieces/{id}/retrait", post(retirer_piece))
         .route("/bourses/fonds", get(fonds).post(creer_fonds))
         .route("/bourses/fonds/{id}/plafond", post(plafond_fonds))
@@ -155,6 +162,19 @@ async fn joindre_piece(State(st): State<AppState>, s: EntSession, Path(id): Path
     st.ent.bourses_piece_joindre_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
+}
+
+async fn deposer_piece(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<ent_db::bourses_b2::DeposerPiece>) -> Res<(StatusCode, Json<ent_db::bourses_b2::PieceVue>)> {
+    st.ent.bourses_piece_deposer_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await
+        .map(|v| (StatusCode::CREATED, Json(v)))
+        .map_err(map_db)
+}
+
+async fn fichier_piece(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Response> {
+    let (doc, octets) = st.ent.bourses_piece_fichier_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    tracer_acces(&st, &s, "telechargement", "document", &format!("Téléchargement de la pièce de bourse {id}")).await?;
+    let (nom, mime) = ent_db::nom_fichier_document(&doc);
+    attachment_response_dyn(octets, &nom, &mime)
 }
 
 async fn retirer_piece(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ent_db::bourses_b2::PieceVue>> {

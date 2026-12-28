@@ -144,6 +144,7 @@ pub fn ChangementEtatCivil(eleve: Uuid, recharger: Callback<()>) -> impl IntoVie
                     options=options("Ne pas changer", &[("F", "Féminin"), ("M", "Masculin")])/>
                 <ChampTexte id="ec-naissance" libelle="Date de naissance" valeur=naissance genre="date"/>
                 <ChampTexte id="ec-commune" libelle="Commune de naissance" valeur=commune autocomplete="off"/>
+                <crate::noyau::adresse::SuggestionCommune commune=commune/>
                 <ChampTexte id="ec-effet" libelle="Date d'effet" valeur=effet genre="date" requis=true/>
                 <Selection id="ec-motif" libelle="Motif" valeur=motif options=options("Choisir…", &MOTIFS_CHANGEMENT) requis=true/>
                 <ZoneTexte id="ec-precision" libelle="Précision (obligatoire pour « Autre »)" valeur=texte/>

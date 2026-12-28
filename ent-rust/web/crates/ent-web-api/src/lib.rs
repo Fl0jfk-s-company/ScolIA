@@ -182,6 +182,8 @@ pub use inclusion::{
     SignatureVersionInclusion, VersionInclusion, VersionResumeInclusion,
 };
 mod echanges_ecrans;
+mod referentiels_globaux;
+pub use referentiels_globaux::{AdresseRef, CommuneRef};
 pub mod inclusion_dispositifs;
 pub mod inclusion_pilotage;
 pub mod inclusion_reprise;
@@ -677,17 +679,18 @@ pub use apprentissage_suivi::{
     ReferentApprentissage, StatutEffectif, TauxCentreApi,
 };
 pub use bourses::{
-    AideFamille, AidesFamille, AttributionAide, BilanRelances, CampagneBourse, CompteCandidat,
-    ConsultationCommission, DeliberationFonds, DemandeFonds, DemandeFondsCommission,
-    DemandeFondsFamille, DispositifAide, DossierBourse, DossierBourseFamille, DossierIncomplet,
-    EcheanceBourse, EcheanceBourseFamille, EchelonPilotage, FondsBourse, FondsCommission,
-    LigneBaremeBourse, MembreCommission, PilotageBourses, PrimeBourse, PrimeFamille,
-    QuotientBourse, RecoursBourse, ReglageMontantsBourse,
+    lien_piece_bourse, AideFamille, AidesFamille, AttributionAide, BilanRelances, CampagneBourse,
+    CompteCandidat, ConsultationCommission, DeliberationFonds, DemandeFonds,
+    DemandeFondsCommission, DemandeFondsFamille, DispositifAide, DossierBourse,
+    DossierBourseFamille, DossierIncomplet, EcheanceBourse, EcheanceBourseFamille, EchelonPilotage,
+    FondsBourse, FondsCommission, LigneBaremeBourse, MembreCommission, PieceBourse,
+    PilotageBourses, PrimeBourse, PrimeFamille, QuotientBourse, RecoursBourse,
+    ReglageMontantsBourse,
 };
 pub use discipline_d2::quotidien as discipline_quotidien;
 pub use echanges_ecrans::{
-    lien_export_onde, lien_export_oneroster, lien_export_parcoursup, lien_export_periode,
-    lien_export_sds,
+    lien_export_apple, lien_export_onde, lien_export_oneroster, lien_export_parcoursup,
+    lien_export_periode, lien_export_sds,
 };
 pub use ent_types::acces_traces as acces_traces_types;
 pub use ent_types::accueil_public as types_accueil_public;

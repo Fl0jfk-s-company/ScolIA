@@ -28,6 +28,27 @@ fn csv(entetes: &str, lignes: &[Vec<String>]) -> Vec<u8> {
     out.into_bytes()
 }
 
+fn cellule_apple(v: &str) -> String {
+    // Aucune formule si le fichier est ouvert dans un tableur, aucun saut de ligne.
+    let v: String = v.chars().filter(|c| !c.is_control()).collect();
+    let v = v.trim_start_matches(['=', '+', '-', '@']);
+    if v.contains([',', ';', ' ', '"', '\\']) {
+        format!("\"{}\"", v.replace('\\', "\\\\").replace('"', "\\\""))
+    } else {
+        v.to_string()
+    }
+}
+
+fn csv_apple(entetes: &str, lignes: &[Vec<String>]) -> Vec<u8> {
+    let mut out = String::from(entetes);
+    out.push('\n');
+    for l in lignes {
+        out.push_str(&l.iter().map(|c| cellule_apple(c)).collect::<Vec<_>>().join(","));
+        out.push('\n');
+    }
+    out.into_bytes()
+}
+
 /// Les fichiers de l'archive OneRoster, à partir des données déjà filtrées.
 pub(crate) struct Annuaire {
     pub etablissement: (Uuid, String),
@@ -123,6 +144,61 @@ impl Annuaire {
             ("classes.csv", classes),
             ("users.csv", users),
             ("enrollments.csv", enrollments),
+        ]
+        .into_iter()
+        .map(|(n, o)| (n.to_string(), o))
+        .collect()
+    }
+
+    /// Apple School Manager, les six modèles CSV d'Apple (UTF-8, fins de ligne `\n`, guillemets échappés par `\`).
+    /// Les en-têtes ne se renomment pas ; les noms de fichiers sont imposés.
+    pub(crate) fn fichiers_apple(&self) -> Vec<(String, Vec<u8>)> {
+        let lieu = self.etablissement.0.to_string();
+        let lieux = vec![vec![lieu.clone(), self.etablissement.1.clone()]];
+        let eleves: Vec<Vec<String>> = self
+            .eleves
+            .iter()
+            .map(|(id, prenom, nom, mail, _)| {
+                vec![id.to_string(), String::new(), prenom.clone(), String::new(), nom.clone(), String::new(), mail.clone(), mail.clone(), String::new(), lieu.clone()]
+            })
+            .collect();
+        let personnel: Vec<Vec<String>> = self
+            .enseignants
+            .iter()
+            .map(|(id, prenom, nom, mail, _)| {
+                vec![id.to_string(), String::new(), prenom.clone(), String::new(), nom.clone(), mail.clone(), mail.clone(), lieu.clone()]
+            })
+            .collect();
+        let cours: Vec<Vec<String>> = self
+            .classes
+            .iter()
+            .map(|(id, code, libelle)| vec![format!("cours-{id}"), code.clone(), libelle.clone(), lieu.clone()])
+            .collect();
+        let classes: Vec<Vec<String>> = self
+            .classes
+            .iter()
+            .map(|(id, code, _)| {
+                // Trois professeurs au plus par classe dans le modèle de base.
+                let mut profs: Vec<String> = self.enseignants.iter().filter(|e| e.4.contains(id)).take(3).map(|e| e.0.to_string()).collect();
+                profs.resize(3, String::new());
+                let mut l = vec![id.to_string(), code.clone(), format!("cours-{id}")];
+                l.append(&mut profs);
+                l.push(lieu.clone());
+                l
+            })
+            .collect();
+        let inscrits: Vec<Vec<String>> = self
+            .eleves
+            .iter()
+            .flat_map(|(eleve, _, _, _, ses)| ses.iter().map(move |c| vec![format!("{c}-{eleve}"), c.to_string(), eleve.to_string()]))
+            .collect();
+        [
+            ("locations.csv", csv_apple("location_id,location_name", &lieux)),
+            ("students.csv", csv_apple("person_id,person_number,first_name,middle_name,last_name,grade_level,email_address,sis_username,password_policy,location_id", &eleves)),
+            ("staff.csv", csv_apple("person_id,person_number,first_name,middle_name,last_name,email_address,sis_username,location_id", &personnel)),
+            ("courses.csv", csv_apple("course_id,course_number,course_name,location_id", &cours)),
+            ("classes.csv", csv_apple("class_id,class_number,course_id,instructor_id,instructor_id_2,instructor_id_3,location_id", &classes)),
+            ("rosters.csv", csv_apple("roster_id,class_id,student_id", &inscrits)),
         ]
         .into_iter()
         .map(|(n, o)| (n.to_string(), o))
@@ -473,6 +549,12 @@ impl PgEnt {
         self.livrer_annuaire(etab, actor, "sds", &a, a.fichiers_sds()).await
     }
 
+    /// Le même annuaire avec les modèles CSV d'Apple School Manager.
+    pub async fn exports_apple_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<u8>, EntDbError> {
+        let a = self.annuaire_a(etab, actor, role).await?;
+        self.livrer_annuaire(etab, actor, "apple", &a, a.fichiers_apple()).await
+    }
+
     async fn livrer_annuaire(
         &self,
         etab: Uuid,
@@ -583,6 +665,15 @@ mod tests {
         let sds = a.fichiers_sds();
         assert_eq!(sds.len(), 5);
         assert!(sds.iter().any(|x| x.0 == "roles.csv" && String::from_utf8_lossy(&x.1).contains("teacher")));
+        let apple = a.fichiers_apple();
+        assert_eq!(apple.len(), 6);
+        for (nom, o) in &apple {
+            let t = String::from_utf8(o.clone()).unwrap();
+            assert!(!t.contains('\r') && !t.contains(",=cmd"), "{nom}");
+            let n = t.lines().next().unwrap().matches(',').count();
+            assert!(t.lines().all(|l| l.matches(',').count() == n), "{nom}");
+        }
+        assert_eq!(cellule_apple("Sixième \"A\""), "\"Sixième \\\"A\\\"\"");
         let f = a.fichiers();
         assert_eq!(f.len(), 7);
         let texte = |n: &str| String::from_utf8(f.iter().find(|x| x.0 == n).unwrap().1.clone()).unwrap();

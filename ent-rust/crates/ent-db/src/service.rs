@@ -9945,6 +9945,15 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let doc = self
             .document_lisible_for_actor(etablissement_id, actor_user_id, role, document_id)
             .await?;
+        self.octets_du_document(role, doc).await
+    }
+
+    /// Le fichier d'un document dont l'appelant a **déjà** contrôlé la lecture (droit propre à son module).
+    pub(crate) async fn octets_du_document(
+        &self,
+        role: &str,
+        doc: EleveDocument,
+    ) -> Result<(EleveDocument, Vec<u8>), EntDbError> {
         let Some(key) = doc.storage_key.as_ref() else {
             return Err(EntDbError::FichierAbsent);
         };
@@ -9971,7 +9980,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Ok((doc, bytes));
         }
         if let Some(bytes) = self
-            .bulletin_du_document_sans_accompagnements(etablissement_id, role, doc.id)
+            .bulletin_du_document_sans_accompagnements(doc.etablissement_id, role, doc.id)
             .await?
         {
             return Ok((doc, bytes));

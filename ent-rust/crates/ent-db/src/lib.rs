@@ -1018,6 +1018,7 @@ pub mod structure_calendrier;
 pub mod calendrier_ics;
 pub mod echanges_memoire;
 pub mod echanges_ecrans;
+pub mod finances_periodes;
 pub mod referentiels_globaux;
 pub mod maquette;
 pub mod structure_etab;

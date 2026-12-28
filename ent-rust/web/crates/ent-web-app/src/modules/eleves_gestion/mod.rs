@@ -220,6 +220,7 @@ fn Identite(eleve: Uuid, recharger: Callback<()>) -> impl IntoView {
                     options=options("Ne pas changer", &[("F", "Féminin"), ("M", "Masculin")])/>
                 <ChampTexte id="id-naissance" libelle="Date de naissance" valeur=naissance genre="date"/>
                 <ChampTexte id="id-commune" libelle="Commune de naissance" valeur=commune autocomplete="off"/>
+                <crate::noyau::adresse::SuggestionCommune commune=commune/>
                 <Selection id="id-motif" libelle="Motif" valeur=motif options=options("Choisir…", &MOTIFS_CORRECTION) requis=true/>
                 <ZoneTexte id="id-precision" libelle="Précision (obligatoire pour « Autre »)" valeur=texte/>
                 <Bouton soumettre=true en_cours=Signal::derive(move || ecriture.en_cours.get())>"Corriger"</Bouton>

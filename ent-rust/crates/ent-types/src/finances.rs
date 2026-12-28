@@ -692,3 +692,58 @@ pub struct EspaceFamilleFinancesDto {
     pub comptes: Vec<CompteFoyerDto>,
     pub paiement_en_ligne: Option<EtatPaiementEnLigneDto>,
 }
+
+/// Un mois comptable (socle 24, lot F9).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeriodeComptableDto {
+    /// Premier jour du mois.
+    pub mois: chrono::NaiveDate,
+    pub close: bool,
+    pub rouverte: bool,
+    pub close_par: Option<String>,
+    pub close_le: Option<chrono::DateTime<chrono::Utc>>,
+    pub motif_reouverture: Option<String>,
+    /// Brouillons créés dans le mois (à voir avant de clore).
+    pub brouillons: i64,
+    /// Pièces et encaissements du mois pas encore exportés vers la comptabilité.
+    pub non_exportees: i64,
+    pub cloturable: bool,
+    pub reouvrable: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnomalieComptableDto {
+    pub code: String,
+    pub libelle: String,
+    pub bloquante: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeriodesComptablesDto {
+    pub periodes: Vec<PeriodeComptableDto>,
+    pub anomalies: Vec<AnomalieComptableDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeriodeBody {
+    pub mois: chrono::NaiveDate,
+    /// Exigé à la réouverture.
+    #[serde(default)]
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProduitsAvanceLigneDto {
+    pub categorie: String,
+    pub montant_centimes: i64,
+}
+
+/// Produits constatés d'avance à une date (FAC-198).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProduitsAvanceDto {
+    pub arret: chrono::NaiveDate,
+    pub total_centimes: i64,
+    pub lignes: Vec<ProduitsAvanceLigneDto>,
+    /// Montants annuels dont l'année scolaire n'est pas datée : à répartir à la main.
+    pub annuel_sans_periode_centimes: i64,
+}
