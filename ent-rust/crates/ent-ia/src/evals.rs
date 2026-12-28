@@ -546,6 +546,10 @@ const CAS_DECLARATION: &[(&str, &str)] = &[
         "5 j1 journee",
     ),
     ("Jean-Pierre sera absent du 3 au 5", "4 q3-q5 journee"),
+    // La date dite l'emporte sur le prochain lundi, et le mois dit sur le mois courant.
+    ("Inès sera absente lundi 11 janvier", "5 d11/1 journee"),
+    ("Tom absent du 3 au 5 mars", "2 d3/3-d5/3 journee"),
+    ("Tom absent du lundi 4 au mercredi 6", "2 q4-q6 journee"),
     ("Léa sera absente vendredi matin", "?01 j5 matin"),
     (
         "Léa Moreau ne sera pas là aujourd'hui",
@@ -605,6 +609,7 @@ fn jour(j: Jour) -> String {
         Jour::ApresDemain => "apresdemain".to_owned(),
         Jour::Semaine(n) => format!("j{n}"),
         Jour::Quantieme(n) => format!("q{n}"),
+        Jour::Date(n, m) => format!("d{n}/{m}"),
     }
 }
 

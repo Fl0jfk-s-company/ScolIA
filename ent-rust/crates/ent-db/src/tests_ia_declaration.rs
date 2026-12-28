@@ -151,4 +151,29 @@ async fn l_absence_annoncee_se_lit_puis_se_confirme() {
         )
         .await
         .is_err());
+
+    // Un dernier jour avant le premier est refusé dès la carte.
+    let mut inverse = parametres(cast.parent_lea.user_id);
+    inverse[3] = param("fin", Valeur::Date(jour.pred_opt().unwrap()));
+    inverse[4] = param("moment", Valeur::Code("journee".to_owned()));
+    assert!(ent
+        .ia_brouillon_preparer(etab, cpe, "cpe", COMMANDE_ABSENCE_DECLARER, inverse, None)
+        .await
+        .is_err());
+
+    // Une fiche protégée n'est ni proposée ni acceptée pour qui ne la voit pas.
+    let mut autre = parametres(cast.parent_lea.user_id);
+    let lendemain = Valeur::Date(jour.succ_opt().unwrap());
+    autre[2] = param("debut", lendemain.clone());
+    autre[3] = param("fin", lendemain);
+    crate::tests_eleve_revue_securite::proteger(&ent, &cast, cast.eleve_lea_id, &[]).await;
+    let p = ent
+        .ia_extraire_declaration(etab, cpe, "cpe", &format!("{prenom} sera absent demain"))
+        .await
+        .unwrap();
+    assert!(p.eleves.iter().all(|e| e.id != cast.eleve_lea_id));
+    assert!(ent
+        .ia_brouillon_preparer(etab, cpe, "cpe", COMMANDE_ABSENCE_DECLARER, autre, None)
+        .await
+        .is_err());
 }

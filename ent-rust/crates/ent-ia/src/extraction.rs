@@ -35,6 +35,8 @@ pub enum Jour {
     Semaine(u8),
     /// Quantième du mois (le mois est le courant, ou le suivant s'il est passé).
     Quantieme(u8),
+    /// Jour et mois dits (« le 15 mars ») : la prochaine fois que cette date tombe.
+    Date(u8, u8),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -269,6 +271,42 @@ const JOURS: [&str; 7] = [
     "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
 ];
 
+const MOIS: [&str; 12] = [
+    "janvier",
+    "fevrier",
+    "mars",
+    "avril",
+    "mai",
+    "juin",
+    "juillet",
+    "aout",
+    "septembre",
+    "octobre",
+    "novembre",
+    "decembre",
+];
+
+/// « 11 », « 1er », suivi ou non d'un mois ; rend aussi le nombre de mots lus. Une heure ou une durée n'est pas une date.
+fn quantieme(m: &[Mot], i: usize) -> Option<(Jour, usize)> {
+    let suite = m.get(i + 1).map(|x| x.t.as_str());
+    if matches!(
+        suite,
+        Some("h" | "heures" | "heure" | "minutes" | "minute" | "jours" | "semaines")
+    ) {
+        return None;
+    }
+    let n = m.get(i)?.t.trim_end_matches("er").parse::<u8>().ok()?;
+    if !(1..=31).contains(&n) {
+        return None;
+    }
+    Some(
+        match suite.and_then(|s| MOIS.iter().position(|x| *x == s)) {
+            Some(mois) => (Jour::Date(n, mois as u8 + 1), 2),
+            None => (Jour::Quantieme(n), 1),
+        },
+    )
+}
+
 fn jours(m: &[Mot]) -> Vec<Jour> {
     let mut v = Vec::new();
     let mut i = 0;
@@ -288,20 +326,26 @@ fn jours(m: &[Mot]) -> Vec<Jour> {
         {
             v.push(Jour::Aujourdhui);
         } else if let Some(j) = JOURS.iter().position(|j| *j == t) {
-            v.push(Jour::Semaine(j as u8 + 1));
+            // « lundi 11 janvier » : la date dite l'emporte sur le prochain lundi.
+            if let Some((date, lus)) = quantieme(m, i + 1) {
+                v.push(date);
+                i += lus;
+            } else {
+                v.push(Jour::Semaine(j as u8 + 1));
+            }
         } else if matches!(t, "du" | "au" | "le") {
-            let n = suivant(1).map(|s| s.trim_end_matches("er"));
-            // « le 3 » est une date ; « dans 3 » ou « 10 minutes » ne le sont pas.
-            if let Some(n) = n
-                .and_then(|s| s.parse::<u8>().ok())
-                .filter(|n| (1..=31).contains(n))
-                .filter(|_| !matches!(suivant(2), Some("h" | "heures" | "heure" | "minutes")))
-            {
-                v.push(Jour::Quantieme(n));
-                i += 1;
+            if let Some((date, lus)) = quantieme(m, i + 1) {
+                v.push(date);
+                i += lus;
             }
         }
         i += 1;
+    }
+    // « du 3 au 5 mars » : le mois dit à la fin vaut pour les deux jours.
+    if let [Jour::Quantieme(a), Jour::Date(b, mois)] = v[..] {
+        if a <= b {
+            v[0] = Jour::Date(a, mois);
+        }
     }
     v
 }

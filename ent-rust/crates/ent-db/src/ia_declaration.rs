@@ -68,6 +68,26 @@ pub(crate) fn date_de(jour: Jour, aujourdhui: NaiveDate) -> Option<NaiveDate> {
                     .with_day(u32::from(n))
             })
         }
+        Jour::Date(n, mois) => {
+            let en = |annee| NaiveDate::from_ymd_opt(annee, u32::from(mois), u32::from(n));
+            en(aujourdhui.year())
+                .filter(|d| *d >= aujourdhui)
+                .or_else(|| en(aujourdhui.year() + 1))
+        }
+    }
+}
+
+/// Premier et dernier jour : « du lundi au vendredi » dit un mercredi finit le vendredi qui suit ce lundi.
+pub(crate) fn periode_de(
+    debut: Option<Jour>,
+    fin: Option<Jour>,
+    aujourdhui: NaiveDate,
+) -> (Option<NaiveDate>, Option<NaiveDate>) {
+    let d = debut.and_then(|j| date_de(j, aujourdhui));
+    let f = fin.and_then(|j| date_de(j, aujourdhui));
+    match (d, f, fin) {
+        (Some(d), Some(f), Some(j)) if f < d => (Some(d), date_de(j, d)),
+        _ => (d, f),
     }
 }
 
@@ -161,15 +181,23 @@ impl PgEnt {
         let mut rangs = d.eleves.certains.clone();
         rangs.extend(d.eleves.ambigus.iter().flatten());
         let a_choisir = rangs.len() != 1;
+        // Trop d'homonymes : une liste coupée ferait choisir un autre élève, la personne précise le nom.
+        if rangs.len() > CANDIDATS_MAX {
+            return Ok(vide(None));
+        }
         let ids: Vec<Uuid> = rangs
             .iter()
-            .take(CANDIDATS_MAX)
             .filter_map(|r| eleves.get(*r).map(|e| e.0))
             .collect();
         // Un élève marqué « hors IA » n'est jamais proposé : sa déclaration se fait à l'écran.
-        let exclus = self.ia_exclus_parmi(etab, &ids).await?;
+        let mut exclus = self.ia_exclus_parmi(etab, &ids).await?;
+        // Ni un élève protégé que cette personne ne voit pas (sa fiche, sa classe et ses responsables lui sont cachés).
+        exclus.extend(
+            self.eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &ids)
+                .await?,
+        );
         let mut candidats = Vec::new();
-        for r in rangs.into_iter().take(CANDIDATS_MAX) {
+        for r in rangs {
             let Some(e) = eleves.get(r).filter(|e| !exclus.contains(&e.0)) else {
                 continue;
             };
@@ -182,11 +210,12 @@ impl PgEnt {
             });
         }
         tx.commit().await.map_err(db)?;
+        let (debut, fin) = periode_de(d.debut, d.fin, aujourdhui);
         Ok(PropositionDeclaration {
             eleves: candidats,
             a_choisir,
-            debut: d.debut.and_then(|j| date_de(j, aujourdhui)),
-            fin: d.fin.and_then(|j| date_de(j, aujourdhui)),
+            debut,
+            fin,
             moment: d.moment.code(),
             ..vide(None)
         })
@@ -201,6 +230,7 @@ impl PgEnt {
         params: &[Parametre],
     ) -> Result<(), EntDbError> {
         let eleve = param_uuid(params, "eleve_id")?;
+        self.exiger_eleve_visible(etab, acteur, role, eleve).await?;
         self.exiger_action_eleve(etab, acteur, role, Action::AbsencesDeclarer, eleve)
             .await?;
         if !self.ia_exclus_parmi(etab, &[eleve]).await?.is_empty() {
@@ -238,6 +268,9 @@ fn saisie(params: &[Parametre]) -> Result<Saisie, EntDbError> {
         moment: Moment::depuis_code(&code("moment")?).ok_or_else(|| refus("moment inconnu"))?,
         motif: code("motif")?,
     };
+    if s.fin < s.debut {
+        return Err(refus("le dernier jour précède le premier"));
+    }
     if s.debut != s.fin && s.moment != Moment::Journee {
         return Err(refus("une demi-journée ne porte que sur un seul jour"));
     }
@@ -397,5 +430,19 @@ mod tests {
             Some(jour(2026, 12, 30))
         );
         assert_eq!(date_de(Jour::Quantieme(3), lundi), Some(jour(2027, 1, 3)));
+        assert_eq!(
+            date_de(Jour::Date(15, 3), lundi),
+            Some(jour(2027, 3, 15)),
+            "le mois dit est respecté"
+        );
+        // « Du lundi au vendredi », dit un mercredi.
+        assert_eq!(
+            periode_de(
+                Some(Jour::Semaine(1)),
+                Some(Jour::Semaine(5)),
+                jour(2026, 12, 30)
+            ),
+            (Some(jour(2027, 1, 4)), Some(jour(2027, 1, 8)))
+        );
     }
 }
