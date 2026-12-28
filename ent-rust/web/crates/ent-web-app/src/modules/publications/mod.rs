@@ -330,6 +330,8 @@ fn LignePublication(
         a(ActionAuteur::Retirer),
     );
     let pour_apercu = p.clone();
+    // Validée par une autre personne : le même geste mène à la publication, son nom doit le dire.
+    let libelle_apercu = if p.statut == "validee" { "Relire et publier" } else { "Voir les destinataires" };
     let titre_acc = p.titre.clone();
     let suivre = peut_suivre(&p.statut);
     view! {
@@ -349,7 +351,7 @@ fn LignePublication(
                             variante=Variante::Secondaire
                             taille=Taille::Compacte
                             en_cours=ecriture.en_cours
-                            libelle_accessible=format!("Voir les destinataires de {titre_acc}")
+                            libelle_accessible=format!("{libelle_apercu} : {titre_acc}")
                             on_click=Callback::new(move |_| {
                                 let publication = publication.clone();
                                 ecriture.lancer(async move {
@@ -363,7 +365,7 @@ fn LignePublication(
                                 });
                             })
                         >
-                            "Voir les destinataires"
+                            {libelle_apercu}
                         </Bouton>
                     }
                 })}
