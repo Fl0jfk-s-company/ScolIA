@@ -213,7 +213,7 @@ private struct FilDeClasse: View {
         VStack(alignment: .leading, spacing: 4) {
             Text((m.deMoi ? "Moi" : m.auteur) + (m.auteurEleve ? " (élève)" : "") + " · " + Collegues.quand(m.creeLe))
                 .font(Academie.police(.caption)).foregroundStyle(.secondary)
-            Text(m.retire ? "Message retiré." : m.corps)
+            Text(FilsClasse.texte(m))
             if !m.signalements.isEmpty {
                 Text("Signalé : " + m.signalements.map(FilsClasse.libelleMotif).joined(separator: ", "))
                     .foregroundStyle(.red).font(Academie.police(.footnote))
@@ -222,7 +222,7 @@ private struct FilDeClasse: View {
                 if !m.retire && (d.peutModerer || m.deMoi) { Button("Retirer") { aRetirer = m } }
                 if !m.retire && !m.deMoi { Button("Signaler") { aSignaler = m } }
                 if !m.signalements.isEmpty {
-                    Button("Laisser le message") { agir { try await modele.client!.fcClasserSignalements(m.id) } }
+                    Button(m.retire ? "Classer le signalement" : "Laisser le message") { agir { try await modele.client!.fcClasserSignalements(m.id) } }
                 }
             }
             .font(Academie.police(.footnote))

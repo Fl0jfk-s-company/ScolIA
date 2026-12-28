@@ -123,7 +123,8 @@ $$;
 -- Qui participe aujourd'hui à un fil de classe ou de délégués (hors animateur, ajouté par l'appelant) :
 --   élèves : affectés à la classe (fil de classe) ou délégués et suppléants en mandat (fil de délégués), avec un
 --            compte, et non sortis de l'établissement ;
---   adultes : professeur principal de la classe (service ou mission) et CPE référent de la classe ou de son niveau.
+--   adultes : professeur principal de la classe (service ou mission) et CPE référent de la classe ou de son niveau,
+--            leur accès étant ouvert.
 CREATE OR REPLACE FUNCTION ent_msg_groupe_participants(p_etab UUID, p_classe UUID, p_nature TEXT, p_jour DATE)
 RETURNS TABLE (user_id UUID, est_eleve BOOLEAN)
 LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
@@ -146,7 +147,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
       FROM ent_service_enseignement s
       JOIN ent_classe k ON k.etablissement_id = s.etablissement_id AND k.id = s.classe_id AND k.annee_id = s.annee_id
      WHERE s.etablissement_id = p_etab AND s.classe_id = p_classe AND s.professeur_principal
-       AND s.prof_user_id IS NOT NULL AND s.etat IN ('ouvert', 'clos')
+       AND s.prof_user_id IS NOT NULL AND ent_acces_ouvert(s.prof_user_id, p_etab) AND s.etat IN ('ouvert', 'clos')
        AND (s.du IS NULL OR s.du <= p_jour) AND (s.au IS NULL OR s.au >= p_jour)
     UNION
     SELECT pe.user_id, false
@@ -156,7 +157,8 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
       JOIN ent_personne pe ON pe.etablissement_id = ag.etablissement_id AND pe.id = ag.personne_id
       JOIN ent_mission_perimetre p ON p.etablissement_id = m.etablissement_id AND p.mission_id = m.id
       JOIN ent_classe k ON k.etablissement_id = m.etablissement_id AND k.id = p_classe
-     WHERE m.etablissement_id = p_etab AND pe.user_id IS NOT NULL AND m.annule_le IS NULL
+     WHERE m.etablissement_id = p_etab AND pe.user_id IS NOT NULL AND ent_acces_ouvert(pe.user_id, p_etab)
+       AND m.annule_le IS NULL
        AND m.du <= p_jour AND (m.au IS NULL OR m.au >= p_jour)
        AND ((p.nature = 'classe' AND p.cible_id = k.id)
             OR (t.code = 'cpe_referent' AND p.nature = 'niveau' AND p.cible_id = k.niveau_id))

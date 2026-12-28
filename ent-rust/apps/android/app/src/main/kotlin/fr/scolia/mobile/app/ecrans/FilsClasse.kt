@@ -253,10 +253,10 @@ private fun FilDeClasse(modele: AppModele, id: String, retour: () -> Unit) {
                         "${m.auteur}${if (m.auteurEleve) " (élève)" else ""} · ${Collegues.quand(m.creeLe)}",
                         style = MaterialTheme.typography.labelMedium,
                     )
-                    Text(if (m.retire) "Message retiré." else m.corps)
+                    Text(FilsClasse.texte(m))
                     if (m.signalements.isNotEmpty()) {
                         Text("Signalé : " + m.signalements.joinToString(", ") { FilsClasse.libelleMotif(it) }, color = MaterialTheme.colorScheme.error)
-                        TextButton(onClick = { agir { client.fcClasserSignalements(m.id) } }, enabled = !envoi) { Text("Laisser le message") }
+                        TextButton(onClick = { agir { client.fcClasserSignalements(m.id) } }, enabled = !envoi) { Text(if (m.retire) "Classer le signalement" else "Laisser le message") }
                     }
                     Row {
                         if (!m.retire && (d.peutModerer || m.deMoi)) {

@@ -84,7 +84,7 @@ impl PgEnt {
             if niveau.as_deref().and_then(cycle_de_fin).is_none() {
                 continue;
             }
-            if self.c4_suit_la_classe(etab, actor, role, id).await? || self.c4_eleves_evalues(etab, actor, role, id, true).await? {
+            if self.c4_suit_la_classe(etab, actor, role, id).await? || self.c4_evalue_un_eleve(etab, actor, role, id).await? {
                 out.push((id, libelle));
             }
         }
@@ -110,13 +110,10 @@ impl PgEnt {
         Ok(l)
     }
 
-    async fn c4_eleves_evalues(&self, etab: Uuid, actor: Uuid, role: &str, classe: Uuid, un_suffit: bool) -> Result<bool, EntDbError> {
+    async fn c4_evalue_un_eleve(&self, etab: Uuid, actor: Uuid, role: &str, classe: Uuid) -> Result<bool, EntDbError> {
         for (eleve, _) in self.c4_eleves_de(etab, classe).await? {
             if self.autoriser_eleve(etab, actor, role, Action::CompetencesEvaluer, eleve).await? {
                 return Ok(true);
-            }
-            if un_suffit {
-                break;
             }
         }
         Ok(false)
@@ -360,6 +357,24 @@ impl PgEnt {
         Ok(())
     }
 
+    /// Dernière période de notes d'une année : sa publication ouvre le bilan aux familles.
+    async fn c4_derniere_periode(&self, etab: Uuid, annee: Uuid) -> Result<Option<Uuid>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let p = sqlx::query_scalar(
+            "SELECT p.id FROM ent_note_periode p
+               JOIN ent_annee_scolaire a ON a.etablissement_id = p.etablissement_id AND a.id = $2
+              WHERE p.etablissement_id = $1 AND p.date_fin BETWEEN a.date_debut AND a.date_fin
+              ORDER BY p.date_fin DESC, p.date_debut DESC, p.id LIMIT 1",
+        )
+        .bind(etab)
+        .bind(annee)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(p)
+    }
+
     async fn c4_exiger_chef(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
         if direction(role) && self.a_action_etablissement(etab, actor, role, Action::BulletinsPublier).await? {
             Ok(())
@@ -493,21 +508,31 @@ impl PgEnt {
         Ok(())
     }
 
-    /// Relance les responsables des élèves dont le bilan visé n'a aucune prise de connaissance (un avis neutre, une
-    /// fois par jour et par bilan). Rend le nombre d'avis préparés.
+    /// Relance les responsables des élèves dont le bilan visé **et visible d'eux** n'a aucune prise de connaissance (un
+    /// avis neutre, une fois par jour et par bilan). Rend le nombre d'avis préparés.
     pub async fn c4_relancer_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, classe: Uuid) -> Result<usize, EntDbError> {
         self.c4_exiger_chef(etab, actor, role).await?;
         let tableau = self.c4_classe_for_actor(etab, actor, role, classe).await?;
-        let a_relancer: Vec<(Uuid, Uuid)> = tableau
-            .lignes
-            .iter()
-            .filter(|l| l.statut == "vise" && l.connaissances == 0)
-            .filter_map(|l| l.bilan_id.map(|b| (l.eleve_id, b)))
-            .collect();
         let jour = self.aujourdhui_etablissement(etab).await?;
+        let derniere = self.c4_derniere_periode(etab, self.eva_annee_courante(etab).await?).await?;
+        let mut a_relancer: Vec<(Uuid, Uuid)> = Vec::new();
+        for l in tableau.lignes.iter().filter(|l| l.statut == "vise" && l.connaissances == 0) {
+            let Some(bilan) = l.bilan_id else { continue };
+            // Même condition que la lecture par la famille : le bulletin de la dernière période est publié.
+            let publiees = self.periodes_publiees_famille(etab, l.eleve_id).await?;
+            if derniere.is_some_and(|p| publiees.contains(&p)) {
+                a_relancer.push((l.eleve_id, bilan));
+            }
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut n = 0;
         for (eleve, bilan) in a_relancer {
+            // Un événement par jour : une relance réapparaît même si la précédente a été lue.
+            let evenement = {
+                use sha2::{Digest, Sha256};
+                let h = Sha256::digest(format!("bilan_cycle:{bilan}:{jour}").as_bytes());
+                Uuid::from_slice(&h[..16]).expect("16 octets")
+            };
             for r in crate::campagnes::responsables_de(&mut tx, etab, &[eleve]).await? {
                 crate::notifications::notifier_personne(
                     &mut tx,
@@ -526,7 +551,7 @@ impl PgEnt {
                         regroupable: false,
                         canaux_voulus: &["push"],
                     },
-                    bilan,
+                    evenement,
                     chrono::Utc::now(),
                 )
                 .await?;
@@ -541,6 +566,14 @@ impl PgEnt {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_fixture_mobile_a_la_forme_du_serveur() {
+        let p = format!("{}/../../contrat/mobile/bilans_cycle/liste.json", env!("CARGO_MANIFEST_DIR"));
+        let lu: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&p).expect(&p)).unwrap();
+        let l: Vec<BilanCycleDto> = serde_json::from_value(lu["corps"].clone()).unwrap();
+        assert_eq!(serde_json::to_value(l).unwrap(), lu["corps"]);
+    }
 
     #[test]
     fn seuls_les_niveaux_de_fin_de_cycle() {

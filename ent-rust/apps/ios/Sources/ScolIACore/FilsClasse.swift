@@ -9,29 +9,30 @@ public struct FcFil: Decodable, Identifiable, Hashable, Sendable {
     public let id: String
     public let nature: String
     public let titre: String
-    public let classeId: String
     public let classe: String
     public let animateur: String
     public let dernierMessageLe: String
-    public let dernierExtrait: String?
+    public let extrait: String?
     public let nonLus: Int
     public let muet: Bool
     public let quitte: Bool
     public let reponsesOuvertes: Bool
     public let clos: Bool
-    public let aSignalements: Bool
+    /// Signalements à traiter (0 pour un élève).
+    public let signalements: Int
 }
 
 public struct FcParticipant: Decodable, Sendable {
     public let nom: String
     public let eleve: Bool
+    public let animateur: Bool
 }
 
 public struct FcDetail: Decodable, Sendable {
     public let fil: FcFil
     public let participants: [FcParticipant]
     public let peutModerer: Bool
-    public let peutRepondre: Bool
+    public let peutEcrire: Bool
     public let peutQuitter: Bool
     public let raisonLectureSeule: String?
     public let mention: String
@@ -41,6 +42,7 @@ public struct FcMessage: Decodable, Identifiable, Sendable {
     public let id: String
     public let auteur: String
     public let auteurEleve: Bool
+    /// Vide si le message a été retiré ; un adulte garde le texte d'un message signalé.
     public let corps: String
     public let creeLe: String
     public let retire: Bool
@@ -102,9 +104,16 @@ public enum FilsClasse {
             "\(libelleNature(f.nature)) \(f.classe)",
             f.clos ? "Clos" : nil,
             f.quitte ? "Quitté" : nil,
-            f.aSignalements ? "Signalement à traiter" : nil,
-            f.dernierExtrait,
+            f.signalements > 0 ? "\(f.signalements) signalement(s) à traiter" : nil,
+            f.muet ? "En sourdine" : nil,
+            f.extrait,
         ].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// Texte d'un message : « retiré » pour tous ; ses mots restent lisibles des adultes s'il a été signalé.
+    public static func texte(_ m: FcMessage) -> String {
+        guard m.retire else { return m.corps }
+        return m.corps.isEmpty ? "Message retiré." : "Message retiré ; il disait : \(m.corps)"
     }
 
     public static func erreurMessage(_ saisie: String) -> String? {

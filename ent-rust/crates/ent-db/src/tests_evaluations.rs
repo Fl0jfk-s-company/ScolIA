@@ -1167,6 +1167,31 @@ async fn bilan_de_cycle_avis_visa_reouverture_et_connaissance() {
         .bind(b.id).execute(ent.pool_verif()).await.is_err());
     assert!(sqlx::query("UPDATE ent_bilan_cycle SET synthese = 'x' WHERE id = $1").bind(b.id).execute(ent.pool_verif()).await.is_err());
 
+    // Le rapprochement de deux fiches rattache l'acte visé sans le modifier.
+    for e in [m.eleves[1], eleve] {
+        sqlx::query("UPDATE ent_bilan_cycle SET eleve_id = $2 WHERE id = $1").bind(b.id).bind(e).execute(ent.pool_verif()).await.unwrap();
+    }
+
+    // Relance : rien tant que la famille ne peut pas lire (bulletin de la dernière période non publié).
+    assert_eq!(ent.c4_relancer_for_actor(etab, dir, "direction", m.classe).await.unwrap(), 0);
+
+    // Un professeur qui n'évalue qu'un élève de la classe, pas le premier de la liste, la voit quand même.
+    let tiers = cast.profs.iter().map(|p| p.user_id).find(|u| ![prof, m.autre_prof].contains(u)).expect("un troisième professeur");
+    let suit = |u| {
+        let ent = &ent;
+        async move { ent.c4_classes_for_actor(etab, u, "prof").await.unwrap().iter().any(|c| c.0 == m.classe) }
+    };
+    assert!(!suit(tiers).await);
+    let groupe = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_groupe (id, etablissement_id, annee_id, code, libelle) SELECT $1, $2, annee_id, 'C4G', 'C4G' FROM ent_classe WHERE id = $3")
+        .bind(groupe).bind(etab).bind(m.classe).execute(ent.pool_verif()).await.unwrap();
+    sqlx::query("INSERT INTO ent_affectation (id, etablissement_id, annee_id, eleve_id, groupe_id, date_debut, source)
+                 SELECT $1, $2, annee_id, $4, $3, ent_aujourdhui() - 1, 'saisie' FROM ent_groupe WHERE id = $3")
+        .bind(Uuid::new_v4()).bind(etab).bind(groupe).bind(m.eleves[2]).execute(ent.pool_verif()).await.unwrap();
+    ent.referentiel_creer_service(ADMIN, etab, CreerService { prof_user_id: tiers, matiere_id: None, classe_id: None, groupe_id: Some(groupe), professeur_principal: false })
+        .await.unwrap();
+    assert!(suit(tiers).await);
+
     // Retour papier, puis réouverture : version 2, ancienne conservée, rien de signé pour la nouvelle.
     ent.c4_connaissance_papier_for_actor(etab, dir, "direction", b.id, "Mme Martin").await.unwrap();
     ent.c4_connaissance_papier_for_actor(etab, dir, "direction", b.id, "Mme Martin").await.unwrap();

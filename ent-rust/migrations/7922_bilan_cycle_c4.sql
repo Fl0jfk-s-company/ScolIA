@@ -60,6 +60,10 @@ LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp
 AS $$
 BEGIN
+    -- Rapprochement de deux fiches du même élève : seul le rattachement change, l'acte reste tel qu'il a été visé.
+    IF TG_OP = 'UPDATE' AND to_jsonb(NEW) - 'eleve_id' - 'updated_at' = to_jsonb(OLD) - 'eleve_id' - 'updated_at' THEN
+        RETURN NEW;
+    END IF;
     IF OLD.statut = 'vise' AND NOT (TG_OP = 'UPDATE' AND NEW.version_no > OLD.version_no) THEN
         RAISE EXCEPTION 'bilan de cycle visé : il faut le rouvrir' USING ERRCODE = '23514';
     END IF;

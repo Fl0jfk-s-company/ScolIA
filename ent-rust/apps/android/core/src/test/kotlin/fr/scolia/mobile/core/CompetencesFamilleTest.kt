@@ -35,6 +35,17 @@ class CompetencesFamilleTest {
     }
 
     @Test
+    fun fixtures_du_bilan_de_cycle_decodees_par_le_vrai_client() = runTest {
+        ContratModule.verifier(
+            "bilans_cycle",
+            mapOf(
+                "liste" to { c -> assertEquals(3, c.bilansCycle("e1").single().composantes.single().niveau) },
+                "connaissance" to { c -> c.bilanPrendreConnaissance("e1", "b1") },
+            ),
+        )
+    }
+
+    @Test
     fun bilan_de_cycle_lu_et_libelle() {
         val j = """[{"id":"b","cycle":4,"synthese":"Bien","composantes":[{"composante":"MET_APP","niveau":3}],"pris_connaissance":true,"eleve_id":"e"}]"""
         val l = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString(kotlinx.serialization.builtins.ListSerializer(BilanCycle.serializer()), j)

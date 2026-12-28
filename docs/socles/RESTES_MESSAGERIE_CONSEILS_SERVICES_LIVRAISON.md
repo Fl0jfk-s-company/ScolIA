@@ -26,3 +26,13 @@ Branche `claude/project-thread-u86lve`, empilée sur le paquet 17 (PR 779). Migr
 
 ## Non vérifié ici
 - Écrans Compose Android (pas de SDK) et tout le Swift : seuls le cœur Android et le serveur ont été compilés et testés ; la CI compile les applications.
+
+## Contre-relecture du 2026-12-28
+
+Corrigé :
+- **iPhone** : l'écran des fils de classe attendait des champs que le serveur n'envoie pas (il n'aurait rien affiché). Fixtures partagées `contrat/mobile/messagerie_classes/` et `bilans_cycle/`, comparées au serveur et décodées par le web, Android et l'iPhone.
+- **Signalements** : un élève pouvait effacer la preuve en retirant son message ; les adultes gardent le texte d'un message signalé. Un adulte ne classe plus le signalement de son propre message. La direction et le CPE sont avisés quand l'auteur est un adulte ou qu'aucun adulte du fil n'a plus d'accès ; ils peuvent lire et modérer tout fil, et voient dans leur liste ceux où un signalement attend.
+- **Avis au téléphone** : le toucher ouvre les fils de classe, plus la messagerie des familles.
+- **Bilans de cycle** : un professeur de groupe voit la classe même s'il n'évalue pas le premier élève ; la relance n'écrit qu'aux familles qui peuvent lire le bilan ; rapprocher deux fiches d'un élève reste possible avec un bilan visé.
+- **Règles** : la purge du journal passe sous le verrou du balayage.
+- **CI** : jour de l'établissement au lieu de `CURRENT_DATE`, suppressions écrites en clair (garde des finances), registre des tables trié.

@@ -46,6 +46,7 @@ data class FcMessage(
     val auteur: String,
     @SerialName("auteur_eleve") val auteurEleve: Boolean = false,
     @SerialName("de_moi") val deMoi: Boolean = false,
+    /** Vide si le message a été retiré ; un adulte garde le texte d'un message signalé. */
     val corps: String = "",
     @SerialName("cree_le") val creeLe: String = "",
     val retire: Boolean = false,
@@ -122,6 +123,13 @@ object FilsClasse {
         if (f.muet) "en sourdine" else null,
         if (f.signalements > 0) "${f.signalements} signalement(s) à traiter" else null,
     ).joinToString(" · ")
+
+    /** Texte d'un message : « retiré » pour tous ; ses mots restent lisibles des adultes s'il a été signalé. */
+    fun texte(m: FcMessage): String = when {
+        !m.retire -> m.corps
+        m.corps.isEmpty() -> "Message retiré."
+        else -> "Message retiré ; il disait : ${m.corps}"
+    }
 
     fun erreurMessage(saisie: String): String? {
         val t = saisie.trim()

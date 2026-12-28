@@ -55,6 +55,15 @@ fn libelle_motif(code: &str) -> &'static str {
         .map_or("Autre", |(_, l)| *l)
 }
 
+/// « Retiré » pour tous ; ses mots restent lisibles des adultes s'il a été signalé (le serveur ne les rend qu'à eux).
+fn texte_message(m: &MessageFilClasse) -> String {
+    match (m.retire, m.corps.is_empty()) {
+        (false, _) => m.corps.clone(),
+        (true, true) => "Message retiré.".to_string(),
+        (true, false) => format!("Message retiré ; il disait : {}", m.corps),
+    }
+}
+
 fn libelle_nature(nature: &str) -> &'static str {
     if nature == "delegues" {
         "Délégués"
@@ -368,7 +377,7 @@ fn Bulle(m: MessageFilClasse, moderer: bool, ecriture: Ecriture) -> impl IntoVie
     view! {
         <li class="msg-bulle" class:msg-bulle--moi=m.de_moi>
             <p class="msg-bulle__entete">{format!("{de_qui} · {}", date_heure_paris(m.cree_le))}</p>
-            <p>{if m.retire { "Message retiré.".to_string() } else { m.corps.clone() }}</p>
+            <p>{texte_message(&m)}</p>
             {(!m.signalements.is_empty()).then(|| view! {
                 <p role="status">{format!("Signalé : {signales}")}</p>
                 <Bouton variante=Variante::Secondaire en_cours=occupe on_click=Callback::new(move |_| {
@@ -376,7 +385,7 @@ fn Bulle(m: MessageFilClasse, moderer: bool, ecriture: Ecriture) -> impl IntoVie
                         session::client().fils_classe_classer_signalements(id).await?;
                         Ok("Signalement classé.".to_string())
                     });
-                })>"Laisser le message"</Bouton>
+                })>{if m.retire { "Classer le signalement" } else { "Laisser le message" }}</Bouton>
             })}
             {(peut_retirer || peut_signaler).then(|| view! {
                 <details>
@@ -421,5 +430,22 @@ mod tests {
         assert_eq!(libelle_motif("inconnu"), "Autre");
         assert_eq!(libelle_nature("delegues"), "Délégués");
         assert_eq!(libelle_nature("classe"), "Classe");
+    }
+
+    #[test]
+    fn un_message_retire_garde_ses_mots_pour_l_adulte_seulement() {
+        // La fixture partagée avec les applis : un message signalé puis retiré, vu par un adulte.
+        let f: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../contrat/mobile/messagerie_classes/messages.json"
+        ))
+        .unwrap();
+        let mut l: Vec<MessageFilClasse> = serde_json::from_value(f["corps"].clone()).unwrap();
+        let mut m = l.remove(0);
+        assert_eq!(
+            texte_message(&m),
+            "Message retiré ; il disait : Texte signalé"
+        );
+        m.corps = String::new();
+        assert_eq!(texte_message(&m), "Message retiré.");
     }
 }

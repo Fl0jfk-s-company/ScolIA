@@ -253,14 +253,15 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                         if n > 0 {
                             tracing::info!(taches = n, "tâches créées par les règles");
                         }
+                        // Sous le même verrou : une seule instance purge le journal.
+                        if let Err(e) = ent.regles_journal_purger_partout().await {
+                            tracing::warn!("purge du journal des règles : {e}");
+                        }
                         Ok(n as i64)
                     })
                     .await;
                 if let Err(e) = r {
                     tracing::warn!("passage des règles : {e}");
-                }
-                if let Err(e) = ent.regles_journal_purger_partout().await {
-                    tracing::warn!("purge du journal des règles : {e}");
                 }
                 let r = ent
                     .tache_de_fond("controles.passage", &instance_id(), || async { Ok(ent.controles_passer_partout().await? as i64) })

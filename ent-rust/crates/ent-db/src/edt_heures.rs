@@ -48,7 +48,7 @@ impl PgEnt {
                     coalesce(cl.libelle, g.libelle, ''),
                     c.libelle,
                     round(c.heures_hebdo * 60 * $3 * (CASE WHEN c.semaines IN ('A', 'B') THEN 0.5 ELSE 1 END))::bigint,
-                    coalesce(sum(x.minutes) FILTER (WHERE x.jour < CURRENT_DATE), 0)::bigint,
+                    coalesce(sum(x.minutes) FILTER (WHERE x.jour < ent_aujourdhui_etab($1)), 0)::bigint,
                     coalesce(sum(x.minutes), 0)::bigint,
                     coalesce(array_agg(DISTINCT x.prof) FILTER (WHERE x.prof IS NOT NULL), '{}')
                FROM ent_cours c
@@ -101,7 +101,7 @@ mod tests {
             .await
             .unwrap();
         let cours = Uuid::new_v4();
-        sqlx::query("INSERT INTO ent_cours (id, etablissement_id, annee_id, libelle, classe_id, heures_hebdo, semaines, ouvert_le) VALUES ($1,$2,$3,'Atelier',$4,3,'A',CURRENT_DATE)")
+        sqlx::query("INSERT INTO ent_cours (id, etablissement_id, annee_id, libelle, classe_id, heures_hebdo, semaines, ouvert_le) VALUES ($1,$2,$3,'Atelier',$4,3,'A',ent_aujourdhui())")
             .bind(cours)
             .bind(etab)
             .bind(annee)

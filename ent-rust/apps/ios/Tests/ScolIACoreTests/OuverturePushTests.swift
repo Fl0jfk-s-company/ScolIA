@@ -5,6 +5,7 @@ import XCTest
 final class OuverturePushTests: XCTestCase {
     func testUnMessageOuvreLaMessagerieLeResteMesNotifications() {
         XCTAssertEqual(OuverturePush.module("messagerie").id, Module.messagerie.id)
+        XCTAssertEqual(OuverturePush.module("fils_classe").id, Module.filsClasse.id)
         XCTAssertEqual(OuverturePush.module("notifications").id, Module.notifications.id)
         XCTAssertEqual(OuverturePush.module("n'importe quoi").id, Module.notifications.id)
         XCTAssertEqual(OuverturePush.module(nil).id, Module.notifications.id)

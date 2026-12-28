@@ -224,14 +224,15 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         calculer(&mut tx, etab, derniers_mois(jour, MOIS_RECALCULES)[0]).await?;
         sqlx::query("SELECT set_config('ent.auto_journal_purge', 'on', true)").execute(&mut *tx).await.map_err(db)?;
-        const ECHUES: &str = "SELECT id FROM ent_auto_regle_execution WHERE etablissement_id = $1 AND cree_le < $2::date";
-        for table in ["ent_auto_regle_retour", "ent_auto_regle_execution_fait", "ent_auto_regle_execution_effet"] {
-            sqlx::query(&format!("DELETE FROM {table} WHERE etablissement_id = $1 AND execution_id IN ({ECHUES})"))
-                .bind(etab)
-                .bind(limite)
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?;
+        for sql in [
+            "DELETE FROM ent_auto_regle_retour WHERE etablissement_id = $1 AND execution_id IN
+                (SELECT id FROM ent_auto_regle_execution WHERE etablissement_id = $1 AND cree_le < $2::date)",
+            "DELETE FROM ent_auto_regle_execution_fait WHERE etablissement_id = $1 AND execution_id IN
+                (SELECT id FROM ent_auto_regle_execution WHERE etablissement_id = $1 AND cree_le < $2::date)",
+            "DELETE FROM ent_auto_regle_execution_effet WHERE etablissement_id = $1 AND execution_id IN
+                (SELECT id FROM ent_auto_regle_execution WHERE etablissement_id = $1 AND cree_le < $2::date)",
+        ] {
+            sqlx::query(sql).bind(etab).bind(limite).execute(&mut *tx).await.map_err(db)?;
         }
         let n = sqlx::query("DELETE FROM ent_auto_regle_execution WHERE etablissement_id = $1 AND cree_le < $2::date")
             .bind(etab)

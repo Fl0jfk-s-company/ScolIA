@@ -7,6 +7,8 @@
 //! * **Écrire** : les adultes du fil ; les élèves seulement si le réglage « élèves entre eux » de la messagerie le
 //!   permet pour cette nature (relu à **chaque envoi**) et si l'animateur n'a pas passé le fil en lecture seule.
 //! * **Modérer** : un adulte du fil retire un message ; un élève le signale. Aucun échange privé entre élèves.
+//!   La direction et la vie scolaire peuvent lire et modérer tout fil ; un signalement leur parvient quand il vise un
+//!   adulte ou que le fil n'a plus d'adulte. Un message signalé reste lisible des adultes après son retrait (preuve).
 
 use chrono::{DateTime, NaiveDate, Utc};
 use domain_eleve::DomainError;
@@ -123,7 +125,7 @@ pub struct MessageGroupe {
     pub auteur: String,
     pub auteur_eleve: bool,
     pub de_moi: bool,
-    /// Vide si le message a été retiré.
+    /// Vide si le message a été retiré ; un adulte garde le texte d'un message signalé.
     pub corps: String,
     pub cree_le: DateTime<Utc>,
     pub retire: bool,
@@ -189,7 +191,8 @@ fn eleves_peuvent_ecrire(reglage: EleveVersEleve, nature: &str) -> bool {
     }
 }
 
-/// Droits de `a` sur le fil ; `introuvable` pour qui n'est ni animateur ni participant aujourd'hui.
+/// Droits de `a` sur le fil ; `introuvable` pour qui n'est ni animateur, ni participant aujourd'hui, ni direction ou vie
+/// scolaire (un fil d'élèves n'est jamais sans adulte capable de le modérer).
 async fn droits(c: &mut PgConnection, a: ActeurGroupe<'_>, fil_id: Uuid) -> Result<Droits, EntDbError> {
     let eleve = a.est_eleve()?;
     let fil: LigneFil = sqlx::query_as(
@@ -216,7 +219,7 @@ async fn droits(c: &mut PgConnection, a: ActeurGroupe<'_>, fil_id: Uuid) -> Resu
     .await
     .map_err(db)?;
     let animateur = !eleve && fil.animateur_user_id == a.user_id;
-    if !participe && !animateur {
+    if !participe && !animateur && !a.ouvre_partout() {
         return Err(introuvable());
     }
     let quitte: bool = eleve
@@ -273,10 +276,16 @@ const SELECT_FIL: &str = "
       JOIN ent_classe c ON c.etablissement_id = g.etablissement_id AND c.id = g.classe_id
       JOIN ent_user u ON u.id = g.animateur_user_id
       LEFT JOIN ent_msg_groupe_etat e ON e.etablissement_id = g.etablissement_id AND e.groupe_fil_id = g.id AND e.user_id = $2
-     WHERE g.etablissement_id = $1
+     WHERE g.etablissement_id = $1";
+
+/// Mes fils ; pour la direction et la vie scolaire, aussi ceux où un signalement attend.
+const MES_FILS: &str = "
        AND ((NOT $4 AND g.animateur_user_id = $2)
             OR EXISTS (SELECT 1 FROM ent_msg_groupe_participants($1, g.classe_id, g.nature, $3) p
-                        WHERE p.user_id = $2 AND p.est_eleve = $4))";
+                        WHERE p.user_id = $2 AND p.est_eleve = $4)
+            OR ($5 AND EXISTS (SELECT 1 FROM ent_msg_groupe_signalement s
+                                 JOIN ent_msg_groupe_message x ON x.etablissement_id = s.etablissement_id AND x.id = s.message_id
+                                WHERE s.etablissement_id = $1 AND x.groupe_fil_id = g.id AND s.traite_le IS NULL)))";
 
 impl PgEnt {
     async fn groupe_tx(&self, etab: Uuid) -> Result<TenantTx<'_>, EntDbError> {
@@ -288,17 +297,19 @@ impl PgEnt {
         let eleve = a.est_eleve()?;
         let mut tx = self.groupe_tx(a.etablissement_id).await?;
         let jour = jour_etab(&mut tx, a.etablissement_id).await?;
-        let sql = format!("{SELECT_FIL} ORDER BY (g.clos_le IS NOT NULL), g.dernier_message_le DESC, g.id LIMIT 200");
+        let sql = format!("{SELECT_FIL} {MES_FILS} ORDER BY (g.clos_le IS NOT NULL), g.dernier_message_le DESC, g.id LIMIT 200");
         sqlx::query_as::<_, FilGroupe>(&sql)
             .bind(a.etablissement_id)
             .bind(a.user_id)
             .bind(jour)
             .bind(eleve)
+            .bind(a.ouvre_partout())
             .fetch_all(&mut *tx)
             .await
             .map_err(db)
     }
 
+    /// Le fil tel que le voit `a`, dont [`droits`] a déjà jugé l'accès.
     async fn groupe_fil_conn(&self, c: &mut PgConnection, a: ActeurGroupe<'_>, fil_id: Uuid) -> Result<FilGroupe, EntDbError> {
         let eleve = a.est_eleve()?;
         let jour = jour_etab(c, a.etablissement_id).await?;
@@ -458,11 +469,14 @@ impl PgEnt {
             corps: String,
             cree_le: DateTime<Utc>,
             retire: bool,
+            signale: bool,
             signalements: Option<Vec<String>>,
         }
         let mut l = sqlx::query_as::<_, L>(
             "SELECT x.id, u.display_name AS auteur, x.auteur_eleve, x.auteur_user_id, x.corps, x.cree_le,
                     x.retire_le IS NOT NULL AS retire,
+                    EXISTS (SELECT 1 FROM ent_msg_groupe_signalement s
+                             WHERE s.etablissement_id = $1 AND s.message_id = x.id) AS signale,
                     CASE WHEN $5 THEN NULL ELSE
                       (SELECT array_agg(s.motif ORDER BY s.cree_le) FROM ent_msg_groupe_signalement s
                         WHERE s.etablissement_id = $1 AND s.message_id = x.id AND s.traite_le IS NULL) END AS signalements
@@ -488,7 +502,7 @@ impl PgEnt {
                 auteur: m.auteur,
                 auteur_eleve: m.auteur_eleve,
                 de_moi: m.auteur_user_id == a.user_id,
-                corps: if m.retire { String::new() } else { m.corps },
+                corps: if m.retire && (d.eleve || !m.signale) { String::new() } else { m.corps },
                 cree_le: m.cree_le,
                 retire: m.retire,
                 signalements: m.signalements.unwrap_or_default(),
@@ -650,34 +664,35 @@ impl PgEnt {
         tx.commit().await.map_err(db)
     }
 
-    /// Fil d'un message lisible par `a`, avec mes droits.
+    /// Fil d'un message lisible par `a`, avec mes droits, l'auteur du message et s'il est élève.
     async fn groupe_message_conn(
         &self,
         c: &mut PgConnection,
         a: ActeurGroupe<'_>,
         message_id: Uuid,
-    ) -> Result<(Droits, Uuid), EntDbError> {
+    ) -> Result<(Droits, Uuid, bool), EntDbError> {
         a.est_eleve()?;
-        let l: Option<(Uuid, Uuid)> = sqlx::query_as(
-            "SELECT groupe_fil_id, auteur_user_id FROM ent_msg_groupe_message WHERE etablissement_id = $1 AND id = $2",
+        let l: Option<(Uuid, Uuid, bool)> = sqlx::query_as(
+            "SELECT groupe_fil_id, auteur_user_id, auteur_eleve FROM ent_msg_groupe_message WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(a.etablissement_id)
         .bind(message_id)
         .fetch_optional(&mut *c)
         .await
         .map_err(db)?;
-        let (fil_id, auteur) = l.ok_or_else(introuvable)?;
+        let (fil_id, auteur, auteur_eleve) = l.ok_or_else(introuvable)?;
         let d = droits(c, a, fil_id).await?;
         if d.quitte {
             return Err(introuvable());
         }
-        Ok((d, auteur))
+        Ok((d, auteur, auteur_eleve))
     }
 
-    /// Retrait d'un message : son auteur, ou un adulte du fil. Les signalements du message sont alors traités.
+    /// Retrait d'un message : son auteur, ou un adulte du fil. L'adulte qui retire le message d'un
+    /// autre traite ses signalements ; personne ne traite ceux qui visent son propre message.
     pub async fn groupe_retirer_for_actor(&self, a: ActeurGroupe<'_>, message_id: Uuid) -> Result<(), EntDbError> {
         let mut tx = self.groupe_tx(a.etablissement_id).await?;
-        let (d, auteur) = self.groupe_message_conn(&mut tx, a, message_id).await?;
+        let (d, auteur, _) = self.groupe_message_conn(&mut tx, a, message_id).await?;
         if !d.adulte && auteur != a.user_id {
             return Err(interdit("seul l'auteur ou un adulte du fil retire ce message"));
         }
@@ -691,7 +706,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        if d.adulte {
+        if d.adulte && auteur != a.user_id {
             traiter_signalements(&mut tx, a, message_id).await?;
         }
         tx.commit().await.map_err(db)
@@ -703,7 +718,7 @@ impl PgEnt {
             return Err(invalide("motif de signalement inconnu"));
         }
         let mut tx = self.groupe_tx(a.etablissement_id).await?;
-        let (d, auteur) = self.groupe_message_conn(&mut tx, a, message_id).await?;
+        let (d, auteur, auteur_eleve) = self.groupe_message_conn(&mut tx, a, message_id).await?;
         if auteur == a.user_id {
             return Err(invalide("on ne signale pas son propre message"));
         }
@@ -721,19 +736,37 @@ impl PgEnt {
         .map_err(db)?
         .rows_affected();
         let jour = jour_etab(&mut tx, a.etablissement_id).await?;
-        // Les adultes du fil et l'animateur sont avisés, même en sourdine : un signalement ne s'ignore pas.
-        let adultes: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT user_id FROM ent_msg_groupe_participants($1, $2, $3, $4) WHERE NOT est_eleve
-             UNION SELECT $5",
+        // Les adultes du fil et l'animateur sont avisés, même en sourdine : un signalement ne s'ignore pas. Jamais
+        // l'auteur du message ; la direction et la vie scolaire le sont si l'auteur est un adulte ou si nul adulte ne reste.
+        let mut adultes: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT p.user_id FROM (SELECT user_id FROM ent_msg_groupe_participants($1, $2, $3, $4) WHERE NOT est_eleve
+                                    UNION SELECT $5) p
+              WHERE p.user_id <> $6 AND ent_acces_ouvert(p.user_id, $1)",
         )
         .bind(a.etablissement_id)
         .bind(d.fil.classe_id)
         .bind(&d.fil.nature)
         .bind(jour)
         .bind(d.fil.animateur_user_id)
+        .bind(auteur)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        if !auteur_eleve || adultes.is_empty() {
+            let relais: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT DISTINCT m.user_id FROM ent_membership m
+                  WHERE m.etablissement_id = $1 AND m.role IN ('direction', 'cpe') AND m.user_id <> $2
+                    AND ent_acces_ouvert(m.user_id, $1)",
+            )
+            .bind(a.etablissement_id)
+            .bind(auteur)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            adultes.extend(relais);
+            adultes.sort_unstable();
+            adultes.dedup();
+        }
         if n > 0 {
             for u in adultes.into_iter().filter(|u| *u != a.user_id) {
                 avis(
@@ -754,9 +787,12 @@ impl PgEnt {
     /// Un adulte classe les signalements d'un message sans le retirer.
     pub async fn groupe_classer_signalements_for_actor(&self, a: ActeurGroupe<'_>, message_id: Uuid) -> Result<(), EntDbError> {
         let mut tx = self.groupe_tx(a.etablissement_id).await?;
-        let (d, _) = self.groupe_message_conn(&mut tx, a, message_id).await?;
+        let (d, auteur, _) = self.groupe_message_conn(&mut tx, a, message_id).await?;
         if !d.adulte {
             return Err(interdit("seul un adulte du fil classe un signalement"));
+        }
+        if auteur == a.user_id {
+            return Err(interdit("un autre adulte classe le signalement de votre message"));
         }
         traiter_signalements(&mut tx, a, message_id).await?;
         tx.commit().await.map_err(db)
@@ -784,7 +820,7 @@ impl PgEnt {
                       WHERE x.etablissement_id = $1 AND x.groupe_fil_id = $2 AND x.auteur_user_id <> d.user_id
                         AND x.retire_le IS NULL AND x.cree_le > COALESCE(e.lu_le, '1970-01-01'::timestamptz)
                       ORDER BY x.cree_le, x.id LIMIT 1) n
-              WHERE d.user_id <> $3 AND NOT COALESCE(e.muet, false) AND e.sorti_le IS NULL",
+              WHERE d.user_id <> $3 AND NOT COALESCE(e.muet, false) AND e.sorti_le IS NULL AND ent_acces_ouvert(d.user_id, $1)",
         )
         .bind(etab)
         .bind(fil_id)
@@ -925,5 +961,64 @@ mod tests {
         assert!(!eleves_peuvent_ecrire(EleveVersEleve::Delegues, "classe"));
         assert!(eleves_peuvent_ecrire(EleveVersEleve::Classe, "classe"));
         assert!(eleves_peuvent_ecrire(EleveVersEleve::Classe, "delegues"));
+    }
+
+    /// Les réponses que décodent le web, Android et l'iPhone (`contrat/mobile/messagerie_classes/`) sont celles d'ici.
+    #[test]
+    fn les_fixtures_mobiles_ont_la_forme_du_serveur() {
+        let uid = |s: &str| Uuid::parse_str(s).unwrap();
+        let (f, m, e) = (
+            uid("11111111-1111-4111-8111-111111111111"),
+            uid("22222222-2222-4222-8222-222222222222"),
+            uid("33333333-3333-4333-8333-333333333333"),
+        );
+        let le: DateTime<Utc> = "2026-12-26T08:25:00Z".parse().unwrap();
+        let fil = FilGroupe {
+            id: f,
+            classe_id: e,
+            classe: "4B".into(),
+            nature: "classe".into(),
+            titre: "Classe 4B".into(),
+            animateur: "S. Rogue".into(),
+            dernier_message_le: le,
+            extrait: Some("Sortie de jeudi".into()),
+            non_lus: 1,
+            clos: false,
+            muet: false,
+            quitte: false,
+            reponses_ouvertes: true,
+            signalements: 2,
+        };
+        let detail = DetailFilGroupe {
+            fil: fil.clone(),
+            participants: vec![ParticipantGroupe { user_id: e, nom: "S. Rogue".into(), eleve: false, animateur: true }],
+            peut_ecrire: false,
+            raison_lecture_seule: Some("Ce fil est clos : il reste lisible."),
+            peut_moderer: true,
+            peut_quitter: false,
+            mention: crate::msg_m8::MENTION_FIL_ENCADRE,
+        };
+        let message = MessageGroupe {
+            id: m,
+            auteur: "Léa M.".into(),
+            auteur_eleve: true,
+            de_moi: false,
+            corps: "Texte signalé".into(),
+            cree_le: le,
+            retire: true,
+            signalements: vec!["moquerie".into()],
+        };
+        let classe = ClasseOuvrable { classe_id: e, libelle: "4B".into(), fil_classe_id: Some(f), fil_delegues_id: None, delegues: 2 };
+        let calme = FilGroupe { extrait: None, signalements: 0, ..fil.clone() };
+        for (cas, attendu) in [
+            ("fils", serde_json::json!([fil, calme])),
+            ("detail", serde_json::json!(detail)),
+            ("messages", serde_json::json!([message])),
+            ("ouvrables", serde_json::json!([classe])),
+        ] {
+            let p = format!("{}/../../contrat/mobile/messagerie_classes/{cas}.json", env!("CARGO_MANIFEST_DIR"));
+            let lu: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&p).expect(&p)).unwrap();
+            assert_eq!(lu["corps"], attendu, "fixture {cas}");
+        }
     }
 }
