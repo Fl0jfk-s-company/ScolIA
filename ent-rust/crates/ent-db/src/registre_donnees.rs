@@ -718,6 +718,9 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_bat_reserve", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_batiment", "etablissement", Portee::Etablissement),
     t("ent_bilan_cycle", "evaluations_pedagogie", Portee::Etablissement),
+    t("ent_bilan_cycle_avis", "evaluations_pedagogie", Portee::Etablissement).perso().exc(Exception::SansHorodatage, "ligne fille : datée par maj_le"),
+    t("ent_bilan_cycle_connaissance", "evaluations_pedagogie", Portee::Etablissement).perso().exc(Exception::SansHorodatage, "datée par le"),
+    t("ent_bilan_cycle_version", "evaluations_pedagogie", Portee::Etablissement).perso().exc(Exception::SansHorodatage, "datée par rouvert_le"),
     t("ent_bilan_cycle_composante", "evaluations_pedagogie", Portee::Etablissement).exc(Exception::SansHorodatage, "ligne fille : datée par ent_bilan_cycle"),
     t("ent_bourse_type", "finances", Portee::Etablissement),
     // Socle 30 (assistant IA), lot CH3a (2602) : brouillons d'action (assistant, palette, règles, contrôles). Les brouillons ouverts sont

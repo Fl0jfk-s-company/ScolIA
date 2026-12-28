@@ -210,6 +210,7 @@ pub mod stages_convention;
 mod stages_convention_pdf;
 #[cfg(all(test, feature = "labo"))]
 mod tests_mobile_mb0;
+mod evaluations_bilan_cycle;
 mod evaluations_conseil;
 pub mod module_sante;
 pub mod sante_accidents;

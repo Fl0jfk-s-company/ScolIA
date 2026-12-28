@@ -131,6 +131,7 @@ mod eleves_identite;
 mod eleves_protection;
 mod eleves_qualite;
 mod espaces;
+mod bilans_cycle;
 mod fils_classe;
 mod espaces_admin;
 mod espaces_cours;
