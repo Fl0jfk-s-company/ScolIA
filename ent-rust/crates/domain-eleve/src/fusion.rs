@@ -477,6 +477,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     d("ent_repas_preference", &["id"]),
     d("ent_repas_repassage", &["id"]),
     d("ent_repas_reservation", &["id"]),
+    d("ent_repf_ligne", &["id"]),
     d("ent_retard", &["id"]),
     r("ent_rh_aesh_eleve", &["id"], "élève accompagné par un AESH sur une période (socle 49, RH25) : suivi de service daté, sans chevauchement par AESH et par élève (exclusion) ; il reste sur la fiche concernée, lisible via la fusion"),
     r("ent_san_acces", &["id"], "journal des accès santé en ajout seul (R-S8) : reste sur la fiche lue"),

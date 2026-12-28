@@ -1167,6 +1167,7 @@ mod suivi_inscriptions;
 mod options_reconduites;
 pub mod imports;
 pub mod imports_sts;
+pub mod reprise_fichiers;
 // Finances reliées (socle 2, lot S2-9).
 pub mod facturation_comptes;
 pub mod facturation_grilles;
@@ -1902,6 +1903,8 @@ mod tests_imports_epreuves_familles;
 mod tests_imports_epreuves_reprise;
 #[cfg(all(test, feature = "labo"))]
 mod tests_imports_rentree;
+#[cfg(all(test, feature = "labo"))]
+mod tests_reprise_fichiers;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions_i2;
 #[cfg(all(test, feature = "labo"))]
