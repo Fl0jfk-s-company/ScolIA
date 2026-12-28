@@ -23,20 +23,41 @@ type Res = Result<Response, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
+        .route("/apprentissage/maitre/{jeton}", get(accueil))
         .route("/apprentissage/maitre/{jeton}/assiduite", get(assiduite))
-        .route("/apprentissage/maitre/{jeton}/livret", get(livret).post(livret_saisir))
+        .route(
+            "/apprentissage/maitre/{jeton}/livret",
+            get(livret).post(livret_saisir),
+        )
         .route("/apprentissage/maitre/{jeton}/visites", get(visites))
-        .route("/apprentissage/maitre/{jeton}/visites/{id}/confirmer", post(visite_confirmer))
+        .route(
+            "/apprentissage/maitre/{jeton}/visites/{id}/confirmer",
+            post(visite_confirmer),
+        )
         .route("/apprentissage/maitre/{jeton}/entretiens", get(entretiens))
-        .route("/apprentissage/maitre/{jeton}/entretiens/{id}/signer", post(entretien_signer))
+        .route(
+            "/apprentissage/maitre/{jeton}/entretiens/{id}/signer",
+            post(entretien_signer),
+        )
 }
 
 fn publique(corps: Value, statut: StatusCode) -> Response {
     let mut r = (statut, Json(corps)).into_response();
     let h = r.headers_mut();
-    h.insert("x-robots-tag", HeaderValue::from_static("noindex, nofollow"));
+    h.insert(
+        "x-robots-tag",
+        HeaderValue::from_static("noindex, nofollow"),
+    );
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     r
+}
+
+async fn accueil(State(st): State<AppState>, Path(jeton): Path<String>) -> Res {
+    let a = st.ent.lien_accueil(&jeton).await.map_err(map_db)?;
+    Ok(publique(
+        json!({"etablissement": a.etablissement, "apprenti": a.apprenti, "debut": a.debut, "fin": a.fin}),
+        StatusCode::OK,
+    ))
 }
 
 async fn livret(State(st): State<AppState>, Path(jeton): Path<String>) -> Res {
@@ -60,10 +81,21 @@ struct LivretBody {
     niveau: Option<i16>,
 }
 
-async fn livret_saisir(State(st): State<AppState>, Path(jeton): Path<String>, Json(b): Json<LivretBody>) -> Res {
+async fn livret_saisir(
+    State(st): State<AppState>,
+    Path(jeton): Path<String>,
+    Json(b): Json<LivretBody>,
+) -> Res {
     let id = st
         .ent
-        .lien_livret_saisir(&jeton, &b.element_code, &b.element_libelle, b.observe_le, &b.appreciation, b.niveau)
+        .lien_livret_saisir(
+            &jeton,
+            &b.element_code,
+            &b.element_libelle,
+            b.observe_le,
+            &b.appreciation,
+            b.niveau,
+        )
         .await
         .map_err(map_db)?;
     Ok(publique(json!({ "id": id }), StatusCode::CREATED))
@@ -71,11 +103,20 @@ async fn livret_saisir(State(st): State<AppState>, Path(jeton): Path<String>, Js
 
 async fn assiduite(State(st): State<AppState>, Path(jeton): Path<String>) -> Res {
     let v = st.ent.lien_recaps(&jeton).await.map_err(map_db)?;
-    Ok(publique(json!(v.into_iter().map(crate::apprentissage_financement::recap_json).map(|mut r| {
-        // Le signalement de l'apprenti reste interne à l'établissement.
-        if let Some(o) = r.as_object_mut() { o.remove("signalement"); }
-        r
-    }).collect::<Vec<_>>()), StatusCode::OK))
+    Ok(publique(
+        json!(v
+            .into_iter()
+            .map(crate::apprentissage_financement::recap_json)
+            .map(|mut r| {
+                // Le signalement de l'apprenti reste interne à l'établissement.
+                if let Some(o) = r.as_object_mut() {
+                    o.remove("signalement");
+                }
+                r
+            })
+            .collect::<Vec<_>>()),
+        StatusCode::OK,
+    ))
 }
 
 async fn visites(State(st): State<AppState>, Path(jeton): Path<String>) -> Res {
@@ -89,8 +130,14 @@ async fn visites(State(st): State<AppState>, Path(jeton): Path<String>) -> Res {
     ))
 }
 
-async fn visite_confirmer(State(st): State<AppState>, Path((jeton, id)): Path<(String, Uuid)>) -> Res {
-    st.ent.lien_visite_confirmer(&jeton, id).await.map_err(map_db)?;
+async fn visite_confirmer(
+    State(st): State<AppState>,
+    Path((jeton, id)): Path<(String, Uuid)>,
+) -> Res {
+    st.ent
+        .lien_visite_confirmer(&jeton, id)
+        .await
+        .map_err(map_db)?;
     Ok(publique(json!({ "ok": true }), StatusCode::OK))
 }
 
@@ -109,7 +156,13 @@ async fn entretiens(State(st): State<AppState>, Path(jeton): Path<String>) -> Re
     ))
 }
 
-async fn entretien_signer(State(st): State<AppState>, Path((jeton, id)): Path<(String, Uuid)>) -> Res {
-    st.ent.lien_entretien_signer(&jeton, id).await.map_err(map_db)?;
+async fn entretien_signer(
+    State(st): State<AppState>,
+    Path((jeton, id)): Path<(String, Uuid)>,
+) -> Res {
+    st.ent
+        .lien_entretien_signer(&jeton, id)
+        .await
+        .map_err(map_db)?;
     Ok(publique(json!({ "ok": true }), StatusCode::OK))
 }

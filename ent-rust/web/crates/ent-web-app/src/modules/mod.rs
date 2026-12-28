@@ -19,6 +19,7 @@ pub mod apprentissage_cfa;
 pub mod apprentissage_contrats;
 pub mod apprentissage_financement;
 pub mod apprentissage_imports;
+pub mod apprentissage_maitre;
 pub mod apprentissage_mineurs;
 pub mod apprentissage_qualite;
 pub mod apprentissage_suivi;

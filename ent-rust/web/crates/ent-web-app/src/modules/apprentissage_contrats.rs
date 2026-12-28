@@ -332,13 +332,18 @@ fn FormLien(contrat: Uuid) -> impl IntoView {
                 <div class="fgc-actions"><Bouton variante=Variante::Secondaire soumettre=true>"Ouvrir le lien"</Bouton></div>
             </form>
             {move || jeton.get().map(|j| view! {
-                <Alerte niveau=Niveau::Avertissement titre="Jeton à transmettre maintenant">
-                    <p>"Ce jeton ne sera plus affiché. Il ouvre uniquement le livret de cet apprenti, sans compte."</p>
-                    <p><code>{j}</code></p>
+                <Alerte niveau=Niveau::Avertissement titre="Lien à transmettre maintenant">
+                    <p>"Ce lien ne sera plus affiché. Copiez son adresse et envoyez-la au maître d'apprentissage : sans compte, il y lit l'assiduité, les visites, les entretiens et le livret de cet apprenti, et peut les confirmer, signer et compléter."</p>
+                    <p><a href=adresse_maitre(&j) rel="external">{adresse_maitre(&j)}</a></p>
                 </Alerte>
             })}
         </details>
     }
+}
+
+/// Page publique du maître d'apprentissage pour ce jeton.
+fn adresse_maitre(jeton: &str) -> String {
+    format!("/web/maitre-apprentissage/{jeton}")
 }
 
 #[component]

@@ -35,6 +35,15 @@ pub struct Recap {
     pub lignes: Vec<LigneRecap>,
 }
 
+/// Ce qui identifie le suivi pour le maître d'apprentissage : son apprenti et l'établissement, rien de plus.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct AccueilMaitre {
+    pub etablissement: String,
+    pub apprenti: String,
+    pub debut: NaiveDate,
+    pub fin: NaiveDate,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct Reclamation {
     pub id: Uuid,
@@ -370,6 +379,27 @@ impl PgEnt {
     }
 
     /// Le maître d'apprentissage lit, par son lien, les récapitulatifs **validés** de son apprenti.
+    pub async fn lien_accueil(&self, jeton: &str) -> Result<AccueilMaitre, EntDbError> {
+        let (etab, secret) = decouper_jeton(jeton).ok_or_else(introuvable)?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l = self.lien_resoudre(&mut tx, etab, secret, "contrat").await?;
+        let v = sqlx::query_as(
+            "SELECT COALESCE((SELECT nom FROM ent_etablissement WHERE id = $1), 'Organisme de formation') AS etablissement, \
+                    el.prenom || ' ' || el.nom AS apprenti, c.debut, c.fin \
+               FROM ent_apprentissage_contrat c \
+               JOIN ent_eleve el ON el.etablissement_id = c.etablissement_id AND el.id = c.eleve_id \
+              WHERE c.etablissement_id = $1 AND c.id = $2",
+        )
+        .bind(l.etab)
+        .bind(l.contrat)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(v)
+    }
+
+    /// Les semaines validées de son apprenti.
     pub async fn lien_recaps(&self, jeton: &str) -> Result<Vec<Recap>, EntDbError> {
         let (etab, secret) = decouper_jeton(jeton).ok_or_else(introuvable)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -692,7 +722,8 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let (mut apprentis, mut nb_contrats, mut minutes) = (std::collections::BTreeSet::new(), 0usize, 0i64);
+        let (mut apprentis, mut nb_contrats, mut minutes) =
+            (std::collections::BTreeSet::new(), 0usize, 0i64);
         for (id,) in &contrats {
             let c = contrat_lu(&mut tx, etab, *id).await?;
             let (d, f) = (

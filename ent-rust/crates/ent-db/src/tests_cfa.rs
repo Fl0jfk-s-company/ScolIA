@@ -689,6 +689,9 @@ async fn recap_signale_rectifie_lien_maitre_et_cloisonnement() {
         .unwrap();
     assert_ne!(v2, r);
     ent.recap_valider(etab, dir, role, v2).await.unwrap();
+    let accueil = ent.lien_accueil(&jeton).await.unwrap();
+    assert!(!accueil.apprenti.is_empty() && accueil.debut < accueil.fin);
+    assert!(ent.lien_accueil("jeton-invente").await.is_err());
     let lus = ent.lien_recaps(&jeton).await.unwrap();
     assert_eq!((lus.len(), lus[0].id, lus[0].lignes.len()), (1, v2, 1));
 

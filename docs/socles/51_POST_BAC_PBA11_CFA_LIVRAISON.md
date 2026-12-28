@@ -25,12 +25,12 @@
   Android, iOS), validé par le personnel, rectificatif si l'appel est corrigé ensuite, lisible par le lien du maître d'apprentissage.
 * Attestation de présence en entreprise préremplie (PBA-270), apprentis sans employeur, réclamations, fichiers de travail SIFA et
   bilan pédagogique et financier.
-* Web : `/web/apprentissage/financement`.
+* Web : `/web/apprentissage/financement` ; page sans compte du maître d'apprentissage `/web/maitre-apprentissage/{jeton}`
+  (assiduité validée, visites à confirmer, entretiens à signer, livret à lire et compléter).
 
 ## Non fait
 * Rien n'est envoyé à l'OPCO ni à l'administration.
 * Formats officiels SIFA et BPF non lus : les fichiers sont des exports de travail.
-* Le maître d'apprentissage n'a pas de page web (aucun de ses liens n'en a encore) : seule l'interface publique existe.
 * Récapitulatif : pas de dates d'évaluation à venir, pas d'envoi par message, pas de copie aux titulaires d'un apprenti mineur
   (S-5115).
 * Enquêtes de satisfaction (PBA-252, à faire avec les formulaires du socle 18), retrait de `statut_apprenant` (décision E8).
