@@ -331,7 +331,11 @@ fn LignePublication(
     );
     let pour_apercu = p.clone();
     // Validée par une autre personne : le même geste mène à la publication, son nom doit le dire.
-    let libelle_apercu = if p.statut == "validee" { "Relire et publier" } else { "Voir les destinataires" };
+    let libelle_apercu = if p.statut == "validee" {
+        "Relire et publier"
+    } else {
+        "Voir les destinataires"
+    };
     let titre_acc = p.titre.clone();
     let suivre = peut_suivre(&p.statut);
     view! {
