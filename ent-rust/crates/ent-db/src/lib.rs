@@ -1045,6 +1045,7 @@ pub mod edt_abonnements;
 pub mod edt_ateliers;
 pub mod edt_demandes;
 pub mod edt_diagnostic;
+mod edt_heures;
 pub mod edt_generation;
 mod edt_publication_notifications;
 pub mod edt_ports;

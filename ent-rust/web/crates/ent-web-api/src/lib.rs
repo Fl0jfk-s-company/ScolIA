@@ -122,6 +122,7 @@ mod ecole_photos;
 mod edt;
 mod edt_ateliers;
 mod edt_publication;
+mod edt_heures;
 mod edt_s2;
 mod edt_t1;
 mod edt_t13;

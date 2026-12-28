@@ -101,6 +101,7 @@ pub mod edt_t1;
 pub mod edt_t3;
 pub mod edt_t4;
 pub mod edt_t5;
+pub mod edt_heures;
 pub mod edt_t6;
 pub mod edt_t8;
 pub mod edt_voeux;
