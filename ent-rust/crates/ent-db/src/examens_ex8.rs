@@ -108,9 +108,9 @@ async fn correcteur_interdit(conn: &mut sqlx::PgConnection, etab: Uuid, copie: U
                   JOIN ent_exa_epreuve ep ON ep.etablissement_id = k.etablissement_id AND ep.id = k.epreuve_id
                   JOIN ent_service_enseignement s ON s.etablissement_id = k.etablissement_id AND s.prof_user_id = $3
                        AND s.etat IN ('prevu', 'ouvert') AND (ep.matiere_id IS NULL OR s.matiere_id = ep.matiere_id)
-                  CROSS JOIN LATERAL ent_public_cours_jour(s.etablissement_id, $4, s.cours_id) p
+                  CROSS JOIN LATERAL ent_public_cours_jour(s.etablissement_id, ent_aujourdhui_etab($1), s.cours_id) p
                  WHERE k.etablissement_id = $1 AND k.id = $2 AND p.eleve_id = c.eleve_id)")
-        .bind(etab).bind(copie).bind(correcteur).bind(domain_eleve::horloge::jour_paris())
+        .bind(etab).bind(copie).bind(correcteur)
         .fetch_one(conn).await.map_err(db)
 }
 

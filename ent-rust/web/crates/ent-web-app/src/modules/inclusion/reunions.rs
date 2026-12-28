@@ -27,9 +27,9 @@ use crate::noyau::temps::{date_heure_paris, date_longue};
 /// Ajoute à la confirmation l'avertissement de préavis, sans rien bloquer.
 fn avec_preavis(message: &str, court: Option<i32>) -> String {
     match court {
-        Some(j) => format!(
-            "{message} Attention : le délai de convocation de {j} jours n'est pas tenu."
-        ),
+        Some(j) => {
+            format!("{message} Attention : le délai de convocation de {j} jours n'est pas tenu.")
+        }
         None => message.to_string(),
     }
 }

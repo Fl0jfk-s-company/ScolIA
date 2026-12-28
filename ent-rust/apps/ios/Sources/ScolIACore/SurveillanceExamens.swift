@@ -33,12 +33,15 @@ public struct LigneAppelExamen: Decodable, Equatable, Identifiable, Sendable {
     public let sortieLe: String?
     public let copieRendue: Bool
     public let mesures: [String]
+    /// Arrivé après le retard admis par l'établissement.
+    public let retardHorsDelai: Bool
     public var id: String { candidatId }
-    public init(candidatId: String, eleveId: String, nom: String, prenom: String, numeroTable: Int, statut: String? = nil, arriveLe: String? = nil, sortieLe: String? = nil, copieRendue: Bool = false, mesures: [String] = []) {
+    public init(candidatId: String, eleveId: String, nom: String, prenom: String, numeroTable: Int, statut: String? = nil, arriveLe: String? = nil, sortieLe: String? = nil, copieRendue: Bool = false, mesures: [String] = [], retardHorsDelai: Bool = false) {
         self.candidatId = candidatId; self.eleveId = eleveId; self.nom = nom; self.prenom = prenom; self.numeroTable = numeroTable
         self.statut = statut; self.arriveLe = arriveLe; self.sortieLe = sortieLe; self.copieRendue = copieRendue; self.mesures = mesures
+        self.retardHorsDelai = retardHorsDelai
     }
-    enum CodingKeys: String, CodingKey { case candidatId, eleveId, nom, prenom, numeroTable, statut, arriveLe, sortieLe, copieRendue, mesures }
+    enum CodingKeys: String, CodingKey { case candidatId, eleveId, nom, prenom, numeroTable, statut, arriveLe, sortieLe, copieRendue, mesures, retardHorsDelai }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         candidatId = try c.decode(String.self, forKey: .candidatId)
@@ -51,6 +54,7 @@ public struct LigneAppelExamen: Decodable, Equatable, Identifiable, Sendable {
         sortieLe = try c.decodeIfPresent(String.self, forKey: .sortieLe)
         copieRendue = try c.decodeIfPresent(Bool.self, forKey: .copieRendue) ?? false
         mesures = try c.decodeIfPresent([String].self, forKey: .mesures) ?? []
+        retardHorsDelai = try c.decodeIfPresent(Bool.self, forKey: .retardHorsDelai) ?? false
     }
 }
 

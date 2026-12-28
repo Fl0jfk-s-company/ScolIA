@@ -382,7 +382,11 @@ pub fn CopiesEpreuve(epreuve: Uuid) -> impl IntoView {
             let n = session_web::client()
                 .examens_copies_repartir(epreuve, &c)
                 .await?;
-            Ok(format!("{n} copie(s) réparties."))
+            Ok(if n == 0 {
+                "Aucune copie répartie : tout l'est déjà, ou les règles d'examen interdisent ces correcteurs (leurs propres élèves).".to_string()
+            } else {
+                format!("{n} copie(s) réparties.")
+            })
         });
     };
     view! {

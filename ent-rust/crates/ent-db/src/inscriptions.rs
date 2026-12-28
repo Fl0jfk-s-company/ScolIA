@@ -801,8 +801,8 @@ async fn date_limite_depassee_tx(
     etab: Uuid,
     dossier: Uuid,
 ) -> Result<bool, EntDbError> {
-    let limite: Option<NaiveDate> = sqlx::query_scalar(
-        "SELECT GREATEST(d.echeance_famille, c.date_limite_famille)
+    let depassee: Option<bool> = sqlx::query_scalar(
+        "SELECT ent_aujourdhui_etab($1) > GREATEST(d.echeance_famille, c.date_limite_famille)
            FROM ent_inscription_dossier d
            JOIN ent_inscription_campagne c ON c.etablissement_id = d.etablissement_id AND c.id = d.campagne_id
           WHERE d.etablissement_id = $1 AND d.id = $2 AND c.date_limite_famille IS NOT NULL",
@@ -811,9 +811,8 @@ async fn date_limite_depassee_tx(
     .bind(dossier)
     .fetch_optional(conn)
     .await
-    .map_err(db)?
-    .flatten();
-    Ok(limite.is_some_and(|l| domain_eleve::horloge::jour_paris() > l))
+    .map_err(db)?;
+    Ok(depassee.unwrap_or(false))
 }
 
 impl PgEnt {

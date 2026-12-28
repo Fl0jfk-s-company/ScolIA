@@ -95,7 +95,9 @@ pub enum QuiConvoquer {
 
 /// Délai de convocation de l'établissement quand la date choisie ne le laisse pas.
 fn preavis_court(reunion: &Value) -> Option<i32> {
-    reunion["preavis_court"].as_i64().and_then(|j| j.try_into().ok())
+    reunion["preavis_court"]
+        .as_i64()
+        .and_then(|j| j.try_into().ok())
 }
 
 impl ApiClient {
