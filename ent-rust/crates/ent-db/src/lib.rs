@@ -75,6 +75,8 @@ pub mod discipline_d6;
 pub mod discipline_d8;
 pub mod discipline_d9;
 pub mod discipline_d10;
+pub mod honorabilite;
+pub mod listes_mairie;
 pub mod prevention;
 pub mod discipline_d13;
 mod vie_scolaire;
@@ -1707,6 +1709,8 @@ mod tests_discipline_d9;
 mod tests_discipline_d10;
 #[cfg(all(test, feature = "labo"))]
 mod tests_prevention;
+#[cfg(all(test, feature = "labo"))]
+mod tests_obligations;
 #[cfg(all(test, feature = "labo"))]
 mod tests_discipline_d13;
 #[cfg(all(test, feature = "labo"))]

@@ -1,0 +1,79 @@
+//! Contrôle d'honorabilité et listes aux mairies : routes `/obligations…` d'`ent-api`. Le serveur décide de tout.
+
+use chrono::NaiveDate;
+use ent_types::obligations::{
+    AdulteHonorabiliteDto, EnvoiMairieBody, ListeMairieDto, NouvelAdulteBody,
+    ReglageHonorabiliteDto, VerificationHonorabiliteBody,
+};
+use uuid::Uuid;
+
+use crate::{ApiClient, ApiError, Methode};
+
+fn corps<T: serde::Serialize>(valeur: &T) -> Result<serde_json::Value, ApiError> {
+    serde_json::to_value(valeur).map_err(|e| ApiError::Decodage(e.to_string()))
+}
+
+impl ApiClient {
+    pub async fn honorabilite_adultes(&self) -> Result<Vec<AdulteHonorabiliteDto>, ApiError> {
+        self.appel(Methode::Get, "/obligations/honorabilite", None)
+            .await
+    }
+
+    pub async fn honorabilite_verifier(
+        &self,
+        b: &VerificationHonorabiliteBody,
+    ) -> Result<(), ApiError> {
+        self.obligations_envoyer("/obligations/honorabilite", Some(corps(b)?))
+            .await
+    }
+
+    pub async fn honorabilite_reglage(&self) -> Result<ReglageHonorabiliteDto, ApiError> {
+        self.appel(Methode::Get, "/obligations/honorabilite/reglages", None)
+            .await
+    }
+
+    pub async fn honorabilite_regler(&self, r: &ReglageHonorabiliteDto) -> Result<(), ApiError> {
+        self.obligations_envoyer("/obligations/honorabilite/reglages", Some(corps(r)?))
+            .await
+    }
+
+    pub async fn honorabilite_ajouter_adulte(&self, b: &NouvelAdulteBody) -> Result<(), ApiError> {
+        self.obligations_envoyer("/obligations/honorabilite/adultes", Some(corps(b)?))
+            .await
+    }
+
+    pub async fn honorabilite_retirer_adulte(&self, id: Uuid) -> Result<(), ApiError> {
+        self.obligations_envoyer(
+            &format!("/obligations/honorabilite/adultes/{id}/retrait"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn mairie_liste(
+        &self,
+        nature: &str,
+        periode: NaiveDate,
+    ) -> Result<ListeMairieDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/obligations/mairie?nature={nature}&periode={periode}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn mairie_noter_envoi(&self, b: &EnvoiMairieBody) -> Result<(), ApiError> {
+        self.obligations_envoyer("/obligations/mairie/envois", Some(corps(b)?))
+            .await
+    }
+
+    async fn obligations_envoyer(
+        &self,
+        chemin: &str,
+        b: Option<serde_json::Value>,
+    ) -> Result<(), ApiError> {
+        let _: serde_json::Value = self.appel(Methode::Post, chemin, b).await?;
+        Ok(())
+    }
+}

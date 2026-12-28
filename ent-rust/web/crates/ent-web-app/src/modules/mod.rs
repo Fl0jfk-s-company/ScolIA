@@ -208,6 +208,7 @@ pub mod postbac_crous_suivi;
 pub mod postbac_statut;
 pub mod prelevements;
 pub mod preparation_annee;
+pub mod obligations;
 pub mod prevention;
 pub mod protections;
 pub mod publications;

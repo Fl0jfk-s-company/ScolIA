@@ -220,6 +220,7 @@ pub mod pilotage;
 pub mod portail;
 pub mod portail_langue;
 pub mod portail_perso;
+pub mod obligations;
 pub mod prevention;
 pub mod propositions;
 pub mod publications;

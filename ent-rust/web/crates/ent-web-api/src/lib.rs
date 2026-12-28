@@ -271,6 +271,7 @@ mod postbac;
 mod postbac_bts;
 mod postbac_cpge;
 mod postbac_crous;
+mod obligations;
 mod prevention;
 mod reglages;
 mod structure_l4;

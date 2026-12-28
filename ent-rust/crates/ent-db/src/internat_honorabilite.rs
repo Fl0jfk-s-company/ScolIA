@@ -25,8 +25,13 @@ pub(crate) fn a_jour(statut: &str, verifie_le: NaiveDate, echeance: NaiveDate, n
 /// La dernière vérification saisie couvre-t-elle cette nuit ? (Absente : non.)
 pub(crate) async fn honorabilite_a_jour_tx(conn: &mut PgConnection, etab: Uuid, user: Uuid, nuit: NaiveDate) -> Result<bool, EntDbError> {
     let v: Option<(String, NaiveDate, NaiveDate)> = sqlx::query_as(
-        "SELECT statut, verifie_le, echeance FROM ent_internat_honorabilite \
-          WHERE etablissement_id = $1 AND user_id = $2 ORDER BY saisi_le DESC LIMIT 1",
+        "SELECT statut, verifie_le, echeance FROM ( \
+             SELECT statut, verifie_le, echeance, saisi_le FROM ent_internat_honorabilite \
+              WHERE etablissement_id = $1 AND user_id = $2 \
+             UNION ALL \
+             SELECT statut, verifie_le, echeance, saisi_le FROM ent_hono_verification \
+              WHERE etablissement_id = $1 AND user_id = $2) v \
+          ORDER BY saisi_le DESC LIMIT 1",
     )
     .bind(etab)
     .bind(user)
