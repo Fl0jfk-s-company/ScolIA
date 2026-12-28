@@ -150,6 +150,10 @@ const MOTIFS_REGLE: [(&str, &str); 5] = [
     ("autre", "Autre raison"),
 ];
 
+fn options_motifs_regle() -> Vec<(String, String)> {
+    MOTIFS_REGLE.iter().map(|(c, l)| ((*c).to_string(), (*l).to_string())).collect()
+}
+
 /// Tâche créée par une règle de l'établissement : la dire inutile (elle est retirée) ou demander la révision de la règle.
 #[component]
 fn RetourRegle(tache: Uuid, ecriture: Ecriture) -> impl IntoView {
@@ -165,7 +169,7 @@ fn RetourRegle(tache: Uuid, ecriture: Ecriture) -> impl IntoView {
             <details>
                 <summary>"Cette tâche ne sert à rien ?"</summary>
                 <Selection id=format!("retour-{tache}") libelle="Pourquoi" valeur=motif
-                    options=MOTIFS_REGLE.iter().map(|(c, l)| ((*c).to_string(), (*l).to_string())).collect::<Vec<_>>()/>
+                    options=options_motifs_regle()/>
                 <Bouton variante=Variante::Discret taille=Taille::Compacte en_cours=ecriture.en_cours
                     on_click=Callback::new(move |_| envoyer("non_pertinente", "La tâche est retirée et le retour compté."))>"Retirer la tâche"</Bouton>
                 <Bouton variante=Variante::Discret taille=Taille::Compacte en_cours=ecriture.en_cours

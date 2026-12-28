@@ -27,6 +27,24 @@ const MOTIFS: [(&str, &str); 5] = [
     ("autre", "Autre"),
 ];
 
+/// Identifiant d'envoi (`Uuid::new_v4` n'existe pas dans le navigateur, FRONTEND_LEPTOS §17).
+fn nouvel_id() -> Uuid {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let alea = || (web_sys::js_sys::Math::random() * (u64::MAX as f64)) as u64;
+        Uuid::from_u64_pair(alea(), alea())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        // Jamais exécuté côté serveur (l'envoi part d'un geste dans le navigateur).
+        Uuid::nil()
+    }
+}
+
+fn options_motifs() -> Vec<(String, String)> {
+    MOTIFS.iter().map(|(c, l)| ((*c).to_string(), (*l).to_string())).collect()
+}
+
 fn libelle_motif(code: &str) -> &'static str {
     MOTIFS.iter().find(|(c, _)| *c == code).map_or("Autre", |(_, l)| *l)
 }
@@ -204,7 +222,7 @@ fn Corps(
     let occupe = Signal::derive(move || ecriture.en_cours.get());
     let texte = RwSignal::new(String::new());
     // Un identifiant par message rédigé : un second clic ne double pas l'envoi.
-    let cle = RwSignal::new(Uuid::new_v4());
+    let cle = RwSignal::new(nouvel_id());
     let envoyer = move || {
         let t = texte.get_untracked().trim().to_string();
         if t.is_empty() {
@@ -215,7 +233,7 @@ fn Corps(
         ecriture.lancer(async move {
             session::client().fils_classe_ecrire(id, k, &t).await?;
             texte.set(String::new());
-            cle.set(Uuid::new_v4());
+            cle.set(nouvel_id());
             Ok("Message envoyé.".to_string())
         });
     };
@@ -337,7 +355,7 @@ fn Bulle(m: MessageFilClasse, moderer: bool, ecriture: Ecriture) -> impl IntoVie
                             id=format!("fc-motif-{id}")
                             libelle="Motif"
                             valeur=motif
-                            options=MOTIFS.iter().map(|(c, l)| (c.to_string(), l.to_string())).collect::<Vec<_>>()
+                            options=options_motifs()
                             desactive=occupe
                         />
                         <Bouton variante=Variante::Secondaire en_cours=occupe on_click=Callback::new(move |_| {

@@ -121,7 +121,7 @@ fn Bilan() -> impl IntoView {
                 {b.regles.is_empty().then(|| view! { <p class="texte-attenue">"Aucune règle n'a encore agi."</p> })}
                 {b.regles.into_iter().map(|r| view! {
                     <h3>{r.titre.clone()}{r.archivee.then_some(" (archivée)")}</h3>
-                    {r.a_revoir.then(|| view! { <p><Badge ton=TonEtat::Avertissement>"À revoir : moins d'une tâche sur dix est traitée"</Badge></p> })}
+                    {r.a_revoir.then(|| view! { <p><Badge ton=TonEtat::Avertissement libelle="À revoir : moins d'une tâche sur dix est traitée"/></p> })}
                     <table class="ui-tableau">
                         <caption class="ui-sr">{format!("Bilan mensuel de la règle {}", r.titre)}</caption>
                         <thead><tr>

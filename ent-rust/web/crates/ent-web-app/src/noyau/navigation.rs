@@ -2056,11 +2056,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.personnel {
         v.push(entree("Collègues", MESSAGES_COLLEGUES, NomIcone::Messages));
     }
-    if droits.messagerie {
-        v.push(entree("Messages", MESSAGES, NomIcone::Messages));
-    }
     if droits.messagerie && !droits.portail_famille {
         v.push(entree("Fils de classe", FILS_CLASSE, NomIcone::Messages));
+    }
+    if droits.messagerie {
+        v.push(entree("Messages", MESSAGES, NomIcone::Messages));
     }
     // S2-3 : mêmes profils que la gestion du référentiel (modèle par défaut
     // d'`inscriptions.gerer`), ou rôle paramétré qui l'accorde ; le serveur reste juge.
@@ -2768,8 +2768,8 @@ mod tests {
                 INFORMATIONS,
                 FICHES_DIALOGUE,
                 MESSAGES_COLLEGUES,
-                MESSAGES,
-                FILS_CLASSE
+                FILS_CLASSE,
+                MESSAGES
             ]
         );
         let secretariat: Vec<String> = entrees(droits_du_role("administratif"))
@@ -2824,8 +2824,8 @@ mod tests {
                 VISIO,
                 INFORMATIONS,
                 MESSAGES_COLLEGUES,
-                MESSAGES,
                 FILS_CLASSE,
+                MESSAGES,
                 INSCRIPTIONS,
                 RENDEZ_VOUS_INSCRIPTION,
                 PORTES_OUVERTES
@@ -2993,8 +2993,8 @@ mod tests {
                 VISIO,
                 INFORMATIONS,
                 MESSAGES_COLLEGUES,
-                MESSAGES,
-                FILS_CLASSE
+                FILS_CLASSE,
+                MESSAGES
             ]
         );
         // Un enseignant lit les absences mais ne tranche pas : pas d'entrée « Vie scolaire ».
@@ -3035,8 +3035,8 @@ mod tests {
                 CDI_MES_PRETS,
                 PARLER,
                 FICHES_DIALOGUE,
-                MESSAGES,
                 FILS_CLASSE,
+                MESSAGES,
                 PERTES,
                 MON_ASSOCIATION_SPORTIVE,
                 MES_CONVENTIONS_STAGE,
