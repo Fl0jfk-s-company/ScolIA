@@ -207,7 +207,8 @@ impl PgEnt {
         let caches: HashSet<Uuid> = caches.into_iter().collect();
 
         // Résidence : celle déclarée pour l'élève à la date (principale, ou les deux en alternance) ; à défaut son foyer ;
-        // à défaut ceux de ses liens. La domiciliation l'emporte sur le lieu de vie (R-A5).
+        // à défaut ceux de ses liens. La domiciliation l'emporte sur le lieu de vie (R-A5). Une résidence déclarée sans
+        // adresse reste « sans commune » : on n'écrit pas l'enfant dans la commune d'un autre foyer.
         let adresses: Vec<Adresse> = sqlx::query_as(
             "SELECT DISTINCT ON (f.eleve_id, f.foyer_id)
                     f.eleve_id, f.rang, a.commune_cog AS cog, a.numero, a.indice_repetition, a.voie, a.complement_1,
@@ -224,9 +225,10 @@ impl PgEnt {
                      SELECT l.eleve_id, l.foyer_id, 1 FROM ent_eleve_lien l
                       WHERE l.etablissement_id = $1 AND l.eleve_id = ANY($2) AND l.foyer_id IS NOT NULL
                         AND l.autorite_parentale AND l.suspendu_le IS NULL AND (l.date_fin IS NULL OR l.date_fin >= $3)) f
-               JOIN ent_foyer_adresse fa ON fa.etablissement_id = $1 AND fa.foyer_id = f.foyer_id
+               LEFT JOIN ent_foyer_adresse fa ON fa.etablissement_id = $1 AND fa.foyer_id = f.foyer_id
                 AND fa.du <= $3 AND (fa.au IS NULL OR fa.au >= $3)
-               JOIN ent_adresse a ON a.etablissement_id = fa.etablissement_id AND a.id = fa.adresse_id
+               LEFT JOIN ent_adresse a ON a.etablissement_id = fa.etablissement_id AND a.id = fa.adresse_id
+              WHERE a.id IS NOT NULL OR f.rang = -1
               ORDER BY f.eleve_id, f.foyer_id, f.rang, (fa.usage = 'domiciliation') DESC, fa.du DESC",
         )
         .bind(etab)

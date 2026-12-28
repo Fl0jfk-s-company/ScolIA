@@ -20,8 +20,10 @@ pub fn echeance(cloture: NaiveDate) -> NaiveDate {
 impl PgEnt {
     async fn ddfip_lire(&self, etab: Uuid, exercice: Uuid) -> Result<EnvoiDdfipDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let cloture: Option<NaiveDate> = sqlx::query_scalar(
-            "SELECT au FROM ent_cg_exercice WHERE etablissement_id = $1 AND id = $2",
+        let exercice_lu: Option<(NaiveDate, bool)> = sqlx::query_as(
+            "SELECT x.au, n.regime = 'prive_sous_contrat' FROM ent_cg_exercice x \
+               JOIN ent_cg_entite n ON n.etablissement_id = x.etablissement_id AND n.id = x.entite_id \
+              WHERE x.etablissement_id = $1 AND x.id = $2",
         )
         .bind(etab)
         .bind(exercice)
@@ -38,9 +40,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        let cloture = cloture.ok_or_else(crate::vie_scolaire::introuvable)?;
+        let (cloture, concerne) = exercice_lu.ok_or_else(crate::vie_scolaire::introuvable)?;
         let (envoye_le, reference) = envoi.map_or((None, None), |(d, r)| (Some(d), r));
         Ok(EnvoiDdfipDto {
+            concerne,
             cloture,
             echeance: echeance(cloture),
             envoye_le,

@@ -414,6 +414,40 @@ async fn liste_mairie_par_commune() {
         Some(jour)
     );
 
+    // Résidence déclarée ailleurs, sans adresse connue : signalée, jamais écrite dans la commune de l'ancien foyer.
+    let foyer = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_foyer (id, etablissement_id, libelle) VALUES ($1,$2,'Nouveau')")
+        .bind(foyer)
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ent_eleve_residence (id, etablissement_id, eleve_id, foyer_id, mode, du, fondement) VALUES ($1,$2,$3,$4,'principale',$5,'declaration')")
+        .bind(Uuid::new_v4()).bind(etab).bind(autre_graphie).bind(foyer).bind(entree).execute(ent.pool_verif()).await.unwrap();
+    let commune_de = |l: &ListeMairieDto| {
+        l.communes
+            .iter()
+            .find(|c| c.enfants.iter().any(|e| e.eleve_id == autre_graphie))
+            .map(|c| c.commune_cog.clone())
+    };
+    let l = ent
+        .mairie_liste_for_actor(etab, dir.0, dir.1, "rentree", jour)
+        .await
+        .expect("liste");
+    assert_eq!(commune_de(&l), None);
+    assert!(l.sans_commune.iter().any(|n| n.starts_with("Mairie-Z")));
+    // Son adresse saisie : la commune déclarée l'emporte sur le foyer.
+    let adresse = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_adresse (id, etablissement_id, voie, code_postal, commune_cog, commune_libelle) VALUES ($1,$2,'2 rue des Essais','00000','13055','Marseille')")
+        .bind(adresse).bind(etab).execute(ent.pool_verif()).await.unwrap();
+    sqlx::query("INSERT INTO ent_foyer_adresse (id, etablissement_id, foyer_id, adresse_id, du, nature) VALUES ($1,$2,$3,$4,'2020-01-01','creation')")
+        .bind(Uuid::new_v4()).bind(etab).bind(foyer).bind(adresse).execute(ent.pool_verif()).await.unwrap();
+    let l = ent
+        .mairie_liste_for_actor(etab, dir.0, dir.1, "rentree", jour)
+        .await
+        .expect("liste");
+    assert_eq!(commune_de(&l).as_deref(), Some("13055"));
+
     // Départ dans le mois : il figure aux mutations.
     sqlx::query("UPDATE ent_eleve SET status = 'sorti', date_sortie = $3 WHERE etablissement_id = $1 AND id = $2")
         .bind(etab).bind(a).bind(jour).execute(ent.pool_verif()).await.unwrap();
@@ -448,4 +482,53 @@ async fn envoi_ddfip_reserve_et_trace() {
             .is_err(),
         "exercice inconnu"
     );
+
+    let (dir, entite, exercice) = (cast.direction.user_id, Uuid::new_v4(), Uuid::new_v4());
+    sqlx::query("INSERT INTO ent_cg_entite (id, etablissement_id, raison_sociale, cree_par_user_id) VALUES ($1,$2,'Essai',$3)")
+        .bind(entite).bind(etab).bind(dir).execute(ent.pool_verif()).await.unwrap();
+    sqlx::query("INSERT INTO ent_cg_exercice (id, etablissement_id, entite_id, du, au, cree_par_user_id) VALUES ($1,$2,$3,'2025-09-01','2026-08-31',$4)")
+        .bind(exercice).bind(etab).bind(entite).bind(dir).execute(ent.pool_verif()).await.unwrap();
+    let j = |m, d| NaiveDate::from_ymd_opt(2026, m, d).expect("date");
+    let maintenant = j(10, 15).and_hms_opt(10, 0, 0).expect("heure").and_utc();
+    let lire = || ent.ddfip_envoi_for_actor(etab, dir, "direction", exercice);
+    let vu = lire().await.expect("lecture");
+    assert_eq!(
+        (vu.concerne, vu.echeance, vu.envoye_le),
+        (true, j(11, 30), None)
+    );
+    let noter = |envoye_le: NaiveDate, reference: &str| {
+        let b = NoterEnvoiDdfipBody {
+            envoye_le,
+            reference: Some(reference.to_string()),
+        };
+        let ent = &ent;
+        async move {
+            ent.ddfip_noter_envoi_for_actor(etab, dir, "direction", exercice, &b, maintenant)
+                .await
+        }
+    };
+    assert!(noter(j(8, 31), "").await.is_err(), "avant la clôture");
+    assert!(noter(j(10, 16), "").await.is_err(), "à venir");
+    noter(j(10, 14), "Recommandé 1").await.expect("envoi");
+    noter(j(10, 15), " ").await.expect("correction");
+    let vu = lire().await.expect("lecture");
+    assert_eq!(
+        (vu.envoye_le, vu.reference),
+        (Some(j(10, 15)), None),
+        "la dernière saisie fait foi"
+    );
+    assert!(
+        sqlx::query("DELETE FROM ent_cg_envoi_ddfip WHERE exercice_id = $1")
+            .bind(exercice)
+            .execute(ent.pool_verif())
+            .await
+            .is_err(),
+        "ajout seul"
+    );
+    sqlx::query("UPDATE ent_cg_entite SET regime = 'prive_hors_contrat' WHERE id = $1")
+        .bind(entite)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(!lire().await.expect("lecture").concerne);
 }

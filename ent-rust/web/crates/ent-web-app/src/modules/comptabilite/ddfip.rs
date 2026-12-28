@@ -9,6 +9,7 @@ use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::temps::aujourdhui;
 
 #[component]
 pub(super) fn EnvoiDdfip(exercice: RwSignal<String>) -> impl IntoView {
@@ -42,6 +43,10 @@ pub(super) fn EnvoiDdfip(exercice: RwSignal<String>) -> impl IntoView {
 
 #[component]
 fn Suivi(id: Uuid, e: EnvoiDdfipDto, version: RwSignal<u32>) -> impl IntoView {
+    if !e.concerne {
+        return view! { <p>"Votre établissement n'est pas déclaré « privé sous contrat » en comptabilité : rien à envoyer."</p> }
+            .into_any();
+    }
     let moteur = use_droits_moteur();
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     let date = RwSignal::new(String::new());
@@ -63,13 +68,28 @@ fn Suivi(id: Uuid, e: EnvoiDdfipDto, version: RwSignal<u32>) -> impl IntoView {
         });
     };
     let etat = match e.envoye_le {
-        Some(d) => view! { <Badge libelle=format!("Envoyé le {}", d.format("%d/%m/%Y")) ton=TonEtat::Ok/> }
-            .into_any(),
-        None => view! { <Badge libelle=format!("À envoyer avant le {}", e.echeance.format("%d/%m/%Y")) ton=TonEtat::Avertissement/> }
-            .into_any(),
+        Some(d) => {
+            view! { <Badge libelle=format!("Envoyé le {}", d.format("%d/%m/%Y")) ton=TonEtat::Ok/> }
+                .into_any()
+        }
+        None => {
+            let jour = aujourdhui();
+            let (debut, ton) = if jour > e.echeance {
+                ("En retard : à envoyer au plus tard le", TonEtat::Mal)
+            } else if jour > e.cloture {
+                ("À envoyer au plus tard le", TonEtat::Avertissement)
+            } else {
+                (
+                    "Après la clôture, à envoyer au plus tard le",
+                    TonEtat::Neutre,
+                )
+            };
+            view! { <Badge libelle=format!("{debut} {}", e.echeance.format("%d/%m/%Y")) ton=ton/> }
+                .into_any()
+        }
     };
     view! {
-        <p>{etat}{e.reference.map(|r| format!(" référence {r}"))}</p>
+        <p>{etat}{e.reference.map(|r| format!(", référence {r}"))}</p>
         {move || moteur.get().a("comptabilite.valider").then(|| view! {
             <form class="pile" on:submit=move |ev| { ev.prevent_default(); noter(); } novalidate=true>
                 <ChampTexte id="cg-ddfip-date" libelle="Date d'envoi" valeur=date genre="date"/>
@@ -79,4 +99,5 @@ fn Suivi(id: Uuid, e: EnvoiDdfipDto, version: RwSignal<u32>) -> impl IntoView {
             <RetourEcriture ecriture=ecriture/>
         })}
     }
+    .into_any()
 }
