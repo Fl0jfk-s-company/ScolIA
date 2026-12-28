@@ -1,6 +1,6 @@
 //! Logique pure de l'écran de l'assistant (testée sans navigateur).
 
-use ent_web_api::ia_types::{ConversationCompleteIaDto, TEXTE_IA_MAX};
+use ent_web_api::ia_types::{ConversationCompleteIaDto, MetierIaDto, TEXTE_IA_MAX};
 
 pub const TACHE_REFORMULER: &str = "texte.reformuler";
 
@@ -25,9 +25,87 @@ pub fn libelle_tache(code: &str) -> String {
             "Examens : préparer l'information aux familles".to_string()
         }
         "examens.mesure_expliquer" => "Examens : expliquer une mesure".to_string(),
-        autre => autre.to_string(),
+        autre => LIBELLES_METIERS
+            .iter()
+            .find(|(c, _)| *c == autre)
+            .map_or_else(|| autre.to_string(), |(_, l)| l.to_string()),
     }
 }
+
+/// Noms des fonctions par domaine dans les réglages, le journal et les coûts (un essai les compare au catalogue du serveur).
+const LIBELLES_METIERS: &[(&str, &str)] = &[
+    (
+        "documents.pieces_manquantes",
+        "Documents : pièces manquantes d'un élève",
+    ),
+    (
+        "documents.courrier_brouillon",
+        "Documents : préparer le corps d'un courrier",
+    ),
+    (
+        "assiduite.ce_matin",
+        "Assiduité : ce qui reste à traiter aujourd'hui",
+    ),
+    (
+        "assiduite.courrier_brouillon",
+        "Assiduité : préparer un courrier d'assiduité",
+    ),
+    (
+        "discipline.file",
+        "Vie scolaire : incidents en attente de suite",
+    ),
+    (
+        "discipline.eleve_synthese",
+        "Vie scolaire : synthèse vie scolaire d'un élève",
+    ),
+    (
+        "discipline.rapport_mettre_au_propre",
+        "Vie scolaire : mettre au propre un rapport",
+    ),
+    (
+        "discipline.texte_famille",
+        "Vie scolaire : proposer le texte pour la famille",
+    ),
+    (
+        "surete.point_situation",
+        "Accueil et sûreté : préparer un point de situation",
+    ),
+    (
+        "surete.compte_rendu_exercice",
+        "Accueil et sûreté : rédiger un compte rendu d'exercice",
+    ),
+    (
+        "absences.impact_du_jour",
+        "Absences des personnels : séances à couvrir aujourd'hui",
+    ),
+    (
+        "absences.message_familles",
+        "Absences des personnels : préparer le message aux familles",
+    ),
+    (
+        "messagerie.boite_a_traiter",
+        "Messagerie : messages à traiter d'une boîte",
+    ),
+    ("annonces.suivi", "Annonces : où en sont mes publications"),
+    ("annonces.brouillon", "Annonces : préparer une annonce"),
+    ("annonces.facile_a_lire", "Annonces : version facile à lire"),
+    (
+        "annonces.relire",
+        "Annonces : vérifier un texte avant publication",
+    ),
+    (
+        "autorisations.suivi_campagne",
+        "Formulaires et autorisations : renouvellement des autorisations",
+    ),
+    (
+        "formulaires.proposer",
+        "Formulaires et autorisations : proposer les questions d'un formulaire",
+    ),
+    (
+        "formulaires.expliquer",
+        "Formulaires et autorisations : expliquer un texte d'accord simplement",
+    ),
+];
 
 /// Texte recevable avant envoi : non vide, pas plus de [`TEXTE_IA_MAX`] caractères (le serveur recontrôle).
 pub fn reformulation_recevable(texte: &str) -> Result<(), &'static str> {
@@ -442,6 +520,7 @@ pub fn liens_panneau(
         ("Toutes mes conversations", "/web/assistant/conversations"),
         ("Reformuler un texte en pleine page", "/web/assistant"),
         ("Documents de l'établissement", "/web/assistant/documents"),
+        ("L'assistant par domaine", "/web/assistant/metiers"),
     ];
     if peut_journal {
         v.push(("Journal de l'assistant", "/web/assistant/journal"));
@@ -572,7 +651,9 @@ mod tests {
         assert_eq!(part_utile(0, 0), None);
         assert_eq!(part_utile(3, 1), Some(75));
         assert_eq!(part_utile(0, 4), Some(0));
-        assert_eq!(liens_panneau(false, false).len(), 3);
+        let base = liens_panneau(false, false);
+        assert_eq!(base.len(), 4);
+        assert!(base.iter().any(|(_, a)| a.ends_with("/metiers")));
         let tous = liens_panneau(true, true);
         assert!(tous.iter().any(|(_, a)| a.ends_with("/journal")));
         assert!(tous.iter().any(|(_, a)| a.ends_with("/reglages")));
@@ -641,5 +722,84 @@ mod tests_export {
         let t = export_conversations(&[c]);
         assert!(t.contains("=== Essai (effacée le 01/01/2027) ==="), "{t}");
         assert!(t.contains("Bonjour"), "{t}");
+    }
+}
+
+/// Les fonctions regroupées par domaine, dans l'ordre reçu du serveur.
+pub fn par_domaine(metiers: &[MetierIaDto]) -> Vec<(String, Vec<MetierIaDto>)> {
+    let mut groupes: Vec<(String, Vec<MetierIaDto>)> = Vec::new();
+    for m in metiers {
+        match groupes.iter_mut().find(|(d, _)| *d == m.domaine) {
+            Some((_, l)) => l.push(m.clone()),
+            None => groupes.push((m.domaine.clone(), vec![m.clone()])),
+        }
+    }
+    groupes
+}
+
+/// Ce qui empêche de lancer, ou rien.
+pub fn metier_incomplet(m: &MetierIaDto, cible: &str, texte: &str) -> Option<&'static str> {
+    match m.cible.as_str() {
+        "eleve" if cible.is_empty() => return Some("Choisissez un élève."),
+        "boite" if cible.is_empty() => return Some("Choisissez une boîte."),
+        _ => {}
+    }
+    if m.saisie.is_some() && texte.trim().is_empty() {
+        return Some("Saisissez le texte demandé.");
+    }
+    (texte.chars().count() > TEXTE_IA_MAX)
+        .then_some("Le texte est trop long : 4 000 caractères au plus.")
+}
+
+#[cfg(test)]
+mod tests_metiers {
+    use super::*;
+
+    fn m(domaine: &str, cible: &str, saisie: Option<&str>) -> MetierIaDto {
+        MetierIaDto {
+            code: format!("{domaine}.x"),
+            domaine: domaine.into(),
+            libelle: String::new(),
+            description: String::new(),
+            cible: cible.into(),
+            saisie: saisie.map(Into::into),
+            avec_modele: false,
+        }
+    }
+
+    #[test]
+    fn regroupe_sans_changer_l_ordre() {
+        let g = par_domaine(&[
+            m("A", "aucune", None),
+            m("B", "aucune", None),
+            m("A", "eleve", None),
+        ]);
+        assert_eq!(
+            g.iter()
+                .map(|(d, l)| (d.as_str(), l.len()))
+                .collect::<Vec<_>>(),
+            [("A", 2), ("B", 1)]
+        );
+    }
+
+    #[test]
+    fn chaque_fonction_du_catalogue_a_un_nom_lisible() {
+        let catalogue = include_str!("../../../../../../crates/ent-ia/src/metiers.rs");
+        let codes: Vec<&str> = catalogue
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix('"')?.split_once("\" => { socle"))
+            .map(|(c, _)| c)
+            .collect();
+        assert_eq!(codes.len(), LIBELLES_METIERS.len());
+        for c in codes {
+            assert_ne!(libelle_tache(c), c, "{c}");
+        }
+    }
+
+    #[test]
+    fn exige_la_cible_et_le_texte() {
+        assert!(metier_incomplet(&m("A", "eleve", None), "", "").is_some());
+        assert!(metier_incomplet(&m("A", "aucune", Some("Faits")), "", "  ").is_some());
+        assert!(metier_incomplet(&m("A", "aucune", None), "", "").is_none());
     }
 }

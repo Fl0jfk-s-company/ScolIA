@@ -47,6 +47,7 @@ struct EcranAssistantIa: View {
             case "question": QuestionVue(modele: modele)
             case "message": PreparerMessageVue(modele: modele) { vue = "brouillon:\($0)" }
             case "conversations": ConversationsVue(modele: modele)
+            case "metiers": MetiersVue(modele: modele)
             case let v where v.hasPrefix("brouillon:"): BrouillonVue(modele: modele, id: String(v.dropFirst("brouillon:".count))) { vue = "accueil" }
             default: AccueilVue(modele: modele) { vue = $0 }
             }
@@ -71,6 +72,7 @@ private struct AccueilVue: View {
                 if AssistantIa.tacheOuverte(e, AssistantIa.tacheReformuler) { entree("Reformuler un texte", "ia-aller-reformuler", "reformuler") }
                 if AssistantIa.tacheOuverte(e, AssistantIa.tacheQuestion) { entree("Poser une question aux documents", "ia-aller-question", "question") }
                 if AssistantIa.tacheOuverte(e, AssistantIa.tacheMessage) { entree("Préparer une réponse à un message", "ia-aller-message", "message") }
+                entree("L'assistant par domaine", "ia-aller-metiers", "metiers")
                 entree("Mes conversations", "ia-aller-conversations", "conversations")
             }
         }
@@ -78,6 +80,91 @@ private struct AccueilVue: View {
 
     private func entree(_ libelle: String, _ id: String, _ cible: String) -> some View {
         Button(libelle) { aller(cible) }.frame(minHeight: 44).accessibilityIdentifier(id)
+    }
+}
+
+private struct MetiersVue: View {
+    let modele: AppModele
+    @State private var choisi: MetierIa?
+
+    var body: some View {
+        if let m = choisi {
+            Section {
+                Button("Toutes les fonctions") { choisi = nil }.frame(minHeight: 44).accessibilityIdentifier("ia-metiers-retour")
+            }
+            FormulaireMetierVue(modele: modele, metier: m).id(m.code)
+        } else {
+            Chargeur(modele: modele, cle: "ia-metiers", charger: { direct(try await modele.client!.metiersIa()) }) { l, _ in
+                if l.isEmpty { Text("Aucune fonction ne vous est ouverte.") }
+                ForEach(AssistantMetiers.parDomaine(l), id: \.domaine) { g in
+                    Section(g.domaine) {
+                        ForEach(g.fonctions) { f in
+                            Button(f.libelle) { choisi = f }.frame(minHeight: 44).accessibilityIdentifier("ia-metier-\(f.code)")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct FormulaireMetierVue: View {
+    let modele: AppModele
+    let metier: MetierIa
+    @State private var recherche = ""
+    @State private var cible: String?
+    @State private var saisie = ""
+    @State private var reponse: ReponseTacheIa?
+    @State private var erreur: String?
+    @State private var envoi = false
+
+    var body: some View {
+        let demande = AssistantMetiers.demande(metier, cible: cible, texte: saisie)
+        Section(metier.libelle) {
+            Text(metier.description).font(Academie.police(.footnote))
+            if metier.cible == "eleve" {
+                TextField("Nom de l'élève", text: $recherche)
+                    .accessibilityIdentifier("ia-metier-recherche")
+                    .onChange(of: recherche) { _, _ in cible = nil; reponse = nil }
+            }
+            if AssistantMetiers.chercheChoix(metier, recherche: recherche) {
+                let q = recherche.trimmingCharacters(in: .whitespaces)
+                Chargeur(modele: modele, cle: "ia-choix-\(metier.code)-\(q)", charger: { direct(try await modele.client!.choixMetierIa(metier.code, recherche: q)) }) { l, _ in
+                    if l.isEmpty { Text("Aucun résultat.") }
+                    ForEach(l) { c in
+                        Button(cible == c.id ? "✓ \(c.libelle)" : c.libelle) { cible = c.id; reponse = nil }
+                            .frame(minHeight: 44).accessibilityIdentifier("ia-choix-\(c.id)")
+                    }
+                }
+            }
+            if let libelle = metier.saisie {
+                Text(libelle).font(Academie.police(.footnote))
+                TextEditor(text: $saisie)
+                    .frame(minHeight: 120)
+                    .accessibilityIdentifier("ia-metier-texte")
+                    .onChange(of: saisie) { _, v in
+                        if v.count > AssistantIa.texteMax { saisie = String(v.prefix(AssistantIa.texteMax)) }
+                        reponse = nil
+                    }
+                Text(AssistantIa.compteur(saisie)).font(Academie.police(.footnote))
+            }
+            Button("Lancer") {
+                guard let demande else { return }
+                envoi = true; erreur = nil
+                Task {
+                    let (r, e) = await ecrire(modele, "ia-metier:\(metier.code):\(demande.hashValue)") { k in try await modele.client!.lancerMetierIa(metier.code, demande, cle: k) }
+                    reponse = r; erreur = e; envoi = false
+                }
+            }
+            .disabled(demande == nil || envoi).frame(minHeight: 44).accessibilityIdentifier("ia-metier-lancer")
+            if let erreur { Text(erreur).foregroundStyle(.red).accessibilityIdentifier("ia-erreur") }
+        }
+        if let r = reponse {
+            Section {
+                Text(verbatim: r.texte).accessibilityIdentifier("ia-reponse")
+                Text("\(AssistantIa.libelleMode(r)). \(AssistantIa.mention(r.mention))").font(Academie.police(.footnote))
+            }
+        }
     }
 }
 

@@ -835,6 +835,7 @@ pub mod ia_documentation;
 pub mod ia_incidents;
 pub mod ia_exclusion;
 pub mod ia_journal;
+pub mod ia_metiers;
 pub mod ia_plans;
 pub mod ia_repo;
 pub mod ia_retours;
@@ -2165,6 +2166,8 @@ mod tests_ia_commandes;
 mod tests_ia_documentation;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ia_copilote;
+#[cfg(all(test, feature = "labo"))]
+mod tests_ia_metiers;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ia_incidents;
 #[cfg(all(test, feature = "labo"))]
