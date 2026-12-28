@@ -572,7 +572,11 @@ impl PgEnt {
                         format!("{} (prévu le {}){vers}", p.titre, jj(p.origine.jour))
                     })
                     .collect();
-                vue("Reports à décider :".into(), lignes, "Aucun report à décider.")
+                vue(
+                    "Reports à décider :".into(),
+                    lignes,
+                    "Aucun report à décider.",
+                )
             }
             "evaluations.remarques" => {
                 let l = self
@@ -601,7 +605,11 @@ impl PgEnt {
                 let lignes = l
                     .into_iter()
                     .map(|x| {
-                        let etat = if x.expiree { "expirée le" } else { "expire le" };
+                        let etat = if x.expiree {
+                            "expirée le"
+                        } else {
+                            "expire le"
+                        };
                         format!(
                             "{} {} : {}, {etat} {}",
                             x.prenom,
@@ -627,7 +635,10 @@ impl PgEnt {
                             .dernier_passage
                             .map(|d| format!("dernier passage le {}", jj(d.date_naive())))
                             .unwrap_or_else(|| "jamais passée".into());
-                        format!("{} : {passage}, {} échec(s) sur 30 jours", x.libelle, x.echecs_30j)
+                        format!(
+                            "{} : {passage}, {} échec(s) sur 30 jours",
+                            x.libelle, x.echecs_30j
+                        )
                     })
                     .collect();
                 vue(
@@ -655,7 +666,11 @@ impl PgEnt {
                         format!("{} {} : {manque}", x.prenom, x.nom)
                     })
                     .collect();
-                vue("Élèves à relancer :".into(), lignes, "Aucun élève à relancer.")
+                vue(
+                    "Élèves à relancer :".into(),
+                    lignes,
+                    "Aucun élève à relancer.",
+                )
             }
             "orientation.suivis_ouverts" => {
                 let mut l = self
@@ -682,7 +697,11 @@ impl PgEnt {
                     .into_iter()
                     .map(|x| format!("{} : {} titre(s)", x.titre, x.documents.len()))
                     .collect();
-                vue("Vos listes :".into(), lignes, "Aucune liste pour l'instant.")
+                vue(
+                    "Vos listes :".into(),
+                    lignes,
+                    "Aucune liste pour l'instant.",
+                )
             }
             "instances.elections" => {
                 let l = self
@@ -700,7 +719,11 @@ impl PgEnt {
                         )
                     })
                     .collect();
-                vue("Élections à venir :".into(), lignes, "Aucune élection à venir.")
+                vue(
+                    "Élections à venir :".into(),
+                    lignes,
+                    "Aucune élection à venir.",
+                )
             }
             "finances.impayes_tranches" => {
                 let t = self.tableau_impayes_for_actor(etab, acteur, role).await?;
@@ -756,7 +779,11 @@ impl PgEnt {
                         )
                     })
                     .collect();
-                vue("Demandes ouvertes :".into(), lignes, "Aucune demande ouverte.")
+                vue(
+                    "Demandes ouvertes :".into(),
+                    lignes,
+                    "Aucune demande ouverte.",
+                )
             }
             "conformite.conservation" => {
                 let t = self.conservation_tableau(etab, acteur, role, jour).await?;
@@ -832,7 +859,10 @@ impl PgEnt {
                 let lignes = vec![
                     format!("Activités ouvertes : {}", i.activites_ouvertes),
                     format!("Inscrits : {} (en attente : {})", i.inscrits, i.en_attente),
-                    format!("Séances tenues : {}, annulées : {}", i.seances_tenues, i.seances_annulees),
+                    format!(
+                        "Séances tenues : {}, annulées : {}",
+                        i.seances_tenues, i.seances_annulees
+                    ),
                     format!("Abonnés au transport : {}", i.abonnes_transport),
                 ];
                 vue("Périscolaire :".into(), lignes, "Rien à signaler.")
@@ -866,7 +896,10 @@ impl PgEnt {
                     .map(|d| format!("Prochaine commission : {}", jj(d)))
                     .unwrap_or_else(|| "Prochaine commission : non fixée".into());
                 let lignes = vec![
-                    format!("Contrôles en retard : {}, proches : {}", t.controles_depasses, t.controles_proches),
+                    format!(
+                        "Contrôles en retard : {}, proches : {}",
+                        t.controles_depasses, t.controles_proches
+                    ),
                     format!(
                         "Prescriptions ouvertes : {} dont {} en retard",
                         t.prescriptions_ouvertes, t.prescriptions_en_retard
@@ -926,6 +959,43 @@ impl PgEnt {
                     })
                     .collect();
                 vue("Enquêtes :".into(), lignes, "Aucune enquête en cours.")
+            }
+            "stages.visites_a_faire" => {
+                let a = Acteur {
+                    etablissement_id: etab,
+                    user_id: acteur,
+                    role,
+                };
+                let l = self.visites_a_faire_for_actor(&a).await?;
+                let lignes = l
+                    .into_iter()
+                    .map(|x| {
+                        let quand = match (x.prevue_le, x.en_retard) {
+                            (Some(d), true) => format!("prévue le {}, en retard", jj(d)),
+                            (Some(d), false) => format!("prévue le {}", jj(d)),
+                            (None, _) => "à prévoir".into(),
+                        };
+                        format!("{} chez {} : {quand}", x.eleve, x.organisme)
+                    })
+                    .collect();
+                vue("Visites à faire :".into(), lignes, "Aucune visite à faire.")
+            }
+            "stages.eleves_introuvables" => {
+                let a = Acteur {
+                    etablissement_id: etab,
+                    user_id: acteur,
+                    role,
+                };
+                let l = self.alertes_introuvables_for_actor(&a).await?;
+                let lignes = l
+                    .into_iter()
+                    .map(|x| format!("{} chez {} : le {}", x.eleve, x.organisme, jj(x.jour)))
+                    .collect();
+                vue(
+                    "Signalements :".into(),
+                    lignes,
+                    "Aucun signalement en cours.",
+                )
             }
             _ => return Err(EntDbError::Forbidden),
         })

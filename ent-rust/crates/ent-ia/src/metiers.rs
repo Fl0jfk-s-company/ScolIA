@@ -357,6 +357,22 @@ metiers! {
         description: "Reformule le commentaire d'un indicateur sans changer les chiffres.",
         cible: Aucune, sensibilite: C0, droits: [PilotageCommenter], saisie: Some("Votre commentaire"),
         consigne: Some("Mets au propre ce commentaire d'indicateur : phrases courtes et neutres. N'ajoute aucun chiffre, aucune cause et aucune recommandation absents du texte."), filtree: false },
+
+    // ───── Socle 39 : stages ─────
+    "stages.visites_a_faire" => { socle: 39, domaine: "Stages", libelle: "Visites de stage à faire",
+        description: "Vos visites prévues ou en retard : élève, organisme, date.",
+        cible: Aucune, sensibilite: C1, droits: [StagesLire], saisie: None, consigne: None, filtree: true },
+    "stages.eleves_introuvables" => { socle: 39, domaine: "Stages", libelle: "Signalements d'élèves introuvables",
+        description: "Élèves signalés introuvables sur leur lieu de stage : élève, organisme, date.",
+        cible: Aucune, sensibilite: C2, droits: [StagesLire], saisie: None, consigne: None, filtree: true },
+    "stages.message_organisme" => { socle: 39, domaine: "Stages", libelle: "Préparer un message à l'organisme",
+        description: "Brouillon de message à l'organisme d'accueil.",
+        cible: Aucune, sensibilite: C0, droits: [StagesPreparer], saisie: Some("Objet du message et faits utiles"),
+        consigne: Some("Rédige un message courtois à un organisme d'accueil de stage à partir des seuls faits fournis. N'ajoute aucune information sur l'élève et n'invente ni date ni engagement."), filtree: true },
+    "stages.compte_rendu_visite" => { socle: 39, domaine: "Stages", libelle: "Mettre au propre un compte rendu de visite",
+        description: "Reformule vos notes de visite sans rien ajouter.",
+        cible: Aucune, sensibilite: C0, droits: [StagesLire], saisie: Some("Vos notes de visite (sans nom d'élève)"),
+        consigne: Some("Mets au propre ces notes de visite de stage : faits, puis points à suivre. N'ajoute aucun fait ni jugement absent des notes."), filtree: true },
 }
 
 pub fn metier(code: &str) -> Option<&'static Metier> {

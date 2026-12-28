@@ -4,7 +4,7 @@ Date : 2026-11-05 (mise à jour du 2026-11-04). Branche : `ENT` (D-001).
 Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS_CALL_PROTOTYPE.md`).
 
 ## IA des métiers, espaces, visio et pilotage (2026-12-28, branche `claude/project-thread-5avpml`)
-- **Implémenté et testé en local** : 6 fonctions de plus. **Pas encore** : contre-revue, CI, versement ; stages.
+- **Implémenté et testé en local** : 6 fonctions de plus. **Stages** ajoutés (4 fonctions). **Pas encore** : contre-revue, CI, versement.
 
 ## IA des métiers, morceau 3 (2026-12-28, branche `claude/project-thread-5avpml`)
 - **Implémenté et testé en local** : 18 fonctions pour les finances, les paiements, la conformité, la restauration, l'internat, les voyages, le périscolaire et le matériel.

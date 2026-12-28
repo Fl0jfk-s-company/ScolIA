@@ -27,3 +27,6 @@ Voir la description de la demande de fusion. La compilation et les tests iOS ne 
 
 ## Espaces, visioconférence et pilotage
 **Lots visés :** 32:ET12, 33:VI11, 47:PI12. Six fonctions : place occupée par ses espaces, séances à proposer à distance, enquêtes à rendre ; brouillons (consigne au groupe, consignes de connexion, commentaire d'indicateur) fermés par défaut. Les vigies du pilotage ne sont pas lues : leur consultation crée des alertes. Reste 39:ST10 (stages), après le versement de ses modules.
+
+## Stages
+**Lot visé :** 39:ST10. Quatre fonctions : visites à faire, signalements d'élèves introuvables ; brouillons (message à l'organisme, compte rendu de visite) fermés par défaut. Avec ce lot, les 28 lots « IA » ont une première version, avec les manques communs listés plus haut.
