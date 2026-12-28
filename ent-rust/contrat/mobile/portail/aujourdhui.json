@@ -1,0 +1,59 @@
+{
+  "corps": {
+    "alerte": null,
+    "bandeaux": [
+      {
+        "code": "structure.fermeture",
+        "gravite": "attention",
+        "lien": "/web/edt",
+        "masquable": true,
+        "texte": "Établissement fermé demain."
+      }
+    ],
+    "bandeaux_replies": [],
+    "fictif": false,
+    "jour": "2026-12-26",
+    "langue": "fr",
+    "liens": [
+      {
+        "libelle": "Transport scolaire",
+        "lien": "https://exemple.fr/"
+      }
+    ],
+    "mode": "ordinaire",
+    "mode_discret": false,
+    "prenom": "Camille",
+    "profil": "famille",
+    "raccourcis": [
+      {
+        "libelle": "Cantine",
+        "lien": "/web/restauration"
+      }
+    ],
+    "tuiles": [
+      {
+        "action": {
+          "libelle": "Voir et traiter",
+          "lien": "/web/a-faire"
+        },
+        "code": "afaire.famille",
+        "etat": "ok",
+        "largeur": 8,
+        "lignes": [
+          {
+            "detail": "Léa",
+            "libelle": "Document à signer",
+            "lien": null,
+            "ton": "attention"
+          }
+        ],
+        "nombre": 1,
+        "principal": "1 chose à faire",
+        "sur_geste": false,
+        "titre": "À faire"
+      }
+    ]
+  },
+  "route": "GET /portail/aujourdhui",
+  "statut": 200
+}

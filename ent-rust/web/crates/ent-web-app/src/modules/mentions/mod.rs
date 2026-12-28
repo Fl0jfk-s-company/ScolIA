@@ -64,6 +64,7 @@ fn CadreLegal(titre: &'static str, children: Children) -> impl IntoView {
             <nav class="legal__liens" aria-label="Pages légales">
                 <a href=move || avec_etab("/mentions-legales", etab.get())>"Mentions légales"</a>
                 <a href=move || avec_etab("/confidentialite", etab.get())>"Confidentialité"</a>
+                <a href="/accessibilite">"Accessibilité : non conforme"</a>
                 <a href="/web/connexion">"Connexion"</a>
             </nav>
         </main>
@@ -97,6 +98,53 @@ fn indisponible() -> impl IntoView {
         <Alerte niveau=Niveau::Info titre="Ces informations ne sont pas disponibles à cette adresse.">
             <p>"Adressez-vous à votre établissement."</p>
         </Alerte>
+    }
+}
+
+/// Mention exigée sur l'accueil et dans l'appli. « Non conforme » tant qu'aucun audit extérieur n'a mesuré le taux.
+pub const MENTION_ACCESSIBILITE: &str = ent_types::portail_perso::MENTION_ACCESSIBILITE;
+
+/// `/accessibilite` : déclaration d'accessibilité du service (même contenu partout : c'est l'état du logiciel).
+#[component]
+pub fn PageAccessibilite() -> impl IntoView {
+    view! {
+        <CadreLegal titre="Déclaration d'accessibilité">
+            <p class="legal__texte">
+                "Cet espace numérique doit pouvoir être utilisé par tous, y compris avec un lecteur d'écran, au clavier seul ou avec un texte agrandi."
+            </p>
+            <section>
+                <h2>"État de conformité"</h2>
+                <p class="legal__texte">
+                    "Non conforme au référentiel général d'amélioration de l'accessibilité (RGAA 4.1) : aucun audit extérieur n'a encore mesuré le taux de conformité. Le résultat sera publié ici dès qu'il existera."
+                </p>
+            </section>
+            <section>
+                <h2>"Ce qui est déjà vérifié"</h2>
+                <ul>
+                    <li>"Navigation complète au clavier et lien d'évitement."</li>
+                    <li>"Titres, listes, tableaux et champs annoncés par les lecteurs d'écran."</li>
+                    <li>"Aucune information donnée par la seule couleur."</li>
+                    <li>"Affichage utilisable sur un petit écran et avec un texte agrandi."</li>
+                </ul>
+            </section>
+            <section>
+                <h2>"Ce qui peut encore gêner"</h2>
+                <ul>
+                    <li>"Les documents déposés par l'établissement ou par des tiers ne sont pas toujours accessibles."</li>
+                    <li>"Les traductions de l'accueil ne couvrent que les titres et les boutons."</li>
+                </ul>
+            </section>
+            <section>
+                <h2>"Signaler un défaut"</h2>
+                <p class="legal__texte">
+                    "Dites-nous ce qui vous bloque : l'établissement vous répond et vous propose une autre façon d'obtenir l'information. "
+                    <a href=format!("{}?nature=accessibilite", crate::noyau::navigation::SIGNALER)>"Signaler un défaut d'accessibilité"</a>
+                </p>
+                <p class="legal__texte">
+                    "Sans réponse satisfaisante, vous pouvez saisir le Défenseur des droits : defenseurdesdroits.fr, ou Défenseur des droits, Libre réponse 71120, 75342 Paris CEDEX 07 (gratuit, sans timbre)."
+                </p>
+            </section>
+        </CadreLegal>
     }
 }
 

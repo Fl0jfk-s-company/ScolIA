@@ -1398,6 +1398,11 @@ impl PgEnt {
                 Ok(r) => total += r.surveillant.len() + r.cpe.len(),
                 Err(e) => tracing::warn!(nature = %crate::internat_sorties::nature_erreur(&e), "rappels d'appel de nuit non émis pour un établissement"),
             }
+            // INT-214 : bâtiment sans surveillant (même passage, indépendant du réglage des rappels d'appel).
+            match self.alerter_sans_surveillant_a(etab, Utc::now()).await {
+                Ok(n) => total += n,
+                Err(e) => tracing::warn!(nature = %crate::internat_sorties::nature_erreur(&e), "alerte « sans surveillant » non émise pour un établissement"),
+            }
         }
         Ok(total)
     }

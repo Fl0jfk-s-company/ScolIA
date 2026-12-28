@@ -35,15 +35,11 @@ async fn banc() -> Option<Banc> {
     idp.subject = format!("sub-{}", Uuid::new_v4());
     let transport = Arc::new(FakeOidcTransport::new(idp.clone()));
     ent.set_oidc_transport(transport.clone());
-    ent.register_user(
-        &idp.email,
-        "SsoHttp1!SsoHttp",
-        Some("Compte SSO"),
-        etab,
-        "prof",
-    )
-    .await
-    .expect("compte");
+    let compte = ent
+        .register_user(&idp.email, "SsoHttp1!SsoHttp", Some("Compte SSO"), etab, "prof")
+        .await
+        .expect("compte")
+        .id;
     let direction = ent
         .register_user(&format!("dir-{}@ent.local", Uuid::new_v4()), "SsoHttp1!SsoHttp", Some("Direction"), etab, "direction")
         .await
@@ -65,6 +61,16 @@ async fn banc() -> Option<Banc> {
     )
     .await
     .expect("config SSO");
+    ent.sso_reglage_definir_a(etab, direction, "direction", ent_db::SsoReglage { actif: true, passkey_personnel: false })
+        .await
+        .expect("ouverture");
+    // La personne connectée lie son compte externe avant de se connecter avec.
+    let (url, lien) = ent.oidc_lier_start(etab, compte, "idp-http").await.expect("liaison");
+    transport.arm_nonce(&param(&url, "nonce"));
+    transport.arm_code_challenge(&param(&url, "code_challenge"));
+    ent.oidc_lier_terminer(etab, compte, "prof", "code", &param(&url, "state"), &lien)
+        .await
+        .expect("liaison terminée");
     Some(Banc {
         app: app(AppState::nouveau(ent)),
         etab,
@@ -240,11 +246,12 @@ async fn sso_complete_exige_le_cookie_du_navigateur_initial() {
 }
 
 #[tokio::test]
-async fn sso_email_non_verifie_donne_401_http() {
+async fn sso_compte_externe_non_lie_donne_401_http() {
     let Some(b) = banc().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
-    b.transport.set_email_verified(None);
+    // Même adresse que le compte, mais un `sub` qui n'a jamais été lié.
+    b.transport.set_subject(&format!("sub-{}", Uuid::new_v4()));
     let (state, valeur, _) = demarrer(&b).await;
     let cookie = format!("__Host-ent_oidc={valeur}");
     let (st, _, corps) = post(

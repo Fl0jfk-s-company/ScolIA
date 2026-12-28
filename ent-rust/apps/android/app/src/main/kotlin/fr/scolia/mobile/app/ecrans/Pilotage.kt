@@ -27,6 +27,7 @@ import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.Pilotage
 import fr.scolia.mobile.core.TableauPilotage
 import fr.scolia.mobile.core.TuilePilotage
+import fr.scolia.mobile.core.alertesPilotage
 import fr.scolia.mobile.core.comparaisonPilotage
 import fr.scolia.mobile.core.periodesPilotage
 import fr.scolia.mobile.core.tableauPilotage
@@ -71,8 +72,24 @@ fun EcranPilotage(modele: AppModele) {
             when {
                 refus != null -> Text(refus, Modifier.testTag("pilotage-refus"))
                 tableau == null || tableau.tuiles.isEmpty() -> Text(Pilotage.TABLEAU_VIDE, Modifier.testTag("pilotage-vide"))
-                else -> Pilotage.trier(tableau.tuiles).forEach { TuileVue(modele, it, tableau.periodeId) }
+                else -> {
+                    AlertesVue(modele, tableau)
+                    Pilotage.trier(tableau.tuiles).forEach { TuileVue(modele, it, tableau.periodeId) }
+                }
             }
+        }
+    }
+}
+
+/** Alertes non closes de la période, avant les tuiles : ce qui demande une action. */
+@Composable
+private fun AlertesVue(modele: AppModele, tableau: TableauPilotage) {
+    Chargeur("pilotage-alertes-${tableau.periodeId}", modele::sessionPerdue, {
+        Lecture(modele.client!!.alertesPilotage(tableau.periodeId), false, System.currentTimeMillis())
+    }) { alertes, _ ->
+        alertes.filter { it.etat != "close" }.forEach { a ->
+            val libelle = tableau.tuiles.firstOrNull { it.code == a.indicateurCode }?.libelle
+            Text(Pilotage.ligneAlerte(a, libelle), Modifier.testTag("pilotage-alerte"), color = MaterialTheme.colorScheme.error)
         }
     }
 }

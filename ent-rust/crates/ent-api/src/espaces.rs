@@ -19,6 +19,11 @@ use ent_db::espaces::{
     InvitationsNonVues, LienTelechargement, LigneCorbeille, LigneJournal, ModifEspace, NouveauMembre, NouvelEspace, PartageRecu,
     PartageVue, QuotaEspace, ReponseDepot, ResultatDepot, VersionVue, DossierVue,
 };
+use ent_db::{FilCommentaires, NouveauCommentaire, NouveauSignalement, ReglageModeration, ResultatRecherche, Signalement};
+use ent_db::{FichePortfolio, Portfolio, TableauEspaces};
+use ent_db::{EleveCasier, EnvoiCasier, ModeConversion, NouvelleRemise, ReglageBureautique, RemiseRecue, ResultatConversion};
+use ent_db::cahier::ParentPiece;
+use ent_db::Acteur;
 use ent_db::espaces_cours::{CibleAncree, ModeRepartition, NouveauGroupe, LigneHistoriqueMembre, MembreEffectifVue, VisibiliteArrivant};
 use serde::Deserialize;
 use uuid::Uuid;
@@ -38,6 +43,44 @@ pub fn routes() -> Router<AppState> {
         .route("/espaces", get(lister).post(creer))
         .route("/espaces/mon-espace", post(ouvrir_mon_espace))
         .route("/espaces/collegues", get(collegues))
+        // Recherche (ETR-117), commentaires, modération et signalements (ET6, ETR-165 à 171).
+        .route("/espaces/recherche", get(rechercher))
+        .route("/espaces/elements/{element_id}/commentaires", get(commentaires).post(commenter))
+        .route("/espaces/elements/{element_id}/moderation", post(masquer_element))
+        .route("/espaces/commentaires/{commentaire_id}/retirer", post(retirer_commentaire))
+        .route("/espaces/commentaires/{commentaire_id}/moderation", post(masquer_commentaire))
+        .route("/espaces/{espace_id}/commentaires", post(regler_commentaires))
+        .route("/espaces/{espace_id}/geles", get(geles))
+        .route("/espaces/{espace_id}/geles/{personne_id}", put(geler))
+        .route("/espaces/signalements", get(signalements).post(signaler))
+        .route("/espaces/signalements/{signalement_id}/traiter", post(traiter_signalement))
+        .route("/espaces/moderation/reglage", get(moderation_reglage).put(moderation_regler))
+        // Administration, conservation et portfolio (ET9 à ET11).
+        .route("/espaces/administration", get(tableau))
+        .route("/espaces/administration/quota-profil", put(quota_profil))
+        .route("/espaces/administration/conservation", put(conservation))
+        .route("/espaces/administration/lots", post(proposer_lot))
+        .route("/espaces/administration/lots/{lot_id}", post(traiter_lot))
+        .route("/espaces/administration/contentieux/{contentieux_id}/lever", post(lever_contentieux))
+        .route("/espaces/{espace_id}/quota-ajuste", put(ajuster_quota))
+        .route("/espaces/{espace_id}/contentieux", post(poser_contentieux))
+        .route("/espaces/{espace_id}/sans-ouverture", get(sans_ouverture))
+        .route("/portfolio", get(portfolio).post(portfolio_verser))
+        .route("/portfolio/{portfolio_id}", put(portfolio_modifier).delete(portfolio_retirer))
+        .route("/portfolio/{portfolio_id}/lien", post(portfolio_lien))
+        .route("/portfolio/propositions", post(portfolio_proposer))
+        .route("/portfolio/propositions/{proposition_id}", post(portfolio_repondre))
+        // Casier et distributions (ET7, ETR-200 à 209).
+        .route("/espaces/{espace_id}/casier/eleves", get(casier_eleves))
+        .route("/espaces/elements/{id}/joindre", post(joindre_element))
+        .route("/casier/remises", get(casier_envois).post(casier_remettre))
+        .route("/casier/remises/{distribution_id}/retirer", post(casier_retirer))
+        .route("/casier/remises/{distribution_id}/relancer", post(casier_relancer))
+        .route("/casier/recu", get(casier_recu))
+        // Bureautique (ET5) : conversion éteinte par défaut, mode simulé.
+        .route("/bureautique/reglage", get(bureautique_reglage).put(bureautique_regler))
+        .route("/espaces/elements/{element_id}/conversion", post(convertir))
+        .route("/casier/recu/{remise_id}/lien", post(casier_lien))
         .route("/espaces/quota", get(quota))
         .route("/espaces/invitations/non-vues", get(invitations_non_vues))
         .route("/espaces/invitations/vu", post(marquer_vu))
@@ -660,4 +703,306 @@ struct ProjetCorps {
 
 async fn projet_creer(State(s): State<AppState>, se: EntSession, Json(b): Json<ProjetCorps>) -> Res<(StatusCode, Json<Uuid>)> {
     s.ent.espaces_projet_creer(se.etablissement_id, se.user_id, &se.role, &b.libelle, Utc::now()).await.map(|v| (StatusCode::CREATED, Json(v))).map_err(map_db)
+}
+
+// ───────────────────────── Casier et distributions (ET7) ─────────────────────────
+
+async fn casier_eleves(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<EleveCasier>>> {
+    s.ent.casier_eleves(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+/// ET8 : joindre un document d'un espace au cahier de textes (`travail`, `seance`), à sa remise (`remise`, l'élève) ou à un
+/// message (`message`). La pièce est une copie figée ; les droits du module qui reçoit s'appliquent aussi.
+#[derive(Deserialize)]
+struct JoindreElement {
+    vers: String,
+    cible_id: Uuid,
+}
+
+async fn joindre_element(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(j): Json<JoindreElement>) -> Res<StatusCode> {
+    let a = Acteur { etablissement_id: se.etablissement_id, user_id: se.user_id, role: &se.role };
+    let maintenant = Utc::now();
+    let r = match j.vers.as_str() {
+        "travail" => s.ent.espaces_joindre_au_cahier(&a, id, ParentPiece::Travail(j.cible_id), maintenant).await.map(|_| ()),
+        "seance" => s.ent.espaces_joindre_au_cahier(&a, id, ParentPiece::Seance(j.cible_id), maintenant).await.map(|_| ()),
+        "remise" => s.ent.espaces_joindre_a_la_remise(&a, id, j.cible_id, maintenant).await.map(|_| ()),
+        "message" => s.ent.espaces_joindre_au_message(se.etablissement_id, se.user_id, &se.role, id, j.cible_id, maintenant).await.map(|_| ()),
+        _ => return Err((StatusCode::BAD_REQUEST, "Destination inconnue.".into())),
+    };
+    r.map(|_| StatusCode::CREATED).map_err(map_db)
+}
+
+async fn casier_remettre(State(s): State<AppState>, se: EntSession, Json(n): Json<NouvelleRemise>) -> Res<(StatusCode, Json<Uuid>)> {
+    s.ent.casier_remettre(se.etablissement_id, se.user_id, &se.role, n, Utc::now()).await.map(|v| (StatusCode::CREATED, Json(v))).map_err(map_db)
+}
+
+async fn casier_envois(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<EnvoiCasier>>> {
+    s.ent.casier_envois(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct RetraitCasier {
+    #[serde(default)]
+    remise_id: Option<Uuid>,
+}
+
+async fn casier_retirer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, body: Option<Json<RetraitCasier>>) -> Res<StatusCode> {
+    let remise = body.map(|b| b.0.remise_id).unwrap_or_default();
+    s.ent.casier_retirer(se.etablissement_id, se.user_id, &se.role, id, remise, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn casier_relancer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<usize>> {
+    s.ent.casier_relancer(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+#[derive(Debug, Deserialize)]
+struct QuelEnfant {
+    #[serde(default)]
+    enfant: Option<Uuid>,
+}
+
+async fn casier_recu(State(s): State<AppState>, se: EntSession, Query(q): Query<QuelEnfant>) -> Res<Json<Vec<RemiseRecue>>> {
+    s.ent.casier_recu(se.etablissement_id, se.user_id, &se.role, q.enfant, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+async fn casier_lien(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Query(q): Query<QuelEnfant>) -> Res<Json<LienTelechargement>> {
+    s.ent.casier_lien(se.etablissement_id, se.user_id, &se.role, id, q.enfant, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+// ───────────────────────── Bureautique (ET5) ─────────────────────────
+
+async fn bureautique_reglage(State(s): State<AppState>, se: EntSession) -> Res<Json<ReglageBureautique>> {
+    s.ent.bureautique_reglage(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+}
+
+#[derive(Debug, Deserialize)]
+struct Conversion {
+    conversion: ModeConversion,
+}
+
+async fn bureautique_regler(State(s): State<AppState>, se: EntSession, Json(c): Json<Conversion>) -> Res<StatusCode> {
+    s.ent.bureautique_regler(se.etablissement_id, se.user_id, &se.role, c.conversion, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn convertir(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<ResultatConversion>> {
+    s.ent.bureautique_convertir(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+// ───────────────────────── Recherche, commentaires, modération (ET6) ─────────────────────────
+
+#[derive(Debug, Deserialize)]
+struct RechercheTexte {
+    q: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct Moderation {
+    /// Absent : rétablir.
+    #[serde(default)]
+    motif: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OuvertureCommentaires {
+    ouverts: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct Gel {
+    gele: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct Decision {
+    decision: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct MotsAlerte {
+    mots_alerte: String,
+}
+
+async fn rechercher(State(s): State<AppState>, se: EntSession, Query(r): Query<RechercheTexte>) -> Res<Json<Vec<ResultatRecherche>>> {
+    s.ent.espaces_rechercher(se.etablissement_id, se.user_id, &se.role, &r.q, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+async fn commentaires(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<FilCommentaires>> {
+    s.ent.espaces_commentaires(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+async fn commenter(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(n): Json<NouveauCommentaire>) -> Res<(StatusCode, Json<Uuid>)> {
+    s.ent.espaces_commenter(se.etablissement_id, se.user_id, &se.role, id, n, Utc::now()).await.map(|v| (StatusCode::CREATED, Json(v))).map_err(map_db)
+}
+
+async fn retirer_commentaire(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    s.ent.espaces_commentaire_retirer(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn masquer_commentaire(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(m): Json<Moderation>) -> Res<StatusCode> {
+    s.ent.espaces_commentaire_masquer(se.etablissement_id, se.user_id, &se.role, id, m.motif, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn masquer_element(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(m): Json<Moderation>) -> Res<StatusCode> {
+    s.ent.espaces_element_masquer(se.etablissement_id, se.user_id, &se.role, id, m.motif, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn regler_commentaires(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(o): Json<OuvertureCommentaires>) -> Res<StatusCode> {
+    s.ent.espaces_commentaires_regler(se.etablissement_id, se.user_id, &se.role, id, o.ouverts, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn geles(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<Uuid>>> {
+    s.ent.espaces_geles(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+async fn geler(State(s): State<AppState>, se: EntSession, Path((espace, personne)): Path<(Uuid, Uuid)>, Json(g): Json<Gel>) -> Res<StatusCode> {
+    s.ent.espaces_membre_geler(se.etablissement_id, se.user_id, &se.role, espace, personne, g.gele, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn signaler(State(s): State<AppState>, se: EntSession, Json(n): Json<NouveauSignalement>) -> Res<StatusCode> {
+    s.ent.espaces_signaler(se.etablissement_id, se.user_id, &se.role, n, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn signalements(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<Signalement>>> {
+    s.ent.espaces_signalements(se.etablissement_id, se.user_id, &se.role, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+async fn traiter_signalement(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(d): Json<Decision>) -> Res<StatusCode> {
+    s.ent.espaces_signalement_traiter(se.etablissement_id, se.user_id, &se.role, id, &d.decision, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn moderation_reglage(State(s): State<AppState>, se: EntSession) -> Res<Json<ReglageModeration>> {
+    s.ent.espaces_moderation_reglage(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+}
+
+async fn moderation_regler(State(s): State<AppState>, se: EntSession, Json(m): Json<MotsAlerte>) -> Res<StatusCode> {
+    s.ent.espaces_moderation_regler(se.etablissement_id, se.user_id, &se.role, &m.mots_alerte, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+// ───────────────────────── Administration, conservation (ET9, ET11) ─────────────────────────
+
+#[derive(Debug, Deserialize)]
+struct QuotaProfilReq {
+    profil: String,
+    gio: i64,
+}
+
+#[derive(Debug, Deserialize)]
+struct Gio {
+    gio: i64,
+}
+
+#[derive(Debug, Deserialize)]
+struct Mois {
+    mois: i32,
+}
+
+#[derive(Debug, Deserialize)]
+struct Lot {
+    espaces: Vec<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Validation {
+    valider: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct Motif {
+    motif: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct Periode {
+    jours: i64,
+}
+
+async fn tableau(State(s): State<AppState>, se: EntSession) -> Res<Json<TableauEspaces>> {
+    s.ent.espaces_tableau(se.etablissement_id, se.user_id, &se.role, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+async fn quota_profil(State(s): State<AppState>, se: EntSession, Json(q): Json<QuotaProfilReq>) -> Res<StatusCode> {
+    s.ent.espaces_quota_profil_regler(se.etablissement_id, se.user_id, &se.role, &q.profil, q.gio, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn ajuster_quota(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(q): Json<Gio>) -> Res<StatusCode> {
+    s.ent.espaces_quota_ajuster(se.etablissement_id, se.user_id, &se.role, id, q.gio, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn conservation(State(s): State<AppState>, se: EntSession, Json(m): Json<Mois>) -> Res<StatusCode> {
+    s.ent.espaces_conservation_regler(se.etablissement_id, se.user_id, &se.role, m.mois, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn poser_contentieux(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(m): Json<Motif>) -> Res<StatusCode> {
+    s.ent.espaces_contentieux_poser(se.etablissement_id, se.user_id, &se.role, id, &m.motif, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn lever_contentieux(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    s.ent.espaces_contentieux_lever(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn proposer_lot(State(s): State<AppState>, se: EntSession, Json(l): Json<Lot>) -> Res<(StatusCode, Json<Uuid>)> {
+    s.ent.espaces_lot_proposer(se.etablissement_id, se.user_id, &se.role, l.espaces, Utc::now()).await.map(|v| (StatusCode::CREATED, Json(v))).map_err(map_db)
+}
+
+async fn traiter_lot(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(v): Json<Validation>) -> Res<Json<u64>> {
+    s.ent.espaces_lot_traiter(se.etablissement_id, se.user_id, &se.role, id, v.valider, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+async fn sans_ouverture(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Query(p): Query<Periode>) -> Res<Json<Vec<String>>> {
+    s.ent.espaces_eleves_sans_ouverture(se.etablissement_id, se.user_id, &se.role, id, p.jours, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+// ───────────────────────── Portfolio (ET10) ─────────────────────────
+
+#[derive(Debug, Deserialize)]
+struct QuelEleve {
+    eleve: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Versement {
+    element_id: Uuid,
+    #[serde(flatten)]
+    fiche: FichePortfolio,
+}
+
+#[derive(Debug, Deserialize)]
+struct Proposition {
+    element_id: Uuid,
+    eleve_id: Uuid,
+    #[serde(default)]
+    message: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Reponse {
+    accepter: bool,
+}
+
+async fn portfolio(State(s): State<AppState>, se: EntSession, Query(q): Query<QuelEleve>) -> Res<Json<Portfolio>> {
+    s.ent.portfolio_voir(se.etablissement_id, se.user_id, &se.role, q.eleve, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+async fn portfolio_verser(State(s): State<AppState>, se: EntSession, Json(v): Json<Versement>) -> Res<(StatusCode, Json<Uuid>)> {
+    s.ent.portfolio_verser(se.etablissement_id, se.user_id, &se.role, v.element_id, v.fiche, Utc::now()).await.map(|id| (StatusCode::CREATED, Json(id))).map_err(map_db)
+}
+
+async fn portfolio_modifier(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(f): Json<FichePortfolio>) -> Res<StatusCode> {
+    s.ent.portfolio_modifier(se.etablissement_id, se.user_id, &se.role, id, f).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn portfolio_retirer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    s.ent.portfolio_retirer(se.etablissement_id, se.user_id, &se.role, id, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn portfolio_lien(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Query(q): Query<QuelEleve>) -> Res<Json<LienTelechargement>> {
+    s.ent.portfolio_lien(se.etablissement_id, se.user_id, &se.role, id, q.eleve, Utc::now()).await.map(Json).map_err(map_db)
+}
+
+async fn portfolio_proposer(State(s): State<AppState>, se: EntSession, Json(p): Json<Proposition>) -> Res<StatusCode> {
+    s.ent.portfolio_proposer(se.etablissement_id, se.user_id, &se.role, p.element_id, p.eleve_id, p.message, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn portfolio_repondre(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(r): Json<Reponse>) -> Res<StatusCode> {
+    s.ent.portfolio_repondre(se.etablissement_id, se.user_id, &se.role, id, r.accepter, Utc::now()).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
 }

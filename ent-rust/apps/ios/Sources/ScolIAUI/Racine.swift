@@ -34,8 +34,11 @@ public struct RacineScolIA: View {
                         EcranVerrou(modele: modele)
                     } else if espace.enrolementRequis {
                         EcranEnrolement(modele: modele)
+                    } else if let porte = modele.ouverture?.porteFermee {
+                        EcranPorteFermee(modele: modele, porte: porte)
                     } else {
-                        Coquille(modele: modele, me: me, espace: espace)
+                        Coquille(modele: modele, me: me, espace: Ouverture.appliquer(espace, modele.ouverture))
+                            .task { await modele.lireOuverture() }
                     }
                 }
             }
@@ -59,6 +62,27 @@ public struct RacineScolIA: View {
         }
         // Masque le contenu dans le sélecteur d'applis (données d'élèves).
         .overlay { if phase != .active { Color(.systemBackground).ignoresSafeArea() } }
+    }
+}
+
+/// L'ENT n'est pas encore ouvert à cette personne : une page claire, jamais une suite d'erreurs.
+struct EcranPorteFermee: View {
+    let modele: AppModele
+    let porte: PorteFermee
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text("Votre compte est prêt.")
+                    Text(porte.message ?? "")
+                    if let d = Ouverture.datePrevue(porte) { Text(d) }
+                }
+                Section { Button("Se déconnecter") { modele.deconnexion() }.disabled(modele.occupe) }
+            }
+            .navigationTitle("Bientôt ouvert")
+            .refreshable { await modele.lireOuverture() }
+        }
     }
 }
 
@@ -253,26 +277,43 @@ struct Coquille: View {
     let me: Me
     let espace: Espace
     @State private var courant: Module = .accueil
+    @State private var aideDe: Module?
 
     var body: some View {
         TabView(selection: $courant) {
             ForEach(espace.modules) { m in
                 NavigationStack {
                     EcranModule(module: m, modele: modele, me: me, espace: espace, ouvrir: { courant = $0 })
-                        .navigationTitle(m.titre)
+                        .navigationTitle(Portail.traduire(modele.dictionnaire, m.titre))
                         .safeAreaInset(edge: .top) {
                             VStack(spacing: 6) {
                                 ForEach(Avertissement.pour(me, appareilSansVerrou: modele.appareilSansVerrou), id: \.self) {
                                     BandeauAvertissement(avertissement: $0)
                                 }
+                                // Panne ou maintenance annoncée : le détail est dans « Aide ».
+                                if let b = modele.ouverture?.service, let titre = b.titre {
+                                    Button { courant = .aide } label: {
+                                        Text(titre).font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                    .foregroundStyle((b.panne ?? false) ? Color.red : Color.primary)
+                                }
+                                if let b = Ouverture.bandeau(m.id, modele.ouverture) {
+                                    Text(b).font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
+                                }
                             }
                             .padding(.horizontal)
                         }
+                        .toolbar {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button { aideDe = m } label: { Image(systemName: "questionmark.circle") }.accessibilityLabel("Aide sur cet écran")
+                            }
+                        }
                 }
-                .tabItem { Label(m.titre, systemImage: m.symbole) }
+                .tabItem { Label(Portail.traduire(modele.dictionnaire, m.titre), systemImage: m.symbole) }
                 .tag(m)
             }
         }
+        .sheet(item: $aideDe) { m in AideDeLEcran(modele: modele, module: m, toutVoir: { courant = .aide }) }
         // Toucher d'une notification : on ouvre l'écran visé si la personne y a droit, sinon « Mes notifications ».
         .onChange(of: modele.cibleNotification) { _, _ in ouvrirCibleNotification() }
         .onAppear { ouvrirCibleNotification() }

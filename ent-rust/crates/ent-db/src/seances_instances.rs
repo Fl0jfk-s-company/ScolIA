@@ -508,6 +508,15 @@ impl PgEnt {
             sqlx::query("UPDATE ent_seance SET etat = 'annulee' WHERE etablissement_id = $1 AND id = $2")
         } else {
             exiger_etat(&mut tx, etab, seance_id, &["ouverte"], "seule une séance ouverte se clôt").await?;
+            let (en_cours,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ent_seance_scrutin WHERE etablissement_id = $1 AND seance_id = $2 AND etat = 'ouvert')")
+                .bind(etab)
+                .bind(seance_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+            if en_cours {
+                return Err(refus(RefusMetier::Conflit, "un vote sur tablette est encore ouvert : closez-le ou annulez-le"));
+            }
             sqlx::query("UPDATE ent_seance SET etat = 'close', close_le = now() WHERE etablissement_id = $1 AND id = $2")
         }
         .bind(etab)
@@ -554,135 +563,7 @@ impl PgEnt {
     pub async fn seance_voter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, point_id: Uuid, cmd: Voter) -> Result<Option<DeliberationVue>, EntDbError> {
         self.sea_exiger(etab, acteur, role, Action::InstancesGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let p = sqlx::query("SELECT seance_id, intitule, nature, objet_type, objet_id, projet_texte FROM ent_seance_point WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(point_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
-        let nature: String = p.get("nature");
-        if !["vote", "approbation_pv"].contains(&nature.as_str()) {
-            return Err(refus(RefusMetier::Conflit, "ce point n'est pas soumis au vote"));
-        }
-        let s = exiger_etat(&mut tx, etab, p.get("seance_id"), &["ouverte"], "on ne vote qu'en séance ouverte").await?;
-        let (presents, representes) = comptes(&mut tx, etab, &s, Some(point_id)).await?;
-        if let Some(q) = s.quorum {
-            if presents + representes < q {
-                return Err(refus(RefusMetier::Conflit, "quorum non atteint au moment du vote"));
-            }
-        }
-        if [cmd.pour, cmd.contre, cmd.abstentions, cmd.refus].iter().map(|v| u64::from(*v)).sum::<u64>() > u64::from(presents + representes) {
-            return Err(refus(RefusMetier::Invalide, "plus de voix que de membres présents ou représentés"));
-        }
-        let preponderante = cmd.preponderante_pour && cmd.pour == cmd.contre;
-        if preponderante {
-            let autorisee: Option<(Option<bool>,)> = sqlx::query_as(
-                "SELECT r.voix_preponderante_president FROM ent_instance i JOIN ref_instance_regle r ON r.type_id = i.type_id WHERE i.etablissement_id = $1 AND i.id = $2",
-            )
-            .bind(etab)
-            .bind(s.instance_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
-            if autorisee.and_then(|(a,)| a) != Some(true) {
-                return Err(refus(RefusMetier::Conflit, "aucune voix prépondérante prévue pour cette instance"));
-            }
-        }
-        let adopte = cmd.pour > cmd.contre || preponderante;
-        let vote = Uuid::new_v4();
-        sqlx::query(
-            "INSERT INTO ent_vote (id, etablissement_id, point_id, mode, presents, representes, pour, contre, abstentions, refus, voix_preponderante, adopte, saisi_par)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
-        )
-        .bind(vote)
-        .bind(etab)
-        .bind(point_id)
-        .bind(if cmd.secret { "secret" } else { "main_levee" })
-        .bind(presents as i32)
-        .bind(representes as i32)
-        .bind(cmd.pour as i32)
-        .bind(cmd.contre as i32)
-        .bind(cmd.abstentions as i32)
-        .bind(cmd.refus as i32)
-        .bind(preponderante)
-        .bind(adopte)
-        .bind(acteur)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| match &e {
-            sqlx::Error::Database(d) if d.code().as_deref() == Some("23505") => refus(RefusMetier::Conflit, "ce point a déjà été voté"),
-            _ => db(e),
-        })?;
-        let mut id_deliberation = None;
-        if nature == "approbation_pv" {
-            if adopte {
-                sqlx::query("UPDATE ent_seance SET pv_etat = 'approuve', pv_approuve_seance_id = $3 WHERE etablissement_id = $1 AND id = $2 AND pv_etat = 'projet'")
-                    .bind(etab)
-                    .bind(p.get::<Option<Uuid>, _>("objet_id"))
-                    .bind(s.id)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(db)?;
-            }
-        } else {
-            let texte = cmd.texte.filter(|t| !t.trim().is_empty()).or_else(|| p.get("projet_texte")).unwrap_or_else(|| p.get("intitule"));
-            let portee = cmd.portee.as_deref().unwrap_or("decision");
-            if !["decision", "avis"].contains(&portee) {
-                return Err(refus(RefusMetier::Invalide, "portée inconnue"));
-            }
-            let exercice = chrono::Datelike::year(&s.date_seance);
-            let (numero,): (i32,) = sqlx::query_as(
-                "INSERT INTO ent_deliberation_compteur (etablissement_id, exercice, dernier) VALUES ($1, $2, 1)
-                 ON CONFLICT (etablissement_id, exercice) DO UPDATE SET dernier = ent_deliberation_compteur.dernier + 1 RETURNING dernier",
-            )
-            .bind(etab)
-            .bind(exercice)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
-            let id = Uuid::new_v4();
-            // Privé et organisme de gestion : aucune autorité à qui transmettre, l'acte adopté s'applique le jour de la séance.
-            let (sans_controle,): (bool,) = sqlx::query_as(
-                "SELECT COALESCE((SELECT t.regime <> 'public' FROM ent_instance i JOIN ref_instance_type t ON t.id = i.type_id WHERE i.etablissement_id = $1 AND i.id = $2), false)",
-            )
-            .bind(etab)
-            .bind(s.instance_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
-            let immediat = (adopte && sans_controle).then_some(s.date_seance);
-            sqlx::query(
-                "INSERT INTO ent_deliberation (id, etablissement_id, instance_id, vote_id, exercice, numero, intitule, texte, objet_type, objet_id, portee, nominative, adoptee, etat, transmise_le, executoire_le)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15)",
-            )
-            .bind(id)
-            .bind(etab)
-            .bind(s.instance_id)
-            .bind(vote)
-            .bind(exercice)
-            .bind(numero)
-            .bind(p.get::<String, _>("intitule"))
-            .bind(texte.trim())
-            .bind(p.get::<Option<String>, _>("objet_type").unwrap_or_else(|| "libre".into()))
-            .bind(p.get::<Option<Uuid>, _>("objet_id"))
-            .bind(portee)
-            .bind(cmd.nominative)
-            .bind(adopte)
-            .bind(if adopte { "adoptee" } else { "rejetee" })
-            .bind(immediat)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
-            if adopte {
-                evenement(&mut tx, etab, types::DELIBERATION_ADOPTEE, s.instance_id, acteur).await?;
-            }
-            id_deliberation = Some(id);
-        }
-        let v = match id_deliberation {
-            Some(id) => Some(deliberation(&mut tx, etab, id).await?),
-            None => None,
-        };
+        let v = enregistrer_vote(&mut tx, etab, acteur, point_id, cmd).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
@@ -929,6 +810,150 @@ struct Seance {
     /// Séance d'origine d'une seconde convocation, qui siège sans quorum.
     sans_quorum_de: Option<Uuid>,
     convoquee: bool,
+}
+
+/// Écrit un résultat de vote dans la transaction de l'appelant : saisie à la main, ou clôture d'un vote sur tablette.
+/// Les droits sont vérifiés avant.
+pub(crate) async fn enregistrer_vote(tx: &mut PgConnection, etab: Uuid, acteur: Uuid, point_id: Uuid, cmd: Voter) -> Result<Option<DeliberationVue>, EntDbError> {
+    let p = sqlx::query("SELECT seance_id, intitule, nature, objet_type, objet_id, projet_texte FROM ent_seance_point WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(point_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+    let nature: String = p.get("nature");
+    if !["vote", "approbation_pv"].contains(&nature.as_str()) {
+        return Err(refus(RefusMetier::Conflit, "ce point n'est pas soumis au vote"));
+    }
+    let s = exiger_etat(tx, etab, p.get("seance_id"), &["ouverte"], "on ne vote qu'en séance ouverte").await?;
+    let (tablette,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ent_seance_scrutin WHERE etablissement_id = $1 AND point_id = $2 AND etat = 'ouvert')")
+        .bind(etab)
+        .bind(point_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+    if tablette {
+        return Err(refus(RefusMetier::Conflit, "un vote sur tablette est ouvert pour ce point : closez-le ou annulez-le"));
+    }
+    let (presents, representes) = comptes(tx, etab, &s, Some(point_id)).await?;
+    if let Some(q) = s.quorum {
+        if presents + representes < q {
+            return Err(refus(RefusMetier::Conflit, "quorum non atteint au moment du vote"));
+        }
+    }
+    if [cmd.pour, cmd.contre, cmd.abstentions, cmd.refus].iter().map(|v| u64::from(*v)).sum::<u64>() > u64::from(presents + representes) {
+        return Err(refus(RefusMetier::Invalide, "plus de voix que de membres présents ou représentés"));
+    }
+    let preponderante = cmd.preponderante_pour && cmd.pour == cmd.contre;
+    if preponderante {
+        let autorisee: Option<(Option<bool>,)> = sqlx::query_as(
+            "SELECT r.voix_preponderante_president FROM ent_instance i JOIN ref_instance_regle r ON r.type_id = i.type_id WHERE i.etablissement_id = $1 AND i.id = $2",
+        )
+        .bind(etab)
+        .bind(s.instance_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        if autorisee.and_then(|(a,)| a) != Some(true) {
+            return Err(refus(RefusMetier::Conflit, "aucune voix prépondérante prévue pour cette instance"));
+        }
+    }
+    let adopte = cmd.pour > cmd.contre || preponderante;
+    let vote = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_vote (id, etablissement_id, point_id, mode, presents, representes, pour, contre, abstentions, refus, voix_preponderante, adopte, saisi_par)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
+    )
+    .bind(vote)
+    .bind(etab)
+    .bind(point_id)
+    .bind(if cmd.secret { "secret" } else { "main_levee" })
+    .bind(presents as i32)
+    .bind(representes as i32)
+    .bind(cmd.pour as i32)
+    .bind(cmd.contre as i32)
+    .bind(cmd.abstentions as i32)
+    .bind(cmd.refus as i32)
+    .bind(preponderante)
+    .bind(adopte)
+    .bind(acteur)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| match &e {
+        sqlx::Error::Database(d) if d.code().as_deref() == Some("23505") => refus(RefusMetier::Conflit, "ce point a déjà été voté"),
+        _ => db(e),
+    })?;
+    let mut id_deliberation = None;
+    if nature == "approbation_pv" {
+        if adopte {
+            sqlx::query("UPDATE ent_seance SET pv_etat = 'approuve', pv_approuve_seance_id = $3 WHERE etablissement_id = $1 AND id = $2 AND pv_etat = 'projet'")
+                .bind(etab)
+                .bind(p.get::<Option<Uuid>, _>("objet_id"))
+                .bind(s.id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+        }
+    } else {
+        let texte = cmd.texte.filter(|t| !t.trim().is_empty()).or_else(|| p.get("projet_texte")).unwrap_or_else(|| p.get("intitule"));
+        let portee = cmd.portee.as_deref().unwrap_or("decision");
+        if !["decision", "avis"].contains(&portee) {
+            return Err(refus(RefusMetier::Invalide, "portée inconnue"));
+        }
+        let exercice = chrono::Datelike::year(&s.date_seance);
+        let (numero,): (i32,) = sqlx::query_as(
+            "INSERT INTO ent_deliberation_compteur (etablissement_id, exercice, dernier) VALUES ($1, $2, 1)
+             ON CONFLICT (etablissement_id, exercice) DO UPDATE SET dernier = ent_deliberation_compteur.dernier + 1 RETURNING dernier",
+        )
+        .bind(etab)
+        .bind(exercice)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        let id = Uuid::new_v4();
+        // Privé et organisme de gestion : aucune autorité à qui transmettre, l'acte adopté s'applique le jour de la séance.
+        let (sans_controle,): (bool,) = sqlx::query_as(
+            "SELECT COALESCE((SELECT t.regime <> 'public' FROM ent_instance i JOIN ref_instance_type t ON t.id = i.type_id WHERE i.etablissement_id = $1 AND i.id = $2), false)",
+        )
+        .bind(etab)
+        .bind(s.instance_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        let immediat = (adopte && sans_controle).then_some(s.date_seance);
+        sqlx::query(
+            "INSERT INTO ent_deliberation (id, etablissement_id, instance_id, vote_id, exercice, numero, intitule, texte, objet_type, objet_id, portee, nominative, adoptee, etat, transmise_le, executoire_le)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15)",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(s.instance_id)
+        .bind(vote)
+        .bind(exercice)
+        .bind(numero)
+        .bind(p.get::<String, _>("intitule"))
+        .bind(texte.trim())
+        .bind(p.get::<Option<String>, _>("objet_type").unwrap_or_else(|| "libre".into()))
+        .bind(p.get::<Option<Uuid>, _>("objet_id"))
+        .bind(portee)
+        .bind(cmd.nominative)
+        .bind(adopte)
+        .bind(if adopte { "adoptee" } else { "rejetee" })
+        .bind(immediat)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        if adopte {
+            evenement(tx, etab, types::DELIBERATION_ADOPTEE, s.instance_id, acteur).await?;
+        }
+        id_deliberation = Some(id);
+    }
+    let v = match id_deliberation {
+        Some(id) => Some(deliberation(tx, etab, id).await?),
+        None => None,
+    };
+    Ok(v)
 }
 
 async fn exiger_etat(conn: &mut PgConnection, etab: Uuid, id: Uuid, etats: &[&str], message: &'static str) -> Result<Seance, EntDbError> {

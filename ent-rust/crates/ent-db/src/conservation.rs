@@ -155,7 +155,7 @@ pub const CATALOGUE: &[Categorie] = &[
     c("rh.candidat", "candidatures non retenues", "dernier contact", None, Some(24), S::Destruction, "CNIL", V, false, "6"),
     c("sante.dossier", "santé, PAI, infirmerie, psychologue (module désactivé)", "règles du socle 34", None, None, S::AutreSocle, "socle 34 (désactivé tant que l'hébergement HDS n'est pas obtenu)", NV, false, "34"),
     c("esp.espace", "espaces de travail des personnels : fichiers, versions, partages, journal", "départ du personnel", None, Some(3), S::Destruction, SANS_SOURCE, NV, false, "32"),
-    c("doc.document", "documents, certificats et attestations émis", "émission", None, None, S::AutreSocle, "socle 7 (documents) : durées à fixer avec l'établissement", R, false, "7"),
+    c("doc.document", "documents, certificats et attestations émis", "émission", None, None, S::Destruction, "socle 7 (documents) : durées à fixer avec l'établissement", R, false, "7"),
     c("rgpd.gouvernance", "gouvernance de la conformité : DPO, règles de conservation, journal des décisions", "remplacement", None, Some(60), S::Destruction, SANS_SOURCE, R, false, "27"),
     c("rgpd.demande", "demandes de droits et réponses", "clôture", None, Some(60), S::Destruction, "prescription", NV, false, "27"),
     c("rgpd.violation", "registre des violations", "clôture", None, Some(60), S::Destruction, "article 33.5 du RGPD (durée non fixée par le texte)", NV, false, "27"),
@@ -168,6 +168,8 @@ pub const CATALOGUE: &[Categorie] = &[
     c("com.envoi", "files d'envoi, notifications, appareils", "envoi", Some(1), Some(12), S::Destruction, SANS_SOURCE, R, false, "8"),
     c("export.archive", "archives d'export", "génération", Some(0), None, S::Destruction, "PORTABILITE_EXPORTS.md §8 : 7 jours", V, false, "28"),
     c("mes.reprise", "file de rapprochement et trace des décisions de la reprise depuis l'ancien outil", "fin de la reprise (zone vidée)", None, Some(12), S::Destruction, SANS_SOURCE, NV, false, "28"),
+    c("mes.doublon", "écarts relevés pendant l'année de double fonctionnement (le tableau déposé n'est jamais gardé)", "dépôt", None, Some(24), S::Destruction, SANS_SOURCE, R, false, "28"),
+    c("sup.demande", "demandes de support, accès accordés à l'éditeur et rapport des interventions", "clôture", None, Some(36), S::Destruction, SANS_SOURCE, R, false, "28"),
     c("ins.mandat", "mandats, candidatures et résultats d'élection des instances (socle 46)", "fin du mandat", None, None, S::Tri, "46_INSTANCES.md §17.3 : durée du mandat puis archives des PV, à valider par le DPO et le service d'archives", NV, false, "46"),
     c("tech.parametrage", "paramétrage et référentiels sans donnée personnelle", "vie de l'établissement", None, None, S::SuitContrat, SANS_SOURCE, R, false, "—"),
 ];
@@ -286,13 +288,13 @@ pub fn categorie(code: &str) -> Option<&'static Categorie> {
 }
 
 /// Tables du socle 46 (vie démocratique) : mandats, élections, séances, délibérations, urne, associations de parents,
-/// projets et formation des élèves élus.
+/// représentants des parents, projets et formation des élèves élus.
 pub fn socle_instances(t: &ClasseTable) -> bool {
     let n = t.nom;
     n == "ent_mandat"
         || n.starts_with("ent_scrutin")
         || (t.domaine == "etablissement"
-            && ["ent_election", "ent_seance", "ent_deliberation", "ent_urne", "ent_asso_", "ent_formation_delegues", "ent_projet_eleves"]
+            && ["ent_election", "ent_seance", "ent_deliberation", "ent_urne", "ent_asso_", "ent_formation_delegues", "ent_projet_eleves", "ent_representant_"]
                 .iter()
                 .any(|p| n.starts_with(p)))
 }
@@ -432,7 +434,11 @@ pub fn categorie_de_table(t: &ClasseTable) -> &'static str {
             }
         }
         "structure_scolaire" if t.donnees_personnelles => "scol.dossier",
+        "mise_en_service" if n.starts_with("rep_doublon_") => "mes.doublon",
         "mise_en_service" if t.donnees_personnelles => "mes.reprise",
+        "plateforme" if n.starts_with("sup_") => "sup.demande",
+        // Suivi personnel (aide lue, alertes, relances d'activation, guichet) : part avec le compte.
+        "plateforme" if t.donnees_personnelles => "cpt.compte",
         // Socle 34 S1 : avis du DPO, cercle de soins et journal de configuration du module santé (sans contenu de
         // santé) relèvent de la gouvernance RGPD, pas du dossier de santé.
         "sante" if t.donnees_personnelles => "rgpd.gouvernance",

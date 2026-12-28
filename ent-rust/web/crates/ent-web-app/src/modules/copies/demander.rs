@@ -81,6 +81,7 @@ pub fn Demander(options: OptionsCopiesDto, ecriture: Ecriture) -> impl IntoView 
     let oeuvre_genre = RwSignal::new("livre".to_string());
     let oeuvre_copiees = RwSignal::new(String::new());
     let oeuvre_pages = RwSignal::new(String::new());
+    let cfc_confirme = RwSignal::new(false);
     let filtre = RwSignal::new(String::new());
     let lignes: Vec<(String, Ligne)> = options
         .cibles
@@ -126,6 +127,7 @@ pub fn Demander(options: OptionsCopiesDto, ecriture: Ecriture) -> impl IntoView 
         oeuvre_genre: oeuvre_genre.get(),
         oeuvre_copiees: oeuvre_copiees.get(),
         oeuvre_pages: oeuvre_pages.get(),
+        cfc_confirme: cfc_confirme.get(),
     };
     let sites_annonce = sites.clone();
     let annonce = move || {
@@ -224,6 +226,7 @@ pub fn Demander(options: OptionsCopiesDto, ecriture: Ecriture) -> impl IntoView 
                     }
                 }).collect_view()}
             </ul>
+            <p class="texte-attenue">"Un fichier qui contient des données d'élèves (liste, notes) est à éviter. S'il le faut, seul l'indispensable : il est effacé après le retrait, selon le réglage du site."</p>
             <ChampTexte id="cop-objet" libelle="Titre de la demande" valeur=objet requis=true/>
             {plusieurs_sites.then(|| view! { <Selection id="cop-site" libelle="Site" valeur=site options=options_sites/> })}
             <ChampTexte id="cop-pour-le" libelle="Pour le" genre="date" valeur=pour_le requis=true/>
@@ -277,6 +280,7 @@ pub fn Demander(options: OptionsCopiesDto, ecriture: Ecriture) -> impl IntoView 
                 <ChampTexte id="cop-oeuvre-titre" libelle="Titre de l'œuvre" valeur=oeuvre_titre/>
                 <ChampTexte id="cop-oeuvre-copiees" libelle="Pages copiées" valeur=oeuvre_copiees inputmode="numeric"/>
                 <ChampTexte id="cop-oeuvre-pages" libelle="Pages de l'œuvre" valeur=oeuvre_pages inputmode="numeric"/>
+                <Case id="cop-oeuvre-confirme" libelle="Je confirme l'envoi même au-delà du plafond CFC (10 % d'un livre, 30 % d'une revue)" coche=cfc_confirme/>
             </details>
             <p role="status">{annonce}</p>
             {move || erreur.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}

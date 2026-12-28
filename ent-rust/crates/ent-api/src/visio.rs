@@ -12,13 +12,12 @@ use axum::routing::post;
 use axum::{Json, Router};
 use chrono::Utc;
 use ent_db::EntreeVisio;
-use ent_visio::livekit::{adresses_serveur_media, ConfigLiveKit, LiveKit};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::auth::EntSession;
 use crate::routes::map_db;
-use crate::visio_transport::TransportUreq;
+use crate::visio_classe_media::serveur_media;
 use crate::AppState;
 
 type Res<T> = Result<T, (StatusCode, String)>;
@@ -27,23 +26,6 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/visio/rdv/{creneau_id}/rejoindre", post(rejoindre))
         .route("/visio/rdv/{creneau_id}/admettre", post(admettre))
-}
-
-/// Configuration du serveur média lue dans l'environnement : (adresse publique, adaptateur).
-fn serveur_media() -> Result<(String, LiveKit<TransportUreq>), (StatusCode, String)> {
-    let indisponible = || {
-        (
-            StatusCode::SERVICE_UNAVAILABLE,
-            "visioconférence non configurée".to_string(),
-        )
-    };
-    let url = std::env::var("ENT_LIVEKIT_URL").map_err(|_| indisponible())?;
-    let cle = std::env::var("ENT_LIVEKIT_CLE_API").map_err(|_| indisponible())?;
-    let secret = std::env::var("ENT_LIVEKIT_SECRET_API").map_err(|_| indisponible())?;
-    // L'API se joint en http(s), les appareils se connectent en ws(s) : on dérive les deux de l'adresse configurée.
-    let (url_api, url_publique) = adresses_serveur_media(&url).ok_or_else(indisponible)?;
-    let config = ConfigLiveKit::nouvelle(&url_api, &cle, &secret).map_err(|_| indisponible())?;
-    Ok((url_publique, LiveKit::new(config, TransportUreq::new())))
 }
 
 /// Le rendez-vous `creneau_id` vient d'être annulé : ferme sa salle de visio s'il y en a une ouverte (R-VI3).
@@ -55,7 +37,7 @@ pub(crate) async fn fermer_salle_rdv_annule(s: &AppState, etab: Uuid, creneau_id
     };
     if let Err(e) = s
         .ent
-        .visio_fermer_rdv_annule_a(etab, creneau_id, &media, Utc::now())
+        .visio_fermer_rdv_annule_a(etab, creneau_id, &*media, Utc::now())
         .await
     {
         tracing::warn!(error = ?e, "fermeture de la salle de visio d'un rendez-vous annulé");
@@ -86,7 +68,7 @@ async fn rejoindre(
             se.user_id,
             &se.role,
             creneau_id,
-            &media,
+            &*media,
             Utc::now(),
         )
         .await

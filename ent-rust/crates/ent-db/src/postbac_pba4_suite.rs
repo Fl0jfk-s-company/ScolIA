@@ -16,6 +16,8 @@ use domain_eleve::DomainError;
 use ent_auth::Action;
 use ent_pdf::{rendre_lignes, Align, Colonne, DateHeure, Document, Ligne, Meta, Tableau};
 use sha2::{Digest, Sha256};
+use sqlx::PgConnection;
+use std::collections::HashSet;
 use uuid::Uuid;
 
 pub const RESULTATS_CONCOURS: [&str; 6] = [
@@ -202,7 +204,7 @@ fn controler_concours(d: &DeclarationConcours) -> Result<(String, String), EntDb
 }
 
 /// Une colle imprimée dans un planning.
-#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LignePlanning {
     pub quand: String,
     pub matiere: String,
@@ -254,11 +256,16 @@ pub fn pdf_planning(
 
 const SQL_PLANNING: &str = "SELECT to_char(c.creneau_debut AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY HH24\"h\"MI') AS quand, \
         COALESCE(m.libelle, '') AS matiere, t.numero AS trinome, \
-        COALESCE((SELECT string_agg(btrim(e.nom || ' ' || COALESCE(e.prenom, '')), ', ' ORDER BY e.nom, e.prenom) \
-                    FROM ent_cpge_trinome_membre tm JOIN ent_eleve e ON e.id = tm.eleve_id AND e.etablissement_id = tm.etablissement_id \
+        ARRAY(SELECT e.id FROM ent_cpge_trinome_membre tm JOIN ent_eleve e ON e.id = tm.eleve_id AND e.etablissement_id = tm.etablissement_id \
                    WHERE tm.etablissement_id = c.etablissement_id AND tm.trinome_id = c.trinome_id \
                      AND tm.du <= (c.creneau_debut AT TIME ZONE 'Europe/Paris')::date \
-                     AND (tm.au IS NULL OR tm.au > (c.creneau_debut AT TIME ZONE 'Europe/Paris')::date)), '') AS membres, \
+                     AND (tm.au IS NULL OR tm.au > (c.creneau_debut AT TIME ZONE 'Europe/Paris')::date) \
+                   ORDER BY e.nom, e.prenom, e.id) AS ids, \
+        ARRAY(SELECT btrim(e.nom || ' ' || COALESCE(e.prenom, '')) FROM ent_cpge_trinome_membre tm JOIN ent_eleve e ON e.id = tm.eleve_id AND e.etablissement_id = tm.etablissement_id \
+                   WHERE tm.etablissement_id = c.etablissement_id AND tm.trinome_id = c.trinome_id \
+                     AND tm.du <= (c.creneau_debut AT TIME ZONE 'Europe/Paris')::date \
+                     AND (tm.au IS NULL OR tm.au > (c.creneau_debut AT TIME ZONE 'Europe/Paris')::date) \
+                   ORDER BY e.nom, e.prenom, e.id) AS noms, \
         COALESCE(btrim(p.nom || ' ' || COALESCE(p.prenom, '')), '') AS colleur, COALESCE(s.libelle, '') AS salle \
      FROM ent_cpge_colle c \
      JOIN ent_cpge_trinome t ON t.etablissement_id = c.etablissement_id AND t.id = c.trinome_id \
@@ -268,7 +275,58 @@ const SQL_PLANNING: &str = "SELECT to_char(c.creneau_debut AT TIME ZONE 'Europe/
      LEFT JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id \
      LEFT JOIN ent_salle s ON s.etablissement_id = c.etablissement_id AND s.id = c.salle_id";
 
+#[derive(sqlx::FromRow)]
+struct LigneBrute {
+    quand: String,
+    matiere: String,
+    trinome: i16,
+    ids: Vec<Uuid>,
+    noms: Vec<String>,
+    colleur: String,
+    salle: String,
+}
+
+/// Noms d'un trinôme à imprimer : un élève protégé n'est pas nommé, seulement compté.
+fn membres_imprimes(ids: &[Uuid], noms: &[String], caches: &HashSet<Uuid>) -> String {
+    let mut visibles: Vec<&str> = ids
+        .iter()
+        .zip(noms)
+        .filter(|(id, _)| !caches.contains(id))
+        .map(|(_, nom)| nom.as_str())
+        .collect();
+    let tus = ids.len() - visibles.len();
+    let mention = format!("{tus} non nommé(s)");
+    if tus > 0 {
+        visibles.push(&mention);
+    }
+    visibles.join(", ")
+}
+
 impl PgEnt {
+    /// Lignes prêtes à imprimer pour cette personne (le papier s'affiche et circule).
+    async fn cpge_lignes_imprimables(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        brutes: Vec<LigneBrute>,
+    ) -> Result<Vec<LignePlanning>, EntDbError> {
+        let tous: Vec<Uuid> = brutes.iter().flat_map(|l| l.ids.iter().copied()).collect();
+        let caches = self.eleves_caches_au_tiers_conn(conn, etab, acteur, role, &tous).await?;
+        Ok(brutes
+            .into_iter()
+            .map(|l| LignePlanning {
+                membres: membres_imprimes(&l.ids, &l.noms, &caches),
+                quand: l.quand,
+                matiere: l.matiere,
+                trinome: l.trinome,
+                colleur: l.colleur,
+                salle: l.salle,
+            })
+            .collect())
+    }
+
     async fn cpge_suite_exiger(
         &self,
         etab: Uuid,
@@ -858,13 +916,14 @@ impl PgEnt {
             "{SQL_PLANNING} WHERE c.etablissement_id = $1 AND c.colloscope_id = $2 AND c.etat IN ('proposee', 'prevue', 'faite') \
              AND ($3::uuid IS NULL OR c.colleur_agent_id = $3) ORDER BY c.creneau_debut, t.numero"
         );
-        let lignes = sqlx::query_as::<_, LignePlanning>(&sql)
+        let lignes = sqlx::query_as::<_, LigneBrute>(&sql)
             .bind(etab)
             .bind(colloscope)
             .bind(colleur)
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
+        let lignes = self.cpge_lignes_imprimables(&mut tx, etab, acteur, role, lignes).await?;
         tx.commit().await.map_err(db)?;
         let mut titre = format!("Colloscope, version {version}");
         if etat == "propose" {
@@ -895,13 +954,14 @@ impl PgEnt {
             "{SQL_PLANNING} WHERE c.etablissement_id = $1 AND cs.etat = 'publie' AND c.etat = 'prevue' AND c.colleur_agent_id = $2 \
              AND (c.creneau_debut AT TIME ZONE 'Europe/Paris')::date >= $3 ORDER BY c.creneau_debut, t.numero"
         );
-        let lignes = sqlx::query_as::<_, LignePlanning>(&sql)
+        let lignes = sqlx::query_as::<_, LigneBrute>(&sql)
             .bind(etab)
             .bind(agent)
             .bind(jour)
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
+        let lignes = self.cpge_lignes_imprimables(&mut tx, etab, acteur, role, lignes).await?;
         tx.commit().await.map_err(db)?;
         Ok(pdf_planning("Mes colles à venir", &lignes, false, jour))
     }
@@ -925,13 +985,14 @@ impl PgEnt {
              WHERE c.etablissement_id = $1 AND cs.etat = 'publie' AND c.etat = 'prevue' \
              AND (c.creneau_debut AT TIME ZONE 'Europe/Paris')::date >= $3 ORDER BY c.creneau_debut"
         );
-        let lignes = sqlx::query_as::<_, LignePlanning>(&sql)
+        let lignes = sqlx::query_as::<_, LigneBrute>(&sql)
             .bind(etab)
             .bind(eleve)
             .bind(jour)
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
+        let lignes = self.cpge_lignes_imprimables(&mut tx, etab, user, "eleve", lignes).await?;
         tx.commit().await.map_err(db)?;
         Ok(pdf_planning("Mon colloscope", &lignes, true, jour))
     }
@@ -1001,6 +1062,14 @@ mod tests {
         assert_eq!(controler_concours(&d).unwrap().0, "X-ENS");
         d.resultat = "gagne".into();
         assert!(controler_concours(&d).is_err());
+    }
+
+    #[test]
+    fn planning_tait_les_eleves_proteges() {
+        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+        let noms = ["Martin Léa".to_string(), "Petit Tom".to_string()];
+        assert_eq!(membres_imprimes(&[a, b], &noms, &HashSet::new()), "Martin Léa, Petit Tom");
+        assert_eq!(membres_imprimes(&[a, b], &noms, &HashSet::from([b])), "Martin Léa, 1 non nommé(s)");
     }
 
     #[test]

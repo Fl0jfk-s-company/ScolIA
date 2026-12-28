@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -15,8 +16,11 @@ import fr.scolia.mobile.app.securite.PasskeyAndroid
 import fr.scolia.mobile.app.securite.SignataireKeystore
 import fr.scolia.mobile.core.ApiClient
 import fr.scolia.mobile.core.AppelsVoyage
+import fr.scolia.mobile.core.Dictionnaire
 import fr.scolia.mobile.core.DureeCache
 import fr.scolia.mobile.core.EnvoiAppels
+import fr.scolia.mobile.core.aFaire
+import fr.scolia.mobile.core.dictionnairePortail
 import fr.scolia.mobile.core.envoyerAppelsEtape
 import fr.scolia.mobile.core.envoyerEnAttente
 import fr.scolia.mobile.core.FicheAppelVoyage
@@ -31,11 +35,15 @@ import fr.scolia.mobile.core.InvitationAgentAcceptation
 import fr.scolia.mobile.core.InvitationAgentAcceptee
 import fr.scolia.mobile.core.InvitationAgentApercu
 import fr.scolia.mobile.core.LecteurRattachement
+import fr.scolia.mobile.core.mesurerPortail
+import fr.scolia.mobile.core.SessionPortail
+import fr.scolia.mobile.core.sessionPortail
 import fr.scolia.mobile.core.ParcoursInvitation
 import fr.scolia.mobile.core.PasskeyChallenge
 import fr.scolia.mobile.core.Rattachement
 import fr.scolia.mobile.core.ServiceConnexion
 import fr.scolia.mobile.core.TransportHttps
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -173,6 +181,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         cache.effacer(CLE_JOURNAL_APPEL)
         journalNuit.importer("[]")
         cache.effacer("journal-appel-nuit")
+        effacerSelf()
         effacerVoyages()
     }
 
@@ -195,6 +204,60 @@ class AppModele(app: Application) : AndroidViewModel(app) {
             cache.effacer("journal-appel-nuit")
         }
     }
+
+    /** Self sans réseau (socle 40, R10) : passages gardés (48 h) et liste du jour, chiffrés sur le téléphone. */
+    val journalSelf = fr.scolia.mobile.core.JournalSelf()
+
+    fun enregistrerJournalSelf() {
+        if (journalSelf.enAttente().isEmpty()) {
+            cache.effacer(CLE_JOURNAL_SELF)
+            return
+        }
+        val maintenant = System.currentTimeMillis()
+        val duree = fr.scolia.mobile.core.SelfRestauration.VALIDITE_GESTE_S * 1000
+        cache.ecrire(CLE_JOURNAL_SELF, EntreeCache(journalSelf.exporter(), maintenant, maintenant + duree, duree))
+    }
+
+    fun relireJournalSelf() {
+        if (journalSelf.enAttente().isNotEmpty()) return
+        val e = cache.lire(CLE_JOURNAL_SELF) ?: return
+        if (e.echue(System.currentTimeMillis()) || runCatching { journalSelf.importer(e.json) }.isFailure) {
+            cache.effacer(CLE_JOURNAL_SELF)
+        }
+    }
+
+    /** La liste du jour du self, effacée à la fin du jour (`expireMs`, donné par le serveur). */
+    fun garderListeSelf(json: String, expireMs: Long) {
+        cache.ecrire(CLE_LISTE_SELF, EntreeCache(json, System.currentTimeMillis(), expireMs))
+    }
+
+    fun listeSelfGardee(): String? {
+        val e = cache.lire(CLE_LISTE_SELF) ?: return null
+        if (e.echue(System.currentTimeMillis())) {
+            cache.effacer(CLE_LISTE_SELF)
+            return null
+        }
+        return e.json
+    }
+
+    fun effacerListeSelf() = cache.effacer(CLE_LISTE_SELF)
+
+    private fun effacerSelf() {
+        journalSelf.vider()
+        cache.effacer(CLE_JOURNAL_SELF)
+        cache.effacer(CLE_LISTE_SELF)
+        // Le QR d'un élève ne reste pas sur un téléphone partagé après sa déconnexion.
+        cache.effacer(CLE_QR_REPAS)
+    }
+
+    /** QR de repas de l'élève, gardés quelques jours pour le présenter sans réseau. */
+    fun garderQrRepas(json: String) {
+        val maintenant = System.currentTimeMillis()
+        val duree = 5L * 24 * 3600 * 1000
+        cache.ecrire(CLE_QR_REPAS, EntreeCache(json, maintenant, maintenant + duree, duree))
+    }
+
+    fun qrRepasGardes(): String? = cache.lire(CLE_QR_REPAS)?.takeUnless { it.echue(System.currentTimeMillis()) }?.json
 
     /**
      * Voyages (VOY-203, CV-41) : appels d'étape pris sans réseau et fiches d'appel, gardés chiffrés jusqu'à 14 jours (un séjour
@@ -405,6 +468,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         fr.scolia.mobile.app.ui.MiseAJour.reinitialiser()
         actif = r
         prefs.actif = r.baseUrl
+        oublierPortail()
         etat = EtatConnexion.Deconnecte
         configurer(r)
         reprendre()
@@ -426,6 +490,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         prefs.sauver(rattachements)
         if (actif?.baseUrl == r.baseUrl) {
             actif = rattachements.firstOrNull()
+            oublierPortail()
             etat = EtatConnexion.Deconnecte
             actif?.let { configurer(it) }
         }
@@ -473,6 +538,42 @@ class AppModele(app: Application) : AndroidViewModel(app) {
 
     fun ouvrirDepuisPush(cible: String) { cibleNotification = cible }
 
+    /** Phrases de l'interface dans la langue choisie (socle 29) ; `null` : français. Jamais gardé sur l'appareil. */
+    var dictionnaire by mutableStateOf<Dictionnaire?>(null)
+        private set
+
+    /** Change quand un réglage du portail est modifié : l'accueil se relit. */
+    var versionPortail by mutableIntStateOf(0)
+        private set
+
+    fun portailChange() { versionPortail++ }
+
+    /** Portes, modules fermés, lecture seule (socle 28) ; `null` : pas encore lu, rien n'est retiré. */
+    var ouverture by mutableStateOf<SessionPortail?>(null)
+        private set
+
+    /** À l'ouverture de la coquille : sans réseau, l'appli reste telle quelle et le serveur garde le dernier mot. */
+    suspend fun lireOuverture() {
+        val c = client ?: return
+        try { ouverture = c.sessionPortail() } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+    }
+
+    /** Au mieux, après l'accueil : langue, nombre du widget, ouverture comptée. Une panne ici ne se voit pas. */
+    fun actualiserPortail() {
+        val c = client ?: return
+        viewModelScope.launch {
+            try { dictionnaire = c.dictionnairePortail() } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            try { WidgetAccueil.ecrire(getApplication(), c.aFaire().compteur) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            try { c.mesurerPortail("accueil") } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        }
+    }
+
+    private fun oublierPortail() {
+        dictionnaire = null
+        ouverture = null
+        WidgetAccueil.ecrire(getApplication(), null)
+    }
+
     /** Horodatage de mise en arrière-plan (survit aux recréations de l'activité). */
     var arrierePlanDepuis: Long = 0L
 
@@ -500,6 +601,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
 
     fun deconnexion() = action {
         effacerJournalAppel()
+        oublierPortail()
         service?.deconnexion()
         etat = EtatConnexion.Deconnecte
     }
@@ -507,6 +609,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     /** Session refusée par le serveur (révocation à distance, expiration). */
     fun sessionPerdue() {
         effacerJournalAppel()
+        oublierPortail()
         service?.oublier()
         etat = EtatConnexion.Deconnecte
         erreur = "Votre session a pris fin. Reconnectez-vous."
@@ -536,3 +639,6 @@ class AppModele(app: Application) : AndroidViewModel(app) {
 private const val CLE_JOURNAL_APPEL = "appel.hors_ligne.journal"
 
 private const val CLE_JOURNAL_RETENUE = "retenue.hors_ligne.journal"
+private const val CLE_JOURNAL_SELF = "repas.self.journal"
+private const val CLE_LISTE_SELF = "repas.self.liste"
+private const val CLE_QR_REPAS = "repas.qr"

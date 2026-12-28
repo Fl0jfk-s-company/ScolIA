@@ -1,0 +1,5 @@
+{
+  "corps": null,
+  "route": "PUT /support/{id}",
+  "statut": 204
+}

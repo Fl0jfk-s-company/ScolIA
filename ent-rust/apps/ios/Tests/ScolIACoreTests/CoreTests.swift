@@ -109,7 +109,7 @@ final class CapacitesTests: XCTestCase {
 
     func testSansDroitLePersonnelAQueLeSocle() {
         let e = Capacites.espace(me: me("direction"), droits: [])
-        XCTAssertEqual(e.modules, [.accueil, .messagerie, .edt, .calendrier, .mesRendezVous, .reunions, .collegues, .mesCles, .aesh, .mesAbsences, .planningService, .mesInvitations, .remplacements, .paieCompteurs, .aFaire, .annonces, .notifications, .profil])
+        XCTAssertEqual(e.modules, [.accueil, .messagerie, .edt, .calendrier, .mesRendezVous, .reunions, .collegues, .mesCles, .aesh, .mesAbsences, .planningService, .mesInvitations, .aide, .monAccueil, .remplacements, .paieCompteurs, .aFaire, .annonces, .notifications, .monRepas, .profil])
     }
 
     func testInclusionMesAmenagementsEtMesEleves() {
@@ -151,7 +151,7 @@ final class CapacitesTests: XCTestCase {
     func testSaisieDeNotesParLaGrilleAvecLeDroit() {
         // Palier « notes eva » : la saisie passe par `/eva/*` (l'ancienne `POST /eleves/{id}/notes` reste fermée, 410).
         let e = Capacites.espace(me: me("x"), droits: [Droit(action: "notes.saisir", portee: "designes", cibles: ["c1"])])
-        XCTAssertEqual(e.modules, [.accueil, .messagerie, .edt, .calendrier, .saisieNotes, .mesRendezVous, .reunions, .collegues, .mesCles, .mesAbsences, .planningService, .mesInvitations, .remplacements, .paieCompteurs, .aFaire, .annonces, .notifications, .profil])
+        XCTAssertEqual(e.modules, [.accueil, .messagerie, .edt, .calendrier, .saisieNotes, .mesRendezVous, .reunions, .collegues, .mesCles, .mesAbsences, .planningService, .mesInvitations, .aide, .monAccueil, .remplacements, .paieCompteurs, .aFaire, .annonces, .notifications, .monRepas, .profil])
         XCTAssertFalse(Capacites.espace(me: me("x"), droits: [Droit(action: "notes.lire", portee: "etablissement")]).modules.contains(.saisieNotes))
     }
 

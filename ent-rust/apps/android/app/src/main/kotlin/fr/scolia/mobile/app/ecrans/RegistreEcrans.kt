@@ -49,14 +49,18 @@ object RegistreEcrans {
         ecranMesInvitations,
         ecranNoteService,
         ecranCantine,
+        ecranSelf,
+        ecranMonRepas,
         ecranCompetences,
         ecranDisciplineFamille,
         ecranMaDiscipline,
         ecranBourses,
         ecranBulletins,
         ecranConventionsStage,
+        ecranVisitesStage,
         ecranAFaire,
         ecranDocuments,
+        ecranCasier,
         ecranParapheur,
         ecranEcrireFamille,
         ecranEspaces,
@@ -138,6 +142,9 @@ object RegistreEcrans {
         ecranMesRendezVous,
         ecranReunions,
         ecranSeancesPlaces,
+        ecranMonAccueil,
+        ecranAide,
+        ecranSupport,
     )
 
     fun pour(module: Module): EcranDeclare? = declares.firstOrNull { it.module == module }

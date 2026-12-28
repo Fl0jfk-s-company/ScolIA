@@ -1,0 +1,66 @@
+{
+  "corps": {
+    "fiches": [
+      {
+        "astuce": null,
+        "code": "premiere-connexion",
+        "etapes": [
+          "Ouvrez le lien reçu par courriel : il ne sert qu'une fois."
+        ],
+        "lien": "/web/securite",
+        "lue": true,
+        "titre": "Se connecter la première fois"
+      },
+      {
+        "astuce": "Absence prévue ? Annoncez-la à l'avance au même endroit, personne ne s'inquiétera.",
+        "code": "justifier",
+        "etapes": [
+          "Ouvrez « Absences ».",
+          "Choisissez l'absence, indiquez le motif, ajoutez un justificatif si on vous le demande.",
+          "Envoyez : la vie scolaire répond, vous êtes prévenu."
+        ],
+        "lien": "/web/absences",
+        "lue": false,
+        "titre": "Justifier une absence"
+      }
+    ],
+    "nouveautes": [
+      {
+        "le": "2026-12-26",
+        "notes": [
+          "L'ENT parle votre langue pour l'essentiel : choisissez-la dans « Mon accueil »."
+        ],
+        "version": "2026.12",
+        "vue": false
+      }
+    ],
+    "parcours": [
+      {
+        "astuce": null,
+        "code": "premiere-connexion",
+        "etapes": [
+          "Ouvrez le lien reçu par courriel : il ne sert qu'une fois."
+        ],
+        "lien": "/web/securite",
+        "lue": true,
+        "titre": "Se connecter la première fois"
+      },
+      {
+        "astuce": "Absence prévue ? Annoncez-la à l'avance au même endroit, personne ne s'inquiétera.",
+        "code": "justifier",
+        "etapes": [
+          "Ouvrez « Absences ».",
+          "Choisissez l'absence, indiquez le motif, ajoutez un justificatif si on vous le demande.",
+          "Envoyez : la vie scolaire répond, vous êtes prévenu."
+        ],
+        "lien": "/web/absences",
+        "lue": false,
+        "titre": "Justifier une absence"
+      }
+    ],
+    "profil": "famille",
+    "taux": []
+  },
+  "route": "GET /aide",
+  "statut": 200
+}

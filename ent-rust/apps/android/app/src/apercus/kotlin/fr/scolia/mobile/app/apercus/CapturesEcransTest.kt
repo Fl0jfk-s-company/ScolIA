@@ -83,6 +83,8 @@ class CapturesEcransTest {
                 dossier.walkTopDown().filter { it.isFile && it.extension == "json" }.sortedBy { it.path }.forEach { f ->
                     val o = runCatching { JSONObject(f.readText()) }.getOrNull() ?: return@forEach
                     if (!o.has("route") || !o.has("corps") || o.optInt("statut", 0) != 200) return@forEach
+                    // La fixture de `/portail/session` montre un ENT pas encore ouvert : elle masquerait tous les écrans.
+                    if (o.getString("route") == "GET /portail/session") return@forEach
                     val corps = o.get("corps").toString()
                     trouvees.putIfAbsent(o.getString("route"), corps)
                 }
@@ -206,7 +208,7 @@ class CapturesEcransTest {
                 laisserCharger(api)
                 capturer("${p.nom}__${module.name}")
             } catch (e: Throwable) {
-                echecs += "${p.nom}/${module.name} : ${e::class.simpleName} ${e.message?.lineSequence()?.firstOrNull()}"
+                echecs += "${p.nom}/${module.name} : ${e::class.simpleName} ${e.message?.lineSequence()?.take(4)?.joinToString(" ") { it.trim() }}"
             }
         }
         File(sortie, "${p.nom}__routes_sans_fixture.txt").writeText(api.absentes.joinToString("\n", postfix = "\n"))

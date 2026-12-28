@@ -720,6 +720,9 @@ fn regles_personne(code: &str) -> Vec<Regle> {
                 "x.user_id = p.compte",
                 &["name", "created_at", "last_used_at"],
             ),
+            // Demandes d'aide écrites par la personne, et ses propres messages.
+            regle_cols("sup_demande", "x.ouverte_par = p.compte", &["numero", "categorie", "objet", "etat", "cree_le", "resolue_le"]),
+            regle_cols("sup_message", "x.auteur_user_id = p.compte", &["texte", "le"]),
         ],
         "administratif" => vec![
             regle_cols(
@@ -1134,7 +1137,7 @@ fn non_remis_du_domaine(code: &str) -> Option<&'static str> {
         "stages" => "données de travail des stages",
         "vie_pratique" => "matériel prêté, sorties, nuits et suivis de l'internat, passages à la cantine",
         "sante" => "dossier et suivi de santé, d'action sociale et de protection",
-        "comptes" => "sécurité du compte : connexions, clés d'accès, droits accordés",
+        "comptes" => "sécurité et ouverture du compte : connexions, clés d'accès, droits accordés, lettres et relances d'activation",
         "documents" => "données de travail sur les documents",
         "espaces" => "données de travail des espaces partagés",
         "conformite" => "demandes de droits, conservation et accès au dossier",

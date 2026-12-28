@@ -446,6 +446,7 @@ async fn droits_du_moteur_navigation_et_refus() {
             navigation::EXAMENS_MES_CONVOCATIONS,
             navigation::RENDEZ_VOUS,
             navigation::MES_RENDEZ_VOUS,
+            navigation::VISIO,
             navigation::FORMULAIRES,
             navigation::FORMULAIRES_A_REPONDRE,
             navigation::INFORMATIONS,
@@ -459,6 +460,7 @@ async fn droits_du_moteur_navigation_et_refus() {
             navigation::CDI_FAMILLE,
             navigation::FICHES_DIALOGUE,
             navigation::MESSAGES,
+            navigation::PERTES,
             navigation::MON_ASSOCIATION_SPORTIVE,
             navigation::MES_CONVENTIONS_STAGE,
             navigation::MES_PARTENARIATS,
@@ -467,6 +469,7 @@ async fn droits_du_moteur_navigation_et_refus() {
             navigation::REPARTITION_PAYEURS,
             navigation::MES_INFORMATIONS,
             navigation::MES_COORDONNEES,
+            navigation::ETABLISSEMENT_EN_CHIFFRES,
             navigation::MON_ORIENTATION,
             navigation::REPAS_FAMILLE,
             navigation::MENUS_CANTINE

@@ -4,12 +4,12 @@
 //! Rejouable : un domaine qui a déjà des données est laissé tel quel.
 
 use crate::{ErreurDemo, Jeu};
-use chrono::{Duration, NaiveDate, NaiveTime, TimeZone, Utc};
+use chrono::{Datelike, Duration, NaiveDate, NaiveTime, TimeZone, Utc, Weekday};
 use domain_eleve::publication::{CreerPublication, CritereAudience, SensCritere, TypeCritere};
 
 use domain_eleve::{
-    Allergene, CategoriePlat, CreerRepasActivite, FormuleCode, JoursMasque, OptionMenu,
-    PresenceAllergene, RepasActiviteKind,
+    Allergene, CategoriePlat, CreerRepasActivite, FormuleCode, JoursMasque, OptionMenu, PresenceAllergene,
+    RepasActiviteKind,
 };
 use ent_auth::{Action, Portee};
 use ent_db::competences_c1::{AjouterElement, CreerReferentiel};
@@ -20,7 +20,6 @@ use ent_db::inclusion_in2::{NouveauBesoin, OuvrirDossier};
 use ent_db::instances_dem0::{AjouterSiege, CreerInstance};
 use ent_db::materiel_m1::{BienSaisie, InterventionSaisie, PretSaisie};
 use ent_db::orientation_or2::NouvelleActivite;
-
 use ent_db::{Droit, FormuleSaisie, LigneMenuSaisie, PgEnt, PlatSaisi, RoleSaisie};
 use ent_discipline::{ObjetConfisque, Origine, RemisePrevue, SensObservation};
 use ent_types::absences_personnels::DeclarerAbsenceBody;
@@ -55,6 +54,9 @@ struct Eleve {
 /// Ce qui a été créé, domaine par domaine (zéro : déjà présent).
 #[derive(Debug, Default)]
 pub struct RapportServices {
+    pub menus_cantine: usize,
+    pub exercice_fonds_social: usize,
+    pub situations_veille: usize,
     pub formules_repas: usize,
     pub menus: usize,
     pub activites: usize,
@@ -142,6 +144,8 @@ pub async fn charger_services(
     lot_de_prelevements(ent, etab, direction, &mut r).await?;
     signalements(ent, jeu, etab, direction, &eleves, aujourd_hui, &mut r).await?;
     niveau_de_coordination(ent, jeu, etab, direction, aujourd_hui, &mut r).await?;
+    fonds_et_veille(ent, jeu, etab, direction, &eleves, aujourd_hui, &mut r).await?;
+    menus_de_cantine(ent, jeu, etab, direction, aujourd_hui, &mut r).await?;
     discipline_au_quotidien(ent, jeu, etab, &reels, &eleves, &mut r).await?;
     Ok(r)
 }
@@ -760,7 +764,7 @@ async fn internat(
     Ok(())
 }
 
-async fn annee_courante(ent: &PgEnt, etab: Uuid, direction: Uuid) -> Result<Uuid, ErreurDemo> {
+pub(crate) async fn annee_courante(ent: &PgEnt, etab: Uuid, direction: Uuid) -> Result<Uuid, ErreurDemo> {
     let acteur = ent_db::Acteur {
         etablissement_id: etab,
         user_id: direction,
@@ -2519,6 +2523,213 @@ async fn contester_des_punitions(
                     Err(err) => eprintln!("contestation refusée : {err}"),
                 }
             }
+        }
+    }
+    Ok(())
+}
+
+/// Des menus publiés pour les jours de classe à venir : sans eux, les familles et le self n'ont rien à montrer.
+async fn menus_de_cantine(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    direction: Uuid,
+    aujourd_hui: NaiveDate,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    if !ent
+        .plats_lister_for_actor(etab, "direction", false)
+        .await
+        .map_err(etape("plats"))?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    let Some(midi) = ent
+        .formules_lister(etab)
+        .await
+        .map_err(etape("formules"))?
+        .first()
+        .map(|f| f.activite_id)
+    else {
+        return Ok(());
+    };
+    use CategoriePlat::{Accompagnement, Dessert, Entree, Laitage, Plat};
+    let carte: [(CategoriePlat, &str, bool, &[Allergene]); 15] = [
+        (Entree, "Carottes râpées", true, &[]),
+        (Entree, "Salade de tomates", true, &[]),
+        (Entree, "Potage de légumes", true, &[Allergene::Celeri]),
+        (Entree, "Œufs mimosa", true, &[Allergene::Oeufs]),
+        (Plat, "Poulet rôti", false, &[]),
+        (
+            Plat,
+            "Filet de colin au citron",
+            false,
+            &[Allergene::Poisson],
+        ),
+        (
+            Plat,
+            "Lasagnes aux légumes",
+            true,
+            &[Allergene::Gluten, Allergene::Lait],
+        ),
+        (Plat, "Chili végétarien", true, &[]),
+        (Accompagnement, "Riz pilaf", true, &[]),
+        (Accompagnement, "Haricots verts", true, &[]),
+        (Accompagnement, "Purée maison", true, &[Allergene::Lait]),
+        (Laitage, "Yaourt nature", true, &[Allergene::Lait]),
+        (Laitage, "Comté", true, &[Allergene::Lait]),
+        (Dessert, "Compote de pommes", true, &[]),
+        (
+            Dessert,
+            "Gâteau au chocolat",
+            true,
+            &[Allergene::Gluten, Allergene::Oeufs, Allergene::Lait],
+        ),
+    ];
+    let mut plats: Vec<(CategoriePlat, Uuid)> = Vec::new();
+    for (categorie, libelle, vegetarien, presents) in carte {
+        let id = ent
+            .plat_creer_for_actor(
+                etab,
+                "direction",
+                PlatSaisi {
+                    libelle: libelle.into(),
+                    categorie,
+                    vegetarien,
+                    origine_viande: (libelle == "Poulet rôti").then(|| "France".into()),
+                    de_saison: categorie == Entree,
+                },
+            )
+            .await
+            .map_err(etape("plat"))?;
+        let allergenes: Vec<(Allergene, PresenceAllergene)> = Allergene::TOUS
+            .into_iter()
+            .map(|a| {
+                let presence = if presents.contains(&a) {
+                    PresenceAllergene::Present
+                } else {
+                    PresenceAllergene::Absent
+                };
+                (a, presence)
+            })
+            .collect();
+        ent.plat_allergenes_poser_for_actor(etab, "direction", id, &allergenes)
+            .await
+            .map_err(etape("allergènes"))?;
+        plats.push((categorie, id));
+    }
+    let de = |c: CategoriePlat, rang: usize| {
+        let liste: Vec<Uuid> = plats.iter().filter(|p| p.0 == c).map(|p| p.1).collect();
+        liste[rang % liste.len()]
+    };
+    // Les jours de classe du calendrier de démonstration : pas de menu pendant les vacances ni les jours fériés.
+    let calendrier = jeu
+        .tables
+        .get("02b_calendrier")
+        .ok_or(ErreurDemo::Lecture("02b_calendrier".into()))?;
+    let jours: Vec<NaiveDate> = calendrier
+        .colonne("jour")
+        .iter()
+        .zip(calendrier.colonne("ouvre").iter())
+        .filter(|(_, ouvre)| **ouvre == "1")
+        .filter_map(|(j, _)| j.parse().ok())
+        .filter(|j: &NaiveDate| {
+            *j >= aujourd_hui
+                && matches!(
+                    j.weekday(),
+                    Weekday::Mon | Weekday::Tue | Weekday::Thu | Weekday::Fri
+                )
+        })
+        .take(8)
+        .collect();
+    for (rang, jour) in jours.into_iter().enumerate() {
+        let lignes: Vec<LigneMenuSaisie> = [Entree, Plat, Accompagnement, Laitage, Dessert]
+            .into_iter()
+            .map(|c| LigneMenuSaisie {
+                option: None,
+                plat_id: de(c, rang),
+            })
+            .collect();
+        let (menu, _) = ent
+            .menu_brouillon_poser_for_actor(etab, "direction", midi, jour, &lignes)
+            .await
+            .map_err(etape("menu"))?;
+        ent.menu_publier_for_actor(etab, "direction", direction, menu, None)
+            .await
+            .map_err(etape("publication du menu"))?;
+        r.menus_cantine += 1;
+    }
+    Ok(())
+}
+
+/// Le budget du fonds social de l'année et deux situations suivies par la cellule de veille (niveau 1 ouvert).
+async fn fonds_et_veille(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    direction: Uuid,
+    eleves: &[Eleve],
+    aujourd_hui: NaiveDate,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    if !ent
+        .suivi_niveaux_lire(etab, direction, "direction")
+        .await
+        .map_err(etape("niveaux du suivi"))?
+        .iter()
+        .any(|n| n.niveau == "n1" && n.actif)
+    {
+        return Ok(());
+    }
+    role_de_demo(
+        ent,
+        jeu,
+        etab,
+        direction,
+        "Fonds social",
+        &[Action::SuiviFondsGerer],
+    )
+    .await?;
+    if ent
+        .so6_budget(etab, direction, "direction")
+        .await
+        .map_err(etape("budget du fonds social"))?
+        .is_empty()
+    {
+        let annee = if aujourd_hui.month() >= 9 {
+            aujourd_hui.year()
+        } else {
+            aujourd_hui.year() - 1
+        };
+        ent.so6_exercice_creer(etab, direction, "direction", annee, 400_000, 250_000)
+            .await
+            .map_err(etape("exercice du fonds social"))?;
+        r.exercice_fonds_social = 1;
+    }
+    let Some((cpe, role_cpe)) = session_de(ent, jeu, etab, "cpe", 0).await? else {
+        return Ok(());
+    };
+    role_de_demo(
+        ent,
+        jeu,
+        etab,
+        cpe,
+        "Cellule de veille",
+        &[Action::SuiviVeilleInscrire],
+    )
+    .await?;
+    for (rang, motif) in [(11, "assiduite"), (23, "resultats")] {
+        let Some(e) = eleves.get(rang) else {
+            continue;
+        };
+        match ent
+            .so7_inscrire(etab, cpe, &role_cpe, e.id, motif, None)
+            .await
+        {
+            Ok(_) => r.situations_veille += 1,
+            // Déjà suivi à un chargement précédent.
+            Err(e) => eprintln!("veille : {e}"),
         }
     }
     Ok(())

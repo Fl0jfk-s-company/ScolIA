@@ -63,10 +63,48 @@ object MessagerieGestes {
         mots.filter { it.signatureRequise && !it.signatureComplete && !it.signeParMoi }.sortedBy { it.creeLe }
 }
 
+@Serializable
+data class CarteAction(@SerialName("message_id") val messageId: String, val nature: String)
+
+@Serializable
+data class AbsentDuFil(val nom: String, @SerialName("jusqu_au") val jusquAu: String)
+
+@Serializable
+data class ContexteFil(val cartes: List<CarteAction> = emptyList(), val absents: List<AbsentDuFil> = emptyList())
+
+/** Libellé d'un raccourci joint à un message (`null` si le code est inconnu de cette version). */
+fun libelleCarte(nature: String): String? = when (nature) {
+    "justifier_absence" -> "Justifier une absence"
+    "formulaire" -> "Répondre à un formulaire"
+    "signature" -> "Signer un document"
+    "rendez_vous" -> "Prendre rendez-vous"
+    "facture" -> "Voir la facture"
+    else -> null
+}
+
+/** Réponse d'absence d'un personnel : jamais le motif. */
+fun phraseAbsence(a: AbsentDuFil): String {
+    val p = a.jusquAu.split("-")
+    val date = if (p.size == 3) "${p[2]}/${p[1]}/${p[0]}" else a.jusquAu
+    return "${a.nom} est absent(e) jusqu'au $date : la réponse peut tarder. En cas d'urgence, écrivez à la vie scolaire."
+}
+
+suspend fun ApiClient.contexteConversation(filId: String): ContexteFil =
+    get("/messagerie/fils/${ApiClient.seg(filId)}/contexte", ContexteFil.serializer())
+
 private fun corpsJson(cle: String, valeur: String) = buildJsonObject { put(cle, valeur) }.toString()
 
 suspend fun ApiClient.signalerConversation(filId: String, motif: String, cle: String? = null): SignalementPose =
     post("/messagerie/fils/${ApiClient.seg(filId)}/signalements", corpsJson("motif", motif), SignalementPose.serializer(), cle = cle)
+
+/** Signale un message précis d'une conversation (le serveur gèle le fil si le motif l'exige). */
+suspend fun ApiClient.signalerMessage(filId: String, messageId: String, motif: String, cle: String? = null): SignalementPose =
+    post(
+        "/messagerie/fils/${ApiClient.seg(filId)}/signalements",
+        buildJsonObject { put("message_id", messageId); put("motif", motif) }.toString(),
+        SignalementPose.serializer(),
+        cle = cle,
+    )
 
 suspend fun ApiClient.muetConversation(filId: String, muet: Boolean, cle: String? = null) =
     postSansReponse("/messages/fils/${ApiClient.seg(filId)}/muet", buildJsonObject { put("muet", muet) }.toString(), cle)

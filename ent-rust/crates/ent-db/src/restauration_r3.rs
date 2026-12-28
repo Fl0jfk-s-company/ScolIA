@@ -25,12 +25,12 @@ use crate::tenant_tx::TenantTx;
 
 /// Le droit d'un élève concerné par un service un jour donné.
 #[derive(Debug, Clone)]
-struct EleveDuJour {
-    eleve_id: Uuid,
-    nom: String,
-    prenom: String,
-    classe: Option<String>,
-    statut: StatutDroit,
+pub(crate) struct EleveDuJour {
+    pub(crate) eleve_id: Uuid,
+    pub(crate) nom: String,
+    pub(crate) prenom: String,
+    pub(crate) classe: Option<String>,
+    pub(crate) statut: StatutDroit,
     causes: Vec<CauseNonRepas>,
     inscrit: bool,
     passe: bool,
@@ -190,7 +190,7 @@ pub struct PrevuServi {
 }
 
 impl PgEnt {
-    async fn repas_service(
+    pub(crate) async fn repas_service(
         &self,
         etab: Uuid,
         activite: Uuid,
@@ -221,7 +221,7 @@ impl PgEnt {
     }
 
     /// Tous les élèves que le service concerne ce jour (inscrits, réservés ou passés), avec leur droit.
-    async fn repas_eleves_du_jour(
+    pub(crate) async fn repas_eleves_du_jour(
         &self,
         etab: Uuid,
         activite: Uuid,

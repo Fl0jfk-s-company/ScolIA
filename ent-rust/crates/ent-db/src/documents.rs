@@ -415,10 +415,27 @@ pub const ACCORD_FAMILLE: NatureDecl = NatureDecl {
     langues: &["fr"],
 };
 
+/// Attestation de stage (socle 39, lot ST5) : signée par l'organisme, puis rangée au coffre de l'élève.
+pub const ATTESTATION_STAGE: NatureDecl = NatureDecl {
+    code: "stages.attestation_stage",
+    libelle: "Attestation de stage",
+    famille: FamilleTrame::Attestation,
+    ..CONVENTION_STAGE
+};
+
+/// Attestation d'assiduité (socle 51, PBA-161) : l'année scolaire en cours jusqu'au jour de la demande.
+pub const ATTESTATION_ASSIDUITE: NatureDecl = NatureDecl {
+    code: "assiduite.attestation",
+    libelle: "Attestation d'assiduité",
+    ..CERTIFICAT_SCOLARITE
+};
+
 pub const NATURES: &[NatureDecl] = &[
     ACCORD_FAMILLE,
+    ATTESTATION_STAGE,
     CERTIFICAT_SCOLARITE,
     ATTESTATION_INSCRIPTION,
+    ATTESTATION_ASSIDUITE,
     CERTIFICAT_PARCOURS,
     COURRIER_SCOLARITE,
     COURRIER_FINANCIER,

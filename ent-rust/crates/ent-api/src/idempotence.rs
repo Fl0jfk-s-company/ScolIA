@@ -188,14 +188,20 @@ fn reponse_sensible(chemin: &str) -> bool {
         "/inclusion/",
         // Réponses de l'assistant : jamais conservées en clair au registre.
         "/ia/",
+        // Socle 33 : jetons d'entrée du serveur média (2 minutes) et liens d'invitation.
+        "/visio/",
         // Carte de retrait vérifiée à l'accueil : noms de l'élève et de l'adulte, verdict.
         "/accueil/cartes-retrait/",
+        // Bulletin de séance : l'empreinte d'un corps à quatre valeurs possibles, reliée à la session, dirait le vote.
+        "/vote-seance/scrutins/",
     ]
     .iter()
     .any(|m| p.contains(m))
         || p.ends_with("/lien")
         // Carte de retrait émise : la réponse porte le code en clair, gardé seulement en empreinte ailleurs.
         || (p.contains("/remise/eleves/") && p.ends_with("/cartes"))
+        // Cartes du self : même raison, le code n'est rendu qu'à l'émission.
+        || ["/repas/badges", "/repas/badges/remplacer", "/repas/cartes/lot"].iter().any(|m| p.ends_with(m))
 }
 
 const TYPE_CONTENU_MAX: usize = 120;
@@ -508,10 +514,15 @@ mod tests_pilote {
             "/inclusion/mesures/lecture",
             "/inclusion/accompagnements/1/notes",
             "/ia/plans",
+            "/vote-seance/scrutins/1/voix",
         ] {
             assert!(reponse_sensible(p), "{p}");
         }
         assert!(reponse_sensible("/remise/eleves/11111111-1111-1111-1111-111111111111/cartes"));
+        for p in ["/repas/badges", "/repas/badges/remplacer", "/repas/cartes/lot"] {
+            assert!(reponse_sensible(p), "{p}");
+        }
+        assert!(!reponse_sensible("/repas/self/geste"));
         assert!(!reponse_sensible("/remise/procurations/1/decision"));
         assert!(!reponse_sensible("/mobile/labo/ecrire"));
         assert!(!reponse_sensible("/messages/lien-utile/envoi"));

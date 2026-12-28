@@ -101,7 +101,7 @@ private struct DetailBulletinEcran: View {
             }
             DemandesBulletin(modele: modele, id: id)
         }
-        .navigationTitle(titre)
+        .navigationTitle("Bulletin")
         .masqueSiCapture()
     }
 }

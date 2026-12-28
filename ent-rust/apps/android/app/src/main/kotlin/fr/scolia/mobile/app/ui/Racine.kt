@@ -59,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
@@ -67,10 +68,15 @@ import androidx.compose.ui.unit.dp
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import fr.scolia.mobile.app.AppModele
+import fr.scolia.mobile.app.ecrans.AideDeLEcran
 import fr.scolia.mobile.app.ecrans.EcranModule
+import fr.scolia.mobile.core.Aide
 import fr.scolia.mobile.core.Avertissement
 import fr.scolia.mobile.core.EtatConnexion
 import fr.scolia.mobile.core.Module
+import fr.scolia.mobile.core.Ouverture
+import fr.scolia.mobile.core.Portail
+import fr.scolia.mobile.core.PorteFermee
 
 /** Aiguillage : rattachement → connexion → verrou → enrôlement → coquille selon le rôle. */
 @Composable
@@ -90,7 +96,27 @@ fun RacineScolIA(modele: AppModele, onDeverrouiller: () -> Unit) {
         modele.verrouille -> EcranVerrou(onDeverrouiller, modele.erreur)
         else -> {
             val c = modele.etat as EtatConnexion.Connecte
-            if (c.espace.enrolementRequis) EcranEnrolement(modele) else Coquille(modele, c)
+            val porte = modele.ouverture?.porteFermee
+            LaunchedEffect(c.me) { if (!c.espace.enrolementRequis) modele.lireOuverture() }
+            when {
+                c.espace.enrolementRequis -> EcranEnrolement(modele)
+                porte != null -> EcranPorteFermee(modele, porte)
+                else -> Coquille(modele, c.copy(espace = Ouverture.appliquer(c.espace, modele.ouverture)))
+            }
+        }
+    }
+}
+
+/** L'ENT n'est pas encore ouvert à cette personne : une page claire, jamais une suite d'erreurs. */
+@Composable
+private fun EcranPorteFermee(modele: AppModele, porte: PorteFermee) {
+    Page {
+        Titre("Bientôt ouvert")
+        Text("Votre compte est prêt.")
+        Text(porte.message)
+        Ouverture.datePrevue(porte)?.let { Text(it) }
+        OutlinedButton(onClick = { modele.deconnexion() }, enabled = !modele.occupe, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text("Se déconnecter")
         }
     }
 }
@@ -328,6 +354,7 @@ private val ICONES: Map<String, ImageVector> = mapOf(
     "recherche" to Icons.Filled.Search,
     "valide" to Icons.Filled.CheckCircle,
     "alerte" to Icons.Filled.Warning,
+    "aide" to Icons.Filled.Info,
 )
 
 fun icone(m: Module): ImageVector = ICONES[m.icone] ?: Icons.Filled.List
@@ -346,6 +373,8 @@ fun Coquille(modele: AppModele, connecte: EtatConnexion.Connecte) {
     }
     var courant by rememberSaveable(stateSaver = saverModule) { mutableStateOf(espace.modules.first()) }
     var menu by remember { mutableStateOf(false) }
+    var aide by remember { mutableStateOf(false) }
+    if (aide) AideDeLEcran(modele, courant, toutVoir = { aide = false; courant = Aide.MODULE }, fermer = { aide = false })
     BackHandler(enabled = courant != espace.modules.first()) { courant = espace.modules.first() }
     // Toucher d'une notification : on ouvre l'écran visé si la personne y a droit, sinon « Mes notifications ».
     val cibleNotification = modele.cibleNotification
@@ -356,7 +385,14 @@ fun Coquille(modele: AppModele, connecte: EtatConnexion.Connecte) {
         }
     }
     Scaffold(
-        topBar = { TopAppBar(title = { Text(courant.titre) }) },
+        topBar = {
+            TopAppBar(
+                title = { Text(Portail.traduire(modele.dictionnaire, courant.titre)) },
+                actions = {
+                    TextButton({ aide = true }, Modifier.semantics { contentDescription = "Aide sur cet écran" }.testTag("aide-ouvrir")) { Text("?") }
+                },
+            )
+        },
         bottomBar = {
             NavigationBar {
                 espace.onglets.forEach { m ->
@@ -365,7 +401,7 @@ fun Coquille(modele: AppModele, connecte: EtatConnexion.Connecte) {
                         onClick = { courant = m },
                         modifier = Modifier.testTag("module-${m.name}"),
                         icon = { Icon(icone(m), contentDescription = null) },
-                        label = { Text(m.titre, maxLines = 1) },
+                        label = { Text(Portail.traduire(modele.dictionnaire, m.titre), maxLines = 1) },
                     )
                 }
                 if (espace.autres.isNotEmpty()) {
@@ -377,7 +413,7 @@ fun Coquille(modele: AppModele, connecte: EtatConnexion.Connecte) {
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 espace.autres.forEach { m ->
                                     DropdownMenuItem(
-                                        text = { Text(m.titre) },
+                                        text = { Text(Portail.traduire(modele.dictionnaire, m.titre)) },
                                         modifier = Modifier.testTag("module-${m.name}"),
                                         leadingIcon = { Icon(icone(m), contentDescription = null) },
                                         onClick = { courant = m; menu = false },
@@ -398,6 +434,15 @@ fun Coquille(modele: AppModele, connecte: EtatConnexion.Connecte) {
                 } else {
                     null
                 })
+            }
+            // Panne ou maintenance annoncée : le détail est dans « Aide ».
+            modele.ouverture?.service?.let { b ->
+                TextButton({ courant = Aide.MODULE }, Modifier.fillMaxWidth().testTag("bandeau-service")) {
+                    Text(b.titre, color = if (b.panne) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                }
+            }
+            Ouverture.bandeau(courant.name, modele.ouverture)?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
             }
             EcranModule(courant, modele, connecte, ouvrir = { courant = it })
         }

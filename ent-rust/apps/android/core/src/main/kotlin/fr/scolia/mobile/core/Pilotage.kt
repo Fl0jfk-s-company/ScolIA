@@ -62,6 +62,21 @@ data class ComparaisonPilotage(
     val precedente: List<ValeurPilotage> = emptyList(),
 )
 
+/** Une alerte de vigie sur l'établissement (droit `pilotage.vigies.lire`) : un chiffre agrégé qui a franchi un seuil. */
+@Serializable
+data class AlertePilotage(
+    val id: String,
+    @SerialName("indicateur_code") val indicateurCode: String,
+    /** `au_dessus` ou `en_dessous`. */
+    val sens: String,
+    val seuil: Double,
+    val valeur: Double,
+    /** `ouverte`, `accusee` ou `close`. */
+    val etat: String,
+    val commentaire: String? = null,
+    val periode: String = "",
+)
+
 /** Logique d'écran pure (testée hors Android). Aucune règle de diffusion : le serveur masque, l'appli n'affiche que ce qu'il rend. */
 object Pilotage {
     val MODULE = Module("PILOTAGE", "Pilotage", 283, "liste")
@@ -69,6 +84,15 @@ object Pilotage {
     val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.PERSONNEL && c.a("pilotage.lire") }
 
     const val CHEMIN_PERIODES = "/pilotage/periodes"
+
+    fun cheminAlertes(periode: String) = "/pilotage/alertes?periode_id=${ApiClient.q(periode)}"
+
+    /** « Effectif au jour J : 12, au-dessus de 10 (ouverte) » ; `libelle` vient de la tuile, à défaut le code. */
+    fun ligneAlerte(a: AlertePilotage, libelle: String?): String {
+        val sens = if (a.sens == "au_dessus") "au-dessus de" else "en dessous de"
+        val etat = when (a.etat) { "ouverte" -> "à traiter"; "accusee" -> "prise en compte"; else -> "close" }
+        return "${libelle ?: a.indicateurCode} : ${nombre(a.valeur)}, $sens ${nombre(a.seuil)} ($etat)"
+    }
 
     /** Natures de période proposées (jamais un intervalle libre) : code serveur et libellé. */
     val NATURES: List<Pair<String, String>> = listOf("mois" to "Mois en cours", "jour" to "Aujourd'hui", "annee" to "Année scolaire")
@@ -191,3 +215,11 @@ suspend fun ApiClient.tableauPilotage(profil: String, periode: String): TableauP
 /** Une valeur comparée à la même période de l'an dernier (`null` quand l'an dernier n'est pas calculé). */
 suspend fun ApiClient.comparaisonPilotage(code: String, periode: String): ComparaisonPilotage =
     get(Pilotage.cheminComparaison(code, periode), ComparaisonPilotage.serializer())
+
+/** Les alertes de vigie pour une période ; vide pour un compte sans le droit (le serveur seul décide). */
+suspend fun ApiClient.alertesPilotage(periode: String): List<AlertePilotage> =
+    try {
+        get(Pilotage.cheminAlertes(periode), ListSerializer(AlertePilotage.serializer()))
+    } catch (e: ErreurApi.Interdit) {
+        emptyList()
+    }

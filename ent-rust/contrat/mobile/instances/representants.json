@@ -1,0 +1,3 @@
+{"destinations":[{"classe_id":"c-1","libelle":"Classe 2nde A","representants":["Claire Martin"]},{"classe_id":null,"libelle":"Représentants de l'établissement","representants":["Nadia Petit"]}],
+"mes_representations":[],"fils":[{"id":"f-1","sujet":"Cantine","destinataire":"Classe 2nde A","recu":false,"messages":[{"auteur":"Léa Durand","de_moi":true,"texte":"Les repas sont-ils revus ?","cree_le":"2026-12-13T09:00:00Z"}]}],
+"publications":[{"id":"p-1","destinataire":"Classe 2nde A","auteur":"Claire Martin","titre":"Compte rendu","texte":"Le conseil a eu lieu.","publie_le":"2026-12-13T09:00:00Z","de_moi":false}]}

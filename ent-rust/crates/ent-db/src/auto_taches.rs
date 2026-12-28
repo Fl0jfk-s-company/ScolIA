@@ -115,6 +115,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "comptes.relances_activation",
+        28,
+        "Rappel des comptes invités jamais activés (trois puis dix jours après), fermeture des invitations sans suite",
+        3600,
+        false,
+    ),
+    t(
         "controles.passage",
         31,
         "Passage des contrôles de cohérence",
@@ -262,6 +269,8 @@ pub const TACHES: &[TacheDeclaree] = &[
         60,
         true,
     ),
+    t("materiel.preventif", 44, "Entretien préventif et fin des conventions de locaux", 3600, true),
+    t("materiel.rentree", 44, "Rappel des tâches de rentrée", 3600, true),
     t("materiel.veille", 44, "Alertes d'astreinte et relais", 60, true),
     t(
         "messagerie.courriels_secours",
@@ -289,6 +298,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         15,
         "Avancement des remplacements",
         60,
+        false,
+    ),
+    t(
+        "portail.nettoyage",
+        29,
+        "Effacement des rappels personnels de l'année passée et des nombres d'audience anciens",
+        3600,
         false,
     ),
     t(
@@ -364,12 +380,20 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "support.nettoyage",
+        28,
+        "Effacement des demandes de support closes depuis trois ans et des comparaisons de plus de deux ans",
+        86400,
+        false,
+    ),
+    t(
         "violations.echeances",
         27,
         "Échéances du registre des violations",
         3600,
         false,
     ),
+    t("visio.passage", 33, "Rappels des rendez-vous en visio et fermeture des salles dépassées", 60, true),
     t(
         "voyages.passages_quotidiens",
         42,

@@ -44,6 +44,9 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/messagerie/fils/{fil_id}/fusionner", post(fusionner))
         .route("/messagerie/fils/{fil_id}/scinder", post(scinder))
+        // Cartes d'action (MSG-116) et réponse d'absence (CM-39).
+        .route("/messagerie/fils/{fil_id}/contexte", get(contexte_fil))
+        .route("/messagerie/messages/{message_id}/actions", post(joindre_action))
         .route("/messagerie/messages/{message_id}/corriger", post(corriger))
         .route("/messagerie/messages/{message_id}/retirer", post(retirer))
         .route(
@@ -412,6 +415,47 @@ async fn scinder(
         )
         .await
         .map(|id| (StatusCode::CREATED, Json(IdDto { id })))
+        .map_err(map_db)
+}
+
+async fn contexte_fil(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(fil_id): Path<Uuid>,
+) -> Res<Json<ent_db::ContexteFil>> {
+    s.ent
+        .contexte_du_fil_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            fil_id,
+        )
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+#[derive(Debug, Deserialize)]
+struct ActionBody {
+    nature: String,
+}
+
+async fn joindre_action(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(message_id): Path<Uuid>,
+    Json(b): Json<ActionBody>,
+) -> Res<StatusCode> {
+    s.ent
+        .ajouter_carte_action_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            message_id,
+            &b.nature,
+        )
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)
 }
 

@@ -147,3 +147,274 @@ pub struct ModeleDto {
     pub modele_etablissement: bool,
     pub tuiles: Vec<TuileModeleBody>,
 }
+
+/// Commentaire de contexte d'une période (IND : « grève », « épidémie »…).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CommentaireDto {
+    pub id: Uuid,
+    /// `null` : le commentaire porte sur toute la période.
+    pub indicateur_code: Option<String>,
+    pub texte: String,
+    pub auteur: String,
+    pub date: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CommenterBody {
+    pub periode_id: Uuid,
+    pub indicateur_code: Option<String>,
+    pub texte: String,
+}
+
+/// Trace d'un export (jamais les valeurs).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ExportTraceDto {
+    pub indicateur_code: String,
+    pub periode: String,
+    pub auteur: String,
+    pub date: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct VigieDto {
+    pub indicateur_code: String,
+    /// « au_dessus » ou « en_dessous ».
+    pub sens: String,
+    pub seuil: f64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AlerteVigieDto {
+    pub id: Uuid,
+    pub indicateur_code: String,
+    pub sens: String,
+    pub seuil: f64,
+    pub valeur: f64,
+    /// « ouverte », « accusee » ou « close ».
+    pub etat: String,
+    pub commentaire: Option<String>,
+    pub periode: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SuivreAlerteBody {
+    pub etat: String,
+    pub commentaire: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ObjectifDto {
+    pub id: Uuid,
+    pub intitule: String,
+    pub axe: String,
+    pub responsable: String,
+    pub indicateur_code: String,
+    pub valeur_depart: Option<f64>,
+    pub cible: f64,
+    pub echeance: NaiveDate,
+    pub statut: String,
+    pub version: i32,
+    pub adopte_le: Option<NaiveDate>,
+    pub instance_reference: Option<String>,
+    /// Valeur sur la période demandée ; `null` si non calculée ou masquée.
+    pub valeur_actuelle: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FixerObjectifBody {
+    pub intitule: String,
+    pub axe: String,
+    pub responsable: String,
+    pub indicateur_code: String,
+    pub valeur_depart: Option<f64>,
+    pub cible: f64,
+    pub echeance: NaiveDate,
+    /// Version à remplacer (révision).
+    pub precedent_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct StatutObjectifBody {
+    /// « adopte », « atteint » ou « abandonne ».
+    pub statut: String,
+    pub adopte_le: Option<NaiveDate>,
+    /// Référence de la délibération, ou motif d'abandon.
+    pub texte: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ImporterConcordanceBody {
+    /// « charlemagne », « siecle_bee » ou « autre ».
+    pub source: String,
+    pub periode_id: Uuid,
+    /// Lignes « indicateur ; cellule ; valeur ».
+    pub texte: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LotConcordanceDto {
+    pub id: Uuid,
+    pub source: String,
+    pub periode: String,
+    pub date: String,
+    pub total: i64,
+    pub identiques: i64,
+    pub a_expliquer: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct EcartConcordanceDto {
+    pub id: Uuid,
+    pub indicateur_code: String,
+    pub cellule: String,
+    pub valeur_source: f64,
+    /// `null` : pas de valeur ScolIA diffusable pour cette cellule.
+    pub valeur_scolia: Option<f64>,
+    pub cause: Option<String>,
+    pub commentaire: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ExpliquerEcartBody {
+    pub cause: String,
+    pub commentaire: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RapportDto {
+    pub id: Uuid,
+    pub trame: String,
+    pub titre: String,
+    /// « brouillon » ou « fige ».
+    pub etat: String,
+    pub instance_libelle: Option<String>,
+    pub seance_le: Option<NaiveDate>,
+    pub reference_deliberation: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SectionRapportDto {
+    pub id: Uuid,
+    pub titre: String,
+    pub texte: String,
+    pub indicateur_code: Option<String>,
+    /// (cellule, valeur affichée).
+    pub chiffres: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RapportDetailDto {
+    pub rapport: RapportDto,
+    pub sections: Vec<SectionRapportDto>,
+    /// (date, texte).
+    pub errata: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CreerRapportBody {
+    pub trame: String,
+    pub periode_id: Uuid,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SectionBody {
+    /// `null` : nouvelle section.
+    pub id: Option<Uuid>,
+    pub titre: String,
+    pub texte: String,
+    pub indicateur_code: Option<String>,
+    pub retirer: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SuiteRapportBody {
+    pub instance_libelle: Option<String>,
+    pub seance_le: Option<NaiveDate>,
+    pub reference_deliberation: Option<String>,
+    pub erratum: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CampagneDto {
+    pub id: Uuid,
+    pub modele: String,
+    pub libelle: String,
+    pub echeance: NaiveDate,
+    pub etat: String,
+    pub version: i32,
+    pub transmise_le: Option<NaiveDate>,
+    pub canal: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LigneEnqueteDto {
+    pub id: Uuid,
+    pub rubrique: String,
+    pub valeur: Option<String>,
+    /// « calcul » (non modifiable) ou « saisie ».
+    pub source: String,
+    pub explication: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct OuvrirCampagneBody {
+    pub modele: String,
+    pub periode_id: Uuid,
+    pub echeance: NaiveDate,
+    pub precedent_id: Option<Uuid>,
+    pub motif: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SaisirLigneBody {
+    pub ligne_id: Option<Uuid>,
+    pub rubrique: Option<String>,
+    pub valeur: Option<String>,
+    pub explication: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct EtapeCampagneBody {
+    /// « soumettre », « valider », « renvoyer », « transmettre » ou « clore ».
+    pub etape: String,
+    pub date: Option<NaiveDate>,
+    pub texte: Option<String>,
+}
+
+/// « Mon activité » : la sienne seulement, sur l'année scolaire et le mois en cours.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MonActiviteDto {
+    pub appels_annee: i64,
+    pub appels_mois: i64,
+    pub cahier_annee: i64,
+    pub cahier_mois: i64,
+    pub notes_annee: i64,
+    pub notes_mois: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ChiffrePublieDto {
+    pub indicateur_code: String,
+    pub libelle: String,
+    pub valeur: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PublicationDto {
+    pub id: Uuid,
+    pub titre: String,
+    pub presentation: String,
+    pub publiee_le: String,
+    pub periode: String,
+    pub chiffres: Vec<ChiffrePublieDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PublierBody {
+    pub periode_id: Uuid,
+    pub titre: String,
+    pub presentation: String,
+    pub codes: Vec<String>,
+    pub confirme: bool,
+}

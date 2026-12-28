@@ -2,7 +2,7 @@
 //!
 //! Chaque passage, par établissement : gels des demandes de droit posés et levés, retours d'élèves constatés, étapes de sortie
 //! échues, effacements **déjà validés par une personne** qui avaient échoué. Rien d'autre ne détruit : l'exécution des lots de
-//! conservation n'est pas branchée (R-RG2). Un établissement en échec n'arrête pas les suivants.
+//! conservation n'est branchée que pour les documents, et seulement si l'établissement l'a allumée (lot D9). Un établissement en échec n'arrête pas les suivants.
 
 use crate::conservation_effacement_ent::ExecuteurEffacementEnt;
 use crate::conservation_ports_ent::PortsSortieEnt;
@@ -45,11 +45,12 @@ impl PgEnt {
         let retours = self.sortie_constater_retours(etab, None).await?;
         let sorties = self.conservation_executer_sorties(etab, jour, &PortsSortieEnt::new(self.pool().clone())).await?;
         let effacements = self.conservation_executer_effacements(etab, &ExecuteurEffacementEnt).await?;
+        let documents = self.documents_elimination_passer(etab, jour).await?;
         Ok(BilanConformite {
             retours,
             sorties_traitees: sorties.sorties_appliquees,
             effacements: effacements.executes,
-            echecs: sorties.etapes_en_echec + effacements.echecs,
+            echecs: sorties.etapes_en_echec + effacements.echecs + documents.refuses,
         })
     }
 }

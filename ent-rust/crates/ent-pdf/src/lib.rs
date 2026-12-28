@@ -30,6 +30,7 @@ pub use image_incorporee::{Image, PIXELS_IMAGE_MAX};
 pub use image::lire_image;
 pub use gabarit::{rendre_document, rendre_documents, Bloc, Contenu, Gabarit, Signature};
 pub use habillage::{Couleur, Habillage, Style};
+pub mod facturx;
 pub mod inflate;
 mod jpeg;
 mod masque;

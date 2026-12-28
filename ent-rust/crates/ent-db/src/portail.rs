@@ -12,7 +12,8 @@
 //!   l'autorité parentale ne reçoit aucune tâche de décision (R-PO8).
 //! * Le jour vient de l'appelant (`maintenant`, heure de l'établissement) : aucune horloge ici.
 
-use crate::portail_modes::{self as modes, AucuneAlerte, PortAlerte, Public};
+use crate::portail_alerte::{AlerteSocle14, CONSIGNE_ELEVE, CONSIGNE_FAMILLE};
+use crate::portail_modes::{self as modes, PortAlerte, Public};
 use crate::service::{EntDbError, PgEnt};
 use crate::structure_calendrier::{calendrier, Cible, Jour};
 use chrono::{Datelike, NaiveDate, NaiveDateTime};
@@ -20,9 +21,11 @@ use domain_eleve::EdtExceptionKind;
 use ent_auth::{Action, Role};
 use ent_types::afaire::MENTION_ABSENCES_EN_ATTENTE;
 use ent_types::portail::{
-    repartir_bandeaux, ActionPortail, Bandeau, EtatTuile, LignePortail, ModePortail,
-    PortailAujourdhui, ProfilPortail, TonLigne, TuilePortail,
+    repartir_bandeaux, ActionPortail, Bandeau, EtatTuile, GraviteBandeau, LignePortail,
+    ModePortail, PortailAujourdhui, ProfilPortail, TonLigne, TuilePortail,
 };
+use ent_types::portail_langue::{traduire, traduire_page};
+use ent_types::portail_perso::{composer, rendre_discret, EtapeResume, ResumePortail};
 use std::future::Future;
 use std::time::Duration;
 use uuid::Uuid;
@@ -101,10 +104,23 @@ pub fn profil_du_role(role: Role) -> ProfilPortail {
     }
 }
 
+/// Raison de la place d'une tâche, en clair.
+fn pourquoi(t: &ent_types::afaire::TacheAfaire, jour: NaiveDate) -> String {
+    use ent_types::afaire::PrioriteAfaire;
+    let echeance = t.echeance_le.map(|e| crate::assiduite::heure_paris(e).date());
+    match (t.priorite, echeance) {
+        (PrioriteAfaire::Bloquante, _) => "bloque une autre démarche".into(),
+        (_, Some(d)) if d < jour => "en retard".into(),
+        (_, Some(d)) if d == jour => "pour aujourd'hui".into(),
+        (_, Some(d)) => format!("avant le {}", modes::date_longue(d)),
+        (PrioriteAfaire::Information, None) => "pour information".into(),
+        _ => "sans date limite".into(),
+    }
+}
+
 impl PgEnt {
     /// `GET /portail/aujourdhui` : la page d'accueil de l'acteur, sous ses droits.
     /// `maintenant` : heure locale de l'établissement ([`PgEnt::maintenant_local`]).
-    /// Tant que le socle 14 n'existe pas, aucune alerte n'est jamais déclenchée ([`AucuneAlerte`]).
     pub async fn portail_aujourdhui(
         &self,
         etablissement_id: Uuid,
@@ -112,8 +128,24 @@ impl PgEnt {
         role: &str,
         maintenant: NaiveDateTime,
     ) -> Result<PortailAujourdhui, EntDbError> {
-        self.portail_aujourdhui_avec(etablissement_id, user_id, role, maintenant, &AucuneAlerte)
+        let alerte = AlerteSocle14 { ent: self, role, maintenant };
+        self.portail_aujourdhui_avec(etablissement_id, user_id, role, maintenant, &alerte)
             .await
+    }
+
+    /// Réglages de la personne et de l'établissement ; une lecture en échec laisse l'accueil d'origine, en français.
+    async fn composition_ou_defaut(&self, e: Uuid, u: Uuid, profil: ProfilPortail) -> crate::portail_perso::Composition {
+        match tokio::time::timeout(BUDGET_SOURCE, self.portail_composition(e, u, profil)).await {
+            Ok(Ok(c)) => c,
+            _ => crate::portail_perso::Composition {
+                modele: vec![],
+                choix: vec![],
+                raccourcis: vec![],
+                liens: vec![],
+                mode_discret: profil == ProfilPortail::Accueil,
+                langue: "fr".into(),
+            },
+        }
     }
 
     /// Calendrier relu autour du jour (une lecture) ; `None` si la lecture échoue ou dépasse son budget :
@@ -149,22 +181,28 @@ impl PgEnt {
         // Alerte (socle 14) : elle prime sur tout. La page entière devient la page d'alerte, sans autre tuile.
         let mut bandeaux: Vec<Bandeau> = Vec::new();
         match tokio::time::timeout(BUDGET_SOURCE, alerte.alerte_en_cours(e)).await {
-            Ok(Ok(Some(a))) => {
+            Ok(Ok(Some(a))) if a.oubliee => {
+                if public != Public::Famille {
+                    bandeaux.push(modes::bandeau_alerte_oubliee());
+                }
+            }
+            Ok(Ok(Some(mut a))) if public != Public::Famille || a.pour_familles => {
+                match profil {
+                    ProfilPortail::Famille => a.consigne = CONSIGNE_FAMILLE.into(),
+                    ProfilPortail::Eleve => a.consigne = CONSIGNE_ELEVE.into(),
+                    _ => {}
+                }
                 let page = modes::page_alerte(alerte, e, u, public, &a).await;
                 let (bandeaux, bandeaux_replies) =
                     repartir_bandeaux(vec![modes::bandeau_alerte(&a)]);
-                return Ok(PortailAujourdhui {
-                    profil,
-                    jour,
-                    prenom: None,
-                    tuiles: vec![],
-                    mode: ModePortail::Alerte,
-                    bandeaux,
-                    bandeaux_replies,
-                    alerte: Some(page),
-                });
+                let mut p = PortailAujourdhui::vide(profil, jour, vec![]);
+                p.mode = ModePortail::Alerte;
+                p.bandeaux = bandeaux;
+                p.bandeaux_replies = bandeaux_replies;
+                p.alerte = Some(page);
+                return Ok(p);
             }
-            Ok(Ok(None)) => {}
+            Ok(Ok(_)) => {}
             Ok(Err(_)) | Err(_) => bandeaux.push(modes::bandeau_alerte_indisponible()),
         }
 
@@ -248,17 +286,205 @@ impl PgEnt {
             tuiles.retain(|t| !retirees.contains(&t.code.as_str()));
             tuiles.splice(0..0, en_tete);
         }
+        let (rappels, annee_finie, conseil, bandeaux_perso, reglages) = tokio::join!(
+            avec_budget("rappels.miens", "Mes rappels", 4, self.tuile_rappels(e, u, r, jour)),
+            self.annee_terminee(e, jour),
+            self.conseil_proche(e, u, base, jour),
+            self.bandeaux_personnel(e, u, r, public, jour),
+            self.composition_ou_defaut(e, u, profil),
+        );
+        tuiles.extend(rappels);
+        bandeaux.extend(bandeaux_perso);
+        let (mode, tuile_mode) = modes::mode_affine(mode, annee_finie.as_deref(), conseil.as_ref());
+        tuiles.splice(0..0, tuile_mode);
+
         let (bandeaux, bandeaux_replies) = repartir_bandeaux(bandeaux);
-        Ok(PortailAujourdhui {
+        let mut page = PortailAujourdhui::vide(
             profil,
             jour,
-            prenom: None,
-            tuiles,
-            mode,
-            bandeaux,
-            bandeaux_replies,
-            alerte: None,
-        })
+            composer(tuiles, &reglages.modele, &reglages.choix),
+        );
+        page.mode = mode;
+        page.bandeaux = bandeaux;
+        page.bandeaux_replies = bandeaux_replies;
+        page.raccourcis = reglages.raccourcis;
+        page.liens = reglages.liens;
+        page.mode_discret = reglages.mode_discret;
+        traduire_page(&reglages.langue, &mut page);
+        Ok(page)
+    }
+
+    /// Applique ou lève le mode discret d'une page déjà composée (poste partagé, bouton « Afficher le détail »).
+    pub fn portail_discretion(page: &mut PortailAujourdhui, discret: bool) {
+        page.mode_discret = discret;
+        if discret {
+            rendre_discret(page);
+            for t in &mut page.tuiles {
+                if let Some(p) = &mut t.principal {
+                    *p = traduire(&page.langue, p);
+                }
+            }
+        }
+    }
+
+    /// Année scolaire courante déjà finie, sans année suivante ouverte : son libellé. Une lecture en échec ne dit rien.
+    async fn annee_terminee(&self, e: Uuid, jour: NaiveDate) -> Option<String> {
+        let mut tx = crate::TenantTx::begin(self.pool(), e).await.ok()?;
+        sqlx::query_scalar(
+            "SELECT a.libelle FROM ent_annee_scolaire a
+              WHERE a.etablissement_id = $1 AND a.courante AND a.date_fin < $2",
+        )
+        .bind(e)
+        .bind(jour)
+        .fetch_optional(&mut *tx)
+        .await
+        .ok()?
+    }
+
+    /// Prochain conseil de classe (sept jours) d'une classe où le professeur enseigne.
+    async fn conseil_proche(&self, e: Uuid, u: Uuid, base: Role, jour: NaiveDate) -> Option<(String, NaiveDate)> {
+        if base != Role::Prof {
+            return None;
+        }
+        let mut tx = crate::TenantTx::begin(self.pool(), e).await.ok()?;
+        sqlx::query_as(
+            "SELECT cl.libelle, (c.debut AT TIME ZONE 'Europe/Paris')::date
+               FROM cns_conseil c
+               JOIN ent_classe cl ON cl.etablissement_id = c.etablissement_id AND cl.id = c.classe_id
+              WHERE c.etablissement_id = $1 AND c.etat IN ('planifie', 'prepare')
+                AND (c.debut AT TIME ZONE 'Europe/Paris')::date BETWEEN $3 AND $3 + 7
+                AND EXISTS (SELECT 1 FROM ent_service_enseignement s
+                             WHERE s.etablissement_id = $1 AND s.prof_user_id = $2 AND s.classe_id = c.classe_id)
+              ORDER BY c.debut LIMIT 1",
+        )
+        .bind(e)
+        .bind(u)
+        .bind(jour)
+        .fetch_optional(&mut *tx)
+        .await
+        .ok()?
+    }
+
+    /// Bandeaux du personnel : remplacement en cours, SMS non partis aujourd'hui. Sans nom d'élève ni de famille.
+    async fn bandeaux_personnel(&self, e: Uuid, u: Uuid, r: &str, public: Public, jour: NaiveDate) -> Vec<Bandeau> {
+        let mut v = Vec::new();
+        if public == Public::Famille {
+            return v;
+        }
+        let Ok(mut tx) = crate::TenantTx::begin(self.pool(), e).await else {
+            return v;
+        };
+        let delegations: Vec<(String, NaiveDate)> = sqlx::query_as(
+            "SELECT coalesce(nullif(btrim(p.display_name), ''), 'un collègue'), d.fin
+               FROM ent_delegation d JOIN ent_user p ON p.id = d.delegant_user_id
+              WHERE d.etablissement_id = $1 AND d.delegue_user_id = $2 AND d.statut = 'accordee'
+                AND $3 BETWEEN d.debut AND d.fin ORDER BY d.fin LIMIT 3",
+        )
+        .bind(e)
+        .bind(u)
+        .bind(jour)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap_or_default();
+        for (nom, fin) in delegations {
+            v.push(Bandeau::nouveau(
+                "personnels.remplacement",
+                GraviteBandeau::Info,
+                &format!("Vous agissez aussi pour {nom}, jusqu'au {}.", modes::date_longue(fin)),
+                true,
+                Some("/web/delegations"),
+            ));
+        }
+        let echecs: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM ent_sms_outbox
+              WHERE etablissement_id = $1 AND status = 'failed'
+                AND (created_at AT TIME ZONE 'Europe/Paris')::date = $2",
+        )
+        .bind(e)
+        .bind(jour)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap_or(0);
+        drop(tx);
+        if echecs > 0
+            && self
+                .a_action_etablissement(e, u, r, Action::AbsencesLire)
+                .await
+                .unwrap_or(false)
+        {
+            v.push(Bandeau::nouveau(
+                "notifications.sms_non_partis",
+                GraviteBandeau::Attention,
+                &format!(
+                    "{} aujourd'hui : ces familles ne sont pas prévenues.",
+                    pluriel(echecs, "SMS n'est pas parti", "SMS ne sont pas partis")
+                ),
+                true,
+                Some("/web/vie-scolaire"),
+            ));
+        }
+        v
+    }
+
+    /// Mes rappels à faire ; pas de tuile tant que la personne n'en a aucun.
+    async fn tuile_rappels(&self, e: Uuid, u: Uuid, r: &str, jour: NaiveDate) -> Source {
+        let l = self.rappels_miens(e, u, r, jour).await?;
+        let a_faire: Vec<_> = l.iter().filter(|x| !x.fait).collect();
+        if a_faire.is_empty() {
+            return Ok(None);
+        }
+        let mut t = tuile_compteur(
+            "rappels.miens",
+            "Mes rappels",
+            4,
+            a_faire.len() as i64,
+            ("rappel à faire", "rappels à faire"),
+            "Aucun rappel",
+            action("Voir mes rappels", "/web/mes-rappels"),
+        );
+        t.lignes = a_faire
+            .iter()
+            .take(MAX_LIGNES)
+            .map(|x| LignePortail {
+                libelle: x.texte.clone(),
+                detail: x.echeance_le.map(modes::date_longue),
+                ton: if x.en_retard { TonLigne::Attention } else { TonLigne::Neutre },
+                lien: Some("/web/mes-rappels".into()),
+            })
+            .collect();
+        Ok(Some(t))
+    }
+
+    /// « Que dois-je faire ? » et résumé du matin (P16) : calculés à partir de l'accueil et de l'à-faire, dans l'ordre
+    /// priorité puis échéance. Rien n'est inventé, chaque étape mène à son écran. Les rappels personnels n'y sont pas.
+    pub async fn portail_resume(
+        &self,
+        e: Uuid,
+        u: Uuid,
+        role: &str,
+        maintenant: NaiveDateTime,
+    ) -> Result<ResumePortail, EntDbError> {
+        let page = self.portail_aujourdhui(e, u, role, maintenant).await?;
+        let taches = self.a_faire_de(e, u, role, chrono::Utc::now()).await?;
+        let langue = page.langue.clone();
+        let phrases = page
+            .tuiles
+            .iter()
+            .filter(|t| t.nombre.is_some_and(|n| n > 0) && t.code != "rappels.miens")
+            .filter_map(|t| t.principal.clone())
+            .collect();
+        let etapes = taches
+            .taches
+            .iter()
+            .filter(|t| t.etat.est_ouvert())
+            .take(10)
+            .map(|t| EtapeResume {
+                titre: traduire(&langue, &t.titre),
+                pourquoi: pourquoi(t, maintenant.date()),
+                lien: Some("/web/a-faire".into()),
+            })
+            .collect();
+        Ok(ResumePortail { jour: page.jour, phrases, etapes })
     }
 
     // ---------------------------------------------------------------------------------------

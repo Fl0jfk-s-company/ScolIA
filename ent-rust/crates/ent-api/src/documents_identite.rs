@@ -29,6 +29,7 @@ pub fn routes() -> Router<AppState> {
                 .layer(DefaultBodyLimit::max(LOGO_OCTETS_MAX / 3 * 4 + 4096)),
         )
         .route("/documents/identite/apercu", get(apercu))
+        .route("/documents/elimination", get(elimination_lire).put(elimination_regler))
 }
 
 fn acteur(se: &EntSession) -> Acteur<'_> {
@@ -147,4 +148,31 @@ async fn apercu(
     );
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     Ok(r)
+}
+
+/// Lot D9 : l'effacement des fichiers en fin de conservation (éteint par défaut).
+#[derive(Debug, Deserialize, serde::Serialize)]
+struct EliminationCorps {
+    actif: bool,
+}
+
+async fn elimination_lire(State(s): State<AppState>, se: EntSession) -> Res<Json<EliminationCorps>> {
+    let actif = s
+        .ent
+        .documents_elimination_active(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(EliminationCorps { actif }))
+}
+
+async fn elimination_regler(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<EliminationCorps>,
+) -> Res<Json<EliminationCorps>> {
+    s.ent
+        .documents_elimination_regler(se.etablissement_id, se.user_id, &se.role, b.actif)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(b))
 }

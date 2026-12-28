@@ -478,6 +478,15 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+        // MS2 : un établissement neuf naît portes fermées ; la direction les ouvre quand leurs points sont remplis.
+        sqlx::query(
+            "INSERT INTO mes_porte (etablissement_id, porte, etat)
+             SELECT $1, p, 'fermee' FROM unnest(ARRAY['donnees_reelles', 'ouvert_personnels', 'ouvert_familles']) p",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         self.audit_plateforme(
             id,

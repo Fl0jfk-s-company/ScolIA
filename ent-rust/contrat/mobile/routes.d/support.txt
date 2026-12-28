@@ -1,0 +1,10 @@
+# Support ScolIA (socle 28, MS8) : demandes, accord de la direction, coupure. Fixtures dans `contrat/mobile/support/`, décodées par
+# `SupportTest` et `SupportTests`. La passkey remplace le mot de passe (`confirmer`, jouée par ces mêmes bancs, sans fixture).
+GET /support
+POST /support
+PUT /support/{id}
+POST /support/{id}/messages
+PUT /support/autorisations/{id}
+DELETE /support/autorisations/{id}
+POST /auth/passkey/confirmer/start
+POST /auth/passkey/confirmer/finish

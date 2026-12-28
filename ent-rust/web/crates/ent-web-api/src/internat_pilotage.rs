@@ -181,6 +181,38 @@ impl ApiClient {
         .await
     }
 
+    /// Ce que chaque purge détruirait aujourd'hui (rien n'est modifié).
+    pub async fn internat_purges(&self) -> Result<Vec<PurgeInternatDto>, ApiError> {
+        self.appel(Methode::Get, "/internat/purges", None).await
+    }
+
+    pub async fn internat_purger(&self, categorie: &str) -> Result<PurgeInternatDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/internat/purges/{categorie}"),
+            None,
+        )
+        .await
+    }
+
+    /// Vérifications d'honorabilité en vigueur (lecture journalisée par le serveur).
+    pub async fn internat_honorabilite(&self) -> Result<Vec<HonorabiliteDto>, ApiError> {
+        self.appel(Methode::Get, "/internat/encadrement/honorabilite", None)
+            .await
+    }
+
+    pub async fn internat_enregistrer_honorabilite(
+        &self,
+        s: &HonorabiliteSaisieDto,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            "/internat/encadrement/honorabilite",
+            Some(corps(s)?),
+        )
+        .await
+    }
+
     pub async fn internat_etat_encadrement(
         &self,
         nuit: NaiveDate,

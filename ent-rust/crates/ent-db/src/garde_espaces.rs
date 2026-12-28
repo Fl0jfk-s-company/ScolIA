@@ -22,6 +22,13 @@ const FICHIERS_SQL_ESPACES: &[(&str, &str)] = &[
     ("espaces_quota.rs", "compteurs de quota et réservations (ET0)"),
     ("espaces_taches.rs", "analyse, expiration, purge, élagage, réconciliation"),
     ("espaces_cours.rs", "espaces de cours : proposition, ouverture, membres, reconduction (ET2)"),
+    ("espaces_branchements.rs", "branchements : pièces figées vers le cahier, la remise et la messagerie (ET8)"),
+    ("espaces_casier.rs", "casier : appartenance à un espace et version remise (ET7)"),
+    ("espaces_echanges.rs", "commentaires, signalements, masquage (ET6)"),
+    ("espaces_admin.rs", "volumes, quotas, gel, effacements programmés (ET9, ET11)"),
+    ("espaces_portfolio.rs", "portfolio de l'élève (ET10)"),
+    ("visio_classe_outils.rs", "visio : vérifie en lecture que l'hôte accède au support qu'il montre (socle 33)"),
+    ("visio_continuite_plan.rs", "visio : compte en lecture les classes sans espace de cours ouvert (continuité pédagogique)"),
     ("registre_donnees.rs", "catalogue statique des tables"),
     ("migrate.rs", "migrations (rôle propriétaire)"),
     ("pra.rs", "sauvegarde / restauration (rôle propriétaire)"),
@@ -43,6 +50,9 @@ const SANS_ESPACES_MOI: &[(&str, &str)] = &[
     ("espaces_recevoir_envoi_local", "récepteur de l'envoi local : la session et le jeton signé sont vérifiés par la route ; la réservation du demandeur l'est ici"),
     ("espaces_lien_telechargement", "délègue à `lien_fichier`, qui appelle `espaces_debut` puis `acces_element` avant d'émettre le lien"),
     ("espaces_lien_apercu", "délègue à `lien_fichier`, qui appelle `espaces_debut` puis `acces_element` avant d'émettre le lien"),
+    ("espaces_joindre_au_cahier", "délègue à `espaces_fichier_a_joindre`, qui appelle `espaces_debut` puis `acces_element`"),
+    ("espaces_joindre_a_la_remise", "délègue à `espaces_fichier_a_joindre`, qui appelle `espaces_debut` puis `acces_element`"),
+    ("espaces_joindre_au_message", "délègue à `espaces_fichier_a_joindre`, qui appelle `espaces_debut` puis `acces_element`"),
     ("espaces_quota", "délègue à `espaces_lister` (qui appelle `espaces_debut`) avant de lire quoi que ce soit"),
 ];
 
@@ -117,7 +127,7 @@ fn fonctions(src: &str) -> Vec<(String, String)> {
 }
 
 const FICHIERS_DOMAINE: &[&str] =
-    &["espaces_service.rs", "espaces_contenu.rs", "espaces_partages.rs", "espaces_quota.rs", "espaces_taches.rs", "espaces_cours.rs"];
+    &["espaces_service.rs", "espaces_contenu.rs", "espaces_partages.rs", "espaces_quota.rs", "espaces_taches.rs", "espaces_cours.rs", "espaces_casier.rs", "espaces_echanges.rs", "espaces_admin.rs", "espaces_portfolio.rs", "espaces_branchements.rs"];
 
 /// 1. Le SQL des tables `ent_espace*` ne vit que dans les fichiers du domaine.
 #[test]
@@ -198,7 +208,11 @@ fn aucun_lien_sans_controle_des_droits() {
         for (nom, corps) in fonctions(&production(&lire(f))) {
             if corps.contains(".issue(") {
                 telechargement = true;
-                if !corps.contains("acces_element(") {
+                // Seule exception : le casier. Le destinataire n'a aucun rôle dans l'espace ; son droit vient de la remise,
+                // vérifiée par `casier_lecteur` (l'élève lui-même ou son responsable).
+                let casier = (*f == "espaces_casier.rs" && nom == "casier_lien" && corps.contains("casier_lecteur("))
+                    || (*f == "espaces_portfolio.rs" && nom == "portfolio_lien" && corps.contains("portfolio_lecteur("));
+                if !corps.contains("acces_element(") && !casier {
                     fautes.push(format!("{f}::{nom} émet un lien sans `acces_element`"));
                 }
             }
@@ -232,11 +246,11 @@ fn aucune_horloge_dans_la_logique_des_espaces() {
     assert!(fautes.is_empty(), "horloge dans la logique des espaces (règle 33) : {fautes:?}");
 }
 
-/// 6. Migrations 2640 à 2644 : ni JSON, ni tableau, ni BYTEA ; RLS posée sur chaque table créée.
+/// 6. Migrations 2640 à 2644 et 7770 à 7774 : ni JSON, ni tableau, ni BYTEA ; RLS posée sur chaque table créée.
 #[test]
 fn migrations_des_espaces_sans_json_ni_tableau_ni_bytea_et_avec_rls() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../migrations");
-    for n in ["2640_esp_et0_quotas", "2641_esp_espaces_membres", "2642_esp_dossiers_elements_versions", "2643_esp_partages_journal", "2644_esp_et2_cours"] {
+    for n in ["2640_esp_et0_quotas", "2641_esp_espaces_membres", "2642_esp_dossiers_elements_versions", "2643_esp_partages_journal", "2644_esp_et2_cours", "7770_esp_casier", "7771_esp_conversion", "7772_esp_echanges", "7773_esp_administration", "7774_esp_portfolio"] {
         let sql = std::fs::read_to_string(dir.join(format!("{n}.sql"))).unwrap_or_else(|e| panic!("{n} : {e}"));
         let code: String = sql.lines().map(|l| l.split("--").next().unwrap_or("")).collect::<Vec<_>>().join("\n").to_ascii_lowercase();
         for interdit in ["jsonb", " json", "bytea", "[]", "array["] {

@@ -307,6 +307,7 @@ Plage **2380–2399** : **2384** `agenda_rdv` écrite (rendez-vous individuels, 
 
 Aucune colonne JSON, aucun tableau, aucun `BYTEA` dans 2780–2782 et 2784 (`grep -i "json\|bytea\|\[\]"` : seul `daterange(…)` apparaît, non stocké). Les tables des stages sont classées au registre (`registre_donnees.rs`, domaine `stages`).
 
+**Plage complémentaire 7320–7349 (lot L18, 2026-12-26)** : 7320 lien du tuteur, signalements, évaluation de PFMP ; 7321 et 7322 visites et évaluation de l'accueil par le référent ; 7323 dispositif `pfmp` (D-052 écartait la PFMP du premier lot ; le lycée professionnel en a besoin) ; 7324 à 7326 arrêts, jour au lycée, accidents ; 7327 à 7329 attestation, décompte des semaines, avis de l'élève sur l'accueil.
 
 ## Mise à jour du 2026-11-12 (socle 12, lots AS1 et AS2, branche `ent-socle-12-code-2`, base `origin/ENT` c1ddae6)
 Plage imposée **2240–2259** : 2240 (AS0, déjà sur ENT) ; **2241** `assiduite_as1_referentiels` (natures de motif, profils académiques, motifs versionnés, règle d'assiduité datée immuable, activités appelées ; reprise idempotente des motifs et de la règle) ; **2242** `assiduite_as2_appel_v2` (appel typé, états de ligne, historique des lignes en ajout seul, délégation) ; **2243** `assiduite_as2_situations` (situations connues, texte séparé, versions ; reprise des déclarations). 2244–2259 restent réservées aux lots suivants (AS3 à AS16) ; 2256–2257 (passe personas) : les colonnes `exclusion_cours_le`, `arrivee_vs_confirmee_le`, `arrivee_vs_par` de `ent_appel_ligne` sont déjà posées par 2242 (lot AS2, AS-208), seules restent à poser celles de `ent_asd_situation_recurrence`, `ent_asd_information_majeur` et du verrou de contact. Aucune migration existante modifiée. `MIGRATION_TAG` = `2243_assiduite_as2_situations` (la plus haute du répertoire). Tables : +12 au registre (9 d'établissement avec RLS, 3 référentiels globaux).
@@ -1155,3 +1156,14 @@ Migrations 732 à 737 et 739 à 742 reprises telles quelles (la 738, inscription
 **7414** `voyages_fijais_reglage_histo` (historique en ajout seul des changements du réglage « contrôle FIJAIS exigé » : qui, quand, avant, après).
 **7650** `echanges_exports` (socle 9, lots X7 et X17, plage L34 : 7650 à 7679) : `ent_ech_export`, registre en ajout seul des exports produits (type, périmètre, nombre de personnes, auteur, date ; aucune donnée exportée) ; RLS. Compteur RLS **+1**.
 **Plage 7620 à 7649** réservée à ce paquet (branche `claude/premier-degre-l35`). **7620** `ecole_l35_reglages_livret` (heures limites de l’appel par école, période « BF » du livret ; additive, rejouable). **7621** `ecole_l35_alerte_photos` (alerte d’appel en retard par école, photos de classe et élèves désignés, avec RLS ; additive).
+
+**7651** `echanges_exports_sds` (socle 9, lot X17) : le registre des exports accepte aussi `sds`.
+
+**7652** `echanges_memoire_source` (socle 9, lot X2b) : `ent_ech_memoire`, empreinte (jamais la valeur) de la dernière valeur reçue par champ d'élève ; RLS. Compteur RLS **+1**.
+### Socle 51, restes du post-bac (2026-12-27)
+**7763** `postbac_crous_conservation` : durée de conservation des listes CROUS (réglage, 3 ans) et chemin de purge des trois gardes (`ent.purge_postbac`, le temps d’une transaction). Additive.
+**7655** `sso_reglage` (socle 9, lot X8) : `ent_sso_reglage` (connexion externe éteinte par défaut, par établissement ; RLS) et `ent_oidc_state.lier_user_id`. Compteur RLS **+1**.
+### Socles 28 et 29, lot L27 (2026-12-27)
+Plage **7260-7289** réservée à ce fil. **7260** et **7261** (portails P7 à P13 et P16 : page d'alerte, personnalisation, liens, rappels personnels, langues, signalements, mesure d'audience, postes partagés). **7262** et **7263** (portes d'ouverture, modules, comptes, contrat et factures de l'abonnement). **7264** (double fonctionnement `rep_doublon_*`, support `sup_*`, `plt_operateur.nom`). **7265** (incidents, maintenances, exercices de reprise `plt_*`, alertes et suivi d'aide `mes_*`). **7266** (lettres et séances d'activation, dates d'invitation sur `ent_user`, fermeture des invitations sans réponse ; fixe aussi le `search_path` de `mes_journal_immuable`). Toutes additives et rejouables, avec RLS sur les tables d'établissement. 7267 à 7289 restent libres.
+
+**7895** `paquet16_search_path` (assemblage du paquet 16) : fige le chemin de recherche de six fonctions (règle T1) ; rejouable.

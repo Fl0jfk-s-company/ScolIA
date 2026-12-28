@@ -2045,3 +2045,27 @@ impl PgEnt {
         Ok(r)
     }
 }
+
+/// La personne (ou l'élève de ce compte) a-t-elle un fil ouvert avec la boîte ? Un oui ou un non, jamais le fil ni son
+/// contenu : c'est ce qui ouvre la permanence en visio du service (socle 33).
+pub(crate) async fn fil_ouvert_avec_boite(
+    c: &mut sqlx::PgConnection,
+    etab: Uuid,
+    boite: Uuid,
+    compte: Uuid,
+) -> Result<bool, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_msg_participant b \
+           JOIN ent_msg_fil f ON f.etablissement_id = b.etablissement_id AND f.id = b.fil_id AND f.etat = 'ouvert' \
+           JOIN ent_msg_participant moi ON moi.etablissement_id = f.etablissement_id AND moi.fil_id = f.id AND moi.au IS NULL \
+           LEFT JOIN ent_personne pe ON pe.etablissement_id = moi.etablissement_id AND pe.id = moi.personne_id \
+           LEFT JOIN ent_eleve_compte k ON k.etablissement_id = moi.etablissement_id AND k.eleve_id = moi.eleve_id \
+          WHERE b.etablissement_id = $1 AND b.boite_id = $2 AND b.au IS NULL AND (pe.user_id = $3 OR k.user_id = $3))",
+    )
+    .bind(etab)
+    .bind(boite)
+    .bind(compte)
+    .fetch_one(c)
+    .await
+    .map_err(crate::internat_nuit::db)
+}

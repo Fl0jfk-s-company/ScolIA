@@ -258,6 +258,21 @@ impl PgEnt {
             _ => (None, Vec::new()),
         };
         let avec_texte = pages_texte.iter().any(|p| p.trim().chars().count() >= 20);
+        // Factur-X : le XML incorporé au PDF, lu sans OCR et conservé à part ; illisible ou refusé, le PDF se lit par son texte.
+        // Le XML extrait passe par l'antivirus comme tout fichier : menace, le PDF entier part en quarantaine ; analyse indisponible, refus.
+        let mut structure_facturx: Option<String> = None;
+        if type_fichier == TypeFichier::Pdf && type_piece == "facture" {
+            if let Some(xml) = ent_pdf::facturx::xml_incorpore(&octets) {
+                match self.politique_fichiers().analyser_texte(UsageFichier::Document, nom, &xml) {
+                    Ok(()) => {}
+                    Err(ErreurFichier::Infecte(menace)) => {
+                        return self.mettre_en_quarantaine(etab, actor, nom, &octets, canal, type_piece, mime, &empreinte, &menace, maintenant).await;
+                    }
+                    Err(e) => return Err(EntDbError::Fichier(e)),
+                }
+                structure_facturx = ent_echanges::facture_xml::lire(&xml).ok().map(|f| lec::texte_structure(&lec::depuis_structuree(&f)));
+            }
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         if let Some(f) = fournisseur_id {
@@ -314,6 +329,16 @@ impl PgEnt {
         if let (Some(c), Some(o)) = (&cle_affichage, &affichage) {
             let info = self.objet_put(c, o).await?;
             crate::objets::enregistrer_objet(&mut *tx, etab, &info, Some(mime)).await?;
+        }
+        if let Some(texte) = &structure_facturx {
+            sqlx::query("INSERT INTO ent_cg_piece_structure (etablissement_id, piece_id, texte, cree_le) VALUES ($1,$2,$3,$4)")
+                .bind(etab)
+                .bind(id)
+                .bind(texte)
+                .bind(maintenant)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
         }
         if type_piece == "facture" {
             for (k, t) in pages_texte.iter().enumerate().take(500) {
@@ -505,7 +530,24 @@ impl PgEnt {
         let ancres_de = |lignes: Vec<(String, String)>| lignes.into_iter().map(|(champ, libelle)| lec::Ancre { champ, libelle }).collect::<Vec<_>>();
         // XML structuré : le texte de la pièce est celui du serveur (marqueur) ; ni ancres ni règles, rien n'est deviné.
         let structuree = if mime == "application/xml" { lec::lire_structure(pages) } else { None };
-        let mut lecture = structuree.clone().unwrap_or_else(|| lec::lire(pages, &[]));
+        // Factur-X : la lecture du XML incorporé prime ; celle du texte imprimé la complète et sert à détecter un écart.
+        let mut facturx: Option<lec::Lecture> = None;
+        if structuree.is_none() {
+            let texte: Option<String> = sqlx::query_scalar("SELECT texte FROM ent_cg_piece_structure WHERE etablissement_id = $1 AND piece_id = $2")
+                .bind(etab)
+                .bind(piece)
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(db)?;
+            facturx = texte.and_then(|t| lec::lire_structure(&[t]));
+        }
+        let mut lecture_texte = if structuree.is_some() { lec::Lecture::default() } else { lec::lire(pages, &[]) };
+        let assembler = |texte: &lec::Lecture| match (&structuree, &facturx) {
+            (Some(s), _) => s.clone(),
+            (None, Some(x)) => lec::completer_par_texte(x, texte),
+            (None, None) => texte.clone(),
+        };
+        let mut lecture = assembler(&lecture_texte);
         let mut fournisseur = fournisseur;
         if fournisseur.is_none() {
             fournisseur = self.fournisseur_reconnu(conn, etab, &lecture).await?;
@@ -518,7 +560,8 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             if !a.is_empty() {
-                lecture = lec::lire(pages, &ancres_de(a));
+                lecture_texte = lec::lire(pages, &ancres_de(a));
+                lecture = assembler(&lecture_texte);
             }
         }
         let passe: i16 = sqlx::query_scalar(
@@ -624,6 +667,10 @@ impl PgEnt {
             &lecture,
             &lec::ContexteControle { jour, tolerance_centimes: tolerance.max(0), doublon, iban: statut_iban, fournisseur_connu: fournisseur.is_some(), mediane_ttc: mediane },
         );
+        let mut controles = controles;
+        if let Some(x) = &facturx {
+            controles.extend(lec::controle_ecart_structure(&lec::ecarts_structure(x, &lecture_texte)));
+        }
         for k in &controles {
             sqlx::query("INSERT INTO ent_cg_lecture_controle (id, etablissement_id, piece_id, passe, code, gravite, message, cree_le) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)")
                 .bind(Uuid::new_v4())
@@ -1004,6 +1051,12 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         let pages: Vec<String> = self.pages_de(&mut tx, etab, id).await?.into_iter().map(|(_, t)| t).collect();
+        let a_structure: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_cg_piece_structure WHERE etablissement_id = $1 AND piece_id = $2)")
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
         for (champ, valeur) in &validees {
             let m = machine.iter().find(|(c, ..)| c == champ);
             let identique = m.is_some_and(|(_, v, ..)| est_meme(champ, v, valeur));
@@ -1026,7 +1079,7 @@ impl PgEnt {
             .map_err(db)?;
             // Ancre : le libellé qui précédait la valeur, là où la machine l'a lue (si elle a juste) ou là où la valeur s'écrit.
             // Pas d'ancre pour une pièce XML structurée : il n'y a pas de libellé imprimé à mémoriser.
-            if lec::CHAMPS_A_ANCRE.contains(champ) && !pages.first().is_some_and(|p| p.starts_with(lec::MARQUEUR_STRUCTURE)) {
+            if lec::CHAMPS_A_ANCRE.contains(champ) && !pages.first().is_some_and(|p| p.starts_with(lec::MARQUEUR_STRUCTURE)) && !a_structure {
                 let zone = match m {
                     Some((_, _, Some(p), Some(d))) if identique => Some((*p as usize, *d as usize)),
                     _ => lec::localiser(champ, valeur, &pages).map(|(p, d, _)| (p, d)),

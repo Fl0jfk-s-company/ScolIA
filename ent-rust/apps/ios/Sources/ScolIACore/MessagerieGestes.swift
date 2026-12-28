@@ -3,6 +3,42 @@ import Foundation
 // Gestes sur une conversation (socle 16) : signaler, couper les avis, corriger, retirer, signer un mot.
 // Mêmes routes que le web (`ent-web-api/src/messagerie_actions.rs`). Le serveur décide des droits et des délais.
 
+public struct CarteAction: Codable, Sendable {
+    public let messageId: String
+    public let nature: String
+    enum CodingKeys: String, CodingKey { case messageId, nature }
+
+    /// Libellé d'un raccourci joint à un message (`nil` si le code est inconnu de cette version).
+    public var libelle: String? {
+        switch nature {
+        case "justifier_absence": return "Justifier une absence"
+        case "formulaire": return "Répondre à un formulaire"
+        case "signature": return "Signer un document"
+        case "rendez_vous": return "Prendre rendez-vous"
+        case "facture": return "Voir la facture"
+        default: return nil
+        }
+    }
+}
+
+public struct AbsentDuFil: Codable, Sendable {
+    public let nom: String
+    public let jusquAu: String
+    enum CodingKeys: String, CodingKey { case nom, jusquAu }
+
+    /// Réponse d'absence d'un personnel : jamais le motif.
+    public var phrase: String {
+        let p = jusquAu.split(separator: "-")
+        let date = p.count == 3 ? "\(p[2])/\(p[1])/\(p[0])" : jusquAu
+        return "\(nom) est absent(e) jusqu'au \(date) : la réponse peut tarder. En cas d'urgence, écrivez à la vie scolaire."
+    }
+}
+
+public struct ContexteFil: Codable, Sendable {
+    public let cartes: [CarteAction]
+    public let absents: [AbsentDuFil]
+}
+
 public struct SignalementPose: Codable, Sendable {
     public let filGele: Bool
     public let rappel: String?
@@ -86,8 +122,17 @@ public enum MessagerieGestes {
 private struct ReponseIgnoree: Decodable {}
 
 public extension ApiClient {
+    func contexteConversation(_ filId: String) async throws -> ContexteFil {
+        try await get("/messagerie/fils/\(seg(filId))/contexte")
+    }
+
     func signalerConversation(_ filId: String, motif: String, cle: String? = nil) async throws -> SignalementPose {
         try await post("/messagerie/fils/\(seg(filId))/signalements", ["motif": motif], cle: cle)
+    }
+
+    /// Signale un message précis d'une conversation (le serveur gèle le fil si le motif l'exige).
+    func signalerMessage(_ filId: String, messageId: String, motif: String, cle: String? = nil) async throws -> SignalementPose {
+        try await post("/messagerie/fils/\(seg(filId))/signalements", ["message_id": messageId, "motif": motif], cle: cle)
     }
 
     func muetConversation(_ filId: String, muet: Bool, cle: String? = nil) async throws {

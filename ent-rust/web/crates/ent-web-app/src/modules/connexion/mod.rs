@@ -572,6 +572,7 @@ pub fn PageConnexion() -> impl IntoView {
                         "Continuer"
                     </Bouton>
                 </form>
+                <crate::modules::connexion_externe::BoutonsExternes etablissement=etablissement/>
                 <p class="connexion__aide">
                     "Nouvelle famille ? "
                     <a href=crate::noyau::navigation::PREINSCRIPTION>"Faire une préinscription"</a>

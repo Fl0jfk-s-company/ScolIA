@@ -1422,6 +1422,53 @@ async fn choisir_exemplaire(
     })
 }
 
+/// Range au coffre de l'élève le PDF **signé** d'un circuit complet (exemplaire de plus sur la même version) ; à défaut
+/// de PDF signé, la version émise. L'appelant (le module métier) a déjà vérifié les droits.
+pub(crate) async fn ranger_signe_au_coffre(
+    conn: &mut PgConnection,
+    a: &Acteur<'_>,
+    document_id: Uuid,
+    circuit_id: Uuid,
+    eleve: Uuid,
+) -> Result<(), EntDbError> {
+    let (version, cle, sha): (Uuid, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT version_id, pdf_signe_cle_objet, pdf_signe_sha256 FROM ent_doc_circuit
+          WHERE etablissement_id = $1 AND id = $2 AND document_id = $3",
+    )
+    .bind(a.etablissement_id)
+    .bind(circuit_id)
+    .bind(document_id)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    let exemplaire: Uuid = match (cle, sha) {
+        (Some(cle), Some(sha)) => sqlx::query_scalar(
+            "INSERT INTO ent_doc_exemplaire (id, etablissement_id, version_id, rang, cle_objet, empreinte_sha256)
+             SELECT $1, $2, $3, COALESCE(max(rang), 0) + 1, $4, $5 FROM ent_doc_exemplaire
+              WHERE etablissement_id = $2 AND version_id = $3
+             RETURNING id",
+        )
+        .bind(Uuid::new_v4())
+        .bind(a.etablissement_id)
+        .bind(version)
+        .bind(cle)
+        .bind(sha)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?,
+        _ => sqlx::query_scalar(
+            "SELECT id FROM ent_doc_exemplaire WHERE etablissement_id = $1 AND version_id = $2 ORDER BY rang LIMIT 1",
+        )
+        .bind(a.etablissement_id)
+        .bind(version)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?,
+    };
+    inserer_mad(conn, a, exemplaire, DestinataireMad::Eleve(eleve)).await?;
+    Ok(())
+}
+
 async fn inserer_mad(
     conn: &mut PgConnection,
     a: &Acteur<'_>,

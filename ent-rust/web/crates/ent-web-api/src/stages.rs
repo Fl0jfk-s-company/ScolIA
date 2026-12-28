@@ -348,7 +348,7 @@ fn lien(jeton: &str, suite: &str, etab: Option<Uuid>) -> String {
 }
 
 impl ApiClient {
-    async fn stages_octets(&self, chemin: &str) -> Result<Vec<u8>, ApiError> {
+    pub(crate) async fn stages_octets(&self, chemin: &str) -> Result<Vec<u8>, ApiError> {
         let (statut, octets) =
             crate::transport::envoyer_octets(&self.url(chemin), self.auth()).await?;
         if (200..300).contains(&statut) {
@@ -538,6 +538,111 @@ impl ApiClient {
         b: &PapierLienBody,
     ) -> Result<(), ApiError> {
         self.stages_sans_retour(&lien(jeton, "/papier", etab), corps(b)?)
+            .await
+    }
+}
+
+// ───────────────────────── Suivi pendant le stage (lots ST3 et ST5) ─────────────────────────
+
+/// Route du lien du tuteur ; `e` = établissement (labo, démonstration).
+fn lien_suivi(jeton: &str, suite: &str, etab: Option<Uuid>) -> String {
+    let q = etab.map(|e| format!("?e={e}")).unwrap_or_default();
+    format!("/suivi-stage/{jeton}{suite}{q}")
+}
+
+impl ApiClient {
+    /// `GET /stages/suivis` : mes stagiaires, ou tous avec les droits.
+    pub async fn stages_suivis(&self) -> Result<Vec<StageSuiviDto>, ApiError> {
+        self.appel(Methode::Get, "/stages/suivis", None).await
+    }
+
+    pub async fn stages_suivi(&self, id: Uuid) -> Result<SuiviStageDto, ApiError> {
+        self.appel(Methode::Get, &format!("/stages/dossiers/{id}/suivi"), None)
+            .await
+    }
+
+    pub async fn stages_envoyer_lien_tuteur(&self, id: Uuid) -> Result<(), ApiError> {
+        self.stages_sans_retour(&format!("/stages/dossiers/{id}/suivi/lien"), None)
+            .await
+    }
+
+    pub async fn stages_traiter_signalement(
+        &self,
+        id: Uuid,
+        signalement: Uuid,
+        b: &TraiterSignalementStageBody,
+    ) -> Result<(), ApiError> {
+        self.stages_sans_retour(
+            &format!("/stages/dossiers/{id}/suivi/signalements/{signalement}/traitement"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    pub async fn stages_competences(&self, id: Uuid) -> Result<Vec<ReferentielStageDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/stages/dossiers/{id}/competences"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn stages_demander_evaluation(
+        &self,
+        id: Uuid,
+        b: &DemanderEvaluationStageBody,
+    ) -> Result<(), ApiError> {
+        self.stages_sans_retour(
+            &format!("/stages/dossiers/{id}/evaluation/demande"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    pub async fn stages_valider_evaluation(
+        &self,
+        id: Uuid,
+        b: &EvaluerStageBody,
+    ) -> Result<(), ApiError> {
+        self.stages_sans_retour(
+            &format!("/stages/dossiers/{id}/evaluation/validation"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    pub async fn stages_alerter(&self, id: Uuid, b: &SignalerStageBody) -> Result<(), ApiError> {
+        self.stages_sans_retour(&format!("/stages/mes-conventions/{id}/alerte"), corps(b)?)
+            .await
+    }
+
+    pub async fn stages_lien_tuteur(
+        &self,
+        jeton: &str,
+        etab: Option<Uuid>,
+    ) -> Result<LienTuteurDto, ApiError> {
+        self.appel(Methode::Get, &lien_suivi(jeton, "", etab), None)
+            .await
+    }
+
+    pub async fn stages_lien_signaler(
+        &self,
+        jeton: &str,
+        etab: Option<Uuid>,
+        b: &SignalerStageBody,
+    ) -> Result<(), ApiError> {
+        self.stages_sans_retour(&lien_suivi(jeton, "/signalements", etab), corps(b)?)
+            .await
+    }
+
+    pub async fn stages_lien_evaluer(
+        &self,
+        jeton: &str,
+        etab: Option<Uuid>,
+        b: &EvaluerStageBody,
+    ) -> Result<(), ApiError> {
+        self.stages_sans_retour(&lien_suivi(jeton, "/evaluation", etab), corps(b)?)
             .await
     }
 }

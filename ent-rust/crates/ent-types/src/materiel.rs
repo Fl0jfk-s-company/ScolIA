@@ -197,3 +197,74 @@ pub struct TableauDto {
     pub restitutions_a_faire: i64,
     pub age_ancien_annees: i32,
 }
+
+/// Un bien vu par la réforme et la sortie de l'inventaire (gestionnaire).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SortieBienDto {
+    pub id: Uuid,
+    pub etiquette: String,
+    pub libelle: String,
+    pub categorie: String,
+    pub etat: String,
+    pub version: i32,
+    /// `etablissement`, `collectivite`, `organisme_gestion` ou non renseigné.
+    pub proprietaire: Option<String>,
+    pub reforme_proposee: bool,
+    /// Matériel qui porte des données : l'effacement doit être attesté.
+    pub numerique: bool,
+    /// Date de la dernière attestation d'effacement encore valable (aucun prêt depuis).
+    pub efface_le: Option<NaiveDate>,
+    pub prete: bool,
+}
+
+/// Exigences de sortie de l'établissement (activées par défaut).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SortieReglagesDto {
+    pub exiger_decision: bool,
+    pub exiger_effacement: bool,
+    pub exiger_proprietaire: bool,
+}
+
+impl Default for SortieReglagesDto {
+    fn default() -> Self {
+        Self {
+            exiger_decision: true,
+            exiger_effacement: true,
+            exiger_proprietaire: true,
+        }
+    }
+}
+
+/// Demande de sortie. La décision se donne entière (type, référence, date) ou pas du tout.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SortieSaisieDto {
+    pub version: i32,
+    /// `rebut`, `d3e`, `don`, `cession`, `transfert` ou `desaffectation`.
+    pub devenir: String,
+    #[serde(default)]
+    pub decision_type: Option<String>,
+    #[serde(default)]
+    pub decision_reference: Option<String>,
+    #[serde(default)]
+    pub decision_date: Option<NaiveDate>,
+    /// Dérogation aux exigences manquantes : réservée à la direction, au moins 10 caractères.
+    #[serde(default)]
+    pub derogation_motif: Option<String>,
+}
+
+/// Trace d'une sortie.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SortieTraceDto {
+    pub bien_id: Uuid,
+    pub etiquette: String,
+    pub libelle: String,
+    pub devenir: String,
+    pub sorti_le: NaiveDate,
+    pub proprietaire: Option<String>,
+    pub decision_type: Option<String>,
+    pub decision_reference: Option<String>,
+    pub decision_date: Option<NaiveDate>,
+    /// Exigences non remplies, couvertes par la dérogation.
+    pub manques: Vec<String>,
+    pub derogation_motif: Option<String>,
+}

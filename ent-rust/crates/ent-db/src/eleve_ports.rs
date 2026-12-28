@@ -648,6 +648,153 @@ pub async fn annuler_creation_eleve_tx(
     Ok(true)
 }
 
+/// Tables qu'un import écrit lui-même : une ligne n'y empêche pas l'annulation (contrôlées à part pour certaines).
+const TABLES_DE_L_IMPORT: [&str; 10] = [
+    "ent_affectation",
+    "ent_ech_memoire",
+    "ent_eleve_identifiant",
+    "ent_eleve_identite",
+    "ent_eleve_indicateur",
+    "ent_eleve_lien",
+    "ent_eleve_scolarisation",
+    "ent_import_ligne",
+    "ent_journal_modif",
+    "ent_metier_event",
+];
+
+/// Parmi `eleves`, ceux qui ont vécu depuis l'import : une ligne dans n'importe quelle table qui les désigne (colonne
+/// `eleve_id` ou clé étrangère vers la fiche, sous tout nom) hors celles de l'import, une affectation ou une
+/// scolarisation d'une autre origine, une fiche, une identité ou un lien modifié, une entrée de journal ou un événement
+/// postérieur. La liste des tables vient du catalogue : une table ajoutée demain protège aussi, sans rien déclarer.
+pub(crate) async fn eleves_avec_donnees_depuis_import_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleves: &[Uuid],
+    lot_id: Uuid,
+    applique_le: chrono::DateTime<chrono::Utc>,
+) -> Result<std::collections::HashSet<Uuid>, EntDbError> {
+    // `eleve_id` partout, plus les colonnes qui visent la fiche sous un autre nom (interdiction de contact, doublon,
+    // fusion, tutorat…), lues dans les clés étrangères.
+    let tables: Vec<(String, String, String, bool)> = sqlx::query_as(
+        "WITH colonnes AS ( \
+           SELECT c.table_name::text AS t, c.column_name::text AS col, c.data_type::text AS typ \
+             FROM information_schema.columns c JOIN information_schema.tables b USING (table_schema, table_name) \
+            WHERE c.column_name = 'eleve_id' AND b.table_type = 'BASE TABLE' AND c.table_schema = current_schema() \
+           UNION \
+           SELECT r.relname::text, a.attname::text, 'uuid' \
+             FROM pg_constraint k JOIN pg_class r ON r.oid = k.conrelid \
+             JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = ANY(k.conkey) \
+            WHERE k.contype = 'f' AND k.confrelid = 'ent_eleve'::regclass AND r.relnamespace = current_schema()::regnamespace \
+              AND a.attname <> 'etablissement_id') \
+         SELECT t, col, typ, EXISTS (SELECT 1 FROM information_schema.columns e WHERE e.table_schema = current_schema() \
+                AND e.table_name = colonnes.t AND e.column_name = 'etablissement_id') \
+           FROM colonnes ORDER BY 1, 2",
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let mut gardes = std::collections::HashSet::new();
+    let textes: Vec<String> = eleves.iter().map(Uuid::to_string).collect();
+    for (table, nom_colonne, type_colonne, a_etab) in tables {
+        if TABLES_DE_L_IMPORT.contains(&table.as_str()) {
+            continue;
+        }
+        let colonne = if type_colonne == "uuid" { format!("\"{nom_colonne}\"::text") } else { format!("\"{nom_colonne}\"") };
+        let filtre = if a_etab { "etablissement_id = $1" } else { "$1::uuid IS NOT NULL" };
+        let trouves: Vec<String> = sqlx::query_scalar(&format!(
+            "SELECT DISTINCT {colonne} FROM \"{table}\" WHERE {filtre} AND {colonne} = ANY($2)"
+        ))
+        .bind(etab)
+        .bind(&textes)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        gardes.extend(trouves.iter().filter_map(|t| Uuid::parse_str(t).ok()));
+    }
+    let autres: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT eleve_id FROM ent_affectation WHERE etablissement_id = $1 AND eleve_id = ANY($2) AND source <> 'lot' \
+         UNION SELECT eleve_id FROM ent_eleve_scolarisation WHERE etablissement_id = $1 AND eleve_id = ANY($2) \
+               AND (date_sortie IS NOT NULL OR (source <> 'heritage' AND source_ref IS DISTINCT FROM $3)) \
+         UNION SELECT eleve_id FROM ent_eleve_identifiant WHERE etablissement_id = $1 AND eleve_id = ANY($2) \
+               AND enregistre_le > $4 \
+         UNION SELECT eleve_id FROM ent_journal_modif WHERE etablissement_id = $1 AND eleve_id = ANY($2) \
+               AND created_at > $4 \
+         UNION SELECT eleve_id FROM ent_metier_event WHERE etablissement_id = $1 AND eleve_id = ANY($2) \
+               AND created_at > $4 \
+         UNION SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2) AND updated_at > $4 \
+         UNION SELECT eleve_id FROM ent_eleve_identite WHERE etablissement_id = $1 AND eleve_id = ANY($2) \
+               AND enregistre_le > $4 \
+         UNION SELECT eleve_id FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = ANY($2) \
+               AND (created_at > $4 OR updated_at > $4 OR suspendu_le > $4)",
+    )
+    .bind(etab)
+    .bind(eleves)
+    .bind(lot_id)
+    .bind(applique_le)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    gardes.extend(autres);
+    Ok(gardes)
+}
+
+/// Archive une fiche créée par un lot d'import et restée intacte : scolarisation et affectation closes le jour même,
+/// plus de classe, plus d'INE (un réimport corrigé doit pouvoir la recréer). La trace reste au journal.
+pub(crate) async fn annuler_creation_import_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve_id: Uuid,
+    lot_id: Uuid,
+    actor: Uuid,
+) -> Result<(), EntDbError> {
+    sqlx::query("SELECT set_config('ent.acteur_id', $1, true)")
+        .bind(actor.to_string())
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+    for sql in [
+        "UPDATE ent_eleve_scolarisation SET date_sortie = date_entree, motif_sortie = 'autre', \
+            motif_sortie_libre = 'Import annulé', cloture_le = now(), cloture_par = $3 \
+          WHERE etablissement_id = $1 AND eleve_id = $2 AND date_sortie IS NULL",
+        "UPDATE ent_eleve_identifiant SET statut = 'revoque', valide_au = greatest(valide_du, ent_aujourdhui_etab($1)), \
+            motif = 'Import annulé' WHERE etablissement_id = $1 AND eleve_id = $2 AND statut <> 'revoque' \
+            AND $3::uuid IS NOT NULL",
+        "DELETE FROM ent_ech_memoire WHERE etablissement_id = $1 AND eleve_id = $2 AND $3::uuid IS NOT NULL",
+        "UPDATE ent_affectation SET date_fin = date_debut WHERE etablissement_id = $1 AND eleve_id = $2 \
+            AND date_fin IS NULL AND $3::uuid IS NOT NULL",
+        "UPDATE ent_eleve SET classe_id = NULL, classe = NULL, status = 'sorti', statut = 'archive', ine = NULL, \
+            updated_at = now() WHERE etablissement_id = $1 AND id = $2 AND $3::uuid IS NOT NULL",
+    ] {
+        sqlx::query(sql).bind(etab).bind(eleve_id).bind(actor).execute(&mut *conn).await.map_err(db)?;
+    }
+    // Les liens restent (trace), mais l'espace famille de la fiche annulée est fermé.
+    crate::conservation_ports_ent::fermer_famille_tx(&mut *conn, etab, eleve_id).await?;
+    sqlx::query(
+        "INSERT INTO ent_journal_modif (id, etablissement_id, eleve_id, domaine, action, libelle, \
+                                         payload, visible_famille, actor_user_id, created_at) \
+         VALUES ($1,$2,$3,'administratif','creation_annulee','Création de la fiche annulée (import)',$4,false,$5, now())",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(eleve_id)
+    .bind(json!({ "eleve_id": eleve_id, "lot_id": lot_id }))
+    .bind(actor)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    conn.publier(MetierEventDraft {
+        etablissement_id: etab,
+        type_name: types::ELEVE_CREATION_ANNULEE.into(),
+        aggregate: AggregateKind::Eleve,
+        aggregate_id: eleve_id,
+        eleve_id: Some(eleve_id),
+        payload: json!({ "eleve_id": eleve_id, "lot_id": lot_id }),
+        actor_user_id: Some(actor.to_string()),
+    })
+    .await?;
+    Ok(())
+}
+
 /// Commande inverse d'ELV-09 : retire l'inscription annuelle **prévue** (ligne `projetee`) créée par
 /// un dossier. Une inscription courante, historique ou confirmée par la famille n'est jamais
 /// retirée. Renvoie `true` si une ligne a été retirée.

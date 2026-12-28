@@ -88,7 +88,8 @@ pub const FOURNISSEURS: &[Fournisseur] = &[
     // Socle 43 : activités périscolaires (inscriptions, présences, remises) et abonnements de transport de l'élève.
     f("periscolaire", "43", &["periscolaire", "transports"]),
     f("sante", "34", &["sante"]),
-    fp("comptes", "1", &["identite_acces"]),
+    // La plateforme (socles 28 et 66) : ouverture du compte, demandes d'aide de la personne.
+    fp("comptes", "1", &["identite_acces", "plateforme"]),
     fp("documents", "7", &["documents"]),
     // Socle 32 (espaces de travail) : fichiers et métadonnées dont la personne est propriétaire ou déposante, ses appartenances
     // (membre ajouté) et les partages reçus ; sans le contenu des fichiers (pièces par référence) ; assemblage au lot G3.

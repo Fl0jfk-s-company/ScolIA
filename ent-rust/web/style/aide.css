@@ -1,0 +1,26 @@
+/* Socle 28, MS8 à MS10 : aide, support, état du service. */
+.aide-zone { position: fixed; inset-block-end: 1rem; inset-inline-end: 1rem; z-index: 41; display: flex; flex-direction: column-reverse; align-items: flex-end; gap: var(--esp-2); }
+.aide-bouton { width: 2.75rem; height: 2.75rem; border: 1px solid var(--c-ligne); border-radius: 50%; background: var(--c-surface); color: var(--c-encre); box-shadow: var(--ombre-1); font: inherit; font-size: var(--taille-l); font-weight: var(--graisse-titre); cursor: pointer; }
+.aide-bouton:hover, .aide-bouton[aria-expanded="true"] { background: var(--c-surface-2); }
+.aide-panneau { box-sizing: border-box; width: min(24rem, calc(100vw - 2rem)); max-height: calc(100dvh - 7rem); overflow-y: auto; padding: var(--esp-4); background: var(--c-surface); border: 1px solid var(--c-ligne); border-radius: var(--rayon); box-shadow: 0 8px 24px rgba(16, 24, 40, 0.18); }
+.aide-panneau[hidden] { display: none; }
+.aide-panneau__tete { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-2); }
+.aide-panneau__tete h2 { margin: 0; font-size: var(--taille-l); }
+.aide-fiche h3 { margin: var(--esp-3) 0 0; font-size: 1rem; }
+.aide-fiche ol { margin: var(--esp-2) 0; padding-inline-start: 1.4rem; display: grid; gap: var(--esp-2); }
+.aide-fiche p { margin: var(--esp-2) 0; }
+.aide-liste { list-style: none; margin: 0; padding: 0; width: 100%; max-width: 46rem; }
+.aide-ligne { border-top: 1px solid var(--c-ligne); }
+.sup-message { padding: var(--esp-3) 0; border-top: 1px solid var(--c-ligne); }
+.sup-message p { margin: 0; }
+.sup-message--editeur { padding-inline-start: var(--esp-3); border-inline-start: 3px solid var(--c-acc); }
+/* Grand écran : l'assistant laisse la place au bouton d'aide. Téléphone : aide à gauche, assistant à droite, au-dessus des onglets. */
+@media (min-width: 768px) { .ia-panneau-zone { inset-inline-end: 4.5rem; } }
+@media (max-width: 767px) {
+  .aide-zone { inset-inline: 1rem auto; inset-block-end: calc(var(--hauteur-onglets) + 12px + env(safe-area-inset-bottom)); align-items: flex-start; }
+  .ia-panneau-zone { inset-block-end: calc(var(--hauteur-onglets) + 12px + env(safe-area-inset-bottom)); }
+}
+@media print {
+  .aide-zone, .ia-panneau-zone, .aide-sans-impression, .aide-fiche__lien { display: none !important; }
+  .aide-ligne { break-inside: avoid; }
+}

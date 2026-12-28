@@ -15,6 +15,8 @@ use super::relire_toutes_les;
 use crate::modules::messagerie::fichiers::{
     enregistrer_telechargement, lire_fichier_choisi, FichierChoisi, Lecture,
 };
+use crate::modules::visio::modele::page_appel;
+use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::Ecriture;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -204,10 +206,15 @@ fn Entete(detail: DetailCollegue, recharger: Callback<()>) -> impl IntoView {
     let gerable = salon && detail.peut_gerer && !c.general;
     let prive = c.visibilite == "prive";
     let membres = detail.membres.clone();
+    let droits_moteur = use_droits_moteur();
     view! {
         <EnTetePage surtitre="Messagerie".to_string() titre=c.nom.clone() sous_titre=c.description.clone()/>
         {salon.then(|| view! { <p>{format!("Membres : {noms}")}</p> })}
         <div class="msg-badges">
+            // Socle 33 : appel en visio ; rien ne part avant le bouton « Appeler » de la salle.
+            {move || droits_moteur.get().a("visio.appeler").then(|| view! {
+                <LienBouton href=page_appel(id) variante=Variante::Primaire>"Appeler en visio"</LienBouton>
+            })}
             <Bouton variante=Variante::Secondaire en_cours=occupe on_click=basculer>
                 {if avise { "Ne plus me prévenir" } else { "Me prévenir des nouveaux messages" }}
             </Bouton>

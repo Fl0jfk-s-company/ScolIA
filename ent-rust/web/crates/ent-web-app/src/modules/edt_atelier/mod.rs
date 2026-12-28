@@ -3,6 +3,7 @@
 //! Le serveur (`edt.gerer`) décide des droits et de ce qui est modifiable ; la publication se fait
 //! sur l'écran des publications.
 
+mod generation;
 pub mod modele;
 
 use ent_types::edt_t1::{NouveauPlacementBody, NouvelleVersionBody, PlacementEdtDto};
@@ -22,6 +23,7 @@ use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use generation::GenerationAutomatique;
 use modele::{
     bilan_reprise, libelle_conflit, libelle_etat, libelle_placement, modifiable, position, JOURS,
 };
@@ -127,6 +129,10 @@ fn Versions(annee: Uuid) -> impl IntoView {
                             Some(view! {
                                 <Plan annee=annee version=id brouillon=brouillon/>
                                 <Diagnostic annee=annee version=id/>
+                                <GenerationAutomatique annee=annee version=id voir=Callback::new(move |v: Uuid| {
+                                    choisie.set(v.to_string());
+                                    versions.refetch();
+                                })/>
                                 {brouillon.then(|| view! {
                                     <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| ecr.lancer(async move {
                                         session::client().abandonner_version_edt(id).await?;

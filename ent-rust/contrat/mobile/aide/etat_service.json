@@ -1,0 +1,59 @@
+{
+  "corps": {
+    "alerte": false,
+    "avis": {
+      "avis_du_jour": 12,
+      "eleves": [
+        {
+          "classe": "5e B",
+          "eleve": "Léa D.",
+          "eleve_id": "00000000-0000-0000-0000-000000000004",
+          "le": "2027-01-11T08:20:00Z"
+        }
+      ],
+      "total": 1
+    },
+    "en_cours": [
+      {
+        "composant": "courriels",
+        "compte_rendu": null,
+        "debut_le": "2027-01-11T08:10:00Z",
+        "donnees_touchees": false,
+        "fin_le": null,
+        "gravite": "degrade",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "points": [
+          {
+            "le": "2027-01-11T08:40:00Z",
+            "texte": "Cause trouvée, retour à la normale attendu ce matin."
+          }
+        ],
+        "titre": "Les courriels partent avec du retard"
+      }
+    ],
+    "maintenances": [
+      {
+        "debut_le": "2027-01-13T21:00:00Z",
+        "description": "Mise à jour de la base.",
+        "fin_le": "2027-01-13T22:00:00Z",
+        "id": "00000000-0000-0000-0000-000000000003"
+      }
+    ],
+    "passes": [
+      {
+        "composant": "web",
+        "compte_rendu": "Un serveur a été remplacé. Aucune donnée perdue.",
+        "debut_le": "2026-12-01T09:00:00Z",
+        "donnees_touchees": false,
+        "fin_le": "2026-12-01T09:25:00Z",
+        "gravite": "panne",
+        "id": "00000000-0000-0000-0000-000000000002",
+        "points": [],
+        "titre": "ENT injoignable"
+      }
+    ],
+    "peut_alerter": true
+  },
+  "route": "GET /etat-service",
+  "statut": 200
+}

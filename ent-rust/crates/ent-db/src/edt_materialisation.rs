@@ -361,7 +361,7 @@ async fn creneaux_de_placements(
 
 /// Cours du périmètre d'une version temporaire : cours visés, cours des services d'un agent visé, cours des
 /// placements de base qui occupent un lieu visé.
-async fn cours_du_perimetre(
+pub(crate) async fn cours_du_perimetre(
     tx: &mut PgConnection,
     etab: Uuid,
     version_id: Uuid,

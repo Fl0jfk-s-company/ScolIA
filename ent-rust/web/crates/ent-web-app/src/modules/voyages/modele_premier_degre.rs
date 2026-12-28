@@ -65,14 +65,21 @@ pub fn libelle_ecart_ien(code: &str) -> &'static str {
 
 /// « 3 adultes présents sur 4 requis (taux de la maternelle), 12 élèves ».
 pub fn phrase_encadrement(e: &EncadrementDto) -> String {
-    let mut s = format!(
-        "{} adulte(s) présent(s), {} requis ({}), pour {} élève(s) ; {} enseignant(s).",
-        e.adultes,
-        e.adultes_requis,
-        libelle_taux(e.taux.as_deref()),
-        e.eleves,
-        e.enseignants
-    );
+    let mut s = if e.taux.is_none() {
+        format!(
+            "{} adulte(s) présent(s), taux non calculable (niveau des élèves inconnu), pour {} élève(s) ; {} enseignant(s).",
+            e.adultes, e.eleves, e.enseignants
+        )
+    } else {
+        format!(
+            "{} adulte(s) présent(s), {} requis ({}), pour {} élève(s) ; {} enseignant(s).",
+            e.adultes,
+            e.adultes_requis,
+            libelle_taux(e.taux.as_deref()),
+            e.eleves,
+            e.enseignants
+        )
+    };
     if e.exception_proximite {
         s.push_str(" Sortie de proximité d'une demi-journée : le taux n'est qu'un avertissement.");
     }
@@ -168,7 +175,8 @@ mod tests {
         e.exception_proximite = true;
         e.taux = None;
         let s = phrase_encadrement(&e);
-        assert!(s.contains("proximité") && s.contains("niveau des élèves inconnu"));
+        assert!(s.contains("proximité") && s.contains("taux non calculable"));
+        assert!(!s.contains("requis"));
     }
 
     #[test]

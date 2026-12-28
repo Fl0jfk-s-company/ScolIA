@@ -113,6 +113,9 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                 if let Err(e) = ent.purger_accueil_public().await {
                     tracing::warn!("purge des rendez-vous et visiteurs : {e}");
                 }
+                if let Err(e) = ent.purger_listes_crous(domain_eleve::horloge::jour_paris()).await {
+                    tracing::warn!("purge des listes CROUS : {e}");
+                }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         });
@@ -133,6 +136,40 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                     .await;
                 if let Err(e) = r {
                     tracing::warn!("ouverture des démarches : {e}");
+                }
+                let r = ent
+                    .tache_de_fond("portail.nettoyage", &instance_id(), || async {
+                        let n = ent.portail_nettoyer_partout().await?;
+                        if n > 0 {
+                            tracing::info!(lignes = n, "rappels de l'année passée et nombres d'audience anciens effacés");
+                        }
+                        Ok(n)
+                    })
+                    .await;
+                if let Err(e) = r {
+                    tracing::warn!("nettoyage du portail : {e}");
+                }
+                let r = ent
+                    .tache_de_fond("support.nettoyage", &instance_id(), || async {
+                        ent.support_nettoyer_partout().await
+                    })
+                    .await;
+                if let Err(e) = r {
+                    tracing::warn!("nettoyage du support : {e}");
+                }
+                let r = ent
+                    .tache_de_fond("comptes.relances_activation", &instance_id(), || async {
+                        let n = ent
+                            .activation_relancer_partout(&crate::routes::base_url_publique())
+                            .await?;
+                        if n > 0 {
+                            tracing::info!(comptes = n, "comptes non activés relancés");
+                        }
+                        Ok(n)
+                    })
+                    .await;
+                if let Err(e) = r {
+                    tracing::warn!("relances d'activation : {e}");
                 }
                 let r = ent
                     .tache_de_fond("demandes.purge", &instance_id(), || async {
@@ -456,6 +493,25 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                 }
             })
         };
+        // Socle 33 : rappels des rendez-vous en visio et fermeture des salles dépassées.
+        {
+            let ent = state.ent.clone();
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                    let media = crate::visio_classe_media::serveur_media().ok().map(|(_, m)| m);
+                    if let Some(Err(e)) = ent
+                        .tache_de_fond_valeur("visio.passage", &instance_id(), || {
+                            ent.visio_passage_tache(media.as_deref(), chrono::Utc::now())
+                        })
+                        .await
+                        .transpose()
+                    {
+                        tracing::warn!(error = %e, "passage de la visioconférence en échec");
+                    }
+                }
+            });
+        }
         let rappels = {
             let ent = state.ent.clone();
             tokio::spawn(async move {
@@ -948,6 +1004,29 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
             }
         });
     }
+    // Socle 44 (RM8, RM9) : préventif, conventions et rentrée. Idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("materiel.preventif", &instance_id(), || ent.preventif_tache()).await.transpose() {
+                    tracing::warn!("entretien préventif : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("materiel.rentree", &instance_id(), || ent.rentree_rappels_tache()).await.transpose() {
+                    tracing::warn!("rappels de rentrée : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
     // Socle 44 (RM7) : échéances de sécurité des locaux. Idempotent.
     {
         let ent = state.ent.clone();
@@ -1179,6 +1258,12 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                     Ok(_) => {}
                     Err(e) => tracing::warn!("destruction des pièces d'identité (droits) : {e}"),
                 }
+                // Retour d'un absent : son suppléant sort de ses conversations.
+                match ent.suppleances_echues_tache().await {
+                    Ok(n) if n > 0 => tracing::info!(n, "suppléances de messagerie terminées"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("fin des suppléances de messagerie : {e}"),
+                }
                 // Conservation de la messagerie entre collègues (durée réglée par établissement).
                 if let Err(e) = ent.col_purger_tache().await {
                     tracing::warn!("purge de la messagerie entre collègues : {e}");
@@ -1296,7 +1381,28 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
         })
     });
 
+    // Socle 33, lot VI12 : purge de la visio (détail des connexions à 30 jours, journal, contacts, enregistrements expirés),
+    // une fois par jour. Sans service d'enregistrement réel, les fichiers à effacer sont signalés, jamais perdus de vue.
+    let purge_visio = distributeur_actif().then(|| {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                match ent.visio_purger_tous_etablissements(None, chrono::Utc::now()).await {
+                    Ok(b) if b.enregistrements_restants > 0 => {
+                        tracing::warn!(?b, "visio : enregistrements expirés non effacés (aucun service d'enregistrement)")
+                    }
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("visio : purge planifiée : {e}"),
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(86_400)).await;
+            }
+        })
+    });
+
     let resultat = travail.await;
+    if let Some(t) = purge_visio {
+        t.abort();
+    }
     purge_periodique.abort();
     if let Some(t) = lots_documents {
         t.abort();

@@ -58,6 +58,16 @@ async fn l6c1_exercice_deux_gestes_accuses_et_suivi() {
     // Le deuxième geste est réservé à son auteur et ne se rejoue pas.
     assert!(ent.ntf_urgence_declencher_for_actor(etab, cast.admin.user_id, cast.admin.role.as_str(), apercu.preparation_id).await.is_err());
     let u = ent.ntf_urgence_declencher_for_actor(etab, dir, role, apercu.preparation_id).await.unwrap();
+    // Sans clé ni mot de passe, l'alerte est partie quand même ; le journal dit qu'elle est passée par le repli.
+    ent.ntf_urgence_journaliser(etab, dir, role, &u, None).await;
+    let c: Option<String> = sqlx::query_scalar(
+        "SELECT payload->>'confirmation' FROM ent_journal_modif WHERE etablissement_id = $1 AND action = 'urgence_declenchee'",
+    )
+    .bind(etab)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(c.as_deref(), Some("repli"));
     assert!(u.exercice && u.statut == "en_cours" && u.audience.familles == 0);
     assert!(ent.ntf_urgence_declencher_for_actor(etab, dir, role, apercu.preparation_id).await.is_err());
 

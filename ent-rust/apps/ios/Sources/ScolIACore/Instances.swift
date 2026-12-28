@@ -98,7 +98,7 @@ public struct MaSeanceMobile: Decodable, Equatable, Identifiable, Sendable {
 }
 
 public extension Module {
-    static let mesInstances = Module(id: "mesInstances", titre: "Mes instances", ordre: 154, symbole: "person.3")
+    static let mesInstances = Module(id: "mesInstances", titre: "Mes instances", ordre: 99, symbole: "person.3")
     static let instances = Module(id: "instances", titre: "Instances", ordre: 147, symbole: "list.bullet")
 }
 
@@ -228,4 +228,91 @@ public extension ApiClient {
         _ = try await envoyer("POST", "/elus/mes-accords/\(seg(id))", corps: corps)
     }
     func mesProjetsEleves() async throws -> MesProjetsMobile { try await get("/mes-projets-eleves") }
+}
+
+// Représentants des parents (DEM7) et vote de séance (DEM11, éteint par défaut : `actif` est faux tant que la plateforme ne
+// l'allume pas). Publier, désigner les représentants et ouvrir ou clore un vote restent sur le web.
+public struct DestinationRepMobile: Decodable, Equatable, Sendable {
+    public let classeId: String?
+    public let libelle: String
+    public let representants: [String]
+}
+
+public struct MessageRepMobile: Decodable, Equatable, Sendable {
+    public let auteur: String
+    public let deMoi: Bool
+    public let texte: String
+}
+
+public struct FilRepMobile: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let sujet: String
+    public let destinataire: String
+    public let recu: Bool
+    public let messages: [MessageRepMobile]
+}
+
+public struct PublicationRepMobile: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let destinataire: String
+    public let auteur: String
+    public let titre: String
+    public let texte: String
+}
+
+public struct EspaceRepMobile: Decodable, Equatable, Sendable {
+    public let destinations: [DestinationRepMobile]
+    public let fils: [FilRepMobile]
+    public let publications: [PublicationRepMobile]
+    public init(destinations: [DestinationRepMobile] = [], fils: [FilRepMobile] = [], publications: [PublicationRepMobile] = []) {
+        self.destinations = destinations
+        self.fils = fils
+        self.publications = publications
+    }
+}
+
+public struct ScrutinSeanceMobile: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let intitule: String
+    public let instanceLibelle: String
+    public let secret: Bool
+    public let votants: Int
+    public let attendus: Int
+    public let mesVoix: Int
+}
+
+public struct VoteSeanceMobile: Decodable, Equatable, Sendable {
+    public let actif: Bool
+    public let scrutins: [ScrutinSeanceMobile]
+    public init(actif: Bool = false, scrutins: [ScrutinSeanceMobile] = []) { self.actif = actif; self.scrutins = scrutins }
+}
+
+/// Limite du vote secret, dite à l'écran (même phrase que le web).
+public let limiteVoteSecret = "Vote secret : aucun écran ni aucun bulletin ne porte votre nom, mais un administrateur de la base de données pourrait rapprocher qui a voté quoi."
+
+/// Choix proposés sur un bulletin de séance : code envoyé et libellé affiché.
+public let choixVoteSeance: [(code: String, libelle: String)] = [
+    ("pour", "Pour"), ("contre", "Contre"), ("abstention", "Abstention"), ("refus", "Ne prend pas part au vote"),
+]
+
+public extension ApiClient {
+    func espaceRepresentants() async throws -> EspaceRepMobile { try await get("/representants") }
+
+    func ecrireAuxRepresentants(classeId: String?, sujet: String, texte: String) async throws {
+        var objet: [String: Any] = ["sujet": sujet, "texte": texte]
+        objet["classe_id"] = classeId ?? NSNull()
+        _ = try await envoyer("POST", "/representants/fils", corps: try JSONSerialization.data(withJSONObject: objet))
+    }
+
+    func repondreAuFil(_ fil: String, texte: String) async throws {
+        let corps = try JSONSerialization.data(withJSONObject: ["texte": texte])
+        _ = try await envoyer("POST", "/representants/fils/\(seg(fil))/reponses", corps: corps)
+    }
+
+    func mesVotesSeance() async throws -> VoteSeanceMobile { try await get("/vote-seance/mes-votes") }
+
+    func voterEnSeance(_ scrutin: String, choix: String) async throws {
+        let corps = try JSONSerialization.data(withJSONObject: ["choix": choix])
+        _ = try await envoyer("POST", "/vote-seance/scrutins/\(seg(scrutin))/voix", corps: corps)
+    }
 }

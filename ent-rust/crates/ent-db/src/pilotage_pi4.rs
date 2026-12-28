@@ -36,6 +36,24 @@ pub const INDICATEURS_PI4: &[(&str, &[&str])] = &[
     // Mois arrêté (socle 12) : le mois civil précédent, une fois arrêté.
     ("assiduite.taux_absenteisme_depp", &["mois_prec"]),
     ("assiduite.eleves_seuil_r131_7", &["mois_prec"]),
+    // Ports de la suite (`pilotage_pi7.rs`).
+    ("inscriptions.entonnoir", &["mois", "annee"]),
+    ("inscriptions.desistements", &["mois", "annee"]),
+    ("inscriptions.reinscription_taux", &["mois", "annee"]),
+    ("resultats.mentions_conseil", &["mois", "annee"]),
+    ("resultats.non_notes", &["mois", "annee"]),
+    ("finances.facture", &["mois", "annee"]),
+    ("finances.encaisse", &["mois", "annee"]),
+    ("finances.recouvrement", &["mois", "annee"]),
+    ("finances.impayes_anciennete", &["mois", "annee"]),
+    ("discipline.punitions", &["mois", "annee"]),
+    ("discipline.sanctions", &["mois", "annee"]),
+    ("discipline.incidents", &["mois", "annee"]),
+    ("services.sorties_nombre", &["mois", "annee"]),
+    ("services.sorties_participation", &["mois", "annee"]),
+    ("services.internat_occupation", &["mois", "annee"]),
+    ("communication.lecture_informations", &["mois", "annee"]),
+    ("personnels.effectifs", &["mois", "annee"]),
 ];
 
 /// L'indicateur est-il calculé par un port de ce lot ?
@@ -570,6 +588,13 @@ impl PgEnt {
         if p.debut > p.jour {
             // Période à venir : rien à compter (jamais l'effectif du jour présenté comme celui d'une date future).
             return Ok(None);
+        }
+        if crate::pilotage_pi7::INDICATEURS_PI7.contains(&code) {
+            let cellules = self.pilotage_port_suite(etab, code, &p).await?;
+            if cellules.is_empty() {
+                return Ok(None);
+            }
+            return self.pilotage_ecrire_calcul(etab, code, periode, declencheur, &cellules).await.map(Some);
         }
         let brutes = if code.starts_with("assiduite.") {
             self.pilotage_port_assiduite(etab, code, &p).await?

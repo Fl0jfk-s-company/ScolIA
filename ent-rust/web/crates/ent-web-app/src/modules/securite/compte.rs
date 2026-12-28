@@ -42,6 +42,7 @@ pub fn PageSecurite() -> impl IntoView {
             <super::codes::SectionCodesSecours annonce=annonce/>
             <SectionMotDePasse annonce=annonce sessions_changees=sessions_changees/>
             <SectionAppareils annonce=annonce sessions_changees=sessions_changees/>
+            <crate::modules::connexion_externe::MesComptesExternes etablissement=Signal::derive(move || ctx.securite.get().map(|m| m.etablissement_id))/>
             // Transverse « individu » : tout compte peut déclarer un autre compte et répondre à une demande.
             <section class="securite__bloc" aria-labelledby="securite-comptes-titre">
                 <h2 id="securite-comptes-titre" class="securite__titre">"Mes autres comptes"</h2>
@@ -64,6 +65,10 @@ pub fn PageSecurite() -> impl IntoView {
                                 <p>
                                     <LienBouton href=navigation::POLITIQUE_SECURITE variante=Variante::Secondaire>
                                         "Politique de sécurité de l'établissement"
+                                    </LienBouton>
+                                    " "
+                                    <LienBouton href=navigation::CONNEXION_EXTERNE variante=Variante::Secondaire>
+                                        "Connexion avec un compte externe"
                                     </LienBouton>
                                 </p>
                             </section>

@@ -45,14 +45,18 @@ enum RegistreEcrans {
             ecranMesInvitations,
             ecranNoteService,
             ecranCantine,
+            ecranSelf,
+            ecranMonRepas,
             ecranCompetences,
             ecranDisciplineFamille,
             ecranMaDiscipline,
             ecranBourses,
             ecranBulletins,
             ecranConventionsStage,
+            ecranVisitesStage,
             ecranAFaire,
             ecranDocuments,
+            ecranCasier,
             ecranParapheur,
             ecranEspaces,
             ecranEcrireFamille,
@@ -134,6 +138,9 @@ enum RegistreEcrans {
             ecranMesRendezVous,
             ecranReunions,
             ecranSeancesPlaces,
+            ecranMonAccueil,
+            ecranAide,
+            ecranSupport,
         ]
 
     static func pour(_ module: Module) -> EcranDeclare? {

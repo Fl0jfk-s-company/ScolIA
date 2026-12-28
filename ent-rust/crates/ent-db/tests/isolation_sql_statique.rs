@@ -22,6 +22,8 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     ("mobile_appareil.rs", "UPDATE ent_session SET revoked_at = $2 WHERE id = $1 AND user_id = $3", "révocation de la session d'un appareil de la PERSONNE : id lu sur sa propre ligne d'appareil (RLS) + user_id"),
     ("auth_repo.rs", "UPDATE ent_session SET revoked_at = now() WHERE id = $1 AND user_id = $2", "révocation d'un appareil : id + user_id de la session appelante"),
     ("auth_repo.rs", "DELETE FROM ent_session WHERE expires_at < now()", "purge globale des sessions expirées (maintenance, sans lecture)"),
+    ("auth_repo.rs", "UPDATE ent_session SET inactivite_max_secs", "poste partagé : délai raccourci (jamais allongé) par id de la session déjà authentifiée"),
+    ("portes.rs", "FROM ent_passkey_credential k WHERE k.user_id = u.id", "condition « compte activé » insérée dans une lecture déjà bornée à l'établissement : passkey ou session de la personne (A1), présence seule"),
     ("auth_repo.rs", "UPDATE ent_session SET last_seen_at", "glissement de l'expiration par id de session déjà authentifiée"),
     ("auth_repo.rs", "UPDATE ent_session SET revoked_at = now() WHERE token_hash = $1", "déconnexion par secret (hash du jeton 256 bits)"),
     ("auth_repo.rs", "UPDATE ent_session SET revoked_at = now() WHERE user_id = $1", "révocation de toutes les sessions d'une PERSONNE (une personne = une identité unique, tous établissements : A1)"),

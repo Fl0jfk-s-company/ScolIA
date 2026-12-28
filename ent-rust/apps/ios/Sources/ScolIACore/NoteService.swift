@@ -41,7 +41,7 @@ public struct ConfirmationNote: Encodable, Equatable, Sendable {
 }
 
 public extension Module {
-    static let noteService = Module(id: "noteService", titre: "Note de service", ordre: 145, symbole: "square.and.pencil")
+    static let noteService = Module(id: "noteService", titre: "Note de service", ordre: 113, symbole: "square.and.pencil")
 }
 
 public enum NoteService {

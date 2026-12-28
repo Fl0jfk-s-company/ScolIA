@@ -1,0 +1,29 @@
+{
+  "corps": {
+    "droite_a_gauche": false,
+    "langue": "fr",
+    "mesure": true,
+    "modules": {
+      "fermes": [
+        "cdi"
+      ],
+      "lecture_seule": false,
+      "regimes": [
+        {
+          "code": "evaluations",
+          "regime": "doublon"
+        }
+      ]
+    },
+    "porte_fermee": {
+      "message": "L'ENT n'est pas encore ouvert aux familles et aux élèves. L'établissement vous préviendra du jour d'ouverture.",
+      "prevue_le": "2027-09-01"
+    },
+    "service": {
+      "panne": false,
+      "titre": "Service ralenti : Les courriels partent avec du retard"
+    }
+  },
+  "route": "GET /portail/session",
+  "statut": 200
+}
