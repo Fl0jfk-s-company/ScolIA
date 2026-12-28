@@ -96,7 +96,8 @@ fn Contenu(p: PageReglesDto, ecriture: Ecriture) -> impl IntoView {
 }
 
 fn mois_court(m: &str) -> String {
-    m.split_once('-').map_or_else(|| m.to_string(), |(a, m)| format!("{m}/{a}"))
+    m.split_once('-')
+        .map_or_else(|| m.to_string(), |(a, m)| format!("{m}/{a}"))
 }
 
 /// Douze mois de comptes par règle (AU10) : ce qu'elle a produit, ce qui a été traité, les retours. Aucun nom : le tableau
@@ -105,7 +106,11 @@ fn mois_court(m: &str) -> String {
 fn Bilan() -> impl IntoView {
     let ouvert = RwSignal::new(false);
     let donnees = LocalResource::new(move || async move {
-        if ouvert.get() { Some(session::client().regles_bilan().await) } else { None }
+        if ouvert.get() {
+            Some(session::client().regles_bilan().await)
+        } else {
+            None
+        }
     });
     view! {
         <h2>"Bilan sur douze mois"</h2>

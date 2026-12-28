@@ -3,8 +3,8 @@
 
 use ent_types::evaluations::{BilanCycleBody, BilanCycleDto, BilanDossierDto, ComposanteNiveauDto};
 use ent_web_ui::{
-    Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Taille, TonEtat, Variante,
-    ZoneTexte,
+    Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Taille, TonEtat,
+    Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -88,7 +88,8 @@ pub fn PageBilansCycle() -> impl IntoView {
 
 #[component]
 fn Classe(classe: Uuid) -> impl IntoView {
-    let tableau = LocalResource::new(move || async move { session::client().bilans_classe(classe).await });
+    let tableau =
+        LocalResource::new(move || async move { session::client().bilans_classe(classe).await });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| tableau.refetch()));
     view! {
         <RetourEcriture ecriture=ecriture/>
@@ -144,7 +145,10 @@ fn Classe(classe: Uuid) -> impl IntoView {
 #[component]
 pub fn PageBilanEleve() -> impl IntoView {
     let p = use_params_map();
-    let id = Memo::new(move |_| p.with(|p| p.get("id")).and_then(|s| Uuid::parse_str(&s).ok()));
+    let id = Memo::new(move |_| {
+        p.with(|p| p.get("id"))
+            .and_then(|s| Uuid::parse_str(&s).ok())
+    });
     view! {
         <Title text="Bilan de fin de cycle"/>
         <p><a href=BASE>"Tous les bilans"</a></p>
@@ -157,7 +161,8 @@ pub fn PageBilanEleve() -> impl IntoView {
 
 #[component]
 fn Dossier(eleve: Uuid) -> impl IntoView {
-    let dossier = LocalResource::new(move || async move { session::client().bilan_dossier(eleve).await });
+    let dossier =
+        LocalResource::new(move || async move { session::client().bilan_dossier(eleve).await });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| dossier.refetch()));
     view! {
         <RetourEcriture ecriture=ecriture/>
@@ -170,15 +175,29 @@ fn Dossier(eleve: Uuid) -> impl IntoView {
 }
 
 /// Ce que la saisie envoie : les composantes choisies, les « non évaluables », la synthèse.
-pub fn corps_saisie(eleve: Uuid, cycle: i16, choix: &[(String, String)], synthese: &str) -> BilanCycleBody {
+pub fn corps_saisie(
+    eleve: Uuid,
+    cycle: i16,
+    choix: &[(String, String)],
+    synthese: &str,
+) -> BilanCycleBody {
     BilanCycleBody {
         eleve_id: eleve,
         cycle,
         composantes: choix
             .iter()
-            .filter_map(|(c, v)| v.parse::<i16>().ok().map(|niveau| ComposanteNiveauDto { composante: c.clone(), niveau }))
+            .filter_map(|(c, v)| {
+                v.parse::<i16>().ok().map(|niveau| ComposanteNiveauDto {
+                    composante: c.clone(),
+                    niveau,
+                })
+            })
             .collect(),
-        non_evaluables: choix.iter().filter(|(_, v)| v == "ne").map(|(c, _)| c.clone()).collect(),
+        non_evaluables: choix
+            .iter()
+            .filter(|(_, v)| v == "ne")
+            .map(|(c, _)| c.clone())
+            .collect(),
         synthese: synthese.trim().to_string(),
     }
 }
@@ -188,26 +207,46 @@ fn valeur_initiale(b: Option<&BilanCycleDto>, composante: &str) -> String {
     if b.non_evaluables.iter().any(|c| c == composante) {
         return "ne".into();
     }
-    b.composantes.iter().find(|c| c.composante == composante).map_or_else(String::new, |c| c.niveau.to_string())
+    b.composantes
+        .iter()
+        .find(|c| c.composante == composante)
+        .map_or_else(String::new, |c| c.niveau.to_string())
 }
 
 #[component]
 fn Contenu(d: BilanDossierDto, ecriture: Ecriture) -> impl IntoView {
     let (eleve, cycle) = (d.eleve_id, d.cycle);
-    let statut = d.bilan.as_ref().map_or("aucun", |b| b.statut.as_str()).to_string();
+    let statut = d
+        .bilan
+        .as_ref()
+        .map_or("aucun", |b| b.statut.as_str())
+        .to_string();
     let id = d.bilan.as_ref().map(|b| b.id);
     let choix: Vec<(String, RwSignal<String>)> = d
         .composantes
         .iter()
-        .map(|(c, _)| (c.clone(), RwSignal::new(valeur_initiale(d.bilan.as_ref(), c))))
+        .map(|(c, _)| {
+            (
+                c.clone(),
+                RwSignal::new(valeur_initiale(d.bilan.as_ref(), c)),
+            )
+        })
         .collect();
-    let synthese = RwSignal::new(d.bilan.as_ref().map(|b| b.synthese.clone()).unwrap_or_default());
+    let synthese = RwSignal::new(
+        d.bilan
+            .as_ref()
+            .map(|b| b.synthese.clone())
+            .unwrap_or_default(),
+    );
     let motif = RwSignal::new(String::new());
     let signataire = RwSignal::new(String::new());
     let saisie = d.peut_saisir;
     let lignes = choix.clone();
     let enregistrer = move || {
-        let valeurs: Vec<(String, String)> = lignes.iter().map(|(c, s)| (c.clone(), s.get_untracked())).collect();
+        let valeurs: Vec<(String, String)> = lignes
+            .iter()
+            .map(|(c, s)| (c.clone(), s.get_untracked()))
+            .collect();
         let corps = corps_saisie(eleve, cycle, &valeurs, &synthese.get_untracked());
         ecriture.lancer(async move {
             session::client().bilan_saisir(&corps).await?;
@@ -327,7 +366,8 @@ fn statut_est_brouillon_ou_vide(b: Option<&BilanCycleDto>) -> bool {
 /// Famille et élève : les bilans visibles, avec la prise de connaissance du responsable. Rien s'il n'y en a pas.
 #[component]
 pub fn MesBilansCycle(eleve: Uuid, responsable: bool) -> impl IntoView {
-    let liste = LocalResource::new(move || async move { session::client().bilans_eleve(eleve).await });
+    let liste =
+        LocalResource::new(move || async move { session::client().bilans_eleve(eleve).await });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
     view! {
         <RetourEcriture ecriture=ecriture/>

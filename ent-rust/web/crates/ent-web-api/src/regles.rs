@@ -17,8 +17,18 @@ impl ApiClient {
     }
 
     /// Retour sur une tâche issue d'une règle : `non_pertinente` ou `revision`, motif codé.
-    pub async fn regle_retour(&self, afaire: Uuid, nature: &str, motif: &str) -> Result<(), ApiError> {
-        self.appel(Methode::Post, &format!("/regles/taches/{afaire}/retour"), Some(json!({ "nature": nature, "motif": motif }))).await
+    pub async fn regle_retour(
+        &self,
+        afaire: Uuid,
+        nature: &str,
+        motif: &str,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/regles/taches/{afaire}/retour"),
+            Some(json!({ "nature": nature, "motif": motif })),
+        )
+        .await
     }
 
     pub async fn regle_creer(&self, b: &NouvelleRegleBody) -> Result<(), ApiError> {

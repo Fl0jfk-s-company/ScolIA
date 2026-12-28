@@ -318,19 +318,39 @@ pub fn lignes_import(texte: &str, existants: &[ElementDto]) -> Result<Vec<LigneI
         let sep = if brut.contains('\t') { '\t' } else { ';' };
         let c: Vec<&str> = brut.split(sep).map(str::trim).collect();
         let champ = |n: usize| c.get(n).copied().unwrap_or_default().to_string();
-        let (nature, code, libelle, parent_code, composante) =
-            (champ(0).to_lowercase().replace('é', "e"), champ(1), champ(2), champ(3), champ(4));
+        let (nature, code, libelle, parent_code, composante) = (
+            champ(0).to_lowercase().replace('é', "e"),
+            champ(1),
+            champ(2),
+            champ(3),
+            champ(4),
+        );
         if let Err(e) = verifier_element(&nature, &code, &libelle, "", &composante, "", existants) {
-            let motif = [e.nature, e.code, e.libelle, e.composante].into_iter().flatten().next().unwrap_or_default();
+            let motif = [e.nature, e.code, e.libelle, e.composante]
+                .into_iter()
+                .flatten()
+                .next()
+                .unwrap_or_default();
             return Err(format!("Ligne {numero} : {motif}"));
         }
         if !parent_code.is_empty() && !codes.contains(&parent_code) {
-            return Err(format!("Ligne {numero} : le parent « {parent_code} » doit être écrit plus haut."));
+            return Err(format!(
+                "Ligne {numero} : le parent « {parent_code} » doit être écrit plus haut."
+            ));
         }
         if !codes.insert(code.clone()) {
-            return Err(format!("Ligne {numero} : le code « {code} » est déjà pris."));
+            return Err(format!(
+                "Ligne {numero} : le code « {code} » est déjà pris."
+            ));
         }
-        l.push(LigneImport { numero, nature, code, libelle, parent_code, composante });
+        l.push(LigneImport {
+            numero,
+            nature,
+            code,
+            libelle,
+            parent_code,
+            composante,
+        });
     }
     if l.is_empty() {
         return Err("Collez au moins une ligne.".into());
@@ -1116,9 +1136,16 @@ mod tests {
     #[test]
     fn le_collage_verifie_les_parents_et_les_doublons() {
         let ok = lignes_import("bloc;B1;Préparer\ncompétence;C11;Analyser;B1\n", &[]).unwrap();
-        assert_eq!((ok.len(), ok[1].nature.as_str(), ok[1].parent_code.as_str()), (2, "competence", "B1"));
-        assert!(lignes_import("competence;C11;Analyser;B9", &[]).unwrap_err().starts_with("Ligne 1"));
-        assert!(lignes_import("bloc;B1;a\nbloc;B1;b", &[]).unwrap_err().starts_with("Ligne 2"));
+        assert_eq!(
+            (ok.len(), ok[1].nature.as_str(), ok[1].parent_code.as_str()),
+            (2, "competence", "B1")
+        );
+        assert!(lignes_import("competence;C11;Analyser;B9", &[])
+            .unwrap_err()
+            .starts_with("Ligne 1"));
+        assert!(lignes_import("bloc;B1;a\nbloc;B1;b", &[])
+            .unwrap_err()
+            .starts_with("Ligne 2"));
         assert!(lignes_import("  \n", &[]).is_err());
     }
 }

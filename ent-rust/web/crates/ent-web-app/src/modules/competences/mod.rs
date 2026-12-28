@@ -17,14 +17,13 @@
 pub mod modele;
 
 use ent_types::competences::{
-    NouvelElementDto,
-    ElementDto, ReferentielDto, ReferentielNationalDto, VersionDetailDto,
+    ElementDto, NouvelElementDto, ReferentielDto, ReferentielNationalDto, VersionDetailDto,
 };
 use ent_types::referentiel_admin::{AnneeStatutDto, NiveauDto};
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    Alerte, Badge, Bouton, ChampTexte, ZoneTexte, EnTetePage, EtatVide, LienBouton, Niveau, Selection,
-    Squelette, TonEtat, Variante,
+    Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, LienBouton, Niveau, Selection,
+    Squelette, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -808,15 +807,20 @@ fn AjouterElement(
 
 /// Saisie d'un référentiel entier (un diplôme, par exemple) en collant les lignes d'un tableur.
 #[component]
-fn ImporterElements(version_id: Uuid, elements: Vec<ElementDto>, ecriture: Ecriture) -> impl IntoView {
+fn ImporterElements(
+    version_id: Uuid,
+    elements: Vec<ElementDto>,
+    ecriture: Ecriture,
+) -> impl IntoView {
     let elements = StoredValue::new(elements);
     let texte = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
     let importer = Callback::new(move |_| {
-        let lignes = match elements.with_value(|ex| modele::lignes_import(&texte.get_untracked(), ex)) {
-            Ok(l) => l,
-            Err(m) => return erreur.set(Some(m)),
-        };
+        let lignes =
+            match elements.with_value(|ex| modele::lignes_import(&texte.get_untracked(), ex)) {
+                Ok(l) => l,
+                Err(m) => return erreur.set(Some(m)),
+            };
         erreur.set(None);
         let mut ids: std::collections::HashMap<String, Uuid> =
             elements.with_value(|ex| ex.iter().map(|e| (e.code.clone(), e.id)).collect());
@@ -838,7 +842,10 @@ fn ImporterElements(version_id: Uuid, elements: Vec<ElementDto>, ecriture: Ecrit
                         ids.insert(e.code.clone(), e.id);
                     }
                     Err(e) => {
-                        erreur.set(Some(format!("Arrêt à la ligne {} : {faits} élément(s) sur {total} déjà ajouté(s).", l.numero)));
+                        erreur.set(Some(format!(
+                            "Arrêt à la ligne {} : {faits} élément(s) sur {total} déjà ajouté(s).",
+                            l.numero
+                        )));
                         return Err(e);
                     }
                 }

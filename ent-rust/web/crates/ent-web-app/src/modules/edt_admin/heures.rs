@@ -27,7 +27,12 @@ pub fn resume(l: &LigneHeuresAnnuellesDto) -> String {
         e if e > 0 => format!("il manque {}", heures(e)),
         e => format!("{} en plus", heures(-e)),
     };
-    format!("Dues {}, faites {}, à l'emploi du temps {} : {fin}", heures(l.dues_min), heures(l.faites_min), heures(l.placees_min))
+    format!(
+        "Dues {}, faites {}, à l'emploi du temps {} : {fin}",
+        heures(l.dues_min),
+        heures(l.faites_min),
+        heures(l.placees_min)
+    )
 }
 
 #[component]
@@ -46,7 +51,11 @@ pub fn HeuresAnnee() -> impl IntoView {
         }
     });
     let voir = move |_| {
-        demande.set(Uuid::parse_str(&annee.get_untracked()).ok().map(|a| (a, semaines.get_untracked().trim().parse().ok())));
+        demande.set(
+            Uuid::parse_str(&annee.get_untracked())
+                .ok()
+                .map(|a| (a, semaines.get_untracked().trim().parse().ok())),
+        );
     };
     view! {
         <section class="ra-section" aria-labelledby="edt-heures">

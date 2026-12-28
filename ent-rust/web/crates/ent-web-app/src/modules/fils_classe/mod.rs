@@ -42,11 +42,17 @@ fn nouvel_id() -> Uuid {
 }
 
 fn options_motifs() -> Vec<(String, String)> {
-    MOTIFS.iter().map(|(c, l)| ((*c).to_string(), (*l).to_string())).collect()
+    MOTIFS
+        .iter()
+        .map(|(c, l)| ((*c).to_string(), (*l).to_string()))
+        .collect()
 }
 
 fn libelle_motif(code: &str) -> &'static str {
-    MOTIFS.iter().find(|(c, _)| *c == code).map_or("Autre", |(_, l)| *l)
+    MOTIFS
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map_or("Autre", |(_, l)| *l)
 }
 
 fn libelle_nature(nature: &str) -> &'static str {
@@ -61,7 +67,11 @@ fn libelle_nature(nature: &str) -> &'static str {
 fn etiquettes(f: &FilClasse) -> String {
     let mut v = vec![format!("{} {}", libelle_nature(&f.nature), f.classe)];
     if f.non_lus > 0 {
-        v.push(if f.non_lus == 1 { "1 non lu".into() } else { format!("{} non lus", f.non_lus) });
+        v.push(if f.non_lus == 1 {
+            "1 non lu".into()
+        } else {
+            format!("{} non lus", f.non_lus)
+        });
     }
     if f.signalements > 0 {
         v.push(format!("{} signalement(s) à traiter", f.signalements));
@@ -81,7 +91,8 @@ fn etiquettes(f: &FilClasse) -> String {
 #[component]
 pub fn PageFilsClasse() -> impl IntoView {
     let fils = LocalResource::new(|| async { session::client().fils_classe().await });
-    let ouvrables = LocalResource::new(|| async { session::client().fils_classe_ouvrables().await });
+    let ouvrables =
+        LocalResource::new(|| async { session::client().fils_classe_ouvrables().await });
     relire_toutes_les(30, Callback::new(move |_| fils.refetch()));
     view! {
         <Title text="Fils de classe"/>
@@ -121,14 +132,23 @@ fn Ouvrir(classes: Vec<ClasseOuvrableFil>) -> impl IntoView {
     let nature = RwSignal::new("classe".to_string());
     let titre = RwSignal::new(String::new());
     let message = RwSignal::new(String::new());
-    let options: Vec<(String, String)> = std::iter::once((String::new(), "Choisir une classe".to_string()))
-        .chain(classes.iter().map(|c| (c.classe_id.to_string(), c.libelle.clone())))
-        .collect();
+    let options: Vec<(String, String)> =
+        std::iter::once((String::new(), "Choisir une classe".to_string()))
+            .chain(
+                classes
+                    .iter()
+                    .map(|c| (c.classe_id.to_string(), c.libelle.clone())),
+            )
+            .collect();
     // Ce qui existe déjà pour la classe choisie, et le nombre de délégués : on le dit avant d'envoyer.
     let conseil = move || {
         let id = classe.get().parse::<Uuid>().ok()?;
         let c = classes.iter().find(|c| c.classe_id == id)?.clone();
-        let existant = if nature.get() == "delegues" { c.fil_delegues_id } else { c.fil_classe_id };
+        let existant = if nature.get() == "delegues" {
+            c.fil_delegues_id
+        } else {
+            c.fil_classe_id
+        };
         Some(match existant {
             Some(f) => view! { <p>"Ce fil est déjà ouvert : "<a href=format!("{BASE}/{f}")>"y aller"</a></p> }.into_any(),
             None if nature.get() == "delegues" && c.delegues == 0 => view! {
@@ -144,13 +164,17 @@ fn Ouvrir(classes: Vec<ClasseOuvrableFil>) -> impl IntoView {
         };
         let m = message.get_untracked().trim().to_string();
         if m.is_empty() {
-            ecriture.erreur.set(Some("Écrivez un premier message.".into()));
+            ecriture
+                .erreur
+                .set(Some("Écrivez un premier message.".into()));
             return;
         }
         let (n, t) = (nature.get_untracked(), titre.get_untracked());
         let aller = aller.clone();
         ecriture.lancer(async move {
-            let id = session::client().fils_classe_ouvrir(c, &n, t.trim(), &m).await?;
+            let id = session::client()
+                .fils_classe_ouvrir(c, &n, t.trim(), &m)
+                .await?;
             aller(&format!("{BASE}/{id}"), Default::default());
             Ok("Fil ouvert.".to_string())
         });
@@ -186,7 +210,8 @@ pub fn PageFilClasse() -> impl IntoView {
 
 #[component]
 fn Fil(id: Uuid) -> impl IntoView {
-    let detail = LocalResource::new(move || async move { session::client().fils_classe_detail(id).await });
+    let detail =
+        LocalResource::new(move || async move { session::client().fils_classe_detail(id).await });
     let messages = LocalResource::new(move || async move {
         let api = session::client();
         let l = api.fils_classe_messages(id, None).await?;
@@ -238,7 +263,12 @@ fn Corps(
         });
     };
     let moderer = detail.peut_moderer;
-    let (muet, quitte, ouvertes, clos) = (detail.fil.muet, detail.fil.quitte, detail.fil.reponses_ouvertes, detail.fil.clos);
+    let (muet, quitte, ouvertes, clos) = (
+        detail.fil.muet,
+        detail.fil.quitte,
+        detail.fil.reponses_ouvertes,
+        detail.fil.clos,
+    );
     let noms = detail
         .participants
         .iter()
@@ -322,8 +352,17 @@ fn Bulle(m: MessageFilClasse, moderer: bool, ecriture: Ecriture) -> impl IntoVie
     let id = m.id;
     let occupe = Signal::derive(move || ecriture.en_cours.get());
     let motif = RwSignal::new("moquerie".to_string());
-    let de_qui = if m.auteur_eleve { format!("{} (élève)", m.auteur) } else { m.auteur.clone() };
-    let signales = m.signalements.iter().map(|c| libelle_motif(c)).collect::<Vec<_>>().join(", ");
+    let de_qui = if m.auteur_eleve {
+        format!("{} (élève)", m.auteur)
+    } else {
+        m.auteur.clone()
+    };
+    let signales = m
+        .signalements
+        .iter()
+        .map(|c| libelle_motif(c))
+        .collect::<Vec<_>>()
+        .join(", ");
     let peut_retirer = !m.retire && (moderer || m.de_moi);
     let peut_signaler = !m.retire && !m.de_moi;
     view! {

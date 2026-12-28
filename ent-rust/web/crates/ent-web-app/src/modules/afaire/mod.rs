@@ -151,7 +151,10 @@ const MOTIFS_REGLE: [(&str, &str); 5] = [
 ];
 
 fn options_motifs_regle() -> Vec<(String, String)> {
-    MOTIFS_REGLE.iter().map(|(c, l)| ((*c).to_string(), (*l).to_string())).collect()
+    MOTIFS_REGLE
+        .iter()
+        .map(|(c, l)| ((*c).to_string(), (*l).to_string()))
+        .collect()
 }
 
 /// Tâche créée par une règle de l'établissement : la dire inutile (elle est retirée) ou demander la révision de la règle.
@@ -160,7 +163,9 @@ fn RetourRegle(tache: Uuid, ecriture: Ecriture) -> impl IntoView {
     let motif = RwSignal::new(MOTIFS_REGLE[0].0.to_string());
     let envoyer = move |nature: &'static str, message: &'static str| {
         ecriture.lancer(async move {
-            session::client().regle_retour(tache, nature, &motif.get_untracked()).await?;
+            session::client()
+                .regle_retour(tache, nature, &motif.get_untracked())
+                .await?;
             Ok(message.to_string())
         })
     };
