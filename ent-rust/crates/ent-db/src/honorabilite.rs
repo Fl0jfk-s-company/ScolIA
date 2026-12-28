@@ -1,4 +1,4 @@
-//! **Contrôle d'honorabilité** de tout adulte au contact des élèves (migration 7920). La loi adoptée le 17 décembre 2026
+//! **Contrôle d'honorabilité** de tout adulte au contact des élèves (migration 7930). La loi adoptée le 17 décembre 2026
 //! impose un contrôle avant la prise de fonctions puis au moins une fois par an ; tant qu'elle n'est pas en application,
 //! ce module **informe** (qui reste à vérifier, ce qui arrive à échéance) et ne bloque personne. La garde de nuit de
 //! l'internat (réglage `garde_honorabilite`) lit ces vérifications en plus des siennes.
@@ -211,7 +211,7 @@ impl PgEnt {
             })?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let connu: bool = match b.user_id {
-            Some(u) => sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 AND role NOT IN ('parent', 'eleve'))")
+            Some(u) => sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 AND role NOT IN ('parent', 'eleve') AND etat <> 'ferme')")
                 .bind(etab).bind(u).fetch_one(&mut *tx).await,
             None => sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_hono_personne WHERE etablissement_id = $1 AND id = $2 AND retire_le IS NULL)")
                 .bind(etab).bind(b.personne_id).fetch_one(&mut *tx).await,
@@ -249,26 +249,31 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        // La dernière saisie fait foi, qu'elle vienne d'ici ou de l'internat (migration 7257).
+        // La dernière saisie fait foi, qu'elle vienne d'ici ou de l'internat (migration 7257) ; l'internat admet des
+        // échéances plus longues, ramenées ici à la durée réglée. Un accès fermé (départ) sort du suivi.
         let lignes: Vec<Ligne> = sqlx::query_as(
             "WITH v AS (
                 SELECT user_id, personne_id, statut, origine, verifie_le, echeance, saisi_le
                   FROM ent_hono_verification WHERE etablissement_id = $1
                 UNION ALL
-                SELECT user_id, NULL::uuid, statut, 'attestation', verifie_le, echeance, saisi_le
+                SELECT user_id, NULL::uuid, statut, 'attestation', verifie_le,
+                       LEAST(echeance, (verifie_le + make_interval(months => $2))::date), saisi_le
                   FROM ent_internat_honorabilite WHERE etablissement_id = $1),
              d AS (SELECT DISTINCT ON (user_id, personne_id) * FROM v ORDER BY user_id, personne_id, saisi_le DESC)
              SELECT m.user_id, NULL::uuid AS personne_id, COALESCE(u.display_name, u.email) AS nom, m.role AS categorie,
                     d.statut, d.origine, d.verifie_le, d.echeance
                FROM ent_membership m JOIN ent_user u ON u.id = m.user_id
                LEFT JOIN d ON d.user_id = m.user_id
-              WHERE m.etablissement_id = $1 AND m.role NOT IN ('parent', 'eleve')
+              WHERE m.etablissement_id = $1 AND m.role NOT IN ('parent', 'eleve') AND m.etat <> 'ferme'
+                AND (m.date_fin IS NULL OR m.date_fin >= $3)
              UNION ALL
              SELECT NULL::uuid, p.id, p.nom || ' ' || p.prenom, p.categorie, d.statut, d.origine, d.verifie_le, d.echeance
                FROM ent_hono_personne p LEFT JOIN d ON d.personne_id = p.id
               WHERE p.etablissement_id = $1 AND p.retire_le IS NULL",
         )
         .bind(etab)
+        .bind(i32::from(regl.validite_mois))
+        .bind(jour)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;

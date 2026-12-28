@@ -1147,14 +1147,14 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Personne,
         ));
     }
-    if droits.personnel && moteur.a("personnels.confidentiel.gerer") {
+    if droits.personnel && moteur.a_etablissement("personnels.confidentiel.gerer") {
         v.push(entree(
             "Honorabilité",
             ADRESSE_HONORABILITE,
             NomIcone::Personne,
         ));
     }
-    if droits.personnel && moteur.a("eleves.exporter") {
+    if droits.personnel && moteur.a_etablissement("eleves.exporter") {
         v.push(entree(
             "Listes aux mairies",
             ADRESSE_LISTES_MAIRIE,

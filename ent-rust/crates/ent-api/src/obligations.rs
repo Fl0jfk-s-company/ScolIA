@@ -1,5 +1,5 @@
-//! Routes des obligations légales : contrôle d'honorabilité (`/obligations/honorabilite…`, migration 7920) et listes
-//! des élèves aux mairies (`/obligations/mairie…`, migration 7921). L'autorité est `ent-db`.
+//! Routes des obligations légales : contrôle d'honorabilité (`/obligations/honorabilite…`, migration 7930) et listes
+//! des élèves aux mairies (`/obligations/mairie…`, migration 7931). L'autorité est `ent-db`.
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;

@@ -1,4 +1,4 @@
--- 7920 — Contrôle d'honorabilité des adultes au contact des élèves (loi relative à la protection des enfants, adoptée
+-- 7930 — Contrôle d'honorabilité des adultes au contact des élèves (loi relative à la protection des enfants, adoptée
 -- le 17 décembre 2026 : avant la prise de fonctions puis au moins une fois par an ; décrets attendus, application au plus
 -- tard au 1er septembre 2028). Couvre personnels, bénévoles, intervenants et accompagnateurs.
 -- SEULS le statut, l'origine, la date et l'échéance sont enregistrés : jamais le contenu d'un casier, ni pièce, ni

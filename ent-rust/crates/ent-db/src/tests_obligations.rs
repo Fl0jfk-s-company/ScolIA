@@ -1,4 +1,4 @@
-//! Contrôle d'honorabilité (7920) et listes aux mairies (7921), contre PostgreSQL (labo). Chaque test travaille dans un
+//! Contrôle d'honorabilité (7930) et listes aux mairies (7931), contre PostgreSQL (labo). Chaque test travaille dans un
 //! établissement supplémentaire.
 
 use super::*;
@@ -173,6 +173,53 @@ async fn honorabilite_de_bout_en_bout() {
     .await
     .expect("réglage");
 
+    // Même vérification pour l'internat : la garde de nuit et sa liste lisent les deux saisies.
+    assert!(ent
+        .honorabilite_lister_a(etab, dir.0, dir.1, maintenant)
+        .await
+        .expect("internat")
+        .iter()
+        .any(|h| h.user_id == prof.0 && h.a_jour));
+    // Une échéance de plusieurs années saisie à l'internat ne dispense pas du contrôle annuel.
+    ent.honorabilite_enregistrer_a(
+        etab,
+        dir.0,
+        dir.1,
+        &ent_types::internat_pilotage::HonorabiliteSaisieDto {
+            user_id: prof.0,
+            statut: "valide".into(),
+            verifie_le: jour - Duration::days(400),
+            echeance: jour + Duration::days(400),
+        },
+        maintenant,
+    )
+    .await
+    .expect("internat");
+    let etat_du_prof = |l: Vec<AdulteHonorabiliteDto>| {
+        l.into_iter()
+            .find(|a| a.user_id == Some(prof.0))
+            .map(|a| a.etat)
+    };
+    let l = ent
+        .hono_lister_for_actor(etab, dir.0, dir.1, maintenant)
+        .await
+        .expect("liste");
+    assert_eq!(etat_du_prof(l).as_deref(), Some("echue"));
+    // Parti (accès fermé) : il n'est plus à vérifier.
+    sqlx::query(
+        "UPDATE ent_membership SET etat = 'ferme' WHERE etablissement_id = $1 AND user_id = $2",
+    )
+    .bind(etab)
+    .bind(prof.0)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let l = ent
+        .hono_lister_for_actor(etab, dir.0, dir.1, maintenant)
+        .await
+        .expect("liste");
+    assert_eq!(etat_du_prof(l), None);
+
     ent.hono_retirer_adulte_for_actor(etab, dir.0, dir.1, id)
         .await
         .expect("retrait");
@@ -260,6 +307,26 @@ async fn liste_mairie_par_commune() {
         Some(("75056", "Paris")),
     )
     .await;
+    let cache = enfant(
+        &ent,
+        etab,
+        "Mairie-Confidentiel",
+        ne(8),
+        entree,
+        Some(("75056", "PARIS")),
+    )
+    .await;
+    sqlx::query("INSERT INTO ent_eleve_confidentialite (id, etablissement_id, eleve_id, motif_scelle, du) VALUES ($1,$2,$3,'enc:v1:essai',$4)")
+        .bind(Uuid::new_v4()).bind(etab).bind(cache).bind(entree).execute(ent.pool_verif()).await.unwrap();
+    let autre_graphie = enfant(
+        &ent,
+        etab,
+        "Mairie-Z",
+        ne(8),
+        entree,
+        Some(("75056", "PARIS")),
+    )
+    .await;
     enfant(&ent, etab, "Mairie-SansAdresse", ne(8), entree, None).await;
     enfant(&ent, etab, "Mairie-SansNaissance", None, entree, None).await;
 
@@ -294,6 +361,23 @@ async fn liste_mairie_par_commune() {
         .sans_naissance
         .iter()
         .any(|n| n.starts_with("Mairie-SansNaissance")));
+    assert!(
+        l.communes
+            .iter()
+            .flat_map(|c| &c.enfants)
+            .all(|e| e.eleve_id != cache),
+        "dossier confidentiel : jamais écrit, même pour la direction"
+    );
+    assert_eq!(l.a_traiter_a_part, 1);
+    assert_eq!(
+        l.communes
+            .iter()
+            .filter(|c| c.commune_cog == "75056")
+            .count(),
+        1,
+        "une commune, une liste"
+    );
+    assert!(paris.enfants.iter().any(|e| e.eleve_id == autre_graphie));
     assert!(paris.envoye_le.is_none());
 
     let envoi = EnvoiMairieBody {

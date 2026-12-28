@@ -77,8 +77,12 @@ impl PgEnt {
         sqlx::query("INSERT INTO ent_internat_honorabilite_lecture (id, etablissement_id, lu_par) VALUES ($1,$2,$3)")
             .bind(Uuid::new_v4()).bind(etab).bind(actor).execute(&mut *tx).await.map_err(db)?;
         let l: Vec<(Uuid, String, NaiveDate, NaiveDate)> = sqlx::query_as(
-            "SELECT DISTINCT ON (user_id) user_id, statut, verifie_le, echeance FROM ent_internat_honorabilite \
-              WHERE etablissement_id = $1 ORDER BY user_id, saisi_le DESC")
+            "SELECT DISTINCT ON (user_id) user_id, statut, verifie_le, echeance FROM ( \
+                 SELECT user_id, statut, verifie_le, echeance, saisi_le FROM ent_internat_honorabilite WHERE etablissement_id = $1 \
+                 UNION ALL \
+                 SELECT user_id, statut, verifie_le, echeance, saisi_le FROM ent_hono_verification \
+                  WHERE etablissement_id = $1 AND user_id IS NOT NULL) v \
+              ORDER BY user_id, saisi_le DESC")
             .bind(etab).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()

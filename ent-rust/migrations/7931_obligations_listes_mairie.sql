@@ -1,4 +1,4 @@
--- 7921 — Listes des élèves aux mairies (code de l'éducation, art. L131-6 et R131-3 : déclaration des enfants soumis à
+-- 7931 — Listes des élèves aux mairies (code de l'éducation, art. L131-6 et R131-3 : déclaration des enfants soumis à
 -- l'obligation scolaire dans les huit jours de la rentrée, puis état des mutations à la fin de chaque mois).
 -- L'ENT produit la liste par commune de résidence ; l'envoi reste humain : cette table garde la trace (quoi, quand, qui,
 -- combien), jamais les noms. Ajout seul. Additive et rejouable.

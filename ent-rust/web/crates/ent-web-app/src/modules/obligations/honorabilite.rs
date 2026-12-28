@@ -19,7 +19,11 @@ use crate::noyau::session;
 #[component]
 pub fn PageHonorabilite() -> impl IntoView {
     let moteur = use_droits_moteur();
-    let autorise = Memo::new(move |_| moteur.get().a("personnels.confidentiel.gerer"));
+    let autorise = Memo::new(move |_| {
+        moteur
+            .get()
+            .a_etablissement("personnels.confidentiel.gerer")
+    });
     view! {
         <Title text="Contrôle d'honorabilité"/>
         <EnTetePage

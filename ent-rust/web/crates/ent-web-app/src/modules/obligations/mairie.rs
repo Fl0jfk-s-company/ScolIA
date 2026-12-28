@@ -19,7 +19,7 @@ use crate::noyau::telechargement::enregistrer_telechargement;
 #[component]
 pub fn PageListesMairie() -> impl IntoView {
     let moteur = use_droits_moteur();
-    let autorise = Memo::new(move |_| moteur.get().a("eleves.exporter"));
+    let autorise = Memo::new(move |_| moteur.get().a_etablissement("eleves.exporter"));
     view! {
         <Title text="Listes aux mairies"/>
         <EnTetePage

@@ -1,4 +1,4 @@
-//! **Listes des élèves aux mairies** (migration 7921 ; code de l'éducation, art. L131-6 et R131-3) : liste de rentrée
+//! **Listes des élèves aux mairies** (migration 7931 ; code de l'éducation, art. L131-6 et R131-3) : liste de rentrée
 //! des enfants soumis à l'obligation scolaire, par commune de résidence, puis état mensuel des mutations. L'ENT produit
 //! la liste et garde la trace de l'envoi ; il n'envoie rien.
 //!
@@ -20,12 +20,14 @@ use crate::tenant_tx::TenantTx;
 pub const NATURES: [&str; 2] = ["rentree", "mutations"];
 
 /// L'enfant est-il soumis à l'obligation scolaire au jour `d` ? De la rentrée de l'année civile de ses trois ans
-/// jusqu'à ses seize ans révolus.
-pub fn sous_obligation(naissance: NaiveDate, d: NaiveDate) -> bool {
-    let rentree = if d.month() >= 9 {
-        d.year()
-    } else {
-        d.year() - 1
+/// jusqu'à ses seize ans révolus. `debut_annee` : premier jour de l'année scolaire de l'établissement, s'il est connu (la
+/// rentrée tombe en août à La Réunion ou à Mayotte) ; sinon, septembre.
+pub fn sous_obligation(naissance: NaiveDate, d: NaiveDate, debut_annee: Option<NaiveDate>) -> bool {
+    let rentree = match debut_annee {
+        Some(r) if d >= r => r.year(),
+        Some(r) => r.year() - 1,
+        None if d.month() >= 9 => d.year(),
+        None => d.year() - 1,
     };
     let seize = naissance
         .checked_add_months(Months::new(16 * 12))
@@ -87,8 +89,30 @@ impl Adresse {
 }
 
 impl PgEnt {
-    /// La liste d'une nature : `periode` est la date d'arrêt (rentrée) ou un jour du mois (mutations).
+    /// La liste demandée à l'écran : chaque lecture laisse une trace, comme tout export nominatif d'élèves.
     pub async fn mairie_liste_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        nature: &str,
+        periode: NaiveDate,
+    ) -> Result<ListeMairieDto, EntDbError> {
+        let l = self
+            .mairie_liste(etab, actor, role, nature, periode)
+            .await?;
+        let nb: usize = l.communes.iter().map(|c| c.enfants.len()).sum();
+        let libelle = format!(
+            "Liste des élèves pour les mairies ({nature}, {}, {nb} lignes)",
+            l.periode
+        );
+        self.tracer_consultation(etab, actor, role, None, "liste_mairie", &libelle, false)
+            .await?;
+        Ok(l)
+    }
+
+    /// La liste d'une nature : `periode` est la date d'arrêt (rentrée) ou un jour du mois (mutations).
+    async fn mairie_liste(
         &self,
         etab: Uuid,
         actor: Uuid,
@@ -107,20 +131,15 @@ impl PgEnt {
         } else {
             (periode, periode)
         };
-        let profil = {
-            let mut c = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-            let p = self.profil_champs_conn(&mut c, etab, actor, role).await?;
-            c.commit().await.map_err(db)?;
-            p
-        };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
 
+        // Au dernier jour du mois : l'écran renvoie le premier, qui peut précéder la rentrée.
         let rentree: Option<NaiveDate> = sqlx::query_scalar(
             "SELECT date_debut FROM ent_annee_scolaire WHERE etablissement_id = $1 AND $2 BETWEEN date_debut AND date_fin \
               ORDER BY date_debut DESC LIMIT 1",
         )
         .bind(etab)
-        .bind(periode)
+        .bind(fin)
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
@@ -166,11 +185,12 @@ impl PgEnt {
         .map_err(db)?;
 
         let ids: Vec<Uuid> = eleves.iter().map(|e| e.id).collect();
-        let mut caches: HashSet<Uuid> = self
-            .proteges_caches_conn(&mut tx, etab, role, &profil, &ids)
-            .await?;
-        let adresse_protegee: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT DISTINCT e.id FROM ent_eleve e
+        // Pour tous, direction comprise : la liste sort de l'établissement.
+        let caches: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT e.id FROM ent_eleve e
+              WHERE e.etablissement_id = $1 AND e.id = ANY($2) AND ent_eleve_confidentiel($1, e.id)
+             UNION
+             SELECT e.id FROM ent_eleve e
                JOIN ent_adresse_protegee a ON a.etablissement_id = e.etablissement_id
                JOIN ent_personne pp ON pp.etablissement_id = a.etablissement_id AND pp.id = a.personne_id
               WHERE e.etablissement_id = $1 AND e.id = ANY($2) AND (pp.eleve_id = e.id OR EXISTS (
@@ -184,7 +204,7 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        caches.extend(adresse_protegee);
+        let caches: HashSet<Uuid> = caches.into_iter().collect();
 
         // Résidence : le foyer de l'enfant s'il en a un, sinon ceux de ses liens (en alternance : les deux). La
         // domiciliation l'emporte sur le lieu de vie (R-A5).
@@ -199,7 +219,7 @@ impl PgEnt {
                      UNION
                      SELECT l.eleve_id, l.foyer_id, 1 FROM ent_eleve_lien l
                       WHERE l.etablissement_id = $1 AND l.eleve_id = ANY($2) AND l.foyer_id IS NOT NULL
-                        AND l.autorite_parentale) f
+                        AND l.autorite_parentale AND l.suspendu_le IS NULL AND (l.date_fin IS NULL OR l.date_fin >= $3)) f
                JOIN ent_foyer_adresse fa ON fa.etablissement_id = $1 AND fa.foyer_id = f.foyer_id
                 AND fa.du <= $3 AND (fa.au IS NULL OR fa.au >= $3)
                JOIN ent_adresse a ON a.etablissement_id = fa.etablissement_id AND a.id = fa.adresse_id
@@ -220,7 +240,7 @@ impl PgEnt {
             "SELECT l.eleve_id, p.nom, p.prenom, p.adresse FROM ent_eleve_lien l
                JOIN ent_personne p ON p.etablissement_id = l.etablissement_id AND p.id = l.personne_id AND p.fusionnee_dans IS NULL
               WHERE l.etablissement_id = $1 AND l.eleve_id = ANY($2) AND l.autorite_parentale
-                AND (l.date_fin IS NULL OR l.date_fin >= $3)
+                AND l.suspendu_le IS NULL AND (l.date_fin IS NULL OR l.date_fin >= $3)
               ORDER BY p.nom, p.prenom",
         )
         .bind(etab)
@@ -251,7 +271,7 @@ impl PgEnt {
         let envois: HashMap<String, NaiveDate> = envois.into_iter().collect();
         tx.commit().await.map_err(db)?;
 
-        let mut communes: BTreeMap<(String, String), Vec<EnfantMairieDto>> = BTreeMap::new();
+        let mut communes: BTreeMap<String, (String, Vec<EnfantMairieDto>)> = BTreeMap::new();
         let (mut sans_commune, mut sans_naissance, mut a_part) = (Vec::new(), Vec::new(), 0_i64);
         for e in eleves {
             let nom_complet = format!("{} {}", e.nom, e.prenom);
@@ -270,7 +290,7 @@ impl PgEnt {
                 (false, true) => e.date_entree.unwrap_or(fin),
                 _ => fin,
             };
-            if !sous_obligation(naissance, jour) {
+            if !sous_obligation(naissance, jour, rentree) {
                 continue;
             }
             if caches.contains(&e.id) {
@@ -288,11 +308,14 @@ impl PgEnt {
                 continue;
             }
             for a in ads {
-                let cle = (
-                    a.commune_libelle.clone().unwrap_or_default(),
-                    a.cog.clone().unwrap_or_default(),
-                );
-                communes.entry(cle).or_default().push(EnfantMairieDto {
+                // Une commune, une liste, même si son nom est écrit de plusieurs façons.
+                let (libelle, enfants) = communes
+                    .entry(a.cog.clone().unwrap_or_default())
+                    .or_default();
+                if libelle.is_empty() {
+                    *libelle = a.commune_libelle.clone().unwrap_or_default();
+                }
+                enfants.push(EnfantMairieDto {
                     eleve_id: e.id,
                     nom: e.nom.clone(),
                     prenom: e.prenom.clone(),
@@ -316,19 +339,21 @@ impl PgEnt {
         } else {
             rentree.and_then(|r| r.checked_add_days(Days::new(8)))
         };
+        let mut communes: Vec<CommuneMairieDto> = communes
+            .into_iter()
+            .map(|(commune_cog, (commune, enfants))| CommuneMairieDto {
+                envoye_le: envois.get(&commune_cog).copied(),
+                commune_cog,
+                commune,
+                enfants,
+            })
+            .collect();
+        communes.sort_by(|a, b| (&a.commune, &a.commune_cog).cmp(&(&b.commune, &b.commune_cog)));
         Ok(ListeMairieDto {
             nature: nature.to_string(),
             periode: debut,
             echeance,
-            communes: communes
-                .into_iter()
-                .map(|((commune, commune_cog), enfants)| CommuneMairieDto {
-                    envoye_le: envois.get(&commune_cog).copied(),
-                    commune_cog,
-                    commune,
-                    enfants,
-                })
-                .collect(),
+            communes,
             sans_commune,
             sans_naissance,
             a_traiter_a_part: a_part,
@@ -348,7 +373,7 @@ impl PgEnt {
             return Err(refus("la date d'envoi est passée ou du jour"));
         }
         let liste = self
-            .mairie_liste_for_actor(etab, actor, role, &b.nature, b.periode)
+            .mairie_liste(etab, actor, role, &b.nature, b.periode)
             .await?;
         let nb = liste
             .communes
@@ -385,17 +410,21 @@ mod tests {
     #[test]
     fn l_obligation_va_de_la_rentree_des_trois_ans_aux_seize_ans() {
         // Né en décembre 2023 : trois ans dans l'année civile 2026, soumis dès la rentrée 2026.
-        assert!(sous_obligation(d(2023, 12, 31), d(2026, 9, 1)));
-        assert!(!sous_obligation(d(2024, 1, 1), d(2026, 9, 1)));
+        assert!(sous_obligation(d(2023, 12, 31), d(2026, 9, 1), None));
+        assert!(!sous_obligation(d(2024, 1, 1), d(2026, 9, 1), None));
         assert!(
-            !sous_obligation(d(2023, 12, 31), d(2026, 6, 30)),
+            !sous_obligation(d(2023, 12, 31), d(2026, 6, 30), None),
             "année précédente"
         );
-        assert!(sous_obligation(d(2010, 10, 2), d(2026, 10, 1)));
+        assert!(sous_obligation(d(2010, 10, 2), d(2026, 10, 1), None));
         assert!(
-            !sous_obligation(d(2010, 10, 1), d(2026, 10, 1)),
+            !sous_obligation(d(2010, 10, 1), d(2026, 10, 1), None),
             "seize ans révolus"
         );
+        // Rentrée en août : les trois ans de l'année civile comptent dès ce jour, pas avant.
+        let aout = Some(d(2026, 8, 17));
+        assert!(sous_obligation(d(2023, 12, 31), d(2026, 8, 20), aout));
+        assert!(!sous_obligation(d(2023, 12, 31), d(2026, 8, 16), aout));
     }
 
     #[test]
