@@ -476,6 +476,13 @@ async fn envoi_ddfip_reserve_et_trace() {
         matches!(prof, Err(EntDbError::Forbidden)),
         "réservé à la comptabilité"
     );
+    crate::tests_paie_rh1::donner(
+        &ent,
+        etab,
+        cast.direction.user_id,
+        &["comptabilite.valider"],
+    )
+    .await;
     assert!(
         ent.ddfip_envoi_for_actor(etab, cast.direction.user_id, "direction", Uuid::new_v4())
             .await
