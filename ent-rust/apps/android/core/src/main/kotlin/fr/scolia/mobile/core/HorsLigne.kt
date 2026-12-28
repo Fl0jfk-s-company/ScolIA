@@ -180,8 +180,9 @@ class ClesIntention(private val nouvelleCle: () -> String = { java.util.UUID.ran
         /** Le serveur a peut-être exécuté (ou exécute encore) la demande : un nouvel essai doit garder la clé. */
         fun incertaine(e: ErreurApi): Boolean = when (e) {
             is ErreurApi.HorsLigne, is ErreurApi.Serveur, is ErreurApi.DebitDepasse, is ErreurApi.Format -> true
-            // Seul le 409 « en cours » est incertain ; un conflit métier (appel déjà clos…) est définitif.
-            is ErreurApi.Refus -> e.statut == 409 && e.code == "idempotence.en_cours"
+            // 409 « en cours » : issue inconnue. « non rejouable » (santé, finances, visio…) : la demande a déjà abouti, garder
+            // la clé évite qu'un troisième essai crée un doublon. Un conflit métier (appel déjà clos…) est définitif.
+            is ErreurApi.Refus -> e.statut == 409 && (e.code == "idempotence.en_cours" || e.code == "idempotence.non_rejouable")
             else -> false
         }
     }

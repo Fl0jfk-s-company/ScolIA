@@ -1,0 +1,13 @@
+{
+  "corps": [
+    {
+      "contexte": "seance",
+      "contexte_id": "00000000-0000-0000-0000-000000000001",
+      "debut": "2026-12-28T08:00:00Z",
+      "fin": "2026-12-28T09:00:00Z",
+      "hote": true
+    }
+  ],
+  "route": "GET /visio/du-jour",
+  "statut": 200
+}

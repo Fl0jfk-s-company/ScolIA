@@ -1,0 +1,31 @@
+{
+  "corps": [
+    {
+      "controle_interne": "conforme",
+      "donnee_le": "2026-12-14T08:00:00Z",
+      "donnee_par": "00000000-0000-0000-0000-000000000004",
+      "duree_minutes": null,
+      "echeance": "2027-01-05",
+      "eleve_id": "00000000-0000-0000-0000-000000000002",
+      "eleve_nom": "Lina Durand",
+      "etat": "donnee",
+      "etat_motif": null,
+      "fait_constate": true,
+      "id": "00000000-0000-0000-0000-000000000001",
+      "incident_id": null,
+      "motif_famille": "Bavardages répétés",
+      "motif_interne": null,
+      "nature": "devoir",
+      "numero": "P-2026-001",
+      "seance_debut": null,
+      "seance_fin": null,
+      "seance_id": null,
+      "seance_lieu": null,
+      "travail": "Exercices 3 et 4",
+      "type_id": "00000000-0000-0000-0000-000000000003",
+      "type_libelle": "Devoir supplémentaire"
+    }
+  ],
+  "route": "GET /discipline/punitions/miennes",
+  "statut": 200
+}

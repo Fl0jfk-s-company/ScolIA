@@ -1,0 +1,4 @@
+# Mes punitions et punitions à suivre (socle 13, D2). Replanifier, lever et annuler restent sur le web.
+GET /discipline/punitions/miennes
+GET /discipline/punitions/a-suivre
+POST /discipline/punitions/{id}/effectuee

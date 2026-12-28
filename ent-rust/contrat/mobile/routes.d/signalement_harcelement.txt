@@ -1,0 +1,3 @@
+# Signaler un harcèlement (socle 13, D9) : tout compte de l'établissement. Le traitement des signalements reste sur le web.
+GET /discipline/signalements/miens
+POST /discipline/signalements

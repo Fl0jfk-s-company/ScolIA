@@ -544,3 +544,117 @@ async fn invite_entrer(State(s): State<AppState>, Json(b): Json<Invite>) -> Res<
         },
     }))
 }
+
+#[cfg(test)]
+mod tests_contrat_mobile {
+    use super::*;
+    use ent_db::{AppelEntrant, EtatClasse, ParticipantVisio, SalleDuJour};
+    use std::path::PathBuf;
+
+    /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que ces types sérialisent.
+    /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
+    fn verifier(nom: &str, route: &str, corps: serde_json::Value) {
+        let attendu = serde_json::json!({ "route": route, "statut": 200, "corps": corps });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../contrat/mobile/visio/{nom}.json"));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}"))).unwrap();
+        assert_eq!(lu, attendu, "fixture {nom}");
+    }
+
+    fn v<T: Serialize>(t: T) -> serde_json::Value {
+        serde_json::to_value(t).unwrap()
+    }
+
+    #[test]
+    fn fixtures_mobiles_identiques_aux_types() {
+        let id = |n: u128| Uuid::from_u128(n);
+        let le = |s: &str| s.parse::<chrono::DateTime<Utc>>().unwrap();
+        verifier(
+            "du_jour",
+            "GET /visio/du-jour",
+            v(vec![SalleDuJour {
+                contexte: "seance",
+                contexte_id: id(1),
+                debut: le("2026-12-28T08:00:00Z"),
+                fin: le("2026-12-28T09:00:00Z"),
+                hote: true,
+            }]),
+        );
+        verifier(
+            "entrants",
+            "GET /visio/appels/entrants",
+            v(vec![AppelEntrant {
+                appel_id: id(2),
+                conversation_id: id(3),
+                appelant: "Claire Martin".into(),
+                le: le("2026-12-28T08:00:00Z"),
+            }]),
+        );
+        for (nom, etat, url, jeton) in [
+            ("entree_attente", "attente", None, None),
+            ("entree_admis", "admis", Some("wss://visio.scolia.fr"), Some("jeton-de-test")),
+        ] {
+            verifier(
+                nom,
+                "POST /visio/salles/{contexte}/{id}/rejoindre",
+                v(EntreeSalleDto {
+                    etat,
+                    session_id: Some(id(4)),
+                    url: url.map(Into::into),
+                    salle: url.map(|_| "seance-0001".into()),
+                    jeton: jeton.map(Into::into),
+                    role: url.map(|_| "hote"),
+                }),
+            );
+        }
+        let personne = |n, nom: &str, role: &str, admis| ParticipantVisio {
+            personne_id: id(n),
+            nom: nom.into(),
+            role: role.into(),
+            invite: false,
+            admis,
+            main_levee: false,
+            parole_retiree: false,
+            partage_autorise: false,
+            interprete: false,
+        };
+        verifier(
+            "etat",
+            "GET /visio/sessions/{id}",
+            v(EtatClasse {
+                session_id: id(4),
+                fin_prevue: le("2026-12-28T09:00:00Z"),
+                role: "hote",
+                verrouillee: false,
+                chat_ouvert: true,
+                micros_verrouilles: false,
+                cameras_verrouillees: false,
+                support_element_id: None,
+                participants: vec![personne(5, "Claire Martin", "hote", true), personne(6, "Paul Durand", "participant", false)],
+                messages: vec![],
+                signalements: vec![],
+                sous_groupe_id: None,
+            }),
+        );
+        verifier(
+            "creneaux_enseignant",
+            "GET /rencontres/mes-creneaux",
+            v(vec![ent_types::communication::LignePlanningDto {
+                creneau_id: id(7),
+                rencontre_id: id(8),
+                enseignant_user_id: id(9),
+                enseignant_nom: Some("Claire Martin".into()),
+                debut: le("2026-12-28T17:00:00Z"),
+                fin: le("2026-12-28T17:15:00Z"),
+                statut: "reserve".into(),
+                eleve_prenom: Some("Lina".into()),
+                eleve_nom: Some("Durand".into()),
+                responsable_nom: Some("Paul Durand".into()),
+            }]),
+        );
+    }
+}
