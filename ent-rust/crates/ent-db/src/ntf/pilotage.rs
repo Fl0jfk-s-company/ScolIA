@@ -1228,45 +1228,46 @@ pub async fn ntf_purger(
     let efface = "'Texte effacé après la durée de conservation (empreinte ' || encode(sha256(convert_to($TXT, 'UTF8')), 'hex') || ')'";
     let mut textes = 0i64;
     let jour = domain_eleve::horloge::date_paris(maintenant);
-    for (table, corps, extra) in [
+    let par_envoi = "(SELECT e.source_id FROM ent_notification_envoi e WHERE e.id = t.source_id)";
+    // Une requête nommée par table (aucune table dynamique), son texte, l'avis d'où il vient et sa portée.
+    for (mise_a_jour, corps, lien, portee) in [
         (
-            "ent_notification",
+            "UPDATE ent_notification t SET titre = 'Message de l''établissement', corps",
             "corps",
-            "titre = 'Message de l''établissement',".to_string(),
+            "t.source_event_id",
+            "",
         ),
         (
-            "ent_notification_envoi",
+            "UPDATE ent_notification_envoi t SET titre = 'Message de l''établissement', corps",
             "corps",
-            "titre = 'Message de l''établissement',".to_string(),
+            "t.source_id",
+            "",
         ),
         (
-            "ent_mail_outbox",
+            "UPDATE ent_mail_outbox t SET subject = 'Message de l''établissement', to_email = 'efface@invalid', body_text",
             "body_text",
-            "subject = 'Message de l''établissement', to_email = 'efface@invalid',".to_string(),
+            "COALESCE((SELECT e.source_id FROM ent_notification_envoi e WHERE e.id = t.source_id),
+                      (SELECT d.avis_id FROM ent_ntf_remise r JOIN ent_ntf_destinataire d ON d.id = r.destinataire_id
+                        WHERE r.id = t.source_id))",
+            // Factures, quittances et relances de paiement partent hors de la brique : leur courriel est une pièce
+            // comptable, gardée selon les durées de la facturation.
+            "AND t.source_aggregate IN ('ntf_remise', 'notification_envoi')",
         ),
-        ("ent_sms_outbox", "body", "to_phone = 'efface',".to_string()),
         (
-            "ent_push_outbox",
+            "UPDATE ent_sms_outbox t SET to_phone = 'efface', body",
             "body",
-            "title = 'Message de l''établissement', token = NULL,".to_string(),
+            par_envoi,
+            "",
+        ),
+        (
+            "UPDATE ent_push_outbox t SET title = 'Message de l''établissement', token = NULL, body",
+            "body",
+            par_envoi,
+            "",
         ),
     ] {
-        let lien = match table {
-            "ent_notification" => "t.source_event_id".to_string(),
-            "ent_notification_envoi" => "t.source_id".to_string(),
-            "ent_mail_outbox" => "COALESCE((SELECT e.source_id FROM ent_notification_envoi e WHERE e.id = t.source_id),
-                                           (SELECT d.avis_id FROM ent_ntf_remise r JOIN ent_ntf_destinataire d ON d.id = r.destinataire_id WHERE r.id = t.source_id))".to_string(),
-            _ => "(SELECT e.source_id FROM ent_notification_envoi e WHERE e.id = t.source_id)".to_string(),
-        };
-        // Factures, quittances et relances de paiement partent hors de la brique : leur courriel est une pièce comptable,
-        // gardée selon les durées de la facturation.
-        let portee = if table == "ent_mail_outbox" {
-            "AND t.source_aggregate IN ('ntf_remise', 'notification_envoi')"
-        } else {
-            ""
-        };
         let sql = format!(
-            "UPDATE {table} t SET {extra} {corps} = {}
+            "{mise_a_jour} = {}
               WHERE t.etablissement_id = $1 AND t.created_at < $2 AND t.{corps} NOT LIKE 'Texte effacé%'
                 {portee}
                 AND NOT EXISTS (SELECT 1 FROM ({protegees}) p WHERE p.id = {lien})",
