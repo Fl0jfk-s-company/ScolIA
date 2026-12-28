@@ -131,7 +131,10 @@ impl ApiClient {
     pub async fn professions(&self, recherche: &str) -> Result<ListePcsDto, ApiError> {
         self.appel(
             Methode::Get,
-            &format!("/obligations/professions?q={}", crate::communication::encoder_requete(recherche)),
+            &format!(
+                "/obligations/professions?q={}",
+                crate::communication::encoder_requete(recherche)
+            ),
             None,
         )
         .await

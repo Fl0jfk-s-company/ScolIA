@@ -585,7 +585,8 @@ async fn registre_accessibilite_de_bout_en_bout() {
         .acc_registres_for_actor(etab, dir.0, dir.1, maintenant)
         .await
         .expect("lecture");
-    assert_eq!(l[0].rubriques.len(), 9);
+    assert_eq!(l[0].rubriques.len(), 10);
+    assert_eq!(l[0].rubriques[0].code, "prestations");
     assert!(l[0]
         .rubriques
         .iter()
@@ -652,7 +653,17 @@ async fn professions_et_constat_de_bout_en_bout() {
                 .renseignes,
             1
         );
-        ent.pcs_saisir_for_actor(etab, dir.0, dir.1, &saisie(r.personne_id, None))
+        assert!(
+            ent.pcs_saisir_for_actor(etab, dir.0, dir.1, &saisie(r.personne_id, None))
+                .await
+                .is_err(),
+            "une profession sans catégorie ne s'efface pas en silence"
+        );
+        let vide = SaisiePcsBody {
+            profession: None,
+            ..saisie(r.personne_id, None)
+        };
+        ent.pcs_saisir_for_actor(etab, dir.0, dir.1, &vide)
             .await
             .expect("effacement");
     }
@@ -686,6 +697,30 @@ async fn professions_et_constat_de_bout_en_bout() {
         usize::try_from(c.resume.effectif).expect("effectif"),
         detail
     );
+
+    // Une adresse protégée après coup retire l'élève des listes nominatives du constat déjà figé.
+    let personne: Uuid = sqlx::query_scalar(
+        "INSERT INTO ent_personne (id, etablissement_id, nom, eleve_id, source)
+         SELECT gen_random_uuid(), l.etablissement_id, 'Fictif', l.eleve_id, 'saisie' FROM ent_eff_ligne l
+          WHERE l.constat_id = $1 AND l.situation <> 'a_part'
+            AND NOT EXISTS (SELECT 1 FROM ent_personne p WHERE p.eleve_id = l.eleve_id)
+          ORDER BY l.eleve_id LIMIT 1 RETURNING id",
+    )
+    .bind(id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .expect("élève nommé");
+    sqlx::query("INSERT INTO ent_adresse_protegee (id, etablissement_id, personne_id, adresse, origine) VALUES (gen_random_uuid(), $1, $2, 'enc:v1:x', 'saisie')")
+        .bind(etab)
+        .bind(personne)
+        .execute(ent.pool_verif())
+        .await
+        .expect("adresse protégée");
+    let apres = ent
+        .constat_for_actor(etab, dir.0, dir.1, id)
+        .await
+        .expect("relecture");
+    assert_eq!(apres.a_traiter_a_part, c.a_traiter_a_part + 1);
 }
 
 #[tokio::test]

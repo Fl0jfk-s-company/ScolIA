@@ -1,5 +1,5 @@
 //! **Registre public d'accessibilité** (migration 7933 ; code de la construction et de l'habitation, art. R164-6, arrêté
-//! du 19 avril 2017). La liste des rubriques est celle de l'arrêté ; l'établissement dit pour chacune ce qu'il tient à
+//! du 19 avril 2017). La liste des rubriques est celle du code (prestations fournies) et de l'arrêté (pièces) ; l'établissement dit pour chacune ce qu'il tient à
 //! disposition. L'ENT n'affirme jamais que l'établissement est accessible ni conforme. Lecture : `batiment.lire` ;
 //! saisie : `batiment.gerer`. Le PDF est celui qu'on met à l'accueil.
 
@@ -14,7 +14,13 @@ use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
 /// Code, libellé, réservée aux catégories 1 à 4, se renouvelle chaque année.
-pub const RUBRIQUES: [(&str, &str, bool, bool); 10] = [
+pub const RUBRIQUES: [(&str, &str, bool, bool); 11] = [
+    (
+        "prestations",
+        "Prestations fournies dans l'établissement et leur accessibilité",
+        false,
+        false,
+    ),
     (
         "attestation_travaux",
         "Attestation d'achèvement des travaux (établissement neuf)",
@@ -313,10 +319,10 @@ impl PgEnt {
                 .date_piece
                 .map(|p| format!(" Pièce du {}.", f(p)))
                 .unwrap_or_default();
-            let etat = if x.statut == "fourni" {
-                x.texte.as_str()
-            } else {
-                "À compléter."
+            let etat = match (x.statut.as_str(), x.texte.as_str()) {
+                ("fourni", "") => "À disposition à l'accueil.",
+                ("fourni", texte) => texte,
+                _ => "À compléter.",
             };
             d.paragraphe(&format!("{} : {etat}{date}", x.libelle));
         }

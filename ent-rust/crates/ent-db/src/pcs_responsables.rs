@@ -20,7 +20,7 @@ const RESPONSABLES: &str = "SELECT p.id, p.nom, COALESCE(p.prenom, '') AS prenom
    JOIN ent_personne p ON p.etablissement_id = l.etablissement_id AND p.id = l.personne_id AND p.fusionnee_dans IS NULL
    LEFT JOIN ent_personne_pcs s ON s.etablissement_id = p.etablissement_id AND s.personne_id = p.id
   WHERE l.etablissement_id = $1 AND l.autorite_parentale AND l.suspendu_le IS NULL
-    AND (l.date_fin IS NULL OR l.date_fin >= current_date)
+    AND (l.date_fin IS NULL OR l.date_fin >= ent_aujourdhui_etab($1))
   GROUP BY p.id, p.nom, p.prenom, s.code, s.profession";
 
 type Rang = (Uuid, String, String, String, Option<i16>, Option<String>);
@@ -94,6 +94,10 @@ impl PgEnt {
         if profession.is_some_and(|p| p.chars().count() > 120) {
             return Err(refus("profession : 120 caractères au plus"));
         }
+        // Sans catégorie, la ligne s'efface : ne pas perdre en silence la profession écrite à côté.
+        if b.code.is_none() && profession.is_some() {
+            return Err(refus("choisissez la catégorie de cette profession"));
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Seuls les responsables d'un élève : jamais une profession posée sur un autre contact.
         let responsable: bool = sqlx::query_scalar(
@@ -161,7 +165,7 @@ impl PgEnt {
                JOIN ent_personne p ON p.etablissement_id = l.etablissement_id AND p.id = l.personne_id AND p.fusionnee_dans IS NULL
                LEFT JOIN ent_personne_pcs s ON s.etablissement_id = p.etablissement_id AND s.personne_id = p.id
               WHERE l.etablissement_id = $1 AND l.autorite_parentale AND l.suspendu_le IS NULL
-                AND (l.date_fin IS NULL OR l.date_fin >= current_date)
+                AND (l.date_fin IS NULL OR l.date_fin >= ent_aujourdhui_etab($1))
               ORDER BY e.nom, e.prenom, e.id, p.nom, p.prenom",
         )
         .bind(etab)
