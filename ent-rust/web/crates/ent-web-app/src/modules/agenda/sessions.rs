@@ -13,6 +13,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use super::sessions_plus::{voeux_non_retenus, OutilsOrganisateur, VoeuxFamille};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -240,6 +241,14 @@ fn DetailSession(id: Uuid, recharger: Callback<()>) -> impl IntoView {
     // Envoi préparé : ce qui sera fait et le nombre de destinataires annoncé par le serveur.
     let attente = RwSignal::new(None::<(Envoi, usize)>);
     let erreur = RwSignal::new(None::<String>);
+    // Posé une fois : les outils de l'organisateur ne sont pas reconstruits à chaque relecture.
+    let organisateur = RwSignal::new(false);
+    Effect::new(move |_| {
+        if detail.get().is_some_and(|r| r.is_ok_and(|d| d.je_gere)) && !organisateur.get_untracked()
+        {
+            organisateur.set(true);
+        }
+    });
 
     let envoyer = move |envoi: Envoi, confirmer: bool, nb: Option<usize>| {
         let m = motif.get_untracked();
@@ -351,12 +360,20 @@ fn DetailSession(id: Uuid, recharger: Callback<()>) -> impl IntoView {
                         Uuid::parse_str(&eleve.get())
                             .is_ok_and(|e| inscrits.with_value(|l| l.contains(&e)))
                     };
+                    let voeux = (!gere && d.voeux.par_voeux && !d.voeux.repartie).then(|| d.clone());
+                    let non_retenus = if !gere && d.voeux.repartie && !annulee {
+                        voeux_non_retenus(&d)
+                    } else {
+                        vec![]
+                    };
                     view! {
                         <h2>{d.titre.clone()}</h2>
                         <p><Badge libelle=libelle_statut(&d.statut) ton=TonEtat::Info/></p>
-                        {d.description.clone().map(|t| view! { <p style="white-space: pre-wrap">{t}</p> })}
+                        {d.description.clone().map(|t| view! { <p class="msg__corps">{t}</p> })}
                         {d.limite_le.map(|l| view! { <p>{format!("Inscriptions jusqu'au {}.", date_longue(l))}</p> })}
                         {d.motif_annulation.clone().map(|m| view! { <p>{format!("Annulée : {m}")}</p> })}
+                        {voeux.map(|d| view! { <VoeuxFamille detail=d ecriture=ecriture/> })}
+                        {non_retenus.into_iter().map(|l| view! { <p>{l}</p> }).collect_view()}
                         {peut_inscrire.then(|| view! {
                             <Selection id="ses-eleve" libelle="Pour quel élève" valeur=eleve options=choix.clone()/>
                             {avec_accompagnants.then(|| view! {
@@ -618,6 +635,7 @@ fn DetailSession(id: Uuid, recharger: Callback<()>) -> impl IntoView {
                     .into_any()
                 }
             }}
+            {move || organisateur.get().then(|| view! { <OutilsOrganisateur id=id detail=detail/> })}
         </article>
     }
 }

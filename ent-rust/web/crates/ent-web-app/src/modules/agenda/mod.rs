@@ -20,7 +20,9 @@ pub mod salles_actions;
 pub mod salles_formulaire;
 pub mod salles_grille;
 pub mod salles_reglages;
+pub mod seance_publique;
 pub mod sessions;
+pub mod sessions_plus;
 
 use chrono::NaiveDate;
 use ent_types::agenda::{
