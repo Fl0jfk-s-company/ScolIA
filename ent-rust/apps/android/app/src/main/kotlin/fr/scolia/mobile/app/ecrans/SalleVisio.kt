@@ -100,7 +100,7 @@ fun SalleVisio(url: String, jeton: String, quitter: () -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(if (connecte) "Visioconférence en cours" else "Connexion à la salle…", modifier = Modifier.testTag("visio-etat"))
         AndroidView(
-            factory = { c -> TextureViewRenderer(c).also { salle.initVideoRenderer(it); rendu = it } },
+            factory = { c -> TextureViewRenderer(c).also { salle.initVideoRenderer(it); it.keepScreenOn = true; rendu = it } },
             modifier = Modifier.fillMaxWidth().height(260.dp).testTag("visio-video"),
         )
         if (piste == null && connecte) Text("En attente de votre interlocuteur…")

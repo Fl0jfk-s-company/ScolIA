@@ -43,6 +43,10 @@ object AccidentEleve {
     const val ENVOYE = "Accident enregistré au registre."
     const val MESSAGE_COUPURE = "La fiche n'est peut-être pas partie. Réessayez : elle ne sera pas enregistrée deux fois."
 
+    const val DEJA_RECUE = "La fiche avait déjà été reçue au premier envoi : ne la saisissez pas une seconde fois. Vérifiez-la dans le registre, sur le web."
+    /** Refus du serveur à un second envoi de la même clé : les réponses de santé ne sont jamais rejouées. */
+    const val CODE_DEJA_RECUE = "idempotence.non_rejouable"
+
     private val PARIS: ZoneId = ZoneId.of("Europe/Paris")
     private val JOUR = DateTimeFormatter.ofPattern("dd/MM/uuuu")
     private val HEURE = DateTimeFormatter.ofPattern("HH:mm")
@@ -97,5 +101,12 @@ data class SaisieAccident(
 suspend fun ApiClient.chercherEleves(recherche: String): List<EleveCherche> =
     get("/eleves/search?q=${ApiClient.seg(recherche.trim())}", ListSerializer(EleveCherche.serializer()))
 
-suspend fun ApiClient.declarerAccident(corps: SaisieAccident, cle: String? = null) =
-    envoyerSansReponse("POST", "/sante/accidents", json.encodeToString(SaisieAccident.serializer(), corps), cle)
+/** Rend `true` si la fiche avait déjà été reçue par un premier envoi dont la réponse s'est perdue. */
+suspend fun ApiClient.declarerAccident(corps: SaisieAccident, cle: String? = null): Boolean =
+    try {
+        envoyerSansReponse("POST", "/sante/accidents", json.encodeToString(SaisieAccident.serializer(), corps), cle)
+        false
+    } catch (e: ErreurApi.Refus) {
+        if (e.code != AccidentEleve.CODE_DEJA_RECUE) throw e
+        true
+    }

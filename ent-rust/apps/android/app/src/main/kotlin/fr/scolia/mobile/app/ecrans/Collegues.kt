@@ -96,7 +96,7 @@ import java.io.ByteArrayOutputStream
 import java.util.Base64
 
 /** Déclaration de l'écran « Collègues » (une ligne dans [RegistreEcrans]). */
-val ecranCollegues = EcranDeclare(Collegues.MODULE) { m, c, _ -> EcranCollegues(m, c.me.userId, c.me.role) }
+val ecranCollegues = EcranDeclare(Collegues.MODULE) { m, c, _ -> EcranCollegues(m, c.me.userId, c.me.role, peutAppeler = c.espace.appelle) }
 
 private enum class VueCollegues { LISTE, DIRECTE, SALON }
 
@@ -126,7 +126,7 @@ private suspend fun geste(modele: AppModele, surErreur: (String) -> Unit, bloc: 
  * pièces jointes, avis et membres. Le serveur juge chaque geste ; rien n'est gardé hors ligne.
  */
 @Composable
-fun EcranCollegues(modele: AppModele, moi: String, monRole: String) {
+fun EcranCollegues(modele: AppModele, moi: String, monRole: String, peutAppeler: Boolean = false) {
     val client = modele.client!!
     var vue by remember { mutableStateOf(VueCollegues.LISTE) }
     var ouverte by remember { mutableStateOf<ColConversation?>(null) }
@@ -139,7 +139,7 @@ fun EcranCollegues(modele: AppModele, moi: String, monRole: String) {
     BackHandler(enabled = ouverte != null || vue != VueCollegues.LISTE) { retour() }
     val conversation = ouverte
     when {
-        conversation != null -> FilCollegues(modele, moi, conversation, retour)
+        conversation != null -> FilCollegues(modele, moi, conversation, peutAppeler, retour)
         vue == VueCollegues.DIRECTE -> NouvelleDirecte(modele, retour) { ouverte = it }
         vue == VueCollegues.SALON -> NouveauSalonCollegues(modele, monRole, retour) { ouverte = it }
         else -> Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -304,7 +304,7 @@ private fun preparerPiece(contexte: Context, uri: Uri): Pair<PieceChoisie?, Stri
 }
 
 @Composable
-private fun FilCollegues(modele: AppModele, moi: String, conversation: ColConversation, retour: () -> Unit) {
+private fun FilCollegues(modele: AppModele, moi: String, conversation: ColConversation, peutAppeler: Boolean, retour: () -> Unit) {
     val client = modele.client!!
     val contexte = LocalContext.current
     val cycle = LocalLifecycleOwner.current
@@ -409,7 +409,7 @@ private fun FilCollegues(modele: AppModele, moi: String, conversation: ColConver
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = retour, modifier = Modifier.heightIn(min = 48.dp)) { Text("‹ Collègues") }
-            TextButton(onClick = { demanderAppel = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("col-appeler")) { Text("Appeler") }
+            if (peutAppeler) TextButton(onClick = { demanderAppel = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("col-appeler")) { Text("Appeler") }
             TextButton(onClick = { membres = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("col-membres")) { Text("Membres et avis") }
         }
         Titre(conversation.nom)

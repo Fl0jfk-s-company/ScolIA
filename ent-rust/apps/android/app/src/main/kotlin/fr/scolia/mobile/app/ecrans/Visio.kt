@@ -59,8 +59,10 @@ import fr.scolia.mobile.core.visioQuitter
 import fr.scolia.mobile.core.visioRefuser
 import fr.scolia.mobile.core.visioTerminer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 // Socle 33, VI9 : « Aujourd'hui en visio ». Le serveur décide de chaque entrée ; adresse et jeton en mémoire seulement.
 
@@ -183,11 +185,25 @@ fun SalleSeance(modele: AppModele, source: SourceVisio, fermer: () -> Unit) {
     var erreur by remember { mutableStateOf<String?>(null) }
     var terminer by remember { mutableStateOf(false) }
     var essai by remember { mutableIntStateOf(0) }
+    val parti = remember { AtomicBoolean(false) }
+
+    // Hors de l'écran : la sortie est notée même s'il est déjà fermé.
+    suspend fun sortir(s: String) {
+        try {
+            client.visioQuitter(s)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Déjà dehors ou salle fermée.
+        }
+    }
 
     suspend fun demander() {
         tenter(modele, { attente = false; entree = null; erreur = Visio.messageErreur(source, it) }) {
-            val e = client.visioEntrer(source)
-            e.sessionId?.let { session = it }
+            // La demande survit à la fermeture de l'écran : une entrée (ou un appel qui sonne) aboutie trop tard est aussitôt quittée.
+            val e = modele.viewModelScope.async {
+                client.visioEntrer(source).also { r -> r.sessionId?.let { if (parti.get()) sortir(it) else session = it } }
+            }.await()
             hote = Visio.estHote(e.role)
             when (val i = VisioRdv.issue(e)) {
                 is VisioRdv.Issue.EnAttente -> attente = true
@@ -201,7 +217,8 @@ fun SalleSeance(modele: AppModele, source: SourceVisio, fermer: () -> Unit) {
     DisposableEffect(Unit) {
         onDispose {
             val s = session
-            if (s != null) modele.viewModelScope.launch { try { client.visioQuitter(s) } catch (e: Exception) { /* déjà dehors ou salle fermée */ } }
+            parti.set(true)
+            if (s != null) modele.viewModelScope.launch { sortir(s) }
         }
     }
     BackHandler { fermer() }

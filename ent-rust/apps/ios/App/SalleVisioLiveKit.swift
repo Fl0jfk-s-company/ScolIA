@@ -47,7 +47,12 @@ private struct SalleVisioVue: View {
         }
         .padding()
         .task { await entrer() }
-        .onDisappear { Task { await salle.disconnect() } }
+        // L'écran ne se met pas en veille pendant la conversation.
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+        .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
+            Task { await salle.disconnect() }
+        }
     }
 
     private var distante: VideoTrack? {

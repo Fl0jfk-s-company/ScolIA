@@ -7,7 +7,7 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// Écran du module (registre).
-let ecranCollegues = EcranDeclare(.collegues) { EcranCollegues(modele: $0.modele, moi: $0.me.userId, monRole: $0.me.role) }
+let ecranCollegues = EcranDeclare(.collegues) { EcranCollegues(modele: $0.modele, moi: $0.me.userId, monRole: $0.me.role, peutAppeler: $0.espace.appelle) }
 
 private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: false, horodatage: Date()) }
 
@@ -42,6 +42,7 @@ struct EcranCollegues: View {
     let modele: AppModele
     let moi: String
     let monRole: String
+    var peutAppeler = false
     @State private var version = 0
     @State private var feuille: FeuilleCollegues?
     @State private var ouverte: ColConversation?
@@ -69,7 +70,7 @@ struct EcranCollegues: View {
         .navigationTitle("Collègues")
         .masqueSiCapture()
         .navigationDestination(item: $ouverte) { c in
-            FilCollegues(modele: modele, moi: moi, conversation: c) { ouverte = nil }
+            FilCollegues(modele: modele, moi: moi, conversation: c, peutAppeler: peutAppeler) { ouverte = nil }
                 .onDisappear { version += 1 }
         }
         .sheet(item: $feuille) { f in
@@ -220,6 +221,7 @@ private struct FilCollegues: View {
     let modele: AppModele
     let moi: String
     let conversation: ColConversation
+    let peutAppeler: Bool
     let quitte: () -> Void
     @Environment(\.scenePhase) private var phase
     @State private var messages: [ColMessage]?
@@ -265,7 +267,7 @@ private struct FilCollegues: View {
         .navigationBarTitleDisplayMode(.inline)
         .masqueSiCapture()
         .toolbar {
-            Button("Appeler") { demanderAppel = true }
+            if peutAppeler { Button("Appeler") { demanderAppel = true } }
             Button("Membres et avis") { membres = true }
         }
         .confirmationDialog("Appeler en visio ?", isPresented: $demanderAppel, titleVisibility: .visible) {

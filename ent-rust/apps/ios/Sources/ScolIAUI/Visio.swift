@@ -105,6 +105,11 @@ struct EcranVisio: View {
     }
 }
 
+/// Vrai dès que l'écran de la salle est quitté ; lu par une demande d'entrée encore en route.
+private final class Depart {
+    var fait = false
+}
+
 /// Entrée dans une salle : salle d'attente, image et son, présents, admission par l'hôte, sortie. `fermer` revient à la liste.
 struct SalleSeance: View {
     let modele: AppModele
@@ -119,6 +124,7 @@ struct SalleSeance: View {
     @State private var erreur: String?
     @State private var terminer = false
     @State private var demande = false
+    @State private var depart = Depart()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -190,10 +196,14 @@ struct SalleSeance: View {
         }
         // Quitter l'écran note la sortie côté serveur.
         .onDisappear {
-            guard let s = session else { return }
-            session = nil
-            let client = modele.client
-            Task { try? await client?.visioQuitter(s) }
+            depart.fait = true
+            if let s = session {
+                session = nil
+                let client = modele.client
+                Task { try? await client?.visioQuitter(s) }
+            }
+            // Un changement d'onglet garde la pile : sans cela, on reviendrait sur une salle déjà quittée.
+            fermer()
         }
     }
 
@@ -209,8 +219,16 @@ struct SalleSeance: View {
             entree = nil
             erreur = Visio.messageErreur(source, x)
         }) {
-            let e = try await modele.client!.visioEntrer(source)
-            if let s = e.sessionId { session = s }
+            let client = modele.client!
+            // La demande survit à la fermeture de l'écran : une entrée (ou un appel qui sonne) aboutie trop tard est aussitôt quittée.
+            let e = try await Task { @MainActor in
+                let r = try await client.visioEntrer(source)
+                if let s = r.sessionId {
+                    if depart.fait { try? await client.visioQuitter(s) } else { session = s }
+                }
+                return r
+            }.value
+            if depart.fait { return }
             hote = Visio.estHote(e.role)
             switch VisioRdv.issue(e) {
             case .enAttente: attente = true

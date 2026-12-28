@@ -26,6 +26,24 @@ final class AccidentEleveTests: XCTestCase {
         XCTAssertEqual(erreur(circ: "abc"), "Circonstances : 5 à 2000 caractères.")
     }
 
+    func testUneFicheDejaRecueNEstPasUneErreur() async throws {
+        let corps = SaisieAccident(eleveId: "e", survenuLe: "2026-12-28T10:45:00Z", lieu: "Cour", circonstances: "Chute", soins: [], temoins: "", suite: "en_classe", complement: "")
+        func client(_ statut: Int, _ texte: String) -> ApiClient {
+            ApiClient(baseURL: FauxServeur.base, transport: FauxServeur(["POST /sante/accidents": (statut, texte)]), jeton: { "jeton" })
+        }
+        func refus(_ code: String) -> String { #"{"erreur":{"code":"\#(code)","message":"refus","champs":[]}}"# }
+        let neuve = try await client(204, "").declarerAccident(corps, cle: "k")
+        XCTAssertFalse(neuve)
+        let deja = try await client(409, refus("idempotence.non_rejouable")).declarerAccident(corps, cle: "k")
+        XCTAssertTrue(deja)
+        do {
+            try await client(409, refus("idempotence.en_cours")).declarerAccident(corps, cle: "k")
+            XCTFail("un envoi en cours reste une erreur")
+        } catch let e as ErreurApi {
+            XCTAssertEqual(e.code, "idempotence.en_cours")
+        }
+    }
+
     func testFixturesDuContratDecodeesParLeVraiClient() async throws {
         try await ContratModule.verifier("accident_eleve", cas: [
             "eleves": { _ = try await $0.chercherEleves("Lina") },

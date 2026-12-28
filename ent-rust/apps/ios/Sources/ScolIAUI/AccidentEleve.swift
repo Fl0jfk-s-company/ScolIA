@@ -21,6 +21,7 @@ struct EcranAccidentEleve: View {
     @State private var complement = ""
     @State private var erreur: String?
     @State private var envoye = false
+    @State private var dejaRecue = false
     @State private var confirmer = false
     @State private var envoi = false
 
@@ -28,7 +29,7 @@ struct EcranAccidentEleve: View {
         List {
             Section { Text(AccidentEleve.rappel).font(.footnote) }
             if envoye {
-                Text(AccidentEleve.envoye).font(.headline).accessibilityIdentifier("accident-envoye")
+                Text(dejaRecue ? AccidentEleve.dejaRecue : AccidentEleve.envoye).font(.headline).accessibilityIdentifier("accident-envoye")
                 Text(AccidentEleve.surLeWeb)
                 Button("Déclarer un autre accident") { envoye = false }
             } else {
@@ -110,7 +111,7 @@ struct EcranAccidentEleve: View {
         erreur = nil
         defer { envoi = false }
         do {
-            try await modele.cles.executer(AccidentEleve.intention(corps)) { (k: String) in try await modele.client!.declarerAccident(corps, cle: k) }
+            dejaRecue = try await modele.cles.executer(AccidentEleve.intention(corps)) { (k: String) in try await modele.client!.declarerAccident(corps, cle: k) }
             vider()
             envoye = true
         } catch ErreurApi.nonAuthentifie {

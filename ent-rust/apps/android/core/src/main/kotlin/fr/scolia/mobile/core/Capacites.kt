@@ -24,6 +24,8 @@ data class Espace(
     val presence: Boolean = false,
     /** Droit `internat.appel.valider` : bouton « Valider l'appel » de nuit (affichage seulement). */
     val valideInternat: Boolean = false,
+    /** Droit `visio.appeler` : bouton « Appeler » d'une conversation entre collègues (affichage seulement, le serveur juge). */
+    val appelle: Boolean = false,
 ) {
     /** Onglets de la barre du bas (4 au plus + « Plus »). */
     val onglets: List<Module> get() = modules.take(4)
@@ -61,7 +63,8 @@ object Capacites {
         val incident = profil == Profil.PERSONNEL && droits.any { it.action == "incidents.declarer" }
         val presence = profil == Profil.PERSONNEL && droits.any { it.action == "edt.maintenant_lire" }
         val valideInternat = profil == Profil.PERSONNEL && droits.any { it.action == "internat.appel.valider" }
-        return Espace(profil, ordreNavigation(visibles.toList()), false, enseigne, observe, punit, incident, presence, valideInternat)
+        val appelle = profil == Profil.PERSONNEL && droits.any { it.action == "visio.appeler" }
+        return Espace(profil, ordreNavigation(visibles.toList()), false, enseigne, observe, punit, incident, presence, valideInternat, appelle)
     }
 
     /** Élève (compte lié à un élève) ou parent ; tout autre compte est du personnel. */

@@ -29,6 +29,14 @@ final class VisioTests: XCTestCase {
         XCTAssertEqual(Visio.messageErreur(.salle(contexte: "seance", id: uuid), e), Visio.salleIntrouvable)
     }
 
+    func testAppelerDemandeLeDroit() {
+        func me(_ role: String) -> Me { Me(userId: "u", email: "x", etablissementId: "e", role: role, passkeyCount: 1, portee: "complete") }
+        let droit = [Droit(action: "visio.appeler", portee: "etablissement")]
+        XCTAssertFalse(Capacites.espace(me: me("professeur"), droits: []).appelle)
+        XCTAssertTrue(Capacites.espace(me: me("professeur"), droits: droit).appelle)
+        XCTAssertFalse(Capacites.espace(me: me("parent"), droits: droit).appelle)
+    }
+
     func testFixturesDuContratDecodeesParLeVraiClient() async throws {
         let id = uuid
         try await ContratModule.verifier("visio", cas: [

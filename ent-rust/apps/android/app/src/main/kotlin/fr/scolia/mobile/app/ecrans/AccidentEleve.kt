@@ -68,6 +68,7 @@ fun EcranAccidentEleve(modele: AppModele) {
     var complement by remember { mutableStateOf("") }
     var erreur by remember { mutableStateOf<String?>(null) }
     var envoye by remember { mutableStateOf(false) }
+    var dejaRecue by remember { mutableStateOf(false) }
     var confirmer by remember { mutableStateOf(false) }
     var envoi by remember { mutableStateOf(false) }
     val portee = rememberCoroutineScope()
@@ -82,7 +83,7 @@ fun EcranAccidentEleve(modele: AppModele) {
         Titre("Déclarer un accident")
         Text(AccidentEleve.RAPPEL, style = MaterialTheme.typography.bodySmall)
         if (envoye) {
-            Text(AccidentEleve.ENVOYE, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("accident-envoye"), style = MaterialTheme.typography.titleMedium)
+            Text(if (dejaRecue) AccidentEleve.DEJA_RECUE else AccidentEleve.ENVOYE, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("accident-envoye"), style = MaterialTheme.typography.titleMedium)
             Text(AccidentEleve.SUR_LE_WEB)
             Button(onClick = { vider(); envoye = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Déclarer un autre accident") }
             return@Column
@@ -153,7 +154,7 @@ fun EcranAccidentEleve(modele: AppModele) {
                 erreur = null
                 portee.launch {
                     try {
-                        modele.cles.executer(AccidentEleve.intention(corps)) { k -> modele.client!!.declarerAccident(corps, k) }
+                        dejaRecue = modele.cles.executer(AccidentEleve.intention(corps)) { k -> modele.client!!.declarerAccident(corps, k) }
                         vider()
                         envoye = true
                     } catch (x: ErreurApi.NonAuthentifie) {

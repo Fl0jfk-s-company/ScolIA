@@ -4,7 +4,10 @@ import kotlinx.coroutines.test.runTest
 import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** « Déclarer un accident » (socle 34). */
 class AccidentEleveTest {
@@ -30,6 +33,16 @@ class AccidentEleveTest {
         assertEquals("La date de l'accident est dans le futur.", erreur(heure = "12:30"))
         assertEquals("Lieu : 2 à 120 caractères, sur une ligne.", erreur(lieu = "a"))
         assertEquals("Circonstances : 5 à 2000 caractères.", erreur(circ = "abc"))
+    }
+
+    @Test
+    fun une_fiche_deja_recue_n_est_pas_une_erreur() = runTest {
+        val corps = SaisieAccident("e", "2026-12-28T10:45:00Z", "Cour", "Chute", emptyList(), "", "en_classe", "", "a_faire")
+        fun client(statut: Int, texte: String) =
+            ApiClient(FauxServeur.BASE, FauxServeur(mapOf("POST /sante/accidents" to ReponseHttp(statut, texte))), jeton = { "jeton" })
+        assertFalse(client(204, "").declarerAccident(corps, "k"))
+        assertTrue(client(409, """{"erreur":{"code":"idempotence.non_rejouable","message":"déjà traitée","champs":[]}}""").declarerAccident(corps, "k"))
+        assertFailsWith<ErreurApi.Refus> { client(409, """{"erreur":{"code":"idempotence.en_cours","message":"en cours","champs":[]}}""").declarerAccident(corps, "k") }
     }
 
     @Test

@@ -42,6 +42,14 @@ class VisioTest {
     }
 
     @Test
+    fun appeler_demande_le_droit() {
+        val me = Me("u", "x@y.fr", "e", "professeur", null, 1, "complete", "passkey", "mobile", false)
+        assertFalse(Capacites.espacePour(me, emptyList()).appelle)
+        assertTrue(Capacites.espacePour(me, listOf(Droit("visio.appeler", "etablissement"))).appelle)
+        assertFalse(Capacites.espacePour(me.copy(role = "parent"), listOf(Droit("visio.appeler", "etablissement"))).appelle)
+    }
+
+    @Test
     fun fixtures_du_contrat_decodees_par_le_vrai_client() = runTest {
         ContratModule.verifier(
             "visio",

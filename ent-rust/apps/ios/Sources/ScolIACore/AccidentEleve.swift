@@ -45,8 +45,15 @@ public extension ApiClient {
         try await get("/eleves/search?q=\(seg(recherche.trimmingCharacters(in: .whitespacesAndNewlines)))")
     }
 
-    func declarerAccident(_ corps: SaisieAccident, cle: String? = nil) async throws {
-        _ = try await envoyer("POST", "/sante/accidents", corps: try Self.encodeur.encode(corps), cle: cle)
+    /// Rend `true` si la fiche avait déjà été reçue par un premier envoi dont la réponse s'est perdue.
+    @discardableResult
+    func declarerAccident(_ corps: SaisieAccident, cle: String? = nil) async throws -> Bool {
+        do {
+            _ = try await envoyer("POST", "/sante/accidents", corps: try Self.encodeur.encode(corps), cle: cle)
+            return false
+        } catch let e as ErreurApi where e.code == AccidentEleve.codeDejaRecue {
+            return true
+        }
     }
 }
 
@@ -77,6 +84,10 @@ public enum AccidentEleve {
     public static let surLeWeb = "La déclaration à l'assurance, les corrections et le registre se suivent sur le web."
     public static let envoye = "Accident enregistré au registre."
     public static let messageCoupure = "La fiche n'est peut-être pas partie. Réessayez : elle ne sera pas enregistrée deux fois."
+
+    public static let dejaRecue = "La fiche avait déjà été reçue au premier envoi : ne la saisissez pas une seconde fois. Vérifiez-la dans le registre, sur le web."
+    /// Refus du serveur à un second envoi de la même clé : les réponses de santé ne sont jamais rejouées.
+    static let codeDejaRecue = "idempotence.non_rejouable"
 
     private static func format(_ modele: String) -> DateFormatter {
         let f = DateFormatter()
