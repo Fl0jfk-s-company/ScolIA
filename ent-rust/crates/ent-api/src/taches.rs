@@ -600,6 +600,16 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                         Err(e) => tracing::warn!("détection des doublons d'élèves : {e}"),
                     }
                 }
+                // Stages : le calendrier les passe « en cours » puis « terminé » (sans effet quand rien n'a changé).
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("stages.avancement", &instance_id(), || {
+                        ent.avancer_etats_stages_tache()
+                    })
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("avancement des stages : {e}");
+                }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         })

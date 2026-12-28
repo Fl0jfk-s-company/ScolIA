@@ -273,6 +273,8 @@ pub struct JourAffiche {
     pub titre: String,
     /// Libellé de la fermeture (vacances, jour férié…) ; le jour est alors sans cours.
     pub ferme: Option<String>,
+    /// Emploi du temps d'un élève : en stage ce jour-là.
+    pub stage: bool,
     pub seances: Vec<SeanceAffichee>,
 }
 
@@ -307,6 +309,7 @@ pub fn regrouper_par_jour_pour(
             .iter()
             .map(|s| s.jour)
             .chain(semaine.jours_fermes.iter().map(|j| j.jour))
+            .chain(semaine.jours_stage.iter().copied())
             .filter(|d| dans_la_semaine(*d)),
     );
     jours
@@ -333,6 +336,7 @@ pub fn regrouper_par_jour_pour(
             JourAffiche {
                 jour,
                 titre: date_longue(jour),
+                stage: semaine.jours_stage.contains(&jour),
                 ferme: semaine
                     .jours_fermes
                     .iter()
@@ -395,6 +399,7 @@ mod tests {
             lundi: d(2026, 11, 9),
             semaine_ab: Some("A".into()),
             jours_fermes: vec![],
+            jours_stage: vec![],
             seances,
         }
     }

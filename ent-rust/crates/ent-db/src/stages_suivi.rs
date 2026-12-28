@@ -23,6 +23,7 @@ use crate::documents_signature_repo::jour_etab;
 use crate::ref_commun::Acteur;
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::stage_repo::ecriture;
+use crate::stages_abri::{abri_actif, mettre_a_l_abri_tx, refus_abri};
 use crate::stages_st1::{evenement, fin, introuvable, personne_de, tenant};
 use crate::stages_st1b::{charger, journaliser};
 use crate::tenant_tx::TenantTx;
@@ -143,21 +144,25 @@ async fn signalements(
     .await
     .map_err(ecriture)?;
     Ok(l.iter()
-        .map(|r| SignalementStageDto {
-            id: r.get("id"),
-            stage_id: stage,
-            type_signalement: r.get("type"),
-            auteur: r.get("auteur"),
-            jour: r.get("jour"),
-            heure: r.get("heure"),
-            motif: r.get("motif"),
-            etat: r.get("etat"),
-            // La note de traitement est interne à l'établissement.
-            traite_note: if tuteur_seul {
-                None
-            } else {
-                r.get("traite_note")
-            },
+        .map(|r| {
+            // Une demande d'aide se voit (quelqu'un doit agir), son texte reste au référent et à la direction.
+            let reserve = !proteges && r.get::<String, _>("type") == "aide";
+            SignalementStageDto {
+                id: r.get("id"),
+                stage_id: stage,
+                type_signalement: r.get("type"),
+                auteur: r.get("auteur"),
+                jour: r.get("jour"),
+                heure: r.get("heure"),
+                motif: if reserve { None } else { r.get("motif") },
+                etat: r.get("etat"),
+                // La note de traitement est interne à l'établissement.
+                traite_note: if tuteur_seul || reserve {
+                    None
+                } else {
+                    r.get("traite_note")
+                },
+            }
         })
         .collect())
 }
@@ -440,11 +445,18 @@ impl PgEnt {
                 _ => "Un signalement vous attend dans l'ENT".to_string(),
             };
             let corps = if type_signalement == "protege" {
-                format!("Bonjour,\n\nUn signalement protégé vous attend dans l'ENT, rubrique Stages.\n\n{ecole}\n")
+                format!("Bonjour,\n\nUn signalement protégé vous attend dans l'ENT, rubrique Stages. Les accès en ligne de l'organisme pour ce stage sont suspendus et rien ne lui a été envoyé.\n\n{ecole}\n")
             } else {
                 format!("Bonjour,\n\n{objet}.\nLe détail est dans l'ENT, rubrique Stages.\n\n{ecole}\n")
             };
-            for adresse in self.adresses_suivi(etab, &d, famille, direction).await? {
+            let mut adresses = self.adresses_suivi(etab, &d, famille, direction).await?;
+            if type_signalement == "protege" {
+                // STG-333 : la direction et l'astreinte sont prévenues tout de suite, à toute heure.
+                adresses.extend(self.adresses_abri(etab).await?);
+                adresses.sort();
+                adresses.dedup();
+            }
+            for adresse in adresses {
                 self.courriel(&adresse, &objet, corps.clone(), Vec::new()).await;
             }
             Ok(())
@@ -478,6 +490,10 @@ impl PgEnt {
         }
         let au =
             d.au.ok_or_else(|| refus(RefusMetier::Conflit, "le dossier n'a pas de dates"))?;
+        // R-SG28 : rien ne part vers l'organisme d'un stage mis à l'abri.
+        if abri_actif(&mut tx, etab, stage).await? {
+            return Err(refus_abri());
+        }
         let tuteur = d
             .tuteur
             .ok_or_else(|| refus(RefusMetier::Conflit, "le dossier n'a pas de tuteur"))?;
@@ -590,13 +606,14 @@ impl PgEnt {
         .map_err(ecriture)?;
         let (stage, contact) = l.ok_or_else(introuvable)?;
         let d = dossier(&mut tx, etab, stage).await?;
+        // Mise à l'abri : la page, les signalements, l'évaluation et l'attestation se ferment d'un coup (même 404).
+        let abri = abri_actif(&mut tx, etab, stage).await?;
         let jour = jour_etab(&mut tx, etab).await?;
         fin(tx).await?;
         // Un stage raccourci depuis l'envoi raccourcit aussi le lien.
-        let echu = d
-            .au
-            .is_none_or(|au| jour > au + Duration::days(JOURS_APRES_STAGE));
-        if d.tuteur != Some(contact) || !ETATS_SUIVI.contains(&d.etat.as_str()) || echu {
+        let echu =
+            d.au.is_none_or(|au| jour > au + Duration::days(JOURS_APRES_STAGE));
+        if abri || d.tuteur != Some(contact) || !ETATS_SUIVI.contains(&d.etat.as_str()) || echu {
             return Err(introuvable());
         }
         Ok((stage, d))
@@ -982,6 +999,9 @@ impl PgEnt {
         }
         let etab = a.etablissement_id;
         let mut tx = tenant(self.pool(), etab).await?;
+        if abri_actif(&mut tx, etab, stage).await? {
+            return Err(refus_abri());
+        }
         let (bons,): (i64,) = sqlx::query_as(
             "SELECT count(*) FROM cmp_element c
                JOIN cmp_referentiel_version v ON v.etablissement_id = c.etablissement_id AND v.id = c.version_id
@@ -1276,11 +1296,71 @@ impl PgEnt {
             b.motif.as_deref(),
         )
         .await?;
+        // STG-330 : la coupure est acquise dans la même transaction que le signalement.
+        if let Some((signalement, _)) = cree {
+            if b.type_signalement == "protege" {
+                mettre_a_l_abri_tx(&mut tx, etab, stage, None, Some(signalement)).await?;
+            }
+        }
         fin(tx).await?;
         if let Some((_, jour)) = cree {
             self.prevenir_signalement(etab, stage, &b.type_signalement, jour)
                 .await;
         }
         Ok(())
+    }
+}
+
+impl PgEnt {
+    /// Le calendrier fait avancer les stages signés : « en cours » au premier jour, « terminé » après le dernier,
+    /// « évalué » si l'évaluation a été validée avant la fin. Un stage interrompu, rompu ou annulé ne bouge pas.
+    pub async fn avancer_etats_stages_tache(&self) -> R<u64> {
+        let etabs: Vec<(Uuid,)> = crate::tenant_tx::lire_par_etablissement(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("stages_avancement"),
+            "SELECT DISTINCT etablissement_id FROM ent_stage WHERE etat IN ('signe', 'en_cours', 'termine')",
+        )
+        .await
+        .map_err(ecriture)?;
+        let borne = crate::service::etablissements_du_test();
+        let mut total = 0;
+        for (etab,) in etabs {
+            if borne.as_ref().is_some_and(|b| !b.contains(&etab)) {
+                continue;
+            }
+            // Un établissement en échec n'arrête pas les autres : il sera repris au passage suivant.
+            match self.avancer_etats_stages_etab(etab).await {
+                Ok(n) => total += n,
+                Err(e) => tracing::warn!(%etab, "avancement des stages : {e}"),
+            }
+        }
+        Ok(total)
+    }
+
+    async fn avancer_etats_stages_etab(&self, etab: Uuid) -> R<u64> {
+        let mut total = 0;
+        let mut tx = tenant(self.pool(), etab).await?;
+        let jour = jour_etab(&mut tx, etab).await?;
+        for sql in [
+            "UPDATE ent_stage SET etat = 'en_cours', version = version + 1
+              WHERE etablissement_id = $1 AND etat = 'signe' AND du <= $2 AND au >= $2",
+            "UPDATE ent_stage SET etat = 'termine', version = version + 1
+              WHERE etablissement_id = $1 AND etat IN ('signe', 'en_cours') AND au < $2",
+            "UPDATE ent_stage s SET etat = 'evalue', version = s.version + 1
+              WHERE s.etablissement_id = $1 AND s.etat = 'termine' AND s.au < $2
+                AND EXISTS (SELECT 1 FROM ent_stage_evaluation v
+                             WHERE v.etablissement_id = s.etablissement_id AND v.stage_id = s.id
+                               AND v.etat = 'validee')",
+        ] {
+            total += sqlx::query(sql)
+                .bind(etab)
+                .bind(jour)
+                .execute(&mut *tx)
+                .await
+                .map_err(ecriture)?
+                .rows_affected();
+        }
+        fin(tx).await?;
+        Ok(total)
     }
 }

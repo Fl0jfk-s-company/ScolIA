@@ -330,6 +330,7 @@ fn JoursDeLaSemaine(jours: Vec<JourAffiche>) -> impl IntoView {
                     let nb = j.nb_cours();
                     let resume = match (&j.ferme, nb) {
                         (Some(_), _) => String::new(),
+                        _ if j.stage => String::new(),
                         (None, 0) if j.seances.is_empty() => "Aucun cours".to_string(),
                         (None, 0) => "Aucun cours n'a lieu".to_string(),
                         (None, 1) => "1 cours".to_string(),
@@ -341,6 +342,12 @@ fn JoursDeLaSemaine(jours: Vec<JourAffiche>) -> impl IntoView {
                                 {j.titre.clone()}
                                 {est_auj.then(|| view! { <Badge libelle="Aujourd'hui" ton=TonEtat::Info/> })}
                             </h3>
+                            {(j.stage && j.ferme.is_none()).then(|| view! {
+                                <p class="edts-jour__ferme">
+                                    <Badge libelle="En stage" ton=TonEtat::Info/>
+                                    " Pas de cours ce jour-là."
+                                </p>
+                            })}
                             {j.ferme.clone().map(|f| view! {
                                 <p class="edts-jour__ferme">
                                     <Badge libelle="Fermé" ton=TonEtat::Avertissement/>

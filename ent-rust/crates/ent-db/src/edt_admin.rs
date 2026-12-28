@@ -926,6 +926,9 @@ pub struct SemaineEdt {
     /// `A`, `B`, ou absent si aucun calendrier d'alternance n'est configuré.
     pub semaine_ab: Option<String>,
     pub jours_fermes: Vec<JourFerme>,
+    /// Cible « élève » : jours passés en stage, sans cours pour lui (socle 39, ST7).
+    #[serde(default)]
+    pub jours_stage: Vec<NaiveDate>,
     pub seances: Vec<SeanceSemaine>,
 }
 
@@ -1279,7 +1282,22 @@ impl PgEnt {
                 fermes.entry(j.jour).or_insert(j.libelle);
             }
         }
+        let jours_stage: Vec<NaiveDate> = match &cible {
+            CibleEdt::Eleve(e) => sqlx::query_scalar(
+                "SELECT $3::date + i FROM generate_series(0, 6) i
+                  WHERE ent_eleve_en_stage($1, $2, $3::date + i) ORDER BY 1",
+            )
+            .bind(etab)
+            .bind(e)
+            .bind(lundi)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?,
+            _ => Vec::new(),
+        };
+        seances.retain(|s| !jours_stage.contains(&s.jour));
         Ok(SemaineEdt {
+            jours_stage,
             lundi,
             semaine_ab,
             jours_fermes: fermes

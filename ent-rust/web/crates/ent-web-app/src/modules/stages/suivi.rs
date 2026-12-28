@@ -129,6 +129,7 @@ pub fn PageSuivis() -> impl IntoView {
         <div class="stg-actions">
             <LienBouton href="/web/stages/visites" variante=Variante::Secondaire>"Visites à faire"</LienBouton>
             <LienBouton href="/web/stages/semaines" variante=Variante::Secondaire>"Semaines de stage"</LienBouton>
+            <LienBouton href="/web/stages/college" variante=Variante::Secondaire>"Qui a trouvé, immersions"</LienBouton>
         </div>
         <super::incidents::AlertesIntrouvables/>
         {move || match liste.get() {
@@ -223,6 +224,7 @@ fn Fiche(id: Uuid, s: SuiviStageDto, ecriture: Ecriture) -> impl IntoView {
     view! {
         <h1>{s.eleve.clone()}</h1>
         <p>{format!("{} · {}", s.organisme, periode(s.du, s.au))}</p>
+        {peut_valider.then(|| view! { <super::abri::SectionAbri id=id ecriture=ecriture/> })}
         <section class="stg-groupe" aria-labelledby="stg-h-tuteur">
             <h2 id="stg-h-tuteur">"Tuteur en entreprise"</h2>
             <p>{tuteur}</p>

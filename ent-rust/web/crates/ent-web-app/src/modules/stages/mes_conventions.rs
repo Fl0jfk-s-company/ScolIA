@@ -40,6 +40,9 @@ pub fn PageMesConventions() -> impl IntoView {
             }.into_any(),
         }}
         <super::attestation::MesAttestations ecriture=ecriture/>
+        <super::allocation::MesAllocations ecriture=ecriture/>
+        <super::college::MesRapports ecriture=ecriture/>
+        <p><a href="/web/stages/recherche">"Mes démarches de recherche de stage"</a></p>
     }
 }
 
@@ -78,7 +81,7 @@ fn Ligne(c: MaConventionDto, ecriture: Ecriture) -> impl IntoView {
                     <Bouton en_cours=ecriture.en_cours on_click=Callback::new(renvoyer)>"Recevoir mon lien de signature"</Bouton>
                 })}
             </div>
-            {(c.etat == "signee").then(|| view! { <Alerter id=id ecriture=ecriture/> })}
+            {(c.etat == "signee").then(|| view! { <Alerter id=id urgence=c.message_urgence.clone() ecriture=ecriture/> })}
         </li>
     }
 }
@@ -86,7 +89,12 @@ fn Ligne(c: MaConventionDto, ecriture: Ecriture) -> impl IntoView {
 /// « J'ai un problème » : le référent est prévenu tout de suite. Le signalement protégé n'est lu que de lui et de la
 /// direction ; le serveur le refuse à un responsable.
 #[component]
-fn Alerter(id: uuid::Uuid, ecriture: Ecriture) -> impl IntoView {
+fn Alerter(id: uuid::Uuid, urgence: String, ecriture: Ecriture) -> impl IntoView {
+    let urgence = StoredValue::new(if urgence.is_empty() {
+        "En cas de danger immédiat, appelez le 17 ou le 112.".to_string()
+    } else {
+        urgence
+    });
     let ouvert = RwSignal::new(false);
     let quoi = RwSignal::new("aide".to_string());
     let motif = RwSignal::new(String::new());
@@ -97,9 +105,14 @@ fn Alerter(id: uuid::Uuid, ecriture: Ecriture) -> impl IntoView {
             heure: None,
             motif: Some(motif.get_untracked()),
         };
+        let protege = b.type_signalement == "protege";
         ecriture.lancer(async move {
             session::client().stages_alerter(id, &b).await?;
-            Ok("Votre message est parti.".to_string())
+            Ok(if protege {
+                "Votre message est parti. L'organisme ne reçoit plus rien de notre part pour ce stage.".to_string()
+            } else {
+                "Votre message est parti.".to_string()
+            })
         });
     };
     view! {
@@ -107,10 +120,10 @@ fn Alerter(id: uuid::Uuid, ecriture: Ecriture) -> impl IntoView {
             "J'ai un problème"
         </Bouton>
         {move || ouvert.get().then(|| view! {
-            <p class="texte-attenue">"En cas de danger immédiat, appelez le 17 ou le 112."</p>
+            <p class="texte-attenue">{urgence.get_value()}</p>
             <Selection id=format!("stg-quoi-{id}") libelle="De quoi s'agit-il ?" valeur=quoi options=vec![
                 ("aide".to_string(), "J'ai besoin d'aide sur mon stage".to_string()),
-                ("protege".to_string(), "Discrimination ou violence sexiste ou sexuelle (élève, lu par le référent et la direction)".to_string()),
+                ("protege".to_string(), "Violence, harcèlement, discrimination ou danger dans l'organisme (élève, lu par le référent et la direction)".to_string()),
             ]/>
             <ZoneTexte id=format!("stg-motif-{id}") libelle="Ce qui se passe" valeur=motif/>
             <Bouton en_cours=ecriture.en_cours on_click=Callback::new(envoyer)>"Envoyer"</Bouton>

@@ -91,31 +91,8 @@ voulu AS (
            md5('stage:' || st.id::text || ':' || $2::text)::uuid, $2, NULL::time, $2, NULL::time
       FROM ent_stage st
      WHERE st.etablissement_id = $1 AND st.eleve_id = ANY($3)
-       -- Un stage interrompu ou rompu reste un stage les jours que ses arrêts ne couvrent pas.
-       AND (st.etat IN ('signe', 'en_cours', 'termine', 'evalue', 'clos')
-            OR (st.etat IN ('interrompu', 'rompu') AND EXISTS (SELECT 1 FROM ent_stage_arret r
-                 WHERE r.etablissement_id = $1 AND r.stage_id = st.id)))
-       AND NOT EXISTS (SELECT 1 FROM ent_stage_arret r
-                        WHERE r.etablissement_id = $1 AND r.stage_id = st.id
-                          AND r.du <= $2 AND (r.au IS NULL OR r.au >= $2))
-       AND NOT EXISTS (SELECT 1 FROM ent_stage_jour_lycee y
-                        WHERE y.etablissement_id = $1 AND y.stage_id = st.id AND y.jour = $2)
        AND st.du <= $2 AND st.au >= $2
-       AND EXISTS (SELECT 1 FROM ent_stage_convention k
-                    WHERE k.etablissement_id = $1 AND k.stage_id = st.id AND k.etat = 'signee')
-       AND CASE
-             WHEN EXISTS (SELECT 1 FROM ent_stage_horaire_exception x
-                           WHERE x.etablissement_id = $1 AND x.stage_id = st.id AND x.jour = $2)
-             THEN EXISTS (SELECT 1 FROM ent_stage_horaire_exception x
-                           WHERE x.etablissement_id = $1 AND x.stage_id = st.id AND x.jour = $2
-                             AND x.debut_min IS NOT NULL)
-             WHEN EXISTS (SELECT 1 FROM ent_stage_horaire_type h
-                           WHERE h.etablissement_id = $1 AND h.stage_id = st.id)
-             THEN EXISTS (SELECT 1 FROM ent_stage_horaire_type h
-                           WHERE h.etablissement_id = $1 AND h.stage_id = st.id
-                             AND h.jour_semaine = EXTRACT(ISODOW FROM $2::date))
-             ELSE true
-           END
+       AND ent_stage_jour_hors_lycee($1, st.id, $2)
     UNION ALL
     -- Sortie exceptionnelle acceptée : absence prévenue et excusée sur les heures du créneau.
     SELECT d.eleve_id, 'autorisation', 'socle_demande_sortie', d.id,

@@ -934,6 +934,11 @@ pub enum Action {
     StagesParametrer,
     /// Socle 39, lot ST1 (a) : planifier, modifier, publier et fermer les périodes de stage.
     StagesPeriodesGerer,
+    /// Socle 39, lot ST6 : calculer, contrôler et suivre l'allocation de PFMP (gestionnaire). Aucune coordonnée
+    /// bancaire n'est enregistrée.
+    StagesAllocationGerer,
+    /// Socle 39, lot ST6 : valider la décision d'attribution annuelle de l'allocation (chef d'établissement).
+    StagesAllocationValider,
     // ── Socle N1 : demandes et flux de travail (`N1_DEMANDES.md` §24.1, D-017) ──
     /// Déposer une demande à l'établissement au nom de soi (natures ouvertes au personnel).
     DemandesDeposer,
@@ -1501,6 +1506,8 @@ impl Action {
         StagesOrganismesGerer,
         StagesParametrer,
         StagesPeriodesGerer,
+        StagesAllocationGerer,
+        StagesAllocationValider,
         DemandesDeposer,
         DemandesDeposerPourCompte,
         DemandesTraiter,
@@ -2353,6 +2360,8 @@ impl Action {
             Self::StagesOrganismesGerer => "stages.organismes.gerer",
             Self::StagesParametrer => "stages.parametrer",
             Self::StagesPeriodesGerer => "stages.periodes.gerer",
+            Self::StagesAllocationGerer => "stages.allocation.gerer",
+            Self::StagesAllocationValider => "stages.allocation.valider",
             Self::DemandesDeposer => "demandes.deposer",
             Self::DemandesDeposerPourCompte => "demandes.deposer_pour_compte",
             Self::DemandesTraiter => "demandes.traiter",
@@ -2924,6 +2933,8 @@ impl Action {
             Self::StagesOrganismesGerer => "Tenir le carnet des organismes d'accueil de stage",
             Self::StagesParametrer => "Paramétrer les stages (dispositifs, assurance, quotas) et interdire un organisme",
             Self::StagesPeriodesGerer => "Planifier, publier et fermer les périodes de stage",
+            Self::StagesAllocationGerer => "Calculer, contrôler et suivre l'allocation de PFMP (aucun paiement, aucune transmission)",
+            Self::StagesAllocationValider => "Valider la décision annuelle d'attribution de l'allocation de PFMP",
             Self::DemandesDeposer => "Déposer une demande à l'établissement au nom de soi (natures ouvertes au personnel)",
             Self::DemandesDeposerPourCompte => "Déposer une demande au nom d'une autre personne (accueil, secrétariat, direction) : le déposant est tracé",
             Self::DemandesTraiter => "Traiter les demandes des files dont on est membre (membres calculés ; aucun modèle ne le donne à tout un rôle)",
@@ -3561,6 +3572,8 @@ impl Action {
             | Self::StagesOrganismesGerer
             | Self::StagesParametrer
             | Self::StagesPeriodesGerer
+            | Self::StagesAllocationGerer
+            | Self::StagesAllocationValider
             | Self::DemandesDeposer
             | Self::DemandesDeposerPourCompte
             | Self::DemandesTraiter
@@ -4662,6 +4675,14 @@ fn socle_39_stages(role: Role, d: &mut Vec<(Action, Portee)>) {
     }
     if role == Role::Prof {
         d.push((StagesLire, Portee::MesClasses));
+    }
+    // Lot ST6 : le gestionnaire (comptabilité, ou un rôle D-017) suit l'allocation ; la décision annuelle est au chef
+    // d'établissement. Ni le professeur, ni le référent, ni le secrétariat par défaut.
+    if matches!(role, Role::Compta | Role::Direction) {
+        d.push(etab(StagesAllocationGerer));
+    }
+    if role == Role::Direction {
+        d.push(etab(StagesAllocationValider));
     }
 }
 
