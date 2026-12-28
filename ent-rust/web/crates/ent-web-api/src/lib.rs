@@ -42,7 +42,9 @@ mod agenda_sessions;
 mod agenda_suite;
 mod appel;
 mod apprentissage_calendrier;
+mod apprentissage_financement;
 mod apprentissage_imports;
+mod apprentissage_maitre;
 mod apprentissage_mineurs;
 mod apprentissage_qualite;
 mod apprentissage_suivi;
@@ -644,7 +646,16 @@ pub use accueil_public::{
     adresse_export_portes_ouvertes, adresse_planning_portes_ouvertes, ClientAccueilPublic,
 };
 pub use apprentissage_calendrier::{CalendrierAlternanceApi, JourAlternanceApi};
+pub use apprentissage_financement::{
+    AFacturerApi, BaremeNpecApi, CertificatRealisationApi, DossierFinancementApi, EcheanceCfaApi,
+    FacturationGroupeeApi, FactureCfaApi, LigneRecapApi, MaintienCfaApi, RecapEmployeurApi,
+    ReclamationCfaApi, ReglageFinancementApi, RetenueApi, SansEmployeurApi,
+};
 pub use apprentissage_imports::{EcartImportApi, LigneImportApi, LigneImportEnvoi};
+pub use apprentissage_maitre::{
+    AccueilMaitreApi, EntretienMaitreApi, LigneLivretMaitreApi, LigneSemaineApi,
+    SaisieLivretMaitre, SemaineMaitreApi, VisiteMaitreApi,
+};
 pub use apprentissage_mineurs::{
     AptitudeJeune, AtelierReglementeApi, CibleAtelierApi, ConformiteAtelier, InscritAtelierApi,
     PersonneInterneApi,

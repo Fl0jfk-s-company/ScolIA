@@ -1303,6 +1303,8 @@ pub fn router() -> Router<AppState> {
     // Socle 51, lot PBA12-M1 : taxe d'apprentissage et conseil de perfectionnement du CFA partenaire (routes avec session).
     let r = r.merge(crate::apprentissage_qualite::routes());
     let r = r.merge(crate::apprentissage_contrats::routes());
+    // Socle 51, PBA11 : financement OPCO, récapitulatif employeur, réclamations, exports.
+    let r = r.merge(crate::apprentissage_financement::routes());
     let r = r.merge(crate::postbac_statut::routes());
     let r = r.merge(crate::postbac_cpge_suite::routes());
     let r = r.merge(crate::postbac_crous::routes());

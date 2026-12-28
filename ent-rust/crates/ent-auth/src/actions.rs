@@ -415,6 +415,10 @@ pub enum Action {
     PostbacCrousSigner,
     /// Apprentissage (PBA7) : enregistrer les contrats d'apprentissage (copie de lecture), employeurs, maîtres et liens.
     ApprentissageContrats,
+    /// Apprentissage (PBA11, M2) : barèmes, prise en charge OPCO, factures et encaissements du CFA. AUCUN rôle par défaut.
+    ApprentissageFinancement,
+    /// Apprentissage (PBA11, M2) : signer le certificat de réalisation (direction de l'organisme de formation). AUCUN rôle par défaut.
+    ApprentissageCertifier,
     /// Paiements (P1d) : enregistrer un règlement (guichet, chèques en série), imputer, émettre reçus et quittances.
     PaiementsEncaisser,
     /// Paiements (P1d) : annuler un règlement par contre-passation motivée (erreur de saisie, chèque impayé) ★.
@@ -1797,6 +1801,8 @@ impl Action {
         PostbacCrous,
         PostbacCrousSigner,
         ApprentissageContrats,
+        ApprentissageFinancement,
+        ApprentissageCertifier,
         ApprentissageLivret,
         ApprentissageDerogations,
         InteropCfa,
@@ -2168,6 +2174,8 @@ impl Action {
             Self::PostbacCredits => "postbac.credits",
             Self::PostbacCrousSigner => "postbac.crous.signer",
             Self::ApprentissageContrats => "apprentissage.contrats",
+            Self::ApprentissageFinancement => "apprentissage.financement",
+            Self::ApprentissageCertifier => "apprentissage.certifier",
             Self::PaiementsEncaisser => "paiements.encaisser",
             Self::PaiementsAnnuler => "paiements.annuler",
             Self::PaiementsLire => "paiements.lire",
@@ -2742,6 +2750,8 @@ impl Action {
             Self::PostbacCrous => "Post-bac : boursiers, justificatifs d'assiduité, préparation de la liste CROUS",
             Self::PostbacCrousSigner => "Post-bac : dispenses d'assiduité, signature et transmission de la liste CROUS",
             Self::ApprentissageContrats => "Apprentissage : contrats, ruptures, maîtres d'apprentissage et liens employeur",
+            Self::ApprentissageFinancement => "Apprentissage (CFA) : barèmes, prise en charge OPCO, factures et encaissements",
+            Self::ApprentissageCertifier => "Apprentissage (CFA) : signer les certificats de réalisation",
             Self::PaiementsEncaisser => "Paiements : enregistrer un règlement, l'imputer, émettre reçus et quittances",
             Self::PaiementsAnnuler => "Paiements : annuler un règlement par contre-passation motivée (erreur de saisie, chèque impayé)",
             Self::PaiementsLire => "Paiements : consulter les règlements, reçus et quittances",
@@ -3386,6 +3396,8 @@ impl Action {
             | Self::PostbacCredits
             | Self::PostbacCrousSigner
             | Self::ApprentissageContrats
+            | Self::ApprentissageFinancement
+            | Self::ApprentissageCertifier
             | Self::PaiementsEncaisser
             | Self::PaiementsAnnuler
             | Self::PaiementsLire

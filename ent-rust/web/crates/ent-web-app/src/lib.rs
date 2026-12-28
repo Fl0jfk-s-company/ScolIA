@@ -89,6 +89,8 @@ pub fn App() -> impl IntoView {
                 // Stages, lot ST1 (c) : signature d'une convention par lien personnel, sans compte.
                 <Route path=path!("/web/signature-stage/:jeton") view=modules::stages::PageSignatureLien/>
                 <Route path=path!("/web/suivi-stage/:jeton") view=modules::stages::PageLienTuteur/>
+                // Socle 51, PBA9 et PBA11 : lien personnel du maître d'apprentissage, sans compte.
+                <Route path=path!("/web/maitre-apprentissage/:jeton") view=modules::apprentissage_maitre::PageMaitreApprentissage/>
                 <Route path=path!("/web/embauche") view=modules::rh_embauche::PageEmbauche/>
                 <Route path=path!("/web/seance-publique") view=modules::agenda::seance_publique::PageSeancePublique/>
                 // Socle 7, lot D3 : vérification publique d'un document (QR code), sans compte.
@@ -495,6 +497,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("imports/sts") view=modules::import_sts::PageImportSts/>
                     <Route path=path!("imports/sts-agents") view=modules::import_sts_agents::PageImportStsAgents/>
                     <Route path=path!("apprentissage/contrats") view=modules::apprentissage_contrats::PageApprentissageContrats/>
+                    <Route path=path!("apprentissage/financement") view=modules::apprentissage_financement::PageApprentissageFinancement/>
                     <Route path=path!("bourses/aides") view=modules::bourses::PageAidesLocales/>
                     <Route path=path!("messages") view=modules::messagerie::PageMessages/>
                     <Route path=path!("collegues") view=modules::collegues::PageCollegues/>

@@ -8,6 +8,7 @@ pub mod anti_abus;
 pub mod purge;
 pub mod taches;
 mod apprentissage_contrats;
+mod apprentissage_financement;
 mod postbac_crous;
 mod postbac_statut;
 mod apprentissage_maitre;

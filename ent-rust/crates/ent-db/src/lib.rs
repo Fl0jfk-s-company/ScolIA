@@ -884,6 +884,10 @@ pub mod postbac_pba9;
 pub mod postbac_pba10;
 pub mod postbac_pba12;
 pub mod postbac_pba13_14;
+pub mod cfa_calcul;
+pub mod cfa_financement;
+pub mod cfa_suivi;
+mod comptabilite_faits_cfa;
 mod paie_rh2;
 pub mod comptabilite;
 mod comptabilite_analytique;
@@ -2269,6 +2273,8 @@ mod tests_postbac_pba9_pba10;
 mod tests_postbac_pba8;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba12;
+#[cfg(all(test, feature = "labo"))]
+mod tests_cfa;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba13_14;
 #[cfg(all(test, feature = "labo"))]
