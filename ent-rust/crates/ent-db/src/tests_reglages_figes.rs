@@ -100,15 +100,22 @@ async fn un_eleve_majeur_sort_librement_seulement_si_l_etablissement_le_regle() 
     };
     let (etab, eleve, cpe) = (cast.etablissement_id, cast.eleve_lea_id, cast.cpe.user_id);
     sans_accord(&ent, etab, eleve).await;
+    // Une date de naissance ne s'écrit que par la projection d'identité.
+    let mut tx = ent.pool_verif().begin().await.unwrap();
+    sqlx::query("SELECT set_config('ent.identite_projection', 'on', true)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     sqlx::query(
         "UPDATE ent_eleve SET date_naissance = (ent_aujourdhui_etab(etablissement_id) - INTERVAL '19 years')::date \
           WHERE etablissement_id = $1 AND id = $2",
     )
     .bind(etab)
     .bind(eleve)
-    .execute(ent.pool_verif())
+    .execute(&mut *tx)
     .await
     .unwrap();
+    tx.commit().await.unwrap();
     let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
     assert!(ent.eleve_est_majeur(etab, eleve, jour).await.unwrap());
     let soir = async || {
@@ -263,7 +270,9 @@ async fn un_role_cree_par_l_etablissement_qui_a_le_droit_traite_les_justificatif
         .peut_trancher_justificatif(etab, parent, "parent")
         .await
         .unwrap());
-    // Le droit donné n'ouvre pas les élèves protégés : leur absence n'existe pas pour ce rôle.
+    // Donné à un autre profil, le droit n'ouvre pas les élèves protégés ; la vie scolaire, elle, les suit toujours.
+    let compta = cast.compta.user_id;
+    donner(&ent, etab, compta, &["absences.justifier"]).await;
     let absence: uuid::Uuid = sqlx::query_scalar(
         "SELECT id FROM ent_absence WHERE etablissement_id = $1 AND eleve_id = $2 LIMIT 1",
     )
@@ -274,9 +283,18 @@ async fn un_role_cree_par_l_etablissement_qui_a_le_droit_traite_les_justificatif
     .unwrap();
     crate::tests_eleve_revue_securite::proteger(&ent, &cast, cast.eleve_lea_id, &["hors_annuaire"])
         .await;
-    assert!(matches!(
-        ent.accepter_justificatif_for_actor(etab, prof, "prof", absence, None)
-            .await,
-        Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))
-    ));
+    let introuvable = |r: Result<_, EntDbError>| {
+        matches!(
+            r,
+            Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))
+        )
+    };
+    let compta = ent
+        .accepter_justificatif_for_actor(etab, compta, cast.compta.role.as_str(), absence, None)
+        .await;
+    assert!(introuvable(compta));
+    let cpe = ent
+        .accepter_justificatif_for_actor(etab, cast.cpe.user_id, "cpe", absence, None)
+        .await;
+    assert!(!introuvable(cpe));
 }

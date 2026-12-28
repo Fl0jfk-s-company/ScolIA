@@ -9300,7 +9300,22 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         Ok(planned.absence)
     }
 
-    /// Le droit de trancher peut être donné à tout rôle : l'absence d'un élève protégé reste cachée à un tiers.
+    /// La vie scolaire traite les absences de tous les élèves. Un autre profil qui a reçu le droit de trancher ne
+    /// l'exerce pas sur un élève protégé dont la fiche lui est cachée.
+    async fn exiger_absence_du_perimetre(
+        &self,
+        etablissement_id: Uuid,
+        actor_user_id: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+    ) -> Result<(), EntDbError> {
+        if Role::parse(role).is_some_and(Role::can_trancher_justificatif) {
+            return Ok(());
+        }
+        self.exiger_eleve_visible(etablissement_id, actor_user_id, role, eleve_id)
+            .await
+    }
+
     async fn exiger_absence_visible(
         &self,
         etablissement_id: Uuid,
@@ -9313,7 +9328,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .get(etablissement_id, absence_id)
             .await?
             .ok_or(DomainError::NotFound)?;
-        self.exiger_eleve_visible(etablissement_id, actor_user_id, role, absence.eleve_id)
+        self.exiger_absence_du_perimetre(etablissement_id, actor_user_id, role, absence.eleve_id)
             .await
     }
 
@@ -9436,7 +9451,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .get(etablissement_id, signal_id)
             .await?
             .ok_or(DomainError::NotFound)?;
-        self.exiger_eleve_visible(etablissement_id, actor_user_id, role, current.eleve_id)
+        self.exiger_absence_du_perimetre(etablissement_id, actor_user_id, role, current.eleve_id)
             .await?;
         let updated = plan_prendre_en_charge_signal(
             &current,
@@ -9483,7 +9498,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .get(etablissement_id, signal_id)
             .await?
             .ok_or(DomainError::NotFound)?;
-        self.exiger_eleve_visible(etablissement_id, actor_user_id, role, current.eleve_id)
+        self.exiger_absence_du_perimetre(etablissement_id, actor_user_id, role, current.eleve_id)
             .await?;
         let updated = plan_clore_signal_absence(
             &current,
