@@ -11,8 +11,10 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use super::gestes::GestesAccueil;
 use crate::composants_metier::declaration::{DialogueDeclaration, Origine};
 use crate::composants_metier::recherche_eleve::RechercheEleve;
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use ent_web_ui::use_notifications;
@@ -88,12 +90,14 @@ pub fn PageAccueilEleve() -> impl IntoView {
         notifications.succes("Absence enregistrée : elle sera rapprochée de l'appel.");
         situation.refetch();
     });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| situation.refetch()));
     view! {
         <Title text="Accueil : situation d'un élève"/>
         <EnTetePage
             titre="Accueil : situation d'un élève".to_string()
             sous_titre="Avant de déclarer : l'élève est-il en sortie, prévenu, absent ce matin ?".to_string()
         />
+        <RetourEcriture ecriture=ecriture/>
         <RechercheEleve
             id="acc-recherche"
             libelle="Rechercher un élève"
@@ -108,7 +112,7 @@ pub fn PageAccueilEleve() -> impl IntoView {
             (Some(_), None) => view! { <Squelette lignes=3 libelle="Chargement de la situation…"/> }.into_any(),
             (Some(_), Some(Err(e))) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| situation.refetch())/> }.into_any(),
             (Some((_, nom)), Some(Ok(None))) => view! { <p>{nom}</p> }.into_any(),
-            (Some((_, nom)), Some(Ok(Some(s)))) => {
+            (Some((id, nom)), Some(Ok(Some(s)))) => {
                 let etats = etats_accueil(&s);
                 view! {
                     <section class="acc-situation" aria-labelledby="acc-titre">
@@ -129,6 +133,7 @@ pub fn PageAccueilEleve() -> impl IntoView {
                         <Bouton on_click=Callback::new(move |_| decl_ouvert.set(true))>
                             "Déclarer une absence ou un retard"
                         </Bouton>
+                        <GestesAccueil eleve_id=id ecriture=ecriture/>
                         <Alerte niveau=Niveau::Info titre="Cette consultation est enregistrée.">
                             <p>"Seule la situation de l'élève choisi est lue ; aucun motif n'est affiché."</p>
                         </Alerte>

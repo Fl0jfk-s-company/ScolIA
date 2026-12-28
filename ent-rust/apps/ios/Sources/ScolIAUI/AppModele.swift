@@ -262,7 +262,55 @@ public final class AppModele {
         return AppelsVoyage.decoderIndex(e.json).filter { ficheAppelEnCache($0.id) != nil }
     }
 
+    /// Santé (SAN-223) : fiches d'urgence des sorties que j'encadre, chiffrées (CryptoKit, clé au Keychain), exclues des
+    /// sauvegardes, effacées à l'heure donnée par le serveur, à la fin de la session et, avec le réseau, à la clôture ou au retrait.
+    @ObservationIgnored public let coffreFiches: CoffreFichesSecours
+    /// Incrémenté à chaque changement du coffre, pour faire relire les écrans.
+    public private(set) var versionFiches = 0
+    /// Fiches ouvertes sans session active (pas de réseau au démarrage), après déverrouillage de l'appareil.
+    public var fichesHorsSession = false
+
+    private var proprietaireFiches: String? {
+        guard let id = actif?.id, case .connecte(let me, _) = etat else { return nil }
+        return "\(id)|\(me.userId)"
+    }
+
+    /// Mes fiches ; hors session : celles gardées pour cet établissement (la déconnexion et le 401 les ont sinon effacées).
+    public func prefixeFiches() -> String { proprietaireFiches ?? "\(actif.map { "\($0.id)" } ?? "")|" }
+
+    /// `false` : l'heure d'effacement est passée, rien n'est gardé. Les erreurs du serveur remontent à l'écran.
+    public func telechargerFiches(_ sortieId: String) async throws -> Bool {
+        guard let c = client, let proprietaire = proprietaireFiches else { return false }
+        let r = try await c.fichesSecours(sortieId)
+        // La session a pu finir pendant la requête : on ne garde rien après un effacement.
+        guard proprietaireFiches == proprietaire else { return false }
+        let garde = coffreFiches.garder(proprietaire: proprietaire, r)
+        versionFiches += 1
+        return garde
+    }
+
+    public func effacerFiches(_ sortieId: String) {
+        coffreFiches.effacer(sortieId)
+        versionFiches += 1
+    }
+
+    public func verifierFiches() async {
+        guard let c = client, case .connecte = etat else { return }
+        do {
+            if try await coffreFiches.verifier(prefixe: prefixeFiches(), client: c) { versionFiches += 1 }
+        } catch ErreurApi.nonAuthentifie {
+            sessionPerdue()
+        } catch ErreurApi.appliTropAncienne(let m) {
+            miseAJourRequise = m
+        } catch {
+            // Vérification de fond : l'heure d'effacement reste la limite.
+        }
+    }
+
     private func effacerVoyages() {
+        coffreFiches.toutEffacer()
+        fichesHorsSession = false
+        versionFiches += 1
         journalAppelsVoyage.toutEffacer()
         cache.effacer(AppelsVoyage.cleJournal)
         cache.effacer(AppelsVoyage.cleIndex)
@@ -298,9 +346,11 @@ public final class AppModele {
         lecteurLiens = LecteurRattachement(modeLabo: modeLabo)
         // DA1 : aucune lecture échue ne survit au démarrage.
         cache.purgerEchues(Date())
+        coffreFiches = CoffreFichesSecours(cache: cache, chiffre: ChiffreFichesKeychain())
         // Le Keychain survit à la désinstallation : au premier lancement, on repart de zéro.
         if !UserDefaults.standard.bool(forKey: "deja_lance") {
             CoffreKeychain.toutEffacer()
+            ChiffreFichesKeychain().detruireCle()
             UserDefaults.standard.set(true, forKey: "deja_lance")
         }
         let liste = (defauts.data(forKey: "rattachements")).flatMap { try? JSONDecoder().decode([Rattachement].self, from: $0) } ?? []
@@ -429,7 +479,10 @@ public final class AppModele {
     /// Retour au premier plan : purge des lectures échues (minuit passé pendant l'arrière-plan, DA1).
     public func auPremierPlan() {
         cache.purgerEchues(Date())
-        Task { @MainActor [self] in await envoyerAppelsVoyage() }
+        Task { @MainActor [self] in
+            await envoyerAppelsVoyage()
+            await verifierFiches()
+        }
         actualiserPush()
     }
 
@@ -455,6 +508,7 @@ public final class AppModele {
                 if !Task.isCancelled, actif?.id == cible {
                     etat = e
                     await envoyerAppelsVoyage()
+                    await verifierFiches()
                 }
             } catch ErreurApi.horsLigne {
                 erreur = "Pas de connexion au serveur. Réessayez quand le réseau revient."

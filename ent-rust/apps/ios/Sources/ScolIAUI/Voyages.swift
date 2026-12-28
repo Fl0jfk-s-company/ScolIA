@@ -4,7 +4,7 @@ import SwiftUI
 
 // Voyages et sorties (socle 42), miroir de `Voyages.kt`. L'argent et la validation restent sur le web ; le fil, la carte
 // d'assistance, l'espace famille et les signatures ont leurs écrans (`VoyagesFil`, `VoyagesEquipe`, `VoyagesEspaceFamille`). Famille : « mon enfant » seulement. Encadrant : les sorties que je porte
-// ou que j'encadre. Seule la fiche d'appel d'étape se garde hors ligne (AppelsVoyage) ; un 403 ou un 404 se lit « aucune information ».
+// ou que j'encadre. Se gardent hors ligne la fiche d'appel d'étape (AppelsVoyage) et les fiches d'urgence (FichesSecours) ; un 403 ou un 404 se lit « aucune information ».
 
 private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: false, horodatage: Date()) }
 
@@ -109,6 +109,7 @@ private struct VoyagesEncadrant: View {
     let modele: AppModele
 
     var body: some View {
+        FichesSecoursGardees(modele: modele)
         AppelsEtapeVoyage(modele: modele)
         Chargeur(modele: modele, cle: "voyages-encadrant", charger: {
             direct(try await ouvertSinon([VoyageResume]()) { try await modele.client!.voyagesAVenir() })
@@ -128,6 +129,8 @@ private struct VoyagesEncadrant: View {
                     } else {
                         Ligne(titre: titre, detail: detail, droite: Voyages.libelleEtat(v.etat))
                     }
+                    // Le serveur juge : porteur, responsable ou encadrant de la sortie, prête ou en cours.
+                    if AppelsVoyage.appelPossible(v) { TelechargerFichesSecours(modele: modele, sortieId: v.id) }
                 }
                 Text("La validation, l'argent, la liste des participants et les pièces jointes se gèrent sur le web.").font(Academie.police(.footnote))
             }

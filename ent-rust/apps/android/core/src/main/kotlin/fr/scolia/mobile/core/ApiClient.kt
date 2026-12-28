@@ -426,6 +426,9 @@ class ApiClient(
     internal suspend fun <T> postSansCorps(chemin: String, ser: KSerializer<T>, cle: String? = null): T =
         decoder(envoyer("POST", chemin, null, true, cle), ser)
 
+    /** `POST` **sans corps** dont on garde la réponse brute (fiches d'urgence hors ligne, gardées telles quelles). */
+    internal suspend fun postBrutSansCorps(chemin: String): String = envoyer("POST", chemin, null, true)
+
     /** Écriture dont la réponse est vide (204) : rien à décoder. Mêmes règles de clé d'idempotence que `post`. */
     internal suspend fun envoyerSansReponse(methode: String, chemin: String, corps: String?, cle: String? = null) {
         envoyer(methode, chemin, corps, true, cle)

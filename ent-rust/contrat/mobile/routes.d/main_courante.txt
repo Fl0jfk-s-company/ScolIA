@@ -1,0 +1,3 @@
+# Main courante de l'accueil (socle 14, AC6) : inscrire un fait et lire ceux du jour. Correction, suite, historique et réglages restent sur le web (D-003).
+GET /accueil/main-courante
+POST /accueil/main-courante

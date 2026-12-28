@@ -331,3 +331,79 @@ mod tests_contrat_mobile {
         assert_eq!(lu, attendu, "fixture {nom}");
     }
 }
+
+// ───────────────────────── Lot AC6 : main courante ─────────────────────────
+
+/// Saisie d'un fait (ou de sa correction : mêmes champs, `survenu_a` absent = inchangé).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct McSaisieDto {
+    /// `incident`, `incivilite`, `intrusion`, `objet`, `technique`, `securite`, `famille`, `secours`,
+    /// `mouvement_eleve`, `autre`.
+    pub categorie: String,
+    /// Heure du fait ; absente = maintenant.
+    #[serde(default)]
+    pub survenu_a: Option<DateTime<Utc>>,
+    /// Texte court et factuel, sans donnée de santé.
+    pub texte: String,
+    /// Rôles des personnes concernées : `eleve`, `parent`, `personnel`, `visiteur`, `prestataire`, `secours`,
+    /// `police`, `inconnu`.
+    #[serde(default)]
+    pub personnes: Vec<String>,
+    /// `direction` ou `cpe` : à suivre.
+    #[serde(default)]
+    pub transmis_a: Option<String>,
+}
+
+/// Suite donnée par la direction ou la vie scolaire.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct McSuiteSaisieDto {
+    pub texte: String,
+}
+
+/// Une version antérieure d'un fait, ou une suite.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct McTraceDto {
+    #[serde(default)]
+    pub categorie: Option<String>,
+    pub survenu_le: DateTime<Utc>,
+    /// Absent après la fin de conservation.
+    #[serde(default)]
+    pub texte: Option<String>,
+    pub saisi_le: DateTime<Utc>,
+}
+
+/// Un fait dans son état courant (dernière correction appliquée).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct McEntreeDto {
+    pub id: Uuid,
+    pub categorie: String,
+    pub survenu_le: DateTime<Utc>,
+    #[serde(default)]
+    pub texte: Option<String>,
+    pub personnes: Vec<String>,
+    #[serde(default)]
+    pub transmis_a: Option<String>,
+    /// Première saisie.
+    pub saisi_le: DateTime<Utc>,
+    /// Le lecteur peut corriger (auteur, ou droit de suivi).
+    pub corrigeable: bool,
+    /// Versions remplacées, de la plus ancienne à la plus récente.
+    pub versions: Vec<McTraceDto>,
+    pub suites: Vec<McTraceDto>,
+}
+
+/// La main courante du jour, avec les catégories proposées par l'établissement.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct McJourDto {
+    pub produite_le: DateTime<Utc>,
+    pub categories: Vec<String>,
+    pub entrees: Vec<McEntreeDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct McReglageDto {
+    pub conservation_mois: i16,
+    pub retro_heures: i16,
+    #[serde(default)]
+    pub categories_masquees: Vec<String>,
+}

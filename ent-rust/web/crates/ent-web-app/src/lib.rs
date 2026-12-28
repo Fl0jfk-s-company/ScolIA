@@ -235,6 +235,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("assiduite/regle") view=modules::assiduite_vs::regle::PageRegleAssiduite/>
                         <Route path=path!("assiduite/sorties") view=modules::assiduite_vs::accords_sortie::PageAccordsSortie/>
                         <Route path=path!("assiduite/boursiers") view=modules::assiduite_vs::boursiers::PageAbsencesBoursiers/>
+                        <Route path=path!("assiduite/demandes") view=modules::assiduite_vs::demandes::PageDemandesAbsence/>
                         <Route path=path!("assiduite/retards") view=modules::assiduite_vs::retards::PageRetards/>
                         <Route path=path!("assiduite/accueil") view=modules::assiduite_vs::accueil::PageAccueilEleve/>
                         <Route path=path!("absences") view=modules::absences::PageAbsences/>
@@ -272,6 +273,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("inclusion/suivi-mesures") view=modules::inclusion::PageSuiviMesures/>
                         <Route path=path!("inclusion/accompagnants") view=modules::inclusion::PageAccompagnants/>
                         <Route path=path!("inclusion/reunions") view=modules::inclusion::PageReunions/>
+                        <Route path=path!("inclusion/reprise") view=modules::inclusion::PageRepriseInclusion/>
                         <Route path=path!("inclusion/ppre") view=modules::inclusion::PagePpreTutorat/>
                         <Route path=path!("inclusion/mes-tutores") view=modules::inclusion::PageMesTutores/>
                         <Route path=path!("inclusion/dispositifs") view=modules::inclusion::PageDispositifs/>
@@ -317,7 +319,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("sante/inaptitudes") view=modules::sante_inaptitudes::PageInaptitudes/>
                         <Route path=path!("infirmerie") view=modules::infirmerie::PageInfirmerie/>
                         <Route path=path!("infirmerie/eleves/:id") view=modules::infirmerie::PageInfirmerieEleve/>
-                        <Route path=path!("infirmerie/eleves/:id/urgence") view=modules::infirmerie::PageFicheUrgence/>
+                        <Route path=path!("infirmerie/eleves/:id/urgence") view=modules::sante_fiche::PageFicheUrgence/>
                         <Route path=path!("eleves") view=modules::eleves::PageListeEleves/>
                         <Route path=path!("eleves/:id") view=PageEleve/>
                         <Route path=path!("eleves/:id/gerer") view=modules::eleves_gestion::PageGererEleve/>
@@ -500,8 +502,12 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("messages/nouveau") view=modules::messagerie::PageNouveauMessage/>
                     <Route path=path!("messages/mot-classe") view=modules::messagerie::PageMotDeClasse/>
                     <Route path=path!("visiteurs") view=modules::surete::PageVisiteurs/>
+                    <Route path=path!("main-courante") view=modules::surete::PageMainCourante/>
                     <Route path=path!("surete") view=modules::surete::PageSurete/>
+                    <Route path=path!("surete/registre") view=modules::surete::PageRegistreSecurite/>
                     <Route path=path!("portail") view=modules::surete::PagePortail/>
+                    <Route path=path!("eleve-introuvable") view=modules::surete::PageRecherche/>
+                    <Route path=path!("sorties-exceptionnelles") view=modules::sorties_exceptionnelles::PageSortiesExceptionnelles/>
                     <Route path=path!("messages/boites") view=modules::messagerie::PageBoitesService/>
                     <Route path=path!("messages/brouillons") view=modules::messagerie::PageBrouillons/>
                     <Route path=path!("messages/groupe") view=modules::messagerie::PageEnvoiGroupe/>
@@ -513,6 +519,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("parametres/messagerie") view=modules::messagerie_suivi::PagePlageCalme/>
                     <Route path=path!("parametres/etablissement") view=modules::reglages_etablissement::PageReglagesEtablissement/>
                     <Route path=path!("parametres/notes") view=modules::reglages_notes::PageReglagesNotes/>
+                    <Route path=path!("parametres/avis") view=modules::notifications::natures::PageReglagesAvis/>
                     <Route path=path!("parametres/responsables-interdits") view=modules::dossier::PageResponsablesInterdits/>
                     <Route path=path!("messages/:id") view=modules::messagerie::PageConversation/>
                     <Route path=path!("securite") view=modules::securite::PageSecurite/>

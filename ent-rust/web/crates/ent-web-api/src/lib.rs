@@ -47,6 +47,7 @@ mod apprentissage_mineurs;
 mod apprentissage_qualite;
 mod apprentissage_suivi;
 mod assiduite;
+mod assiduite_gestes;
 mod assiduite_tableau;
 mod auth;
 mod bourses;
@@ -180,6 +181,7 @@ pub mod inclusion_dispositifs;
 pub mod inclusion_pilotage;
 pub mod inclusion_reunions;
 pub mod inclusion_suivi;
+pub mod inclusion_reprise;
 mod individu;
 mod inscriptions;
 mod inscriptions_decisions;
@@ -224,6 +226,7 @@ mod messagerie_actions;
 mod messagerie_boites;
 mod support_aide;
 mod surete;
+mod surete_registre;
 mod visio;
 pub use casier::*;
 pub use echanges::*;
@@ -235,7 +238,9 @@ pub use visio::{
     ParticipantSalleVisio, SalleDuJourVisio,
 };
 mod caisse_guichet;
+mod ntf_natures;
 mod orientation;
+pub use ntf_natures::NatureAvis;
 mod orientation_affelnet;
 mod orientation_devenir;
 mod orientation_fiches;
@@ -384,6 +389,7 @@ mod sante_accidents;
 mod sante_conservation;
 mod sante_consignes;
 mod sante_crises;
+mod sante_fiche;
 mod sante_inaptitudes;
 mod sante_messagerie;
 mod sante_module;
@@ -453,6 +459,9 @@ pub use alertes_suivi::{
 };
 pub use appel_hors_ligne::ConflitHorsLigne;
 pub use assiduite::FiltreEpisodesApi;
+pub use assiduite_gestes::{
+    ArretDuMois, DemandeAbsence, RelanceEpisode, TraceExport, LIEUX_LOCALISATION, REFUS_DEMANDE,
+};
 pub use cahier::depot_fichier;
 pub use collegues::{
     CollegueAnnuaire, ConversationCollegue, DetailCollegue, MembreCollegue, MessageCollegue,
@@ -593,6 +602,7 @@ pub use sante_crises::{
     AdmissionVaccin, CasCrise, ContactArs, ContactsArs, CriseSanitaire, DecompteCrise,
     EcheanceVaccin, EleveARisque, Eviction, EvictionSaisie, StatutVaccin,
 };
+pub use sante_fiche::{FicheUrgenceSante, NumeroUrgence};
 pub use sante_inaptitudes::{InaptitudeEps, ResultatInaptitudeEps, SaisieInaptitude};
 pub use sante_messagerie::{
     AvertissementInfirmerie, EtatBoiteInfirmerie, PersonneBoiteInfirmerie, VerificationTexte,

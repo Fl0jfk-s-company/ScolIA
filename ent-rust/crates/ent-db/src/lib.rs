@@ -240,6 +240,7 @@ pub mod inclusion_in11b;
 pub mod inclusion_in8a;
 pub mod inclusion_in8d;
 pub mod inclusion_in9;
+pub mod inclusion_reprise;
 pub mod cdi;
 pub mod cdi_lieu;
 pub mod cdi_portail;
@@ -967,9 +968,13 @@ mod orientation_redoublement;
 mod accueil_ac1;
 mod accueil_ac2;
 mod accueil_ac4;
+mod accueil_ac5;
 mod remise_gestes;
 mod fiche_rentree;
 mod accueil_ac3;
+mod accueil_ac6;
+mod accueil_recherche;
+mod sortie_famille;
 mod internat_securite;
 mod internat_sorties;
 #[allow(unused_imports)]
@@ -2087,6 +2092,8 @@ mod tests_inclusion_in11b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in9;
 #[cfg(all(test, feature = "labo"))]
+mod tests_inclusion_reprise;
+#[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in11a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_eleve_socle;
@@ -2184,6 +2191,14 @@ mod tests_accueil_ac2;
 mod tests_accueil_ac3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_accueil_ac4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_recherche;
 #[cfg(all(test, feature = "labo"))]
 mod tests_remise_gestes;
 #[cfg(all(test, feature = "labo"))]

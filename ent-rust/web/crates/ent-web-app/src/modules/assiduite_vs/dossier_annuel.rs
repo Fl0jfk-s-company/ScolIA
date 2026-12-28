@@ -102,6 +102,7 @@ fn Chronologie(eleve_id: Uuid, dossier: DossierAnnuel, ecriture: Ecriture) -> im
             }.into_any()
         }}
         {ouvert.then(|| view! {
+            <super::gestes::DesignerReferent eleve_id=eleve_id ecriture=ecriture/>
             <FormulaireEvenement eleve_id=eleve_id ecriture=ecriture/>
             <div class="fgc-actions">
                 <Bouton variante=Variante::Discret taille=Taille::Compacte en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
@@ -161,7 +162,7 @@ fn LigneEvenement(evenement: EvenementDossier, ouvert: bool, ecriture: Ecriture)
 
 #[component]
 fn FormulaireEvenement(eleve_id: Uuid, ecriture: Ecriture) -> impl IntoView {
-    // Le référent se désigne sur le web par la liste du personnel (hors de ce lot) : « referent » reste un type de ligne.
+    // Le référent se désigne par la liste du personnel (`DesignerReferent`), pas par ce formulaire.
     let genre = RwSignal::new("entretien".to_string());
     let libelle = RwSignal::new(String::new());
     let echeance = RwSignal::new(String::new());

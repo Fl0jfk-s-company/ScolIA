@@ -1,0 +1,103 @@
+{
+  "corps": {
+    "efface_apres": "2027-04-11T18:00:00Z",
+    "fiches": [
+      {
+        "adultes_formes": [
+          "DURAND Marc"
+        ],
+        "classe": "6e A",
+        "conduite_a_tenir": "Conduite à tenir : dans la trousse de l'élève.",
+        "consigne_direction": null,
+        "consigne_generale": "En cas d'urgence vitale : appeler le 15 (ou le 112), suivre les consignes du médecin régulateur, puis prévenir l'infirmerie et la direction.",
+        "consignes": [
+          {
+            "au": null,
+            "audiences": [
+              "sorties"
+            ],
+            "code": "sortie_avec_trousse",
+            "du": "2027-01-04",
+            "eleve_id": "00000000-0000-0000-0000-000000000065",
+            "id": "00000000-0000-0000-0000-000000000401",
+            "libelle": "Sortie avec la trousse",
+            "motif_manuelle": null,
+            "retire_le": null,
+            "source": null
+          }
+        ],
+        "contexte": "sortie",
+        "date_naissance": "2015-03-05",
+        "eleve_id": "00000000-0000-0000-0000-000000000065",
+        "filigrane": "Fiche confidentielle, Julie Bernard, 08/04/2027 07:30",
+        "joignables": [
+          {
+            "nom": "MARTIN Anne",
+            "personne_id": "00000000-0000-0000-0000-000000000201",
+            "peut_recuperer": true,
+            "relation": "mère",
+            "telephone": "06 39 98 00 01",
+            "telephone_2": "02 61 91 00 01",
+            "titulaire": true
+          }
+        ],
+        "niveau": "minimale",
+        "nom": "MARTIN",
+        "numeros": [
+          {
+            "libelle": "SAMU",
+            "numero": "15"
+          },
+          {
+            "libelle": "Urgences, numéro européen",
+            "numero": "112"
+          },
+          {
+            "libelle": "Pompiers",
+            "numero": "18"
+          },
+          {
+            "libelle": "Urgences par SMS (personnes sourdes ou malentendantes)",
+            "numero": "114"
+          }
+        ],
+        "prenom": "Léa",
+        "soins_suspendus": null,
+        "trousses": [
+          {
+            "conservation": "ambiante",
+            "eleve_id": "00000000-0000-0000-0000-000000000065",
+            "etat": "sortie",
+            "id": "00000000-0000-0000-0000-000000000501",
+            "lieu": "Sac de l'encadrant",
+            "peremption": "2027-09-30",
+            "portee_par_eleve": false
+          }
+        ]
+      }
+    ],
+    "note_pays": "Numéros publics du pays, à vérifier avant le départ.",
+    "numeros_pays": {
+      "general": "15",
+      "pays": "Maroc",
+      "services": [
+        [
+          "police",
+          "19"
+        ],
+        [
+          "gendarmerie",
+          "177"
+        ],
+        [
+          "protection civile et ambulance",
+          "15"
+        ]
+      ]
+    },
+    "sortie_id": "00000000-0000-0000-0000-000000000001",
+    "titre": "Voyage à Marrakech"
+  },
+  "route": "POST /sante/sorties/{id}/fiches-hors-ligne",
+  "statut": 200
+}

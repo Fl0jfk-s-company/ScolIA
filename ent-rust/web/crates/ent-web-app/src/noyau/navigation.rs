@@ -222,6 +222,8 @@ pub const SALLES: &str = "/web/salles";
 pub const REGLAGES_ETABLISSEMENT: &str = "/web/parametres/etablissement";
 /// Règles de calcul et coefficients (`periodes.verrouiller`, `matieres.gerer`).
 pub const REGLAGES_NOTES: &str = "/web/parametres/notes";
+/// Direction : quel circuit prévient, avis par avis (`notifications.parametrer`).
+pub const REGLAGES_AVIS: &str = "/web/parametres/avis";
 pub const SIGNALEMENTS: &str = "/web/signalements";
 /// Discipline (socle 13, D1) : file de traitement (`discipline.incidents.traiter`) et déclaration (`incidents.declarer`).
 pub const DISCIPLINE: &str = "/web/discipline";
@@ -277,7 +279,7 @@ pub const TROUSSES_SANTE: &str = "/web/sante/trousses";
 pub const CONSIGNES_SANTE: &str = "/web/sante/consignes";
 /// Inaptitudes à l'EPS (socle 34, S4) : cercle de soins, direction, professeurs d'EPS.
 pub const INAPTITUDES_EPS: &str = "/web/sante/inaptitudes";
-/// Accompagnement (S2-11) : PAP, PPS, aménagements ; élève : `/web/accompagnement/eleves/{id}`.
+/// Accompagnement (S2-11), hors menu depuis le socle 34 S12 (lien depuis l'inclusion) ; élève : `/web/accompagnement/eleves/{id}`.
 pub const ACCOMPAGNEMENT: &str = "/web/accompagnement";
 /// Aménagements des élèves d'un professeur et contraintes publiées (S2-11).
 pub const AMENAGEMENTS: &str = "/web/amenagements";
@@ -626,8 +628,11 @@ pub const FICHES_FUSIONS: &str = "/web/fiches/fusions";
 pub const FICHES_REGLAGES: &str = "/web/fiches/reglages";
 /// Suivi de la messagerie (socle 16) : atteints depuis la boîte de messages, sans entrée de menu propre.
 pub const VISITEURS: &str = "/web/visiteurs";
+pub const MAIN_COURANTE: &str = "/web/main-courante";
 pub const SURETE: &str = "/web/surete";
 pub const PORTAIL_SORTIES: &str = "/web/portail";
+pub const ELEVE_INTROUVABLE: &str = "/web/eleve-introuvable";
+pub const SORTIES_EXCEPTIONNELLES: &str = "/web/sorties-exceptionnelles";
 pub const MESSAGES_BOITES: &str = "/web/messages/boites";
 pub const MESSAGES_NON_TRAITES: &str = "/web/messages/non-traites";
 pub const MESSAGES_LIENS: &str = "/web/messages/liens-a-verifier";
@@ -952,6 +957,21 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if moteur.peut_declarer_absence() {
         v.push(entree("Accueil : élève", ACCUEIL_ELEVE, NomIcone::Personne));
+    }
+    // Socle 12 (AS7a) : billets d'entrée et retards.
+    if moteur.a("localisation.poser") || moteur.a("appel.verifier") {
+        v.push(entree(
+            "Retards et billets",
+            "/web/assiduite/retards",
+            NomIcone::Agenda,
+        ));
+    }
+    if moteur.a("notifications.parametrer") {
+        v.push(entree(
+            "Avis aux familles",
+            REGLAGES_AVIS,
+            NomIcone::Annonce,
+        ));
     }
     if moteur.peut_signaler_assiduite() {
         v.push(entree("Signalements", SIGNALEMENTS, NomIcone::Annonce));
@@ -1361,9 +1381,6 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             REGISTRE_SANTE,
             NomIcone::Personne,
         ));
-    }
-    if moteur.peut_gerer_accompagnement() {
-        v.push(entree("Accompagnement", ACCOMPAGNEMENT, NomIcone::Personne));
     }
     if moteur.peut_lire_amenagements() || moteur.peut_lire_contraintes() {
         v.push(entree("Aménagements", AMENAGEMENTS, NomIcone::Ecole));
@@ -2099,6 +2116,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree("Visiteurs", VISITEURS, NomIcone::Personne));
         v.push(entree("Attendus du jour", ACCUEIL_AGENDA, NomIcone::Agenda));
     }
+    if droits.personnel && moteur.a_etablissement("accueil.main_courante") {
+        v.push(entree("Main courante", MAIN_COURANTE, NomIcone::Annonce));
+    }
     if droits.personnel && moteur.a_etablissement("accueil.alerte") {
         v.push(entree("Mise en sûreté", SURETE, NomIcone::Annonce));
     }
@@ -2110,6 +2130,22 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Sorties au portail",
             PORTAIL_SORTIES,
+            NomIcone::Ecole,
+        ));
+    }
+    if droits.personnel
+        && (moteur.a_etablissement("accueil.alerte") || moteur.a_etablissement("sorties.controler"))
+    {
+        v.push(entree(
+            "Élève introuvable",
+            ELEVE_INTROUVABLE,
+            NomIcone::Annonce,
+        ));
+    }
+    if droits.portail_famille || droits.mes_absences {
+        v.push(entree(
+            "Sortie exceptionnelle",
+            SORTIES_EXCEPTIONNELLES,
             NomIcone::Ecole,
         ));
     }
@@ -2939,6 +2975,7 @@ mod tests {
                 CDI_FAMILLE,
                 FICHES_DIALOGUE,
                 MESSAGES,
+                SORTIES_EXCEPTIONNELLES,
                 PERTES,
                 MON_ASSOCIATION_SPORTIVE,
                 MES_CONVENTIONS_STAGE,
@@ -3049,6 +3086,7 @@ mod tests {
                 PARLER,
                 FICHES_DIALOGUE,
                 MESSAGES,
+                SORTIES_EXCEPTIONNELLES,
                 PERTES,
                 MON_ASSOCIATION_SPORTIVE,
                 MES_CONVENTIONS_STAGE,
@@ -3562,7 +3600,8 @@ mod tests {
         assert!(v.contains(&INFIRMERIE.to_string()));
         assert!(!v.contains(&ACCOMPAGNEMENT.to_string()));
         let acc = DroitsMoteur::new(vec![droit("accompagnement.gerer", "etablissement")]);
-        assert!(adresses(droits_du_role("direction"), &acc).contains(&ACCOMPAGNEMENT.to_string()));
+        // Socle 34 S12 : plus d'entrée « Accompagnement » ; l'ancien écran se rejoint depuis l'inclusion.
+        assert!(!adresses(droits_du_role("direction"), &acc).contains(&ACCOMPAGNEMENT.to_string()));
         // Professeur : « Aménagements » (ses élèves), ni infirmerie ni accompagnement.
         let prof = DroitsMoteur::new(vec![
             droit("amenagements.lire", "mes_classes"),
@@ -3683,6 +3722,7 @@ mod tests {
                 CDI_FAMILLE,
                 FICHES_DIALOGUE,
                 MESSAGES,
+                SORTIES_EXCEPTIONNELLES,
                 PERTES,
                 MON_ASSOCIATION_SPORTIVE,
                 MES_CONVENTIONS_STAGE,

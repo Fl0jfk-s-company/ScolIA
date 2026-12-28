@@ -12583,6 +12583,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 if linked != Some(cmd.eleve_id) {
                     return Err(EntDbError::Forbidden);
                 }
+                // Un élève mineur ne demande pas lui-même à sortir : un responsable le fait.
+                let jour = self.horloge_sortie(cmd.etablissement_id).await?.0;
+                if !self.eleve_est_majeur(cmd.etablissement_id, cmd.eleve_id, jour).await? {
+                    return Err(EntDbError::Forbidden);
+                }
             }
             _ if Self::role_can_gerer_sorties(role) => {}
             _ => return Err(EntDbError::Forbidden),
@@ -12593,6 +12598,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?
         {
             if auth.interdit_etablissement {
+                return Err(EntDbError::Domain(DomainError::SortieDemandeInvalide));
+            }
+        }
+        // Famille : pas de demande pour un jour passé, motif borné.
+        if matches!(parsed, Role::Parent | Role::Eleve) {
+            let jour = self.horloge_sortie(cmd.etablissement_id).await?.0;
+            if cmd.jour < jour.min(today_utc()) || cmd.motif.chars().count() > 500 {
                 return Err(EntDbError::Domain(DomainError::SortieDemandeInvalide));
             }
         }
