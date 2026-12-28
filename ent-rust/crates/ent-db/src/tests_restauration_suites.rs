@@ -470,12 +470,14 @@ async fn paniers_commandes_gaspillage_et_hygiene() {
     assert!(introuvable(ent.repas_commande_sortie_confirmer_for_actor(etab, dir, DIR, Uuid::new_v4(), 1).await));
 
     // R9 : la pesée annulée ne compte plus ; les indicateurs suivent le comptage de fin de service.
+    // Le jeu de labo pointe déjà des repas les jours de semaine : on compare à ce qui existait avant le service.
+    let avant = ent.repas_indicateurs_for_actor(etab, DIR, j, j, Utc::now()).await.unwrap().repas_servis;
     let p = ent.repas_pesee_for_actor(etab, CPE, cpe, act, j, "assiettes", 900).await.unwrap();
     ent.repas_pesee_for_actor(etab, CPE, cpe, act, j, "pain", 100).await.unwrap();
     assert!(introuvable(ent.repas_pesee_for_actor(etab, CPE, cpe, Uuid::new_v4(), j, "pain", 100).await));
     ent.repas_servi_poser_for_actor(etab, CPE, cpe, act, j, 10).await.unwrap();
     let i = ent.repas_indicateurs_for_actor(etab, DIR, j, j, Utc::now()).await.unwrap();
-    assert_eq!((i.repas_servis, i.grammes_total, i.grammes_par_repas), (10, 1000, Some(100)));
+    assert_eq!((i.repas_servis - avant, i.grammes_total, i.grammes_par_repas), (10, 1000, Some(100)));
     ent.repas_pesee_annuler_for_actor(etab, CPE, cpe, p).await.unwrap();
     let i = ent.repas_indicateurs_for_actor(etab, DIR, j, j, Utc::now()).await.unwrap();
     assert_eq!(i.grammes_total, 100);

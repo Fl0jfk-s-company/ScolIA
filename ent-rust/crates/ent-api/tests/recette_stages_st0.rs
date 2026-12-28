@@ -223,8 +223,8 @@ fn dn09_carnet_et_contacts_reserves() {
 }
 
 /// DN-18 : l'assurance de l'établissement est un paramètre, jamais codée en dur ; DN-01 et DN-04
-/// ne sont pas encore atteignables dans ce lot (aucun lien ni jeton n'existe : ST1 (c)) — garde-fou
-/// de schéma : aucune colonne de jeton, de code ou d'empreinte dans les tables des stages.
+/// — garde-fou de schéma : aucune colonne de jeton, de code ou d'empreinte dans les tables des stages,
+/// hormis l'empreinte du lien du tuteur.
 #[test]
 fn dn18_assurance_parametree_et_schema_sans_jeton() {
     let Some(m) = monde() else { return };
@@ -254,7 +254,10 @@ fn dn18_assurance_parametree_et_schema_sans_jeton() {
             "SELECT table_name::text, column_name::text FROM information_schema.columns
               WHERE table_schema = 'public'
                 AND (table_name LIKE 'ent\\_stage\\_%' OR table_name LIKE 'ent\\_entreprise%' OR table_name = 'ent_convention_stage')
-                AND column_name ~* '(jeton|token|secret|otp|empreinte|hash|code_unique|mot_de_passe)'",
+                AND column_name ~* '(jeton|token|secret|otp|empreinte|hash|code_unique|mot_de_passe)'
+                -- Seule exception (ST3, contre-revue du 27 décembre) : le lien du tuteur ne garde que l'empreinte
+                -- SHA-256 d'un jeton de 256 bits, jamais le jeton.
+                AND NOT (table_name = 'ent_stage_lien_tuteur' AND column_name = 'jeton_sha256')",
         )
         .fetch_all(&pool)
         .await
