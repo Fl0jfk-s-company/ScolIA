@@ -351,7 +351,7 @@ metiers! {
 
     // ───── Socle 47 : pilotage ─────
     "pilotage.enquetes" => { socle: 47, domaine: "Pilotage", libelle: "Enquêtes à rendre",
-        description: "Campagnes d'enquête en cours : échéance et état.",
+        description: "Enquêtes pas encore transmises : échéance et état.",
         cible: Aucune, sensibilite: C0, droits: [PilotageEnquetesLire], saisie: None, consigne: None, filtree: false },
     "pilotage.commentaire" => { socle: 47, domaine: "Pilotage", libelle: "Mettre au propre un commentaire",
         description: "Reformule le commentaire d'un indicateur sans changer les chiffres.",
@@ -360,7 +360,7 @@ metiers! {
 
     // ───── Socle 39 : stages ─────
     "stages.visites_a_faire" => { socle: 39, domaine: "Stages", libelle: "Visites de stage à faire",
-        description: "Vos visites prévues ou en retard : élève, organisme, date.",
+        description: "Visites prévues, en retard ou encore à prévoir, pour les stages que vous suivez : élève, organisme, date.",
         cible: Aucune, sensibilite: C1, droits: [StagesLire], saisie: None, consigne: None, filtree: true },
     "stages.eleves_introuvables" => { socle: 39, domaine: "Stages", libelle: "Signalements d'élèves introuvables",
         description: "Élèves signalés introuvables sur leur lieu de stage : élève, organisme, date.",

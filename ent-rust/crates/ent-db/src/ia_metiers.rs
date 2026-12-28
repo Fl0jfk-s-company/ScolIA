@@ -9,6 +9,7 @@ use crate::ref_commun::Acteur;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::{Datelike, NaiveDate};
+use domain_eleve::horloge::date_paris;
 use ent_auth::Action;
 use ent_ia::{CibleMetier, Metier};
 use std::collections::HashSet;
@@ -85,6 +86,37 @@ fn debut_annee_scolaire(jour: NaiveDate) -> NaiveDate {
 }
 
 impl PgEnt {
+    /// Les listes de stage nomment l'élève sans donner sa fiche : celle-ci se retrouve par le stage, pour en retirer les
+    /// élèves protégés que la personne n'a pas à voir. Un stage dont l'élève ne se retrouve pas sort aussi de la liste.
+    async fn retirer_stages_caches<T: Send>(
+        &self,
+        a: &Acteur<'_>,
+        liste: &mut Vec<T>,
+        stage: impl Fn(&T) -> Uuid + Send + Sync,
+    ) -> Result<(), EntDbError> {
+        let ids: Vec<Uuid> = liste.iter().map(&stage).collect();
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
+        let eleves: std::collections::HashMap<Uuid, Uuid> = sqlx::query_as::<_, (Uuid, Uuid)>(
+            "SELECT id, eleve_id FROM ent_stage WHERE etablissement_id = $1 AND id = ANY($2)",
+        )
+        .bind(a.etablissement_id)
+        .bind(&ids)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?
+        .into_iter()
+        .collect();
+        tx.commit().await.map_err(db)?;
+        let tous: Vec<Uuid> = eleves.values().copied().collect();
+        let caches = self
+            .eleves_caches_au_tiers(a.etablissement_id, a.user_id, a.role, &tous)
+            .await?;
+        liste.retain(|x| eleves.get(&stage(x)).is_some_and(|e| !caches.contains(e)));
+        Ok(())
+    }
+
     /// Les choix offerts avant de lancer `m` : les élèves de la portée de la personne (recherche par nom), ou ses boîtes.
     pub async fn ia_metier_choix(
         &self,
@@ -367,7 +399,7 @@ impl PgEnt {
                         format!(
                             "Incident {} du {} : gravité {}, état {}, {} élève(s) sans suite",
                             l.numero,
-                            l.survenu_le.date_naive().format("%d/%m"),
+                            date_paris(l.survenu_le).format("%d/%m"),
                             l.gravite,
                             l.etat,
                             l.eleves_sans_suite
@@ -587,7 +619,7 @@ impl PgEnt {
                     .filter(|r| !r.traitee)
                     .map(|r| {
                         let sens = if r.de_moi { "envoyée" } else { "reçue" };
-                        format!("Remarque {sens} le {}", jj(r.cree_le.date_naive()))
+                        format!("Remarque {sens} le {}", jj(date_paris(r.cree_le)))
                     })
                     .collect();
                 vue(
@@ -633,7 +665,7 @@ impl PgEnt {
                     .map(|x| {
                         let passage = x
                             .dernier_passage
-                            .map(|d| format!("dernier passage le {}", jj(d.date_naive())))
+                            .map(|d| format!("dernier passage le {}", jj(date_paris(d))))
                             .unwrap_or_else(|| "jamais passée".into());
                         format!(
                             "{} : {passage}, {} échec(s) sur 30 jours",
@@ -685,7 +717,7 @@ impl PgEnt {
                             "{} {} : suivi ouvert le {}",
                             x.prenom,
                             x.nom,
-                            jj(x.ouvert_le.date_naive())
+                            jj(date_paris(x.ouvert_le))
                         )
                     })
                     .collect();
@@ -845,7 +877,7 @@ impl PgEnt {
                         format!(
                             "{} : le {}, {}{inscrits}",
                             x.titre,
-                            jj(x.debut.date_naive()),
+                            jj(date_paris(x.debut)),
                             x.etat
                         )
                     })
@@ -949,6 +981,7 @@ impl PgEnt {
                 let l = self.pilotage_campagnes(etab, acteur, role).await?;
                 let lignes = l
                     .into_iter()
+                    .filter(|x| x.transmise_le.is_none())
                     .map(|x| {
                         format!(
                             "{} : à rendre le {}, {}",
@@ -958,7 +991,7 @@ impl PgEnt {
                         )
                     })
                     .collect();
-                vue("Enquêtes :".into(), lignes, "Aucune enquête en cours.")
+                vue("Enquêtes :".into(), lignes, "Aucune enquête à rendre.")
             }
             "stages.visites_a_faire" => {
                 let a = Acteur {
@@ -966,7 +999,9 @@ impl PgEnt {
                     user_id: acteur,
                     role,
                 };
-                let l = self.visites_a_faire_for_actor(&a).await?;
+                let mut l = self.visites_a_faire_for_actor(&a).await?;
+                self.retirer_stages_caches(&a, &mut l, |x| x.stage_id)
+                    .await?;
                 let lignes = l
                     .into_iter()
                     .map(|x| {
@@ -986,7 +1021,9 @@ impl PgEnt {
                     user_id: acteur,
                     role,
                 };
-                let l = self.alertes_introuvables_for_actor(&a).await?;
+                let mut l = self.alertes_introuvables_for_actor(&a).await?;
+                self.retirer_stages_caches(&a, &mut l, |x| x.stage_id)
+                    .await?;
                 let lignes = l
                     .into_iter()
                     .map(|x| format!("{} chez {} : le {}", x.eleve, x.organisme, jj(x.jour)))

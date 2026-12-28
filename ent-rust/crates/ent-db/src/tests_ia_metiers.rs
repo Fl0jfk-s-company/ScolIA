@@ -219,3 +219,47 @@ async fn le_point_du_matin_compte_les_absents_de_l_appel() {
     let v = lire().await.unwrap();
     assert!(v.texte.contains(&nom), "{}", v.texte);
 }
+
+/// Les stages ne donnent pas la fiche de l'élève : la vue la retrouve pour taire un élève protégé.
+#[tokio::test]
+async fn les_visites_de_stage_taisent_un_eleve_protege() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, eleve) = (cast.etablissement_id, cast.eleve_lea_id);
+    let visites = ent_ia::metier("stages.visites_a_faire").unwrap();
+    for sql in [
+        "INSERT INTO ent_stage (id, etablissement_id, eleve_id, dispositif_code, du, au, etat)
+         SELECT gen_random_uuid(), $1, $2, code, ent_aujourdhui() - 30, ent_aujourdhui() + 10, 'a_signer'
+           FROM ref_stage_dispositif ORDER BY code LIMIT 1",
+        "UPDATE ent_stage SET etat = 'signe' WHERE etablissement_id = $1 AND eleve_id = $2",
+    ] {
+        sqlx::query(sql)
+            .bind(etab)
+            .bind(eleve)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+    }
+    let voir = |qui: Uuid, role: &'static str| {
+        let ent = ent.clone();
+        async move {
+            ent.ia_metier_vue(etab, qui, role, visites, None, "")
+                .await
+                .unwrap()
+                .texte
+        }
+    };
+    let sec = cast.administratif.user_id;
+    assert!(voir(sec, "administratif").await.contains("Potter"));
+    sqlx::query(
+        "INSERT INTO ent_eleve_confidentialite (id, etablissement_id, eleve_id, motif_scelle, mesures, du)
+         VALUES (gen_random_uuid(), $1, $2, 'enc:v1:test', ARRAY['hors_annuaire'], ent_aujourdhui() - 1)",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(!voir(sec, "administratif").await.contains("Potter"));
+}
