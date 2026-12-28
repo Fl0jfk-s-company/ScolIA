@@ -55,7 +55,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(n.ok_or_else(introuvable)?)
+        n.ok_or_else(introuvable)
     }
 
     /// PP de la classe ou direction : suit la classe entière. Sinon, seuls les élèves qu'il évalue.
@@ -515,8 +515,8 @@ impl PgEnt {
                         etablissement_id: etab,
                         user_id: r.user_id,
                         kind: "bilan_cycle",
-                        titre: "Un bilan attend votre lecture".into(),
-                        corps: "Un bilan de fin de cycle de votre enfant attend votre prise de connaissance.".into(),
+                        titre: "Un bilan attend votre lecture",
+                        corps: "Un bilan de fin de cycle de votre enfant attend votre prise de connaissance.",
                         eleve_id: Some(eleve),
                         notification_id: None,
                         source_type: "systeme",
