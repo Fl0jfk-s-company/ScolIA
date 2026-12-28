@@ -40,6 +40,34 @@ de modèle imposé, l'organisme gestionnaire est responsable, le secteur sous co
 L'ENT affiche l'échéance par exercice et garde la date et la référence de l'envoi ; le détail par secteur vient de la
 comptabilité analytique existante.
 
+## 4. Registre public d'accessibilité (migration 7933)
+Code de la construction et de l'habitation, art. R164-6 ; [arrêté du 19 avril 2017](https://www.drome.gouv.fr/contenu/telechargement/10292/82408/file/arrete_du_19_avril_2017_fixant_le_contenu_et_les_modalites_de_diffusion_et_de_mise_a_jour_du_registre_public_d_accessibilite___legifrance.pdf)
+(copie préfectorale lue, résumée ; version en vigueur non vérifiée) : consultable au point d'accueil ; neuf pièces ou
+informations pour tout établissement recevant du public, plus l'attestation annuelle de formation à l'accueil en
+catégories 1 à 4.
+
+- Un registre par site et par catégorie ; chaque rubrique : à compléter, fournie ou sans objet ; historique conservé.
+- PDF à mettre à l'accueil. Les pièces elles-mêmes ne sont pas déposées dans l'ENT (on les joint au classeur).
+- Droits `batiment.lire` / `batiment.gerer`. L'ENT ne dit jamais « conforme ».
+
+## 5. Profession des responsables (migration 7934)
+Sert à l'indice de position sociale. **Aucun texte trouvé qui impose à l'établissement de la collecter** : elle est
+facultative et ne bloque rien. Codes : ceux des fiches de renseignements scolaires
+([exemple académique](https://pierre-de-la-ramee-saint-quentin.ac-amiens.fr/IMG/pdf/codes_professions_representants_legaux.pdf)),
+sans les codes 83, 84 et 86.
+
+- Liste des responsables légaux, les incomplets d'abord, recherche, saisie ligne à ligne (`personnes.gerer`).
+- Export CSV tracé (`personnes.gerer` et `eleves.exporter`), dossiers confidentiels exclus.
+
+## 6. Constat d'effectifs figé (migration 7935)
+Justificatif des forfaits des collectivités ([circulaire forfait communal](https://www.education.gouv.fr/bo/12/Hebdo11/MENF1203453C.htm) :
+élèves domiciliés dans la commune ; elle ne fixe ni date de constat ni pièces). Ce n'est pas une obligation de forme.
+
+- Figé à une date passée ou du jour, en ajout seul ; par commune et par niveau, liste nominative en CSV.
+- Résidence : mêmes règles que les listes aux mairies ; deux communes en alternance : « à répartir », non comptées ;
+  apprentis exclus ; adresses protégées et dossiers confidentiels comptés à part, jamais nommés.
+- Les noms ne sont pas figés (lus au dossier). Le montant du forfait n'est pas calculé. Droit `eleves.exporter`.
+
 ## Non couvert
-Profession des responsables (non saisie dans l'ENT) ; registre public d'accessibilité ; constat d'effectifs figé
-(forfait communal) ; modèle OGEC de présentation par secteur.
+Modèle OGEC de présentation par secteur (format à obtenir) ; dépôt des pièces du registre d'accessibilité ; saisie de
+la profession par les familles depuis leur portail.

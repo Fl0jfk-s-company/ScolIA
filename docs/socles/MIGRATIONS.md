@@ -1172,4 +1172,4 @@ Plage **7260-7289** réservée à ce fil. **7260** et **7261** (portails P7 à P
 **7896** `paquet17_search_path` (assemblage du paquet 17) : fige le chemin de recherche de `ent_asd_export_trace_garde` (règle T1) ; rejouable.
 
 ### Obligations légales (2026-12-28)
-Plage **7930-7939**. **7930** `obligations_honorabilite` (quatre tables `ent_hono_*`, ajout seul, RLS). **7931** `obligations_listes_mairie` (`ent_mairie_envoi`, ajout seul, RLS). **7932** `obligations_comptes_ddfip` (`ent_cg_envoi_ddfip`, ajout seul, RLS). Additives et rejouables.
+Plage **7930-7939**. **7930** `obligations_honorabilite` (quatre tables `ent_hono_*`, ajout seul, RLS). **7931** `obligations_listes_mairie` (`ent_mairie_envoi`, ajout seul, RLS). **7932** `obligations_comptes_ddfip` (`ent_cg_envoi_ddfip`, ajout seul, RLS). **7933** `obligations_registre_accessibilite` (`ent_acc_*`, rubriques en ajout seul, RLS). **7934** `obligations_pcs_responsables` (`ent_personne_pcs`, corrigeable et effaçable, RLS). **7935** `obligations_constat_effectifs` (`ent_eff_*`, ajout seul, RLS). Additives et rejouables.
