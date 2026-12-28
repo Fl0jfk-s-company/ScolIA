@@ -16,10 +16,30 @@ fn corps<T: serde::Serialize>(valeur: &T) -> Result<Option<serde_json::Value>, A
         .map_err(|e| ApiError::Decodage(e.to_string()))
 }
 
+/// Saisie d'un type du catalogue de punitions ; la nature d'un type existant ne change pas.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct TypePunitionSaisie {
+    pub id: Option<Uuid>,
+    pub nature: String,
+    pub libelle: String,
+    pub duree_defaut_minutes: Option<i16>,
+    pub actif: bool,
+    pub ordre: i16,
+}
+
 impl ApiClient {
     /// `GET /discipline/punitions/types` : le catalogue de l'établissement.
     pub async fn discipline_types_punition(&self) -> Result<Vec<TypePunitionDto>, ApiError> {
         self.appel(Methode::Get, "/discipline/punitions/types", None)
+            .await
+    }
+
+    /// `POST /discipline/punitions/types` : créer (`id` absent) ou modifier un type (`discipline.parametrer`).
+    pub async fn discipline_enregistrer_type_punition(
+        &self,
+        t: &TypePunitionSaisie,
+    ) -> Result<TypePunitionDto, ApiError> {
+        self.appel(Methode::Post, "/discipline/punitions/types", corps(t)?)
             .await
     }
 

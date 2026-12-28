@@ -233,17 +233,14 @@ pub fn niveau_depuis_classe_ou_mef(
 ) -> Option<String> {
     if let Some(c) = classe {
         let t = c.trim();
+        // « 4B » → « 4e » ; « 2nde3 » et « 1A » : la seconde et la première ne s'écrivent pas « 2e » ni « 1e ».
         if t.len() >= 2 {
-            let prefix = &t[..t
-                .char_indices()
-                .find(|(_, ch)| !ch.is_ascii_digit() && *ch != 'e' && *ch != 'è')
-                .map(|(i, _)| i)
-                .unwrap_or(t.len())];
-            // « 4B » → prendre le 1er caractère numérique + e
-            if let Some(d) = t.chars().next().filter(|c| c.is_ascii_digit()) {
-                return Some(format!("{d}e"));
+            match t.chars().next() {
+                Some('1') => return Some("1re".into()),
+                Some('2') => return Some("2nde".into()),
+                Some(d) if d.is_ascii_digit() => return Some(format!("{d}e")),
+                _ => {}
             }
-            let _ = prefix;
         }
         // 2nde / 1re / Tle
         let lower = t.to_ascii_lowercase();

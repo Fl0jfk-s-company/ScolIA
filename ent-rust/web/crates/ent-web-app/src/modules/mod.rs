@@ -222,6 +222,7 @@ pub mod registre_courrier;
 pub mod reglages_etablissement;
 pub mod reglages_notes;
 pub mod reglements;
+pub mod regles_sortie;
 pub mod remise_eleve;
 pub mod remise_gestes;
 pub mod remplacements;

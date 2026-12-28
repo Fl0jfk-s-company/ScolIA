@@ -2,7 +2,7 @@
 //! semaine, écart daté), et le travail de la vie scolaire (liste à revoir, fiche d'un élève, enregistrement).
 
 use crate::service::{EntDbError, PgEnt};
-use crate::structure_etab::structure::parametre;
+use crate::structure_etab::structure::{booleen, parametre};
 use crate::tenant_tx::TenantTx;
 use crate::vie_scolaire::{db, introuvable};
 use chrono::{Datelike, Duration, NaiveDate};
@@ -35,6 +35,21 @@ pub fn plafond(niveau: Option<&SortieRegleNiveau>, regime: Option<&SortieRegleRe
         [ok && r.matin_autorise, ok && r.midi_autorise, ok && r.soir_autorise]
     });
     [n[0] && g[0], n[1] && g[1], n[2] && g[2]]
+}
+
+/// Accord non saisi, déduit d'un réglage de l'établissement pour ce passage.
+fn ouvert(etab: Uuid, eleve: Uuid, [matin, midi, soir]: [bool; 3]) -> AutorisationSortie {
+    AutorisationSortie {
+        id: Uuid::nil(),
+        etablissement_id: etab,
+        eleve_id: eleve,
+        matin,
+        midi,
+        soir,
+        interdit_etablissement: false,
+        updated_by_user_id: Uuid::nil(),
+        updated_at: chrono::Utc::now(),
+    }
 }
 
 /// `rentree` : début de l'année scolaire du jour, si les accords se reconfirment chaque année.
@@ -109,6 +124,17 @@ impl PgEnt {
         mef: Option<&str>,
         regime: Option<&str>,
     ) -> Result<[bool; 3], EntDbError> {
+        let (niveau, regime) = self.regles_eleve(etab, classe, mef, regime).await?;
+        Ok(plafond(niveau.as_ref(), regime.as_ref()))
+    }
+
+    async fn regles_eleve(
+        &self,
+        etab: Uuid,
+        classe: Option<&str>,
+        mef: Option<&str>,
+        regime: Option<&str>,
+    ) -> Result<(Option<SortieRegleNiveau>, Option<SortieRegleRegime>), EntDbError> {
         let niveau = match niveau_depuis_classe_ou_mef(classe, mef) {
             Some(n) => self.sorties.get_regle_niveau(etab, &normalize_niveau(&n)).await?,
             None => None,
@@ -117,7 +143,43 @@ impl PgEnt {
             Some(r) => self.sorties.get_regle_regime(etab, &normalize_sortie_regime(r)).await?,
             None => None,
         };
-        Ok(plafond(niveau.as_ref(), regime.as_ref()))
+        Ok((niveau, regime))
+    }
+
+    /// Réglage « un élève majeur sort librement » (éteint par défaut). Une interdiction posée par
+    /// l'établissement l'emporte toujours (l'appelant l'écarte avant).
+    async fn majeur_sort_librement(
+        &self,
+        etab: Uuid,
+        eleve: Uuid,
+        jour: NaiveDate,
+    ) -> Result<bool, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let libre = booleen(&mut tx, etab, "sorties.majeur_libre").await?;
+        drop(tx);
+        Ok(libre && self.eleve_est_majeur(etab, eleve, jour).await?)
+    }
+
+    /// Réglage « sans réponse de la famille, la règle s'applique » (éteint par défaut : le portail refuse).
+    /// Sans aucune règle pour le niveau ni le régime de l'élève, rien ne s'ouvre.
+    async fn accord_par_la_regle(
+        &self,
+        etab: Uuid,
+        eleve: &domain_eleve::Eleve,
+    ) -> Result<Option<AutorisationSortie>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let suivie = booleen(&mut tx, etab, "sorties.sans_choix_suit_regle").await?;
+        drop(tx);
+        if !suivie {
+            return Ok(None);
+        }
+        let (niveau, regime) = self
+            .regles_eleve(etab, eleve.classe.as_deref(), eleve.mef.as_deref(), eleve.regime.as_deref())
+            .await?;
+        if niveau.is_none() && regime.is_none() {
+            return Ok(None);
+        }
+        Ok(Some(ouvert(etab, eleve.id, plafond(niveau.as_ref(), regime.as_ref()))))
     }
 
     async fn detail_sortie(&self, etab: Uuid, eleve: Uuid) -> Result<DetailSortie, EntDbError> {
@@ -148,7 +210,13 @@ impl PgEnt {
         accord: Option<AutorisationSortie>,
         jour: NaiveDate,
     ) -> Result<Option<AutorisationSortie>, EntDbError> {
-        let Some(a) = accord else { return Ok(None) };
+        let interdit = accord.as_ref().is_some_and(|a| a.interdit_etablissement);
+        if !interdit && self.majeur_sort_librement(etab, eleve.id, jour).await? {
+            return Ok(Some(ouvert(etab, eleve.id, [true; 3])));
+        }
+        let Some(a) = accord else {
+            return self.accord_par_la_regle(etab, eleve).await;
+        };
         let detail = self.detail_sortie(etab, eleve.id).await?;
         let plafond = self
             .plafond_eleve(etab, eleve.classe.as_deref(), eleve.mef.as_deref(), eleve.regime.as_deref())

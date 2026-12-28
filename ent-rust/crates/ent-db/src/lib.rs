@@ -2246,6 +2246,8 @@ mod tests_suivi_so3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_suivi_so4;
 #[cfg(all(test, feature = "labo"))]
+mod tests_reglages_figes;
+#[cfg(all(test, feature = "labo"))]
 mod tests_suivi_so5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_suivi_so6;

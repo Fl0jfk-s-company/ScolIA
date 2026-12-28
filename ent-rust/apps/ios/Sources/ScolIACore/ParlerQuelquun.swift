@@ -104,9 +104,10 @@ public enum ParlerQuelquun {
         destinataires.first { $0.code == code }?.libelle ?? "Destinataire inconnu"
     }
 
-    /// Les choix proposés : l'adulte de confiance n'apparaît que si l'établissement en a désigné.
-    public static func destinatairesProposes(avecAdultes: Bool) -> [ChoixParler] {
-        destinataires.filter { avecAdultes || $0.code != "adulte_confiance" }
+    /// Les choix proposés : ceux de l'établissement (liste vide : inconnue, tous ; le serveur juge) ; l'adulte de
+    /// confiance seulement si l'établissement en a désigné.
+    public static func destinatairesProposes(avecAdultes: Bool, proposes: [String] = []) -> [ChoixParler] {
+        destinataires.filter { (proposes.isEmpty || proposes.contains($0.code)) && (avecAdultes || $0.code != "adulte_confiance") }
     }
 
     private static func instant(_ iso: String) -> Date? {
@@ -173,6 +174,8 @@ public enum ParlerQuelquun {
 public extension ApiClient {
     func mesDemandesSuivi() async throws -> [MaDemande] { try await get("/suivi/demandes/mes-demandes") }
     func adultesDeConfiance() async throws -> [AdulteProposable] { try await get("/suivi/demandes/adultes") }
+    /// Les destinataires que l'établissement propose.
+    func destinatairesSuivi() async throws -> [String] { try await get("/suivi/demandes/destinataires") }
 
     func faireDemandeSuivi(_ corps: DemandeBody, cle: String? = nil) async throws -> CreeSuivi {
         try decoder(try await envoyer("POST", "/suivi/demandes", corps: try Self.encodeur.encode(corps), cle: cle))

@@ -3,6 +3,11 @@
 Date : 2026-11-05 (mise à jour du 2026-11-04). Branche : `ENT` (D-001).
 Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS_CALL_PROTOTYPE.md`).
 
+## Ce qui était figé devient réglable (2026-12-28, branche `claude/project-thread-px2fxm`)
+- **Implémenté** : écran des règles de sortie par niveau et par régime (`/web/portail/regles`) ; deux réglages du portail, éteints par défaut (« sans réponse de la famille, la règle s'applique », « un élève majeur sort librement ») ; écran des punitions et des catégories de faits (`/web/discipline/catalogue`) ; choix des interlocuteurs proposés par « Parler à quelqu'un » (web, Android, iOS) ; justificatifs et alertes d'absences ouverts à tout rôle qui a le droit `absences.justifier` ; liens depuis les réglages de l'établissement.
+- **Corrigé au passage** : une classe de Première ou de Seconde (« 1A », « 2nde3 ») était lue « 1e » ou « 2e », les règles de sortie de ces niveaux ne s'appliquaient jamais.
+- **Pas encore** : contre-revue, CI complète (Android complet et iOS ne sont compilés que là), versement sur `ENT`.
+
 ## IA des métiers, morceau 1 (2026-12-27, branche `claude/project-thread-5avpml`)
 - **Implémenté** : 20 fonctions d'assistant pour documents, assiduité, discipline, sûreté, absences des personnels, messagerie, annonces, formulaires ; lectures sans modèle ouvertes au personnel, brouillons fermés par défaut et simulés ; web, Android, iOS.
 - **Pas encore** : écriture dans les modules, familles, dictée, jeux d'évaluation, compilation iOS, contre-revue, CI, versement sur `ENT`. Détail : `docs/socles/IA_METIERS_1_LIVRAISON.md`.

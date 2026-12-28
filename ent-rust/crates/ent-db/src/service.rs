@@ -5261,7 +5261,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .await?)
     }
 
-    /// Justifier une absence (socle 1, B3) : vie scolaire (`can_trancher_justificatif`),
+    /// Justifier une absence (socle 1, B3) : droit `absences.justifier`,
     /// responsable lié avec le droit de justifier, ou l'élève **majeur** lui-même.
     /// Un professeur constate l'absence (appel) mais ne la justifie pas.
     /// Constat PM-01 : une famille (parent ou élève) vise-t-elle un élève qui n'est pas le sien ? Le personnel n'est
@@ -5298,7 +5298,10 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         let Some(parsed) = Role::parse(role) else {
             return Ok(false);
         };
-        if parsed.can_trancher_justificatif() {
+        if self
+            .peut_trancher_justificatif(etablissement_id, actor_user_id, role)
+            .await?
+        {
             return Ok(true);
         }
         if parsed == Role::Parent {
@@ -9215,10 +9218,19 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         Ok(())
     }
 
-    pub fn role_can_trancher_justificatif(role: &str) -> bool {
-        Role::parse(role)
-            .map(|r| r.can_trancher_justificatif())
-            .unwrap_or(false)
+    /// Accepter ou refuser un justificatif : le droit « traiter les justificatifs » (`absences.justifier`) pour tout
+    /// l'établissement, qu'il vienne du profil ou d'un rôle que l'établissement a créé.
+    pub async fn peut_trancher_justificatif(
+        &self,
+        etablissement_id: Uuid,
+        actor_user_id: Uuid,
+        role: &str,
+    ) -> Result<bool, EntDbError> {
+        if Role::parse(role).is_none_or(|r| !r.is_staff()) {
+            return Ok(false);
+        }
+        self.a_action_etablissement(etablissement_id, actor_user_id, role, Action::AbsencesJustifier)
+            .await
     }
 
     pub fn role_can_annuler_vers_present(role: &str) -> bool {
@@ -9296,7 +9308,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         absence_id: Uuid,
         note: Option<String>,
     ) -> Result<Absence, EntDbError> {
-        if !Self::role_can_trancher_justificatif(role) {
+        if !self
+            .peut_trancher_justificatif(etablissement_id, actor_user_id, role)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         self.accepter_justificatif(DecisionAbsence {
@@ -9316,7 +9331,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         absence_id: Uuid,
         note: Option<String>,
     ) -> Result<Absence, EntDbError> {
-        if !Self::role_can_trancher_justificatif(role) {
+        if !self
+            .peut_trancher_justificatif(etablissement_id, actor_user_id, role)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         self.refuser_justificatif(DecisionAbsence {
@@ -9379,12 +9397,6 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?)
     }
 
-    pub fn role_can_gerer_signaux_vs(role: &str) -> bool {
-        Role::parse(role)
-            .map(|r| r.can_trancher_justificatif())
-            .unwrap_or(false)
-    }
-
     pub async fn prendre_en_charge_signal_for_actor(
         &self,
         etablissement_id: Uuid,
@@ -9392,7 +9404,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         actor_user_id: Uuid,
         role: &str,
     ) -> Result<SignalAbsence, EntDbError> {
-        if !Self::role_can_gerer_signaux_vs(role) {
+        if !self
+            .peut_trancher_justificatif(etablissement_id, actor_user_id, role)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let current = self
@@ -9434,7 +9449,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         role: &str,
         note: String,
     ) -> Result<SignalAbsence, EntDbError> {
-        if !Self::role_can_gerer_signaux_vs(role) {
+        if !self
+            .peut_trancher_justificatif(etablissement_id, actor_user_id, role)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let current = self

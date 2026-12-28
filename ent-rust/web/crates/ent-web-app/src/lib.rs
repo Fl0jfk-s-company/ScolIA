@@ -506,6 +506,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("surete") view=modules::surete::PageSurete/>
                     <Route path=path!("surete/registre") view=modules::surete::PageRegistreSecurite/>
                     <Route path=path!("portail") view=modules::surete::PagePortail/>
+                    <Route path=path!("portail/regles") view=modules::regles_sortie::PageReglesSortie/>
                     <Route path=path!("eleve-introuvable") view=modules::surete::PageRecherche/>
                     <Route path=path!("sorties-exceptionnelles") view=modules::sorties_exceptionnelles::PageSortiesExceptionnelles/>
                     <Route path=path!("messages/boites") view=modules::messagerie::PageBoitesService/>
@@ -579,6 +580,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("discipline/observations") view=modules::discipline::PageObservations/>
                     <Route path=path!("discipline/exclusions") view=modules::discipline::PageExclusions/>
                     <Route path=path!("discipline/confiscations") view=modules::discipline::PageConfiscations/>
+                    <Route path=path!("discipline/catalogue") view=modules::discipline::PageCatalogueDiscipline/>
                     <Route path=path!("discipline/contestations") view=modules::discipline::PageContestations/>
                     // Le macro `view!` regroupe les enfants par 16 : au-delà de 256 enfants directs, le tuple de tête dépasse 16 et ne compile plus.
                     // Les dernières routes vivent donc dans un groupe sans mise en page propre (chemin vide, simple `Outlet`).

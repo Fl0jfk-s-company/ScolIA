@@ -80,6 +80,12 @@ fn FormulaireDemande(ecriture: Ecriture) -> impl IntoView {
             .await
             .unwrap_or_default()
     });
+    let proposes = LocalResource::new(|| async {
+        session::client()
+            .suivi_demandes_destinataires()
+            .await
+            .unwrap_or_default()
+    });
     let type_dest = RwSignal::new("psy".to_string());
     let adulte = RwSignal::new(String::new());
     let camarade = RwSignal::new(false);
@@ -111,8 +117,13 @@ fn FormulaireDemande(ecriture: Ecriture) -> impl IntoView {
             <form on:submit=soumettre novalidate=true>
                 {move || {
                     let liste = adultes.get().unwrap_or_default();
-                    let mut opts = options_type_demande(!liste.is_empty());
-                    opts.shrink_to_fit();
+                    let opts = options_type_demande(&proposes.get().unwrap_or_default(), !liste.is_empty());
+                    // Le choix présélectionné doit faire partie des choix proposés.
+                    if let Some((premier, _)) = opts.first() {
+                        if !opts.iter().any(|(c, _)| *c == type_dest.get_untracked()) {
+                            type_dest.set(premier.clone());
+                        }
+                    }
                     view! {
                         <Selection id="dem-type" libelle="À qui veux-tu parler ?" valeur=type_dest options=opts requis=true/>
                         {(type_dest.get() == "adulte_confiance").then(|| {

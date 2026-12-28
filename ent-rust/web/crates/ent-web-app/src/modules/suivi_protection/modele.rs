@@ -365,11 +365,14 @@ pub fn libelle_type_demande(t: &str) -> &'static str {
     }
 }
 
-pub fn options_type_demande(avec_adulte: bool) -> Vec<(String, String)> {
-    let mut codes = vec!["psy", "social", "infirmerie", "cpe"];
-    if avec_adulte {
-        codes.push("adulte_confiance");
-    }
+/// Les choix de l'élève : ceux que l'établissement propose (liste vide : inconnue, on les montre tous, le serveur
+/// juge) ; l'adulte de confiance seulement si l'établissement en a désigné.
+pub fn options_type_demande(proposes: &[String], avec_adulte: bool) -> Vec<(String, String)> {
+    let codes: Vec<&str> = ["psy", "social", "infirmerie", "cpe", "adulte_confiance"]
+        .into_iter()
+        .filter(|c| proposes.is_empty() || proposes.iter().any(|p| p == c))
+        .filter(|c| avec_adulte || *c != "adulte_confiance")
+        .collect();
     options(&codes, libelle_type_demande)
 }
 
@@ -691,10 +694,10 @@ mod tests {
         );
         assert!(controle_demande("adulte_confiance", false, "").is_err());
         assert!(controle_demande("psy", false, &"a".repeat(5_001)).is_err());
-        assert!(!options_type_demande(false)
+        assert!(!options_type_demande(&[], false)
             .iter()
             .any(|(c, _)| c == "adulte_confiance"));
-        assert!(options_type_demande(true)
+        assert!(options_type_demande(&[], true)
             .iter()
             .any(|(c, _)| c == "adulte_confiance"));
         assert_eq!(URGENCE_ELEVE[1].0, "3114");

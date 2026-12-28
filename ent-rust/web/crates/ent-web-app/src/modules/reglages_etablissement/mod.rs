@@ -546,6 +546,19 @@ fn SectionModules() -> impl IntoView {
             navigation::REGLAGES_NOTES,
         ),
         ("Examens", navigation::EXAMENS_REGLAGES),
+        (
+            "Règles de sortie par niveau et régime",
+            navigation::REGLES_SORTIE,
+        ),
+        (
+            "Punitions et faits de discipline",
+            navigation::CATALOGUE_DISCIPLINE,
+        ),
+        (
+            "Autorisations demandées aux familles",
+            navigation::REGLAGES_AUTORISATIONS,
+        ),
+        ("Modules de l'établissement", navigation::MODULES),
         ("Restauration", navigation::REGLAGES_RESTAURATION),
         ("Sécurité et clés d'accès", navigation::SECURITE),
     ];
