@@ -115,13 +115,13 @@ async fn un_eleve_protege_ou_hors_portee_ne_se_devine_pas() {
     .execute(ent.pool_verif())
     .await
     .unwrap();
-    ent.ia_exclusion_poser(
-        etab,
-        cast.direction.user_id,
-        "direction",
-        eleve,
-        crate::ia_exclusion::DemandePar::Responsable,
+    sqlx::query(
+        "INSERT INTO ent_ia_exclusion (etablissement_id, eleve_id, posee_par_user_id, demandee_par) VALUES ($1, $2, $3, 'responsable')",
     )
+    .bind(etab)
+    .bind(eleve)
+    .bind(cast.direction.user_id)
+    .execute(ent.pool_verif())
     .await
     .unwrap();
 
@@ -192,17 +192,28 @@ async fn le_point_du_matin_compte_les_absents_de_l_appel() {
         ent_ia::metier("assiduite.ce_matin").unwrap(),
     );
     let lire = || ent.ia_metier_vue(etab, cpe, "cpe", m, None, "");
-    let nom = "Absent sans nouvelle : Harry Potter";
-    assert!(!lire().await.unwrap().texte.contains(nom));
+    // Un élève que le semis n'a pas déjà mis absent aujourd'hui.
+    let (eleve, nom): (Uuid, String) = sqlx::query_as(
+        "SELECT e.id, 'Absent sans nouvelle : ' || e.prenom || ' ' || e.nom FROM ent_eleve e
+          WHERE e.etablissement_id = $1 AND e.fusionne_dans IS NULL
+            AND NOT EXISTS (SELECT 1 FROM ent_absence a WHERE a.etablissement_id = $1 AND a.eleve_id = e.id
+                             AND ent_aujourdhui_etab($1) BETWEEN a.debut AND a.fin)
+          ORDER BY e.nom, e.prenom LIMIT 1",
+    )
+    .bind(etab)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(!lire().await.unwrap().texte.contains(&nom));
     sqlx::query(
         "INSERT INTO ent_absence (id, etablissement_id, eleve_id, debut, fin, motif, statut)
          VALUES (gen_random_uuid(), $1, $2, ent_aujourdhui_etab($1), ent_aujourdhui_etab($1), '', 'a_traiter')",
     )
     .bind(etab)
-    .bind(cast.eleve_lea_id)
+    .bind(eleve)
     .execute(ent.pool_verif())
     .await
     .unwrap();
     let v = lire().await.unwrap();
-    assert!(v.texte.contains(nom), "{}", v.texte);
+    assert!(v.texte.contains(&nom), "{}", v.texte);
 }
