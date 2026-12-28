@@ -242,7 +242,7 @@ async fn les_visites_de_stage_taisent_un_eleve_protege() {
             .unwrap();
     }
     let voir = |qui: Uuid, role: &'static str| {
-        let ent = ent.clone();
+        let ent = &ent;
         async move {
             ent.ia_metier_vue(etab, qui, role, visites, None, "")
                 .await
