@@ -89,6 +89,8 @@ pub struct LigneDemande {
     pub le: DateTime<Utc>,
     pub prise_le: Option<DateTime<Utc>>,
     pub cloturee_le: Option<DateTime<Utc>>,
+    /// Pas encore prise en charge au-delà du délai de réponse réglé par l'établissement.
+    pub en_retard: bool,
 }
 
 /// Une demande ouverte par son destinataire : message déchiffré (lecture tracée) et réponses déjà faites.
@@ -606,8 +608,11 @@ impl PgEnt {
             DateTime<Utc>,
             Option<DateTime<Utc>>,
             Option<DateTime<Utc>>,
+            bool,
         )> = sqlx::query_as(
-            "SELECT d.id, d.eleve_id, COALESCE(rd.vers_type, d.destinataire_type), d.pour_camarade, d.le, pr.le, cl.le \
+            "SELECT d.id, d.eleve_id, COALESCE(rd.vers_type, d.destinataire_type), d.pour_camarade, d.le, pr.le, cl.le, \
+                    pr.id IS NULL AND cl.id IS NULL AND d.le < now() - make_interval(hours => COALESCE( \
+                        (SELECT delai_reponse_demande_heures FROM ent_sui_parametre WHERE etablissement_id = $1), 48)::int) \
                FROM ent_sui_demande d \
                LEFT JOIN LATERAL (SELECT s.vers_type FROM ent_sui_demande_suite s WHERE s.etablissement_id = d.etablissement_id \
                     AND s.demande_id = d.id AND s.nature = 'redirection' ORDER BY s.le DESC, s.id DESC LIMIT 1) rd ON true \
@@ -629,7 +634,7 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
             .map(
-                |(id, eleve_id, type_actuel, pour_camarade, le, prise_le, cloturee_le)| {
+                |(id, eleve_id, type_actuel, pour_camarade, le, prise_le, cloturee_le, en_retard)| {
                     LigneDemande {
                         id,
                         eleve_id,
@@ -638,6 +643,7 @@ impl PgEnt {
                         le,
                         prise_le,
                         cloturee_le,
+                        en_retard,
                     }
                 },
             )
@@ -724,6 +730,8 @@ impl PgEnt {
                 le,
                 prise_le,
                 cloturee_le,
+                // Le retard se lit dans la file ; une demande ouverte est en cours de lecture.
+                en_retard: false,
             },
             message,
             reponses,
