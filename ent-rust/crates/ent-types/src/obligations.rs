@@ -100,6 +100,8 @@ pub struct EnvoiMairieBody {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct EnvoiDdfipDto {
+    /// Établissement privé sous contrat : l'obligation le concerne (régime de l'entité comptable).
+    pub concerne: bool,
     /// Clôture de l'exercice.
     pub cloture: NaiveDate,
     /// Trois mois après la clôture.
