@@ -54,8 +54,8 @@ async fn decider(
     State(state): State<AppState>,
     session: EntSession,
     Json(body): Json<DecisionBody>,
-) -> Res<StatusCode> {
-    state
+) -> Res<Json<DecisionRendue>> {
+    let personne_prevenue = state
         .ent
         .reprise_suivi_decider(
             session.etablissement_id,
@@ -65,7 +65,7 @@ async fn decider(
         )
         .await
         .map_err(map_db)?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Json(DecisionRendue { personne_prevenue }))
 }
 
 async fn bilan(State(state): State<AppState>, session: EntSession) -> Res<Json<BilanReprise>> {

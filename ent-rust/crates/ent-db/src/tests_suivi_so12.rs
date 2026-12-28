@@ -53,6 +53,23 @@ async fn seul_le_psychologue_du_cercle_reprend_et_tout_est_trace() {
     ent.reprise_suivi_decider(etab, psy, "psy", &transmettre("be-1-aa", cast.eleve_lea_id))
         .await
         .unwrap();
+    // Sans personne dans la cellule protection, l'adresser à elle ne prévient personne : le psychologue l'apprend.
+    let mut vers_cellule = transmettre("be-3-cc", cast.eleve_lea_id);
+    if let Choix::Preoccupation {
+        destinataire_cercle,
+        danger_immediat,
+        ..
+    } = &mut vers_cellule.choix
+    {
+        *destinataire_cercle = "protection".into();
+        *danger_immediat = true;
+    }
+    assert_eq!(
+        ent.reprise_suivi_decider(etab, psy, "psy", &vers_cellule)
+            .await
+            .unwrap(),
+        Some(false)
+    );
     // Une seule décision par signalement, et le refus n'écrit pas de seconde préoccupation.
     assert!(ent
         .reprise_suivi_decider(etab, psy, "psy", &transmettre("be-1-aa", cast.eleve_lea_id))
@@ -78,7 +95,7 @@ async fn seul_le_psychologue_du_cercle_reprend_et_tout_est_trace() {
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
-    assert_eq!(n, 1);
+    assert_eq!(n, 2);
 
     let deja = ent
         .reprise_suivi_ouvrir(etab, psy, "psy", &origines)
@@ -100,7 +117,7 @@ async fn seul_le_psychologue_du_cercle_reprend_et_tout_est_trace() {
     .await
     .unwrap();
     let bilan = ent.reprise_suivi_bilan(etab, psy, "psy").await.unwrap();
-    assert_eq!((bilan.transmis, bilan.sans_suite), (1, 1));
+    assert_eq!((bilan.transmis, bilan.sans_suite), (2, 1));
     assert_eq!(bilan.destructions.len(), 1);
 
     // L'identifiant d'origine n'est pas gardé en clair, et chaque geste laisse une trace.
@@ -119,5 +136,5 @@ async fn seul_le_psychologue_du_cercle_reprend_et_tout_est_trace() {
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
-    assert_eq!(traces, 6);
+    assert_eq!(traces, 7);
 }

@@ -106,6 +106,13 @@ pub enum Choix {
     },
 }
 
+/// Réponse à une décision. `personne_prevenue` à faux : la préoccupation est enregistrée mais personne ne pourra l'ouvrir
+/// (ou, en cas de danger immédiat, personne n'a été averti) ; le psychologue est renvoyé vers le 119.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecisionRendue {
+    pub personne_prevenue: Option<bool>,
+}
+
 pub const MOTIFS: [(&str, &str); 4] = [
     ("sans_objet", "Sans objet"),
     ("deja_traite", "Déjà traité"),

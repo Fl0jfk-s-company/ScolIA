@@ -120,25 +120,26 @@ impl PgEnt {
             .collect())
     }
 
-    /// Enregistre la décision d'un signalement ; une transmission crée la préoccupation dans la même transaction.
+    /// Enregistre la décision d'un signalement ; une transmission crée la préoccupation dans la même transaction et
+    /// dit si quelqu'un a été prévenu ou pourra l'ouvrir (`None` : classé sans suite).
     pub async fn reprise_suivi_decider(
         &self,
         etab: Uuid,
         acteur: Uuid,
         role: &str,
         body: &DecisionBody,
-    ) -> Result<(), EntDbError> {
+    ) -> Result<Option<bool>, EntDbError> {
         self.so12_exiger(etab, acteur, role).await?;
         let origine = origine_valide(&body.origine_id)?;
         let marque = empreinte(etab, origine);
         let ligne_id = Uuid::new_v4();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (decision, motif, preoccupation) = match &body.choix {
+        let (decision, motif, preoccupation, prevenue) = match &body.choix {
             Choix::SansSuite { motif_code } => {
                 if !MOTIFS.iter().any(|(c, _)| c == motif_code) {
                     return Err(refus("motif inconnu"));
                 }
-                ("sans_suite", Some(motif_code.as_str()), None)
+                ("sans_suite", Some(motif_code.as_str()), None, None)
             }
             Choix::Preoccupation {
                 eleve_id,
@@ -165,22 +166,23 @@ impl PgEnt {
                     None
                 };
                 let id = Uuid::new_v4();
-                self.pre_signaler_dans_tx(
-                    &mut tx,
-                    id,
-                    etab,
-                    acteur,
-                    role,
-                    *eleve_id,
-                    "direct",
-                    Some(ligne_id),
-                    destinataire_cercle,
-                    agent,
-                    *danger_immediat,
-                    texte,
-                )
-                .await?;
-                ("preoccupation", None, Some(id))
+                let prevenue = self
+                    .pre_signaler_dans_tx(
+                        &mut tx,
+                        id,
+                        etab,
+                        acteur,
+                        role,
+                        *eleve_id,
+                        "direct",
+                        Some(ligne_id),
+                        destinataire_cercle,
+                        agent,
+                        *danger_immediat,
+                        texte,
+                    )
+                    .await?;
+                ("preoccupation", None, Some(id), Some(prevenue))
             }
         };
         sqlx::query(
@@ -211,7 +213,8 @@ impl PgEnt {
             Some(decision),
         )
         .await?;
-        tx.commit().await.map_err(db)
+        tx.commit().await.map_err(db)?;
+        Ok(prevenue)
     }
 
     /// Nombre de décisions et procès-verbaux de destruction.

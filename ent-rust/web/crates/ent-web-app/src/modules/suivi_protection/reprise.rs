@@ -256,11 +256,15 @@ fn Decision(
             choix,
         };
         ecriture.lancer(async move {
-            session::client().reprise_suivi_decider(&body).await?;
+            let rendue = session::client().reprise_suivi_decider(&body).await?;
             decisions.update(|d| {
                 d.insert(body.origine_id.clone(), libelle.to_string());
             });
-            Ok("Décision enregistrée.".to_string())
+            Ok(match rendue.personne_prevenue {
+                Some(false) => "Préoccupation enregistrée. ScolIA n'a pu prévenir personne : prévenez la cellule vous-même et, en cas de danger, appelez le 119.",
+                _ => "Décision enregistrée.",
+            }
+            .to_string())
         });
     };
     let options_suite = vec![

@@ -23,7 +23,10 @@ impl ApiClient {
         .await
     }
 
-    pub async fn reprise_suivi_decider(&self, b: &DecisionBody) -> Result<(), ApiError> {
+    pub async fn reprise_suivi_decider(
+        &self,
+        b: &DecisionBody,
+    ) -> Result<DecisionRendue, ApiError> {
         self.appel(Methode::Post, "/reprise/suivi-social/decisions", corps(b)?)
             .await
     }
