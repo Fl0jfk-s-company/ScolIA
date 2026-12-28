@@ -1033,3 +1033,31 @@ impl ApiClient {
         .await
     }
 }
+
+/// Pièce justificative jointe à un dossier : un lien vers un document du dossier de l'élève.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct PieceBourse {
+    pub id: Uuid,
+    pub document_id: Uuid,
+    pub nature: String,
+    pub nature_libelle: String,
+    pub retiree: bool,
+}
+
+impl ApiClient {
+    /// `GET /bourses/dossiers/{id}/pieces`.
+    pub async fn bourses_pieces(&self, dossier: Uuid) -> Result<Vec<PieceBourse>, ApiError> {
+        self.appel(Methode::Get, &format!("/bourses/dossiers/{dossier}/pieces"), None).await
+    }
+
+    /// `POST /bourses/dossiers/{id}/pieces` : joint un document déjà déposé pour l'élève.
+    pub async fn bourses_joindre_piece(&self, dossier: Uuid, document: Uuid, nature: &str) -> Result<PieceBourse, ApiError> {
+        let corps = serde_json::json!({ "document_id": document, "nature": nature });
+        self.appel(Methode::Post, &format!("/bourses/dossiers/{dossier}/pieces"), Some(corps)).await
+    }
+
+    /// `POST /bourses/pieces/{id}/retrait`.
+    pub async fn bourses_retirer_piece(&self, piece: Uuid) -> Result<PieceBourse, ApiError> {
+        self.appel(Methode::Post, &format!("/bourses/pieces/{piece}/retrait"), None).await
+    }
+}

@@ -1576,6 +1576,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_fin_mandat_version", "finances", Portee::Etablissement).perso().export(),
     t("ent_fin_palier_relance", "finances", Portee::Etablissement).exc(Exception::SansHorodatage, "paramétrage financier sans historique"),
     t("ent_fin_parametres", "finances", Portee::Etablissement),
+    t("ent_fin_periode", "finances", Portee::Etablissement).perso(),
     t("ent_fin_porte_monnaie", "finances", Portee::Etablissement).perso(),
     t("ent_fin_porte_monnaie_mouvement", "finances", Portee::Etablissement).perso(),
     t("ent_fin_porte_monnaie_tarif", "finances", Portee::Etablissement),

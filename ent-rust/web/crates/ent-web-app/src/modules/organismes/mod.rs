@@ -151,6 +151,7 @@ fn Formulaire(organisme: Option<OrganismeDto>, recharger: Callback<()>) -> impl 
                 <Selection id=format!("{prefixe}-type") libelle="Type" valeur=type_ options=options_types()/>
                 <ChampTexte id=format!("{prefixe}-siret") libelle="SIRET (facultatif)" valeur=siret autocomplete="off"/>
                 <ChampTexte id=format!("{prefixe}-adresse") libelle="Adresse" valeur=adresse autocomplete="off"/>
+                <crate::noyau::adresse::SuggestionAdresse voie=adresse/>
                 <ChampTexte id=format!("{prefixe}-email") libelle="E-mail" valeur=email genre="email" autocomplete="off"/>
                 <ChampTexte id=format!("{prefixe}-tel") libelle="Téléphone" valeur=telephone autocomplete="off"/>
                 <Case id=format!("{prefixe}-actif") libelle="Actif" coche=actif/>

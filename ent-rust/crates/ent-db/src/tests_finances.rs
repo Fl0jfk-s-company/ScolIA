@@ -2893,3 +2893,47 @@ async fn parents_separes_et_depart_en_cours_d_annee_gardent_des_soldes_justes() 
     );
     verifier(&ent, &c, fb, tom, nb / 3, "père après le départ").await;
 }
+
+/// F9 (FAC-199) : un mois clos ne reçoit plus d'écriture ; la pièce est datée du jour. Réouverture par la direction.
+#[tokio::test]
+async fn f9_un_mois_clos_ne_recoit_plus_d_ecriture() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (dir, role_dir) = direction(&c);
+    let (cpt, role_cpt) = compta(&c);
+    let auj = crate::finances::aujourd_hui();
+    let courant = chrono::Datelike::with_day(&auj, 1).unwrap();
+    let precedent = courant.checked_sub_months(chrono::Months::new(1)).unwrap();
+
+    assert!(matches!(ent.clore_periode_for_actor(etab, dir, role_dir, courant).await, Err(EntDbError::SaisieInvalide(_))));
+    ent.clore_periode_for_actor(etab, dir, role_dir, precedent).await.unwrap();
+    assert!(matches!(ent.clore_periode_for_actor(etab, dir, role_dir, precedent).await, Err(EntDbError::ConflitDossier(_))));
+    let p = ent.periodes_comptables_for_actor(etab, cpt, role_cpt).await.unwrap();
+    assert!(p.periodes.iter().any(|x| x.mois == precedent && x.close && !x.cloturable));
+
+    let f = foyer(&ent, etab, "Clôture").await;
+    let facture = Uuid::new_v4();
+    let dans_le_mois_clos = precedent.and_hms_opt(12, 0, 0).unwrap().and_utc();
+    sqlx::query("INSERT INTO ent_fac_facture (id, etablissement_id, foyer_id, numero, libelle, statut, total_centimes, emise_at) VALUES ($1,$2,$3,$4,'Pièce tardive','emise',100, $5)")
+        .bind(facture)
+        .bind(etab)
+        .bind(f)
+        .bind(format!("T-{}", &facture.simple().to_string()[..10]))
+        .bind(dans_le_mois_clos)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let (emise,): (chrono::DateTime<Utc>,) = sqlx::query_as("SELECT emise_at FROM ent_fac_facture WHERE id = $1")
+        .bind(facture)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(emise.date_naive() >= courant, "datée du jour, pas dans le mois clos");
+
+    // La compta ne rouvre pas ; la direction rouvre avec un motif.
+    assert!(ent.rouvrir_periode_for_actor(etab, cpt, role_cpt, precedent, "erreur de saisie").await.is_err());
+    assert!(matches!(ent.rouvrir_periode_for_actor(etab, dir, role_dir, precedent, "x").await, Err(EntDbError::SaisieInvalide(_))));
+    ent.rouvrir_periode_for_actor(etab, dir, role_dir, precedent, "erreur de saisie").await.unwrap();
+    let p = ent.periodes_comptables_for_actor(etab, dir, role_dir).await.unwrap();
+    assert!(p.periodes.iter().any(|x| x.mois == precedent && x.rouverte && x.cloturable));
+}

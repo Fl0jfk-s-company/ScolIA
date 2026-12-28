@@ -58,6 +58,10 @@ pub fn lien_export_sds() -> String {
     format!("{PREFIXE_RELAIS}/exports/sds.zip")
 }
 
+pub fn lien_export_apple() -> String {
+    format!("{PREFIXE_RELAIS}/exports/apple.zip")
+}
+
 impl ApiClient {
     /// Défait un lot déjà appliqué : les fiches qui ont servi depuis sont gardées.
     pub async fn defaire_import(&self, lot: Uuid) -> Result<AnnulationImportDto, ApiError> {

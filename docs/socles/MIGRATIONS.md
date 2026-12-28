@@ -1170,3 +1170,7 @@ Plage **7260-7289** réservée à ce fil. **7260** et **7261** (portails P7 à P
 **7895** `paquet16_search_path` (assemblage du paquet 16) : fige le chemin de recherche de six fonctions (règle T1) ; rejouable.
 
 **7896** `paquet17_search_path` (assemblage du paquet 17) : fige le chemin de recherche de `ent_asd_export_trace_garde` (règle T1) ; rejouable.
+
+**5408** `fin_periodes` (socle 24, lot F9) : `ent_fin_periode` (mois clos ou rouverts, RLS), fonction `ent_fin_mois_clos` et déclencheurs qui datent du jour un encaissement, un rejet ou une émission daté dans un mois clos. Additive. Compteur RLS **+1**.
+
+**7656** `echanges_exports_apple` (socle 9) : le registre des exports accepte aussi `apple`. **7651 retouchée** : sa contrainte est `NOT VALID` (les migrations sont rejouées à chaque démarrage ; sans cela, un export d'un type plus récent empêchait le redémarrage).

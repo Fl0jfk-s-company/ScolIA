@@ -259,6 +259,7 @@ fn FicheOrganisme(
             <Selection id="stg-a-type" libelle="Type".to_string() valeur=type_o options=options(&TYPES_ORGANISME) requis=true/>
             <ChampTexte id="stg-a-enseigne" libelle="Enseigne".to_string() valeur=enseigne/>
             <ChampTexte id="stg-a-adresse" libelle="Adresse".to_string() valeur=adresse/>
+            <crate::noyau::adresse::SuggestionAdresse voie=adresse code=cp commune=commune/>
             <ChampTexte id="stg-a-cp" libelle="Code postal".to_string() valeur=cp/>
             <ChampTexte id="stg-a-commune" libelle="Commune".to_string() valeur=commune/>
             <ChampTexte id="stg-a-pays" libelle="Pays (code à deux lettres)".to_string() valeur=pays/>
@@ -349,6 +350,7 @@ fn LigneSite(s: SiteStageDto, ecriture: Ecriture) -> impl IntoView {
             <Dialogue ouvert=ouvert titre=format!("Modifier le site : {}", s.libelle) id=format!("stg-site-{id}")>
                 <ChampTexte id=format!("stg-s-libelle-{id}") libelle="Nom du site".to_string() valeur=libelle requis=true/>
                 <ChampTexte id=format!("stg-s-l1-{id}") libelle="Adresse".to_string() valeur=l1 requis=true/>
+                <crate::noyau::adresse::SuggestionAdresse voie=l1 code=cp commune=commune/>
                 <ChampTexte id=format!("stg-s-l2-{id}") libelle="Complément".to_string() valeur=l2/>
                 <ChampTexte id=format!("stg-s-cp-{id}") libelle="Code postal".to_string() valeur=cp requis=true/>
                 <ChampTexte id=format!("stg-s-commune-{id}") libelle="Commune".to_string() valeur=commune requis=true/>
@@ -398,6 +400,7 @@ fn NouveauSite(organisme: Uuid, ecriture: Ecriture) -> impl IntoView {
         <Dialogue ouvert=ouvert titre="Ajouter un site".to_string() id="stg-site-nouveau".to_string()>
             <ChampTexte id="stg-sn-libelle" libelle="Nom du site".to_string() valeur=libelle requis=true/>
             <ChampTexte id="stg-sn-l1" libelle="Adresse".to_string() valeur=l1 requis=true/>
+            <crate::noyau::adresse::SuggestionAdresse voie=l1 code=cp commune=commune/>
             <ChampTexte id="stg-sn-l2" libelle="Complément".to_string() valeur=l2/>
             <ChampTexte id="stg-sn-cp" libelle="Code postal".to_string() valeur=cp requis=true/>
             <ChampTexte id="stg-sn-commune" libelle="Commune".to_string() valeur=commune requis=true/>
