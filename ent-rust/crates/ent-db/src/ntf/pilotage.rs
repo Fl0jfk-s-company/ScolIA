@@ -21,6 +21,8 @@ use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
 const PAGE_MAX: i64 = 200;
+/// Un dossier de preuve est complet ou refusé, jamais tronqué en silence.
+const PREUVE_MAX: i64 = 5000;
 
 // ───────────────────────── Vues ─────────────────────────
 
@@ -230,6 +232,9 @@ fn libelle(nature: &str, sensibilite: &str) -> String {
     }
 }
 
+/// Élève à la fiche confidentielle, vu par quelqu'un qui n'y a pas accès : l'envoi se compte, la famille ne se nomme pas.
+const DOSSIER_PROTEGE: &str = "Dossier protégé : voir la direction";
+
 /// Motif d'exclusion : ceux qui révèlent une mesure de protection ou une situation familiale sont fondus (R-N51).
 fn exclusion_lisible(code: &str) -> &str {
     match code {
@@ -252,6 +257,7 @@ struct Brut {
     cree_le: DateTime<Utc>,
     nature: String,
     sensibilite: String,
+    eleve_id: Option<Uuid>,
     eleve: Option<String>,
     destinataire: Option<String>,
     personne_id: Option<Uuid>,
@@ -289,12 +295,14 @@ impl PgEnt {
     async fn journal_brut(
         &self,
         etab: Uuid,
+        acteur: Uuid,
+        role: &str,
         f: &FiltreJournal,
     ) -> Result<Vec<LigneJournal>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let limite = f.limite.unwrap_or(100).clamp(1, PAGE_MAX);
+        let limite = f.limite.unwrap_or(100).clamp(1, PREUVE_MAX + 1);
         let lignes: Vec<Brut> = sqlx::query_as(&format!(
-            "SELECT a.id AS avis_id, a.created_at AS cree_le, a.nature, a.sensibilite,
+            "SELECT a.id AS avis_id, a.created_at AS cree_le, a.nature, a.sensibilite, a.eleve_id,
                     (SELECT e.prenom || ' ' || e.nom FROM ent_eleve e
                       WHERE e.etablissement_id = a.etablissement_id AND e.id = a.eleve_id) AS eleve,
                     COALESCE(
@@ -332,10 +340,20 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let ids: Vec<Uuid> = lignes.iter().filter_map(|l| l.eleve_id).collect();
+        let caches = self
+            .eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &ids)
+            .await?;
         tx.commit().await.map_err(db)?;
         Ok(lignes
             .into_iter()
-            .map(|l| {
+            .map(|mut l| {
+                if l.eleve_id.is_some_and(|e| caches.contains(&e)) {
+                    l.eleve = None;
+                    l.destinataire = Some(DOSSIER_PROTEGE.into());
+                    l.personne_id = None;
+                    l.destination = None;
+                }
                 let destination = match (&l.canal, &l.destination) {
                     (Some(c), Some(d)) => Some(masquer_destination(c, d)),
                     _ => None,
@@ -351,7 +369,7 @@ impl PgEnt {
                     remise_id: l.remise_id,
                     canal: l.canal,
                     statut: l.statut,
-                    motif: l.motif,
+                    motif: l.motif.as_deref().map(|m| exclusion_lisible(m).to_string()),
                     exclusion: l
                         .exclusion_code
                         .as_deref()
@@ -374,11 +392,12 @@ impl PgEnt {
         etab: Uuid,
         acteur: Uuid,
         role: &str,
-        filtre: FiltreJournal,
+        mut filtre: FiltreJournal,
     ) -> Result<Vec<LigneJournal>, EntDbError> {
         self.exiger_action_etab(etab, acteur, role, Action::NotificationsGerer)
             .await?;
-        self.journal_brut(etab, &filtre).await
+        filtre.limite = Some(filtre.limite.unwrap_or(100).min(PAGE_MAX));
+        self.journal_brut(etab, acteur, role, &filtre).await
     }
 
     /// NTF-66, 79, 81, 145 : dossier de preuve d'un avis, d'un élève sur une période, ou droit d'accès d'une personne.
@@ -397,8 +416,13 @@ impl PgEnt {
                 "choisissez un avis, un élève ou une personne",
             ));
         }
-        filtre.limite = Some(PAGE_MAX);
-        let lignes = self.journal_brut(etab, &filtre).await?;
+        filtre.limite = Some(PREUVE_MAX + 1);
+        let lignes = self.journal_brut(etab, acteur, role, &filtre).await?;
+        if lignes.len() as i64 > PREUVE_MAX {
+            return Err(EntDbError::SaisieInvalide(
+                "trop d'envois pour un seul dossier : réduisez la période",
+            ));
+        }
         self.tracer_acces_sensible(
             etab,
             acteur,
@@ -456,6 +480,9 @@ impl PgEnt {
         let Some((eleve, Some(destination))) = l else {
             return Err(domain_eleve::DomainError::NotFound.into());
         };
+        if let Some(e) = eleve {
+            self.exiger_eleve_visible(etab, acteur, role, e).await?;
+        }
         self.tracer_acces_sensible(
             etab,
             acteur,
@@ -924,11 +951,22 @@ impl PgEnt {
         self.exiger_action_etab(etab, acteur, role, Action::NotificationsAvisVoir)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let l: Vec<(Uuid, Uuid, String, String, Option<String>, Option<String>, Option<Uuid>, DateTime<Utc>)> = sqlx::query_as(
+        type Ligne = (
+            Uuid,
+            Uuid,
+            String,
+            String,
+            Option<String>,
+            Option<String>,
+            Option<Uuid>,
+            DateTime<Utc>,
+            Option<Uuid>,
+        );
+        let l: Vec<Ligne> = sqlx::query_as(
             "SELECT t.id, a.id, a.nature, a.sensibilite,
                     (SELECT e.prenom || ' ' || e.nom FROM ent_eleve e WHERE e.etablissement_id = a.etablissement_id AND e.id = a.eleve_id),
                     (SELECT p.prenom || ' ' || p.nom FROM ent_personne p WHERE p.etablissement_id = d.etablissement_id AND p.id = d.personne_id),
-                    d.personne_id, t.echeance
+                    d.personne_id, t.echeance, a.eleve_id
                FROM ent_ntf_a_prevenir t
                JOIN ent_ntf_destinataire d ON d.etablissement_id = t.etablissement_id AND d.id = t.destinataire_id
                JOIN ent_ntf_avis a ON a.etablissement_id = d.etablissement_id AND a.id = d.avis_id
@@ -939,19 +977,30 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let ids: Vec<Uuid> = l.iter().filter_map(|x| x.8).collect();
+        let caches = self
+            .eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &ids)
+            .await?;
         tx.commit().await.map_err(db)?;
         let maintenant = Utc::now();
         Ok(l.into_iter()
             .map(
-                |(id, avis_id, nature, s, eleve, destinataire, personne_id, echeance)| APrevenir {
-                    id,
-                    avis_id,
-                    libelle: libelle(&nature, &s),
-                    eleve,
-                    destinataire: destinataire.unwrap_or_else(|| "Personne effacée".into()),
-                    personne_id,
-                    echeance,
-                    en_retard: echeance < maintenant,
+                |(id, avis_id, nature, s, eleve, destinataire, personne_id, echeance, eleve_id)| {
+                    let cache = eleve_id.is_some_and(|e| caches.contains(&e));
+                    APrevenir {
+                        id,
+                        avis_id,
+                        libelle: libelle(&nature, &s),
+                        eleve: eleve.filter(|_| !cache),
+                        destinataire: if cache {
+                            DOSSIER_PROTEGE.into()
+                        } else {
+                            destinataire.unwrap_or_else(|| "Personne effacée".into())
+                        },
+                        personne_id: personne_id.filter(|_| !cache),
+                        echeance,
+                        en_retard: echeance < maintenant,
+                    }
                 },
             )
             .collect())
@@ -1178,7 +1227,7 @@ pub async fn ntf_purger(
                              AND g.leve_le IS NULL AND g.jusqu_au >= $4::date))";
     let efface = "'Texte effacé après la durée de conservation (empreinte ' || encode(sha256(convert_to($TXT, 'UTF8')), 'hex') || ')'";
     let mut textes = 0i64;
-    let jour = maintenant.date_naive();
+    let jour = domain_eleve::horloge::date_paris(maintenant);
     for (table, corps, extra) in [
         (
             "ent_notification",
@@ -1209,9 +1258,17 @@ pub async fn ntf_purger(
                                            (SELECT d.avis_id FROM ent_ntf_remise r JOIN ent_ntf_destinataire d ON d.id = r.destinataire_id WHERE r.id = t.source_id))".to_string(),
             _ => "(SELECT e.source_id FROM ent_notification_envoi e WHERE e.id = t.source_id)".to_string(),
         };
+        // Factures, quittances et relances de paiement partent hors de la brique : leur courriel est une pièce comptable,
+        // gardée selon les durées de la facturation.
+        let portee = if table == "ent_mail_outbox" {
+            "AND t.source_aggregate IN ('ntf_remise', 'notification_envoi')"
+        } else {
+            ""
+        };
         let sql = format!(
             "UPDATE {table} t SET {extra} {corps} = {}
               WHERE t.etablissement_id = $1 AND t.created_at < $2 AND t.{corps} NOT LIKE 'Texte effacé%'
+                {portee}
                 AND NOT EXISTS (SELECT 1 FROM ({protegees}) p WHERE p.id = {lien})",
             efface.replace("$TXT", &format!("t.{corps}"))
         );

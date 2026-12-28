@@ -1774,6 +1774,20 @@ impl Expediteur {
                 if !self.push.is_ready() {
                     return Ok(Issue::Ignore("canal_non_configure"));
                 }
+                if let Garde::Ecarte(m) = self
+                    .garder(
+                        e.etablissement_id,
+                        "push",
+                        "",
+                        "",
+                        avis_id,
+                        &e.kind,
+                        maintenant,
+                    )
+                    .await?
+                {
+                    return Ok(Issue::Ignore(m));
+                }
                 let (mut envoye, mut simule, mut derniere) = (None, None, None);
                 // M0a (D4) : un push (Apple, Google, écran verrouillé) ne porte jamais le contenu
                 // d'une communication de masse.
@@ -1990,13 +2004,28 @@ impl Expediteur {
         .bind(e.etablissement_id)
         .bind(e.id)
         .bind(statut)
-        .bind(motif)
+        .bind(&motif)
         .bind(mid)
         .bind(resume_id)
         .bind(maintenant)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        // Un garde-fou a retenu l'envoi : un avis important ne se perd pas, la vie scolaire appelle.
+        if let (Some("evenement"), Some(avis), Some(m)) =
+            (e.source_type.as_deref(), e.source_id, motif.as_deref())
+        {
+            if crate::ntf::retours::MOTIFS_DE_GARDE.contains(&m) {
+                crate::ntf::retours::signaler_a_prevenir(
+                    &mut tx,
+                    e.etablissement_id,
+                    avis,
+                    e.destinataire_user_id,
+                    maintenant,
+                )
+                .await?;
+            }
+        }
         tx.commit().await?;
         Ok(())
     }

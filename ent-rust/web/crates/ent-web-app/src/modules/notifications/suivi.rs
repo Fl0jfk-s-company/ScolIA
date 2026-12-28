@@ -89,7 +89,16 @@ fn Budget() -> impl IntoView {
                             <ChampTexte id="envois-plafond" libelle="Plafond mensuel (segments, vide : sans plafond)" valeur=plafond genre="number"/>
                             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                                 let saisie = plafond.get_untracked();
-                                let max = if saisie.trim().is_empty() { None } else { saisie.trim().parse::<i32>().ok() };
+                                let max = match saisie.trim() {
+                                    "" => None,
+                                    n => match n.parse::<i32>() {
+                                        Ok(v) => Some(v),
+                                        Err(_) => {
+                                            ecriture.erreur.set(Some("Indiquez un nombre entier de segments, ou laissez vide.".into()));
+                                            return;
+                                        }
+                                    },
+                                };
                                 ecriture.lancer(async move {
                                     session::client().regler_budget_envois(max, reserve, alerte_pct).await?;
                                     Ok("Budget enregistré.".to_string())

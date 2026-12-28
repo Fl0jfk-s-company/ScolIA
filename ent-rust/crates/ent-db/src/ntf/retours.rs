@@ -207,6 +207,47 @@ pub async fn enregistrer_retour(
     Ok(true)
 }
 
+/// Motifs de refus d'un garde-fou : l'avis n'est pas parti alors que la personne avait bien un moyen de contact.
+pub const MOTIFS_DE_GARDE: [&str; 5] = [
+    "opposition",
+    "adresse_en_echec",
+    "canal_suspendu",
+    "accuses_absents",
+    "budget_mensuel",
+];
+
+/// Avis important (U2, U3) qu'aucun autre canal ne porte : la famille rejoint « à prévenir autrement » (R-N69, §9.2). Rien si
+/// un autre envoi est parti ou en file, ou si l'avis est déjà lu dans l'ENT.
+pub async fn signaler_a_prevenir(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    avis: Uuid,
+    compte: Uuid,
+    maintenant: DateTime<Utc>,
+) -> Result<(), EntDbError> {
+    sqlx::query(
+        "INSERT INTO ent_ntf_a_prevenir (id, etablissement_id, destinataire_id, echeance)
+         SELECT gen_random_uuid(), d.etablissement_id, d.id, $4::timestamptz + interval '4 hours'
+           FROM ent_ntf_destinataire d
+           JOIN ent_ntf_avis a ON a.etablissement_id = d.etablissement_id AND a.id = d.avis_id
+          WHERE d.etablissement_id = $1 AND d.avis_id = $2 AND d.compte_id = $3 AND d.retenu
+            AND a.urgence IN ('u2', 'u3') AND a.statut <> 'annule'
+            AND d.statut NOT IN ('ouvert', 'lu', 'accuse', 'repondu')
+            AND NOT EXISTS (SELECT 1 FROM ent_notification_envoi e
+                             WHERE e.etablissement_id = $1 AND e.source_id = $2 AND e.destinataire_user_id = $3
+                               AND e.statut IN ('en_attente', 'envoi', 'envoye', 'simule', 'regroupe'))
+         ON CONFLICT (destinataire_id) DO NOTHING",
+    )
+    .bind(etab)
+    .bind(avis)
+    .bind(compte)
+    .bind(maintenant)
+    .execute(conn)
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
 async fn maj_remise(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -270,7 +311,8 @@ pub async fn poser_opposition(
     sqlx::query(
         "INSERT INTO ent_ntf_opposition (id, etablissement_id, canal, destination_empreinte, source, posee_le)
          VALUES ($1, $2, $3, $4, $5, $6)
-         ON CONFLICT (etablissement_id, canal, destination_empreinte, source) WHERE levee_le IS NULL DO NOTHING",
+         ON CONFLICT (etablissement_id, canal, destination_empreinte, source) WHERE levee_le IS NULL
+         DO UPDATE SET posee_le = EXCLUDED.posee_le",
     )
     .bind(Uuid::new_v4())
     .bind(etab)
@@ -453,13 +495,20 @@ pub async fn garder_envoi(
     if suspendu && urgence != Urgence::U3 && !securite {
         return Ok(Garde::Ecarte("canal_suspendu"));
     }
+    // Notification mobile : ni numéro ni adresse, donc ni opposition ni budget.
+    if e.canal == "push" {
+        return Ok(Garde::Passe);
+    }
+    // Un rebond se retente après trente jours (boîte rétablie) : un nouvel échec le repose. Les autres oppositions tiennent.
     let sources: Vec<String> = sqlx::query_scalar(
         "SELECT source FROM ent_ntf_opposition
-          WHERE etablissement_id = $1 AND canal = $2 AND destination_empreinte = $3 AND levee_le IS NULL",
+          WHERE etablissement_id = $1 AND canal = $2 AND destination_empreinte = $3 AND levee_le IS NULL
+            AND (source <> 'rebond' OR posee_le > $4::timestamptz - interval '30 days')",
     )
     .bind(etab)
     .bind(e.canal)
     .bind(empreinte(etab, e.canal, e.destination))
+    .bind(maintenant)
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
@@ -472,9 +521,13 @@ pub async fn garder_envoi(
     if e.canal != "sms" {
         return Ok(Garde::Passe);
     }
-    // Disjoncteur d'accusés (CN-63) : le fournisseur accepte mais ne confirme rien.
-    let (attendus, accuses): (i64, i64) = sqlx::query_as(
-        "SELECT count(*), count(r.id) FROM ent_sms_outbox o
+    // Disjoncteur d'accusés (CN-63) : le fournisseur accepte mais ne confirme rien. Il ne juge que si des accusés arrivent
+    // d'ordinaire : tant que les retours ne sont pas branchés, leur absence ne dit rien et ne coupe pas les SMS.
+    let (attendus, accuses, branche): (i64, i64, bool) = sqlx::query_as(
+        "SELECT count(*), count(r.id),
+                EXISTS (SELECT 1 FROM ent_ntf_retour b WHERE b.etablissement_id = $1 AND b.canal = 'sms'
+                           AND b.type_retour = 'remis' AND b.recu_le > $2::timestamptz - interval '30 days')
+           FROM ent_sms_outbox o
            LEFT JOIN ent_ntf_retour r ON r.etablissement_id = o.etablissement_id AND r.canal = 'sms'
                 AND r.reference = o.message_id AND r.type_retour = 'remis'
           WHERE o.etablissement_id = $1 AND o.status = 'sent'
@@ -489,7 +542,8 @@ pub async fn garder_envoi(
         attendus: attendus.max(0) as u32,
         accuses: accuses.max(0) as u32,
     };
-    if disjoncteur_ouvert(fenetre, SeuilsDisjoncteur::default())
+    if branche
+        && disjoncteur_ouvert(fenetre, SeuilsDisjoncteur::default())
         && urgence != Urgence::U3
         && !securite
     {

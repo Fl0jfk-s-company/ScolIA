@@ -6,7 +6,9 @@ use crate::notifications::ConfigExpedition;
 use crate::ntf::catalogue::ABSENCE_CONSTATEE;
 use crate::ntf::expedition::{expedier_avis_dus, relancer_non_lus};
 use crate::ntf::pilotage::{ntf_purger, Conservation, FiltreJournal, ReglageBudget};
-use crate::ntf::retours::{Rappel, TypeRetour};
+use crate::ntf::retours::{
+    garder_envoi, poser_opposition, signaler_a_prevenir, EnvoiAGarder, Garde, Rappel, TypeRetour,
+};
 use crate::tests_notifications_n1::{absence_appel, avis_de, basculer, distribuer, labo, publier};
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use uuid::Uuid;
@@ -279,4 +281,117 @@ async fn l6d_relance_sms_garde_fous_et_rappels() {
     ent.ntf_bilan_matin_for_actor(etab, cpe, cpe_role)
         .await
         .unwrap();
+}
+
+/// Contre-revue : canal mobile coupé pour de bon, SMS non coupés faute d'accusés branchés, rebond retenté, avis retenu
+/// signalé à la vie scolaire, élève protégé tu dans la liste d'appel et au journal.
+#[tokio::test]
+async fn l6d_garde_fous_sans_angle_mort() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let (dir, dir_role) = (cast.direction.user_id, cast.direction.role.as_str());
+    let (cpe, cpe_role) = (cast.cpe.user_id, cast.cpe.role.as_str());
+    let avis = absence(&ent, &cast).await;
+    let garde = |canal: &'static str, quand: DateTime<Utc>| {
+        let ent = &ent;
+        async move {
+            let mut c = ent.pool_verif().acquire().await.unwrap();
+            let e = EnvoiAGarder {
+                canal,
+                destination: "+33612345678",
+                texte: "Bonjour",
+                avis_id: Some(avis),
+                kind: "absence_constatee",
+            };
+            garder_envoi(&mut c, etab, e, quand).await.unwrap()
+        }
+    };
+
+    assert_eq!(garde("push", midi()).await, Garde::Passe);
+    ent.ntf_suspendre_canal_for_actor(etab, dir, dir_role, "push", true)
+        .await
+        .unwrap();
+    assert_eq!(garde("push", midi()).await, Garde::Ecarte("canal_suspendu"));
+
+    // Vingt-cinq SMS partis sans accusé : aucun retour n'est branché, on n'en conclut rien.
+    for i in 0..25 {
+        sqlx::query(
+            "INSERT INTO ent_sms_outbox (id, etablissement_id, kind, to_phone, body, status, message_id, created_at)
+             VALUES (gen_random_uuid(), $1, 'test', '+33600000000', 'x', 'sent', $2, $3)",
+        )
+        .bind(etab)
+        .bind(format!("m-{i}"))
+        .bind(midi() - Duration::hours(2))
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    }
+    assert_eq!(garde("sms", midi()).await, Garde::Passe);
+    // Les accusés arrivent d'ordinaire (un sur vingt-cinq) : le silence devient une panne.
+    sqlx::query(
+        "INSERT INTO ent_ntf_retour (id, etablissement_id, canal, reference, type_retour, recu_le)
+         VALUES (gen_random_uuid(), $1, 'sms', 'm-0', 'remis', $2)",
+    )
+    .bind(etab)
+    .bind(midi() - Duration::hours(2))
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(garde("sms", midi()).await, Garde::Ecarte("accuses_absents"));
+
+    // Rebond : trente jours, puis nouvel essai.
+    let mut c = ent.pool_verif().acquire().await.unwrap();
+    poser_opposition(&mut c, etab, "sms", "+33612345678", "rebond", midi())
+        .await
+        .unwrap();
+    assert_eq!(
+        garde("sms", midi() + Duration::days(1)).await,
+        Garde::Ecarte("adresse_en_echec")
+    );
+    assert_eq!(
+        garde("sms", midi() + Duration::days(31)).await,
+        Garde::Passe
+    );
+
+    // Aucun autre canal n'a porté l'avis : la famille est à appeler, une seule fois.
+    let compte = cast.parent_lea.user_id;
+    signaler_a_prevenir(&mut c, etab, avis, compte, midi())
+        .await
+        .unwrap();
+    let taches = "SELECT count(*) FROM ent_ntf_a_prevenir WHERE etablissement_id = $1";
+    let avant = compter(&ent, taches, etab).await;
+    sqlx::query("UPDATE ent_notification_envoi SET statut = 'ignore', motif = 'opposition' WHERE etablissement_id = $1 AND source_id = $2")
+        .bind(etab)
+        .bind(avis)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        signaler_a_prevenir(&mut c, etab, avis, compte, midi())
+            .await
+            .unwrap();
+    }
+    drop(c);
+    assert!(compter(&ent, taches, etab).await >= 1 && avant <= 1);
+    let liste = ent
+        .ntf_a_prevenir_for_actor(etab, cpe, cpe_role)
+        .await
+        .unwrap();
+    assert!(liste.iter().any(|t| t.eleve.is_some()), "{liste:?}");
+
+    crate::tests_eleve_revue_securite::proteger(&ent, &cast, cast.eleve_lea_id, &["hors_annuaire"])
+        .await;
+    let liste = ent
+        .ntf_a_prevenir_for_actor(etab, cpe, cpe_role)
+        .await
+        .unwrap();
+    assert!(!liste.is_empty());
+    assert!(
+        liste.iter().all(|t| t.eleve.is_none()
+            && t.personne_id.is_none()
+            && t.destinataire.starts_with("Dossier protégé")),
+        "{liste:?}"
+    );
 }
