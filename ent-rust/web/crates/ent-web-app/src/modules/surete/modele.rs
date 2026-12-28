@@ -89,37 +89,6 @@ pub fn corps_visite(
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn une_visite_sans_service_visite_est_refusee_avant_envoi() {
-        assert!(corps_visite("Durand", "Paul", "", "parent", " ", "", false, "").is_err());
-        let v = corps_visite(
-            "Durand",
-            "Paul",
-            "",
-            "parent",
-            "Vie scolaire",
-            "",
-            true,
-            "2",
-        )
-        .unwrap();
-        assert_eq!(v.nb_accompagnants, 2);
-        assert!(v.badge_numero.is_none());
-    }
-
-    #[test]
-    fn le_creneau_suit_l_heure() {
-        let h = |n| NaiveTime::from_hms_opt(n, 0, 0).unwrap();
-        assert_eq!(creneau_du_moment(h(8)), "matin");
-        assert_eq!(creneau_du_moment(h(12)), "midi");
-        assert_eq!(creneau_du_moment(h(17)), "soir");
-    }
-}
-
 // ───────────────────────── Main courante (AC6) ─────────────────────────
 
 pub const CATEGORIES_MC: [(&str, &str); 10] = [
@@ -187,4 +156,35 @@ pub fn corps_fait(
         personnes: personnes.iter().map(|p| (*p).to_string()).collect(),
         transmis_a: (!transmis.is_empty()).then(|| transmis.to_string()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn une_visite_sans_service_visite_est_refusee_avant_envoi() {
+        assert!(corps_visite("Durand", "Paul", "", "parent", " ", "", false, "").is_err());
+        let v = corps_visite(
+            "Durand",
+            "Paul",
+            "",
+            "parent",
+            "Vie scolaire",
+            "",
+            true,
+            "2",
+        )
+        .unwrap();
+        assert_eq!(v.nb_accompagnants, 2);
+        assert!(v.badge_numero.is_none());
+    }
+
+    #[test]
+    fn le_creneau_suit_l_heure() {
+        let h = |n| NaiveTime::from_hms_opt(n, 0, 0).unwrap();
+        assert_eq!(creneau_du_moment(h(8)), "matin");
+        assert_eq!(creneau_du_moment(h(12)), "midi");
+        assert_eq!(creneau_du_moment(h(17)), "soir");
+    }
 }

@@ -179,9 +179,9 @@ pub use inclusion::{
 mod echanges_ecrans;
 pub mod inclusion_dispositifs;
 pub mod inclusion_pilotage;
+pub mod inclusion_reprise;
 pub mod inclusion_reunions;
 pub mod inclusion_suivi;
-pub mod inclusion_reprise;
 mod individu;
 mod inscriptions;
 mod inscriptions_decisions;
