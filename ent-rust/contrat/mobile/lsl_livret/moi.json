@@ -1,0 +1,40 @@
+{
+  "corps": [
+    {
+      "avis": "favorable",
+      "demandes": [
+        {
+          "demandee_le": "2026-12-10T09:00:00Z",
+          "id": "52e8a7d4-0c91-4b6f-9e3a-8d1f7c2b5a64",
+          "message": "Pouvez-vous m'expliquer cet avis ?",
+          "reponse": "L'avis tient compte de votre progression au deuxième trimestre."
+        },
+        {
+          "demandee_le": "2026-12-14T09:00:00Z",
+          "id": "e0b6d3a9-7f15-4c82-b4d1-3a8c9f2e6d70",
+          "message": "Et pour la mention ?",
+          "reponse": null
+        }
+      ],
+      "eleve_id": "9a4d2c71-1b3e-4f58-8c20-5d7e6a9b0c12",
+      "engagements": [
+        "Déléguée de classe",
+        "Tutrice en langues"
+      ],
+      "nom": "Martin",
+      "prenom": "Léa",
+      "vise_le": "2026-12-05T14:30:00Z"
+    },
+    {
+      "avis": null,
+      "demandes": [],
+      "eleve_id": "c17e5b09-8f24-4d36-a1b7-2e90d4c6f358",
+      "engagements": [],
+      "nom": "Petit",
+      "prenom": "Hugo",
+      "vise_le": null
+    }
+  ],
+  "route": "GET /lsl/moi",
+  "statut": 200
+}

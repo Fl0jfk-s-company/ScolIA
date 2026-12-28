@@ -348,11 +348,11 @@ impl PgEnt {
         }
         let mut tx = crate::TenantTx::begin(self.pool(), e).await.ok()?;
         sqlx::query_as(
-            "SELECT cl.libelle, (c.debut AT TIME ZONE 'Europe/Paris')::date
+            "SELECT cl.libelle, (c.debut AT TIME ZONE COALESCE((SELECT z.fuseau FROM ent_etablissement_parametre z WHERE z.etablissement_id = $1), 'Europe/Paris'))::date
                FROM cns_conseil c
                JOIN ent_classe cl ON cl.etablissement_id = c.etablissement_id AND cl.id = c.classe_id
               WHERE c.etablissement_id = $1 AND c.etat IN ('planifie', 'prepare')
-                AND (c.debut AT TIME ZONE 'Europe/Paris')::date BETWEEN $3 AND $3 + 7
+                AND (c.debut AT TIME ZONE COALESCE((SELECT z.fuseau FROM ent_etablissement_parametre z WHERE z.etablissement_id = $1), 'Europe/Paris'))::date BETWEEN $3 AND $3 + 7
                 AND EXISTS (SELECT 1 FROM ent_service_enseignement s
                              WHERE s.etablissement_id = $1 AND s.prof_user_id = $2 AND s.classe_id = c.classe_id)
               ORDER BY c.debut LIMIT 1",
@@ -398,7 +398,7 @@ impl PgEnt {
         let echecs: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_sms_outbox
               WHERE etablissement_id = $1 AND status = 'failed'
-                AND (created_at AT TIME ZONE 'Europe/Paris')::date = $2",
+                AND (created_at AT TIME ZONE COALESCE((SELECT z.fuseau FROM ent_etablissement_parametre z WHERE z.etablissement_id = $1), 'Europe/Paris'))::date = $2",
         )
         .bind(e)
         .bind(jour)

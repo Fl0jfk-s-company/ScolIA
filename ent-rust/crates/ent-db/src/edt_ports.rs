@@ -258,7 +258,8 @@ impl PgEnt {
                             (SELECT classe_id FROM ent_affectation f
                               WHERE f.etablissement_id = s.etablissement_id AND f.eleve_id = $4
                                 AND f.classe_id IS NOT NULL AND f.date_debut <= s.jour
-                                AND (f.date_fin IS NULL OR f.date_fin >= s.jour))))",
+                                AND (f.date_fin IS NULL OR f.date_fin >= s.jour))))
+                  AND NOT ent_eleve_en_stage(s.etablissement_id, $4, s.jour)",
                 id,
             ),
             CibleSeances::Cours(id) => ("AND s.cours_id = $4", id),

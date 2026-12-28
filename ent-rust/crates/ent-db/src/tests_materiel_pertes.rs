@@ -336,7 +336,15 @@ async fn contestation_meme_personne_et_avis_a_la_famille() {
     let recus: Vec<Uuid> = avis(&c).await.into_iter().map(|a| a.0).collect();
     assert_eq!(recus, vec![c.parent]);
 
-    // Élève majeur : prévenu en plus du responsable.
+    // Élève majeur : c'est lui qui est prévenu ; un parent ne l'est que s'il est le payeur.
+    let payeur = |v: bool| {
+        sqlx::query("UPDATE ent_eleve_lien SET est_payeur = $3 WHERE etablissement_id = $1 AND user_id = $2")
+            .bind(c.etab)
+            .bind(c.parent)
+            .bind(v)
+            .execute(c.ent.pool_verif())
+    };
+    payeur(false).await.unwrap();
     let mut tx = c.ent.pool_verif().begin().await.unwrap();
     sqlx::query("SELECT set_config('ent.identite_projection', 'on', true)")
         .execute(&mut *tx)
@@ -352,8 +360,14 @@ async fn contestation_meme_personne_et_avis_a_la_famille() {
     let id = dossier("AT-2").await;
     c.ent.pertes_revoir(&dir, id, revue()).await.unwrap();
     let recus: Vec<Uuid> = avis(&c).await.into_iter().map(|a| a.0).collect();
-    assert_eq!(recus.len(), 3);
+    assert_eq!(recus.len(), 2);
     assert!(recus.contains(&eleve_compte) && !recus.contains(&contact));
+    payeur(true).await.unwrap();
+    let id = dossier("AT-3").await;
+    c.ent.pertes_revoir(&dir, id, revue()).await.unwrap();
+    let recus: Vec<Uuid> = avis(&c).await.into_iter().map(|a| a.0).collect();
+    assert_eq!(recus.len(), 4);
+    assert_eq!(recus.iter().filter(|u| **u == c.parent).count(), 2);
 }
 
 /// CRM-04 (R-RM14) : sans constat de remise, aucune dégradation n'est facturée ; la perte reste facturable.

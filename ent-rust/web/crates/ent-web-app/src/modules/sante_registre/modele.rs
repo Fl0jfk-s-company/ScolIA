@@ -126,7 +126,23 @@ pub fn detail_ligne(l: &LigneRegistre) -> String {
         }
         p.push(t);
     }
+    if let Some(h) = l.secours_arrivee_le {
+        p.push(format!("secours arrivés à {}", a_paris(h).format("%H:%M")));
+    }
     p.join(" · ")
+}
+
+/// Des secours appelés dont l'arrivée n'est pas encore notée (le serveur refuse hors de ce cas).
+pub fn arrivee_secours_a_noter(l: &LigneRegistre) -> bool {
+    l.issue.as_deref() == Some("secours") && l.secours_arrivee_le.is_none() && !l.annule
+}
+
+/// Heure d'arrivée des secours saisie (Paris, `datetime-local`) : exigée ici, pour ne pas noter « maintenant »
+/// sur une ligne ancienne.
+pub fn heure_arrivee_secours(heure: &str) -> Result<DateTime<Utc>, &'static str> {
+    chrono::NaiveDateTime::parse_from_str(heure.trim(), "%Y-%m-%dT%H:%M")
+        .map(paris_vers_utc)
+        .map_err(|_| "Indiquez l'heure d'arrivée des secours.")
 }
 
 /// Fin prévue d'une fermeture : la fin du jour choisi à l'heure de Paris (23:59), ou aucune.
@@ -239,11 +255,27 @@ mod tests {
             issue: Some("secours".into()),
             issue_le: DateTime::from_timestamp(1_790_000_600, 0),
             secours_numero: Some("15".into()),
+            secours_appel_le: None,
+            secours_arrivee_le: None,
             mesures: vec!["froid".into(), "appel_15".into()],
             a_valider: false,
             annule: false,
             corrections: 0,
         }
+    }
+
+    #[test]
+    fn arrivee_des_secours_une_seule_fois() {
+        let mut l = ligne();
+        assert!(arrivee_secours_a_noter(&l));
+        l.secours_arrivee_le = l.issue_le;
+        assert!(!arrivee_secours_a_noter(&l));
+        assert!(detail_ligne(&l).contains("secours arrivés à"));
+        l.secours_arrivee_le = None;
+        l.annule = true;
+        assert!(!arrivee_secours_a_noter(&l));
+        assert!(heure_arrivee_secours("").is_err());
+        assert!(heure_arrivee_secours("2026-12-27T10:15").is_ok());
     }
 
     #[test]

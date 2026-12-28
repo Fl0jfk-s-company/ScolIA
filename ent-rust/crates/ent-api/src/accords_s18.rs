@@ -39,6 +39,7 @@ pub fn routes() -> Router<AppState> {
         .route("/accords/objets", get(objets).post(creer_objet))
         .route("/accords/objets/{code}/activer", post(activer))
         .route("/accords/objets/{code}/desactiver", post(desactiver))
+        .route("/accords/objets/{code}/signature", post(regler_signature))
         .route("/accords/objets/{code}/usages", get(usages))
         .route("/accords/objets/{code}/versions", get(historique).post(rediger))
         .route("/accords/objets/{code}/versions/publier", post(publier))
@@ -112,6 +113,24 @@ async fn desactiver(State(s): State<AppState>, se: EntSession, Path(code): Path<
         .accords_desactiver_objet(se.etablissement_id, se.user_id, &se.role, &code)
         .await
         .map(|_| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct SignatureReglage {
+    exigee: bool,
+}
+
+async fn regler_signature(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(code): Path<String>,
+    Json(b): Json<SignatureReglage>,
+) -> Res<Json<ObjetAccord>> {
+    s.ent
+        .accords_regler_signature(se.etablissement_id, se.user_id, &se.role, &code, b.exigee)
+        .await
+        .map(Json)
         .map_err(map_db)
 }
 

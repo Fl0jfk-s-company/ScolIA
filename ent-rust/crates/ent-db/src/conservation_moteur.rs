@@ -466,6 +466,15 @@ impl PgEnt {
     ) -> Result<Vec<GelVue>, EntDbError> {
         self.exiger_action_etab(etab, acteur, role, Action::ConformiteLire)
             .await?;
+        self.conservation_gels_lire(etab, ouverts_seulement).await
+    }
+
+    /// Lecture seule des gels ; l'appelant a vérifié le droit.
+    pub(crate) async fn conservation_gels_lire(
+        &self,
+        etab: Uuid,
+        ouverts_seulement: bool,
+    ) -> Result<Vec<GelVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let rows = sqlx::query(&format!(
             "SELECT {COL_GEL} FROM cons_gel
@@ -751,7 +760,11 @@ impl PgEnt {
         if !type_objet_valide(&fait.objet_type) {
             return Err(invalide("type d'objet invalide"));
         }
-        let eleve = if fait.objet_type == "eleve" { Some(fait.objet_id) } else { fait.eleve_id };
+        let eleve = if fait.objet_type == "eleve" {
+            Some(fait.objet_id)
+        } else {
+            fait.eleve_id
+        };
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let Some((version, utilite, inter)) = regle_validee(&mut tx, etab, &fait.categorie).await?
         else {

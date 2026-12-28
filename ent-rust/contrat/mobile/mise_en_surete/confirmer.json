@@ -1,0 +1,5 @@
+{
+  "corps": null,
+  "route": "POST /accueil/alerte/{id}/confirmer",
+  "statut": 204
+}

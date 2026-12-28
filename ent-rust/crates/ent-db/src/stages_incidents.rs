@@ -23,6 +23,7 @@ use crate::documents_signature_repo::jour_etab;
 use crate::ref_commun::Acteur;
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::stage_repo::ecriture;
+use crate::stages_abri::abri_actif;
 use crate::stages_st1::{evenement, fin, introuvable, personne_de, tenant};
 use crate::stages_st1b::journaliser;
 
@@ -337,7 +338,8 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(ecriture)?;
-            if tuteur {
+            // R-SG28 : l'organisme d'un stage mis à l'abri n'est prévenu que par un humain.
+            if tuteur && !abri_actif(&mut tx, etab, stage).await? {
                 let x: Vec<(Option<String>,)> = sqlx::query_as(
                     "SELECT email FROM ent_entreprise_contact WHERE etablissement_id = $1 AND id = $2 AND actif",
                 )
@@ -730,17 +732,23 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(ecriture)?;
+        let abri = abri_actif(&mut tx, etab, stage).await?;
         fin(tx).await?;
         let ecole = self.nom_etablissement_document(etab).await?;
         let limite = echeance.format("%d/%m/%Y").to_string();
         let objet = format!("Stage de {eleve} : accident signalé, déclaration avant le {limite}");
         for (adresse,) in adresses {
+            let a_faire = if abri && circuit == "organisme" {
+                "\nLes envois à l'organisme sont suspendus : il n'a pas été prévenu, appelez-le."
+            } else {
+                ""
+            };
             let corps = format!(
-                "Bonjour,\n\n{objet}.\nLe dossier est dans l'ENT, rubrique Stages.\n\n{ecole}\n"
+                "Bonjour,\n\n{objet}.\nLe dossier est dans l'ENT, rubrique Stages.{a_faire}\n\n{ecole}\n"
             );
             self.courriel(&adresse, &objet, corps, Vec::new()).await;
         }
-        if circuit == "organisme" {
+        if circuit == "organisme" && !abri {
             if let Some(adresse) = tuteur.and_then(|t| t.0) {
                 let corps = format!(
                     "Bonjour,\n\nUn accident concernant {eleve} pendant son stage nous a été signalé. La déclaration à la caisse d'assurance maladie revient à votre organisme, sous 48 heures (hors dimanches et jours fériés), soit au plus tard le {limite}. Merci de nous en adresser sans délai une copie.\n\n{ecole}\n"

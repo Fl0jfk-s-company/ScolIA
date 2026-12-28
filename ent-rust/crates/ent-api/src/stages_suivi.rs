@@ -2,6 +2,7 @@
 //!
 //! * référent et établissement : `/stages/suivis`, `/stages/dossiers/{id}/suivi/*`, `…/competences`, `…/evaluation/*` ;
 //! * élève et responsables : `/stages/mes-conventions/{id}/alerte` ;
+//! * mise à l'abri (référent et direction, lot ST3a) : `/stages/dossiers/{id}/abri*`, `/stages/abri/reglages` ;
 //! * **publiques sans session** : `/suivi-stage/{jeton}/*` (lien du tuteur). Le jeton (256 bits, haché en base) tient
 //!   lieu d'identité, l'établissement vient de l'adresse, le débit est limité par adresse IP (`anti_abus::regle`).
 //!   Toute nouvelle route publique de ce fichier doit rester dans la liste `PUBLIQUES`.
@@ -12,6 +13,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use ent_db::Acteur;
 use ent_types::stages::*;
+use ent_types::stages_abri::*;
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -35,6 +37,10 @@ pub fn routes() -> Router<AppState> {
         .route("/stages/dossiers/{id}/evaluation/demande", post(demander))
         .route("/stages/dossiers/{id}/evaluation/validation", post(valider))
         .route("/stages/mes-conventions/{id}/alerte", post(alerter))
+        .route("/stages/dossiers/{id}/abri", get(abri).post(abri_declencher))
+        .route("/stages/dossiers/{id}/abri/message", post(abri_prevenir))
+        .route("/stages/dossiers/{id}/abri/levee", post(abri_lever))
+        .route("/stages/abri/reglages", get(abri_reglages).put(abri_regler))
         .route("/suivi-stage/{jeton}", get(lien))
         .route("/suivi-stage/{jeton}/signalements", post(lien_signaler))
         .route("/suivi-stage/{jeton}/evaluation", post(lien_evaluer))
@@ -141,6 +147,78 @@ async fn alerter(
         .alerter_mon_stage_for_actor(&acteur(&se), id, b)
         .await
         .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+// ───────────────────────── Mise à l'abri ─────────────────────────
+
+async fn abri(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<AbriStageDto>> {
+    s.ent
+        .abri_stage_for_actor(&acteur(&se), id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn abri_declencher(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent
+        .declencher_abri_stage_for_actor(&acteur(&se), id)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn abri_prevenir(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<PrevenirOrganismeBody>,
+) -> Res<StatusCode> {
+    s.ent
+        .prevenir_organisme_abri_stage_for_actor(&acteur(&se), id, b)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn abri_lever(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<LeverAbriBody>,
+) -> Res<StatusCode> {
+    s.ent
+        .lever_abri_stage_for_actor(&acteur(&se), id, b)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn abri_reglages(State(s): State<AppState>, se: EntSession) -> Res<Json<ReglagesAbriDto>> {
+    s.ent
+        .reglages_abri_for_actor(&acteur(&se))
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn abri_regler(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<ReglagesAbriDto>,
+) -> Res<Json<ReglagesAbriDto>> {
+    s.ent
+        .modifier_reglages_abri_for_actor(&acteur(&se), b)
+        .await
+        .map(Json)
         .map_err(map_db)
 }
 

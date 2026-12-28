@@ -1,0 +1,16 @@
+{
+  "corps": [
+    {
+      "cloture_le": null,
+      "compte_rendu": null,
+      "eleve_id": "00000000-0000-0000-0000-000000000007",
+      "eleve_label": "Léa Martin",
+      "id": "00000000-0000-0000-0000-00000000001f",
+      "issue": null,
+      "origine": "portail",
+      "signale_le": "2027-03-08T14:30:00Z"
+    }
+  ],
+  "route": "GET /accueil/recherches",
+  "statut": 200
+}

@@ -1,0 +1,13 @@
+{
+  "corps": {
+    "creneau": "midi",
+    "decision_note": "",
+    "eleve_id": "00000000-0000-0000-0000-000000000007",
+    "id": "00000000-0000-0000-0000-000000000020",
+    "jour": "2027-03-09",
+    "motif": "Rendez-vous médical",
+    "statut": "en_attente"
+  },
+  "route": "POST /eleves/{id}/sorties/demandes",
+  "statut": 201
+}

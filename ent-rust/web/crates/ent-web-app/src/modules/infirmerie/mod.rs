@@ -1,6 +1,7 @@
 //! Infirmerie (socle 2, lot S2-11) : tableau du jour des passages, saisie d'un passage, clôture
 //! (issue, renvoi au domicile contrôlé), information de la famille, PAI à réviser ; fiche d'un
-//! élève (PAI complet, signatures, contraintes publiées) ; fiche d'urgence imprimable.
+//! élève (PAI complet, signatures, contraintes publiées). La fiche d'urgence imprimable est dans
+//! `modules/sante_fiche` ; le renvoi au domicile lit encore l'ancienne fiche (droits de saisie des passages).
 //!
 //! Routes d'`ent-api/src/sante.rs`. Le serveur décide des droits (`sante.lire`, `sante.saisir`,
 //! `sante.urgence_lire`) : l'écran n'est proposé qu'à qui les a (navigation par les droits du
@@ -14,8 +15,8 @@ use ent_types::sante::{
     CatalogueSanteDto, FicheUrgenceDto, PaiCompletDto, PassageSanteDto, SignerPaiBody,
 };
 use ent_web_ui::{
-    AccesRefuse, Alerte, Annonce, Badge, Bouton, Case, ChampTexte, Dialogue, EnTetePage, EtatVide,
-    LienBouton, Niveau, Selection, Squelette, Taille, TonEtat, Variante, ZoneTexte,
+    Alerte, Badge, Bouton, Case, ChampTexte, Dialogue, EnTetePage, EtatVide, LienBouton, Niveau,
+    Selection, Squelette, Taille, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -881,125 +882,4 @@ fn FormulaireContrainte(
             <Bouton soumettre=true en_cours=ecriture.en_cours>"Publier"</Bouton>
         </form>
     }
-}
-
-// ---------------------------------------------------------------------------
-// Fiche d'urgence imprimable
-// ---------------------------------------------------------------------------
-
-#[component]
-pub fn PageFicheUrgence() -> impl IntoView {
-    let id = id_param();
-    let fiche = LocalResource::new(move || {
-        let id = id.get();
-        async move {
-            match id {
-                Some(id) => session::client().fiche_urgence(id).await.map(Some),
-                None => Ok(None),
-            }
-        }
-    });
-    let annonce = RwSignal::new(String::new());
-    view! {
-        <Title text="Fiche d'urgence"/>
-        <Annonce message=Signal::derive(move || annonce.get())/>
-        {move || match fiche.get() {
-            None => view! { <Squelette lignes=8 libelle="Chargement de la fiche d'urgence…"/> }.into_any(),
-            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| fiche.refetch())/> }.into_any(),
-            Some(Ok(None)) => view! { <AccesRefuse message="Identifiant d'élève invalide."/> }.into_any(),
-            Some(Ok(Some(f))) => view! { <ContenuFicheUrgence f=f annonce=annonce/> }.into_any(),
-        }}
-    }
-}
-
-#[component]
-fn ContenuFicheUrgence(f: FicheUrgenceDto, annonce: RwSignal<String>) -> impl IntoView {
-    let complete = f.niveau == "complete";
-    let titre = format!("Fiche d'urgence — {}", nom_eleve(&f.prenom, &f.nom));
-    let imprimer = Callback::new(move |_| {
-        annonce.set("Ouverture de la fenêtre d'impression.".into());
-        #[cfg(feature = "hydrate")]
-        if let Some(w) = web_sys::window() {
-            let _ = w.print();
-        }
-    });
-    view! {
-        <article class="fiche-urgence" aria-labelledby="urg-titre">
-            <header class="fiche-urgence__entete">
-                <h1 id="urg-titre">{titre}</h1>
-                <p class="texte-attenue">
-                    {f.classe.clone().unwrap_or_default()}
-                    {f.date_naissance.map(|d| format!(" · né(e) le {}", date_complete(d)))}
-                    {format!(" · niveau {}", if complete { "complet (personnel de santé)" } else { "minimal (encadrement)" })}
-                </p>
-                <div class="fiche-urgence__actions">
-                    <Bouton on_click=imprimer>"Imprimer"</Bouton>
-                </div>
-            </header>
-            <Alerte niveau=Niveau::Avertissement titre=f.consigne_generale.clone()/>
-            <section aria-labelledby="urg-resp">
-                <h2 id="urg-resp">"Responsables"</h2>
-                <ListePersonnes personnes=f.responsables.clone()/>
-            </section>
-            <section aria-labelledby="urg-contacts">
-                <h2 id="urg-contacts">"Autres contacts d'urgence"</h2>
-                <ListePersonnes personnes=f.contacts.clone()/>
-            </section>
-            <section aria-labelledby="urg-contraintes">
-                <h2 id="urg-contraintes">"À respecter"</h2>
-                {if f.contraintes.is_empty() && !f.trousse_urgence {
-                    view! { <p>"Aucune contrainte publiée."</p> }.into_any()
-                } else {
-                    view! {
-                        <ul>
-                            {f.trousse_urgence.then(|| view! { <li><strong>"Trousse d'urgence à emporter"</strong>{format!(" — {}", f.trousse_lieu)}</li> })}
-                            {f.contraintes.iter().filter(|c| c.code != "trousse_urgence").map(|c| view! { <li>{c.libelle.clone()}</li> }).collect_view()}
-                        </ul>
-                    }.into_any()
-                }}
-            </section>
-            {complete.then(|| view! {
-                <section aria-labelledby="urg-sante">
-                    <h2 id="urg-sante">"Conduite à tenir (personnel de santé)"</h2>
-                    <p>{f.protocole_urgence.clone().unwrap_or_else(|| "Aucun protocole d'urgence enregistré.".to_string())}</p>
-                    <p>
-                        {f.medecin_nom.clone().map(|m| format!("Médecin : {m}. "))}
-                        {f.urgence_tel.clone().map(|t| format!("Téléphone d'urgence : {t}."))}
-                    </p>
-                </section>
-            })}
-            <footer class="texte-attenue">
-                "Document confidentiel, à ne pas conserver : détruire après la sortie ou le séjour. \
-                 Consultation journalisée."
-            </footer>
-        </article>
-    }
-}
-
-#[component]
-fn ListePersonnes(personnes: Vec<ent_types::sante::PersonneUrgenceDto>) -> impl IntoView {
-    if personnes.is_empty() {
-        return view! { <p>"Aucune personne enregistrée."</p> }.into_any();
-    }
-    view! {
-        <ul>
-            {personnes.into_iter().map(|p| {
-                let tel = [p.telephone.clone(), p.telephone_2.clone()]
-                    .into_iter()
-                    .flatten()
-                    .filter(|t| !t.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(" / ");
-                view! {
-                    <li>
-                        <strong>{p.nom.clone()}</strong>
-                        {format!(" ({})", p.relation)}
-                        {(!tel.is_empty()).then(|| format!(" — {tel}"))}
-                        {p.peut_recuperer.then_some(" · peut récupérer l'élève")}
-                    </li>
-                }
-            }).collect_view()}
-        </ul>
-    }
-    .into_any()
 }

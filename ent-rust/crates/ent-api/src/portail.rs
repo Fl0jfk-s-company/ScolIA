@@ -64,6 +64,11 @@ struct Affichage {
     discret: Option<bool>,
 }
 
+/// Heure de l'établissement, outre-mer compris.
+async fn maintenant(s: &AppState, se: &EntSession) -> Res<chrono::NaiveDateTime> {
+    s.ent.maintenant_etablissement(se.etablissement_id).await.map_err(map_db)
+}
+
 async fn aujourdhui(
     State(state): State<AppState>,
     session: EntSession,
@@ -76,7 +81,7 @@ async fn aujourdhui(
             session.etablissement_id,
             session.user_id,
             &session.role,
-            PgEnt::maintenant_local(),
+            maintenant(&state, &session).await?,
         )
         .await
         .map_err(map_db)?;
@@ -120,7 +125,7 @@ async fn session_portail(
     }
     let alerte = s
         .ent
-        .portail_alerte_consigne(se.etablissement_id, &se.role, PgEnt::maintenant_local())
+        .portail_alerte_consigne(se.etablissement_id, &se.role, maintenant(&s, &se).await?)
         .await
         .unwrap_or_else(|e| {
             tracing::warn!(error = %e, "alerte en cours non lue");
@@ -159,7 +164,7 @@ async fn session_portail(
 
 async fn resume(State(s): State<AppState>, se: EntSession) -> Res<Json<ResumePortail>> {
     s.ent
-        .portail_resume(se.etablissement_id, se.user_id, &se.role, PgEnt::maintenant_local())
+        .portail_resume(se.etablissement_id, se.user_id, &se.role, maintenant(&s, &se).await?)
         .await
         .map(Json)
         .map_err(map_db)
@@ -237,7 +242,7 @@ async fn etablissements(
 }
 
 async fn rappels(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<RappelPersonnel>>> {
-    let jour = PgEnt::maintenant_local().date();
+    let jour = maintenant(&s, &se).await?.date();
     s.ent
         .rappels_miens(se.etablissement_id, se.user_id, &se.role, jour)
         .await
@@ -250,7 +255,7 @@ async fn rappel_creer(
     se: EntSession,
     Json(b): Json<EcrireRappel>,
 ) -> Res<(StatusCode, Json<Vec<RappelPersonnel>>)> {
-    let jour = PgEnt::maintenant_local().date();
+    let jour = maintenant(&s, &se).await?.date();
     s.ent
         .rappel_creer(se.etablissement_id, se.user_id, &se.role, &b, jour)
         .await
@@ -313,7 +318,7 @@ async fn voir_comme(
     se: EntSession,
     Path(p): Path<String>,
 ) -> Res<Json<PortailAujourdhui>> {
-    let jour = PgEnt::maintenant_local().date();
+    let jour = maintenant(&s, &se).await?.date();
     s.ent
         .portail_voir_comme(se.etablissement_id, se.user_id, &se.role, profil(&p)?, jour)
         .await
@@ -424,7 +429,7 @@ async fn audience(
             se.user_id,
             &se.role,
             q.jours.unwrap_or(30),
-            PgEnt::maintenant_local().date(),
+            maintenant(&s, &se).await?.date(),
         )
         .await
         .map(Json)
@@ -442,7 +447,7 @@ async fn mesurer(
             se.user_id,
             &se.role,
             &b,
-            PgEnt::maintenant_local().date(),
+            maintenant(&s, &se).await?.date(),
         )
         .await
         .map_err(map_db)?;

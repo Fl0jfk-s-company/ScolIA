@@ -69,6 +69,7 @@ fun MaSemaine(modele: AppModele, moi: String, eleveId: String?) {
             jours.forEach { j ->
                 Text(AgendaMobile.titreJour(j), style = MaterialTheme.typography.titleMedium)
                 semaine.joursFermes.firstOrNull { it.jour == j }?.let { Text("Établissement fermé : ${it.libelle}") }
+                if (j in semaine.joursStage) Text("En stage : pas de cours.")
                 EdtMobile.seancesDu(semaine, j).forEach { s ->
                     val change = EdtMobile.changement(s, moi, changements)
                     Ligne(

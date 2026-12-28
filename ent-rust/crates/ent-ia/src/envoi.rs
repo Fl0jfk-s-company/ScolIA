@@ -93,7 +93,7 @@ const SANTE: &[&str] = &[
 ];
 
 /// Forme composée (NFC) : un « é » collé depuis un PDF ou macOS arrive en deux caractères et échapperait aux filtres.
-fn nfc(texte: &str) -> String {
+pub fn nfc(texte: &str) -> String {
     texte.nfc().collect()
 }
 

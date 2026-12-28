@@ -73,9 +73,14 @@ mod absences_personnels_greves;
 mod stages;
 mod stages_convention;
 mod stages_suivi;
+mod stages_allocation;
 mod stages_attestation;
 mod stages_incidents;
 mod stages_visites;
+mod stages_college;
+mod stages_mobilite;
+mod stages_pilotage;
+mod stages_reglementaire;
 mod personnels_services;
 mod dto;
 pub mod http_garde;
@@ -139,6 +144,7 @@ mod repas_r3;
 mod repas_r9_r12;
 mod internat_nuit;
 mod accueil;
+mod accueil_securite;
 mod remise_gestes;
 mod fiche_rentree;
 mod dossier_suivi;
@@ -231,6 +237,7 @@ mod portail;
 mod assiduite;
 mod assiduite_familles;
 mod sortie_autorisations;
+mod accueil_recherche;
 mod discipline;
 mod discipline_d2;
 mod discipline_d3;
@@ -316,12 +323,15 @@ mod publications_an7;
 mod accords_s18;
 mod ia;
 mod ia_envoi;
+mod ia_metiers;
 mod traductions;
 mod formulaires_s18;
 // Socle 27, lot G3a : guichet des demandes de droits (`/rgpd/demandes`).
 mod rgpd_conformite;
 mod rgpd_droits;
 mod rgpd_effacement;
+mod rgpd_conservation;
+mod rgpd_fin_contrat;
 mod acces_traces;
 mod rgpd_extrait;
 // Socle 27, palier G5 : registre des violations de données (`/rgpd/violations`).
@@ -363,6 +373,7 @@ mod inclusion_in7b;
 mod inclusion_in8a;
 mod inclusion_in8d;
 mod inclusion_in9;
+mod inclusion_reprise;
 mod cdi;
 mod cdi_portail;
 mod competences_c1;
@@ -893,11 +904,15 @@ mod tests_rgpd_g5_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g12_http;
 #[cfg(all(test, feature = "labo"))]
-mod tests_rgpd_conformite_http;
+mod tests_l26_fin_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_activation_lettre_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_support_aide_http;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_conformite_http;
+#[cfg(all(test, feature = "labo"))]
+mod tests_alerte_confirmation_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_structure_s5;
 #[cfg(all(test, feature = "labo"))]

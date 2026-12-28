@@ -13,8 +13,9 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
-/// Ce que l'écran sait d'une autorisation : publiée un jour (la réactiver la redemande aussitôt).
-type Liste = Vec<(AutorisationCatalogue, bool)>;
+/// Ce que l'écran sait d'une autorisation : publiée un jour (la réactiver la redemande aussitôt) et, pour un élève,
+/// si la signature électronique est exigée.
+type Liste = Vec<(AutorisationCatalogue, bool, Option<bool>)>;
 
 #[component]
 pub fn PageReglagesAutorisations() -> impl IntoView {
@@ -24,10 +25,12 @@ pub fn PageReglagesAutorisations() -> impl IntoView {
         Ok(catalogue
             .into_iter()
             .map(|a| {
-                let publiee = objets
-                    .iter()
-                    .any(|o| o.code == a.code && o.version_publiee.is_some());
-                (a, publiee)
+                let objet = objets.iter().find(|o| o.code == a.code);
+                let publiee = objet.is_some_and(|o| o.version_publiee.is_some());
+                let signature = objet
+                    .filter(|o| o.sujet_type == "eleve")
+                    .map(|o| o.preuve_min == "S2");
+                (a, publiee, signature)
             })
             .collect())
     });
@@ -41,7 +44,7 @@ pub fn PageReglagesAutorisations() -> impl IntoView {
             None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Cet écran est réservé à la direction."/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
-            Some(Ok(l)) => l.into_iter().map(|(a, publiee)| view! { <Carte autorisation=a deja_publiee=publiee ecriture=ecriture/> }).collect_view().into_any(),
+            Some(Ok(l)) => l.into_iter().map(|(a, publiee, signature)| view! { <Carte autorisation=a deja_publiee=publiee signature=signature ecriture=ecriture/> }).collect_view().into_any(),
         }}
     }
 }
@@ -50,6 +53,7 @@ pub fn PageReglagesAutorisations() -> impl IntoView {
 fn Carte(
     autorisation: AutorisationCatalogue,
     deja_publiee: bool,
+    signature: Option<bool>,
     ecriture: Ecriture,
 ) -> impl IntoView {
     let AutorisationCatalogue {
@@ -111,6 +115,8 @@ fn Carte(
             });
         })
     };
+    let reglage_signature = signature
+        .map(|exigee| view! { <Signature code=code.clone() exigee=exigee ecriture=ecriture/> });
     view! {
         <article class="pile carte">
             <h2 class="vs-section-titre">{libelle}</h2>
@@ -119,6 +125,7 @@ fn Carte(
                 Ok(v) => view! { <Texte code=code.clone() versions=v ecriture=ecriture/> }.into_any(),
             })}
             <Traductions code=code_traductions/>
+            {reglage_signature}
             <div class="abs-carte__actions">
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| arreter.set(true))>"Ne plus demander"</Bouton>
             </div>
@@ -128,6 +135,45 @@ fn Carte(
         </article>
     }
     .into_any()
+}
+
+/// Signature électronique exigée ou non : sans elle, la famille répond d'un simple clic confirmé.
+#[component]
+fn Signature(code: String, exigee: bool, ecriture: Ecriture) -> impl IntoView {
+    let confirmer = RwSignal::new(false);
+    let id = format!("signature-{code}");
+    let regler = Callback::new(move |_| {
+        let c = code.clone();
+        ecriture.lancer(async move {
+            session::client()
+                .accords_regler_signature(&c, !exigee)
+                .await?;
+            Ok("Réglage enregistré.".to_string())
+        });
+    });
+    let (etat, bouton, titre, message) = if exigee {
+        (
+            "Signature électronique exigée : chaque responsable signe avec sa clé d'accès.",
+            "Ne plus exiger la signature",
+            "Ne plus exiger la signature ?",
+            "Les familles répondront d'un simple clic confirmé. Les réponses déjà signées sont conservées.",
+        )
+    } else {
+        (
+            "Réponse par simple confirmation, sans signature électronique.",
+            "Exiger la signature électronique",
+            "Exiger la signature électronique ?",
+            "Chaque responsable devra avoir une clé d'accès sur son compte pour répondre, et la saisie d'un formulaire papier au guichet ne sera plus possible.",
+        )
+    };
+    view! {
+        <p class="ui-champ__aide">{etat}</p>
+        <div class="abs-carte__actions">
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| confirmer.set(true))>{bouton}</Bouton>
+        </div>
+        <Confirmation ouvert=confirmer id=id titre=titre message=message
+            libelle_confirmer="Confirmer" libelle_annuler="Retour" on_confirmer=regler/>
+    }
 }
 
 /// Le texte d'une autorisation active : le lire, le modifier (brouillon), le publier.

@@ -345,6 +345,10 @@ pub struct DemandeAsd {
     pub etat: String,
     pub decision_code: Option<String>,
     pub cree_le: chrono::DateTime<chrono::Utc>,
+    /// Renseigné par la file des demandes seulement.
+    #[sqlx(default)]
+    #[serde(default)]
+    pub eleve_nom: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -2204,8 +2208,10 @@ impl PgEnt {
             }
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let rows = sqlx::query_as::<_, DemandeAsd>(
-            "SELECT id, eleve_id, type, jour_debut, jour_fin, heure_debut, heure_fin, motif_id, etat, decision_code, cree_le
+        let mut rows = sqlx::query_as::<_, DemandeAsd>(
+            "SELECT id, eleve_id, type, jour_debut, jour_fin, heure_debut, heure_fin, motif_id, etat, decision_code, cree_le,
+                    (SELECT trim(e.prenom || ' ' || e.nom) FROM ent_eleve e
+                      WHERE e.etablissement_id = ent_asd_demande.etablissement_id AND e.id = ent_asd_demande.eleve_id) AS eleve_nom
                FROM ent_asd_demande
               WHERE etablissement_id = $1 AND ($2::uuid IS NULL OR eleve_id = $2)
               ORDER BY (etat = 'en_attente') DESC, cree_le DESC, id LIMIT 200",
@@ -2215,6 +2221,15 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        drop(tx);
+        // La file du personnel ne nomme pas un élève protégé à qui n'a pas à le voir.
+        if staff {
+            let ids: Vec<Uuid> = rows.iter().map(|d| d.eleve_id).collect();
+            let (_, caches) = self.masquer_proteges(etab, acteur, role, &ids, "assiduite.demandes").await?;
+            for d in rows.iter_mut().filter(|d| caches.contains(&d.eleve_id)) {
+                d.eleve_nom = None;
+            }
+        }
         Ok(rows)
     }
 

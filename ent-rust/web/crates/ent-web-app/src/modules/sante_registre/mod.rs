@@ -21,9 +21,9 @@ use crate::noyau::session;
 use crate::noyau::telechargement::enregistrer_telechargement;
 use crate::noyau::temps::aujourdhui;
 use modele::{
-    date_heure, debut_par_defaut, detail_ligne, fin_prevue, libelle_motif, motif_choisi,
-    options_corrections, options_motifs, periode_fermeture, peut_rouvrir, ton_ligne,
-    valider_correction, valider_periode,
+    arrivee_secours_a_noter, date_heure, debut_par_defaut, detail_ligne, fin_prevue,
+    heure_arrivee_secours, libelle_motif, motif_choisi, options_corrections, options_motifs,
+    periode_fermeture, peut_rouvrir, ton_ligne, valider_correction, valider_periode,
 };
 
 #[component]
@@ -263,11 +263,38 @@ fn ListeRegistre(lignes: Vec<LigneRegistre>, ecriture: Ecriture) -> impl IntoVie
                             {(l.corrections > 0).then(|| view! { <Badge libelle=format!("{} correction(s)", l.corrections) ton=TonEtat::Neutre/> })}
                         </div>
                         <p class="texte-attenue">{detail_ligne(&l)}</p>
+                        {(corrige && arrivee_secours_a_noter(&l)).then(|| view! { <ArriveeSecours id=l.id ecriture=ecriture/> })}
                         {(corrige && !l.annule).then(|| view! { <Correction id=l.id ecriture=ecriture/> })}
                     </li>
                 }
             }).collect_view()}
         </ul>
+    }
+}
+
+/// Heure d'arrivée des secours, après leur appel : notée une seule fois (le serveur refuse ensuite).
+#[component]
+fn ArriveeSecours(id: uuid::Uuid, ecriture: Ecriture) -> impl IntoView {
+    let heure = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let envoyer = Callback::new(
+        move |_| match heure_arrivee_secours(&heure.get_untracked()) {
+            Err(m) => erreur.set(Some(m.to_string())),
+            Ok(h) => {
+                erreur.set(None);
+                ecriture.lancer(async move {
+                    session::client().sante_secours_arrives(id, Some(h)).await?;
+                    Ok("Arrivée des secours notée.".to_string())
+                });
+            }
+        },
+    );
+    view! {
+        <div class="srg-formulaire">
+            <ChampTexte id=format!("srg-secours-{id}") libelle="Heure d'arrivée des secours" valeur=heure genre="datetime-local"/>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=envoyer>"Secours arrivés"</Bouton>
+            {move || erreur.get().map(|m| view! { <p class="srg-erreur" role="alert">{m}</p> })}
+        </div>
     }
 }
 

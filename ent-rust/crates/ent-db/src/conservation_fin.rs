@@ -580,6 +580,8 @@ impl PgEnt {
             return Err(invalide("motif : entre 3 et 500 caractères"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        // Le même verrou que la suppression : on n'annonce jamais « annulée » pendant qu'elle efface.
+        crate::conservation_effacement::verrouiller_destruction(&mut tx, etab).await?;
         let f = self.fin_ouverte(&mut tx, etab).await?;
         let id: Uuid = f.try_get("id").map_err(db)?;
         sqlx::query("UPDATE cons_fin_contrat SET etat = 'annulee', annulee_motif = $3 WHERE etablissement_id = $1 AND id = $2")

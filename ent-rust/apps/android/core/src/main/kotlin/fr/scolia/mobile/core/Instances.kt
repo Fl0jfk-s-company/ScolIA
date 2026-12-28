@@ -64,7 +64,7 @@ object Instances {
         c.profil == Profil.PERSONNEL && c.aEtablissement("instances.lire")
     }
 
-    val MODULE_MES = Module("MES_INSTANCES", "Mes instances", 99, "liste")
+    val MODULE_MES = Module("MES_INSTANCES", "Mes instances", 98, "liste")
 
     /** Familles et élèves : leurs élections et leurs séances (le personnel les trouve dans « Instances »). */
     val DECLARATION_MES: DeclarationModule = declarer(MODULE_MES) { c -> c.profil != Profil.PERSONNEL }

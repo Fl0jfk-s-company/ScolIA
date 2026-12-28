@@ -35,6 +35,8 @@ pub struct ObjetAutorisation {
     #[serde(default)]
     pub sujet_type: String,
     #[serde(default)]
+    pub preuve_min: String,
+    #[serde(default)]
     pub version_publiee: Option<i32>,
 }
 
@@ -141,6 +143,17 @@ impl ApiClient {
     pub async fn accords_relire(&self, code: &str, numero: i32) -> Result<(), ApiError> {
         self.geste_accord(format!("/accords/objets/{code}/versions/{numero}/relire"))
             .await
+    }
+
+    /// Exige (ou non) la signature électronique des familles pour cette autorisation.
+    pub async fn accords_regler_signature(&self, code: &str, exigee: bool) -> Result<(), ApiError> {
+        self.appel::<Value>(
+            Methode::Post,
+            &format!("/accords/objets/{code}/signature"),
+            Some(serde_json::json!({ "exigee": exigee })),
+        )
+        .await
+        .map(|_| ())
     }
 
     async fn geste_accord(&self, chemin: String) -> Result<(), ApiError> {

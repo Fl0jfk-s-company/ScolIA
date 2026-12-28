@@ -2,10 +2,16 @@
 
 mod alerte;
 mod eleve;
+mod main_courante;
 pub mod modele;
 mod portail;
+mod recherche;
+mod registre;
 mod visiteurs;
 
 pub use alerte::PageSurete;
+pub use main_courante::PageMainCourante;
 pub use portail::PagePortail;
+pub use recherche::PageRecherche;
+pub use registre::PageRegistreSecurite;
 pub use visiteurs::PageVisiteurs;

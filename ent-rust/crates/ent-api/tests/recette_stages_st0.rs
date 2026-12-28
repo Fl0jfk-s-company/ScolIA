@@ -224,7 +224,7 @@ fn dn09_carnet_et_contacts_reserves() {
 
 /// DN-18 : l'assurance de l'établissement est un paramètre, jamais codée en dur ; DN-01 et DN-04
 /// — garde-fou de schéma : aucune colonne de jeton, de code ou d'empreinte dans les tables des stages,
-/// hormis l'empreinte du lien du tuteur.
+/// hormis l'empreinte du lien du tuteur et celle du contenu d'un fichier importé.
 #[test]
 fn dn18_assurance_parametree_et_schema_sans_jeton() {
     let Some(m) = monde() else { return };
@@ -257,7 +257,9 @@ fn dn18_assurance_parametree_et_schema_sans_jeton() {
                 AND column_name ~* '(jeton|token|secret|otp|empreinte|hash|code_unique|mot_de_passe)'
                 -- Seule exception (ST3, contre-revue du 27 décembre) : le lien du tuteur ne garde que l'empreinte
                 -- SHA-256 d'un jeton de 256 bits, jamais le jeton.
-                AND NOT (table_name = 'ent_stage_lien_tuteur' AND column_name = 'jeton_sha256')",
+                AND NOT (table_name = 'ent_stage_lien_tuteur' AND column_name = 'jeton_sha256')
+                -- Empreinte du contenu du fichier importé (repérer un doublon), pas un secret.
+                AND NOT (table_name = 'ent_stage_import' AND column_name = 'empreinte')",
         )
         .fetch_all(&pool)
         .await

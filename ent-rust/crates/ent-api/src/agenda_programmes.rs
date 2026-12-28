@@ -2,13 +2,14 @@
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::response::Response;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use ent_types::agenda_programmes::*;
 use uuid::Uuid;
 
 use crate::auth::EntSession;
-use crate::routes::map_db;
+use crate::routes::{attachment_response, map_db};
 use crate::AppState;
 
 type Res<T> = Result<Json<T>, (StatusCode, String)>;
@@ -19,6 +20,9 @@ pub fn routes() -> Router<AppState> {
         .route("/agenda/programmes/{id}", get(lire))
         .route("/agenda/programmes/{id}/responsables", put(responsables))
         .route("/agenda/programmes/{id}/seances", post(seance))
+        .route("/agenda/programmes/{id}/couverture.csv", get(couverture_csv))
+        .route("/agenda/programmes/{id}/bilan.pdf", get(bilan_pdf))
+        .route("/agenda/programme-seances/{id}", put(seance_modifier).delete(seance_supprimer))
         .route("/agenda/programme-seances/{id}/positionnements", post(positionner))
         .route("/agenda/positionnements/{id}", put(reviser))
         .route("/agenda/positionnements/{id}/decision", post(decider))
@@ -78,6 +82,57 @@ async fn seance(
 ) -> Res<ProgrammeDetail> {
     s.ent
         .programme_seance_ajouter(se.etablissement_id, se.user_id, &se.role, id, n)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn couverture_csv(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<Response, (StatusCode, String)> {
+    let csv = s
+        .ent
+        .programme_couverture_csv(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map_err(map_db)?;
+    attachment_response(csv.into_bytes(), "couverture-interventions.csv", "text/csv; charset=utf-8")
+}
+
+async fn bilan_pdf(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<Response, (StatusCode, String)> {
+    let pdf = s
+        .ent
+        .programme_bilan_pdf(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map_err(map_db)?;
+    attachment_response(pdf, "bilan-interventions.pdf", "application/pdf")
+}
+
+async fn seance_modifier(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(n): Json<NouvelleSeanceType>,
+) -> Res<ProgrammeDetail> {
+    s.ent
+        .programme_seance_modifier(se.etablissement_id, se.user_id, &se.role, id, n)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn seance_supprimer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<ProgrammeDetail> {
+    s.ent
+        .programme_seance_supprimer(se.etablissement_id, se.user_id, &se.role, id)
         .await
         .map(Json)
         .map_err(map_db)

@@ -25,6 +25,8 @@ pub const KIND_SECOURS: &str = "acces.secours";
 pub const NOMBRE_DE_CODES: usize = 10;
 /// Une confirmation par passkey vaut ce temps, une seule fois.
 const PREUVE_MINUTES: i64 = 5;
+/// Temps laissé à l'auteur d'une alerte, après son envoi, pour confirmer que c'est bien lui.
+pub const CONFIRMATION_ALERTE_MINUTES: i64 = 30;
 /// Préfixe d'une preuve envoyée à la place du mot de passe actuel. Un vrai mot de passe qui commencerait ainsi reste
 /// accepté : la preuve n'est tentée que sur la forme exacte (préfixe et 64 caractères hexadécimaux).
 pub const PREFIXE_PREUVE: &str = "preuve-passkey:";
@@ -374,6 +376,75 @@ fermez les sessions inconnues : ouvrez l'ENT comme d'habitude, puis « Sécurit�
             Ok(Ok(())) => Confirmation::Forte,
             _ => Confirmation::Repli,
         }
+    }
+
+    /// L'auteur d'une alerte **déjà partie** confirme que c'est bien lui. Facultatif : une preuve fausse ne défait rien
+    /// (`Ok(false)`). `declenchee_le` vient de la ligne de l'alerte, déjà lue pour son auteur dans son établissement.
+    /// `action` est inscrite au journal une seule fois ; une confirmation déjà faite répond `Ok(true)`, même hors délai.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn confirmer_alerte_partie(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        alerte_id: Uuid,
+        declenchee_le: DateTime<Utc>,
+        saisie: Option<&str>,
+        maintenant: DateTime<Utc>,
+        action: &str,
+        libelle: &str,
+    ) -> Result<bool, EntDbError> {
+        if self.alerte_deja_confirmee(etab, alerte_id, action).await? {
+            return Ok(true);
+        }
+        if maintenant > declenchee_le + Duration::minutes(CONFIRMATION_ALERTE_MINUTES) {
+            return Err(EntDbError::ConflitDossier("Trop tard pour confirmer : l'alerte est bien partie."));
+        }
+        // La preuve d'abord : aucun verrou n'est tenu pendant sa vérification.
+        if self.confirmation_ou_repli(etab, acteur, saisie).await != Confirmation::Forte {
+            return Ok(false);
+        }
+        // Deux confirmations au même instant : une seule ligne au journal. Verrou propre à la confirmation, qui ne gêne
+        // ni la levée ni les suites de l'alerte.
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(format!("alerte-confirmer:{alerte_id}"))
+            .execute(&mut *tx)
+            .await
+            .map_err(crate::notifications::db)?;
+        if !self.alerte_deja_confirmee(etab, alerte_id, action).await? {
+            self.enregistrer_journal_interne(domain_eleve::EnregistrerJournal {
+                etablissement_id: etab,
+                eleve_id: None,
+                domaine: "auth".into(),
+                action: action.into(),
+                libelle: libelle.into(),
+                payload: json!({ "alerte_id": alerte_id, "role": role }),
+                visible_famille: false,
+                actor_user_id: Some(acteur),
+            })
+            .await?;
+        }
+        tx.commit().await.map_err(crate::notifications::db)?;
+        Ok(true)
+    }
+
+    /// Confirmée après coup, ou dès l'envoi (urgence envoyée avec une preuve juste).
+    async fn alerte_deja_confirmee(&self, etab: Uuid, alerte_id: Uuid, action: &str) -> Result<bool, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let deja: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_journal_modif
+                             WHERE etablissement_id = $1 AND payload->>'alerte_id' = $2
+                               AND (action = $3 OR (action = 'urgence_declenchee' AND payload->>'confirmation' = 'forte')))",
+        )
+        .bind(etab)
+        .bind(alerte_id.to_string())
+        .bind(action)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(crate::notifications::db)?;
+        tx.commit().await.map_err(crate::notifications::db)?;
+        Ok(deja)
     }
 
     // ───────────────────────────── Passkeys réinitialisées par la direction (A8) ─────────────────────────────

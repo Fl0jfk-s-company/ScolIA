@@ -9,6 +9,7 @@ struct EcranConventionsStage: View {
     let modele: AppModele
     let estEleve: Bool
     @State private var aEvaluer: [StageAEvaluer] = []
+    @State private var allocations: [MaPeriodeAllocation] = []
 
     var body: some View {
         Chargeur(modele: modele, cle: "conventions-stage", charger: {
@@ -18,6 +19,11 @@ struct EcranConventionsStage: View {
                 ForEach(aEvaluer) { s in
                     NavigationLink("Évaluer l'accueil : \(s.organisme)") { AccueilStage(modele: modele, stage: s) }
                 }
+                if !allocations.isEmpty {
+                    Section("Allocation de PFMP") {
+                        ForEach(allocations) { p in Ligne(titre: p.eleve, detail: ConventionsStage.detailAllocation(p)) }
+                    }
+                }
                 if liste.isEmpty { Text("Aucune convention de stage.") }
                 ForEach(liste) { CarteConvention(modele: modele, c: $0, estEleve: estEleve) }
             }
@@ -25,6 +31,7 @@ struct EcranConventionsStage: View {
         .navigationTitle("Conventions de stage")
         // Un échec laisse les conventions lisibles : l'évaluation se propose à la prochaine ouverture.
         .task { if estEleve { aEvaluer = (try? await modele.client!.stagesAEvaluer()) ?? [] } }
+        .task { allocations = (try? await modele.client!.mesAllocationsStage())?.periodes ?? [] }
     }
 }
 
@@ -47,7 +54,8 @@ private struct CarteConvention: View {
             if let m = message { Text(m) }
             if let e = erreur { MessageErreur(texte: e) }
             if c.etat == "signee" {
-                NavigationLink("J'ai un problème") { AlerteStage(modele: modele, stageId: c.stageId, estEleve: estEleve) }
+                NavigationLink("J'ai un problème") { AlerteStage(modele: modele, stageId: c.stageId, estEleve: estEleve,
+                                                                   urgence: ConventionsStage.urgence(c)) }
             }
         }
     }
@@ -72,6 +80,7 @@ private struct AlerteStage: View {
     let modele: AppModele
     let stageId: String
     let estEleve: Bool
+    let urgence: String
     @State private var type = "aide"
     @State private var motif = ""
     @State private var message: String?
@@ -80,7 +89,7 @@ private struct AlerteStage: View {
 
     var body: some View {
         Form {
-            Text(ConventionsStage.urgence)
+            Text(urgence)
             Picker("De quoi s'agit-il ?", selection: $type) {
                 ForEach(ConventionsStage.motifsAlerte(estEleve: estEleve), id: \.0) { Text($0.1).tag($0.0) }
             }
@@ -99,7 +108,7 @@ private struct AlerteStage: View {
         erreur = nil
         do {
             try await modele.client!.alerterStage(stageId, type: type, motif: motif)
-            message = "Votre message est parti."
+            message = ConventionsStage.messageParti(type)
             motif = ""
         } catch ErreurApi.nonAuthentifie {
             modele.sessionPerdue()

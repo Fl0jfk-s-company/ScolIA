@@ -290,7 +290,7 @@ fn BilansPeriode(membre: Uuid, present: bool) -> impl IntoView {
                 Some(Ok(Some(l))) if l.is_empty() => view! { <p class="texte-attenue">"Aucun bilan."</p> }.into_any(),
                 Some(Ok(Some(l))) => l.into_iter().map(|b| view! {
                     <p><strong>{b.periode}</strong></p>
-                    <p style="white-space: pre-wrap">{b.texte}</p>
+                    <p class="msg__corps">{b.texte}</p>
                 }).collect_view().into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
                 _ => ().into_any(),

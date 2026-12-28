@@ -108,7 +108,7 @@ fn normaliser_car(c: char) -> char {
     }
 }
 
-pub(crate) fn normaliser(texte: &str) -> String {
+pub fn normaliser(texte: &str) -> String {
     texte.chars().map(normaliser_car).collect()
 }
 

@@ -1,0 +1,20 @@
+{
+  "corps": [
+    {
+      "classe_id": "c1",
+      "eleves": [
+        {
+          "nom": "Durand",
+          "prenom": "Nora"
+        },
+        {
+          "nom": "Martin",
+          "prenom": "Léo"
+        }
+      ],
+      "libelle": "PS-MS A"
+    }
+  ],
+  "route": "GET /ecoles/atsem/classes",
+  "statut": 200
+}

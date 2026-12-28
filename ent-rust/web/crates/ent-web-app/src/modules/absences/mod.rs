@@ -24,6 +24,7 @@ use crate::composants_metier::declaration::{
     libelle_periode_declaration, libelle_source, options_motifs_declaration, DialogueDeclaration,
     Origine,
 };
+use crate::modules::assiduite_vs::demandes::SectionDemandesFamille;
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -202,6 +203,8 @@ fn FicheEnfant(enfant: Enfant) -> impl IntoView {
         {(niveau == Acces::Complet)
             .then(|| view! { <SectionDeclarations eleve_id=id peut_agir=peut_agir version=version_declarations/> })}
 
+        {peut_agir.then(|| view! { <SectionDemandesFamille eleve_id=id/> })}
+
         {(niveau != Acces::Aucun)
             .then(|| view! { <SectionEpisodes eleve_id=id peut_agir=peut_agir/> })}
 
@@ -358,6 +361,7 @@ fn VueEleve(moi: Moi) -> impl IntoView {
                 />
             })}
         {majeur.then(|| view! { <SectionDeclarations eleve_id=eleve_id peut_agir=true version=version_declarations/> })}
+        {majeur.then(|| view! { <SectionDemandesFamille eleve_id=eleve_id/> })}
         <SectionEpisodes eleve_id=eleve_id peut_agir=majeur/>
         {(!majeur)
             .then(|| view! {

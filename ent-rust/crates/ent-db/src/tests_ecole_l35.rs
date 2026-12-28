@@ -189,7 +189,16 @@ async fn appel_en_retard_prevenu_une_fois_et_atsem_au_strict_minimum() {
 
     let classes = ent.ecole_atsem_classes_for_actor(etab, "administratif", atsem).await.unwrap();
     assert_eq!(classes.iter().find(|x| x.classe_id == c).unwrap().eleves.len(), 1);
-    assert!(ent.ecole_atsem_classes_for_actor(etab, "administratif", titulaire).await.unwrap().iter().all(|x| x.classe_id != c), "titulaire : pas ATSEM");
+    assert!(
+        matches!(ent.ecole_atsem_classes_for_actor(etab, "administratif", titulaire).await, Err(EntDbError::Forbidden)),
+        "titulaire, personnel non affecté comme ATSEM : refusé, pas de liste vide"
+    );
+    sqlx::query("UPDATE ent_ecole_classe_equipe SET au = '2000-01-02' WHERE etablissement_id = $1 AND classe_id = $2 AND user_id = $3 AND fonction = 'atsem'")
+        .bind(etab).bind(c).bind(atsem).execute(ent.pool_verif()).await.unwrap();
+    assert!(
+        matches!(ent.ecole_atsem_classes_for_actor(etab, "administratif", atsem).await, Err(EntDbError::Forbidden)),
+        "affectation terminée : refusé"
+    );
     assert!(matches!(ent.ecole_atsem_classes_for_actor(etab, "parent", cast.parent_lea.user_id).await, Err(EntDbError::Forbidden)));
 }
 

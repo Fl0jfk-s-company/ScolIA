@@ -3,7 +3,7 @@
 
 use axum::http::{Method, StatusCode};
 use ent_auth::Role;
-use ent_db::portes::Ouverture;
+use ent_db::portes::{Ouverture, REJEU_ATTENDU};
 use ent_types::mise_en_service::{module_de_route, OUVERT_FAMILLES, OUVERT_PERSONNELS};
 
 /// Routes ouvertes à toute personne connectée, quelle que soit la porte : se connaître, gérer sa session et sa passkey, savoir pourquoi
@@ -18,6 +18,11 @@ fn toujours_ouverte(chemin: &str) -> bool {
 /// Une alerte se voit et se déclenche même porte fermée : les droits de la personne restent contrôlés par la route.
 fn alerte(chemin: &str) -> bool {
     sous(chemin, "/accueil/alerte") || sous(chemin, "/notifications/urgence")
+}
+
+/// Avant le premier jour, un personnel prépare son arrivée même si l'ENT n'est pas encore ouvert aux personnels.
+fn arrivee(chemin: &str) -> bool {
+    sous(chemin, "/personnels/moi/dossier-arrivee")
 }
 
 fn sous(chemin: &str, racine: &str) -> bool {
@@ -72,7 +77,12 @@ fn est_import(chemin: &str) -> bool {
 }
 
 pub fn refus(o: &Ouverture, role: Role, methode: &Method, chemin: &str) -> Option<(StatusCode, String)> {
-    if !o.admet(role) && !toujours_ouverte(chemin) && !(role.is_staff() && alerte(chemin)) {
+    if o.rejeu_attendu {
+        // Le contrôle de fidélité d'une restauration (`/pra/`) se fait avant le rejeu, donc portes fermées.
+        let passe = toujours_ouverte(chemin) || (role.is_staff() && (alerte(chemin) || sous(chemin, "/pra")));
+        return (!passe).then(|| (StatusCode::SERVICE_UNAVAILABLE, info_porte(REJEU_ATTENDU).into()));
+    }
+    if !o.admet(role) && !toujours_ouverte(chemin) && !(role.is_staff() && (alerte(chemin) || arrivee(chemin))) {
         let porte = if matches!(role, Role::Parent | Role::Eleve) { OUVERT_FAMILLES } else { OUVERT_PERSONNELS };
         return Some((StatusCode::FORBIDDEN, info_porte(porte).into()));
     }
@@ -104,7 +114,9 @@ pub fn refus(o: &Ouverture, role: Role, methode: &Method, chemin: &str) -> Optio
 }
 
 pub fn info_porte(porte: &str) -> &'static str {
-    if porte == OUVERT_FAMILLES {
+    if porte == REJEU_ATTENDU {
+        "L'ENT est en cours de rétablissement, après une restauration ou une panne. Il rouvrira dès que les vérifications seront terminées."
+    } else if porte == OUVERT_FAMILLES {
         "L'ENT n'est pas encore ouvert aux familles et aux élèves. L'établissement vous préviendra du jour d'ouverture."
     } else {
         "L'ENT n'est pas encore ouvert aux personnels. La direction vous préviendra du jour d'ouverture."
@@ -127,6 +139,18 @@ mod tests {
             assert!(refus(&o, Role::Parent, &Method::POST, c).is_none(), "{c}");
         }
         assert!(refus(&o, Role::Prof, &Method::POST, "/appels").is_none());
+    }
+
+    #[test]
+    fn restauration_non_rejouee_ferme_a_tous_sauf_l_alerte() {
+        let o = Ouverture { rejeu_attendu: true, ..o() };
+        for r in [Role::Admin, Role::Direction, Role::Prof, Role::Parent] {
+            assert_eq!(refus(&o, r, &Method::GET, "/eleves").unwrap().0, StatusCode::SERVICE_UNAVAILABLE);
+            assert!(refus(&o, r, &Method::POST, "/auth/logout").is_none());
+        }
+        assert!(refus(&o, Role::Prof, &Method::POST, "/accueil/alerte").is_none());
+        assert!(refus(&o, Role::Direction, &Method::POST, "/pra/inventaire/verifier").is_none());
+        assert!(refus(&o, Role::Parent, &Method::GET, "/pra/inventaire").is_some());
     }
 
     #[test]
@@ -162,6 +186,8 @@ mod tests {
             "/internat/evenements",
             "/discipline/signalements",
             "/notifications/urgence/declencher",
+            "/notifications/urgence/1/confirmer",
+            "/accueil/alerte/1/confirmer",
         ] {
             assert!(refus(&o, Role::Cpe, &Method::POST, c).is_none(), "{c}");
         }
@@ -172,6 +198,8 @@ mod tests {
         let o = Ouverture { personnels_ferme: true, familles_ferme: true, ..o() };
         assert!(refus(&o, Role::Prof, &Method::GET, "/accueil/alerte").is_none());
         assert!(refus(&o, Role::Cpe, &Method::POST, "/notifications/urgence/declencher").is_none());
+        assert!(refus(&o, Role::Prof, &Method::GET, "/personnels/moi/dossier-arrivee").is_none());
+        assert!(refus(&o, Role::Parent, &Method::GET, "/personnels/moi/dossier-arrivee").is_some());
         assert!(refus(&o, Role::Prof, &Method::GET, "/notes").is_some());
         assert!(refus(&o, Role::Parent, &Method::GET, "/accueil/alerte").is_some());
         let o = Ouverture { modules_fermes: ent_types::mise_en_service::MODULES.iter().map(|m| m.code.to_string()).collect(), ..Ouverture::default() };

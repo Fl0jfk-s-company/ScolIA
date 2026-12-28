@@ -13,6 +13,8 @@ pluginManagement {
                 includeGroupByRegex("androidx.*")
             }
         }
+        // Miroir Google de Maven Central, essayé d'abord : Central refuse parfois les runners (429) sur les gros jars Robolectric.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
         mavenCentral()
         gradlePluginPortal()
     }
@@ -35,6 +37,8 @@ dependencyResolutionManagement {
                 includeGroupByRegex("androidx.*")
             }
         }
+        // Miroir Google de Maven Central, essayé d'abord : Central refuse parfois les runners (429) sur les gros jars Robolectric.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
         mavenCentral()
         // Seule dépendance hors Maven Central : `audioswitch` (gestion de la sortie audio), tirée par le SDK LiveKit et publiée
         // sur JitPack sous un identifiant de commit git (immuable). Dépôt limité à ce groupe, rien d'autre ne s'y résout.

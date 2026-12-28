@@ -216,6 +216,11 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        // La liste n'est donnée qu'à une personne affectée comme ATSEM aujourd'hui : tout autre membre du personnel est refusé
+        // (aucune liste vide qui laisserait croire à un droit), et aucune donnée d'élève n'est lue pour lui.
+        if classes.is_empty() {
+            return Err(EntDbError::Forbidden);
+        }
         let mut sortie = Vec::with_capacity(classes.len());
         for (classe_id, libelle) in classes {
             let eleves: Vec<(String, String)> = sqlx::query_as(

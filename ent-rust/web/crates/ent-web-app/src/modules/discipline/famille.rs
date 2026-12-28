@@ -11,7 +11,7 @@
 
 use ent_types::discipline_d3::{PieceFamilleDto, ProcedureFamilleDto};
 use ent_web_api::discipline_quotidien::PunitionFamilleDto;
-use ent_web_api::Enfant;
+use ent_web_api::{ApiError, Enfant};
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, Dialogue, EnTetePage, EtatVide, LienBouton, Niveau,
     Selection, Squelette, TonEtat, Variante, ZoneTexte,
@@ -56,7 +56,10 @@ pub fn PageProcedureFamille() -> impl IntoView {
                     view! { <VueFamille/> }.into_any()
                 } else if d.mes_absences {
                     match moi.eleve_id {
-                        Some(id) => view! { <ProceduresEleve eleve_id=id/> }.into_any(),
+                        Some(id) => view! {
+                            <MesPunitions eleve_id=id/>
+                            <ProceduresEleve eleve_id=id/>
+                        }.into_any(),
                         None => view! {
                             <EtatVide titre="Compte non lié à une fiche élève" message="Contactez le secrétariat."/>
                         }.into_any(),
@@ -119,6 +122,37 @@ fn PunitionsFamille(eleve_id: Uuid) -> impl IntoView {
                 <EtatVide titre="Aucune punition" message="Aucune punition n'est enregistrée."/>
             }.into_any(),
             Some(Ok(l)) => view! {
+                <ul class="dis-personnes">
+                    {l.into_iter().map(|p| view! { <CartePunition p=p version=version/> }).collect_view()}
+                </ul>
+            }.into_any(),
+        }}
+    }
+}
+
+/// Punitions et retenues de l'élève connecté, si l'établissement a coché `discipline.eleve_voit_punitions`. Réglage éteint : le
+/// serveur refuse et la section ne s'affiche pas. Jamais de contestation ici (réservée au représentant légal, jugée par le serveur).
+#[component]
+fn MesPunitions(eleve_id: Uuid) -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let liste = LocalResource::new(move || async move {
+        session::client()
+            .discipline_punitions_famille(eleve_id)
+            .await
+    });
+    view! {
+        {move || match liste.get() {
+            None | Some(Err(ApiError::Interdit(_))) => ().into_any(),
+            Some(Err(e)) => view! {
+                <h2 class="dis-titre-section">"Mes punitions et retenues"</h2>
+                <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/>
+            }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! {
+                <h2 class="dis-titre-section">"Mes punitions et retenues"</h2>
+                <EtatVide titre="Aucune punition" message="Aucune punition ni retenue n'est enregistrée."/>
+            }.into_any(),
+            Some(Ok(l)) => view! {
+                <h2 class="dis-titre-section">"Mes punitions et retenues"</h2>
                 <ul class="dis-personnes">
                     {l.into_iter().map(|p| view! { <CartePunition p=p version=version/> }).collect_view()}
                 </ul>

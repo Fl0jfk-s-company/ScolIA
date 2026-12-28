@@ -27,6 +27,36 @@ fn utc(jour: NaiveDate, h: u32, m: u32) -> DateTime<Utc> {
     t - (crate::assiduite::heure_paris(t) - local)
 }
 
+/// À La Réunion, 8 h 30 à Paris est déjà la fin de matinée : le geste suit l'heure de l'établissement.
+#[tokio::test]
+async fn en_securite_suit_l_heure_de_l_etablissement() {
+    let Some((ent, cast)) = crate::tests_d022_bis::labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, d, p) = (cast.etablissement_id, &cast.direction, &cast.prof);
+    let ici = ent.maintenant_etablissement(etab).await.unwrap();
+    sqlx::query(
+        "INSERT INTO ent_etablissement_parametre (etablissement_id, fuseau) VALUES ($1, 'Indian/Reunion')
+         ON CONFLICT (etablissement_id) DO UPDATE SET fuseau = EXCLUDED.fuseau",
+    )
+    .bind(etab)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    let ecart = ent.maintenant_etablissement(etab).await.unwrap() - ici;
+    assert!((119..=181).contains(&ecart.num_minutes()), "deux ou trois heures de plus : {ecart}");
+
+    // 8 h 30 là-bas, en temps universel : la séance du matin est en cours.
+    let instant = |m| aujourdhui().and_hms_opt(4, m, 0).unwrap().and_utc();
+    let saisie = AlerteSaisieDto { kind: "incendie".into(), exercice: true };
+    ent.declencher_alerte_a(etab, d.user_id, d.role.as_str(), &saisie, instant(26)).await.unwrap();
+    let (surs, _) = ent
+        .portail_en_securite(etab, p.user_id, p.role.as_str(), &[], &[], instant(30))
+        .await
+        .unwrap();
+    assert!(surs > 0, "les élèves de la séance de 8 h, heure locale");
+}
+
 /// Le professeur en cours voit ses élèves dans la page d'alerte et les déclare en sécurité d'un geste ; un exercice ne
 /// s'affiche pas chez les familles ; la levée rend l'accueil ordinaire.
 #[tokio::test]

@@ -133,6 +133,36 @@ impl ApiClient {
             .await
     }
 
+    /// `GET /ia/metiers` : les fonctions de l'assistant propres aux domaines, ouvertes à cette personne.
+    pub async fn ia_metiers(&self) -> Result<Vec<MetierIaDto>, ApiError> {
+        self.appel(Methode::Get, "/ia/metiers", None).await
+    }
+
+    /// `GET /ia/metiers/{code}/choix` : les élèves (par nom) ou les boîtes proposés avant de lancer.
+    pub async fn ia_metier_choix(
+        &self,
+        code: &str,
+        q: &str,
+    ) -> Result<Vec<ChoixMetierIaDto>, ApiError> {
+        let q = crate::encoder_requete(q);
+        self.appel(
+            Methode::Get,
+            &format!("/ia/metiers/{code}/choix?q={q}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /ia/metiers/{code}` : lance la fonction ; la réponse n'est conservée nulle part.
+    pub async fn ia_metier_lancer(
+        &self,
+        code: &str,
+        b: &DemandeMetierIaBody,
+    ) -> Result<ReponseTacheIaDto, ApiError> {
+        self.appel(Methode::Post, &format!("/ia/metiers/{code}"), corps(b)?)
+            .await
+    }
+
     /// `POST /ia/messages/preparer` : l'assistant rédige un message ; rend la carte à confirmer (rien n'est envoyé).
     pub async fn ia_preparer_message(
         &self,

@@ -62,6 +62,13 @@ class MiseEnSureteTest {
     }
 
     @Test
+    fun la_confirmation_apres_declenchement() = runTest {
+        val s = FauxServeur(mapOf("POST /accueil/alerte/a1/confirmer" to ReponseHttp(204, "")))
+        client(s).confirmerAlerte("a1", "preuve-passkey:abc")
+        assertEquals("""{"confirmation":"preuve-passkey:abc"}""", s.recues.single().corps)
+    }
+
+    @Test
     fun resume_et_noms() {
         val p = PresentsAlerte("t", AlerteSurete("a", "incendie", false, "x"), 212, 18, 1, 150, listOf("aaaaaaaa-bbbb", "c"))
         assertEquals("212 élèves en classe, 18 internes, 1 visiteur · 150 pointés en sécurité · 2 à chercher", MiseEnSurete.resume(p))
@@ -93,6 +100,7 @@ class MiseEnSureteTest {
                 "declencher" to { c -> c.declencherAlerte(DeclencherAlerteBody("confinement", true)) },
                 "lever" to { c -> c.leverAlerte("00000000-0000-4000-8000-000000000001") },
                 "presents" to { c -> c.presentsAlerte() },
+                "confirmer" to { c -> c.confirmerAlerte("00000000-0000-4000-8000-000000000001", "p") },
             ),
         )
     }

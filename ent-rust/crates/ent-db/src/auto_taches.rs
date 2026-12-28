@@ -366,6 +366,13 @@ pub const TACHES: &[TacheDeclaree] = &[
     ),
     t("securite_locaux.echeances", 44, "Rappel des échéances de sécurité des locaux", 3600, true),
     t(
+        "stages.avancement",
+        39,
+        "Stages : en cours, terminés, évalués selon le calendrier",
+        3600,
+        false,
+    ),
+    t(
         "structure.fermetures_levees",
         5,
         "Levée des fermetures programmées",

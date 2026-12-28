@@ -33,6 +33,7 @@ use crate::documents_signature_signer::{
 };
 use crate::ref_commun::Acteur;
 use crate::service::{EntDbError, PgEnt, RefusMetier};
+use crate::stages_abri::{abri_actif, message_urgence, refus_abri};
 use crate::stage_repo::ecriture;
 use crate::stages_st1::{evenement, fin, introuvable, personne_de, tenant};
 use crate::stages_st1b::{charger, incrementer, journaliser, verrouiller};
@@ -606,6 +607,7 @@ impl PgEnt {
         .map_err(ecriture)?;
         let (assureur, contrat, chef_en_dernier) = params.unwrap_or((None, None, true));
         let jour = jour_etab(&mut tx, etab).await?;
+        let reglement = crate::stages_reglementaire::lire_reglement(&mut tx, etab, stage_id).await?;
         tx.commit().await.map_err(|_| introuvable())?;
 
         let eleve = format!("{} {}", dossier.eleve_prenom, dossier.eleve_nom);
@@ -679,6 +681,22 @@ impl PgEnt {
                 contrat.unwrap_or_default()
             ),
         );
+        if let Some(m) = reglement.gratification_horaire_centimes {
+            donnee(
+                "gratification",
+                format!("{},{:02} € par heure de présence", m / 100, m % 100),
+            );
+        }
+        if dossier.travaux_reglementes {
+            donnee(
+                "travaux.description",
+                reglement.travaux_description.clone().unwrap_or_else(|| "non détaillés".to_string()),
+            );
+            donnee(
+                "travaux.derogation",
+                reglement.derogation_organisme_le.map(jour_fr).unwrap_or_default(),
+            );
+        }
         donnee(
             "signataire",
             format!("Le chef d'établissement|{}", chef.nom),
@@ -859,8 +877,13 @@ impl PgEnt {
         let mut envois = Vec::new();
         let mut bilan = EnvoisConventionDto::default();
         prolonger_si_echu(&mut tx, etab, circuit_id, cibles).await?;
+        // R-SG28 : les signataires de l'organisme ne reçoivent plus rien.
+        let abri = abri_actif(&mut tx, etab, stage_id).await?;
         for s in signataires(&mut tx, etab, circuit_id).await? {
-            if !cibles.contains(&s.id) || !encore_en_droit(&mut tx, etab, s.id).await? {
+            if (abri && s.role == "externe")
+                || !cibles.contains(&s.id)
+                || !encore_en_droit(&mut tx, etab, s.id).await?
+            {
                 continue;
             }
             let adresse = contact_du_signataire(&mut tx, etab, s.id)
@@ -958,6 +981,7 @@ impl PgEnt {
                 )
             })?;
         let tous = signataires(&mut tx, etab, c.circuit_id).await?;
+        let abri = abri_actif(&mut tx, etab, stage_id).await?;
         fin(tx).await?;
         let autres_restent = tous.iter().any(|s| attendu(s) && s.role != "etablissement");
         let cibles: Vec<Uuid> = tous
@@ -965,8 +989,12 @@ impl PgEnt {
             .filter(|s| attendu(s))
             .filter(|s| b.signataire_id.is_none_or(|id| s.id == id))
             .filter(|s| !(autres_restent && s.role == "etablissement"))
+            .filter(|s| !(abri && s.role == "externe"))
             .map(|s| s.id)
             .collect();
+        if cibles.is_empty() && abri {
+            return Err(refus_abri());
+        }
         if cibles.is_empty() {
             return Err(refus(
                 RefusMetier::Conflit,
@@ -1046,8 +1074,9 @@ impl PgEnt {
         )
         .await?;
         let mut adresses = Vec::new();
+        let abri = abri_actif(&mut tx, etab, stage_id).await?;
         for s in signataires(&mut tx, etab, circuit_id).await? {
-            if !encore_en_droit(&mut tx, etab, s.id).await? {
+            if (abri && s.role == "externe") || !encore_en_droit(&mut tx, etab, s.id).await? {
                 continue;
             }
             if let Ok(c) = contact_du_signataire(&mut tx, etab, s.id).await {
@@ -1407,6 +1436,7 @@ impl PgEnt {
         let miens = self.mes_signataires_stage(a).await?;
         let mut tx = tenant(self.pool(), a.etablissement_id).await?;
         let mut sortie: Vec<MaConventionDto> = Vec::new();
+        let urgence = message_urgence(&mut tx, a.etablissement_id).await?;
         for (stage_id, _, _, etat_signature) in miens {
             if sortie.iter().any(|m| m.stage_id == stage_id) {
                 continue;
@@ -1428,6 +1458,7 @@ impl PgEnt {
                 }
                 .into(),
                 a_signer: etat_signature == "invite" && d.etat == "a_signer",
+                message_urgence: urgence.clone(),
             });
         }
         fin(tx).await?;
@@ -1560,7 +1591,10 @@ impl PgEnt {
                FROM ent_doc_signataire s
                JOIN ent_stage_convention v ON v.etablissement_id = s.etablissement_id AND v.circuit_id = s.circuit_id
               WHERE s.etablissement_id = $1 AND s.lien_jeton_sha256 = $2 AND s.lien_expire_le > now()
-                AND s.role <> 'etablissement' AND v.etat <> 'annulee'",
+                AND s.role <> 'etablissement' AND v.etat <> 'annulee'
+                AND NOT (s.role = 'externe' AND EXISTS (SELECT 1 FROM ent_stage_mise_a_l_abri m
+                     WHERE m.etablissement_id = v.etablissement_id AND m.stage_id = v.stage_id
+                       AND m.levee_le IS NULL))",
         )
         .bind(etab)
         .bind(crate::documents_signature::sha256_hex(jeton.as_bytes()))

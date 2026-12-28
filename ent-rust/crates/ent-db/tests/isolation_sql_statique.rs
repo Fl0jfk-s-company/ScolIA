@@ -53,6 +53,12 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     ("recuperation_repo.rs", "SET statut = 'terminee', closed_at = now() WHERE id = $1", "clôture par id lu dans la même transaction"),
     ("recuperation_repo.rs", "DELETE FROM ent_recuperation_passkey WHERE created_at < $1", "purge globale des demandes closes ou périmées (maintenance)"),
     ("comptes_securite_repo.rs", "SELECT r.id FROM ent_recuperation_passkey r", "accès de secours : un seul par récupération de la PERSONNE (D-018), tous établissements ; l'ouverture qui suit est bornée à l'établissement"),
+    // Compte inactif anonymisé par l'outil d'exploitation (socle 27, RGP-175) : identité globale, aucune route.
+    ("comptes_inactifs.rs", "DELETE FROM ent_session WHERE user_id = $1", "anonymisation d'un compte inactif (RGP-175) : la PERSONNE, tous établissements, sans rattachement depuis 36 mois, revérifiée et verrouillée"),
+    ("comptes_inactifs.rs", "DELETE FROM ent_passkey_credential WHERE user_id = $1", "anonymisation d'un compte inactif (RGP-175) : la PERSONNE, tous établissements, sans rattachement depuis 36 mois, revérifiée et verrouillée"),
+    ("comptes_inactifs.rs", "DELETE FROM ent_passkey_challenge WHERE user_id = $1", "anonymisation d'un compte inactif (RGP-175) : la PERSONNE, tous établissements, sans rattachement depuis 36 mois, revérifiée et verrouillée"),
+    ("comptes_inactifs.rs", "DELETE FROM ent_email_change WHERE user_id = $1", "anonymisation d'un compte inactif (RGP-175) : la PERSONNE, tous établissements, sans rattachement depuis 36 mois, revérifiée et verrouillée"),
+    ("comptes_inactifs.rs", "DELETE FROM ent_recuperation_passkey WHERE user_id = $1", "anonymisation d'un compte inactif (RGP-175) : la PERSONNE, tous établissements, sans rattachement depuis 36 mois, revérifiée et verrouillée"),
     // Changement d'e-mail en deux temps (RF-01, migration 255) : identité globale ; lignes
     // adressées par user_id (personne verrouillée), id créé/lu dans la même transaction ou
     // empreinte d'un jeton secret de 256 bits à usage unique.

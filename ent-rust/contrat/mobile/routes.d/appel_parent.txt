@@ -1,0 +1,6 @@
+# Accueil (socle 14, AC8) : l'appel d'un parent devient une déclaration d'absence (mécanisme existant du lot 131, source « accueil »).
+# Chercher l'élève (GET /eleves/liste), lire ce que l'accueil sait de lui sans motif, choisir le motif, enregistrer.
+GET /eleves/liste
+GET /motifs-absence
+GET /assiduite/eleves/{id}/situation-accueil
+POST /vs/declarations/accueil

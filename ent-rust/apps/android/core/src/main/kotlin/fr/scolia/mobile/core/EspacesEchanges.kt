@@ -194,6 +194,6 @@ suspend fun ApiClient.repondrePortfolio(propositionId: String, accepter: Boolean
 // ---------- Module (registre) ----------
 
 /** Ce qu'on m'a remis et mon portfolio (élève et famille). */
-val MODULE_CASIER = Module("CASIER", "Casier et portfolio", 103, "liste")
+val MODULE_CASIER = Module("CASIER", "Casier et portfolio", 97, "liste")
 
 val DECLARATION_CASIER = declarer(MODULE_CASIER) { it.profil == Profil.ELEVE || it.profil == Profil.FAMILLE }

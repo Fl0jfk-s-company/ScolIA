@@ -343,9 +343,19 @@ Pour chaque nouvelle décision : ID, date, sujet, contexte, options, décision, 
 - **Précisé par Florian le 2026-12-23 :** l'accès se règle parent par parent et rubrique par rubrique, ouvert par défaut hors interdiction et fermé sous interdiction, messagerie et annonces comprises ; les documents financiers suivent la personne qui paie, pas l'enfant ; dans un foyer, soit le foyer entier paie, soit une seule personne, enfant par enfant, et une case partage la lecture des factures avec l'autre adulte ; RIB, mandat, grille et quotient suivent le payeur. Codé : `docs/socles/04_DROITS_DES_PARENTS.md`. **Remplace** ci-dessus ce qui est dit de la messagerie, des annonces et des documents financiers.
 - **Détail :** `docs/audits/FAMILLE_RESTREINTE.md`.
 
-## D-343 — Visio web : un îlot JavaScript `livekit-client`, exception à D-002
+## D-343 — Visio web : un îlot JavaScript `livekit-client`, exception à D-002 (provisoire)
 
 - **Date :** 2026-12-26 — **Décideur :** choix par défaut du pilote, selon la recommandation de `docs/socles/33_VISIO.md` §11.4 ; **l'accord explicite de Florian sur l'exception (Q-VI2) n'est pas consigné et reste à recueillir** (LiveKit auto-hébergé : Q-VI1 tranchée le 2026-12-06).
 - **Décision :** le client média du navigateur est le SDK JavaScript officiel `livekit-client` 2.26.3 (Apache-2.0), seul code JavaScript tiers avec l'éditeur ArtCraft. Le paquet est figé, repris de registry.npmjs.org, servi par notre origine, chargé seulement à l'entrée dans une salle et vérifié par empreinte (`integrity`).
 - **Limites de l'îlot :** il reçoit l'adresse du serveur média, le jeton et un conteneur ; il n'appelle aucune route de l'ENT et ne garde ni n'écrit le jeton. Interface et règles restent en Leptos et dans `ent-api`.
 - **Réversibilité :** un client Rust/WASM sur `web-sys` pourra le remplacer derrière la même interface (`modules/visio/media.rs`).
+## D-344 — Journal des effacements illisible au démarrage : ne pas couper les écoles pour une panne de stockage
+
+- **Date :** 2026-12-27. **Décideur :** le coordinateur, sur proposition du fil sécurité et après contre-revue. Florian peut revenir dessus.
+- **Contexte :** une sauvegarde restaurée ramène ce qui avait été supprimé depuis. L'ENT compare donc la base, à son démarrage, au journal des effacements gardé dans le stockage. Quand le stockage ne répond pas, il ne peut pas savoir s'il manque des suppressions.
+- **Décision :** si la dernière comparaison réussie a moins de deux heures, l'ENT s'ouvre quand même. Sinon il reste fermé, et rouvre seul à la première comparaison réussie. Un stockage qui répond mais n'est pas le bon ferme toujours. La porte « Données réelles » ne s'ouvre jamais sans journal lisible.
+- **Cas accepté :** un instantané de l'hébergeur de moins de deux heures, remis en service sans notre script pendant une panne du stockage, s'ouvre alors que des suppressions récentes peuvent manquer. Aucune tâche de fond ne part, donc aucun envoi programmé ; l'ENT se ferme de lui-même dès que le stockage répond, si un rejeu est dû.
+- **Raison :** fermer aussi ce cas couperait toutes les écoles (appel, absences) à chaque redémarrage pendant une panne de stockage.
+- **Contrepartie :** toute restauration passe par `scripts/restauration-postgres.sh`, instantané compris. Le script marque la base « à rejouer » : l'ENT est fermé d'office, stockage lisible ou non.
+- **Détail :** `docs/socles/27_L26_CONSERVATION_ARCHIVES_LIVRAISON.md`, `docs/ent-rust-observabilite-pra.md` §2.3.
+- **Tranché par Florian le 2026-12-27 (Q-VI2) :** l'exception n'est pas retenue, ENT écrit **son propre client vidéo en Rust**. L'îlot JavaScript reste en place le temps qu'il soit remplacé ; à concevoir avant de coder (D-021), rien n'est commencé.

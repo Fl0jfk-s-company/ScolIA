@@ -21,7 +21,6 @@ GET /ecoles/classes/{classe}/equipe
 GET /ecoles/famille/livret/{eleve}/pdf
 GET /ecoles/livret/{annee}/{eleve}/{periode}/pdf
 GET /ecoles/tableau
-GET /ecoles/atsem/classes
 GET /ecoles/classes/{classe}/photos/eleves
 GET /ecoles/classes/{classe}/photos
 POST /ecoles/classes/{classe}/photos

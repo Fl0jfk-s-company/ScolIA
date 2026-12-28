@@ -240,6 +240,7 @@ pub mod inclusion_in11b;
 pub mod inclusion_in8a;
 pub mod inclusion_in8d;
 pub mod inclusion_in9;
+pub mod inclusion_reprise;
 pub mod cdi;
 pub mod cdi_lieu;
 pub mod cdi_portail;
@@ -625,6 +626,10 @@ mod tests_rgpd_g7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g10;
 #[cfg(all(test, feature = "labo"))]
+mod tests_l26_fin;
+#[cfg(all(test, feature = "labo"))]
+mod tests_l26_gardes;
+#[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g11;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g12;
@@ -831,6 +836,7 @@ pub mod ia_documentation;
 pub mod ia_incidents;
 pub mod ia_exclusion;
 pub mod ia_journal;
+pub mod ia_metiers;
 pub mod ia_plans;
 pub mod ia_repo;
 pub mod ia_retours;
@@ -962,9 +968,13 @@ mod orientation_redoublement;
 mod accueil_ac1;
 mod accueil_ac2;
 mod accueil_ac4;
+mod accueil_ac5;
 mod remise_gestes;
 mod fiche_rentree;
 mod accueil_ac3;
+mod accueil_ac6;
+mod accueil_recherche;
+mod sortie_famille;
 mod internat_securite;
 mod internat_sorties;
 #[allow(unused_imports)]
@@ -1202,6 +1212,15 @@ pub mod conservation_effacement_ent;
 pub mod conservation_lots;
 pub mod conservation_execution;
 pub mod conservation_fin;
+pub mod conservation_socles;
+pub mod conservation_ecrans;
+pub mod conservation_archives;
+pub mod conservation_rejeu;
+mod gardes_base;
+pub mod journal_effacements;
+pub mod conservation_fin_lecture;
+pub mod conservation_suppression_ent;
+pub mod comptes_inactifs;
 pub mod droits_demandes;
 pub mod conformite_aipd;
 pub mod droits_extrait;
@@ -1249,10 +1268,16 @@ pub mod absences_rh;
 pub(crate) use ent_db_noyau::stage_repo;
 mod stages_st1;
 mod stages_st1b;
+mod stages_abri;
+mod stages_allocation;
 mod stages_attestation;
 mod stages_incidents;
 mod stages_suivi;
 mod stages_visites;
+mod stages_college;
+mod stages_mobilite;
+mod stages_pilotage;
+mod stages_reglementaire;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::edt_contrainte_repo;
 #[cfg(feature = "labo")]
@@ -1643,11 +1668,23 @@ mod tests_stages_convention;
 #[cfg(all(test, feature = "labo"))]
 mod tests_stages_suivi;
 #[cfg(all(test, feature = "labo"))]
+mod tests_stages_abri;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_allocation;
+#[cfg(all(test, feature = "labo"))]
 mod tests_stages_attestation;
 #[cfg(all(test, feature = "labo"))]
 mod tests_stages_incidents;
 #[cfg(all(test, feature = "labo"))]
 mod tests_stages_visites;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_college;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_mobilite;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_pilotage;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_reglementaire;
 #[cfg(all(test, feature = "labo"))]
 mod tests_discipline_d1;
 #[cfg(all(test, feature = "labo"))]
@@ -2055,6 +2092,8 @@ mod tests_inclusion_in11b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in9;
 #[cfg(all(test, feature = "labo"))]
+mod tests_inclusion_reprise;
+#[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in11a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_eleve_socle;
@@ -2135,6 +2174,8 @@ mod tests_ia_documentation;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ia_copilote;
 #[cfg(all(test, feature = "labo"))]
+mod tests_ia_metiers;
+#[cfg(all(test, feature = "labo"))]
 mod tests_ia_incidents;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ia_consommation;
@@ -2150,6 +2191,14 @@ mod tests_accueil_ac2;
 mod tests_accueil_ac3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_accueil_ac4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_ac6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_accueil_recherche;
 #[cfg(all(test, feature = "labo"))]
 mod tests_remise_gestes;
 #[cfg(all(test, feature = "labo"))]

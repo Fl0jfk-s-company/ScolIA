@@ -125,6 +125,86 @@ impl ApiClient {
         .await
     }
 
+    pub async fn session_lien_etat(&self, id: Uuid) -> Result<EtatLienSession, ApiError> {
+        self.appel(Methode::Get, &format!("/agenda/sessions/{id}/lien"), None)
+            .await
+    }
+
+    pub async fn session_lien_activer(
+        &self,
+        id: Uuid,
+        a: &ActivationLien,
+    ) -> Result<LienSessionCree, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/sessions/{id}/lien"),
+            Some(corps(a)?),
+        )
+        .await
+    }
+
+    pub async fn session_lien_revoquer(&self, id: Uuid) -> Result<EtatLienSession, ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/agenda/sessions/{id}/lien"),
+            None,
+        )
+        .await
+    }
+
+    /// Page publique, sans session (le jeton voyage dans le corps).
+    pub async fn seance_publique(&self, jeton: &str) -> Result<SeancePublique, ApiError> {
+        let j = JetonSeance {
+            jeton: jeton.to_string(),
+        };
+        self.appel(Methode::Post, "/public/seances/consulter", Some(corps(&j)?))
+            .await
+    }
+
+    pub async fn session_voeux_regler(
+        &self,
+        id: Uuid,
+        r: &ReglageVoeux,
+    ) -> Result<SessionDetail, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/agenda/sessions/{id}/par-voeux"),
+            Some(corps(r)?),
+        )
+        .await
+    }
+
+    pub async fn session_voeux_deposer(
+        &self,
+        id: Uuid,
+        v: &SaisieVoeux,
+    ) -> Result<SessionDetail, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/agenda/sessions/{id}/voeux"),
+            Some(corps(v)?),
+        )
+        .await
+    }
+
+    pub async fn session_repartir(
+        &self,
+        id: Uuid,
+        d: &DemandeRepartition,
+    ) -> Result<ApercuRepartition, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/sessions/{id}/repartition"),
+            Some(corps(d)?),
+        )
+        .await
+    }
+
+    pub async fn session_inscrits_csv(&self, id: Uuid) -> Result<Vec<u8>, ApiError> {
+        self.absp_csv(&format!("/agenda/sessions/{id}/inscrits.csv"))
+            .await
+    }
+
     pub async fn programmes_interventions(&self) -> Result<ListeProgrammes, ApiError> {
         self.appel(Methode::Get, "/agenda/programmes", None).await
     }
@@ -163,6 +243,41 @@ impl ApiClient {
             Some(corps(n)?),
         )
         .await
+    }
+
+    pub async fn programme_seance_modifier(
+        &self,
+        seance: Uuid,
+        n: &NouvelleSeanceType,
+    ) -> Result<ProgrammeDetail, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/agenda/programme-seances/{seance}"),
+            Some(corps(n)?),
+        )
+        .await
+    }
+
+    pub async fn programme_seance_supprimer(
+        &self,
+        seance: Uuid,
+    ) -> Result<ProgrammeDetail, ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/agenda/programme-seances/{seance}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn programme_couverture_csv(&self, id: Uuid) -> Result<Vec<u8>, ApiError> {
+        self.octets_de(&format!("/agenda/programmes/{id}/couverture.csv"))
+            .await
+    }
+
+    pub async fn programme_bilan_pdf(&self, id: Uuid) -> Result<Vec<u8>, ApiError> {
+        self.octets_de(&format!("/agenda/programmes/{id}/bilan.pdf"))
+            .await
     }
 
     pub async fn programme_positionner(

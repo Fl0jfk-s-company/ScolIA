@@ -64,14 +64,9 @@ fn Controle() -> impl IntoView {
             ecriture.erreur.set(Some("Choisissez l'élève.".into()));
             return;
         };
-        let (c, h) = (
-            creneau.get_untracked(),
-            maintenant().format("%H:%M").to_string(),
-        );
+        let c = creneau.get_untracked();
         ecriture.lancer(async move {
-            let r = session::client()
-                .controler_sortie(e, aujourdhui(), &c, &h)
-                .await?;
+            let r = session::client().controler_sortie(e, &c).await?;
             verdict.try_set(Some((r.verdict.clone(), r.motif.clone())));
             Ok("Contrôle enregistré.".to_string())
         });

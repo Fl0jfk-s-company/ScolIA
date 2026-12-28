@@ -29,9 +29,15 @@ use modele::{
     ISSUES_SECOURS, MESURES_SECOURS, NUMEROS_SECOURS,
 };
 
+/// Secours appelés depuis cet écran, arrivée pas encore notée : (mouvement, élève). Le registre garde la
+/// saisie différée pour les autres.
+#[derive(Clone, Copy)]
+struct SecoursAttendus(RwSignal<Vec<(Uuid, String)>>);
+
 #[component]
 pub fn PageMouvementsSante() -> impl IntoView {
     provide_context(famille::FicheOuverte(RwSignal::new(None)));
+    provide_context(SecoursAttendus(RwSignal::new(Vec::new())));
     let droits = use_droits();
     let moteur = use_droits_moteur();
     let ctx = session::use_session();
@@ -66,7 +72,10 @@ fn Mouvements() -> impl IntoView {
         <RetourEcriture ecriture=ecriture/>
         <Etat ecriture=ecriture version=version/>
         {move || moteur.get().peut_envoyer_sante().then(|| view! { <Envoi ecriture=ecriture version=version/> })}
-        {move || moteur.get().peut_saisir_registre_sante().then(|| view! { <File ecriture=ecriture version=version/> })}
+        {move || moteur.get().peut_saisir_registre_sante().then(|| view! {
+            <AttenteSecours ecriture=ecriture/>
+            <File ecriture=ecriture version=version/>
+        })}
         {move || moteur.get().peut_lire_mouvements_sante().then(|| view! { <VieScolaire version=version/> })}
     }
 }
@@ -332,6 +341,7 @@ fn Present(m: MouvementSante, ecriture: Ecriture) -> impl IntoView {
     let champ_repos = format!("smv-repos-{mouvement}");
     let champ_issue = format!("smv-issue-{mouvement}");
     let champ_numero = format!("smv-numero-{mouvement}");
+    let attendus = use_context::<SecoursAttendus>();
     let poser_repos = Callback::new(move |_| match valider_repos(&repos.get_untracked()) {
         Err(m) => erreur.set(Some(m)),
         Ok(min) => {
@@ -348,9 +358,12 @@ fn Present(m: MouvementSante, ecriture: Ecriture) -> impl IntoView {
             Ok((i, n)) => {
                 erreur.set(None);
                 ecriture.lancer(async move {
-                    session::client()
+                    let m = session::client()
                         .sante_issue(mouvement, &i, n.as_deref())
                         .await?;
+                    if let (true, Some(a)) = (i == "secours", attendus) {
+                        let _ = a.0.try_update(|l| l.push((m.id, m.eleve_nom)));
+                    }
                     Ok("Issue enregistrée.".to_string())
                 });
             }
@@ -371,6 +384,38 @@ fn Present(m: MouvementSante, ecriture: Ecriture) -> impl IntoView {
             {move || erreur.get().map(|m| view! { <p class="smv-erreur" role="alert">{m}</p> })}
             <famille::FamilleEtRemise mouvement=mouvement ecriture=ecriture/>
         </li>
+    }
+}
+
+#[component]
+fn AttenteSecours(ecriture: Ecriture) -> impl IntoView {
+    let attendus = expect_context::<SecoursAttendus>();
+    move || {
+        let liste = attendus.0.get();
+        (!liste.is_empty()).then(|| view! {
+            <section class="smv-section" aria-labelledby="smv-secours-attendus">
+                <h2 id="smv-secours-attendus" class="vs-section-titre">"Secours appelés"</h2>
+                <ul class="smv-liste">
+                    {liste.into_iter().map(|(id, nom)| {
+                        let arrives = Callback::new(move |_| {
+                            ecriture.lancer(async move {
+                                session::client().sante_secours_arrives(id, None).await?;
+                                let _ = attendus.0.try_update(|l| l.retain(|(i, _)| *i != id));
+                                Ok("Arrivée des secours notée.".to_string())
+                            });
+                        });
+                        view! {
+                            <li class="smv-ligne">
+                                <strong>{nom}</strong>
+                                <div class="smv-actions">
+                                    <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=arrives>"Les secours sont arrivés"</Bouton>
+                                </div>
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            </section>
+        })
     }
 }
 

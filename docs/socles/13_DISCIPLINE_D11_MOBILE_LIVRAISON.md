@@ -32,5 +32,5 @@ Fixtures `contrat/mobile/retenues_aed/{seances,liste}.json`, `contrat/mobile/exc
 - **Retenue hors ligne** : liste ouverte avec réseau ; pointages sans noms gardés chiffrés jusqu'à minuit ; à l'envoi, la séance est relue et seuls les élèves encore sans pointage partent. Envoi manuel.
 
 ## Reste de D11 (non fait ici)
-- **Élève** : punitions, retenues et faits demandent une décision et une route serveur.
-- Observations de défense, signature d'un suivi : web. Ajout d'une personne à un incident et incident à plusieurs depuis le mobile.
+- **Élève** : punitions, retenues et faits demandent une décision et une route serveur (vérifié le 27/12 : le serveur les réserve au représentant légal, rien n'est contourné côté mobile ; la décision reste à prendre).
+- Observations de défense : **faites sur mobile** (famille et élève destinataire, voir `72_MOBILE_MANQUES_LIVRAISON.md`). Signature d'un suivi : web. Ajout d'une personne à un incident et incident à plusieurs depuis le mobile : non fait.

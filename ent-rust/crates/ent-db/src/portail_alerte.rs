@@ -10,7 +10,6 @@
 
 use crate::internat_nuit::{conflit, db};
 use crate::portail_modes::{AlerteEnCours, Futur, PortAlerte};
-use crate::assiduite::heure_paris;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
@@ -56,7 +55,7 @@ struct Ouverte {
     kind: String,
     exercice: bool,
     recente: bool,
-    /// Heure de Paris.
+    /// Heure murale de l'établissement.
     declenchee: NaiveDateTime,
 }
 
@@ -67,9 +66,9 @@ async fn alerte_ouverte(
 ) -> Result<Option<Ouverte>, EntDbError> {
     let l: Option<(Uuid, String, bool, bool, NaiveDateTime)> = sqlx::query_as(
         "SELECT id, kind, exercice,
-                declenchee_le AT TIME ZONE 'Europe/Paris' <= $2 + interval '10 minutes'
-                AND declenchee_le AT TIME ZONE 'Europe/Paris' > $2 - make_interval(hours => $3),
-                declenchee_le AT TIME ZONE 'Europe/Paris'
+                declenchee_le AT TIME ZONE COALESCE((SELECT z.fuseau FROM ent_etablissement_parametre z WHERE z.etablissement_id = $1), 'Europe/Paris') <= $2 + interval '10 minutes'
+                AND declenchee_le AT TIME ZONE COALESCE((SELECT z.fuseau FROM ent_etablissement_parametre z WHERE z.etablissement_id = $1), 'Europe/Paris') > $2 - make_interval(hours => $3),
+                declenchee_le AT TIME ZONE COALESCE((SELECT z.fuseau FROM ent_etablissement_parametre z WHERE z.etablissement_id = $1), 'Europe/Paris')
            FROM ent_accueil_alerte WHERE etablissement_id = $1 AND levee_le IS NULL",
     )
     .bind(etab)
@@ -268,8 +267,8 @@ impl PgEnt {
         if !Role::parse(role).is_some_and(Role::is_staff) {
             return Err(EntDbError::Forbidden);
         }
-        let local = heure_paris(maintenant);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let local = crate::afaire::heure_locale(&mut tx, etab, maintenant).await?;
         let Some(a) = alerte_ouverte(&mut tx, etab, local).await? else {
             return Err(conflit("aucune alerte ouverte"));
         };
