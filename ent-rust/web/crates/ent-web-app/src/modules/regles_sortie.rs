@@ -227,7 +227,10 @@ mod tests {
 
     #[test]
     fn niveaux_habituels_puis_ceux_de_l_etablissement_sans_doublon() {
-        let l = lignes_niveau(&["6ème".into(), "2de".into(), "CM2".into()], &[regle("cm2", true)]);
+        let l = lignes_niveau(
+            &["6ème".into(), "2de".into(), "CM2".into()],
+            &[regle("cm2", true)],
+        );
         assert_eq!(l.len(), 8);
         assert_eq!(l[0], ("6e".into(), LIBRE, false));
         assert_eq!(l[7].0, "CM2");
