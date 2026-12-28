@@ -1,0 +1,4 @@
+# Documents : classer des scans dans les dossiers d'élèves (socle 7, L5 D11). Dépôt dans le dossier de l'élève, route déjà servie par ENT.
+# Fixtures dans `contrat/mobile/classement_scans/`, décodées par `ClassementScansTest` (Kotlin) et le test Swift correspondant.
+# La recherche de l'élève passe par `GET /eleves/liste` (fiche élève allégée, déjà utilisée par les applis).
+POST /eleves/{id}/documents

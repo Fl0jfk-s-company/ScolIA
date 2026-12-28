@@ -1,0 +1,70 @@
+{
+  "corps": [
+    {
+      "decision_possible_le": "2027-03-22",
+      "etat": "Information envoyée",
+      "faits_reproches": "Violence verbale envers un membre du personnel.",
+      "fin_delai_defense": "2027-03-21",
+      "id": "00000000-0000-0000-0000-000000000030",
+      "mes_observations": [
+        {
+          "copie_remise": null,
+          "cree_le": "2027-03-10T18:45:00Z",
+          "document_id": null,
+          "id": "00000000-0000-0000-0000-000000000032",
+          "interprete_langue": null,
+          "interprete_libelle": null,
+          "nature": "ecrite",
+          "par_la_famille": true,
+          "presents": null,
+          "saisie_declaree": false,
+          "tenue_le": "2027-03-10T18:45:00Z",
+          "texte": "Notre fils reconnait les paroles mais conteste leur gravite."
+        }
+      ],
+      "notification_effective_le": "2027-03-09T08:00:00Z",
+      "numero": "PRO-2027-0003",
+      "peut_deposer": true,
+      "pieces": [
+        {
+          "contenu": "Une procedure disciplinaire est engagee.",
+          "emise_le": "2027-03-09T08:00:00Z",
+          "etat": "distribuee",
+          "exemplaire_id": "00000000-0000-0000-0000-000000000031",
+          "mode": "coffre",
+          "nature": "information_engagement",
+          "titre": "Information d'engagement",
+          "vos_droits": "Vous pouvez presenter votre defense et consulter le dossier."
+        }
+      ],
+      "qualite": "representant_legal",
+      "sanction": null
+    },
+    {
+      "decision_possible_le": null,
+      "etat": "Décision rendue",
+      "faits_reproches": null,
+      "fin_delai_defense": null,
+      "id": "00000000-0000-0000-0000-000000000033",
+      "mes_observations": [],
+      "notification_effective_le": null,
+      "numero": "PRO-2027-0001",
+      "peut_deposer": false,
+      "pieces": [],
+      "qualite": "responsable_informe",
+      "sanction": {
+        "categorie": "exclusion_temporaire",
+        "debut": "2027-02-10",
+        "decision_le": "2027-02-05",
+        "duree_jours": 2,
+        "efface_prevu_le": null,
+        "fin": "2027-02-11",
+        "libelle": "Exclusion temporaire",
+        "recours_jusqu_au": "2027-02-19",
+        "sursis": "non"
+      }
+    }
+  ],
+  "route": "GET /eleves/{id}/discipline/procedures-famille",
+  "statut": 200
+}

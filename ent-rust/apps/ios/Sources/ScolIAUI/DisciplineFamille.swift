@@ -3,7 +3,7 @@ import ScolIACore
 import SwiftUI
 
 /// Vie scolaire de l'enfant (socle 20), miroir de `DisciplineFamille.kt`, en lecture seule : punitions et retenues,
-/// procédures disciplinaires, suivis éducatifs. Contester une punition se fait ici ; observations et signatures sur le web.
+/// procédures disciplinaires, suivis éducatifs. Contester une punition et déposer des observations de défense se font ici (après confirmation) ; signatures et ouverture des pièces sur le web.
 struct EcranDisciplineFamille: View {
     let modele: AppModele
     @State private var recharges = 0
@@ -46,15 +46,12 @@ struct EcranDisciplineFamille: View {
                         }
                     }
                     Section("Procédures disciplinaires") {
-                        Chargeur(modele: modele, cle: "procedures-\(enfant.id)", charger: {
+                        Chargeur(modele: modele, cle: "procedures-\(enfant.id)#\(recharges)", charger: {
                             Lecture(valeur: try await modele.client!.proceduresFamille(enfant.id), horsLigne: false, horodatage: Date())
                         }) { l, _ in
                             if l.isEmpty { Text("Aucune procédure pour \(enfant.prenom).") }
                             ForEach(l) { p in
-                                VStack(alignment: .leading) {
-                                    Ligne(titre: "Procédure disciplinaire", detail: DisciplineFamille.detailProcedure(p))
-                                    ForEach(DisciplineFamille.complementsProcedure(p), id: \.self) { Text($0).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
-                                }
+                                CarteProcedure(modele: modele, procedure: p) { info = $0; recharges += 1 }
                             }
                         }
                     }
@@ -146,24 +143,138 @@ private struct BoutonContester: View {
     }
 }
 
-/// Ma discipline (élève) : les procédures adressées à l'élève, seule donnée que le serveur lui sert.
+/// Une procédure : état, faits, délai, ce que l'appelant a déjà déposé et, si le serveur l'autorise, le dépôt d'observations.
+private struct CarteProcedure: View {
+    let modele: AppModele
+    let procedure: ProcedureFamille
+    let deposee: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Ligne(titre: "Procédure disciplinaire", detail: DisciplineFamille.detailProcedure(procedure))
+            ForEach(DisciplineFamille.complementsProcedure(procedure), id: \.self) { Text($0).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
+            if !procedure.mesObservations.isEmpty {
+                Text("Ce que vous avez déposé").font(Academie.police(.footnote).bold())
+                ForEach(procedure.mesObservations) { o in
+                    Text(DisciplineFamille.ligneObservation(o)).font(Academie.police(.footnote)).foregroundStyle(.secondary)
+                }
+            }
+            if procedure.peutDeposer { BoutonObservations(modele: modele, procedure: procedure, deposee: deposee) }
+        }
+    }
+}
+
+/// Observations de défense (ou demande de rendez-vous) : choix du geste, texte, rappel du délai, puis confirmation.
+/// Le serveur juge le délai et le droit ; son refus s'affiche tel quel, jamais de contournement.
+private struct BoutonObservations: View {
+    let modele: AppModele
+    let procedure: ProcedureFamille
+    let deposee: (String) -> Void
+    @State private var ouvert = false
+    @State private var nature = DisciplineFamille.natureEcrite
+    @State private var texte = ""
+    @State private var confirmer = false
+    @State private var envoi = false
+    @State private var erreur: String?
+
+    var body: some View {
+        Button("Présenter mes observations") { erreur = nil; ouvert = true }
+            .buttonStyle(.borderless)
+            .sheet(isPresented: $ouvert) {
+                NavigationStack {
+                    Form {
+                        if let d = DisciplineFamille.delaiDefense(procedure) { Section { Text(d) } }
+                        Section("Ce que vous déposez") {
+                            Picker("Geste", selection: $nature) {
+                                ForEach(DisciplineFamille.naturesDepot, id: \.code) { Text($0.libelle).tag($0.code) }
+                            }
+                            .pickerStyle(.inline)
+                            .labelsHidden()
+                        }
+                        Section("Votre message") {
+                            TextField("Texte", text: $texte, axis: .vertical).lineLimit(4...12)
+                            Text("\(texte.unicodeScalars.count)/\(DisciplineFamille.maxDepot(nature))").font(Academie.police(.footnote))
+                        }
+                        if let e = erreur { Section { MessageErreur(texte: e) } }
+                    }
+                    .navigationTitle("Mes observations")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .masqueSiCapture()
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Annuler") { ouvert = false }.disabled(envoi) }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Envoyer") { confirmer = true }.disabled(envoi || DisciplineFamille.depotObservations(nature, texte) == nil)
+                        }
+                    }
+                    .confirmationDialog(DisciplineFamille.questionDeposer, isPresented: $confirmer, titleVisibility: .visible) {
+                        Button("Envoyer") { Task { await envoyer() } }
+                        Button("Annuler", role: .cancel) {}
+                    }
+                }
+            }
+    }
+
+    @MainActor
+    private func envoyer() async {
+        guard let b = DisciplineFamille.depotObservations(nature, texte) else { return }
+        envoi = true
+        erreur = nil
+        defer { envoi = false }
+        do {
+            let o = try await modele.cles.executer(DisciplineFamille.intentionDeposer(procedure.id, b), famille: "observations:\(procedure.id):") { (k: String) in
+                try await modele.client!.deposerObservations(procedure.id, b, cle: k)
+            }
+            ouvert = false
+            texte = ""
+            deposee(DisciplineFamille.infoDepot(o))
+        } catch ErreurApi.nonAuthentifie {
+            modele.sessionPerdue()
+        } catch ErreurApi.appliTropAncienne(let m) {
+            modele.miseAJourRequise = m
+        } catch ErreurApi.horsLigne {
+            erreur = DisciplineFamille.messageCoupureDepot
+        } catch {
+            erreur = error.localizedDescription
+        }
+    }
+}
+
+/// Ma discipline (élève) : les procédures adressées à l'élève, seule donnée que le serveur lui sert ; il peut y déposer ses observations.
 struct EcranMaDiscipline: View {
     let modele: AppModele
     let eleveId: String?
+    @State private var recharges = 0
+    @State private var info: String?
 
     var body: some View {
         List {
             Section { Text(MaDiscipline.perimetre).font(Academie.police(.subheadline)) }
             if let id = eleveId {
-                Chargeur(modele: modele, cle: "mes-procedures-\(id)", charger: {
+                if let i = info { Section { Text(i) } }
+                Chargeur(modele: modele, cle: "mes-punitions-\(id)", charger: {
+                    var l: [PunitionFamille]?
+                    if let brutes = try await modele.client!.mesPunitions(id) { l = DisciplineFamille.ordonnerPunitions(brutes) }
+                    return Lecture(valeur: l, horsLigne: false, horodatage: Date())
+                }) { (l: [PunitionFamille]?, _) in
+                    // Réglage de l'établissement éteint : le serveur refuse, la section n'apparaît pas.
+                    if let l {
+                        Section("Mes punitions et retenues") {
+                            if l.isEmpty { Text(MaDiscipline.punitionsVide) }
+                            ForEach(l) { p in
+                                VStack(alignment: .leading) {
+                                    Ligne(titre: p.typeLibelle, detail: DisciplineFamille.detailPunition(p))
+                                    ForEach(DisciplineFamille.complementsPunition(p), id: \.self) { Text($0).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
+                                }
+                            }
+                        }
+                    }
+                }
+                Chargeur(modele: modele, cle: "mes-procedures-\(id)#\(recharges)", charger: {
                     Lecture(valeur: try await modele.client!.proceduresFamille(id), horsLigne: false, horodatage: Date())
                 }) { l, _ in
                     if l.isEmpty { Text(MaDiscipline.vide) }
                     ForEach(l) { p in
-                        VStack(alignment: .leading) {
-                            Ligne(titre: "Procédure disciplinaire", detail: DisciplineFamille.detailProcedure(p))
-                            ForEach(DisciplineFamille.complementsProcedure(p), id: \.self) { Text($0).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
-                        }
+                        CarteProcedure(modele: modele, procedure: p) { info = $0; recharges += 1 }
                     }
                 }
             } else {
