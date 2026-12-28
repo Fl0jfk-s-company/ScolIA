@@ -2914,7 +2914,7 @@ async fn f9_un_mois_clos_ne_recoit_plus_d_ecriture() {
     let avant = precedent.checked_sub_months(chrono::Months::new(2)).unwrap();
     assert!(p.periodes.iter().any(|x| x.mois == avant && x.close && !x.cloturable && !x.reouvrable));
     let clos = |m: chrono::NaiveDate| {
-        let ent = ent.clone();
+        let ent = &ent;
         async move {
             sqlx::query_scalar::<_, bool>("SELECT ent_fin_mois_clos($1, $2)")
                 .bind(etab)
