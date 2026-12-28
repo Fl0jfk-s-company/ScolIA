@@ -13,6 +13,7 @@
 
 use crate::internat_nuit::{conflit, db, refus};
 use crate::service::{EntDbError, PgEnt};
+use crate::structure_etab::structure::booleen;
 use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Utc};
 use domain_eleve::DomainError;
@@ -252,6 +253,13 @@ impl PgEnt {
             return Err(refus("message trop long"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if !Self::dem_types_proposes(&mut tx, etab)
+            .await?
+            .iter()
+            .any(|t| t == destinataire_type)
+        {
+            return Err(refus("votre établissement ne propose pas ce destinataire"));
+        }
         let eleve = Self::dem_eleve_du_compte(&mut tx, etab, acteur).await?;
         if let Some(agent) = destinataire_agent_id {
             let ok: bool = sqlx::query_scalar(
@@ -398,6 +406,39 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(())
+    }
+
+    /// Destinataires que l'établissement propose aux élèves (réglages `suivi.parler_*`). Tout décocher laisse
+    /// la vie scolaire : une demande a toujours quelqu'un pour la lire.
+    async fn dem_types_proposes(
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+    ) -> Result<Vec<String>, EntDbError> {
+        let mut proposes = Vec::new();
+        for t in TYPES_DESTINATAIRE {
+            if booleen(&mut *conn, etab, &format!("suivi.parler_{t}")).await? {
+                proposes.push(t.to_string());
+            }
+        }
+        if proposes.is_empty() {
+            proposes.push("cpe".to_string());
+        }
+        Ok(proposes)
+    }
+
+    /// Ce que l'écran de l'élève propose (web et mobile).
+    pub async fn demande_destinataires_proposes(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<String>, EntDbError> {
+        self.dem_exiger(etab, acteur, role, Action::SuiviDemandeEmettre)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l = Self::dem_types_proposes(&mut tx, etab).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(l)
     }
 
     /// Liste des adultes de confiance que l'élève peut choisir (SOC-108, SOC-150).

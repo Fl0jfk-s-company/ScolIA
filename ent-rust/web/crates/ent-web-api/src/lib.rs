@@ -690,6 +690,7 @@ pub use bourses::{
     ReglageMontantsBourse,
 };
 pub use discipline_d2::quotidien as discipline_quotidien;
+pub use discipline_d2::TypePunitionSaisie;
 pub use echanges_ecrans::{
     lien_export_apple, lien_export_onde, lien_export_oneroster, lien_export_parcoursup,
     lien_export_periode, lien_export_sds,
@@ -826,6 +827,7 @@ pub use suivi::{
     RdvEleveDto, ReponseDemandeDto, RetourIpDto, RetourSaisieDto, SituationVeilleDto,
     StatutPreoccupationDto, SuitesIpDto, SuiviPsyDto, TransmissionIpDto, VersionIpDto,
 };
+pub use surete::{RegleSortieNiveau, RegleSortieRegime};
 
 /// Issue d'une connexion par mot de passe.
 #[derive(Clone, Debug, PartialEq)]

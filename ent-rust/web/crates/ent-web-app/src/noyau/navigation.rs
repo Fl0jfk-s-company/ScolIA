@@ -245,6 +245,8 @@ pub const PLANNING_RETENUES: &str = "/web/discipline/retenues";
 pub const OBSERVATIONS_DISCIPLINE: &str = "/web/discipline/observations";
 pub const EXCLUSIONS_DISCIPLINE: &str = "/web/discipline/exclusions";
 pub const CONFISCATIONS: &str = "/web/discipline/confiscations";
+/// Listes de discipline de l'établissement (`discipline.parametrer`).
+pub const CATALOGUE_DISCIPLINE: &str = "/web/discipline/catalogue";
 pub const CONTESTATIONS: &str = "/web/discipline/contestations";
 /// Discipline (D5, D7, D13) : conseil de discipline, effacement et gels, droit d'accès, sanction hors ScolIA.
 pub const CONSEIL_DISCIPLINE: &str = "/web/discipline/conseil";
@@ -642,6 +644,8 @@ pub const VISITEURS: &str = "/web/visiteurs";
 pub const MAIN_COURANTE: &str = "/web/main-courante";
 pub const SURETE: &str = "/web/surete";
 pub const PORTAIL_SORTIES: &str = "/web/portail";
+/// Règles de sortie par niveau et par régime (`sorties.gerer`).
+pub const REGLES_SORTIE: &str = "/web/portail/regles";
 pub const ELEVE_INTROUVABLE: &str = "/web/eleve-introuvable";
 pub const SORTIES_EXCEPTIONNELLES: &str = "/web/sorties-exceptionnelles";
 pub const MESSAGES_BOITES: &str = "/web/messages/boites";

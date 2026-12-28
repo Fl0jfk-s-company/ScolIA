@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,6 +42,7 @@ import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.MODULE_PARLER
 import fr.scolia.mobile.core.ParlerQuelquun
 import fr.scolia.mobile.core.adultesDeConfiance
+import fr.scolia.mobile.core.destinatairesSuivi
 import fr.scolia.mobile.core.faireDemandeSuivi
 import fr.scolia.mobile.core.mesDemandesSuivi
 import fr.scolia.mobile.core.repondreRdvSuivi
@@ -92,10 +94,16 @@ fun EcranParler(modele: AppModele) {
         MessageErreur(erreur)
 
         Chargeur("adultes", modele::sessionPerdue, {
-            Lecture(runCatching { client.adultesDeConfiance() }.getOrDefault(emptyList()), false, System.currentTimeMillis())
-        }) { adultes, _ ->
+            val adultes = runCatching { client.adultesDeConfiance() }.getOrDefault(emptyList())
+            val proposes = runCatching { client.destinatairesSuivi() }.getOrDefault(emptyList())
+            Lecture(adultes to proposes, false, System.currentTimeMillis())
+        }) { (adultes, proposes), _ ->
             Text("À qui veux-tu parler ?", style = MaterialTheme.typography.titleMedium)
-            ParlerQuelquun.destinatairesProposes(adultes.isNotEmpty()).forEach { (code, libelle) ->
+            val choix = ParlerQuelquun.destinatairesProposes(adultes.isNotEmpty(), proposes)
+            LaunchedEffect(choix) {
+                if (choix.none { it.first == destinataire }) choix.firstOrNull()?.let { destinataire = it.first }
+            }
+            choix.forEach { (code, libelle) ->
                 FilterChip(
                     selected = destinataire == code, onClick = { destinataire = code },
                     label = { Text(libelle) }, modifier = Modifier.heightIn(min = 48.dp).testTag("parler-dest-$code"),

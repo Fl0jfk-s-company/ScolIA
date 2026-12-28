@@ -3,6 +3,7 @@ package fr.scolia.mobile.core
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -75,8 +76,13 @@ object ParlerQuelquun {
 
     fun libelleDestinataire(code: String) = DESTINATAIRES.firstOrNull { it.first == code }?.second ?: "Destinataire inconnu"
 
-    /** Les choix proposés : l'adulte de confiance n'apparaît que si l'établissement en a désigné. */
-    fun destinatairesProposes(avecAdultes: Boolean) = DESTINATAIRES.filter { avecAdultes || it.first != "adulte_confiance" }
+    /**
+     * Les choix proposés : ceux de l'établissement (liste vide : inconnue, tous ; le serveur juge) ; l'adulte de
+     * confiance seulement si l'établissement en a désigné.
+     */
+    fun destinatairesProposes(avecAdultes: Boolean, proposes: List<String> = emptyList()) = DESTINATAIRES.filter {
+        (proposes.isEmpty() || it.first in proposes) && (avecAdultes || it.first != "adulte_confiance")
+    }
 
     private val PARIS: ZoneId = ZoneId.of("Europe/Paris")
     private val FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy 'à' HH:mm").withZone(PARIS)
@@ -122,6 +128,10 @@ object ParlerQuelquun {
 
 suspend fun ApiClient.mesDemandesSuivi(): List<MaDemande> =
     get("/suivi/demandes/mes-demandes", ListSerializer(MaDemande.serializer()))
+
+/** `GET /suivi/demandes/destinataires` : les destinataires que l'établissement propose. */
+suspend fun ApiClient.destinatairesSuivi(): List<String> =
+    get("/suivi/demandes/destinataires", ListSerializer(String.serializer()))
 
 suspend fun ApiClient.adultesDeConfiance(): List<AdulteProposable> =
     get("/suivi/demandes/adultes", ListSerializer(AdulteProposable.serializer()))

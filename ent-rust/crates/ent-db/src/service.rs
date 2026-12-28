@@ -107,7 +107,7 @@ use domain_eleve::{
     vue_rdv_famille, AttacherOrdonnancePai,
     GenererCourrierOrientationPsy, GenererResumeFicheSante, Pai, PaiPiece, PaiPieceMeta,
     SignerPaiFamille, UpsertPai,
-    appliquer_regle_niveau_parent, appliquer_regle_regime_parent, normalize_sortie_regime,
+    appliquer_regle_niveau_parent, appliquer_regle_regime_parent,
     plan_controle_sortie_avec_contexte, plan_decider_demande_sortie,
     plan_demander_sortie_exceptionnelle, plan_upsert_autorisation_sortie, plan_upsert_sortie_param,
     plan_upsert_sortie_regle_niveau, plan_upsert_sortie_regle_regime, AutorisationSortie,
@@ -5127,7 +5127,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .await?)
     }
 
-    /// Justifier une absence (socle 1, B3) : vie scolaire (`can_trancher_justificatif`),
+    /// Justifier une absence (socle 1, B3) : droit `absences.justifier`,
     /// responsable lié avec le droit de justifier, ou l'élève **majeur** lui-même.
     /// Un professeur constate l'absence (appel) mais ne la justifie pas.
     /// Constat PM-01 : une famille (parent ou élève) vise-t-elle un élève qui n'est pas le sien ? Le personnel n'est
@@ -5164,7 +5164,10 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         let Some(parsed) = Role::parse(role) else {
             return Ok(false);
         };
-        if parsed.can_trancher_justificatif() {
+        if self
+            .peut_trancher_justificatif(etablissement_id, actor_user_id, role)
+            .await?
+        {
             return Ok(true);
         }
         if parsed == Role::Parent {
@@ -9036,10 +9039,19 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         Ok(())
     }
 
-    pub fn role_can_trancher_justificatif(role: &str) -> bool {
-        Role::parse(role)
-            .map(|r| r.can_trancher_justificatif())
-            .unwrap_or(false)
+    /// Accepter ou refuser un justificatif : le droit « traiter les justificatifs » (`absences.justifier`) pour tout
+    /// l'établissement, qu'il vienne du profil ou d'un rôle que l'établissement a créé.
+    pub async fn peut_trancher_justificatif(
+        &self,
+        etablissement_id: Uuid,
+        actor_user_id: Uuid,
+        role: &str,
+    ) -> Result<bool, EntDbError> {
+        if Role::parse(role).is_none_or(|r| !r.is_staff()) {
+            return Ok(false);
+        }
+        self.a_action_etablissement(etablissement_id, actor_user_id, role, Action::AbsencesJustifier)
+            .await
     }
 
     pub fn role_can_annuler_vers_present(role: &str) -> bool {
@@ -9109,6 +9121,38 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         Ok(planned.absence)
     }
 
+    /// La vie scolaire traite les absences de tous les élèves. Un autre profil qui a reçu le droit de trancher ne
+    /// l'exerce pas sur un élève protégé dont la fiche lui est cachée.
+    async fn exiger_absence_du_perimetre(
+        &self,
+        etablissement_id: Uuid,
+        actor_user_id: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+    ) -> Result<(), EntDbError> {
+        if Role::parse(role).is_some_and(Role::can_trancher_justificatif) {
+            return Ok(());
+        }
+        self.exiger_eleve_visible(etablissement_id, actor_user_id, role, eleve_id)
+            .await
+    }
+
+    async fn exiger_absence_visible(
+        &self,
+        etablissement_id: Uuid,
+        actor_user_id: Uuid,
+        role: &str,
+        absence_id: Uuid,
+    ) -> Result<(), EntDbError> {
+        let absence = self
+            .absences
+            .get(etablissement_id, absence_id)
+            .await?
+            .ok_or(DomainError::NotFound)?;
+        self.exiger_absence_du_perimetre(etablissement_id, actor_user_id, role, absence.eleve_id)
+            .await
+    }
+
     pub async fn accepter_justificatif_for_actor(
         &self,
         etablissement_id: Uuid,
@@ -9117,9 +9161,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         absence_id: Uuid,
         note: Option<String>,
     ) -> Result<Absence, EntDbError> {
-        if !Self::role_can_trancher_justificatif(role) {
+        if !self
+            .peut_trancher_justificatif(etablissement_id, actor_user_id, role)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
+        self.exiger_absence_visible(etablissement_id, actor_user_id, role, absence_id)
+            .await?;
         self.accepter_justificatif(DecisionAbsence {
             etablissement_id,
             absence_id,
@@ -9137,9 +9186,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         absence_id: Uuid,
         note: Option<String>,
     ) -> Result<Absence, EntDbError> {
-        if !Self::role_can_trancher_justificatif(role) {
+        if !self
+            .peut_trancher_justificatif(etablissement_id, actor_user_id, role)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
+        self.exiger_absence_visible(etablissement_id, actor_user_id, role, absence_id)
+            .await?;
         self.refuser_justificatif(DecisionAbsence {
             etablissement_id,
             absence_id,
@@ -9200,12 +9254,6 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?)
     }
 
-    pub fn role_can_gerer_signaux_vs(role: &str) -> bool {
-        Role::parse(role)
-            .map(|r| r.can_trancher_justificatif())
-            .unwrap_or(false)
-    }
-
     pub async fn prendre_en_charge_signal_for_actor(
         &self,
         etablissement_id: Uuid,
@@ -9213,7 +9261,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         actor_user_id: Uuid,
         role: &str,
     ) -> Result<SignalAbsence, EntDbError> {
-        if !Self::role_can_gerer_signaux_vs(role) {
+        if !self
+            .peut_trancher_justificatif(etablissement_id, actor_user_id, role)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let current = self
@@ -9221,6 +9272,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .get(etablissement_id, signal_id)
             .await?
             .ok_or(DomainError::NotFound)?;
+        self.exiger_absence_du_perimetre(etablissement_id, actor_user_id, role, current.eleve_id)
+            .await?;
         let updated = plan_prendre_en_charge_signal(
             &current,
             &PrendreEnChargeSignal {
@@ -9255,7 +9308,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         role: &str,
         note: String,
     ) -> Result<SignalAbsence, EntDbError> {
-        if !Self::role_can_gerer_signaux_vs(role) {
+        if !self
+            .peut_trancher_justificatif(etablissement_id, actor_user_id, role)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let current = self
@@ -9263,6 +9319,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .get(etablissement_id, signal_id)
             .await?
             .ok_or(DomainError::NotFound)?;
+        self.exiger_absence_du_perimetre(etablissement_id, actor_user_id, role, current.eleve_id)
+            .await?;
         let updated = plan_clore_signal_absence(
             &current,
             &CloreSignalAbsence {
@@ -12157,23 +12215,16 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 .get(planned.etablissement_id, planned.eleve_id)
                 .await?
                 .ok_or(DomainError::NotFound)?;
-            if let Some(niveau) =
-                niveau_depuis_classe_ou_mef(eleve.classe.as_deref(), eleve.mef.as_deref())
-            {
-                let regle = self
-                    .sorties
-                    .get_regle_niveau(planned.etablissement_id, &normalize_niveau(&niveau))
-                    .await?;
-                planned = appliquer_regle_niveau_parent(planned, regle.as_ref())?;
-            }
-            if let Some(reg) = eleve.regime.as_deref() {
-                let code = normalize_sortie_regime(reg);
-                let regle = self
-                    .sorties
-                    .get_regle_regime(planned.etablissement_id, &code)
-                    .await?;
-                planned = appliquer_regle_regime_parent(planned, regle.as_ref())?;
-            }
+            let (niveau, regime) = self
+                .regles_eleve(
+                    planned.etablissement_id,
+                    eleve.classe.as_deref(),
+                    eleve.mef.as_deref(),
+                    eleve.regime.as_deref(),
+                )
+                .await?;
+            planned = appliquer_regle_niveau_parent(planned, niveau.as_ref())?;
+            planned = appliquer_regle_regime_parent(planned, regime.as_ref())?;
         }
         self.sorties.upsert_autorisation(&planned).await?;
         if is_parent {
