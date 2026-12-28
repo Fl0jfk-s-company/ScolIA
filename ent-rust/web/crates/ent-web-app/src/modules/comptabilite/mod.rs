@@ -5,6 +5,7 @@
 
 mod budget;
 mod cloture;
+mod ddfip;
 mod etats;
 mod fec;
 mod immobilisations;
@@ -30,6 +31,7 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use budget::Budget;
 use cloture::Cloture;
+use ddfip::EnvoiDdfip;
 use etats::Etats;
 use fec::FecConserves;
 use immobilisations::Immobilisations;
@@ -117,6 +119,7 @@ pub fn PageEcritures() -> impl IntoView {
                 <BalanceCabinet exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <DossierRevision exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <Cloture exercice=exercice rev=budget_rev ecriture=ecriture/>
+                <EnvoiDdfip exercice=exercice/>
                 <FecConserves exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <Immobilisations exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <Plan plan=plan ecriture=ecriture/>

@@ -29,6 +29,10 @@ pub fn routes() -> Router<AppState> {
             "/obligations/honorabilite/adultes/{id}/retrait",
             post(retirer),
         )
+        .route(
+            "/obligations/comptes-ddfip/{exercice}",
+            get(ddfip).post(ddfip_noter),
+        )
         .route("/obligations/mairie", get(liste))
         .route("/obligations/mairie/envois", post(envoi))
 }
@@ -105,6 +109,38 @@ async fn retirer(
     vide(
         st.ent
             .hono_retirer_adulte_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await,
+    )
+}
+
+async fn ddfip(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(exercice): Path<Uuid>,
+) -> Res<Json<EnvoiDdfipDto>> {
+    json(
+        st.ent
+            .ddfip_envoi_for_actor(s.etablissement_id, s.user_id, &s.role, exercice)
+            .await,
+    )
+}
+
+async fn ddfip_noter(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(exercice): Path<Uuid>,
+    Json(b): Json<NoterEnvoiDdfipBody>,
+) -> Res<StatusCode> {
+    vide(
+        st.ent
+            .ddfip_noter_envoi_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                exercice,
+                &b,
+                Utc::now(),
+            )
             .await,
     )
 }

@@ -2,8 +2,8 @@
 
 use chrono::NaiveDate;
 use ent_types::obligations::{
-    AdulteHonorabiliteDto, EnvoiMairieBody, ListeMairieDto, NouvelAdulteBody,
-    ReglageHonorabiliteDto, VerificationHonorabiliteBody,
+    AdulteHonorabiliteDto, EnvoiDdfipDto, EnvoiMairieBody, ListeMairieDto, NoterEnvoiDdfipBody,
+    NouvelAdulteBody, ReglageHonorabiliteDto, VerificationHonorabiliteBody,
 };
 use uuid::Uuid;
 
@@ -66,6 +66,27 @@ impl ApiClient {
     pub async fn mairie_noter_envoi(&self, b: &EnvoiMairieBody) -> Result<(), ApiError> {
         self.obligations_envoyer("/obligations/mairie/envois", Some(corps(b)?))
             .await
+    }
+
+    pub async fn envoi_ddfip(&self, exercice: Uuid) -> Result<EnvoiDdfipDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/obligations/comptes-ddfip/{exercice}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn noter_envoi_ddfip(
+        &self,
+        exercice: Uuid,
+        b: &NoterEnvoiDdfipBody,
+    ) -> Result<(), ApiError> {
+        self.obligations_envoyer(
+            &format!("/obligations/comptes-ddfip/{exercice}"),
+            Some(corps(b)?),
+        )
+        .await
     }
 
     async fn obligations_envoyer(
