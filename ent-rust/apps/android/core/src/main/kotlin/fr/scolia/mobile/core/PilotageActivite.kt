@@ -42,7 +42,7 @@ data class PublicationChiffres(
 )
 
 object PilotageActivite {
-    val MODULE = Module("PILOTAGE_ACTIVITE", "Mon activité", 216, "personne")
+    val MODULE = Module("PILOTAGE_ACTIVITE", "Mon activité", 89, "personne")
 
     /** Personnel qui a le droit de consulter sa propre activité ; le serveur ne rend jamais celle d'un autre. */
     val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.PERSONNEL && c.a("pilotage.mon_activite") }
@@ -63,7 +63,7 @@ object PilotageActivite {
 }
 
 object PilotageChiffres {
-    val MODULE = Module("PILOTAGE_CHIFFRES", "L'établissement en chiffres", 101, "liste")
+    val MODULE = Module("PILOTAGE_CHIFFRES", "L'établissement en chiffres", 96, "liste")
 
     /**
      * Personnel qui a déjà l'accès au pilotage (`pilotage.lire`). La route est ouverte à tout compte et ne rend que des chiffres

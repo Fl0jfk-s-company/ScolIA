@@ -50,7 +50,7 @@ data class EtapeSaisie(val code: String, val note: String)
 data class ClotureRecherche(val issue: String, @SerialName("compte_rendu") val compteRendu: String)
 
 object EleveIntrouvable {
-    val MODULE = Module("ELEVE_INTROUVABLE", "Élève introuvable", 115, "personne")
+    val MODULE = Module("ELEVE_INTROUVABLE", "Élève introuvable", 94, "personne")
 
     /** `accueil.alerte` ou `sorties.controler`, portée établissement. */
     val DECLARATION: DeclarationModule =

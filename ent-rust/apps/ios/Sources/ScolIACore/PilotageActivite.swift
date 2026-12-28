@@ -42,8 +42,8 @@ public struct PublicationChiffres: Decodable, Equatable, Sendable, Identifiable 
 }
 
 public extension Module {
-    static let pilotageActivite = Module(id: "pilotageActivite", titre: "Mon activité", ordre: 216, symbole: "person.crop.circle")
-    static let pilotageChiffres = Module(id: "pilotageChiffres", titre: "L'établissement en chiffres", ordre: 101, symbole: "chart.bar")
+    static let pilotageActivite = Module(id: "pilotageActivite", titre: "Mon activité", ordre: 89, symbole: "person.crop.circle")
+    static let pilotageChiffres = Module(id: "pilotageChiffres", titre: "L'établissement en chiffres", ordre: 96, symbole: "chart.bar")
 }
 
 public extension ApiClient {

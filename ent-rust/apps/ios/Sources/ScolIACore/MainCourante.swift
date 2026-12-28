@@ -40,7 +40,7 @@ public struct FaitMainCouranteBody: Codable, Equatable, Sendable {
 }
 
 public extension Module {
-    static let mainCourante = Module(id: "mainCourante", titre: "Main courante", ordre: 139, symbole: "book")
+    static let mainCourante = Module(id: "mainCourante", titre: "Main courante", ordre: 91, symbole: "book")
 }
 
 public enum MainCourante {

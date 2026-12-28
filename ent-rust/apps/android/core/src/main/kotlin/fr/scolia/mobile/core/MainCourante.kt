@@ -50,7 +50,7 @@ data class FaitMainCouranteBody(
 )
 
 object MainCourante {
-    val MODULE = Module("MAIN_COURANTE", "Main courante", 139, "valide")
+    val MODULE = Module("MAIN_COURANTE", "Main courante", 91, "valide")
 
     val DECLARATION: DeclarationModule = declarer(MODULE, 12) { c -> c.profil == Profil.PERSONNEL && c.aEtablissement("accueil.main_courante") }
 

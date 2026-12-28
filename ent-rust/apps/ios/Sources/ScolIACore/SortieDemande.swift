@@ -19,7 +19,7 @@ public struct DemandeSortieBody: Codable, Equatable, Sendable {
 }
 
 public extension Module {
-    static let sortieDemande = Module(id: "sortieDemande", titre: "Sortie exceptionnelle", ordre: 116, symbole: "figure.walk")
+    static let sortieDemande = Module(id: "sortieDemande", titre: "Sortie exceptionnelle", ordre: 93, symbole: "figure.walk")
 }
 
 public enum SortieDemande {

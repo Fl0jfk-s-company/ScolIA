@@ -64,7 +64,7 @@ public struct ClotureRecherche: Codable, Equatable, Sendable {
 }
 
 public extension Module {
-    static let eleveIntrouvable = Module(id: "eleveIntrouvable", titre: "Élève introuvable", ordre: 115, symbole: "magnifyingglass.circle")
+    static let eleveIntrouvable = Module(id: "eleveIntrouvable", titre: "Élève introuvable", ordre: 94, symbole: "magnifyingglass.circle")
 }
 
 public enum EleveIntrouvable {

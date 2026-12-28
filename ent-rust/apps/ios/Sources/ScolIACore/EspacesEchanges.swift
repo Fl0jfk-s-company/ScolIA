@@ -171,7 +171,7 @@ public extension ApiClient {
 
 extension Module {
     /// Ce qu'on m'a remis et mon portfolio (élève et famille).
-    public static let casier = Module(id: "casier", titre: "Casier et portfolio", ordre: 103, symbole: "tray")
+    public static let casier = Module(id: "casier", titre: "Casier et portfolio", ordre: 97, symbole: "tray")
 }
 
 extension DeclarationModule {

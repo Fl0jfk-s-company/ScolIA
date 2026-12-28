@@ -22,7 +22,7 @@ data class DemandeSortie(
 data class DemandeSortieBody(val jour: String, val creneau: String, val motif: String)
 
 object SortieDemande {
-    val MODULE = Module("SORTIE_DEMANDE", "Sortie exceptionnelle", 116, "personne")
+    val MODULE = Module("SORTIE_DEMANDE", "Sortie exceptionnelle", 93, "personne")
 
     val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.FAMILLE }
 

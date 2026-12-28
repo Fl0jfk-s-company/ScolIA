@@ -38,7 +38,7 @@ public struct DeclarationEnregistree: Codable, Equatable, Sendable {
 }
 
 public extension Module {
-    static let appelParent = Module(id: "appelParent", titre: "Appel d'un parent", ordre: 128, symbole: "phone")
+    static let appelParent = Module(id: "appelParent", titre: "Appel d'un parent", ordre: 92, symbole: "phone")
 }
 
 public enum AppelParent {

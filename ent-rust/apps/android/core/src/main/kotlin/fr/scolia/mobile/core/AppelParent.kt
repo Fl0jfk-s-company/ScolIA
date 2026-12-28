@@ -39,7 +39,7 @@ data class DeclarationEnregistree(val id: String)
 
 /** Logique d'écran pure (testée hors Android). */
 object AppelParent {
-    val MODULE = Module("APPEL_PARENT", "Appel d'un parent", 128, "personne")
+    val MODULE = Module("APPEL_PARENT", "Appel d'un parent", 92, "personne")
 
     const val ACTION = "absences.declarer"
     const val COMMENTAIRE_MAX = 1000
