@@ -29,13 +29,13 @@ async fn reprise_apercu_confirmation_rejeu_sans_rien_effacer() {
         }
     };
     sqlx::query("INSERT INTO ent_eleve_dispositif (id, etablissement_id, eleve_id, kind, date_debut, date_revision)
-                 VALUES ($1, $2, $3, 'pps', current_date - 100, current_date + 20)")
+                 VALUES ($1, $2, $3, 'pps', ent_aujourdhui_etab($2) - 100, ent_aujourdhui_etab($2) + 20)")
         .bind(dispositif).bind(etab).bind(tom).execute(pool).await.unwrap();
     sqlx::query("INSERT INTO ent_aesh_affectation (id, etablissement_id, eleve_id, aesh_nom, heures_hebdo, date_debut, affecte_par_user_id)
-                 VALUES ($1, $2, $3, 'Mme Ancienne', 6, current_date - 100, $4)")
+                 VALUES ($1, $2, $3, 'Mme Ancienne', 6, ent_aujourdhui_etab($2) - 100, $4)")
         .bind(aesh).bind(etab).bind(tom).bind(dir).execute(pool).await.unwrap();
     sqlx::query("INSERT INTO ent_equipe_reunion (id, etablissement_id, eleve_id, dispositif_id, kind, date_reunion, statut, compte_rendu, cree_par_user_id)
-                 VALUES ($1, $2, $3, $4, 'equipe_suivi', current_date - 30, 'tenue', 'Point fait avec la famille.', $5)")
+                 VALUES ($1, $2, $3, $4, 'equipe_suivi', ent_aujourdhui_etab($2) - 30, 'tenue', 'Point fait avec la famille.', $5)")
         .bind(reunion).bind(etab).bind(tom).bind(dispositif).bind(dir).execute(pool).await.unwrap();
 
     assert!(interdit(ent.inclusion_reprise_apercu_for_actor(etab, prof, "prof").await));
@@ -73,7 +73,7 @@ async fn reprise_apercu_confirmation_rejeu_sans_rien_effacer() {
     let actives = || async {
         sqlx::query_scalar::<_, i64>(
             "SELECT count(*) FROM ent_aesh_affectation WHERE etablissement_id = $1 AND eleve_id = $2 AND aesh_user_id = $3
-                AND (date_fin IS NULL OR date_fin >= current_date)")
+                AND (date_fin IS NULL OR date_fin >= ent_aujourdhui_etab($1))")
             .bind(etab).bind(tom).bind(cpe).fetch_one(pool).await.unwrap()
     };
     assert!(actives().await >= 1);

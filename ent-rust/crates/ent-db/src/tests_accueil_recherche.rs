@@ -106,7 +106,7 @@ async fn eleve_mineur_ne_demande_pas_sa_propre_sortie() {
             domain_eleve::DemanderSortieExceptionnelle {
                 etablissement_id: etab,
                 eleve_id: eleve,
-                jour: Utc::now().date_naive() + chrono::Duration::days(1),
+                jour: domain_eleve::horloge::jour_paris() + chrono::Duration::days(1),
                 creneau: domain_eleve::SortieCreneau::Matin,
                 motif: "RDV".into(),
                 actor_user_id: user,
@@ -121,7 +121,7 @@ async fn eleve_mineur_ne_demande_pas_sa_propre_sortie() {
             domain_eleve::DemanderSortieExceptionnelle {
                 etablissement_id: etab,
                 eleve_id: eleve,
-                jour: Utc::now().date_naive() + chrono::Duration::days(1),
+                jour: domain_eleve::horloge::jour_paris() + chrono::Duration::days(1),
                 creneau: domain_eleve::SortieCreneau::Matin,
                 motif: "RDV".into(),
                 actor_user_id: acteur,

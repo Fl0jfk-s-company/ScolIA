@@ -1168,3 +1168,5 @@ Plage **7260-7289** réservée à ce fil. **7260** et **7261** (portails P7 à P
 **7270** `journal_effacements_restauration` (où en est la base par rapport au journal des effacements gardé hors d'elle ; deux tables techniques sans établissement, une table sous RLS). **7271** `conservation_revenus_deux_personnes` (fonction `cons_eleve_present`, réglage `rgp_reglage.suppression_deux_personnes`, 1 par défaut). **7272** `rejeu_effacements_gardes` (contre-revue : gardes photo et coordonnées admettant le rejeu, scolarité à venir dans `cons_eleve_present`). **7273** `journal_effacements_temoin` (témoin du stockage, dernière vérification, confirmation de chaque effacement).
 
 **7895** `paquet16_search_path` (assemblage du paquet 16) : fige le chemin de recherche de six fonctions (règle T1) ; rejouable.
+
+**7896** `paquet17_search_path` (assemblage du paquet 17) : fige le chemin de recherche de `ent_asd_export_trace_garde` (règle T1) ; rejouable.

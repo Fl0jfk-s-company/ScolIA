@@ -103,7 +103,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_agenda_campagne_attente", &["id"], "inscription en liste d'attente d'une campagne : état éphémère propre à la fiche (garde d'unicité par hôte et par enfant), jamais rejoué pour l'élève conservé"),
     dc("ent_agenda_rdv", &["id"], "t.statut IN ('demande', 'propose', 'confirme', 'a_revoir')"),
     d("ent_agenda_session_inscription", &["id"]),
-    d("ent_agenda_session_voeu", &["session_id", "depose_par_user_id", "rang"]),
+    d("ent_agenda_session_voeu", &["id"]),
     r("ent_alternance_exception", &["id"], "exception individuelle au calendrier d'alternance (socle 51, PBA6) : motivée et datée, reste sur la fiche concernée"),
     r("ent_alternance_exception_journal", &["id"], "trace en ajout seul des exceptions d'alternance (socle 51, PBA6, 3029) : reste sur la fiche concernée"),
     d("ent_amenagement", &["id"]),
