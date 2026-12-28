@@ -47,6 +47,7 @@ private struct SalleVisioVue: View {
         }
         .padding()
         .task { await entrer() }
+        .onDisappear { Task { await salle.disconnect() } }
     }
 
     private var distante: VideoTrack? {

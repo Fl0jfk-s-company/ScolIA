@@ -241,6 +241,8 @@ private struct FilCollegues: View {
     @State private var aVoir: ColPiece?
     @State private var photo: PhotosPickerItem?
     @State private var choixDocument = false
+    @State private var demanderAppel = false
+    @State private var appel: SourceVisio?
 
     var body: some View {
         ScrollViewReader { defilement in
@@ -262,7 +264,19 @@ private struct FilCollegues: View {
         .navigationTitle(conversation.nom)
         .navigationBarTitleDisplayMode(.inline)
         .masqueSiCapture()
-        .toolbar { Button("Membres et avis") { membres = true } }
+        .toolbar {
+            Button("Appeler") { demanderAppel = true }
+            Button("Membres et avis") { membres = true }
+        }
+        .confirmationDialog("Appeler en visio ?", isPresented: $demanderAppel, titleVisibility: .visible) {
+            Button("Appeler") { appel = .appeler(conversationId: conversation.id) }
+            Button("Annuler", role: .cancel) {}
+        } message: {
+            Text("Les membres de « \(conversation.nom) » seront sonnés.")
+        }
+        .navigationDestination(item: $appel) { s in
+            SalleSeance(modele: modele, source: s) { appel = nil }
+        }
         // Relecture tant que le fil est affiché au premier plan.
         .task(id: "\(releve)#\(phase == .active)") { await relire() }
         .onChange(of: photo) { _, item in

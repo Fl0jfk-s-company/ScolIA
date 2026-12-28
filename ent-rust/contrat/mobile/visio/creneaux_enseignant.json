@@ -1,0 +1,18 @@
+{
+  "corps": [
+    {
+      "creneau_id": "00000000-0000-0000-0000-000000000007",
+      "debut": "2026-12-28T17:00:00Z",
+      "eleve_nom": "Durand",
+      "eleve_prenom": "Lina",
+      "enseignant_nom": "Claire Martin",
+      "enseignant_user_id": "00000000-0000-0000-0000-000000000009",
+      "fin": "2026-12-28T17:15:00Z",
+      "rencontre_id": "00000000-0000-0000-0000-000000000008",
+      "responsable_nom": "Paul Durand",
+      "statut": "reserve"
+    }
+  ],
+  "route": "GET /rencontres/mes-creneaux",
+  "statut": 200
+}

@@ -82,3 +82,51 @@ async fn exporter(State(st): State<AppState>, s: EntSession, Query(p): Query<Per
         x.contenu,
     ))
 }
+
+#[cfg(test)]
+mod tests_contrat_mobile {
+    use crate::dto::EleveDto;
+    use std::path::PathBuf;
+    use uuid::Uuid;
+
+    /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que le serveur sérialise.
+    /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
+    fn verifier(nom: &str, route: &str, statut: u16, corps: serde_json::Value) {
+        let attendu = serde_json::json!({ "route": route, "statut": statut, "corps": corps });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../contrat/mobile/accident_eleve/{nom}.json"));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}"))).unwrap();
+        assert_eq!(lu, attendu, "fixture {nom}");
+    }
+
+    #[test]
+    fn fixtures_mobiles_identiques_aux_types() {
+        let eleve = EleveDto {
+            id: Uuid::from_u128(1),
+            etablissement_id: Uuid::from_u128(2),
+            nom: "Durand".into(),
+            prenom: "Lina".into(),
+            ine: None,
+            sexe: None,
+            date_naissance: None,
+            numero_badge: None,
+            redoublant: None,
+            status: "actif".into(),
+            classe: Some("5e B".into()),
+            regime: None,
+            mef: None,
+            site: None,
+            date_entree: None,
+            date_sortie: None,
+            motif_sortie: None,
+            masques: Vec::new(),
+        };
+        verifier("eleves", "GET /eleves/search", 200, serde_json::to_value(vec![eleve]).unwrap());
+        verifier("declarer", "POST /sante/accidents", 204, serde_json::Value::Null);
+    }
+}

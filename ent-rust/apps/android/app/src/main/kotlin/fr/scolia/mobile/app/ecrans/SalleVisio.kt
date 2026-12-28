@@ -34,7 +34,7 @@ import io.livekit.android.room.track.VideoTrack
 import kotlinx.coroutines.launch
 
 /**
- * Salle de visioconférence d'un rendez-vous (socle 33) avec le SDK LiveKit natif. L'adresse et le jeton viennent d'être
+ * Salle de visioconférence (socle 33 : rendez-vous, cours, réunion, appel) avec le SDK LiveKit natif. L'adresse et le jeton viennent d'être
  * rendus par le serveur : ils ne vont que dans `connect`, jamais dans l'état sauvegardé, un journal ou un message.
  * Micro et caméra sont demandés à l'entrée ; refusés, on rejoint en simple écoute. [quitter] ferme la salle.
  */
@@ -103,7 +103,7 @@ fun SalleVisio(url: String, jeton: String, quitter: () -> Unit) {
             factory = { c -> TextureViewRenderer(c).also { salle.initVideoRenderer(it); rendu = it } },
             modifier = Modifier.fillMaxWidth().height(260.dp).testTag("visio-video"),
         )
-        if (piste == null && connecte) Text("En attente de l'enseignant…")
+        if (piste == null && connecte) Text("En attente de votre interlocuteur…")
         MessageErreur(erreur)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(

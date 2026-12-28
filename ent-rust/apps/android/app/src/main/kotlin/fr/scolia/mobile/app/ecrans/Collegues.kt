@@ -72,6 +72,7 @@ import fr.scolia.mobile.core.ColPieceBody
 import fr.scolia.mobile.core.Collegues
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.Lecture
+import fr.scolia.mobile.core.SourceVisio
 import fr.scolia.mobile.core.colAnnuaire
 import fr.scolia.mobile.core.colConversations
 import fr.scolia.mobile.core.colCorriger
@@ -326,6 +327,13 @@ private fun FilCollegues(modele: AppModele, moi: String, conversation: ColConver
     var membres by remember { mutableStateOf(false) }
     var aVoir by remember { mutableStateOf<ColPiece?>(null) }
     val defilement = rememberLazyListState()
+    var demanderAppel by remember { mutableStateOf(false) }
+    var appel by remember { mutableStateOf(false) }
+
+    if (appel) {
+        SalleSeance(modele, SourceVisio.Appeler(conversation.id)) { appel = false }
+        return
+    }
 
     fun choisie(uri: Uri?) {
         if (uri == null) return
@@ -401,6 +409,7 @@ private fun FilCollegues(modele: AppModele, moi: String, conversation: ColConver
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = retour, modifier = Modifier.heightIn(min = 48.dp)) { Text("‹ Collègues") }
+            TextButton(onClick = { demanderAppel = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("col-appeler")) { Text("Appeler") }
             TextButton(onClick = { membres = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("col-membres")) { Text("Membres et avis") }
         }
         Titre(conversation.nom)
@@ -485,6 +494,14 @@ private fun FilCollegues(modele: AppModele, moi: String, conversation: ColConver
         }
     }
 
+    if (demanderAppel) AlertDialog(
+        properties = DIALOGUE_SECURISE,
+        onDismissRequest = { demanderAppel = false },
+        title = { Text("Appeler en visio ?") },
+        text = { Text("Les membres de « ${conversation.nom} » seront sonnés.") },
+        confirmButton = { TextButton(onClick = { demanderAppel = false; appel = true }) { Text("Appeler") } },
+        dismissButton = { TextButton(onClick = { demanderAppel = false }) { Text("Annuler") } },
+    )
     if (confirmer) AlertDialog(
         properties = DIALOGUE_SECURISE,
         onDismissRequest = { confirmer = false },

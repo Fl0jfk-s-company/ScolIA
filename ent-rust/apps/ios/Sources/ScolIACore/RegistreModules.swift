@@ -147,6 +147,8 @@ public enum RegistreModules {
             PilotageChiffres.declaration,
             ClassementScans.declaration,
             Atsem.declaration,
+            Visio.declaration,
+            AccidentEleve.declaration,
             MesRendezVous.declaration,
             Reunions.declaration,
             SeancesPlaces.declaration,

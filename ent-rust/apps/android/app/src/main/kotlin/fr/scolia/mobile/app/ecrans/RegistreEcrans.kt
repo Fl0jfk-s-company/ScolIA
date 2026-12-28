@@ -148,6 +148,8 @@ object RegistreEcrans {
         ecranPilotageChiffres,
         ecranClassementScans,
         ecranAtsem,
+        ecranVisio,
+        ecranAccidentEleve,
         ecranMesRendezVous,
         ecranReunions,
         ecranSeancesPlaces,

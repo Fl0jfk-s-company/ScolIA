@@ -1,0 +1,12 @@
+{
+  "corps": {
+    "etat": "admis",
+    "jeton": "jeton-de-test",
+    "role": "hote",
+    "salle": "seance-0001",
+    "session_id": "00000000-0000-0000-0000-000000000004",
+    "url": "wss://visio.scolia.fr"
+  },
+  "route": "POST /visio/salles/{contexte}/{id}/rejoindre",
+  "statut": 200
+}

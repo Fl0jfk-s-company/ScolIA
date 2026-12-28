@@ -149,6 +149,8 @@ object RegistreModules {
         PilotageChiffres.DECLARATION,
         ClassementScans.DECLARATION,
         Atsem.DECLARATION,
+        Visio.DECLARATION,
+        AccidentEleve.DECLARATION,
         MesRendezVous.DECLARATION,
         Reunions.DECLARATION,
         SeancesPlaces.DECLARATION,
