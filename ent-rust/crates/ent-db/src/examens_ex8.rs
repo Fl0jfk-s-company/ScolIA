@@ -98,6 +98,22 @@ const COPIES_SQL: &str = "SELECT k.id, k.numero_anonyme, c.eleve_id, k.etat, k.c
        FROM ent_exa_copie k JOIN ent_exa_candidat c ON c.etablissement_id = k.etablissement_id AND c.id = k.candidat_id
       WHERE k.etablissement_id = $1 AND k.epreuve_id = $2";
 
+/// Vrai quand le règlement d'examen interdit cette copie à ce correcteur : il enseigne aujourd'hui à l'élève,
+/// dans la matière de l'épreuve si elle en a une.
+async fn correcteur_interdit(conn: &mut sqlx::PgConnection, etab: Uuid, copie: Uuid, correcteur: Uuid) -> Result<bool, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT NOT COALESCE((SELECT correction_propres_eleves FROM ent_exa_regle WHERE etablissement_id = $1), true)
+            AND EXISTS (SELECT 1 FROM ent_exa_copie k
+                  JOIN ent_exa_candidat c ON c.etablissement_id = k.etablissement_id AND c.id = k.candidat_id
+                  JOIN ent_exa_epreuve ep ON ep.etablissement_id = k.etablissement_id AND ep.id = k.epreuve_id
+                  JOIN ent_service_enseignement s ON s.etablissement_id = k.etablissement_id AND s.prof_user_id = $3
+                       AND s.etat IN ('prevu', 'ouvert') AND (ep.matiere_id IS NULL OR s.matiere_id = ep.matiere_id)
+                  CROSS JOIN LATERAL ent_public_cours_jour(s.etablissement_id, $4, s.cours_id) p
+                 WHERE k.etablissement_id = $1 AND k.id = $2 AND p.eleve_id = c.eleve_id)")
+        .bind(etab).bind(copie).bind(correcteur).bind(domain_eleve::horloge::jour_paris())
+        .fetch_one(conn).await.map_err(db)
+}
+
 impl PgEnt {
     /// Ouvre les copies des candidats qui ont rendu la leur (idempotent) ; rend le nombre de copies créées.
     pub async fn examens_copies_ouvrir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, epreuve: Uuid) -> Result<i64, EntDbError> {
@@ -175,17 +191,30 @@ impl PgEnt {
             charge.push((*c, n));
         }
         let libres: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM ent_exa_copie WHERE etablissement_id = $1 AND epreuve_id = $2 AND etat = 'rendue' ORDER BY id").bind(etab).bind(epreuve).fetch_all(&mut *tx).await.map_err(db)?;
+        let mut reparties = 0i64;
         for copie in &libres {
-            let i = (0..charge.len()).min_by_key(|i| (charge[*i].1, *i)).unwrap_or(0);
+            // Si l'établissement l'interdit, un professeur ne reçoit pas la copie d'un de ses élèves ; faute de
+            // correcteur possible, la copie reste à répartir.
+            let mut choix: Option<usize> = None;
+            for i in 0..charge.len() {
+                if choix.is_some_and(|j| charge[j].1 <= charge[i].1) {
+                    continue;
+                }
+                if !correcteur_interdit(&mut tx, etab, *copie, charge[i].0).await? {
+                    choix = Some(i);
+                }
+            }
+            let Some(i) = choix else { continue };
             charge[i].1 += 1;
+            reparties += 1;
             sqlx::query("UPDATE ent_exa_copie SET etat = 'repartie', correcteur_id = $3, reparti_par = $4, reparti_le = now() WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab).bind(copie).bind(charge[i].0).bind(acteur).execute(&mut *tx).await.map_err(erreur_garde)?;
         }
-        if !libres.is_empty() {
+        if reparties > 0 {
             exa_evenement(&mut tx, etab, types::COPIES_REPARTIES, epreuve, acteur).await?;
         }
         tx.commit().await.map_err(db)?;
-        Ok(libres.len() as i64)
+        Ok(reparties)
     }
 
     /// Réaffecte une copie répartie, non corrigée, à un autre correcteur.
@@ -194,6 +223,9 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if !est_personnel(&mut tx, etab, correcteur).await? {
             return Err(refus(RefusMetier::Invalide, "Un correcteur doit être un membre du personnel de l'établissement."));
+        }
+        if correcteur_interdit(&mut tx, etab, copie, correcteur).await? {
+            return Err(refus(RefusMetier::Invalide, "Les règles d'examen interdisent à un professeur de corriger ses propres élèves."));
         }
         let n = sqlx::query("UPDATE ent_exa_copie SET correcteur_id = $3, reparti_par = $4, reparti_le = now() WHERE etablissement_id = $1 AND id = $2 AND etat = 'repartie'")
             .bind(etab).bind(copie).bind(correcteur).bind(acteur).execute(&mut *tx).await.map_err(erreur_garde)?.rows_affected();

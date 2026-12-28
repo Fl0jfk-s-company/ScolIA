@@ -88,7 +88,8 @@ fn FormulaireRegles(r: ReglesDto, version: RwSignal<u32>) -> impl IntoView {
     let j2 = RwSignal::new(b.rappel_j2.clone());
     let correction = RwSignal::new(b.correction_propres_eleves);
     let anonymat = RwSignal::new(b.anonymat_defaut);
-    let simulation = RwSignal::new(b.simulation_dnb_familles);
+    // Pas encore de simulation de brevet côté familles : la case n'est pas montrée, la valeur est conservée.
+    let simulation = b.simulation_dnb_familles;
     let copie = RwSignal::new(b.copie_convocation_majeur);
     let erreur = RwSignal::new(None::<String>);
     let peut = Memo::new(move |_| moteur.get().a("examens.parametrer"));
@@ -99,7 +100,7 @@ fn FormulaireRegles(r: ReglesDto, version: RwSignal<u32>) -> impl IntoView {
             correction_propres_eleves: correction.get_untracked(),
             anonymat_defaut: anonymat.get_untracked(),
             gel: gel.get_untracked(),
-            simulation_dnb_familles: simulation.get_untracked(),
+            simulation_dnb_familles: simulation,
             copie_convocation_majeur: copie.get_untracked(),
             rappel_j1: j1.get_untracked(),
             rappel_j2: j2.get_untracked(),
@@ -124,14 +125,12 @@ fn FormulaireRegles(r: ReglesDto, version: RwSignal<u32>) -> impl IntoView {
             <RetourEcriture ecriture=ecriture/>
             <form class="exa-formulaire" on:submit=soumettre novalidate=true>
                 <ChampTexte id="exa-r-retard" libelle="Retard admis à l'épreuve (minutes)" valeur=retard genre="number"
-                    desactive=Signal::derive(move || !peut.get()) aide="Au-delà, le candidat n'est plus admis en salle."/>
-                <ChampTexte id="exa-r-gel" libelle="Gel du sujet (jours avant l'épreuve)" valeur=gel genre="number"
-                    desactive=Signal::derive(move || !peut.get()) aide="Après ce délai, le sujet ne se modifie plus."/>
+                    desactive=Signal::derive(move || !peut.get()) aide="Au-delà, le pointage le signale aux surveillants, qui décident avec la direction."/>
+                <ChampTexte id="exa-r-gel" libelle="Gel du sujet (jours avant l'épreuve, 30 au plus)" valeur=gel genre="number"
+                    desactive=Signal::derive(move || !peut.get()) aide="Passé ce délai, les sujets non gelés sont signalés « À geler »."/>
                 <Case id="exa-r-correction" libelle="Les professeurs peuvent corriger les copies de leurs propres élèves" coche=correction
                     desactive=Signal::derive(move || !peut.get())/>
                 <Case id="exa-r-anonymat" libelle="Copies anonymes par défaut" coche=anonymat desactive=Signal::derive(move || !peut.get())/>
-                <Case id="exa-r-simulation" libelle="Montrer aux familles les simulations de brevet" coche=simulation
-                    desactive=Signal::derive(move || !peut.get())/>
                 <Case id="exa-r-copie" libelle="Envoyer aussi la convocation à l'élève majeur" coche=copie desactive=Signal::derive(move || !peut.get())/>
                 <ChampTexte id="exa-r-j1" libelle="Premier rappel de signature (jours avant)" valeur=j1 genre="number"
                     desactive=Signal::derive(move || !peut.get())/>

@@ -149,6 +149,7 @@ fn LigneSujet(s: SujetExamen, ecriture: Ecriture) -> impl IntoView {
         <li class="jvs-ligne exa-ligne">
             <h3 class="exa-ligne__titre">{format!("{}, version {}", libelle_variante(&s.variante), s.version)}</h3>
             <Badge libelle=libelle_etat_sujet(&etat) ton=if compromis { TonEtat::Mal } else { TonEtat::Neutre }/>
+            {s.gel_a_faire.then(|| view! { <Badge libelle="À geler" ton=TonEtat::Avertissement/> })}
             <p class="texte-attenue">{format!("Déposé le {}", date_heure_paris(s.depose_le))}</p>
             {s.publie_le.map(|d| view! { <p>{format!("Publié aux élèves le {}", date_heure_paris(d))}</p> })}
             {move || reference.get().map(|r| view! { <p>{r}</p> })}

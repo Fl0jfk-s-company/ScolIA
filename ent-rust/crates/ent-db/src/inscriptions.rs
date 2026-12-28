@@ -794,6 +794,28 @@ pub(crate) async fn commit(tx: impl crate::tenant_tx::Validable) -> Result<(), E
 // Service
 // ---------------------------------------------------------------------------
 
+/// La famille ne confirme plus après la date limite de la campagne. Une échéance propre au dossier (prolongation)
+/// l'emporte si elle est plus tardive ; sans date réglée, rien n'est bloqué.
+async fn date_limite_depassee_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    dossier: Uuid,
+) -> Result<bool, EntDbError> {
+    let limite: Option<NaiveDate> = sqlx::query_scalar(
+        "SELECT GREATEST(d.echeance_famille, c.date_limite_famille)
+           FROM ent_inscription_dossier d
+           JOIN ent_inscription_campagne c ON c.etablissement_id = d.etablissement_id AND c.id = d.campagne_id
+          WHERE d.etablissement_id = $1 AND d.id = $2 AND c.date_limite_famille IS NOT NULL",
+    )
+    .bind(etab)
+    .bind(dossier)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?
+    .flatten();
+    Ok(limite.is_some_and(|l| domain_eleve::horloge::jour_paris() > l))
+}
+
 impl PgEnt {
     pub(crate) async fn ins_exiger(
         &self,
@@ -4169,7 +4191,10 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
             let d = self.dossier_row(etab, id).await?;
             let mut actions = Vec::new();
             if matches!(d.statut.as_str(), "brouillon" | "deposee") {
-                actions.push("confirmer".into());
+                let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+                if !date_limite_depassee_tx(&mut tx, etab, id).await? {
+                    actions.push("confirmer".into());
+                }
                 actions.push("annoncer_depart".into());
             }
             // Tant que le secrétariat n'a pas confirmé, la famille peut revenir sur son départ.
@@ -4217,6 +4242,11 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         .map_err(db)?;
         if !ouverte || !matches!(d.statut.as_str(), "brouillon" | "deposee") {
             return Err(conflit("réinscription non modifiable"));
+        }
+        if date_limite_depassee_tx(&mut tx, etab, id).await? {
+            return Err(conflit(
+                "La date limite de réinscription est passée : contactez le secrétariat, qui peut la prolonger.",
+            ));
         }
         let email: Option<(String,)> =
             sqlx::query_as("SELECT lower(email) FROM ent_user WHERE id = $1")
