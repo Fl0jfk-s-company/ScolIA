@@ -87,7 +87,7 @@ struct EcranMessageATous: View {
                             titleVisibility: .visible, presenting: aConfirmer) { d in
             Button("Envoyer") { Task { await confirmer(d) } }
             Button("Annuler", role: .cancel) {}
-        } message: { d in Text("\(d.titre) : \(MessageATous.personnes(d.nbPersonnes)).") }
+        } message: { d in Text("\(d.titre) : \(MessageATous.personnes(d.nbPersonnes)).\n\n\(d.texte)") }
     }
 
     @ViewBuilder
@@ -95,13 +95,14 @@ struct EcranMessageATous: View {
         VStack(alignment: .leading) {
             Text(d.titre).font(.subheadline.bold())
             Text("\(MessageATous.libelleStatut(d.statut)) · \(MessageATous.personnes(d.nbPersonnes))")
+            if MessageATous.aRelire(d.statut) { Text(d.texte) }
             if let s = suivi[d.id] {
                 Text("\(s.transmis) envoyé(s), \(s.lus) lu(s), \(s.nonLus) non lu(s), \(s.nonJoignables) sans moyen de contact.")
                 if s.relancable { Button("Relancer les non-lecteurs") { Task { await geste(d.id, "relancer") } }.buttonStyle(.borderless) }
             }
             if d.statut == "apercu" { Button("Confirmer") { aConfirmer = d }.buttonStyle(.borderless) }
             ForEach(MessageATous.gestes(d.statut), id: \.0) { code, libelle in
-                Button(libelle) { Task { await geste(d.id, code) } }.buttonStyle(.borderless)
+                Button(libelle) { if code == "valider" { aConfirmer = d } else { Task { await geste(d.id, code) } } }.buttonStyle(.borderless)
             }
             if MessageATous.termine(d.statut) { Button("Qui a lu ?") { Task { await suivre(d.id) } }.buttonStyle(.borderless) }
         }
@@ -124,6 +125,10 @@ struct EcranMessageATous: View {
     @MainActor
     private func confirmer(_ d: DiffusionPreparee) async {
         erreur = await executerGeste(modele, coupure: MessageATous.messageCoupure) {
+            if d.statut == "en_attente_validation" {
+                try await modele.cles.executer("diffusion-valider:\(d.id)") { (k: String) in try await modele.client!.gesteDiffusion(d.id, "valider", cle: k) }
+                return
+            }
             _ = try await modele.cles.executer("diffusion-confirmer:\(d.id)") { (k: String) in
                 try await modele.client!.confirmerDiffusion(d.id, empreinte: d.empreinte, cle: k)
             }

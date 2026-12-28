@@ -29,6 +29,7 @@ class EnvoisMobileTest {
         assertNull(MessageATous.erreur("t", "x", true, true))
         assertEquals(listOf("valider", "annuler"), MessageATous.gestes("en_attente_validation").map { it.first })
         assertEquals(emptyList(), MessageATous.gestes("terminee"))
+        assertEquals(listOf(true, true, false), listOf("apercu", "en_attente_validation", "terminee").map(MessageATous::aRelire))
     }
 
     @Test
@@ -50,7 +51,11 @@ class EnvoisMobileTest {
         ContratModule.verifier(
             "message_a_tous",
             mapOf(
-                "liste" to { c -> assertEquals(240, c.diffusionsPreparees().single().nbPersonnes) },
+                "liste" to { c ->
+                    val d = c.diffusionsPreparees().single()
+                    assertEquals(240, d.nbPersonnes)
+                    assertEquals("Le car de 17 h partira à 17 h 30.", d.texte)
+                },
                 "apercu" to { c -> assertEquals("abc123", c.apercuDiffusion(DemandeDiffusion("t", "x", "etablissement", cible = "familles")).empreinte) },
                 "confirmer" to { c -> c.confirmerDiffusion("d", "abc123") },
                 "valider" to { c -> c.gesteDiffusion("d", "valider") },

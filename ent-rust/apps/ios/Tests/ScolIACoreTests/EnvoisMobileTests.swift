@@ -24,6 +24,7 @@ final class EnvoisMobileTests: XCTestCase {
         XCTAssertNil(MessageATous.erreur(titre: "t", texte: "x", classeChoisie: true, parClasse: true))
         XCTAssertEqual(MessageATous.gestes("en_attente_validation").map(\.0), ["valider", "annuler"])
         XCTAssertTrue(MessageATous.gestes("terminee").isEmpty)
+        XCTAssertEqual(["apercu", "en_attente_validation", "terminee"].map(MessageATous.aRelire), [true, true, false])
     }
 
     func testFixturesDesFamillesAPrevenir() async throws {
@@ -38,7 +39,7 @@ final class EnvoisMobileTests: XCTestCase {
 
     func testFixturesDesMessagesATous() async throws {
         try await ContratModule.verifier("message_a_tous", cas: [
-            "liste": { _ = try await $0.diffusionsPreparees() },
+            "liste": { let d = try await $0.diffusionsPreparees(); XCTAssertEqual(d.first?.texte, "Le car de 17 h partira à 17 h 30.") },
             "apercu": { _ = try await $0.apercuDiffusion(DemandeDiffusion(titre: "t", texte: "x", audienceType: "etablissement", cible: "familles")) },
             "confirmer": { _ = try await $0.confirmerDiffusion("d", empreinte: "abc123") },
             "valider": { try await $0.gesteDiffusion("d", "valider") },

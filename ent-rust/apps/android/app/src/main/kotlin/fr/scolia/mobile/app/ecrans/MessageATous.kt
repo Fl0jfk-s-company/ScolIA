@@ -133,13 +133,14 @@ fun EcranMessageATous(modele: AppModele) {
             liste.forEach { d ->
                 Text(d.titre, style = MaterialTheme.typography.titleSmall)
                 Text("${MessageATous.libelleStatut(d.statut)} · ${MessageATous.personnes(d.nbPersonnes)}")
+                if (MessageATous.aRelire(d.statut)) Text(d.texte, Modifier.testTag("diffusion-texte-${d.id}"))
                 suivi?.takeIf { it.first == d.id }?.second?.let { s ->
                     Text("${s.transmis} envoyé(s), ${s.lus} lu(s), ${s.nonLus} non lu(s), ${s.nonJoignables} sans moyen de contact.")
                     if (s.relancable) TextButton(onClick = { agir { modele.client!!.gesteDiffusion(d.id, "relancer") } }) { Text("Relancer les non-lecteurs") }
                 }
                 if (d.statut == "apercu") TextButton(onClick = { aConfirmer = d }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Confirmer") }
                 MessageATous.gestes(d.statut).forEach { (geste, libelle) ->
-                    TextButton(onClick = { agir { modele.client!!.gesteDiffusion(d.id, geste) } }, modifier = Modifier.heightIn(min = 48.dp).testTag("diffusion-$geste-${d.id}")) { Text(libelle) }
+                    TextButton(onClick = { if (geste == "valider") aConfirmer = d else agir { modele.client!!.gesteDiffusion(d.id, geste) } }, modifier = Modifier.heightIn(min = 48.dp).testTag("diffusion-$geste-${d.id}")) { Text(libelle) }
                 }
                 if (MessageATous.termine(d.statut)) TextButton(
                     onClick = { portee.launch { erreur = executerGeste(modele, MessageATous.MESSAGE_COUPURE) { suivi = d.id to modele.client!!.suiviDiffusion(d.id) } } },
@@ -150,10 +151,11 @@ fun EcranMessageATous(modele: AppModele) {
         }
     }
     aConfirmer?.let { d ->
-        Confirmation("Envoyer ce message ?", "${d.titre} : ${MessageATous.personnes(d.nbPersonnes)}.", "Envoyer", "diffusion-envoyer", { aConfirmer = null }) {
+        Confirmation("Envoyer ce message ?", "${d.titre} : ${MessageATous.personnes(d.nbPersonnes)}.\n\n${d.texte}", "Envoyer", "diffusion-envoyer", { aConfirmer = null }) {
             aConfirmer = null
             agir {
-                modele.cles.executer("diffusion-confirmer:${d.id}") { k -> modele.client!!.confirmerDiffusion(d.id, d.empreinte, k) }
+                if (d.statut == "en_attente_validation") modele.cles.executer("diffusion-valider:${d.id}") { k -> modele.client!!.gesteDiffusion(d.id, "valider", k) }
+                else modele.cles.executer("diffusion-confirmer:${d.id}") { k -> modele.client!!.confirmerDiffusion(d.id, d.empreinte, k) }
                 if (apercu?.id == d.id) { apercu = null; titre = ""; texte = "" }
             }
         }

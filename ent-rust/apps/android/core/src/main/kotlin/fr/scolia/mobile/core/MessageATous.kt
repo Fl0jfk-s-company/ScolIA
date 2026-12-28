@@ -56,6 +56,9 @@ object MessageATous {
         else -> emptyList()
     }
 
+    /** On ne confirme ni ne valide un message sans pouvoir le lire en entier. */
+    fun aRelire(statut: String) = statut == "apercu" || statut == "en_attente_validation"
+
     fun termine(statut: String) = statut == "terminee" || statut == "suspendue"
 
     fun personnes(n: Int) = if (n == 1) "1 personne" else "$n personnes"
@@ -79,6 +82,7 @@ data class DemandeDiffusion(
 data class DiffusionPreparee(
     val id: String,
     val titre: String,
+    val texte: String = "",
     val statut: String,
     val empreinte: String,
     @SerialName("nb_personnes") val nbPersonnes: Int = 0,

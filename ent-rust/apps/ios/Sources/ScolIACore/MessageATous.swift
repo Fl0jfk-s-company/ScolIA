@@ -30,6 +30,7 @@ public struct DemandeDiffusion: Encodable, Equatable, Sendable {
 public struct DiffusionPreparee: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
     public let titre: String
+    public let texte: String
     public let statut: String
     public let empreinte: String
     public let nbPersonnes: Int
@@ -130,6 +131,9 @@ public enum MessageATous {
         default: return []
         }
     }
+
+    /// On ne confirme ni ne valide un message sans pouvoir le lire en entier.
+    public static func aRelire(_ statut: String) -> Bool { statut == "apercu" || statut == "en_attente_validation" }
 
     public static func termine(_ statut: String) -> Bool { statut == "terminee" || statut == "suspendue" }
 
