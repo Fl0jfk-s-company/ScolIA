@@ -85,12 +85,61 @@ fn Contenu(p: PageReglesDto, ecriture: Ecriture) -> impl IntoView {
         <ul class="per-liste">
             {p.regles.into_iter().map(|r| view! { <Carte r=r valider=valider creer=creer ecriture=ecriture/> }).collect_view()}
         </ul>
+        <Bilan/>
         {creer.then(|| view! {
             <h2>"Partir d'un modèle"</h2>
             <ul class="per-liste">
                 {p.recettes.into_iter().map(|r| view! { <Modele r=r niveaux=p.niveaux.clone() ecriture=ecriture/> }).collect_view()}
             </ul>
         })}
+    }
+}
+
+fn mois_court(m: &str) -> String {
+    m.split_once('-').map_or_else(|| m.to_string(), |(a, m)| format!("{m}/{a}"))
+}
+
+/// Douze mois de comptes par règle (AU10) : ce qu'elle a produit, ce qui a été traité, les retours. Aucun nom : le tableau
+/// peut être présenté en instance. Chargé à la demande.
+#[component]
+fn Bilan() -> impl IntoView {
+    let ouvert = RwSignal::new(false);
+    let donnees = LocalResource::new(move || async move {
+        if ouvert.get() { Some(session::client().regles_bilan().await) } else { None }
+    });
+    view! {
+        <h2>"Bilan sur douze mois"</h2>
+        <p><Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>
+            {move || if ouvert.get() { "Masquer le bilan" } else { "Voir le bilan" }}
+        </Bouton></p>
+        {move || match donnees.get().flatten() {
+            None => ouvert.get().then(|| view! { <Squelette lignes=3 libelle="Chargement du bilan…"/> }.into_any()),
+            Some(Err(e)) => Some(view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| donnees.refetch())/> }.into_any()),
+            Some(Ok(_)) if !ouvert.get() => None,
+            Some(Ok(b)) => Some(view! {
+                <p class="texte-attenue">{format!("Le détail par élève est effacé après {} jours ; les comptes par mois restent.", b.journal_jours)}</p>
+                {b.regles.is_empty().then(|| view! { <p class="texte-attenue">"Aucune règle n'a encore agi."</p> })}
+                {b.regles.into_iter().map(|r| view! {
+                    <h3>{r.titre.clone()}{r.archivee.then_some(" (archivée)")}</h3>
+                    {r.a_revoir.then(|| view! { <p><Badge ton=TonEtat::Avertissement>"À revoir : moins d'une tâche sur dix est traitée"</Badge></p> })}
+                    <table class="ui-tableau">
+                        <caption class="ui-sr">{format!("Bilan mensuel de la règle {}", r.titre)}</caption>
+                        <thead><tr>
+                            <th scope="col">"Mois"</th><th scope="col">"Tâches créées"</th><th scope="col">"Traitées"</th>
+                            <th scope="col">"Jugées inutiles"</th><th scope="col">"Révisions demandées"</th>
+                        </tr></thead>
+                        <tbody>
+                            {r.mois.into_iter().map(|m| view! {
+                                <tr>
+                                    <th scope="row">{mois_court(&m.mois)}</th><td>{m.effets}</td><td>{m.faites}</td>
+                                    <td>{m.non_pertinentes}</td><td>{m.revisions}</td>
+                                </tr>
+                            }).collect_view()}
+                        </tbody>
+                    </table>
+                }).collect_view()}
+            }.into_any()),
+        }}
     }
 }
 

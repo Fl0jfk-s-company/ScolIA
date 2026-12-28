@@ -11,6 +11,16 @@ impl ApiClient {
         self.appel(Methode::Get, "/regles", None).await
     }
 
+    /// Douze mois de comptes par règle, sans aucun nom (AU10).
+    pub async fn regles_bilan(&self) -> Result<BilanReglesDto, ApiError> {
+        self.appel(Methode::Get, "/regles/bilan", None).await
+    }
+
+    /// Retour sur une tâche issue d'une règle : `non_pertinente` ou `revision`, motif codé.
+    pub async fn regle_retour(&self, afaire: Uuid, nature: &str, motif: &str) -> Result<(), ApiError> {
+        self.appel(Methode::Post, &format!("/regles/taches/{afaire}/retour"), Some(json!({ "nature": nature, "motif": motif }))).await
+    }
+
     pub async fn regle_creer(&self, b: &NouvelleRegleBody) -> Result<(), ApiError> {
         self.appel(
             Methode::Post,

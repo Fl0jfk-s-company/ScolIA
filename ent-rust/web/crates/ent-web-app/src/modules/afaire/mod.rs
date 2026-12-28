@@ -138,6 +138,40 @@ fn Carte(tache: TacheAfaire, ouverte: RwSignal<Option<Uuid>>, ecriture: Ecriture
         {move || (ouverte.get() == Some(id)).then(|| view! {
             <li class="ui-liste__element"><PanneauAction tache_id=id ouverte=ouverte ecriture=ecriture/></li>
         })}
+        {(tache.nature == "regles.tache" && actionnable).then(|| view! { <RetourRegle tache=id ecriture=ecriture/> })}
+    }
+}
+
+const MOTIFS_REGLE: [(&str, &str); 5] = [
+    ("deja_traite", "Déjà traité"),
+    ("donnee_fausse", "La donnée est fausse"),
+    ("pas_concerne", "Je ne suis pas la bonne personne"),
+    ("trop_frequent", "Trop fréquent"),
+    ("autre", "Autre raison"),
+];
+
+/// Tâche créée par une règle de l'établissement : la dire inutile (elle est retirée) ou demander la révision de la règle.
+#[component]
+fn RetourRegle(tache: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let motif = RwSignal::new(MOTIFS_REGLE[0].0.to_string());
+    let envoyer = move |nature: &'static str, message: &'static str| {
+        ecriture.lancer(async move {
+            session::client().regle_retour(tache, nature, &motif.get_untracked()).await?;
+            Ok(message.to_string())
+        })
+    };
+    view! {
+        <li class="ui-liste__element">
+            <details>
+                <summary>"Cette tâche ne sert à rien ?"</summary>
+                <Selection id=format!("retour-{tache}") libelle="Pourquoi" valeur=motif
+                    options=MOTIFS_REGLE.iter().map(|(c, l)| ((*c).to_string(), (*l).to_string())).collect::<Vec<_>>()/>
+                <Bouton variante=Variante::Discret taille=Taille::Compacte en_cours=ecriture.en_cours
+                    on_click=Callback::new(move |_| envoyer("non_pertinente", "La tâche est retirée et le retour compté."))>"Retirer la tâche"</Bouton>
+                <Bouton variante=Variante::Discret taille=Taille::Compacte en_cours=ecriture.en_cours
+                    on_click=Callback::new(move |_| envoyer("revision", "La demande de révision est transmise."))>"Demander la révision de la règle"</Bouton>
+            </details>
+        </li>
     }
 }
 

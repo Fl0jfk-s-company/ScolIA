@@ -39,6 +39,7 @@ pub mod classement_scans;
 pub mod classes;
 pub mod coffre_documents;
 pub mod collegues;
+pub mod fils_classe;
 pub mod competences;
 pub mod competences_attestations;
 pub mod competences_evaluation;

@@ -131,6 +131,7 @@ mod eleves_identite;
 mod eleves_protection;
 mod eleves_qualite;
 mod espaces;
+mod fils_classe;
 mod espaces_admin;
 mod espaces_cours;
 mod evaluations;
@@ -449,6 +450,9 @@ pub use alertes_suivi::{
 pub use appel_hors_ligne::ConflitHorsLigne;
 pub use assiduite::FiltreEpisodesApi;
 pub use cahier::depot_fichier;
+pub use fils_classe::{
+    ClasseOuvrableFil, DetailFilClasse, FilClasse, MessageFilClasse, ParticipantFilClasse,
+};
 pub use collegues::{
     CollegueAnnuaire, ConversationCollegue, DetailCollegue, MembreCollegue, MessageCollegue,
     PieceCollegue, ReglageCollegues,

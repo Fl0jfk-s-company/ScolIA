@@ -556,6 +556,11 @@ mod msg_m10;
 pub use msg_m10::{signaux_du_couple, SignalVigilance, HORS_PLAGE_30J_SEUIL, MESSAGES_30J_SEUIL, SIGNAUX_MINIMUM};
 mod msg_m8;
 mod msg_m9;
+mod msg_groupes;
+pub use msg_groupes::{
+    ActeurGroupe, ClasseOuvrable, DetailFilGroupe, FilGroupe, MessageGroupe, OuvrirFilGroupe, ParticipantGroupe, KIND_AVIS_GROUPE,
+    MOTIFS_SIGNALEMENT,
+};
 pub use msg_m9::{BilanRedistribution, FilARedistribuer};
 mod msg_m10b;
 mod msg_m10c;
@@ -701,6 +706,8 @@ mod tests_messagerie_m3;
 mod tests_messagerie_m4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_msg_collegues;
+#[cfg(all(test, feature = "labo"))]
+mod tests_msg_groupes;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m5;
 #[cfg(all(test, feature = "labo"))]
@@ -1101,7 +1108,8 @@ mod repartition_calcul;
 pub mod regles_auto;
 pub mod regles_auto_db;
 pub mod regles_controles;
-pub mod regles_pilotage;
+pub mod regles_bilan;
+mod regles_pilotage;
 pub mod periscolaire;
 pub mod periscolaire_soir;
 pub mod periscolaire_suites;

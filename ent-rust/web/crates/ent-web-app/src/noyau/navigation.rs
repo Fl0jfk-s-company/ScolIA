@@ -401,6 +401,8 @@ pub const ATTESTATIONS_ELEVES: &str = "/web/competences/attestations";
 pub const MESSAGES: &str = "/web/messages";
 /// Messagerie entre collègues : tout le personnel.
 pub const MESSAGES_COLLEGUES: &str = "/web/collegues";
+/// Fils de classe et de délégués : élèves et personnel.
+pub const FILS_CLASSE: &str = "/web/fils-classe";
 pub const SECURITE: &str = "/web/securite";
 /// Personnel et parent à la fois : choisir son espace.
 pub const ESPACES: &str = "/web/changer-espace";
@@ -2057,6 +2059,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.messagerie {
         v.push(entree("Messages", MESSAGES, NomIcone::Messages));
     }
+    if droits.messagerie && !droits.portail_famille {
+        v.push(entree("Fils de classe", FILS_CLASSE, NomIcone::Messages));
+    }
     // S2-3 : mêmes profils que la gestion du référentiel (modèle par défaut
     // d'`inscriptions.gerer`), ou rôle paramétré qui l'accorde ; le serveur reste juge.
     if droits.gerer_classes || moteur.a_etablissement("inscriptions.gerer") {
@@ -2763,7 +2768,8 @@ mod tests {
                 INFORMATIONS,
                 FICHES_DIALOGUE,
                 MESSAGES_COLLEGUES,
-                MESSAGES
+                MESSAGES,
+                FILS_CLASSE
             ]
         );
         let secretariat: Vec<String> = entrees(droits_du_role("administratif"))
@@ -2819,6 +2825,7 @@ mod tests {
                 INFORMATIONS,
                 MESSAGES_COLLEGUES,
                 MESSAGES,
+                FILS_CLASSE,
                 INSCRIPTIONS,
                 RENDEZ_VOUS_INSCRIPTION,
                 PORTES_OUVERTES
@@ -2986,7 +2993,8 @@ mod tests {
                 VISIO,
                 INFORMATIONS,
                 MESSAGES_COLLEGUES,
-                MESSAGES
+                MESSAGES,
+                FILS_CLASSE
             ]
         );
         // Un enseignant lit les absences mais ne tranche pas : pas d'entrée « Vie scolaire ».
@@ -3028,6 +3036,7 @@ mod tests {
                 PARLER,
                 FICHES_DIALOGUE,
                 MESSAGES,
+                FILS_CLASSE,
                 PERTES,
                 MON_ASSOCIATION_SPORTIVE,
                 MES_CONVENTIONS_STAGE,

@@ -206,6 +206,9 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                 if let Err(e) = r {
                     tracing::warn!("passage des règles : {e}");
                 }
+                if let Err(e) = ent.regles_journal_purger_partout().await {
+                    tracing::warn!("purge du journal des règles : {e}");
+                }
                 let r = ent
                     .tache_de_fond("controles.passage", &instance_id(), || async { Ok(ent.controles_passer_partout().await? as i64) })
                     .await;
