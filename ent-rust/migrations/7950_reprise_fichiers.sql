@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS ent_repf_modele_colonne (
     modele_id UUID NOT NULL,
     champ TEXT NOT NULL CHECK (length(champ) BETWEEN 1 AND 40),
     colonne TEXT NOT NULL CHECK (length(colonne) BETWEEN 1 AND 200),
+    cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_repf_modele_colonne_uq UNIQUE (modele_id, champ),
     CONSTRAINT ent_repf_modele_colonne_fk FOREIGN KEY (etablissement_id, modele_id)
         REFERENCES ent_repf_modele (etablissement_id, id) ON DELETE CASCADE
@@ -37,6 +38,7 @@ CREATE TABLE IF NOT EXISTS ent_repf_modele_valeur (
     champ TEXT NOT NULL CHECK (length(champ) BETWEEN 1 AND 40),
     valeur_source TEXT NOT NULL CHECK (length(valeur_source) BETWEEN 1 AND 200),
     valeur_cible TEXT NOT NULL CHECK (length(valeur_cible) BETWEEN 1 AND 200),
+    cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_repf_modele_valeur_uq UNIQUE (modele_id, champ, valeur_source),
     CONSTRAINT ent_repf_modele_valeur_fk FOREIGN KEY (etablissement_id, modele_id)
         REFERENCES ent_repf_modele (etablissement_id, id) ON DELETE CASCADE
@@ -87,6 +89,7 @@ CREATE TABLE IF NOT EXISTS ent_repf_ligne (
     nombre NUMERIC(12, 2),
     -- Identité de la donnée : un même fait ne se reprend pas deux fois.
     empreinte TEXT CHECK (empreinte IS NULL OR length(empreinte) = 64),
+    cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_repf_ligne_uq UNIQUE (lot_id, numero),
     CONSTRAINT ent_repf_ligne_lot_fk FOREIGN KEY (etablissement_id, lot_id)
         REFERENCES ent_repf_lot (etablissement_id, id) ON DELETE CASCADE,
