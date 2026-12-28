@@ -6,6 +6,26 @@ Légende des étapes d'un socle (D-021) : C = conception Opus, Pe = passe person
 
 ---
 
+## 2026-12-28 (lundi soir, 18 h 45 Paris) — point du jour
+
+Point court (consigne d'économie du quota). Verdicts relevés sur les seuls runs nommés « ENT Rust ».
+
+**Sur ENT.** ENT = **12d4c2b5** (paquet 17, #779 : lots validés par-dessus le paquet 16 ; 14 h 32 UTC). **Pas encore de verdict sur cette tête** : son run « ENT Rust » est en file depuis 16 h 26 UTC (les jobs de la file de versement pour #779 sont verts). **Dernier run « ENT Rust » entièrement vert : 7663a9e2** (paquet 16, 4 h 41 UTC), après a20bb051 (paquet 15, hier 20 h 07). Plus de rouge depuis hier soir. Versés depuis hier soir : paquets 15 (#776), 16 (#777) et 17 (#779).
+
+**Prêt mais pas encore sur ENT** : **la file est vide.** Une seule PR ouverte vers ENT, la #93 (brouillon « Veille du pilote », à ne pas fusionner). Aucun run en cours dans la file de versement.
+
+**En cours** : ce fil tient le point ; aucune PR en attente de versement.
+
+**Conçu mais pas codé** : la file écrite sur ent-mc0hoe n'a pas été remise à jour depuis le 26 novembre.
+
+**Décisions attendues de Florian** : aucune.
+
+**À fournir par Florian plus tard** : rien de nouveau (F-09 comptes Apple et Google Play avant mars 2027, exports anonymisés Charlemagne ; voir `A_FOURNIR_PAR_FLORIAN.md`).
+
+**Ce qui a coincé** : rien à signaler aujourd'hui. À confirmer demain : le verdict du run de 12d4c2b5.
+
+---
+
 ## 2026-12-27 (dimanche soir, 18 h 45 Paris) — point du jour
 
 Point court (consigne d'économie du quota). Verdicts relevés sur les seuls runs nommés « ENT Rust ».
