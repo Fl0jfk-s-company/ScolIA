@@ -19,6 +19,7 @@ Un établissement qui s'en va doit repartir avec ses données, lisibles sans Sco
 ## Ce qui manque
 - Santé, suivi psychologique et social, messagerie, vie démocratique, paie, comptes : à sortir par des gestes dédiés, avec
   leurs propres droits.
-- Les fichiers joints (documents, photos) et les champs chiffrés.
+- Les fichiers joints (documents, photos) et les champs chiffrés ; les notes privées des professeurs (EVA-137).
+- Adresses protégées, interdictions et mesures de confidentialité : à reporter à la main, le mode d'emploi et l'écran le disent.
 - Les autres domaines (stages, voyages, périscolaire, restauration, internat, inscriptions, discipline, emploi du temps).
 - Les délais et le coût contractuels (contrat d'abonnement, socle 28).

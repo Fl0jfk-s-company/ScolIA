@@ -88,7 +88,8 @@ const PARTIES: [(&str, &[&str]); 6] = [
 /// Au-delà, on refuse plutôt que de livrer un fichier incomplet.
 const LIGNES_MAX: i64 = 200_000;
 
-/// Colonne à ne jamais sortir : binaire (contenu chiffré) ou secret d'après son nom.
+/// Colonne à ne jamais sortir : binaire (contenu chiffré), secret d'après son nom, ou note qu'un professeur garde pour lui
+/// (« visible du seul professeur, jamais exportée », EVA-137 : la direction ne la lit pas non plus à l'écran).
 pub fn colonne_secrete(nom: &str, type_sql: &str) -> bool {
     type_sql == "bytea"
         || [
@@ -104,6 +105,7 @@ pub fn colonne_secrete(nom: &str, type_sql: &str) -> bool {
             "cle_",
             "_hash",
             "hash_",
+            "note_privee",
         ]
         .iter()
         .any(|m| nom.contains(m))
@@ -191,7 +193,9 @@ impl PgEnt {
             "LISEZMOI.txt".into(),
             "Un fichier par table, au format JSON Lines (UTF-8) : une ligne par enregistrement. manifeste.json donne les \
              colonnes et leurs types. Les identifiants relient les fichiers entre eux (par exemple eleve_id). Les fichiers \
-             joints (documents, photos) ne sont pas dans ce paquet. Ce paquet contient des données personnelles : \
+             joints (documents, photos) ne sont pas dans ce paquet. \
+             ATTENTION : les adresses protégées, les interdictions (remise, contact) et les mesures de confidentialité n'y sont \
+             pas non plus. Reportez-les à la main dans le nouvel outil avant de l'ouvrir aux familles. Ce paquet contient des données personnelles : \
              conservez-le en lieu sûr et effacez-le après la reprise.\n"
                 .as_bytes()
                 .to_vec(),
@@ -241,6 +245,7 @@ mod tests {
         assert!(colonne_secrete("contenu", "bytea"));
         assert!(colonne_secrete("ics_token", "text"));
         assert!(colonne_secrete("mot_de_passe_hash", "text"));
+        assert!(colonne_secrete("note_privee", "text"));
         assert!(!colonne_secrete("nom", "text"));
         assert!(!colonne_secrete("total_centimes", "bigint"));
     }

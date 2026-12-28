@@ -633,7 +633,7 @@ fn Reversibilite() -> impl IntoView {
         {move || moteur.get().a_etablissement("echanges.reversibilite").then(|| view! {
             <section class="fgc-section" aria-labelledby="exp-reversibilite">
                 <h2 id="exp-reversibilite" class="vs-section-titre">"Reprendre vos données (réversibilité)"</h2>
-                <p>"Un fichier ZIP par partie, en format ouvert. Santé, suivi psychologique et social, messagerie, votes, paie, comptes de connexion et fichiers joints n'y sont pas. Ces fichiers contiennent des données personnelles : gardez-les en lieu sûr."</p>
+                <p>"Un fichier ZIP par partie, en format ouvert. Santé, suivi psychologique et social, messagerie, votes, paie, comptes de connexion et fichiers joints n'y sont pas. Les adresses protégées, les interdictions et les mesures de confidentialité non plus : reportez-les à la main dans le nouvel outil avant de l'ouvrir aux familles. Ces fichiers contiennent des données personnelles : gardez-les en lieu sûr."</p>
                 {ent_types::echanges_ecrans::PARTIES_REVERSIBILITE.iter().map(|(code, libelle)| view! {
                     <p><a href=ent_web_api::lien_reversibilite(code) rel="external">{format!("Télécharger : {libelle}")}</a></p>
                 }).collect_view()}
