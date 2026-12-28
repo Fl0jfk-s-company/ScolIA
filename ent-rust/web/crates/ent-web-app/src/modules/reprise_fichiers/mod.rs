@@ -314,7 +314,7 @@ fn Colonnes(
 #[component]
 fn Ecartees(lignes: Vec<LigneEcart>, titre: &'static str) -> impl IntoView {
     (!lignes.is_empty()).then(|| {
-        let csv = modele::adresse_csv(&modele::ecarts_csv(&lignes));
+        let adresse = modele::adresse_csv(&modele::ecarts_csv(&lignes));
         let montrees = lignes
             .iter()
             .take(100)
@@ -323,8 +323,9 @@ fn Ecartees(lignes: Vec<LigneEcart>, titre: &'static str) -> impl IntoView {
         view! {
             <section class="fgc-section">
                 <h3>{titre}</h3>
-                <p><a href=csv download="ecarts.csv">"Télécharger la liste (tableur)"</a></p>
+                <p><a href=adresse download="ecarts.csv">"Télécharger la liste (tableur)"</a></p>
                 <table>
+                    <caption class="ui-sr">{titre}</caption>
                     <thead><tr><th scope="col">"Ligne"</th><th scope="col">"Personne"</th><th scope="col">"Motif"</th></tr></thead>
                     <tbody>{montrees}</tbody>
                 </table>
@@ -464,6 +465,7 @@ fn Rapport(rapport: RapportLot, courant: RwSignal<Option<RapportLot>>) -> impl I
                 view! {
                     <p>{format!("Du {} au {} : {} concordance(s), {} écart(s).", c.du.clone().unwrap_or_default(), c.au.clone().unwrap_or_default(), c.concordantes, c.total)}</p>
                     <table>
+                        <caption class="ui-sr">"Écarts avec l'appel fait dans ScolIA"</caption>
                         <thead><tr><th scope="col">"Jour"</th><th scope="col">"Élève"</th><th scope="col">"Écart"</th></tr></thead>
                         <tbody>{lignes}</tbody>
                     </table>
