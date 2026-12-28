@@ -17,12 +17,13 @@
 pub mod modele;
 
 use ent_types::competences::{
+    NouvelElementDto,
     ElementDto, ReferentielDto, ReferentielNationalDto, VersionDetailDto,
 };
 use ent_types::referentiel_admin::{AnneeStatutDto, NiveauDto};
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, LienBouton, Niveau, Selection,
+    Alerte, Badge, Bouton, ChampTexte, ZoneTexte, EnTetePage, EtatVide, LienBouton, Niveau, Selection,
     Squelette, TonEtat, Variante,
 };
 use leptos::prelude::*;
@@ -132,12 +133,14 @@ fn TableReferentiels(l: Vec<ReferentielDto>) -> impl IntoView {
 fn CreerReferentiel(liste: LocalResource<Result<Vec<ReferentielDto>, ApiError>>) -> impl IntoView {
     let code = RwSignal::new(String::new());
     let libelle = RwSignal::new(String::new());
+    let diplome = RwSignal::new(String::new());
     let err_code = RwSignal::new(None::<String>);
     let err_libelle = RwSignal::new(None::<String>);
     let incertain = RwSignal::new(false);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {
         code.set(String::new());
         libelle.set(String::new());
+        diplome.set(String::new());
         liste.refetch();
     }));
     let envoyer = Callback::new(move |_| {
@@ -146,7 +149,9 @@ fn CreerReferentiel(liste: LocalResource<Result<Vec<ReferentielDto>, ApiError>>)
                 err_code.set(e.code);
                 err_libelle.set(e.libelle);
             }
-            Ok(n) => {
+            Ok(mut n) => {
+                let d = diplome.get_untracked().trim().to_string();
+                n.diplome_code = (!d.is_empty()).then_some(d);
                 err_code.set(None);
                 err_libelle.set(None);
                 incertain.set(false);
@@ -179,6 +184,8 @@ fn CreerReferentiel(liste: LocalResource<Result<Vec<ReferentielDto>, ApiError>>)
             <ChampTexte id="cmp-ref-code" libelle="Code" valeur=code requis=true erreur=err_code
                 aide="Par exemple FR-C4. Lettres sans accent, chiffres, point, tiret."/>
             <ChampTexte id="cmp-ref-libelle" libelle="Libellé" valeur=libelle requis=true erreur=err_libelle/>
+            <ChampTexte id="cmp-ref-diplome" libelle="Code du diplôme (voie professionnelle, facultatif)" valeur=diplome
+                aide="Rempli : c'est le référentiel d'un diplôme (blocs de compétences, compétences, critères)."/>
             <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get()) on_click=envoyer>
                 "Créer le référentiel"
             </Bouton>
@@ -589,7 +596,11 @@ fn VueVersion(d: VersionDetailDto, recharge: RwSignal<u32>) -> impl IntoView {
         {move || cible_adaptation.get().map(|e| view! { <AdapterUnElement ordinaire=e cible=cible_adaptation ecriture=ecriture/> })}
         {est_brouillon.then_some(move || moteur.get().a(GERER).then(|| {
             let elements = elements_pour_formulaire.clone();
-            view! { <AjouterElement version_id=version_id elements=elements ecriture=ecriture/> }
+            let existants = elements.clone();
+            view! {
+                <AjouterElement version_id=version_id elements=elements ecriture=ecriture/>
+                <ImporterElements version_id=version_id elements=existants ecriture=ecriture/>
+            }
         }))}
         <ConfirmationDetaillee
             ouvert=confirmer_publication
@@ -791,6 +802,60 @@ fn AjouterElement(
                     }.into_any()
                 }
             }}
+        </section>
+    }
+}
+
+/// Saisie d'un référentiel entier (un diplôme, par exemple) en collant les lignes d'un tableur.
+#[component]
+fn ImporterElements(version_id: Uuid, elements: Vec<ElementDto>, ecriture: Ecriture) -> impl IntoView {
+    let elements = StoredValue::new(elements);
+    let texte = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let importer = Callback::new(move |_| {
+        let lignes = match elements.with_value(|ex| modele::lignes_import(&texte.get_untracked(), ex)) {
+            Ok(l) => l,
+            Err(m) => return erreur.set(Some(m)),
+        };
+        erreur.set(None);
+        let mut ids: std::collections::HashMap<String, Uuid> =
+            elements.with_value(|ex| ex.iter().map(|e| (e.code.clone(), e.id)).collect());
+        ecriture.lancer(async move {
+            let total = lignes.len();
+            for (faits, l) in lignes.into_iter().enumerate() {
+                let n = NouvelElementDto {
+                    parent_id: ids.get(&l.parent_code).copied(),
+                    nature: l.nature,
+                    code: l.code,
+                    libelle_officiel: l.libelle,
+                    libelle_famille: None,
+                    composante: (!l.composante.is_empty()).then_some(l.composante),
+                    ordre: i32::try_from(l.numero).ok(),
+                    niveaux: vec![],
+                };
+                match session::client().cmp_ajouter_element(version_id, &n).await {
+                    Ok(e) => {
+                        ids.insert(e.code.clone(), e.id);
+                    }
+                    Err(e) => {
+                        erreur.set(Some(format!("Arrêt à la ligne {} : {faits} élément(s) sur {total} déjà ajouté(s).", l.numero)));
+                        return Err(e);
+                    }
+                }
+            }
+            texte.set(String::new());
+            Ok(format!("{total} élément(s) ajouté(s) au brouillon."))
+        });
+    });
+    view! {
+        <section class="cmp-section" aria-labelledby="cmp-import">
+            <h2 id="cmp-import" class="vs-section-titre">"Coller plusieurs éléments"</h2>
+            <p class="texte-attenue">"Une ligne par élément : nature (bloc, competence, item) ; code ; libellé ; code du parent ; composante du socle (pour un item)."</p>
+            {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Avertissement titre=m/> })}
+            <ZoneTexte id="cmp-import-lignes" libelle="Lignes" valeur=texte/>
+            <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get()) on_click=importer>
+                "Ajouter ces éléments"
+            </Bouton>
         </section>
     }
 }
