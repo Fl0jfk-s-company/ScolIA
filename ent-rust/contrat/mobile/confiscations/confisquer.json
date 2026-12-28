@@ -1,0 +1,17 @@
+{
+  "corps": {
+    "confisque_le": "2026-12-14T09:30:00Z",
+    "confisque_par": "00000000-0000-0000-0000-000000000004",
+    "description": "Coque bleue",
+    "eleve_id": "00000000-0000-0000-0000-000000000002",
+    "eleve_nom": "Lina Durand",
+    "id": "00000000-0000-0000-0000-000000000001",
+    "incident_id": null,
+    "objet": "telephone",
+    "remise_prevue": "famille",
+    "rendu_a": null,
+    "rendu_le": null
+  },
+  "route": "POST /discipline/confiscations",
+  "statut": 201
+}
