@@ -4,7 +4,7 @@ Date : 2026-11-05 (mise à jour du 2026-11-04). Branche : `ENT` (D-001).
 Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS_CALL_PROTOTYPE.md`).
 
 ## IA des métiers, morceau 1 (2026-12-27, branche `claude/project-thread-5avpml`)
-- **Implémenté** : 22 fonctions d'assistant pour documents, assiduité, discipline, sûreté, absences des personnels, messagerie, annonces, formulaires ; lectures sans modèle ouvertes au personnel, brouillons fermés par défaut et simulés ; web, Android, iOS.
+- **Implémenté** : 20 fonctions d'assistant pour documents, assiduité, discipline, sûreté, absences des personnels, messagerie, annonces, formulaires ; lectures sans modèle ouvertes au personnel, brouillons fermés par défaut et simulés ; web, Android, iOS.
 - **Pas encore** : écriture dans les modules, familles, dictée, jeux d'évaluation, compilation iOS, contre-revue, CI, versement sur `ENT`. Détail : `docs/socles/IA_METIERS_1_LIVRAISON.md`.
 
 ## Instances et vie lycéenne, socle 46 (2026-12-27, branche `claude/project-thread-bevi2h`)

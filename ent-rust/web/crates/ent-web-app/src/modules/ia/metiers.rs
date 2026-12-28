@@ -68,6 +68,16 @@ fn Formulaire(metier: MetierIaDto) -> impl IntoView {
     let reponse = RwSignal::new(None::<ReponseTacheIaDto>);
     let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
 
+    // Nouvelle recherche : l'élève choisi avant n'est plus à l'écran, il ne doit pas rester la cible.
+    Effect::new(move |avant: Option<String>| {
+        let q = recherche.get();
+        if avant.is_some_and(|a| a != q) {
+            cible.set(String::new());
+            reponse.set(None);
+        }
+        q
+    });
+
     let code = metier.code.clone();
     let type_cible = metier.cible.clone();
     let choix = LocalResource::new(move || {

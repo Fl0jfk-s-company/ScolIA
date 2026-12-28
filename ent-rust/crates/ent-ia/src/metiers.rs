@@ -120,8 +120,8 @@ metiers! {
 
     // ───── Socle 12 : assiduité ─────
     "assiduite.ce_matin" => { socle: 12, domaine: "Assiduité", libelle: "Ce qui reste à traiter aujourd'hui",
-        description: "Absences signalées et retards du jour : nombres et noms, sans motif ni pièce.",
-        cible: Aucune, sensibilite: C2, droits: [AppelVerifier], saisie: None, consigne: None, filtree: false },
+        description: "Appels manquants, absents sans nouvelle et retards du jour : nombres et noms, sans motif ni pièce.",
+        cible: Aucune, sensibilite: C2, droits: [AppelVerifier, AbsencesLire], saisie: None, consigne: None, filtree: false },
     "assiduite.courrier_brouillon" => { socle: 12, domaine: "Assiduité", libelle: "Préparer un courrier d'assiduité",
         description: "Brouillon de relance ou de convocation à partir des faits saisis. La personne relit et envoie elle-même.",
         cible: Aucune, sensibilite: C0, droits: [AssiduiteSuivre], saisie: Some("Faits à mentionner (absences, dates, ce que vous attendez)"),
@@ -130,7 +130,7 @@ metiers! {
     // ───── Socle 13 : discipline ─────
     "discipline.file" => { socle: 13, domaine: "Vie scolaire", libelle: "Incidents en attente de suite",
         description: "File des incidents à traiter : numéro, date, gravité, état, élèves sans suite. Aucun nom d'élève, aucun récit.",
-        cible: Aucune, sensibilite: C1, droits: [DisciplineIncidentsTraiter], saisie: None, consigne: None, filtree: true },
+        cible: Aucune, sensibilite: C1, droits: [DisciplineIncidentsTraiter], saisie: None, consigne: None, filtree: false },
     "discipline.eleve_synthese" => { socle: 13, domaine: "Vie scolaire", libelle: "Synthèse vie scolaire d'un élève",
         description: "Comptes de l'année pour un élève : punitions, retenues, observations, sanctions non effacées. Aucun texte libre.",
         cible: Eleve, sensibilite: C2, droits: [DisciplineIncidentsLire], saisie: None, consigne: None, filtree: true },
@@ -190,11 +190,11 @@ metiers! {
     "formulaires.proposer" => { socle: 18, domaine: "Formulaires et autorisations", libelle: "Proposer les questions d'un formulaire",
         description: "Liste de questions et de types à partir d'une description. La personne les saisit elle-même.",
         cible: Aucune, sensibilite: C0, droits: [FormulairesCreer], saisie: Some("À quoi doit servir le formulaire"),
-        consigne: Some("Propose les questions d'un formulaire scolaire : pour chacune, l'intitulé, le type (texte court, choix unique, choix multiples, date, oui ou non) et si elle est obligatoire. Ne demande aucune donnée de santé ni plus d'informations que nécessaire."), filtree: false },
+        consigne: Some("Propose les questions d'un formulaire scolaire : pour chacune, l'intitulé, le type (texte court, choix unique, choix multiples, date, oui ou non) et si elle est obligatoire. Ne demande aucune donnée de santé ni plus d'informations que nécessaire."), filtree: true },
     "formulaires.expliquer" => { socle: 18, domaine: "Formulaires et autorisations", libelle: "Expliquer un texte d'accord simplement",
         description: "Version en langage simple d'un texte d'autorisation. Le texte officiel reste la référence.",
         cible: Aucune, sensibilite: C0, droits: [AutorisationsLire], saisie: Some("Texte officiel"),
-        consigne: Some("Explique ce texte d'autorisation en langage simple : ce que l'on accepte, pour quoi, jusqu'à quand, et comment le retirer. N'ajoute aucune obligation qui n'est pas écrite."), filtree: false },
+        consigne: Some("Explique ce texte d'autorisation en langage simple : ce que l'on accepte, pour quoi, jusqu'à quand, et comment le retirer. N'ajoute aucune obligation qui n'est pas écrite."), filtree: true },
 }
 
 pub fn metier(code: &str) -> Option<&'static Metier> {

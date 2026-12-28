@@ -23,9 +23,87 @@ pub fn libelle_tache(code: &str) -> String {
             "Examens : préparer l'information aux familles".to_string()
         }
         "examens.mesure_expliquer" => "Examens : expliquer une mesure".to_string(),
-        autre => autre.to_string(),
+        autre => LIBELLES_METIERS
+            .iter()
+            .find(|(c, _)| *c == autre)
+            .map_or_else(|| autre.to_string(), |(_, l)| l.to_string()),
     }
 }
+
+/// Noms des fonctions par domaine dans les réglages, le journal et les coûts (un essai les compare au catalogue du serveur).
+const LIBELLES_METIERS: &[(&str, &str)] = &[
+    (
+        "documents.pieces_manquantes",
+        "Documents : pièces manquantes d'un élève",
+    ),
+    (
+        "documents.courrier_brouillon",
+        "Documents : préparer le corps d'un courrier",
+    ),
+    (
+        "assiduite.ce_matin",
+        "Assiduité : ce qui reste à traiter aujourd'hui",
+    ),
+    (
+        "assiduite.courrier_brouillon",
+        "Assiduité : préparer un courrier d'assiduité",
+    ),
+    (
+        "discipline.file",
+        "Vie scolaire : incidents en attente de suite",
+    ),
+    (
+        "discipline.eleve_synthese",
+        "Vie scolaire : synthèse vie scolaire d'un élève",
+    ),
+    (
+        "discipline.rapport_mettre_au_propre",
+        "Vie scolaire : mettre au propre un rapport",
+    ),
+    (
+        "discipline.texte_famille",
+        "Vie scolaire : proposer le texte pour la famille",
+    ),
+    (
+        "surete.point_situation",
+        "Accueil et sûreté : préparer un point de situation",
+    ),
+    (
+        "surete.compte_rendu_exercice",
+        "Accueil et sûreté : rédiger un compte rendu d'exercice",
+    ),
+    (
+        "absences.impact_du_jour",
+        "Absences des personnels : séances à couvrir aujourd'hui",
+    ),
+    (
+        "absences.message_familles",
+        "Absences des personnels : préparer le message aux familles",
+    ),
+    (
+        "messagerie.boite_a_traiter",
+        "Messagerie : messages à traiter d'une boîte",
+    ),
+    ("annonces.suivi", "Annonces : où en sont mes publications"),
+    ("annonces.brouillon", "Annonces : préparer une annonce"),
+    ("annonces.facile_a_lire", "Annonces : version facile à lire"),
+    (
+        "annonces.relire",
+        "Annonces : vérifier un texte avant publication",
+    ),
+    (
+        "autorisations.suivi_campagne",
+        "Formulaires et autorisations : renouvellement des autorisations",
+    ),
+    (
+        "formulaires.proposer",
+        "Formulaires et autorisations : proposer les questions d'un formulaire",
+    ),
+    (
+        "formulaires.expliquer",
+        "Formulaires et autorisations : expliquer un texte d'accord simplement",
+    ),
+];
 
 /// Texte recevable avant envoi : non vide, pas plus de [`TEXTE_IA_MAX`] caractères (le serveur recontrôle).
 pub fn reformulation_recevable(texte: &str) -> Result<(), &'static str> {
@@ -700,6 +778,20 @@ mod tests_metiers {
                 .collect::<Vec<_>>(),
             [("A", 2), ("B", 1)]
         );
+    }
+
+    #[test]
+    fn chaque_fonction_du_catalogue_a_un_nom_lisible() {
+        let catalogue = include_str!("../../../../../../crates/ent-ia/src/metiers.rs");
+        let codes: Vec<&str> = catalogue
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix('"')?.split_once("\" => { socle"))
+            .map(|(c, _)| c)
+            .collect();
+        assert_eq!(codes.len(), LIBELLES_METIERS.len());
+        for c in codes {
+            assert_ne!(libelle_tache(c), c, "{c}");
+        }
     }
 
     #[test]

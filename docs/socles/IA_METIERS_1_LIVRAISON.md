@@ -3,8 +3,8 @@
 **Lots visés :** 7:D14, 12:AS13, 13:D12, 14:AS13, 15:A13, 16:M13, 17:AN11, 18:FO11 (documents, assiduité, discipline, sûreté, absences des personnels, messagerie, annonces, formulaires et autorisations). Cadre : `IA_COEUR.md`.
 
 ## Ce qui est implémenté
-- Un catalogue statique de 22 fonctions « métier » (`ent-rust/crates/ent-ia/src/metiers.rs`), branché sur le registre des capacités et sur les tâches : droits du métier **et** `ia.utiliser`, tâche ouverte par établissement, quota, journal sans contenu.
-- Lectures déterministes (sans modèle), ouvertes par défaut au personnel : elles appellent le service métier avec le compte de la personne (`ent-db/src/ia_metiers.rs`), 40 lignes au plus, élève « hors IA » refusé.
+- Un catalogue statique de 20 fonctions « métier » (`ent-rust/crates/ent-ia/src/metiers.rs`), branché sur le registre des capacités et sur les tâches : droits du métier **et** `ia.utiliser`, tâche ouverte par établissement, quota, journal sans contenu.
+- Lectures déterministes (sans modèle), ouvertes par défaut au personnel : elles appellent le service métier avec le compte de la personne (`ent-db/src/ia_metiers.rs`), 40 lignes au plus. Un élève « hors IA » choisi seul n'est pas lu (dit seulement à qui peut voir l'élève, tracé au journal) ; il reste dans les listes de l'écran, comme dans le module (KC-17). Un élève protégé n'apparaît ni dans la recherche ni dans la vérification d'un texte pour qui n'est pas habilité.
 - Brouillons de texte, **fermés par défaut** : ils passent par le point d'envoi unique (`ent-api/src/ia_envoi.rs`) et, tant qu'il n'y a pas de compte Mistral, par le fournisseur simulé hors production. Rien n'est enregistré, envoyé ni publié.
 - Écrans : web `/web/assistant/metiers`, Android et iOS (entrée « L'assistant par domaine »).
 

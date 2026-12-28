@@ -197,15 +197,15 @@ async fn lancer(
         )
         .await
         .map_err(map_db)?;
-    let mut e = EntreeJournal::simple(
-        se.user_id,
-        Profil::Personnel,
-        m.code,
-        DecisionJournal::Autorise,
-    );
+    let decision = if vue.hors_ia {
+        DecisionJournal::HorsIa
+    } else {
+        DecisionJournal::Autorise
+    };
+    let mut e = EntreeJournal::simple(se.user_id, Profil::Personnel, m.code, decision);
     e.capacites = vec![CapaciteJournal {
         capacite_id: m.code,
-        decision: DecisionJournal::Autorise,
+        decision,
         nb_resultats: vue.lignes,
         cible: b.cible.map(|id| {
             (
