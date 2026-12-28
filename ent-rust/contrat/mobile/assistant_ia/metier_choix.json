@@ -1,0 +1,10 @@
+{
+  "corps": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "libelle": "Potter Harry (4B)"
+    }
+  ],
+  "route": "GET /ia/metiers/documents.pieces_manquantes/choix",
+  "statut": 200
+}
