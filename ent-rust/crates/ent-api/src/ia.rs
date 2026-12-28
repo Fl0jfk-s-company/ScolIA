@@ -58,6 +58,7 @@ pub fn routes() -> Router<AppState> {
             post(exclusion_poser).delete(exclusion_lever),
         )
         .route("/ia/exclusions", get(exclusions_lister))
+        .route("/ia/assiduite/declaration", post(lire_declaration))
         .route("/ia/brouillons", post(preparer_brouillon))
         .route("/ia/brouillons/{id}", get(brouillon_lire))
         .route("/ia/brouillons/{id}/confirmer", post(brouillon_confirmer))
@@ -1431,6 +1432,96 @@ fn vue_dto(v: ent_db::brouillons::BrouillonVue) -> BrouillonDto {
             })
             .collect(),
     }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PhraseBody {
+    texte: String,
+}
+
+#[derive(Debug, Serialize)]
+struct AppelantDto {
+    id: Uuid,
+    nom: String,
+}
+
+#[derive(Debug, Serialize)]
+struct CandidatDto {
+    id: Uuid,
+    prenom: String,
+    nom: String,
+    classe: Option<String>,
+    appelants: Vec<AppelantDto>,
+}
+
+#[derive(Debug, Serialize)]
+struct MotifDto {
+    code: String,
+    libelle: String,
+}
+
+#[derive(Debug, Serialize)]
+struct PropositionDto {
+    refus: Option<&'static str>,
+    eleves: Vec<CandidatDto>,
+    a_choisir: bool,
+    debut: Option<NaiveDate>,
+    fin: Option<NaiveDate>,
+    moment: &'static str,
+    motifs: Vec<MotifDto>,
+}
+
+/// `POST /ia/assiduite/declaration` : propose l'élève et les jours d'après la phrase recopiée. Rien n'est écrit ni conservé.
+async fn lire_declaration(
+    State(state): State<AppState>,
+    session: EntSession,
+    headers: HeaderMap,
+    Json(b): Json<PhraseBody>,
+) -> Res<impl IntoResponse> {
+    if !meme_origine(&headers) {
+        return Err((StatusCode::FORBIDDEN, "origine refusée".to_owned()));
+    }
+    let p = state
+        .ent
+        .ia_extraire_declaration(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &b.texte,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(PropositionDto {
+            refus: p.refus,
+            eleves: p
+                .eleves
+                .into_iter()
+                .map(|e| CandidatDto {
+                    id: e.id,
+                    prenom: e.prenom,
+                    nom: e.nom,
+                    classe: e.classe,
+                    appelants: e
+                        .appelants
+                        .into_iter()
+                        .map(|(id, nom)| AppelantDto { id, nom })
+                        .collect(),
+                })
+                .collect(),
+            a_choisir: p.a_choisir,
+            debut: p.debut,
+            fin: p.fin,
+            moment: p.moment,
+            motifs: p
+                .motifs
+                .into_iter()
+                .map(|(code, libelle)| MotifDto { code, libelle })
+                .collect(),
+        }),
+    ))
 }
 
 async fn preparer_brouillon(

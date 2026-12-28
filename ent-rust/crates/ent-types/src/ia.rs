@@ -497,3 +497,67 @@ pub struct DemandeMetierIaBody {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub texte: String,
 }
+
+/// `POST /ia/assiduite/declaration` : la phrase recopiée ou dictée. Elle n'est ni conservée ni envoyée à un modèle.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhraseAbsenceIaBody {
+    pub texte: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppelantIaDto {
+    pub id: uuid::Uuid,
+    pub nom: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidatAbsenceIaDto {
+    pub id: uuid::Uuid,
+    pub prenom: String,
+    pub nom: String,
+    pub classe: Option<String>,
+    pub appelants: Vec<AppelantIaDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MotifIaDto {
+    pub code: String,
+    pub libelle: String,
+}
+
+/// Proposition lue dans la phrase : la personne complète, puis prépare la carte à confirmer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PropositionAbsenceIaDto {
+    /// `instruction`, `qualification` ou `motif` : la phrase n'est pas traitée.
+    pub refus: Option<String>,
+    pub eleves: Vec<CandidatAbsenceIaDto>,
+    pub a_choisir: bool,
+    pub debut: Option<chrono::NaiveDate>,
+    pub fin: Option<chrono::NaiveDate>,
+    /// `journee`, `matin` ou `apres_midi`.
+    pub moment: String,
+    pub motifs: Vec<MotifIaDto>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParametreIaBody {
+    pub nom: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uuid: Option<uuid::Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date: Option<chrono::NaiveDate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreparerBrouillonIaBody {
+    pub commande: String,
+    pub parametres: Vec<ParametreIaBody>,
+}
+
+/// Réponse de `POST /ia/brouillons` : on n'en retient que la carte à ouvrir.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrouillonPrepareIaDto {
+    pub id: uuid::Uuid,
+}

@@ -66,15 +66,22 @@ pub enum CommandeIa {
     AnnonceMarquerLue,
     /// Envoie le message préparé (irréversible : N3).
     MessageEnvoyerBrouillon,
+    /// Enregistre l'absence qu'un responsable vient d'annoncer à l'accueil (annulable à l'écran : N2).
+    AbsenceDeclarer,
 }
 
 impl CommandeIa {
-    pub const TOUTES: [CommandeIa; 2] = [Self::AnnonceMarquerLue, Self::MessageEnvoyerBrouillon];
+    pub const TOUTES: [CommandeIa; 3] = [
+        Self::AnnonceMarquerLue,
+        Self::MessageEnvoyerBrouillon,
+        Self::AbsenceDeclarer,
+    ];
 
     pub const fn code(self) -> &'static str {
         match self {
             Self::AnnonceMarquerLue => "annonce.marquer_lue",
             Self::MessageEnvoyerBrouillon => COMMANDE_MESSAGE_ENVOYER,
+            Self::AbsenceDeclarer => COMMANDE_ABSENCE_DECLARER,
         }
     }
 
@@ -87,6 +94,7 @@ impl CommandeIa {
         match self {
             Self::AnnonceMarquerLue => NiveauConfirmation::N1,
             Self::MessageEnvoyerBrouillon => NiveauConfirmation::N3,
+            Self::AbsenceDeclarer => NiveauConfirmation::N2,
         }
     }
 
@@ -94,6 +102,7 @@ impl CommandeIa {
     pub const fn droit(self) -> Option<Action> {
         match self {
             Self::AnnonceMarquerLue | Self::MessageEnvoyerBrouillon => None,
+            Self::AbsenceDeclarer => Some(Action::AbsencesDeclarer),
         }
     }
 
@@ -106,6 +115,7 @@ impl CommandeIa {
         match self {
             Self::AnnonceMarquerLue => annonce_marquer_lue_simuler(conn, ctx, params).await,
             Self::MessageEnvoyerBrouillon => message_simuler(conn, ctx, params).await,
+            Self::AbsenceDeclarer => crate::ia_declaration::simuler(conn, ctx, params).await,
         }
     }
 
@@ -127,11 +137,12 @@ impl CommandeIa {
                     .await?;
                 Ok("Message envoyé.".to_owned())
             }
+            Self::AbsenceDeclarer => crate::ia_declaration::executer(ent, conn, ctx, params).await,
         }
     }
 }
 
-fn param_uuid(params: &[Parametre], nom: &str) -> Result<Uuid, EntDbError> {
+pub(crate) fn param_uuid(params: &[Parametre], nom: &str) -> Result<Uuid, EntDbError> {
     match params.iter().find(|p| p.nom == nom).map(|p| &p.valeur) {
         Some(Valeur::Uuid(u)) => Ok(*u),
         _ => Err(refus("paramètre de commande manquant ou mal typé")),
@@ -224,6 +235,7 @@ async fn annonce_marquer_lue_executer(
 // ───────────────────────────── message.envoyer_brouillon ─────────────────────────────
 
 pub const COMMANDE_MESSAGE_ENVOYER: &str = "message.envoyer_brouillon";
+pub const COMMANDE_ABSENCE_DECLARER: &str = "assiduite.absence.declarer";
 const PARAM_BROUILLON: &str = "brouillon_id";
 /// Longueur du début du message montré dans l'aperçu (le texte entier reste lisible dans les brouillons de la messagerie).
 const APERCU_CORPS_MAX: usize = 1500;
@@ -383,6 +395,29 @@ async fn message_simuler(
 }
 
 impl PgEnt {
+    /// Personnel à qui l'assistant est ouvert et qui détient le droit de la commande.
+    pub(crate) async fn ia_exiger_commande(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        droit: Action,
+    ) -> Result<(), EntDbError> {
+        if matches!(role, "parent" | "eleve") {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.ia_ouverte_pour(&mut tx, etab, acteur, role).await?;
+        if !self
+            .a_action_etablissement_conn(&mut tx, etab, acteur, role, droit)
+            .await?
+        {
+            return Err(EntDbError::Forbidden);
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
     /// À appeler **avant** tout envoi au modèle pour un message : droit sur la cible (mêmes contrôles que l'écran), puis marque « hors IA »
     /// (R-CH31). Rend `false` si l'élève visé, ou un élève du fil, porte la marque.
     pub async fn ia_cible_message_ouverte(
@@ -543,6 +578,11 @@ impl PgEnt {
         commande: CommandeIa,
         parametres: &[Parametre],
     ) -> Result<(), EntDbError> {
+        if commande == CommandeIa::AbsenceDeclarer {
+            return self
+                .ia_declaration_exiger_eleve(etab, acteur, role, parametres)
+                .await;
+        }
         if commande != CommandeIa::MessageEnvoyerBrouillon {
             return Ok(());
         }

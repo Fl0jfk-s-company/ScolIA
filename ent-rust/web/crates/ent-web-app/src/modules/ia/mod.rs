@@ -5,6 +5,7 @@
 //! | Assistant : état, reformuler un texte | `/web/assistant` | personnel (`ia.utiliser`) |
 //! | Réglages : activer, coupe-circuit, fournisseur, tâches ouvertes | `/web/assistant/reglages` | `ia.parametrer` |
 //! | Journal de l'assistant et retours | `/web/assistant/journal` | `ia.journal.lire` |
+//! | Absence annoncée à l'accueil : phrase lue, carte à confirmer | `/web/assistant/absence` | `absences.declarer` |
 //! | Fonctions par domaine (documents, assiduité, vie scolaire, messagerie, annonces…) | `/web/assistant/metiers` | `ia.utiliser` |
 //! | Panneau latéral (toutes les pages) | — (`PanneauAssistant`, monté par la coquille) | `ia.utiliser` |
 //!
@@ -14,6 +15,7 @@
 //! complet quand l'assistant est coupé ou en panne ; aucune page n'est bloquée côté client sur un droit (le serveur répond 403,
 //! `ErreurChargement` l'affiche).
 
+pub mod absence;
 pub mod brouillon;
 pub mod conversations;
 pub mod copilote;
@@ -28,6 +30,7 @@ pub mod modele;
 pub mod panneau;
 mod traduction;
 
+pub use absence::PageAbsenceIa;
 pub use brouillon::PageBrouillonIa;
 pub use conversations::PageConversationsIa;
 pub use documents::PageDocumentsIa;
@@ -70,6 +73,7 @@ pub fn PageAssistant() -> impl IntoView {
         />
         <Alerte niveau=Niveau::Info titre=MENTION.to_string()/>
         <p><a href="/web/assistant/metiers">"Ce que l'assistant sait faire dans chaque domaine"</a></p>
+        <p><a href="/web/assistant/absence">"Enregistrer une absence annoncée (accueil, vie scolaire)"</a></p>
         <copilote::QuestionEtablissement/>
         {move || match etat.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement de l'assistant…"/> }.into_any(),

@@ -761,6 +761,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("surendettement") view=modules::surendettement::PageSurendettement/>
                         // Socle 30 : assistant IA (reformuler un texte) et réglages de l'établissement.
                         <Route path=path!("assistant") view=modules::ia::PageAssistant/>
+                        <Route path=path!("assistant/absence") view=modules::ia::PageAbsenceIa/>
                         <Route path=path!("assistant/metiers") view=modules::ia::PageMetiersIa/>
                         <Route path=path!("assistant/reglages") view=modules::ia::PageReglagesIa/>
                         <Route path=path!("assistant/conversations") view=modules::ia::PageConversationsIa/>

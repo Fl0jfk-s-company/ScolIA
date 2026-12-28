@@ -3,6 +3,10 @@
 Date : 2026-11-05 (mise à jour du 2026-11-04). Branche : `ENT` (D-001).
 Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS_CALL_PROTOTYPE.md`).
 
+## Assistant : absence annoncée et évaluations de l'assiduité (2026-12-28, branche `claude/project-thread-5avpml`)
+- **Implémenté** : lecture sans modèle d'une absence annoncée à l'accueil, carte à confirmer (`assiduite.absence.declarer`), web, Android, iOS ; 42 cas d'évaluation de l'assiduité.
+- **Non branché** : appel dicté sur l'écran d'appel. Détail : `docs/socles/IA_METIERS_1_LIVRAISON.md`.
+
 ## IA des métiers, espaces, visio et pilotage (2026-12-28, branche `claude/project-thread-5avpml`)
 - **Implémenté et testé en local** : 6 fonctions de plus. **Stages** ajoutés (4 fonctions). **Pas encore** : contre-revue, CI, versement.
 
