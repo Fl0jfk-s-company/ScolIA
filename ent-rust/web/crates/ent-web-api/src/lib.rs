@@ -649,8 +649,10 @@ pub use apprentissage_qualite::{
     ReunionPerfectionnementApi, VersementTaxeApi,
 };
 pub use apprentissage_suivi::{
-    AlerteApprentissage, ContratSuiviApi, DerogationTravaux, EchangeCfa, EcheanceDerogation,
-    EssaiApprentissage, ExportCfa, IndicateurPublieApi, IndicateursCalcules, LienOuvert,
+    AlerteApprentissage, AnneeOptionApi, CalendrierOptionApi, ContactEmployeurApi, ContratSuiviApi,
+    DerogationTravaux, DesignationMaitre, EchangeCfa, EcheanceDerogation,
+    EmployeurApprentissageApi, EssaiApprentissage, ExportCfa, GroupeOptionApi, IndicateurPublieApi,
+    IndicateursCalcules, LienOuvert, MaitreApprentissageApi, OptionsAlternanceApi,
     ReferentApprentissage, StatutEffectif, TauxCentreApi,
 };
 pub use bourses::{

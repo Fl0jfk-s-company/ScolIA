@@ -230,6 +230,31 @@ async fn contrat_essai_rupture_maitre_et_lien() {
     ent.maitre_terminer(etab, coo, "direction", maitres[0].id, aujourdhui() - Duration::days(1)).await.unwrap();
     assert!(ent.lien_consulter(&jeton2).await.is_err());
 
+    // ── Maître désigné sans identifiant : contact de l'employeur ou nom saisi ──
+    let contact = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_entreprise_contact (id, etablissement_id, entreprise_id, nom, prenom, email) VALUES ($1,$2,$3,'Moreau','Claire','claire@exemple.test')")
+        .bind(contact).bind(etab).bind(employeur).execute(ent.pool_verif()).await.unwrap();
+    assert_eq!(ent.contacts_employeur(etab, coo, "direction", c1).await.unwrap().len(), 1);
+    assert!(ent.employeurs_apprentissage(etab, coo, "direction").await.unwrap().iter().any(|e| e.id == employeur));
+    assert!(ent.alternance_options(etab, coo, "direction").await.unwrap().calendriers.iter().any(|c| c.0 == cal));
+    let parent = cast.parent_lea.user_id;
+    assert!(matches!(ent.contacts_employeur(etab, parent, "parent", c1).await, Err(EntDbError::Forbidden)));
+    assert!(matches!(ent.employeurs_apprentissage(etab, parent, "parent").await, Err(EntDbError::Forbidden)));
+    assert!(matches!(ent.alternance_options(etab, parent, "parent").await, Err(EntDbError::Forbidden)));
+    let demain = aujourdhui() + Duration::days(2);
+    let par_contact = ChoixMaitre::Contact(contact);
+    assert!(matches!(ent.maitre_declarer_choix(etab, parent, "parent", c1, &par_contact, demain).await, Err(EntDbError::Forbidden)));
+    assert!(ent.maitre_declarer_choix(etab, coo, "direction", c1, &ChoixMaitre::Contact(Uuid::new_v4()), demain).await.is_err(), "contact inconnu");
+    assert!(ent.maitre_declarer_choix(etab, coo, "direction", c1, &ChoixMaitre::Saisi { nom: " ".into(), prenom: "A".into(), email: None }, demain).await.is_err());
+    ent.maitre_declarer_choix(etab, coo, "direction", c1, &par_contact, demain).await.unwrap();
+    // La même personne (nom, prénom, courriel) est reprise, jamais créée deux fois.
+    let saisi = ChoixMaitre::Saisi { nom: "moreau".into(), prenom: "claire".into(), email: Some("Claire@exemple.test".into()) };
+    ent.maitre_declarer_choix(etab, coo, "direction", c1, &saisi, demain + Duration::days(1)).await.unwrap();
+    let claire: Vec<Uuid> = ent.maitres_du_contrat(etab, coo, "direction", c1).await.unwrap()
+        .into_iter().filter(|m| m.nom == "Moreau").map(|m| m.personne_id).collect();
+    assert_eq!(claire.len(), 2);
+    assert_eq!(claire[0], claire[1]);
+
     // ── Rupture ──
     let (_, jeton3) = {
         ent.maitre_declarer(etab, coo, "direction", c1, personne, aujourdhui() + Duration::days(1)).await.unwrap();
