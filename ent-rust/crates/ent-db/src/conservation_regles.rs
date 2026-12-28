@@ -836,6 +836,11 @@ impl PgEnt {
                 &durees_appliquees_tx(&mut tx, etab).await?,
             ));
         }
+        // Une durée allongée, ou un autre sort, vaut aussitôt pour ce qui attend déjà : échéances repoussées, lots ouverts vidés.
+        let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
+        for (code, _) in codes {
+            crate::conservation_socles::realigner_tx(&mut tx, etab, jour, Some(code)).await?;
+        }
         let lignes = regles_de(&mut tx, etab).await?;
         if CATALOGUE.iter().all(|c| {
             lignes

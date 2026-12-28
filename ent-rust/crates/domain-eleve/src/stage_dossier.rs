@@ -207,6 +207,9 @@ pub struct ContexteControle {
     pub periode: Option<(NaiveDate, NaiveDate)>,
     /// Le travail de nuit d'un majeur exige une autorisation nominative (STG-188, lot ST2).
     pub nuit_autorisee: bool,
+    /// Dérogation de durée hebdomadaire accordée par l'inspection du travail (STG-189, L3162-1), en minutes,
+    /// plafonnée à 5 heures.
+    pub derogation_semaine_min: u16,
 }
 
 // Valeurs légales (§5.2), en minutes.
@@ -217,6 +220,9 @@ const MIN_JOUR_ETAB: u32 = 7 * 60;
 const MIN_SEMAINE_ETAB: u32 = 30 * 60;
 const SEUIL_PAUSE: u16 = 4 * 60 + 30;
 const PAUSE_MIN: u16 = 30;
+
+/// Plafond de la dérogation hebdomadaire de durée (L3162-1) : 5 heures.
+pub const DEROGATION_SEMAINE_MAX_MIN: u16 = 5 * 60;
 
 /// Âge minimal hors observation (D331-10 à D331-14).
 pub const AGE_MINIMAL_STAGE: i32 = 14;
@@ -351,7 +357,9 @@ pub fn controler_horaires(h: &Horaires, ctx: &ContexteControle) -> Vec<Controle>
     }
     for (_, min, trav, prem, age) in semaines_closes {
         if age < 18 {
-            if min > MIN_SEMAINE_MINEUR {
+            let plafond = MIN_SEMAINE_MINEUR
+                + u32::from(ctx.derogation_semaine_min.min(DEROGATION_SEMAINE_MAX_MIN));
+            if min > plafond {
                 c.noter("duree_hebdomadaire", Niveau::Bloquant, prem);
             } else if age < 15 && min > MIN_SEMAINE_ETAB {
                 c.noter("duree_hebdomadaire_etablissement", Niveau::Alerte, prem);
@@ -523,6 +531,7 @@ mod tests {
             observation_seule: false,
             periode: None,
             nuit_autorisee: false,
+            derogation_semaine_min: 0,
         }
     }
     fn semaine_lun_ven(plages: Vec<Plage>) -> Horaires {
@@ -633,6 +642,22 @@ mod tests {
                 .nb_jours,
             5
         );
+    }
+
+    #[test]
+    fn derogation_de_duree_hebdomadaire_plafonnee_a_cinq_heures() {
+        // 5 jours de 7 h 30 = 37 h 30 ; 5 jours de 8 h = 40 h ; 5 jours de 8 h 30 = 42 h 30 (au-delà).
+        let h = semaine_lun_ven(vec![p(8, 12), p(13, 16), p(17, 18)]); // 8 h
+        let mut c = ctx(d(2010, 5, 5), d(2027, 2, 1), d(2027, 2, 5));
+        assert!(codes(&controler_horaires(&h, &c)).contains(&"duree_hebdomadaire"));
+        c.derogation_semaine_min = 300;
+        assert!(!codes(&controler_horaires(&h, &c)).contains(&"duree_hebdomadaire"));
+        c.derogation_semaine_min = 120; // 37 h permises seulement
+        assert!(codes(&controler_horaires(&h, &c)).contains(&"duree_hebdomadaire"));
+        // Une valeur saisie au-delà de 5 h ne vaut que 5 h : 45 h restent refusées.
+        c.derogation_semaine_min = 900;
+        let lourd = semaine_lun_ven(vec![p(8, 12), p(13, 18)]);
+        assert!(codes(&controler_horaires(&lourd, &c)).contains(&"duree_hebdomadaire"));
     }
 
     #[test]

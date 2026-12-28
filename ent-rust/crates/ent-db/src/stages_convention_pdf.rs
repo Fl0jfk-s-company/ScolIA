@@ -124,6 +124,12 @@ pub(crate) fn rendre(d: &DemandeRendu<'_>) -> Result<Vec<u8>, ErreurRendu> {
          d'établissement. Il demeure soumis au règlement intérieur de l'établissement et ne peut prétendre à aucune \
          rémunération, sauf gratification prévue par les textes.",
     )]);
+    if !une(d, "gratification").is_empty() {
+        blocs.push(Bloc::Paragraphe(format!(
+            "Gratification versée par l'organisme d'accueil : {}.",
+            une(d, "gratification")
+        )));
+    }
     article(&mut blocs, 6, "Tâches confiées et obligations", &[
         paragraphe("L'élève n'a pas à concourir directement au travail de l'organisme."),
         paragraphe("Le tuteur et le professeur référent veillent au bon déroulement du stage."),
@@ -159,6 +165,14 @@ pub(crate) fn rendre(d: &DemandeRendu<'_>) -> Result<Vec<u8>, ErreurRendu> {
          travail (articles L4153-8 et D4153-15 à D4153-37). Il peut participer à des activités pédagogiques encadrées \
          avec des équipements de protection conformes.",
     )]);
+    if !une(d, "travaux.description").is_empty() {
+        blocs.push(Bloc::Paragraphe(format!(
+            "Travaux réglementés prévus : {}. Ils relèvent d'une dérogation déclarée par l'établissement et par \
+             l'organisme d'accueil (déclaration de l'organisme : {}), avec avis d'aptitude et encadrement.",
+            une(d, "travaux.description"),
+            une(d, "travaux.derogation")
+        )));
+    }
     article(&mut blocs, 9, "Assurances et responsabilité civile", &[
         paragraphe("L'organisme d'accueil garantit sa responsabilité civile vis-à-vis de l'élève."),
         paragraphe(

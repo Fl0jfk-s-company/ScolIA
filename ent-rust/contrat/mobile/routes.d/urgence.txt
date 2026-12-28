@@ -4,6 +4,7 @@ GET /notifications/urgence
 GET /notifications/urgence/modeles
 POST /notifications/urgence/preparer
 POST /notifications/urgence/declencher
+POST /notifications/urgence/{id}/confirmer
 GET /notifications/urgence/mes-alertes
 GET /notifications/urgence/{id}/suivi
 POST /notifications/urgence/{id}/accuser

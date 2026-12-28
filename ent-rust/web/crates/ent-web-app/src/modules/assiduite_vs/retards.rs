@@ -64,8 +64,11 @@ pub fn PageRetards() -> impl IntoView {
         liste.refetch();
         repetes.refetch();
     }));
+    let billet = RwSignal::new(None::<RetardVue>);
     view! {
         <Title text="Retards et billets d'entrée"/>
+        {move || billet.get().map(|r| view! { <BilletImprimable retard=r on_fermer=Callback::new(move |_| billet.set(None))/> })}
+        <div class="sans-impression">
         <EnTetePage
             surtitre="Vie scolaire".to_string()
             titre="Retards et billets d'entrée".to_string()
@@ -83,7 +86,7 @@ pub fn PageRetards() -> impl IntoView {
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun retard" message="Aucun retard enregistré aujourd'hui."/> }.into_any(),
                 Some(Ok(l)) => view! {
                     <ul class="jvs-liste">
-                        {l.into_iter().map(|r| view! { <LigneRetard retard=r ecriture=ecriture/> }).collect_view()}
+                        {l.into_iter().map(|r| view! { <LigneRetard retard=r ecriture=ecriture billet_choisi=billet/> }).collect_view()}
                     </ul>
                 }.into_any(),
             }}
@@ -102,6 +105,7 @@ pub fn PageRetards() -> impl IntoView {
                 }.into_any(),
             }}
         </section>
+        </div>
     }
 }
 
@@ -121,7 +125,13 @@ fn ligne_repetes(e: EleveRetardsRepetes) -> impl IntoView {
 }
 
 #[component]
-fn LigneRetard(retard: RetardVue, ecriture: Ecriture) -> impl IntoView {
+fn LigneRetard(
+    retard: RetardVue,
+    ecriture: Ecriture,
+    billet_choisi: RwSignal<Option<RetardVue>>,
+) -> impl IntoView {
+    let copie = StoredValue::new(retard.clone());
+    let imprimable = retard.billet.is_some() && !retard.annule;
     let motif = RwSignal::new(String::new());
     let id = retard.id;
     let annule = retard.annule;
@@ -151,6 +161,10 @@ fn LigneRetard(retard: RetardVue, ecriture: Ecriture) -> impl IntoView {
             " " {detail}
             {collectif.then(|| view! { " " <Badge libelle="Collectif" ton=TonEtat::Neutre/> })}
             {annule.then(|| view! { " " <Badge libelle="Annulé" ton=TonEtat::Avertissement/> })}
+            {imprimable.then(|| view! {
+                " " <Bouton variante=Variante::Discret taille=Taille::Compacte
+                    on_click=Callback::new(move |_| billet_choisi.set(Some(copie.get_value())))>"Billet à imprimer"</Bouton>
+            })}
             {(!annule).then(|| view! {
                 <details>
                     <summary>"Annuler ce retard"</summary>
@@ -161,6 +175,32 @@ fn LigneRetard(retard: RetardVue, ecriture: Ecriture) -> impl IntoView {
                 </details>
             })}
         </li>
+    }
+}
+
+fn imprimer_page() {
+    #[cfg(feature = "hydrate")]
+    if let Some(w) = web_sys::window() {
+        let _ = w.print();
+    }
+}
+
+/// Billet d'entrée à remettre à l'élève : seul ce bloc part à l'impression.
+#[component]
+fn BilletImprimable(retard: RetardVue, on_fermer: Callback<()>) -> impl IntoView {
+    let numero = retard.billet.clone().unwrap_or_default();
+    view! {
+        <section class="billet-entree" aria-labelledby="ret-billet-titre">
+            <h2 id="ret-billet-titre">{format!("Billet d'entrée n° {numero}")}</h2>
+            <p>"Élève : "<strong>{retard.eleve_nom.clone()}</strong></p>
+            <p>{format!("Le {}, arrivée à {}", retard.jour.format("%d/%m/%Y"), retard.arrivee.format("%H:%M"))}</p>
+            <p>{format!("Retard de {} min · motif : {}", retard.minutes, retard.motif_libelle)}</p>
+            <p>"À présenter au professeur à l'entrée en classe."</p>
+            <div class="sans-impression fgc-actions">
+                <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| imprimer_page())>"Imprimer"</Bouton>
+                <Bouton variante=Variante::Discret on_click=on_fermer>"Fermer le billet"</Bouton>
+            </div>
+        </section>
     }
 }
 

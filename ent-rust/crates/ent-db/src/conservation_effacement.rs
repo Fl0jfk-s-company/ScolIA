@@ -315,6 +315,12 @@ impl PgEnt {
                 }
             }
         }
+        if cr.executes > 0 {
+            // Tout de suite hors de la base (R-RG22) ; une panne du stockage est reprise par la tâche de fond.
+            if let Err(e) = self.conservation_copier_registre(etab).await {
+                tracing::warn!(etablissement = %etab, erreur = %e, "registre des suppressions non copié, repris par la tâche");
+            }
+        }
         if cr.executes + cr.refuses_geles + cr.echecs > 0 {
             self.noter_execution(
                 etab,

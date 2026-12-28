@@ -463,3 +463,37 @@ pub struct ReponseCopiloteDto {
     #[serde(default)]
     pub journal_id: Option<uuid::Uuid>,
 }
+
+// ─────────── L'IA des métiers (`/ia/metiers`) ───────────
+
+/// Une fonction de l'assistant propre à un domaine, telle qu'elle est ouverte à la personne.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MetierIaDto {
+    pub code: String,
+    pub domaine: String,
+    pub libelle: String,
+    pub description: String,
+    /// `aucune`, `eleve` ou `boite` : ce que la personne choisit avant de lancer.
+    pub cible: String,
+    /// Intitulé du texte à saisir ; absent : rien à saisir.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saisie: Option<String>,
+    /// Le texte est écrit par le modèle (brouillon à relire) ; sinon il est calculé par l'ENT.
+    pub avec_modele: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChoixMetierIaDto {
+    pub id: uuid::Uuid,
+    pub libelle: String,
+}
+
+/// `POST /ia/metiers/{code}`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DemandeMetierIaBody {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cible: Option<uuid::Uuid>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub texte: String,
+}

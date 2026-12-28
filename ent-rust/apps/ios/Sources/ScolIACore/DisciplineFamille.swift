@@ -2,8 +2,9 @@ import Foundation
 
 // Vie scolaire de l'enfant, côté famille (socle 20 : discipline D2, D3, D8), miroir de `DisciplineFamille.kt`.
 // Sources : `ent-db/src/discipline_d2.rs` (`PunitionFamille`), `discipline_d3.rs` (`ProcedureFamille`, `SanctionFamille`),
-// `discipline_d8.rs` (`SuiviFamille`). Seule écriture : **contester une punition** (après confirmation) ; observations, signature et pièces
-// se font sur le web (D-003). Le serveur ne rend que la part de l'enfant, états en mots simples, et refuse sans le droit
+// `discipline_d8.rs` (`SuiviFamille`). Écritures, toujours après confirmation : **contester une punition** et **déposer des observations de
+// défense** (ou demander un rendez-vous) par la famille ou l'élève destinataire ; signature et ouverture des pièces (passkey)
+// se font sur le web (D-003). Le serveur juge le délai et le droit ; le mobile ne contourne rien. Le serveur ne rend que la part de l'enfant, états en mots simples, et refuse sans le droit
 // `peut_voir_vs` du lien. Rien en cache hors ligne.
 
 public struct PunitionFamille: Decodable, Equatable, Identifiable, Sendable {
@@ -80,12 +81,17 @@ public struct ProcedureFamille: Decodable, Equatable, Identifiable, Sendable {
     public let faitsReproches: String?
     public let finDelaiDefense: String?
     public let decisionPossibleLe: String?
+    /// Le serveur autorise encore le dépôt d'observations (partie à la procédure, délai ouvert).
+    public let peutDeposer: Bool
+    /// Ce que l'appelant a déjà déposé dans cette procédure (jamais ce que d'autres ont déposé).
+    public let mesObservations: [ObservationDeposee]
     public let sanction: SanctionDisciplinaire?
-    public init(id: String, numero: String = "", etat: String, qualite: String = "", faitsReproches: String? = nil, finDelaiDefense: String? = nil, decisionPossibleLe: String? = nil, sanction: SanctionDisciplinaire? = nil) {
+    public init(id: String, numero: String = "", etat: String, qualite: String = "", faitsReproches: String? = nil, finDelaiDefense: String? = nil, decisionPossibleLe: String? = nil, peutDeposer: Bool = false, mesObservations: [ObservationDeposee] = [], sanction: SanctionDisciplinaire? = nil) {
         self.id = id; self.numero = numero; self.etat = etat; self.qualite = qualite; self.faitsReproches = faitsReproches
-        self.finDelaiDefense = finDelaiDefense; self.decisionPossibleLe = decisionPossibleLe; self.sanction = sanction
+        self.finDelaiDefense = finDelaiDefense; self.decisionPossibleLe = decisionPossibleLe
+        self.peutDeposer = peutDeposer; self.mesObservations = mesObservations; self.sanction = sanction
     }
-    enum CodingKeys: String, CodingKey { case id, numero, etat, qualite, faitsReproches, finDelaiDefense, decisionPossibleLe, sanction }
+    enum CodingKeys: String, CodingKey { case id, numero, etat, qualite, faitsReproches, finDelaiDefense, decisionPossibleLe, peutDeposer, mesObservations, sanction }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -95,8 +101,38 @@ public struct ProcedureFamille: Decodable, Equatable, Identifiable, Sendable {
         faitsReproches = try c.decodeIfPresent(String.self, forKey: .faitsReproches)
         finDelaiDefense = try c.decodeIfPresent(String.self, forKey: .finDelaiDefense)
         decisionPossibleLe = try c.decodeIfPresent(String.self, forKey: .decisionPossibleLe)
+        peutDeposer = try c.decodeIfPresent(Bool.self, forKey: .peutDeposer) ?? false
+        mesObservations = try c.decodeIfPresent([ObservationDeposee].self, forKey: .mesObservations) ?? []
         sanction = try c.decodeIfPresent(SanctionDisciplinaire.self, forKey: .sanction)
     }
+}
+
+/// Observation de défense déjà versée au dossier (`DefenseVue` : seuls les champs affichés).
+public struct ObservationDeposee: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    /// `ecrite` ou `rendez_vous_demande`.
+    public let nature: String
+    public let texte: String?
+    /// Instant UTC du dépôt, daté par le serveur.
+    public let creeLe: String
+    public init(id: String, nature: String, texte: String? = nil, creeLe: String = "") {
+        self.id = id; self.nature = nature; self.texte = texte; self.creeLe = creeLe
+    }
+    enum CodingKeys: String, CodingKey { case id, nature, texte, creeLe }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        nature = try c.decode(String.self, forKey: .nature)
+        texte = try c.decodeIfPresent(String.self, forKey: .texte)
+        creeLe = try c.decodeIfPresent(String.self, forKey: .creeLe) ?? ""
+    }
+}
+
+/// Corps de `POST /discipline/procedures/{id}/observations`.
+public struct DepotObservationsBody: Encodable, Equatable, Sendable {
+    public let nature: String
+    public let texte: String
+    public init(nature: String, texte: String) { self.nature = nature; self.texte = texte }
 }
 
 public struct EntreeSuiviFamille: Decodable, Equatable, Sendable {
@@ -144,7 +180,7 @@ public struct SuiviFamille: Decodable, Equatable, Identifiable, Sendable {
 public enum DisciplineFamille {
     public static let prefixeChemins = "/discipline/"
 
-    public static let mentionWeb = "Déposer des observations, signer une entrée de suivi et ouvrir les pièces se font sur le web."
+    public static let mentionWeb = "Signer une entrée de suivi et ouvrir les pièces se font sur le web."
 
     public static let sansDroit = "Vous n'avez pas accès à la vie scolaire de cet enfant."
 
@@ -232,6 +268,52 @@ public enum DisciplineFamille {
         return r
     }
 
+    // ---- Observations de défense (DIS-165, DIS-175) ----
+
+    public static let natureEcrite = "ecrite"
+    public static let natureRendezVous = "rendez_vous_demande"
+    public static let maxObservations = 8000
+    public static let maxRendezVous = 300
+
+    /// Les deux gestes que le serveur accepte d'une famille ou d'un élève (code, libellé affiché).
+    public static let naturesDepot: [(code: String, libelle: String)] = [
+        (natureEcrite, "Mes observations écrites"),
+        (natureRendezVous, "Je demande à être reçu(e)"),
+    ]
+
+    public static let questionDeposer = "Envoyer ce message à l'établissement ? Il sera versé au dossier de la procédure, daté à l'envoi, et ne pourra être ni modifié ni retiré."
+    public static let messageCoupureDepot = "La connexion a échoué : le message n'est peut-être pas déposé. Actualisez pour vérifier avant de recommencer."
+    public static let rappelDelai = "L'établissement vérifie le délai au moment de l'envoi."
+
+    public static func libelleNatureDepot(_ code: String) -> String { naturesDepot.first { $0.code == code }?.libelle ?? lisible(code) }
+
+    public static func maxDepot(_ nature: String) -> Int { nature == natureRendezVous ? maxRendezVous : maxObservations }
+
+    /// Message prêt à envoyer, ou `nil` (geste inconnu, texte vide ou trop long). Le serveur juge ensuite.
+    public static func depotObservations(_ nature: String, _ texte: String) -> DepotObservationsBody? {
+        guard naturesDepot.contains(where: { $0.code == nature }) else { return nil }
+        let t = texte.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty || t.unicodeScalars.count > maxDepot(nature) ? nil : DepotObservationsBody(nature: nature, texte: t)
+    }
+
+    /// Délai affiché avant d'écrire et dans la confirmation ; `nil` si le serveur n'en donne pas.
+    public static func delaiDefense(_ p: ProcedureFamille) -> String? {
+        p.finDelaiDefense.map { "Vous pouvez déposer vos observations jusqu'au \(date($0)). \(rappelDelai)" }
+    }
+
+    public static func infoDepot(_ o: ObservationDeposee) -> String {
+        let quand = instant(o.creeLe).map { " le \(jour($0)) à \(heure($0))" } ?? ""
+        return "Votre message est déposé au dossier\(quand)."
+    }
+
+    public static func ligneObservation(_ o: ObservationDeposee) -> String {
+        let quand = instant(o.creeLe).map { "\(jour($0)) à \(heure($0))" } ?? o.creeLe
+        let t = o.texte?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return "Déposé le \(quand) · \(libelleNatureDepot(o.nature))" + (t.isEmpty ? "" : " : \(t)")
+    }
+
+    public static func intentionDeposer(_ procedureId: String, _ b: DepotObservationsBody) -> String { "observations:\(procedureId):\(b.nature):\(b.texte.hashValue)" }
+
     public static func ordonnerSuivis(_ l: [SuiviFamille]) -> [SuiviFamille] {
         l.enumerated().sorted { a, b in
             if a.element.enCours != b.element.enCours { return a.element.enCours }
@@ -269,11 +351,21 @@ public enum DisciplineFamille {
 
 public extension ApiClient {
     func punitionsFamille(_ eleveId: String) async throws -> [PunitionFamille] { try await get("/eleves/\(seg(eleveId))/discipline/punitions-famille") }
+    /// Élève : ses punitions et retenues quand l'établissement l'a autorisé (réglage) ; `nil` si le serveur refuse (réglage éteint).
+    func mesPunitions(_ eleveId: String) async throws -> [PunitionFamille]? {
+        do { return try await punitionsFamille(eleveId) } catch ErreurApi.interdit { return nil }
+    }
     func proceduresFamille(_ eleveId: String) async throws -> [ProcedureFamille] { try await get("/eleves/\(seg(eleveId))/discipline/procedures-famille") }
     func suivisFamille(_ eleveId: String) async throws -> [SuiviFamille] { try await get("/discipline/famille/eleves/\(seg(eleveId))/suivis") }
 }
 
 public extension ApiClient {
+    /// Dépose des observations (ou une demande de rendez-vous) : 201 avec la ligne versée ; le serveur refuse hors délai ou sans le droit.
+    func deposerObservations(_ procedureId: String, _ corps: DepotObservationsBody, cle: String? = nil) async throws -> ObservationDeposee {
+        let data = try await envoyer("POST", "/discipline/procedures/\(seg(procedureId))/observations", corps: try Self.encodeur.encode(corps), cle: cle)
+        return try decoder(data)
+    }
+
     func contesterPunition(_ punitionId: String, _ corps: ContesterBody, cle: String? = nil) async throws -> ContestationPunition {
         let data = try await envoyer("POST", "/discipline/punitions/\(seg(punitionId))/contester", corps: try Self.encodeur.encode(corps), cle: cle)
         return try decoder(data)
@@ -283,7 +375,8 @@ public extension ApiClient {
 /// Ma discipline (élève) : le serveur ne sert au compte élève que les procédures dont il est destinataire ; punitions,
 /// retenues et faits lui sont refusés (réservés aux représentants légaux).
 public enum MaDiscipline {
-    public static let perimetre = "Vous voyez ici les procédures disciplinaires qui vous sont adressées. Les punitions, retenues et faits signalés ne sont pas encore consultables depuis le compte élève."
+    public static let perimetre = "Vous voyez ici les procédures disciplinaires qui vous sont adressées, et vous pouvez y déposer vos observations. Si votre établissement l'a autorisé, vous voyez aussi vos propres punitions et retenues. Les faits signalés restent réservés aux représentants légaux."
+    public static let punitionsVide = "Aucune punition ni retenue."
     public static let vide = "Aucune procédure disciplinaire ne vous est adressée."
 }
 

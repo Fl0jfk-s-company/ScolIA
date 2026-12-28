@@ -1,5 +1,5 @@
 # Santé (socle 34, S11) : file de l'infirmerie (arrivées, issues) et registre des PAI pour le cercle de soins ; le PAI de
-# l'élève, en lecture, pour l'élève et la famille. Données de santé : jamais de cache hors ligne. Consignes et dossiers
+# l'élève, en lecture, pour l'élève et la famille. Données de santé : jamais de cache hors ligne, sauf les fiches d'urgence de sortie ci-dessous. Consignes et dossiers
 # restent sur le web (D-003). Famille et remise (S2b) : appeler, informer sans motif, remettre à une personne autorisée.
 GET /sante/infirmerie/etat
 GET /sante/mouvements/file
@@ -13,3 +13,7 @@ POST /sante/mouvements/{id}/famille/rappel
 POST /sante/mouvements/{id}/famille/information
 POST /sante/mouvements/{id}/remise
 POST /sante/mouvements/{id}/remise/refus
+# Fiches d'urgence hors ligne d'une sortie (S7-min, SAN-223) : seule donnée de santé gardée, chiffrée ; le récapitulatif ne sert
+# qu'à savoir si le volet est clos.
+POST /sante/sorties/{id}/fiches-hors-ligne
+GET /sante/sorties/{id}/recapitulatif

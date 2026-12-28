@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::auth::EntSession;
+use crate::comptes_securite::{reponse_confirmation, ConfirmerAlerteBody};
 use crate::routes::map_db;
 use crate::AppState;
 
@@ -47,6 +48,7 @@ pub fn routes() -> Router<AppState> {
         .route("/notifications/urgence/mes-alertes", get(urgence_mes_alertes))
         .route("/notifications/urgence/{id}/suivi", get(urgence_suivi))
         .route("/notifications/urgence/{id}/accuser", post(urgence_accuser))
+        .route("/notifications/urgence/{id}/confirmer", post(urgence_confirmer))
         // Diffusions (N9) : aperçu, confirmation, quatre yeux, annulation, arrêt, suivi, relance ; réception côté destinataire.
         .route("/notifications/diffusions", get(diffusion_liste))
         .route("/notifications/diffusions/apercu", post(diffusion_apercu))
@@ -297,6 +299,21 @@ async fn urgence_declencher(
         .ntf_urgence_journaliser(se.etablissement_id, se.user_id, &se.role, &vue, b.confirmation.as_deref())
         .await;
     Ok(Json(vue))
+}
+
+/// Facultatif, après l'envoi : l'auteur confirme que c'est bien lui. Rien n'est défait en cas d'échec.
+async fn urgence_confirmer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ConfirmerAlerteBody>,
+) -> Res<StatusCode> {
+    let confirmee = s
+        .ent
+        .ntf_urgence_confirmer(se.etablissement_id, se.user_id, &se.role, id, b.confirmation.as_deref(), chrono::Utc::now())
+        .await
+        .map_err(map_db)?;
+    reponse_confirmation(confirmee)
 }
 
 async fn urgence_suivi(

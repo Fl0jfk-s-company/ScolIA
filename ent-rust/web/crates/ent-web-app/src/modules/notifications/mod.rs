@@ -4,6 +4,7 @@
 //! applique les préférences, les plafonds et les droits au moment de l'envoi.
 
 pub mod modele;
+pub mod natures;
 mod reglages_fins;
 
 use ent_web_ui::{Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Squelette, Variante};

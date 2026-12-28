@@ -23,7 +23,7 @@ Serveur : `ent-api/src/rgpd_conformite.rs` (27 routes), formes JSON dans `ent-ty
 - Changer le statut de l'établissement ajoute tout de suite le visa des archives aux règles validées ; il ne le retire que par une proposition à valider.
 - Chaque changement du registre, des destinataires, des sous-traitants locaux et du statut garde l'ancien texte et le nouveau (« Dernières modifications du registre »).
 - « Garder les textes proposés » ne touche pas aux traitements hors ScolIA : leur base légale se choisit.
-- Une durée ne sort pas des bornes du catalogue. Aucun écran ne lance d'élimination.
+- Une durée ne sort pas des bornes du catalogue. Ces écrans ne suppriment rien ; la relecture et l'élimination ont leur propre rubrique (`27_L26_CONSERVATION_ARCHIVES_LIVRAISON.md`).
 - Une base légale qui demande un arbitrage reste signalée, elle n'est pas choisie en silence.
 - Autorisation côté serveur sur chaque route, cloisonnement par établissement (`TenantTx`, RLS).
 

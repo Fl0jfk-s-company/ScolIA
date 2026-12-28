@@ -1,0 +1,5 @@
+# « Mon activité » (droit `pilotage.mon_activite`, la sienne seulement) et « L'établissement en chiffres » (pages publiées par la direction, lisibles
+# par tout membre connecté), socle 47, PI7 et PI9, lecture seule. Fixtures dans `contrat/mobile/pilotage_activite/`, décodées par
+# `PilotageActiviteTest` (Kotlin) et `PilotageActiviteTests` (Swift). Publier, retirer et choisir les chiffres restent sur le web.
+GET /pilotage/mon-activite
+GET /pilotage/publications

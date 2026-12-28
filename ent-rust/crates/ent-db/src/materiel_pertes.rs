@@ -215,13 +215,15 @@ async fn verrouiller(c: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Verro
     .ok_or_else(introuvable)
 }
 
-/// Prévient la famille qu'une contestation est tranchée : les responsables ayant l'autorité parentale (ni suspendus, ni
-/// visés par une interdiction, ni « ne pas solliciter ») et l'élève majeur. Le texte ne dit ni le bien, ni la somme, ni
-/// l'issue (écran verrouillé, boîte partagée).
+/// Prévient la famille qu'une contestation est tranchée. Élève mineur : les responsables ayant l'autorité parentale.
+/// Élève majeur : l'élève, et un parent seulement s'il est le payeur (l'autorité parentale cesse à la majorité). Jamais un
+/// lien suspendu, interdit ou « ne pas solliciter ». Le texte ne dit ni le bien, ni la somme, ni l'issue (écran
+/// verrouillé, boîte partagée).
 async fn aviser_reponse(c: &mut PgConnection, etab: Uuid, dossier: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
     let comptes: Vec<Uuid> = sqlx::query_scalar(
         "SELECT l.user_id FROM ent_eleve_lien_famille_sollicitable l
-          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.autorite_parentale AND l.user_id IS NOT NULL
+          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.user_id IS NOT NULL
+            AND CASE WHEN ent_internat_eleve_majeur($1, $2, ent_aujourdhui_etab($1)) THEN l.est_payeur ELSE l.autorite_parentale END
          UNION SELECT ec.user_id FROM ent_eleve_compte ec
           WHERE ec.etablissement_id = $1 AND ec.eleve_id = $2 AND ec.user_id IS NOT NULL
             AND ent_internat_eleve_majeur($1, $2, ent_aujourdhui_etab($1))",

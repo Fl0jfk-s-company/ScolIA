@@ -29,18 +29,28 @@ pub struct Ouverture {
     pub regimes: Vec<(String, String)>,
     /// Contrat suspendu : lecture seule pour tous.
     pub suspendu: bool,
+    /// Sauvegarde restaurée, effacements pas encore refaits (R-RG22), ou impossible de le savoir : fermé à tous, direction comprise.
+    pub rejeu_attendu: bool,
 }
 
 impl Ouverture {
     /// Ce profil peut-il entrer ? La direction, le secrétariat et l'administrateur préparent, portes fermées comprises.
     pub fn admet(&self, role: Role) -> bool {
         match role {
+            _ if self.rejeu_attendu => false,
             Role::Admin | Role::Direction | Role::Administratif => true,
             Role::Parent | Role::Eleve => !self.familles_ferme,
             _ => !self.personnels_ferme,
         }
     }
 }
+
+const REFUS_REJEU: &str =
+    "une sauvegarde a été restaurée : les suppressions déjà faites doivent d'abord être refaites par la plateforme";
+const REFUS_JOURNAL: &str =
+    "le journal des suppressions, gardé hors de la base, n'est pas lisible : prévenez la plateforme";
+/// Code rendu à l'écran d'accueil quand l'ENT attend un rejeu.
+pub const REJEU_ATTENDU: &str = "rejeu_attendu";
 
 const TTL: Duration = Duration::from_secs(10);
 type Cache = Mutex<HashMap<Uuid, (Instant, Arc<Ouverture>)>>;
@@ -252,6 +262,7 @@ impl PgEnt {
                 return Ok(o.clone());
             }
         }
+        let rejeu_attendu = self.rejeu_non_verifie(etab) || self.rejeu_attendu(Some(etab)).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let portes: Vec<String> =
             sqlx::query_scalar("SELECT porte FROM mes_porte WHERE etablissement_id = $1 AND etat = 'fermee'")
@@ -273,12 +284,13 @@ impl PgEnt {
                 .map_err(db)?;
         let f = |p: &str| portes.iter().any(|x| x == p);
         let o = Arc::new(Ouverture {
-            import_ferme: f(DONNEES_REELLES),
+            import_ferme: rejeu_attendu || f(DONNEES_REELLES),
             personnels_ferme: f(OUVERT_PERSONNELS),
             familles_ferme: f(OUVERT_FAMILLES),
             modules_fermes: modules.iter().filter(|m| !m.1).map(|m| m.0.clone()).collect(),
             regimes: modules.into_iter().filter(|m| m.2 != "officiel").map(|m| (m.0, m.2)).collect(),
             suspendu: suspendu.unwrap_or(false),
+            rejeu_attendu,
         });
         CACHE
             .lock()
@@ -306,6 +318,9 @@ impl PgEnt {
         let role = Role::parse(role).unwrap_or(Role::Parent);
         if o.admet(role) {
             return Ok((etat, None));
+        }
+        if o.rejeu_attendu {
+            return Ok((etat, Some((REJEU_ATTENDU, None))));
         }
         let porte = if matches!(role, Role::Parent | Role::Eleve) { OUVERT_FAMILLES } else { OUVERT_PERSONNELS };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -415,6 +430,17 @@ impl PgEnt {
         porte_connue(porte)?;
         self.exiger_action_etab(etab, acteur, role, Action::MiseEnServiceOuvrirPorte).await?;
         let motif = motif_net(b.motif.as_deref());
+        if b.ouvrir && porte == DONNEES_REELLES {
+            // R-RG22 : pas de donnée réelle sans un journal des effacements lisible, ni sur une base restaurée non rejouée.
+            match self.rejeu_verifier(etab).await {
+                Ok(false) => {}
+                Ok(true) => return Err(conflit(REFUS_REJEU)),
+                Err(e) => {
+                    tracing::error!(etablissement = %etab, erreur = %e, "journal des effacements non vérifié");
+                    return Err(conflit(REFUS_JOURNAL));
+                }
+            }
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if b.ouvrir {
             let fini: Option<bool> =

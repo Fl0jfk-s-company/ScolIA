@@ -52,6 +52,7 @@ pub fn routes() -> Router<AppState> {
         .route("/assiduite/conflits-hors-ligne/{operation_id}/decision", post(conflit_trancher))
         .route("/assiduite/registre", get(registre_appel))
         .route("/assiduite/registre.csv", get(registre_appel_csv))
+        .route("/assiduite/exports/traces", get(traces_export))
         .route("/assiduite/classes/absences-periode", get(absences_periode_classe))
         .route("/assiduite/eleves/{eleve_id}/absences-periode", get(absences_periode))
         .route("/assiduite/eleves/{eleve_id}/export-employeur.csv", get(export_employeur_csv))
@@ -363,6 +364,7 @@ async fn export_bourses(State(st): State<AppState>, s: EntSession, Query(q): Que
 
 async fn export_bourses_csv(State(st): State<AppState>, s: EntSession, Query(q): Query<PeriodeQ>) -> Res<impl IntoResponse> {
     let l = st.ent.export_bourses_for_actor(s.etablissement_id, s.user_id, &s.role, q.annee, q.jusqu_au, q.depassement).await.map_err(map_db)?;
+    st.ent.tracer_export_assiduite(s.etablissement_id, s.user_id, "boursiers", (None, q.jusqu_au), None, None, l.len()).await.map_err(map_db)?;
     Ok((
         [
             (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
@@ -458,7 +460,12 @@ async fn registre_appel(State(st): State<AppState>, s: EntSession, Query(q): Que
 
 async fn registre_appel_csv(State(st): State<AppState>, s: EntSession, Query(q): Query<PeriodeClasseQ>) -> Res<impl IntoResponse> {
     let l = st.ent.registre_appel_export_for_actor(s.etablissement_id, s.user_id, &s.role, q.classe.as_deref().unwrap_or(""), q.du, q.au).await.map_err(map_db)?;
+    st.ent.tracer_export_assiduite(s.etablissement_id, s.user_id, "registre", (Some(q.du), Some(q.au)), None, q.classe.as_deref(), l.len()).await.map_err(map_db)?;
     Ok(csv_reponse("registre-appel.csv", ent_db::assiduite_as11b::registre_csv(&l)))
+}
+
+async fn traces_export(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::assiduite_as11b::TraceExport>>> {
+    st.ent.traces_export_assiduite_for_actor(s.etablissement_id, s.user_id, &s.role).await.map(Json).map_err(map_db)
 }
 
 async fn absences_periode_classe(State(st): State<AppState>, s: EntSession, Query(q): Query<PeriodeClasseQ>) -> Res<Json<Vec<ent_db::assiduite_as11b::AbsencesPeriode>>> {
@@ -471,6 +478,7 @@ async fn absences_periode(State(st): State<AppState>, s: EntSession, Path(eleve_
 
 async fn export_employeur_csv(State(st): State<AppState>, s: EntSession, Path(eleve_id): Path<Uuid>, Query(q): Query<PeriodeClasseQ>) -> Res<impl IntoResponse> {
     let (nom, l) = st.ent.employeur_export_for_actor(s.etablissement_id, s.user_id, &s.role, eleve_id, q.du, q.au).await.map_err(map_db)?;
+    st.ent.tracer_export_assiduite(s.etablissement_id, s.user_id, "employeur", (Some(q.du), Some(q.au)), Some(eleve_id), None, l.len()).await.map_err(map_db)?;
     Ok(csv_reponse("absences-apprenti.csv", ent_db::assiduite_as11b::employeur_csv(&nom, &l)))
 }
 

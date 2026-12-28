@@ -1,0 +1,6 @@
+# Livret scolaire du lycée (socle 23, lot B11) : mes cours à renseigner et appréciation annuelle (professeur), mon livret et demande d'explication (élève, famille).
+# Fixtures dans `contrat/mobile/lsl_livret/`, décodées par `LslLivretTest` (Kotlin) et `LslLivretTests` (Swift). Le tableur, les engagements, le visa et la réponse aux explications restent sur le web.
+GET /lsl/mes-cours
+POST /lsl/appreciations
+GET /lsl/moi
+POST /lsl/eleves/{id}/explications

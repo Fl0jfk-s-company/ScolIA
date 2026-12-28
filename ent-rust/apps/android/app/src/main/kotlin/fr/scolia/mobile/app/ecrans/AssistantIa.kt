@@ -30,6 +30,11 @@ import fr.scolia.mobile.app.ui.Ligne
 import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.core.AssistantIa
+import fr.scolia.mobile.core.AssistantMetiers
+import fr.scolia.mobile.core.MetierIa
+import fr.scolia.mobile.core.choixMetierIa
+import fr.scolia.mobile.core.lancerMetierIa
+import fr.scolia.mobile.core.metiersIa
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.abandonnerBrouillonIa
@@ -88,6 +93,7 @@ fun EcranAssistantIa(modele: AppModele) {
             vue == "question" -> Question(modele)
             vue == "message" -> PreparerMessage(modele) { id -> vue = "brouillon:$id" }
             vue == "conversations" -> Conversations(modele)
+            vue == "metiers" -> Metiers(modele)
             vue.startsWith("brouillon:") -> Brouillon(modele, vue.removePrefix("brouillon:")) { vue = "accueil" }
             else -> { vue = "accueil" }
         }
@@ -104,6 +110,7 @@ private fun Accueil(modele: AppModele, aller: (String) -> Unit) {
         if (AssistantIa.tacheOuverte(e, AssistantIa.TACHE_REFORMULER)) Entree("Reformuler un texte", "ia-aller-reformuler") { aller("reformuler") }
         if (AssistantIa.tacheOuverte(e, AssistantIa.TACHE_QUESTION)) Entree("Poser une question aux documents", "ia-aller-question") { aller("question") }
         if (AssistantIa.tacheOuverte(e, AssistantIa.TACHE_MESSAGE)) Entree("Préparer une réponse à un message", "ia-aller-message") { aller("message") }
+        Entree("L'assistant par domaine", "ia-aller-metiers") { aller("metiers") }
         Entree("Mes conversations", "ia-aller-conversations") { aller("conversations") }
     }
 }
@@ -323,5 +330,81 @@ private fun Conversations(modele: AppModele) {
                 HorizontalDivider()
             }
         }
+    }
+}
+
+@Composable
+private fun Metiers(modele: AppModele) {
+    var choisi by remember { mutableStateOf<MetierIa?>(null) }
+    val m = choisi
+    if (m == null) {
+        Titre("L'assistant par domaine")
+        Chargeur("ia-metiers", modele::sessionPerdue, { direct(modele.client!!.metiersIa()) }) { l, _ ->
+            if (l.isEmpty()) Text("Aucune fonction ne vous est ouverte.")
+            AssistantMetiers.parDomaine(l).forEach { (domaine, fonctions) ->
+                Text(domaine, style = MaterialTheme.typography.titleMedium)
+                fonctions.forEach { f -> Entree(f.libelle, "ia-metier-${f.code}") { choisi = f } }
+            }
+        }
+    } else {
+        OutlinedButton({ choisi = null }, Modifier.heightIn(min = 48.dp).testTag("ia-metiers-retour")) { Text("Toutes les fonctions") }
+        FormulaireMetier(modele, m)
+    }
+}
+
+@Composable
+private fun FormulaireMetier(modele: AppModele, m: MetierIa) {
+    var recherche by rememberSaveable(m.code) { mutableStateOf("") }
+    var cible by rememberSaveable(m.code) { mutableStateOf<String?>(null) }
+    var saisie by rememberSaveable(m.code) { mutableStateOf("") }
+    var reponse by remember(m.code) { mutableStateOf<fr.scolia.mobile.core.ReponseTacheIa?>(null) }
+    var erreur by remember(m.code) { mutableStateOf<String?>(null) }
+    var envoi by remember { mutableStateOf(false) }
+    val portee = rememberCoroutineScope()
+    val demande = AssistantMetiers.demande(m, cible, saisie)
+    Titre(m.libelle)
+    Text(m.description, style = MaterialTheme.typography.bodySmall)
+    if (m.cible == "eleve") {
+        OutlinedTextField(
+            recherche, { recherche = it; cible = null; reponse = null },
+            label = { Text("Nom de l'élève") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("ia-metier-recherche"),
+        )
+    }
+    if (AssistantMetiers.chercheChoix(m, recherche)) {
+        Chargeur("ia-choix-${m.code}-${recherche.trim()}", modele::sessionPerdue, { direct(modele.client!!.choixMetierIa(m.code, recherche.trim())) }) { l, _ ->
+            if (l.isEmpty()) Text("Aucun résultat.")
+            l.forEach { c ->
+                OutlinedButton({ cible = c.id; reponse = null }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ia-choix-${c.id}")) {
+                    Text(if (cible == c.id) "✓ ${c.libelle}" else c.libelle)
+                }
+            }
+        }
+    }
+    m.saisie?.let { libelle ->
+        OutlinedTextField(
+            saisie, { saisie = it.take(AssistantIa.TEXTE_MAX); reponse = null },
+            label = { Text(libelle) }, minLines = 4,
+            supportingText = { Text(AssistantIa.compteur(saisie)) },
+            modifier = Modifier.fillMaxWidth().testTag("ia-metier-texte"),
+        )
+    }
+    Button(
+        enabled = demande != null && !envoi,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ia-metier-lancer"),
+        onClick = {
+            val d = demande ?: return@Button
+            envoi = true; erreur = null
+            portee.launch {
+                val (r, e) = ecrire(modele, "ia-metier:${m.code}:${d.hashCode()}") { k -> modele.client!!.lancerMetierIa(m.code, d, k) }
+                reponse = r; erreur = e; envoi = false
+            }
+        },
+    ) { Text("Lancer") }
+    erreur?.let { Text(it, Modifier.testTag("ia-erreur"), color = MaterialTheme.colorScheme.error) }
+    reponse?.let { r ->
+        HorizontalDivider()
+        Text(r.texte, Modifier.testTag("ia-reponse"))
+        Text("${AssistantIa.libelleMode(r)}. ${AssistantIa.mention(r.mention)}", style = MaterialTheme.typography.bodySmall)
     }
 }

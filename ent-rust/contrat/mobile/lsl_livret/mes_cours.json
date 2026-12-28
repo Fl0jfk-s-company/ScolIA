@@ -1,0 +1,30 @@
+{
+  "corps": [
+    {
+      "cours_id": "3b8c1f0e-5d2a-4c7e-9a11-7e6f2d4b8a01",
+      "eleves": [
+        {
+          "classe": "1re A",
+          "eleve_id": "9a4d2c71-1b3e-4f58-8c20-5d7e6a9b0c12",
+          "etat": "brouillon",
+          "nom": "Martin",
+          "prenom": "Léa",
+          "texte": "Élève sérieuse, en progrès constant.",
+          "version": 2
+        },
+        {
+          "classe": "1re A",
+          "eleve_id": "c17e5b09-8f24-4d36-a1b7-2e90d4c6f358",
+          "etat": null,
+          "nom": "Petit",
+          "prenom": "Hugo",
+          "texte": null,
+          "version": 0
+        }
+      ],
+      "libelle": "Histoire-géographie 1re A"
+    }
+  ],
+  "route": "GET /lsl/mes-cours",
+  "statut": 200
+}

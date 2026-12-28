@@ -1,5 +1,5 @@
 //! ET8 : « Joindre depuis mes documents ». On choisit des documents par leur nom ; l'écran qui l'utilise les joint une fois
-//! son propre objet enregistré (travail, brouillon de remise, message).
+//! son propre objet enregistré (brouillon de remise, message).
 
 use ent_web_api::ResultatRecherche;
 use ent_web_ui::{Bouton, ChampTexte, Taille, Variante};

@@ -28,6 +28,21 @@ fn refus(e: ent_db::EntDbError) -> (StatusCode, String) {
     }
 }
 
+/// Corps de `…/{id}/confirmer` d'une alerte déjà partie : mot de passe actuel ou preuve de passkey.
+#[derive(Deserialize)]
+pub(crate) struct ConfirmerAlerteBody {
+    #[serde(default)]
+    pub(crate) confirmation: Option<String>,
+}
+
+pub(crate) fn reponse_confirmation(confirmee: bool) -> Res<StatusCode> {
+    if confirmee {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err((StatusCode::FORBIDDEN, "Non confirmé : l'alerte est bien partie.".into()))
+    }
+}
+
 #[derive(Serialize)]
 struct EtatCodesDto {
     restants: i64,

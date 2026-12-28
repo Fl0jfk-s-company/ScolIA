@@ -130,6 +130,11 @@ suspend fun ApiClient.declencherAlerte(corps: DeclencherAlerteBody, cle: String?
 suspend fun ApiClient.leverAlerte(id: String, cle: String? = null): AlerteSurete =
     post("/accueil/alerte/${ApiClient.seg(id)}/lever", "{}", AlerteSurete.serializer(), cle = cle)
 
+/** Facultatif, après le déclenchement : l'auteur confirme que c'est bien lui. */
+suspend fun ApiClient.confirmerAlerte(id: String, preuve: String) {
+    postSansReponse("/accueil/alerte/${ApiClient.seg(id)}/confirmer", json.encodeToString(ConfirmationAlerteCorps.serializer(), ConfirmationAlerteCorps(preuve)))
+}
+
 suspend fun ApiClient.presentsAlerte(): PresentsAlerte =
     get("/accueil/alerte/presents", PresentsAlerte.serializer())
 

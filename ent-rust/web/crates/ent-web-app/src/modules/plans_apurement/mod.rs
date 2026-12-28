@@ -163,7 +163,7 @@ fn CartePlanFamille(p: PlanDto, ecriture: Ecriture) -> impl IntoView {
             {a_signer.then(|| view! {
                 <details>
                     <summary>"Lire le texte du plan"</summary>
-                    <p style="white-space: pre-wrap">{p.texte.clone()}</p>
+                    <p class="msg__corps">{p.texte.clone()}</p>
                 </details>
                 <p>"En signant, vous reconnaissez devoir ces sommes aux dates indiquées. Signez seulement après lecture."</p>
                 <div class="rangee">

@@ -18,8 +18,12 @@ mod accords_famille;
 mod accords_guichet;
 mod accords_reglages;
 mod stages;
+mod stages_allocation;
 mod stages_attestation;
+mod stages_college;
 mod stages_incidents;
+mod stages_mobilite;
+mod stages_pilotage;
 mod stages_visites;
 mod traductions;
 mod transport;
@@ -43,6 +47,7 @@ mod apprentissage_mineurs;
 mod apprentissage_qualite;
 mod apprentissage_suivi;
 mod assiduite;
+mod assiduite_gestes;
 mod assiduite_tableau;
 mod auth;
 mod bourses;
@@ -84,6 +89,7 @@ mod comptabilite_tresorerie;
 mod comptes_invitations;
 mod comptes_securite;
 mod conseils_s23;
+mod conservation;
 mod courriers;
 mod demandes;
 mod demandes_copies;
@@ -173,6 +179,7 @@ pub use inclusion::{
 mod echanges_ecrans;
 pub mod inclusion_dispositifs;
 pub mod inclusion_pilotage;
+pub mod inclusion_reprise;
 pub mod inclusion_reunions;
 pub mod inclusion_suivi;
 mod individu;
@@ -219,6 +226,7 @@ mod messagerie_actions;
 mod messagerie_boites;
 mod support_aide;
 mod surete;
+mod surete_registre;
 mod visio;
 pub use casier::*;
 pub use echanges::*;
@@ -230,7 +238,9 @@ pub use visio::{
     ParticipantSalleVisio, SalleDuJourVisio,
 };
 mod caisse_guichet;
+mod ntf_natures;
 mod orientation;
+pub use ntf_natures::NatureAvis;
 mod orientation_affelnet;
 mod orientation_devenir;
 mod orientation_fiches;
@@ -379,6 +389,7 @@ mod sante_accidents;
 mod sante_conservation;
 mod sante_consignes;
 mod sante_crises;
+mod sante_fiche;
 mod sante_inaptitudes;
 mod sante_messagerie;
 mod sante_module;
@@ -449,6 +460,9 @@ pub use alertes_suivi::{
 };
 pub use appel_hors_ligne::ConflitHorsLigne;
 pub use assiduite::FiltreEpisodesApi;
+pub use assiduite_gestes::{
+    ArretDuMois, DemandeAbsence, RelanceEpisode, TraceExport, LIEUX_LOCALISATION, REFUS_DEMANDE,
+};
 pub use cahier::depot_fichier;
 pub use collegues::{
     CollegueAnnuaire, ConversationCollegue, DetailCollegue, MembreCollegue, MessageCollegue,
@@ -589,6 +603,7 @@ pub use sante_crises::{
     AdmissionVaccin, CasCrise, ContactArs, ContactsArs, CriseSanitaire, DecompteCrise,
     EcheanceVaccin, EleveARisque, Eviction, EvictionSaisie, StatutVaccin,
 };
+pub use sante_fiche::{FicheUrgenceSante, NumeroUrgence};
 pub use sante_inaptitudes::{InaptitudeEps, ResultatInaptitudeEps, SaisieInaptitude};
 pub use sante_messagerie::{
     AvertissementInfirmerie, EtatBoiteInfirmerie, PersonneBoiteInfirmerie, VerificationTexte,
@@ -672,6 +687,7 @@ pub use ent_types::cahier_c6 as cahier_c6_types;
 pub use ent_types::cahier_c7 as cahier_c7_types;
 pub use ent_types::cahier_c8 as cahier_c8_types;
 pub use ent_types::cahier_c9 as cahier_c9_types;
+pub use ent_types::conservation as conservation_types;
 pub use ent_types::discipline_d1 as discipline_types;
 pub use ent_types::dossier::{
     ActionFicheDto, AdresseParqueeDto, AdresseProtegeeDto, AjoutResponsableBody,

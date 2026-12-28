@@ -1,0 +1,6 @@
+# Accueil (socle 14) : procédure « élève introuvable » (personnel `accueil.alerte` ou `sorties.controler`). Alertes simulées.
+GET /accueil/recherches
+POST /accueil/recherches
+GET /accueil/recherches/{id}
+POST /accueil/recherches/{id}/etapes
+POST /accueil/recherches/{id}/cloture

@@ -273,6 +273,7 @@ impl PgEnt {
               WHERE s.etablissement_id = $1 AND s.jour = $2 AND s.cours_id IS NOT NULL
                 AND s.etat IN ('annulee', 'non_assuree', 'deplacee')
                 AND ($3::time IS NULL OR (s.heure_debut < $4 AND $3 < s.heure_fin))
+                AND NOT ent_eleve_en_stage(s.etablissement_id, p.eleve_id, s.jour)
                 AND NOT EXISTS (
                     SELECT 1 FROM ent_edt_seance o
                       JOIN LATERAL ent_public_cours_jour(o.etablissement_id, o.jour, o.cours_id) q ON q.eleve_id = p.eleve_id
@@ -379,6 +380,7 @@ impl PgEnt {
                   WHERE s.etablissement_id = $1 AND s.debut_utc <= $3 AND $3 < s.fin_utc
                     AND s.etat IN ('prevue', 'modifiee', 'ajoutee')
                     AND EXISTS (SELECT 1 FROM ent_public_cours_jour(s.etablissement_id, s.jour, s.cours_id, NULL, $2) p)
+                    AND NOT ent_eleve_en_stage(s.etablissement_id, $2, s.jour)
                   ORDER BY s.debut_utc LIMIT 1",
             )
             .bind(etab)
@@ -532,6 +534,7 @@ async fn permanences(
            CROSS JOIN LATERAL ent_public_cours_jour(s.etablissement_id, s.jour, s.cours_id) p
           WHERE s.etablissement_id = $1 AND s.jour = $2 AND s.cours_id IS NOT NULL
             AND s.etat IN ('annulee', 'non_assuree', 'deplacee')
+            AND NOT ent_eleve_en_stage(s.etablissement_id, p.eleve_id, s.jour)
             AND NOT EXISTS (
                 SELECT 1 FROM ent_edt_seance o
                   JOIN LATERAL ent_public_cours_jour(o.etablissement_id, o.jour, o.cours_id) q ON q.eleve_id = p.eleve_id

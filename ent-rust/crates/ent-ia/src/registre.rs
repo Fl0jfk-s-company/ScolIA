@@ -626,5 +626,8 @@ pub const REGISTRE: &[Capacite] = &[
 
 /// Cherche une capacité par son identifiant.
 pub fn capacite(id: &str) -> Option<&'static Capacite> {
-    REGISTRE.iter().find(|c| c.id == id)
+    REGISTRE
+        .iter()
+        .chain(crate::metiers::CAPACITES_METIERS)
+        .find(|c| c.id == id)
 }

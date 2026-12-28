@@ -73,6 +73,7 @@ if [ -f "${depuis}.sha256" ]; then
 fi
 
 pg_restore_bin="$(pra_exiger_binaire pg_restore)"
+psql_bin="$(pra_exiger_binaire psql)"
 
 printf 'Restauration %s -> %s\n' "$(basename "$depuis")" "$(pra_masquer_url "$url_cible")"
 debut="$(date +%s)"
@@ -83,7 +84,20 @@ debut="$(date +%s)"
     --no-privileges \
     --dbname "$url_cible" \
     "$depuis"
+# Une sauvegarde ramène ce qui avait été effacé depuis : l'ENT reste fermé tant que le rejeu n'est pas fait (R-RG22).
+"$psql_bin" -w -v ON_ERROR_STOP=1 -q -d "$url_cible" <<'SQL'
+\set nul '00000000-0000-0000-0000-000000000000'
+SELECT to_regclass('public.cons_rejeu_etat') IS NOT NULL AS connue \gset
+\if :connue
+INSERT INTO public.cons_rejeu_etat (portee, attendu, lignee) VALUES (:'nul', true, gen_random_uuid())
+ON CONFLICT (portee) DO UPDATE SET attendu = true, maj_le = now();
+\else
+\warn 'Sauvegarde antérieure au journal des effacements : lancer le rejeu AVANT de démarrer l''ENT.'
+\endif
+SQL
 duree=$(( $(date +%s) - debut ))
 
 printf 'Restauration terminée en %ss.\n' "$duree"
 printf 'Vérifier la fidélité : POST /pra/inventaire/verifier avec l’inventaire pris avant le dump.\n'
+printf 'Puis, avant toute réouverture : ent-api rejouer-suppressions (essai), puis --executer.\n'
+printf 'L’ENT reste fermé à tous tant que ce rejeu n’a pas réussi.\n'

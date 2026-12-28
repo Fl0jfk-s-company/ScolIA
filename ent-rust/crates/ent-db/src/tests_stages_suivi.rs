@@ -155,9 +155,7 @@ async fn lien_tuteur_signalements_et_evaluation_de_pfmp() {
         .await
         .is_err());
     let aujourdhui = domain_eleve::horloge::jour_paris();
-    sqlx::query(
-        "UPDATE ent_stage SET du = $3, au = $4 WHERE etablissement_id = $1 AND id = $2",
-    )
+    sqlx::query("UPDATE ent_stage SET du = $3, au = $4 WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(stage)
         .bind(aujourdhui - chrono::Duration::days(2))
@@ -206,6 +204,16 @@ async fn lien_tuteur_signalements_et_evaluation_de_pfmp() {
     )
     .await
     .unwrap();
+    // Le texte d'une demande d'aide reste au référent et à la direction.
+    for (acteur, lisible) in [(&adm, false), (&prof, true)] {
+        let vu = ent.suivi_stage_for_actor(acteur, stage).await.unwrap();
+        let aide = vu
+            .signalements
+            .iter()
+            .find(|x| x.type_signalement == "aide")
+            .unwrap();
+        assert_eq!(aide.motif.is_some(), lisible);
+    }
     assert!(matches!(
         ent.alerter_mon_stage_for_actor(&parent, stage, signal("protege", None, Some("x")))
             .await,
@@ -292,6 +300,22 @@ async fn lien_tuteur_signalements_et_evaluation_de_pfmp() {
     ent.traiter_signalement_stage_for_actor(&prof, stage, protege, note("Entretien fait"))
         .await
         .unwrap();
+    // Le signalement protégé a mis le stage à l'abri (R-SG28) : la direction lève avant la suite.
+    let direction = Acteur {
+        etablissement_id: etab,
+        user_id: cast.direction.user_id,
+        role: "direction",
+    };
+    assert!(ent.lien_tuteur_lire(etab, &j).await.is_err());
+    ent.lever_abri_stage_for_actor(
+        &direction,
+        stage,
+        ent_types::stages_abri::LeverAbriBody {
+            motif: "Entretien fait, signalement non fondé".into(),
+        },
+    )
+    .await
+    .unwrap();
 
     // Évaluation : le référent choisit, le tuteur propose, le référent valide.
     let (e1, e2) =
@@ -411,6 +435,17 @@ async fn lien_tuteur_signalements_et_evaluation_de_pfmp() {
         Some(2)
     );
     etat("signe").await;
+    // Le second signalement protégé a remis le stage à l'abri : le lien reste fermé jusqu'à la levée.
+    assert!(ent.lien_tuteur_lire(etab, &j).await.is_err());
+    ent.lever_abri_stage_for_actor(
+        &direction,
+        stage,
+        ent_types::stages_abri::LeverAbriBody {
+            motif: "Entretien fait avec l'élève et la famille".into(),
+        },
+    )
+    .await
+    .unwrap();
     assert!(ent.lien_tuteur_lire(etab, &j).await.is_ok());
 
     // Un autre tuteur sur le dossier : le lien envoyé au précédent tombe.
@@ -423,4 +458,19 @@ async fn lien_tuteur_signalements_et_evaluation_de_pfmp() {
     .await
     .unwrap();
     assert!(ent.lien_tuteur_lire(etab, &j).await.is_err());
+
+    // Le calendrier fait avancer un stage signé ; évaluation déjà validée, il finit « évalué ».
+    sqlx::query("UPDATE ent_stage SET etat = 'signe', du = ent_aujourdhui_etab($1) - 10, au = ent_aujourdhui_etab($1) - 3 WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(stage)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(ent.avancer_etats_stages_tache().await.unwrap() >= 2);
+    let (fin_etat,): (String,) = sqlx::query_as("SELECT etat FROM ent_stage WHERE id = $1")
+        .bind(stage)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(fin_etat, "evalue");
 }

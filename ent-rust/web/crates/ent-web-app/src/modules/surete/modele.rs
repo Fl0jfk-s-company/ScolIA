@@ -89,6 +89,75 @@ pub fn corps_visite(
     })
 }
 
+// ───────────────────────── Main courante (AC6) ─────────────────────────
+
+pub const CATEGORIES_MC: [(&str, &str); 10] = [
+    ("incident", "Incident"),
+    ("incivilite", "Incivilité"),
+    ("intrusion", "Intrusion ou tentative"),
+    ("objet", "Objet trouvé ou suspect"),
+    ("technique", "Panne, clé, matériel"),
+    ("securite", "Alarme, sécurité"),
+    ("famille", "Appel ou passage d'une famille"),
+    ("secours", "Secours ou forces de l'ordre"),
+    ("mouvement_eleve", "Entrée ou sortie d'un élève"),
+    ("autre", "Autre"),
+];
+
+pub const PERSONNES_MC: [(&str, &str); 8] = [
+    ("eleve", "Élève"),
+    ("parent", "Parent"),
+    ("personnel", "Personnel"),
+    ("visiteur", "Visiteur"),
+    ("prestataire", "Prestataire"),
+    ("secours", "Secours"),
+    ("police", "Police ou gendarmerie"),
+    ("inconnu", "Personne inconnue"),
+];
+
+pub const DESTINATAIRES_MC: [(&str, &str); 3] = [
+    ("", "Personne"),
+    ("direction", "La direction"),
+    ("cpe", "La vie scolaire (CPE)"),
+];
+
+/// Corps d'un fait ; heure vide = non envoyée (maintenant, ou inchangée pour une correction).
+pub fn corps_fait(
+    categorie: &str,
+    jour: chrono::NaiveDate,
+    heure: &str,
+    texte: &str,
+    personnes: &[&str],
+    transmis: &str,
+) -> Result<ent_types::accueil::McSaisieDto, String> {
+    let texte = texte.split_whitespace().collect::<Vec<_>>().join(" ");
+    if texte.is_empty() {
+        return Err("Décrivez le fait.".to_string());
+    }
+    if texte.chars().count() > 500 {
+        return Err("500 caractères au plus.".to_string());
+    }
+    let survenu_a = match heure.trim() {
+        "" => None,
+        h => {
+            let h = NaiveTime::parse_from_str(h, "%H:%M").map_err(|_| "Heure illisible.")?;
+            let local = jour
+                .and_time(h)
+                .and_local_timezone(chrono::Local)
+                .earliest()
+                .ok_or("Cette heure n'existe pas ce jour-là.")?;
+            Some(local.with_timezone(&chrono::Utc))
+        }
+    };
+    Ok(ent_types::accueil::McSaisieDto {
+        categorie: categorie.to_string(),
+        survenu_a,
+        texte,
+        personnes: personnes.iter().map(|p| (*p).to_string()).collect(),
+        transmis_a: (!transmis.is_empty()).then(|| transmis.to_string()),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

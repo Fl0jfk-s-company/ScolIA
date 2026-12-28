@@ -1,0 +1,5 @@
+{
+  "corps": null,
+  "route": "POST /notifications/urgence/{id}/confirmer",
+  "statut": 204
+}

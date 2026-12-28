@@ -27,6 +27,7 @@ pub mod parametres_modele;
 pub mod pilotage;
 pub mod pilotage_modele;
 pub mod ppre;
+pub mod reprise;
 pub mod reunions;
 pub mod reunions_modele;
 pub mod suivi_mesures;
@@ -46,6 +47,7 @@ pub use modeles::PageModelesTraduits;
 pub use parametres::PageParametresInclusion;
 pub use pilotage::PagePilotageInclusion;
 pub use ppre::{PageMesTutores, PagePpreTutorat};
+pub use reprise::PageRepriseInclusion;
 pub use reunions::{PageMesBilans, PageReunions};
 pub use suivi_mesures::PageSuiviMesures;
 

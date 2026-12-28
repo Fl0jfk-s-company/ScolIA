@@ -151,6 +151,11 @@ public extension ApiClient {
         try decoder(try await envoyer("POST", "/accueil/alerte/\(seg(id))/lever", corps: Data("{}".utf8), cle: cle))
     }
 
+    /// Facultatif, après le déclenchement : l'auteur confirme que c'est bien lui.
+    func confirmerAlerte(_ id: String, preuve: String) async throws {
+        _ = try await envoyer("POST", "/accueil/alerte/\(seg(id))/confirmer", corps: try Self.encodeur.encode(ConfirmationAlerteCorps(confirmation: preuve)))
+    }
+
     func presentsAlerte() async throws -> PresentsAlerte { try await get("/accueil/alerte/presents") }
 
     /// 201 sans corps.

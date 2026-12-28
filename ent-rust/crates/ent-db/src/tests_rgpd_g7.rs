@@ -9,11 +9,7 @@ use uuid::Uuid;
 
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
-    Some(
-        crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {
-        })
-        .await,
-    )
+    Some(crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {}).await)
 }
 
 const DIR: &str = "direction";
@@ -28,6 +24,13 @@ pub(crate) async fn regles_validees(ent: &PgEnt, cast: &LaboCast, codes: &[&str]
     for c in codes {
         let _ = ent.valider_regle_conservation(etab, dpo, role, c).await;
     }
+}
+
+/// Établissement où une seule personne valide : réglage décoché (deux par défaut, `l26_deux_personnes_par_defaut`).
+async fn une_seule_personne(ent: &PgEnt, etab: Uuid, dir: Uuid) {
+    ent.acces_reglage_modifier(etab, dir, DIR, "suppression_deux_personnes", 0)
+        .await
+        .unwrap();
 }
 
 /// Donne le droit de valider les lots à un compte du personnel.
@@ -284,6 +287,7 @@ async fn g7_lot_soumis_a_visa_ne_s_execute_pas_sans_visa() {
     regles_validees(&ent, &cast, &[cat]).await;
     objet_echu(&ent, etab, cat, "dossier", j).await;
     en_intermediaire(&ent, etab, j).await;
+    une_seule_personne(&ent, etab, dir).await;
     let lot = ent
         .conservation_proposer_lot(etab, dir, DIR, cat, j)
         .await
@@ -295,6 +299,24 @@ async fn g7_lot_soumis_a_visa_ne_s_execute_pas_sans_visa() {
     ent.conservation_ouvrir_echantillon(etab, r, role, lot.id)
         .await
         .unwrap();
+    // Rien ne se valide tant que le choix des dossiers à garder pour les archives n'est pas noté, fût-il « aucun ».
+    assert!(ent
+        .conservation_valider_lot(etab, r, role, lot.id)
+        .await
+        .is_err());
+    ent.conservation_trier_lot(
+        etab,
+        dir,
+        DIR,
+        lot.id,
+        &ent_types::conservation::TriArchivesReq {
+            critere: "aucun".into(),
+            pas: None,
+            initiales: None,
+        },
+    )
+    .await
+    .unwrap();
     let v = ent
         .conservation_valider_lot(etab, r, role, lot.id)
         .await
@@ -510,6 +532,7 @@ async fn g8_execution_par_objet_gel_dernier_instant_certificat_et_rejeu() {
     let j = ent.aujourdhui_etablissement(etab).await.unwrap();
     let cat = "fin.piece";
     regles_validees(&ent, &cast, &[cat]).await;
+    une_seule_personne(&ent, etab, dir).await;
     // Un lot déjà exécuté d'un autre test peut exister : on part d'objets neufs et d'un lot propre.
     let (a, b, c) = (
         objet_echu(&ent, etab, cat, "facture", j).await,
@@ -908,6 +931,7 @@ async fn g8_deux_executions_concurrentes_n_eliminent_qu_une_fois() {
     let j = ent.aujourdhui_etablissement(etab).await.unwrap();
     let cat = "fin.piece";
     regles_validees(&ent, &cast, &[cat]).await;
+    une_seule_personne(&ent, etab, dir).await;
     let o = objet_echu(&ent, etab, cat, "facture", j).await;
     en_intermediaire(&ent, etab, j).await;
     let lot = ent

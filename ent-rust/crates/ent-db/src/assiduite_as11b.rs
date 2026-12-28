@@ -13,7 +13,7 @@
 //! - **Statistiques** (AS-190, AS-191) : par classe et par niveau, effectif, demi-journées d'absence, part non justifiée, taux
 //!   d'absentéisme (demi-journées d'absence / (effectif × demi-journées de classe observées)), puis répartition par jour et par
 //!   moment. **Jamais un nom d'élève ni de professeur** (R-AS27). Les demi-journées de classe sont celles où un appel a été validé.
-//! - **Limites** : pas de trace d'export dédiée (le socle 9 n'a pas encore sa table `ent_export_trace`) ; la liste CROUS des
+//! - **Limites** : la trace des exports est propre à l'assiduité (`ent_asd_export_trace`, migration 7833) ; la liste CROUS des
 //!   étudiants boursiers est celle du socle 51 (lot PBA5) ; pas d'export PDF du registre ni du rapport (impression du navigateur).
 
 use chrono::NaiveDate;
@@ -623,6 +623,75 @@ impl PgEnt {
             demi_journees_absence: abs,
             dont_non_justifiees: nj,
         })
+    }
+}
+
+/// Trace d'un export (AS11) : qui, quoi, quelle période, combien de lignes. Jamais le contenu.
+#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow)]
+pub struct TraceExport {
+    pub id: Uuid,
+    pub nature: String,
+    pub du: Option<NaiveDate>,
+    pub au: Option<NaiveDate>,
+    pub eleve_id: Option<Uuid>,
+    pub classe: Option<String>,
+    pub lignes: i32,
+    pub exporte_par: Uuid,
+    pub exporte_le: chrono::DateTime<chrono::Utc>,
+}
+
+impl PgEnt {
+    /// Écrit la trace avant de remettre le fichier : sans trace, pas d'export. L'appelant a déjà vérifié le droit.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn tracer_export_assiduite(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        nature: &str,
+        periode: (Option<NaiveDate>, Option<NaiveDate>),
+        eleve: Option<Uuid>,
+        classe: Option<&str>,
+        lignes: usize,
+    ) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        sqlx::query(
+            "INSERT INTO ent_asd_export_trace (id, etablissement_id, nature, du, au, eleve_id, classe, lignes, exporte_par)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(nature)
+        .bind(periode.0)
+        .bind(periode.1)
+        .bind(eleve)
+        .bind(classe)
+        .bind(i32::try_from(lignes).unwrap_or(i32::MAX))
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
+    /// Les 200 derniers exports : `exports.officiels`.
+    pub async fn traces_export_assiduite_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<TraceExport>, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::ExportsOfficiels)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        sqlx::query_as::<_, TraceExport>(
+            "SELECT id, nature, du, au, eleve_id, classe, lignes, exporte_par, exporte_le FROM ent_asd_export_trace
+              WHERE etablissement_id = $1 ORDER BY exporte_le DESC, id LIMIT 200",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)
     }
 }
 

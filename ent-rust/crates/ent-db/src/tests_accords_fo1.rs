@@ -171,6 +171,15 @@ async fn catalogue_activation_publication_relecture_et_droits() {
     assert_eq!(verdict(&ent, etab, "droit_image", "fil_classe", harry).await, Verdict::Inconnu);
     assert!(matches!(ent.accords_desactiver_objet(etab, dir, DIR, "droit_image").await, Err(EntDbError::ConflitDossier(_))));
     ent.accords_activer_objet(etab, dir, DIR, "droit_image").await.unwrap();
+    // La signature électronique se règle : secrétariat refusé, aller-retour par la direction.
+    assert!(matches!(
+        ent.accords_regler_signature(etab, adm, "administratif", "droit_image", true).await,
+        Err(EntDbError::Forbidden)
+    ));
+    let fort = ent.accords_regler_signature(etab, dir, DIR, "droit_image", true).await.unwrap();
+    assert_eq!(fort.preuve_min, "S2");
+    let simple = ent.accords_regler_signature(etab, dir, DIR, "droit_image", false).await.unwrap();
+    assert_eq!(simple.preuve_min, "S1");
     vider_accords(&ent, etab).await;
 }
 

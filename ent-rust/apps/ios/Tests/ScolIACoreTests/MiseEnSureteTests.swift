@@ -60,6 +60,13 @@ final class MiseEnSureteTests: XCTestCase {
         XCTAssertEqual(j["statut"] as? String, "manquant")
     }
 
+    func testLaConfirmationApresDeclenchement() async throws {
+        let s = FauxServeur(["POST /accueil/alerte/a1/confirmer": (204, "")])
+        try await client(s).confirmerAlerte("a1", preuve: "preuve-passkey:abc")
+        let j = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(s.recues.first?.corps)) as? [String: String])
+        XCTAssertEqual(j, ["confirmation": "preuve-passkey:abc"])
+    }
+
     func testResumeEtNoms() {
         let p = PresentsAlerte(produiteLe: "t", alerte: AlerteSurete(id: "a", kind: "incendie", exercice: false, declencheeLe: "x"), elevesEnClasse: 212, internes: 18, visiteurs: 1, enSecurite: 150, aChercher: ["aaaaaaaa-bbbb", "c"])
         XCTAssertEqual(MiseEnSurete.resume(p), "212 élèves en classe, 18 internes, 1 visiteur · 150 pointés en sécurité · 2 à chercher")
@@ -89,6 +96,7 @@ final class MiseEnSureteTests: XCTestCase {
             "declencher": { _ = try await $0.declencherAlerte(DeclencherAlerteBody(kind: "confinement", exercice: true)) },
             "lever": { _ = try await $0.leverAlerte("00000000-0000-4000-8000-000000000001") },
             "presents": { _ = try await $0.presentsAlerte() },
+            "confirmer": { try await $0.confirmerAlerte("00000000-0000-4000-8000-000000000001", preuve: "p") },
         ])
     }
 }

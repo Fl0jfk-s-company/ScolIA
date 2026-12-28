@@ -21,6 +21,7 @@ use crate::noyau::session;
 pub fn PageEnrolement() -> impl IntoView {
     let navigate = use_navigate();
     let nom = RwSignal::new(String::new());
+    let mot_de_passe = RwSignal::new(String::new());
     let en_cours = RwSignal::new(false);
     let erreur = RwSignal::new(None::<String>);
     let annonce = RwSignal::new(String::new());
@@ -29,6 +30,32 @@ pub fn PageEnrolement() -> impl IntoView {
     // Ancien jeton `localStorage` (avant A6) : effacé et révoqué (navigateur seulement).
     Effect::new(move |_| session::purger_ancien_jeton());
     let moi = LocalResource::new(|| async { session::client().moi_securite().await });
+    // Consigne d'une alerte en cours, relue chaque minute : une urgence n'attend pas la passkey.
+    let consigne = LocalResource::new(move || {
+        let connue = matches!(moi.get(), Some(Ok(_)));
+        async move {
+            if connue {
+                session::client()
+                    .portail_session()
+                    .await
+                    .ok()
+                    .and_then(|s| s.alerte)
+            } else {
+                None
+            }
+        }
+    });
+    Effect::new(move |_| {
+        let relire = set_interval_with_handle(
+            move || consigne.refetch(),
+            std::time::Duration::from_secs(60),
+        );
+        on_cleanup(move || {
+            if let Ok(h) = relire {
+                h.clear();
+            }
+        });
+    });
     {
         let navigate = navigate.clone();
         Effect::new(move |_| match moi.get() {
@@ -48,10 +75,20 @@ pub fn PageEnrolement() -> impl IntoView {
         });
     }
 
+    // Entrée par le compte de l'établissement (SSO) : souvent aucun mot de passe. Il n'est demandé que si le serveur l'exige.
+    let exige = RwSignal::new(false);
+    let demander =
+        Memo::new(move |_| exige.get() || matches!(moi.get(), Some(Ok(m)) if m.assurance != "sso"));
+
     let creer = {
         let navigate = navigate.clone();
         Callback::new(move |_: ()| {
             if en_cours.get_untracked() {
+                return;
+            }
+            // Avant la validation sur l'appareil : sinon une passkey inutile y resterait.
+            if demander.get_untracked() && mot_de_passe.with_untracked(String::is_empty) {
+                erreur.set(Some("Saisissez votre mot de passe actuel.".into()));
                 return;
             }
             en_cours.set(true);
@@ -59,8 +96,7 @@ pub fn PageEnrolement() -> impl IntoView {
             annonce.set("Validation sur votre appareil en cours…".into());
             let navigate = navigate.clone();
             spawn_local(async move {
-                // Session « enrôlement » : le serveur accepte un mot de passe actuel vide.
-                match enroler_passkey(&nom.get_untracked(), "").await {
+                match enroler_passkey(&nom.get_untracked(), &mot_de_passe.get_untracked()).await {
                     Ok(_) => {
                         annonce.set("Passkey enregistrée. Redirection vers l'accueil…".into());
                         navigate(portee::ACCUEIL, Default::default());
@@ -69,6 +105,10 @@ pub fn PageEnrolement() -> impl IntoView {
                         if e.session_perdue() {
                             navigate(&session::adresse_connexion("/web"), Default::default());
                             return;
+                        }
+                        if e.mot_de_passe_refuse() {
+                            exige.set(true);
+                            mot_de_passe.set(String::new());
                         }
                         let message = e.message();
                         annonce.set(message.clone());
@@ -99,6 +139,11 @@ pub fn PageEnrolement() -> impl IntoView {
                 <p class="connexion__etab">"ScolIA"</p>
                 <h1>"Enregistrez votre passkey"</h1>
             </div>
+            {move || {
+                consigne.get().flatten().map(|c| view! {
+                    <Alerte niveau=Niveau::Erreur titre="Alerte en cours"><p>{c}</p></Alerte>
+                })
+            }}
             <div class="connexion__carte">
                 {move || match moi.get() {
                     None => view! { <Chargement libelle="Vérification de votre compte…"/> }.into_any(),
@@ -137,6 +182,17 @@ pub fn PageEnrolement() -> impl IntoView {
                                     aide="Facultatif. Par exemple : « Téléphone de Marie »."
                                     autocomplete="off"
                                 />
+                                {move || demander.get().then(|| view! {
+                                    <ChampTexte
+                                        id="mdp-passkey"
+                                        libelle="Mot de passe actuel"
+                                        valeur=mot_de_passe
+                                        genre="password"
+                                        requis=true
+                                        aide="Celui de votre connexion : il prouve que c'est bien vous qui ajoutez cet appareil."
+                                        autocomplete="current-password"
+                                    />
+                                })}
                                 {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
                                 <Bouton soumettre=true variante=Variante::Primaire en_cours=en_cours>
                                     <Icone nom=NomIcone::Passkey/>

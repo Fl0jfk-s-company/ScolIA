@@ -168,6 +168,10 @@ fn Classe(classe: Uuid) -> impl IntoView {
     }
 }
 
+fn aucune_classe() -> impl IntoView {
+    view! { <EtatVide titre="Aucune classe" message="Vous n'êtes affecté à aucune classe aujourd'hui."/> }
+}
+
 #[component]
 pub fn PageAtsem() -> impl IntoView {
     let classes = LocalResource::new(|| async { session::client().classes_atsem().await });
@@ -180,8 +184,10 @@ pub fn PageAtsem() -> impl IntoView {
         />
         {move || match classes.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
+            // Le serveur refuse une personne non affectée comme ATSEM aujourd'hui : c'est « aucune classe », pas une panne.
+            Some(Err(ent_web_api::ApiError::Interdit(_))) => aucune_classe().into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| classes.refetch())/> }.into_any(),
-            Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune classe" message="Vous n'êtes affecté à aucune classe aujourd'hui."/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => aucune_classe().into_any(),
             Some(Ok(l)) => l.into_iter().map(|c| view! {
                 <section class="ui-carte">
                     <h2 class="ui-titre-section">{format!("{} ({} enfants)", c.libelle, c.eleves.len())}</h2>
