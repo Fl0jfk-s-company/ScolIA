@@ -11,8 +11,8 @@ CREATE TABLE IF NOT EXISTS public.ent_opco_reglage (
     pct_2 SMALLINT NOT NULL DEFAULT 30 CHECK (pct_2 BETWEEN 0 AND 100),
     pct_3 SMALLINT NOT NULL DEFAULT 20 CHECK (pct_3 BETWEEN 0 AND 100),
     pct_4 SMALLINT NOT NULL DEFAULT 10 CHECK (pct_4 BETWEEN 0 AND 100),
-    mois_2 SMALLINT NOT NULL DEFAULT 4 CHECK (mois_2 BETWEEN 0 AND 11),
-    mois_3 SMALLINT NOT NULL DEFAULT 8 CHECK (mois_3 BETWEEN 0 AND 11),
+    mois_2 SMALLINT NOT NULL DEFAULT 6 CHECK (mois_2 BETWEEN 0 AND 11),
+    mois_3 SMALLINT NOT NULL DEFAULT 9 CHECK (mois_3 BETWEEN 0 AND 11),
     delai_recap_heures INTEGER NOT NULL DEFAULT 24 CHECK (delai_recap_heures BETWEEN 0 AND 168),
     modifie_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_opco_reglage_pct_chk CHECK (pct_1 + pct_2 + pct_3 + pct_4 = 100),
@@ -100,6 +100,10 @@ CREATE TABLE IF NOT EXISTS public.ent_opco_facture (
     montant_centimes BIGINT NOT NULL,
     emise_le DATE NOT NULL,
     certificat_id UUID,
+    -- Figés à l'émission : un PDF ne change pas quand le contrat est rompu ensuite.
+    periode_du DATE NOT NULL,
+    periode_au DATE NOT NULL,
+    employeur_nom TEXT NOT NULL,
     cree_par_user_id UUID NOT NULL,
     cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_opco_facture_etab_id_uq UNIQUE (etablissement_id, id),
@@ -115,13 +119,14 @@ CREATE TABLE IF NOT EXISTS public.ent_opco_facture_suivi (
     id UUID PRIMARY KEY,
     etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     facture_id UUID NOT NULL,
-    nature TEXT NOT NULL CHECK (nature IN ('encaissement', 'rejet', 'rejet_traite')),
+    nature TEXT NOT NULL CHECK (nature IN ('encaissement', 'encaissement_annule', 'rejet', 'rejet_traite')),
     le DATE NOT NULL,
     montant_centimes BIGINT CHECK (montant_centimes IS NULL OR montant_centimes > 0),
     motif TEXT CHECK (motif IS NULL OR char_length(motif) <= 500),
     cree_par_user_id UUID NOT NULL,
     cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT ent_opco_facture_suivi_forme_chk CHECK ((nature = 'encaissement') = (montant_centimes IS NOT NULL)),
+    CONSTRAINT ent_opco_facture_suivi_forme_chk CHECK ((nature IN ('encaissement', 'encaissement_annule')) = (montant_centimes IS NOT NULL)),
+    CONSTRAINT ent_opco_facture_suivi_motif_chk CHECK (nature NOT IN ('rejet', 'encaissement_annule') OR motif IS NOT NULL),
     CONSTRAINT ent_opco_facture_suivi_fk FOREIGN KEY (etablissement_id, facture_id)
         REFERENCES public.ent_opco_facture (etablissement_id, id) ON DELETE RESTRICT
 );
@@ -139,9 +144,11 @@ CREATE TABLE IF NOT EXISTS public.ent_apprentissage_recap (
     valide_le TIMESTAMPTZ,
     signalement TEXT CHECK (signalement IS NULL OR char_length(signalement) <= 500),
     signale_le TIMESTAMPTZ,
+    -- Un récapitulatif validé reste figé : une correction de l'appel donne une version suivante de la même semaine.
+    version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
     CONSTRAINT ent_apprentissage_recap_bornes_chk CHECK (au >= du),
     CONSTRAINT ent_apprentissage_recap_etab_id_uq UNIQUE (etablissement_id, id),
-    CONSTRAINT ent_apprentissage_recap_semaine_uq UNIQUE (etablissement_id, contrat_id, du),
+    CONSTRAINT ent_apprentissage_recap_semaine_uq UNIQUE (etablissement_id, contrat_id, du, version),
     CONSTRAINT ent_apprentissage_recap_contrat_fk FOREIGN KEY (etablissement_id, contrat_id)
         REFERENCES public.ent_apprentissage_contrat (etablissement_id, id) ON DELETE RESTRICT
 );
@@ -172,6 +179,32 @@ CREATE TABLE IF NOT EXISTS public.ent_cfa_reclamation (
     cree_par_user_id UUID NOT NULL,
     cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_cfa_reclamation_close_chk CHECK (close_le IS NULL OR (traitement IS NOT NULL AND close_le >= recue_le))
+);
+
+CREATE TABLE IF NOT EXISTS public.ent_apprentissage_maintien (
+    id UUID PRIMARY KEY,
+    etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
+    contrat_id UUID NOT NULL,
+    date_examen DATE,
+    fin_constatee DATE,
+    cree_par_user_id UUID NOT NULL,
+    cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
+    modifie_le TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ent_apprentissage_maintien_contrat_uq UNIQUE (etablissement_id, contrat_id),
+    CONSTRAINT ent_apprentissage_maintien_contrat_fk FOREIGN KEY (etablissement_id, contrat_id)
+        REFERENCES public.ent_apprentissage_contrat (etablissement_id, id) ON DELETE RESTRICT
+);
+
+-- Tiers comptable d'un débiteur du CFA (`opco`, ou `entreprise:<uuid>`) : un tiers ne se retrouve jamais par son nom.
+CREATE TABLE IF NOT EXISTS public.ent_cfa_cg_tiers (
+    etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
+    entite_id UUID NOT NULL,
+    cle TEXT NOT NULL CHECK (char_length(cle) BETWEEN 1 AND 60),
+    tiers_id UUID NOT NULL,
+    cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (etablissement_id, entite_id, cle),
+    CONSTRAINT ent_cfa_cg_tiers_fk FOREIGN KEY (etablissement_id, tiers_id)
+        REFERENCES public.ent_cg_tiers (etablissement_id, id) ON DELETE RESTRICT
 );
 
 ALTER TABLE public.ent_apprentissage_lien_acces DROP CONSTRAINT IF EXISTS ent_apprentissage_lien_acces_objet_consulte_check;
@@ -220,4 +253,5 @@ CREATE TRIGGER ent_apprentissage_recap_ligne_garde BEFORE INSERT OR UPDATE OR DE
     FOR EACH ROW EXECUTE FUNCTION public.ent_trg_apprentissage_recap_ligne_garde();
 
 SELECT ent_rls_poser(ARRAY['ent_opco_reglage', 'ent_npec_bareme', 'ent_opco_prise_en_charge', 'ent_opco_echeance', 'ent_opco_facture',
-    'ent_opco_facture_suivi', 'ent_apprentissage_certificat', 'ent_apprentissage_recap', 'ent_apprentissage_recap_ligne', 'ent_cfa_reclamation']);
+    'ent_opco_facture_suivi', 'ent_apprentissage_certificat', 'ent_apprentissage_recap', 'ent_apprentissage_recap_ligne', 'ent_cfa_reclamation',
+    'ent_apprentissage_maintien', 'ent_cfa_cg_tiers']);

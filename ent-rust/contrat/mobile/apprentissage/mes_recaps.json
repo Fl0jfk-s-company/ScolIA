@@ -1,0 +1,43 @@
+[
+  {
+    "id": "r1",
+    "du": "2026-11-09",
+    "au": "2026-11-15",
+    "valide_le": "2026-11-18T08:00:00Z",
+    "validable_le": "2026-11-17T08:00:00Z",
+    "signalement": null,
+    "lignes": [
+      {
+        "jour": "2026-11-10",
+        "periode": "apres_midi",
+        "minutes_manquees": 180,
+        "justifiee": false
+      }
+    ]
+  },
+  {
+    "id": "r2",
+    "du": "2026-11-02",
+    "au": "2026-11-08",
+    "valide_le": null,
+    "validable_le": "2026-11-17T08:00:00Z",
+    "signalement": "J'étais présent.",
+    "lignes": [
+      {
+        "jour": "2026-11-10",
+        "periode": "apres_midi",
+        "minutes_manquees": 180,
+        "justifiee": false
+      }
+    ]
+  },
+  {
+    "id": "r 3",
+    "du": "2026-11-16",
+    "au": "2026-11-22",
+    "valide_le": null,
+    "validable_le": "2026-11-17T08:00:00Z",
+    "signalement": null,
+    "lignes": []
+  }
+]

@@ -28,7 +28,7 @@ impl Default for Reglage {
         Reglage {
             minutes_par_jour: 420,
             pct: [40, 30, 20, 10],
-            mois: [4, 8],
+            mois: [6, 9],
             delai_recap_heures: 24,
         }
     }
@@ -76,11 +76,29 @@ pub fn montant_du(annuel: i64, debut: NaiveDate, fin: NaiveDate) -> i64 {
     tranches(annuel, debut, fin).iter().map(|t| t.3).sum()
 }
 
+/// Un contrat de moins d'un an n'a qu'une avance de 50 % avant le solde (R6332-25, IV).
+pub fn contrat_court(debut: NaiveDate, fin_prevue: NaiveDate) -> bool {
+    plus_mois(debut, 12)
+        .checked_sub_days(Days::new(1))
+        .is_some_and(|un_an| fin_prevue < un_an)
+}
+
 /// Échéancier théorique d'un contrat ; les lignes nulles sont omises et le reste d'arrondi va au solde.
-pub fn echeancier(annuel: i64, debut: NaiveDate, fin: NaiveDate, r: &Reglage) -> Vec<Ligne> {
+pub fn echeancier(
+    annuel: i64,
+    debut: NaiveDate,
+    fin: NaiveDate,
+    court: bool,
+    r: &Reglage,
+) -> Vec<Ligne> {
     let mut v = Vec::new();
     for (annee, du, au, montant) in tranches(annuel, debut, fin) {
-        let parts: Vec<i64> = r.pct[..3]
+        let pct = if court {
+            [50, 0, 0]
+        } else {
+            [r.pct[0], r.pct[1], r.pct[2]]
+        };
+        let parts: Vec<i64> = pct
             .iter()
             .map(|p| (montant * i64::from(*p) + 50) / 100)
             .collect();
@@ -127,6 +145,7 @@ pub fn lignes_restantes(
     debut: NaiveDate,
     fin: NaiveDate,
     rompu: bool,
+    court: bool,
     factures: &[(i16, i16, i64)],
     r: &Reglage,
 ) -> Vec<Ligne> {
@@ -136,7 +155,7 @@ pub fn lignes_restantes(
     let mut v: Vec<Ligne> = if rompu {
         Vec::new()
     } else {
-        echeancier(annuel, debut, fin, r)
+        echeancier(annuel, debut, fin, court, r)
             .into_iter()
             .filter(|l| !factures.iter().any(|f| f.0 == l.annee && f.1 == l.rang))
             .collect()
@@ -164,6 +183,42 @@ pub fn lignes_restantes(
     v
 }
 
+/// Les périodes (triées par début) couvrent-elles `[du, au]` sans trou ?
+pub fn couvre(du: NaiveDate, au: NaiveDate, periodes: &[(NaiveDate, NaiveDate)]) -> bool {
+    let mut attendu = du;
+    for (d, f) in periodes {
+        if *d > attendu {
+            return false;
+        }
+        if *f >= au {
+            return true;
+        }
+        attendu = attendu.max(f.succ_opt().unwrap_or(*f));
+    }
+    false
+}
+
+/// Dernier jour du maintien en formation après une rupture : six mois au plus, sans dépasser la fin prévue du contrat, la
+/// dernière épreuve, le départ constaté ni la veille d'un nouveau contrat. `None` : aucun jour après la rupture.
+pub fn maintien_jusqu_au(
+    rupture: NaiveDate,
+    fin_prevue: NaiveDate,
+    date_examen: Option<NaiveDate>,
+    fin_constatee: Option<NaiveDate>,
+    nouveau_debut: Option<NaiveDate>,
+) -> Option<NaiveDate> {
+    let au = [
+        date_examen,
+        fin_constatee,
+        nouveau_debut.and_then(|d| d.pred_opt()),
+        Some(fin_prevue),
+    ]
+    .into_iter()
+    .flatten()
+    .fold(plus_mois(rupture, 6), NaiveDate::min);
+    (au > rupture).then_some(au)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,12 +243,13 @@ mod tests {
             1_000_001,
             d(2026, 9, 1),
             d(2027, 8, 31),
+            false,
             &Reglage::default(),
         );
         assert_eq!(v.iter().map(|l| l.montant).sum::<i64>(), 1_000_001);
         assert_eq!(
             v.iter().map(|l| l.exigible_le).collect::<Vec<_>>(),
-            vec![d(2026, 9, 1), d(2027, 1, 1), d(2027, 5, 1), d(2027, 8, 31)]
+            vec![d(2026, 9, 1), d(2027, 3, 1), d(2027, 6, 1), d(2027, 8, 31)]
         );
         assert_eq!(v[0].montant, 400_000);
     }
@@ -220,7 +276,7 @@ mod tests {
         let debut = d(2026, 9, 1);
         let fin = fin_due_apres_rupture(debut, d(2027, 8, 31), d(2026, 9, 10));
         // 40 % déjà facturés, un mois dû : avoir de la différence.
-        let v = lignes_restantes(365_000, debut, fin, true, &[(1, 1, 146_000)], &r);
+        let v = lignes_restantes(365_000, debut, fin, true, false, &[(1, 1, 146_000)], &r);
         assert_eq!(
             v,
             vec![Ligne {
@@ -231,7 +287,7 @@ mod tests {
             }]
         );
         // Rien de facturé : un solde du dû.
-        let v = lignes_restantes(365_000, debut, fin, true, &[], &r);
+        let v = lignes_restantes(365_000, debut, fin, true, false, &[], &r);
         assert_eq!((v.len(), v[0].rang, v[0].montant), (1, RANG_SOLDE, 30_000));
         // Sans rupture, les rangs facturés ne reviennent pas et le total reste exact.
         let v = lignes_restantes(
@@ -239,10 +295,51 @@ mod tests {
             debut,
             d(2027, 8, 31),
             false,
+            false,
             &[(1, 1, 100_000)],
             &r,
         );
         assert_eq!(v.iter().map(|l| l.montant).sum::<i64>(), 265_000);
         assert!(v.iter().all(|l| l.rang > 1));
+    }
+
+    #[test]
+    fn contrat_court_et_maintien() {
+        let r = Reglage::default();
+        assert!(contrat_court(d(2026, 9, 1), d(2027, 6, 30)));
+        assert!(!contrat_court(d(2026, 9, 1), d(2027, 8, 31)));
+        let v = echeancier(100_000, d(2026, 9, 1), d(2027, 2, 28), true, &r);
+        assert_eq!(v.len(), 2);
+        assert_eq!(
+            v[0].montant,
+            (montant_du(100_000, d(2026, 9, 1), d(2027, 2, 28)) + 1) / 2
+        );
+
+        let rupture = d(2026, 11, 10);
+        let fin = d(2028, 8, 31);
+        assert_eq!(
+            maintien_jusqu_au(rupture, fin, None, None, None),
+            Some(d(2027, 5, 10))
+        );
+        assert_eq!(
+            maintien_jusqu_au(rupture, fin, Some(d(2027, 3, 1)), None, Some(d(2027, 2, 1))),
+            Some(d(2027, 1, 31))
+        );
+        assert_eq!(
+            maintien_jusqu_au(rupture, fin, None, Some(rupture), None),
+            None
+        );
+    }
+
+    #[test]
+    fn certificats_sans_trou() {
+        let (a, b) = (d(2026, 9, 1), d(2027, 8, 31));
+        assert!(
+            !couvre(a, b, &[(d(2027, 8, 25), b)]),
+            "une semaine ne suffit pas"
+        );
+        assert!(!couvre(a, b, &[(a, d(2026, 12, 31)), (d(2027, 1, 2), b)]));
+        assert!(couvre(a, b, &[(a, d(2026, 12, 31)), (d(2027, 1, 1), b)]));
+        assert!(couvre(a, b, &[(a, b)]));
     }
 }

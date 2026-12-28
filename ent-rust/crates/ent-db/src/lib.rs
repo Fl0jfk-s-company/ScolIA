@@ -879,6 +879,7 @@ pub mod postbac_pba13_14;
 pub mod cfa_calcul;
 pub mod cfa_financement;
 pub mod cfa_suivi;
+mod comptabilite_faits_cfa;
 mod paie_rh2;
 pub mod comptabilite;
 mod comptabilite_analytique;

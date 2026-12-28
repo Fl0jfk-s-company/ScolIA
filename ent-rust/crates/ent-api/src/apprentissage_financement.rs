@@ -45,6 +45,14 @@ pub fn routes() -> Router<AppState> {
             post(participation),
         )
         .route(
+            "/apprentissage/financement/contrats/{id}/maintien",
+            post(maintien),
+        )
+        .route(
+            "/apprentissage/contrats/{id}/attestation-presence",
+            get(attestation_presence),
+        )
+        .route(
             "/apprentissage/financement/contrats/{id}/heures",
             get(heures),
         )
@@ -271,6 +279,49 @@ async fn participation(
 }
 
 #[derive(Deserialize)]
+struct MaintienBody {
+    date_examen: Option<NaiveDate>,
+    fin_constatee: Option<NaiveDate>,
+}
+
+async fn maintien(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<MaintienBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .maintien_enregistrer(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            b.date_examen,
+            b.fin_constatee,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn attestation_presence(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Response> {
+    let pdf = st
+        .ent
+        .attestation_presence_pdf(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok(fichier(
+        "application/pdf",
+        "attestation-presence.pdf".into(),
+        pdf,
+    ))
+}
+
+#[derive(Deserialize)]
 struct PeriodeQuery {
     du: NaiveDate,
     au: NaiveDate,
@@ -349,7 +400,7 @@ async fn a_facturer(State(st): State<AppState>, s: EntSession) -> Res<Json<Value
     Ok(Json(json!(v
         .into_iter()
         .map(|e| json!({"id": e.id, "contrat_id": e.contrat_id, "apprenti": e.apprenti, "annee": e.annee, "rang": e.rang,
-            "montant_centimes": e.montant_centimes, "exigible_le": e.exigible_le}))
+            "montant_centimes": e.montant_centimes, "exigible_le": e.exigible_le, "limite_le": e.limite_le}))
         .collect::<Vec<_>>())))
 }
 
@@ -522,7 +573,7 @@ async fn sans_employeur(State(st): State<AppState>, s: EntSession) -> Res<Json<V
         .apprentis_sans_employeur(s.etablissement_id, s.user_id, &s.role)
         .await
         .map_err(map_db)?;
-    Ok(Json(json!(v.into_iter().map(|a| json!({"eleve_id": a.eleve_id, "nom": a.nom, "prenom": a.prenom, "depuis": a.depuis})).collect::<Vec<_>>())))
+    Ok(Json(json!(v.into_iter().map(|a| json!({"eleve_id": a.eleve_id, "nom": a.nom, "prenom": a.prenom, "depuis": a.depuis, "maintien_jusqu_au": a.maintien_jusqu_au})).collect::<Vec<_>>())))
 }
 
 async fn reclamations(State(st): State<AppState>, s: EntSession) -> Res<Json<Value>> {

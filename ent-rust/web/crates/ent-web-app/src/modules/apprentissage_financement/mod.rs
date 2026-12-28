@@ -91,7 +91,8 @@ fn Factures() -> impl IntoView {
                             <p>{format!("{n} échéance(s) arrivée(s) à date, pour {}.", euros(total))}</p>
                             <ul>{a_facturer.into_iter().map(|e| {
                                 let id = e.id;
-                                view! { <li>{format!("{} — {} (depuis le {})", e.apprenti, euros(e.montant_centimes), e.exigible_le)}" "
+                                let limite = e.limite_le.map(|d| format!(", à demander avant le {d}")).unwrap_or_default();
+                                view! { <li>{format!("{} — {} (depuis le {}{limite})", e.apprenti, euros(e.montant_centimes), e.exigible_le)}" "
                                     <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| ecr.lancer(async move {
                                         session::client().cfa_facturer(id).await?;
                                         Ok("Facture émise.".to_string())
@@ -128,17 +129,20 @@ fn UneFacture(facture: FactureCfaApi, ecriture: Ecriture) -> impl IntoView {
         String::new()
     });
     let motif = RwSignal::new(String::new());
+    let le = RwSignal::new(aujourdhui().to_string());
     let erreur = RwSignal::new(None::<String>);
     let encaisser = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        match montant(&saisie.get_untracked()) {
-            Ok(m) => {
+        match montant(&saisie.get_untracked())
+            .and_then(|m| Ok((m, date_saisie(&le.get_untracked())?)))
+        {
+            Ok((m, jour)) => {
                 erreur.set(None);
                 ecriture.lancer_unique(
                     "L'encaissement a peut-être été enregistré : vérifiez avant de recommencer.",
                     async move {
                         session::client()
-                            .cfa_suivi(id, "encaissement", aujourdhui(), Some(m), None)
+                            .cfa_suivi(id, "encaissement", jour, Some(m), None)
                             .await?;
                         Ok("Encaissement enregistré.".to_string())
                     },
@@ -147,7 +151,9 @@ fn UneFacture(facture: FactureCfaApi, ecriture: Ecriture) -> impl IntoView {
             Err(e) => erreur.set(Some(e)),
         }
     };
-    let ouverte = facture.montant_centimes > 0 && reste > 0;
+    let ouverte = facture.montant_centimes > 0;
+    let encaisse = facture.encaisse_centimes;
+    let a_encaisser = reste > 0;
     let rejetee = facture.statut == "rejetee";
     view! {
         <article class="pile carte">
@@ -159,13 +165,16 @@ fn UneFacture(facture: FactureCfaApi, ecriture: Ecriture) -> impl IntoView {
             })>"Télécharger le PDF"</Bouton></div>
             {ouverte.then(|| view! {
                 <details>
-                    <summary>"Enregistrer un règlement ou un rejet"</summary>
-                    <form class="fgc-formulaire" on:submit=encaisser novalidate=true>
-                        <ChampTexte id=format!("fa-m-{id}") libelle="Montant reçu (€)" valeur=saisie inputmode="decimal"/>
-                        {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
-                        <div class="fgc-actions"><Bouton soumettre=true en_cours=ecriture.en_cours>"Enregistrer le règlement"</Bouton></div>
-                    </form>
-                    <ChampTexte id=format!("fa-r-{id}") libelle="Motif du rejet" valeur=motif/>
+                    <summary>"Règlement, rejet ou correction"</summary>
+                    {a_encaisser.then(|| view! {
+                        <form class="fgc-formulaire" on:submit=encaisser novalidate=true>
+                            <ChampTexte id=format!("fa-m-{id}") libelle="Montant reçu (€)" valeur=saisie inputmode="decimal"/>
+                            <ChampTexte id=format!("fa-d-{id}") libelle="Date du règlement" valeur=le aide="AAAA-MM-JJ"/>
+                            {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                            <div class="fgc-actions"><Bouton soumettre=true en_cours=ecriture.en_cours>"Enregistrer le règlement"</Bouton></div>
+                        </form>
+                    })}
+                    <ChampTexte id=format!("fa-r-{id}") libelle="Motif du rejet ou de la correction" valeur=motif/>
                     <div class="fgc-actions">
                         <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                             let m = motif.get_untracked();
@@ -174,6 +183,13 @@ fn UneFacture(facture: FactureCfaApi, ecriture: Ecriture) -> impl IntoView {
                                 Ok("Rejet noté.".to_string())
                             });
                         })>"Noter le rejet"</Bouton>
+                        {(encaisse > 0).then(|| view! { <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            let m = motif.get_untracked();
+                            ecriture.lancer(async move {
+                                session::client().cfa_suivi(id, "encaissement_annule", aujourdhui(), Some(encaisse), Some(m.trim())).await?;
+                                Ok("Règlement annulé : saisissez le bon.".to_string())
+                            });
+                        })>"Annuler le règlement saisi"</Bouton> })}
                         {rejetee.then(|| view! { <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                             ecriture.lancer(async move {
                                 session::client().cfa_suivi(id, "rejet_traite", aujourdhui(), None, None).await?;
@@ -353,8 +369,31 @@ fn Dossier(contrat: Uuid) -> impl IntoView {
     let du = RwSignal::new(String::new());
     let au = RwSignal::new(aujourdhui().to_string());
     let erreur = RwSignal::new(None::<String>);
+    let examen = RwSignal::new(String::new());
+    let depart = RwSignal::new(String::new());
     view! {
         <RetourEcriture ecriture=ecr/>
+        <div class="fgc-actions"><Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+            telecharger(ecr, "attestation-presence.pdf".to_string(), "application/pdf", async move { session::client().cfa_attestation_presence(contrat).await })
+        })>"Attestation de présence en entreprise (à signer par l'employeur)"</Bouton></div>
+        <details>
+            <summary>"Contrat rompu : maintenir l'apprenti en formation (6 mois au plus)"</summary>
+            <ChampTexte id="mt-e" libelle="Date de la dernière épreuve" valeur=examen aide="Facultatif, AAAA-MM-JJ."/>
+            <ChampTexte id="mt-d" libelle="Départ de la formation" valeur=depart aide="Facultatif, AAAA-MM-JJ."/>
+            <div class="fgc-actions"><Bouton en_cours=ecr.en_cours on_click=Callback::new(move |_| {
+                let lire = |s: String| if s.trim().is_empty() { Ok(None) } else { date_saisie(&s).map(Some) };
+                match (lire(examen.get_untracked()), lire(depart.get_untracked())) {
+                    (Ok(e), Ok(d)) => {
+                        erreur.set(None);
+                        ecr.lancer(async move {
+                            session::client().cfa_maintien(contrat, e, d).await?;
+                            Ok("Maintien enregistré, financement recalculé.".to_string())
+                        });
+                    }
+                    (Err(m), _) | (_, Err(m)) => erreur.set(Some(m)),
+                }
+            })>"Enregistrer le maintien"</Bouton></div>
+        </details>
         {move || match donnees.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! { <Alerte niveau=Niveau::Info titre="Financement réservé à la gestion du CFA."/> }.into_any(),

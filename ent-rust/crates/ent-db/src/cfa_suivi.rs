@@ -3,11 +3,12 @@
 //! l'employeur lit le récapitulatif validé par son lien, les exports sont vérifiés et déclarés par une personne.
 
 use crate::cahier_c3::decouper_jeton;
-use crate::cfa_financement::{contrat_fin, euros, heures_conn};
+use crate::cfa_financement::{contrat_fin, contrat_lu, euros, heures_conn};
 use crate::internat_nuit::{conflit, db, refus};
 use crate::postbac_pba7::lieux_sur;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
+use crate::voyages_pdf::{rendre, Bloc};
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc, Weekday};
 use domain_eleve::csv_travail::cellule_csv;
 use domain_eleve::DomainError;
@@ -50,6 +51,9 @@ pub struct ApprentiSansEmployeur {
     pub nom: String,
     pub prenom: String,
     pub depuis: NaiveDate,
+    /// Contrat ScolIA rompu avec maintien en formation demandé : son dernier jour.
+    #[sqlx(default)]
+    pub maintien_jusqu_au: Option<NaiveDate>,
 }
 
 fn introuvable() -> EntDbError {
@@ -66,8 +70,10 @@ async fn lire_recaps(
         "SELECT r.id, r.du, r.au, r.valide_le, \
                 r.prepare_le + make_interval(hours => COALESCE((SELECT delai_recap_heures FROM ent_opco_reglage g WHERE g.etablissement_id = $1), 24)), \
                 r.signalement \
-           FROM ent_apprentissage_recap r WHERE r.etablissement_id = $1 AND r.contrat_id = $2 AND (NOT $3 OR r.valide_le IS NOT NULL) \
-          ORDER BY r.du DESC LIMIT 60",
+           FROM ent_apprentissage_recap r WHERE r.etablissement_id = $1 AND r.contrat_id = $2 AND (NOT $3 OR (r.valide_le IS NOT NULL \
+                AND NOT EXISTS (SELECT 1 FROM ent_apprentissage_recap n WHERE n.etablissement_id = $1 AND n.contrat_id = $2 \
+                    AND n.du = r.du AND n.version > r.version AND n.valide_le IS NOT NULL))) \
+          ORDER BY r.du DESC, r.version DESC LIMIT 60",
     )
     .bind(etab)
     .bind(contrat)
@@ -155,58 +161,6 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-        if lundi > aujourdhui {
-            return Err(refus("la semaine n'a pas commencé"));
-        }
-        let existant: Option<(Uuid, bool)> = sqlx::query_as(
-            "SELECT id, valide_le IS NOT NULL FROM ent_apprentissage_recap WHERE etablissement_id = $1 AND contrat_id = $2 AND du = $3",
-        )
-        .bind(etab)
-        .bind(contrat)
-        .bind(lundi)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
-        let id = match existant {
-            Some((_, true)) => {
-                return Err(conflit("le récapitulatif de cette semaine est déjà validé"))
-            }
-            Some((id, false)) => {
-                sqlx::query("DELETE FROM ent_apprentissage_recap_ligne WHERE etablissement_id = $1 AND recap_id = $2")
-                    .bind(etab)
-                    .bind(id)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(db)?;
-                sqlx::query(
-                    "UPDATE ent_apprentissage_recap SET prepare_le = now(), prepare_par_user_id = $3, signalement = NULL, signale_le = NULL \
-                      WHERE etablissement_id = $1 AND id = $2",
-                )
-                .bind(etab)
-                .bind(id)
-                .bind(acteur)
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?;
-                id
-            }
-            None => {
-                let id = Uuid::new_v4();
-                sqlx::query(
-                    "INSERT INTO ent_apprentissage_recap (id, etablissement_id, contrat_id, du, au, prepare_par_user_id) VALUES ($1,$2,$3,$4,$5,$6)",
-                )
-                .bind(id)
-                .bind(etab)
-                .bind(contrat)
-                .bind(lundi)
-                .bind(au)
-                .bind(acteur)
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?;
-                id
-            }
-        };
         let centre: Vec<NaiveDate> = lieux_sur(
             &mut tx,
             etab,
@@ -219,6 +173,78 @@ impl PgEnt {
         .filter(|(_, l)| l == "centre")
         .map(|(j, _)| j)
         .collect();
+        // Un récapitulatif fige la semaine : elle doit être écoulée, sinon les absences suivantes ne partiraient jamais.
+        if centre.iter().max().copied().unwrap_or(au) >= aujourdhui {
+            return Err(refus("la semaine n'est pas écoulée"));
+        }
+        let existant: Option<(Uuid, bool, i32)> = sqlx::query_as(
+            "SELECT id, valide_le IS NOT NULL, version FROM ent_apprentissage_recap \
+              WHERE etablissement_id = $1 AND contrat_id = $2 AND du = $3 ORDER BY version DESC LIMIT 1",
+        )
+        .bind(etab)
+        .bind(contrat)
+        .bind(lundi)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let (id, version) = match existant {
+            Some((id, false, _)) => (id, None),
+            Some((valide, true, v)) => {
+                // Une semaine validée ne se refait que si l'appel a changé depuis : c'est alors un rectificatif.
+                let (change,): (bool,) = sqlx::query_as(
+                    "WITH actuel AS (SELECT jour, periode, minutes_manquees, minutes_non_justifiees = 0 AS justifiee \
+                        FROM ent_asd_demi_journee WHERE etablissement_id = $1 AND eleve_id = $3 AND jour = ANY($4) AND minutes_manquees > 0), \
+                      fige AS (SELECT jour, periode, minutes_manquees, justifiee FROM ent_apprentissage_recap_ligne \
+                        WHERE etablissement_id = $1 AND recap_id = $2) \
+                     SELECT EXISTS ((SELECT * FROM actuel EXCEPT SELECT * FROM fige) UNION ALL (SELECT * FROM fige EXCEPT SELECT * FROM actuel))",
+                )
+                .bind(etab)
+                .bind(valide)
+                .bind(c.eleve_id)
+                .bind(&centre)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+                if !change {
+                    return Err(conflit("le récapitulatif de cette semaine est déjà validé"));
+                }
+                (Uuid::new_v4(), Some(v + 1))
+            }
+            None => (Uuid::new_v4(), Some(1)),
+        };
+        if let Some(version) = version {
+            sqlx::query(
+                "INSERT INTO ent_apprentissage_recap (id, etablissement_id, contrat_id, du, au, prepare_par_user_id, version) \
+                 VALUES ($1,$2,$3,$4,$5,$6,$7)",
+            )
+            .bind(id)
+            .bind(etab)
+            .bind(contrat)
+            .bind(lundi)
+            .bind(au)
+            .bind(acteur)
+            .bind(version)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        } else {
+            sqlx::query("DELETE FROM ent_apprentissage_recap_ligne WHERE etablissement_id = $1 AND recap_id = $2")
+                .bind(etab)
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+            sqlx::query(
+                "UPDATE ent_apprentissage_recap SET prepare_le = now(), prepare_par_user_id = $3, signalement = NULL, signale_le = NULL \
+                  WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(id)
+            .bind(acteur)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
         sqlx::query(
             "INSERT INTO ent_apprentissage_recap_ligne (id, etablissement_id, recap_id, jour, periode, minutes_manquees, justifiee) \
              SELECT gen_random_uuid(), $1, $2, jour, periode, minutes_manquees, minutes_non_justifiees = 0 FROM ent_asd_demi_journee \
@@ -377,7 +403,22 @@ impl PgEnt {
             .map_err(db)?
         };
         let mut v = Vec::with_capacity(lignes.len());
-        for l in lignes {
+        for mut l in lignes {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let maintenus: Vec<(Uuid,)> = sqlx::query_as(
+                "SELECT m.contrat_id FROM ent_apprentissage_maintien m JOIN ent_apprentissage_contrat c \
+                    ON c.etablissement_id = m.etablissement_id AND c.id = m.contrat_id \
+                  WHERE m.etablissement_id = $1 AND c.eleve_id = $2",
+            )
+            .bind(etab)
+            .bind(l.eleve_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            for (contrat,) in maintenus {
+                let fin = contrat_lu(&mut tx, etab, contrat).await?.maintien_au();
+                l.maintien_jusqu_au = l.maintien_jusqu_au.max(fin);
+            }
             if self
                 .exiger_eleve_visible(etab, acteur, role, l.eleve_id)
                 .await
@@ -387,6 +428,69 @@ impl PgEnt {
             }
         }
         Ok(v)
+    }
+
+    /// PBA-270 : attestation de présence en entreprise, préremplie d'après l'alternance, que l'employeur vérifie et signe.
+    pub async fn attestation_presence_pdf(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        contrat: Uuid,
+    ) -> Result<Vec<u8>, EntDbError> {
+        self.cfa_suivi_exiger(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let c = contrat_lu(&mut tx, etab, contrat).await?;
+        self.exiger_eleve_visible(etab, acteur, role, c.eleve_id)
+            .await?;
+        let au = c.aujourdhui.min(c.dernier_jour());
+        if au < c.debut {
+            return Err(refus("le contrat n'a pas commencé"));
+        }
+        let mut jours = Vec::new();
+        let mut du = c.debut;
+        while du <= au {
+            let fin = (du + Duration::days(1199)).min(au);
+            jours.extend(
+                lieux_sur(&mut tx, etab, c.eleve_id, du, fin)
+                    .await?
+                    .into_iter()
+                    .filter(|(_, l)| l == "entreprise")
+                    .map(|(j, _)| j),
+            );
+            du = fin + Duration::days(1);
+        }
+        let (apprenti, employeur): (String, String) = sqlx::query_as(
+            "SELECT el.prenom || ' ' || el.nom, e.raison_sociale FROM ent_apprentissage_contrat c \
+               JOIN ent_eleve el ON el.etablissement_id = c.etablissement_id AND el.id = c.eleve_id \
+               JOIN ent_entreprise e ON e.etablissement_id = c.etablissement_id AND e.id = c.employeur_entreprise_id \
+              WHERE c.etablissement_id = $1 AND c.id = $2",
+        )
+        .bind(etab)
+        .bind(contrat)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        let blocs = vec![
+            Bloc::Titre("Attestation de présence en entreprise".into()),
+            Bloc::Paragraphe(format!("Employeur : {employeur}")),
+            Bloc::Paragraphe(format!("Apprenti : {apprenti}")),
+            Bloc::Paragraphe(format!(
+                "Du {} au {}",
+                c.debut.format("%d/%m/%Y"),
+                au.format("%d/%m/%Y")
+            )),
+            Bloc::Espace,
+            Bloc::Ligne {
+                gauche: "Jours prévus en entreprise d'après le calendrier".into(),
+                droite: jours.len().to_string(),
+                gras: true,
+            },
+            Bloc::Paragraphe("Jours d'absence à retirer (à compléter par l'employeur) :".into()),
+            Bloc::Espace,
+            Bloc::Paragraphe("Fait le                 Signature et cachet de l'employeur :".into()),
+        ];
+        Ok(rendre("Attestation de présence en entreprise", &blocs))
     }
 
     pub async fn reclamation_creer(
@@ -410,6 +514,15 @@ impl PgEnt {
         }
         let id = Uuid::new_v4();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (future,): (bool,) = sqlx::query_as("SELECT $2::date > ent_aujourdhui_etab($1, now())")
+            .bind(etab)
+            .bind(recue_le)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if future {
+            return Err(refus("la réception ne peut pas être dans le futur"));
+        }
         sqlx::query("INSERT INTO ent_cfa_reclamation (id, etablissement_id, recue_le, origine, objet, cree_par_user_id) VALUES ($1,$2,$3,$4,$5,$6)")
             .bind(id)
             .bind(etab)
@@ -496,7 +609,9 @@ impl PgEnt {
             "SELECT e.nom, e.prenom, e.date_naissance, e.sexe, e.ine, c.diplome_code, c.rncp_code, c.siret_execution, c.debut, c.fin \
                FROM ent_apprentissage_contrat c JOIN ent_eleve e ON e.etablissement_id = c.etablissement_id AND e.id = c.eleve_id \
               WHERE c.etablissement_id = $1 AND c.source = 'scolia' AND c.debut <= $2 AND c.fin >= $2 \
-                AND c.etat IN ('signe', 'transmis_opco', 'depose', 'en_cours') ORDER BY e.nom, e.prenom, c.id",
+                AND c.etat NOT IN ('projet', 'refuse_depot') \
+                AND NOT EXISTS (SELECT 1 FROM ent_apprentissage_contrat_fait f WHERE f.etablissement_id = c.etablissement_id \
+                    AND f.contrat_id = c.id AND f.nature = 'rupture' AND f.date_effet <= $2) ORDER BY e.nom, e.prenom, c.id",
         )
         .bind(etab)
         .bind(au31)
@@ -575,9 +690,12 @@ impl PgEnt {
         .map_err(db)?;
         let (mut apprentis, mut minutes) = (std::collections::BTreeSet::new(), 0i64);
         for (id,) in &contrats {
-            let c = contrat_fin(&mut tx, etab, *id).await?;
-            let (d, f) = (du.max(c.debut), au.min(c.dernier_jour()).min(aujourdhui));
-            if d <= au.min(c.dernier_jour()) {
+            let c = contrat_lu(&mut tx, etab, *id).await?;
+            let (d, f) = (
+                du.max(c.debut),
+                au.min(c.dernier_jour_formation()).min(aujourdhui),
+            );
+            if d <= au.min(c.dernier_jour_formation()) {
                 apprentis.insert(c.eleve_id);
             }
             minutes += heures_conn(&mut tx, etab, c.eleve_id, d, f)
@@ -585,9 +703,9 @@ impl PgEnt {
                 .minutes_realisees;
         }
         let montants: Vec<(String, i64)> = sqlx::query_as(
-            "SELECT f.destinataire, COALESCE(SUM(s.montant_centimes), 0)::bigint FROM ent_opco_facture_suivi s \
+            "SELECT f.destinataire, COALESCE(SUM(CASE WHEN s.nature = 'encaissement_annule' THEN -s.montant_centimes ELSE s.montant_centimes END), 0)::bigint FROM ent_opco_facture_suivi s \
                JOIN ent_opco_facture f ON f.etablissement_id = s.etablissement_id AND f.id = s.facture_id \
-              WHERE s.etablissement_id = $1 AND s.nature = 'encaissement' AND s.le BETWEEN $2 AND $3 GROUP BY f.destinataire",
+              WHERE s.etablissement_id = $1 AND s.nature IN ('encaissement', 'encaissement_annule') AND s.le BETWEEN $2 AND $3 GROUP BY f.destinataire",
         )
         .bind(etab)
         .bind(du)

@@ -51,6 +51,9 @@ pub struct AFacturerApi {
     pub apprenti: String,
     pub montant_centimes: i64,
     pub exigible_le: NaiveDate,
+    /// Solde à demander avant cette date, sinon il n'est plus dû.
+    #[serde(default)]
+    pub limite_le: Option<NaiveDate>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -110,6 +113,8 @@ pub struct SansEmployeurApi {
     pub nom: String,
     pub prenom: String,
     pub depuis: NaiveDate,
+    #[serde(default)]
+    pub maintien_jusqu_au: Option<NaiveDate>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -260,6 +265,27 @@ impl ApiClient {
             &format!("/apprentissage/financement/factures/{facture}/suivi"),
             Some(serde_json::json!({ "nature": nature, "le": le, "montant_centimes": centimes, "motif": motif })),
         )
+        .await
+    }
+
+    pub async fn cfa_maintien(
+        &self,
+        contrat: Uuid,
+        date_examen: Option<NaiveDate>,
+        fin_constatee: Option<NaiveDate>,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/apprentissage/financement/contrats/{contrat}/maintien"),
+            Some(serde_json::json!({ "date_examen": date_examen, "fin_constatee": fin_constatee })),
+        )
+        .await
+    }
+
+    pub async fn cfa_attestation_presence(&self, contrat: Uuid) -> Result<Vec<u8>, ApiError> {
+        self.cfa_octets(&format!(
+            "/apprentissage/contrats/{contrat}/attestation-presence"
+        ))
         .await
     }
 

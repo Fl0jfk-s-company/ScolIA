@@ -126,10 +126,12 @@ private struct UnRecapEmployeur: View {
             }
             if recap.valideLe == nil {
                 TextField("Signaler une erreur", text: $texte)
+                    .onChange(of: texte) { _, t in if t.count > 500 { texte = String(t.prefix(500)) } }
+                Text("\(texte.count)/500").font(.caption)
                 Button("Envoyer") {
                     Task {
                         do {
-                            try await modele.client!.signalerRecapEmployeur(recap.id, texte: String(texte.prefix(500)))
+                            try await modele.client!.signalerRecapEmployeur(recap.id, texte: texte)
                             message = "Erreur signalée."
                             apres()
                         } catch {

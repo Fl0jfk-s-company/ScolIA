@@ -10,7 +10,7 @@ use crate::modules::apprentissage_suivi::date_saisie;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
-use crate::noyau::temps::aujourdhui;
+use crate::noyau::temps::{aujourdhui, date_heure_phrase};
 
 #[component]
 pub fn Recaps(contrat: Uuid) -> impl IntoView {
@@ -21,7 +21,7 @@ pub fn Recaps(contrat: Uuid) -> impl IntoView {
     let erreur = RwSignal::new(None::<String>);
     view! {
         <h3>"Récapitulatif d'assiduité à l'employeur"</h3>
-        <p class="texte-attenue">"Sans motif. L'apprenti le voit avant validation ; l'employeur ne lit que les semaines validées, par son lien."</p>
+        <p class="texte-attenue">"Sans motif. L'apprenti le voit avant validation ; seules les semaines validées sont ouvertes à l'employeur par son lien."</p>
         <RetourEcriture ecriture=ecr/>
         <ChampTexte id="rc-l" libelle="Semaine du lundi" valeur=lundi aide="AAAA-MM-JJ"/>
         {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
@@ -52,9 +52,9 @@ pub fn Recaps(contrat: Uuid) -> impl IntoView {
                             if x.justifiee { "justifiée" } else { "non justifiée" })}</li> }).collect_view()}</ul>
                         {r.signalement.map(|s| view! { <Alerte niveau=Niveau::Avertissement titre="Erreur signalée par l'apprenti"><p>{s}</p></Alerte> })}
                         {match r.valide_le {
-                            Some(v) => view! { <p>{format!("Validé le {} : visible de l'employeur.", v.date_naive())}</p> }.into_any(),
+                            Some(v) => view! { <p>{format!("Validé le {}.", date_heure_phrase(v))}</p> }.into_any(),
                             None => view! {
-                                <p class="texte-attenue">{format!("Validable à partir du {} UTC.", r.validable_le.format("%d/%m à %H:%M"))}</p>
+                                <p class="texte-attenue">{format!("Validable à partir du {}.", date_heure_phrase(r.validable_le))}</p>
                                 <div class="fgc-actions"><Bouton en_cours=ecr.en_cours on_click=Callback::new(move |_| ecr.lancer(async move {
                                     session::client().cfa_recap_valider(id).await?;
                                     Ok("Récapitulatif validé.".to_string())
@@ -79,7 +79,8 @@ pub fn SansEmployeur() -> impl IntoView {
                 Some(Err(ApiError::Interdit(_))) => view! { <Alerte niveau=Niveau::Info titre="Liste réservée au suivi des contrats."/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <p>"Aucun apprenti en attente d'employeur."</p> }.into_any(),
-                Some(Ok(l)) => view! { <ul>{l.into_iter().map(|a| view! { <li>{format!("{} {} — depuis le {}", a.prenom, a.nom, a.depuis)}</li> }).collect_view()}</ul> }.into_any(),
+                Some(Ok(l)) => view! { <ul>{l.into_iter().map(|a| { let maintien = a.maintien_jusqu_au.map(|d| format!(", en formation jusqu'au {d}")).unwrap_or_default();
+                    view! { <li>{format!("{} {} — depuis le {}{maintien}", a.prenom, a.nom, a.depuis)}</li> } }).collect_view()}</ul> }.into_any(),
             }}
         </section>
     }
