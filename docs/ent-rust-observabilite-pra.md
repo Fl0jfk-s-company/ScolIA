@@ -156,6 +156,8 @@ anti-bourrage. Hors périmètre, par conception.
 4. démarrer une instance pointant la base restaurée
 5. POST /pra/inventaire/verifier             (même établissement, corps = inventaire.json)
    → { conforme: true, tables_conformes: N }   preuve ligne à ligne
+6. ent-api rejouer-suppressions, puis --executer                → ce qui avait été effacé ne revient pas
+   L'ENT est fermé à tous (503) jusque-là ; la vérification de l'étape 5 passe, elle se fait avant le rejeu.
 ```
 
 L'étape 5 **refuse** un inventaire dont la portée n'est pas l'établissement de la
@@ -167,7 +169,7 @@ session (`403`) : un manifeste d'un autre tenant ne peut pas servir de référen
 |---|---|
 | `scripts/pra-lib.sh` | garde-fous partagés : loopback obligatoire, masquage d'URL, rétention, binaires |
 | `scripts/sauvegarde-postgres.sh` | dump compressé + SHA256 + `manifeste.txt` + rétention (`ENT_BACKUP_KEEP`, défaut 14) |
-| `scripts/restauration-postgres.sh` | restauration `--clean --if-exists` avec `CONFIRM_RESTORE=oui` et vérification SHA256 |
+| `scripts/restauration-postgres.sh` | restauration `--clean --if-exists` avec `CONFIRM_RESTORE=oui` et vérification SHA256 ; marque la base « effacements à rejouer » |
 | `scripts/pra-exercice.sh` | exercice complet (dump → base jetable → restauration → comparaison des volumétries → rapport RTO) + `--autotest` |
 
 Garde-fou commun (même philosophie que `scripts/apply-migrations-direct.mjs`) :

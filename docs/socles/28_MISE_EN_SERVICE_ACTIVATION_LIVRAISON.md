@@ -23,6 +23,9 @@ Les liens d'activation périmés sont effacés un jour après leur fin (au huiti
 
 ## Limites connues
 
+- Sans coordonnée confirmée, le code d'activation part à l'adresse du compte, même importée : c'est déjà celle qui sert à se connecter et à récupérer l'accès. Il faut en plus avoir la lettre ; si l'adresse est fausse, la séance en classe ou le guichet prennent le relais.
+- Le délai court d'un poste partagé se pose à la première page affichée après la connexion, pas à la connexion même.
+
 - Un compte exige toujours une adresse de courriel : un élève sans adresse ne peut pas en avoir un.
 - Un compte qui sert dans plusieurs établissements ne reçoit pas de lettre : son invitation passe par le courriel.
 - Le code imprimé est tiré à 30^12 ; la base n'en garde que l'empreinte.

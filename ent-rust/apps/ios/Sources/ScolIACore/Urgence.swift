@@ -92,6 +92,8 @@ struct DemandeUrgenceCorps: Encodable {
 }
 
 struct DeclencherUrgenceCorps: Encodable { let preparationId: String }
+/// « C'est bien moi », après l'envoi d'une alerte.
+struct ConfirmationAlerteCorps: Encodable { let confirmation: String }
 
 public extension Module {
     static let urgence = Module(id: "urgence", titre: "Alerte d'urgence", ordre: 286, symbole: "exclamationmark.triangle")
@@ -116,6 +118,11 @@ public extension ApiClient {
         try decoder(try await envoyer("POST", "/notifications/urgence/declencher", corps: try Self.encodeur.encode(DeclencherUrgenceCorps(preparationId: preparationId)), cle: cle))
     }
 
+    /// Facultatif, après l'envoi : l'auteur confirme que c'est bien lui. L'alerte est déjà partie quoi qu'il arrive.
+    func urgenceConfirmer(_ id: String, preuve: String) async throws {
+        _ = try await envoyer("POST", "/notifications/urgence/\(seg(id))/confirmer", corps: try Self.encodeur.encode(ConfirmationAlerteCorps(confirmation: preuve)))
+    }
+
     func urgenceSuivi(_ id: String) async throws -> SuiviUrgence { try await get("/notifications/urgence/\(seg(id))/suivi") }
 
     /// Les alertes que j'ai reçues (en cours, ou des dernières 24 heures).
@@ -132,6 +139,12 @@ public enum Urgence {
     public static let declaration = DeclarationModule(.urgence) { c in c.profil == .personnel && c.a("notifications.urgence.declencher") }
 
     public static let simulee = "Remise simulée : aucun fournisseur n'est encore branché. Aucune notification, aucun SMS et aucun e-mail ne part ; l'alerte, le suivi et les accusés fonctionnent pour de bon."
+    public static let confirmerTitre = "Confirmer que c'est bien vous"
+    public static let confirmerFacultatif = "Facultatif : l'alerte est déjà partie."
+    public static let confirmerPasskey = "Confirmer avec ma passkey"
+    public static let plusTard = "Plus tard"
+    public static let confirmee = "Confirmé : c'est bien vous."
+    public static let nonConfirmee = "Non confirmé : l'alerte est bien partie."
     public static let aucuneAlerte = "Aucune alerte en cours."
     public static let apercuExplication = "Voici exactement ce qui sera envoyé. Rien ne part tant que vous ne confirmez pas."
     public static let vraieAlerte = "VRAIE ALERTE"

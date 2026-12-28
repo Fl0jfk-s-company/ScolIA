@@ -51,6 +51,7 @@ import fr.scolia.mobile.core.MiseEnSurete
 import fr.scolia.mobile.core.PointageAlerteBody
 import fr.scolia.mobile.core.PresentsAlerte
 import fr.scolia.mobile.core.alerteOuverte
+import fr.scolia.mobile.core.confirmerAlerte
 import fr.scolia.mobile.core.declencherAlerte
 import fr.scolia.mobile.core.ficheEleve
 import fr.scolia.mobile.core.leverAlerte
@@ -59,7 +60,7 @@ import fr.scolia.mobile.core.presentsAlerte
 import kotlinx.coroutines.launch
 
 /** Déclaration de l'écran du module « Mise en sûreté » (une ligne dans [RegistreEcrans]). */
-val ecranMiseEnSurete = EcranDeclare(MiseEnSurete.MODULE) { m, _, _ -> EcranMiseEnSurete(m) }
+val ecranMiseEnSurete = EcranDeclare(MiseEnSurete.MODULE) { m, c, _ -> EcranMiseEnSurete(m, passkey = c.me.passkeyCount > 0) }
 
 private class EtatAlerte(val alerte: AlerteSurete?, val presents: PresentsAlerte?)
 
@@ -77,7 +78,7 @@ private sealed interface GesteSurete {
  * se lisent un à un avec les droits de la personne et restent en mémoire.
  */
 @Composable
-fun EcranMiseEnSurete(modele: AppModele) {
+fun EcranMiseEnSurete(modele: AppModele, passkey: Boolean = false) {
     val client = modele.client!!
     var version by remember { mutableIntStateOf(0) }
     var kind by remember { mutableStateOf(MiseEnSurete.KINDS.first()) }
@@ -86,6 +87,8 @@ fun EcranMiseEnSurete(modele: AppModele) {
     var envoi by remember { mutableStateOf(false) }
     var erreur by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
+    // L'alerte que je viens de déclencher, tant que je n'ai pas confirmé ni choisi « Plus tard ».
+    var aConfirmer by remember { mutableStateOf<String?>(null) }
     val noms = remember { mutableStateMapOf<String, String?>() }
     val portee = rememberCoroutineScope()
 
@@ -95,6 +98,9 @@ fun EcranMiseEnSurete(modele: AppModele) {
             Card(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("surete-info")) { Text(it, Modifier.padding(16.dp)) }
         }
         MessageErreur(erreur)
+        aConfirmer?.takeIf { passkey }?.let { id ->
+            EncartConfirmationAlerte(modele, id, { preuve -> client.confirmerAlerte(id, preuve) }) { aConfirmer = null }
+        }
         Chargeur(version, modele::sessionPerdue, {
             val a = client.alerteOuverte()
             // Levée entre les deux lectures : le serveur répond 409 aux présents, l'état « aucune alerte » est alors le bon.
@@ -198,10 +204,12 @@ fun EcranMiseEnSurete(modele: AppModele) {
                                     is GesteSurete.Declencher -> {
                                         val a = modele.cles.executer(MiseEnSurete.intentionDeclencher(g.corps), MiseEnSurete.FAMILLE_DECLENCHER) { k -> client.declencherAlerte(g.corps, k) }
                                         info = MiseEnSurete.infoDeclenchee(a)
+                                        aConfirmer = a.id
                                     }
                                     is GesteSurete.Lever -> {
                                         modele.cles.executer(MiseEnSurete.intentionLever(g.alerte.id)) { k -> client.leverAlerte(g.alerte.id, k) }
                                         info = "Alerte levée."
+                                        aConfirmer = null
                                         noms.clear()
                                     }
                                     is GesteSurete.Pointer -> {

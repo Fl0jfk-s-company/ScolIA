@@ -462,11 +462,11 @@ pub const REGISTRE_SST: &str = "/web/demandes/registre-sst";
 pub const REGLAGES_DEMANDES: &str = "/web/demandes/reglages";
 /// Protections (adresses à protéger, « ne pas solliciter ») : direction, le serveur reste juge.
 pub const PROTECTIONS: &str = "/web/direction/protections";
-/// Fiches reliées (transverse « individu ») : `personnes.individu.relier` ; « Mes autres comptes » sous le compte.
 /// Socle 27 : la rubrique mène au registre, aux durées, à l'analyse d'impact, aux demandes, aux violations et aux accès.
 pub const PROTECTION_DONNEES: &str = "/web/rgpd";
 pub const SIGNALER_INCIDENT_DONNEES: &str = "/web/incident";
 pub const MES_DONNEES: &str = "/web/mes-donnees";
+/// Fiches reliées (transverse « individu ») : `personnes.individu.relier` ; « Mes autres comptes » sous le compte.
 pub const FICHES_RELIEES: &str = "/web/direction/fiches-reliees";
 /// Fiches des personnes (socle 4, A2) : `personnes.gerer`.
 pub const PERSONNES: &str = "/web/personnes";
@@ -2515,6 +2515,14 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         || moteur.peut_recevoir_demandes_droits()
         || moteur.peut_gerer_violations()
         || moteur.peut_consulter_traces_acces()
+        || [
+            "conservation.geler",
+            "conservation.requisition.gerer",
+            "conservation.fin_contrat.preparer",
+            "conservation.fin_contrat.approuver",
+        ]
+        .iter()
+        .any(|a| moteur.a_etablissement(a))
     {
         v.push(entree(
             "Protection des données",
@@ -3136,6 +3144,10 @@ mod tests {
             "droits.recevoir",
             "violations.gerer",
             "acces.consulter_traces",
+            "conservation.geler",
+            "conservation.requisition.gerer",
+            "conservation.fin_contrat.preparer",
+            "conservation.fin_contrat.approuver",
         ] {
             let m = DroitsMoteur::new(vec![droit(action, "etablissement")]);
             let v = adresses(droits_du_role("direction"), &m);

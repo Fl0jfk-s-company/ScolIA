@@ -4,7 +4,7 @@ import SwiftUI
 
 private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: false, horodatage: Date()) }
 
-let ecranMiseEnSurete = EcranDeclare(.miseEnSurete) { EcranMiseEnSurete(modele: $0.modele) }
+let ecranMiseEnSurete = EcranDeclare(.miseEnSurete) { EcranMiseEnSurete(modele: $0.modele, passkey: $0.me.passkeyCount > 0) }
 
 private struct EtatAlerte {
     let alerte: AlerteSurete?
@@ -31,6 +31,9 @@ private enum GesteSurete: Identifiable {
 /// Lecture directe, aucune copie hors ligne ; chaque écriture passe par une confirmation ; noms lus un à un, en mémoire.
 struct EcranMiseEnSurete: View {
     let modele: AppModele
+    var passkey = false
+    /// L'alerte que je viens de déclencher, tant que je n'ai pas confirmé ni choisi « Plus tard ».
+    @State private var aConfirmer: String?
     @State private var rechargement = 0
     @State private var kind = MiseEnSurete.kinds[0]
     @State private var exercice = false
@@ -46,6 +49,12 @@ struct EcranMiseEnSurete: View {
         Form {
             if let i = info { Section { Text(i).accessibilityAddTraits(.updatesFrequently) } }
             if let e = erreur { Section { MessageErreur(texte: e) } }
+            if passkey, let id = aConfirmer {
+                Section {
+                    EncartConfirmationAlerte(modele: modele, confirmer: { p in try await modele.client!.confirmerAlerte(id, preuve: p) }, fermer: { aConfirmer = nil })
+                        .id(id)
+                }
+            }
             Chargeur(modele: modele, cle: "surete#\(rechargement)", charger: {
                 let a = try await modele.client!.alerteOuverte()
                 var p: PresentsAlerte?
@@ -165,9 +174,11 @@ struct EcranMiseEnSurete: View {
             case .declencher(let b):
                 let a = try await modele.cles.executer(MiseEnSurete.intentionDeclencher(b), famille: MiseEnSurete.familleDeclencher) { (k: String) in try await modele.client!.declencherAlerte(b, cle: k) }
                 info = MiseEnSurete.infoDeclenchee(a)
+                aConfirmer = a.id
             case .lever(let a):
                 _ = try await modele.cles.executer(MiseEnSurete.intentionLever(a.id)) { (k: String) in try await modele.client!.leverAlerte(a.id, cle: k) }
                 info = "Alerte levée."
+                aConfirmer = nil
                 noms = [:]
             case .pointer(let b, let nom):
                 try await modele.cles.executer(MiseEnSurete.intentionPointer(b), famille: MiseEnSurete.famillePointer(b)) { (k: String) in try await modele.client!.pointerAlerte(b, cle: k) }

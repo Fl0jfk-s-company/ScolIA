@@ -40,6 +40,14 @@ class UrgenceTest {
     }
 
     @Test
+    fun la_confirmation_apres_envoi_ne_porte_que_la_preuve() = runTest {
+        val s = FauxServeur(mapOf("POST /notifications/urgence/u1/confirmer" to ReponseHttp(204, "")))
+        client(s).urgenceConfirmer("u1", "preuve-passkey:abc")
+        assertEquals("""{"confirmation":"preuve-passkey:abc"}""", s.recues.single().corps)
+        assertEquals("Non confirmé : l'alerte est bien partie.", Urgence.NON_CONFIRMEE)
+    }
+
+    @Test
     fun regles_d_ecran() {
         val modeles = listOf(
             ModeleUrgence("confinement", "Confinement", "t", declenchable = true),
@@ -112,6 +120,7 @@ class UrgenceTest {
                 "declencher" to { c -> c.urgenceDeclencher("p1", "k") },
                 "suivi" to { c -> c.urgenceSuivi("u1") },
                 "mes_alertes" to { c -> c.mesAlertesUrgence() },
+                "confirmer" to { c -> c.urgenceConfirmer("u1", "p") },
             ),
         )
     }

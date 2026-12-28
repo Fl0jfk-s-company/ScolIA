@@ -3,5 +3,6 @@
 GET /accueil/alerte
 POST /accueil/alerte
 POST /accueil/alerte/{id}/lever
+POST /accueil/alerte/{id}/confirmer
 GET /accueil/alerte/presents
 POST /accueil/alerte/pointages

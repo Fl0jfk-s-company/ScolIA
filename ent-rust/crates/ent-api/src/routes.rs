@@ -1098,6 +1098,10 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::rgpd_conformite::routes());
     // Socle 27, G12 : effacements accordés et accès après la sortie (`rgpd_effacement.rs`).
     let r = r.merge(crate::rgpd_effacement::routes());
+    // Socle 27, G10 : fin de contrat et vue de plusieurs établissements (`rgpd_fin_contrat.rs`).
+    let r = r.merge(crate::rgpd_fin_contrat::routes());
+    // Socle 27, L26 : fin de conservation, archives et réquisitions (`rgpd_conservation.rs`).
+    let r = r.merge(crate::rgpd_conservation::routes(&up));
     // Socle 27, lot G3b : extrait d'accès (`rgpd_extrait.rs`).
     let r = r.merge(crate::rgpd_extrait::routes());
     // Socle 27, lot G4-1 : traces d'accès, page « Consultations du dossier » (`acces_traces.rs`).

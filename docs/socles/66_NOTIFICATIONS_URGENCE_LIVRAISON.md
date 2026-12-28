@@ -42,6 +42,7 @@ Données : migration `3805_ntf_urgence.sql` (`ent_ntf_urgence_modele`, `ent_ntf_
 
 ## À signaler à la revue de sécurité
 - **Passkey de confirmation** : aucun mécanisme générique d'élévation d'authentification n'existe aujourd'hui (la passkey n'est exigée que par parcours, comme la signature de convention). Le second geste serveur (à usage unique, auteur, 3 minutes) en tient lieu ; à remplacer par la passkey **avant tout envoi réel** : le défi lié à la demande existe déjà pour le contrôle des accès (`acces_controle_defi_a`) et peut servir de modèle.
+- **Confirmation après envoi (2026-12-27)** : une fois l'alerte partie, son auteur peut, dans les 30 minutes, confirmer que c'est bien lui (passkey, ou mot de passe sur le web) par `POST /notifications/urgence/{id}/confirmer` (mise en sûreté : `POST /accueil/alerte/{id}/confirmer`) ; facultatif (« Plus tard »), jamais bloquant, inscrit une seule fois au journal (`urgence_confirmee`, `alerte_confirmee`), et une preuve fausse ne défait rien.
 - Audience des personnels : tout compte à l'accès ouvert, hors parents et élèves. À affiner avec les affectations du socle 6 (présents ce jour, contacts personnels déclarés).
 
 ## Reste à faire (hors de ce morceau)

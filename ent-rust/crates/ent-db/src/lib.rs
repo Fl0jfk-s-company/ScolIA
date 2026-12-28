@@ -625,6 +625,10 @@ mod tests_rgpd_g7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g10;
 #[cfg(all(test, feature = "labo"))]
+mod tests_l26_fin;
+#[cfg(all(test, feature = "labo"))]
+mod tests_l26_gardes;
+#[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g11;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g12;
@@ -1202,6 +1206,15 @@ pub mod conservation_effacement_ent;
 pub mod conservation_lots;
 pub mod conservation_execution;
 pub mod conservation_fin;
+pub mod conservation_socles;
+pub mod conservation_ecrans;
+pub mod conservation_archives;
+pub mod conservation_rejeu;
+mod gardes_base;
+pub mod journal_effacements;
+pub mod conservation_fin_lecture;
+pub mod conservation_suppression_ent;
+pub mod comptes_inactifs;
 pub mod droits_demandes;
 pub mod conformite_aipd;
 pub mod droits_extrait;

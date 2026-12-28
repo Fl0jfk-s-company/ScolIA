@@ -88,6 +88,7 @@ mod comptabilite_tresorerie;
 mod comptes_invitations;
 mod comptes_securite;
 mod conseils_s23;
+mod conservation;
 mod courriers;
 mod demandes;
 mod demandes_copies;
@@ -675,6 +676,7 @@ pub use ent_types::cahier_c6 as cahier_c6_types;
 pub use ent_types::cahier_c7 as cahier_c7_types;
 pub use ent_types::cahier_c8 as cahier_c8_types;
 pub use ent_types::cahier_c9 as cahier_c9_types;
+pub use ent_types::conservation as conservation_types;
 pub use ent_types::discipline_d1 as discipline_types;
 pub use ent_types::dossier::{
     ActionFicheDto, AdresseParqueeDto, AdresseProtegeeDto, AjoutResponsableBody,

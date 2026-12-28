@@ -327,6 +327,8 @@ mod formulaires_s18;
 mod rgpd_conformite;
 mod rgpd_droits;
 mod rgpd_effacement;
+mod rgpd_conservation;
+mod rgpd_fin_contrat;
 mod acces_traces;
 mod rgpd_extrait;
 // Socle 27, palier G5 : registre des violations de données (`/rgpd/violations`).
@@ -898,11 +900,15 @@ mod tests_rgpd_g5_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g12_http;
 #[cfg(all(test, feature = "labo"))]
-mod tests_rgpd_conformite_http;
+mod tests_l26_fin_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_activation_lettre_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_support_aide_http;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_conformite_http;
+#[cfg(all(test, feature = "labo"))]
+mod tests_alerte_confirmation_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_structure_s5;
 #[cfg(all(test, feature = "labo"))]

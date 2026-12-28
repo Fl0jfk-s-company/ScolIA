@@ -39,11 +39,16 @@ impl EchecEnrolement {
     pub(crate) fn session_perdue(&self) -> bool {
         matches!(self, EchecEnrolement::Serveur(ApiError::NonConnecte))
     }
+
+    /// Le serveur exige le mot de passe actuel, ou le juge faux.
+    pub(crate) fn mot_de_passe_refuse(&self) -> bool {
+        matches!(self, EchecEnrolement::Serveur(ApiError::Interdit(corps)) if corps.to_lowercase().contains("mot de passe actuel"))
+    }
 }
 
 /// Enrôle une passkey sur l'appareil : défi du serveur, création par l'appareil (aucun
-/// secret ne transite par la page), envoi de l'attestation. `mot_de_passe` vide en session
-/// « enrôlement » (le serveur l'accepte alors).
+/// secret ne transite par la page), envoi de l'attestation. `mot_de_passe` vide seulement
+/// après une entrée par le SSO de l'établissement (le serveur l'accepte alors).
 pub(crate) async fn enroler_passkey(
     nom: &str,
     mot_de_passe: &str,

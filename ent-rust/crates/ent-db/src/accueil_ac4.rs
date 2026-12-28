@@ -90,6 +90,37 @@ impl PgEnt {
         Ok(AlerteDto { id, kind: b.kind.clone(), exercice: b.exercice, declenchee_le: maintenant, levee_le: None })
     }
 
+    /// Après le déclenchement : l'auteur confirme que c'est bien lui (voir `confirmer_alerte_partie`). Une alerte
+    /// inconnue ou d'un autre auteur répond « introuvable ».
+    #[allow(clippy::too_many_arguments)]
+    pub async fn confirmer_alerte_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        alerte_id: Uuid,
+        saisie: Option<&str>,
+        maintenant: DateTime<Utc>,
+    ) -> Result<bool, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let le: Option<DateTime<Utc>> = sqlx::query_scalar(
+            "SELECT declenchee_le FROM ent_accueil_alerte WHERE etablissement_id = $1 AND id = $2 AND declenchee_par = $3",
+        )
+        .bind(etab)
+        .bind(alerte_id)
+        .bind(actor)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let Some(le) = le else { return Err(DomainError::NotFound.into()) };
+        self.confirmer_alerte_partie(
+            etab, actor, role, alerte_id, le, saisie, maintenant,
+            "alerte_confirmee", "Alerte de mise en sûreté confirmée par son auteur",
+        )
+        .await
+    }
+
     /// Lève l'alerte ouverte (droit `accueil.alerte`).
     pub async fn lever_alerte_a(
         &self,

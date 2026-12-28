@@ -3,14 +3,17 @@
 
 use ent_types::accueil::{AlerteDto, AlerteSaisieDto};
 use ent_web_ui::{
-    Alerte, Bouton, Case, Confirmation, EnTetePage, Niveau, Selection, Squelette, Variante,
+    Alerte, Bouton, Case, ChampTexte, Confirmation, EnTetePage, Niveau, Selection, Squelette,
+    Variante,
 };
 use leptos::prelude::*;
+use leptos::task::spawn_local;
 use leptos_meta::Title;
 use uuid::Uuid;
 
 use super::eleve::ChoixEleve;
 use super::modele::{libelle, ALERTES};
+use crate::noyau::confirmer_passkey::ConfirmerParPasskey;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -19,6 +22,8 @@ use crate::noyau::session;
 pub fn PageSurete() -> impl IntoView {
     let version = RwSignal::new(0u32);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    // L'alerte que je viens de déclencher, tant que je n'ai pas confirmé ni choisi « Plus tard ».
+    let lancee = RwSignal::new(None::<Uuid>);
     let ouverte = LocalResource::new(move || {
         let _ = version.get();
         async move { session::client().alerte_ouverte().await }
@@ -34,14 +39,14 @@ pub fn PageSurete() -> impl IntoView {
         {move || match ouverte.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ouverte.refetch())/> }.into_any(),
-            Some(Ok(None)) => view! { <Declencher ecriture=ecriture/> }.into_any(),
-            Some(Ok(Some(a))) => view! { <EnCours a=a ecriture=ecriture/> }.into_any(),
+            Some(Ok(None)) => view! { <Declencher ecriture=ecriture lancee=lancee/> }.into_any(),
+            Some(Ok(Some(a))) => view! { <EnCours a=a ecriture=ecriture lancee=lancee/> }.into_any(),
         }}
     }
 }
 
 #[component]
-fn Declencher(ecriture: Ecriture) -> impl IntoView {
+fn Declencher(ecriture: Ecriture, lancee: RwSignal<Option<Uuid>>) -> impl IntoView {
     let genre = RwSignal::new("incendie".to_string());
     let exercice = RwSignal::new(true);
     let confirmer = RwSignal::new(false);
@@ -51,10 +56,10 @@ fn Declencher(ecriture: Ecriture) -> impl IntoView {
             exercice: exercice.get_untracked(),
         };
         ecriture.lancer(async move {
-            session::client()
-                .declencher_alerte(&b)
-                .await
-                .map(|_| "Alerte déclenchée.".to_string())
+            session::client().declencher_alerte(&b).await.map(|a| {
+                lancee.set(Some(a.id));
+                "Alerte déclenchée.".to_string()
+            })
         });
     });
     view! {
@@ -78,7 +83,7 @@ fn Declencher(ecriture: Ecriture) -> impl IntoView {
 }
 
 #[component]
-fn EnCours(a: AlerteDto, ecriture: Ecriture) -> impl IntoView {
+fn EnCours(a: AlerteDto, ecriture: Ecriture, lancee: RwSignal<Option<Uuid>>) -> impl IntoView {
     let id = a.id;
     // Le pointage recharge les seuls comptages ; la levée, elle, recharge la page entière.
     let version = RwSignal::new(0u32);
@@ -122,6 +127,7 @@ fn EnCours(a: AlerteDto, ecriture: Ecriture) -> impl IntoView {
         <Alerte niveau=Niveau::Erreur titre=format!("{}{}", libelle(&ALERTES, &a.kind), if a.exercice { " (exercice)" } else { "" })>
             {format!("Déclenchée le {}.", a.declenchee_le.with_timezone(&chrono::Local).format("%d/%m à %H:%M"))}
         </Alerte>
+        {(lancee.get_untracked() == Some(id)).then(|| view! { <ConfirmerAuteur id=id lancee=lancee/> })}
         {move || match presents.get() {
             None => view! { <Squelette lignes=4 libelle="Comptage des présents…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| presents.refetch())/> }.into_any(),
@@ -159,5 +165,64 @@ fn EnCours(a: AlerteDto, ecriture: Ecriture) -> impl IntoView {
         </div>
         <Confirmation ouvert=lever_ouvert id="sur-lever" titre="Lever l'alerte ?"
             message="La levée met fin au pointage de cette alerte." libelle_confirmer="Lever" on_confirmer=lever/>
+    }
+}
+
+/// Après l'envoi, jamais avant : « c'est bien moi ». Facultatif, l'alerte est déjà partie quoi qu'il arrive.
+#[component]
+fn ConfirmerAuteur(id: Uuid, lancee: RwSignal<Option<Uuid>>) -> impl IntoView {
+    let preuve = RwSignal::new(String::new());
+    let en_cours = RwSignal::new(false);
+    let ferme = RwSignal::new(false);
+    // Message annoncé : confirmation faite, ou échec (l'encart reste alors ouvert).
+    let message = RwSignal::new(None::<String>);
+    let confirmee = RwSignal::new(false);
+    let confirmer = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        if en_cours.get_untracked() || preuve.get_untracked().is_empty() {
+            return;
+        }
+        en_cours.set(true);
+        message.set(None);
+        let saisie = preuve.get_untracked();
+        spawn_local(async move {
+            match session::client().confirmer_alerte(id, &saisie).await {
+                Ok(()) => {
+                    let _ = confirmee.try_set(true);
+                    let _ = lancee.try_set(None);
+                    let _ = message.try_set(Some("Confirmé : c'est bien vous.".into()));
+                }
+                Err(_) => {
+                    let _ =
+                        message.try_set(Some("Non confirmé : l'alerte est bien partie.".into()));
+                }
+            }
+            let _ = preuve.try_set(String::new());
+            let _ = en_cours.try_set(false);
+        });
+    };
+    let plus_tard = Callback::new(move |_| {
+        ferme.set(true);
+        lancee.set(None);
+    });
+    view! {
+        <div aria-live="polite">
+            {move || message.get().map(|m| view! { <p><strong>{m}</strong></p> })}
+        </div>
+        <Show when=move || !ferme.get() && !confirmee.get()>
+            <section aria-labelledby="sur-confirmer-auteur">
+                <h2 id="sur-confirmer-auteur" class="vs-section-titre">"Confirmer que c'est bien vous"</h2>
+                <p>"Facultatif : l'alerte est déjà partie."</p>
+                <form on:submit=confirmer novalidate>
+                    <ChampTexte id="sur-confirmer-mdp" libelle="Mot de passe actuel" valeur=preuve genre="password"
+                        autocomplete="current-password"/>
+                    <ConfirmerParPasskey champ=preuve/>
+                    <div class="dis-actions">
+                        <Bouton soumettre=true variante=Variante::Secondaire en_cours=en_cours>"Confirmer"</Bouton>
+                        <Bouton variante=Variante::Discret on_click=plus_tard>"Plus tard"</Bouton>
+                    </div>
+                </form>
+            </section>
+        </Show>
     }
 }

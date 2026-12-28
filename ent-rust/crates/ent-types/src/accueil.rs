@@ -219,6 +219,12 @@ mod tests_contrat_mobile {
             200,
             serde_json::to_value(alerte(true)).unwrap(),
         );
+        verifier(
+            "confirmer",
+            "POST /accueil/alerte/{id}/confirmer",
+            204,
+            serde_json::Value::Null,
+        );
         let presents = PresentsAlerteDto {
             produite_le: Utc.with_ymd_and_hms(2027, 3, 8, 9, 5, 0).unwrap(),
             alerte: alerte(false),

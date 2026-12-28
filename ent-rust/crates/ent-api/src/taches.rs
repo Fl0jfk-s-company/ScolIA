@@ -6,7 +6,60 @@ use crate::AppState;
 
 /// Démarre les tâches de fond, attend `travail` (le service HTTP), puis les arrête proprement. Un binaire qui les
 /// veut pour toute sa vie passe `std::future::pending()`.
+///
+/// Une base restaurée dont les effacements ne sont pas refaits (R-RG22) sert, fermée, mais ne lance aucune tâche : elle écrirait à des
+/// personnes effacées. Les tâches partent dès que le rejeu est fait, sans redémarrage.
 pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F::Output {
+    let mut travail = std::pin::pin!(travail);
+    tokio::select! {
+        r = &mut travail => return r,
+        () = attendre_rejeu(&state.ent) => {}
+    }
+    let veille = {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+                verifier_rejeu(&ent).await;
+            }
+        })
+    };
+    let r = taches_pendant(state, travail).await;
+    veille.abort();
+    r
+}
+
+/// À appeler avant la première requête : une base restaurée, ou dont on ne peut pas savoir si elle l'est, se ferme avant de servir.
+pub async fn avant_de_servir(state: &AppState) {
+    signaler_rejeu(state.ent.rejeu_verifier_au_demarrage().await);
+}
+
+/// Compare la base au journal des effacements ; vrai si rien ne manque. Une panne du stockage n'arrête pas un ENT ouvert : elle est
+/// signalée, et la porte « Données réelles » refuse de s'ouvrir tant qu'elle dure.
+async fn verifier_rejeu(ent: &ent_db::PgEnt) -> bool {
+    signaler_rejeu(ent.rejeu_verifier_partout().await)
+}
+
+fn signaler_rejeu(etat: Result<bool, ent_db::EntDbError>) -> bool {
+    match etat {
+        Ok(false) => return true,
+        Ok(true) => tracing::error!(
+            "base restaurée : des effacements restent à refaire, l'ENT reste fermé (ent-api rejouer-suppressions --executer)"
+        ),
+        Err(e) => tracing::error!("journal des effacements non vérifié : {e}"),
+    }
+    false
+}
+
+/// Retient les tâches de fond (envois compris) tant qu'aucune vérification n'a réussi : une base restaurée sans le script ne doit
+/// rien adresser à une personne effacée parce que le journal était illisible au démarrage.
+async fn attendre_rejeu(ent: &ent_db::PgEnt) {
+    while !verifier_rejeu(ent).await {
+        tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+    }
+}
+
+async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) -> F::Output {
     // Socle 2 (S2-0) : distribution de l'outbox (réactions entre domaines) en
     // tâche de fond. Désactivable (`ENT_OUTBOX_DISTRIBUTEUR=0`) pour un
     // déploiement où un processus dédié s'en charge.

@@ -278,6 +278,7 @@ async fn internat_api_aucune_route_sans_session() {
         ("GET", "/accueil/alerte".into()),
         ("POST", "/accueil/alerte".into()),
         ("POST", format!("/accueil/alerte/{id}/lever")),
+        ("POST", format!("/accueil/alerte/{id}/confirmer")),
         ("GET", "/accueil/alerte/presents".into()),
         ("POST", "/accueil/alerte/pointages".into()),
         ("GET", "/fiche-rentree/campagnes".into()),

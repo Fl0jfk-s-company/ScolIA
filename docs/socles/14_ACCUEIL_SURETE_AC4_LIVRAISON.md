@@ -11,7 +11,7 @@
   infirmerie), visiteurs et accompagnants sur site (AC0, 18 h). Compteurs et identifiants, aucun nom.
 * **R-AC16** pointage « en sécurité » ou « manquant » (ajout seul, dernier pointage retenu) ; liste « à chercher ».
 * Routes : `GET/POST /accueil/alerte`, `POST /accueil/alerte/{id}/lever`, `GET /accueil/alerte/presents`,
-  `POST /accueil/alerte/pointages`.
+  `POST /accueil/alerte/pointages`. Après l'envoi, `POST /accueil/alerte/{id}/confirmer` (2026-12-27) : l'auteur seul, 30 minutes, facultatif et jamais bloquant ; journal `alerte_confirmee`, une fois.
 
 ## Reste (suite du socle 14)
 Appel d'urgence par adulte (professeurs qui pointent leur classe), personnels présents, notification aux responsables et
