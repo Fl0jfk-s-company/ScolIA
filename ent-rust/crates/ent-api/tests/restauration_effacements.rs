@@ -78,8 +78,16 @@ impl Traces {
     }
 }
 
+/// Chemin du binaire : variable d'exécution de nextest (archive relogée en CI) d'abord, puis celle de cargo.
+fn binaire() -> std::path::PathBuf {
+    std::env::var_os("NEXTEST_BIN_EXE_ent-api")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_ent-api").into())
+}
+
 fn outil(url: &str, stockage: &Path, args: &[&str]) -> (i32, String) {
-    let o = Command::new(env!("CARGO_BIN_EXE_ent-api"))
+    let o = Command::new(binaire())
         .args(args)
         .env("ENT_ADMIN_DATABASE_URL", url)
         .env("ENT_OBJECT_DIR", stockage)
