@@ -1,0 +1,24 @@
+{
+  "corps": [
+    {
+      "composantes": [
+        {
+          "composante": "MET_APP",
+          "niveau": 3
+        }
+      ],
+      "cycle": 4,
+      "eleve_id": "33333333-3333-4333-8333-333333333333",
+      "id": "22222222-2222-4222-8222-222222222222",
+      "non_evaluables": [],
+      "pris_connaissance": false,
+      "statut": "vise",
+      "synthese": "Acquis solides.",
+      "valide_le": "2026-06-20T08:25:00Z",
+      "version": 1,
+      "vise_le": "2026-06-21T08:25:00Z"
+    }
+  ],
+  "route": "GET /evaluations/eleves/{id}/bilans-cycle",
+  "statut": 200
+}

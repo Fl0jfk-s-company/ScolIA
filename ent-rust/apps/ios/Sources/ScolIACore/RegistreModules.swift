@@ -37,6 +37,7 @@ public enum RegistreModules {
             ComptoirCdi.declaration,
             RecolementCdiRegles.declaration,
             Collegues.declaration,
+            FilsClasse.declaration,
             ExamensCentre.declaration,
             PaieCompteurs.declaration,
             ArretPaie.declaration,

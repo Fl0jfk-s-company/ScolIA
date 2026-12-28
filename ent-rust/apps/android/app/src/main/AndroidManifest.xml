@@ -11,6 +11,12 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- Dictée à l'assistant : reconnaissance sur l'appareil seulement (voir `BoutonDictee`). -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
     <!-- Notifications (Android 13+) : demandée une fois après la connexion. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 

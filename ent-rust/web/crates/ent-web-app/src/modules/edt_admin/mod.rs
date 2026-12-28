@@ -2,7 +2,8 @@
 //! heures, classe ou groupe, matière, professeur, salle, semaine A/B) et importer un fichier CSV. Routes
 //! `/edt/admin/creneaux` et `/edt/import` : le serveur décide des droits et des conflits (409 avec leur liste).
 
-pub mod modele;
+mod heures;
+mod modele;
 
 use ent_types::edt_s2::{ConflitEdtDto, CreneauAdminDto};
 use ent_types::structure_groupes::GroupeDto;
@@ -173,7 +174,7 @@ pub fn PageCoursEdt() -> impl IntoView {
             Some(Ok(_)) if !droits.get().personnel => {
                 view! { <AccesRefuse message="Cet écran est réservé au personnel de l'établissement."/> }.into_any()
             }
-            Some(Ok(_)) => view! { <Contenu/> }.into_any(),
+            Some(Ok(_)) => view! { <Contenu/><heures::HeuresAnnee/> }.into_any(),
         }}
     }
 }

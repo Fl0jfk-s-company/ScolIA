@@ -186,6 +186,7 @@ private struct ReformulerVue: View {
                     if v.count > AssistantIa.texteMax { saisie = String(v.prefix(AssistantIa.texteMax)) }
                     reponse = nil
                 }
+            BoutonDictee(saisie: $saisie, max: AssistantIa.texteMax)
             Text(AssistantIa.compteur(saisie)).font(Academie.police(.footnote))
             Button("Reformuler") {
                 guard let texte else { return }
@@ -227,6 +228,7 @@ private struct QuestionVue: View {
                     if v.count > AssistantIa.texteMax { saisie = String(v.prefix(AssistantIa.texteMax)) }
                     reponse = nil
                 }
+            BoutonDictee(saisie: $saisie, max: AssistantIa.texteMax)
             Button("Chercher") {
                 guard let texte else { return }
                 envoi = true; erreur = nil
@@ -282,6 +284,7 @@ private struct PreparerMessageVue: View {
                 .lineLimit(3...8)
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("ia-message-consigne")
+            BoutonDictee(saisie: $consigne, max: AssistantIa.texteMax)
             Button("Préparer le brouillon") {
                 guard let texte, let fil = filChoisi else { return }
                 envoi = true; erreur = nil

@@ -96,6 +96,7 @@ pub mod echanges_ecrans;
 pub mod ecole;
 pub mod edt;
 pub mod edt_ateliers;
+pub mod edt_heures;
 pub mod edt_s2;
 pub mod edt_t1;
 pub mod edt_t3;

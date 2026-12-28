@@ -37,6 +37,8 @@ pub const TACHES: &[Tache] = &[
     t("purger_accueil_public", "ent_po_visite"),
     t("purger_accueil_public", "ent_inv_evenement"),
     t("col_purger_tache", "ent_col_conv"),
+    t("col_purger_tache", "ent_msg_groupe"),
+    t("regles_journal_purger_partout", "ent_auto_regle_execution"),
     t("purger_pieces_messagerie_refusees_tache", "ent_msg_piece"),
     t("purger_objets_pieces_infectees_tache", "ent_doc_piece"),
     t("purger_pieces_non_aboutis_tache", "ent_inscription_piece"),

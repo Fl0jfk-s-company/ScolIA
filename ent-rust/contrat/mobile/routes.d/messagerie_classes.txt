@@ -1,0 +1,15 @@
+# Fils de classe et de délégués (personnel et élèves).
+GET /messagerie/classes
+GET /messagerie/classes/ouvrables
+GET /messagerie/classes/{id}
+GET /messagerie/classes/{id}/messages
+POST /messagerie/classes
+POST /messagerie/classes/{id}/messages
+POST /messagerie/classes/{id}/lu
+POST /messagerie/classes/{id}/cloture
+POST /messagerie/classes/messages/{id}/signalement
+PUT /messagerie/classes/{id}/sourdine
+PUT /messagerie/classes/{id}/presence
+PUT /messagerie/classes/{id}/reponses
+DELETE /messagerie/classes/messages/{id}
+DELETE /messagerie/classes/messages/{id}/signalement

@@ -31,6 +31,7 @@ import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.core.AssistantIa
 import fr.scolia.mobile.core.AssistantMetiers
+import fr.scolia.mobile.core.Dictee
 import fr.scolia.mobile.core.MetierIa
 import fr.scolia.mobile.core.choixMetierIa
 import fr.scolia.mobile.core.lancerMetierIa
@@ -136,6 +137,7 @@ private fun Reformuler(modele: AppModele) {
         supportingText = { Text(AssistantIa.compteur(saisie)) },
         modifier = Modifier.fillMaxWidth().testTag("ia-reformuler-texte"),
     )
+    BoutonDictee { saisie = Dictee.ajouter(saisie, it, AssistantIa.TEXTE_MAX); reponse = null }
     Button(
         enabled = texte != null && !envoi,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ia-reformuler-envoyer"),
@@ -171,6 +173,7 @@ private fun Question(modele: AppModele) {
         label = { Text("Votre question") }, minLines = 2,
         modifier = Modifier.fillMaxWidth().testTag("ia-question-texte"),
     )
+    BoutonDictee { saisie = Dictee.ajouter(saisie, it, AssistantIa.TEXTE_MAX); reponse = null }
     Button(
         enabled = texte != null && !envoi,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ia-question-envoyer"),
@@ -215,6 +218,7 @@ private fun PreparerMessage(modele: AppModele, ouvrirCarte: (String) -> Unit) {
         label = { Text("Votre consigne (ce que vous voulez répondre)") }, minLines = 3,
         modifier = Modifier.fillMaxWidth().testTag("ia-message-consigne"),
     )
+    BoutonDictee { consigne = Dictee.ajouter(consigne, it, AssistantIa.TEXTE_MAX) }
     Button(
         enabled = texte != null && filChoisi != null && !envoi,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ia-message-envoyer"),

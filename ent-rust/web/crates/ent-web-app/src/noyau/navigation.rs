@@ -405,6 +405,8 @@ pub const ATTESTATIONS_ELEVES: &str = "/web/competences/attestations";
 pub const MESSAGES: &str = "/web/messages";
 /// Messagerie entre collègues : tout le personnel.
 pub const MESSAGES_COLLEGUES: &str = "/web/collegues";
+/// Fils de classe et de délégués : élèves et personnel.
+pub const FILS_CLASSE: &str = "/web/fils-classe";
 pub const SECURITE: &str = "/web/securite";
 /// Personnel et parent à la fois : choisir son espace.
 pub const ESPACES: &str = "/web/changer-espace";
@@ -2099,6 +2101,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.personnel {
         v.push(entree("Collègues", MESSAGES_COLLEGUES, NomIcone::Messages));
     }
+    if droits.messagerie && !droits.portail_famille {
+        v.push(entree("Fils de classe", FILS_CLASSE, NomIcone::Messages));
+    }
     if droits.messagerie {
         v.push(entree("Messages", MESSAGES, NomIcone::Messages));
     }
@@ -2835,6 +2840,7 @@ mod tests {
                 INFORMATIONS,
                 FICHES_DIALOGUE,
                 MESSAGES_COLLEGUES,
+                FILS_CLASSE,
                 MESSAGES
             ]
         );
@@ -2890,6 +2896,7 @@ mod tests {
                 VISIO,
                 INFORMATIONS,
                 MESSAGES_COLLEGUES,
+                FILS_CLASSE,
                 MESSAGES,
                 INSCRIPTIONS,
                 RENDEZ_VOUS_INSCRIPTION,
@@ -3059,6 +3066,7 @@ mod tests {
                 VISIO,
                 INFORMATIONS,
                 MESSAGES_COLLEGUES,
+                FILS_CLASSE,
                 MESSAGES
             ]
         );
@@ -3100,6 +3108,7 @@ mod tests {
                 CDI_MES_PRETS,
                 PARLER,
                 FICHES_DIALOGUE,
+                FILS_CLASSE,
                 MESSAGES,
                 SORTIES_EXCEPTIONNELLES,
                 PERTES,

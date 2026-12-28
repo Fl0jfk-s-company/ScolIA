@@ -12,10 +12,11 @@ public enum OuverturePush {
     public static let titre = "Message de l'établissement"
     public static let texte = "Nouveau message — ouvrez ScolIA pour le lire."
 
-    /// Écran visé : la messagerie pour un message, sinon la liste de mes notifications. Toute autre valeur est ignorée.
+    /// Écran visé : la messagerie pour un message, les fils de classe pour les leurs, sinon la liste de mes notifications. Toute autre valeur est ignorée.
     public static func module(_ cible: String?) -> Module {
         switch cible?.trimmingCharacters(in: .whitespaces) {
         case "messagerie": return .messagerie
+        case "fils_classe": return .filsClasse
         default: return .notifications
         }
     }

@@ -501,6 +501,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("bourses/aides") view=modules::bourses::PageAidesLocales/>
                     <Route path=path!("messages") view=modules::messagerie::PageMessages/>
                     <Route path=path!("collegues") view=modules::collegues::PageCollegues/>
+                    <Route path=path!("fils-classe") view=modules::fils_classe::PageFilsClasse/>
+                    <Route path=path!("fils-classe/:id") view=modules::fils_classe::PageFilClasse/>
                     <Route path=path!("collegues/:id") view=modules::collegues::PageConversationCollegue/>
                     <Route path=path!("messages/nouveau") view=modules::messagerie::PageNouveauMessage/>
                     <Route path=path!("messages/mot-classe") view=modules::messagerie::PageMotDeClasse/>
@@ -640,6 +642,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("evaluations/dispenses") view=modules::evaluations_rattrapages::PageDispenses/>
                         <Route path=path!("evaluations/alertes") view=modules::evaluations_alertes::PageAlertes/>
                         <Route path=path!("evaluations/seances") view=modules::evaluations_seances::PageSeances/>
+                        <Route path=path!("evaluations/bilans-cycle") view=modules::evaluations::bilans_cycle::PageBilansCycle/>
+                        <Route path=path!("evaluations/bilans-cycle/:id") view=modules::evaluations::bilans_cycle::PageBilanEleve/>
                         <Route path=path!("fiche-rentree") view=modules::fiche_rentree::PageFicheRentree/>
                         <Route path=path!("signaler-changement") view=modules::demandes_famille::PageMesChangements/>
                         <Route path=path!("demandes-familles") view=modules::demandes_famille::PageFileDemandes/>

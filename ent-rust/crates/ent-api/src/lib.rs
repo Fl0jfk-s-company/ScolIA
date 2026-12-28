@@ -202,6 +202,7 @@ mod materiel_resa;
 mod mentions;
 mod comptes_invitations;
 mod comptes_securite;
+mod messagerie_classes;
 mod messagerie_collegues;
 mod messagerie_m2_m4;
 mod messagerie_m3;
