@@ -1,0 +1,16 @@
+{
+  "corps": [
+    {
+      "avis_id": "00000000-0000-0000-0000-000000000002",
+      "destinataire": "Camille Durand",
+      "echeance": "2026-12-14T08:30:00Z",
+      "eleve": "Lina Durand",
+      "en_retard": true,
+      "id": "00000000-0000-0000-0000-000000000001",
+      "libelle": "Absence",
+      "personne_id": "00000000-0000-0000-0000-000000000003"
+    }
+  ],
+  "route": "GET /notifications/a-prevenir",
+  "statut": 200
+}

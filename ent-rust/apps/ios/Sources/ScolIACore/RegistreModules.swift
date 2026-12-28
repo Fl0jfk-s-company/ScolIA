@@ -154,6 +154,8 @@ public enum RegistreModules {
             FicheUrgenceEleve.declaration,
             MesPunitions.declaration,
             SignalementHarcelement.declaration,
+            FamillesAPrevenir.declaration,
+            MessageATous.declaration,
             MesRendezVous.declaration,
             Reunions.declaration,
             SeancesPlaces.declaration,

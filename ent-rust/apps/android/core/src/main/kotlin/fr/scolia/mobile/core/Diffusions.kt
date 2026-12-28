@@ -5,8 +5,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 
 // « Messages de l'établissement » (socle 8, lot N9 ; diffusions) : chacun, quel que soit son rôle, lit les messages que la direction, la
-// vie scolaire ou un responsable lui a diffusés, et les marque lus (la relance des non-lecteurs s'appuie dessus). Composer, valider à
-// quatre yeux, annuler, suivre et relancer restent sur le web (tâche de bureau). Sources : `ent-api/src/ntf_routes.rs`,
+// vie scolaire ou un responsable lui a diffusés, et les marque lus (la relance des non-lecteurs s'appuie dessus). Composer, valider et suivre : module
+// « Message à tous » (`MessageATous.kt`). Sources : `ent-api/src/ntf_routes.rs`,
 // `ent-db/src/ntf/diffusion_db.rs`. Tant qu'aucun fournisseur n'est branché, la remise est simulée : le message se lit ici, sans push ni SMS.
 
 /** `GET /notifications/diffusions/recues` : un message que **j'ai reçu**. */

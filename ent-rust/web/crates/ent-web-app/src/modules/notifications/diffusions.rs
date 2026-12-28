@@ -188,6 +188,8 @@ fn LigneDiffusion(d: Diffusion, ecriture: Ecriture) -> impl IntoView {
                 <p class="texte-attenue">{format!("{} personne(s)", d.nb_personnes)}
                     {d.annulable_jusqua.filter(|_| d.statut == "en_delai").map(|j| format!(" · part le {}", date_heure_paris(j)))}
                 </p>
+                // On ne confirme ni ne valide un message sans pouvoir le lire en entier.
+                {matches!(d.statut.as_str(), "apercu" | "en_attente_validation").then(|| view! { <p>{d.texte}</p> })}
                 {move || suivi.get().map(|r| match r {
                     Err(e) => view! { <p class="ui-champ__erreur" role="alert">{e.message_utilisateur()}</p> }.into_any(),
                     Ok(s) => view! {

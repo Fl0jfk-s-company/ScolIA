@@ -156,6 +156,8 @@ object RegistreModules {
         FicheUrgenceEleve.DECLARATION,
         MesPunitions.DECLARATION,
         SignalementHarcelement.DECLARATION,
+        FamillesAPrevenir.DECLARATION,
+        MessageATous.DECLARATION,
         MesRendezVous.DECLARATION,
         Reunions.DECLARATION,
         SeancesPlaces.DECLARATION,
