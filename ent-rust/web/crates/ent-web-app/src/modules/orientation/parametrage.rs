@@ -106,7 +106,7 @@ fn FormReglages(v: ParametresOri, ecriture: Ecriture) -> impl IntoView {
             .map(|d| d.to_string())
             .unwrap_or_default(),
     );
-    let cloture = RwSignal::new(
+    let cloture = StoredValue::new(
         v.date_cloture_suivi
             .map(|d| d.to_string())
             .unwrap_or_default(),
@@ -117,7 +117,7 @@ fn FormReglages(v: ParametresOri, ecriture: Ecriture) -> impl IntoView {
             ev.prevent_default();
             let Ok(n) = dj.get_untracked().trim().parse::<i16>() else { return };
             let c = date_saisie(&controle.get_untracked());
-            let f = date_saisie(&cloture.get_untracked());
+            let f = date_saisie(&cloture.get_value());
             ecriture.lancer(async move {
                 session::client().ori_parametres_maj(n, c, f, Some(version)).await?;
                 Ok("Réglages enregistrés.".to_string())
@@ -125,7 +125,6 @@ fn FormReglages(v: ParametresOri, ecriture: Ecriture) -> impl IntoView {
         }>
             <ChampTexte id="ori-par-dj" libelle="Demi-journées d'orientation prévues par niveau (par défaut)" valeur=dj genre="number" requis=true/>
             <ChampTexte id="ori-par-controle" libelle="Date du contrôle des élèves sans solution" valeur=controle genre="date"/>
-            <ChampTexte id="ori-par-cloture" libelle="Date de clôture des suivis" valeur=cloture genre="date"/>
             <div class="fgc-actions">
                 <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Enregistrer"</Bouton>
             </div>

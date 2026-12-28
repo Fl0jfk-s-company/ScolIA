@@ -260,6 +260,7 @@ fn SectionCircuit(
     view! {
         <section class="absp-section" aria-labelledby="absp-circuit">
             <h2 id="absp-circuit" class="vs-section-titre">"Circuit de validation"</h2>
+            <p class="texte-attenue">"La désignation indique qui suit la demande. Pour valider, la personne désignée doit aussi en avoir le droit."</p>
             <p class="texte-attenue">
                 "Qui valide, instruit ou est informé d'une absence, selon les personnels et la famille de nature. Sans règle, le chef d'établissement valide ; le secrétariat (agents de l'État) ou la comptabilité (OGEC) instruit. Les absences déjà déclarées gardent leur circuit."
             </p>
@@ -355,6 +356,8 @@ fn DialogueRegle(
         .collect();
     let options_role: Vec<(String, String)> = ROLES_CIRCUIT
         .iter()
+        // « Informé » n'envoie encore aucun message : pas proposé.
+        .filter(|(c, _)| *c != "informe")
         .map(|(c, l)| ((*c).to_string(), (*l).to_string()))
         .collect();
     let envoyer = move |ev: leptos::ev::SubmitEvent| {

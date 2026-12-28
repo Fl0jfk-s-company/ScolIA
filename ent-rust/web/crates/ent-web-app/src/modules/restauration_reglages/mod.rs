@@ -480,7 +480,6 @@ fn Formules(activites: Vec<ActiviteRepasDto>) -> impl IntoView {
                     <Case id="repas-formule-dp" libelle="Demi-pensionnaires" coche=dp/>
                     <Case id="repas-formule-internes" libelle="Internes" coche=internes/>
                     <Case id="repas-formule-externes" libelle="Externes" coche=externes/>
-                    <Case id="repas-formule-commensaux" libelle="Commensaux (personnel, invités)" coche=commensaux/>
                 </fieldset>
                 <ChampTexte id="repas-formule-reservation" libelle="Heure limite de réservation"
                     genre="time" valeur=heure_reservation aide="Vide : pas de limite."/>

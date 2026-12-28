@@ -43,8 +43,8 @@ use crate::noyau::session;
 use construction::{Audience, Structure};
 use modele::{
     composer_formulaire, date_affichee, date_saisie, gestes, instant_depuis_date, libelle_nature,
-    libelle_statut, libelle_unite, options_relances, options_unites, phrase_publication,
-    ton_statut, SaisieFormulaire,
+    libelle_statut, libelle_unite, options_unites, phrase_publication, ton_statut,
+    SaisieFormulaire,
 };
 
 /// Adresse de la fiche d'un formulaire.
@@ -208,13 +208,6 @@ fn CreerFormulaire(
                 />
                 <ChampTexte id="frm-ouverture" libelle="Ouverture" valeur=ouverture genre="date"/>
                 <ChampTexte id="frm-echeance" libelle="Échéance" valeur=echeance genre="date"/>
-                <Selection
-                    id="frm-relances"
-                    libelle="Relances"
-                    valeur=relances
-                    options=options_relances()
-                    aide="Le réglage est enregistré ; les relances automatiques ne sont pas encore envoyées.".to_string()
-                />
                 {move || erreur.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
                 <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>
                     "Créer le brouillon"
@@ -430,12 +423,6 @@ fn Reglages(f: FrmFormulaireDto, ecriture: Ecriture) -> impl IntoView {
                 <ChampTexte id="frm-r-ouverture" libelle="Ouverture" valeur=ouverture genre="date"/>
                 <ChampTexte id="frm-r-echeance" libelle="Échéance" valeur=echeance genre="date"
                     aide="Après la publication, l'échéance peut être prolongée, jamais raccourcie.".to_string()/>
-                <Selection
-                    id="frm-r-relances"
-                    libelle="Relances"
-                    valeur=relances
-                    options=options_relances()
-                />
                 {move || erreur.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
                 <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>
                     "Enregistrer les réglages"

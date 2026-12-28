@@ -84,8 +84,8 @@ fn FormulaireRegles(r: ReglesDto, version: RwSignal<u32>) -> impl IntoView {
     let lue = r.version;
     let retard = RwSignal::new(b.retard.clone());
     let gel = RwSignal::new(b.gel.clone());
-    let j1 = RwSignal::new(b.rappel_j1.clone());
-    let j2 = RwSignal::new(b.rappel_j2.clone());
+    let j1 = StoredValue::new(b.rappel_j1.clone());
+    let j2 = StoredValue::new(b.rappel_j2.clone());
     let correction = RwSignal::new(b.correction_propres_eleves);
     let anonymat = RwSignal::new(b.anonymat_defaut);
     // Pas encore de simulation de brevet côté familles : la case n'est pas montrée, la valeur est conservée.
@@ -102,8 +102,8 @@ fn FormulaireRegles(r: ReglesDto, version: RwSignal<u32>) -> impl IntoView {
             gel: gel.get_untracked(),
             simulation_dnb_familles: simulation,
             copie_convocation_majeur: copie.get_untracked(),
-            rappel_j1: j1.get_untracked(),
-            rappel_j2: j2.get_untracked(),
+            rappel_j1: j1.get_value(),
+            rappel_j2: j2.get_value(),
         };
         match valider_regles(&b, lue) {
             Err(m) => erreur.set(Some(m)),
@@ -132,10 +132,6 @@ fn FormulaireRegles(r: ReglesDto, version: RwSignal<u32>) -> impl IntoView {
                     desactive=Signal::derive(move || !peut.get())/>
                 <Case id="exa-r-anonymat" libelle="Copies anonymes par défaut" coche=anonymat desactive=Signal::derive(move || !peut.get())/>
                 <Case id="exa-r-copie" libelle="Envoyer aussi la convocation à l'élève majeur" coche=copie desactive=Signal::derive(move || !peut.get())/>
-                <ChampTexte id="exa-r-j1" libelle="Premier rappel de signature (jours avant)" valeur=j1 genre="number"
-                    desactive=Signal::derive(move || !peut.get())/>
-                <ChampTexte id="exa-r-j2" libelle="Second rappel de signature (jours avant)" valeur=j2 genre="number"
-                    desactive=Signal::derive(move || !peut.get())/>
                 {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
                 {move || peut.get().then(|| view! {
                     <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Enregistrer les règles"</Bouton>
