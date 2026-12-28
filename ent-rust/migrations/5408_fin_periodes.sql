@@ -31,7 +31,7 @@ CREATE POLICY ent_rls_etablissement ON ent_fin_periode FOR ALL
         OR ((SELECT ent_rls_etablissement()) IS NULL AND NOT (SELECT ent_rls_strict())));
 
 CREATE OR REPLACE FUNCTION ent_fin_mois_clos(p_etab uuid, p_instant timestamptz) RETURNS boolean
-LANGUAGE sql STABLE SET search_path = pg_catalog, public AS $$
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
     SELECT EXISTS (
         SELECT 1 FROM ent_fin_periode p
          WHERE p.etablissement_id = p_etab AND p.statut = 'close'
@@ -43,7 +43,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public AS $$
 $$;
 
 CREATE OR REPLACE FUNCTION ent_trg_fin_periode_encaissement() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF ent_fin_mois_clos(NEW.etablissement_id, NEW.encaisse_at) THEN
         NEW.encaisse_at := now();
@@ -53,7 +53,7 @@ END
 $$;
 
 CREATE OR REPLACE FUNCTION ent_trg_fin_periode_rejet() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF ent_fin_mois_clos(NEW.etablissement_id, NEW.traite_le) THEN
         NEW.traite_le := now();
@@ -63,7 +63,7 @@ END
 $$;
 
 CREATE OR REPLACE FUNCTION ent_trg_fin_periode_facture() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF NEW.emise_at IS NOT NULL AND (TG_OP = 'INSERT' OR OLD.emise_at IS DISTINCT FROM NEW.emise_at)
        AND ent_fin_mois_clos(NEW.etablissement_id, NEW.emise_at) THEN
