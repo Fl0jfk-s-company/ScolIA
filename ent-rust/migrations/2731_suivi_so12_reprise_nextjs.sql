@@ -3,7 +3,8 @@
 --
 -- Aucun contenu de l'ancien signalement n'est conservé ici : le fichier est lu sur le poste du psychologue.
 -- * `ent_sui_reprise_nextjs` : la décision prise pour chaque signalement (identifiant d'origine haché, transmis en
---   préoccupation ou sans suite à motif codé) ; ajout seul, une décision par signalement.
+--   préoccupation ou sans suite à motif codé) ; ajout seul, une décision par signalement. `preoccupation_id` n'est pas
+--   une clé étrangère : la destruction à l'échéance (SO11) efface la préoccupation, la décision reste, sans contenu.
 -- * `ent_sui_reprise_destruction` : le procès-verbal de destruction des fichiers d'origine (nombre et date) ; ajout seul.
 -- Additive et rejouable. Règle 38 : fin de tableau.
 
@@ -17,8 +18,6 @@ CREATE TABLE IF NOT EXISTS public.ent_sui_reprise_nextjs (
     decide_par_user_id UUID NOT NULL,
     cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_sui_reprise_nextjs_origine_uq UNIQUE (etablissement_id, origine_empreinte),
-    CONSTRAINT ent_sui_reprise_nextjs_preoccupation_fk FOREIGN KEY (etablissement_id, preoccupation_id)
-        REFERENCES public.ent_sui_preoccupation (etablissement_id, id) ON DELETE RESTRICT,
     CONSTRAINT ent_sui_reprise_nextjs_coherence_chk CHECK (
         (decision = 'preoccupation' AND preoccupation_id IS NOT NULL AND motif_code IS NULL)
         OR (decision = 'sans_suite' AND preoccupation_id IS NULL AND motif_code IS NOT NULL))
