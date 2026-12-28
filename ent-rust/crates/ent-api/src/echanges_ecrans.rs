@@ -29,6 +29,7 @@ pub fn routes() -> Router<AppState> {
         .route("/exports/registre", get(registre))
         .route("/exports/oneroster.zip", get(oneroster))
         .route("/exports/sds.zip", get(sds))
+        .route("/exports/reversibilite/{partie}", get(reversibilite))
 }
 
 async fn historique(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<LotImportResumeDto>>> {
@@ -137,4 +138,26 @@ async fn noter_ecarts(State(s): State<AppState>, session: EntSession, Path(id): 
         .await
         .map(Json)
         .map_err(map_db)
+}
+
+/// Une partie du paquet de réversibilité (`eleves`, `finances`…), en ZIP ; jamais conservé.
+async fn reversibilite(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(partie): Path<String>,
+) -> Res<impl IntoResponse> {
+    let octets = s
+        .ent
+        .reversibilite_zip_for_actor(session.etablissement_id, session.user_id, &session.role, &partie, chrono::Utc::now())
+        .await
+        .map_err(map_db)?;
+    tracer_acces(&s, &session, "export", "reversibilite", "Paquet de réversibilité").await?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/zip".to_string()),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"reversibilite-{partie}.zip\"")),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+        ],
+        octets,
+    ))
 }

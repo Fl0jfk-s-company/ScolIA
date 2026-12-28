@@ -76,6 +76,7 @@ pub mod discipline_d8;
 pub mod discipline_d9;
 pub mod discipline_d10;
 pub mod envoi_ddfip;
+pub mod reversibilite;
 pub mod registre_accessibilite;
 pub mod pcs_responsables;
 pub mod constat_effectifs;

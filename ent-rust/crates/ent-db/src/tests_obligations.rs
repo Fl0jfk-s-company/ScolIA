@@ -687,3 +687,40 @@ async fn professions_et_constat_de_bout_en_bout() {
         detail
     );
 }
+
+#[tokio::test]
+async fn paquet_de_reversibilite_reserve_et_lisible() {
+    let Some(ent) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let cast = crate::tests_rls_stricte::seed_supplementaire(&ent).await;
+    let etab = cast.etablissement_id;
+    for (u, role) in [
+        (cast.prof.user_id, "prof"),
+        (cast.parent_lea.user_id, "parent"),
+    ] {
+        assert!(ent
+            .reversibilite_zip_for_actor(etab, u, role, "eleves", Utc::now())
+            .await
+            .is_err());
+    }
+    // Chaque partie doit sortir : une table ou une colonne renommée se voit ici.
+    for (partie, _) in ent_types::echanges_ecrans::PARTIES_REVERSIBILITE {
+        let zip = ent
+            .reversibilite_zip_for_actor(
+                etab,
+                cast.direction.user_id,
+                "direction",
+                partie,
+                Utc::now(),
+            )
+            .await
+            .unwrap_or_else(|e| panic!("{partie} : {e:?}"));
+        let noms: Vec<String> = crate::documents_zip::lire_zip_stored(&zip)
+            .expect("archive valide")
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect();
+        assert!(noms.iter().any(|n| n == "manifeste.json"), "{partie}");
+    }
+}
