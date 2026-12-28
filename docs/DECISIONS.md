@@ -349,3 +349,12 @@ Pour chaque nouvelle décision : ID, date, sujet, contexte, options, décision, 
 - **Décision :** le client média du navigateur est le SDK JavaScript officiel `livekit-client` 2.26.3 (Apache-2.0), seul code JavaScript tiers avec l'éditeur ArtCraft. Le paquet est figé, repris de registry.npmjs.org, servi par notre origine, chargé seulement à l'entrée dans une salle et vérifié par empreinte (`integrity`).
 - **Limites de l'îlot :** il reçoit l'adresse du serveur média, le jeton et un conteneur ; il n'appelle aucune route de l'ENT et ne garde ni n'écrit le jeton. Interface et règles restent en Leptos et dans `ent-api`.
 - **Réversibilité :** un client Rust/WASM sur `web-sys` pourra le remplacer derrière la même interface (`modules/visio/media.rs`).
+## D-344 — Journal des effacements illisible au démarrage : ne pas couper les écoles pour une panne de stockage
+
+- **Date :** 2026-12-27. **Décideur :** le coordinateur, sur proposition du fil sécurité et après contre-revue. Florian peut revenir dessus.
+- **Contexte :** une sauvegarde restaurée ramène ce qui avait été supprimé depuis. L'ENT compare donc la base, à son démarrage, au journal des effacements gardé dans le stockage. Quand le stockage ne répond pas, il ne peut pas savoir s'il manque des suppressions.
+- **Décision :** si la dernière comparaison réussie a moins de deux heures, l'ENT s'ouvre quand même. Sinon il reste fermé, et rouvre seul à la première comparaison réussie. Un stockage qui répond mais n'est pas le bon ferme toujours. La porte « Données réelles » ne s'ouvre jamais sans journal lisible.
+- **Cas accepté :** un instantané de l'hébergeur de moins de deux heures, remis en service sans notre script pendant une panne du stockage, s'ouvre alors que des suppressions récentes peuvent manquer. Aucune tâche de fond ne part, donc aucun envoi programmé ; l'ENT se ferme de lui-même dès que le stockage répond, si un rejeu est dû.
+- **Raison :** fermer aussi ce cas couperait toutes les écoles (appel, absences) à chaque redémarrage pendant une panne de stockage.
+- **Contrepartie :** toute restauration passe par `scripts/restauration-postgres.sh`, instantané compris. Le script marque la base « à rejouer » : l'ENT est fermé d'office, stockage lisible ou non.
+- **Détail :** `docs/socles/27_L26_CONSERVATION_ARCHIVES_LIVRAISON.md`, `docs/ent-rust-observabilite-pra.md` §2.3.
