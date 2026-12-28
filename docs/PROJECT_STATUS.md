@@ -7,6 +7,17 @@ Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS
 - **Implémenté et testé en local** (serveur, web, cœur Android) : fils de classe et de délégués, bilan des règles, bilan de fin de cycle, suivi des plans de l'assistant, dictée sur l'appareil, heures de l'année, référentiel de diplôme. Détail et limites : `docs/socles/RESTES_MESSAGERIE_CONSEILS_SERVICES_LIVRAISON.md`.
 - **Pas encore** : compilation des écrans Android et iOS, contre-revue, CI, versement sur `ENT`.
 
+## IA des métiers, espaces, visio et pilotage (2026-12-28, branche `claude/project-thread-5avpml`)
+- **Implémenté et testé en local** : 6 fonctions de plus. **Stages** ajoutés (4 fonctions). **Pas encore** : contre-revue, CI, versement.
+
+## IA des métiers, morceau 3 (2026-12-28, branche `claude/project-thread-5avpml`)
+- **Implémenté et testé en local** : 18 fonctions pour les finances, les paiements, la conformité, la restauration, l'internat, les voyages, le périscolaire et le matériel.
+- **Pas encore** : contre-revue, CI, versement sur `ENT`. Détail : `docs/socles/IA_METIERS_1_LIVRAISON.md`.
+
+## IA des métiers, morceau 2 (2026-12-28, branche `claude/project-thread-5avpml`)
+- **Implémenté et testé en local** : 16 fonctions pour le cahier de textes, les évaluations, les compétences, les bulletins, les automatisations, l'orientation, le CDI et les instances (mêmes règles que le morceau 1 ; écrans web et mobiles communs).
+- **Pas encore** : contre-revue, CI, versement sur `ENT`. Détail : `docs/socles/IA_METIERS_1_LIVRAISON.md`.
+
 ## IA des métiers, morceau 1 (2026-12-27, branche `claude/project-thread-5avpml`)
 - **Implémenté** : 20 fonctions d'assistant pour documents, assiduité, discipline, sûreté, absences des personnels, messagerie, annonces, formulaires ; lectures sans modèle ouvertes au personnel, brouillons fermés par défaut et simulés ; web, Android, iOS.
 - **Pas encore** : écriture dans les modules, familles, dictée, jeux d'évaluation, compilation iOS, contre-revue, CI, versement sur `ENT`. Détail : `docs/socles/IA_METIERS_1_LIVRAISON.md`.
