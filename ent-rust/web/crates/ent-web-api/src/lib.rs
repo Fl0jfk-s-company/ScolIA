@@ -418,10 +418,10 @@ mod voyages_engagement;
 mod voyages_equipe;
 mod voyages_fil;
 mod voyages_reprise;
+pub use voyages_fil::{FilDto, FilFamilleDto, NouvellePublication, PhotoFilDto, PublicationFilDto};
 pub use voyages_reprise::{
     ControleRepriseDto, EcartRepriseDto, LigneBasculeDto, ParticipantRepriseDto, RapportSejoursDto,
 };
-pub use voyages_fil::{FilDto, FilFamilleDto, NouvellePublication, PhotoFilDto, PublicationFilDto};
 mod reprise_fichiers;
 mod reprise_suivi;
 pub mod sso;
