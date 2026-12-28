@@ -101,9 +101,7 @@ fn UnEnvoi(
     gels_a_relire: RwSignal<u32>,
 ) -> impl IntoView {
     let moteur = use_droits_moteur();
-    let ecriture = Ecriture::nouveau(Callback::new(move |_| {
-        gels_a_relire.update(|n| *n += 1)
-    }));
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| gels_a_relire.update(|n| *n += 1)));
     let du = RwSignal::new(String::new());
     let au = RwSignal::new(String::new());
     let dresser = move |base: PorteeDossier| match (
@@ -267,9 +265,8 @@ pub fn DossierDePreuve(portee: RwSignal<Option<PorteeDossier>>) -> impl IntoView
 #[component]
 fn Dossier(demande: PorteeDossier, portee: RwSignal<Option<PorteeDossier>>) -> impl IntoView {
     // Chaque lecture est inscrite au journal des accès : une seule par demande.
-    let dossier = LocalResource::new(move || async move {
-        session::client().dossier_preuve(demande).await
-    });
+    let dossier =
+        LocalResource::new(move || async move { session::client().dossier_preuve(demande).await });
     view! {
         <section class="ra-section" aria-labelledby="envois-preuve">
             <h2 id="envois-preuve" class="vs-section-titre">"Dossier de preuve"</h2>
