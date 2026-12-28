@@ -700,8 +700,11 @@ async fn professions_et_constat_de_bout_en_bout() {
 
     // Une adresse protégée après coup retire l'élève des listes nominatives du constat déjà figé.
     let personne: Uuid = sqlx::query_scalar(
-        "SELECT p.id FROM ent_personne p JOIN ent_eff_ligne l ON l.etablissement_id = p.etablissement_id AND l.eleve_id = p.eleve_id
-          WHERE l.constat_id = $1 AND l.situation <> 'a_part' LIMIT 1",
+        "INSERT INTO ent_personne (id, etablissement_id, nom, eleve_id, source)
+         SELECT gen_random_uuid(), l.etablissement_id, 'Fictif', l.eleve_id, 'saisie' FROM ent_eff_ligne l
+          WHERE l.constat_id = $1 AND l.situation <> 'a_part'
+            AND NOT EXISTS (SELECT 1 FROM ent_personne p WHERE p.eleve_id = l.eleve_id)
+          ORDER BY l.eleve_id LIMIT 1 RETURNING id",
     )
     .bind(id)
     .fetch_one(ent.pool_verif())
