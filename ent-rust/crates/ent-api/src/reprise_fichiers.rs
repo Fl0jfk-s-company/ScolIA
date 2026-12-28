@@ -1,7 +1,7 @@
 //! Routes de la reprise d'un ancien logiciel par fichier tableur. L'autorité (droit
 //! `imports.appliquer`) est dans `ent-db` (`reprise_fichiers.rs`). Rien n'est mis en cache.
 
-use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -25,6 +25,7 @@ pub fn routes() -> Router<AppState> {
         .layer(DefaultBodyLimit::max(CORPS_MAX))
         .route("/reprise-fichiers/lots", get(lots))
         .route("/reprise-fichiers/lots/{id}", get(rapport))
+        .route("/reprise-fichiers/lots/{id}/lignes", get(lignes))
         .route("/reprise-fichiers/lots/{id}/appliquer", post(appliquer))
         .route("/reprise-fichiers/lots/{id}/annuler", post(annuler))
         .route(
@@ -94,6 +95,25 @@ async fn rapport(
 ) -> Res<RapportLot> {
     st.ent
         .reprise_rapport_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+#[derive(serde::Deserialize)]
+struct Page {
+    #[serde(default)]
+    decalage: i64,
+}
+
+async fn lignes(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Query(p): Query<Page>,
+) -> Res<Vec<LigneLot>> {
+    st.ent
+        .reprise_lignes_for_actor(s.etablissement_id, s.user_id, &s.role, id, p.decalage)
         .await
         .map(Json)
         .map_err(map_db)

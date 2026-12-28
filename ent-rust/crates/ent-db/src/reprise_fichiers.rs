@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use chrono::{Datelike, NaiveDate, Weekday};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc, Weekday};
 use domain_eleve::{cle_nom_doublon, DomainError};
 use ent_types::reprise_fichiers::*;
 use sha2::{Digest, Sha256};
@@ -28,6 +28,11 @@ pub const TAILLE_MAX: usize = 8 * 1024 * 1024;
 const LIGNES_MAX: usize = 50_000;
 const VALEUR_MAX: usize = 4_000;
 const ECARTS_MONTRES: i64 = 500;
+/// Lignes montrées par page d'un lot.
+pub const LIGNES_PAR_PAGE: i64 = 100;
+/// Un essai jamais repris, et les écarts d'une reprise, s'effacent après ce délai : leurs comptes
+/// restent sur le lot, pas les noms.
+pub const ESSAI_CONSERVE_JOURS: i64 = 30;
 
 fn invalide(m: &'static str) -> EntDbError {
     EntDbError::SaisieInvalide(m)
@@ -115,8 +120,50 @@ pub fn lire_tableau(contenu: &str) -> Result<Tableau, EntDbError> {
             "trop de lignes (50 000 au plus) : découpez le fichier, par année par exemple",
         ));
     }
-    Ok(Tableau { titres, lignes })
+    Ok(Tableau {
+        titres: titres_distincts(titres),
+        lignes,
+    })
 }
+
+/// Un titre vide ou répété (« Nom » de l'élève, puis « Nom » du responsable) ne permettrait pas de
+/// choisir sa colonne : chacun reçoit un nom propre, le premier garde le sien.
+fn titres_distincts(titres: Vec<String>) -> Vec<String> {
+    let mut vus: HashSet<String> = titres.iter().map(|t| tronquer(t, 180)).collect();
+    let mut premiers = HashSet::new();
+    titres
+        .into_iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let t = tronquer(&t, 180);
+            if !t.is_empty() && premiers.insert(t.clone()) {
+                return t;
+            }
+            let base = if t.is_empty() {
+                "Colonne".to_string()
+            } else {
+                t
+            };
+            let mut n = i + 1;
+            loop {
+                let nom = format!("{base} ({n})");
+                if vus.insert(nom.clone()) {
+                    return nom;
+                }
+                n += 1;
+            }
+        })
+        .collect()
+}
+
+/// Une ligne qui a plus de cellules remplies que de titres est décalée (séparateur sans guillemets
+/// dans un texte) : la reprendre rangerait des valeurs dans la mauvaise colonne.
+fn decalee(titres: &[String], cellules: &[String]) -> bool {
+    cellules.iter().skip(titres.len()).any(|c| !c.is_empty())
+}
+
+const MOTIF_DECALEE: &str =
+    "plus de cellules que de colonnes : un séparateur sans guillemets décale la ligne";
 
 /// Titre de colonne comparable : minuscules, sans accents ni ponctuation doublée.
 fn cle_titre(s: &str) -> String {
@@ -156,36 +203,46 @@ pub fn proposer_colonnes(d: &Domaine, titres: &[String]) -> Vec<ColonneAssociee>
         .collect()
 }
 
-/// Les valeurs d'une ligne, rangées par champ, traductions appliquées.
-fn appliquer_correspondance(
-    d: &Domaine,
-    titres: &[String],
-    cellules: &[String],
-    m: &Correspondance,
-) -> BTreeMap<&'static str, String> {
-    let mut out = BTreeMap::new();
-    for c in d.champs {
-        let Some(col) = m.colonnes.iter().find(|a| a.champ == c.code) else {
-            continue;
-        };
-        let Some(v) = titres
+/// La correspondance préparée une fois pour toutes les lignes : colonne et traductions par champ.
+struct Lecture {
+    champs: Vec<(&'static str, usize, HashMap<String, String>)>,
+}
+
+impl Lecture {
+    fn nouvelle(d: &Domaine, titres: &[String], m: &Correspondance) -> Self {
+        let champs = d
+            .champs
             .iter()
-            .position(|t| *t == col.colonne)
-            .and_then(|i| cellules.get(i))
-        else {
-            continue;
-        };
-        if v.is_empty() {
-            continue;
-        }
-        let v = m
-            .valeurs
-            .iter()
-            .find(|t| t.champ == c.code && cle_titre(&t.valeur_source) == cle_titre(v))
-            .map_or_else(|| v.clone(), |t| t.valeur_cible.clone());
-        out.insert(c.code, v);
+            .filter_map(|c| {
+                let a = m.colonnes.iter().find(|a| a.champ == c.code)?;
+                let i = titres.iter().position(|t| *t == a.colonne)?;
+                let mut traductions = HashMap::new();
+                for t in m.valeurs.iter().filter(|t| t.champ == c.code) {
+                    traductions
+                        .entry(cle_titre(&t.valeur_source))
+                        .or_insert_with(|| t.valeur_cible.trim().to_string());
+                }
+                Some((c.code, i, traductions))
+            })
+            .collect();
+        Self { champs }
     }
-    out
+
+    /// Les valeurs d'une ligne, rangées par champ, traductions appliquées.
+    fn ligne(&self, cellules: &[String]) -> BTreeMap<&'static str, String> {
+        self.champs
+            .iter()
+            .filter_map(|(code, i, traductions)| {
+                let v = cellules.get(*i).filter(|v| !v.is_empty())?;
+                let v = if traductions.is_empty() {
+                    v
+                } else {
+                    traductions.get(&cle_titre(v)).unwrap_or(v)
+                };
+                (!v.is_empty()).then(|| (*code, v.clone()))
+            })
+            .collect()
+    }
 }
 
 /// Vérifie la correspondance avant de lire les lignes : un champ obligatoire sans colonne ferait
@@ -208,6 +265,18 @@ fn verifier_correspondance(
             "la correspondance cite une colonne ou un champ inconnu : relisez les colonnes",
         ));
     }
+    // Compté avant toute lecture : les traductions sont comparées à chaque cellule.
+    if m.colonnes.len() > 60 || m.valeurs.len() > 500 {
+        return Err(invalide(
+            "correspondance trop longue (500 traductions au plus)",
+        ));
+    }
+    let mut prises = HashSet::new();
+    if !m.colonnes.iter().all(|a| prises.insert(&a.colonne)) {
+        return Err(invalide(
+            "une même colonne est associée à deux champs : choisissez-en un",
+        ));
+    }
     if d.champs.iter().any(|c| c.obligatoire && !associe(c.code)) {
         return Err(invalide("un champ obligatoire n'a pas de colonne"));
     }
@@ -220,6 +289,17 @@ fn verifier_correspondance(
         ),
         _ => Ok(()),
     }
+}
+
+/// Une date, suivie ou non d'une heure (« 06/10/2025 08:00 », fréquent à l'export).
+fn lire_jour(s: &str) -> Option<NaiveDate> {
+    lire_date(s).or_else(|| {
+        let (jour, heure) = s.split_once([' ', 'T'])?;
+        heure
+            .chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, ':' | '.' | 'h' | ' '))
+            .then(|| lire_date(jour))?
+    })
 }
 
 /// Une valeur `12,5` ou `12.5`.
@@ -270,7 +350,7 @@ fn ranger(d: &Domaine, v: &BTreeMap<&'static str, String>) -> Ligne {
             }
             continue;
         };
-        let mut date = |l_: &mut Option<NaiveDate>| match lire_date(t) {
+        let mut date = |l_: &mut Option<NaiveDate>| match lire_jour(t) {
             Some(j) => *l_ = Some(j),
             None => {
                 defaut.get_or_insert(format!("« {} » : date illisible (JJ/MM/AAAA)", c.libelle));
@@ -337,6 +417,15 @@ struct Annuaire {
     par_identifiant: HashMap<String, Vec<Uuid>>,
     par_nom_date: HashMap<(String, NaiveDate), Vec<Uuid>>,
     par_nom: HashMap<String, Vec<Uuid>>,
+    fiches: HashMap<Uuid, Fiche>,
+}
+
+/// Ce que ScolIA sait d'une personne, pour contredire un rapprochement trompeur.
+struct Fiche {
+    nom: String,
+    prenom: String,
+    naissance: Option<NaiveDate>,
+    identifiant: Option<String>,
 }
 
 fn cle_nom(nom: &str, prenom: &str) -> String {
@@ -355,15 +444,16 @@ impl Annuaire {
     fn eleve(&self, v: &BTreeMap<&'static str, String>, nom_seul: bool) -> Result<Uuid, String> {
         let ine = v.get("ine").map(|i| i.replace(' ', "").to_uppercase());
         if let Some(c) = ine.as_ref().and_then(|i| self.par_identifiant.get(i)) {
-            return unique(Some(c), "", "plusieurs élèves portent cet INE");
+            let id = unique(Some(c), "", "plusieurs élèves portent cet INE")?;
+            return self.meme_personne(id, v);
         }
         let (Some(nom), Some(prenom)) = (v.get("nom"), v.get("prenom")) else {
             return Err("élève introuvable (INE inconnu, nom ou prénom vide)".into());
         };
         let cle = cle_nom(nom, prenom);
-        match v.get("date_naissance") {
+        let trouve = match v.get("date_naissance") {
             Some(t) => {
-                let jour = lire_date(t).ok_or("date de naissance illisible (JJ/MM/AAAA)")?;
+                let jour = lire_jour(t).ok_or("date de naissance illisible (JJ/MM/AAAA)")?;
                 unique(
                     self.par_nom_date.get(&(cle, jour)),
                     "aucun élève de ce nom né ce jour-là",
@@ -378,13 +468,42 @@ impl Annuaire {
             None => {
                 Err("ni INE reconnu ni date de naissance : élève non identifié à coup sûr".into())
             }
+        }?;
+        // Un homonyme qui porte un autre INE n'est pas cet élève.
+        let connu = self
+            .fiches
+            .get(&trouve)
+            .and_then(|f| f.identifiant.as_ref());
+        match (ine.filter(|i| !i.is_empty()), connu) {
+            (Some(i), Some(c)) if i != *c => {
+                Err("un élève de ce nom existe, avec un autre INE".into())
+            }
+            _ => Ok(trouve),
         }
+    }
+
+    /// L'INE désigne quelqu'un ; la ligne le contredit-elle ? Une date de naissance différente, ou
+    /// un nom et un prénom tous deux différents (un seul peut changer : nom d'usage, orthographe).
+    fn meme_personne(&self, id: Uuid, v: &BTreeMap<&'static str, String>) -> Result<Uuid, String> {
+        let Some(f) = self.fiches.get(&id) else {
+            return Ok(id);
+        };
+        let autre =
+            |champ: &str, connu: &str| v.get(champ).is_some_and(|x| cle_nom_doublon(x) != connu);
+        let naissance = v.get("date_naissance").and_then(|t| lire_jour(t));
+        if matches!((naissance, f.naissance), (Some(a), Some(b)) if a != b) {
+            return Err("cet INE est celui d'un élève né un autre jour".into());
+        }
+        if autre("nom", &f.nom) && autre("prenom", &f.prenom) {
+            return Err("cet INE est celui d'un élève d'un autre nom".into());
+        }
+        Ok(id)
     }
 
     fn agent(&self, v: &BTreeMap<&'static str, String>) -> Result<Uuid, String> {
         if let Some(c) = v
             .get("email")
-            .and_then(|e| self.par_identifiant.get(&e.to_lowercase()))
+            .and_then(|e| self.par_identifiant.get(&e.trim().to_lowercase()))
         {
             return unique(Some(c), "", "plusieurs personnels portent ce courriel");
         }
@@ -421,9 +540,19 @@ async fn annuaire(c: &mut PgConnection, etab: Uuid, sujet: Sujet) -> Result<Annu
             .map_err(db)?;
     for (id, nom, prenom, naissance, identifiant) in lignes {
         let cle = cle_nom(&nom, &prenom);
-        if let Some(i) = identifiant.filter(|i| !i.is_empty()) {
-            a.par_identifiant.entry(i).or_default().push(id);
+        let identifiant = identifiant.filter(|i| !i.is_empty());
+        if let Some(i) = &identifiant {
+            a.par_identifiant.entry(i.clone()).or_default().push(id);
         }
+        a.fiches.insert(
+            id,
+            Fiche {
+                nom: cle_nom_doublon(&nom),
+                prenom: cle_nom_doublon(&prenom),
+                naissance,
+                identifiant,
+            },
+        );
         if let Some(j) = naissance {
             a.par_nom_date.entry((cle.clone(), j)).or_default().push(id);
         }
@@ -498,7 +627,7 @@ struct LotRow {
     nb_pretes: i32,
     nb_ecarts: i32,
     nb_doublons: i32,
-    cree_le: chrono::DateTime<chrono::Utc>,
+    cree_le: DateTime<Utc>,
 }
 
 impl From<LotRow> for LotRepriseDto {
@@ -515,6 +644,22 @@ impl From<LotRow> for LotRepriseDto {
             cree_le: l.cree_le.to_rfc3339(),
         }
     }
+}
+
+#[derive(sqlx::FromRow)]
+struct LigneLotRow {
+    numero: i32,
+    personne: String,
+    domaine: String,
+    source: String,
+    date_debut: Option<NaiveDate>,
+    date_fin: Option<NaiveDate>,
+    annee: Option<String>,
+    periode: Option<String>,
+    libelle: Option<String>,
+    valeur: Option<String>,
+    detail: Option<String>,
+    nombre: Option<f64>,
 }
 
 const SQL_LOT: &str =
@@ -639,11 +784,6 @@ async fn memoriser(
     source: &str,
     m: &Correspondance,
 ) -> Result<(), EntDbError> {
-    if m.colonnes.len() > 60 || m.valeurs.len() > 500 {
-        return Err(invalide(
-            "correspondance trop longue (500 traductions au plus)",
-        ));
-    }
     let (modele,): (Uuid,) = sqlx::query_as(
         "INSERT INTO ent_repf_modele (id, etablissement_id, domaine, source, modifie_par)
          VALUES ($1,$2,$3,$4,$5)
@@ -724,19 +864,24 @@ fn convertir_tableau(d: &Domaine, t: &Tableau, m: &Correspondance) -> Converti {
         .collect();
     let mut contenu = champs.iter().map(|c| c.code).collect::<Vec<_>>().join(";");
     contenu.push('\n');
+    let lecture = Lecture::nouvelle(d, &t.titres, m);
     let (mut lignes, mut ecarts) = (0, Vec::new());
     for (numero, cellules) in &t.lignes {
-        let v = appliquer_correspondance(d, &t.titres, cellules, m);
-        if let Some(c) = d
-            .champs
-            .iter()
-            .find(|c| c.obligatoire && !v.contains_key(c.code))
-        {
+        let v = lecture.ligne(cellules);
+        let motif = if decalee(&t.titres, cellules) {
+            Some(MOTIF_DECALEE.to_string())
+        } else {
+            d.champs
+                .iter()
+                .find(|c| c.obligatoire && !v.contains_key(c.code))
+                .map(|c| format!("« {} » est vide", c.libelle))
+        };
+        if let Some(motif) = motif {
             if ecarts.len() < ECARTS_MONTRES as usize {
                 ecarts.push(LigneEcart {
                     numero: *numero,
                     statut: "ecart".into(),
-                    motif: format!("« {} » est vide", c.libelle),
+                    motif,
                     personne: v.get("nom").cloned().unwrap_or_default(),
                 });
             }
@@ -847,10 +992,15 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         memoriser(&mut tx, etab, actor, d.code, &b.source, &b.correspondance).await?;
         let connus = annuaire(&mut tx, etab, d.sujet).await?;
+        let lecture = Lecture::nouvelle(d, &t.titres, &b.correspondance);
         let mut lignes = Vec::with_capacity(t.lignes.len());
         for (numero, cellules) in &t.lignes {
-            let v = appliquer_correspondance(d, &t.titres, cellules, &b.correspondance);
+            let v = lecture.ligne(cellules);
             let mut l = ranger(d, &v);
+            if decalee(&t.titres, cellules) {
+                l.statut = "ecart";
+                l.motif = Some(MOTIF_DECALEE.into());
+            }
             l.numero = *numero;
             l.personne = tronquer(
                 &[v.get("nom"), v.get("prenom"), v.get("ine"), v.get("email")]
@@ -885,9 +1035,20 @@ impl PgEnt {
             if anciennes.contains(e) {
                 l.statut = "doublon";
                 l.motif = Some("déjà repris".into());
-            } else if !vues.insert(e.clone()) {
+            } else if !vues.insert((e.clone(), l.detail.clone())) {
+                // Deux appréciations différentes pour la même matière sont deux lignes, pas une.
                 l.statut = "doublon";
                 l.motif = Some("ligne répétée dans le fichier".into());
+            }
+        }
+        for l in &mut lignes {
+            if l.statut == "prete" && d.sujet != Sujet::Aucun {
+                // La personne est retrouvée : son nom et son INE n'ont pas à être recopiés.
+                l.personne = String::new();
+            } else {
+                // Une ligne écartée ne se rattache à personne (elle bloquerait l'annulation d'un import).
+                l.eleve = None;
+                l.agent = None;
             }
         }
         let compte = |s: &str| {
@@ -1051,6 +1212,119 @@ impl PgEnt {
         Ok(r)
     }
 
+    /// Les lignes prêtes ou reprises d'un lot, par pages : ce que l'essai a compris avant de
+    /// reprendre, puis la seule façon de relire l'agenda et les absences du personnel repris.
+    pub async fn reprise_lignes_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        lot: Uuid,
+        decalage: i64,
+    ) -> Result<Vec<LigneLot>, EntDbError> {
+        self.exiger_import(etab, actor, role).await?;
+        self.tracer_consultation(
+            etab,
+            actor,
+            role,
+            None,
+            "reprise_lignes",
+            "Consultation des lignes d'une reprise de fichier",
+            false,
+        )
+        .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        rapport(&mut tx, etab, lot).await?;
+        let lignes: Vec<LigneLotRow> = sqlx::query_as(
+            "SELECT x.numero, coalesce(e.nom || ' ' || e.prenom, p.nom || ' ' || coalesce(p.prenom, ''), '') AS personne,
+                    x.date_debut, x.date_fin, x.annee, x.periode, x.libelle, x.valeur, x.detail, x.nombre::float8 AS nombre,
+                    l.domaine, l.source
+               FROM ent_repf_ligne x
+               JOIN ent_repf_lot l ON l.etablissement_id = x.etablissement_id AND l.id = x.lot_id
+               LEFT JOIN ent_eleve e ON e.etablissement_id = x.etablissement_id AND e.id = x.eleve_id
+               LEFT JOIN ent_agent a ON a.etablissement_id = x.etablissement_id AND a.id = x.agent_id
+               LEFT JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+              WHERE x.etablissement_id = $1 AND x.lot_id = $2 AND x.statut = 'prete'
+              ORDER BY x.numero LIMIT $3 OFFSET $4",
+        )
+        .bind(etab)
+        .bind(lot)
+        .bind(LIGNES_PAR_PAGE)
+        .bind(decalage.max(0))
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(lignes
+            .into_iter()
+            .map(|l| LigneLot {
+                numero: l.numero,
+                personne: l.personne.trim().to_string(),
+                donnee: LigneHistorique {
+                    domaine: l.domaine,
+                    source: l.source,
+                    date_debut: l.date_debut.map(|d| d.to_string()),
+                    date_fin: l.date_fin.map(|d| d.to_string()),
+                    annee: l.annee,
+                    periode: l.periode,
+                    libelle: l.libelle,
+                    valeur: l.valeur,
+                    detail: l.detail,
+                    nombre: l.nombre,
+                },
+            })
+            .collect())
+    }
+
+    /// Efface les essais jamais repris et les lignes écartées des reprises, passé
+    /// [`ESSAI_CONSERVE_JOURS`]. Rend le nombre de lignes effacées.
+    pub async fn reprise_essais_purger(
+        &self,
+        etab: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<u64, EntDbError> {
+        let avant = maintenant - Duration::days(ESSAI_CONSERVE_JOURS);
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query(
+            "UPDATE ent_repf_lot SET statut = 'annule', annule_le = $3
+              WHERE etablissement_id = $1 AND statut = 'essai' AND cree_le < $2",
+        )
+        .bind(etab)
+        .bind(avant)
+        .bind(maintenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        let n = sqlx::query(
+            "DELETE FROM ent_repf_ligne x USING ent_repf_lot l
+              WHERE x.etablissement_id = $1 AND l.etablissement_id = $1 AND l.id = x.lot_id
+                AND (l.statut = 'annule' OR (l.statut = 'applique' AND l.applique_le < $2 AND x.statut <> 'prete'))",
+        )
+        .bind(etab)
+        .bind(avant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        tx.commit().await.map_err(db)?;
+        Ok(n)
+    }
+
+    /// [`PgEnt::reprise_essais_purger`] pour tous les établissements (planificateur du serveur).
+    pub async fn reprise_essais_purger_tous(&self) -> Result<u64, EntDbError> {
+        let etabs = crate::tenant_tx::etablissements_systeme(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("reprise_essais_purge"),
+        )
+        .await
+        .map_err(db)?;
+        let mut n = 0;
+        for etab in etabs {
+            n += self.reprise_essais_purger(etab, Utc::now()).await?;
+        }
+        Ok(n)
+    }
+
     /// L'historique repris d'un élève.
     pub async fn reprise_historique_for_actor(
         &self,
@@ -1060,6 +1334,17 @@ impl PgEnt {
         eleve: Uuid,
     ) -> Result<Vec<LigneHistorique>, EntDbError> {
         self.exiger_import(etab, actor, role).await?;
+        self.exiger_eleve_visible(etab, actor, role, eleve).await?;
+        self.tracer_consultation(
+            etab,
+            actor,
+            role,
+            Some(eleve),
+            "historique_repris",
+            "Consultation de l'historique repris de l'élève",
+            false,
+        )
+        .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         #[allow(clippy::type_complexity)]
         let lignes: Vec<(
@@ -1170,8 +1455,8 @@ impl PgEnt {
             .difference(&scolia)
             .map(|x| (*x, "fichier_seul"))
             .chain(scolia.difference(&fichier).map(|x| (*x, "scolia_seul")))
-            .take(2000)
             .collect();
+        let total = i64::try_from(differences.len()).unwrap_or(i64::MAX);
         let ids: Vec<Uuid> = differences.iter().map(|d| d.0 .0).collect();
         let noms: Vec<(Uuid, String, String)> = sqlx::query_as(
             "SELECT id, nom, prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)",
@@ -1196,10 +1481,12 @@ impl PgEnt {
             })
             .collect();
         ecarts.sort_by(|a, b| (&a.jour, &a.eleve).cmp(&(&b.jour, &b.eleve)));
+        ecarts.truncate(2000);
         Ok(ComparaisonAbsences {
             du: Some(du.to_string()),
             au: Some(au.to_string()),
             concordantes: i64::try_from(fichier.intersection(&scolia).count()).unwrap_or(i64::MAX),
+            total,
             ecarts,
         })
     }
@@ -1236,6 +1523,111 @@ mod tests {
         assert_eq!(de("date_debut"), Some("Jour"));
         assert_eq!(de("libelle"), Some("Motif"));
         assert_eq!(p.len(), 5);
+    }
+
+    #[test]
+    fn un_titre_repete_ou_vide_reste_choisissable() {
+        let t = lire_tableau("Nom;Prénom;Nom;;\nA;B;C;D;E").unwrap();
+        assert_eq!(
+            t.titres,
+            ["Nom", "Prénom", "Nom (3)", "Colonne (4)", "Colonne (5)"]
+        );
+        let m = Correspondance {
+            colonnes: vec![ColonneAssociee {
+                champ: "nom".into(),
+                colonne: "Nom (3)".into(),
+            }],
+            valeurs: vec![],
+        };
+        let v =
+            Lecture::nouvelle(domaine("absences").unwrap(), &t.titres, &m).ligne(&t.lignes[0].1);
+        assert_eq!(v["nom"], "C");
+    }
+
+    #[test]
+    fn une_colonne_ne_sert_qu_un_champ_et_une_ligne_decalee_se_voit() {
+        let d = domaine("agenda").unwrap();
+        let titres: Vec<String> = vec!["Date".into(), "Titre".into()];
+        let a = |champ: &str, colonne: &str| ColonneAssociee {
+            champ: champ.into(),
+            colonne: colonne.into(),
+        };
+        let m = |colonnes| Correspondance {
+            colonnes,
+            valeurs: vec![],
+        };
+        assert!(verifier_correspondance(
+            d,
+            &titres,
+            &m(vec![a("date_debut", "Date"), a("libelle", "Titre")])
+        )
+        .is_ok());
+        assert!(verifier_correspondance(
+            d,
+            &titres,
+            &m(vec![
+                a("date_debut", "Date"),
+                a("date_fin", "Date"),
+                a("libelle", "Titre")
+            ])
+        )
+        .is_err());
+        let c = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert!(!decalee(&titres, &c(&["1", "2", "", ""])));
+        assert!(decalee(&titres, &c(&["1", "2", "3"])));
+    }
+
+    #[test]
+    fn une_date_suivie_d_une_heure_se_lit() {
+        let j = NaiveDate::from_ymd_opt(2025, 10, 6);
+        for t in [
+            "06/10/2025",
+            "06/10/2025 08:00",
+            "2025-10-06T08:00:00",
+            "06/10/2025 8h15",
+        ] {
+            assert_eq!(lire_jour(t), j, "{t}");
+        }
+        assert_eq!(lire_jour("06/10/2025 au 08/10/2025"), None);
+        assert_eq!(lire_jour("le 8"), None);
+    }
+
+    #[test]
+    fn l_ine_ne_l_emporte_pas_sur_une_autre_identite() {
+        let id = Uuid::new_v4();
+        let ne = NaiveDate::from_ymd_opt(2012, 3, 2).unwrap();
+        let mut a = Annuaire::default();
+        a.par_identifiant.insert("123A".into(), vec![id]);
+        a.par_nom.insert(cle_nom("Martin", "Zoé"), vec![id]);
+        a.par_nom_date
+            .insert((cle_nom("Martin", "Zoé"), ne), vec![id]);
+        a.fiches.insert(
+            id,
+            Fiche {
+                nom: cle_nom_doublon("Martin"),
+                prenom: cle_nom_doublon("Zoé"),
+                naissance: Some(ne),
+                identifiant: Some("123A".into()),
+            },
+        );
+        let v = |x: &[(&'static str, &str)]| -> BTreeMap<&'static str, String> {
+            x.iter().map(|(k, v)| (*k, v.to_string())).collect()
+        };
+        assert_eq!(a.eleve(&v(&[("ine", "123 a")]), false), Ok(id));
+        let nom_usage = v(&[("ine", "123A"), ("nom", "Durand"), ("prenom", "Zoé")]);
+        assert_eq!(a.eleve(&nom_usage, false), Ok(id));
+        for faux in [
+            v(&[("ine", "123A"), ("nom", "Durand"), ("prenom", "Max")]),
+            v(&[("ine", "123A"), ("date_naissance", "03/03/2012")]),
+            v(&[
+                ("ine", "999Z"),
+                ("nom", "Martin"),
+                ("prenom", "Zoé"),
+                ("date_naissance", "02/03/2012"),
+            ]),
+        ] {
+            assert!(a.eleve(&faux, true).is_err(), "{faux:?}");
+        }
     }
 
     #[test]

@@ -37,6 +37,20 @@ impl ApiClient {
             .await
     }
 
+    /// Lignes prêtes ou reprises d'un lot, 100 par page.
+    pub async fn reprise_lignes(
+        &self,
+        lot: Uuid,
+        decalage: usize,
+    ) -> Result<Vec<LigneLot>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/reprise-fichiers/lots/{lot}/lignes?decalage={decalage}"),
+            None,
+        )
+        .await
+    }
+
     pub async fn reprise_appliquer(&self, lot: Uuid) -> Result<RapportLot, ApiError> {
         self.appel(
             Methode::Post,

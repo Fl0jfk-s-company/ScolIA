@@ -94,6 +94,21 @@ async fn essai_application_doublons_historique_annulation() {
         .await
         .unwrap();
     assert_eq!(r.lot.statut, "applique");
+    let lignes = ent
+        .reprise_lignes_for_actor(etab, dir, role, r.lot.id, 0)
+        .await
+        .unwrap();
+    assert_eq!(
+        lignes
+            .iter()
+            .map(|l| (l.numero, l.personne.as_str()))
+            .collect::<Vec<_>>(),
+        [(2, "Martin Zoé"), (4, "Autre Zoé")]
+    );
+    assert!(ent
+        .reprise_lignes_for_actor(etab, prof, "prof", r.lot.id, 0)
+        .await
+        .is_err());
     let h = ent
         .reprise_historique_for_actor(etab, dir, role, martin)
         .await
@@ -133,6 +148,7 @@ async fn essai_application_doublons_historique_annulation() {
         .unwrap();
     assert_eq!((c.concordantes, c.ecarts.len()), (0, 2));
     assert!(c.ecarts.iter().all(|e| e.cote == "fichier_seul"));
+    assert_eq!(c.total, 2);
 
     let a = ent
         .reprise_annuler_for_actor(etab, dir, role, r.lot.id)
@@ -188,5 +204,54 @@ async fn un_autre_etablissement_ne_voit_ni_le_lot_ni_les_eleves() {
     assert_eq!(
         r2.lot.pretes, 0,
         "les élèves du voisin ne se rapprochent pas"
+    );
+}
+
+/// Les noms d'un essai jamais repris et des lignes écartées ne restent pas ; l'historique repris, si.
+#[tokio::test]
+async fn les_essais_abandonnes_et_les_ecarts_s_effacent_l_historique_reste() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (dir, role) = adm(&c);
+    let martin = eleve(&ent, etab, "Martin", None, "2012-03-02").await;
+    let b = essai("absences", ABSENCES);
+    let repris = ent
+        .reprise_essai_for_actor(etab, dir, role, &b)
+        .await
+        .unwrap()
+        .lot
+        .id;
+    ent.reprise_appliquer_for_actor(etab, dir, role, repris)
+        .await
+        .unwrap();
+    let abandonne = ent
+        .reprise_essai_for_actor(etab, dir, role, &b)
+        .await
+        .unwrap()
+        .lot
+        .id;
+    let maintenant = chrono::Utc::now();
+    assert_eq!(
+        ent.reprise_essais_purger(etab, maintenant).await.unwrap(),
+        0
+    );
+    let plus_tard = maintenant + chrono::Duration::days(31);
+    assert!(ent.reprise_essais_purger(etab, plus_tard).await.unwrap() > 0);
+    let r = ent
+        .reprise_rapport_for_actor(etab, dir, role, abandonne)
+        .await
+        .unwrap();
+    assert_eq!((r.lot.statut.as_str(), r.lignes.len()), ("annule", 0));
+    let r = ent
+        .reprise_rapport_for_actor(etab, dir, role, repris)
+        .await
+        .unwrap();
+    assert_eq!((r.lot.statut.as_str(), r.lignes.len()), ("applique", 0));
+    assert_eq!(
+        ent.reprise_historique_for_actor(etab, dir, role, martin)
+            .await
+            .unwrap()
+            .len(),
+        1
     );
 }

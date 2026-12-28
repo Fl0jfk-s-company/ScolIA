@@ -745,6 +745,14 @@ pub struct LigneHistorique {
     pub nombre: Option<f64>,
 }
 
+/// Une ligne prête ou reprise d'un lot, avec la personne retrouvée dans ScolIA.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LigneLot {
+    pub numero: i32,
+    pub personne: String,
+    pub donnee: LigneHistorique,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct EcartAbsence {
     pub eleve_id: Uuid,
@@ -760,5 +768,8 @@ pub struct ComparaisonAbsences {
     pub du: Option<String>,
     pub au: Option<String>,
     pub concordantes: i64,
+    /// Tous les écarts ; `ecarts` n'en montre que 2 000.
+    #[serde(default)]
+    pub total: i64,
     pub ecarts: Vec<EcartAbsence>,
 }

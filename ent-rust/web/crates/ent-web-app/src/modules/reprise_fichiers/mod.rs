@@ -388,6 +388,7 @@ fn Rapport(rapport: RapportLot, courant: RwSignal<Option<RapportLot>>) -> impl I
     let lot = rapport.lot.clone();
     let (id, statut) = (lot.id, lot.statut.clone());
     let confirme = RwSignal::new(false);
+    let confirme_annuler = RwSignal::new(false);
     let appliquer = move |_| {
         ecr.lancer(async move {
             let r = session::client().reprise_appliquer(id).await?;
@@ -435,14 +436,20 @@ fn Rapport(rapport: RapportLot, courant: RwSignal<Option<RapportLot>>) -> impl I
                 <tbody>{totaux}</tbody>
             </table>
             <Ecartees lignes=rapport.lignes.clone() titre="Lignes écartées"/>
+            {(lot.ecarts + lot.doublons > 500 && !rapport.lignes.is_empty()).then(|| view! {
+                <p>"Les 500 premières lignes écartées sont listées."</p>
+            })}
+            {(statut != "annule" && lot.pretes > 0).then(|| view! { <LignesDuLot lot=id/> })}
             {(statut == "essai" && lot.pretes > 0).then(|| view! {
                 <Case id="rf-confirme" libelle=format!("J'ai relu le rapport : reprendre {} ligne(s)", lot.pretes) coche=confirme/>
                 <Bouton en_cours=ecr.en_cours desactive=Signal::derive(move || !confirme.get()) on_click=Callback::new(appliquer)>"Reprendre"</Bouton>
             })}
-            {(statut != "annule").then(|| view! {
-                <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(annuler)>
-                    {if statut == "essai" { "Abandonner cet essai" } else { "Annuler cette reprise" }}
-                </Bouton>
+            {(statut == "essai").then(|| view! {
+                <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(annuler)>"Abandonner cet essai"</Bouton>
+            })}
+            {(statut == "applique").then(|| view! {
+                <Case id="rf-confirme-annuler" libelle=format!("Effacer de ScolIA les {} ligne(s) de cette reprise", lot.pretes) coche=confirme_annuler/>
+                <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours desactive=Signal::derive(move || !confirme_annuler.get()) on_click=Callback::new(annuler)>"Annuler cette reprise"</Bouton>
             })}
             {absences.then(|| view! {
                 <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(comparer)>"Comparer avec l'appel fait dans ScolIA"</Bouton>
@@ -455,7 +462,7 @@ fn Rapport(rapport: RapportLot, courant: RwSignal<Option<RapportLot>>) -> impl I
                     <tr><td>{e.jour.clone()}</td><td>{e.eleve.clone()}</td><td>{modele::libelle_cote(&e.cote)}</td></tr>
                 }).collect_view();
                 view! {
-                    <p>{format!("Du {} au {} : {} concordance(s), {} écart(s).", c.du.clone().unwrap_or_default(), c.au.clone().unwrap_or_default(), c.concordantes, c.ecarts.len())}</p>
+                    <p>{format!("Du {} au {} : {} concordance(s), {} écart(s).", c.du.clone().unwrap_or_default(), c.au.clone().unwrap_or_default(), c.concordantes, c.total)}</p>
                     <table>
                         <thead><tr><th scope="col">"Jour"</th><th scope="col">"Élève"</th><th scope="col">"Écart"</th></tr></thead>
                         <tbody>{lignes}</tbody>
@@ -463,6 +470,54 @@ fn Rapport(rapport: RapportLot, courant: RwSignal<Option<RapportLot>>) -> impl I
                 }.into_any()
             })}
         </section>
+    }
+}
+
+/// Ce que le serveur a compris du fichier, page par page.
+#[component]
+fn LignesDuLot(lot: Uuid) -> impl IntoView {
+    let lignes = RwSignal::new(None::<Vec<LigneLot>>);
+    let decalage = RwSignal::new(0_usize);
+    let ecr = Ecriture::nouveau(Callback::new(|_| {}));
+    let aller = move |d: usize| {
+        ecr.lancer(async move {
+            let l = session::client().reprise_lignes(lot, d).await?;
+            let n = l.len();
+            decalage.set(d);
+            lignes.set(Some(l));
+            Ok(format!("{n} ligne(s) affichée(s)."))
+        });
+    };
+    const PAGE: usize = 100;
+    view! {
+        <RetourEcriture ecriture=ecr/>
+        {move || match lignes.get() {
+            None => view! {
+                <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| aller(0))>"Voir les lignes comprises"</Bouton>
+            }.into_any(),
+            Some(l) => {
+                let (d, pleine) = (decalage.get(), l.len() == PAGE);
+                let corps = l.into_iter().map(|x| view! {
+                    <tr>
+                        <td>{x.numero}</td><td>{x.personne}</td><td>{modele::quand(&x.donnee)}</td>
+                        <td>{x.donnee.libelle.unwrap_or_default()}</td>
+                        <td>{modele::valeur(x.donnee.valeur, x.donnee.nombre)}</td>
+                        <td>{x.donnee.detail.unwrap_or_default()}</td>
+                    </tr>
+                }).collect_view();
+                view! {
+                    <table>
+                        <caption>"Lignes comprises"</caption>
+                        <thead><tr><th scope="col">"Ligne"</th><th scope="col">"Personne"</th><th scope="col">"Quand"</th><th scope="col">"Intitulé"</th><th scope="col">"Valeur"</th><th scope="col">"Détail"</th></tr></thead>
+                        <tbody>{corps}</tbody>
+                    </table>
+                    <div class="fgc-actions">
+                        {(d > 0).then(|| view! { <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| aller(d.saturating_sub(PAGE)))>"Précédentes"</Bouton> })}
+                        {pleine.then(|| view! { <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| aller(d + PAGE))>"Suivantes"</Bouton> })}
+                    </div>
+                }.into_any()
+            }
+        }}
     }
 }
 
