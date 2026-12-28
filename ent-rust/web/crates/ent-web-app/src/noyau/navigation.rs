@@ -635,6 +635,8 @@ pub const SURETE: &str = "/web/surete";
 pub const PORTAIL_SORTIES: &str = "/web/portail";
 /// Règles de sortie par niveau et par régime (`sorties.gerer`).
 pub const REGLES_SORTIE: &str = "/web/portail/regles";
+/// Réglages de visio, suivi des élèves et internat (chaque bloc selon le droit).
+pub const REGLAGES_DOMAINES: &str = "/web/parametres/domaines";
 pub const ELEVE_INTROUVABLE: &str = "/web/eleve-introuvable";
 pub const SORTIES_EXCEPTIONNELLES: &str = "/web/sorties-exceptionnelles";
 pub const MESSAGES_BOITES: &str = "/web/messages/boites";
