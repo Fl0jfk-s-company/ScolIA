@@ -547,12 +547,11 @@ pub fn verifier_reglage(
 /// Phrase d'un niveau réglé pour le tableau (lue telle quelle par le lecteur d'écran).
 pub fn phrase_parametre(p: &ent_types::competences::ParametreDto) -> String {
     format!(
-        "{} ; {} ; synthèse : {} ; au moins {} élément(s) ; bilan ouvert {} jour(s) avant la fin{}",
+        "{} ; {} ; synthèse : {} ; au moins {} élément(s){}",
         libelle_mode(&p.mode),
         libelle_echelle(&p.echelle_code),
         libelle_methode(&p.methode_synthese).to_lowercase(),
         p.seuil_elements,
-        p.ouverture_bilan_jours,
         if p.fige { " ; figé" } else { "" }
     )
 }
@@ -1010,7 +1009,7 @@ mod tests {
         assert!(
             s.ends_with("figé")
                 && s.contains("Notes et positionnements")
-                && s.contains("15 jour(s)"),
+                && s.contains("au moins 3 élément(s)"),
             "{s}"
         );
     }
