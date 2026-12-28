@@ -105,6 +105,170 @@ const LIBELLES_METIERS: &[(&str, &str)] = &[
         "formulaires.expliquer",
         "Formulaires et autorisations : expliquer un texte d'accord simplement",
     ),
+    (
+        "cahier.reports_a_decider",
+        "Cahier de textes : reports de travail à décider",
+    ),
+    (
+        "cahier.consigne_claire",
+        "Cahier de textes : rendre une consigne plus claire",
+    ),
+    (
+        "evaluations.remarques",
+        "Évaluations : remarques sur les appréciations",
+    ),
+    (
+        "evaluations.consigne_sujet",
+        "Évaluations : clarifier un sujet d'évaluation",
+    ),
+    (
+        "competences.attestations_a_renouveler",
+        "Compétences : attestations à renouveler",
+    ),
+    (
+        "competences.element_simple",
+        "Compétences : expliquer une compétence aux familles",
+    ),
+    (
+        "bulletins.appreciation_mettre_au_propre",
+        "Bulletins : mettre au propre une appréciation",
+    ),
+    (
+        "bulletins.appreciation_relire",
+        "Bulletins : vérifier une appréciation",
+    ),
+    (
+        "automatisations.etat",
+        "Automatisations : état des automatisations",
+    ),
+    ("orientation.a_relancer", "Orientation : élèves à relancer"),
+    (
+        "orientation.suivis_ouverts",
+        "Orientation : suivis en cours",
+    ),
+    (
+        "orientation.message_familles",
+        "Orientation : préparer un message d'orientation",
+    ),
+    ("cdi.mes_listes", "CDI : mes listes de lecture"),
+    (
+        "cdi.presentation_selection",
+        "CDI : présenter une sélection",
+    ),
+    (
+        "instances.elections",
+        "Instances : élections en préparation",
+    ),
+    (
+        "instances.compte_rendu",
+        "Instances : mettre en forme un compte rendu",
+    ),
+    (
+        "finances.impayes_tranches",
+        "Finances : impayés par ancienneté",
+    ),
+    (
+        "finances.prescription",
+        "Finances : factures proches de la prescription",
+    ),
+    (
+        "finances.relance_brouillon",
+        "Finances : préparer une relance",
+    ),
+    (
+        "paiements.message_echeancier",
+        "Paiements : proposer un échéancier par écrit",
+    ),
+    (
+        "conformite.demandes_droits",
+        "Conformité : demandes d'accès aux données",
+    ),
+    (
+        "conformite.conservation",
+        "Conformité : durées de conservation",
+    ),
+    (
+        "conformite.reponse_brouillon",
+        "Conformité : préparer une réponse à une demande",
+    ),
+    (
+        "restauration.passages_jour",
+        "Restauration : passages au self aujourd'hui",
+    ),
+    (
+        "restauration.message_familles",
+        "Restauration : préparer un message cantine",
+    ),
+    (
+        "internat.effectif_soir",
+        "Internat : repas de l'internat ce soir",
+    ),
+    (
+        "internat.message_familles",
+        "Internat : préparer un message d'internat",
+    ),
+    ("voyages.a_venir", "Voyages et sorties : sorties à venir"),
+    (
+        "voyages.presentation_familles",
+        "Voyages et sorties : présenter un voyage aux familles",
+    ),
+    (
+        "periscolaire.services",
+        "Périscolaire : activités et transports",
+    ),
+    (
+        "periscolaire.presentation_activite",
+        "Périscolaire : présenter une activité",
+    ),
+    (
+        "materiel.a_traiter",
+        "Matériel et locaux : matériel et interventions",
+    ),
+    (
+        "materiel.securite",
+        "Matériel et locaux : contrôles de sécurité",
+    ),
+    (
+        "materiel.demande_intervention",
+        "Matériel et locaux : rédiger une demande d'intervention",
+    ),
+    (
+        "espaces.place_occupee",
+        "Espaces de travail : place occupée par mes espaces",
+    ),
+    (
+        "espaces.message_groupe",
+        "Espaces de travail : préparer une consigne au groupe",
+    ),
+    (
+        "visio.continuite_mes_seances",
+        "Visioconférence : mes séances à distance à proposer",
+    ),
+    (
+        "visio.consignes_connexion",
+        "Visioconférence : préparer les consignes de connexion",
+    ),
+    ("pilotage.enquetes", "Pilotage : enquêtes à rendre"),
+    (
+        "pilotage.commentaire",
+        "Pilotage : mettre au propre un commentaire",
+    ),
+    (
+        "stages.visites_a_faire",
+        "Stages : visites de stage à faire",
+    ),
+    (
+        "stages.eleves_introuvables",
+        "Stages : signalements d'élèves introuvables",
+    ),
+    (
+        "stages.message_organisme",
+        "Stages : préparer un message à l'organisme",
+    ),
+    (
+        "stages.compte_rendu_visite",
+        "Stages : mettre au propre un compte rendu de visite",
+    ),
 ];
 
 /// Texte recevable avant envoi : non vide, pas plus de [`TEXTE_IA_MAX`] caractères (le serveur recontrôle).
