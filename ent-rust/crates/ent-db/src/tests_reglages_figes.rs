@@ -6,16 +6,20 @@ use crate::ref_commun::Acteur;
 use crate::tests_paie_rh1::donner;
 use crate::tests_suivi_so1::labo;
 use crate::tests_suivi_so4::eleve_compte;
-use domain_eleve::{ControleSortieVerdict, SortieCreneau, UpsertSortieRegleNiveau};
+use domain_eleve::{
+    ControleSortieVerdict, SortieCreneau, UpsertSortieRegleNiveau, UpsertSortieRegleRegime,
+};
 
 /// Le jeu de labo saisit un accord pour cet élève : on repart d'une famille qui n'a rien répondu.
 async fn sans_accord(ent: &PgEnt, etab: uuid::Uuid, eleve: uuid::Uuid) {
-    sqlx::query("DELETE FROM ent_sortie_autorisation WHERE etablissement_id = $1 AND eleve_id = $2")
-        .bind(etab)
-        .bind(eleve)
-        .execute(ent.pool_verif())
-        .await
-        .unwrap();
+    sqlx::query(
+        "DELETE FROM ent_sortie_autorisation WHERE etablissement_id = $1 AND eleve_id = $2",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
 }
 
 async fn regler(ent: &PgEnt, cast: &LaboCast, cle: &str, v: bool) {
@@ -125,6 +129,85 @@ async fn un_eleve_majeur_sort_librement_seulement_si_l_etablissement_le_regle() 
     assert_eq!(soir().await, ControleSortieVerdict::Refusee);
     regler(&ent, &cast, "sorties.majeur_libre", true).await;
     assert_eq!(soir().await, ControleSortieVerdict::Autorisee);
+    let (perimee, _) = ent.precisions_accord(etab, eleve).await.unwrap();
+    assert!(!perimee);
+    let affiche = ent.accord_affiche(etab, eleve, None).await.unwrap();
+    assert!(
+        affiche.is_some_and(|a| a.soir),
+        "l'élève lit la même chose que le portail"
+    );
+    // « Aucune sortie » pour son régime est une interdiction de l'établissement : elle l'emporte.
+    sqlx::query("UPDATE ent_eleve SET regime = 'INT' WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(eleve)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    ent.upsert_sortie_regle_regime_for_actor(
+        "cpe",
+        UpsertSortieRegleRegime {
+            etablissement_id: etab,
+            regime: "INT".into(),
+            matin_autorise: false,
+            midi_autorise: false,
+            soir_autorise: false,
+            choix_parent_interdit: true,
+            actor_user_id: cpe,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(soir().await, ControleSortieVerdict::Refusee);
+}
+
+/// Une classe dont le nom ne dit pas le niveau (« CM2 A ») suit la règle du niveau auquel elle est rattachée, même
+/// écrite autrement.
+#[tokio::test]
+async fn la_regle_d_un_niveau_d_ecole_s_applique_par_la_classe() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let niveau = uuid::Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_niveau (id, etablissement_id, code, libelle) VALUES ($1, $2, 'CM2', 'Cours moyen 2')")
+        .bind(niveau)
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_classe (id, etablissement_id, annee_id, code, libelle, niveau_id) \
+         SELECT gen_random_uuid(), $1, a.id, 'Colibris', 'Colibris', $2 FROM ent_annee_scolaire a \
+          WHERE a.etablissement_id = $1 ORDER BY a.date_debut DESC LIMIT 1",
+    )
+    .bind(etab)
+    .bind(niveau)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    for (saisi, attendu) in [("cm2", "cm2"), ("6ème", "6e")] {
+        let r = ent
+            .upsert_sortie_regle_niveau_for_actor(
+                "cpe",
+                UpsertSortieRegleNiveau {
+                    etablissement_id: etab,
+                    niveau: saisi.into(),
+                    matin_autorise: false,
+                    midi_autorise: true,
+                    soir_autorise: true,
+                    choix_parent_interdit: false,
+                    actor_user_id: cast.cpe.user_id,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(r.niveau, attendu);
+    }
+    let (regle, _) = ent
+        .regles_eleve(etab, Some("colibris"), None, None)
+        .await
+        .unwrap();
+    assert!(regle.is_some_and(|r| !r.matin_autorise && r.midi_autorise));
 }
 
 #[tokio::test]
@@ -180,4 +263,20 @@ async fn un_role_cree_par_l_etablissement_qui_a_le_droit_traite_les_justificatif
         .peut_trancher_justificatif(etab, parent, "parent")
         .await
         .unwrap());
+    // Le droit donné n'ouvre pas les élèves protégés : leur absence n'existe pas pour ce rôle.
+    let absence: uuid::Uuid = sqlx::query_scalar(
+        "SELECT id FROM ent_absence WHERE etablissement_id = $1 AND eleve_id = $2 LIMIT 1",
+    )
+    .bind(etab)
+    .bind(cast.eleve_lea_id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    crate::tests_eleve_revue_securite::proteger(&ent, &cast, cast.eleve_lea_id, &["hors_annuaire"])
+        .await;
+    assert!(matches!(
+        ent.accepter_justificatif_for_actor(etab, prof, "prof", absence, None)
+            .await,
+        Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))
+    ));
 }

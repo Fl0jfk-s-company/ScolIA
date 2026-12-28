@@ -226,12 +226,18 @@ pub fn annee_relative(annee: &str, delta: i32) -> Result<String, DomainError> {
     Ok(format!("{ns}-{}", ns + 1))
 }
 
+/// « 1BTS », « 2CAP », « 1CPGE » : une année d'un autre cursus, jamais la Première ni la Seconde.
+fn hors_lycee_general(classe: &str) -> bool {
+    let c = classe.to_ascii_lowercase();
+    ["bts", "cap", "cpge", "dcg", "dnmade"].iter().any(|f| c.contains(f))
+}
+
 /// Infère un niveau lisible depuis classe (« 4B ») ou MEF (« MEF4 »).
 pub fn niveau_depuis_classe_ou_mef(
     classe: Option<&str>,
     mef: Option<&str>,
 ) -> Option<String> {
-    if let Some(c) = classe {
+    if let Some(c) = classe.filter(|c| !hors_lycee_general(c)) {
         let t = c.trim();
         // « 4B » → « 4e » ; « 2nde3 » et « 1A » : la seconde et la première ne s'écrivent pas « 2e » ni « 1e ».
         if t.len() >= 2 {
@@ -363,8 +369,9 @@ pub fn normalize_niveau(n: &str) -> String {
         "5" | "5e" | "5eme" | "5ème" => "5e".into(),
         "4" | "4e" | "4eme" | "4ème" => "4e".into(),
         "3" | "3e" | "3eme" | "3ème" => "3e".into(),
-        "2nde" | "2de" | "seconde" => "2nde".into(),
-        "1re" | "1ere" | "premiere" | "première" => "1re".into(),
+        // « 2e » et « 1e » : l'ancienne écriture, encore présente dans les scolarités déjà enregistrées.
+        "2nde" | "2de" | "2e" | "seconde" => "2nde".into(),
+        "1re" | "1ere" | "1e" | "premiere" | "première" => "1re".into(),
         "tle" | "terminale" | "term" => "Tle".into(),
         other => other.to_string(),
     }
@@ -728,6 +735,16 @@ mod tests {
             niveau_depuis_classe_ou_mef(None, Some("MEF5")).as_deref(),
             Some("5e")
         );
+        for (classe, niveau) in [
+            ("1A", Some("1re")),
+            ("2nde3", Some("2nde")),
+            ("1BTS", None),
+            ("2 CAP", None),
+        ] {
+            assert_eq!(niveau_depuis_classe_ou_mef(Some(classe), None).as_deref(), niveau, "{classe}");
+        }
+        assert_eq!(normalize_niveau("2e"), "2nde");
+        assert_eq!(normalize_niveau("1e"), "1re");
     }
 
     #[test]

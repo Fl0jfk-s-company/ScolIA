@@ -9300,6 +9300,23 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         Ok(planned.absence)
     }
 
+    /// Le droit de trancher peut être donné à tout rôle : l'absence d'un élève protégé reste cachée à un tiers.
+    async fn exiger_absence_visible(
+        &self,
+        etablissement_id: Uuid,
+        actor_user_id: Uuid,
+        role: &str,
+        absence_id: Uuid,
+    ) -> Result<(), EntDbError> {
+        let absence = self
+            .absences
+            .get(etablissement_id, absence_id)
+            .await?
+            .ok_or(DomainError::NotFound)?;
+        self.exiger_eleve_visible(etablissement_id, actor_user_id, role, absence.eleve_id)
+            .await
+    }
+
     pub async fn accepter_justificatif_for_actor(
         &self,
         etablissement_id: Uuid,
@@ -9314,6 +9331,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         {
             return Err(EntDbError::Forbidden);
         }
+        self.exiger_absence_visible(etablissement_id, actor_user_id, role, absence_id)
+            .await?;
         self.accepter_justificatif(DecisionAbsence {
             etablissement_id,
             absence_id,
@@ -9337,6 +9356,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         {
             return Err(EntDbError::Forbidden);
         }
+        self.exiger_absence_visible(etablissement_id, actor_user_id, role, absence_id)
+            .await?;
         self.refuser_justificatif(DecisionAbsence {
             etablissement_id,
             absence_id,
@@ -9415,6 +9436,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .get(etablissement_id, signal_id)
             .await?
             .ok_or(DomainError::NotFound)?;
+        self.exiger_eleve_visible(etablissement_id, actor_user_id, role, current.eleve_id)
+            .await?;
         let updated = plan_prendre_en_charge_signal(
             &current,
             &PrendreEnChargeSignal {
@@ -9460,6 +9483,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .get(etablissement_id, signal_id)
             .await?
             .ok_or(DomainError::NotFound)?;
+        self.exiger_eleve_visible(etablissement_id, actor_user_id, role, current.eleve_id)
+            .await?;
         let updated = plan_clore_signal_absence(
             &current,
             &CloreSignalAbsence {
@@ -12388,23 +12413,16 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 .get(planned.etablissement_id, planned.eleve_id)
                 .await?
                 .ok_or(DomainError::NotFound)?;
-            if let Some(niveau) =
-                niveau_depuis_classe_ou_mef(eleve.classe.as_deref(), eleve.mef.as_deref())
-            {
-                let regle = self
-                    .sorties
-                    .get_regle_niveau(planned.etablissement_id, &normalize_niveau(&niveau))
-                    .await?;
-                planned = appliquer_regle_niveau_parent(planned, regle.as_ref())?;
-            }
-            if let Some(reg) = eleve.regime.as_deref() {
-                let code = normalize_sortie_regime(reg);
-                let regle = self
-                    .sorties
-                    .get_regle_regime(planned.etablissement_id, &code)
-                    .await?;
-                planned = appliquer_regle_regime_parent(planned, regle.as_ref())?;
-            }
+            let (niveau, regime) = self
+                .regles_eleve(
+                    planned.etablissement_id,
+                    eleve.classe.as_deref(),
+                    eleve.mef.as_deref(),
+                    eleve.regime.as_deref(),
+                )
+                .await?;
+            planned = appliquer_regle_niveau_parent(planned, niveau.as_ref())?;
+            planned = appliquer_regle_regime_parent(planned, regime.as_ref())?;
         }
         self.sorties.upsert_autorisation(&planned).await?;
         if is_parent {

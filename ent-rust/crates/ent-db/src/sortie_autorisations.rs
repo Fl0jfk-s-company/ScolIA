@@ -11,6 +11,7 @@ use domain_eleve::{
     SortieRegleNiveau, SortieRegleRegime, UpsertAutorisationSortie,
 };
 use ent_types::sorties::{AutorisationARevoirDto, AutorisationFicheDto, EnregistrerAutorisationBody};
+use std::collections::HashMap;
 use uuid::Uuid;
 
 /// Un accord saisi jusqu'à ce nombre de jours avant la rentrée vaut pour l'année qui s'ouvre (inscriptions d'été).
@@ -35,6 +36,10 @@ pub fn plafond(niveau: Option<&SortieRegleNiveau>, regime: Option<&SortieRegleRe
         [ok && r.matin_autorise, ok && r.midi_autorise, ok && r.soir_autorise]
     });
     [n[0] && g[0], n[1] && g[1], n[2] && g[2]]
+}
+
+fn cle_classe(code: &str) -> String {
+    code.trim().to_lowercase()
 }
 
 /// Accord non saisi, déduit d'un réglage de l'établissement pour ce passage.
@@ -128,7 +133,22 @@ impl PgEnt {
         Ok(plafond(niveau.as_ref(), regime.as_ref()))
     }
 
-    async fn regles_eleve(
+    /// Niveau rattaché à chaque classe : sert quand le nom de la classe ne le dit pas (école, CAP, BTS…).
+    async fn niveaux_des_classes(&self, etab: Uuid) -> Result<HashMap<String, String>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<(String, String)> = sqlx::query_as(
+            "SELECT c.code, COALESCE(n.libelle_court, n.code) FROM ent_classe c
+               JOIN ent_niveau n ON n.etablissement_id = c.etablissement_id AND n.id = c.niveau_id
+              WHERE c.etablissement_id = $1 AND c.archivee_le IS NULL",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        Ok(l.into_iter().map(|(c, n)| (cle_classe(&c), n)).collect())
+    }
+
+    pub(crate) async fn regles_eleve(
         &self,
         etab: Uuid,
         classe: Option<&str>,
@@ -136,6 +156,13 @@ impl PgEnt {
         regime: Option<&str>,
     ) -> Result<(Option<SortieRegleNiveau>, Option<SortieRegleRegime>), EntDbError> {
         let niveau = match niveau_depuis_classe_ou_mef(classe, mef) {
+            None => match classe {
+                Some(c) => self.niveaux_des_classes(etab).await?.remove(&cle_classe(c)),
+                None => None,
+            },
+            n => n,
+        };
+        let niveau = match niveau {
             Some(n) => self.sorties.get_regle_niveau(etab, &normalize_niveau(&n)).await?,
             None => None,
         };
@@ -147,17 +174,27 @@ impl PgEnt {
     }
 
     /// Réglage « un élève majeur sort librement » (éteint par défaut). Une interdiction posée par
-    /// l'établissement l'emporte toujours (l'appelant l'écarte avant).
+    /// l'établissement l'emporte toujours : sur l'élève, ou sur son niveau ou son régime (« aucune sortie »).
     async fn majeur_sort_librement(
         &self,
         etab: Uuid,
-        eleve: Uuid,
+        eleve: &domain_eleve::Eleve,
+        accord: Option<&AutorisationSortie>,
         jour: NaiveDate,
     ) -> Result<bool, EntDbError> {
+        if accord.is_some_and(|a| a.interdit_etablissement) {
+            return Ok(false);
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let libre = booleen(&mut tx, etab, "sorties.majeur_libre").await?;
         drop(tx);
-        Ok(libre && self.eleve_est_majeur(etab, eleve, jour).await?)
+        if !libre || !self.eleve_est_majeur(etab, eleve.id, jour).await? {
+            return Ok(false);
+        }
+        let (niveau, regime) = self
+            .regles_eleve(etab, eleve.classe.as_deref(), eleve.mef.as_deref(), eleve.regime.as_deref())
+            .await?;
+        Ok(!niveau.is_some_and(|r| r.choix_parent_interdit) && !regime.is_some_and(|r| r.choix_parent_interdit))
     }
 
     /// Réglage « sans réponse de la famille, la règle s'applique » (éteint par défaut : le portail refuse).
@@ -210,8 +247,7 @@ impl PgEnt {
         accord: Option<AutorisationSortie>,
         jour: NaiveDate,
     ) -> Result<Option<AutorisationSortie>, EntDbError> {
-        let interdit = accord.as_ref().is_some_and(|a| a.interdit_etablissement);
-        if !interdit && self.majeur_sort_librement(etab, eleve.id, jour).await? {
+        if self.majeur_sort_librement(etab, eleve, accord.as_ref(), jour).await? {
             return Ok(Some(ouvert(etab, eleve.id, [true; 3])));
         }
         let Some(a) = accord else {
@@ -233,11 +269,16 @@ impl PgEnt {
         eleve_id: Uuid,
         accord: Option<AutorisationSortie>,
     ) -> Result<Option<AutorisationSortie>, EntDbError> {
-        let Some(a) = accord else { return Ok(None) };
         let Some(eleve) = self.eleves.get(etab, eleve_id).await? else {
-            return Ok(Some(a));
+            return Ok(accord);
         };
         let jour = self.aujourdhui_etablissement(etab).await?;
+        if self.majeur_sort_librement(etab, &eleve, accord.as_ref(), jour).await? {
+            return Ok(Some(ouvert(etab, eleve_id, [true; 3])));
+        }
+        let Some(a) = accord else {
+            return self.accord_par_la_regle(etab, &eleve).await;
+        };
         let mut detail = self.detail_sortie(etab, eleve_id).await?;
         detail.jours = None;
         let plafond = self
@@ -252,6 +293,11 @@ impl PgEnt {
         let a = self.sorties.get_autorisation(etab, eleve_id).await?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let rentree = self.rentree_des_accords(etab, jour).await?;
+        if let Some(eleve) = self.eleves.get(etab, eleve_id).await? {
+            if self.majeur_sort_librement(etab, &eleve, a.as_ref(), jour).await? {
+                return Ok((false, TOUS_LES_JOURS));
+            }
+        }
         let detail = self.detail_sortie(etab, eleve_id).await?;
         Ok((
             a.as_ref().is_some_and(|a| perimee(a, rentree)),
@@ -290,6 +336,7 @@ impl PgEnt {
         let rentree = self.rentree_des_accords(etab, jour).await?;
         let niveaux = self.sorties.list_regles_niveau(etab).await?;
         let regimes = self.sorties.list_regles_regime(etab).await?;
+        let classes = self.niveaux_des_classes(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let lignes: Vec<LigneRevue> = sqlx::query_as(
             "SELECT a.eleve_id, e.nom, e.prenom, e.classe, e.mef, e.regime, a.matin, a.midi, a.soir,
@@ -310,6 +357,7 @@ impl PgEnt {
         let mut out = Vec::new();
         for l in lignes.into_iter().filter(|l| !caches.contains(&l.eleve_id)) {
             let niveau = niveau_depuis_classe_ou_mef(l.classe.as_deref(), l.mef.as_deref())
+                .or_else(|| l.classe.as_deref().and_then(|c| classes.get(&cle_classe(c)).cloned()))
                 .map(|n| normalize_niveau(&n));
             let regime = l.regime.as_deref().map(normalize_sortie_regime);
             let p = plafond(

@@ -36,18 +36,34 @@ const LIBRE: Creneaux = Creneaux {
     interdit: false,
 };
 
+/// L'écriture que le serveur garde : « 6ème » et « 6e », « 2de » et « 2nde » sont un seul niveau.
+fn forme(niveau: &str) -> String {
+    let n = niveau.trim().to_lowercase().replace('è', "e");
+    match n.as_str() {
+        "6" | "6eme" => "6e",
+        "5" | "5eme" => "5e",
+        "4" | "4eme" => "4e",
+        "3" | "3eme" => "3e",
+        "2de" | "2e" | "seconde" => "2nde",
+        "1ere" | "1e" | "premiere" => "1re",
+        "terminale" | "term" => "tle",
+        autre => autre,
+    }
+    .to_string()
+}
+
 /// Les niveaux nationaux, puis ceux de l'établissement qui n'y sont pas, puis ceux qui ont déjà une règle.
 fn lignes_niveau(connus: &[String], regles: &[RegleSortieNiveau]) -> Vec<(String, Creneaux, bool)> {
     let mut cles: Vec<String> = NIVEAUX.iter().map(|n| n.to_string()).collect();
     for n in connus.iter().chain(regles.iter().map(|r| &r.niveau)) {
         let n = n.trim();
-        if !n.is_empty() && !cles.iter().any(|c| c.eq_ignore_ascii_case(n)) {
+        if !n.is_empty() && !cles.iter().any(|c| forme(c) == forme(n)) {
             cles.push(n.to_string());
         }
     }
     cles.into_iter()
         .map(|c| {
-            let r = regles.iter().find(|r| r.niveau.eq_ignore_ascii_case(&c));
+            let r = regles.iter().find(|r| forme(&r.niveau) == forme(&c));
             let creneaux = r.map_or(LIBRE, |r| Creneaux {
                 matin: r.matin_autorise,
                 midi: r.midi_autorise,
@@ -108,6 +124,7 @@ pub fn PageReglesSortie() -> impl IntoView {
                 .await
                 .unwrap_or_default()
                 .into_iter()
+                .filter(|n| n.actif)
                 .map(|n| n.libelle_court.unwrap_or(n.code))
                 .collect::<Vec<_>>();
             Ok::<_, ApiError>((niveaux, regimes, connus))
@@ -210,7 +227,7 @@ mod tests {
 
     #[test]
     fn niveaux_habituels_puis_ceux_de_l_etablissement_sans_doublon() {
-        let l = lignes_niveau(&["6e".into(), "CM2".into()], &[regle("cm2", true)]);
+        let l = lignes_niveau(&["6ème".into(), "2de".into(), "CM2".into()], &[regle("cm2", true)]);
         assert_eq!(l.len(), 8);
         assert_eq!(l[0], ("6e".into(), LIBRE, false));
         assert_eq!(l[7].0, "CM2");
