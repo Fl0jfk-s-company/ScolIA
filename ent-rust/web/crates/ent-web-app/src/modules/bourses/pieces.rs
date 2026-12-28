@@ -1,8 +1,7 @@
 //! Pièces justificatives d'un dossier de bourse (socle 26, B1b) : le personnel dépose le scan dans le dossier de
-//! l'élève (tiroir administratif, accès restreint) puis le joint au dossier de bourse.
+//! l'élève (tiroir administratif, accès restreint), joint au dossier de bourse dans le même envoi, et le rouvre d'ici.
 
 use base64::Engine;
-use ent_web_api::NouvellePieceEleve;
 use ent_web_ui::{Bouton, Selection, Squelette, Variante};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -22,15 +21,8 @@ const NATURES: [(&str, &str); 6] = [
     ("autre", "Autre pièce"),
 ];
 
-fn libelle(code: &str) -> &'static str {
-    NATURES
-        .iter()
-        .find(|(c, _)| *c == code)
-        .map_or("Autre pièce", |(_, l)| l)
-}
-
 #[component]
-pub fn PiecesDossier(dossier: Uuid, eleve: Uuid, ouvert: bool) -> impl IntoView {
+pub fn PiecesDossier(dossier: Uuid, ouvert: bool) -> impl IntoView {
     let version = RwSignal::new(0_u32);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     let visible = RwSignal::new(false);
@@ -46,15 +38,12 @@ pub fn PiecesDossier(dossier: Uuid, eleve: Uuid, ouvert: bool) -> impl IntoView 
     });
     let nature = RwSignal::new("avis_imposition".to_string());
     let scan = RwSignal::new(None::<fichiers::Scan>);
-    // Scan déjà déposé chez l'élève : un refus du rattachement ne le redépose pas.
-    let depose = RwSignal::new(None::<Uuid>);
     let invalide = RwSignal::new(None::<String>);
     let champ = NodeRef::<leptos::html::Input>::new();
     let id_champ = format!("brs-piece-{dossier}");
     let choisir = move |_| {
         let Some(input) = champ.get() else { return };
         scan.set(None);
-        depose.set(None);
         spawn_local(async move {
             match fichiers::lire_scan(&input).await {
                 Ok(s) => {
@@ -76,33 +65,15 @@ pub fn PiecesDossier(dossier: Uuid, eleve: Uuid, ouvert: bool) -> impl IntoView 
         invalide.set(None);
         let code = nature.get_untracked();
         ecriture.lancer(async move {
-            let client = session::client();
-            let document = match depose.get_untracked() {
-                Some(d) => d,
-                None => {
-                    let d = client
-                        .deposer_piece_eleve(
-                            eleve,
-                            &NouvellePieceEleve {
-                                titre: format!("Bourse : {}", libelle(&code).to_lowercase()),
-                                tiroir: "administratif".into(),
-                                confidentialite: "restreint".into(),
-                                mime_type: piece.mime.clone(),
-                                contenu_base64: base64::engine::general_purpose::STANDARD
-                                    .encode(&piece.octets),
-                            },
-                        )
-                        .await?
-                        .id;
-                    depose.set(Some(d));
-                    d
-                }
-            };
-            client
-                .bourses_joindre_piece(dossier, document, &code)
+            session::client()
+                .bourses_deposer_piece(
+                    dossier,
+                    &code,
+                    Some(&piece.mime),
+                    base64::engine::general_purpose::STANDARD.encode(&piece.octets),
+                )
                 .await?;
             scan.set(None);
-            depose.set(None);
             if let Some(input) = champ.get_untracked() {
                 input.set_value("");
             }
@@ -127,7 +98,7 @@ pub fn PiecesDossier(dossier: Uuid, eleve: Uuid, ouvert: bool) -> impl IntoView 
                                     let id = p.id;
                                     view! {
                                         <li>
-                                            {p.nature_libelle}
+                                            <a href=ent_web_api::lien_piece_bourse(id) rel="external">{p.nature_libelle}</a>
                                             {ouvert.then(|| view! {
                                                 " "
                                                 <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| {

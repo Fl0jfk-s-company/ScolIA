@@ -25,8 +25,8 @@ pub fn SuggestionAdresse(
     #[prop(optional)] commune: Option<RwSignal<String>>,
     #[prop(optional)] cog: Option<RwSignal<(String, String)>>,
 ) -> impl IntoView {
-    // Dernière valeur posée par un clic : elle n'est pas recherchée à nouveau.
-    let choisie = RwSignal::new(String::new());
+    // Dernière valeur posée par un clic, ou déjà enregistrée : elle n'est pas recherchée.
+    let choisie = RwSignal::new(voie.get_untracked());
     let trouvees = LocalResource::new(move || {
         let q = voie.get();
         let cp = code.map(|c| c.get()).unwrap_or_default();
@@ -71,7 +71,7 @@ pub fn SuggestionCommune(
     commune: RwSignal<String>,
     #[prop(optional)] actuelles: bool,
 ) -> impl IntoView {
-    let choisie = RwSignal::new(String::new());
+    let choisie = RwSignal::new(commune.get_untracked());
     let trouvees = LocalResource::new(move || {
         let q = commune.get();
         let ignorer = q.trim().chars().count() < 2 || q == choisie.get();

@@ -11,8 +11,8 @@
 //! répartition entre payeurs, transitions) ; l'écran affiche et relaie.
 
 mod famille;
-mod periodes;
 pub mod modele;
+mod periodes;
 pub mod reductions;
 
 pub use famille::PageFinancesFamille;

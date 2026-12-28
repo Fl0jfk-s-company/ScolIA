@@ -295,17 +295,41 @@ impl ApiClient {
     }
 
     pub async fn clore_periode(&self, mois: chrono::NaiveDate) -> Result<(), ApiError> {
-        let b = PeriodeBody { mois, motif: String::new() };
-        self.appel::<()>(Methode::Post, "/finances/periodes/clore", Some(corps(&b)?)).await
+        let b = PeriodeBody {
+            mois,
+            motif: String::new(),
+        };
+        self.appel::<()>(Methode::Post, "/finances/periodes/clore", Some(corps(&b)?))
+            .await
     }
 
-    pub async fn rouvrir_periode(&self, mois: chrono::NaiveDate, motif: String) -> Result<(), ApiError> {
+    pub async fn rouvrir_periode(
+        &self,
+        mois: chrono::NaiveDate,
+        motif: String,
+    ) -> Result<(), ApiError> {
         let b = PeriodeBody { mois, motif };
-        self.appel::<()>(Methode::Post, "/finances/periodes/rouvrir", Some(corps(&b)?)).await
+        self.appel::<()>(
+            Methode::Post,
+            "/finances/periodes/rouvrir",
+            Some(corps(&b)?),
+        )
+        .await
     }
 
-    pub async fn produits_d_avance(&self, arret: chrono::NaiveDate) -> Result<ProduitsAvanceDto, ApiError> {
-        self.appel(Methode::Get, &format!("/finances/produits-d-avance?arret={}", arret.format("%Y-%m-%d")), None).await
+    pub async fn produits_d_avance(
+        &self,
+        arret: chrono::NaiveDate,
+    ) -> Result<ProduitsAvanceDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!(
+                "/finances/produits-d-avance?arret={}",
+                arret.format("%Y-%m-%d")
+            ),
+            None,
+        )
+        .await
     }
 
     pub async fn exports_comptables(&self) -> Result<Vec<ExportComptableDto>, ApiError> {

@@ -310,7 +310,7 @@ fn Dossier(
     ecriture: Ecriture,
 ) -> impl IntoView {
     let ton = ton_statut(&dossier.statut);
-    let (id, version, eleve) = (dossier.id, dossier.version, dossier.eleve_id);
+    let (id, version) = (dossier.id, dossier.version);
     let ouvert = matches!(dossier.statut.as_str(), "demande" | "instruction");
     let annulable = ouvert || dossier.statut == "accordee";
     let instruire = dossier.statut == "demande";
@@ -335,7 +335,7 @@ fn Dossier(
                     })>"Passer en instruction"</Bouton>
                 })}
             </div>
-            <PiecesDossier dossier=id eleve=eleve ouvert=ouvert || dossier.statut == "accordee"/>
+            <PiecesDossier dossier=id ouvert=ouvert || dossier.statut == "accordee"/>
             {(dossier.statut == "accordee" && dossier.mode_versement.as_deref() == Some("famille"))
                 .then(|| view! { <Echeances dossier=id/> })}
             {ouvert.then(|| view! { <Accord id=id version=version bareme=bareme.clone() ecriture=ecriture/> })}

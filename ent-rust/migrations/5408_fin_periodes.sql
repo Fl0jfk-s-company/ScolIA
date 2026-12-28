@@ -1,5 +1,6 @@
 -- Socle 24, lot F9 (FAC-199, §13.5) : périodes comptables mensuelles. Additive et rejouable.
 --
+-- Clore un mois clôt aussi tous ceux d'avant : la première clôture peut porter sur n'importe quel mois terminé.
 -- Un mois clos ne reçoit plus aucune écriture : une pièce datée dedans (encaissement, rejet, émission) est
 -- **datée du jour** (« une correction tardive est datée du jour »). Le déclencheur couvre tous les chemins qui
 -- écrivent ; la date réelle de réception reste sur le règlement (`ent_fin_reglement.recu_le`).
@@ -34,6 +35,10 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public AS $$
     SELECT EXISTS (
         SELECT 1 FROM ent_fin_periode p
          WHERE p.etablissement_id = p_etab AND p.statut = 'close'
+           AND p.mois >= date_trunc('month', ent_aujourdhui_etab(p_etab, p_instant))::date)
+       AND NOT EXISTS (
+        SELECT 1 FROM ent_fin_periode p
+         WHERE p.etablissement_id = p_etab AND p.statut = 'rouverte'
            AND p.mois = date_trunc('month', ent_aujourdhui_etab(p_etab, p_instant))::date)
 $$;
 

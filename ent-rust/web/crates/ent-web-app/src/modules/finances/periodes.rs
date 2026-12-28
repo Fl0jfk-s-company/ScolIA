@@ -76,7 +76,7 @@ pub fn OngletPeriodes() -> impl IntoView {
     view! {
         <section class="pile" aria-labelledby="fin-periodes">
             <h2 id="fin-periodes">"Périodes comptables"</h2>
-            <p>"Un mois clos ne reçoit plus d'écriture : un règlement saisi après coup est daté du jour. Les mois se closent dans l'ordre."</p>
+            <p>"Un mois clos ne reçoit plus d'écriture : un règlement saisi après coup est daté du jour. Les mois se closent dans l'ordre ; la première clôture ferme aussi les mois d'avant."</p>
             <RetourEcriture ecriture=ecriture/>
             {move || match donnees.get() {
                 None => view! { <Squelette lignes=4 libelle="Chargement des périodes…"/> }.into_any(),
@@ -110,7 +110,7 @@ pub fn OngletPeriodes() -> impl IntoView {
                 }.into_any(),
             }}
             <Confirmation ouvert=ouvert_clore id="fin-clore" titre="Clore ce mois ?"
-                message="Plus aucune écriture ne pourra y être datée. Seule la direction pourra le rouvrir, avec un motif." libelle_confirmer="Clore" on_confirmer=clore/>
+                message="Plus aucune écriture ne pourra y être datée, ni dans les mois d'avant. Seule la direction pourra le rouvrir, avec un motif." libelle_confirmer="Clore" on_confirmer=clore/>
             <Show when=move || a_rouvrir.get().is_some()>
                 <div class="pile carte">
                     <h3>{move || a_rouvrir.get().map(|m| format!("Rouvrir {}", nom_du_mois(m)))}</h3>

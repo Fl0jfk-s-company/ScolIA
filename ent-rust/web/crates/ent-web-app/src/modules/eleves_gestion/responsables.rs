@@ -238,7 +238,8 @@ fn Adresse(foyer: Uuid) -> impl IntoView {
                 commune_libelle: texte(commune),
                 commune_cog: {
                     let (insee, nom) = cog.get_untracked();
-                    (!insee.is_empty() && texte(commune).as_deref() == Some(nom.as_str())).then_some(insee)
+                    (!insee.is_empty() && texte(commune).as_deref() == Some(nom.as_str()))
+                        .then_some(insee)
                 },
                 ..Default::default()
             },

@@ -16,7 +16,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
-use crate::finances::{aujourd_hui, conflit, db, introuvable, invalide};
+use crate::finances::{conflit, db, introuvable, invalide};
 use crate::service::{EntDbError, PgEnt};
 
 /// Mois affichés dans la liste (le mois courant compris).
@@ -28,6 +28,16 @@ fn premier(d: NaiveDate) -> NaiveDate {
 
 fn suivant(mois: NaiveDate) -> NaiveDate {
     mois.checked_add_months(Months::new(1)).unwrap_or(mois)
+}
+
+/// Le jour de l'établissement, celui que lit aussi la garde de la base : outre-mer, un mois ne finit pas à minuit
+/// heure de Paris.
+async fn jour_etab_tx(conn: &mut PgConnection, etab: Uuid) -> Result<NaiveDate, EntDbError> {
+    sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)")
+        .bind(etab)
+        .fetch_one(conn)
+        .await
+        .map_err(db)
 }
 
 /// Part d'un montant qui revient à la période postérieure à `arret`, au jour près.
@@ -183,7 +193,7 @@ impl PgEnt {
             .a_action_etablissement(etab, actor, role, Action::FacturationCloturer)
             .await?;
         let mut tx = self.fin_tx(etab).await?;
-        let courant = premier(aujourd_hui());
+        let courant = premier(jour_etab_tx(&mut tx, etab).await?);
         let depuis = courant
             .checked_sub_months(Months::new(MOIS_MONTRES - 1))
             .unwrap_or(courant);
@@ -217,7 +227,9 @@ impl PgEnt {
         while mois >= depuis {
             let ligne = lignes.iter().find(|l| l.0 == mois);
             let statut = ligne.map_or("ouverte", |l| l.1.as_str()).to_string();
-            let close = statut == "close";
+            // Les mois d'avant la première clôture sont clos avec elle.
+            let close = statut == "close"
+                || (statut == "ouverte" && dernier_clos.is_some_and(|d| mois < d));
             let (brouillons, non_exportees) = if close {
                 (0, 0)
             } else {
@@ -264,10 +276,10 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::FacturationCloturer)
             .await?;
         let mois = premier(mois);
-        if suivant(mois) > aujourd_hui() {
+        let mut tx = self.fin_tx(etab).await?;
+        if suivant(mois) > jour_etab_tx(&mut tx, etab).await? {
             return Err(invalide("le mois n'est pas terminé"));
         }
-        let mut tx = self.fin_tx(etab).await?;
         sqlx::query(
             "SELECT pg_advisory_xact_lock(hashtextextended('ent_fin_periode:' || $1::TEXT, 0))",
         )

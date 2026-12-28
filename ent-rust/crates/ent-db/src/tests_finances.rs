@@ -2910,6 +2910,21 @@ async fn f9_un_mois_clos_ne_recoit_plus_d_ecriture() {
     assert!(matches!(ent.clore_periode_for_actor(etab, dir, role_dir, precedent).await, Err(EntDbError::ConflitDossier(_))));
     let p = ent.periodes_comptables_for_actor(etab, cpt, role_cpt).await.unwrap();
     assert!(p.periodes.iter().any(|x| x.mois == precedent && x.close && !x.cloturable));
+    // Les mois d'avant la première clôture sont clos avec elle, sans pouvoir se rouvrir un par un.
+    let avant = precedent.checked_sub_months(chrono::Months::new(2)).unwrap();
+    assert!(p.periodes.iter().any(|x| x.mois == avant && x.close && !x.cloturable && !x.reouvrable));
+    let clos = |m: chrono::NaiveDate| {
+        let ent = ent.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>("SELECT ent_fin_mois_clos($1, $2)")
+                .bind(etab)
+                .bind(m.and_hms_opt(12, 0, 0).unwrap().and_utc())
+                .fetch_one(ent.pool_verif())
+                .await
+                .unwrap()
+        }
+    };
+    assert!(clos(avant).await && clos(precedent).await && !clos(courant).await);
 
     let f = foyer(&ent, etab, "Clôture").await;
     let facture = Uuid::new_v4();
@@ -2934,6 +2949,7 @@ async fn f9_un_mois_clos_ne_recoit_plus_d_ecriture() {
     assert!(ent.rouvrir_periode_for_actor(etab, cpt, role_cpt, precedent, "erreur de saisie").await.is_err());
     assert!(matches!(ent.rouvrir_periode_for_actor(etab, dir, role_dir, precedent, "x").await, Err(EntDbError::SaisieInvalide(_))));
     ent.rouvrir_periode_for_actor(etab, dir, role_dir, precedent, "erreur de saisie").await.unwrap();
+    assert!(!clos(precedent).await);
     let p = ent.periodes_comptables_for_actor(etab, dir, role_dir).await.unwrap();
     assert!(p.periodes.iter().any(|x| x.mois == precedent && x.rouverte && x.cloturable));
 }
