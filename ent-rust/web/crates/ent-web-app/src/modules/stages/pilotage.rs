@@ -203,7 +203,7 @@ fn CoursTouches() -> impl IntoView {
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| impact.refetch())/> }.into_any(),
             Some(Ok(None)) => ().into_any(),
             Some(Ok(Some(i))) if i.classes.is_empty() => view! {
-                <p class="texte-attenue">"Aucun cours libéré sur ces dates : il faut qu'une classe entière soit concernée et que son emploi du temps soit publié."</p>
+                <p class="texte-attenue">"Aucun cours libéré sur ces dates : il faut qu'un cours ait tout son public en stage et que l'emploi du temps soit publié."</p>
             }.into_any(),
             Some(Ok(Some(i))) => view! {
                 <p>{format!(
@@ -212,6 +212,9 @@ fn CoursTouches() -> impl IntoView {
                     date_en_phrase(i.au),
                     i.seances_avec_salle,
                 )}</p>
+                {(i.seances_effectif_reduit > 0).then(|| view! {
+                    <p>{format!("{} cours gardent une partie de leurs élèves.", i.seances_effectif_reduit)}</p>
+                })}
                 {lignes("Par classe", i.classes)}
                 {lignes("Par intervenant", i.intervenants)}
             }.into_any(),

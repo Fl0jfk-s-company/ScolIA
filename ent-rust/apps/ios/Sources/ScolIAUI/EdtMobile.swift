@@ -63,6 +63,7 @@ struct MaSemaine: View {
             Section(AgendaMobile.titreJour(j)) {
                 if let f = s.joursFermes.first(where: { $0.jour == j }) { Text("Établissement fermé : \(f.libelle)") }
                 if s.joursStage?.contains(j) == true { Text("En stage : pas de cours.") }
+                if let a = s.joursAccueil?.first(where: { $0.jour == j }) { Text(a.libelle) }
                 ForEach(Array(EdtMobile.seancesDu(s, j).enumerated()), id: \.offset) { _, x in
                     Ligne(titre: EdtMobile.titreSeance(x),
                           detail: [EdtMobile.changement(x, moi: moi, changements: changements),

@@ -24,12 +24,28 @@ Migrations 7320 à 7347. Base empilée : paquet 15 (PR 776).
 La PFMP (dispositif `pfmp`, migration 7323) est ajoutée aux dispositifs, **inactive par défaut**. D-052 écartait le
 lycée professionnel ; la section 39 des socles l'inclut. Accord du coordinateur le 27 décembre 2026.
 
+## Complément du 28 décembre 2026 (ST1 et ST7, migration 7897)
+- ST1, offres et candidatures : une famille, un élève ou un personnel propose un lieu ; il n'est visible qu'après
+  validation et rattachement à un organisme du carnet ; l'élève candidate, l'équipe répond, l'acceptation remplit le
+  dossier de stage et compte les places. Aucune coordonnée n'est affichée.
+- ST1, avenants : demande (famille ou équipe), décision. Avant le départ, les nouvelles dates sont appliquées et la
+  convention se refait avec toutes les signatures. Après le départ, avenant PDF signé sur papier, appliqué seulement
+  une fois noté signé. Une demande en attente suspend les signatures.
+- ST1, reprise : stages déclarés de la première version (§26 point 4) et export de l'ancien outil (conventions et
+  offres), élève de chaque convention choisi à la main, rejouable.
+- ST7 : le pilotage compte classes, groupes et élèves nommés ; un cours n'est libéré que si tout son public est en
+  stage. Élève sans lieu (STG-159) : classe d'accueil, permanence ou travail, visible dans son emploi du temps.
+  La vue jour du web dit « En stage » ou le lieu d'accueil.
+
 ## Pas fait
-- ST7 : la vue jour de l'emploi du temps affiche « aucun cours » sans dire « en stage » ; sa correction n'a pas été
-  rejouée au navigateur.
-- ST7 : seuls les publics « classe entière » comptent ; pas de salles nommées libérées ni d'emploi du temps de
-  remplacement pour l'élève resté au lycée.
-- ST1 : offres et candidatures, avenants, reprise des données de l'ancien module.
+- ST1 : dépôt d'une offre par lien sans compte (STG-141), réservation d'une place (STG-145), proposition d'une offre à
+  un élève (STG-155), signalement d'un refus discriminatoire (STG-158), CV joint.
+- Avenants : pas de demande depuis le lien du tuteur ni de signature électronique de l'avenant.
+- Reprise : les PDF et signatures de l'ancien outil ne sont pas importés ; l'export n'a été essayé que sur des
+  données inventées (aucun accès à la production).
+- Accueil au lycée : la feuille d'appel de la classe d'accueil n'ajoute pas l'élève.
+- Applis mobiles : le dépôt d'une offre reste sur le web.
+- Essai au navigateur des nouveaux écrans : à faire.
 - Tournées, ordres de mission, hors-ligne mobile ; parcours Avenir ; alerte d'échéance de l'allocation ; RIB ;
   conservation et purges (ST12) ; IA (ST10).
 - Applis Android (module `app`) et iOS non compilées.
