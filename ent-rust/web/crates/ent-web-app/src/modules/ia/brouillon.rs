@@ -8,7 +8,7 @@ use ent_web_api::ia_types::{BrouillonIaDto, IssueConfirmationIaDto};
 use ent_web_ui::{Alerte, Badge, Bouton, Case, EnTetePage, Niveau, Squelette, TonEtat, Variante};
 use leptos::prelude::*;
 use leptos_meta::Title;
-use leptos_router::hooks::use_params_map;
+use leptos_router::hooks::{use_params_map, use_query_map};
 use uuid::Uuid;
 
 use super::modele::{etat_brouillon_lisible, peut_confirmer};
@@ -23,6 +23,12 @@ pub fn PageBrouillonIa() -> impl IntoView {
         params
             .with(|p| p.get("id"))
             .and_then(|i| i.parse::<Uuid>().ok())
+    });
+    let requete = use_query_map();
+    let plan = Memo::new(move |_| {
+        requete
+            .with(|q| q.get("plan"))
+            .and_then(|p| p.parse::<Uuid>().ok())
     });
     let version = RwSignal::new(0u32);
     let charge = LocalResource::new(move || {
@@ -51,6 +57,9 @@ pub fn PageBrouillonIa() -> impl IntoView {
             }.into_any(),
             Some(Ok(b)) => view! { <CarteBrouillon b=b version=version/> }.into_any(),
         }}
+        {move || plan.get().map(|p| view! {
+            <p><a href=format!("{}/{p}", super::plans::RACINE)>"Revenir à l'enchaînement"</a></p>
+        })}
     }
 }
 

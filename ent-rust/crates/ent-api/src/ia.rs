@@ -49,7 +49,7 @@ pub fn routes() -> Router<AppState> {
         .route("/ia/fournisseurs-autorises", get(fournisseurs_autorises))
         .route("/ia/fournisseur", get(fournisseur).put(regler_fournisseur))
         .route("/ia/journal", get(journal))
-        .route("/ia/plans", post(plan_creer))
+        .route("/ia/plans", get(plans_en_cours).post(plan_creer))
         .route("/ia/plans/{id}", get(plan_lire))
         .route("/ia/plans/{id}/etapes/{rang}", post(plan_etape))
         .route("/ia/plans/{id}/etapes/{rang}/preparer", post(plan_preparer_etape))
@@ -1118,6 +1118,16 @@ async fn plan_creer(
         .await
         .map_err(map_db)?;
     Ok(Json(plan_dto(p)))
+}
+
+async fn plans_en_cours(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<PlanIaDto>>> {
+    profil_de(&se)?;
+    let l = s
+        .ent
+        .ia_plans_en_cours(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(l.into_iter().map(plan_dto).collect()))
 }
 
 async fn plan_lire(

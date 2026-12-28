@@ -26,6 +26,7 @@ pub mod message;
 pub mod metiers;
 pub mod modele;
 pub mod panneau;
+pub mod plans;
 mod traduction;
 
 pub use brouillon::PageBrouillonIa;
@@ -36,6 +37,7 @@ pub use journal::PageJournalIa;
 pub use message::PageMessageIa;
 pub use metiers::PageMetiersIa;
 pub use panneau::PanneauAssistant;
+pub use plans::{PageEnchainementIa, PageEnchainementsIa};
 
 use ent_web_api::ia_types::{
     DemandeTacheIaBody, EtatIaDto, FournisseurIaDto, ModifReglagesIaBody, OuvrirTacheIaBody,
@@ -70,6 +72,7 @@ pub fn PageAssistant() -> impl IntoView {
         />
         <Alerte niveau=Niveau::Info titre=MENTION.to_string()/>
         <p><a href="/web/assistant/metiers">"Ce que l'assistant sait faire dans chaque domaine"</a></p>
+        <p><a href="/web/assistant/enchainements">"Envoyer plusieurs messages à la suite"</a></p>
         <copilote::QuestionEtablissement/>
         {move || match etat.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement de l'assistant…"/> }.into_any(),
