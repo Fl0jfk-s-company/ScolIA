@@ -2,7 +2,7 @@
 //! l'internat. Chaque bloc n'apparaît qu'avec le droit correspondant ; le serveur le revérifie.
 
 use ent_types::internat_vie::ReglagesVieSaisieDto;
-use ent_web_api::{ApiError, ParametreSuiviDto, ReglagesVisioDto};
+use ent_web_api::{ParametreSuiviDto, ReglagesVisioDto};
 use ent_web_ui::{
     AccesRefuse, Bouton, Case, ChampTexte, EnTetePage, LienBouton, Selection, Squelette, Variante,
 };
