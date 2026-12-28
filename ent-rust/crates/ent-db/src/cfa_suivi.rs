@@ -419,6 +419,7 @@ impl PgEnt {
                 let fin = contrat_lu(&mut tx, etab, contrat).await?.maintien_au();
                 l.maintien_jusqu_au = l.maintien_jusqu_au.max(fin);
             }
+            drop(tx);
             if self
                 .exiger_eleve_visible(etab, acteur, role, l.eleve_id)
                 .await
@@ -439,10 +440,13 @@ impl PgEnt {
         contrat: Uuid,
     ) -> Result<Vec<u8>, EntDbError> {
         self.cfa_suivi_exiger(etab, acteur, role).await?;
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let c = contrat_lu(&mut tx, etab, contrat).await?;
+        let c = {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            contrat_lu(&mut tx, etab, contrat).await?
+        };
         self.exiger_eleve_visible(etab, acteur, role, c.eleve_id)
             .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let au = c.aujourdhui.min(c.dernier_jour());
         if au < c.debut {
             return Err(refus("le contrat n'a pas commencé"));
@@ -688,16 +692,19 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let (mut apprentis, mut minutes) = (std::collections::BTreeSet::new(), 0i64);
+        let (mut apprentis, mut nb_contrats, mut minutes) = (std::collections::BTreeSet::new(), 0usize, 0i64);
         for (id,) in &contrats {
             let c = contrat_lu(&mut tx, etab, *id).await?;
             let (d, f) = (
                 du.max(c.debut),
                 au.min(c.dernier_jour_formation()).min(aujourdhui),
             );
-            if d <= au.min(c.dernier_jour_formation()) {
-                apprentis.insert(c.eleve_id);
+            // Rompu avant l'année : ni apprenti, ni contrat, ni heure de l'année.
+            if d > au.min(c.dernier_jour_formation()) {
+                continue;
             }
+            apprentis.insert(c.eleve_id);
+            nb_contrats += 1;
             minutes += heures_conn(&mut tx, etab, c.eleve_id, d, f)
                 .await?
                 .minutes_realisees;
@@ -727,7 +734,7 @@ impl PgEnt {
         Ok(csv(&[
             ligne("rubrique", annee.to_string()),
             ligne("apprentis", apprentis.len().to_string()),
-            ligne("contrats", contrats.len().to_string()),
+            ligne("contrats", nb_contrats.to_string()),
             ligne(
                 "heures_stagiaires_realisees",
                 format!("{},{:02}", minutes / 60, (minutes % 60) * 100 / 60),

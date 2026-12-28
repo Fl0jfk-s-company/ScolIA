@@ -42,7 +42,17 @@ pub struct DossierFinancementApi {
     pub montant_annuel_centimes: i64,
     pub total_du_centimes: i64,
     pub a_recalculer: bool,
+    #[serde(default)]
+    pub maintien: Option<MaintienCfaApi>,
     pub echeances: Vec<EcheanceCfaApi>,
+}
+
+/// Maintien en formation après une rupture ; `jusqu_au` absent quand le départ est immédiat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub struct MaintienCfaApi {
+    pub jusqu_au: Option<NaiveDate>,
+    pub date_examen: Option<NaiveDate>,
+    pub fin_constatee: Option<NaiveDate>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]

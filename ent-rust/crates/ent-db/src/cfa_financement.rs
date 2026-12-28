@@ -57,7 +57,16 @@ pub struct DossierFinancement {
     pub total_du_centimes: i64,
     /// Le contrat a changé (rupture, avenant) depuis le dernier calcul : rien ne se facture avant de recalculer.
     pub a_recalculer: bool,
+    /// Maintien en formation déjà enregistré après une rupture : dernier jour (s'il en reste un), dernière épreuve, départ.
+    pub maintien: Option<Maintien>,
     pub echeances: Vec<Echeance>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Maintien {
+    pub jusqu_au: Option<NaiveDate>,
+    pub date_examen: Option<NaiveDate>,
+    pub fin_constatee: Option<NaiveDate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
@@ -689,6 +698,11 @@ impl PgEnt {
             montant_annuel_centimes: annuel,
             total_du_centimes: montant_du(annuel, c.debut, c.fin_due()),
             a_recalculer: c.a_solder() != rompu_calcule || c.fin_due() != fin_calculee,
+            maintien: c.maintien.then(|| Maintien {
+                jusqu_au: c.maintien_au(),
+                date_examen: c.date_examen,
+                fin_constatee: c.fin_constatee,
+            }),
             echeances,
         })
     }

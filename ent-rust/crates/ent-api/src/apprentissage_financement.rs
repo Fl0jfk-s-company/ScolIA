@@ -217,6 +217,7 @@ async fn dossier(
     Ok(Json(
         json!({"prise_en_charge_id": d.prise_en_charge_id, "montant_annuel_centimes": d.montant_annuel_centimes,
         "total_du_centimes": d.total_du_centimes, "a_recalculer": d.a_recalculer,
+        "maintien": d.maintien.map(|m| json!({"jusqu_au": m.jusqu_au, "date_examen": m.date_examen, "fin_constatee": m.fin_constatee})),
         "echeances": d.echeances.into_iter().map(echeance_json).collect::<Vec<_>>()}),
     ))
 }

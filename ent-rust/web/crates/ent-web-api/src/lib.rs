@@ -629,15 +629,15 @@ pub use accueil_public::{
     adresse_export_portes_ouvertes, adresse_planning_portes_ouvertes, ClientAccueilPublic,
 };
 pub use apprentissage_calendrier::{CalendrierAlternanceApi, JourAlternanceApi};
+pub use apprentissage_financement::{
+    AFacturerApi, BaremeNpecApi, CertificatRealisationApi, DossierFinancementApi, EcheanceCfaApi,
+    FacturationGroupeeApi, FactureCfaApi, LigneRecapApi, MaintienCfaApi, RecapEmployeurApi,
+    ReclamationCfaApi, ReglageFinancementApi, RetenueApi, SansEmployeurApi,
+};
 pub use apprentissage_imports::{EcartImportApi, LigneImportApi, LigneImportEnvoi};
 pub use apprentissage_mineurs::{
     AptitudeJeune, AtelierReglementeApi, CibleAtelierApi, ConformiteAtelier, InscritAtelierApi,
     PersonneInterneApi,
-};
-pub use apprentissage_financement::{
-    AFacturerApi, BaremeNpecApi, CertificatRealisationApi, DossierFinancementApi, EcheanceCfaApi,
-    FacturationGroupeeApi, FactureCfaApi, LigneRecapApi, RecapEmployeurApi, ReclamationCfaApi,
-    ReglageFinancementApi, RetenueApi, SansEmployeurApi,
 };
 pub use apprentissage_qualite::{
     BilanTaxeApi, ConvocationInstanceApi, HabilitationTaxeApi, ParticipantPerfectionnementApi,

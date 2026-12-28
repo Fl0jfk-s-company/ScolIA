@@ -354,6 +354,8 @@ fn Contrats() -> impl IntoView {
 
 #[component]
 fn Dossier(contrat: Uuid) -> impl IntoView {
+    let examen = RwSignal::new(String::new());
+    let depart = RwSignal::new(String::new());
     let donnees = LocalResource::new(move || async move {
         let c = session::client();
         let dossier = match c.cfa_dossier(contrat).await {
@@ -361,6 +363,12 @@ fn Dossier(contrat: Uuid) -> impl IntoView {
             Err(ApiError::Introuvable(_)) => None,
             Err(e) => return Err(e),
         };
+        // Le formulaire repart de ce qui est enregistré : noter le départ n'efface pas la date de l'épreuve.
+        if let Some(m) = dossier.as_ref().and_then(|d| d.maintien) {
+            let texte = |j: Option<chrono::NaiveDate>| j.map(|j| j.to_string()).unwrap_or_default();
+            examen.set(texte(m.date_examen));
+            depart.set(texte(m.fin_constatee));
+        }
         Ok::<_, ApiError>((dossier, c.cfa_certificats(contrat).await?))
     });
     let ecr = Ecriture::nouveau(Callback::new(move |_| donnees.refetch()));
@@ -369,8 +377,6 @@ fn Dossier(contrat: Uuid) -> impl IntoView {
     let du = RwSignal::new(String::new());
     let au = RwSignal::new(aujourdhui().to_string());
     let erreur = RwSignal::new(None::<String>);
-    let examen = RwSignal::new(String::new());
-    let depart = RwSignal::new(String::new());
     view! {
         <RetourEcriture ecriture=ecr/>
         <div class="fgc-actions"><Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
@@ -412,6 +418,10 @@ fn Dossier(contrat: Uuid) -> impl IntoView {
                     }.into_any(),
                     Some(d) => view! {
                         <p>{format!("{} par an, {} dus sur le contrat.", euros(d.montant_annuel_centimes), euros(d.total_du_centimes))}</p>
+                        {d.maintien.map(|m| view! { <p>{match m.jusqu_au {
+                            Some(j) => format!("Maintenu en formation après la rupture, jusqu'au {j}."),
+                            None => "Maintien en formation terminé dès la rupture.".to_string(),
+                        }}</p> })}
                         {d.a_recalculer.then(|| view! {
                             <Alerte niveau=Niveau::Avertissement titre="Le contrat a changé : recalculez avant de facturer."/>
                             <div class="fgc-actions"><Bouton en_cours=ecr.en_cours on_click=Callback::new(move |_| ecr.lancer(async move {

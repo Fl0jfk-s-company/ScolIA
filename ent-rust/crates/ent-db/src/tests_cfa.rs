@@ -487,6 +487,9 @@ async fn rupture_avoir_maintien_et_ecritures() {
     let d = ent.opco_dossier(etab, dir, role, cid).await.unwrap();
     assert!(!d.a_recalculer);
     assert!(d.total_du_centimes > 0 && d.total_du_centimes < 800_000);
+    let m = d.maintien.expect("maintien relu");
+    assert_eq!((m.date_examen, m.fin_constatee), (None, None));
+    assert!(m.jusqu_au.is_some_and(|j| j > rupture));
     assert!(ent
         .attestation_presence_pdf(etab, dir, role, cid)
         .await
