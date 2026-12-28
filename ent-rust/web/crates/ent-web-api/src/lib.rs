@@ -232,6 +232,7 @@ mod activation_lettre;
 mod messagerie_actions;
 mod messagerie_boites;
 mod support_aide;
+mod reglages_domaines;
 mod surete;
 mod surete_registre;
 mod visio;
@@ -827,6 +828,7 @@ pub use suivi::{
     RdvEleveDto, ReponseDemandeDto, RetourIpDto, RetourSaisieDto, SituationVeilleDto,
     StatutPreoccupationDto, SuitesIpDto, SuiviPsyDto, TransmissionIpDto, VersionIpDto,
 };
+pub use reglages_domaines::{ParametreSuiviDto, ReglagesVisioDto};
 pub use surete::{RegleSortieNiveau, RegleSortieRegime};
 
 /// Issue d'une connexion par mot de passe.

@@ -558,6 +558,10 @@ fn SectionModules() -> impl IntoView {
             "Autorisations demandées aux familles",
             navigation::REGLAGES_AUTORISATIONS,
         ),
+        (
+            "Visio, suivi des élèves et internat",
+            navigation::REGLAGES_DOMAINES,
+        ),
         ("Modules de l'établissement", navigation::MODULES),
         ("Restauration", navigation::REGLAGES_RESTAURATION),
         ("Sécurité et clés d'accès", navigation::SECURITE),
