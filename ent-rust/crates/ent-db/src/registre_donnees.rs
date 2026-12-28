@@ -2443,6 +2443,12 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_repas_reservation", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_repas_servi", "vie_pratique", Portee::Etablissement),
     t("ent_repas_temperature", "vie_pratique", Portee::Etablissement),
+    // Socle 28 MS5 (7950) : reprise d'un ancien logiciel par fichier tableur.
+    t("ent_repf_ligne", "dossier_eleve", Portee::Etablissement).perso().export(),
+    t("ent_repf_lot", "dossier_eleve", Portee::Etablissement).perso(),
+    t("ent_repf_modele", "dossier_eleve", Portee::Etablissement).perso(),
+    t("ent_repf_modele_colonne", "dossier_eleve", Portee::Etablissement),
+    t("ent_repf_modele_valeur", "dossier_eleve", Portee::Etablissement),
     t("ent_representant_classe", "etablissement", Portee::Etablissement).perso(),
     t("ent_representant_fil", "etablissement", Portee::Etablissement).perso(),
     t("ent_representant_message", "etablissement", Portee::Etablissement).perso(),

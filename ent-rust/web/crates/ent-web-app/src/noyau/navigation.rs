@@ -192,6 +192,8 @@ pub const APPRENTISSAGE: &str = "/web/apprentissage";
 pub const IMPORT_SIECLE: &str = "/web/imports/siecle";
 /// Socle 9 : élèves depuis un tableur (`imports.appliquer`) et exports officiels (`exports.officiels`).
 pub const IMPORT_ELEVES: &str = "/web/imports/eleves";
+/// Reprise d'un ancien logiciel par fichier tableur : `imports.appliquer`.
+pub const REPRISE_FICHIERS: &str = "/web/imports/reprise";
 pub const EXPORTS_OFFICIELS: &str = "/web/exports/officiels";
 /// Socle 9 : reprise d'un fichier .ics dans l'agenda (`agenda.evenements.creer`).
 pub const IMPORT_AGENDA: &str = "/web/imports/agenda";
@@ -2521,6 +2523,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         ));
         v.push(entree("Importer SIECLE", IMPORT_SIECLE, NomIcone::Ecole));
         v.push(entree("Importer STS-web", IMPORT_STS, NomIcone::Ecole));
+        v.push(entree(
+            "Reprendre un ancien logiciel",
+            REPRISE_FICHIERS,
+            NomIcone::Ecole,
+        ));
     }
     if moteur.a_etablissement("agenda.evenements.creer") {
         v.push(entree(

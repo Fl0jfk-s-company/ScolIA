@@ -424,6 +424,7 @@ mod voyages_engagement;
 mod voyages_equipe;
 mod voyages_fil;
 pub use voyages_fil::{FilDto, FilFamilleDto, NouvellePublication, PhotoFilDto, PublicationFilDto};
+mod reprise_fichiers;
 pub mod sso;
 mod voyages_documents;
 mod voyages_familles;

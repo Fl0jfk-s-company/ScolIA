@@ -1353,6 +1353,12 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                     Ok(_) => {}
                     Err(e) => tracing::warn!("effacement des brouillons de l'assistant : {e}"),
                 }
+                // Socle 28 (MS5) : essais de reprise de fichier jamais repris et lignes écartées, effacés après 30 jours.
+                match ent.reprise_essais_purger_tous().await {
+                    Ok(n) if n > 0 => tracing::info!(n, "lignes d'essais de reprise effacées"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("effacement des essais de reprise : {e}"),
+                }
                 // Socle 27 (G4) : partitions mensuelles des traces d'accès créées à l'avance (mois courant et deux suivants).
                 if let Err(e) = ent.acces_partitions_assurer().await {
                     tracing::warn!("partitions des traces d'accès : {e}");

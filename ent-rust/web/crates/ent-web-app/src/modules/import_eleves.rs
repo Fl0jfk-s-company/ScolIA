@@ -48,7 +48,7 @@ pub(crate) fn Depot() -> impl IntoView {
 }
 
 #[component]
-fn Apercu(lot: LotImportDto, courant: RwSignal<Option<LotImportDto>>) -> impl IntoView {
+pub(crate) fn Apercu(lot: LotImportDto, courant: RwSignal<Option<LotImportDto>>) -> impl IntoView {
     let (detail, cachees) = lignes_a_detailler(&lot);
     let valider_ok = peut_valider(&lot);
     let lot_id = lot.id;
