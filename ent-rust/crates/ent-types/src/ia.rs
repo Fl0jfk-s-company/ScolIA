@@ -285,6 +285,8 @@ pub struct EtapePlanIaDto {
     pub rang: i32,
     pub commande_code: String,
     pub etat: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brouillon_id: Option<uuid::Uuid>,
 }
 
 /// `GET /ia/plans/{id}` : un plan relu en base.
