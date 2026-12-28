@@ -922,7 +922,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_cg_engagement", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_engagement_mouvement", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_entite", "comptabilite", Portee::Etablissement),
-    t("ent_cg_envoi_ddfip", "comptabilite", Portee::Etablissement),
+    t("ent_cg_envoi_ddfip", "comptabilite", Portee::Etablissement).neutralise(Neutralisation::JournalSeul("date notée du compte de résultat envoyé par l'organisme gestionnaire : l'ENT n'envoie rien")),
     t("ent_cg_etat_annuel", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_etat_annuel_ligne", "comptabilite", Portee::Etablissement).export().exc(Exception::SansHorodatage, "ligne figée d'un état : l'horodatage est porté par `ent_cg_etat_annuel`"),
     t("ent_cg_etat_rapprochement", "comptabilite", Portee::Etablissement).export(),
@@ -1666,7 +1666,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_hono_lecture", "personnels", Portee::Etablissement).perso(),
     t("ent_hono_personne", "personnels", Portee::Etablissement).perso(),
     t("ent_hono_reglage", "personnels", Portee::Etablissement),
-    t("ent_hono_verification", "personnels", Portee::Etablissement).perso(),
+    t("ent_hono_verification", "personnels", Portee::Etablissement).perso().neutralise(Neutralisation::JournalSeul("vérifications d'honorabilité déjà faites, notées à la main : rien ne part")),
     // CH2 (2601) : journal de l'IA, ajout seul, sans contenu d'échange (acteur, tâche, mode, décision, mesure).
     t("ent_ia_consommation", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_conversation", "conformite", Portee::Etablissement).perso(),
@@ -1924,7 +1924,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_login_guard", "identite_acces", Portee::Technique).perso().neutralise(N_PURGE),
     t("ent_mail_outbox", "communication_technique", Portee::Etablissement).perso().neutralise(Neutralisation::JournalSeul("journal des envois déjà tentés (dry_run/sent/failed) : aucun état « à envoyer », rien à suspendre")),
     // Mandat d'une personne (élu, membre de droit) : donnée personnelle ; l'export de portabilité des élus arrive avec DEM13 (§24.1).
-    t("ent_mairie_envoi", "vie_scolaire", Portee::Etablissement),
+    t("ent_mairie_envoi", "vie_scolaire", Portee::Etablissement).neutralise(Neutralisation::JournalSeul("date notée d'une liste remise à la mairie par la direction : l'ENT n'envoie rien")),
     t("ent_mandat", "etablissement", Portee::Etablissement).perso(),
     t("ent_mandat_sepa_demande", "finances", Portee::Etablissement).perso().export(),
     t("ent_manuel_accuse", "vie_pratique", Portee::Etablissement).perso(),
