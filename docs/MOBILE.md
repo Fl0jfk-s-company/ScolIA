@@ -66,6 +66,8 @@ Le serveur décide de tout (D-003) : la liste d'écrans n'est qu'un **affichage*
 | Mes punitions (personnel ; socle 13, D2) | `/discipline/punitions/miennes`, `a-suivre` (vie scolaire) et « faite ». Replanifier, lever, annuler : web. |
 | Objets confisqués (`punitions.donner`) | `GET`/`POST /discipline/confiscations`, `POST …/{id}/rendre`. |
 | Fiche d'urgence d'un élève (`sante.urgence.ouvrir`) | `POST /sante/eleves/{id}/urgence` avec motif : accès journalisé, rien gardé sur le téléphone. |
+| Familles à prévenir (`notifications.avis_voir` ; socle 8) | `/notifications/a-prevenir`, `bilan`, `sms-recus` : noter l'appel, classer le SMS. Journal et réglages : web. |
+| Message à tous (`notifications.diffuser` ou `.valider` ; socle 8) | `/notifications/diffusions*` : aperçu puis confirmation, validation, annulation, qui a lu. |
 | Mise à jour requise (426) | aucune : écran bloquant, lien vers le magasin d'applis |
 
 **Saisie de notes (MB2 puis palier « notes eva », 2026-11-27)** : l'ancien écran appelait `POST /eleves/{id}/notes`, fermée côté serveur (410, V0 D1), et a été retiré en MB2 ; il est remplacé par l'écran « Saisir des notes » sur la grille d'évaluation `/eva/*` (cours, période, création, saisie par lot avec versions et conflits, publication confirmée ; `docs/socles/11_MB_NOTES_EVA.md`). Le banc MB2 l'a détecté, avec deux autres écrans cassés (cahier de textes du personnel sans classe : 403 ; annonces de l'établissement pour une famille ou un élève : 403), corrigés.

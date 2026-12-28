@@ -1,0 +1,10 @@
+{
+  "corps": {
+    "a_verifier": 2,
+    "lues": 9,
+    "non_jointes": 1,
+    "prevenues": 12
+  },
+  "route": "GET /notifications/bilan",
+  "statut": 200
+}

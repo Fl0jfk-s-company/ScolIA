@@ -150,6 +150,8 @@ enum RegistreEcrans {
             ecranFicheUrgence,
             ecranMesPunitions,
             ecranSignalementHarcelement,
+            ecranFamillesAPrevenir,
+            ecranMessageATous,
             ecranMesRendezVous,
             ecranReunions,
             ecranSeancesPlaces,

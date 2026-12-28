@@ -2,7 +2,7 @@ import Foundation
 
 // « Messages de l'établissement » (socle 8, lot N9), miroir de `Diffusions.kt` : chacun, quel que soit son rôle, lit les messages
 // diffusés par la direction, la vie scolaire ou un responsable, et les marque lus (la relance des non-lecteurs s'appuie dessus).
-// Composer, valider à quatre yeux, annuler, suivre et relancer restent sur le web. Tant qu'aucun fournisseur n'est branché, la remise
+// Composer, valider et suivre : `MessageATous.swift`. Tant qu'aucun fournisseur n'est branché, la remise
 // est simulée : le message se lit ici, sans push ni SMS.
 
 /// `GET /notifications/diffusions/recues` : un message que **j'ai reçu**.
