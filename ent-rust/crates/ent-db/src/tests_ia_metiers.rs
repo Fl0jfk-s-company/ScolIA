@@ -47,6 +47,8 @@ async fn chaque_lecture_s_execute_pour_la_direction() {
             .await
         {
             Ok(v) => assert!(!v.texte.is_empty(), "{}", m.code),
+            // Le CDI n'est pas ouvert dans l'établissement du labo : refus métier attendu, pour lui seul.
+            Err(EntDbError::Refus(..)) if m.code == "cdi.mes_listes" => {}
             Err(e) => erreurs.push(format!("{} : {e:?}", m.code)),
         }
     }

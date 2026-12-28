@@ -3,6 +3,17 @@
 Date : 2026-11-05 (mise à jour du 2026-11-04). Branche : `ENT` (D-001).
 Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS_CALL_PROTOTYPE.md`).
 
+## IA des métiers, espaces, visio et pilotage (2026-12-28, branche `claude/project-thread-5avpml`)
+- **Implémenté et testé en local** : 6 fonctions de plus. **Pas encore** : contre-revue, CI, versement ; stages.
+
+## IA des métiers, morceau 3 (2026-12-28, branche `claude/project-thread-5avpml`)
+- **Implémenté et testé en local** : 18 fonctions pour les finances, les paiements, la conformité, la restauration, l'internat, les voyages, le périscolaire et le matériel.
+- **Pas encore** : contre-revue, CI, versement sur `ENT`. Détail : `docs/socles/IA_METIERS_1_LIVRAISON.md`.
+
+## IA des métiers, morceau 2 (2026-12-28, branche `claude/project-thread-5avpml`)
+- **Implémenté et testé en local** : 16 fonctions pour le cahier de textes, les évaluations, les compétences, les bulletins, les automatisations, l'orientation, le CDI et les instances (mêmes règles que le morceau 1 ; écrans web et mobiles communs).
+- **Pas encore** : contre-revue, CI, versement sur `ENT`. Détail : `docs/socles/IA_METIERS_1_LIVRAISON.md`.
+
 ## IA des métiers, morceau 1 (2026-12-27, branche `claude/project-thread-5avpml`)
 - **Implémenté** : 20 fonctions d'assistant pour documents, assiduité, discipline, sûreté, absences des personnels, messagerie, annonces, formulaires ; lectures sans modèle ouvertes au personnel, brouillons fermés par défaut et simulés ; web, Android, iOS.
 - **Pas encore** : écriture dans les modules, familles, dictée, jeux d'évaluation, compilation iOS, contre-revue, CI, versement sur `ENT`. Détail : `docs/socles/IA_METIERS_1_LIVRAISON.md`.
