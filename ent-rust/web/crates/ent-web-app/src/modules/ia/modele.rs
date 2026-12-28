@@ -1,6 +1,6 @@
 //! Logique pure de l'écran de l'assistant (testée sans navigateur).
 
-use ent_web_api::ia_types::{ConversationCompleteIaDto, TEXTE_IA_MAX};
+use ent_web_api::ia_types::{ConversationCompleteIaDto, MetierIaDto, TEXTE_IA_MAX};
 
 pub const TACHE_REFORMULER: &str = "texte.reformuler";
 
@@ -440,6 +440,7 @@ pub fn liens_panneau(
         ("Toutes mes conversations", "/web/assistant/conversations"),
         ("Reformuler un texte en pleine page", "/web/assistant"),
         ("Documents de l'établissement", "/web/assistant/documents"),
+        ("L'assistant par domaine", "/web/assistant/metiers"),
     ];
     if peut_journal {
         v.push(("Journal de l'assistant", "/web/assistant/journal"));
@@ -570,7 +571,9 @@ mod tests {
         assert_eq!(part_utile(0, 0), None);
         assert_eq!(part_utile(3, 1), Some(75));
         assert_eq!(part_utile(0, 4), Some(0));
-        assert_eq!(liens_panneau(false, false).len(), 3);
+        let base = liens_panneau(false, false);
+        assert_eq!(base.len(), 4);
+        assert!(base.iter().any(|(_, a)| a.ends_with("/metiers")));
         let tous = liens_panneau(true, true);
         assert!(tous.iter().any(|(_, a)| a.ends_with("/journal")));
         assert!(tous.iter().any(|(_, a)| a.ends_with("/reglages")));
@@ -639,5 +642,70 @@ mod tests_export {
         let t = export_conversations(&[c]);
         assert!(t.contains("=== Essai (effacée le 01/01/2027) ==="), "{t}");
         assert!(t.contains("Bonjour"), "{t}");
+    }
+}
+
+/// Les fonctions regroupées par domaine, dans l'ordre reçu du serveur.
+pub fn par_domaine(metiers: &[MetierIaDto]) -> Vec<(String, Vec<MetierIaDto>)> {
+    let mut groupes: Vec<(String, Vec<MetierIaDto>)> = Vec::new();
+    for m in metiers {
+        match groupes.iter_mut().find(|(d, _)| *d == m.domaine) {
+            Some((_, l)) => l.push(m.clone()),
+            None => groupes.push((m.domaine.clone(), vec![m.clone()])),
+        }
+    }
+    groupes
+}
+
+/// Ce qui empêche de lancer, ou rien.
+pub fn metier_incomplet(m: &MetierIaDto, cible: &str, texte: &str) -> Option<&'static str> {
+    match m.cible.as_str() {
+        "eleve" if cible.is_empty() => return Some("Choisissez un élève."),
+        "boite" if cible.is_empty() => return Some("Choisissez une boîte."),
+        _ => {}
+    }
+    if m.saisie.is_some() && texte.trim().is_empty() {
+        return Some("Saisissez le texte demandé.");
+    }
+    (texte.chars().count() > TEXTE_IA_MAX)
+        .then_some("Le texte est trop long : 4 000 caractères au plus.")
+}
+
+#[cfg(test)]
+mod tests_metiers {
+    use super::*;
+
+    fn m(domaine: &str, cible: &str, saisie: Option<&str>) -> MetierIaDto {
+        MetierIaDto {
+            code: format!("{domaine}.x"),
+            domaine: domaine.into(),
+            libelle: String::new(),
+            description: String::new(),
+            cible: cible.into(),
+            saisie: saisie.map(Into::into),
+            avec_modele: false,
+        }
+    }
+
+    #[test]
+    fn regroupe_sans_changer_l_ordre() {
+        let g = par_domaine(&[
+            m("A", "aucune", None),
+            m("B", "aucune", None),
+            m("A", "eleve", None),
+        ]);
+        assert_eq!(
+            g.iter()
+                .map(|(d, l)| (d.as_str(), l.len()))
+                .collect::<Vec<_>>(),
+            [("A", 2), ("B", 1)]
+        );
+    }
+
+    #[test]
+    fn exige_la_cible_et_le_texte() {
+        assert!(metier_incomplet(&m("A", "eleve", None), "", "").is_some());
+        assert!(metier_incomplet(&m("A", "aucune", Some("Faits")), "", "  ").is_some());
+        assert!(metier_incomplet(&m("A", "aucune", None), "", "").is_none());
     }
 }

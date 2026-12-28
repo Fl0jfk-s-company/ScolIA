@@ -3,6 +3,10 @@
 Date : 2026-11-05 (mise à jour du 2026-11-04). Branche : `ENT` (D-001).
 Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS_CALL_PROTOTYPE.md`).
 
+## IA des métiers, morceau 1 (2026-12-27, branche `claude/project-thread-5avpml`)
+- **Implémenté** : 22 fonctions d'assistant pour documents, assiduité, discipline, sûreté, absences des personnels, messagerie, annonces, formulaires ; lectures sans modèle ouvertes au personnel, brouillons fermés par défaut et simulés ; web, Android, iOS.
+- **Pas encore** : écriture dans les modules, familles, dictée, jeux d'évaluation, compilation iOS, contre-revue, CI, versement sur `ENT`. Détail : `docs/socles/IA_METIERS_1_LIVRAISON.md`.
+
 ## Instances et vie lycéenne, socle 46 (2026-12-27, branche `claude/project-thread-bevi2h`)
 - **Implémenté et testé en local** : élections au conseil d'administration et internes, séances, délibérations et actes ; projets des élèves, formation des délégués, annuaire des élus, accords et export aux associations de parents, conservation des élections, instances du privé et de l'organisme de gestion. Migrations 7530 à 7535.
 - **Codé mais désactivé** : urne électronique (`elections_urne.rs`), sans route ni écran ; activation soumise à l'expertise indépendante et à la décision de Florian. Manques listés en tête du fichier. Dépendances ajoutées : `crypto_box` (MIT ou Apache-2.0), `blahaj` (MIT).

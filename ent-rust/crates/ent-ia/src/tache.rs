@@ -374,8 +374,13 @@ pub const TACHES_A_VENIR: &[&str] = &[
     "paiements.preparer_plan",
 ];
 
+/// Les tâches du cœur puis celles des métiers ([`crate::metiers`]).
+pub fn toutes() -> impl Iterator<Item = &'static Tache> {
+    TACHES.iter().chain(crate::metiers::TACHES_METIERS)
+}
+
 pub fn tache(code: &str) -> Option<&'static Tache> {
-    TACHES.iter().find(|t| t.code == code)
+    toutes().find(|t| t.code == code)
 }
 
 /// Règle de garde d'une tâche enfreinte.

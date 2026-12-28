@@ -22,6 +22,7 @@ pub mod envoi;
 pub mod evals;
 pub mod fournisseur;
 pub mod identifiants;
+pub mod metiers;
 pub mod orchestrateur;
 pub mod plan;
 pub mod politique;
@@ -38,12 +39,16 @@ pub use fournisseur::{
     Fournisseur, FournisseurNul, FournisseurSimule, MessageModele, ReponseModele, RequeteModele,
     RoleModele,
 };
+pub use metiers::{metier, CibleMetier, Metier, METIERS};
 pub use orchestrateur::{executer_tache, Executeur, Garde, Origine, SortieTache, VueCapacite};
 pub use politique::{decider, Acteur, Decision, Etat, Mode, Ouverture, Refus, Reglage};
 pub use pseudonymisation::{Categorie, Pseudonymiseur, PERSONNE_INCONNUE};
 pub use registre::{capacite, REGISTRE};
 pub use sante_langues::{parle_de_sante_toutes_langues, LANGUES_AVEC_LEXIQUE};
-pub use tache::{tache, valider_taches, Tache, ViolationTache, TACHES, TACHES_A_VENIR, TACHES_PORTEE_FILTREE};
+pub use tache::{
+    tache, toutes as toutes_les_taches, valider_taches, Tache, ViolationTache, TACHES,
+    TACHES_A_VENIR, TACHES_PORTEE_FILTREE,
+};
 pub use vocab::{
     fournisseur_autorise, ClasseTraitement, Genre, NiveauConfirmation, PorteeCible, Profil,
     Reversibilite, Sensibilite, FOURNISSEURS_AUTORISES,
