@@ -262,6 +262,7 @@ pub const SUIVIS_DISCIPLINE: &str = "/web/discipline/suivis";
 pub const COMMISSION_DISCIPLINE: &str = "/web/discipline/commission";
 pub const HARCELEMENT_DISCIPLINE: &str = "/web/discipline/harcelement";
 /// Prévention (migration 7010) : campagnes annuelles (personnel) et information des familles.
+pub use crate::modules::obligations::{ADRESSE_HONORABILITE, ADRESSE_LISTES_MAIRIE};
 pub use crate::modules::prevention::{ADRESSE_MA_PREVENTION, ADRESSE_PREVENTION};
 pub const SIGNALER_HARCELEMENT: &str = "/web/discipline/signaler";
 pub const PROCEDURE_FAMILLE: &str = "/web/discipline/famille";
@@ -1143,6 +1144,20 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Harcèlement",
             HARCELEMENT_DISCIPLINE,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel && moteur.a_etablissement("personnels.confidentiel.gerer") {
+        v.push(entree(
+            "Honorabilité",
+            ADRESSE_HONORABILITE,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel && moteur.a_etablissement("eleves.exporter") {
+        v.push(entree(
+            "Listes aux mairies",
+            ADRESSE_LISTES_MAIRIE,
             NomIcone::Personne,
         ));
     }

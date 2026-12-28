@@ -1170,3 +1170,6 @@ Plage **7260-7289** réservée à ce fil. **7260** et **7261** (portails P7 à P
 **7895** `paquet16_search_path` (assemblage du paquet 16) : fige le chemin de recherche de six fonctions (règle T1) ; rejouable.
 
 **7896** `paquet17_search_path` (assemblage du paquet 17) : fige le chemin de recherche de `ent_asd_export_trace_garde` (règle T1) ; rejouable.
+
+### Obligations légales (2026-12-28)
+Plage **7930-7939**. **7930** `obligations_honorabilite` (quatre tables `ent_hono_*`, ajout seul, RLS). **7931** `obligations_listes_mairie` (`ent_mairie_envoi`, ajout seul, RLS). Additives et rejouables.

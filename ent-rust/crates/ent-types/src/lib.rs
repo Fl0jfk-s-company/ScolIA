@@ -164,6 +164,7 @@ pub mod materiel_securite;
 pub mod mentions;
 pub mod messagerie_boites;
 pub mod mise_en_service;
+pub mod obligations;
 pub mod organismes;
 pub mod orientation;
 pub mod paie_depart;

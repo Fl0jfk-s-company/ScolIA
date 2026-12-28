@@ -241,6 +241,7 @@ mod caisse_guichet;
 mod ntf_natures;
 mod orientation;
 pub use ntf_natures::NatureAvis;
+mod obligations;
 mod orientation_affelnet;
 mod orientation_devenir;
 mod orientation_fiches;

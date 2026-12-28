@@ -1658,6 +1658,10 @@ pub const REGISTRE: &[ClasseTable] = &[
     // CH7b (2635) : entrées de documentation publique de l'établissement ; seuls l'auteur et le validateur sont des données de personne.
     // CH11 (2604) : compteurs de consommation du modèle (jour, personne, tâche), reconstructibles depuis le journal.
     // CH5a (2606, 2607) : conversations (texte scellé, propriétaire seul), préférences typées, trace de formation.
+    t("ent_hono_lecture", "personnels", Portee::Etablissement).perso(),
+    t("ent_hono_personne", "personnels", Portee::Etablissement).perso(),
+    t("ent_hono_reglage", "personnels", Portee::Etablissement),
+    t("ent_hono_verification", "personnels", Portee::Etablissement).perso(),
     // CH2 (2601) : journal de l'IA, ajout seul, sans contenu d'échange (acteur, tâche, mode, décision, mesure).
     t("ent_ia_consommation", "conformite", Portee::Etablissement).perso(),
     t("ent_ia_conversation", "conformite", Portee::Etablissement).perso(),
@@ -1915,6 +1919,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_login_guard", "identite_acces", Portee::Technique).perso().neutralise(N_PURGE),
     t("ent_mail_outbox", "communication_technique", Portee::Etablissement).perso().neutralise(Neutralisation::JournalSeul("journal des envois déjà tentés (dry_run/sent/failed) : aucun état « à envoyer », rien à suspendre")),
     // Mandat d'une personne (élu, membre de droit) : donnée personnelle ; l'export de portabilité des élus arrive avec DEM13 (§24.1).
+    t("ent_mairie_envoi", "vie_scolaire", Portee::Etablissement),
     t("ent_mandat", "etablissement", Portee::Etablissement).perso(),
     t("ent_mandat_sepa_demande", "finances", Portee::Etablissement).perso().export(),
     t("ent_manuel_accuse", "vie_pratique", Portee::Etablissement).perso(),

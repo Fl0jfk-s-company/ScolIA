@@ -162,6 +162,7 @@ pub mod mise_en_service;
 pub mod mon_accueil;
 pub mod mot_de_passe;
 pub mod notifications;
+pub mod obligations;
 pub mod offre_gestion;
 pub mod organigramme;
 pub mod organismes;

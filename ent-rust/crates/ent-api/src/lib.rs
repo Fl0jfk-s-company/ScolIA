@@ -247,6 +247,7 @@ mod discipline_d5;
 mod discipline_d8;
 mod discipline_d9;
 mod discipline_d10;
+mod obligations;
 mod prevention;
 mod discipline_d13;
 mod espaces;
