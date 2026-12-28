@@ -171,6 +171,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("suivi/configuration") view=modules::suivi_protection::PageSuiviConfiguration/>
                         <Route path=path!("suivi/preoccupations") view=modules::suivi_protection::PagePreoccupations/>
                         <Route path=path!("suivi/file") view=modules::suivi_protection::PageFilePreoccupations/>
+                        <Route path=path!("suivi/reprise") view=modules::suivi_protection::PageReprisePsy/>
                         <Route path=path!("suivi/parler") view=modules::suivi_protection::PageParler/>
                         <Route path=path!("suivi/demandes") view=modules::suivi_protection::PageDemandes/>
                         <Route path=path!("suivi/conservation") view=modules::suivi_protection::PageConservation/>
@@ -393,6 +394,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("voyages/serie") view=modules::voyages::PageNouvelleSerie/>
                     <Route path=path!("voyages/programmation") view=modules::voyages::PageProgrammation/>
                     <Route path=path!("voyages/conservation") view=modules::voyages::PageConservation/>
+                    <Route path=path!("voyages/reprise") view=modules::voyages::PageRepriseSejours/>
                     <Route path=path!("voyages/prestataires") view=modules::voyages::PagePrestataires/>
                     <Route path=path!("voyages/reglages") view=modules::voyages::PageReglagesSorties/>
                     <Route path=path!("voyages/courrier") view=modules::voyages::PageTriCourrier/>

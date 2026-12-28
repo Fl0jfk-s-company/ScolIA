@@ -284,6 +284,7 @@ mod examens_ex9;
 mod examens_ex12;
 mod suivi_so1;
 mod suivi_so2;
+mod suivi_so12;
 mod suivi_so3;
 mod suivi_so4;
 mod suivi_so5;

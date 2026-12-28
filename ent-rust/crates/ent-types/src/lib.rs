@@ -234,6 +234,7 @@ pub mod remise_gestes;
 pub mod remplacements_surveillants;
 pub mod repartition;
 pub mod reprise_fichiers;
+pub mod reprise_suivi;
 pub mod rgpd_conformite;
 pub mod rgpd_droits;
 pub mod rgpd_effacement;

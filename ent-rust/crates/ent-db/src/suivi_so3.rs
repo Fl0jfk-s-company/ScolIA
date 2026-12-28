@@ -278,6 +278,44 @@ impl PgEnt {
         }
         let id = Uuid::new_v4();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let personne_prevenue = self
+            .pre_signaler_dans_tx(
+                &mut tx,
+                id,
+                etab,
+                acteur,
+                role,
+                eleve_id,
+                origine,
+                origine_ref,
+                destinataire_cercle,
+                destinataire_agent_id,
+                danger_immediat,
+                texte,
+            )
+            .await?;
+        tx.commit().await.map_err(db)?;
+        Ok((id, personne_prevenue))
+    }
+
+    /// Enregistre la préoccupation `id` dans la transaction de l'appelant, sans rien valider du droit ni des entrées (à faire
+    /// avant). Partagé avec la reprise de l'ancien système (SO12), qui doit écrire sa décision dans la même transaction.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn pre_signaler_dans_tx(
+        &self,
+        tx: &mut TenantTx<'_>,
+        id: Uuid,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+        origine: &str,
+        origine_ref: Option<Uuid>,
+        destinataire_cercle: &str,
+        destinataire_agent_id: Option<Uuid>,
+        danger_immediat: bool,
+        texte: &str,
+    ) -> Result<bool, EntDbError> {
         if let Some(agent) = destinataire_agent_id {
             let ok: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM ent_sui_cercle_membre WHERE etablissement_id = $1 AND cercle = $2 AND agent_id = $3 AND au IS NULL)",
@@ -285,7 +323,7 @@ impl PgEnt {
             .bind(etab)
             .bind(destinataire_cercle)
             .bind(agent)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(db)?;
             if !ok {
@@ -293,7 +331,7 @@ impl PgEnt {
             }
         }
         let (destinataire_cercle, destinataire_agent_id) = self
-            .pre_destinataire_effectif(&mut tx, etab, eleve_id, destinataire_cercle, destinataire_agent_id)
+            .pre_destinataire_effectif(tx, etab, eleve_id, destinataire_cercle, destinataire_agent_id)
             .await?;
         let scelle = self
             .infirmerie_repo()
@@ -313,11 +351,11 @@ impl PgEnt {
         .bind(destinataire_agent_id)
         .bind(danger_immediat)
         .bind(scelle)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(erreur_ecriture)?;
         Self::suivi_tracer(
-            &mut tx,
+            tx,
             etab,
             acteur,
             role,
@@ -328,21 +366,20 @@ impl PgEnt {
         )
         .await?;
         let lecteurs = self
-            .pre_lecteurs(&mut tx, etab, eleve_id, acteur, destinataire_cercle, destinataire_agent_id)
+            .pre_lecteurs(tx, etab, eleve_id, acteur, destinataire_cercle, destinataire_agent_id)
             .await?;
         let personne_prevenue = if danger_immediat {
-            let avis = crate::structure_etab::structure::booleen(&mut tx, etab, "suivi.avis_danger_immediat").await?
+            let avis = crate::structure_etab::structure::booleen(tx, etab, "suivi.avis_danger_immediat").await?
                 && !lecteurs.is_empty();
             if avis {
-                Self::pre_avertir(&mut tx, etab, id, &lecteurs).await?;
+                Self::pre_avertir(tx, etab, id, &lecteurs).await?;
             }
             avis
         } else {
             !lecteurs.is_empty()
-                || !self.pre_lecteurs(&mut tx, etab, eleve_id, acteur, "protection", None).await?.is_empty()
+                || !self.pre_lecteurs(tx, etab, eleve_id, acteur, "protection", None).await?.is_empty()
         };
-        tx.commit().await.map_err(db)?;
-        Ok((id, personne_prevenue))
+        Ok(personne_prevenue)
     }
 
     /// Qui recevra réellement la préoccupation. Un professionnel nommé qui est proche de l'élève, ou déclaré

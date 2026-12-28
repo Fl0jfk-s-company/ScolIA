@@ -16,6 +16,7 @@ mod budget;
 mod campagne;
 mod classe_entiere;
 mod conservation;
+pub mod reprise_sejours;
 mod controle;
 mod cuisine;
 mod documents;
@@ -78,6 +79,7 @@ mod tri_courrier;
 mod urgence;
 
 pub use conservation::PageConservation;
+pub use reprise_sejours::PageRepriseSejours;
 pub use prestataires::PagePrestataires;
 pub use programmation::PageProgrammation;
 pub use reglages::PageReglagesSorties;
