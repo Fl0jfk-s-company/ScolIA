@@ -67,6 +67,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import fr.scolia.mobile.app.ecrans.AccesFichesSecours
+import fr.scolia.mobile.app.ecrans.FichesSecoursHorsSession
 import fr.scolia.mobile.app.AppModele
 import fr.scolia.mobile.app.ecrans.AideDeLEcran
 import fr.scolia.mobile.app.ecrans.EcranModule
@@ -92,6 +94,7 @@ fun RacineScolIA(modele: AppModele, onDeverrouiller: () -> Unit) {
         miseAJour != null -> EcranMiseAJour(miseAJour, modele)
         actif == null -> EcranRattachement(modele)
         invitationVisible -> EcranInvitation(modele, inv!!)
+        modele.etat is EtatConnexion.Deconnecte && modele.fichesHorsSession -> Page { FichesSecoursHorsSession(modele) }
         modele.etat is EtatConnexion.Deconnecte || modele.etat is EtatConnexion.SecondFacteur -> EcranConnexion(modele)
         modele.verrouille -> EcranVerrou(onDeverrouiller, modele.erreur)
         else -> {
@@ -218,6 +221,7 @@ fun EcranConnexion(modele: AppModele) {
             }
         }
         MessageErreur(modele.erreur)
+        AccesFichesSecours(modele)
         modele.actif?.baseUrl?.let { base ->
             val liens = LocalUriHandler.current
             // Ces pages s'ouvrent dans le navigateur : la réinitialisation passe par un lien reçu par e-mail.

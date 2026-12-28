@@ -292,6 +292,14 @@ fn FicheOrganisme(
         }}
         {move || gerer().then(|| view! { <NouveauSite organisme=id ecriture=ecriture/> })}
         {move || gerer().then(|| view! { <Contacts organisme=id version=version ecriture=ecriture/> })}
+        {
+            let pays = o.pays.clone();
+            let sans_siret = o.siret.is_none();
+            move || (gerer() && sans_siret).then(|| view! {
+                <super::mobilite::BlocEtranger id=id version=v pays=pays.clone() ecriture=ecriture/>
+            })
+        }
+        {move || gerer().then(|| view! { <super::pilotage::BlocSollicitations organisme=id ecriture=ecriture/> })}
     }
 }
 

@@ -912,8 +912,10 @@ jobs:
     needs: portee
     if: needs.portee.outputs.frontend == 'true' && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'grappe/'))
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 100
     env:
+      # 28-12 (paquet 17) : runner perdu après 50 min (mémoire) ; deux compilations à la fois et 20 Go d'échange.
+      CARGO_BUILD_JOBS: "2"
       LEPTOS_OUTPUT_NAME: ent-web
       LEPTOS_SITE_PKG_DIR: pkg
     defaults:
@@ -933,14 +935,14 @@ jobs:
           cache-on-failure: true
           workspaces: "ent-rust/web -> target"
           shared-key: frontend-build-wasm
-      - name: Fichier d'échange de 12 Go (le build release du wasm est tué par SIGTERM vers 17 min, mémoire)
+      - name: Fichier d'échange de 20 Go (le build release du wasm est tué par SIGTERM vers 17 min, mémoire)
         # 15-12 : SIGTERM à ~17 min sur la PR 606 : le runner (16 Go) manque de mémoire à l'édition de liens / à la
-        # compilation de ent-web-app en release. Même remède que les archives (échange de 12 Go).
+        # compilation de ent-web-app en release. Même remède que les archives (échange).
         working-directory: /
         run: |
           libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
-          taille=12
-          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          taille=20
+          [ "$libre" -lt 23 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
           sudo fallocate -l "${taille}G" /mnt/ent-swapfile
           sudo chmod 600 /mnt/ent-swapfile
           sudo mkswap /mnt/ent-swapfile

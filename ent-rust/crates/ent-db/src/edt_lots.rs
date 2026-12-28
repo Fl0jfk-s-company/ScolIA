@@ -215,7 +215,8 @@ async fn chiffrer(
         "SELECT count(DISTINCT p.eleve_id) FROM (SELECT DISTINCT cours_id, jour FROM ent_edt_seance
                                                    WHERE etablissement_id = $1 AND id = ANY($2)
                                                      AND cours_id IS NOT NULL) x
-           CROSS JOIN LATERAL ent_public_cours_jour($1, x.jour, x.cours_id) p",
+           CROSS JOIN LATERAL ent_public_cours_jour($1, x.jour, x.cours_id) p
+          WHERE NOT ent_eleve_en_stage($1, p.eleve_id, x.jour)",
     )
     .bind(etab)
     .bind(ids)
@@ -227,7 +228,8 @@ async fn chiffrer(
         "WITH el AS (SELECT DISTINCT p.eleve_id FROM (SELECT DISTINCT cours_id, jour FROM ent_edt_seance
                                                        WHERE etablissement_id = $1 AND id = ANY($2)
                                                          AND cours_id IS NOT NULL) x
-                      CROSS JOIN LATERAL ent_public_cours_jour($1, x.jour, x.cours_id) p),
+                      CROSS JOIN LATERAL ent_public_cours_jour($1, x.jour, x.cours_id) p
+                     WHERE NOT ent_eleve_en_stage($1, p.eleve_id, x.jour)),
               u AS (SELECT c.user_id FROM ent_eleve_compte c JOIN el ON el.eleve_id = c.eleve_id
                      WHERE c.etablissement_id = $1
                     UNION SELECT l.user_id FROM ent_eleve_lien_rubrique l JOIN el ON el.eleve_id = l.eleve_id

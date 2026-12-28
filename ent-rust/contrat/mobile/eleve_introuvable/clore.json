@@ -1,0 +1,44 @@
+{
+  "corps": {
+    "contacts": [
+      {
+        "nom": "Paul Martin",
+        "relation": "pere",
+        "telephone": "0102030405",
+        "telephone_2": null
+      }
+    ],
+    "controle": [
+      {
+        "code": "verifier_appel",
+        "faite": false
+      }
+    ],
+    "etapes": [
+      {
+        "code": "verifier_appel",
+        "fait_le": "2027-03-08T14:31:00Z",
+        "note": ""
+      }
+    ],
+    "lieux": [
+      {
+        "heure": "13:05",
+        "libelle": "Appel 4A : présent",
+        "source": "appel"
+      }
+    ],
+    "recherche": {
+      "cloture_le": null,
+      "compte_rendu": null,
+      "eleve_id": "00000000-0000-0000-0000-000000000007",
+      "eleve_label": "Léa Martin",
+      "id": "00000000-0000-0000-0000-00000000001f",
+      "issue": null,
+      "origine": "portail",
+      "signale_le": "2027-03-08T14:30:00Z"
+    }
+  },
+  "route": "POST /accueil/recherches/{id}/cloture",
+  "statut": 200
+}

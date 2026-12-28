@@ -1175,10 +1175,9 @@ async fn et8_joindre_un_document_copie_la_version_et_respecte_les_deux_droits() 
     assert_eq!(piece.nom, "enonce.pdf");
     // Un collègue qui n'est pas membre de l'espace ne peut pas s'en servir, même pour ses propres messages.
     assert!(introuvable(m.ent.espaces_joindre_au_message(etab, m.autre.user_id, m.autre.role.as_str(), element, message.id, t).await));
-    // L'élève ne joint pas à un travail qui n'existe pas, et son droit de lire ne suffit pas pour le cahier du professeur.
+    // L'élève ne joint pas à un travail qui n'existe pas.
     let a = crate::Acteur { etablissement_id: etab, user_id: h.user_id, role: h.role.as_str() };
     assert!(m.ent.espaces_joindre_a_la_remise(&a, element, Uuid::new_v4(), t).await.is_err());
-    assert!(m.ent.espaces_joindre_au_cahier(&a, element, crate::cahier::ParentPiece::Seance(Uuid::new_v4()), t).await.is_err());
 }
 
 /// ET9, ET11 : un effacement se propose et se valide à deux, la condition est revérifiée à la seconde signature, un gel

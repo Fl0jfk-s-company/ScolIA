@@ -8,6 +8,9 @@
 //! | Mes conventions (télécharger, recevoir mon lien) | `/web/stages/mes-conventions` | élève, responsables |
 //! | Signature par lien personnel | `/web/signature-stage/:jeton` | toute partie, sans compte |
 //! | Suivi des stages (signalements, évaluation) | `/web/stages/suivis[/:id]` | référent, `stages.lire`, `stages.preparer` |
+//! | Pilotage (tableau, export, organismes connus) | `/web/stages/pilotage` | lecture des stages ; export : `stages.preparer` |
+//! | Journal de recherche | `/web/stages/recherche[/:eleve]` | élève, responsables, équipe |
+//! | Collège, seconde, immersion (suivi d'une période, conventions importées) | `/web/stages/college` | `stages.preparer`, `stages.lire`, professeur principal, référent |
 //! | Lien du tuteur | `/web/suivi-stage/:jeton` | le tuteur, sans compte |
 //! | Fiche d'un organisme (adresse, état, sites, contacts) | `/web/stages/organismes/:id` | idem ; les contacts : `stages.organismes.gerer` seul |
 //!
@@ -17,18 +20,24 @@
 //! `stages.organismes.gerer`, jamais copiés ailleurs. L'état « interdit » est une décision de la direction : l'écran
 //! le propose, le serveur tranche. Les conventions, tuteurs et suivis viennent dans les lots suivants.
 
+mod abri;
+mod allocation;
 mod attestation;
+mod college;
 mod convention;
 mod dossier;
 mod dossiers;
 mod fichier;
 mod incidents;
 mod mes_conventions;
+mod mobilite;
 pub mod modele;
 pub mod modele_dossier;
 mod organisme;
 mod periodes;
+mod pilotage;
 mod reglages;
+mod reglementaire;
 mod signature_lien;
 mod suivi;
 mod visites;
@@ -47,12 +56,15 @@ use ent_web_ui::{EnTetePage, OptionSegment, Segmente, Squelette};
 use leptos::prelude::*;
 use leptos_meta::Title;
 
+pub use allocation::PageAllocation;
 pub use attestation::PageSemaines;
+pub use college::PageCollege;
 pub use dossier::PageDossier;
 use dossiers::SectionDossiers;
 pub use mes_conventions::PageMesConventions;
 pub use organisme::PageOrganisme;
 use periodes::SectionPeriodes;
+pub use pilotage::{PageJournalRecherche, PagePilotage, PageRecherche};
 use reglages::SectionReglages;
 pub use signature_lien::PageSignatureLien;
 pub use suivi::{PageLienTuteur, PageSuivi, PageSuivis};
@@ -109,12 +121,19 @@ pub fn PageStages() -> impl IntoView {
             let o = offertes.get();
             if o.is_empty() {
                 view! {
+                    {move || moteur.get().a_etablissement("sante.saisir").then(|| view! { <reglementaire::SectionAptitudes/> })}
                     <Squelette lignes=3 libelle="Chargement des stages…"/>
                     <p><a href=crate::noyau::navigation::MES_CONVENTIONS_STAGE>"Mes conventions de stage"</a></p>
                 }.into_any()
             } else {
                 let opts: Vec<OptionSegment> = o.iter().map(|(c, l)| OptionSegment::new(*c, *l)).collect();
                 view! {
+                    {move || moteur.get().a_etablissement("stages.lire").then(|| view! {
+                        <p><a href="/web/stages/pilotage">"Pilotage : classes, élèves sans stage, organismes"</a></p>
+                    })}
+                    <p><a href="/web/stages/college">"Collège, seconde et immersion : qui a trouvé, conventions importées"</a></p>
+                    {move || moteur.get().a_etablissement("stages.preparer").then(|| view! { <reglementaire::SectionParapheur/> })}
+                    {move || moteur.get().a_etablissement("sante.saisir").then(|| view! { <reglementaire::SectionAptitudes/> })}
                     <Segmente nom="stg-section" legende="Section" options=opts valeur=section/>
                     {move || {
                         let choisie = section.get();

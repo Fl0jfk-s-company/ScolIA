@@ -1,0 +1,23 @@
+{
+  "corps": [
+    {
+      "avec_modele": false,
+      "cible": "eleve",
+      "code": "documents.pieces_manquantes",
+      "description": "Pièces attendues et non fournies pour un élève : libellé, état, échéance. Sans contenu de pièce.",
+      "domaine": "Documents",
+      "libelle": "Pièces manquantes d'un élève"
+    },
+    {
+      "avec_modele": true,
+      "cible": "aucune",
+      "code": "annonces.brouillon",
+      "description": "Brouillon d'annonce à partir des faits saisis. Rien n'est publié.",
+      "domaine": "Annonces",
+      "libelle": "Préparer une annonce",
+      "saisie": "Événement, date, lieu, public"
+    }
+  ],
+  "route": "GET /ia/metiers",
+  "statut": 200
+}

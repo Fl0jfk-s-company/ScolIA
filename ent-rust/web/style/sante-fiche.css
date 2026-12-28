@@ -1,0 +1,6 @@
+/* Fiche d'urgence (socle 34, SAN-207) : complète les règles .fiche-urgence d'ent-web.css. */
+.sfu-controles { max-width: 48rem; margin-block: var(--esp-3); }
+.sfu-numeros { display: flex; flex-wrap: wrap; gap: var(--esp-2) var(--esp-4); list-style: none; margin: var(--esp-3) 0; padding: 0; }
+@media print {
+    .sfu-controles { display: none !important; }
+}

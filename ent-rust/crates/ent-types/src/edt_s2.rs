@@ -53,6 +53,9 @@ pub struct SemaineEdtDto {
     pub semaine_ab: Option<String>,
     #[serde(default)]
     pub jours_fermes: Vec<JourFermeDto>,
+    /// Emploi du temps d'un élève : jours en stage, sans cours.
+    #[serde(default)]
+    pub jours_stage: Vec<NaiveDate>,
     #[serde(default)]
     pub seances: Vec<SeanceSemaineDto>,
 }

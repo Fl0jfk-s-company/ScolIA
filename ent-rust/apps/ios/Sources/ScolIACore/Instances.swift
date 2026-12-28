@@ -98,7 +98,7 @@ public struct MaSeanceMobile: Decodable, Equatable, Identifiable, Sendable {
 }
 
 public extension Module {
-    static let mesInstances = Module(id: "mesInstances", titre: "Mes instances", ordre: 99, symbole: "person.3")
+    static let mesInstances = Module(id: "mesInstances", titre: "Mes instances", ordre: 98, symbole: "person.3")
     static let instances = Module(id: "instances", titre: "Instances", ordre: 147, symbole: "list.bullet")
 }
 

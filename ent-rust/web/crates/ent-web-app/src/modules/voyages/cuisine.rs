@@ -184,7 +184,7 @@ fn Contenu(
             let avenant = a.avenant;
             view! {
                 <p><strong>{a.objet}</strong></p>
-                <pre style="white-space: pre-wrap">{a.corps}</pre>
+                <pre class="msg__corps">{a.corps}</pre>
                 {avenant.then(|| view! { <ChampTexte id="voy-repas-motif" libelle="Motif de la modification" valeur=motif/> })}
                 <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                     let Some(rev) = rev else { return };

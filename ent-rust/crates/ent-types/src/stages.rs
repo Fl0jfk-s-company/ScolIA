@@ -746,6 +746,9 @@ pub struct MaConventionDto {
     pub etat: String,
     /// Vrai si la signature de ce compte est encore attendue.
     pub a_signer: bool,
+    /// Numéros d'urgence à montrer avec « J'ai un problème » (réglage de l'établissement, STG-333).
+    #[serde(default)]
+    pub message_urgence: String,
 }
 
 /// Page publique d'un lien personnel de signature (`GET /signature-stage/{jeton}`).

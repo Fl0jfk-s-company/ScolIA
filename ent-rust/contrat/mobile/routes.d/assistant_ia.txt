@@ -3,6 +3,9 @@
 GET /ia/etat
 GET /ia/consommation
 POST /ia/taches/{id}
+GET /ia/metiers
+GET /ia/metiers/{id}/choix
+POST /ia/metiers/{id}
 POST /ia/documents/question
 POST /ia/messages/preparer
 GET /ia/conversations

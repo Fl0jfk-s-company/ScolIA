@@ -26,6 +26,8 @@ import fr.scolia.mobile.core.envoyerEnAttente
 import fr.scolia.mobile.core.FicheAppelVoyage
 import fr.scolia.mobile.core.JournalAppelsVoyage
 import fr.scolia.mobile.core.ClesIntention
+import fr.scolia.mobile.core.CoffreFichesSecours
+import fr.scolia.mobile.core.fichesSecours
 import fr.scolia.mobile.core.EntreeCache
 import fr.scolia.mobile.core.JournalAppelHorsLigne
 import fr.scolia.mobile.core.ErreurApi
@@ -351,7 +353,73 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         return AppelsVoyage.decoderIndex(e.json).filter { ficheAppelEnCache(it.first) != null }
     }
 
+    /**
+     * Santé (SAN-223) : fiches d'urgence des sorties que j'encadre, dans le même cache chiffré (clé Keystore, hors sauvegarde),
+     * effacées à l'heure donnée par le serveur, à la fin de la session et, avec le réseau, à la clôture ou au retrait.
+     */
+    val coffreFiches = CoffreFichesSecours(cache)
+
+    /** Incrémenté à chaque changement du coffre, pour faire relire les écrans. */
+    var versionFiches by mutableStateOf(0)
+        private set
+
+    /** Fiches ouvertes sans session active (pas de réseau au démarrage), après déverrouillage de l'appareil. */
+    var fichesHorsSession by mutableStateOf(false)
+
+    private fun proprietaireFiches(): String? {
+        val base = actif?.baseUrl ?: return null
+        val me = (etat as? EtatConnexion.Connecte)?.me ?: return null
+        return "$base|${me.userId}"
+    }
+
+    /** Mes fiches ; hors session : celles gardées pour cet établissement (la déconnexion et le 401 les ont sinon effacées). */
+    fun prefixeFiches(): String = proprietaireFiches() ?: "${actif?.baseUrl}|"
+
+    /** `false` : l'heure d'effacement est passée, rien n'est gardé. Les erreurs du serveur remontent à l'écran. */
+    suspend fun telechargerFiches(sortieId: String): Boolean {
+        val c = client ?: return false
+        val proprietaire = proprietaireFiches() ?: return false
+        val r = c.fichesSecours(sortieId)
+        // La session a pu finir pendant la requête : on ne garde rien après un effacement.
+        if (proprietaireFiches() != proprietaire) return false
+        val garde = coffreFiches.garder(proprietaire, r)
+        versionFiches++
+        return garde
+    }
+
+    fun effacerFiches(sortieId: String) {
+        coffreFiches.effacer(sortieId)
+        versionFiches++
+    }
+
+    suspend fun verifierFiches() {
+        val c = client ?: return
+        if (etat !is EtatConnexion.Connecte) return
+        try {
+            if (coffreFiches.verifier(prefixeFiches(), c)) versionFiches++
+        } catch (e: ErreurApi.NonAuthentifie) {
+            sessionPerdue()
+        } catch (e: ErreurApi.AppliTropAncienne) {
+            fr.scolia.mobile.app.ui.MiseAJour.exiger(e.message)
+        }
+    }
+
+    private fun verifierFichesEnFond() {
+        viewModelScope.launch {
+            try {
+                verifierFiches()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Vérification de fond : l'heure d'effacement reste la limite.
+            }
+        }
+    }
+
     private fun effacerVoyages() {
+        coffreFiches.toutEffacer()
+        fichesHorsSession = false
+        versionFiches++
         journalAppelsVoyage.toutEffacer()
         cache.effacer(AppelsVoyage.CLE_JOURNAL)
         cache.effacer(AppelsVoyage.CLE_INDEX)
@@ -509,6 +577,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
                 val e = s?.reprendre() ?: EtatConnexion.Deconnecte
                 if (actif?.baseUrl == cible) etat = e
                 envoyerAppelsVoyageEnFond()
+                verifierFichesEnFond()
             } catch (e: ErreurApi.HorsLigne) {
                 erreur = "Pas de connexion au serveur. Réessayez quand le réseau revient."
             } catch (e: ErreurApi.AppliTropAncienne) {
@@ -523,6 +592,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     fun auPremierPlan() {
         cache.purgerEchues(System.currentTimeMillis())
         envoyerAppelsVoyageEnFond()
+        verifierFichesEnFond()
         // Notifications : réinscrit l'appareil (jeton renouvelé, appareil « vu » récemment côté serveur). Au mieux.
         fr.scolia.mobile.app.push.RelaisPush.surJetonRenouvele = { actualiserPush() }
         actualiserPush()

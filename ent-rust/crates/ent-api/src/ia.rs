@@ -356,7 +356,7 @@ async fn regler_fournisseur(
     }))
 }
 
-fn refus_http(r: Refus) -> (StatusCode, String) {
+pub(crate) fn refus_http(r: Refus) -> (StatusCode, String) {
     match r {
         Refus::IaDesactivee => (StatusCode::FORBIDDEN, "L'assistant n'est pas activé dans l'établissement.".into()),
         Refus::DroitAbsent(_) | Refus::ProfilNonPrevu => (StatusCode::FORBIDDEN, "Cette fonction de l'assistant ne vous est pas ouverte.".into()),

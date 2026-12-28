@@ -37,6 +37,14 @@ final class UrgenceTests: XCTestCase {
         XCTAssertFalse(suite.contains("phrase"))
     }
 
+    func testLaConfirmationApresEnvoiNePorteQueLaPreuve() async throws {
+        let s = FauxServeur(["POST /notifications/urgence/u1/confirmer": (204, "")])
+        try await client(s).urgenceConfirmer("u1", preuve: "preuve-passkey:abc")
+        let j = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(s.recues.first?.corps)) as? [String: String])
+        XCTAssertEqual(j, ["confirmation": "preuve-passkey:abc"])
+        XCTAssertEqual("Non confirmé : l'alerte est bien partie.", Urgence.nonConfirmee)
+    }
+
     func testReglesDEcran() {
         let r = AudienceUrgence(personnels: 12, familles: 480, exclus: 2, nonJoignables: 5)
         XCTAssertEqual("12 personnels, 480 familles ; 2 personnes exclues par une mesure de protection (contact individuel à décider) ; 5 personnes sans moyen de les joindre.", Urgence.resumeAudience(r))
@@ -101,6 +109,7 @@ final class UrgenceTests: XCTestCase {
             "declencher": { _ = try await $0.urgenceDeclencher("p1", cle: "k") },
             "suivi": { _ = try await $0.urgenceSuivi("u1") },
             "mes_alertes": { _ = try await $0.mesAlertesUrgence() },
+            "confirmer": { try await $0.urgenceConfirmer("u1", preuve: "p") },
         ])
     }
 }

@@ -542,6 +542,12 @@ pub enum Action {
     ConseilsTenir,
     /// Socle 14, lot AC4 : déclencher et lever une alerte de mise en sûreté, voir qui est présent, pointer les élèves.
     AccueilAlerte,
+    /// Socle 14, lot AC5 : valider un compte rendu du registre de sécurité, régler la périodicité des exercices.
+    AccueilSecuriteValider,
+    /// Socle 14, lot AC6 : inscrire et corriger les faits de la main courante de l'accueil, lire ceux du jour.
+    AccueilMainCourante,
+    /// Socle 14, lot AC6 : relire la main courante et donner suite aux faits transmis (direction, vie scolaire).
+    AccueilMainCouranteSuivre,
     /// Socle 23, lot B8a : gérer les destinations et les campagnes d'orientation (fiches de dialogue).
     OrientationCampagnesGerer,
     /// Socle 23, lot B8a : suivre les campagnes d'orientation (état, calendrier).
@@ -934,6 +940,11 @@ pub enum Action {
     StagesParametrer,
     /// Socle 39, lot ST1 (a) : planifier, modifier, publier et fermer les périodes de stage.
     StagesPeriodesGerer,
+    /// Socle 39, lot ST6 : calculer, contrôler et suivre l'allocation de PFMP (gestionnaire). Aucune coordonnée
+    /// bancaire n'est enregistrée.
+    StagesAllocationGerer,
+    /// Socle 39, lot ST6 : valider la décision d'attribution annuelle de l'allocation (chef d'établissement).
+    StagesAllocationValider,
     // ── Socle N1 : demandes et flux de travail (`N1_DEMANDES.md` §24.1, D-017) ──
     /// Déposer une demande à l'établissement au nom de soi (natures ouvertes au personnel).
     DemandesDeposer,
@@ -1501,6 +1512,8 @@ impl Action {
         StagesOrganismesGerer,
         StagesParametrer,
         StagesPeriodesGerer,
+        StagesAllocationGerer,
+        StagesAllocationValider,
         DemandesDeposer,
         DemandesDeposerPourCompte,
         DemandesTraiter,
@@ -1814,6 +1827,9 @@ impl Action {
         LslViser,
         LslEngagements,
         AccueilAlerte,
+        AccueilSecuriteValider,
+        AccueilMainCourante,
+        AccueilMainCouranteSuivre,
         EdtContraintesGerer,
         EdtVoeuxGerer,
         EdtVoeuxArbitrer,
@@ -2182,6 +2198,9 @@ impl Action {
             Self::LslViser => "lsl.viser",
             Self::LslEngagements => "lsl.engagements",
             Self::AccueilAlerte => "accueil.alerte",
+            Self::AccueilSecuriteValider => "accueil.securite.valider",
+            Self::AccueilMainCourante => "accueil.main_courante",
+            Self::AccueilMainCouranteSuivre => "accueil.main_courante.suivre",
             Self::SortiesGerer => "sorties.gerer",
             Self::SortiesControler => "sorties.controler",
             Self::ElevesGerer => "eleves.gerer",
@@ -2353,6 +2372,8 @@ impl Action {
             Self::StagesOrganismesGerer => "stages.organismes.gerer",
             Self::StagesParametrer => "stages.parametrer",
             Self::StagesPeriodesGerer => "stages.periodes.gerer",
+            Self::StagesAllocationGerer => "stages.allocation.gerer",
+            Self::StagesAllocationValider => "stages.allocation.valider",
             Self::DemandesDeposer => "demandes.deposer",
             Self::DemandesDeposerPourCompte => "demandes.deposer_pour_compte",
             Self::DemandesTraiter => "demandes.traiter",
@@ -2751,6 +2772,9 @@ impl Action {
             Self::LslViser => "Viser l'avis pour l'examen et répondre aux demandes d'explication",
             Self::LslEngagements => "Saisir les engagements et responsabilités des élèves (livret)",
             Self::AccueilAlerte => "Déclencher et lever une alerte de mise en sûreté, voir les présents, pointer les élèves",
+            Self::AccueilSecuriteValider => "Valider les comptes rendus du registre de sécurité et régler la périodicité des exercices",
+            Self::AccueilMainCourante => "Tenir la main courante de l'accueil (inscrire, corriger, lire le jour)",
+            Self::AccueilMainCouranteSuivre => "Relire la main courante et donner suite aux faits transmis",
             Self::SortiesGerer => "Gérer les sorties (règles, autorisations, demandes)",
             Self::SortiesControler => "Contrôler les sorties au portail",
             Self::ElevesGerer => "Gérer les élèves, foyers, liens et comptes",
@@ -2924,6 +2948,8 @@ impl Action {
             Self::StagesOrganismesGerer => "Tenir le carnet des organismes d'accueil de stage",
             Self::StagesParametrer => "Paramétrer les stages (dispositifs, assurance, quotas) et interdire un organisme",
             Self::StagesPeriodesGerer => "Planifier, publier et fermer les périodes de stage",
+            Self::StagesAllocationGerer => "Calculer, contrôler et suivre l'allocation de PFMP (aucun paiement, aucune transmission)",
+            Self::StagesAllocationValider => "Valider la décision annuelle d'attribution de l'allocation de PFMP",
             Self::DemandesDeposer => "Déposer une demande à l'établissement au nom de soi (natures ouvertes au personnel)",
             Self::DemandesDeposerPourCompte => "Déposer une demande au nom d'une autre personne (accueil, secrétariat, direction) : le déposant est tracé",
             Self::DemandesTraiter => "Traiter les demandes des files dont on est membre (membres calculés ; aucun modèle ne le donne à tout un rôle)",
@@ -3284,7 +3310,7 @@ impl Action {
                 &[Portee::Etablissement, Portee::Designes]
             }
             // Socle 14, lot AC0 : le registre des visiteurs est celui de l'établissement entier.
-            Self::AccueilVisiteurs | Self::AccueilRegistre | Self::AccueilRemise | Self::AccueilAlerte => &[Portee::Etablissement],
+            Self::AccueilVisiteurs | Self::AccueilRegistre | Self::AccueilRemise | Self::AccueilAlerte | Self::AccueilSecuriteValider | Self::AccueilMainCourante | Self::AccueilMainCouranteSuivre => &[Portee::Etablissement],
             // Socle 43 : activités et transports, établissement seulement.
             Self::PeriscolaireGerer | Self::PeriscolaireLire | Self::TransportGerer | Self::TransportLire | Self::PlanningGerer | Self::PlanningLire => &[Portee::Etablissement],
             // Socle 49, lot RH0 : établissement seulement (employeur unique par établissement).
@@ -3561,6 +3587,8 @@ impl Action {
             | Self::StagesOrganismesGerer
             | Self::StagesParametrer
             | Self::StagesPeriodesGerer
+            | Self::StagesAllocationGerer
+            | Self::StagesAllocationValider
             | Self::DemandesDeposer
             | Self::DemandesDeposerPourCompte
             | Self::DemandesTraiter
@@ -4663,6 +4691,14 @@ fn socle_39_stages(role: Role, d: &mut Vec<(Action, Portee)>) {
     if role == Role::Prof {
         d.push((StagesLire, Portee::MesClasses));
     }
+    // Lot ST6 : le gestionnaire (comptabilité, ou un rôle D-017) suit l'allocation ; la décision annuelle est au chef
+    // d'établissement. Ni le professeur, ni le référent, ni le secrétariat par défaut.
+    if matches!(role, Role::Compta | Role::Direction) {
+        d.push(etab(StagesAllocationGerer));
+    }
+    if role == Role::Direction {
+        d.push(etab(StagesAllocationValider));
+    }
 }
 
 /// Socle 12 (appel et assiduité), lots AS1 et AS2. Bloc de `modele_par_defaut`, isolé pour que les fusions de branches ne s'y croisent pas.
@@ -4948,9 +4984,14 @@ fn socle_14_accueil(role: Role, d: &mut Vec<(Action, Portee)>) {
     }
     if matches!(role, Role::Admin | Role::Direction | Role::Cpe | Role::Accueil | Role::Administratif) {
         d.push((AccueilAlerte, Portee::Etablissement));
+        d.push((AccueilMainCourante, Portee::Etablissement));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Cpe) {
+        d.push((AccueilMainCouranteSuivre, Portee::Etablissement));
     }
     if matches!(role, Role::Admin | Role::Direction) {
         d.push((AccueilRegistre, Portee::Etablissement));
+        d.push((AccueilSecuriteValider, Portee::Etablissement));
     }
 }
 

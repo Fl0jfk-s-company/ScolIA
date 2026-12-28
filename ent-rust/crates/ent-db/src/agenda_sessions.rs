@@ -27,6 +27,8 @@ use crate::outbox::Publier;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
+mod liens_voeux;
+
 fn introuvable() -> EntDbError {
     EntDbError::Domain(domain_eleve::DomainError::NotFound)
 }
@@ -77,10 +79,12 @@ struct Session {
     accompagnants_max: i16,
     organisateur_user_id: Uuid,
     motif_annulation: Option<String>,
+    par_voeux: bool,
+    repartie_le: Option<chrono::DateTime<Utc>>,
 }
 
 const SESSION_COLS: &str = "id, titre, description, nature, qui, statut, limite_le, accompagnants_max,
-    organisateur_user_id, motif_annulation";
+    organisateur_user_id, motif_annulation, par_voeux, repartie_le";
 
 async fn charger_session(
     conn: &mut PgConnection,
@@ -562,9 +566,13 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let dans_les_delais = s.limite_le.is_none_or(|l| jour <= l);
+        let voeux = liens_voeux::voeux_du_detail(&mut tx, etab, user, &s, je_gere, &noms, dans_les_delais).await?;
+        // Tant que la répartition n'est pas faite, une famille classe des vœux et ne s'inscrit pas.
+        let en_voeux = voeux.par_voeux && !voeux.repartie;
         let je_peux_inscrire = s.statut != "annulee"
             && !noms.is_empty()
-            && (je_gere && s.statut != "brouillon" || !je_gere && s.statut == "ouverte" && dans_les_delais);
+            && (je_gere && s.statut != "brouillon"
+                || !je_gere && !en_voeux && s.statut == "ouverte" && dans_les_delais);
         Ok(SessionDetail {
             id: s.id,
             titre: s.titre,
@@ -609,6 +617,7 @@ impl PgEnt {
                     presence: if je_gere { i.6 } else { None },
                 })
                 .collect(),
+            voeux,
         })
     }
 
@@ -810,7 +819,8 @@ impl PgEnt {
         self.session_lire(etab, user, role, id).await
     }
 
-    /// Annule toute la session (`creneau = None`) ou un créneau ; les inscrits sont avisés.
+    /// Annule toute la session (`creneau = None`) ou un créneau ; les inscrits sont avisés, comme les familles qui
+    /// ont classé des vœux non encore répartis.
     pub async fn session_annuler(
         &self,
         etab: Uuid,
@@ -845,11 +855,16 @@ impl PgEnt {
         let inscrits: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
             "SELECT inscrit_par_user_id, eleve_id, origine FROM ent_agenda_session_inscription
               WHERE etablissement_id = $1 AND session_id = $2 AND statut <> 'annule'
+                AND ($3::uuid IS NULL OR creneau_id = $3)
+             UNION
+             SELECT depose_par_user_id, eleve_id, origine FROM ent_agenda_session_voeu
+              WHERE etablissement_id = $1 AND session_id = $2 AND $4
                 AND ($3::uuid IS NULL OR creneau_id = $3)",
         )
         .bind(etab)
         .bind(id)
         .bind(creneau)
+        .bind(s.par_voeux && s.repartie_le.is_none())
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
@@ -980,6 +995,9 @@ impl PgEnt {
             }
             if passe {
                 return Err(conflit("ce créneau a commencé"));
+            }
+            if s.par_voeux && s.repartie_le.is_none() {
+                return Err(conflit("classez vos créneaux : les places seront réparties ensuite"));
             }
         } else if s.statut == "brouillon" {
             return Err(conflit("ouvrez la session avant d'inscrire"));

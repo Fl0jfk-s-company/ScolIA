@@ -22,6 +22,8 @@ use crate::outbox::Publier;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
+mod export;
+
 fn introuvable() -> EntDbError {
     EntDbError::Domain(domain_eleve::DomainError::NotFound)
 }
@@ -340,7 +342,7 @@ impl PgEnt {
             "SELECT s.id, s.niveau_id, n.libelle, s.rang, s.theme, s.contrainte
                FROM ent_agenda_seance_type s
                JOIN ent_niveau n ON n.etablissement_id = s.etablissement_id AND n.id = s.niveau_id
-              WHERE s.etablissement_id = $1 AND s.programme_id = $2 ORDER BY n.ordre, n.libelle, s.rang",
+              WHERE s.etablissement_id = $1 AND s.programme_id = $2 AND s.actif ORDER BY n.ordre, n.libelle, s.rang",
         )
         .bind(etab)
         .bind(id)
@@ -352,7 +354,7 @@ impl PgEnt {
                JOIN ent_annee_scolaire a ON a.id = c.annee_id AND a.etablissement_id = c.etablissement_id
               WHERE c.etablissement_id = $1 AND a.courante AND c.niveau_id IN (
                     SELECT niveau_id FROM ent_agenda_seance_type
-                     WHERE etablissement_id = $1 AND programme_id = $2)
+                     WHERE etablissement_id = $1 AND programme_id = $2 AND actif)
               ORDER BY c.libelle",
         )
         .bind(etab)
@@ -382,7 +384,7 @@ impl PgEnt {
                JOIN ent_agenda_seance_type s
                  ON s.etablissement_id = p.etablissement_id AND s.id = p.seance_type_id
                LEFT JOIN ent_user u ON u.id = p.intervenant_user_id
-              WHERE p.etablissement_id = $1 AND s.programme_id = $2 AND p.statut <> 'retire'
+              WHERE p.etablissement_id = $1 AND s.programme_id = $2 AND s.actif AND p.statut <> 'retire'
               ORDER BY p.created_at",
         )
         .bind(etab)
@@ -566,7 +568,7 @@ impl PgEnt {
             "INSERT INTO ent_agenda_seance_type
                 (id, etablissement_id, programme_id, niveau_id, rang, theme, contrainte)
              VALUES ($1,$2,$3,$4,$5,$6,$7)
-             ON CONFLICT (etablissement_id, programme_id, niveau_id, rang) DO NOTHING",
+             ON CONFLICT DO NOTHING",
         )
         .bind(Uuid::new_v4())
         .bind(etab)
@@ -583,6 +585,159 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         self.programme_lire(etab, user, role, id).await
+    }
+
+    /// Corriger une séance type. Le niveau est figé dès qu'un positionnement existe, et une nouvelle
+    /// contrainte doit convenir aux intervenants déjà positionnés.
+    pub async fn programme_seance_modifier(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        seance: Uuid,
+        n: NouvelleSeanceType,
+    ) -> Result<ProgrammeDetail, EntDbError> {
+        self.exiger_programmes_lire(etab, user, role).await?;
+        if !self.parametre_programmes(etab, user, role).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        let theme = nettoyer(&n.theme, 200, "thème : 1 à 200 caractères")?;
+        if !(1..=20).contains(&n.rang) {
+            return Err(invalide("rang : 1 à 20"));
+        }
+        if !CONTRAINTES_SEANCE.iter().any(|(c, _)| *c == n.contrainte) {
+            return Err(invalide("contrainte d'intervenant inconnue"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (programme, niveau, contrainte): (Uuid, Uuid, String) = sqlx::query_as(
+            "SELECT programme_id, niveau_id, contrainte FROM ent_agenda_seance_type
+              WHERE etablissement_id = $1 AND id = $2 AND actif FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(seance)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        let positionnes: Vec<(Option<Uuid>, String)> = sqlx::query_as(
+            "SELECT intervenant_user_id, statut FROM ent_agenda_positionnement
+              WHERE etablissement_id = $1 AND seance_type_id = $2",
+        )
+        .bind(etab)
+        .bind(seance)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        if n.niveau_id != niveau {
+            if !positionnes.is_empty() {
+                return Err(conflit("des interventions existent : le niveau ne change plus"));
+            }
+            let (connu,): (bool,) = sqlx::query_as(
+                "SELECT EXISTS (SELECT 1 FROM ent_niveau WHERE etablissement_id = $1 AND id = $2)",
+            )
+            .bind(etab)
+            .bind(n.niveau_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if !connu {
+                return Err(invalide("niveau inconnu"));
+            }
+        }
+        for (intervenant, statut) in &positionnes {
+            if contrainte == n.contrainte || statut == "refuse" || statut == "retire" {
+                continue;
+            }
+            let role_intervenant = match intervenant {
+                Some(u) => Some(role_personnel(&mut tx, etab, *u).await?),
+                None => None,
+            };
+            if !contrainte_respectee(&n.contrainte, role_intervenant.as_deref()) {
+                return Err(conflit("un intervenant déjà positionné ne respecte pas cette contrainte"));
+            }
+        }
+        let (pris,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_agenda_seance_type
+              WHERE etablissement_id = $1 AND programme_id = $2 AND niveau_id = $3 AND rang = $4
+                AND actif AND id <> $5)",
+        )
+        .bind(etab)
+        .bind(programme)
+        .bind(n.niveau_id)
+        .bind(n.rang)
+        .bind(seance)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if pris {
+            return Err(conflit("ce niveau a déjà une séance à ce rang"));
+        }
+        sqlx::query(
+            "UPDATE ent_agenda_seance_type SET niveau_id = $3, rang = $4, theme = $5, contrainte = $6
+              WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(seance)
+        .bind(n.niveau_id)
+        .bind(n.rang)
+        .bind(theme)
+        .bind(&n.contrainte)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        self.programme_lire(etab, user, role, programme).await
+    }
+
+    /// Supprimer une séance type : refusé tant qu'une intervention est active ; avec un historique
+    /// (refus, retrait) elle est désactivée, sinon effacée.
+    pub async fn programme_seance_supprimer(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        seance: Uuid,
+    ) -> Result<ProgrammeDetail, EntDbError> {
+        self.exiger_programmes_lire(etab, user, role).await?;
+        if !self.parametre_programmes(etab, user, role).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (programme,): (Uuid,) = sqlx::query_as(
+            "SELECT programme_id FROM ent_agenda_seance_type
+              WHERE etablissement_id = $1 AND id = $2 AND actif FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(seance)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        let (historique, actifs): (i64, i64) = sqlx::query_as(
+            "SELECT count(*), count(*) FILTER (WHERE statut NOT IN ('refuse', 'retire'))
+               FROM ent_agenda_positionnement WHERE etablissement_id = $1 AND seance_type_id = $2",
+        )
+        .bind(etab)
+        .bind(seance)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if actifs > 0 {
+            return Err(conflit("retirez d'abord les interventions prévues sur cette séance"));
+        }
+        let sql = if historique > 0 {
+            "UPDATE ent_agenda_seance_type SET actif = false WHERE etablissement_id = $1 AND id = $2"
+        } else {
+            "DELETE FROM ent_agenda_seance_type WHERE etablissement_id = $1 AND id = $2"
+        };
+        sqlx::query(sql)
+            .bind(etab)
+            .bind(seance)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        self.programme_lire(etab, user, role, programme).await
     }
 
     /// Se positionner (ou, pour un responsable, positionner un autre : validé d'emblée).
@@ -604,7 +759,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (programme, niveau, contrainte, theme): (Uuid, Uuid, String, String) = sqlx::query_as(
             "SELECT programme_id, niveau_id, contrainte, theme FROM ent_agenda_seance_type
-              WHERE etablissement_id = $1 AND id = $2",
+              WHERE etablissement_id = $1 AND id = $2 AND actif FOR SHARE",
         )
         .bind(etab)
         .bind(seance)

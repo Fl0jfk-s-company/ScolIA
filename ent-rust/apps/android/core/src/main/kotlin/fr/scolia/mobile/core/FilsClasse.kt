@@ -89,7 +89,7 @@ data class FcReponsesBody(val ouvertes: Boolean)
 data class FcSignalementBody(val motif: String)
 
 object FilsClasse {
-    val MODULE = Module("FILS_CLASSE", "Fils de classe", 96, "message")
+    val MODULE = Module("FILS_CLASSE", "Fils de classe", 84, "message")
 
     val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.PERSONNEL || c.profil == Profil.ELEVE }
 

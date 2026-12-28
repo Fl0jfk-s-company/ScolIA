@@ -121,7 +121,7 @@ public enum FilsClasse {
 }
 
 public extension Module {
-    static let filsClasse = Module(id: "filsClasse", titre: "Fils de classe", ordre: 96, symbole: "person.3.sequence")
+    static let filsClasse = Module(id: "filsClasse", titre: "Fils de classe", ordre: 84, symbole: "person.3.sequence")
 }
 
 private let fc = "/messagerie/classes"

@@ -700,6 +700,37 @@ impl PgEnt {
         self.audit_compte(etab, acteur, role, "urgence_declenchee", "Alerte d'urgence envoyée", charge).await;
     }
 
+    /// Après l'envoi : l'auteur confirme que c'est bien lui (voir `confirmer_alerte_partie`). Une alerte inconnue ou
+    /// d'un autre auteur répond « introuvable ».
+    #[allow(clippy::too_many_arguments)]
+    pub async fn ntf_urgence_confirmer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        urgence_id: Uuid,
+        saisie: Option<&str>,
+        maintenant: DateTime<Utc>,
+    ) -> Result<bool, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let le: Option<DateTime<Utc>> = sqlx::query_scalar(
+            "SELECT declenche_le FROM ent_ntf_urgence WHERE etablissement_id = $1 AND id = $2 AND declenche_par = $3",
+        )
+        .bind(etab)
+        .bind(urgence_id)
+        .bind(acteur)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let Some(le) = le else { return Err(domain_eleve::DomainError::NotFound.into()) };
+        self.confirmer_alerte_partie(
+            etab, acteur, role, urgence_id, le, saisie, maintenant,
+            "urgence_confirmee", "Alerte d'urgence confirmée par son auteur",
+        )
+        .await
+    }
+
     // ───────────────────── Suivi ─────────────────────
 
     /// Alertes en cours puis récentes de l'établissement (tableau de la direction).

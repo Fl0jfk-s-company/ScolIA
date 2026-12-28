@@ -390,7 +390,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let rows = sqlx::query(
             "SELECT objet_type, objet_id FROM cons_lot_objet
-              WHERE etablissement_id = $1 AND lot_id = $2 AND resultat IN ('detruit', 'anonymise')",
+              WHERE etablissement_id = $1 AND lot_id = $2 AND resultat IN ('detruit', 'anonymise', 'verse')",
         )
         .bind(etab)
         .bind(lot)
@@ -421,7 +421,7 @@ impl PgEnt {
         let rows = sqlx::query(
             "SELECT o.objet_type, o.objet_id, l.categorie_code, l.sort_final
                FROM cons_lot_objet o JOIN cons_lot l ON l.etablissement_id = o.etablissement_id AND l.id = o.lot_id
-              WHERE o.etablissement_id = $1 AND o.resultat IN ('detruit', 'anonymise') AND o.traite_le > $2
+              WHERE o.etablissement_id = $1 AND o.resultat IN ('detruit', 'anonymise', 'verse') AND o.traite_le > $2
               ORDER BY o.traite_le, o.id",
         )
         .bind(etab)

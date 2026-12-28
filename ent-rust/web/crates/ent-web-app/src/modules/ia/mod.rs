@@ -5,6 +5,7 @@
 //! | Assistant : état, reformuler un texte | `/web/assistant` | personnel (`ia.utiliser`) |
 //! | Réglages : activer, coupe-circuit, fournisseur, tâches ouvertes | `/web/assistant/reglages` | `ia.parametrer` |
 //! | Journal de l'assistant et retours | `/web/assistant/journal` | `ia.journal.lire` |
+//! | Fonctions par domaine (documents, assiduité, vie scolaire, messagerie, annonces…) | `/web/assistant/metiers` | `ia.utiliser` |
 //! | Panneau latéral (toutes les pages) | — (`PanneauAssistant`, monté par la coquille) | `ia.utiliser` |
 //!
 //! Règles d'écran : la mention « vous échangez avec un assistant automatique » est **toujours** visible (art. 50 du règlement
@@ -22,6 +23,7 @@ pub mod formation;
 pub mod incidents;
 pub mod journal;
 pub mod message;
+pub mod metiers;
 pub mod modele;
 pub mod panneau;
 mod traduction;
@@ -32,6 +34,7 @@ pub use documents::PageDocumentsIa;
 pub use incidents::PageIncidentsIa;
 pub use journal::PageJournalIa;
 pub use message::PageMessageIa;
+pub use metiers::PageMetiersIa;
 pub use panneau::PanneauAssistant;
 
 use ent_web_api::ia_types::{
@@ -66,6 +69,7 @@ pub fn PageAssistant() -> impl IntoView {
             sous_titre="Posez une question chiffrée sur l'établissement, calculée par l'ENT selon vos droits, ou faites reformuler un texte : le modèle ne voit alors que ce que vous collez.".to_string()
         />
         <Alerte niveau=Niveau::Info titre=MENTION.to_string()/>
+        <p><a href="/web/assistant/metiers">"Ce que l'assistant sait faire dans chaque domaine"</a></p>
         <copilote::QuestionEtablissement/>
         {move || match etat.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement de l'assistant…"/> }.into_any(),

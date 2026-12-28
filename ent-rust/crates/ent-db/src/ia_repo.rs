@@ -538,8 +538,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ouvertures = Self::ia_ouvertures(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
-        Ok(ent_ia::TACHES
-            .iter()
+        Ok(ent_ia::toutes_les_taches()
             .filter(|t| t.profils.contains(&profil) && !ent_ia::TACHES_A_VENIR.contains(&t.code))
             .map(|t| {
                 let ligne = ouvertures
@@ -902,7 +901,10 @@ impl PgEnt {
             }
             let mut tenu = self.a_action_etablissement(etab, acteur, role, a).await?;
             // Lecture filtrée au périmètre : un droit limité (« mes classes ») suffit, s'il désigne au moins un élève.
-            if !tenu && ent_ia::TACHES_PORTEE_FILTREE.contains(&tache.code) {
+            if !tenu
+                && (ent_ia::TACHES_PORTEE_FILTREE.contains(&tache.code)
+                    || ent_ia::metier(tache.code).is_some_and(|m| m.portee_filtree))
+            {
                 tenu = self
                     .eleves_autorises(etab, acteur, role, a)
                     .await?

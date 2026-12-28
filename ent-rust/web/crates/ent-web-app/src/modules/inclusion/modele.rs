@@ -33,6 +33,7 @@ pub fn liens(acces: &AccesInclusion) -> Vec<(&'static str, &'static str)> {
         v.push(("Aménagements d'examen", "/web/inclusion/examens"));
         v.push(("Liaisons entre établissements", "/web/inclusion/liaisons"));
         v.push(("Pilotage", "/web/inclusion/pilotage"));
+        v.push(("Reprise de l'ancien suivi", "/web/inclusion/reprise"));
         v.push(("Référents, invités et journal", "/web/inclusion/acces"));
     }
     if acces.gere() || acces.famille() || acces.eleve() {
@@ -65,6 +66,10 @@ pub fn liens(acces: &AccesInclusion) -> Vec<(&'static str, &'static str)> {
     }
     if acces.gere() {
         v.push(("Réglages de l'inclusion", "/web/inclusion/parametres"));
+    }
+    if acces.direction() {
+        // Retiré du menu (socle 34 S12) mais joignable : ULIS, « autre » et aménagements saisis à la main.
+        v.push(("Ancien suivi d'accompagnement", "/web/accompagnement"));
     }
     v
 }
@@ -102,7 +107,7 @@ mod tests {
         // La gestion ouvre aussi les réglages ; le coordonnateur seul a son dispositif et les modèles.
         assert_eq!(
             liens(&dto(|d| d.gestion = Some("referent".into()))).len(),
-            13
+            14
         );
         assert!(liens(&dto(|d| d.coordonnateur_upe2a = true)).len() == 2);
         // La famille n'a pas les modèles traduits (ses écrans sont « mes aménagements » et « mes convocations »).

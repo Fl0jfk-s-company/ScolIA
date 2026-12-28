@@ -14,6 +14,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::auth::EntSession;
+use crate::comptes_securite::{reponse_confirmation, ConfirmerAlerteBody};
 use crate::routes::map_db;
 use crate::AppState;
 
@@ -32,8 +33,15 @@ pub fn routes() -> Router<AppState> {
         .route("/accueil/visites/{id}/depart", post(depart))
         .route("/accueil/alerte", get(alerte_ouverte).post(declencher_alerte))
         .route("/accueil/alerte/{id}/lever", post(lever_alerte))
+        .route("/accueil/alerte/{id}/confirmer", post(confirmer_alerte))
         .route("/accueil/alerte/presents", get(presents_alerte))
         .route("/accueil/alerte/pointages", post(pointer_alerte))
+        .route("/accueil/main-courante", get(mc_jour).post(mc_noter))
+        .route("/accueil/main-courante/a-suivre", get(mc_a_suivre))
+        .route("/accueil/main-courante/historique", get(mc_historique))
+        .route("/accueil/main-courante/reglage", get(mc_reglage).put(mc_regler))
+        .route("/accueil/main-courante/{id}/correction", post(mc_corriger))
+        .route("/accueil/main-courante/{id}/suite", post(mc_suivre))
 }
 
 #[derive(Debug, Deserialize)]
@@ -214,6 +222,21 @@ async fn declencher_alerte(
     Ok((StatusCode::CREATED, Json(a)))
 }
 
+/// Facultatif, après l'envoi : l'auteur confirme que c'est bien lui. Rien n'est défait en cas d'échec.
+async fn confirmer_alerte(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ConfirmerAlerteBody>,
+) -> Res<StatusCode> {
+    let confirmee = s
+        .ent
+        .confirmer_alerte_a(se.etablissement_id, se.user_id, &se.role, id, b.confirmation.as_deref(), Utc::now())
+        .await
+        .map_err(map_db)?;
+    reponse_confirmation(confirmee)
+}
+
 async fn lever_alerte(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<AlerteDto>> {
     Ok(Json(
         s.ent
@@ -251,4 +274,107 @@ async fn pointer_alerte(
         .await
         .map_err(map_db)?;
     Ok(StatusCode::CREATED)
+}
+
+// ───────────────────────── Lot AC6 : main courante ─────────────────────────
+
+async fn mc_jour(State(s): State<AppState>, se: EntSession) -> Res<axum::response::Response> {
+    let j = s
+        .ent
+        .main_courante_jour_a(se.etablissement_id, se.user_id, &se.role, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(j))
+}
+
+async fn mc_noter(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<McSaisieDto>,
+) -> Res<(StatusCode, Json<McEntreeDto>)> {
+    let e = s
+        .ent
+        .noter_main_courante_a(se.etablissement_id, se.user_id, &se.role, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(e)))
+}
+
+async fn mc_corriger(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<McSaisieDto>,
+) -> Res<(StatusCode, Json<McEntreeDto>)> {
+    let e = s
+        .ent
+        .corriger_main_courante_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(e)))
+}
+
+async fn mc_suivre(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<McSuiteSaisieDto>,
+) -> Res<(StatusCode, Json<McEntreeDto>)> {
+    let e = s
+        .ent
+        .suivre_main_courante_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(e)))
+}
+
+async fn mc_a_suivre(State(s): State<AppState>, se: EntSession) -> Res<axum::response::Response> {
+    let e = s
+        .ent
+        .main_courante_a_suivre_a(se.etablissement_id, se.user_id, &se.role, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(e))
+}
+
+async fn mc_historique(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(p): Query<Periode>,
+) -> Res<axum::response::Response> {
+    let e = s
+        .ent
+        .main_courante_historique_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            p.du,
+            p.au,
+            Utc::now(),
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(e))
+}
+
+async fn mc_reglage(State(s): State<AppState>, se: EntSession) -> Res<Json<McReglageDto>> {
+    Ok(Json(
+        s.ent
+            .main_courante_reglage(se.etablissement_id, se.user_id, &se.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn mc_regler(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<McReglageDto>,
+) -> Res<Json<McReglageDto>> {
+    Ok(Json(
+        s.ent
+            .regler_main_courante_a(se.etablissement_id, se.user_id, &se.role, &b, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
 }

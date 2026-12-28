@@ -113,6 +113,7 @@ fn FicheDossier(d: StageDto, ecriture: Ecriture) -> impl IntoView {
             </div>
         })}
         <Convention d=d.clone() peut=Signal::derive(peut) ecriture=ecriture/>
+        <super::mobilite::SectionMobilite id=d.id ecriture=ecriture/>
         <section class="stg-groupe" aria-labelledby="stg-h-exigences">
             <h2 id="stg-h-exigences">"Avant de soumettre"</h2>
             <ul class="stg-liste">
@@ -126,7 +127,7 @@ fn FicheDossier(d: StageDto, ecriture: Ecriture) -> impl IntoView {
             </ul>
             {d.soumission_possible.then(|| view! { <p>"Toutes les exigences légales sont remplies : le dossier peut être soumis."</p> })}
             {(!bloquants.is_empty()).then(|| view! {
-                <Alerte niveau=Niveau::Erreur titre="Horaires non conformes à la réglementation">
+                <Alerte niveau=Niveau::Erreur titre="Non conforme à la réglementation">
                     <ul>{bloquants.iter().map(|c| view! { <li>{phrase_controle(c)}</li> }).collect_view()}</ul>
                 </Alerte>
             })}
@@ -140,6 +141,7 @@ fn FicheDossier(d: StageDto, ecriture: Ecriture) -> impl IntoView {
             let pour_fiche = d.clone();
             move || peut().then(|| view! { <FormulaireFiche d=pour_fiche.clone() modifiable=modifiable ecriture=ecriture/> })
         }
+        <super::reglementaire::SectionReglementaire id=d.id modifiable=modifiable ecriture=ecriture/>
         <Horaires d=d.clone() modifiable=modifiable peut=Signal::derive(peut) ecriture=ecriture/>
         <Activites d=d.clone() modifiable=modifiable peut=Signal::derive(peut) ecriture=ecriture/>
         <section class="stg-groupe" aria-labelledby="stg-h-journal">

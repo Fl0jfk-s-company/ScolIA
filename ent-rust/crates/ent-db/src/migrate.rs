@@ -357,14 +357,16 @@ const GARDES_DE_REJEU: &[(&str, &str)] = &[
         END IF;
     END $$",
     ),
-    // 2343 repose `ent_pub_journal_acte_chk` sans les gestes du suivi de lecture, ajoutés par 2344 : une base qui a déjà
-    // réglé un suivi ou relancé une famille refuserait l'ADD. On retire ces lignes de test ; 2344, rejouée ensuite, élargit.
+    // 2343 repose `ent_pub_journal_acte_chk` sans les gestes ajoutés ensuite (2344, 7560, 7561, 7568) : une base d'essai qui
+    // en a déjà journalisé un refuserait l'ADD. On retire ces lignes de test ; les fichiers suivants élargissent la liste.
     (
         "2343_publications_an2a_cycle",
         "DO $$ BEGIN
         IF to_regclass('public.ent_pub_journal') IS NOT NULL THEN
             ALTER TABLE public.ent_pub_journal DISABLE TRIGGER ent_pub_journal_ajout_seul;
-            DELETE FROM public.ent_pub_journal WHERE acte IN ('suivi_regle', 'relancee');
+            DELETE FROM public.ent_pub_journal WHERE acte NOT IN ('creee', 'modifiee', 'apercu', 'publiee', 'retiree', 'lue',
+                'soumise', 'validee', 'renvoyee', 'programmee', 'programmation_annulee', 'reconfirmation_requise',
+                'expiree', 'epinglee', 'desepinglee', 'affichage_regle', 'corrigee');
             ALTER TABLE public.ent_pub_journal ENABLE TRIGGER ent_pub_journal_ajout_seul;
         END IF;
     END $$",

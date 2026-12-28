@@ -6,6 +6,7 @@
 - Module **Mise en sûreté** (`MISE_EN_SURETE` / `miseEnSurete`, ordre 122), visible pour le personnel qui a le droit `accueil.alerte` sur l'établissement ; le serveur juge tout (droit, une seule alerte ouverte par établissement, heures, pas de réouverture d'une alerte levée).
 - Sans alerte : choix de la nature (incendie, intrusion, confinement, évacuation, autre) et interrupteur **Exercice**. Déclencher passe par une confirmation qui dit « alerte réelle » ou « exercice », jamais confondus, et rappelle que le bouton ne prévient pas les secours.
 - Avec une alerte ouverte : nature et heure, compteurs (élèves en classe, internes, visiteurs, pointés en sécurité), liste « à chercher » avec pointage **En sécurité** / **Manquant**, et **Lever l'alerte** (confirmation).
+- Après un déclenchement, encart facultatif « Confirmer avec ma passkey » / « Plus tard » (auteur seul, 30 minutes, `POST /accueil/alerte/{id}/confirmer`) : l'alerte est déjà partie, un échec ne change rien. Le web propose la même chose, avec le mot de passe en plus.
 - Routes : `GET /accueil/alerte`, `POST /accueil/alerte`, `POST /accueil/alerte/{id}/lever`, `GET /accueil/alerte/presents`, `POST /accueil/alerte/pointages` (`contrat/mobile/routes.d/mise_en_surete.txt`). Fixtures dorées produites par un test Rust (`accueil::tests_contrat_mobile`) à partir des types serveur ; le pointage (201 sans corps) est testé par un faux serveur.
 
 ## Sécurité et données

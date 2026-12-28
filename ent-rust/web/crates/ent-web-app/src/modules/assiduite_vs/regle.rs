@@ -83,7 +83,15 @@ pub fn PageRegleAssiduite() -> impl IntoView {
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
             Some(Ok(r)) => view! { <Formulaire regle=r recharger=recharger/> }.into_any(),
         }}
+        <ArretSiDroit/>
     }
+}
+
+/// L'arrêt d'un mois est proposé à qui gère la règle ; le serveur revérifie.
+#[component]
+fn ArretSiDroit() -> impl IntoView {
+    let droits = use_droits_moteur();
+    view! { {move || droits.get().a("assiduite.regle_gerer").then(|| view! { <super::gestes::ArretDuMois/> })} }
 }
 
 #[component]

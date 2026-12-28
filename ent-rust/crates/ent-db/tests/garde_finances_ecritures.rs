@@ -168,6 +168,7 @@ fn ecritures(code: &str) -> Vec<(&'static str, String)> {
 /// à table dynamique fait échouer la garde ; un fichier qui n'écrit plus de table dynamique aussi.
 const OUTILS_GENERIQUES: &[(&str, &str)] = &[
     ("champs_chiffres.rs", "rechiffrement des colonnes scellées par le registre des champs (rotation de clé) : ne change aucune valeur métier, comprend les mandats et l'historique d'IBAN"),
+    ("conservation_suppression_ent.rs", "suppression d'un établissement en fin de contrat (socle 27, L26) : vide toutes ses tables d'après le registre des données, après validation par deux personnes ; aucune écriture métier"),
     ("eleve_fusion.rs", "fusion d'élèves par le registre TABLES_ELEVE : aucune table financière n'y est déplacée (vérifié ci-dessous), les pièces restent sur la fiche facturée"),
     ("internat_conservation.rs", "purge des données de l'internat : liste fixe de tables `ent_internat_*` (vérifié par l'essai du module), jamais une table financière"),
     ("personnels_fiche.rs", "mises à jour de dates et de références sur les tables du socle 6"),

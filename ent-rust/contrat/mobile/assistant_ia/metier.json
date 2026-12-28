@@ -1,0 +1,10 @@
+{
+  "corps": {
+    "mention": "Vous échangez avec un assistant automatique. Vérifiez toujours ce qu'il vous répond avant de l'utiliser.",
+    "mode": "sans_modele",
+    "tache": "documents.pieces_manquantes",
+    "texte": "Pièces attendues :\nAucune pièce ne manque."
+  },
+  "route": "POST /ia/metiers/documents.pieces_manquantes",
+  "statut": 200
+}

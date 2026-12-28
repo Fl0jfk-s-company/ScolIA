@@ -208,6 +208,38 @@ async fn charger(conn: &mut PgConnection, etab: Uuid, eleve: Option<Uuid>, id: O
     }).collect())
 }
 
+/// Affectation tenue en regard d'un accompagnement, dans la table lue par les modules anciens.
+pub(crate) struct EnRegard {
+    pub eleve: Uuid,
+    pub agent: Uuid,
+    pub heures: Option<i16>,
+    pub du: chrono::NaiveDate,
+    pub au: Option<chrono::NaiveDate>,
+    pub acteur: Uuid,
+    pub accompagnement: Uuid,
+    /// Reprise : ligne ancienne. Rien n'est ajouté si elle désigne déjà le compte de l'agent.
+    pub ancien: Option<Uuid>,
+}
+
+pub(crate) async fn tenir_en_regard(conn: &mut sqlx::PgConnection, etab: Uuid, r: &EnRegard) -> Result<(), EntDbError> {
+    let miroir = Uuid::new_v4();
+    let n = sqlx::query(
+        "INSERT INTO ent_aesh_affectation (id, etablissement_id, eleve_id, aesh_nom, aesh_user_id, heures_hebdo, date_debut, date_fin, affecte_par_user_id)
+         SELECT $1, $2, $3, left(btrim(p.nom || ' ' || coalesce(p.prenom, '')), 120), p.user_id, $5, $6, $7, $8
+           FROM ent_agent g JOIN ent_personne p ON p.etablissement_id = g.etablissement_id AND p.id = g.personne_id
+          WHERE g.etablissement_id = $2 AND g.id = $4
+            AND NOT EXISTS (SELECT 1 FROM ent_aesh_affectation a
+                             WHERE a.etablissement_id = $2 AND a.id = $9 AND a.aesh_user_id = p.user_id)")
+        .bind(miroir).bind(etab).bind(r.eleve).bind(r.agent).bind(r.heures).bind(r.du).bind(r.au).bind(r.acteur).bind(r.ancien)
+        .execute(&mut *conn).await.map_err(db)?.rows_affected();
+    if n == 1 {
+        sqlx::query("INSERT INTO ent_inc_reprise (id, etablissement_id, source, source_id, cible_id, eleve_id, par) VALUES ($1, $2, 'aesh', $3, $4, $5, $6)")
+            .bind(Uuid::new_v4()).bind(etab).bind(miroir).bind(r.accompagnement).bind(r.eleve).bind(r.acteur)
+            .execute(&mut *conn).await.map_err(db)?;
+    }
+    Ok(())
+}
+
 impl PgEnt {
     /// Les accompagnements en cours de l'agent (compte) de l'acteur : `(accompagnement, élève)`.
     async fn in4_mes_accompagnements(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<(Uuid, Uuid)>, EntDbError> {
@@ -272,6 +304,11 @@ impl PgEnt {
             }
         }
         ins.map_err(db)?;
+        // Cahier de textes, évaluations, santé et signalements lisent encore `ent_aesh_affectation` : on y tient la même
+        // affectation, marquée pour ne pas être reproposée à la reprise.
+        let heures = Some((a.minutes_notifiees / 60) as i16).filter(|h| (1..=60).contains(h));
+        tenir_en_regard(&mut tx, etab, &EnRegard { eleve: a.eleve_id, agent: a.agent_id, heures, du, au: None, acteur, accompagnement: id, ancien: None })
+            .await?;
         inc_tracer(&mut tx, etab, acteur, role, Some(a.eleve_id), "accompagnement", "creer").await?;
         evenement(&mut tx, etab, types::AFFECTE, id, Some(a.eleve_id), acteur).await?;
         let v = charger(&mut tx, etab, None, Some(id), true).await?.pop().ok_or_else(introuvable)?;
@@ -350,6 +387,13 @@ impl PgEnt {
               WHERE etablissement_id = $1 AND id = $2 AND au IS NULL RETURNING eleve_id")
             .bind(etab).bind(id).bind(jour).bind(&t.motif).fetch_optional(&mut *tx).await.map_err(db)?;
         let eleve = eleve.ok_or_else(introuvable)?;
+        // La fin vaut aussi pour l'affectation lue par les autres modules (ancienne ou tenue en regard), sans rien effacer.
+        sqlx::query(
+            "UPDATE ent_aesh_affectation f SET date_debut = LEAST(f.date_debut, $3::date - 1), date_fin = $3::date - 1
+               FROM ent_inc_reprise r
+              WHERE r.etablissement_id = $1 AND r.source = 'aesh' AND r.cible_id = $2
+                AND f.etablissement_id = r.etablissement_id AND f.id = r.source_id AND (f.date_fin IS NULL OR f.date_fin >= $3)")
+            .bind(etab).bind(id).bind(jour).execute(&mut *tx).await.map_err(db)?;
         inc_tracer(&mut tx, etab, acteur, role, Some(eleve), "accompagnement", "retirer").await?;
         evenement(&mut tx, etab, types::FIN, id, Some(eleve), acteur).await?;
         tx.commit().await.map_err(db)?;

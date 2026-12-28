@@ -52,6 +52,8 @@ pub const ROUTES_ENROLEMENT: &[&str] = &[
     "/auth/passkeys",
     "/auth/passkey/register/start",
     "/auth/passkey/register/finish",
+    // Consigne d'une alerte en cours : aucune donnée sur une personne, et une urgence n'attend pas la passkey.
+    "/portail/session",
 ];
 
 /// Message stable (le client l'utilise pour afficher l'écran d'enrôlement).
