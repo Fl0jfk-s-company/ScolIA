@@ -188,30 +188,6 @@ impl PgEnt {
         Ok(exclu)
     }
 
-    /// Parmi `fils`, ceux dont le sujet ne sort pas de la boîte : fil ou boîte classés C3 (infirmerie, assistante sociale…).
-    async fn ia_fils_sensibles(
-        &self,
-        etab: Uuid,
-        boite: Uuid,
-        fils: &[Uuid],
-    ) -> Result<HashSet<Uuid>, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let ids: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT f.id FROM ent_msg_fil f
-              WHERE f.etablissement_id = $1 AND f.id = ANY($3)
-                AND (f.sensibilite = 'C3' OR EXISTS (SELECT 1 FROM ent_msg_boite b
-                                                      WHERE b.etablissement_id = $1 AND b.id = $2 AND b.sensibilite = 'C3'))",
-        )
-        .bind(etab)
-        .bind(boite)
-        .bind(fils)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
-        tx.commit().await.map_err(db)?;
-        Ok(ids.into_iter().collect())
-    }
-
     /// Élèves nommés dans `texte`, parmi ceux dont la fiche n'est pas cachée à la personne : l'assistant ne confirme jamais la présence
     /// d'un élève protégé. Prénoms et noms de naissance compris.
     async fn ia_eleves_cites(
