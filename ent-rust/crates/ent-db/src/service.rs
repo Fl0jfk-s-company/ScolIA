@@ -108,7 +108,7 @@ use domain_eleve::{
     vue_rdv_famille, AttacherOrdonnancePai,
     GenererCourrierOrientationPsy, GenererResumeFicheSante, Pai, PaiPiece, PaiPieceMeta,
     SignerPaiFamille, UpsertPai,
-    appliquer_regle_niveau_parent, appliquer_regle_regime_parent, normalize_sortie_regime,
+    appliquer_regle_niveau_parent, appliquer_regle_regime_parent,
     plan_controle_sortie_avec_contexte, plan_decider_demande_sortie,
     plan_demander_sortie_exceptionnelle, plan_upsert_autorisation_sortie, plan_upsert_sortie_param,
     plan_upsert_sortie_regle_niveau, plan_upsert_sortie_regle_regime, AutorisationSortie,
