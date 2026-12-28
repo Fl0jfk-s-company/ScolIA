@@ -33,4 +33,12 @@ class CompetencesFamilleTest {
         assertEquals("Langages · 20/11/2026", CompetencesFamille.detail(l[1]))
         assertEquals("02/12/2026", CompetencesFamille.detail(l[0]))
     }
+
+    @Test
+    fun bilan_de_cycle_lu_et_libelle() {
+        val j = """[{"id":"b","cycle":4,"synthese":"Bien","composantes":[{"composante":"MET_APP","niveau":3}],"pris_connaissance":true,"eleve_id":"e"}]"""
+        val l = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString(kotlinx.serialization.builtins.ListSerializer(BilanCycle.serializer()), j)
+        assertEquals(true, l.single().prisConnaissance)
+        assertEquals("Maîtrise satisfaisante", BilansCycle.libelleNiveau(l.single().composantes.single().niveau))
+    }
 }
