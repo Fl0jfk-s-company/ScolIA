@@ -96,3 +96,19 @@ pub struct EnvoiMairieBody {
     pub commune_cog: String,
     pub envoye_le: NaiveDate,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EnvoiDdfipDto {
+    /// Clôture de l'exercice.
+    pub cloture: NaiveDate,
+    /// Trois mois après la clôture.
+    pub echeance: NaiveDate,
+    pub envoye_le: Option<NaiveDate>,
+    pub reference: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct NoterEnvoiDdfipBody {
+    pub envoye_le: NaiveDate,
+    pub reference: Option<String>,
+}

@@ -427,3 +427,25 @@ async fn liste_mairie_par_commune() {
         .flat_map(|c| &c.enfants)
         .any(|e| e.eleve_id == a && e.mouvement.as_deref() == Some("depart")));
 }
+
+#[tokio::test]
+async fn envoi_ddfip_reserve_et_trace() {
+    let Some(ent) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let cast = crate::tests_rls_stricte::seed_supplementaire(&ent).await;
+    let etab = cast.etablissement_id;
+    let prof = ent
+        .ddfip_envoi_for_actor(etab, cast.prof.user_id, "prof", Uuid::new_v4())
+        .await;
+    assert!(
+        matches!(prof, Err(EntDbError::Forbidden)),
+        "réservé à la comptabilité"
+    );
+    assert!(
+        ent.ddfip_envoi_for_actor(etab, cast.direction.user_id, "direction", Uuid::new_v4())
+            .await
+            .is_err(),
+        "exercice inconnu"
+    );
+}

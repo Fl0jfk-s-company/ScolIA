@@ -920,6 +920,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_cg_engagement", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_engagement_mouvement", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_entite", "comptabilite", Portee::Etablissement),
+    t("ent_cg_envoi_ddfip", "comptabilite", Portee::Etablissement),
     t("ent_cg_etat_annuel", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_etat_annuel_ligne", "comptabilite", Portee::Etablissement).export().exc(Exception::SansHorodatage, "ligne figée d'un état : l'horodatage est porté par `ent_cg_etat_annuel`"),
     t("ent_cg_etat_rapprochement", "comptabilite", Portee::Etablissement).export(),

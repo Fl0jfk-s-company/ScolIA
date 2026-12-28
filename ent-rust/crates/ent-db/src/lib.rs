@@ -75,6 +75,7 @@ pub mod discipline_d6;
 pub mod discipline_d8;
 pub mod discipline_d9;
 pub mod discipline_d10;
+pub mod envoi_ddfip;
 pub mod honorabilite;
 pub mod listes_mairie;
 pub mod prevention;
