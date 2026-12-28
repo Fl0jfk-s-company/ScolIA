@@ -42,7 +42,8 @@ comptabilité analytique existante.
 
 ## 4. Registre public d'accessibilité (migration 7933)
 Code de la construction et de l'habitation, art. R164-6 ; [arrêté du 19 avril 2017](https://www.drome.gouv.fr/contenu/telechargement/10292/82408/file/arrete_du_19_avril_2017_fixant_le_contenu_et_les_modalites_de_diffusion_et_de_mise_a_jour_du_registre_public_d_accessibilite___legifrance.pdf)
-(copie préfectorale lue, résumée ; version en vigueur non vérifiée) : consultable au point d'accueil ; neuf pièces ou
+(copie préfectorale lue, résumée ; version en vigueur non vérifiée) : consultable au point d'accueil ; les prestations fournies
+(art. R164-6, 1°), neuf pièces ou
 informations pour tout établissement recevant du public, plus l'attestation annuelle de formation à l'accueil en
 catégories 1 à 4.
 

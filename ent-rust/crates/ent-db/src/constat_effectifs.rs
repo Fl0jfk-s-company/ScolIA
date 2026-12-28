@@ -19,6 +19,7 @@ const SANS_NIVEAU: &str = "Niveau non renseigné";
 
 #[derive(sqlx::FromRow)]
 struct Ligne {
+    eleve_id: Uuid,
     situation: String,
     commune_cog: Option<String>,
     commune: Option<String>,
@@ -149,10 +150,10 @@ impl PgEnt {
             .find(|c| c.id == id)
             .ok_or_else(crate::vie_scolaire::introuvable)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        // Le nom n'est pas figé : il est lu au dossier. Un élève devenu confidentiel depuis le constat n'est plus nommé.
+        // Le nom n'est pas figé : il est lu au dossier. Un élève dont le dossier ou l'adresse est devenu protégé depuis le
+        // constat n'est plus nommé, ni rattaché à une commune.
         let lignes: Vec<Ligne> = sqlx::query_as(
-            "SELECT CASE WHEN ent_eleve_confidentiel($1, l.eleve_id) THEN 'a_part' ELSE l.situation END AS situation,
-                    l.commune_cog, l.commune, l.niveau, e.nom, e.prenom, e.date_naissance
+            "SELECT l.eleve_id, l.situation, l.commune_cog, l.commune, l.niveau, e.nom, e.prenom, e.date_naissance
                FROM ent_eff_ligne l
                JOIN ent_eleve e ON e.etablissement_id = l.etablissement_id AND e.id = l.eleve_id
               WHERE l.etablissement_id = $1 AND l.constat_id = $2
@@ -163,11 +164,17 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let ids: Vec<Uuid> = lignes.iter().map(|l| l.eleve_id).collect();
+        let caches = dossiers_a_part(&mut tx, etab, &ids).await?;
         tx.commit().await.map_err(db)?;
 
         let mut communes: BTreeMap<String, CommuneConstatDto> = BTreeMap::new();
         let (mut alternance, mut sans_commune, mut a_part) = (Vec::new(), Vec::new(), 0_i64);
         for l in lignes {
+            if caches.contains(&l.eleve_id) {
+                a_part += 1;
+                continue;
+            }
             let eleve = EleveConstatDto {
                 nom: l.nom,
                 prenom: l.prenom,
