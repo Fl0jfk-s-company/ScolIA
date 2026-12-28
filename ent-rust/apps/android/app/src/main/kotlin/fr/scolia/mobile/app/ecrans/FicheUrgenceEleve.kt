@@ -92,7 +92,7 @@ fun EcranFicheUrgence(modele: AppModele) {
             ) { Text("Ouvrir la fiche") }
         } else {
             Text(listOfNotNull("${f.prenom} ${f.nom}", f.classe).joinToString(" · "), Modifier.testTag("urgence-fiche"), style = MaterialTheme.typography.titleLarge)
-            f.dateNaissance?.let { Text("Né(e) le $it") }
+            f.dateNaissance?.let { Text("Né(e) le ${Sorties.date(it)}") }
             f.contraintes.forEach { Text(it.libelle, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error) }
             if (f.trousseUrgence) Text("Trousse d'urgence : ${f.trousseLieu}")
             Text(f.consigneGenerale)
@@ -101,7 +101,7 @@ fun EcranFicheUrgence(modele: AppModele) {
             listOf("Responsables" to f.responsables, "Contacts" to f.contacts).forEach { (titre, liste) ->
                 if (liste.isNotEmpty()) Text(titre, style = MaterialTheme.typography.titleMedium)
                 liste.forEach { p ->
-                    Text("${p.nom} · ${p.relation}${if (p.peutRecuperer) " · peut le ou la récupérer" else ""}")
+                    Text(FicheUrgenceEleve.detailPersonne(p))
                     listOfNotNull(p.telephone, p.telephone2).forEach { tel ->
                         TextButton(onClick = { appeler(tel) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(tel) }
                     }

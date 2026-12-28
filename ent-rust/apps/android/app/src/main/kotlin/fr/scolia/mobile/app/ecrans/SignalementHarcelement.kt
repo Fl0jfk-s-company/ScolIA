@@ -45,14 +45,15 @@ import kotlinx.coroutines.launch
 
 // Socle 13 : signaler un harcèlement. Rien n'est gardé sur le téléphone.
 
-val ecranSignalementHarcelement = EcranDeclare(SignalementHarcelement.MODULE) { m, c, _ -> EcranSignalementHarcelement(m, c.espace.profil == Profil.PERSONNEL) }
+val ecranSignalementHarcelement = EcranDeclare(SignalementHarcelement.MODULE) { m, c, _ -> EcranSignalementHarcelement(m, c.espace.profil) }
 
 @Composable
-fun EcranSignalementHarcelement(modele: AppModele, personnel: Boolean) {
+fun EcranSignalementHarcelement(modele: AppModele, profil: Profil) {
     var nature by remember { mutableStateOf<String?>(null) }
     var cadre by remember { mutableStateOf<String?>(null) }
     var recit by remember { mutableStateOf("") }
     var eleve by remember { mutableStateOf<EleveCherche?>(null) }
+    var enfant by remember { mutableStateOf<String?>(null) }
     var anonyme by remember { mutableStateOf(false) }
     var temoin by remember { mutableStateOf(false) }
     var erreur by remember { mutableStateOf<String?>(null) }
@@ -79,9 +80,18 @@ fun EcranSignalementHarcelement(modele: AppModele, personnel: Boolean) {
                 FilterChip(selected = cadre == code, onClick = { cadre = code }, label = { Text(libelle) }, modifier = Modifier.heightIn(min = 48.dp))
             }
             OutlinedTextField(recit, { recit = it }, label = { Text("Les faits") }, minLines = 4, modifier = Modifier.fillMaxWidth().testTag("harcelement-recit"))
-            if (personnel) {
+            if (profil == Profil.PERSONNEL) {
                 Text("Élève concerné (facultatif)", style = MaterialTheme.typography.titleMedium)
                 ChoixEleve(modele, eleve, { eleve = it }, "harcelement")
+            }
+            if (profil == Profil.FAMILLE) {
+                Text("Votre enfant concerné (facultatif)", style = MaterialTheme.typography.titleMedium)
+                Chargeur("harcelement-enfants", modele::sessionPerdue, { modele.lecteur!!.lire(Chemins.ENFANTS, Chemins.listeEnfants) }) { enfants, _ ->
+                    FilterChip(selected = enfant == null, onClick = { enfant = null }, label = { Text("Je ne le précise pas") }, modifier = Modifier.heightIn(min = 48.dp))
+                    enfants.forEach { e ->
+                        FilterChip(selected = enfant == e.id, onClick = { enfant = e.id }, label = { Text("${e.prenom} ${e.nom}") }, modifier = Modifier.heightIn(min = 48.dp))
+                    }
+                }
             }
             listOf(Triple("J'en suis témoin", temoin, { temoin = !temoin }), Triple("Ne pas donner mon nom", anonyme, { anonyme = !anonyme })).forEach { (libelle, coche, basculer) ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Checkbox, onClick = basculer), verticalAlignment = Alignment.CenterVertically) {
@@ -103,12 +113,12 @@ fun EcranSignalementHarcelement(modele: AppModele, personnel: Boolean) {
             Lecture(modele.client!!.mesSignalementsHarcelement(), false, System.currentTimeMillis())
         }) { liste, _ ->
             if (liste.isNotEmpty()) Text("Mes signalements", style = MaterialTheme.typography.titleMedium)
-            liste.forEach { s -> Text("${s.numero} · ${SignalementHarcelement.libelleNature(s.nature)} · reçu le ${s.recuLe.take(10)}") }
+            liste.forEach { s -> Text("${s.numero} · ${SignalementHarcelement.libelleNature(s.nature)} · reçu le ${Sorties.dateHeure(s.recuLe)}") }
         }
     }
     if (confirmer) Confirmation("Envoyer ce signalement ?", "Il est transmis aux personnes chargées de le traiter.", "Envoyer", "harcelement-confirmer", { confirmer = false }) {
         confirmer = false
-        val corps = SaisieSignalement(nature ?: return@Confirmation, cadre ?: return@Confirmation, recit.trim(), eleve?.id, anonyme, temoin)
+        val corps = SaisieSignalement(nature ?: return@Confirmation, cadre ?: return@Confirmation, recit.trim(), eleve?.id ?: enfant, anonyme, temoin)
         envoi = true
         portee.launch {
             var recu: AccuseSignalement? = null
@@ -118,7 +128,7 @@ fun EcranSignalementHarcelement(modele: AppModele, personnel: Boolean) {
             envoi = false
             val r = recu ?: return@launch
             accuse = r
-            nature = null; cadre = null; recit = ""; eleve = null; anonyme = false; temoin = false
+            nature = null; cadre = null; recit = ""; eleve = null; enfant = null; anonyme = false; temoin = false
             version++
         }
     }

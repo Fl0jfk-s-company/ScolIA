@@ -4,15 +4,16 @@ import SwiftUI
 
 // Socle 13 : signaler un harcèlement. Rien n'est gardé sur le téléphone.
 
-let ecranSignalementHarcelement = EcranDeclare(.signalementHarcelement) { EcranSignalementHarcelement(modele: $0.modele, personnel: $0.espace.profil == .personnel) }
+let ecranSignalementHarcelement = EcranDeclare(.signalementHarcelement) { EcranSignalementHarcelement(modele: $0.modele, profil: $0.espace.profil) }
 
 struct EcranSignalementHarcelement: View {
     let modele: AppModele
-    let personnel: Bool
+    let profil: Profil
     @State private var nature: String?
     @State private var cadre: String?
     @State private var recit = ""
     @State private var eleve: EleveCherche?
+    @State private var enfant: String?
     @State private var anonyme = false
     @State private var temoin = false
     @State private var erreur: String?
@@ -35,7 +36,7 @@ struct EcranSignalementHarcelement: View {
             }) { liste, _ in
                 if !liste.isEmpty { Text("Mes signalements").font(.headline) }
                 ForEach(liste) { s in
-                    Text("\(s.numero) · \(SignalementHarcelement.libelleNature(s.nature)) · reçu le \(String(s.recuLe.prefix(10)))")
+                    Text("\(s.numero) · \(SignalementHarcelement.libelleNature(s.nature)) · reçu le \(Individu.dateHeure(s.recuLe))")
                 }
             }
         }
@@ -62,8 +63,18 @@ struct EcranSignalementHarcelement: View {
             }
             TextField("Les faits", text: $recit, axis: .vertical).lineLimit(4...10)
         }
-        if personnel {
+        if profil == .personnel {
             Section("Élève concerné (facultatif)") { ChoixEleve(modele: modele, eleve: $eleve, prefixe: "harcelement") }
+        }
+        if profil == .famille {
+            Section("Votre enfant concerné (facultatif)") {
+                Chargeur(modele: modele, cle: "harcelement-enfants", charger: { try await modele.lecteur!.lire(Chemins.enfants, [EnfantFamille].self) }) { enfants, _ in
+                    Picker("Enfant", selection: $enfant) {
+                        Text("Je ne le précise pas").tag(String?.none)
+                        ForEach(enfants) { Text("\($0.prenom) \($0.nom)").tag(String?.some($0.id)) }
+                    }
+                }
+            }
         }
         Section {
             Toggle("J'en suis témoin", isOn: $temoin)
@@ -81,7 +92,7 @@ struct EcranSignalementHarcelement: View {
     private func envoyer() async {
         guard let n = nature, let c = cadre else { return }
         let corps = SaisieSignalement(nature: n, cadre: c, recit: recit.trimmingCharacters(in: .whitespacesAndNewlines),
-                                      eleveId: eleve?.id, anonyme: anonyme, temoin: temoin)
+                                      eleveId: eleve?.id ?? enfant, anonyme: anonyme, temoin: temoin)
         envoi = true
         defer { envoi = false }
         var recu: AccuseSignalement?
@@ -92,7 +103,7 @@ struct EcranSignalementHarcelement: View {
         }
         guard let r = recu else { return }
         accuse = r
-        nature = nil; cadre = nil; recit = ""; eleve = nil; anonyme = false; temoin = false
+        nature = nil; cadre = nil; recit = ""; eleve = nil; enfant = nil; anonyme = false; temoin = false
         version += 1
     }
 }

@@ -1,6 +1,7 @@
 import Foundation
 
-// « Objets confisqués » (socle 13, D2). Miroir de `Confiscations.kt`. Chacun voit les siens ; la vie scolaire voit tout.
+// « Objets confisqués » (socle 13, D2). Miroir de `Confiscations.kt`. Chacun voit les siens ; la vie scolaire voit tout
+// et peut rendre sans avoir le droit de confisquer.
 
 public extension Module {
     static let confiscations = Module(id: "confiscations", titre: "Objets confisqués", ordre: 237, symbole: "archivebox")
@@ -44,7 +45,9 @@ public extension ApiClient {
 }
 
 public enum Confiscations {
-    public static let declaration = DeclarationModule(.confiscations) { c in c.profil == .personnel && c.a("punitions.donner") }
+    public static let declaration = DeclarationModule(.confiscations) { c in
+        c.profil == .personnel && (c.a("punitions.donner") || MesPunitions.voitASuivre(c.droits))
+    }
 
     public static let objets: [(String, String)] = [
         ("telephone", "Téléphone"),
@@ -60,9 +63,14 @@ public enum Confiscations {
     public static func libelleObjet(_ code: String) -> String { objets.first { $0.0 == code }?.1 ?? code }
     public static func libelleRemise(_ code: String) -> String { remises.first { $0.0 == code }?.1 ?? code }
 
-    public static func erreur(eleveId: String?, description: String) -> String? {
+    /// Le serveur refuse ces objets sans description (`Refus::DescriptionObligatoire`).
+    public static func descriptionObligatoire(_ objet: String) -> Bool { objet == "autre" || objet == "objet_dangereux" }
+
+    public static func erreur(eleveId: String?, objet: String, description: String) -> String? {
         if eleveId == nil { return "Choisissez l'élève." }
-        if description.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count > descriptionMax {
+        let d = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        if d.isEmpty && descriptionObligatoire(objet) { return "Décrivez l'objet." }
+        if d.unicodeScalars.count > descriptionMax {
             return "Description : \(descriptionMax) caractères au plus."
         }
         return nil

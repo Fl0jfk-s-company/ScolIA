@@ -44,7 +44,7 @@ struct EcranFicheUrgence: View {
     private func contenu(_ f: FicheUrgenceVue) -> some View {
         Section {
             Text(["\(f.prenom) \(f.nom)", f.classe].compactMap { $0 }.joined(separator: " · ")).font(.title2).accessibilityIdentifier("urgence-fiche")
-            if let n = f.dateNaissance { Text("Né(e) le \(n)") }
+            if let n = f.dateNaissance { Text("Né(e) le \(NotesFrais.jour(n))") }
             ForEach(Array(f.contraintes.enumerated()), id: \.offset) { _, c in Text(c.libelle).font(.headline).foregroundStyle(.red) }
             if f.trousseUrgence { Text("Trousse d'urgence : \(f.trousseLieu)") }
             Text(f.consigneGenerale)
@@ -62,7 +62,7 @@ struct EcranFicheUrgence: View {
             Section(titre) {
                 ForEach(Array(liste.enumerated()), id: \.offset) { _, p in
                     VStack(alignment: .leading) {
-                        Text("\(p.nom) · \(p.relation)\(p.peutRecuperer ? " · peut le ou la récupérer" : "")")
+                        Text(FicheUrgenceEleve.detailPersonne(p))
                         ForEach([p.telephone, p.telephone2].compactMap { $0 }, id: \.self) { tel in
                             Button(tel) { appeler(tel) }.buttonStyle(.borderless)
                         }

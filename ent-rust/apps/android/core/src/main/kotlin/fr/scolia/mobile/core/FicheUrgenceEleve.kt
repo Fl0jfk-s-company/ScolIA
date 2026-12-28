@@ -25,6 +25,19 @@ object FicheUrgenceEleve {
     const val AVERTISSEMENT = "Cet accès est enregistré avec son motif et l'infirmerie en est informée. Ouvrez la fiche seulement en cas d'urgence."
     const val MESSAGE_COUPURE = "Pas de réseau : appelez le 15, puis l'accueil de l'établissement."
 
+    /** Lien d'un responsable (code du serveur) en clair ; un contact est saisi en texte libre et reste tel quel. */
+    fun libelleRelation(relation: String) = when (relation) {
+        "mere" -> "Mère"
+        "pere" -> "Père"
+        "tuteur" -> "Tuteur"
+        "autre" -> "Autre responsable"
+        else -> relation
+    }
+
+    /** Le refus est écrit en toutes lettres : on ne remet pas un élève à quelqu'un sur un oubli de lecture. */
+    fun detailPersonne(p: PersonneAPrevenir): String =
+        "${p.nom} · ${libelleRelation(p.relation)} · ${if (p.peutRecuperer) "peut venir le chercher" else "ne peut pas venir le chercher"}"
+
     /** Numéro composable : chiffres et « + » seulement ; `null` s'il n'en reste pas assez. */
     fun composable(telephone: String): String? =
         telephone.filter { it.isDigit() || it == '+' }.takeIf { it.length >= 3 }

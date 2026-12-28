@@ -60,6 +60,22 @@ public enum FicheUrgenceEleve {
     public static let avertissement = "Cet accès est enregistré avec son motif et l'infirmerie en est informée. Ouvrez la fiche seulement en cas d'urgence."
     public static let messageCoupure = "Pas de réseau : appelez le 15, puis l'accueil de l'établissement."
 
+    /// Lien d'un responsable (code du serveur) en clair ; un contact est saisi en texte libre et reste tel quel.
+    public static func libelleRelation(_ relation: String) -> String {
+        switch relation {
+        case "mere": return "Mère"
+        case "pere": return "Père"
+        case "tuteur": return "Tuteur"
+        case "autre": return "Autre responsable"
+        default: return relation
+        }
+    }
+
+    /// Le refus est écrit en toutes lettres : on ne remet pas un élève à quelqu'un sur un oubli de lecture.
+    public static func detailPersonne(_ p: PersonneAPrevenir) -> String {
+        "\(p.nom) · \(libelleRelation(p.relation)) · \(p.peutRecuperer ? "peut venir le chercher" : "ne peut pas venir le chercher")"
+    }
+
     /// Numéro composable : chiffres et « + » seulement ; `nil` s'il n'en reste pas assez.
     public static func composable(_ telephone: String) -> String? {
         let n = telephone.filter { $0.isNumber || $0 == "+" }

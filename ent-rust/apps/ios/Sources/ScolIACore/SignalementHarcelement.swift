@@ -67,7 +67,7 @@ public enum SignalementHarcelement {
         ("autre", "Ailleurs"),
     ]
 
-    public static let urgence = "En cas de danger immédiat, appelez le 17 ou le 112. Pour le harcèlement entre élèves, le 3018 et le 3020 sont gratuits."
+    public static let urgence = "En cas de danger immédiat, appelez le 17 ou le 112. Pour le harcèlement entre élèves, le 3018 est gratuit et confidentiel."
     public static let messageCoupure = "Le signalement n'est peut-être pas parti. Réessayez : il ne sera pas envoyé deux fois."
     private static let recitMax = 4000
 

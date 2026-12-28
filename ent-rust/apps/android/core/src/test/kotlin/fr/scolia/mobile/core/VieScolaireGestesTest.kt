@@ -31,9 +31,27 @@ class VieScolaireGestesTest {
         assertEquals("Indiquez où cela se passe.", SignalementHarcelement.erreur("menace", null, "x"))
         assertEquals("Racontez les faits.", SignalementHarcelement.erreur("menace", "trajet", "  "))
         assertEquals("Récit : 4000 caractères au plus.", SignalementHarcelement.erreur("menace", "trajet", "a".repeat(4001)))
-        assertNull(Confiscations.erreur("e", ""))
-        assertEquals("Choisissez l'élève.", Confiscations.erreur(null, ""))
-        assertEquals("Description : 200 caractères au plus.", Confiscations.erreur("e", "a".repeat(201)))
+        assertNull(Confiscations.erreur("e", "telephone", ""))
+        assertEquals("Choisissez l'élève.", Confiscations.erreur(null, "telephone", ""))
+        assertEquals("Description : 200 caractères au plus.", Confiscations.erreur("e", "telephone", "a".repeat(201)))
+        for (o in listOf("autre", "objet_dangereux")) {
+            assertEquals("Décrivez l'objet.", Confiscations.erreur("e", o, "  "))
+            assertNull(Confiscations.erreur("e", o, "un briquet"))
+        }
+    }
+
+    @Test
+    fun vie_scolaire_rend_les_objets_sans_droit_de_confisquer() {
+        assertEquals(true, visible(Confiscations.DECLARATION, Profil.PERSONNEL, Droit("discipline.retenues.gerer", "etablissement")))
+        assertEquals(false, visible(Confiscations.DECLARATION, Profil.PERSONNEL, Droit("discipline.retenues.gerer", "mes_classes")))
+        assertEquals(false, visible(Confiscations.DECLARATION, Profil.PERSONNEL))
+    }
+
+    @Test
+    fun fiche_urgence_dit_qui_ne_peut_pas_venir_chercher() {
+        assertEquals("A. Roy · Mère · peut venir le chercher", FicheUrgenceEleve.detailPersonne(PersonneAPrevenir("A. Roy", "mere", peutRecuperer = true)))
+        assertEquals("B. Roy · Père · ne peut pas venir le chercher", FicheUrgenceEleve.detailPersonne(PersonneAPrevenir("B. Roy", "pere")))
+        assertEquals("voisine", FicheUrgenceEleve.libelleRelation("voisine"))
     }
 
     @Test

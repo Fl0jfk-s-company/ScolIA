@@ -62,7 +62,7 @@ fun EcranMesPunitions(modele: AppModele, suivi: Boolean) {
         }) { liste, _ ->
             if (liste.isNotEmpty()) Text("Retenues à suivre", style = MaterialTheme.typography.titleMedium)
             liste.forEach { p ->
-                Text("${p.eleveNom} · ${MesPunitions.libelleEtat(p.etat)} · donnée le ${p.donneeLe.take(10)}")
+                Text("${p.eleveNom} · ${MesPunitions.libelleEtat(p.etat)} · donnée le ${Sorties.dateHeure(p.donneeLe)}")
                 TextButton(onClick = { aConfirmer = p.punitionId to p.eleveNom }, modifier = Modifier.heightIn(min = 48.dp).testTag("punition-faite-${p.punitionId}")) { Text("Marquer faite") }
                 HorizontalDivider()
             }
@@ -74,7 +74,7 @@ fun EcranMesPunitions(modele: AppModele, suivi: Boolean) {
             if (liste.isEmpty()) Text("Aucune punition donnée.")
             MesPunitions.trier(liste).forEach { p ->
                 Text("${p.eleveNom} · ${p.typeLibelle}", style = MaterialTheme.typography.titleSmall)
-                Text(listOfNotNull(MesPunitions.libelleEtat(p.etat), p.echeance?.let { "pour le $it" }, p.seanceLieu).joinToString(" · "))
+                Text(listOfNotNull(MesPunitions.libelleEtat(p.etat), p.echeance?.let { "pour le ${Sorties.date(it)}" }, p.seanceLieu).joinToString(" · "))
                 p.motifFamille?.let { Text(it) }
                 p.travail?.let { Text("Travail : $it") }
                 if (MesPunitions.peutMarquerFaite(p.etat)) {

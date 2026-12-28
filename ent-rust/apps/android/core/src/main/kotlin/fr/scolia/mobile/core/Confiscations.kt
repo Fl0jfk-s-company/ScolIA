@@ -6,12 +6,14 @@ import kotlinx.serialization.builtins.ListSerializer
 
 /**
  * « Objets confisqués » (socle 13, D2) : noter l'objet retiré à un élève au moment même, puis le rendre. Chacun voit les
- * siens ; la vie scolaire voit tout (le serveur décide). Sources : `ent-db/src/discipline_d2.rs`. Miroir : `Confiscations.swift`.
+ * siens ; la vie scolaire voit tout (le serveur décide) et peut rendre sans avoir le droit de confisquer. Sources : `ent-db/src/discipline_d2.rs`. Miroir : `Confiscations.swift`.
  */
 object Confiscations {
     val MODULE = Module("CONFISCATIONS", "Objets confisqués", 237, "liste")
 
-    val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.PERSONNEL && c.a("punitions.donner") }
+    val DECLARATION: DeclarationModule = declarer(MODULE) { c ->
+        c.profil == Profil.PERSONNEL && (c.a("punitions.donner") || MesPunitions.voitASuivre(c.droits))
+    }
 
     val OBJETS = listOf(
         "telephone" to "Téléphone",
@@ -27,9 +29,13 @@ object Confiscations {
     fun libelleObjet(code: String) = OBJETS.firstOrNull { it.first == code }?.second ?: code
     fun libelleRemise(code: String) = REMISES.firstOrNull { it.first == code }?.second ?: code
 
-    fun erreur(eleveId: String?, description: String): String? {
+    /** Le serveur refuse ces objets sans description (`Refus::DescriptionObligatoire`). */
+    fun descriptionObligatoire(objet: String) = objet == "autre" || objet == "objet_dangereux"
+
+    fun erreur(eleveId: String?, objet: String, description: String): String? {
         if (eleveId == null) return "Choisissez l'élève."
         val d = description.trim()
+        if (d.isEmpty() && descriptionObligatoire(objet)) return "Décrivez l'objet."
         if (d.codePointCount(0, d.length) > DESCRIPTION_MAX) return "Description : $DESCRIPTION_MAX caractères au plus."
         return null
     }

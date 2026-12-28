@@ -28,7 +28,7 @@ struct EcranMesPunitions: View {
                     if !liste.isEmpty { Text("Retenues à suivre").font(.headline) }
                     ForEach(liste) { p in
                         VStack(alignment: .leading) {
-                            Text("\(p.eleveNom) · \(MesPunitions.libelleEtat(p.etat)) · donnée le \(String(p.donneeLe.prefix(10)))")
+                            Text("\(p.eleveNom) · \(MesPunitions.libelleEtat(p.etat)) · donnée le \(Individu.dateHeure(p.donneeLe))")
                             Button("Marquer faite") { aConfirmer = PunitionChoisie(id: p.punitionId, nom: p.eleveNom) }
                                 .buttonStyle(.borderless)
                         }
@@ -43,7 +43,7 @@ struct EcranMesPunitions: View {
                 ForEach(MesPunitions.trier(liste)) { p in
                     VStack(alignment: .leading) {
                         Text("\(p.eleveNom) · \(p.typeLibelle)").font(.subheadline.bold())
-                        Text([MesPunitions.libelleEtat(p.etat), p.echeance.map { "pour le \($0)" }, p.seanceLieu].compactMap { $0 }.joined(separator: " · "))
+                        Text([MesPunitions.libelleEtat(p.etat), p.echeance.map { "pour le \(NotesFrais.jour($0))" }, p.seanceLieu].compactMap { $0 }.joined(separator: " · "))
                         if let m = p.motifFamille { Text(m) }
                         if let t = p.travail { Text("Travail : \(t)") }
                         if MesPunitions.peutMarquerFaite(p.etat) {

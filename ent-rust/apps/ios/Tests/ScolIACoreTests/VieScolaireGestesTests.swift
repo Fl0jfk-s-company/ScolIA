@@ -26,9 +26,27 @@ final class VieScolaireGestesTests: XCTestCase {
         XCTAssertEqual(SignalementHarcelement.erreur(nature: "menace", cadre: nil, recit: "x"), "Indiquez où cela se passe.")
         XCTAssertEqual(SignalementHarcelement.erreur(nature: "menace", cadre: "trajet", recit: "  "), "Racontez les faits.")
         XCTAssertEqual(SignalementHarcelement.erreur(nature: "menace", cadre: "trajet", recit: String(repeating: "a", count: 4001)), "Récit : 4000 caractères au plus.")
-        XCTAssertNil(Confiscations.erreur(eleveId: "e", description: ""))
-        XCTAssertEqual(Confiscations.erreur(eleveId: nil, description: ""), "Choisissez l'élève.")
-        XCTAssertEqual(Confiscations.erreur(eleveId: "e", description: String(repeating: "a", count: 201)), "Description : 200 caractères au plus.")
+        XCTAssertNil(Confiscations.erreur(eleveId: "e", objet: "telephone", description: ""))
+        XCTAssertEqual(Confiscations.erreur(eleveId: nil, objet: "telephone", description: ""), "Choisissez l'élève.")
+        XCTAssertEqual(Confiscations.erreur(eleveId: "e", objet: "telephone", description: String(repeating: "a", count: 201)), "Description : 200 caractères au plus.")
+        for o in ["autre", "objet_dangereux"] {
+            XCTAssertEqual(Confiscations.erreur(eleveId: "e", objet: o, description: "  "), "Décrivez l'objet.")
+            XCTAssertNil(Confiscations.erreur(eleveId: "e", objet: o, description: "un briquet"))
+        }
+    }
+
+    func testVieScolaireRendLesObjetsSansDroitDeConfisquer() {
+        XCTAssertTrue(visible(Confiscations.declaration, .personnel, [Droit(action: "discipline.retenues.gerer", portee: "etablissement")]))
+        XCTAssertFalse(visible(Confiscations.declaration, .personnel, [Droit(action: "discipline.retenues.gerer", portee: "mes_classes")]))
+        XCTAssertFalse(visible(Confiscations.declaration, .personnel))
+    }
+
+    func testFicheUrgenceDitQuiNePeutPasVenirChercher() {
+        let mere = PersonneAPrevenir(nom: "A. Roy", relation: "mere", telephone: nil, telephone2: nil, peutRecuperer: true)
+        let pere = PersonneAPrevenir(nom: "B. Roy", relation: "pere", telephone: nil, telephone2: nil, peutRecuperer: false)
+        XCTAssertEqual(FicheUrgenceEleve.detailPersonne(mere), "A. Roy · Mère · peut venir le chercher")
+        XCTAssertEqual(FicheUrgenceEleve.detailPersonne(pere), "B. Roy · Père · ne peut pas venir le chercher")
+        XCTAssertEqual(FicheUrgenceEleve.libelleRelation("voisine"), "voisine")
     }
 
     func testCleGardeeQuandLaDemandeADejaAbouti() {

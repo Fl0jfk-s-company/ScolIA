@@ -4,10 +4,11 @@ import SwiftUI
 
 // Socle 13 : objets confisqués, notés sur le vif puis rendus.
 
-let ecranConfiscations = EcranDeclare(.confiscations) { EcranConfiscations(modele: $0.modele) }
+let ecranConfiscations = EcranDeclare(.confiscations) { EcranConfiscations(modele: $0.modele, peutConfisquer: $0.espace.punit) }
 
 struct EcranConfiscations: View {
     let modele: AppModele
+    let peutConfisquer: Bool
     @State private var eleve: EleveCherche?
     @State private var objet = "telephone"
     @State private var remise = "eleve_fin_journee"
@@ -19,17 +20,21 @@ struct EcranConfiscations: View {
 
     var body: some View {
         List {
-            Section("Élève") { ChoixEleve(modele: modele, eleve: $eleve, prefixe: "confiscation") }
-            Section("Objet") {
-                Picker("Objet", selection: $objet) {
-                    ForEach(Confiscations.objets, id: \.0) { code, libelle in Text(libelle).tag(code) }
+            if peutConfisquer {
+                Section("Élève") { ChoixEleve(modele: modele, eleve: $eleve, prefixe: "confiscation") }
+                Section("Objet") {
+                    Picker("Objet", selection: $objet) {
+                        ForEach(Confiscations.objets, id: \.0) { code, libelle in Text(libelle).tag(code) }
+                    }
+                    Picker("Sera rendu", selection: $remise) {
+                        ForEach(Confiscations.remises, id: \.0) { code, libelle in Text(libelle).tag(code) }
+                    }
+                    TextField(Confiscations.descriptionObligatoire(objet) ? "Description" : "Description (facultatif)", text: $description, axis: .vertical)
+                    if let e = erreur { MessageErreur(texte: e) }
+                    Button("Noter la confiscation") { Task { await noter() } }.disabled(envoi)
                 }
-                Picker("Sera rendu", selection: $remise) {
-                    ForEach(Confiscations.remises, id: \.0) { code, libelle in Text(libelle).tag(code) }
-                }
-                TextField("Description (facultatif)", text: $description, axis: .vertical)
-                if let e = erreur { MessageErreur(texte: e) }
-                Button("Noter la confiscation") { Task { await noter() } }.disabled(envoi)
+            } else if let e = erreur {
+                MessageErreur(texte: e)
             }
             Section("À rendre") {
                 Chargeur(modele: modele, cle: "confiscations#\(version)", charger: {
@@ -39,7 +44,7 @@ struct EcranConfiscations: View {
                     ForEach(liste) { o in
                         VStack(alignment: .leading) {
                             Text("\(o.eleveNom) · \(Confiscations.libelleObjet(o.objet))").font(.subheadline.bold())
-                            Text([o.description, "le \(String(o.confisqueLe.prefix(10)))", Confiscations.libelleRemise(o.remisePrevue)].compactMap { $0 }.joined(separator: " · "))
+                            Text([o.description, "le \(Individu.dateHeure(o.confisqueLe))", Confiscations.libelleRemise(o.remisePrevue)].compactMap { $0 }.joined(separator: " · "))
                             Button("Rendre") { aRendre = o }.buttonStyle(.borderless)
                         }
                     }
@@ -57,7 +62,7 @@ struct EcranConfiscations: View {
 
     @MainActor
     private func noter() async {
-        erreur = Confiscations.erreur(eleveId: eleve?.id, description: description)
+        erreur = Confiscations.erreur(eleveId: eleve?.id, objet: objet, description: description)
         guard erreur == nil, let e = eleve else { return }
         let d = description.trimmingCharacters(in: .whitespacesAndNewlines)
         let corps = SaisieConfiscation(eleveId: e.id, objet: objet, description: d.isEmpty ? nil : d, remisePrevue: remise)

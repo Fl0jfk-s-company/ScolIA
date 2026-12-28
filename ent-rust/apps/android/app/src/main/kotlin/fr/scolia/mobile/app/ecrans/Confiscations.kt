@@ -45,10 +45,10 @@ import kotlinx.coroutines.launch
 
 // Socle 13 : objets confisqués, notés sur le vif puis rendus.
 
-val ecranConfiscations = EcranDeclare(Confiscations.MODULE) { m, _, _ -> EcranConfiscations(m) }
+val ecranConfiscations = EcranDeclare(Confiscations.MODULE) { m, c, _ -> EcranConfiscations(m, c.espace.punit) }
 
 @Composable
-fun EcranConfiscations(modele: AppModele) {
+fun EcranConfiscations(modele: AppModele, peutConfisquer: Boolean) {
     var eleve by remember { mutableStateOf<EleveCherche?>(null) }
     var objet by remember { mutableStateOf("telephone") }
     var remise by remember { mutableStateOf("eleve_fin_journee") }
@@ -61,37 +61,39 @@ fun EcranConfiscations(modele: AppModele) {
 
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Objets confisqués")
-        ChoixEleve(modele, eleve, { eleve = it }, "confiscation")
-        Confiscations.OBJETS.forEach { (code, libelle) ->
-            FilterChip(selected = objet == code, onClick = { objet = code }, label = { Text(libelle) }, modifier = Modifier.heightIn(min = 48.dp))
-        }
-        Text("Sera rendu", style = MaterialTheme.typography.titleMedium)
-        Confiscations.REMISES.forEach { (code, libelle) ->
-            FilterChip(selected = remise == code, onClick = { remise = code }, label = { Text(libelle) }, modifier = Modifier.heightIn(min = 48.dp))
-        }
-        OutlinedTextField(description, { description = it }, label = { Text("Description (facultatif)") }, modifier = Modifier.fillMaxWidth())
-        MessageErreur(erreur)
-        Button(
-            enabled = !envoi,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("confiscation-envoyer"),
-            onClick = {
-                erreur = Confiscations.erreur(eleve?.id, description)
-                val e = eleve
-                if (erreur == null && e != null) {
-                    val corps = SaisieConfiscation(e.id, objet, description.trim().ifEmpty { null }, remise)
-                    envoi = true
-                    portee.launch {
-                        erreur = executerGeste(modele, Confiscations.MESSAGE_COUPURE) {
-                            modele.cles.executer(Confiscations.intention(corps)) { k -> modele.client!!.confisquerObjet(corps, k) }
-                            eleve = null
-                            description = ""
+        if (peutConfisquer) {
+            ChoixEleve(modele, eleve, { eleve = it }, "confiscation")
+            Confiscations.OBJETS.forEach { (code, libelle) ->
+                FilterChip(selected = objet == code, onClick = { objet = code }, label = { Text(libelle) }, modifier = Modifier.heightIn(min = 48.dp))
+            }
+            Text("Sera rendu", style = MaterialTheme.typography.titleMedium)
+            Confiscations.REMISES.forEach { (code, libelle) ->
+                FilterChip(selected = remise == code, onClick = { remise = code }, label = { Text(libelle) }, modifier = Modifier.heightIn(min = 48.dp))
+            }
+            OutlinedTextField(description, { description = it }, label = { Text(if (Confiscations.descriptionObligatoire(objet)) "Description" else "Description (facultatif)") }, modifier = Modifier.fillMaxWidth())
+            MessageErreur(erreur)
+            Button(
+                enabled = !envoi,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("confiscation-envoyer"),
+                onClick = {
+                    erreur = Confiscations.erreur(eleve?.id, objet, description)
+                    val e = eleve
+                    if (erreur == null && e != null) {
+                        val corps = SaisieConfiscation(e.id, objet, description.trim().ifEmpty { null }, remise)
+                        envoi = true
+                        portee.launch {
+                            erreur = executerGeste(modele, Confiscations.MESSAGE_COUPURE) {
+                                modele.cles.executer(Confiscations.intention(corps)) { k -> modele.client!!.confisquerObjet(corps, k) }
+                                eleve = null
+                                description = ""
+                            }
+                            envoi = false
+                            version++
                         }
-                        envoi = false
-                        version++
                     }
-                }
-            },
-        ) { Text("Noter la confiscation") }
+                },
+            ) { Text("Noter la confiscation") }
+        } else MessageErreur(erreur)
         Text("À rendre", style = MaterialTheme.typography.titleMedium)
         Chargeur("confiscations-$version", modele::sessionPerdue, {
             Lecture(modele.client!!.objetsConfisques(), false, System.currentTimeMillis())
@@ -99,7 +101,7 @@ fun EcranConfiscations(modele: AppModele) {
             if (liste.isEmpty()) Text("Aucun objet en attente.")
             liste.forEach { o ->
                 Text("${o.eleveNom} · ${Confiscations.libelleObjet(o.objet)}", style = MaterialTheme.typography.titleSmall)
-                Text(listOfNotNull(o.description, "le ${o.confisqueLe.take(10)}", Confiscations.libelleRemise(o.remisePrevue)).joinToString(" · "))
+                Text(listOfNotNull(o.description, "le ${Sorties.dateHeure(o.confisqueLe)}", Confiscations.libelleRemise(o.remisePrevue)).joinToString(" · "))
                 TextButton(onClick = { aRendre = o }, modifier = Modifier.heightIn(min = 48.dp).testTag("confiscation-rendre-${o.id}")) { Text("Rendre") }
                 HorizontalDivider()
             }
