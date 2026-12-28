@@ -1,0 +1,278 @@
+//! Diffusions (socle 8, N9) : composer, vérifier l'aperçu, confirmer, faire valider, suivre et relancer ; et, pour chacun,
+//! les messages reçus. Le serveur décide des droits, du délai d'annulation et des quatre yeux.
+
+use chrono::Utc;
+use ent_web_api::{ApiError, Diffusion, SuiviDiffusion};
+use ent_web_ui::{
+    Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Squelette, Taille,
+    TonEtat, Variante, ZoneTexte,
+};
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use leptos_meta::Title;
+use serde_json::json;
+use uuid::Uuid;
+
+use super::modele::{libelle_blocage, libelle_statut_diffusion};
+use crate::noyau::coquille::use_droits_moteur;
+use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
+use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::session;
+use crate::noyau::temps::date_heure_paris;
+
+#[component]
+pub fn PageDiffusions() -> impl IntoView {
+    let moteur = use_droits_moteur();
+    let compose = move || {
+        let m = moteur.get();
+        m.a("notifications.diffuser") || m.a("notifications.diffusion.valider")
+    };
+    view! {
+        <Title text="Messages à tous"/>
+        <EnTetePage
+            titre="Messages à tous".to_string()
+            sous_titre="Les messages envoyés à tout l'établissement ou à une classe.".to_string()
+        />
+        {move || compose().then(|| view! { <Composer/> })}
+        <Recues/>
+    }
+}
+
+#[component]
+fn Composer() -> impl IntoView {
+    let liste = LocalResource::new(|| async { session::client().diffusions().await });
+    let classes =
+        LocalResource::new(|| async { session::client().classes(Utc::now().date_naive()).await });
+    let titre = RwSignal::new(String::new());
+    let texte = RwSignal::new(String::new());
+    let audience = RwSignal::new("etablissement".to_string());
+    let classe = RwSignal::new(String::new());
+    let cible = RwSignal::new("familles".to_string());
+    let push = RwSignal::new(true);
+    let email = RwSignal::new(true);
+    let sms = RwSignal::new(false);
+    let sans_donnee = RwSignal::new(false);
+    let apercu = RwSignal::new(None::<Diffusion>);
+    let erreur = RwSignal::new(None::<String>);
+    let en_cours = RwSignal::new(false);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        apercu.set(None);
+        liste.refetch();
+    }));
+    let preparer = Callback::new(move |_| {
+        if en_cours.get_untracked() {
+            return;
+        }
+        let par_classe = audience.get_untracked() == "classe";
+        let demande = json!({
+            "titre": titre.get_untracked(),
+            "texte": texte.get_untracked(),
+            "audience_type": audience.get_untracked(),
+            "audience_ref": par_classe.then(|| Uuid::parse_str(&classe.get_untracked()).ok()).flatten(),
+            "cible": if par_classe { "familles".to_string() } else { cible.get_untracked() },
+            "canal_push": push.get_untracked(),
+            "canal_email": email.get_untracked(),
+            "canal_sms": sms.get_untracked(),
+            "texte_c0": sans_donnee.get_untracked(),
+        });
+        en_cours.set(true);
+        erreur.set(None);
+        spawn_local(async move {
+            let r = session::client().apercu_diffusion(demande).await;
+            en_cours.set(false);
+            match r {
+                Ok(a) => apercu.set(Some(a)),
+                Err(e) => erreur.set(Some(message_echec(e))),
+            }
+        });
+    });
+    view! {
+        <section class="ra-section" aria-labelledby="diff-nouveau">
+            <h2 id="diff-nouveau" class="vs-section-titre">"Nouveau message"</h2>
+            <RetourEcriture ecriture=ecriture/>
+            {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+            <ChampTexte id="diff-titre" libelle="Titre" valeur=titre/>
+            <ZoneTexte id="diff-texte" libelle="Message" valeur=texte/>
+            <label class="ui-champ__libelle" for="diff-audience">"À qui"</label>
+            <select id="diff-audience" prop:value=move || audience.get() on:change=move |ev| audience.set(event_target_value(&ev))>
+                <option value="etablissement">"Tout l'établissement"</option>
+                <option value="classe">"Les familles d'une classe"</option>
+            </select>
+            {move || if audience.get() == "classe" {
+                view! {
+                    <label class="ui-champ__libelle" for="diff-classe">"Classe"</label>
+                    <select id="diff-classe" prop:value=move || classe.get() on:change=move |ev| classe.set(event_target_value(&ev))>
+                        <option value="">"Choisir"</option>
+                        {move || classes.get().and_then(Result::ok).map(|l| l.into_iter().map(|c| view! {
+                            <option value=c.id.to_string()>{c.libelle}</option>
+                        }).collect_view())}
+                    </select>
+                }.into_any()
+            } else {
+                view! {
+                    <label class="ui-champ__libelle" for="diff-cible">"Destinataires"</label>
+                    <select id="diff-cible" prop:value=move || cible.get() on:change=move |ev| cible.set(event_target_value(&ev))>
+                        <option value="familles">"Familles"</option>
+                        <option value="personnels">"Personnels"</option>
+                        <option value="tous">"Tous"</option>
+                    </select>
+                }.into_any()
+            }}
+            <fieldset class="ui-champ">
+                <legend class="ui-champ__libelle">"En plus de l'ENT"</legend>
+                <Case id="diff-push" libelle="Notification mobile" coche=push/>
+                <Case id="diff-email" libelle="E-mail" coche=email/>
+                <Case id="diff-sms" libelle="SMS" coche=sms/>
+            </fieldset>
+            <Case id="diff-c0" libelle="Ce texte ne contient aucune donnée sensible : l'envoyer en entier" coche=sans_donnee/>
+            <Bouton variante=Variante::Secondaire en_cours=en_cours on_click=preparer>"Voir l'aperçu"</Bouton>
+            {move || apercu.get().map(|a| {
+                let (id, empreinte) = (a.id, a.empreinte.clone());
+                let bloque = !a.bloquants.is_empty();
+                view! {
+                    <div class="qualite-carte">
+                        <h3>"Aperçu"</h3>
+                        <p>{format!("{} personne(s), {} exclue(s), {} sans moyen de contact.", a.nb_personnes, a.nb_exclus, a.nb_non_joignables)}</p>
+                        <p>{format!("Hors de l'ENT, on lira : « {} »", a.texte_externe)}</p>
+                        {(a.nb_sms_segments > 0).then(|| view! { <p>{format!("{} segment(s) de SMS.", a.nb_sms_segments)}</p> })}
+                        {a.remise_simulee.then(|| view! { <Alerte niveau=Niveau::Info titre="Aucun SMS, e-mail ni notification ne part encore : le message se lira dans l'ENT.".to_string()/> })}
+                        {a.quatre_yeux.then(|| view! { <p>"Une deuxième personne devra valider."</p> })}
+                        {a.bloquants.iter().map(|b| view! { <Alerte niveau=Niveau::Erreur titre=libelle_blocage(b)/> }).collect_view()}
+                        {a.avertissements.iter().map(|b| view! { <Alerte niveau=Niveau::Avertissement titre=libelle_blocage(b)/> }).collect_view()}
+                        <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours desactive=bloque on_click=Callback::new(move |_| {
+                            let empreinte = empreinte.clone();
+                            ecriture.lancer(async move {
+                                session::client().confirmer_diffusion(id, &empreinte).await?;
+                                Ok("Message confirmé.".to_string())
+                            });
+                        })>"Confirmer l'envoi"</Bouton>
+                    </div>
+                }
+            })}
+        </section>
+        <section class="ra-section" aria-labelledby="diff-liste">
+            <h2 id="diff-liste" class="vs-section-titre">"Messages préparés"</h2>
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun message."/> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="jvs-liste">
+                        {l.into_iter().map(|d| view! { <LigneDiffusion d=d ecriture=ecriture/> }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+        </section>
+    }
+}
+
+#[component]
+fn LigneDiffusion(d: Diffusion, ecriture: Ecriture) -> impl IntoView {
+    let id = d.id;
+    let titre = d.titre.clone();
+    let suivi = RwSignal::new(None::<Result<SuiviDiffusion, ApiError>>);
+    let gestes: Vec<(&'static str, &'static str)> = match d.statut.as_str() {
+        "en_attente_validation" => vec![("valider", "Valider"), ("annuler", "Annuler")],
+        "en_delai" => vec![("annuler", "Annuler")],
+        "en_cours" => vec![("arreter", "Arrêter")],
+        _ => Vec::new(),
+    };
+    let terminee = matches!(d.statut.as_str(), "terminee" | "suspendue");
+    let voir = Callback::new(move |_| {
+        spawn_local(async move { suivi.set(Some(session::client().suivi_diffusion(id).await)) });
+    });
+    view! {
+        <li class="jvs-ligne">
+            <div>
+                <strong>{d.titre}</strong>
+                <p class="texte-attenue">{format!("{} personne(s)", d.nb_personnes)}
+                    {d.annulable_jusqua.filter(|_| d.statut == "en_delai").map(|j| format!(" · part le {}", date_heure_paris(j)))}
+                </p>
+                {move || suivi.get().map(|r| match r {
+                    Err(e) => view! { <p class="ui-champ__erreur" role="alert">{e.message_utilisateur()}</p> }.into_any(),
+                    Ok(s) => view! {
+                        <p role="status">{format!("{} envoyé(s), {} lu(s), {} non lu(s), {} sans moyen de contact.", s.transmis, s.lus, s.non_lus, s.non_joignables)}</p>
+                        {s.relancable.then(|| view! {
+                            <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                session::client().geste_diffusion(id, "relancer").await?;
+                                Ok("Relance préparée : confirmez-la.".to_string())
+                            }))>"Relancer les non-lecteurs"</Bouton>
+                        })}
+                    }.into_any(),
+                })}
+            </div>
+            <Badge libelle=libelle_statut_diffusion(&d.statut) ton=TonEtat::Info/>
+            <div class="ra-actions">
+                {gestes.into_iter().map(|(geste, libelle)| view! {
+                    <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours
+                        libelle_accessible=format!("{libelle} : {titre}")
+                        on_click=Callback::new(move |_| ecriture.lancer(async move {
+                            session::client().geste_diffusion(id, geste).await?;
+                            Ok("C'est fait.".to_string())
+                        }))
+                    >{libelle}</Bouton>
+                }).collect_view()}
+                {(d.statut == "apercu").then(|| {
+                    let empreinte = d.empreinte.clone();
+                    view! {
+                        <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            let empreinte = empreinte.clone();
+                            ecriture.lancer(async move {
+                                session::client().confirmer_diffusion(id, &empreinte).await?;
+                                Ok("Message confirmé.".to_string())
+                            });
+                        })>"Confirmer"</Bouton>
+                    }
+                })}
+                {terminee.then(|| view! { <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=voir>"Suivi"</Bouton> })}
+            </div>
+        </li>
+    }
+}
+
+#[component]
+fn Recues() -> impl IntoView {
+    let recues = LocalResource::new(|| async { session::client().diffusions_recues().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| recues.refetch()));
+    view! {
+        <section class="ra-section" aria-labelledby="diff-recues">
+            <h2 id="diff-recues" class="vs-section-titre">"Reçus"</h2>
+            <RetourEcriture ecriture=ecriture/>
+            {move || match recues.get() {
+                None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| recues.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun message reçu."/> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="jvs-liste">
+                        {l.into_iter().map(|r| {
+                            let id = r.diffusion_id;
+                            let lu = r.lu_le.is_some();
+                            view! {
+                                <li class="jvs-ligne">
+                                    <div>
+                                        <strong>{r.titre.clone()}</strong>
+                                        <span class="texte-attenue">{r.recue_le.map(|d| format!(" · {}", date_heure_paris(d)))}</span>
+                                        <p>{r.texte}</p>
+                                    </div>
+                                    {if lu {
+                                        view! { <Badge libelle="Lu" ton=TonEtat::Ok/> }.into_any()
+                                    } else {
+                                        view! {
+                                            <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours
+                                                libelle_accessible=format!("J'ai lu : {}", r.titre)
+                                                on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                                    session::client().lire_diffusion(id).await?;
+                                                    Ok("Marqué comme lu.".to_string())
+                                                }))
+                                            >"J'ai lu"</Bouton>
+                                        }.into_any()
+                                    }}
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+        </section>
+    }
+}

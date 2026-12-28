@@ -1753,6 +1753,8 @@ mod tests_notifications_l6c1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_notifications_l6c2;
 #[cfg(all(test, feature = "labo"))]
+mod tests_notifications_l6d;
+#[cfg(all(test, feature = "labo"))]
 mod tests_notifications_modules;
 #[cfg(all(test, feature = "labo"))]
 mod tests_d022;

@@ -226,6 +226,12 @@ pub const REGLAGES_ETABLISSEMENT: &str = "/web/parametres/etablissement";
 pub const REGLAGES_NOTES: &str = "/web/parametres/notes";
 /// Direction : quel circuit prévient, avis par avis (`notifications.parametrer`).
 pub const REGLAGES_AVIS: &str = "/web/parametres/avis";
+/// Socle 8 : suivi des envois (`notifications.gerer`), familles à prévenir (`notifications.avis_voir`), messages à tous
+/// (`notifications.diffuser`) et alertes d'urgence.
+pub const SUIVI_ENVOIS: &str = "/web/notifications/suivi";
+pub const FAMILLES_A_PREVENIR: &str = "/web/notifications/familles";
+pub const MESSAGES_A_TOUS: &str = "/web/messages-a-tous";
+pub const ALERTES_URGENCE: &str = "/web/alertes";
 pub const SIGNALEMENTS: &str = "/web/signalements";
 /// Discipline (socle 13, D1) : file de traitement (`discipline.incidents.traiter`) et déclaration (`incidents.declarer`).
 pub const DISCIPLINE: &str = "/web/discipline";
@@ -977,6 +983,24 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             REGLAGES_AVIS,
             NomIcone::Annonce,
         ));
+    }
+    for (droit, libelle, adresse) in [
+        ("notifications.gerer", "Suivi des envois", SUIVI_ENVOIS),
+        (
+            "notifications.avis_voir",
+            "Familles à prévenir",
+            FAMILLES_A_PREVENIR,
+        ),
+        ("notifications.diffuser", "Messages à tous", MESSAGES_A_TOUS),
+        (
+            "notifications.urgence.declencher",
+            "Alertes d'urgence",
+            ALERTES_URGENCE,
+        ),
+    ] {
+        if moteur.a(droit) {
+            v.push(entree(libelle, adresse, NomIcone::Annonce));
+        }
     }
     if moteur.peut_signaler_assiduite() {
         v.push(entree("Signalements", SIGNALEMENTS, NomIcone::Annonce));
