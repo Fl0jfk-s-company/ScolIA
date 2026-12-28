@@ -301,7 +301,7 @@ fn FormLien(contrat: Uuid) -> impl IntoView {
     let personne = RwSignal::new(String::new());
     let jours = RwSignal::new("30".to_string());
     let erreur = RwSignal::new(None::<String>);
-    let jeton = RwSignal::new(None::<String>);
+    let lien = RwSignal::new(None::<String>);
     let soumettre = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let p = match uuid_saisi(&personne.get_untracked()) {
@@ -317,7 +317,11 @@ fn FormLien(contrat: Uuid) -> impl IntoView {
                 .apprentissage_ouvrir_lien(contrat, p, j)
                 .await
             {
-                Ok(l) => jeton.set(Some(l.jeton)),
+                Ok(l) => {
+                    // Lue dans le navigateur au clic, jamais pendant le rendu serveur.
+                    let origine = window().location().origin().unwrap_or_default();
+                    lien.set(Some(adresse_maitre(&origine, &l.jeton)));
+                }
                 Err(_) => erreur.set(Some("Le lien n'a pas pu être ouvert.".to_string())),
             }
         });
@@ -331,19 +335,19 @@ fn FormLien(contrat: Uuid) -> impl IntoView {
                 {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
                 <div class="fgc-actions"><Bouton variante=Variante::Secondaire soumettre=true>"Ouvrir le lien"</Bouton></div>
             </form>
-            {move || jeton.get().map(|j| view! {
+            {move || lien.get().map(|l| view! {
                 <Alerte niveau=Niveau::Avertissement titre="Lien à transmettre maintenant">
                     <p>"Ce lien ne sera plus affiché. Copiez son adresse et envoyez-la au maître d'apprentissage : sans compte, il y lit l'assiduité, les visites, les entretiens et le livret de cet apprenti, et peut les confirmer, signer et compléter."</p>
-                    <p><a href=adresse_maitre(&j) rel="external">{adresse_maitre(&j)}</a></p>
+                    <p><input class="edtd-lien" type="text" readonly=true aria-label="Lien du maître d'apprentissage" prop:value=l/></p>
                 </Alerte>
             })}
         </details>
     }
 }
 
-/// Page publique du maître d'apprentissage pour ce jeton.
-fn adresse_maitre(jeton: &str) -> String {
-    format!("/web/maitre-apprentissage/{jeton}")
+/// Adresse complète, à envoyer telle quelle, de la page publique du maître d'apprentissage.
+fn adresse_maitre(origine: &str, jeton: &str) -> String {
+    format!("{origine}/web/maitre-apprentissage/{jeton}")
 }
 
 #[component]

@@ -378,7 +378,7 @@ impl PgEnt {
         Ok(())
     }
 
-    /// Le maître d'apprentissage lit, par son lien, les récapitulatifs **validés** de son apprenti.
+    /// Ce que le lien ouvre : l'apprenti, l'établissement et les dates du contrat.
     pub async fn lien_accueil(&self, jeton: &str) -> Result<AccueilMaitre, EntDbError> {
         let (etab, secret) = decouper_jeton(jeton).ok_or_else(introuvable)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -399,7 +399,7 @@ impl PgEnt {
         Ok(v)
     }
 
-    /// Les semaines validées de son apprenti.
+    /// Le maître d'apprentissage lit, par son lien, les récapitulatifs **validés** de son apprenti.
     pub async fn lien_recaps(&self, jeton: &str) -> Result<Vec<Recap>, EntDbError> {
         let (etab, secret) = decouper_jeton(jeton).ok_or_else(introuvable)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;

@@ -3,8 +3,12 @@
 //! et complète le livret. Le jeton de son lien fait foi ; le serveur juge tout et ne dit rien d'un lien refusé.
 
 use chrono::NaiveDate;
-use ent_web_api::{AccueilMaitreApi, LigneLivretMaitreApi, SaisieLivretMaitre, SemaineMaitreApi};
-use ent_web_ui::{Alerte, Bouton, ChampTexte, Niveau, Selection, Squelette, Variante, ZoneTexte};
+use ent_web_api::{
+    AccueilMaitreApi, ApiError, LigneLivretMaitreApi, SaisieLivretMaitre, SemaineMaitreApi,
+};
+use ent_web_ui::{
+    Alerte, Bouton, ChampTexte, Confirmation, Niveau, Selection, Squelette, Variante, ZoneTexte,
+};
 use leptos::prelude::*;
 use leptos_meta::Title;
 use leptos_router::hooks::use_params_map;
@@ -65,8 +69,10 @@ pub fn PageMaitreApprentissage() -> impl IntoView {
             <h1>"Votre apprenti"</h1>
             {move || match accueil.get() {
                 None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),
-                Some(Err(e)) => view! {
+                Some(Err(ApiError::Introuvable(_))) => view! {
                     <p>"Ce lien n'est pas valable ou a expiré. Demandez à l'établissement de vous en envoyer un nouveau."</p>
+                }.into_any(),
+                Some(Err(e)) => view! {
                     <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| accueil.refetch())/>
                 }.into_any(),
                 Some(Ok(a)) => view! { <Suivi a=a jeton=jeton/> }.into_any(),
@@ -187,10 +193,26 @@ fn Entretiens(jeton: StoredValue<String>) -> impl IntoView {
             .await
     });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    let a_signer = RwSignal::new(None::<Uuid>);
+    let confirmer = RwSignal::new(false);
+    let signer = Callback::new(move |_| {
+        let Some(id) = a_signer.get_untracked() else {
+            return;
+        };
+        ecriture.lancer(async move {
+            session::client_public()
+                .maitre_signer_entretien(&jeton.get_value(), id)
+                .await?;
+            Ok("Compte rendu signé.".to_string())
+        });
+    });
     view! {
         <section class="stg-groupe" aria-labelledby="ma-t-entretiens">
             <h2 id="ma-t-entretiens">"Entretiens à trois"</h2>
             <RetourEcriture ecriture=ecriture/>
+            <Confirmation ouvert=confirmer id="ma-signer" titre="Signer ce compte rendu ?"
+                message="Votre signature est datée et ne peut pas être retirée d'ici."
+                libelle_confirmer="Signer" on_confirmer=signer/>
             {move || match liste.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
@@ -201,16 +223,14 @@ fn Entretiens(jeton: StoredValue<String>) -> impl IntoView {
                         Some(q) => view! { <p>{format!("Vous avez signé le {}.", date_heure_phrase(q))}</p> }.into_any(),
                         None => view! {
                             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                                ecriture.lancer(async move {
-                                    session::client_public().maitre_signer_entretien(&jeton.get_value(), id).await?;
-                                    Ok("Compte rendu signé.".to_string())
-                                });
+                                a_signer.set(Some(id));
+                                confirmer.set(true);
                             })>"Signer ce compte rendu"</Bouton>
                         }.into_any(),
                     };
                     view! {
                         <h3>{format!("Entretien du {}", date_en_phrase(e.tenu_le))}</h3>
-                        <p>{e.compte_rendu}</p>
+                        <p class="dis-texte">{e.compte_rendu}</p>
                         {signature}
                     }
                 }).collect_view().into_any(),
