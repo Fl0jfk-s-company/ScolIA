@@ -14,6 +14,7 @@ pub mod accueil;
 pub mod alertes;
 pub mod boursiers;
 pub mod conflits;
+pub mod courriers;
 pub mod demandes;
 pub mod dispenses;
 pub mod dossier;
@@ -49,7 +50,7 @@ use uuid::Uuid;
 use crate::composants_metier::absences::libelle_periode;
 use crate::composants_metier::avis_non_partis::RappelAvisNonPartis;
 use crate::composants_metier::recherche_eleve::RechercheEleve;
-use crate::noyau::ecriture::message_echec;
+use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
 use crate::noyau::session;
@@ -76,6 +77,7 @@ pub fn PageAssiduite() -> impl IntoView {
         OptionSegment::new("justificatifs", "Justificatifs"),
         OptionSegment::new("sans_reponse", "Sans réponse"),
         OptionSegment::new("avis", "Avis aux familles"),
+        OptionSegment::new("courriers", "Courriers et numéros"),
         OptionSegment::new("dossier", "Dossier d'un élève"),
     ];
     view! {
@@ -107,6 +109,7 @@ pub fn PageAssiduite() -> impl IntoView {
             "justificatifs" => view! { <FileEpisodes avec_justificatif=true natures=natures_liste/> }.into_any(),
             "sans_reponse" => view! { <SansReponse/> <pauses::PausesRelance/> }.into_any(),
             "avis" => view! { <AvisFamilles/> }.into_any(),
+            "courriers" => view! { <courriers::CourriersEtNumeros/> }.into_any(),
             "dossier" => view! { <dossier::ChoixDossier/> }.into_any(),
             _ => view! { <FileEpisodes avec_justificatif=false natures=natures_liste/> }.into_any(),
         }}
@@ -724,7 +727,9 @@ fn SansReponse() -> impl IntoView {
             .unwrap_or_default();
         Ok::<_, ApiError>((trier_sans_reponse(sr), eps))
     });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
     view! {
+        <RetourEcriture ecriture=ecriture/>
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement de la file…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
@@ -735,13 +740,13 @@ fn SansReponse() -> impl IntoView {
                 />
             }
                 .into_any(),
-            Some(Ok((l, eps))) => view! { <ListeSansReponse l=l eps=eps/> }.into_any(),
+            Some(Ok((l, eps))) => view! { <ListeSansReponse l=l eps=eps ecriture=ecriture/> }.into_any(),
         }}
     }
 }
 
 #[component]
-fn ListeSansReponse(l: Vec<EpisodeSansReponseDto>, eps: Vec<EpisodeDto>) -> impl IntoView {
+fn ListeSansReponse(l: Vec<EpisodeSansReponseDto>, eps: Vec<EpisodeDto>, ecriture: Ecriture) -> impl IntoView {
     view! {
         <ul class="ui-liste">
             {l.into_iter()
@@ -758,6 +763,18 @@ fn ListeSansReponse(l: Vec<EpisodeSansReponseDto>, eps: Vec<EpisodeDto>) -> impl
                                 <span class="ui-liste__detail">{libelle_etape(&r.derniere_etape)}</span>
                             </div>
                             {r.courrier_en_cours.then(|| view! { <Badge libelle="Courrier en cours" ton=TonEtat::Info/> })}
+                            {(!r.courrier_en_cours).then(|| {
+                                let (eleve, absence) = (r.eleve_id, r.absence_id);
+                                view! {
+                                    <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours
+                                        on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                            session::client().preparer_courrier_absence(eleve, absence, "relance_absence").await?;
+                                            Ok("Courrier préparé : il reste à le décider.".to_string())
+                                        }))>
+                                        "Préparer un courrier"
+                                    </Bouton>
+                                }
+                            })}
                         </li>
                     }
                 })

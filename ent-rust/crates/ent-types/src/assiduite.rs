@@ -498,6 +498,28 @@ pub struct CourrierDto {
     pub abandon_code: Option<String>,
 }
 
+/// Courrier à décider ou à poster (`GET /assiduite/courriers`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CourrierAFaireDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    pub nature: String,
+    /// `prepare` ou `valide`.
+    pub statut: String,
+    pub prepare_le: DateTime<Utc>,
+}
+
+/// Numéro signalé faux, à corriger (`GET /assiduite/contacts/numeros-faux`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NumeroFauxDto {
+    pub contact_id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    pub personne_nom: Option<String>,
+    pub cree_le: DateTime<Utc>,
+}
+
 /// Rectification postérieure à l'arrêt d'un mois (`GET /assiduite/mois/{mois}/rectifications`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RectificationDto {

@@ -1440,6 +1440,11 @@ async fn as5_courrier_postal_prepare_decide_puis_poste() {
         ent.valider_courrier_for_actor(etab, adm, "administratif", c.id)
             .await
     ));
+    // La file de la vie scolaire le montre ; la lettre ne s'imprime pas avant la décision.
+    let file = ent.courriers_a_faire_for_actor(etab, adm, "administratif").await.unwrap();
+    assert!(file.iter().any(|x| x.id == c.id && x.statut == "prepare"), "{file:?}");
+    assert!(conflit(ent.courrier_lettre_for_actor(etab, adm, "administratif", c.id).await));
+    assert!(interdit(ent.courrier_lettre_for_actor(etab, parent, "parent", c.id).await));
     // La famille ne voit rien tant que le courrier n'est pas posté.
     assert!(ent
         .communications_famille_for_actor(etab, parent, "parent", lea)
@@ -1478,6 +1483,9 @@ async fn as5_courrier_postal_prepare_decide_puis_poste() {
         .await
         .unwrap();
     assert_eq!((v.statut.as_str(), v.valide_par), ("valide", Some(cpe)));
+    let pdf = ent.courrier_lettre_for_actor(etab, adm, "administratif", c.id).await.unwrap();
+    assert!(pdf.starts_with(b"%PDF"));
+    assert!(introuvable(ent.courrier_lettre_for_actor(be, bd, "administratif", c.id).await));
     assert!(
         conflit(ent.valider_courrier_for_actor(etab, cpe, "cpe", c.id).await),
         "déjà validé"
