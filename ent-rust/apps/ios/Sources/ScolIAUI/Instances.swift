@@ -91,6 +91,17 @@ private struct MesElectionsEtSeances: View {
                 ForEach(liste) { d in
                     Ligne(titre: "\(d.seance.instanceLibelle) n° \(d.seance.numero)", detail: "\(dateFr(d.seance.dateSeance)) à \(d.seance.heure)")
                     ForEach(d.points.indices, id: \.self) { i in Text(Instances.libellePoint(d.points[i])) }
+                    ForEach(d.pieces ?? []) { p in
+                        NavigationLink("Lire : \(p.intitule)") {
+                            VisionneuseFichier(modele: modele, nom: p.intitule, mimeType: p.mime ?? "") {
+                                try await modele.client!.octetsPieceSeance(p.id)
+                            }
+                        }
+                    }
+                    if let texte = d.pvTexte {
+                        Text(d.seance.pvEtat == "approuve" ? "Procès-verbal" : "Projet de procès-verbal").font(.headline)
+                        Text(texte)
+                    }
                 }
             }
         }

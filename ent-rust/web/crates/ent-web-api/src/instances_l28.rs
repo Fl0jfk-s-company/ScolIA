@@ -178,6 +178,7 @@ pub struct PieceSeance {
     pub intitule: String,
     pub nominative: bool,
     pub fournie: bool,
+    pub mime: Option<String>,
 }
 
 /// Lien court vers une pièce de séance.

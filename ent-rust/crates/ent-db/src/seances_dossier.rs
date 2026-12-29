@@ -23,6 +23,8 @@ pub struct PieceSeance {
     pub intitule: String,
     pub nominative: bool,
     pub fournie: bool,
+    /// Type du fichier déposé ; absent tant que la pièce n'est qu'annoncée.
+    pub mime: Option<String>,
 }
 
 /// Durée de vie d'un lien de pièce, en secondes.
@@ -30,8 +32,8 @@ const LIEN_PIECE_SECS: u64 = 60;
 const PIECES_MAX: i64 = 40;
 
 pub(crate) async fn pieces_de_seance(conn: &mut PgConnection, etab: Uuid, seance: Uuid) -> Result<Vec<PieceSeance>, EntDbError> {
-    let r: Vec<(Uuid, String, bool, bool)> = sqlx::query_as(
-        "SELECT id, intitule, nominative, storage_key IS NOT NULL FROM ent_seance_piece
+    let r: Vec<(Uuid, String, bool, bool, Option<String>)> = sqlx::query_as(
+        "SELECT id, intitule, nominative, storage_key IS NOT NULL, mime FROM ent_seance_piece
           WHERE etablissement_id = $1 AND seance_id = $2 ORDER BY ajoutee_le, id",
     )
     .bind(etab)
@@ -39,7 +41,7 @@ pub(crate) async fn pieces_de_seance(conn: &mut PgConnection, etab: Uuid, seance
     .fetch_all(conn)
     .await
     .map_err(db)?;
-    Ok(r.into_iter().map(|(id, intitule, nominative, fournie)| PieceSeance { id, intitule, nominative, fournie }).collect())
+    Ok(r.into_iter().map(|(id, intitule, nominative, fournie, mime)| PieceSeance { id, intitule, nominative, fournie, mime }).collect())
 }
 
 /// Vrai si le compte ne siège dans l'instance, à la date de la séance, qu'en tant qu'élève.

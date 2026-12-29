@@ -83,6 +83,7 @@ public struct SeanceMobile: Decodable, Equatable, Identifiable, Sendable {
     public let heure: String
     public let lieu: String?
     public let etat: String
+    public let pvEtat: String?
 }
 
 public struct VoteMobile: Decodable, Equatable, Sendable { public let adopte: Bool }
@@ -94,7 +95,27 @@ public struct PointMobile: Decodable, Equatable, Sendable {
 public struct MaSeanceMobile: Decodable, Equatable, Identifiable, Sendable {
     public let seance: SeanceMobile
     public let points: [PointMobile]
+    public let pieces: [PieceSeanceMobile]?
+    /// Projet diffusé aux membres, ou procès-verbal approuvé.
+    public let pvTexte: String?
     public var id: String { seance.id }
+}
+
+/// Un document du dossier de séance ; le serveur retire ce qu'un élève ne doit pas voir.
+public struct PieceSeanceMobile: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let intitule: String
+    public let mime: String?
+}
+
+private struct LienPieceSeance: Decodable { let url: String }
+
+public extension ApiClient {
+    /// Octets d'un document de séance : un lien court, suivi aussitôt.
+    func octetsPieceSeance(_ id: String) async throws -> Data {
+        let brut = try await envoyer("POST", "/seances/pieces/\(seg(id))/lien", corps: nil)
+        return try await octetsSignes(try JSONDecoder().decode(LienPieceSeance.self, from: brut).url)
+    }
 }
 
 public extension Module {
