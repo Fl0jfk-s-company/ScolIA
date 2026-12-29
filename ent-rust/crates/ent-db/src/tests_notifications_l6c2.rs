@@ -63,6 +63,12 @@ async fn l6c2_etablissement_quatre_yeux_execution_lecture_et_relance() {
     assert_eq!(c.statut, "en_attente_validation");
     assert!(ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, a.id, &a.empreinte).await.is_err());
 
+    // Le bouton « Valider » n'est proposé qu'au second responsable, jamais à l'auteur.
+    for (qui, role, attendu) in [(cpe, cpe_role, false), (dir, dir_role, true)] {
+        let liste = ent.ntf_diffusion_liste_for_actor(etab, qui, role).await.unwrap();
+        assert_eq!(liste.iter().find(|x| x.id == a.id).unwrap().peut_valider, attendu);
+    }
+
     // Quatre yeux : ni l'auteur (même s'il valide ailleurs), ni qui n'a pas le droit ; la direction valide une fois.
     assert!(ent.ntf_diffusion_valider_for_actor(etab, cpe, cpe_role, a.id).await.is_err());
     assert!(ent.ntf_diffusion_valider_for_actor(etab, prof, prof_role, a.id).await.is_err());

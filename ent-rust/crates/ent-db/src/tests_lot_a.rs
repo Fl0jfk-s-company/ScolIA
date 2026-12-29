@@ -482,6 +482,31 @@ async fn simulateur_taux_scenario_fige_droits_et_version() {
         "{json}"
     );
 
+    // Le même cours, une semaine sur deux : il pèse la moitié.
+    sqlx::query("UPDATE ent_cours SET semaines = 'A' WHERE etablissement_id = $1")
+        .bind(etab)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    let quinzaine = ent
+        .simulateur_creer_for_actor(
+            etab,
+            dir,
+            "direction",
+            &CreerScenarioBody {
+                libelle: "Une semaine sur deux".into(),
+                annee_id: None,
+                horizon: None,
+            },
+        )
+        .await
+        .unwrap();
+    let q6 = quinzaine.niveaux.iter().find(|n| n.niveau_id == six).unwrap();
+    assert_eq!(q6.heures_base_centiemes, 1300);
+    ent.simulateur_archiver_for_actor(etab, dir, "direction", quinzaine.resume.id)
+        .await
+        .unwrap();
+
     // La base bouge : le scénario figé ne bouge pas.
     sqlx::query("DELETE FROM ent_eleve_inscription WHERE etablissement_id = $1")
         .bind(etab)
