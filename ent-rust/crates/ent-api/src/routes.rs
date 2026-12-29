@@ -2464,6 +2464,7 @@ fn appel_dto(appel: &Appel, lignes: &[AppelLigne]) -> AppelDto {
         creneau_id: appel.creneau_id,
         matiere_libelle: appel.matiere_libelle.clone(),
         cours_a_venir: None,
+        consignes: Vec::new(),
         lignes: lignes
             .iter()
             .map(|l| AppelLigneDto {
@@ -2496,6 +2497,7 @@ async fn enrich_appel(
         l.eleve_label = labels.get(&l.eleve_id).cloned();
         l.libelle_court = situes.get(&l.eleve_id).cloned();
     }
+    dto.consignes = state.ent.consignes_appel(etablissement_id, dto.id).await.map_err(map_db)?;
     if !dto.est_clos() {
         dto.cours_a_venir =
             state.ent.cours_a_venir_appel(etablissement_id, dto.id).await.map_err(map_db)?;

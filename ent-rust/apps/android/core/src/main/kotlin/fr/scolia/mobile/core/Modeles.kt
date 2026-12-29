@@ -238,6 +238,8 @@ data class Appel(
     val lignes: List<AppelLigne> = emptyList(),
     /** « à 15 h 35 » : cours pas commencé, confirmation à demander avant de valider. */
     @SerialName("cours_a_venir") val coursAVenir: String? = null,
+    /** Consignes de protection entre deux élèves de la feuille, sans motif. */
+    val consignes: List<String> = emptyList(),
 ) {
     val estClos: Boolean get() = statut == "clos"
 }

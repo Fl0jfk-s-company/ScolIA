@@ -350,6 +350,7 @@ struct EcranAppel: View {
                 Text("\(a.classe) · \(a.matiereLibelle ?? "")").font(Academie.police(.headline)).accessibilityAddTraits(.isHeader)
                 Text("\(a.lignes.count) élèves · \(absents) absent(s) · \(retards) retard(s)\(a.estClos ? " · appel clos" : "")")
                 if let e = erreur { MessageErreur(texte: e) }
+                ForEach(a.consignes ?? [], id: \.self) { c in Text(c).font(Academie.police(.footnote).bold()).foregroundStyle(.red) }
                 let gestes = modele.journalAppel.enAttente(a.id).count
                 if gestes > 0 {
                     Text(AppelHorsLigne.libelleEnAttente(gestes)).foregroundStyle(.red)
