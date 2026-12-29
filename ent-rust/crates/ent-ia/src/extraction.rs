@@ -405,6 +405,24 @@ fn minutes(prop: &[&str]) -> Option<u16> {
         .and_then(|w| nombre(w[0]))
 }
 
+/// « Tous présents », « tout le monde est là ». Ni « pas tous présents », ni « tout le monde est absent ».
+fn dit_tous_presents(m: &[&str]) -> bool {
+    let la = |w: &str| matches!(w, "la" | "ici") || w.starts_with("present");
+    (0..m.len()).any(|i| match m[i] {
+        "tous" | "toutes" => {
+            m.get(i + 1).is_some_and(|w| w.starts_with("present")) && (i == 0 || m[i - 1] != "pas")
+        }
+        "tout" if m.get(i + 1) == Some(&"le") && m.get(i + 2) == Some(&"monde") => {
+            let suite: Vec<&str> = m[i + 3..].iter().take(3).copied().collect();
+            suite
+                .iter()
+                .position(|w| la(w))
+                .is_some_and(|k| suite[..k].iter().all(|w| matches!(*w, "est" | "bien")))
+        }
+        _ => false,
+    })
+}
+
 /// Lit un appel dicté (« Tous présents sauf Léa et Tom, Tom en retard de dix minutes »).
 pub fn extraire_appel(texte: &str, liste: &[Personne<'_>]) -> Result<AppelDicte, Refus> {
     if let Some(r) = refus(texte) {
@@ -413,11 +431,7 @@ pub fn extraire_appel(texte: &str, liste: &[Personne<'_>]) -> Result<AppelDicte,
     let m = mots(texte);
     let ms = mentions(&m, liste);
     let mut appel = AppelDicte {
-        tous_presents: m
-            .windows(2)
-            .any(|w| matches!(w[0].t.as_str(), "tous" | "toutes") && w[1].t.starts_with("present"))
-            || m.windows(4)
-                .any(|w| w[0].t == "tout" && w[1].t == "le" && w[2].t == "monde"),
+        tous_presents: dit_tous_presents(&m.iter().map(|x| x.t.as_str()).collect::<Vec<_>>()),
         ..AppelDicte::default()
     };
     let mut sauf = false;
@@ -523,6 +537,14 @@ mod tests {
                 .unwrap()
                 .tous_presents
         );
-        assert!(!extraire_appel("Tom absent", &l).unwrap().tous_presents);
+        for t in [
+            "Tom absent",
+            "Tout le monde est absent",
+            "Tout le monde est en retard",
+            "Tout le monde n'est pas là",
+            "Ils ne sont pas tous présents",
+        ] {
+            assert!(!extraire_appel(t, &l).unwrap().tous_presents, "{t}");
+        }
     }
 }
