@@ -90,7 +90,19 @@ enum class ReponseAgenda(val code: String, val libelle: String) {
     NON("non", "Je ne viens pas"),
 }
 
-/** Travail du cahier de textes (`TravailDto`), sans les pièces jointes (ouvertes sur le web). */
+/** Fichier joint à un travail (`PieceCahierDto`) ; ouvert par un lien court émis après contrôle des droits. */
+@Serializable
+data class PieceTravail(
+    val id: String,
+    val nom: String,
+    @SerialName("mime_type") val mimeType: String = "",
+    @SerialName("taille_octets") val tailleOctets: Int = 0,
+)
+
+@Serializable
+data class LienPieceCahier(val url: String)
+
+/** Travail du cahier de textes (`TravailDto`). */
 @Serializable
 data class TravailCahier(
     val id: String,
@@ -103,6 +115,9 @@ data class TravailCahier(
     @SerialName("pour_le") val pourLe: String,
     @SerialName("duree_estimee_min") val dureeEstimeeMin: Int? = null,
     @SerialName("rendu_en_ligne") val renduEnLigne: Boolean = false,
+    val pieces: List<PieceTravail> = emptyList(),
+    /** Présent quand des exercices en ligne sont joints : identifiant à passer à la passation. */
+    @SerialName("exercices_travail_id") val exercicesTravailId: String? = null,
 )
 
 @Serializable
@@ -340,3 +355,9 @@ suspend fun ApiClient.changementsEdt(eleveId: String, du: String, au: String): L
         "/eleves/${ApiClient.seg(eleveId)}/edt/changements?du=${ApiClient.q(du)}&au=${ApiClient.q(au)}",
         ListSerializer(ChangementEdt.serializer()),
     )
+
+/** Octets d'un fichier joint à un travail : lien court (`POST /cahier/pieces/{id}/lien`) puis lecture en mémoire. */
+suspend fun ApiClient.octetsPieceTravail(pieceId: String): ByteArray {
+    val lien = postSansCorps("/cahier/pieces/${ApiClient.seg(pieceId)}/lien", LienPieceCahier.serializer())
+    return octetsSignes(lien.url)
+}

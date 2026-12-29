@@ -172,7 +172,10 @@ fn LigneDiffusion(d: Diffusion, ecriture: Ecriture) -> impl IntoView {
     let titre = d.titre.clone();
     let suivi = RwSignal::new(None::<Result<SuiviDiffusion, ApiError>>);
     let gestes: Vec<(&'static str, &'static str)> = match d.statut.as_str() {
-        "en_attente_validation" => vec![("valider", "Valider"), ("annuler", "Annuler")],
+        "en_attente_validation" if d.peut_valider => {
+            vec![("valider", "Valider"), ("annuler", "Annuler")]
+        }
+        "en_attente_validation" => vec![("annuler", "Annuler")],
         "en_delai" => vec![("annuler", "Annuler")],
         "en_cours" => vec![("arreter", "Arrêter")],
         _ => Vec::new(),
@@ -190,6 +193,9 @@ fn LigneDiffusion(d: Diffusion, ecriture: Ecriture) -> impl IntoView {
                 </p>
                 // On ne confirme ni ne valide un message sans pouvoir le lire en entier.
                 {matches!(d.statut.as_str(), "apercu" | "en_attente_validation").then(|| view! { <p>{d.texte}</p> })}
+                {(d.statut == "en_attente_validation" && !d.peut_valider).then(|| view! {
+                    <p class="texte-attenue">"En attente de la validation par une deuxième personne."</p>
+                })}
                 {move || suivi.get().map(|r| match r {
                     Err(e) => view! { <p class="ui-champ__erreur" role="alert">{e.message_utilisateur()}</p> }.into_any(),
                     Ok(s) => view! {

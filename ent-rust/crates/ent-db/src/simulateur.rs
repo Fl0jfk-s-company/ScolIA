@@ -131,13 +131,14 @@ async fn depart_tx(
         .filter_map(|(n, c)| n.map(|n| (n, c)))
         .collect();
 
-    // Services ouverts : niveau de la classe (ou de la classe du groupe) ; sinon le groupe interclasse, au prorata.
+    // Services ouverts (heures du service, à défaut celles de son cours, moitié pour une semaine sur deux) : niveau de la classe (ou de la classe du groupe) ; sinon le groupe interclasse, au prorata.
     let services: Vec<(Option<Uuid>, Option<Uuid>, Option<i64>, String)> = sqlx::query_as(
         "SELECT COALESCE(c.niveau_id, cg.niveau_id),
                 CASE WHEN s.groupe_id IS NOT NULL AND g.classe_id IS NULL THEN s.groupe_id END,
-                (s.heures_hebdo * 100)::bigint,
+                (COALESCE(s.heures_hebdo, co.heures_hebdo * CASE WHEN co.semaines IN ('A', 'B') THEN 0.5 ELSE 1 END) * 100)::bigint,
                 left(COALESCE(NULLIF(btrim(m.libelle), ''), NULLIF(btrim(s.matiere_libelle), ''), 'Sans matière'), 200)
            FROM ent_service_enseignement s
+           LEFT JOIN ent_cours co ON co.etablissement_id = s.etablissement_id AND co.id = s.cours_id
            LEFT JOIN ent_classe c ON c.etablissement_id = s.etablissement_id AND c.id = s.classe_id
            LEFT JOIN ent_groupe g ON g.etablissement_id = s.etablissement_id AND g.id = s.groupe_id
            LEFT JOIN ent_classe cg ON cg.etablissement_id = g.etablissement_id AND cg.id = g.classe_id

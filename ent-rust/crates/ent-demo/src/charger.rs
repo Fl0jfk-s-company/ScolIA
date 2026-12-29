@@ -431,6 +431,8 @@ pub async fn charger_eleves(
     etab: Uuid,
     admin: Uuid,
 ) -> Result<usize, ErreurDemo> {
+    use domain_eleve::{EtatInscription, StatutApprenant};
+    use ent_db::scolarite::InscriptionAnnuelle;
     let t = jeu
         .tables
         .get("11_eleves")
@@ -449,6 +451,17 @@ pub async fn charger_eleves(
         col("date_sortie"),
     );
     let badges = col("numero_interne");
+    // L'inscription de l'année (effectifs, pilotage) se rattache au niveau de la classe : nomenclature déjà amorcée.
+    let acteur = Acteur {
+        etablissement_id: etab,
+        user_id: admin,
+        role: "admin",
+    };
+    let niveaux = ent.ref_niveaux(&acteur).await.map_err(etape("niveaux"))?;
+    let classes_annee = ent
+        .referentiel_classes("admin", etab, None, chrono::Utc::now().date_naive())
+        .await
+        .map_err(refus)?;
     let date = |v: &str| -> Result<Option<NaiveDate>, ErreurDemo> {
         if v.is_empty() {
             Ok(None)
@@ -494,6 +507,32 @@ pub async fn charger_eleves(
             ent.sync_affectation_classe(etab, eleve.id, classes[i], d)
                 .await
                 .map_err(etape("inscription en classe"))?;
+            if let Some(classe) = classes_annee.iter().find(|c| c.code == classes[i]) {
+                let niveau_id = classe.niveau.as_deref().and_then(|n| {
+                    niveaux
+                        .iter()
+                        .find(|x| {
+                            x.libelle_court
+                                .as_deref()
+                                .is_some_and(|c| c.eq_ignore_ascii_case(n))
+                        })
+                        .map(|x| x.id)
+                });
+                ent.enregistrer_inscription_annuelle_systeme(InscriptionAnnuelle {
+                    etablissement_id: etab,
+                    eleve_id: eleve.id,
+                    annee_id: classe.annee_id,
+                    niveau_id,
+                    mef_id: None,
+                    statut_apprenant: StatutApprenant::Scolaire,
+                    etat: EtatInscription::EnCours,
+                    redoublement: None,
+                    source: "import".into(),
+                    acteur: Some(admin),
+                })
+                .await
+                .map_err(etape("inscription de l'année"))?;
+            }
         }
         crees += 1;
     }

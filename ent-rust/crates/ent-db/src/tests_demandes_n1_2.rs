@@ -817,6 +817,12 @@ async fn t_retard_montre_et_responsable_prevenu() {
     let evts = w.evenements(e.id).await;
     let rap = eg.signaler_retards(etab).await.unwrap();
     assert_eq!(rap.signalees, 1);
+    let (avis,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND kind = 'demandes.en_retard'")
+        .bind(etab)
+        .fetch_one(eg.pool_verif())
+        .await
+        .unwrap();
+    assert!(avis >= 1, "le responsable de la file est prévenu dans l'ENT");
     assert_eq!(w.evenements(e.id).await, evts + 1, "un avis à enveloppe neutre part au responsable");
     let r = w.preuves(&compta, e.id).await.unwrap().retard.unwrap();
     assert!(r.responsable_prevenu, "le demandeur voit que le responsable est prévenu");

@@ -272,7 +272,10 @@ pub const SUIVIS_DISCIPLINE: &str = "/web/discipline/suivis";
 pub const COMMISSION_DISCIPLINE: &str = "/web/discipline/commission";
 pub const HARCELEMENT_DISCIPLINE: &str = "/web/discipline/harcelement";
 /// Prévention (migration 7010) : campagnes annuelles (personnel) et information des familles.
-pub use crate::modules::obligations::{ADRESSE_HONORABILITE, ADRESSE_LISTES_MAIRIE};
+pub use crate::modules::obligations::{
+    ADRESSE_ACCESSIBILITE, ADRESSE_CONSTAT_EFFECTIFS, ADRESSE_HONORABILITE, ADRESSE_LISTES_MAIRIE,
+    ADRESSE_PROFESSIONS,
+};
 pub use crate::modules::prevention::{ADRESSE_MA_PREVENTION, ADRESSE_PREVENTION};
 pub const SIGNALER_HARCELEMENT: &str = "/web/discipline/signaler";
 pub const PROCEDURE_FAMILLE: &str = "/web/discipline/famille";
@@ -346,6 +349,8 @@ pub const ACCUEIL_AGENDA: &str = "/web/accueil-agenda";
 pub const CRENEAU_COMMUN: &str = "/web/creneau-commun";
 /// Sorties et voyages (socle 42, lot V0a) : personnel selon le moteur de droits, familles et élèves.
 pub const VOYAGES: &str = "/web/voyages";
+/// Lot V0d : reprise des séjours de l'application actuelle (`voyages.reprise`).
+pub const VOYAGES_REPRISE: &str = "/web/voyages/reprise";
 /// Socle 44 : matériel (inventaire, prêts, demandes d'intervention).
 pub const MATERIEL: &str = "/web/materiel";
 /// Socle 44 : clés et casiers.
@@ -371,6 +376,7 @@ pub const SUIVI_PREOCCUPATION: &str = "/web/suivi/preoccupations";
 pub const SUIVI_FILE: &str = "/web/suivi/file";
 pub const SUIVI_PROTECTION: &str = "/web/suivi/protection";
 pub const SUIVI_PSY: &str = "/web/suivi/psy";
+pub const SUIVI_REPRISE: &str = "/web/suivi/reprise";
 pub const SUIVI_COMMUNICATIONS: &str = "/web/suivi/communications";
 pub const SUIVI_VEILLE: &str = "/web/suivi/veille";
 pub const SUIVI_FONDS_SOCIAL: &str = "/web/suivi/fonds-social";
@@ -1194,6 +1200,27 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             ADRESSE_LISTES_MAIRIE,
             NomIcone::Personne,
         ));
+        v.push(entree(
+            "Constat d'effectifs",
+            ADRESSE_CONSTAT_EFFECTIFS,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel && moteur.a_etablissement("personnes.gerer") {
+        v.push(entree(
+            "Professions des responsables",
+            ADRESSE_PROFESSIONS,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel
+        && (moteur.a_etablissement("batiment.lire") || moteur.a_etablissement("batiment.gerer"))
+    {
+        v.push(entree(
+            "Registre d'accessibilité",
+            ADRESSE_ACCESSIBILITE,
+            NomIcone::Personne,
+        ));
     }
     // Prévention : la désignation sur une campagne ouvre la page sans droit particulier, le serveur filtre.
     if droits.personnel {
@@ -1920,6 +1947,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.a("voyages.annuaire") || droits.portail_famille || droits.mes_absences {
         v.push(entree("Sorties", VOYAGES, NomIcone::Agenda));
     }
+    if droits.personnel && moteur.a("voyages.reprise") {
+        v.push(entree(
+            "Reprise des séjours",
+            VOYAGES_REPRISE,
+            NomIcone::Agenda,
+        ));
+    }
     // Socle 18 : autorisations que la famille (ou le majeur) signe, dont la sortie d'internat.
     if droits.portail_famille || droits.mes_absences {
         v.push(entree(
@@ -2043,7 +2077,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         ));
     }
     // Socle 36 : chaque écran du suivi a son entrée, selon le droit (quelle que soit la portée).
-    let suivi: [(&str, &str, &[&str]); 9] = [
+    let suivi: [(&str, &str, &[&str]); 10] = [
         (
             "Signaler une préoccupation",
             SUIVI_PREOCCUPATION,
@@ -2064,6 +2098,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             ],
         ),
         ("Suivi psychologique", SUIVI_PSY, &["suivi.psy.saisir"]),
+        (
+            "Reprendre les anciens signalements",
+            SUIVI_REPRISE,
+            &["suivi.psy.saisir"],
+        ),
         (
             "Communications reçues",
             SUIVI_COMMUNICATIONS,
@@ -3696,6 +3735,7 @@ mod tests {
             ("suivi.preoccupation.traiter", SUIVI_FILE),
             ("suivi.ip.lire", SUIVI_PROTECTION),
             ("suivi.psy.saisir", SUIVI_PSY),
+            ("suivi.psy.saisir", SUIVI_REPRISE),
             ("suivi.communication.lire", SUIVI_COMMUNICATIONS),
             ("suivi.veille.lire", SUIVI_VEILLE),
             ("suivi.fonds_social.decider", SUIVI_FONDS_SOCIAL),

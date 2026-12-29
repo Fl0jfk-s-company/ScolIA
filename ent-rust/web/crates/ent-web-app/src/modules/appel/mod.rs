@@ -2,6 +2,7 @@
 //! Adresse : `/web/appel?jour=AAAA-MM-JJ&creneau=<id>` (lien direct depuis l'accueil
 //! et l'emploi du temps). Règles métier et droits : côté serveur, inchangés.
 
+mod dictee;
 mod feuille;
 pub mod modele;
 pub mod modele_v2;

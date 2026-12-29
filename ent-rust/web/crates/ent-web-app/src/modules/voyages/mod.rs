@@ -28,6 +28,7 @@ mod fijais;
 mod fil;
 mod guichet;
 mod modele_famille;
+pub mod reprise_sejours;
 pub use famille::PageSortieFamille;
 pub mod argent;
 pub mod argent_suite;
@@ -81,6 +82,7 @@ pub use conservation::PageConservation;
 pub use prestataires::PagePrestataires;
 pub use programmation::PageProgrammation;
 pub use reglages::PageReglagesSorties;
+pub use reprise_sejours::PageRepriseSejours;
 pub use serie::PageNouvelleSerie;
 pub use tri_courrier::PageTriCourrier;
 

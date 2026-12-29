@@ -24,6 +24,16 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::{date_heure_paris, date_longue};
 
+/// Ajoute à la confirmation l'avertissement de préavis, sans rien bloquer.
+fn avec_preavis(message: &str, court: Option<i32>) -> String {
+    match court {
+        Some(j) => {
+            format!("{message} Attention : le délai de convocation de {j} jours n'est pas tenu.")
+        }
+        None => message.to_string(),
+    }
+}
+
 #[component]
 pub fn PageReunions() -> impl IntoView {
     let eleve = RwSignal::new(None::<(Uuid, String)>);
@@ -83,10 +93,13 @@ fn Planifier(eleve: Uuid, ecriture: Ecriture) -> impl IntoView {
         let n = nature.get_untracked();
         let l = Some(lieu.get_untracked().trim().to_string()).filter(|l| !l.is_empty());
         ecriture.lancer(async move {
-            session::client()
+            let court = session::client()
                 .inclusion_reunion_planifier(eleve, &n, j, h, l.as_deref())
                 .await?;
-            Ok("Réunion planifiée. Convoquez maintenant les participants.".to_string())
+            Ok(avec_preavis(
+                "Réunion planifiée. Convoquez maintenant les participants.",
+                court,
+            ))
         });
     };
     view! {
@@ -368,10 +381,10 @@ fn Deplacer(id: Uuid, ecriture: Ecriture) -> impl IntoView {
             .and_then(|j| heure_facultative(&heure.get_untracked()).map(|h| (j, h)));
         match saisie {
             Ok((j, h)) => ecriture.lancer(async move {
-                session::client()
+                let court = session::client()
                     .inclusion_reunion_reporter(id, j, h)
                     .await?;
-                Ok("Réunion reportée.".to_string())
+                Ok(avec_preavis("Réunion reportée.", court))
             }),
             Err(m) => ecriture.erreur.set(Some(m.to_string())),
         }

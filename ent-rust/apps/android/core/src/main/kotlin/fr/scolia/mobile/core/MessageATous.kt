@@ -49,8 +49,8 @@ object MessageATous {
     }
 
     /** Gestes que le serveur accepte selon le statut : couples (chemin, bouton). */
-    fun gestes(statut: String): List<Pair<String, String>> = when (statut) {
-        "en_attente_validation" -> listOf("valider" to "Valider", "annuler" to "Annuler")
+    fun gestes(statut: String, peutValider: Boolean = true): List<Pair<String, String>> = when (statut) {
+        "en_attente_validation" -> listOfNotNull(("valider" to "Valider").takeIf { peutValider }, "annuler" to "Annuler")
         "en_delai" -> listOf("annuler" to "Annuler")
         "en_cours" -> listOf("arreter" to "Arrêter")
         else -> emptyList()
@@ -89,6 +89,8 @@ data class DiffusionPreparee(
     @SerialName("nb_exclus") val nbExclus: Int = 0,
     @SerialName("nb_non_joignables") val nbNonJoignables: Int = 0,
     @SerialName("quatre_yeux") val quatreYeux: Boolean = false,
+    /** Vrai seulement pour un autre que l'auteur, qui a le droit de valider. */
+    @SerialName("peut_valider") val peutValider: Boolean = false,
     @SerialName("texte_externe") val texteExterne: String = "",
     val bloquants: List<String> = emptyList(),
     val avertissements: List<String> = emptyList(),

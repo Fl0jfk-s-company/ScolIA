@@ -49,7 +49,7 @@ pub fn routes() -> Router<AppState> {
         .route("/ia/fournisseurs-autorises", get(fournisseurs_autorises))
         .route("/ia/fournisseur", get(fournisseur).put(regler_fournisseur))
         .route("/ia/journal", get(journal))
-        .route("/ia/plans", post(plan_creer))
+        .route("/ia/plans", get(plans_en_cours).post(plan_creer))
         .route("/ia/plans/{id}", get(plan_lire))
         .route("/ia/plans/{id}/etapes/{rang}", post(plan_etape))
         .route("/ia/plans/{id}/etapes/{rang}/preparer", post(plan_preparer_etape))
@@ -59,6 +59,8 @@ pub fn routes() -> Router<AppState> {
             post(exclusion_poser).delete(exclusion_lever),
         )
         .route("/ia/exclusions", get(exclusions_lister))
+        .route("/ia/assiduite/declaration", post(lire_declaration))
+        .route("/ia/assiduite/appel", post(dicter_appel))
         .route("/ia/brouillons", post(preparer_brouillon))
         .route("/ia/brouillons/{id}", get(brouillon_lire))
         .route("/ia/brouillons/{id}/confirmer", post(brouillon_confirmer))
@@ -1120,6 +1122,16 @@ async fn plan_creer(
     Ok(Json(plan_dto(p)))
 }
 
+async fn plans_en_cours(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<PlanIaDto>>> {
+    profil_de(&se)?;
+    let l = s
+        .ent
+        .ia_plans_en_cours(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(l.into_iter().map(plan_dto).collect()))
+}
+
 async fn plan_lire(
     State(s): State<AppState>,
     se: EntSession,
@@ -1469,6 +1481,139 @@ struct ParametresEtapeBody {
 #[derive(serde::Serialize)]
 struct CarteEtapeDto {
     brouillon_id: uuid::Uuid,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PhraseBody {
+    texte: String,
+}
+
+#[derive(Debug, Serialize)]
+struct AppelantDto {
+    id: Uuid,
+    nom: String,
+}
+
+#[derive(Debug, Serialize)]
+struct CandidatDto {
+    id: Uuid,
+    prenom: String,
+    nom: String,
+    classe: Option<String>,
+    appelants: Vec<AppelantDto>,
+}
+
+#[derive(Debug, Serialize)]
+struct MotifDto {
+    code: String,
+    libelle: String,
+}
+
+#[derive(Debug, Serialize)]
+struct PropositionDto {
+    refus: Option<&'static str>,
+    eleves: Vec<CandidatDto>,
+    a_choisir: bool,
+    debut: Option<NaiveDate>,
+    fin: Option<NaiveDate>,
+    moment: &'static str,
+    motifs: Vec<MotifDto>,
+}
+
+/// `POST /ia/assiduite/declaration` : propose l'élève et les jours d'après la phrase recopiée. Rien n'est écrit ni conservé.
+async fn lire_declaration(
+    State(state): State<AppState>,
+    session: EntSession,
+    headers: HeaderMap,
+    Json(b): Json<PhraseBody>,
+) -> Res<impl IntoResponse> {
+    if !meme_origine(&headers) {
+        return Err((StatusCode::FORBIDDEN, "origine refusée".to_owned()));
+    }
+    let p = state
+        .ent
+        .ia_extraire_declaration(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &b.texte,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(PropositionDto {
+            refus: p.refus,
+            eleves: p
+                .eleves
+                .into_iter()
+                .map(|e| CandidatDto {
+                    id: e.id,
+                    prenom: e.prenom,
+                    nom: e.nom,
+                    classe: e.classe,
+                    appelants: e
+                        .appelants
+                        .into_iter()
+                        .map(|(id, nom)| AppelantDto { id, nom })
+                        .collect(),
+                })
+                .collect(),
+            a_choisir: p.a_choisir,
+            debut: p.debut,
+            fin: p.fin,
+            moment: p.moment,
+            motifs: p
+                .motifs
+                .into_iter()
+                .map(|(code, libelle)| MotifDto { code, libelle })
+                .collect(),
+        }),
+    ))
+}
+
+/// `POST /ia/assiduite/appel` : propose le pointage d'après la phrase dictée. Rien n'est écrit.
+async fn dicter_appel(
+    State(state): State<AppState>,
+    session: EntSession,
+    headers: HeaderMap,
+    Json(b): Json<ent_types::ia::DicterAppelIaBody>,
+) -> Res<impl IntoResponse> {
+    if !meme_origine(&headers) {
+        return Err((StatusCode::FORBIDDEN, "origine refusée".to_owned()));
+    }
+    let p = state
+        .ent
+        .ia_dicter_appel(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            b.appel_id,
+            &b.texte,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(ent_types::ia::PropositionAppelIaDto {
+            refus: p.refus.map(str::to_owned),
+            marques: p
+                .marques
+                .into_iter()
+                .map(|m| ent_types::ia::MarqueDicteeIaDto {
+                    eleve_id: m.eleve_id,
+                    nom: m.nom,
+                    etat: m.etat.to_owned(),
+                    minutes: m.minutes,
+                })
+                .collect(),
+            ambigus: p.ambigus,
+            a_verifier: p.a_verifier,
+            tous_presents: p.tous_presents,
+            hors_ia: p.hors_ia,
+        }),
+    ))
 }
 
 async fn preparer_brouillon(

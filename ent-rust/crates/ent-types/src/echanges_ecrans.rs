@@ -109,3 +109,13 @@ pub struct EcartImportDto {
     pub valeur_fichier: String,
     pub valeur_scolia: String,
 }
+
+/// Parties du paquet de réversibilité : code et libellé.
+pub const PARTIES_REVERSIBILITE: [(&str, &str); 6] = [
+    ("eleves", "Élèves et scolarité"),
+    ("responsables", "Responsables, foyers et adresses"),
+    ("structure", "Années, classes, matières et personnels"),
+    ("vie_scolaire", "Appels, absences et retards"),
+    ("evaluations", "Évaluations et bulletins"),
+    ("finances", "Factures, règlements et comptabilité"),
+];

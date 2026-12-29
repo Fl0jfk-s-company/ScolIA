@@ -286,6 +286,8 @@ pub(crate) async fn lignes_agenda(
         .map_err(db)?;
     // Une évaluation annoncée au socle 21 et le travail qui l'annonce ne sont comptés qu'une fois (CC-55).
     let annoncees: HashSet<Uuid> = travaux.iter().filter_map(|t| t.evaluation_id).collect();
+    let ids: Vec<Uuid> = travaux.iter().map(|t| t.id).collect();
+    let mut jointes = crate::cahier_c2_pieces::pieces_des_travaux(tx, etab, &ids).await?;
     let mut lignes: Vec<AgendaLigneDto> = travaux
         .into_iter()
         .map(|t| AgendaLigneDto {
@@ -311,6 +313,7 @@ pub(crate) async fn lignes_agenda(
             echeance_prolongee: t.prolongee,
             modifie_le: (t.version > 1).then_some(t.modifie_le),
             version: t.version,
+            pieces: jointes.remove(&t.id).unwrap_or_default(),
         })
         .collect();
     let anciens: Vec<LigneAncienneRow> = sqlx::query_as(&sql_travaux_anciens_eleve())
@@ -342,6 +345,7 @@ pub(crate) async fn lignes_agenda(
             echeance_prolongee: false,
             modifie_le: (t.version > 1).then_some(t.modifie_le),
             version: t.version,
+            pieces: vec![],
         }
     }));
     for e in PgEnt::eva_calendrier(&mut *tx, etab, &[eleve], du, au, aujourdhui).await? {
@@ -366,6 +370,7 @@ pub(crate) async fn lignes_agenda(
             echeance_prolongee: false,
             modifie_le: None,
             version: 1,
+            pieces: vec![],
         });
     }
     let sorties: Vec<LigneSortieRow> = sqlx::query_as(SQL_SORTIES_ELEVE)
@@ -395,6 +400,7 @@ pub(crate) async fn lignes_agenda(
             echeance_prolongee: false,
             modifie_le: None,
             version: 1,
+            pieces: vec![],
         });
     }
     let rang = |g: &str| match g {

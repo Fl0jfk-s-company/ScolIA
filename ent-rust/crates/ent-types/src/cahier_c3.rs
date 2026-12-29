@@ -53,6 +53,9 @@ pub struct AgendaLigneDto {
     /// Le travail a été modifié depuis sa publication : « modifié le … » (R-C29, jamais caché).
     pub modifie_le: Option<DateTime<Utc>>,
     pub version: i32,
+    /// Fichiers joints au travail (ouverts par `/cahier/pieces/{id}/lien`).
+    #[serde(default)]
+    pub pieces: Vec<crate::cahier::PieceCahierDto>,
 }
 
 /// Lecteur de l'agenda : l'élève lui-même ou un responsable habilité.

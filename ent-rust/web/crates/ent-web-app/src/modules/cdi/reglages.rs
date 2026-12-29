@@ -6,9 +6,7 @@ use ent_types::cdi::{
     CategorieDto, CreerAutoriteDto, PoserLocalisationDto, ReglerCategorieDto,
     ReglerParametresCdiDto,
 };
-use ent_web_ui::{
-    Alerte, Bouton, Case, ChampTexte, Confirmation, Niveau, Selection, Squelette, Variante,
-};
+use ent_web_ui::{Alerte, Bouton, Case, ChampTexte, Confirmation, Niveau, Squelette, Variante};
 use leptos::prelude::*;
 use uuid::Uuid;
 
@@ -42,9 +40,10 @@ fn Parametres() -> impl IntoView {
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| p.refetch())/> }.into_any(),
                 Some(Ok(c)) => {
                     let actif = RwSignal::new(c.actif);
-                    let publique = RwSignal::new(c.catalogue_public);
+                    // Catalogue public et mode de fonctionnement : sans effet pour l'instant, pas montrés, valeurs conservées.
+                    let publique = c.catalogue_public;
                     let delai = RwSignal::new(c.delai_deliement_jours.to_string());
-                    let mode = RwSignal::new(c.mode.clone());
+                    let mode = StoredValue::new(c.mode.clone());
                     let version = (c.version > 0).then_some(c.version);
                     let erreur = RwSignal::new(None::<String>);
                     view! {
@@ -52,12 +51,7 @@ fn Parametres() -> impl IntoView {
                             <Alerte niveau=Niveau::Info titre="Le module CDI n'est pas activé : aucun prêt ni réservation n'est possible tant qu'il ne l'est pas."/>
                         })}
                         <Case id="cdi-actif" libelle="Activer le module CDI dans l'établissement" coche=actif/>
-                        <Case id="cdi-public" libelle="Catalogue consultable par les familles et les élèves (exige le module actif)" coche=publique/>
                         <ChampTexte id="cdi-delai" libelle="Délai de déliement des prêts d'un élève parti (jours)" valeur=delai genre="number" inputmode="numeric"/>
-                        <Selection id="cdi-mode" libelle="Mode de fonctionnement" valeur=mode options=vec![
-                            ("sigb".to_string(), "Système de gestion intégré (ScolIA tient le catalogue et les prêts)".to_string()),
-                            ("passerelle".to_string(), "Passerelle (catalogue tenu dans un autre logiciel)".to_string()),
-                        ]/>
                         {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
                         <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                             let Ok(d) = delai.get_untracked().trim().parse::<i32>() else {
@@ -68,16 +62,12 @@ fn Parametres() -> impl IntoView {
                                 erreur.set(Some("Le délai de déliement : de 0 à 120 jours.".into()));
                                 return;
                             }
-                            if publique.get_untracked() && !actif.get_untracked() {
-                                erreur.set(Some("Le catalogue ne peut être public que si le module est actif.".into()));
-                                return;
-                            }
                             erreur.set(None);
                             let corps = ReglerParametresCdiDto {
                                 actif: actif.get_untracked(),
-                                catalogue_public: publique.get_untracked(),
+                                catalogue_public: publique && actif.get_untracked(),
                                 delai_deliement_jours: d,
-                                mode: mode.get_untracked(),
+                                mode: mode.get_value(),
                                 version,
                             };
                             ecriture.lancer(async move {

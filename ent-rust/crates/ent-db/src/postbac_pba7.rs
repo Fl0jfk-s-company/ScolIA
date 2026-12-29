@@ -113,6 +113,39 @@ pub struct Maitre {
     pub personne_id: Uuid,
     pub du: NaiveDate,
     pub au: Option<NaiveDate>,
+    pub nom: String,
+    pub prenom: String,
+    pub email: Option<String>,
+}
+
+/// Désignation d'un maître d'apprentissage sans identifiant à coller : un contact de l'organisme employeur, ou un nom saisi.
+/// La fiche personne est retrouvée (même nom, même prénom, même courriel) ou créée par le serveur.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChoixMaitre {
+    Contact(Uuid),
+    Saisi {
+        nom: String,
+        prenom: String,
+        email: Option<String>,
+    },
+}
+
+/// Contact actif de l'organisme employeur, proposé comme maître d'apprentissage.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct ContactEmployeur {
+    pub id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub fonction: Option<String>,
+    pub email: Option<String>,
+}
+
+/// Organisme du carnet, pour le choisir à la validation d'une ligne d'import.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct EmployeurApprentissage {
+    pub id: Uuid,
+    pub raison_sociale: String,
+    pub siret: Option<String>,
 }
 
 /// Ce que voit l'employeur par son lien : son apprenti, son contrat et le calendrier à venir. Jamais les notes, absences
@@ -562,6 +595,156 @@ impl PgEnt {
         Ok(id)
     }
 
+    /// Déclare le maître à partir d'un contact de l'employeur ou d'un nom saisi (voir [`ChoixMaitre`]).
+    pub async fn maitre_declarer_choix(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        contrat: Uuid,
+        choix: &ChoixMaitre,
+        du: NaiveDate,
+    ) -> Result<Uuid, EntDbError> {
+        self.contrats_exiger(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let c = contrat_verrou(&mut tx, etab, contrat).await?;
+        if !ETATS_OUVERTS.contains(&c.etat.as_str()) {
+            return Err(conflit("le contrat est clos"));
+        }
+        let (nom, prenom, email) = match choix {
+            ChoixMaitre::Contact(id) => sqlx::query_as::<_, (String, String, Option<String>)>(
+                "SELECT nom, COALESCE(prenom, ''), email FROM ent_entreprise_contact
+                  WHERE etablissement_id = $1 AND id = $2 AND entreprise_id = $3 AND actif",
+            )
+            .bind(etab)
+            .bind(id)
+            .bind(c.employeur_entreprise_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)?,
+            ChoixMaitre::Saisi { nom, prenom, email } => {
+                (nom.clone(), prenom.clone(), email.clone())
+            }
+        };
+        let nom = nom.trim().to_string();
+        let prenom = prenom.trim().to_string();
+        let email = email
+            .map(|e| e.trim().to_lowercase())
+            .filter(|e| !e.is_empty());
+        if nom.is_empty() || nom.chars().count() > 100 || prenom.chars().count() > 100 {
+            return Err(refus(
+                "le nom du maître d'apprentissage est obligatoire (100 caractères au plus)",
+            ));
+        }
+        if email
+            .as_deref()
+            .is_some_and(|e| !e.contains('@') || e.chars().count() > 200)
+        {
+            return Err(refus("adresse e-mail du maître d'apprentissage invalide"));
+        }
+        // Une fiche existante n'est reprise que si le courriel ET le nom concordent ; jamais une fiche d'élève.
+        let connue: Option<Uuid> = match &email {
+            Some(e) => sqlx::query_scalar(
+                "SELECT id FROM ent_personne
+                  WHERE etablissement_id = $1 AND fusionnee_dans IS NULL AND eleve_id IS NULL
+                    AND lower(email) = $2 AND lower(nom) = lower($3) AND lower(COALESCE(prenom, '')) = lower($4)
+                  ORDER BY created_at, id LIMIT 1",
+            )
+            .bind(etab)
+            .bind(e)
+            .bind(&nom)
+            .bind(&prenom)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?,
+            None => None,
+        };
+        let personne = match connue {
+            Some(p) => p,
+            None => {
+                let id = Uuid::new_v4();
+                crate::dossier_personnes::attribuer_acteur_tx(
+                    &mut tx,
+                    acteur,
+                    "personnel",
+                    "changement_declare",
+                )
+                .await?;
+                sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, prenom, email, source) VALUES ($1,$2,$3,$4,$5,'saisie')")
+                    .bind(id)
+                    .bind(etab)
+                    .bind(&nom)
+                    .bind(&prenom)
+                    .bind(&email)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?;
+                id
+            }
+        };
+        let id = Uuid::new_v4();
+        sqlx::query("INSERT INTO ent_apprentissage_maitre (id, etablissement_id, contrat_id, personne_id, du, cree_par_user_id) VALUES ($1,$2,$3,$4,$5,$6)")
+            .bind(id)
+            .bind(etab)
+            .bind(contrat)
+            .bind(personne)
+            .bind(du)
+            .bind(acteur)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| match &e {
+                sqlx::Error::Database(d) if d.code().as_deref() == Some("23505") => conflit("ce maître est déjà déclaré à cette date"),
+                _ => db(e),
+            })?;
+        tx.commit().await.map_err(db)?;
+        Ok(id)
+    }
+
+    /// Les contacts actifs de l'employeur du contrat.
+    pub async fn contacts_employeur(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        contrat: Uuid,
+    ) -> Result<Vec<ContactEmployeur>, EntDbError> {
+        self.contrats_exiger(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let employeur: Uuid = sqlx::query_scalar("SELECT employeur_entreprise_id FROM ent_apprentissage_contrat WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(contrat)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)?;
+        sqlx::query_as(
+            "SELECT id, nom, COALESCE(prenom, '') AS prenom, fonction, email FROM ent_entreprise_contact
+              WHERE etablissement_id = $1 AND entreprise_id = $2 AND actif ORDER BY nom, prenom, id",
+        )
+        .bind(etab)
+        .bind(employeur)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)
+    }
+
+    /// Les organismes du carnet proposés à la validation d'une ligne d'import.
+    pub async fn employeurs_apprentissage(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<EmployeurApprentissage>, EntDbError> {
+        self.contrats_exiger(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query_as("SELECT id, raison_sociale, siret FROM ent_entreprise WHERE etablissement_id = $1 AND etat = 'actif' ORDER BY lower(raison_sociale), id LIMIT 2000")
+            .bind(etab)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)
+    }
+
     /// Termine la mission d'un maître (changement de maître par avenant) et révoque ses liens ouverts.
     pub async fn maitre_terminer(&self, etab: Uuid, acteur: Uuid, role: &str, maitre: Uuid, au: NaiveDate) -> Result<(), EntDbError> {
         self.contrats_exiger(etab, acteur, role).await?;
@@ -598,7 +781,12 @@ impl PgEnt {
     pub async fn maitres_du_contrat(&self, etab: Uuid, acteur: Uuid, role: &str, contrat: Uuid) -> Result<Vec<Maitre>, EntDbError> {
         self.contrats_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        sqlx::query_as("SELECT id, personne_id, du, au FROM ent_apprentissage_maitre WHERE etablissement_id = $1 AND contrat_id = $2 ORDER BY du, id")
+        sqlx::query_as(
+            "SELECT m.id, m.personne_id, m.du, m.au, p.nom, COALESCE(p.prenom, '') AS prenom, p.email
+               FROM ent_apprentissage_maitre m
+               JOIN ent_personne p ON p.etablissement_id = m.etablissement_id AND p.id = m.personne_id
+              WHERE m.etablissement_id = $1 AND m.contrat_id = $2 ORDER BY m.du, m.id",
+        )
             .bind(etab)
             .bind(contrat)
             .fetch_all(&mut *tx)

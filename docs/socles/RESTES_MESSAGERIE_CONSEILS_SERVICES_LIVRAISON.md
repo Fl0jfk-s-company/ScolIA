@@ -8,7 +8,7 @@ Branche `claude/project-thread-u86lve`, empilée sur le paquet 17 (PR 779). Migr
 | 16:M8 | Fils de classe et de délégués | serveur, web, Android, iOS | `crates/ent-db/src/msg_groupes.rs`, `tests_msg_groupes.rs` |
 | 31:AU10 | Bilan des règles sur douze mois, retour « utile ou non », purge du journal après 400 jours | serveur, web | `regles_bilan.rs`, `tests_automatismes.rs` |
 | 22:C4 | Bilan de fin de cycle : avis, arrêt, visa, immuabilité, réouverture en version suivante, prise de connaissance | serveur, web, famille sur les applications | `evaluations_bilan_cycle.rs`, `tests_evaluations.rs` |
-| 30:CH6 | Une étape de plan porte sa carte ; le plan suit l'état réel de la carte | serveur | `ia_plans.rs`, `tests_ia_commandes.rs` |
+| 30:CH6 | Une étape de plan porte sa carte ; le plan suit l'état réel de la carte. Écran « Messages à la suite » : liste, création de 2 à 5 étapes, préparation, carte, arrêt (qui annule la carte) | serveur, web, Android, iOS | `ia_plans.rs`, `modules/ia/plans.rs`, `AssistantPlans.kt`, `AssistantPlans.swift`, `tests_ia_commandes.rs` |
 | 30:CH9 | Dictée sur l'appareil seulement dans l'assistant ; le bouton n'apparaît pas si l'appareil ne sait pas reconnaître hors ligne | Android (12 et plus), iOS | `BoutonDictee.kt`, `BoutonDictee.swift` |
 | 10:T15 (EDT-232) | Heures dues, faites et placées sur l'année ; les semaines en entreprise ne comptent pas | serveur, web (page des cours) | `edt_heures.rs` |
 | 22:C9 | Référentiel de diplôme (code du diplôme) et saisie collée de ses éléments | web | `modules/competences/` |
@@ -19,7 +19,7 @@ Branche `claude/project-thread-u86lve`, empilée sur le paquet 17 (PR 779). Migr
 - **10:T13** (noms et séances dans les demandes) et **39:ST7** (stages et emploi du temps) : déjà livrés (paquets 13 et 17). Les dates de stage à simuler et les cours libérés par intervenant (EDT-233, EDT-234) viennent de ST7.
 
 ## Pas fait
-- CH6 : pas d'écran de plan. Une seule commande du registre est aujourd'hui exécutable par l'assistant côté message : un plan n'aura d'intérêt à l'écran qu'avec d'autres commandes.
+- CH6 : les plans n'enchaînent que des envois de messages, seule commande du registre exécutable par l'assistant. Les écrans Android et iOS ne sont pas compilés ici (seul le cœur Android est testé).
 - CH9 : appel dicté (aucune commande d'appel préparée par l'assistant).
 - C9 : aide IA à la structure d'un référentiel ; aucun lien entre les critères de CCF (socle 38) et les éléments du référentiel.
 - AU10 : pas d'écran mobile (réglage d'établissement, web).

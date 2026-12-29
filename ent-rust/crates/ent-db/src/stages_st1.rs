@@ -299,6 +299,7 @@ impl PgEnt {
                 etablissement_signe_en_dernier = COALESCE($15, etablissement_signe_en_dernier),
                 accord_titulaires = COALESCE($16, accord_titulaires),
                 stage_famille = COALESCE($17, stage_famille),
+                relance_auto = COALESCE($20, relance_auto),
                 modifie_par_personne_id = $18, modifie_le = now(),
                 version = version + CASE WHEN $19 THEN 0 ELSE 1 END
               WHERE etablissement_id = $1",
@@ -322,6 +323,7 @@ impl PgEnt {
         .bind(cmd.stage_famille)
         .bind(personne)
         .bind(creation)
+        .bind(corps.relance_auto)
         .execute(&mut *tx)
         .await
         .map_err(ecriture)?;
@@ -1165,6 +1167,7 @@ async fn lire_parametres(conn: &mut PgConnection, etab: Uuid) -> R<ParametresSta
         deliberation_le: Option<NaiveDate>,
         max_stagiaires_referent: Option<i16>,
         max_stagiaires_organisme: Option<i16>,
+        relance_auto: bool,
         relance_ouverture_j: i16,
         relance_sans_lieu_j: i16,
         alerte_veille_heure: chrono::NaiveTime,
@@ -1176,7 +1179,7 @@ async fn lire_parametres(conn: &mut PgConnection, etab: Uuid) -> R<ParametresSta
     }
     let p: Option<P> = sqlx::query_as(
         "SELECT assureur_nom, assurance_contrat, deliberation_ref, deliberation_le,
-                max_stagiaires_referent, max_stagiaires_organisme, relance_ouverture_j,
+                max_stagiaires_referent, max_stagiaires_organisme, relance_auto, relance_ouverture_j,
                 relance_sans_lieu_j, alerte_veille_heure, conservation_contacts_annees,
                 etablissement_signe_en_dernier, accord_titulaires, stage_famille, version
            FROM ent_stage_parametre WHERE etablissement_id = $1",
@@ -1194,6 +1197,7 @@ async fn lire_parametres(conn: &mut PgConnection, etab: Uuid) -> R<ParametresSta
             deliberation_le: p.deliberation_le,
             max_stagiaires_referent: p.max_stagiaires_referent,
             max_stagiaires_organisme: p.max_stagiaires_organisme,
+            relance_auto: p.relance_auto,
             relance_ouverture_j: p.relance_ouverture_j,
             relance_sans_lieu_j: p.relance_sans_lieu_j,
             alerte_veille_heure: p.alerte_veille_heure,
@@ -1211,6 +1215,7 @@ async fn lire_parametres(conn: &mut PgConnection, etab: Uuid) -> R<ParametresSta
             deliberation_le: None,
             max_stagiaires_referent: None,
             max_stagiaires_organisme: None,
+            relance_auto: true,
             relance_ouverture_j: 60,
             relance_sans_lieu_j: 30,
             alerte_veille_heure: chrono::NaiveTime::from_hms_opt(16, 0, 0).expect("16 h"),

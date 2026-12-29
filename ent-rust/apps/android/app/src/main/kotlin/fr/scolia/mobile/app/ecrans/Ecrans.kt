@@ -259,6 +259,18 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
         if (!a.estClos) Button(onClick = { confirmer = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Valider l'appel") }
         if (a.estClos) BoutonIncoherencesAppel(modele, a.id, a.lignes.associate { it.eleveId to (it.eleveLabel ?: "Élève") })
     }
+    if (!a.estClos) {
+        DicteeAppel(modele, a.id) { m ->
+            val retard = m.etat == "retard"
+            lancer {
+                val code = m.etat
+                modele.cles.executer("marquer:${a.id}:${m.eleveId}:$code:${m.minutes}", famille = "marquer:${a.id}:${m.eleveId}:") { k ->
+                    if (retard) client.pointerRetard(a.id, m.eleveId, m.minutes!!, k) else client.marquer(a.id, m.eleveId, EtatAppel.ABSENT, k)
+                }
+                majLigne(m.eleveId, code)
+            }
+        }
+    }
     LazyColumn(Modifier.fillMaxWidth()) {
         items(a.lignes, key = { it.eleveId }) { l ->
             Column(Modifier.padding(vertical = 6.dp)) {

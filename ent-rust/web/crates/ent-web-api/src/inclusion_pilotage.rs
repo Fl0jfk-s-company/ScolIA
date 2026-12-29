@@ -139,6 +139,8 @@ pub struct EcheanceDossier {
 pub struct TableauInclusion {
     pub dossiers: Vec<CompteEtape>,
     pub echeances: Vec<EcheanceDossier>,
+    #[serde(default)]
+    pub horizon_jours: i32,
     pub versions_a_signer: i64,
     pub mesures_non_lues: i64,
     pub mesures_a_relancer: i64,

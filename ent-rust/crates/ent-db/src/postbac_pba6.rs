@@ -121,6 +121,15 @@ fn controler_jours(jours: &[(NaiveDate, String)]) -> Result<(), EntDbError> {
     Ok(())
 }
 
+/// Listes de choix des écrans de calendrier : (id, libellé) des années, (id, année, libellé) des groupes,
+/// (id, libellé, année, version, publié) des calendriers.
+#[derive(Debug, Clone, Default)]
+pub struct OptionsAlternance {
+    pub annees: Vec<(Uuid, String)>,
+    pub groupes: Vec<(Uuid, Uuid, String)>,
+    pub calendriers: Vec<(Uuid, String, Uuid, i32, bool)>,
+}
+
 impl PgEnt {
     /// Le calendrier d'alternance **de l'apprenti connecté** (son compte est rattaché à l'élève) sur une période de 93 jours au plus :
     /// lieu de chaque jour publié (exceptions individuelles comprises). Aucun droit de catalogue ; un compte sans élève obtient une liste vide.
@@ -150,6 +159,46 @@ impl PgEnt {
         } else {
             Err(EntDbError::Forbidden)
         }
+    }
+
+    /// Années, groupes et calendriers existants, pour les choisir dans une liste (aucun identifiant à coller).
+    pub async fn alternance_options(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<OptionsAlternance, EntDbError> {
+        self.alternance_exiger(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let annees: Vec<(Uuid, String)> = sqlx::query_as("SELECT id, libelle FROM ent_annee_scolaire WHERE etablissement_id = $1 ORDER BY date_debut DESC, id")
+            .bind(etab)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+        let groupes: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
+            "SELECT id, annee_id,
+                    COALESCE(NULLIF(btrim(libelle), ''), code)
+                    || CASE WHEN position('|' in code) > 0 THEN ' (' || split_part(code, '|', 1) || ')' ELSE '' END
+               FROM ent_groupe
+              WHERE etablissement_id = $1 AND ferme_le IS NULL ORDER BY 3, id LIMIT 2000",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let calendriers: Vec<(Uuid, String, Uuid, i32, bool)> = sqlx::query_as(
+            "SELECT id, libelle, annee_id, version::int, publie_le IS NOT NULL FROM ent_alternance_calendrier
+              WHERE etablissement_id = $1 ORDER BY annee_id, libelle, version DESC LIMIT 500",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        Ok(OptionsAlternance {
+            annees,
+            groupes,
+            calendriers,
+        })
     }
 
     /// PBA-170 : crée la première version (en préparation) du calendrier d'un groupe pour une année. Une version en préparation

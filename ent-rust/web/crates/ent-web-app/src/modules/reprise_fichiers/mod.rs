@@ -538,6 +538,8 @@ fn Historique() -> impl IntoView {
     view! {
         <section class="fgc-section" aria-labelledby="rf-passees">
             <h2 id="rf-passees" class="vs-section-titre">"Reprises précédentes"</h2>
+            // Les élèves et responsables passent par leur propre import : c'est là qu'on les retrouve et les défait.
+            <p><a href="/web/imports/eleves">"Les imports d'élèves se retrouvent et se défont sur leur page"</a></p>
             <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| lots.refetch())>"Actualiser la liste"</Bouton>
             {move || match lots.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),

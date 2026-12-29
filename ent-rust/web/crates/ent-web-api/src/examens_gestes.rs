@@ -94,6 +94,8 @@ pub struct SujetExamen {
     pub depose_le: DateTime<Utc>,
     #[serde(default)]
     pub publie_le: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub gel_a_faire: bool,
 }
 
 /// Sujet ou corrigé publié après l'épreuve, pour l'élève et ses titulaires.

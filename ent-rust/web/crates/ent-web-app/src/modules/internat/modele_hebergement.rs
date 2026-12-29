@@ -25,7 +25,10 @@ pub const MOTIFS_LIT: [(&str, &str); 4] = [
 ];
 pub const MAJEUR_INFO: [(&str, &str); 3] = [
     ("toujours", "Toujours"),
-    ("si_a_charge", "Si les parents l'ont à charge"),
+    (
+        "si_a_charge",
+        "Si les parents l'ont à charge (pas encore distingué : aucun envoi)",
+    ),
     ("jamais", "Jamais"),
 ];
 

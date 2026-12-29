@@ -87,6 +87,8 @@ pub struct DiffusionVue {
     pub cout_estime_millimes: i32,
     pub quatre_yeux: bool,
     pub auteur: Uuid,
+    /// Renseigné par la liste : ce lecteur peut valider (jamais l'auteur).
+    pub peut_valider: bool,
     pub valide_par: Option<Uuid>,
     pub apercu_expire_le: DateTime<Utc>,
     pub annulable_jusqua: Option<DateTime<Utc>>,
@@ -184,6 +186,7 @@ impl Ligne {
             cout_estime_millimes: self.cout_estime_millimes,
             quatre_yeux: self.quatre_yeux,
             auteur: self.auteur,
+            peut_valider: false,
             valide_par: self.valide_par,
             annulable_jusqua: self.annulable_jusqua,
             lancee_le: self.lancee_le,
@@ -888,7 +891,14 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(lignes.into_iter().map(Ligne::vue).collect())
+        Ok(lignes
+            .into_iter()
+            .map(|l| {
+                let mut vue = l.vue();
+                vue.peut_valider = tout && vue.statut == "en_attente_validation" && vue.auteur != acteur;
+                vue
+            })
+            .collect())
     }
 
     /// Suivi : transmis, lus, non lus, exclus. Jamais d'adresse ni de numéro, ni de nom.

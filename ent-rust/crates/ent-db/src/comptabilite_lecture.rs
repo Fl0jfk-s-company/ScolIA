@@ -1101,17 +1101,44 @@ pub fn texte_structure(l: &Lecture) -> String {
     t
 }
 
-/// Le même texte pour l'écran : sans le marqueur, l'IBAN masqué (le texte est écrit par le serveur, pas imprimé sur un document).
+/// Le même contenu pour l'écran : sans le marqueur, avec des libellés en français, les montants en euros, les dates au format
+/// français et l'IBAN masqué (le texte est écrit par le serveur, pas imprimé sur un document).
 pub fn texte_structure_masque(texte: &str) -> String {
-    let lignes: Vec<String> = texte
-        .lines()
-        .filter(|l| *l != MARQUEUR_STRUCTURE)
-        .map(|l| match l.split_once('=') {
-            Some(("iban", v)) => format!("iban={}", domain_eleve::paie_rh::iban_masque(v)),
-            _ => l.to_string(),
-        })
-        .collect();
+    let lignes: Vec<String> = texte.lines().filter(|l| *l != MARQUEUR_STRUCTURE).map(ligne_lisible).collect();
     lignes.join("\n")
+}
+
+fn ligne_lisible(ligne: &str) -> String {
+    let Some((champ, v)) = ligne.split_once('=') else { return ligne.to_string() };
+    let libelle = match champ {
+        "reference" => "Référence de la facture",
+        "date_facture" => "Date de la facture",
+        "date_echeance" => "Échéance",
+        "total_ht" => "Total HT",
+        "total_tva" => "Total TVA",
+        "total_ttc" => "Total TTC",
+        "taux_tva" => "Taux de TVA",
+        "siren" => "SIREN",
+        "tva_intracom" => "TVA intracommunautaire",
+        "iban" => "IBAN",
+        "numero_commande" => "Numéro de commande",
+        "siren_invalide" => return "SIREN invalide".to_string(),
+        "iban_invalide" => return "IBAN invalide".to_string(),
+        _ => return ligne.to_string(),
+    };
+    let valeur = match champ {
+        "iban" => domain_eleve::paie_rh::iban_masque(v),
+        "total_ht" | "total_tva" | "total_ttc" => v.parse::<i64>().map(euros_lisibles).unwrap_or_else(|_| v.to_string()),
+        "date_facture" | "date_echeance" => chrono::NaiveDate::parse_from_str(v, "%Y-%m-%d").map(|d| d.format("%d/%m/%Y").to_string()).unwrap_or_else(|_| v.to_string()),
+        _ => v.to_string(),
+    };
+    format!("{libelle} : {valeur}")
+}
+
+fn euros_lisibles(centimes: i64) -> String {
+    let signe = if centimes < 0 { "-" } else { "" };
+    let c = centimes.unsigned_abs();
+    format!("{signe}{},{:02} €", c / 100, c % 100)
 }
 
 /// Relit le texte écrit par [`texte_structure`]. `None` si la première page ne commence pas par le marqueur. À n'appeler que pour une
@@ -1269,7 +1296,8 @@ mod tests_structuree {
     #[test]
     fn l_ecran_ne_recoit_que_l_iban_masque() {
         let t = texte_structure_masque(&texte_structure(&depuis_structuree(&facture())));
-        assert!(t.contains("reference=F-42") && !t.contains(MARQUEUR_STRUCTURE), "{t}");
+        assert!(t.contains("Référence de la facture : F-42") && !t.contains(MARQUEUR_STRUCTURE), "{t}");
+        assert!(t.contains("Total TTC : 150,00 €") && !t.contains("total_ttc="), "{t}");
         assert!(!t.contains("FR1420041010050500013M02606"), "{t}");
     }
 

@@ -40,6 +40,7 @@ public enum RegistreModules {
             FilsClasse.declaration,
             ExamensCentre.declaration,
             PaieCompteurs.declaration,
+            PlanClasseRegles.declaration,
             ArretPaie.declaration,
             Urgence.declaration,
             Ecole.declaration,

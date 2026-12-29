@@ -159,4 +159,7 @@ pub struct ImpactEdtStagesDto {
     pub intervenants: Vec<LigneImpactEdtDto>,
     /// Séances qui libéreraient une salle.
     pub seances_avec_salle: u32,
+    /// Cours maintenus avec une partie seulement des élèves (groupes mêlés).
+    #[serde(default)]
+    pub seances_effectif_reduit: u32,
 }
