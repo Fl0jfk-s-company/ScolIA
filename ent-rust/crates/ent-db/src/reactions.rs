@@ -142,22 +142,17 @@ fn message_pour(evt: &EvenementDistribue, prenom: &str) -> Option<Message> {
                 corps: format!("{prenom} a été noté(e) en retard le {jour}."),
             })
         }
-        "discipline.retenue_rappel" => Some(Message {
-            kind: "retenue_rappel",
-            regroupable: false,
-            titre: format!("Retenue {} demain", de(prenom)),
-            corps: format!(
-                "Rappel : {prenom} est attendu(e) en retenue demain. L'horaire est indiqué dans le portail famille."
-            ),
-        }),
-        "examens.absent_epreuve" => Some(Message {
-            kind: "absence_epreuve",
-            regroupable: false,
-            titre: format!("Absence {} à une épreuve", de(prenom)),
-            corps: format!(
-                "{prenom} a été noté(e) absent(e) à une épreuve. Contactez la vie scolaire."
-            ),
-        }),
+        "discipline.retenue_rappel" => {
+            let jour = jour_fr(p.get("jour").and_then(|v| v.as_str()));
+            Some(Message {
+                kind: "retenue_rappel",
+                regroupable: false,
+                titre: format!("Retenue {} le {jour}", de(prenom)),
+                corps: format!(
+                    "Rappel : {prenom} est attendu(e) en retenue le {jour}. L'horaire est indiqué dans le portail famille."
+                ),
+            })
+        }
         // Aucun détail médical : ni motif, ni soins, ni issue (SAN-03).
         "infirmerie.famille_informee" => {
             let jour = jour_fr(p.get("jour").and_then(|v| v.as_str()));
@@ -220,12 +215,13 @@ pub(crate) async fn retard_sous_seuil(
     Ok(!absence_annoncee)
 }
 
-/// Candidat toujours pointé absent ? Si oui, la vie scolaire (droit « justifier une absence ») est prévenue, sans nom ;
-/// rend faux quand le pointage a été corrigé depuis, et alors rien ne part.
-async fn prevenir_absence_epreuve(tx: &mut PgConnection, etab: Uuid, evt: &EvenementDistribue) -> Result<bool, String> {
+/// Candidat toujours pointé absent ? Si oui, la vie scolaire (droit « justifier une absence ») est prévenue tout de suite,
+/// sans nom (R-EX18). La famille n'est **pas** prévenue ici : dans les premières minutes
+/// d'une épreuve, « absent » est souvent un retard ; la vie scolaire vérifie, puis l'appelle.
+async fn prevenir_absence_epreuve(tx: &mut PgConnection, etab: Uuid, evt: &EvenementDistribue) -> Result<(), String> {
     let e = evt.event();
     let Some(candidat) = e.payload.get("candidat_id").and_then(|v| v.as_str()).and_then(|v| v.parse::<Uuid>().ok()) else {
-        return Ok(false);
+        return Ok(());
     };
     let absent: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ent_exa_emargement WHERE etablissement_id = $1 AND candidat_id = $2 AND statut = 'absent')",
@@ -236,7 +232,7 @@ async fn prevenir_absence_epreuve(tx: &mut PgConnection, etab: Uuid, evt: &Evene
     .await
     .map_err(|x| x.to_string())?;
     if !absent {
-        return Ok(false);
+        return Ok(());
     }
     let action = ent_auth::Action::AbsencesJustifier;
     let roles: Vec<String> = crate::voyages_reactions::roles_avec_action(action).into_iter().map(String::from).collect();
@@ -281,7 +277,7 @@ async fn prevenir_absence_epreuve(tx: &mut PgConnection, etab: Uuid, evt: &Evene
         .await
         .map_err(|x| x.to_string())?;
     }
-    Ok(true)
+    Ok(())
 }
 
 async fn notifier(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), String> {
@@ -301,18 +297,18 @@ async fn notifier(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(),
     let Some((prenom,)) = prenom else {
         return Ok(());
     };
-    let Some(m) = message_pour(evt, &prenom) else {
-        return Ok(());
-    };
     let type_name = evt.event().type_name.as_str();
     if matches!(type_name, "discipline.retenue_rappel" | "examens.absent_epreuve")
         && evt.event().created_at < Utc::now() - chrono::Duration::hours(AGE_MAX_AVIS_DU_JOUR_HEURES)
     {
         return Ok(());
     }
-    if type_name == "examens.absent_epreuve" && !prevenir_absence_epreuve(tx, etab, evt).await? {
-        return Ok(());
+    if type_name == "examens.absent_epreuve" {
+        return prevenir_absence_epreuve(tx, etab, evt).await;
     }
+    let Some(m) = message_pour(evt, &prenom) else {
+        return Ok(());
+    };
     if m.kind == "retard" && retard_sous_seuil(tx, etab, evt.event()).await? {
         return Ok(());
     }
