@@ -232,3 +232,30 @@ fn Carte(a: AutomatismeDto, regler: bool, ecriture: Ecriture) -> impl IntoView {
         </li>
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn le_registre_en_tableur_neutralise_les_formules() {
+        let ligne = AutomatismeDto {
+            code: "x".into(),
+            socle: 31,
+            libelle: "=1+1".into(),
+            description: "Dit \"bonjour\" ; puis rien".into(),
+            externe: true,
+            mode: "reglable".into(),
+            actif: false,
+            params: Vec::new(),
+            dernier_passage: None,
+            dernier_resultat: None,
+            echecs_30j: 2,
+        };
+        let csv = registre_csv(&[ligne]);
+        assert!(csv.starts_with('\u{feff}'));
+        assert!(csv.contains(
+            "\"31\";\"'=1+1\";\"Dit \"\"bonjour\"\" ; puis rien\";\"Réglable\";\"Désactivé\";\"Oui\";\"\";\"\";\"2\"\r\n"
+        ));
+    }
+}
