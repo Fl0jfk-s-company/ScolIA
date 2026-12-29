@@ -49,6 +49,7 @@ pub const FICHIERS_DU_SERVICE: &[&str] = &[
     "finances_ajustements.rs",
     // Clôture et réouverture des mois comptables (5408) : chaque geste est journalisé.
     "finances_periodes.rs",
+    "finances_documents.rs",
     "finances_reactions.rs",
     "finances_repas.rs",
     "finances_sepa.rs",

@@ -1130,8 +1130,7 @@ pub async fn charger_cloture_t1(v: &mut Vie<'_>) -> Result<(usize, usize), Erreu
                 &GenererBulletinsBody {
                     classe_id: classe,
                     periode_id: t1.id,
-                    motif: Some("Génération du jeu de démonstration".into()),
-                },
+                    motif: Some("Génération du jeu de démonstration".into()), sans_conseil: false },
             )
             .await
             .map_err(etape("génération des bulletins"))?;

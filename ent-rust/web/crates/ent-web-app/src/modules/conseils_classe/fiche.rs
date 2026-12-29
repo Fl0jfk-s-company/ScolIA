@@ -216,7 +216,10 @@ fn Reouvrir(f: FicheConseilDto, ecriture: Ecriture) -> impl IntoView {
         };
         ecriture.lancer(async move {
             session::client().conseil_rouvrir(id, &body).await?;
-            Ok("Conseil rouvert : corrigez les examens des élèves choisis, puis refermez-le.".into())
+            Ok(
+                "Conseil rouvert : corrigez les examens des élèves choisis, puis refermez-le."
+                    .into(),
+            )
         });
     });
     view! {
@@ -458,7 +461,9 @@ fn Eleve(
     let prefixe = eleve_id.simple().to_string();
     let etat = f.conseil.etat.clone();
     let preparation = etat == "prepare" && f.peut_preparer;
-    let examinable = (etat == "en_seance" || (etat == "reouvert" && f.rouvert_eleves.contains(&eleve_id))) && f.preside;
+    let examinable = (etat == "en_seance"
+        || (etat == "reouvert" && f.rouvert_eleves.contains(&eleve_id)))
+        && f.preside;
     let nom_auteur = {
         let participants = f.participants.clone();
         move |u: Uuid| {

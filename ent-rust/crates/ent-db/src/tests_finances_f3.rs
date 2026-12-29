@@ -8301,3 +8301,83 @@ async fn absences_qui_se_suivent_comptent_comme_une_seule_periode() {
     assert!(net_art(&ent, dp, el).await < apres);
     assert_eq!(lignes_de(&ent, el).await.len(), lignes.len());
 }
+
+/// F5 (R-F16) et FAC-173 : le PDF d'une pièce émise est conservé et toujours le même, sans état de paiement ; un avoir
+/// se prépare ligne par ligne, jamais au-delà de ce qui reste.
+#[tokio::test]
+async fn f5_document_conserve_et_avoir_par_ligne() {
+    let Some((ent, c)) = labo().await else { return };
+    etablissement_anterieur(&ent, c.etablissement_id).await;
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let art = ent
+        .enregistrer_article_for_actor(
+            etab,
+            u,
+            r,
+            None,
+            &ArticleBody {
+                code: "SCOL5".into(),
+                libelle: "Scolarité".into(),
+                categorie: "scolarite".into(),
+                compte_produit: None,
+                actif: None,
+            },
+        )
+        .await
+        .unwrap();
+    ent.creer_tarif_for_actor(
+        etab,
+        u,
+        r,
+        &TarifBody {
+            annee_scolaire: ANNEE.into(),
+            article_id: art.id,
+            niveau: None,
+            regime: None,
+            qf_min_centimes: None,
+            qf_max_centimes: None,
+            montant_annuel_centimes: 900_000,
+        },
+    )
+    .await
+    .unwrap();
+    let el = eleve(&ent, etab, "Nino", "externe").await;
+    let f = foyer_payeur(&ent, etab, el, c.parent_lea.user_id, "Foyer F5").await;
+    facturer(&ent, etab, el).await;
+    let (id,): (Uuid,) = sqlx::query_as("SELECT id FROM ent_fac_facture WHERE etablissement_id = $1 AND foyer_id = $2 AND statut = 'brouillon'")
+        .bind(etab).bind(f).fetch_one(ent.pool_verif()).await.unwrap();
+    let emises = ent
+        .emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![id] })
+        .await
+        .unwrap();
+    assert_eq!(emises.emises.len(), 1);
+    assert_eq!(ent.figer_documents_manquants(etab).await.unwrap() >= 1, true);
+    let lire = || async {
+        let (facture, lignes, ..) = ent.get_facture_for_actor(etab, u, r, id).await.unwrap();
+        ent.pdf_facture_original(&facture, &lignes).await.unwrap()
+    };
+    let avant = lire().await;
+    let (ligne, total): (Uuid, i64) = sqlx::query_as(
+        "SELECT id, quantite::bigint * montant_unitaire_centimes FROM ent_fac_ligne WHERE facture_id = $1 LIMIT 1",
+    )
+    .bind(id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    let corps = |montant| AvoirBody {
+        motif: "geste".into(),
+        montant_centimes: None,
+        lignes: vec![AvoirLigneBody { ligne_id: ligne, montant_centimes: montant }],
+    };
+    assert!(invalide(ent.creer_avoir_for_actor(etab, u, r, id, &corps(total + 1)).await));
+    let avoir = ent.creer_avoir_for_actor(etab, u, r, id, &corps(1_000)).await.unwrap();
+    assert_eq!(avoir.facture.total_centimes, -1_000);
+    assert_eq!(lire().await, avant, "le document ne change pas");
+    let efface = sqlx::query("DELETE FROM ent_fin_document WHERE facture_id = $1")
+        .bind(id)
+        .execute(ent.pool_verif())
+        .await;
+    assert!(efface.is_err(), "un document conservé ne s'efface pas");
+    assert_eq!(ent.alerter_integrite_comptable(etab, jour_test()).await.unwrap(), 0);
+}

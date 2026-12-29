@@ -3555,6 +3555,8 @@ fn conseils_famille_et_eleve_recoivent_403_sur_les_routes_du_personnel() {
         ("POST", format!("/conseils/{id}/seance/ouvrir"), None),
         ("POST", format!("/conseils/{id}/seance/emargement"), Some(json!({"user_id": autre, "presence": "present"}))),
         ("POST", format!("/conseils/{id}/seance/cloturer"), None),
+        ("POST", format!("/conseils/{id}/seance/rouvrir"), Some(json!({"motif": "essai de rouvrir", "eleve_ids": [autre]}))),
+        ("POST", format!("/conseils/{id}/seance/refermer"), None),
         ("GET", format!("/conseils/{id}/examens"), None),
         ("POST", format!("/conseils/{id}/examens/en-lot"), Some(json!({"eleve_ids": [autre]}))),
         ("GET", format!("/conseils/{id}/pv"), None),

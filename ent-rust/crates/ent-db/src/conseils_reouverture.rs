@@ -63,7 +63,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if examines != eleves.len() as i64 {
-            return Err(refus("un des élèves choisis n'a pas été examiné à ce conseil"));
+            return Err(refus(
+                "un des élèves choisis n'a pas été examiné à ce conseil",
+            ));
         }
         sqlx::query(
             "UPDATE cns_conseil SET etat = 'reouvert', rouvert_jusqu_au = $3, rouvert_eleves = $4, motif_etat_texte = $5, \

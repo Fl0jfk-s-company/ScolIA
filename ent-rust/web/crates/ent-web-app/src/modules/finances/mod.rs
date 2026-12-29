@@ -353,7 +353,10 @@ fn ContenuDetail(
         .filter(|l| l.total_centimes > 0)
         .map(|l| {
             let eleve = l.eleve.clone().unwrap_or_default();
-            (l.id, format!("{} {} ({})", eleve, l.libelle, euros(l.total_centimes)))
+            (
+                l.id,
+                format!("{} {} ({})", eleve, l.libelle, euros(l.total_centimes)),
+            )
         })
         .collect();
     let lignes_avoir = StoredValue::new(lignes_avoir);
@@ -432,7 +435,10 @@ fn FormAvoir(facture: Uuid, lignes: Vec<(Uuid, String)>, recharger: Callback<()>
             let v = saisie.get_untracked();
             if !v.trim().is_empty() {
                 match centimes_depuis_saisie(&v) {
-                    Ok(montant_centimes) => lignes.push(AvoirLigneBody { ligne_id, montant_centimes }),
+                    Ok(montant_centimes) => lignes.push(AvoirLigneBody {
+                        ligne_id,
+                        montant_centimes,
+                    }),
                     Err(e) => return ecriture.erreur.set(Some(e)),
                 }
             }

@@ -388,6 +388,7 @@ async fn periode_complete_avec_le_client_du_frontend() {
             classe_id: classe.id,
             periode_id: periode.id,
             motif: None,
+            sans_conseil: false,
         })
         .await
         .expect("génération");

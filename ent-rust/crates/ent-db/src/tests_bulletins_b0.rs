@@ -114,7 +114,7 @@ async fn le_bulletin_n_imprime_pas_les_decisions_d_un_conseil_seulement_planifie
         .unwrap();
     ent.decider_conseil_eva_for_actor(etab, dir, "direction", conseil.id, &decision(a, "felicitations", "Provisoire.")).await.unwrap();
     crate::tests_evaluations::statut(&ent, &cast, &m, "fermee").await;
-    let gen = GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: None };
+    let gen = GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: None, sans_conseil: false };
     let v1 = ent.generer_bulletins_for_actor(etab, dir, "direction", &gen).await.unwrap();
     assert!(v1.conseil_non_tenu, "le rapport dit que le conseil n'est pas tenu");
     let id = v1.bulletins.iter().find(|x| x.eleve_id == a).unwrap().id;
@@ -186,7 +186,7 @@ async fn tenir_le_conseil_fige_les_decisions_et_les_imprime_au_bulletin() {
     ent.decider_conseil_eva_for_actor(etab, dir, "direction", conseil.id, &decision(b, "encouragements", "Continue.")).await.unwrap();
 
     crate::tests_evaluations::statut(&ent, &cast, &m, "fermee").await;
-    let gen = GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: None };
+    let gen = GenererBulletinsBody { classe_id: m.classe, periode_id: m.periode, motif: None, sans_conseil: false };
     let v1 = ent.generer_bulletins_for_actor(etab, dir, "direction", &gen).await.unwrap();
     assert!(!v1.conseil_non_tenu);
     let id = v1.bulletins.iter().find(|x| x.eleve_id == a).unwrap().id;
