@@ -2717,6 +2717,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_sortie_nominatif_ouverture", "sorties_voyages", Portee::Etablissement).perso(),
     t("ent_sortie_param", "assiduite", Portee::Etablissement),
     t("ent_sortie_part", "sorties_voyages", Portee::Etablissement).perso(),
+    t("ent_sortie_parti", "vie_pratique", Portee::Etablissement).perso().export(),
     // « bloqué » ou « prêt » dirait à un parent ce que l'autre a répondu : l'état ne sort pas de l'extrait.
     t("ent_sortie_participant", "sorties_voyages", Portee::Etablissement).perso().export().hors_export(&["etat"]),
     t("ent_sortie_participant_fait", "sorties_voyages", Portee::Etablissement).perso().export().hors_export(&["etat_avant", "etat_apres"]),
@@ -2756,6 +2757,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_sortie_reprise_ecart", "sorties_voyages", Portee::Etablissement),
     t("ent_sortie_reprise_participant", "sorties_voyages", Portee::Etablissement).perso(),
     t("ent_sortie_reprise_sejour", "sorties_voyages", Portee::Etablissement).perso(),
+    t("ent_sortie_restriction", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_sortie_reunion", "sorties_voyages", Portee::Etablissement),
     t("ent_sortie_serie", "sorties_voyages", Portee::Etablissement),
     t("ent_sortie_serie_exclusion", "sorties_voyages", Portee::Etablissement),

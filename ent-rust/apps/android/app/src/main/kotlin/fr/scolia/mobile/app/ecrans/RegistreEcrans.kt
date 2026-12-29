@@ -78,6 +78,7 @@ object RegistreEcrans {
         ecranParler,
         ecranMiseEnSurete,
         ecranSignalerDanger,
+        ecranControleSortie,
         ecranAppelParent,
         ecranRemiseEleve,
         ecranEleveIntrouvable,

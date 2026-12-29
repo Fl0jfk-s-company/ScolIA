@@ -31,3 +31,82 @@ pub struct ControlePortailDto {
     pub source: String,
     pub motif: String,
 }
+
+/// Choix de sortie d'un élève, tel que la famille le voit : ce qui est coché et ce que les règles permettent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChoixSortieDto {
+    pub saisi: bool,
+    pub matin: bool,
+    pub midi: bool,
+    pub soir: bool,
+    pub permis_matin: bool,
+    pub permis_midi: bool,
+    pub permis_soir: bool,
+    pub interdit: bool,
+    pub modifiable: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestrictionSaisieDto {
+    pub eleve_id: Uuid,
+    pub motif: String,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestrictionDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_label: String,
+    pub motif: String,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub temporaire: bool,
+}
+
+/// Sortie exceptionnelle acceptée du jour, avec son suivi.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SortieDuJourDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_label: String,
+    pub creneau: String,
+    pub sortie: bool,
+    pub revenu: bool,
+    pub imperieuse: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SortieImperieuseSaisieDto {
+    pub eleve_id: Uuid,
+    pub creneau: String,
+    pub motif: String,
+    /// Qui a été appelé, ou pourquoi personne n'a pu l'être.
+    pub appel_note: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DepartSaisieDto {
+    pub eleve_id: Uuid,
+    #[serde(default)]
+    pub note: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CarteSaisieDto {
+    pub numero: String,
+    pub creneau: String,
+}
+
+/// Élève d'une classe et son accord de sortie (liste, relance, export, saisie des coupons).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccordClasseDto {
+    pub eleve_id: Uuid,
+    pub eleve_label: String,
+    pub saisi: bool,
+    pub matin: bool,
+    pub midi: bool,
+    pub soir: bool,
+    pub interdit: bool,
+}

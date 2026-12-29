@@ -241,6 +241,7 @@ mod portail;
 mod assiduite;
 mod assiduite_familles;
 mod sortie_autorisations;
+mod sorties_suivi;
 mod accueil_recherche;
 mod discipline;
 mod discipline_d2;

@@ -386,6 +386,11 @@ class ApiClient(
         envoyer("POST", chemin, corps, true, cle)
     }
 
+    /** `PUT` dont la réponse n'est pas lue. */
+    internal suspend fun putSansReponse(chemin: String, corps: String, cle: String? = null) {
+        envoyer("PUT", chemin, corps, true, cle)
+    }
+
     /** `DELETE` sans corps de réponse. */
     internal suspend fun deleteSansReponse(chemin: String, cle: String? = null) {
         envoyer("DELETE", chemin, null, true, cle)

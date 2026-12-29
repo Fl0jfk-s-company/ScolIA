@@ -73,6 +73,7 @@ object RegistreModules {
         DECLARATION_PARLER,
         MiseEnSurete.DECLARATION,
         SignalerDanger.DECLARATION,
+        ControleSortie.DECLARATION,
         AppelParent.DECLARATION,
         RemiseEleve.DECLARATION,
         EleveIntrouvable.DECLARATION,

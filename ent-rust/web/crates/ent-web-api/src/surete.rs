@@ -386,3 +386,145 @@ impl ApiClient {
         .await
     }
 }
+
+impl ApiClient {
+    /// Choix de sortie d'un élève, tels que la famille les voit.
+    pub async fn choix_sortie(&self, eleve: Uuid) -> Result<ChoixSortieDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/eleves/{eleve}/sorties/choix"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn enregistrer_choix_sortie(
+        &self,
+        eleve: Uuid,
+        matin: bool,
+        midi: bool,
+        soir: bool,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Put,
+            &format!("/eleves/{eleve}/sorties"),
+            Some(json!({ "matin": matin, "midi": midi, "soir": soir })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    async fn geste_sortie(
+        &self,
+        chemin: String,
+        corps_: Option<serde_json::Value>,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Post, &chemin, corps_)
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn annuler_demande_sortie_eleve(
+        &self,
+        eleve: Uuid,
+        id: Uuid,
+    ) -> Result<(), ApiError> {
+        self.geste_sortie(
+            format!("/eleves/{eleve}/sorties/demandes/{id}/annuler"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn sorties_du_jour(&self) -> Result<Vec<SortieDuJourDto>, ApiError> {
+        self.appel(Methode::Get, "/vs/sorties/jour", None).await
+    }
+
+    /// Départ (`retour = false`) ou retour d'une sortie acceptée.
+    pub async fn pointer_sortie(&self, id: Uuid, retour: bool) -> Result<(), ApiError> {
+        let geste = if retour { "retour" } else { "depart" };
+        self.geste_sortie(format!("/vs/sorties/demandes/{id}/{geste}"), None)
+            .await
+    }
+
+    pub async fn sortie_imperieuse(&self, b: &SortieImperieuseSaisieDto) -> Result<(), ApiError> {
+        self.geste_sortie("/vs/sorties/imperieuse".into(), corps(b)?)
+            .await
+    }
+
+    pub async fn restrictions_sortie(&self) -> Result<Vec<RestrictionDto>, ApiError> {
+        self.appel(Methode::Get, "/vs/sorties/restrictions", None)
+            .await
+    }
+
+    pub async fn poser_restriction_sortie(&self, b: &RestrictionSaisieDto) -> Result<(), ApiError> {
+        self.geste_sortie("/vs/sorties/restrictions".into(), corps(b)?)
+            .await
+    }
+
+    pub async fn lever_restriction_sortie(&self, id: Uuid) -> Result<(), ApiError> {
+        self.geste_sortie(format!("/vs/sorties/restrictions/{id}/levee"), None)
+            .await
+    }
+
+    pub async fn signaler_depart(&self, b: &DepartSaisieDto) -> Result<(), ApiError> {
+        self.geste_sortie("/vs/sorties/parti".into(), corps(b)?)
+            .await
+    }
+
+    pub async fn controler_carte(
+        &self,
+        numero: &str,
+        creneau: &str,
+    ) -> Result<ControlePortailDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/vs/sorties/controle-carte",
+            Some(json!({ "numero": numero, "creneau": creneau })),
+        )
+        .await
+    }
+
+    pub async fn accords_classe(&self, classe: &str) -> Result<Vec<AccordClasseDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!(
+                "/vs/sorties/accords?classe={}",
+                crate::communication::encoder_requete(classe)
+            ),
+            None,
+        )
+        .await
+    }
+
+    pub async fn relancer_accords(&self, classe: &str) -> Result<usize, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!(
+                "/vs/sorties/accords/relance?classe={}",
+                crate::communication::encoder_requete(classe)
+            ),
+            None,
+        )
+        .await
+    }
+
+    pub async fn changement_site_autorise(&self) -> Result<bool, ApiError> {
+        #[derive(serde::Deserialize)]
+        struct Param {
+            autoriser_changement_site: bool,
+        }
+        let p: Param = self.appel(Methode::Get, "/vs/sorties/param", None).await?;
+        Ok(p.autoriser_changement_site)
+    }
+
+    pub async fn regler_changement_site(&self, autorise: bool) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Put,
+            "/vs/sorties/param",
+            Some(json!({ "autoriser_changement_site": autorise })),
+        )
+        .await
+        .map(|_| ())
+    }
+}

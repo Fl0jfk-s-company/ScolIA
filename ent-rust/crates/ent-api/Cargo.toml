@@ -119,3 +119,8 @@ required-features = ["labo"]
 [[test]]
 name = "recette_surete_as10"
 required-features = ["labo"]
+
+# Socle 14, AS2, AS3 et AS5 : sorties (même bootstrap labo).
+[[test]]
+name = "recette_sorties_as3"
+required-features = ["labo"]
