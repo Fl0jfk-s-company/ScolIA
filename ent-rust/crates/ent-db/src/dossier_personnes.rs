@@ -782,6 +782,7 @@ mod coordonnees;
 pub use coordonnees::*;
 #[path = "dossier_contact.rs"]
 mod contact;
+pub(crate) use contact::attribuer_acteur_tx;
 #[path = "dossier_foyers.rs"]
 mod foyers;
 pub use foyers::foyer_du_jour_tx;
