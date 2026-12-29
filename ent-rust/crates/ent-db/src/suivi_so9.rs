@@ -221,7 +221,11 @@ impl PgEnt {
             if borne.as_ref().is_some_and(|b| !b.contains(&etab)) {
                 continue;
             }
-            total += self.so9_alerter_changements(etab).await?;
+            // Une erreur chez l'un n'arrête pas les autres.
+            match self.so9_alerter_changements(etab).await {
+                Ok(n) => total += n,
+                Err(e) => tracing::warn!(etablissement = %etab, erreur = %e, "alertes de dossier en échec"),
+            }
         }
         Ok(total)
     }
