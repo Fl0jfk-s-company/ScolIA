@@ -28,6 +28,7 @@ object ReponsesEssais {
             "au":"2027-03-12","etat":"signee","a_signer":false,"message_urgence":"Vie scolaire : 01 02 03 04 05"}]""",
         "GET /stages/mes-allocations" to """{"periodes":[]}""",
         "GET /stages/offres" to "[]",
+        "GET /stages/candidatures" to "[]",
         "GET /stages/avenants" to """[{"id":"av1","stage_id":"s1","eleve":"Ginny Weasley","organisme":"Boulangerie du Centre",
             "nouveau_du":"2027-03-08","nouveau_au":"2027-03-19","motif":"Fermeture de l'entreprise la première semaine","etat":"demande"}]""",
     )

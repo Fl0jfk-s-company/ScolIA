@@ -137,7 +137,7 @@ private fun GrillePlan(modele: AppModele, depart: PlanClasse) {
                     val etiquette = plan.eleves.firstOrNull { it.id == occupant }?.let { "${it.prenom}\n${it.nom}" } ?: ""
                     val description = "Rang $rang, place $colonne : ${nom.ifEmpty { "libre" }}" +
                         if (occupant != null && occupant == choisi) ", choisi" else ""
-                    val bouton = Modifier.width(104.dp).heightIn(min = 64.dp).testTag("place-$rang-$colonne")
+                    val bouton = Modifier.width(120.dp).heightIn(min = 64.dp).testTag("place-$rang-$colonne")
                         .semantics { contentDescription = description }
                     if (occupant != null && occupant == choisi) {
                         Button(onClick = { toucher(rang, colonne) }, modifier = bouton, shape = forme, contentPadding = marges) { NomPlace(etiquette) }

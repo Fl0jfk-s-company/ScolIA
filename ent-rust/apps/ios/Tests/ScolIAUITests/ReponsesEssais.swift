@@ -28,6 +28,7 @@ enum ReponsesEssais {
         """#,
         "GET /stages/mes-allocations": #"{"periodes":[]}"#,
         "GET /stages/offres": "[]",
+        "GET /stages/candidatures": "[]",
     ]
 }
 #endif

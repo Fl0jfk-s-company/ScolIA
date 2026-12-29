@@ -33,7 +33,7 @@ private final class ServeurFixtures: Transport, @unchecked Sendable {
         for f in fichiers {
             guard let data = try? Data(contentsOf: f),
                   let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-                  let route = o["route"] as? String, let statut = o["statut"] as? Int, statut == 200,
+                  let route = o["route"] as? String, let statut = o["statut"] as? Int, (200..<300).contains(statut),
                   let corps = o["corps"], !vues.contains(route),
                   // La fixture de `/portail/session` montre un ENT pas encore ouvert : elle masquerait les écrans.
                   route != "GET /portail/session",
