@@ -86,4 +86,19 @@ async fn ex4_surveillances_indisponibilites_proposition() {
     let c = ent.examens_controle_for_actor(etab, adm, "administratif", eps[0]).await.unwrap();
     assert!(c.problemes.iter().any(|p| p.code == "salle_sans_surveillant" && p.salle_epreuve_id == Some(salles[0])));
     assert!(matches!(ent.examens_surveillance_retirer_for_actor(etab, adm, "administratif", s1).await, Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))));
+
+    // Reprise entre collègues (EXA-152) et bilan des heures (EXA-158).
+    sqlx::query("UPDATE ent_exa_epreuve SET debut = now() + interval '30 days' WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(eps[0]).execute(pool).await.unwrap();
+    sqlx::query("UPDATE ent_exa_salle SET fin_prevue = now() + interval '30 days 2 hours' WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(salles[0]).execute(pool).await.unwrap();
+    let s2 = ent.examens_surveillance_ajouter_for_actor(etab, adm, "administratif", salles[0], NouvelleSurveillance { user_id: prof, role: "surveillant".into() }).await.unwrap();
+    assert!(ent.examens_echange_demander_for_actor(etab, cpe, s2, true).await.is_err(), "seule la personne affectée propose sa surveillance");
+    ent.examens_echange_demander_for_actor(etab, prof, s2, true).await.unwrap();
+    assert!(ent.examens_echanges_ouverts_for_actor(etab, par).await.is_err(), "réservé au personnel");
+    assert!(ent.examens_echanges_ouverts_for_actor(etab, cpe).await.unwrap().iter().any(|e| e.surveillance_id == s2));
+    ent.examens_echange_reprendre_for_actor(etab, cpe, s2).await.unwrap();
+    assert!(ent.examens_mes_surveillances_for_actor(etab, cpe).await.unwrap().iter().any(|m| m.salle_epreuve_id == salles[0] && !m.echange_demande));
+    assert!(ent.examens_echanges_ouverts_for_actor(etab, prof).await.unwrap().is_empty());
+    let bilan = ent.examens_surveillances_bilan_for_actor(etab, adm, "administratif", eps[0]).await.unwrap();
+    assert!(bilan.iter().any(|h| h.user_id == cpe && h.surveillances == 1 && h.minutes > 0));
+    assert!(interdit(ent.examens_surveillances_bilan_for_actor(etab, cpe, "cpe", eps[0]).await));
 }

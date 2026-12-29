@@ -241,6 +241,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         300,
         true,
     ),
+    t(
+        "examens.rappel_veille",
+        38,
+        "Rappel la veille d'une épreuve aux candidats et aux surveillants",
+        3600,
+        false,
+    ),
     t("formulaires.avis", 18, "Avis de publication et relances des formulaires", 3600, true),
     t(
         "inscriptions.accueil_envois",
