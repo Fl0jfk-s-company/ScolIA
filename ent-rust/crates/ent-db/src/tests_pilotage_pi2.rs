@@ -92,6 +92,17 @@ async fn tableau_par_profil_epingles_et_journal() {
         Err(EntDbError::Forbidden)
     ));
 
+    // Un tableau n'est pas visible hors du profil : la vie scolaire n'ouvre pas celui de la direction.
+    assert_eq!(ent.pilotage_profils(etab, cpe, "cpe").await.unwrap(), vec!["cpe"]);
+    assert!(matches!(
+        ent.pilotage_tableau(etab, cpe, "cpe", "direction", p).await,
+        Err(EntDbError::Forbidden)
+    ));
+    // La fiche d'un indicateur visible dit ce qu'il mesure ; un code inconnu est introuvable.
+    let f = ent.pilotage_fiche(etab, dir, "direction", "effectifs.au_jour").await.unwrap();
+    assert!(!f.versions.is_empty() && !f.versions[0].definition.is_empty());
+    assert!(ent.pilotage_fiche(etab, dir, "direction", "inconnu.code").await.is_err());
+
     // Modèle d'établissement : validations, remplacement, droit de paramétrage.
     let m = |c: &str, l: i16| (c.to_string(), l);
     assert!(matches!(

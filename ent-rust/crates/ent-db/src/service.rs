@@ -775,6 +775,10 @@ impl PgEnt {
         ) {
             d.enregistrer(c).expect("consommateurs d'inscription aux noms uniques");
         }
+        // Socle 47 (§24.2) : un événement marque les indicateurs à recalculer.
+        for c in crate::pilotage_reactions::consommateurs_pilotage() {
+            d.enregistrer(c).expect("consommateur de pilotage au nom unique");
+        }
         // S2-9 : facturation par événements (inscription, régime, sortie, absence).
         for c in crate::finances_reactions::consommateurs_finances() {
             d.enregistrer(c).expect("consommateur de facturation au nom unique");

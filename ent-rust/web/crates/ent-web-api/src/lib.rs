@@ -373,6 +373,7 @@ mod personnels_suivi;
 mod personnels_temporaires;
 mod personnels_types_mission;
 pub mod pilotage;
+pub use pilotage::{FicheIndicateurApi, VersionFicheApi};
 mod planning_service;
 mod portail;
 mod publications;

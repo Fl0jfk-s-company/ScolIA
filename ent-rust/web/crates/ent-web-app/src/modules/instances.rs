@@ -702,7 +702,9 @@ fn FormScrutin(instance: Uuid, ecriture: Ecriture) -> impl IntoView {
             let n = session::client()
                 .scrutins_campagne_ouvrir(instance, t as i16, s as i16, d)
                 .await?;
-            Ok(format!("{n} scrutin(s) ouvert(s) pour les classes qui n'en avaient pas."))
+            Ok(format!(
+                "{n} scrutin(s) ouvert(s) pour les classes qui n'en avaient pas."
+            ))
         });
     };
     view! {
