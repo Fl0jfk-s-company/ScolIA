@@ -1361,6 +1361,7 @@ impl PgEnt {
         bulletin_id: Uuid,
     ) -> Result<BulletinDetailDto, EntDbError> {
         let (bulletin, contenu, _, _) = self.eva_bulletin_accessible(etab, acteur, role, bulletin_id).await?;
+        self.v15_noter_ouverture(etab, acteur, bulletin_id).await?;
         let contenu: BulletinContenuDto =
             serde_json::from_value(contenu).map_err(|_| refus("bulletin illisible"))?;
         Ok(BulletinDetailDto { bulletin, contenu })
@@ -1412,6 +1413,7 @@ impl PgEnt {
         } else {
             self.lire_objet(etab, &key).await?
         };
+        self.v15_noter_ouverture(etab, acteur, bulletin_id).await?;
         let nom = format!(
             "bulletin-{}-{}-v{}.pdf",
             nettoyer_nom(&b.eleve_nom),

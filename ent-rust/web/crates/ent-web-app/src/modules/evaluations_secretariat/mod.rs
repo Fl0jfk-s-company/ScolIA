@@ -18,7 +18,8 @@ use chrono::Utc;
 use ent_types::evaluations::PeriodeNotesDto;
 use ent_types::evaluations_v15::{
     ControleBulletinsDto, DuplicataBody, EleveArchiveDto, GuichetEleveDto, LotImpressionDto,
-    ProgrammationDto, ProgrammerPublicationBody, RegistreBody, RegistreDto,
+    NonOuvertBulletinDto, ProgrammationDto, ProgrammerPublicationBody, RegistreBody, RegistreDto,
+    RemiseBulletinBody,
 };
 use ent_web_api::{ApiError, ClasseApi};
 use ent_web_ui::{
@@ -138,6 +139,7 @@ fn ZoneClasse(classe: Uuid, periode: Uuid, annee: Uuid) -> impl IntoView {
     view! {
         <Controle classe=classe periode=periode controle=controle/>
         <Programmation classe=classe periode=periode controle=controle/>
+        <NonOuverts classe=classe periode=periode/>
         <Lots classe=classe periode=periode/>
         <Registre classe=classe annee=annee/>
     }
@@ -432,6 +434,108 @@ fn TableProgrammations(
                                         "Annuler"
                                     </Bouton>
                                 })}
+                            </td>
+                        </tr>
+                    }
+                }).collect_view()}
+            </tbody>
+        </table>
+    }
+}
+
+// ═══════════════════════════════════ Bulletins non ouverts ═══════════════════════════════════
+
+#[component]
+fn NonOuverts(classe: Uuid, periode: Uuid) -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let liste = LocalResource::new(move || {
+        version.track();
+        async move { session::client().eva15_non_ouverts(classe, periode).await }
+    });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let relancer = move |_| {
+        ecriture.lancer(async move {
+            let r = session::client().eva15_relancer(classe, periode).await?;
+            Ok(match r.relances {
+                0 => "Personne à relancer : le délai de sept jours n'est pas écoulé ou la relance est déjà partie.".to_string(),
+                n => format!("{n} relance(s) envoyée(s)."),
+            })
+        });
+    };
+    let remis = Callback::new(move |(bulletin, qualite, user): (Uuid, String, Uuid)| {
+        let b = RemiseBulletinBody {
+            qualite,
+            user_id: Some(user),
+            remis_le: aujourdhui(),
+        };
+        ecriture.lancer(async move {
+            session::client().eva15_remise(bulletin, &b).await?;
+            Ok("Remise en main propre enregistrée.".to_string())
+        });
+    });
+    view! {
+        <section class="classe-section" aria-labelledby="evs-non-ouverts">
+            <h2 id="evs-non-ouverts">"Bulletins non ouverts"</h2>
+            <p class="texte-attenue">
+                "Les destinataires en ligne qui n'ont pas encore lu le bulletin publié. La relance part sept jours après \
+                 la publication, une fois par semaine au plus, sans note ni appréciation."
+            </p>
+            <RetourEcriture ecriture=ecriture/>
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=2 libelle="Recherche des bulletins non ouverts…"/> }.into_any(),
+                Some(Err(e)) => view! {
+                    <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/>
+                }.into_any(),
+                Some(Ok(d)) => view! {
+                    {(d.masques > 0).then(|| view! {
+                        <p class="texte-attenue">{format!("{} destinataire(s) d'élèves à confidentialité renforcée, non nommés.", d.masques)}</p>
+                    })}
+                    {if d.lignes.is_empty() {
+                        view! { <p class="texte-attenue">"Aucun bulletin publié en attente d'ouverture."</p> }.into_any()
+                    } else {
+                        view! {
+                            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(relancer)>
+                                "Relancer"
+                            </Bouton>
+                            <TableNonOuverts lignes=d.lignes remis=remis/>
+                        }.into_any()
+                    }}
+                }.into_any(),
+            }}
+        </section>
+    }
+}
+
+#[component]
+fn TableNonOuverts(
+    lignes: Vec<NonOuvertBulletinDto>,
+    remis: Callback<(Uuid, String, Uuid)>,
+) -> impl IntoView {
+    view! {
+        <table class="ui-tableau evs-tableau">
+            <caption class="ui-sr">"Bulletins non ouverts par destinataire"</caption>
+            <thead>
+                <tr>
+                    <th scope="col">"Élève"</th>
+                    <th scope="col">"Destinataire"</th>
+                    <th scope="col">"Publié depuis"</th>
+                    <th scope="col"><span class="ui-sr">"Actions"</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                {lignes.into_iter().map(|l| {
+                    let nom = modele::nom_complet(&l.eleve_prenom, &l.eleve_nom);
+                    let (bulletin, qualite, user) =
+                        (l.bulletin_id, l.qualite.clone(), l.destinataire_user_id);
+                    view! {
+                        <tr>
+                            <th scope="row">{nom}</th>
+                            <td>{l.destinataire}{if l.qualite == "eleve" { " (élève)" } else { " (responsable)" }}</td>
+                            <td>{format!("{} jour(s)", l.jours)}</td>
+                            <td>
+                                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| remis.run((bulletin, qualite.clone(), user)))>
+                                    "Remis en main propre"
+                                </Bouton>
                             </td>
                         </tr>
                     }
@@ -844,10 +948,28 @@ fn Bulletins(
                         </Bouton>
                     }
                 }).collect_view();
+                let ajouts = e.iter().map(|b| {
+                    let id = b.bulletin_id;
+                    let libelle = format!("Ajouter les nouveaux destinataires : {}, version {}", b.periode_libelle, b.version);
+                    view! {
+                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            ecriture.lancer(async move {
+                                let r = session::client().eva15_ajouter_destinataires(id).await?;
+                                Ok(match r.ajoutes {
+                                    0 => "Aucun nouveau destinataire.".to_string(),
+                                    n => format!("{n} destinataire(s) ajouté(s)."),
+                                })
+                            });
+                        })>
+                            {libelle}
+                        </Bouton>
+                    }
+                }).collect_view();
                 view! {
                     <Selection id=id_demandeur.clone() libelle="Qui demande le duplicata ?".to_string() valeur=demandeur options=options
                         aide="Le serveur relit le lien et les restrictions à l'instant ; sinon la réponse est un refus neutre.".to_string()/>
                     <div class="evs-ligne">{boutons}</div>
+                    <div class="evs-ligne">{ajouts}</div>
                     <RetourEcriture ecriture=ecriture/>
                 }.into_any()
             }

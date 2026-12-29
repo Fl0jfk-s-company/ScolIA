@@ -92,6 +92,16 @@ async fn depart_tx(
     let (annee_libelle, debut, fin) = l.ok_or_else(introuvable)?;
     let repere = jour.clamp(debut, fin);
 
+    let codes: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT id, code FROM ent_niveau WHERE etablissement_id = $1",
+    )
+    .bind(etab)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?
+    .into_iter()
+    .collect();
+    let filiere = |id: &Uuid| codes.get(id).map_or("", |c| crate::referentiel_structure::filiere_postbac(c));
     let niveaux: Vec<(Uuid, String, i16, Option<i16>)> = sqlx::query_as(
         "SELECT id, libelle, ordre, cycle FROM ent_niveau WHERE etablissement_id = $1 AND actif ORDER BY ordre, libelle, id",
     )
@@ -204,7 +214,8 @@ async fn depart_tx(
         .iter()
         .filter(|n| effectifs.contains_key(&n.0) || divisions.contains_key(&n.0))
         .collect();
-    let suivant = |ordre: i16| retenus.iter().find(|n| n.2 > ordre).map(|n| n.0);
+    // On ne monte pas de la Terminale vers un BTS ou une prépa, ni d'une filière post-bac à l'autre.
+    let suivant = |id: Uuid, ordre: i16| retenus.iter().find(|n| n.2 > ordre && filiere(&n.0) == filiere(&id)).map(|n| n.0);
     let mut flux: HashMap<Uuid, Flux> = HashMap::new();
     let mut couples = 0;
     for p in cartes.windows(2) {
@@ -215,7 +226,7 @@ async fn depart_tx(
         couples += 1;
         for n in &retenus {
             let f = flux.entry(n.0).or_default();
-            let cible = suivant(n.2);
+            let cible = suivant(n.0, n.2);
             for (eleve, _) in avant.iter().filter(|(_, niveau)| **niveau == Some(n.0)) {
                 f.source += 1;
                 match apres.get(eleve) {
@@ -244,7 +255,7 @@ async fn depart_tx(
             let f = flux.get(&n.0).copied().unwrap_or_default();
             let premier_du_cycle = retenus
                 .iter()
-                .find(|x| x.3 == n.3)
+                .find(|x| x.3 == n.3 && filiere(&x.0) == filiere(&n.0))
                 .is_some_and(|x| x.0 == n.0);
             let (montee, redoublement, entrants, origine) =
                 if couples > 0 && f.source >= EFFECTIF_MIN_HISTORIQUE {
@@ -266,7 +277,7 @@ async fn depart_tx(
                 effectif_base: effectif,
                 divisions_base: div,
                 heures_base_centiemes: heures,
-                niveau_suivant_id: suivant(n.2),
+                niveau_suivant_id: suivant(n.0, n.2),
                 taux_montee_bp: montee,
                 taux_redoublement_bp: redoublement,
                 entrants_annuels: entrants,

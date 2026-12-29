@@ -430,7 +430,7 @@ impl PgEnt {
         Ok(!famille_peut_lire_bulletins(&mut tx, etab, acteur, role, eleve, Utc::now()).await?)
     }
 
-    async fn v15_exiger_secretariat(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+    pub(crate) async fn v15_exiger_secretariat(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
         Self::exiger_staff(role)?;
         if self.a_action_etablissement(etab, acteur, role, Action::BulletinsPublier).await?
             || self.a_action_etablissement(etab, acteur, role, Action::LivretsExporter).await?

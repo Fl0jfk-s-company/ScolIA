@@ -15,6 +15,7 @@ use ent_types::evaluations_v15::{
     AnnulerProgrammationBody, ControleBulletinsDto, ControlerBulletinsBody, DuplicataBody, EleveArchiveDto,
     GuichetEleveDto, LotImpressionDto, ProduireLotBody, ProgrammationDto, ProgrammerPublicationBody,
     RechercheArchivesBody, RegistreBody, RegistreDto,
+    AjoutDestinatairesDto, NonOuvertsBulletinsDto, RelanceBulletinsDto, RemiseBulletinBody,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -31,6 +32,10 @@ pub fn routes() -> Router<AppState> {
         .route("/eva/v15/programmations", post(programmer).get(programmations))
         .route("/eva/v15/programmations/{id}/annuler", post(annuler))
         .route("/eva/v15/lots", post(produire_lot))
+        .route("/eva/v15/non-ouverts", get(non_ouverts))
+        .route("/eva/v15/non-ouverts/relancer", post(relancer))
+        .route("/eva/v15/bulletins/{id}/remise", post(remise))
+        .route("/eva/v15/bulletins/{id}/destinataires", post(destinataires))
         .route("/eva/v15/duplicata", post(duplicata))
         .route("/eva/v15/eleves/{id}/guichet", get(guichet))
         .route("/eva/v15/archives/recherche", post(rechercher))
@@ -89,6 +94,38 @@ async fn annuler(
 ) -> Res<Json<ProgrammationDto>> {
     s.ent
         .eva_v15_annuler_programmation_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b, Utc::now())
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn non_ouverts(State(s): State<AppState>, session: EntSession, Query(q): Query<ClassePeriode>) -> Res<Json<NonOuvertsBulletinsDto>> {
+    s.ent
+        .eva_v15_non_ouverts_for_actor(session.etablissement_id, session.user_id, &session.role, q.classe_id, q.periode_id, Utc::now())
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn relancer(State(s): State<AppState>, session: EntSession, Query(q): Query<ClassePeriode>) -> Res<Json<RelanceBulletinsDto>> {
+    s.ent
+        .eva_v15_relancer_non_ouverts_for_actor(session.etablissement_id, session.user_id, &session.role, q.classe_id, q.periode_id, Utc::now())
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn remise(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>, Json(b): Json<RemiseBulletinBody>) -> Res<StatusCode> {
+    s.ent
+        .eva_v15_noter_remise_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b, Utc::now())
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn destinataires(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<AjoutDestinatairesDto>> {
+    s.ent
+        .eva_v15_ajouter_destinataires_for_actor(session.etablissement_id, session.user_id, &session.role, id, Utc::now())
         .await
         .map(Json)
         .map_err(map_db)

@@ -593,3 +593,54 @@ async fn simulateur_taux_scenario_fige_droits_et_version() {
         EntDbError::Domain(domain_eleve::DomainError::NotFound)
     ));
 }
+
+#[tokio::test]
+async fn simulateur_compte_les_bts_et_les_prepas_sans_les_relier_a_la_terminale() {
+    let Some(ent) = connecter().await else { return };
+    let etab = Uuid::new_v4();
+    let dir = compte(&ent, etab, "direction").await;
+    let an = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_annee_scolaire (id, etablissement_id, libelle, date_debut, date_fin, courante) VALUES ($1,$2,'2026-2027','2026-09-01','2027-08-31',true)")
+        .bind(an).bind(etab).execute(ent.pool()).await.unwrap();
+    let classe = |code: &'static str, niveau: &'static str| {
+        let pool = ent.pool().clone();
+        async move {
+            sqlx::query("INSERT INTO ent_classe (id, etablissement_id, annee_id, code, libelle, niveau) VALUES (gen_random_uuid(),$1,$2,$3,$3,$4)")
+                .bind(etab).bind(an).bind(code).bind(niveau).execute(&pool).await.unwrap();
+        }
+    };
+    classe("TA", "Tle").await;
+    classe("SIO2", "BTS").await;
+    classe("MPSI", "CPGE").await;
+    let a = crate::Acteur { etablissement_id: etab, user_id: dir, role: "direction" };
+    let (_, liees) = ent.ref_amorcer_niveaux(&a).await.unwrap();
+    assert_eq!(liees, 3);
+    let depart = ent.simulateur_depart_for_actor(etab, dir, "direction", Some(an)).await.unwrap();
+    assert_eq!(depart.classes_sans_niveau, 0);
+    let par = |l: &str| depart.niveaux.iter().find(|n| n.libelle == l).unwrap_or_else(|| panic!("{l} : {:?}", depart.niveaux));
+    assert_eq!(par("BTS 2e année").divisions_base, 1);
+    assert_eq!(par("Prépa 1re année").divisions_base, 1);
+    assert_eq!(par("Terminale").niveau_suivant_id, None);
+    assert_eq!(par("BTS 2e année").niveau_suivant_id, None);
+    // Étudiant de prépa rattaché par sa seule fiche (sans affectation) : il est inscrit, et compté une fois.
+    sqlx::query(
+        "INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, classe_id)
+         SELECT gen_random_uuid(), $1, 'Prepa', 'Lou', 'actif', id FROM ent_classe WHERE etablissement_id = $1 AND code = 'MPSI'",
+    )
+    .bind(etab)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(ent.inscrire_etudiants_postbac_systeme(etab, dir).await.unwrap(), 1);
+    assert_eq!(ent.inscrire_etudiants_postbac_systeme(etab, dir).await.unwrap(), 0);
+    let depart = ent.simulateur_depart_for_actor(etab, dir, "direction", Some(an)).await.unwrap();
+    assert_eq!(depart.niveaux.iter().find(|n| n.libelle == "Prépa 1re année").unwrap().effectif_base, 1);
+}
+
+#[test]
+fn annee_postbac_d_apres_le_code() {
+    use crate::referentiel_structure::annee_postbac;
+    for (c, a) in [("SIO1", Some(1)), ("SIO2", Some(2)), ("MPSI", Some(1)), ("PSI", Some(2)), ("MP", Some(2)), ("ATS", None)] {
+        assert_eq!(annee_postbac(c), a, "{c}");
+    }
+}

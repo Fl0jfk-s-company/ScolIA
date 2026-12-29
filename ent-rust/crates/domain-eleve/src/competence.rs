@@ -203,9 +203,9 @@ pub struct LivretCompetences {
 }
 
 /// Rendu PDF minimal du livret (même moteur que le bulletin).
-pub fn render_livret_competences_pdf(l: &LivretCompetences) -> Vec<u8> {
+pub fn render_livret_competences_pdf(habillage: &ent_pdf::Habillage, l: &LivretCompetences) -> Vec<u8> {
     let mut lines = vec![
-        "ScolIA — Livret de compétences".to_string(),
+        "Livret de compétences".to_string(),
         String::new(),
         format!("Date : {}", l.date_document),
         format!(
@@ -235,7 +235,7 @@ pub fn render_livret_competences_pdf(l: &LivretCompetences) -> Vec<u8> {
     }
     lines.push(String::new());
     lines.push("Document publié dans l'espace documents (famille).".into());
-    crate::pdf_commun::rendre_lignes("Livret de compétences", Some(l.date_document), &lines)
+    crate::pdf_commun::rendre_habille("Livret de compétences", Some(l.date_document), habillage, &lines)
 }
 
 #[cfg(test)]
@@ -317,7 +317,7 @@ mod tests {
 
     #[test]
     fn pdf_livret_genere() {
-        let pdf = render_livret_competences_pdf(&LivretCompetences {
+        let pdf = render_livret_competences_pdf(&ent_pdf::Habillage::simple("Collège Test"), &LivretCompetences {
             eleve_prenom: "Harry".into(),
             eleve_nom: "Potter".into(),
             classe: Some("4B".into()),

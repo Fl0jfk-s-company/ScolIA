@@ -6703,7 +6703,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             &apps,
             today_utc(),
         )?;
-        let bytes = render_bulletin_pdf(&bulletin);
+        let bytes = render_bulletin_pdf(&self.habillage_documents(etablissement_id).await?, &bulletin);
         // Objet immuable : identifiant neuf à chaque génération (jamais de réécriture) ;
         // le suffixe élève conserve le contrôle d'appartenance (`document_storage_key_is_owned`).
         let key = ObjectStore::key_for(etablissement_id, "bulletin", Uuid::new_v4(), "pdf");
@@ -7005,7 +7005,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             date_document: today_utc(),
             lignes,
         };
-        let bytes = render_livret_competences_pdf(&livret);
+        let bytes = render_livret_competences_pdf(&self.habillage_documents(etablissement_id).await?, &livret);
         let key = format!(
             "{}-{eleve_id}",
             ObjectStore::key_for(etablissement_id, "livret-competences", Uuid::new_v4(), "pdf")
@@ -9851,7 +9851,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let doc = self
             .document_lisible_for_actor(etablissement_id, actor_user_id, role, document_id)
             .await?;
-        self.octets_du_document(role, doc).await
+        // B6 : ouvrir le bulletin rangé au dossier compte comme une ouverture.
+        let id = doc.id;
+        let rendu = self.octets_du_document(role, doc).await?;
+        self.v15_noter_ouverture_document(etablissement_id, actor_user_id, id).await?;
+        Ok(rendu)
     }
 
     /// Le fichier d'un document dont l'appelant a **déjà** contrôlé la lecture (droit propre à son module).
@@ -16025,7 +16029,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 date_document: today_utc(),
             },
         )?;
-        let bytes = render_resume_fiche_sante_pdf(&resume);
+        let bytes = render_resume_fiche_sante_pdf(&self.habillage_documents(etablissement_id).await?, &resume);
         self.events
             .publish(MetierEventDraft {
                 etablissement_id,
@@ -16242,7 +16246,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 date_courrier: today_utc(),
             },
         )?;
-        let bytes = render_courrier_orientation_pdf(&courrier);
+        let bytes = render_courrier_orientation_pdf(&self.habillage_documents(etablissement_id).await?, &courrier);
         let sujet = format!(
             "Courrier d'orientation — {} {}",
             eleve.prenom, eleve.nom
@@ -18381,6 +18385,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Err(EntDbError::FichierAbsent);
         }
         let (nom, mime) = nom_fichier_document(&doc);
+        self.v15_noter_ouverture_document(etablissement_id, actor_user_id, doc.id).await?;
         // Bulletin dont ce lecteur ne doit pas lire la rubrique « accompagnements » : le lien vise une copie sans elle,
         // détruite par le passage quotidien (`passages_quotidiens::COPIES_DOCUMENTS`).
         let sans_rubrique = self

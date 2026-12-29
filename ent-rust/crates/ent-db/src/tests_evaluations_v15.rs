@@ -238,6 +238,47 @@ async fn du_controle_au_lot_d_impression_sans_fuite() {
     let dh = dest(b_h).await;
     assert_eq!(dh.len(), 1);
     assert_eq!((dh[0].1, dh[0].2.as_str()), (Some(cast.parent_lea.user_id), "ent"));
+
+    // B6 (BUL-207 à 209) : non ouvert tant que la mère n'a rien lu ; relance après sept jours, une fois par semaine.
+    let plus_tard = maintenant_t() + Duration::days(8);
+    let no = ent.eva_v15_non_ouverts_for_actor(etab, adf, ADF, m.classe, m.periode, plus_tard).await.unwrap();
+    assert!(no.lignes.iter().any(|l| l.bulletin_id == b_h), "{no:?}");
+    let r = ent.eva_v15_relancer_non_ouverts_for_actor(etab, adf, ADF, m.classe, m.periode, plus_tard).await.unwrap();
+    assert!(r.relances >= 1);
+    let r = ent.eva_v15_relancer_non_ouverts_for_actor(etab, adf, ADF, m.classe, m.periode, plus_tard).await.unwrap();
+    assert_eq!(r.relances, 0);
+    ent.bulletin_pdf_for_actor(etab, cast.parent_lea.user_id, "parent", b_h).await.unwrap();
+    let no = ent.eva_v15_non_ouverts_for_actor(etab, adf, ADF, m.classe, m.periode, plus_tard).await.unwrap();
+    assert!(!no.lignes.iter().any(|l| l.bulletin_id == b_h));
+    assert_eq!(ent.eva_v15_ajouter_destinataires_for_actor(etab, adf, ADF, b_h, plus_tard).await.unwrap().ajoutes, 0);
+    // Remise : jamais avant la publication, à un destinataire seulement ; deux clics ne font qu'une ligne.
+    let remise = |jour: NaiveDate, user_id: Option<Uuid>| RemiseBulletinBody { qualite: "responsable".into(), user_id, remis_le: jour };
+    let publie = maintenant_t().date_naive() + Duration::days(1);
+    let mere = Some(cast.parent_lea.user_id);
+    assert!(ent.eva_v15_noter_remise_for_actor(etab, adf, ADF, b_h, &remise(publie - Duration::days(3), mere), plus_tard).await.is_err());
+    assert!(ent.eva_v15_noter_remise_for_actor(etab, adf, ADF, b_h, &remise(publie, Some(adf)), plus_tard).await.is_err());
+    for _ in 0..2 {
+        ent.eva_v15_noter_remise_for_actor(etab, adf, ADF, b_h, &remise(publie, mere), plus_tard).await.unwrap();
+    }
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM eva_v15_remise WHERE bulletin_id = $1").bind(b_h).fetch_one(ent.pool_verif()).await.unwrap();
+    assert_eq!(n, 1);
+    // Parents séparés : le bulletin remis à l'un attend toujours l'autre.
+    let pere = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO eva_v15_destinataire (id, etablissement_id, bulletin_id, eleve_id, qualite, personne_id, user_id, canal)
+         SELECT gen_random_uuid(), etablissement_id, id, eleve_id, 'responsable', $2, $2, 'ent' FROM ent_bulletin WHERE id = $1",
+    )
+    .bind(b_h)
+    .bind(pere)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let no = ent.eva_v15_non_ouverts_for_actor(etab, adf, ADF, m.classe, m.periode, plus_tard).await.unwrap();
+    assert!(no.lignes.iter().any(|l| l.bulletin_id == b_h && l.destinataire_user_id == pere), "{no:?}");
+    assert!(matches!(
+        ent.eva_v15_non_ouverts_for_actor(etab, cast.parent_lea.user_id, "parent", m.classe, m.periode, plus_tard).await,
+        Err(EntDbError::Forbidden)
+    ));
     let dm = dest(b_m).await;
     assert_eq!(dm, vec![(Some(fam.mere), None, "papier".to_string())]);
     // Journal en ajout seul.

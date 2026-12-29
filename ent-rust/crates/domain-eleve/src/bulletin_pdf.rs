@@ -86,16 +86,14 @@ pub fn rendre_pdf_lignes(lines: &[String]) -> Vec<u8> {
     crate::pdf_commun::rendre_lignes("Document ScolIA", None, lines)
 }
 
-pub fn render_bulletin_pdf(b: &BulletinEleve) -> Vec<u8> {
-    let mut d = Document::new(crate::pdf_commun::meta(
+pub fn render_bulletin_pdf(habillage: &ent_pdf::Habillage, b: &BulletinEleve) -> Vec<u8> {
+    let mut d = Document::habille(crate::pdf_commun::meta(
         &format!(
             "Bulletin — {} {} — {}",
             b.eleve_prenom, b.eleve_nom, b.periode_libelle
         ),
         Some(b.date_document),
-    ))
-    .avec_en_tete("ScolIA — Bulletin scolaire")
-    .avec_pied(crate::pdf_commun::pied());
+    ), habillage);
     d.titre("Bulletin scolaire");
     d.paragraphe(&format!("Date : {}", b.date_document));
     d.paragraphe(&format!(
@@ -193,7 +191,7 @@ mod tests {
             NaiveDate::from_ymd_opt(2026, 12, 21).unwrap(),
         )
         .unwrap();
-        let pdf = render_bulletin_pdf(&b);
+        let pdf = render_bulletin_pdf(&ent_pdf::Habillage::simple("Collège Test"), &b);
         assert!(pdf.starts_with(b"%PDF-1.4"));
         assert!(pdf.windows(5).any(|w| w == b"%%EOF"));
     }
@@ -238,7 +236,7 @@ mod tests {
             NaiveDate::from_ymd_opt(2026, 12, 21).unwrap(),
         )
         .unwrap();
-        let pdf = render_bulletin_pdf(&b);
+        let pdf = render_bulletin_pdf(&ent_pdf::Habillage::simple("Collège Test"), &b);
         verifier_structure(&pdf);
         let t = texte(&pdf);
         assert!(t.contains("Élève : Hélène Élève"), "{t}");
