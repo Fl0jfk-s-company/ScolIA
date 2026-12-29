@@ -340,7 +340,7 @@ pub fn DroitsSurMessages(messages: Vec<(Uuid, String)>, recharger: Callback<()>)
         });
     });
     let mut options = vec![(String::new(), "Choisir un message".to_string())];
-    options.extend(messages);
+    options.extend(messages.into_iter().map(|(id, texte)| (id.to_string(), texte)));
     view! {
         <details>
             <summary>"Droits de la personne (rectification, effacement)"</summary>
