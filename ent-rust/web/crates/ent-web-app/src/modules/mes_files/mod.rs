@@ -317,7 +317,7 @@ fn Nombres(supervision: Supervision) -> impl IntoView {
                             {lignes.into_iter().map(|l| view! {
                                 <tr>
                                     <th scope="row">{l.libelle}</th>
-                                    <td>{l.nature}</td>
+                                    <td>{if l.nature_libelle.is_empty() { l.nature.clone() } else { l.nature_libelle.clone() }}</td>
                                     <td>{l.ouvertes}</td>
                                     <td>{l.en_retard}</td>
                                     <td>{libelle_delai(l.delai_median_minutes)}</td>

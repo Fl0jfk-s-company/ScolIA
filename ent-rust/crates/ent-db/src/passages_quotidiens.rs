@@ -167,6 +167,7 @@ pub struct BilanPassagesQuotidiens {
     pub pai_a_renouveler: usize,
     /// Calculs d'indicateurs de pilotage écrits (socle 47, lot PI4 : calcul de nuit et file « à recalculer »).
     pub pilotage_calculs: usize,
+    pub pilotage_alertes: usize,
     /// Envois (e-mail, push) de relance de prêts du CDI en retard (socle 45, R-CDI4 : à l'emprunteur lui-même).
     pub cdi_relances: usize,
     /// Relances de justificatifs de régie d'avances en retard (socle 48, CG4b ; CGA-187).
@@ -197,6 +198,7 @@ impl BilanPassagesQuotidiens {
         self.pai_soins_suspendus += autre.pai_soins_suspendus;
         self.pai_a_renouveler += autre.pai_a_renouveler;
         self.pilotage_calculs += autre.pilotage_calculs;
+        self.pilotage_alertes += autre.pilotage_alertes;
         self.cdi_relances += autre.cdi_relances;
         self.regie_relances += autre.regie_relances;
         self.voyages_rappels_relances += autre.voyages_rappels_relances;
@@ -460,6 +462,14 @@ impl PgEnt {
                     Err(e) => {
                         b.erreurs += 1;
                         tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : file de recalcul de pilotage en échec");
+                    }
+                }
+                // Socle 47, lot PI8 : les vigies sont confrontées au mois en cours chaque jour, sans attendre qu'on ouvre l'écran.
+                match self.pilotage_vigies_passage_systeme(etab, j).await {
+                    Ok(n) => b.pilotage_alertes += n,
+                    Err(e) => {
+                        b.erreurs += 1;
+                        tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : vigies de pilotage en échec");
                     }
                 }
                 // Socle 45 (CDI) : relance des prêts en retard, à l'emprunteur lui-même (ENT, e-mail, push).

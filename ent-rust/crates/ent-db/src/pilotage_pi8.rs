@@ -2,6 +2,8 @@
 //! pour la cellule « établissement » seulement ; une cellule masquée ne déclenche rien et ne nourrit aucune trajectoire (sinon le
 //! déclenchement révélerait ce que le seuil protège). Une vigie ne vise jamais une personne.
 
+use crate::acces_controle::comptes_avec_action;
+use crate::notif_modules::{notifier_comptes, Avis};
 use crate::internat_nuit::{db, refus};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
@@ -206,6 +208,76 @@ impl PgEnt {
             }
         }
         Ok(sortie)
+    }
+
+    /// **Passage quotidien** : confronte les vigies actives au mois en cours sans attendre qu'on ouvre l'écran, et prévient
+    /// ceux qui lisent les vigies quand un seuil vient d'être franchi (le message ne porte aucune valeur). Les droits sont
+    /// ceux d'un compte qui règle les vigies. Rend le nombre d'alertes nouvelles.
+    pub async fn pilotage_vigies_passage_systeme(&self, etab: Uuid, jour: NaiveDate) -> Result<usize, EntDbError> {
+        let (periode, acteur, role) = {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let (actives,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM pil_vigie WHERE etablissement_id = $1 AND active)")
+                .bind(etab)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+            if !actives {
+                return Ok(0);
+            }
+            let periode: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM pil_periode WHERE etablissement_id = $1 AND nature = 'mois' AND debut <= $2 AND fin >= $2 LIMIT 1")
+                .bind(etab)
+                .bind(jour)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+            let Some((periode,)) = periode else { return Ok(0) };
+            let comptes = comptes_avec_action(self, &mut tx, etab, jour, Action::PilotageVigiesGerer).await?;
+            let choisi: Option<(Uuid, String)> = sqlx::query_as(
+                "SELECT user_id, role FROM ent_membership WHERE etablissement_id = $1 AND user_id = ANY($2) ORDER BY (role = 'direction') DESC, user_id LIMIT 1",
+            )
+            .bind(etab)
+            .bind(&comptes)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+            let Some((acteur, role)) = choisi else { return Ok(0) };
+            (periode, acteur, role)
+        };
+        let avant = self.pilotage_alertes_de_periode(etab, periode).await?;
+        self.pilotage_vigies_alertes(etab, acteur, &role, periode).await?;
+        let apres = self.pilotage_alertes_de_periode(etab, periode).await?;
+        let nouvelles = usize::try_from(apres - avant).unwrap_or(0);
+        if nouvelles > 0 {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let lecteurs = comptes_avec_action(self, &mut tx, etab, jour, Action::PilotageVigiesLire).await?;
+            notifier_comptes(
+                &mut tx,
+                &Avis {
+                    etablissement_id: etab,
+                    kind: "pilotage.vigie",
+                    titre: "Seuil de vigilance franchi",
+                    corps: "Un indicateur de pilotage a franchi le seuil que vous avez fixé : voyez les vigies.",
+                    eleve_id: None,
+                    objet_id: periode,
+                    cle: format!("pilotage.vigie:{periode}:{jour}"),
+                },
+                &lecteurs,
+            )
+            .await?;
+            tx.commit().await.map_err(db)?;
+        }
+        Ok(nouvelles)
+    }
+
+    async fn pilotage_alertes_de_periode(&self, etab: Uuid, periode: Uuid) -> Result<i64, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM pil_vigie_declenchement WHERE etablissement_id = $1 AND periode_id = $2")
+            .bind(etab)
+            .bind(periode)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        Ok(n)
     }
 
     /// Accuse, commente, clôt ou rouvre une alerte. La clôture exige de dire ce qui a été fait.
