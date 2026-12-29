@@ -12,6 +12,7 @@
 //!   et porteur du droit concerné ; un responsable sans exercice n'a **aucune** tâche de décision ;
 //! * aucun destinataire actif : la file de repli de la nature (R-PO9).
 
+use crate::accords_verifier::condition_droit_lien;
 use crate::afaire::{
     fin_de_journee, nature, ActionDeclaree, Destinataire, Var, FILE_ABSENCES_PERSONNEL,
     FILE_REMPLACEMENTS, FILE_ANNEE_DIRECTION, FILE_ECHEANCES_BATIMENT, FILE_ECHEANCES_RH, FILE_COMPTA_BAP,
@@ -19,7 +20,7 @@ use crate::afaire::{
     FILE_VOYAGES_DIRECTION,
 };
 use crate::service::EntDbError;
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use sqlx::{PgConnection, Row};
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -273,26 +274,39 @@ async fn accords_a_faire(
     etab: Uuid,
     objets: Option<&[Uuid]>,
 ) -> Result<Vec<TacheSource>, EntDbError> {
-    // (objet d'accord, règle, élève, prénom, personne déjà ayant répondu)
-    let cas: Vec<(Uuid, String, Uuid, String)> = sqlx::query_as(
-        "SELECT o.id, o.regle, e.id, e.prenom
+    // L'accord annuel d'une année passée n'est plus une réponse (même règle que `accords::decision_expiree`) ; un refus ou
+    // un retrait protège toujours. Une décision prise en août vaut pour l'année qui commence.
+    let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)")
+        .bind(etab)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+    let annee = if jour.month() >= 9 { jour.year() } else { jour.year() - 1 };
+    let debut = NaiveDate::from_ymd_opt(annee, 8, 1).unwrap_or(jour);
+    let cas: Vec<(Uuid, String, Uuid, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT o.id, o.regle, e.id, e.prenom, o.droit_lien_code, o.validite
            FROM ent_acc_objet o
            JOIN ent_eleve e ON e.etablissement_id = o.etablissement_id
-                AND (e.date_sortie IS NULL OR e.date_sortie > ent_aujourdhui_etab($1))
+                AND (e.date_sortie IS NULL OR e.date_sortie > $2)
           WHERE o.etablissement_id = $1 AND o.actif AND o.sujet_type = 'eleve'
             AND o.nature IN ('autorisation', 'consentement') AND o.regle IN ('un', 'tous', 'eleve_et_titulaires')
-            AND (o.valide_jusqu_au IS NULL OR o.valide_jusqu_au >= ent_aujourdhui_etab($1))
+            AND (o.valide_jusqu_au IS NULL OR o.valide_jusqu_au >= $2)
+            AND (o.validite <> 'evenement' OR o.evenement_fin IS NULL OR o.evenement_fin > now())
             AND EXISTS (SELECT 1 FROM ent_acc_version v
                           JOIN ent_acc_version_usage vu ON vu.etablissement_id = v.etablissement_id AND vu.version_id = v.id
                           JOIN ent_acc_usage u ON u.etablissement_id = vu.etablissement_id AND u.id = vu.usage_id
                          WHERE v.etablissement_id = o.etablissement_id AND v.objet_id = o.id
                            AND v.publiee_le IS NOT NULL AND NOT u.mission)
             AND (o.regle <> 'un' OR NOT EXISTS (SELECT 1 FROM ent_acc_decision x
-                   WHERE x.etablissement_id = o.etablissement_id AND x.objet_id = o.id
-                     AND x.sujet_eleve_id = e.id AND x.decision <> 'annulee_par_etablissement'))
+                   WHERE x.etablissement_id = o.etablissement_id AND x.objet_id = o.id AND x.sujet_eleve_id = e.id
+                     AND x.decision <> 'annulee_par_etablissement' AND x.qualite <> 'eleve_avis'
+                     AND NOT (x.decision = 'accorde' AND o.validite = 'annee_scolaire'
+                              AND ent_aujourdhui_etab($1, x.decide_le) < $3)))
           ORDER BY o.libelle, e.prenom, e.id",
     )
     .bind(etab)
+    .bind(jour)
+    .bind(debut)
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
@@ -303,24 +317,54 @@ async fn accords_a_faire(
     eleves.sort();
     eleves.dedup();
     let dest = destinataires_decision(conn, etab, &eleves, ExigenceLien::Sollicitable).await?;
+    // Un titulaire à qui ce droit n'est pas ouvert ne pourrait pas répondre : pas de tâche sans issue.
+    let mut autorises: HashMap<String, std::collections::HashSet<(Uuid, Uuid)>> = HashMap::new();
+    for code in cas.iter().filter_map(|c| c.4.as_deref()) {
+        if autorises.contains_key(code) {
+            continue;
+        }
+        let cond = condition_droit_lien(Some(code));
+        let l: Vec<(Uuid, Uuid)> = sqlx::query_as(&format!(
+            "SELECT l.eleve_id, l.personne_id FROM ent_eleve_lien_famille l
+              WHERE l.etablissement_id = $1 AND l.eleve_id = ANY($2) AND l.personne_id IS NOT NULL
+                AND l.autorite_parentale AND {cond}"
+        ))
+        .bind(etab)
+        .bind(&eleves)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        autorises.insert(code.to_string(), l.into_iter().collect());
+    }
     // Qui a déjà répondu, par personne ou par compte (règles à plusieurs signataires).
     let repondus: Vec<(Uuid, Uuid, Uuid, Option<Uuid>)> = sqlx::query_as(
         "SELECT x.objet_id, x.sujet_eleve_id, x.decideur_user_id, p.id
            FROM ent_acc_decision x
+           JOIN ent_acc_objet o ON o.etablissement_id = x.etablissement_id AND o.id = x.objet_id
            LEFT JOIN ent_personne p ON p.etablissement_id = x.etablissement_id AND p.user_id = x.decideur_user_id
                 AND p.fusionnee_dans IS NULL
-          WHERE x.etablissement_id = $1 AND x.sujet_eleve_id = ANY($2) AND x.decision <> 'annulee_par_etablissement'",
+          WHERE x.etablissement_id = $1 AND x.sujet_eleve_id = ANY($2) AND x.decision <> 'annulee_par_etablissement'
+            AND NOT (x.decision = 'accorde' AND o.validite = 'annee_scolaire' AND ent_aujourdhui_etab($1, x.decide_le) < $3)",
     )
     .bind(etab)
     .bind(&eleves)
+    .bind(debut)
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
     let mut out = Vec::new();
-    for (accord, regle, eleve, prenom) in cas {
-        let tous = dest.get(&eleve).cloned().unwrap_or_default();
+    for (accord, regle, eleve, prenom, droit, validite) in cas {
+        let mut tous = dest.get(&eleve).cloned().unwrap_or_default();
+        if let Some(ok) = droit.as_ref().and_then(|c| autorises.get(c)) {
+            tous.retain(|d| !matches!(d, Destinataire::Personne(p) if !ok.contains(&(eleve, *p))));
+        }
+        if tous.is_empty() {
+            continue;
+        }
+        // Un accord annuel se redemande chaque année : une tâche neuve, pas celle de l'an dernier.
+        let tour = if validite == "annee_scolaire" { annee } else { 0 };
         let lignes: Vec<(Uuid, Vec<Destinataire>)> = if regle == "un" {
-            vec![(objet_paire("acc", accord, eleve, 0), tous)]
+            vec![(objet_paire("acc", accord, eleve, tour), tous)]
         } else {
             tous.into_iter()
                 .filter(|d| {
@@ -339,7 +383,7 @@ async fn accords_a_faire(
                         Destinataire::Personne(i) | Destinataire::Compte(i) => *i,
                         _ => Uuid::nil(),
                     };
-                    (objet_paire("acc.u", objet_paire("acc", accord, eleve, 0), qui, 0), vec![d])
+                    (objet_paire("acc.u", objet_paire("acc", accord, eleve, tour), qui, 0), vec![d])
                 })
                 .collect()
         };
