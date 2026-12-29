@@ -29,6 +29,7 @@ pub fn routes() -> Router<AppState> {
         .route("/exports/registre", get(registre))
         .route("/exports/oneroster.zip", get(oneroster))
         .route("/exports/sds.zip", get(sds))
+        .route("/exports/apple.zip", get(apple))
 }
 
 async fn historique(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<LotImportResumeDto>>> {
@@ -137,4 +138,25 @@ async fn noter_ecarts(State(s): State<AppState>, session: EntSession, Path(id): 
         .await
         .map(Json)
         .map_err(map_db)
+}
+
+async fn apple(State(s): State<AppState>, session: EntSession) -> Res<impl IntoResponse> {
+    let octets = s
+        .ent
+        .exports_apple_a(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(map_db)?;
+    tracer_acces(&s, &session, "export", "apple", "Annuaire Apple School Manager").await?;
+    Ok(archive(octets, "apple-school-manager.zip"))
+}
+
+fn archive(octets: Vec<u8>, nom: &str) -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "application/zip".to_string()),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{nom}\"")),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+        ],
+        octets,
+    )
 }

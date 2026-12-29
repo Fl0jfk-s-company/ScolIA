@@ -182,8 +182,9 @@ public final class ClesIntention: @unchecked Sendable {
     public static func incertaine(_ e: ErreurApi) -> Bool {
         switch e {
         case .horsLigne, .serveur, .debitDepasse, .format: return true
-        // Seul le 409 « en cours » est incertain ; un conflit métier (appel déjà clos…) est définitif.
-        case .codee(let s, let e): return s == 409 && e.code == "idempotence.en_cours"
+        // 409 « en cours » : issue inconnue. « non rejouable » (santé, finances, visio…) : la demande a déjà abouti, garder
+        // la clé évite qu'un troisième essai crée un doublon. Un conflit métier (appel déjà clos…) est définitif.
+        case .codee(let s, let e): return s == 409 && (e.code == "idempotence.en_cours" || e.code == "idempotence.non_rejouable")
         default: return false
         }
     }

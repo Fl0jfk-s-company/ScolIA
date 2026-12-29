@@ -12,6 +12,7 @@ use crate::msg_m4::BrouillonSaisie;
 use crate::service::PgEnt;
 use crate::tests_messagerie_m1::{labo, ouvrir_un, role};
 use crate::tests_paie_rh1::donner;
+use domain_eleve::brouillon::{Parametre, Valeur};
 use ent_auth::Role;
 use uuid::Uuid;
 
@@ -232,4 +233,81 @@ async fn cible_hors_ia_ou_illisible_refusee_avant_envoi() {
     // Élève visé, puis élève du fil.
     assert!(!ouverte(None, Some(lea)).await.unwrap());
     assert!(!ouverte(Some(fil), None).await.unwrap());
+}
+
+#[tokio::test]
+async fn un_plan_avance_sur_l_etat_reel_de_la_carte() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let (adm, cpe) = (cast.admin.user_id, cast.cpe.user_id);
+    activer(&ent, etab, adm, cpe).await;
+    let fil = ouvrir_un(
+        &ent,
+        etab,
+        Role::Parent,
+        cast.parent_lea.user_id,
+        cast.eleve_lea_id,
+        "Question",
+    )
+    .await
+    .fil
+    .id;
+    let mut brouillons = Vec::new();
+    for corps in ["Premier message.", "Second message."] {
+        let b = ent
+            .enregistrer_brouillon_for_actor(
+                etab,
+                cpe,
+                "cpe",
+                BrouillonSaisie {
+                    id: None,
+                    fil_id: Some(fil),
+                    eleve_id: None,
+                    sujet: "Sortie".into(),
+                    corps: corps.into(),
+                },
+            )
+            .await
+            .unwrap();
+        brouillons.push(vec![Parametre {
+            nom: "brouillon_id".into(),
+            valeur: Valeur::Uuid(b),
+        }]);
+    }
+    let cmd = "message.envoyer_brouillon";
+    let plan = ent
+        .ia_plan_creer(etab, cpe, "cpe", &[cmd, cmd, cmd])
+        .await
+        .unwrap();
+    // La 2e ne se prépare pas avant l'exécution de la 1re.
+    assert!(ent
+        .ia_plan_preparer_etape(etab, cpe, "cpe", plan, 2, brouillons[1].clone())
+        .await
+        .is_err());
+    let carte = ent
+        .ia_plan_preparer_etape(etab, cpe, "cpe", plan, 1, brouillons[0].clone())
+        .await
+        .unwrap();
+    // Personne ne déclare « exécutée » à la place de la confirmation.
+    assert!(ent
+        .ia_plan_etape(etab, cpe, "cpe", plan, 1, "executee")
+        .await
+        .is_err());
+    ent.ia_brouillon_confirmer(etab, cpe, "cpe", carte, true)
+        .await
+        .unwrap();
+    let p = ent.ia_plan_lire(etab, cpe, "cpe", plan).await.unwrap();
+    assert_eq!((p.etapes[0].etat.as_str(), p.prochaine), ("executee", Some(2)));
+    // Abandonner la carte de la 2e arrête la suite.
+    let carte = ent
+        .ia_plan_preparer_etape(etab, cpe, "cpe", plan, 2, brouillons[1].clone())
+        .await
+        .unwrap();
+    ent.ia_brouillon_abandonner(etab, cpe, carte).await.unwrap();
+    let p = ent.ia_plan_lire(etab, cpe, "cpe", plan).await.unwrap();
+    let etats: Vec<&str> = p.etapes.iter().map(|e| e.etat.as_str()).collect();
+    assert_eq!(etats, ["executee", "abandonnee", "abandonnee"]);
+    assert!(p.termine);
 }

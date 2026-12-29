@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
@@ -355,6 +356,7 @@ private val ICONES: Map<String, ImageVector> = mapOf(
     "message" to Icons.Filled.Email,
     "modifier" to Icons.Filled.Edit,
     "personne" to Icons.Filled.Person,
+    "video" to Icons.Filled.Call,
     "recherche" to Icons.Filled.Search,
     "valide" to Icons.Filled.CheckCircle,
     "alerte" to Icons.Filled.Warning,

@@ -3,9 +3,13 @@
 //! Données : routes `/notifications/*` d'`ent-api`. Aucune règle métier ici : le serveur
 //! applique les préférences, les plafonds et les droits au moment de l'envoi.
 
+pub mod diffusions;
 pub mod modele;
 pub mod natures;
 mod reglages_fins;
+pub mod suivi;
+pub mod urgence;
+pub mod vie_scolaire;
 
 use ent_web_ui::{Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Squelette, Variante};
 use leptos::prelude::*;

@@ -344,6 +344,20 @@ pub fn unites_gsm7(c: char) -> Option<usize> {
     }
 }
 
+/// Nombre de segments facturés d'un SMS (160/153 en GSM-7, 70/67 en UCS-2).
+pub fn segments_sms(message: &str) -> usize {
+    let gsm: Option<usize> = message.chars().map(unites_gsm7).sum();
+    let (unites, seul, par_segment) = match gsm {
+        Some(u) => (u, 160, 153),
+        None => (message.encode_utf16().count(), 70, 67),
+    };
+    match unites {
+        0 => 0,
+        u if u <= seul => 1,
+        u => u.div_ceil(par_segment),
+    }
+}
+
 /// Codage choisi selon le texte (socle 8 N0b, i) : `7bit` quand tous les caractères sont dans
 /// l'alphabet GSM, sinon `8bit` — un « ç » majuscule, un guillemet français ou une apostrophe
 /// typographique ne sont plus déformés par un `7bit` forcé. Hypothèse à confirmer à l'essai

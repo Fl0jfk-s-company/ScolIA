@@ -18,6 +18,7 @@ use ent_types::evaluations::{
     PeriodeNotesDto, PreparationConseilDto, PublierBulletinsBody, RapportBulletinsDto,
     ReglesCalculDto, ReleveEleveDto, ReponseFamilleBody, ServiceEvaluationDto,
     StatutPeriodeBody, TenirConseilBody, VoeuAvisDto, VueClasseDto,
+    AvisBilanBody, BilanClasseDto, BilanDossierDto, ConnaissancePapierBody, RouvrirBilanBody,
 };
 use ent_types::bulletin_reglages::{
     EcranReglagesBulletinDto, EnregistrerReglagesBulletinBody, TypeClasseBulletinBody,
@@ -65,6 +66,15 @@ pub fn routes() -> Router<AppState> {
         .route("/evaluations/bilans-cycle", post(saisir_bilan))
         .route("/evaluations/bilans-cycle/{id}/valider", post(valider_bilan))
         .route("/evaluations/eleves/{id}/bilans-cycle", get(bilans_eleve))
+        .route("/evaluations/eleves/{id}/bilans-cycle/dossier", get(bilan_dossier))
+        .route("/evaluations/eleves/{id}/bilans-cycle/avis", post(bilan_avis))
+        .route("/evaluations/eleves/{eleve}/bilans-cycle/{id}/connaissance", post(bilan_connaissance))
+        .route("/evaluations/bilans-cycle/classes", get(bilan_classes))
+        .route("/evaluations/bilans-cycle/classes/{id}", get(bilan_classe))
+        .route("/evaluations/bilans-cycle/classes/{id}/relance", post(bilan_relance))
+        .route("/evaluations/bilans-cycle/{id}/viser", post(bilan_viser))
+        .route("/evaluations/bilans-cycle/{id}/rouvrir", post(bilan_rouvrir))
+        .route("/evaluations/bilans-cycle/{id}/connaissance-papier", post(bilan_papier))
         // Bulletins
         .route("/evaluations/bulletins", get(bulletins_classe))
         .route("/evaluations/bulletins/generer", post(generer_bulletins))
@@ -390,6 +400,42 @@ async fn bilans_eleve(
         .await
         .map(Json)
         .map_err(map_db)
+}
+
+async fn bilan_dossier(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<BilanDossierDto>> {
+    s.ent.c4_dossier_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
+}
+
+async fn bilan_avis(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<AvisBilanBody>) -> Res<StatusCode> {
+    s.ent.c4_avis_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn bilan_connaissance(State(s): State<AppState>, se: EntSession, Path((eleve, id)): Path<(Uuid, Uuid)>) -> Res<StatusCode> {
+    s.ent.c4_connaissance_for_actor(se.etablissement_id, se.user_id, &se.role, eleve, id).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn bilan_classes(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<(Uuid, String)>>> {
+    s.ent.c4_classes_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+}
+
+async fn bilan_classe(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<BilanClasseDto>> {
+    s.ent.c4_classe_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
+}
+
+async fn bilan_relance(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<usize>> {
+    s.ent.c4_relancer_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
+}
+
+async fn bilan_viser(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<BilanCycleDto>> {
+    s.ent.c4_viser_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
+}
+
+async fn bilan_rouvrir(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<RouvrirBilanBody>) -> Res<Json<BilanCycleDto>> {
+    s.ent.c4_rouvrir_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b.motif).await.map(Json).map_err(map_db)
+}
+
+async fn bilan_papier(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<ConnaissancePapierBody>) -> Res<StatusCode> {
+    s.ent.c4_connaissance_papier_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b.signataire).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
 }
 
 async fn demandes_bulletin(

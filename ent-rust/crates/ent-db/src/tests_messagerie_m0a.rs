@@ -158,6 +158,33 @@ async fn rendre_joignable(ent: &PgEnt, etab: Uuid, user: Uuid) {
 }
 
 /// (courriels, SMS, push) émis à propos de l'élève depuis `depuis`.
+/// La personne choisit de recevoir les SMS de la vie scolaire (le carnet passe par la brique : SMS sur choix).
+async fn choisir_sms_vie_scolaire(ent: &PgEnt, etab: Uuid, user: Uuid) {
+    sqlx::query(
+        "INSERT INTO ent_ntf_preference (etablissement_id, personne_id, categorie, sms)
+         SELECT etablissement_id, id, 'vie_scolaire', true FROM ent_personne WHERE etablissement_id = $1 AND user_id = $2
+         ON CONFLICT (etablissement_id, personne_id, categorie) DO UPDATE SET sms = true",
+    )
+    .bind(etab)
+    .bind(user)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+}
+
+/// Passage de l'expéditeur le lendemain à midi (hors heures calmes) : les avis de la brique partent, simulés.
+async fn expedier_demain_midi(ent: &PgEnt, etab: Uuid) {
+    let midi = (Utc::now() + chrono::Duration::days(1))
+        .date_naive()
+        .and_hms_opt(11, 0, 0)
+        .unwrap()
+        .and_utc();
+    ent.expediteur(crate::notifications::ConfigExpedition { etablissement: Some(etab), ..Default::default() })
+        .expedier(midi)
+        .await
+        .unwrap();
+}
+
 async fn envois(
     ent: &PgEnt,
     etab: Uuid,
@@ -210,6 +237,7 @@ async fn m0a_d1_parent_interdit_ne_lit_ni_n_ecrit_ni_ne_signe_ni_ne_recoit() {
         cast.parent_lea.user_id,
     );
     rendre_joignable(&ent, etab, lily).await;
+    choisir_sms_vie_scolaire(&ent, etab, lily).await;
     let parent = Role::Parent;
 
     // Témoin : avant l'interdiction, Lily lit, écrit, signe et reçoit.
@@ -247,6 +275,7 @@ async fn m0a_d1_parent_interdit_ne_lit_ni_n_ecrit_ni_ne_signe_ni_ne_recoit() {
         .await
         .unwrap()
         .is_empty());
+    expedier_demain_midi(&ent, etab).await;
     let (mails, sms, push) = envois(&ent, etab, harry, t0).await;
     assert!(
         mails > 0 && sms > 0 && push > 0,
@@ -325,6 +354,7 @@ async fn m0a_d1_parent_interdit_ne_lit_ni_n_ecrit_ni_ne_signe_ni_ne_recoit() {
     .await
     .unwrap();
     assert!(!lit(&ent, etab, lily, parent, apres.id).await);
+    expedier_demain_midi(&ent, etab).await;
     let (mails, sms, push) = envois(&ent, etab, harry, t1).await;
     assert_eq!(
         (mails, sms, push),
@@ -1000,6 +1030,7 @@ async fn m0a_d4_ni_sujet_ni_contenu_dans_les_push_sms_courriels_du_carnet_ni_les
         cast.parent_lea.user_id,
     );
     rendre_joignable(&ent, etab, lily).await;
+    choisir_sms_vie_scolaire(&ent, etab, lily).await;
     let t0 = Utc::now();
     let sujet = "Signalement de harcèlement concernant Léa";
     ouvrir(&ent, etab, Role::Direction, dir, harry, sujet).await;
@@ -1009,6 +1040,8 @@ async fn m0a_d4_ni_sujet_ni_contenu_dans_les_push_sms_courriels_du_carnet_ni_les
     )
     .await
     .unwrap();
+
+    expedier_demain_midi(&ent, etab).await;
 
     // Témoin : des envois ont bien eu lieu.
     let (mails, sms, push) = envois(&ent, etab, harry, t0).await;

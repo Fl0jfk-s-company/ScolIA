@@ -75,6 +75,9 @@ pub mod discipline_d6;
 pub mod discipline_d8;
 pub mod discipline_d9;
 pub mod discipline_d10;
+pub mod envoi_ddfip;
+pub mod honorabilite;
+pub mod listes_mairie;
 pub mod prevention;
 pub mod discipline_d13;
 mod vie_scolaire;
@@ -210,6 +213,7 @@ pub mod stages_convention;
 mod stages_convention_pdf;
 #[cfg(all(test, feature = "labo"))]
 mod tests_mobile_mb0;
+mod evaluations_bilan_cycle;
 mod evaluations_conseil;
 pub mod module_sante;
 pub mod sante_accidents;
@@ -557,6 +561,11 @@ mod msg_m10;
 pub use msg_m10::{signaux_du_couple, SignalVigilance, HORS_PLAGE_30J_SEUIL, MESSAGES_30J_SEUIL, SIGNAUX_MINIMUM};
 mod msg_m8;
 mod msg_m9;
+mod msg_groupes;
+pub use msg_groupes::{
+    ActeurGroupe, ClasseOuvrable, DetailFilGroupe, FilGroupe, MessageGroupe, OuvrirFilGroupe, ParticipantGroupe, KIND_AVIS_GROUPE,
+    MOTIFS_SIGNALEMENT,
+};
 pub use msg_m9::{BilanRedistribution, FilARedistribuer};
 mod msg_m10b;
 mod msg_m10c;
@@ -706,6 +715,8 @@ mod tests_messagerie_m3;
 mod tests_messagerie_m4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_msg_collegues;
+#[cfg(all(test, feature = "labo"))]
+mod tests_msg_groupes;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m5;
 #[cfg(all(test, feature = "labo"))]
@@ -882,6 +893,10 @@ pub mod postbac_pba9;
 pub mod postbac_pba10;
 pub mod postbac_pba12;
 pub mod postbac_pba13_14;
+pub mod cfa_calcul;
+pub mod cfa_financement;
+pub mod cfa_suivi;
+mod comptabilite_faits_cfa;
 mod paie_rh2;
 pub mod comptabilite;
 mod comptabilite_analytique;
@@ -1007,6 +1022,7 @@ pub mod structure_calendrier;
 pub mod calendrier_ics;
 pub mod echanges_memoire;
 pub mod echanges_ecrans;
+pub mod finances_periodes;
 pub mod referentiels_globaux;
 pub mod maquette;
 pub mod structure_etab;
@@ -1040,6 +1056,7 @@ pub mod edt_abonnements;
 pub mod edt_ateliers;
 pub mod edt_demandes;
 pub mod edt_diagnostic;
+mod edt_heures;
 pub mod edt_generation;
 mod edt_publication_notifications;
 pub mod edt_ports;
@@ -1114,7 +1131,8 @@ mod repartition_calcul;
 pub mod regles_auto;
 pub mod regles_auto_db;
 pub mod regles_controles;
-pub mod regles_pilotage;
+pub mod regles_bilan;
+mod regles_pilotage;
 pub mod periscolaire;
 pub mod periscolaire_soir;
 pub mod periscolaire_suites;
@@ -1180,6 +1198,7 @@ mod suivi_inscriptions;
 mod options_reconduites;
 pub mod imports;
 pub mod imports_sts;
+pub mod reprise_fichiers;
 // Finances reliées (socle 2, lot S2-9).
 pub mod facturation_comptes;
 pub mod facturation_grilles;
@@ -1711,6 +1730,8 @@ mod tests_discipline_d10;
 #[cfg(all(test, feature = "labo"))]
 mod tests_prevention;
 #[cfg(all(test, feature = "labo"))]
+mod tests_obligations;
+#[cfg(all(test, feature = "labo"))]
 mod tests_discipline_d13;
 #[cfg(all(test, feature = "labo"))]
 mod tests_notifications_n0a;
@@ -1734,6 +1755,8 @@ mod tests_notifications_l6b;
 mod tests_notifications_l6c1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_notifications_l6c2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_l6d;
 #[cfg(all(test, feature = "labo"))]
 mod tests_notifications_modules;
 #[cfg(all(test, feature = "labo"))]
@@ -1942,6 +1965,8 @@ mod tests_imports_epreuves_familles;
 mod tests_imports_epreuves_reprise;
 #[cfg(all(test, feature = "labo"))]
 mod tests_imports_rentree;
+#[cfg(all(test, feature = "labo"))]
+mod tests_reprise_fichiers;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions_i2;
 #[cfg(all(test, feature = "labo"))]
@@ -2249,6 +2274,8 @@ mod tests_suivi_so3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_suivi_so4;
 #[cfg(all(test, feature = "labo"))]
+mod tests_reglages_figes;
+#[cfg(all(test, feature = "labo"))]
 mod tests_suivi_so5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_suivi_so6;
@@ -2268,6 +2295,8 @@ mod tests_postbac_pba9_pba10;
 mod tests_postbac_pba8;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba12;
+#[cfg(all(test, feature = "labo"))]
+mod tests_cfa;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba13_14;
 #[cfg(all(test, feature = "labo"))]

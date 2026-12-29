@@ -7,7 +7,7 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// Écran du module (registre).
-let ecranCollegues = EcranDeclare(.collegues) { EcranCollegues(modele: $0.modele, moi: $0.me.userId, monRole: $0.me.role) }
+let ecranCollegues = EcranDeclare(.collegues) { EcranCollegues(modele: $0.modele, moi: $0.me.userId, monRole: $0.me.role, peutAppeler: $0.espace.appelle) }
 
 private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: false, horodatage: Date()) }
 
@@ -42,6 +42,7 @@ struct EcranCollegues: View {
     let modele: AppModele
     let moi: String
     let monRole: String
+    var peutAppeler = false
     @State private var version = 0
     @State private var feuille: FeuilleCollegues?
     @State private var ouverte: ColConversation?
@@ -69,7 +70,7 @@ struct EcranCollegues: View {
         .navigationTitle("Collègues")
         .masqueSiCapture()
         .navigationDestination(item: $ouverte) { c in
-            FilCollegues(modele: modele, moi: moi, conversation: c) { ouverte = nil }
+            FilCollegues(modele: modele, moi: moi, conversation: c, peutAppeler: peutAppeler) { ouverte = nil }
                 .onDisappear { version += 1 }
         }
         .sheet(item: $feuille) { f in
@@ -220,6 +221,7 @@ private struct FilCollegues: View {
     let modele: AppModele
     let moi: String
     let conversation: ColConversation
+    let peutAppeler: Bool
     let quitte: () -> Void
     @Environment(\.scenePhase) private var phase
     @State private var messages: [ColMessage]?
@@ -241,6 +243,8 @@ private struct FilCollegues: View {
     @State private var aVoir: ColPiece?
     @State private var photo: PhotosPickerItem?
     @State private var choixDocument = false
+    @State private var demanderAppel = false
+    @State private var appel: SourceVisio?
 
     var body: some View {
         ScrollViewReader { defilement in
@@ -262,7 +266,19 @@ private struct FilCollegues: View {
         .navigationTitle(conversation.nom)
         .navigationBarTitleDisplayMode(.inline)
         .masqueSiCapture()
-        .toolbar { Button("Membres et avis") { membres = true } }
+        .toolbar {
+            if peutAppeler { Button("Appeler") { demanderAppel = true } }
+            Button("Membres et avis") { membres = true }
+        }
+        .confirmationDialog("Appeler en visio ?", isPresented: $demanderAppel, titleVisibility: .visible) {
+            Button("Appeler") { appel = .appeler(conversationId: conversation.id) }
+            Button("Annuler", role: .cancel) {}
+        } message: {
+            Text("Les membres de « \(conversation.nom) » seront sonnés.")
+        }
+        .navigationDestination(item: $appel) { s in
+            SalleSeance(modele: modele, source: s) { appel = nil }
+        }
         // Relecture tant que le fil est affiché au premier plan.
         .task(id: "\(releve)#\(phase == .active)") { await relire() }
         .onChange(of: photo) { _, item in

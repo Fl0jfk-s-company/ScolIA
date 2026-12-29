@@ -18,11 +18,57 @@ struct EcranCompetences: View {
                         Ligne(titre: p.elementLibelle, detail: CompetencesFamille.detail(p), droite: CompetencesFamille.resultat(p))
                     }
                 }
+                BilansFamille(modele: modele, eleveId: enfant.id)
                 Section { Text(CompetencesFamille.mention).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
             }
         }
         .navigationTitle("Compétences")
         .masqueSiCapture()
+    }
+}
+
+/// Bilans de fin de cycle arrêtés, avec la prise de connaissance du responsable.
+struct BilansFamille: View {
+    let modele: AppModele
+    let eleveId: String
+    @State private var envoi = false
+    @State private var erreur: String?
+
+    var body: some View {
+        Chargeur(modele: modele, cle: "bilans-\(eleveId)", charger: {
+            Lecture(valeur: try await modele.client!.bilansCycle(eleveId), horsLigne: false, horodatage: Date())
+        }) { bilans, recharger in
+            ForEach(bilans) { b in
+                Section("\(BilansCycle.titre), cycle \(b.cycle)") {
+                    ForEach(b.composantes, id: \.composante) { c in
+                        Ligne(titre: BilansCycle.libelleComposante(c.composante), detail: BilansCycle.libelleNiveau(c.niveau))
+                    }
+                    Text(b.synthese)
+                    if b.prisConnaissance == true {
+                        Text(BilansCycle.pris).foregroundStyle(.secondary)
+                    } else {
+                        Button(BilansCycle.bouton) { prendre(b.id, recharger) }.disabled(envoi)
+                    }
+                    if let e = erreur { MessageErreur(texte: e) }
+                }
+            }
+        }
+    }
+
+    private func prendre(_ bilan: String, _ recharger: @escaping () -> Void) {
+        envoi = true
+        erreur = nil
+        Task { @MainActor in
+            do {
+                try await modele.client!.bilanPrendreConnaissance(eleveId, bilan: bilan)
+                recharger()
+            } catch ErreurApi.nonAuthentifie {
+                modele.sessionPerdue()
+            } catch {
+                erreur = error.localizedDescription
+            }
+            envoi = false
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 package fr.scolia.mobile.core
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.time.Duration
 import java.time.Instant
@@ -72,6 +73,7 @@ data class EntreeVisio(
     val salle: String? = null,
     val jeton: String? = null,
     val role: String? = null,
+    @SerialName("session_id") val sessionId: String? = null,
 ) {
     // Jamais le jeton dans un journal.
     override fun toString() = "EntreeVisio($etat)"

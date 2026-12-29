@@ -178,7 +178,7 @@ async fn le_bilan_de_cycle_valide_n_est_lu_de_la_famille_qu_avec_le_bulletin_pub
         .map(|c| ComposanteNiveauDto { composante: c.into(), niveau: 3 })
         .collect();
     let b = ent
-        .saisir_bilan_cycle_for_actor(etab, prof, "prof", &BilanCycleBody { eleve_id: a, cycle: 4, composantes, synthese: "Solide.".into() })
+        .saisir_bilan_cycle_for_actor(etab, prof, "prof", &BilanCycleBody { eleve_id: a, cycle: 4, composantes, synthese: "Solide.".into(), non_evaluables: vec![] })
         .await
         .unwrap();
     let valide = ent.valider_bilan_cycle_for_actor(etab, prof, "prof", b.id).await.unwrap();

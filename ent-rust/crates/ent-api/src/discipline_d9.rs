@@ -639,3 +639,57 @@ mod tests {
         assert!(lire("nature", "harcelement", NatureSituation::parse).is_ok());
     }
 }
+
+#[cfg(test)]
+mod tests_contrat_mobile {
+    use chrono::TimeZone;
+    use ent_db::discipline_d9::{AccuseSignalement, MonSignalement};
+    use std::path::PathBuf;
+
+    /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que le serveur sérialise.
+    /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
+    fn verifier(nom: &str, route: &str, statut: u16, corps: serde_json::Value) {
+        let attendu = serde_json::json!({ "route": route, "statut": statut, "corps": corps });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
+            "../../contrat/mobile/signalement_harcelement/{nom}.json"
+        ));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")),
+        )
+        .unwrap();
+        assert_eq!(lu, attendu, "fixture {nom}");
+    }
+
+    #[test]
+    fn fixtures_signalement_identiques_aux_types() {
+        let le = chrono::Utc
+            .with_ymd_and_hms(2026, 12, 14, 9, 30, 0)
+            .unwrap();
+        let a = AccuseSignalement {
+            numero: "SIG-2026-001".into(),
+            recu_le: le,
+            texte: "Votre signalement est reçu.".into(),
+        };
+        verifier(
+            "signaler",
+            "POST /discipline/signalements",
+            201,
+            serde_json::to_value(a).unwrap(),
+        );
+        let m = MonSignalement {
+            numero: "SIG-2026-001".into(),
+            nature: "harcelement".into(),
+            recu_le: le,
+        };
+        verifier(
+            "miens",
+            "GET /discipline/signalements/miens",
+            200,
+            serde_json::to_value(vec![m]).unwrap(),
+        );
+    }
+}

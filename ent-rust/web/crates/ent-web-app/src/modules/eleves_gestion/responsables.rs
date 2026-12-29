@@ -10,6 +10,7 @@ use ent_web_ui::{Alerte, Bouton, Case, ChampTexte, Niveau, Selection, Squelette,
 use leptos::prelude::*;
 use uuid::Uuid;
 
+use crate::noyau::adresse::SuggestionAdresse;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -194,6 +195,8 @@ fn Adresse(foyer: Uuid) -> impl IntoView {
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     let champ = || RwSignal::new(String::new());
     let (voie, complement, code, commune) = (champ(), champ(), champ(), champ());
+    // (code INSEE, nom) de la proposition choisie : le code n'est envoyé que si la commune n'a pas changé depuis.
+    let cog = RwSignal::new((String::new(), String::new()));
     let demenagement = RwSignal::new(false);
     let erreur = RwSignal::new(None::<String>);
     // Membres dont l'adresse de courrier suit un déménagement : cochés sauf adresse à eux.
@@ -233,6 +236,11 @@ fn Adresse(foyer: Uuid) -> impl IntoView {
                 complement_1: texte(complement),
                 code_postal: texte(code),
                 commune_libelle: texte(commune),
+                commune_cog: {
+                    let (insee, nom) = cog.get_untracked();
+                    (!insee.is_empty() && texte(commune).as_deref() == Some(nom.as_str()))
+                        .then_some(insee)
+                },
                 ..Default::default()
             },
             usage: None,
@@ -277,6 +285,7 @@ fn Adresse(foyer: Uuid) -> impl IntoView {
         {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
         <form class="pile" on:submit=enregistrer novalidate>
             <ChampTexte id=format!("ad-voie-{foyer}") libelle="Numéro et voie" valeur=voie autocomplete="off"/>
+            <SuggestionAdresse voie=voie code=code commune=commune cog=cog/>
             <ChampTexte id=format!("ad-complement-{foyer}") libelle="Complément" valeur=complement autocomplete="off"/>
             <ChampTexte id=format!("ad-code-{foyer}") libelle="Code postal" valeur=code inputmode="numeric" autocomplete="off"/>
             <ChampTexte id=format!("ad-commune-{foyer}") libelle="Commune" valeur=commune autocomplete="off"/>

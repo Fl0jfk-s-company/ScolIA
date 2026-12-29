@@ -12,6 +12,7 @@
 
 mod famille;
 pub mod modele;
+mod periodes;
 pub mod reductions;
 
 pub use famille::PageFinancesFamille;
@@ -92,12 +93,14 @@ pub fn PageComptabilite() -> impl IntoView {
             OptionSegment::new("relances", "Relances"),
             OptionSegment::new("parametrage", "Tarifs"),
             OptionSegment::new("export", "Export comptable"),
+            OptionSegment::new("periodes", "Clôture"),
         ]/>
         {move || match onglet.get().as_str() {
             "prelevements" => view! { <OngletPrelevements gestion=gestion/> }.into_any(),
             "relances" => view! { <OngletRelances gestion=gestion/> }.into_any(),
             "parametrage" => view! { <OngletParametrage gestion=gestion/> }.into_any(),
             "export" => view! { <OngletExport droit=exporter/> }.into_any(),
+            "periodes" => view! { <periodes::OngletPeriodes/> }.into_any(),
             _ => view! { <OngletFactures gestion=gestion/> }.into_any(),
         }}
     }

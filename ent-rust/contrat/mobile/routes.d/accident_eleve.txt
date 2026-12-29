@@ -1,0 +1,3 @@
+# Déclarer un accident d'élève sur le vif (socle 34). Le registre, les corrections et l'assurance restent sur le web.
+GET /eleves/search
+POST /sante/accidents

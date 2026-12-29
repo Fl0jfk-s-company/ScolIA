@@ -1,0 +1,2 @@
+# Fiche d'urgence d'un élève (socle 34, SAN-307) : ouverture journalisée avec motif, jamais de cache.
+POST /sante/eleves/{id}/urgence

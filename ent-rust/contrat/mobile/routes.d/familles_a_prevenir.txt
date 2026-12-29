@@ -1,0 +1,6 @@
+# Familles à prévenir autrement et SMS reçus (socle 8, N8 et N13), vie scolaire. Journal, preuve et réglages : web.
+GET /notifications/bilan
+GET /notifications/a-prevenir
+POST /notifications/a-prevenir/{id}/resultat
+GET /notifications/sms-recus
+POST /notifications/sms-recus/{id}/traiter

@@ -9,6 +9,7 @@ mod fonds;
 mod ma_commission;
 pub mod modele;
 mod personnel;
+mod pieces;
 mod versements;
 
 pub use aides::{PageAidesLocales, ADRESSE_AIDES};

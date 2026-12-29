@@ -70,6 +70,62 @@ public extension ApiClient {
     }
 }
 
+// ---------- Bilan de fin de cycle (socle 22, C4) : visé ou validé seulement, côté famille ----------
+
+public struct ComposanteBilan: Decodable, Equatable, Sendable {
+    public let composante: String
+    public let niveau: Int
+}
+
+public struct BilanCycle: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let cycle: Int
+    public let synthese: String
+    public let composantes: [ComposanteBilan]
+    public let prisConnaissance: Bool?
+}
+
+public enum BilansCycle {
+    public static let titre = "Bilan de fin de cycle"
+    public static let bouton = "J'en ai pris connaissance"
+    public static let pris = "Vous avez pris connaissance de ce bilan."
+
+    public static func libelleComposante(_ code: String) -> String {
+        switch code {
+        case "CPD_FRA": return "Langue française, à l'oral et à l'écrit"
+        case "CPD_ETR": return "Langue étrangère ou régionale"
+        case "CPD_SCI": return "Langages mathématiques, scientifiques et informatiques"
+        case "CPD_ART": return "Langages des arts et du corps"
+        case "MET_APP": return "Méthodes et outils pour apprendre"
+        case "FRM_CIT": return "Formation de la personne et du citoyen"
+        case "SYS_NAT": return "Systèmes naturels et techniques"
+        case "REP_MND": return "Représentations du monde et activité humaine"
+        default: return code
+        }
+    }
+
+    public static func libelleNiveau(_ n: Int) -> String {
+        switch n {
+        case 1: return "Maîtrise insuffisante"
+        case 2: return "Maîtrise fragile"
+        case 3: return "Maîtrise satisfaisante"
+        case 4: return "Très bonne maîtrise"
+        default: return "—"
+        }
+    }
+}
+
+public extension ApiClient {
+    /// `GET /evaluations/eleves/{id}/bilans-cycle`.
+    func bilansCycle(_ eleveId: String) async throws -> [BilanCycle] {
+        try await get("/evaluations/eleves/\(seg(eleveId))/bilans-cycle")
+    }
+
+    func bilanPrendreConnaissance(_ eleveId: String, bilan: String) async throws {
+        _ = try await envoyer("POST", "/evaluations/eleves/\(seg(eleveId))/bilans-cycle/\(seg(bilan))/connaissance", corps: nil)
+    }
+}
+
 extension Module {
     /// Compétences de l'enfant (socle 22) : positionnements publiés ; lecture, pour la famille.
     public static let competences = Module(id: "competences", titre: "Compétences", ordre: 203, symbole: "checkmark.seal")

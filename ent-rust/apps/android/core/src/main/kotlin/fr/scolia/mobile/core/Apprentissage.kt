@@ -3,6 +3,8 @@ package fr.scolia.mobile.core
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 // ---------- Apprentissage (socle 51, lots PBA9 et PBA10), lecture seule ----------
 // Sources : `ent-api/src/apprentissage_suivi.rs` (routes `/apprentissage/*`). L'apprenti voit son contrat, ses visites, ses
@@ -93,6 +95,27 @@ data class AlerteMobile(
     val description: String,
 )
 
+/** Une demi-journée d'absence transmise à l'employeur : jamais de motif. */
+@Serializable
+data class LigneRecapMobile(
+    val jour: String,
+    /** `matin` ou `apres_midi`. */
+    val periode: String,
+    @SerialName("minutes_manquees") val minutesManquees: Int,
+    val justifiee: Boolean,
+)
+
+/** `GET /apprentissage/mes-recaps` : ce qui part (ou est parti) à l'employeur pour une semaine. */
+@Serializable
+data class RecapEmployeurMobile(
+    val id: String,
+    val du: String,
+    val au: String,
+    @SerialName("valide_le") val valideLe: String? = null,
+    val signalement: String? = null,
+    val lignes: List<LigneRecapMobile> = emptyList(),
+)
+
 /** Libellés et règles d'affichage (identiques au web, `ent-web-app/src/modules/apprentissage_suivi.rs`). */
 object Apprentissage {
     val MODULE = Module("APPRENTISSAGE", "Apprentissage", 192, "liste")
@@ -151,6 +174,14 @@ object Apprentissage {
 
     fun libellePeriode(du: String, au: String?) = if (au == null) "depuis le $du" else "du $du au $au (exclu)"
 
+    fun libelleDemiJournee(periode: String) = if (periode == "matin") "matin" else "après-midi"
+
+    fun libelleRecap(r: RecapEmployeurMobile) = when {
+        r.valideLe != null -> "Envoyé à votre employeur"
+        r.signalement != null -> "Erreur signalée, en cours de vérification"
+        else -> "Pas encore envoyé"
+    }
+
     fun libelleRole(role: String) = if (role == "apprenti") "Vous" else "Formateur"
 
     fun niveau(n: Int?): String = n?.let { "niveau $it sur 4" } ?: "sans niveau"
@@ -160,6 +191,12 @@ object Apprentissage {
 
 suspend fun ApiClient.mesContratsApprentissage(): List<MonContrat> =
     get("/apprentissage/mes-contrats", ListSerializer(MonContrat.serializer()))
+
+suspend fun ApiClient.mesRecapsEmployeur(): List<RecapEmployeurMobile> =
+    get("/apprentissage/mes-recaps", ListSerializer(RecapEmployeurMobile.serializer()))
+
+suspend fun ApiClient.signalerRecapEmployeur(recap: String, texte: String) =
+    postSansReponse("/apprentissage/mes-recaps/${ApiClient.q(recap)}/signaler", buildJsonObject { put("texte", texte) }.toString())
 
 suspend fun ApiClient.monLivret(contrat: String): List<LigneLivretMobile> =
     get("/apprentissage/mon-livret/${ApiClient.q(contrat)}", ListSerializer(LigneLivretMobile.serializer()))

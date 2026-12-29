@@ -71,6 +71,9 @@ pub fn libelle_canal(canal: &str) -> &'static str {
         "email" => "E-mail",
         "sms" => "SMS",
         "push" => "Notification sur mobile",
+        "inapp" => "ENT",
+        "appel" => "Appel",
+        "courrier" => "Courrier",
         _ => "Canal",
     }
 }
@@ -116,6 +119,48 @@ pub fn libelle_motif(motif: Option<&str>) -> Option<&'static str> {
 /// Résumé d'un envoi : « E-mail — Retard de Harry » (le statut est porté par le badge voisin).
 pub fn ligne_envoi(e: &EnvoiDto) -> String {
     format!("{} — {}", libelle_canal(&e.canal), e.titre)
+}
+
+/// État d'une remise : « parti » n'est pas « reçu ».
+pub fn libelle_statut_remise(statut: &str) -> &'static str {
+    match statut {
+        "planifiee" => "Prévu",
+        "reservee" | "transmise" => "Parti",
+        "remise" => "Reçu",
+        "echec_temporaire" => "Échec, nouvel essai",
+        "echec_definitif" => "Échec",
+        "annulee" => "Annulé",
+        "plafonnee" => "Plafond atteint",
+        "ignoree" => "Non envoyé",
+        "exclu" => "Écarté",
+        _ => "Inconnu",
+    }
+}
+
+pub fn libelle_statut_diffusion(statut: &str) -> &'static str {
+    match statut {
+        "apercu" => "À confirmer",
+        "en_attente_validation" => "À valider",
+        "en_delai" => "Part bientôt",
+        "en_cours" => "En cours",
+        "terminee" => "Envoyé",
+        "suspendue" => "Suspendu",
+        "annulee" => "Annulé",
+        _ => "Inconnu",
+    }
+}
+
+/// Ce qui bloque ou demande attention dans un message à tous.
+pub fn libelle_blocage(code: &str) -> String {
+    match code {
+        "numero_de_telephone" => "Le texte contient un numéro de téléphone.".into(),
+        "montant" => "Le texte contient un montant.".into(),
+        "sante" => "Le texte parle de santé.".into(),
+        "discipline" => "Le texte parle de discipline.".into(),
+        "texte_trop_long" => "Le texte est trop long.".into(),
+        "texte_vide" => "Écrivez le message.".into(),
+        autre => format!("À vérifier : {}.", autre.replace('_', " ")),
+    }
 }
 
 #[cfg(test)]

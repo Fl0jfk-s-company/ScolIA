@@ -26,6 +26,7 @@ pub fn routes() -> Router<AppState> {
         .route("/suivi/demandes/file", get(file))
         .route("/suivi/demandes/reglage", get(reglage).put(regler))
         .route("/suivi/demandes/adultes", get(adultes))
+        .route("/suivi/demandes/destinataires", get(destinataires))
         .route("/suivi/demandes/{id}", get(lire))
         .route("/suivi/demandes/{id}/prise", post(prendre))
         .route("/suivi/demandes/{id}/reponse", post(repondre))
@@ -156,6 +157,14 @@ async fn adultes(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<Adul
     json(
         st.ent
             .demande_adultes_proposables(s.etablissement_id, s.user_id, &s.role)
+            .await,
+    )
+}
+
+async fn destinataires(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<String>>> {
+    json(
+        st.ent
+            .demande_destinataires_proposes(s.etablissement_id, s.user_id, &s.role)
             .await,
     )
 }

@@ -27,12 +27,18 @@ use crate::modules::palette::Palette;
 /// Droits de la personne connectée (aucun tant que `/auth/me` n'a pas répondu).
 pub fn use_droits() -> Signal<Droits> {
     let ctx = session::use_session();
+    let moteur = use_droits_moteur();
     Signal::derive(move || {
-        ctx.moi
+        let mut droits = ctx
+            .moi
             .get()
             .and_then(Result::ok)
             .map(|m| droits_du_role(&m.role))
-            .unwrap_or_default()
+            .unwrap_or_default();
+        // Un rôle créé par l'établissement qui a reçu « traiter les justificatifs » voit les mêmes gestes.
+        droits.trancher_justificatif |=
+            droits.personnel && moteur.get().a_etablissement("absences.justifier");
+        droits
     })
 }
 

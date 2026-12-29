@@ -233,7 +233,7 @@ async fn adresse_ecrivable_tx(
 }
 
 /// Une adresse de foyer en une ligne, telle qu'elle s'imprime sur un courrier.
-fn ligne_courrier(
+pub(crate) fn ligne_courrier(
     champs: [Option<&str>; 7],
     lignes_libres: Option<&[String]>,
 ) -> String {

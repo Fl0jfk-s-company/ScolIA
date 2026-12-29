@@ -1757,6 +1757,19 @@ impl PgEnt {
                 }
             }
         }
+        // Même passage : les messages des fils de classe et de délégués arrivés au terme de leur conservation.
+        let etabs: Vec<(Uuid,)> = crate::tenant_tx::lire_par_etablissement(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("messagerie_collegues_purge"),
+            "SELECT DISTINCT etablissement_id FROM ent_msg_groupe",
+        )
+        .await?;
+        for (etab,) in etabs {
+            match self.groupe_purger(etab, Utc::now()).await {
+                Ok(x) => n += x,
+                Err(e) => tracing::warn!(etablissement = %etab, error = %e, "purge des fils de classe en échec"),
+            }
+        }
         Ok(n)
     }
 }

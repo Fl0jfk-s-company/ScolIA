@@ -60,6 +60,7 @@ pub fn routes() -> Router<AppState> {
         .route("/notifications/diffusions/{id}/relancer", post(diffusion_relancer))
         .route("/notifications/diffusions/{id}/suivi", get(diffusion_suivi))
         .route("/notifications/diffusions/{id}/lire", post(diffusion_lire))
+        .merge(crate::ntf_pilotage_routes::routes())
 }
 
 #[derive(Deserialize)]
@@ -491,5 +492,82 @@ async fn diffusion_lire(
     {
         Some(_) => Ok(StatusCode::NO_CONTENT),
         None => Err((StatusCode::NOT_FOUND, "diffusion introuvable".into())),
+    }
+}
+
+#[cfg(test)]
+mod tests_contrat_mobile {
+    use chrono::TimeZone;
+    use ent_db::ntf::diffusion_db::{DiffusionVue, SuiviDiffusion};
+    use uuid::Uuid;
+    use std::path::PathBuf;
+
+    /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que le serveur sérialise.
+    /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
+    fn verifier(nom: &str, route: &str, statut: u16, corps: serde_json::Value) {
+        let attendu = serde_json::json!({ "route": route, "statut": statut, "corps": corps });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../contrat/mobile/message_a_tous/{nom}.json"));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}"))).unwrap();
+        assert_eq!(lu, attendu, "fixture {nom}");
+    }
+
+    #[test]
+    fn fixtures_messages_a_tous_identiques_aux_types() {
+        let le = chrono::Utc.with_ymd_and_hms(2026, 12, 14, 8, 30, 0).unwrap();
+        let d = DiffusionVue {
+            id: Uuid::from_u128(1),
+            titre: "Car en retard".into(),
+            texte: "Le car de 17 h partira à 17 h 30.".into(),
+            audience_type: "etablissement".into(),
+            audience_ref: None,
+            cible: "familles".into(),
+            canal_push: true,
+            canal_email: true,
+            canal_sms: false,
+            texte_c0: true,
+            statut: "apercu".into(),
+            empreinte: "abc123".into(),
+            nb_personnes: 240,
+            nb_exclus: 2,
+            nb_non_joignables: 3,
+            nb_sms_segments: 0,
+            cout_estime_millimes: 0,
+            quatre_yeux: false,
+            auteur: Uuid::from_u128(2),
+            valide_par: None,
+            apercu_expire_le: le,
+            annulable_jusqua: None,
+            lancee_le: None,
+            terminee_le: None,
+            relance_de: None,
+            cree_le: le,
+            texte_externe: "Le car de 17 h partira à 17 h 30.".into(),
+            bloquants: vec![],
+            avertissements: vec![],
+            remise_simulee: true,
+        };
+        verifier("liste", "GET /notifications/diffusions", 200, serde_json::to_value(vec![d.clone()]).unwrap());
+        verifier("apercu", "POST /notifications/diffusions/apercu", 200, serde_json::to_value(d.clone()).unwrap());
+        verifier("confirmer", "POST /notifications/diffusions/{id}/confirmer", 200, serde_json::to_value(d.clone()).unwrap());
+        verifier("valider", "POST /notifications/diffusions/{id}/valider", 200, serde_json::to_value(d.clone()).unwrap());
+        let suivi = SuiviDiffusion { diffusion: Some(d), transmis: 235, lus: 100, non_lus: 135, exclus: 2, non_joignables: 3, relancable: true };
+        verifier("suivi", "GET /notifications/diffusions/{id}/suivi", 200, serde_json::to_value(suivi).unwrap());
+        let classe = ent_types::referentiel::ClasseDto {
+            id: Uuid::from_u128(5),
+            annee_id: Uuid::from_u128(6),
+            code: "5B".into(),
+            libelle: "5e B".into(),
+            niveau: None,
+            effectif: 27,
+            professeur_principal_id: None,
+            professeur_principal_label: None,
+        };
+        verifier("classes", "GET /referentiel/classes", 200, serde_json::to_value(vec![classe]).unwrap());
     }
 }
