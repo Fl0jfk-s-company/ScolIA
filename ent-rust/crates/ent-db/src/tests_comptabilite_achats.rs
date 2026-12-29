@@ -42,6 +42,7 @@ pub(crate) async fn vider_achats(ent: &PgEnt, etab: Uuid) {
     let mut c = ent.pool_verif().acquire().await.unwrap();
     sqlx::query("SET session_replication_role = replica").execute(&mut *c).await.unwrap();
     for t in [
+        "ent_cg_inventaire", "ent_cg_arrete", "ent_cg_post_arrete", "ent_cg_livre_inventaire",
         "ent_cg_demande_contributeur",
         "ent_cg_collision_levee",
         "ent_cg_declaration_interet",
@@ -1729,4 +1730,94 @@ async fn cg5_choix_de_fournisseur_pour_qui_commande() {
     assert!(choix.iter().any(|f| f.id == actif.id && f.raison_sociale == "Assurances Seine"));
     assert!(choix.iter().all(|f| f.id != bloque.id), "un fournisseur bloqué ne se choisit pas");
     interdit(ent.cg_fournisseurs_choix_a(c.etab, Uuid::new_v4(), PROF).await);
+}
+
+/// CG13a : une livraison reçue et non facturée à la clôture est proposée en facture non parvenue, une seule fois.
+#[tokio::test]
+async fn cg13a_facture_non_parvenue_calculee_de_la_reception() {
+    use ent_types::comptabilite::PasserInventaireBody;
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (c, prof) = cadre_commandes(&ent, &cast).await;
+    let f = fournisseur(&ent, &c, "Papeterie du Nord", None).await;
+    let d = demande_validee(
+        &ent,
+        &c,
+        prof,
+        f.id,
+        "Fournitures",
+        vec![ligne("Ramettes", 10, 500, "606400")],
+        1,
+    )
+    .await;
+    let cmd = ent
+        .cg_creer_commande_a(
+            c.etab,
+            c.sec,
+            SEC,
+            &CreerCommandeBody {
+                demande_ids: vec![d],
+                ..Default::default()
+            },
+            t(10, 12),
+        )
+        .await
+        .unwrap();
+    assert!(ent
+        .cg_inventaire_a(c.etab, c.sec, SEC, c.exercice)
+        .await
+        .unwrap()
+        .propositions_fnp
+        .is_empty());
+    let rec = EnregistrerReceptionBody {
+        date_reception: d_(2026, 12, 11),
+        lignes: vec![ReceptionLigneBody {
+            commande_ligne_id: cmd.lignes[0].id,
+            quantite_conforme: 6,
+            quantite_ecart: 0,
+            ecart_nature: None,
+            commentaire: None,
+        }],
+        ..Default::default()
+    };
+    ent.cg_enregistrer_reception_a(c.etab, c.sec, SEC, cmd.commande.id, &rec, t(12, 9))
+        .await
+        .unwrap();
+    let inv = ent
+        .cg_inventaire_a(c.etab, c.sec, SEC, c.exercice)
+        .await
+        .unwrap();
+    let attendu = (cmd.lignes[0].total_ht_centimes + cmd.lignes[0].total_tva_centimes) * 6 / 10;
+    assert_eq!(
+        (
+            inv.propositions_fnp.len(),
+            inv.propositions_fnp[0].montant_centimes
+        ),
+        (1, attendu)
+    );
+    let passer = PasserInventaireBody {
+        nature: "fnp".into(),
+        commande_id: Some(cmd.commande.id),
+        libelle: None,
+        compte_numero: None,
+        contrepartie_numero: None,
+        montant_centimes: None,
+        service_du: None,
+        service_au: None,
+        piece_ref: None,
+    };
+    let inv = ent
+        .cg_passer_inventaire_a(c.etab, c.sec, SEC, c.exercice, &passer, t(12, 10))
+        .await
+        .unwrap();
+    assert!(inv.propositions_fnp.is_empty());
+    assert_eq!(
+        (inv.lignes.len(), inv.lignes[0].montant_centimes),
+        (1, attendu)
+    );
+    en_conflit(
+        ent.cg_passer_inventaire_a(c.etab, c.sec, SEC, c.exercice, &passer, t(12, 11))
+            .await,
+    );
 }

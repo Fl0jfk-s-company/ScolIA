@@ -112,6 +112,9 @@ pub fn hors_extrait(t: &ClasseTable) -> Option<&'static str> {
     if t.domaine == "paie_rh" {
         return Some("dossier de paie et de personnel (NIR et IBAN scellés, pièces) : remis par un geste dédié, journalisé et à double validation (socle 49, lot RH12, D-041), jamais par l'extrait automatique");
     }
+    if t.nom == "ent_cg_declaration_interet" {
+        return Some("déclarations d'intérêts (CCG-75) : le déclarant est désigné par son nom en texte libre, sans rattachement à un compte ; la direction les remet sur demande");
+    }
     None
 }
 

@@ -35,6 +35,7 @@ async fn vider(ent: &PgEnt, etab: Uuid) {
     let mut c = ent.pool_verif().acquire().await.unwrap();
     sqlx::query("SET session_replication_role = replica").execute(&mut *c).await.unwrap();
     for t in [
+        "ent_cg_inventaire", "ent_cg_arrete", "ent_cg_post_arrete", "ent_cg_livre_inventaire",
         "ent_cg_fonds_dedie", "ent_cg_subvention_reprise", "ent_cg_amortissement", "ent_cg_immobilisation", "ent_cg_subvention",
         "ent_cg_sceau_tete", "ent_cg_sceau", "ent_cg_etat_annuel_ligne", "ent_cg_etat_annuel", "ent_cg_fec", "ent_cg_ecriture_ligne", "ent_cg_ecriture", "ent_cg_schema_ligne", "ent_cg_schema", "ent_cg_tiers", "ent_cg_compteur",
         "ent_cg_lettrage_ligne", "ent_cg_lettrage", "ent_cg_balance_cabinet_justification", "ent_cg_balance_cabinet_ligne",
@@ -45,6 +46,18 @@ async fn vider(ent: &PgEnt, etab: Uuid) {
         "ent_cg_journal", "ent_cg_compte", "ent_cg_periode", "ent_cg_exercice", "ent_cg_geste", "ent_cg_entite",
     ] {
         sqlx::query(&format!("DELETE FROM {t} WHERE etablissement_id = $1")).bind(etab).execute(&mut *c).await.unwrap();
+    }
+    // Les factures et règlements de la graine de démonstration sont datés d'aujourd'hui : sortis des exercices de test, sans
+    // quoi le contrôle d'exhaustivité de la clôture les réclame.
+    for (table, colonne) in [
+        ("ent_fac_facture", "emise_at"),
+        ("ent_fac_encaissement", "encaisse_at"),
+    ] {
+        sqlx::query(&format!("UPDATE {table} SET {colonne} = '2020-01-01T12:00:00Z' WHERE etablissement_id = $1 AND {colonne} IS NOT NULL"))
+            .bind(etab)
+            .execute(&mut *c)
+            .await
+            .unwrap();
     }
     sqlx::query("SET session_replication_role = DEFAULT").execute(&mut *c).await.unwrap();
 }
@@ -3074,4 +3087,180 @@ async fn les_regimes_du_doublon_se_decident() {
     en_conflit(ent.cg_decider_regime_a(c.etab, c.sec, SEC, &decider("rapprochement_caisse", "reel", "Encore"), t(9, 3)).await);
     let retour = ent.cg_decider_regime_a(c.etab, c.sec, SEC, &decider("rapprochement_caisse", "parallele", "Retour à l'outil actuel"), t(9, 4)).await.unwrap();
     assert_eq!(caisse(&retour).regime, "parallele");
+}
+
+/// CG13a : constatés d'avance au prorata, second regard, arrêté, écriture post-arrêté, clôture avec extourne et livre scellé.
+#[tokio::test]
+async fn inventaire_arrete_extourne_et_livre() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let c = cadre_cg(&ent, &cast).await;
+    let passer = PasserInventaireBody {
+        nature: "cca".into(),
+        commande_id: None,
+        libelle: Some("Assurance 2027".into()),
+        compte_numero: Some("616000".into()),
+        contrepartie_numero: None,
+        montant_centimes: Some(36_500),
+        service_du: Some(d(2027, 1, 1)),
+        service_au: Some(d(2027, 12, 31)),
+        piece_ref: Some("POL-1".into()),
+    };
+    let inv = ent
+        .cg_passer_inventaire_a(c.etab, c.sec, SEC, c.exercice, &passer, t(9, 13))
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            inv.lignes.len(),
+            inv.lignes[0].montant_centimes,
+            inv.lignes[0].etat.as_str()
+        ),
+        (1, 12_200, "brouillard")
+    );
+    let ecriture = inv.lignes[0].ecriture_id;
+    // Second regard : l'auteur ne valide pas sa ligne d'inventaire.
+    en_conflit(
+        ent.cg_valider_a(
+            c.etab,
+            c.sec,
+            SEC,
+            &ValiderBody {
+                ecriture_ids: vec![ecriture],
+            },
+            t(9, 14),
+        )
+        .await,
+    );
+    en_conflit(
+        ent.cg_arreter_comptes_a(
+            c.etab,
+            c.sec,
+            SEC,
+            c.exercice,
+            &ArreterComptesBody {
+                organe: "Conseil d'administration".into(),
+                date_arrete: d(2027, 9, 30),
+            },
+            t(9, 14),
+        )
+        .await,
+    );
+    ent.cg_valider_a(
+        c.etab,
+        c.compta,
+        COMPTA,
+        &ValiderBody {
+            ecriture_ids: vec![ecriture],
+        },
+        t(9, 14),
+    )
+    .await
+    .unwrap();
+    ent.cg_arreter_comptes_a(
+        c.etab,
+        c.sec,
+        SEC,
+        c.exercice,
+        &ArreterComptesBody {
+            organe: "Conseil d'administration".into(),
+            date_arrete: d(2027, 9, 30),
+        },
+        t(9, 15),
+    )
+    .await
+    .unwrap();
+
+    let l = |n: &str, dd, cc| LigneOdBody {
+        compte_numero: n.into(),
+        section_activite_id: None,
+        tiers_id: None,
+        libelle: None,
+        debit_centimes: dd,
+        credit_centimes: cc,
+        echeance: None,
+    };
+    let od = SaisirOdBody {
+        journal_code: None,
+        date_ecriture: d(2027, 8, 20),
+        date_piece: None,
+        piece_ref: Some("P".into()),
+        libelle: "correction".into(),
+        lignes: vec![l("627000", 500, 0), l("512000", 0, 500)],
+    };
+    en_conflit(ent.cg_saisir_od_a(c.etab, c.sec, SEC, &od, t(9, 16)).await);
+    let e = ent
+        .cg_saisir_post_arrete_a(
+            c.etab,
+            c.sec,
+            SEC,
+            &PostArreteBody {
+                motif: "frais oubliés".into(),
+                ecriture: od,
+            },
+            t(9, 16),
+        )
+        .await
+        .unwrap();
+    ent.cg_valider_a(
+        c.etab,
+        c.compta,
+        COMPTA,
+        &ValiderBody {
+            ecriture_ids: vec![e.id],
+        },
+        t(9, 16),
+    )
+    .await
+    .unwrap();
+
+    let suivant = ent
+        .cg_ouvrir_exercice_a(
+            c.etab,
+            c.sec,
+            SEC,
+            &OuvrirExerciceBody {
+                du: d(2027, 9, 1),
+                au: d(2028, 8, 31),
+            },
+            t(9, 16),
+        )
+        .await
+        .unwrap();
+    let ex = ent
+        .cg_exercices_a(c.etab, c.compta, COMPTA)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|e| e.id == c.exercice)
+        .unwrap();
+    for p in &ex.periodes {
+        ent.cg_cloturer_periode_a(c.etab, c.compta, COMPTA, p.id, t(9, 17))
+            .await
+            .unwrap();
+    }
+    ent.cg_cloturer_exercice_a(c.etab, c.sec, SEC, c.exercice, t(9, 18))
+        .await
+        .unwrap();
+    // Extourné au premier jour suivant : 486 soldé et la charge revient sur le nouvel exercice.
+    let bal = ent
+        .cg_balance_a(c.etab, c.compta, COMPTA, suivant.id)
+        .await
+        .unwrap();
+    let solde = |n: &str| {
+        bal.iter()
+            .find(|l| l.compte_numero == n)
+            .map_or(0, |l| l.debit_centimes - l.credit_centimes)
+    };
+    assert_eq!((solde("486000"), solde("616000")), (0, 12_200));
+    let livre = ent
+        .cg_livre_inventaire_a(c.etab, c.compta, COMPTA, c.exercice)
+        .await
+        .unwrap();
+    assert_eq!(livre.conforme_au_sceau, Some(true));
+    assert!(livre
+        .soldes
+        .iter()
+        .any(|s| s.compte_numero == "486000" && s.solde_centimes == 12_200));
 }

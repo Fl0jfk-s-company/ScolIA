@@ -187,6 +187,96 @@ impl ApiClient {
             .await
     }
 
+    /// `GET /comptabilite/exercices/{id}/inventaire` : livraisons sans facture proposées, lignes passées, arrêté, réglages.
+    pub async fn cg_inventaire(&self, exercice: Uuid) -> Result<InventaireDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/exercices/{exercice}/inventaire"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/exercices/{id}/inventaire` : passe une écriture d'inventaire en brouillard.
+    pub async fn cg_passer_inventaire(
+        &self,
+        exercice: Uuid,
+        b: &PasserInventaireBody,
+    ) -> Result<InventaireDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/exercices/{exercice}/inventaire"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/exercices/{id}/arrete`.
+    pub async fn cg_arreter_comptes(
+        &self,
+        exercice: Uuid,
+        b: &ArreterComptesBody,
+    ) -> Result<InventaireDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/exercices/{exercice}/arrete"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/exercices/{id}/arrete/lever`.
+    pub async fn cg_lever_arrete(
+        &self,
+        exercice: Uuid,
+        motif: &str,
+    ) -> Result<InventaireDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/exercices/{exercice}/arrete/lever"),
+            Some(corps(&LeverArreteBody {
+                motif: motif.to_string(),
+            })?),
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/exercices/{id}/livre-inventaire`.
+    pub async fn cg_livre_inventaire(
+        &self,
+        exercice: Uuid,
+    ) -> Result<LivreInventaireDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/exercices/{exercice}/livre-inventaire"),
+            None,
+        )
+        .await
+    }
+
+    /// `PUT /comptabilite/reglages-cloture` (`comptabilite.parametrer`).
+    pub async fn cg_regler_cloture(
+        &self,
+        b: &ReglagesCloture,
+    ) -> Result<ReglagesCloture, ApiError> {
+        self.appel(
+            Methode::Put,
+            "/comptabilite/reglages-cloture",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/ecritures/post-arrete` : écriture saisie après l'arrêté, avec son motif.
+    pub async fn cg_saisir_post_arrete(&self, b: &PostArreteBody) -> Result<EcritureDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/comptabilite/ecritures/post-arrete",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
     /// `GET /comptabilite/exercices/{id}/archive` : écritures validées, empreintes et sceaux (vérifiable hors ligne).
     pub async fn cg_archive(&self, exercice: Uuid) -> Result<ArchiveExerciceDto, ApiError> {
         self.appel(

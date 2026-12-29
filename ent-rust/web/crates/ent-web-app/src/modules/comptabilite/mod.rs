@@ -9,6 +9,7 @@ mod ddfip;
 mod etats;
 mod fec;
 mod immobilisations;
+mod inventaire;
 mod lettrage;
 mod modele;
 mod regimes;
@@ -35,6 +36,7 @@ use ddfip::EnvoiDdfip;
 use etats::Etats;
 use fec::FecConserves;
 use immobilisations::Immobilisations;
+use inventaire::FinExercice;
 use lettrage::{BalanceCabinet, DossierRevision, Lettrage};
 use modele::{
     a_valider, composer_compte, composer_entite, composer_exercice, composer_motif, composer_od,
@@ -118,6 +120,7 @@ pub fn PageEcritures() -> impl IntoView {
                 <Lettrage rev=budget_rev ecriture=ecriture/>
                 <BalanceCabinet exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <DossierRevision exercice=exercice rev=budget_rev ecriture=ecriture/>
+                <FinExercice exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <Cloture exercice=exercice rev=budget_rev ecriture=ecriture/>
                 <EnvoiDdfip exercice=exercice/>
                 <FecConserves exercice=exercice rev=budget_rev ecriture=ecriture/>
