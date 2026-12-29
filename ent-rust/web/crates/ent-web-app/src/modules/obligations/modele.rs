@@ -1,7 +1,7 @@
 //! Logique d'écran pure des obligations légales : libellés et fichier CSV d'une liste à la mairie.
 
 use chrono::NaiveDate;
-use ent_types::obligations::CommuneMairieDto;
+use ent_types::obligations::{CommuneConstatDto, CommuneMairieDto};
 
 pub const CATEGORIES: [(&str, &str); 5] = [
     ("benevole", "Bénévole"),
@@ -59,6 +59,43 @@ pub fn cellule_csv(v: &str) -> String {
         v.to_string()
     };
     format!("\"{}\"", v.replace('"', "\"\""))
+}
+
+pub const CATEGORIES_ERP: [(&str, &str); 5] = [
+    ("1", "1re catégorie (plus de 1 500 personnes)"),
+    ("2", "2e catégorie (701 à 1 500)"),
+    ("3", "3e catégorie (301 à 700)"),
+    (
+        "4",
+        "4e catégorie (300 au plus, au-dessus du seuil de la 5e)",
+    ),
+    ("5", "5e catégorie (petit établissement)"),
+];
+
+pub const ETATS_RUBRIQUE: [(&str, &str); 3] = [
+    ("a_completer", "À compléter"),
+    ("fourni", "Fourni"),
+    ("sans_objet", "Sans objet"),
+];
+
+/// La liste nominative d'une commune d'un constat d'effectifs.
+pub fn csv_constat(c: &CommuneConstatDto) -> String {
+    let mut s = String::from("\u{feff}Nom;Prénom;Date de naissance;Niveau\r\n");
+    for e in &c.eleves {
+        let ligne = [
+            e.nom.clone(),
+            e.prenom.clone(),
+            e.date_naissance.map(date_fr).unwrap_or_default(),
+            e.niveau.clone(),
+        ]
+        .iter()
+        .map(|v| cellule_csv(v))
+        .collect::<Vec<_>>()
+        .join(";");
+        s.push_str(&ligne);
+        s.push_str("\r\n");
+    }
+    s
 }
 
 /// Le fichier d'une commune, séparé par des points-virgules, avec marque d'ordre des octets pour les tableurs.

@@ -2299,6 +2299,19 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        // La profession saisie sur la fiche absorbée suit, sauf si la fiche conservée en a déjà une.
+        sqlx::query(
+            "INSERT INTO ent_personne_pcs (etablissement_id, personne_id, code, profession, saisi_par, saisi_le)
+             SELECT etablissement_id, $3, code, profession, saisi_par, saisi_le FROM ent_personne_pcs
+              WHERE etablissement_id = $1 AND personne_id = $2
+             ON CONFLICT (etablissement_id, personne_id) DO NOTHING",
+        )
+        .bind(etab)
+        .bind(source.id)
+        .bind(cible.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         sqlx::query(
             "UPDATE ent_personne SET fusionnee_dans = $2, updated_at = now() \
               WHERE id = $1 AND etablissement_id = $3",
