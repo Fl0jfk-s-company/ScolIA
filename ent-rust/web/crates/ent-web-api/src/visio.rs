@@ -56,19 +56,56 @@ pub struct AppelEntrantVisio {
     pub le: DateTime<Utc>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct ParticipantSalleVisio {
     pub personne_id: Uuid,
     pub nom: String,
     pub role: String,
     pub invite: bool,
     pub admis: bool,
+    #[serde(default)]
+    pub main_levee: bool,
+    #[serde(default)]
+    pub parole_retiree: bool,
+    #[serde(default)]
+    pub partage_autorise: bool,
+    #[serde(default)]
+    pub interprete: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MessageSalleVisio {
+    pub id: Uuid,
+    pub auteur_id: Uuid,
+    pub destinataire_id: Option<Uuid>,
+    /// `message`, `reaction` ou `annonce`.
+    pub nature: String,
+    pub texte: String,
+    pub le: DateTime<Utc>,
 }
 
 /// État d'une session (les personnes en attente ne sont listées qu'à l'hôte).
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct EtatSessionVisio {
     pub participants: Vec<ParticipantSalleVisio>,
+    /// `hote`, `cohote`, `participant` ou `observateur`.
+    #[serde(default)]
+    pub role: String,
+    #[serde(default)]
+    pub verrouillee: bool,
+    #[serde(default)]
+    pub chat_ouvert: bool,
+    #[serde(default)]
+    pub micros_verrouilles: bool,
+    #[serde(default)]
+    pub cameras_verrouillees: bool,
+    #[serde(default)]
+    pub messages: Vec<MessageSalleVisio>,
+    /// Signalements non traités (hôtes seulement) : identifiant et motif.
+    #[serde(default)]
+    pub signalements: Vec<(Uuid, String)>,
+    #[serde(default)]
+    pub sous_groupe_id: Option<Uuid>,
 }
 
 /// Invitation envoyée : ni le lien ni le code ne sont rendus à l'invitant.

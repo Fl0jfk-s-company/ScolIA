@@ -16,7 +16,7 @@
   var minuterie = null;
   var generation = 0;        // toute sortie invalide les opérations en cours
   var generationEssai = 0;
-  var etat = { etat: "ferme", micro: false, camera: false, audio_bloque: false, erreur: "" };
+  var etat = { etat: "ferme", micro: false, camera: false, partage: false, audio_bloque: false, erreur: "" };
   var chargement = null;
 
   function charger() {
@@ -95,7 +95,7 @@
     salle = null;
     if (s) s.disconnect().catch(function () {});
     vider();
-    etat = { etat: "ferme", micro: false, camera: false, audio_bloque: false, erreur: "" };
+    etat = { etat: "ferme", micro: false, camera: false, partage: false, audio_bloque: false, erreur: "" };
   }
 
   function placer(piste, identite) {
@@ -150,7 +150,9 @@
   function regler(quoi, actif) {
     if (!salle || etat.etat !== "connecte") return Promise.resolve("");
     var p = salle.localParticipant;
-    var f = quoi === "micro" ? p.setMicrophoneEnabled(actif) : p.setCameraEnabled(actif);
+    var f = quoi === "micro" ? p.setMicrophoneEnabled(actif)
+      : quoi === "partage" ? p.setScreenShareEnabled(actif)
+      : p.setCameraEnabled(actif);
     return f.then(function () { etat.erreur = ""; return ""; }, function (e) { etat.erreur = code(e); return etat.erreur; });
   }
 
@@ -165,9 +167,10 @@
       });
       etat.micro = !!moi.isMicrophoneEnabled;
       etat.camera = !!moi.isCameraEnabled;
+      etat.partage = !!moi.isScreenShareEnabled;
     }
     return JSON.stringify({
-      etat: etat.etat, micro: etat.micro, camera: etat.camera, audio_bloque: etat.audio_bloque,
+      etat: etat.etat, micro: etat.micro, camera: etat.camera, partage: etat.partage, audio_bloque: etat.audio_bloque,
       erreur: etat.erreur, participants: liste
     });
   }
@@ -180,6 +183,7 @@
     connecter: connecter,
     micro: function (actif) { return regler("micro", actif); },
     camera: function (actif) { return regler("camera", actif); },
+    partage: function (actif) { return regler("partage", actif); },
     ecouter: function () { if (salle) salle.startAudio().catch(function () {}); },
     lire: lire,
     quitter: fermer

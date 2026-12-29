@@ -238,15 +238,17 @@ mod support_aide;
 mod surete;
 mod surete_registre;
 mod visio;
+mod visio_classe;
 pub use casier::*;
 pub use echanges::*;
 pub use espaces::*;
 pub use espaces_admin::*;
 pub use espaces_cours::*;
 pub use visio::{
-    AppelEntrantVisio, EntreeVisio, EtatSessionVisio, InvitationEnvoyeeVisio,
+    AppelEntrantVisio, EntreeVisio, EtatSessionVisio, InvitationEnvoyeeVisio, MessageSalleVisio,
     ParticipantSalleVisio, SalleDuJourVisio,
 };
+pub use visio_classe::*;
 mod caisse_guichet;
 mod ntf_envois;
 mod ntf_natures;

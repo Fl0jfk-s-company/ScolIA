@@ -5,6 +5,7 @@
 
 pub mod media;
 pub mod modele;
+mod outils;
 mod salle;
 
 use ent_web_api::{AppelEntrantVisio, SalleDuJourVisio};
@@ -57,7 +58,6 @@ pub fn PageVisio() -> impl IntoView {
             <h2 id="visio-manque" class="vs-section-titre">"Pas encore disponible"</h2>
             <ul>
                 <li>"Voir ou entendre quelqu'un tant que le serveur de visioconférence n'est pas installé."</li>
-                <li>"Partager l'écran, écrire dans la salle, lever la main, former des sous-groupes."</li>
                 <li>"Être prévenu d'un appel en dehors de cette page."</li>
                 <li>"Enregistrer une séance : rien n'est enregistré."</li>
             </ul>
