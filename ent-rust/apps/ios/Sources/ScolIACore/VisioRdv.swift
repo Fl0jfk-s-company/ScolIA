@@ -72,8 +72,9 @@ public struct EntreeVisio: Codable, Equatable, Sendable, CustomStringConvertible
     public let salle: String?
     public let jeton: String?
     public let role: String?
-    public init(etat: String, url: String? = nil, salle: String? = nil, jeton: String? = nil, role: String? = nil) {
-        self.etat = etat; self.url = url; self.salle = salle; self.jeton = jeton; self.role = role
+    public let sessionId: String?
+    public init(etat: String, url: String? = nil, salle: String? = nil, jeton: String? = nil, role: String? = nil, sessionId: String? = nil) {
+        self.etat = etat; self.url = url; self.salle = salle; self.jeton = jeton; self.role = role; self.sessionId = sessionId
     }
     /// Jamais le jeton dans un journal.
     public var description: String { "EntreeVisio(\(etat))" }

@@ -98,7 +98,12 @@ async fn travail_dto(
     let formats = formats_de(tx, etab, t.id).await?;
     let differee = matches!(t.etat.as_str(), "publie" | "programme")
         && matches!((t.visible_a, t.publie_a), (Some(v), Some(p)) if v > p);
+    let pieces = crate::cahier_c2_pieces::pieces_des_travaux(tx, etab, &[t.id])
+        .await?
+        .remove(&t.id)
+        .unwrap_or_default();
     Ok(TravailC2Dto {
+        pieces,
         id: t.id,
         cours_id: t.cours_id,
         relie_id: t.relie_id,

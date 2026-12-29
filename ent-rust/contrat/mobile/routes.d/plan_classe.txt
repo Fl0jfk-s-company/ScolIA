@@ -1,0 +1,4 @@
+# Plan de classe (N5) : le professeur lit et ajuste le plan d’un de ses cours ; la taille de la grille se règle sur le web.
+GET /cahier/c2/cours
+GET /cahier/plan-classe/cours/{cours}
+PUT /cahier/plan-classe/cours/{cours}

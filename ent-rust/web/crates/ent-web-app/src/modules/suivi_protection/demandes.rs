@@ -80,6 +80,12 @@ fn FormulaireDemande(ecriture: Ecriture) -> impl IntoView {
             .await
             .unwrap_or_default()
     });
+    let proposes = LocalResource::new(|| async {
+        session::client()
+            .suivi_demandes_destinataires()
+            .await
+            .unwrap_or_default()
+    });
     let type_dest = RwSignal::new("psy".to_string());
     let adulte = RwSignal::new(String::new());
     let camarade = RwSignal::new(false);
@@ -111,8 +117,13 @@ fn FormulaireDemande(ecriture: Ecriture) -> impl IntoView {
             <form on:submit=soumettre novalidate=true>
                 {move || {
                     let liste = adultes.get().unwrap_or_default();
-                    let mut opts = options_type_demande(!liste.is_empty());
-                    opts.shrink_to_fit();
+                    let opts = options_type_demande(&proposes.get().unwrap_or_default(), !liste.is_empty());
+                    // Le choix présélectionné doit faire partie des choix proposés.
+                    if let Some((premier, _)) = opts.first() {
+                        if !opts.iter().any(|(c, _)| *c == type_dest.get_untracked()) {
+                            type_dest.set(premier.clone());
+                        }
+                    }
                     view! {
                         <Selection id="dem-type" libelle="À qui veux-tu parler ?" valeur=type_dest options=opts requis=true/>
                         {(type_dest.get() == "adulte_confiance").then(|| {
@@ -224,6 +235,7 @@ fn ListeDemandes(
                             (None, Some(_)) => view! { <Badge libelle="Prise en charge" ton=TonEtat::Info/> }.into_any(),
                             (None, None) => view! { <Badge libelle="À lire" ton=TonEtat::Avertissement/> }.into_any(),
                         }}
+                        {l.en_retard.then(|| view! { <Badge libelle="Réponse en retard" ton=TonEtat::Mal/> })}
                         <p>{format!("{} · reçue le {}", libelle_type_demande(&l.type_actuel), date_heure_paris(l.le))}</p>
                         <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.set(Some(id)))>"Ouvrir"</Bouton>
                     </li>

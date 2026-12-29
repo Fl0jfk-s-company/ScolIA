@@ -1159,6 +1159,10 @@ fn specs_domaine_cours() -> Vec<Spec> {
         ecrire_sur_b("cahier-c2-entree-retrait-B", "POST", "/cahier/c2/entrees/{cours}/retrait", Some(r#"{"motif":"test"}"#)),
         ecrire_sur_b("cahier-c2-travail-modif-B", "PUT", "/cahier/c2/travaux/{cours}", Some(r#"{"titre":"X"}"#)),
         ecrire_sur_b("cahier-c2-travail-retrait-B", "POST", "/cahier/c2/travaux/{cours}/retrait", Some(r#"{"motif":"test"}"#)),
+        ecrire_sur_b("cahier-c2-travail-piece-B", "POST", "/cahier/c2/travaux/{cours}/pieces", Some(r#"{"nom":"a.pdf","mime_type":"application/pdf","contenu_base64":"JVBERg=="}"#)),
+        ecrire_sur_b("cahier-c2-travail-piece-retrait-B", "DELETE", "/cahier/c2/travaux/{cours}/pieces/{cours}", None),
+        ecrire_sur_b("cahier-plan-classe-B", "GET", "/cahier/plan-classe/cours/{cours}", None),
+        ecrire_sur_b("cahier-plan-classe-ecrire-B", "PUT", "/cahier/plan-classe/cours/{cours}", Some(r#"{"rangees":2,"colonnes":2,"version":0,"places":[]}"#)),
         lire("cahier-c2-mes-cours", "/cahier/c2/cours", &[Admin, Direction, Prof], &[]),
         lire("cahier-c2-natures", "/cahier/c2/natures", &[Admin, Direction, Prof], &[]),
         // Socle 20, lot C3 : agenda, manqué, résumé de l'élève et de ses responsables habilités. Le jeton de A avec des
@@ -1645,6 +1649,8 @@ const PUBLIQUES: &[(&str, &str)] = &[
     // expirant, révocable, débit limité) fait foi, l'établissement vient du jeton. Réponses identiques pour tout jeton refusé.
     // Maître d'apprentissage (socle 51, PBA9) : le jeton de son lien nominatif (empreinte seule en base, expirant, révocable,
     // journalisé, débit limité) fait foi ; l'établissement vient du jeton ; même réponse 404 pour tout lien refusé.
+    ("GET", "/apprentissage/maitre/{jeton}"),
+    ("GET", "/apprentissage/maitre/{jeton}/assiduite"),
     ("GET", "/apprentissage/maitre/{jeton}/livret"),
     ("POST", "/apprentissage/maitre/{jeton}/livret"),
     ("GET", "/apprentissage/maitre/{jeton}/visites"),

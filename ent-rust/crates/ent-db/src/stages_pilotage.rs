@@ -626,7 +626,11 @@ impl PgEnt {
     }
 
     /// `eleve`, `responsable`, ou `None` si le compte n'est ni l'élève ni un responsable en droit.
-    async fn auteur_recherche(&self, a: &Acteur<'_>, eleve: Uuid) -> R<Option<&'static str>> {
+    pub(crate) async fn auteur_recherche(
+        &self,
+        a: &Acteur<'_>,
+        eleve: Uuid,
+    ) -> R<Option<&'static str>> {
         let etab = a.etablissement_id;
         let mut tx = tenant(self.pool(), etab).await?;
         let (soi,): (bool,) = sqlx::query_as(
@@ -825,8 +829,8 @@ impl PgEnt {
 
 impl PgEnt {
     /// STG-126, STG-129 (lot ST7) : cours des classes d'une période, sur ses dates ou sur des dates à simuler.
-    /// Lecture de l'emploi du temps publié, rien n'est modifié. Seuls les publics « classe entière » comptent : un cours dont
-    /// une partie des élèves reste au lycée n'est pas libéré.
+    /// Lecture de l'emploi du temps publié, rien n'est modifié. Classes, groupes et élèves nommés comptent : un cours n'est
+    /// libéré que si tout son public est concerné.
     pub async fn impact_edt_stages_for_actor(
         &self,
         a: &Acteur<'_>,
@@ -848,16 +852,50 @@ impl PgEnt {
         if au < du || au - du > Duration::days(200) {
             return Err(EntDbError::SaisieInvalide("dates de la période"));
         }
-        let lignes: Vec<(String, Uuid, i64, bool)> = sqlx::query_as(
-            "SELECT s.classe, coalesce(s.remplacant_user_id, s.prof_user_id),
+        // Les élèves de la période (classes, groupes, élèves nommés), puis le public de chaque cours : un cours
+        // n'est libéré que si tout son public est en stage.
+        let lignes: Vec<(String, Uuid, i64, bool, bool)> = sqlx::query_as(
+            "WITH concernes AS (
+                SELECT DISTINCT e.id FROM ent_stage_periode_public pb
+                  JOIN ent_eleve e ON e.etablissement_id = pb.etablissement_id AND e.fusionne_dans IS NULL
+                   AND (e.id = pb.eleve_id OR EXISTS (
+                        SELECT 1 FROM ent_affectation af
+                         WHERE af.etablissement_id = pb.etablissement_id AND af.eleve_id = e.id
+                           AND (af.classe_id = pb.classe_id OR af.groupe_id = pb.groupe_id)
+                           AND af.date_debut <= $3 AND (af.date_fin IS NULL OR af.date_fin >= $3)))
+                 WHERE pb.etablissement_id = $1 AND pb.periode_id = $2
+             ),
+             seances AS (
+                SELECT s.* FROM ent_edt_seance s
+                 WHERE s.etablissement_id = $1 AND s.jour BETWEEN $3 AND $4
+                   AND s.etat IN ('prevue', 'modifiee', 'ajoutee')
+             ),
+             cours AS (
+                SELECT k.cours_id, k.classe_id,
+                       count(p.eleve_id) FILTER (WHERE p.eleve_id IN (SELECT id FROM concernes)) AS dedans,
+                       count(p.eleve_id) AS total,
+                       -- Cours de classe entière dont la classe est dans la période : libéré d'office.
+                       NOT EXISTS (SELECT 1 FROM ent_cours g WHERE g.etablissement_id = $1 AND g.id = k.cours_id
+                                      AND g.groupe_id IS NOT NULL)
+                       AND EXISTS (SELECT 1 FROM ent_stage_periode_public pc WHERE pc.etablissement_id = $1
+                                      AND pc.periode_id = $2 AND pc.classe_id = k.classe_id) AS entiere
+                  FROM (SELECT DISTINCT cours_id, classe_id FROM seances) k
+                  LEFT JOIN LATERAL (
+                        SELECT x.eleve_id FROM ent_public_cours_jour($1, $3, k.cours_id) x WHERE k.cours_id IS NOT NULL
+                        UNION
+                        SELECT f.eleve_id FROM ent_affectation f
+                         WHERE k.cours_id IS NULL AND f.etablissement_id = $1 AND f.classe_id = k.classe_id
+                           AND f.date_debut <= $3 AND (f.date_fin IS NULL OR f.date_fin >= $3)) p ON true
+                 GROUP BY k.cours_id, k.classe_id
+             )
+             SELECT s.classe, coalesce(s.remplacant_user_id, s.prof_user_id),
                     (EXTRACT(EPOCH FROM (s.heure_fin - s.heure_debut)) / 60)::bigint,
                     EXISTS (SELECT 1 FROM ent_edt_seance_lieu l
-                             WHERE l.etablissement_id = s.etablissement_id AND l.seance_id = s.id)
-               FROM ent_edt_seance s
-              WHERE s.etablissement_id = $1 AND s.jour BETWEEN $3 AND $4
-                AND s.etat IN ('prevue', 'modifiee', 'ajoutee')
-                AND s.classe_id IN (SELECT classe_id FROM ent_stage_periode_public
-                                     WHERE etablissement_id = $1 AND periode_id = $2 AND classe_id IS NOT NULL)",
+                             WHERE l.etablissement_id = s.etablissement_id AND l.seance_id = s.id),
+                    c.entiere OR (c.total > 0 AND c.dedans = c.total)
+               FROM seances s
+               JOIN cours c ON c.cours_id IS NOT DISTINCT FROM s.cours_id AND c.classe_id IS NOT DISTINCT FROM s.classe_id
+              WHERE c.entiere OR c.dedans > 0",
         )
         .bind(etab)
         .bind(f.periode_id)
@@ -874,7 +912,12 @@ impl PgEnt {
         let mut classes: BTreeMap<String, (u32, u32)> = BTreeMap::new();
         let mut intervenants: BTreeMap<(String, Uuid), (u32, u32)> = BTreeMap::new();
         let mut seances_avec_salle = 0;
-        for (classe, prof, minutes, salle) in lignes {
+        let mut seances_effectif_reduit = 0;
+        for (classe, prof, minutes, salle, libere) in lignes {
+            if !libere {
+                seances_effectif_reduit += 1;
+                continue;
+            }
             let minutes = u32::try_from(minutes).unwrap_or(0);
             let nom = noms.get(&prof).cloned().unwrap_or_default();
             for c in [
@@ -897,6 +940,7 @@ impl PgEnt {
             classes: classes.into_iter().map(|(k, v)| ligne(k, v)).collect(),
             intervenants: intervenants.into_iter().map(|((k, _), v)| ligne(k, v)).collect(),
             seances_avec_salle,
+            seances_effectif_reduit,
         })
     }
 }

@@ -1,0 +1,9 @@
+{
+  "corps": {
+    "numero": "SIG-2026-001",
+    "recu_le": "2026-12-14T09:30:00Z",
+    "texte": "Votre signalement est reçu."
+  },
+  "route": "POST /discipline/signalements",
+  "statut": 201
+}

@@ -415,6 +415,10 @@ pub enum Action {
     PostbacCrousSigner,
     /// Apprentissage (PBA7) : enregistrer les contrats d'apprentissage (copie de lecture), employeurs, maîtres et liens.
     ApprentissageContrats,
+    /// Apprentissage (PBA11, M2) : barèmes, prise en charge OPCO, factures et encaissements du CFA. AUCUN rôle par défaut.
+    ApprentissageFinancement,
+    /// Apprentissage (PBA11, M2) : signer le certificat de réalisation (direction de l'organisme de formation). AUCUN rôle par défaut.
+    ApprentissageCertifier,
     /// Paiements (P1d) : enregistrer un règlement (guichet, chèques en série), imputer, émettre reçus et quittances.
     PaiementsEncaisser,
     /// Paiements (P1d) : annuler un règlement par contre-passation motivée (erreur de saisie, chèque impayé) ★.
@@ -641,6 +645,8 @@ pub enum Action {
     CahierViser,
     /// Produire les exports officiels (LSL, LSU/LSUN, Notanet, Parcoursup, ONDE…) — D-022.
     ExportsOfficiels,
+    /// Sortir les données métier de l'établissement pour les reprendre ailleurs (socle 9, ITP-57) ★.
+    EchangesReversibilite,
     /// Annuler en masse des cours (grève, fermeture, sortie de niveau), EDT-08 (S2-5).
     EdtAnnulerMasse,
     /// Accorder, révoquer et consulter les délégations de droits datées, ADM-04 (S2-5).
@@ -1398,6 +1404,7 @@ impl Action {
         PersonnesIndividuRelier,
         PersonnesIndividuLever,
         ExportsOfficiels,
+        EchangesReversibilite,
         EdtAnnulerMasse,
         DelegationsGerer,
         // S2-7
@@ -1797,6 +1804,8 @@ impl Action {
         PostbacCrous,
         PostbacCrousSigner,
         ApprentissageContrats,
+        ApprentissageFinancement,
+        ApprentissageCertifier,
         ApprentissageLivret,
         ApprentissageDerogations,
         InteropCfa,
@@ -2168,6 +2177,8 @@ impl Action {
             Self::PostbacCredits => "postbac.credits",
             Self::PostbacCrousSigner => "postbac.crous.signer",
             Self::ApprentissageContrats => "apprentissage.contrats",
+            Self::ApprentissageFinancement => "apprentissage.financement",
+            Self::ApprentissageCertifier => "apprentissage.certifier",
             Self::PaiementsEncaisser => "paiements.encaisser",
             Self::PaiementsAnnuler => "paiements.annuler",
             Self::PaiementsLire => "paiements.lire",
@@ -2241,6 +2252,7 @@ impl Action {
             Self::CahierEcrire => "cahier.ecrire",
             Self::CahierViser => "cahier.viser",
             Self::ExportsOfficiels => "exports.officiels",
+            Self::EchangesReversibilite => "echanges.reversibilite",
             Self::EdtAnnulerMasse => "edt.annuler_masse",
             Self::DelegationsGerer => "delegations.gerer",
             Self::PeriodesVerrouiller => "periodes.verrouiller",
@@ -2742,6 +2754,8 @@ impl Action {
             Self::PostbacCrous => "Post-bac : boursiers, justificatifs d'assiduité, préparation de la liste CROUS",
             Self::PostbacCrousSigner => "Post-bac : dispenses d'assiduité, signature et transmission de la liste CROUS",
             Self::ApprentissageContrats => "Apprentissage : contrats, ruptures, maîtres d'apprentissage et liens employeur",
+            Self::ApprentissageFinancement => "Apprentissage (CFA) : barèmes, prise en charge OPCO, factures et encaissements",
+            Self::ApprentissageCertifier => "Apprentissage (CFA) : signer les certificats de réalisation",
             Self::PaiementsEncaisser => "Paiements : enregistrer un règlement, l'imputer, émettre reçus et quittances",
             Self::PaiementsAnnuler => "Paiements : annuler un règlement par contre-passation motivée (erreur de saisie, chèque impayé)",
             Self::PaiementsLire => "Paiements : consulter les règlements, reçus et quittances",
@@ -2813,6 +2827,7 @@ impl Action {
             Self::CahierEcrire => "Renseigner le cahier de textes, donner du travail, corriger les copies",
             Self::CahierViser => "Viser le cahier de textes (inspection, direction)",
             Self::ExportsOfficiels => "Produire les exports officiels (LSL, LSU, Notanet, Parcoursup, ONDE)",
+            Self::EchangesReversibilite => "Sortir toutes les données métier de l'établissement (réversibilité)",
             Self::EdtAnnulerMasse => "Annuler en masse des cours (grève, fermeture, sortie de niveau)",
             Self::DelegationsGerer => "Déléguer des droits pour une durée limitée",
             Self::PeriodesVerrouiller => "Ouvrir, verrouiller ou fermer une période de notes",
@@ -3234,7 +3249,8 @@ impl Action {
             | Self::FacturationJournal
             | Self::FacturationReprise
             | Self::FacturationPublier
-            | Self::ExportsOfficiels => &[Portee::Etablissement],
+            | Self::ExportsOfficiels
+            | Self::EchangesReversibilite => &[Portee::Etablissement],
             // R2 : contrôles d'établissement entier aujourd'hui ; les portées par
             // élève viendront avec les écrans (lot ultérieur), jamais en silence.
             Self::FacturationGerer
@@ -3386,6 +3402,8 @@ impl Action {
             | Self::PostbacCredits
             | Self::PostbacCrousSigner
             | Self::ApprentissageContrats
+            | Self::ApprentissageFinancement
+            | Self::ApprentissageCertifier
             | Self::PaiementsEncaisser
             | Self::PaiementsAnnuler
             | Self::PaiementsLire
@@ -4195,6 +4213,10 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     // secrétariat) ; jamais par le modèle « professeur » (retourné plus haut).
     if role.can_manage_eleves() {
         d.push(etab(ExportsOfficiels));
+    }
+    // La sortie complète des données : le chef d'établissement (et l'administrateur), jamais le secrétariat.
+    if matches!(role, Role::Admin | Role::Direction) {
+        d.push(etab(EchangesReversibilite));
     }
     if role.can_manage_eleves() {
         d.push(etab(InscriptionsGerer));

@@ -11,6 +11,7 @@ struct EcranParler: View {
     let modele: AppModele
     @State private var version = 0
     @State private var destinataire = "psy"
+    @State private var proposes: [String] = []
     @State private var adulte: String?
     @State private var camarade = false
     @State private var message = ""
@@ -29,7 +30,8 @@ struct EcranParler: View {
             if let r = resultat { Section { Text(r).font(Academie.police(.headline)).accessibilityAddTraits(.updatesFrequently) } }
             if let e = erreur { Section { MessageErreur(texte: e) } }
             Chargeur(modele: modele, cle: "parler-adultes", charger: {
-                direct((try? await modele.client!.adultesDeConfiance()) ?? [])
+                proposes = (try? await modele.client!.destinatairesSuivi()) ?? []
+                return direct((try? await modele.client!.adultesDeConfiance()) ?? [])
             }) { adultes, _ in
                 formulaire(adultes)
             }
@@ -49,9 +51,13 @@ struct EcranParler: View {
     @ViewBuilder
     private func formulaire(_ adultes: [AdulteProposable]) -> some View {
         let e = ParlerQuelquun.erreur(destinataire: destinataire, adulteChoisi: adulte != nil, message: message)
+        let choix = ParlerQuelquun.destinatairesProposes(avecAdultes: !adultes.isEmpty, proposes: proposes)
         Section("À qui veux-tu parler ?") {
             Picker("Destinataire", selection: $destinataire) {
-                ForEach(ParlerQuelquun.destinatairesProposes(avecAdultes: !adultes.isEmpty)) { Text($0.libelle).tag($0.code) }
+                ForEach(choix) { Text($0.libelle).tag($0.code) }
+            }
+            .onAppear {
+                if !choix.contains(where: { $0.code == destinataire }), let premier = choix.first { destinataire = premier.code }
             }
             if destinataire == "adulte_confiance" {
                 Picker("Adulte de confiance", selection: $adulte) {

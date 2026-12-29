@@ -4,7 +4,9 @@
 //! Le document doit appartenir au même élève que le dossier. Un document se joint une fois par dossier ; une pièce se retire (geste
 //! daté), jamais elle ne s'efface. Les pièces d'un dossier annulé ou refusé ne se modifient plus.
 
+use base64::Engine;
 use chrono::{DateTime, Utc};
+use domain_eleve::{DeposerDocument, DocConfidentialite, DocTiroir, EleveDocument};
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use uuid::Uuid;
@@ -45,6 +47,15 @@ pub struct JoindrePiece {
     pub nature: String,
 }
 
+/// Scan déposé directement au dossier de bourse.
+#[derive(Debug, Clone, Deserialize)]
+pub struct DeposerPiece {
+    pub nature: String,
+    #[serde(default)]
+    pub mime_type: Option<String>,
+    pub contenu_base64: String,
+}
+
 const SELECT_PIECE: &str = "SELECT id, dossier_id, document_id, nature, depose_par, cree_le, retire_le FROM brs_piece";
 
 fn vue(r: &sqlx::postgres::PgRow) -> PieceVue {
@@ -62,6 +73,65 @@ fn vue(r: &sqlx::postgres::PgRow) -> PieceVue {
 }
 
 impl PgEnt {
+    /// Dépose un scan dans le tiroir administratif de l'élève (accès restreint) et le joint au dossier. Le droit est
+    /// `bourses.gerer` : la comptabilité instruit les bourses sans avoir accès au reste des documents de l'élève.
+    pub async fn bourses_piece_deposer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, dossier: Uuid, cmd: DeposerPiece) -> Result<PieceVue, EntDbError> {
+        self.b0_droit(etab, acteur, role).await?;
+        if !NATURES.contains(&cmd.nature.as_str()) {
+            return Err(refus(RefusMetier::Invalide, "nature de pièce inconnue"));
+        }
+        let octets = base64::engine::general_purpose::STANDARD
+            .decode(cmd.contenu_base64.trim())
+            .map_err(|_| refus(RefusMetier::Invalide, "fichier illisible"))?;
+        if octets.is_empty() {
+            return Err(refus(RefusMetier::Invalide, "fichier vide"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let d: Option<(Uuid, String)> = sqlx::query_as("SELECT eleve_id, statut FROM brs_dossier WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(dossier)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let (eleve_id, statut) = d.ok_or_else(introuvable)?;
+        if matches!(statut.as_str(), "refusee" | "annulee") {
+            return Err(refus(RefusMetier::Conflit, "le dossier est clos : plus de pièce à joindre"));
+        }
+        let doc = self
+            .deposer_document_with_contenu(
+                DeposerDocument {
+                    etablissement_id: etab,
+                    eleve_id,
+                    tiroir: DocTiroir::Administratif,
+                    titre: format!("Bourse : {}", nature_libelle(&cmd.nature)),
+                    code: None,
+                    mime_type: cmd.mime_type,
+                    storage_key: None,
+                    confidentialite: DocConfidentialite::Restreint,
+                    actor_user_id: acteur,
+                },
+                Some(&octets),
+            )
+            .await?;
+        self.bourses_piece_joindre_for_actor(etab, acteur, role, dossier, JoindrePiece { document_id: doc.id, nature: cmd.nature }).await
+    }
+
+    /// Le fichier d'une pièce jointe : lisible par qui gère les bourses, tant qu'elle n'est pas retirée.
+    pub async fn bourses_piece_fichier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, piece: Uuid) -> Result<(EleveDocument, Vec<u8>), EntDbError> {
+        self.b0_droit(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let document: Option<Uuid> = sqlx::query_scalar("SELECT document_id FROM brs_piece WHERE etablissement_id = $1 AND id = $2 AND retire_le IS NULL")
+            .bind(etab)
+            .bind(piece)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let doc = self.documents.get_document(etab, document.ok_or_else(introuvable)?).await?.ok_or_else(introuvable)?;
+        self.octets_du_document(role, doc).await
+    }
+
     /// Joint un document de l'élève au dossier.
     pub async fn bourses_piece_joindre_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, dossier: Uuid, cmd: JoindrePiece) -> Result<PieceVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;

@@ -187,7 +187,21 @@ struct TravauxAFaireSection: View {
                 return direct(try await modele.client!.travauxAFaire(du: p.du, au: p.au, eleveId: eleveId))
             }) { liste, _ in
                 if liste.isEmpty { Text("Rien à faire pour les prochains jours.") }
-                ForEach(AgendaMobile.trier(liste)) { a in ligne(a) }
+                ForEach(AgendaMobile.trier(liste)) { a in
+                    ligne(a)
+                    if peutCocher, let id = a.travail.exercicesTravailId {
+                        NavigationLink("Faire les exercices en ligne") { ExercicesDuTravailEcran(modele: modele, travailId: id) }
+                            .accessibilityIdentifier("exercices-\(a.travail.id)")
+                    }
+                    ForEach(a.travail.pieces) { p in
+                        NavigationLink("Ouvrir \(p.nom)") {
+                            VisionneuseFichier(modele: modele, nom: p.nom, mimeType: p.mimeType) {
+                                try await modele.client!.octetsPieceTravail(p.id)
+                            }
+                        }
+                        .accessibilityIdentifier("piece-\(p.id)")
+                    }
+                }
                 if let e = erreur { MessageErreur(texte: e) }
             }
         }

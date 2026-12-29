@@ -21,9 +21,9 @@
 - Un élève n'est reconnu que si nom, prénom et date de naissance concordent : les écarts portent donc surtout sur le sexe et l'orthographe des noms.
 - Les écarts ne s'appliquent pas d'eux-mêmes (pas de port `proposer` des domaines) ; SIECLE n'est pas couvert par la mémoire.
 - OneRoster et SDS : pas de répartition par matière, nom des enseignants déduit du nom affiché du compte.
-- camt.053/054 ne sont pas lus par ce lot.
+- camt.053/054 ne sont pas lus par ce lot : ils le sont par le socle 25 (lot P5a, page de rapprochement), vérifié le 2026-12-28.
 
 ## Non fait
 - X8 (connexion par un service externe) : envoi séparé, éteint par défaut, relecture de sécurité dédiée.
 - X11 (ScolIA fournisseur d'identité) : **non codé**. Un serveur d'identité est une pièce de sécurité, et sa raison d'être (GAR) dépend du contrat D-6 non obtenu. À faire à part, avec relecture de sécurité.
-- X19 : la matrice du cadre de référence attend le texte de l'arrêté ; le paquet complet de réversibilité (ITP-57) n'est pas produit.
+- X19 (complété le 2026-12-28) : matrice **partielle**, d'après des sources secondaires ; paquet de réversibilité des données métier (voir `docs/conformite/`).

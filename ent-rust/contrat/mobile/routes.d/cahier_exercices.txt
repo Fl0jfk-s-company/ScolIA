@@ -1,0 +1,6 @@
+# Exercices à correction automatique côté élève (socle 20, C10).
+GET /cahier/c10/travaux/{travail}/passation
+POST /cahier/c10/travaux/{travail}/exercices/{exercice}/tentatives
+GET /cahier/c10/tentatives/{id}
+PUT /cahier/c10/tentatives/{id}/reponses/{question}
+POST /cahier/c10/tentatives/{id}/terminer

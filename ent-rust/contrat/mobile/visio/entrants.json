@@ -1,0 +1,12 @@
+{
+  "corps": [
+    {
+      "appel_id": "00000000-0000-0000-0000-000000000002",
+      "appelant": "Claire Martin",
+      "conversation_id": "00000000-0000-0000-0000-000000000003",
+      "le": "2026-12-28T08:00:00Z"
+    }
+  ],
+  "route": "GET /visio/appels/entrants",
+  "statut": 200
+}

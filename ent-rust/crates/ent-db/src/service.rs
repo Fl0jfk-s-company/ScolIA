@@ -15,7 +15,6 @@ use crate::tenant_tx::TenantTx;
 use crate::event_store::PgEventStore;
 use crate::foyer_repo::{CreateLien, DroitLien, EleveLien, LienDossierFoyer, UpdateLien};
 use crate::mail_repo::{InsertMailOutbox, MailOutboxRow};
-use crate::sms_repo::InsertSmsOutbox;
 use crate::push_repo::{InsertPushOutbox, PushDevice, RegisterPushDevice};
 use crate::bank_repo::BankRapprochementRow;
 use crate::matiere_repo::{CreateMatiere, Matiere};
@@ -108,7 +107,7 @@ use domain_eleve::{
     vue_rdv_famille, AttacherOrdonnancePai,
     GenererCourrierOrientationPsy, GenererResumeFicheSante, Pai, PaiPiece, PaiPieceMeta,
     SignerPaiFamille, UpsertPai,
-    appliquer_regle_niveau_parent, appliquer_regle_regime_parent, normalize_sortie_regime,
+    appliquer_regle_niveau_parent, appliquer_regle_regime_parent,
     plan_controle_sortie_avec_contexte, plan_decider_demande_sortie,
     plan_demander_sortie_exceptionnelle, plan_upsert_autorisation_sortie, plan_upsert_sortie_param,
     plan_upsert_sortie_regle_niveau, plan_upsert_sortie_regle_regime, AutorisationSortie,
@@ -168,7 +167,6 @@ use crate::outbox::{Causalite, ConfigDistribution, Distributeur, Publier};
 use crate::reactions::{consommateurs_standard, NotificationInterne};
 use ent_events::{types, AggregateKind, EventHandler, MetierEvent, MetierEventDraft};
 use ent_mail::{MailAttachment, MailReceipt, MailSendStatus, OutgoingMail};
-use ent_sms::OutgoingSms;
 use ent_push::{OutgoingPush, PushPlatform};
 use ent_bank::{plan_action_ligne, BankMatchAction};
 use ent_object::presign::{Disposition, LinkSpec, PresignError};
@@ -811,48 +809,45 @@ impl PgEnt {
         self.events.register_handler(handler);
     }
 
-    /// Notifie les parents liés par e-mail (dry-run ou live). Best-effort.
-    ///
-    /// Anti-doublon **par source** (`source_id`, `kind`) : un même geste
-    /// (signal, carnet, facture…) ne notifie qu'une fois. Pour une diffusion à
-    /// plusieurs familles partageant une source, voir `notify_parents_mail_broadcast`.
-    async fn notify_parents_mail(
+    /// Socle 8, lot N11 : prévenir la famille d'un fait par la brique (préférences, heures calmes, preuve, droits relus à la
+    /// remise). L'avis est idempotent sur le fait (`source`) ; rien ne part ici, l'expéditeur remet ensuite. Un refus attendu
+    /// (nature coupée, élève sorti ou décédé) ou une erreur ne fait jamais échouer le geste métier : il est journalisé.
+    pub(crate) async fn aviser_famille(
         &self,
         etablissement_id: Uuid,
         eleve_id: Uuid,
-        kind: &str,
-        subject: &str,
-        body_text: &str,
-        source_aggregate: &str,
-        source_id: Uuid,
-        actor_user_id: Option<Uuid>,
-        attachments: Vec<MailAttachment>,
-    ) -> Result<usize, EntDbError> {
-        if !self.mailer.is_ready() {
-            return Ok(0);
+        nature: &'static crate::ntf::contrat::NatureAvisDecl,
+        source: Uuid,
+    ) {
+        let r: Result<(), String> = async {
+            let mut tx = TenantTx::begin(self.pool(), etablissement_id)
+                .await
+                .map_err(|e| e.to_string())?;
+            crate::ntf::service::aviser(
+                &mut tx,
+                crate::ntf::service::DemandeAvis {
+                    etablissement_id,
+                    nature,
+                    eleve_id: Some(eleve_id),
+                    cle: format!("{}:{source}", nature.code),
+                    parametres: Vec::new(),
+                    emetteur_brique: Some(nature.brique),
+                    source_type: "service".into(),
+                    source_id: Some(source),
+                    cause_event_id: None,
+                    effet_le: chrono::Utc::now(),
+                    urgence_plus: None,
+                    delai_min: None,
+                },
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+            tx.commit().await.map_err(|e| e.to_string())
         }
-        // Anti-doublon : déjà journalisé pour cette source + kind → skip.
-        if self
-            .mail_outbox
-            .count_by_source_kind(etablissement_id, source_id, kind)
-            .await?
-            > 0
-        {
-            return Ok(0);
+        .await;
+        if let Err(e) = r {
+            tracing::warn!(nature = nature.code, error = %e, "avis à la famille non créé");
         }
-        self.envoyer_mail_parents(
-            etablissement_id,
-            eleve_id,
-            kind,
-            subject,
-            body_text,
-            source_aggregate,
-            source_id,
-            actor_user_id,
-            attachments,
-            None,
-        )
-        .await
     }
 
     /// Facture, quittance : seulement les **payeurs du foyer concerné** (D-014, RP1-11),
@@ -1038,86 +1033,22 @@ impl PgEnt {
         Ok(self.sms_outbox.list_recent(etablissement_id, lim).await?)
     }
 
-    /// SMS aux parents liés (dry-run ou live). Best-effort.
-    async fn notify_parents_sms(
+    /// Avis de la brique créés pour une nature (essais de bout en bout).
+    pub async fn count_avis_nature(
         &self,
         etablissement_id: Uuid,
-        eleve_id: Uuid,
-        kind: &str,
-        body: &str,
-        source_aggregate: &str,
-        source_id: Uuid,
-        actor_user_id: Option<Uuid>,
-    ) -> Result<usize, EntDbError> {
-        if !self.sms.is_ready() {
-            return Ok(0);
-        }
-        if self
-            .sms_outbox
-            .count_by_source_kind(etablissement_id, source_id, kind)
-            .await?
-            > 0
-        {
-            return Ok(0);
-        }
-        let phones = self
-            .foyers
-            .telephones_parents_eleve_avec_droit(
-                etablissement_id,
-                eleve_id,
-                DroitLien::pour_kind(kind),
-            )
-            .await?;
-        let mut n = 0usize;
-        for to in phones {
-            let receipt = match self
-                .sms
-                .send(OutgoingSms {
-                    to: to.clone(),
-                    body: body.to_string(),
-                })
-                .await
-            {
-                Ok(r) => r,
-                Err(e) => {
-                    tracing::error!(canal = "sms", kind = %kind, error = %e, "envoi échoué");
-                    continue;
-                }
-            };
-            let row = self
-                .sms_outbox
-                .insert(InsertSmsOutbox {
-                    etablissement_id,
-                    eleve_id: Some(eleve_id),
-                    kind: kind.to_string(),
-                    to_phone: receipt.to.clone(),
-                    body: body.to_string(),
-                    status: receipt.status,
-                    error: receipt.error.clone(),
-                    source_aggregate: Some(source_aggregate.to_string()),
-                    source_id: Some(source_id),
-                    message_id: receipt.message_id.clone(),
-                })
-                .await?;
-            let _ = self
-                .events
-                .publish(MetierEventDraft {
-                    etablissement_id,
-                    type_name: types::SMS_ENVOYE.to_string(),
-                    aggregate: AggregateKind::Sms,
-                    aggregate_id: row.id,
-                    eleve_id: Some(eleve_id),
-                    payload: json!({
-                        "kind": kind,
-                        "status": row.status,
-                        "source_aggregate": source_aggregate,
-                        "source_id": source_id,
-                    }),
-                    actor_user_id: actor_user_id.map(|u| u.to_string()),
-                })
-                .await;
-            n += 1;
-        }
+        nature: &str,
+    ) -> Result<i64, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+        let n: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM ent_ntf_avis WHERE etablissement_id = $1 AND nature = $2",
+        )
+        .bind(etablissement_id)
+        .bind(nature)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(crate::notifications::db)?;
+        tx.commit().await.map_err(crate::notifications::db)?;
         Ok(n)
     }
 
@@ -1218,71 +1149,6 @@ impl PgEnt {
         id: Uuid,
     ) -> Result<bool, EntDbError> {
         Ok(self.push_devices.desinscrire_device(etablissement_id, user_id, id).await?)
-    }
-
-    /// Push aux parents liés qui ont un device enregistré. Best-effort.
-    /// Push aux responsables liés à l'élève. Anti-doublon **par source**.
-    async fn notify_parents_push(
-        &self,
-        etablissement_id: Uuid,
-        eleve_id: Uuid,
-        kind: &str,
-        title: &str,
-        body: &str,
-        source_aggregate: &str,
-        source_id: Uuid,
-        actor_user_id: Option<Uuid>,
-    ) -> Result<usize, EntDbError> {
-        if !self.push.is_ready() {
-            return Ok(0);
-        }
-        if self
-            .push_devices
-            .count_by_source_kind(etablissement_id, source_id, kind)
-            .await?
-            > 0
-        {
-            return Ok(0);
-        }
-        self.envoyer_push_parents(
-            etablissement_id,
-            eleve_id,
-            kind,
-            title,
-            body,
-            source_aggregate,
-            source_id,
-            actor_user_id,
-        )
-        .await
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    async fn envoyer_push_parents(
-        &self,
-        etablissement_id: Uuid,
-        eleve_id: Uuid,
-        kind: &str,
-        title: &str,
-        body: &str,
-        source_aggregate: &str,
-        source_id: Uuid,
-        actor_user_id: Option<Uuid>,
-    ) -> Result<usize, EntDbError> {
-        self.envoyer_push_parents_vers(
-            etablissement_id,
-            eleve_id,
-            kind,
-            title,
-            body,
-            source_aggregate,
-            source_id,
-            actor_user_id,
-            self.foyers
-                .comptes_famille_a_prevenir(etablissement_id, eleve_id, DroitLien::pour_kind(kind))
-                .await?,
-        )
-        .await
     }
 
     /// Notification d'un fil de messagerie : un fil privé ou de foyer (D-014, RP1-11)
@@ -5261,7 +5127,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .await?)
     }
 
-    /// Justifier une absence (socle 1, B3) : vie scolaire (`can_trancher_justificatif`),
+    /// Justifier une absence (socle 1, B3) : droit `absences.justifier`,
     /// responsable lié avec le droit de justifier, ou l'élève **majeur** lui-même.
     /// Un professeur constate l'absence (appel) mais ne la justifie pas.
     /// Constat PM-01 : une famille (parent ou élève) vise-t-elle un élève qui n'est pas le sien ? Le personnel n'est
@@ -5298,7 +5164,10 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         let Some(parsed) = Role::parse(role) else {
             return Ok(false);
         };
-        if parsed.can_trancher_justificatif() {
+        if self
+            .peut_trancher_justificatif(etablissement_id, actor_user_id, role)
+            .await?
+        {
             return Ok(true);
         }
         if parsed == Role::Parent {
@@ -6864,37 +6733,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?;
 
         // Répercussion famille : un bulletin publié est communiqué aux responsables.
-        let _ = self
-            .notify_parents_mail(
-                etablissement_id,
-                eleve_id,
-                "bulletin",
-                &format!(
-                    "Bulletin {} — {} {}",
-                    periode.libelle, eleve.prenom, eleve.nom
-                ),
-                &format!(
-                    "Le bulletin {} de {} {} est disponible dans le portail famille.",
-                    periode.libelle, eleve.prenom, eleve.nom
-                ),
-                "document",
-                doc.id,
-                Some(actor_user_id),
-                Vec::new(),
-            )
-            .await;
-        let _ = self
-            .notify_parents_push(
-                etablissement_id,
-                eleve_id,
-                "bulletin",
-                "Nouveau bulletin disponible",
-                &format!("Bulletin {} de {}", periode.libelle, eleve.prenom),
-                "document",
-                doc.id,
-                Some(actor_user_id),
-            )
-            .await;
+        self.aviser_famille(
+            etablissement_id,
+            eleve_id,
+            &crate::ntf::catalogue::BULLETIN_PUBLIE,
+            doc.id,
+        )
+        .await;
         Ok(doc)
     }
 
@@ -7187,34 +7032,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 actor_user_id: Some(actor_user_id.to_string()),
             })
             .await?;
-        let _ = self
-            .notify_parents_mail(
-                etablissement_id,
-                eleve_id,
-                "livret_competences",
-                &format!("Livret de compétences {} disponible", periode.libelle),
-                &format!(
-                    "Le livret de compétences {} de {} {} est disponible dans le portail famille.",
-                    periode.libelle, eleve.prenom, eleve.nom
-                ),
-                "document",
-                doc.id,
-                Some(actor_user_id),
-                Vec::new(),
-            )
-            .await;
-        let _ = self
-            .notify_parents_push(
-                etablissement_id,
-                eleve_id,
-                "livret_competences",
-                "Nouveau livret de compétences",
-                &format!("Livret {} de {}", periode.libelle, eleve.prenom),
-                "document",
-                doc.id,
-                Some(actor_user_id),
-            )
-            .await;
+        self.aviser_famille(
+            etablissement_id,
+            eleve_id,
+            &crate::ntf::catalogue::LIVRET_PUBLIE,
+            doc.id,
+        )
+        .await;
         Ok(doc)
     }
 
@@ -7816,10 +7640,25 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .bind(jour)
             .fetch_one(&mut *tx)
             .await?;
+        // STG-159 : accueilli au lycée faute de lieu, il suit la classe d'accueil (ou rien).
+        let accueil: Option<(Option<String>,)> = sqlx::query_as(
+            "SELECT c.code FROM ent_stage_accueil_interne a
+               LEFT JOIN ent_classe c ON c.etablissement_id = a.etablissement_id AND c.id = a.classe_id
+              WHERE a.etablissement_id = $1 AND a.eleve_id = $2 AND a.retire_le IS NULL AND $3 BETWEEN a.du AND a.au",
+        )
+        .bind(etablissement_id)
+        .bind(eleve_id)
+        .bind(jour)
+        .fetch_optional(&mut *tx)
+        .await?;
         tx.commit().await?;
         if en_stage {
             return Ok(Vec::new());
         }
+        let (classe, groupes) = match accueil {
+            Some((hote,)) => (hote, Default::default()),
+            None => (classe, groupes),
+        };
         let list = self
             .list_edt_creneaux_jour(etablissement_id, jour)
             .await?
@@ -9215,10 +9054,19 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         Ok(())
     }
 
-    pub fn role_can_trancher_justificatif(role: &str) -> bool {
-        Role::parse(role)
-            .map(|r| r.can_trancher_justificatif())
-            .unwrap_or(false)
+    /// Accepter ou refuser un justificatif : le droit « traiter les justificatifs » (`absences.justifier`) pour tout
+    /// l'établissement, qu'il vienne du profil ou d'un rôle que l'établissement a créé.
+    pub async fn peut_trancher_justificatif(
+        &self,
+        etablissement_id: Uuid,
+        actor_user_id: Uuid,
+        role: &str,
+    ) -> Result<bool, EntDbError> {
+        if Role::parse(role).is_none_or(|r| !r.is_staff()) {
+            return Ok(false);
+        }
+        self.a_action_etablissement(etablissement_id, actor_user_id, role, Action::AbsencesJustifier)
+            .await
     }
 
     pub fn role_can_annuler_vers_present(role: &str) -> bool {
@@ -9288,6 +9136,38 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         Ok(planned.absence)
     }
 
+    /// La vie scolaire traite les absences de tous les élèves. Un autre profil qui a reçu le droit de trancher ne
+    /// l'exerce pas sur un élève protégé dont la fiche lui est cachée.
+    async fn exiger_absence_du_perimetre(
+        &self,
+        etablissement_id: Uuid,
+        actor_user_id: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+    ) -> Result<(), EntDbError> {
+        if Role::parse(role).is_some_and(Role::can_trancher_justificatif) {
+            return Ok(());
+        }
+        self.exiger_eleve_visible(etablissement_id, actor_user_id, role, eleve_id)
+            .await
+    }
+
+    async fn exiger_absence_visible(
+        &self,
+        etablissement_id: Uuid,
+        actor_user_id: Uuid,
+        role: &str,
+        absence_id: Uuid,
+    ) -> Result<(), EntDbError> {
+        let absence = self
+            .absences
+            .get(etablissement_id, absence_id)
+            .await?
+            .ok_or(DomainError::NotFound)?;
+        self.exiger_absence_du_perimetre(etablissement_id, actor_user_id, role, absence.eleve_id)
+            .await
+    }
+
     pub async fn accepter_justificatif_for_actor(
         &self,
         etablissement_id: Uuid,
@@ -9296,9 +9176,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         absence_id: Uuid,
         note: Option<String>,
     ) -> Result<Absence, EntDbError> {
-        if !Self::role_can_trancher_justificatif(role) {
+        if !self
+            .peut_trancher_justificatif(etablissement_id, actor_user_id, role)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
+        self.exiger_absence_visible(etablissement_id, actor_user_id, role, absence_id)
+            .await?;
         self.accepter_justificatif(DecisionAbsence {
             etablissement_id,
             absence_id,
@@ -9316,9 +9201,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         absence_id: Uuid,
         note: Option<String>,
     ) -> Result<Absence, EntDbError> {
-        if !Self::role_can_trancher_justificatif(role) {
+        if !self
+            .peut_trancher_justificatif(etablissement_id, actor_user_id, role)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
+        self.exiger_absence_visible(etablissement_id, actor_user_id, role, absence_id)
+            .await?;
         self.refuser_justificatif(DecisionAbsence {
             etablissement_id,
             absence_id,
@@ -9379,12 +9269,6 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?)
     }
 
-    pub fn role_can_gerer_signaux_vs(role: &str) -> bool {
-        Role::parse(role)
-            .map(|r| r.can_trancher_justificatif())
-            .unwrap_or(false)
-    }
-
     pub async fn prendre_en_charge_signal_for_actor(
         &self,
         etablissement_id: Uuid,
@@ -9392,7 +9276,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         actor_user_id: Uuid,
         role: &str,
     ) -> Result<SignalAbsence, EntDbError> {
-        if !Self::role_can_gerer_signaux_vs(role) {
+        if !self
+            .peut_trancher_justificatif(etablissement_id, actor_user_id, role)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let current = self
@@ -9400,6 +9287,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .get(etablissement_id, signal_id)
             .await?
             .ok_or(DomainError::NotFound)?;
+        self.exiger_absence_du_perimetre(etablissement_id, actor_user_id, role, current.eleve_id)
+            .await?;
         let updated = plan_prendre_en_charge_signal(
             &current,
             &PrendreEnChargeSignal {
@@ -9434,7 +9323,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         role: &str,
         note: String,
     ) -> Result<SignalAbsence, EntDbError> {
-        if !Self::role_can_gerer_signaux_vs(role) {
+        if !self
+            .peut_trancher_justificatif(etablissement_id, actor_user_id, role)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let current = self
@@ -9442,6 +9334,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .get(etablissement_id, signal_id)
             .await?
             .ok_or(DomainError::NotFound)?;
+        self.exiger_absence_du_perimetre(etablissement_id, actor_user_id, role, current.eleve_id)
+            .await?;
         let updated = plan_clore_signal_absence(
             &current,
             &CloreSignalAbsence {
@@ -9945,6 +9839,15 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let doc = self
             .document_lisible_for_actor(etablissement_id, actor_user_id, role, document_id)
             .await?;
+        self.octets_du_document(role, doc).await
+    }
+
+    /// Le fichier d'un document dont l'appelant a **déjà** contrôlé la lecture (droit propre à son module).
+    pub(crate) async fn octets_du_document(
+        &self,
+        role: &str,
+        doc: EleveDocument,
+    ) -> Result<(EleveDocument, Vec<u8>), EntDbError> {
         let Some(key) = doc.storage_key.as_ref() else {
             return Err(EntDbError::FichierAbsent);
         };
@@ -9971,7 +9874,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Ok((doc, bytes));
         }
         if let Some(bytes) = self
-            .bulletin_du_document_sans_accompagnements(etablissement_id, role, doc.id)
+            .bulletin_du_document_sans_accompagnements(doc.etablissement_id, role, doc.id)
             .await?
         {
             return Ok((doc, bytes));
@@ -12236,58 +12139,15 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             })
             .await?;
 
-        // Accusé SMTP famille (confirmation reçue).
-        let eleve = self
-            .eleves
-            .get(etablissement_id, saved.eleve_id)
-            .await?;
-        let (prenom, nom) = eleve
-            .as_ref()
-            .map(|e| (e.prenom.as_str(), e.nom.as_str()))
-            .unwrap_or(("l'élève", ""));
-        let niveau = saved.niveau.as_deref().unwrap_or("niveau à confirmer");
-        let sujet = format!(
-            "Réinscription confirmée — {prenom} {nom} ({})",
-            saved.annee_scolaire
-        );
-        let corps = format!(
-            "Bonjour,\n\n\
-             Nous avons bien enregistré la confirmation de réinscription de {prenom} {nom} \
-             pour l'année scolaire {} (projection {niveau}).\n\n\
-             Ce message confirme la réception des documents et de l'acompte requis. \
-             Le passage administratif définitif sera traité par l'établissement.\n\n\
-             Cordialement,\nL'établissement",
-            saved.annee_scolaire
-        );
-        let actor_uuid = actor
-            .as_deref()
-            .and_then(|s| Uuid::parse_str(s).ok());
-        let _ = self
-            .notify_parents_mail(
-                etablissement_id,
-                saved.eleve_id,
-                "reinscription_confirmee",
-                &sujet,
-                &corps,
-                "continuum",
-                saved.id,
-                actor_uuid,
-                vec![],
-            )
-            .await;
+        // Accusé à la famille.
+        self.aviser_famille(
+            etablissement_id,
+            saved.eleve_id,
+            &crate::ntf::catalogue::REINSCRIPTION_CONFIRMEE,
+            saved.id,
+        )
+        .await;
         // Accusé push (inclut le parent qui confirme — pas de skip actor).
-        let _ = self
-            .notify_parents_push(
-                etablissement_id,
-                saved.eleve_id,
-                "reinscription_confirmee",
-                &sujet,
-                "Réinscription bien enregistrée — consultez le portail famille.",
-                "continuum",
-                saved.id,
-                None,
-            )
-            .await;
 
         Ok(saved)
     }
@@ -12370,23 +12230,16 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 .get(planned.etablissement_id, planned.eleve_id)
                 .await?
                 .ok_or(DomainError::NotFound)?;
-            if let Some(niveau) =
-                niveau_depuis_classe_ou_mef(eleve.classe.as_deref(), eleve.mef.as_deref())
-            {
-                let regle = self
-                    .sorties
-                    .get_regle_niveau(planned.etablissement_id, &normalize_niveau(&niveau))
-                    .await?;
-                planned = appliquer_regle_niveau_parent(planned, regle.as_ref())?;
-            }
-            if let Some(reg) = eleve.regime.as_deref() {
-                let code = normalize_sortie_regime(reg);
-                let regle = self
-                    .sorties
-                    .get_regle_regime(planned.etablissement_id, &code)
-                    .await?;
-                planned = appliquer_regle_regime_parent(planned, regle.as_ref())?;
-            }
+            let (niveau, regime) = self
+                .regles_eleve(
+                    planned.etablissement_id,
+                    eleve.classe.as_deref(),
+                    eleve.mef.as_deref(),
+                    eleve.regime.as_deref(),
+                )
+                .await?;
+            planned = appliquer_regle_niveau_parent(planned, niveau.as_ref())?;
+            planned = appliquer_regle_regime_parent(planned, regime.as_ref())?;
         }
         self.sorties.upsert_autorisation(&planned).await?;
         if is_parent {
@@ -13553,34 +13406,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await;
 
         // Répercussion famille : un document à signer est une action requise → notifier.
-        let _ = self
-            .notify_parents_mail(
-                planned.etablissement_id,
-                planned.eleve_id,
-                "doc_a_signer",
-                &format!("Document à signer : {}", planned.titre),
-                &format!(
-                    "Un document est à signer dans le portail famille : « {} ».",
-                    planned.titre
-                ),
-                "doc_a_signer",
-                planned.id,
-                Some(planned.publie_par_user_id),
-                Vec::new(),
-            )
-            .await;
-        let _ = self
-            .notify_parents_push(
-                planned.etablissement_id,
-                planned.eleve_id,
-                "doc_a_signer",
-                "Document à signer",
-                &planned.titre,
-                "doc_a_signer",
-                planned.id,
-                Some(planned.publie_par_user_id),
-            )
-            .await;
+        self.aviser_famille(
+            planned.etablissement_id,
+            planned.eleve_id,
+            &crate::ntf::catalogue::DOCUMENT_A_SIGNER,
+            planned.id,
+        )
+        .await;
         Ok(planned)
     }
 
@@ -13847,44 +13679,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
 
             // Répercussion famille : une décision de conseil de classe publiée
             // (visible_famille) est communiquée aux responsables.
-            let mention_lbl = decided.mention.map(|m| m.as_str()).unwrap_or("décision");
-            let eleve = self
-                .eleves
-                .get(decided.etablissement_id, decided.eleve_id)
-                .await?;
-            let (prenom, nom) = eleve
-                .as_ref()
-                .map(|e| (e.prenom.as_str(), e.nom.as_str()))
-                .unwrap_or(("l'élève", ""));
-            let sujet = format!("Conseil de classe — {prenom} {nom}");
-            let corps = format!(
-                "Le conseil de classe de {prenom} {nom} a rendu sa décision ({mention_lbl}). Détail dans le portail famille."
-            );
-            let _ = self
-                .notify_parents_mail(
-                    decided.etablissement_id,
-                    decided.eleve_id,
-                    "conseil_decision",
-                    &sujet,
-                    &corps,
-                    "conseil_classe",
-                    decided.id,
-                    decided.decided_by_user_id,
-                    Vec::new(),
-                )
-                .await;
-            let _ = self
-                .notify_parents_push(
-                    decided.etablissement_id,
-                    decided.eleve_id,
-                    "conseil_decision",
-                    "Décision conseil de classe",
-                    &corps,
-                    "conseil_classe",
-                    decided.id,
-                    decided.decided_by_user_id,
-                )
-                .await;
+            self.aviser_famille(
+                decided.etablissement_id,
+                decided.eleve_id,
+                &crate::ntf::catalogue::CONSEIL_DECISION,
+                decided.id,
+            )
+            .await;
         }
         Ok(decided)
     }
@@ -16692,61 +16493,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     .await?;
             }
 
-            // SMTP + SMS famille (dry-run lab / live si ENT_MAIL_LIVE / ENT_SMS_LIVE).
-            // M0a (D4) : e-mail, SMS et push du carnet ne portent ni titre ni contenu — la
-            // famille consulte l'entrée dans l'ENT, après authentification.
-            let sujet = "Carnet de correspondance : nouvelle entrée".to_string();
-            let corps = "Une nouvelle entrée a été ajoutée au carnet de correspondance de votre \
-                         enfant. Connectez-vous à ScolIA pour la consulter."
-                .to_string();
-            let _ = self
-                .notify_parents_mail(
-                    entree.etablissement_id,
-                    entree.eleve_id,
-                    "carnet",
-                    &sujet,
-                    &corps,
-                    "carnet",
-                    entree.id,
-                    Some(actor),
-                    vec![],
-                )
-                .await;
-            // Socle 8 N0a : même enveloppe neutre que la sanction (ni catégorie ni titre).
-            let prenom_sms = self
-                .eleves
-                .get(entree.etablissement_id, entree.eleve_id)
-                .await
-                .ok()
-                .flatten()
-                .map(|e| e.prenom)
-                .unwrap_or_else(|| "votre enfant".to_string());
-            let sms_body = format!(
-                "Vie scolaire : une information concernant {prenom_sms} vous attend sur ScolIA."
-            );
-            let _ = self
-                .notify_parents_sms(
-                    entree.etablissement_id,
-                    entree.eleve_id,
-                    "carnet",
-                    &sms_body,
-                    "carnet",
-                    entree.id,
-                    Some(actor),
-                )
-                .await;
-            let _ = self
-                .notify_parents_push(
-                    entree.etablissement_id,
-                    entree.eleve_id,
-                    "carnet",
-                    "Carnet de correspondance",
-                    "Nouvelle entrée — ouvrez le portail famille.",
-                    "carnet",
-                    entree.id,
-                    Some(actor),
-                )
-                .await;
+            // La brique porte ENT, push et courriel, sans titre ni contenu hors de l'ENT (M0a D4).
+            self.aviser_famille(
+                entree.etablissement_id,
+                entree.eleve_id,
+                &crate::ntf::catalogue::CARNET_ENTREE,
+                entree.id,
+            )
+            .await;
         }
 
         self.events

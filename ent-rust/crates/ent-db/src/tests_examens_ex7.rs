@@ -52,6 +52,13 @@ async fn ex7_sujets_acces_gel_compromission_impression() {
     assert_eq!(l.iter().filter(|s| s.variante == "standard").map(|s| s.version).collect::<Vec<_>>(), vec![1, 2]);
     assert!(l.iter().any(|s| s.id == s1 && s.etat == "depose") && l.iter().any(|s| s.id == s2));
 
+    // Le délai de gel réglé (2 jours par défaut) signale les versions non gelées d'une épreuve proche.
+    let dans = |j: i32| sqlx::query("UPDATE ent_exa_epreuve SET debut = now() + make_interval(days => $2) WHERE id = $1").bind(ep).bind(j).execute(pool);
+    dans(10).await.unwrap();
+    assert!(ent.examens_sujets_for_actor(etab, adm, "administratif", ep).await.unwrap().iter().all(|s| !s.gel_a_faire));
+    dans(1).await.unwrap();
+    assert!(ent.examens_sujets_for_actor(etab, adm, "administratif", ep).await.unwrap().iter().all(|s| s.gel_a_faire));
+
     // Journal d'accès : chaque ouverture est tracée ; l'auteur n'y a pas accès ; un tiers ne peut pas ouvrir.
     assert!(interdit(ent.examens_sujet_ouvrir_for_actor(etab, cpe, "cpe", s1, false).await));
     assert!(interdit(ent.examens_sujet_ouvrir_for_actor(etab, par, "parent", Uuid::new_v4(), false).await), "sujet inconnu : même réponse qu'interdit");

@@ -24,8 +24,6 @@ use crate::tenant_tx::TenantTx;
 
 /// Seuil de masquage des statistiques : une cellule de moins de 5 est servie sans nombre.
 pub const SEUIL_MASQUAGE: i64 = 5;
-/// Horizon des échéances du tableau du cycle, en jours.
-pub const HORIZON_ECHEANCES: i64 = 60;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct CompteEtape {
@@ -50,6 +48,8 @@ pub struct EcheanceVue {
 pub struct TableauCycle {
     pub dossiers: Vec<CompteEtape>,
     pub echeances: Vec<EcheanceVue>,
+    /// Horizon des échéances listées : le « rappel avant échéance » de l'établissement.
+    pub horizon_jours: i32,
     /// Vrai quand la liste est coupée à 200 : les échéances les plus lointaines manquent.
     pub echeances_tronquees: bool,
     pub versions_a_signer: i64,
@@ -119,12 +119,13 @@ impl PgEnt {
             "SELECT piste, etape, count(*) FROM ent_inc_dossier WHERE etablissement_id = $1 AND etape <> 'clos'
               GROUP BY piste, etape ORDER BY piste, etape")
             .bind(etab).fetch_all(&mut *tx).await.map_err(db)?;
+        let horizon = crate::inclusion_in1::rappel_jours(&mut tx, etab).await?;
         let mut echeances: Vec<(Uuid, Uuid, String, String, String, String, NaiveDate)> = sqlx::query_as(
             "SELECT d.id, d.eleve_id, e.nom, e.prenom, d.piste, d.etape, d.echeance
                FROM ent_inc_dossier d JOIN ent_eleve e ON e.etablissement_id = d.etablissement_id AND e.id = d.eleve_id
               WHERE d.etablissement_id = $1 AND d.etape <> 'clos' AND d.echeance IS NOT NULL AND d.echeance <= $2::date + $3::int
               ORDER BY d.echeance, e.nom, e.prenom LIMIT 201")
-            .bind(etab).bind(jour).bind(HORIZON_ECHEANCES as i32).fetch_all(&mut *tx).await.map_err(db)?;
+            .bind(etab).bind(jour).bind(horizon).fetch_all(&mut *tx).await.map_err(db)?;
         let echeances_tronquees = echeances.len() > 200;
         echeances.truncate(200);
         let c: (i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
@@ -155,6 +156,7 @@ impl PgEnt {
         Ok(TableauCycle {
             dossiers: dossiers.into_iter().map(|(piste, etape, nombre)| CompteEtape { piste, etape, nombre }).collect(),
             echeances_tronquees,
+            horizon_jours: horizon,
             echeances: echeances.into_iter().map(|(dossier_id, eleve_id, nom, prenom, piste, etape, echeance)| EcheanceVue {
                 dossier_id, eleve_id, nom, prenom, piste, etape, echeance, en_retard: echeance < jour }).collect(),
             versions_a_signer: c.0, mesures_non_lues: c.1, mesures_a_relancer: c.2, besoins_en_attente: c.3,

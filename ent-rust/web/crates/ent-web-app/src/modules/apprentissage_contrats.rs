@@ -2,7 +2,9 @@
 //! Le serveur juge les droits (`apprentissage.contrats`, `apprentissage.calendrier`) et toutes les règles ; l'écran déclare. Le jeton
 //! d'un lien employeur n'est montré qu'une fois, à l'ouverture.
 
-use ent_web_api::{ApiError, ContratSuiviApi};
+use ent_web_api::{
+    ApiError, ContratSuiviApi, DesignationMaitre, MaitreApprentissageApi, OptionsAlternanceApi,
+};
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
     Squelette, TonEtat, Variante,
@@ -17,9 +19,32 @@ use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
-use crate::noyau::temps::aujourdhui;
+use crate::noyau::temps::{aujourdhui, date_complete};
 
 pub const ADRESSE_APPRENTISSAGE_CONTRATS: &str = "/web/apprentissage/contrats";
+
+/// Choix d'un calendrier d'alternance : libellé, année, version et état.
+pub fn options_calendriers(o: &OptionsAlternanceApi) -> Vec<(String, String)> {
+    let mut v = vec![(String::new(), "Choisir un calendrier".to_string())];
+    v.extend(o.calendriers.iter().map(|c| {
+        let annee = o
+            .annees
+            .iter()
+            .find(|a| a.id == c.annee_id)
+            .map(|a| format!(", {}", a.libelle))
+            .unwrap_or_default();
+        let etat = if c.publie {
+            "publié"
+        } else {
+            "en préparation"
+        };
+        (
+            c.id.to_string(),
+            format!("{}{annee}, version {} ({etat})", c.libelle, c.version),
+        )
+    }));
+    v
+}
 
 /// Libellé d'une étape du cycle de vie du contrat.
 pub fn libelle_etape(etape: &str) -> &'static str {
@@ -102,11 +127,11 @@ fn UnContrat(contrat: ContratSuiviApi, ecriture: Ecriture) -> impl IntoView {
                 {format!("{} {}", contrat.prenom, contrat.nom)}" "
                 <Badge libelle=libelle_etat_contrat(&contrat.etat) ton=TonEtat::Neutre/>
             </h3>
-            <p>{contrat.diplome_code}" — du "{contrat.debut.to_string()}" au "{contrat.fin.to_string()}</p>
+            <p>{contrat.diplome_code}" — du "{date_complete(contrat.debut).to_lowercase()}" au "{date_complete(contrat.fin).to_lowercase()}</p>
             <Essai contrat=id/>
             <FormEtape contrat=id ecriture=ecriture/>
             <FormAvenant contrat=id ecriture=ecriture/>
-            <FormLien contrat=id/>
+            <Maitres contrat=id ecriture=ecriture/>
             <FormResync contrat=id ecriture=ecriture/>
             <div class="fgc-actions">
                 <Bouton
@@ -296,17 +321,206 @@ fn FormResync(contrat: Uuid, ecriture: Ecriture) -> impl IntoView {
     }
 }
 
+/// Maître encore en mission après la date donnée (une mission close ce jour-là ne reçoit plus de lien).
+pub fn en_mission(m: &MaitreApprentissageApi, jour: chrono::NaiveDate) -> bool {
+    m.au.is_none_or(|au| au > jour)
+}
+
+/// « Jean Martin (jean@exemple.fr) ».
+pub fn libelle_maitre(m: &MaitreApprentissageApi) -> String {
+    let nom = format!("{} {}", m.prenom, m.nom).trim().to_string();
+    match &m.email {
+        Some(e) => format!("{nom} ({e})"),
+        None => nom,
+    }
+}
+
+/// Maîtres d'apprentissage du contrat : liste, déclaration, fin de mission et lien personnel.
 #[component]
-fn FormLien(contrat: Uuid) -> impl IntoView {
-    let personne = RwSignal::new(String::new());
-    let jours = RwSignal::new("30".to_string());
+fn Maitres(contrat: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let maitres = LocalResource::new(move || async move {
+        session::client().apprentissage_maitres(contrat).await
+    });
+    view! {
+        <div class="pile">
+            <h4>"Maître d'apprentissage"</h4>
+            {move || match maitres.get() {
+                None => view! { <Squelette lignes=1 libelle="Chargement…"/> }.into_any(),
+                Some(Err(ApiError::Interdit(_))) => view! { <p class="texte-attenue">"Vous n'avez pas accès aux maîtres d'apprentissage."</p> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| maitres.refetch())/> }.into_any(),
+                Some(Ok(l)) => {
+                    let actifs: Vec<MaitreApprentissageApi> = l
+                        .iter()
+                        .filter(|m| en_mission(m, aujourdhui()))
+                        .cloned()
+                        .collect();
+                    view! {
+                        {if l.is_empty() {
+                            view! { <p>"Aucun maître n'est encore déclaré."</p> }.into_any()
+                        } else {
+                            view! {
+                                <ul class="stg-liste">
+                                    {l.into_iter().map(|m| view! { <LigneMaitre maitre=m ecriture=ecriture/> }).collect_view()}
+                                </ul>
+                            }.into_any()
+                        }}
+                        <DeclarerMaitre contrat=contrat ecriture=ecriture actifs=actifs.clone()/>
+                        <FormLien contrat=contrat maitres=actifs/>
+                    }.into_any()
+                }
+            }}
+        </div>
+    }
+}
+
+#[component]
+fn LigneMaitre(maitre: MaitreApprentissageApi, ecriture: Ecriture) -> impl IntoView {
+    let id = maitre.id;
+    let actif = maitre.au.is_none();
+    let periode = match maitre.au {
+        Some(au) => format!(
+            "du {} au {}",
+            date_complete(maitre.du).to_lowercase(),
+            date_complete(au).to_lowercase()
+        ),
+        None => format!("depuis le {}", date_complete(maitre.du).to_lowercase()),
+    };
+    view! {
+        <li>
+            {libelle_maitre(&maitre)}", "{periode}" "
+            {actif.then(|| view! {
+                <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    ecriture.lancer(async move {
+                        session::client().apprentissage_terminer_maitre(id, aujourdhui()).await?;
+                        Ok("Mission terminée ; ses liens ouverts sont révoqués.".to_string())
+                    });
+                })>"Terminer sa mission aujourd'hui"</Bouton>
+            })}
+        </li>
+    }
+}
+
+#[component]
+fn DeclarerMaitre(
+    contrat: Uuid,
+    ecriture: Ecriture,
+    actifs: Vec<MaitreApprentissageApi>,
+) -> impl IntoView {
+    let contacts = LocalResource::new(move || async move {
+        session::client()
+            .apprentissage_contacts_employeur(contrat)
+            .await
+    });
+    let contact = RwSignal::new(String::new());
+    let nom = RwSignal::new(String::new());
+    let prenom = RwSignal::new(String::new());
+    let email = RwSignal::new(String::new());
+    let du = RwSignal::new(aujourdhui().to_string());
+    let remplace = RwSignal::new(false);
     let erreur = RwSignal::new(None::<String>);
-    let jeton = RwSignal::new(None::<String>);
+    let en_cours: Vec<Uuid> = actifs
+        .iter()
+        .filter(|m| m.au.is_none())
+        .map(|m| m.id)
+        .collect();
+    let a_remplacer = !en_cours.is_empty();
+    let en_cours = StoredValue::new(en_cours);
     let soumettre = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        let p = match uuid_saisi(&personne.get_untracked()) {
-            Ok(p) => p,
+        let d = match date_saisie(&du.get_untracked()) {
+            Ok(d) => d,
             Err(m) => return erreur.set(Some(m)),
+        };
+        let choix = contact.get_untracked();
+        let designation = match Uuid::parse_str(&choix) {
+            Ok(c) => DesignationMaitre::Contact(c),
+            Err(_) => {
+                let (n, p, e) = (
+                    nom.get_untracked(),
+                    prenom.get_untracked(),
+                    email.get_untracked(),
+                );
+                if n.trim().is_empty() {
+                    return erreur.set(Some(
+                        "Choisissez un contact ou saisissez au moins le nom.".to_string(),
+                    ));
+                }
+                DesignationMaitre::Saisi {
+                    nom: n,
+                    prenom: p,
+                    email: (!e.trim().is_empty()).then(|| e.trim().to_string()),
+                }
+            }
+        };
+        erreur.set(None);
+        let anciens = if remplace.get_untracked() {
+            en_cours.get_value()
+        } else {
+            Vec::new()
+        };
+        ecriture.lancer(async move {
+            // Le nouveau maître d'abord : un refus ne laisse jamais le contrat sans personne.
+            session::client()
+                .apprentissage_declarer_maitre(contrat, &designation, d)
+                .await?;
+            for ancien in anciens {
+                session::client()
+                    .apprentissage_terminer_maitre(ancien, d)
+                    .await?;
+            }
+            Ok("Maître d'apprentissage déclaré.".to_string())
+        });
+    };
+    view! {
+        <details>
+            <summary>"Déclarer un maître d'apprentissage"</summary>
+            <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                {move || match contacts.get() {
+                    Some(Ok(l)) if !l.is_empty() => {
+                        let mut options = vec![(String::new(), "Saisir un autre nom".to_string())];
+                        options.extend(l.into_iter().map(|c| {
+                            let fonction = c.fonction.map(|f| format!(", {f}")).unwrap_or_default();
+                            (c.id.to_string(), format!("{} {}{fonction}", c.prenom, c.nom))
+                        }));
+                        view! { <Selection id=format!("ma-c-{contrat}") libelle="Contact de l'entreprise" valeur=contact options=options/> }.into_any()
+                    }
+                    _ => ().into_any(),
+                }}
+                <div hidden=move || !contact.get().is_empty()>
+                    <ChampTexte id=format!("ma-n-{contrat}") libelle="Nom" valeur=nom/>
+                    <ChampTexte id=format!("ma-p-{contrat}") libelle="Prénom" valeur=prenom/>
+                    <ChampTexte id=format!("ma-e-{contrat}") libelle="Courriel" valeur=email aide="Facultatif."/>
+                </div>
+                <ChampTexte id=format!("ma-d-{contrat}") libelle="À partir du" valeur=du aide="AAAA-MM-JJ" requis=true/>
+                {a_remplacer.then(|| view! {
+                    <label>
+                        <input type="checkbox" prop:checked=move || remplace.get() on:change=move |ev| remplace.set(event_target_checked(&ev))/>
+                        " Remplace le maître actuel (sa mission s'arrête à cette date)"
+                    </label>
+                })}
+                {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                <div class="fgc-actions"><Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Déclarer"</Bouton></div>
+            </form>
+        </details>
+    }
+}
+
+#[component]
+fn FormLien(contrat: Uuid, maitres: Vec<MaitreApprentissageApi>) -> impl IntoView {
+    let options: Vec<(String, String)> = maitres
+        .iter()
+        .map(|m| (m.personne_id.to_string(), libelle_maitre(m)))
+        .collect();
+    let personne = RwSignal::new(options.first().map(|o| o.0.clone()).unwrap_or_default());
+    let aucun = options.is_empty();
+    let options = StoredValue::new(options);
+    let jours = RwSignal::new("30".to_string());
+    let erreur = RwSignal::new(None::<String>);
+    let lien = RwSignal::new(None::<String>);
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let Ok(p) = Uuid::parse_str(&personne.get_untracked()) else {
+            return erreur.set(Some("Choisissez le maître d'apprentissage.".to_string()));
         };
         let Ok(j) = jours.get_untracked().trim().parse::<i64>() else {
             return erreur.set(Some("Durée en jours attendue (1 à 180).".to_string()));
@@ -317,7 +531,11 @@ fn FormLien(contrat: Uuid) -> impl IntoView {
                 .apprentissage_ouvrir_lien(contrat, p, j)
                 .await
             {
-                Ok(l) => jeton.set(Some(l.jeton)),
+                Ok(l) => {
+                    // Lue dans le navigateur au clic, jamais pendant le rendu serveur.
+                    let origine = window().location().origin().unwrap_or_default();
+                    lien.set(Some(adresse_maitre(&origine, &l.jeton)));
+                }
                 Err(_) => erreur.set(Some("Le lien n'a pas pu être ouvert.".to_string())),
             }
         });
@@ -325,32 +543,44 @@ fn FormLien(contrat: Uuid) -> impl IntoView {
     view! {
         <details>
             <summary>"Ouvrir un lien pour le maître d'apprentissage"</summary>
-            <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
-                <ChampTexte id=format!("li-p-{contrat}") libelle="Identifiant de la personne" valeur=personne requis=true/>
-                <ChampTexte id=format!("li-j-{contrat}") libelle="Valable (jours)" valeur=jours inputmode="numeric" requis=true/>
-                {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
-                <div class="fgc-actions"><Bouton variante=Variante::Secondaire soumettre=true>"Ouvrir le lien"</Bouton></div>
-            </form>
-            {move || jeton.get().map(|j| view! {
-                <Alerte niveau=Niveau::Avertissement titre="Jeton à transmettre maintenant">
-                    <p>"Ce jeton ne sera plus affiché. Il ouvre uniquement le livret de cet apprenti, sans compte."</p>
-                    <p><code>{j}</code></p>
+            {if aucun {
+                view! { <p>"Déclarez d'abord le maître d'apprentissage."</p> }.into_any()
+            } else {
+                view! {
+                    <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                        <Selection id=format!("li-p-{contrat}") libelle="Maître d'apprentissage" valeur=personne options=options.get_value()/>
+                        <ChampTexte id=format!("li-j-{contrat}") libelle="Valable (jours)" valeur=jours inputmode="numeric" requis=true/>
+                        {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                        <div class="fgc-actions"><Bouton variante=Variante::Secondaire soumettre=true>"Ouvrir le lien"</Bouton></div>
+                    </form>
+                }.into_any()
+            }}
+            {move || lien.get().map(|l| view! {
+                <Alerte niveau=Niveau::Avertissement titre="Lien à transmettre maintenant">
+                    <p>"Ce lien ne sera plus affiché. Copiez son adresse et envoyez-la au maître d'apprentissage : sans compte, il y lit l'assiduité, les visites, les entretiens et le livret de cet apprenti, et peut les confirmer, signer et compléter."</p>
+                    <p><input class="edtd-lien" type="text" readonly=true aria-label="Lien du maître d'apprentissage" prop:value=l/></p>
                 </Alerte>
             })}
         </details>
     }
 }
 
+/// Adresse complète, à envoyer telle quelle, de la page publique du maître d'apprentissage.
+fn adresse_maitre(origine: &str, jeton: &str) -> String {
+    format!("{origine}/web/maitre-apprentissage/{jeton}")
+}
+
 #[component]
 fn Calendrier() -> impl IntoView {
+    let options =
+        LocalResource::new(|| async { session::client().apprentissage_options_alternance().await });
     let ecr = Ecriture::nouveau(Callback::new(|_| {}));
     let id = RwSignal::new(String::new());
     let taux = RwSignal::new(None::<String>);
     let erreur = RwSignal::new(None::<String>);
     let publier = move |_| {
-        let c = match uuid_saisi(&id.get_untracked()) {
-            Ok(c) => c,
-            Err(m) => return erreur.set(Some(m)),
+        let Ok(c) = Uuid::parse_str(&id.get_untracked()) else {
+            return erreur.set(Some("Choisissez un calendrier.".to_string()));
         };
         erreur.set(None);
         ecr.lancer(async move {
@@ -361,9 +591,8 @@ fn Calendrier() -> impl IntoView {
         });
     };
     let voir_taux = move |_| {
-        let c = match uuid_saisi(&id.get_untracked()) {
-            Ok(c) => c,
-            Err(m) => return erreur.set(Some(m)),
+        let Ok(c) = Uuid::parse_str(&id.get_untracked()) else {
+            return erreur.set(Some("Choisissez un calendrier.".to_string()));
         };
         erreur.set(None);
         leptos::task::spawn_local(async move {
@@ -390,7 +619,10 @@ fn Calendrier() -> impl IntoView {
         <section class="fgc-section" aria-labelledby="ct-cal">
             <h2 id="ct-cal" class="vs-section-titre">"Calendrier d'alternance"</h2>
             <p>"Un calendrier se publie une fois : une correction crée une nouvelle version. "<a href="/web/apprentissage/calendrier">"Créer, modifier ou ajouter une exception"</a>"."</p>
-            <ChampTexte id="cal-id" libelle="Identifiant du calendrier" valeur=id/>
+            {move || match options.get() {
+                Some(Ok(o)) => view! { <Selection id="cal-id" libelle="Calendrier" valeur=id options=options_calendriers(&o)/> }.into_any(),
+                _ => ().into_any(),
+            }}
             {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
             <div class="fgc-actions">
                 <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(publier)>"Publier"</Bouton>

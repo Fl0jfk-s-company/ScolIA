@@ -23,6 +23,7 @@ mod stages_attestation;
 mod stages_college;
 mod stages_incidents;
 mod stages_mobilite;
+mod stages_offres;
 mod stages_pilotage;
 mod stages_visites;
 mod traductions;
@@ -42,7 +43,9 @@ mod agenda_sessions;
 mod agenda_suite;
 mod appel;
 mod apprentissage_calendrier;
+mod apprentissage_financement;
 mod apprentissage_imports;
+mod apprentissage_maitre;
 mod apprentissage_mineurs;
 mod apprentissage_qualite;
 mod apprentissage_suivi;
@@ -100,6 +103,7 @@ mod discipline_d3;
 mod discipline_d4;
 pub mod discipline_d5;
 mod discipline_d7;
+mod plan_classe;
 pub use discipline_d7::effacement as discipline_effacement;
 mod bilans_cycle;
 mod discipline_d8;
@@ -180,6 +184,8 @@ pub use inclusion::{
     SignatureVersionInclusion, VersionInclusion, VersionResumeInclusion,
 };
 mod echanges_ecrans;
+mod referentiels_globaux;
+pub use referentiels_globaux::{AdresseRef, CommuneRef};
 pub mod inclusion_dispositifs;
 pub mod inclusion_pilotage;
 pub mod inclusion_reprise;
@@ -227,6 +233,7 @@ pub use accords_reglages::*;
 mod activation_lettre;
 mod messagerie_actions;
 mod messagerie_boites;
+mod reglages_domaines;
 mod support_aide;
 mod surete;
 mod surete_registre;
@@ -241,9 +248,12 @@ pub use visio::{
     ParticipantSalleVisio, SalleDuJourVisio,
 };
 mod caisse_guichet;
+mod ntf_envois;
 mod ntf_natures;
 mod orientation;
+pub use ntf_envois::*;
 pub use ntf_natures::NatureAvis;
+mod obligations;
 mod orientation_affelnet;
 mod orientation_devenir;
 mod orientation_fiches;
@@ -420,7 +430,13 @@ mod voyages_cuisine;
 mod voyages_engagement;
 mod voyages_equipe;
 mod voyages_fil;
+mod voyages_reprise;
 pub use voyages_fil::{FilDto, FilFamilleDto, NouvellePublication, PhotoFilDto, PublicationFilDto};
+pub use voyages_reprise::{
+    ControleRepriseDto, EcartRepriseDto, LigneBasculeDto, ParticipantRepriseDto, RapportSejoursDto,
+};
+mod reprise_fichiers;
+mod reprise_suivi;
 pub mod sso;
 mod voyages_documents;
 mod voyages_familles;
@@ -649,7 +665,16 @@ pub use accueil_public::{
     adresse_export_portes_ouvertes, adresse_planning_portes_ouvertes, ClientAccueilPublic,
 };
 pub use apprentissage_calendrier::{CalendrierAlternanceApi, JourAlternanceApi};
+pub use apprentissage_financement::{
+    AFacturerApi, BaremeNpecApi, CertificatRealisationApi, DossierFinancementApi, EcheanceCfaApi,
+    FacturationGroupeeApi, FactureCfaApi, LigneRecapApi, MaintienCfaApi, RecapEmployeurApi,
+    ReclamationCfaApi, ReglageFinancementApi, RetenueApi, SansEmployeurApi,
+};
 pub use apprentissage_imports::{EcartImportApi, LigneImportApi, LigneImportEnvoi};
+pub use apprentissage_maitre::{
+    AccueilMaitreApi, EntretienMaitreApi, LigneLivretMaitreApi, LigneSemaineApi,
+    SaisieLivretMaitre, SemaineMaitreApi, VisiteMaitreApi,
+};
 pub use apprentissage_mineurs::{
     AptitudeJeune, AtelierReglementeApi, CibleAtelierApi, ConformiteAtelier, InscritAtelierApi,
     PersonneInterneApi,
@@ -659,22 +684,26 @@ pub use apprentissage_qualite::{
     ReunionPerfectionnementApi, VersementTaxeApi,
 };
 pub use apprentissage_suivi::{
-    AlerteApprentissage, ContratSuiviApi, DerogationTravaux, EchangeCfa, EcheanceDerogation,
-    EssaiApprentissage, ExportCfa, IndicateurPublieApi, IndicateursCalcules, LienOuvert,
+    AlerteApprentissage, AnneeOptionApi, CalendrierOptionApi, ContactEmployeurApi, ContratSuiviApi,
+    DerogationTravaux, DesignationMaitre, EchangeCfa, EcheanceDerogation,
+    EmployeurApprentissageApi, EssaiApprentissage, ExportCfa, GroupeOptionApi, IndicateurPublieApi,
+    IndicateursCalcules, LienOuvert, MaitreApprentissageApi, OptionsAlternanceApi,
     ReferentApprentissage, StatutEffectif, TauxCentreApi,
 };
 pub use bourses::{
-    AideFamille, AidesFamille, AttributionAide, BilanRelances, CampagneBourse, CompteCandidat,
-    ConsultationCommission, DeliberationFonds, DemandeFonds, DemandeFondsCommission,
-    DemandeFondsFamille, DispositifAide, DossierBourse, DossierBourseFamille, DossierIncomplet,
-    EcheanceBourse, EcheanceBourseFamille, EchelonPilotage, FondsBourse, FondsCommission,
-    LigneBaremeBourse, MembreCommission, PilotageBourses, PrimeBourse, PrimeFamille,
-    QuotientBourse, RecoursBourse, ReglageMontantsBourse,
+    lien_piece_bourse, AideFamille, AidesFamille, AttributionAide, BilanRelances, CampagneBourse,
+    CompteCandidat, ConsultationCommission, DeliberationFonds, DemandeFonds,
+    DemandeFondsCommission, DemandeFondsFamille, DispositifAide, DossierBourse,
+    DossierBourseFamille, DossierIncomplet, EcheanceBourse, EcheanceBourseFamille, EchelonPilotage,
+    FondsBourse, FondsCommission, LigneBaremeBourse, MembreCommission, PieceBourse,
+    PilotageBourses, PrimeBourse, PrimeFamille, QuotientBourse, RecoursBourse,
+    ReglageMontantsBourse,
 };
 pub use discipline_d2::quotidien as discipline_quotidien;
+pub use discipline_d2::TypePunitionSaisie;
 pub use echanges_ecrans::{
-    lien_export_onde, lien_export_oneroster, lien_export_parcoursup, lien_export_periode,
-    lien_export_sds,
+    lien_export_apple, lien_export_onde, lien_export_oneroster, lien_export_parcoursup,
+    lien_export_periode, lien_export_sds, lien_reversibilite,
 };
 pub use ent_types::acces_traces as acces_traces_types;
 pub use ent_types::accueil_public as types_accueil_public;
@@ -733,6 +762,7 @@ pub use ent_types::inscriptions_decisions as types_inscriptions_decisions;
 pub use ent_types::inscriptions_pieces as types_inscriptions_pieces;
 pub use ent_types::invitations as types_invitations;
 pub use ent_types::partenariats as types_partenariats;
+pub use ent_types::plan_classe as plan_classe_types;
 pub use ent_types::portail as types_portail;
 pub use ent_types::referentiel::{
     ClasseDetailDto as ClasseDetailApi, ClasseDto as ClasseApi, EleveClasseDto as EleveClasseApi,
@@ -800,6 +830,7 @@ pub use postbac_crous::{
     BoursierSuiviApi, MaDemandeBourseApi, MonDossierBourseApi, MonInformationBourseApi,
     PersonneBourseApi, ReglageBourseApi, ResumeListeCrousApi,
 };
+pub use reglages_domaines::{ParametreSuiviDto, ReglagesVisioDto};
 pub use suivi::{
     AAppliquerDto, AccesMajeurDto, AdulteProposableDto, BudgetFondsDto, CommunicationRecueDto,
     DestructionDto, DetailDemandeDto, DetailPreoccupationDto, DossierDetailDto,
@@ -808,6 +839,7 @@ pub use suivi::{
     RdvEleveDto, ReponseDemandeDto, RetourIpDto, RetourSaisieDto, SituationVeilleDto,
     StatutPreoccupationDto, SuitesIpDto, SuiviPsyDto, TransmissionIpDto, VersionIpDto,
 };
+pub use surete::{RegleSortieNiveau, RegleSortieRegime};
 
 /// Issue d'une connexion par mot de passe.
 #[derive(Clone, Debug, PartialEq)]

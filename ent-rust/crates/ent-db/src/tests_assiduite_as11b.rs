@@ -90,7 +90,8 @@ async fn as11b_registre_periode_statistiques_employeur() {
     let c4b = s.classes.iter().find(|x| x.classe == "4B").expect("classe 4B");
     assert!(c4b.demi_journees_absence >= 3 && c4b.dont_non_justifiees >= 2 && c4b.eleves_concernes >= 1);
     assert_eq!((c4b.demi_journees_classe, c4b.taux), (0, None));
-    assert!(s.niveaux.iter().any(|n| n.niveau == "4"));
+    // Le niveau est celui de la fiche de la classe (référentiel), pas un chiffre tiré de son nom.
+    assert!(s.niveaux.iter().any(|n| n.niveau == "4e"));
     assert!(s.jours.iter().any(|j| j.matin + j.apres_midi > 0));
     let json = serde_json::to_string(&s).unwrap();
     assert!(!json.contains("Harry") && !json.contains("Hermione") && !json.contains("Potter"), "aucun nom d'élève dans les statistiques");

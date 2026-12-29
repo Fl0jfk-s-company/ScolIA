@@ -435,14 +435,28 @@ private fun decoderReduite(octets: ByteArray): Bitmap? {
 @Composable
 private fun VisionneusePiece(modele: AppModele, piece: MsgPiece, retour: () -> Unit) {
     val client = modele.client!!
+    Visionneuse(modele, piece.id, piece.nom, piece.mimeType, "Retour au message", { client.octetsPieceMessage(piece.id) }, retour)
+}
+
+/** Lecture en mémoire d'un fichier joint (message, travail du cahier) : PDF, image ou texte. */
+@Composable
+internal fun Visionneuse(
+    modele: AppModele,
+    cle: String,
+    nom: String,
+    mimeType: String,
+    libelleRetour: String,
+    charger: suspend () -> ByteArray,
+    retour: () -> Unit,
+) {
     val contexte = LocalContext.current
     val largeur = contexte.resources.displayMetrics.widthPixels
-    var etat by remember(piece.id) { mutableStateOf<EtatPiece>(EtatPiece.Chargement) }
-    LaunchedEffect(piece.id) {
+    var etat by remember(cle) { mutableStateOf<EtatPiece>(EtatPiece.Chargement) }
+    LaunchedEffect(cle) {
         etat = try {
-            val octets = client.octetsPieceMessage(piece.id)
+            val octets = charger()
             withContext(Dispatchers.IO) {
-                when (PiecesMessage.genre(piece.mimeType)) {
+                when (PiecesMessage.genre(mimeType)) {
                     GenrePiece.PDF -> EtatPiece.Images(rendre(contexte, octets, largeur))
                     GenrePiece.IMAGE -> decoderReduite(octets)
                         ?.let { EtatPiece.Images(listOf(it)) } ?: EtatPiece.Echec(PiecesMessage.ILLISIBLE)
@@ -464,8 +478,8 @@ private fun VisionneusePiece(modele: AppModele, piece: MsgPiece, retour: () -> U
         }
     }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = retour, modifier = Modifier.heightIn(min = 48.dp)) { Text("Retour au message") }
-        Titre(piece.nom)
+        OutlinedButton(onClick = retour, modifier = Modifier.heightIn(min = 48.dp)) { Text(libelleRetour) }
+        Titre(nom)
         when (val e = etat) {
             EtatPiece.Chargement -> Text("Ouverture de la pièce jointe…")
             is EtatPiece.Echec -> MessageErreur(e.message)

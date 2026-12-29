@@ -75,6 +75,13 @@ pub mod discipline_d6;
 pub mod discipline_d8;
 pub mod discipline_d9;
 pub mod discipline_d10;
+pub mod envoi_ddfip;
+pub mod reversibilite;
+pub mod registre_accessibilite;
+pub mod pcs_responsables;
+pub mod constat_effectifs;
+pub mod honorabilite;
+pub mod listes_mairie;
 pub mod prevention;
 pub mod discipline_d13;
 mod vie_scolaire;
@@ -443,6 +450,7 @@ pub mod accords_signature;
 pub mod accords_traduction;
 pub mod frm_moteur;
 mod frm_service;
+mod frm_relances;
 pub mod frm_anonyme;
 pub mod frm_resultats;
 pub mod frm_reponse;
@@ -585,9 +593,11 @@ pub use msg_m5::{
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::note_repo;
 pub mod cahier;
+mod plan_classe;
 pub mod cahier_c10;
 pub mod cahier_c2;
 mod cahier_c2_travaux;
+mod cahier_c2_pieces;
 pub mod cahier_c3;
 pub mod cahier_c4;
 pub mod cahier_c5;
@@ -884,6 +894,7 @@ pub mod suivi_so7;
 pub mod suivi_so9;
 /// Socle 36, lot SO11 : conservation, destruction à l'échéance, journal des destructions, rejeu.
 pub mod suivi_so11;
+pub mod suivi_so12;
 pub mod postbac_pba6;
 pub mod postbac_pba7;
 pub mod postbac_pba8;
@@ -891,6 +902,10 @@ pub mod postbac_pba9;
 pub mod postbac_pba10;
 pub mod postbac_pba12;
 pub mod postbac_pba13_14;
+pub mod cfa_calcul;
+pub mod cfa_financement;
+pub mod cfa_suivi;
+mod comptabilite_faits_cfa;
 mod paie_rh2;
 pub mod comptabilite;
 mod comptabilite_analytique;
@@ -1013,6 +1028,7 @@ pub mod structure_calendrier;
 pub mod calendrier_ics;
 pub mod echanges_memoire;
 pub mod echanges_ecrans;
+pub mod finances_periodes;
 pub mod referentiels_globaux;
 pub mod maquette;
 pub mod structure_etab;
@@ -1188,6 +1204,7 @@ mod suivi_inscriptions;
 mod options_reconduites;
 pub mod imports;
 pub mod imports_sts;
+pub mod reprise_fichiers;
 // Finances reliées (socle 2, lot S2-9).
 pub mod facturation_comptes;
 pub mod facturation_grilles;
@@ -1287,6 +1304,10 @@ mod stages_suivi;
 mod stages_visites;
 mod stages_college;
 mod stages_mobilite;
+mod stages_accueil;
+mod stages_avenants;
+mod stages_offres;
+mod stages_reprise;
 mod stages_pilotage;
 mod stages_reglementaire;
 #[allow(unused_imports)]
@@ -1675,6 +1696,8 @@ mod tests_stages_st1a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_stages_st1b;
 #[cfg(all(test, feature = "labo"))]
+mod tests_stages_offres;
+#[cfg(all(test, feature = "labo"))]
 mod tests_stages_convention;
 #[cfg(all(test, feature = "labo"))]
 mod tests_stages_suivi;
@@ -1719,6 +1742,8 @@ mod tests_discipline_d10;
 #[cfg(all(test, feature = "labo"))]
 mod tests_prevention;
 #[cfg(all(test, feature = "labo"))]
+mod tests_obligations;
+#[cfg(all(test, feature = "labo"))]
 mod tests_discipline_d13;
 #[cfg(all(test, feature = "labo"))]
 mod tests_notifications_n0a;
@@ -1742,6 +1767,8 @@ mod tests_notifications_l6b;
 mod tests_notifications_l6c1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_notifications_l6c2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_l6d;
 #[cfg(all(test, feature = "labo"))]
 mod tests_notifications_modules;
 #[cfg(all(test, feature = "labo"))]
@@ -1950,6 +1977,8 @@ mod tests_imports_epreuves_familles;
 mod tests_imports_epreuves_reprise;
 #[cfg(all(test, feature = "labo"))]
 mod tests_imports_rentree;
+#[cfg(all(test, feature = "labo"))]
+mod tests_reprise_fichiers;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions_i2;
 #[cfg(all(test, feature = "labo"))]
@@ -2257,7 +2286,11 @@ mod tests_suivi_so2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_suivi_so3;
 #[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so12;
+#[cfg(all(test, feature = "labo"))]
 mod tests_suivi_so4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_reglages_figes;
 #[cfg(all(test, feature = "labo"))]
 mod tests_suivi_so5;
 #[cfg(all(test, feature = "labo"))]
@@ -2278,6 +2311,8 @@ mod tests_postbac_pba9_pba10;
 mod tests_postbac_pba8;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba12;
+#[cfg(all(test, feature = "labo"))]
+mod tests_cfa;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba13_14;
 #[cfg(all(test, feature = "labo"))]

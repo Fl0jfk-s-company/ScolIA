@@ -46,6 +46,7 @@ pub const TACHES: &[Tache] = &[
     t("droits_destruction_pieces_tache", "rgp_demande_identite"),
     t("ia_conversations_purger_tous", "ent_ia_conversation"),
     t("brouillon_purger_tous", "ent_brouillon_action"),
+    t("reprise_essais_purger_tous", "ent_repf_ligne"),
     t("accueil_tache", "ent_accueil_visite"),
     t("espaces_tache_tous_etablissements", "ent_espace_element"),
     t("passages_quotidiens", "ent_sortie_argent_export"),
@@ -210,6 +211,10 @@ pub(crate) async fn durees_appliquees_tx(
                     jours(i64::from(ia.clamp(1, 30)))
                 ),
                 "ent_brouillon_action" => "Actions proposées par l'assistant et jamais confirmées : à leur expiration".into(),
+                "ent_repf_ligne" => format!(
+                    "Reprise d'un ancien logiciel, essais jamais repris et lignes écartées : {}",
+                    jours(crate::reprise_fichiers::ESSAI_CONSERVE_JOURS)
+                ),
                 "ent_accueil_visite" => format!(
                     "Visiteurs inscrits à l'accueil : noms effacés après {} mois",
                     crate::accueil_ac0::ANONYMISATION_MOIS

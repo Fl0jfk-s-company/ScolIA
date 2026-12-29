@@ -764,6 +764,7 @@ dependencies = [
  "ent-types",
  "ent-verif",
  "ent-visio",
+ "hmac",
  "serde",
  "serde_json",
  "sha2",

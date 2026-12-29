@@ -962,6 +962,7 @@ dependencies = [
  "ent-sms",
  "ent-types",
  "ent-visio",
+ "hmac",
  "serde",
  "serde_json",
  "sha2",

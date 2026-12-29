@@ -5,10 +5,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import fr.scolia.mobile.app.AppModele
@@ -31,6 +39,10 @@ import fr.scolia.mobile.core.PeriodeStatutMobile
 import fr.scolia.mobile.core.monCalendrierAlternance
 import fr.scolia.mobile.core.monStatutApprenant
 import fr.scolia.mobile.core.monLivret
+import fr.scolia.mobile.core.RecapEmployeurMobile
+import fr.scolia.mobile.core.mesRecapsEmployeur
+import fr.scolia.mobile.core.signalerRecapEmployeur
+import kotlinx.coroutines.launch
 
 // Apprentissage (socle 51), lecture seule : l'apprenti suit son contrat, ses visites, ses entretiens et son livret ; le formateur voit
 // les contrats suivis et les alertes. Aucune saisie ici : tout ce qui écrit reste sur le web (D-003). 403 et 404 sans oracle.
@@ -70,10 +82,51 @@ private fun MesContrats(modele: AppModele) {
         if (jours.isEmpty()) Text("Aucun calendrier publié pour le moment.")
         jours.forEach { j -> Ligne(dateFr(j.jour), null, droite = Apprentissage.libelleLieu(j.lieu)) }
     }
+    MesRecaps(modele)
     Chargeur("apprentissage-mes-contrats", modele::sessionPerdue, { directe(sansOracle<List<MonContrat>>(emptyList()) { client.mesContratsApprentissage() }) }) { liste, _ ->
         if (liste.isEmpty()) Text("Aucun contrat d'apprentissage.")
         liste.forEach { c -> UnContrat(modele, c) }
     }
+}
+
+/** Ce qui part à l'employeur : l'apprenti le voit avant l'envoi et peut signaler une erreur. */
+@Composable
+private fun MesRecaps(modele: AppModele) {
+    val client = modele.client!!
+    var version by remember { mutableIntStateOf(0) }
+    Text("Envoyé à mon employeur", style = MaterialTheme.typography.titleSmall)
+    Chargeur("apprentissage-recaps-$version", modele::sessionPerdue, { directe(sansOracle<List<RecapEmployeurMobile>>(emptyList()) { client.mesRecapsEmployeur() }) }) { liste, _ ->
+        if (liste.isEmpty()) Text("Aucun récapitulatif pour le moment.")
+        liste.forEach { r -> UnRecap(modele, r) { version++ } }
+    }
+}
+
+@Composable
+private fun UnRecap(modele: AppModele, r: RecapEmployeurMobile, apres: () -> Unit) {
+    val client = modele.client!!
+    val portee = rememberCoroutineScope()
+    var texte by remember(r.id) { mutableStateOf("") }
+    var message by remember(r.id) { mutableStateOf<String?>(null) }
+    Ligne("Semaine du ${dateFr(r.du)}", Apprentissage.libelleRecap(r))
+    if (r.lignes.isEmpty()) Text("Aucune absence.")
+    r.lignes.forEach { l ->
+        Ligne("${dateFr(l.jour)} ${Apprentissage.libelleDemiJournee(l.periode)}", "${l.minutesManquees} min", droite = if (l.justifiee) "Justifiée" else "Non justifiée")
+    }
+    if (r.valideLe == null) {
+        OutlinedTextField(value = texte, onValueChange = { if (it.length <= 500) texte = it }, label = { Text("Signaler une erreur") })
+        Button(enabled = texte.isNotBlank(), onClick = {
+            portee.launch {
+                try {
+                    client.signalerRecapEmployeur(r.id, texte.trim())
+                    message = "Erreur signalée."
+                    apres()
+                } catch (e: ErreurApi) {
+                    message = "Le signalement n'a pas pu être envoyé."
+                }
+            }
+        }) { Text("Envoyer") }
+    }
+    message?.let { Text(it) }
 }
 
 @Composable

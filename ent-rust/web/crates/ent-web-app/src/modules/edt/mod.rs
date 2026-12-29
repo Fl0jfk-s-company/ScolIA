@@ -36,6 +36,17 @@ pub fn PageEmploiDuTemps() -> impl IntoView {
             Ok::<_, ApiError>(jours)
         }
     });
+    // Élève en stage ou accueilli au lycée : le dire, plutôt que de montrer des journées vides sans un mot.
+    let stage = LocalResource::new(move || {
+        let l = lundi.get();
+        async move {
+            let fin = l + chrono::Days::new(6);
+            session::client()
+                .edt_mes_jours_de_stage(l, fin)
+                .await
+                .unwrap_or_default()
+        }
+    });
     let adresse = move |decalage: i64| {
         let cible = semaine_voisine(lundi.get(), decalage).unwrap_or_else(|| lundi.get());
         format!("{}?semaine={}", navigation::EMPLOI_DU_TEMPS, cible)
@@ -59,6 +70,11 @@ pub fn PageEmploiDuTemps() -> impl IntoView {
                 </a>
             </nav>
         </EnTetePage>
+        {move || stage.get().filter(|j| !j.is_empty()).map(|j| view! {
+            <ul class="edt-stage" aria-label="Jours de stage de la semaine">
+                {j.into_iter().map(|j| view! { <li>{format!("{} : {}", date_longue(j.jour), j.libelle)}</li> }).collect_view()}
+            </ul>
+        })}
         {move || match semaine.get() {
             None => view! { <Squelette lignes=5 libelle="Chargement de l'emploi du temps…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| semaine.refetch())/> }.into_any(),

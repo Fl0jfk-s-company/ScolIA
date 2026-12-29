@@ -168,8 +168,9 @@ impl SaisieRegle {
             && (1..=600).contains(&self.seuil_minutes)
             // L131-8 : signalement obligatoire à quatre demi-journées dans le mois ; plus tôt est permis, plus tard non.
             && (1..=4).contains(&self.seuil_signalement_demi_journees)
-            && (0..=240).contains(&self.delai_consolidation_min)
-            && (0..=240).contains(&self.delai_verification_min)
+            // R131-5 : l'avis part au plus 30 minutes après ; un délai de vérification nul n'aurait pas de sens.
+            && (0..=30).contains(&self.delai_consolidation_min)
+            && (1..=240).contains(&self.delai_verification_min)
             && (1..=100).contains(&self.seuil_retard_absence_pct)
             && (1..=100).contains(&self.seuil_absences_repetees)
             && (1..=100).contains(&self.seuil_retards);

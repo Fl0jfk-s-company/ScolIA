@@ -49,8 +49,8 @@ impl PgSmsRepo {
             r#"
             INSERT INTO ent_sms_outbox (
                 id, etablissement_id, eleve_id, kind, to_phone, body,
-                status, error, source_aggregate, source_id, message_id, created_at
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, now())
+                status, error, source_aggregate, source_id, message_id, created_at, segments
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, now(), $12)
             "#,
         )
         .bind(id)
@@ -64,6 +64,7 @@ impl PgSmsRepo {
         .bind(&row.source_aggregate)
         .bind(row.source_id)
         .bind(&row.message_id)
+        .bind(ent_sms::ovh::segments_sms(&row.body).clamp(1, 20) as i16)
         .execute(&mut *tx)
         .await
         .map_err(map_sqlx)?;

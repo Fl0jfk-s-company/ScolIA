@@ -12,6 +12,8 @@ use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, EnTetePage, EtatVide, Niveau, Squelette, TonEtat, Variante,
 };
 use leptos::prelude::*;
+
+use crate::noyau::coquille::use_droits_moteur;
 use leptos_meta::Title;
 
 use crate::modules::import_siecle::{octets_choisis, statut_ligne};
@@ -47,6 +49,7 @@ pub fn libelle_export(type_export: &str) -> &'static str {
         "onde" => "ONDE (fichier de travail)",
         "oneroster" => "Annuaire OneRoster",
         "sds" => "Annuaire Microsoft School Data Sync",
+        "apple" => "Annuaire Apple School Manager",
         _ => "Export",
     }
 }
@@ -568,7 +571,9 @@ fn Exports() -> impl IntoView {
             <p>"Archive OneRoster 1.1 : élèves présents, enseignants et classes de l'année. Aucun responsable, aucun élève protégé. Format expérimental, à essayer d'abord sur un environnement de test."</p>
             <p><a href=ent_web_api::lien_export_oneroster() rel="external">"Télécharger l'annuaire OneRoster (ZIP, accepté par Apple School Manager)"</a></p>
             <p><a href=ent_web_api::lien_export_sds() rel="external">"Télécharger l'annuaire Microsoft School Data Sync v2.1 (ZIP)"</a></p>
+            <p><a href=ent_web_api::lien_export_apple() rel="external">"Télécharger les modèles CSV d'Apple School Manager (ZIP)"</a></p>
         </section>
+        <Reversibilite/>
         <FluxDeDonnees/>
         <section class="fgc-section" aria-labelledby="exp-registre">
             <h2 id="exp-registre" class="vs-section-titre">"Exports déjà produits"</h2>
@@ -621,6 +626,23 @@ pub const FLUX: &[(&str, &str, &str)] = &[
         "fichier remis à la banque par la comptabilité",
     ),
 ];
+
+/// La sortie des données métier, pour les reprendre ailleurs : direction seulement.
+#[component]
+fn Reversibilite() -> impl IntoView {
+    let moteur = use_droits_moteur();
+    view! {
+        {move || moteur.get().a_etablissement("echanges.reversibilite").then(|| view! {
+            <section class="fgc-section" aria-labelledby="exp-reversibilite">
+                <h2 id="exp-reversibilite" class="vs-section-titre">"Reprendre vos données (réversibilité)"</h2>
+                <p>"Un fichier ZIP par partie, en format ouvert. Santé, suivi psychologique et social, messagerie, votes, paie, comptes de connexion et fichiers joints n'y sont pas. Les adresses protégées, les interdictions et les mesures de confidentialité non plus : reportez-les à la main dans le nouvel outil avant de l'ouvrir aux familles. Ces fichiers contiennent des données personnelles : gardez-les en lieu sûr."</p>
+                {ent_types::echanges_ecrans::PARTIES_REVERSIBILITE.iter().map(|(code, libelle)| view! {
+                    <p><a href=ent_web_api::lien_reversibilite(code) rel="external">{format!("Télécharger : {libelle}")}</a></p>
+                }).collect_view()}
+            </section>
+        })}
+    }
+}
 
 #[component]
 fn FluxDeDonnees() -> impl IntoView {

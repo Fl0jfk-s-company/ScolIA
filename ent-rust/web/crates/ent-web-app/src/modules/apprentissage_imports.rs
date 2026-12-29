@@ -3,16 +3,19 @@
 //! serveur juge le droit (`interop.cfa`) et toutes les règles ; l'écran lit le fichier collé, l'envoie et affiche.
 
 use chrono::NaiveDate;
-use ent_web_api::{ApiError, EcartImportApi, LigneImportApi, LigneImportEnvoi};
+use ent_web_api::{
+    ApiError, EcartImportApi, EmployeurApprentissageApi, LigneImportApi, LigneImportEnvoi,
+};
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
-    Squelette, TonEtat, Variante, ZoneTexte,
+    AccesRefuse, Alerte, Badge, Bouton, EnTetePage, EtatVide, Niveau, Selection, Squelette,
+    TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
 use crate::modules::apprentissage_cfa::uuid_saisi;
+use crate::modules::apprentissage_choix::ChoixEleveApprentissage;
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -218,6 +221,12 @@ fn Reception(courant: RwSignal<Option<Uuid>>) -> impl IntoView {
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun échange déclaré" message="Déclarez d'abord l'échange avec le CFA, sur la page des échanges."/> }.into_any(),
                 Some(Ok(l)) => {
                     let options = l.into_iter().filter(|e| e.actif).map(|e| (e.id.to_string(), e.cfa_libelle)).collect::<Vec<_>>();
+                    // La liste montre son premier échange : la valeur envoyée doit être la même.
+                    if echange.get_untracked().is_empty() {
+                        if let Some((v, _)) = options.first() {
+                            echange.set(v.clone());
+                        }
+                    }
                     view! {
                         <form class="fgc-formulaire" on:submit=envoyer novalidate=true>
                             <Selection id="imp-e" libelle="Échange" valeur=echange options=options/>
@@ -248,6 +257,8 @@ fn Suite(import: Uuid) -> impl IntoView {
         lignes.refetch();
         ecarts.refetch();
     }));
+    let employeurs =
+        LocalResource::new(|| async { session::client().apprentissage_employeurs().await });
     view! {
         <RetourEcriture ecriture=ecr/>
         <section class="fgc-section" aria-labelledby="imp-lig">
@@ -255,7 +266,16 @@ fn Suite(import: Uuid) -> impl IntoView {
             {move || match lignes.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| lignes.refetch())/> }.into_any(),
-                Some(Ok(l)) => l.into_iter().map(|x| view! { <UneLigne ligne=x ecriture=ecr/> }).collect_view().into_any(),
+                Some(Ok(l)) => {
+                    // Les entreprises sont attendues avant d'afficher les lignes, pour préchoisir par SIRET.
+                    match employeurs.get() {
+                        None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+                        Some(r) => {
+                            let e = r.unwrap_or_default();
+                            l.into_iter().map(|x| view! { <UneLigne ligne=x ecriture=ecr employeurs=e.clone()/> }).collect_view().into_any()
+                        }
+                    }
+                }
             }}
         </section>
         <section class="fgc-section" aria-labelledby="imp-eca">
@@ -281,21 +301,41 @@ fn vue_ecart(e: EcartImportApi) -> impl IntoView {
 }
 
 #[component]
-fn UneLigne(ligne: LigneImportApi, ecriture: Ecriture) -> impl IntoView {
+fn UneLigne(
+    ligne: LigneImportApi,
+    ecriture: Ecriture,
+    employeurs: Vec<EmployeurApprentissageApi>,
+) -> impl IntoView {
     let id = ligne.id;
-    let eleve = RwSignal::new(String::new());
-    let employeur = RwSignal::new(String::new());
+    let eleve = RwSignal::new(None::<(Uuid, String)>);
+    // L'entreprise du même SIRET que la ligne est préchoisie.
+    let employeur = RwSignal::new(
+        ligne
+            .siret
+            .as_deref()
+            .and_then(|s| employeurs.iter().find(|e| e.siret.as_deref() == Some(s)))
+            .map(|e| e.id.to_string())
+            .unwrap_or_default(),
+    );
+    let mut choix = vec![(String::new(), "Choisir l'employeur".to_string())];
+    choix.extend(employeurs.iter().map(|e| {
+        let siret = e
+            .siret
+            .as_deref()
+            .map(|s| format!(" ({s})"))
+            .unwrap_or_default();
+        (e.id.to_string(), format!("{}{siret}", e.raison_sociale))
+    }));
     let erreur = RwSignal::new(None::<String>);
     let (libelle, ton) = libelle_statut_ligne(&ligne.statut);
     let a_traiter = ligne.statut == "proposee";
     let contrat = ligne.mois.is_none();
     let valider = move |_| {
-        let (e, m) = match (
-            uuid_saisi(&eleve.get_untracked()),
-            uuid_saisi(&employeur.get_untracked()),
-        ) {
-            (Ok(a), Ok(b)) => (a, b),
-            (Err(m), _) | (_, Err(m)) => return erreur.set(Some(m)),
+        let Some((e, _)) = eleve.get_untracked() else {
+            return erreur.set(Some("Cherchez et choisissez l'élève.".to_string()));
+        };
+        let Ok(m) = Uuid::parse_str(&employeur.get_untracked()) else {
+            return erreur.set(Some("Choisissez l'employeur.".to_string()));
         };
         erreur.set(None);
         ecriture.lancer(async move {
@@ -316,8 +356,8 @@ fn UneLigne(ligne: LigneImportApi, ecriture: Ecriture) -> impl IntoView {
             <h3>{ligne.reference.clone()}" "<Badge libelle=libelle.to_string() ton=ton/></h3>
             <p>{detail_ligne(&ligne)}</p>
             {(a_traiter && contrat).then(|| view! {
-                <ChampTexte id=format!("imp-el-{id}") libelle="Élève (identifiant)" valeur=eleve aide="Copié depuis la fiche de l'élève."/>
-                <ChampTexte id=format!("imp-em-{id}") libelle="Employeur (identifiant)" valeur=employeur aide="Copié depuis la fiche de l'entreprise."/>
+                <ChoixEleveApprentissage id=format!("imp-el-{id}") choisi=eleve/>
+                <Selection id=format!("imp-em-{id}") libelle="Employeur" valeur=employeur options=choix.clone()/>
                 {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
                 <div class="fgc-actions">
                     <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(valider)>"Valider et créer le contrat"</Bouton>

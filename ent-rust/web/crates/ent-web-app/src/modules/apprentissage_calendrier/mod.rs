@@ -14,7 +14,8 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
-use crate::modules::apprentissage_cfa::uuid_saisi;
+use crate::modules::apprentissage_choix::ChoixEleveApprentissage;
+use crate::modules::apprentissage_contrats::options_calendriers;
 use crate::modules::apprentissage_suivi::date_saisie;
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -65,6 +66,8 @@ pub fn PageApprentissageCalendrier() -> impl IntoView {
 #[component]
 fn Creation(courant: RwSignal<Option<Uuid>>) -> impl IntoView {
     let ecr = Ecriture::nouveau(Callback::new(|_| {}));
+    let options =
+        LocalResource::new(|| async { session::client().apprentissage_options_alternance().await });
     let groupe = RwSignal::new(String::new());
     let annee = RwSignal::new(String::new());
     let libelle = RwSignal::new(String::new());
@@ -118,12 +121,11 @@ fn Creation(courant: RwSignal<Option<Uuid>>) -> impl IntoView {
     };
     let creer = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        let (g, a) = match (
-            uuid_saisi(&groupe.get_untracked()),
-            uuid_saisi(&annee.get_untracked()),
-        ) {
-            (Ok(g), Ok(a)) => (g, a),
-            (Err(m), _) | (_, Err(m)) => return erreur.set(Some(m)),
+        let (Ok(g), Ok(a)) = (
+            Uuid::parse_str(&groupe.get_untracked()),
+            Uuid::parse_str(&annee.get_untracked()),
+        ) else {
+            return erreur.set(Some("Choisissez l'année puis le groupe.".to_string()));
         };
         let l = libelle.get_untracked();
         if l.trim().is_empty() {
@@ -148,10 +150,31 @@ fn Creation(courant: RwSignal<Option<Uuid>>) -> impl IntoView {
         <RetourEcriture ecriture=ecr/>
         <section class="fgc-section" aria-labelledby="cal-creer">
             <h2 id="cal-creer" class="vs-section-titre">"Créer le calendrier d'un groupe"</h2>
-            <p>"Un groupe n'a qu'un calendrier par année ; il est créé en préparation, puis publié. Les identifiants se copient depuis les fiches du groupe et de l'année."</p>
+            <p>"Un groupe n'a qu'un calendrier par année ; il est créé en préparation, puis publié."</p>
             <form class="fgc-formulaire" on:submit=creer novalidate=true>
-                <ChampTexte id="cal-g" libelle="Identifiant du groupe" valeur=groupe requis=true/>
-                <ChampTexte id="cal-a" libelle="Identifiant de l'année scolaire" valeur=annee requis=true/>
+                {move || match options.get() {
+                    None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+                    Some(Err(_)) => view! { <p class="fgc-erreur" role="alert">"Les listes des années et des groupes n'ont pas pu être chargées."</p> }.into_any(),
+                    Some(Ok(o)) => {
+                        let mut annees = vec![(String::new(), "Choisir l'année".to_string())];
+                        annees.extend(o.annees.iter().map(|a| (a.id.to_string(), a.libelle.clone())));
+                        let groupes = StoredValue::new(o.groupes);
+                        view! {
+                            <Selection id="cal-a" libelle="Année scolaire" valeur=annee options=annees requis=true/>
+                            {move || {
+                                let choisie = annee.get();
+                                let mut l = vec![(String::new(), "Choisir le groupe".to_string())];
+                                l.extend(groupes.with_value(|g| {
+                                    g.iter()
+                                        .filter(|g| g.annee_id.to_string() == choisie)
+                                        .map(|g| (g.id.to_string(), g.libelle.clone()))
+                                        .collect::<Vec<_>>()
+                                }));
+                                view! { <Selection id="cal-g" libelle="Groupe" valeur=groupe options=l requis=true/> }
+                            }}
+                        }.into_any()
+                    }
+                }}
                 <ChampTexte id="cal-l" libelle="Libellé" valeur=libelle requis=true/>
                 <fieldset class="fgc-formulaire">
                     <legend>"Proposer un rythme régulier (facultatif)"</legend>
@@ -187,6 +210,10 @@ fn Ouvrir(courant: RwSignal<Option<Uuid>>) -> impl IntoView {
             id.set(c.to_string());
         }
     });
+    let options = LocalResource::new(move || {
+        let _ = (rafraichir.get(), courant.get());
+        async { session::client().apprentissage_options_alternance().await }
+    });
     let calendrier = LocalResource::new(move || {
         let _ = rafraichir.get();
         let c = courant.get();
@@ -199,20 +226,23 @@ fn Ouvrir(courant: RwSignal<Option<Uuid>>) -> impl IntoView {
     });
     let charger = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        match uuid_saisi(&id.get_untracked()) {
+        match Uuid::parse_str(&id.get_untracked()) {
             Ok(c) => {
                 erreur.set(None);
                 courant.set(Some(c));
                 rafraichir.update(|n| *n += 1);
             }
-            Err(m) => erreur.set(Some(m)),
+            Err(_) => erreur.set(Some("Choisissez un calendrier.".to_string())),
         }
     };
     view! {
         <section class="fgc-section" aria-labelledby="cal-ouvrir">
             <h2 id="cal-ouvrir" class="vs-section-titre">"Consulter et publier un calendrier"</h2>
             <form class="fgc-formulaire" on:submit=charger novalidate=true>
-                <ChampTexte id="cal-id" libelle="Identifiant du calendrier" valeur=id requis=true/>
+                {move || match options.get() {
+                    Some(Ok(o)) => view! { <Selection id="cal-id" libelle="Calendrier" valeur=id options=options_calendriers(&o) requis=true/> }.into_any(),
+                    _ => ().into_any(),
+                }}
                 {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
                 <div class="fgc-actions"><Bouton variante=Variante::Secondaire soumettre=true>"Ouvrir"</Bouton></div>
             </form>
@@ -355,16 +385,15 @@ fn UnCalendrier(
 #[component]
 fn Exceptions() -> impl IntoView {
     let ecr = Ecriture::nouveau(Callback::new(|_| {}));
-    let eleve = RwSignal::new(String::new());
+    let eleve = RwSignal::new(None::<(Uuid, String)>);
     let jour = RwSignal::new(String::new());
     let lieu = RwSignal::new("centre".to_string());
     let motif = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
     let soumettre = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        let e = match uuid_saisi(&eleve.get_untracked()) {
-            Ok(e) => e,
-            Err(m) => return erreur.set(Some(m)),
+        let Some((e, _)) = eleve.get_untracked() else {
+            return erreur.set(Some("Cherchez et choisissez l'élève.".to_string()));
         };
         let j = match date_saisie(&jour.get_untracked()) {
             Ok(j) => j,
@@ -389,7 +418,7 @@ fn Exceptions() -> impl IntoView {
             <h2 id="cal-exc" class="vs-section-titre">"Exception pour un apprenti"</h2>
             <p>"Un jour différent du calendrier de son groupe (rattrapage, jour exceptionnel en entreprise). L'apprenti doit appartenir, ce jour-là, à un groupe doté d'un calendrier publié."</p>
             <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
-                <ChampTexte id="exc-e" libelle="Identifiant de l'élève" valeur=eleve requis=true/>
+                <ChoixEleveApprentissage id="exc-e" choisi=eleve/>
                 <ChampTexte id="exc-j" libelle="Jour" valeur=jour aide="AAAA-MM-JJ" requis=true/>
                 <Selection id="exc-l" libelle="Lieu ce jour-là" valeur=lieu options=options_lieux()/>
                 <ChampTexte id="exc-m" libelle="Motif" valeur=motif requis=true aide="300 caractères au plus."/>

@@ -483,6 +483,8 @@ pub struct LigneDemandeDto {
     pub le: DateTime<Utc>,
     pub prise_le: Option<DateTime<Utc>>,
     pub cloturee_le: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub en_retard: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -529,6 +531,12 @@ impl ApiClient {
     /// `GET /suivi/demandes/mes-demandes`.
     pub async fn suivi_demandes_mes(&self) -> Result<Vec<MaDemandeDto>, ApiError> {
         self.appel(Methode::Get, "/suivi/demandes/mes-demandes", None)
+            .await
+    }
+
+    /// `GET /suivi/demandes/destinataires` : les destinataires que l'établissement propose.
+    pub async fn suivi_demandes_destinataires(&self) -> Result<Vec<String>, ApiError> {
+        self.appel(Methode::Get, "/suivi/demandes/destinataires", None)
             .await
     }
 

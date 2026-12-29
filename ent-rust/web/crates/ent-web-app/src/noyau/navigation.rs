@@ -192,6 +192,8 @@ pub const APPRENTISSAGE: &str = "/web/apprentissage";
 pub const IMPORT_SIECLE: &str = "/web/imports/siecle";
 /// Socle 9 : élèves depuis un tableur (`imports.appliquer`) et exports officiels (`exports.officiels`).
 pub const IMPORT_ELEVES: &str = "/web/imports/eleves";
+/// Reprise d'un ancien logiciel par fichier tableur : `imports.appliquer`.
+pub const REPRISE_FICHIERS: &str = "/web/imports/reprise";
 pub const EXPORTS_OFFICIELS: &str = "/web/exports/officiels";
 /// Socle 9 : reprise d'un fichier .ics dans l'agenda (`agenda.evenements.creer`).
 pub const IMPORT_AGENDA: &str = "/web/imports/agenda";
@@ -224,6 +226,12 @@ pub const REGLAGES_ETABLISSEMENT: &str = "/web/parametres/etablissement";
 pub const REGLAGES_NOTES: &str = "/web/parametres/notes";
 /// Direction : quel circuit prévient, avis par avis (`notifications.parametrer`).
 pub const REGLAGES_AVIS: &str = "/web/parametres/avis";
+/// Socle 8 : suivi des envois (`notifications.gerer`), familles à prévenir (`notifications.avis_voir`), messages à tous
+/// (`notifications.diffuser`) et alertes d'urgence.
+pub const SUIVI_ENVOIS: &str = "/web/notifications/suivi";
+pub const FAMILLES_A_PREVENIR: &str = "/web/notifications/familles";
+pub const MESSAGES_A_TOUS: &str = "/web/messages-a-tous";
+pub const ALERTES_URGENCE: &str = "/web/alertes";
 pub const SIGNALEMENTS: &str = "/web/signalements";
 /// Discipline (socle 13, D1) : file de traitement (`discipline.incidents.traiter`) et déclaration (`incidents.declarer`).
 pub const DISCIPLINE: &str = "/web/discipline";
@@ -237,6 +245,8 @@ pub const PLANNING_RETENUES: &str = "/web/discipline/retenues";
 pub const OBSERVATIONS_DISCIPLINE: &str = "/web/discipline/observations";
 pub const EXCLUSIONS_DISCIPLINE: &str = "/web/discipline/exclusions";
 pub const CONFISCATIONS: &str = "/web/discipline/confiscations";
+/// Listes de discipline de l'établissement (`discipline.parametrer`).
+pub const CATALOGUE_DISCIPLINE: &str = "/web/discipline/catalogue";
 pub const CONTESTATIONS: &str = "/web/discipline/contestations";
 /// Discipline (D5, D7, D13) : conseil de discipline, effacement et gels, droit d'accès, sanction hors ScolIA.
 pub const CONSEIL_DISCIPLINE: &str = "/web/discipline/conseil";
@@ -262,6 +272,10 @@ pub const SUIVIS_DISCIPLINE: &str = "/web/discipline/suivis";
 pub const COMMISSION_DISCIPLINE: &str = "/web/discipline/commission";
 pub const HARCELEMENT_DISCIPLINE: &str = "/web/discipline/harcelement";
 /// Prévention (migration 7010) : campagnes annuelles (personnel) et information des familles.
+pub use crate::modules::obligations::{
+    ADRESSE_ACCESSIBILITE, ADRESSE_CONSTAT_EFFECTIFS, ADRESSE_HONORABILITE, ADRESSE_LISTES_MAIRIE,
+    ADRESSE_PROFESSIONS,
+};
 pub use crate::modules::prevention::{ADRESSE_MA_PREVENTION, ADRESSE_PREVENTION};
 pub const SIGNALER_HARCELEMENT: &str = "/web/discipline/signaler";
 pub const PROCEDURE_FAMILLE: &str = "/web/discipline/famille";
@@ -335,6 +349,8 @@ pub const ACCUEIL_AGENDA: &str = "/web/accueil-agenda";
 pub const CRENEAU_COMMUN: &str = "/web/creneau-commun";
 /// Sorties et voyages (socle 42, lot V0a) : personnel selon le moteur de droits, familles et élèves.
 pub const VOYAGES: &str = "/web/voyages";
+/// Lot V0d : reprise des séjours de l'application actuelle (`voyages.reprise`).
+pub const VOYAGES_REPRISE: &str = "/web/voyages/reprise";
 /// Socle 44 : matériel (inventaire, prêts, demandes d'intervention).
 pub const MATERIEL: &str = "/web/materiel";
 /// Socle 44 : clés et casiers.
@@ -360,6 +376,7 @@ pub const SUIVI_PREOCCUPATION: &str = "/web/suivi/preoccupations";
 pub const SUIVI_FILE: &str = "/web/suivi/file";
 pub const SUIVI_PROTECTION: &str = "/web/suivi/protection";
 pub const SUIVI_PSY: &str = "/web/suivi/psy";
+pub const SUIVI_REPRISE: &str = "/web/suivi/reprise";
 pub const SUIVI_COMMUNICATIONS: &str = "/web/suivi/communications";
 pub const SUIVI_VEILLE: &str = "/web/suivi/veille";
 pub const SUIVI_FONDS_SOCIAL: &str = "/web/suivi/fonds-social";
@@ -633,6 +650,10 @@ pub const VISITEURS: &str = "/web/visiteurs";
 pub const MAIN_COURANTE: &str = "/web/main-courante";
 pub const SURETE: &str = "/web/surete";
 pub const PORTAIL_SORTIES: &str = "/web/portail";
+/// Règles de sortie par niveau et par régime (`sorties.gerer`).
+pub const REGLES_SORTIE: &str = "/web/portail/regles";
+/// Réglages de visio, suivi des élèves et internat (chaque bloc selon le droit).
+pub const REGLAGES_DOMAINES: &str = "/web/parametres/domaines";
 pub const ELEVE_INTROUVABLE: &str = "/web/eleve-introuvable";
 pub const SORTIES_EXCEPTIONNELLES: &str = "/web/sorties-exceptionnelles";
 pub const MESSAGES_BOITES: &str = "/web/messages/boites";
@@ -975,6 +996,24 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Annonce,
         ));
     }
+    for (droit, libelle, adresse) in [
+        ("notifications.gerer", "Suivi des envois", SUIVI_ENVOIS),
+        (
+            "notifications.avis_voir",
+            "Familles à prévenir",
+            FAMILLES_A_PREVENIR,
+        ),
+        ("notifications.diffuser", "Messages à tous", MESSAGES_A_TOUS),
+        (
+            "notifications.urgence.declencher",
+            "Alertes d'urgence",
+            ALERTES_URGENCE,
+        ),
+    ] {
+        if moteur.a(droit) {
+            v.push(entree(libelle, adresse, NomIcone::Annonce));
+        }
+    }
     if moteur.peut_signaler_assiduite() {
         v.push(entree("Signalements", SIGNALEMENTS, NomIcone::Annonce));
     }
@@ -1145,6 +1184,41 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Harcèlement",
             HARCELEMENT_DISCIPLINE,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel && moteur.a_etablissement("personnels.confidentiel.gerer") {
+        v.push(entree(
+            "Honorabilité",
+            ADRESSE_HONORABILITE,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel && moteur.a_etablissement("eleves.exporter") {
+        v.push(entree(
+            "Listes aux mairies",
+            ADRESSE_LISTES_MAIRIE,
+            NomIcone::Personne,
+        ));
+        v.push(entree(
+            "Constat d'effectifs",
+            ADRESSE_CONSTAT_EFFECTIFS,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel && moteur.a_etablissement("personnes.gerer") {
+        v.push(entree(
+            "Professions des responsables",
+            ADRESSE_PROFESSIONS,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel
+        && (moteur.a_etablissement("batiment.lire") || moteur.a_etablissement("batiment.gerer"))
+    {
+        v.push(entree(
+            "Registre d'accessibilité",
+            ADRESSE_ACCESSIBILITE,
             NomIcone::Personne,
         ));
     }
@@ -1873,6 +1947,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.a("voyages.annuaire") || droits.portail_famille || droits.mes_absences {
         v.push(entree("Sorties", VOYAGES, NomIcone::Agenda));
     }
+    if droits.personnel && moteur.a("voyages.reprise") {
+        v.push(entree(
+            "Reprise des séjours",
+            VOYAGES_REPRISE,
+            NomIcone::Agenda,
+        ));
+    }
     // Socle 18 : autorisations que la famille (ou le majeur) signe, dont la sortie d'internat.
     if droits.portail_famille || droits.mes_absences {
         v.push(entree(
@@ -1996,7 +2077,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         ));
     }
     // Socle 36 : chaque écran du suivi a son entrée, selon le droit (quelle que soit la portée).
-    let suivi: [(&str, &str, &[&str]); 9] = [
+    let suivi: [(&str, &str, &[&str]); 10] = [
         (
             "Signaler une préoccupation",
             SUIVI_PREOCCUPATION,
@@ -2017,6 +2098,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             ],
         ),
         ("Suivi psychologique", SUIVI_PSY, &["suivi.psy.saisir"]),
+        (
+            "Reprendre les anciens signalements",
+            SUIVI_REPRISE,
+            &["suivi.psy.saisir"],
+        ),
         (
             "Communications reçues",
             SUIVI_COMMUNICATIONS,
@@ -2506,6 +2592,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         ));
         v.push(entree("Importer SIECLE", IMPORT_SIECLE, NomIcone::Ecole));
         v.push(entree("Importer STS-web", IMPORT_STS, NomIcone::Ecole));
+        v.push(entree(
+            "Reprendre un ancien logiciel",
+            REPRISE_FICHIERS,
+            NomIcone::Ecole,
+        ));
     }
     if moteur.a_etablissement("agenda.evenements.creer") {
         v.push(entree(
@@ -3644,6 +3735,7 @@ mod tests {
             ("suivi.preoccupation.traiter", SUIVI_FILE),
             ("suivi.ip.lire", SUIVI_PROTECTION),
             ("suivi.psy.saisir", SUIVI_PSY),
+            ("suivi.psy.saisir", SUIVI_REPRISE),
             ("suivi.communication.lire", SUIVI_COMMUNICATIONS),
             ("suivi.veille.lire", SUIVI_VEILLE),
             ("suivi.fonds_social.decider", SUIVI_FONDS_SOCIAL),

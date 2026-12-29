@@ -57,6 +57,22 @@ async fn la_synthese_se_propose_se_valide_et_garde_ses_versions() {
     ent.competences_positionner_for_actor(etab, prof, "prof", pos(eleve, e2, "tres_bonne")).await.ok();
     let prop = ent.competences_synthese_proposer_for_actor(etab, prof, "prof", eleve, maths, periode).await.unwrap();
     assert_eq!(prop.rang.is_some(), prop.nb_elements >= 2);
+    // Le nombre minimum d'éléments réglé pour le niveau est appliqué.
+    let regle = |seuil: i16| sqlx::query(
+        "INSERT INTO cmp_parametre_annee (id, etablissement_id, annee_id, niveau_id, mode, echelle_code, methode_synthese, seuil_elements, ouverture_bilan_jours, modifie_par)
+         SELECT gen_random_uuid(), c.etablissement_id, c.annee_id, c.niveau_id, 'les_deux', 'maitrise', 'plus_recent', $3, 30, $4
+           FROM ent_classe c WHERE c.etablissement_id = $1 AND c.id = eva_classe_rattachement($1, $2, (SELECT date_fin FROM ent_note_periode WHERE id = $5), (SELECT date_fin FROM ent_note_periode WHERE id = $5))
+         ON CONFLICT (etablissement_id, annee_id, niveau_id) DO UPDATE SET seuil_elements = $3")
+        .bind(etab).bind(eleve).bind(seuil).bind(dir).bind(periode).execute(ent.pool_verif());
+    sqlx::query("INSERT INTO ent_niveau (id, etablissement_id, code, libelle) VALUES (gen_random_uuid(), $1, 'C3-SEUIL', 'Niveau seuil') ON CONFLICT DO NOTHING")
+        .bind(etab).execute(ent.pool_verif()).await.unwrap();
+    sqlx::query("UPDATE ent_classe SET niveau_id = (SELECT id FROM ent_niveau WHERE etablissement_id = $1 LIMIT 1)
+                  WHERE id = eva_classe_rattachement($1, $2, (SELECT date_fin FROM ent_note_periode WHERE id = $3), (SELECT date_fin FROM ent_note_periode WHERE id = $3)) AND niveau_id IS NULL")
+        .bind(etab).bind(eleve).bind(periode).execute(ent.pool_verif()).await.unwrap();
+    assert_eq!(regle(10).await.unwrap().rows_affected(), 1, "la classe de l'élève a un niveau");
+    let exigeant = ent.competences_synthese_proposer_for_actor(etab, prof, "prof", eleve, maths, periode).await.unwrap();
+    assert_eq!(exigeant.rang, None);
+    regle(2).await.unwrap();
 
     // Famille et élève ne valident pas ; niveau sans statut « validé » refusé ; « professeur absent » : direction seulement.
     for role in ["parent", "eleve"] {

@@ -26,7 +26,7 @@ impl CachetEtablissement for Cachet {
     }
 }
 
-pub(super) fn moteur() -> Moteur<'static> {
+pub(crate) fn moteur() -> Moteur<'static> {
     Moteur {
         rendu: &RenduPdfDocuments,
         cachet: &Cachet,
@@ -61,7 +61,7 @@ fn code(ent: &PgEnt) -> String {
         .to_string()
 }
 
-async fn dossier_a_valider(ent: &PgEnt, cast: &LaboCast, pool: &sqlx::PgPool) -> (Uuid, i32) {
+pub(crate) async fn dossier_a_valider(ent: &PgEnt, cast: &LaboCast, pool: &sqlx::PgPool) -> (Uuid, i32) {
     let etab = cast.etablissement_id;
     let adm = cast.administratif.user_id;
     let dec = decor(ent, cast, pool, true).await;

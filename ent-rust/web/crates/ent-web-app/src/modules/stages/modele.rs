@@ -529,6 +529,7 @@ pub struct SaisieParametres {
     pub deliberation_le: String,
     pub max_referent: String,
     pub max_organisme: String,
+    pub relance_auto: bool,
     pub relance_ouverture: String,
     pub relance_sans_lieu: String,
     pub conservation: String,
@@ -556,6 +557,7 @@ impl SaisieParametres {
                 .max_stagiaires_organisme
                 .map(|n| n.to_string())
                 .unwrap_or_default(),
+            relance_auto: p.relance_auto,
             relance_ouverture: p.relance_ouverture_j.to_string(),
             relance_sans_lieu: p.relance_sans_lieu_j.to_string(),
             conservation: p.conservation_contacts_annees.to_string(),
@@ -641,6 +643,7 @@ pub fn corps_parametres(
         deliberation: Some(deliberation),
         max_stagiaires_referent: Some(quota(&s.max_referent)?),
         max_stagiaires_organisme: Some(quota(&s.max_organisme)?),
+        relance_auto: Some(s.relance_auto),
         relance_ouverture_j: Some(entier(
             &s.relance_ouverture,
             15,
@@ -907,6 +910,7 @@ mod tests {
             deliberation_le: String::new(),
             max_referent: String::new(),
             max_organisme: "4".into(),
+            relance_auto: true,
             relance_ouverture: "30".into(),
             relance_sans_lieu: "14".into(),
             conservation: "3".into(),

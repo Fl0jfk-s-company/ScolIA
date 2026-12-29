@@ -148,7 +148,16 @@ public enum ReponseAgenda: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Travail du cahier de textes (`TravailDto`), sans les pièces jointes (ouvertes sur le web).
+/// Fichier joint à un travail (`PieceCahierDto`) ; ouvert par un lien court émis après contrôle des droits.
+public struct PieceTravail: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let nom: String
+    public let mimeType: String
+}
+
+struct LienPieceCahier: Decodable { let url: String }
+
+/// Travail du cahier de textes (`TravailDto`).
 public struct TravailCahier: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
     public let matiereLibelle: String
@@ -160,8 +169,11 @@ public struct TravailCahier: Decodable, Equatable, Identifiable, Sendable {
     public let pourLe: String
     public let dureeEstimeeMin: Int?
     public let renduEnLigne: Bool
+    public let pieces: [PieceTravail]
+    /// Présent quand des exercices en ligne sont joints : identifiant à passer à la passation.
+    public let exercicesTravailId: String?
 
-    enum CodingKeys: String, CodingKey { case id, matiereLibelle, auteur, typeTravail, titre, consigne, pourLe, dureeEstimeeMin, renduEnLigne }
+    enum CodingKeys: String, CodingKey { case id, matiereLibelle, auteur, typeTravail, titre, consigne, pourLe, dureeEstimeeMin, renduEnLigne, pieces, exercicesTravailId }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -173,6 +185,8 @@ public struct TravailCahier: Decodable, Equatable, Identifiable, Sendable {
         pourLe = try c.decode(String.self, forKey: .pourLe)
         dureeEstimeeMin = try c.decodeIfPresent(Int.self, forKey: .dureeEstimeeMin)
         renduEnLigne = try c.decodeIfPresent(Bool.self, forKey: .renduEnLigne) ?? false
+        pieces = try c.decodeIfPresent([PieceTravail].self, forKey: .pieces) ?? []
+        exercicesTravailId = try c.decodeIfPresent(String.self, forKey: .exercicesTravailId)
     }
 }
 
@@ -471,5 +485,13 @@ public extension ApiClient {
 
     func changementsEdt(eleveId: String, du: String, au: String) async throws -> [ChangementEdt] {
         try await get("/eleves/\(seg(eleveId))/edt/changements?du=\(q(du))&au=\(q(au))")
+    }
+}
+
+public extension ApiClient {
+    /// Octets d'un fichier joint à un travail : lien court (`POST /cahier/pieces/{id}/lien`) puis lecture en mémoire.
+    func octetsPieceTravail(_ pieceId: String) async throws -> Data {
+        let lien: LienPieceCahier = try decoder(try await envoyer("POST", "/cahier/pieces/\(seg(pieceId))/lien", corps: nil))
+        return try await octetsSignes(lien.url)
     }
 }

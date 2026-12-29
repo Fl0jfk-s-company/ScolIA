@@ -66,6 +66,23 @@ class ApprentissageTest {
     }
 
     @Test
+    fun recapitulatifs_employeur_se_decodent_se_libellent_et_se_signalent() = runTest {
+        val s = FauxServeur(
+            mapOf(
+                "GET /apprentissage/mes-recaps" to ReponseHttp(200, fixture("mes_recaps")),
+                "POST /apprentissage/mes-recaps/r%203/signaler" to ReponseHttp(204, ""),
+            ),
+        )
+        val c = client(s)
+        val r = c.mesRecapsEmployeur()
+        assertEquals("Envoyé à votre employeur", Apprentissage.libelleRecap(r[0]))
+        assertEquals("Erreur signalée, en cours de vérification", Apprentissage.libelleRecap(r[1]))
+        assertEquals("Pas encore envoyé", Apprentissage.libelleRecap(r[2]))
+        assertEquals("après-midi", Apprentissage.libelleDemiJournee(r[0].lignes[0].periode))
+        c.signalerRecapEmployeur("r 3", "J'étais présent.")
+    }
+
+    @Test
     fun visible_de_l_apprenti_et_du_personnel_qui_suit() {
         val d = Apprentissage.DECLARATION
         fun ctx(p: Profil, vararg actions: String) =

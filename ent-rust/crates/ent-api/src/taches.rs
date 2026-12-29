@@ -667,6 +667,15 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                 {
                     tracing::warn!("avancement des stages : {e}");
                 }
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("stages.relances", &instance_id(), || {
+                        ent.relancer_periodes_stage_tache()
+                    })
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("relances de stage : {e}");
+                }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         })
@@ -1022,6 +1031,28 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             }
         });
     }
+    // Demandes en retard et heures non déclarées (avis au service), résumé hebdomadaire du cahier aux familles
+    // (préparé seulement le dimanche à partir de 17 h). Idempotents.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("demandes.retards", &instance_id(), || ent.demandes_retards_tache()).await.transpose() {
+                    tracing::warn!("demandes en retard : {e}");
+                }
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("demandes.hse_non_declarees", &instance_id(), || ent.demandes_hse_non_declarees_tache()).await.transpose() {
+                    tracing::warn!("heures non déclarées : {e}");
+                }
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("cahier.resume_hebdomadaire", &instance_id(), || ent.cdt_resumes_tache()).await.transpose() {
+                    tracing::warn!("résumé hebdomadaire du cahier : {e}");
+                }
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("formulaires.avis", &instance_id(), || ent.frm_avis_tache()).await.transpose() {
+                    tracing::warn!("avis des formulaires : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(900)).await;
+            }
+        });
+    }
     // Socle 17 : une publication programmée part à son heure ; une publication arrivée à sa date de fin s'éteint.
     {
         let ent = state.ent.clone();
@@ -1352,6 +1383,12 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                     Ok(n) if n > 0 => tracing::info!(n, "contenus de brouillons de l'assistant effacés"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!("effacement des brouillons de l'assistant : {e}"),
+                }
+                // Socle 28 (MS5) : essais de reprise de fichier jamais repris et lignes écartées, effacés après 30 jours.
+                match ent.reprise_essais_purger_tous().await {
+                    Ok(n) if n > 0 => tracing::info!(n, "lignes d'essais de reprise effacées"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("effacement des essais de reprise : {e}"),
                 }
                 // Socle 27 (G4) : partitions mensuelles des traces d'accès créées à l'avance (mois courant et deux suivants).
                 if let Err(e) = ent.acces_partitions_assurer().await {

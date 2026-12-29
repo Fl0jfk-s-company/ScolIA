@@ -431,6 +431,7 @@ mod tests_contrat_mobile {
             echeance_prolongee: false,
             modifie_le: None,
             version: 1,
+            pieces: vec![],
         }
     }
 

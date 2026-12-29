@@ -212,3 +212,36 @@ public enum Apprentissage {
 
     public static func niveau(_ n: Int?) -> String { n.map { "niveau \($0) sur 4" } ?? "sans niveau" }
 }
+
+/// Une demi-journée d'absence transmise à l'employeur : jamais de motif.
+public struct LigneRecapEmployeur: Decodable, Equatable, Sendable {
+    public let jour: String
+    /// `matin` ou `apres_midi`.
+    public let periode: String
+    public let minutesManquees: Int
+    public let justifiee: Bool
+}
+
+/// `GET /apprentissage/mes-recaps` : ce qui part (ou est parti) à l'employeur pour une semaine.
+public struct RecapEmployeur: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let du: String
+    public let au: String
+    public let valideLe: String?
+    public let signalement: String?
+    public let lignes: [LigneRecapEmployeur]
+
+    public var libelle: String {
+        if valideLe != nil { return "Envoyé à votre employeur" }
+        if signalement != nil { return "Erreur signalée, en cours de vérification" }
+        return "Pas encore envoyé"
+    }
+}
+
+public extension ApiClient {
+    func mesRecapsEmployeur() async throws -> [RecapEmployeur] { try await get("/apprentissage/mes-recaps") }
+
+    func signalerRecapEmployeur(_ recap: String, texte: String) async throws {
+        _ = try await envoyer("POST", "/apprentissage/mes-recaps/\(seg(recap))/signaler", corps: try JSONEncoder().encode(["texte": texte]))
+    }
+}

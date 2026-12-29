@@ -1809,6 +1809,7 @@ async fn publications_famille_notifient_les_responsables() {
         .await
         .expect("publication document à signer");
 
+    expedier_demain_midi(&ent, etab).await;
     let mails = ent
         .list_mails_recents_for_actor(etab, Role::Direction.as_str(), 200)
         .await
@@ -1820,17 +1821,22 @@ async fn publications_famille_notifient_les_responsables() {
         "le bulletin publié doit être notifié aux responsables"
     );
     assert!(
-        mails
-            .iter()
-            .any(|m| m.kind == "bulletin" && m.source_id == Some(bulletin.id)),
-        "le mail bulletin doit être rattaché au document publié"
-    );
-    assert!(
-        mails
-            .iter()
-            .any(|m| m.kind == "doc_a_signer" && m.source_id == Some(doc.id)),
+        mails.iter().any(|m| m.kind == "doc_a_signer" && m.eleve_id == Some(eleve_id)),
         "le document à signer publié doit être notifié aux responsables"
     );
+    // L'envoi est rattaché à son avis, et l'avis au document publié.
+    for (nature, source) in [("evaluations.bulletin_publie", bulletin.id), ("documents.a_signer", doc.id)] {
+        let n: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM ent_ntf_avis WHERE etablissement_id = $1 AND nature = $2 AND source_id = $3",
+        )
+        .bind(etab)
+        .bind(nature)
+        .bind(source)
+        .fetch_one(ent.pool_verif())
+        .await
+        .expect("lecture de l'avis");
+        assert_eq!(n, 1, "{nature}");
+    }
 }
 
 /// Communication établissement → familles : une **annonce** publiée par la
@@ -2313,6 +2319,7 @@ async fn competences_lues_par_la_famille_et_export_lsu_reel() {
         .await
         .expect("lecture famille après publication");
     assert!(!publiees.is_empty());
+    expedier_demain_midi(&ent, etab).await;
     let mails = ent
         .list_mails_recents_for_actor(etab, Role::Direction.as_str(), 200)
         .await
@@ -3015,22 +3022,46 @@ async fn decision_conseil_classe_publiee_notifie_la_famille() {
     .await
     .expect("décision publiée");
 
+    // La décision passe par la brique : un avis pour le dossier publié, aucun pour le dossier privé ; le courriel
+    // (simulé) part au passage de l'expéditeur, le lendemain à midi (hors heures calmes).
+    let sources: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT source_id FROM ent_ntf_avis
+          WHERE etablissement_id = $1 AND nature = 'evaluations.conseil_decision' AND statut <> 'annule'",
+    )
+    .bind(etab)
+    .fetch_all(ent.pool_verif())
+    .await
+    .expect("lecture des avis");
+    assert!(
+        sources.contains(&dossier.id),
+        "une décision de conseil visible famille doit être notifiée"
+    );
+    assert!(
+        !sources.contains(&dossier_prive.id),
+        "une décision non publiée ne doit pas être notifiée à la famille"
+    );
+    expedier_demain_midi(&ent, etab).await;
     let mails = ent
         .list_mails_recents_for_actor(etab, Role::Direction.as_str(), 200)
         .await
         .expect("lecture outbox mail");
     assert!(
-        mails
-            .iter()
-            .any(|m| m.kind == "conseil_decision" && m.source_id == Some(dossier.id)),
-        "une décision de conseil visible famille doit être notifiée"
+        mails.iter().any(|m| m.kind == "conseil_decision"),
+        "la famille reçoit le courriel de la décision publiée"
     );
-    assert!(
-        !mails
-            .iter()
-            .any(|m| m.kind == "conseil_decision" && m.source_id == Some(dossier_prive.id)),
-        "une décision non publiée ne doit pas être notifiée à la famille"
-    );
+}
+
+/// Passage de l'expéditeur le lendemain à midi (hors heures calmes) : les avis de la brique partent, simulés.
+async fn expedier_demain_midi(ent: &PgEnt, etab: Uuid) {
+    let midi = (chrono::Utc::now() + chrono::Duration::days(1))
+        .date_naive()
+        .and_hms_opt(11, 0, 0)
+        .expect("midi")
+        .and_utc();
+    ent.expediteur(crate::notifications::ConfigExpedition { etablissement: Some(etab), ..Default::default() })
+        .expedier(midi)
+        .await
+        .expect("expédition");
 }
 
 /// Copilote : réponses déterministes sur les données du labo, **cloisonnées par

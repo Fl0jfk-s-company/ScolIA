@@ -472,7 +472,7 @@ pub fn valider_regles(b: &BrouillonRegles, version_lue: i32) -> Result<MajRegles
         retard_admission_minutes: petit_entier(&b.retard, "Retard admis", 0, 240)?,
         correction_propres_eleves: b.correction_propres_eleves,
         anonymat_defaut: b.anonymat_defaut,
-        gel_sujet_jours: petit_entier(&b.gel, "Gel du sujet (jours avant l'épreuve)", 0, 60)?,
+        gel_sujet_jours: petit_entier(&b.gel, "Gel du sujet (jours avant l'épreuve)", 0, 30)?,
         simulation_dnb_familles: b.simulation_dnb_familles,
         copie_convocation_majeur: b.copie_convocation_majeur,
         rappel_signature_j1: petit_entier(

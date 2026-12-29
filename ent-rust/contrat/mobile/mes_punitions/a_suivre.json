@@ -1,0 +1,16 @@
+{
+  "corps": [
+    {
+      "derniere_presence": "absent",
+      "donnee_le": "2026-12-07T08:00:00Z",
+      "eleve_id": "00000000-0000-0000-0000-000000000002",
+      "eleve_nom": "Durand Lina",
+      "etat": "non_effectuee",
+      "nature": "retenue",
+      "numero": "P-2026-002",
+      "punition_id": "00000000-0000-0000-0000-000000000005"
+    }
+  ],
+  "route": "GET /discipline/punitions/a-suivre",
+  "statut": 200
+}

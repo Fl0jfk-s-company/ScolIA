@@ -355,11 +355,7 @@ impl PgEnt {
     ) -> Result<bool, EntDbError> {
         match d {
             DroitFile::Justificatifs => {
-                if Self::role_can_trancher_justificatif(role) {
-                    return Ok(true);
-                }
-                self.a_action_etablissement(etab, user, role, Action::AbsencesJustifier)
-                    .await
+                self.peut_trancher_justificatif(etab, user, role).await
             }
             DroitFile::Action(a) => self.a_action_etablissement(etab, user, role, a).await,
         }

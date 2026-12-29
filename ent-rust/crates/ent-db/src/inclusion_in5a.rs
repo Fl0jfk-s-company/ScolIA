@@ -146,6 +146,10 @@ pub struct ReunionVue {
     pub annulee_motif: Option<String>,
     pub reports: i16,
     pub diffuse_le: Option<DateTime<Utc>>,
+    /// Délai de convocation de l'établissement (jours) quand la date choisie ne le laisse pas ; renseigné à la
+    /// planification et au report, pour avertir sans bloquer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preavis_court: Option<i32>,
     pub convoques: Vec<ConvoqueVue>,
     pub decisions: Vec<DecisionVue>,
 }
@@ -244,7 +248,7 @@ async fn charger(conn: &mut PgConnection, etab: Uuid, eleve: Option<Uuid>, id: O
     }
     let mut decisions = decisions_de(conn, etab, &ids).await?;
     Ok(lignes.into_iter().map(|l| ReunionVue {
-        convoques: convoques.remove(&l.id).unwrap_or_default(), decisions: decisions.remove(&l.id).unwrap_or_default(),
+        preavis_court: None, convoques: convoques.remove(&l.id).unwrap_or_default(), decisions: decisions.remove(&l.id).unwrap_or_default(),
         id: l.id, eleve_id: l.eleve_id, nom: l.nom, prenom: l.prenom, nature: l.nature, jour: l.jour, heure: l.heure, lieu: l.lieu,
         statut: l.statut, annulee_motif: l.annulee_motif, reports: l.reports, diffuse_le: l.diffuse_le,
     }).collect())
@@ -262,6 +266,17 @@ fn lieu_propre(l: &Option<String>) -> Result<Option<String>, EntDbError> {
         Some(s) if s.chars().count() <= 120 => Ok(Some(s.to_string())),
         Some(_) => Err(refus(RefusMetier::Invalide, "Le lieu tient en 120 caractères au plus.")),
     }
+}
+
+/// Le délai de convocation réglé, si la réunion du `prevu` ne le laisse pas à compter d'`aujourdhui`.
+async fn preavis_court(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    aujourdhui: NaiveDate,
+    prevu: NaiveDate,
+) -> Result<Option<i32>, EntDbError> {
+    let delai = crate::inclusion_in1::delai_convocation_jours(conn, etab).await?;
+    Ok((prevu < aujourdhui + chrono::Duration::days(delai.into())).then_some(delai))
 }
 
 impl PgEnt {
@@ -299,7 +314,8 @@ impl PgEnt {
             .execute(&mut *tx).await.map_err(db)?;
         inc_tracer(&mut tx, etab, acteur, role, Some(p.eleve_id), "reunion", "creer").await?;
         evenement(&mut tx, etab, types::PLANIFIEE, id, Some(p.eleve_id), acteur).await?;
-        let v = charger(&mut tx, etab, None, Some(id)).await?.pop().ok_or_else(introuvable)?;
+        let mut v = charger(&mut tx, etab, None, Some(id)).await?.pop().ok_or_else(introuvable)?;
+        v.preavis_court = preavis_court(&mut tx, etab, jour, p.jour).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
@@ -324,7 +340,8 @@ impl PgEnt {
         }
         inc_tracer(&mut tx, etab, acteur, role, Some(eleve), "reunion", "modifier").await?;
         evenement(&mut tx, etab, types::REPORTEE, id, Some(eleve), acteur).await?;
-        let v = charger(&mut tx, etab, None, Some(id)).await?.pop().ok_or_else(introuvable)?;
+        let mut v = charger(&mut tx, etab, None, Some(id)).await?.pop().ok_or_else(introuvable)?;
+        v.preavis_court = preavis_court(&mut tx, etab, jour, r.jour).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }

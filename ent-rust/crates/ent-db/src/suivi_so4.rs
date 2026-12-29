@@ -13,6 +13,7 @@
 
 use crate::internat_nuit::{conflit, db, refus};
 use crate::service::{EntDbError, PgEnt};
+use crate::structure_etab::structure::booleen;
 use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Utc};
 use domain_eleve::DomainError;
@@ -88,6 +89,8 @@ pub struct LigneDemande {
     pub le: DateTime<Utc>,
     pub prise_le: Option<DateTime<Utc>>,
     pub cloturee_le: Option<DateTime<Utc>>,
+    /// Pas encore prise en charge au-delà du délai de réponse réglé par l'établissement.
+    pub en_retard: bool,
 }
 
 /// Une demande ouverte par son destinataire : message déchiffré (lecture tracée) et réponses déjà faites.
@@ -252,6 +255,13 @@ impl PgEnt {
             return Err(refus("message trop long"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if !Self::dem_types_proposes(&mut tx, etab)
+            .await?
+            .iter()
+            .any(|t| t == destinataire_type)
+        {
+            return Err(refus("votre établissement ne propose pas ce destinataire"));
+        }
         let eleve = Self::dem_eleve_du_compte(&mut tx, etab, acteur).await?;
         if let Some(agent) = destinataire_agent_id {
             let ok: bool = sqlx::query_scalar(
@@ -398,6 +408,39 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(())
+    }
+
+    /// Destinataires que l'établissement propose aux élèves (réglages `suivi.parler_*`). Tout décocher laisse
+    /// la vie scolaire : une demande a toujours quelqu'un pour la lire.
+    async fn dem_types_proposes(
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+    ) -> Result<Vec<String>, EntDbError> {
+        let mut proposes = Vec::new();
+        for t in TYPES_DESTINATAIRE {
+            if booleen(&mut *conn, etab, &format!("suivi.parler_{t}")).await? {
+                proposes.push(t.to_string());
+            }
+        }
+        if proposes.is_empty() {
+            proposes.push("cpe".to_string());
+        }
+        Ok(proposes)
+    }
+
+    /// Ce que l'écran de l'élève propose (web et mobile).
+    pub async fn demande_destinataires_proposes(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<String>, EntDbError> {
+        self.dem_exiger(etab, acteur, role, Action::SuiviDemandeEmettre)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l = Self::dem_types_proposes(&mut tx, etab).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(l)
     }
 
     /// Liste des adultes de confiance que l'élève peut choisir (SOC-108, SOC-150).
@@ -565,8 +608,11 @@ impl PgEnt {
             DateTime<Utc>,
             Option<DateTime<Utc>>,
             Option<DateTime<Utc>>,
+            bool,
         )> = sqlx::query_as(
-            "SELECT d.id, d.eleve_id, COALESCE(rd.vers_type, d.destinataire_type), d.pour_camarade, d.le, pr.le, cl.le \
+            "SELECT d.id, d.eleve_id, COALESCE(rd.vers_type, d.destinataire_type), d.pour_camarade, d.le, pr.le, cl.le, \
+                    pr.id IS NULL AND cl.id IS NULL AND d.le < now() - make_interval(hours => COALESCE( \
+                        (SELECT delai_reponse_demande_heures FROM ent_sui_parametre WHERE etablissement_id = $1), 48)::int) \
                FROM ent_sui_demande d \
                LEFT JOIN LATERAL (SELECT s.vers_type FROM ent_sui_demande_suite s WHERE s.etablissement_id = d.etablissement_id \
                     AND s.demande_id = d.id AND s.nature = 'redirection' ORDER BY s.le DESC, s.id DESC LIMIT 1) rd ON true \
@@ -588,7 +634,7 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
             .map(
-                |(id, eleve_id, type_actuel, pour_camarade, le, prise_le, cloturee_le)| {
+                |(id, eleve_id, type_actuel, pour_camarade, le, prise_le, cloturee_le, en_retard)| {
                     LigneDemande {
                         id,
                         eleve_id,
@@ -597,6 +643,7 @@ impl PgEnt {
                         le,
                         prise_le,
                         cloturee_le,
+                        en_retard,
                     }
                 },
             )
@@ -683,6 +730,8 @@ impl PgEnt {
                 le,
                 prise_le,
                 cloturee_le,
+                // Le retard se lit dans la file ; une demande ouverte est en cours de lecture.
+                en_retard: false,
             },
             message,
             reponses,

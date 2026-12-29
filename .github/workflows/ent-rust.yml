@@ -136,21 +136,17 @@ jobs:
           cache-on-failure: true
           workspaces: "ent-rust -> target"
           shared-key: backend-lint
-      - name: Fichier d'échange de 12 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
+      - name: Fichier d'échange de 24 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
         working-directory: /
         run: |
           libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
-          taille=12
-          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          taille=24
+          [ "$libre" -lt 27 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
           sudo fallocate -l "${taille}G" /mnt/ent-swapfile
           sudo chmod 600 /mnt/ent-swapfile
           sudo mkswap /mnt/ent-swapfile
           sudo swapon /mnt/ent-swapfile
           free -h
-      - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
-        run: |
-          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: Clippy (bloquant sur les avertissements)
         env:
           CARGO_BUILD_JOBS: "1" # même raison que le clippy labo
@@ -219,21 +215,17 @@ jobs:
           workspaces: "ent-rust -> target"
           save-if: ${{ github.ref == 'refs/heads/ENT' }}
           shared-key: backend-lint-labo
-      - name: Fichier d'échange de 12 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
+      - name: Fichier d'échange de 24 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
         working-directory: /
         run: |
           libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
-          taille=12
-          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          taille=24
+          [ "$libre" -lt 27 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
           sudo fallocate -l "${taille}G" /mnt/ent-swapfile
           sudo chmod 600 /mnt/ent-swapfile
           sudo mkswap /mnt/ent-swapfile
           sudo swapon /mnt/ent-swapfile
           free -h
-      - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
-        run: |
-          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: Clippy labo (bloquant sur les avertissements)
         # 27-12 (paquet 15) : à -j2, les deux clippy-driver d'ent-db (bibliothèque et essais) dépassent ensemble le
         # plafond mémoire et l'étape est tuée (code 143). Un seul à la fois : mêmes contrôles, plus lent.
@@ -264,21 +256,17 @@ jobs:
           workspaces: "ent-rust -> target"
           save-if: ${{ github.ref == 'refs/heads/ENT' }}
           shared-key: backend-build
-      - name: Fichier d'échange de 12 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
+      - name: Fichier d'échange de 24 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
         working-directory: /
         run: |
           libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
-          taille=12
-          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          taille=24
+          [ "$libre" -lt 27 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
           sudo fallocate -l "${taille}G" /mnt/ent-swapfile
           sudo chmod 600 /mnt/ent-swapfile
           sudo mkswap /mnt/ent-swapfile
           sudo swapon /mnt/ent-swapfile
           free -h
-      - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
-        run: |
-          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: "Compilation (profil production, SANS la feature labo)"
         run: $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo build --locked --workspace
       - name: Séparation labo / production (L4, le binaire sans feature ne contient aucun code de labo)
@@ -343,7 +331,7 @@ jobs:
             /usr/local/.ghcup /usr/local/share/chromium /usr/lib/firefox /usr/local/graalvm /usr/share/miniconda /opt/pipx /home/linuxbrew
           # 18-12 : mesuré sur un runner, 105 Go libres -> 127 Go ; la cible frontend seule pèse 83 Go (run 50210902091).
           df -h /
-      - name: Fichier d'échange de 12 Go (pointe mémoire de l'archive « avec labo »)
+      - name: Fichier d'échange de 24 Go (pointe mémoire de l'archive « avec labo »)
         # 19-11 : « runner lost communication » 4 fois en 24 h, toujours pendant l'archive « avec labo »
         # (même pointe mémoire qu'en novembre, ent-db a encore grossi). On ajoute de l'échange plutôt que
         # de passer à -j1 (deux fois plus lent) ; l'échange existant du runner est conservé.
@@ -351,22 +339,13 @@ jobs:
         run: |
           # 12 Go (pic de rustc sur ent-db mesuré à 13,9 Go en local) ; moins si /mnt est plus petit que prévu.
           libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
-          taille=12
-          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          taille=24
+          [ "$libre" -lt 27 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
           sudo fallocate -l "${taille}G" /mnt/ent-swapfile
           sudo chmod 600 /mnt/ent-swapfile
           sudo mkswap /mnt/ent-swapfile
           sudo swapon /mnt/ent-swapfile
           free -h
-      - name: Garde mémoire earlyoom, tuer rustc avant que le runner ne s'étouffe
-        # 5-12 : ce job meurt une fois sur deux après ~49 min, sans journal (« runner perdu », runs 47396233471,
-        # 47492986812) ; la relance passe en 21 min (archive « avec labo » : 12 min). C'est un blocage mémoire
-        # (échange saturé) qui coupe le dialogue du runner, pas une lenteur. earlyoom tue le plus gros processus
-        # (rustc) dès que la mémoire ET l'échange sont presque pleins ; cargo échoue alors proprement et l'étape
-        # d'archive ci-dessous réessaie à -j1. Non bloquant si le paquet n'est pas installable.
-        run: |
-          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: Archive des binaires de test AVEC la feature labo (tous les paquets)
         run: |
           archive() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo nextest archive --locked --workspace --features ent-api/labo,ent-lab/labo --archive-file "$RUNNER_TEMP/labo.tar.zst"; }
@@ -448,7 +427,7 @@ jobs:
             /usr/local/.ghcup /usr/local/share/chromium /usr/lib/firefox /usr/local/graalvm /usr/share/miniconda /opt/pipx /home/linuxbrew
           # 18-12 : mesuré sur un runner, 105 Go libres -> 127 Go ; la cible frontend seule pèse 83 Go (run 50210902091).
           df -h /
-      - name: Fichier d'échange de 12 Go (pointe mémoire de l'archive « avec labo »)
+      - name: Fichier d'échange de 24 Go (pointe mémoire de l'archive « avec labo »)
         # 19-11 : « runner lost communication » 4 fois en 24 h, toujours pendant l'archive « avec labo »
         # (même pointe mémoire qu'en novembre, ent-db a encore grossi). On ajoute de l'échange plutôt que
         # de passer à -j1 (deux fois plus lent) ; l'échange existant du runner est conservé.
@@ -456,22 +435,13 @@ jobs:
         run: |
           # 12 Go (pic de rustc sur ent-db mesuré à 13,9 Go en local) ; moins si /mnt est plus petit que prévu.
           libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
-          taille=12
-          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          taille=24
+          [ "$libre" -lt 27 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
           sudo fallocate -l "${taille}G" /mnt/ent-swapfile
           sudo chmod 600 /mnt/ent-swapfile
           sudo mkswap /mnt/ent-swapfile
           sudo swapon /mnt/ent-swapfile
           free -h
-      - name: Garde mémoire earlyoom, tuer rustc avant que le runner ne s'étouffe
-        # 5-12 : ce job meurt une fois sur deux après ~49 min, sans journal (« runner perdu », runs 47396233471,
-        # 47492986812) ; la relance passe en 21 min (archive « avec labo » : 12 min). C'est un blocage mémoire
-        # (échange saturé) qui coupe le dialogue du runner, pas une lenteur. earlyoom tue le plus gros processus
-        # (rustc) dès que la mémoire ET l'échange sont presque pleins ; cargo échoue alors proprement et l'étape
-        # d'archive ci-dessous réessaie à -j1. Non bloquant si le paquet n'est pas installable.
-        run: |
-          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: Archive des binaires de test SANS la feature labo (ent-api, ent-db)
         run: |
           archive() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo nextest archive --locked -p ent-api -p ent-db -p ent-db-noyau --archive-file "$RUNNER_TEMP/sans-labo.tar.zst"; }
@@ -827,21 +797,17 @@ jobs:
           cache-on-failure: true
           workspaces: "ent-rust/web -> target"
           shared-key: frontend-lint
-      - name: Fichier d'échange de 12 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
+      - name: Fichier d'échange de 24 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
         working-directory: /
         run: |
           libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
-          taille=12
-          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          taille=24
+          [ "$libre" -lt 27 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
           sudo fallocate -l "${taille}G" /mnt/ent-swapfile
           sudo chmod 600 /mnt/ent-swapfile
           sudo mkswap /mnt/ent-swapfile
           sudo swapon /mnt/ent-swapfile
           free -h
-      - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
-        run: |
-          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: ent-types compile pour le navigateur (wasm32)
         run: cargo build --locked --manifest-path ../Cargo.toml -p ent-types --target wasm32-unknown-unknown
       - name: Clippy (bloquant sur les avertissements)
@@ -882,25 +848,21 @@ jobs:
           cache-on-failure: true
           workspaces: "ent-rust/web -> target"
           shared-key: frontend-entetes
-      - name: Fichier d'échange de 12 Go (la compilation d'ent-web-server avec ent-api fait tuer le runner, 4 fois le 14-12)
+      - name: Fichier d'échange de 24 Go (la compilation d'ent-web-server avec ent-api fait tuer le runner, 4 fois le 14-12)
         working-directory: /
         run: |
           libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
-          taille=12
-          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          taille=24
+          [ "$libre" -lt 27 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
           sudo fallocate -l "${taille}G" /mnt/ent-swapfile
           sudo chmod 600 /mnt/ent-swapfile
           sudo mkswap /mnt/ent-swapfile
           sudo swapon /mnt/ent-swapfile
           free -h
-      - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
-        run: |
-          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: En-têtes de sécurité et parité des droits SANS la feature labo (configuration de production, sans base ni backend)
         # Même commande que l'ancien job unique : l'archive des tests est compilée AVEC labo, cette étape garde
         # la vérification de la CSP à nonce et de la parité des droits dans la configuration réelle.
-        # Un essai à -j2 ; tué par earlyoom : un seul nouvel essai à -j1.
+        # Un essai à -j2 ; tué faute de mémoire : un seul nouvel essai à -j1.
         run: |
           essai() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo test --locked -p ent-web-server --test entetes_securite --test droits_parite; }
           essai || { echo "::warning::échec ou tué, nouvel essai à -j1"; CARGO_BUILD_JOBS=1 essai; }
@@ -1003,25 +965,18 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-leptos@0.3.11,wasm-bindgen-cli@0.2.130
-      - name: Fichier d'échange de 12 Go (pointe mémoire du build release, comme les archives)
+      - name: Fichier d'échange de 24 Go (pointe mémoire du build release, comme les archives)
         working-directory: /
         run: |
           # 12 Go (pic de rustc sur ent-db mesuré à 13,9 Go en local) ; moins si /mnt est plus petit que prévu.
           libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
-          taille=12
-          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          taille=24
+          [ "$libre" -lt 27 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
           sudo fallocate -l "${taille}G" /mnt/ent-swapfile
           sudo chmod 600 /mnt/ent-swapfile
           sudo mkswap /mnt/ent-swapfile
           sudo swapon /mnt/ent-swapfile
           free -h
-      - name: Garde mémoire earlyoom, tuer rustc avant que le runner ne s'étouffe
-        # 7-12 : ce job perd son runner sans journal (runs 47807667719 sur 0def9f56, après 11 min), comme les archives
-        # avant leur garde mémoire. Même remède : earlyoom tue rustc avant que l'échange saturé ne coupe le runner,
-        # puis l'étape de build réessaie une fois à -j1. Non bloquant si le paquet n'est pas installable.
-        run: |
-          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: Build Leptos du serveur (release)
         run: |
           # 25-12 : ent-api et ent-web-app compilés ensemble (-j2) dépassent la mémoire du runner, et le nouvel essai
@@ -1046,7 +1001,7 @@ jobs:
     env:
       # Mémoire (2026-12-04) : ces jobs compilent ent-api/ent-db (très gros) ; à 4 compilations simultanées le
       # runner (16 Go) est tué (« runner perdu » après ~50 min, sans journal). Même remède que backend-archive.
-      # 15-12 : « runner perdu » vers 58 min à -j2 (run 49647177022) ; earlyoom plus tôt (échange à moitié plein).
+      # 15-12 : « runner perdu » vers 58 min à -j2 (run 49647177022) ; plafond mémoire cgroup (scripts/ci/plafond.sh).
       # 16-12 : le premier essai à -j1 mangeait tout le budget à froid (55-60 min, grappe 610, run 49716828630) et le
       # repli ne servait à rien : retour à -j2 borné à 40 min, repli à -j1 borné à 60 min, job borné à 150 min.
       CARGO_BUILD_JOBS: "2"
@@ -1081,27 +1036,18 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest@0.9.150
-      - name: Fichier d'échange de 12 Go (pointe mémoire de l'archive, comme backend-archive)
+      - name: Fichier d'échange de 24 Go (pointe mémoire de l'archive, comme backend-archive)
         working-directory: /
         run: |
           # 12 Go (pic de rustc sur ent-db mesuré à 13,9 Go en local) ; moins si /mnt est plus petit que prévu.
           libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
-          taille=12
-          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          taille=24
+          [ "$libre" -lt 27 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
           sudo fallocate -l "${taille}G" /mnt/ent-swapfile
           sudo chmod 600 /mnt/ent-swapfile
           sudo mkswap /mnt/ent-swapfile
           sudo swapon /mnt/ent-swapfile
           free -h
-      - name: Garde mémoire earlyoom, tuer rustc avant que le runner ne s'étouffe
-        # 5-12 : ce job meurt une fois sur deux après ~49 min, sans journal (« runner perdu », runs 47396233471,
-        # 47492986812) ; la relance passe en 21 min (archive « avec labo » : 12 min). C'est un blocage mémoire
-        # (échange saturé) qui coupe le dialogue du runner, pas une lenteur. earlyoom tue le plus gros processus
-        # (rustc) dès que la mémoire ET l'échange sont presque pleins ; cargo échoue alors proprement et l'étape
-        # d'archive ci-dessous réessaie à -j1. Non bloquant si le paquet n'est pas installable.
-        run: |
-          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: Archive des binaires de test (serveur + session, feature labo)
         run: |
           # Paquet 15 : à -j2 la compilation ne tient plus en mémoire (arrêtée à 40 min), et à -j1 elle prend 56 min,

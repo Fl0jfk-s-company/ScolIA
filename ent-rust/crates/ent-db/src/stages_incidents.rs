@@ -462,6 +462,9 @@ impl PgEnt {
         .await
         .map_err(ecriture)?;
         changer_etat(&mut tx, etab, stage, etat).await?;
+        if type_arret == "rupture" {
+            crate::stages_avenants::clore_avenants_tx(&mut tx, etab, stage).await?;
+        }
         let moi = personne_de(&mut tx, etab, a.user_id).await?;
         journaliser(
             &mut tx,

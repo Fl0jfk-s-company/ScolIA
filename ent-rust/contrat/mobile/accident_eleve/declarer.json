@@ -1,0 +1,5 @@
+{
+  "corps": null,
+  "route": "POST /sante/accidents",
+  "statut": 204
+}

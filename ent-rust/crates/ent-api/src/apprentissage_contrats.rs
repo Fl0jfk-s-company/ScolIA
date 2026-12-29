@@ -29,6 +29,9 @@ pub fn routes() -> Router<AppState> {
         .route("/apprentissage/contrats/{id}/fin", post(fin))
         .route("/apprentissage/contrats/{id}/essai", get(essai))
         .route("/apprentissage/contrats/{id}/maitres", get(maitres).post(maitre_declarer))
+        .route("/apprentissage/contrats/{id}/contacts-employeur", get(contacts_employeur))
+        .route("/apprentissage/employeurs", get(employeurs))
+        .route("/apprentissage/alternance-options", get(alternance_options))
         .route("/apprentissage/maitres/{id}/terminer", post(maitre_terminer))
         .route("/apprentissage/contrats/{id}/liens", post(lien_ouvrir))
         .route("/apprentissage/liens/{id}/revoquer", post(lien_revoquer))
@@ -174,18 +177,53 @@ async fn essai(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, 
 
 async fn maitres(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Value>> {
     let v = st.ent.maitres_du_contrat(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
-    Ok(Json(json!(v.into_iter().map(|m| json!({"id": m.id, "personne_id": m.personne_id, "du": m.du, "au": m.au})).collect::<Vec<_>>())))
+    Ok(Json(json!(v.into_iter().map(|m| json!({"id": m.id, "personne_id": m.personne_id, "du": m.du, "au": m.au, "nom": m.nom, "prenom": m.prenom, "email": m.email})).collect::<Vec<_>>())))
 }
 
+/// Au choix : `personne_id`, `contact_id` (contact de l'employeur) ou `nom` / `prenom` / `email`.
 #[derive(Deserialize)]
 struct MaitreBody {
-    personne_id: Uuid,
+    personne_id: Option<Uuid>,
+    contact_id: Option<Uuid>,
+    nom: Option<String>,
+    prenom: Option<String>,
+    email: Option<String>,
     du: NaiveDate,
 }
 
 async fn maitre_declarer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<MaitreBody>) -> Res<(StatusCode, Json<Uuid>)> {
-    let m = st.ent.maitre_declarer(s.etablissement_id, s.user_id, &s.role, id, b.personne_id, b.du).await.map_err(map_db)?;
+    use ent_db::postbac_pba7::ChoixMaitre;
+    let m = match (b.personne_id, b.contact_id) {
+        (Some(p), _) => st.ent.maitre_declarer(s.etablissement_id, s.user_id, &s.role, id, p, b.du).await,
+        (None, contact) => {
+            let choix = match contact {
+                Some(c) => ChoixMaitre::Contact(c),
+                None => ChoixMaitre::Saisi { nom: b.nom.unwrap_or_default(), prenom: b.prenom.unwrap_or_default(), email: b.email },
+            };
+            st.ent.maitre_declarer_choix(s.etablissement_id, s.user_id, &s.role, id, &choix, b.du).await
+        }
+    }
+    .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(m)))
+}
+
+async fn contacts_employeur(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Value>> {
+    let v = st.ent.contacts_employeur(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    Ok(Json(json!(v.into_iter().map(|c| json!({"id": c.id, "nom": c.nom, "prenom": c.prenom, "fonction": c.fonction, "email": c.email})).collect::<Vec<_>>())))
+}
+
+async fn employeurs(State(st): State<AppState>, s: EntSession) -> Res<Json<Value>> {
+    let v = st.ent.employeurs_apprentissage(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    Ok(Json(json!(v.into_iter().map(|e| json!({"id": e.id, "raison_sociale": e.raison_sociale, "siret": e.siret})).collect::<Vec<_>>())))
+}
+
+async fn alternance_options(State(st): State<AppState>, s: EntSession) -> Res<Json<Value>> {
+    let o = st.ent.alternance_options(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    Ok(Json(json!({
+        "annees": o.annees.into_iter().map(|(id, libelle)| json!({"id": id, "libelle": libelle})).collect::<Vec<_>>(),
+        "groupes": o.groupes.into_iter().map(|(id, annee_id, libelle)| json!({"id": id, "annee_id": annee_id, "libelle": libelle})).collect::<Vec<_>>(),
+        "calendriers": o.calendriers.into_iter().map(|(id, libelle, annee_id, version, publie)| json!({"id": id, "libelle": libelle, "annee_id": annee_id, "version": version, "publie": publie})).collect::<Vec<_>>(),
+    })))
 }
 
 #[derive(Deserialize)]
