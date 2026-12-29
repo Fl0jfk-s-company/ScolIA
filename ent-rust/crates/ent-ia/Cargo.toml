@@ -11,4 +11,5 @@ description = "Cœur IA (socle 30, lot CH1) : contrat des capacités, registre c
 # dépendance réseau dans ce crate.
 [dependencies]
 ent-auth = { path = "../ent-auth" }
+chrono = { workspace = true }
 unicode-normalization = "0.1"

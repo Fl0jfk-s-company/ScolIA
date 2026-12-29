@@ -24,6 +24,7 @@ mod evals_metiers;
 pub mod extraction;
 pub mod fournisseur;
 pub mod identifiants;
+pub mod lecture_texte;
 pub mod metiers;
 pub mod orchestrateur;
 pub mod plan;
