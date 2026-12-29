@@ -981,6 +981,7 @@ mod paie_rh16c;
 mod conseils_b3;
 mod conseils_b4;
 mod conseils_ecran;
+mod orientation_avis;
 mod orientation_b8a;
 /// Socle 23, lots B8b, B8c et B9 : fiches de dialogue (familles, conseil, décision, appel).
 mod orientation_fiches;

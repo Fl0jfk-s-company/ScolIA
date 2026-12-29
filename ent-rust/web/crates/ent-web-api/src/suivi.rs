@@ -40,6 +40,10 @@ pub struct MembreCercleDto {
     pub du: NaiveDate,
     pub au: Option<NaiveDate>,
     pub empeche: bool,
+    #[serde(default)]
+    pub nom: String,
+    #[serde(default)]
+    pub empechement_id: Option<Uuid>,
 }
 
 /// Un dossier de protection tel que le voit un rédacteur : son statut, jamais les suites.
@@ -886,6 +890,14 @@ pub struct BudgetFondsDto {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct FactureAImputerDto {
+    pub facture_id: Uuid,
+    pub numero: String,
+    pub foyer: String,
+    pub restant_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct AAppliquerDto {
     pub decision_id: Uuid,
     pub numero_anonyme: String,
@@ -893,6 +905,8 @@ pub struct AAppliquerDto {
     pub eleve_nom: String,
     pub nature_code: String,
     pub montant_accorde_centimes: i64,
+    #[serde(default)]
+    pub factures: Vec<FactureAImputerDto>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -919,11 +933,15 @@ impl ApiClient {
     }
 
     /// `POST /suivi/fonds-social/decisions/{id}/application` (204).
-    pub async fn suivi_fonds_appliquer(&self, decision: Uuid) -> Result<(), ApiError> {
+    pub async fn suivi_fonds_appliquer(
+        &self,
+        decision: Uuid,
+        facture: Option<Uuid>,
+    ) -> Result<(), ApiError> {
         self.appel(
             Methode::Post,
             &format!("/suivi/fonds-social/decisions/{decision}/application"),
-            Some(serde_json::json!({})),
+            Some(serde_json::json!({ "facture_ref": facture })),
         )
         .await
     }

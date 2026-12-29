@@ -60,6 +60,14 @@ pub struct SessionExamen {
 }
 
 #[derive(Clone, Debug, Deserialize)]
+pub struct AccordeExamen {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub codes_accordes: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
 pub struct CandidatExamen {
     pub eleve_id: Uuid,
     pub nom: String,
@@ -276,6 +284,16 @@ impl ApiClient {
         self.appel(
             Methode::Get,
             &format!("/inclusion/examens/sessions/{id}/candidats"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /inclusion/examens/sessions/{id}/accordes` : la liste de la session (INC-315), lecture tracée par le serveur.
+    pub async fn inclusion_accordes(&self, id: Uuid) -> Result<Vec<AccordeExamen>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/inclusion/examens/sessions/{id}/accordes"),
             None,
         )
         .await

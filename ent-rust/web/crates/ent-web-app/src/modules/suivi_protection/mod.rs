@@ -10,6 +10,7 @@
 //! `navigation.rs`) : elle viendra avec le lot de navigation, une fois la PR des examens versée.
 
 mod accords_psy;
+mod cercles;
 mod conservation;
 mod demandes;
 mod fonds_gestion;
@@ -48,10 +49,9 @@ use crate::noyau::session;
 use crate::noyau::temps::{date_heure_paris, date_longue};
 use modele::{
     controle_information, gestes, libelle_canal, libelle_destinataire, libelle_etat,
-    libelle_motif_empechement, libelle_motif_non_information, libelle_nature,
-    libelle_nature_retour, libelle_niveau, libelle_role_cercle, options_canal,
-    options_motif_empechement, options_motif_non_information, options_nature,
-    options_nature_retour, ton_etat, valider_date_retour, valider_texte, NUMEROS_URGENCE,
+    libelle_motif_non_information, libelle_nature, libelle_nature_retour, libelle_niveau,
+    options_canal, options_motif_non_information, options_nature, options_nature_retour, ton_etat,
+    valider_date_retour, valider_texte, NUMEROS_URGENCE,
 };
 
 /// Garde « personnel » : le serveur décide du droit ; un refus est dit à l'écran.
@@ -436,10 +436,6 @@ fn ContenuConfiguration() -> impl IntoView {
         version.get();
         async { session::client().suivi_niveaux().await }
     });
-    let membres = LocalResource::new(move || {
-        version.get();
-        async { session::client().suivi_membres("protection").await }
-    });
     view! {
         <RetourEcriture ecriture=ecriture/>
         <ReglageAvisDemandes ecriture=ecriture version=version/>
@@ -464,19 +460,7 @@ fn ContenuConfiguration() -> impl IntoView {
                 }.into_any(),
             }}
         </section>
-        <section aria-labelledby="suivi-cellule-titre">
-            <h2 id="suivi-cellule-titre">"Cellule protection"</h2>
-            {move || match membres.get() {
-                None => view! { <Squelette lignes=3 libelle="Chargement de la cellule…"/> }.into_any(),
-                // La cellule n'est montrée qu'à qui peut la lire.
-                Some(Err(ent_web_api::ApiError::Interdit(_))) => ().into_any(),
-                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| membres.refetch())/> }.into_any(),
-                Some(Ok(l)) if l.is_empty() => view! {
-                    <EtatVide titre="Cellule non composée" message="Aucun membre n'est désigné. La direction compose la cellule avant tout traitement."/>
-                }.into_any(),
-                Some(Ok(l)) => view! { <MembresCellule membres=l ecriture=ecriture/> }.into_any(),
-            }}
-        </section>
+        <cercles::Cercles version=version ecriture=ecriture/>
     }
 }
 
@@ -600,35 +584,5 @@ fn ReglageAvisDemandes(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoV
                 }))>{if actif { "Couper l'avis" } else { "Activer l'avis" }}</Bouton>
             </section>
         })}
-    }
-}
-
-#[component]
-fn MembresCellule(membres: Vec<ent_web_api::MembreCercleDto>, ecriture: Ecriture) -> impl IntoView {
-    let motif = RwSignal::new("absence".to_string());
-    view! {
-        <ul class="jvs-liste">
-            {membres.into_iter().map(|m| {
-                let agent = m.agent_id;
-                view! {
-                    <li class="jvs-ligne">
-                        <h3>{libelle_role_cercle(&m.role_cercle)}</h3>
-                        <p>{format!("Depuis le {}", date_longue(m.du))}</p>
-                        {m.empeche.then(|| view! { <Badge libelle="Empêché" ton=ent_web_ui::TonEtat::Avertissement/> })}
-                        {(!m.empeche).then(|| view! {
-                            <Selection id=format!("suivi-emp-{agent}") libelle="Motif d'empêchement" valeur=motif options=options_motif_empechement()/>
-                            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
-                                let mo = motif.get_untracked();
-                                ecriture.lancer(async move {
-                                    session::client().suivi_empechement_declarer(agent, &mo).await
-                                        .map(|_| format!("Empêchement déclaré ({}).", libelle_motif_empechement(&mo)))
-                                });
-                            })>"Déclarer un empêchement"</Bouton>
-                        })}
-                    </li>
-                }
-            }).collect_view()}
-        </ul>
-        <p class="texte-attenue">"Un empêchement exige qu'un autre membre reste en mesure de décider. Un membre empêché comme auteur présumé n'a plus accès aux dossiers."</p>
     }
 }

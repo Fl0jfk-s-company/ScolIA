@@ -196,4 +196,19 @@ async fn fonds_social_anonyme_decision_urgence_credits_et_application() {
     ent.so6_ratifier(etab, membre, "cpe", urgente)
         .await
         .expect("ratification par un autre");
+    // SOC-319 : procès-verbal anonyme, réservé à la gestion du fonds.
+    let pv = ent.so6_proces_verbal(etab, direction, "direction", seance).await.unwrap();
+    assert_eq!(pv.len(), 1);
+    assert_eq!(pv[0].montant_accorde_centimes, 25_000);
+    assert!(!serde_json::to_string(&pv).unwrap().contains(&cast.eleve_lea_id.to_string()));
+    assert!(ent.so6_proces_verbal(etab, membre, "cpe", seance).await.is_err());
+    // SOC-318 : le commissaire qui reconnaît la famille se retire ; le dossier sort de sa vue, pas de celle des autres.
+    assert!(ent.so6_retirer(etab, parent, "parent", demande).await.is_err());
+    ent.so6_retirer(etab, membre, "cpe", demande).await.unwrap();
+    assert!(ent.so6_commission_dossiers(etab, membre, "cpe", seance).await.unwrap().is_empty());
+    assert_eq!(ent.so6_commission_dossiers(etab, direction, "direction", seance).await.unwrap().len(), 1);
+    assert!(matches!(
+        ent.so6_decider(etab, membre, "cpe", seance, demande, 1_000, "cantine").await,
+        Err(crate::service::EntDbError::Forbidden)
+    ));
 }

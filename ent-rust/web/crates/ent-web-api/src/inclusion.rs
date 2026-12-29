@@ -299,6 +299,17 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /inclusion/dossiers/{id}/reconduction` : nouvelle version reprise de la version en vigueur, à faire signer.
+    pub async fn inclusion_dossier_reconduire(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/inclusion/dossiers/{id}/reconduction"),
+            Some(serde_json::json!({})),
+        )
+        .await
+        .map(|_| ())
+    }
+
     /// `POST /inclusion/dossiers/{id}/cloture`.
     pub async fn inclusion_dossier_clore(
         &self,

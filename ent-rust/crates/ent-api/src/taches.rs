@@ -1031,6 +1031,18 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             }
         });
     }
+    // Socle 36 (SO9, SOC-331) : déménagement ou nouveau responsable après un dossier de protection récent, la cellule est prévenue.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("suivi.alertes_dossier", &instance_id(), || ent.so9_alertes_tache()).await.transpose() {
+                    tracing::warn!("alertes de dossier : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
     // Demandes en retard et heures non déclarées (avis au service), résumé hebdomadaire du cahier aux familles
     // (préparé seulement le dimanche à partir de 17 h). Idempotents.
     {

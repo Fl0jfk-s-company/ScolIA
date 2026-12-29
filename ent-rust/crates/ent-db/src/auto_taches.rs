@@ -409,6 +409,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "suivi.alertes_dossier",
+        36,
+        "Avis à la cellule après un déménagement ou un nouveau responsable",
+        3600,
+        false,
+    ),
+    t(
         "suivi.escalade_preoccupations",
         36,
         "Escalade des préoccupations non prises en charge",

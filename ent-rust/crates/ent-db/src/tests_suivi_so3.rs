@@ -6,7 +6,7 @@ use crate::tests_suivi_so1::{agent, labo};
 use uuid::Uuid;
 
 /// Cellule : direction (titulaire), administratif (délégué), CPE (membre) ; le prof signale seulement.
-async fn preparer(ent: &PgEnt, cast: &LaboCast) {
+pub(crate) async fn preparer(ent: &PgEnt, cast: &LaboCast) {
     let etab = cast.etablissement_id;
     let cellule = [
         "suivi.cellule_protection.gerer",

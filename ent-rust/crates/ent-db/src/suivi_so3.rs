@@ -429,7 +429,7 @@ impl PgEnt {
     /// membres actuels du cercle visé) et ont le droit de traiter ; jamais l'émetteur, ni un membre déclaré
     /// auteur présumé, ni un proche de l'élève concerné.
     #[allow(clippy::too_many_arguments)]
-    async fn pre_lecteurs(
+    pub(crate) async fn pre_lecteurs(
         &self,
         conn: &mut sqlx::PgConnection,
         etab: Uuid,
