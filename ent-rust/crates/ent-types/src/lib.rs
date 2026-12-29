@@ -13,7 +13,6 @@
 //!   avec réexport des noms dans `ent-api/src/dto.rs` et un trait de conversion local
 //!   (`VersDto`), voir la proposition.
 
-pub mod mobile_baux;
 pub mod absences_personnels;
 pub mod acces_traces;
 pub mod accords_coherence;
@@ -166,6 +165,7 @@ pub mod materiel_securite;
 pub mod mentions;
 pub mod messagerie_boites;
 pub mod mise_en_service;
+pub mod mobile_baux;
 pub mod obligations;
 pub mod organismes;
 pub mod orientation;

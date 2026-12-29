@@ -4,7 +4,6 @@
 pub mod absences;
 pub mod absences_personnels;
 pub mod acces_controle;
-pub mod telephones;
 pub mod accompagnement;
 pub mod accords_famille;
 pub mod accueil;
@@ -284,6 +283,7 @@ pub mod suivi_protection;
 pub mod support;
 pub mod surendettement;
 pub mod surete;
+pub mod telephones;
 pub mod transversaux;
 pub mod verification_documents;
 pub mod vie_eleves;
