@@ -2010,11 +2010,11 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_mission_perimetre", "personnels", Portee::Etablissement).perso().export(),
     t("ent_mission_type", "personnels", Portee::Etablissement).exc(Exception::EtabNullable, "types de missions fournis par ScolIA (etablissement_id NULL autorisé), copiés ou désactivés par établissement"),
     t("ent_mob_appareil", "identite_acces", Portee::Etablissement).perso().neutralise(N_PURGE),
+    t("ent_mob_bail", "identite_acces", Portee::Etablissement).perso().neutralise(N_PURGE),
+    t("ent_mob_ordre_purge", "identite_acces", Portee::Etablissement).perso(),
     // MB4c (2223) : politique mobile de l'établissement (réglages, aucune donnée de personne).
     t("ent_mob_politique", "identite_acces", Portee::Etablissement),
     // MB7 (2224 à 2226) : baux hors ligne, ordres de purge (rejoués après restauration), plafonds de l'établissement.
-    t("ent_mob_bail", "identite_acces", Portee::Etablissement).perso().neutralise(N_PURGE),
-    t("ent_mob_ordre_purge", "identite_acces", Portee::Etablissement).perso(),
     t("ent_mob_profil_reglage", "identite_acces", Portee::Etablissement),
     t("ent_module_etablissement", "etablissement", Portee::Etablissement),
     t("ent_msg", "messagerie", Portee::Etablissement).perso().export(),
