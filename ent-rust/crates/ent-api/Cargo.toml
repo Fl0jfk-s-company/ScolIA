@@ -114,3 +114,8 @@ webauthn-authenticator-rs = { version = "0.5.5", features = ["softpasskey"] }
 [[test]]
 name = "recette_mobile_mb7"
 required-features = ["labo"]
+
+# Socle 14, AS10 : alerte, avis et signal d'un témoin (même bootstrap labo).
+[[test]]
+name = "recette_surete_as10"
+required-features = ["labo"]

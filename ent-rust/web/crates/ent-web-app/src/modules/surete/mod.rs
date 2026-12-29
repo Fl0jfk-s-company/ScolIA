@@ -9,7 +9,7 @@ mod recherche;
 mod registre;
 mod visiteurs;
 
-pub use alerte::PageSurete;
+pub use alerte::{PageSignalerDanger, PageSurete};
 pub use main_courante::PageMainCourante;
 pub use portail::PagePortail;
 pub use recherche::PageRecherche;

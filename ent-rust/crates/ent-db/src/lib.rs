@@ -993,6 +993,7 @@ mod orientation_redoublement;
 mod accueil_ac1;
 mod accueil_ac2;
 mod accueil_ac4;
+pub mod accueil_as10;
 mod accueil_ac5;
 mod remise_gestes;
 mod fiche_rentree;

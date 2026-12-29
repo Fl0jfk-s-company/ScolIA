@@ -36,6 +36,10 @@ pub fn routes() -> Router<AppState> {
         .route("/accueil/alerte/{id}/confirmer", post(confirmer_alerte))
         .route("/accueil/alerte/presents", get(presents_alerte))
         .route("/accueil/alerte/pointages", post(pointer_alerte))
+        .route("/accueil/alerte/signalements", get(dangers).post(signaler_danger))
+        .route("/accueil/alerte/signalements/{id}/traiter", post(traiter_danger))
+        .route("/accueil/alerte/{id}/decisions", get(decisions).post(noter_decision))
+        .route("/accueil/alerte/reglage", get(reglage_alerte).put(regler_alerte))
         .route("/accueil/main-courante", get(mc_jour).post(mc_noter))
         .route("/accueil/main-courante/a-suivre", get(mc_a_suivre))
         .route("/accueil/main-courante/historique", get(mc_historique))
@@ -253,6 +257,87 @@ async fn alerte_ouverte(State(s): State<AppState>, se: EntSession) -> Res<axum::
         .await
         .map_err(map_db)?;
     Ok(sans_cache(a))
+}
+
+async fn signaler_danger(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<DangerSaisieDto>,
+) -> Res<StatusCode> {
+    s.ent
+        .signaler_danger_a(se.etablissement_id, se.user_id, &se.role, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn dangers(State(s): State<AppState>, se: EntSession) -> Res<axum::response::Response> {
+    let l = s
+        .ent
+        .dangers_ouverts_a(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(l))
+}
+
+async fn traiter_danger(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent
+        .traiter_danger_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
+        .await
+        .map_err(map_db)?
+        .then_some(StatusCode::NO_CONTENT)
+        .ok_or((StatusCode::NOT_FOUND, "signal introuvable".into()))
+}
+
+async fn decisions(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<axum::response::Response> {
+    let l = s
+        .ent
+        .decisions_a(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(l))
+}
+
+async fn noter_decision(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DecisionSaisieDto>,
+) -> Res<StatusCode> {
+    s.ent
+        .noter_decision_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn reglage_alerte(State(s): State<AppState>, se: EntSession) -> Res<Json<AlerteReglageDto>> {
+    Ok(Json(
+        s.ent
+            .alerte_reglage_a(se.etablissement_id, se.user_id, &se.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn regler_alerte(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(r): Json<AlerteReglageDto>,
+) -> Res<StatusCode> {
+    s.ent
+        .alerte_regler_a(se.etablissement_id, se.user_id, &se.role, r, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn presents_alerte(State(s): State<AppState>, se: EntSession) -> Res<axum::response::Response> {

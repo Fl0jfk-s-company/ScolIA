@@ -114,6 +114,58 @@ impl ApiClient {
         .map(|_| ())
     }
 
+    /// Un témoin signale un danger (tout personnel).
+    pub async fn signaler_danger(&self, b: &DangerSaisieDto) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Post, "/accueil/alerte/signalements", corps(b)?)
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn signalements_danger(&self) -> Result<Vec<DangerDto>, ApiError> {
+        self.appel(Methode::Get, "/accueil/alerte/signalements", None)
+            .await
+    }
+
+    pub async fn traiter_danger(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/alerte/signalements/{id}/traiter"),
+            None,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn decisions_alerte(&self, id: Uuid) -> Result<Vec<DecisionDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/accueil/alerte/{id}/decisions"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn noter_decision_alerte(&self, id: Uuid, texte: &str) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/accueil/alerte/{id}/decisions"),
+            Some(json!({ "texte": texte })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn reglage_alerte(&self) -> Result<AlerteReglageDto, ApiError> {
+        self.appel(Methode::Get, "/accueil/alerte/reglage", None)
+            .await
+    }
+
+    pub async fn regler_alerte(&self, r: &AlerteReglageDto) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Put, "/accueil/alerte/reglage", corps(r)?)
+            .await
+            .map(|_| ())
+    }
+
     pub async fn demandes_sortie(&self) -> Result<Vec<DemandeSortiePortailDto>, ApiError> {
         self.appel(Methode::Get, "/vs/sorties/demandes", None).await
     }

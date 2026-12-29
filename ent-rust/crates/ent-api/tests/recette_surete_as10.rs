@@ -1,0 +1,128 @@
+//! Socle 14, AS10 : avis aux personnels, signal d'un témoin, décisions, contre le routeur réel (sans base : SKIP).
+
+#![allow(dead_code)]
+
+#[path = "separation/harness.rs"]
+mod harness;
+
+use axum::http::StatusCode;
+use harness::*;
+use serde_json::json;
+use Acteur::*;
+
+macro_rules! monde_ou_skip {
+    () => {
+        match monde() {
+            Some(m) => m,
+            None => return eprintln!("SKIP : pas de base de test"),
+        }
+    };
+}
+
+#[test]
+fn signal_alerte_avis_et_decisions() {
+    let m = monde_ou_skip!();
+    rt().block_on(async {
+        let dir = Some(m.jeton(Direction));
+        let signal = json!({"kind": "intrusion", "lieu": "Cour nord"});
+        let famille = m
+            .appel(
+                "POST",
+                "/accueil/alerte/signalements",
+                Some(m.jeton(Parent)),
+                Some(&signal),
+            )
+            .await;
+        assert_eq!(famille.statut, StatusCode::FORBIDDEN, "{}", famille.texte);
+        let vu = m
+            .appel(
+                "POST",
+                "/accueil/alerte/signalements",
+                Some(m.jeton(Prof)),
+                Some(&signal),
+            )
+            .await;
+        assert_eq!(vu.statut, StatusCode::CREATED, "{}", vu.texte);
+        let prof_liste = m
+            .appel(
+                "GET",
+                "/accueil/alerte/signalements",
+                Some(m.jeton(Prof)),
+                None,
+            )
+            .await;
+        assert_eq!(
+            prof_liste.statut,
+            StatusCode::FORBIDDEN,
+            "{}",
+            prof_liste.texte
+        );
+        let liste = m
+            .appel("GET", "/accueil/alerte/signalements", dir, None)
+            .await;
+        assert!(liste.texte.contains("Cour nord"), "{}", liste.texte);
+        let id = liste.json[0]["id"].as_str().expect("id").to_string();
+        let traite = m
+            .appel(
+                "POST",
+                &format!("/accueil/alerte/signalements/{id}/traiter"),
+                dir,
+                None,
+            )
+            .await;
+        assert_eq!(traite.statut, StatusCode::NO_CONTENT, "{}", traite.texte);
+
+        let a = m
+            .appel(
+                "POST",
+                "/accueil/alerte",
+                dir,
+                Some(&json!({"kind": "intrusion", "exercice": true})),
+            )
+            .await;
+        assert_eq!(a.statut, StatusCode::CREATED, "{}", a.texte);
+        let alerte = a.json["id"].as_str().expect("alerte").to_string();
+        let avis = m
+            .appel("GET", "/notifications", Some(m.jeton(Prof)), None)
+            .await;
+        assert!(
+            avis.texte.contains("EXERCICE"),
+            "le personnel est prévenu : {}",
+            avis.texte
+        );
+        assert!(!m
+            .appel("GET", "/notifications", Some(m.jeton(Parent)), None)
+            .await
+            .texte
+            .contains("EXERCICE"));
+
+        let dec = format!("/accueil/alerte/{alerte}/decisions");
+        let n = m
+            .appel(
+                "POST",
+                &dec,
+                dir,
+                Some(&json!({"texte": "Confinement du bâtiment B"})),
+            )
+            .await;
+        assert_eq!(n.statut, StatusCode::CREATED, "{}", n.texte);
+        assert!(m
+            .appel("GET", &dec, dir, None)
+            .await
+            .texte
+            .contains("bâtiment B"));
+        let lever = m
+            .appel(
+                "POST",
+                &format!("/accueil/alerte/{alerte}/lever"),
+                dir,
+                None,
+            )
+            .await;
+        assert!(lever.statut.is_success(), "{}", lever.texte);
+        let apres = m
+            .appel("GET", "/notifications", Some(m.jeton(Prof)), None)
+            .await;
+        assert!(apres.texte.contains("Fin d'alerte"), "{}", apres.texte);
+    });
+}

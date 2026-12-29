@@ -143,6 +143,41 @@ pub struct AlerteDto {
     pub levee_le: Option<DateTime<Utc>>,
 }
 
+/// Un témoin signale un danger (tout personnel) : nature et lieu.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DangerSaisieDto {
+    pub kind: String,
+    pub lieu: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DangerDto {
+    pub id: Uuid,
+    pub kind: String,
+    pub lieu: String,
+    pub auteur: String,
+    pub signale_le: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DecisionSaisieDto {
+    pub texte: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DecisionDto {
+    pub id: Uuid,
+    pub texte: String,
+    pub auteur: String,
+    pub saisie_le: DateTime<Utc>,
+}
+
+/// Réglage d'alerte de l'établissement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlerteReglageDto {
+    pub prevenir_personnels: bool,
+}
+
 /// Pointage d'un élève pendant l'alerte : `en_securite` ou `manquant`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PointageSaisieDto {
