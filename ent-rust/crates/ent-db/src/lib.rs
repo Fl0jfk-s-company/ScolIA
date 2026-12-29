@@ -774,6 +774,7 @@ pub mod instances_dem0;
 pub mod elections_dem1;
 pub mod elections_ca;
 pub mod elections_urne;
+pub mod elections_suivi;
 pub mod seances_dossier;
 pub mod seances_instances;
 pub mod rep_boite;

@@ -26,6 +26,9 @@ pub fn routes() -> Router<AppState> {
     let up = ent_db::upload::PolitiqueFichiers::depuis_env();
     let corps_fichier = DefaultBodyLimit::max(up.limite_corps_base64(ent_db::upload::UsageFichier::Document));
     Router::new()
+        .route("/elections-ca/{id}/incidents", post(incident))
+        .route("/elections-ca/{id}/report", post(reporter))
+        .route("/elections-ca/{id}/rappel", post(rappeler))
         .route("/seances/{id}/pieces", post(ajouter_piece).layer(corps_fichier.clone()))
         .route("/seances/pieces/{id}/fichier", post(fournir_piece).layer(corps_fichier))
         .route("/seances/pieces/{id}/retrait", post(retirer_piece))
@@ -428,6 +431,32 @@ async fn mouvement(State(st): State<AppState>, s: EntSession, Path(id): Path<Uui
 async fn amender(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Texte>) -> Res<StatusCode> {
     let (e, u, r) = acteur!(s);
     fait(st.ent.seance_point_amender_for_actor(e, u, r, id, c.texte.as_deref().unwrap_or_default()).await)
+}
+
+#[derive(Debug, Deserialize)]
+struct Incident {
+    texte: String,
+}
+
+async fn incident(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Incident>) -> Res<StatusCode> {
+    let (e, u, r) = acteur!(s);
+    fait(st.ent.election_incident_for_actor(e, u, r, id, &c.texte).await)
+}
+
+#[derive(Debug, Deserialize)]
+struct Report {
+    date_scrutin: NaiveDate,
+    motif: String,
+}
+
+async fn reporter(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Report>) -> Res<Json<Diffusion>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.election_reporter_for_actor(e, u, r, id, c.date_scrutin, &c.motif).await.map(|prevenus| Diffusion { prevenus }))
+}
+
+async fn rappeler(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Diffusion>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.election_rappeler_for_actor(e, u, r, id).await.map(|prevenus| Diffusion { prevenus }))
 }
 
 #[derive(Debug, Serialize)]

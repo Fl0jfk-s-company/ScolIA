@@ -133,9 +133,17 @@ async fn election_des_parents_puis_seance_et_deliberation() {
     assert!(ent.election_liste_deposer_for_actor(etab, dir, "direction", e.id, liste("Bis", &parents[1..])).await.is_err(), "candidat déjà sur une liste");
     ent.election_etape_for_actor(etab, dir, "direction", e.id, "arreter_candidatures").await.unwrap();
     let electeurs = ent.election_electeurs_for_actor(etab, dir, "direction", e.id).await.unwrap();
+    // Vie du scrutin : incident consigné, rappel aux électeurs (une fois par jour), pas de report après la clôture.
+    ent.election_incident_for_actor(etab, dir, "direction", e.id, "Urne ouverte en retard").await.unwrap();
+    if jour <= e.date_scrutin {
+        ent.election_rappeler_for_actor(etab, dir, "direction", e.id).await.unwrap();
+        assert!(ent.election_rappeler_for_actor(etab, dir, "direction", e.id).await.is_err(), "un rappel par jour");
+    }
     ent.election_emarger_for_actor(etab, dir, "direction", e.id, electeurs[0].id, "urne").await.unwrap();
     assert!(ent.election_emarger_for_actor(etab, dir, "direction", e.id, electeurs[0].id, "correspondance").await.is_err(), "un seul émargement");
     ent.election_etape_for_actor(etab, dir, "direction", e.id, "clore").await.unwrap();
+    assert!(ent.election_reporter_for_actor(etab, dir, "direction", e.id, jour + Duration::days(3), "Grève").await.is_err(), "vote clos");
+    assert!(ent.election_pv_for_actor(etab, dir, "direction", e.id).await.unwrap().texte.contains("Urne ouverte en retard"));
 
     let detail = ent.election_detail_for_actor(etab, dir, "direction", e.id).await.unwrap();
     let l = detail.listes[0].id;

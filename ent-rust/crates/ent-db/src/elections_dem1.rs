@@ -916,6 +916,22 @@ impl PgEnt {
         Ok(ScrutinDetail { scrutin, candidats, saisies, resultats })
     }
 
+    /// Procès-verbal de l'élection des délégués (IVD-154, 155) : à imprimer, signer et afficher.
+    pub async fn scrutin_pv_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, scrutin_id: Uuid) -> Result<String, EntDbError> {
+        let d = self.scrutin_detail_for_actor(etab, acteur, role, scrutin_id).await?;
+        if !["calcule", "proclame"].contains(&d.scrutin.etat.as_str()) {
+            return Err(refus(RefusMetier::Conflit, "le procès-verbal se prépare après le dépouillement"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (classe,): (String,) = sqlx::query_as("SELECT libelle FROM ent_classe WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(d.scrutin.classe_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        Ok(rediger_pv_delegues(&d, &classe))
+    }
+
     /// Lecture des délégués d'une classe (droit `instances.lire`).
     pub async fn delegues_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, classe_id: Uuid, date: NaiveDate) -> Result<Vec<DelegueVue>, EntDbError> {
         self.dem1_exiger(etab, acteur, role, Action::InstancesLire).await?;
@@ -955,6 +971,28 @@ fn exiger_etat(l: &Ligne, permis: &[&str], message: &'static str) -> Result<(), 
     } else {
         Err(refus(RefusMetier::Conflit, message))
     }
+}
+
+fn rediger_pv_delegues(d: &ScrutinDetail, classe: &str) -> String {
+    let s = &d.scrutin;
+    let mut t = vec![
+        "PROCÈS-VERBAL DE L'ÉLECTION DES DÉLÉGUÉS".to_string(),
+        format!("Classe : {classe}. {} tour, scrutin du {}.", if s.tour == 1 { "Premier" } else { "Second" }, s.date_scrutin.format("%d/%m/%Y")),
+        format!("Sièges : {} titulaire(s), {} suppléant(s).", s.sieges_titulaires, s.sieges_suppleants),
+    ];
+    if let Some(x) = d.saisies.first() {
+        t.push(format!("Inscrits : {}. Votants : {}. Blancs : {}. Nuls : {}. Suffrages exprimés : {}.", x.inscrits, x.votants, x.blancs, x.nuls, x.votants - x.blancs - x.nuls));
+    }
+    let noms: Vec<&str> = d.candidats.iter().filter(|c| !c.retire).map(|c| c.nom.as_str()).collect();
+    t.push(format!("Candidats : {}.", if noms.is_empty() { "aucun".to_string() } else { noms.join(", ") }));
+    if let Some(x) = &s.explication {
+        t.push(x.clone());
+    }
+    for r in &d.resultats {
+        t.push(format!("- {} {} : {} ({} voix)", if r.qualite == "titulaire" { "Titulaire" } else { "Suppléant" }, r.rang, r.nom, r.voix));
+    }
+    t.push("\nLe bureau de vote :                              Le chef d'établissement :".to_string());
+    t.join("\n")
 }
 
 async fn charger(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Ligne, EntDbError> {

@@ -19,6 +19,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
+use crate::elections_suivi::{journal_election, EvenementScrutin};
 use crate::instances_dem0::{evenement, instance_ouverte};
 use crate::ref_commun::db;
 use crate::sante_s1::{introuvable, refus, texte_ligne};
@@ -300,6 +301,8 @@ pub struct ElectionDetail {
     pub elus: Vec<SiegeElu>,
     pub reclamations: Vec<ReclamationVue>,
     pub recours: Vec<RecoursVue>,
+    /// Incidents, reports et rappels, dans l'ordre.
+    pub journal: Vec<EvenementScrutin>,
     /// Listes à départager quand l'état est `departage_requis`.
     pub a_departager: Vec<Uuid>,
 }
@@ -323,7 +326,7 @@ pub struct ProcesVerbal {
 // ───────────────────────────── Actions ─────────────────────────────
 
 impl PgEnt {
-    async fn ele_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
+    pub(crate) async fn ele_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
         if self.a_action_etablissement(etab, acteur, role, action).await? {
             Ok(())
         } else {
@@ -1113,6 +1116,7 @@ impl PgEnt {
             saisies: saisies.into_iter().map(|(n,)| n).collect(),
             depouillement: depouillement(&mut tx, etab, id).await?,
             elus: elus(&mut tx, etab, id).await?,
+            journal: journal_election(&mut tx, etab, id).await?,
             reclamations,
             recours,
             a_departager: a_dep,
@@ -1196,7 +1200,7 @@ pub(crate) struct Election {
     source_college: Option<String>,
     reference: NaiveDate,
     candidatures_le: NaiveDate,
-    date_scrutin: NaiveDate,
+    pub(crate) date_scrutin: NaiveDate,
     urne: bool,
     correspondance: bool,
     etat: String,
@@ -1912,6 +1916,9 @@ fn rediger_pv(d: &ElectionDetail) -> String {
     if let Some(x) = &e.explication {
         t.push("Attribution des sièges :".to_string());
         t.push(x.clone());
+    }
+    for x in d.journal.iter().filter(|x| x.nature != "rappel") {
+        t.push(format!("{} : {}", if x.nature == "incident" { "Incident" } else { "Report" }, x.texte));
     }
     for s in &d.elus {
         t.push(format!("- {} {} : {} ({})", if s.qualite == "titulaire" { "Titulaire" } else { "Suppléant" }, s.rang, s.nom, s.liste_libelle));
