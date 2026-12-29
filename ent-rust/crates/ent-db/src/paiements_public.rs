@@ -410,17 +410,9 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        // La relance déjà proposée à la famille sur cette facture repart au calcul suivant, sans ce montant.
+        // La relance déjà proposée à la famille sur cette facture perd ce montant, ou s'annule s'il ne reste rien.
         if let Some(f) = facture {
-            sqlx::query(
-                "UPDATE ent_fin_relance SET statut = 'annulee', annulation_motif = 'somme attendue d''un organisme', decide_le = now()
-                  WHERE etablissement_id = $1 AND facture_id = $2 AND statut = 'proposee'",
-            )
-            .bind(etab)
-            .bind(f)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+            crate::finances_auto::actualiser_relances_facture(&mut tx, etab, f).await?;
         }
         journaliser_tx(&mut tx, &Acte::new(etab, Some(actor), role, Chemin::Finances, "organisme.attendre", "organisme").objet(id).montant(b.montant_centimes)).await?;
         tx.commit().await.map_err(db)?;

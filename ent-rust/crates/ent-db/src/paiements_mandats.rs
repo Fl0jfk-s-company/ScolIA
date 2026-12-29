@@ -678,6 +678,7 @@ impl PgEnt {
         let titulaire = titulaire_valide(&b.titulaire)?;
         let champs = ChampsSensibles::depuis_env();
         let mut tx = self.fin_tx(etab).await?;
+        crate::paiements_reglement::exiger_compte_d_un_tiers(&mut tx, etab, actor, b.foyer_id).await?;
         verrou_foyer(&mut tx, etab, b.foyer_id).await?;
         if !est_payeur_du_foyer(&mut tx, etab, b.foyer_id, b.payeur_user_id).await? {
             return Err(invalide("le mandat est celui d'un payeur du foyer (R-P4)"));
@@ -867,6 +868,7 @@ impl PgEnt {
         if l.statut != "en_attente_controle" || l.origine != "papier" {
             return Err(conflit("ce mandat n'attend pas de contrôle"));
         }
+        crate::paiements_reglement::exiger_compte_d_un_tiers(&mut tx, etab, actor, l.foyer_id).await?;
         if crate::individu::meme_individu_opt(&mut tx, etab, l.saisi_par, actor).await? {
             return Err(conflit("le contrôle est fait par une autre personne que celle qui a saisi le mandat"));
         }
@@ -979,6 +981,7 @@ impl PgEnt {
         if !depuis.contains(&l.statut.as_str()) {
             return Err(conflit("changement d'état impossible depuis l'état actuel du mandat"));
         }
+        crate::paiements_reglement::exiger_compte_d_un_tiers(&mut tx, etab, actor, l.foyer_id).await?;
         sqlx::query("UPDATE ent_fac_sepa_mandat SET statut = $3, motif_etat = $4, etat_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(id)
@@ -1366,7 +1369,11 @@ impl PgEnt {
         .map_err(db)?;
         let mut total = 0;
         for etab in etabs {
-            total += self.rendre_mandats_caducs(etab, jour).await?.rendus_caducs;
+            // Un établissement en erreur n'empêche pas les autres.
+            match self.rendre_mandats_caducs(etab, jour).await {
+                Ok(c) => total += c.rendus_caducs,
+                Err(e) => tracing::warn!(%etab, erreur = %e, "caducité des mandats"),
+            }
         }
         Ok(total)
     }
