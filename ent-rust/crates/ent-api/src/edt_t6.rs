@@ -30,6 +30,7 @@ pub fn routes() -> Router<AppState> {
         .route("/edt/annees/{id}/contraintes/reconduire", post(contraintes_reconduire))
         .route("/edt/annees/{id}/contraintes/reprise-083", post(contraintes_reprise))
         .route("/edt/versions/{id}/diagnostic", get(diagnostic))
+        .route("/edt/annees/{id}/heures", get(heures_annuelles))
         .route("/edt/voeux/campagnes", get(campagnes_lister).post(campagne_creer))
         .route("/edt/voeux/campagnes/{id}/ouvrir", post(campagne_ouvrir))
         .route("/edt/voeux/campagnes/{id}/relancer", post(campagne_relancer))
@@ -195,6 +196,21 @@ async fn arbitrer(
     Json(b): Json<ArbitrageBody>,
 ) -> Res<Json<Voeu>> {
     Ok(Json(s.ent.edt_voeu_arbitrer(&acteur(&session), id, &b.decision, b.reponse.as_deref()).await.map_err(map_db)?))
+}
+
+#[derive(serde::Deserialize)]
+struct FiltreHeures {
+    semaines: Option<u32>,
+}
+
+/// EDT-232 : heures dues, faites et placées sur l'année (`edt.publication_lire`).
+async fn heures_annuelles(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    axum::extract::Query(f): axum::extract::Query<FiltreHeures>,
+) -> Res<Json<ent_types::edt_heures::HeuresAnnuellesDto>> {
+    Ok(Json(s.ent.edt_heures_annuelles(&acteur(&session), id, f.semaines).await.map_err(map_db)?))
 }
 
 /// EDT-120 : diagnostic de faisabilité d'une version, sans écriture (`edt.publication_lire`).

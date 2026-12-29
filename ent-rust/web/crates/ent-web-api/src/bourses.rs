@@ -1033,3 +1033,57 @@ impl ApiClient {
         .await
     }
 }
+
+/// Fichier d'une pièce jointe (`GET /bourses/pieces/{id}/fichier`), sous le préfixe du relais.
+pub fn lien_piece_bourse(piece: Uuid) -> String {
+    format!("{}/bourses/pieces/{piece}/fichier", crate::PREFIXE_RELAIS)
+}
+
+/// Pièce justificative jointe à un dossier : un lien vers un document du dossier de l'élève.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct PieceBourse {
+    pub id: Uuid,
+    pub document_id: Uuid,
+    pub nature: String,
+    pub nature_libelle: String,
+    pub retiree: bool,
+}
+
+impl ApiClient {
+    /// `GET /bourses/dossiers/{id}/pieces`.
+    pub async fn bourses_pieces(&self, dossier: Uuid) -> Result<Vec<PieceBourse>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/bourses/dossiers/{dossier}/pieces"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /bourses/dossiers/{id}/pieces/depot` : dépose un scan chez l'élève et le joint au dossier.
+    pub async fn bourses_deposer_piece(
+        &self,
+        dossier: Uuid,
+        nature: &str,
+        mime: Option<&str>,
+        contenu_base64: String,
+    ) -> Result<PieceBourse, ApiError> {
+        let corps = serde_json::json!({ "nature": nature, "mime_type": mime, "contenu_base64": contenu_base64 });
+        self.appel(
+            Methode::Post,
+            &format!("/bourses/dossiers/{dossier}/pieces/depot"),
+            Some(corps),
+        )
+        .await
+    }
+
+    /// `POST /bourses/pieces/{id}/retrait`.
+    pub async fn bourses_retirer_piece(&self, piece: Uuid) -> Result<PieceBourse, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/bourses/pieces/{piece}/retrait"),
+            None,
+        )
+        .await
+    }
+}

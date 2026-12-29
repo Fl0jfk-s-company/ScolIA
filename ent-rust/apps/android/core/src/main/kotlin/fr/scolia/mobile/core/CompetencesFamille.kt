@@ -57,6 +57,53 @@ object CompetencesFamille {
 suspend fun ApiClient.positionnementsEleve(eleveId: String): List<PositionnementCompetence> =
     get("/competences/eleves/${ApiClient.seg(eleveId)}/positionnements", ListSerializer(PositionnementCompetence.serializer()))
 
+// ---------- Bilan de fin de cycle (socle 22, C4) : visé ou validé seulement, côté famille ----------
+
+@Serializable
+data class ComposanteBilan(val composante: String, val niveau: Int)
+
+@Serializable
+data class BilanCycle(
+    val id: String,
+    val cycle: Int,
+    val synthese: String,
+    val composantes: List<ComposanteBilan> = emptyList(),
+    @SerialName("pris_connaissance") val prisConnaissance: Boolean = false,
+)
+
+object BilansCycle {
+    const val TITRE = "Bilan de fin de cycle"
+    const val BOUTON = "J'en ai pris connaissance"
+    const val PRIS = "Vous avez pris connaissance de ce bilan."
+
+    fun libelleComposante(code: String) = when (code) {
+        "CPD_FRA" -> "Langue française, à l'oral et à l'écrit"
+        "CPD_ETR" -> "Langue étrangère ou régionale"
+        "CPD_SCI" -> "Langages mathématiques, scientifiques et informatiques"
+        "CPD_ART" -> "Langages des arts et du corps"
+        "MET_APP" -> "Méthodes et outils pour apprendre"
+        "FRM_CIT" -> "Formation de la personne et du citoyen"
+        "SYS_NAT" -> "Systèmes naturels et techniques"
+        "REP_MND" -> "Représentations du monde et activité humaine"
+        else -> code
+    }
+
+    fun libelleNiveau(n: Int) = when (n) {
+        1 -> "Maîtrise insuffisante"
+        2 -> "Maîtrise fragile"
+        3 -> "Maîtrise satisfaisante"
+        4 -> "Très bonne maîtrise"
+        else -> "—"
+    }
+}
+
+/** `GET /evaluations/eleves/{id}/bilans-cycle`. */
+suspend fun ApiClient.bilansCycle(eleveId: String): List<BilanCycle> =
+    get("/evaluations/eleves/${ApiClient.seg(eleveId)}/bilans-cycle", ListSerializer(BilanCycle.serializer()))
+
+suspend fun ApiClient.bilanPrendreConnaissance(eleveId: String, bilanId: String) =
+    postSansReponse("/evaluations/eleves/${ApiClient.seg(eleveId)}/bilans-cycle/${ApiClient.seg(bilanId)}/connaissance", "{}")
+
 /** Compétences de l'enfant (socle 22) : positionnements publiés ; lecture, pour la famille. */
 val MODULE_COMPETENCES = Module("COMPETENCES", "Compétences", 203, "valide")
 

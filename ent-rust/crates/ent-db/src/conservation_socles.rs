@@ -161,6 +161,7 @@ pub(crate) const GENRES: &[Genre] = &[
             "DELETE FROM ent_dossier_proposition WHERE etablissement_id = $1 AND eleve_id = $2",
             "DELETE FROM ent_inscription_suivi WHERE etablissement_id = $1 AND eleve_id = $2",
             "DELETE FROM ent_import_ligne WHERE etablissement_id = $1 AND eleve_id = $2",
+            "DELETE FROM ent_repf_ligne WHERE etablissement_id = $1 AND eleve_id = $2",
             "DELETE FROM ent_eleve_lien_decision WHERE etablissement_id = $1 AND eleve_id = $2",
             "DELETE FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2",
             // Le bulletin garde sa ligne (période, version) sans contenu ni fichier.
@@ -196,6 +197,7 @@ pub(crate) const GENRES: &[Genre] = &[
                      + (SELECT count(*) FROM ent_eleve_photo WHERE etablissement_id = $1 AND eleve_id = $2)
                      + (SELECT count(*) FROM ent_eleve_document WHERE etablissement_id = $1 AND eleve_id = $2)
                      + (SELECT count(*) FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2)
+                     + (SELECT count(*) FROM ent_repf_ligne WHERE etablissement_id = $1 AND eleve_id = $2)
                      + (SELECT count(*) FROM ent_bulletin WHERE etablissement_id = $1 AND eleve_id = $2 AND contenu <> '{}'::jsonb)
                      + (SELECT count(*) FROM ent_journal_modif WHERE etablissement_id = $1 AND eleve_id = $2 AND payload <> '{}'::jsonb)",
         libelle: "SELECT nom || ' ' || prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",

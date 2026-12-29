@@ -1,0 +1,53 @@
+{
+  "corps": {
+    "classe": "5e B",
+    "consigne_generale": "En cas d'urgence vitale : appeler le 15.",
+    "contacts": [
+      {
+        "nom": "Alex Martin",
+        "personne_id": "00000000-0000-0000-0000-000000000003",
+        "peut_recuperer": true,
+        "relation": "Voisin",
+        "telephone": "06 00 00 00 00",
+        "telephone_2": null
+      }
+    ],
+    "contraintes": [
+      {
+        "audiences": [
+          "encadrant"
+        ],
+        "code": "allergie",
+        "date_debut": "2026-09-01",
+        "date_fin": null,
+        "eleve_id": "00000000-0000-0000-0000-000000000001",
+        "id": "00000000-0000-0000-0000-000000000004",
+        "libelle": "Allergie aux arachides",
+        "source": null
+      }
+    ],
+    "date_naissance": "2014-03-02",
+    "eleve_id": "00000000-0000-0000-0000-000000000001",
+    "genere_le": "2026-12-14T09:30:00Z",
+    "medecin_nom": null,
+    "niveau": "minimale",
+    "nom": "Durand",
+    "prenom": "Lina",
+    "protocole_urgence": null,
+    "responsables": [
+      {
+        "nom": "Camille Durand",
+        "personne_id": "00000000-0000-0000-0000-000000000003",
+        "peut_recuperer": true,
+        "relation": "Mère",
+        "telephone": "06 00 00 00 00",
+        "telephone_2": null
+      }
+    ],
+    "trousse_lieu": "Vie scolaire",
+    "trousse_urgence": true,
+    "urgence_tel": null
+  },
+  "route": "POST /sante/eleves/{id}/urgence",
+  "statut": 200
+}

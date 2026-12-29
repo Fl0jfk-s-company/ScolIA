@@ -49,6 +49,10 @@ pub fn routes() -> Router<AppState> {
         // Génération et facturation (FIN-02 → FIN-06).
         .route("/finances/generation", post(generer))
         .route("/finances/consommations", get(consommations_eleve).post(consommation))
+        .route("/finances/periodes", get(periodes))
+        .route("/finances/periodes/clore", post(clore_periode))
+        .route("/finances/periodes/rouvrir", post(rouvrir_periode))
+        .route("/finances/produits-d-avance", get(produits_d_avance))
         .route("/finances/factures", get(factures))
         .route("/finances/factures/emettre", post(emettre))
         .route("/finances/factures/{id}", get(facture))
@@ -798,4 +802,41 @@ async fn sortie(
             .await
             .map_err(map_db)?,
     ))
+}
+
+async fn periodes(State(st): State<AppState>, s: EntSession) -> Res<Json<PeriodesComptablesDto>> {
+    st.ent
+        .periodes_comptables_for_actor(s.etablissement_id, s.user_id, &s.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn clore_periode(State(st): State<AppState>, s: EntSession, Json(b): Json<PeriodeBody>) -> Res<StatusCode> {
+    st.ent
+        .clore_periode_for_actor(s.etablissement_id, s.user_id, &s.role, b.mois)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn rouvrir_periode(State(st): State<AppState>, s: EntSession, Json(b): Json<PeriodeBody>) -> Res<StatusCode> {
+    st.ent
+        .rouvrir_periode_for_actor(s.etablissement_id, s.user_id, &s.role, b.mois, &b.motif)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct Arret {
+    arret: NaiveDate,
+}
+
+async fn produits_d_avance(State(st): State<AppState>, s: EntSession, Query(q): Query<Arret>) -> Res<Json<ProduitsAvanceDto>> {
+    st.ent
+        .produits_d_avance_for_actor(s.etablissement_id, s.user_id, &s.role, q.arret)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }

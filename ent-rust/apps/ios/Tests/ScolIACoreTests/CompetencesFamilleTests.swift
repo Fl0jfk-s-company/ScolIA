@@ -32,4 +32,16 @@ final class CompetencesFamilleTests: XCTestCase {
         XCTAssertEqual(CompetencesFamille.detail(l[1]), "Langages · 20/11/2026")
         XCTAssertEqual(CompetencesFamille.detail(l[0]), "02/12/2026")
     }
+
+    func testFixturesDuBilanDeCycleDecodeesParLeVraiClient() async throws {
+        try await ContratModule.verifier("bilans_cycle", cas: [
+            "liste": {
+                let l = try await $0.bilansCycle("e1")
+                let b = try XCTUnwrap(l.first)
+                XCTAssertEqual(b.prisConnaissance, false)
+                XCTAssertEqual(BilansCycle.libelleNiveau(b.composantes[0].niveau), "Maîtrise satisfaisante")
+            },
+            "connaissance": { try await $0.bilanPrendreConnaissance("e1", bilan: "b1") },
+        ])
+    }
 }

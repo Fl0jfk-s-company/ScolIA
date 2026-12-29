@@ -16,6 +16,26 @@ fn corps<T: serde::Serialize>(valeur: &T) -> Result<Option<serde_json::Value>, A
         .map_err(|e| ApiError::Decodage(e.to_string()))
 }
 
+/// Règle de sortie d'un niveau : créneaux que les familles peuvent ouvrir.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RegleSortieNiveau {
+    pub niveau: String,
+    pub matin_autorise: bool,
+    pub midi_autorise: bool,
+    pub soir_autorise: bool,
+    pub choix_parent_interdit: bool,
+}
+
+/// Règle de sortie d'un régime (`EXT`, `DP`, `INT`).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RegleSortieRegime {
+    pub regime: String,
+    pub matin_autorise: bool,
+    pub midi_autorise: bool,
+    pub soir_autorise: bool,
+    pub choix_parent_interdit: bool,
+}
+
 impl ApiClient {
     pub async fn visiteurs_presents(&self) -> Result<VisiteursPresentsDto, ApiError> {
         self.appel(Methode::Get, "/accueil/visites/presents", None)
@@ -96,6 +116,35 @@ impl ApiClient {
 
     pub async fn demandes_sortie(&self) -> Result<Vec<DemandeSortiePortailDto>, ApiError> {
         self.appel(Methode::Get, "/vs/sorties/demandes", None).await
+    }
+
+    /// `GET /vs/sorties/regles` : règles de sortie par niveau (`sorties.gerer`).
+    pub async fn regles_sortie_niveau(&self) -> Result<Vec<RegleSortieNiveau>, ApiError> {
+        self.appel(Methode::Get, "/vs/sorties/regles", None).await
+    }
+
+    /// `GET /vs/sorties/regles-regime` : règles de sortie par régime.
+    pub async fn regles_sortie_regime(&self) -> Result<Vec<RegleSortieRegime>, ApiError> {
+        self.appel(Methode::Get, "/vs/sorties/regles-regime", None)
+            .await
+    }
+
+    pub async fn enregistrer_regle_sortie_niveau(
+        &self,
+        r: &RegleSortieNiveau,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Post, "/vs/sorties/regles", corps(r)?)
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn enregistrer_regle_sortie_regime(
+        &self,
+        r: &RegleSortieRegime,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Post, "/vs/sorties/regles-regime", corps(r)?)
+            .await
+            .map(|_| ())
     }
 
     pub async fn decider_demande_sortie(

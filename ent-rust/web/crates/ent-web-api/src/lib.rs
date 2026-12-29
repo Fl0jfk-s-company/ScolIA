@@ -42,7 +42,9 @@ mod agenda_sessions;
 mod agenda_suite;
 mod appel;
 mod apprentissage_calendrier;
+mod apprentissage_financement;
 mod apprentissage_imports;
+mod apprentissage_maitre;
 mod apprentissage_mineurs;
 mod apprentissage_qualite;
 mod apprentissage_suivi;
@@ -101,6 +103,7 @@ mod discipline_d4;
 pub mod discipline_d5;
 mod discipline_d7;
 pub use discipline_d7::effacement as discipline_effacement;
+mod bilans_cycle;
 mod discipline_d8;
 mod discipline_d9;
 mod discipline_vs;
@@ -121,6 +124,7 @@ mod ecole;
 mod ecole_photos;
 mod edt;
 mod edt_ateliers;
+mod edt_heures;
 mod edt_publication;
 mod edt_s2;
 mod edt_t1;
@@ -163,6 +167,7 @@ mod examens_inscriptions;
 mod examens_resultats;
 mod examens_speciales;
 mod fiche_rentree;
+mod fils_classe;
 mod finances;
 mod finances_auto;
 mod finances_comptes;
@@ -177,6 +182,8 @@ pub use inclusion::{
     SignatureVersionInclusion, VersionInclusion, VersionResumeInclusion,
 };
 mod echanges_ecrans;
+mod referentiels_globaux;
+pub use referentiels_globaux::{AdresseRef, CommuneRef};
 pub mod inclusion_dispositifs;
 pub mod inclusion_pilotage;
 pub mod inclusion_reprise;
@@ -224,6 +231,7 @@ pub use accords_reglages::*;
 mod activation_lettre;
 mod messagerie_actions;
 mod messagerie_boites;
+mod reglages_domaines;
 mod support_aide;
 mod surete;
 mod surete_registre;
@@ -238,9 +246,12 @@ pub use visio::{
     ParticipantSalleVisio, SalleDuJourVisio,
 };
 mod caisse_guichet;
+mod ntf_envois;
 mod ntf_natures;
 mod orientation;
+pub use ntf_envois::*;
 pub use ntf_natures::NatureAvis;
+mod obligations;
 mod orientation_affelnet;
 mod orientation_devenir;
 mod orientation_fiches;
@@ -418,6 +429,7 @@ mod voyages_engagement;
 mod voyages_equipe;
 mod voyages_fil;
 pub use voyages_fil::{FilDto, FilFamilleDto, NouvellePublication, PhotoFilDto, PublicationFilDto};
+mod reprise_fichiers;
 pub mod sso;
 mod voyages_documents;
 mod voyages_familles;
@@ -553,6 +565,9 @@ pub use examens_speciales::{
     NouvelleFraudeDto, NouvelleNoteOralDto, NouvelleSituationDto, PassageOralDto,
     PropositionPlanningDto, SignatureFraudeDto, SituationDto, SujetOralDto,
 };
+pub use fils_classe::{
+    ClasseOuvrableFil, DetailFilClasse, FilClasse, MessageFilClasse, ParticipantFilClasse,
+};
 pub use imprimes::Imprime;
 pub use messagerie_actions::{AbsentDuFil, CarteAction, ContexteFil};
 pub use messagerie_actions::{
@@ -643,7 +658,16 @@ pub use accueil_public::{
     adresse_export_portes_ouvertes, adresse_planning_portes_ouvertes, ClientAccueilPublic,
 };
 pub use apprentissage_calendrier::{CalendrierAlternanceApi, JourAlternanceApi};
+pub use apprentissage_financement::{
+    AFacturerApi, BaremeNpecApi, CertificatRealisationApi, DossierFinancementApi, EcheanceCfaApi,
+    FacturationGroupeeApi, FactureCfaApi, LigneRecapApi, MaintienCfaApi, RecapEmployeurApi,
+    ReclamationCfaApi, ReglageFinancementApi, RetenueApi, SansEmployeurApi,
+};
 pub use apprentissage_imports::{EcartImportApi, LigneImportApi, LigneImportEnvoi};
+pub use apprentissage_maitre::{
+    AccueilMaitreApi, EntretienMaitreApi, LigneLivretMaitreApi, LigneSemaineApi,
+    SaisieLivretMaitre, SemaineMaitreApi, VisiteMaitreApi,
+};
 pub use apprentissage_mineurs::{
     AptitudeJeune, AtelierReglementeApi, CibleAtelierApi, ConformiteAtelier, InscritAtelierApi,
     PersonneInterneApi,
@@ -658,17 +682,19 @@ pub use apprentissage_suivi::{
     ReferentApprentissage, StatutEffectif, TauxCentreApi,
 };
 pub use bourses::{
-    AideFamille, AidesFamille, AttributionAide, BilanRelances, CampagneBourse, CompteCandidat,
-    ConsultationCommission, DeliberationFonds, DemandeFonds, DemandeFondsCommission,
-    DemandeFondsFamille, DispositifAide, DossierBourse, DossierBourseFamille, DossierIncomplet,
-    EcheanceBourse, EcheanceBourseFamille, EchelonPilotage, FondsBourse, FondsCommission,
-    LigneBaremeBourse, MembreCommission, PilotageBourses, PrimeBourse, PrimeFamille,
-    QuotientBourse, RecoursBourse, ReglageMontantsBourse,
+    lien_piece_bourse, AideFamille, AidesFamille, AttributionAide, BilanRelances, CampagneBourse,
+    CompteCandidat, ConsultationCommission, DeliberationFonds, DemandeFonds,
+    DemandeFondsCommission, DemandeFondsFamille, DispositifAide, DossierBourse,
+    DossierBourseFamille, DossierIncomplet, EcheanceBourse, EcheanceBourseFamille, EchelonPilotage,
+    FondsBourse, FondsCommission, LigneBaremeBourse, MembreCommission, PieceBourse,
+    PilotageBourses, PrimeBourse, PrimeFamille, QuotientBourse, RecoursBourse,
+    ReglageMontantsBourse,
 };
 pub use discipline_d2::quotidien as discipline_quotidien;
+pub use discipline_d2::TypePunitionSaisie;
 pub use echanges_ecrans::{
-    lien_export_onde, lien_export_oneroster, lien_export_parcoursup, lien_export_periode,
-    lien_export_sds,
+    lien_export_apple, lien_export_onde, lien_export_oneroster, lien_export_parcoursup,
+    lien_export_periode, lien_export_sds,
 };
 pub use ent_types::acces_traces as acces_traces_types;
 pub use ent_types::accueil_public as types_accueil_public;
@@ -794,6 +820,7 @@ pub use postbac_crous::{
     BoursierSuiviApi, MaDemandeBourseApi, MonDossierBourseApi, MonInformationBourseApi,
     PersonneBourseApi, ReglageBourseApi, ResumeListeCrousApi,
 };
+pub use reglages_domaines::{ParametreSuiviDto, ReglagesVisioDto};
 pub use suivi::{
     AAppliquerDto, AccesMajeurDto, AdulteProposableDto, BudgetFondsDto, CommunicationRecueDto,
     DestructionDto, DetailDemandeDto, DetailPreoccupationDto, DossierDetailDto,
@@ -802,6 +829,7 @@ pub use suivi::{
     RdvEleveDto, ReponseDemandeDto, RetourIpDto, RetourSaisieDto, SituationVeilleDto,
     StatutPreoccupationDto, SuitesIpDto, SuiviPsyDto, TransmissionIpDto, VersionIpDto,
 };
+pub use surete::{RegleSortieNiveau, RegleSortieRegime};
 
 /// Issue d'une connexion par mot de passe.
 #[derive(Clone, Debug, PartialEq)]

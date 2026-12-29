@@ -1090,11 +1090,11 @@ impl PgEnt {
 
     // ───────────────────────────── Bilan de fin de cycle ─────────────────────────────
 
-    async fn eva_bilan(&self, etab: Uuid, id: Uuid) -> Result<BilanCycleDto, EntDbError> {
-        type BilanTuple = (Uuid, Uuid, i16, String, String, Option<DateTime<Utc>>);
+    pub(crate) async fn eva_bilan(&self, etab: Uuid, id: Uuid) -> Result<BilanCycleDto, EntDbError> {
+        type BilanTuple = (Uuid, Uuid, i16, String, String, Option<DateTime<Utc>>, i32, Option<DateTime<Utc>>);
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let row: Option<BilanTuple> = sqlx::query_as(
-            "SELECT id, eleve_id, cycle, statut, synthese, valide_le FROM ent_bilan_cycle
+            "SELECT id, eleve_id, cycle, statut, synthese, valide_le, version_no, vise_le FROM ent_bilan_cycle
               WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(etab)
@@ -1102,8 +1102,8 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (id, eleve_id, cycle, statut, synthese, valide_le) = row.ok_or_else(introuvable)?;
-        let comps: Vec<(String, i16)> = sqlx::query_as(
+        let (id, eleve_id, cycle, statut, synthese, valide_le, version, vise_le) = row.ok_or_else(introuvable)?;
+        let comps: Vec<(String, Option<i16>)> = sqlx::query_as(
             "SELECT composante, niveau FROM ent_bilan_cycle_composante
               WHERE etablissement_id = $1 AND bilan_id = $2 ORDER BY composante",
         )
@@ -1112,6 +1112,7 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let non_evaluables = comps.iter().filter(|c| c.1.is_none()).map(|c| c.0.clone()).collect();
         Ok(BilanCycleDto {
             id,
             eleve_id,
@@ -1120,9 +1121,13 @@ impl PgEnt {
             synthese,
             composantes: comps
                 .into_iter()
-                .map(|(composante, niveau)| ComposanteNiveauDto { composante, niveau })
+                .filter_map(|(composante, niveau)| niveau.map(|niveau| ComposanteNiveauDto { composante, niveau }))
                 .collect(),
             valide_le,
+            non_evaluables,
+            version,
+            vise_le,
+            pris_connaissance: false,
         })
     }
 
@@ -1155,6 +1160,11 @@ impl PgEnt {
                 return Err(refus("composante du socle ou niveau invalide"));
             }
         }
+        for c in &body.non_evaluables {
+            if !composante_connue(c) || !vus.insert(c) {
+                return Err(refus("composante non évaluable inconnue ou déjà positionnée"));
+            }
+        }
         let synthese = texte_borne(&body.synthese, 2000)?;
         let annee = self.eva_annee_courante(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -1170,7 +1180,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let id = match existant {
-            Some((_, s)) if s == "valide" => return Err(conflit("bilan de cycle déjà validé")),
+            Some((_, s)) if s != "brouillon" => return Err(conflit("bilan de cycle déjà arrêté : la direction peut le rouvrir")),
             Some((id, _)) => {
                 sqlx::query(
                     "UPDATE ent_bilan_cycle SET synthese = $3, saisi_par_user_id = $4, updated_at = now()
@@ -1204,17 +1214,22 @@ impl PgEnt {
                 id
             }
         };
-        for c in &body.composantes {
+        let valeurs = body
+            .composantes
+            .iter()
+            .map(|c| (&c.composante, Some(c.niveau)))
+            .chain(body.non_evaluables.iter().map(|c| (c, None)));
+        for (composante, niveau) in valeurs {
             sqlx::query(
-                "INSERT INTO ent_bilan_cycle_composante (etablissement_id, bilan_id, composante, niveau)
-                 VALUES ($1,$2,$3,$4)
-                 ON CONFLICT (bilan_id, composante) DO UPDATE SET niveau = EXCLUDED.niveau
+                "INSERT INTO ent_bilan_cycle_composante (etablissement_id, bilan_id, composante, niveau, non_evaluable)
+                 VALUES ($1,$2,$3,$4,$4 IS NULL)
+                 ON CONFLICT (bilan_id, composante) DO UPDATE SET niveau = EXCLUDED.niveau, non_evaluable = EXCLUDED.non_evaluable
                   WHERE ent_bilan_cycle_composante.etablissement_id = EXCLUDED.etablissement_id",
             )
             .bind(etab)
             .bind(id)
-            .bind(&c.composante)
-            .bind(c.niveau)
+            .bind(composante)
+            .bind(niveau)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
@@ -1257,10 +1272,10 @@ impl PgEnt {
         {
             return Err(EntDbError::Forbidden);
         }
-        if bilan.statut == "valide" {
+        if bilan.statut != "brouillon" {
             return Ok(bilan);
         }
-        if bilan.composantes.len() != 8 {
+        if bilan.composantes.len() + bilan.non_evaluables.len() != 8 {
             return Err(refus("les 8 composantes du socle doivent être positionnées"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -1312,7 +1327,7 @@ impl PgEnt {
                       ORDER BY p.date_fin DESC, p.date_debut DESC, p.id LIMIT 1)
                FROM ent_bilan_cycle b
                JOIN ent_annee_scolaire a ON a.etablissement_id = b.etablissement_id AND a.id = b.annee_id
-              WHERE b.etablissement_id = $1 AND b.eleve_id = $2 AND ($3 OR b.statut = 'valide')
+              WHERE b.etablissement_id = $1 AND b.eleve_id = $2 AND ($3 OR b.statut IN ('valide', 'vise'))
               ORDER BY b.cycle, b.updated_at",
         )
         .bind(etab)
@@ -1328,7 +1343,24 @@ impl PgEnt {
         let ids: Vec<(Uuid,)> = ids.into_iter().map(|(id, _)| (id,)).collect();
         let mut out = Vec::new();
         for (id,) in ids {
-            out.push(self.eva_bilan(etab, id).await?);
+            let mut b = self.eva_bilan(etab, id).await?;
+            if !staff {
+                let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+                b.pris_connaissance = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM ent_bilan_cycle_connaissance
+                      WHERE etablissement_id = $1 AND bilan_id = $2 AND version_no = $3 AND user_id = $4)",
+                )
+                .bind(etab)
+                .bind(id)
+                .bind(b.version)
+                .bind(acteur)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+                // Une famille ne lit ni les « non évaluable » ni leur motif.
+                b.non_evaluables.clear();
+            }
+            out.push(b);
         }
         Ok(out)
     }

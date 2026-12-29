@@ -253,6 +253,10 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                         if n > 0 {
                             tracing::info!(taches = n, "tâches créées par les règles");
                         }
+                        // Sous le même verrou : une seule instance purge le journal.
+                        if let Err(e) = ent.regles_journal_purger_partout().await {
+                            tracing::warn!("purge du journal des règles : {e}");
+                        }
                         Ok(n as i64)
                     })
                     .await;
@@ -1348,6 +1352,12 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                     Ok(n) if n > 0 => tracing::info!(n, "contenus de brouillons de l'assistant effacés"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!("effacement des brouillons de l'assistant : {e}"),
+                }
+                // Socle 28 (MS5) : essais de reprise de fichier jamais repris et lignes écartées, effacés après 30 jours.
+                match ent.reprise_essais_purger_tous().await {
+                    Ok(n) if n > 0 => tracing::info!(n, "lignes d'essais de reprise effacées"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("effacement des essais de reprise : {e}"),
                 }
                 // Socle 27 (G4) : partitions mensuelles des traces d'accès créées à l'avance (mois courant et deux suivants).
                 if let Err(e) = ent.acces_partitions_assurer().await {

@@ -526,7 +526,8 @@ pub fn plan_upsert_sortie_regle_niveau(
             ent_events::EventBusError::MissingEtablissement,
         ));
     }
-    let niveau = cmd.niveau.trim().to_string();
+    // Même écriture qu'à la lecture (« 6ème » et « 6e » sont un seul niveau), sinon la règle ne s'appliquerait jamais.
+    let niveau = crate::normalize_niveau(&cmd.niveau);
     if niveau.is_empty() || niveau.len() > 32 {
         return Err(DomainError::SortieDemandeInvalide);
     }

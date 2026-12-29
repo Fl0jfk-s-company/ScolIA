@@ -592,6 +592,201 @@ pub const ABSENCE_INQUIETANTE: NatureAvisDecl = NatureAvisDecl {
     brique_u3_autorisee: true,
 };
 
+// ───────────────────── Bascule des derniers émetteurs (lot N11) ─────────────────────
+// Ces natures n'ont plus d'ancien chemin : la brique est seule à prévenir.
+
+/// Un bulletin est publié : la famille qui a le droit de voir les notes en est informée.
+pub const BULLETIN_PUBLIE: NatureAvisDecl = NatureAvisDecl {
+    code: "evaluations.bulletin_publie",
+    version: 1,
+    brique: "evaluations",
+    categorie: Categorie::Evaluations,
+    sujet: TypeSujet::Eleve,
+    eleve_destinataire: EleveDest::SiMajeur,
+    droit_requis: DroitRequis::Notes,
+    urgence: Urgence::U1,
+    sensibilite: Sensibilite::C1,
+    plancher: Plancher::UnExterne,
+    canaux_defaut: &[Canal::InApp, Canal::Push, Canal::Email],
+    escalade: None,
+    delai_confirmation_min: None,
+    regroupement: Regroupement::Aucun,
+    gabarit: Gabarit {
+        id: "evaluations.bulletin_publie",
+        titre: "Bulletin de {prenom} disponible",
+        corps: "Le bulletin de {prenom} est disponible dans le portail famille.",
+        sms: "ScolIA : une information concernant {prenom} vous attend.",
+        variables: &[PRENOM],
+    },
+    annulee_par: &[],
+    correction_si_remis: false,
+    conservation_preuve: true,
+    confidentiel_famille: false,
+    texte_libre: TexteLibre::Interdit,
+    actions_emission: &[],
+    brique_u3_autorisee: false,
+};
+
+/// Le livret de compétences est publié.
+pub const LIVRET_PUBLIE: NatureAvisDecl = NatureAvisDecl {
+    code: "evaluations.livret_publie",
+    version: 1,
+    brique: "evaluations",
+    categorie: Categorie::Evaluations,
+    sujet: TypeSujet::Eleve,
+    eleve_destinataire: EleveDest::SiMajeur,
+    droit_requis: DroitRequis::Notes,
+    urgence: Urgence::U1,
+    sensibilite: Sensibilite::C1,
+    plancher: Plancher::UnExterne,
+    canaux_defaut: &[Canal::InApp, Canal::Push, Canal::Email],
+    escalade: None,
+    delai_confirmation_min: None,
+    regroupement: Regroupement::Aucun,
+    gabarit: Gabarit {
+        id: "evaluations.livret_publie",
+        titre: "Livret de compétences de {prenom} disponible",
+        corps: "Le livret de compétences de {prenom} est disponible dans le portail famille.",
+        sms: "ScolIA : une information concernant {prenom} vous attend.",
+        variables: &[PRENOM],
+    },
+    annulee_par: &[],
+    correction_si_remis: false,
+    conservation_preuve: true,
+    confidentiel_famille: false,
+    texte_libre: TexteLibre::Interdit,
+    actions_emission: &[],
+    brique_u3_autorisee: false,
+};
+
+/// Une décision du conseil de classe est publiée aux familles.
+pub const CONSEIL_DECISION: NatureAvisDecl = NatureAvisDecl {
+    code: "evaluations.conseil_decision",
+    version: 1,
+    brique: "evaluations",
+    categorie: Categorie::Evaluations,
+    sujet: TypeSujet::Eleve,
+    eleve_destinataire: EleveDest::SiMajeur,
+    droit_requis: DroitRequis::Notes,
+    urgence: Urgence::U1,
+    sensibilite: Sensibilite::C1,
+    plancher: Plancher::UnExterne,
+    canaux_defaut: &[Canal::InApp, Canal::Push, Canal::Email],
+    escalade: None,
+    delai_confirmation_min: None,
+    regroupement: Regroupement::Aucun,
+    gabarit: Gabarit {
+        id: "evaluations.conseil_decision",
+        titre: "Conseil de classe de {prenom}",
+        corps: "Une décision du conseil de classe concernant {prenom} est disponible dans le portail famille.",
+        sms: "ScolIA : une information concernant {prenom} vous attend.",
+        variables: &[PRENOM],
+    },
+    annulee_par: &[],
+    correction_si_remis: false,
+    conservation_preuve: true,
+    confidentiel_famille: false,
+    texte_libre: TexteLibre::Interdit,
+    actions_emission: &[],
+    brique_u3_autorisee: false,
+};
+
+/// Accusé de réception d'une réinscription confirmée par la famille.
+pub const REINSCRIPTION_CONFIRMEE: NatureAvisDecl = NatureAvisDecl {
+    code: "inscriptions.reinscription_confirmee",
+    version: 1,
+    brique: "inscriptions",
+    categorie: Categorie::Inscriptions,
+    sujet: TypeSujet::Eleve,
+    eleve_destinataire: EleveDest::SiMajeur,
+    droit_requis: DroitRequis::Lien,
+    urgence: Urgence::U1,
+    sensibilite: Sensibilite::C1,
+    plancher: Plancher::UnExterne,
+    canaux_defaut: &[Canal::InApp, Canal::Push, Canal::Email],
+    escalade: None,
+    delai_confirmation_min: None,
+    regroupement: Regroupement::Aucun,
+    gabarit: Gabarit {
+        id: "inscriptions.reinscription_confirmee",
+        titre: "Réinscription de {prenom} enregistrée",
+        corps: "La confirmation de réinscription de {prenom} est enregistrée. Le passage administratif définitif sera traité par l'établissement.",
+        sms: "ScolIA : une information concernant {prenom} vous attend.",
+        variables: &[PRENOM],
+    },
+    annulee_par: &[],
+    correction_si_remis: false,
+    conservation_preuve: true,
+    confidentiel_famille: false,
+    texte_libre: TexteLibre::Interdit,
+    actions_emission: &[],
+    brique_u3_autorisee: false,
+};
+
+/// Un document à signer est publié : seule l'enveloppe part, jamais son titre.
+pub const DOCUMENT_A_SIGNER: NatureAvisDecl = NatureAvisDecl {
+    code: "documents.a_signer",
+    version: 1,
+    brique: "documents",
+    categorie: Categorie::Documents,
+    sujet: TypeSujet::Eleve,
+    eleve_destinataire: EleveDest::SiMajeur,
+    droit_requis: DroitRequis::Lien,
+    urgence: Urgence::U1,
+    sensibilite: Sensibilite::C1,
+    plancher: Plancher::UnExterne,
+    canaux_defaut: &[Canal::InApp, Canal::Push, Canal::Email],
+    escalade: None,
+    delai_confirmation_min: None,
+    regroupement: Regroupement::Aucun,
+    gabarit: Gabarit {
+        id: "documents.a_signer",
+        titre: "Un document à signer pour {prenom}",
+        corps: "Un document concernant {prenom} attend votre signature dans le portail famille.",
+        sms: "ScolIA : une information concernant {prenom} vous attend.",
+        variables: &[PRENOM],
+    },
+    annulee_par: &[],
+    correction_si_remis: false,
+    conservation_preuve: true,
+    confidentiel_famille: false,
+    texte_libre: TexteLibre::Interdit,
+    actions_emission: &[],
+    brique_u3_autorisee: false,
+};
+
+/// Nouvelle entrée au carnet : ni catégorie ni titre hors de l'ENT (N0a).
+pub const CARNET_ENTREE: NatureAvisDecl = NatureAvisDecl {
+    code: "vie_scolaire.carnet_entree",
+    version: 1,
+    brique: "vie_scolaire",
+    categorie: Categorie::VieScolaire,
+    sujet: TypeSujet::Eleve,
+    eleve_destinataire: EleveDest::SiMajeur,
+    droit_requis: DroitRequis::VieScolaire,
+    urgence: Urgence::U1,
+    sensibilite: Sensibilite::C1,
+    plancher: Plancher::UnExterne,
+    // SMS seulement pour qui l'a choisi (préférence « vie scolaire »), comme partout dans la brique.
+    canaux_defaut: &[Canal::InApp, Canal::Push, Canal::Email, Canal::Sms],
+    escalade: None,
+    delai_confirmation_min: None,
+    regroupement: Regroupement::Aucun,
+    gabarit: Gabarit {
+        id: "vie_scolaire.carnet_entree",
+        titre: "Carnet de correspondance de {prenom}",
+        corps: "Une nouvelle entrée a été ajoutée au carnet de correspondance de {prenom}. Connectez-vous à ScolIA pour la lire.",
+        sms: "ScolIA : une information concernant {prenom} vous attend.",
+        variables: &[PRENOM],
+    },
+    annulee_par: &[],
+    correction_si_remis: false,
+    conservation_preuve: true,
+    confidentiel_famille: false,
+    texte_libre: TexteLibre::Interdit,
+    actions_emission: &[],
+    brique_u3_autorisee: false,
+};
 
 // ───────────────────── Messagerie, lot M6 (`16_MESSAGERIE.md` §23, R-M15, R-M16) ─────────────────────
 //
@@ -755,6 +950,13 @@ pub const NATURES: &[&NatureAvisDecl] = &[
     &CONFLIT_HORS_LIGNE,
     // Socle 12, lot AS6 : « prévenir maintenant ».
     &ABSENCE_INQUIETANTE,
+    // Socle 8, lot N11 : émetteurs sans ancien chemin.
+    &BULLETIN_PUBLIE,
+    &LIVRET_PUBLIE,
+    &CONSEIL_DECISION,
+    &REINSCRIPTION_CONFIRMEE,
+    &DOCUMENT_A_SIGNER,
+    &CARNET_ENTREE,
     // Messagerie, lot M6 (§23) : enveloppes neutres, destinataires = participants du fil.
     &MESSAGERIE_NOUVEAU_MESSAGE,
     &MESSAGERIE_NOUVEAU_MESSAGE_BOITE,
@@ -818,6 +1020,16 @@ pub fn nature_de_kind_ancien(kind: &str) -> Option<&'static str> {
         _ => None,
     }
 }
+
+/// Natures sans ancien chemin : la brique est seule à prévenir, le réglage « ancien circuit » n'existe pas pour elles.
+pub const SANS_ANCIEN_CHEMIN: &[&str] = &[
+    BULLETIN_PUBLIE.code,
+    LIVRET_PUBLIE.code,
+    CONSEIL_DECISION.code,
+    REINSCRIPTION_CONFIRMEE.code,
+    DOCUMENT_A_SIGNER.code,
+    CARNET_ENTREE.code,
+];
 
 /// Nature déclarée par son code.
 pub fn nature(code: &str) -> Option<&'static NatureAvisDecl> {

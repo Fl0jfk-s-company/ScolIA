@@ -28,6 +28,8 @@ pub struct NatureVue {
     pub desactivee: bool,
     /// Peut être désactivée : information seulement, sans plancher de remise.
     pub facultative: bool,
+    /// Il existe un ancien circuit vers lequel revenir ; sinon la brique est seule.
+    pub bascule_possible: bool,
 }
 
 /// Une nature est facultative quand rien n'oblige à la remettre hors de l'ENT : urgence 0 ou 1 et plancher « dans l'ENT ».
@@ -45,6 +47,7 @@ fn vue(n: &NatureAvisDecl, via_brique: bool, desactivee: bool) -> NatureVue {
         via_brique,
         desactivee,
         facultative: facultative(n),
+        bascule_possible: !catalogue::SANS_ANCIEN_CHEMIN.contains(&n.code),
     }
 }
 
@@ -109,6 +112,11 @@ impl PgEnt {
         let Some(n) = catalogue::nature(code) else {
             return Err(EntDbError::SaisieInvalide("nature inconnue"));
         };
+        if via_brique == Some(false) && catalogue::SANS_ANCIEN_CHEMIN.contains(&n.code) {
+            return Err(EntDbError::SaisieInvalide(
+                "cet avis n'a pas d'ancien circuit",
+            ));
+        }
         if desactivee == Some(true) && !facultative(n) {
             return Err(EntDbError::SaisieInvalide(
                 "cette nature ne peut pas être désactivée",
@@ -174,6 +182,10 @@ impl PgEnt {
         }
         let mut sortie = Vec::with_capacity(codes.len());
         for code in codes {
+            // Pas d'ancien circuit : rien à quoi revenir.
+            if !via_brique && catalogue::SANS_ANCIEN_CHEMIN.contains(&code) {
+                continue;
+            }
             sortie.push(
                 self.ntf_regler_nature_for_actor(
                     etablissement_id,

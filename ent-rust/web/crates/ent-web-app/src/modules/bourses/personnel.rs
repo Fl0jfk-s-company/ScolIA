@@ -21,6 +21,7 @@ use super::modele::{
     options_echelons, saisie_euros, ton_echeance, ton_statut, CYCLES, MOTIFS_CODES,
     NOMS_TRIMESTRES,
 };
+use super::pieces::PiecesDossier;
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -334,6 +335,7 @@ fn Dossier(
                     })>"Passer en instruction"</Bouton>
                 })}
             </div>
+            <PiecesDossier dossier=id ouvert=ouvert || dossier.statut == "accordee"/>
             {(dossier.statut == "accordee" && dossier.mode_versement.as_deref() == Some("famille"))
                 .then(|| view! { <Echeances dossier=id/> })}
             {ouvert.then(|| view! { <Accord id=id version=version bareme=bareme.clone() ecriture=ecriture/> })}

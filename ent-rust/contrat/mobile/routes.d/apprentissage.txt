@@ -2,6 +2,8 @@
 # les apprentis (contrats suivis, alertes). Saisies, signatures, dérogations et échanges CFA restent sur le web (D-003).
 GET /apprentissage/mes-contrats
 GET /apprentissage/mon-livret/{id}
+GET /apprentissage/mes-recaps
+POST /apprentissage/mes-recaps/{id}/signaler
 GET /apprentissage/contrats
 GET /apprentissage/alertes
 GET /apprentissage/mon-calendrier

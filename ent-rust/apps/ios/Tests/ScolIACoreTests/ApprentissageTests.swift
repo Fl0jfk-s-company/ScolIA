@@ -57,6 +57,20 @@ final class ApprentissageTests: XCTestCase {
         XCTAssertEqual(Apprentissage.libelleLieu(jours[1].lieu), "En entreprise")
     }
 
+    func testRecapitulatifsEmployeurSeDecodentSeLibellentEtSeSignalent() async throws {
+        let s = FauxServeur([
+            "GET /apprentissage/mes-recaps": (200, try fixture("mes_recaps")),
+            "POST /apprentissage/mes-recaps/r%203/signaler": (204, ""),
+        ])
+        let c = client(s)
+        let r = try await c.mesRecapsEmployeur()
+        XCTAssertEqual(r[0].libelle, "Envoyé à votre employeur")
+        XCTAssertEqual(r[1].libelle, "Erreur signalée, en cours de vérification")
+        XCTAssertEqual(r[2].libelle, "Pas encore envoyé")
+        XCTAssertEqual(r[0].lignes[0].periode, "apres_midi")
+        try await c.signalerRecapEmployeur("r 3", texte: "J'étais présent.")
+    }
+
     func testVisibleDeLApprentiEtDuPersonnelQuiSuit() {
         let d = Apprentissage.declaration
         func ctx(_ p: Profil, _ actions: String...) -> ContexteModule {

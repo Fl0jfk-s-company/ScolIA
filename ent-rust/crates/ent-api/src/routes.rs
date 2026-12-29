@@ -890,6 +890,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::materiel_resa::routes());
     let r = r.merge(crate::messagerie_m3::routes());
     let r = r.merge(crate::messagerie_m2_m4::routes());
+    let r = r.merge(crate::messagerie_classes::routes());
     let r = r.merge(crate::messagerie_collegues::routes(
         up.limite_corps_base64(ent_db::upload::UsageFichier::PieceMessage),
     ));
@@ -977,6 +978,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::discipline_d9::routes());
     let r = r.merge(crate::discipline_d10::routes());
     let r = r.merge(crate::prevention::routes());
+    let r = r.merge(crate::obligations::routes());
     let r = r.merge(crate::discipline_d13::routes());
     let r = r.merge(crate::espaces::routes());
     let r = r.merge(crate::assiduite_verification::routes());
@@ -1192,6 +1194,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::paie_rh9::routes());
     let r = r.merge(crate::inclusion_in11a::routes());
     let r = r.merge(crate::inclusion_in11b::routes());
+    let r = r.merge(crate::reprise_fichiers::routes());
     // Personnels : agents, engagements, fonctions, annuaire (socle 6, lot P1 : `personnels.rs`).
     let r = r.merge(crate::personnels::routes());
     // Absences des personnels (socle 15, lots A0–A1 : `absences_personnels.rs`).
@@ -1302,6 +1305,8 @@ pub fn router() -> Router<AppState> {
     // Socle 51, lot PBA12-M1 : taxe d'apprentissage et conseil de perfectionnement du CFA partenaire (routes avec session).
     let r = r.merge(crate::apprentissage_qualite::routes());
     let r = r.merge(crate::apprentissage_contrats::routes());
+    // Socle 51, PBA11 : financement OPCO, récapitulatif employeur, réclamations, exports.
+    let r = r.merge(crate::apprentissage_financement::routes());
     let r = r.merge(crate::postbac_statut::routes());
     let r = r.merge(crate::postbac_cpge_suite::routes());
     let r = r.merge(crate::postbac_crous::routes());

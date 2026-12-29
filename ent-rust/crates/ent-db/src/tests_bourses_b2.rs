@@ -3,7 +3,7 @@
 use super::*;
 use crate::service::PgEnt;
 use crate::bourses_b0::{CreerCampagne, OuvrirDossier};
-use crate::bourses_b2::JoindrePiece;
+use crate::bourses_b2::{DeposerPiece, JoindrePiece};
 use crate::tests_evaluations::labo;
 use chrono::Duration;
 use uuid::Uuid;
@@ -46,4 +46,22 @@ async fn une_piece_se_joint_une_fois_au_dossier_de_son_eleve_et_se_retire_sans_s
     assert!(matches!(ent.bourses_piece_retirer_for_actor(etab, compta, "compta", p.id).await, Err(EntDbError::Refus(RefusMetier::Conflit, _))));
     assert!(sqlx::query("DELETE FROM brs_piece WHERE id = $1").bind(p.id).execute(ent.pool_verif()).await.is_err());
     assert_eq!(ent.bourses_pieces_for_actor(etab, compta, "compta", d.id).await.unwrap().len(), 1);
+
+    // La comptabilité n'a pas `documents.deposer` : elle dépose et relit ses pièces par le dossier de bourse, et lui seul.
+    let scan = |nature: &str| DeposerPiece {
+        nature: nature.into(),
+        mime_type: Some("application/pdf".into()),
+        contenu_base64: base64::Engine::encode(&base64::engine::general_purpose::STANDARD, b"%PDF-1.4\n%%EOF\n"),
+    };
+    let p = ent.bourses_piece_deposer_for_actor(etab, compta, "compta", d.id, scan("rib")).await.unwrap();
+    let (doc, octets) = ent.bourses_piece_fichier_for_actor(etab, compta, "compta", p.id).await.unwrap();
+    assert_eq!((doc.eleve_id, octets.starts_with(b"%PDF")), (cast.eleve_lea_id, true));
+    assert_eq!(doc.confidentialite, domain_eleve::DocConfidentialite::Restreint);
+    assert!(ent.telecharger_document_bytes_for_actor(etab, compta, "compta", doc.id).await.is_err());
+    for (qui, role) in [(cast.parent_lea.user_id, "parent"), (cast.prof.user_id, "prof")] {
+        assert!(matches!(ent.bourses_piece_deposer_for_actor(etab, qui, role, d.id, scan("rib")).await, Err(EntDbError::Forbidden)));
+        assert!(matches!(ent.bourses_piece_fichier_for_actor(etab, qui, role, p.id).await, Err(EntDbError::Forbidden)));
+    }
+    ent.bourses_piece_retirer_for_actor(etab, compta, "compta", p.id).await.unwrap();
+    assert!(ent.bourses_piece_fichier_for_actor(etab, compta, "compta", p.id).await.is_err());
 }

@@ -1,0 +1,5 @@
+{
+  "corps": null,
+  "route": "POST /notifications/sms-recus/{id}/traiter",
+  "statut": 204
+}

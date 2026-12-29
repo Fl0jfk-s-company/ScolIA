@@ -1,0 +1,13 @@
+# Visioconférence (socle 33, VI9) : salles du jour, appels reçus et passés entre collègues, salle d'attente, admission par
+# l'hôte, sortie et fin de séance. Le serveur juge chaque entrée ; le jeton média n'est jamais conservé.
+# La liste des rendez-vous d'un enseignant ne sert qu'à nommer la famille attendue.
+GET /visio/du-jour
+GET /visio/appels/entrants
+POST /visio/appels/{id}/reponse
+POST /visio/appels/conversation/{id}
+POST /visio/salles/{contexte}/{id}/rejoindre
+GET /visio/sessions/{id}
+POST /visio/sessions/{id}/admission
+POST /visio/sessions/{id}/quitter
+POST /visio/sessions/{id}/terminer
+GET /rencontres/mes-creneaux

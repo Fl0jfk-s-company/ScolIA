@@ -1,0 +1,10 @@
+# Message à tous (socle 8, N9) : aperçu, confirmation, validation à quatre yeux, annulation, suivi.
+GET /notifications/diffusions
+GET /referentiel/classes
+POST /notifications/diffusions/apercu
+POST /notifications/diffusions/{id}/confirmer
+POST /notifications/diffusions/{id}/valider
+POST /notifications/diffusions/{id}/annuler
+POST /notifications/diffusions/{id}/arreter
+POST /notifications/diffusions/{id}/relancer
+GET /notifications/diffusions/{id}/suivi

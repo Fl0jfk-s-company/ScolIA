@@ -79,7 +79,7 @@ pub fn PageReglagesAvis() -> impl IntoView {
                                     <th scope="row">{n.libelle.clone()}</th>
                                     <td><Badge libelle=etat ton=if via { TonEtat::Ok } else { TonEtat::Info }/></td>
                                     <td>
-                                        <Bouton
+                                        {n.bascule_possible.then(|| view! { <Bouton
                                             variante=Variante::Secondaire
                                             taille=Taille::Compacte
                                             en_cours=en_cours
@@ -87,7 +87,7 @@ pub fn PageReglagesAvis() -> impl IntoView {
                                             on_click=Callback::new(move |_| regler.run((code.clone(), !via)))
                                         >
                                             {action}
-                                        </Bouton>
+                                        </Bouton> })}
                                     </td>
                                 </tr>
                             }
