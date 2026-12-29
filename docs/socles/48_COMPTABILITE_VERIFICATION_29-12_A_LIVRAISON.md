@@ -17,3 +17,7 @@
 - Gestes sur sa propre famille non couverts : mandat papier (aucun foyer au journal), réservation de crédit, enveloppes, caisse, création de facture par `service.rs`.
 - Aucun réglage par établissement ajouté. Aucune version mobile.
 - Les crédits saisis avant la migration 8101 restent imputables sans validation ; les données déjà écrites ne sont pas corrigées.
+
+## Vérification après assemblage (29/12)
+
+Les mentions « non compilé » ci-dessus datent de la rédaction. Ensuite, serveur, API et web (`ssr`) compilés ; essais ciblés de la base et essais de séparation et de contrat de l’API verts sur base locale neuve. Non vérifié : essais unitaires de `ent-api` et du web (mémoire), compilation `hydrate` (wasm), Android, iOS, navigateur.

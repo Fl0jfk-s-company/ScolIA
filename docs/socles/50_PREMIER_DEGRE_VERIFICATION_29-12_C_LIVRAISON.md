@@ -14,3 +14,7 @@ Les absences du primaire étaient déjà exposées au registre d'assiduité et a
 
 ## Essais ajoutés
 `le_directeur_professeur_vise_le_cahier_de_son_ecole`, `absence_annoncee_pre_remplie_jours_dates_et_lecture_famille` ; essai de domaine de `ecole_commune` étendu.
+
+## Vérification après assemblage (29/12)
+
+Les mentions « non compilé » ci-dessus datent de la rédaction. Ensuite, serveur, API et web (`ssr`) compilés ; essais ciblés de la base et essais de séparation et de contrat de l’API verts sur base locale neuve. Non vérifié : essais unitaires de `ent-api` et du web (mémoire), compilation `hydrate` (wasm), Android, iOS, navigateur.
