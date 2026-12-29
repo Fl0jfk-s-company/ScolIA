@@ -3,6 +3,7 @@
 //! positionnements du livret, par les services métier. À lancer **en dernier** : les élèves de l'école n'entrent ainsi
 //! dans aucun des traitements du second degré (facturation, notes, emplois du temps).
 
+use ent_db::scolarite::InscriptionAnnuelle;
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{Datelike, NaiveDate, NaiveTime, Weekday};
@@ -339,6 +340,7 @@ pub async fn charger_premier_degre(
 
     let aujourd_hui = chrono::Utc::now().date_naive();
     let mut classe_de: BTreeMap<&str, Uuid> = BTreeMap::new();
+    let mut niveau_de_classe: BTreeMap<&str, Uuid> = BTreeMap::new();
     for c in &classes {
         let code = c["code"];
         let existantes = ent
@@ -373,6 +375,9 @@ pub async fn charger_premier_degre(
             }
         }
         let niveaux: Vec<Uuid> = par_rang.into_values().collect();
+        if let Some(&n) = niveaux.first().or_else(|| niveau_de.get(c["niveau"])) {
+            niveau_de_classe.insert(code, n);
+        }
         ent.ref_modifier_classe(
             &acteur,
             id,
@@ -449,6 +454,21 @@ pub async fn charger_premier_degre(
                 ent.sync_affectation_classe(etab, eleve.id, e["classe"], annee.date_debut)
                     .await
                     .map_err(etape("inscription en classe"))?;
+                // Sans inscription de l'année, le pilotage et le simulateur comptent l'école à zéro.
+                ent.enregistrer_inscription_annuelle_systeme(InscriptionAnnuelle {
+                    etablissement_id: etab,
+                    eleve_id: eleve.id,
+                    annee_id: annee.id,
+                    niveau_id: niveau_de_classe.get(e["classe"]).copied(),
+                    mef_id: None,
+                    statut_apprenant: domain_eleve::StatutApprenant::Scolaire,
+                    etat: domain_eleve::EtatInscription::EnCours,
+                    redoublement: None,
+                    source: "import".into(),
+                    acteur: Some(admin),
+                })
+                .await
+                .map_err(etape("inscription de l'année"))?;
                 r.eleves += 1;
                 eleve.id
             }
