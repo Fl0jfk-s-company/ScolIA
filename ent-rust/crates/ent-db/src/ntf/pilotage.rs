@@ -46,6 +46,8 @@ pub struct LigneJournal {
     pub nature: String,
     pub libelle: String,
     pub eleve: Option<String>,
+    /// Absent aussi pour un dossier protégé : il sert à demander le dossier de preuve de l'élève.
+    pub eleve_id: Option<Uuid>,
     pub destinataire: String,
     pub personne_id: Option<Uuid>,
     /// Absent : la personne a été écartée (voir `exclusion`).
@@ -137,6 +139,9 @@ pub struct BilanPurge {
 pub struct GelPurge {
     pub id: Uuid,
     pub avis_id: Uuid,
+    /// De quel avis il s'agit, en mots, et quand il a été créé.
+    pub libelle: String,
+    pub avis_du: DateTime<Utc>,
     pub motif: String,
     pub jusqu_au: NaiveDate,
     pub pose_le: DateTime<Utc>,
@@ -350,6 +355,7 @@ impl PgEnt {
             .map(|mut l| {
                 if l.eleve_id.is_some_and(|e| caches.contains(&e)) {
                     l.eleve = None;
+                    l.eleve_id = None;
                     l.destinataire = Some(DOSSIER_PROTEGE.into());
                     l.personne_id = None;
                     l.destination = None;
@@ -364,6 +370,7 @@ impl PgEnt {
                     cree_le: l.cree_le,
                     nature: l.nature,
                     eleve: l.eleve,
+                    eleve_id: l.eleve_id,
                     destinataire: l.destinataire.unwrap_or_else(|| "Personne effacée".into()),
                     personne_id: l.personne_id,
                     remise_id: l.remise_id,
@@ -684,9 +691,12 @@ impl PgEnt {
         self.exiger_action_etab(etab, acteur, role, Action::NotificationsParametrer)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let l: Vec<(Uuid, Uuid, String, NaiveDate, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT id, avis_id, motif, jusqu_au, pose_le FROM ent_ntf_purge_gel
-              WHERE etablissement_id = $1 AND leve_le IS NULL ORDER BY jusqu_au",
+        #[allow(clippy::type_complexity)]
+        let l: Vec<(Uuid, Uuid, String, NaiveDate, DateTime<Utc>, String, String, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT g.id, g.avis_id, g.motif, g.jusqu_au, g.pose_le, a.nature, a.sensibilite, a.created_at
+               FROM ent_ntf_purge_gel g
+               JOIN ent_ntf_avis a ON a.etablissement_id = g.etablissement_id AND a.id = g.avis_id
+              WHERE g.etablissement_id = $1 AND g.leve_le IS NULL ORDER BY g.jusqu_au",
         )
         .bind(etab)
         .fetch_all(&mut *tx)
@@ -694,13 +704,17 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
-            .map(|(id, avis_id, motif, jusqu_au, pose_le)| GelPurge {
-                id,
-                avis_id,
-                motif,
-                jusqu_au,
-                pose_le,
-            })
+            .map(
+                |(id, avis_id, motif, jusqu_au, pose_le, nature, sensibilite, avis_du)| GelPurge {
+                    id,
+                    avis_id,
+                    libelle: libelle(&nature, &sensibilite),
+                    avis_du,
+                    motif,
+                    jusqu_au,
+                    pose_le,
+                },
+            )
             .collect())
     }
 

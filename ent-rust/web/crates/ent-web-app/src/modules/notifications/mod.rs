@@ -6,6 +6,7 @@
 pub mod diffusions;
 pub mod modele;
 pub mod natures;
+pub mod preuve;
 mod reglages_fins;
 pub mod suivi;
 pub mod urgence;

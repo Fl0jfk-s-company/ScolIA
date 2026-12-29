@@ -14,6 +14,10 @@ Conception : `08_NOTIFICATIONS.md`. Les envois réels par SMS, e-mail et mobile 
 - **N8** : la relance par SMS des avis non lus est désormais lancée par l'expéditeur ; écran « Familles à prévenir ».
 - **Web** : suivi des envois, familles à prévenir, messages à tous (N9), alertes d'urgence (N10). Le mobile avait déjà la
   réception.
+- **Web, écran « Suivi des envois »** : « Détail » sur une ligne du journal montre les étapes connues, affiche l'adresse ou le
+  numéro en entier contre un motif (journalisé), dresse le dossier de preuve de l'avis, de l'élève ou de la personne, sur une
+  période facultative (tableur ou impression, avec légende et empreinte), et conserve l'avis malgré la purge jusqu'à une
+  date. La liste des avis conservés permet de lever le gel. Le gel est réservé à qui règle la conservation.
 
 ## Limites connues
 - La relance par SMS ne concerne que les personnes qui ont un compte et les avis que l'ancien moteur sait rendre neutres.
