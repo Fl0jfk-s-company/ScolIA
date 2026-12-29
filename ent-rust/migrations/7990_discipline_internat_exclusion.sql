@@ -1,6 +1,6 @@
 -- 13/D4 : un élève exclu ne doit plus être « attendu » à l'appel de l'internat (audit 2026-12-29).
--- Corps de `ent_internat_attendu_calcule` repris de 656 (dernière définition appliquée), avec la seule branche
--- « état disciplinaire » ajoutée. La priorité 'exclusion_internat' existe déjà dans le tri des motifs.
+-- Corps de `ent_internat_attendu_calcule` repris de 656 **avec la retouche de 6931** (une sortie prête mais non partie ne
+-- retire personne), plus la seule branche « état disciplinaire ». La priorité 'exclusion_internat' existe déjà dans le tri des motifs.
 CREATE OR REPLACE FUNCTION ent_internat_attendu_calcule(etab UUID, nuit DATE)
 RETURNS TABLE (eleve_id UUID, chambre_id UUID, lit_id UUID, statut TEXT, motif_code TEXT)
 LANGUAGE sql STABLE AS $$
@@ -80,7 +80,7 @@ LANGUAGE sql STABLE AS $$
                                WHEN 'mobilite' THEN 'mobilite' ELSE 'stage' END
           FROM public.ent_asd_situation sit, ancre
          WHERE sit.etablissement_id = etab AND sit.etat = 'active'
-           AND sit.nature IN ('declaration', 'sortie', 'mobilite', 'pfmp')
+           AND NOT (sit.nature = 'sortie' AND sit.source = 'socle') AND sit.nature IN ('declaration', 'sortie', 'mobilite', 'pfmp')
            AND ((sit.debut_jour + COALESCE(sit.debut_heure, TIME '00:00')) AT TIME ZONE ancre.tz) <= ancre.t
            AND ancre.t < ((sit.fin_jour + COALESCE(sit.fin_heure, TIME '23:59:59')) AT TIME ZONE ancre.tz)
         UNION ALL
