@@ -36,4 +36,27 @@ Voir la description de la demande de fusion. La compilation et les tests iOS ne 
 - **Absence annoncée à l'accueil** : la phrase recopiée ou dictée est lue **sans modèle** (`ent-ia/src/extraction.rs`), l'ENT propose l'élève et les jours, la personne choisit le responsable qui prévient et le motif, puis confirme une carte (commande `assiduite.absence.declarer`, niveau N2). L'écriture passe par `declarer_absence_accueil`. Réservé à `ia.utiliser` + `absences.declarer` ; élève « hors IA » jamais proposé ; la phrase n'est pas conservée.
 - Écrans : web `/web/assistant/absence`, Android et iOS (entrée « Enregistrer une absence annoncée »).
 - **Jeu d'évaluation** : 42 cas écrits à la main (dictée bruitée, homonymes, phrases ambiguës, textes piégés, demandes de motif), exécutés par `cargo test -p ent-ia evals`.
-- **Reste** : l'appel dicté (`assiduite.dicter_appel`) est lu et évalué mais **n'est pas branché** sur l'écran d'appel ; les familles ne passent pas par l'assistant (lots CH12 et CH13) ; les jeux d'évaluation des autres métiers.
+- **Depuis** : l'appel dicté est branché sur l'écran d'appel (web, Android, iOS) et les autres métiers ont des jeux d'évaluation (`ent-ia/src/evals_metiers.rs`).
+
+## Restes des lots, sans compte Mistral (2026-12-29)
+**Lots visés :** 14:AS13, 15:A13, 16:M13, et l'enchaînement (30:CH6).
+
+### Implémenté
+- **Actions à la suite** : un enchaînement de 2 à 5 étapes mêle réponses à envoyer et absences annoncées ; chaque étape a sa carte, confirmée à part. Web, Android, iOS.
+- **Qui peut venir chercher un élève** (14) : même liste que l'écran de remise, interdictions en tête et sans motif.
+- **Mes absences** (15) : dates et état, jamais la nature.
+- **Dates d'une convocation** (15) : lues sans modèle dans un texte recopié (`ent-ia/src/lecture_texte.rs`) ; un texte qui parle de santé n'est pas lu. Rien n'est saisi.
+- **Tri des nouveaux messages d'une boîte** (16) : repères (absence annoncée, justificatif, rendez-vous, document, paiement, consigne glissée dans le texte), sans accusé de lecture, sans lire les fils sensibles ni ceux d'élèves « hors IA ». Rien n'est classé ni envoyé.
+
+### Ce qui manque encore
+| Sujet | État | Pourquoi |
+|---|---|---|
+| Familles et élèves dans l'assistant (7, 12, 17, 18) | fermé | analyse d'impact et étude juridique à faire |
+| Traduction des messages, publications et accords | existe dans les modules (messagerie, annonces, autorisations), avec fournisseur simulé | qualité à juger avec le vrai modèle |
+| Traduction d'une pièce de discipline (13) et d'un courrier (7) | non codé | demande le modèle |
+| Extraction depuis un PDF ou une image (7, 15) | non codé | demande un moteur de lecture ou le modèle ; seul le texte recopié est lu |
+| Tri par modèle, proposition d'étiquette posée d'un geste (16) | non codé | les repères sont déterministes et ne posent aucune étiquette |
+| Manques d'une procédure disciplinaire (13), règles de sortie tirées du règlement et PPMS (14), états mensuels et plan de réponse (15), résumé et classement de sensibilité des formulaires (18) | non codé | règles métier à concevoir ou modèle |
+
+### Vérifications
+Tests `ent-ia` (99), base réelle de test (22 : métiers, enchaînements, commandes, absence), web (17 et 9 gardes, contrôle navigateur), cœur Android. **Non vérifié** : compilation de l'application Android et d'iOS.

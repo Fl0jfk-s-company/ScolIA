@@ -23,6 +23,7 @@ import fr.scolia.mobile.app.AppModele
 import fr.scolia.mobile.app.ui.Chargeur
 import fr.scolia.mobile.app.ui.Ligne
 import fr.scolia.mobile.app.ui.Titre
+import fr.scolia.mobile.core.AbsenceAnnoncee
 import fr.scolia.mobile.core.AssistantIa
 import fr.scolia.mobile.core.Dictee
 import fr.scolia.mobile.core.Lecture
@@ -44,20 +45,31 @@ fun PlansAssistant(modele: AppModele, ouvrir: (String) -> Unit) {
     val portee = rememberCoroutineScope()
     Titre(PlansIa.TITRE)
     Text(PlansIa.EXPLICATION, style = MaterialTheme.typography.bodySmall)
-    PlansIa.NOMBRES.forEach { n ->
-        OutlinedButton(
-            {
-                envoi = true; erreur = null
-                portee.launch {
-                    val (p, e) = ecrire(modele, "ia-plan:$n") { k -> modele.client!!.creerPlanIa(n, k) }
-                    envoi = false; erreur = e
-                    p?.let { ouvrir(it.id) }
-                }
-            },
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ia-plan-creer-$n"),
-            enabled = !envoi,
-        ) { Text("Commencer $n messages") }
+    var etapes by rememberSaveable { mutableStateOf(listOf<String>()) }
+    etapes.forEachIndexed { i, c -> Text("Étape ${i + 1} : ${PlansIa.libelleAction(c)}", Modifier.testTag("ia-plan-etape-${i + 1}")) }
+    val plein = etapes.size >= PlansIa.MAX
+    OutlinedButton({ etapes = etapes + PlansIa.COMMANDE }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ia-plan-ajouter-message"), enabled = !plein) { Text("Ajouter un message") }
+    Chargeur("ia-droits-plan", modele::sessionPerdue, { frais(modele.client!!.mesDroits()) }) { d, _ ->
+        if (AbsenceAnnoncee.ouverte(d)) {
+            OutlinedButton({ etapes = etapes + AbsenceAnnoncee.COMMANDE }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ia-plan-ajouter-absence"), enabled = !plein) { Text("Ajouter une absence annoncée") }
+        }
     }
+    if (etapes.isNotEmpty()) {
+        OutlinedButton({ etapes = etapes.dropLast(1) }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ia-plan-retirer")) { Text("Retirer la dernière étape") }
+    }
+    Button(
+        {
+            envoi = true; erreur = null
+            val choisies = etapes
+            portee.launch {
+                val (p, e) = ecrire(modele, "ia-plan:${choisies.joinToString()}") { k -> modele.client!!.creerPlanIa(choisies, k) }
+                envoi = false; erreur = e
+                p?.let { etapes = emptyList(); ouvrir(it.id) }
+            }
+        },
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ia-plan-creer"),
+        enabled = !envoi && etapes.size >= PlansIa.MIN,
+    ) { Text("Commencer (2 à 5 étapes)") }
     erreur?.let { Text(it, Modifier.testTag("ia-erreur"), color = MaterialTheme.colorScheme.error) }
     HorizontalDivider()
     Chargeur("ia-plans", modele::sessionPerdue, { frais(modele.client!!.plansIa()) }) { l, _ ->
@@ -77,14 +89,16 @@ fun PlanAssistant(modele: AppModele, id: String, ouvrirCarte: (String) -> Unit) 
     val portee = rememberCoroutineScope()
     Titre(PlansIa.TITRE)
     Chargeur("ia-plan-$id-$version", modele::sessionPerdue, { frais(modele.client!!.planIa(id)) }) { p, _ ->
-        p.etapes.forEach { e -> Ligne("Message ${e.rang}", null, PlansIa.libelleEtape(e.etat)) }
+        p.etapes.forEach { e -> Ligne("Étape ${e.rang} : ${PlansIa.libelleAction(e.commandeCode)}", null, PlansIa.libelleEtape(e.etat)) }
         val courante = PlansIa.courante(p)
         if (courante == null) {
             Text("Terminé : ${PlansIa.avancement(p)}.", Modifier.testTag("ia-plan-termine"))
         } else {
             val carte = courante.brouillonId
             if (carte != null) {
-                Button({ ouvrirCarte(carte) }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ia-plan-carte")) { Text("Ouvrir la carte du message ${courante.rang}") }
+                Button({ ouvrirCarte(carte) }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ia-plan-carte")) { Text("Ouvrir la carte de l'étape ${courante.rang}") }
+            } else if (courante.commandeCode == AbsenceAnnoncee.COMMANDE) {
+                Absence(modele, id to courante.rang, ouvrirCarte)
             } else {
                 PreparerEtape(modele, id, courante.rang, ouvrirCarte)
             }
@@ -112,7 +126,7 @@ private fun PreparerEtape(modele: AppModele, plan: String, rang: Int, ouvrirCart
     var envoi by remember { mutableStateOf(false) }
     val portee = rememberCoroutineScope()
     val texte = AssistantIa.texteValide(saisie)
-    Text("Message $rang", style = MaterialTheme.typography.titleMedium)
+    Text("Étape $rang : message", style = MaterialTheme.typography.titleMedium)
     Chargeur("ia-plan-fils", modele::sessionPerdue, { frais(modele.client!!.fils().filter { !it.archive }.take(30)) }) { l, _ ->
         if (l.isEmpty()) Text("Aucun fil de messagerie à répondre.")
         l.forEach { f ->

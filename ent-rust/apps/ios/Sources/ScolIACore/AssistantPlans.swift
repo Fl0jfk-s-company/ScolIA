@@ -1,10 +1,11 @@
 import Foundation
 
-// Messages à la suite (socle 30, CH6), miroir de `AssistantPlans.kt` : de 2 à 5 réponses, une carte à la fois ; la suivante
-// ne se prépare qu'après l'envoi de la précédente.
+// Actions à la suite (socle 30, CH6), miroir de `AssistantPlans.kt` : de 2 à 5 étapes (messages, absences annoncées), une carte
+// à la fois ; la suivante ne se prépare qu'après la précédente.
 
 public struct EtapePlanIa: Decodable, Equatable, Sendable {
     public let rang: Int
+    public let commandeCode: String?
     public let etat: String
     public let brouillonId: String?
 }
@@ -20,16 +21,21 @@ struct IdCree: Decodable { let id: String }
 struct CarteEtape: Decodable { let brouillonId: String }
 
 public enum PlansIa {
-    public static let titre = "Messages à la suite"
-    public static let explication = "De 2 à 5 réponses, une carte à la fois : chacune part seulement quand vous la confirmez."
+    public static let titre = "Actions à la suite"
+    public static let explication = "De 2 à 5 étapes, une carte à la fois : chacune ne s'exécute que quand vous la confirmez."
     public static let commande = "message.envoyer_brouillon"
-    public static let nombres = Array(2...5)
+    public static let minimum = 2
+    public static let maximum = 5
+
+    public static func libelleAction(_ commande: String?) -> String {
+        commande == AbsenceAnnoncee.commande ? "Absence annoncée" : "Message"
+    }
 
     public static func libelleEtape(_ etat: String) -> String {
         switch etat {
         case "prevue": return "À préparer"
         case "preparee": return "Carte à confirmer"
-        case "executee": return "Envoyé"
+        case "executee": return "Fait"
         case "abandonnee": return "Arrêté"
         case "echec": return "Échec"
         default: return "—"
@@ -39,7 +45,7 @@ public enum PlansIa {
     public static func avancement(_ p: PlanIa) -> String {
         let n = p.etapes.filter { $0.etat == "executee" }.count
         let s = n > 1 ? "s" : ""
-        return "\(n) message\(s) envoyé\(s) sur \(p.etapes.count)"
+        return "\(n) étape\(s) faite\(s) sur \(p.etapes.count)"
     }
 
     /// La première étape qui n'est pas terminée.
@@ -53,13 +59,19 @@ public extension ApiClient {
 
     func planIa(_ id: String) async throws -> PlanIa { try await get("/ia/plans/\(seg(id))") }
 
-    func creerPlanIa(_ nombre: Int, cle: String? = nil) async throws -> PlanIa {
-        let corps = NouveauPlanIaBody(commandes: Array(repeating: PlansIa.commande, count: nombre))
+    func creerPlanIa(_ commandes: [String], cle: String? = nil) async throws -> PlanIa {
+        let corps = NouveauPlanIaBody(commandes: commandes)
         return try decoder(try await envoyer("POST", "/ia/plans", corps: try Self.encodeur.encode(corps), cle: cle))
     }
 
     func arreterPlanIa(_ id: String, rang: Int, cle: String? = nil) async throws {
         _ = try await envoyer("POST", "/ia/plans/\(seg(id))/etapes/\(rang)", corps: Data("{\"vers\":\"abandonnee\"}".utf8), cle: cle)
+    }
+
+    /// Prépare la carte d'une étape d'absence annoncée ; rien n'est enregistré avant la confirmation.
+    func preparerEtapeAbsenceIa(_ plan: String, rang: Int, corps: PreparerBrouillonIaBody, cle: String? = nil) async throws -> String {
+        let c: CarteEtape = try decoder(try await envoyer("POST", "/ia/plans/\(seg(plan))/etapes/\(rang)/preparer", corps: try Self.encodeur.encode(corps), cle: cle))
+        return c.brouillonId
     }
 
     /// Enregistre le message comme brouillon de messagerie puis prépare la carte de l'étape ; **rien n'est envoyé**.

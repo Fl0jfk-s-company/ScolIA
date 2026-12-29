@@ -101,12 +101,13 @@ pub fn PageAbsenceIa() -> impl IntoView {
             titre="Enregistrer une absence annoncée".to_string()
             sous_titre="Recopiez ou dictez ce que la famille vient de dire. L'ENT propose l'élève et les jours ; rien n'est enregistré avant votre confirmation.".to_string()
         />
-        <super::formation::PorteIa><Formulaire/></super::formation::PorteIa>
+        <super::formation::PorteIa><Formulaire etape=None/></super::formation::PorteIa>
     }
 }
 
+/// La phrase puis la proposition. `etape` : l'étape d'un enchaînement (plan, rang) pour laquelle la carte se prépare.
 #[component]
-fn Formulaire() -> impl IntoView {
+pub(super) fn Formulaire(etape: Option<(Uuid, i32)>) -> impl IntoView {
     let phrase = RwSignal::new(String::new());
     let lu = RwSignal::new(None::<PropositionAbsenceIaDto>);
     let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
@@ -148,7 +149,7 @@ fn Formulaire() -> impl IntoView {
             None if p.eleves.is_empty() => view! {
                 <Alerte niveau=Niveau::Info titre="Aucun élève reconnu. Ajoutez son prénom et son nom à la phrase.".to_string()/>
             }.into_any(),
-            None => view! { <Proposition p=p/> }.into_any(),
+            None => view! { <Proposition p=p etape=etape/> }.into_any(),
         })}
     }
 }
@@ -161,7 +162,7 @@ fn libelle_eleve(e: &CandidatAbsenceIaDto) -> String {
 }
 
 #[component]
-fn Proposition(p: PropositionAbsenceIaDto) -> impl IntoView {
+fn Proposition(p: PropositionAbsenceIaDto, etape: Option<(Uuid, i32)>) -> impl IntoView {
     let seul = (!p.a_choisir).then(|| p.eleves.first().map(|e| e.id.to_string()));
     let eleve = RwSignal::new(seul.flatten().unwrap_or_default());
     let appelant = RwSignal::new(String::new());
@@ -190,17 +191,24 @@ fn Proposition(p: PropositionAbsenceIaDto) -> impl IntoView {
         };
         let navigate = navigate.clone();
         ecriture.lancer(async move {
-            session::client()
-                .ia_preparer_brouillon(&b)
-                .await
-                .map_err(super::modele::erreur_assistant)
-                .map(|r| {
-                    navigate(
-                        &format!("/web/assistant/brouillons/{}", r.id),
-                        Default::default(),
-                    );
-                    "Carte préparée : vérifiez-la avant de confirmer.".to_string()
-                })
+            let client = session::client();
+            let (carte, retour) = match etape {
+                Some((plan, rang)) => (
+                    client.ia_plan_preparer(plan, rang, &b.parametres).await,
+                    format!("?plan={plan}"),
+                ),
+                None => (
+                    client.ia_preparer_brouillon(&b).await.map(|r| r.id),
+                    String::new(),
+                ),
+            };
+            carte.map_err(super::modele::erreur_assistant).map(|id| {
+                navigate(
+                    &format!("/web/assistant/brouillons/{id}{retour}"),
+                    Default::default(),
+                );
+                "Carte préparée : vérifiez-la avant de confirmer.".to_string()
+            })
         });
     };
     let eleves = p.eleves.clone();

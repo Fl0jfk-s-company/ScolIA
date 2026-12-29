@@ -534,11 +534,9 @@ impl PgEnt {
                 if p.interdiction_sans_cible {
                     lignes.push("ATTENTION : une interdiction est en vigueur sans personne identifiée. Demandez à la direction avant de remettre l'élève.".into());
                 }
-                lignes.extend(p.autorisees.iter().map(|x| {
-                    match &x.relation {
-                        Some(r) => format!("{} ({r})", nom(x)),
-                        None => nom(x),
-                    }
+                lignes.extend(p.autorisees.iter().map(|x| match &x.relation {
+                    Some(r) => format!("{} ({r})", nom(x)),
+                    None => nom(x),
                 }));
                 vue(
                     "Aujourd'hui (pièce d'identité à vérifier à la remise) :".into(),

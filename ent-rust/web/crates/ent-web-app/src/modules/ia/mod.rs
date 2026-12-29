@@ -75,7 +75,7 @@ pub fn PageAssistant() -> impl IntoView {
         />
         <Alerte niveau=Niveau::Info titre=MENTION.to_string()/>
         <p><a href="/web/assistant/metiers">"Ce que l'assistant sait faire dans chaque domaine"</a></p>
-        <p><a href="/web/assistant/enchainements">"Envoyer plusieurs messages à la suite"</a></p>
+        <p><a href="/web/assistant/enchainements">"Faire plusieurs actions à la suite"</a></p>
         <p><a href="/web/assistant/absence">"Enregistrer une absence annoncée (accueil, vie scolaire)"</a></p>
         <copilote::QuestionEtablissement/>
         {move || match etat.get() {

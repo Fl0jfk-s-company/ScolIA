@@ -7,8 +7,8 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-// ---------- Messages à la suite (socle 30, CH6) : de 2 à 5 réponses, une carte à la fois ----------
-// Chaque étape a sa carte, confirmée à part ; la suivante ne se prépare qu'après l'envoi de la précédente.
+// ---------- Actions à la suite (socle 30, CH6) : de 2 à 5 étapes (messages, absences annoncées), une carte à la fois ----------
+// Chaque étape a sa carte, confirmée à part ; la suivante ne se prépare qu'après la précédente.
 
 @Serializable
 data class EtapePlanIa(
@@ -34,15 +34,18 @@ private data class IdCree(val id: String)
 private data class CarteEtape(@SerialName("brouillon_id") val brouillonId: String)
 
 object PlansIa {
-    const val TITRE = "Messages à la suite"
-    const val EXPLICATION = "De 2 à 5 réponses, une carte à la fois : chacune part seulement quand vous la confirmez."
+    const val TITRE = "Actions à la suite"
+    const val EXPLICATION = "De 2 à 5 étapes, une carte à la fois : chacune ne s'exécute que quand vous la confirmez."
     const val COMMANDE = "message.envoyer_brouillon"
-    val NOMBRES = 2..5
+    const val MIN = 2
+    const val MAX = 5
+
+    fun libelleAction(commande: String) = if (commande == AbsenceAnnoncee.COMMANDE) "Absence annoncée" else "Message"
 
     fun libelleEtape(etat: String) = when (etat) {
         "prevue" -> "À préparer"
         "preparee" -> "Carte à confirmer"
-        "executee" -> "Envoyé"
+        "executee" -> "Fait"
         "abandonnee" -> "Arrêté"
         "echec" -> "Échec"
         else -> "—"
@@ -51,7 +54,7 @@ object PlansIa {
     fun avancement(p: PlanIa): String {
         val n = p.etapes.count { it.etat == "executee" }
         val s = if (n > 1) "s" else ""
-        return "$n message$s envoyé$s sur ${p.etapes.size}"
+        return "$n étape$s faite$s sur ${p.etapes.size}"
     }
 
     /** La première étape qui n'est pas terminée. */
@@ -62,8 +65,8 @@ suspend fun ApiClient.plansIa(): List<PlanIa> = get("/ia/plans", ListSerializer(
 
 suspend fun ApiClient.planIa(id: String): PlanIa = get("/ia/plans/${ApiClient.seg(id)}", PlanIa.serializer())
 
-suspend fun ApiClient.creerPlanIa(nombre: Int, cle: String? = null): PlanIa =
-    post("/ia/plans", json.encodeToString(NouveauPlanIaBody.serializer(), NouveauPlanIaBody(List(nombre) { PlansIa.COMMANDE })), PlanIa.serializer(), cle = cle)
+suspend fun ApiClient.creerPlanIa(commandes: List<String>, cle: String? = null): PlanIa =
+    post("/ia/plans", json.encodeToString(NouveauPlanIaBody.serializer(), NouveauPlanIaBody(commandes)), PlanIa.serializer(), cle = cle)
 
 suspend fun ApiClient.arreterPlanIa(id: String, rang: Int, cle: String? = null) {
     envoyerSansReponse("POST", "/ia/plans/${ApiClient.seg(id)}/etapes/$rang", "{\"vers\":\"abandonnee\"}", cle)
@@ -91,3 +94,12 @@ suspend fun ApiClient.preparerEtapeIa(plan: String, rang: Int, filId: String, te
         throw e
     }
 }
+
+/** Prépare la carte d'une étape d'absence annoncée avec les choix de la personne ; rien n'est enregistré avant la confirmation. */
+suspend fun ApiClient.preparerEtapeAbsenceIa(plan: String, rang: Int, corps: PreparerBrouillonIaBody, cle: String? = null): String =
+    post(
+        "/ia/plans/${ApiClient.seg(plan)}/etapes/$rang/preparer",
+        json.encodeToString(PreparerBrouillonIaBody.serializer(), corps),
+        CarteEtape.serializer(),
+        cle = cle,
+    ).brouillonId
