@@ -241,6 +241,7 @@ pub const TACHES: &[TacheDeclaree] = &[
         300,
         true,
     ),
+    t("formulaires.avis", 18, "Avis de publication et relances des formulaires", 3600, true),
     t(
         "inscriptions.accueil_envois",
         3,

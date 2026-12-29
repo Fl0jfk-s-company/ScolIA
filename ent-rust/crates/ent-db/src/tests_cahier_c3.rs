@@ -616,6 +616,20 @@ async fn c3_resume_hebdomadaire_decomptes_envoi_unique_et_avis_sans_contenu() {
         .await
         .unwrap();
     assert_eq!(envoi as usize, n1);
+    fx.ent
+        .distributeur(crate::outbox::ConfigDistribution { etablissement: Some(e), ..Default::default() })
+        .distribuer_tout()
+        .await
+        .unwrap();
+    let (avis,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND kind = 'cahier_resume_hebdomadaire' AND eleve_id = $2",
+    )
+    .bind(e)
+    .bind(fx.x.id)
+    .fetch_one(fx.ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(avis >= 1, "la famille reçoit le résumé");
 }
 
 // ───────────────────────── Abonnement au calendrier ─────────────────────────

@@ -1033,6 +1033,9 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                 if let Some(Err(e)) = ent.tache_de_fond_valeur("cahier.resume_hebdomadaire", &instance_id(), || ent.cdt_resumes_tache()).await.transpose() {
                     tracing::warn!("résumé hebdomadaire du cahier : {e}");
                 }
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("formulaires.avis", &instance_id(), || ent.frm_avis_tache()).await.transpose() {
+                    tracing::warn!("avis des formulaires : {e}");
+                }
                 tokio::time::sleep(std::time::Duration::from_secs(900)).await;
             }
         });

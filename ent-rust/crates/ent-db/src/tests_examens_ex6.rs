@@ -67,7 +67,7 @@ async fn ex6_emargement_absents_incidents_convocations() {
     // Pointé absent deux fois : la vie scolaire n'est prévenue qu'une fois, la famille ne l'est pas par l'ENT.
     ent.examens_emarger_for_actor(etab, prof, "prof", cand, em("absent", None)).await.unwrap();
     ent.distributeur(crate::outbox::ConfigDistribution { etablissement: Some(etab), ..Default::default() }).distribuer_tout().await.unwrap();
-    let doublons: i64 = sqlx::query_scalar("SELECT count(*) FROM (SELECT user_id FROM ent_notification WHERE etablissement_id = $1 AND kind = 'absence_epreuve_equipe' GROUP BY user_id HAVING count(*) > 1) d")
+    let doublons: i64 = sqlx::query_scalar("SELECT count(*) FROM (SELECT destinataire_user_id FROM ent_notification WHERE etablissement_id = $1 AND kind = 'absence_epreuve_equipe' GROUP BY destinataire_user_id HAVING count(*) > 1) d")
         .bind(etab).fetch_one(pool).await.unwrap();
     assert_eq!(doublons, 0, "un seul avis par personne");
     let avis: Vec<String> = sqlx::query_scalar("SELECT DISTINCT kind FROM ent_notification WHERE etablissement_id = $1 AND kind IN ('absence_epreuve', 'absence_epreuve_equipe') AND created_at > now() - interval '5 minutes'")
