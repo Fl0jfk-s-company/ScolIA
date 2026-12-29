@@ -796,8 +796,8 @@ pub use inscriptions::ClientPreinscription;
 pub use instances::{
     libelle_etat_scrutin, libelle_fondement, libelle_qualite, AnneeCouranteApi, CandidatApi,
     CollegeInstance, CompositionApi, DelegueApi, EtatCollege, InstanceApi, LigneCampagne,
-    LigneComposition, MandatApi, RegleInstance, ResultatApi, SaisieApi, ScrutinApi,
-    ScrutinDetailApi, SiegeInstance, TypeInstance,
+    LigneComposition, MandatApi, PersonneChoixApi, RegleInstance, ResultatApi, SaisieApi,
+    ScrutinApi, ScrutinDetailApi, SiegeInstance, TypeInstance,
 };
 pub use instances_l28::{
     CandidatListe, DelaiActe, Deliberation, Depouillement, Electeur, ElectionCa, ElectionDetail,

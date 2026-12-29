@@ -281,6 +281,14 @@ pub struct OuvrirScrutin {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+pub struct OuvrirCampagne {
+    pub instance_id: Uuid,
+    pub sieges_titulaires: i16,
+    pub sieges_suppleants: i16,
+    pub date_scrutin: NaiveDate,
+}
+
+#[derive(Debug, Clone, Deserialize)]
 pub struct VoixCandidat {
     pub candidat_id: Uuid,
     pub voix: i32,
@@ -368,6 +376,45 @@ impl PgEnt {
         let v = scrutin_vue(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(v)
+    }
+
+    /// IVD-164 : ouvre en un geste le scrutin de toutes les classes de l'année qui ont des élèves et n'en ont pas encore.
+    /// Renvoie le nombre de scrutins ouverts.
+    pub async fn scrutins_campagne_ouvrir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: OuvrirCampagne) -> Result<u64, EntDbError> {
+        self.dem1_exiger(etab, acteur, role, Action::ElectionsOrganiser).await?;
+        if !(1..=10).contains(&cmd.sieges_titulaires) || !(0..=cmd.sieges_titulaires).contains(&cmd.sieges_suppleants) {
+            return Err(refus(RefusMetier::Invalide, "sièges : 1 à 10 titulaires, au plus autant de suppléants"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (_, type_id) = instance_ouverte(&mut tx, etab, cmd.instance_id).await?;
+        let code: Option<(String,)> = match type_id {
+            Some(t) => sqlx::query_as("SELECT code FROM ref_instance_type WHERE id = $1").bind(t).fetch_optional(&mut *tx).await.map_err(db)?,
+            None => None,
+        };
+        if code.as_ref().map(|c| c.0.as_str()) != Some("ag_delegues") {
+            return Err(refus(RefusMetier::Invalide, "les délégués de classe siègent à l'assemblée des délégués"));
+        }
+        let n = sqlx::query(
+            "INSERT INTO ent_scrutin (id, etablissement_id, instance_id, classe_id, sieges_titulaires, sieges_suppleants, date_scrutin, cree_par)
+             SELECT gen_random_uuid(), c.etablissement_id, i.id, c.id, $3, $4, $5, $6
+               FROM ent_instance i JOIN ent_classe c ON c.etablissement_id = i.etablissement_id AND c.annee_id = i.annee_id
+              WHERE i.etablissement_id = $1 AND i.id = $2 AND c.archivee_le IS NULL
+                AND EXISTS (SELECT 1 FROM ent_affectation a WHERE a.etablissement_id = c.etablissement_id AND a.classe_id = c.id
+                              AND a.date_debut <= $5 AND (a.date_fin IS NULL OR a.date_fin >= $5))
+                AND NOT EXISTS (SELECT 1 FROM ent_scrutin s WHERE s.etablissement_id = c.etablissement_id AND s.instance_id = i.id AND s.classe_id = c.id)",
+        )
+        .bind(etab)
+        .bind(cmd.instance_id)
+        .bind(cmd.sieges_titulaires)
+        .bind(cmd.sieges_suppleants)
+        .bind(cmd.date_scrutin)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        tx.commit().await.map_err(db)?;
+        Ok(n)
     }
 
     /// Dépose la candidature d'un élève de la classe (au nom de l'élève : la candidature personnelle vient plus tard).
@@ -986,7 +1033,7 @@ async fn candidat_vue(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<C
 }
 
 /// La personne qui représente l'élève (créée au besoin, avec son nom et son prénom seulement).
-async fn personne_de_eleve(conn: &mut PgConnection, etab: Uuid, eleve_id: Uuid) -> Result<Uuid, EntDbError> {
+pub(crate) async fn personne_de_eleve(conn: &mut PgConnection, etab: Uuid, eleve_id: Uuid) -> Result<Uuid, EntDbError> {
     let p: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_personne WHERE etablissement_id = $1 AND eleve_id = $2")
         .bind(etab)
         .bind(eleve_id)
