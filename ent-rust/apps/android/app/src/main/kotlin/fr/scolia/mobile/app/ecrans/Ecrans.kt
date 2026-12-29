@@ -457,6 +457,7 @@ private fun EcranAbsences(modele: AppModele) {
     val portee = rememberCoroutineScope()
     Column(Modifier.verticalScroll(rememberScrollState())) { AvecEnfants(modele) { enfant ->
         Chargeur(enfant.id, modele::sessionPerdue, { direct(client.resumeEnfant(enfant.id)) }) { r, recharger ->
+            if (enfant.peutJustifierAbsence) ActionsAbsencesFamille(modele, enfant, recharger)
             Titre("Absences à justifier")
             if (r.absencesAJustifier.isEmpty()) Text("Aucune absence à justifier pour ${enfant.prenom}.")
             r.absencesAJustifier.forEach { a ->
