@@ -72,6 +72,8 @@ pub struct LigneAppel {
     pub copie_rendue: bool,
     /// Codes des mesures appliquées (« tiers_temps »…), jamais leur motif.
     pub mesures: Vec<String>,
+    /// Arrivé après le retard admis par l'établissement : le surveillant et la gestion décident de la suite.
+    pub retard_hors_delai: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -143,9 +145,15 @@ impl PgEnt {
             .bind(etab).bind(salle).fetch_all(&mut *tx).await.map_err(db)?;
         let ids: Vec<Uuid> = l.iter().map(|x| x.0).collect();
         let mesures = mesures_par_candidat(&mut tx, etab, &ids).await?;
+        let limite: Option<DateTime<Utc>> = sqlx::query_scalar(
+            "SELECT e.debut + make_interval(mins => COALESCE((SELECT retard_admission_minutes FROM ent_exa_regle WHERE etablissement_id = $1), 60)::int)
+               FROM ent_exa_salle s JOIN ent_exa_epreuve e ON e.etablissement_id = s.etablissement_id AND e.id = s.epreuve_id
+              WHERE s.etablissement_id = $1 AND s.id = $2")
+            .bind(etab).bind(salle).fetch_optional(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter().map(|(candidat_id, eleve_id, nom, prenom, numero_table, statut, arrive_le, sortie_le, copie)| LigneAppel {
             mesures: mesures.iter().filter(|m| m.0 == candidat_id).map(|m| m.1.clone()).collect(),
+            retard_hors_delai: arrive_le.zip(limite).is_some_and(|(a, l)| a > l),
             candidat_id, eleve_id, nom, prenom, numero_table, statut, arrive_le, sortie_le, copie_rendue: copie.unwrap_or(false),
         }).collect())
     }
@@ -166,6 +174,9 @@ impl PgEnt {
         let (epreuve, eleve, salle) = place_du_candidat(&mut tx, etab, candidat).await?;
         self.exa_salle_ou_gestion(&mut tx, etab, acteur, role, salle).await?;
         let arrive = if e.statut == "absent" { None } else { Some(e.heure.unwrap_or(now)) };
+        let deja_absent: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_exa_emargement WHERE etablissement_id = $1 AND candidat_id = $2 AND statut = 'absent')")
+            .bind(etab).bind(candidat).fetch_one(&mut *tx).await.map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_exa_emargement (id, etablissement_id, candidat_id, statut, arrive_le, saisi_par) VALUES ($1, $2, $3, $4, $5, $6)
              ON CONFLICT (etablissement_id, candidat_id) DO UPDATE SET statut = EXCLUDED.statut, arrive_le = EXCLUDED.arrive_le,
@@ -174,7 +185,8 @@ impl PgEnt {
                  saisi_par = EXCLUDED.saisi_par, saisi_le = now()")
             .bind(Uuid::new_v4()).bind(etab).bind(candidat).bind(&e.statut).bind(arrive).bind(acteur).execute(&mut *tx).await.map_err(erreur_garde)?;
         exa_evenement(&mut tx, etab, types::EMARGEMENT, epreuve, acteur).await?;
-        if e.statut == "absent" {
+        // Repointer « absent » un candidat déjà absent ne prévient pas la vie scolaire une seconde fois.
+        if e.statut == "absent" && !deja_absent {
             (*tx).publier(MetierEventDraft {
                 etablissement_id: etab,
                 type_name: types::ABSENT_EPREUVE.to_string(),

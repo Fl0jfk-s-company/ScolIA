@@ -1639,6 +1639,42 @@ impl PgEnt {
 
     // ───────────── Retards et « vues mais non prises » ─────────────
 
+    /// Tâche de fond : les retards de chaque établissement ; un établissement en erreur n'arrête pas les suivants.
+    pub async fn demandes_retards_tache(&self) -> Result<usize, crate::EntDbError> {
+        let mut total = 0;
+        for etab in crate::tenant_tx::etablissements_systeme(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("demandes_retards"),
+        )
+        .await
+        .map_err(crate::ref_commun::db)?
+        {
+            match self.signaler_retards(etab).await {
+                Ok(r) => total += r.signalees as usize,
+                Err(e) => tracing::warn!(%etab, "demandes en retard : {e}"),
+            }
+        }
+        Ok(total)
+    }
+
+    /// Tâche de fond : heures accordées dont la période est finie sans aucune séance déclarée.
+    pub async fn demandes_hse_non_declarees_tache(&self) -> Result<usize, crate::EntDbError> {
+        let mut total = 0;
+        for etab in crate::tenant_tx::etablissements_systeme(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("demandes_hse"),
+        )
+        .await
+        .map_err(crate::ref_commun::db)?
+        {
+            match self.alerter_hse_non_declarees(etab).await {
+                Ok(r) => total += r.signalees as usize,
+                Err(e) => tracing::warn!(%etab, "heures non déclarées : {e}"),
+            }
+        }
+        Ok(total)
+    }
+
     /// **Tâche de l'ordonnanceur** (socle 31) : pose un fait `retard_signale` par demande et par échéance dépassée
     /// (prise en charge ou traitement), une seule fois (index unique : rejouable sans doublon), et publie l'avis à
     /// enveloppe neutre au responsable du service (R-DM54). Ne touche pas aux demandes en attente du demandeur

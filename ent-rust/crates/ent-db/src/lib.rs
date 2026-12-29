@@ -450,6 +450,7 @@ pub mod accords_signature;
 pub mod accords_traduction;
 pub mod frm_moteur;
 mod frm_service;
+mod frm_relances;
 pub mod frm_anonyme;
 pub mod frm_resultats;
 pub mod frm_reponse;

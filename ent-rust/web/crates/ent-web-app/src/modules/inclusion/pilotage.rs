@@ -47,7 +47,7 @@ pub fn PagePilotageInclusion() -> impl IntoView {
                         <li>{format!("{} : {} ({})", libelle_piste_courte(&d.piste), libelle_cle(&d.etape), d.nombre)}</li>
                     }).collect_view()}
                 </ul>
-                <h2 class="vs-section-titre">"Échéances à 60 jours"</h2>
+                <h2 class="vs-section-titre">{format!("Échéances à {} jours", t.horizon_jours)}</h2>
                 {t.echeances.is_empty().then(|| view! { <p class="texte-attenue">"Aucune."</p> })}
                 <ul class="jvs-liste">
                     {t.echeances.into_iter().map(|e| view! {

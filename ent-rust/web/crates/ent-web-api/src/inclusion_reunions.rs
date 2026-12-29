@@ -93,6 +93,13 @@ pub enum QuiConvoquer {
     Externe(String),
 }
 
+/// Délai de convocation de l'établissement quand la date choisie ne le laisse pas.
+fn preavis_court(reunion: &Value) -> Option<i32> {
+    reunion["preavis_court"]
+        .as_i64()
+        .and_then(|j| j.try_into().ok())
+}
+
 impl ApiClient {
     pub async fn inclusion_reunions(&self, eleve: Uuid) -> Result<Vec<Reunion>, ApiError> {
         self.appel(
@@ -110,12 +117,12 @@ impl ApiClient {
         jour: NaiveDate,
         heure: Option<NaiveTime>,
         lieu: Option<&str>,
-    ) -> Result<(), ApiError> {
+    ) -> Result<Option<i32>, ApiError> {
         let corps = json!({ "eleve_id": eleve, "nature": nature, "jour": jour, "heure": heure, "lieu": lieu, "dossier_id": null });
-        let _: Value = self
+        let r: Value = self
             .appel(Methode::Post, "/inclusion/reunions", Some(corps))
             .await?;
-        Ok(())
+        Ok(preavis_court(&r))
     }
 
     pub async fn inclusion_reunion_reporter(
@@ -123,15 +130,15 @@ impl ApiClient {
         id: Uuid,
         jour: NaiveDate,
         heure: Option<NaiveTime>,
-    ) -> Result<(), ApiError> {
-        let _: Value = self
+    ) -> Result<Option<i32>, ApiError> {
+        let r: Value = self
             .appel(
                 Methode::Post,
                 &format!("/inclusion/reunions/{id}/report"),
                 Some(json!({ "jour": jour, "heure": heure })),
             )
             .await?;
-        Ok(())
+        Ok(preavis_court(&r))
     }
 
     pub async fn inclusion_reunion_annuler(&self, id: Uuid, motif: &str) -> Result<(), ApiError> {

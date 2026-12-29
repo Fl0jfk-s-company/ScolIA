@@ -225,6 +225,28 @@ pub(crate) async fn inc_tracer_lecture(conn: &mut PgConnection, etab: Uuid, acte
     inc_tracer(conn, etab, acteur, role, Some(eleve), objet, "lire").await
 }
 
+async fn delais(conn: &mut PgConnection, etab: Uuid) -> Result<(i32, i32), EntDbError> {
+    let regle: Option<(i32, i32)> = sqlx::query_as(
+        "SELECT rappel_jours, delai_convocation_jours FROM ent_inc_parametre WHERE etablissement_id = $1",
+    )
+    .bind(etab)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
+    let d = Parametres::defaut();
+    Ok(regle.unwrap_or((d.rappel_jours, d.delai_convocation_jours)))
+}
+
+/// Nombre de jours avant son échéance à partir duquel un dossier est rappelé au pilotage.
+pub(crate) async fn rappel_jours(conn: &mut PgConnection, etab: Uuid) -> Result<i32, EntDbError> {
+    Ok(delais(conn, etab).await?.0)
+}
+
+/// Préavis voulu entre la convocation et la réunion.
+pub(crate) async fn delai_convocation_jours(conn: &mut PgConnection, etab: Uuid) -> Result<i32, EntDbError> {
+    Ok(delais(conn, etab).await?.1)
+}
+
 impl PgEnt {
     /// Direction (`accompagnement.gerer`) ou référent inclusion en fonction. Tout autre : interdit.
     pub(crate) async fn in1_gestionnaire(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str) -> Result<Gest, EntDbError> {

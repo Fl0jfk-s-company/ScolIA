@@ -341,12 +341,13 @@ async fn c3_proposition(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, matier
         .iter()
         .map(|r| PointCalcul { element: r.get("element_id"), date: r.get("date_positionnement"), equivalent: r.get("equivalent_maitrise") })
         .collect();
-    let methode = c3_methode(conn, etab, eleve, debut).await?;
-    Ok(proposer(&points, &methode, SEUIL_ELEMENTS))
+    let (methode, seuil) = c3_reglage(conn, etab, eleve, fin).await?;
+    Ok(proposer(&points, &methode, seuil))
 }
 
-/// Méthode de l'année pour le niveau de la classe de l'élève (`cmp_parametre_annee`), « plus récent » par défaut.
-async fn c3_methode(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, date: NaiveDate) -> Result<String, EntDbError> {
+/// Méthode et nombre minimum d'éléments de l'année pour le niveau de la classe de l'élève (`cmp_parametre_annee`) ;
+/// « plus récent » et deux éléments par défaut.
+async fn c3_reglage(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, date: NaiveDate) -> Result<(String, usize), EntDbError> {
     let classe: Option<Uuid> = sqlx::query_scalar("SELECT eva_classe_rattachement($1, $2, $3, $3)")
         .bind(etab)
         .bind(eleve)
@@ -354,9 +355,10 @@ async fn c3_methode(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, date: Naiv
         .fetch_one(&mut *conn)
         .await
         .map_err(db)?;
-    let Some(classe) = classe else { return Ok("plus_recent".into()) };
-    let m: Option<(String,)> = sqlx::query_as(
-        "SELECT p.methode_synthese FROM ent_classe c
+    let defaut = || ("plus_recent".to_string(), SEUIL_ELEMENTS);
+    let Some(classe) = classe else { return Ok(defaut()) };
+    let m: Option<(String, i16)> = sqlx::query_as(
+        "SELECT p.methode_synthese, p.seuil_elements FROM ent_classe c
            JOIN cmp_parametre_annee p ON p.etablissement_id = c.etablissement_id AND p.annee_id = c.annee_id AND p.niveau_id = c.niveau_id
           WHERE c.etablissement_id = $1 AND c.id = $2",
     )
@@ -365,7 +367,7 @@ async fn c3_methode(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, date: Naiv
     .fetch_optional(conn)
     .await
     .map_err(db)?;
-    Ok(m.map(|(m,)| m).unwrap_or_else(|| "plus_recent".into()))
+    Ok(m.map(|(m, s)| (m, usize::try_from(s).unwrap_or(SEUIL_ELEMENTS))).unwrap_or_else(defaut))
 }
 
 async fn c3_vue(conn: &mut PgConnection, etab: Uuid, id: Uuid, ecart_recalcule: bool) -> Result<SyntheseVue, EntDbError> {
