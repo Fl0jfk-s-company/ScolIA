@@ -240,9 +240,13 @@ impl PgEnt {
         let l = sqlx::query_as::<_, UrgenceARatifier>(
             "SELECT c.id AS decision_id, d.numero_anonyme, c.nature_code, c.montant_accorde_centimes \
                FROM ent_fs_decision c JOIN ent_fs_demande d ON d.etablissement_id = c.etablissement_id AND d.id = c.demande_id \
-              WHERE c.etablissement_id = $1 AND c.urgence AND c.ratifiee_le IS NULL ORDER BY d.numero_anonyme LIMIT 100",
+              WHERE c.etablissement_id = $1 AND c.urgence AND c.ratifiee_le IS NULL \
+                AND NOT EXISTS (SELECT 1 FROM ent_fs_retrait r WHERE r.etablissement_id = d.etablissement_id AND r.demande_id = d.id \
+                    AND r.membre_user_id = ANY (public.ent_individu_comptes($1, $2))) \
+              ORDER BY d.numero_anonyme LIMIT 100",
         )
         .bind(etab)
+        .bind(acteur)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
@@ -887,6 +891,9 @@ impl PgEnt {
         if !instruite {
             return Err(conflit("le dossier doit être instruit"));
         }
+        if Self::fs_retire(&mut tx, etab, acteur, demande).await? {
+            return Err(EntDbError::Forbidden);
+        }
         Self::fs_credit_ok(&mut tx, etab, demande, nature, montant_centimes).await?;
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_fs_decision (id, etablissement_id, demande_id, commission_id, urgence, montant_accorde_centimes, nature_code, decide_par) VALUES ($1,$2,$3,NULL,true,$4,$5,$6)")
@@ -1022,8 +1029,9 @@ impl PgEnt {
         Ok(sortie)
     }
 
-    /// Factures émises portant l'élève et encore créditables. Si la demande vient d'un responsable payeur, seuls ses foyers sont
-    /// proposés (CSOC-16 : l'aide va au foyer demandeur).
+    /// Factures émises portant l'élève et encore créditables. Si la demande vient d'un responsable de l'élève, seuls ses foyers sont
+    /// proposés (CSOC-16 : l'aide va au foyer demandeur, l'autre foyer n'en sait rien). Déposée par le service social ou par
+    /// l'élève, elle peut aller à chacun de ses foyers.
     async fn so6_factures(
         conn: &mut sqlx::PgConnection,
         etab: Uuid,
@@ -1040,14 +1048,29 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
-        let foyers = crate::finances_ajustements::foyers_payeurs(conn, etab, demandeur).await?;
+        let liens: Vec<Option<Uuid>> = sqlx::query_scalar(
+            "SELECT foyer_id FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .bind(demandeur)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        let foyers: Option<Vec<Uuid>> = if liens.is_empty() {
+            None
+        } else {
+            let mut f = crate::finances_ajustements::foyers_payeurs(conn, etab, demandeur).await?;
+            f.extend(liens.into_iter().flatten());
+            Some(f)
+        };
         let l: Vec<(Uuid, String, String, i64)> = sqlx::query_as(
             "SELECT f.id, f.numero, COALESCE(y.libelle, 'Foyer sans nom'), \
                     (f.total_centimes - COALESCE((SELECT -SUM(a.total_centimes) FROM ent_fac_facture a \
                         WHERE a.etablissement_id = f.etablissement_id AND a.facture_origine_id = f.id AND a.type_piece = 'avoir'), 0))::bigint \
                FROM ent_fac_facture f LEFT JOIN ent_foyer y ON y.id = f.foyer_id \
               WHERE f.etablissement_id = $1 AND f.type_piece = 'facture' AND f.statut <> 'brouillon' \
-                AND (cardinality($3::uuid[]) = 0 OR f.foyer_id = ANY($3)) \
+                AND ($3::uuid[] IS NULL OR f.foyer_id = ANY($3)) \
                 AND EXISTS (SELECT 1 FROM ent_fac_ligne li WHERE li.etablissement_id = $1 AND li.facture_id = f.id AND li.eleve_id = $2) \
               ORDER BY f.created_at DESC LIMIT 12",
         )

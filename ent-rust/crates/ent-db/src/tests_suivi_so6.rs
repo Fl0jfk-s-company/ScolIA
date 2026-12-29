@@ -211,4 +211,67 @@ async fn fonds_social_anonyme_decision_urgence_credits_et_application() {
         ent.so6_decider(etab, membre, "cpe", seance, demande, 1_000, "cantine").await,
         Err(crate::service::EntDbError::Forbidden)
     ));
+    // Retiré : les urgences de ce dossier sortent aussi de sa liste, et il ne le décide pas en urgence.
+    ent.so6_retirer(etab, direction, "direction", demande).await.unwrap();
+    assert!(matches!(
+        ent.so6_decision_urgence(etab, direction, "direction", demande, 1_000, "cantine").await,
+        Err(crate::service::EntDbError::Forbidden)
+    ));
+
+    // CSOC-16 : l'aide demandée par un parent ne se propose que sur les factures de son foyer, jamais sur celles de l'autre.
+    let (mien, autre) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+    let mut factures = Vec::new();
+    for (foyer, libelle) in [(mien, "Foyer demandeur"), (autre, "Autre foyer")] {
+        let facture = uuid::Uuid::new_v4();
+        for (sql, b) in [
+            ("INSERT INTO ent_foyer (id, etablissement_id, libelle) VALUES ($1,$2,$3)", foyer),
+            ("INSERT INTO ent_fac_facture (id, etablissement_id, foyer_id, numero, libelle, statut, total_centimes, emise_at)
+              SELECT $1, $2, f.id, 'FS-T-' || substr($1::text, 1, 8), 'Cantine', 'brouillon', 5000, NULL::timestamptz FROM ent_foyer f WHERE f.etablissement_id = $2 AND f.libelle = $3", facture),
+        ] {
+            sqlx::query(sql).bind(b).bind(etab).bind(libelle).execute(ent.pool_verif()).await.unwrap();
+        }
+        sqlx::query("INSERT INTO ent_fac_ligne (id, etablissement_id, facture_id, eleve_id, libelle, quantite, montant_unitaire_centimes) VALUES (gen_random_uuid(),$1,$2,$3,'Cantine',1,5000)")
+            .bind(etab)
+            .bind(facture)
+            .bind(cast.eleve_lea_id)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+        // Les lignes d'une pièce émise sont figées : on émet après.
+        sqlx::query("UPDATE ent_fac_facture SET statut = 'emise', emise_at = now() WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(facture)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+        factures.push(facture);
+    }
+    sqlx::query("UPDATE ent_eleve_lien SET foyer_id = $4 WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
+        .bind(etab)
+        .bind(cast.eleve_lea_id)
+        .bind(parent)
+        .bind(mien)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let a_faire = ent.so6_a_appliquer(etab, compta, "compta").await.unwrap();
+    let proposees: Vec<_> = a_faire.iter().find(|a| a.decision_id == urgente).unwrap().factures.iter().map(|f| f.facture_id).collect();
+    assert!(proposees.contains(&factures[0]) && !proposees.contains(&factures[1]), "{a_faire:?}");
+    donner(&ent, etab, compta, &["suivi.fonds_social.appliquer", "facturation.avoirs"]).await;
+    // Refusée : rien n'est marqué appliqué, on peut recommencer sur la bonne facture.
+    assert!(ent.so6_appliquer(etab, compta, "compta", urgente, Some(factures[1])).await.is_err());
+    ent.so6_appliquer(etab, compta, "compta", urgente, Some(factures[0])).await.unwrap();
+    let avoirs: Vec<(String, i64, String)> = sqlx::query_as(
+        "SELECT statut, total_centimes, libelle FROM ent_fac_facture WHERE etablissement_id = $1 AND facture_origine_id = $2 AND type_piece = 'avoir'",
+    )
+    .bind(etab)
+    .bind(factures[0])
+    .fetch_all(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(avoirs.len(), 1);
+    assert_eq!((avoirs[0].0.as_str(), avoirs[0].1), ("brouillon", -1_000));
+    assert!(!avoirs[0].2.to_lowercase().contains("social"), "libellé neutre : {}", avoirs[0].2);
+    // Une seule application, donc un seul avoir.
+    assert!(ent.so6_appliquer(etab, compta, "compta", urgente, Some(factures[0])).await.is_err());
 }

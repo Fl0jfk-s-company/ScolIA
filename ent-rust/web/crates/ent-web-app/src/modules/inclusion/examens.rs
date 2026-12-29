@@ -191,9 +191,10 @@ fn ListeAccordes(session_id: Uuid) -> impl IntoView {
             Some(Ok(Some(l))) if l.is_empty() => view! { <p class="texte-attenue">"Aucun aménagement accordé."</p> }.into_any(),
             Some(Ok(Some(l))) => view! {
                 <table class="ui-tableau">
-                    <thead><tr><th>"Élève"</th><th>"Aménagements accordés"</th></tr></thead>
+                    <caption>"Aménagements d'examen accordés"</caption>
+                    <thead><tr><th scope="col">"Élève"</th><th scope="col">"Aménagements accordés"</th></tr></thead>
                     <tbody>{l.into_iter().map(|a| view! {
-                        <tr><td>{format!("{} {}", a.nom, a.prenom)}</td><td>{a.codes_accordes.join(", ")}</td></tr>
+                        <tr><th scope="row">{format!("{} {}", a.nom, a.prenom)}</th><td>{a.codes_accordes.join(", ")}</td></tr>
                     }).collect_view()}</tbody>
                 </table>
             }.into_any(),
