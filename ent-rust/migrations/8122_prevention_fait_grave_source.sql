@@ -7,4 +7,5 @@ ALTER TABLE public.ent_prev_fait_grave
 CREATE UNIQUE INDEX IF NOT EXISTS ent_prev_fait_grave_source_uq
     ON public.ent_prev_fait_grave (etablissement_id, source_type, source_id) WHERE source_id IS NOT NULL;
 
-ALTER TABLE public.ent_incident_type ADD COLUMN IF NOT EXISTS fait_grave_a_verifier BOOLEAN;
+-- Les types d'incident sont les catégories de fait de la discipline.
+ALTER TABLE public.ent_dis_categorie_fait ADD COLUMN IF NOT EXISTS fait_grave_a_verifier BOOLEAN;

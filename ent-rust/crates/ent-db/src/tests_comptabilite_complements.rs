@@ -214,7 +214,7 @@ async fn cg11_regles_analytiques() {
             SEC,
             &CreerSectionBody {
                 axe_code: "activite".into(),
-                code: "CANTINE".into(),
+                code: "cantine".into(),
                 libelle: "Restauration".into(),
             },
             t(10, 9),

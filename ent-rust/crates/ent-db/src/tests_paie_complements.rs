@@ -109,7 +109,7 @@ async fn periode_protegee_bloque_le_licenciement() {
     .await
     .unwrap();
     let fin = |motif: &str| TerminerContratBody {
-        fin_le: jour(10, 31),
+        fin_le: jour(11, 30),
         motif: motif.into(),
     };
     en_conflit(

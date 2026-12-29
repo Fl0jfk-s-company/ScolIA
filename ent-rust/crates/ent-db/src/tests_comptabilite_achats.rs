@@ -511,7 +511,8 @@ async fn cg5_iban_circuit_complet() {
     );
     interdit(ent.cg_proposer_iban_a(c.etab, c.dir, DIR, f.id, &prop(IBAN_A), t(10, 10)).await);
     let p1 = ent.cg_proposer_iban_a(c.etab, c.sec, SEC, f.id, &prop(IBAN_A), t(10, 10)).await.unwrap();
-    assert!(p1.alertes.is_empty());
+    // IBAN_A est aussi celui de personnes du semis : seule la collision avec un salarié ou un payeur est signalée.
+    assert_eq!(p1.alertes, vec!["iban_connu_chez_un_salarie_ou_un_payeur".to_string()]);
     assert_eq!((p1.banque.etat.as_str(), p1.banque.iban_masque.as_str()), ("en_attente", "FR•• •••• •••• 0189"));
     // En base : rien en clair, ni l'IBAN, ni le BIC, ni le titulaire.
     let (iban_s, bic_s, tit_s, empreinte): (String, String, String, String) = sqlx::query_as(

@@ -9,8 +9,16 @@ use uuid::Uuid;
 
 use crate::internat_nuit::{conflit, db, refus};
 
-/// Motif des codes d'incident proposés par défaut.
-const CODES_PAR_DEFAUT: &str = "(violence|agress|arme|harcel|intrusion|sexuel|menace)";
+/// Familles de fait proposées par défaut.
+const CODES_PAR_DEFAUT: [&str; 7] = [
+    "violence_physique_personnel",
+    "violence_physique_eleve",
+    "violence_verbale_personnel",
+    "acte_grave",
+    "harcelement",
+    "arme",
+    "intrusion",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct SourceFaitGrave {
@@ -40,9 +48,14 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_as(
             "SELECT * FROM (
-                SELECT 'incident'::text AS source_type, i.id AS source_id, i.jour AS date_faits, t.libelle AS libelle
-                  FROM ent_incident i JOIN ent_incident_type t ON t.id = i.type_id AND t.etablissement_id = i.etablissement_id
-                 WHERE i.etablissement_id = $1 AND COALESCE(t.fait_grave_a_verifier, t.code ~ $2)
+                SELECT 'incident'::text AS source_type, i.id AS source_id, ent_aujourdhui_etab($1, i.survenu_le) AS date_faits,
+                       string_agg(c.libelle, ', ' ORDER BY c.libelle) AS libelle
+                  FROM ent_dis_incident i
+                  JOIN ent_dis_incident_categorie ic ON ic.etablissement_id = i.etablissement_id AND ic.incident_id = i.id
+                  JOIN ent_dis_categorie_fait c ON c.etablissement_id = ic.etablissement_id AND c.id = ic.categorie_id
+                 WHERE i.etablissement_id = $1 AND i.etat NOT IN ('classe_sans_suite', 'fusionne')
+                   AND COALESCE(c.fait_grave_a_verifier, c.code_scolia = ANY($2))
+                 GROUP BY i.id, i.survenu_le
                 UNION ALL
                 SELECT 'situation', s.id, s.cree_le::date,
                        'Situation ' || s.numero || CASE WHEN s.sensible THEN '' ELSE ' (' || s.nature || ')' END
@@ -55,7 +68,7 @@ impl PgEnt {
              ORDER BY x.date_faits DESC, x.source_id LIMIT 100",
         )
         .bind(etab)
-        .bind(CODES_PAR_DEFAUT)
+        .bind(&CODES_PAR_DEFAUT[..])
         .fetch_all(&mut *tx)
         .await
         .map_err(db)
@@ -89,7 +102,7 @@ impl PgEnt {
             ));
         }
         let sql = match source_type {
-            "incident" => "SELECT jour FROM ent_incident WHERE etablissement_id = $1 AND id = $2",
+            "incident" => "SELECT ent_aujourdhui_etab($1, survenu_le) FROM ent_dis_incident WHERE etablissement_id = $1 AND id = $2",
             "situation" => "SELECT cree_le::date FROM ent_dis_situation WHERE etablissement_id = $1 AND id = $2",
             _ => return Err(refus("source inconnue")),
         };
@@ -146,11 +159,11 @@ impl PgEnt {
         self.prev_exiger_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_as(
-            "SELECT id, libelle, COALESCE(fait_grave_a_verifier, code ~ $2) AS a_verifier
-               FROM ent_incident_type WHERE etablissement_id = $1 AND actif ORDER BY libelle, id",
+            "SELECT id, libelle, COALESCE(fait_grave_a_verifier, code_scolia = ANY($2)) AS a_verifier
+               FROM ent_dis_categorie_fait WHERE etablissement_id = $1 AND actif ORDER BY ordre, libelle, id",
         )
         .bind(etab)
-        .bind(CODES_PAR_DEFAUT)
+        .bind(&CODES_PAR_DEFAUT[..])
         .fetch_all(&mut *tx)
         .await
         .map_err(db)
@@ -166,7 +179,7 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         self.prev_exiger_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let n = sqlx::query("UPDATE ent_incident_type SET fait_grave_a_verifier = $3 WHERE etablissement_id = $1 AND id = $2")
+        let n = sqlx::query("UPDATE ent_dis_categorie_fait SET fait_grave_a_verifier = $3 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(type_id)
             .bind(a_verifier)

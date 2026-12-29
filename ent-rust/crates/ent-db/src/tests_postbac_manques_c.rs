@@ -148,26 +148,30 @@ async fn fait_grave_note_depuis_un_incident_une_seule_fois() {
     let dir = cast.direction.user_id;
     donner(&ent, etab, dir, &["prevention.gerer"]).await;
     let (type_id, incident) = (Uuid::new_v4(), Uuid::new_v4());
-    let code = format!("violence_{}", &type_id.simple().to_string()[..8]);
-    sqlx::query("INSERT INTO ent_incident_type (id, etablissement_id, code, libelle) VALUES ($1,$2,$3,'Violence')")
-        .bind(type_id)
+    sqlx::query(
+        "INSERT INTO ent_dis_categorie_fait (id, etablissement_id, code_scolia, libelle)
+         VALUES ($1,$2,'violence_physique_eleve',$3)",
+    )
+    .bind(type_id)
+    .bind(etab)
+    .bind(format!("Violence {}", &type_id.simple().to_string()[..8]))
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_dis_incident (id, etablissement_id, numero, survenu_le, lieu_type, faits_internes, declare_par_user_id)
+         VALUES ($1,$2,'INC-2026-900001',now(),'cour','Coups',$3)",
+    )
+    .bind(incident)
+    .bind(etab)
+    .bind(dir)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO ent_dis_incident_categorie (etablissement_id, incident_id, categorie_id) VALUES ($1,$2,$3)")
         .bind(etab)
-        .bind(&code)
-        .execute(ent.pool_verif())
-        .await
-        .unwrap();
-    let eleve: Uuid =
-        sqlx::query_scalar("SELECT id FROM ent_eleve WHERE etablissement_id = $1 LIMIT 1")
-            .bind(etab)
-            .fetch_one(ent.pool_verif())
-            .await
-            .unwrap();
-    sqlx::query("INSERT INTO ent_incident (id, etablissement_id, eleve_id, type_id, jour) VALUES ($1,$2,$3,$4,$5)")
         .bind(incident)
-        .bind(etab)
-        .bind(eleve)
         .bind(type_id)
-        .bind(aujourdhui())
         .execute(ent.pool_verif())
         .await
         .unwrap();

@@ -262,6 +262,21 @@ async fn fec_a_nouveaux_en_tete() {
     // Validée avant la clôture : sa date de validation précède celle des à-nouveaux.
     let tot = facture(&ent, &c, d(2027, 11, 5), fam.id, 500).await;
     valider(&ent, &c, tot).await;
+    // Les factures semées sont comptabilisées et validées : la clôture l'exige (CGA-227).
+    let periode = ent_types::comptabilite::ComptabiliserFinancesBody { du: d(2026, 9, 1), au: d(2027, 8, 31) };
+    let r = ent.cg_comptabiliser_finances_a(c.etab, c.sec, SEC, &periode, t(9, 15)).await.unwrap();
+    assert!(r.refuses.is_empty(), "{:?}", r.refuses);
+    let brouillards: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM ent_cg_ecriture WHERE etablissement_id = $1 AND exercice_id = $2 AND etat = 'brouillard'",
+    )
+    .bind(c.etab)
+    .bind(c.exercice)
+    .fetch_all(ent.pool_verif())
+    .await
+    .unwrap();
+    for id in brouillards {
+        valider(&ent, &c, id).await;
+    }
     clore_periodes(&ent, &c).await;
     let ex = ent.cg_exercices_a(c.etab, c.compta, COMPTA).await.unwrap().into_iter().find(|e| e.id == suivant.id).unwrap();
     ent.cg_cloturer_periode_a(c.etab, c.compta, COMPTA, ex.periodes[0].id, t(9, 17)).await.unwrap();
