@@ -112,6 +112,13 @@ pub fn hors_extrait(t: &ClasseTable) -> Option<&'static str> {
     if t.domaine == "paie_rh" {
         return Some("dossier de paie et de personnel (NIR et IBAN scellés, pièces) : remis par un geste dédié, journalisé et à double validation (socle 49, lot RH12, D-041), jamais par l'extrait automatique");
     }
+    // Tables nommées une à une : une nouvelle table comptable « données personnelles » doit faire l'objet de sa propre décision.
+    if matches!(
+        t.nom,
+        "ent_cg_courriel_piece" | "ent_cg_courriel_recu" | "ent_cg_reception_expediteur"
+    ) {
+        return Some("factures reçues par courriel : adresse et message d'un fournisseur, sans lien avec un compte ou un dossier de l'établissement ; la comptabilité les remet sur demande, l'extrait automatique ne les couvre pas");
+    }
     None
 }
 
