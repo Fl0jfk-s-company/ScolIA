@@ -746,9 +746,18 @@ async fn as3_justificatif_texte_vu_non_conserve_et_retrait() {
     let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
     let (etab, parent, cpe) = (cast.etablissement_id, cast.parent_lea.user_id, cast.cpe.user_id);
     let ep = episode_ouvert_de_lea(&ent, &cast).await;
+    // Un motif envoyé par l'ancienne voie arrive dans l'onglet des justificatifs du CPE ; sans motif, l'absence n'y est plus.
+    let dans_l_onglet = async || {
+        let f = FiltreEpisodes { etat: Some("tous".into()), avec_justificatif: Some(true), limite: Some(500), ..Default::default() };
+        ent.episodes_for_actor(etab, cpe, "cpe", f).await.unwrap().into_iter().any(|e| e.id == ep.id)
+    };
+    sqlx::query("UPDATE ent_absence SET motif_justif = 'maladie', statut = 'a_traiter' WHERE etablissement_id = $1 AND eleve_id = $2")
+        .bind(etab).bind(cast.eleve_lea_id).execute(ent.pool_verif()).await.unwrap();
+    assert!(dans_l_onglet().await, "le CPE voit le motif du parent");
     // Le jeu de labo a déjà justifié cette absence par l'ancienne voie : on part d'une absence sans motif.
     sqlx::query("UPDATE ent_absence SET motif_justif = NULL WHERE etablissement_id = $1 AND eleve_id = $2")
         .bind(etab).bind(cast.eleve_lea_id).execute(ent.pool_verif()).await.unwrap();
+    assert!(!dans_l_onglet().await, "plus de motif : plus dans l'onglet");
     // Rien déposé : refusé. Texte seul : accepté, texte lu du personnel habilité seulement.
     assert!(invalide(ent.deposer_justificatif_for_actor(etab, parent, "parent", ep.id, DepotJustificatif::default(), None).await));
     let dep = DepotJustificatif { texte: Some("Rendez-vous chez l'orthodontiste".into()), medical: Some(false), vu_non_conserve: false };
