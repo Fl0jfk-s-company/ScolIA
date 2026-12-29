@@ -1191,6 +1191,18 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::ComptabiliteSaisir).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let dto = self.cg_saisir_od_tx(&mut tx, etab, actor, s, maintenant).await?;
+        let arretes: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_cg_ecriture e JOIN ent_cg_arrete a ON a.etablissement_id = e.etablissement_id AND a.exercice_id = e.exercice_id AND a.leve_le IS NULL \
+              WHERE e.etablissement_id = $1 AND e.id = $2)",
+        )
+        .bind(etab)
+        .bind(dto.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if arretes {
+            return Err(conflit("comptes arrêtés : saisir une écriture post-arrêté, avec son motif"));
+        }
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
@@ -1774,6 +1786,13 @@ pub(crate) async fn valider_une(
             .fetch_one(&mut *conn)
             .await
             .map_err(db)?;
+    if jcode == crate::comptabilite_inventaire::JOURNAL
+        && h.saisie_manuelle
+        && h.cree_par_user_id == actor
+        && crate::comptabilite_inventaire::reglages_cloture(conn, etab).await?.inventaire_double_validation
+    {
+        return Err(conflit("écriture d'inventaire : la validation revient à une autre personne que son auteur"));
+    }
     if h.piece_ref.is_none() && jtype != "a_nouveaux" && h.contrepasse_ecriture_id.is_none() {
         return Err(refus("écriture sans pièce (R-CG13)"));
     }

@@ -29,6 +29,12 @@ pub fn routes() -> Router<AppState> {
         .route("/comptabilite/exercices/{id}/integrite", post(integrite))
         .route("/comptabilite/exercices/{id}/fec", get(fec))
         .route("/comptabilite/exercices/{id}/preparation-cloture", get(preparer_cloture))
+        .route("/comptabilite/exercices/{id}/inventaire", get(inventaire).post(passer_inventaire))
+        .route("/comptabilite/exercices/{id}/arrete", post(arreter_comptes))
+        .route("/comptabilite/exercices/{id}/arrete/lever", post(lever_arrete))
+        .route("/comptabilite/exercices/{id}/livre-inventaire", get(livre_inventaire))
+        .route("/comptabilite/reglages-cloture", axum::routing::put(regler_cloture))
+        .route("/comptabilite/ecritures/post-arrete", post(saisir_post_arrete))
         .route("/comptabilite/exercices/{id}/cloturer", post(cloturer_exercice))
         .route("/comptabilite/exercices/{id}/sceller", post(sceller))
         .route("/comptabilite/exercices/{id}/reprise", post(reprendre_balance))
@@ -583,6 +589,34 @@ async fn fec_annuler(
 }
 
 /// Pré-clôture d'un exercice (CG13a) : contrôles et résultat provisoire, sans rien écrire.
+async fn inventaire(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<InventaireDto>> {
+    Ok(Json(st.ent.cg_inventaire_a(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?))
+}
+
+async fn passer_inventaire(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<PasserInventaireBody>) -> Res<Json<InventaireDto>> {
+    Ok(Json(st.ent.cg_passer_inventaire_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now()).await.map_err(map_db)?))
+}
+
+async fn arreter_comptes(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<ArreterComptesBody>) -> Res<Json<InventaireDto>> {
+    Ok(Json(st.ent.cg_arreter_comptes_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now()).await.map_err(map_db)?))
+}
+
+async fn lever_arrete(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<LeverArreteBody>) -> Res<Json<InventaireDto>> {
+    Ok(Json(st.ent.cg_lever_arrete_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now()).await.map_err(map_db)?))
+}
+
+async fn livre_inventaire(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<LivreInventaireDto>> {
+    Ok(Json(st.ent.cg_livre_inventaire_a(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?))
+}
+
+async fn regler_cloture(State(st): State<AppState>, s: EntSession, Json(b): Json<ReglagesCloture>) -> Res<Json<ReglagesCloture>> {
+    Ok(Json(st.ent.cg_regler_cloture_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now()).await.map_err(map_db)?))
+}
+
+async fn saisir_post_arrete(State(st): State<AppState>, s: EntSession, Json(b): Json<PostArreteBody>) -> Res<Json<EcritureDto>> {
+    Ok(Json(st.ent.cg_saisir_post_arrete_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now()).await.map_err(map_db)?))
+}
+
 async fn preparer_cloture(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<PreclotureDto>> {
     Ok(Json(st.ent.cg_preparer_cloture_a(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?))
 }

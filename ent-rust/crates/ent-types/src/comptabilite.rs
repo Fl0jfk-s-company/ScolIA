@@ -1520,3 +1520,120 @@ pub struct DecideRegimeBody {
     pub regime: String,
     pub motif: String,
 }
+
+// ───────────────────────── Inventaire et arrêté (CG13a) ─────────────────────────
+
+/// Réglages de clôture de l'entité.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReglagesCloture {
+    /// Une écriture d'inventaire ne se valide pas par son auteur.
+    pub inventaire_double_validation: bool,
+    /// À la clôture, les rattachements (factures non parvenues, constatés d'avance…) sont extournés au premier jour suivant.
+    pub extourne_automatique: bool,
+    /// Clôture refusée tant que des livraisons sans facture ne sont pas rattachées.
+    pub cloture_exige_inventaire: bool,
+}
+
+/// Livraison reçue sans facture à la fin de l'exercice.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PropositionFnpDto {
+    pub commande_id: Uuid,
+    pub commande_numero: String,
+    pub fournisseur: String,
+    pub compte_numero: String,
+    pub montant_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneInventaireDto {
+    pub id: Uuid,
+    pub nature: String,
+    pub libelle: String,
+    pub montant_centimes: i64,
+    pub ecriture_id: Uuid,
+    /// `brouillard` ou `validee`.
+    pub etat: String,
+    pub extournee: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArreteDto {
+    pub organe: String,
+    pub date_arrete: NaiveDate,
+    /// Écritures datées dans l'exercice et créées après l'arrêté.
+    pub ecritures_apres: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InventaireDto {
+    pub exercice_id: Uuid,
+    pub propositions_fnp: Vec<PropositionFnpDto>,
+    pub lignes: Vec<LigneInventaireDto>,
+    pub arrete: Option<ArreteDto>,
+    pub reglages: ReglagesCloture,
+}
+
+/// Passe une ligne d'inventaire. `commande_id` : reprend la proposition (montant et compte calculés). Sinon `compte_numero`
+/// (compte de charge ou de produit) et `montant_centimes`, ou une période de service pour les constatés d'avance.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PasserInventaireBody {
+    pub nature: String,
+    #[serde(default)]
+    pub commande_id: Option<Uuid>,
+    #[serde(default)]
+    pub libelle: Option<String>,
+    #[serde(default)]
+    pub compte_numero: Option<String>,
+    /// Compte de rattachement (408100, 486000…) ; celui de la nature par défaut.
+    #[serde(default)]
+    pub contrepartie_numero: Option<String>,
+    #[serde(default)]
+    pub montant_centimes: Option<i64>,
+    #[serde(default)]
+    pub service_du: Option<NaiveDate>,
+    #[serde(default)]
+    pub service_au: Option<NaiveDate>,
+    #[serde(default)]
+    pub piece_ref: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArreterComptesBody {
+    pub organe: String,
+    pub date_arrete: NaiveDate,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LeverArreteBody {
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PostArreteBody {
+    pub motif: String,
+    pub ecriture: SaisirOdBody,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneLivreInventaireDto {
+    pub compte_numero: String,
+    pub compte_libelle: String,
+    pub tiers_numero: Option<String>,
+    /// Débiteur positif.
+    pub solde_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LivreInventaireDto {
+    pub exercice_id: Uuid,
+    pub au: NaiveDate,
+    pub soldes: Vec<LigneLivreInventaireDto>,
+    pub empreinte: String,
+    /// `Some(true)` : identique au livre scellé à la clôture ; `None` : exercice pas encore clos.
+    pub conforme_au_sceau: Option<bool>,
+}
