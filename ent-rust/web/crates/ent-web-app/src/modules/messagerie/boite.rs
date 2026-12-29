@@ -8,6 +8,7 @@ use ent_web_ui::{
 use leptos::prelude::*;
 use leptos_meta::Title;
 
+use super::actions_protection::BandeauRestriction;
 use super::export::ExportMesEchanges;
 use super::modele::{
     dossiers, en_local, est_non_lu, filtrer, libelle_date_court, libelle_nombre,
@@ -52,6 +53,8 @@ pub fn PageMessages() -> impl IntoView {
             <LienBouton href=NOUVEAU>"Nouveau message"</LienBouton>
         </EnTetePage>
 
+        <BandeauRestriction/>
+
         <Show when=move || droits.get().messagerie_personnel>
             <nav class="msg-suivi-liens" aria-label="Suivi de la messagerie">
                 <a href=navigation::MESSAGES_BOITES>"Boîtes de service"</a>
@@ -60,6 +63,7 @@ pub fn PageMessages() -> impl IntoView {
                 <a href="/web/messages/groupe">"Écrire à plusieurs familles"</a>
                 <Show when=move || droits.get().direction>
                     <a href="/web/messages/signalements">"Signalements"</a>
+                    <a href=navigation::MESSAGES_MODERATION>"Protection et modération"</a>
                     <a href="/web/messages/protection">"Protection et conservation"</a>
                 </Show>
                 <LienVigilance/>

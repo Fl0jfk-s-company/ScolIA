@@ -4,6 +4,7 @@
 //! `/famille/enfants`, `/eleves/search`) ; droits, cloisonnement par établissement et accusés
 //! de lecture sont décidés par le serveur, l'interface ne fait que s'y adapter.
 
+mod actions_protection;
 mod boite;
 mod boites_service;
 mod brouillons;
@@ -14,12 +15,15 @@ mod gestes;
 mod groupe;
 pub mod modele;
 mod modele_boites;
+mod moderation;
+mod moderation_modele;
 mod mot_classe;
 mod mots;
 mod nouveau;
 mod plus_tard;
 mod protection;
 mod signalements;
+mod supervision;
 mod traduction;
 
 pub use boite::PageMessages;
@@ -27,11 +31,13 @@ pub use boites_service::PageBoitesService;
 pub use brouillons::PageBrouillons;
 pub use fil::PageConversation;
 pub use groupe::PageEnvoiGroupe;
+pub use moderation::PageModeration;
 pub use mot_classe::PageMotDeClasse;
 pub use mots::PageMotsASigner;
 pub use nouveau::PageNouveauMessage;
 pub use protection::PageProtection;
 pub use signalements::PageSignalements;
+pub use supervision::PageSupervision;
 
 use ent_web_api::ApiError;
 use leptos::prelude::*;

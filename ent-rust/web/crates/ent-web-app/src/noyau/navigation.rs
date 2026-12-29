@@ -657,6 +657,7 @@ pub const REGLAGES_DOMAINES: &str = "/web/parametres/domaines";
 pub const ELEVE_INTROUVABLE: &str = "/web/eleve-introuvable";
 pub const SORTIES_EXCEPTIONNELLES: &str = "/web/sorties-exceptionnelles";
 pub const MESSAGES_BOITES: &str = "/web/messages/boites";
+pub const MESSAGES_MODERATION: &str = "/web/messages/moderation";
 pub const MESSAGES_NON_TRAITES: &str = "/web/messages/non-traites";
 pub const MESSAGES_LIENS: &str = "/web/messages/liens-a-verifier";
 pub const MESSAGERIE_PLAGE_CALME: &str = "/web/parametres/messagerie";
@@ -2177,6 +2178,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.messagerie {
         v.push(entree("Messages", MESSAGES, NomIcone::Messages));
+    }
+    if droits.direction && droits.messagerie {
+        v.push(entree(
+            "Modération",
+            MESSAGES_MODERATION,
+            NomIcone::Messages,
+        ));
     }
     // S2-3 : mêmes profils que la gestion du référentiel (modèle par défaut
     // d'`inscriptions.gerer`), ou rôle paramétré qui l'accorde ; le serveur reste juge.

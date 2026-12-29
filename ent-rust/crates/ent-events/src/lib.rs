@@ -226,6 +226,12 @@ pub mod types {
     pub const MESSAGERIE_SIGNALEMENT_TRAITE: &str = "messagerie.signalement_traite";
     pub const MESSAGERIE_FIL_GELE: &str = "messagerie.fil_gele";
     pub const MESSAGERIE_GEL_LEVE: &str = "messagerie.gel_leve";
+    // Lot M10 (protection) : codes et identifiants seulement.
+    pub const MESSAGERIE_RESTRICTION_POSEE: &str = "messagerie.restriction_posee";
+    pub const MESSAGERIE_RESTRICTION_LEVEE: &str = "messagerie.restriction_levee";
+    pub const MESSAGERIE_REEXAMEN_DEMANDE: &str = "messagerie.reexamen_demande";
+    pub const MESSAGERIE_SUPERVISION_OUVERTE: &str = "messagerie.supervision_ouverte";
+    pub const MESSAGERIE_EXPORT_REALISE: &str = "messagerie.export_realise";
     pub const MESSAGERIE_FILS_CLOS_SORTIE: &str = "messagerie.fils_clos_sortie";
     pub const MESSAGERIE_LOT_ELIMINATION_VISE: &str = "messagerie.lot_elimination_vise";
     pub const ANNONCE_APERCU: &str = "annonce.apercu";

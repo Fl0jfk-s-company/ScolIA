@@ -17027,6 +17027,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         // Validation (vide, longueurs) avant toute écriture.
         let (modele, _) = plan_ouvrir_fil(cmd.clone())?;
         drop(modele);
+        self.refuser_si_restreint(cmd.etablissement_id, cmd.actor_user_id, None, false).await?;
         let portees = self.portees_ouverture(role, &cmd).await?;
         let (remise, derogation) = self
             .remise_et_derogation(
@@ -17658,6 +17659,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         {
             return Err(EntDbError::Forbidden);
         }
+        self.refuser_si_restreint(cmd.etablissement_id, cmd.actor_user_id, Some(fil.id), false).await?;
         let (msg, at) = plan_repondre_fil(&fil, cmd)?;
         let (remise, derogation) = self
             .remise_et_derogation(

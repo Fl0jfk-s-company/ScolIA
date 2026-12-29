@@ -527,6 +527,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("messages/protection") view=modules::messagerie::PageProtection/>
                     <Route path=path!("messages/a-signer") view=modules::messagerie::PageMotsASigner/>
                     <Route path=path!("messages/signalements") view=modules::messagerie::PageSignalements/>
+                    <Route path=path!("messages/moderation") view=modules::messagerie::PageModeration/>
+                    <Route path=path!("messages/supervision") view=modules::messagerie::PageSupervision/>
                     <Route path=path!("messages/non-traites") view=modules::messagerie_suivi::PageNonTraites/>
                     <Route path=path!("messages/liens-a-verifier") view=modules::messagerie_suivi::PageLiensAVerifier/>
                     <Route path=path!("parametres/messagerie") view=modules::messagerie_suivi::PagePlageCalme/>

@@ -1007,6 +1007,7 @@ impl PgEnt {
             Decision::Permis(_) => {}
             Decision::Refuse(_) => return Err(EntDbError::Forbidden),
         }
+        self.refuser_si_restreint(etab, user, None, true).await?;
         let (mut fil, msg) = domain_eleve::plan_ouvrir_fil(domain_eleve::OuvrirFil {
             etablissement_id: etab,
             eleve_id: eleve,

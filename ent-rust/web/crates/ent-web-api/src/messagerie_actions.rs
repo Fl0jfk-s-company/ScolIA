@@ -123,6 +123,9 @@ pub struct SignalVigilance {
     pub adulte_user_id: Uuid,
     pub eleve_id: Uuid,
     pub signaux: Vec<String>,
+    /// Conversations concernées : point de départ d'une consultation motivée.
+    #[serde(default)]
+    pub fil_ids: Vec<Uuid>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]

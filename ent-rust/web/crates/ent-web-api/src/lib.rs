@@ -233,6 +233,7 @@ pub use accords_reglages::*;
 mod activation_lettre;
 mod messagerie_actions;
 mod messagerie_boites;
+mod messagerie_protection;
 mod reglages_domaines;
 mod support_aide;
 mod surete;
@@ -581,6 +582,11 @@ pub use messagerie_actions::{
     ApercuDestinataires, ApercuLotMessages, BilanRedistribution, Brouillon, ConversationApercu,
     DestinataireApercu, FilARedistribuer, FluxMessages, LotElimination, MatriceMessagerie,
     MotASigner, MotCarnet, SignalVigilance, SignalementOuvert, SignalementPose,
+};
+pub use messagerie_protection::{
+    CharteSupervision, ComportementOuvert, DemandeReexamen, EntreeJournalSensible, FilSupervise,
+    GelActif, MaRestriction, MessageSupervise, PersonneDuFil, RestrictionActive,
+    SupervisionOuverte,
 };
 pub use mot_classe::{BilanMotDeClasse, MotDeClasseBody};
 pub use paie_dsn::lien_fichier_dsn;

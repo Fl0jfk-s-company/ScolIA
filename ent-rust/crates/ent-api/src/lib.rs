@@ -207,6 +207,7 @@ mod messagerie_classes;
 mod messagerie_collegues;
 mod messagerie_m2_m4;
 mod messagerie_m3;
+mod messagerie_protection;
 mod voyages;
 mod voyages_achats;
 mod voyages_v0d;

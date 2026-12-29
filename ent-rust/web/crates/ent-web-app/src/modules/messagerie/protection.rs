@@ -160,7 +160,10 @@ fn Vigilance(annuaire: Vec<CollegueAnnuaire>) -> impl IntoView {
                                 let adulte = noms.get(&s.adulte_user_id).cloned().unwrap_or_else(|| "Un adulte".into());
                                 let eleve = eleves.iter().find(|e| e.id == s.eleve_id).map(|e| e.label.clone()).unwrap_or_else(|| "un élève".into());
                                 let detail = s.signaux.iter().map(|c| libelle_signal(c)).collect::<Vec<_>>().join(", ");
-                                view! { <li class="carte"><p><strong>{format!("{adulte} et {eleve}")}</strong></p><p>{detail}</p></li> }
+                                let fils = s.fil_ids.iter().enumerate().map(|(i, f)| view! {
+                                    <li><a href=super::supervision::adresse_supervision(*f)>{format!("Consulter la conversation {} (motivé)", i + 1)}</a></li>
+                                }).collect_view();
+                                view! { <li class="carte"><p><strong>{format!("{adulte} et {eleve}")}</strong></p><p>{detail}</p><ul>{fils}</ul></li> }
                             }).collect_view()}
                         </ul>
                     }.into_any()

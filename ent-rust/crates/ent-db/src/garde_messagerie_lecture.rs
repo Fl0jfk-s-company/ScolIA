@@ -74,6 +74,18 @@ const FICHIERS_SQL_MESSAGERIE: &[(&str, &str)] = &[
         "signalements M10c : le signalement passe par `actor_can_access_fil` ; la liste et le traitement sont réservés à la direction et ne portent aucun contenu",
     ),
     (
+        "msg_m10d.rs",
+        "protection M10d : retrait par modération (direction, jamais de lecture de contenu) et restriction d'une personne",
+    ),
+    (
+        "msg_m10e.rs",
+        "supervision M10e : seul accès au contenu hors participation, direction ou référent désigné, motif écrit, 24 h, journalisé, jamais C3 ni « personnel » ; export d'un fil gelé par la direction, journalisé",
+    ),
+    (
+        "msg_m10f.rs",
+        "comportement et gels M10f : personnes d'un fil après `actor_can_access_fil`, gels sans contenu (direction), marque « personnel » par un participant",
+    ),
+    (
         "ia_commandes.rs",
         "assistant CH3b : brouillon de l'auteur seul, sujet et destinataires du fil lus après `peut_lire_fil` (`ia_cible_message_relue`), jamais de message",
     ),

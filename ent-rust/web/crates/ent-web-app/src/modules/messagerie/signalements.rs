@@ -53,7 +53,11 @@ fn LigneSignalement(signalement: SignalementOuvert, ecriture: Ecriture) -> impl 
     view! {
         <li class="carte">
             <p><strong>{libelle_motif(&signalement.motif).to_string()}</strong>" · "{date}</p>
-            <p><a href=format!("/web/messages/{}", signalement.fil_id)>"Lire la conversation"</a></p>
+            <p>
+                <a href=format!("/web/messages/{}", signalement.fil_id)>"Lire la conversation"</a>
+                " · "
+                <a href=super::supervision::adresse_supervision(signalement.fil_id)>"Consultation motivée (boîte de service ou fil interne)"</a>
+            </p>
             <div class="msg-suivi-actions">
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| traiter("classe", "Signalement classé."))>
                     "Classer sans suite"

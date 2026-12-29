@@ -891,6 +891,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::messagerie_m3::routes());
     let r = r.merge(crate::messagerie_m2_m4::routes());
     let r = r.merge(crate::messagerie_classes::routes());
+    let r = r.merge(crate::messagerie_protection::routes());
     let r = r.merge(crate::messagerie_collegues::routes(
         up.limite_corps_base64(ent_db::upload::UsageFichier::PieceMessage),
     ));
