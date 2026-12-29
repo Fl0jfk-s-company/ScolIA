@@ -6,6 +6,26 @@ Légende des étapes d'un socle (D-021) : C = conception Opus, Pe = passe person
 
 ---
 
+## 2026-12-29 (mardi soir, 18 h 45 Paris) — point du jour
+
+Point court (consigne d'économie du quota). Verdicts relevés sur les seuls runs nommés « ENT Rust ».
+
+**Sur ENT.** ENT = **18920068** (paquet 19, #782 : lots validés par-dessus le paquet 18 ; 14 h 28 UTC). **Pas encore de verdict sur cette tête** : son run « ENT Rust » est en file depuis 16 h 41 UTC (les jobs de la file de versement pour #782 sont verts). **Dernier run « ENT Rust » entièrement vert : 6ba3e51a** (paquet 18, 8 h 50 UTC). La tête 12d4c2b5 (paquet 17, hier) a fini **rouge** pour de vrai : « compilation des binaires de test (archive nextest) » du frontend et « tests avec labo, tranche 8/20 » du backend, avec les agrégats. Le paquet 18 est revenu au vert. Versés depuis hier soir : paquets 18 (#781) et 19 (#782).
+
+**Prêt mais pas encore sur ENT** : une seule PR ouverte vers ENT, la #93 (brouillon « Veille du pilote », à ne pas fusionner). Aucun run en cours dans la file de versement.
+
+**En cours** (fils actifs) : « Préparer les journées de personas », « Rendre les bulletins réglables et soignés » et ce point.
+
+**Conçu mais pas codé** : la file écrite sur ent-mc0hoe n'a pas été remise à jour depuis le 26 novembre.
+
+**Décisions attendues de Florian** : aucune.
+
+**À fournir par Florian plus tard** : exports Charlemagne (élèves et responsables, notes, absences) sous forme de ligne de titres et de lignes inventées, sans vrais noms, pour ajuster la reprise (demandé hier par le coordinateur ; voir `fichiers-charlemagne-a-fournir.md`). Sans urgence. Toujours : F-09 comptes Apple et Google Play avant mars 2027 (voir `A_FOURNIR_PAR_FLORIAN.md`).
+
+**Ce qui a coincé** : le paquet 17 a rougi ENT après son versement (tests du frontend et du backend), alors que sa file de versement était verte ; le paquet 18 est passé au vert.
+
+---
+
 ## 2026-12-28 (lundi soir, 18 h 45 Paris) — point du jour
 
 Point court (consigne d'économie du quota). Verdicts relevés sur les seuls runs nommés « ENT Rust ».
