@@ -1,0 +1,14 @@
+{
+  "corps": {
+    "apercu": "Enregistrer l'absence annoncée de Léo Durand, le 29/12/2026 au matin.",
+    "authentification_forte_requise": false,
+    "commande": "assiduite.absence.declarer",
+    "elements": [],
+    "etat": "propose",
+    "expire_le": "2026-12-29T18:00:00Z",
+    "id": "00000000-0000-4000-8000-000000000001",
+    "niveau": "N2"
+  },
+  "route": "POST /ia/brouillons",
+  "statut": 201
+}

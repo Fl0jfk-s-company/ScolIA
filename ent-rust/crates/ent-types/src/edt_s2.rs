@@ -56,6 +56,9 @@ pub struct SemaineEdtDto {
     /// Emploi du temps d'un élève : jours en stage, sans cours.
     #[serde(default)]
     pub jours_stage: Vec<NaiveDate>,
+    /// Accueil dans l'établissement faute de lieu de stage : libellé par jour.
+    #[serde(default)]
+    pub jours_accueil: Vec<JourFermeDto>,
     #[serde(default)]
     pub seances: Vec<SeanceSemaineDto>,
 }

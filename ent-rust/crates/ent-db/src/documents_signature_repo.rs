@@ -956,6 +956,20 @@ impl PgEnt {
         if echeance < jour {
             return Err(refus(RefusMetier::Invalide, "échéance passée"));
         }
+        // Réglage des stages « accord de tous les titulaires » : il durcit la règle de la convention de stage.
+        let mut regle_titulaires = n.regle.code();
+        if n.code == crate::documents::CONVENTION_STAGE.code && n.regle != RegleAccord::Aucun {
+            let tous: Option<(bool,)> = sqlx::query_as(
+                "SELECT accord_titulaires = 'tous' FROM ent_stage_parametre WHERE etablissement_id = $1",
+            )
+            .bind(a.etablissement_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+            if tous.is_some_and(|(t,)| t) {
+                regle_titulaires = "tous";
+            }
+        }
         let circuit_id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_doc_circuit (id, etablissement_id, document_id, version_id, nature_code, ordre, regle_titulaires,
@@ -968,7 +982,7 @@ impl PgEnt {
         .bind(version_id)
         .bind(n.code)
         .bind(ordre.code())
-        .bind(n.regle.code())
+        .bind(regle_titulaires)
         .bind(n.eleve_cosigne)
         .bind(echeance)
         .bind(horodater)

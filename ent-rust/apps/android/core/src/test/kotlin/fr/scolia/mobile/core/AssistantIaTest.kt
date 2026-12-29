@@ -130,6 +130,25 @@ class AssistantIaTest {
     }
 
     @Test
+    fun la_demande_de_carte_est_complete_ou_dit_ce_qui_manque() {
+        val ok = AbsenceAnnoncee.demande("e1", "u1", "2026-12-29", "2026-12-29", "matin", "autre")
+        assertEquals(6, ok.corps!!.parametres.size)
+        assertNull(AbsenceAnnoncee.demande("e1", "u1", "2026-12-29", "2026-12-29", "matin", null).corps)
+        assertNull(AbsenceAnnoncee.demande("e1", "u1", "", "2026-12-29", "journee", "autre").corps)
+        assertNull(AbsenceAnnoncee.demande("e1", "u1", "2026-12-29", "2026-12-30", "matin", "autre").corps)
+        assertTrue(AbsenceAnnoncee.ouverte(listOf(Droit("absences.declarer", "etablissement"))))
+        assertFalse(AbsenceAnnoncee.ouverte(emptyList()))
+    }
+
+    @Test
+    fun l_appel_dicte_ne_pointe_que_ce_qui_est_complet() {
+        val p = PropositionAppelIa(marques = listOf(MarqueDicteeIa("1", "A", "absent"), MarqueDicteeIa("2", "B", "retard")), ambigus = listOf("C ou D"))
+        assertEquals(listOf("1"), AppelDicte.applicables(p).map { it.eleveId })
+        assertEquals("B : retard, durée à préciser à la main", AppelDicte.libelle(p.marques[1]))
+        assertEquals(1, AppelDicte.reste(p).size)
+    }
+
+    @Test
     fun l_assistant_se_montre_au_personnel_avec_le_droit_seulement() {
         fun me(role: String, eleve: String? = null) = Me("u1", "x@y.fr", "e1", role, eleve)
         val droit = listOf(Droit("ia.utiliser", "etablissement"))
@@ -157,6 +176,9 @@ class AssistantIaTest {
                 "conversation" to { c -> c.conversationIa("00000000-0000-4000-8000-000000000001") },
                 "brouillon" to { c -> c.brouillonIa("00000000-0000-4000-8000-000000000001") },
                 "confirmation" to { c -> c.confirmerBrouillonIa("00000000-0000-4000-8000-000000000001") },
+                "appel_dicte" to { c -> c.dicterAppelIa("00000000-0000-4000-8000-000000000001", "Léo absent") },
+                "declaration" to { c -> c.lireAbsenceIa("Léo sera absent demain matin") },
+                "preparation" to { c -> c.preparerBrouillonIa(PreparerBrouillonIaBody(AbsenceAnnoncee.COMMANDE, emptyList())) },
             ),
         )
     }

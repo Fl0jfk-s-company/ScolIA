@@ -24,6 +24,7 @@ use super::modele_c2::{
     etat_entree, etat_travail, heure_en_clair, libelle_visibilite, valider_entree,
     valider_modification, OrigineTravail, SaisieEntree, SaisieModification, RAPPEL_PLAGE_CALME,
 };
+use super::pieces_travail::PiecesDuTravail;
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -578,7 +579,9 @@ fn EditionTravail(travail: TravailC2Dto, ecriture: Ecriture) -> impl IntoView {
         });
     });
     let pref = format!("cdt-t-{id}");
+    let pieces = travail.pieces.clone();
     view! {
+        <PiecesDuTravail travail=id pieces=pieces/>
         <form class="cdt-form" on:submit=envoyer novalidate=true>
             <ChampTexte id=format!("{pref}-titre") libelle="Titre" valeur=titre erreur=e_titre requis=true/>
             <ZoneTexte id=format!("{pref}-consigne") libelle="Consigne" valeur=consigne erreur=e_consigne requis=true

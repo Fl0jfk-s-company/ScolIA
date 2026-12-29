@@ -1,7 +1,7 @@
 //! Suivi des envois (socle 8, N13) : bruit, budget SMS et canaux, durées de conservation, journal. Destinations masquées
 //! par le serveur ; les droits y sont aussi.
 
-use ent_web_api::{ConservationEnvois, LigneEnvoi};
+use ent_web_api::{ConservationEnvois, LigneEnvoi, PorteeDossier};
 use ent_web_ui::{
     Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Squelette, Taille,
     TonEtat, Variante,
@@ -10,6 +10,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 
 use super::modele::{libelle_canal, libelle_statut_remise};
+use super::preuve::{DetailEnvoi, DossierDePreuve, Gels};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -17,16 +18,27 @@ use crate::noyau::temps::date_heure_paris;
 
 #[component]
 pub fn PageSuiviEnvois() -> impl IntoView {
+    let journal = LocalResource::new(|| async { session::client().journal_envois(None).await });
+    let choisi = RwSignal::new(None::<LigneEnvoi>);
+    let portee = RwSignal::new(None::<PorteeDossier>);
+    let gels_a_relire = RwSignal::new(0_u32);
+    // À l'impression d'un dossier de preuve, le reste de l'écran s'efface.
+    let masque = move || portee.get().is_some();
     view! {
         <Title text="Suivi des envois"/>
-        <EnTetePage
-            titre="Suivi des envois".to_string()
-            sous_titre="Ce qui est parti, à qui, et ce que cela coûte. Les envois par SMS et e-mail restent simulés tant que les comptes ne sont pas ouverts.".to_string()
-        />
-        <Bruit/>
-        <Budget/>
-        <Durees/>
-        <Journal/>
+        <div class:sans-impression=masque>
+            <EnTetePage
+                titre="Suivi des envois".to_string()
+                sous_titre="Ce qui est parti, à qui, et ce que cela coûte. Les envois par SMS et e-mail restent simulés tant que les comptes ne sont pas ouverts.".to_string()
+            />
+            <Bruit/>
+            <Budget/>
+            <Durees/>
+            <Gels a_relire=gels_a_relire/>
+            <Journal choisi=choisi journal=journal/>
+            <DetailEnvoi choisi=choisi portee=portee gels_a_relire=gels_a_relire/>
+        </div>
+        <DossierDePreuve portee=portee/>
     }
 }
 
@@ -183,8 +195,10 @@ fn FormulaireDurees(initial: ConservationEnvois, ecriture: Ecriture) -> impl Int
 }
 
 #[component]
-fn Journal() -> impl IntoView {
-    let journal = LocalResource::new(|| async { session::client().journal_envois(None).await });
+fn Journal(
+    choisi: RwSignal<Option<LigneEnvoi>>,
+    journal: LocalResource<Result<Vec<LigneEnvoi>, ent_web_api::ApiError>>,
+) -> impl IntoView {
     view! {
         <section class="ra-section" aria-labelledby="envois-journal">
             <h2 id="envois-journal" class="vs-section-titre">"Journal des envois"</h2>
@@ -195,8 +209,8 @@ fn Journal() -> impl IntoView {
                 Some(Ok(l)) => view! {
                     <table>
                         <caption>"Les 100 envois les plus récents"</caption>
-                        <thead><tr><th scope="col">"Quand"</th><th scope="col">"Avis"</th><th scope="col">"Élève"</th><th scope="col">"Destinataire"</th><th scope="col">"Canal"</th><th scope="col">"État"</th></tr></thead>
-                        <tbody>{l.into_iter().map(ligne_journal).collect_view()}</tbody>
+                        <thead><tr><th scope="col">"Quand"</th><th scope="col">"Avis"</th><th scope="col">"Élève"</th><th scope="col">"Destinataire"</th><th scope="col">"Canal"</th><th scope="col">"État"</th><th scope="col">"Actions"</th></tr></thead>
+                        <tbody>{l.into_iter().map(|ligne| ligne_journal(ligne, choisi)).collect_view()}</tbody>
                     </table>
                 }.into_any(),
             }}
@@ -204,9 +218,15 @@ fn Journal() -> impl IntoView {
     }
 }
 
-fn ligne_journal(l: LigneEnvoi) -> impl IntoView {
+fn ligne_journal(l: LigneEnvoi, choisi: RwSignal<Option<LigneEnvoi>>) -> impl IntoView {
     let canal = l.canal.as_deref().map(libelle_canal).unwrap_or("Aucun");
-    let detail = l.exclusion.or(l.motif).unwrap_or_default();
+    let detail = l
+        .exclusion
+        .clone()
+        .or_else(|| l.motif.clone())
+        .unwrap_or_default();
+    let choix = l.clone();
+    let accessible = format!("Détail : {} à {}", l.libelle, l.destinataire);
     view! {
         <tr>
             <td>{date_heure_paris(l.cree_le)}</td>
@@ -215,6 +235,11 @@ fn ligne_journal(l: LigneEnvoi) -> impl IntoView {
             <td>{l.destinataire} {l.destination.map(|d| format!(" ({d})"))}</td>
             <td>{canal}</td>
             <td>{libelle_statut_remise(&l.statut)} {(!detail.is_empty()).then(|| format!(" : {}", detail.replace('_', " ")))}</td>
+            <td>
+                <Bouton variante=Variante::Discret taille=Taille::Compacte libelle_accessible=accessible
+                    on_click=Callback::new(move |_| choisi.set(Some(choix.clone())))
+                >"Détail"</Bouton>
+            </td>
         </tr>
     }
 }

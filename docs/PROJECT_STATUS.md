@@ -7,6 +7,10 @@ Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS
 - **Implémenté et testé en local** (serveur, web, cœur Android) : fils de classe et de délégués, bilan des règles, bilan de fin de cycle, suivi des plans de l'assistant, dictée sur l'appareil, heures de l'année, référentiel de diplôme. Détail et limites : `docs/socles/RESTES_MESSAGERIE_CONSEILS_SERVICES_LIVRAISON.md`.
 - **Pas encore** : compilation des écrans Android et iOS, contre-revue, CI, versement sur `ENT`.
 
+## Assistant : absence annoncée et évaluations de l'assiduité (2026-12-28, branche `claude/project-thread-5avpml`)
+- **Implémenté** : lecture sans modèle d'une absence annoncée à l'accueil, carte à confirmer (`assiduite.absence.declarer`), web, Android, iOS ; 42 cas d'évaluation de l'assiduité.
+- **Non branché** : appel dicté sur l'écran d'appel. Détail : `docs/socles/IA_METIERS_1_LIVRAISON.md`.
+
 ## IA des métiers, espaces, visio et pilotage (2026-12-28, branche `claude/project-thread-5avpml`)
 - **Implémenté et testé en local** : 6 fonctions de plus. **Stages** ajoutés (4 fonctions). **Pas encore** : contre-revue, CI, versement.
 
@@ -30,6 +34,10 @@ Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS
 - **Implémenté et testé en local** : suivi, mise à l'abri, visites, évaluation, attestation, contrôles réglementaires, allocation PFMP en suivi, 3e et seconde, mobilité, pilotage, lien avec l'emploi du temps. Détail et limites : `docs/socles/39_STAGES_L18_LIVRAISON.md`.
 - **Pas encore** : contre-revue du lien avec l'emploi du temps (ST7), CI, versement sur `ENT`.
 
+## Socle 39 — stages, offres, avenants, reprise et accueil au lycée (2026-12-28, branche `claude/project-thread-oqwiiw`)
+- **Implémenté et testé en local** : offres et candidatures, avenants, reprise de l'ancien module, stages de groupes au pilotage, accueil au lycée des élèves sans stage (serveur, web, mobile). Détail et limites : `docs/socles/39_STAGES_L18_LIVRAISON.md`.
+- **Pas encore** : contre-revue, CI, versement sur `ENT`, essai au navigateur, compilation des applis Android (module `app`) et iOS.
+
 ## Portails et mise en service (2026-12-27, lot L27, branches `claude/project-thread-ngsacv-l27` puis `-l27b`)
 - **Implémenté et testé en local** : portails P7 à P13 et P16 (page d'alerte, accueil personnel, liens, rappels, langues, signalements, mesure, postes partagés, widgets) ; mise en service MS2, MS3, MS6 à MS10, MS12 et MS13 (portes, modules, activation des comptes, double fonctionnement, support, état du service, aide, contrat et factures). Notes : `docs/socles/29_PORTAILS_P7_P16_LIVRAISON.md`, `docs/socles/28_MISE_EN_SERVICE_LIVRAISON.md`, `docs/socles/28_MISE_EN_SERVICE_ACTIVATION_LIVRAISON.md`.
 - **Pas encore** : contre-revue, CI (l'appli Android complète et Swift ne sont compilés que là), traductions relues par une personne dont c'est la langue, audit d'accessibilité RGAA.
@@ -45,8 +53,12 @@ Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS
 
 ## Ce qui était figé devient réglable (2026-12-28, branche `claude/project-thread-px2fxm`)
 - **Implémenté** : écran des règles de sortie par niveau et par régime (`/web/portail/regles`) ; deux réglages du portail, éteints par défaut (« sans réponse de la famille, la règle s'applique », « un élève majeur sort librement ») ; écran des punitions et des catégories de faits (`/web/discipline/catalogue`) ; choix des interlocuteurs proposés par « Parler à quelqu'un » (web, Android, iOS) ; justificatifs et alertes d'absences ouverts à tout rôle qui a le droit `absences.justifier` ; liens depuis les réglages de l'établissement.
+- **Implémenté et testé en local (réglages qui étaient sans effet)** : délai de réponse à un élève (« Réponse en retard ») ; date limite de réinscription des familles (confirmation refusée après, sauf prolongation) ; règles d'examen (retard admis signalé aux surveillants, sujets « À geler », pas de copie de ses propres élèves quand l'établissement l'interdit) ; case « simulations de brevet » masquée tant que la fonction n'existe pas. Compétences : nombre minimum d'éléments d'une synthèse appliqué ; champ « bilan ouvert » masqué (aucun effet). Restent sans effet, sans écran qui les propose : réglages d'internat ; rappels de signature d'examen à envoyer à la main.
+- **Implémenté (tri des 108 lignes « sans effet » du relevé)** : délai d'alerte d'exclusion appliqué au tableau du jour ; délai d'avis d'absence borné à 30 minutes ; champs sans effet retirés des écrans (champ « obligatoire », relances de formulaire, rappels de signature d'examen, clôture des suivis d'orientation, formule commensaux, catalogue public et mode du CDI, frais de rejet, circuit « informé »). Restent : réglages des stages (accord des titulaires, stage chez un proche, relances, conservation), transmis au fil des stages ; fonctions sans écran ou jamais déclenchées (alertes, relances, durées de conservation), qui relèvent de lots à construire.
+- **Implémenté et testé en local (avis jamais partis)** : demandes en retard et heures accordées non déclarées (avis au service), résumé hebdomadaire du cahier aux familles, rappel de retenue à la famille, absence à une épreuve (famille et vie scolaire ; envois externes simulés sans comptes). Formulaires : avis à l'ouverture et relances J-7, J-3, J-1 aux seuls non-répondants, réglage remis à l'écran.
 - **Corrigé au passage** : une classe de Première ou de Seconde (« 1A », « 2nde3 ») était lue « 1e » ou « 2e », les règles de sortie de ces niveaux ne s'appliquaient jamais.
 - **Contre-revue faite** : « aucune sortie » pour un niveau ou un régime l'emporte sur « majeur libre » ; les classes d'école, de CAP ou de BTS suivent le niveau auquel elles sont rattachées ; la famille lit la même chose que le portail ; un élève protégé reste caché à un autre profil qui a reçu `absences.justifier`.
+- **Suite** : écran `/web/parametres/domaines` pour la visio, le suivi des élèves (CRIP, parquet, délais) et l'internat ; les délais de l'inclusion, jusque-là enregistrés sans effet, sont appliqués (rappel avant échéance au pilotage, avertissement non bloquant quand le préavis de convocation n'est pas tenu). Sans réglage saisi, le pilotage liste désormais les échéances à 30 jours (valeur affichée à l'écran) et non plus 60.
 - **Pas encore** : CI complète (Android complet et iOS ne sont compilés que là), versement sur `ENT`.
 
 ## Correction de sécurité « famille restreinte » (2026-12-22, branche `claude/project-thread-ngsacv`)

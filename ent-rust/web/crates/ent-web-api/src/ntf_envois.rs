@@ -14,13 +14,69 @@ pub struct LigneEnvoi {
     pub cree_le: DateTime<Utc>,
     pub libelle: String,
     pub eleve: Option<String>,
+    pub eleve_id: Option<Uuid>,
     pub destinataire: String,
+    pub personne_id: Option<Uuid>,
     pub remise_id: Option<Uuid>,
     pub canal: Option<String>,
     pub statut: String,
     pub motif: Option<String>,
     pub exclusion: Option<String>,
     pub destination: Option<String>,
+    pub planifiee_pour: Option<DateTime<Utc>>,
+    pub transmise_le: Option<DateTime<Utc>>,
+    pub remise_le: Option<DateTime<Utc>>,
+    pub ouvert_le: Option<DateTime<Utc>>,
+    pub lu_le: Option<DateTime<Utc>>,
+    pub accuse_le: Option<DateTime<Utc>>,
+}
+
+/// Ce sur quoi porte un dossier de preuve : un avis, un élève ou une personne (au moins un), sur une période facultative.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PorteeDossier {
+    pub avis_id: Option<Uuid>,
+    pub eleve_id: Option<Uuid>,
+    pub personne_id: Option<Uuid>,
+    pub du: Option<NaiveDate>,
+    pub au: Option<NaiveDate>,
+}
+
+impl PorteeDossier {
+    pub fn requete(&self) -> String {
+        let ids = [
+            ("avis_id", self.avis_id),
+            ("eleve_id", self.eleve_id),
+            ("personne_id", self.personne_id),
+        ];
+        let dates = [("du", self.du), ("au", self.au)];
+        ids.iter()
+            .filter_map(|(n, v)| v.map(|v| format!("{n}={v}")))
+            .chain(
+                dates
+                    .iter()
+                    .filter_map(|(n, v)| v.map(|v| format!("{n}={v}"))),
+            )
+            .collect::<Vec<_>>()
+            .join("&")
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct DossierPreuve {
+    pub lignes: Vec<LigneEnvoi>,
+    pub legende: Vec<(String, String)>,
+    pub etabli_le: DateTime<Utc>,
+    pub empreinte: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct GelEnvoi {
+    pub id: Uuid,
+    pub avis_id: Uuid,
+    pub libelle: String,
+    pub avis_du: DateTime<Utc>,
+    pub motif: String,
+    pub jusqu_au: NaiveDate,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -108,6 +164,8 @@ pub struct Diffusion {
     pub nb_non_joignables: i32,
     pub nb_sms_segments: i32,
     pub quatre_yeux: bool,
+    #[serde(default)]
+    pub peut_valider: bool,
     pub annulable_jusqua: Option<DateTime<Utc>>,
     pub texte_externe: String,
     pub bloquants: Vec<String>,
@@ -208,6 +266,46 @@ impl ApiClient {
         let q = statut.map(|s| format!("?statut={s}")).unwrap_or_default();
         self.appel(Methode::Get, &format!("/notifications/journal{q}"), None)
             .await
+    }
+    pub async fn dossier_preuve(&self, p: PorteeDossier) -> Result<DossierPreuve, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/notifications/preuve?{}", p.requete()),
+            None,
+        )
+        .await
+    }
+    pub async fn demasquer_envoi(&self, remise_id: Uuid, motif: &str) -> Result<String, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/notifications/remises/{remise_id}/demasquer"),
+            Some(json!({ "motif": motif })),
+        )
+        .await
+    }
+    pub async fn gels_envois(&self) -> Result<Vec<GelEnvoi>, ApiError> {
+        self.appel(Methode::Get, "/notifications/gels", None).await
+    }
+    pub async fn geler_envoi(
+        &self,
+        avis_id: Uuid,
+        motif: &str,
+        jusqu_au: NaiveDate,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            "/notifications/gels",
+            Some(json!({ "avis_id": avis_id, "motif": motif, "jusqu_au": jusqu_au })),
+        )
+        .await
+    }
+    pub async fn lever_gel_envoi(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/notifications/gels/{id}/lever"),
+            None,
+        )
+        .await
     }
     pub async fn bruit_envois(&self) -> Result<Bruit, ApiError> {
         self.appel(Methode::Get, "/notifications/bruit", None).await

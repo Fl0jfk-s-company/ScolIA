@@ -113,6 +113,9 @@ fn FicheDossier(d: StageDto, ecriture: Ecriture) -> impl IntoView {
             </div>
         })}
         <Convention d=d.clone() peut=Signal::derive(peut) ecriture=ecriture/>
+        {["a_signer", "signe", "en_cours"].contains(&d.etat.as_str()).then(|| view! {
+            <p><a href=format!("/web/stages/avenants?stage={}", d.id)>"Avenant : changer les dates ou le tuteur"</a></p>
+        })}
         <super::mobilite::SectionMobilite id=d.id ecriture=ecriture/>
         <section class="stg-groupe" aria-labelledby="stg-h-exigences">
             <h2 id="stg-h-exigences">"Avant de soumettre"</h2>

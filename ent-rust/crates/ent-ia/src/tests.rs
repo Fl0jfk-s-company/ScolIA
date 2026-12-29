@@ -642,3 +642,11 @@ fn les_taches_de_comprehension_sans_modele_sont_locales() {
     assert!(!t.avec_modele);
     assert_eq!(t.classe, ClasseTraitement::Local);
 }
+
+#[test]
+fn l_absence_annoncee_peut_s_enchainer() {
+    assert_eq!(
+        crate::plan::valider_commandes(&["assiduite.absence.declarer", "message.envoyer_brouillon"]),
+        Ok(())
+    );
+}

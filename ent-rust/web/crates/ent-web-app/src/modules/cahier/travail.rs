@@ -21,6 +21,7 @@ use super::bandeau_charge::BandeauCharge;
 use super::cours::ADRESSE_COURS;
 use super::modele::Erreurs;
 use super::modele_c2::{message_avertissement, valider_travail_c2, SaisieTravailC2};
+use super::pieces_travail::PiecesDuTravail;
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -263,7 +264,10 @@ fn FormulaireDonner(
                 {r.avertissements.iter().map(|a| view! { <Alerte niveau=Niveau::Avertissement titre=message_avertissement(a).to_string()/> }).collect_view()}
                 <ul class="cdt-liste">
                     {r.travaux.iter().map(|t| view! {
-                        <li>{format!("{} · {} · pour le {} à {} · {}", t.titre, t.nature, t.echeance_jour, t.echeance_heure, t.etat)}</li>
+                        <li>
+                            {format!("{} · {} · pour le {} à {} · {}", t.titre, t.nature, t.echeance_jour, t.echeance_heure, t.etat)}
+                            <PiecesDuTravail travail=t.id pieces=t.pieces.clone()/>
+                        </li>
                     }).collect_view()}
                 </ul>
             </div>

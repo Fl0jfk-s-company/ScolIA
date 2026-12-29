@@ -126,7 +126,150 @@ pub struct LienOuvert {
     pub jeton: String,
 }
 
+/// Maître d'apprentissage déclaré sur un contrat.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MaitreApprentissageApi {
+    pub id: Uuid,
+    pub personne_id: Uuid,
+    pub du: NaiveDate,
+    pub au: Option<NaiveDate>,
+    #[serde(default)]
+    pub nom: String,
+    #[serde(default)]
+    pub prenom: String,
+    #[serde(default)]
+    pub email: Option<String>,
+}
+
+/// Contact actif de l'entreprise employeuse.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ContactEmployeurApi {
+    pub id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub fonction: Option<String>,
+    pub email: Option<String>,
+}
+
+/// Entreprise du carnet, à choisir sans identifiant.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EmployeurApprentissageApi {
+    pub id: Uuid,
+    pub raison_sociale: String,
+    pub siret: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct AnneeOptionApi {
+    pub id: Uuid,
+    pub libelle: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct GroupeOptionApi {
+    pub id: Uuid,
+    pub annee_id: Uuid,
+    pub libelle: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct CalendrierOptionApi {
+    pub id: Uuid,
+    pub libelle: String,
+    pub annee_id: Uuid,
+    pub version: i32,
+    pub publie: bool,
+}
+
+/// Listes de choix des calendriers d'alternance.
+#[derive(Clone, Debug, PartialEq, Eq, Default, Deserialize)]
+pub struct OptionsAlternanceApi {
+    pub annees: Vec<AnneeOptionApi>,
+    pub groupes: Vec<GroupeOptionApi>,
+    pub calendriers: Vec<CalendrierOptionApi>,
+}
+
+/// Désignation du maître : un contact de l'entreprise, ou un nom saisi.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DesignationMaitre {
+    Contact(Uuid),
+    Saisi {
+        nom: String,
+        prenom: String,
+        email: Option<String>,
+    },
+}
+
 impl ApiClient {
+    pub async fn apprentissage_maitres(
+        &self,
+        contrat: Uuid,
+    ) -> Result<Vec<MaitreApprentissageApi>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/apprentissage/contrats/{contrat}/maitres"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn apprentissage_declarer_maitre(
+        &self,
+        contrat: Uuid,
+        designation: &DesignationMaitre,
+        du: NaiveDate,
+    ) -> Result<Uuid, ApiError> {
+        let corps = match designation {
+            DesignationMaitre::Contact(c) => serde_json::json!({ "contact_id": c, "du": du }),
+            DesignationMaitre::Saisi { nom, prenom, email } => {
+                serde_json::json!({ "nom": nom, "prenom": prenom, "email": email, "du": du })
+            }
+        };
+        self.appel(
+            Methode::Post,
+            &format!("/apprentissage/contrats/{contrat}/maitres"),
+            Some(corps),
+        )
+        .await
+    }
+
+    pub async fn apprentissage_terminer_maitre(
+        &self,
+        maitre: Uuid,
+        au: NaiveDate,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/apprentissage/maitres/{maitre}/terminer"),
+            Some(serde_json::json!({ "au": au })),
+        )
+        .await
+    }
+
+    pub async fn apprentissage_contacts_employeur(
+        &self,
+        contrat: Uuid,
+    ) -> Result<Vec<ContactEmployeurApi>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/apprentissage/contrats/{contrat}/contacts-employeur"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn apprentissage_employeurs(
+        &self,
+    ) -> Result<Vec<EmployeurApprentissageApi>, ApiError> {
+        self.appel(Methode::Get, "/apprentissage/employeurs", None)
+            .await
+    }
+
+    pub async fn apprentissage_options_alternance(&self) -> Result<OptionsAlternanceApi, ApiError> {
+        self.appel(Methode::Get, "/apprentissage/alternance-options", None)
+            .await
+    }
+
     pub async fn apprentissage_avancer_contrat(
         &self,
         contrat: Uuid,

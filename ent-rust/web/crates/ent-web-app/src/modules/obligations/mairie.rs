@@ -96,8 +96,12 @@ fn Resultat(l: ListeMairieDto, version: RwSignal<u32>) -> impl IntoView {
             <h2 id="lm-resultat" class="vs-section-titre">"Par commune"</h2>
             {echeance.map(|e| view! { <p>{e}</p> })}
             {manques.into_iter().filter(|(_, n)| !n.is_empty()).map(|(titre, noms)| view! {
-                <p><Badge libelle=format!("{titre} : {}", noms.len()) ton=TonEtat::Avertissement/>
-                " "{noms.join(", ")}". À compléter avant l'envoi."</p>
+                <p><Badge libelle=format!("{titre} : {}", noms.len()) ton=TonEtat::Avertissement/>" À compléter avant l'envoi."</p>
+                // Des centaines de noms à la suite chasseraient les listes hors de l'écran.
+                <details open={noms.len() <= 10}>
+                    <summary>"Voir les élèves concernés"</summary>
+                    <p>{noms.join(", ")}</p>
+                </details>
             }).collect_view()}
             {(a_part > 0).then(|| view! {
                 <p><Badge libelle=format!("À traiter à part : {a_part}") ton=TonEtat::Avertissement/>

@@ -54,6 +54,10 @@ pub fn lien_export_oneroster() -> String {
     format!("{PREFIXE_RELAIS}/exports/oneroster.zip")
 }
 
+pub fn lien_reversibilite(partie: &str) -> String {
+    format!("{PREFIXE_RELAIS}/exports/reversibilite/{partie}")
+}
+
 pub fn lien_export_sds() -> String {
     format!("{PREFIXE_RELAIS}/exports/sds.zip")
 }

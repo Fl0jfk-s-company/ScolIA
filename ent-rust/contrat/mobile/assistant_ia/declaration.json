@@ -1,0 +1,21 @@
+{
+  "corps": {
+    "a_choisir": false,
+    "debut": "2026-12-29",
+    "eleves": [
+      {
+        "appelants": [{ "id": "00000000-0000-4000-8000-000000000002", "nom": "Camille Durand" }],
+        "classe": "6B",
+        "id": "00000000-0000-4000-8000-000000000001",
+        "nom": "Durand",
+        "prenom": "Léo"
+      }
+    ],
+    "fin": "2026-12-29",
+    "moment": "matin",
+    "motifs": [{ "code": "autre", "libelle": "Autre" }],
+    "refus": null
+  },
+  "route": "POST /ia/assiduite/declaration",
+  "statut": 200
+}

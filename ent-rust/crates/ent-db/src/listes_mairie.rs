@@ -57,17 +57,17 @@ struct Eleve {
 }
 
 #[derive(sqlx::FromRow)]
-struct Adresse {
+pub(crate) struct Adresse {
     eleve_id: Uuid,
     rang: i32,
-    cog: Option<String>,
+    pub(crate) cog: Option<String>,
     numero: Option<String>,
     indice_repetition: Option<String>,
     voie: Option<String>,
     complement_1: Option<String>,
     complement_2: Option<String>,
     code_postal: Option<String>,
-    commune_libelle: Option<String>,
+    pub(crate) commune_libelle: Option<String>,
     lignes_libres: Option<Vec<String>>,
 }
 
@@ -86,6 +86,89 @@ impl Adresse {
             self.lignes_libres.as_deref(),
         )
     }
+}
+
+/// Élèves à l'adresse protégée ou au dossier confidentiel. Pour tous, direction comprise : l'état sort de l'établissement.
+pub(crate) async fn dossiers_a_part(
+    tx: &mut TenantTx<'static>,
+    etab: Uuid,
+    ids: &[Uuid],
+) -> Result<HashSet<Uuid>, EntDbError> {
+    let caches: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT e.id FROM ent_eleve e
+              WHERE e.etablissement_id = $1 AND e.id = ANY($2) AND ent_eleve_confidentiel($1, e.id)
+             UNION
+             SELECT e.id FROM ent_eleve e
+               JOIN ent_adresse_protegee a ON a.etablissement_id = e.etablissement_id
+               JOIN ent_personne pp ON pp.etablissement_id = a.etablissement_id AND pp.id = a.personne_id
+              WHERE e.etablissement_id = $1 AND e.id = ANY($2) AND (pp.eleve_id = e.id OR EXISTS (
+                    SELECT 1 FROM ent_eleve_lien l WHERE l.etablissement_id = e.etablissement_id AND l.eleve_id = e.id
+                       AND (l.personne_id = a.personne_id OR EXISTS (
+                            SELECT 1 FROM ent_foyer_membre m WHERE m.etablissement_id = l.etablissement_id
+                               AND m.foyer_id = l.foyer_id AND m.personne_id = a.personne_id AND m.au IS NULL))))",
+        )
+        .bind(etab)
+        .bind(ids)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(db)?;
+    Ok(caches.into_iter().collect())
+}
+
+/// Adresses de résidence de chaque élève au jour `jour`.
+pub(crate) async fn adresses_a_la_date(
+    tx: &mut TenantTx<'static>,
+    etab: Uuid,
+    ids: &[Uuid],
+    jour: NaiveDate,
+) -> Result<HashMap<Uuid, Vec<Adresse>>, EntDbError> {
+    // Résidence : celle déclarée pour l'élève à la date (principale, ou les deux en alternance) ; à défaut son foyer ;
+    // à défaut ceux de ses liens. La domiciliation l'emporte sur le lieu de vie (R-A5). Une résidence déclarée sans
+    // adresse reste « sans commune » : on n'écrit pas l'enfant dans la commune d'un autre foyer.
+    let adresses: Vec<Adresse> = sqlx::query_as(
+            "SELECT DISTINCT ON (f.eleve_id, f.foyer_id)
+                    f.eleve_id, f.rang, a.commune_cog AS cog, a.numero, a.indice_repetition, a.voie, a.complement_1,
+                    a.complement_2, a.code_postal, a.commune_libelle, a.lignes_libres
+               FROM (SELECT r.eleve_id, r.foyer_id, -1 AS rang FROM ent_eleve_residence r
+                      WHERE r.etablissement_id = $1 AND r.eleve_id = ANY($2) AND r.mode IN ('principale', 'alternee')
+                        AND r.du <= $3 AND (r.au IS NULL OR r.au >= $3)
+                     UNION
+                     SELECT p.eleve_id, m.foyer_id, 0 AS rang FROM ent_personne p
+                       JOIN ent_foyer_membre m ON m.etablissement_id = p.etablissement_id AND m.personne_id = p.id
+                        AND m.du <= $3 AND (m.au IS NULL OR m.au >= $3)
+                      WHERE p.etablissement_id = $1 AND p.eleve_id = ANY($2) AND p.fusionnee_dans IS NULL
+                     UNION
+                     SELECT l.eleve_id, l.foyer_id, 1 FROM ent_eleve_lien l
+                      WHERE l.etablissement_id = $1 AND l.eleve_id = ANY($2) AND l.foyer_id IS NOT NULL
+                        AND l.autorite_parentale AND l.suspendu_le IS NULL AND (l.date_fin IS NULL OR l.date_fin >= $3)) f
+               LEFT JOIN ent_foyer_adresse fa ON fa.etablissement_id = $1 AND fa.foyer_id = f.foyer_id
+                AND fa.du <= $3 AND (fa.au IS NULL OR fa.au >= $3)
+               LEFT JOIN ent_adresse a ON a.etablissement_id = fa.etablissement_id AND a.id = fa.adresse_id
+              WHERE a.id IS NOT NULL OR f.rang = -1
+              ORDER BY f.eleve_id, f.foyer_id, f.rang, (fa.usage = 'domiciliation') DESC, fa.du DESC",
+        )
+        .bind(etab)
+        .bind(ids)
+        .bind(jour)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(db)?;
+    let mut par_eleve: HashMap<Uuid, Vec<Adresse>> = HashMap::new();
+    for a in adresses {
+        par_eleve.entry(a.eleve_id).or_default().push(a);
+    }
+
+    Ok(par_eleve)
+}
+
+/// Une adresse par commune, de la meilleure source connue.
+pub(crate) fn communes_de(mut ads: Vec<Adresse>) -> Vec<Adresse> {
+    if let Some(meilleur) = ads.iter().map(|a| a.rang).min() {
+        ads.retain(|a| a.rang == meilleur);
+    }
+    let mut deja = HashSet::new();
+    ads.retain(|a| a.cog.as_ref().is_some_and(|c| deja.insert(c.clone())));
+    ads
 }
 
 impl PgEnt {
@@ -185,62 +268,9 @@ impl PgEnt {
         .map_err(db)?;
 
         let ids: Vec<Uuid> = eleves.iter().map(|e| e.id).collect();
-        // Pour tous, direction comprise : la liste sort de l'établissement.
-        let caches: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT e.id FROM ent_eleve e
-              WHERE e.etablissement_id = $1 AND e.id = ANY($2) AND ent_eleve_confidentiel($1, e.id)
-             UNION
-             SELECT e.id FROM ent_eleve e
-               JOIN ent_adresse_protegee a ON a.etablissement_id = e.etablissement_id
-               JOIN ent_personne pp ON pp.etablissement_id = a.etablissement_id AND pp.id = a.personne_id
-              WHERE e.etablissement_id = $1 AND e.id = ANY($2) AND (pp.eleve_id = e.id OR EXISTS (
-                    SELECT 1 FROM ent_eleve_lien l WHERE l.etablissement_id = e.etablissement_id AND l.eleve_id = e.id
-                       AND (l.personne_id = a.personne_id OR EXISTS (
-                            SELECT 1 FROM ent_foyer_membre m WHERE m.etablissement_id = l.etablissement_id
-                               AND m.foyer_id = l.foyer_id AND m.personne_id = a.personne_id AND m.au IS NULL))))",
-        )
-        .bind(etab)
-        .bind(&ids)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
-        let caches: HashSet<Uuid> = caches.into_iter().collect();
+        let caches = dossiers_a_part(&mut tx, etab, &ids).await?;
 
-        // Résidence : celle déclarée pour l'élève à la date (principale, ou les deux en alternance) ; à défaut son foyer ;
-        // à défaut ceux de ses liens. La domiciliation l'emporte sur le lieu de vie (R-A5). Une résidence déclarée sans
-        // adresse reste « sans commune » : on n'écrit pas l'enfant dans la commune d'un autre foyer.
-        let adresses: Vec<Adresse> = sqlx::query_as(
-            "SELECT DISTINCT ON (f.eleve_id, f.foyer_id)
-                    f.eleve_id, f.rang, a.commune_cog AS cog, a.numero, a.indice_repetition, a.voie, a.complement_1,
-                    a.complement_2, a.code_postal, a.commune_libelle, a.lignes_libres
-               FROM (SELECT r.eleve_id, r.foyer_id, -1 AS rang FROM ent_eleve_residence r
-                      WHERE r.etablissement_id = $1 AND r.eleve_id = ANY($2) AND r.mode IN ('principale', 'alternee')
-                        AND r.du <= $3 AND (r.au IS NULL OR r.au >= $3)
-                     UNION
-                     SELECT p.eleve_id, m.foyer_id, 0 AS rang FROM ent_personne p
-                       JOIN ent_foyer_membre m ON m.etablissement_id = p.etablissement_id AND m.personne_id = p.id
-                        AND m.du <= $3 AND (m.au IS NULL OR m.au >= $3)
-                      WHERE p.etablissement_id = $1 AND p.eleve_id = ANY($2) AND p.fusionnee_dans IS NULL
-                     UNION
-                     SELECT l.eleve_id, l.foyer_id, 1 FROM ent_eleve_lien l
-                      WHERE l.etablissement_id = $1 AND l.eleve_id = ANY($2) AND l.foyer_id IS NOT NULL
-                        AND l.autorite_parentale AND l.suspendu_le IS NULL AND (l.date_fin IS NULL OR l.date_fin >= $3)) f
-               LEFT JOIN ent_foyer_adresse fa ON fa.etablissement_id = $1 AND fa.foyer_id = f.foyer_id
-                AND fa.du <= $3 AND (fa.au IS NULL OR fa.au >= $3)
-               LEFT JOIN ent_adresse a ON a.etablissement_id = fa.etablissement_id AND a.id = fa.adresse_id
-              WHERE a.id IS NOT NULL OR f.rang = -1
-              ORDER BY f.eleve_id, f.foyer_id, f.rang, (fa.usage = 'domiciliation') DESC, fa.du DESC",
-        )
-        .bind(etab)
-        .bind(&ids)
-        .bind(fin)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
-        let mut par_eleve: HashMap<Uuid, Vec<Adresse>> = HashMap::new();
-        for a in adresses {
-            par_eleve.entry(a.eleve_id).or_default().push(a);
-        }
+        let mut par_eleve = adresses_a_la_date(&mut tx, etab, &ids, fin).await?;
 
         let responsables: Vec<(Uuid, String, Option<String>, Option<String>)> = sqlx::query_as(
             "SELECT l.eleve_id, p.nom, p.prenom, p.adresse FROM ent_eleve_lien l
@@ -303,12 +333,7 @@ impl PgEnt {
                 a_part += 1;
                 continue;
             }
-            let mut ads = par_eleve.remove(&e.id).unwrap_or_default();
-            if let Some(meilleur) = ads.iter().map(|a| a.rang).min() {
-                ads.retain(|a| a.rang == meilleur);
-            }
-            let mut deja = HashSet::new();
-            ads.retain(|a| a.cog.as_ref().is_some_and(|c| deja.insert(c.clone())));
+            let ads = communes_de(par_eleve.remove(&e.id).unwrap_or_default());
             if ads.is_empty() {
                 sans_commune.push(nom_complet);
                 continue;

@@ -946,9 +946,9 @@ fn ContenuParametres(annees: Vec<AnneeStatutDto>, niveaux: Vec<NiveauDto>) -> im
                                     let texte = match &r {
                                         Some(p) => phrase_parametre(p),
                                         None => format!(
-                                            "Pas encore réglé : valeurs par défaut ({} ; {} ; synthèse : {} ; au moins {} élément(s) ; bilan ouvert {} jour(s) avant la fin).",
+                                            "Pas encore réglé : valeurs par défaut ({} ; {} ; synthèse : {} ; au moins {} élément(s)).",
                                             libelle_mode(MODE_DEFAUT), libelle_echelle(ECHELLE_DEFAUT),
-                                            libelle_methode(METHODE_DEFAUT).to_lowercase(), SEUIL_DEFAUT, OUVERTURE_DEFAUT
+                                            libelle_methode(METHODE_DEFAUT).to_lowercase(), SEUIL_DEFAUT
                                         ),
                                     };
                                     let fige = r.as_ref().is_some_and(|p| p.fige);
@@ -1084,7 +1084,6 @@ fn ReglerNiveau(
     let err_echelle = Signal::derive(move || erreurs.get().echelle);
     let err_methode = Signal::derive(move || erreurs.get().methode);
     let err_seuil = Signal::derive(move || erreurs.get().seuil);
-    let err_ouverture = Signal::derive(move || erreurs.get().ouverture);
     view! {
         <section class="cmp-section" aria-labelledby="cmp-regler">
             <h2 id="cmp-regler" class="vs-section-titre">"Régler un niveau"</h2>
@@ -1104,8 +1103,6 @@ fn ReglerNiveau(
             <Selection id="cmp-par-methode" libelle="Méthode de synthèse" valeur=methode options=options_methodes() erreur=err_methode/>
             <ChampTexte id="cmp-par-seuil" libelle="Éléments minimum pour une synthèse" valeur=seuil genre="number" erreur=err_seuil
                 aide="De 1 à 10." inputmode="numeric"/>
-            <ChampTexte id="cmp-par-ouverture" libelle="Bilan ouvert, en jours avant la fin de la période" valeur=ouverture genre="number" erreur=err_ouverture
-                aide="De 0 à 120." inputmode="numeric"/>
             <Bouton variante=Variante::Primaire
                 desactive=Signal::derive(move || ecriture.en_cours.get() || fige.get())
                 on_click=envoyer>

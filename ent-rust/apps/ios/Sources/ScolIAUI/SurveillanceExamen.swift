@@ -117,6 +117,9 @@ private struct SalleSurveillance: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Ligne(titre: "Table \(c.numeroTable) · \(SurveillanceExamens.nomComplet(c))",
                                   detail: SurveillanceExamens.libelleStatut(c.statut) + (c.sortieLe != nil ? " · sorti" : ""))
+                            if c.retardHorsDelai {
+                                Text("Arrivé après le retard admis : prévenez la direction.").accessibilityIdentifier("exa-hors-delai-\(c.candidatId)")
+                            }
                             if !c.mesures.isEmpty {
                                 Text("Mesures : " + c.mesures.map(SurveillanceExamens.libelleMesure).joined(separator: ", "))
                                     .font(Academie.police(.footnote)).foregroundStyle(.secondary)

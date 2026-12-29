@@ -11,6 +11,10 @@
 //! | Pilotage (tableau, export, organismes connus) | `/web/stages/pilotage` | lecture des stages ; export : `stages.preparer` |
 //! | Journal de recherche | `/web/stages/recherche[/:eleve]` | élève, responsables, équipe |
 //! | Collège, seconde, immersion (suivi d'une période, conventions importées) | `/web/stages/college` | `stages.preparer`, `stages.lire`, professeur principal, référent |
+//! | Offres et candidatures | `/web/stages/offres` | tout compte (dépôt) ; validation : `stages.organismes.gerer` |
+//! | Avenants | `/web/stages/avenants` | famille, élève (demande) ; `stages.preparer` (décision) |
+//! | Accueil au lycée des élèves sans lieu | `/web/stages/accueil` | `stages.preparer`, `stages.periodes.gerer` |
+//! | Reprise de l'ancien module | `/web/stages/reprise` | `stages.periodes.gerer` et `stages.organismes.gerer` |
 //! | Lien du tuteur | `/web/suivi-stage/:jeton` | le tuteur, sans compte |
 //! | Fiche d'un organisme (adresse, état, sites, contacts) | `/web/stages/organismes/:id` | idem ; les contacts : `stages.organismes.gerer` seul |
 //!
@@ -21,8 +25,10 @@
 //! le propose, le serveur tranche. Les conventions, tuteurs et suivis viennent dans les lots suivants.
 
 mod abri;
+mod accueil;
 mod allocation;
 mod attestation;
+mod avenants;
 mod college;
 mod convention;
 mod dossier;
@@ -33,11 +39,13 @@ mod mes_conventions;
 mod mobilite;
 pub mod modele;
 pub mod modele_dossier;
+mod offres;
 mod organisme;
 mod periodes;
 mod pilotage;
 mod reglages;
 mod reglementaire;
+mod reprise;
 mod signature_lien;
 mod suivi;
 mod visites;
@@ -56,16 +64,20 @@ use ent_web_ui::{EnTetePage, OptionSegment, Segmente, Squelette};
 use leptos::prelude::*;
 use leptos_meta::Title;
 
+pub use accueil::PageAccueil;
 pub use allocation::PageAllocation;
 pub use attestation::PageSemaines;
+pub use avenants::PageAvenants;
 pub use college::PageCollege;
 pub use dossier::PageDossier;
 use dossiers::SectionDossiers;
 pub use mes_conventions::PageMesConventions;
+pub use offres::PageOffres;
 pub use organisme::PageOrganisme;
 use periodes::SectionPeriodes;
 pub use pilotage::{PageJournalRecherche, PagePilotage, PageRecherche};
 use reglages::SectionReglages;
+pub use reprise::PageReprise;
 pub use signature_lien::PageSignatureLien;
 pub use suivi::{PageLienTuteur, PageSuivi, PageSuivis};
 pub use visites::PageVisites;
@@ -130,6 +142,14 @@ pub fn PageStages() -> impl IntoView {
                 view! {
                     {move || moteur.get().a_etablissement("stages.lire").then(|| view! {
                         <p><a href="/web/stages/pilotage">"Pilotage : classes, élèves sans stage, organismes"</a></p>
+                    })}
+                    <p><a href="/web/stages/offres">"Offres de stage et candidatures"</a></p>
+                    <p><a href="/web/stages/avenants">"Avenants aux conventions"</a></p>
+                    {move || moteur.get().a_etablissement("stages.preparer").then(|| view! {
+                        <p><a href="/web/stages/accueil">"Élèves sans lieu de stage accueillis au lycée"</a></p>
+                    })}
+                    {move || (moteur.get().a_etablissement("stages.periodes.gerer") && moteur.get().a_etablissement("stages.organismes.gerer")).then(|| view! {
+                        <p><a href="/web/stages/reprise">"Reprendre les stages de l'ancien outil"</a></p>
                     })}
                     <p><a href="/web/stages/college">"Collège, seconde et immersion : qui a trouvé, conventions importées"</a></p>
                     {move || moteur.get().a_etablissement("stages.preparer").then(|| view! { <reglementaire::SectionParapheur/> })}

@@ -2,7 +2,7 @@
 //! sans compte. Il y lit les semaines validées d'assiduité de son apprenti, confirme les visites, signe les entretiens
 //! et complète le livret. Le jeton de son lien fait foi ; le serveur juge tout et ne dit rien d'un lien refusé.
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use ent_web_api::{
     AccueilMaitreApi, ApiError, LigneLivretMaitreApi, SaisieLivretMaitre, SemaineMaitreApi,
 };
@@ -18,9 +18,24 @@ use crate::modules::apprentissage_suivi::{date_saisie, niveau_saisi};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
-use crate::noyau::temps::{aujourdhui, date_en_phrase, date_heure_phrase};
+use crate::noyau::temps::{a_paris, aujourdhui, date_complete};
 
 const NOUVELLE: &str = "";
+
+/// « mardi 1er septembre 2026 » : un contrat court sur deux ou trois années civiles, l'année est toujours écrite.
+pub fn date_avec_annee(d: NaiveDate) -> String {
+    date_complete(d).to_lowercase()
+}
+
+/// Date et heure de Paris, année comprise : « mardi 12 janvier 2027, 10:00 ».
+fn date_heure_avec_annee(utc: DateTime<Utc>) -> String {
+    let local = a_paris(utc);
+    format!(
+        "{}, {}",
+        date_avec_annee(local.date()),
+        local.format("%H:%M")
+    )
+}
 
 /// Temps manqué lisible : « 3 h 30 », « 45 min ».
 pub fn duree_manquee(minutes: i32) -> String {
@@ -85,7 +100,7 @@ pub fn PageMaitreApprentissage() -> impl IntoView {
 fn Suivi(a: AccueilMaitreApi, jeton: StoredValue<String>) -> impl IntoView {
     view! {
         <p>{a.etablissement}</p>
-        <p>{format!("{}, en contrat du {} au {}.", a.apprenti, date_en_phrase(a.debut), date_en_phrase(a.fin))}</p>
+        <p>{format!("{}, en contrat du {} au {}.", a.apprenti, date_avec_annee(a.debut), date_avec_annee(a.fin))}</p>
         <Assiduite jeton=jeton/>
         <Visites jeton=jeton/>
         <Entretiens jeton=jeton/>
@@ -96,8 +111,8 @@ fn Suivi(a: AccueilMaitreApi, jeton: StoredValue<String>) -> impl IntoView {
 fn semaine(s: SemaineMaitreApi) -> impl IntoView {
     let titre = format!(
         "Semaine du {} au {}",
-        date_en_phrase(s.du),
-        date_en_phrase(s.au)
+        date_avec_annee(s.du),
+        date_avec_annee(s.au)
     );
     let contenu = if s.lignes.is_empty() {
         view! { <p>"Aucune absence en centre."</p> }.into_any()
@@ -107,7 +122,7 @@ fn semaine(s: SemaineMaitreApi) -> impl IntoView {
                 {s.lignes.into_iter().map(|l| view! {
                     <li>{format!(
                         "{}, {} : {} manquées, {}",
-                        date_en_phrase(l.jour),
+                        date_avec_annee(l.jour),
                         if l.periode == "apres_midi" { "après-midi" } else { "matin" },
                         duree_manquee(l.minutes_manquees),
                         if l.justifiee { "justifié" } else { "non justifié" },
@@ -176,7 +191,7 @@ fn Visites(jeton: StoredValue<String>) -> impl IntoView {
                                 "confirmee" => view! { <span>" Confirmée."</span> }.into_any(),
                                 _ => view! { <span>" Réalisée."</span> }.into_any(),
                             };
-                            view! { <li>{format!("{}{lieu}", date_heure_phrase(x.prevue_le))} {suite}</li> }
+                            view! { <li>{format!("{}{lieu}", date_heure_avec_annee(x.prevue_le))} {suite}</li> }
                         }).collect_view()}
                     </ul>
                 }.into_any(),
@@ -220,7 +235,7 @@ fn Entretiens(jeton: StoredValue<String>) -> impl IntoView {
                 Some(Ok(v)) => v.into_iter().map(|e| {
                     let id: Uuid = e.id;
                     let signature = match e.signe_maitre_le {
-                        Some(q) => view! { <p>{format!("Vous avez signé le {}.", date_heure_phrase(q))}</p> }.into_any(),
+                        Some(q) => view! { <p>{format!("Vous avez signé le {}.", date_heure_avec_annee(q))}</p> }.into_any(),
                         None => view! {
                             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                                 a_signer.set(Some(id));
@@ -229,7 +244,7 @@ fn Entretiens(jeton: StoredValue<String>) -> impl IntoView {
                         }.into_any(),
                     };
                     view! {
-                        <h3>{format!("Entretien du {}", date_en_phrase(e.tenu_le))}</h3>
+                        <h3>{format!("Entretien du {}", date_avec_annee(e.tenu_le))}</h3>
                         <p class="dis-texte">{e.compte_rendu}</p>
                         {signature}
                     }
@@ -326,7 +341,7 @@ fn Livret(jeton: StoredValue<String>) -> impl IntoView {
                                         <li>{format!(
                                             "{} ({auteur}, {}{n}) : {}",
                                             l.element_libelle,
-                                            date_en_phrase(l.observe_le),
+                                            date_avec_annee(l.observe_le),
                                             l.appreciation,
                                         )}</li>
                                     }

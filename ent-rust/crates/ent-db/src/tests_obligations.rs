@@ -539,3 +539,223 @@ async fn envoi_ddfip_reserve_et_trace() {
         .unwrap();
     assert!(!lire().await.expect("lecture").concerne);
 }
+
+#[tokio::test]
+async fn registre_accessibilite_de_bout_en_bout() {
+    let Some(ent) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let cast = crate::tests_rls_stricte::seed_supplementaire(&ent).await;
+    let etab = cast.etablissement_id;
+    let dir = (cast.direction.user_id, "direction");
+    let maintenant = Utc::now();
+
+    assert!(ent
+        .acc_registres_for_actor(etab, cast.parent_lea.user_id, "parent", maintenant)
+        .await
+        .is_err());
+    let id = ent
+        .acc_creer_for_actor(
+            etab,
+            dir.0,
+            dir.1,
+            &NouveauRegistreBody {
+                site: "Site essai".into(),
+                categorie: 5,
+            },
+        )
+        .await
+        .expect("registre");
+    let saisie = |code: &str| RubriqueAccessibiliteBody {
+        code: code.into(),
+        statut: "fourni".into(),
+        texte: "Classeur à l'accueil".into(),
+        date_piece: None,
+    };
+    assert!(
+        ent.acc_saisir_for_actor(etab, dir.0, dir.1, id, &saisie("formation"))
+            .await
+            .is_err(),
+        "pas d'attestation de formation en 5e catégorie"
+    );
+    ent.acc_saisir_for_actor(etab, dir.0, dir.1, id, &saisie("maintenance"))
+        .await
+        .expect("saisie");
+    let l = ent
+        .acc_registres_for_actor(etab, dir.0, dir.1, maintenant)
+        .await
+        .expect("lecture");
+    assert_eq!(l[0].rubriques.len(), 10);
+    assert_eq!(l[0].rubriques[0].code, "prestations");
+    assert!(l[0]
+        .rubriques
+        .iter()
+        .any(|r| r.code == "maintenance" && r.statut == "fourni"));
+    let pdf = ent
+        .acc_pdf_for_actor(etab, dir.0, dir.1, id, maintenant)
+        .await
+        .expect("pdf");
+    assert!(pdf.starts_with(b"%PDF"));
+    ent.acc_retirer_for_actor(etab, dir.0, dir.1, id)
+        .await
+        .expect("retrait");
+    assert!(ent
+        .acc_registres_for_actor(etab, dir.0, dir.1, maintenant)
+        .await
+        .expect("vide")
+        .is_empty());
+}
+
+#[tokio::test]
+async fn professions_et_constat_de_bout_en_bout() {
+    let Some(ent) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let cast = crate::tests_rls_stricte::seed_supplementaire(&ent).await;
+    let etab = cast.etablissement_id;
+    let dir = (cast.direction.user_id, "direction");
+    let prof = (cast.prof.user_id, "prof");
+    let maintenant = Utc::now();
+    let jour = domain_eleve::horloge::date_paris(maintenant);
+
+    assert!(ent
+        .pcs_liste_for_actor(etab, prof.0, prof.1, "")
+        .await
+        .is_err());
+    let l = ent
+        .pcs_liste_for_actor(etab, dir.0, dir.1, "")
+        .await
+        .expect("responsables");
+    assert_eq!(l.renseignes, 0);
+    let saisie = |personne_id: Uuid, code: Option<i16>| SaisiePcsBody {
+        personne_id,
+        code,
+        profession: Some("Essai".into()),
+    };
+    assert!(
+        ent.pcs_saisir_for_actor(etab, dir.0, dir.1, &saisie(Uuid::new_v4(), Some(47)))
+            .await
+            .is_err(),
+        "pas un responsable"
+    );
+    if let Some(r) = l.responsables.first() {
+        assert!(ent
+            .pcs_saisir_for_actor(etab, dir.0, dir.1, &saisie(r.personne_id, Some(99)))
+            .await
+            .is_err());
+        ent.pcs_saisir_for_actor(etab, dir.0, dir.1, &saisie(r.personne_id, Some(47)))
+            .await
+            .expect("saisie");
+        assert_eq!(
+            ent.pcs_liste_for_actor(etab, dir.0, dir.1, "")
+                .await
+                .expect("après")
+                .renseignes,
+            1
+        );
+        assert!(
+            ent.pcs_saisir_for_actor(etab, dir.0, dir.1, &saisie(r.personne_id, None))
+                .await
+                .is_err(),
+            "une profession sans catégorie ne s'efface pas en silence"
+        );
+        let vide = SaisiePcsBody {
+            profession: None,
+            ..saisie(r.personne_id, None)
+        };
+        ent.pcs_saisir_for_actor(etab, dir.0, dir.1, &vide)
+            .await
+            .expect("effacement");
+    }
+    let csv = ent
+        .pcs_csv_for_actor(etab, dir.0, dir.1)
+        .await
+        .expect("export");
+    assert!(String::from_utf8_lossy(&csv).contains("Code PCS"));
+
+    assert!(ent
+        .constat_figer_for_actor(etab, prof.0, prof.1, jour, maintenant)
+        .await
+        .is_err());
+    assert!(ent
+        .constat_figer_for_actor(etab, dir.0, dir.1, jour + Duration::days(1), maintenant)
+        .await
+        .is_err());
+    let id = ent
+        .constat_figer_for_actor(etab, dir.0, dir.1, jour, maintenant)
+        .await
+        .expect("figé");
+    let c = ent
+        .constat_for_actor(etab, dir.0, dir.1, id)
+        .await
+        .expect("lecture");
+    let detail = c.communes.iter().map(|x| x.eleves.len()).sum::<usize>()
+        + c.alternance.len()
+        + c.sans_commune.len()
+        + usize::try_from(c.a_traiter_a_part).expect("nombre");
+    assert_eq!(
+        usize::try_from(c.resume.effectif).expect("effectif"),
+        detail
+    );
+
+    // Une adresse protégée après coup retire l'élève des listes nominatives du constat déjà figé.
+    let personne: Uuid = sqlx::query_scalar(
+        "INSERT INTO ent_personne (id, etablissement_id, nom, eleve_id, source)
+         SELECT gen_random_uuid(), l.etablissement_id, 'Fictif', l.eleve_id, 'saisie' FROM ent_eff_ligne l
+          WHERE l.constat_id = $1 AND l.situation <> 'a_part'
+            AND NOT EXISTS (SELECT 1 FROM ent_personne p WHERE p.eleve_id = l.eleve_id)
+          ORDER BY l.eleve_id LIMIT 1 RETURNING id",
+    )
+    .bind(id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .expect("élève nommé");
+    sqlx::query("INSERT INTO ent_adresse_protegee (id, etablissement_id, personne_id, adresse, origine) VALUES (gen_random_uuid(), $1, $2, 'enc:v1:x', 'saisie')")
+        .bind(etab)
+        .bind(personne)
+        .execute(ent.pool_verif())
+        .await
+        .expect("adresse protégée");
+    let apres = ent
+        .constat_for_actor(etab, dir.0, dir.1, id)
+        .await
+        .expect("relecture");
+    assert_eq!(apres.a_traiter_a_part, c.a_traiter_a_part + 1);
+}
+
+#[tokio::test]
+async fn paquet_de_reversibilite_reserve_et_lisible() {
+    let Some(ent) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let cast = crate::tests_rls_stricte::seed_supplementaire(&ent).await;
+    let etab = cast.etablissement_id;
+    for (u, role) in [
+        (cast.prof.user_id, "prof"),
+        (cast.parent_lea.user_id, "parent"),
+    ] {
+        assert!(ent
+            .reversibilite_zip_for_actor(etab, u, role, "eleves", Utc::now())
+            .await
+            .is_err());
+    }
+    // Chaque partie doit sortir : une table ou une colonne renommée se voit ici.
+    for (partie, _) in ent_types::echanges_ecrans::PARTIES_REVERSIBILITE {
+        let zip = ent
+            .reversibilite_zip_for_actor(
+                etab,
+                cast.direction.user_id,
+                "direction",
+                partie,
+                Utc::now(),
+            )
+            .await
+            .unwrap_or_else(|e| panic!("{partie} : {e:?}"));
+        let noms: Vec<String> = crate::documents_zip::lire_zip_stored(&zip)
+            .expect("archive valide")
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect();
+        assert!(noms.iter().any(|n| n == "manifeste.json"), "{partie}");
+    }
+}

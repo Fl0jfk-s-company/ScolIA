@@ -76,6 +76,10 @@ pub mod discipline_d8;
 pub mod discipline_d9;
 pub mod discipline_d10;
 pub mod envoi_ddfip;
+pub mod reversibilite;
+pub mod registre_accessibilite;
+pub mod pcs_responsables;
+pub mod constat_effectifs;
 pub mod honorabilite;
 pub mod listes_mairie;
 pub mod prevention;
@@ -446,6 +450,7 @@ pub mod accords_signature;
 pub mod accords_traduction;
 pub mod frm_moteur;
 mod frm_service;
+mod frm_relances;
 pub mod frm_anonyme;
 pub mod frm_resultats;
 pub mod frm_reponse;
@@ -588,9 +593,11 @@ pub use msg_m5::{
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::note_repo;
 pub mod cahier;
+mod plan_classe;
 pub mod cahier_c10;
 pub mod cahier_c2;
 mod cahier_c2_travaux;
+mod cahier_c2_pieces;
 pub mod cahier_c3;
 pub mod cahier_c4;
 pub mod cahier_c5;
@@ -843,6 +850,7 @@ pub mod postbac_pba5_suite;
 /// Socle 51, lots PBA0 et PBA1 : statut d'apprenant daté (périodes, journal, projection, reprise).
 pub mod ia_conversations;
 pub mod ia_commandes;
+pub mod ia_declaration;
 pub mod ia_documentation;
 pub mod ia_incidents;
 pub mod ia_exclusion;
@@ -886,6 +894,7 @@ pub mod suivi_so7;
 pub mod suivi_so9;
 /// Socle 36, lot SO11 : conservation, destruction à l'échéance, journal des destructions, rejeu.
 pub mod suivi_so11;
+pub mod suivi_so12;
 pub mod postbac_pba6;
 pub mod postbac_pba7;
 pub mod postbac_pba8;
@@ -1295,6 +1304,10 @@ mod stages_suivi;
 mod stages_visites;
 mod stages_college;
 mod stages_mobilite;
+mod stages_accueil;
+mod stages_avenants;
+mod stages_offres;
+mod stages_reprise;
 mod stages_pilotage;
 mod stages_reglementaire;
 #[allow(unused_imports)]
@@ -1682,6 +1695,8 @@ mod tests_imports_epreuves_csv;
 mod tests_stages_st1a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_stages_st1b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_offres;
 #[cfg(all(test, feature = "labo"))]
 mod tests_stages_convention;
 #[cfg(all(test, feature = "labo"))]
@@ -2195,6 +2210,8 @@ mod tests_ia_plans;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ia_commandes;
 #[cfg(all(test, feature = "labo"))]
+mod tests_ia_declaration;
+#[cfg(all(test, feature = "labo"))]
 mod tests_ia_documentation;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ia_copilote;
@@ -2268,6 +2285,8 @@ mod tests_suivi_so1;
 mod tests_suivi_so2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_suivi_so3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_so12;
 #[cfg(all(test, feature = "labo"))]
 mod tests_suivi_so4;
 #[cfg(all(test, feature = "labo"))]

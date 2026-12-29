@@ -42,6 +42,7 @@ data class LigneAppelExamen(
     @SerialName("sortie_le") val sortieLe: String? = null,
     @SerialName("copie_rendue") val copieRendue: Boolean = false,
     val mesures: List<String> = emptyList(),
+    @SerialName("retard_hors_delai") val retardHorsDelai: Boolean = false,
 )
 
 @Serializable

@@ -4,7 +4,7 @@
 use ent_types::internat_vie::ReglagesVieSaisieDto;
 use ent_web_api::{ParametreSuiviDto, ReglagesVisioDto};
 use ent_web_ui::{
-    AccesRefuse, Bouton, Case, ChampTexte, EnTetePage, LienBouton, Selection, Squelette, Variante,
+    AccesRefuse, Bouton, ChampTexte, EnTetePage, LienBouton, Selection, Squelette, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -104,8 +104,6 @@ fn BlocVisio() -> impl IntoView {
         let ouverture = RwSignal::new(r.ouverture_anticipee_min.to_string());
         let fermeture = RwSignal::new(r.fermeture_tolerance_min.to_string());
         let retard = RwSignal::new(r.retard_seuil_min.to_string());
-        let filigrane = RwSignal::new(r.filigrane);
-        let enregistrement = RwSignal::new(r.enregistrement_cours_permis);
         let valider = Callback::new(move |_: ()| {
             let saisie = || -> Result<ReglagesVisioDto, String> {
                 Ok(ReglagesVisioDto {
@@ -122,8 +120,8 @@ fn BlocVisio() -> impl IntoView {
                         60,
                     )?,
                     retard_seuil_min: entier(&retard.get_untracked(), "Retard", 1, 60)?,
-                    filigrane: filigrane.get_untracked(),
-                    enregistrement_cours_permis: enregistrement.get_untracked(),
+                    filigrane: r.filigrane,
+                    enregistrement_cours_permis: r.enregistrement_cours_permis,
                 })
             };
             match saisie() {
@@ -139,8 +137,6 @@ fn BlocVisio() -> impl IntoView {
                 <ChampTexte id="rv-ouverture" libelle="Salle ouverte avant le cours (minutes)" valeur=ouverture genre="number"/>
                 <ChampTexte id="rv-fermeture" libelle="Salle fermée après le cours (minutes)" valeur=fermeture genre="number"/>
                 <ChampTexte id="rv-retard" libelle="Élève compté en retard après (minutes)" valeur=retard genre="number"/>
-                <Case id="rv-filigrane" libelle="Nom de la personne en filigrane sur l'écran partagé" coche=filigrane/>
-                <Case id="rv-enregistrement" libelle="Autoriser l'enregistrement des cours" coche=enregistrement/>
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=valider>"Enregistrer la visio"</Bouton>
             </div>
         }

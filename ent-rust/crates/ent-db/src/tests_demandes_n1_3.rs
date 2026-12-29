@@ -2069,6 +2069,12 @@ async fn t_hse_alerte_fin_periode() {
             .signalees,
         1
     );
+    let (avis,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND kind = 'demandes.hse_rien_declare'")
+        .bind(w.etab())
+        .fetch_one(w.ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(avis >= 1, "le responsable de la file est prévenu dans l'ENT");
     assert_eq!(
         w.ent
             .alerter_hse_non_declarees(w.etab())

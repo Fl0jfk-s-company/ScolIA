@@ -1,0 +1,2 @@
+# Pièces jointes au cahier de textes (L31 ET8) : ouverture d’un fichier joint à un travail.
+POST /cahier/pieces/{id}/lien

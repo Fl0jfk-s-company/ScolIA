@@ -28,6 +28,7 @@ class EnvoisMobileTest {
         assertEquals("Choisissez la classe.", MessageATous.erreur("t", "x", false, true))
         assertNull(MessageATous.erreur("t", "x", true, true))
         assertEquals(listOf("valider", "annuler"), MessageATous.gestes("en_attente_validation").map { it.first })
+        assertEquals(listOf("annuler"), MessageATous.gestes("en_attente_validation", peutValider = false).map { it.first })
         assertEquals(emptyList(), MessageATous.gestes("terminee"))
         assertEquals(listOf(true, true, false), listOf("apercu", "en_attente_validation", "terminee").map(MessageATous::aRelire))
     }

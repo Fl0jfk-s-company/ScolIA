@@ -78,6 +78,7 @@ fun EcranConventionsStage(modele: AppModele, estEleve: Boolean) {
                 Ligne(p.eleve, ConventionsStage.detailAllocation(p), modifier = Modifier.testTag("allocation-${p.stageId}"))
             }
         }
+        OffresEtCandidatures(modele)
         Chargeur("conventions-stage", modele::sessionPerdue, {
             Lecture(client.mesConventionsStage(), false, System.currentTimeMillis())
         }) { liste, _ ->
@@ -120,6 +121,7 @@ private fun CarteConvention(modele: AppModele, c: MaConvention, estEleve: Boolea
         ) { Text("Recevoir mon lien de signature") }
     }
     message?.let { Text(it, Modifier.testTag("convention-message")) }
+    AvenantsDuStage(modele, c.stageId)
     MessageErreur(erreur)
     if (c.etat == "signee") AlerteStage(modele, c.stageId, estEleve, ConventionsStage.urgence(c))
 }

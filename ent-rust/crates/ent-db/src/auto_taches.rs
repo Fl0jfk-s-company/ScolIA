@@ -115,6 +115,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "cahier.resume_hebdomadaire",
+        24,
+        "Résumé du travail de la semaine envoyé aux familles le dimanche soir",
+        900,
+        true,
+    ),
+    t(
         "comptes.relances_activation",
         28,
         "Rappel des comptes invités jamais activés (trois puis dix jours après), fermeture des invitations sans suite",
@@ -144,6 +151,13 @@ pub const TACHES: &[TacheDeclaree] = &[
     ),
     // Le socle N1 (demandes) n'a pas de numéro : rattaché au 29 (à-faire), comme dans SOCLES.md.
     t(
+        "demandes.hse_non_declarees",
+        29,
+        "Heures accordées sans aucune séance déclarée à la fin de la période",
+        3600,
+        true,
+    ),
+    t(
         "demandes.ouverture",
         29,
         "Ouverture des démarches par défaut",
@@ -156,6 +170,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         "Effacement des demandes en fin de conservation",
         600,
         false,
+    ),
+    t(
+        "demandes.retards",
+        29,
+        "Avis au service quand une demande dépasse son délai",
+        3600,
+        true,
     ),
     t(
         "discipline.effacement_sanctions",
@@ -220,6 +241,7 @@ pub const TACHES: &[TacheDeclaree] = &[
         300,
         true,
     ),
+    t("formulaires.avis", 18, "Avis de publication et relances des formulaires", 3600, true),
     t(
         "inscriptions.accueil_envois",
         3,
@@ -371,6 +393,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         "Stages : en cours, terminés, évalués selon le calendrier",
         3600,
         false,
+    ),
+    t(
+        "stages.relances",
+        39,
+        "Stages : relances des familles (ouverture d'une période, élève sans lieu)",
+        3600,
+        true,
     ),
     t(
         "structure.fermetures_levees",

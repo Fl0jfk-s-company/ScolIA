@@ -606,6 +606,14 @@ impl PgEnt {
         .await
         .map_err(ecriture)?;
         let (assureur, contrat, chef_en_dernier) = params.unwrap_or((None, None, true));
+        let deliberation: Option<(String, chrono::NaiveDate)> = sqlx::query_as(
+            "SELECT deliberation_ref, deliberation_le FROM ent_stage_parametre
+              WHERE etablissement_id = $1 AND deliberation_ref IS NOT NULL AND deliberation_le IS NOT NULL",
+        )
+        .bind(etab)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(ecriture)?;
         let jour = jour_etab(&mut tx, etab).await?;
         let reglement = crate::stages_reglementaire::lire_reglement(&mut tx, etab, stage_id).await?;
         tx.commit().await.map_err(|_| introuvable())?;
@@ -681,6 +689,9 @@ impl PgEnt {
                 contrat.unwrap_or_default()
             ),
         );
+        if let Some((reference, le)) = deliberation {
+            donnee("etablissement.deliberation", format!("délibération {reference} du {}", jour_fr(le)));
+        }
         if let Some(m) = reglement.gratification_horaire_centimes {
             donnee(
                 "gratification",
@@ -1572,6 +1583,8 @@ impl PgEnt {
         base_url: &str,
     ) -> R<()> {
         let (_, circuit) = self.mon_signataire_etablissement(a, stage_id).await?;
+        self.exiger_signatures_non_suspendues(a.etablissement_id, stage_id)
+            .await?;
         self.signer_passkey_for_actor(a, ctx, defi_id, credential)
             .await?;
         self.suites_signature_stage(a.etablissement_id, circuit, base_url)
@@ -1579,6 +1592,20 @@ impl PgEnt {
     }
 
     // ─────────────── Lien public ───────────────
+
+    /// Une demande d'avenant en attente suspend les signatures (NST-19).
+    async fn exiger_signatures_non_suspendues(&self, etab: Uuid, stage: Uuid) -> R<()> {
+        let mut tx = tenant(self.pool(), etab).await?;
+        let attente = crate::stages_avenants::avenant_en_attente(&mut tx, etab, stage).await?;
+        fin(tx).await?;
+        if attente {
+            return Err(refus(
+                RefusMetier::Conflit,
+                "une demande de modification est en cours : la signature reprendra après la réponse de l'établissement",
+            ));
+        }
+        Ok(())
+    }
 
     /// Le signataire que désigne un jeton. Inconnu, expiré ou hors stages : même 404.
     async fn resoudre_lien_stage(&self, etab: Uuid, jeton: &str) -> R<(Uuid, Uuid, Uuid)> {
@@ -1666,7 +1693,8 @@ impl PgEnt {
         ctx: &ContexteSignature<'_>,
         base_url: &str,
     ) -> R<()> {
-        let (_, circuit, _) = self.resoudre_lien_stage(etab, jeton).await?;
+        let (_, circuit, stage) = self.resoudre_lien_stage(etab, jeton).await?;
+        self.exiger_signatures_non_suspendues(etab, stage).await?;
         self.externe_signer_code(etab, ctx, jeton, b.defi_id, b.code.trim())
             .await?;
         // La signature est acquise : un envoi en échec ensuite ne doit pas la faire croire perdue.

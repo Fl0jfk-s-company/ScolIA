@@ -785,6 +785,8 @@ pub(crate) async fn avis_demande(
         "hse_decidee" => ("demandes.terminee", "Réponse à votre demande", format!("Votre demande {numero} a reçu une décision."), false),
         "repro_prete" => ("demandes.complement_demande", "Réponse à votre demande", format!("Votre demande {numero} est prête."), false),
         "transferee" => ("demandes.deposee", "Nouvelle demande", format!("La demande {numero} attend votre service."), true),
+        "en_retard" => ("demandes.en_retard", "Demande en retard", format!("La demande {numero} a dépassé son délai."), true),
+        "hse_rien_declare" => ("demandes.hse_rien_declare", "Heures sans séance déclarée", format!("Demande {numero} : la période est finie et aucune séance n'est déclarée."), true),
         _ => return Ok(()),
     };
     let (file_id, demandeur, attribuee): (Uuid, Option<Uuid>, Option<Uuid>) = sqlx::query_as(
@@ -796,8 +798,27 @@ pub(crate) async fn avis_demande(
     .await?;
     // La personne visée n'est jamais prévenue, même membre du service ou attributaire (R-DM47).
     let vises = if vers_service { crate::demandes_prise::vises_de(&mut *conn, etab, demande).await? } else { vec![] };
+    // Un retard s'adresse au responsable de la file (et à l'agent qui l'a prise), pas à tout le service.
+    let au_responsable = matches!(evenement, "en_retard" | "hse_rien_declare");
     let mut personnes: Vec<Uuid> = if !vers_service {
         demandeur.into_iter().collect()
+    } else if au_responsable {
+        let jour = jour_metier(&mut *conn, etab).await?;
+        let g = charger_graphe(&mut *conn, etab, jour).await?;
+        let membres = g.membres_hors(file_id, &vises);
+        let mut l: Vec<Uuid> = membres.iter().filter(|m| m.responsable).map(|m| m.personne_id).collect();
+        if l.is_empty() {
+            l = membres.iter().map(|m| m.personne_id).collect();
+        }
+        if let Some(agent) = attribuee {
+            let a: Vec<(Uuid,)> = sqlx::query_as("SELECT personne_id FROM ent_agent WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(agent)
+                .fetch_all(&mut *conn)
+                .await?;
+            l.extend(a.into_iter().map(|(p,)| p));
+        }
+        l
     } else if let Some(agent) = attribuee {
         sqlx::query_as::<_, (Uuid,)>("SELECT personne_id FROM ent_agent WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)

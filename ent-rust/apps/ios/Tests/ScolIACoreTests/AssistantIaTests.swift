@@ -130,6 +130,23 @@ final class AssistantIaTests: XCTestCase {
         XCTAssertEqual(String(data: s.recues[0].corps ?? Data(), encoding: .utf8), #"{"consigne":"Dites oui","fil_id":"f1"}"#)
     }
 
+    func testLaDemandeDeCarteEstCompleteOuDitCeQuiManque() {
+        guard case .prete(let corps) = AbsenceAnnoncee.demande(eleve: "e1", appelant: "u1", debut: "2026-12-29", fin: "2026-12-29", moment: "matin", motif: "autre") else {
+            return XCTFail("demande attendue")
+        }
+        XCTAssertEqual(corps.parametres.count, 6)
+        guard case .manque = AbsenceAnnoncee.demande(eleve: "e1", appelant: "u1", debut: "2026-12-29", fin: "2026-12-30", moment: "matin", motif: "autre") else {
+            return XCTFail("une demi-journée sur deux jours est refusée")
+        }
+        XCTAssertFalse(AbsenceAnnoncee.ouverte([]))
+    }
+
+    func testLAppelDicteNePointeQueCeQuiEstComplet() {
+        let p = PropositionAppelIa(marques: [MarqueDicteeIa(eleveId: "1", nom: "A", etat: "absent"), MarqueDicteeIa(eleveId: "2", nom: "B", etat: "retard")], ambigus: ["C ou D"])
+        XCTAssertEqual(AppelDicte.applicables(p).map(\.eleveId), ["1"])
+        XCTAssertEqual(AppelDicte.reste(p).count, 1)
+    }
+
     func testLAssistantSeMontreAuPersonnelAvecLeDroitSeulement() {
         let droit = [Droit(action: "ia.utiliser", portee: "etablissement")]
         XCTAssertTrue(Capacites.espace(me: me("prof"), droits: droit).contient(.assistantIa))
@@ -154,6 +171,9 @@ final class AssistantIaTests: XCTestCase {
             "conversation": { _ = try await $0.conversationIa(u) },
             "brouillon": { _ = try await $0.brouillonIa(u) },
             "confirmation": { _ = try await $0.confirmerBrouillonIa(u) },
+            "appel_dicte": { _ = try await $0.dicterAppelIa(appelId: u, texte: "Léo absent") },
+            "declaration": { _ = try await $0.lireAbsenceIa("Léo sera absent demain matin") },
+            "preparation": { _ = try await $0.preparerBrouillonIa(PreparerBrouillonIaBody(commande: AbsenceAnnoncee.commande, parametres: [])) },
         ])
     }
 }

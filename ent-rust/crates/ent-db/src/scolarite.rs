@@ -960,8 +960,8 @@ impl PgEnt {
             ok.ok_or(EntDbError::SaisieInvalide("MEF inconnu"))?;
         }
         // Scolarisation qui couvre l'année (à défaut, l'élève n'est pas scolarisé cette année-là).
-        let scol: Option<(Uuid,)> = sqlx::query_as(
-            "SELECT id FROM ent_eleve_scolarisation
+        let scol: Option<(Uuid, Option<NaiveDate>)> = sqlx::query_as(
+            "SELECT id, date_sortie FROM ent_eleve_scolarisation
              WHERE etablissement_id = $1 AND eleve_id = $2
                AND date_entree < $4 AND (date_sortie IS NULL OR date_sortie > $3)
              ORDER BY date_entree DESC LIMIT 1",
@@ -972,7 +972,7 @@ impl PgEnt {
         .bind(fin)
         .fetch_optional(&mut *tx)
         .await?;
-        let (scolarisation_id,) =
+        let (scolarisation_id, sortie) =
             scol.ok_or(EntDbError::ConflitDossier("l'élève n'est pas scolarisé sur cette année"))?;
         let existante: Option<(Uuid,)> = sqlx::query_as(
             "SELECT id FROM ent_eleve_inscription WHERE etablissement_id = $1 AND eleve_id = $2
@@ -1021,7 +1021,8 @@ impl PgEnt {
                 .bind(cmd.etat.code())
                 .bind(cmd.redoublement)
                 .bind(debut)
-                .bind(fin)
+                // Départ déjà enregistré en cours d'année : l'inscription s'arrête ce jour-là, l'effectif aussi.
+                .bind(sortie.map_or(fin, |s| s.min(fin)))
                 .bind(&cmd.source)
                 .bind(cmd.acteur)
                 .execute(&mut *tx)

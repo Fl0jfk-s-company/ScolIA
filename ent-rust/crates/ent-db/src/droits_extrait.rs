@@ -780,6 +780,11 @@ fn regles_personne(code: &str) -> Vec<Regle> {
                     "updated_at",
                 ],
             ),
+            regle_cols(
+                "ent_personne_pcs",
+                "x.personne_id = p.personne",
+                &["code", "profession", "saisi_le"],
+            ),
             // Les liens de la personne avec des élèves : ses propres liens, jamais ceux d'un autre responsable.
             regle_cols(
                 "ent_eleve_lien",

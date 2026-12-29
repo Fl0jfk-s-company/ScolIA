@@ -4,6 +4,11 @@ use ent_types::ia::*;
 
 use crate::{ApiClient, ApiError, Methode};
 
+#[derive(serde::Deserialize)]
+struct MessagePrepareEtape {
+    brouillon_id: uuid::Uuid,
+}
+
 fn corps<T: serde::Serialize>(valeur: &T) -> Result<Option<serde_json::Value>, ApiError> {
     serde_json::to_value(valeur)
         .map(Some)
@@ -172,6 +177,72 @@ impl ApiClient {
             .await
     }
 
+    /// `GET /ia/plans` : mes enchaînements encore en cours.
+    pub async fn ia_plans(&self) -> Result<Vec<PlanIaDto>, ApiError> {
+        self.appel(Methode::Get, "/ia/plans", None).await
+    }
+
+    pub async fn ia_plan(&self, id: uuid::Uuid) -> Result<PlanIaDto, ApiError> {
+        self.appel(Methode::Get, &format!("/ia/plans/{id}"), None)
+            .await
+    }
+
+    /// `POST /ia/plans` : un enchaînement de 2 à 5 actions ; rien n'est préparé ni exécuté.
+    pub async fn ia_plan_creer(&self, b: &NouveauPlanIaBody) -> Result<PlanIaDto, ApiError> {
+        self.appel(Methode::Post, "/ia/plans", corps(b)?).await
+    }
+
+    /// `POST /ia/plans/{id}/etapes/{rang}` : ici pour arrêter (`abandonnee`).
+    pub async fn ia_plan_arreter(&self, id: uuid::Uuid, rang: i32) -> Result<PlanIaDto, ApiError> {
+        let b = EtapePlanIaBody {
+            vers: "abandonnee".into(),
+        };
+        self.appel(
+            Methode::Post,
+            &format!("/ia/plans/{id}/etapes/{rang}"),
+            corps(&b)?,
+        )
+        .await
+    }
+
+    /// Enregistre le message d'une étape comme brouillon de messagerie et prépare sa carte ; rend l'identifiant de la carte.
+    /// Si la carte est refusée, le brouillon de messagerie est retiré.
+    pub async fn ia_plan_preparer_message(
+        &self,
+        plan: uuid::Uuid,
+        rang: i32,
+        fil: uuid::Uuid,
+        texte: &str,
+    ) -> Result<uuid::Uuid, ApiError> {
+        #[derive(serde::Deserialize)]
+        struct Id {
+            id: uuid::Uuid,
+        }
+        let b: Id = self
+            .appel(
+                Methode::Post,
+                "/messagerie/brouillons",
+                Some(serde_json::json!({ "fil_id": fil, "corps": texte })),
+            )
+            .await?;
+        let carte: Result<MessagePrepareEtape, ApiError> = self
+            .appel(
+                Methode::Post,
+                &format!("/ia/plans/{plan}/etapes/{rang}/preparer"),
+                Some(
+                    serde_json::json!({ "parametres": [{ "nom": "brouillon_id", "uuid": b.id }] }),
+                ),
+            )
+            .await;
+        match carte {
+            Ok(c) => Ok(c.brouillon_id),
+            Err(e) => {
+                let _ = self.supprimer_brouillon(b.id).await;
+                Err(e)
+            }
+        }
+    }
+
     /// `POST /ia/documents/rechercher` : recherche seule (sans modèle) dans les documents publiés pour moi.
     pub async fn ia_documents_rechercher(
         &self,
@@ -309,6 +380,34 @@ impl ApiClient {
     /// `GET /ia/consommation` : mon quota du jour et le plafond du mois.
     pub async fn ia_consommation(&self) -> Result<ConsommationIaDto, ApiError> {
         self.appel(Methode::Get, "/ia/consommation", None).await
+    }
+
+    /// `POST /ia/assiduite/declaration` : ce que l'ENT lit dans la phrase. Rien n'est écrit.
+    pub async fn ia_lire_absence(
+        &self,
+        texte: String,
+    ) -> Result<PropositionAbsenceIaDto, ApiError> {
+        let b = corps(&PhraseAbsenceIaBody { texte })?;
+        self.appel(Methode::Post, "/ia/assiduite/declaration", b)
+            .await
+    }
+
+    /// `POST /ia/assiduite/appel` : ce que l'ENT lit dans l'appel dicté. Rien n'est écrit.
+    pub async fn ia_dicter_appel(
+        &self,
+        appel_id: uuid::Uuid,
+        texte: String,
+    ) -> Result<PropositionAppelIaDto, ApiError> {
+        let b = corps(&DicterAppelIaBody { appel_id, texte })?;
+        self.appel(Methode::Post, "/ia/assiduite/appel", b).await
+    }
+
+    /// `POST /ia/brouillons` : prépare la carte à confirmer.
+    pub async fn ia_preparer_brouillon(
+        &self,
+        b: &PreparerBrouillonIaBody,
+    ) -> Result<BrouillonPrepareIaDto, ApiError> {
+        self.appel(Methode::Post, "/ia/brouillons", corps(b)?).await
     }
 
     /// `GET /ia/brouillons/{id}` : l'aperçu d'un brouillon, rédigé par le serveur.
