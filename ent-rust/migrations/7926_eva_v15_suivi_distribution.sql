@@ -20,4 +20,13 @@ CREATE TABLE IF NOT EXISTS eva_v15_remise (
 );
 CREATE INDEX IF NOT EXISTS eva_v15_remise_bulletin_idx ON eva_v15_remise (etablissement_id, bulletin_id);
 
-SELECT public.ent_rls_poser(ARRAY['eva_v15_ouverture', 'eva_v15_remise']);
+-- Relances envoyées : la règle « une par semaine au plus » se lit ici, à l'heure du serveur métier.
+CREATE TABLE IF NOT EXISTS eva_v15_relance (
+    etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
+    bulletin_id UUID NOT NULL REFERENCES ent_bulletin (id) ON DELETE CASCADE,
+    user_id UUID NOT NULL,
+    relance_le TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (bulletin_id, user_id, relance_le)
+);
+
+SELECT public.ent_rls_poser(ARRAY['eva_v15_ouverture', 'eva_v15_remise', 'eva_v15_relance']);

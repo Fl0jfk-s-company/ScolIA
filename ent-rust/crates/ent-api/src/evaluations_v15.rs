@@ -15,6 +15,7 @@ use ent_types::evaluations_v15::{
     AnnulerProgrammationBody, ControleBulletinsDto, ControlerBulletinsBody, DuplicataBody, EleveArchiveDto,
     GuichetEleveDto, LotImpressionDto, ProduireLotBody, ProgrammationDto, ProgrammerPublicationBody,
     RechercheArchivesBody, RegistreBody, RegistreDto,
+    AjoutDestinatairesDto, NonOuvertsBulletinsDto, RelanceBulletinsDto, RemiseBulletinBody,
 };
 use serde::Deserialize;
 use uuid::Uuid;

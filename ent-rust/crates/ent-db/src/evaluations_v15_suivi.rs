@@ -24,7 +24,7 @@ const NON_OUVERTS: &str = "
         SELECT DISTINCT ON (b.eleve_id) b.id, b.eleve_id, b.publie_le
           FROM ent_bulletin b
           JOIN ent_eleve e ON e.etablissement_id = b.etablissement_id AND e.id = b.eleve_id
-         WHERE b.etablissement_id = $1 AND b.periode_id = $3 AND b.statut = 'publie' AND e.classe_id = $2
+         WHERE b.etablissement_id = $1 AND b.periode_id = $3 AND b.statut = 'publie' AND b.eleve_id = ANY($2)
          ORDER BY b.eleve_id, b.version DESC)
     SELECT c.id, c.eleve_id, e.nom, e.prenom, c.publie_le, d.qualite, d.user_id,
            COALESCE(NULLIF(btrim(u.display_name), ''), u.email)
@@ -54,6 +54,11 @@ async fn bulletin_publie(conn: &mut PgConnection, etab: Uuid, bulletin: Uuid) ->
 }
 
 impl PgEnt {
+    async fn v15_eleves_de(&self, etab: Uuid, classe: Uuid, periode: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+        let p = self.eva_periode(etab, periode).await?;
+        Ok(self.eva_effectif(etab, Some(classe), None, p.date_debut, p.date_fin).await?.into_iter().map(|e| e.0).collect())
+    }
+
     /// Première ouverture par un destinataire figé ; sans effet pour toute autre personne.
     pub(crate) async fn v15_noter_ouverture(&self, etab: Uuid, user: Uuid, bulletin: Uuid) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -105,8 +110,9 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<NonOuvertsBulletinsDto, EntDbError> {
         self.v15_exiger_secretariat(etab, acteur, role).await?;
+        let ids = self.v15_eleves_de(etab, classe, periode).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let rows: Vec<Ligne> = sqlx::query_as(NON_OUVERTS).bind(etab).bind(classe).bind(periode).fetch_all(&mut *tx).await.map_err(db)?;
+        let rows: Vec<Ligne> = sqlx::query_as(NON_OUVERTS).bind(etab).bind(&ids).bind(periode).fetch_all(&mut *tx).await.map_err(db)?;
         let mut lignes = Vec::new();
         let mut masques = 0u32;
         for (bulletin_id, eleve_id, nom, prenom, publie_le, qualite, _, destinataire) in rows {
@@ -140,8 +146,9 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<RelanceBulletinsDto, EntDbError> {
         self.v15_exiger_secretariat(etab, acteur, role).await?;
+        let ids = self.v15_eleves_de(etab, classe, periode).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let rows: Vec<Ligne> = sqlx::query_as(NON_OUVERTS).bind(etab).bind(classe).bind(periode).fetch_all(&mut *tx).await.map_err(db)?;
+        let rows: Vec<Ligne> = sqlx::query_as(NON_OUVERTS).bind(etab).bind(&ids).bind(periode).fetch_all(&mut *tx).await.map_err(db)?;
         let mut relances = 0u32;
         for (bulletin_id, eleve, _, _, publie_le, qualite, user, _) in rows {
             if publie_le.is_none_or(|p| maintenant - p < Duration::days(DELAI_RELANCE_JOURS)) {
@@ -152,12 +159,12 @@ impl PgEnt {
                 continue;
             }
             let recente: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2
-                   AND eleve_id = $3 AND kind = 'bulletin_non_ouvert' AND created_at > $4)",
+                "SELECT EXISTS (SELECT 1 FROM eva_v15_relance WHERE etablissement_id = $1 AND bulletin_id = $2
+                   AND user_id = $3 AND relance_le > $4)",
             )
             .bind(etab)
+            .bind(bulletin_id)
             .bind(user)
-            .bind(eleve)
             .bind(maintenant - Duration::days(DELAI_RELANCE_JOURS))
             .fetch_one(&mut *tx)
             .await
@@ -176,7 +183,7 @@ impl PgEnt {
                     corps: "Un bulletin publié n'a pas encore été ouvert. Vous le trouverez dans votre espace.",
                     eleve_id: Some(eleve),
                     notification_id: None,
-                    source_type: "bulletin",
+                    source_type: "systeme",
                     source_id: bulletin_id,
                     cle_dedup: format!("bul:{bulletin_id}:{user}:{evenement}"),
                     droit_requis: Some("lien"),
@@ -187,6 +194,14 @@ impl PgEnt {
                 maintenant,
             )
             .await?;
+            sqlx::query("INSERT INTO eva_v15_relance (etablissement_id, bulletin_id, user_id, relance_le) VALUES ($1, $2, $3, $4)")
+                .bind(etab)
+                .bind(bulletin_id)
+                .bind(user)
+                .bind(maintenant)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
             relances += 1;
         }
         tx.commit().await.map_err(db)?;

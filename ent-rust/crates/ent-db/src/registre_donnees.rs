@@ -3017,6 +3017,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("eva_v15_programmation", "evaluations_pedagogie", Portee::Etablissement),
     t("eva_v15_registre", "evaluations_pedagogie", Portee::Etablissement).fichiers(Fichiers::Objet),
     t("eva_v15_registre_piece", "evaluations_pedagogie", Portee::Etablissement).perso(),
+    t("eva_v15_relance", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("eva_v15_remise", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("eva_v15_transfert", "evaluations_pedagogie", Portee::Etablissement).perso().fichiers(Fichiers::Objet),
     t("lsl_appreciation_annuelle", "evaluations_pedagogie", Portee::Etablissement).export().perso(),

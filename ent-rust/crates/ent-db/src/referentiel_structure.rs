@@ -158,6 +158,38 @@ pub const NIVEAUX_NATIONAUX: [(&str, &str, &str, i16, Option<i16>); 7] = [
     ("TERM", "Terminale", "Tle", 7, None),
 ];
 
+/// Niveaux du post-bac (BTS et prépas), installés seulement pour un établissement qui a de telles classes.
+pub const NIVEAUX_POSTBAC: [(&str, &str, &str, i16, Option<i16>); 4] = [
+    ("BTS1", "BTS 1re année", "BTS1", 8, None),
+    ("BTS2", "BTS 2e année", "BTS2", 9, None),
+    ("CPGE1", "Prépa 1re année", "CPGE1", 10, None),
+    ("CPGE2", "Prépa 2e année", "CPGE2", 11, None),
+];
+
+/// Filière post-bac d'un code de niveau (« BTS » ou « CPGE »), vide pour le secondaire : on ne passe pas de l'une à l'autre.
+pub(crate) fn filiere_postbac(code: &str) -> &'static str {
+    if code.starts_with("BTS") {
+        "BTS"
+    } else if code.starts_with("CPGE") {
+        "CPGE"
+    } else {
+        ""
+    }
+}
+
+/// Année (1 ou 2) d'une classe post-bac d'après son code : chiffre final (« SIO2 »), sinon l'usage des prépas
+/// scientifiques (MP, PC, PSI, PT en 2e année). Au moindre doute, rien : la direction choisit le niveau à la main.
+pub fn annee_postbac(code: &str) -> Option<u8> {
+    let c: String = code.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_uppercase();
+    match c.chars().last()? {
+        '1' => Some(1),
+        '2' => Some(2),
+        _ if ["MPSI", "PCSI", "PTSI", "MP2I", "HK", "ECG", "BCPST"].contains(&c.as_str()) => Some(1),
+        _ if ["MP", "MPI", "PC", "PSI", "PT", "KH"].contains(&c.as_str()) => Some(2),
+        _ => None,
+    }
+}
+
 /// Code de niveau national correspondant au texte `niveau` historique (« 4e » → « 4EME »).
 pub fn code_niveau_de_texte(niveau: &str) -> Option<&'static str> {
     NIVEAUX_NATIONAUX
@@ -385,6 +417,53 @@ impl PgEnt {
             .bind(a.etablissement_id)
             .bind(code)
             .bind(court)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            lies += r.rows_affected() as i64;
+        }
+        // Post-bac : le texte « BTS » ou « CPGE » ne dit pas l'année ; la classe de BTS la porte, sinon son code.
+        let postbac: Vec<(Uuid, String, String, Option<i16>)> = sqlx::query_as(
+            "SELECT c.id, upper(btrim(c.niveau)), c.code, b.annee_formation
+               FROM ent_classe c
+               LEFT JOIN ent_bts_classe b ON b.etablissement_id = c.etablissement_id AND b.classe_id = c.id
+              WHERE c.etablissement_id = $1 AND c.niveau_id IS NULL AND upper(btrim(c.niveau)) IN ('BTS', 'CPGE')",
+        )
+        .bind(a.etablissement_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for (code, libelle, court, ordre, cycle) in NIVEAUX_POSTBAC {
+            if !postbac.iter().any(|p| p.1 == filiere_postbac(code)) {
+                continue;
+            }
+            let r = sqlx::query(
+                "INSERT INTO ent_niveau (id, etablissement_id, code, libelle, libelle_court, ordre, cycle, source)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,'nomenclature') ON CONFLICT DO NOTHING",
+            )
+            .bind(Uuid::new_v4())
+            .bind(a.etablissement_id)
+            .bind(code)
+            .bind(libelle)
+            .bind(court)
+            .bind(ordre)
+            .bind(cycle)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            crees += r.rows_affected() as i64;
+        }
+        for (classe, filiere, code_classe, annee) in &postbac {
+            let Some(annee) = annee.map(|a| a as u8).or_else(|| annee_postbac(code_classe)) else {
+                continue;
+            };
+            let r = sqlx::query(
+                "UPDATE ent_classe c SET niveau_id = n.id FROM ent_niveau n
+                  WHERE c.etablissement_id = $1 AND c.id = $2 AND n.etablissement_id = $1 AND n.code = $3",
+            )
+            .bind(a.etablissement_id)
+            .bind(classe)
+            .bind(format!("{filiere}{annee}"))
             .execute(&mut *tx)
             .await
             .map_err(db)?;
