@@ -17,6 +17,7 @@ pub mod rdv;
 pub mod rdv_creation;
 mod rdv_fiche;
 pub mod reunions;
+mod reunions_complements;
 pub mod salles;
 pub mod salles_actions;
 pub mod salles_formulaire;

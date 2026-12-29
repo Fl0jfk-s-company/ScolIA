@@ -147,7 +147,7 @@ async fn rencontre_ouverte(
             role,
             NouvelleRencontre {
                 titre: "AG0".into(),
-                classe_id: c4b,
+                classe_id: c4b, en_visio: false
             },
         )
         .await

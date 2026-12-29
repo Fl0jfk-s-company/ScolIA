@@ -758,11 +758,11 @@ async fn rencontres_parents_professeurs_de_bout_en_bout() {
     let tom = cast.parent_tom.user_id;
     // Droits : un parent ne crée pas de rencontre.
     assert!(matches!(
-        ent.creer_rencontre(etab, lea, "parent", NouvelleRencontre { titre: "x".into(), classe_id: c4b }).await,
+        ent.creer_rencontre(etab, lea, "parent", NouvelleRencontre { titre: "x".into(), classe_id: c4b, en_visio: false }).await,
         Err(EntDbError::Forbidden)
     ));
     let r = ent
-        .creer_rencontre(etab, adm, role, NouvelleRencontre { titre: "Rencontres 4B".into(), classe_id: c4b })
+        .creer_rencontre(etab, adm, role, NouvelleRencontre { titre: "Rencontres 4B".into(), classe_id: c4b, en_visio: false })
         .await
         .unwrap();
     assert_eq!(r.statut, "brouillon");
@@ -855,7 +855,7 @@ async fn rendez_vous_une_seule_famille_l_emporte() {
     // Deux familles de 4B : Harry (parent_lea) et Ginny / Ron (parent Weasley).
     let Some(wea) = cast.parent_weasley.clone() else { return eprintln!("skip: pas de parent Weasley") };
     let ginny = cast.eleve_ginny_id.unwrap();
-    let r = ent.creer_rencontre(etab, adm, role, NouvelleRencontre { titre: "Concurrence".into(), classe_id: c4b }).await.unwrap();
+    let r = ent.creer_rencontre(etab, adm, role, NouvelleRencontre { titre: "Concurrence".into(), classe_id: c4b, en_visio: false }).await.unwrap();
     ent.ajouter_creneaux(etab, adm, role, r.id, NouveauxCreneaux { enseignant_user_id: cast.prof.user_id, debut: demain_9h(), duree_minutes: 10, nombre: 1 })
         .await
         .unwrap();

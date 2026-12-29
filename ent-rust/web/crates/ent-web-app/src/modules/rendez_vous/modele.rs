@@ -24,6 +24,7 @@ pub fn composer_rencontre(titre: &str, classe_id: &str) -> Result<NouvelleRencon
     Ok(NouvelleRencontreBody {
         titre: titre.to_string(),
         classe_id,
+        en_visio: false,
     })
 }
 

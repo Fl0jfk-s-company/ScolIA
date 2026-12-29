@@ -2473,6 +2473,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_reservation", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_retard", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_reunion", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
+    t("ent_reunion_delai", "emploi_du_temps_structure", Portee::Etablissement),
     t("ent_reunion_point", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_reunion_presence", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_reunion_suite", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),

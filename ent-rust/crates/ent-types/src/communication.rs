@@ -176,6 +176,8 @@ pub struct RencontreDto {
     pub classe_libelle: String,
     /// `brouillon` | `ouverte` | `close`.
     pub statut: String,
+    #[serde(default)]
+    pub en_visio: bool,
     pub nb_creneaux: i64,
     pub nb_reserves: i64,
 }
@@ -184,6 +186,8 @@ pub struct RencontreDto {
 pub struct NouvelleRencontreBody {
     pub titre: String,
     pub classe_id: Uuid,
+    #[serde(default)]
+    pub en_visio: bool,
 }
 
 /// `POST /rencontres/{id}/creneaux/classe` : tous les enseignants de la classe.
@@ -237,6 +241,8 @@ pub struct CreneauVuDto {
     pub fin: DateTime<Utc>,
     /// `libre` | `reserve_par_moi` | `indisponible`.
     pub etat: String,
+    #[serde(default)]
+    pub en_visio: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -50,6 +50,28 @@ impl ApiClient {
         .await
     }
 
+    pub async fn reunion_relancer(&self, id: Uuid) -> Result<ReunionDetail, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/reunions/{id}/relancer"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn reunion_delais(&self) -> Result<Vec<DelaiReunion>, ApiError> {
+        self.appel(Methode::Get, "/agenda/reunion-delais", None)
+            .await
+    }
+
+    pub async fn reunion_delai_regler(
+        &self,
+        d: &DelaiReunion,
+    ) -> Result<Vec<DelaiReunion>, ApiError> {
+        self.appel(Methode::Put, "/agenda/reunion-delais", Some(corps(d)?))
+            .await
+    }
+
     pub async fn reunion_emarger(&self, id: Uuid) -> Result<ReunionDetail, ApiError> {
         self.appel(
             Methode::Post,

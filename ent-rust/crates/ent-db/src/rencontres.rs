@@ -155,13 +155,15 @@ pub struct Rencontre {
     pub classe_id: Uuid,
     pub classe_libelle: String,
     pub statut: String,
+    /// La soirée se tient en visio : les familles peuvent rejoindre la salle depuis leur créneau.
+    pub en_visio: bool,
     pub nb_creneaux: i64,
     pub nb_reserves: i64,
     pub created_at: DateTime<Utc>,
 }
 
 const SELECT_RENCONTRE: &str = "SELECT r.id, r.titre, r.classe_id, c.libelle AS classe_libelle,
-        r.statut,
+        r.statut, r.en_visio,
         (SELECT count(*) FROM ent_creneau_rdv k
           WHERE k.etablissement_id = r.etablissement_id AND k.rencontre_id = r.id) AS nb_creneaux,
         (SELECT count(*) FROM ent_creneau_rdv k
@@ -175,6 +177,8 @@ const SELECT_RENCONTRE: &str = "SELECT r.id, r.titre, r.classe_id, c.libelle AS 
 pub struct NouvelleRencontre {
     pub titre: String,
     pub classe_id: Uuid,
+    #[serde(default)]
+    pub en_visio: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -202,6 +206,7 @@ pub struct CreneauVu {
     /// `libre`, `reserve_par_moi`, `reserve_pour_cet_enfant` (pris par l'autre responsable du même
     /// foyer, sans son nom, RD-03) ou `indisponible` (pris par une autre famille, ou bloqué).
     pub etat: String,
+    pub en_visio: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -277,14 +282,15 @@ impl PgEnt {
         }
         let id = Uuid::new_v4();
         sqlx::query(
-            "INSERT INTO ent_rencontre (id, etablissement_id, titre, classe_id, cree_par)
-             VALUES ($1,$2,$3,$4,$5)",
+            "INSERT INTO ent_rencontre (id, etablissement_id, titre, classe_id, cree_par, en_visio)
+             VALUES ($1,$2,$3,$4,$5,$6)",
         )
         .bind(id)
         .bind(etab)
         .bind(&titre)
         .bind(n.classe_id)
         .bind(acteur)
+        .bind(n.en_visio)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -756,6 +762,7 @@ impl PgEnt {
                             "indisponible"
                         }
                         .to_string(),
+                        en_visio: r.en_visio,
                     })
                     .collect(),
             })

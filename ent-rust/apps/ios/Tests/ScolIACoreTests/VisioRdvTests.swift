@@ -4,7 +4,7 @@ import XCTest
 /// Visioconférence d'un rendez-vous (socle 33, VI1c), miroir de `VisioRdvTest.kt`.
 final class VisioRdvTests: XCTestCase {
     func creneau(_ etat: String = "reserve_par_moi") -> CreneauVu {
-        CreneauVu(id: "c1", debut: "2026-12-21T17:00:00Z", fin: "2026-12-21T17:15:00Z", etat: etat)
+        CreneauVu(id: "c1", debut: "2026-12-21T17:00:00Z", fin: "2026-12-21T17:15:00Z", etat: etat, enVisio: true)
     }
 
     func instant(_ s: String) -> Date { ISO8601DateFormatter().date(from: s)! }

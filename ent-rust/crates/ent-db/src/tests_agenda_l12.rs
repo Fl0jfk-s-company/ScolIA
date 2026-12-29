@@ -4,7 +4,9 @@ use super::*;
 use crate::tests_agenda_ag0::labo;
 use ent_auth::Role;
 use ent_types::agenda::NouvelEvenement;
-use ent_types::agenda_reunion::{DemandeConvocation, NouvelleReunion, OrdreDuJour, SaisiePoint};
+use ent_types::agenda_reunion::{
+    DelaiReunion, DemandeConvocation, NouvelleReunion, OrdreDuJour, SaisiePoint,
+};
 use uuid::Uuid;
 
 #[tokio::test]
@@ -118,6 +120,7 @@ async fn ag7_reunion_creee_convoquee_et_fermee_aux_familles() {
     // La confirmation porte le nombre lu à l'écran : un nombre faux est refusé.
     let faux = DemandeConvocation {
         nb_destinataires: r.nb_destinataires + 1,
+        urgence_motif: None,
     };
     assert!(ent
         .reunion_convoquer(etab, dir, role, r.id, faux)
@@ -125,12 +128,54 @@ async fn ag7_reunion_creee_convoquee_et_fermee_aux_familles() {
         .is_err());
     let juste = DemandeConvocation {
         nb_destinataires: r.nb_destinataires,
+        urgence_motif: None,
+    };
+    // R-AG10 : un délai réglé à 30 jours, avec urgence à 3, exige un motif pour une réunion dans 9 jours.
+    ent.reunion_delai_regler(
+        etab,
+        dir,
+        role,
+        DelaiReunion {
+            type_reunion: "equipe".into(),
+            delai_jours: 30,
+            urgence_jours: Some(3),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(ent
+        .reunion_delai_regler(
+            etab,
+            prof,
+            "prof",
+            DelaiReunion {
+                type_reunion: "equipe".into(),
+                delai_jours: 0,
+                urgence_jours: None,
+            },
+        )
+        .await
+        .is_err());
+    assert!(ent
+        .reunion_convoquer(etab, dir, role, r.id, juste.clone())
+        .await
+        .is_err());
+    let juste = DemandeConvocation {
+        urgence_motif: Some("Situation de la classe".into()),
+        ..juste
     };
     let c = ent
         .reunion_convoquer(etab, dir, role, r.id, juste)
         .await
         .unwrap();
     assert!(c.convoquee_le.is_some());
+    let delai = c.delai.clone().expect("délai réglé");
+    assert!(!delai.respecte);
+    assert_eq!(delai.urgence_motif.as_deref(), Some("Situation de la classe"));
+    // Relance des sans réponse : une fois, pas deux le même jour.
+    assert_eq!(c.sans_reponse, 1);
+    ent.reunion_relancer(etab, dir, role, r.id).await.unwrap();
+    assert!(ent.reunion_relancer(etab, dir, role, r.id).await.is_err());
     assert!(ent
         .reunion_lire(etab, cast.parent_lea.user_id, "parent", r.id)
         .await
