@@ -216,7 +216,7 @@ fn FormulaireBillet(ecriture: Ecriture) -> impl IntoView {
     let eleve = RwSignal::new(None::<(Uuid, String)>);
     let heure = RwSignal::new(String::new());
     let minutes = RwSignal::new(String::new());
-    let motif = RwSignal::new("transport".to_string());
+    let motif = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
     let soumettre = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
@@ -235,8 +235,12 @@ fn FormulaireBillet(ecriture: Ecriture) -> impl IntoView {
                 return;
             }
         };
-        erreur.set(None);
         let code = motif.get_untracked();
+        if code.is_empty() {
+            erreur.set(Some("Choisissez le motif.".into()));
+            return;
+        }
+        erreur.set(None);
         ecriture.lancer(async move {
             let v = crate::noyau::session::client()
                 .retard_enregistrer_billet(id, h, &code, m)
@@ -263,7 +267,8 @@ fn FormulaireBillet(ecriture: Ecriture) -> impl IntoView {
             }}
             <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
                 <ChampTexte id="ret-heure" libelle="Heure d'arrivée" valeur=heure aide="Format 08:20." requis=true/>
-                <Selection id="ret-motif" libelle="Motif" valeur=motif options=options_motifs()/>
+                <Selection id="ret-motif" libelle="Motif" valeur=motif
+                    options=std::iter::once((String::new(), "Choisir le motif…".to_string())).chain(options_motifs()).collect()/>
                 <ChampTexte id="ret-minutes" libelle="Minutes de retard" valeur=minutes aide="Seulement s'il n'y avait aucune séance en cours."/>
                 {move || erreur.get().map(|e| view! { <Alerte niveau=Niveau::Erreur titre=e/> })}
                 <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Enregistrer le billet"</Bouton>

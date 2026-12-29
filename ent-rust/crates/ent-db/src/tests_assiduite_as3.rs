@@ -746,9 +746,14 @@ async fn as3_justificatif_texte_vu_non_conserve_et_retrait() {
     let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
     let (etab, parent, cpe) = (cast.etablissement_id, cast.parent_lea.user_id, cast.cpe.user_id);
     let ep = episode_ouvert_de_lea(&ent, &cast).await;
-    // Le jeu de labo a déjà justifié cette absence par l'ancienne voie : on part d'une absence sans motif.
+    // Le jeu de labo a déjà justifié cette absence par l'ancienne voie : la famille n'est pas relancée pour ce motif.
+    let avec = ent.episodes_famille_for_actor(etab, parent, "parent", cast.eleve_lea_id).await.unwrap();
+    assert!(avec.iter().any(|e| e.id == ep.id && !e.a_justifier), "{avec:?}");
+    // On part ensuite d'une absence sans motif.
     sqlx::query("UPDATE ent_absence SET motif_justif = NULL WHERE etablissement_id = $1 AND eleve_id = $2")
         .bind(etab).bind(cast.eleve_lea_id).execute(ent.pool_verif()).await.unwrap();
+    let sans = ent.episodes_famille_for_actor(etab, parent, "parent", cast.eleve_lea_id).await.unwrap();
+    assert!(sans.iter().any(|e| e.id == ep.id && e.a_justifier), "{sans:?}");
     // Rien déposé : refusé. Texte seul : accepté, texte lu du personnel habilité seulement.
     assert!(invalide(ent.deposer_justificatif_for_actor(etab, parent, "parent", ep.id, DepotJustificatif::default(), None).await));
     let dep = DepotJustificatif { texte: Some("Rendez-vous chez l'orthodontiste".into()), medical: Some(false), vu_non_conserve: false };

@@ -302,7 +302,7 @@ fn Formulaire(
             <div class="dis-ligne">
                 <ChampTexte id="dis-date".to_string() libelle="Jour".to_string() valeur=date genre="date" requis=true/>
                 <ChampTexte id="dis-heure".to_string() libelle="Heure (facultatif)".to_string() valeur=heure genre="time"
-                    aide="Sans heure, le fait est placé à midi.".to_string()/>
+                    aide="Sans heure, le fait est placé à midi (ou maintenant si midi n'est pas passé).".to_string()/>
                 <Selection id="dis-precision".to_string() libelle="Précision de l'heure".to_string() valeur=precision
                     options=PRECISIONS.iter().map(|(c, l)| (c.to_string(), l.to_string())).collect()/>
             </div>

@@ -1382,10 +1382,16 @@ impl PgEnt {
             return Err(introuvable());
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let rows: Vec<(Uuid, NaiveDate, NaiveDate, bool, String, String, Option<String>, bool)> = sqlx::query_as(
+        // Le motif envoyé depuis « À faire » vit sur l'ancienne absence (`motif_justif`), sans justificatif : il compte autant.
+        #[allow(clippy::type_complexity)]
+        let rows: Vec<(Uuid, NaiveDate, NaiveDate, bool, String, String, Option<String>, bool, bool)> = sqlx::query_as(
             "SELECT a.id, a.jour_debut, a.jour_fin, a.prevenue, a.etat, a.qualification, a.libelle_famille_code,
-                    EXISTS (SELECT 1 FROM ent_asd_justificatif j
+                    (EXISTS (SELECT 1 FROM ent_asd_justificatif j
                              WHERE j.etablissement_id = a.etablissement_id AND j.absence_id = a.id AND j.presente <> 'retire')
+                     OR EXISTS (SELECT 1 FROM ent_absence l
+                                 WHERE l.etablissement_id = a.etablissement_id AND l.id = a.absence_legacy_id
+                                   AND btrim(coalesce(l.motif_justif, '')) <> '')),
+                    a.motif_id IS NOT NULL OR a.prevenue
                FROM ent_asd_absence a
               WHERE a.etablissement_id = $1 AND a.eleve_id = $2 AND a.etat <> 'retire'
               ORDER BY a.jour_debut DESC, a.id LIMIT 200",
@@ -1397,10 +1403,15 @@ impl PgEnt {
         .map_err(db)?;
         Ok(rows
             .into_iter()
-            .map(|(id, jour_debut, jour_fin, prevenue, etat, qualification, code, justificatif)| {
+            .map(|(id, jour_debut, jour_fin, prevenue, etat, qualification, code, justificatif, motif_connu)| {
                 // Un épisode qualifié sans libellé enregistré (données reprises) prend celui de sa décision : dire à la famille
                 // « à régulariser » alors que rien n'est attendu d'elle serait faux.
                 let code = code.or_else(|| (etat == "qualifie").then(|| libelle_defaut(&qualification).to_string()));
+                // « Motif non retenu » n'a pas de sens quand aucun motif n'a jamais été donné.
+                let code = match code {
+                    Some(c) if c == "motif_non_retenu" && !justificatif && !motif_connu => Some("motif_non_communique".to_string()),
+                    autre => autre,
+                };
                 // Motif déposé et pas encore examiné : on le dit, et on ne le redemande pas.
                 let en_attente = matches!(etat.as_str(), "ouvert" | "a_qualifier");
                 let code = if en_attente && justificatif && code.is_none() { Some("motif_transmis".to_string()) } else { code };
