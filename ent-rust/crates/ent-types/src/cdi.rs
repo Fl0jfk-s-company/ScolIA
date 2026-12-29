@@ -547,6 +547,7 @@ mod tests {
         let o = OuvrirPretDto {
             jeton: "SECRET-CARTE".into(),
             code_barres: "CDI00000012".into(),
+            personne_id: None,
             derogation_motif: None,
         };
         let p = PreterSerieDto {
