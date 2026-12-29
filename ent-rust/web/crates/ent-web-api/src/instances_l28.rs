@@ -145,6 +145,7 @@ pub struct PointSeance {
     pub intitule: String,
     pub nature: String,
     pub projet_texte: Option<String>,
+    pub texte_amende: Option<String>,
     pub vote: Option<VoteSeance>,
 }
 
@@ -154,6 +155,8 @@ pub struct MembreSeance {
     pub nom: String,
     pub voix: String,
     pub statut: Option<String>,
+    pub arrive_a: Option<String>,
+    pub parti_a: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -164,6 +167,24 @@ pub struct SeanceDetail {
     pub comptes: u32,
     pub quorum_atteint: Option<bool>,
     pub pv_texte: Option<String>,
+    pub pv_diffuse: bool,
+    pub secretaire_mandat_id: Option<Uuid>,
+    pub pieces: Vec<PieceSeance>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct PieceSeance {
+    pub id: Uuid,
+    pub intitule: String,
+    pub nominative: bool,
+    pub fournie: bool,
+}
+
+/// Lien court vers une pièce de séance.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct LienSeance {
+    pub url: String,
+    pub expires_at: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -231,6 +252,15 @@ impl ApiClient {
     pub async fn seance(&self, id: Uuid) -> Result<SeanceDetail, ApiError> {
         self.appel(Methode::Get, &format!("/seances/{id}"), None)
             .await
+    }
+
+    pub async fn seance_piece_lien(&self, piece: Uuid) -> Result<LienSeance, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/seances/pieces/{piece}/lien"),
+            None,
+        )
+        .await
     }
 
     pub async fn deliberations(&self) -> Result<Vec<Deliberation>, ApiError> {

@@ -802,8 +802,8 @@ pub use instances::{
 };
 pub use instances_l28::{
     CandidatListe, DelaiActe, Deliberation, Depouillement, Electeur, ElectionCa, ElectionDetail,
-    Elu, ListeElection, MembreSeance, MonElection, PointSeance, ProcesVerbal, Reclamation, Recours,
-    Seance, SeanceDetail, VoteSeance,
+    Elu, LienSeance, ListeElection, MembreSeance, MonElection, PieceSeance, PointSeance,
+    ProcesVerbal, Reclamation, Recours, Seance, SeanceDetail, VoteSeance,
 };
 pub use invitations::adresse_export_invitation;
 pub use partenariats::adresse_export_partenariat;
