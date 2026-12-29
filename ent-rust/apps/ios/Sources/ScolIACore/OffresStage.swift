@@ -81,7 +81,8 @@ public extension ApiClient {
 
     func elevesSuivisStage() async throws -> [EleveSuivi] { try await get("/stages/recherche/mes-eleves") }
 
-    func avenantsStage() async throws -> [AvenantStage] { try await get("/stages/avenants") }
+    /// Les avenants d'un stage : sans le stage, la route est réservée à l'équipe.
+    func avenantsStage(_ stageId: String) async throws -> [AvenantStage] { try await get("/stages/avenants?stage=\(seg(stageId))") }
 
     func candidaterOffreStage(_ offreId: String, eleveId: String, message: String, cle: String? = nil) async throws {
         var corps = ["eleve_id": eleveId]

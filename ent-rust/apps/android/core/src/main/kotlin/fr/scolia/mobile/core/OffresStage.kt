@@ -39,7 +39,7 @@ data class AvenantStage(
     val id: String,
     @SerialName("stage_id") val stageId: String,
     val eleve: String,
-    val organisme: String = "",
+    val organisme: String? = null,
     @SerialName("nouveau_du") val nouveauDu: String? = null,
     @SerialName("nouveau_au") val nouveauAu: String? = null,
     val motif: String = "",
@@ -88,7 +88,9 @@ suspend fun ApiClient.candidaturesStage(): List<CandidatureStage> =
 suspend fun ApiClient.elevesSuivisStage(): List<EleveSuivi> =
     get("/stages/recherche/mes-eleves", ListSerializer(EleveSuivi.serializer()))
 
-suspend fun ApiClient.avenantsStage(): List<AvenantStage> = get("/stages/avenants", ListSerializer(AvenantStage.serializer()))
+/** Les avenants d'un stage : sans le stage, la route est réservée à l'équipe. */
+suspend fun ApiClient.avenantsStage(stageId: String): List<AvenantStage> =
+    get("/stages/avenants?stage=${ApiClient.seg(stageId)}", ListSerializer(AvenantStage.serializer()))
 
 suspend fun ApiClient.candidaterOffreStage(offreId: String, eleveId: String, message: String, cle: String? = null) {
     val corps = buildJsonObject {

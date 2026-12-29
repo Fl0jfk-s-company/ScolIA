@@ -137,7 +137,7 @@ struct AvenantsStageVue: View {
     @MainActor
     private func charger() async {
         do {
-            demandes = try await modele.client!.avenantsStage().filter { $0.stageId == stageId }
+            demandes = try await modele.client!.avenantsStage(stageId)
         } catch ErreurApi.nonAuthentifie {
             modele.sessionPerdue()
         } catch {

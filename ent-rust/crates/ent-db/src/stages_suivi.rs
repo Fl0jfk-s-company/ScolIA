@@ -1334,7 +1334,6 @@ impl PgEnt {
                 Err(e) => tracing::warn!(%etab, "avancement des stages : {e}"),
             }
         }
-        total += self.relancer_periodes_stage_tache().await?;
         Ok(total)
     }
 

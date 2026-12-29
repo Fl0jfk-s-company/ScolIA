@@ -1273,6 +1273,7 @@ impl PgEnt {
             let a = crate::ref_commun::Acteur { etablissement_id: etab, user_id: acteur, role };
             crate::stages_convention::annuler_convention_tx(&mut tx, &a, id, eleve, motif.as_deref().unwrap_or("dossier repris"))
                 .await?;
+            crate::stages_avenants::clore_avenants_tx(&mut tx, etab, id).await?;
         }
         let personne = personne_de(&mut tx, etab, acteur).await?;
         journaliser(

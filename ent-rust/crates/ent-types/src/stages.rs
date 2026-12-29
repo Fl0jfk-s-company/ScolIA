@@ -28,6 +28,10 @@ pub struct ActiverDispositifBody {
     pub actif: bool,
 }
 
+fn oui() -> bool {
+    true
+}
+
 /// Paramètres de l'établissement (§19.1). `version` = 0 tant que rien n'a été enregistré.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ParametresStageDto {
@@ -37,6 +41,9 @@ pub struct ParametresStageDto {
     pub deliberation_le: Option<NaiveDate>,
     pub max_stagiaires_referent: Option<i16>,
     pub max_stagiaires_organisme: Option<i16>,
+    /// Courriels automatiques aux familles (ouverture d'une période, élève sans lieu).
+    #[serde(default = "oui")]
+    pub relance_auto: bool,
     pub relance_ouverture_j: i16,
     pub relance_sans_lieu_j: i16,
     pub alerte_veille_heure: NaiveTime,
@@ -79,6 +86,8 @@ pub struct ModifierParametresStageBody {
         skip_serializing_if = "Option::is_none"
     )]
     pub max_stagiaires_organisme: Option<Option<i16>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relance_auto: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relance_ouverture_j: Option<i16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

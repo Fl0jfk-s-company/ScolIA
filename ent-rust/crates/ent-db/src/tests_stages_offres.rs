@@ -58,6 +58,13 @@ async fn st1_offre_validee_candidature_acceptee_puis_offre_pourvue() {
         .deposer_offre_stage_for_actor(&tom, offre("Découvrir le métier"))
         .await
         .unwrap();
+    // Sa propre offre reste visible de la famille qui l'a déposée.
+    assert!(ent
+        .offres_stage_for_actor(&tom)
+        .await
+        .unwrap()
+        .iter()
+        .any(|o| o.id == id && o.etat == "proposee"));
     // Pas encore publiée : invisible d'une autre famille, et personne ne candidate.
     assert!(!ent
         .offres_stage_for_actor(&lea)
@@ -196,6 +203,92 @@ async fn st1_avenant_avant_le_depart_change_les_dates_et_refait_la_convention() 
         .await
         .unwrap();
     assert_eq!(l.iter().find(|x| x.id == a).unwrap().etat, "applique");
+}
+
+/// Un avenant ne reste jamais bloqué, ne ressuscite pas un stage annulé, et ne rallonge pas un stage déjà parti.
+#[tokio::test]
+async fn st1_avenant_sans_objet_ou_abandonne() {
+    let Some((ent, cast, pool)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let adm = acteur(etab, cast.administratif.user_id, "administratif");
+    let lea = acteur(etab, cast.parent_lea.user_id, "parent");
+    let dec = decor(&ent, &cast, &pool, true).await;
+    let s = ent
+        .creer_dossier_stage_for_actor(etab, adm.user_id, adm.role, corps_creation(&cast, &dec))
+        .await
+        .unwrap();
+    let mettre = |sql: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query(sql)
+                .bind(etab)
+                .bind(s.id)
+                .execute(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    let demande = |du, au| DemanderAvenantBody {
+        nouveau_du: du,
+        nouveau_au: au,
+        nouveau_tuteur_contact_id: None,
+        motif: "Changement de dates".into(),
+    };
+    let decision = |accepter: bool| DeciderAvenantBody {
+        accepter,
+        reponse: Some("vu ensemble".into()),
+    };
+    mettre("UPDATE ent_stage SET etat = 'signe', du = ent_aujourdhui_etab($1) + 3, au = ent_aujourdhui_etab($1) + 7 WHERE etablissement_id = $1 AND id = $2").await;
+    let (jour,): (chrono::NaiveDate,) = sqlx::query_as("SELECT ent_aujourdhui_etab($1)")
+        .bind(etab)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let plus = |n: i64| Some(jour + chrono::Duration::days(n));
+    let a = ent
+        .demander_avenant_stage_for_actor(&lea, s.id, demande(plus(10), plus(14)))
+        .await
+        .unwrap();
+    // Le stage annulé entre-temps ne revient pas par l'avenant.
+    mettre("UPDATE ent_stage SET etat = 'annule' WHERE etablissement_id = $1 AND id = $2").await;
+    assert!(ent
+        .decider_avenant_stage_for_actor(&adm, a, decision(true))
+        .await
+        .is_err());
+    // Le stage a commencé avant la réponse : décaler le début n'est plus possible.
+    mettre("UPDATE ent_stage SET etat = 'en_cours', du = ent_aujourdhui_etab($1) - 1 WHERE etablissement_id = $1 AND id = $2").await;
+    assert!(ent
+        .decider_avenant_stage_for_actor(&adm, a, decision(true))
+        .await
+        .is_err());
+    ent.decider_avenant_stage_for_actor(&adm, a, decision(false))
+        .await
+        .unwrap();
+    // Accepté après le départ, jamais signé : il s'abandonne, et une nouvelle demande est possible.
+    let b = ent
+        .demander_avenant_stage_for_actor(&lea, s.id, demande(None, plus(9)))
+        .await
+        .unwrap();
+    ent.decider_avenant_stage_for_actor(&adm, b, decision(true))
+        .await
+        .unwrap();
+    assert!(ent
+        .decider_avenant_stage_for_actor(&adm, b, decision(true))
+        .await
+        .is_err());
+    ent.decider_avenant_stage_for_actor(&adm, b, decision(false))
+        .await
+        .unwrap();
+    let l = ent
+        .avenants_stage_for_actor(&lea, Some(s.id))
+        .await
+        .unwrap();
+    assert_eq!(l.iter().find(|x| x.id == b).unwrap().etat, "annule");
+    ent.demander_avenant_stage_for_actor(&lea, s.id, demande(None, plus(8)))
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -402,7 +495,7 @@ async fn st1_relance_sans_lieu_une_seule_fois() {
     let etab = cast.etablissement_id;
     let dec = decor(&ent, &cast, &pool, true).await;
     sqlx::query(
-        "UPDATE ent_stage_periode SET du = CURRENT_DATE + 10, au = CURRENT_DATE + 14 WHERE etablissement_id = $1 AND id = $2",
+        "UPDATE ent_stage_periode SET du = ent_aujourdhui_etab($1) + 10, au = ent_aujourdhui_etab($1) + 14 WHERE etablissement_id = $1 AND id = $2",
     )
     .bind(etab)
     .bind(dec.periode)
@@ -430,6 +523,22 @@ async fn st1_relance_sans_lieu_une_seule_fois() {
     let premiere = ent.relancer_periodes_stage_etab(etab).await;
     let une = relances(pool.clone()).await;
     assert!(une >= 1, "aucune relance : {premiere:?}");
-    ent.avancer_etats_stages_tache().await.unwrap();
+    ent.relancer_periodes_stage_tache().await.unwrap();
     assert_eq!(relances(pool.clone()).await, une);
+    // Décochées, elles ne partent plus.
+    sqlx::query("DELETE FROM ent_stage_relance WHERE etablissement_id = $1")
+        .bind(etab)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_stage_parametre (etablissement_id, relance_auto) VALUES ($1, false)
+         ON CONFLICT (etablissement_id) DO UPDATE SET relance_auto = false",
+    )
+    .bind(etab)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(ent.relancer_periodes_stage_etab(etab).await.unwrap(), 0);
+    assert_eq!(relances(pool.clone()).await, 0);
 }

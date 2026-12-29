@@ -96,6 +96,9 @@ CREATE TABLE IF NOT EXISTS ent_stage_accueil_interne (
 );
 CREATE INDEX IF NOT EXISTS ent_stage_accueil_eleve_idx ON ent_stage_accueil_interne (etablissement_id, eleve_id, du);
 
+-- Relances automatiques des familles : décochables par établissement.
+ALTER TABLE ent_stage_parametre ADD COLUMN IF NOT EXISTS relance_auto BOOLEAN NOT NULL DEFAULT true;
+
 SELECT ent_rls_poser(ARRAY['ent_stage_offre', 'ent_stage_candidature', 'ent_stage_avenant', 'ent_stage_accueil_interne']);
 
 -- Reprise : un stage déclaré repris en dossier puis annulé ou rompu ne compte plus comme stage à l'appel.

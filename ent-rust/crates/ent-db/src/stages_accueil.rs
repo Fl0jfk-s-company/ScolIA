@@ -157,6 +157,17 @@ impl PgEnt {
         self.exiger_accueil(a).await?;
         let etab = a.etablissement_id;
         let mut tx = tenant(self.pool(), etab).await?;
+        let (eleve,): (Uuid,) = sqlx::query_as(
+            "SELECT eleve_id FROM ent_stage_accueil_interne WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        self.exiger_eleve_visible_conn(&mut tx, etab, a.user_id, a.role, eleve)
+            .await?;
         let r = sqlx::query(
             "UPDATE ent_stage_accueil_interne SET retire_le = now() WHERE etablissement_id = $1 AND id = $2 AND retire_le IS NULL",
         )

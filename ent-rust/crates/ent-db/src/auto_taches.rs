@@ -368,9 +368,16 @@ pub const TACHES: &[TacheDeclaree] = &[
     t(
         "stages.avancement",
         39,
-        "Stages : en cours, terminés, évalués, et relances des familles",
+        "Stages : en cours, terminés, évalués selon le calendrier",
         3600,
         false,
+    ),
+    t(
+        "stages.relances",
+        39,
+        "Stages : relances des familles (ouverture d'une période, élève sans lieu)",
+        3600,
+        true,
     ),
     t(
         "structure.fermetures_levees",

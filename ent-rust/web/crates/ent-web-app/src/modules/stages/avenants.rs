@@ -100,7 +100,7 @@ fn Demande(stage: Uuid, ecriture: Ecriture) -> impl IntoView {
     view! {
         <div class="stg-carte">
             <h2>"Demander un changement"</h2>
-            <p class="texte-attenue">"Pour un changement de tuteur, indiquez son nom dans le motif. Pour changer les dates, donnez les deux."</p>
+            <p class="texte-attenue">"Pour un changement de tuteur, indiquez son nom dans le motif. Laissez vide une date qui ne change pas ; une fois le stage commencé, seule la date de fin change."</p>
             <ChampTexte id="stg-av-du" libelle="Nouvelle date de début".to_string() valeur=du genre="date"/>
             <ChampTexte id="stg-av-au" libelle="Nouvelle date de fin".to_string() valeur=au genre="date"/>
             <ZoneTexte id="stg-av-motif" libelle="Motif".to_string() valeur=motif/>
@@ -149,6 +149,8 @@ fn Avenant(a: AvenantStageDto, decider: bool, ecriture: Ecriture) -> impl IntoVi
             date_en_phrase(d),
             date_en_phrase(f)
         )),
+        (Some(d), None) => Some(format!("Nouvelle date de début : {}", date_en_phrase(d))),
+        (None, Some(f)) => Some(format!("Nouvelle date de fin : {}", date_en_phrase(f))),
         _ => None,
     };
     let demande = a.etat == "demande";
@@ -172,6 +174,8 @@ fn Avenant(a: AvenantStageDto, decider: bool, ecriture: Ecriture) -> impl IntoVi
                     <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(pdf)>"Imprimer l'avenant"</Bouton>
                     <ChampTexte id=format!("stg-av-s-{id}") libelle="Signé par toutes les parties le".to_string() valeur=signe_le genre="date"/>
                     <Bouton en_cours=ecriture.en_cours on_click=Callback::new(signer)>"Noter signé et appliquer"</Bouton>
+                    <ChampTexte id=format!("stg-av-r-{id}") libelle="Motif de l'abandon".to_string() valeur=reponse/>
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| decision(false))>"Abandonner l'avenant"</Bouton>
                 </div>
             })}
         </li>

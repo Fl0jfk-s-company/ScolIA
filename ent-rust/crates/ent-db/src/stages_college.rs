@@ -724,15 +724,13 @@ impl PgEnt {
         Ok(r)
     }
 
-    /// Relance par courriel les responsables des élèves sans stage complet (déclenché par un humain). Une famille
-    /// n'est pas relancée deux fois en moins de trois jours.
     /// Relances automatiques des familles (réglages « relance d'ouverture » et « sans lieu ») : une information à
     /// l'ouverture de la période, puis un rappel à ceux qui n'ont pas de lieu à l'approche du départ. Une ligne de
     /// relance par envoi : jamais deux fois le même message.
-    pub(crate) async fn relancer_periodes_stage_tache(&self) -> R<u64> {
+    pub async fn relancer_periodes_stage_tache(&self) -> R<u64> {
         let etabs: Vec<(Uuid,)> = crate::tenant_tx::lire_par_etablissement(
             self.pool(),
-            crate::tenant_tx::ContexteSysteme::JobPlanifie("stages_avancement"),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("stages_relances"),
             "SELECT DISTINCT etablissement_id FROM ent_stage_periode WHERE etat = 'publiee' AND type = 'collective'",
         )
         .await
@@ -741,6 +739,19 @@ impl PgEnt {
         let mut total = 0;
         for (etab,) in etabs {
             if borne.as_ref().is_some_and(|b| !b.contains(&etab)) {
+                continue;
+            }
+            // La tâche passe toutes les heures : pas de courriel aux familles la nuit.
+            let mut tx = tenant(self.pool(), etab).await?;
+            let (de_jour,): (bool,) = sqlx::query_as(
+                "SELECT ent_cdt_heure_locale($1, now()) >= TIME '08:00' AND ent_cdt_heure_locale($1, now()) < TIME '20:00'",
+            )
+            .bind(etab)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(ecriture)?;
+            fin(tx).await?;
+            if !de_jour {
                 continue;
             }
             match self.relancer_periodes_stage_etab(etab).await {
@@ -758,7 +769,8 @@ impl PgEnt {
         let a_faire: Vec<(Uuid, Uuid, String, NaiveDate, String, bool)> = sqlx::query_as(
             "WITH regle AS (
                 SELECT COALESCE(max(relance_ouverture_j), 60)::int AS ouverture,
-                       COALESCE(max(relance_sans_lieu_j), 30)::int AS sans_lieu
+                       COALESCE(max(relance_sans_lieu_j), 30)::int AS sans_lieu,
+                       COALESCE(bool_and(relance_auto), true) AS actif
                   FROM ent_stage_parametre WHERE etablissement_id = $1
              ),
              vises AS (
@@ -772,7 +784,7 @@ impl PgEnt {
                          WHERE af.etablissement_id = p.etablissement_id AND af.eleve_id = e.id
                            AND (af.classe_id = pb.classe_id OR af.groupe_id = pb.groupe_id)
                            AND af.date_debut <= p.du AND (af.date_fin IS NULL OR af.date_fin >= p.du)))
-                 WHERE p.etablissement_id = $1 AND p.etat = 'publiee' AND p.type = 'collective' AND p.du > $2
+                 WHERE r.actif AND p.etablissement_id = $1 AND p.etat = 'publiee' AND p.type = 'collective' AND p.du > $2
                    AND p.du - $2::date <= greatest(r.ouverture, r.sans_lieu)
              )
              SELECT v.periode_id, v.eleve_id, v.libelle, v.du, v.eleve, v.urgent
@@ -834,18 +846,16 @@ impl PgEnt {
                 "Bonjour,\n\n{phrase}\nPériode « {libelle} », à partir du {}.\n\n{ecole}\n",
                 du.format("%d/%m/%Y"),
             );
-            let mut parti = false;
-            for (adresse,) in adresses {
-                parti |= self.courriel(&adresse, &objet, corps.clone(), Vec::new()).await;
-            }
-            if !parti {
+            if adresses.is_empty() {
                 continue;
             }
+            // La ligne d'abord : si elle ne s'écrit pas, rien ne part (la tâche repasse toutes les heures).
+            let id = Uuid::new_v4();
             let mut tx = tenant(self.pool(), etab).await?;
             sqlx::query(
                 "INSERT INTO ent_stage_relance (id, etablissement_id, periode_id, eleve_id) VALUES ($1, $2, $3, $4)",
             )
-            .bind(Uuid::new_v4())
+            .bind(id)
             .bind(etab)
             .bind(periode)
             .bind(eleve)
@@ -853,11 +863,29 @@ impl PgEnt {
             .await
             .map_err(ecriture)?;
             fin(tx).await?;
+            let mut parti = false;
+            for (adresse,) in adresses {
+                parti |= self.courriel(&adresse, &objet, corps.clone(), Vec::new()).await;
+            }
+            if !parti {
+                // Rien n'est parti : la relance reste à faire.
+                let mut tx = tenant(self.pool(), etab).await?;
+                sqlx::query("DELETE FROM ent_stage_relance WHERE etablissement_id = $1 AND id = $2")
+                    .bind(etab)
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(ecriture)?;
+                fin(tx).await?;
+                continue;
+            }
             total += 1;
         }
         Ok(total)
     }
 
+    /// Relance par courriel les responsables des élèves sans stage complet (déclenché par un humain). Une famille
+    /// n'est pas relancée deux fois en moins de trois jours.
     pub async fn relancer_paquet_stage_for_actor(
         &self,
         a: &Acteur<'_>,

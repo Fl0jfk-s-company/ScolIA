@@ -37,13 +37,14 @@ const OFFRE: &str = "SELECT o.id, o.intitule, coalesce(e.raison_sociale, o.organ
         o.entreprise_id, o.commune, o.description, o.conditions, o.dispositif_code, o.places::int4 AS places,
         (o.places - (SELECT count(*) FROM ent_stage_candidature c WHERE c.etablissement_id = o.etablissement_id
                       AND c.offre_id = o.id AND c.etat = 'acceptee'))::int4 AS restantes,
-        o.du, o.au, o.etat, o.motif,
+        o.du, o.au, o.etat, o.motif, o.deposee_par_user_id,
         (SELECT count(*) FROM ent_stage_candidature c WHERE c.etablissement_id = o.etablissement_id
           AND c.offre_id = o.id AND c.etat IN ('envoyee', 'vue', 'entretien'))::int4 AS candidatures
    FROM ent_stage_offre o
    LEFT JOIN ent_entreprise e ON e.etablissement_id = o.etablissement_id AND e.id = o.entreprise_id";
 
-fn offre_dto(l: sqlx::postgres::PgRow, equipe: bool) -> OffreStageDto {
+fn offre_dto(l: sqlx::postgres::PgRow, equipe: bool, lecteur: Uuid) -> OffreStageDto {
+    let mienne = l.get::<Uuid, _>("deposee_par_user_id") == lecteur;
     let n = |c: &str| u32::try_from(l.get::<i32, _>(c)).unwrap_or(0);
     OffreStageDto {
         id: l.get("id"),
@@ -59,7 +60,7 @@ fn offre_dto(l: sqlx::postgres::PgRow, equipe: bool) -> OffreStageDto {
         du: l.get("du"),
         au: l.get("au"),
         etat: l.get("etat"),
-        motif: equipe.then(|| l.get("motif")).flatten(),
+        motif: (equipe || mienne).then(|| l.get("motif")).flatten(),
         candidatures: if equipe { n("candidatures") } else { 0 },
     }
 }
@@ -77,7 +78,8 @@ impl PgEnt {
         Ok(false)
     }
 
-    /// L'équipe voit toutes les offres ; les familles et les élèves, les offres publiées et non pourvues.
+    /// L'équipe voit toutes les offres ; les familles et les élèves, les offres publiées et non pourvues, et les leurs
+    /// quel que soit leur état (avec le motif d'un refus).
     pub async fn offres_stage_for_actor(&self, a: &Acteur<'_>) -> R<Vec<OffreStageDto>> {
         let equipe = self.equipe_offres(a).await?
             || self
@@ -90,18 +92,19 @@ impl PgEnt {
         let jour = jour_etab(&mut tx, a.etablissement_id).await?;
         let lignes = sqlx::query(&format!(
             "{OFFRE} WHERE o.etablissement_id = $1
-               AND ($2 OR (o.etat = 'publiee' AND (o.au IS NULL OR o.au >= $3)
+               AND ($2 OR o.deposee_par_user_id = $4 OR (o.etat = 'publiee' AND (o.au IS NULL OR o.au >= $3)
                            AND (e.id IS NULL OR e.etat NOT IN ('deconseille', 'interdit', 'ferme'))))
              ORDER BY o.etat, o.du NULLS LAST, o.intitule, o.id LIMIT 300"
         ))
         .bind(a.etablissement_id)
         .bind(equipe)
         .bind(jour)
+        .bind(a.user_id)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
         fin(tx).await?;
-        Ok(lignes.into_iter().map(|l| offre_dto(l, equipe)).collect())
+        Ok(lignes.into_iter().map(|l| offre_dto(l, equipe, a.user_id)).collect())
     }
 
     /// STG-140 : déposer une offre (équipe, famille ou élève). Toujours « proposée ».

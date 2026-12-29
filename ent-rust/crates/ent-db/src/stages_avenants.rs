@@ -41,6 +41,20 @@ pub(crate) async fn avenant_en_attente(
     .map_err(db)
 }
 
+/// Le dossier est rouvert, annulé ou rompu : un avenant non appliqué n'a plus d'objet.
+pub(crate) async fn clore_avenants_tx(conn: &mut PgConnection, etab: Uuid, stage: Uuid) -> R<()> {
+    sqlx::query(
+        "UPDATE ent_stage_avenant SET etat = 'annule', modifie_le = now()
+          WHERE etablissement_id = $1 AND stage_id = $2 AND etat IN ('demande', 'a_signer')",
+    )
+    .bind(etab)
+    .bind(stage)
+    .execute(conn)
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
 const AVENANT: &str = "SELECT v.id, v.stage_id, trim(concat_ws(' ', e.prenom, e.nom)) AS eleve,
         o.raison_sociale AS organisme, v.origine, v.nouveau_du, v.nouveau_au,
         nullif(trim(concat_ws(' ', c.prenom, c.nom)), '') AS tuteur, v.motif, v.etat, v.reponse,
@@ -268,7 +282,7 @@ impl PgEnt {
         Ok(sortie)
     }
 
-    /// STG-222 : refuser (motif) ou accepter.
+    /// STG-222 : refuser (motif) ou accepter. Un avenant accepté que les parties ne signent pas s'abandonne de même.
     pub async fn decider_avenant_stage_for_actor(
         &self,
         a: &Acteur<'_>,
@@ -290,9 +304,9 @@ impl PgEnt {
         }
         let mut tx = tenant(self.pool(), etab).await?;
         let l = sqlx::query(
-            "SELECT v.stage_id, s.eleve_id, s.etat AS etat_stage, s.du FROM ent_stage_avenant v
+            "SELECT v.stage_id, v.etat, v.nouveau_du, s.eleve_id, s.etat AS etat_stage, s.du FROM ent_stage_avenant v
                JOIN ent_stage s ON s.etablissement_id = v.etablissement_id AND s.id = v.stage_id
-              WHERE v.etablissement_id = $1 AND v.id = $2 AND v.etat = 'demande' FOR UPDATE OF v, s",
+              WHERE v.etablissement_id = $1 AND v.id = $2 AND v.etat IN ('demande', 'a_signer') FOR UPDATE OF v, s",
         )
         .bind(etab)
         .bind(id)
@@ -304,10 +318,28 @@ impl PgEnt {
         self.exiger_eleve_visible_conn(&mut tx, etab, a.user_id, a.role, eleve)
             .await?;
         let jour = jour_etab(&mut tx, etab).await?;
-        let parti = l
-            .get::<Option<NaiveDate>, _>("du")
-            .is_some_and(|d| d <= jour);
+        let du: Option<NaiveDate> = l.get("du");
+        let parti = du.is_some_and(|d| d <= jour);
+        let attend_signature = l.get::<String, _>("etat") == "a_signer";
+        if b.accepter {
+            if attend_signature {
+                return Err(refus("cette demande est déjà acceptée : elle attend les signatures"));
+            }
+            if !["a_signer", "signe", "en_cours"].contains(&l.get::<String, _>("etat_stage").as_str()) {
+                return Err(refus("la convention de ce stage n'est plus en vigueur : refusez la demande"));
+            }
+            // Demandé avant le départ, traité après : décaler la seule fin allongerait le stage.
+            if parti
+                && l.get::<Option<NaiveDate>, _>("nouveau_du")
+                    .is_some_and(|n| Some(n) != du)
+            {
+                return Err(refus(
+                    "le stage a commencé : la date de début ne change plus, refusez cette demande et faites-en une autre",
+                ));
+            }
+        }
         let nouvel = match (b.accepter, parti) {
+            (false, _) if attend_signature => "annule",
             (false, _) => "refuse",
             (true, true) => "a_signer",
             (true, false) => "applique",
@@ -460,6 +492,8 @@ impl PgEnt {
             serde_json::json!({ "stage_id": stage }),
         )
         .await?;
+        // L'appel du jour peut déjà être pré-rempli : il suit tout de suite.
+        crate::assiduite_attendus::synchroniser(&mut tx, etab, jour, &[eleve]).await?;
         fin(tx).await
     }
 

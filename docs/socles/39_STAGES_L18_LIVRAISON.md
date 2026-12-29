@@ -24,7 +24,7 @@ Migrations 7320 à 7347. Base empilée : paquet 15 (PR 776).
 La PFMP (dispositif `pfmp`, migration 7323) est ajoutée aux dispositifs, **inactive par défaut**. D-052 écartait le
 lycée professionnel ; la section 39 des socles l'inclut. Accord du coordinateur le 27 décembre 2026.
 
-## Complément du 28 décembre 2026 (ST1 et ST7, migration 7897)
+## Complément du 28 décembre 2026 (ST1 et ST7, migration 7905)
 - ST1, offres et candidatures : une famille, un élève ou un personnel propose un lieu ; il n'est visible qu'après
   validation et rattachement à un organisme du carnet ; l'élève candidate, l'équipe répond, l'acceptation remplit le
   dossier de stage et compte les places. Aucune coordonnée n'est affichée.
@@ -41,7 +41,7 @@ lycée professionnel ; la section 39 des socles l'inclut. Accord du coordinateur
 - Accord des titulaires « tous » : le circuit de la convention exige chaque responsable.
 - Stage chez un proche : tuteur ou signataire qui est aussi responsable de l'élève, alerte ou blocage selon le réglage.
 - Délibération du conseil d'administration : imprimée dans la convention.
-- Relances d'ouverture et « sans lieu » : courriels automatiques aux responsables (tâche `stages.avancement`), une
+- Relances d'ouverture et « sans lieu » : courriels automatiques aux responsables (tâche `stages.relances`, décochable dans les réglages), une
   fois par palier, pour les périodes collectives publiées.
 - Conservation des contacts : retirée de l'écran (aucune purge n'existe, ST12).
 

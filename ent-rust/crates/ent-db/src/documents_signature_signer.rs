@@ -166,6 +166,25 @@ async fn preparer(
     if circuit.etat != "ouvert" || etat != etat_attendu {
         return Err(refus(RefusMetier::Conflit, "ce document n'attend plus cette signature"));
     }
+    // Convention de stage : une demande d'avenant en attente suspend toutes les signatures, quel que soit le mode (NST-19).
+    if circuit.nature_code == crate::documents::CONVENTION_STAGE.code {
+        let (suspendu,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_stage_convention c
+                              JOIN ent_stage_avenant v ON v.etablissement_id = c.etablissement_id AND v.stage_id = c.stage_id
+                             WHERE c.etablissement_id = $1 AND c.circuit_id = $2 AND v.etat = 'demande')",
+        )
+        .bind(a.etablissement_id)
+        .bind(circuit_id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+        if suspendu {
+            return Err(refus(
+                RefusMetier::Conflit,
+                "une demande de modification est en cours : la signature reprendra après la réponse de l'établissement",
+            ));
+        }
+    }
     let jour = jour_etab(conn, a.etablissement_id).await?;
     if circuit.echeance.is_some_and(|e| e < jour) {
         return Err(refus(RefusMetier::Conflit, "l'échéance de signature est dépassée"));

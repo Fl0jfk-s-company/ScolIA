@@ -132,7 +132,7 @@ fun AvenantsDuStage(modele: AppModele, stageId: String) {
     OutlinedButton({ ouvert = !ouvert }, Modifier.fillMaxWidth().testTag("avenant-ouvrir")) { Text("Changement de dates ou de tuteur") }
     if (!ouvert) return
     Chargeur("avenants-$stageId-$version", modele::sessionPerdue, {
-        Lecture(client.avenantsStage().filter { it.stageId == stageId }, false, System.currentTimeMillis())
+        Lecture(client.avenantsStage(stageId), false, System.currentTimeMillis())
     }) { liste, _ ->
         liste.forEach { a -> Ligne(OffresStage.etatAvenant(a.etat), listOfNotNull(a.motif, a.reponse).joinToString(" · ")) }
     }

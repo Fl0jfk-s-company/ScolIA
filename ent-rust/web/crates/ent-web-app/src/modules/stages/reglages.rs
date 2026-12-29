@@ -117,6 +117,7 @@ fn FormulaireParametres(p: ParametresStageDto, ecriture: Ecriture) -> impl IntoV
     let del_le = RwSignal::new(s.deliberation_le);
     let max_ref = RwSignal::new(s.max_referent);
     let max_org = RwSignal::new(s.max_organisme);
+    let relance_auto = RwSignal::new(s.relance_auto);
     let relance_ouv = RwSignal::new(s.relance_ouverture);
     let relance_sans = RwSignal::new(s.relance_sans_lieu);
     let conservation = RwSignal::new(s.conservation);
@@ -131,6 +132,7 @@ fn FormulaireParametres(p: ParametresStageDto, ecriture: Ecriture) -> impl IntoV
             deliberation_le: del_le.get(),
             max_referent: max_ref.get(),
             max_organisme: max_org.get(),
+            relance_auto: relance_auto.get(),
             relance_ouverture: relance_ouv.get(),
             relance_sans_lieu: relance_sans.get(),
             conservation: conservation.get(),
@@ -168,6 +170,7 @@ fn FormulaireParametres(p: ParametresStageDto, ecriture: Ecriture) -> impl IntoV
             <legend>"Quotas et relances"</legend>
             <ChampTexte id="stg-r-max-ref" libelle="Stagiaires par référent (vide : sans limite)".to_string() valeur=max_ref inputmode="numeric".to_string()/>
             <ChampTexte id="stg-r-max-org" libelle="Stagiaires par organisme (vide : sans limite)".to_string() valeur=max_org inputmode="numeric".to_string()/>
+            <Case id="stg-r-relance-auto" libelle="Prévenir les familles par courriel : ouverture d'une période, élève sans lieu" coche=relance_auto/>
             <ChampTexte id="stg-r-relance-ouv" libelle="Relance d'ouverture, en jours (15 à 90)".to_string() valeur=relance_ouv inputmode="numeric".to_string()/>
             <ChampTexte id="stg-r-relance-sans" libelle="Relance « sans lieu », en jours (7 à 90)".to_string() valeur=relance_sans inputmode="numeric".to_string()/>
         </fieldset>

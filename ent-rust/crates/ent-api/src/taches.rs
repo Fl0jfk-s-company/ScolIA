@@ -663,6 +663,15 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                 {
                     tracing::warn!("avancement des stages : {e}");
                 }
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("stages.relances", &instance_id(), || {
+                        ent.relancer_periodes_stage_tache()
+                    })
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("relances de stage : {e}");
+                }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         })
