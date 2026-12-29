@@ -1,0 +1,5 @@
+{
+  "corps": null,
+  "route": "POST /evaluations/eleves/{id}/bilans-cycle/{id}/connaissance",
+  "statut": 204
+}

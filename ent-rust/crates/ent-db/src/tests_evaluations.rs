@@ -1109,13 +1109,13 @@ async fn professeur_hors_classe_et_familles_refuses() {
         .map(|(c, _)| ComposanteNiveauDto { composante: c.to_string(), niveau: 3 })
         .collect();
     let b = ent.saisir_bilan_cycle_for_actor(etab, m.autre_prof, "prof", &BilanCycleBody {
-        eleve_id: m.eleves[0], cycle: 4, composantes: comps.clone(), synthese: "En bonne voie".into(),
+        eleve_id: m.eleves[0], cycle: 4, composantes: comps.clone(), synthese: "En bonne voie".into(), non_evaluables: vec![],
     }).await.unwrap();
     assert!(matches!(ent.valider_bilan_cycle_for_actor(etab, m.autre_prof, "prof", b.id).await, Err(EntDbError::Forbidden)));
     assert!(matches!(ent.valider_bilan_cycle_for_actor(etab, prof, "prof", b.id).await, Err(EntDbError::SaisieInvalide(_))));
     comps.push(ComposanteNiveauDto { composante: "REP_MND".into(), niveau: 4 });
     ent.saisir_bilan_cycle_for_actor(etab, prof, "prof", &BilanCycleBody {
-        eleve_id: m.eleves[0], cycle: 4, composantes: comps, synthese: "Socle acquis".into(),
+        eleve_id: m.eleves[0], cycle: 4, composantes: comps, synthese: "Socle acquis".into(), non_evaluables: vec![],
     }).await.unwrap();
     assert!(ent.bilans_cycle_eleve_for_actor(etab, lea, "parent", m.eleves[0]).await.unwrap().is_empty(), "brouillon invisible des familles");
     let v = ent.valider_bilan_cycle_for_actor(etab, prof, "prof", b.id).await.unwrap();
@@ -1123,9 +1123,89 @@ async fn professeur_hors_classe_et_familles_refuses() {
     // Socle 22, C0 (CD2) : validé ne suffit plus, le bilan reste masqué tant que le bulletin de la dernière période n'est pas publié.
     assert!(ent.bilans_cycle_eleve_for_actor(etab, lea, "parent", m.eleves[0]).await.unwrap().is_empty());
     assert!(matches!(
-        ent.saisir_bilan_cycle_for_actor(etab, prof, "prof", &BilanCycleBody { eleve_id: m.eleves[0], cycle: 4, composantes: vec![], synthese: String::new() }).await,
+        ent.saisir_bilan_cycle_for_actor(etab, prof, "prof", &BilanCycleBody { eleve_id: m.eleves[0], cycle: 4, composantes: vec![], synthese: String::new(), non_evaluables: vec![] }).await,
         Err(EntDbError::ConflitDossier(_))
     ));
+}
+
+// ─── 2 bis. Bilan de fin de cycle (socle 22, C4) ────────────────────────────
+
+#[tokio::test]
+async fn bilan_de_cycle_avis_visa_reouverture_et_connaissance() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let m = monde(&ent, &cast).await;
+    let (etab, prof, dir, eleve) = (m.etab, cast.prof.user_id, cast.direction.user_id, m.eleves[0]);
+    sqlx::query("UPDATE ent_classe SET niveau = '3E', niveau_id = NULL WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab).bind(m.classe).execute(ent.pool_verif()).await.unwrap();
+
+    // L'avis d'un professeur ouvre le bilan sans rien positionner.
+    let avis = AvisBilanBody { composante: "CPD_FRA".into(), niveau_suggere: Some(3), texte: "Bon oral".into() };
+    ent.c4_avis_for_actor(etab, m.autre_prof, "prof", eleve, &avis).await.unwrap();
+    assert!(ent.c4_avis_for_actor(etab, m.autre_prof, "prof", eleve, &AvisBilanBody { composante: "D1".into(), ..avis.clone() }).await.is_err());
+    let d = ent.c4_dossier_for_actor(etab, prof, "prof", eleve).await.unwrap();
+    assert_eq!((d.avis.len(), d.bilan.as_ref().unwrap().composantes.len()), (1, 0), "rien de pré-rempli");
+    let tableau = ent.c4_classe_for_actor(etab, prof, "prof", m.classe).await.unwrap();
+    assert_eq!(tableau.cycle, Some(4));
+
+    // Saisie avec un « non évaluable », arrêt par le PP, visa par la direction seulement.
+    let composantes = domain_eleve::evaluation::COMPOSANTES_SOCLE[..7]
+        .iter()
+        .map(|(c, _)| ComposanteNiveauDto { composante: c.to_string(), niveau: 3 })
+        .collect();
+    let corps = BilanCycleBody { eleve_id: eleve, cycle: 4, composantes, synthese: "Acquis".into(), non_evaluables: vec!["REP_MND".into()] };
+    let b = ent.saisir_bilan_cycle_for_actor(etab, prof, "prof", &corps).await.unwrap();
+    assert_eq!(b.non_evaluables, vec!["REP_MND".to_string()]);
+    assert!(ent.c4_viser_for_actor(etab, dir, "direction", b.id).await.is_err(), "pas encore arrêté");
+    ent.valider_bilan_cycle_for_actor(etab, prof, "prof", b.id).await.unwrap();
+    assert!(ent.c4_avis_for_actor(etab, m.autre_prof, "prof", eleve, &avis).await.is_err(), "avis clos");
+    assert!(ent.c4_viser_for_actor(etab, prof, "prof", b.id).await.is_err());
+    let v = ent.c4_viser_for_actor(etab, dir, "direction", b.id).await.unwrap();
+    assert_eq!(v.statut, "vise");
+
+    // Visé : figé, même en SQL.
+    assert!(sqlx::query("UPDATE ent_bilan_cycle_composante SET niveau = 1 WHERE bilan_id = $1 AND niveau IS NOT NULL")
+        .bind(b.id).execute(ent.pool_verif()).await.is_err());
+    assert!(sqlx::query("UPDATE ent_bilan_cycle SET synthese = 'x' WHERE id = $1").bind(b.id).execute(ent.pool_verif()).await.is_err());
+
+    // Le rapprochement de deux fiches rattache l'acte visé sans le modifier.
+    for e in [m.eleves[1], eleve] {
+        sqlx::query("UPDATE ent_bilan_cycle SET eleve_id = $2 WHERE id = $1").bind(b.id).bind(e).execute(ent.pool_verif()).await.unwrap();
+    }
+
+    // Relance : rien tant que la famille ne peut pas lire (bulletin de la dernière période non publié).
+    assert_eq!(ent.c4_relancer_for_actor(etab, dir, "direction", m.classe).await.unwrap(), 0);
+
+    // Un professeur qui n'évalue qu'un élève de la classe, pas le premier de la liste, la voit quand même.
+    let tiers = cast.profs.iter().map(|p| p.user_id).find(|u| ![prof, m.autre_prof].contains(u)).expect("un troisième professeur");
+    let suit = |u| {
+        let ent = &ent;
+        async move { ent.c4_classes_for_actor(etab, u, "prof").await.unwrap().iter().any(|c| c.0 == m.classe) }
+    };
+    assert!(!suit(tiers).await);
+    let groupe = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_groupe (id, etablissement_id, annee_id, code, libelle) SELECT $1, $2, annee_id, 'C4G', 'C4G' FROM ent_classe WHERE id = $3")
+        .bind(groupe).bind(etab).bind(m.classe).execute(ent.pool_verif()).await.unwrap();
+    sqlx::query("INSERT INTO ent_affectation (id, etablissement_id, annee_id, eleve_id, groupe_id, date_debut, source)
+                 SELECT $1, $2, annee_id, $4, $3, ent_aujourdhui() - 1, 'saisie' FROM ent_groupe WHERE id = $3")
+        .bind(Uuid::new_v4()).bind(etab).bind(groupe).bind(m.eleves[2]).execute(ent.pool_verif()).await.unwrap();
+    ent.referentiel_creer_service(ADMIN, etab, CreerService { prof_user_id: tiers, matiere_id: None, classe_id: None, groupe_id: Some(groupe), professeur_principal: false })
+        .await.unwrap();
+    assert!(suit(tiers).await);
+
+    // Retour papier, puis réouverture : version 2, ancienne conservée, rien de signé pour la nouvelle.
+    ent.c4_connaissance_papier_for_actor(etab, dir, "direction", b.id, "Mme Martin").await.unwrap();
+    ent.c4_connaissance_papier_for_actor(etab, dir, "direction", b.id, "Mme Martin").await.unwrap();
+    assert_eq!(ent.c4_dossier_for_actor(etab, dir, "direction", eleve).await.unwrap().connaissances.len(), 1);
+    assert!(ent.c4_rouvrir_for_actor(etab, prof, "prof", b.id, "erreur").await.is_err());
+    assert!(ent.c4_rouvrir_for_actor(etab, dir, "direction", b.id, "").await.is_err());
+    let r = ent.c4_rouvrir_for_actor(etab, dir, "direction", b.id, "Niveau saisi sur la mauvaise composante").await.unwrap();
+    assert_eq!((r.statut.as_str(), r.version, r.composantes.len()), ("brouillon", 2, 7));
+    assert!(ent.c4_dossier_for_actor(etab, dir, "direction", eleve).await.unwrap().connaissances.is_empty());
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_bilan_cycle_version WHERE bilan_id = $1")
+        .bind(b.id).fetch_one(ent.pool_verif()).await.unwrap();
+    assert_eq!(n, 1);
+    // Un parent ne prend pas connaissance d'un bilan qu'il ne voit pas (rouvert).
+    assert!(ent.c4_connaissance_for_actor(etab, cast.parent_lea.user_id, "parent", eleve, b.id).await.is_err());
 }
 
 // ─── 3. Isolation ────────────────────────────────────────────────────────────

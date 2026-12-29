@@ -611,13 +611,17 @@ pub(crate) fn canal_externe_neutre(kind: &str) -> bool {
         || kind.starts_with("internat_sortie_")
         || matches!(
             kind,
-            "campagne" | "annonce" | "messagerie_famille" | "messagerie_collegue" | "messagerie_courriel" | "formulaire" | "internat_retour_demande" | "inclusion_accueil" | "inclusion_accueil_fin" | "session_message" | "session_annulee"
+            "campagne" | "annonce" | "messagerie_famille" | "messagerie_collegue" | "messagerie_classe" | "regle_revision" | "bilan_cycle" | "messagerie_courriel" | "formulaire" | "internat_retour_demande" | "inclusion_accueil" | "inclusion_accueil_fin" | "session_message" | "session_annulee"
         )
 }
-/// Écran que l'appli ouvre au toucher d'un push (`cible`) : la messagerie pour les messages, sinon « Mes notifications ».
+/// Écran que l'appli ouvre au toucher d'un push (`cible`) : la messagerie pour les messages, les fils de classe pour les leurs, sinon « Mes notifications ».
 /// Aucune donnée personnelle : seulement un nom d'écran (objet JSON de textes, exigé par FCM).
 pub(crate) fn donnees_ouverture_push(kind: &str) -> String {
-    let cible = if kind.starts_with("messagerie") { "messagerie" } else { "notifications" };
+    let cible = match kind {
+        "messagerie_classe" => "fils_classe",
+        k if k.starts_with("messagerie") => "messagerie",
+        _ => "notifications",
+    };
     format!("{{\"cible\":\"{cible}\"}}")
 }
 const SUJET_NEUTRE_EMAIL: &str = "Message de l'établissement";
@@ -2032,6 +2036,7 @@ mod tests_push_mobile {
     #[test]
     fn le_toucher_ouvre_un_ecran_sans_contenu() {
         assert_eq!(donnees_ouverture_push("messagerie_famille"), r#"{"cible":"messagerie"}"#);
+        assert_eq!(donnees_ouverture_push("messagerie_classe"), r#"{"cible":"fils_classe"}"#);
         assert_eq!(donnees_ouverture_push("absence_constatee"), r#"{"cible":"notifications"}"#);
         assert_eq!(donnees_ouverture_push("fin.facture"), r#"{"cible":"notifications"}"#);
     }

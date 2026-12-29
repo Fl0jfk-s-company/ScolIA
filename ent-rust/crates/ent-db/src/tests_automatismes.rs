@@ -335,6 +335,65 @@ async fn regle_des_retards_billets_sans_doublon_ni_rappel_des_memes_faits() {
     assert_eq!(c.ent.regles_balayer_au(c.etab, ouvre + chrono::Duration::days(14)).await.unwrap(), 0);
 }
 
+/// AU10 : comptes sur douze mois, retour du destinataire, purge du journal nominatif sans perdre les comptes.
+#[tokio::test]
+async fn bilan_retours_et_purge_du_journal() {
+    use ent_types::regles::RetourRegleBody;
+    let Some(c) = Cadre::nouveau().await else { return };
+    let direction = c.direction;
+    let autre = compte(&c.ent, c.etab, "direction").await;
+    let prof = compte(&c.ent, c.etab, "prof").await;
+    let el = eleve(&c.ent, c.etab).await;
+    let (_, v) = c.ent.creer_regle_for_actor(c.etab, direction, "direction", "Retards", &regle_retards()).await.unwrap();
+    c.ent.valider_version_for_actor(c.etab, autre, "direction", v).await.unwrap();
+    let jour = c.ent.aujourdhui_etablissement(c.etab).await.unwrap();
+    let faits = crate::regles_auto::FaitsEnMemoire::default()
+        .avec("eleve.niveau", None, crate::regles_auto::Valeur::Code("6E".into()))
+        .avec("vs.retards_n_jours", Some(7), crate::regles_auto::Valeur::Entier(5));
+    c.ent.executer_regle(c.etab, v, el, "vs.retard_enregistre", jour, true, false, &faits).await.unwrap();
+
+    assert!(c.ent.regles_bilan(c.etab, prof, "prof").await.is_err());
+    let b = c.ent.regles_bilan(c.etab, direction, "direction").await.unwrap();
+    assert_eq!((b.regles.len(), b.regles[0].mois.len()), (1, 12));
+    assert_eq!(b.regles[0].mois.last().unwrap().effets, 1);
+
+    // Un professeur n'est pas destinataire : la tâche n'existe pas pour lui. La direction la retire.
+    let tache: Uuid = sqlx::query_scalar("SELECT id FROM ent_afaire WHERE etablissement_id = $1 AND nature_code = 'regles.tache'")
+        .bind(c.etab)
+        .fetch_one(c.ent.pool_verif())
+        .await
+        .unwrap();
+    let corps = RetourRegleBody { nature: "non_pertinente".into(), motif: "deja_traite".into() };
+    assert!(c.ent.regle_retour(c.etab, prof, "prof", tache, &corps).await.is_err());
+    assert!(c.ent.regle_retour(c.etab, direction, "direction", tache, &RetourRegleBody { nature: "x".into(), ..corps.clone() }).await.is_err());
+    c.ent.regle_retour(c.etab, direction, "direction", tache, &corps).await.unwrap();
+    c.ent.regle_retour(c.etab, direction, "direction", tache, &corps).await.unwrap();
+    let ouverte: bool = sqlx::query_scalar("SELECT etat IN ('ouverte','prise','en_attente') FROM ent_afaire WHERE id = $1")
+        .bind(tache)
+        .fetch_one(c.ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(!ouverte);
+    let b = c.ent.regles_bilan(c.etab, direction, "direction").await.unwrap();
+    assert_eq!(b.regles[0].mois.last().unwrap().non_pertinentes, 1, "rejeu sans double compte");
+
+    // Avant l'échéance rien n'est effacé ; après, le détail part et le compte du mois reste.
+    assert_eq!(c.ent.regles_journal_purger(c.etab, jour).await.unwrap(), 0);
+    assert!(c.ent.regles_journal_purger(c.etab, jour + chrono::Duration::days(500)).await.unwrap() >= 1);
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_auto_regle_execution WHERE etablissement_id = $1")
+        .bind(c.etab)
+        .fetch_one(c.ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
+    let gardes: i64 = sqlx::query_scalar("SELECT coalesce(sum(effets), 0)::bigint FROM ent_auto_regle_bilan WHERE etablissement_id = $1")
+        .bind(c.etab)
+        .fetch_one(c.ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(gardes, 1);
+}
+
 #[tokio::test]
 async fn controles_coches_seulement_et_vigilance_eteinte_par_defaut() {
     let Some(c) = Cadre::nouveau().await else { return };

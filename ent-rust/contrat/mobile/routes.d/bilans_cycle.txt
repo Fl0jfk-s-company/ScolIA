@@ -1,0 +1,3 @@
+# Bilan de fin de cycle, côté famille.
+GET /evaluations/eleves/{id}/bilans-cycle
+POST /evaluations/eleves/{id}/bilans-cycle/{id}/connaissance

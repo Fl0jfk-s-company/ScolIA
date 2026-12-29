@@ -49,9 +49,10 @@ pub fn routes() -> Router<AppState> {
         .route("/ia/fournisseurs-autorises", get(fournisseurs_autorises))
         .route("/ia/fournisseur", get(fournisseur).put(regler_fournisseur))
         .route("/ia/journal", get(journal))
-        .route("/ia/plans", post(plan_creer))
+        .route("/ia/plans", get(plans_en_cours).post(plan_creer))
         .route("/ia/plans/{id}", get(plan_lire))
         .route("/ia/plans/{id}/etapes/{rang}", post(plan_etape))
+        .route("/ia/plans/{id}/etapes/{rang}/preparer", post(plan_preparer_etape))
         .route("/ia/file", get(file_lister))
         .route(
             "/ia/exclusions/{eleve_id}",
@@ -1094,6 +1095,7 @@ fn plan_dto(p: ent_db::ia_plans::PlanComplet) -> PlanIaDto {
                 rang: e.rang,
                 commande_code: e.commande_code,
                 etat: e.etat,
+                brouillon_id: e.brouillon_id,
             })
             .collect(),
     }
@@ -1118,6 +1120,16 @@ async fn plan_creer(
         .await
         .map_err(map_db)?;
     Ok(Json(plan_dto(p)))
+}
+
+async fn plans_en_cours(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<PlanIaDto>>> {
+    profil_de(&se)?;
+    let l = s
+        .ent
+        .ia_plans_en_cours(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(l.into_iter().map(plan_dto).collect()))
 }
 
 async fn plan_lire(
@@ -1433,6 +1445,42 @@ fn vue_dto(v: ent_db::brouillons::BrouillonVue) -> BrouillonDto {
             })
             .collect(),
     }
+}
+
+/// Prépare la carte d'une étape de plan : mêmes paramètres et mêmes contrôles que `POST /ia/brouillons`.
+async fn plan_preparer_etape(
+    State(s): State<AppState>,
+    se: EntSession,
+    headers: HeaderMap,
+    Path((id, rang)): Path<(uuid::Uuid, i32)>,
+    Json(b): Json<ParametresEtapeBody>,
+) -> Res<Json<CarteEtapeDto>> {
+    profil_de(&se)?;
+    if !meme_origine(&headers) {
+        return Err((StatusCode::FORBIDDEN, "origine refusée".to_owned()));
+    }
+    let parametres = b
+        .parametres
+        .into_iter()
+        .map(ParametreBody::en_parametre)
+        .collect::<Result<Vec<_>, _>>()?;
+    let brouillon_id = s
+        .ent
+        .ia_plan_preparer_etape(se.etablissement_id, se.user_id, &se.role, id, rang, parametres)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(CarteEtapeDto { brouillon_id }))
+}
+
+#[derive(serde::Deserialize)]
+struct ParametresEtapeBody {
+    #[serde(default)]
+    parametres: Vec<ParametreBody>,
+}
+
+#[derive(serde::Serialize)]
+struct CarteEtapeDto {
+    brouillon_id: uuid::Uuid,
 }
 
 #[derive(Debug, Deserialize)]

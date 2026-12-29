@@ -286,10 +286,76 @@ pub fn verifier_element(
     }
 }
 
+/// Une ligne collée depuis un tableur : « nature ; code ; libellé ; code du parent ; composante » (les deux derniers
+/// facultatifs, sauf la composante d'un item). Le séparateur peut être « ; » ou une tabulation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LigneImport {
+    pub numero: usize,
+    pub nature: String,
+    pub code: String,
+    pub libelle: String,
+    pub parent_code: String,
+    pub composante: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LigneArbre {
     pub element: ElementDto,
     pub profondeur: usize,
+}
+
+/// Lignes à importer. Une seule ligne fautive refuse tout le collage, avec son numéro : rien n'est ajouté à moitié par
+/// erreur de saisie. Les codes en double (dans le collage ou dans la version) sont refusés ; un parent doit exister déjà
+/// dans la version ou être écrit plus haut.
+pub fn lignes_import(texte: &str, existants: &[ElementDto]) -> Result<Vec<LigneImport>, String> {
+    let mut codes: HashSet<String> = existants.iter().map(|x| x.code.clone()).collect();
+    let mut l = Vec::new();
+    for (i, brut) in texte.lines().enumerate() {
+        let numero = i + 1;
+        if brut.trim().is_empty() {
+            continue;
+        }
+        let sep = if brut.contains('\t') { '\t' } else { ';' };
+        let c: Vec<&str> = brut.split(sep).map(str::trim).collect();
+        let champ = |n: usize| c.get(n).copied().unwrap_or_default().to_string();
+        let (nature, code, libelle, parent_code, composante) = (
+            champ(0).to_lowercase().replace('é', "e"),
+            champ(1),
+            champ(2),
+            champ(3),
+            champ(4),
+        );
+        if let Err(e) = verifier_element(&nature, &code, &libelle, "", &composante, "", existants) {
+            let motif = [e.nature, e.code, e.libelle, e.composante]
+                .into_iter()
+                .flatten()
+                .next()
+                .unwrap_or_default();
+            return Err(format!("Ligne {numero} : {motif}"));
+        }
+        if !parent_code.is_empty() && !codes.contains(&parent_code) {
+            return Err(format!(
+                "Ligne {numero} : le parent « {parent_code} » doit être écrit plus haut."
+            ));
+        }
+        if !codes.insert(code.clone()) {
+            return Err(format!(
+                "Ligne {numero} : le code « {code} » est déjà pris."
+            ));
+        }
+        l.push(LigneImport {
+            numero,
+            nature,
+            code,
+            libelle,
+            parent_code,
+            composante,
+        });
+    }
+    if l.is_empty() {
+        return Err("Collez au moins une ligne.".into());
+    }
+    Ok(l)
 }
 
 /// Éléments en arbre, parents avant enfants, frères par `ordre` puis `code`. Un élément dont le parent est absent
@@ -1065,5 +1131,21 @@ mod tests {
         e.nature = "item".into();
         e.retire_le = Some(chrono::Utc::now());
         assert!(!echelle_reglable(&e));
+    }
+
+    #[test]
+    fn le_collage_verifie_les_parents_et_les_doublons() {
+        let ok = lignes_import("bloc;B1;Préparer\ncompétence;C11;Analyser;B1\n", &[]).unwrap();
+        assert_eq!(
+            (ok.len(), ok[1].nature.as_str(), ok[1].parent_code.as_str()),
+            (2, "competence", "B1")
+        );
+        assert!(lignes_import("competence;C11;Analyser;B9", &[])
+            .unwrap_err()
+            .starts_with("Ligne 1"));
+        assert!(lignes_import("bloc;B1;a\nbloc;B1;b", &[])
+            .unwrap_err()
+            .starts_with("Ligne 2"));
+        assert!(lignes_import("  \n", &[]).is_err());
     }
 }

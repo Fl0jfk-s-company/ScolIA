@@ -101,6 +101,7 @@ mod discipline_d4;
 pub mod discipline_d5;
 mod discipline_d7;
 pub use discipline_d7::effacement as discipline_effacement;
+mod bilans_cycle;
 mod discipline_d8;
 mod discipline_d9;
 mod discipline_vs;
@@ -121,6 +122,7 @@ mod ecole;
 mod ecole_photos;
 mod edt;
 mod edt_ateliers;
+mod edt_heures;
 mod edt_publication;
 mod edt_s2;
 mod edt_t1;
@@ -163,6 +165,7 @@ mod examens_inscriptions;
 mod examens_resultats;
 mod examens_speciales;
 mod fiche_rentree;
+mod fils_classe;
 mod finances;
 mod finances_auto;
 mod finances_comptes;
@@ -552,6 +555,9 @@ pub use examens_speciales::{
     HabilitationDto, JuryDto, MonPassageOralDto, NoteOralDto, NouveauPassageOralDto,
     NouvelleFraudeDto, NouvelleNoteOralDto, NouvelleSituationDto, PassageOralDto,
     PropositionPlanningDto, SignatureFraudeDto, SituationDto, SujetOralDto,
+};
+pub use fils_classe::{
+    ClasseOuvrableFil, DetailFilClasse, FilClasse, MessageFilClasse, ParticipantFilClasse,
 };
 pub use imprimes::Imprime;
 pub use messagerie_actions::{AbsentDuFil, CarteAction, ContexteFil};

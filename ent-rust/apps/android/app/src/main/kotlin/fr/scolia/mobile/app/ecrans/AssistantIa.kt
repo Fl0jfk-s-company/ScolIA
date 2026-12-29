@@ -32,6 +32,7 @@ import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.core.AssistantIa
 import fr.scolia.mobile.core.AbsenceAnnoncee
 import fr.scolia.mobile.core.AssistantMetiers
+import fr.scolia.mobile.core.Dictee
 import fr.scolia.mobile.core.PropositionAbsenceIa
 import fr.scolia.mobile.core.lireAbsenceIa
 import fr.scolia.mobile.core.preparerBrouillonIa
@@ -41,6 +42,7 @@ import fr.scolia.mobile.core.lancerMetierIa
 import fr.scolia.mobile.core.metiersIa
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.Lecture
+import fr.scolia.mobile.core.PlansIa
 import fr.scolia.mobile.core.abandonnerBrouillonIa
 import fr.scolia.mobile.core.brouillonIa
 import fr.scolia.mobile.core.confirmerBrouillonIa
@@ -66,7 +68,7 @@ val ecranAssistantIa = EcranDeclare(AssistantIa.MODULE) { m, _, _ -> EcranAssist
 private fun <T> direct(v: T): Lecture<T> = Lecture(v, false, System.currentTimeMillis())
 
 /** Une écriture : une intention, une clé d'idempotence ; le refus du serveur est lu tel quel (`erreur`). */
-private suspend fun <T> ecrire(modele: AppModele, intention: String, appel: suspend (String) -> T): Pair<T?, String?> =
+internal suspend fun <T> ecrire(modele: AppModele, intention: String, appel: suspend (String) -> T): Pair<T?, String?> =
     try {
         modele.cles.executer(intention) { k -> appel(k) } to null
     } catch (e: ErreurApi.NonAuthentifie) {
@@ -84,12 +86,14 @@ private suspend fun <T> ecrire(modele: AppModele, intention: String, appel: susp
 @Composable
 fun EcranAssistantIa(modele: AppModele) {
     var vue by rememberSaveable { mutableStateOf("accueil") }
+    // Enchaînement d'où la carte a été ouverte : on y revient après elle.
+    var plan by rememberSaveable { mutableStateOf<String?>(null) }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Assistant")
         // Mention permanente (art. 50 du règlement européen sur l'IA) : jamais masquée, même hors ligne ou en erreur.
         Text(AssistantIa.MENTION_PAR_DEFAUT, Modifier.testTag("ia-mention"), style = MaterialTheme.typography.bodySmall)
         if (vue != "accueil") {
-            OutlinedButton({ vue = "accueil" }, Modifier.heightIn(min = 48.dp).testTag("ia-retour")) { Text("Retour à l'assistant") }
+            OutlinedButton({ vue = "accueil"; plan = null }, Modifier.heightIn(min = 48.dp).testTag("ia-retour")) { Text("Retour à l'assistant") }
         }
         when {
             vue == "accueil" -> Accueil(modele) { vue = it }
@@ -97,9 +101,11 @@ fun EcranAssistantIa(modele: AppModele) {
             vue == "question" -> Question(modele)
             vue == "message" -> PreparerMessage(modele) { id -> vue = "brouillon:$id" }
             vue == "conversations" -> Conversations(modele)
+            vue == "suite" -> PlansAssistant(modele) { id -> plan = id; vue = "plan:$id" }
+            vue.startsWith("plan:") -> PlanAssistant(modele, vue.removePrefix("plan:")) { id -> vue = "brouillon:$id" }
             vue == "metiers" -> Metiers(modele)
+            vue.startsWith("brouillon:") -> Brouillon(modele, vue.removePrefix("brouillon:")) { vue = plan?.let { "plan:$it" } ?: "accueil" }
             vue == "absence" -> Absence(modele) { id -> vue = "brouillon:$id" }
-            vue.startsWith("brouillon:") -> Brouillon(modele, vue.removePrefix("brouillon:")) { vue = "accueil" }
             else -> { vue = "accueil" }
         }
     }
@@ -119,6 +125,7 @@ private fun Accueil(modele: AppModele, aller: (String) -> Unit) {
             if (AbsenceAnnoncee.ouverte(d)) Entree("Enregistrer une absence annoncée", "ia-aller-absence") { aller("absence") }
         }
         Entree("L'assistant par domaine", "ia-aller-metiers") { aller("metiers") }
+        Entree(PlansIa.TITRE, "ia-aller-suite") { aller("suite") }
         Entree("Mes conversations", "ia-aller-conversations") { aller("conversations") }
     }
 }
@@ -144,6 +151,7 @@ private fun Reformuler(modele: AppModele) {
         supportingText = { Text(AssistantIa.compteur(saisie)) },
         modifier = Modifier.fillMaxWidth().testTag("ia-reformuler-texte"),
     )
+    BoutonDictee { saisie = Dictee.ajouter(saisie, it, AssistantIa.TEXTE_MAX); reponse = null }
     Button(
         enabled = texte != null && !envoi,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ia-reformuler-envoyer"),
@@ -179,6 +187,7 @@ private fun Question(modele: AppModele) {
         label = { Text("Votre question") }, minLines = 2,
         modifier = Modifier.fillMaxWidth().testTag("ia-question-texte"),
     )
+    BoutonDictee { saisie = Dictee.ajouter(saisie, it, AssistantIa.TEXTE_MAX); reponse = null }
     Button(
         enabled = texte != null && !envoi,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ia-question-envoyer"),
@@ -223,6 +232,7 @@ private fun PreparerMessage(modele: AppModele, ouvrirCarte: (String) -> Unit) {
         label = { Text("Votre consigne (ce que vous voulez répondre)") }, minLines = 3,
         modifier = Modifier.fillMaxWidth().testTag("ia-message-consigne"),
     )
+    BoutonDictee { consigne = Dictee.ajouter(consigne, it, AssistantIa.TEXTE_MAX) }
     Button(
         enabled = texte != null && filChoisi != null && !envoi,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ia-message-envoyer"),

@@ -426,6 +426,9 @@ pub struct BilanCycleBody {
     pub cycle: i16,
     pub composantes: Vec<ComposanteNiveauDto>,
     pub synthese: String,
+    /// Composantes dites « non évaluables » (jamais imprimé), à la place d'un niveau.
+    #[serde(default)]
+    pub non_evaluables: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -437,6 +440,88 @@ pub struct BilanCycleDto {
     pub synthese: String,
     pub composantes: Vec<ComposanteNiveauDto>,
     pub valide_le: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub non_evaluables: Vec<String>,
+    #[serde(default)]
+    pub version: i32,
+    #[serde(default)]
+    pub vise_le: Option<DateTime<Utc>>,
+    /// Familles seulement : ma prise de connaissance de la version en cours.
+    #[serde(default)]
+    pub pris_connaissance: bool,
+}
+
+// ───────────────────────────── Bilan de fin de cycle (C4) ─────────────────────────────
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BilanLigneDto {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub bilan_id: Option<Uuid>,
+    /// `aucun`, `brouillon`, `valide` (arrêté) ou `vise`.
+    pub statut: String,
+    pub renseignees: i64,
+    pub avis: i64,
+    pub connaissances: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BilanClasseDto {
+    /// Vide : la classe n'est pas en fin de cycle.
+    pub cycle: Option<i16>,
+    pub peut_viser: bool,
+    pub lignes: Vec<BilanLigneDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BilanAvisDto {
+    pub composante: String,
+    pub auteur: String,
+    pub niveau_suggere: Option<i16>,
+    pub texte: String,
+    pub de_moi: bool,
+}
+
+/// Élément récemment positionné dans une composante : un appui, jamais une valeur pré-remplie.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BilanAppuiDto {
+    pub composante: String,
+    pub element: String,
+    pub niveau: String,
+    pub le: NaiveDate,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BilanDossierDto {
+    pub eleve_id: Uuid,
+    pub eleve: String,
+    pub cycle: i16,
+    pub bilan: Option<BilanCycleDto>,
+    /// (code, libellé) des huit composantes du socle.
+    pub composantes: Vec<(String, String)>,
+    pub avis: Vec<BilanAvisDto>,
+    pub appuis: Vec<BilanAppuiDto>,
+    pub connaissances: Vec<String>,
+    pub peut_saisir: bool,
+    pub peut_arreter: bool,
+    pub peut_viser: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AvisBilanBody {
+    pub composante: String,
+    pub niveau_suggere: Option<i16>,
+    pub texte: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RouvrirBilanBody {
+    pub motif: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ConnaissancePapierBody {
+    pub signataire: String,
 }
 
 // ───────────────────────────── Bulletins ─────────────────────────────

@@ -9,6 +9,7 @@ class OuverturePushTest {
     @Test
     fun `un message ouvre la messagerie, le reste ouvre mes notifications`() {
         assertEquals(Module.MESSAGERIE, OuverturePush.module("messagerie"))
+        assertEquals(FilsClasse.MODULE, OuverturePush.module("fils_classe"))
         assertEquals(MODULE_NOTIFICATIONS, OuverturePush.module("notifications"))
         assertEquals(MODULE_NOTIFICATIONS, OuverturePush.module("n'importe quoi"))
         assertEquals(MODULE_NOTIFICATIONS, OuverturePush.module(null))
