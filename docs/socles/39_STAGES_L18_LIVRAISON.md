@@ -37,6 +37,14 @@ lycée professionnel ; la section 39 des socles l'inclut. Accord du coordinateur
   stage. Élève sans lieu (STG-159) : classe d'accueil, permanence ou travail, visible dans son emploi du temps.
   La vue jour du web dit « En stage » ou le lieu d'accueil.
 
+## Réglages devenus effectifs (29 décembre 2026)
+- Accord des titulaires « tous » : le circuit de la convention exige chaque responsable.
+- Stage chez un proche : tuteur ou signataire qui est aussi responsable de l'élève, alerte ou blocage selon le réglage.
+- Délibération du conseil d'administration : imprimée dans la convention.
+- Relances d'ouverture et « sans lieu » : courriels automatiques aux responsables (tâche `stages.avancement`), une
+  fois par palier, pour les périodes collectives publiées.
+- Conservation des contacts : retirée de l'écran (aucune purge n'existe, ST12).
+
 ## Pas fait
 - ST1 : dépôt d'une offre par lien sans compte (STG-141), réservation d'une place (STG-145), proposition d'une offre à
   un élève (STG-155), signalement d'un refus discriminatoire (STG-158), CV joint.

@@ -1,5 +1,5 @@
 //! Réglages des stages de l'établissement (STG-100 à STG-109) : dispositifs activés et paramètres (assurance,
-//! délibération du conseil d'administration, quotas, relances, conservation des contacts, signature, accord des
+//! délibération du conseil d'administration, quotas, relances, signature, accord des
 //! titulaires, stage chez un proche). Lecture avec `stages.lire` ; écriture avec `stages.parametrer` (direction).
 //! L'assurance est obligatoire avant la première convention : l'écran le dit, le serveur l'impose.
 
@@ -165,12 +165,11 @@ fn FormulaireParametres(p: ParametresStageDto, ecriture: Ecriture) -> impl IntoV
             <ChampTexte id="stg-r-del-le" libelle="Date de la délibération".to_string() valeur=del_le genre="date"/>
         </fieldset>
         <fieldset class="stg-groupe" disabled=move || !ecrire()>
-            <legend>"Quotas, relances, conservation"</legend>
+            <legend>"Quotas et relances"</legend>
             <ChampTexte id="stg-r-max-ref" libelle="Stagiaires par référent (vide : sans limite)".to_string() valeur=max_ref inputmode="numeric".to_string()/>
             <ChampTexte id="stg-r-max-org" libelle="Stagiaires par organisme (vide : sans limite)".to_string() valeur=max_org inputmode="numeric".to_string()/>
             <ChampTexte id="stg-r-relance-ouv" libelle="Relance d'ouverture, en jours (15 à 90)".to_string() valeur=relance_ouv inputmode="numeric".to_string()/>
             <ChampTexte id="stg-r-relance-sans" libelle="Relance « sans lieu », en jours (7 à 90)".to_string() valeur=relance_sans inputmode="numeric".to_string()/>
-            <ChampTexte id="stg-r-conservation" libelle="Conservation des contacts, en années (1 à 5)".to_string() valeur=conservation inputmode="numeric".to_string()/>
         </fieldset>
         <fieldset class="stg-groupe" disabled=move || !ecrire()>
             <legend>"Règles de signature"</legend>

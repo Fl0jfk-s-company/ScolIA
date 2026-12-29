@@ -313,3 +313,123 @@ async fn st1_reprise_choix_a_la_main_et_rejouable() {
         1
     );
 }
+
+/// Les réglages affichés ont un effet : délibération imprimée, accord de tous les titulaires, stage chez un proche.
+#[tokio::test]
+async fn st1_reglages_delibration_accord_et_stage_chez_un_proche() {
+    let Some((mut ent, cast, pool)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    ent.install_mail_dry_run();
+    let etab = cast.etablissement_id;
+    let adm = acteur(etab, cast.administratif.user_id, "administratif");
+    crate::tests_demandes::fiche(&ent, etab, cast.direction.user_id, "direction", true).await;
+    let (stage, version) =
+        crate::tests_stages_convention::dossier_a_valider(&ent, &cast, &pool).await;
+    sqlx::query(
+        "UPDATE ent_stage_parametre SET accord_titulaires = 'tous', stage_famille = 'interdit',
+                deliberation_ref = 'CA-2098-7', deliberation_le = DATE '2098-10-01' WHERE etablissement_id = $1",
+    )
+    .bind(etab)
+    .execute(&pool)
+    .await
+    .unwrap();
+    // Le tuteur a l'adresse d'un responsable de l'élève.
+    let tuteur_est_proche = sqlx::query(
+        "UPDATE ent_entreprise_contact c SET email = u.email
+           FROM ent_stage s, ent_user u
+          WHERE c.etablissement_id = $1 AND s.id = $2 AND c.id = s.tuteur_contact_id AND u.id = $3",
+    )
+    .bind(etab)
+    .bind(stage)
+    .bind(cast.parent_lea.user_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(tuteur_est_proche.rows_affected(), 1);
+    let s = ent
+        .dossier_stage_for_actor(etab, adm.user_id, adm.role, stage)
+        .await
+        .unwrap();
+    assert!(s
+        .controles
+        .iter()
+        .any(|c| c.code == "stage_proche" && c.niveau == "bloquant"));
+    sqlx::query("UPDATE ent_stage_parametre SET stage_famille = 'autorise_avec_alerte' WHERE etablissement_id = $1")
+        .bind(etab)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let ctx = crate::documents_signature_signer::ContexteSignature {
+        moteur: crate::tests_stages_convention::moteur(),
+        horodatage: &crate::documents_signature::HorodatageAucun,
+    };
+    ent.valider_stage_for_actor(
+        &adm,
+        stage,
+        ent_types::stages::ValiderStageBody {
+            version,
+            signataire_agent_id: None,
+        },
+        &ctx,
+        "https://ent.example",
+    )
+    .await
+    .expect("validation");
+    let (regle,): (String,) = sqlx::query_as(
+        "SELECT regle_titulaires FROM ent_doc_circuit WHERE etablissement_id = $1 AND nature_code = $2
+          ORDER BY lance_le DESC LIMIT 1",
+    )
+    .bind(etab)
+    .bind(crate::documents::CONVENTION_STAGE.code)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(regle, "tous");
+    let pdf = ent
+        .pdf_convention_stage_for_actor(&adm, stage)
+        .await
+        .unwrap();
+    assert!(ent_pdf::releve::texte(&pdf).contains("CA-2098-7"));
+}
+
+#[tokio::test]
+async fn st1_relance_sans_lieu_une_seule_fois() {
+    let Some((mut ent, cast, pool)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    ent.install_mail_dry_run();
+    let etab = cast.etablissement_id;
+    let dec = decor(&ent, &cast, &pool, true).await;
+    sqlx::query(
+        "UPDATE ent_stage_periode SET du = CURRENT_DATE + 10, au = CURRENT_DATE + 14 WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(dec.periode)
+    .execute(&pool)
+    .await
+    .unwrap();
+    // Le laboratoire n'affecte personne à la classe : la période vise Léa directement.
+    sqlx::query(
+        "UPDATE ent_stage_periode_public SET classe_id = NULL, eleve_id = $3 WHERE etablissement_id = $1 AND periode_id = $2",
+    )
+    .bind(etab)
+    .bind(dec.periode)
+    .bind(cast.eleve_lea_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let relances = |pool: sqlx::PgPool| async move {
+        compte(
+            &pool,
+            "SELECT count(*) FROM ent_stage_relance WHERE etablissement_id = $1",
+            etab,
+        )
+        .await
+    };
+    let premiere = ent.relancer_periodes_stage_etab(etab).await;
+    let une = relances(pool.clone()).await;
+    assert!(une >= 1, "aucune relance : {premiere:?}");
+    ent.avancer_etats_stages_tache().await.unwrap();
+    assert_eq!(relances(pool.clone()).await, une);
+}

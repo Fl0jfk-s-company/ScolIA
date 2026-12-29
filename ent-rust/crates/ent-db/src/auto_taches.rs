@@ -368,7 +368,7 @@ pub const TACHES: &[TacheDeclaree] = &[
     t(
         "stages.avancement",
         39,
-        "Stages : en cours, terminés, évalués selon le calendrier",
+        "Stages : en cours, terminés, évalués, et relances des familles",
         3600,
         false,
     ),

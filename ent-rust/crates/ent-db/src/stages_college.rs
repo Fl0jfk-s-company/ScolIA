@@ -726,6 +726,138 @@ impl PgEnt {
 
     /// Relance par courriel les responsables des élèves sans stage complet (déclenché par un humain). Une famille
     /// n'est pas relancée deux fois en moins de trois jours.
+    /// Relances automatiques des familles (réglages « relance d'ouverture » et « sans lieu ») : une information à
+    /// l'ouverture de la période, puis un rappel à ceux qui n'ont pas de lieu à l'approche du départ. Une ligne de
+    /// relance par envoi : jamais deux fois le même message.
+    pub(crate) async fn relancer_periodes_stage_tache(&self) -> R<u64> {
+        let etabs: Vec<(Uuid,)> = crate::tenant_tx::lire_par_etablissement(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("stages_avancement"),
+            "SELECT DISTINCT etablissement_id FROM ent_stage_periode WHERE etat = 'publiee' AND type = 'collective'",
+        )
+        .await
+        .map_err(ecriture)?;
+        let borne = crate::service::etablissements_du_test();
+        let mut total = 0;
+        for (etab,) in etabs {
+            if borne.as_ref().is_some_and(|b| !b.contains(&etab)) {
+                continue;
+            }
+            match self.relancer_periodes_stage_etab(etab).await {
+                Ok(n) => total += n,
+                Err(e) => tracing::warn!(%etab, "relances de stage : {e}"),
+            }
+        }
+        Ok(total)
+    }
+
+    pub(crate) async fn relancer_periodes_stage_etab(&self, etab: Uuid) -> R<u64> {
+        let mut tx = tenant(self.pool(), etab).await?;
+        let jour = jour_etab(&mut tx, etab).await?;
+        // (période, élève, libellé, départ, rappel « sans lieu » ou simple information)
+        let a_faire: Vec<(Uuid, Uuid, String, NaiveDate, String, bool)> = sqlx::query_as(
+            "WITH regle AS (
+                SELECT COALESCE(max(relance_ouverture_j), 60)::int AS ouverture,
+                       COALESCE(max(relance_sans_lieu_j), 30)::int AS sans_lieu
+                  FROM ent_stage_parametre WHERE etablissement_id = $1
+             ),
+             vises AS (
+                SELECT DISTINCT p.id AS periode_id, e.id AS eleve_id, p.libelle, p.du,
+                       concat_ws(' ', e.prenom, e.nom) AS eleve, p.du - $2::date <= r.sans_lieu AS urgent, r.sans_lieu
+                  FROM regle r, ent_stage_periode p
+                  JOIN ent_stage_periode_public pb ON pb.etablissement_id = p.etablissement_id AND pb.periode_id = p.id
+                  JOIN ent_eleve e ON e.etablissement_id = p.etablissement_id AND e.fusionne_dans IS NULL
+                   AND (e.date_sortie IS NULL OR e.date_sortie > p.du)
+                   AND (e.id = pb.eleve_id OR EXISTS (SELECT 1 FROM ent_affectation af
+                         WHERE af.etablissement_id = p.etablissement_id AND af.eleve_id = e.id
+                           AND (af.classe_id = pb.classe_id OR af.groupe_id = pb.groupe_id)
+                           AND af.date_debut <= p.du AND (af.date_fin IS NULL OR af.date_fin >= p.du)))
+                 WHERE p.etablissement_id = $1 AND p.etat = 'publiee' AND p.type = 'collective' AND p.du > $2
+                   AND p.du - $2::date <= greatest(r.ouverture, r.sans_lieu)
+             )
+             SELECT v.periode_id, v.eleve_id, v.libelle, v.du, v.eleve, v.urgent
+               FROM vises v
+              WHERE NOT EXISTS (SELECT 1 FROM ent_stage s WHERE s.etablissement_id = $1 AND s.eleve_id = v.eleve_id
+                                   AND s.etat NOT IN ('recherche', 'annule') AND s.du <= v.du AND s.au >= v.du)
+                AND NOT EXISTS (SELECT 1 FROM ent_stage_relance x WHERE x.etablissement_id = $1
+                                   AND x.periode_id = v.periode_id AND x.eleve_id = v.eleve_id
+                                   AND (NOT v.urgent OR x.cree_le::date >= v.du - v.sans_lieu))
+              ORDER BY v.du, v.eleve_id LIMIT 500",
+        )
+        .bind(etab)
+        .bind(jour)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(ecriture)?;
+        fin(tx).await?;
+        if a_faire.is_empty() {
+            return Ok(0);
+        }
+        let ecole = self.nom_etablissement_document(etab).await?;
+        let mut total = 0;
+        for (periode, eleve, libelle, du, nom, urgent) in a_faire {
+            let mut tx = tenant(self.pool(), etab).await?;
+            let personnes: Vec<Uuid> = titulaires_destinataires(
+                &mut tx,
+                etab,
+                eleve,
+                jour,
+                vue_titulaires(CONVENTION_STAGE.code, None),
+            )
+            .await?
+            .iter()
+            .filter_map(|x| x.personne_id)
+            .collect();
+            let adresses: Vec<(String,)> = sqlx::query_as(
+                "SELECT DISTINCT COALESCE(NULLIF(p.email, ''), u.email) FROM ent_personne p
+                   LEFT JOIN ent_user u ON u.id = p.user_id
+                  WHERE p.etablissement_id = $1 AND p.id = ANY($2) AND COALESCE(NULLIF(p.email, ''), u.email) LIKE '%@%'",
+            )
+            .bind(etab)
+            .bind(&personnes)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(ecriture)?;
+            fin(tx).await?;
+            let (objet, phrase) = if urgent {
+                (
+                    format!("Stage de {nom} : lieu de stage à trouver"),
+                    format!("Le stage de {nom} n'a pas encore de lieu."),
+                )
+            } else {
+                (
+                    format!("Stage de {nom} : la période est ouverte"),
+                    format!("La recherche d'un lieu de stage pour {nom} est ouverte. Des offres sont consultables dans l'ENT."),
+                )
+            };
+            let corps = format!(
+                "Bonjour,\n\n{phrase}\nPériode « {libelle} », à partir du {}.\n\n{ecole}\n",
+                du.format("%d/%m/%Y"),
+            );
+            let mut parti = false;
+            for (adresse,) in adresses {
+                parti |= self.courriel(&adresse, &objet, corps.clone(), Vec::new()).await;
+            }
+            if !parti {
+                continue;
+            }
+            let mut tx = tenant(self.pool(), etab).await?;
+            sqlx::query(
+                "INSERT INTO ent_stage_relance (id, etablissement_id, periode_id, eleve_id) VALUES ($1, $2, $3, $4)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(etab)
+            .bind(periode)
+            .bind(eleve)
+            .execute(&mut *tx)
+            .await
+            .map_err(ecriture)?;
+            fin(tx).await?;
+            total += 1;
+        }
+        Ok(total)
+    }
+
     pub async fn relancer_paquet_stage_for_actor(
         &self,
         a: &Acteur<'_>,

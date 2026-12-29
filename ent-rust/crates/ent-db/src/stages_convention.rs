@@ -606,6 +606,14 @@ impl PgEnt {
         .await
         .map_err(ecriture)?;
         let (assureur, contrat, chef_en_dernier) = params.unwrap_or((None, None, true));
+        let deliberation: Option<(String, chrono::NaiveDate)> = sqlx::query_as(
+            "SELECT deliberation_ref, deliberation_le FROM ent_stage_parametre
+              WHERE etablissement_id = $1 AND deliberation_ref IS NOT NULL AND deliberation_le IS NOT NULL",
+        )
+        .bind(etab)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(ecriture)?;
         let jour = jour_etab(&mut tx, etab).await?;
         let reglement = crate::stages_reglementaire::lire_reglement(&mut tx, etab, stage_id).await?;
         tx.commit().await.map_err(|_| introuvable())?;
@@ -681,6 +689,9 @@ impl PgEnt {
                 contrat.unwrap_or_default()
             ),
         );
+        if let Some((reference, le)) = deliberation {
+            donnee("etablissement.deliberation", format!("délibération {reference} du {}", jour_fr(le)));
+        }
         if let Some(m) = reglement.gratification_horaire_centimes {
             donnee(
                 "gratification",
