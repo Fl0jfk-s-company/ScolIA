@@ -1659,6 +1659,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_fs_demande", "sante", Portee::Etablissement).perso().sante(),
     t("ent_fs_exercice", "sante", Portee::Etablissement).perso().sante(),
     t("ent_fs_instruction", "sante", Portee::Etablissement).perso().sante(),
+    t("ent_fs_retrait", "sante", Portee::Etablissement).perso().sante(),
     t("ent_grille", "emploi_du_temps_structure", Portee::Etablissement),
     t("ent_grille_cible", "emploi_du_temps_structure", Portee::Etablissement).exc(Exception::SansHorodatage, "table de liaison (grille ↔ cible), datée par la grille"),
     t("ent_grille_creneau", "emploi_du_temps_structure", Portee::Etablissement).exc(Exception::SansHorodatage, "ligne fille : datée par la grille horaire"),
