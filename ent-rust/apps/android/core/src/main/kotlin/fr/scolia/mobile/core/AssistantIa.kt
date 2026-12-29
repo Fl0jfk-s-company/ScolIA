@@ -174,6 +174,42 @@ object AbsenceAnnoncee {
     }
 }
 
+/** `POST /ia/assiduite/appel` : l'appel dicté, lu contre une feuille. Rien n'est écrit. */
+@Serializable
+data class DicterAppelIaBody(@SerialName("appel_id") val appelId: String, val texte: String)
+
+@Serializable
+data class MarqueDicteeIa(@SerialName("eleve_id") val eleveId: String, val nom: String, val etat: String, val minutes: Int? = null)
+
+@Serializable
+data class PropositionAppelIa(
+    val refus: String? = null,
+    val marques: List<MarqueDicteeIa> = emptyList(),
+    val ambigus: List<String> = emptyList(),
+    @SerialName("a_verifier") val aVerifier: Boolean = false,
+    @SerialName("tous_presents") val tousPresents: Boolean = false,
+    @SerialName("hors_ia") val horsIa: Boolean = false,
+)
+
+object AppelDicte {
+    fun libelle(m: MarqueDicteeIa): String = m.nom + " : " + when {
+        m.etat == "absent" -> "absent"
+        m.minutes != null -> "retard de ${m.minutes} min"
+        else -> "retard, durée à préciser à la main"
+    }
+
+    /** Ce qui peut être pointé tel quel : un retard sans durée se saisit à la main. */
+    fun applicables(p: PropositionAppelIa): List<MarqueDicteeIa> = p.marques.filter { it.etat == "absent" || it.minutes != null }
+
+    /** Ce qu'il reste à faire à la main. */
+    fun reste(p: PropositionAppelIa): List<String> = buildList {
+        p.ambigus.forEach { add("Qui ? $it : pointez à la main.") }
+        if (p.aVerifier) add("Une partie de la phrase n'est pas claire : relisez la feuille.")
+        if (p.horsIa) add("Certains élèves ne passent pas par l'assistant : pointez-les à la main.")
+        if (p.refus == null && p.marques.isEmpty() && !p.tousPresents) add("Aucun élève de la feuille reconnu.")
+    }
+}
+
 object AssistantIa {
     const val PREFIXE_CHEMINS = "/ia/"
 
@@ -321,6 +357,10 @@ suspend fun ApiClient.retenirElementIa(id: String, rang: Int, retenu: Boolean, c
 /** Ce que l'ENT lit dans la phrase : rien n'est écrit. */
 suspend fun ApiClient.lireAbsenceIa(texte: String): PropositionAbsenceIa =
     post("/ia/assiduite/declaration", json.encodeToString(PhraseAbsenceIaBody.serializer(), PhraseAbsenceIaBody(texte)), PropositionAbsenceIa.serializer())
+
+/** Ce que l'ENT lit dans l'appel dicté : rien n'est écrit. */
+suspend fun ApiClient.dicterAppelIa(appelId: String, texte: String): PropositionAppelIa =
+    post("/ia/assiduite/appel", json.encodeToString(DicterAppelIaBody.serializer(), DicterAppelIaBody(appelId, texte)), PropositionAppelIa.serializer())
 
 /** Prépare la carte à confirmer. */
 suspend fun ApiClient.preparerBrouillonIa(b: PreparerBrouillonIaBody, cle: String? = null): BrouillonIa =

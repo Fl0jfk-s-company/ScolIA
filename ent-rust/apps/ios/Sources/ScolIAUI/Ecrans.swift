@@ -358,6 +358,20 @@ struct EcranAppel: View {
                 if let b = bilan { Text(b).font(Academie.police(.footnote)) }
                 if a.estClos { BoutonIncoherencesAppel(modele: modele, appelId: a.id, noms: Dictionary(a.lignes.map { ($0.eleveId, $0.eleveLabel ?? "Élève") }, uniquingKeysWith: { p, _ in p })) }
             }
+            if !a.estClos {
+                DicteeAppelVue(modele: modele, appelId: a.id) { m in
+                    lancer {
+                        try await modele.cles.executer("marquer:\(a.id):\(m.eleveId):\(m.etat):\(m.minutes ?? 0)", famille: "marquer:\(a.id):\(m.eleveId):") { k in
+                            if m.etat == "retard", let n = m.minutes {
+                                _ = try await modele.client!.pointerRetard(appelId: a.id, eleveId: m.eleveId, minutes: n, cle: k)
+                            } else {
+                                try await modele.client!.marquer(appelId: a.id, eleveId: m.eleveId, etat: .absent, cle: k)
+                            }
+                        }
+                        majLigne(m.eleveId, m.etat)
+                    }
+                }
+            }
             ForEach(a.lignes) { l in
                 VStack(alignment: .leading) {
                     Text(l.eleveLabel ?? "Élève")

@@ -177,3 +177,73 @@ async fn l_absence_annoncee_se_lit_puis_se_confirme() {
         .await
         .is_err());
 }
+
+#[tokio::test]
+async fn l_appel_dicte_propose_sans_rien_pointer() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let (adm, prof) = (cast.admin.user_id, cast.prof.user_id);
+    donner(&ent, etab, adm, &["ia.parametrer", "ia.utiliser"]).await;
+    donner(&ent, etab, prof, &["ia.utiliser"]).await;
+    ent.ia_parametrer(
+        etab,
+        adm,
+        "admin",
+        &IaReglageModif {
+            actif: Some(true),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let jour = domain_eleve::horloge::jour_paris();
+    let t = |h| chrono::NaiveTime::from_hms_opt(h, 0, 0).unwrap();
+    let c = ent
+        .seed_creneau_du_jour(etab, "4B", "AS13", prof, jour, t(8), t(9), None)
+        .await
+        .expect("créneau");
+    let (appel, _) = ent
+        .ouvrir_appel(etab, c.id, jour, prof, "prof")
+        .await
+        .expect("ouvrir");
+    let prenom: (String,) = {
+        let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab)
+            .await
+            .unwrap();
+        sqlx::query_as(
+            "SELECT btrim(prenom || ' ' || nom) FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(cast.eleve_lea_id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap()
+    };
+    let p = ent
+        .ia_dicter_appel(
+            etab,
+            prof,
+            "prof",
+            appel.id,
+            &format!("Tous présents sauf {}, en retard de dix minutes", prenom.0),
+        )
+        .await
+        .expect("phrase lue");
+    assert!(p.tous_presents);
+    assert_eq!(p.marques.len(), 1, "{p:?}");
+    assert_eq!(p.marques[0].eleve_id, cast.eleve_lea_id);
+    assert_eq!(
+        (p.marques[0].etat, p.marques[0].minutes),
+        ("retard", Some(10))
+    );
+    // Rien n'est pointé par la dictée.
+    let apres = ent.appel_v2_lu(etab, appel.id, prof, "prof").await.unwrap();
+    assert!(apres.lignes.iter().all(|l| l.etat != "retard"));
+    // Sans l'assistant ouvert à la personne, rien n'est lu.
+    assert!(ent
+        .ia_dicter_appel(etab, cast.parent_lea.user_id, "parent", appel.id, "x")
+        .await
+        .is_err());
+}

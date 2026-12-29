@@ -243,6 +243,20 @@ fn EcranFeuille(
         annonce.set(format!("{n} élève(s) non saisi(s) marqué(s) présent(s)"));
     };
 
+    let dicter = Callback::new(move |p: ent_web_api::ia_types::PropositionAppelIaDto| {
+        let vides = etats.with_untracked(|e| non_saisis(e));
+        let r = eleves.with_value(|e| super::dictee::report(&p, e, &vides));
+        lignes.with_value(|l| {
+            for (i, choix, minutes) in &r {
+                l[*i].choix.set(Some(*choix));
+                if let Some(m) = minutes {
+                    l[*i].minutes.set(m.to_string());
+                }
+            }
+        });
+        r.len()
+    });
+
     let preparer = move || {
         let s = saisies();
         match eleves.with_value(|e| envois(e, &s)) {
@@ -505,6 +519,9 @@ fn EcranFeuille(
                     "Marquer les non-saisis présents"
                 </Bouton>
             </div>
+        </Show>
+        <Show when=move || en_cours_appel>
+            <super::dictee::Dictee appel_id=appel_id on_proposition=dicter/>
         </Show>
 
         <section

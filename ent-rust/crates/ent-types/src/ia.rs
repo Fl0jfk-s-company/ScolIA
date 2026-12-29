@@ -561,3 +561,29 @@ pub struct PreparerBrouillonIaBody {
 pub struct BrouillonPrepareIaDto {
     pub id: uuid::Uuid,
 }
+
+/// `POST /ia/assiduite/appel` : l'appel dicté, lu contre une feuille. Rien n'est écrit.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DicterAppelIaBody {
+    pub appel_id: uuid::Uuid,
+    pub texte: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MarqueDicteeIaDto {
+    pub eleve_id: uuid::Uuid,
+    pub nom: String,
+    /// `absent` ou `retard`.
+    pub etat: String,
+    pub minutes: Option<i32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PropositionAppelIaDto {
+    pub refus: Option<String>,
+    pub marques: Vec<MarqueDicteeIaDto>,
+    pub ambigus: Vec<String>,
+    pub a_verifier: bool,
+    pub tous_presents: bool,
+    pub hors_ia: bool,
+}

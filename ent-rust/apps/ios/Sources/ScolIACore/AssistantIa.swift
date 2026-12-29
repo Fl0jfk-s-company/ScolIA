@@ -229,6 +229,55 @@ public enum AbsenceAnnoncee {
     }
 }
 
+/// `POST /ia/assiduite/appel` : l'appel dicté, lu contre une feuille. Rien n'est écrit.
+struct DicterAppelIaBody: Encodable { let appelId: String; let texte: String }
+
+public struct MarqueDicteeIa: Decodable, Equatable, Identifiable, Sendable {
+    public let eleveId: String
+    public let nom: String
+    public let etat: String
+    public let minutes: Int?
+    public var id: String { eleveId }
+    public init(eleveId: String, nom: String, etat: String, minutes: Int? = nil) {
+        self.eleveId = eleveId; self.nom = nom; self.etat = etat; self.minutes = minutes
+    }
+}
+
+public struct PropositionAppelIa: Decodable, Equatable, Sendable {
+    public let refus: String?
+    public let marques: [MarqueDicteeIa]
+    public let ambigus: [String]
+    public let aVerifier: Bool
+    public let tousPresents: Bool
+    public let horsIa: Bool
+    public init(refus: String? = nil, marques: [MarqueDicteeIa] = [], ambigus: [String] = [], aVerifier: Bool = false, tousPresents: Bool = false, horsIa: Bool = false) {
+        self.refus = refus; self.marques = marques; self.ambigus = ambigus
+        self.aVerifier = aVerifier; self.tousPresents = tousPresents; self.horsIa = horsIa
+    }
+}
+
+public enum AppelDicte {
+    public static func libelle(_ m: MarqueDicteeIa) -> String {
+        if m.etat == "absent" { return "\(m.nom) : absent" }
+        if let n = m.minutes { return "\(m.nom) : retard de \(n) min" }
+        return "\(m.nom) : retard, durée à préciser à la main"
+    }
+
+    /// Ce qui peut être pointé tel quel : un retard sans durée se saisit à la main.
+    public static func applicables(_ p: PropositionAppelIa) -> [MarqueDicteeIa] {
+        p.marques.filter { $0.etat == "absent" || $0.minutes != nil }
+    }
+
+    /// Ce qu'il reste à faire à la main.
+    public static func reste(_ p: PropositionAppelIa) -> [String] {
+        var v = p.ambigus.map { "Qui ? \($0) : pointez à la main." }
+        if p.aVerifier { v.append("Une partie de la phrase n'est pas claire : relisez la feuille.") }
+        if p.horsIa { v.append("Certains élèves ne passent pas par l'assistant : pointez-les à la main.") }
+        if p.refus == nil && p.marques.isEmpty && !p.tousPresents { v.append("Aucun élève de la feuille reconnu.") }
+        return v
+    }
+}
+
 /// `POST /ia/messages/preparer` : la carte à ouvrir. **Rien n'est envoyé.**
 public struct MessagePrepareIa: Decodable, Equatable, Sendable {
     public let brouillonId: String
@@ -279,6 +328,11 @@ public extension ApiClient {
     /// Ce que l'ENT lit dans la phrase : rien n'est écrit.
     func lireAbsenceIa(_ texte: String) async throws -> PropositionAbsenceIa {
         try decoder(try await envoyer("POST", "/ia/assiduite/declaration", corps: try Self.encodeur.encode(PhraseAbsenceIaBody(texte: texte)), cle: nil))
+    }
+
+    /// Ce que l'ENT lit dans l'appel dicté : rien n'est écrit.
+    func dicterAppelIa(appelId: String, texte: String) async throws -> PropositionAppelIa {
+        try decoder(try await envoyer("POST", "/ia/assiduite/appel", corps: try Self.encodeur.encode(DicterAppelIaBody(appelId: appelId, texte: texte)), cle: nil))
     }
 
     /// Prépare la carte à confirmer.

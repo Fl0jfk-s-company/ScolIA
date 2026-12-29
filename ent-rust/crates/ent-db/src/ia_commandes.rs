@@ -395,6 +395,22 @@ async fn message_simuler(
 }
 
 impl PgEnt {
+    /// Personnel à qui l'assistant est ouvert ; le droit sur l'objet lu reste vérifié par son service.
+    pub(crate) async fn ia_exiger_personnel(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        if matches!(role, "parent" | "eleve") {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.ia_ouverte_pour(&mut tx, etab, acteur, role).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
     /// Personnel à qui l'assistant est ouvert et qui détient le droit de la commande.
     pub(crate) async fn ia_exiger_commande(
         &self,

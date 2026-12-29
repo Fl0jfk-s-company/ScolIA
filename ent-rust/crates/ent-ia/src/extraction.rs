@@ -94,6 +94,8 @@ pub struct AppelDicte {
     pub ambigus: Vec<Vec<usize>>,
     /// Phrase qui ne permet pas de conclure (négation, élève nommé sans état).
     pub a_verifier: bool,
+    /// « Tous présents sauf… » : les autres élèves peuvent être pointés présents.
+    pub tous_presents: bool,
 }
 
 // ───────────────────────────── découpage et noms ─────────────────────────────
@@ -410,7 +412,14 @@ pub fn extraire_appel(texte: &str, liste: &[Personne<'_>]) -> Result<AppelDicte,
     }
     let m = mots(texte);
     let ms = mentions(&m, liste);
-    let mut appel = AppelDicte::default();
+    let mut appel = AppelDicte {
+        tous_presents: m
+            .windows(2)
+            .any(|w| matches!(w[0].t.as_str(), "tous" | "toutes") && w[1].t.starts_with("present"))
+            || m.windows(4)
+                .any(|w| w[0].t == "tout" && w[1].t == "le" && w[2].t == "monde"),
+        ..AppelDicte::default()
+    };
     let mut sauf = false;
     let dernier_prop = m.last().map_or(0, |x| x.prop);
     let mut propositions = Vec::new();
@@ -442,7 +451,9 @@ pub fn extraire_appel(texte: &str, liste: &[Personne<'_>]) -> Result<AppelDicte,
             .iter()
             .filter(|x| x.debut >= premier && x.fin <= dernier + 1)
             .collect();
-        propositions.push((cites, marque, present, negation));
+        // « sauf » seul ne dit pas encore si l'élève est absent ou en retard.
+        let explicite = retard || a(&["absent", "manque", "manquent"]);
+        propositions.push((cites, marque, present, negation, explicite));
     }
     for i in 0..propositions.len() {
         let (cites, mut marque, present, negation) = (
@@ -452,11 +463,19 @@ pub fn extraire_appel(texte: &str, liste: &[Personne<'_>]) -> Result<AppelDicte,
             propositions[i].3,
         );
         // « Léo, retard d'un quart d'heure » : le nom seul prend l'état de la proposition suivante, si elle ne nomme personne.
+        let suite = propositions
+            .get(i + 1)
+            .filter(|s| s.0.is_empty())
+            .and_then(|s| s.1);
         if marque.is_none() && !present && !negation {
-            marque = propositions
-                .get(i + 1)
-                .filter(|s| s.0.is_empty())
-                .and_then(|s| s.1);
+            marque = suite;
+        } else if !propositions[i].4 && matches!(suite, Some(Marque::Retard(_))) {
+            // « sauf Léa, en retard de dix minutes » ; avec plusieurs noms, on ne sait pas lequel.
+            if cites.len() == 1 {
+                marque = suite;
+            } else {
+                appel.a_verifier = true;
+            }
         }
         for men in cites {
             if negation || (marque.is_none() && !present) {
@@ -482,4 +501,28 @@ pub fn extraire_appel(texte: &str, liste: &[Personne<'_>]) -> Result<AppelDicte,
         }
     }
     Ok(appel)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tous_presents_se_dit_et_ne_se_devine_pas() {
+        let l = [Personne {
+            prenom: "Tom",
+            nom: "Petit",
+        }];
+        assert!(
+            extraire_appel("Tous présents sauf Tom", &l)
+                .unwrap()
+                .tous_presents
+        );
+        assert!(
+            extraire_appel("Tout le monde est là", &l)
+                .unwrap()
+                .tous_presents
+        );
+        assert!(!extraire_appel("Tom absent", &l).unwrap().tous_presents);
+    }
 }
