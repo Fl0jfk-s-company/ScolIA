@@ -35,6 +35,7 @@ const TYPES_CAHIER: &[&str] = &[
     types::CAHIER_TRAVAIL_RENDU,
     types::CAHIER_COPIE_RENDUE,
     types::CAHIER_TRAVAIL_SUPPRIME,
+    types::CAHIER_RESUME_HEBDOMADAIRE,
 ];
 
 fn jour_fr(d: NaiveDate) -> String {
@@ -85,6 +86,34 @@ async fn inserer(
         .map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// Résumé hebdomadaire : l'élève majeur le reçoit seul, sinon les responsables habilités au cahier.
+async fn destinataires_resume(
+    tx: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+) -> Result<Vec<Uuid>, String> {
+    let rows: Vec<(Uuid,)> = sqlx::query_as(
+        r#"
+        SELECT c.user_id FROM ent_eleve_compte c
+         WHERE c.etablissement_id = $1 AND c.eleve_id = $2 AND ent_eleve_decide_seul($1, $2)
+        UNION
+        SELECT l.user_id FROM ent_eleve_lien_rubrique l
+          JOIN ent_membership m ON m.user_id = l.user_id AND m.etablissement_id = l.etablissement_id
+         WHERE l.rubrique = 'cahier' AND l.etablissement_id = $1 AND l.eleve_id = $2 AND m.role = 'parent'
+           AND l.autorite_parentale AND NOT ent_eleve_decide_seul($1, $2)
+           AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve n
+                            WHERE n.etablissement_id = l.etablissement_id AND n.personne_id = l.personne_id
+                              AND n.ne_pas_solliciter)
+        "#,
+    )
+    .bind(etab)
+    .bind(eleve)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(rows.into_iter().map(|(u,)| u).collect())
 }
 
 /// Comptes de l'élève (profil `eleve`) et responsables liés (profil `parent` de l'établissement).
@@ -175,6 +204,32 @@ async fn traiter_cahier(tx: &mut PgConnection, evt: &EvenementDistribue) -> Resu
                 inserer(tx, evt, &dest, Some(eleve), &m).await?;
             }
             Ok(())
+        }
+        types::CAHIER_RESUME_HEBDOMADAIRE => {
+            let Some(eleve) = e.eleve_id else {
+                return Ok(());
+            };
+            let nombre = |cle: &str| e.payload.get(cle).and_then(|v| v.as_i64()).unwrap_or(0);
+            let lundi = e
+                .payload
+                .get("semaine_debut")
+                .and_then(|v| v.as_str())
+                .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok());
+            let Some(lundi) = lundi else {
+                return Ok(());
+            };
+            let m = Message {
+                kind: "cahier_resume_hebdomadaire",
+                titre: "La semaine qui vient".into(),
+                corps: format!(
+                    "La semaine du {} : travaux à rendre {}, évaluations annoncées {}.",
+                    jour_fr(lundi),
+                    nombre("nb_travaux"),
+                    nombre("nb_evaluations")
+                ),
+            };
+            let dest = destinataires_resume(tx, etab, eleve).await?;
+            inserer(tx, evt, &dest, Some(eleve), &m).await
         }
         types::CAHIER_TRAVAIL_RENDU => {
             let (Some(travail_id), Some(remise_id)) =

@@ -174,6 +174,9 @@ impl PgEnt {
         let (epreuve, eleve, salle) = place_du_candidat(&mut tx, etab, candidat).await?;
         self.exa_salle_ou_gestion(&mut tx, etab, acteur, role, salle).await?;
         let arrive = if e.statut == "absent" { None } else { Some(e.heure.unwrap_or(now)) };
+        let deja_absent: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_exa_emargement WHERE etablissement_id = $1 AND candidat_id = $2 AND statut = 'absent')")
+            .bind(etab).bind(candidat).fetch_one(&mut *tx).await.map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_exa_emargement (id, etablissement_id, candidat_id, statut, arrive_le, saisi_par) VALUES ($1, $2, $3, $4, $5, $6)
              ON CONFLICT (etablissement_id, candidat_id) DO UPDATE SET statut = EXCLUDED.statut, arrive_le = EXCLUDED.arrive_le,
@@ -182,7 +185,8 @@ impl PgEnt {
                  saisi_par = EXCLUDED.saisi_par, saisi_le = now()")
             .bind(Uuid::new_v4()).bind(etab).bind(candidat).bind(&e.statut).bind(arrive).bind(acteur).execute(&mut *tx).await.map_err(erreur_garde)?;
         exa_evenement(&mut tx, etab, types::EMARGEMENT, epreuve, acteur).await?;
-        if e.statut == "absent" {
+        // Repointer « absent » un candidat déjà absent ne prévient pas la vie scolaire une seconde fois.
+        if e.statut == "absent" && !deja_absent {
             (*tx).publier(MetierEventDraft {
                 etablissement_id: etab,
                 type_name: types::ABSENT_EPREUVE.to_string(),

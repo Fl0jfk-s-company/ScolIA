@@ -664,6 +664,12 @@ async fn d2_retenue_planifiee_pointee_sans_absence() {
     let rappels = ent.discipline_rappels_retenue_systeme(etab).await.unwrap();
     if demain == ent.aujourdhui_etablissement(etab).await.unwrap() + Duration::days(1) {
         assert!(rappels >= 1, "rappel de la veille");
+        // La famille doit avoir le droit « vie scolaire » pour recevoir le rappel.
+        sqlx::query("UPDATE ent_eleve_lien SET peut_voir_vs = true WHERE etablissement_id = $1").bind(etab).execute(ent.pool_verif()).await.unwrap();
+        ent.distributeur(crate::outbox::ConfigDistribution { etablissement: Some(etab), ..Default::default() }).distribuer_tout().await.unwrap();
+        let avis: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND kind = 'retenue_rappel' AND created_at > now() - interval '5 minutes'")
+            .bind(etab).fetch_one(ent.pool_verif()).await.unwrap();
+        assert!(avis >= 1, "la famille reçoit le rappel");
     }
 
     // Un professeur de l'élève lit « retenue prévue » d'un collègue, sans motif.
