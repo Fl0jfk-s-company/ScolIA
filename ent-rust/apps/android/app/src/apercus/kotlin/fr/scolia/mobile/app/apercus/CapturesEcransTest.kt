@@ -300,7 +300,7 @@ class CapturesEcransTest {
                 saisir("accident-recherche", "Po")
                 toucher("accident-chercher")
             },
-            "formulaire" to { toucherTexte("Potter") },
+            "formulaire" to { toucherTexte("Lina Durand") },
             "rempli" to {
                 saisir("accident-lieu", "Gymnase")
                 saisir("accident-circonstances", "Chute pendant le cours de sport.")
@@ -329,7 +329,7 @@ class CapturesEcransTest {
 
     @Test
     fun essai_appel_dicte() = scenario(
-        essais, "dictee", module("APPEL"),
+        personas[0], "dictee", Capacites.espacePour(me(personas[0]), personas[0].droits).modules.first { it.name == "APPEL" },
         listOf(
             "appel" to { toucherTexte("Faire l'appel") },
             "ouvert" to { toucher("dictee-ouvrir") },

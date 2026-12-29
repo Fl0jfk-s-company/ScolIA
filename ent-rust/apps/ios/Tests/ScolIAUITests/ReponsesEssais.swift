@@ -15,7 +15,7 @@ enum ReponsesEssais {
         [{"exercice_id":"x1","titre":"Les fractions","consigne":"Coche la bonne réponse.", "nb_questions":2,"bareme":4.0,"tentatives_max":3,"tentatives_faites":0,"duree_accordee_min":15,"peut_commencer":true}]
         """#,
         "POST /cahier/c10/travaux/{id}/exercices/{x}/tentatives": #"""
-        {"id":"te1","titre":"Les fractions","consigne":"Coche la bonne réponse.", "numero":1,"secondes_restantes":900,"bareme":4.0,"questions":[{"id":"q1","rang":1,"type":"qcm_unique","enonce":"Combien font 1/2 + 1/4 ?", "points":2.0,"choix":[{"id":"a","libelle":"3/4"},{"id":"b","libelle":"2/6"},{"id":"c","libelle":"1/3"}]}]}
+        {"id":"te1","titre":"Les fractions","consigne":"Coche la bonne réponse.", "numero":1,"secondes_restantes":900,"bareme":4.0,"questions":[{"id":"q1","rang":1,"type":"choix_unique","enonce":"Combien font 1/2 + 1/4 ?", "points":2.0,"choix":[{"id":"a","libelle":"3/4"},{"id":"b","libelle":"2/6"},{"id":"c","libelle":"1/3"}]}]}
         """#,
         "GET /ia/plans": #"""
         [{"id":"p1","termine":false,"etapes":[{"rang":1,"commande_code":"message.envoyer_brouillon","etat":"executee"}, {"rang":2,"commande_code":"message.envoyer_brouillon","etat":"prevue"}]}]
@@ -26,6 +26,8 @@ enum ReponsesEssais {
         "GET /stages/avenants": #"""
         [{"id":"av1","stage_id":"s1","eleve":"Ginny Weasley","organisme":"Boulangerie du Centre", "nouveau_du":"2027-03-08","nouveau_au":"2027-03-19","motif":"Fermeture de l'entreprise la première semaine","etat":"demande"}]
         """#,
+        "GET /stages/mes-allocations": #"{"periodes":[]}"#,
+        "GET /stages/offres": "[]",
     ]
 }
 #endif
