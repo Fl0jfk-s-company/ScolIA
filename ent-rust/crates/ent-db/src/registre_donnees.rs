@@ -2623,6 +2623,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_seance", "etablissement", Portee::Etablissement),
     t("ent_seance_contenu", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_seance_deport", "etablissement", Portee::Etablissement).perso().exc(Exception::SansHorodatage, "déport d'un membre sur un point, daté par la séance"),
+    t("ent_seance_piece", "etablissement", Portee::Etablissement).perso().fichiers(Fichiers::Objet),
     t("ent_seance_point", "etablissement", Portee::Etablissement).exc(Exception::SansHorodatage, "point d'ordre du jour, daté par sa séance"),
     t("ent_seance_presence", "etablissement", Portee::Etablissement).perso(),
     t("ent_seance_scrutin", "etablissement", Portee::Etablissement),

@@ -506,6 +506,51 @@ async fn suppleants_par_liste_reclamations_et_seconde_convocation() {
     assert_eq!((d.points.len(), d.quorum_atteint), (2, Some(true)));
     ent.seance_convoquer_for_actor(etab, dir, "direction", s4).await.unwrap();
     ent.seance_ouvrir_for_actor(etab, dir, "direction", s4).await.unwrap();
+
+    // Dossier de séance : une pièce annoncée sans fichier bloque la convocation.
+    // Un membre a un compte : il verra le procès-verbal quand on le diffusera.
+    sqlx::query("UPDATE ent_personne SET user_id = NULL WHERE etablissement_id = $1 AND user_id = $2").bind(etab).bind(cast.prof.user_id).execute(ent.pool_verif()).await.unwrap();
+    sqlx::query("UPDATE ent_personne SET user_id = $1 WHERE id = $2").bind(cast.prof.user_id).bind(p[0]).execute(ent.pool_verif()).await.unwrap();
+    let s5 = ent.seance_creer_for_actor(etab, dir, "direction", creer(50, None)).await.unwrap().id;
+    ent.seance_point_ajouter_for_actor(etab, dir, "direction", s5, AjouterPoint { nature: "vote".into(), objet_type: Some("libre".into()), projet_texte: Some("Texte de départ".into()), ..point() }).await.unwrap();
+    let piece = ent.seance_piece_ajouter_for_actor(etab, dir, "direction", s5, "Budget", true, None).await.unwrap();
+    assert!(ent.seance_convoquer_for_actor(etab, dir, "direction", s5).await.is_err(), "pièce annoncée manquante");
+    assert!(ent.seance_piece_fournir_for_actor(etab, dir, "direction", piece, "x.exe", b"MZ\x90\0".to_vec()).await.is_err(), "type refusé");
+    let pdf = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n".to_vec();
+    ent.seance_piece_fournir_for_actor(etab, dir, "direction", piece, "budget.pdf", pdf.clone()).await.unwrap();
+    assert!(ent.seance_piece_fournir_for_actor(etab, dir, "direction", piece, "budget.pdf", pdf).await.is_err(), "déjà fournie");
+    ent.seance_convoquer_for_actor(etab, dir, "direction", s5).await.unwrap();
+    assert!(ent.seance_piece_lien_for_actor(etab, cast.compta.user_id, "compta", piece).await.is_err(), "ni droit ni siège");
+
+    // Secrétaire, arrivées et départs, amendement.
+    let membres = ent.seance_detail_for_actor(etab, dir, "direction", s5).await.unwrap().membres;
+    ent.seance_secretaire_for_actor(etab, dir, "direction", s5, Some(membres[0].mandat_id)).await.unwrap();
+    let presences = membres.iter().map(|m| Presence { mandat_id: m.mandat_id, statut: "present".into(), represente_par: None }).collect();
+    ent.seance_presences_for_actor(etab, dir, "direction", s5, presences).await.unwrap();
+    assert!(ent.seance_mouvement_for_actor(etab, dir, "direction", s5, membres[0].mandat_id, true).await.is_err(), "pas encore ouverte");
+    ent.seance_ouvrir_for_actor(etab, dir, "direction", s5).await.unwrap();
+    let avant = ent.seance_detail_for_actor(etab, dir, "direction", s5).await.unwrap().comptes;
+    let titulaire = membres.iter().find(|m| m.voix == "deliberative").unwrap().mandat_id;
+    ent.seance_mouvement_for_actor(etab, dir, "direction", s5, titulaire, true).await.unwrap();
+    assert!(ent.seance_mouvement_for_actor(etab, dir, "direction", s5, titulaire, true).await.is_err(), "déjà parti");
+    assert!(ent.seance_detail_for_actor(etab, dir, "direction", s5).await.unwrap().comptes <= avant);
+    ent.seance_mouvement_for_actor(etab, dir, "direction", s5, titulaire, false).await.unwrap();
+    let pid = ent.seance_detail_for_actor(etab, dir, "direction", s5).await.unwrap().points[0].id;
+    ent.seance_point_amender_for_actor(etab, dir, "direction", pid, "Texte amendé").await.unwrap();
+    let delib = ent.seance_voter_for_actor(etab, dir, "direction", pid, Voter { secret: false, pour: 1, contre: 0, abstentions: 0, refus: 0, preponderante_pour: false, texte: None, nominative: false, portee: None }).await.unwrap().unwrap();
+    assert_eq!(delib.texte, "Texte amendé");
+    assert!(ent.seance_point_amender_for_actor(etab, dir, "direction", pid, "encore").await.is_err(), "déjà voté");
+    ent.seance_fin_for_actor(etab, dir, "direction", s5, false).await.unwrap();
+
+    // PV : les membres ne le voient qu'une fois diffusé.
+    let pv = ent.seance_pv_for_actor(etab, dir, "direction", s5, None).await.unwrap();
+    assert!(pv.contains("Secrétaire de séance") && pv.contains("arrivée à"), "{pv}");
+    let vu = |l: Vec<crate::seances_instances::SeanceDetail>| l.into_iter().find(|x| x.seance.id == s5).map(|x| x.pv_texte);
+    let avant = vu(ent.mes_seances_for_actor(etab, cast.prof.user_id).await.unwrap()).expect("membre");
+    assert!(avant.is_none());
+    assert!(ent.seance_pv_diffuser_for_actor(etab, dir, "direction", s5).await.unwrap() >= 1);
+    assert!(ent.seance_pv_diffuser_for_actor(etab, dir, "direction", s5).await.is_err(), "une seule fois");
+    assert!(vu(ent.mes_seances_for_actor(etab, cast.prof.user_id).await.unwrap()).unwrap().is_some());
 }
 
 /// 0 h 30 à Paris ce jour-là, en temps universel.
