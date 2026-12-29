@@ -18,3 +18,7 @@ Code non compilé ni exécuté par ce fil. Migrations 8118 à 8121. Rien n'est e
 
 ## Essais ajoutés
 `taxe_remerciement_apres_reception_publipostage_et_rappel`, `cfa_reglage_employeur_et_fermeture_sans_contrat` (`tests_postbac_manques_c.rs`).
+
+## Vérification après assemblage (29/12)
+
+Les mentions « non compilé » ci-dessus datent de la rédaction. Ensuite, serveur, API et web (`ssr`) compilés ; essais ciblés de la base et essais de séparation et de contrat de l’API verts sur base locale neuve. Non vérifié : essais unitaires de `ent-api` et du web (mémoire), compilation `hydrate` (wasm), Android, iOS, navigateur.

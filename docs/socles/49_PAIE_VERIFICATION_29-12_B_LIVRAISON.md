@@ -43,3 +43,7 @@ Migrations 8105 à 8111. Aucun écran mobile.
   `organisme_prepare_puis_valide_par_un_autre`.
 - Purs : `les_familles_suivent_la_table_dsn`, `protection_apres_le_fait`, `trimestres`, `rupture_supra_legale_ventilee`,
   `rupture_supra_legale_csg_seule_et_contribution_patronale` (`ent-paie`).
+
+## Vérification après assemblage (29/12)
+
+Les mentions « non compilé » ci-dessus datent de la rédaction. Ensuite, serveur, API et web (`ssr`) compilés ; essais ciblés de la base et essais de séparation et de contrat de l’API verts sur base locale neuve. Non vérifié : essais unitaires de `ent-api` et du web (mémoire), compilation `hydrate` (wasm), Android, iOS, navigateur.

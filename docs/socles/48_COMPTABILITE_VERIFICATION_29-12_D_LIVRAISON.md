@@ -25,3 +25,7 @@
 - Avis aux fournisseurs : file d'envoi de l'accueil public (`ent_accueil_public_envoi`, purgée à 30 jours).
 - Règles analytiques : elles valent pour les écritures validées ensuite, pas pour le passé.
 - Pas d'essai automatisé de la signature de la revue ni de l'attestation d'IBAN.
+
+## Vérification après assemblage (29/12)
+
+Les mentions « non compilé » ci-dessus datent de la rédaction. Ensuite, serveur, API et web (`ssr`) compilés ; essais ciblés de la base et essais de séparation et de contrat de l’API verts sur base locale neuve. Non vérifié : essais unitaires de `ent-api` et du web (mémoire), compilation `hydrate` (wasm), Android, iOS, navigateur.
