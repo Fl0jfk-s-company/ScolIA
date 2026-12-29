@@ -529,6 +529,20 @@ async fn di_16_nuits_a_cheval_sur_minuit_et_changements_d_heure() {
     .unwrap();
     let att = b.ent.attendu_nuit_a(b.etab, b.cpe, CPE, nuit_dst(), utc(2026, 3, 28, 19, 0)).await.unwrap();
     assert_eq!(att.lignes.iter().find(|l| l.eleve_id == b.a[0]).unwrap().statut, "retire");
+    // Une situation posée par une sortie prête pour l'appel en classe ne retire personne de l'internat : seul le
+    // départ constaté compte (654, 6931). Toute migration qui redéfinit la fonction doit le garder.
+    sqlx::query(
+        "INSERT INTO ent_asd_situation (id, etablissement_id, eleve_id, nature, debut_jour, debut_heure, fin_jour, fin_heure, source) \
+         VALUES ($1,$2,$3,'sortie','2026-03-28','18:00','2026-03-28','23:00','socle')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(b.etab)
+    .bind(b.a[1])
+    .execute(pool)
+    .await
+    .unwrap();
+    let att = b.ent.attendu_nuit_a(b.etab, b.cpe, CPE, nuit_dst(), utc(2026, 3, 28, 19, 0)).await.unwrap();
+    assert_eq!(att.lignes.iter().find(|l| l.eleve_id == b.a[1]).unwrap().statut, "attendu");
 }
 
 // ───────────────────────── Appels ─────────────────────────

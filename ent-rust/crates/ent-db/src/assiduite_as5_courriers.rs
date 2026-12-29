@@ -77,14 +77,18 @@ async fn destinataires(
     if majeur && personne.is_none() {
         return Ok(vec![Destinataire { nom: nom_eleve.to_string(), adresse: vec![] }]);
     }
+    // La vue famille écarte les liens suspendus ou hors dates et les personnes sous interdiction de communication :
+    // une lettre sur l'enfant ne leur part jamais, même quand elles gardent l'autorité parentale.
     let lignes: Vec<(String, Option<String>, bool)> = sqlx::query_as(
         "SELECT DISTINCT trim(coalesce(p.prenom, '') || ' ' || p.nom), p.adresse,
                 EXISTS (SELECT 1 FROM ent_adresse_protegee a WHERE a.etablissement_id = p.etablissement_id AND a.personne_id = p.id)
-           FROM ent_eleve_lien l
-           JOIN ent_personne p ON p.etablissement_id = l.etablissement_id AND p.id = l.personne_id AND p.fusionnee_dans IS NULL
-          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.suspendu_le IS NULL
-            AND (l.date_fin IS NULL OR l.date_fin >= ent_aujourdhui_etab(l.etablissement_id, now()))
+           FROM ent_eleve_lien_famille l
+           JOIN ent_personne p ON p.etablissement_id = l.etablissement_id AND p.id = l.personne_id
+          WHERE l.etablissement_id = $1 AND l.eleve_id = $2
             AND (($3::uuid IS NULL AND l.autorite_parentale) OR l.personne_id = $3)
+            AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve n
+                             WHERE n.etablissement_id = l.etablissement_id AND n.personne_id = l.personne_id
+                               AND n.ne_pas_solliciter)
           ORDER BY 1",
     )
     .bind(etab)
