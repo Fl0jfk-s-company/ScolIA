@@ -392,7 +392,7 @@ pub(crate) async fn planifier_envois(
     .await
     .map_err(db)?;
     // Heures calmes de l'établissement, seulement s'il a demandé à les appliquer à tous les envois.
-    let calme = if !crate::notification_reglages::alerte_urgente(e.kind)
+    let calme = if !crate::notification_reglages::jamais_retardee(e.kind)
         && crate::ntf::reglages::registre_notifications(conn, e.etablissement_id)
             .await
             .map_err(db)?
@@ -410,7 +410,7 @@ pub(crate) async fn planifier_envois(
         let mut cible =
             crate::notification_reglages::echeance_avec_we(&pref, we, canal, regroupable, local);
         if let Some(c) = calme {
-            cible = crate::ntf::temps::sortir_du_calme(cible, c);
+            cible = crate::notification_reglages::hors_des_deux_calmes(&pref, we, canal, cible, c);
         }
         let r = sqlx::query(
             "INSERT INTO ent_notification_envoi

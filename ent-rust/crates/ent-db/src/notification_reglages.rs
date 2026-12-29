@@ -32,6 +32,27 @@ pub fn alerte_urgente(kind: &str) -> bool {
         )
 }
 
+/// Avis que les heures calmes de l'ÉTABLISSEMENT ne retardent jamais : les alertes urgentes, et ce qui n'a de sens que tout de
+/// suite (élève absent, danger grave, appel en cours, visiteur à l'accueil). Les heures calmes choisies par la personne restent.
+pub fn jamais_retardee(kind: &str) -> bool {
+    alerte_urgente(kind)
+        || matches!(
+            kind,
+            "absence_constatee"
+                | "accueil_sortie"
+                | "accueil_visiteur"
+                | "acces.secours"
+                | "acces.visite"
+                | "discipline.incident_grave"
+                | "rgpd.violation_declaree"
+                | "rgpd.violation_echeance_72h"
+                | "securite_locaux.dgi"
+                | "suivi.urgent"
+                | "support.urgence"
+                | "visio_appel_entrant"
+        )
+}
+
 /// Ligne de réglage d'une nature ; `None` : seul le réglage général s'applique.
 pub fn ligne_de(kind: &str) -> Option<&'static str> {
     if alerte_urgente(kind) {
@@ -173,6 +194,28 @@ pub fn echeance_avec_we(
         t = fin;
     }
     t
+}
+
+/// Premier instant ≥ `t` hors des heures calmes de l'établissement ET de celles de la personne : sortir des unes peut faire
+/// entrer dans les autres (calme commun jusqu'à 7 h, calme personnel jusqu'à 9 h). Si les deux ne laissent aucune heure
+/// libre, le choix de la personne l'emporte : l'envoi part à l'heure `t`, déjà hors de ses heures calmes.
+pub fn hors_des_deux_calmes(
+    pref: &Preferences,
+    we: PlageWe,
+    canal: &str,
+    depart: NaiveDateTime,
+    etablissement: crate::ntf::temps::Calme,
+) -> NaiveDateTime {
+    let mut t = depart;
+    for _ in 0..16 {
+        let commun = crate::ntf::temps::sortir_du_calme(t, etablissement);
+        let suivant = echeance_avec_we(pref, we, canal, false, commun);
+        if suivant == t {
+            return t;
+        }
+        t = suivant;
+    }
+    depart
 }
 
 impl PgEnt {
@@ -402,5 +445,41 @@ mod tests {
             echeance_avec_we(&pref, we, "push", false, le(18, 23)),
             le(19, 10)
         );
+    }
+
+    #[test]
+    fn le_calme_de_l_etablissement_ne_fait_pas_entrer_dans_celui_de_la_personne() {
+        use crate::ntf::temps::{Calme, Plage};
+        let le = |j: u32, h: u32| {
+            NaiveDate::from_ymd_opt(2026, 12, j)
+                .unwrap()
+                .and_hms_opt(h, 0, 0)
+                .unwrap()
+        };
+        let commun = |debut: u16, fin: u16| Calme {
+            plage: Some(Plage { debut: debut * 60, fin: fin * 60 }),
+            jours: 1 << 6,
+        };
+        let pref = Preferences {
+            calme_debut: Some(21 * 60),
+            calme_fin: Some(9 * 60),
+            ..Preferences::default()
+        };
+        // Dimanche 20 décembre à 15 h : calme commun jusqu'à lundi 7 h, calme personnel jusqu'à 9 h.
+        assert_eq!(hors_des_deux_calmes(&pref, None, "push", le(20, 15), commun(20, 7)), le(21, 9));
+        // Hors des deux : rien ne bouge.
+        assert_eq!(hors_des_deux_calmes(&pref, None, "push", le(21, 12), commun(20, 7)), le(21, 12));
+        // Aucune heure libre à elles deux : pas de report sans fin.
+        assert_eq!(hors_des_deux_calmes(&pref, None, "push", le(21, 12), commun(9, 21)), le(21, 12));
+    }
+
+    #[test]
+    fn ce_qui_ne_peut_pas_attendre_n_est_pas_retarde_par_l_etablissement() {
+        for k in ["absence_constatee", "securite_locaux.dgi", "suivi.urgent", "visio_appel_entrant", "acces.alerte"] {
+            assert!(jamais_retardee(k), "{k}");
+        }
+        for k in ["absence_justifiee", "copie_corrigee", "campagne", "formulaire"] {
+            assert!(!jamais_retardee(k), "{k}");
+        }
     }
 }

@@ -378,4 +378,54 @@ async fn les_heures_calmes_de_l_etablissement_sont_reglables_et_appliquees() {
     let lundi = chrono::NaiveDate::from_ymd_opt(2027, 3, 8).unwrap().and_hms_opt(8, 0, 0).unwrap();
     assert_eq!(crate::ntf::temps::sortir_du_calme(vendredi, p.calme), lundi);
     tx.commit().await.unwrap();
+
+    // Appliquées aux autres envois seulement si l'établissement le demande, jamais à ce qui ne peut pas attendre, et sans faire
+    // entrer dans les heures calmes de la personne (ici jusqu'à 9 h). Vendredi 5 mars 2027, 20 h à Paris.
+    let maintenant = chrono::NaiveDate::from_ymd_opt(2027, 3, 5).unwrap().and_hms_opt(19, 0, 0).unwrap().and_utc();
+    let parent = cast.parent_lea.user_id;
+    let planifie = async |kind: &str| {
+        let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+        sqlx::query(
+            "INSERT INTO ent_preference_notification (etablissement_id, user_id, canal_email, canal_sms, canal_push, resume, calme_debut, calme_fin)
+             VALUES ($1, $2, true, false, false, 'immediat', 1260, 540)
+             ON CONFLICT (etablissement_id, user_id) DO UPDATE SET canal_email = true, resume = 'immediat',
+                 calme_debut = 1260, calme_fin = 540",
+        )
+        .bind(etab)
+        .bind(parent)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        let cle = format!("calme-etab-{}", uuid::Uuid::new_v4());
+        let envoi = crate::notifications::EnvoiAPlanifier {
+            etablissement_id: etab,
+            user_id: parent,
+            kind,
+            titre: "t",
+            corps: "c",
+            eleve_id: Some(cast.eleve_lea_id),
+            notification_id: None,
+            source_type: "systeme",
+            source_id: uuid::Uuid::new_v4(),
+            cle_dedup: cle.clone(),
+            droit_requis: None,
+            regroupable: false,
+            canaux_voulus: &["email"],
+        };
+        let n = crate::notifications::planifier_envois(&mut tx, &envoi, maintenant).await.unwrap();
+        assert_eq!(n, 1, "{kind}");
+        let pour: chrono::DateTime<chrono::Utc> =
+            sqlx::query_scalar("SELECT planifie_pour FROM ent_notification_envoi WHERE cle_dedup = $1")
+                .bind(&cle)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        // Transaction abandonnée : rien ne reste dans le jeu partagé.
+        pour
+    };
+    assert_eq!(planifie("copie_corrigee").await, maintenant, "case éteinte : envoi immédiat");
+    poser("notifications.calme_tous_avis", serde_json::json!(true)).await;
+    let lundi_9h = chrono::NaiveDate::from_ymd_opt(2027, 3, 8).unwrap().and_hms_opt(8, 0, 0).unwrap().and_utc();
+    assert_eq!(planifie("copie_corrigee").await, lundi_9h, "lundi 9 h, heure de Paris");
+    assert_eq!(planifie("absence_constatee").await, maintenant, "un élève absent n'attend pas");
 }

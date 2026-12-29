@@ -1001,7 +1001,7 @@ pub fn registre() -> Vec<DefinitionParam> {
         },
         booleen("notifications.calme_dimanche", "Heures calmes : toute la journée du dimanche", true, 8),
         booleen("notifications.calme_samedi", "Heures calmes : toute la journée du samedi", false, 8),
-        booleen("notifications.calme_tous_avis", "Heures calmes : les appliquer aussi à tous les autres envois (courriel, SMS, mobile), sauf alertes urgentes", false, 8),
+        booleen("notifications.calme_tous_avis", "Heures calmes : les appliquer aussi à tous les autres envois (courriel, SMS, mobile), sauf ce qui ne peut pas attendre (élève absent, alertes, danger)", false, 8),
         booleen("notifications.sms_alertes", "Autoriser le SMS pour les avis importants (absence, santé) aux personnes qui l'acceptent", false, 8),
         entier("formulaires.seuil_validation", "Formulaires : nombre d'élèves au-delà duquel la publication attend une seconde personne", 1, 5000, 200, 18),
         booleen("conseils.pp_fixe_decision", "Le professeur principal enregistre lui-même la décision du conseil (passage, redoublement, orientation) ; sinon la direction seule", true, 15),
