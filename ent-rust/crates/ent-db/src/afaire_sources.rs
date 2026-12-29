@@ -197,6 +197,168 @@ pub(crate) async fn formulaire_de_tache(
         .map(|f| (f.formulaire, f.eleve)))
 }
 
+/// Formulaires du moteur (socle 18) sans réponse : mêmes répondants que les avis (`frm_avis`). « Un seul titulaire
+/// suffit » ferme la tâche de tous ; sinon chaque répondant a la sienne. Les sondages anonymes sont laissés aux avis :
+/// une tâche nommée par enfant dirait qui n'a pas participé.
+async fn formulaires_moteur_a_faire(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    objets: Option<&[Uuid]>,
+) -> Result<Vec<TacheSource>, EntDbError> {
+    let lignes: Vec<(Uuid, String, Uuid, Uuid, String, Option<DateTime<Utc>>)> = sqlx::query_as(
+        "WITH cibles AS (
+            SELECT f.id AS formulaire_id, f.unite, f.echeance, c.eleve_id, e.prenom,
+                   ent_eleve_decide_seul($1, c.eleve_id) AS seul
+              FROM ent_frm_formulaire f
+              JOIN ent_frm_cible c ON c.etablissement_id = f.etablissement_id AND c.formulaire_id = f.id AND c.retire_le IS NULL
+              JOIN ent_eleve e ON e.etablissement_id = c.etablissement_id AND e.id = c.eleve_id
+             WHERE f.etablissement_id = $1 AND f.statut = 'publie' AND f.confidentialite <> 'anonyme'
+               AND (f.ouverture IS NULL OR f.ouverture <= now()) AND (f.echeance IS NULL OR f.echeance > now())
+               AND (e.date_sortie IS NULL OR e.date_sortie > ent_aujourdhui_etab($1))
+         ), repondants AS (
+            SELECT l.user_id, c.* FROM cibles c
+              JOIN ent_eleve_lien_famille l ON l.etablissement_id = $1 AND l.eleve_id = c.eleve_id AND l.autorite_parentale
+             WHERE c.unite <> 'eleve_lui_meme' AND NOT c.seul AND l.user_id IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve n
+                                WHERE n.etablissement_id = $1 AND n.personne_id = l.personne_id AND n.ne_pas_solliciter)
+            UNION
+            SELECT k.user_id, c.* FROM cibles c
+              JOIN ent_eleve_compte k ON k.etablissement_id = $1 AND k.eleve_id = c.eleve_id
+             WHERE c.unite = 'eleve_lui_meme' OR c.seul
+         )
+         SELECT r.formulaire_id, r.unite, r.eleve_id, r.user_id, r.prenom, r.echeance FROM repondants r
+          WHERE NOT EXISTS (SELECT 1 FROM ent_frm_soumission s
+                  WHERE s.etablissement_id = $1 AND s.formulaire_id = r.formulaire_id AND s.statut = 'envoyee'
+                    AND (r.unite IN ('personne', 'foyer') OR s.eleve_id = r.eleve_id)
+                    AND (r.unite = 'eleve_un_titulaire' OR s.repondant_user_id = r.user_id))
+          ORDER BY r.formulaire_id, r.prenom, r.eleve_id, r.user_id",
+    )
+    .bind(etab)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let mut out: Vec<TacheSource> = Vec::new();
+    let mut rang: HashMap<Uuid, usize> = HashMap::new();
+    for (formulaire, unite, eleve, user, prenom, echeance) in lignes {
+        let objet = match unite.as_str() {
+            "eleve_un_titulaire" => objet_paire("frm", formulaire, eleve, 0),
+            "personne" | "foyer" => objet_paire("frm.u", formulaire, user, 0),
+            _ => objet_paire("frm.u", objet_paire("frm", formulaire, eleve, 0), user, 0),
+        };
+        if objets.is_some_and(|o| !o.contains(&objet)) {
+            continue;
+        }
+        let i = *rang.entry(objet).or_insert_with(|| {
+            out.push(TacheSource {
+                objet_id: objet,
+                eleve_id: Some(eleve),
+                valeurs: vec![(Var::Prenom, prenom)],
+                destinataires: Vec::new(),
+                echeance_le: echeance,
+            });
+            out.len() - 1
+        });
+        let d = Destinataire::Compte(user);
+        if !out[i].destinataires.contains(&d) {
+            out[i].destinataires.push(d);
+        }
+    }
+    Ok(out)
+}
+
+/// Autorisations et consentements du socle 18 (FO1) qu'aucun décideur n'a encore tranchés. Règle « un » : une réponse
+/// d'un titulaire suffit ; règles « tous » et « élève et titulaires » : chaque titulaire a la sienne.
+async fn accords_a_faire(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    objets: Option<&[Uuid]>,
+) -> Result<Vec<TacheSource>, EntDbError> {
+    // (objet d'accord, règle, élève, prénom, personne déjà ayant répondu)
+    let cas: Vec<(Uuid, String, Uuid, String)> = sqlx::query_as(
+        "SELECT o.id, o.regle, e.id, e.prenom
+           FROM ent_acc_objet o
+           JOIN ent_eleve e ON e.etablissement_id = o.etablissement_id
+                AND (e.date_sortie IS NULL OR e.date_sortie > ent_aujourdhui_etab($1))
+          WHERE o.etablissement_id = $1 AND o.actif AND o.sujet_type = 'eleve'
+            AND o.nature IN ('autorisation', 'consentement') AND o.regle IN ('un', 'tous', 'eleve_et_titulaires')
+            AND (o.valide_jusqu_au IS NULL OR o.valide_jusqu_au >= ent_aujourdhui_etab($1))
+            AND EXISTS (SELECT 1 FROM ent_acc_version v
+                          JOIN ent_acc_version_usage vu ON vu.etablissement_id = v.etablissement_id AND vu.version_id = v.id
+                          JOIN ent_acc_usage u ON u.etablissement_id = vu.etablissement_id AND u.id = vu.usage_id
+                         WHERE v.etablissement_id = o.etablissement_id AND v.objet_id = o.id
+                           AND v.publiee_le IS NOT NULL AND NOT u.mission)
+            AND (o.regle <> 'un' OR NOT EXISTS (SELECT 1 FROM ent_acc_decision x
+                   WHERE x.etablissement_id = o.etablissement_id AND x.objet_id = o.id
+                     AND x.sujet_eleve_id = e.id AND x.decision <> 'annulee_par_etablissement'))
+          ORDER BY o.libelle, e.prenom, e.id",
+    )
+    .bind(etab)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    if cas.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut eleves: Vec<Uuid> = cas.iter().map(|c| c.2).collect();
+    eleves.sort();
+    eleves.dedup();
+    let dest = destinataires_decision(conn, etab, &eleves, ExigenceLien::Sollicitable).await?;
+    // Qui a déjà répondu, par personne ou par compte (règles à plusieurs signataires).
+    let repondus: Vec<(Uuid, Uuid, Uuid, Option<Uuid>)> = sqlx::query_as(
+        "SELECT x.objet_id, x.sujet_eleve_id, x.decideur_user_id, p.id
+           FROM ent_acc_decision x
+           LEFT JOIN ent_personne p ON p.etablissement_id = x.etablissement_id AND p.user_id = x.decideur_user_id
+                AND p.fusionnee_dans IS NULL
+          WHERE x.etablissement_id = $1 AND x.sujet_eleve_id = ANY($2) AND x.decision <> 'annulee_par_etablissement'",
+    )
+    .bind(etab)
+    .bind(&eleves)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let mut out = Vec::new();
+    for (accord, regle, eleve, prenom) in cas {
+        let tous = dest.get(&eleve).cloned().unwrap_or_default();
+        let lignes: Vec<(Uuid, Vec<Destinataire>)> = if regle == "un" {
+            vec![(objet_paire("acc", accord, eleve, 0), tous)]
+        } else {
+            tous.into_iter()
+                .filter(|d| {
+                    !repondus.iter().any(|(o, e, compte, personne)| {
+                        *o == accord
+                            && *e == eleve
+                            && match d {
+                                Destinataire::Personne(p) => *personne == Some(*p),
+                                Destinataire::Compte(u) => *compte == *u,
+                                _ => false,
+                            }
+                    })
+                })
+                .map(|d| {
+                    let qui = match &d {
+                        Destinataire::Personne(i) | Destinataire::Compte(i) => *i,
+                        _ => Uuid::nil(),
+                    };
+                    (objet_paire("acc.u", objet_paire("acc", accord, eleve, 0), qui, 0), vec![d])
+                })
+                .collect()
+        };
+        for (objet, destinataires) in lignes {
+            if objets.is_some_and(|o| !o.contains(&objet)) {
+                continue;
+            }
+            out.push(TacheSource {
+                objet_id: objet,
+                eleve_id: Some(eleve),
+                valeurs: vec![(Var::Prenom, prenom.clone())],
+                destinataires,
+                echeance_le: None,
+            });
+        }
+    }
+    Ok(out)
+}
+
 fn jour_fr(d: NaiveDate) -> String {
     d.format("%d/%m").to_string()
 }
@@ -442,6 +604,8 @@ pub async fn taches_ouvertes_sql(
                 })
                 .collect())
         }
+        "frm.repondre" => formulaires_moteur_a_faire(conn, etab, objets).await,
+        "accord.decider" => accords_a_faire(conn, etab, objets).await,
         "rdv.reserver" => {
             // Une rencontre ouverte, un enfant de la classe, aucun créneau réservé pour lui.
             let rows = sqlx::query(

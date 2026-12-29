@@ -92,6 +92,34 @@ impl ApiClient {
         .await
     }
 
+    /// `GET /eva/v7/revisions[?etat=toutes]` : les demandes à traiter par le personnel (ses cours, ou toutes avec
+    /// `notes.corriger`).
+    pub async fn eva7_revisions_personnel(
+        &self,
+        toutes: bool,
+    ) -> Result<Vec<RevisionPersonnelDto>, ApiError> {
+        let chemin = if toutes {
+            "/eva/v7/revisions?etat=toutes"
+        } else {
+            "/eva/v7/revisions"
+        };
+        self.appel(Methode::Get, chemin, None).await
+    }
+
+    /// `POST /eva/v7/revisions/{id}/repondre` : la réponse ne change pas la note.
+    pub async fn eva7_repondre_revision(
+        &self,
+        id: Uuid,
+        b: &RepondreRevisionBody,
+    ) -> Result<RevisionPersonnelDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/eva/v7/revisions/{id}/repondre"),
+            corps(b)?,
+        )
+        .await
+    }
+
     /// `GET /eva/v7/glossaire`.
     pub async fn eva7_glossaire(&self) -> Result<Vec<EntreeGlossaireDto>, ApiError> {
         self.appel(Methode::Get, "/eva/v7/glossaire", None).await

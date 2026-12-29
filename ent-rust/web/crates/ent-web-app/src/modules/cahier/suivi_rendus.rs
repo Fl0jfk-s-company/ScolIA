@@ -5,7 +5,9 @@
 //!
 //! Charte : tableau dense pour la saisie, un seul accent bleu, rien de décoratif.
 
-use ent_web_api::cahier_c5_types::{CritereDto, RelanceBody, RetourC5Body, SuiviC5Dto};
+use ent_web_api::cahier_c5_types::{
+    CritereDto, DelaiAttenteDto, RelanceBody, RetourC5Body, SuiviC5Dto,
+};
 use ent_web_api::depot_fichier;
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, LienBouton, Niveau,
@@ -19,8 +21,9 @@ use uuid::Uuid;
 
 use super::fichiers::{lire_fichier_choisi, FichierChoisi, Lecture};
 use super::modele_c5::{
-    corps_cloture, corps_constats, corps_prolongation, filtrer_suivi, libelle_retour,
-    libelle_statut, nb_selections_masquees, resume_comptes, ton_statut, FiltreSuivi, MOTIFS,
+    corps_cloture, corps_constats, corps_decision_delai, corps_prolongation, corps_rouvrir,
+    filtrer_suivi, libelle_retour, libelle_statut, nb_selections_masquees, resume_comptes,
+    ton_statut, FiltreSuivi, MOTIFS,
 };
 use super::rendu::ouvrir_piece_c5;
 use crate::noyau::coquille::use_droits;
@@ -234,6 +237,7 @@ fn Tableau(suivi: SuiviC5Dto, on_change: Callback<()>) -> impl IntoView {
         </EnTetePage>
         <p class="cdt-resume" role="status">{resume}</p>
         <RetourEcriture ecriture=ecriture/>
+        <DelaisDemandes travail=travail on_change=on_change/>
         {vide.then(|| view! { <EtatVide titre="Aucun élève concerné" message="Aucun élève n'est dans le public de ce travail."/> })}
         {(!vide).then(|| view! {
             <section class="cdt-outils" aria-label="Actions sur la sélection">
@@ -359,6 +363,23 @@ fn Tableau(suivi: SuiviC5Dto, on_change: Callback<()>) -> impl IntoView {
 fn PanneauRetour(remise: Uuid, on_fermer: Callback<()>, on_change: Callback<()>) -> impl IntoView {
     let ecriture = Ecriture::nouveau(on_change);
     let commentaire = RwSignal::new(String::new());
+    let refaire_jour = RwSignal::new(String::new());
+    let refaire_heure = RwSignal::new("23:59".to_string());
+    let rouvrir = move |_| {
+        let Some(b) = corps_rouvrir(
+            &refaire_jour.get_untracked(),
+            &refaire_heure.get_untracked(),
+        ) else {
+            ecriture
+                .erreur
+                .set(Some("Indiquez la nouvelle échéance.".into()));
+            return;
+        };
+        ecriture.lancer(async move {
+            session::client().cdt_remise_rouvrir(remise, &b).await?;
+            Ok("Copie rouverte : l'élève peut déposer une nouvelle version.".to_string())
+        });
+    };
     let fichier = RwSignal::new(None::<FichierChoisi>);
     let err_fichier = RwSignal::new(None::<String>);
     let avertissements = RwSignal::new(Vec::<String>::new());
@@ -430,6 +451,11 @@ fn PanneauRetour(remise: Uuid, on_fermer: Callback<()>, on_change: Callback<()>)
                 {move || err_fichier.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
                 {move || fichier.get().map(|f| view! { <p class="ui-champ__aide">{format!("Fichier choisi : {}", f.nom)}</p> })}
             </div>
+            <div class="cdt-form">
+                <ChampTexte id="cdt-refaire-jour" libelle="À refaire : nouvelle échéance" valeur=refaire_jour genre="date"/>
+                <ChampTexte id="cdt-refaire-heure" libelle="À" valeur=refaire_heure genre="time"/>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(rouvrir)>"Demander à refaire"</Bouton>
+            </div>
             <div class="cdt-actions">
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| enregistrer(false))>"Enregistrer en brouillon"</Bouton>
                 <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| enregistrer(true))>"Rendre la copie"</Bouton>
@@ -439,5 +465,71 @@ fn PanneauRetour(remise: Uuid, on_fermer: Callback<()>, on_change: Callback<()>)
                 "La note se saisit dans le module Évaluations ; elle n'apparaît ici que si vous la liez et choisissez de la montrer."
             </p>
         </section>
+    }
+}
+
+/// Demandes de délai des élèves (ou de leurs familles), à accepter ou refuser ; rien ne s'affiche s'il n'y en a pas.
+#[component]
+fn DelaisDemandes(travail: Uuid, on_change: Callback<()>) -> impl IntoView {
+    let demandes =
+        LocalResource::new(
+            move || async move { session::client().cdt_delais_attente(travail).await },
+        );
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        demandes.refetch();
+        on_change.run(());
+    }));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || match demandes.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <section class="cdt-seance" aria-label="Demandes de délai">
+                    <h2 class="cdt-travail__titre">"Demandes de délai"</h2>
+                    <ul class="dis-personnes">
+                        {l.into_iter().map(|d| view! { <DemandeDelai d=d ecriture=ecriture/> }).collect_view()}
+                    </ul>
+                </section>
+            }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| demandes.refetch())/> }.into_any(),
+            _ => ().into_any(),
+        }}
+    }
+}
+
+#[component]
+fn DemandeDelai(d: DelaiAttenteDto, ecriture: Ecriture) -> impl IntoView {
+    let id = d.id;
+    let reponse = RwSignal::new(String::new());
+    let jour = RwSignal::new(String::new());
+    let heure = RwSignal::new("23:59".to_string());
+    let decider = move |accepter: bool| match corps_decision_delai(
+        accepter,
+        &reponse.get_untracked(),
+        &jour.get_untracked(),
+        &heure.get_untracked(),
+    ) {
+        Ok(b) => ecriture.lancer(async move {
+            session::client().cdt_delai_decider(id, &b).await?;
+            Ok(if accepter {
+                "Délai accordé."
+            } else {
+                "Demande refusée."
+            }
+            .to_string())
+        }),
+        Err(m) => ecriture.erreur.set(Some(m.to_string())),
+    };
+    view! {
+        <li class="dis-personne">
+            <p><strong>{format!("{} {}", d.prenom, d.nom)}</strong>{format!(" · demandé le {}", date_heure_paris(d.cree_le))}</p>
+            {d.message.clone().map(|m| view! { <p class="dis-recit">{m}</p> })}
+            <div class="cdt-form">
+                <ChampTexte id=format!("delai-jour-{id}") libelle="Nouvelle échéance" valeur=jour genre="date"/>
+                <ChampTexte id=format!("delai-heure-{id}") libelle="À" valeur=heure genre="time"/>
+                <ChampTexte id=format!("delai-reponse-{id}") libelle="Réponse (facultative)" valeur=reponse/>
+                <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| decider(true))>"Accepter"</Bouton>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| decider(false))>"Refuser"</Bouton>
+            </div>
+        </li>
     }
 }
