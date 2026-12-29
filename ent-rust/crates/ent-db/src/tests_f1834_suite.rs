@@ -129,3 +129,40 @@ async fn le_tiers_temps_reel_atteint_le_cahier_de_textes() {
     assert_eq!(temps.valeur_pct, Some(33));
     assert!(l.iter().all(|a| a.code != "place_premier_rang"), "seuls les faits utiles au cahier sortent");
 }
+
+#[tokio::test]
+async fn urgence_en_classe_previent_la_vie_scolaire_sans_motif() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, eleve) = (cast.etablissement_id, cast.eleve_lea_id);
+    let corps = |lieu: &str| crate::sante_urgence::UrgenceClasse {
+        eleve_id: Some(eleve),
+        lieu: lieu.into(),
+    };
+    // Une famille ne déclenche rien ; un lieu vide est refusé.
+    assert!(ent
+        .sante_urgence_classe_for_actor(etab, cast.parent_lea.user_id, "parent", corps("Salle 12"))
+        .await
+        .is_err());
+    assert!(ent
+        .sante_urgence_classe_for_actor(etab, cast.direction.user_id, DIR, corps("  "))
+        .await
+        .is_err());
+    let r = ent
+        .sante_urgence_classe_for_actor(etab, cast.direction.user_id, DIR, corps("Salle 12"))
+        .await
+        .unwrap();
+    assert!(r.prevenus >= 1);
+    assert!(r.numeros.iter().any(|(_, n)| n == "112"));
+    let avis: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_notification
+          WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'sante.urgence_classe'",
+    )
+    .bind(etab)
+    .bind(cast.cpe.user_id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(avis, 1);
+}

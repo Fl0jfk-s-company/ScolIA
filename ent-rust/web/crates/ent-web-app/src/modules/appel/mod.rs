@@ -4,6 +4,7 @@
 
 mod dictee;
 mod feuille;
+mod urgence;
 pub mod modele;
 pub mod modele_v2;
 
