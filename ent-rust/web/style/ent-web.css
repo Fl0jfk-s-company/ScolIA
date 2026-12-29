@@ -894,3 +894,8 @@
     body:has(.cartes-lot) .classe-section:not(.cartes-classe):not(:has(.cartes-classe)) { display: none !important; }
     body:has(.cartes-lot) .cartes-classe > :not(.cartes-lot) { display: none !important; }
 }
+
+/* Tableaux de chiffres (assiduité, etc.) : sur téléphone, ils défilent au lieu d'élargir la page. */
+.jvs-tableau { border-collapse: collapse; text-align: left; }
+.jvs-tableau th, .jvs-tableau td { padding: 0.25rem 0.75rem 0.25rem 0; }
+@media (max-width: 480px) { .jvs-tableau { display: block; max-width: 100%; overflow-x: auto; } }
