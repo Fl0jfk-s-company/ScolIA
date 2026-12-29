@@ -1043,6 +1043,17 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             }
         });
     }
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("examens.rappel_veille", &instance_id(), || ent.examens_rappels_tache()).await.transpose() {
+                    tracing::warn!("rappels d'épreuves : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
     // Demandes en retard et heures non déclarées (avis au service), résumé hebdomadaire du cahier aux familles
     // (préparé seulement le dimanche à partir de 17 h). Idempotents.
     {

@@ -478,6 +478,8 @@ fn LigneCeremonie(c: ent_web_api::CeremonieDto, ecriture: Ecriture) -> impl Into
     let etat = c.etat.clone();
     let liste = RwSignal::new(None::<Result<ent_web_api::ListeImprimableDto, String>>);
     let ajout = RwSignal::new(false);
+    let laureats_code = RwSignal::new("dnb".to_string());
+    let laureats_session = RwSignal::new(String::new());
     let reponses = RwSignal::new(None::<Result<ent_web_api::ReponsesCeremonie, String>>);
     let ouvert_invites = !matches!(etat.as_str(), "tenue" | "annulee");
     view! {
@@ -497,6 +499,19 @@ fn LigneCeremonie(c: ent_web_api::CeremonieDto, ecriture: Ecriture) -> impl Into
             }).collect_view()}
             {ouvert_invites.then(|| view! {
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ajout.update(|a| *a = !*a))>"Inviter un élève"</Bouton>
+            })}
+            {ouvert_invites.then(|| view! {
+                <form class="exa-formulaire" novalidate=true on:submit=move |ev: leptos::ev::SubmitEvent| {
+                    ev.prevent_default();
+                    let (code, session_lib) = (laureats_code.get_untracked().trim().to_lowercase(), laureats_session.get_untracked());
+                    ecriture.lancer(async move {
+                        session::client().examens_ceremonie_inviter_laureats(id, &code, &session_lib).await.map(|n| format!("{n} lauréat(s) invité(s)."))
+                    });
+                }>
+                    <ChampTexte id=format!("exa-cer-lau-c-{id}") libelle="Examen des lauréats (dnb, bac…)" valeur=laureats_code requis=true/>
+                    <ChampTexte id=format!("exa-cer-lau-s-{id}") libelle="Session (telle qu'aux résultats)" valeur=laureats_session requis=true/>
+                    <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Inviter tous les lauréats"</Bouton>
+                </form>
             })}
             {move || ajout.get().then(|| view! {
                 <RechercheEleve id=format!("exa-cer-inv-{id}") libelle="Élève à inviter"
