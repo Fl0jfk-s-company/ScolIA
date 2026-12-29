@@ -2265,6 +2265,17 @@ pub(crate) async fn proposer_relances_tx(
         }
         // `retard_de` ne compte pas les échéances gelées par un surendettement (en cours, effacé ou rétabli).
         let (du, retard_max) = retard_de(conn, etab, &f).await?;
+        // R-P31 : ce qu'un organisme doit régler n'est pas réclamé à la famille.
+        let (attendu,): (i64,) = sqlx::query_as(
+            "SELECT COALESCE(sum(montant_centimes), 0)::BIGINT FROM ent_pay_organisme_attente
+              WHERE etablissement_id = $1 AND facture_id = $2 AND recu_le IS NULL",
+        )
+        .bind(etab)
+        .bind(f.id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+        let du = du - attendu;
         if du <= 0 {
             continue;
         }

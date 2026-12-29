@@ -976,6 +976,7 @@ impl PgEnt {
         let motif = motif_valide(&b.motif)?;
         let mut tx = self.fin_tx(etab).await?;
         foyer_existe(&mut tx, etab, b.foyer_id).await?;
+        crate::paiements_reglement::exiger_compte_d_un_tiers(&mut tx, etab, actor, b.foyer_id).await?;
         verrou_foyer(&mut tx, etab, b.foyer_id).await?;
         let id = inserer_credit(
             &mut tx,
@@ -1328,6 +1329,7 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
+        crate::paiements_reglement::exiger_compte_d_un_tiers(&mut tx, etab, actor, foyer).await?;
         let id = demander_tx(&mut tx, etab, actor, role, credit, foyer, false, b, None).await?;
         let d = charger_remb(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
@@ -1399,6 +1401,15 @@ impl PgEnt {
         if crate::paiements_virements::est_beneficiaire(&mut tx, etab, id, actor).await? {
             return Err(conflit("personne ne valide un remboursement vers son propre compte bancaire"));
         }
+        let (foyer_remb,): (Uuid,) = sqlx::query_as(
+            "SELECT foyer_id FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        crate::paiements_reglement::exiger_compte_d_un_tiers(&mut tx, etab, actor, foyer_remb).await?;
         // Séparation des rôles : un crédit saisi à la main (excédent, caution, départ) ne se valide pas par celui qui l'a créé,
         // même quand c'est la famille qui demande le remboursement.
         let (origine, cree_par): (String, Option<Uuid>) = sqlx::query_as(

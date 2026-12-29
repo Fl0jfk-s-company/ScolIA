@@ -574,8 +574,10 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             tokio::spawn(async move {
                 loop {
                     if let Some(Err(e)) = ent
-                        .tache_de_fond_valeur("rdv.rappels", &instance_id(), || {
-                            ent.emettre_rappels_rdv_regles(chrono::Utc::now())
+                        .tache_de_fond_valeur("rdv.rappels", &instance_id(), || async {
+                            let maintenant = chrono::Utc::now();
+                            let visio = ent.emettre_rappels_rdv_regles(maintenant).await?;
+                            Ok(visio + ent.agenda_rappels_rdv(maintenant, None).await?)
                         })
                         .await
                         .transpose()
@@ -656,6 +658,15 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                         Ok(_) => {}
                         Err(e) => tracing::warn!("détection des doublons d'élèves : {e}"),
                     }
+                }
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("paiements.mandats_caducs", &instance_id(), || {
+                        ent.mandats_caducs_tache(domain_eleve::horloge::jour_paris())
+                    })
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("caducité des mandats : {e}");
                 }
                 // Stages : le calendrier les passe « en cours » puis « terminé » (sans effet quand rien n'a changé).
                 if let Some(Err(e)) = ent

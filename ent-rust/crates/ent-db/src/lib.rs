@@ -1944,6 +1944,8 @@ mod tests_famille_restreinte;
 #[cfg(all(test, feature = "labo"))]
 mod tests_passe_argent;
 #[cfg(all(test, feature = "labo"))]
+mod tests_f1834_securite;
+#[cfg(all(test, feature = "labo"))]
 mod tests_passe_courriers;
 #[cfg(all(test, feature = "labo"))]
 mod tests_passe_ia;

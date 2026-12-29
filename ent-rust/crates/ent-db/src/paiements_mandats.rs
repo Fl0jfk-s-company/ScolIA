@@ -906,7 +906,9 @@ impl PgEnt {
         };
         let mut tx = self.fin_tx(etab).await?;
         let l = mandat_verrouille(&mut tx, etab, id).await?;
-        if !staff {
+        if staff {
+            crate::paiements_reglement::exiger_compte_d_un_tiers(&mut tx, etab, actor, l.foyer_id).await?;
+        } else {
             let autorise = l.payeur_user_id == Some(actor)
                 || (l.payeur_user_id.is_none() && est_payeur_du_foyer(&mut tx, etab, l.foyer_id, actor).await?);
             if !autorise {
@@ -1354,6 +1356,21 @@ fn credential_en_texte(c: &PublicKeyCredential) -> Result<(String, String, Strin
 }
 
 impl PgEnt {
+    /// PAY-121 — passe quotidienne du planificateur, établissement par établissement (avis, puis caducité 30 jours après).
+    pub async fn mandats_caducs_tache(&self, jour: NaiveDate) -> Result<i64, EntDbError> {
+        let etabs = crate::tenant_tx::etablissements_systeme(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("paiements_mandats_caducs"),
+        )
+        .await
+        .map_err(db)?;
+        let mut total = 0;
+        for etab in etabs {
+            total += self.rendre_mandats_caducs(etab, jour).await?.rendus_caducs;
+        }
+        Ok(total)
+    }
+
     /// PAY-121 — passe de caducité lancée par la comptabilité (le planificateur système appelle `rendre_mandats_caducs`).
     pub async fn rendre_mandats_caducs_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<CaducitesDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
