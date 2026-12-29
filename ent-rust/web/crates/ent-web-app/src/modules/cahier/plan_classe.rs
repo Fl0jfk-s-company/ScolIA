@@ -175,7 +175,7 @@ fn Editeur(plan: PlanClasseDto, ecriture: Ecriture) -> impl IntoView {
         <p class="plan-tableau">"Tableau"</p>
         <div
             class="plan-grille"
-            role="grid"
+            role="group"
             aria-label="Plan de la salle"
             style=move || format!("grid-template-columns: repeat({}, minmax(5rem, 1fr));", grille.with(|g| g.colonnes))
         >

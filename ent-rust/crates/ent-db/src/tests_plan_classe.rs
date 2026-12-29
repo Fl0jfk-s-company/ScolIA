@@ -80,6 +80,18 @@ async fn le_professeur_place_ses_eleves_et_la_direction_lit() {
         .unwrap();
     assert!(!lu.modifiable);
     assert_eq!(lu.places, echange.places);
+
+    // Une fiche protégée ne se lit pas ici pour qui ne la voit pas ; son professeur garde son plan.
+    let (etab, cpe) = (fx.cast.etablissement_id, fx.cast.cpe.user_id);
+    crate::tests_paie_rh1::donner(&fx.ent, etab, cpe, &["cahier.lire"]).await;
+    let avant = fx.ent.plan_classe_lire(&fx.cpe(), cours).await.unwrap();
+    assert!(avant.eleves.iter().any(|e| e.id == fx.x.id));
+    crate::tests_eleve_revue_securite::proteger(&fx.ent, &fx.cast, fx.x.id, &[]).await;
+    let apres = fx.ent.plan_classe_lire(&fx.cpe(), cours).await.unwrap();
+    assert!(apres.eleves.iter().all(|e| e.id != fx.x.id));
+    assert!(apres.places.iter().all(|p| p.eleve_id != fx.x.id));
+    let prof = fx.ent.plan_classe_lire(&fx.prof(), cours).await.unwrap();
+    assert!(prof.places.iter().any(|p| p.eleve_id == fx.x.id));
 }
 
 #[tokio::test]

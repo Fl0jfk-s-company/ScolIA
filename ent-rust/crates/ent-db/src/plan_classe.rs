@@ -79,7 +79,7 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        let eleves = eleves_du_cours(
+        let mut eleves = eleves_du_cours(
             &mut tx,
             a.etablissement_id,
             cours.classe_id,
@@ -87,6 +87,14 @@ impl PgEnt {
             jour,
         )
         .await?;
+        if !modifiable {
+            // Lecture par la direction ou la vie scolaire : un élève protégé que cette personne ne voit pas n'y figure pas.
+            let ids: Vec<Uuid> = eleves.iter().map(|e| e.id).collect();
+            let caches = self
+                .eleves_caches_au_tiers_conn(&mut tx, a.etablissement_id, a.user_id, a.role, &ids)
+                .await?;
+            eleves.retain(|e| !caches.contains(&e.id));
+        }
         let plan: Option<(Uuid, i16, i16, i32)> = sqlx::query_as(
             "SELECT id, rangees, colonnes, version FROM ent_plan_classe WHERE etablissement_id = $1 AND cours_id = $2",
         )
