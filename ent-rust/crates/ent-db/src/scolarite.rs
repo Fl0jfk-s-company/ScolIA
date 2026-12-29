@@ -1994,13 +1994,16 @@ impl PgEnt {
     pub async fn inscrire_etudiants_postbac_systeme(&self, etab: Uuid, acteur: Uuid) -> Result<usize, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let etudiants: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
-            "SELECT DISTINCT a.eleve_id, c.annee_id, c.niveau_id FROM ent_affectation a
-               JOIN ent_classe c ON c.etablissement_id = a.etablissement_id AND c.id = a.classe_id
+            "SELECT DISTINCT e.id, c.annee_id, c.niveau_id FROM ent_classe c
                JOIN ent_annee_scolaire y ON y.etablissement_id = c.etablissement_id AND y.id = c.annee_id AND y.courante
                JOIN ent_niveau n ON n.etablissement_id = c.etablissement_id AND n.id = c.niveau_id
-              WHERE a.etablissement_id = $1 AND a.date_fin IS NULL AND (n.code LIKE 'BTS%' OR n.code LIKE 'CPGE%')
-                AND NOT EXISTS (SELECT 1 FROM ent_eleve_inscription i WHERE i.etablissement_id = a.etablissement_id
-                                  AND i.eleve_id = a.eleve_id AND i.annee_id = c.annee_id)",
+               -- Rattachement par la fiche (prépas) ou par une affectation en cours (BTS).
+               JOIN ent_eleve e ON e.etablissement_id = c.etablissement_id AND e.fusionne_dans IS NULL
+                AND (e.classe_id = c.id OR EXISTS (SELECT 1 FROM ent_affectation a WHERE a.etablissement_id = c.etablissement_id
+                                                    AND a.eleve_id = e.id AND a.classe_id = c.id AND a.date_fin IS NULL))
+              WHERE c.etablissement_id = $1 AND (n.code LIKE 'BTS%' OR n.code LIKE 'CPGE%')
+                AND NOT EXISTS (SELECT 1 FROM ent_eleve_inscription i WHERE i.etablissement_id = c.etablissement_id
+                                  AND i.eleve_id = e.id AND i.annee_id = c.annee_id)",
         )
         .bind(etab)
         .fetch_all(&mut *tx)

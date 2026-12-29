@@ -622,6 +622,19 @@ async fn simulateur_compte_les_bts_et_les_prepas_sans_les_relier_a_la_terminale(
     assert_eq!(par("Prépa 1re année").divisions_base, 1);
     assert_eq!(par("Terminale").niveau_suivant_id, None);
     assert_eq!(par("BTS 2e année").niveau_suivant_id, None);
+    // Étudiant de prépa rattaché par sa seule fiche (sans affectation) : il est inscrit, et compté une fois.
+    sqlx::query(
+        "INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, classe_id)
+         SELECT gen_random_uuid(), $1, 'Prepa', 'Lou', 'actif', id FROM ent_classe WHERE etablissement_id = $1 AND code = 'MPSI'",
+    )
+    .bind(etab)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(ent.inscrire_etudiants_postbac_systeme(etab, dir).await.unwrap(), 1);
+    assert_eq!(ent.inscrire_etudiants_postbac_systeme(etab, dir).await.unwrap(), 0);
+    let depart = ent.simulateur_depart_for_actor(etab, dir, "direction", Some(an)).await.unwrap();
+    assert_eq!(depart.niveaux.iter().find(|n| n.libelle == "Prépa 1re année").unwrap().effectif_base, 1);
 }
 
 #[test]
