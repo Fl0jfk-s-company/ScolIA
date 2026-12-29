@@ -28,7 +28,23 @@ data class MaSurveillance(
     val role: String,
     val debut: String,
     val fin: String,
+    @SerialName("echange_demande") val echangeDemande: Boolean = false,
 )
+
+/** Une surveillance qu'un collègue propose de céder (`GET /examens/echanges`, EXA-152). */
+@Serializable
+data class EchangeOuvert(
+    @SerialName("surveillance_id") val surveillanceId: String,
+    val demandeur: String,
+    @SerialName("libelle_epreuve") val libelleEpreuve: String,
+    val salle: String,
+    val role: String,
+    val debut: String,
+    val fin: String,
+)
+
+@Serializable
+data class EchangeBody(val demander: Boolean)
 
 @Serializable
 data class LigneAppelExamen(
@@ -53,6 +69,9 @@ data class SortieBody(@SerialName("copie_rendue") val copieRendue: Boolean, val 
 
 @Serializable
 data class CreeIncident(val id: String)
+
+@Serializable
+data class TempsCompenseBody(val minutes: Int, val motif: String)
 
 @Serializable
 data class IncidentBody(
@@ -120,6 +139,13 @@ object SurveillanceExamens {
 
     fun detail(s: MaSurveillance) = "${libelleRole(s.role)} · ${dateHeure(s.debut)} à ${dateHeure(s.fin).substringAfter("à ")}"
 
+    fun titreEchange(e: EchangeOuvert) = "${e.libelleEpreuve} · salle ${e.salle}"
+
+    fun detailEchange(e: EchangeOuvert) = "${libelleRole(e.role)} · ${dateHeure(e.debut)} à ${dateHeure(e.fin).substringAfter("à ")} · proposée par ${e.demandeur}"
+
+    fun intentionEchange(surveillance: String, demander: Boolean) = "exa-echange:$surveillance:$demander"
+    fun intentionReprise(surveillance: String) = "exa-reprise:$surveillance"
+
     /** Les prochaines surveillances d'abord. */
     fun ordonner(l: List<MaSurveillance>) = l.sortedBy { it.debut }
 
@@ -167,6 +193,14 @@ object SurveillanceExamens {
     fun intentionSortie(candidat: String, abandon: Boolean) = "exa-sortie:$candidat:$abandon"
     fun intentionIncident(c: IncidentBody) = "exa-incident:${c.salleEpreuveId ?: ""}:${c.nature}:${c.description}"
     fun intentionErratumLu(erratumId: String) = "exa-erratum-lu:$erratumId"
+    fun intentionTemps(salle: String, corps: TempsCompenseBody) = "exa-temps:$salle:${corps.minutes}:${corps.motif}"
+
+    /** Nul tant que la saisie n'est pas envoyable. */
+    fun corpsTemps(minutes: String, motif: String): TempsCompenseBody? {
+        val m = minutes.trim().toIntOrNull() ?: return null
+        val t = motif.trim()
+        return if (m in 1..120 && t.isNotEmpty() && t.length <= 400) TempsCompenseBody(m, t) else null
+    }
 }
 
 // ---------- Appels ----------
@@ -188,11 +222,26 @@ suspend fun ApiClient.sortieCandidat(candidatId: String, copieRendue: Boolean, a
 suspend fun ApiClient.signalerIncidentExamen(epreuveId: String, corps: IncidentBody, cle: String? = null): CreeIncident =
     post("/examens/epreuves/${ApiClient.seg(epreuveId)}/incidents", json.encodeToString(IncidentBody.serializer(), corps), CreeIncident.serializer(), cle = cle)
 
+suspend fun ApiClient.rendreTempsExamen(salleEpreuveId: String, corps: TempsCompenseBody, cle: String? = null) {
+    post("/examens/salles/${ApiClient.seg(salleEpreuveId)}/temps-compense", json.encodeToString(TempsCompenseBody.serializer(), corps), CorpsVide, cle = cle)
+}
+
 suspend fun ApiClient.erratasExamen(): List<ErratumExamen> =
     get("/examens/mes-errata", ListSerializer(ErratumExamen.serializer()))
 
 suspend fun ApiClient.accuserErratum(erratumId: String, cle: String? = null) {
     post("/examens/errata/${ApiClient.seg(erratumId)}/lu", "{}", CorpsVide, cle = cle)
+}
+
+suspend fun ApiClient.echangesSurveillance(): List<EchangeOuvert> =
+    get("/examens/echanges", ListSerializer(EchangeOuvert.serializer()))
+
+suspend fun ApiClient.demanderEchange(surveillanceId: String, demander: Boolean, cle: String? = null) {
+    post("/examens/surveillances/${ApiClient.seg(surveillanceId)}/echange", json.encodeToString(EchangeBody.serializer(), EchangeBody(demander)), CorpsVide, cle = cle)
+}
+
+suspend fun ApiClient.reprendreSurveillance(surveillanceId: String, cle: String? = null) {
+    post("/examens/surveillances/${ApiClient.seg(surveillanceId)}/reprise", "{}", CorpsVide, cle = cle)
 }
 
 // ---------- Module (registre) ----------

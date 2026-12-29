@@ -106,9 +106,17 @@ async fn ex4_surveillances_indisponibilites_proposition() {
     assert_eq!(ent.examens_rappels_veille(etab, a(16) - Duration::days(1)).await.unwrap(), 0, "pas l'avant-veille");
     ent.examens_rappels_veille(etab, a(16)).await.unwrap();
     ent.examens_rappels_veille(etab, a(17)).await.unwrap();
-    let recus: i64 = sqlx::query_scalar("SELECT count(DISTINCT cle_dedup) FROM ent_notification_envoi WHERE etablissement_id = $1 AND user_id = $2 AND cle_dedup LIKE 'exa:rappel-surv:%'").bind(etab).bind(cpe).fetch_one(pool).await.unwrap();
+    let recus: i64 = sqlx::query_scalar("SELECT count(DISTINCT cle_dedup) FROM ent_notification_envoi WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND cle_dedup LIKE 'exa:rappel-surv:%'").bind(etab).bind(cpe).fetch_one(pool).await.unwrap();
     assert_eq!(recus, 1, "le remplaçant est prévenu, une fois");
     let bilan = ent.examens_surveillances_bilan_for_actor(etab, adm, "administratif", eps[0]).await.unwrap();
     assert!(bilan.iter().any(|h| h.user_id == cpe && h.surveillances == 1 && h.minutes > 0));
     assert!(interdit(ent.examens_surveillances_bilan_for_actor(etab, cpe, "cpe", eps[0]).await));
+
+    // Temps compensé après une interruption (EXA-229).
+    let fin = |s: Uuid| sqlx::query_scalar::<_, DateTime<Utc>>("SELECT fin_prevue FROM ent_exa_salle WHERE id = $1").bind(s).fetch_one(pool);
+    let avant = fin(salles[0]).await.unwrap();
+    assert!(interdit(ent.examens_temps_compenser_for_actor(etab, par, "parent", salles[0], 10, "Alarme").await));
+    assert!(refus(ent.examens_temps_compenser_for_actor(etab, cpe, "cpe", salles[0], 500, "Alarme").await));
+    ent.examens_temps_compenser_for_actor(etab, cpe, "cpe", salles[0], 10, "Alarme incendie").await.unwrap();
+    assert_eq!(fin(salles[0]).await.unwrap(), avant + Duration::minutes(10));
 }

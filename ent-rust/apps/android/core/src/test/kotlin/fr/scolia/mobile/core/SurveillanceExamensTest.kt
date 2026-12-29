@@ -47,6 +47,19 @@ class SurveillanceExamensTest {
     }
 
     @Test
+    fun reprise_de_surveillance_entre_collegues() = runTest {
+        val s = FauxServeur(mapOf(
+            "GET /examens/echanges" to ReponseHttp(200, """[{"surveillance_id":"s9","demandeur":"Ana Roy","libelle_epreuve":"Maths","salle":"B12","role":"surveillant","debut":"2027-06-02T07:00:00Z","fin":"2027-06-02T09:00:00Z"}]"""),
+            "POST /examens/surveillances/s9/reprise" to ReponseHttp(204, ""),
+        ))
+        val c = client(s)
+        val e = c.echangesSurveillance().single()
+        assertEquals("Maths · salle B12", SurveillanceExamens.titreEchange(e))
+        assertEquals("Surveillant · 02/06/2027 à 09:00 à 11:00 · proposée par Ana Roy", SurveillanceExamens.detailEchange(e))
+        c.reprendreSurveillance(e.surveillanceId)
+    }
+
+    @Test
     fun controles_de_l_incident() {
         assertEquals("Décris ce qui s'est passé.", SurveillanceExamens.erreurIncident("  "))
         assertEquals("La description est trop longue.", SurveillanceExamens.erreurIncident("a".repeat(601)))
