@@ -8,7 +8,7 @@ use crate::msg_m3::Traitement;
 use crate::ref_commun::Acteur;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
-use chrono::{Datelike, NaiveDate};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use domain_eleve::horloge::date_paris;
 use ent_auth::Action;
 use ent_ia::lecture_texte::{lire_convocation, trier_message, Indice, LectureConvocation};
@@ -75,6 +75,28 @@ fn euros(centimes: i64) -> String {
 
 fn jj(d: NaiveDate) -> String {
     d.format("%d/%m/%Y").to_string()
+}
+
+/// Premier et dernier jour (Paris) d'une absence dont la fin est exclusive : une journée entière finit à minuit le lendemain.
+fn jours_absence(debut: DateTime<Utc>, fin: DateTime<Utc>) -> (NaiveDate, NaiveDate) {
+    let d = date_paris(debut);
+    (d, date_paris(fin - Duration::seconds(1)).max(d))
+}
+
+fn etat_absence(etat: &str) -> &'static str {
+    match etat {
+        "signalee" => "signalée, à confirmer",
+        "declaree" => "déclarée",
+        "en_instruction" => "en instruction",
+        "prise_en_compte" => "prise en compte",
+        "decision_employeur" => "décision de l'employeur reçue",
+        "validee" => "validée",
+        "refusee" => "refusée",
+        "traitee" => "traitée",
+        "close" => "clôturée",
+        "annulee" => "annulée",
+        _ => "état à voir dans vos absences",
+    }
 }
 
 fn debut_annee_scolaire(jour: NaiveDate) -> NaiveDate {
@@ -547,17 +569,17 @@ impl PgEnt {
             "absences.mes_absences" => {
                 let depuis = debut_annee_scolaire(jour);
                 let mut l = self.mes_absences_for_actor(etab, acteur, role).await?;
-                l.retain(|a| a.fin.date_naive() >= depuis);
+                l.retain(|a| jours_absence(a.debut, a.fin).1 >= depuis);
                 let lignes = l
                     .into_iter()
                     .map(|a| {
-                        let (d, f) = (a.debut.date_naive(), a.fin.date_naive());
+                        let (d, f) = jours_absence(a.debut, a.fin);
                         let dates = if d == f {
                             format!("le {}", jj(d))
                         } else {
                             format!("du {} au {}", jj(d), jj(f))
                         };
-                        format!("{dates} : {}", a.etat.replace('_', " "))
+                        format!("{dates} : {}", etat_absence(&a.etat))
                     })
                     .collect();
                 vue(
@@ -621,6 +643,14 @@ impl PgEnt {
                     }
                     if self.ia_eleve_hors_ia(etab, l.eleve_id).await? {
                         lignes.push(format!("{urgent}{} : élève « hors IA », non lu", l.sujet));
+                        continue;
+                    }
+                    // Un seul contrôle de lecture, celui de la messagerie : ce que la boîte n'ouvrirait pas n'est pas lu ici.
+                    let lisible = match self.messages.get_fil(etab, l.fil_id).await? {
+                        Some(f) => self.actor_can_access_fil(etab, acteur, role, &f).await?,
+                        None => false,
+                    };
+                    if !lisible {
                         continue;
                     }
                     // Lecture sans accusé : trier ne doit pas faire croire à la famille que son message a été lu.
@@ -1281,6 +1311,21 @@ mod tests {
         let source = include_str!("ia_metiers.rs");
         for m in ent_ia::METIERS.iter().filter(|m| m.consigne.is_none()) {
             assert!(source.contains(&format!("\"{}\"", m.code)), "{}", m.code);
+        }
+    }
+
+    #[test]
+    fn une_journee_d_absence_ne_deborde_pas_sur_la_veille() {
+        use super::{jours_absence, DateTime, NaiveDate, Utc};
+        let u = |t: &str| t.parse::<DateTime<Utc>>().unwrap();
+        let j = |m, d| NaiveDate::from_ymd_opt(2027, m, d).unwrap();
+        // Journées entières à Paris, en hiver puis en été ; puis une matinée.
+        for (debut, fin, attendu) in [
+            ("2027-01-04T23:00:00Z", "2027-01-05T23:00:00Z", (j(1, 5), j(1, 5))),
+            ("2027-06-06T22:00:00Z", "2027-06-08T22:00:00Z", (j(6, 7), j(6, 8))),
+            ("2027-01-05T07:00:00Z", "2027-01-05T11:00:00Z", (j(1, 5), j(1, 5))),
+        ] {
+            assert_eq!(jours_absence(u(debut), u(fin)), attendu, "{debut}");
         }
     }
 }

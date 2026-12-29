@@ -11,6 +11,7 @@ use leptos_meta::Title;
 use leptos_router::hooks::{use_navigate, use_params_map};
 use uuid::Uuid;
 
+use crate::noyau::droits_moteur::DroitsMoteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -27,6 +28,15 @@ pub fn libelle_action(commande: &str) -> &'static str {
         .iter()
         .find(|(c, _)| *c == commande)
         .map_or("Action", |(_, l)| l)
+}
+
+/// Une absence ne se propose qu'à qui peut l'enregistrer (le serveur la refuserait).
+pub fn actions_offertes(absences: bool) -> Vec<(String, String)> {
+    ACTIONS
+        .iter()
+        .filter(|(c, _)| absences || *c != ABSENCE)
+        .map(|(c, l)| (c.to_string(), l.to_string()))
+        .collect()
 }
 
 pub fn libelle_etape(etat: &str) -> &'static str {
@@ -70,6 +80,9 @@ pub fn PageEnchainementsIa() -> impl IntoView {
 #[component]
 fn Liste() -> impl IntoView {
     let plans = LocalResource::new(|| async { session::client().ia_plans().await });
+    let moteur = use_context::<Signal<DroitsMoteur>>();
+    let absences =
+        Memo::new(move |_| moteur.is_some_and(|m| m.get().a_etablissement("absences.declarer")));
     let nombre = RwSignal::new("2".to_string());
     let actions: [RwSignal<String>; 5] =
         std::array::from_fn(|_| RwSignal::new(MESSAGE.to_string()));
@@ -98,8 +111,8 @@ fn Liste() -> impl IntoView {
         <section class="classe-section ia-section" aria-labelledby="ia-plan-nouveau">
             <h2 id="ia-plan-nouveau">"Nouvel enchaînement"</h2>
             <Selection id="ia-plan-nombre" libelle="Combien d'étapes ?" valeur=nombre options=choix/>
-            {actions.into_iter().enumerate().map(|(i, action)| {
-                let options = ACTIONS.iter().map(|(c, l)| (c.to_string(), l.to_string())).collect::<Vec<_>>();
+            {move || actions.into_iter().enumerate().map(|(i, action)| {
+                let options = actions_offertes(absences.get());
                 view! {
                     <Show when={move || nombre.get().parse::<usize>().is_ok_and(|n| i < n)}>
                         <Selection id=format!("ia-plan-action-{}", i + 1) libelle=format!("Étape {}", i + 1) valeur=action options=options.clone()/>
@@ -302,5 +315,11 @@ mod tests {
         assert_eq!(etape_courante(&p).map(|e| e.rang), Some(2));
         assert_eq!(libelle_etape("preparee"), "Carte à confirmer");
         assert_eq!(libelle_action(ABSENCE), "Absence annoncée");
+    }
+
+    #[test]
+    fn l_absence_ne_se_propose_qu_avec_le_droit() {
+        assert_eq!(actions_offertes(false).len(), 1);
+        assert!(actions_offertes(true).iter().any(|(c, _)| c == ABSENCE));
     }
 }

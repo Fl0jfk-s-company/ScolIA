@@ -8,6 +8,7 @@
 //! - **File des tâches longues** : droits **relus à l'exécution** (`ia.utiliser` + assistant activé) ; sans eux la tâche est « interrompue »
 //!   (session révoquée, droit retiré). Volatile : neutralisée à la restauration.
 
+use crate::ia_commandes::CommandeIa;
 use crate::internat_nuit::{db, refus};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
@@ -82,6 +83,18 @@ impl PgEnt {
     ) -> Result<Uuid, EntDbError> {
         self.ia_plan_exiger(etab, acteur, role).await?;
         plan::valider_commandes(commandes).map_err(erreur_plan)?;
+        // Une étape que la personne ne pourra jamais préparer bloquerait la suite : refusée dès le départ (droits relus ensuite).
+        for droit in commandes
+            .iter()
+            .filter_map(|c| CommandeIa::depuis_code(c)?.droit())
+        {
+            if !self
+                .a_action_etablissement(etab, acteur, role, droit)
+                .await?
+            {
+                return Err(EntDbError::Forbidden);
+            }
+        }
         let id = Uuid::new_v4();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query("INSERT INTO ent_ia_plan (id, etablissement_id, proprietaire_user_id) VALUES ($1,$2,$3)")

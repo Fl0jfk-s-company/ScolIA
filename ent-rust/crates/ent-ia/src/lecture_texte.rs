@@ -136,13 +136,18 @@ const MOIS: [&str; 12] = [
     "decembre",
 ];
 
-/// Découpe en mots, en gardant les signes utiles aux dates et aux heures (`14/01/2027`, `9h30`, `09:00`).
+const JOURS: [&str; 7] = [
+    "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
+];
+
+/// Découpe en mots, en gardant les signes utiles aux dates et aux heures (`14/01/2027`, `9h30`, `09:00`). Les jours de la semaine
+/// n'apprennent rien de plus que la date.
 fn jetons(ligne: &str) -> Vec<String> {
     normaliser(ligne)
         .split(|c: char| !(c.is_alphanumeric() || c == '/' || c == ':'))
-        .filter(|m| !m.is_empty())
-        .map(|m| m.trim_matches(':').to_string())
-        .filter(|m| !m.is_empty())
+        .map(|m| m.trim_matches(':'))
+        .filter(|m| !m.is_empty() && !JOURS.contains(m))
+        .map(str::to_string)
         .collect()
 }
 
@@ -160,33 +165,90 @@ fn date(annee: Option<i32>, mois: u32, jour: u32, aujourdhui: NaiveDate) -> Opti
     }
 }
 
+fn numero(m: &str) -> Option<u32> {
+    m.strip_suffix("er")
+        .unwrap_or(m)
+        .parse()
+        .ok()
+        .filter(|d| (1..=31).contains(d))
+}
+
+/// Une période plus longue n'est pas dépliée : seules ses deux bornes sont rendues.
+const PERIODE_MAX: i64 = 31;
+
 fn dates_de(j: &[String], aujourdhui: NaiveDate) -> Vec<NaiveDate> {
-    let mut v = Vec::new();
+    let mot = |k: Option<usize>| k.and_then(|k| j.get(k)).map_or("", String::as_str);
+    let mut v: Vec<NaiveDate> = Vec::new();
     for (i, m) in j.iter().enumerate() {
-        if m.contains('/') {
+        // Rang du premier mot de la date, puis la date.
+        let (debut, lue) = if m.contains('/') {
+            // « 1/2 journée » n'est pas le 1er février.
+            if mot(Some(i + 1)).starts_with("journee") {
+                continue;
+            }
             let p: Vec<&str> = m.split('/').collect();
-            if let [d, mo, reste @ ..] = p.as_slice() {
-                let annee = reste.first().and_then(|a| a.parse().ok());
-                if let (Ok(d), Ok(mo)) = (d.parse(), mo.parse()) {
-                    v.extend(date(annee, mo, d, aujourdhui));
+            let [d, mo, reste @ ..] = p.as_slice() else {
+                continue;
+            };
+            let annee = reste.first().and_then(|a| a.parse().ok());
+            let (Ok(d), Ok(mo)) = (d.parse(), mo.parse()) else {
+                continue;
+            };
+            (i, date(annee, mo, d, aujourdhui))
+        } else {
+            let Some(mois) = MOIS.iter().position(|x| x == m) else {
+                continue;
+            };
+            let mois = mois as u32 + 1;
+            let Some(d) = i.checked_sub(1).and_then(|k| numero(&j[k])) else {
+                continue;
+            };
+            // « 12 rue du 8 mai » est une adresse.
+            if matches!(
+                mot(i.checked_sub(3)),
+                "rue" | "avenue" | "place" | "boulevard" | "square" | "quai"
+            ) {
+                continue;
+            }
+            let annee = j
+                .get(i + 1)
+                .filter(|a| a.len() == 4)
+                .and_then(|a| a.parse().ok());
+            // « les 14, 15 et 16 janvier », « du 14 au 16 janvier » : les jours écrits avant partagent le mois et l'année.
+            let mut debut = i - 1;
+            let mut jours = vec![d];
+            loop {
+                let lien = mot(debut.checked_sub(1));
+                let k = if matches!(lien, "et" | "au") { 2 } else { 1 };
+                let Some(avant) = debut.checked_sub(k).and_then(|k| numero(&j[k])) else {
+                    break;
+                };
+                if avant >= jours[0] {
+                    break;
+                }
+                if lien == "au" {
+                    jours.splice(0..0, avant..jours[0]);
+                } else {
+                    jours.insert(0, avant);
+                }
+                debut -= k;
+            }
+            let derniere = jours.pop();
+            for d in jours {
+                v.extend(date(annee, mois, d, aujourdhui));
+            }
+            (debut, derniere.and_then(|d| date(annee, mois, d, aujourdhui)))
+        };
+        let Some(lue) = lue else { continue };
+        // « du 30 janvier au 2 février », « du 14/01 au 16/01 » : les jours entre les deux.
+        if mot(debut.checked_sub(1)) == "au" {
+            if let Some(&avant) = v.last() {
+                if (1..=PERIODE_MAX).contains(&(lue - avant).num_days()) {
+                    v.extend(avant.iter_days().skip(1).take_while(|d| *d < lue));
                 }
             }
-            continue;
         }
-        let Some(mois) = MOIS.iter().position(|x| x == m) else {
-            continue;
-        };
-        let Some(d) = i
-            .checked_sub(1)
-            .and_then(|k| j[k].trim_end_matches("er").parse::<u32>().ok())
-        else {
-            continue;
-        };
-        let annee = j
-            .get(i + 1)
-            .filter(|a| a.len() == 4)
-            .and_then(|a| a.parse().ok());
-        v.extend(date(annee, mois as u32 + 1, d, aujourdhui));
+        v.push(lue);
     }
     v
 }
@@ -216,8 +278,9 @@ fn heures_de(j: &[String]) -> Option<(NaiveTime, Option<NaiveTime>)> {
         h.extend(heure(&j[i]));
         i += 1;
     }
+    // « 9h-12h et 14h-17h » : du premier au dernier horaire écrit.
     let debut = *h.first()?;
-    Some((debut, h.get(1).copied().filter(|f| *f > debut)))
+    Some((debut, h.last().copied().filter(|f| *f > debut)))
 }
 
 /// Les jours et les heures à venir d'une convocation recopiée. La date de la lettre (« Fait à… ») et les dates de naissance sont
@@ -341,6 +404,30 @@ mod tests {
         );
         // Dates passées et dates de naissance ignorées.
         assert!(plages("Suite à la session du 3 mars 2026.\nNé le 4 mai 2030.").is_empty());
+    }
+
+    #[test]
+    fn les_periodes_les_listes_et_les_faux_amis() {
+        let jours = |t: &str| plages(t).iter().map(|p| p.jour).collect::<Vec<_>>();
+        let janvier = |l: &[u32]| l.iter().map(|d| j(2027, 1, *d)).collect::<Vec<_>>();
+        assert_eq!(
+            jours("Stage du lundi 11 au mercredi 13 janvier 2027"),
+            janvier(&[11, 12, 13])
+        );
+        assert_eq!(jours("Les 14, 18 et 19 janvier"), janvier(&[14, 18, 19]));
+        assert_eq!(jours("du 14/01/2027 au 16/01/2027"), janvier(&[14, 15, 16]));
+        assert_eq!(
+            jours("du 30 janvier au 2 février 2027"),
+            vec![j(2027, 1, 30), j(2027, 1, 31), j(2027, 2, 1), j(2027, 2, 2)]
+        );
+        assert_eq!(
+            plages("Le 14 janvier, 9h-12h et 14h-17h"),
+            vec![Plage {
+                jour: j(2027, 1, 14),
+                heures: Some((h(9, 0), Some(h(17, 0))))
+            }]
+        );
+        assert!(jours("Prévoir 1/2 journée, 12 rue du 8 mai").is_empty());
     }
 
     #[test]
