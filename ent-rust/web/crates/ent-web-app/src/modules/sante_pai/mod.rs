@@ -5,8 +5,8 @@
 pub mod modele;
 
 use ent_web_api::{
-    ConsigneSaisie, EntreeConsigne, OppositionSaisie, PaiDetail, SerieChef, SignatureSaisie,
-    VersionPai, VersionSaisie,
+    ApiError, ConsigneSaisie, EntreeConsigne, OppositionSaisie, PaiDetail, SerieChef,
+    SignatureSaisie, VersionPai, VersionSaisie,
 };
 use ent_web_ui::{
     AccesRefuse, Badge, Bouton, Case, ChampTexte, Confirmation, EnTetePage, EtatVide, Selection,
@@ -119,6 +119,7 @@ fn Registre(eleve: RwSignal<Option<(Uuid, String)>>, version: RwSignal<u32>) -> 
             <h3 id="pai-registre" class="vs-section-titre">"Registre"</h3>
             {move || match liste.get() {
                 None => view! { <Squelette lignes=4 libelle="Chargement du registre…"/> }.into_any(),
+                Some(Err(ApiError::Interdit(_))) => view! { <p class="texte-attenue">"Le registre est tenu par l'infirmerie. Les PAI à signer apparaissent sur cette page."</p> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun PAI" message="Cherchez un élève pour ouvrir son PAI."/> }.into_any(),
                 Some(Ok(l)) => view! {
