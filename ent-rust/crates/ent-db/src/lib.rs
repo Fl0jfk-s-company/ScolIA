@@ -130,6 +130,7 @@ pub mod examens_ex3;
 pub mod examens_ex4;
 pub mod examens_ex4b;
 pub mod examens_ex5;
+pub mod examens_ex5b;
 pub mod examens_ex6;
 pub mod examens_ex7;
 pub mod examens_ex8;
@@ -1296,6 +1297,7 @@ pub mod absences_personnels_ports;
 pub mod absences_rh;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::stage_repo;
+pub mod stages_alertes;
 pub mod stages_message;
 mod stages_st1;
 mod stages_st1b;

@@ -238,6 +238,27 @@ impl ApiClient {
         Ok((r.envoyes, r.non_envoyes))
     }
 
+    /// `POST /stages/periodes/{id}/referent` : rend (affectés, restants).
+    pub async fn stages_affecter_referent(
+        &self,
+        id: Uuid,
+        referent: Uuid,
+    ) -> Result<(usize, usize), ApiError> {
+        #[derive(serde::Deserialize)]
+        struct R {
+            affectes: usize,
+            restants: usize,
+        }
+        let r: R = self
+            .appel(
+                Methode::Post,
+                &format!("/stages/periodes/{id}/referent"),
+                Some(json!({ "referent_personne_id": referent })),
+            )
+            .await?;
+        Ok((r.affectes, r.restants))
+    }
+
     /// `POST /stages/periodes/{id}/publier`.
     pub async fn stages_publier_periode(
         &self,

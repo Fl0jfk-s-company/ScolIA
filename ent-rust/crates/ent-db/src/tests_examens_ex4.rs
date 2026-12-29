@@ -119,4 +119,21 @@ async fn ex4_surveillances_indisponibilites_proposition() {
     assert!(refus(ent.examens_temps_compenser_for_actor(etab, cpe, "cpe", salles[0], 500, "Alarme").await));
     ent.examens_temps_compenser_for_actor(etab, cpe, "cpe", salles[0], 10, "Alarme incendie").await.unwrap();
     assert_eq!(fin(salles[0]).await.unwrap(), avant + Duration::minutes(10));
+
+    // Campagne de demandes d'aménagement (EXA-200 à 205).
+    let camp = ent.examens_campagne_ouvrir_for_actor(etab, adm, "administratif", crate::examens_ex5b::NouvelleCampagne {
+        examen_code: "dnb".into(), libelle: "DNB".into(), date_limite: jour + Duration::days(10), consignes: None }).await.unwrap();
+    assert!(refus(ent.examens_campagne_ouvrir_for_actor(etab, adm, "administratif", crate::examens_ex5b::NouvelleCampagne {
+        examen_code: "dnb".into(), libelle: "DNB".into(), date_limite: jour - Duration::days(1), consignes: None }).await));
+    assert!(interdit(ent.examens_campagnes_for_actor(etab, par, "parent").await));
+    let lea = cast.eleve_lea_id;
+    ent.examens_campagne_ajouter_for_actor(etab, adm, "administratif", camp, lea).await.unwrap();
+    assert!(ent.examens_mes_demandes_for_actor(etab, par, "parent", lea).await.unwrap().is_empty(), "rien avant l'information");
+    assert!(ent.examens_campagne_informer_for_actor(etab, adm, "administratif", camp).await.unwrap() >= 1);
+    assert_eq!(ent.examens_campagne_informer_for_actor(etab, adm, "administratif", camp).await.unwrap(), 0);
+    ent.examens_campagnes_relancer(etab).await.unwrap();
+    ent.examens_campagne_deposer_for_actor(etab, par, "parent", camp, lea).await.unwrap();
+    let mes = ent.examens_mes_demandes_for_actor(etab, par, "parent", lea).await.unwrap();
+    assert!(mes.iter().any(|d| d.campagne_id == camp && d.depose_le.is_some()));
+    assert!(ent.examens_campagne_eleves_for_actor(etab, adm, "administratif", camp).await.unwrap().iter().any(|e| e.eleve_id == lea && e.depose_le.is_some()));
 }

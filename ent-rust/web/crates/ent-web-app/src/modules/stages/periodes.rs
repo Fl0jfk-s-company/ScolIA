@@ -136,6 +136,39 @@ fn LignePeriode(
     let message = RwSignal::new(false);
     let objet = RwSignal::new(String::new());
     let texte = RwSignal::new(String::new());
+    let referent_ouvert = RwSignal::new(false);
+    let referent = RwSignal::new(String::new());
+    let referents = LocalResource::new(move || {
+        let voir = referent_ouvert.get();
+        async move {
+            if voir {
+                session::client().stages_referents().await.map(Some)
+            } else {
+                Ok(None)
+            }
+        }
+    });
+    let affecter = move |_| {
+        let Ok(r) = referent.get_untracked().parse::<Uuid>() else {
+            return;
+        };
+        referent_ouvert.set(false);
+        ecriture.lancer(async move {
+            session::client()
+                .stages_affecter_referent(id, r)
+                .await
+                .map(|(ok, reste)| {
+                    format!(
+                        "{ok} dossier(s) affecté(s){}.",
+                        if reste > 0 {
+                            format!(", {reste} au-delà du maximum par référent")
+                        } else {
+                            String::new()
+                        }
+                    )
+                })
+        });
+    };
     let envoyer = move |_| {
         let (o, t) = (objet.get_untracked(), texte.get_untracked());
         message.set(false);
@@ -229,6 +262,9 @@ fn LignePeriode(
                         <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| modif.set(true))>"Modifier"</Bouton>
                     })}
                     {peut_fer.then(|| view! {
+                        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| referent_ouvert.set(true))>"Désigner un référent"</Bouton>
+                    })}
+                    {peut_fer.then(|| view! {
                         <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| message.set(true))>"Écrire aux tuteurs"</Bouton>
                     })}
                     {peut_fer.then(|| view! {
@@ -236,6 +272,21 @@ fn LignePeriode(
                     })}
                 </div>
             })}
+            <Dialogue ouvert=referent_ouvert titre="Référent des dossiers sans référent".to_string() id=format!("stg-ref-{id}")>
+                {move || match referents.get() {
+                    Some(Ok(Some(l))) => {
+                        let mut opts = vec![(String::new(), "Choisir…".to_string())];
+                        opts.extend(l.iter().map(|r| (r.id.to_string(), format!("{} {}", r.prenom.clone().unwrap_or_default(), r.nom))));
+                        view! { <Selection id=format!("stg-ref-s-{id}") libelle="Référent".to_string() valeur=referent options=opts/> }.into_any()
+                    }
+                    Some(Err(e)) => view! { <p>{e.to_string()}</p> }.into_any(),
+                    _ => view! { <Squelette lignes=1 libelle="Chargement…"/> }.into_any(),
+                }}
+                <div class="ui-dialogue__actions">
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| referent_ouvert.set(false))>"Retour"</Bouton>
+                    <Bouton variante=Variante::Primaire on_click=Callback::new(affecter)>"Affecter"</Bouton>
+                </div>
+            </Dialogue>
             <Dialogue ouvert=message titre="Message aux tuteurs de la période".to_string() id=format!("stg-msg-{id}")>
                 <p>"Le message part par courriel à tous les tuteurs des stages signés de cette période. Les stages mis à l'abri sont exclus."</p>
                 <ChampTexte id=format!("stg-msg-o-{id}") libelle="Objet".to_string() valeur=objet requis=true/>
