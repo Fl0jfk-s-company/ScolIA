@@ -22,6 +22,11 @@ private final class ServeurFixtures: Transport, @unchecked Sendable {
 
     init(dossier: URL) {
         var vues = Set<String>()
+        // Réponses propres aux essais (écrans sans fixture de contrat) : elles passent avant les fixtures dorées.
+        for (route, json) in ReponsesEssais.toutes {
+            if let re = try? NSRegularExpression(pattern: "^" + Self.motif(route) + "$") { routes.append((re, Data(json.utf8))) }
+            vues.insert(route)
+        }
         let fichiers = (FileManager.default.enumerator(at: dossier, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [])
             .filter { $0.pathExtension == "json" }
             .sorted { $0.path < $1.path }
@@ -35,11 +40,14 @@ private final class ServeurFixtures: Transport, @unchecked Sendable {
                   let json = try? JSONSerialization.data(withJSONObject: corps, options: [.fragmentsAllowed])
             else { continue }
             vues.insert(route)
-            let motif = route.split(separator: "/", omittingEmptySubsequences: false)
-                .map { $0.hasPrefix("{") ? "[^/]+" : NSRegularExpression.escapedPattern(for: String($0)) }
-                .joined(separator: "/")
-            if let re = try? NSRegularExpression(pattern: "^" + motif + "$") { routes.append((re, json)) }
+            if let re = try? NSRegularExpression(pattern: "^" + Self.motif(route) + "$") { routes.append((re, json)) }
         }
+    }
+
+    private static func motif(_ route: String) -> String {
+        route.split(separator: "/", omittingEmptySubsequences: false)
+            .map { $0.hasPrefix("{") ? "[^/]+" : NSRegularExpression.escapedPattern(for: String($0)) }
+            .joined(separator: "/")
     }
 
     func executer(_ requete: RequeteHttp) async throws -> ReponseHttp {
@@ -166,6 +174,13 @@ final class CapturesEcransTests: XCTestCase {
 
     private static func etat(_ me: Me, _ droits: [Droit]) -> EtatConnexion { .connecte(me, Capacites.espace(me: me, droits: droits)) }
 
+    /// Persona d'essai : ouvre les écrans récents (visio, accidents, familles à prévenir, message à tous, assistant, plan de classe).
+    private static let essais = Persona(nom: "essais", role: "prof", droits: [
+        "appel.faire", "cahier.ecrire", "notes.saisir", "eleves.annuaire", "sante.registre.saisir", "sante.premiers_secours",
+        "notifications.avis_voir", "notifications.diffuser", "notifications.diffusion.valider", "ia.utiliser",
+    ].map { Droit(action: $0, portee: "etablissement") })
+
+    func test_ecrans_recents() throws { try parcourir(Self.essais) }
     func test_ecrans_du_professeur() throws { try parcourir(Self.personas[0]) }
     func test_ecrans_de_la_vie_scolaire() throws { try parcourir(Self.personas[1]) }
     func test_ecrans_de_la_direction() throws { try parcourir(Self.personas[2]) }
