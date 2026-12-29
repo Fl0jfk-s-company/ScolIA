@@ -811,3 +811,53 @@ async fn st1b_chevauchement_cloisonnement_et_organisme_interdit() {
         .await;
     assert!(est_refus(&c, StageErreur::OrganismeInterdit), "{c:?}");
 }
+
+/// STG-133 et STG-216 : référent en lot sur une période, puis avis unique par palier pour une convention non signée.
+#[tokio::test]
+async fn st1b_referent_en_lot_et_alerte_convention_incomplete() {
+    let Some((ent, cast, pool)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let adm = cast.administratif.user_id;
+    let dec = decor(&ent, &cast, &pool, false).await;
+    let s = ent
+        .creer_dossier_stage_for_actor(etab, adm, "administratif", corps_creation(&cast, &dec))
+        .await
+        .unwrap();
+    let periode = s.periode_id.expect("période");
+    let referent = ent
+        .referents_stage_for_actor(etab, adm, "administratif")
+        .await
+        .unwrap()
+        .first()
+        .expect("un personnel")
+        .id;
+    let acteur = crate::ref_commun::Acteur {
+        etablissement_id: etab,
+        user_id: adm,
+        role: "administratif",
+    };
+    let r = ent
+        .stages_affecter_referent_for_actor(&acteur, periode, referent)
+        .await
+        .unwrap();
+    assert_eq!((r.affectes, r.restants), (1, 0));
+    let r = ent
+        .stages_affecter_referent_for_actor(&acteur, periode, referent)
+        .await
+        .unwrap();
+    assert_eq!(r.affectes, 0, "un référent déjà désigné n'est pas remplacé");
+
+    sqlx::query("UPDATE ent_stage SET du = current_date + 3, au = current_date + 10 WHERE id = $1")
+        .bind(s.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(ent.stages_alerter_incompletes(etab).await.unwrap() > 0);
+    assert_eq!(
+        ent.stages_alerter_incompletes(etab).await.unwrap(),
+        0,
+        "un avis par palier"
+    );
+}

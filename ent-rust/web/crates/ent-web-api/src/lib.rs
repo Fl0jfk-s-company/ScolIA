@@ -544,7 +544,7 @@ pub use ent_types::sante::{
     ReunionEquipeDto, ReviserDispositifBody, SignaturePaiDto, SignerPaiBody,
 };
 pub use evaluations_v4::MatiereCatalogue;
-pub use examens_campagnes::{CampagneDto, EleveViseDto, MaDemandeDto, MesureServieDto};
+pub use examens_campagnes::{CampagneDto, EleveViseDto, MaDemandeExamenDto, MesureServieDto};
 pub use examens_centre::{
     ChaineEpreuveDto, IndicateursExamensDto, LigneTableauBordDto, OuvertureEnveloppesDto, PurgeDto,
     ReceptionSujetsDto, RemiseCopiesDto, SessionExamenDto, SuiviCentreDto, TableauBordExamensDto,

@@ -1297,6 +1297,7 @@ pub mod absences_personnels_ports;
 pub mod absences_rh;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::stage_repo;
+pub mod stages_alertes;
 pub mod stages_message;
 mod stages_st1;
 mod stages_st1b;

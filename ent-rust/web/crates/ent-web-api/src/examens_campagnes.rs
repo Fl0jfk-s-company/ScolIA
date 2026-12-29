@@ -27,7 +27,7 @@ pub struct EleveViseDto {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct MaDemandeDto {
+pub struct MaDemandeExamenDto {
     pub campagne_id: Uuid,
     pub libelle: String,
     pub date_limite: NaiveDate,
@@ -112,7 +112,10 @@ impl ApiClient {
         .await
     }
 
-    pub async fn examens_mes_demandes(&self, eleve: Uuid) -> Result<Vec<MaDemandeDto>, ApiError> {
+    pub async fn examens_mes_demandes(
+        &self,
+        eleve: Uuid,
+    ) -> Result<Vec<MaDemandeExamenDto>, ApiError> {
         self.appel(
             Methode::Get,
             &format!("/examens/eleves/{eleve}/demandes-amenagement"),

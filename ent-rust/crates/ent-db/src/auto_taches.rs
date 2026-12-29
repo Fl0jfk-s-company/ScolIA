@@ -409,6 +409,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "stages.conventions_incompletes",
+        39,
+        "Avis à J-7, J-3 et J-1 des conventions de stage non signées",
+        3600,
+        false,
+    ),
+    t(
         "stages.relances",
         39,
         "Stages : relances des familles (ouverture d'une période, élève sans lieu)",
