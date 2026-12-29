@@ -104,8 +104,8 @@ fun EcranAssistantIa(modele: AppModele) {
             vue == "suite" -> PlansAssistant(modele) { id -> plan = id; vue = "plan:$id" }
             vue.startsWith("plan:") -> PlanAssistant(modele, vue.removePrefix("plan:")) { id -> vue = "brouillon:$id" }
             vue == "metiers" -> Metiers(modele)
-            vue.startsWith("brouillon:") -> Brouillon(modele, vue.removePrefix("brouillon:")) { vue = plan?.let { "plan:$it" } ?: "accueil" }
             vue == "absence" -> Absence(modele) { id -> vue = "brouillon:$id" }
+            vue.startsWith("brouillon:") -> Brouillon(modele, vue.removePrefix("brouillon:")) { vue = plan?.let { "plan:$it" } ?: "accueil" }
             else -> { vue = "accueil" }
         }
     }

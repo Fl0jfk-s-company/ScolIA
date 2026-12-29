@@ -52,8 +52,8 @@ struct EcranAssistantIa: View {
             case "metiers": MetiersVue(modele: modele)
             case "suite": PlansAssistantVue(modele: modele) { plan = $0; vue = "plan:\($0)" }
             case let v where v.hasPrefix("plan:"): PlanAssistantVue(modele: modele, id: String(v.dropFirst("plan:".count))) { vue = "brouillon:\($0)" }
-            case let v where v.hasPrefix("brouillon:"): BrouillonVue(modele: modele, id: String(v.dropFirst("brouillon:".count))) { vue = plan.map { "plan:\($0)" } ?? "accueil" }
             case "absence": AbsenceVue(modele: modele) { vue = "brouillon:\($0)" }
+            case let v where v.hasPrefix("brouillon:"): BrouillonVue(modele: modele, id: String(v.dropFirst("brouillon:".count))) { vue = plan.map { "plan:\($0)" } ?? "accueil" }
             default: AccueilVue(modele: modele) { vue = $0 }
             }
         }

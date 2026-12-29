@@ -1,6 +1,5 @@
 //! Socle 36, lot SO12 (reprise des anciens signalements). Scénarios contre la base locale de test (feature `labo`).
 
-use super::*;
 use crate::tests_paie_rh1::donner;
 use crate::tests_suivi_so1::{agent, labo};
 use ent_types::reprise_suivi::{Choix, DecisionBody, DestructionBody};
