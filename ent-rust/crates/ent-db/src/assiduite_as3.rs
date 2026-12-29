@@ -1188,9 +1188,13 @@ impl PgEnt {
                              WHEN 'tous' THEN true ELSE etat = $5::text END)
                 AND ($6::text IS NULL OR nature_code = $6)
                 AND ($7::text IS NULL OR source = $7)
-                AND ($8::bool IS NULL OR $8 = EXISTS (
+                AND ($8::bool IS NULL OR $8 = (EXISTS (
                       SELECT 1 FROM ent_asd_justificatif j
-                       WHERE j.etablissement_id = e.etablissement_id AND j.absence_id = e.id AND j.presente <> 'retire'))
+                       WHERE j.etablissement_id = e.etablissement_id AND j.absence_id = e.id AND j.presente <> 'retire')
+                    OR EXISTS (
+                      SELECT 1 FROM ent_absence a
+                       WHERE a.etablissement_id = e.etablissement_id AND a.id = e.absence_legacy_id
+                         AND a.statut = 'a_traiter' AND btrim(coalesce(a.motif_justif, '')) <> '')))
               ORDER BY jour_debut, cree_le, id LIMIT $9"
         ))
         .bind(etab)
