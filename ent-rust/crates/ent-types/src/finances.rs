@@ -344,11 +344,19 @@ pub struct RefusDto {
 }
 
 /// `POST /finances/factures/{id}/avoir` : avoir total (sans `montant_centimes`)
-/// ou partiel (réparti sur les lignes au prorata).
+/// ou partiel (réparti sur les lignes au prorata), ou ligne par ligne (`lignes`, FAC-173).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AvoirBody {
     pub motif: String,
     pub montant_centimes: Option<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lignes: Vec<AvoirLigneBody>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AvoirLigneBody {
+    pub ligne_id: Uuid,
+    pub montant_centimes: i64,
 }
 
 // ---------------------------------------------------------------------------

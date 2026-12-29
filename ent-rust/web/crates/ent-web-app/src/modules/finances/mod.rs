@@ -18,7 +18,7 @@ pub mod reductions;
 pub use famille::PageFinancesFamille;
 
 use ent_web_api::types_finances::{
-    AjustementLotDto, ArticleBody, AvoirBody, ExecutionBody, ExportComptableBody,
+    AjustementLotDto, ArticleBody, AvoirBody, AvoirLigneBody, ExecutionBody, ExportComptableBody,
     ExportComptableDto, ExportPrelevementsBody, FactureDetailDto, FactureResumeDto, FoyerEcarteDto,
     FoyerLotDto, GenerationBody, ModePaiementBody, ParametresFinancesBody, PreparationBody,
     ReglementBody, ReportLotBody, TarifBody,
@@ -347,6 +347,16 @@ fn ContenuDetail(
     let foyer = f.foyer_id;
     let peut_avoir = f.type_piece == "facture" && f.statut != "brouillon";
     let peut_regler = f.type_piece == "facture" && f.statut == "emise";
+    let lignes_avoir: Vec<(Uuid, String)> = d
+        .lignes
+        .iter()
+        .filter(|l| l.total_centimes > 0)
+        .map(|l| {
+            let eleve = l.eleve.clone().unwrap_or_default();
+            (l.id, format!("{} {} ({})", eleve, l.libelle, euros(l.total_centimes)))
+        })
+        .collect();
+    let lignes_avoir = StoredValue::new(lignes_avoir);
     view! {
         <p>
             <strong>{f.numero.clone()}</strong>" — "{f.libelle.clone()}" — "{f.foyer.clone()}" — "
@@ -397,7 +407,7 @@ fn ContenuDetail(
             </ul>
         })}
         <Show when=move || gestion.get() && peut_avoir>
-            <FormAvoir facture=id recharger=recharger/>
+            <FormAvoir facture=id lignes=lignes_avoir.get_value() recharger=recharger/>
         </Show>
         <Show when=move || gestion.get() && peut_regler>
             <FormReglement foyer=foyer recharger=recharger/>
@@ -406,12 +416,27 @@ fn ContenuDetail(
 }
 
 #[component]
-fn FormAvoir(facture: Uuid, recharger: Callback<()>) -> impl IntoView {
+fn FormAvoir(facture: Uuid, lignes: Vec<(Uuid, String)>, recharger: Callback<()>) -> impl IntoView {
     let motif = RwSignal::new(String::new());
     let montant = RwSignal::new(String::new());
     let confirmer = RwSignal::new(false);
     let ecriture = Ecriture::nouveau(recharger);
+    let par_ligne: Vec<(Uuid, String, RwSignal<String>)> = lignes
+        .into_iter()
+        .map(|(id, libelle)| (id, libelle, RwSignal::new(String::new())))
+        .collect();
+    let saisies = StoredValue::new(par_ligne.clone());
     let creer = Callback::new(move |_| {
+        let mut lignes = Vec::new();
+        for (ligne_id, _, saisie) in saisies.get_value() {
+            let v = saisie.get_untracked();
+            if !v.trim().is_empty() {
+                match centimes_depuis_saisie(&v) {
+                    Ok(montant_centimes) => lignes.push(AvoirLigneBody { ligne_id, montant_centimes }),
+                    Err(e) => return ecriture.erreur.set(Some(e)),
+                }
+            }
+        }
         let m = montant.get_untracked();
         let montant_centimes = if m.trim().is_empty() {
             None
@@ -424,6 +449,7 @@ fn FormAvoir(facture: Uuid, recharger: Callback<()>) -> impl IntoView {
         let b = AvoirBody {
             motif: motif.get_untracked(),
             montant_centimes,
+            lignes,
         };
         ecriture.lancer(async move {
             let d = session::client().creer_avoir(facture, &b).await?;
@@ -438,6 +464,12 @@ fn FormAvoir(facture: Uuid, recharger: Callback<()>) -> impl IntoView {
             <summary>"Créer un avoir"</summary>
             <ChampTexte id="fin-avoir-motif" libelle="Motif" valeur=motif requis=true/>
             <ChampTexte id="fin-avoir-montant" libelle="Montant (vide : avoir total)" valeur=montant inputmode="decimal"/>
+            <fieldset class="pile">
+                <legend>"Ou ligne par ligne (laisser vide les lignes à ne pas créditer)"</legend>
+                {par_ligne.into_iter().enumerate().map(|(i, (_, libelle, saisie))| view! {
+                    <ChampTexte id=format!("fin-avoir-ligne-{i}") libelle=libelle valeur=saisie inputmode="decimal"/>
+                }).collect_view()}
+            </fieldset>
             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| confirmer.set(true))>"Préparer l'avoir"</Bouton>
             <Confirmation ouvert=confirmer id="fin-avoir-confirmer" titre="Préparer cet avoir ?"
                 message="L'avoir est créé en brouillon ; il sera imputé sur la facture à son émission."

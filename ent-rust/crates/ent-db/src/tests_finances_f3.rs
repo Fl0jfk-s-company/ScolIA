@@ -8155,8 +8155,8 @@ async fn faibles_fac_c1_avoir_manuel_partiel_libere_le_plafond_par_le_vrai_chemi
         ids[0],
         &AvoirBody {
             motif: "contestation de l'employeur".into(),
-            montant_centimes: Some(20_000),
-        },
+            montant_centimes: Some(20_000), ..Default::default()
+},
     )
     .await
     .unwrap();

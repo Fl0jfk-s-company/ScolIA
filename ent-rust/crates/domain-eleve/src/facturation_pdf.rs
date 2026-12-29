@@ -34,6 +34,8 @@ pub struct MentionsFacture {
     pub iban: Option<String>,
     /// Compte prélevé (mandat utilisable) : ni chèque ni virement à envoyer, la facture serait payée deux fois.
     pub preleve: bool,
+    /// Document conservé d'une pièce émise : sans état de paiement, encaissé ni reste à payer (R-F16).
+    pub original: bool,
 }
 
 fn iban_par_quatre(iban: &str) -> String {
@@ -81,7 +83,9 @@ pub fn render_facture_pdf(
         FactureStatut::Soldee if mentions.avoir => "Déduit",
         FactureStatut::Soldee => "Réglée",
     };
-    d.paragraphe(&format!("État : {etat}"));
+    if !mentions.original {
+        d.paragraphe(&format!("État : {etat}"));
+    }
     if let Some(a) = &facture.annee_scolaire {
         d.paragraphe(&format!("Année : {a}"));
     }
@@ -104,20 +108,22 @@ pub fn render_facture_pdf(
     d.espace(6.0);
     d.ligne_droite("Total", &euros_centimes(facture.total_centimes), true);
     if !mentions.avoir {
-        d.ligne_droite("Encaissé", &euros_centimes(encaisse_centimes), false);
-        if mentions.avoirs_imputes_centimes != 0 {
+        let regle = encaisse_centimes.saturating_add(mentions.avoirs_imputes_centimes);
+        if !mentions.original {
+            d.ligne_droite("Encaissé", &euros_centimes(encaisse_centimes), false);
+            if mentions.avoirs_imputes_centimes != 0 {
+                d.ligne_droite(
+                    "Avoirs déduits",
+                    &euros_centimes(mentions.avoirs_imputes_centimes),
+                    false,
+                );
+            }
             d.ligne_droite(
-                "Avoirs déduits",
-                &euros_centimes(mentions.avoirs_imputes_centimes),
-                false,
+                "Reste à payer",
+                &euros_centimes(reste_a_payer(facture.total_centimes, regle)),
+                true,
             );
         }
-        let regle = encaisse_centimes.saturating_add(mentions.avoirs_imputes_centimes);
-        d.ligne_droite(
-            "Reste à payer",
-            &euros_centimes(reste_a_payer(facture.total_centimes, regle)),
-            true,
-        );
         let a_regler = facture.statut == FactureStatut::Emise
             && reste_a_payer(facture.total_centimes, regle) > 0;
         if a_regler && mentions.preleve {

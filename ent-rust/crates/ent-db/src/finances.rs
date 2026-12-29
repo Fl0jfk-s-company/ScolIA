@@ -5360,7 +5360,31 @@ impl PgEnt {
         if restant <= 0 {
             return Err(conflit("facture déjà entièrement créditée"));
         }
-        let montant = b.montant_centimes.unwrap_or(restant);
+        // FAC-173 : le montant de chaque ligne choisie, jamais plus que ce qui lui reste.
+        let mut choisies: Vec<(usize, i64)> = Vec::new();
+        for l in &b.lignes {
+            let i = lignes
+                .iter()
+                .position(|x| x.id == l.ligne_id)
+                .ok_or_else(|| invalide("cette ligne n'est pas sur la facture"))?;
+            if choisies.iter().any(|c| c.0 == i) {
+                return Err(invalide("une ligne ne figure qu'une fois"));
+            }
+            if l.montant_centimes <= 0 || l.montant_centimes > lignes[i].total - lignes[i].deja_credite {
+                return Err(invalide(
+                    "montant d'une ligne entre 0,01 € et ce qui lui reste",
+                ));
+            }
+            choisies.push((i, l.montant_centimes));
+        }
+        if !choisies.is_empty() && b.montant_centimes.is_some() {
+            return Err(invalide("donnez un montant global ou des montants par ligne"));
+        }
+        let montant = if choisies.is_empty() {
+            b.montant_centimes.unwrap_or(restant)
+        } else {
+            choisies.iter().map(|c| c.1).sum()
+        };
         if montant <= 0 || montant > restant {
             return Err(invalide(
                 "montant d'avoir entre 0,01 € et le restant de la facture",
@@ -5379,7 +5403,9 @@ impl PgEnt {
         // Avoir total : chaque ligne pour son restant. Partiel : au prorata des
         // lignes positives (plus fort reste, somme exacte).
         let cle = Uuid::new_v4();
-        let credits: Vec<(usize, i64)> = if montant == restant {
+        let credits: Vec<(usize, i64)> = if !choisies.is_empty() {
+            choisies
+        } else if montant == restant {
             lignes
                 .iter()
                 .enumerate()
@@ -6339,6 +6365,7 @@ impl PgEnt {
             && crate::facturation_comptes_eleve::mandat_a_prelever(&mut tx, etab, foyer).await?.is_ok();
         let rempli = |v: Option<String>| v.filter(|s| !s.trim().is_empty());
         Ok(domain_eleve::MentionsFacture {
+            original: false,
             avoir: type_piece == "avoir",
             destinataire,
             adresse,

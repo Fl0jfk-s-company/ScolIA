@@ -12865,12 +12865,20 @@ async fn pdf_facture(
         )
         .await
         .map_err(map_db)?;
+    // Pièce émise : le document conservé, toujours le même (R-F16). La pièce vient d'être autorisée ci-dessus.
+    if facture.emise_at.is_some() {
+        let bytes = state
+            .ent
+            .pdf_facture_original(&facture, &lignes)
+            .await
+            .map_err(map_db)?;
+        return pdf_response(bytes, &format!("facture-{}.pdf", facture.numero));
+    }
     let habillage = state
         .ent
         .habillage_finances(session.etablissement_id)
         .await
         .map_err(map_db)?;
-    // La pièce vient d'être autorisée ci-dessus : les mentions ne sont lues qu'ensuite.
     let mentions = state
         .ent
         .mentions_facture(session.etablissement_id, facture.id)
