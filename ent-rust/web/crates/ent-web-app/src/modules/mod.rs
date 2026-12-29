@@ -16,6 +16,7 @@ pub mod anniversaires;
 pub mod appel;
 pub mod apprentissage_calendrier;
 pub mod apprentissage_cfa;
+pub mod apprentissage_choix;
 pub mod apprentissage_contrats;
 pub mod apprentissage_financement;
 pub mod apprentissage_imports;
