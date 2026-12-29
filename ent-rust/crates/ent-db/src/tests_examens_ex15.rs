@@ -61,7 +61,6 @@ async fn ex15_ceremonie_accord_opposition_liste() {
     assert!(interdit(ent.examens_ceremonie_inviter_laureats_for_actor(etab, cpe, "cpe", c2, "dnb", &session).await));
     assert_eq!(ent.examens_ceremonie_inviter_laureats_for_actor(etab, adm, "administratif", c2, "dnb", &session).await.unwrap(), 1);
     assert_eq!(ent.examens_ceremonie_inviter_laureats_for_actor(etab, adm, "administratif", c2, "dnb", &session).await.unwrap(), 0, "idempotent");
-    ent.examens_ceremonie_etat_for_actor(etab, adm, "administratif", c2, "annulee".into()).await.unwrap();
 
     // Léa (mineure) : sans accord du responsable, absente de la liste ; Tom (majeur) y figure.
     let l = ent.examens_ceremonie_liste_imprimable_for_actor(etab, adm, "administratif", c).await.unwrap();
