@@ -117,7 +117,7 @@ fn LignePiece(piece: PieceSeance, preparable: bool, ecr: Ecriture) -> impl IntoV
             };
             session::client()
                 .post_json(
-                    &format!("/seances/pieces/{id}/fichier"),
+                    &format!("/seances/pieces/{id}/depot"),
                     json!({ "nom_fichier": fichier, "contenu_base64": contenu }),
                 )
                 .await?;
