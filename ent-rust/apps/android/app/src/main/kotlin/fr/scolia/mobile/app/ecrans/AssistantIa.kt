@@ -38,6 +38,7 @@ import fr.scolia.mobile.core.lancerMetierIa
 import fr.scolia.mobile.core.metiersIa
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.Lecture
+import fr.scolia.mobile.core.PlansIa
 import fr.scolia.mobile.core.abandonnerBrouillonIa
 import fr.scolia.mobile.core.brouillonIa
 import fr.scolia.mobile.core.confirmerBrouillonIa
@@ -63,7 +64,7 @@ val ecranAssistantIa = EcranDeclare(AssistantIa.MODULE) { m, _, _ -> EcranAssist
 private fun <T> direct(v: T): Lecture<T> = Lecture(v, false, System.currentTimeMillis())
 
 /** Une écriture : une intention, une clé d'idempotence ; le refus du serveur est lu tel quel (`erreur`). */
-private suspend fun <T> ecrire(modele: AppModele, intention: String, appel: suspend (String) -> T): Pair<T?, String?> =
+internal suspend fun <T> ecrire(modele: AppModele, intention: String, appel: suspend (String) -> T): Pair<T?, String?> =
     try {
         modele.cles.executer(intention) { k -> appel(k) } to null
     } catch (e: ErreurApi.NonAuthentifie) {
@@ -81,12 +82,14 @@ private suspend fun <T> ecrire(modele: AppModele, intention: String, appel: susp
 @Composable
 fun EcranAssistantIa(modele: AppModele) {
     var vue by rememberSaveable { mutableStateOf("accueil") }
+    // Enchaînement d'où la carte a été ouverte : on y revient après elle.
+    var plan by rememberSaveable { mutableStateOf<String?>(null) }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Assistant")
         // Mention permanente (art. 50 du règlement européen sur l'IA) : jamais masquée, même hors ligne ou en erreur.
         Text(AssistantIa.MENTION_PAR_DEFAUT, Modifier.testTag("ia-mention"), style = MaterialTheme.typography.bodySmall)
         if (vue != "accueil") {
-            OutlinedButton({ vue = "accueil" }, Modifier.heightIn(min = 48.dp).testTag("ia-retour")) { Text("Retour à l'assistant") }
+            OutlinedButton({ vue = "accueil"; plan = null }, Modifier.heightIn(min = 48.dp).testTag("ia-retour")) { Text("Retour à l'assistant") }
         }
         when {
             vue == "accueil" -> Accueil(modele) { vue = it }
@@ -94,8 +97,10 @@ fun EcranAssistantIa(modele: AppModele) {
             vue == "question" -> Question(modele)
             vue == "message" -> PreparerMessage(modele) { id -> vue = "brouillon:$id" }
             vue == "conversations" -> Conversations(modele)
+            vue == "suite" -> PlansAssistant(modele) { id -> plan = id; vue = "plan:$id" }
+            vue.startsWith("plan:") -> PlanAssistant(modele, vue.removePrefix("plan:")) { id -> vue = "brouillon:$id" }
             vue == "metiers" -> Metiers(modele)
-            vue.startsWith("brouillon:") -> Brouillon(modele, vue.removePrefix("brouillon:")) { vue = "accueil" }
+            vue.startsWith("brouillon:") -> Brouillon(modele, vue.removePrefix("brouillon:")) { vue = plan?.let { "plan:$it" } ?: "accueil" }
             else -> { vue = "accueil" }
         }
     }
@@ -112,6 +117,7 @@ private fun Accueil(modele: AppModele, aller: (String) -> Unit) {
         if (AssistantIa.tacheOuverte(e, AssistantIa.TACHE_QUESTION)) Entree("Poser une question aux documents", "ia-aller-question") { aller("question") }
         if (AssistantIa.tacheOuverte(e, AssistantIa.TACHE_MESSAGE)) Entree("Préparer une réponse à un message", "ia-aller-message") { aller("message") }
         Entree("L'assistant par domaine", "ia-aller-metiers") { aller("metiers") }
+        Entree(PlansIa.TITRE, "ia-aller-suite") { aller("suite") }
         Entree("Mes conversations", "ia-aller-conversations") { aller("conversations") }
     }
 }
