@@ -849,7 +849,7 @@ async fn st1b_referent_en_lot_et_alerte_convention_incomplete() {
         .unwrap();
     assert_eq!(r.affectes, 0, "un référent déjà désigné n'est pas remplacé");
 
-    sqlx::query("UPDATE ent_stage SET du = current_date + 3, au = current_date + 10 WHERE id = $1")
+    sqlx::query("UPDATE ent_stage SET du = ent_aujourdhui_etab(etablissement_id) + 3, au = ent_aujourdhui_etab(etablissement_id) + 10 WHERE id = $1")
         .bind(s.id)
         .execute(&pool)
         .await

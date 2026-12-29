@@ -102,7 +102,7 @@ impl PgEnt {
         let etabs: Vec<(Uuid,)> = crate::tenant_tx::lire_par_etablissement(
             self.pool(),
             crate::tenant_tx::ContexteSysteme::JobPlanifie("stages_incompletes"),
-            "SELECT DISTINCT etablissement_id FROM ent_stage WHERE du BETWEEN current_date - 1 AND current_date + 8",
+            "SELECT DISTINCT etablissement_id FROM ent_stage WHERE du BETWEEN now()::date - 1 AND now()::date + 8",
         )
         .await
         .map_err(ecriture)?;
