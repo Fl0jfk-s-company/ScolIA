@@ -130,6 +130,7 @@ pub mod examens_ex3;
 pub mod examens_ex4;
 pub mod examens_ex4b;
 pub mod examens_ex5;
+pub mod examens_ex5b;
 pub mod examens_ex6;
 pub mod examens_ex7;
 pub mod examens_ex8;

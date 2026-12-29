@@ -242,6 +242,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "examens.campagnes_relances",
+        38,
+        "Relances avant la date limite des demandes d'aménagement",
+        3600,
+        false,
+    ),
+    t(
         "examens.rappel_veille",
         38,
         "Rappel la veille d'une épreuve aux candidats et aux surveillants",

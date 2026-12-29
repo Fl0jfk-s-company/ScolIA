@@ -161,6 +161,7 @@ mod evaluations_v7;
 mod evaluations_v8;
 mod evenements_invitations;
 mod examens;
+mod examens_campagnes;
 mod examens_centre;
 mod examens_certifs_ceremonie;
 mod examens_conformite;
@@ -543,6 +544,7 @@ pub use ent_types::sante::{
     ReunionEquipeDto, ReviserDispositifBody, SignaturePaiDto, SignerPaiBody,
 };
 pub use evaluations_v4::MatiereCatalogue;
+pub use examens_campagnes::{CampagneDto, EleveViseDto, MaDemandeDto, MesureServieDto};
 pub use examens_centre::{
     ChaineEpreuveDto, IndicateursExamensDto, LigneTableauBordDto, OuvertureEnveloppesDto, PurgeDto,
     ReceptionSujetsDto, RemiseCopiesDto, SessionExamenDto, SuiviCentreDto, TableauBordExamensDto,

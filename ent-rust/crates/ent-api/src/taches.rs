@@ -1047,6 +1047,17 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
         let ent = state.ent.clone();
         tokio::spawn(async move {
             loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("examens.campagnes_relances", &instance_id(), || ent.examens_campagnes_tache()).await.transpose() {
+                    tracing::warn!("relances d'aménagements : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
                 if let Some(Err(e)) = ent.tache_de_fond_valeur("examens.rappel_veille", &instance_id(), || ent.examens_rappels_tache()).await.transpose() {
                     tracing::warn!("rappels d'épreuves : {e}");
                 }
