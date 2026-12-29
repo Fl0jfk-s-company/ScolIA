@@ -41,12 +41,14 @@ impl LecteurScans {
 
     /// Texte de chaque page. L'erreur est un message court, sans contenu de la pièce.
     pub async fn lire(&self, octets: &[u8], extension: &str) -> Result<Vec<String>, String> {
-        let _place = self.places.acquire().await.map_err(|_| "lecteur arrêté".to_string())?;
-        let chemin = std::env::temp_dir().join(format!("ent-ocr-{}.{extension}", Uuid::new_v4()));
-        ecrire_prive(&chemin, octets).await.map_err(|_| "fichier temporaire impossible".to_string())?;
-        let resultat = self.lancer(&chemin).await;
-        let _ = tokio::fs::remove_file(&chemin).await;
-        resultat.map(|s| assembler(&s))
+        let _place = tokio::time::timeout(DELAI, self.places.acquire())
+            .await
+            .map_err(|_| "lecteur occupé".to_string())?
+            .map_err(|_| "lecteur arrêté".to_string())?;
+        // Effacé dans tous les cas, y compris si la demande est abandonnée en route (navigateur fermé) ou si l'écriture échoue.
+        let fichier = Temporaire(std::env::temp_dir().join(format!("ent-ocr-{}.{extension}", Uuid::new_v4())));
+        ecrire_prive(&fichier.0, octets).await.map_err(|_| "fichier temporaire impossible".to_string())?;
+        self.lancer(&fichier.0).await.map(|s| assembler(&s))
     }
 
     async fn lancer(&self, chemin: &Path) -> Result<String, String> {
@@ -73,6 +75,15 @@ impl LecteurScans {
             Ok(String::from_utf8_lossy(&octets).into_owned())
         };
         tokio::time::timeout(DELAI, travail).await.map_err(|_| "lecture trop longue".to_string())?
+    }
+}
+
+/// Fichier temporaire effacé dès qu'il n'est plus tenu.
+struct Temporaire(PathBuf);
+
+impl Drop for Temporaire {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
     }
 }
 
@@ -169,6 +180,13 @@ mod tests {
         assert_eq!(bon.lire(b"Facture 12", "pdf").await, Ok(vec!["Facture 12".to_string()]));
         assert!(script("casse", "exit 3").lire(b"x", "png").await.is_err());
         assert!(LecteurScans::new(dossier.join("absent")).lire(b"x", "png").await.is_err());
+        // Demande abandonnée pendant la lecture : la copie de la facture ne reste pas sur le disque.
+        let temoin = dossier.join("chemin");
+        let lent = script("lent", &format!("echo \"$1\" > {}; exec sleep 30", temoin.display()));
+        let lecture = tokio::time::timeout(Duration::from_secs(3), lent.lire(b"Facture 13", "pdf")).await;
+        assert!(lecture.is_err());
+        let copie = std::fs::read_to_string(&temoin).unwrap();
+        assert!(copie.contains("ent-ocr-") && !Path::new(copie.trim()).exists());
         std::fs::remove_dir_all(&dossier).unwrap();
     }
 }

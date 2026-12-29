@@ -585,3 +585,43 @@ async fn cg20_courriel_quarantaine_acceptation_doublons_et_droits() {
     assert!(ent.cg_recevoir_courriel_a(c.etab, c.sec, SEC, &message("factures@papeterie.fr", "x", None), t(12, 13)).await.is_err());
     interdit(ent.cg_regler_reception_a(c.etab, prof, PROF, &ReglageReception::default(), t(12, 13)).await);
 }
+
+/// Un PDF sans texte déposé quand aucun lecteur n'est installé doit pouvoir être lu plus tard : rien de vide n'est figé.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn cg21_pdf_scanne_sans_lecteur_puis_relu() {
+    let Some((mut ent, cast)) = labo().await else { return };
+    let (c, _prof) = cadre_factures(&ent, &cast).await;
+    ent.installer_lecteur_scans(None);
+    let page_vide = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n\
+        3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\ntrailer\n<< /Root 1 0 R >>\nstartxref\n0\n%%EOF\n";
+    let p = deposer(&ent, &c, page_vide.as_bytes().to_vec(), None).await.unwrap();
+    assert!(!p.texte_natif && ent.cg_piece_a(c.etab, c.sec, SEC, p.id).await.unwrap().pages.is_empty());
+    let (script, lecteur) = faux_lecteur("printf '1\\t10\\t100\\t20\\t0\\tTotal TTC : 120,00 €\\n'");
+    ent.installer_lecteur_scans(Some(lecteur));
+    let d = ent.cg_relire_piece_a(c.etab, c.sec, SEC, p.id, &RelirePieceBody { fournisseur_id: None }, t(12, 10)).await.unwrap();
+    assert!(d.piece.texte_ocr);
+    assert_eq!(d.pages.len(), 1);
+    let _ = std::fs::remove_file(script);
+}
+
+/// Antivirus injoignable pendant la lecture d'une pièce jointe : le message attend, la pièce n'est pas perdue.
+#[tokio::test(flavor = "multi_thread")]
+async fn cg20_antivirus_indisponible_le_message_se_reprend() {
+    let Some((mut ent, cast)) = labo().await else { return };
+    let (c, _prof) = cadre_factures(&ent, &cast).await;
+    donner(&ent, c.etab, c.compta, &["comptabilite.parametrer"]).await;
+    ent.installer_politique_fichiers(PolitiqueFichiers::depuis_env().avec_analyseur(Arc::new(Antivirus)));
+    let xml = facture_ubl("ANALYSEUR-HS", IBAN_A, "100.00", "20.00", "120.00");
+    let r = ent.cg_recevoir_courriel_a(c.etab, c.sec, SEC, &message("compta@papeterie.fr", "Facture", Some(("f.xml", &xml))), t(12, 9)).await.unwrap();
+    assert_eq!(r.etat, "quarantaine");
+    let accepter = AccepterCourrielBody::default();
+    let hs = ent.cg_accepter_courriel_a(c.etab, c.sec, SEC, r.id, &accepter, t(12, 9)).await;
+    assert!(matches!(hs, Err(EntDbError::Fichier(ErreurFichier::AnalyseIndisponible))), "{hs:?}");
+    let attente = ent.cg_courriels_a(c.etab, c.sec, SEC, t(12, 9)).await.unwrap();
+    assert_eq!((attente[0].etat.as_str(), attente[0].pieces.len()), ("a_traiter", 0));
+    ent.installer_politique_fichiers(PolitiqueFichiers::depuis_env());
+    let r = ent.cg_accepter_courriel_a(c.etab, c.sec, SEC, r.id, &accepter, t(12, 10)).await.unwrap();
+    assert_eq!(r.etat, "traite");
+    assert!(r.pieces[0].piece_id.is_some(), "{:?}", r.pieces);
+}

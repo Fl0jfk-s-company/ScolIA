@@ -202,7 +202,14 @@ pub struct ReglageReception {
 
 impl Default for ReglageReception {
     fn default() -> Self {
-        Self { adresse: None, actif: true, contacts_fournisseurs: true, jours_quarantaine: 30, lecture_scans: true, lecteur_disponible: false }
+        Self {
+            adresse: None,
+            actif: true,
+            contacts_fournisseurs: true,
+            jours_quarantaine: 30,
+            lecture_scans: true,
+            lecteur_disponible: false,
+        }
     }
 }
 

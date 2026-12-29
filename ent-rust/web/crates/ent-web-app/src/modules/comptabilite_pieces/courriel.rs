@@ -266,6 +266,7 @@ fn Expediteurs(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
                     let motif = nouveau.get_untracked();
                     ecriture.lancer(async move {
                         session::client().pie_ajouter_expediteur(&motif).await?;
+                        nouveau.set(String::new());
                         Ok("Expéditeur accepté.".to_string())
                     });
                 })>"Ajouter"</Bouton>

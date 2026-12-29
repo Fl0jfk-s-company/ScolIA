@@ -372,7 +372,8 @@ impl PgEnt {
                     // Refus propre à cette pièce (doublon, format) : noté, les suivantes continuent. Une panne remonte.
                     Err(EntDbError::ConflitDossierDetail(m)) => Err(m),
                     Err(EntDbError::Refus(_, m)) => Err(m.to_string()),
-                    Err(EntDbError::Fichier(e)) => Err(e.to_string()),
+                    // Antivirus injoignable : ce n'est pas un refus de la pièce, le message se reprend plus tard.
+                    Err(EntDbError::Fichier(e)) if e != ErreurFichier::AnalyseIndisponible => Err(e.to_string()),
                     Err(e) => return Err(e),
                 }
             };
