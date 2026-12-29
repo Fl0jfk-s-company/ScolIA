@@ -8,6 +8,7 @@ use ent_web_ui::{
     Alerte, Badge, Bouton, ChampTexte, EnTetePage, Niveau, Selection, Squelette, Taille, Variante,
 };
 use leptos::prelude::*;
+use leptos::task::spawn_local;
 use leptos_meta::Title;
 
 use super::modele::{
@@ -15,7 +16,7 @@ use super::modele::{
     fiabilite_en_clair, options, phrase_a_venir, resume_duree, sort_en_clair, validable, STATUTS,
 };
 use crate::noyau::coquille::use_droits_moteur;
-use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
@@ -200,6 +201,19 @@ fn Regle(
         })
     });
     let id = r.categorie.replace('.', "-");
+    let explication = RwSignal::new(None::<String>);
+    let expliquer = Callback::new(move |_| {
+        // Une lecture : pas de rechargement de la page, qui refermerait la carte ouverte.
+        let code = sr.with_value(|r| r.categorie.clone());
+        spawn_local(async move {
+            match session::client().pourquoi_garde_t_on(&code).await {
+                Ok(e) => {
+                    let _ = explication.try_set(Some(e.texte));
+                }
+                Err(e) => ecriture.erreur.set(Some(message_echec(e))),
+            }
+        });
+    });
     let b = r.bornes;
     view! {
         <details class="rgpd-carte">
@@ -221,6 +235,12 @@ fn Regle(
                 })}
                 {r.motif_ajustement.map(|m| view! { <dt>"Votre choix"</dt><dd>{m}</dd> })}
             </dl>
+            <div class="rgpd-carte__actions">
+                <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=expliquer>
+                    "Pourquoi la garde-t-on ?"
+                </Bouton>
+            </div>
+            {move || explication.get().map(|t| view! { <p>{t}</p> })}
             {a_valider.then(|| view! {
                 <div class="rgpd-carte__actions">
                     <Bouton variante=Variante::Primaire taille=Taille::Compacte en_cours=ecriture.en_cours

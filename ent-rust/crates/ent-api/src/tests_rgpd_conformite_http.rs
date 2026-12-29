@@ -166,6 +166,14 @@ async fn conformite_http_du_premier_affichage_a_la_validation() {
         ("POST", "/rgpd/analyse-impact/validation".into(), None),
         ("GET", "/rgpd/mentions".into(), None),
         ("POST", "/rgpd/mentions/familles/publication".into(), None),
+        ("GET", "/rgpd/pourquoi/acc.trace".into(), None),
+        ("GET", "/rgpd/revue-annuelle".into(), None),
+        (
+            "POST",
+            "/rgpd/revue-annuelle".into(),
+            Some(json!({"points": [], "observations": null})),
+        ),
+        ("GET", "/rgpd/rapport-annuel".into(), None),
     ];
     for (m, uri, corps) in &gestes {
         let (st, _) = appel(&app, m, uri, None, corps.clone()).await;
@@ -375,4 +383,61 @@ async fn sans_droit_de_lecture_rien_n_est_ecrit() {
     let h: Vec<ChangementRegistreDto> =
         ok(&app, "GET", "/rgpd/registre/historique", dir, None).await;
     assert!(h.is_empty(), "{h:?}");
+}
+
+/// « Vos données » est ouverte à tout compte connecté ; la revue annuelle s'enregistre une fois, puis le rapport le dit.
+#[tokio::test]
+async fn vos_donnees_revue_et_rapport_annuels_http() {
+    let Some(url) = super::tests_l3::url_locale() else {
+        eprintln!("skip conformité HTTP: ENT_DATABASE_URL");
+        return;
+    };
+    let ent = PgEnt::connect(&url).await.unwrap();
+    ent.migrate().await.unwrap();
+    let state = AppState::nouveau(ent);
+    let cast = state.ent.seed_labo_cast().await.expect("cast");
+    let app = app(state.clone());
+    let (dir, parent) = (
+        cast.direction.token.as_str(),
+        cast.parent_lea.token.as_str(),
+    );
+
+    let (st, _) = appel(&app, "GET", "/rgpd/vos-donnees", None, None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let v: VosDonneesDto = ok(&app, "GET", "/rgpd/vos-donnees", parent, None).await;
+    assert!(!v.rubriques.is_empty() && !v.droits.is_empty());
+
+    let p: PourquoiDto = ok(&app, "GET", "/rgpd/pourquoi/acc.trace", dir, None).await;
+    assert!(!p.texte.is_empty());
+
+    let r: RevueAnnuelleDto = ok(&app, "GET", "/rgpd/revue-annuelle", dir, None).await;
+    assert_eq!(r.faits.len(), 4);
+    let points: Vec<Value> = r
+        .faits
+        .iter()
+        .map(|f| json!({"code": f.code, "constat": "revu_sans_suite", "commentaire": null}))
+        .collect();
+    // La base de labo est partagée : la revue de l'année a pu être enregistrée par un passage précédent.
+    if r.faite.is_none() {
+        let apres: RevueAnnuelleDto = ok(
+            &app,
+            "POST",
+            "/rgpd/revue-annuelle",
+            dir,
+            Some(json!({"points": points, "observations": "Rien à signaler"})),
+        )
+        .await;
+        assert!(apres.faite.is_some());
+    }
+    let (st, _) = appel(
+        &app,
+        "POST",
+        "/rgpd/revue-annuelle",
+        Some(dir),
+        Some(json!({"points": points, "observations": null})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "une seule revue par année");
+    let rapport: RapportAnnuelDto = ok(&app, "GET", "/rgpd/rapport-annuel", dir, None).await;
+    assert!(rapport.revue_faite && !rapport.texte.is_empty());
 }

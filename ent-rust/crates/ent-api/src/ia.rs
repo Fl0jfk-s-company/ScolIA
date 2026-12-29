@@ -373,6 +373,11 @@ Reformule le texte fourni dans un français clair, courtois et professionnel, en
 les faits, les dates et les chiffres exacts. N'ajoute aucune information, aucun nom, aucune promesse. Recopie tels quels les repères comme \
 ELEVE_1 ou PROF_2. Réponds par le texte reformulé seulement.";
 
+fn suivie(mut r: Json<ReponseTacheIaDto>, journal: uuid::Uuid) -> Json<ReponseTacheIaDto> {
+    r.journal_id = Some(journal);
+    r
+}
+
 async fn lancer_tache(
     State(s): State<AppState>,
     se: EntSession,
@@ -387,6 +392,7 @@ async fn lancer_tache(
             mode: mode.to_string(),
             texte,
             mention: MENTION.to_string(),
+            journal_id: None,
         })
     };
     // Tâches déterministes du cœur : décision, lectures et journal (refus compris) sont faits par le service.
@@ -442,7 +448,7 @@ async fn lancer_tache(
         demande: saisie,
     };
     match envoyer_au_modele(&s, &se, &demande).await? {
-        Issue::Texte(texte) => Ok(reponse("avec_modele", texte)),
+        Issue::Texte(texte, journal) => Ok(suivie(reponse("avec_modele", texte), journal)),
         Issue::Indisponible => Err(refus_http(Refus::ModeleIndisponible)),
         Issue::Refus(m) => Err((StatusCode::UNPROCESSABLE_ENTITY, m.to_string())),
     }
@@ -758,7 +764,7 @@ async fn conversation_ajouter(
             demande: m.texte.trim(),
         };
         match envoyer_au_modele(&s, &se, &demande).await? {
-            Issue::Texte(texte) => (texte, "avec_modele"),
+            Issue::Texte(texte, _) => (texte, "avec_modele"),
             Issue::Indisponible => return Ok(sans_reponse(MENTION)),
             Issue::Refus(motif) => (motif.to_string(), "sans_modele"),
         }
@@ -1010,7 +1016,8 @@ async fn resumer_fil(
         demande: "Résume ce fil.",
     };
     match envoyer_au_modele(&s, &se, &demande).await? {
-        Issue::Texte(texte) => Ok(Json(ReponseTacheIaDto {
+        Issue::Texte(texte, journal) => Ok(Json(ReponseTacheIaDto {
+            journal_id: Some(journal),
             tache: t.code.to_string(),
             mode: "avec_modele".to_string(),
             texte: if omis {
@@ -1760,7 +1767,7 @@ async fn message_preparer(
         demande: consigne,
     };
     let texte = match envoyer_au_modele(&s, &se, &demande).await? {
-        Issue::Texte(t) => t,
+        Issue::Texte(t, _) => t,
         Issue::Indisponible => return Err(refus_http(Refus::ModeleIndisponible)),
         Issue::Refus(m) => return Err((StatusCode::UNPROCESSABLE_ENTITY, m.to_string())),
     };
@@ -2092,7 +2099,7 @@ async fn document_question(
         demande: question,
     };
     match envoyer_au_modele(&s, &se, &demande).await? {
-        Issue::Texte(texte) => Ok(Json(ReponseDocumentIaDto {
+        Issue::Texte(texte, _) => Ok(Json(ReponseDocumentIaDto {
             reponse: Some(texte),
             sources,
             mention: MENTION.to_string(),

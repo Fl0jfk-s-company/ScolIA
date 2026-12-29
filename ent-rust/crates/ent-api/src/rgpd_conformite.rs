@@ -5,12 +5,14 @@
 //! Valider : `conformite.valider`, `conservation.regles.valider`. Chaque droit est contrôlé par le service ;
 //! l'établissement vient de la session, jamais de la requête.
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
-use ent_db::conformite_aipd::{EtatAipd, Questionnaire, ValeurReponse};
+use ent_db::conformite_aipd::{
+    EtatAipd, Questionnaire, RevueEnregistree, SaisiePointRevue, ValeurReponse,
+};
 use ent_db::conservation_regles::Politique;
 use ent_db::gouvernance_rgpd::{Mention, SousTraitants};
 use ent_db::registre_rgpd::{LigneJournalRegistre, Registre, SaisieFiche, TRAITEMENTS_BASE};
@@ -27,6 +29,10 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/rgpd/conformite", get(tableau))
+        .route("/rgpd/vos-donnees", get(vos_donnees))
+        .route("/rgpd/pourquoi/{cible}", get(pourquoi))
+        .route("/rgpd/revue-annuelle", get(revue).post(enregistrer_revue))
+        .route("/rgpd/rapport-annuel", get(rapport))
         .route("/rgpd/conformite/documents/{code}", post(document))
         .route("/rgpd/conformite/statut", put(statut))
         .route("/rgpd/registre", get(registre))
@@ -537,4 +543,140 @@ async fn publier_mention(
             .await
             .map_err(map_db)?,
     ))
+}
+
+// ───────────────────────────── Vos données, pourquoi, revue et rapport annuels ─────────────────────────────
+
+/// Aucun droit particulier : chacun lit ce que l'établissement fait des données de son public (rôle de la session).
+async fn vos_donnees(State(s): State<AppState>, se: EntSession) -> Res<Json<VosDonneesDto>> {
+    let p = s
+        .ent
+        .vos_donnees(se.etablissement_id, &se.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(VosDonneesDto {
+        dpo_contact: p.dpo_contact,
+        rubriques: p
+            .rubriques
+            .into_iter()
+            .map(|r| SectionMentionDto {
+                titre: r.titre,
+                lignes: r.lignes,
+            })
+            .collect(),
+        droits: p.droits,
+        avertissement: p.avertissement,
+    }))
+}
+
+async fn pourquoi(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(cible): Path<String>,
+) -> Res<Json<PourquoiDto>> {
+    let e = s
+        .ent
+        .pourquoi_garde_t_on(se.etablissement_id, se.user_id, &se.role, &cible)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(PourquoiDto { texte: e.texte }))
+}
+
+fn revue_faite(r: RevueEnregistree) -> RevueFaiteDto {
+    RevueFaiteDto {
+        faite_le: r.faite_le,
+        observations: r.observations,
+        points: r
+            .points
+            .into_iter()
+            .map(|p| PointRevueDto {
+                code: p.code,
+                constat: p.constat,
+                commentaire: p.commentaire,
+            })
+            .collect(),
+    }
+}
+
+async fn revue(State(s): State<AppState>, se: EntSession) -> Res<Json<RevueAnnuelleDto>> {
+    let p = s
+        .ent
+        .preparer_revue_annuelle(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(RevueAnnuelleDto {
+        annee_scolaire: p.annee_scolaire,
+        faits: p
+            .faits
+            .into_iter()
+            .map(|f| FaitRevueDto {
+                code: f.code.into(),
+                libelle: f.libelle.into(),
+                constats: f.constats,
+            })
+            .collect(),
+        faite: p.faite.map(revue_faite),
+    }))
+}
+
+async fn enregistrer_revue(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<RevueAnnuelleBody>,
+) -> Res<Json<RevueAnnuelleDto>> {
+    peut_lire(&s, &se).await?;
+    let points: Vec<SaisiePointRevue<'_>> = b
+        .points
+        .iter()
+        .map(|p| SaisiePointRevue {
+            code: &p.code,
+            constat: &p.constat,
+            commentaire: p.commentaire.as_deref(),
+        })
+        .collect();
+    s.ent
+        .enregistrer_revue_annuelle(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            &points,
+            b.observations.as_deref(),
+        )
+        .await
+        .map_err(map_db)?;
+    revue(State(s), se).await
+}
+
+#[derive(serde::Deserialize)]
+struct AnneeQuery {
+    annee: Option<i32>,
+}
+
+async fn rapport(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(q): Query<AnneeQuery>,
+) -> Res<Json<RapportAnnuelDto>> {
+    let r = s
+        .ent
+        .rapport_annuel_conformite(se.etablissement_id, se.user_id, &se.role, q.annee)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(RapportAnnuelDto {
+        annee_scolaire: r.annee_scolaire,
+        texte: r.texte,
+        fiches_actives: r.fiches_actives,
+        fiches_validees: r.fiches_validees,
+        regles_validees: r.regles_validees,
+        regles_total: r.regles_total,
+        mentions_publiees: r.mentions_publiees,
+        demandes_recues: r.demandes_recues,
+        demandes_closes: r.demandes_closes,
+        demandes_hors_delai: r.demandes_hors_delai,
+        demandes_en_cours: r.demandes_en_cours,
+        soustraitants_plateforme: r.soustraitants_plateforme,
+        soustraitants_locaux: r.soustraitants_locaux,
+        aipd: r.aipd,
+        revue_faite: r.revue_faite,
+    }))
 }

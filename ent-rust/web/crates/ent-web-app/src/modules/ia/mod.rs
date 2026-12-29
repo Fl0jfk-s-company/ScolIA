@@ -171,6 +171,7 @@ fn FormulaireReformuler() -> impl IntoView {
                 // Rendu en texte seulement : jamais de HTML venu du modèle.
                 <p class="ia-reponse">{r.texte.clone()}</p>
                 <p class="ia-mention">{r.mention.clone()}</p>
+                {r.journal_id.map(|id| view! { <copilote::Avis journal_id=id/> })}
             </section>
         })}
     }

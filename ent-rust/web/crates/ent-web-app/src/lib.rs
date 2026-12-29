@@ -111,6 +111,8 @@ pub fn App() -> impl IntoView {
                 // Fiche de dialogue d'orientation : lecture par lien personnel d'un responsable sans compte.
                 <Route path=path!("/web/fiche-orientation") view=modules::fiches_dialogue::PageFicheLien/>
                 <Route path=path!("/web/demande-droits") view=modules::rgpd_droits::PageDemandeDroitsPublique/>
+                // Socle 28, MS6 (MSE-247, MSE-249) : aide à l'activation, lisible sans compte.
+                <Route path=path!("/web/aide-activation") view=modules::aide::PageAideActivation/>
                 // Socle 17, AN12 : écran du hall, sans session (jeton d'appareil dans le fragment).
                 <Route path=path!("/web/ecran") view=modules::publications::ecran::PageEcranHall/>
                 <ParentRoute path=path!("/web") view=noyau::coquille::AppCoquille>
@@ -850,6 +852,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("rgpd/registre") view=modules::rgpd_conformite::PageRegistreTraitements/>
                         <Route path=path!("rgpd/durees") view=modules::rgpd_conformite::PageDureesConservation/>
                         <Route path=path!("rgpd/analyse-impact") view=modules::rgpd_conformite::PageAnalyseImpact/>
+                        <Route path=path!("rgpd/revue-annuelle") view=modules::rgpd_conformite::PageRevueAnnuelle/>
                         <Route path=path!("rgpd/acces") view=modules::acces_controle::PageAccesDossiers/>
                         <Route path=path!("rgpd/conservation") view=modules::rgpd_conservation::PageConservation/>
                         <Route path=path!("rgpd/conservation/lots/:id") view=modules::rgpd_conservation::PageLotConservation/>

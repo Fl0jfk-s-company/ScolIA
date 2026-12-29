@@ -108,6 +108,9 @@ pub struct ReponseTacheIaDto {
     pub mode: String,
     pub texte: String,
     pub mention: String,
+    /// Ligne du journal qui trace une réponse du modèle : elle sert au retour « utile / pas utile ».
+    #[serde(default)]
+    pub journal_id: Option<uuid::Uuid>,
 }
 
 /// Longueur maximale du texte confié à l'assistant.

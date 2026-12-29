@@ -344,3 +344,32 @@ fn focaliser(id: &'static str) {
     #[cfg(not(target_arch = "wasm32"))]
     let _ = id;
 }
+
+/// `/web/aide-activation` (MSE-247, MSE-249) : aide publique pour activer son compte. Aucune donnée n'est lue.
+#[component]
+pub fn PageAideActivation() -> impl IntoView {
+    view! {
+        <Title text="Activer mon compte"/>
+        <EnTetePage
+            titre="Activer mon compte".to_string()
+            sous_titre="L'aide pour les familles, les élèves et les personnels.".to_string()
+        />
+        <section class="classe-section" aria-labelledby="aide-etapes">
+            <h2 id="aide-etapes">"En trois étapes"</h2>
+            <ol>
+                <li>"Ouvrez le lien reçu par courriel. Il est valable 7 jours."</li>
+                <li>"Choisissez un mot de passe que vous n'utilisez nulle part ailleurs."</li>
+                <li>"Connectez-vous avec votre adresse et ce mot de passe."</li>
+            </ol>
+        </section>
+        <section class="classe-section" aria-labelledby="aide-lien">
+            <h2 id="aide-lien">"Le lien ne fonctionne plus, ou rien n'est arrivé"</h2>
+            <p>"Utilisez « Mot de passe oublié » sur la page de connexion, ou demandez un nouveau message au secrétariat. Regardez aussi dans les courriers indésirables."</p>
+            <p><a href="/mot-de-passe-oublie">"Mot de passe oublié"</a></p>
+        </section>
+        <section class="classe-section" aria-labelledby="aide-prudence">
+            <h2 id="aide-prudence">"Restez prudent"</h2>
+            <p>"Personne, ni l'établissement ni ScolIA, ne vous demandera votre mot de passe ou un code."</p>
+        </section>
+    }
+}
