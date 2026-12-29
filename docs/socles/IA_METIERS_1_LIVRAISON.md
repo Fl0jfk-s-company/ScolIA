@@ -30,3 +30,10 @@ Voir la description de la demande de fusion. La compilation et les tests iOS ne 
 
 ## Stages
 **Lot visé :** 39:ST10. Quatre fonctions : visites à faire, signalements d'élèves introuvables ; brouillons (message à l'organisme, compte rendu de visite) fermés par défaut. Avec ce lot, les 28 lots « IA » ont une première version, avec les manques communs listés plus haut.
+
+## Commande confirmée et évaluations de l'assiduité
+**Lot visé :** 12:AS13 (`assiduite.extraire_declaration`, `assiduite.saisir_appel_telephonique`, évaluations).
+- **Absence annoncée à l'accueil** : la phrase recopiée ou dictée est lue **sans modèle** (`ent-ia/src/extraction.rs`), l'ENT propose l'élève et les jours, la personne choisit le responsable qui prévient et le motif, puis confirme une carte (commande `assiduite.absence.declarer`, niveau N2). L'écriture passe par `declarer_absence_accueil`. Réservé à `ia.utiliser` + `absences.declarer` ; élève « hors IA » jamais proposé ; la phrase n'est pas conservée.
+- Écrans : web `/web/assistant/absence`, Android et iOS (entrée « Enregistrer une absence annoncée »).
+- **Jeu d'évaluation** : 42 cas écrits à la main (dictée bruitée, homonymes, phrases ambiguës, textes piégés, demandes de motif), exécutés par `cargo test -p ent-ia evals`.
+- **Reste** : l'appel dicté (`assiduite.dicter_appel`) est lu et évalué mais **n'est pas branché** sur l'écran d'appel ; les familles ne passent pas par l'assistant (lots CH12 et CH13) ; les jeux d'évaluation des autres métiers.

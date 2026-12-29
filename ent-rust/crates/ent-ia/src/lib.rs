@@ -20,6 +20,7 @@ pub mod contexte;
 pub mod encadrement;
 pub mod envoi;
 pub mod evals;
+pub mod extraction;
 pub mod fournisseur;
 pub mod identifiants;
 pub mod metiers;

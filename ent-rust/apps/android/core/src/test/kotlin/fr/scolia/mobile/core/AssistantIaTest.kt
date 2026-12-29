@@ -130,6 +130,17 @@ class AssistantIaTest {
     }
 
     @Test
+    fun la_demande_de_carte_est_complete_ou_dit_ce_qui_manque() {
+        val ok = AbsenceAnnoncee.demande("e1", "u1", "2026-12-29", "2026-12-29", "matin", "autre")
+        assertEquals(6, ok.corps!!.parametres.size)
+        assertNull(AbsenceAnnoncee.demande("e1", "u1", "2026-12-29", "2026-12-29", "matin", null).corps)
+        assertNull(AbsenceAnnoncee.demande("e1", "u1", "", "2026-12-29", "journee", "autre").corps)
+        assertNull(AbsenceAnnoncee.demande("e1", "u1", "2026-12-29", "2026-12-30", "matin", "autre").corps)
+        assertTrue(AbsenceAnnoncee.ouverte(listOf(Droit("absences.declarer", "etablissement"))))
+        assertFalse(AbsenceAnnoncee.ouverte(emptyList()))
+    }
+
+    @Test
     fun l_assistant_se_montre_au_personnel_avec_le_droit_seulement() {
         fun me(role: String, eleve: String? = null) = Me("u1", "x@y.fr", "e1", role, eleve)
         val droit = listOf(Droit("ia.utiliser", "etablissement"))
@@ -157,6 +168,8 @@ class AssistantIaTest {
                 "conversation" to { c -> c.conversationIa("00000000-0000-4000-8000-000000000001") },
                 "brouillon" to { c -> c.brouillonIa("00000000-0000-4000-8000-000000000001") },
                 "confirmation" to { c -> c.confirmerBrouillonIa("00000000-0000-4000-8000-000000000001") },
+                "declaration" to { c -> c.lireAbsenceIa("Léo sera absent demain matin") },
+                "preparation" to { c -> c.preparerBrouillonIa(PreparerBrouillonIaBody(AbsenceAnnoncee.COMMANDE, emptyList())) },
             ),
         )
     }

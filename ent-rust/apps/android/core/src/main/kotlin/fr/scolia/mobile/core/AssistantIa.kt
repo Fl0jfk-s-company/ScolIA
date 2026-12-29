@@ -99,6 +99,81 @@ data class PreparerMessageIaBody(val consigne: String, @SerialName("fil_id") val
 data class MessagePrepareIa(@SerialName("brouillon_id") val brouillonId: String, val apercu: String = "", val mention: String = "")
 
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur décide. */
+/** `POST /ia/assiduite/declaration` : la phrase recopiée ou dictée, ni conservée ni envoyée à un modèle. */
+@Serializable
+data class PhraseAbsenceIaBody(val texte: String)
+
+@Serializable
+data class AppelantIa(val id: String, val nom: String)
+
+@Serializable
+data class CandidatAbsenceIa(val id: String, val prenom: String, val nom: String, val classe: String? = null, val appelants: List<AppelantIa> = emptyList())
+
+@Serializable
+data class MotifIa(val code: String, val libelle: String)
+
+/** Proposition lue dans la phrase : la personne complète, puis prépare la carte à confirmer. */
+@Serializable
+data class PropositionAbsenceIa(
+    val refus: String? = null,
+    val eleves: List<CandidatAbsenceIa> = emptyList(),
+    @SerialName("a_choisir") val aChoisir: Boolean = true,
+    val debut: String? = null,
+    val fin: String? = null,
+    val moment: String = "journee",
+    val motifs: List<MotifIa> = emptyList(),
+)
+
+@Serializable
+data class ParametreIaBody(val nom: String, val uuid: String? = null, val date: String? = null, val code: String? = null)
+
+@Serializable
+data class PreparerBrouillonIaBody(val commande: String, val parametres: List<ParametreIaBody>)
+
+/** Demande de carte, ou ce qu'il reste à compléter. */
+data class DemandeAbsenceIa(val corps: PreparerBrouillonIaBody? = null, val manque: String? = null)
+
+object AbsenceAnnoncee {
+    const val COMMANDE = "assiduite.absence.declarer"
+    const val PHRASE_MAX = 1000
+    val MOMENTS = listOf("journee" to "Journée entière", "matin" to "Matin", "apres_midi" to "Après-midi")
+
+    fun ouverte(droits: List<Droit>): Boolean = droits.any { it.action == "absences.declarer" && it.portee == "etablissement" }
+
+    fun refus(code: String): String = when (code) {
+        "qualification" -> "Justifier ou effacer une absence se fait à l'écran de la vie scolaire, pas par une phrase."
+        "motif" -> "L'assistant ne donne pas le motif d'une absence ni d'information de santé."
+        else -> "Cette phrase contient des consignes : elle n'est pas traitée."
+    }
+
+    fun libelleEleve(e: CandidatAbsenceIa): String = "${e.prenom} ${e.nom}" + (e.classe?.let { " ($it)" } ?: "")
+
+    private val JOUR = Regex("\\d{4}-\\d{2}-\\d{2}")
+
+    fun demande(eleve: String?, appelant: String?, debut: String, fin: String, moment: String, motif: String?): DemandeAbsenceIa {
+        val manque = when {
+            eleve == null -> "Choisissez l'élève."
+            appelant == null -> "Choisissez le responsable qui prévient."
+            !JOUR.matches(debut) -> "Indiquez le premier jour (AAAA-MM-JJ)."
+            !JOUR.matches(fin) -> "Indiquez le dernier jour (AAAA-MM-JJ)."
+            motif == null -> "Choisissez le motif."
+            debut != fin && moment != "journee" -> "Une demi-journée ne porte que sur un seul jour."
+            else -> null
+        }
+        if (manque != null) return DemandeAbsenceIa(manque = manque)
+        return DemandeAbsenceIa(
+            PreparerBrouillonIaBody(
+                COMMANDE,
+                listOf(
+                    ParametreIaBody("eleve_id", uuid = eleve), ParametreIaBody("appelant_id", uuid = appelant),
+                    ParametreIaBody("debut", date = debut), ParametreIaBody("fin", date = fin),
+                    ParametreIaBody("moment", code = moment), ParametreIaBody("motif", code = motif),
+                ),
+            ),
+        )
+    }
+}
+
 object AssistantIa {
     const val PREFIXE_CHEMINS = "/ia/"
 
@@ -242,6 +317,14 @@ suspend fun ApiClient.retenirElementIa(id: String, rang: Int, retenu: Boolean, c
         json.encodeToString(RetenirElementIaBody.serializer(), RetenirElementIaBody(retenu)), cle,
     )
 }
+
+/** Ce que l'ENT lit dans la phrase : rien n'est écrit. */
+suspend fun ApiClient.lireAbsenceIa(texte: String): PropositionAbsenceIa =
+    post("/ia/assiduite/declaration", json.encodeToString(PhraseAbsenceIaBody.serializer(), PhraseAbsenceIaBody(texte)), PropositionAbsenceIa.serializer())
+
+/** Prépare la carte à confirmer. */
+suspend fun ApiClient.preparerBrouillonIa(b: PreparerBrouillonIaBody, cle: String? = null): BrouillonIa =
+    post("/ia/brouillons", json.encodeToString(PreparerBrouillonIaBody.serializer(), b), BrouillonIa.serializer(), cle = cle)
 
 /** Prépare la réponse à un fil de messagerie : une carte de brouillon, **rien n'est envoyé**. */
 suspend fun ApiClient.preparerMessageIa(filId: String, consigne: String, cle: String? = null): MessagePrepareIa =
