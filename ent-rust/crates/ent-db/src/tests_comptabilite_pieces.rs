@@ -505,7 +505,7 @@ async fn cg21_scan_lu_marque_et_relu_apres_echec() {
     assert!(ent.cg_piece_a(c.etab, c.sec, SEC, p.id).await.unwrap().pages.is_empty());
     // « Relire » avec un lecteur qui marche : texte, champs marqués `ocr_regle`, confiance plafonnée, fournisseur reconnu.
     let lignes = [format!("SIREN : {SIREN_OK}"), "Facture n° SC-77".into(), "Date de facture : 15/11/2026".into(), "Total HT : 100,00 €".into(), "TVA 20 % : 20,00 €".into(), "Total TTC : 120,00 €".into()];
-    let corps: String = lignes.iter().enumerate().map(|(i, l)| format!("printf '1\\t10\\t{}\\t20\\t0\\t%s\\n' \"{}\"\n", 100 + 40 * i, l.replace('%', "%"))).collect();
+    let corps: String = lignes.iter().enumerate().map(|(i, l)| format!("printf '1\\t10\\t{}\\t20\\t0\\t%s\\n' \"{}\"\n", 100 + 40 * i, l)).collect();
     let (bon, lecteur) = faux_lecteur(&corps);
     ent.installer_lecteur_scans(Some(lecteur));
     let d = ent.cg_relire_piece_a(c.etab, c.sec, SEC, p.id, &RelirePieceBody { fournisseur_id: None }, t(12, 10)).await.unwrap();
