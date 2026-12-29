@@ -8,6 +8,8 @@ aucune base, aucun secret. Sans lui, rien ne change : le scan se saisit à la ma
 Les deux images d'ENT le construisent et le posent dans `/opt/ent-ocr` avec les variables ci-dessous (`ent-rust/Dockerfile` et
 `ent-rust/deploy/demo/Dockerfile.web`). La CI d'ENT le compile quand ce dossier change.
 
+La bibliothèque ONNX Runtime posée est x86_64 seulement : une image construite pour ARM n'aurait pas de lecteur utilisable.
+
 À la main sur un serveur Linux x86_64 :
 
 1. `cargo build --release` dans ce dossier.
