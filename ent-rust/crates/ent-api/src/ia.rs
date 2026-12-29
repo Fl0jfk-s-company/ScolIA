@@ -60,6 +60,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/ia/exclusions", get(exclusions_lister))
         .route("/ia/assiduite/declaration", post(lire_declaration))
+        .route("/ia/assiduite/appel", post(dicter_appel))
         .route("/ia/brouillons", post(preparer_brouillon))
         .route("/ia/brouillons/{id}", get(brouillon_lire))
         .route("/ia/brouillons/{id}/confirmer", post(brouillon_confirmer))
@@ -1568,6 +1569,49 @@ async fn lire_declaration(
                 .into_iter()
                 .map(|(code, libelle)| MotifDto { code, libelle })
                 .collect(),
+        }),
+    ))
+}
+
+/// `POST /ia/assiduite/appel` : propose le pointage d'après la phrase dictée. Rien n'est écrit.
+async fn dicter_appel(
+    State(state): State<AppState>,
+    session: EntSession,
+    headers: HeaderMap,
+    Json(b): Json<ent_types::ia::DicterAppelIaBody>,
+) -> Res<impl IntoResponse> {
+    if !meme_origine(&headers) {
+        return Err((StatusCode::FORBIDDEN, "origine refusée".to_owned()));
+    }
+    let p = state
+        .ent
+        .ia_dicter_appel(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            b.appel_id,
+            &b.texte,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(ent_types::ia::PropositionAppelIaDto {
+            refus: p.refus.map(str::to_owned),
+            marques: p
+                .marques
+                .into_iter()
+                .map(|m| ent_types::ia::MarqueDicteeIaDto {
+                    eleve_id: m.eleve_id,
+                    nom: m.nom,
+                    etat: m.etat.to_owned(),
+                    minutes: m.minutes,
+                })
+                .collect(),
+            ambigus: p.ambigus,
+            a_verifier: p.a_verifier,
+            tous_presents: p.tous_presents,
+            hors_ia: p.hors_ia,
         }),
     ))
 }

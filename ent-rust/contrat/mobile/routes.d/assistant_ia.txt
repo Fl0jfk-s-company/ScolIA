@@ -9,6 +9,7 @@ POST /ia/metiers/{id}
 POST /ia/documents/question
 POST /ia/messages/preparer
 POST /ia/assiduite/declaration
+POST /ia/assiduite/appel
 POST /ia/brouillons
 GET /ia/conversations
 GET /ia/conversations/{id}

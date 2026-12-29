@@ -1,4 +1,5 @@
-//! Socle 12, AS13 (`assiduite.extraire_declaration`) : l'accueil ou la vie scolaire recopie ou dicte ce qu'un responsable vient
+//! Socle 12, AS13 (`assiduite.dicter_appel` : proposition de pointage sur la feuille d'appel, rien n'est écrit ;
+//! `assiduite.extraire_declaration` : l'accueil ou la vie scolaire recopie ou dicte ce qu'un responsable vient
 //! d'annoncer ; l'ENT propose l'élève et les jours, la personne complète, puis confirme la carte.
 //!
 //! La lecture de la phrase est **déterministe** (`ent_ia::extraction`) : le texte n'est envoyé à aucun modèle et n'est pas conservé.
@@ -13,7 +14,9 @@ use crate::vie_scolaire::DeclarerAbsence;
 use chrono::{Datelike, Duration, NaiveDate, NaiveTime};
 use domain_eleve::brouillon::{Parametre, Valeur};
 use ent_auth::Action;
-use ent_ia::extraction::{extraire_declaration, Jour, Moment, Personne, Refus};
+use ent_ia::extraction::{
+    extraire_appel, extraire_declaration, Jour, Marque, Moment, Personne, Refus,
+};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -44,6 +47,35 @@ pub struct PropositionDeclaration {
     pub moment: &'static str,
     /// Motifs de l'établissement (code, libellé) : aucun n'est présélectionné.
     pub motifs: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarqueDictee {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    /// `absent` ou `retard`.
+    pub etat: &'static str,
+    pub minutes: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PropositionAppel {
+    pub refus: Option<&'static str>,
+    pub marques: Vec<MarqueDictee>,
+    /// Noms portés par plusieurs élèves de la feuille : à pointer à la main.
+    pub ambigus: Vec<String>,
+    pub a_verifier: bool,
+    pub tous_presents: bool,
+    /// Des élèves de la feuille sont exclus de l'assistant : ils se pointent à la main.
+    pub hors_ia: bool,
+}
+
+const fn code_refus(r: Refus) -> &'static str {
+    match r {
+        Refus::Instruction => "instruction",
+        Refus::Qualification => "qualification",
+        Refus::Motif => "motif",
+    }
 }
 
 /// La date désignée, à partir du jour de l'établissement.
@@ -170,13 +202,7 @@ impl PgEnt {
         };
         let d = match extraire_declaration(texte, &liste) {
             Ok(d) => d,
-            Err(r) => {
-                return Ok(vide(Some(match r {
-                    Refus::Instruction => "instruction",
-                    Refus::Qualification => "qualification",
-                    Refus::Motif => "motif",
-                })))
-            }
+            Err(r) => return Ok(vide(Some(code_refus(r)))),
         };
         let mut rangs = d.eleves.certains.clone();
         rangs.extend(d.eleves.ambigus.iter().flatten());
@@ -218,6 +244,97 @@ impl PgEnt {
             fin,
             moment: d.moment.code(),
             ..vide(None)
+        })
+    }
+
+    /// Lit un appel dicté contre la feuille `appel_id`. Aucune écriture : la personne reporte puis valide elle-même.
+    /// L'accès à la feuille est celui de l'écran d'appel.
+    pub async fn ia_dicter_appel(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        appel_id: Uuid,
+        texte: &str,
+    ) -> Result<PropositionAppel, EntDbError> {
+        self.ia_exiger_personnel(etab, acteur, role).await?;
+        if texte.trim().is_empty() || texte.chars().count() > TEXTE_MAX {
+            return Err(refus("phrase vide ou trop longue"));
+        }
+        let appel = self.appel_v2_lu(etab, appel_id, acteur, role).await?;
+        if appel.etat != "en_cours" {
+            return Err(conflit(
+                "l'appel est déjà fait : corrigez la ligne à l'écran",
+            ));
+        }
+        let ids: Vec<Uuid> = appel.lignes.iter().map(|l| l.eleve_id).collect();
+        let exclus = self.ia_exclus_parmi(etab, &ids).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let eleves: Vec<(Uuid, String, String)> = sqlx::query_as(
+            "SELECT id, prenom, nom FROM ent_eleve
+              WHERE etablissement_id = $1 AND id = ANY($2) ORDER BY nom, prenom, id",
+        )
+        .bind(etab)
+        .bind(&ids)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let eleves: Vec<_> = eleves
+            .into_iter()
+            .filter(|e| !exclus.contains(&e.0))
+            .collect();
+        let liste: Vec<Personne<'_>> = eleves
+            .iter()
+            .map(|e| Personne {
+                prenom: &e.1,
+                nom: &e.2,
+            })
+            .collect();
+        let hors_ia = !exclus.is_empty();
+        let a = match extraire_appel(texte, &liste) {
+            Ok(a) => a,
+            Err(r) => {
+                return Ok(PropositionAppel {
+                    refus: Some(code_refus(r)),
+                    hors_ia,
+                    ..Default::default()
+                })
+            }
+        };
+        let nom = |r: usize| eleves.get(r).map(|e| format!("{} {}", e.1, e.2));
+        Ok(PropositionAppel {
+            refus: None,
+            marques: a
+                .marques
+                .iter()
+                .filter_map(|(r, m)| {
+                    let e = eleves.get(*r)?;
+                    let (etat, minutes) = match m {
+                        Marque::Absent => ("absent", None),
+                        Marque::Retard(n) => ("retard", n.map(i32::from)),
+                    };
+                    Some(MarqueDictee {
+                        eleve_id: e.0,
+                        nom: format!("{} {}", e.1, e.2),
+                        etat,
+                        minutes,
+                    })
+                })
+                .collect(),
+            ambigus: a
+                .ambigus
+                .iter()
+                .map(|g| {
+                    g.iter()
+                        .filter_map(|r| nom(*r))
+                        .collect::<Vec<_>>()
+                        .join(" ou ")
+                })
+                .collect(),
+            a_verifier: a.a_verifier,
+            tous_presents: a.tous_presents,
+            hors_ia,
         })
     }
 

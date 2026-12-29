@@ -392,6 +392,16 @@ impl ApiClient {
             .await
     }
 
+    /// `POST /ia/assiduite/appel` : ce que l'ENT lit dans l'appel dicté. Rien n'est écrit.
+    pub async fn ia_dicter_appel(
+        &self,
+        appel_id: uuid::Uuid,
+        texte: String,
+    ) -> Result<PropositionAppelIaDto, ApiError> {
+        let b = corps(&DicterAppelIaBody { appel_id, texte })?;
+        self.appel(Methode::Post, "/ia/assiduite/appel", b).await
+    }
+
     /// `POST /ia/brouillons` : prépare la carte à confirmer.
     pub async fn ia_preparer_brouillon(
         &self,

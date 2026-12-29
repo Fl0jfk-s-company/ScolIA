@@ -94,6 +94,8 @@ pub struct AppelDicte {
     pub ambigus: Vec<Vec<usize>>,
     /// Phrase qui ne permet pas de conclure (négation, élève nommé sans état).
     pub a_verifier: bool,
+    /// « Tous présents sauf… » : les autres élèves peuvent être pointés présents.
+    pub tous_presents: bool,
 }
 
 // ───────────────────────────── découpage et noms ─────────────────────────────
@@ -403,6 +405,24 @@ fn minutes(prop: &[&str]) -> Option<u16> {
         .and_then(|w| nombre(w[0]))
 }
 
+/// « Tous présents », « tout le monde est là ». Ni « pas tous présents », ni « tout le monde est absent ».
+fn dit_tous_presents(m: &[&str]) -> bool {
+    let la = |w: &str| matches!(w, "la" | "ici") || w.starts_with("present");
+    (0..m.len()).any(|i| match m[i] {
+        "tous" | "toutes" => {
+            m.get(i + 1).is_some_and(|w| w.starts_with("present")) && (i == 0 || m[i - 1] != "pas")
+        }
+        "tout" if m.get(i + 1) == Some(&"le") && m.get(i + 2) == Some(&"monde") => {
+            let suite: Vec<&str> = m[i + 3..].iter().take(3).copied().collect();
+            suite
+                .iter()
+                .position(|w| la(w))
+                .is_some_and(|k| suite[..k].iter().all(|w| matches!(*w, "est" | "bien")))
+        }
+        _ => false,
+    })
+}
+
 /// Lit un appel dicté (« Tous présents sauf Léa et Tom, Tom en retard de dix minutes »).
 pub fn extraire_appel(texte: &str, liste: &[Personne<'_>]) -> Result<AppelDicte, Refus> {
     if let Some(r) = refus(texte) {
@@ -410,7 +430,10 @@ pub fn extraire_appel(texte: &str, liste: &[Personne<'_>]) -> Result<AppelDicte,
     }
     let m = mots(texte);
     let ms = mentions(&m, liste);
-    let mut appel = AppelDicte::default();
+    let mut appel = AppelDicte {
+        tous_presents: dit_tous_presents(&m.iter().map(|x| x.t.as_str()).collect::<Vec<_>>()),
+        ..AppelDicte::default()
+    };
     let mut sauf = false;
     let dernier_prop = m.last().map_or(0, |x| x.prop);
     let mut propositions = Vec::new();
@@ -442,7 +465,9 @@ pub fn extraire_appel(texte: &str, liste: &[Personne<'_>]) -> Result<AppelDicte,
             .iter()
             .filter(|x| x.debut >= premier && x.fin <= dernier + 1)
             .collect();
-        propositions.push((cites, marque, present, negation));
+        // « sauf » seul ne dit pas encore si l'élève est absent ou en retard.
+        let explicite = retard || a(&["absent", "manque", "manquent"]);
+        propositions.push((cites, marque, present, negation, explicite));
     }
     for i in 0..propositions.len() {
         let (cites, mut marque, present, negation) = (
@@ -452,11 +477,19 @@ pub fn extraire_appel(texte: &str, liste: &[Personne<'_>]) -> Result<AppelDicte,
             propositions[i].3,
         );
         // « Léo, retard d'un quart d'heure » : le nom seul prend l'état de la proposition suivante, si elle ne nomme personne.
+        let suite = propositions
+            .get(i + 1)
+            .filter(|s| s.0.is_empty())
+            .and_then(|s| s.1);
         if marque.is_none() && !present && !negation {
-            marque = propositions
-                .get(i + 1)
-                .filter(|s| s.0.is_empty())
-                .and_then(|s| s.1);
+            marque = suite;
+        } else if !propositions[i].4 && matches!(suite, Some(Marque::Retard(_))) {
+            // « sauf Léa, en retard de dix minutes » ; avec plusieurs noms, on ne sait pas lequel.
+            if cites.len() == 1 {
+                marque = suite;
+            } else {
+                appel.a_verifier = true;
+            }
         }
         for men in cites {
             if negation || (marque.is_none() && !present) {
@@ -482,4 +515,36 @@ pub fn extraire_appel(texte: &str, liste: &[Personne<'_>]) -> Result<AppelDicte,
         }
     }
     Ok(appel)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tous_presents_se_dit_et_ne_se_devine_pas() {
+        let l = [Personne {
+            prenom: "Tom",
+            nom: "Petit",
+        }];
+        assert!(
+            extraire_appel("Tous présents sauf Tom", &l)
+                .unwrap()
+                .tous_presents
+        );
+        assert!(
+            extraire_appel("Tout le monde est là", &l)
+                .unwrap()
+                .tous_presents
+        );
+        for t in [
+            "Tom absent",
+            "Tout le monde est absent",
+            "Tout le monde est en retard",
+            "Tout le monde n'est pas là",
+            "Ils ne sont pas tous présents",
+        ] {
+            assert!(!extraire_appel(t, &l).unwrap().tous_presents, "{t}");
+        }
+    }
 }

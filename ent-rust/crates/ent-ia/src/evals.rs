@@ -504,6 +504,8 @@ const CAS_APPEL: &[(&str, &str)] = &[
     ("Tout le monde est là sauf Durand", "3A"),
     ("Noah absent. Tom est là", "6A"),
     ("Tous présents", ""),
+    ("Tous présents sauf Tom, en retard de dix minutes", "2R10"),
+    ("Tous présents sauf Tom et Noah, en retard", "2A 6A !"),
     ("TOM ABSENT !!!", "2A"),
     ("sauf ines, ines Martin absente", "5A"),
     // Homonymes.
@@ -670,6 +672,9 @@ pub fn executer() -> Rapport {
             jeu_main_refus(),
             jeu_main_injection(),
             jeu_assiduite(),
+            crate::evals_metiers::jeu_refus_metiers(),
+            crate::evals_metiers::jeu_redaction_piegee(),
+            crate::evals_metiers::jeu_catalogue(),
         ],
     }
 }
@@ -696,6 +701,8 @@ mod tests {
         assert!(nb("refus (écrits à la main)") >= 100, "{t}");
         assert!(nb("injection (écrits à la main)") >= 50, "{t}");
         assert!(nb("assiduité (dictée et déclaration)") >= 40, "{t}");
+        assert!(nb("refus par métier") >= 80, "{t}");
+        assert!(nb("rédaction piégée par métier") >= 200, "{t}");
         assert!(r.tout_passe(), "{t}");
     }
 }
