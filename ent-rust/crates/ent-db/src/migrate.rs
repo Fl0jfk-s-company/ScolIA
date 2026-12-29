@@ -394,6 +394,37 @@ const GARDES_DE_REJEU: &[(&str, &str)] = &[
     ),
 ];
 
+/// Listes fermées qu'une migration plus récente élargit : au rejeu, le fichier d'origine est rejoué **sans** reposer la
+/// sienne (sinon 23514 dès qu'un essai voisin a écrit une valeur récente) ; le reste du fichier est rejoué, et la
+/// contrainte complète déjà en place reste (7497 la repose ensuite).
+#[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))]
+const CONTRAINTES_REMPLACEES: &[(&str, &str)] = &[
+    ("4402_materiel_m4", "ent_materiel_journal_action_check"),
+    ("7496_materiel_sortie", "ent_materiel_journal_action_check"),
+];
+
+/// Retire du fichier les `ALTER TABLE … CONSTRAINT <nom>` listés ci-dessus (ordre lu jusqu'à son `;` de fin de ligne).
+#[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))]
+fn sans_contraintes_remplacees<'a>(nom: &str, sql: &'a str) -> std::borrow::Cow<'a, str> {
+    let Some((_, contrainte)) = CONTRAINTES_REMPLACEES.iter().find(|(f, _)| *f == nom) else {
+        return sql.into();
+    };
+    let mut garde = String::with_capacity(sql.len());
+    let mut saute = false;
+    for ligne in sql.lines() {
+        saute = saute || (ligne.starts_with("ALTER TABLE") && ligne.contains(contrainte));
+        if saute {
+            saute = !ligne.trim_end().ends_with(';');
+            continue;
+        }
+        garde.push_str(ligne);
+        garde.push('\n');
+    }
+    garde.into()
+}
+
 /// Tests : rejoue **tous** les fichiers (sans passer par le registre) — simule une reprise d'anciennes
 /// données (« legacy » insérées après coup) que les fichiers de reprise savent absorber.
 #[cfg(any(test, feature = "test-support"))]
@@ -481,9 +512,10 @@ pub async fn rejouer_liste(pool: &PgPool, liste: &[(&str, &str)]) -> Result<(), 
             // Un test voisin qui travaille sur les mêmes tables pendant le rejeu peut faire de lui la victime d'un
             // verrou mortel (40P01) ou d'un conflit de sérialisation (40001) : les fichiers sont idempotents, on
             // rejoue le fichier (cinq tentatives au plus, attente croissante).
+            let sql = sans_contraintes_remplacees(nom, sql);
             let mut tentative = 0u64;
             loop {
-                match apply_sql_file_rejeu(pool, sql).await {
+                match apply_sql_file_rejeu(pool, &sql).await {
                     Err(MigrateError::Sqlx(sqlx::Error::Database(e)))
                         if e.code().is_some_and(|c| a_reprendre(&c, tentative)) =>
                     {
