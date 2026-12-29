@@ -52,10 +52,12 @@ async fn ex15_ceremonie_accord_opposition_liste() {
     let c2 = ent.examens_ceremonie_creer_for_actor(etab, adm, "administratif", n()).await.unwrap();
     assert!(refus(ent.examens_ceremonie_inviter_laureats_for_actor(etab, adm, "administratif", c2, "dnb", &session).await), "aucun lauréat");
     for (e, decision) in [(lea, "admis"), (tom, "ajourne")] {
-        sqlx::query("INSERT INTO ent_exa_resultat_officiel (id, etablissement_id, eleve_id, examen_code, session_libelle, decision, date_resultat, source, saisi_par, publie_le, publie_par) \
-                     VALUES (gen_random_uuid(), $1, $2, 'dnb', $3, $4, ent_aujourdhui_etab($1), 'saisie', $5, now(), $5)")
+        sqlx::query("INSERT INTO ent_exa_resultat_officiel (id, etablissement_id, eleve_id, examen_code, session_libelle, decision, date_resultat, source, saisi_par) \
+                     VALUES (gen_random_uuid(), $1, $2, 'dnb', $3, $4, ent_aujourdhui_etab($1), 'saisie', $5)")
             .bind(etab).bind(e).bind(&session).bind(decision).bind(adm).execute(ent.pool_verif()).await.unwrap();
     }
+    sqlx::query("UPDATE ent_exa_resultat_officiel SET publie_le = now(), publie_par = $3 WHERE etablissement_id = $1 AND session_libelle = $2")
+        .bind(etab).bind(&session).bind(adm).execute(ent.pool_verif()).await.unwrap();
     assert!(interdit(ent.examens_ceremonie_inviter_laureats_for_actor(etab, cpe, "cpe", c2, "dnb", &session).await));
     assert_eq!(ent.examens_ceremonie_inviter_laureats_for_actor(etab, adm, "administratif", c2, "dnb", &session).await.unwrap(), 1);
     assert_eq!(ent.examens_ceremonie_inviter_laureats_for_actor(etab, adm, "administratif", c2, "dnb", &session).await.unwrap(), 0, "idempotent");

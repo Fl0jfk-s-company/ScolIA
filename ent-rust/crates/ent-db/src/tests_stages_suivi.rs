@@ -94,8 +94,13 @@ async fn lien_tuteur_signalements_et_evaluation_de_pfmp() {
     .fetch_one(&pool)
     .await
     .unwrap();
+    let dir = Acteur {
+        etablissement_id: etab,
+        user_id: cast.direction.user_id,
+        role: "direction",
+    };
     let r = ent
-        .stages_message_tuteurs_for_actor(&adm, periode, "Accueil du 12", "Merci de votre accueil.")
+        .stages_message_tuteurs_for_actor(&dir, periode, "Accueil du 12", "Merci de votre accueil.")
         .await
         .unwrap();
     assert_eq!((r.envoyes, r.non_envoyes), (1, 0));
@@ -105,7 +110,7 @@ async fn lien_tuteur_signalements_et_evaluation_de_pfmp() {
         .iter()
         .any(|(_, _, t)| t.contains("Merci de votre accueil.")));
     assert!(ent
-        .stages_message_tuteurs_for_actor(&adm, periode, "Accueil du 12", "Merci de votre accueil.")
+        .stages_message_tuteurs_for_actor(&dir, periode, "Accueil du 12", "Merci de votre accueil.")
         .await
         .is_err());
     assert!(ent
