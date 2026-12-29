@@ -153,3 +153,40 @@ async fn nuits_mois_gardes_et_droits() {
         assert!(sqlx::query(sql).bind(b.etab).execute(b.ent.pool_verif()).await.is_err(), "{sql}");
     }
 }
+
+#[tokio::test]
+async fn exclu_de_l_internat_retire_de_la_liste_de_la_nuit() {
+    let Some(b) = banc().await else { return };
+    let nuit = NaiveDate::from_ymd_opt(2026, 3, 10).unwrap();
+    let poser = |eleve: Uuid, etat: &'static str, service: Option<&'static str>| {
+        sqlx::query(
+            "INSERT INTO ent_dis_etat_attendu (id, etablissement_id, eleve_id, source_type, source_id, etat, service, debut, fin) \
+             VALUES ($1,$2,$3,'sanction',$4,$5,$6,$7,$7)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(b.etab)
+        .bind(eleve)
+        .bind(Uuid::new_v4())
+        .bind(etat)
+        .bind(service)
+        .bind(nuit)
+        .execute(b.ent.pool_verif())
+    };
+    poser(b.a[0], "exclu_etablissement", None).await.unwrap();
+    poser(b.a[1], "exclu_service", Some("internat")).await.unwrap();
+    // La demi-pension et la classe ne touchent pas la nuit.
+    poser(b.a[2], "exclu_service", Some("demi_pension")).await.unwrap();
+    poser(b.a[3], "exclu_classe", None).await.unwrap();
+    let lignes: Vec<(Uuid, String, Option<String>)> =
+        sqlx::query_as("SELECT eleve_id, statut, motif_code FROM ent_internat_attendu_calcule($1, $2)")
+            .bind(b.etab)
+            .bind(nuit)
+            .fetch_all(b.ent.pool_verif())
+            .await
+            .unwrap();
+    let de = |e: Uuid| lignes.iter().find(|l| l.0 == e).map(|l| (l.1.as_str(), l.2.as_deref())).unwrap();
+    assert_eq!(de(b.a[0]), ("retire", Some("exclusion_internat")));
+    assert_eq!(de(b.a[1]), ("retire", Some("exclusion_internat")));
+    assert_eq!(de(b.a[2]).0, "attendu");
+    assert_eq!(de(b.a[3]).0, "attendu");
+}

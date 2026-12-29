@@ -523,6 +523,22 @@ pub(crate) async fn affecter_tx(
     .await
     .map_err(db)?;
 
+    // Éloignement de la vie scolaire (13/D9) : jamais levé par une dérogation de l'internat.
+    let occupants: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT eleve_id FROM ent_internat_affectation
+          WHERE etablissement_id = $1 AND chambre_id = $2 AND eleve_id <> $3 AND (fin IS NULL OR fin >= $4)",
+    )
+    .bind(etab)
+    .bind(d.chambre_id)
+    .bind(d.eleve_id)
+    .bind(d.debut)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    if crate::eloignements::eloignes_parmi(conn, etab, d.eleve_id, &occupants, "chambre").await? > 0 {
+        return Err(crate::eloignements::refus());
+    }
+
     let ctx = ContexteAffectation {
         regime,
         sejour_id,
