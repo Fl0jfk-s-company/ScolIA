@@ -26,6 +26,7 @@ pub fn routes() -> Router<AppState> {
         .route("/agenda", get(vue))
         // Lot AG9 : liste du jour à l'accueil.
         .route("/agenda/accueil", get(accueil_jour))
+        .route("/agenda/recherche", get(rechercher))
         // Lot AG10 : abonnement iCal de l'agenda personnel (le flux est la seule route publique).
         .route(
             "/agenda/abonnements",
@@ -190,12 +191,7 @@ async fn vue_classe(
         .map_err(map_db)
 }
 
-#[derive(Serialize)]
-struct TypeAgenda {
-    code: String,
-    libelle: String,
-    famille: String,
-}
+use ent_types::agenda::TypeAgenda;
 
 async fn types(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<TypeAgenda>>> {
     s.ent
@@ -403,6 +399,23 @@ async fn historique(
 ) -> Res<Json<Vec<FaitJournal>>> {
     s.ent
         .agenda_historique(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+#[derive(serde::Deserialize)]
+struct Recherche {
+    q: String,
+}
+
+async fn rechercher(
+    State(s): State<AppState>,
+    se: EntSession,
+    axum::extract::Query(r): axum::extract::Query<Recherche>,
+) -> Res<Json<Vec<ent_types::agenda::ElementAgenda>>> {
+    s.ent
+        .agenda_rechercher(se.etablissement_id, se.user_id, &r.q, domain_eleve::horloge::jour_paris())
         .await
         .map(Json)
         .map_err(map_db)

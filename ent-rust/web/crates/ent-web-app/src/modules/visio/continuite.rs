@@ -422,9 +422,7 @@ fn PlanOuvert(detail: PlanContinuiteDetail, version: RwSignal<u32>) -> impl Into
         spawn_local(async move {
             let r = (!r.is_empty()).then_some(r);
             dire(
-                session::client()
-                    .continuite_publier(id, r.as_deref())
-                    .await,
+                session::client().continuite_publier(id, r.as_deref()).await,
                 "Plan publié aux personnels.",
                 true,
             );

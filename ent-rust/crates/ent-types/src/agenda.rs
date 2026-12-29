@@ -8,6 +8,14 @@ use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+/// Un type d'événement proposé à la saisie.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TypeAgenda {
+    pub code: String,
+    pub libelle: String,
+    pub famille: String,
+}
+
 /// Types d'événements intégrés : (code, libellé, famille).
 pub const TYPES_INTEGRES: &[(&str, &str, &str)] = &[
     ("reunion", "Réunion", "reunion"),

@@ -81,6 +81,7 @@ pub struct SousGroupeSalleVisio {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct PresenceVisioProposee {
     pub eleve_id: Uuid,
+    pub nom: String,
     /// `present`, `retard`, `sorti_tot` ou `jamais_connecte`.
     pub statut: String,
     pub minutes: i32,

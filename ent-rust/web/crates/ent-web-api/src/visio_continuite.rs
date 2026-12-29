@@ -136,8 +136,12 @@ impl ApiClient {
     }
 
     pub async fn continuite_valider(&self, plan: Uuid) -> Result<(), ApiError> {
-        self.continuite_geste(Methode::Post, format!("{BASE}/plan/{plan}/valider"), json!({}))
-            .await
+        self.continuite_geste(
+            Methode::Post,
+            format!("{BASE}/plan/{plan}/valider"),
+            json!({}),
+        )
+        .await
     }
 
     pub async fn continuite_publier(

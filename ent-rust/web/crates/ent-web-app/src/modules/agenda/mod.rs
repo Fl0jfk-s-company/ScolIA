@@ -10,6 +10,7 @@ pub mod abonnement;
 pub mod accueil_jour;
 pub mod campagnes;
 pub mod creneau;
+mod gestion;
 pub mod modele;
 pub mod programmes;
 pub mod rdv;
@@ -181,6 +182,7 @@ pub fn PageMonAgenda() -> impl IntoView {
                 view! { <SemaineAgenda vue=vue lundi=l ouvrir=ouvrir/> }.into_any()
             }
         }}
+        <gestion::Rechercher ouvrir=ouvrir/>
         {move || {
             moteur.get().a("agenda.semaine.gerer").then(|| view! { <FormulaireSemaine recharger=recharger/> })
         }}
@@ -496,6 +498,9 @@ fn GestionOrganisateur(
                 </details>
             })}
             {brouillon.then(|| view! { <PublicationEvenement id=id ecriture=ecriture/> })}
+            {actif.then(|| view! { <gestion::ModificationFormulaire d=d.clone() ecriture=ecriture/> })}
+            <gestion::Dupliquer id=id ecriture=ecriture/>
+            <gestion::Historique id=id/>
             {actif.then(|| view! { <AnnulationFormulaire id=id ecriture=ecriture/> })}
         </section>
     }
@@ -627,11 +632,21 @@ fn FormulaireEvenement(
     let lieu = RwSignal::new(String::new());
     let confidentialite = RwSignal::new("participants".to_string());
     let erreur = RwSignal::new(None::<String>);
+    let repeter = RwSignal::new(false);
+    let jusquau = RwSignal::new(String::new());
+    let toutes_les = RwSignal::new("1".to_string());
     let ecriture = Ecriture::nouveau(Callback::new(move |_| recharger.run(())));
-    let options_type: Vec<(String, String)> = ent_types::agenda::TYPES_INTEGRES
-        .iter()
-        .map(|(c, l, _)| (c.to_string(), l.to_string()))
-        .collect();
+    // Les types de l'établissement ; à défaut de réponse, les types intégrés.
+    let types = LocalResource::new(|| async { session::client().agenda_types().await });
+    let options_type = move || -> Vec<(String, String)> {
+        match types.get() {
+            Some(Ok(l)) => l.into_iter().map(|t| (t.code, t.libelle)).collect(),
+            _ => ent_types::agenda::TYPES_INTEGRES
+                .iter()
+                .map(|(c, l, _)| (c.to_string(), l.to_string()))
+                .collect(),
+        }
+    };
     view! {
         <RetourEcriture ecriture=ecriture/>
         <form
@@ -658,6 +673,20 @@ fn FormulaireEvenement(
                     confidentialite: &c,
                 }) {
                     Err(m) => erreur.set(Some(m)),
+                    Ok(n) if repeter.get_untracked() => {
+                        match gestion::composer_serie(n, &jusquau.get_untracked(), &toutes_les.get_untracked()) {
+                            Err(m) => erreur.set(Some(m)),
+                            Ok(serie) => {
+                                erreur.set(None);
+                                ecriture.lancer(async move {
+                                    let c = session::client().agenda_creer_serie(&serie).await?;
+                                    ouvert.set(false);
+                                    ouvrir.run(c.id);
+                                    Ok(format!("{} brouillons créés : publiez-les depuis le détail.", c.nb_occurrences))
+                                });
+                            }
+                        }
+                    }
                     Ok(n) => {
                         erreur.set(None);
                         ecriture.lancer(async move {
@@ -670,13 +699,26 @@ fn FormulaireEvenement(
                 }
             }
         >
-            <Selection id="agd-type" libelle="Type" valeur=type_code options=options_type/>
+            {move || view! { <Selection id="agd-type" libelle="Type" valeur=type_code options=options_type()/> }}
             <ChampTexte id="agd-titre" libelle="Titre" valeur=titre requis=true/>
             <ChampTexte id="agd-jour" libelle="Jour" genre="date" valeur=jour requis=true/>
             <ChampTexte id="agd-jour-fin" libelle="Dernier jour (si plusieurs jours)" genre="date" valeur=jour_fin/>
             <ChampTexte id="agd-h-debut" libelle="Heure de début (vide : journée entière)" genre="time" valeur=h_debut/>
             <ChampTexte id="agd-h-fin" libelle="Heure de fin" genre="time" valeur=h_fin/>
             <ChampTexte id="agd-lieu" libelle="Lieu" valeur=lieu/>
+            <Case id="agd-repeter" libelle="Répéter chaque semaine, le même jour" coche=repeter/>
+            {move || repeter.get().then(|| view! {
+                <ChampTexte id="agd-jusquau" libelle="Jusqu'au" genre="date" valeur=jusquau/>
+                <Selection
+                    id="agd-toutes-les"
+                    libelle="Fréquence"
+                    valeur=toutes_les
+                    options=vec![
+                        ("1".to_string(), "Chaque semaine".to_string()),
+                        ("2".to_string(), "Une semaine sur deux".to_string()),
+                    ]
+                />
+            })}
             <Selection
                 id="agd-confidentialite"
                 libelle="Visibilité"

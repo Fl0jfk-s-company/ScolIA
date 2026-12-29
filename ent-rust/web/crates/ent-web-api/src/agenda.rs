@@ -5,11 +5,11 @@ use chrono::NaiveDate;
 use ent_types::agenda::{
     AjouterHoteCampagne, AnnulationEvenement, AnnulationReservation, ApercuPublication, AttenteVue,
     CampagneOuverteVue, CampagneVue, ChoixCreneau, CreneauCampagneVue, CreneauSemaine,
-    DemandePublication, DemanderRdv, EvenementCree, EvenementDetail, GenererCreneaux, HoteRdvVue,
-    InscrireAttente, MarquerRdv, ModifEvenement, MotifRdv, NouvelEvenement, NouvelleCampagne,
-    NouvelleReservation, PlanningSalle, ProposerCreneaux, ProposerRdv, RapportReservation, RdvVue,
-    RechercheSalle, ReponseCoupon, ReponseInvitation, ReservationVue, ReserverCreneau, SalleDispo,
-    VueAgenda,
+    DemandePublication, DemanderRdv, ElementAgenda, EvenementCree, EvenementDetail, FaitJournal,
+    GenererCreneaux, HoteRdvVue, InscrireAttente, MarquerRdv, ModifEvenement, MotifRdv,
+    NouvelEvenement, NouvelleCampagne, NouvelleReservation, NouvelleSerie, PlanningSalle,
+    ProposerCreneaux, ProposerRdv, RapportReservation, RdvVue, RechercheSalle, ReponseCoupon,
+    ReponseInvitation, ReservationVue, ReserverCreneau, SalleDispo, TypeAgenda, VueAgenda,
 };
 use ent_types::agenda::{
     ContexteLieux, DecisionReservation, LieuResume, ModificationReservation, RegleLieu,
@@ -138,6 +138,63 @@ impl ApiClient {
             Some(corps(r)?),
         )
         .await
+    }
+
+    /// `GET /agenda/recherche?q=` : mes événements d'un an autour d'aujourd'hui, par titre ou lieu.
+    pub async fn agenda_rechercher(&self, q: &str) -> Result<Vec<ElementAgenda>, ApiError> {
+        let q = crate::encoder_requete(q);
+        self.appel(Methode::Get, &format!("/agenda/recherche?q={q}"), None)
+            .await
+    }
+
+    /// `POST /agenda/series` : crée les occurrences en brouillon.
+    pub async fn agenda_creer_serie(&self, s: &NouvelleSerie) -> Result<EvenementCree, ApiError> {
+        self.appel(Methode::Post, "/agenda/series", Some(corps(s)?))
+            .await
+    }
+
+    /// `POST /agenda/evenements/{id}/dupliquer` : un brouillon à une autre date.
+    pub async fn agenda_dupliquer(
+        &self,
+        id: Uuid,
+        jour: NaiveDate,
+    ) -> Result<EvenementCree, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/evenements/{id}/dupliquer"),
+            Some(serde_json::json!({ "jour": jour })),
+        )
+        .await
+    }
+
+    pub async fn agenda_historique(&self, id: Uuid) -> Result<Vec<FaitJournal>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/agenda/evenements/{id}/historique"),
+            None,
+        )
+        .await
+    }
+
+    /// Les types d'événements : intégrés et locaux de l'établissement.
+    pub async fn agenda_types(&self) -> Result<Vec<TypeAgenda>, ApiError> {
+        self.appel(Methode::Get, "/agenda/types", None).await
+    }
+
+    /// Ajouter un type local (réglage d'établissement).
+    pub async fn agenda_creer_type(
+        &self,
+        code: &str,
+        libelle: &str,
+        famille: &str,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            "/agenda/types",
+            Some(serde_json::json!({ "code": code, "libelle": libelle, "famille": famille })),
+        )
+        .await
+        .map(|_| ())
     }
 
     /// `POST /agenda/semaine` : ajoute un créneau à la feuille de semaine (`agenda.semaine.gerer`).
