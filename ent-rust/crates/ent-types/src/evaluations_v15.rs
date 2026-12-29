@@ -234,6 +234,7 @@ pub struct NonOuvertBulletinDto {
     /// `responsable` ou `eleve`.
     pub qualite: String,
     pub destinataire: String,
+    pub destinataire_user_id: Uuid,
     /// Jours écoulés depuis la publication.
     pub jours: i64,
 }
@@ -254,6 +255,9 @@ pub struct RelanceBulletinsDto {
 pub struct RemiseBulletinBody {
     /// `responsable` ou `eleve`.
     pub qualite: String,
+    /// Le destinataire servi ; absent : tous ceux de cette qualité. Des parents séparés se suivent chacun à part.
+    #[serde(default)]
+    pub user_id: Option<Uuid>,
     pub remis_le: chrono::NaiveDate,
 }
 

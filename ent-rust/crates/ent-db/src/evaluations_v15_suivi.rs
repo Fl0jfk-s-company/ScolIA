@@ -34,7 +34,8 @@ const NON_OUVERTS: &str = "
       LEFT JOIN ent_user u ON u.id = d.user_id
      WHERE NOT EXISTS (SELECT 1 FROM eva_v15_ouverture o WHERE o.bulletin_id = c.id AND o.user_id = d.user_id)
        AND NOT EXISTS (SELECT 1 FROM eva_v15_remise r
-                        WHERE r.etablissement_id = $1 AND r.bulletin_id = c.id AND r.qualite = d.qualite)
+                        WHERE r.etablissement_id = $1 AND r.bulletin_id = c.id AND r.qualite = d.qualite
+                          AND (r.user_id IS NULL OR r.user_id = d.user_id))
      ORDER BY e.nom, e.prenom, d.qualite";
 
 type Ligne = (Uuid, Uuid, String, String, Option<DateTime<Utc>>, String, Uuid, Option<String>);
@@ -115,7 +116,7 @@ impl PgEnt {
         let rows: Vec<Ligne> = sqlx::query_as(NON_OUVERTS).bind(etab).bind(&ids).bind(periode).fetch_all(&mut *tx).await.map_err(db)?;
         let mut lignes = Vec::new();
         let mut masques = 0u32;
-        for (bulletin_id, eleve_id, nom, prenom, publie_le, qualite, _, destinataire) in rows {
+        for (bulletin_id, eleve_id, nom, prenom, publie_le, qualite, destinataire_user_id, destinataire) in rows {
             if self.eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, eleve_id).await? {
                 masques += 1;
                 continue;
@@ -127,6 +128,7 @@ impl PgEnt {
                 eleve_prenom: prenom,
                 qualite,
                 destinataire: destinataire.unwrap_or_default(),
+                destinataire_user_id,
                 jours: publie_le.map_or(0, |p| (maintenant - p).num_days().max(0)),
             });
         }
@@ -148,6 +150,13 @@ impl PgEnt {
         self.v15_exiger_secretariat(etab, acteur, role).await?;
         let ids = self.v15_eleves_de(etab, classe, periode).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Deux clics (ou deux secrétaires) à la fois : la seconde relance attend et ne trouve plus rien à envoyer.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('eva_v15_relance:' || $1::TEXT || $2::TEXT, 0))")
+            .bind(classe)
+            .bind(periode)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         let rows: Vec<Ligne> = sqlx::query_as(NON_OUVERTS).bind(etab).bind(&ids).bind(periode).fetch_all(&mut *tx).await.map_err(db)?;
         let mut relances = 0u32;
         for (bulletin_id, eleve, _, _, publie_le, qualite, user, _) in rows {
@@ -215,11 +224,11 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
         bulletin: Uuid,
-        qualite: &str,
-        remis_le: NaiveDate,
+        b: &RemiseBulletinBody,
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
         self.v15_exiger_secretariat(etab, acteur, role).await?;
+        let (qualite, remis_le) = (b.qualite.as_str(), b.remis_le);
         if !matches!(qualite, "responsable" | "eleve") {
             return Err(refus("remis aux responsables ou à l'élève"));
         }
@@ -228,18 +237,32 @@ impl PgEnt {
         if self.eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, eleve).await? {
             return Err(introuvable());
         }
-        let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, $2)")
+        let (jour, publie, destinataire): (NaiveDate, Option<NaiveDate>, bool) = sqlx::query_as(
+            "SELECT ent_aujourdhui_etab($1, $2),
+                    (SELECT ent_aujourdhui_etab($1, publie_le) FROM ent_bulletin WHERE etablissement_id = $1 AND id = $3 AND publie_le IS NOT NULL),
+                    $4::UUID IS NULL OR EXISTS (SELECT 1 FROM eva_v15_destinataire
+                        WHERE etablissement_id = $1 AND bulletin_id = $3 AND qualite = $5 AND user_id = $4)",
+        )
             .bind(etab)
             .bind(maintenant)
+            .bind(bulletin)
+            .bind(b.user_id)
+            .bind(qualite)
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
         if remis_le > jour {
             return Err(refus("la date de remise ne peut pas être à venir"));
         }
+        if publie.is_some_and(|p| remis_le < p) {
+            return Err(refus("la date de remise ne peut pas précéder la publication"));
+        }
+        if !destinataire {
+            return Err(refus("cette personne n'est pas destinataire du bulletin"));
+        }
         sqlx::query(
-            "INSERT INTO eva_v15_remise (id, etablissement_id, bulletin_id, qualite, remis_le, saisi_par, saisi_le)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            "INSERT INTO eva_v15_remise (id, etablissement_id, bulletin_id, qualite, remis_le, saisi_par, saisi_le, user_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING",
         )
         .bind(Uuid::new_v4())
         .bind(etab)
@@ -248,6 +271,7 @@ impl PgEnt {
         .bind(remis_le)
         .bind(acteur)
         .bind(maintenant)
+        .bind(b.user_id)
         .execute(&mut *tx)
         .await
         .map_err(db)?;

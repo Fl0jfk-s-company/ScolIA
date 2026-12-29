@@ -9825,8 +9825,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .document_lisible_for_actor(etablissement_id, actor_user_id, role, document_id)
             .await?;
         // B6 : ouvrir le bulletin rangé au dossier compte comme une ouverture.
-        self.v15_noter_ouverture_document(etablissement_id, actor_user_id, doc.id).await?;
-        self.octets_du_document(role, doc).await
+        let id = doc.id;
+        let rendu = self.octets_du_document(role, doc).await?;
+        self.v15_noter_ouverture_document(etablissement_id, actor_user_id, id).await?;
+        Ok(rendu)
     }
 
     /// Le fichier d'un document dont l'appelant a **déjà** contrôlé la lecture (droit propre à son module).
@@ -18356,9 +18358,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Err(EntDbError::FichierAbsent);
         }
         let (nom, mime) = nom_fichier_document(&doc);
+        self.v15_noter_ouverture_document(etablissement_id, actor_user_id, doc.id).await?;
         // Bulletin dont ce lecteur ne doit pas lire la rubrique « accompagnements » : le lien vise une copie sans elle,
         // détruite par le passage quotidien (`passages_quotidiens::COPIES_DOCUMENTS`).
-        self.v15_noter_ouverture_document(etablissement_id, actor_user_id, doc.id).await?;
         let sans_rubrique = self
             .bulletin_du_document_sans_accompagnements(etablissement_id, role, doc.id)
             .await?;

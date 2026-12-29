@@ -462,9 +462,10 @@ fn NonOuverts(classe: Uuid, periode: Uuid) -> impl IntoView {
             })
         });
     };
-    let remis = Callback::new(move |(bulletin, qualite): (Uuid, String)| {
+    let remis = Callback::new(move |(bulletin, qualite, user): (Uuid, String, Uuid)| {
         let b = RemiseBulletinBody {
             qualite,
+            user_id: Some(user),
             remis_le: aujourdhui(),
         };
         ecriture.lancer(async move {
@@ -508,7 +509,7 @@ fn NonOuverts(classe: Uuid, periode: Uuid) -> impl IntoView {
 #[component]
 fn TableNonOuverts(
     lignes: Vec<NonOuvertBulletinDto>,
-    remis: Callback<(Uuid, String)>,
+    remis: Callback<(Uuid, String, Uuid)>,
 ) -> impl IntoView {
     view! {
         <table class="ui-tableau evs-tableau">
@@ -524,14 +525,15 @@ fn TableNonOuverts(
             <tbody>
                 {lignes.into_iter().map(|l| {
                     let nom = modele::nom_complet(&l.eleve_prenom, &l.eleve_nom);
-                    let (bulletin, qualite) = (l.bulletin_id, l.qualite.clone());
+                    let (bulletin, qualite, user) =
+                        (l.bulletin_id, l.qualite.clone(), l.destinataire_user_id);
                     view! {
                         <tr>
                             <th scope="row">{nom}</th>
                             <td>{l.destinataire}{if l.qualite == "eleve" { " (élève)" } else { " (responsable)" }}</td>
                             <td>{format!("{} jour(s)", l.jours)}</td>
                             <td>
-                                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| remis.run((bulletin, qualite.clone())))>
+                                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| remis.run((bulletin, qualite.clone(), user)))>
                                     "Remis en main propre"
                                 </Bouton>
                             </td>

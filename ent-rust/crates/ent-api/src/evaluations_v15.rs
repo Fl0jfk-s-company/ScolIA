@@ -117,7 +117,7 @@ async fn relancer(State(s): State<AppState>, session: EntSession, Query(q): Quer
 
 async fn remise(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>, Json(b): Json<RemiseBulletinBody>) -> Res<StatusCode> {
     s.ent
-        .eva_v15_noter_remise_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b.qualite, b.remis_le, Utc::now())
+        .eva_v15_noter_remise_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b, Utc::now())
         .await
         .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)
