@@ -7,12 +7,12 @@
 use chrono::NaiveDate;
 use ent_types::assiduite::{
     ApercuMasseDto, AppelV2Dto, AvisDemiJourneeDto, BilanMasseDto, CommunicationFamilleDto,
-    ContactDto, CorrigerLigneBody, CourrierAFaireDto, CourrierDto, NumeroFauxDto, DeposerJustificatifBody, DetailEpisodeDto,
-    EpisodeDto, EpisodeSansReponseDto, EpisodeVueFamilleDto, EpisodeVueProfesseurDto,
-    HistoLigneDto, IncoherenceV2Dto, JustificatifDto, LienJustificatifDto, MotifAsdDto,
-    NatureMotifDto, ParamFamilleDto, PauseRelanceDto, PointerLigneBody, QualifierEpisodeBody,
-    RectificationDto, RegleAsdDto, RequalifierEpisodeBody, SelectionMasseBody, SituationAccueilDto,
-    ValiderAppelBody,
+    ContactDto, CorrigerLigneBody, CourrierAFaireDto, CourrierDto, DeposerJustificatifBody,
+    DetailEpisodeDto, EpisodeDto, EpisodeSansReponseDto, EpisodeVueFamilleDto,
+    EpisodeVueProfesseurDto, HistoLigneDto, IncoherenceV2Dto, JustificatifDto, LienJustificatifDto,
+    MotifAsdDto, NatureMotifDto, NumeroFauxDto, ParamFamilleDto, PauseRelanceDto, PointerLigneBody,
+    QualifierEpisodeBody, RectificationDto, RegleAsdDto, RequalifierEpisodeBody,
+    SelectionMasseBody, SituationAccueilDto, ValiderAppelBody,
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -363,30 +363,53 @@ impl ApiClient {
     }
 
     /// `POST /assiduite/courriers` : prépare un courrier (rien ne part).
-    pub async fn preparer_courrier_absence(&self, eleve_id: Uuid, absence_id: Uuid, nature: &str) -> Result<CourrierDto, ApiError> {
-        let b = serde_json::json!({ "eleve_id": eleve_id, "absence_id": absence_id, "nature": nature });
-        self.appel(Methode::Post, "/assiduite/courriers", Some(b)).await
+    pub async fn preparer_courrier_absence(
+        &self,
+        eleve_id: Uuid,
+        absence_id: Uuid,
+        nature: &str,
+    ) -> Result<CourrierDto, ApiError> {
+        let b =
+            serde_json::json!({ "eleve_id": eleve_id, "absence_id": absence_id, "nature": nature });
+        self.appel(Methode::Post, "/assiduite/courriers", Some(b))
+            .await
     }
 
     /// Décide (`valider`) ou note posté (`poster`) un courrier.
     pub async fn avancer_courrier(&self, id: Uuid, geste: &str) -> Result<CourrierDto, ApiError> {
-        self.appel(Methode::Post, &format!("/assiduite/courriers/{id}/{geste}"), None).await
+        self.appel(
+            Methode::Post,
+            &format!("/assiduite/courriers/{id}/{geste}"),
+            None,
+        )
+        .await
     }
 
     /// `POST /assiduite/courriers/{id}/abandonner`.
     pub async fn abandonner_courrier(&self, id: Uuid, code: &str) -> Result<CourrierDto, ApiError> {
         let b = serde_json::json!({ "code": code });
-        self.appel(Methode::Post, &format!("/assiduite/courriers/{id}/abandonner"), Some(b)).await
+        self.appel(
+            Methode::Post,
+            &format!("/assiduite/courriers/{id}/abandonner"),
+            Some(b),
+        )
+        .await
     }
 
     /// `GET /assiduite/contacts/numeros-faux`.
     pub async fn numeros_faux(&self) -> Result<Vec<NumeroFauxDto>, ApiError> {
-        self.appel(Methode::Get, "/assiduite/contacts/numeros-faux", None).await
+        self.appel(Methode::Get, "/assiduite/contacts/numeros-faux", None)
+            .await
     }
 
     /// `POST /assiduite/contacts/{id}/numero-faux/cloturer`.
     pub async fn cloturer_numero_faux(&self, id: Uuid) -> Result<(), ApiError> {
-        self.appel(Methode::Post, &format!("/assiduite/contacts/{id}/numero-faux/cloturer"), None).await
+        self.appel(
+            Methode::Post,
+            &format!("/assiduite/contacts/{id}/numero-faux/cloturer"),
+            None,
+        )
+        .await
     }
 
     /// `GET /assiduite/relances/sans-reponse` : file « sans réponse » (J+5) et propositions (J+8).

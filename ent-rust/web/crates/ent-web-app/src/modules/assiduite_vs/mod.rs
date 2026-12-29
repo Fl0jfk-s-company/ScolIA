@@ -746,7 +746,11 @@ fn SansReponse() -> impl IntoView {
 }
 
 #[component]
-fn ListeSansReponse(l: Vec<EpisodeSansReponseDto>, eps: Vec<EpisodeDto>, ecriture: Ecriture) -> impl IntoView {
+fn ListeSansReponse(
+    l: Vec<EpisodeSansReponseDto>,
+    eps: Vec<EpisodeDto>,
+    ecriture: Ecriture,
+) -> impl IntoView {
     view! {
         <ul class="ui-liste">
             {l.into_iter()
