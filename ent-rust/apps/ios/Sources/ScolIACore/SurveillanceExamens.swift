@@ -123,6 +123,8 @@ public struct IncidentBody: Encodable, Equatable, Sendable {
 
 public struct CreeIncident: Decodable, Equatable, Sendable { public let id: String }
 
+public struct TempsCompenseBody: Encodable, Equatable, Sendable { public let minutes: Int; public let motif: String }
+
 /// Un choix (code, libellé).
 public struct ChoixExamen: Identifiable, Equatable, Sendable {
     public let code: String
@@ -257,6 +259,14 @@ public enum SurveillanceExamens {
     public static func intentionSortie(_ candidat: String, abandon: Bool) -> String { "exa-sortie:\(candidat):\(abandon)" }
     public static func intentionIncident(_ c: IncidentBody) -> String { "exa-incident:\(c.salleEpreuveId ?? ""):\(c.nature):\(c.description)" }
     public static func intentionErratumLu(_ erratumId: String) -> String { "exa-erratum-lu:\(erratumId)" }
+    public static func intentionTemps(_ salle: String, _ c: TempsCompenseBody) -> String { "exa-temps:\(salle):\(c.minutes):\(c.motif)" }
+
+    /// Nul tant que la saisie n'est pas envoyable.
+    public static func corpsTemps(minutes: String, motif: String) -> TempsCompenseBody? {
+        let t = motif.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let m = Int(minutes.trimmingCharacters(in: .whitespaces)), (1...120).contains(m), !t.isEmpty, t.count <= 400 else { return nil }
+        return TempsCompenseBody(minutes: m, motif: t)
+    }
 }
 
 public extension ApiClient {
@@ -279,6 +289,10 @@ public extension ApiClient {
 
     func reprendreSurveillance(_ surveillanceId: String, cle: String? = nil) async throws {
         _ = try await envoyer("POST", "/examens/surveillances/\(seg(surveillanceId))/reprise", corps: Data("{}".utf8), cle: cle)
+    }
+
+    func rendreTempsExamen(_ salleEpreuveId: String, _ corps: TempsCompenseBody, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/examens/salles/\(seg(salleEpreuveId))/temps-compense", corps: try Self.encodeur.encode(corps), cle: cle)
     }
 
     func erratasExamen() async throws -> [ErratumExamen] { try await get("/examens/mes-errata") }

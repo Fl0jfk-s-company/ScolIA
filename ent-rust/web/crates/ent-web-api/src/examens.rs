@@ -585,6 +585,21 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /examens/salles/{id}/temps-compense` : rend le temps perdu par une interruption.
+    pub async fn examens_temps_compenser(
+        &self,
+        salle: Uuid,
+        minutes: i32,
+        motif: &str,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/salles/{salle}/temps-compense"),
+            Some(serde_json::json!({ "minutes": minutes, "motif": motif })),
+        )
+        .await
+    }
+
     /// `POST /examens/indisponibilites` (201).
     pub async fn examens_indisponibilite(
         &self,

@@ -101,4 +101,12 @@ async fn ex4_surveillances_indisponibilites_proposition() {
     let bilan = ent.examens_surveillances_bilan_for_actor(etab, adm, "administratif", eps[0]).await.unwrap();
     assert!(bilan.iter().any(|h| h.user_id == cpe && h.surveillances == 1 && h.minutes > 0));
     assert!(interdit(ent.examens_surveillances_bilan_for_actor(etab, cpe, "cpe", eps[0]).await));
+
+    // Temps compensé après une interruption (EXA-229).
+    let fin = |s: Uuid| sqlx::query_scalar::<_, DateTime<Utc>>("SELECT fin_prevue FROM ent_exa_salle WHERE id = $1").bind(s).fetch_one(pool);
+    let avant = fin(salles[0]).await.unwrap();
+    assert!(interdit(ent.examens_temps_compenser_for_actor(etab, par, "parent", salles[0], 10, "Alarme").await));
+    assert!(refus(ent.examens_temps_compenser_for_actor(etab, cpe, "cpe", salles[0], 500, "Alarme").await));
+    ent.examens_temps_compenser_for_actor(etab, cpe, "cpe", salles[0], 10, "Alarme incendie").await.unwrap();
+    assert_eq!(fin(salles[0]).await.unwrap(), avant + Duration::minutes(10));
 }

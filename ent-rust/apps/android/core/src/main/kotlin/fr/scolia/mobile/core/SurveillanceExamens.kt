@@ -71,6 +71,9 @@ data class SortieBody(@SerialName("copie_rendue") val copieRendue: Boolean, val 
 data class CreeIncident(val id: String)
 
 @Serializable
+data class TempsCompenseBody(val minutes: Int, val motif: String)
+
+@Serializable
 data class IncidentBody(
     @SerialName("salle_epreuve_id") val salleEpreuveId: String? = null,
     val nature: String,
@@ -190,6 +193,14 @@ object SurveillanceExamens {
     fun intentionSortie(candidat: String, abandon: Boolean) = "exa-sortie:$candidat:$abandon"
     fun intentionIncident(c: IncidentBody) = "exa-incident:${c.salleEpreuveId ?: ""}:${c.nature}:${c.description}"
     fun intentionErratumLu(erratumId: String) = "exa-erratum-lu:$erratumId"
+    fun intentionTemps(salle: String, corps: TempsCompenseBody) = "exa-temps:$salle:${corps.minutes}:${corps.motif}"
+
+    /** Nul tant que la saisie n'est pas envoyable. */
+    fun corpsTemps(minutes: String, motif: String): TempsCompenseBody? {
+        val m = minutes.trim().toIntOrNull() ?: return null
+        val t = motif.trim()
+        return if (m in 1..120 && t.isNotEmpty() && t.length <= 400) TempsCompenseBody(m, t) else null
+    }
 }
 
 // ---------- Appels ----------
@@ -210,6 +221,10 @@ suspend fun ApiClient.sortieCandidat(candidatId: String, copieRendue: Boolean, a
 
 suspend fun ApiClient.signalerIncidentExamen(epreuveId: String, corps: IncidentBody, cle: String? = null): CreeIncident =
     post("/examens/epreuves/${ApiClient.seg(epreuveId)}/incidents", json.encodeToString(IncidentBody.serializer(), corps), CreeIncident.serializer(), cle = cle)
+
+suspend fun ApiClient.rendreTempsExamen(salleEpreuveId: String, corps: TempsCompenseBody, cle: String? = null) {
+    post("/examens/salles/${ApiClient.seg(salleEpreuveId)}/temps-compense", json.encodeToString(TempsCompenseBody.serializer(), corps), CorpsVide, cle = cle)
+}
 
 suspend fun ApiClient.erratasExamen(): List<ErratumExamen> =
     get("/examens/mes-errata", ListSerializer(ErratumExamen.serializer()))

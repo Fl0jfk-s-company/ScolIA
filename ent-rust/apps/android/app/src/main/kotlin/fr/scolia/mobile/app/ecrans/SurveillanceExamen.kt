@@ -49,6 +49,7 @@ import fr.scolia.mobile.core.reprendreSurveillance
 import fr.scolia.mobile.core.emargerCandidat
 import fr.scolia.mobile.core.erratasExamen
 import fr.scolia.mobile.core.mesSurveillancesExamen
+import fr.scolia.mobile.core.rendreTempsExamen
 import fr.scolia.mobile.core.signalerIncidentExamen
 import fr.scolia.mobile.core.sortieCandidat
 import kotlinx.coroutines.CancellationException
@@ -224,6 +225,20 @@ private fun SalleExamen(modele: AppModele, s: MaSurveillance) {
             HorizontalDivider()
         }
     }
+
+    Titre("Interruption de l'épreuve")
+    var minutes by remember { mutableStateOf("") }
+    var motifTemps by remember { mutableStateOf("") }
+    OutlinedTextField(minutes, { minutes = it }, label = { Text("Minutes à rendre") }, modifier = Modifier.fillMaxWidth().testTag("exa-temps-minutes"))
+    OutlinedTextField(motifTemps, { motifTemps = it }, label = { Text("Motif") }, modifier = Modifier.fillMaxWidth().testTag("exa-temps-motif"))
+    val temps = SurveillanceExamens.corpsTemps(minutes, motifTemps)
+    OutlinedButton(
+        onClick = {
+            if (temps != null) agir("${temps.minutes} min rendues.") { modele.cles.executer(SurveillanceExamens.intentionTemps(s.salleEpreuveId, temps)) { k -> client.rendreTempsExamen(s.salleEpreuveId, temps, k) }; minutes = ""; motifTemps = "" }
+        },
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("exa-temps-envoyer"),
+        enabled = temps != null,
+    ) { Text("Rendre le temps perdu") }
 
     Titre("Signaler un incident")
     SurveillanceExamens.NATURES_INCIDENT.forEach { (code, libelle) ->

@@ -99,6 +99,8 @@ private struct SalleSurveillance: View {
     @State private var descriptionIncident = ""
     @State private var confirmerIncident = false
     @State private var incidentSignale = false
+    @State private var minutesRendues = ""
+    @State private var motifInterruption = ""
 
     private func agir(_ travail: @escaping () async throws -> Void) {
         enCours = true
@@ -191,6 +193,19 @@ private struct SalleSurveillance: View {
                         }
                     }
                 }
+            }
+            Section("Interruption de l'épreuve") {
+                TextField("Minutes à rendre", text: $minutesRendues).keyboardType(.numberPad)
+                TextField("Motif", text: $motifInterruption)
+                Button("Rendre le temps perdu") {
+                    guard let corps = SurveillanceExamens.corpsTemps(minutes: minutesRendues, motif: motifInterruption) else { return }
+                    agir {
+                        try await modele.cles.executer(SurveillanceExamens.intentionTemps(surveillance.salleEpreuveId, corps)) { k in try await modele.client!.rendreTempsExamen(surveillance.salleEpreuveId, corps, cle: k) }
+                        minutesRendues = ""
+                        motifInterruption = ""
+                    }
+                }
+                .disabled(enCours || SurveillanceExamens.corpsTemps(minutes: minutesRendues, motif: motifInterruption) == nil)
             }
             Section("Signaler un incident") {
                 if incidentSignale { Text("Incident signalé à l'organisation.").font(Academie.police(.footnote)) }
