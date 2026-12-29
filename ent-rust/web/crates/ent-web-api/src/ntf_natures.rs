@@ -14,6 +14,13 @@ pub struct NatureAvis {
     pub via_brique: bool,
     pub desactivee: bool,
     pub facultative: bool,
+    /// Il existe un ancien circuit vers lequel revenir.
+    #[serde(default = "vrai")]
+    pub bascule_possible: bool,
+}
+
+fn vrai() -> bool {
+    true
 }
 
 impl ApiClient {

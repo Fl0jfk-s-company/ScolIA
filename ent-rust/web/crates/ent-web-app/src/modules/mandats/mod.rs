@@ -3,7 +3,7 @@
 //! suspension, révocation motivée, invitation à re-signer). Atteints depuis les pages « Factures » et « Comptabilité »,
 //! sans entrée de menu propre. Le serveur décide ; l'écran n'affiche jamais un IBAN complet.
 
-mod fichiers;
+pub(crate) mod fichiers;
 mod modele;
 
 use base64::Engine;

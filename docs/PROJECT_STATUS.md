@@ -3,6 +3,21 @@
 Date : 2026-11-05 (mise à jour du 2026-11-04). Branche : `ENT` (D-001).
 Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS_CALL_PROTOTYPE.md`).
 
+## Restes messagerie, conseils et services (2026-12-28, branche `claude/project-thread-u86lve`)
+- **Implémenté et testé en local** (serveur, web, cœur Android) : fils de classe et de délégués, bilan des règles, bilan de fin de cycle, suivi des plans de l'assistant, dictée sur l'appareil, heures de l'année, référentiel de diplôme. Détail et limites : `docs/socles/RESTES_MESSAGERIE_CONSEILS_SERVICES_LIVRAISON.md`.
+- **Pas encore** : compilation des écrans Android et iOS, contre-revue, CI, versement sur `ENT`.
+
+## IA des métiers, espaces, visio et pilotage (2026-12-28, branche `claude/project-thread-5avpml`)
+- **Implémenté et testé en local** : 6 fonctions de plus. **Stages** ajoutés (4 fonctions). **Pas encore** : contre-revue, CI, versement.
+
+## IA des métiers, morceau 3 (2026-12-28, branche `claude/project-thread-5avpml`)
+- **Implémenté et testé en local** : 18 fonctions pour les finances, les paiements, la conformité, la restauration, l'internat, les voyages, le périscolaire et le matériel.
+- **Pas encore** : contre-revue, CI, versement sur `ENT`. Détail : `docs/socles/IA_METIERS_1_LIVRAISON.md`.
+
+## IA des métiers, morceau 2 (2026-12-28, branche `claude/project-thread-5avpml`)
+- **Implémenté et testé en local** : 16 fonctions pour le cahier de textes, les évaluations, les compétences, les bulletins, les automatisations, l'orientation, le CDI et les instances (mêmes règles que le morceau 1 ; écrans web et mobiles communs).
+- **Pas encore** : contre-revue, CI, versement sur `ENT`. Détail : `docs/socles/IA_METIERS_1_LIVRAISON.md`.
+
 ## IA des métiers, morceau 1 (2026-12-27, branche `claude/project-thread-5avpml`)
 - **Implémenté** : 20 fonctions d'assistant pour documents, assiduité, discipline, sûreté, absences des personnels, messagerie, annonces, formulaires ; lectures sans modèle ouvertes au personnel, brouillons fermés par défaut et simulés ; web, Android, iOS.
 - **Pas encore** : écriture dans les modules, familles, dictée, jeux d'évaluation, compilation iOS, contre-revue, CI, versement sur `ENT`. Détail : `docs/socles/IA_METIERS_1_LIVRAISON.md`.
@@ -27,6 +42,12 @@ Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS
 - **Implémenté et testé en local** : personne ne fixe son profil de cotisation ni une variable sur sa propre paie ; un refus du CPE à l'internat ne se contourne plus par une nouvelle annonce ; la fusion de deux fournisseurs est proposée par une personne et confirmée par une autre (migration 6462, réglage) ; cercle de protection ouvert par le chef d'établissement, complété par une autre personne ; extrait RGPD : mandat prouvé par l'écrit, vérification et assemblage par deux personnes (migration 6463, réglage) ; auteur au journal des fournisseurs de connexion.
 - **Trouvé en relisant ce qui est entré dans `ENT` depuis le 22 décembre, et corrigé** : les adresses d'agenda (emploi du temps, travail à faire) se taisent quand l'accès du compte est suspendu ou fermé ; la confirmation d'une fusion et le scellement d'un exercice exigent la présence du titulaire sur mobile ; un geste sensible mobile est refusé si la session n'a pas pu être contrôlée.
 - **Pas encore** : contre-revue, CI, versement sur `ENT`.
+
+## Ce qui était figé devient réglable (2026-12-28, branche `claude/project-thread-px2fxm`)
+- **Implémenté** : écran des règles de sortie par niveau et par régime (`/web/portail/regles`) ; deux réglages du portail, éteints par défaut (« sans réponse de la famille, la règle s'applique », « un élève majeur sort librement ») ; écran des punitions et des catégories de faits (`/web/discipline/catalogue`) ; choix des interlocuteurs proposés par « Parler à quelqu'un » (web, Android, iOS) ; justificatifs et alertes d'absences ouverts à tout rôle qui a le droit `absences.justifier` ; liens depuis les réglages de l'établissement.
+- **Corrigé au passage** : une classe de Première ou de Seconde (« 1A », « 2nde3 ») était lue « 1e » ou « 2e », les règles de sortie de ces niveaux ne s'appliquaient jamais.
+- **Contre-revue faite** : « aucune sortie » pour un niveau ou un régime l'emporte sur « majeur libre » ; les classes d'école, de CAP ou de BTS suivent le niveau auquel elles sont rattachées ; la famille lit la même chose que le portail ; un élève protégé reste caché à un autre profil qui a reçu `absences.justifier`.
+- **Pas encore** : CI complète (Android complet et iOS ne sont compilés que là), versement sur `ENT`.
 
 ## Correction de sécurité « famille restreinte » (2026-12-22, branche `claude/project-thread-ngsacv`)
 - **Implémenté et testé en local** : garde unique du responsable interdit ou sans autorité, réinscription sans les coordonnées de l'autre parent, santé des sorties ouverte par la direction, écran de réglage. Détail : `docs/audits/FAMILLE_RESTREINTE.md` ; choix par défaut D-342 à confirmer.

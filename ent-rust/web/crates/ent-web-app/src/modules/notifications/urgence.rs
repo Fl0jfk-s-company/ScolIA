@@ -1,0 +1,188 @@
+//! Alertes d'urgence (socle 8, N10) : préparer, voir qui sera prévenu, déclencher, suivre les accusés ; et, pour chacun,
+//! accuser réception. Tant que la remise externe n'est pas branchée, l'écran le dit.
+
+use ent_web_api::{ApercuUrgence, ApiError, SuiviUrgence};
+use ent_web_ui::{
+    Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Squelette, Taille,
+    TonEtat, Variante,
+};
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use leptos_meta::Title;
+use serde_json::json;
+
+use crate::noyau::coquille::use_droits_moteur;
+use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
+use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::session;
+use crate::noyau::temps::date_heure_paris;
+
+const HORS_ENT: &str =
+    "Aucun SMS, e-mail ni notification ne part : prévenez aussi par les moyens habituels.";
+
+#[component]
+pub fn PageUrgence() -> impl IntoView {
+    let moteur = use_droits_moteur();
+    let declenche = move || moteur.get().a("notifications.urgence.declencher");
+    view! {
+        <Title text="Alertes d'urgence"/>
+        <EnTetePage titre="Alertes d'urgence".to_string() sous_titre="Les alertes reçues et, pour les personnes habilitées, leur déclenchement.".to_string()/>
+        <MesAlertes/>
+        {move || declenche().then(|| view! { <Declencher/> })}
+    }
+}
+
+#[component]
+fn MesAlertes() -> impl IntoView {
+    let alertes = LocalResource::new(|| async { session::client().mes_alertes().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| alertes.refetch()));
+    view! {
+        <section class="ra-section" aria-labelledby="urg-recues">
+            <h2 id="urg-recues" class="vs-section-titre">"Pour moi"</h2>
+            <RetourEcriture ecriture=ecriture/>
+            {move || match alertes.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| alertes.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune alerte."/> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="jvs-liste">
+                        {l.into_iter().map(|a| {
+                            let id = a.urgence_id;
+                            view! {
+                                <li class="jvs-ligne">
+                                    <div>
+                                        <strong>{if a.exercice { "Exercice. " } else { "" }} {a.texte}</strong>
+                                        <p class="texte-attenue">{date_heure_paris(a.declenche_le)}</p>
+                                    </div>
+                                    {if a.accuse_le.is_some() {
+                                        view! { <Badge libelle="Reçu confirmé" ton=TonEtat::Ok/> }.into_any()
+                                    } else {
+                                        view! {
+                                            <Bouton variante=Variante::Primaire taille=Taille::Compacte en_cours=ecriture.en_cours
+                                                on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                                    session::client().accuser_alerte(id).await?;
+                                                    Ok("Réception confirmée.".to_string())
+                                                }))
+                                            >"J'ai reçu"</Bouton>
+                                        }.into_any()
+                                    }}
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+        </section>
+    }
+}
+
+#[component]
+fn Declencher() -> impl IntoView {
+    let modeles = LocalResource::new(|| async { session::client().modeles_urgence().await });
+    let passees = LocalResource::new(|| async { session::client().urgences().await });
+    let modele = RwSignal::new(String::new());
+    let phrase = RwSignal::new(String::new());
+    let exercice = RwSignal::new(false);
+    let familles = RwSignal::new(false);
+    let apercu = RwSignal::new(None::<ApercuUrgence>);
+    let erreur = RwSignal::new(None::<String>);
+    let en_cours = RwSignal::new(false);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        apercu.set(None);
+        passees.refetch();
+    }));
+    let preparer = Callback::new(move |_| {
+        if en_cours.get_untracked() {
+            return;
+        }
+        let p = phrase.get_untracked();
+        let demande = json!({
+            "modele": modele.get_untracked(),
+            "exercice": exercice.get_untracked(),
+            "avec_familles": familles.get_untracked(),
+            "phrase": (!p.trim().is_empty()).then(|| p.trim().to_string()),
+        });
+        en_cours.set(true);
+        erreur.set(None);
+        spawn_local(async move {
+            let r = session::client().preparer_urgence(demande).await;
+            en_cours.set(false);
+            match r {
+                Ok(a) => apercu.set(Some(a)),
+                Err(e) => erreur.set(Some(message_echec(e))),
+            }
+        });
+    });
+    view! {
+        <section class="ra-section" aria-labelledby="urg-declencher">
+            <h2 id="urg-declencher" class="vs-section-titre">"Déclencher une alerte"</h2>
+            <RetourEcriture ecriture=ecriture/>
+            {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+            <label class="ui-champ__libelle" for="urg-modele">"Situation"</label>
+            <select id="urg-modele" prop:value=move || modele.get() on:change=move |ev| modele.set(event_target_value(&ev))>
+                <option value="">"Choisir"</option>
+                {move || modeles.get().and_then(Result::ok).map(|l| l.into_iter().filter(|m| m.actif && m.declenchable).map(|m| view! {
+                    <option value=m.code>{m.titre}</option>
+                }).collect_view())}
+            </select>
+            <ChampTexte id="urg-phrase" libelle="Précision (facultative)" valeur=phrase/>
+            <Case id="urg-exercice" libelle="C'est un exercice" coche=exercice/>
+            <Case id="urg-familles" libelle="Exercice : prévenir aussi les familles" coche=familles/>
+            <Bouton variante=Variante::Secondaire en_cours=en_cours on_click=preparer>"Voir qui sera prévenu"</Bouton>
+            {move || apercu.get().map(|a| {
+                let id = a.preparation_id;
+                view! {
+                    <div class="qualite-carte">
+                        <p><strong>{a.texte}</strong></p>
+                        <p>{format!("{} personnel(s), {} famille(s), {} exclu(s), {} sans moyen de contact.", a.audience.personnels, a.audience.familles, a.audience.exclus, a.audience.non_joignables)}</p>
+                        {a.remise_simulee.then(|| view! { <Alerte niveau=Niveau::Avertissement titre=HORS_ENT.to_string()/> })}
+                        <Bouton variante=Variante::Danger en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer_unique(
+                            "Vérifiez la liste ci-dessous avant de relancer.",
+                            async move {
+                                session::client().declencher_urgence(id).await?;
+                                Ok("Alerte déclenchée.".to_string())
+                            },
+                        ))>"Déclencher maintenant"</Bouton>
+                    </div>
+                }
+            })}
+        </section>
+        <section class="ra-section" aria-labelledby="urg-suivi">
+            <h2 id="urg-suivi" class="vs-section-titre">"Alertes passées et en cours"</h2>
+            {move || match passees.get() {
+                None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| passees.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune alerte."/> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="jvs-liste">
+                        {l.into_iter().map(|u| {
+                            let id = u.id;
+                            let suivi = RwSignal::new(None::<Result<SuiviUrgence, ApiError>>);
+                            view! {
+                                <li class="jvs-ligne">
+                                    <div>
+                                        <strong>{if u.exercice { "Exercice. " } else { "" }} {u.texte}</strong>
+                                        <p class="texte-attenue">{date_heure_paris(u.declenche_le)}</p>
+                                        {move || suivi.get().map(|r| match r {
+                                            Err(e) => view! { <p class="ui-champ__erreur" role="alert">{e.message_utilisateur()}</p> }.into_any(),
+                                            Ok(s) => {
+                                                let manquants = s.sans_accuse.iter().filter_map(|x| x.nom.clone()).collect::<Vec<_>>().join(", ");
+                                                view! {
+                                                    <p role="status">{format!("Personnels : {} sur {}. Familles : {} sur {}.", s.personnels.accuses, s.personnels.total, s.familles.accuses, s.familles.total)}</p>
+                                                    {(!manquants.is_empty()).then(|| view! { <p>{format!("Sans réponse : {manquants}")}</p> })}
+                                                }.into_any()
+                                            }
+                                        })}
+                                    </div>
+                                    <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| {
+                                        spawn_local(async move { suivi.set(Some(session::client().suivi_urgence(id).await)) });
+                                    })>"Suivi"</Bouton>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+        </section>
+    }
+}

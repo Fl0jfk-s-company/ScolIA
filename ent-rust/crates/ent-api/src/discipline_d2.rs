@@ -965,3 +965,151 @@ async fn punitions_famille(
         .map(Json)
         .map_err(map_db)
 }
+
+#[cfg(test)]
+mod tests_contrat_mobile {
+    use chrono::TimeZone;
+    use ent_db::discipline_d2::{PunitionASuivre, PunitionVue};
+    use std::path::PathBuf;
+    use uuid::Uuid;
+
+    /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que le serveur sérialise.
+    /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
+    fn verifier(nom: &str, route: &str, statut: u16, corps: serde_json::Value) {
+        let attendu = serde_json::json!({ "route": route, "statut": statut, "corps": corps });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../contrat/mobile/mes_punitions/{nom}.json"));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")),
+        )
+        .unwrap();
+        assert_eq!(lu, attendu, "fixture {nom}");
+    }
+
+    fn le(j: u32) -> chrono::DateTime<chrono::Utc> {
+        chrono::Utc.with_ymd_and_hms(2026, 12, j, 8, 0, 0).unwrap()
+    }
+
+    #[test]
+    fn fixtures_punitions_identiques_aux_types() {
+        let p = PunitionVue {
+            id: Uuid::from_u128(1),
+            numero: "P-2026-001".into(),
+            eleve_id: Uuid::from_u128(2),
+            eleve_nom: "Lina Durand".into(),
+            type_id: Uuid::from_u128(3),
+            type_libelle: "Devoir supplémentaire".into(),
+            nature: "devoir".into(),
+            incident_id: None,
+            motif_famille: Some("Bavardages répétés".into()),
+            motif_interne: None,
+            controle_interne: "conforme".into(),
+            travail: Some("Exercices 3 et 4".into()),
+            echeance: chrono::NaiveDate::from_ymd_opt(2027, 1, 5),
+            duree_minutes: None,
+            donnee_par: Some(Uuid::from_u128(4)),
+            donnee_le: le(14),
+            fait_constate: true,
+            etat: "donnee".into(),
+            etat_motif: None,
+            seance_id: None,
+            seance_debut: None,
+            seance_fin: None,
+            seance_lieu: None,
+        };
+        verifier(
+            "miennes",
+            "GET /discipline/punitions/miennes",
+            200,
+            serde_json::to_value(vec![p]).unwrap(),
+        );
+        let s = PunitionASuivre {
+            punition_id: Uuid::from_u128(5),
+            numero: "P-2026-002".into(),
+            eleve_id: Uuid::from_u128(2),
+            eleve_nom: "Durand Lina".into(),
+            nature: "retenue".into(),
+            etat: "non_effectuee".into(),
+            donnee_le: le(7),
+            derniere_presence: Some("absent".into()),
+        };
+        verifier(
+            "a_suivre",
+            "GET /discipline/punitions/a-suivre",
+            200,
+            serde_json::to_value(vec![s]).unwrap(),
+        );
+        verifier(
+            "effectuee",
+            "POST /discipline/punitions/{id}/effectuee",
+            204,
+            serde_json::Value::Null,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests_contrat_mobile_confiscations {
+    use chrono::TimeZone;
+    use ent_db::discipline_d2::Confiscation;
+    use std::path::PathBuf;
+    use uuid::Uuid;
+
+    /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que le serveur sérialise.
+    /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
+    fn verifier(nom: &str, route: &str, statut: u16, corps: serde_json::Value) {
+        let attendu = serde_json::json!({ "route": route, "statut": statut, "corps": corps });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../contrat/mobile/confiscations/{nom}.json"));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")),
+        )
+        .unwrap();
+        assert_eq!(lu, attendu, "fixture {nom}");
+    }
+
+    #[test]
+    fn fixtures_confiscations_identiques_aux_types() {
+        let c = Confiscation {
+            id: Uuid::from_u128(1),
+            eleve_id: Uuid::from_u128(2),
+            eleve_nom: "Lina Durand".into(),
+            objet: "telephone".into(),
+            description: Some("Coque bleue".into()),
+            incident_id: None,
+            remise_prevue: "famille".into(),
+            confisque_par: Uuid::from_u128(4),
+            confisque_le: chrono::Utc
+                .with_ymd_and_hms(2026, 12, 14, 9, 30, 0)
+                .unwrap(),
+            rendu_a: None,
+            rendu_le: None,
+        };
+        verifier(
+            "liste",
+            "GET /discipline/confiscations",
+            200,
+            serde_json::to_value(vec![c.clone()]).unwrap(),
+        );
+        verifier(
+            "confisquer",
+            "POST /discipline/confiscations",
+            201,
+            serde_json::to_value(c).unwrap(),
+        );
+        verifier(
+            "rendre",
+            "POST /discipline/confiscations/{id}/rendre",
+            204,
+            serde_json::Value::Null,
+        );
+    }
+}

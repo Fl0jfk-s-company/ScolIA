@@ -816,7 +816,9 @@ async fn faibles2_mb1_execution_bornee_cle_close_non_rejouable() {
     let Some(b) = banc().await else {
         return eprintln!("skip MB1 : ENT_DATABASE_URL");
     };
-    crate::idempotence::raccourcir_delai_execution(b.etab, 200);
+    // La borne couvre toute la requête : à 200 ms, un runner chargé coupait avant que l'écho n'ait compté son passage
+    // (0 exécution au lieu de 1). L'écho demandé (2 000 ms) la dépasse toujours.
+    crate::idempotence::raccourcir_delai_execution(b.etab, 1000);
     let (_, jeton) = inscrire(&b).await;
     let nom = format!("borne-{}", Uuid::new_v4().simple());
     let k = cle();

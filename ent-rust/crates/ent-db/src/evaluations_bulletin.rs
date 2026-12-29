@@ -549,7 +549,7 @@ impl PgEnt {
                    FROM ent_bilan_cycle b
                    JOIN ent_bilan_cycle_composante c ON c.bilan_id = b.id AND c.etablissement_id = b.etablissement_id
                    JOIN ent_annee_scolaire y ON y.id = b.annee_id AND y.etablissement_id = b.etablissement_id
-                  WHERE b.etablissement_id = $1 AND b.eleve_id = ANY($2) AND b.statut = 'valide'
+                  WHERE b.etablissement_id = $1 AND b.eleve_id = ANY($2) AND b.statut IN ('valide', 'vise') AND c.niveau IS NOT NULL
                     AND y.date_debut <= $3 AND y.date_fin >= $3
                   ORDER BY b.eleve_id, b.cycle DESC, c.composante",
             )
@@ -1474,7 +1474,7 @@ impl PgEnt {
         type BilanTuple = (Uuid, Uuid, i16, String);
         let bilans: Vec<BilanTuple> = sqlx::query_as(
             "SELECT b.id, b.eleve_id, b.cycle, b.synthese FROM ent_bilan_cycle b
-              WHERE b.etablissement_id = $1 AND b.eleve_id = ANY($2) AND b.statut = 'valide'
+              WHERE b.etablissement_id = $1 AND b.eleve_id = ANY($2) AND b.statut IN ('valide', 'vise')
                 AND b.annee_id IN (SELECT y.id FROM ent_annee_scolaire y
                                     WHERE y.etablissement_id = $1 AND y.date_debut <= $3 AND y.date_fin >= $3)
               ORDER BY b.valide_le DESC",
@@ -1487,7 +1487,7 @@ impl PgEnt {
         .map_err(db)?;
         let comps: Vec<(Uuid, String, i16)> = sqlx::query_as(
             "SELECT bilan_id, composante, niveau FROM ent_bilan_cycle_composante
-              WHERE etablissement_id = $1 AND bilan_id = ANY($2) ORDER BY composante",
+              WHERE etablissement_id = $1 AND bilan_id = ANY($2) AND niveau IS NOT NULL ORDER BY composante",
         )
         .bind(etab)
         .bind(bilans.iter().map(|b| b.0).collect::<Vec<_>>())

@@ -19,6 +19,8 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/regles", get(page).post(creer))
         .route("/regles/gel", post(geler).delete(degeler))
+        .route("/regles/bilan", get(bilan))
+        .route("/regles/taches/{afaire}/retour", post(retour))
         .route("/regles/controles", get(controles))
         .route("/regles/controles/{code}/activer", post(activer))
         .route("/regles/controles/{code}/desactiver", post(desactiver))
@@ -38,6 +40,14 @@ pub fn routes() -> Router<AppState> {
 
 async fn page(State(s): State<AppState>, se: EntSession) -> Res<Json<PageReglesDto>> {
     s.ent.regles_page(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+}
+
+async fn bilan(State(s): State<AppState>, se: EntSession) -> Res<Json<BilanReglesDto>> {
+    s.ent.regles_bilan(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+}
+
+async fn retour(State(s): State<AppState>, se: EntSession, Path(afaire): Path<Uuid>, Json(b): Json<RetourRegleBody>) -> Res<StatusCode> {
+    s.ent.regle_retour(se.etablissement_id, se.user_id, &se.role, afaire, &b).await.map(|_| FAIT).map_err(map_db)
 }
 
 async fn creer(State(s): State<AppState>, se: EntSession, Json(b): Json<NouvelleRegleBody>) -> Res<StatusCode> {

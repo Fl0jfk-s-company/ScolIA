@@ -1,0 +1,41 @@
+{
+  "corps": {
+    "cameras_verrouillees": false,
+    "chat_ouvert": true,
+    "fin_prevue": "2026-12-28T09:00:00Z",
+    "messages": [],
+    "micros_verrouilles": false,
+    "participants": [
+      {
+        "admis": true,
+        "interprete": false,
+        "invite": false,
+        "main_levee": false,
+        "nom": "Claire Martin",
+        "parole_retiree": false,
+        "partage_autorise": false,
+        "personne_id": "00000000-0000-0000-0000-000000000005",
+        "role": "hote"
+      },
+      {
+        "admis": false,
+        "interprete": false,
+        "invite": false,
+        "main_levee": false,
+        "nom": "Paul Durand",
+        "parole_retiree": false,
+        "partage_autorise": false,
+        "personne_id": "00000000-0000-0000-0000-000000000006",
+        "role": "participant"
+      }
+    ],
+    "role": "hote",
+    "session_id": "00000000-0000-0000-0000-000000000004",
+    "signalements": [],
+    "sous_groupe_id": null,
+    "support_element_id": null,
+    "verrouillee": false
+  },
+  "route": "GET /visio/sessions/{id}",
+  "statut": 200
+}

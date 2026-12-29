@@ -204,3 +204,75 @@ async fn labo_niveau(State(st): State<AppState>, s: EntSession, Json(e): Json<La
         .map_err(map_db)?;
     Ok(Json(serde_json::json!({ "actif": actif })))
 }
+
+#[cfg(test)]
+mod tests_contrat_mobile {
+    use chrono::TimeZone;
+    use ent_db::sante_acc::{ContraintePubliee, FicheUrgence, PersonneUrgence};
+    use std::path::PathBuf;
+    use uuid::Uuid;
+
+    /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que le serveur sérialise.
+    /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
+    fn verifier(nom: &str, route: &str, statut: u16, corps: serde_json::Value) {
+        let attendu = serde_json::json!({ "route": route, "statut": statut, "corps": corps });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../contrat/mobile/fiche_urgence/{nom}.json"));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")),
+        )
+        .unwrap();
+        assert_eq!(lu, attendu, "fixture {nom}");
+    }
+
+    #[test]
+    fn fixtures_urgence_identiques_aux_types() {
+        let personne = |n: &str, r: &str| PersonneUrgence {
+            personne_id: Uuid::from_u128(3),
+            nom: n.into(),
+            relation: r.into(),
+            telephone: Some("06 00 00 00 00".into()),
+            telephone_2: None,
+            peut_recuperer: true,
+        };
+        let f = FicheUrgence {
+            eleve_id: Uuid::from_u128(1),
+            nom: "Durand".into(),
+            prenom: "Lina".into(),
+            classe: Some("5e B".into()),
+            date_naissance: chrono::NaiveDate::from_ymd_opt(2014, 3, 2),
+            niveau: "minimale".into(),
+            genere_le: chrono::Utc
+                .with_ymd_and_hms(2026, 12, 14, 9, 30, 0)
+                .unwrap(),
+            responsables: vec![personne("Camille Durand", "Mère")],
+            contacts: vec![personne("Alex Martin", "Voisin")],
+            contraintes: vec![ContraintePubliee {
+                id: Uuid::from_u128(4),
+                eleve_id: Uuid::from_u128(1),
+                code: "allergie".into(),
+                libelle: "Allergie aux arachides".into(),
+                audiences: vec!["encadrant".into()],
+                date_debut: chrono::NaiveDate::from_ymd_opt(2026, 9, 1).unwrap(),
+                date_fin: None,
+                source: None,
+            }],
+            trousse_urgence: true,
+            trousse_lieu: "Vie scolaire".into(),
+            consigne_generale: "En cas d'urgence vitale : appeler le 15.".into(),
+            protocole_urgence: None,
+            medecin_nom: None,
+            urgence_tel: None,
+        };
+        verifier(
+            "ouvrir",
+            "POST /sante/eleves/{id}/urgence",
+            200,
+            serde_json::to_value(f).unwrap(),
+        );
+    }
+}

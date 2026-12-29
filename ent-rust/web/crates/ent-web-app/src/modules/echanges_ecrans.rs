@@ -47,6 +47,7 @@ pub fn libelle_export(type_export: &str) -> &'static str {
         "onde" => "ONDE (fichier de travail)",
         "oneroster" => "Annuaire OneRoster",
         "sds" => "Annuaire Microsoft School Data Sync",
+        "apple" => "Annuaire Apple School Manager",
         _ => "Export",
     }
 }
@@ -568,6 +569,7 @@ fn Exports() -> impl IntoView {
             <p>"Archive OneRoster 1.1 : élèves présents, enseignants et classes de l'année. Aucun responsable, aucun élève protégé. Format expérimental, à essayer d'abord sur un environnement de test."</p>
             <p><a href=ent_web_api::lien_export_oneroster() rel="external">"Télécharger l'annuaire OneRoster (ZIP, accepté par Apple School Manager)"</a></p>
             <p><a href=ent_web_api::lien_export_sds() rel="external">"Télécharger l'annuaire Microsoft School Data Sync v2.1 (ZIP)"</a></p>
+            <p><a href=ent_web_api::lien_export_apple() rel="external">"Télécharger les modèles CSV d'Apple School Manager (ZIP)"</a></p>
         </section>
         <FluxDeDonnees/>
         <section class="fgc-section" aria-labelledby="exp-registre">

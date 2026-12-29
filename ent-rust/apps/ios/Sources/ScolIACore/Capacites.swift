@@ -21,12 +21,16 @@ public struct Espace: Equatable, Sendable {
     public let presence: Bool
     /// Droit `internat.appel.valider` : bouton « Valider l'appel » de nuit (affichage seulement).
     public let valideInternat: Bool
+    /// Droit `visio.appeler` : bouton « Appeler » d'une conversation entre collègues (affichage seulement, le serveur juge).
+    public let appelle: Bool
+    /// Droit `discipline.retenues.gerer` sur l'établissement : « Retenues à suivre » (affichage seulement).
+    public let suitRetenues: Bool
     /// Onglets visibles (TabView : 4 + « Plus » géré par iOS au-delà de 5).
     public var onglets: [Module] { Array(modules.prefix(4)) }
     public var autres: [Module] { Array(modules.dropFirst(4)) }
     public func contient(_ m: Module) -> Bool { modules.contains(m) }
 
-    public init(profil: Profil, modules: [Module], enrolementRequis: Bool, enseigne: Bool = false, observe: Bool = false, punit: Bool = false, incident: Bool = false, presence: Bool = false, valideInternat: Bool = false) {
+    public init(profil: Profil, modules: [Module], enrolementRequis: Bool, enseigne: Bool = false, observe: Bool = false, punit: Bool = false, incident: Bool = false, presence: Bool = false, valideInternat: Bool = false, appelle: Bool = false, suitRetenues: Bool = false) {
         self.profil = profil
         self.modules = modules
         self.enrolementRequis = enrolementRequis
@@ -36,6 +40,8 @@ public struct Espace: Equatable, Sendable {
         self.incident = incident
         self.presence = presence
         self.valideInternat = valideInternat
+        self.appelle = appelle
+        self.suitRetenues = suitRetenues
     }
 }
 
@@ -71,7 +77,9 @@ public enum Capacites {
                       punit: profil == .personnel && droits.contains { $0.action == "punitions.donner" },
                       incident: profil == .personnel && droits.contains { $0.action == "incidents.declarer" },
                       presence: profil == .personnel && droits.contains { $0.action == "edt.maintenant_lire" },
-                      valideInternat: profil == .personnel && droits.contains { $0.action == "internat.appel.valider" })
+                      valideInternat: profil == .personnel && droits.contains { $0.action == "internat.appel.valider" },
+                      appelle: profil == .personnel && droits.contains { $0.action == "visio.appeler" },
+                      suitRetenues: profil == .personnel && MesPunitions.voitASuivre(droits))
     }
 
     /// Élève (compte lié à un élève) ou parent ; tout autre compte est du personnel.

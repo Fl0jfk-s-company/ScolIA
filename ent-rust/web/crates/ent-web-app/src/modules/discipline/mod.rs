@@ -13,6 +13,7 @@
 //! autre champ, rédigé et validé.
 
 pub mod accueil;
+pub mod catalogue;
 pub mod commission;
 pub mod conseil;
 pub mod conseil_seance;
@@ -41,6 +42,7 @@ pub mod retenues;
 pub mod suivis;
 pub mod vigilance;
 
+pub use catalogue::PageCatalogueDiscipline;
 use ent_web_api::discipline_types::{
     CategorieFaitDto, IncidentDeclareDto, LigneFileDto, RapportAttenduDto, RetourDeclarantDto,
 };
@@ -53,9 +55,11 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use crate::composants_metier::recherche_eleve::RechercheEleve;
+use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::droits::Role;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::navigation;
 use crate::noyau::session;
 use crate::noyau::temps::date_heure_paris;
 use modele::{
@@ -540,6 +544,7 @@ fn RapportARendre(r: RapportAttenduDto, version: RwSignal<u32>) -> impl IntoView
 
 #[component]
 pub fn PageFileDiscipline() -> impl IntoView {
+    let moteur = use_droits_moteur();
     let filtre = RwSignal::new(FiltreFile::ATraiter.code().to_string());
     let file = LocalResource::new(|| async { session::client().discipline_file().await });
     view! {
@@ -550,6 +555,7 @@ pub fn PageFileDiscipline() -> impl IntoView {
             sous_titre="Les plus graves d'abord, puis les plus anciens. Un incident se clôt quand chaque élève concerné a sa suite.".to_string()
         >
             <LienBouton href="/web/discipline/declarer" variante=Variante::Secondaire>"Déclarer un incident"</LienBouton>
+            {move || moteur.get().a_etablissement("discipline.parametrer").then(|| view! { <LienBouton href=navigation::CATALOGUE_DISCIPLINE variante=Variante::Secondaire>"Punitions et faits"</LienBouton> })}
         </EnTetePage>
         {move || match file.get() {
             None => view! { <Squelette lignes=6 libelle="Chargement de la file…"/> }.into_any(),

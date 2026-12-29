@@ -753,6 +753,48 @@ pub fn registre() -> Vec<DefinitionParam> {
             defaut: json!(true),
             socle_proprietaire: 12,
         },
+        booleen(
+            "suivi.parler_psy",
+            "« Parler à quelqu'un » : les élèves peuvent s'adresser au psychologue",
+            true,
+            36,
+        ),
+        booleen(
+            "suivi.parler_social",
+            "« Parler à quelqu'un » : les élèves peuvent s'adresser à l'assistant social",
+            true,
+            36,
+        ),
+        booleen(
+            "suivi.parler_infirmerie",
+            "« Parler à quelqu'un » : les élèves peuvent s'adresser à l'infirmerie",
+            true,
+            36,
+        ),
+        booleen(
+            "suivi.parler_cpe",
+            "« Parler à quelqu'un » : les élèves peuvent s'adresser à la vie scolaire (CPE)",
+            true,
+            36,
+        ),
+        booleen(
+            "suivi.parler_adulte_confiance",
+            "« Parler à quelqu'un » : les élèves peuvent s'adresser à un adulte de confiance",
+            true,
+            36,
+        ),
+        booleen(
+            "sorties.sans_choix_suit_regle",
+            "Au portail, sans réponse de la famille, la règle de sortie du niveau et du régime s'applique (sinon : refus)",
+            false,
+            12,
+        ),
+        booleen(
+            "sorties.majeur_libre",
+            "Au portail, un élève majeur sort librement (sauf interdiction posée par l'établissement)",
+            false,
+            12,
+        ),
         DefinitionParam {
             cle: "dispense.dispense_de_venir_a_partir_de_jours",
             libelle: "Une dispense d'au moins tant de jours propose « dispensé de venir » (0 : jamais)",

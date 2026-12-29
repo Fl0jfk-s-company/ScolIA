@@ -532,6 +532,12 @@ impl ApiClient {
             .await
     }
 
+    /// `GET /suivi/demandes/destinataires` : les destinataires que l'établissement propose.
+    pub async fn suivi_demandes_destinataires(&self) -> Result<Vec<String>, ApiError> {
+        self.appel(Methode::Get, "/suivi/demandes/destinataires", None)
+            .await
+    }
+
     /// `GET /suivi/demandes/adultes` : adultes de confiance proposés à l'élève.
     pub async fn suivi_demandes_adultes(&self) -> Result<Vec<AdulteProposableDto>, ApiError> {
         self.appel(Methode::Get, "/suivi/demandes/adultes", None)

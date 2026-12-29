@@ -160,6 +160,15 @@ impl PgEnt {
         // défaut (désactivé) — ce que les tests de refus par défaut supposent.
         self.sante_niveau_labo(etab, true).await?;
         let r = self.seed_labo_cast_etab(etab, jour).await;
+        // Le semis raconte un passé : les avis qu'il a fait naître (carnet, bulletins, documents…) n'ont pas à partir au
+        // premier passage de l'expéditeur, ni à figurer au journal. Ils sont retirés, sans envoi.
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await?;
+        sqlx::query("DELETE FROM ent_ntf_avis WHERE etablissement_id = $1 AND statut = 'planifie'")
+            .bind(etab)
+            .execute(&mut *tx)
+            .await
+            .map_err(crate::notifications::db)?;
+        tx.commit().await.map_err(crate::notifications::db)?;
         self.sante_niveau_labo(etab, false).await?;
         r
     }

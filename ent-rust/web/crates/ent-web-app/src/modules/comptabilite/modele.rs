@@ -301,12 +301,16 @@ pub fn phrase_rapport_faits(r: &RapportFaitsDto) -> String {
 
 pub fn libelle_type_fait(t: &str) -> &'static str {
     match t {
-        "facture_famille" => "Facture",
-        "avoir_famille" => "Avoir",
-        "encaissement_cheque" | "encaissement_especes" | "encaissement_banque" => "Règlement",
+        "facture_famille" | "facture_cfa" => "Facture",
+        "avoir_famille" | "avoir_cfa" => "Avoir",
+        "encaissement_cheque"
+        | "encaissement_especes"
+        | "encaissement_banque"
+        | "encaissement_cfa" => "Règlement",
         "annulation_encaissement_cheque"
         | "annulation_encaissement_especes"
-        | "annulation_encaissement_banque" => "Annulation de règlement",
+        | "annulation_encaissement_banque"
+        | "annulation_encaissement_cfa" => "Annulation de règlement",
         "rejet_prelevement" => "Rejet de prélèvement",
         _ => "Fait",
     }
@@ -531,6 +535,10 @@ mod tests {
         };
         assert!(phrase_rapport_faits(&r).starts_with("2 facture(s), 0 avoir(s), 1 règlement(s)"));
         assert_eq!(libelle_type_fait("encaissement_especes"), "Règlement");
+        assert_eq!(
+            libelle_type_fait("annulation_encaissement_cfa"),
+            "Annulation de règlement"
+        );
     }
 
     #[test]

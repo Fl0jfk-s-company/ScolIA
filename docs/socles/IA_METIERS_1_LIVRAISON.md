@@ -18,3 +18,15 @@ Ces points figurent dans les conceptions et **ne sont pas couverts** :
 
 ## Vérifications
 Voir la description de la demande de fusion. La compilation et les tests iOS ne sont pas possibles dans l'environnement de travail.
+
+## Morceau 2 (pédagogie et scolarité)
+**Lots visés :** 20:C12, 21:V11, 22:C11, 23:B13, 31:AU9, 37:OR11, 45:BIB12, 46:DEM12. Seize fonctions ajoutées au même catalogue : reports du cahier de textes, remarques sur les appréciations, attestations à renouveler, automatisations, élèves à relancer et suivis d'orientation, listes du CDI, élections ; brouillons (consigne, énoncé, compétence expliquée, appréciation, message d'orientation, sélection du CDI, compte rendu) fermés par défaut ; relecture sans modèle d'une appréciation. Mêmes manques qu'au morceau 1. Les conceptions réservent les fonctions à modèle sur les appréciations à une étude juridique : elles restent fermées tant qu'elle n'est pas faite.
+
+## Morceau 3 (gestion et vie de l'élève)
+**Lots visés :** 24:F12, 25:P12, 27:G11, 40:R13, 41:I13, 42:V12, 43:PS12, 44:RM11. Dix-huit fonctions : impayés par tranche, prescription, demandes sur les données, conservation, passages au self, effectif de l'internat, sorties à venir, périscolaire, matériel et sécurité ; brouillons (relance, échéancier, réponse à une demande, messages cantine et internat, voyage, activité, intervention) fermés par défaut. Mêmes manques qu'au morceau 1. Les commandes préparées du socle 25 (plans de paiement) restent non exécutées.
+
+## Espaces, visioconférence et pilotage
+**Lots visés :** 32:ET12, 33:VI11, 47:PI12. Six fonctions : place occupée par ses espaces, séances à proposer à distance, enquêtes à rendre ; brouillons (consigne au groupe, consignes de connexion, commentaire d'indicateur) fermés par défaut. Les vigies du pilotage ne sont pas lues : leur consultation crée des alertes. Reste 39:ST10 (stages), après le versement de ses modules.
+
+## Stages
+**Lot visé :** 39:ST10. Quatre fonctions : visites à faire, signalements d'élèves introuvables ; brouillons (message à l'organisme, compte rendu de visite) fermés par défaut. Avec ce lot, les 28 lots « IA » ont une première version, avec les manques communs listés plus haut.

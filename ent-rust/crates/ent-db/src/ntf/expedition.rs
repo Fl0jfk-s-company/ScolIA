@@ -102,7 +102,14 @@ fn kind_pour(code: &str) -> String {
             return k.to_string();
         }
     }
-    code.split('.').nth(1).unwrap_or(code).to_string()
+    // Les natures issues des anciens envois directs gardent leur `kind` : applis, droits par rubrique et journaux le lisent.
+    match code {
+        "evaluations.bulletin_publie" => "bulletin".into(),
+        "evaluations.livret_publie" => "livret_competences".into(),
+        "documents.a_signer" => "doc_a_signer".into(),
+        "vie_scolaire.carnet_entree" => "carnet".into(),
+        _ => code.split('.').nth(1).unwrap_or(code).to_string(),
+    }
 }
 
 /// Motif tracé sur la remise annulée : `droit_retire` reste le mot de l'ancien chemin pour le droit du lien.
@@ -187,7 +194,8 @@ pub async fn expedier_avis_dus(
         .map_err(db)?;
         let kind = kind_pour(n.code);
         // Le SMS ne part que pour une nature que l'ancien moteur sait neutraliser (kind connu).
-        let sms_possible = nature_de_kind_ancien(&kind).is_some();
+        let sms_possible = nature_de_kind_ancien(&kind).is_some()
+            || n.code == crate::ntf::catalogue::CARNET_ENTREE.code;
         for (dest_id, compte, personne) in destinataires {
             // Personne sans compte : remise directe par l'expéditeur (`reserver_remises_sans_compte`).
             let (Some(compte), Some(eleve), Some(personne)) = (compte, eleve_id, personne) else {
@@ -318,6 +326,109 @@ pub async fn expedier_avis_dus(
     }
     tx.commit().await.map_err(db)?;
     Ok(bilan)
+}
+
+// ───────────────────────── Relance des non-lus (N8) ─────────────────────────
+
+/// §9.5 : crée les remises d'escalade dues puis les confie à l'envoi. Personnes sans compte : pas de SMS direct,
+/// la remise est classée « sans_compte » (elles restent dans « à prévenir autrement »).
+pub async fn relancer_non_lus(
+    pool: &PgPool,
+    etablissement_id: Uuid,
+    maintenant: DateTime<Utc>,
+) -> Result<usize, EntDbError> {
+    let mut tx = TenantTx::begin(pool, etablissement_id).await.map_err(db)?;
+    crate::ntf::preuves::escalader_non_lus(&mut tx, etablissement_id, maintenant)
+        .await
+        .map_err(db)?;
+    let dues: Vec<(Uuid, Uuid, String, Option<Uuid>, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+        "SELECT r.id, a.id, a.nature, a.eleve_id, d.compte_id, d.personne_id
+           FROM ent_ntf_remise r
+           JOIN ent_ntf_destinataire d ON d.etablissement_id = r.etablissement_id AND d.id = r.destinataire_id
+           JOIN ent_ntf_avis a ON a.etablissement_id = d.etablissement_id AND a.id = d.avis_id
+          WHERE r.etablissement_id = $1 AND r.statut = 'planifiee' AND r.motif_planification = 'escalade'
+            AND r.planifiee_pour <= $2 AND a.statut <> 'annule' AND d.statut = 'remis'
+          ORDER BY r.planifiee_pour, r.id LIMIT $3 FOR UPDATE OF r SKIP LOCKED",
+    )
+    .bind(etablissement_id)
+    .bind(maintenant)
+    .bind(LOT)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db)?;
+    let mut confiees = 0;
+    for (remise_id, avis_id, code, eleve_id, compte, personne) in dues {
+        let Some(n) = nature(&code) else { continue };
+        let kind = kind_pour(n.code);
+        let motif = match compte {
+            None => Some("sans_compte"),
+            Some(_) if nature_de_kind_ancien(&kind).is_none() => Some("canal_indisponible"),
+            Some(_) => None,
+        };
+        if let (Some(compte), None) = (compte, motif) {
+            let jour: Option<NaiveDate> = sqlx::query_scalar(
+                "SELECT valeur_jour FROM ent_ntf_avis_param WHERE etablissement_id = $1 AND avis_id = $2 AND cle = 'jour'",
+            )
+            .bind(etablissement_id)
+            .bind(avis_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .flatten();
+            let prenom: String = match eleve_id {
+                Some(e) => sqlx::query_scalar(
+                    "SELECT prenom FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+                )
+                .bind(etablissement_id)
+                .bind(e)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?
+                .unwrap_or_default(),
+                None => String::new(),
+            };
+            let pt = params_texte(&mut tx, etablissement_id, avis_id).await?;
+            let (titre, corps) =
+                rendre_pour(&mut tx, etablissement_id, personne, n, &prenom, jour, &pt).await?;
+            notifier_personne_cibles(
+                &mut tx,
+                EnvoiAPlanifier {
+                    etablissement_id,
+                    user_id: compte,
+                    kind: &kind,
+                    titre: &titre,
+                    corps: &corps,
+                    eleve_id,
+                    notification_id: None,
+                    source_type: "evenement",
+                    source_id: avis_id,
+                    cle_dedup: format!("avis:{avis_id}:escalade"),
+                    droit_requis: Some(droit_ancien(n.droit_requis)),
+                    regroupable: false,
+                    canaux_voulus: &[],
+                },
+                avis_id,
+                &[("sms".to_string(), maintenant, false)],
+            )
+            .await?;
+            confiees += 1;
+        }
+        sqlx::query(
+            "UPDATE ent_ntf_remise SET statut = CASE WHEN $3::text IS NULL THEN 'transmise' ELSE 'ignoree' END,
+                    motif = $3, transmise_le = CASE WHEN $3::text IS NULL THEN $4 END,
+                    fournisseur = CASE WHEN $3::text IS NULL THEN 'ancien_moteur' END, tentatives = tentatives + 1
+              WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etablissement_id)
+        .bind(remise_id)
+        .bind(motif)
+        .bind(maintenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+    }
+    tx.commit().await.map_err(db)?;
+    Ok(confiees)
 }
 
 // ───────────────────────── Personnes sans compte (N2) ─────────────────────────

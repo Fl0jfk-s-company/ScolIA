@@ -22,6 +22,25 @@ impl ApiClient {
             .await
     }
 
+    /// `POST /discipline/categories` : créer (`id` absent) ou modifier une catégorie (`discipline.parametrer`).
+    pub async fn discipline_enregistrer_categorie(
+        &self,
+        id: Option<Uuid>,
+        code_scolia: &str,
+        libelle: &str,
+        actif: bool,
+        ordre: i16,
+    ) -> Result<CategorieFaitDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/discipline/categories",
+            Some(serde_json::json!({
+                "id": id, "code_scolia": code_scolia, "libelle": libelle, "actif": actif, "ordre": ordre,
+            })),
+        )
+        .await
+    }
+
     /// `POST /discipline/incidents` : déclarer un incident (tout personnel, `incidents.declarer`).
     pub async fn discipline_declarer(
         &self,

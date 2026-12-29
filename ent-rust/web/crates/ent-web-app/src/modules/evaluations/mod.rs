@@ -6,6 +6,7 @@
 //! les modifications. Les boutons d'écriture suivent les droits effectifs du moteur
 //! (`use_droits_moteur`), le serveur revérifie chaque action.
 
+pub mod bilans_cycle;
 mod bulletins;
 mod bulletins_reglages;
 mod classe;
@@ -206,6 +207,8 @@ fn AccueilPersonnel() -> impl IntoView {
             <LienBouton href="/web/evaluations/alertes" variante=Variante::Secondaire>"Alertes précoces"</LienBouton>
             " "
             <LienBouton href="/web/evaluations/seances" variante=Variante::Secondaire>"Séances de rattrapage"</LienBouton>
+            " "
+            <LienBouton href="/web/evaluations/bilans-cycle" variante=Variante::Secondaire>"Bilans de fin de cycle"</LienBouton>
         </p>
         {move || match periodes.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement des périodes…"/> }.into_any(),

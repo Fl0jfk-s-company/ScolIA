@@ -19,9 +19,9 @@ final class NotificationsTests: XCTestCase {
             XCTAssertTrue(e.contient(.notifications), m.role)
             // Le personnel a aussi « Mon repas au self » juste avant « Mon compte ».
             if m.role == "prof" {
-                XCTAssertEqual(Array(e.modules.suffix(3)), [.notifications, .monRepas, .profil])
+                XCTAssertEqual(Array(e.modules.suffix(4)), [.notifications, .monRepas, .signalementHarcelement, .profil])
             } else {
-                XCTAssertEqual(Array(e.modules.suffix(2)), [.notifications, .profil])
+                XCTAssertEqual(Array(e.modules.suffix(3)), [.notifications, .signalementHarcelement, .profil])
             }
         }
         XCTAssertFalse(Capacites.espace(me: me("prof", portee: "enrolement"), droits: []).contient(.notifications))

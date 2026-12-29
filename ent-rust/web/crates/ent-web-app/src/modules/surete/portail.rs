@@ -4,7 +4,8 @@
 use ent_types::accueil::RemiseSaisieDto;
 use ent_types::sorties_portail::DemandeSortiePortailDto;
 use ent_web_ui::{
-    Alerte, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, Variante,
+    Alerte, Bouton, Case, ChampTexte, EnTetePage, EtatVide, LienBouton, Niveau, Selection,
+    Squelette, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -15,6 +16,7 @@ use super::modele::{creneau_du_moment, libelle, MOTIFS_REMISE};
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::navigation;
 use crate::noyau::session;
 use crate::noyau::temps::{aujourdhui, date_longue, maintenant};
 
@@ -40,7 +42,9 @@ pub fn PagePortail() -> impl IntoView {
             surtitre="Vie scolaire".to_string()
             titre="Sorties au portail".to_string()
             sous_titre="Contrôler une sortie, décider les demandes, remettre un élève à une personne autorisée.".to_string()
-        />
+        >
+            {move || gerer.get().then(|| view! { <LienBouton href=navigation::REGLES_SORTIE variante=Variante::Secondaire>"Règles de sortie"</LienBouton> })}
+        </EnTetePage>
         {move || controler.get().then(|| view! { <Controle/> })}
         {move || gerer.get().then(|| view! { <Demandes/> })}
         {move || remettre.get().then(|| view! { <Remise/> })}

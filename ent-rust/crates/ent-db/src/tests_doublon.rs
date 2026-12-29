@@ -68,7 +68,9 @@ async fn effectifs_compares_ecarts_decides_et_tableau_jamais_garde() {
         .await
         .unwrap();
     assert_eq!(textes.len(), 1);
-    assert!(!textes[0].contains("fantôme") && !textes[0].contains("12"), "{}", textes[0]);
+    // La référence finale est tirée au hasard et peut contenir « 12 » : elle est mise de côté avant le contrôle.
+    let sans_reference = textes[0].split(" Référence ").next().unwrap_or_default();
+    assert!(!sans_reference.contains("fantôme") && !sans_reference.contains("12"), "{}", textes[0]);
     t(quatre.id, traite("ouvert", None)).await.unwrap();
     let e = ent.doublon_ecarts(etab, dir, "direction", id).await.unwrap();
     let x = e.iter().find(|x| x.id == quatre.id).unwrap();

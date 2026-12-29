@@ -1280,6 +1280,7 @@ impl PgEnt {
             ("ent_edt_seance", "remplacant_agent_id"),
             ("ent_absence_rh", "agent_id"),
             ("ent_annuaire_tel", "agent_id"),
+            ("ent_repf_ligne", "agent_id"),
         ] {
             sqlx::query(&format!(
                 "UPDATE {table} SET {colonne} = $3 WHERE etablissement_id = $1 AND {colonne} = $2"

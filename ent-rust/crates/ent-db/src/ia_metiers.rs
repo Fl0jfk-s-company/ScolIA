@@ -9,6 +9,7 @@ use crate::ref_commun::Acteur;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::{Datelike, NaiveDate};
+use domain_eleve::horloge::date_paris;
 use ent_auth::Action;
 use ent_ia::{CibleMetier, Metier};
 use std::collections::HashSet;
@@ -67,6 +68,10 @@ fn vue(titre: String, lignes: Vec<String>, vide: &str) -> VueMetier {
     }
 }
 
+fn euros(centimes: i64) -> String {
+    format!("{},{:02} €", centimes / 100, (centimes % 100).abs())
+}
+
 fn jj(d: NaiveDate) -> String {
     d.format("%d/%m/%Y").to_string()
 }
@@ -81,6 +86,37 @@ fn debut_annee_scolaire(jour: NaiveDate) -> NaiveDate {
 }
 
 impl PgEnt {
+    /// Les listes de stage nomment l'élève sans donner sa fiche : celle-ci se retrouve par le stage, pour en retirer les
+    /// élèves protégés que la personne n'a pas à voir. Un stage dont l'élève ne se retrouve pas sort aussi de la liste.
+    async fn retirer_stages_caches<T: Send>(
+        &self,
+        a: &Acteur<'_>,
+        liste: &mut Vec<T>,
+        stage: impl Fn(&T) -> Uuid + Send + Sync,
+    ) -> Result<(), EntDbError> {
+        let ids: Vec<Uuid> = liste.iter().map(&stage).collect();
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
+        let eleves: std::collections::HashMap<Uuid, Uuid> = sqlx::query_as::<_, (Uuid, Uuid)>(
+            "SELECT id, eleve_id FROM ent_stage WHERE etablissement_id = $1 AND id = ANY($2)",
+        )
+        .bind(a.etablissement_id)
+        .bind(&ids)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?
+        .into_iter()
+        .collect();
+        tx.commit().await.map_err(db)?;
+        let tous: Vec<Uuid> = eleves.values().copied().collect();
+        let caches = self
+            .eleves_caches_au_tiers(a.etablissement_id, a.user_id, a.role, &tous)
+            .await?;
+        liste.retain(|x| eleves.get(&stage(x)).is_some_and(|e| !caches.contains(e)));
+        Ok(())
+    }
+
     /// Les choix offerts avant de lancer `m` : les élèves de la portée de la personne (recherche par nom), ou ses boîtes.
     pub async fn ia_metier_choix(
         &self,
@@ -363,7 +399,7 @@ impl PgEnt {
                         format!(
                             "Incident {} du {} : gravité {}, état {}, {} élève(s) sans suite",
                             l.numero,
-                            l.survenu_le.date_naive().format("%d/%m"),
+                            date_paris(l.survenu_le).format("%d/%m"),
                             l.gravite,
                             l.etat,
                             l.eleves_sans_suite
@@ -507,7 +543,7 @@ impl PgEnt {
                     "Aucune publication en ligne.",
                 )
             }
-            "annonces.relire" => {
+            "annonces.relire" | "bulletins.appreciation_relire" => {
                 let eleves = self.ia_eleves_cites(etab, acteur, role, saisie).await?;
                 let lignes = relire(saisie, eleves);
                 vue(
@@ -548,6 +584,455 @@ impl PgEnt {
                         )
                     }
                 }
+            }
+            "cahier.reports_a_decider" => {
+                let a = Acteur {
+                    etablissement_id: etab,
+                    user_id: acteur,
+                    role,
+                };
+                let l = self.cdt_reports_lister(&a).await?;
+                let lignes = l
+                    .propositions
+                    .into_iter()
+                    .filter(|p| p.etat == "proposee")
+                    .map(|p| {
+                        let vers = p
+                            .vers
+                            .map(|v| format!(", proposé le {}", jj(v.jour)))
+                            .unwrap_or_else(|| ", sans séance proposée".into());
+                        format!("{} (prévu le {}){vers}", p.titre, jj(p.origine.jour))
+                    })
+                    .collect();
+                vue(
+                    "Reports à décider :".into(),
+                    lignes,
+                    "Aucun report à décider.",
+                )
+            }
+            "evaluations.remarques" => {
+                let l = self
+                    .eva_v6_mes_remarques_for_actor(etab, acteur, role)
+                    .await?;
+                let lignes = l
+                    .into_iter()
+                    .filter(|r| !r.traitee)
+                    .map(|r| {
+                        let sens = if r.de_moi { "envoyée" } else { "reçue" };
+                        format!("Remarque {sens} le {}", jj(date_paris(r.cree_le)))
+                    })
+                    .collect();
+                vue(
+                    "Remarques à traiter :".into(),
+                    lignes,
+                    "Aucune remarque en attente.",
+                )
+            }
+            "competences.attestations_a_renouveler" => {
+                let mut l = self
+                    .competences_attestations_a_renouveler_for_actor(etab, acteur, role, None)
+                    .await?;
+                self.retirer_eleves_caches(etab, acteur, role, &mut l, |x| x.eleve_id)
+                    .await?;
+                let lignes = l
+                    .into_iter()
+                    .map(|x| {
+                        let etat = if x.expiree {
+                            "expirée le"
+                        } else {
+                            "expire le"
+                        };
+                        format!(
+                            "{} {} : {}, {etat} {}",
+                            x.prenom,
+                            x.nom,
+                            x.type_libelle,
+                            jj(x.valable_au)
+                        )
+                    })
+                    .collect();
+                vue(
+                    "Attestations à renouveler :".into(),
+                    lignes,
+                    "Aucune attestation à renouveler.",
+                )
+            }
+            "automatisations.etat" => {
+                let l = self.automatismes_for_actor(etab, acteur, role).await?;
+                let lignes = l
+                    .into_iter()
+                    .filter(|x| x.actif)
+                    .map(|x| {
+                        let passage = x
+                            .dernier_passage
+                            .map(|d| format!("dernier passage le {}", jj(date_paris(d))))
+                            .unwrap_or_else(|| "jamais passée".into());
+                        format!(
+                            "{} : {passage}, {} échec(s) sur 30 jours",
+                            x.libelle, x.echecs_30j
+                        )
+                    })
+                    .collect();
+                vue(
+                    "Automatisations actives :".into(),
+                    lignes,
+                    "Aucune automatisation active.",
+                )
+            }
+            "orientation.a_relancer" => {
+                let mut l = self
+                    .orientation_tableau_pp_for_actor(etab, acteur, role, true)
+                    .await?;
+                self.retirer_eleves_caches(etab, acteur, role, &mut l, |x| x.eleve_id)
+                    .await?;
+                let lignes = l
+                    .into_iter()
+                    .map(|x| {
+                        let manque = if x.sans_solution {
+                            "sans solution d'affectation"
+                        } else if x.rencontre.is_none() {
+                            "aucune rencontre enregistrée"
+                        } else {
+                            "à relancer"
+                        };
+                        format!("{} {} : {manque}", x.prenom, x.nom)
+                    })
+                    .collect();
+                vue(
+                    "Élèves à relancer :".into(),
+                    lignes,
+                    "Aucun élève à relancer.",
+                )
+            }
+            "orientation.suivis_ouverts" => {
+                let mut l = self
+                    .orientation_suivis_for_actor(etab, acteur, role, Some("ouvert".into()))
+                    .await?;
+                self.retirer_eleves_caches(etab, acteur, role, &mut l, |x| x.eleve_id)
+                    .await?;
+                let lignes = l
+                    .into_iter()
+                    .map(|x| {
+                        format!(
+                            "{} {} : suivi ouvert le {}",
+                            x.prenom,
+                            x.nom,
+                            jj(date_paris(x.ouvert_le))
+                        )
+                    })
+                    .collect();
+                vue("Suivis ouverts :".into(), lignes, "Aucun suivi ouvert.")
+            }
+            "cdi.mes_listes" => {
+                let l = self.cdi_listes_for_actor(etab, acteur, role).await?;
+                let lignes = l
+                    .into_iter()
+                    .map(|x| format!("{} : {} titre(s)", x.titre, x.documents.len()))
+                    .collect();
+                vue(
+                    "Vos listes :".into(),
+                    lignes,
+                    "Aucune liste pour l'instant.",
+                )
+            }
+            "instances.elections" => {
+                let l = self
+                    .elections_liste_for_actor(etab, acteur, role, None)
+                    .await?;
+                let lignes = l
+                    .into_iter()
+                    .filter(|x| x.date_scrutin >= jour)
+                    .map(|x| {
+                        format!(
+                            "{} : listes pour le {}, scrutin le {}",
+                            x.libelle,
+                            jj(x.liste_le),
+                            jj(x.date_scrutin)
+                        )
+                    })
+                    .collect();
+                vue(
+                    "Élections à venir :".into(),
+                    lignes,
+                    "Aucune élection à venir.",
+                )
+            }
+            "finances.impayes_tranches" => {
+                let t = self.tableau_impayes_for_actor(etab, acteur, role).await?;
+                let lignes = t
+                    .tranches
+                    .into_iter()
+                    .map(|x| match (x.nb_foyers, x.total_centimes) {
+                        (Some(n), Some(c)) => {
+                            format!("{} : {n} foyer(s), {}", x.libelle, euros(c))
+                        }
+                        _ => format!("{} : masqué (trop peu de foyers)", x.libelle),
+                    })
+                    .collect();
+                vue("Impayés par ancienneté :".into(), lignes, "Aucun impayé.")
+            }
+            "finances.prescription" => {
+                let l = self
+                    .alertes_prescription_for_actor(etab, acteur, role)
+                    .await?;
+                let lignes = l
+                    .into_iter()
+                    .map(|x| {
+                        format!(
+                            "Facture {} : {} restant dû, échéance du {} ({} mois)",
+                            x.numero_facture,
+                            euros(x.reste_centimes),
+                            jj(x.echeance),
+                            x.mois_ecoules
+                        )
+                    })
+                    .collect();
+                vue(
+                    "Factures à traiter :".into(),
+                    lignes,
+                    "Aucune facture proche de la prescription.",
+                )
+            }
+            "conformite.demandes_droits" => {
+                let t = self.droits_tableau(etab, acteur, role, false).await?;
+                let lignes = t
+                    .lignes
+                    .into_iter()
+                    .map(|x| {
+                        let delai = if x.en_retard {
+                            "en retard".to_string()
+                        } else {
+                            format!("{} jour(s) restant(s)", x.jours_restants)
+                        };
+                        format!(
+                            "Demande {} : échéance le {}, {delai}",
+                            x.reference,
+                            jj(x.echeance_effective)
+                        )
+                    })
+                    .collect();
+                vue(
+                    "Demandes ouvertes :".into(),
+                    lignes,
+                    "Aucune demande ouverte.",
+                )
+            }
+            "conformite.conservation" => {
+                let t = self.conservation_tableau(etab, acteur, role, jour).await?;
+                let lignes = vec![
+                    format!("Gels en cours : {}", t.gels_ouverts),
+                    format!("Gels à revoir : {}", t.gels_a_revoir),
+                    format!("Catégories non validées : {}", t.categories_non_validees),
+                    format!("Échéances dans les 12 mois : {}", t.echeances_12_mois.len()),
+                ];
+                vue("Conservation :".into(), lignes, "Rien à signaler.")
+            }
+            "restauration.passages_jour" => {
+                let n = self
+                    .list_passages_repas_jour_for_actor(etab, role, jour)
+                    .await?
+                    .len();
+                vue(
+                    format!("Aujourd'hui {} : {n} passage(s) au self.", jj(jour)),
+                    Vec::new(),
+                    "",
+                )
+            }
+            "internat.effectif_soir" => {
+                let e = self
+                    .effectif_repas_a(etab, acteur, role, jour, chrono::Utc::now())
+                    .await?;
+                vue(
+                    format!(
+                        "Nuit du {} : {} dîner(s), {} petit(s)-déjeuner(s), {} sans couverture.",
+                        jj(e.nuit),
+                        e.diner,
+                        e.petit_dejeuner,
+                        e.non_couverts
+                    ),
+                    Vec::new(),
+                    "",
+                )
+            }
+            "voyages.a_venir" => {
+                let a = Acteur {
+                    etablissement_id: etab,
+                    user_id: acteur,
+                    role,
+                };
+                let f = crate::voyages_repo::FiltreVoyages {
+                    q: None,
+                    etat: None,
+                    mes: false,
+                    a_venir: true,
+                };
+                let l = self.voyages_liste(&a, f).await?;
+                let lignes = l
+                    .into_iter()
+                    .map(|x| {
+                        let inscrits = x
+                            .nb_inscrits
+                            .map(|n| format!(", {n} inscrit(s)"))
+                            .unwrap_or_default();
+                        format!(
+                            "{} : le {}, {}{inscrits}",
+                            x.titre,
+                            jj(date_paris(x.debut)),
+                            x.etat
+                        )
+                    })
+                    .collect();
+                vue("Sorties à venir :".into(), lignes, "Aucune sortie à venir.")
+            }
+            "periscolaire.services" => {
+                let i = self
+                    .indicateurs_services_for_actor(etab, acteur, role)
+                    .await?;
+                let lignes = vec![
+                    format!("Activités ouvertes : {}", i.activites_ouvertes),
+                    format!("Inscrits : {} (en attente : {})", i.inscrits, i.en_attente),
+                    format!(
+                        "Séances tenues : {}, annulées : {}",
+                        i.seances_tenues, i.seances_annulees
+                    ),
+                    format!("Abonnés au transport : {}", i.abonnes_transport),
+                ];
+                vue("Périscolaire :".into(), lignes, "Rien à signaler.")
+            }
+            "materiel.a_traiter" => {
+                let a = Acteur {
+                    etablissement_id: etab,
+                    user_id: acteur,
+                    role,
+                };
+                let t = self.materiel_tableau(&a).await?;
+                let lignes = vec![
+                    format!("Prêts en retard : {}", t.prets_en_retard),
+                    format!(
+                        "Interventions ouvertes : {} dont {} urgente(s)",
+                        t.interventions_ouvertes, t.interventions_urgentes
+                    ),
+                    format!("Restitutions à faire : {}", t.restitutions_a_faire),
+                ];
+                vue("Matériel :".into(), lignes, "Rien à signaler.")
+            }
+            "materiel.securite" => {
+                let a = Acteur {
+                    etablissement_id: etab,
+                    user_id: acteur,
+                    role,
+                };
+                let t = self.securite_tableau(&a).await?;
+                let prochaine = t
+                    .commission_prochaine
+                    .map(|d| format!("Prochaine commission : {}", jj(d)))
+                    .unwrap_or_else(|| "Prochaine commission : non fixée".into());
+                let lignes = vec![
+                    format!(
+                        "Contrôles en retard : {}, proches : {}",
+                        t.controles_depasses, t.controles_proches
+                    ),
+                    format!(
+                        "Prescriptions ouvertes : {} dont {} en retard",
+                        t.prescriptions_ouvertes, t.prescriptions_en_retard
+                    ),
+                    prochaine,
+                ];
+                vue("Sécurité :".into(), lignes, "Rien à signaler.")
+            }
+            "espaces.place_occupee" => {
+                let l = self
+                    .espaces_quota(etab, acteur, role, chrono::Utc::now())
+                    .await?;
+                let lignes = l
+                    .into_iter()
+                    .map(|q| {
+                        let pct = (q.octets_utilises * 100)
+                            .checked_div(q.quota_octets)
+                            .unwrap_or(0);
+                        format!("{} : {pct} % de la place utilisée", q.libelle)
+                    })
+                    .collect();
+                vue("Vos espaces :".into(), lignes, "Aucun espace.")
+            }
+            "visio.continuite_mes_seances" => {
+                let l = self
+                    .continuite_mes_seances_a(etab, acteur, role, chrono::Utc::now())
+                    .await?;
+                let lignes = l
+                    .into_iter()
+                    .map(|x| {
+                        format!(
+                            "{} à {} : {} ({})",
+                            jj(x.jour),
+                            x.heure_debut.format("%H:%M"),
+                            x.matiere_libelle,
+                            x.classe
+                        )
+                    })
+                    .collect();
+                vue(
+                    "Séances à proposer à distance :".into(),
+                    lignes,
+                    "Aucune séance à proposer.",
+                )
+            }
+            "pilotage.enquetes" => {
+                let l = self.pilotage_campagnes(etab, acteur, role).await?;
+                let lignes = l
+                    .into_iter()
+                    .filter(|x| x.transmise_le.is_none())
+                    .map(|x| {
+                        format!(
+                            "{} : à rendre le {}, {}",
+                            x.libelle,
+                            jj(x.echeance),
+                            x.etat.replace('_', " ")
+                        )
+                    })
+                    .collect();
+                vue("Enquêtes :".into(), lignes, "Aucune enquête à rendre.")
+            }
+            "stages.visites_a_faire" => {
+                let a = Acteur {
+                    etablissement_id: etab,
+                    user_id: acteur,
+                    role,
+                };
+                let mut l = self.visites_a_faire_for_actor(&a).await?;
+                self.retirer_stages_caches(&a, &mut l, |x| x.stage_id)
+                    .await?;
+                let lignes = l
+                    .into_iter()
+                    .map(|x| {
+                        let quand = match (x.prevue_le, x.en_retard) {
+                            (Some(d), true) => format!("prévue le {}, en retard", jj(d)),
+                            (Some(d), false) => format!("prévue le {}", jj(d)),
+                            (None, _) => "à prévoir".into(),
+                        };
+                        format!("{} chez {} : {quand}", x.eleve, x.organisme)
+                    })
+                    .collect();
+                vue("Visites à faire :".into(), lignes, "Aucune visite à faire.")
+            }
+            "stages.eleves_introuvables" => {
+                let a = Acteur {
+                    etablissement_id: etab,
+                    user_id: acteur,
+                    role,
+                };
+                let mut l = self.alertes_introuvables_for_actor(&a).await?;
+                self.retirer_stages_caches(&a, &mut l, |x| x.stage_id)
+                    .await?;
+                let lignes = l
+                    .into_iter()
+                    .map(|x| format!("{} chez {} : le {}", x.eleve, x.organisme, jj(x.jour)))
+                    .collect();
+                vue(
+                    "Signalements :".into(),
+                    lignes,
+                    "Aucun signalement en cours.",
+                )
             }
             _ => return Err(EntDbError::Forbidden),
         })

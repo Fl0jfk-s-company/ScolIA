@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use crate::modules::evaluations_externes::points;
 
+use super::bilans_cycle::MesBilansCycle;
 use super::bulletins::telecharger_pdf;
 use super::modele::{
     composer_demande, libelle_cible_demande, libelle_code, moyenne_fr, nombre_fr, texte_resultat,
@@ -59,6 +60,7 @@ fn Eleve(eleve: Uuid) -> impl IntoView {
         }}
         {move || Uuid::parse_str(&choix.get()).ok().map(|p| view! { <Releve eleve=eleve periode=p/> })}
         <Bulletins eleve=eleve/>
+        <BilansFamille eleve=eleve/>
         <Livret eleve=eleve/>
         <Photos eleve=eleve/>
         <Orientation eleve=eleve/>
@@ -66,6 +68,12 @@ fn Eleve(eleve: Uuid) -> impl IntoView {
         <MesCompetences eleve=eleve/>
         <MesAttestations eleve=eleve/>
     }
+}
+
+#[component]
+fn BilansFamille(eleve: Uuid) -> impl IntoView {
+    let droits = use_droits();
+    view! { {move || view! { <MesBilansCycle eleve=eleve responsable=droits.get().portail_famille/> }} }
 }
 
 /// Compétences positionnées et publiées (socle 22, C6) : dernier niveau par élément ; absente s'il n'y en a pas.

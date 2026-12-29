@@ -1,0 +1,25 @@
+{
+  "corps": [
+    {
+      "classe": "5e B",
+      "date_entree": null,
+      "date_naissance": null,
+      "date_sortie": null,
+      "etablissement_id": "00000000-0000-0000-0000-000000000002",
+      "id": "00000000-0000-0000-0000-000000000001",
+      "ine": null,
+      "mef": null,
+      "motif_sortie": null,
+      "nom": "Durand",
+      "numero_badge": null,
+      "prenom": "Lina",
+      "redoublant": null,
+      "regime": null,
+      "sexe": null,
+      "site": null,
+      "status": "actif"
+    }
+  ],
+  "route": "GET /eleves/search",
+  "statut": 200
+}

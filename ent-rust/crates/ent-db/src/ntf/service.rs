@@ -117,7 +117,8 @@ pub async fn reglage_nature(
 pub fn reglage_par_defaut(nature: &str) -> ReglageNature {
     ReglageNature {
         desactivee: false,
-        via_brique: nature.starts_with("vie_scolaire."),
+        via_brique: nature.starts_with("vie_scolaire.")
+            || super::catalogue::SANS_ANCIEN_CHEMIN.contains(&nature),
     }
 }
 

@@ -2,13 +2,16 @@
 //!
 //! - **Plan** : 2 à 5 commandes du registre (domaine pur `ent_ia::plan`). Les transitions d'étape passent par `ent_ia::plan::appliquer` :
 //!   l'étape suivante ne se prépare qu'après l'exécution de la précédente. Le plan appartient à une personne ; autrui : « introuvable ».
-//!   Ce lot ne **confirme ni n'exécute** aucune commande (CH3b) : il tient l'état du plan que la confirmation fera avancer.
+//!   Une étape préparée porte sa carte (brouillon) : le plan **se lit sur l'état réel de la carte** (confirmée → exécutée ;
+//!   abandonnée ou en échec → la suite est abandonnée ; expirée ou refusée à la re-vérification → à préparer de nouveau).
+//!   Le plan ne confirme ni n'exécute jamais rien lui-même.
 //! - **File des tâches longues** : droits **relus à l'exécution** (`ia.utiliser` + assistant activé) ; sans eux la tâche est « interrompue »
 //!   (session révoquée, droit retiré). Volatile : neutralisée à la restauration.
 
 use crate::internat_nuit::{db, refus};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
+use domain_eleve::brouillon::Parametre;
 use ent_auth::Action;
 use ent_ia::plan::{self, ErreurPlan, EtatEtape};
 use uuid::Uuid;
@@ -33,6 +36,8 @@ pub struct EtapeDuPlan {
     pub rang: i32,
     pub commande_code: String,
     pub etat: String,
+    /// La carte préparée pour cette étape, tant qu'elle compte.
+    pub brouillon_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone)]
@@ -120,21 +125,59 @@ impl PgEnt {
         if proprio != Some(acteur) {
             return Err(introuvable());
         }
-        let l: Vec<(i32, String, String)> = sqlx::query_as(
-            "SELECT rang, commande_code, etat FROM ent_ia_plan_etape WHERE etablissement_id = $1 AND plan_id = $2 ORDER BY rang",
+        #[allow(clippy::type_complexity)]
+        let l: Vec<(i32, String, String, Option<Uuid>, Option<String>, Option<bool>)> = sqlx::query_as(
+            "SELECT e.rang, e.commande_code, e.etat, e.brouillon_id, b.etat, (b.expire_le <= now())
+               FROM ent_ia_plan_etape e
+               LEFT JOIN ent_brouillon_action b ON b.etablissement_id = e.etablissement_id AND b.id = e.brouillon_id
+              WHERE e.etablissement_id = $1 AND e.plan_id = $2 ORDER BY e.rang",
         )
         .bind(etab)
         .bind(plan_id)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        Ok(l.into_iter()
-            .map(|(rang, commande_code, etat)| EtapeDuPlan {
+        let mut arrete = false;
+        let mut etapes = Vec::with_capacity(l.len());
+        for (rang, commande_code, stocke, brouillon, carte, echue) in l {
+            let (mut etat, mut lien) = (stocke.clone(), brouillon);
+            if stocke == "preparee" && brouillon.is_some() {
+                match carte.as_deref() {
+                    Some("execute") => etat = "executee".into(),
+                    Some("echec") => etat = "echec".into(),
+                    // Carte disparue (purge) : on n'en prépare pas une seconde à l'aveugle.
+                    Some("abandonne") | None => etat = "abandonnee".into(),
+                    Some("propose") if echue != Some(true) => {}
+                    Some("confirme") => {}
+                    _ => {
+                        etat = "prevue".into();
+                        lien = None;
+                    }
+                }
+            }
+            if arrete && etat == "prevue" {
+                etat = "abandonnee".into();
+            }
+            arrete |= etat == "abandonnee" || etat == "echec";
+            if etat != stocke {
+                sqlx::query("UPDATE ent_ia_plan_etape SET etat = $4, brouillon_id = $5, maj_le = now() WHERE etablissement_id = $1 AND plan_id = $2 AND rang = $3")
+                    .bind(etab)
+                    .bind(plan_id)
+                    .bind(rang)
+                    .bind(&etat)
+                    .bind(lien)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?;
+            }
+            etapes.push(EtapeDuPlan {
                 rang,
                 commande_code,
                 etat,
-            })
-            .collect())
+                brouillon_id: lien,
+            });
+        }
+        Ok(etapes)
     }
 
     fn plan_depuis(id: Uuid, etapes: Vec<EtapeDuPlan>) -> PlanComplet {
@@ -179,6 +222,14 @@ impl PgEnt {
         let vers = EtatEtape::depuis_code(vers).ok_or_else(|| refus("état d'étape inconnu"))?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let avant = Self::plan_etats(&mut tx, etab, acteur, plan_id, true).await?;
+        // Une étape qui porte une carte n'avance que par la confirmation de la carte.
+        if vers == EtatEtape::Executee
+            && avant
+                .iter()
+                .any(|e| e.rang == rang && e.brouillon_id.is_some())
+        {
+            return Err(refus("confirmez la carte : l'étape avancera d'elle-même"));
+        }
         let etats: Vec<EtatEtape> = avant
             .iter()
             .filter_map(|e| EtatEtape::depuis_code(&e.etat))
@@ -208,6 +259,53 @@ impl PgEnt {
         let e = Self::plan_etats(&mut tx, etab, acteur, plan_id, false).await?;
         tx.commit().await.map_err(db)?;
         Ok(Self::plan_depuis(plan_id, e))
+    }
+
+    /// Prépare la carte de l'étape `rang` de **mon** plan, sur l'état réel du moment (mêmes contrôles que toute carte).
+    /// Refusé tant que l'étape précédente n'est pas exécutée.
+    pub async fn ia_plan_preparer_etape(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        plan_id: Uuid,
+        rang: i32,
+        parametres: Vec<Parametre>,
+    ) -> Result<Uuid, EntDbError> {
+        self.ia_plan_exiger(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let avant = Self::plan_etats(&mut tx, etab, acteur, plan_id, true).await?;
+        tx.commit().await.map_err(db)?;
+        let etats: Vec<EtatEtape> = avant
+            .iter()
+            .filter_map(|e| EtatEtape::depuis_code(&e.etat))
+            .collect();
+        plan::appliquer(&etats, usize::try_from(rang).unwrap_or(0), EtatEtape::Preparee)
+            .map_err(erreur_plan)?;
+        let etape = avant
+            .iter()
+            .find(|e| e.rang == rang)
+            .ok_or_else(introuvable)?;
+        let brouillon = self
+            .ia_brouillon_preparer(etab, acteur, role, &etape.commande_code, parametres, None)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query("UPDATE ent_ia_plan_etape SET etat = 'preparee', brouillon_id = $4, maj_le = now() WHERE etablissement_id = $1 AND plan_id = $2 AND rang = $3 AND etat = 'prevue'")
+            .bind(etab)
+            .bind(plan_id)
+            .bind(rang)
+            .bind(brouillon)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?
+            .rows_affected();
+        tx.commit().await.map_err(db)?;
+        if n == 0 {
+            // Deux préparations en même temps : la seconde carte est jetée.
+            self.ia_brouillon_abandonner(etab, acteur, brouillon).await?;
+            return Err(refus("cette étape est déjà préparée"));
+        }
+        Ok(brouillon)
     }
 
     /// Met une tâche longue en file (tâche connue du registre ; droits relus à l'exécution).

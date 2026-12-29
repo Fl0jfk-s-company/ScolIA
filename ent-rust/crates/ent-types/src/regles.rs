@@ -167,3 +167,40 @@ pub struct ReglerVigilanceBody {
     #[serde(default)]
     pub familles_informees: bool,
 }
+
+/// Bilan d'une règle pour un mois (socle 31, AU10) : des comptes, jamais un nom.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BilanMoisDto {
+    /// `AAAA-MM`.
+    pub mois: String,
+    pub effets: i64,
+    pub faites: i64,
+    pub non_pertinentes: i64,
+    pub revisions: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BilanRegleDto {
+    pub regle_id: Uuid,
+    pub titre: String,
+    pub archivee: bool,
+    /// Les douze derniers mois, du plus ancien au plus récent (mois sans activité compris).
+    pub mois: Vec<BilanMoisDto>,
+    /// La règle agit mais presque personne ne s'en sert (moins d'une tâche sur dix traitée) : à revoir ou archiver.
+    pub a_revoir: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BilanReglesDto {
+    pub regles: Vec<BilanRegleDto>,
+    /// Durée du journal nominatif, en jours ; les comptes par mois sont gardés au-delà.
+    pub journal_jours: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RetourRegleBody {
+    /// `non_pertinente` (la tâche est retirée) ou `revision` (le propriétaire de la règle est prévenu).
+    pub nature: String,
+    /// `deja_traite`, `donnee_fausse`, `pas_concerne`, `trop_frequent` ou `autre`.
+    pub motif: String,
+}

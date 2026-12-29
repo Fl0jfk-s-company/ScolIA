@@ -19,7 +19,16 @@ async fn l6b_la_direction_bascule_une_nature_et_une_brique() {
     assert_eq!(avant.len(), catalogue::NATURES.len());
     let absence = avant.iter().find(|n| n.code == ABSENCE_CONSTATEE.code).unwrap();
     assert!(absence.via_brique && !absence.desactivee && !absence.facultative);
-    assert!(avant.iter().filter(|n| n.brique != "vie_scolaire").all(|n| !n.via_brique));
+    assert!(avant
+        .iter()
+        .filter(|n| n.brique != "vie_scolaire"
+            && !catalogue::SANS_ANCIEN_CHEMIN.contains(&n.code.as_str()))
+        .all(|n| !n.via_brique));
+    // Natures sans ancien circuit : la brique est seule, sans bascule proposée.
+    assert!(avant
+        .iter()
+        .filter(|n| catalogue::SANS_ANCIEN_CHEMIN.contains(&n.code.as_str()))
+        .all(|n| n.via_brique && !n.bascule_possible));
 
     // La direction coupe (retour à l'ancien chemin), puis rebascule ; chaque état est relu.
     let v = ent

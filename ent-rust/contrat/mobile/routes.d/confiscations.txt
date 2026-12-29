@@ -1,0 +1,4 @@
+# Objets confisqués (socle 13, D2) : noter, voir les non rendus, rendre.
+GET /discipline/confiscations
+POST /discipline/confiscations
+POST /discipline/confiscations/{id}/rendre
