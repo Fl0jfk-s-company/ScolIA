@@ -392,7 +392,13 @@ impl PgEnt {
             Perimetre::Classe(c) => match self.copilote_resoudre_classe(etablissement_id, c, jour).await? {
                 ClasseResolue::Une { id, code } => {
                     let niveau = copilote::niveau_du_code(&code);
-                    ens(format!("classe {code}"), Genre::Classe, vec![ClasseInfo { id, code, niveau }])
+                    // RD-06 : un groupe peut porter le même nom ; la réponse dit alors qu'elle compte la classe.
+                    let libelle = if self.copilote_est_un_groupe(etablissement_id, c, jour).await? {
+                        format!("classe {code} (et non du groupe de même nom)")
+                    } else {
+                        format!("classe {code}")
+                    };
+                    ens(libelle, Genre::Classe, vec![ClasseInfo { id, code, niveau }])
                 }
                 ClasseResolue::Ambigue(choix) => Resolution::Reponse(Box::new(ReponseCopilote::new(
                     "precision",
@@ -414,6 +420,14 @@ impl PgEnt {
                         } else {
                             ens(format!("niveau {}", n.libelle()), Genre::Niveau, classes)
                         }
+                    }
+                    None if self.copilote_est_un_groupe(etablissement_id, c, jour).await? => {
+                        Resolution::Reponse(Box::new(ReponseCopilote::new(
+                            "precision",
+                            question,
+                            format!("« {c} » est un groupe, pas une classe : je ne réponds que par classe ou par niveau."),
+                            json!({ "classe": null, "groupe": c }),
+                        )))
                     }
                     None => introuvable(),
                 },
@@ -1351,12 +1365,14 @@ impl PgEnt {
         let (nb, reste, nb_foyers) =
             crate::finances::impayes_des_factures(&mut tx, etablissement_id, factures.as_deref()).await?;
         tx.commit().await.map_err(db)?;
+        // RD-07 : le solde est celui du jour de l'établissement, et la réponse le dit.
+        let au = crate::copilote_quotidien::date_fr(jour);
         let (msg, perimetre_txt) = if ens.libelle.is_empty() {
-            (format!("Factures non soldées : {nb} facture(s), reste dû {}.", copilote::format_eur(reste)), String::new())
+            (format!("Factures non soldées au {au} : {nb} facture(s), reste dû {}.", copilote::format_eur(reste)), String::new())
         } else {
             (
                 format!(
-                    "Factures non soldées des familles d'élèves de {} : {nb} facture(s) pour {} foyer(s), reste dû {}. Une facture de fratrie compte pour chaque niveau ou classe concerné.",
+                    "Factures non soldées au {au} des familles d'élèves de {} : {nb} facture(s) pour {} foyer(s), reste dû {}. Une facture de fratrie compte pour chaque niveau ou classe concerné.",
                     ens.libelle,
                     nb_foyers,
                     copilote::format_eur(reste)
@@ -1372,6 +1388,7 @@ impl PgEnt {
                 json!({
                     "factures_non_soldees": nb,
                     "reste_du_centimes": reste,
+                    "au": jour,
                     "foyers": nb_foyers,
                     "perimetre": perimetre_txt,
                 }),

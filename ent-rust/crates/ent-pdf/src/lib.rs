@@ -92,7 +92,15 @@ impl std::error::Error for PdfErreur {}
 /// Document de texte simple : un titre (première ligne non vide) puis des lignes ;
 /// une ligne faite de tirets devient un filet. Sert aux générateurs « une ligne = une information ».
 pub fn rendre_lignes(meta: Meta, pied: &str, lignes: &[String]) -> Vec<u8> {
-    let mut d = Document::new(meta).avec_pied(pied);
+    ecrire_lignes(Document::new(meta).avec_pied(pied), lignes)
+}
+
+/// Même rendu, à l'allure de l'établissement (en-tête, logo, pied).
+pub fn rendre_lignes_habillees(meta: Meta, habillage: &Habillage, lignes: &[String]) -> Vec<u8> {
+    ecrire_lignes(Document::habille(meta, habillage), lignes)
+}
+
+fn ecrire_lignes(mut d: Document, lignes: &[String]) -> Vec<u8> {
     let mut premier = true;
     for l in lignes {
         if l.trim().is_empty() {

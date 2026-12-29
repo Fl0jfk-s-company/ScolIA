@@ -147,6 +147,7 @@ pub mod examens_placement;
 mod evaluations_bulletin;
 mod bulletin_reglages;
 pub mod evaluations_v15;
+mod evaluations_v15_suivi;
 mod enseignements;
 pub mod cours;
 /// Socle N1 (demandes et flux de travail), lot N1-0 : cœur et garde-fous.

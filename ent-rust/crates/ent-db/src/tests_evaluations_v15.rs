@@ -238,6 +238,26 @@ async fn du_controle_au_lot_d_impression_sans_fuite() {
     let dh = dest(b_h).await;
     assert_eq!(dh.len(), 1);
     assert_eq!((dh[0].1, dh[0].2.as_str()), (Some(cast.parent_lea.user_id), "ent"));
+
+    // B6 (BUL-207 à 209) : non ouvert tant que la mère n'a rien lu ; relance après sept jours, une fois par semaine.
+    let plus_tard = maintenant_t() + Duration::days(8);
+    let no = ent.eva_v15_non_ouverts_for_actor(etab, adf, ADF, m.classe, m.periode, plus_tard).await.unwrap();
+    assert!(no.lignes.iter().any(|l| l.bulletin_id == b_h), "{no:?}");
+    let r = ent.eva_v15_relancer_non_ouverts_for_actor(etab, adf, ADF, m.classe, m.periode, plus_tard).await.unwrap();
+    assert!(r.relances >= 1);
+    let r = ent.eva_v15_relancer_non_ouverts_for_actor(etab, adf, ADF, m.classe, m.periode, plus_tard).await.unwrap();
+    assert_eq!(r.relances, 0);
+    ent.bulletin_pdf_for_actor(etab, cast.parent_lea.user_id, "parent", b_h).await.unwrap();
+    let no = ent.eva_v15_non_ouverts_for_actor(etab, adf, ADF, m.classe, m.periode, plus_tard).await.unwrap();
+    assert!(!no.lignes.iter().any(|l| l.bulletin_id == b_h));
+    assert_eq!(ent.eva_v15_ajouter_destinataires_for_actor(etab, adf, ADF, b_h, plus_tard).await.unwrap().ajoutes, 0);
+    ent.eva_v15_noter_remise_for_actor(etab, adf, ADF, b_h, "responsable", NaiveDate::from_ymd_opt(2000, 1, 1).unwrap(), plus_tard)
+        .await
+        .unwrap();
+    assert!(matches!(
+        ent.eva_v15_non_ouverts_for_actor(etab, cast.parent_lea.user_id, "parent", m.classe, m.periode, plus_tard).await,
+        Err(EntDbError::Forbidden)
+    ));
     let dm = dest(b_m).await;
     assert_eq!(dm, vec![(Some(fam.mere), None, "papier".to_string())]);
     // Journal en ajout seul.

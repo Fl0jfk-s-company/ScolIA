@@ -6822,7 +6822,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             &apps,
             today_utc(),
         )?;
-        let bytes = render_bulletin_pdf(&bulletin);
+        let bytes = render_bulletin_pdf(&self.habillage_documents(etablissement_id).await?, &bulletin);
         // Objet immuable : identifiant neuf à chaque génération (jamais de réécriture) ;
         // le suffixe élève conserve le contrôle d'appartenance (`document_storage_key_is_owned`).
         let key = ObjectStore::key_for(etablissement_id, "bulletin", Uuid::new_v4(), "pdf");
@@ -7148,7 +7148,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             date_document: today_utc(),
             lignes,
         };
-        let bytes = render_livret_competences_pdf(&livret);
+        let bytes = render_livret_competences_pdf(&self.habillage_documents(etablissement_id).await?, &livret);
         let key = format!(
             "{}-{eleve_id}",
             ObjectStore::key_for(etablissement_id, "livret-competences", Uuid::new_v4(), "pdf")
@@ -9970,6 +9970,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             let bytes = stub(&doc);
             return Ok((doc, bytes));
         }
+        // B6 : ouvrir le bulletin rangé au dossier compte comme une ouverture.
+        self.v15_noter_ouverture_document(etablissement_id, user_id, doc.id).await?;
         if let Some(bytes) = self
             .bulletin_du_document_sans_accompagnements(etablissement_id, role, doc.id)
             .await?
@@ -16212,7 +16214,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 date_document: today_utc(),
             },
         )?;
-        let bytes = render_resume_fiche_sante_pdf(&resume);
+        let bytes = render_resume_fiche_sante_pdf(&self.habillage_documents(etablissement_id).await?, &resume);
         self.events
             .publish(MetierEventDraft {
                 etablissement_id,
@@ -16429,7 +16431,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 date_courrier: today_utc(),
             },
         )?;
-        let bytes = render_courrier_orientation_pdf(&courrier);
+        let bytes = render_courrier_orientation_pdf(&self.habillage_documents(etablissement_id).await?, &courrier);
         let sujet = format!(
             "Courrier d'orientation — {} {}",
             eleve.prenom, eleve.nom
@@ -18617,6 +18619,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let (nom, mime) = nom_fichier_document(&doc);
         // Bulletin dont ce lecteur ne doit pas lire la rubrique « accompagnements » : le lien vise une copie sans elle,
         // détruite par le passage quotidien (`passages_quotidiens::COPIES_DOCUMENTS`).
+        self.v15_noter_ouverture_document(etablissement_id, user_id, doc.id).await?;
         let sans_rubrique = self
             .bulletin_du_document_sans_accompagnements(etablissement_id, role, doc.id)
             .await?;

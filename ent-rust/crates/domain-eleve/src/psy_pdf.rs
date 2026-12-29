@@ -56,9 +56,9 @@ pub fn plan_courrier_orientation_psy(
 }
 
 /// PDF courrier orientation — axes visibles famille uniquement.
-pub fn render_courrier_orientation_pdf(c: &CourrierOrientationPsy) -> Vec<u8> {
+pub fn render_courrier_orientation_pdf(habillage: &ent_pdf::Habillage, c: &CourrierOrientationPsy) -> Vec<u8> {
     let mut lines = vec![
-        "ScolIA — Courrier orientation (psychologie scolaire)".into(),
+        "Courrier orientation (psychologie scolaire)".into(),
         String::new(),
         format!("Date : {}", c.date_courrier),
         format!("Élève : {} {}", c.eleve_prenom, c.eleve_nom),
@@ -78,7 +78,7 @@ pub fn render_courrier_orientation_pdf(c: &CourrierOrientationPsy) -> Vec<u8> {
     }
     lines.push(String::new());
     lines.push("Document informatif — contenu partageable famille uniquement.".into());
-    crate::pdf_commun::rendre_lignes("Courrier d'orientation", Some(c.date_courrier), &lines)
+    crate::pdf_commun::rendre_habille("Courrier d'orientation", Some(c.date_courrier), habillage, &lines)
 }
 
 fn wrap_axes(s: &str, width: usize) -> Vec<String> {
@@ -154,7 +154,7 @@ mod tests {
             },
         )
         .unwrap();
-        let pdf = render_courrier_orientation_pdf(&c);
+        let pdf = render_courrier_orientation_pdf(&ent_pdf::Habillage::simple("Collège Test"), &c);
         assert!(pdf.starts_with(b"%PDF-1.4"));
         let s = String::from_utf8_lossy(&pdf);
         assert!(s.contains("orientation 3e") || s.contains("orientation"));
@@ -177,7 +177,7 @@ mod tests {
             },
         )
         .unwrap();
-        let pdf = render_courrier_orientation_pdf(&c);
+        let pdf = render_courrier_orientation_pdf(&ent_pdf::Habillage::simple("Collège Test"), &c);
         verifier_structure(&pdf);
         // Les retours à la ligne dépendent de la police : on compare à plat.
         let t = texte(&pdf).replace('\n', " ");

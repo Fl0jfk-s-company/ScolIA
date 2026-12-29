@@ -81,3 +81,30 @@ async fn droits_du_registre() {
         .await
         .unwrap());
 }
+
+/// RD-06 et RD-07 : un nom de groupe n'est pas lu comme une classe inconnue ; le reste dû est daté.
+#[tokio::test]
+async fn groupe_homonyme_et_impayes_dates() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let dir = cast.direction.user_id;
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    sqlx::query(
+        "INSERT INTO ent_groupe (id, etablissement_id, annee_id, code, libelle)
+         SELECT $1, $2, id, '4Z', 'Groupe 4Z' FROM ent_annee_scolaire
+          WHERE etablissement_id = $2 AND date_debut <= $3 AND date_fin >= $3 LIMIT 1",
+    )
+    .bind(uuid::Uuid::new_v4())
+    .bind(etab)
+    .bind(jour)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let r = ent.copilote_repondre(etab, dir, "direction", "combien d'élèves en 4Z ?").await.unwrap();
+    assert!(r.reponse.contains("est un groupe"), "{}", r.reponse);
+    let r = ent.copilote_repondre(etab, dir, "direction", "factures impayées ?").await.unwrap();
+    assert!(r.reponse.contains("Factures non soldées au "), "{}", r.reponse);
+    assert_eq!(r.donnees["au"], serde_json::json!(jour));
+}
