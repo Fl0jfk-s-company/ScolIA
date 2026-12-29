@@ -139,7 +139,7 @@ fun EcranMessageATous(modele: AppModele) {
                     if (s.relancable) TextButton(onClick = { agir { modele.client!!.gesteDiffusion(d.id, "relancer") } }) { Text("Relancer les non-lecteurs") }
                 }
                 if (d.statut == "apercu") TextButton(onClick = { aConfirmer = d }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Confirmer") }
-                MessageATous.gestes(d.statut).forEach { (geste, libelle) ->
+                MessageATous.gestes(d.statut, d.peutValider).forEach { (geste, libelle) ->
                     TextButton(onClick = { if (geste == "valider") aConfirmer = d else agir { modele.client!!.gesteDiffusion(d.id, geste) } }, modifier = Modifier.heightIn(min = 48.dp).testTag("diffusion-$geste-${d.id}")) { Text(libelle) }
                 }
                 if (MessageATous.termine(d.statut)) TextButton(

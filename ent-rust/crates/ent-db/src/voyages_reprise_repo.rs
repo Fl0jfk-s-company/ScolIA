@@ -479,7 +479,7 @@ impl PgEnt {
                     if st0 != s.statut_source {
                         diff.push("statut");
                     }
-                    if !diff.is_empty() && ecart(&mut t, a.etablissement_id, id, "ecart_apres_bascule", &format!("modifié dans Next.js après la bascule : {}", diff.join(", "))).await? {
+                    if !diff.is_empty() && ecart(&mut t, a.etablissement_id, id, "ecart_apres_bascule", &format!("modifié dans l'application actuelle après la bascule : {}", diff.join(", "))).await? {
                         rapport.ecarts += 1;
                     }
                     rapport.intacts_scolia += 1;
@@ -587,7 +587,7 @@ impl PgEnt {
             }
             rapprocher_participants(&mut t, a, id, &s.participants, &mut rapport).await?;
         }
-        journal_reprise(&mut t, a, "reprise_importee", &format!("Reprise de {} séjour(s) de Next.js", rapport.crees + rapport.mis_a_jour)).await?;
+        journal_reprise(&mut t, a, "reprise_importee", &format!("Reprise de {} séjour(s) de l'application actuelle", rapport.crees + rapport.mis_a_jour)).await?;
         t.commit().await.map_err(db)?;
         Ok(rapport)
     }
@@ -893,11 +893,11 @@ impl PgEnt {
             &mut t,
             a,
             sortie,
-            Fait { etat_apres: Some(&s.etat_cible), motif: Some("repris de Next.js"), ..Fait::simple("sortie_reprise") },
+            Fait { etat_apres: Some(&s.etat_cible), motif: Some("repris de l'application actuelle"), ..Fait::simple("sortie_reprise") },
         )
         .await?;
         let ev = publier(&mut t, a, "voyages.reprise_basculee", sortie, json!({ "etat": s.etat_cible })).await?;
-        journal_reprise(&mut t, a, "reprise_basculee", "Séjour basculé de Next.js vers ScolIA").await?;
+        journal_reprise(&mut t, a, "reprise_basculee", "Séjour basculé de l'application actuelle vers ScolIA").await?;
         t.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
         Ok(sortie)
@@ -953,7 +953,7 @@ impl PgEnt {
         crate::voyages_argent_repo::verrou_sortie(&mut t, sortie).await?;
         sqlx::query(
             "UPDATE ent_sortie SET etat = 'annulee', etat_retour = NULL, version = version + 1, modifie_le = now(),
-                    motif_decision = 'Retour arrière de la reprise : Next.js redevient propriétaire'
+                    motif_decision = 'Retour arrière de la reprise : l''application actuelle redevient propriétaire'
               WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(a.etablissement_id)
@@ -963,7 +963,7 @@ impl PgEnt {
         .map_err(db)?;
         crate::voyages_argent_v3::internat_resynchroniser(&mut t, a, sortie, chrono::Utc::now()).await?;
         journaliser(&mut t, a, sortie, Fait { etat_apres: Some("annulee"), ..Fait::simple("retour_arriere_reprise") }).await?;
-        journal_reprise(&mut t, a, "reprise_retour_arriere", "Retour arrière : Next.js redevient propriétaire").await?;
+        journal_reprise(&mut t, a, "reprise_retour_arriere", "Retour arrière : l'application actuelle redevient propriétaire").await?;
         t.commit().await.map_err(db)?;
         Ok(())
     }

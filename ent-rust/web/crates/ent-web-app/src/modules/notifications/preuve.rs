@@ -123,8 +123,15 @@ fn UnEnvoi(
         .into_iter()
         .filter_map(|(n, d)| d.map(|d| format!("{n} : {}", date_heure_paris(d))))
         .collect();
+    // Le détail s'ouvre sous les cent lignes du journal : on l'amène à l'écran.
+    let racine = NodeRef::<leptos::html::Section>::new();
+    Effect::new(move |_| {
+        if let Some(section) = racine.get() {
+            section.scroll_into_view();
+        }
+    });
     view! {
-        <section class="ra-section" aria-labelledby="envoi-detail">
+        <section class="ra-section" aria-labelledby="envoi-detail" node_ref=racine>
             <h2 id="envoi-detail" class="vs-section-titre">{titre}</h2>
             <RetourEcriture ecriture=ecriture/>
             <ul>{suivi.into_iter().map(|s| view! { <li>{s}</li> }).collect_view()}</ul>

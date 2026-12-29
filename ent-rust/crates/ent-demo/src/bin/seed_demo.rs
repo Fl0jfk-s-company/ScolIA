@@ -204,6 +204,12 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    // Les niveaux d'abord : chaque inscription d'élève se range sur le niveau de sa classe.
+                    let amorceur = ent_db::Acteur { etablissement_id: etab, user_id: admin, role: "admin" };
+                    if let Err(e) = ent.ref_amorcer_niveaux(&amorceur).await {
+                        eprintln!("niveaux : {e}");
+                        return ExitCode::from(1);
+                    }
                     match ent_demo::charger::charger_eleves(&ent, &jeu, etab, admin).await {
                         Ok(n) => println!("élèves créés et inscrits en classe : {n}"),
                         Err(e) => {

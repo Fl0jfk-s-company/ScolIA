@@ -540,6 +540,7 @@ mod tests_contrat_mobile {
             cout_estime_millimes: 0,
             quatre_yeux: false,
             auteur: Uuid::from_u128(2),
+            peut_valider: false,
             valide_par: None,
             apercu_expire_le: le,
             annulable_jusqua: None,

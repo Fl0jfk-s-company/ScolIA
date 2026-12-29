@@ -667,6 +667,20 @@ async fn inscription_annuelle_et_pont_avec_l_ancienne_table() {
         .unwrap();
     let hors = ent.enregistrer_inscription_annuelle(ADM_ROLE, InscriptionAnnuelle { annee_id: passee, ..cmd(EtatInscription::Prevue) }).await;
     assert!(matches!(hors, Err(EntDbError::ConflitDossier(_))), "{hors:?}");
+    // Départ déjà connu : l'inscription s'arrête ce jour-là, elle ne court pas jusqu'à la fin de l'année.
+    let depart = aujourdhui() + Duration::days(1);
+    let parti = eleve_le(&ent, etab, Some(aujourdhui() - Duration::days(30)), None, None).await;
+    sqlx::query("UPDATE ent_eleve SET date_sortie = $2 WHERE id = $1").bind(parti.id).bind(depart).execute(ent.pool_verif()).await.unwrap();
+    let i = ent.enregistrer_inscription_annuelle(ADM_ROLE, InscriptionAnnuelle { eleve_id: parti.id, ..cmd(EtatInscription::EnCours) }).await.unwrap();
+    let (fin, attendue): (Option<NaiveDate>, NaiveDate) = sqlx::query_as(
+        "SELECT i.date_fin, least(a.date_fin, $2) FROM ent_eleve_inscription i JOIN ent_annee_scolaire a ON a.id = i.annee_id WHERE i.id = $1",
+    )
+    .bind(i.id)
+    .bind(depart)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(fin, Some(attendue));
     let _ = suivante;
 }
 
