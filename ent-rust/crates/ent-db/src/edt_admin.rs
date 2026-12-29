@@ -929,6 +929,9 @@ pub struct SemaineEdt {
     /// Cible « élève » : jours passés en stage, sans cours pour lui (socle 39, ST7).
     #[serde(default)]
     pub jours_stage: Vec<NaiveDate>,
+    /// Cible « élève » : jours d'accueil dans l'établissement faute de lieu de stage (STG-159).
+    #[serde(default)]
+    pub jours_accueil: Vec<JourFerme>,
     pub seances: Vec<SeanceSemaine>,
 }
 
@@ -1142,15 +1145,27 @@ impl PgEnt {
             CibleEdt::Eleve(e) => self.edt_cibles_eleve(etab, *e, lundi).await?,
             _ => Default::default(),
         };
+        let accueils = match &cible {
+            CibleEdt::Eleve(e) => {
+                crate::stages_accueil::accueil_de_la_semaine(&mut tx, etab, *e, lundi).await?
+            }
+            _ => Vec::new(),
+        };
         let retient =
             |p: &PlanEdt, salle: Option<&str>, prof: Uuid, remplacant: Option<Uuid>| match &cible {
                 CibleEdt::Personnel(u) => prof == *u || remplacant == Some(*u),
                 CibleEdt::Classe(c) => p.plan.classe_id == *c,
                 CibleEdt::Salle(code) => salle.is_some_and(|s| norm(s) == norm(code)),
                 // Groupe : l'appartenance décide (il peut réunir plusieurs classes) ; sinon la classe.
-                CibleEdt::Eleve(_) => match p.groupe_id {
-                    Some(g) => groupes_eleve.contains(&g),
-                    None => classes_eleve.contains(&p.plan.classe_id),
+                // Un jour d'accueil, il suit la classe d'accueil (ou aucun cours), pas la sienne.
+                CibleEdt::Eleve(_) => match accueils.iter().find(|a| a.0 == p.plan.jour) {
+                    Some((_, _, classe)) => {
+                        p.groupe_id.is_none() && *classe == Some(p.plan.classe_id)
+                    }
+                    None => match p.groupe_id {
+                        Some(g) => groupes_eleve.contains(&g),
+                        None => classes_eleve.contains(&p.plan.classe_id),
+                    },
                 },
             };
         let par_creneau: HashMap<Uuid, &PlanEdt> =
@@ -1297,6 +1312,10 @@ impl PgEnt {
         };
         seances.retain(|s| !jours_stage.contains(&s.jour));
         Ok(SemaineEdt {
+            jours_accueil: accueils
+                .into_iter()
+                .map(|(jour, libelle, _)| JourFerme { jour, libelle })
+                .collect(),
             jours_stage,
             lundi,
             semaine_ab,

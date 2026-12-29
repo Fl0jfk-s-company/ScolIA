@@ -24,6 +24,7 @@ struct EcranConventionsStage: View {
                         ForEach(allocations) { p in Ligne(titre: p.eleve, detail: ConventionsStage.detailAllocation(p)) }
                     }
                 }
+                NavigationLink("Offres de stage et mes candidatures") { OffresStageVue(modele: modele) }
                 if liste.isEmpty { Text("Aucune convention de stage.") }
                 ForEach(liste) { CarteConvention(modele: modele, c: $0, estEleve: estEleve) }
             }
@@ -52,6 +53,7 @@ private struct CarteConvention: View {
                     .disabled(enCours)
             }
             if let m = message { Text(m) }
+            NavigationLink("Changement de dates ou de tuteur") { AvenantsStageVue(modele: modele, stageId: c.stageId) }
             if let e = erreur { MessageErreur(texte: e) }
             if c.etat == "signee" {
                 NavigationLink("J'ai un problème") { AlerteStage(modele: modele, stageId: c.stageId, estEleve: estEleve,

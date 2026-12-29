@@ -34,6 +34,10 @@ Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS
 - **Implémenté et testé en local** : suivi, mise à l'abri, visites, évaluation, attestation, contrôles réglementaires, allocation PFMP en suivi, 3e et seconde, mobilité, pilotage, lien avec l'emploi du temps. Détail et limites : `docs/socles/39_STAGES_L18_LIVRAISON.md`.
 - **Pas encore** : contre-revue du lien avec l'emploi du temps (ST7), CI, versement sur `ENT`.
 
+## Socle 39 — stages, offres, avenants, reprise et accueil au lycée (2026-12-28, branche `claude/project-thread-oqwiiw`)
+- **Implémenté et testé en local** : offres et candidatures, avenants, reprise de l'ancien module, stages de groupes au pilotage, accueil au lycée des élèves sans stage (serveur, web, mobile). Détail et limites : `docs/socles/39_STAGES_L18_LIVRAISON.md`.
+- **Pas encore** : contre-revue, CI, versement sur `ENT`, essai au navigateur, compilation des applis Android (module `app`) et iOS.
+
 ## Portails et mise en service (2026-12-27, lot L27, branches `claude/project-thread-ngsacv-l27` puis `-l27b`)
 - **Implémenté et testé en local** : portails P7 à P13 et P16 (page d'alerte, accueil personnel, liens, rappels, langues, signalements, mesure, postes partagés, widgets) ; mise en service MS2, MS3, MS6 à MS10, MS12 et MS13 (portes, modules, activation des comptes, double fonctionnement, support, état du service, aide, contrat et factures). Notes : `docs/socles/29_PORTAILS_P7_P16_LIVRAISON.md`, `docs/socles/28_MISE_EN_SERVICE_LIVRAISON.md`, `docs/socles/28_MISE_EN_SERVICE_ACTIVATION_LIVRAISON.md`.
 - **Pas encore** : contre-revue, CI (l'appli Android complète et Swift ne sont compilés que là), traductions relues par une personne dont c'est la langue, audit d'accessibilité RGAA.

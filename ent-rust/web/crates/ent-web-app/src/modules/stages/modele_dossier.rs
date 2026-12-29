@@ -131,6 +131,7 @@ pub fn phrase_controle(c: &ControleStageDto) -> String {
         "plafond_six_mois" => "Plus de six mois chez le même organisme sur l'année.",
         "quota_referent" => "L'enseignant référent dépasse le nombre de stagiaires fixé.",
         "quota_organisme" => "L'organisme dépasse le nombre de stagiaires fixé.",
+        "stage_proche" => "Le tuteur ou le signataire de l'organisme est un responsable de l'élève.",
         "naissance_inconnue" => "La date de naissance de l'élève manque : les contrôles supposent le cas le plus strict.",
         _ => "Contrôle à vérifier.",
     };

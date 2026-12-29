@@ -94,6 +94,12 @@ pub(crate) fn rendre(d: &DemandeRendu<'_>) -> Result<Vec<u8>, ErreurRendu> {
         "La présente convention a pour objet la mise en œuvre, au bénéfice de l'élève désigné, d'une {nature} réalisée \
          dans le cadre de sa formation scolaire."
     )]);
+    if !une(d, "etablissement.deliberation").is_empty() {
+        blocs.push(Bloc::Paragraphe(format!(
+            "La convention type a été approuvée par le conseil d'administration ({}).",
+            une(d, "etablissement.deliberation")
+        )));
+    }
     blocs.push(Bloc::SousTitre("Article 2 - Signataires".into()));
     blocs.push(Bloc::Paragraphe("La convention est signée par :".into()));
     blocs.push(Bloc::Liste(vec![

@@ -80,6 +80,7 @@ mod stages_incidents;
 mod stages_visites;
 mod stages_college;
 mod stages_mobilite;
+mod stages_offres;
 mod stages_pilotage;
 mod stages_reglementaire;
 mod personnels_services;

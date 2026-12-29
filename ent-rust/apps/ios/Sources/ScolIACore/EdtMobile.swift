@@ -31,6 +31,7 @@ public struct SemaineEdt: Decodable, Equatable, Sendable {
     public let semaineAb: String?
     public let joursFermes: [JourFerme]
     public let joursStage: [String]?
+    public let joursAccueil: [JourFerme]?
     public let seances: [SeanceSemaine]
 }
 
@@ -111,7 +112,7 @@ public enum EdtMobile {
     /// Jours à afficher : ceux qui ont des cours ou sont fermés, dans l'ordre.
     public static func jours(_ s: SemaineEdt) -> [String] {
         let fin = ajouter(s.lundi, 6)
-        let fermes = (s.joursFermes.map(\.jour) + (s.joursStage ?? [])).filter { $0 >= s.lundi && $0 <= fin }
+        let fermes = (s.joursFermes.map(\.jour) + (s.joursStage ?? []) + (s.joursAccueil ?? []).map(\.jour)).filter { $0 >= s.lundi && $0 <= fin }
         return Set(s.seances.map(\.jour) + fermes).sorted()
     }
 

@@ -864,6 +864,10 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("stages/visites") view=modules::stages::PageVisites/>
                         <Route path=path!("stages/semaines") view=modules::stages::PageSemaines/>
                         <Route path=path!("stages/allocation") view=modules::stages::PageAllocation/>
+                        <Route path=path!("stages/offres") view=modules::stages::PageOffres/>
+                        <Route path=path!("stages/avenants") view=modules::stages::PageAvenants/>
+                        <Route path=path!("stages/accueil") view=modules::stages::PageAccueil/>
+                        <Route path=path!("stages/reprise") view=modules::stages::PageReprise/>
                         <Route path=path!("stages/college") view=modules::stages::PageCollege/>
                         <Route path=path!("stages/pilotage") view=modules::stages::PagePilotage/>
                         <Route path=path!("stages/recherche") view=modules::stages::PageRecherche/>

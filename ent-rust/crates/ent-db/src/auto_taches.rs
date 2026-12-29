@@ -373,6 +373,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "stages.relances",
+        39,
+        "Stages : relances des familles (ouverture d'une période, élève sans lieu)",
+        3600,
+        true,
+    ),
+    t(
         "structure.fermetures_levees",
         5,
         "Levée des fermetures programmées",
