@@ -645,6 +645,8 @@ pub enum Action {
     CahierViser,
     /// Produire les exports officiels (LSL, LSU/LSUN, Notanet, Parcoursup, ONDE…) — D-022.
     ExportsOfficiels,
+    /// Sortir les données métier de l'établissement pour les reprendre ailleurs (socle 9, ITP-57) ★.
+    EchangesReversibilite,
     /// Annuler en masse des cours (grève, fermeture, sortie de niveau), EDT-08 (S2-5).
     EdtAnnulerMasse,
     /// Accorder, révoquer et consulter les délégations de droits datées, ADM-04 (S2-5).
@@ -1402,6 +1404,7 @@ impl Action {
         PersonnesIndividuRelier,
         PersonnesIndividuLever,
         ExportsOfficiels,
+        EchangesReversibilite,
         EdtAnnulerMasse,
         DelegationsGerer,
         // S2-7
@@ -2249,6 +2252,7 @@ impl Action {
             Self::CahierEcrire => "cahier.ecrire",
             Self::CahierViser => "cahier.viser",
             Self::ExportsOfficiels => "exports.officiels",
+            Self::EchangesReversibilite => "echanges.reversibilite",
             Self::EdtAnnulerMasse => "edt.annuler_masse",
             Self::DelegationsGerer => "delegations.gerer",
             Self::PeriodesVerrouiller => "periodes.verrouiller",
@@ -2823,6 +2827,7 @@ impl Action {
             Self::CahierEcrire => "Renseigner le cahier de textes, donner du travail, corriger les copies",
             Self::CahierViser => "Viser le cahier de textes (inspection, direction)",
             Self::ExportsOfficiels => "Produire les exports officiels (LSL, LSU, Notanet, Parcoursup, ONDE)",
+            Self::EchangesReversibilite => "Sortir toutes les données métier de l'établissement (réversibilité)",
             Self::EdtAnnulerMasse => "Annuler en masse des cours (grève, fermeture, sortie de niveau)",
             Self::DelegationsGerer => "Déléguer des droits pour une durée limitée",
             Self::PeriodesVerrouiller => "Ouvrir, verrouiller ou fermer une période de notes",
@@ -3244,7 +3249,8 @@ impl Action {
             | Self::FacturationJournal
             | Self::FacturationReprise
             | Self::FacturationPublier
-            | Self::ExportsOfficiels => &[Portee::Etablissement],
+            | Self::ExportsOfficiels
+            | Self::EchangesReversibilite => &[Portee::Etablissement],
             // R2 : contrôles d'établissement entier aujourd'hui ; les portées par
             // élève viendront avec les écrans (lot ultérieur), jamais en silence.
             Self::FacturationGerer
@@ -4207,6 +4213,10 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     // secrétariat) ; jamais par le modèle « professeur » (retourné plus haut).
     if role.can_manage_eleves() {
         d.push(etab(ExportsOfficiels));
+    }
+    // La sortie complète des données : le chef d'établissement (et l'administrateur), jamais le secrétariat.
+    if matches!(role, Role::Admin | Role::Direction) {
+        d.push(etab(EchangesReversibilite));
     }
     if role.can_manage_eleves() {
         d.push(etab(InscriptionsGerer));

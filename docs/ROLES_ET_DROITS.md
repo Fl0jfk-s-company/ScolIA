@@ -218,3 +218,7 @@ Les actions existantes `documents.lire` (domaines scolarité, social, disciplina
 `TOUTES` passe de 286 à 288. Tout compte peut déclarer « cet autre compte est aussi moi » ; la déclaration ne vaut
 qu'une fois confirmée depuis l'autre compte (24 h). Un lien ne fait que **restreindre** : les règles « une autre
 personne » et « jamais pour soi » le voient, aucune règle qui accorde. Détail : `socles/TRANSVERSE_INDIVIDU.md`.
+
+## Réversibilité (2026-12-28)
+
+- **`echanges.reversibilite`** (établissement entier) : télécharger les données métier pour les reprendre ailleurs (socle 9, ITP-57). Modèles par défaut : admin et direction seulement.
