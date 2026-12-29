@@ -149,12 +149,12 @@ pub fn controles(f: &FaitsBascule) -> Vec<Controle> {
         Controle {
             code: "proprietaire_nextjs",
             ok: !f.proprietaire_scolia,
-            detail: if f.proprietaire_scolia { "déjà basculé".into() } else { String::new() },
+            detail: if f.proprietaire_scolia { "déjà basculé".into() } else { "pas encore basculé".into() },
         },
         Controle {
             code: "hors_vol",
             ok: f.regime != "en_vol",
-            detail: if f.regime == "en_vol" { "séjour en vol : fini dans Next.js".into() } else { String::new() },
+            detail: if f.regime == "en_vol" { "séjour en vol : à finir dans l'application actuelle".into() } else { "séjour à reprendre dans ScolIA".into() },
         },
         Controle {
             code: "participants_rapproches",
@@ -164,7 +164,7 @@ pub fn controles(f: &FaitsBascule) -> Vec<Controle> {
         Controle {
             code: "porteur_designe",
             ok: f.porteur_designe,
-            detail: if f.porteur_designe { String::new() } else { "porteur à désigner".into() },
+            detail: if f.porteur_designe { "porteur désigné".into() } else { "porteur à désigner".into() },
         },
         Controle {
             code: "ecarts_traites",

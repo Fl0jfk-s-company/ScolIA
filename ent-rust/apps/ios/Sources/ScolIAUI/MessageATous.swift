@@ -101,7 +101,7 @@ struct EcranMessageATous: View {
                 if s.relancable { Button("Relancer les non-lecteurs") { Task { await geste(d.id, "relancer") } }.buttonStyle(.borderless) }
             }
             if d.statut == "apercu" { Button("Confirmer") { aConfirmer = d }.buttonStyle(.borderless) }
-            ForEach(MessageATous.gestes(d.statut), id: \.0) { code, libelle in
+            ForEach(MessageATous.gestes(d.statut, peutValider: d.peutValider ?? false), id: \.0) { code, libelle in
                 Button(libelle) { if code == "valider" { aConfirmer = d } else { Task { await geste(d.id, code) } } }.buttonStyle(.borderless)
             }
             if MessageATous.termine(d.statut) { Button("Qui a lu ?") { Task { await suivre(d.id) } }.buttonStyle(.borderless) }

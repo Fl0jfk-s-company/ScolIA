@@ -164,6 +164,8 @@ pub struct Diffusion {
     pub nb_non_joignables: i32,
     pub nb_sms_segments: i32,
     pub quatre_yeux: bool,
+    #[serde(default)]
+    pub peut_valider: bool,
     pub annulable_jusqua: Option<DateTime<Utc>>,
     pub texte_externe: String,
     pub bloquants: Vec<String>,
