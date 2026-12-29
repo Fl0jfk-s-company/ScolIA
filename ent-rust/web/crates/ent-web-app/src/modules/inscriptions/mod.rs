@@ -13,6 +13,7 @@
 
 mod accord;
 mod avis;
+mod blocage;
 mod commission;
 mod decision_famille;
 mod decisions;
@@ -25,12 +26,14 @@ pub mod modele_commission;
 pub mod modele_decisions;
 pub mod modele_pieces;
 pub(crate) mod pieces;
+mod reglages;
 mod validation;
 
 pub use accord::PageAccord;
 pub use commission::PageCommissions;
 pub use decisions::PagePropositions;
 pub use famille::{PageInvitation, PagePreinscription};
+pub use reglages::PageReglagesInscriptions;
 
 use ent_web_api::types_inscriptions::{
     CampagneBody, CampagneDto, CommentaireBody, ConfirmationReinscriptionBody, DepartBody,
@@ -80,6 +83,7 @@ pub fn PageInscriptions() -> impl IntoView {
         <EnTetePage titre="Inscriptions" sous_titre="Campagnes d'admission et de réinscription, instruction des dossiers".to_string()>
             <LienBouton href="/web/inscriptions/propositions" variante=Variante::Secondaire>"Places proposées"</LienBouton>
             <LienBouton href="/web/inscriptions/commissions" variante=Variante::Secondaire>"Commissions et liste d'attente"</LienBouton>
+            <LienBouton href="/web/inscriptions/reglages" variante=Variante::Secondaire>"Offres et réglages"</LienBouton>
         </EnTetePage>
         {move || match campagnes.get() {
             None => view! { <Squelette lignes=5 libelle="Chargement des campagnes…"/> }.into_any(),
@@ -600,6 +604,9 @@ fn DetailDossier(dossier: DossierDto, recharger: Callback<()>) -> impl IntoView 
         // Lecture : le serveur refuse qui n'a pas le droit ; l'écriture suit le moteur, dans le panneau.
         {(dossier.nature == "admission").then(|| view! {
             <decisions::PanneauDecisions dossier_id=id etat=dossier.etat.clone() recharger=recharger/>
+        })}
+        {(a("bloquer") || a("debloquer") || a("annuler_validation")).then(|| view! {
+            <blocage::PanneauBlocage dossier_id=id bloquer=a("bloquer") debloquer=a("debloquer") annuler=a("annuler_validation") recharger=recharger/>
         })}
         {a("valider").then(|| view! {
             <validation::ValidationDossier id=id noms=noms.get_value() recharger=recharger/>

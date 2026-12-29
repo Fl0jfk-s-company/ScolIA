@@ -195,6 +195,7 @@ mod individu;
 mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;
+mod inscriptions_reglages;
 mod instances;
 mod instances_l28;
 mod vie_eleves;

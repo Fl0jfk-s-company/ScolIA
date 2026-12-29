@@ -359,6 +359,23 @@ pub fn decision_admise(de: &str) -> bool {
     )
 }
 
+/// Blocage, levée et annulation d'une validation : poser un blocage relève de la gestion, le
+/// lever ou annuler une validation d'une décision.
+pub fn actions_blocage(etat: &str, statut: &str, gerer: bool, decider: bool) -> Vec<String> {
+    let mut a = Vec::new();
+    if etat == "bloque_desaccord" {
+        if decider {
+            a.push("debloquer".to_string());
+        }
+    } else if gerer && !matches!(statut, "validee" | "refuse" | "desistement" | "brouillon") {
+        a.push("bloquer".to_string());
+    }
+    if decider && etat == "validee" {
+        a.push("annuler_validation".to_string());
+    }
+    a
+}
+
 /// Actions proposées au personnel pour un dossier (le serveur revérifie tout).
 pub fn actions_personnel(
     nature: &str,
@@ -1858,7 +1875,8 @@ impl PgEnt {
         let (g, dec, val) = self.ins_personnel(etab, actor, role).await?;
         let d = self.dossier_row(etab, id).await?;
         self.refuser_si_ecarte(etab, actor, role, id).await?;
-        let actions = actions_personnel(&d.nature, &d.statut, g, dec, val);
+        let mut actions = actions_personnel(&d.nature, &d.statut, g, dec, val);
+        actions.extend(actions_blocage(&d.etat, &d.statut, g, dec));
         let mut dto = self.dossier_dto(etab, d, LecteurDossier::Personnel, actions).await?;
         // Le motif interne de la décision est réservé à `inscriptions.decider` (D-069 M8).
         if !dec {
@@ -4777,6 +4795,14 @@ mod tests_unitaires {
         assert!(a.contains(&"valider".to_string()));
         let a = actions_personnel("reinscription", "deposee", true, true, true);
         assert!(a.contains(&"valider".to_string()) && !a.contains(&"decider".to_string()));
+    }
+
+    #[test]
+    fn actions_de_blocage() {
+        assert_eq!(actions_blocage("deposee", "deposee", true, false), ["bloquer"]);
+        assert!(actions_blocage("bloque_desaccord", "en_instruction", true, false).is_empty());
+        assert_eq!(actions_blocage("bloque_desaccord", "en_instruction", false, true), ["debloquer"]);
+        assert_eq!(actions_blocage("validee", "validee", true, true), ["annuler_validation"]);
     }
 
     #[test]
