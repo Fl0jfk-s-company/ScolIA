@@ -80,6 +80,52 @@ pub fn intersection_plages(
     courant
 }
 
+/// Ce que l'agenda occupe, à l'heure de l'établissement : (début, fin).
+pub type Occupation = (NaiveDateTime, NaiveDateTime);
+
+/// Retire des plages libres ce que l'agenda occupe (rendez-vous, réunions et événements, réservations de salle) :
+/// restent les morceaux d'au moins `duree`.
+pub fn retirer_occupations(
+    libres: Vec<crate::edt_ports::PlageLibre>,
+    occupations: &[Occupation],
+    duree: Duration,
+) -> Vec<crate::edt_ports::PlageLibre> {
+    let mut sortie = Vec::new();
+    for plage in libres {
+        let jour = plage.jour;
+        let mut morceaux = vec![(jour.and_time(plage.debut), jour.and_time(plage.fin))];
+        for &(od, of) in occupations {
+            morceaux = morceaux
+                .into_iter()
+                .flat_map(|(a, b)| {
+                    if of <= a || od >= b {
+                        return vec![(a, b)];
+                    }
+                    let mut reste = Vec::new();
+                    if od > a {
+                        reste.push((a, od));
+                    }
+                    if of < b {
+                        reste.push((of, b));
+                    }
+                    reste
+                })
+                .collect();
+        }
+        sortie.extend(
+            morceaux
+                .into_iter()
+                .filter(|(a, b)| *b - *a >= duree)
+                .map(|(a, b)| crate::edt_ports::PlageLibre {
+                    jour,
+                    debut: a.time(),
+                    fin: b.time(),
+                }),
+        );
+    }
+    sortie
+}
+
 /// Heures pleines à partir de `debut`, jusqu'à couvrir 18 h : lignes d'un établissement sans grille.
 pub fn creneaux_par_defaut(debut: NaiveTime) -> Vec<CreneauGrilleSalle> {
     let limite = NaiveTime::from_hms_opt(18, 0, 0).unwrap_or(NaiveTime::MIN);
@@ -2232,6 +2278,8 @@ impl PgEnt {
                     (fin - debut).num_minutes().max(1),
                 )
                 .await?;
+            let occupations = self.occupations_agenda(e, u, jour, jour).await?;
+            let libres = retirer_occupations(libres, &occupations, fin - debut);
             let libre = libres.iter().any(|p| p.debut <= debut && fin <= p.fin);
             out.push(DisponibilitePersonne {
                 user_id: u,
@@ -2241,6 +2289,48 @@ impl PgEnt {
         }
         out.sort_by(|x, y| x.nom.cmp(&y.nom));
         Ok(out)
+    }
+
+    /// Ce qui occupe une personne dans l'agenda, hors emploi du temps : ses rendez-vous confirmés, les événements
+    /// publiés qu'elle organise ou auxquels elle n'a pas répondu non, ses réservations de salle. Jamais le motif.
+    async fn occupations_agenda(
+        &self,
+        e: Uuid,
+        u: Uuid,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<Vec<Occupation>, EntDbError> {
+        let tz = tz_sql("$1");
+        let sql = format!(
+            "SELECT (x.debut AT TIME ZONE {tz}), (x.fin AT TIME ZONE {tz}) FROM (
+                SELECT r.debut, r.fin FROM ent_agenda_rdv r
+                 WHERE r.etablissement_id = $1 AND r.statut = 'confirme' AND r.debut IS NOT NULL AND (r.hote_user_id = $2
+                    OR EXISTS (SELECT 1 FROM ent_agenda_rdv_participant q WHERE q.etablissement_id = $1 AND q.rdv_id = r.id
+                               AND q.user_id = $2 AND q.retire_le IS NULL AND NOT q.informe_seulement))
+                UNION ALL
+                SELECT c.debut, c.fin FROM ent_creneau_rdv c
+                 WHERE c.etablissement_id = $1 AND c.statut = 'reserve' AND c.enseignant_user_id = $2
+                UNION ALL
+                SELECT v.debut, v.fin FROM ent_agenda_evenement v
+                 WHERE v.etablissement_id = $1 AND v.statut = 'publie' AND v.type_code <> 'feuille_semaine'
+                   AND (v.organisateur_user_id = $2 OR EXISTS (SELECT 1 FROM ent_agenda_participant p
+                        WHERE p.etablissement_id = $1 AND p.evenement_id = v.id AND p.user_id = $2 AND p.reponse <> 'non'))
+                UNION ALL
+                SELECT s.debut, s.fin FROM ent_agenda_reservation s
+                 WHERE s.etablissement_id = $1 AND s.statut = 'confirmee' AND COALESCE(s.pour_user_id, s.demandeur_user_id) = $2
+             ) x
+             WHERE (x.debut AT TIME ZONE {tz})::date <= $4 AND (x.fin AT TIME ZONE {tz})::date >= $3"
+        );
+        let mut c = TenantTx::begin(self.pool(), e).await.map_err(db)?;
+        let l: Vec<Occupation> = sqlx::query_as(&sql)
+            .bind(e)
+            .bind(u)
+            .bind(du)
+            .bind(au)
+            .fetch_all(&mut *c)
+            .await
+            .map_err(db)?;
+        Ok(l)
     }
 
     /// Créneau commun : plages où **toutes** les personnes (hors santé et social) sont libres d'après
@@ -2285,10 +2375,11 @@ impl PgEnt {
         }
         let mut par_personne: Vec<Vec<crate::edt_ports::PlageLibre>> = Vec::new();
         for u in personnes {
-            par_personne.push(
-                self.edt_plages_libres(a, RessourcePlan::Intervenant(*u), du, au, duree_min)
-                    .await?,
-            );
+            let libres = self
+                .edt_plages_libres(a, RessourcePlan::Intervenant(*u), du, au, duree_min)
+                .await?;
+            let occupations = self.occupations_agenda(e, *u, du, au).await?;
+            par_personne.push(retirer_occupations(libres, &occupations, Duration::minutes(duree_min)));
         }
         let mut out = Vec::new();
         let mut j = du;
@@ -2318,6 +2409,19 @@ impl PgEnt {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn un_rendez_vous_coupe_la_plage_libre() {
+        let j = NaiveDate::from_ymd_opt(2027, 3, 4).unwrap();
+        let h = |h, m| NaiveTime::from_hms_opt(h, m, 0).unwrap();
+        let libres = vec![crate::edt_ports::PlageLibre { jour: j, debut: h(8, 0), fin: h(12, 0) }];
+        let pris = [(j.and_time(h(9, 0)), j.and_time(h(10, 0))), (j.and_time(h(11, 45)), j.and_time(h(13, 0)))];
+        let r = retirer_occupations(libres, &pris, Duration::minutes(60));
+        assert_eq!(
+            r.iter().map(|p| (p.debut, p.fin)).collect::<Vec<_>>(),
+            vec![(h(8, 0), h(9, 0)), (h(10, 0), h(11, 45))]
+        );
+    }
 
     fn t(h: u32, m: u32) -> NaiveTime {
         NaiveTime::from_hms_opt(h, m, 0).unwrap()

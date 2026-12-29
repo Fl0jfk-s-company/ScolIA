@@ -355,6 +355,7 @@ fn CarteRdv(rdv: RdvVue, ecriture: Ecriture) -> impl IntoView {
                         });
                     })>"Personne n'est venu"</Bouton>
             })}
+            {hote.then(|| view! { <super::rdv_fiche::FicheDeLHote id=id ecriture=ecriture/> })}
             {(!clos).then(|| view! {
                 <ChampTexte id=format!("rdv-{id}-motif") libelle="Motif" valeur=motif/>
                 {(a_venir && !hote).then(|| view! {

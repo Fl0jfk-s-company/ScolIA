@@ -2,6 +2,7 @@
 //! lecteur (R-AG5) et l'audience sous les droits de l'auteur (R-AG8) sont décidés par le serveur.
 
 use chrono::NaiveDate;
+use ent_types::agenda::FicheRdv;
 use ent_types::agenda::{
     AjouterHoteCampagne, AnnulationEvenement, AnnulationReservation, ApercuPublication, AttenteVue,
     CampagneOuverteVue, CampagneVue, ChoixCreneau, CreneauCampagneVue, CreneauSemaine,
@@ -375,6 +376,32 @@ impl ApiClient {
     pub async fn agenda_rdv_proposer(&self, p: &ProposerRdv) -> Result<RdvVue, ApiError> {
         self.appel(Methode::Post, "/agenda/rdv", Some(corps(p)?))
             .await
+    }
+
+    /// `GET /agenda/rdv/{id}/fiche` : la fiche de l'hôte (historique, rendez-vous précédents, suite).
+    pub async fn agenda_rdv_fiche(&self, id: Uuid) -> Result<FicheRdv, ApiError> {
+        self.appel(Methode::Get, &format!("/agenda/rdv/{id}/fiche"), None)
+            .await
+    }
+
+    /// `POST /agenda/rdv/{id}/suite` (204) : note interne de l'hôte, jamais montrée aux familles.
+    pub async fn agenda_rdv_suite(&self, id: Uuid, texte: &str) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/agenda/rdv/{id}/suite"),
+            Some(serde_json::json!({ "texte": texte })),
+        )
+        .await
+    }
+
+    /// `POST /agenda/rdv/{id}/participants` : ajouter un collègue ou un responsable.
+    pub async fn agenda_rdv_participant(&self, id: Uuid, user: Uuid) -> Result<RdvVue, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/rdv/{id}/participants"),
+            Some(serde_json::json!({ "user_id": user })),
+        )
+        .await
     }
 
     /// `GET /agenda/campagnes` : les campagnes de l'organisateur.

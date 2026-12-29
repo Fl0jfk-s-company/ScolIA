@@ -15,6 +15,7 @@ pub mod modele;
 pub mod programmes;
 pub mod rdv;
 pub mod rdv_creation;
+mod rdv_fiche;
 pub mod reunions;
 pub mod salles;
 pub mod salles_actions;
