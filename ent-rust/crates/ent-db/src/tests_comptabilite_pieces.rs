@@ -530,6 +530,42 @@ fn message(expediteur: &str, objet: &str, piece: Option<(&str, &[u8])>) -> Vec<u
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn cg20_adresse_propre_a_chaque_etablissement_et_purge_des_rejetes() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (c, _prof) = cadre_factures(&ent, &cast).await;
+    donner(&ent, c.etab, c.compta, &["comptabilite.parametrer"]).await;
+    let autre = (Uuid::new_v4(), c.compta);
+    sqlx::query("INSERT INTO ent_etablissement (id, slug, nom) VALUES ($1, 'autre-' || substr($1::text, 1, 8), 'Autre')").bind(autre.0).execute(ent.pool_verif()).await.unwrap();
+    donner(&ent, autre.0, autre.1, &["comptabilite.parametrer"]).await;
+    let r1 = ent.cg_reglage_reception_a(c.etab, c.compta, SEC).await.unwrap();
+    let r2 = ent.cg_reglage_reception_a(autre.0, autre.1, SEC).await.unwrap();
+    assert!(r1.adresse_provisoire && r1.adresse_attribuee.ends_with("@reception.invalid"), "{}", r1.adresse_attribuee);
+    assert_ne!(r1.adresse_attribuee, r2.adresse_attribuee);
+
+    let choisie = format!("factures.{}@ecole.fr", c.etab.simple());
+    let saisie = ReglageReception { adresse: Some(choisie.clone()), ..Default::default() };
+    ent.cg_regler_reception_a(c.etab, c.compta, SEC, &saisie, t(12, 9)).await.unwrap();
+    let copie = ReglageReception { adresse: Some(format!(" {} ", choisie.to_uppercase())), ..Default::default() };
+    match ent.cg_regler_reception_a(autre.0, autre.1, SEC, &copie, t(12, 9)).await {
+        Err(EntDbError::Refus(_, m)) => assert_eq!(m, "cette adresse n'est pas disponible"),
+        x => panic!("{x:?}"),
+    }
+    let volee = ReglageReception { adresse: Some(r1.adresse_attribuee.clone()), ..Default::default() };
+    assert!(ent.cg_regler_reception_a(autre.0, autre.1, SEC, &volee, t(12, 9)).await.is_err());
+
+    let m = message("pub@inconnu.fr", "Offre", Some(("f.pdf", b"%PDF-1.4\n%%EOF")));
+    let recu = ent.cg_recevoir_courriel_a(c.etab, c.sec, SEC, &m, t(12, 10)).await.unwrap();
+    let cle: String = sqlx::query_scalar("SELECT cle_objet FROM ent_cg_courriel_recu WHERE id = $1").bind(recu.id).fetch_one(ent.pool_verif()).await.unwrap();
+    ent.cg_rejeter_courriel_a(c.etab, c.sec, SEC, recu.id, &RejeterCourrielBody { motif: "publicité".into() }, t(12, 10)).await.unwrap();
+    assert!(ent.objet_existe(&cle).await.unwrap(), "gardé pendant le délai");
+    assert_eq!(ent.cg_purger_courriels_rejetes(c.etab, t(12, 10) + chrono::Duration::days(29)).await.unwrap(), 0);
+    assert_eq!(ent.cg_purger_courriels_rejetes(c.etab, t(12, 10) + chrono::Duration::days(30)).await.unwrap(), 1);
+    assert!(!ent.objet_existe(&cle).await.unwrap());
+    assert_eq!(ent.cg_purger_courriels_rejetes(c.etab, t(12, 10) + chrono::Duration::days(31)).await.unwrap(), 0);
+    assert_eq!(ent.cg_courriels_a(c.etab, c.sec, SEC, t(12, 10)).await.unwrap().len(), 1, "la ligne de réception reste");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn cg20_courriel_quarantaine_acceptation_doublons_et_droits() {
     let Some((ent, cast)) = labo().await else { return };
     let (c, prof) = cadre_factures(&ent, &cast).await;

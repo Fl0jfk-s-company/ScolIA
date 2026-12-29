@@ -6,6 +6,7 @@
 # Contexte attendu :  ent-web-server   binaire release (ubuntu-24.04, glibc)
 #                     site/            ent-rust/web/target/site (pkg/, polices, marque)
 #                     static/          ent-rust/crates/ent-api/static
+#                     ent-ocr/         lecteur de scans (binaire, modèles, ONNX Runtime)
 #
 # Piège : ent-api sert /static par un chemin ABSOLU figé à la compilation (CARGO_MANIFEST_DIR). STATIC_DIR doit donc
 # valoir le chemin du runner où le binaire a été compilé (la CI le lit dans static-dir.txt).
@@ -29,6 +30,7 @@ RUN test -n "${STATIC_DIR}" || { echo "STATIC_DIR est obligatoire (chemin de ent
 COPY ent-web-server /usr/local/bin/ent-web-server
 COPY site /app/site
 COPY static ${STATIC_DIR}
+COPY ent-ocr /opt/ent-ocr
 
 # Mêmes variables que ent-rust/web/scripts/env.sh. Le serveur n'écoute QUE sur la boucle locale (garde du
 # prototype) : le compose place un nginx dans le même espace réseau pour publier le port.
@@ -39,7 +41,10 @@ ENV LEPTOS_OUTPUT_NAME=ent-web \
     ENT_API_BIND=127.0.0.1:8090 \
     ENT_ENV=lab \
     RUST_MIN_STACK=16777216 \
-    RUST_LOG=info
+    RUST_LOG=info \
+    ENT_OCR_COMMANDE=/opt/ent-ocr/ent-ocr \
+    ENT_OCR_MODELES=/opt/ent-ocr/modeles \
+    ORT_DYLIB_PATH=/opt/ent-ocr/libonnxruntime.so
 USER ent
 WORKDIR /app
 EXPOSE 8090

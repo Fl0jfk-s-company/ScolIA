@@ -3,14 +3,19 @@
 Programme à part, lancé par le serveur comme un processus isolé pour lire les factures scannées ou photographiées. Aucun réseau,
 aucune base, aucun secret. Sans lui, rien ne change : le scan se saisit à la main.
 
-## Installation sur un serveur
+## Installation
+
+Les deux images d'ENT le construisent et le posent dans `/opt/ent-ocr` avec les variables ci-dessous (`ent-rust/Dockerfile` et
+`ent-rust/deploy/demo/Dockerfile.web`). La CI d'ENT le compile quand ce dossier change.
+
+À la main sur un serveur Linux x86_64 :
 
 1. `cargo build --release` dans ce dossier.
-2. `python3 -I scripts/modeles.py /opt/ent-ocr/modeles` (à la construction de l'image, jamais à l'exécution).
-3. Fournir ONNX Runtime (bibliothèque partagée, licence MIT) et poser sur le serveur :
-   `ENT_OCR_COMMANDE=/opt/ent-ocr/ent-ocr`, `ENT_OCR_MODELES=/opt/ent-ocr/modeles`, `ORT_DYLIB_PATH=…/libonnxruntime.so`.
+2. `python3 -I scripts/modeles.py /opt/ent-ocr/modeles` et `python3 -I scripts/onnxruntime.py /opt/ent-ocr` (ONNX Runtime,
+   licence MIT). À la construction, jamais à l'exécution.
+3. Poser `ENT_OCR_COMMANDE=/opt/ent-ocr/ent-ocr`, `ENT_OCR_MODELES=/opt/ent-ocr/modeles`,
+   `ORT_DYLIB_PATH=/opt/ent-ocr/libonnxruntime.so`.
 
-Pas encore branché au déploiement ni à la CI : les images Docker ne le construisent pas, et la CI d'ENT ne compile pas ce dossier.
 La limite de mémoire du processus n'est pas posée (seuls le temps, la sortie et la simultanéité sont bornés).
 
 ## Comparaison des lecteurs (2026-12-29)

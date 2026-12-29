@@ -1,5 +1,5 @@
 //! Socle 48 (comptabilité), lot **CG20** : réception des factures **par courriel** (CGA-372), expéditeurs acceptés (CGA-373) et
-//! quarantaine (R-CG91) — migration 7925.
+//! quarantaine (R-CG91) — migrations 7925 et 7927.
 //!
 //! **Aucune boîte de messagerie n'est reliée** : `cg_recevoir_courriel_a` prend le message brut (MIME). L'écran le simule
 //! aujourd'hui ; le futur relevé appellera la même fonction. Un expéditeur inconnu reste en quarantaine : ses pièces jointes ne sont
@@ -11,7 +11,7 @@ use crate::comptabilite::{entite_id, geste};
 use crate::comptabilite_demandes::introuvable;
 use crate::internat_nuit::{conflit, db, refus};
 use crate::service::{EntDbError, PgEnt};
-use crate::tenant_tx::TenantTx;
+use crate::tenant_tx::{lire_par_etablissement, ContexteSysteme, TenantTx};
 use base64::Engine;
 use chrono::{DateTime, Duration, Utc};
 use ent_auth::Action;
@@ -51,22 +51,57 @@ fn motif_expediteur(saisi: &str) -> Result<String, EntDbError> {
     Ok(m)
 }
 
+/// Domaine des adresses attribuées tant qu'aucune boîte n'est reliée (réservé, jamais routé).
+const DOMAINE_PROVISOIRE: &str = "reception.invalid";
+
+fn domaine_reception() -> Option<String> {
+    std::env::var("ENT_COURRIEL_RECEPTION_DOMAINE").ok().map(|d| d.trim().to_lowercase()).filter(|d| !d.is_empty())
+}
+
+/// `factures-<nom court>` : le nom court est unique. Trop long pour une adresse (64), ou absent : l'identifiant.
+fn adresse_attribuee(etab: Uuid, slug: Option<&str>, domaine: &str) -> String {
+    match slug.filter(|s| s.len() <= 55) {
+        Some(s) => format!("factures-{s}@{domaine}"),
+        None => format!("factures-{}@{domaine}", etab.simple()),
+    }
+}
+
+async fn attribuer_adresse(conn: &mut PgConnection, etab: Uuid, r: &mut ReglageReception) -> Result<(), EntDbError> {
+    let slug: Option<String> = sqlx::query_scalar("SELECT slug FROM ent_etablissement WHERE id = $1").bind(etab).fetch_optional(conn).await.map_err(db)?;
+    let domaine = domaine_reception();
+    r.adresse_provisoire = domaine.is_none();
+    r.adresse_attribuee = adresse_attribuee(etab, slug.as_deref(), domaine.as_deref().unwrap_or(DOMAINE_PROVISOIRE));
+    Ok(())
+}
+
 pub(crate) async fn reglage_reception(conn: &mut PgConnection, etab: Uuid) -> Result<ReglageReception, EntDbError> {
-    let r: Option<(Option<String>, bool, bool, i16, bool)> =
-        sqlx::query_as("SELECT adresse, actif, contacts_fournisseurs, jours_quarantaine, lecture_scans FROM ent_cg_reception_reglage WHERE etablissement_id = $1")
+    let r: Option<(Option<String>, bool, bool, i16, bool, i16)> =
+        sqlx::query_as("SELECT adresse, actif, contacts_fournisseurs, jours_quarantaine, lecture_scans, jours_conservation_rejetes FROM ent_cg_reception_reglage WHERE etablissement_id = $1")
             .bind(etab)
             .fetch_optional(conn)
             .await
             .map_err(db)?;
-    Ok(r.map(|(adresse, actif, contacts_fournisseurs, jours, lecture_scans)| ReglageReception {
+    Ok(r.map(|(adresse, actif, contacts_fournisseurs, jours, lecture_scans, rejetes)| ReglageReception {
         adresse,
         actif,
         contacts_fournisseurs,
         jours_quarantaine: i32::from(jours),
         lecture_scans,
-        lecteur_disponible: false,
+        jours_conservation_rejetes: i32::from(rejetes),
+        ..ReglageReception::default()
     })
     .unwrap_or_default())
+}
+
+async fn rejeter_quarantaine_echue(conn: &mut PgConnection, etab: Uuid, jours: i32, maintenant: DateTime<Utc>) -> Result<(), EntDbError> {
+    sqlx::query("UPDATE ent_cg_courriel_recu SET etat = 'rejete', motif = 'délai de quarantaine dépassé', traite_le = $3 WHERE etablissement_id = $1 AND etat = 'quarantaine' AND recu_le < $2")
+        .bind(etab)
+        .bind(maintenant - Duration::days(i64::from(jours)))
+        .bind(maintenant)
+        .execute(conn)
+        .await
+        .map_err(db)?;
+    Ok(())
 }
 
 /// `Some(fournisseur)` si l'expéditeur est accepté (adresse exacte, puis domaine, puis contact d'un fournisseur actif).
@@ -156,12 +191,13 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut r = reglage_reception(&mut tx, etab).await?;
         r.lecteur_disponible = self.lecteur_scans().is_some();
+        attribuer_adresse(&mut tx, etab, &mut r).await?;
         Ok(r)
     }
 
     pub async fn cg_regler_reception_a(&self, etab: Uuid, actor: Uuid, role: &str, b: &ReglageReception, maintenant: DateTime<Utc>) -> Result<ReglageReception, EntDbError> {
         self.cg_exiger_un(etab, actor, role, &[Action::ComptabiliteParametrer]).await?;
-        let adresse = b.adresse.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_lowercase);
+        let mut adresse = b.adresse.as_deref().map(|a| a.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase()).filter(|s| !s.is_empty());
         if let Some(a) = &adresse {
             if motif_expediteur(a).map(|m| m.starts_with('@')).unwrap_or(true) {
                 return Err(refus("adresse de réception invalide"));
@@ -170,11 +206,25 @@ impl PgEnt {
         if !(1..=180).contains(&b.jours_quarantaine) {
             return Err(refus("délai de quarantaine : de 1 à 180 jours"));
         }
+        if !(0..=180).contains(&b.jours_conservation_rejetes) {
+            return Err(refus("conservation des messages rejetés : de 0 à 180 jours"));
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        sqlx::query(
-            "INSERT INTO ent_cg_reception_reglage (etablissement_id, adresse, actif, contacts_fournisseurs, jours_quarantaine, lecture_scans, maj_par_user_id, maj_le) \
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (etablissement_id) DO UPDATE SET adresse = $2, actif = $3, contacts_fournisseurs = $4, \
-                jours_quarantaine = $5, lecture_scans = $6, maj_par_user_id = $7, maj_le = $8",
+        let mut courant = ReglageReception::default();
+        attribuer_adresse(&mut tx, etab, &mut courant).await?;
+        if let Some(a) = &adresse {
+            let domaine = courant.adresse_attribuee.rsplit('@').next().unwrap_or_default();
+            if *a == courant.adresse_attribuee {
+                adresse = None;
+            } else if a.ends_with(&format!("@{domaine}")) {
+                // Le domaine de réception porte les adresses attribuées : nul ne prend celle d'un autre.
+                return Err(refus("cette adresse n'est pas disponible"));
+            }
+        }
+        let ecrit = sqlx::query(
+            "INSERT INTO ent_cg_reception_reglage (etablissement_id, adresse, actif, contacts_fournisseurs, jours_quarantaine, lecture_scans, maj_par_user_id, maj_le, jours_conservation_rejetes) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (etablissement_id) DO UPDATE SET adresse = $2, actif = $3, contacts_fournisseurs = $4, \
+                jours_quarantaine = $5, lecture_scans = $6, maj_par_user_id = $7, maj_le = $8, jours_conservation_rejetes = $9",
         )
         .bind(etab)
         .bind(&adresse)
@@ -184,9 +234,15 @@ impl PgEnt {
         .bind(b.lecture_scans)
         .bind(actor)
         .bind(maintenant)
+        .bind(b.jours_conservation_rejetes as i16)
         .execute(&mut *tx)
-        .await
-        .map_err(db)?;
+        .await;
+        if let Err(sqlx::Error::Database(e)) = &ecrit {
+            if e.constraint() == Some("ent_cg_reception_reglage_adresse_uq") {
+                return Err(conflit("cette adresse n'est pas disponible"));
+            }
+        }
+        ecrit.map_err(db)?;
         geste(&mut tx, etab, actor, "reception_reglee", None, None, maintenant).await?;
         tx.commit().await.map_err(db)?;
         self.cg_reglage_reception_a(etab, actor, role).await
@@ -465,13 +521,7 @@ impl PgEnt {
         self.cg_exiger_un(etab, actor, role, DROITS_GESTION).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jours = reglage_reception(&mut tx, etab).await?.jours_quarantaine;
-        sqlx::query("UPDATE ent_cg_courriel_recu SET etat = 'rejete', motif = 'délai de quarantaine dépassé', traite_le = $3 WHERE etablissement_id = $1 AND etat = 'quarantaine' AND recu_le < $2")
-            .bind(etab)
-            .bind(maintenant - Duration::days(i64::from(jours)))
-            .bind(maintenant)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        rejeter_quarantaine_echue(&mut tx, etab, jours, maintenant).await?;
         let r = self.courriels_de(&mut tx, etab, None).await?;
         tx.commit().await.map_err(db)?;
         Ok(r)
@@ -534,7 +584,64 @@ impl PgEnt {
         }
         geste(&mut tx, etab, actor, "courriel_rejete", Some(id), None, maintenant).await?;
         tx.commit().await.map_err(db)?;
+        // Conservation réglée à zéro : détruit tout de suite. Un échec du magasin se rattrape à la tâche horaire.
+        if let Err(e) = self.cg_purger_courriels_rejetes(etab, maintenant).await {
+            tracing::warn!(etablissement = %etab, error = %e, "purge des courriels rejetés en échec");
+        }
         self.courriel_recu(etab, id).await
+    }
+
+    /// Rejette les messages restés trop longtemps en quarantaine puis détruit le fichier (pièces jointes comprises) des messages
+    /// rejetés depuis plus que le délai réglé. Les pièces entrantes déjà créées et les factures ne sont jamais touchées ; la
+    /// ligne de réception reste. Le fichier part **avant** la marque (une panne entre les deux se rattrape, suppression idempotente).
+    pub async fn cg_purger_courriels_rejetes(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<usize, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let reglage = reglage_reception(&mut tx, etab).await?;
+        rejeter_quarantaine_echue(&mut tx, etab, reglage.jours_quarantaine, maintenant).await?;
+        let echus: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT id, cle_objet FROM ent_cg_courriel_recu WHERE etablissement_id = $1 AND etat = 'rejete' AND purge_le IS NULL \
+              AND ent_aujourdhui_etab($1, COALESCE(traite_le, recu_le)) + $2::INT <= ent_aujourdhui_etab($1, $3) ORDER BY recu_le LIMIT 500",
+        )
+        .bind(etab)
+        .bind(reglage.jours_conservation_rejetes)
+        .bind(maintenant)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let n = echus.len();
+        for (id, cle) in echus {
+            self.objet_supprimer(&cle).await?;
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            crate::objets::marquer_objet_supprime(&mut *tx, etab, &cle).await?;
+            sqlx::query("UPDATE ent_cg_courriel_recu SET purge_le = $3 WHERE etablissement_id = $1 AND id = $2 AND etat = 'rejete'")
+                .bind(etab)
+                .bind(id)
+                .bind(maintenant)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+            tx.commit().await.map_err(db)?;
+        }
+        Ok(n)
+    }
+
+    /// Une passe de la purge pour tous les établissements qui ont reçu des messages. Une erreur chez l'un n'arrête pas les autres.
+    pub async fn cg_courriels_purger_tache(&self) -> Result<usize, EntDbError> {
+        let etabs: Vec<(Uuid,)> = lire_par_etablissement(
+            self.pool(),
+            ContexteSysteme::JobPlanifie("cg_courriels_purge"),
+            "SELECT DISTINCT etablissement_id FROM ent_cg_courriel_recu WHERE purge_le IS NULL AND etat IN ('quarantaine', 'rejete')",
+        )
+        .await?;
+        let mut n = 0;
+        for (etab,) in etabs {
+            match self.cg_purger_courriels_rejetes(etab, Utc::now()).await {
+                Ok(k) => n += k,
+                Err(e) => tracing::warn!(etablissement = %etab, error = %e, "purge des courriels rejetés en échec"),
+            }
+        }
+        Ok(n)
     }
 }
 

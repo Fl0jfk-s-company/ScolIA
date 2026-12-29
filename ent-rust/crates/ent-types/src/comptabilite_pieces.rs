@@ -186,7 +186,7 @@ pub struct ExactitudeFournisseurDto {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReglageReception {
-    /// Adresse communiquée aux fournisseurs (informative tant qu'aucune boîte n'est reliée).
+    /// Adresse choisie par l'établissement à la place de l'adresse attribuée (unique entre établissements).
     pub adresse: Option<String>,
     pub actif: bool,
     /// Les adresses des contacts des fournisseurs actifs sont acceptées sans autre geste.
@@ -198,6 +198,19 @@ pub struct ReglageReception {
     /// Vrai si le serveur dispose du lecteur de scans (ignoré à l'enregistrement).
     #[serde(default)]
     pub lecteur_disponible: bool,
+    /// Le fichier d'un message rejeté est détruit après ce délai (0 à 180 jours).
+    #[serde(default = "conservation_rejetes_par_defaut")]
+    pub jours_conservation_rejetes: i32,
+    /// Adresse propre à l'établissement, attribuée d'office (ignorée à l'enregistrement).
+    #[serde(default)]
+    pub adresse_attribuee: String,
+    /// Vrai tant qu'aucun domaine de réception n'est relié (ignoré à l'enregistrement).
+    #[serde(default)]
+    pub adresse_provisoire: bool,
+}
+
+fn conservation_rejetes_par_defaut() -> i32 {
+    30
 }
 
 impl Default for ReglageReception {
@@ -209,6 +222,9 @@ impl Default for ReglageReception {
             jours_quarantaine: 30,
             lecture_scans: true,
             lecteur_disponible: false,
+            jours_conservation_rejetes: conservation_rejetes_par_defaut(),
+            adresse_attribuee: String::new(),
+            adresse_provisoire: true,
         }
     }
 }
