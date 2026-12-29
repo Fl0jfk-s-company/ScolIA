@@ -33,8 +33,17 @@ while IFS= read -r -d '' kv; do
     *) reglages+=("--setenv=$kv") ;;
   esac
 done < <(env -0)
-exec sudo systemd-run --scope --quiet --collect \
+# OOMPolicy=continue : par défaut systemd arrête tout le groupe (SIGTERM, code 143) dès qu'un processus manque de
+# mémoire ; ainsi seul rustc est tué, cargo dit lequel, et le noyau est interrogé ci-dessous.
+rc=0
+sudo systemd-run --scope --quiet --collect \
   --uid="$(id -u)" --gid="$(id -g)" --working-directory="$PWD" \
-  -p "MemoryMax=${PLAFOND_MAX:-13G}" -p "MemorySwapMax=${PLAFOND_ECHANGE:-12G}" \
+  -p "MemoryMax=${PLAFOND_MAX:-13G}" -p "MemorySwapMax=${PLAFOND_ECHANGE:-24G}" -p OOMPolicy=continue \
   "${reglages[@]}" \
-  -- "$cmd" "$@"
+  -- "$cmd" "$@" || rc=$?
+if [ "$rc" -ne 0 ]; then
+  echo "plafond.sh : échec (code $rc), état de la mémoire :"
+  free -h || true
+  sudo dmesg 2>/dev/null | grep -iE "out of memory|oom-kill|killed process" | tail -5 || true
+fi
+exit "$rc"

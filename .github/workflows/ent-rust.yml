@@ -136,12 +136,12 @@ jobs:
           cache-on-failure: true
           workspaces: "ent-rust -> target"
           shared-key: backend-lint
-      - name: Fichier d'échange de 12 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
+      - name: Fichier d'échange de 24 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
         working-directory: /
         run: |
           libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
-          taille=12
-          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          taille=24
+          [ "$libre" -lt 27 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
           sudo fallocate -l "${taille}G" /mnt/ent-swapfile
           sudo chmod 600 /mnt/ent-swapfile
           sudo mkswap /mnt/ent-swapfile
@@ -215,12 +215,12 @@ jobs:
           workspaces: "ent-rust -> target"
           save-if: ${{ github.ref == 'refs/heads/ENT' }}
           shared-key: backend-lint-labo
-      - name: Fichier d'échange de 12 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
+      - name: Fichier d'échange de 24 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
         working-directory: /
         run: |
           libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
-          taille=12
-          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          taille=24
+          [ "$libre" -lt 27 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
           sudo fallocate -l "${taille}G" /mnt/ent-swapfile
           sudo chmod 600 /mnt/ent-swapfile
           sudo mkswap /mnt/ent-swapfile
@@ -256,12 +256,12 @@ jobs:
           workspaces: "ent-rust -> target"
           save-if: ${{ github.ref == 'refs/heads/ENT' }}
           shared-key: backend-build
-      - name: Fichier d'échange de 12 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
+      - name: Fichier d'échange de 24 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
         working-directory: /
         run: |
           libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
-          taille=12
-          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          taille=24
+          [ "$libre" -lt 27 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
           sudo fallocate -l "${taille}G" /mnt/ent-swapfile
           sudo chmod 600 /mnt/ent-swapfile
           sudo mkswap /mnt/ent-swapfile
@@ -331,7 +331,7 @@ jobs:
             /usr/local/.ghcup /usr/local/share/chromium /usr/lib/firefox /usr/local/graalvm /usr/share/miniconda /opt/pipx /home/linuxbrew
           # 18-12 : mesuré sur un runner, 105 Go libres -> 127 Go ; la cible frontend seule pèse 83 Go (run 50210902091).
           df -h /
-      - name: Fichier d'échange de 12 Go (pointe mémoire de l'archive « avec labo »)
+      - name: Fichier d'échange de 24 Go (pointe mémoire de l'archive « avec labo »)
         # 19-11 : « runner lost communication » 4 fois en 24 h, toujours pendant l'archive « avec labo »
         # (même pointe mémoire qu'en novembre, ent-db a encore grossi). On ajoute de l'échange plutôt que
         # de passer à -j1 (deux fois plus lent) ; l'échange existant du runner est conservé.
@@ -339,8 +339,8 @@ jobs:
         run: |
           # 12 Go (pic de rustc sur ent-db mesuré à 13,9 Go en local) ; moins si /mnt est plus petit que prévu.
           libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
-          taille=12
-          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          taille=24
+          [ "$libre" -lt 27 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
           sudo fallocate -l "${taille}G" /mnt/ent-swapfile
           sudo chmod 600 /mnt/ent-swapfile
           sudo mkswap /mnt/ent-swapfile
@@ -427,7 +427,7 @@ jobs:
             /usr/local/.ghcup /usr/local/share/chromium /usr/lib/firefox /usr/local/graalvm /usr/share/miniconda /opt/pipx /home/linuxbrew
           # 18-12 : mesuré sur un runner, 105 Go libres -> 127 Go ; la cible frontend seule pèse 83 Go (run 50210902091).
           df -h /
-      - name: Fichier d'échange de 12 Go (pointe mémoire de l'archive « avec labo »)
+      - name: Fichier d'échange de 24 Go (pointe mémoire de l'archive « avec labo »)
         # 19-11 : « runner lost communication » 4 fois en 24 h, toujours pendant l'archive « avec labo »
         # (même pointe mémoire qu'en novembre, ent-db a encore grossi). On ajoute de l'échange plutôt que
         # de passer à -j1 (deux fois plus lent) ; l'échange existant du runner est conservé.
@@ -435,8 +435,8 @@ jobs:
         run: |
           # 12 Go (pic de rustc sur ent-db mesuré à 13,9 Go en local) ; moins si /mnt est plus petit que prévu.
           libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
-          taille=12
-          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          taille=24
+          [ "$libre" -lt 27 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
           sudo fallocate -l "${taille}G" /mnt/ent-swapfile
           sudo chmod 600 /mnt/ent-swapfile
           sudo mkswap /mnt/ent-swapfile
@@ -797,12 +797,12 @@ jobs:
           cache-on-failure: true
           workspaces: "ent-rust/web -> target"
           shared-key: frontend-lint
-      - name: Fichier d'échange de 12 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
+      - name: Fichier d'échange de 24 Go (runner perdu après ~50 min le 14-12 sur les jobs qui compilent ent-api)
         working-directory: /
         run: |
           libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
-          taille=12
-          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          taille=24
+          [ "$libre" -lt 27 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
           sudo fallocate -l "${taille}G" /mnt/ent-swapfile
           sudo chmod 600 /mnt/ent-swapfile
           sudo mkswap /mnt/ent-swapfile
@@ -848,12 +848,12 @@ jobs:
           cache-on-failure: true
           workspaces: "ent-rust/web -> target"
           shared-key: frontend-entetes
-      - name: Fichier d'échange de 12 Go (la compilation d'ent-web-server avec ent-api fait tuer le runner, 4 fois le 14-12)
+      - name: Fichier d'échange de 24 Go (la compilation d'ent-web-server avec ent-api fait tuer le runner, 4 fois le 14-12)
         working-directory: /
         run: |
           libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
-          taille=12
-          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          taille=24
+          [ "$libre" -lt 27 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
           sudo fallocate -l "${taille}G" /mnt/ent-swapfile
           sudo chmod 600 /mnt/ent-swapfile
           sudo mkswap /mnt/ent-swapfile
@@ -965,13 +965,13 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-leptos@0.3.11,wasm-bindgen-cli@0.2.130
-      - name: Fichier d'échange de 12 Go (pointe mémoire du build release, comme les archives)
+      - name: Fichier d'échange de 24 Go (pointe mémoire du build release, comme les archives)
         working-directory: /
         run: |
           # 12 Go (pic de rustc sur ent-db mesuré à 13,9 Go en local) ; moins si /mnt est plus petit que prévu.
           libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
-          taille=12
-          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          taille=24
+          [ "$libre" -lt 27 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
           sudo fallocate -l "${taille}G" /mnt/ent-swapfile
           sudo chmod 600 /mnt/ent-swapfile
           sudo mkswap /mnt/ent-swapfile
@@ -1036,13 +1036,13 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest@0.9.150
-      - name: Fichier d'échange de 12 Go (pointe mémoire de l'archive, comme backend-archive)
+      - name: Fichier d'échange de 24 Go (pointe mémoire de l'archive, comme backend-archive)
         working-directory: /
         run: |
           # 12 Go (pic de rustc sur ent-db mesuré à 13,9 Go en local) ; moins si /mnt est plus petit que prévu.
           libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
-          taille=12
-          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          taille=24
+          [ "$libre" -lt 27 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
           sudo fallocate -l "${taille}G" /mnt/ent-swapfile
           sudo chmod 600 /mnt/ent-swapfile
           sudo mkswap /mnt/ent-swapfile
