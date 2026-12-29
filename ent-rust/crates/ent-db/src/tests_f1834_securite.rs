@@ -64,13 +64,33 @@ async fn somme_attendue_d_un_organisme_non_reclamee_a_la_famille() {
     .unwrap();
     let relances = ent.proposer_relances_for_actor(etab, u, r).await.unwrap();
     assert!(relances.proposees.iter().all(|x| x.facture_id != f.facture), "rien à réclamer à la famille");
-    // L'organisme ne règle qu'une part : la famille n'est relancée que du reste, à la proposition comme à l'actualisation.
-    sqlx::query("UPDATE ent_pay_organisme_attente SET montant_centimes = 15000 WHERE etablissement_id = $1 AND facture_id = $2")
+    // La somme reçue ne se déduit plus ; la suivante ne règle qu'une part : la famille n'est relancée que du reste, à la
+    // proposition comme à l'actualisation.
+    sqlx::query("UPDATE ent_pay_organisme_attente SET recu_le = $3 WHERE etablissement_id = $1 AND facture_id = $2")
+        .bind(etab)
+        .bind(f.facture)
+        .bind(aujourd_hui())
+        .execute(ent.pool_verif())
+        .await
+        .expect("la réception se pose");
+    let retouche = sqlx::query("UPDATE ent_pay_organisme_attente SET recu_le = NULL WHERE etablissement_id = $1 AND facture_id = $2")
         .bind(etab)
         .bind(f.facture)
         .execute(ent.pool_verif())
-        .await
-        .unwrap();
+        .await;
+    assert!(retouche.is_err(), "une réception ne se retire pas");
+    sqlx::query(
+        "INSERT INTO ent_pay_organisme_attente (id, etablissement_id, numero, organisme, objet, montant_centimes, mandatement_attendu_le, cree_par, facture_id)
+         VALUES ($1, $2, 900002, 'Commune', 'Aide', 15000, $5, $3, $4)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(u)
+    .bind(f.facture)
+    .bind(aujourd_hui())
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
     let relances = ent.proposer_relances_for_actor(etab, u, r).await.unwrap();
     let la_notre = relances.proposees.iter().find(|x| x.facture_id == f.facture).expect("le reste est relancé");
     assert_eq!(la_notre.montant_du_centimes, 5_000);
