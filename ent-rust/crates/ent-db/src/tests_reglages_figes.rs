@@ -339,3 +339,43 @@ async fn une_demande_d_eleve_non_prise_apres_le_delai_regle_est_en_retard() {
         .unwrap();
     assert!(retard().await, "le délai réglé à 2 h est appliqué");
 }
+
+/// Heures calmes de la page « Réglages » : lues par le moteur d'avis, et appliquées aux autres envois sur demande.
+#[tokio::test]
+async fn les_heures_calmes_de_l_etablissement_sont_reglables_et_appliquees() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let a = Acteur {
+        etablissement_id: etab,
+        user_id: cast.direction.user_id,
+        role: "direction",
+    };
+    let poser = async |cle: &str, v: serde_json::Value| {
+        let ancienne = ent
+            .structure_parametres(&a)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|p| p.definition.cle == cle)
+            .unwrap();
+        let version = ancienne.personnalise.then_some(ancienne.version);
+        ent.structure_parametre_definir(&a, cle, v, version).await.unwrap();
+    };
+    poser("notifications.calme_debut", serde_json::json!("19:00")).await;
+    poser("notifications.calme_fin", serde_json::json!("08:00")).await;
+    poser("notifications.calme_samedi", serde_json::json!(true)).await;
+    poser("notifications.sms_alertes", serde_json::json!(true)).await;
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    let p = crate::ntf::reglages::lire_parametre(&mut tx, etab).await.unwrap();
+    let plage = p.calme.plage.expect("plage");
+    assert_eq!((plage.debut, plage.fin), (19 * 60, 8 * 60));
+    assert_eq!(p.calme.jours, (1 << 5) | (1 << 6), "samedi ajouté, dimanche par défaut");
+    assert!(crate::ntf::reglages::sms_alertes_actif(&mut tx, etab).await.unwrap());
+    // Vendredi 20 h : le week-end calme repousse au lundi 8 h.
+    let vendredi = chrono::NaiveDate::from_ymd_opt(2027, 3, 5).unwrap().and_hms_opt(20, 0, 0).unwrap();
+    let lundi = chrono::NaiveDate::from_ymd_opt(2027, 3, 8).unwrap().and_hms_opt(8, 0, 0).unwrap();
+    assert_eq!(crate::ntf::temps::sortir_du_calme(vendredi, p.calme), lundi);
+    tx.commit().await.unwrap();
+}

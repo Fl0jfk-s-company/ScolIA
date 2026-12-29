@@ -161,6 +161,21 @@ fn attendre_fin_des_fenetres(mut t: NaiveDateTime, c: &ContexteTemps, jours_calm
     t
 }
 
+/// Premier instant ≥ `t` hors des heures et jours calmes de l'établissement.
+pub fn sortir_du_calme(mut t: NaiveDateTime, c: Calme) -> NaiveDateTime {
+    for _ in 0..64 {
+        let avant = t;
+        t = sortir_de_plage(t, c.plage);
+        if c.jour_calme(t.date()) {
+            t = a_minute(t.date() + Duration::days(1), 0);
+        }
+        if t == avant {
+            break;
+        }
+    }
+    t
+}
+
 /// Prochain instant du résumé à `heure`, au plus tôt à `t` : tous les jours, ou le lundi si `hebdo`.
 fn prochain_resume(t: NaiveDateTime, heure: u16, hebdo: bool) -> NaiveDateTime {
     let mut d = t.date();

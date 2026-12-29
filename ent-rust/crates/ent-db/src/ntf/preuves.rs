@@ -401,13 +401,7 @@ pub async fn escalader_non_lus(
     maintenant: DateTime<Utc>,
 ) -> Result<BilanEscalade, sqlx::Error> {
     let mut bilan = BilanEscalade::default();
-    let sms_u2_actif: bool = sqlx::query_scalar(
-        "SELECT sms_u2_actif FROM ent_ntf_parametre WHERE etablissement_id = $1",
-    )
-    .bind(etablissement_id)
-    .fetch_optional(&mut *conn)
-    .await?
-    .unwrap_or(false);
+    let sms_u2_actif = crate::ntf::reglages::sms_alertes_actif(conn, etablissement_id).await?;
     let parametre = lire_parametre(conn, etablissement_id).await?;
     let local = local_de(conn, &parametre.fuseau, maintenant).await?;
     let dans_la_fenetre = dans_la_fenetre_d_escalade(local.time());
