@@ -380,6 +380,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("creneau-commun") view=modules::agenda::creneau::PageCreneauCommun/>
                     <Route path=path!("voyages") view=modules::voyages::PageVoyages/>
                     <Route path=path!("materiel") view=modules::materiel::PageMateriel/>
+                    <Route path=path!("materiel/mon-materiel") view=modules::materiel::PageMonMateriel/>
                     <Route path=path!("materiel/astreinte") view=modules::materiel::PageAstreinte/>
                     <Route path=path!("materiel/cles") view=modules::materiel_cles::PageCles/>
                     <Route path=path!("materiel/securite") view=modules::materiel_securite::PageSecuriteLocaux/>

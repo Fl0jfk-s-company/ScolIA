@@ -17,6 +17,8 @@ use crate::noyau::session;
 #[derive(Clone)]
 struct Passage {
     jeton: String,
+    /// Emprunteur retrouvé par son nom (le jeton est alors vide).
+    personne: Option<uuid::Uuid>,
     emprunteur: EmprunteurDto,
     prets: Vec<PretDto>,
 }
@@ -28,18 +30,15 @@ pub fn Comptoir(droits: DroitsCdi) -> impl IntoView {
     let erreur = RwSignal::new(None::<String>);
     let en_lecture = RwSignal::new(false);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {}));
-    // Relit l'emprunteur et ses prêts (après un prêt ou une prolongation) avec le jeton déjà lu.
-    let relire = move |jeton: String| {
+    // Relit l'emprunteur et ses prêts (après un prêt ou une prolongation) avec la carte ou la personne déjà connue.
+    let relire = move |(jeton, personne): (String, Option<uuid::Uuid>)| {
         leptos::task::spawn_local(async move {
-            let c = session::client();
-            match (
-                c.cdi_emprunteur(&jeton).await,
-                c.cdi_prets_en_cours(&jeton).await,
-            ) {
+            match lire_emprunteur(&jeton, personne).await {
                 // « Terminer » a pu être pressé entre-temps : le jeton ne revient pas.
                 (Ok(emprunteur), Ok(prets)) if passage.get_untracked().is_some() => {
                     passage.set(Some(Passage {
                         jeton,
+                        personne,
                         emprunteur,
                         prets,
                     }))
@@ -58,13 +57,10 @@ pub fn Comptoir(droits: DroitsCdi) -> impl IntoView {
             en_lecture.set(true);
             carte.set(String::new());
             leptos::task::spawn_local(async move {
-                let c = session::client();
-                match (
-                    c.cdi_emprunteur(&jeton).await,
-                    c.cdi_prets_en_cours(&jeton).await,
-                ) {
+                match lire_emprunteur(&jeton, None).await {
                     (Ok(emprunteur), Ok(prets)) => passage.set(Some(Passage {
                         jeton,
+                        personne: None,
                         emprunteur,
                         prets,
                     })),
@@ -75,6 +71,24 @@ pub fn Comptoir(droits: DroitsCdi) -> impl IntoView {
                 en_lecture.set(false);
             });
         }
+    });
+    let choisir_personne = Callback::new(move |personne: uuid::Uuid| {
+        erreur.set(None);
+        en_lecture.set(true);
+        leptos::task::spawn_local(async move {
+            match lire_emprunteur("", Some(personne)).await {
+                (Ok(emprunteur), Ok(prets)) => passage.set(Some(Passage {
+                    jeton: String::new(),
+                    personne: Some(personne),
+                    emprunteur,
+                    prets,
+                })),
+                (Err(e), _) | (_, Err(e)) => {
+                    erreur.set(Some(crate::noyau::ecriture::message_echec(e)))
+                }
+            }
+            en_lecture.set(false);
+        });
     });
     view! {
         <RetourEcriture ecriture=ecriture/>
@@ -91,6 +105,7 @@ pub fn Comptoir(droits: DroitsCdi) -> impl IntoView {
                     />
                     <Bouton soumettre=true en_cours=en_lecture>"Identifier l'emprunteur"</Bouton>
                 </form>
+                <RechercheNom choisir=choisir_personne/>
             })}
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
             {move || en_lecture.get().then(|| view! { <Squelette lignes=2 libelle="Lecture de la carte…"/> })}
@@ -114,6 +129,75 @@ pub fn Comptoir(droits: DroitsCdi) -> impl IntoView {
         </section>
         <Retour ecriture=ecriture/>
         {droits.parametrer.then(|| view! { <Cartes ecriture=ecriture/> })}
+    }
+}
+
+/// Les deux lectures du comptoir, par la carte ou par la personne.
+async fn lire_emprunteur(
+    jeton: &str,
+    personne: Option<uuid::Uuid>,
+) -> (
+    Result<EmprunteurDto, ent_web_api::ApiError>,
+    Result<Vec<PretDto>, ent_web_api::ApiError>,
+) {
+    let c = session::client();
+    match personne {
+        Some(p) => (
+            c.cdi_emprunteur_personne(p).await,
+            c.cdi_prets_personne(p).await,
+        ),
+        None => (
+            c.cdi_emprunteur(jeton).await,
+            c.cdi_prets_en_cours(jeton).await,
+        ),
+    }
+}
+
+/// CDI-147 : sans carte sous la main, retrouver l'emprunteur par son nom (personnes avec une carte active).
+#[component]
+fn RechercheNom(choisir: Callback<uuid::Uuid>) -> impl IntoView {
+    let q = RwSignal::new(String::new());
+    let recherche = RwSignal::new(String::new());
+    let trouves = LocalResource::new(move || {
+        let t = recherche.get();
+        async move {
+            if t.trim().chars().count() < 2 {
+                return Ok(Vec::new());
+            }
+            session::client().cdi_chercher_personnes(&t).await
+        }
+    });
+    view! {
+        <form on:submit=move |ev| { ev.prevent_default(); recherche.set(q.get_untracked()); }>
+            <ChampTexte id="cdi-nom-q" libelle="Carte oubliée ? Nom de l'emprunteur (2 lettres au moins)" valeur=q genre="search"/>
+            <Bouton soumettre=true variante=Variante::Secondaire>"Chercher par nom"</Bouton>
+        </form>
+        {move || match trouves.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <ul class="voy-liste voy-liste--simple">
+                    {l.into_iter().map(|p| {
+                        let nom = match p.prenom.as_deref().filter(|x| !x.is_empty()) {
+                            Some(pr) => format!("{pr} {}", p.nom),
+                            None => p.nom.clone(),
+                        };
+                        let (id, a_carte) = (p.personne_id, p.a_carte);
+                        view! {
+                            <li class="voy-ligne">
+                                <span>{nom}</span>
+                                {if a_carte {
+                                    view! { <Bouton variante=Variante::Discret on_click=Callback::new(move |_| choisir.run(id))>"Choisir"</Bouton> }.into_any()
+                                } else {
+                                    view! { <span class="texte-attenue">"sans carte"</span> }.into_any()
+                                }}
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            }.into_any(),
+            Some(Ok(_)) if !recherche.get().trim().is_empty() => view! { <p class="texte-attenue">"Aucune personne à ce nom."</p> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| trouves.refetch())/> }.into_any(),
+            _ => ().into_any(),
+        }}
     }
 }
 
@@ -207,7 +291,7 @@ fn Cartes(ecriture: Ecriture) -> impl IntoView {
 fn FeuillePrets(
     passage: RwSignal<Option<Passage>>,
     ecriture: Ecriture,
-    relire: Callback<String>,
+    relire: Callback<(String, Option<uuid::Uuid>)>,
 ) -> impl IntoView {
     let code = RwSignal::new(String::new());
     let derogation = RwSignal::new(String::new());
@@ -220,7 +304,7 @@ fn FeuillePrets(
             if p.prets.is_empty() {
                 return view! { <p class="texte-attenue">"Aucun prêt en cours."</p> }.into_any();
             }
-            let jeton = p.jeton.clone();
+            let (jeton, personne) = (p.jeton.clone(), p.personne);
             view! {
                 <ul class="voy-liste voy-liste--simple">
                     {p.prets.into_iter().map(|pret| {
@@ -233,7 +317,7 @@ fn FeuillePrets(
                                     let jeton = jeton.clone();
                                     ecriture.lancer(async move {
                                         session::client().cdi_prolonger(id).await?;
-                                        relire.run(jeton);
+                                        relire.run((jeton, personne));
                                         Ok("Prêt prolongé.".to_string())
                                     })
                                 })>"Prolonger"</Bouton>
@@ -258,11 +342,12 @@ fn FeuillePrets(
                         let d = derogation.get_untracked();
                         let corps = OuvrirPretDto {
                             jeton: p.jeton.clone(),
+                            personne_id: p.personne,
                             code_barres: c,
                             derogation_motif: Some(d.trim().to_string()).filter(|t| !t.is_empty()),
                         };
                         let interne = interne.get_untracked();
-                        let jeton = p.jeton;
+                        let (jeton, personne) = (p.jeton, p.personne);
                         ecriture.lancer(async move {
                             let pret = if interne {
                                 session::client().cdi_ouvrir_pret_internat(&corps).await?
@@ -271,7 +356,7 @@ fn FeuillePrets(
                             };
                             code.set(String::new());
                             derogation.set(String::new());
-                            relire.run(jeton);
+                            relire.run((jeton, personne));
                             Ok(format!("Prêt enregistré, à rendre le {}.", super::modele::date_fr(pret.echeance)))
                         })
                     }

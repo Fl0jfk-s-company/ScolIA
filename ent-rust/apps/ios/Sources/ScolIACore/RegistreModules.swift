@@ -126,6 +126,7 @@ public enum RegistreModules {
             Invitations.declaration,
             Partenariats.declaration,
             MaterielCles.declaration,
+            MonMateriel.declaration,
             Astreinte.declaration,
             RevisionsNotes.declaration,
             MesCoordonnees.declaration,

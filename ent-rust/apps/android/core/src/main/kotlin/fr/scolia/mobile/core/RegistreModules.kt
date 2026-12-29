@@ -128,6 +128,7 @@ object RegistreModules {
         Invitations.DECLARATION,
         Partenariats.DECLARATION,
         MaterielCles.DECLARATION,
+        MonMateriel.DECLARATION,
         Astreinte.DECLARATION,
         RevisionsNotes.DECLARATION,
         MesCoordonnees.DECLARATION,

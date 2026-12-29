@@ -3087,6 +3087,12 @@ impl Action {
             || self == Self::DocumentsLireSante
     }
 
+    /// Droit que la direction **habilite sans le détenir** (CDI-111, R-CDI1) : elle ne lit pas les prêts d'un élève, mais
+    /// elle doit pouvoir confier le comptoir au documentaliste ou à un assistant d'éducation. Jamais à elle-même.
+    pub fn est_habilitable_par_la_direction(self) -> bool {
+        self == Self::CdiPreter
+    }
+
     /// Actions de SAISIE de l'enseignant (lot P4) : avec la portée « mes élèves par l'enseignement »,
     /// seule une intervention qui saisit EFFECTIVEMENT (titulaire hors suppléance, co-enseignant,
     /// suppléant) ouvre le droit ; un assistant ou un intervenant lit sans saisir.

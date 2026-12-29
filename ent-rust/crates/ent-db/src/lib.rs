@@ -254,6 +254,7 @@ pub mod cdi_lieu;
 pub mod cdi_portail;
 pub mod cdi_projets;
 mod cdi_avis_envois;
+mod cdi_calendrier;
 mod cdi_manuels;
 mod cdi_manuels_suivi;
 mod cdi_periodiques;

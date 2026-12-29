@@ -619,6 +619,52 @@ impl PgEnt {
         Ok(l)
     }
 
+    /// « Mon matériel » de tout compte (RSM-136) : les prêts à mon nom (agent), ceux de mon compte élève, ou ceux de mes
+    /// enfants (liens ouverts : un responsable écarté par une interdiction n'y voit rien).
+    pub async fn materiel_mon_materiel_for_user(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+    ) -> Result<Vec<ent_types::materiel::MonPretDto>, EntDbError> {
+        let enfants: Vec<Uuid> = if role == "parent" {
+            self.foyers
+                .eleves_de("ent_eleve_lien_famille", etab, user)
+                .await?
+                .into_iter()
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let mut t = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        type Ligne = (Uuid, String, String, NaiveDate, NaiveDate, bool, Option<String>);
+        let lignes: Vec<Ligne> = sqlx::query_as(
+            "SELECT p.id, b.etiquette, b.libelle, p.debut, p.retour_prevu,
+                    p.retour_prevu < ent_aujourdhui_etab($1),
+                    CASE WHEN p.eleve_id = ANY($3) THEN e.prenom END
+               FROM ent_materiel_pret p
+               JOIN ent_materiel_bien b ON b.etablissement_id = p.etablissement_id AND b.id = p.bien_id
+               LEFT JOIN ent_eleve e ON e.etablissement_id = p.etablissement_id AND e.id = p.eleve_id
+              WHERE p.etablissement_id = $1 AND p.retour_le IS NULL
+                AND (p.user_id = $2 OR p.responsable_user_id = $2 OR p.eleve_id = ANY($3)
+                     OR p.eleve_id IN (SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2))
+              ORDER BY p.retour_prevu, p.id LIMIT 500",
+        )
+        .bind(etab)
+        .bind(user)
+        .bind(&enfants)
+        .fetch_all(&mut *t)
+        .await
+        .map_err(db)?;
+        t.commit().await.map_err(db)?;
+        Ok(lignes
+            .into_iter()
+            .map(|(id, etiquette, libelle, debut, retour_prevu, en_retard, enfant)| {
+                ent_types::materiel::MonPretDto { id, etiquette, libelle, debut, retour_prevu, en_retard, enfant }
+            })
+            .collect())
+    }
+
     /// Signale une panne, un besoin ou un risque (tout le personnel). Une demande ouverte sur le même bien n'est pas doublée.
     pub async fn materiel_intervention_ouvrir(
         &self,

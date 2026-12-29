@@ -43,7 +43,7 @@ pub(crate) async fn responsables_tx(c: &mut PgConnection, etab: Uuid, eleve: Uui
     .map_err(db)
 }
 
-async fn jour_sans_envoi_tx(c: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<bool, EntDbError> {
+pub(crate) async fn jour_sans_envoi_tx(c: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<bool, EntDbError> {
     if matches!(jour.weekday(), Weekday::Sat | Weekday::Sun) {
         return Ok(true);
     }

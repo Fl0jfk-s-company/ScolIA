@@ -269,6 +269,8 @@ fn Inventaire() -> impl IntoView {
             <ChampTexte id="cdi-inv-annee" libelle="Année" valeur=annee genre="number"/>
             <a class="ui-btn ui-btn--secondaire" download="inventaire.csv"
                 href=move || format!("/web/api/cdi/inventaire/csv?annee={}", annee.get())>"Télécharger les entrées et sorties (CSV)"</a>
+            " "
+            <a class="ui-btn ui-btn--secondaire" download="catalogue-cdi.csv" href="/web/api/cdi/catalogue/csv">"Exporter le catalogue (CSV)"</a>
         </section>
     }
 }

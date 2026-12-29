@@ -569,8 +569,9 @@ impl PgEnt {
         self.exiger_couverture_periode(etablissement_id, actor_user_id, actor_role, &ajoutes, None, None)
             .await?;
         // Ajouter un droit de secret professionnel à un rôle que l'on porte reviendrait à se l'accorder.
+        let habilite = Role::parse(actor_role) == Some(Role::Direction);
         let ajoute_secret = saisie.droits.iter().any(|d| {
-            d.action.est_secret_professionnel()
+            (d.action.est_secret_professionnel() || (habilite && d.action.est_habilitable_par_la_direction()))
                 && !actuel.droits.iter().any(|x| x.action == d.action && x.portee.couvre(d.portee))
         });
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
@@ -696,7 +697,12 @@ impl PgEnt {
         let role = self.role_par_id(etablissement_id, role_id).await?;
         self.exiger_couverture_periode(etablissement_id, actor_user_id, actor_role, &role.droits, debut, fin)
             .await?;
-        if user_id == actor_user_id && role.droits.iter().any(|d| d.action.est_secret_professionnel()) {
+        let habilite = Role::parse(actor_role) == Some(Role::Direction);
+        if user_id == actor_user_id
+            && role.droits.iter().any(|d| {
+                d.action.est_secret_professionnel() || (habilite && d.action.est_habilitable_par_la_direction())
+            })
+        {
             return Err(EntDbError::Forbidden);
         }
         let base = self
@@ -997,7 +1003,18 @@ impl PgEnt {
         let miens = self
             .droits_effectifs(etablissement_id, actor_user_id, actor_role)
             .await?;
-        Self::couverts(&miens, droits)
+        Self::couverts(&miens, &Self::hors_habilitation(actor_role, droits))
+    }
+
+    /// La direction habilite certains droits qu'elle ne détient pas (comptoir du CDI) : ils sortent du contrôle de
+    /// couverture pour elle seule. L'attribution à soi-même reste refusée par l'appelant.
+    fn hors_habilitation(actor_role: &str, droits: &[Droit]) -> Vec<Droit> {
+        let direction = Role::parse(actor_role) == Some(Role::Direction);
+        droits
+            .iter()
+            .filter(|d| !(direction && d.action.est_habilitable_par_la_direction()))
+            .cloned()
+            .collect()
     }
 
     /// Comme [`Self::exiger_couverture`], et l'acteur doit détenir ces droits du début à la fin de ce qu'il transmet : un
@@ -1012,6 +1029,7 @@ impl PgEnt {
         fin: Option<NaiveDate>,
     ) -> Result<(), EntDbError> {
         self.exiger_couverture(etablissement_id, actor_user_id, actor_role, droits).await?;
+        let droits = &Self::hors_habilitation(actor_role, droits)[..];
         let sur_modele = Role::parse(actor_role).is_some_and(|r| {
             r == Role::Admin || Self::couverts(&Self::droits_modele(r), droits).is_ok()
         });

@@ -341,6 +341,25 @@ impl ApiClient {
         .await
     }
 
+    /// Emprunteur choisi par son nom (CDI-147) : identité, comptes et prêts.
+    pub async fn cdi_emprunteur_personne(&self, personne: Uuid) -> Result<EmprunteurDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/cdi/comptoir/emprunteur",
+            Some(json!({ "personne_id": personne })),
+        )
+        .await
+    }
+
+    pub async fn cdi_prets_personne(&self, personne: Uuid) -> Result<Vec<PretDto>, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/cdi/comptoir/prets-en-cours",
+            Some(json!({ "personne_id": personne })),
+        )
+        .await
+    }
+
     /// `POST /cdi/prets`.
     pub async fn cdi_ouvrir_pret(&self, o: &OuvrirPretDto) -> Result<PretDto, ApiError> {
         self.appel(Methode::Post, "/cdi/prets", Some(corps(o)?))

@@ -45,6 +45,7 @@ pub fn routes() -> Router<AppState> {
         .route("/materiel/prets", get(prets).post(preter))
         .route("/materiel/prets/{id}/retour", post(retour))
         .route("/materiel/mes-prets", get(mes_prets))
+        .route("/materiel/mon-materiel", get(mon_materiel))
         .route("/materiel/emprunteurs", get(emprunteurs))
         .route("/materiel/biens/{id}/reservable", post(bien_reservable))
         .route("/materiel/reservables", get(reservables))
@@ -200,6 +201,18 @@ async fn mes_prets(State(s): State<AppState>, session: EntSession) -> Res<Json<V
     Ok(Json(
         s.ent
             .materiel_mes_prets(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn mon_materiel(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<ent_types::materiel::MonPretDto>>> {
+    Ok(Json(
+        s.ent
+            .materiel_mon_materiel_for_user(session.etablissement_id, session.user_id, &session.role)
             .await
             .map_err(map_db)?,
     ))

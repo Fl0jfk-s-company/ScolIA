@@ -116,6 +116,7 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/numeros/{id}", post(bulletiner))
         .route("/cdi/import-unimarc", post(importer_unimarc).layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)))
         .route("/cdi/inventaire/csv", get(inventaire_csv))
+        .route("/cdi/catalogue/csv", get(catalogue_csv))
         .route("/cdi/import", post(importer).layer(axum::extract::DefaultBodyLimit::max(1024 * 1024)))
         .merge(crate::cdi_portail::routes())
         .layer(axum::middleware::map_response(sans_cache))
@@ -270,15 +271,18 @@ async fn revoquer_carte(State(st): State<AppState>, s: EntSession, Path(personne
 
 #[derive(Debug, Deserialize)]
 struct JetonBody {
+    #[serde(default)]
     jeton: String,
+    #[serde(default)]
+    personne_id: Option<Uuid>,
 }
 
 async fn emprunteur_par_carte(State(st): State<AppState>, s: EntSession, Json(b): Json<JetonBody>) -> Res<Json<EmprunteurVue>> {
-    json(st.ent.cdi_emprunteur_par_carte_for_actor(s.etablissement_id, s.user_id, &s.role, &b.jeton).await)
+    json(st.ent.cdi_emprunteur_for_actor(s.etablissement_id, s.user_id, &s.role, &b.jeton, b.personne_id).await)
 }
 
 async fn prets_en_cours(State(st): State<AppState>, s: EntSession, Json(b): Json<JetonBody>) -> Res<Json<Vec<PretVue>>> {
-    json(st.ent.cdi_prets_en_cours_for_actor(s.etablissement_id, s.user_id, &s.role, &b.jeton).await)
+    json(st.ent.cdi_prets_de_for_actor(s.etablissement_id, s.user_id, &s.role, &b.jeton, b.personne_id).await)
 }
 
 async fn ouvrir_pret(State(st): State<AppState>, s: EntSession, Json(o): Json<OuvrirPret>) -> Res<(StatusCode, Json<PretVue>)> {
@@ -635,6 +639,18 @@ async fn desherbage(State(state): State<AppState>, s: EntSession, Query(q): Quer
 #[derive(Deserialize)]
 struct InventaireQuery {
     annee: i32,
+}
+
+async fn catalogue_csv(State(state): State<AppState>, s: EntSession) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let corps = state.ent.cdi_catalogue_csv_for_actor(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (axum::http::header::CONTENT_DISPOSITION, "attachment; filename=\"catalogue-cdi.csv\""),
+            (axum::http::header::CACHE_CONTROL, "private, no-store"),
+        ],
+        corps,
+    ))
 }
 
 async fn inventaire_csv(State(state): State<AppState>, s: EntSession, Query(q): Query<InventaireQuery>) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {

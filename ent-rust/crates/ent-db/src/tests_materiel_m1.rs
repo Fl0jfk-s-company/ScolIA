@@ -462,3 +462,39 @@ async fn emprunteur_protege_cache_au_secretariat() {
     assert!(c.ent.materiel_preter(&sec, pret(cache)).await.is_err());
     assert!(c.ent.materiel_preter(&sec, pret(ouvert)).await.is_ok());
 }
+
+/// « Mon matériel » (RSM-136) : le responsable lié et l'élève voient le prêt et sa date de retour, personne d'autre.
+#[tokio::test]
+async fn mon_materiel_de_l_eleve_et_de_sa_famille() {
+    let Some(c) = cadre().await else { return };
+    let dir = c.a(c.dir, Role::Direction);
+    let b = c.ent.materiel_bien_creer(&dir, bien("TAB-MM1")).await.unwrap();
+    let jour = c.ent.jour_etablissement(c.etab).await.unwrap();
+    let pret = PretSaisie {
+        bien_id: b.id,
+        eleve_id: Some(c.eleves[0]),
+        user_id: None,
+        classe_id: None,
+        responsable_user_id: None,
+        retour_prevu: jour + Duration::days(7),
+        etat_depart: None,
+    };
+    c.ent.materiel_preter(&dir, pret).await.unwrap();
+    let famille = c.ent.materiel_mon_materiel_for_user(c.etab, c.parent, "parent").await.unwrap();
+    assert_eq!(famille.len(), 1);
+    assert_eq!((famille[0].retour_prevu, famille[0].en_retard), (jour + Duration::days(7), false));
+    assert!(famille[0].enfant.is_some());
+    assert!(c.ent.materiel_mon_materiel_for_user(c.etab, c.prof, "prof").await.unwrap().is_empty());
+    let eleve = crate::tests_voyages_v0a::compte(&c.ent, c.etab, "eleve").await;
+    assert!(c.ent.materiel_mon_materiel_for_user(c.etab, eleve, "eleve").await.unwrap().is_empty(), "compte non rattaché");
+    sqlx::query("INSERT INTO ent_eleve_compte (etablissement_id, eleve_id, user_id) VALUES ($1, $2, $3)")
+        .bind(c.etab)
+        .bind(c.eleves[0])
+        .bind(eleve)
+        .execute(c.ent.pool_verif())
+        .await
+        .unwrap();
+    let mien = c.ent.materiel_mon_materiel_for_user(c.etab, eleve, "eleve").await.unwrap();
+    assert_eq!(mien.len(), 1);
+    assert!(mien[0].enfant.is_none());
+}

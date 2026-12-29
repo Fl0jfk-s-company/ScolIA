@@ -372,6 +372,10 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab)
             .await
             .map_err(crate::ref_commun::db)?;
+        // R-CDI8 : aucune relance le week-end ni pendant les vacances ; le passage suivant la reprend.
+        if crate::cdi_avis_envois::jour_sans_envoi_tx(&mut tx, etab, jour).await? {
+            return Ok(0);
+        }
         let prets: Vec<(Uuid, NaiveDate, Uuid)> = sqlx::query_as(
             "SELECT p.id, p.echeance, coalesce(pe.user_id, ec.user_id)
                FROM ent_pret p

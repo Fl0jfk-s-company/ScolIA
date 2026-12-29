@@ -6,9 +6,14 @@ mod inventaire;
 mod materiel_astreinte;
 pub use materiel_astreinte::PageAstreinte;
 mod modele;
+mod mon_materiel;
 mod sortie;
+pub use mon_materiel::PageMonMateriel;
 
-use ent_web_ui::{Bouton, ChampTexte, EnTetePage, Selection, Squelette, Variante, ZoneTexte};
+use ent_web_ui::{
+    Bouton, ChampTexte, EnTetePage, OptionSegment, Segmente, Selection, Squelette, Variante,
+    ZoneTexte,
+};
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
@@ -18,8 +23,9 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use modele::{
-    a_suivre, composer_bien, composer_pret, composer_reservation, composer_signalement, ligne_bien,
-    ligne_demande, ligne_emprunteur, ligne_pret, ligne_reservation, CATEGORIES, NATURES, URGENCES,
+    a_suivre, composer_bien, composer_pret, composer_pret_classe, composer_reservation,
+    composer_signalement, ligne_bien, ligne_demande, ligne_emprunteur, ligne_pret,
+    ligne_reservation, CATEGORIES, NATURES, URGENCES,
 };
 
 #[component]
@@ -363,6 +369,13 @@ fn Preter(
     let retour = RwSignal::new(String::new());
     let choisi = RwSignal::new(None::<(String, Uuid, String)>);
     let erreur = RwSignal::new(None::<String>);
+    let pour = RwSignal::new("personne".to_string());
+    let classe = RwSignal::new(String::new());
+    let classes = LocalResource::new(|| async {
+        session::client()
+            .mes_classes(crate::noyau::temps::aujourdhui())
+            .await
+    });
     let trouves = LocalResource::new(move || {
         let t = q.get();
         async move {
@@ -387,8 +400,18 @@ fn Preter(
                     .collect();
                 view! { <Selection id="mat-pret-bien" libelle="Bien à prêter" valeur=bien options=options/> }
             }}
-            <ChampTexte id="mat-pret-q" libelle="Emprunteur (nom, 2 lettres au moins)" valeur=q/>
-            {move || choisi.get().map(|(_, _, t)| view! { <p role="status">{format!("Emprunteur choisi : {t}")}</p> })}
+            <Segmente nom="mat-pret-pour" legende="Prêter à" valeur=pour options=vec![
+                OptionSegment::new("personne", "Une personne"),
+                OptionSegment::new("classe", "Une classe"),
+            ]/>
+            {move || (pour.get() == "classe").then(|| {
+                let options: Vec<(String, String)> = std::iter::once((String::new(), "Choisissez la classe".to_string()))
+                    .chain(classes.get().and_then(|c| c.ok()).unwrap_or_default().into_iter().map(|c| (c.id.to_string(), c.libelle)))
+                    .collect();
+                view! { <Selection id="mat-pret-classe" libelle="Classe" valeur=classe options=options/> }
+            })}
+            <ChampTexte id="mat-pret-q" libelle="Emprunteur, ou agent responsable pour une classe (nom, 2 lettres au moins)" valeur=q/>
+            {move || choisi.get().map(|(_, _, t)| view! { <p role="status">{format!("Personne choisie : {t}")}</p> })}
             {move || match trouves.get() {
                 Some(Ok(l)) if !l.is_empty() => view! {
                     <ul class="voy-liste voy-liste--simple">
@@ -409,6 +432,20 @@ fn Preter(
             <ChampTexte id="mat-pret-retour" libelle="Retour prévu le" valeur=retour genre="date"/>
             {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
             <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                if pour.get_untracked() == "classe" {
+                    match composer_pret_classe(&bien.get_untracked(), &classe.get_untracked(), choisi.get_untracked().map(|(g, i, _)| (g, i)), &retour.get_untracked()) {
+                        Err(m) => erreur.set(Some(m)),
+                        Ok((b, c, resp, r)) => {
+                            erreur.set(None);
+                            ecriture.lancer(async move {
+                                session::client().materiel_preter_classe(b, c, resp, &r).await?;
+                                choisi.set(None);
+                                Ok("Prêt à la classe enregistré.".to_string())
+                            })
+                        }
+                    }
+                    return;
+                }
                 match composer_pret(&bien.get_untracked(), choisi.get_untracked().map(|(g, i, _)| (g, i)), &retour.get_untracked()) {
                     Err(m) => erreur.set(Some(m)),
                     Ok((b, g, i, r)) => {

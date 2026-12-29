@@ -102,7 +102,7 @@ async fn fonds(ent: &PgEnt, etab: Uuid, dir: Uuid, n: i32, nature: &str) -> Vec<
 
 fn pret(jeton: &str, code: &str, motif: Option<&str>) -> OuvrirPret {
     OuvrirPret {
-        jeton: jeton.into(),
+        jeton: jeton.into(), personne_id: None,
         code_barres: code.into(),
         derogation_motif: motif.map(str::to_string),
     }

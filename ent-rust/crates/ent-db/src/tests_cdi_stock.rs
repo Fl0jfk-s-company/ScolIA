@@ -186,3 +186,33 @@ async fn bulletiner_un_periodique() {
     assert_eq!(tous.iter().filter(|a| a.notice_id == notice).count(), 2);
     assert!(matches!(ent.cdi_numeros_a_traiter_for_actor(etab, parent, "parent").await, Err(EntDbError::Forbidden)));
 }
+
+/// CDI-130 : l'export du catalogue reprend les colonnes de l'import (guillemets compris) et se refuse à une famille.
+#[tokio::test]
+async fn le_catalogue_exporte_se_relit_a_l_import() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, adm, dir, parent) = (cast.etablissement_id, cast.admin.user_id, cast.direction.user_id, cast.parent_lea.user_id);
+    let loc = ent
+        .cdi_localisation_poser_for_actor(
+            etab,
+            dir,
+            "direction",
+            PoserLocalisationCdi { id: None, libelle: format!("Export {}", Uuid::new_v4().simple()), site_id: None, salle_id: None, actif: true },
+        )
+        .await
+        .unwrap()
+        .id;
+    let marque = Uuid::new_v4().simple().to_string();
+    let csv = format!("titre;auteur;isbn;nature;nombre;cote\n\"Le \"\"petit\"\" ; {marque}\";Hugo;;livre;2;R HUG\n");
+    ent.cdi_importer_for_actor(etab, adm, "admin", ImportCatalogueCdi { csv, localisation_id: loc, apercu: false }).await.unwrap();
+    let sortie = ent.cdi_catalogue_csv_for_actor(etab, adm, "admin").await.unwrap();
+    assert!(sortie.starts_with("\u{feff}titre;auteur;isbn;nature;nombre;cote\n"));
+    let ligne = sortie.lines().find(|l| l.contains(&marque)).expect("la notice importée est exportée");
+    assert_eq!(ligne, format!("\"Le \"\"petit\"\" ; {marque}\";\"Hugo\";;livre;2;\"R HUG\""));
+    let relu = ImportCatalogueCdi { csv: sortie.lines().take(1).chain([ligne]).collect::<Vec<_>>().join("\n"), localisation_id: loc, apercu: true };
+    let r = ent.cdi_importer_for_actor(etab, adm, "admin", relu).await.unwrap();
+    assert_eq!(r.notices, 0, "relu comme le même document : {:?}", r.erreurs);
+    assert!(ent.cdi_catalogue_csv_for_actor(etab, parent, "parent").await.is_err());
+}

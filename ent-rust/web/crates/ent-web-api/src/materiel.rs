@@ -4,8 +4,9 @@
 use ent_types::materiel::EmprunteurDto;
 use ent_types::materiel::{
     BienDto, BienSaisieDto, EtiquetteDto, ImportRapportDto, InterventionDto, InterventionSaisieDto,
-    InventaireDto, PointageDto, PretDto, ReservableDto, ReservationDto, ReservationSaisieDto,
-    SortieBienDto, SortieReglagesDto, SortieSaisieDto, SortieTraceDto, TableauDto,
+    InventaireDto, MonPretDto, PointageDto, PretDto, ReservableDto, ReservationDto,
+    ReservationSaisieDto, SortieBienDto, SortieReglagesDto, SortieSaisieDto, SortieTraceDto,
+    TableauDto,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -66,6 +67,12 @@ impl ApiClient {
     /// `GET /materiel/mes-prets` : ce que l'agent a emprunté.
     pub async fn materiel_mes_prets(&self) -> Result<Vec<PretDto>, ApiError> {
         self.appel(Methode::Get, "/materiel/mes-prets", None).await
+    }
+
+    /// `GET /materiel/mon-materiel` : mes prêts de matériel, ou ceux de mes enfants.
+    pub async fn materiel_mon_materiel(&self) -> Result<Vec<MonPretDto>, ApiError> {
+        self.appel(Methode::Get, "/materiel/mon-materiel", None)
+            .await
     }
 
     /// `GET /materiel/interventions?ouvertes=…` : toutes pour un gestionnaire, les siennes sinon.
@@ -136,6 +143,22 @@ impl ApiClient {
             Methode::Post,
             "/materiel/prets",
             Some(json!({ "bien_id": bien, "eleve_id": eleve, "user_id": user, "retour_prevu": retour_prevu })),
+        )
+        .await
+    }
+
+    /// `POST /materiel/prets` pour toute une classe (lot M3) : un responsable agent est nommé.
+    pub async fn materiel_preter_classe(
+        &self,
+        bien: Uuid,
+        classe: Uuid,
+        responsable: Uuid,
+        retour_prevu: &str,
+    ) -> Result<PretDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/materiel/prets",
+            Some(json!({ "bien_id": bien, "classe_id": classe, "responsable_user_id": responsable, "retour_prevu": retour_prevu })),
         )
         .await
     }

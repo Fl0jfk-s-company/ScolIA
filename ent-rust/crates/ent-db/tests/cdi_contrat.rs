@@ -293,6 +293,7 @@ fn envois_de_l_ecran_acceptes_par_le_serveur() {
     });
     acceptee::<_, pret::OuvrirPret>(&dto::OuvrirPretDto {
         jeton: "j".into(),
+        personne_id: None,
         code_barres: "CDI00000012".into(),
         derogation_motif: None,
     });
