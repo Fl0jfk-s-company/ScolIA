@@ -239,6 +239,7 @@ mod surete;
 mod surete_registre;
 mod visio;
 mod visio_classe;
+mod visio_continuite;
 pub use casier::*;
 pub use echanges::*;
 pub use espaces::*;
@@ -249,6 +250,7 @@ pub use visio::{
     ParticipantSalleVisio, SalleDuJourVisio,
 };
 pub use visio_classe::*;
+pub use visio_continuite::*;
 mod caisse_guichet;
 mod ntf_envois;
 mod ntf_natures;

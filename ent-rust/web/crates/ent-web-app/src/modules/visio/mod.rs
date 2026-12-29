@@ -3,6 +3,8 @@
 //!
 //! Le serveur décide de tout. Le jeton du serveur média va de la réponse à l'îlot média sans passer par un signal.
 
+mod continuite;
+pub mod continuite_modele;
 pub mod media;
 pub mod modele;
 mod outils;
@@ -27,6 +29,7 @@ use modele::{
     avec_qui, libelle_contexte, lire_invitation, mien_a_venir, page_contexte, page_decrocher,
     page_salle, Source, CONTEXTES,
 };
+pub use continuite::PageContinuite;
 use salle::SalleVisio;
 
 /// La sonnerie dure peu : la liste des appels se relit souvent.
@@ -51,6 +54,7 @@ pub fn PageVisio() -> impl IntoView {
         {move || personnel.get().then(|| view! { <AppelsEntrants/> })}
         <SallesDuJour/>
         {move || famille.get().then(|| view! { <RendezVousFamille/> })}
+        <p><a href="/web/visio/continuite">"Continuité pédagogique"</a></p>
         {move || personnel.get().then(|| view! {
             <p><a href="/web/collegues">"Appeler des collègues : ouvrez une conversation entre collègues"</a></p>
         })}

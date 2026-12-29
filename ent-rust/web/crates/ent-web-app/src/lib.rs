@@ -554,6 +554,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("salle/:contexte/:id") view=modules::visio::PageSalleContexte/>
                         <Route path=path!("conversation/:id") view=modules::visio::PageAppelConversation/>
                         <Route path=path!("appel/:id") view=modules::visio::PageDecrocher/>
+                        <Route path=path!("continuite") view=modules::visio::PageContinuite/>
                     </ParentRoute>
                     <Route path=path!("formulaires") view=modules::formulaires::PageFormulaires/>
                     // Socle 18 (FO2, FO3) : moteur de formulaires.
