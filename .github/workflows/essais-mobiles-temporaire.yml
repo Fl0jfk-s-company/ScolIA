@@ -78,3 +78,4 @@ jobs:
           grep -nE "error:|warning: unre|Test Case|Executed" "$RUNNER_TEMP/xcodebuild.log" | head -300 > "$SCOLIA_CAPTURES_SORTIE/journal.txt" || true
           (cd "$SCOLIA_CAPTURES_SORTIE" && zip -qr "$RUNNER_TEMP/ios.zip" .)
           gh release create "essais-mobiles-ios-${GITHUB_SHA::8}" "$RUNNER_TEMP/ios.zip" --draft --target "$GITHUB_SHA" --title "Essais mobiles iOS (temporaire)" --notes "Temporaire."
+# passage 2

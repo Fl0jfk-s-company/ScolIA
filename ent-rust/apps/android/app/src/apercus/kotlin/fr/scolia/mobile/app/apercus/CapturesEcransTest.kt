@@ -205,9 +205,9 @@ class CapturesEcransTest {
 
     private val essais = Persona(
         "essais", "prof",
-        listOf(
-            "appel.faire", "cahier.ecrire", "notes.saisir", "eleves.annuaire", "sante.registre.saisir", "sante.premiers_secours",
-            "notifications.avis_voir", "notifications.diffuser", "notifications.diffusion.valider", "ia.utiliser",
+        listOf("appel.faire", "cahier.ecrire", "notes.saisir", "eleves.annuaire").map { Droit(it, "mes_classes") } + listOf(
+            "sante.registre.saisir", "sante.premiers_secours", "notifications.avis_voir", "notifications.diffuser",
+            "notifications.diffusion.valider", "ia.utiliser",
         ).map { Droit(it, "etablissement") },
     )
 
@@ -287,6 +287,9 @@ class CapturesEcransTest {
     )
 
     @Test
+    fun essai_familles() = scenario(essais, "familles", module("FAMILLES_A_PREVENIR"), emptyList())
+
+    @Test
     fun essai_visio() = scenario(essais, "visio", module("VISIO"), emptyList())
 
     @Test
@@ -339,7 +342,7 @@ class CapturesEcransTest {
 
     @Test
     fun essai_exercices() = scenario(
-        personas[4], "exercices", Capacites.espacePour(me(personas[4]), personas[4].droits).modules.first { it.name == "CALENDRIER" },
+        personas[4], "exercices", Capacites.espacePour(me(personas[4]), personas[4].droits).modules.first { it.name == "AGENDA" },
         listOf(
             "liste" to { toucher("exercices-t1") },
             "passation" to { toucher("exercice-x1") },
@@ -380,7 +383,10 @@ class CapturesEcransTest {
 
     private fun ouvrir(module: Module, dansPlus: Boolean) {
         if (dansPlus) rule.onNodeWithText("Plus").performClick()
-        rule.onNodeWithTag("module-${module.name}").performClick()
+        val entree = rule.onNodeWithTag("module-${module.name}")
+        // Le menu « Plus » est plus haut que l'écran : sans défilement, le clic tombe à côté.
+        if (dansPlus) entree.performScrollTo()
+        entree.performClick()
     }
 
     private fun dossierContrat(): File {
