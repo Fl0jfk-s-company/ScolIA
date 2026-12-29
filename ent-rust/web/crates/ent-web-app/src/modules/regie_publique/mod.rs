@@ -229,6 +229,7 @@ fn SectionOrganismes(version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoVie
     let objet = RwSignal::new(String::new());
     let montant = RwSignal::new(String::new());
     let date = RwSignal::new(String::new());
+    let facture = RwSignal::new(String::new());
     let invalide = RwSignal::new(None::<String>);
     let ajouter = move || {
         let (o, ob) = (organisme.get_untracked(), objet.get_untracked());
@@ -251,9 +252,10 @@ fn SectionOrganismes(version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoVie
             return;
         };
         invalide.set(None);
+        let f = facture.get_untracked();
         ecriture.lancer(async move {
             session::client()
-                .organisme_attendre(o.trim(), ob.trim(), m, j)
+                .organisme_attendre(o.trim(), ob.trim(), m, j, Some(f.trim()))
                 .await?;
             Ok("Somme attendue enregistrée.".to_string())
         });
@@ -266,6 +268,7 @@ fn SectionOrganismes(version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoVie
             <ChampTexte id="org-objet".to_string() libelle="Objet".to_string() valeur=objet requis=true/>
             <ChampTexte id="org-montant".to_string() libelle="Montant attendu en euros".to_string() valeur=montant requis=true/>
             <ChampTexte id="org-date".to_string() libelle="Mandatement attendu le (AAAA-MM-JJ)".to_string() valeur=date requis=true/>
+            <ChampTexte id="org-facture".to_string() libelle="Numéro de la facture réglée (la famille n'est plus relancée sur ce montant)".to_string() valeur=facture/>
             {move || invalide.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
             <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
                 on_click=Callback::new(move |_| ajouter())>"Enregistrer la somme attendue"</Bouton>
@@ -292,6 +295,7 @@ fn LigneOrganisme(o: OrganismeAttenteDto, ecriture: Ecriture) -> impl IntoView {
     view! {
         <div class="pile carte" role="group" aria-label=format!("Organisme {}", o.numero)>
             <p><strong>{format!("{} — {}", o.organisme, o.objet)}</strong>{format!(" — {} attendus avant le {}", euros(o.montant_centimes), o.mandatement_attendu_le.format("%d/%m/%Y"))}</p>
+            {o.facture_numero.clone().map(|n| view! { <p class="texte-attenue">{format!("Facture {n}")}</p> })}
             {o.recu_le.map(|d| view! { <p>{format!("Reçu le {}.", d.format("%d/%m/%Y"))}</p> })}
             {o.relance_organisme_possible.then(|| view! { <Alerte niveau=Niveau::Avertissement titre="Le délai est dépassé : relancer l'organisme.".to_string()/> })}
             {(!recu).then(|| view! {

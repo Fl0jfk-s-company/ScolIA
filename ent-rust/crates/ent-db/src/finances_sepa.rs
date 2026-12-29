@@ -2220,7 +2220,7 @@ struct RelanceRow {
     decide_le: Option<DateTime<Utc>>,
 }
 
-/// Montant en retard d'une facture (hors échéances en cours de prélèvement) et plus grand retard en jours.
+/// Montant en retard d'une facture (hors échéances en cours de prélèvement et sommes attendues d'un organisme) et plus grand retard en jours.
 pub(crate) async fn retard_de(conn: &mut PgConnection, etab: Uuid, f: &FactureRow) -> Result<(i64, i64), EntDbError> {
     let today = aujourd_hui();
     let (mut du, mut retard_max) = (0_i64, 0_i64);
@@ -2234,6 +2234,19 @@ pub(crate) async fn retard_de(conn: &mut PgConnection, etab: Uuid, f: &FactureRo
             retard_max = retard_max.max((today - e.date_echeance).num_days());
             du += e.montant_centimes - c;
         }
+    }
+    if du > 0 {
+        // R-P31 : ce qu'un organisme doit régler n'est réclamé à la famille ni à la proposition, ni à l'actualisation, ni à l'envoi.
+        let (attendu,): (i64,) = sqlx::query_as(
+            "SELECT COALESCE(sum(montant_centimes), 0)::BIGINT FROM ent_pay_organisme_attente
+              WHERE etablissement_id = $1 AND facture_id = $2 AND recu_le IS NULL",
+        )
+        .bind(etab)
+        .bind(f.id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+        du = (du - attendu).max(0);
     }
     Ok((du, retard_max))
 }
