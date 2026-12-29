@@ -103,6 +103,7 @@ mod discipline_d3;
 mod discipline_d4;
 pub mod discipline_d5;
 mod discipline_d7;
+mod plan_classe;
 pub use discipline_d7::effacement as discipline_effacement;
 mod bilans_cycle;
 mod discipline_d8;
@@ -761,6 +762,7 @@ pub use ent_types::inscriptions_decisions as types_inscriptions_decisions;
 pub use ent_types::inscriptions_pieces as types_inscriptions_pieces;
 pub use ent_types::invitations as types_invitations;
 pub use ent_types::partenariats as types_partenariats;
+pub use ent_types::plan_classe as plan_classe_types;
 pub use ent_types::portail as types_portail;
 pub use ent_types::referentiel::{
     ClasseDetailDto as ClasseDetailApi, ClasseDto as ClasseApi, EleveClasseDto as EleveClasseApi,

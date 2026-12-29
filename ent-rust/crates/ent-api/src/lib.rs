@@ -397,6 +397,7 @@ mod competences_c3b;
 mod competences_c3c;
 mod bourses_b0;
 mod pilotage;
+mod plan_classe;
 mod postbac;
 mod postbac_bts;
 mod postbac_cpge_suite;

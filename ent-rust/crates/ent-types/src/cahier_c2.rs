@@ -184,6 +184,9 @@ pub struct TravailC2Dto {
     pub version: i32,
     pub modifie_le: DateTime<Utc>,
     pub retire_motif: Option<String>,
+    /// Fichiers joints (ouverts par `/cahier/pieces/{id}/lien`).
+    #[serde(default)]
+    pub pieces: Vec<crate::cahier::PieceCahierDto>,
 }
 
 /// Création : un travail par cours, reliés (CDT-133).

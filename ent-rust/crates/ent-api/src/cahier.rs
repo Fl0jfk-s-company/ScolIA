@@ -8,7 +8,7 @@
 
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use base64::Engine;
 use chrono::NaiveDate;
@@ -80,6 +80,8 @@ pub fn routes() -> Router<AppState> {
         .route("/cahier/c2/travaux/{id}", get(c2_travail).put(c2_travail_modifier))
         .route("/cahier/c2/travaux/{id}/versions", get(c2_travail_versions))
         .route("/cahier/c2/travaux/{id}/retrait", post(c2_travail_retirer))
+        .route("/cahier/c2/travaux/{id}/pieces", post(c2_travail_piece_ajouter).layer(c2_corps_piece()))
+        .route("/cahier/c2/travaux/{id}/pieces/{piece}", delete(c2_travail_piece_retirer))
 }
 
 // ───────────────────────── Lot C2 : saisie et publication ─────────────────────────
@@ -587,6 +589,43 @@ async fn visas(
     Ok(Json(
         s.ent
             .cahier_visas(&acteur(&session), q.classe_id)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+/// Plafond d'un corps portant une pièce de travail en base64.
+fn c2_corps_piece() -> DefaultBodyLimit {
+    let up = ent_db::upload::PolitiqueFichiers::depuis_env();
+    DefaultBodyLimit::max(up.limite_corps_base64(ent_db::upload::UsageFichier::PieceCahier))
+}
+
+async fn c2_travail_piece_ajouter(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<FichierDepotBody>,
+) -> Res<Json<TravailC2Dto>> {
+    let contenu = base64::engine::general_purpose::STANDARD
+        .decode(b.contenu_base64.trim())
+        .map_err(|_| (StatusCode::BAD_REQUEST, "contenu_base64 invalide".to_string()))?;
+    let fichier = FichierDepot { nom: b.nom, mime_type: b.mime_type, contenu };
+    Ok(Json(
+        s.ent
+            .cdt_travail_piece_ajouter(&acteur(&session), id, fichier)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn c2_travail_piece_retirer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path((id, piece)): Path<(Uuid, Uuid)>,
+) -> Res<Json<TravailC2Dto>> {
+    Ok(Json(
+        s.ent
+            .cdt_travail_piece_retirer(&acteur(&session), id, piece)
             .await
             .map_err(map_db)?,
     ))

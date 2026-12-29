@@ -1,5 +1,6 @@
 package fr.scolia.mobile.app.ecrans
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -49,6 +50,7 @@ import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.EtatConnexion
 import fr.scolia.mobile.core.EvenementAgenda
 import fr.scolia.mobile.core.Lecture
+import fr.scolia.mobile.core.PieceTravail
 import fr.scolia.mobile.core.Profil
 import fr.scolia.mobile.core.ReponseAgenda
 import fr.scolia.mobile.core.TravailAFaire
@@ -56,6 +58,7 @@ import fr.scolia.mobile.core.agenda
 import fr.scolia.mobile.core.changementsEdt
 import fr.scolia.mobile.core.evenementAgenda
 import fr.scolia.mobile.core.marquerTravailFait
+import fr.scolia.mobile.core.octetsPieceTravail
 import fr.scolia.mobile.core.repondreCoupon
 import fr.scolia.mobile.core.repondreInvitation
 import fr.scolia.mobile.core.travauxAFaire
@@ -234,6 +237,17 @@ fun TravauxAFaire(modele: AppModele, eleveId: String?, peutCocher: Boolean) {
     var erreur by remember(eleveId) { mutableStateOf<String?>(null) }
     var enCours by remember(eleveId) { mutableStateOf(false) }
     val portee = rememberCoroutineScope()
+    var piece by remember(eleveId) { mutableStateOf<PieceTravail?>(null) }
+    piece?.let { p ->
+        BackHandler { piece = null }
+        Visionneuse(modele, p.id, p.nom, p.mimeType, "Retour au travail", { client.octetsPieceTravail(p.id) }) { piece = null }
+        return
+    }
+    var exercices by remember(eleveId) { mutableStateOf<String?>(null) }
+    exercices?.let { id ->
+        ExercicesDuTravail(modele, id) { exercices = null }
+        return
+    }
     Titre("À faire")
     MessageErreur(erreur)
     Chargeur(eleveId, modele::sessionPerdue, {
@@ -241,7 +255,7 @@ fun TravauxAFaire(modele: AppModele, eleveId: String?, peutCocher: Boolean) {
         direct(client.travauxAFaire(du, au, eleveId))
     }) { liste, recharger ->
         if (liste.isEmpty()) Text("Rien à faire pour les prochains jours.")
-        AgendaMobile.trier(liste).forEach { a -> LigneTravail(a, peutCocher && !enCours) { fait ->
+        AgendaMobile.trier(liste).forEach { a -> LigneTravail(a, peutCocher && !enCours, { piece = it }, if (peutCocher) { id -> exercices = id } else null) { fait ->
             enCours = true
             portee.launch {
                 erreur = null
@@ -267,7 +281,7 @@ fun TravauxAFaire(modele: AppModele, eleveId: String?, peutCocher: Boolean) {
 }
 
 @Composable
-private fun LigneTravail(a: TravailAFaire, peutCocher: Boolean, surFait: (Boolean) -> Unit) {
+private fun LigneTravail(a: TravailAFaire, peutCocher: Boolean, surPiece: (PieceTravail) -> Unit, surExercices: ((String) -> Unit)?, surFait: (Boolean) -> Unit) {
     val t = a.travail
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 4.dp).let {
@@ -284,6 +298,17 @@ private fun LigneTravail(a: TravailAFaire, peutCocher: Boolean, surFait: (Boolea
             if (AgendaMobile.remiseSurLeWeb(a)) Text("À rendre en ligne : ouvrez ScolIA sur un ordinateur.", style = MaterialTheme.typography.bodySmall)
         }
         if (a.fait) Text("Fait", style = MaterialTheme.typography.titleMedium)
+    }
+    val exercices = t.exercicesTravailId
+    if (exercices != null && surExercices != null) {
+        OutlinedButton(onClick = { surExercices(exercices) }, modifier = Modifier.heightIn(min = 48.dp).testTag("exercices-${t.id}")) {
+            Text("Faire les exercices en ligne")
+        }
+    }
+    t.pieces.forEach { p ->
+        TextButton(onClick = { surPiece(p) }, modifier = Modifier.heightIn(min = 48.dp).testTag("piece-${p.id}")) {
+            Text("Ouvrir ${p.nom}")
+        }
     }
     HorizontalDivider()
 }

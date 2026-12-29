@@ -447,6 +447,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     d("ent_personne", &["id"]),
     r("ent_personne_fusion_contact_supprime", &["fusion_id", "id"], "copie d'un contact d'urgence supprimé par une fusion de personnes : trace de restauration, reste sur la fiche où la fusion a eu lieu"),
     r("ent_personne_fusion_lien_supprime", &["fusion_id", "id"], "copie d'un lien supprimé par une fusion de personnes : trace de restauration, reste sur la fiche où la fusion a eu lieu"),
+    d("ent_plan_classe_place", &["etablissement_id", "plan_id", "rang", "colonne"]),
     dc("ent_portfolio_element", &["id"], "t.retire_le IS NULL"),
     dc("ent_portfolio_proposition", &["id"], "t.decision IS NULL"),
     r("ent_postbac_boursier", &["id"], "déclaration de boursier (socle 51, PBA5) : sans échelon, propre à la fiche où elle a été faite ; lisible via la fusion"),
@@ -587,6 +588,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
 pub fn domaine_fusion(table: &str) -> &'static str {
     const REGLES: &[(&str, &str)] = &[
         ("ent_dossier_proposition", "Démarches à faire"),
+        ("ent_plan_classe", "Scolarité"),
         ("ent_eleve_assurance", "Scolarité"),
         ("ent_repf_", "Scolarité"),
         ("ent_psy_", "Suivi et santé (protégé)"),
