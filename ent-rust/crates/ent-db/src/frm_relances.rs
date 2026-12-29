@@ -59,6 +59,24 @@ impl PgEnt {
         .await
         .map_err(db)?
         {
+            // Le palier change à minuit : l'avis attend la journée (8 h à 20 h, heure de l'établissement).
+            let jour: Result<bool, sqlx::Error> = async {
+                sqlx::query_scalar(
+                    "SELECT ent_cdt_heure_locale($1, now()) >= TIME '08:00' AND ent_cdt_heure_locale($1, now()) < TIME '20:00'",
+                )
+                .bind(etab)
+                .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
+                .await
+            }
+            .await;
+            match jour {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(e) => {
+                    tracing::warn!(%etab, "avis des formulaires, heure illisible : {e}");
+                    continue;
+                }
+            }
             match self.frm_avis(etab).await {
                 Ok(n) => total += n,
                 Err(e) => tracing::warn!(%etab, "avis des formulaires : {e}"),
