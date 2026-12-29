@@ -395,6 +395,16 @@ pub struct ReporterBody {
     pub motif: String,
 }
 
+/// `POST /conseils/{id}/seance/rouvrir` (BUL-170).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReouvertureDto {
+    pub motif: String,
+    /// 48 h par défaut.
+    #[serde(default)]
+    pub heures: Option<i64>,
+    pub eleve_ids: Vec<Uuid>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DelegationBody {
     pub delegue_user_id: Uuid,
@@ -438,6 +448,11 @@ pub struct FicheConseilDto {
     pub peut_planifier: bool,
     pub peut_deleguer: bool,
     pub peut_preparer: bool,
+    /// Pendant une réouverture : fin du délai et élèves concernés.
+    #[serde(default)]
+    pub rouvert_jusqu_au: Option<String>,
+    #[serde(default)]
+    pub rouvert_eleves: Vec<Uuid>,
     pub preside: bool,
     pub secretaire_de_seance: bool,
     pub moi: Uuid,

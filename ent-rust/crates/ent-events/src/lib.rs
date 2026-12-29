@@ -461,6 +461,7 @@ pub mod types {
     pub const CONSEILS_EXAMEN_ARRETE: &str = "conseils.examen_arrete";
     pub const CONSEILS_DELEGUES_SORTIS: &str = "conseils.delegues_sortis";
     pub const CONSEILS_TENU: &str = "conseils.tenu";
+    pub const CONSEILS_ROUVERT: &str = "conseils.rouvert";
     /// Lot B4 : procès-verbal validé, synthèse des délégués validée (identifiants seulement).
     pub const CONSEILS_PV_PRODUIT: &str = "conseils.pv_produit";
     pub const ORIENTATION_FICHES_GENEREES: &str = "orientation.fiches_generees";

@@ -192,6 +192,24 @@ impl ApiClient {
         .await
     }
 
+    pub async fn conseil_rouvrir(&self, id: Uuid, b: &ReouvertureDto) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/conseils/{id}/seance/rouvrir"),
+            Some(serde_json::to_value(b).unwrap_or_default()),
+        )
+        .await
+    }
+
+    pub async fn conseil_refermer(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/conseils/{id}/seance/refermer"),
+            None,
+        )
+        .await
+    }
+
     pub async fn conseil_cloturer(&self, id: Uuid) -> Result<(), ApiError> {
         self.appel(
             Methode::Post,
