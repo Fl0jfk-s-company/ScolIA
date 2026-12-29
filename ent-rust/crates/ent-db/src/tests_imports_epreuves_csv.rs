@@ -282,3 +282,29 @@ async fn mesure_lot_de_5000_lignes() {
     let n = compter(&ent, "SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1", etab).await;
     assert!(n >= 5000);
 }
+
+/// Un élève importé d'un fichier est déjà scolarisé : ce n'est pas un « nouvel arrivant ».
+#[tokio::test]
+async fn un_eleve_importe_n_est_pas_un_nouvel_arrivant() {
+    let Some((ent, c)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = c.etablissement_id;
+    let (a, ar) = adm(&c);
+    let i = ine();
+    let lot = apercu(&ent, etab, a, ar, format!("{E};ine\nReprise;Zoé;01/04/2014;{i}\n")).await;
+    ent.appliquer_import_for_actor(etab, a, ar, lot.id)
+        .await
+        .expect("application");
+    let motif: String = sqlx::query_scalar(
+        "SELECT s.motif_entree FROM ent_eleve_scolarisation s
+           JOIN ent_eleve e ON e.etablissement_id = s.etablissement_id AND e.id = s.eleve_id
+          WHERE e.etablissement_id = $1 AND e.ine = $2",
+    )
+    .bind(etab)
+    .bind(&i)
+    .fetch_one(ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(motif, "reprise");
+}

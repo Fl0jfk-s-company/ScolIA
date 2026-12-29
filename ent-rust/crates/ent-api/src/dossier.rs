@@ -127,6 +127,7 @@ pub fn routes() -> Router<AppState> {
             get(get_personne).put(modifier_personne),
         )
         .route("/dossier/personnes/{id}/compte", put(rattacher_compte))
+        .route("/dossier/personnes/{id}/deces", post(declarer_deces_personne))
         .route("/dossier/fusions", get(fusions).post(fusionner))
         .route("/dossier/fusions/{id}/annuler", post(defusionner))
         // Lot A2 : coordonnées, vérification, préférences, consentements, divergences, identité
@@ -1946,6 +1947,26 @@ async fn confirmer_verification_moi(
         .await
         .map_err(map_db)?;
     Ok(Json(coordonnee_dto(c)))
+}
+
+async fn declarer_deces_personne(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_types::dossier_deces::DecesPersonneBody>,
+) -> Res<Json<ent_types::dossier_deces::DecesPersonneDto>> {
+    state
+        .ent
+        .declarer_deces_personne_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            b.date_deces,
+        )
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn mes_parents(

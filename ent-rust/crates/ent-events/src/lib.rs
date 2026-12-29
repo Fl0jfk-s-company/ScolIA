@@ -560,6 +560,7 @@ pub mod types {
     pub const ANNONCE_PUBLIEE: &str = "annonce.publiee";
     /// S2-1 (D-020) : personne (responsable, contact) distincte du compte.
     pub const PERSONNE_CREEE: &str = "personne.creee";
+    pub const PERSONNE_DECEDEE: &str = "personne.decedee";
     /// Socle 6 (personnels), lot P1 : agents et engagements. Charges utiles : identifiants, codes,
     /// dates, noms de champs — jamais de nom, de coordonnée ni de motif détaillé.
     pub const PERSONNEL_CREE: &str = "personnel.cree";

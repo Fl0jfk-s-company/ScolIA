@@ -85,6 +85,7 @@ pub mod documents_identite;
 pub mod documents_lots;
 pub mod documents_signature;
 pub mod dossier;
+pub mod dossier_deces;
 pub mod dossier_destinataires;
 pub mod dossier_droits_parents;
 pub mod dossier_foyers;

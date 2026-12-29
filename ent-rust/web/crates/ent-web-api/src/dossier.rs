@@ -10,6 +10,7 @@ use ent_types::dossier::{
     ReglageResponsableInterditBody, ReglageResponsableInterditDto, ReponseLienBody, ResponsableDto,
     SuspensionBody,
 };
+use ent_types::dossier_deces::{DecesPersonneBody, DecesPersonneDto};
 use ent_types::dossier_droits_parents::{
     MonParentDto, ReglerMonParentBody, ReglerRubriquesBody, RubriquesLienDto,
 };
@@ -75,6 +76,20 @@ impl ApiClient {
             Methode::Put,
             "/dossier/responsables-interdits/reglage",
             Some(corps(reglage)?),
+        )
+        .await
+    }
+
+    /// `POST /dossier/personnes/{id}/deces`.
+    pub async fn declarer_deces_personne(
+        &self,
+        personne_id: Uuid,
+        demande: &DecesPersonneBody,
+    ) -> Result<DecesPersonneDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/dossier/personnes/{personne_id}/deces"),
+            Some(corps(demande)?),
         )
         .await
     }

@@ -806,6 +806,8 @@ pub(crate) use payeurs::separer_nouveaux_payeurs_tx;
 mod droits_parents;
 #[path = "dossier_majeur_parents.rs"]
 mod majeur_parents;
+#[path = "dossier_deces.rs"]
+mod deces;
 pub use droits_parents::RUBRIQUES as RUBRIQUES_PARENT;
 pub(crate) use droits_parents::{fermer_rubriques_tx, MOTIF_DROITS_FERMES_IMPORT};
 pub use contact::*;

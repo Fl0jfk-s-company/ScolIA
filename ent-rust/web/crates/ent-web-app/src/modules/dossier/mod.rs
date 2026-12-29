@@ -9,6 +9,7 @@
 
 mod actions;
 mod appel_famille;
+mod deces;
 mod interdictions;
 pub mod modele;
 mod modification_lien;
@@ -23,7 +24,7 @@ use ent_web_ui::{
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
-use leptos_router::hooks::use_params_map;
+use leptos_router::hooks::{use_params_map, use_query_map};
 use uuid::Uuid;
 
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
@@ -138,6 +139,7 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
     let a_retablir = RwSignal::new(None::<(Uuid, String)>);
     let a_regler = RwSignal::new(None::<(Uuid, String)>);
     let a_modifier = RwSignal::new(None::<ResponsableDto>);
+    let a_declarer_decede = RwSignal::new(None::<(Uuid, String)>);
     let responsables = StoredValue::new(fiche.responsables.clone());
     let sections = sections_accessibles(&fiche, famille);
     let alertes = fiche.alertes.clone();
@@ -169,6 +171,8 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
         .chain(fiche.masquages.iter().map(|m| m.message.clone()))
         .collect();
 
+    let nouveau = use_query_map().with_untracked(|q| q.get("nouveau").is_some());
+
     view! {
         <EnTetePage titre=titre surtitre=surtitre sous_titre=sous_titre>
             {gerer.then(|| view! {
@@ -182,6 +186,7 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
                 </LienBouton>
             </Show>
         </EnTetePage>
+        {nouveau.then(|| view! { <SuiteCreation eleve_id=eleve_id/> })}
         {(!alertes.is_empty()).then(|| view! {
             <Alerte niveau=Niveau::Avertissement titre="Points à vérifier">
                 <ul>{alertes.into_iter().map(|a| view! { <li>{a}</li> }).collect_view()}</ul>
@@ -228,6 +233,7 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
                 a_retablir=a_retablir
                 a_regler=a_regler
                 a_modifier=a_modifier
+                a_declarer_decede=a_declarer_decede
                 modifier=gerer
                 regler=Signal::derive(move || moteur.with(|d| d.a("liens.juridique.gerer")))
             />
@@ -296,6 +302,7 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
         <DialogueRetablir lien=a_retablir recharger=recharger/>
         <DialogueRubriques lien=a_regler recharger=recharger/>
         <modification_lien::DialogueModifierLien lien=a_modifier recharger=recharger/>
+        <deces::DialogueDeces personne=a_declarer_decede recharger=recharger/>
     }
 }
 
@@ -368,6 +375,7 @@ fn TableResponsables(
     a_regler: RwSignal<Option<(Uuid, String)>>,
     regler: Signal<bool>,
     a_modifier: RwSignal<Option<ResponsableDto>>,
+    a_declarer_decede: RwSignal<Option<(Uuid, String)>>,
     modifier: bool,
 ) -> impl IntoView {
     if responsables.is_empty() {
@@ -432,6 +440,7 @@ fn TableResponsables(
                             // Des droits masqués sont neutres : les réécrire les effacerait.
                             let a_editer = (modifier && r.lien != "eleve_majeur" && message_masque(&r.masque, "F3").is_none())
                                 .then(|| (r.clone(), nom.clone()));
+                            let deces = (modifier && r.lien != "eleve_majeur").then(|| (r.personne.id, nom.clone()));
                             view! {
                                 <tr>
                                     <th scope="row">
@@ -458,6 +467,14 @@ fn TableResponsables(
                                                 libelle_accessible=format!("Modifier le lien de {qui}")
                                                 on_click=Callback::new(move |_| a_modifier.set(Some(r.clone())))>
                                                 "Modifier le lien"
+                                            </Bouton>
+                                        })}
+                                        {deces.map(|(id, qui)| view! {
+                                            <br/>
+                                            <Bouton variante=Variante::Discret taille=Taille::Compacte
+                                                libelle_accessible=format!("Signaler le décès de {qui}")
+                                                on_click=Callback::new(move |_| a_declarer_decede.set(Some((id, qui.clone()))))>
+                                                "Signaler un décès"
                                             </Bouton>
                                         })}
                                     </td>
@@ -571,5 +588,23 @@ fn ListeChronologie(
                 }
             />
         </ol>
+    }
+}
+
+/// Après la création d'un dossier : ce qu'il reste à faire, dans l'ordre.
+#[component]
+fn SuiteCreation(eleve_id: Uuid) -> impl IntoView {
+    let moteur = use_droits_moteur();
+    view! {
+        <Alerte niveau=Niveau::Info titre="Dossier créé : la suite">
+            <ol>
+                <li>"Ajoutez les responsables (bouton « Ajouter un responsable »), avec leur adresse électronique."</li>
+                <li>"Puis désignez qui paie (« Définir les payeurs »)."</li>
+                <li><a href=format!("/web/eleves/{eleve_id}/gerer")>"Complétez la scolarité : régime, enseignements, identifiants"</a></li>
+                {move || moteur.get().a("facturation.gerer").then(|| view! {
+                    <li><a href="/web/comptabilite">"Vérifiez la facturation (arrivée en cours d'année)"</a></li>
+                })}
+            </ol>
+        </Alerte>
     }
 }

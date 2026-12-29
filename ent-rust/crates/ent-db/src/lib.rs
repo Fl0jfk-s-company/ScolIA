@@ -2866,3 +2866,5 @@ mod integration_tests {
 }
 #[cfg(all(test, feature = "labo"))]
 mod tests_dossier_majeur;
+#[cfg(all(test, feature = "labo"))]
+mod tests_dossier_deces;

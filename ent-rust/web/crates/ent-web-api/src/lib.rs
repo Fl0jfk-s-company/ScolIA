@@ -735,6 +735,7 @@ pub use ent_types::dossier::{
     ReglageResponsableInterditBody, ReglageResponsableInterditDto, ReponseLienBody, ResponsableDto,
     ResumeSectionsDto, SectionsDto,
 };
+pub use ent_types::dossier_deces::{DecesPersonneBody, DecesPersonneDto};
 pub use ent_types::dossier_droits_parents::{
     MaRubriqueDto, MonParentDto, ReglageRubrique, ReglerMonParentBody, ReglerRubriquesBody,
     RubriqueLienDto, RubriquesLienDto,
