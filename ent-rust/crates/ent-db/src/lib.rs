@@ -872,6 +872,7 @@ pub mod pilotage_pi7;
 pub mod pilotage_pi10;
 pub mod pilotage_pi8;
 pub mod pilotage_pi9;
+pub mod pilotage_reactions;
 pub mod pilotage_periodes;
 pub mod postbac_pba1;
 /// Socle 51, lot PBA6 (calendrier) : alternance, exceptions, lieu attendu.

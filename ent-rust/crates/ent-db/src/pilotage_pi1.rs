@@ -25,6 +25,28 @@ pub struct IndicateurCatalogue {
     pub axes: Vec<String>,
 }
 
+/// Une version de la définition d'un indicateur (fiche « ⓘ »).
+#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow)]
+pub struct VersionFiche {
+    pub version: i32,
+    pub valide_du: chrono::NaiveDate,
+    pub definition: String,
+    pub formule: Option<String>,
+    pub denominateur: Option<String>,
+    pub periode_min: String,
+}
+
+/// Fiche d'un indicateur : ce qu'il compte, d'où, et ses versions (la première est celle en vigueur).
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct FicheIndicateur {
+    pub code: String,
+    pub libelle: String,
+    pub source: String,
+    pub seuil_k: i64,
+    pub axes: Vec<String>,
+    pub versions: Vec<VersionFiche>,
+}
+
 /// Un indicateur tel que celui qui règle le pilotage le voit : masqués compris, avec le seuil de départ et le seuil appliqué.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndicateurReglage {
@@ -119,6 +141,31 @@ impl PgEnt {
             .await
             .map_err(db)?;
         Ok(v.into_iter().map(|(a,)| a).collect())
+    }
+
+    /// IND-100 : la fiche d'un indicateur visible (un indicateur masqué ou réservé est introuvable).
+    pub async fn pilotage_fiche(&self, etab: Uuid, acteur: Uuid, role: &str, code: &str) -> Result<FicheIndicateur, EntDbError> {
+        let i = self
+            .pilotage_catalogue(etab, acteur, role)
+            .await?
+            .into_iter()
+            .find(|i| i.code == code)
+            .ok_or(EntDbError::Domain(domain_eleve::DomainError::NotFound))?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (source,): (String,) = sqlx::query_as("SELECT d.libelle FROM ref_pil_indicateur i JOIN ref_pil_domaine d ON d.code = i.domaine_code WHERE i.code = $1")
+            .bind(code)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        let versions: Vec<VersionFiche> = sqlx::query_as(
+            "SELECT version, valide_du, definition, formule, denominateur, periode_min FROM ref_pil_indicateur_version \
+              WHERE indicateur_code = $1 ORDER BY version DESC",
+        )
+        .bind(code)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        Ok(FicheIndicateur { code: i.code, libelle: i.libelle, source, seuil_k: i.k, axes: i.axes, versions })
     }
 
     /// Catalogue visible de l'établissement : sans les indicateurs réservés au service (S2) ni ceux qu'il a masqués ; chaque ligne porte

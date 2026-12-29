@@ -243,6 +243,16 @@ pub struct RemplacerMandat {
     pub piece_id: Option<Uuid>,
 }
 
+/// Une personne que l'on peut désigner à un siège : une fiche personne, ou un élève qui n'en a pas encore.
+#[derive(Debug, Clone, Serialize)]
+pub struct PersonneChoix {
+    pub personne_id: Option<Uuid>,
+    pub eleve_id: Option<Uuid>,
+    pub nom: String,
+    /// `eleve` ou `adulte`.
+    pub sorte: String,
+}
+
 // ───────────────────────────── Actions ─────────────────────────────
 
 impl PgEnt {
@@ -490,6 +500,63 @@ impl PgEnt {
         };
         tx.commit().await.map_err(db)?;
         Ok(v)
+    }
+
+    /// Recherche par nom de la personne à désigner (nom et prénom, jamais de coordonnées). Sans `instances.gerer`, les
+    /// élèves seulement, comme pour la saisie elle-même.
+    pub async fn instances_personnes_chercher_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, q: &str) -> Result<Vec<PersonneChoix>, EntDbError> {
+        let gere = self.a_action_etablissement(etab, acteur, role, Action::InstancesGerer).await?;
+        if !gere && !self.a_action_etablissement(etab, acteur, role, Action::MandatsSaisir).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        let q = q.trim();
+        if q.chars().count() < 2 {
+            return Err(refus(RefusMetier::Invalide, "saisissez au moins 2 caractères"));
+        }
+        let motif = format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let rows = sqlx::query(
+            "SELECT personne_id, eleve_id, nom, sorte FROM (
+                 SELECT p.id AS personne_id, p.eleve_id, btrim(p.nom || ' ' || COALESCE(p.prenom, '')) AS nom,
+                        CASE WHEN p.eleve_id IS NULL THEN 'adulte' ELSE 'eleve' END AS sorte
+                   FROM ent_personne p
+                  WHERE p.etablissement_id = $1 AND p.fusionnee_dans IS NULL AND ($3 OR p.eleve_id IS NOT NULL)
+                 UNION ALL
+                 SELECT NULL, e.id, btrim(e.nom || ' ' || e.prenom), 'eleve'
+                   FROM ent_eleve e
+                  WHERE e.etablissement_id = $1
+                    AND NOT EXISTS (SELECT 1 FROM ent_personne p WHERE p.etablissement_id = e.etablissement_id AND p.eleve_id = e.id)
+             ) x WHERE nom ILIKE $2 ORDER BY nom LIMIT 20",
+        )
+        .bind(etab)
+        .bind(motif)
+        .bind(gere)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        drop(tx);
+        // Un élève protégé n'apparaît pas à qui n'a pas à connaître son dossier.
+        let ids: Vec<Uuid> = rows.iter().filter_map(|r| r.get("eleve_id")).collect();
+        let (_, caches) = self.masquer_proteges(etab, acteur, role, &ids, "instances.personnes").await?;
+        Ok(rows
+            .iter()
+            .filter(|r| r.get::<Option<Uuid>, _>("eleve_id").is_none_or(|e| !caches.contains(&e)))
+            .map(|r| PersonneChoix { personne_id: r.get("personne_id"), eleve_id: r.get("eleve_id"), nom: r.get("nom"), sorte: r.get("sorte") })
+            .collect())
+    }
+
+    /// Fiche personne d'un élève (créée au besoin) : un mandat désigne toujours une personne.
+    pub async fn instances_personne_de_l_eleve_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve_id: Uuid) -> Result<Uuid, EntDbError> {
+        if !self.a_action_etablissement(etab, acteur, role, Action::InstancesGerer).await?
+            && !self.a_action_etablissement(etab, acteur, role, Action::MandatsSaisir).await?
+        {
+            return Err(EntDbError::Forbidden);
+        }
+        self.exiger_eleve_visible(etab, acteur, role, eleve_id).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let id = crate::elections_dem1::personne_de_eleve(&mut tx, etab, eleve_id).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(id)
     }
 
     /// IVD-104 : saisit un mandat (avec le PV papier pour un élu).
@@ -771,6 +838,27 @@ async fn ouvrir_mandat(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, gere: 
         .map_err(db)?;
     let (instance_id,) = siege.ok_or_else(introuvable)?;
     instance_ouverte(conn, etab, instance_id).await?;
+    if cmd.au_prevu.is_some_and(|a| a < cmd.du) {
+        return Err(refus(RefusMetier::Invalide, "la fin prévue précède le début du mandat"));
+    }
+    // IVD-114, IVD-273 : une personne n'occupe jamais deux sièges de la même instance à la même période.
+    let cumul: Option<(i32,)> = sqlx::query_as(
+        "SELECT 1 FROM ent_mandat
+          WHERE etablissement_id = $1 AND instance_id = $2 AND personne_id = $3 AND id IS DISTINCT FROM $6
+            AND daterange(du, COALESCE(clos_le, au_prevu), '[)') && daterange($4, $5, '[)')",
+    )
+    .bind(etab)
+    .bind(instance_id)
+    .bind(cmd.personne_id)
+    .bind(cmd.du)
+    .bind(cmd.au_prevu)
+    .bind(remplace)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    if cumul.is_some() {
+        return Err(refus(RefusMetier::Conflit, "cette personne siège déjà dans cette instance sur cette période"));
+    }
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_mandat (id, etablissement_id, instance_id, siege_id, personne_id, fondement, designant, piece_id,

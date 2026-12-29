@@ -136,13 +136,15 @@ pub fn lignes_comparaison(c: &ComparaisonDto, unite: &str) -> Vec<LigneComparais
         .collect()
 }
 
-pub const PROFILS: [(&str, &str); 6] = [
+pub const PROFILS: [(&str, &str); 8] = [
     ("direction", "Direction"),
     ("adjoint", "Adjoint"),
     ("cpe", "Vie scolaire"),
     ("secretariat", "Secrétariat"),
     ("gestion", "Gestion"),
     ("inclusion", "Inclusion"),
+    ("professeur", "Professeur"),
+    ("dpo", "Protection des données"),
 ];
 
 /// Largeurs de tuile admises par le serveur (grille de 12 colonnes).
