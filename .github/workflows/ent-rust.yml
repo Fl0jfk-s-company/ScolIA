@@ -147,10 +147,6 @@ jobs:
           sudo mkswap /mnt/ent-swapfile
           sudo swapon /mnt/ent-swapfile
           free -h
-      - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
-        run: |
-          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: Clippy (bloquant sur les avertissements)
         env:
           CARGO_BUILD_JOBS: "1" # même raison que le clippy labo
@@ -230,10 +226,6 @@ jobs:
           sudo mkswap /mnt/ent-swapfile
           sudo swapon /mnt/ent-swapfile
           free -h
-      - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
-        run: |
-          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: Clippy labo (bloquant sur les avertissements)
         # 27-12 (paquet 15) : à -j2, les deux clippy-driver d'ent-db (bibliothèque et essais) dépassent ensemble le
         # plafond mémoire et l'étape est tuée (code 143). Un seul à la fois : mêmes contrôles, plus lent.
@@ -275,10 +267,6 @@ jobs:
           sudo mkswap /mnt/ent-swapfile
           sudo swapon /mnt/ent-swapfile
           free -h
-      - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
-        run: |
-          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: "Compilation (profil production, SANS la feature labo)"
         run: $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo build --locked --workspace
       - name: Séparation labo / production (L4, le binaire sans feature ne contient aucun code de labo)
@@ -358,15 +346,6 @@ jobs:
           sudo mkswap /mnt/ent-swapfile
           sudo swapon /mnt/ent-swapfile
           free -h
-      - name: Garde mémoire earlyoom, tuer rustc avant que le runner ne s'étouffe
-        # 5-12 : ce job meurt une fois sur deux après ~49 min, sans journal (« runner perdu », runs 47396233471,
-        # 47492986812) ; la relance passe en 21 min (archive « avec labo » : 12 min). C'est un blocage mémoire
-        # (échange saturé) qui coupe le dialogue du runner, pas une lenteur. earlyoom tue le plus gros processus
-        # (rustc) dès que la mémoire ET l'échange sont presque pleins ; cargo échoue alors proprement et l'étape
-        # d'archive ci-dessous réessaie à -j1. Non bloquant si le paquet n'est pas installable.
-        run: |
-          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: Archive des binaires de test AVEC la feature labo (tous les paquets)
         run: |
           archive() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo nextest archive --locked --workspace --features ent-api/labo,ent-lab/labo --archive-file "$RUNNER_TEMP/labo.tar.zst"; }
@@ -463,15 +442,6 @@ jobs:
           sudo mkswap /mnt/ent-swapfile
           sudo swapon /mnt/ent-swapfile
           free -h
-      - name: Garde mémoire earlyoom, tuer rustc avant que le runner ne s'étouffe
-        # 5-12 : ce job meurt une fois sur deux après ~49 min, sans journal (« runner perdu », runs 47396233471,
-        # 47492986812) ; la relance passe en 21 min (archive « avec labo » : 12 min). C'est un blocage mémoire
-        # (échange saturé) qui coupe le dialogue du runner, pas une lenteur. earlyoom tue le plus gros processus
-        # (rustc) dès que la mémoire ET l'échange sont presque pleins ; cargo échoue alors proprement et l'étape
-        # d'archive ci-dessous réessaie à -j1. Non bloquant si le paquet n'est pas installable.
-        run: |
-          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: Archive des binaires de test SANS la feature labo (ent-api, ent-db)
         run: |
           archive() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo nextest archive --locked -p ent-api -p ent-db -p ent-db-noyau --archive-file "$RUNNER_TEMP/sans-labo.tar.zst"; }
@@ -838,10 +808,6 @@ jobs:
           sudo mkswap /mnt/ent-swapfile
           sudo swapon /mnt/ent-swapfile
           free -h
-      - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
-        run: |
-          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: ent-types compile pour le navigateur (wasm32)
         run: cargo build --locked --manifest-path ../Cargo.toml -p ent-types --target wasm32-unknown-unknown
       - name: Clippy (bloquant sur les avertissements)
@@ -893,14 +859,10 @@ jobs:
           sudo mkswap /mnt/ent-swapfile
           sudo swapon /mnt/ent-swapfile
           free -h
-      - name: Garde mémoire earlyoom (tuer rustc avant que le runner ne s'étouffe)
-        run: |
-          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: En-têtes de sécurité et parité des droits SANS la feature labo (configuration de production, sans base ni backend)
         # Même commande que l'ancien job unique : l'archive des tests est compilée AVEC labo, cette étape garde
         # la vérification de la CSP à nonce et de la parité des droits dans la configuration réelle.
-        # Un essai à -j2 ; tué par earlyoom : un seul nouvel essai à -j1.
+        # Un essai à -j2 ; tué faute de mémoire : un seul nouvel essai à -j1.
         run: |
           essai() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo test --locked -p ent-web-server --test entetes_securite --test droits_parite; }
           essai || { echo "::warning::échec ou tué, nouvel essai à -j1"; CARGO_BUILD_JOBS=1 essai; }
@@ -1015,13 +977,6 @@ jobs:
           sudo mkswap /mnt/ent-swapfile
           sudo swapon /mnt/ent-swapfile
           free -h
-      - name: Garde mémoire earlyoom, tuer rustc avant que le runner ne s'étouffe
-        # 7-12 : ce job perd son runner sans journal (runs 47807667719 sur 0def9f56, après 11 min), comme les archives
-        # avant leur garde mémoire. Même remède : earlyoom tue rustc avant que l'échange saturé ne coupe le runner,
-        # puis l'étape de build réessaie une fois à -j1. Non bloquant si le paquet n'est pas installable.
-        run: |
-          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: Build Leptos du serveur (release)
         run: |
           # 25-12 : ent-api et ent-web-app compilés ensemble (-j2) dépassent la mémoire du runner, et le nouvel essai
@@ -1046,7 +1001,7 @@ jobs:
     env:
       # Mémoire (2026-12-04) : ces jobs compilent ent-api/ent-db (très gros) ; à 4 compilations simultanées le
       # runner (16 Go) est tué (« runner perdu » après ~50 min, sans journal). Même remède que backend-archive.
-      # 15-12 : « runner perdu » vers 58 min à -j2 (run 49647177022) ; earlyoom plus tôt (échange à moitié plein).
+      # 15-12 : « runner perdu » vers 58 min à -j2 (run 49647177022) ; plafond mémoire cgroup (scripts/ci/plafond.sh).
       # 16-12 : le premier essai à -j1 mangeait tout le budget à froid (55-60 min, grappe 610, run 49716828630) et le
       # repli ne servait à rien : retour à -j2 borné à 40 min, repli à -j1 borné à 60 min, job borné à 150 min.
       CARGO_BUILD_JOBS: "2"
@@ -1093,15 +1048,6 @@ jobs:
           sudo mkswap /mnt/ent-swapfile
           sudo swapon /mnt/ent-swapfile
           free -h
-      - name: Garde mémoire earlyoom, tuer rustc avant que le runner ne s'étouffe
-        # 5-12 : ce job meurt une fois sur deux après ~49 min, sans journal (« runner perdu », runs 47396233471,
-        # 47492986812) ; la relance passe en 21 min (archive « avec labo » : 12 min). C'est un blocage mémoire
-        # (échange saturé) qui coupe le dialogue du runner, pas une lenteur. earlyoom tue le plus gros processus
-        # (rustc) dès que la mémoire ET l'échange sont presque pleins ; cargo échoue alors proprement et l'étape
-        # d'archive ci-dessous réessaie à -j1. Non bloquant si le paquet n'est pas installable.
-        run: |
-          sudo apt-get install -y --no-install-recommends earlyoom || { echo "::warning::earlyoom indisponible"; exit 0; }
-          echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: Archive des binaires de test (serveur + session, feature labo)
         run: |
           # Paquet 15 : à -j2 la compilation ne tient plus en mémoire (arrêtée à 40 min), et à -j1 elle prend 56 min,
