@@ -8,7 +8,7 @@ private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: fal
 
 /// Une écriture : une intention, une clé d'idempotence ; le refus du serveur est lu tel quel (message d'erreur renvoyé).
 @MainActor
-private func ecrire<T>(_ modele: AppModele, _ intention: String, _ appel: @escaping (String) async throws -> T) async -> (T?, String?) {
+func ecrire<T>(_ modele: AppModele, _ intention: String, _ appel: @escaping (String) async throws -> T) async -> (T?, String?) {
     do {
         let r = try await modele.cles.executer(intention) { k in try await appel(k) }
         return (r, nil)
@@ -32,6 +32,8 @@ private func ecrire<T>(_ modele: AppModele, _ intention: String, _ appel: @escap
 struct EcranAssistantIa: View {
     let modele: AppModele
     @State private var vue = "accueil"
+    /// Enchaînement d'où la carte a été ouverte : on y revient après elle.
+    @State private var plan: String?
 
     var body: some View {
         List {
@@ -39,7 +41,7 @@ struct EcranAssistantIa: View {
                 // Mention permanente (art. 50 du règlement européen sur l'IA) : jamais masquée.
                 Text(AssistantIa.mentionParDefaut).font(Academie.police(.footnote)).accessibilityIdentifier("ia-mention")
                 if vue != "accueil" {
-                    Button("Retour à l'assistant") { vue = "accueil" }.frame(minHeight: 44).accessibilityIdentifier("ia-retour")
+                    Button("Retour à l'assistant") { vue = "accueil"; plan = nil }.frame(minHeight: 44).accessibilityIdentifier("ia-retour")
                 }
             }
             switch vue {
@@ -48,7 +50,9 @@ struct EcranAssistantIa: View {
             case "message": PreparerMessageVue(modele: modele) { vue = "brouillon:\($0)" }
             case "conversations": ConversationsVue(modele: modele)
             case "metiers": MetiersVue(modele: modele)
-            case let v where v.hasPrefix("brouillon:"): BrouillonVue(modele: modele, id: String(v.dropFirst("brouillon:".count))) { vue = "accueil" }
+            case "suite": PlansAssistantVue(modele: modele) { plan = $0; vue = "plan:\($0)" }
+            case let v where v.hasPrefix("plan:"): PlanAssistantVue(modele: modele, id: String(v.dropFirst("plan:".count))) { vue = "brouillon:\($0)" }
+            case let v where v.hasPrefix("brouillon:"): BrouillonVue(modele: modele, id: String(v.dropFirst("brouillon:".count))) { vue = plan.map { "plan:\($0)" } ?? "accueil" }
             default: AccueilVue(modele: modele) { vue = $0 }
             }
         }
@@ -73,6 +77,7 @@ private struct AccueilVue: View {
                 if AssistantIa.tacheOuverte(e, AssistantIa.tacheQuestion) { entree("Poser une question aux documents", "ia-aller-question", "question") }
                 if AssistantIa.tacheOuverte(e, AssistantIa.tacheMessage) { entree("Préparer une réponse à un message", "ia-aller-message", "message") }
                 entree("L'assistant par domaine", "ia-aller-metiers", "metiers")
+                entree(PlansIa.titre, "ia-aller-suite", "suite")
                 entree("Mes conversations", "ia-aller-conversations", "conversations")
             }
         }

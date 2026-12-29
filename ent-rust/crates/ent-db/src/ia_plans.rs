@@ -208,6 +208,39 @@ impl PgEnt {
         Ok(Self::plan_depuis(plan_id, e))
     }
 
+    /// **Mes** plans encore en cours (vingt au plus, les plus récemment touchés d'abord), lus sur l'état réel des cartes.
+    pub async fn ia_plans_en_cours(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<PlanComplet>, EntDbError> {
+        self.ia_plan_exiger(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let ids: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT p.id FROM ent_ia_plan p
+              WHERE p.etablissement_id = $1 AND p.proprietaire_user_id = $2
+                AND EXISTS (SELECT 1 FROM ent_ia_plan_etape e WHERE e.etablissement_id = p.etablissement_id
+                             AND e.plan_id = p.id AND e.etat IN ('prevue', 'preparee'))
+              ORDER BY p.maj_le DESC LIMIT 20",
+        )
+        .bind(etab)
+        .bind(acteur)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut plans = Vec::new();
+        for id in ids {
+            let etapes = Self::plan_etats(&mut tx, etab, acteur, id, false).await?;
+            let p = Self::plan_depuis(id, etapes);
+            if !p.termine {
+                plans.push(p);
+            }
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(plans)
+    }
+
     /// Fait avancer une étape de **mon** plan (`vers` : `preparee`, `executee`, `abandonnee`, `echec`). Le plan est verrouillé le temps du calcul.
     pub async fn ia_plan_etape(
         &self,
@@ -236,6 +269,24 @@ impl PgEnt {
             .collect();
         let apres = plan::appliquer(&etats, usize::try_from(rang).unwrap_or(0), vers)
             .map_err(erreur_plan)?;
+        // Arrêter une étape arrête d'abord sa carte ; le plan suit ensuite l'état réel de la carte. Une carte déjà
+        // confirmée refuse l'arrêt : le plan ne dit jamais « arrêté » pour un message qui part.
+        let carte = (vers == EtatEtape::Abandonnee)
+            .then(|| {
+                avant
+                    .iter()
+                    .find(|e| e.rang == rang)
+                    .and_then(|e| e.brouillon_id)
+            })
+            .flatten();
+        if let Some(c) = carte {
+            tx.commit().await.map_err(db)?;
+            self.ia_brouillon_abandonner(etab, acteur, c).await?;
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let e = Self::plan_etats(&mut tx, etab, acteur, plan_id, true).await?;
+            tx.commit().await.map_err(db)?;
+            return Ok(Self::plan_depuis(plan_id, e));
+        }
         for (e, n) in avant.iter().zip(&apres) {
             if e.etat != n.code() {
                 sqlx::query("UPDATE ent_ia_plan_etape SET etat = $4, maj_le = now() WHERE etablissement_id = $1 AND plan_id = $2 AND rang = $3")
@@ -280,8 +331,12 @@ impl PgEnt {
             .iter()
             .filter_map(|e| EtatEtape::depuis_code(&e.etat))
             .collect();
-        plan::appliquer(&etats, usize::try_from(rang).unwrap_or(0), EtatEtape::Preparee)
-            .map_err(erreur_plan)?;
+        plan::appliquer(
+            &etats,
+            usize::try_from(rang).unwrap_or(0),
+            EtatEtape::Preparee,
+        )
+        .map_err(erreur_plan)?;
         let etape = avant
             .iter()
             .find(|e| e.rang == rang)
@@ -302,7 +357,8 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         if n == 0 {
             // Deux préparations en même temps : la seconde carte est jetée.
-            self.ia_brouillon_abandonner(etab, acteur, brouillon).await?;
+            self.ia_brouillon_abandonner(etab, acteur, brouillon)
+                .await?;
             return Err(refus("cette étape est déjà préparée"));
         }
         Ok(brouillon)

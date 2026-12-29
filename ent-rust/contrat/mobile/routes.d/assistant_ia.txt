@@ -15,3 +15,10 @@ GET /ia/brouillons/{id}
 POST /ia/brouillons/{id}/confirmer
 POST /ia/brouillons/{id}/abandonner
 POST /ia/brouillons/{id}/elements/{id}/retenir
+GET /ia/plans
+POST /ia/plans
+GET /ia/plans/{id}
+POST /ia/plans/{id}/etapes/{id}
+POST /ia/plans/{id}/etapes/{id}/preparer
+POST /messagerie/brouillons
+DELETE /messagerie/brouillons/{id}
