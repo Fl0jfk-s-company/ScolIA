@@ -1302,6 +1302,10 @@ mod stages_suivi;
 mod stages_visites;
 mod stages_college;
 mod stages_mobilite;
+mod stages_accueil;
+mod stages_avenants;
+mod stages_offres;
+mod stages_reprise;
 mod stages_pilotage;
 mod stages_reglementaire;
 #[allow(unused_imports)]
@@ -1689,6 +1693,8 @@ mod tests_imports_epreuves_csv;
 mod tests_stages_st1a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_stages_st1b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_offres;
 #[cfg(all(test, feature = "labo"))]
 mod tests_stages_convention;
 #[cfg(all(test, feature = "labo"))]

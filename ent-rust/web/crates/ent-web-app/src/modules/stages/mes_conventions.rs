@@ -42,6 +42,7 @@ pub fn PageMesConventions() -> impl IntoView {
         <super::attestation::MesAttestations ecriture=ecriture/>
         <super::allocation::MesAllocations ecriture=ecriture/>
         <super::college::MesRapports ecriture=ecriture/>
+        <p><a href="/web/stages/offres">"Offres de stage et mes candidatures"</a></p>
         <p><a href="/web/stages/recherche">"Mes démarches de recherche de stage"</a></p>
     }
 }
@@ -80,6 +81,7 @@ fn Ligne(c: MaConventionDto, ecriture: Ecriture) -> impl IntoView {
                 {c.a_signer.then(|| view! {
                     <Bouton en_cours=ecriture.en_cours on_click=Callback::new(renvoyer)>"Recevoir mon lien de signature"</Bouton>
                 })}
+                <a href=format!("/web/stages/avenants?stage={id}")>"Demander un changement de dates ou de tuteur"</a>
             </div>
             {(c.etat == "signee").then(|| view! { <Alerter id=id urgence=c.message_urgence.clone() ecriture=ecriture/> })}
         </li>

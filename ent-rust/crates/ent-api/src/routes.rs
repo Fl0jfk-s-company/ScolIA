@@ -1284,6 +1284,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::stages_college::routes());
     let r = r.merge(crate::stages_mobilite::routes());
     let r = r.merge(crate::stages_pilotage::routes());
+    let r = r.merge(crate::stages_offres::routes());
     let r = r.merge(crate::stages_reglementaire::routes());
     // Socle 7, lot D3 : vérification publique des documents (routes SANS session, liste fermée de la matrice).
     let r = r.merge(crate::documents_verif::routes());

@@ -357,6 +357,42 @@ pub(crate) async fn charger(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> R<
             });
         }
     }
+    // Réglage « stage chez un proche » : un tuteur ou un signataire qui est aussi responsable de l'élève.
+    let jour = crate::documents_signature_repo::jour_etab(&mut *conn, etab).await?;
+    let responsables: Vec<Uuid> = crate::documents_natures::titulaires_destinataires(
+        &mut *conn,
+        etab,
+        l.eleve_id,
+        jour,
+        crate::documents_natures::vue_titulaires(crate::documents::CONVENTION_STAGE.code, None),
+    )
+    .await?
+    .iter()
+    .filter_map(|t| t.personne_id)
+    .collect();
+    let (proche, interdit): (bool, bool) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM ent_entreprise_contact c
+                  JOIN ent_personne p ON p.etablissement_id = c.etablissement_id AND p.id = ANY($3)
+                  LEFT JOIN ent_user u ON u.id = p.user_id
+                 WHERE c.etablissement_id = $1 AND c.id = ANY($2)
+                   AND ((lower(c.nom) = lower(p.nom) AND lower(c.prenom) = lower(p.prenom))
+                        OR lower(c.email) IN (lower(p.email), lower(u.email)))),
+                COALESCE((SELECT stage_famille = 'interdit' FROM ent_stage_parametre WHERE etablissement_id = $1), false)",
+    )
+    .bind(etab)
+    .bind([l.tuteur_contact_id, l.signataire_contact_id].into_iter().flatten().collect::<Vec<Uuid>>())
+    .bind(&responsables)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(ecriture)?;
+    if proche {
+        controles.push(ControleStageDto {
+            code: "stage_proche".into(),
+            niveau: if interdit { "bloquant" } else { "alerte" }.into(),
+            premier_jour: None,
+            nb_jours: 0,
+        });
+    }
     let derogees = exigences_derogees(&mut *conn, etab, id).await?;
     let faits = FaitsExigences {
         organisme: l.entreprise_id.is_some(),
@@ -1237,6 +1273,7 @@ impl PgEnt {
             let a = crate::ref_commun::Acteur { etablissement_id: etab, user_id: acteur, role };
             crate::stages_convention::annuler_convention_tx(&mut tx, &a, id, eleve, motif.as_deref().unwrap_or("dossier repris"))
                 .await?;
+            crate::stages_avenants::clore_avenants_tx(&mut tx, etab, id).await?;
         }
         let personne = personne_de(&mut tx, etab, acteur).await?;
         journaliser(
