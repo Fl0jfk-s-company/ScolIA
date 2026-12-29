@@ -30,8 +30,12 @@ import fr.scolia.mobile.app.ui.Ligne
 import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.core.AssistantIa
+import fr.scolia.mobile.core.AbsenceAnnoncee
 import fr.scolia.mobile.core.AssistantMetiers
 import fr.scolia.mobile.core.Dictee
+import fr.scolia.mobile.core.PropositionAbsenceIa
+import fr.scolia.mobile.core.lireAbsenceIa
+import fr.scolia.mobile.core.preparerBrouillonIa
 import fr.scolia.mobile.core.MetierIa
 import fr.scolia.mobile.core.choixMetierIa
 import fr.scolia.mobile.core.lancerMetierIa
@@ -101,6 +105,7 @@ fun EcranAssistantIa(modele: AppModele) {
             vue.startsWith("plan:") -> PlanAssistant(modele, vue.removePrefix("plan:")) { id -> vue = "brouillon:$id" }
             vue == "metiers" -> Metiers(modele)
             vue.startsWith("brouillon:") -> Brouillon(modele, vue.removePrefix("brouillon:")) { vue = plan?.let { "plan:$it" } ?: "accueil" }
+            vue == "absence" -> Absence(modele) { id -> vue = "brouillon:$id" }
             else -> { vue = "accueil" }
         }
     }
@@ -116,6 +121,9 @@ private fun Accueil(modele: AppModele, aller: (String) -> Unit) {
         if (AssistantIa.tacheOuverte(e, AssistantIa.TACHE_REFORMULER)) Entree("Reformuler un texte", "ia-aller-reformuler") { aller("reformuler") }
         if (AssistantIa.tacheOuverte(e, AssistantIa.TACHE_QUESTION)) Entree("Poser une question aux documents", "ia-aller-question") { aller("question") }
         if (AssistantIa.tacheOuverte(e, AssistantIa.TACHE_MESSAGE)) Entree("Préparer une réponse à un message", "ia-aller-message") { aller("message") }
+        Chargeur("ia-droits", modele::sessionPerdue, { direct(modele.client!!.mesDroits()) }) { d, _ ->
+            if (AbsenceAnnoncee.ouverte(d)) Entree("Enregistrer une absence annoncée", "ia-aller-absence") { aller("absence") }
+        }
         Entree("L'assistant par domaine", "ia-aller-metiers") { aller("metiers") }
         Entree(PlansIa.TITRE, "ia-aller-suite") { aller("suite") }
         Entree("Mes conversations", "ia-aller-conversations") { aller("conversations") }
@@ -239,6 +247,96 @@ private fun PreparerMessage(modele: AppModele, ouvrirCarte: (String) -> Unit) {
         },
     ) { Text("Préparer le brouillon") }
     erreur?.let { Text(it, Modifier.testTag("ia-erreur"), color = MaterialTheme.colorScheme.error) }
+}
+
+@Composable
+private fun Absence(modele: AppModele, ouvrirCarte: (String) -> Unit) {
+    var phrase by rememberSaveable { mutableStateOf("") }
+    var lu by remember { mutableStateOf<PropositionAbsenceIa?>(null) }
+    var erreur by remember { mutableStateOf<String?>(null) }
+    var envoi by remember { mutableStateOf(false) }
+    val portee = rememberCoroutineScope()
+    Titre("Absence annoncée")
+    Text("Recopiez ou dictez ce que la famille vient de dire. La phrase n'est envoyée à aucun modèle et rien n'est enregistré avant votre confirmation.", style = MaterialTheme.typography.bodySmall)
+    OutlinedTextField(
+        phrase, { phrase = it.take(AbsenceAnnoncee.PHRASE_MAX); lu = null },
+        label = { Text("Par exemple : Léo sera absent demain matin") }, minLines = 3,
+        modifier = Modifier.fillMaxWidth().testTag("ia-absence-phrase"),
+    )
+    Button(
+        enabled = phrase.isNotBlank() && !envoi,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ia-absence-lire"),
+        onClick = {
+            envoi = true; erreur = null; lu = null
+            portee.launch {
+                val (r, e) = ecrire(modele, "ia-absence-lire") { _ -> modele.client!!.lireAbsenceIa(phrase.trim()) }
+                envoi = false; erreur = e; lu = r
+            }
+        },
+    ) { Text("Lire la phrase") }
+    erreur?.let { Text(it, Modifier.testTag("ia-erreur"), color = MaterialTheme.colorScheme.error) }
+    val p = lu ?: return
+    val refus = p.refus
+    if (refus != null) {
+        Text(AbsenceAnnoncee.refus(refus), Modifier.testTag("ia-absence-refus"))
+        return
+    }
+    if (p.eleves.isEmpty()) {
+        Text("Aucun élève reconnu. Ajoutez son prénom et son nom à la phrase.", Modifier.testTag("ia-absence-aucun"))
+        return
+    }
+    PropositionAbsence(modele, p, ouvrirCarte)
+}
+
+@Composable
+private fun PropositionAbsence(modele: AppModele, p: PropositionAbsenceIa, ouvrirCarte: (String) -> Unit) {
+    var eleve by remember(p) { mutableStateOf(if (p.aChoisir) null else p.eleves.first().id) }
+    var appelant by remember(p) { mutableStateOf<String?>(null) }
+    var debut by remember(p) { mutableStateOf(p.debut.orEmpty()) }
+    var fin by remember(p) { mutableStateOf(p.fin.orEmpty()) }
+    var moment by remember(p) { mutableStateOf(p.moment) }
+    var motif by remember(p) { mutableStateOf<String?>(null) }
+    var erreur by remember(p) { mutableStateOf<String?>(null) }
+    var envoi by remember(p) { mutableStateOf(false) }
+    val portee = rememberCoroutineScope()
+    Titre("Proposition à vérifier")
+    Text("Élève")
+    p.eleves.forEach { e -> ChoixAbsence(AbsenceAnnoncee.libelleEleve(e), e.id == eleve, "ia-absence-eleve-${e.id}") { eleve = e.id; appelant = null } }
+    p.eleves.firstOrNull { it.id == eleve }?.let { e ->
+        Text("Qui prévient ?")
+        if (e.appelants.isEmpty()) Text("Aucun responsable avec un compte pour cet élève : passez par l'écran des absences.")
+        e.appelants.forEach { a -> ChoixAbsence(a.nom, a.id == appelant, "ia-absence-appelant-${a.id}") { appelant = a.id } }
+    }
+    OutlinedTextField(debut, { debut = it.take(10) }, label = { Text("Du (AAAA-MM-JJ)") }, modifier = Modifier.fillMaxWidth().testTag("ia-absence-debut"))
+    OutlinedTextField(fin, { fin = it.take(10) }, label = { Text("Au (AAAA-MM-JJ)") }, modifier = Modifier.fillMaxWidth().testTag("ia-absence-fin"))
+    Text("Durée")
+    AbsenceAnnoncee.MOMENTS.forEach { (code, libelle) -> ChoixAbsence(libelle, code == moment, "ia-absence-moment-$code") { moment = code } }
+    Text("Motif")
+    p.motifs.forEach { m -> ChoixAbsence(m.libelle, m.code == motif, "ia-absence-motif-${m.code}") { motif = m.code } }
+    Button(
+        enabled = !envoi,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ia-absence-preparer"),
+        onClick = {
+            val d = AbsenceAnnoncee.demande(eleve, appelant, debut, fin, moment, motif)
+            val corps = d.corps
+            if (corps == null) {
+                erreur = d.manque
+                return@Button
+            }
+            envoi = true; erreur = null
+            portee.launch {
+                val (r, e) = ecrire(modele, "ia-absence:${corps.hashCode()}") { k -> modele.client!!.preparerBrouillonIa(corps, k) }
+                envoi = false; erreur = e
+                r?.let { ouvrirCarte(it.id) }
+            }
+        },
+    ) { Text("Préparer la confirmation") }
+    erreur?.let { Text(it, Modifier.testTag("ia-absence-manque"), color = MaterialTheme.colorScheme.error) }
+}
+
+@Composable
+private fun ChoixAbsence(libelle: String, choisi: Boolean, tag: String, choisir: () -> Unit) {
+    OutlinedButton(choisir, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag)) { Text(if (choisi) "✓ $libelle" else libelle) }
 }
 
 @Composable

@@ -382,6 +382,34 @@ impl ApiClient {
         self.appel(Methode::Get, "/ia/consommation", None).await
     }
 
+    /// `POST /ia/assiduite/declaration` : ce que l'ENT lit dans la phrase. Rien n'est écrit.
+    pub async fn ia_lire_absence(
+        &self,
+        texte: String,
+    ) -> Result<PropositionAbsenceIaDto, ApiError> {
+        let b = corps(&PhraseAbsenceIaBody { texte })?;
+        self.appel(Methode::Post, "/ia/assiduite/declaration", b)
+            .await
+    }
+
+    /// `POST /ia/assiduite/appel` : ce que l'ENT lit dans l'appel dicté. Rien n'est écrit.
+    pub async fn ia_dicter_appel(
+        &self,
+        appel_id: uuid::Uuid,
+        texte: String,
+    ) -> Result<PropositionAppelIaDto, ApiError> {
+        let b = corps(&DicterAppelIaBody { appel_id, texte })?;
+        self.appel(Methode::Post, "/ia/assiduite/appel", b).await
+    }
+
+    /// `POST /ia/brouillons` : prépare la carte à confirmer.
+    pub async fn ia_preparer_brouillon(
+        &self,
+        b: &PreparerBrouillonIaBody,
+    ) -> Result<BrouillonPrepareIaDto, ApiError> {
+        self.appel(Methode::Post, "/ia/brouillons", corps(b)?).await
+    }
+
     /// `GET /ia/brouillons/{id}` : l'aperçu d'un brouillon, rédigé par le serveur.
     pub async fn ia_brouillon(&self, id: uuid::Uuid) -> Result<BrouillonIaDto, ApiError> {
         self.appel(Methode::Get, &format!("/ia/brouillons/{id}"), None)

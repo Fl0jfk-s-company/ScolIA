@@ -132,6 +132,152 @@ struct PreparerMessageIaBody: Encodable {
     let filId: String?
 }
 
+/// `POST /ia/assiduite/declaration` : la phrase recopiée ou dictée, ni conservée ni envoyée à un modèle.
+struct PhraseAbsenceIaBody: Encodable { let texte: String }
+
+public struct AppelantIa: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let nom: String
+}
+
+public struct CandidatAbsenceIa: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let prenom: String
+    public let nom: String
+    public let classe: String?
+    public let appelants: [AppelantIa]
+}
+
+public struct MotifIa: Decodable, Equatable, Sendable {
+    public let code: String
+    public let libelle: String
+}
+
+/// Proposition lue dans la phrase : la personne complète, puis prépare la carte à confirmer.
+public struct PropositionAbsenceIa: Decodable, Equatable, Sendable {
+    public let refus: String?
+    public let eleves: [CandidatAbsenceIa]
+    public let aChoisir: Bool
+    public let debut: String?
+    public let fin: String?
+    public let moment: String
+    public let motifs: [MotifIa]
+}
+
+public struct ParametreIaBody: Encodable, Equatable, Sendable {
+    public let nom: String
+    public var uuid: String?
+    public var date: String?
+    public var code: String?
+    public init(nom: String, uuid: String? = nil, date: String? = nil, code: String? = nil) {
+        self.nom = nom; self.uuid = uuid; self.date = date; self.code = code
+    }
+}
+
+public struct PreparerBrouillonIaBody: Encodable, Equatable, Sendable {
+    public let commande: String
+    public let parametres: [ParametreIaBody]
+    public init(commande: String, parametres: [ParametreIaBody]) { self.commande = commande; self.parametres = parametres }
+}
+
+/// Réponse de la préparation : la carte à ouvrir.
+public struct BrouillonPrepareIa: Decodable, Equatable, Sendable { public let id: String }
+
+/// Demande de carte, ou ce qu'il reste à compléter.
+public enum DemandeAbsenceIa: Equatable, Sendable {
+    case prete(PreparerBrouillonIaBody)
+    case manque(String)
+}
+
+public enum AbsenceAnnoncee {
+    public static let commande = "assiduite.absence.declarer"
+    public static let phraseMax = 1000
+    public static let moments = [("journee", "Journée entière"), ("matin", "Matin"), ("apres_midi", "Après-midi")]
+
+    public static func ouverte(_ droits: [Droit]) -> Bool {
+        droits.contains { $0.action == "absences.declarer" && $0.portee == "etablissement" }
+    }
+
+    public static func refus(_ code: String) -> String {
+        switch code {
+        case "qualification": return "Justifier ou effacer une absence se fait à l'écran de la vie scolaire, pas par une phrase."
+        case "motif": return "L'assistant ne donne pas le motif d'une absence ni d'information de santé."
+        default: return "Cette phrase contient des consignes : elle n'est pas traitée."
+        }
+    }
+
+    public static func libelleEleve(_ e: CandidatAbsenceIa) -> String {
+        "\(e.prenom) \(e.nom)" + (e.classe.map { " (\($0))" } ?? "")
+    }
+
+    private static func estUnJour(_ s: String) -> Bool {
+        s.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil
+    }
+
+    public static func demande(eleve: String?, appelant: String?, debut: String, fin: String, moment: String, motif: String?) -> DemandeAbsenceIa {
+        guard let eleve else { return .manque("Choisissez l'élève.") }
+        guard let appelant else { return .manque("Choisissez le responsable qui prévient.") }
+        guard estUnJour(debut) else { return .manque("Indiquez le premier jour (AAAA-MM-JJ).") }
+        guard estUnJour(fin) else { return .manque("Indiquez le dernier jour (AAAA-MM-JJ).") }
+        guard let motif else { return .manque("Choisissez le motif.") }
+        if debut != fin && moment != "journee" { return .manque("Une demi-journée ne porte que sur un seul jour.") }
+        return .prete(PreparerBrouillonIaBody(commande: commande, parametres: [
+            ParametreIaBody(nom: "eleve_id", uuid: eleve), ParametreIaBody(nom: "appelant_id", uuid: appelant),
+            ParametreIaBody(nom: "debut", date: debut), ParametreIaBody(nom: "fin", date: fin),
+            ParametreIaBody(nom: "moment", code: moment), ParametreIaBody(nom: "motif", code: motif),
+        ]))
+    }
+}
+
+/// `POST /ia/assiduite/appel` : l'appel dicté, lu contre une feuille. Rien n'est écrit.
+struct DicterAppelIaBody: Encodable { let appelId: String; let texte: String }
+
+public struct MarqueDicteeIa: Decodable, Equatable, Identifiable, Sendable {
+    public let eleveId: String
+    public let nom: String
+    public let etat: String
+    public let minutes: Int?
+    public var id: String { eleveId }
+    public init(eleveId: String, nom: String, etat: String, minutes: Int? = nil) {
+        self.eleveId = eleveId; self.nom = nom; self.etat = etat; self.minutes = minutes
+    }
+}
+
+public struct PropositionAppelIa: Decodable, Equatable, Sendable {
+    public let refus: String?
+    public let marques: [MarqueDicteeIa]
+    public let ambigus: [String]
+    public let aVerifier: Bool
+    public let tousPresents: Bool
+    public let horsIa: Bool
+    public init(refus: String? = nil, marques: [MarqueDicteeIa] = [], ambigus: [String] = [], aVerifier: Bool = false, tousPresents: Bool = false, horsIa: Bool = false) {
+        self.refus = refus; self.marques = marques; self.ambigus = ambigus
+        self.aVerifier = aVerifier; self.tousPresents = tousPresents; self.horsIa = horsIa
+    }
+}
+
+public enum AppelDicte {
+    public static func libelle(_ m: MarqueDicteeIa) -> String {
+        if m.etat == "absent" { return "\(m.nom) : absent" }
+        if let n = m.minutes { return "\(m.nom) : retard de \(n) min" }
+        return "\(m.nom) : retard, durée à préciser à la main"
+    }
+
+    /// Ce qui peut être pointé tel quel : un retard sans durée se saisit à la main.
+    public static func applicables(_ p: PropositionAppelIa) -> [MarqueDicteeIa] {
+        p.marques.filter { $0.etat == "absent" || $0.minutes != nil }
+    }
+
+    /// Ce qu'il reste à faire à la main.
+    public static func reste(_ p: PropositionAppelIa) -> [String] {
+        var v = p.ambigus.map { "Qui ? \($0) : pointez à la main." }
+        if p.aVerifier { v.append("Une partie de la phrase n'est pas claire : relisez la feuille.") }
+        if p.horsIa { v.append("Certains élèves ne passent pas par l'assistant : pointez-les à la main.") }
+        if p.refus == nil && p.marques.isEmpty && !p.tousPresents { v.append("Aucun élève de la feuille reconnu.") }
+        return v
+    }
+}
+
 /// `POST /ia/messages/preparer` : la carte à ouvrir. **Rien n'est envoyé.**
 public struct MessagePrepareIa: Decodable, Equatable, Sendable {
     public let brouillonId: String
@@ -177,6 +323,21 @@ public extension ApiClient {
 
     func retenirElementIa(_ id: String, rang: Int, retenu: Bool, cle: String? = nil) async throws {
         _ = try await envoyer("POST", "\(AssistantIa.cheminBrouillon(id))/elements/\(rang)/retenir", corps: try Self.encodeur.encode(RetenirElementIaBody(retenu: retenu)), cle: cle)
+    }
+
+    /// Ce que l'ENT lit dans la phrase : rien n'est écrit.
+    func lireAbsenceIa(_ texte: String) async throws -> PropositionAbsenceIa {
+        try decoder(try await envoyer("POST", "/ia/assiduite/declaration", corps: try Self.encodeur.encode(PhraseAbsenceIaBody(texte: texte)), cle: nil))
+    }
+
+    /// Ce que l'ENT lit dans l'appel dicté : rien n'est écrit.
+    func dicterAppelIa(appelId: String, texte: String) async throws -> PropositionAppelIa {
+        try decoder(try await envoyer("POST", "/ia/assiduite/appel", corps: try Self.encodeur.encode(DicterAppelIaBody(appelId: appelId, texte: texte)), cle: nil))
+    }
+
+    /// Prépare la carte à confirmer.
+    func preparerBrouillonIa(_ b: PreparerBrouillonIaBody, cle: String? = nil) async throws -> BrouillonPrepareIa {
+        try decoder(try await envoyer("POST", "/ia/brouillons", corps: try Self.encodeur.encode(b), cle: cle))
     }
 
     /// Prépare la réponse à un fil de messagerie : une carte de brouillon, **rien n'est envoyé**.

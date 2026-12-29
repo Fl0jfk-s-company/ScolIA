@@ -6,6 +6,9 @@ Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS
 ## Restes messagerie, conseils et services (2026-12-28, branche `claude/project-thread-u86lve`)
 - **Implémenté et testé en local** (serveur, web, cœur Android) : fils de classe et de délégués, bilan des règles, bilan de fin de cycle, suivi des plans de l'assistant, dictée sur l'appareil, heures de l'année, référentiel de diplôme. Détail et limites : `docs/socles/RESTES_MESSAGERIE_CONSEILS_SERVICES_LIVRAISON.md`.
 - **Pas encore** : compilation des écrans Android et iOS, contre-revue, CI, versement sur `ENT`.
+## Assistant : absence annoncée et évaluations de l'assiduité (2026-12-28, branche `claude/project-thread-5avpml`)
+- **Implémenté** : lecture sans modèle d'une absence annoncée à l'accueil, carte à confirmer (`assiduite.absence.declarer`), web, Android, iOS ; 42 cas d'évaluation de l'assiduité.
+- **Non branché** : appel dicté sur l'écran d'appel. Détail : `docs/socles/IA_METIERS_1_LIVRAISON.md`.
 
 ## IA des métiers, espaces, visio et pilotage (2026-12-28, branche `claude/project-thread-5avpml`)
 - **Implémenté et testé en local** : 6 fonctions de plus. **Stages** ajoutés (4 fonctions). **Pas encore** : contre-revue, CI, versement.

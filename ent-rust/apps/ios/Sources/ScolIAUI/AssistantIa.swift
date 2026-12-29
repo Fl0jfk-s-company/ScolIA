@@ -53,6 +53,7 @@ struct EcranAssistantIa: View {
             case "suite": PlansAssistantVue(modele: modele) { plan = $0; vue = "plan:\($0)" }
             case let v where v.hasPrefix("plan:"): PlanAssistantVue(modele: modele, id: String(v.dropFirst("plan:".count))) { vue = "brouillon:\($0)" }
             case let v where v.hasPrefix("brouillon:"): BrouillonVue(modele: modele, id: String(v.dropFirst("brouillon:".count))) { vue = plan.map { "plan:\($0)" } ?? "accueil" }
+            case "absence": AbsenceVue(modele: modele) { vue = "brouillon:\($0)" }
             default: AccueilVue(modele: modele) { vue = $0 }
             }
         }
@@ -76,6 +77,9 @@ private struct AccueilVue: View {
                 if AssistantIa.tacheOuverte(e, AssistantIa.tacheReformuler) { entree("Reformuler un texte", "ia-aller-reformuler", "reformuler") }
                 if AssistantIa.tacheOuverte(e, AssistantIa.tacheQuestion) { entree("Poser une question aux documents", "ia-aller-question", "question") }
                 if AssistantIa.tacheOuverte(e, AssistantIa.tacheMessage) { entree("Préparer une réponse à un message", "ia-aller-message", "message") }
+                Chargeur(modele: modele, cle: "ia-droits", charger: { direct(try await modele.client!.mesDroits()) }) { d, _ in
+                    if AbsenceAnnoncee.ouverte(d) { entree("Enregistrer une absence annoncée", "ia-aller-absence", "absence") }
+                }
                 entree("L'assistant par domaine", "ia-aller-metiers", "metiers")
                 entree(PlansIa.titre, "ia-aller-suite", "suite")
                 entree("Mes conversations", "ia-aller-conversations", "conversations")
@@ -302,6 +306,107 @@ private struct PreparerMessageVue: View {
             .disabled(texte == nil || filChoisi == nil || envoi).frame(minHeight: 44).accessibilityIdentifier("ia-message-envoyer")
             if let erreur { Text(erreur).foregroundStyle(.red).accessibilityIdentifier("ia-erreur") }
         }
+    }
+}
+
+private struct AbsenceVue: View {
+    let modele: AppModele
+    let ouvrirCarte: (String) -> Void
+    @State private var phrase = ""
+    @State private var lu: PropositionAbsenceIa?
+    @State private var erreur: String?
+    @State private var envoi = false
+
+    var body: some View {
+        Section("Absence annoncée") {
+            Text("Recopiez ou dictez ce que la famille vient de dire. La phrase n'est envoyée à aucun modèle et rien n'est enregistré avant votre confirmation.").font(Academie.police(.footnote))
+            TextField("Par exemple : Léo sera absent demain matin", text: $phrase, axis: .vertical)
+                .lineLimit(3...8).frame(minHeight: 44).accessibilityIdentifier("ia-absence-phrase")
+                .onChange(of: phrase) { _, _ in lu = nil }
+            Button("Lire la phrase") {
+                let t = String(phrase.trimmingCharacters(in: .whitespacesAndNewlines).prefix(AbsenceAnnoncee.phraseMax))
+                envoi = true; erreur = nil; lu = nil
+                Task {
+                    let (r, e) = await ecrire(modele, "ia-absence-lire") { _ in try await modele.client!.lireAbsenceIa(t) }
+                    envoi = false; erreur = e; lu = r
+                }
+            }
+            .disabled(phrase.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || envoi)
+            .frame(minHeight: 44).accessibilityIdentifier("ia-absence-lire")
+            if let erreur { Text(erreur).foregroundStyle(.red).accessibilityIdentifier("ia-erreur") }
+        }
+        if let p = lu {
+            if let refus = p.refus {
+                Text(AbsenceAnnoncee.refus(refus)).accessibilityIdentifier("ia-absence-refus")
+            } else if p.eleves.isEmpty {
+                Text("Aucun élève reconnu. Ajoutez son prénom et son nom à la phrase.").accessibilityIdentifier("ia-absence-aucun")
+            } else {
+                PropositionAbsenceVue(modele: modele, proposition: p, ouvrirCarte: ouvrirCarte)
+            }
+        }
+    }
+}
+
+private struct PropositionAbsenceVue: View {
+    let modele: AppModele
+    let proposition: PropositionAbsenceIa
+    let ouvrirCarte: (String) -> Void
+    @State private var eleve: String?
+    @State private var appelant: String?
+    @State private var debut = ""
+    @State private var fin = ""
+    @State private var moment = "journee"
+    @State private var motif: String?
+    @State private var erreur: String?
+    @State private var envoi = false
+
+    var body: some View {
+        Section("Élève") {
+            ForEach(proposition.eleves) { e in
+                choix(AbsenceAnnoncee.libelleEleve(e), e.id == eleve, "ia-absence-eleve-\(e.id)") { eleve = e.id; appelant = nil }
+            }
+        }
+        if let e = proposition.eleves.first(where: { $0.id == eleve }) {
+            Section("Qui prévient ?") {
+                if e.appelants.isEmpty { Text("Aucun responsable avec un compte pour cet élève : passez par l'écran des absences.") }
+                ForEach(e.appelants) { a in choix(a.nom, a.id == appelant, "ia-absence-appelant-\(a.id)") { appelant = a.id } }
+            }
+        }
+        Section("Jours (AAAA-MM-JJ)") {
+            TextField("Du", text: $debut).frame(minHeight: 44).accessibilityIdentifier("ia-absence-debut")
+            TextField("Au", text: $fin).frame(minHeight: 44).accessibilityIdentifier("ia-absence-fin")
+        }
+        Section("Durée") {
+            ForEach(AbsenceAnnoncee.moments, id: \.0) { m in choix(m.1, m.0 == moment, "ia-absence-moment-\(m.0)") { moment = m.0 } }
+        }
+        Section("Motif") {
+            ForEach(proposition.motifs, id: \.code) { m in choix(m.libelle, m.code == motif, "ia-absence-motif-\(m.code)") { motif = m.code } }
+            Button("Préparer la confirmation") {
+                switch AbsenceAnnoncee.demande(eleve: eleve, appelant: appelant, debut: debut, fin: fin, moment: moment, motif: motif) {
+                case .manque(let message): erreur = message
+                case .prete(let corps):
+                    envoi = true; erreur = nil
+                    let intention = "ia-absence:" + corps.parametres.map { $0.uuid ?? $0.date ?? $0.code ?? "" }.joined(separator: ":")
+                    Task {
+                        let (r, e) = await ecrire(modele, intention) { k in try await modele.client!.preparerBrouillonIa(corps, cle: k) }
+                        envoi = false; erreur = e
+                        if let r { ouvrirCarte(r.id) }
+                    }
+                }
+            }
+            .disabled(envoi).frame(minHeight: 44).accessibilityIdentifier("ia-absence-preparer")
+            if let erreur { Text(erreur).foregroundStyle(.red).accessibilityIdentifier("ia-absence-manque") }
+        }
+        .onAppear {
+            if eleve == nil && !proposition.aChoisir { eleve = proposition.eleves.first?.id }
+            if debut.isEmpty { debut = proposition.debut ?? "" }
+            if fin.isEmpty { fin = proposition.fin ?? "" }
+            moment = proposition.moment
+        }
+    }
+
+    private func choix(_ libelle: String, _ choisi: Bool, _ id: String, _ choisir: @escaping () -> Void) -> some View {
+        Button(choisi ? "✓ \(libelle)" : libelle, action: choisir).frame(minHeight: 44).accessibilityIdentifier(id)
     }
 }
 

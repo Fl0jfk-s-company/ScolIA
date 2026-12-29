@@ -1,0 +1,14 @@
+{
+  "corps": {
+    "a_verifier": false,
+    "ambigus": [],
+    "hors_ia": false,
+    "marques": [
+      { "eleve_id": "00000000-0000-4000-8000-000000000001", "etat": "retard", "minutes": 10, "nom": "Léo Durand" }
+    ],
+    "refus": null,
+    "tous_presents": true
+  },
+  "route": "POST /ia/assiduite/appel",
+  "statut": 200
+}

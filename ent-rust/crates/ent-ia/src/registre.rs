@@ -253,6 +253,22 @@ pub const REGISTRE: &[Capacite] = &[
         ouverte_ia: true,
         description_modele: "Absences et retards non justifiés d'une classe ou d'un élève sur la période courante : date, durée, état. Sans motif ni pièce.",
     },
+    // AS13 : commande `assiduite.absence.declarer` de l'assistant (accueil, vie scolaire), préparée puis confirmée.
+    Capacite {
+        id: "assiduite.absence.declarer",
+        genre: Genre::Commande,
+        socle: 12,
+        droits: &[Action::IaUtiliser, Action::AbsencesDeclarer],
+        portee: PorteeCible::Eleve,
+        sensibilite: Sensibilite::C2,
+        donnees_non_fiables: false,
+        volume_max: 1,
+        confirmation: Some(NiveauConfirmation::N2),
+        reversibilite: Some(Reversibilite::Annulable),
+        simulation: true,
+        ouverte_ia: true,
+        description_modele: "Préparer l'enregistrement d'une absence annoncée par un responsable. La personne choisit le responsable et le motif, puis confirme.",
+    },
     Capacite {
         id: "assiduite.absence.justifier",
         genre: Genre::Commande,
