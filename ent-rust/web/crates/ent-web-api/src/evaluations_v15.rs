@@ -117,7 +117,11 @@ impl ApiClient {
     }
 
     /// `POST /eva/v15/bulletins/{id}/remise` (BUL-207).
-    pub async fn eva15_remise(&self, bulletin: Uuid, b: &RemiseBulletinBody) -> Result<(), ApiError> {
+    pub async fn eva15_remise(
+        &self,
+        bulletin: Uuid,
+        b: &RemiseBulletinBody,
+    ) -> Result<(), ApiError> {
         self.appel::<()>(
             Methode::Post,
             &format!("/eva/v15/bulletins/{bulletin}/remise"),

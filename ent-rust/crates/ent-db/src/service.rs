@@ -9824,6 +9824,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let doc = self
             .document_lisible_for_actor(etablissement_id, actor_user_id, role, document_id)
             .await?;
+        // B6 : ouvrir le bulletin rangé au dossier compte comme une ouverture.
+        self.v15_noter_ouverture_document(etablissement_id, actor_user_id, doc.id).await?;
         self.octets_du_document(role, doc).await
     }
 
@@ -9858,8 +9860,6 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             let bytes = stub(&doc);
             return Ok((doc, bytes));
         }
-        // B6 : ouvrir le bulletin rangé au dossier compte comme une ouverture.
-        self.v15_noter_ouverture_document(etablissement_id, actor_user_id, doc.id).await?;
         if let Some(bytes) = self
             .bulletin_du_document_sans_accompagnements(doc.etablissement_id, role, doc.id)
             .await?

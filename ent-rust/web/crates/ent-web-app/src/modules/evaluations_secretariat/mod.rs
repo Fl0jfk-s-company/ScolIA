@@ -463,7 +463,10 @@ fn NonOuverts(classe: Uuid, periode: Uuid) -> impl IntoView {
         });
     };
     let remis = Callback::new(move |(bulletin, qualite): (Uuid, String)| {
-        let b = RemiseBulletinBody { qualite, remis_le: aujourdhui() };
+        let b = RemiseBulletinBody {
+            qualite,
+            remis_le: aujourdhui(),
+        };
         ecriture.lancer(async move {
             session::client().eva15_remise(bulletin, &b).await?;
             Ok("Remise en main propre enregistrée.".to_string())
@@ -503,7 +506,10 @@ fn NonOuverts(classe: Uuid, periode: Uuid) -> impl IntoView {
 }
 
 #[component]
-fn TableNonOuverts(lignes: Vec<NonOuvertBulletinDto>, remis: Callback<(Uuid, String)>) -> impl IntoView {
+fn TableNonOuverts(
+    lignes: Vec<NonOuvertBulletinDto>,
+    remis: Callback<(Uuid, String)>,
+) -> impl IntoView {
     view! {
         <table class="ui-tableau evs-tableau">
             <caption class="ui-sr">"Bulletins non ouverts par destinataire"</caption>
