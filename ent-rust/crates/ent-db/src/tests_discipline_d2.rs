@@ -1618,4 +1618,35 @@ async fn d2_la_famille_est_prevenue_de_la_punition_et_de_la_retenue() {
     .await
     .unwrap();
     assert_eq!(n, 1);
+
+    // Un mot au carnet n'est jamais annoncé à la famille ; son annulation non plus.
+    let carnet = type_de(&ent, &cast, NaturePunition::InscriptionCarnet).await;
+    let mot = ent
+        .discipline_donner_punitions_for_actor(
+            prof.0,
+            prof.1,
+            donner(&cast, carnet, vec![(lea, "Oubli de matériel.")], Some("Mot au carnet."), None),
+        )
+        .await
+        .expect("mot au carnet")[0]
+        .clone();
+    d.distribuer_tout().await.unwrap();
+    let compter = "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2";
+    let avant: i64 = sqlx::query_scalar(compter)
+        .bind(etab)
+        .bind(cast.parent_lea.user_id)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    ent.discipline_annuler_ou_lever_punition_for_actor(etab, cpe.0, cpe.1, mot.id, false, "Erreur d'élève.")
+        .await
+        .expect("annulation du mot");
+    d.distribuer_tout().await.unwrap();
+    let apres: i64 = sqlx::query_scalar(compter)
+        .bind(etab)
+        .bind(cast.parent_lea.user_id)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(apres, avant);
 }
