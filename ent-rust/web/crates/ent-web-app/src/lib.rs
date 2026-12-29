@@ -360,6 +360,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("cahier/inspection/lecture") view=modules::cahier::PageLectureInspection/>
                     <Route path=path!("cahier/archives") view=modules::cahier::PageArchives/>
                     <Route path=path!("cahier/progressions") view=modules::cahier::PageProgressions/>
+                        <Route path=path!("cahier/plan-de-classe") view=modules::cahier::PagePlanClasse/>
                     <Route path=path!("cahier/exercices/:travail") view=modules::cahier::PageExercices/>
                     <Route path=path!("cahier/rendu/:id") view=modules::cahier::PageRendu/>
                     <Route path=path!("cahier/suivi/:id") view=modules::cahier::PageSuiviRendus/>

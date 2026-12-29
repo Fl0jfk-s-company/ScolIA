@@ -217,6 +217,7 @@ pub mod personnels_services;
 pub mod personnels_suivi;
 pub mod personnels_temporaires;
 pub mod pilotage;
+pub mod plan_classe;
 pub mod portail;
 pub mod portail_langue;
 pub mod portail_perso;

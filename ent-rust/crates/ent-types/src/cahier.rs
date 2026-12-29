@@ -72,6 +72,9 @@ pub struct TravailDto {
     pub formats_acceptes: Vec<String>,
     pub version: i32,
     pub pieces: Vec<PieceCahierDto>,
+    /// Identifiant à passer à `/cahier/c10/travaux/{id}/passation` quand des exercices en ligne sont joints.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exercices_travail_id: Option<Uuid>,
 }
 
 /// Remise d'un élève et retour du professeur (CDT-06, CDT-07).

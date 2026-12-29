@@ -579,9 +579,11 @@ pub use msg_m5::{
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::note_repo;
 pub mod cahier;
+mod plan_classe;
 pub mod cahier_c10;
 pub mod cahier_c2;
 mod cahier_c2_travaux;
+mod cahier_c2_pieces;
 pub mod cahier_c3;
 pub mod cahier_c4;
 pub mod cahier_c5;

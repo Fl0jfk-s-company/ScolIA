@@ -39,6 +39,7 @@ object RegistreModules {
         RecolementCdiRegles.DECLARATION,
         ExamensCentre.DECLARATION,
         PaieCompteurs.DECLARATION,
+        PlanClasseRegles.DECLARATION,
         ArretPaie.DECLARATION,
         Urgence.DECLARATION,
         Ecole.DECLARATION,

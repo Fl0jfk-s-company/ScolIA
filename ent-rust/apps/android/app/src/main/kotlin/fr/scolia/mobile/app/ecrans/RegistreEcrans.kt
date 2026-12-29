@@ -38,6 +38,7 @@ object RegistreEcrans {
         ecranCdiComptoir,
         ecranCdiRecolement,
         ecranCollegues,
+        ecranPlanClasse,
         ecranExamensCentre,
         ecranPaieCompteurs,
         ecranArretPaie,
