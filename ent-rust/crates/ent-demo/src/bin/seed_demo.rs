@@ -556,6 +556,15 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    // Nomenclature des niveaux et rattachement des classes du second degré (l'école n'a créé que les siens).
+                    let amorceur = ent_db::Acteur { etablissement_id: etab, user_id: admin, role: "admin" };
+                    match ent.ref_amorcer_niveaux(&amorceur).await {
+                        Ok((crees, lies)) => println!("niveaux : {crees} créé(s), {lies} classe(s) rattachée(s)"),
+                        Err(e) => {
+                            eprintln!("niveaux : {e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     match services(&ent, &jeu, etab, &mdp).await {
                         Ok(()) => {}
                         Err(e) => {

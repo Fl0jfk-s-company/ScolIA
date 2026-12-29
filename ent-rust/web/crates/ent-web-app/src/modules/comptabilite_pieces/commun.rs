@@ -183,7 +183,7 @@ pub fn EditeurLignes(#[prop(into)] prefixe: String, lignes: Lignes) -> impl Into
                             <ChampTexte id=format!("{p}-qte-{cle}") libelle="Quantité" valeur=l.quantite inputmode="numeric"/>
                             <ChampTexte id=format!("{p}-pu-{cle}") libelle="Prix unitaire HT (€)" valeur=l.prix_ht inputmode="decimal"/>
                             <ChampTexte id=format!("{p}-tva-{cle}") libelle="TVA (%), vide : taux par défaut" valeur=l.tva inputmode="decimal"/>
-                            <ChampTexte id=format!("{p}-cpt-{cle}") libelle="Compte (facultatif)" valeur=l.compte/>
+                            <ChampTexte id=format!("{p}-cpt-{cle}") libelle="Compte (obligatoire sans commande)" valeur=l.compte/>
                             <Bouton variante=Variante::Discret on_click=Callback::new(move |_| lignes.retirer(cle))>"Retirer la ligne"</Bouton>
                         </div>
                     }

@@ -64,6 +64,22 @@ pub fn niveau_de(classe: &str) -> String {
     format!("{chiffres}{suite}")
 }
 
+/// Libellé affiché d'un niveau du référentiel des classes : « ce1 » → « CE1 », « 6e » et « 2nde » inchangés.
+pub fn libelle_niveau(niveau: &str) -> String {
+    let n = niveau.trim();
+    match n.to_ascii_lowercase().as_str() {
+        "tps" | "ps" | "ms" | "gs" | "cp" | "ce1" | "ce2" | "cm1" | "cm2" => n.to_ascii_uppercase(),
+        _ => n.to_string(),
+    }
+}
+
+/// Rang d'affichage : de la maternelle à la terminale, puis les autres (post-bac) par ordre alphabétique.
+fn rang_niveau_scolaire(niveau: &str) -> usize {
+    const ORDRE: [&str; 16] = ["tps", "ps", "ms", "gs", "cp", "ce1", "ce2", "cm1", "cm2", "6e", "5e", "4e", "3e", "2nde", "1re", "tle"];
+    let n = niveau.trim().to_ascii_lowercase();
+    ORDRE.iter().position(|x| *x == n).unwrap_or(ORDRE.len())
+}
+
 /// Taux d'absentéisme en pour cent, une décimale ; `None` sans effectif ni demi-journée de classe.
 pub fn taux(demi_journees: i64, effectif: i64, demi_journees_classe: i64) -> Option<f64> {
     let attendues = effectif.checked_mul(demi_journees_classe)?;
@@ -188,7 +204,7 @@ pub fn par_niveau(classes: &[StatClasse]) -> Vec<StatNiveau> {
             )),
         }
     }
-    v.sort_by(|a, b| a.0.cmp(&b.0));
+    v.sort_by(|a, b| rang_niveau_scolaire(&a.0).cmp(&rang_niveau_scolaire(&b.0)).then_with(|| a.0.cmp(&b.0)));
     v.into_iter()
         .map(|(niveau, effectif, abs, nj, attendus)| StatNiveau {
             niveau,
@@ -560,6 +576,16 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        // Le niveau du référentiel des classes prime ; le libellé ne sert qu'aux classes qui n'y sont pas.
+        let niveaux_classes: Vec<(String, String)> = sqlx::query_as(
+            "SELECT DISTINCT ON (code) code, niveau FROM ent_classe
+              WHERE etablissement_id = $1 AND niveau IS NOT NULL AND btrim(niveau) <> ''
+              ORDER BY code, created_at DESC",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         let mut classes: Vec<StatClasse> = effectifs
             .into_iter()
             .map(|(classe, effectif)| {
@@ -571,7 +597,11 @@ impl PgEnt {
                     .unwrap_or(0);
                 let (abs, nj, el) = a.map(|x| (x.1, x.2, x.3)).unwrap_or((0, 0, 0));
                 StatClasse {
-                    niveau: niveau_de(&classe),
+                    niveau: niveaux_classes
+                        .iter()
+                        .find(|x| x.0 == classe)
+                        .map(|x| libelle_niveau(&x.1))
+                        .unwrap_or_else(|| niveau_de(&classe)),
                     taux: taux(abs, effectif, dj_classe),
                     classe,
                     effectif,
@@ -716,6 +746,23 @@ mod tests {
         assert_eq!(taux(5, 0, 40), None);
         assert_eq!(taux(5, 25, 0), None);
         assert_eq!(taux(1, 3, 1), Some(33.3));
+    }
+
+    #[test]
+    fn niveaux_dans_l_ordre_de_la_scolarite() {
+        let c = |niveau: &str| StatClasse {
+            classe: niveau.into(),
+            niveau: libelle_niveau(niveau),
+            effectif: 1,
+            demi_journees_classe: 0,
+            demi_journees_absence: 0,
+            dont_non_justifiees: 0,
+            eleves_concernes: 0,
+            taux: None,
+        };
+        let n = par_niveau(&[c("Tle"), c("BTS"), c("6e"), c("ce1"), c("3e"), c("2nde")]);
+        let ordre: Vec<&str> = n.iter().map(|x| x.niveau.as_str()).collect();
+        assert_eq!(ordre, ["CE1", "6e", "3e", "2nde", "Tle", "BTS"]);
     }
 
     #[test]
