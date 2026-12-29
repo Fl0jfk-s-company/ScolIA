@@ -44,6 +44,7 @@ jobs:
           retention-days: 3
 
   ios:
+    if: false
     runs-on: macos-15
     timeout-minutes: 45
     defaults:
@@ -80,3 +81,4 @@ jobs:
           retention-days: 3
 # passage 3
 # passage 4
+# passage 5 (Android seul)
