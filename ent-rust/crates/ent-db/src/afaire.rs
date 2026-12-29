@@ -306,6 +306,38 @@ pub const NATURES: &[NatureDeclaree] = &[
         ..BASE
     },
     NatureDeclaree {
+        code: "pub.attente",
+        socle: 17,
+        objet_type: "campagne_eleve",
+        gabarit: "Réponse attendue — {prenom}",
+        variables: &[Var::Prenom],
+        destinataires: "destinataires sollicitables de la campagne pour cet enfant (un seul suffit)",
+        cardinalite: Cardinalite::ParAutorite,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: Some(72),
+        action: Some(ActionDeclaree::Lien { libelle: "Voir ce qui est attendu", lien: "/web/informations" }),
+        file_repli: FILE_JUSTIFICATIFS,
+        public_famille: true,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "evt.repondre",
+        socle: 17,
+        objet_type: "invitation_evenement",
+        gabarit: "Invitation à un événement : réponse attendue",
+        variables: &[],
+        destinataires: "la personne invitée",
+        cardinalite: Cardinalite::ParResponsable,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: Some(72),
+        action: Some(ActionDeclaree::Lien { libelle: "Répondre", lien: "/web/mes-invitations-evenements" }),
+        file_repli: FILE_JUSTIFICATIFS,
+        public_famille: true,
+        ..BASE
+    },
+    NatureDeclaree {
         code: "insc.reinscrire",
         socle: 3,
         objet_type: "dossier_reinscription",

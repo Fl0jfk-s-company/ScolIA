@@ -58,6 +58,10 @@ const FICHIERS_SQL_MESSAGERIE: &[(&str, &str)] = &[
         "vigilance M10a : agrégats de comptes et de dates sur les fils individuels adulte–élève, jamais le contenu ; réservé au référent désigné",
     ),
     (
+        "msg_suite_a.rs",
+        "compléments M2/M6/M9 : chaque lecture par identifiant passe d'abord par `actor_can_access_fil` ; les envois différés sont bornés à leur auteur ; délais de boîte sans contenu",
+    ),
+    (
         "msg_m9.rs",
         "départ M9a : réservé à la direction ; redistribue des participations, jamais de lecture de contenu",
     ),

@@ -89,7 +89,10 @@ impl MonDossierBourseApi {
 
 /// Pièce jointe à une demande de justificatif (téléchargement par le gestionnaire).
 pub fn lien_justificatif_crous(demande: Uuid) -> String {
-    format!("{}/postbac/crous/justificatifs/{demande}/piece", crate::PREFIXE_RELAIS)
+    format!(
+        "{}/postbac/crous/justificatifs/{demande}/piece",
+        crate::PREFIXE_RELAIS
+    )
 }
 
 impl ApiClient {

@@ -76,6 +76,8 @@ labo = ["ent-db/labo", "ent-visio/simule"]
 [dependencies]
 axum = { version = "0.8", features = ["macros"] }
 base64 = "0.22"
+# `stream::unfold` du flux SSE de la messagerie (M12).
+futures-util = { version = "0.3", default-features = false }
 ring = "0.17"
 chrono = { workspace = true }
 domain-eleve = { path = "../domain-eleve" }

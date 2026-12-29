@@ -126,6 +126,22 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     /** Clés d'idempotence gardées par intention pour les nouveaux essais (§5.5). */
     val cles = ClesIntention()
 
+    /** M12 : brouillon d'une réponse, gardé chiffré sur le téléphone (24 h au plus, effacé à la déconnexion). */
+    private fun cleBrouillon(filId: String) =
+        "brouillon-msg:${(etat as? EtatConnexion.Connecte)?.me?.userId ?: ""}:$filId"
+
+    fun brouillonMessage(filId: String): String =
+        cache.lire(cleBrouillon(filId))?.takeUnless { it.echue(System.currentTimeMillis()) }?.json ?: ""
+
+    fun garderBrouillonMessage(filId: String, texte: String) {
+        if (texte.isBlank()) {
+            cache.effacer(cleBrouillon(filId))
+        } else {
+            val maintenant = System.currentTimeMillis()
+            cache.ecrire(cleBrouillon(filId), EntreeCache(texte, maintenant, maintenant + DureeCache.MAX_MS))
+        }
+    }
+
     /**
      * AS10 : gestes d'appel pris sans réseau, gardés chiffrés sur le téléphone jusqu'à minuit, effacés à la fin de la session
      * (R-AS32). Lu au démarrage, réécrit après chaque geste ou envoi.

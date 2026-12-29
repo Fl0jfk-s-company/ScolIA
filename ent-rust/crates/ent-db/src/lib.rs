@@ -192,9 +192,11 @@ pub mod parcours;
 pub mod documents_courrier;
 pub mod publications;
 pub mod publications_an12;
+pub mod publications_jour;
 pub mod publications_an8;
 pub mod publications_an2a;
 pub mod publications_an3;
+pub mod publications_an4;
 pub mod publications_an2b;
 pub mod publications_an6;
 pub mod publications_an5;
@@ -355,11 +357,15 @@ mod tests_publications_an2a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_publications_an3;
 #[cfg(all(test, feature = "labo"))]
+mod tests_publications_an4;
+#[cfg(all(test, feature = "labo"))]
 mod tests_publications_an8;
 #[cfg(all(test, feature = "labo"))]
 mod tests_publications_an6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_publications_an5_an7;
+#[cfg(all(test, feature = "labo"))]
+mod tests_publications_jour;
 #[cfg(all(test, feature = "labo"))]
 mod tests_competences_c5;
 #[cfg(all(test, feature = "labo"))]
@@ -560,6 +566,12 @@ pub use msg_col::{
     PieceCollegue, ReglageColleguesSaisie,
 };
 mod msg_m12;
+mod msg_charte;
+mod msg_conservation;
+mod msg_m13;
+pub use msg_charte::{Charte, BOITES_DISCRETES, CHARTE_PAR_DEFAUT, SUJET_DISCRET};
+pub use msg_conservation::{BilanDestruction, CONTENU_DETRUIT};
+pub use msg_m13::{analyser_texte, resumer_file, AnalyseFil, ResumeBoite};
 pub use msg_m12::{FilActif, FluxMessagerie, ReglagesFlux, FLUX_ATTENTE_MAX_SECONDES};
 pub use msg_repo::PositionFlux;
 mod msg_m6;
@@ -568,6 +580,11 @@ mod msg_m10;
 pub use msg_m10::{signaux_du_couple, SignalVigilance, HORS_PLAGE_30J_SEUIL, MESSAGES_30J_SEUIL, SIGNAUX_MINIMUM};
 mod msg_m8;
 mod msg_m9;
+mod msg_suite_a;
+pub use msg_suite_a::{
+    AttenteRetour, CollegueAjoutable, DelaisBoite, EchangeFamille, EnvoiDiffere, MaRedirection, ParticipantFil, PassageFil,
+    RedirectionAbsence, SuiviFil,
+};
 mod msg_groupes;
 pub use msg_groupes::{
     ActeurGroupe, ClasseOuvrable, DetailFilGroupe, FilGroupe, MessageGroupe, OuvrirFilGroupe, ParticipantGroupe, KIND_AVIS_GROUPE,
@@ -741,6 +758,8 @@ mod tests_msg_cartes;
 mod tests_messagerie_m10;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m9;
+#[cfg(test)]
+mod tests_msg_suite_a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m11;
 #[cfg(all(test, feature = "labo"))]
@@ -751,6 +770,8 @@ mod tests_messagerie_m10c;
 mod tests_messagerie_corr;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m12;
+#[cfg(all(test, feature = "labo"))]
+mod tests_messagerie_complements;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_revue;
 #[cfg(all(test, feature = "labo"))]

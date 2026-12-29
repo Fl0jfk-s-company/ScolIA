@@ -5,8 +5,8 @@
 pub mod modele;
 
 use ent_web_api::{
-    lien_campagne_entreprises, lien_remerciement_taxe, ApiError, BilanTaxeApi, HabilitationTaxeApi, ParticipantPerfectionnementApi,
-    ReunionPerfectionnementApi, VersementTaxeApi,
+    lien_campagne_entreprises, lien_remerciement_taxe, ApiError, BilanTaxeApi, HabilitationTaxeApi,
+    ParticipantPerfectionnementApi, ReunionPerfectionnementApi, VersementTaxeApi,
 };
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,

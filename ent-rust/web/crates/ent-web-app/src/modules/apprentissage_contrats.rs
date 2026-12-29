@@ -3,7 +3,8 @@
 //! d'un lien employeur n'est montré qu'une fois, à l'ouverture.
 
 use ent_web_api::{
-    AccompagnementApi, ApiError, ContratSuiviApi, DesignationMaitre, MaitreApprentissageApi, OptionsAlternanceApi,
+    AccompagnementApi, ApiError, ContratSuiviApi, DesignationMaitre, MaitreApprentissageApi,
+    OptionsAlternanceApi,
 };
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
@@ -153,7 +154,9 @@ fn UnContrat(contrat: ContratSuiviApi, ecriture: Ecriture) -> impl IntoView {
 /// PBA-192 : signatures des titulaires d'un apprenti mineur (rien à montrer pour un majeur).
 #[component]
 fn Signatures(contrat: Uuid, ecriture: Ecriture) -> impl IntoView {
-    let liste = LocalResource::new(move || async move { session::client().apprentissage_signatures(contrat).await });
+    let liste = LocalResource::new(move || async move {
+        session::client().apprentissage_signatures(contrat).await
+    });
     view! {
         {move || match liste.get() {
             Some(Ok(l)) if !l.is_empty() => view! {
@@ -193,7 +196,8 @@ fn Signatures(contrat: Uuid, ecriture: Ecriture) -> impl IntoView {
 /// PBA-197 : apprentis en rupture à accompagner.
 #[component]
 fn Accompagnements() -> impl IntoView {
-    let liste = LocalResource::new(|| async { session::client().apprentissage_accompagnements().await });
+    let liste =
+        LocalResource::new(|| async { session::client().apprentissage_accompagnements().await });
     let ecr = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
     view! {
         {move || match liste.get() {
@@ -217,7 +221,9 @@ fn UnAccompagnement(a: AccompagnementApi, ecriture: Ecriture) -> impl IntoView {
     let envoyer = move |clore: bool| {
         let texte = suivi.get_untracked();
         ecriture.lancer(async move {
-            session::client().apprentissage_accompagnement_suivre(id, &texte, clore).await?;
+            session::client()
+                .apprentissage_accompagnement_suivre(id, &texte, clore)
+                .await?;
             Ok("Suivi enregistré.".to_string())
         });
     };

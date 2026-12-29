@@ -523,7 +523,10 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("eleve-introuvable") view=modules::surete::PageRecherche/>
                     <Route path=path!("sorties-exceptionnelles") view=modules::sorties_exceptionnelles::PageSortiesExceptionnelles/>
                     <Route path=path!("messages/boites") view=modules::messagerie::PageBoitesService/>
+                    <Route path=path!("messages/outils") view=modules::messagerie::PageOutilsMessages/>
+                    <Route path=path!("messages/telephone") view=modules::messagerie::PageMessageTelephonique/>
                     <Route path=path!("messages/brouillons") view=modules::messagerie::PageBrouillons/>
+                    <Route path=path!("messages/me-confier") view=modules::messagerie::PageMeConfier/>
                     <Route path=path!("messages/groupe") view=modules::messagerie::PageEnvoiGroupe/>
                     <Route path=path!("messages/protection") view=modules::messagerie::PageProtection/>
                     <Route path=path!("messages/a-signer") view=modules::messagerie::PageMotsASigner/>

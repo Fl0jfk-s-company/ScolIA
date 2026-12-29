@@ -174,6 +174,23 @@ public final class AppModele {
 
     public func effacerListeSelf() { cache.effacer("repas.self.liste") }
 
+    /// M12 : brouillon d'une réponse, gardé chiffré sur le téléphone (24 h au plus, effacé à la déconnexion).
+    public func brouillonMessage(_ filId: String) -> String {
+        guard let e = cache.lire("brouillon-msg:\(monUserId ?? "")-\(filId)"), !e.echue(Date()) else { return "" }
+        return String(data: e.json, encoding: .utf8) ?? ""
+    }
+
+    public func garderBrouillonMessage(_ filId: String, _ texte: String) {
+        let cle = "brouillon-msg:\(monUserId ?? "")-\(filId)"
+        if texte.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            cache.effacer(cle)
+        } else {
+            let maintenant = Date()
+            cache.ecrire(cle, EntreeCache(json: Data(texte.utf8), horodatage: maintenant,
+                                          expire: maintenant.addingTimeInterval(DureeCache.max)))
+        }
+    }
+
     private func effacerSelf() {
         journalSelf.vider()
         cache.effacer("repas.self.journal")

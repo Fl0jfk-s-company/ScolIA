@@ -168,7 +168,11 @@ fn InformationsCentre(jeton: StoredValue<String>) -> impl IntoView {
             .await
     });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
-    let (du, au, texte) = (RwSignal::new(String::new()), RwSignal::new(String::new()), RwSignal::new(String::new()));
+    let (du, au, texte) = (
+        RwSignal::new(String::new()),
+        RwSignal::new(String::new()),
+        RwSignal::new(String::new()),
+    );
     let erreur = RwSignal::new(None::<String>);
     view! {
         <section class="stg-groupe" aria-labelledby="ma-t-centre">

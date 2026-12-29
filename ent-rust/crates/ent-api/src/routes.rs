@@ -893,6 +893,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::materiel_rentree::routes());
     let r = r.merge(crate::materiel_resa::routes());
     let r = r.merge(crate::messagerie_m3::routes());
+    let r = r.merge(crate::messagerie_complements::routes());
+    let r = r.merge(crate::messagerie_suite_a::routes());
     let r = r.merge(crate::messagerie_m2_m4::routes());
     let r = r.merge(crate::messagerie_classes::routes());
     let r = r.merge(crate::messagerie_collegues::routes(
@@ -1092,10 +1094,12 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::publications_an1a::routes());
     let r = r.merge(crate::publications_an2a::routes());
     let r = r.merge(crate::publications_an3::routes());
+    let r = r.merge(crate::publications_an4::routes());
     let r = r.merge(crate::publications_an2b::routes());
     let r = r.merge(crate::publications_an8::routes());
     let r = r.merge(crate::publications_an5::routes());
     let r = r.merge(crate::publications_an7::routes());
+    let r = r.merge(crate::publications_jour::routes());
     // Socle 18, lots FO0–FO1 : accords, autorisations et consentements (`accords_s18.rs`).
     let r = r.merge(crate::accords_s18::routes());
     // Socle 30 (assistant IA) : état, réglages, coupe-circuit, fournisseur, lancement d'une tâche (`ia.rs`).

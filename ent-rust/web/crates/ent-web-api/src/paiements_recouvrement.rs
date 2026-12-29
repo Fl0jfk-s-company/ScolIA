@@ -71,7 +71,8 @@ impl ApiClient {
     }
 
     pub async fn bourses_a_verser(&self) -> Result<Vec<BourseAVerserDto>, ApiError> {
-        self.appel(Methode::Get, "/paiements/bourses-a-verser", None).await
+        self.appel(Methode::Get, "/paiements/bourses-a-verser", None)
+            .await
     }
 
     pub async fn bourse_verser(&self, nature: &str, source: Uuid) -> Result<Uuid, ApiError> {

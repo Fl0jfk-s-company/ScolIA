@@ -71,10 +71,21 @@ pub fn Recaps(contrat: Uuid) -> impl IntoView {
 /// PBA-176, 179, 181 : ce que le centre dit à l'employeur de ce contrat et ce qu'il en a reçu.
 #[component]
 pub fn SuiviEmployeur(contrat: Uuid) -> impl IntoView {
-    let liste = LocalResource::new(move || async move { session::client().cfa_suivi_employeur(contrat).await });
+    let liste =
+        LocalResource::new(
+            move || async move { session::client().cfa_suivi_employeur(contrat).await },
+        );
     let ecr = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
-    let (du, au, motif) = (RwSignal::new(String::new()), RwSignal::new(String::new()), RwSignal::new(String::new()));
-    let (jour, minutes, preuve) = (RwSignal::new(String::new()), RwSignal::new(String::new()), RwSignal::new(String::new()));
+    let (du, au, motif) = (
+        RwSignal::new(String::new()),
+        RwSignal::new(String::new()),
+        RwSignal::new(String::new()),
+    );
+    let (jour, minutes, preuve) = (
+        RwSignal::new(String::new()),
+        RwSignal::new(String::new()),
+        RwSignal::new(String::new()),
+    );
     let erreur = RwSignal::new(None::<String>);
     view! {
         <h3>"Employeur : exclusions, attestations, heures à distance"</h3>

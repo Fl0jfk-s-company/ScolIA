@@ -922,6 +922,8 @@ pub fn registre() -> Vec<DefinitionParam> {
         entier("publications.epingles_max", "Publications épinglées au plus pour un même destinataire", 1, 5, 2, 17),
         entier("publications.epingle_jours_max", "Durée maximale d'une épingle, en jours", 7, 30, 30, 17),
         entier("publications.budget_attention", "Avis de publications par personne sur 7 jours au-delà desquels une publication ordinaire n'envoie plus d'avis (0 : sans limite)", 0, 20, 4, 17),
+        booleen("publications.ecran_menus", "L'écran du hall montre les menus du jour", true, 17),
+        booleen("publications.ecran_cours", "L'écran du hall montre les cours annulés du jour (classe, matière, heure, sans nom de personnel)", true, 17),
         booleen("publications.avis_groupe_soir", "Les avis des publications ordinaires partent groupés le soir", true, 17),
         DefinitionParam {
             cle: "publications.avis_soir_heure",

@@ -18,6 +18,8 @@ public struct PublicationFil: Decodable, Equatable, Sendable, Identifiable {
     public let priseRequise: Bool?
     public let priseFaite: Bool?
     public let priseEcheance: String?
+    /// ANN-175 : note de service parue pendant une absence de la personne.
+    public var pendantAbsence: Bool? = nil
     public init(id: String, nature: String? = "annonce", epinglee: Bool? = false, importance: String? = "normale", titre: String? = "", chapeau: String? = nil, corps: String? = "", publieeLe: String? = nil, lue: Bool? = false, priseRequise: Bool? = false, priseFaite: Bool? = false, priseEcheance: String? = nil) {
         self.id = id; self.nature = nature; self.epinglee = epinglee; self.importance = importance; self.titre = titre
         self.chapeau = chapeau; self.corps = corps; self.publieeLe = publieeLe; self.lue = lue
@@ -33,9 +35,57 @@ public struct PriseConnaissance: Decodable, Equatable, Sendable {
     public let prisLe: String?
 }
 
+/// AN4 : ce qu'une campagne attend encore d'un enfant (`GET /publications/mes-attentes`). Aucune réponse, aucun montant.
+public struct MonAttente: Decodable, Equatable, Sendable, Identifiable {
+    public let publicationId: String
+    public let attenteId: String
+    public let typeAttente: String?
+    public let libelle: String?
+    public let echeance: String?
+    public let eleveId: String?
+    public let elevePrenom: String?
+    public let etat: String?
+    public var id: String { attenteId + (eleveId ?? "") }
+}
+
 /// Logique d'écran pure (testée hors iOS). Le serveur décide de l'audience ; l'appli affiche et pose l'accusé.
 public enum Annonces {
     public static let cheminFil = "/publications/fil"
+    public static let cheminMesAttentes = "/publications/mes-attentes"
+
+    public static func attentesDe(_ l: [MonAttente], _ publication: String) -> [MonAttente] { l.filter { $0.publicationId == publication } }
+
+    public static func libelleEtat(_ e: String?) -> String {
+        switch e {
+        case "fait": return "fait"
+        case "en_cours": return "en contrôle"
+        case "partiel": return "partiel"
+        case "refuse": return "à refaire"
+        case "non_facture": return "pas encore facturé"
+        default: return "attendu"
+        }
+    }
+
+    /// « Autorisation · Léa · attendu avant le 05/03/2026 ».
+    public static func libelleAttente(_ a: MonAttente) -> String {
+        var r = [a.libelle ?? ""]
+        if let p = a.elevePrenom, !p.isEmpty { r.append(p) }
+        var etat = libelleEtat(a.etat)
+        if a.etat != "fait", let d = date(a.echeance) { etat += " avant le \(d)" }
+        r.append(etat)
+        return r.joined(separator: " · ")
+    }
+
+    /// Où répondre (le 17 ne porte aucune réponse).
+    public static func ouRepondre(_ type: String?) -> String? {
+        switch type {
+        case "formulaire": return "Répondre dans « Formulaires »."
+        case "document": return "Déposer la pièce dans « Mes documents »."
+        case "creneau": return "Choisir un créneau dans « Rencontres »."
+        case "paiement": return "Régler depuis vos factures."
+        default: return nil
+        }
+    }
 
     public static func lue(_ id: String) -> String { "/publications/\(id)/lue" }
 
@@ -98,6 +148,7 @@ public enum Annonces {
         if p.importance == "importante" { r.append("importante") }
         r.append(libelleNature(p.nature))
         if let d = date(p.publieeLe) { r.append(d) }
+        if p.pendantAbsence == true { r.append("publiée pendant votre absence") }
         if avecEtat && p.lue != true { r.append("non lue") }
         if avecEtat && priseAFaire(p) { r.append("à accuser") }
         return r.joined(separator: " · ")
@@ -112,9 +163,24 @@ public enum Annonces {
     }
 }
 
+/// ANN-199 : menus publiés et cours annulés du jour.
+public struct InformationsDuJour: Decodable, Equatable, Sendable {
+    public let menus: [String]
+    public let coursAnnules: [String]
+}
+
+public extension ApiClient {
+    /// `GET /publications/jour` : la journée d'un enfant (famille) ou la sienne (élève).
+    func informationsDuJour(_ eleveId: String? = nil) async throws -> InformationsDuJour {
+        try await get("/publications/jour" + (eleveId.map { "?eleve_id=\(seg($0))" } ?? ""))
+    }
+}
+
 public extension ApiClient {
     /// `GET /publications/fil` : les informations adressées à ce compte.
     func filAnnonces() async throws -> [PublicationFil] { try await get(Annonces.cheminFil) }
+    /// `GET /publications/mes-attentes` : ce que les campagnes attendent encore, enfant par enfant.
+    func mesAttentes() async throws -> [MonAttente] { try await get(Annonces.cheminMesAttentes) }
     /// `POST /publications/{id}/lue` : accusé de lecture (idempotent côté serveur) ; `cle` rejouée en cas de doute.
     func accuserLecture(_ id: String, cle: String? = nil) async throws -> AccuseLecture {
         try decoder(try await envoyer("POST", Annonces.lue(seg(id)), corps: Data("{}".utf8), cle: cle))

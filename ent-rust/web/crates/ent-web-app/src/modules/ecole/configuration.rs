@@ -136,7 +136,15 @@ fn FormulaireProfil(
             return;
         };
         let [lun, mar, mer, jeu, ven, sam, dim] = jours.map(|(_, c)| c.get_untracked());
-        let rythme = ent_web_api::JoursEcoleApi { lun, mar, mer, jeu, ven, sam, dim };
+        let rythme = ent_web_api::JoursEcoleApi {
+            lun,
+            mar,
+            mer,
+            jeu,
+            ven,
+            sam,
+            dim,
+        };
         erreur.set(None);
         spawn_local(async move {
             match session::client().poser_rythme_ecole(s, d, rythme).await {
@@ -274,7 +282,10 @@ fn CasesNiveaux(classe: Uuid, niveaux: Vec<NiveauDto>) -> impl IntoView {
 #[component]
 fn NiveauxEleves(classe: Uuid, choix: Vec<(String, String)>) -> impl IntoView {
     let notifications = ent_web_ui::use_notifications();
-    let eleves = LocalResource::new(move || async move { session::client().niveaux_eleves_ecole(classe).await });
+    let eleves =
+        LocalResource::new(
+            move || async move { session::client().niveaux_eleves_ecole(classe).await },
+        );
     let erreur = RwSignal::new(None::<String>);
     let en_cours = RwSignal::new(false);
     view! {

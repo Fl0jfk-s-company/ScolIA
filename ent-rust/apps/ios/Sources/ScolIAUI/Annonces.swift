@@ -1,4 +1,5 @@
 #if os(iOS)
+import AVFoundation
 import ScolIACore
 import SwiftUI
 
@@ -45,6 +46,7 @@ private struct DetailAnnonce: View {
             Section(publication.titre ?? "") {
                 Text(ScolIACore.Annonces.detail(publication, avecEtat: false)).foregroundStyle(.secondary)
                 Text(ScolIACore.Annonces.texte(publication))
+                EcouteAnnonce(texte: (publication.titre ?? "") + ".\n" + ScolIACore.Annonces.texte(publication))
             }
             if let etat = ScolIACore.Annonces.libellePrise(publication) {
                 Section {
@@ -55,6 +57,9 @@ private struct DetailAnnonce: View {
                         if let erreur { Text(erreur).foregroundStyle(.red) }
                     }
                 }
+            }
+            if publication.nature == "campagne" {
+                ReponsesAttendues(modele: modele, publication: publication.id)
             }
         }
         .task { await accuser() }
@@ -95,6 +100,52 @@ private struct DetailAnnonce: View {
         } catch {
             // Accusé non enregistré : la prochaine ouverture le reposera.
         }
+    }
+}
+
+/// AN4 : ce que la campagne attend encore de chaque enfant ; la réponse se fait dans le module qui la porte.
+private struct ReponsesAttendues: View {
+    let modele: AppModele
+    let publication: String
+
+    var body: some View {
+        Chargeur(modele: modele, cle: "annonce-attentes-\(publication)", charger: {
+            Lecture(valeur: ScolIACore.Annonces.attentesDe(try await modele.client!.mesAttentes(), publication), horsLigne: false, horodatage: Date())
+        }) { l, _ in
+            if !l.isEmpty {
+                Section("Réponses attendues") {
+                    ForEach(l) { a in
+                        VStack(alignment: .leading) {
+                            Text(ScolIACore.Annonces.libelleAttente(a))
+                            if a.etat != "fait", let ou = ScolIACore.Annonces.ouRepondre(a.typeAttente) {
+                                Text(ou).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// ANN-194 : lecture à voix haute par la synthèse vocale de l'appareil.
+private struct EcouteAnnonce: View {
+    let texte: String
+    @State private var voix = AVSpeechSynthesizer()
+    @State private var parle = false
+
+    var body: some View {
+        Button(parle ? "Arrêter la lecture" : "Écouter") {
+            if parle {
+                voix.stopSpeaking(at: .immediate)
+            } else {
+                let phrase = AVSpeechUtterance(string: texte)
+                phrase.voice = AVSpeechSynthesisVoice(language: "fr-FR")
+                voix.speak(phrase)
+            }
+            parle.toggle()
+        }
+        .onDisappear { voix.stopSpeaking(at: .immediate) }
     }
 }
 
