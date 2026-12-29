@@ -97,10 +97,9 @@ fun EcranAccidentEleve(modele: AppModele) {
             }) { liste, _ ->
                 if (liste.isEmpty()) Text("Aucun élève trouvé.")
                 liste.take(20).forEach { e ->
-                    Text(
-                        AccidentEleve.nomComplet(e),
-                        Modifier.fillMaxWidth().clickable(role = Role.Button) { eleve = e }.heightIn(min = 48.dp).padding(vertical = 12.dp).testTag("accident-eleve-${e.id}"),
-                    )
+                    OutlinedButton({ eleve = e }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("accident-eleve-${e.id}")) {
+                        Text(AccidentEleve.nomComplet(e))
+                    }
                 }
             }
         } else {

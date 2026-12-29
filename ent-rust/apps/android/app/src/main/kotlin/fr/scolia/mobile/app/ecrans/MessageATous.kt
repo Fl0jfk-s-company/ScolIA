@@ -79,8 +79,10 @@ fun EcranMessageATous(modele: AppModele) {
         Titre("Message à tous")
         OutlinedTextField(titre, { titre = it; apercu = null }, label = { Text("Titre") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("diffusion-titre"))
         OutlinedTextField(texte, { texte = it; apercu = null }, label = { Text("Message") }, minLines = 3, modifier = Modifier.fillMaxWidth().testTag("diffusion-texte"))
+        Text("Envoyer à", style = MaterialTheme.typography.titleMedium)
         FilterChip(selected = !parClasse, onClick = { parClasse = false; apercu = null }, label = { Text("Tout l'établissement") }, modifier = Modifier.heightIn(min = 48.dp))
         FilterChip(selected = parClasse, onClick = { parClasse = true; apercu = null }, label = { Text("Les familles d'une classe") }, modifier = Modifier.heightIn(min = 48.dp))
+        Text(if (parClasse) "Quelle classe" else "Destinataires", style = MaterialTheme.typography.titleMedium)
         if (parClasse) Chargeur("diffusion-classes", modele::sessionPerdue, {
             Lecture(modele.client!!.classesPourDiffusion(java.time.LocalDate.now().toString()), false, System.currentTimeMillis())
         }) { liste, _ ->

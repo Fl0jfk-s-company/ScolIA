@@ -106,7 +106,9 @@ private struct GrillePlanVue: View {
         return Button {
             toucher(rang, colonne)
         } label: {
-            Text(nom).font(.footnote).lineLimit(3).frame(width: 96, height: 56)
+            // Prénom et nom sur deux lignes, réduits si besoin : sinon les noms se coupent au milieu des mots.
+            Text(plan.eleves.first { $0.id == occupant }.map { "\($0.prenom)\n\($0.nom)" } ?? "")
+                .font(.footnote).multilineTextAlignment(.center).lineLimit(3).minimumScaleFactor(0.7).frame(width: 104, height: 56)
         }
         .buttonStyle(.bordered)
         .tint(pris ? .accentColor : .secondary)

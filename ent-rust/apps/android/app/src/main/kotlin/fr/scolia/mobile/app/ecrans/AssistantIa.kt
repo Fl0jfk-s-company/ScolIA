@@ -114,7 +114,7 @@ fun EcranAssistantIa(modele: AppModele) {
 
 @Composable
 private fun Accueil(modele: AppModele, aller: (String) -> Unit) {
-    Chargeur("ia-etat", modele::sessionPerdue, { direct(modele.client!!.etatIa()) }) { e, _ ->
+    Chargeur("ia-etat", modele::sessionPerdue, { direct(modele.client!!.etatIa()) }) { e, _ -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(AssistantIa.resumeEtat(e), Modifier.testTag("ia-resume"))
         Chargeur("ia-quota", modele::sessionPerdue, { direct(modele.client!!.consommationIa()) }) { c, _ ->
             Text(AssistantIa.libelleQuota(c), Modifier.testTag("ia-quota"), style = MaterialTheme.typography.bodySmall)
@@ -128,7 +128,7 @@ private fun Accueil(modele: AppModele, aller: (String) -> Unit) {
         Entree("L'assistant par domaine", "ia-aller-metiers") { aller("metiers") }
         Entree(PlansIa.TITRE, "ia-aller-suite") { aller("suite") }
         Entree("Mes conversations", "ia-aller-conversations") { aller("conversations") }
-    }
+    } }
 }
 
 @Composable

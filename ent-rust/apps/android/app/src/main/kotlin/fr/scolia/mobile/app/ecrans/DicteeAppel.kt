@@ -86,6 +86,6 @@ fun DicteeAppel(modele: AppModele, appelId: String, pointer: (MarqueDicteeIa) ->
         Button(
             onClick = { applicables.forEach(pointer); lu = null; phrase = ""; ouvert = false },
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("dictee-appliquer"),
-        ) { Text("Pointer ces ${applicables.size} élève(s)") }
+        ) { Text(if (applicables.size == 1) "Pointer cet élève" else "Pointer ces ${applicables.size} élèves") }
     }
 }
