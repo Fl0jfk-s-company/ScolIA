@@ -173,6 +173,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("suivi/configuration") view=modules::suivi_protection::PageSuiviConfiguration/>
                         <Route path=path!("suivi/preoccupations") view=modules::suivi_protection::PagePreoccupations/>
                         <Route path=path!("suivi/file") view=modules::suivi_protection::PageFilePreoccupations/>
+                        <Route path=path!("suivi/reprise") view=modules::suivi_protection::PageReprisePsy/>
                         <Route path=path!("suivi/parler") view=modules::suivi_protection::PageParler/>
                         <Route path=path!("suivi/demandes") view=modules::suivi_protection::PageDemandes/>
                         <Route path=path!("suivi/conservation") view=modules::suivi_protection::PageConservation/>
@@ -395,6 +396,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("voyages/serie") view=modules::voyages::PageNouvelleSerie/>
                     <Route path=path!("voyages/programmation") view=modules::voyages::PageProgrammation/>
                     <Route path=path!("voyages/conservation") view=modules::voyages::PageConservation/>
+                    <Route path=path!("voyages/reprise") view=modules::voyages::PageRepriseSejours/>
                     <Route path=path!("voyages/prestataires") view=modules::voyages::PagePrestataires/>
                     <Route path=path!("voyages/reglages") view=modules::voyages::PageReglagesSorties/>
                     <Route path=path!("voyages/courrier") view=modules::voyages::PageTriCourrier/>
@@ -422,45 +424,48 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("repas/commensaux") view=modules::restauration_gestion::PageCommensauxRepas/>
                     <Route path=path!("repas/paniers") view=modules::restauration_gestion::PagePaniersRepas/>
                     <Route path=path!("repas/mon-repas") view=modules::restauration_gestion::PageMonRepas/>
-                    <Route path=path!("internat") view=modules::internat::PageInternat/>
-                    <Route path=path!("internat/appels/:id") view=modules::internat::PageAppelInternat/>
-                    <Route path=path!("internat/demandes") view=modules::internat::demandes::PageDemandesInternat/>
-                    <Route path=path!("internat/presents") view=modules::internat::presents::PagePresentsInternat/>
-                    <Route path=path!("internat/nuit") view=modules::internat::nuit::PageNuitInternat/>
-                    <Route path=path!("internat/organisation") view=modules::internat::organisation::PageOrganisationNuit/>
-                    <Route path=path!("internat/cas/:id") view=modules::internat::organisation::PageCasInternat/>
-                    <Route path=path!("internat/rentree") view=modules::internat::rentree::PageRentreeInternat/>
-                    <Route path=path!("internat/rentree/gestes") view=modules::internat::rentree_gestes::PageGestesRentree/>
-                    <Route path=path!("internat/saisie") view=modules::internat::saisie::PageSaisieNuit/>
-                    <Route path=path!("internat/groupes") view=modules::internat::groupes::PageGroupesInternat/>
-                    <Route path=path!("internat/exercices") view=modules::internat::exercices::PageExercicesInternat/>
-                    <Route path=path!("internat/personnes") view=modules::internat::personnes::PagePersonnesInternat/>
-                    <Route path=path!("internat/temps") view=modules::internat::temps::PageTempsInternat/>
-                    <Route path=path!("internat/plan") view=modules::internat::plan::PagePlanInternat/>
-                    <Route path=path!("internat/encadrement") view=modules::internat::encadrement::PageEncadrementInternat/>
-                    <Route path=path!("internat/bilans") view=modules::internat::bilans::PageBilansInternat/>
-                    <Route path=path!("internat/installation") view=modules::internat::installation::PageInstallationInternat/>
-                    <Route path=path!("internat/nuits-mois") view=modules::internat::nuits_mois::PageNuitsMoisInternat/>
-                    <Route path=path!("internat/registre") view=modules::internat::registre::PageRegistreInternat/>
-                    <Route path=path!("famille/internat") view=modules::internat::famille::PageInternatFamille/>
-                    <Route path=path!("internat/groupes/:id") view=modules::internat::groupes::PageGroupeInternat/>
-                    <Route path=path!("comptabilite/ecritures") view=modules::comptabilite::PageEcritures/>
-                    <Route path=path!("comptabilite/fournisseurs") view=modules::comptabilite_achats::PageFournisseurs/>
-                    <Route path=path!("comptabilite/achats") view=modules::comptabilite_achats::PageAchats/>
-                    <Route path=path!("comptabilite/catalogue-achats") view=modules::comptabilite_achats::PageCatalogueAchats/>
-                    <Route path=path!("comptabilite/contrats") view=modules::comptabilite_achats::PageContrats/>
-                    <Route path=path!("comptabilite/factures") view=modules::comptabilite_factures::PageFactures/>
-                    <Route path=path!("comptabilite/notes-frais") view=modules::comptabilite_notes_frais::PageNotesFrais/>
-                    <Route path=path!("comptabilite/recurrences") view=modules::comptabilite_recurrences::PageRecurrences/>
-                    <Route path=path!("comptabilite/paiements") view=modules::comptabilite_factures::PagePaiements/>
-                    <Route path=path!("comptabilite/pieces") view=modules::comptabilite_pieces::PagePieces/>
-                    <Route path=path!("comptabilite/regie") view=modules::comptabilite_regie::PageRegie/>
-                    <Route path=path!("comptabilite/caisse-guichet") view=modules::caisse_guichet::PageCaisseGuichet/>
-                    <Route path=path!("comptabilite/tresorerie") view=modules::comptabilite_tresorerie::PageTresorerie/>
-                    <Route path=path!("guichet") view=modules::finances_comptes::PageGuichet/>
-                    <Route path=path!("comptes-debiteurs") view=modules::finances_comptes::PageComptesDebiteurs/>
-                    <Route path=path!("repartition-payeurs") view=modules::finances_comptes::PageRepartitionFamille/>
-                    <Route path=path!("journal-financier") view=modules::finances_comptes::PageJournalFinancier/>
+                    <ParentRoute path=path!("") view=GroupeRoutes>
+                        // Internat et comptabilité : groupe à part, le groupe parent atteignait la limite de routes.
+                        <Route path=path!("internat") view=modules::internat::PageInternat/>
+                        <Route path=path!("internat/appels/:id") view=modules::internat::PageAppelInternat/>
+                        <Route path=path!("internat/demandes") view=modules::internat::demandes::PageDemandesInternat/>
+                        <Route path=path!("internat/presents") view=modules::internat::presents::PagePresentsInternat/>
+                        <Route path=path!("internat/nuit") view=modules::internat::nuit::PageNuitInternat/>
+                        <Route path=path!("internat/organisation") view=modules::internat::organisation::PageOrganisationNuit/>
+                        <Route path=path!("internat/cas/:id") view=modules::internat::organisation::PageCasInternat/>
+                        <Route path=path!("internat/rentree") view=modules::internat::rentree::PageRentreeInternat/>
+                        <Route path=path!("internat/rentree/gestes") view=modules::internat::rentree_gestes::PageGestesRentree/>
+                        <Route path=path!("internat/saisie") view=modules::internat::saisie::PageSaisieNuit/>
+                        <Route path=path!("internat/groupes") view=modules::internat::groupes::PageGroupesInternat/>
+                        <Route path=path!("internat/exercices") view=modules::internat::exercices::PageExercicesInternat/>
+                        <Route path=path!("internat/personnes") view=modules::internat::personnes::PagePersonnesInternat/>
+                        <Route path=path!("internat/temps") view=modules::internat::temps::PageTempsInternat/>
+                        <Route path=path!("internat/plan") view=modules::internat::plan::PagePlanInternat/>
+                        <Route path=path!("internat/encadrement") view=modules::internat::encadrement::PageEncadrementInternat/>
+                        <Route path=path!("internat/bilans") view=modules::internat::bilans::PageBilansInternat/>
+                        <Route path=path!("internat/installation") view=modules::internat::installation::PageInstallationInternat/>
+                        <Route path=path!("internat/nuits-mois") view=modules::internat::nuits_mois::PageNuitsMoisInternat/>
+                        <Route path=path!("internat/registre") view=modules::internat::registre::PageRegistreInternat/>
+                        <Route path=path!("famille/internat") view=modules::internat::famille::PageInternatFamille/>
+                        <Route path=path!("internat/groupes/:id") view=modules::internat::groupes::PageGroupeInternat/>
+                        <Route path=path!("comptabilite/ecritures") view=modules::comptabilite::PageEcritures/>
+                        <Route path=path!("comptabilite/fournisseurs") view=modules::comptabilite_achats::PageFournisseurs/>
+                        <Route path=path!("comptabilite/achats") view=modules::comptabilite_achats::PageAchats/>
+                        <Route path=path!("comptabilite/catalogue-achats") view=modules::comptabilite_achats::PageCatalogueAchats/>
+                        <Route path=path!("comptabilite/contrats") view=modules::comptabilite_achats::PageContrats/>
+                        <Route path=path!("comptabilite/factures") view=modules::comptabilite_factures::PageFactures/>
+                        <Route path=path!("comptabilite/notes-frais") view=modules::comptabilite_notes_frais::PageNotesFrais/>
+                        <Route path=path!("comptabilite/recurrences") view=modules::comptabilite_recurrences::PageRecurrences/>
+                        <Route path=path!("comptabilite/paiements") view=modules::comptabilite_factures::PagePaiements/>
+                        <Route path=path!("comptabilite/pieces") view=modules::comptabilite_pieces::PagePieces/>
+                        <Route path=path!("comptabilite/regie") view=modules::comptabilite_regie::PageRegie/>
+                        <Route path=path!("comptabilite/caisse-guichet") view=modules::caisse_guichet::PageCaisseGuichet/>
+                        <Route path=path!("comptabilite/tresorerie") view=modules::comptabilite_tresorerie::PageTresorerie/>
+                        <Route path=path!("guichet") view=modules::finances_comptes::PageGuichet/>
+                        <Route path=path!("comptes-debiteurs") view=modules::finances_comptes::PageComptesDebiteurs/>
+                        <Route path=path!("repartition-payeurs") view=modules::finances_comptes::PageRepartitionFamille/>
+                        <Route path=path!("journal-financier") view=modules::finances_comptes::PageJournalFinancier/>
+                    </ParentRoute>
                     <Route path=path!("payeurs") view=modules::finances_comptes::PagePayeurs/>
                     <Route path=path!("mes-factures") view=modules::finances::PageFinancesFamille/>
                     <Route path=path!("mes-bourses") view=modules::bourses::PageBoursesFamille/>
@@ -701,6 +706,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("evaluations/communes") view=modules::evaluations_pilotage::PageCommunes/>
                         <Route path=path!("evaluations/communes/:id") view=modules::evaluations_pilotage::PageCommune/>
                         <Route path=path!("evaluations/charge") view=modules::evaluations_pilotage::PageCharge/>
+                    </ParentRoute>
+                    <ParentRoute path=path!("") view=GroupeRoutes>
                         // Socle 21, lot V15 : secrétariat des bulletins (contrôle, programmation, lots, registre, guichet).
                         <Route path=path!("evaluations/secretariat") view=modules::evaluations_secretariat::PageSecretariat/>
                         <Route path=path!("evaluations/guichet-bulletins") view=modules::evaluations_secretariat::PageGuichet/>
