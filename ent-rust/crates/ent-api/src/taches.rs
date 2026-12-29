@@ -576,8 +576,10 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                     if let Some(Err(e)) = ent
                         .tache_de_fond_valeur("rdv.rappels", &instance_id(), || async {
                             let maintenant = chrono::Utc::now();
-                            let visio = ent.emettre_rappels_rdv_regles(maintenant).await?;
-                            Ok(visio + ent.agenda_rappels_rdv(maintenant, None).await?)
+                            // Les deux moteurs, même quand le premier échoue.
+                            let anciens = ent.emettre_rappels_rdv_regles(maintenant).await;
+                            let nouveaux = ent.agenda_rappels_rdv(maintenant, None).await?;
+                            Ok(anciens? + nouveaux)
                         })
                         .await
                         .transpose()

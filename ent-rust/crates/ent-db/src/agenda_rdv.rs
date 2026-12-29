@@ -1795,54 +1795,65 @@ impl PgEnt {
         };
         let mut total = 0;
         for e in etabs {
-            let mut tx = TenantTx::begin(self.pool(), e).await.map_err(db)?;
-            let heures = crate::structure_etab::structure::entier(&mut tx, e, "rendezvous.rappel_heures").await?;
-            if heures <= 0 {
-                continue;
+            // Un établissement en erreur n'empêche pas les autres.
+            match self.agenda_rappels_rdv_etab(maintenant, e).await {
+                Ok(n) => total += n,
+                Err(err) if etablissement.is_some() => return Err(err),
+                Err(err) => tracing::warn!(etab = %e, erreur = %err, "rappels des rendez-vous"),
             }
-            let ids: Vec<(Uuid,)> = sqlx::query_as(
-                "SELECT r.id FROM ent_agenda_rdv r
-                  WHERE r.etablissement_id = $1 AND r.statut = 'confirme' AND r.debut > $2 AND r.debut <= $2 + make_interval(hours => $3::int)
-                    AND NOT EXISTS (SELECT 1 FROM ent_agenda_rdv_fait f
-                                     WHERE f.etablissement_id = r.etablissement_id AND f.rdv_id = r.id AND f.fait = 'rappel'
-                                       AND f.le >= r.debut - make_interval(hours => $3::int))
-                  ORDER BY r.debut LIMIT 500
-                  FOR UPDATE OF r SKIP LOCKED",
+        }
+        Ok(total)
+    }
+
+    async fn agenda_rappels_rdv_etab(&self, maintenant: DateTime<Utc>, e: Uuid) -> Result<usize, EntDbError> {
+        let mut total = 0;
+        let mut tx = TenantTx::begin(self.pool(), e).await.map_err(db)?;
+        let heures = crate::structure_etab::structure::entier(&mut tx, e, "rendezvous.rappel_heures").await?;
+        if heures <= 0 {
+            return Ok(0);
+        }
+        let ids: Vec<(Uuid,)> = sqlx::query_as(
+            "SELECT r.id FROM ent_agenda_rdv r
+              WHERE r.etablissement_id = $1 AND r.statut = 'confirme' AND r.debut > $2 AND r.debut <= $2 + make_interval(hours => $3::int)
+                AND NOT EXISTS (SELECT 1 FROM ent_agenda_rdv_fait f
+                                 WHERE f.etablissement_id = r.etablissement_id AND f.rdv_id = r.id AND f.fait = 'rappel'
+                                   AND f.le >= r.debut - make_interval(hours => $3::int))
+              ORDER BY r.debut LIMIT 500
+              FOR UPDATE OF r SKIP LOCKED",
+        )
+        .bind(e)
+        .bind(maintenant)
+        .bind(heures as i32)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for (id,) in &ids {
+            let l = charger(&mut tx, e, *id, false).await?;
+            let Some(debut) = l.debut else { continue };
+            let corps = format!("Vous avez un rendez-vous le {}.", quand_txt(&mut tx, e, debut).await?);
+            let evt = Uuid::new_v4();
+            let mut destinataires = vec![(l.hote_user_id, false)];
+            for (user, role, informe) in participants_actifs(&mut tx, e, *id).await? {
+                if !informe && user != l.hote_user_id {
+                    destinataires.push((user, role != "collegue"));
+                }
+            }
+            for (user, famille) in destinataires {
+                aviser(&mut tx, e, &l, evt, user, famille, "rdv_rappel", "Rappel de rendez-vous", &corps, &["push"]).await?;
+            }
+            sqlx::query(
+                "INSERT INTO ent_agenda_rdv_fait (id, etablissement_id, rdv_id, fait, le) VALUES ($1,$2,$3,'rappel',$4)",
             )
+            .bind(Uuid::new_v4())
             .bind(e)
+            .bind(id)
             .bind(maintenant)
-            .bind(heures as i32)
-            .fetch_all(&mut *tx)
+            .execute(&mut *tx)
             .await
             .map_err(db)?;
-            for (id,) in &ids {
-                let l = charger(&mut tx, e, *id, false).await?;
-                let Some(debut) = l.debut else { continue };
-                let corps = format!("Vous avez un rendez-vous le {}.", quand_txt(&mut tx, e, debut).await?);
-                let evt = Uuid::new_v4();
-                let mut destinataires = vec![(l.hote_user_id, false)];
-                for (user, role, informe) in participants_actifs(&mut tx, e, *id).await? {
-                    if !informe && user != l.hote_user_id {
-                        destinataires.push((user, role != "collegue"));
-                    }
-                }
-                for (user, famille) in destinataires {
-                    aviser(&mut tx, e, &l, evt, user, famille, "rdv_rappel", "Rappel de rendez-vous", &corps, &["push"]).await?;
-                }
-                sqlx::query(
-                    "INSERT INTO ent_agenda_rdv_fait (id, etablissement_id, rdv_id, fait, le) VALUES ($1,$2,$3,'rappel',$4)",
-                )
-                .bind(Uuid::new_v4())
-                .bind(e)
-                .bind(id)
-                .bind(maintenant)
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?;
-                total += 1;
-            }
-            tx.commit().await.map_err(db)?;
+            total += 1;
         }
+        tx.commit().await.map_err(db)?;
         Ok(total)
     }
 

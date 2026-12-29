@@ -117,11 +117,13 @@ fn FicheEnfant(eleve_id: Uuid) -> impl IntoView {
             <h2 id="sf-pai" class="vs-section-titre">"Projet d'accueil individualisé (PAI)"</h2>
             {move || match pai_v2.get() {
                 None => view! { <Squelette lignes=4 libelle="Chargement du PAI…"/> }.into_any(),
-                Some(Ok(Some(p))) => view! { <ContenuPaiV2 p=p ecriture=ecriture/> }.into_any(),
+                Some(Ok(Some(p))) if version_montree(&p).is_some() => view! { <ContenuPaiV2 p=p ecriture=ecriture/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| pai_v2.refetch())/> }.into_any(),
-                Some(Ok(None)) => match pai.get() {
+                // Rien à lire encore dans la nouvelle forme : l'ancien PAI actif reste montré.
+                Some(Ok(v2)) => match pai.get() {
                 None => view! { <Squelette lignes=4 libelle="Chargement du PAI…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| pai.refetch())/> }.into_any(),
+                Some(Ok(None)) if v2.is_some() => view! { <EtatVide titre="PAI en préparation" message="Le PAI de votre enfant n'est pas encore prêt à être lu."/> }.into_any(),
                 Some(Ok(None)) => view! { <EtatVide titre="Pas de PAI" message="Aucun PAI actif n'est enregistré pour votre enfant."/> }.into_any(),
                 Some(Ok(Some(p))) => view! { <ContenuPai p=p eleve_id=eleve_id ecriture=ecriture/> }.into_any(),
                 },
@@ -170,7 +172,7 @@ fn FicheEnfant(eleve_id: Uuid) -> impl IntoView {
 #[component]
 fn ContenuPaiV2(p: PaiDetail, ecriture: Ecriture) -> impl IntoView {
     let Some(v) = version_montree(&p).cloned() else {
-        return view! { <EtatVide titre="PAI en préparation" message="Le PAI de votre enfant n'est pas encore prêt à être lu."/> }.into_any();
+        return ().into_any();
     };
     let partie = partie_a_signer(&p, &v);
     let (pai, version, empreinte) = (p.id, v.version, v.empreinte.clone());
