@@ -272,6 +272,32 @@ async fn fec_a_nouveaux_en_tete() {
     assert_eq!(fec.controles, Vec::<String>::new(), "{}", fec.contenu);
 }
 
+/// Balance reprise en N+1 puis clôture de N : refusée, sinon l'ouverture compterait deux fois.
+#[tokio::test]
+async fn cloture_refusee_si_balance_reprise_dans_l_exercice_suivant() {
+    let Some((ent, cast)) = labo().await else { return };
+    let c = cadre(&ent, &cast).await;
+    let suivant = ent
+        .cg_ouvrir_exercice_a(c.etab, c.sec, SEC, &OuvrirExerciceBody { du: d(2027, 9, 1), au: d(2028, 8, 31) }, t(9, 15))
+        .await
+        .unwrap();
+    let l = |numero: &str, debit, credit| LigneRepriseBody {
+        compte_numero: numero.into(),
+        tiers_numero: None,
+        debit_centimes: debit,
+        credit_centimes: credit,
+    };
+    let corps = ReprendreBalanceBody {
+        reference: "Balance 2027".into(),
+        total_debit_centimes: 1_000,
+        total_credit_centimes: 1_000,
+        lignes: vec![l("512000", 1_000, 0), l("101000", 0, 1_000)],
+    };
+    ent.cg_reprendre_balance_a(c.etab, c.sec, SEC, suivant.id, &corps, t(9, 16)).await.unwrap();
+    let pre = ent.cg_preparer_cloture_a(c.etab, c.compta, COMPTA, c.exercice).await.unwrap();
+    assert!(pre.controles.iter().any(|x| x.code == "reprise_absente" && !x.ok), "{:?}", pre.controles);
+}
+
 #[test]
 fn fec_champs_texte_nettoyes() {
     let l = crate::comptabilite_fec::LigneBrute {

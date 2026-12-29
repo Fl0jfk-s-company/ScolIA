@@ -437,6 +437,8 @@ mod tests_ecole_e6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_ecole_l35;
 #[cfg(all(test, feature = "labo"))]
+mod tests_ecole_manques_c;
+#[cfg(all(test, feature = "labo"))]
 mod tests_documents_d0;
 pub mod campagnes;
 pub mod formulaires;
@@ -699,6 +701,7 @@ mod tests_agenda_ag6;
 mod tests_agenda_l12;
 mod ecole_e0;
 mod ecole_e1;
+mod ecole_e1b;
 mod ecole_famille;
 mod ecole_e2;
 mod ecole_e3;
@@ -877,6 +880,7 @@ pub mod postbac_pba1;
 pub mod postbac_pba2;
 pub mod postbac_pba4;
 pub mod postbac_pba4_suite;
+pub mod postbac_pba4_eval;
 pub mod postbac_bts;
 pub mod postbac_releve;
 pub mod postbac_ref;
@@ -903,8 +907,12 @@ pub mod postbac_pba10;
 pub mod postbac_pba12;
 pub mod postbac_pba13_14;
 pub mod cfa_calcul;
+pub mod cfa_employeur;
 pub mod cfa_financement;
 pub mod cfa_suivi;
+pub mod postbac_pba7_suite;
+pub mod postbac_pba12_suite;
+pub mod prevention_faits_sources;
 mod comptabilite_faits_cfa;
 mod paie_rh2;
 pub mod comptabilite;
@@ -926,6 +934,10 @@ mod comptabilite_factures;
 mod comptabilite_paiements;
 pub mod comptabilite_regie;
 mod comptabilite_demandes;
+mod comptabilite_partage;
+mod comptabilite_controles_fournisseurs;
+mod comptabilite_avis_revue;
+mod comptabilite_dossier_analytique;
 mod comptabilite_notes_frais;
 mod comptabilite_justificatifs;
 mod comptabilite_recurrences;
@@ -970,6 +982,9 @@ mod paie_rh19b;
 mod paie_rh19c;
 mod paie_taux;
 mod paie_virements;
+mod paie_organismes;
+mod paie_rh_garanties;
+mod paie_rh_suivis;
 mod paie_rh16;
 mod paie_rh12_liste;
 mod paie_rh16_depot;
@@ -1090,6 +1105,7 @@ pub mod paiements_banque;
 pub mod paiements_pilotage;
 pub mod paiements_public;
 pub mod paiements_surendettement;
+pub mod bourses_versements;
 pub mod paiements_mandats;
 pub mod paiements_creancier;
 pub mod paiements_lots;
@@ -1543,10 +1559,11 @@ pub use controle_demarrage::DroitAnnulation;
 pub use ecole_e0::{ClasseNiveau, EcoleProfil, EcoleProfilSaisi};
 pub use ecole_e6::{ConventionCommune, ConventionCommuneSaisie, ListeCommune};
 pub use ecole_e5::{MembreEquipeClasse, MembreEquipeSaisi};
-pub use ecole_e4::{AnomalieExportOnde, ExportOnde};
+pub use ecole_e4::{AnomalieExportOnde, ExportOnde, NiveauEleve};
 pub use ecole_e3::{LigneLivretFamille, LivretFamille, LivretPeriode, PositionLivret};
 pub use ecole_e2::{EntreeCahierJournal, EntreeCahierSaisie, PageCahierJournal};
 pub use ecole_e1::{AppelEcole, CompteAbsences, LigneAppelEcole, LigneAppelSaisie};
+pub use ecole_e1b::{AppelFamille, DepartEcole, RythmeSaisi};
 pub use ecole_tableau::TableauEcoles;
 pub use ecole_l35::PhotoSaisie as PhotoClasseSaisie;
 pub use restauration_r0::{ConsigneAlimentaire, ConsignesPassage};
@@ -1891,6 +1908,8 @@ mod tests_paiements_contre_revue;
 mod tests_controle_credits;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_securite_643;
+#[cfg(all(test, feature = "labo"))]
+mod tests_verif_finances_a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p13;
 #[cfg(all(test, feature = "labo"))]
@@ -2312,6 +2331,8 @@ mod tests_postbac_pba8;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba12;
 #[cfg(all(test, feature = "labo"))]
+mod tests_postbac_manques_c;
+#[cfg(all(test, feature = "labo"))]
 mod tests_cfa;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba13_14;
@@ -2333,6 +2354,8 @@ mod tests_comptabilite_regie;
 mod tests_comptabilite_notes_frais;
 #[cfg(all(test, feature = "labo"))]
 mod tests_comptabilite_recurrences;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite_complements;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh23;
 #[cfg(all(test, feature = "labo"))]
@@ -2399,6 +2422,8 @@ mod tests_paie_rh19b;
 mod tests_paie_rh19c;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_virements;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_complements;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat_i5;
 #[cfg(all(test, feature = "labo"))]

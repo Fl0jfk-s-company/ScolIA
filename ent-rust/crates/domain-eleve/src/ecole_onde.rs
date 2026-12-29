@@ -3,8 +3,8 @@
 
 use crate::ine::normalize_ine;
 
-pub const VERSION_FORMAT: &str = "scolia-onde-1";
-pub const ENTETE: &str = "ine;nom;prenom;date_naissance;sexe;classe;niveaux;cycle";
+pub const VERSION_FORMAT: &str = "scolia-onde-2";
+pub const ENTETE: &str = "ine;nom;prenom;date_naissance;sexe;classe;niveaux;cycle;niveau_eleve;niveau_precedent";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LigneOndeEcole {
@@ -18,6 +18,10 @@ pub struct LigneOndeEcole {
     /// Codes de niveau de la classe (CE1, CE2…).
     pub niveaux: Vec<String>,
     pub cycle: Option<u8>,
+    /// Niveau de l'élève : saisi, ou celui de la classe quand elle n'en a qu'un.
+    pub niveau_eleve: Option<String>,
+    /// Niveau de l'année précédente (passage de niveau), quand il est connu.
+    pub niveau_precedent: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +50,8 @@ pub fn controler(lignes: &[LigneOndeEcole]) -> Vec<Anomalie> {
         }
         if l.niveaux.is_empty() {
             v.push(Anomalie { ligne: n, code: "niveau_absent" });
+        } else if l.niveau_eleve.is_none() {
+            v.push(Anomalie { ligne: n, code: "niveau_eleve_absent" });
         }
     }
     v
@@ -78,6 +84,8 @@ pub fn rendre_csv(lignes: &[LigneOndeEcole]) -> String {
             champ(&l.classe),
             champ(&l.niveaux.join("+")),
             cycle,
+            champ(l.niveau_eleve.as_deref().unwrap_or("")),
+            champ(l.niveau_precedent.as_deref().unwrap_or("")),
         ];
         out.push_str(&cols.join(";"));
         out.push('\n');
@@ -99,6 +107,8 @@ mod tests {
             classe: "CE1-CE2".into(),
             niveaux: vec!["CE1".into(), "CE2".into()],
             cycle: Some(2),
+            niveau_eleve: Some("CE2".into()),
+            niveau_precedent: Some("CE1".into()),
         }
     }
 
@@ -106,7 +116,7 @@ mod tests {
     fn rendu_et_entete() {
         let csv = rendre_csv(&[l(Some("123456789AB"))]);
         assert_eq!(csv.lines().next().unwrap(), ENTETE);
-        assert_eq!(csv.lines().nth(1).unwrap(), "123456789AB;Durand;Léa;2018-04-02;F;CE1-CE2;CE1+CE2;2");
+        assert_eq!(csv.lines().nth(1).unwrap(), "123456789AB;Durand;Léa;2018-04-02;F;CE1-CE2;CE1+CE2;2;CE2;CE1");
         assert_eq!(rendre_csv(&[]), format!("{ENTETE}\n"));
     }
 

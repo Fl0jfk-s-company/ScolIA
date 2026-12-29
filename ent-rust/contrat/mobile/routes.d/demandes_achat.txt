@@ -10,3 +10,5 @@ POST /comptabilite/achats/demandes/{id}/refuser
 POST /comptabilite/achats/demandes/{id}/renvoyer
 POST /comptabilite/achats/demandes/{id}/annuler
 GET /comptabilite/achats/categories
+# Demande partagée d'une discipline (CGA-314) : ajouter sa ligne à la demande d'un collègue (ou à la sienne).
+POST /comptabilite/achats/demandes/{id}/lignes

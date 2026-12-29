@@ -44,6 +44,7 @@ struct EcranBulletins: View {
                     .buttonStyle(.plain)
                 }
             }
+            SectionAppelEcoleFamille(modele: modele, eleveId: eleveId)
             PhotosFamilleEcole(modele: modele, eleveId: eleveId)
             // Livret du premier degré : la section n'apparaît que s'il y a une période validée.
             Chargeur(modele: modele, cle: "livret-\(eleveId)", charger: {

@@ -793,6 +793,10 @@ pub fn router() -> Router<AppState> {
         .route("/eleves/{id}/repas/droits", get(droits_repas_eleve))
         .route("/ecoles", get(list_ecoles_e0).post(poser_ecole_e0))
         .route("/ecoles/classes/{classe}/cahier-journal/{jour}", get(lire_cahier_journal_e2).put(ecrire_cahier_journal_e2))
+        .route("/ecoles/classes/{classe}/cahier-journal-pdf", get(cahier_journal_pdf_e2))
+        .route("/ecoles/classes/{classe}/niveaux-eleves", get(lire_niveaux_eleves_e4).put(poser_niveaux_eleves_e4))
+        .route("/ecoles/{site}/rythmes", post(poser_rythme_ecole_e1))
+        .route("/ecoles/famille/appels/{eleve}", get(appels_famille_e1))
         .route("/ecoles/cahier-journal/{id}/viser", post(viser_cahier_journal_e2))
         .route("/ecoles/cahier-journal/{id}/rouvrir", post(rouvrir_cahier_journal_e2))
         .route("/ecoles/famille/livret/{eleve}", get(livret_famille_e3))
@@ -1131,6 +1135,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::comptabilite_regie::routes());
     let r = r.merge(crate::comptabilite_notes_frais::routes());
     let r = r.merge(crate::comptabilite_recurrences::routes());
+    let r = r.merge(crate::comptabilite_complements::routes());
     // Socle 49 (paie et personnel) : routes `/rh/*` (`paie_rh.rs`).
     let r = r.merge(crate::paie_rh::routes());
     let r = r.merge(crate::comptabilite_pieces::routes());
@@ -1342,6 +1347,7 @@ pub fn router() -> Router<AppState> {
     // Socle 49 (paie), RH19c : écritures comptables en brouillard : `paie_rh19c.rs`.
     let r = r.merge(crate::paie_rh19c::routes());
     let r = r.merge(crate::paie_virements::routes());
+    let r = r.merge(crate::paie_complements::routes());
     #[cfg(feature = "labo")]
     let r = r
         .route("/labo/bootstrap", post(labo_bootstrap))
@@ -14883,6 +14889,95 @@ async fn absences_ecole_e1(
     Ok(Json(state.ent.ecole_absences_compter(session.etablissement_id, &session.role, id, jour).await.map_err(map_db)?))
 }
 
+#[derive(Debug, Deserialize)]
+struct DuAuEcoleQuery {
+    du: NaiveDate,
+    au: NaiveDate,
+}
+
+async fn lire_niveaux_eleves_e4(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(classe): Path<Uuid>,
+) -> Result<Json<Vec<ent_db::NiveauEleve>>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_niveaux_eleves_lire_for_actor(session.etablissement_id, &session.role, session.user_id, classe)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+struct NiveauEleveSaisi {
+    eleve_id: Uuid,
+    niveau_id: Uuid,
+}
+
+#[derive(Debug, Deserialize)]
+struct NiveauxElevesBody {
+    niveaux: Vec<NiveauEleveSaisi>,
+}
+
+async fn poser_niveaux_eleves_e4(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(classe): Path<Uuid>,
+    Json(b): Json<NiveauxElevesBody>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let niveaux: Vec<(Uuid, Uuid)> = b.niveaux.iter().map(|n| (n.eleve_id, n.niveau_id)).collect();
+    state
+        .ent
+        .ecole_niveaux_eleves_poser_for_actor(session.etablissement_id, &session.role, session.user_id, classe, &niveaux)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn poser_rythme_ecole_e1(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(site): Path<Uuid>,
+    Json(b): Json<ent_db::RythmeSaisi>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    state
+        .ent
+        .ecole_rythme_poser_for_actor(session.etablissement_id, &session.role, session.user_id, site, b)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn appels_famille_e1(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(eleve): Path<Uuid>,
+    Query(q): Query<DuAuEcoleQuery>,
+) -> Result<Json<Vec<ent_db::AppelFamille>>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_appels_famille_for_actor(session.etablissement_id, session.user_id, &session.role, eleve, q.du, q.au)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn cahier_journal_pdf_e2(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(classe): Path<Uuid>,
+    Query(q): Query<DuAuEcoleQuery>,
+) -> Result<Response, (StatusCode, String)> {
+    let pdf = state
+        .ent
+        .ecole_cahier_journal_pdf_for_actor(session.etablissement_id, &session.role, session.user_id, classe, q.du, q.au)
+        .await
+        .map_err(map_db)?;
+    attachment_response(pdf, "cahier-journal.pdf", "application/pdf")
+}
+
 // ── Socle 50, lot E50-2 : cahier journal ─────────────────────────────────────────────────────────────────────
 
 async fn lire_cahier_journal_e2(
@@ -14928,7 +15023,7 @@ async fn rouvrir_cahier_journal_e2(
     session: EntSession,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ent_db::PageCahierJournal>, (StatusCode, String)> {
-    Ok(Json(state.ent.ecole_cahier_journal_rouvrir_for_actor(session.etablissement_id, &session.role, id).await.map_err(map_db)?))
+    Ok(Json(state.ent.ecole_cahier_journal_rouvrir_for_actor(session.etablissement_id, &session.role, session.user_id, id).await.map_err(map_db)?))
 }
 
 // ── Socle 50, lot E50-3 : livret scolaire du premier degré ───────────────────────────────────────────────────
@@ -15055,7 +15150,7 @@ async fn rouvrir_livret_e3(
     Path((annee, eleve, periode)): Path<(Uuid, Uuid, String)>,
 ) -> Result<Json<ent_db::LivretPeriode>, (StatusCode, String)> {
     Ok(Json(
-        state.ent.ecole_livret_rouvrir_for_actor(session.etablissement_id, &session.role, annee, eleve, &periode).await.map_err(map_db)?,
+        state.ent.ecole_livret_rouvrir_for_actor(session.etablissement_id, &session.role, session.user_id, annee, eleve, &periode).await.map_err(map_db)?,
     ))
 }
 
@@ -15158,6 +15253,10 @@ struct ConventionCommuneBody {
     libelle: String,
     avec_naissance: bool,
     avec_regime: bool,
+    #[serde(default)]
+    avec_cantine: bool,
+    #[serde(default)]
+    avec_periscolaire: bool,
     actif: bool,
 }
 
@@ -15178,6 +15277,8 @@ async fn poser_convention_commune_e6(
                     libelle: b.libelle,
                     avec_naissance: b.avec_naissance,
                     avec_regime: b.avec_regime,
+                    avec_cantine: b.avec_cantine,
+                    avec_periscolaire: b.avec_periscolaire,
                     actif: b.actif,
                 },
             )

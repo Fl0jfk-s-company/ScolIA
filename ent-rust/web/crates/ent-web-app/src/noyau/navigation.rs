@@ -95,6 +95,8 @@ pub const RECRUTEMENT_RH: &str = "/web/rh/recrutement";
 pub const ENTRETIENS_RH: &str = "/web/rh/entretiens";
 /// Déclarations sociales nominatives (socle 49, RH17) : `paie.dsn.generer` ou `paie.dsn.deposer`.
 pub const DSN_PAIE: &str = "/web/paie/dsn";
+pub const ORGANISMES_PAIE: &str = "/web/paie/organismes";
+pub const GARANTIES_PAIE: &str = "/web/paie/garanties";
 /// Santé et sécurité au travail (socle 49, RH-W6) : réservées à `rh.sst.gerer`.
 pub const SANTE_SECURITE_RH: &str = "/web/rh/sante-securite";
 pub const MISSIONS_PERSONNEL: &str = "/web/personnels/missions";
@@ -576,6 +578,8 @@ pub const REGIE_AVANCES: &str = "/web/comptabilite/regie";
 /// Socle 48 (CG6b) : notes de frais des agents (droits `achats.demander`, `achats.valider`, `comptabilite.saisir`…).
 pub const NOTES_FRAIS: &str = "/web/comptabilite/notes-frais";
 pub const ACHATS_RECURRENTS: &str = "/web/comptabilite/recurrences";
+/// Socle 48 (compléments) : contrôles, devises, analytique, dossier des procédures.
+pub const COMPTA_COMPLEMENTS: &str = "/web/comptabilite/complements";
 /// Socle 48 (CG7b) : trésorerie (droits `tresorerie.*`).
 pub const TRESORERIE: &str = "/web/comptabilite/tresorerie";
 /// Socle 25 (P1a à P1c) : caisse de guichet, enveloppes de l'accueil et remises de chèques (droits `facturation.*`).
@@ -1536,6 +1540,32 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.personnel && (moteur.peut_generer_dsn() || moteur.peut_deposer_dsn()) {
         v.push(entree("DSN", DSN_PAIE, NomIcone::Agenda));
     }
+    if droits.personnel && moteur.a("paie.payer") {
+        v.push(entree(
+            "Paiement des organismes",
+            ORGANISMES_PAIE,
+            NomIcone::Agenda,
+        ));
+    }
+    if droits.personnel
+        && [
+            "rh.parametrer",
+            "rh.dossier.lire",
+            "rh.dossier.gerer",
+            "rh.rapports",
+            "rh.sst.gerer",
+            "paie.variables.gerer",
+            "paie.iban.valider",
+        ]
+        .iter()
+        .any(|a| moteur.a(a))
+    {
+        v.push(entree(
+            "Garanties du personnel",
+            GARANTIES_PAIE,
+            NomIcone::Personne,
+        ));
+    }
     if droits.personnel && (moteur.peut_lire_calculs_paie() || moteur.peut_calculer_paie()) {
         v.push(entree(
             "Arrêts et congés payés (paie)",
@@ -2453,6 +2483,24 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Achats récurrents",
             ACHATS_RECURRENTS,
+            NomIcone::Salle,
+        ));
+    }
+    if [
+        "achats.demander",
+        "comptabilite.lire",
+        "comptabilite.parametrer",
+        "budget.voter",
+        "fournisseurs.gerer",
+        "fournisseurs.iban.valider",
+        "paiements_fournisseurs.preparer",
+    ]
+    .iter()
+    .any(|c| moteur.a_etablissement(c))
+    {
+        v.push(entree(
+            "Contrôles comptables",
+            COMPTA_COMPLEMENTS,
             NomIcone::Salle,
         ));
     }

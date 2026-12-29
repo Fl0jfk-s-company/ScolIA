@@ -127,6 +127,15 @@ public struct CreerDemandeAchatBody: Codable, Equatable, Sendable {
     }
 }
 
+/// Ajout d'un article à une demande partagée d'une discipline (ou à la sienne).
+public struct AjouterLigneAchatBody: Codable, Equatable, Sendable {
+    public let ligne: LigneDemandeAchatBody
+    public init(ligne: LigneDemandeAchatBody) { self.ligne = ligne }
+}
+
+/// La réponse (partage de la demande) n'est pas affichée : l'écran relit le détail.
+struct IgnoreAchat: Decodable {}
+
 struct DecisionAchatBody: Codable { let motif: String? }
 
 public extension Module {
@@ -256,6 +265,14 @@ public enum DemandesAchat {
         return CreerDemandeAchatBody(objet: o, fournisseurSuggere: v(fournisseur), lieuLivraison: v(lieu), justification: v(justification), lignes: [LigneDemandeAchatBody(designation: des, quantite: q, puHtCentimes: p, categorieCode: cat)])
     }
 
+    /// La ligne saisie, ou `nil` tant que la saisie est incomplète.
+    public static func ligne(designation: String, quantite: String, prixHt: String, categorie: String?) -> AjouterLigneAchatBody? {
+        let d = designation.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !d.isEmpty, d.count <= maxObjet, let q = Int(quantite.trimmingCharacters(in: .whitespaces)), (1...maxQuantite).contains(q),
+              let p = centimes(prixHt), p > 0, let cat = categorie, !cat.isEmpty else { return nil }
+        return AjouterLigneAchatBody(ligne: LigneDemandeAchatBody(designation: d, quantite: q, puHtCentimes: p, categorieCode: cat))
+    }
+
     public static func questionSoumettre(_ d: DemandeAchat) -> String { "Soumettre la demande \(d.numero) (\(euros(d.totalTtcCentimes)) TTC) à validation ?" }
     public static func questionAnnuler(_ d: DemandeAchat) -> String { "Annuler la demande \(d.numero) ?" }
     public static func questionValider(_ d: DemandeAchat) -> String { "Valider la demande \(d.numero) (\(euros(d.totalTtcCentimes)) TTC) ?" }
@@ -284,6 +301,10 @@ public extension ApiClient {
 
     func soumettreDemandeAchat(_ id: String, cle: String? = nil) async throws -> DemandeAchatDetail {
         try decoder(try await envoyer("POST", "/comptabilite/achats/demandes/\(seg(id))/soumettre", corps: Data("{}".utf8), cle: cle))
+    }
+
+    func ajouterLigneAchat(_ id: String, _ corps: AjouterLigneAchatBody, cle: String? = nil) async throws {
+        let _: IgnoreAchat = try decoder(try await envoyer("POST", "/comptabilite/achats/demandes/\(seg(id))/lignes", corps: try Self.encodeur.encode(corps), cle: cle))
     }
 
     private func decider(_ id: String, _ geste: String, _ motif: String?, _ cle: String?) async throws -> DemandeAchatDetail {

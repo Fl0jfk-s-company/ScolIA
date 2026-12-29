@@ -175,6 +175,12 @@ pub struct BilanPassagesQuotidiens {
     pub voyages_rappels_relances: usize,
     /// Incohérences accord / usage nouvellement détectées (socle 18, lot FO5 ; FRM-214).
     pub incoherences_accords: usize,
+    /// Avis de fin de période d'essai d'apprentissage proche (socle 51, PBA-195).
+    pub essais_apprentissage_alertes: usize,
+    /// Avis d'échéance de dérogation pour travaux réglementés (socle 51, PBA-228).
+    pub derogations_alertes: usize,
+    /// Rappels de campagne SOLTéA à la direction (socle 51, PBA-256).
+    pub rappels_soltea: usize,
     /// Étapes en échec (journalisées ; l'étape suivante et l'établissement suivant sont traités).
     pub erreurs: usize,
 }
@@ -201,6 +207,9 @@ impl BilanPassagesQuotidiens {
         self.regie_relances += autre.regie_relances;
         self.voyages_rappels_relances += autre.voyages_rappels_relances;
         self.incoherences_accords += autre.incoherences_accords;
+        self.essais_apprentissage_alertes += autre.essais_apprentissage_alertes;
+        self.derogations_alertes += autre.derogations_alertes;
+        self.rappels_soltea += autre.rappels_soltea;
         self.erreurs += autre.erreurs;
     }
 }
@@ -482,6 +491,34 @@ impl PgEnt {
             Err(e) => {
                 b.erreurs += 1;
                 tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : relances de la régie d'avances en échec");
+            }
+        }
+        // Socle 51 : fin d'essai d'apprentissage proche (PBA-195) et dérogations qui arrivent à échéance (PBA-228).
+        let jour_etab = match jour {
+            Some(j) => Ok(j),
+            None => self.aujourdhui_etablissement(etab).await,
+        };
+        if let Ok(j) = jour_etab {
+            match self.apprentissage_essais_alerter(etab, j).await {
+                Ok(n) => b.essais_apprentissage_alertes += n,
+                Err(e) => {
+                    b.erreurs += 1;
+                    tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : avis de fin d'essai en échec");
+                }
+            }
+            match self.taxe_rappel_passage(etab, j).await {
+                Ok(n) => b.rappels_soltea += n,
+                Err(e) => {
+                    b.erreurs += 1;
+                    tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : rappel de campagne SOLTéA en échec");
+                }
+            }
+            match self.derogations_alerter(etab, j).await {
+                Ok(n) => b.derogations_alertes += n,
+                Err(e) => {
+                    b.erreurs += 1;
+                    tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : échéances de dérogation en échec");
+                }
             }
         }
         for (famille, compteur) in [

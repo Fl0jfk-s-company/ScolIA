@@ -99,6 +99,7 @@ fn organisme(rubrique: &str) -> Organisme {
         | rub::FORMATION
         | rub::DIALOGUE_SOCIAL
         | rub::CPF_CDD
+        | rub::CONTRIBUTION_RUPTURE
         | rub::CSG_DEDUCTIBLE
         | rub::CSG_NON_DEDUCTIBLE
         | rub::CRDS

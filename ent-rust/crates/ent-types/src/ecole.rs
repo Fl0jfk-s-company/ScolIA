@@ -62,6 +62,30 @@ pub struct AppelEcoleDto {
     pub cloture: bool,
     pub lignes: Vec<LigneAppelEcoleDto>,
     pub attendus: Vec<Uuid>,
+    /// Élèves en sortie scolaire sur la demi-journée : ils ne sont pas absents (socle 42).
+    #[serde(default)]
+    pub en_sortie: Vec<Uuid>,
+    /// Élèves remis à une personne pendant la demi-journée (socle 14).
+    #[serde(default)]
+    pub departs: Vec<DepartEcoleDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DepartEcoleDto {
+    pub eleve_id: Uuid,
+    pub heure: NaiveTime,
+    /// `sortie_anticipee`, `rendez_vous`, `maladie_famille` ou `autre`.
+    pub motif: String,
+}
+
+/// Une demi-journée d'appel vue par la famille (`GET /ecoles/famille/appels/{eleve}`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppelFamilleDto {
+    pub jour: NaiveDate,
+    pub demi_journee: String,
+    pub statut: String,
+    pub heure_arrivee: Option<NaiveTime>,
+    pub motif: String,
 }
 
 /// Ligne envoyée à `POST /ecoles/appels/{id}/lignes`.
@@ -99,6 +123,8 @@ pub struct PageCahierJournalDto {
     pub jour: NaiveDate,
     pub visee: bool,
     pub entrees: Vec<EntreeCahierJournalDto>,
+    #[serde(default)]
+    pub peut_viser: bool,
 }
 
 /// Position d'un élève dans un domaine du livret.
@@ -119,6 +145,8 @@ pub struct LivretPeriodeDto {
     pub positions: Vec<PositionLivretDto>,
     pub appreciation: Option<String>,
     pub vise: bool,
+    #[serde(default)]
+    pub peut_viser: bool,
 }
 
 /// Une période visée du livret, telle que la famille la lit : des libellés, aucun identifiant d'agent.
@@ -154,6 +182,16 @@ pub struct ExportOndeDto {
     pub nb_lignes: usize,
     pub anomalies: Vec<AnomalieOndeDto>,
     pub csv: String,
+    #[serde(default)]
+    pub effectifs_niveaux: Vec<(String, usize)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NiveauEleveDto {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub niveau_id: Option<Uuid>,
 }
 
 /// Liste à destination de la commune.
@@ -264,6 +302,10 @@ pub struct ConventionCommuneDto {
     pub libelle: String,
     pub avec_naissance: bool,
     pub avec_regime: bool,
+    #[serde(default)]
+    pub avec_cantine: bool,
+    #[serde(default)]
+    pub avec_periscolaire: bool,
     pub actif: bool,
 }
 

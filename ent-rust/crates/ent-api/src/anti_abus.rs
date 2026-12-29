@@ -336,6 +336,8 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
         // Maître d'apprentissage (socle 51, PBA9) : jeton de 256 bits dans l'adresse ; seau par IP.
         "/apprentissage/maitre/{jeton}" => r("MAITRE_ACCUEIL", Some(Quota::new(60, 300)), None, None),
         "/apprentissage/maitre/{jeton}/assiduite" => r("MAITRE_ASSIDUITE", Some(Quota::new(60, 300)), None, None),
+        "/apprentissage/maitre/{jeton}/informations" => r("MAITRE_INFORMATIONS", Some(Quota::new(60, 300)), None, None),
+        "/apprentissage/maitre/{jeton}/attestations" => r("MAITRE_ATTESTATION", Some(Quota::new(10, 300)), None, None),
         "/apprentissage/maitre/{jeton}/livret" => r("MAITRE_LIVRET", Some(Quota::new(60, 300)), None, None),
         "/apprentissage/maitre/{jeton}/visites" => r("MAITRE_VISITES", Some(Quota::new(60, 300)), None, None),
         "/apprentissage/maitre/{jeton}/visites/{id}/confirmer" => r("MAITRE_VISITE_CONFIRMER", Some(Quota::new(30, 300)), None, None),

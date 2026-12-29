@@ -464,6 +464,7 @@ impl PgEnt {
         b: &TarifForceBody,
     ) -> Result<(), EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationReductions).await?;
+        self.exiger_pas_de_conflit(etab, actor, role, b.eleve_id).await?;
         annee_valide(&b.annee_scolaire)?;
         if !(1..=100_000_000).contains(&b.montant_annuel_centimes) {
             return Err(invalide("montant hors limites (pour la gratuité, accordez un geste de 100 %)"));

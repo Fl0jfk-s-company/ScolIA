@@ -1651,6 +1651,8 @@ const PUBLIQUES: &[(&str, &str)] = &[
     // journalisé, débit limité) fait foi ; l'établissement vient du jeton ; même réponse 404 pour tout lien refusé.
     ("GET", "/apprentissage/maitre/{jeton}"),
     ("GET", "/apprentissage/maitre/{jeton}/assiduite"),
+    ("GET", "/apprentissage/maitre/{jeton}/informations"),
+    ("POST", "/apprentissage/maitre/{jeton}/attestations"),
     ("GET", "/apprentissage/maitre/{jeton}/livret"),
     ("POST", "/apprentissage/maitre/{jeton}/livret"),
     ("GET", "/apprentissage/maitre/{jeton}/visites"),

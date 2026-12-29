@@ -88,7 +88,8 @@ impl PgEnt {
             return Ok(false);
         }
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
-        Self::tient_la_classe(&mut tx, etablissement_id, user_id, classe_id, jour).await
+        Ok(Self::tient_la_classe(&mut tx, etablissement_id, user_id, classe_id, jour).await?
+            || Self::dirige_la_classe(&mut tx, etablissement_id, user_id, classe_id).await?)
     }
 
     /// Contrôle de portée : détenteur de `tout` d'établissement, ou professeur affecté à la classe ce jour-là
@@ -105,7 +106,50 @@ impl PgEnt {
         if !est_prof(role) {
             return if Self::peut_etablissement(role, tout) { Ok(()) } else { Err(EntDbError::Forbidden) };
         }
-        if Self::tient_la_classe(tx, etab, user_id, classe_id, jour).await? {
+        // Le directeur d'école (souvent professeur) voit et supplée toutes les classes de son école (E50-0).
+        if Self::tient_la_classe(tx, etab, user_id, classe_id, jour).await?
+            || Self::dirige_la_classe(tx, etab, user_id, classe_id).await?
+        {
+            Ok(())
+        } else {
+            Err(EntDbError::Forbidden)
+        }
+    }
+
+    /// La personne est-elle le directeur déclaré (`ent_ecole_profil.directeur_user_id`) de l'école de cette classe ?
+    pub(crate) async fn dirige_la_classe(
+        tx: &mut TenantTx<'_>,
+        etab: Uuid,
+        user_id: Uuid,
+        classe_id: Uuid,
+    ) -> Result<bool, EntDbError> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM public.ent_classe c
+                              JOIN public.ent_ecole_profil p
+                                ON p.etablissement_id = c.etablissement_id AND p.site_id = c.site_id
+                             WHERE c.etablissement_id = $1 AND c.id = $2 AND p.directeur_user_id = $3)",
+        )
+        .bind(etab)
+        .bind(classe_id)
+        .bind(user_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(db)
+    }
+
+    /// Droit `ecole.diriger` rattaché au directeur déclaré : viser et rouvrir le cahier journal et le livret d'une
+    /// classe de son école, comme un détenteur de `tout` sur l'établissement.
+    pub(crate) async fn exiger_visa_ecole(
+        tx: &mut TenantTx<'_>,
+        etab: Uuid,
+        role: &str,
+        user_id: Uuid,
+        classe_id: Uuid,
+        tout: Action,
+    ) -> Result<(), EntDbError> {
+        if Self::peut_etablissement(role, tout)
+            || (est_prof(role) && Self::dirige_la_classe(tx, etab, user_id, classe_id).await?)
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)

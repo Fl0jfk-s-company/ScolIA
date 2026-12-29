@@ -42,6 +42,17 @@ pub(crate) async fn vider_achats(ent: &PgEnt, etab: Uuid) {
     let mut c = ent.pool_verif().acquire().await.unwrap();
     sqlx::query("SET session_replication_role = replica").execute(&mut *c).await.unwrap();
     for t in [
+        "ent_cg_demande_contributeur",
+        "ent_cg_collision_levee",
+        "ent_cg_declaration_interet",
+        "ent_cg_suppleant",
+        "ent_cg_iban_attestation",
+        "ent_cg_paiement_reglage",
+        "ent_cg_avis_paiement",
+        "ent_cg_revue_mensuelle",
+        "ent_cg_montant_devise",
+        "ent_cg_regle_analytique",
+        "ent_cg_dossier_procedures",
         "ent_cg_lecture_validee",
         "ent_cg_lecture_controle",
         "ent_cg_lecture_champ",

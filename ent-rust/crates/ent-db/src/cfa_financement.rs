@@ -319,8 +319,13 @@ pub(crate) async fn heures_conn(
         );
         debut = fin + chrono::Duration::days(1);
     }
+    // CPB-62 : les minutes manquées pendant une fermeture du centre ne sont pas imputées à l'apprenti.
     let (manquees,): (i64,) = sqlx::query_as(
-        "SELECT COALESCE(SUM(minutes_manquees), 0)::bigint FROM ent_asd_demi_journee WHERE etablissement_id = $1 AND eleve_id = $2 AND jour = ANY($3)",
+        "SELECT COALESCE(SUM(minutes_manquees), 0)::bigint FROM ent_asd_demi_journee d \
+          WHERE d.etablissement_id = $1 AND d.eleve_id = $2 AND d.jour = ANY($3) AND NOT EXISTS ( \
+                SELECT 1 FROM ent_apprentissage_info_employeur i JOIN ent_apprentissage_contrat c \
+                    ON c.etablissement_id = i.etablissement_id AND c.id = i.contrat_id \
+                 WHERE i.etablissement_id = $1 AND c.eleve_id = $2 AND i.nature = 'fermeture' AND d.jour BETWEEN i.du AND i.au)",
     )
     .bind(etab)
     .bind(eleve)
@@ -328,11 +333,24 @@ pub(crate) async fn heures_conn(
     .fetch_one(&mut *conn)
     .await
     .map_err(db)?;
+    // PBA-179 : heures de formation à distance déclarées sur la période.
+    let (distance,): (i64,) = sqlx::query_as(
+        "SELECT COALESCE(SUM(h.minutes), 0)::bigint FROM ent_apprentissage_heures_distance h \
+           JOIN ent_apprentissage_contrat c ON c.etablissement_id = h.etablissement_id AND c.id = h.contrat_id \
+          WHERE h.etablissement_id = $1 AND c.eleve_id = $2 AND h.jour BETWEEN $3 AND $4",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(du)
+    .bind(au)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
     let prevues = centre.len() as i64 * i64::from(r.minutes_par_jour);
     Ok(Heures {
         jours_centre: centre.len() as i32,
         minutes_prevues: prevues,
-        minutes_realisees: (prevues - manquees).max(0),
+        minutes_realisees: (prevues - manquees).max(0) + distance,
     })
 }
 

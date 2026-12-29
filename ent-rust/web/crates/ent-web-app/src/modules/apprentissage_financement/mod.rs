@@ -62,7 +62,7 @@ pub fn PageApprentissageFinancement() -> impl IntoView {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
             Some(Ok(_)) if !droits.get().personnel => view! { <AccesRefuse message="Cette page est réservée au personnel."/> }.into_any(),
-            Some(Ok(_)) => view! { <Factures/><Baremes/><Contrats/><suivi::Reclamations/><suivi::SansEmployeur/><suivi::Exports/> }.into_any(),
+            Some(Ok(_)) => view! { <Factures/><Baremes/><Contrats/><suivi::Reclamations/><suivi::SansEmployeur/><suivi::CentreEmployeur/><suivi::Exports/> }.into_any(),
         }}
     }
 }
@@ -347,7 +347,7 @@ fn Contrats() -> impl IntoView {
                     view! { <Selection id="cfa-choix" libelle="Contrat" valeur=choisi options=options/> }.into_any()
                 }
             }}
-            {move || Uuid::parse_str(&choisi.get()).ok().map(|id| view! { <Dossier contrat=id/><suivi::Recaps contrat=id/> })}
+            {move || Uuid::parse_str(&choisi.get()).ok().map(|id| view! { <Dossier contrat=id/><suivi::Recaps contrat=id/><suivi::SuiviEmployeur contrat=id/> })}
         </section>
     }
 }

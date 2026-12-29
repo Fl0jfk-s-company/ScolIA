@@ -42,6 +42,7 @@ import fr.scolia.mobile.core.DemandeAchat
 import fr.scolia.mobile.core.DemandesAchat
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.Lecture
+import fr.scolia.mobile.core.ajouterLigneAchat
 import fr.scolia.mobile.core.annulerDemandeAchat
 import fr.scolia.mobile.core.categoriesAchat
 import fr.scolia.mobile.core.creerDemandeAchat
@@ -181,6 +182,70 @@ private fun NouvelleDemande(modele: AppModele, onCreee: (DemandeAchat) -> Unit) 
     }
 }
 
+/** Ajouter un article à un brouillon, le sien ou la demande partagée d'un collègue : le serveur juge qui le peut. */
+@Composable
+private fun AjouterArticle(modele: AppModele, demande: String, onAjoute: () -> Unit) {
+    val client = modele.client!!
+    val portee = rememberCoroutineScope()
+    var ouvert by remember { mutableStateOf(false) }
+    var designation by remember { mutableStateOf("") }
+    var quantite by remember { mutableStateOf("1") }
+    var prix by remember { mutableStateOf("") }
+    var categorie by remember { mutableStateOf<String?>(null) }
+    var erreur by remember { mutableStateOf<String?>(null) }
+    var envoi by remember { mutableStateOf(false) }
+    if (!ouvert) {
+        OutlinedButton(onClick = { ouvert = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("achat-ligne-ouvrir")) { Text("Ajouter un article") }
+        return
+    }
+    val corps = DemandesAchat.ligne(designation, quantite, prix, categorie)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OutlinedTextField(designation, { designation = it.take(DemandesAchat.MAX_OBJET) }, label = { Text("Article") }, modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(quantite, { quantite = it.filter(Char::isDigit).take(4) }, label = { Text("Quantité") }, modifier = Modifier.weight(1f))
+            OutlinedTextField(prix, { prix = it.take(12) }, label = { Text("Prix HT unitaire (€)") }, modifier = Modifier.weight(1f))
+        }
+        Chargeur("achats-categories-ligne", modele::sessionPerdue, { directe(DemandesAchat.categoriesChoisissables(client.categoriesAchat())) }) { cats, _ ->
+            cats.forEach { c ->
+                Column(Modifier.fillMaxWidth().clickable { categorie = c.code }) {
+                    Ligne((if (categorie == c.code) "● " else "○ ") + c.libelle, c.code)
+                }
+            }
+        }
+        MessageErreur(erreur)
+        Button(
+            enabled = corps != null && !envoi,
+            modifier = Modifier.heightIn(min = 48.dp).testTag("achat-ligne-ajouter"),
+            onClick = {
+                val b = corps ?: return@Button
+                envoi = true
+                portee.launch {
+                    erreur = null
+                    try {
+                        modele.cles.executer(DemandesAchat.intention("ligne", demande, "${b.ligne.designation}/${b.ligne.quantite}/${b.ligne.puHtCentimes}")) { k ->
+                            client.ajouterLigneAchat(demande, b, k)
+                        }
+                        ouvert = false
+                        onAjoute()
+                    } catch (x: ErreurApi.NonAuthentifie) {
+                        modele.sessionPerdue()
+                    } catch (x: ErreurApi.AppliTropAncienne) {
+                        MiseAJour.exiger(x.message)
+                    } catch (x: kotlinx.coroutines.CancellationException) {
+                        throw x
+                    } catch (x: ErreurApi.HorsLigne) {
+                        erreur = DemandesAchat.MESSAGE_COUPURE
+                    } catch (x: Exception) {
+                        erreur = x.message
+                    } finally {
+                        envoi = false
+                    }
+                }
+            },
+        ) { Text("Ajouter") }
+    }
+}
+
 @Composable
 private fun DetailAchat(modele: AppModele, d: DemandeAchat, aValider: Boolean, onRetour: () -> Unit, onInfo: (String) -> Unit) {
     val client = modele.client!!
@@ -200,6 +265,9 @@ private fun DetailAchat(modele: AppModele, d: DemandeAchat, aValider: Boolean, o
             .forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
         Titre("Lignes")
         det.lignes.forEach { l -> Ligne(l.designation, "${l.quantite} × ${DemandesAchat.euros(l.puHtCentimes)} HT", DemandesAchat.euros(l.totalHtCentimes)) }
+        if (!aValider && DemandesAchat.soumettable(x)) {
+            AjouterArticle(modele, x.id, onAjoute = { version++ })
+        }
         val alertes = DemandesAchat.alertes(det.controles)
         if (alertes.isNotEmpty()) {
             Titre("Contrôles")

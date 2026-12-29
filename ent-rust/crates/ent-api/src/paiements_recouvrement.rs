@@ -28,7 +28,9 @@ pub fn routes() -> Router<AppState> {
         .route("/paiements/credits", get(credits).post(creer_credit))
         .route("/paiements/credits/reprise", post(reprise))
         .route("/paiements/credits/dormants", post(dormants))
+        .route("/paiements/credits/{id}/validation", post(valider_credit))
         .route("/paiements/credits/{id}/remboursement", post(demander))
+        .route("/paiements/bourses-a-verser", get(bourses_a_verser).post(verser_bourse))
         .route("/paiements/remboursements", get(remboursements))
         .route("/paiements/remboursements/{id}/validation", post(valider))
         .route("/paiements/remboursements/{id}/remise", post(remettre))
@@ -168,6 +170,38 @@ async fn dormants(
         .marquer_credits_dormants_for_actor(se.etablissement_id, se.user_id, &se.role, b.foyer_id)
         .await
         .map(Json)
+        .map_err(map_db)
+}
+
+async fn valider_credit(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<CreditDto>> {
+    s.ent
+        .valider_credit_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn bourses_a_verser(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<BourseAVerserDto>>> {
+    s.ent
+        .bourses_a_verser_for_actor(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn verser_bourse(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<VerserBourseBody>,
+) -> Res<(StatusCode, Json<Uuid>)> {
+    s.ent
+        .verser_bourse_for_actor(se.etablissement_id, se.user_id, &se.role, &b)
+        .await
+        .map(|id| (StatusCode::CREATED, Json(id)))
         .map_err(map_db)
 }
 

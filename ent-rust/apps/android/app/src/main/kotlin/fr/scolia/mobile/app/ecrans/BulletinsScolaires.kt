@@ -76,6 +76,7 @@ fun EcranBulletins(modele: AppModele, eleveId: String? = null) {
 @Composable
 private fun ListeBulletins(modele: AppModele, eleveId: String, prenom: String?, ouvrir: (String) -> Unit) {
     val client = modele.client!!
+    SectionAppelEcoleFamille(modele, eleveId)
     Chargeur("bulletins-$eleveId", modele::sessionPerdue, {
         Lecture(BulletinsScolaires.ordonner(client.bulletinsEleve(eleveId)), false, System.currentTimeMillis())
     }) { bulletins, _ ->

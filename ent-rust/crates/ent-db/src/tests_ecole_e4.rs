@@ -40,7 +40,7 @@ async fn export_onde_effectifs_admissions_radiations_et_journal() {
 
     // Effectifs au 2090-11-01 : Léa et Tom ; l'en-tête est versionné et chaque classe n'apparaît qu'une fois par élève.
     let e = ent.ecole_onde_exporter_for_actor(etab, "direction", user, s, "effectifs", j("2090-11-01"), j("2090-11-01")).await.unwrap();
-    assert_eq!(e.version, "scolia-onde-1");
+    assert_eq!(e.version, "scolia-onde-2");
     assert_eq!(e.nb_lignes, 2);
     assert!(e.csv.starts_with("ine;nom;prenom;"));
     // Effectifs après le départ de Tom : Léa seule.

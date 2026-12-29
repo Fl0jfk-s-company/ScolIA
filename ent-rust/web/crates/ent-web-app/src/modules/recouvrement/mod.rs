@@ -152,6 +152,10 @@ pub fn PageRecouvrement() -> impl IntoView {
         version.get();
         async { session::client().credits_registre().await }
     });
+    let bourses = LocalResource::new(move || {
+        version.get();
+        async { session::client().bourses_a_verser().await }
+    });
     view! {
         <Title text="Recouvrement et remboursements"/>
         <EnTetePage titre="Recouvrement et remboursements"
@@ -185,6 +189,32 @@ pub fn PageRecouvrement() -> impl IntoView {
             </section>
         })}
         <FormulaireCredit ecriture=ecriture/>
+        {move || bourses.get().and_then(|r| r.ok()).filter(|b| !b.is_empty()).map(|b| view! {
+            <section class="pile" aria-labelledby="rec-bourses">
+                <h2 id="rec-bourses" class="vs-section-titre">"Bourses à verser aux familles"</h2>
+                {b.into_iter().map(|x| {
+                    let (source, nature, sans_foyer) = (x.source_id, x.nature.clone(), x.foyer_id.is_none());
+                    let verser = move || {
+                        let nature = nature.clone();
+                        ecriture.lancer(async move {
+                            session::client().bourse_verser(&nature, source).await?;
+                            Ok("Crédit créé : une seconde personne le valide.".to_string())
+                        });
+                    };
+                    view! {
+                        <div class="pile carte" role="group" aria-label=x.libelle.clone()>
+                            <p><strong>{x.eleve.clone()}</strong>{format!(" — {} — {}", x.libelle, euros(x.montant_centimes))}</p>
+                            {if sans_foyer {
+                                view! { <p class="texte-attenue">"Bénéficiaire incertain : saisissez le crédit à la main sur le bon foyer."</p> }.into_any()
+                            } else {
+                                view! { <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
+                                    on_click=Callback::new(move |_| verser())>"Porter au crédit de la famille"</Bouton> }.into_any()
+                            }}
+                        </div>
+                    }
+                }).collect_view()}
+            </section>
+        })}
         {move || match credits.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des crédits…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| credits.refetch())/> }.into_any(),
@@ -343,7 +373,14 @@ fn FormulaireCredit(ecriture: Ecriture) -> impl IntoView {
 #[component]
 fn CarteCredit(c: CreditDto, ecriture: Ecriture) -> impl IntoView {
     let id = c.id;
-    let a_du_reste = c.reste_centimes > 0;
+    let attend = c.attend_second_regard;
+    let a_du_reste = c.reste_centimes > 0 && !attend;
+    let valider = move || {
+        ecriture.lancer(async move {
+            let c = session::client().credit_valider(id).await?;
+            Ok(format!("Crédit n° {} validé.", c.numero))
+        });
+    };
     let demander = move |mode: &'static str| {
         ecriture.lancer(async move {
             let r = session::client().remboursement_demander(id, mode).await?;
@@ -356,6 +393,13 @@ fn CarteCredit(c: CreditDto, ecriture: Ecriture) -> impl IntoView {
                 {format!(" — {} — {} sur {}", c.libelle_origine, euros(c.reste_centimes), euros(c.montant_centimes))}
                 {c.dormant_depuis.map(|d| format!(" — dormant depuis le {}", d.format("%d/%m/%Y")))}</p>
             {c.motif.clone().map(|m| view! { <p class="texte-attenue">{m}</p> })}
+            {attend.then(|| view! {
+                <p>"Saisi à la main : une seconde personne le valide avant toute imputation ou remboursement."</p>
+                <div class="rangee">
+                    <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
+                        on_click=Callback::new(move |_| valider())>"Valider ce crédit (second regard)"</Bouton>
+                </div>
+            })}
             {c.remboursements.into_iter().map(|r| view! { <LigneRemboursement r=r ecriture=ecriture/> }).collect_view()}
             {a_du_reste.then(|| view! {
                 <div class="rangee">

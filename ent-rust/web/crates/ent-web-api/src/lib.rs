@@ -83,6 +83,7 @@ pub mod competences_c8a;
 mod competences_suivi;
 mod comptabilite;
 mod comptabilite_achats;
+mod comptabilite_complements;
 mod comptabilite_notes_frais;
 mod comptabilite_pieces;
 mod comptabilite_recurrences;
@@ -285,6 +286,7 @@ mod postbac_bts;
 mod postbac_cpge;
 mod postbac_crous;
 mod prevention;
+pub use prevention::{SourceFaitApi, TypeIncidentFaitApi};
 mod reglages;
 mod structure_l4;
 mod structure_lieux;
@@ -357,6 +359,7 @@ mod paie_rh_suite;
 mod paie_rh_suivi;
 mod paie_rh_temps;
 mod paie_virements;
+mod paie_complements;
 mod periscolaire;
 mod periscolaire_regles;
 mod periscolaire_services;
@@ -510,7 +513,7 @@ pub use dossier_annuel::{
     TYPES_EVENEMENT_DOSSIER,
 };
 pub use droits_moteur::DroitEffectif;
-pub use ecole::{lien_livret_ecole_pdf, lien_livret_famille_pdf};
+pub use ecole::{lien_cahier_journal_pdf, lien_livret_ecole_pdf, lien_livret_famille_pdf};
 pub use ecole_photos::lien_photo_classe;
 pub use edt_publication::bloquants_de;
 pub use edt_s2::RapportImportEdtApi;
@@ -665,13 +668,13 @@ pub use accueil_public::{
     adresse_export_portes_ouvertes, adresse_planning_portes_ouvertes, ClientAccueilPublic,
 };
 pub use apprentissage_calendrier::{CalendrierAlternanceApi, JourAlternanceApi};
-pub use apprentissage_financement::{
+pub use apprentissage_financement::{ReglageEmployeurApi, SuiviEmployeurApi, 
     AFacturerApi, BaremeNpecApi, CertificatRealisationApi, DossierFinancementApi, EcheanceCfaApi,
     FacturationGroupeeApi, FactureCfaApi, LigneRecapApi, MaintienCfaApi, RecapEmployeurApi,
     ReclamationCfaApi, ReglageFinancementApi, RetenueApi, SansEmployeurApi,
 };
 pub use apprentissage_imports::{EcartImportApi, LigneImportApi, LigneImportEnvoi};
-pub use apprentissage_maitre::{
+pub use apprentissage_maitre::{InfoEmployeurApi, 
     AccueilMaitreApi, EntretienMaitreApi, LigneLivretMaitreApi, LigneSemaineApi,
     SaisieLivretMaitre, SemaineMaitreApi, VisiteMaitreApi,
 };
@@ -679,11 +682,11 @@ pub use apprentissage_mineurs::{
     AptitudeJeune, AtelierReglementeApi, CibleAtelierApi, ConformiteAtelier, InscritAtelierApi,
     PersonneInterneApi,
 };
-pub use apprentissage_qualite::{
+pub use apprentissage_qualite::{lien_campagne_entreprises, lien_remerciement_taxe, 
     BilanTaxeApi, ConvocationInstanceApi, HabilitationTaxeApi, ParticipantPerfectionnementApi,
     ReunionPerfectionnementApi, VersementTaxeApi,
 };
-pub use apprentissage_suivi::{
+pub use apprentissage_suivi::{AccompagnementApi, ContratASignerApi, SignatureTitulaireApi, 
     AlerteApprentissage, AnneeOptionApi, CalendrierOptionApi, ContactEmployeurApi, ContratSuiviApi,
     DerogationTravaux, DesignationMaitre, EchangeCfa, EcheanceDerogation,
     EmployeurApprentissageApi, EssaiApprentissage, ExportCfa, GroupeOptionApi, IndicateurPublieApi,
@@ -737,6 +740,8 @@ pub use ent_types::dossier_droits_parents::{
 };
 pub use ent_types::echanges_ecrans as types_echanges;
 pub use ent_types::ecole::{
+    NiveauEleveDto as NiveauEleveApi,
+    AppelFamilleDto as AppelFamilleApi, DepartEcoleDto as DepartEcoleApi,
     AppelEcoleDto as AppelEcoleApi, ClasseNiveauDto as ClasseNiveauApi,
     ConventionCommuneDto as ConventionCommuneApi, EcoleProfilDto as EcoleProfilApi,
     EcoleProfilSaisiDto as EcoleProfilSaisiApi, EntreeCahierJournalDto as EntreeCahierJournalApi,
@@ -820,13 +825,11 @@ pub use postbac_bts::{
     MonModeBts, MonStageBts, PonderationBts, PonderationLigneBts, SessionPrepareeBts,
     StageControleBts, SynchroCcfBts, TableauBts,
 };
-pub use postbac_cpge::{
-    adresse_attestation_cpge, adresse_liste_universite, adresse_mon_planning_colleur,
+pub use postbac_cpge::{adresse_attestation_cpge, adresse_liste_universite, adresse_mon_planning_colleur,
     adresse_mon_planning_cpge, adresse_planning_colloscope, ApercuMasseApi, AttestationCpgeApi,
     ConcoursApi, LigneMasseApi, LigneUniversiteApi, ListeUniversiteApi, MaColleApi,
-    MonColloscopeApi, SaisieMasse, TransmissionApi,
-};
-pub use postbac_crous::{
+    MonColloscopeApi, SaisieMasse, TransmissionApi, EvaluationLiableApi, MatiereCollesApi};
+pub use postbac_crous::{lien_justificatif_crous, 
     BoursierSuiviApi, MaDemandeBourseApi, MonDossierBourseApi, MonInformationBourseApi,
     PersonneBourseApi, ReglageBourseApi, ResumeListeCrousApi,
 };

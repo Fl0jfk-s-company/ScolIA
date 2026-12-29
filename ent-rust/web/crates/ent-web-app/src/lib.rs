@@ -456,6 +456,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("comptabilite/contrats") view=modules::comptabilite_achats::PageContrats/>
                         <Route path=path!("comptabilite/factures") view=modules::comptabilite_factures::PageFactures/>
                         <Route path=path!("comptabilite/notes-frais") view=modules::comptabilite_notes_frais::PageNotesFrais/>
+                        <Route path=path!("comptabilite/complements") view=modules::comptabilite_complements::PageComplementsCompta/>
                         <Route path=path!("comptabilite/recurrences") view=modules::comptabilite_recurrences::PageRecurrences/>
                         <Route path=path!("comptabilite/paiements") view=modules::comptabilite_factures::PagePaiements/>
                         <Route path=path!("comptabilite/pieces") view=modules::comptabilite_pieces::PagePieces/>
@@ -601,6 +602,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("rh/recrutement") view=modules::rh_recrutement::PageRecrutement/>
                         <Route path=path!("rh/entretiens") view=modules::rh_entretiens::PageEntretiens/>
                         <Route path=path!("paie/dsn") view=modules::paie_dsn::PageDsn/>
+                        <Route path=path!("paie/organismes") view=modules::paie_complements::PageOrganismesPaie/>
+                        <Route path=path!("paie/garanties") view=modules::paie_complements::PageGarantiesPaie/>
                         <Route path=path!("sante/accidents") view=modules::sante_accidents::PageAccidents/>
                         <Route path=path!("sante/module") view=modules::sante_module::PageModuleSante/>
                         <Route path=path!("sante/journal") view=modules::sante_journal::PageJournalSante/>

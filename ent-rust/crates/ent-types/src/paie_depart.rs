@@ -26,6 +26,15 @@ pub struct EtablirSoldeBody {
     /// Indemnité de rupture légale ou conventionnelle ; absente : le minimum légal.
     #[serde(default)]
     pub indemnite_rupture_centimes: Option<i64>,
+    /// Montant dû par la convention collective ou l'accord ; sert à séparer la part supra-légale. Absent : le légal.
+    #[serde(default)]
+    pub indemnite_conventionnelle_centimes: Option<i64>,
+    /// Le salarié a droit à une pension de retraite : l'indemnité de rupture conventionnelle est alors entièrement soumise.
+    #[serde(default)]
+    pub droit_pension_retraite: bool,
+    /// Rémunération brute de l'année civile précédente (plafond d'exonération d'impôt) ; absente : lue aux bulletins.
+    #[serde(default)]
+    pub remuneration_annuelle_precedente_centimes: Option<i64>,
     /// Salaire de référence plus favorable que celui des bulletins (arrêt maladie, primes annuelles) ; jamais abaissé.
     #[serde(default)]
     pub salaire_reference_centimes: Option<i64>,
@@ -57,6 +66,12 @@ pub struct SoldeSortieDto {
     pub preavis_centimes: i64,
     pub cp_jours_precedents_milli: i64,
     pub cp_jours_en_cours_milli: i64,
+    /// Part de l'indemnité exonérée de cotisations mais soumise à la CSG et à la CRDS (supra-légale).
+    pub part_csg_seule_centimes: i64,
+    /// Part de l'indemnité soumise à cotisations (au-delà de l'exonération).
+    pub part_soumise_centimes: i64,
+    /// Assiette de la contribution patronale sur la rupture (rupture conventionnelle, mise à la retraite).
+    pub contribution_assiette_centimes: i64,
     /// Ce que ScolIA ne calcule pas et qui reste à faire.
     pub avertissements: Vec<String>,
 }

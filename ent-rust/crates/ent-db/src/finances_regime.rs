@@ -527,6 +527,11 @@ pub(crate) async fn regulariser_regime_annee(
     }
     // La bourse ne se déduit que de la restauration et de l'internat restant dus (R-F14) : un avoir de régime qui les
     // réduit réduit d'autant la bourse déjà posée (clé propre à l'état : `d{déjà crédité}`, rejeu neutre).
+    // Une reprise de bourse (montant positif : trop-déduit repris) diminue d'autant la bourse nette à replafonner.
+    for b in bourses.iter().filter(|b| b.total > 0) {
+        let e = plafond_bourse.entry(b.foyer_id).or_insert(0);
+        *e = plus(*e, moins(b.total, b.deja_credite)?)?;
+    }
     for b in &bourses {
         // une bourse est une déduction : le reste est positif
         let reste = moins(b.deja_credite, b.total)?;

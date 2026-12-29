@@ -46,6 +46,7 @@ pub const INDICATEURS_PI4: &[(&str, &[&str])] = &[
     ("finances.encaisse", &["mois", "annee"]),
     ("finances.recouvrement", &["mois", "annee"]),
     ("finances.impayes_anciennete", &["mois", "annee"]),
+    ("finances.charges", &["mois", "annee"]),
     ("discipline.punitions", &["mois", "annee"]),
     ("discipline.sanctions", &["mois", "annee"]),
     ("discipline.incidents", &["mois", "annee"]),
