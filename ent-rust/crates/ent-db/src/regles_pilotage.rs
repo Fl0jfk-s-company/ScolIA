@@ -202,15 +202,60 @@ async fn exclus(conn: &mut PgConnection, etab: Uuid, regle: Uuid, jour: NaiveDat
 }
 
 async fn gel_en_cours(conn: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<Option<GelReglesDto>, EntDbError> {
-    let l: Option<(String, NaiveDate)> = sqlx::query_as(
-        "SELECT motif, jusqu_au FROM ent_auto_gel WHERE etablissement_id = $1 AND leve_le IS NULL AND jusqu_au >= $2 ORDER BY jusqu_au DESC LIMIT 1",
+    let l: Option<(String, NaiveDate, bool, bool, bool)> = sqlx::query_as(
+        "SELECT motif, jusqu_au, gel_relances, gel_rappels, gel_resumes FROM ent_auto_gel
+          WHERE etablissement_id = $1 AND leve_le IS NULL AND jusqu_au >= $2 ORDER BY jusqu_au DESC LIMIT 1",
     )
     .bind(etab)
     .bind(jour)
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(l.map(|(motif, jusqu_au)| GelReglesDto { motif, jusqu_au }))
+    Ok(l.map(|(motif, jusqu_au, relances, rappels, resumes)| GelReglesDto { motif, jusqu_au, relances, rappels, resumes }))
+}
+
+/// Famille d'un envoi automatique, pour la suspension générale : `relances`, `rappels`, `resumes`, ou aucune (tout le
+/// reste part toujours).
+const FAMILLE_ENVOI: &str = "CASE WHEN e.kind LIKE '%relance%' OR e.kind = 'cdi.pret_en_retard' THEN 'relances'
+      WHEN e.kind LIKE '%rappel%' THEN 'rappels'
+      WHEN e.kind LIKE '%resume%' OR e.kind = 'bilan_cycle' THEN 'resumes' END";
+
+/// Met de côté (`retenu`) les envois échus que la suspension en cours couvre. Appelé avant chaque passage d'envoi.
+pub(crate) async fn retenir_envois_geles(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    maintenant: chrono::DateTime<Utc>,
+) -> Result<u64, EntDbError> {
+    let r = sqlx::query(&format!(
+        "UPDATE ent_notification_envoi e SET statut = 'retenu', motif = 'gel_general'
+          WHERE e.etablissement_id = $1 AND e.statut = 'en_attente' AND e.planifie_pour <= $2
+            AND EXISTS (SELECT 1 FROM ent_auto_gel g
+                         WHERE g.etablissement_id = e.etablissement_id AND g.leve_le IS NULL
+                           AND g.jusqu_au >= ent_aujourdhui_etab($1)
+                           AND (g.gel_relances AND ({FAMILLE_ENVOI}) = 'relances'
+                             OR g.gel_rappels AND ({FAMILLE_ENVOI}) = 'rappels'
+                             OR g.gel_resumes AND ({FAMILLE_ENVOI}) = 'resumes'))"
+    ))
+    .bind(etab)
+    .bind(maintenant)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(r.rows_affected())
+}
+
+async fn envois_retenus(conn: &mut PgConnection, etab: Uuid) -> Result<EnvoisRetenusDto, EntDbError> {
+    let (relances, rappels, resumes): (i64, i64, i64) = sqlx::query_as(&format!(
+        "SELECT count(*) FILTER (WHERE ({FAMILLE_ENVOI}) = 'relances'),
+                count(*) FILTER (WHERE ({FAMILLE_ENVOI}) = 'rappels'),
+                count(*) FILTER (WHERE ({FAMILLE_ENVOI}) = 'resumes')
+           FROM ent_notification_envoi e WHERE e.etablissement_id = $1 AND e.statut = 'retenu'"
+    ))
+    .bind(etab)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(EnvoisRetenusDto { relances, rappels, resumes })
 }
 
 async fn noms(conn: &mut PgConnection, etab: Uuid, ids: &[Uuid]) -> Result<HashMap<Uuid, String>, EntDbError> {
@@ -272,6 +317,7 @@ impl PgEnt {
         }
         regles.sort_by_key(|a| std::cmp::Reverse(a.0));
         let gel = gel_en_cours(&mut tx, etab, jour).await?;
+        let retenus = envois_retenus(&mut tx, etab).await?;
         let niveaux: Vec<String> = sqlx::query_scalar("SELECT code FROM (SELECT code, ordre::int AS rang FROM ent_niveau WHERE etablissement_id = $1 AND actif
              UNION ALL SELECT niveau, 100000 FROM ent_classe WHERE etablissement_id = $1 AND niveau_id IS NULL AND archivee_le IS NULL AND niveau IS NOT NULL) t
              GROUP BY code ORDER BY min(rang), code")
@@ -294,6 +340,7 @@ impl PgEnt {
             niveaux,
             regles: regles.into_iter().map(|r| r.1).collect(),
             gel,
+            retenus,
             peut_creer,
             peut_valider,
         })
@@ -556,18 +603,47 @@ impl PgEnt {
             if !(1..=14).contains(&g.jours) || !["deuil", "evenement_grave", "greve", "fermeture", "autre"].contains(&g.motif.as_str()) {
                 return Err(invalide("Motif de la liste et durée de 1 à 14 jours."));
             }
-            sqlx::query("INSERT INTO ent_auto_gel (id, etablissement_id, motif, jusqu_au, pose_par) VALUES ($1,$2,$3,$4,$5)")
+            sqlx::query(
+                "INSERT INTO ent_auto_gel (id, etablissement_id, motif, jusqu_au, pose_par, gel_relances, gel_rappels, gel_resumes)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+            )
                 .bind(Uuid::new_v4())
                 .bind(etab)
                 .bind(&g.motif)
                 .bind(jour + Duration::days(i64::from(g.jours) - 1))
                 .bind(actor)
+                .bind(g.relances)
+                .bind(g.rappels)
+                .bind(g.resumes)
                 .execute(&mut *tx)
                 .await
                 .map_err(ecriture)?;
         }
         tx.commit().await.map_err(db)?;
         Ok(())
+    }
+
+    /// Décide du sort des envois retenus : `liberer` (ils repartent au prochain passage) ou `abandonner`. Refusé tant
+    /// que la suspension est en cours, sauf pour les abandonner.
+    pub async fn regles_envois_retenus(&self, etab: Uuid, actor: Uuid, role: &str, liberer: bool) -> Result<u64, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::AutomatismesValider).await?;
+        let jour = self.aujourdhui_etablissement(etab).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if liberer && gel_en_cours(&mut tx, etab, jour).await?.is_some() {
+            return Err(conflit("La suspension est en cours : levez-la avant de libérer les envois."));
+        }
+        let statut = if liberer { "en_attente" } else { "annule" };
+        let r = sqlx::query(
+            "UPDATE ent_notification_envoi SET statut = $2, motif = CASE WHEN $2 = 'annule' THEN 'gel_abandonne' END
+              WHERE etablissement_id = $1 AND statut = 'retenu'",
+        )
+        .bind(etab)
+        .bind(statut)
+        .execute(&mut *tx)
+        .await
+        .map_err(ecriture)?;
+        tx.commit().await.map_err(db)?;
+        Ok(r.rows_affected())
     }
 
     pub async fn regles_balayer_partout(&self) -> Result<usize, EntDbError> {

@@ -3,7 +3,7 @@
 
 use ent_types::regles::*;
 use ent_web_ui::{
-    AccesRefuse, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, TonEtat,
+    AccesRefuse, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, TonEtat,
     Variante,
 };
 use leptos::prelude::*;
@@ -81,6 +81,7 @@ fn Contenu(p: PageReglesDto, ecriture: Ecriture) -> impl IntoView {
     let vide = p.regles.is_empty();
     view! {
         {(valider && (!vide || p.gel.is_some())).then(|| view! { <Gel gel=p.gel.clone() ecriture=ecriture/> })}
+        {valider.then(|| view! { <Retenus retenus=p.retenus suspendu=p.gel.is_some() ecriture=ecriture/> })}
         {vide.then(|| view! { <EtatVide titre="Aucune règle" message="Rien n'est automatisé par des règles dans cet établissement."/> })}
         <ul class="per-liste">
             {p.regles.into_iter().map(|r| view! { <Carte r=r valider=valider creer=creer ecriture=ecriture/> }).collect_view()}
@@ -165,22 +166,54 @@ fn Gel(gel: Option<GelReglesDto>, ecriture: Ecriture) -> impl IntoView {
     }
     let motif = RwSignal::new("evenement_grave".to_string());
     let jours = RwSignal::new("7".to_string());
+    let relances = RwSignal::new(true);
+    let rappels = RwSignal::new(true);
+    let resumes = RwSignal::new(true);
     view! {
         <details class="per-carte">
             <summary>"Suspendre toutes les règles"</summary>
+            <p class="texte-attenue">
+                "La sécurité des élèves, les codes de connexion et les messages écrits par une personne partent toujours. Cochez les envois automatiques à retenir."
+            </p>
+            <Case id="gel-relances" libelle="Relances" coche=relances/>
+            <Case id="gel-rappels" libelle="Rappels" coche=rappels/>
+            <Case id="gel-resumes" libelle="Résumés" coche=resumes/>
             <Selection id="gel-motif" libelle="Motif" valeur=motif options=MOTIFS.iter().map(|m| (m.0.to_string(), m.1.to_string())).collect()/>
             <ChampTexte id="gel-jours" libelle="Nombre de jours (14 au plus)" valeur=jours genre="number"/>
             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                 let m = motif.get_untracked();
                 let j = jours.get_untracked().trim().parse::<u16>().unwrap_or(0);
+                let f = [relances.get_untracked(), rappels.get_untracked(), resumes.get_untracked()];
                 ecriture.lancer(async move {
-                    session::client().regles_geler(Some((&m, j))).await?;
+                    session::client().regles_geler(Some((&m, j, f))).await?;
                     Ok("Toutes les règles sont suspendues.".to_string())
                 });
             })>"Suspendre toutes les règles"</Bouton>
         </details>
     }
     .into_any()
+}
+
+/// Envois retenus par la suspension : à libérer une fois levée, ou à abandonner.
+#[component]
+fn Retenus(retenus: EnvoisRetenusDto, suspendu: bool, ecriture: Ecriture) -> impl IntoView {
+    let total = retenus.relances + retenus.rappels + retenus.resumes;
+    (total > 0).then(|| view! {
+        <div class="per-carte">
+            <p><strong>{format!("Envois retenus : {total}")}</strong></p>
+            <p>{format!("Relances : {} · rappels : {} · résumés : {}", retenus.relances, retenus.rappels, retenus.resumes)}</p>
+            {(!suspendu).then(|| view! {
+                <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async {
+                    session::client().regles_envois_retenus(true).await?;
+                    Ok("Les envois repartent au prochain passage.".to_string())
+                }))>"Les envoyer"</Bouton>
+            })}
+            <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async {
+                session::client().regles_envois_retenus(false).await?;
+                Ok("Envois abandonnés.".to_string())
+            }))>"Les abandonner"</Bouton>
+        </div>
+    })
 }
 
 #[component]

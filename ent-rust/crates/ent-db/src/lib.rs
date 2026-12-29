@@ -1138,7 +1138,7 @@ pub mod regles_auto;
 pub mod regles_auto_db;
 pub mod regles_controles;
 pub mod regles_bilan;
-mod regles_pilotage;
+pub(crate) mod regles_pilotage;
 pub mod periscolaire;
 pub mod periscolaire_soir;
 pub mod periscolaire_suites;

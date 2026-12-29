@@ -1183,8 +1183,9 @@ impl Expediteur {
         tx.commit().await.map_err(db)?;
         bilan.interrompus = perimes.rows_affected() as usize;
 
-        // 2. Réclamation atomique des envois échus.
+        // 2. Réclamation atomique des envois échus, après mise de côté de ceux que la suspension générale couvre.
         let mut claim = TenantTx::begin(&self.pool, etab).await.map_err(db)?;
+        crate::regles_pilotage::retenir_envois_geles(&mut claim, etab, maintenant).await?;
         let lot: Vec<EnvoiReclame> = sqlx::query_as(
             "UPDATE ent_notification_envoi e
                 SET statut = 'envoi', tentative_le = $1

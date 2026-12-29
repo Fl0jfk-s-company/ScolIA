@@ -66,6 +66,20 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "accueil.registre",
+        14,
+        "Anonymisation du registre des visiteurs",
+        3600,
+        false,
+    ),
+    t(
+        "achats.passage",
+        44,
+        "Achats récurrents et relances des demandes",
+        3600,
+        true,
+    ),
+    t(
         "afaire.rapprochement",
         29,
         "Rapprochement des à-faire",
@@ -125,6 +139,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         "comptes.relances_activation",
         28,
         "Rappel des comptes invités jamais activés (trois puis dix jours après), fermeture des invitations sans suite",
+        3600,
+        false,
+    ),
+    t(
+        "conservation.purges",
+        27,
+        "Purges de conservation et alertes d'accès",
         3600,
         false,
     ),
@@ -200,6 +221,20 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "documents.analyse",
+        7,
+        "Analyse antivirus des pièces déposées",
+        60,
+        false,
+    ),
+    t(
+        "documents.envois_lots",
+        7,
+        "Envois de documents par lot",
+        30,
+        true,
+    ),
+    t(
         "droits.echeances",
         27,
         "Alertes avant l'échéance des demandes de droits",
@@ -228,6 +263,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "espaces.passage",
+        17,
+        "Espaces de travail : propositions, purge et analyse des fichiers",
+        60,
+        false,
+    ),
+    t(
         "evaluations.mises_en_ligne",
         21,
         "Mises en ligne programmées des bulletins",
@@ -240,6 +282,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         "Publications automatiques des évaluations",
         300,
         true,
+    ),
+    t(
+        "finances.facturation",
+        43,
+        "Passe de facturation (brouillons et relances proposées)",
+        3600,
+        false,
     ),
     t("formulaires.avis", 18, "Avis de publication et relances des formulaires", 3600, true),
     t(
@@ -278,6 +327,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "inscriptions.rdv_reconfirmations",
+        3,
+        "Reconfirmation et purge des rendez-vous d'inscription",
+        3600,
+        true,
+    ),
+    t(
         "internat.rappels",
         41,
         "Rappels d'appel de l'internat",
@@ -307,6 +363,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         "Expédition des notifications",
         300,
         true,
+    ),
+    t(
+        "paie.heures_dsn",
+        15,
+        "Heures constatées, file DSN et rattrapages",
+        300,
+        false,
     ),
     t(
         "personnel.echeances",
@@ -430,6 +493,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t("visio.passage", 33, "Rappels des rendez-vous en visio et fermeture des salles dépassées", 60, true),
+    t(
+        "visio.purge",
+        33,
+        "Purge des données de visio",
+        86400,
+        false,
+    ),
     t(
         "voyages.passages_quotidiens",
         42,

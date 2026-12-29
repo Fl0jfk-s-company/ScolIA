@@ -264,9 +264,30 @@ async fn pilotage_des_regles_recette_simulation_passage_exclusion_et_gel() {
     c.ent.regle_exclure(c.etab, autre, "direction", regle, eleve, None, true).await.unwrap();
     assert_eq!(c.ent.regles_balayer(c.etab).await.unwrap(), 0);
     c.ent.regle_exclure(c.etab, autre, "direction", regle, eleve, None, false).await.unwrap();
-    c.ent.regles_geler(c.etab, autre, "direction", Some(&GelReglesBody { motif: "deuil".into(), jours: 2 })).await.unwrap();
+    c.ent.regles_geler(c.etab, autre, "direction", Some(&GelReglesBody { motif: "deuil".into(), jours: 2, relances: true, rappels: true, resumes: true })).await.unwrap();
     assert_eq!(c.ent.regles_balayer(c.etab).await.unwrap(), 0);
+    // Les envois automatiques sont retenus ; l'alerte de sécurité, elle, reste à partir.
+    for kind in ["rdv_rappel", "absence_constatee"] {
+        sqlx::query(
+            "INSERT INTO ent_notification_envoi
+                (id, etablissement_id, destinataire_user_id, canal, kind, titre, corps, cle_dedup, planifie_pour, source_type, source_id)
+             VALUES ($1,$2,$3,'email',$4,'T','C',$4, now() - interval '1 minute', 'evenement', $1)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(c.etab)
+        .bind(direction)
+        .bind(kind)
+        .execute(c.ent.pool_verif())
+        .await
+        .unwrap();
+    }
+    let mut tx = crate::tenant_tx::TenantTx::begin(c.ent.pool(), c.etab).await.unwrap();
+    assert_eq!(crate::regles_pilotage::retenir_envois_geles(&mut tx, c.etab, chrono::Utc::now()).await.unwrap(), 1);
+    tx.commit().await.unwrap();
+    assert!(c.ent.regles_envois_retenus(c.etab, autre, "direction", true).await.is_err(), "pas pendant la suspension");
     c.ent.regles_geler(c.etab, autre, "direction", None).await.unwrap();
+    assert_eq!(c.ent.regles_page(c.etab, autre, "direction").await.unwrap().retenus.rappels, 1);
+    assert_eq!(c.ent.regles_envois_retenus(c.etab, autre, "direction", false).await.unwrap(), 1);
     // Dernier jour ouvré : les règles n'agissent pas le week-end.
     let ouvre = (0..7).map(|i| jour - chrono::Duration::days(i)).find(|j| crate::discipline_d2::est_ouvre(*j)).unwrap();
     assert!(c.ent.regles_balayer_au(c.etab, ouvre).await.unwrap() > 0);
