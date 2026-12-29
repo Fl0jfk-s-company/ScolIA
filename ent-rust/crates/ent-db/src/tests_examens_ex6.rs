@@ -64,12 +64,28 @@ async fn ex6_emargement_absents_incidents_convocations() {
     ent.examens_emarger_for_actor(etab, prof, "prof", cand, em("absent", None)).await.unwrap();
     let evt: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_metier_event WHERE etablissement_id = $1 AND type = 'examens.absent_epreuve' AND eleve_id = $2").bind(etab).bind(lea).fetch_one(pool).await.unwrap();
     assert_eq!(evt, 1, "l'absent est signalé à la vie scolaire");
+    // Pointé absent deux fois : la vie scolaire n'est prévenue qu'une fois, la famille ne l'est pas par l'ENT.
+    ent.examens_emarger_for_actor(etab, prof, "prof", cand, em("absent", None)).await.unwrap();
+    ent.distributeur(crate::outbox::ConfigDistribution { etablissement: Some(etab), ..Default::default() }).distribuer_tout().await.unwrap();
+    let doublons: i64 = sqlx::query_scalar("SELECT count(*) FROM (SELECT destinataire_user_id FROM ent_notification WHERE etablissement_id = $1 AND kind = 'absence_epreuve_equipe' GROUP BY destinataire_user_id HAVING count(*) > 1) d")
+        .bind(etab).fetch_one(pool).await.unwrap();
+    assert_eq!(doublons, 0, "un seul avis par personne");
+    let avis: Vec<String> = sqlx::query_scalar("SELECT DISTINCT kind FROM ent_notification WHERE etablissement_id = $1 AND kind IN ('absence_epreuve', 'absence_epreuve_equipe') AND created_at > now() - interval '5 minutes'")
+        .bind(etab).fetch_all(pool).await.unwrap();
+    assert_eq!(avis, ["absence_epreuve_equipe"], "vie scolaire seule prévenue");
     assert!(conflit(ent.examens_sortie_for_actor(etab, prof, "prof", cand, Sortie { heure: None, copie_rendue: true, abandon: false }).await), "un absent ne sort pas");
     ent.examens_emarger_for_actor(etab, adm, "administratif", cand, em("retard", Some(Utc::now() - Duration::minutes(10)))).await.unwrap();
     ent.examens_sortie_for_actor(etab, prof, "prof", cand, Sortie { heure: None, copie_rendue: true, abandon: false }).await.unwrap();
     let l = ent.examens_appel_salle_for_actor(etab, adm, "administratif", salle).await.unwrap().into_iter().find(|l| l.candidat_id == cand).unwrap();
     assert_eq!(l.statut.as_deref(), Some("retard"));
     assert!(l.copie_rendue && l.sortie_le.is_some() && l.arrive_le.is_some());
+    // Le retard admis réglé (60 minutes par défaut) signale une arrivée trop tardive.
+    let debuter = |m: i32| sqlx::query("UPDATE ent_exa_epreuve SET debut = now() - make_interval(mins => $2) WHERE id = (SELECT epreuve_id FROM ent_exa_salle WHERE id = $1)").bind(salle).bind(m).execute(pool);
+    for (minutes, attendu) in [(30, false), (180, true)] {
+        debuter(minutes).await.unwrap();
+        let l = ent.examens_appel_salle_for_actor(etab, adm, "administratif", salle).await.unwrap().into_iter().find(|l| l.candidat_id == cand).unwrap();
+        assert_eq!(l.retard_hors_delai, attendu, "{minutes}");
+    }
     // Revenir à absent efface la sortie.
     ent.examens_emarger_for_actor(etab, adm, "administratif", cand, em("absent", None)).await.unwrap();
     let l = ent.examens_appel_salle_for_actor(etab, adm, "administratif", salle).await.unwrap().into_iter().find(|l| l.candidat_id == cand).unwrap();

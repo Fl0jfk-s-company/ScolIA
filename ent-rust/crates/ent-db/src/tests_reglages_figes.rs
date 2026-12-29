@@ -298,3 +298,44 @@ async fn un_role_cree_par_l_etablissement_qui_a_le_droit_traite_les_justificatif
         .await;
     assert!(!introuvable(cpe));
 }
+
+#[tokio::test]
+async fn une_demande_d_eleve_non_prise_apres_le_delai_regle_est_en_retard() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, psy) = (cast.etablissement_id, cast.psys[0].user_id);
+    let eleve = eleve_compte(&ent, etab, cast.eleve_lea_id).await;
+    donner(&ent, etab, psy, &["suivi.demande.traiter"]).await;
+    donner(&ent, etab, cast.direction.user_id, &["suivi.parametrer"]).await;
+    // La table est en ajout seul : la demande est posée directement avec sa date d'il y a trois heures.
+    let id = uuid::Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_sui_demande (id, etablissement_id, eleve_id, demandeur_user_id, pour_camarade, destinataire_type, le) \
+         VALUES ($1, $2, $3, $4, false, 'psy', now() - interval '3 hours')",
+    )
+    .bind(id)
+    .bind(etab)
+    .bind(cast.eleve_lea_id)
+    .bind(eleve)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let retard = async || {
+        ent.demandes_file(etab, psy, "psy", true)
+            .await
+            .unwrap()
+            .iter()
+            .any(|l| l.id == id && l.en_retard)
+    };
+    assert!(!retard().await, "48 h par défaut");
+    let mut p = ent
+        .suivi_parametre_lire(etab, cast.direction.user_id, "direction")
+        .await
+        .unwrap();
+    p.delai_reponse_demande_heures = 2;
+    ent.suivi_parametre_ecrire(etab, cast.direction.user_id, "direction", &p)
+        .await
+        .unwrap();
+    assert!(retard().await, "le délai réglé à 2 h est appliqué");
+}

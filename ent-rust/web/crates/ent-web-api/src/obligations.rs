@@ -1,10 +1,7 @@
 //! Contrôle d'honorabilité et listes aux mairies : routes `/obligations…` d'`ent-api`. Le serveur décide de tout.
 
 use chrono::NaiveDate;
-use ent_types::obligations::{
-    AdulteHonorabiliteDto, EnvoiDdfipDto, EnvoiMairieBody, ListeMairieDto, NoterEnvoiDdfipBody,
-    NouvelAdulteBody, ReglageHonorabiliteDto, VerificationHonorabiliteBody,
-};
+use ent_types::obligations::*;
 use uuid::Uuid;
 
 use crate::{ApiClient, ApiError, Methode};
@@ -87,6 +84,85 @@ impl ApiClient {
             Some(corps(b)?),
         )
         .await
+    }
+
+    pub async fn accessibilite_registres(&self) -> Result<Vec<RegistreAccessibiliteDto>, ApiError> {
+        self.appel(Methode::Get, "/obligations/accessibilite", None)
+            .await
+    }
+
+    pub async fn accessibilite_creer(&self, b: &NouveauRegistreBody) -> Result<(), ApiError> {
+        self.obligations_envoyer("/obligations/accessibilite", Some(corps(b)?))
+            .await
+    }
+
+    pub async fn accessibilite_saisir(
+        &self,
+        registre: Uuid,
+        b: &RubriqueAccessibiliteBody,
+    ) -> Result<(), ApiError> {
+        self.obligations_envoyer(
+            &format!("/obligations/accessibilite/{registre}"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn accessibilite_retirer(&self, registre: Uuid) -> Result<(), ApiError> {
+        self.obligations_envoyer(
+            &format!("/obligations/accessibilite/{registre}/retrait"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn accessibilite_pdf(
+        &self,
+        registre: Uuid,
+    ) -> Result<FichierObligationDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/obligations/accessibilite/{registre}/registre.pdf"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn professions(&self, recherche: &str) -> Result<ListePcsDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!(
+                "/obligations/professions?q={}",
+                crate::communication::encoder_requete(recherche)
+            ),
+            None,
+        )
+        .await
+    }
+
+    pub async fn profession_saisir(&self, b: &SaisiePcsBody) -> Result<(), ApiError> {
+        self.obligations_envoyer("/obligations/professions", Some(corps(b)?))
+            .await
+    }
+
+    pub async fn professions_export(&self) -> Result<FichierObligationDto, ApiError> {
+        self.appel(Methode::Get, "/obligations/professions/export.csv", None)
+            .await
+    }
+
+    pub async fn constats_effectifs(&self) -> Result<Vec<ConstatResumeDto>, ApiError> {
+        self.appel(Methode::Get, "/obligations/effectifs", None)
+            .await
+    }
+
+    pub async fn constat_effectifs(&self, id: Uuid) -> Result<ConstatDto, ApiError> {
+        self.appel(Methode::Get, &format!("/obligations/effectifs/{id}"), None)
+            .await
+    }
+
+    pub async fn constat_figer(&self, b: &NouveauConstatBody) -> Result<(), ApiError> {
+        self.obligations_envoyer("/obligations/effectifs", Some(corps(b)?))
+            .await
     }
 
     async fn obligations_envoyer(

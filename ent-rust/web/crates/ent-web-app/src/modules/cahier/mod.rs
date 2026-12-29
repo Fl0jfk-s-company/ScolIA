@@ -24,6 +24,7 @@
 //! `/web/cahier/inspection` — accès d'inspection et journal ; `/web/cahier/inspection/lecture` — lecture de l'inspecteur ;
 //! `/web/cahier/archives` — clôture, archives, exports.
 //! Lot C9 (progressions) : `/web/cahier/progressions`.
+//! Plan de classe (N5) : `/web/cahier/plan-de-classe`.
 //!
 //! Lot C3 (agenda, cahier de l'élève et de la famille) :
 //! * `/web/cahier/agenda` — élève et famille : agenda de la semaine, « ce que j'ai manqué », la semaine, calendrier.
@@ -53,7 +54,10 @@ pub mod modele_c6;
 pub mod modele_c7;
 pub mod modele_c8;
 pub mod modele_c9;
+pub mod modele_plan;
 mod mon_cahier;
+mod pieces_travail;
+mod plan_classe;
 mod prof;
 mod progressions;
 mod rendu;
@@ -76,6 +80,7 @@ pub use inspection::{
     PageInspection, PageLectureInspection, ADRESSE_INSPECTION, ADRESSE_LECTURE_INSPECTION,
 };
 pub use mon_cahier::{PageMonCahier, ADRESSE_MON_CAHIER};
+pub use plan_classe::{PagePlanClasse, ADRESSE_PLAN_CLASSE};
 pub use prof::PageCahier;
 pub use progressions::{PageProgressions, ADRESSE_PROGRESSIONS};
 pub use rendu::{PageRendu, ADRESSE_RENDU};

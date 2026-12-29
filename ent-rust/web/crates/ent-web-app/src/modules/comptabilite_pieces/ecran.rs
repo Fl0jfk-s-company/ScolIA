@@ -157,7 +157,7 @@ fn Deposer(ecriture: Ecriture) -> impl IntoView {
                 <input id="pie-fichier" type="file" accept="application/pdf,image/png,image/jpeg,image/webp,.xml,application/xml,text/xml" node_ref=champ on:change=choisir/>
                 <Selection id="pie-type" libelle="Nature de la pièce" valeur=type_piece options=types/>
                 {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
-                <Bouton en_cours=ecriture.en_cours>"Déposer"</Bouton>
+                <Bouton soumettre=true en_cours=ecriture.en_cours>"Déposer"</Bouton>
             </form>
         </section>
     }

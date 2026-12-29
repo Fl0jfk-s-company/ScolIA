@@ -2200,3 +2200,49 @@ async fn fo2_repondre_valeurs_unites_et_conditions() {
     retirer_parent(&ent, etab, pere).await;
     vider_fo23(&ent, etab).await;
 }
+
+/// IN45/IN46 : avis à l'ouverture, puis relance à ceux qui n'ont pas répondu, sans doublon.
+#[tokio::test]
+async fn fo2_avis_publication_et_relance_des_non_repondants() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    vider_fo23(&ent, etab).await;
+    let (id, _) = publie_oui_non(&ent, etab, dir, "eleve_chaque_titulaire", "Sortie").await;
+    let avis = |motif: &'static str| {
+        let pool = ent.pool_verif().clone();
+        async move {
+            let (n,): (i64,) = sqlx::query_as(
+                "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND kind = 'formulaires.a_remplir' AND titre = $2",
+            )
+            .bind(etab)
+            .bind(motif)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            n
+        }
+    };
+    let vises = ent.frm_avis(etab).await.unwrap() as i64;
+    assert!(vises > 0, "les familles de la classe sont prévenues");
+    assert_eq!(avis("Nouveau formulaire").await, vises);
+    ent.frm_avis(etab).await.unwrap();
+    assert_eq!(avis("Nouveau formulaire").await, vises, "un second passage n'ajoute rien");
+    // La date de publication est figée par la base : la purge la déverrouille le temps de vieillir le formulaire.
+    let mut tx = ent.pool_verif().begin().await.unwrap();
+    sqlx::query("SELECT set_config('ent.purge_etablissement', 'on', true)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE ent_frm_formulaire SET publie_le = now() - interval '10 days', echeance = now() + interval '2 days'
+          WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    ent.frm_avis(etab).await.unwrap();
+    assert_eq!(avis("Formulaire : réponse attendue").await, vises);
+}

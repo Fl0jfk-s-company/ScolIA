@@ -23,6 +23,7 @@ final class EnvoisMobileTests: XCTestCase {
         XCTAssertEqual(MessageATous.erreur(titre: "t", texte: "x", classeChoisie: false, parClasse: true), "Choisissez la classe.")
         XCTAssertNil(MessageATous.erreur(titre: "t", texte: "x", classeChoisie: true, parClasse: true))
         XCTAssertEqual(MessageATous.gestes("en_attente_validation").map(\.0), ["valider", "annuler"])
+        XCTAssertEqual(MessageATous.gestes("en_attente_validation", peutValider: false).map(\.0), ["annuler"])
         XCTAssertTrue(MessageATous.gestes("terminee").isEmpty)
         XCTAssertEqual(["apercu", "en_attente_validation", "terminee"].map(MessageATous.aRelire), [true, true, false])
     }

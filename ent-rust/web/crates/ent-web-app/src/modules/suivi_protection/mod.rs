@@ -19,12 +19,14 @@ pub mod modele;
 pub mod modele_social;
 mod preoccupations;
 mod psychologue;
+pub mod reprise;
 mod veille;
 mod veille_suite;
 pub use demandes::{PageDemandes, PageParler};
 pub use fonds_social::{PageFondsSocial, PageMesAides};
 pub use preoccupations::{PageFilePreoccupations, PagePreoccupations};
 pub use psychologue::{PageCommunications, PagePsychologue};
+pub use reprise::PageReprisePsy;
 pub use veille::PageVeille;
 
 use ent_web_api::{DossierDetailDto, DossierProtectionDto, RetourSaisieDto};

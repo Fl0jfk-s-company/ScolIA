@@ -7652,10 +7652,25 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .bind(jour)
             .fetch_one(&mut *tx)
             .await?;
+        // STG-159 : accueilli au lycée faute de lieu, il suit la classe d'accueil (ou rien).
+        let accueil: Option<(Option<String>,)> = sqlx::query_as(
+            "SELECT c.code FROM ent_stage_accueil_interne a
+               LEFT JOIN ent_classe c ON c.etablissement_id = a.etablissement_id AND c.id = a.classe_id
+              WHERE a.etablissement_id = $1 AND a.eleve_id = $2 AND a.retire_le IS NULL AND $3 BETWEEN a.du AND a.au",
+        )
+        .bind(etablissement_id)
+        .bind(eleve_id)
+        .bind(jour)
+        .fetch_optional(&mut *tx)
+        .await?;
         tx.commit().await?;
         if en_stage {
             return Ok(Vec::new());
         }
+        let (classe, groupes) = match accueil {
+            Some((hote,)) => (hote, Default::default()),
+            None => (classe, groupes),
+        };
         let list = self
             .list_edt_creneaux_jour(etablissement_id, jour)
             .await?

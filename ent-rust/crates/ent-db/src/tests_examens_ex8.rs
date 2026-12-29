@@ -73,6 +73,24 @@ async fn ex8_copies_repartition_anonymat() {
     assert!(refus(ent.examens_copies_repartir_for_actor(etab, adm, "administratif", ep, vec![]).await));
     assert_eq!(ent.examens_copies_repartir_for_actor(etab, adm, "administratif", ep, vec![prof, cpe]).await.unwrap(), 2);
     assert_eq!(ent.examens_copies_repartir_for_actor(etab, adm, "administratif", ep, vec![prof, cpe]).await.unwrap(), 0);
+    let l_avant: Vec<(Uuid, Option<Uuid>)> = ent.examens_copies_for_actor(etab, adm, "administratif", ep).await.unwrap().iter().map(|c| (c.id, c.correcteur_id)).collect();
+    // Règle « pas ses propres élèves » : le professeur ne reçoit pas la copie d'un élève à qui il enseigne.
+    let regle = |v: bool| sqlx::query("INSERT INTO ent_exa_regle (etablissement_id, correction_propres_eleves) VALUES ($1, $2) ON CONFLICT (etablissement_id) DO UPDATE SET correction_propres_eleves = $2").bind(etab).bind(v).execute(pool);
+    regle(false).await.unwrap();
+    let mut refusees = 0;
+    for c in ent.examens_copies_for_actor(etab, adm, "administratif", ep).await.unwrap() {
+        if refus(ent.examens_copie_reaffecter_for_actor(etab, adm, "administratif", c.id, prof).await) {
+            refusees += 1;
+        }
+    }
+    assert!(refusees >= 1, "au moins un des deux élèves est le sien");
+    regle(true).await.unwrap();
+    for c in ent.examens_copies_for_actor(etab, adm, "administratif", ep).await.unwrap() {
+        if l_avant.iter().any(|(id, qui)| *id == c.id && *qui != c.correcteur_id) {
+            let avant = l_avant.iter().find(|x| x.0 == c.id).and_then(|x| x.1).unwrap();
+            ent.examens_copie_reaffecter_for_actor(etab, adm, "administratif", c.id, avant).await.unwrap();
+        }
+    }
     let mienne = ent.examens_mes_copies_for_actor(etab, prof, "prof", ep).await.unwrap();
     let sienne = ent.examens_mes_copies_for_actor(etab, cpe, "cpe", ep).await.unwrap();
     assert_eq!((mienne.len(), sienne.len()), (1, 1));

@@ -60,8 +60,8 @@ pub fn regle_saisie(base: &RegleAsdDto, s: &Saisie) -> Result<RegleAsdDto, Strin
         heure_coupure: NaiveTime::parse_from_str(s.coupure.trim(), "%H:%M")
             .map_err(|_| "Indiquez l'heure qui sépare matin et après-midi.".to_string())?,
         seuil_signalement_demi_journees: entier(&s.signalement, "Signalement", 1, 4)?,
-        delai_consolidation_min: entier(&s.consolidation, "Délai avant l'avis", 0, 240)?,
-        delai_verification_min: entier(&s.verification, "Délai de vérification", 0, 240)?,
+        delai_consolidation_min: entier(&s.consolidation, "Délai avant l'avis", 0, 30)?,
+        delai_verification_min: entier(&s.verification, "Délai de vérification", 1, 240)?,
         seuil_absences_repetees: entier(&s.absences_repetees, "Absences répétées", 1, 100)?,
         seuil_retards: entier(&s.retards, "Retards répétés", 1, 100)?,
         ..base.clone()
@@ -146,7 +146,7 @@ fn Formulaire(regle: RegleAsdDto, recharger: Callback<()>) -> impl IntoView {
             <ChampTexte id="asd-minutes" libelle="Minutes d'absence à partir desquelles elle compte" valeur=minutes genre="number" desactive=lecture_seule/>
             <ChampTexte id="asd-coupure" libelle="Heure qui sépare le matin de l'après-midi" valeur=coupure genre="time" desactive=lecture_seule/>
             <ChampTexte id="asd-signalement" libelle="Signalement à partir de ce nombre de demi-journées non justifiées dans le mois" valeur=signalement genre="number" desactive=lecture_seule aide="La loi impose de signaler à quatre demi-journées : vous pouvez choisir plus tôt, pas plus tard."/>
-            <ChampTexte id="asd-consolidation" libelle="Minutes d'attente avant de prévenir la famille d'une absence" valeur=consolidation genre="number" desactive=lecture_seule/>
+            <ChampTexte id="asd-consolidation" libelle="Minutes d'attente avant de prévenir la famille d'une absence (30 au plus)" valeur=consolidation genre="number" desactive=lecture_seule/>
             <ChampTexte id="asd-verification" libelle="Minutes avant d'alerter sur un élève présent puis absent" valeur=verification genre="number" desactive=lecture_seule/>
             <ChampTexte id="asd-absences" libelle="Absences répétées : à partir de" valeur=absences genre="number" desactive=lecture_seule/>
             <ChampTexte id="asd-retards" libelle="Retards répétés : à partir de" valeur=retards genre="number" desactive=lecture_seule/>

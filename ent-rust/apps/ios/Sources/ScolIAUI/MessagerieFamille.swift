@@ -85,17 +85,31 @@ struct EcranNouveauMessage: View {
 struct VisionneusePiece: View {
     let modele: AppModele
     let piece: MsgPiece
-    @State private var pdf: PDFDocument?
-    @State private var image: UIImage?
-    @State private var texte: String?
-    @State private var erreur: String?
+
+    var body: some View {
+        VisionneuseFichier(modele: modele, nom: piece.nom, mimeType: piece.mimeType ?? "") {
+            try await modele.client!.octetsPieceMessage(piece.id)
+        }
+    }
+}
+
+/// Lecture en mémoire d'un fichier joint (message, travail du cahier) : PDF, image ou texte.
+struct VisionneuseFichier: View {
+    let modele: AppModele
+    let nom: String
+    let mimeType: String
+    let charger: () async throws -> Data
+    @State var pdf: PDFDocument?
+    @State var image: UIImage?
+    @State var texte: String?
+    @State var erreur: String?
 
     var body: some View {
         Group {
             if let p = pdf {
                 VueSurPdf(document: p)
             } else if let i = image {
-                ScrollView { Image(uiImage: i).resizable().scaledToFit().accessibilityLabel(piece.nom) }
+                ScrollView { Image(uiImage: i).resizable().scaledToFit().accessibilityLabel(nom) }
             } else if let t = texte {
                 ScrollView { Text(t).frame(maxWidth: .infinity, alignment: .leading).padding() }
             } else if let e = erreur {
@@ -104,17 +118,17 @@ struct VisionneusePiece: View {
                 ProgressView("Ouverture de la pièce jointe…")
             }
         }
-        .navigationTitle(piece.nom)
+        .navigationTitle(nom)
         .navigationBarTitleDisplayMode(.inline)
         .masqueSiCapture()
-        .task { await charger() }
+        .task { await ouvrir() }
     }
 
     @MainActor
-    private func charger() async {
+    private func ouvrir() async {
         do {
-            let d = try await modele.client!.octetsPieceMessage(piece.id)
-            switch PiecesMessage.genre(piece.mimeType ?? "") {
+            let d = try await charger()
+            switch PiecesMessage.genre(mimeType) {
             case .pdf: pdf = PDFDocument(data: d)
             case .image: image = UIImage(data: d)
             case .texte: texte = String(data: d, encoding: .utf8)

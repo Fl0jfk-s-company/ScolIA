@@ -26,8 +26,8 @@ pub const PANNEAUX_TABLEAU: [&str; 5] = ["absents", "exclus", "appels", "incoher
 /// Heure de bascule par défaut (heure locale de l'établissement).
 pub const HEURE_BASCULE_DEFAUT: (u32, u32) = (11, 0);
 
-/// Minutes sans arrivée au-delà desquelles l'exclu est déjà dans le bandeau « Urgent » (R-AS37) : même valeur que la
-/// file du matin (`assiduite_as6`), répétée pour marquer la ligne dans le panneau.
+/// Minutes sans arrivée au-delà desquelles l'exclu est marqué urgent (R-AS37), quand le profil de discipline n'en
+/// règle pas d'autre (même règle que la file du matin, `assiduite_as6`).
 const MINUTES_URGENT: i64 = 10;
 
 /// Un élève exclu de cours ce jour, dont l'arrivée à la vie scolaire n'est pas confirmée.
@@ -146,6 +146,14 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let delai_urgent: i64 = sqlx::query_scalar(
+            "SELECT COALESCE((SELECT exclusion_cours_alerte_minutes::bigint FROM ent_dis_profil WHERE etablissement_id = $1), $2)",
+        )
+        .bind(etab)
+        .bind(MINUTES_URGENT)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         let exclus = lignes
             .into_iter()
             .map(|l| ExcluDuJour {
@@ -157,7 +165,7 @@ impl PgEnt {
                 mineur: l.mineur,
                 depuis: l.depuis,
                 minutes_depuis: l.minutes,
-                urgent: l.minutes >= MINUTES_URGENT,
+                urgent: l.minutes >= delai_urgent,
                 creneau_id: l.creneau_id,
             })
             .collect();

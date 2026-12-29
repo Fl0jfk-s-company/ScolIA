@@ -2241,7 +2241,7 @@ impl PgEnt {
             return Ok(0);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let rows: Vec<(Uuid, Uuid, Uuid, Uuid)> = sqlx::query_as(&format!(
+        let rows: Vec<(Uuid, Uuid, Uuid, Uuid, NaiveDate)> = sqlx::query_as(&format!(
             "WITH {FZ}
              UPDATE ent_dis_retenue_affectation a SET rappel_emis_le = now()
                FROM ent_dis_retenue_seance s, ent_dis_punition p, fz
@@ -2249,13 +2249,13 @@ impl PgEnt {
                 AND s.etablissement_id = a.etablissement_id AND s.id = a.seance_id AND s.etat = 'planifiee'
                 AND p.etablissement_id = a.etablissement_id AND p.id = a.punition_id
                 AND (s.debut AT TIME ZONE fz.z)::date = ent_aujourdhui_etab($1) + 1
-              RETURNING a.id, a.punition_id, p.eleve_id, s.id"
+              RETURNING a.id, a.punition_id, p.eleve_id, s.id, (s.debut AT TIME ZONE fz.z)::date"
         ))
         .bind(etab)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        for (aff, punition, eleve, seance) in &rows {
+        for (aff, punition, eleve, seance, jour) in &rows {
             journaliser(
                 &mut tx,
                 etab,
@@ -2273,7 +2273,7 @@ impl PgEnt {
                 aggregate: ent_events::AggregateKind::Discipline,
                 aggregate_id: *punition,
                 eleve_id: Some(*eleve),
-                payload: json!({ "punition_id": punition, "seance_id": seance, "famille": true }),
+                payload: json!({ "punition_id": punition, "seance_id": seance, "jour": jour, "famille": true }),
                 actor_user_id: None,
             })
             .await?;

@@ -348,6 +348,9 @@ fn JoursDeLaSemaine(jours: Vec<JourAffiche>) -> impl IntoView {
                                     " Pas de cours ce jour-là."
                                 </p>
                             })}
+                            {j.accueil.clone().map(|a| view! {
+                                <p class="edts-jour__ferme"><Badge libelle="Au lycée" ton=TonEtat::Info/>" "{a}</p>
+                            })}
                             {j.ferme.clone().map(|f| view! {
                                 <p class="edts-jour__ferme">
                                     <Badge libelle="Fermé" ton=TonEtat::Avertissement/>

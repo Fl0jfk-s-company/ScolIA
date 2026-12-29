@@ -782,6 +782,7 @@ mod coordonnees;
 pub use coordonnees::*;
 #[path = "dossier_contact.rs"]
 mod contact;
+pub(crate) use contact::attribuer_acteur_tx;
 #[path = "dossier_foyers.rs"]
 mod foyers;
 pub use foyers::foyer_du_jour_tx;
@@ -2296,6 +2297,19 @@ impl PgEnt {
         .bind(source.id)
         .bind(cible.id)
         .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        // La profession saisie sur la fiche absorbée suit, sauf si la fiche conservée en a déjà une.
+        sqlx::query(
+            "INSERT INTO ent_personne_pcs (etablissement_id, personne_id, code, profession, saisi_par, saisi_le)
+             SELECT etablissement_id, $3, code, profession, saisi_par, saisi_le FROM ent_personne_pcs
+              WHERE etablissement_id = $1 AND personne_id = $2
+             ON CONFLICT (etablissement_id, personne_id) DO NOTHING",
+        )
+        .bind(etab)
+        .bind(source.id)
+        .bind(cible.id)
+        .execute(&mut *tx)
         .await
         .map_err(db)?;
         sqlx::query(

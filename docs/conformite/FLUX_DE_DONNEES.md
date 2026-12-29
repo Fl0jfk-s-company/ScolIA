@@ -10,6 +10,8 @@
 | Entrée | Compte rendu de la banque (pain.002) | dépôt d'un fichier | `facturation.gerer` | rejets de prélèvement |
 | Sortie | LSL, LSU, Notanet, Parcoursup, ONDE (fichiers de travail, non homologués) | téléchargement | `exports.officiels` | registre des exports, journal des accès |
 | Sortie | Annuaire OneRoster 1.1 et Microsoft SDS v2.1 (ni responsables, ni élèves protégés) | téléchargement | `exports.officiels` et `eleves.exporter` | registre des exports, journal des accès |
+| Sortie | Paquet de réversibilité (données métier, sans santé, messagerie, paie ni comptes) | téléchargement | `echanges.reversibilite` | journal des accès |
+| Entrée | Relevés bancaires camt.053, camt.054 et CSV | dépôt d'un fichier | `facturation.gerer`, comptabilité | relevé conservé, journal |
 | Sortie | Prélèvements et virements SEPA | fichier remis à la banque | comptabilité | lots de prélèvement |
 
 Aucun flux automatique (SFTP, service web) n'est actif. Le GAR, l'AAF et la fédération d'identité restent bloqués par des conventions non signées.

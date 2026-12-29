@@ -495,6 +495,7 @@ mod tests {
             formats_acceptes: vec![],
             version: 1,
             pieces: Vec::<PieceCahierDto>::new(),
+            exercices_travail_id: None,
         }
     }
 

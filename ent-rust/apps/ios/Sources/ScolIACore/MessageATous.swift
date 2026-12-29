@@ -37,6 +37,8 @@ public struct DiffusionPreparee: Decodable, Equatable, Identifiable, Sendable {
     public let nbExclus: Int
     public let nbNonJoignables: Int
     public let quatreYeux: Bool
+    /// Vrai seulement pour un autre que l'auteur, qui a le droit de valider.
+    public let peutValider: Bool?
     public let texteExterne: String
     public let bloquants: [String]
     public let avertissements: [String]
@@ -123,9 +125,9 @@ public enum MessageATous {
     }
 
     /// Gestes que le serveur accepte selon le statut : couples (chemin, bouton).
-    public static func gestes(_ statut: String) -> [(String, String)] {
+    public static func gestes(_ statut: String, peutValider: Bool = true) -> [(String, String)] {
         switch statut {
-        case "en_attente_validation": return [("valider", "Valider"), ("annuler", "Annuler")]
+        case "en_attente_validation": return peutValider ? [("valider", "Valider"), ("annuler", "Annuler")] : [("annuler", "Annuler")]
         case "en_delai": return [("annuler", "Annuler")]
         case "en_cours": return [("arreter", "Arrêter")]
         default: return []

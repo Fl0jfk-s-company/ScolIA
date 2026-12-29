@@ -54,6 +54,8 @@ pub struct SujetVue {
     pub gele_le: Option<DateTime<Utc>>,
     /// Publié aux élèves et aux titulaires (après l'épreuve).
     pub publie_le: Option<DateTime<Utc>>,
+    /// Version non gelée alors que le délai de gel réglé par l'établissement est atteint (épreuve à venir).
+    pub gel_a_faire: bool,
 }
 
 /// Un sujet ou un corrigé publié, pour l'élève candidat ou ses titulaires.
@@ -232,8 +234,12 @@ impl PgEnt {
         let l: Vec<(Uuid, String, i32, String, Uuid, DateTime<Utc>, Option<DateTime<Utc>>, Option<DateTime<Utc>>, Option<DateTime<Utc>>)> = sqlx::query_as(
             "SELECT id, variante, version, etat, depose_par, depose_le, valide_le, gele_le, publie_le FROM ent_exa_sujet WHERE etablissement_id = $1 AND epreuve_id = $2 ORDER BY variante, version LIMIT 500")
             .bind(etab).bind(epreuve).fetch_all(&mut *tx).await.map_err(db)?;
+        let a_geler: bool = sqlx::query_scalar(
+            "SELECT COALESCE((SELECT now() >= debut - make_interval(days => COALESCE((SELECT gel_sujet_jours FROM ent_exa_regle WHERE etablissement_id = $1), 2)::int)
+                        AND now() < debut FROM ent_exa_epreuve WHERE etablissement_id = $1 AND id = $2), false)")
+            .bind(etab).bind(epreuve).fetch_one(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(id, variante, version, etat, depose_par, depose_le, valide_le, gele_le, publie_le)| SujetVue { id, variante, version, etat, depose_par, depose_le, valide_le, gele_le, publie_le }).collect())
+        Ok(l.into_iter().map(|(id, variante, version, etat, depose_par, depose_le, valide_le, gele_le, publie_le)| SujetVue { gel_a_faire: a_geler && (etat == "depose" || etat == "valide"), id, variante, version, etat, depose_par, depose_le, valide_le, gele_le, publie_le }).collect())
     }
 
     /// EXA-179 : publie (ou retire) un sujet ou un corrigé aux élèves. Au choix de l'auteur ou de la gestion, **après la fin

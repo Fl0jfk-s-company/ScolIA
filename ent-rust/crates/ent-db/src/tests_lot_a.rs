@@ -372,11 +372,19 @@ async fn college(ent: &PgEnt, etab: Uuid, prof: Uuid) -> (Uuid, Uuid, Uuid) {
     }
     sqlx::query("INSERT INTO ent_classe (id, etablissement_id, annee_id, code, libelle, niveau_id) VALUES ($1,$2,$3,'6A','6A',$4)")
         .bind(classe).bind(etab).bind(an2).bind(six).execute(ent.pool()).await.unwrap();
+    // Service sans heures propres (cas des services posés depuis la répartition) : ce sont celles de son cours qui comptent.
+    let service = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO ent_service_enseignement (id, etablissement_id, annee_id, prof_user_id, matiere_libelle, classe_id, heures_hebdo)
-         VALUES ($1,$2,$3,$4,'Mathématiques',$5,26)",
+        "INSERT INTO ent_service_enseignement (id, etablissement_id, annee_id, prof_user_id, matiere_libelle, classe_id)
+         VALUES ($1,$2,$3,$4,'Mathématiques',$5)",
     )
-    .bind(Uuid::new_v4()).bind(etab).bind(an2).bind(prof).bind(classe).execute(ent.pool()).await.unwrap();
+    .bind(service).bind(etab).bind(an2).bind(prof).bind(classe).execute(ent.pool()).await.unwrap();
+    let posees = sqlx::query(
+        "UPDATE ent_cours SET heures_hebdo = 26
+          WHERE etablissement_id = $1 AND id = (SELECT cours_id FROM ent_service_enseignement WHERE etablissement_id = $1 AND id = $2)",
+    )
+    .bind(etab).bind(service).execute(ent.pool()).await.unwrap();
+    assert_eq!(posees.rows_affected(), 1, "le service a son cours");
     let inscrire = |eleve: Uuid, scol: Uuid, annee: Uuid, niveau: Uuid| {
         let pool = ent.pool().clone();
         async move {
@@ -473,6 +481,31 @@ async fn simulateur_taux_scenario_fige_droits_et_version() {
         !json.contains("Eleve1") && !json.contains("eleve_id") && !json.contains("prof_user_id"),
         "{json}"
     );
+
+    // Le même cours, une semaine sur deux : il pèse la moitié.
+    sqlx::query("UPDATE ent_cours SET semaines = 'A' WHERE etablissement_id = $1")
+        .bind(etab)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    let quinzaine = ent
+        .simulateur_creer_for_actor(
+            etab,
+            dir,
+            "direction",
+            &CreerScenarioBody {
+                libelle: "Une semaine sur deux".into(),
+                annee_id: None,
+                horizon: None,
+            },
+        )
+        .await
+        .unwrap();
+    let q6 = quinzaine.niveaux.iter().find(|n| n.niveau_id == six).unwrap();
+    assert_eq!(q6.heures_base_centiemes, 1300);
+    ent.simulateur_archiver_for_actor(etab, dir, "direction", quinzaine.resume.id)
+        .await
+        .unwrap();
 
     // La base bouge : le scénario figé ne bouge pas.
     sqlx::query("DELETE FROM ent_eleve_inscription WHERE etablissement_id = $1")

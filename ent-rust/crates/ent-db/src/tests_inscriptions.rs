@@ -1223,6 +1223,18 @@ async fn campagne_de_reinscription(avis: bool) {
         )
         .await
         .is_err());
+    // La date limite famille réglée sur la campagne est appliquée ; une prolongation du dossier la relève.
+    let limiter = |sql: &'static str| sqlx::query(sql).bind(harry.id).execute(ent.pool_verif());
+    limiter("UPDATE ent_inscription_campagne SET date_limite_famille = ent_aujourdhui_etab(etablissement_id) - 2 WHERE id = (SELECT campagne_id FROM ent_inscription_dossier WHERE id = $1)").await.unwrap();
+    assert!(matches!(
+        ent.confirmer_reinscription_famille(etab, lea.0, lea.1, harry.id, &ConfirmationReinscriptionBody::default()).await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
+    let tard = ent.reinscriptions_famille(etab, lea.0, lea.1).await.unwrap();
+    let tard = tard.iter().find(|x| x.id == harry.id).unwrap();
+    assert!(!tard.actions.iter().any(|a| a == "confirmer"));
+    assert!(tard.actions.iter().any(|a| a == "annoncer_depart"));
+    limiter("UPDATE ent_inscription_dossier SET echeance_famille = ent_aujourdhui_etab(etablissement_id) + 2 WHERE id = $1").await.unwrap();
     let conf = ent
         .confirmer_reinscription_famille(
             etab,
