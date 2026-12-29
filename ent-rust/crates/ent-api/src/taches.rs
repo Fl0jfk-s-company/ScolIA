@@ -1443,6 +1443,12 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                     Ok(_) => {}
                     Err(e) => tracing::warn!("purge des pièces de messagerie refusées : {e}"),
                 }
+                // Socle 48 (CG20) : fichiers des courriels de factures rejetés, après le délai réglé par établissement.
+                match ent.cg_courriels_purger_tache().await {
+                    Ok(n) if n > 0 => tracing::info!(n, "courriels rejetés purgés"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("purge des courriels rejetés : {e}"),
+                }
                 // Socle 3 (I3) : fichiers des dossiers d'inscription non aboutis, après le délai de recours.
                 match ent
                     .purger_pieces_non_aboutis_tache(

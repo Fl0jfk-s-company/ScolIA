@@ -302,20 +302,30 @@ fn Formulaire(reglage: ReglageReception, ecriture: Ecriture) -> impl IntoView {
     let contacts = RwSignal::new(reglage.contacts_fournisseurs);
     let jours = RwSignal::new(reglage.jours_quarantaine.to_string());
     let scans = RwSignal::new(reglage.lecture_scans);
+    let rejetes = RwSignal::new(reglage.jours_conservation_rejetes.to_string());
+    let attribuee = reglage.adresse_attribuee.clone();
+    let provisoire = reglage.adresse_provisoire;
     let erreur = RwSignal::new(None::<String>);
     let fige = Signal::derive(move || !a_un(&moteur.get(), &PARAMETRAGE));
     view! {
         {(!reglage.lecteur_disponible).then(|| view! { <p role="status">"Le lecteur de scans n'est pas installé sur ce serveur : les scans se saisissent à la main."</p> })}
-        <ChampTexte id="pie-reg-adresse" libelle="Adresse donnée aux fournisseurs" valeur=adresse genre="email" desactive=fige/>
+        <p>"Adresse propre à votre établissement : "<strong>{attribuee}</strong></p>
+        {provisoire.then(|| view! { <p class="texte-attenue">"Adresse provisoire : aucune boîte de messagerie n'est encore reliée."</p> })}
+        <ChampTexte id="pie-reg-adresse" libelle="Autre adresse à donner aux fournisseurs (laisser vide sinon)" valeur=adresse genre="email" desactive=fige/>
         <Case id="pie-reg-actif" libelle="Recevoir les factures par courriel" coche=actif desactive=fige/>
         <Case id="pie-reg-contacts" libelle="Accepter les adresses des contacts de nos fournisseurs" coche=contacts desactive=fige/>
         <Case id="pie-reg-scans" libelle="Lire automatiquement les scans et les photos" coche=scans desactive=fige/>
         <ChampTexte id="pie-reg-jours" libelle="Rejeter un message laissé en quarantaine après (jours)" valeur=jours genre="number" desactive=fige/>
+        <ChampTexte id="pie-reg-rejetes" libelle="Détruire le fichier d'un message rejeté après (jours)" valeur=rejetes genre="number" desactive=fige/>
         {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
         {move || (!fige.get()).then(|| view! {
             <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                 let Ok(j) = jours.get_untracked().trim().parse::<i32>() else {
                     erreur.set(Some("Le délai est un nombre de jours, de 1 à 180.".into()));
+                    return;
+                };
+                let Ok(r) = rejetes.get_untracked().trim().parse::<i32>() else {
+                    erreur.set(Some("La conservation des rejetés est un nombre de jours, de 0 à 180.".into()));
                     return;
                 };
                 erreur.set(None);
@@ -327,6 +337,9 @@ fn Formulaire(reglage: ReglageReception, ecriture: Ecriture) -> impl IntoView {
                     jours_quarantaine: j,
                     lecture_scans: scans.get_untracked(),
                     lecteur_disponible: false,
+                    jours_conservation_rejetes: r,
+                    adresse_attribuee: String::new(),
+                    adresse_provisoire: false,
                 };
                 ecriture.lancer(async move {
                     session::client().pie_regler(&corps).await?;

@@ -81,6 +81,9 @@ def main():
             if hashlib.sha256(contenu).hexdigest() != EMPREINTES[nom]:
                 sys.exit(f"{nom} : empreinte inattendue")
             (cible / nom).write_bytes(contenu)
+        # Licences des modèles, distribuées avec eux (Apache-2.0).
+        for nom in ("LICENSE", "MODEL_LICENSES.md"):
+            (cible / nom).write_bytes(z.read(f"rapidocr-{VERSION}.dist-info/licenses/{nom}"))
     (cible / "dict.txt").write_text(dictionnaire((cible / "rec.onnx").read_bytes()), encoding="utf-8")
     print(f"modèles posés dans {cible}")
 

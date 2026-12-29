@@ -16,9 +16,9 @@ WORKDIR /app
 #   docker build --build-arg GIT_SHA="$(git rev-parse HEAD)" …
 ARG GIT_SHA=dev
 # `rust:slim` fournit gcc + libc pour les crates à composants natifs (ring).
-# aws-lc-sys (TLS post-quantique, crate ent-tls) se compile avec cmake.
+# aws-lc-sys (TLS post-quantique, crate ent-tls) se compile avec cmake ; OpenSSL embarqué (`vendored`) avec perl et make.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends cmake \
+    && apt-get install -y --no-install-recommends cmake perl make \
     && rm -rf /var/lib/apt/lists/*
 COPY . .
 # Production : SANS la feature `labo` (L4) — ni /labo/bootstrap, ni /auth/register
@@ -29,6 +29,19 @@ RUN GIT_SHA="$GIT_SHA" cargo build --release -p ent-api \
            echo "ERREUR : le binaire de production contient du code de labo ($motif)" >&2; exit 1; \
          fi; \
        done
+
+# Lecteur de scans (socle 48, CG21) : programme à part, avec ses modèles et ONNX Runtime. Sources figées et vérifiées par
+# empreinte (ocr/scripts) ; rien n'est téléchargé à l'exécution.
+FROM rust:1.99-slim-bookworm AS lecteur
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /ocr
+COPY ocr .
+RUN cargo build --release --locked \
+    && install -D target/release/ent-ocr /opt/ent-ocr/ent-ocr \
+    && python3 -I scripts/modeles.py /opt/ent-ocr/modeles \
+    && python3 -I scripts/onnxruntime.py /opt/ent-ocr
 
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
@@ -41,8 +54,12 @@ WORKDIR /app
 # emplacement `/app/crates/ent-api/static`.
 COPY --from=builder /app/target/release/ent-api /usr/local/bin/ent-api
 COPY --from=builder /app/crates/ent-api/static /app/crates/ent-api/static
+COPY --from=lecteur /opt/ent-ocr /opt/ent-ocr
 
 ENV ENT_API_BIND=0.0.0.0:8088 \
+    ENT_OCR_COMMANDE=/opt/ent-ocr/ent-ocr \
+    ENT_OCR_MODELES=/opt/ent-ocr/modeles \
+    ORT_DYLIB_PATH=/opt/ent-ocr/libonnxruntime.so \
     ENT_ENV=prod \
     RUST_LOG=info
 USER ent
