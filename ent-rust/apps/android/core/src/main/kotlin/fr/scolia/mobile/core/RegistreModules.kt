@@ -16,6 +16,7 @@ object RegistreModules {
         AgendaMobile.DECLARATION,
         AbsencesPersonnel.DECLARATION_EQUIPE,
         AbsencesPersonnel.DECLARATION_MES_ABSENCES,
+        RemplacementsCours.DECLARATION,
         Annuaire.DECLARATION,
         QuiAppeler.DECLARATION,
         EquipeEnfant.DECLARATION,

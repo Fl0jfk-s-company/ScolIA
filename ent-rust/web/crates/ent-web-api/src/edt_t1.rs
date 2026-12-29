@@ -1,8 +1,8 @@
 //! Construction des versions d'emploi du temps : routes `/edt/…` d'`ent-api` (lot T1).
 
 use ent_types::edt_t1::{
-    ConflitPlanDto, NouveauPlacementBody, NouvelleVersionBody, PlacementEdtDto,
-    PositionPlacementDto, RapportRepriseDto, VersionEdtDto,
+    ConflitPlanDto, EchangePlacementBody, NouveauPlacementBody, NouvelleVersionBody,
+    PlacementEdtDto, PositionPlacementDto, RapportRepriseDto, VerrousBody, VersionEdtDto,
 };
 use uuid::Uuid;
 
@@ -72,5 +72,22 @@ impl ApiClient {
     pub async fn retirer_placement_edt(&self, placement: Uuid) -> Result<(), ApiError> {
         let chemin = format!("/edt/placements/{placement}");
         self.appel::<()>(Methode::Delete, &chemin, None).await
+    }
+
+    pub async fn verrouiller_placements_edt(
+        &self,
+        version: Uuid,
+        b: &VerrousBody,
+    ) -> Result<(), ApiError> {
+        let chemin = format!("/edt/versions/{version}/verrous");
+        self.appel::<()>(Methode::Post, &chemin, Some(json(b)?))
+            .await
+    }
+
+    pub async fn echanger_placements_edt(&self, premier: Uuid, avec: Uuid) -> Result<(), ApiError> {
+        let chemin = format!("/edt/placements/{premier}/echanger");
+        let b = EchangePlacementBody { avec };
+        self.appel::<()>(Methode::Post, &chemin, Some(json(&b)?))
+            .await
     }
 }

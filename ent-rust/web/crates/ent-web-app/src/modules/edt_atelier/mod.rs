@@ -6,7 +6,7 @@
 mod generation;
 pub mod modele;
 
-use ent_types::edt_t1::{NouveauPlacementBody, NouvelleVersionBody, PlacementEdtDto};
+use ent_types::edt_t1::{NouveauPlacementBody, NouvelleVersionBody, PlacementEdtDto, VerrousBody};
 use ent_types::referentiel_admin::{AnneeStatutDto, CreneauGrilleDto};
 use ent_types::structure_cours::CoursDto;
 use ent_web_api::SalleApi;
@@ -25,7 +25,8 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use generation::GenerationAutomatique;
 use modele::{
-    bilan_reprise, libelle_conflit, libelle_etat, libelle_placement, modifiable, position, JOURS,
+    bilan_reprise, libelle_conflit, libelle_etat, libelle_placement, modifiable, position,
+    position_de, reprise_partielle, Geste, Historique, JOURS,
 };
 
 #[component]
@@ -223,6 +224,8 @@ fn Plan(annee: Uuid, version: Uuid, brouillon: bool) -> impl IntoView {
             c.conflits_version_edt(version).await?,
         ))
     });
+    // Tenu ici : la grille est reconstruite à chaque relecture du plan.
+    let historique = RwSignal::new(Historique::default());
     view! {
         {move || match (referentiel.get(), plan.get()) {
             (Some(Err(e)), _) | (_, Some(Err(e))) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| { referentiel.refetch(); plan.refetch(); })/> }.into_any(),
@@ -235,7 +238,7 @@ fn Plan(annee: Uuid, version: Uuid, brouillon: bool) -> impl IntoView {
                             {conflits.iter().map(|c| view! { <li class="ui-liste__element">{libelle_conflit(c, &noms)}</li> }).collect_view()}
                         </ul>
                     })}
-                    <Grille placements=placements referentiel=r version=version brouillon=brouillon maj=Callback::new(move |_| plan.refetch()) recharger=Callback::new(move |_| referentiel.refetch())/>
+                    <Grille placements=placements referentiel=r version=version brouillon=brouillon historique=historique maj=Callback::new(move |_| plan.refetch()) recharger=Callback::new(move |_| referentiel.refetch())/>
                 }.into_any()
             }
             _ => view! { <Squelette lignes=4 libelle="Chargement de la version…"/> }.into_any(),
@@ -249,6 +252,7 @@ fn Grille(
     referentiel: Referentiel,
     version: Uuid,
     brouillon: bool,
+    historique: RwSignal<Historique>,
     maj: Callback<()>,
     recharger: Callback<()>,
 ) -> impl IntoView {
@@ -261,6 +265,109 @@ fn Grille(
     // Placement en cours de déplacement ; `None` : on place un nouveau cours.
     let deplace = RwSignal::new(None::<Uuid>);
     let ecr = Ecriture::nouveau(Callback::new(move |_| maj.run(())));
+    // Premier cours d'un échange en attente du second.
+    let echange = RwSignal::new(None::<Uuid>);
+    let avant = StoredValue::new(placements.clone());
+    let appliquer = move |g: Geste| async move {
+        let c = session::client();
+        match g {
+            Geste::Deplacement { id, apres, .. } => {
+                c.deplacer_placement_edt(id, &apres).await?;
+            }
+            Geste::Verrou { ids, verrouille } => {
+                let b = VerrousBody {
+                    placement_ids: ids,
+                    verrouiller: verrouille,
+                };
+                c.verrouiller_placements_edt(version, &b).await?;
+            }
+            Geste::Echange { premier, second } => {
+                c.echanger_placements_edt(premier, second).await?;
+            }
+        }
+        Ok::<_, ent_web_api::ApiError>(())
+    };
+    let faire = move |g: Geste, message: &'static str| {
+        ecr.lancer(async move {
+            appliquer(g.clone()).await?;
+            historique.update(|h| h.noter(g));
+            Ok(message.to_string())
+        });
+    };
+    let annuler = move |_| {
+        let Some(g) = historique.with_untracked(|h| h.faits.last().cloned()) else {
+            return;
+        };
+        ecr.lancer(async move {
+            appliquer(g.inverse()).await?;
+            historique.update(Historique::annule);
+            Ok("Retouche annulée.".to_string())
+        });
+    };
+    let retablir = move |_| {
+        let Some(g) = historique.with_untracked(|h| h.annules.last().cloned()) else {
+            return;
+        };
+        ecr.lancer(async move {
+            appliquer(g.clone()).await?;
+            historique.update(Historique::retablit);
+            Ok("Retouche rétablie.".to_string())
+        });
+    };
+    let verrouiller_tout = move |verrouille: bool| {
+        let ids: Vec<Uuid> = avant.with_value(|l| {
+            l.iter()
+                .filter(|p| p.verrouille != verrouille)
+                .map(|p| p.id)
+                .collect()
+        });
+        if !ids.is_empty() {
+            faire(Geste::Verrou { ids, verrouille }, "Verrous mis à jour.");
+        }
+    };
+    // EDT-128 : ne laisser libres que les cours d'une classe ou d'un groupe, avant de relancer le calcul.
+    let cible = RwSignal::new(String::new());
+    let mut cibles: Vec<String> = referentiel
+        .cours
+        .iter()
+        .map(|c| c.cible_code.clone())
+        .collect();
+    cibles.sort();
+    cibles.dedup();
+    let mut options_cible = vec![(String::new(), "Choisir".to_string())];
+    options_cible.extend(cibles.into_iter().map(|c| (c.clone(), c)));
+    let cours_des_cibles = StoredValue::new(
+        referentiel
+            .cours
+            .iter()
+            .map(|c| (c.cible_code.clone(), c.id))
+            .collect::<Vec<_>>(),
+    );
+    let preparer = move |_| {
+        let choisie = cible.get_untracked();
+        let libres: Vec<Uuid> = cours_des_cibles.with_value(|l| {
+            l.iter()
+                .filter(|(c, _)| *c == choisie)
+                .map(|(_, id)| *id)
+                .collect()
+        });
+        if libres.is_empty() {
+            return;
+        }
+        let (a_verrouiller, a_liberer) = avant.with_value(|l| reprise_partielle(l, &libres));
+        let gestes: Vec<Geste> = [(a_verrouiller, true), (a_liberer, false)]
+            .into_iter()
+            .filter(|(ids, _)| !ids.is_empty())
+            .map(|(ids, verrouille)| Geste::Verrou { ids, verrouille })
+            .collect();
+        ecr.lancer(async move {
+            for g in gestes {
+                appliquer(g.clone()).await?;
+                historique.update(|h| h.noter(g));
+            }
+            Ok("Seuls ces cours sont libres : lancez le calcul pour les replacer.".to_string())
+        });
+    };
     let enregistrer = move |_| {
         let pos = position(
             &jour.get_untracked(),
@@ -271,11 +378,23 @@ fn Grille(
         );
         let choisi = Uuid::parse_str(&cours.get_untracked()).ok();
         let cible = deplace.get_untracked();
+        let depart = cible.and_then(|id| {
+            avant.with_value(|l| l.iter().find(|p| p.id == id).and_then(position_de))
+        });
         ecr.lancer(async move {
             let c = session::client();
             match (cible, choisi) {
                 (Some(p), _) => {
                     c.deplacer_placement_edt(p, &pos).await?;
+                    if let Some(depart) = depart {
+                        historique.update(|h| {
+                            h.noter(Geste::Deplacement {
+                                id: p,
+                                avant: depart,
+                                apres: pos,
+                            })
+                        });
+                    }
                     deplace.set(None);
                     Ok("Cours déplacé.".to_string())
                 }
@@ -330,6 +449,26 @@ fn Grille(
                         <span class="ui-liste__titre">{libelle}</span>
                         {verrouille.then(|| view! { <Badge libelle="Verrouillé".to_string() ton=TonEtat::Neutre/> })}
                     </div>
+                    {brouillon.then(|| view! {
+                        <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| faire(
+                            Geste::Verrou { ids: vec![id], verrouille: !verrouille },
+                            if verrouille { "Cours déverrouillé." } else { "Cours verrouillé." },
+                        ))>{if verrouille { "Déverrouiller" } else { "Verrouiller" }}</Bouton>
+                    })}
+                    {(brouillon && !verrouille && p.creneau_debut_code.is_some()).then(|| view! {
+                        <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| match echange.get_untracked() {
+                            None => echange.set(Some(id)),
+                            Some(premier) if premier == id => echange.set(None),
+                            Some(premier) => {
+                                echange.set(None);
+                                faire(Geste::Echange { premier, second: id }, "Cours échangés.");
+                            }
+                        })>{move || match echange.get() {
+                            None => "Échanger",
+                            Some(premier) if premier == id => "Abandonner l'échange",
+                            Some(_) => "Avec celui-ci",
+                        }}</Bouton>
+                    })}
                     {(brouillon && !verrouille).then(|| view! {
                         <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
                             jour.set(p.jour_semaine.to_string());
@@ -352,6 +491,16 @@ fn Grille(
         .collect_view();
     view! {
         <RetourEcriture ecriture=ecr/>
+        {brouillon.then(|| view! {
+            <p>
+                <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours desactive=Signal::derive(move || historique.with(|h| h.faits.is_empty())) on_click=Callback::new(annuler)>"Annuler la retouche"</Bouton>
+                <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours desactive=Signal::derive(move || historique.with(|h| h.annules.is_empty())) on_click=Callback::new(retablir)>"Rétablir"</Bouton>
+                <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| verrouiller_tout(true))>"Tout verrouiller"</Bouton>
+                <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| verrouiller_tout(false))>"Tout déverrouiller"</Bouton>
+            </p>
+            <Selection id="atl-reprise" libelle="Recalculer seulement une classe ou un groupe" valeur=cible options=options_cible.clone()/>
+            <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours desactive=Signal::derive(move || cible.get().is_empty()) on_click=Callback::new(preparer)>"Verrouiller tout le reste"</Bouton>
+        })}
         <ul class="ui-liste">{lignes}</ul>
         {(brouillon && sans_grille).then(|| view! {
             <Alerte niveau=Niveau::Info titre="Aucune grille horaire : il en faut une pour placer des cours. La grille type se modifie ensuite."/>

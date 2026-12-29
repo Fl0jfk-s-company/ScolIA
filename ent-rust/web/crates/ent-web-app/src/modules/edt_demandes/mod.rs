@@ -1,8 +1,9 @@
 //! Demandes des professeurs (socle 10, T13) : « Mes demandes » (suivre, retirer, répondre à un échange proposé) et « File de
 //! l'adjoint » (accepter, refuser avec motif, régler l'auto-acceptation des changements de salle).
 //! Routes `/edt/demandes…`. Les droits, les contrôles du réel et l'application sont décidés par le serveur ; ici, aucune règle.
-//! Le dépôt d'une demande se fait depuis l'emploi du temps (lot T12a) : cet écran n'invente pas d'identifiant de séance.
+//! Le dépôt part d'une vraie séance : le professeur choisit le jour, puis son cours.
 
+mod depot;
 pub mod modele;
 
 use ent_web_api::{DemandeApi, ResultatDemandeApi};
@@ -43,6 +44,7 @@ fn MesDemandes(moi: Uuid) -> impl IntoView {
     let liste = LocalResource::new(|| async { session::client().edt_mes_demandes().await });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
     view! {
+        <depot::NouvelleDemande moi=moi deposee=Callback::new(move |_| liste.refetch())/>
         <RetourEcriture ecriture=ecriture/>
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement de vos demandes…"/> }.into_any(),
@@ -50,7 +52,7 @@ fn MesDemandes(moi: Uuid) -> impl IntoView {
             Some(Ok(l)) if l.is_empty() => view! {
                 <EtatVide
                     titre="Aucune demande"
-                    message="Vous n'avez rien demandé. Pour déplacer une séance, changer de salle ou proposer un échange, partez de votre emploi du temps."
+                    message="Vous n'avez rien demandé. Utilisez « Nouvelle demande » ci-dessus."
                 />
             }
             .into_any(),

@@ -61,6 +61,7 @@ pub fn PageEdtPublication() -> impl IntoView {
                 <p>
                     <LienBouton href="/web/edt/demain".to_string() variante=Variante::Secondaire>"Préparer demain"</LienBouton>
                     <LienBouton href="/web/edt/perturbations".to_string() variante=Variante::Secondaire>"Grève et perturbations"</LienBouton>
+                    <LienBouton href="/web/edt/seances".to_string() variante=Variante::Secondaire>"Modifier une séance"</LienBouton>
                     <LienBouton href="/web/edt/atelier".to_string() variante=Variante::Secondaire>"Construire une version"</LienBouton>
                     <LienBouton href="/web/edt/import".to_string() variante=Variante::Secondaire>"Importer un emploi du temps"</LienBouton>
                 </p>

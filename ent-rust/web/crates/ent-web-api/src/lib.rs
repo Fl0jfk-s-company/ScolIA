@@ -518,7 +518,8 @@ pub use edt_s2::{
     chemin_semaine, conflits_de, AbsenceRhApi, CibleSemaine, DeclarationAbsenceRh, SalleApi,
 };
 pub use edt_t13::{
-    AbonnementApi, AbonnementCreeApi, ConflitDemandeApi, DemandeApi, ResultatDemandeApi,
+    AbonnementApi, AbonnementCreeApi, ConflitDemandeApi, DemandeApi, DepotDemandeApi,
+    ResultatDemandeApi,
 };
 pub use eleves::{adresse_photo_eleve, EleveCree, FiltreListeEleves, NouvelEleve};
 pub use eleves_exports::chemin_export;

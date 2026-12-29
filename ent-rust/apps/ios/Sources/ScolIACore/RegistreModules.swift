@@ -16,6 +16,7 @@ public enum RegistreModules {
             AgendaMobile.declaration,
             AbsencesPersonnel.declarationEquipe,
             AbsencesPersonnel.declarationMesAbsences,
+            RemplacementsCours.declaration,
             Annuaire.declaration,
             QuiAppeler.declaration,
             EquipeEnfant.declaration,

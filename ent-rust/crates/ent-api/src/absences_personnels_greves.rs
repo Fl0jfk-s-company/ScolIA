@@ -25,6 +25,10 @@ pub fn routes() -> Router<AppState> {
         .route("/personnels/greves/annulation", post(annuler))
         .route("/personnels/greves/crise", get(crise))
         .route("/personnels/greves/retenue.csv", get(retenue))
+        // Transmission au rectorat (ABP-216, 217, 279).
+        .route("/personnels/rectorat/absences", get(a_transmettre))
+        .route("/personnels/rectorat/absences.csv", get(rectorat_csv))
+        .route("/personnels/rectorat/transmises", post(marquer_transmises))
 }
 
 #[derive(Deserialize)]
@@ -138,4 +142,66 @@ async fn retenue(
         ],
         c,
     ))
+}
+
+#[derive(Deserialize)]
+struct BordereauQuery {
+    #[serde(default)]
+    transmises_le: Option<NaiveDate>,
+}
+
+async fn a_transmettre(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<TransmissionRectoratDto>>> {
+    s.ent
+        .absences_a_transmettre_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn rectorat_csv(
+    State(s): State<AppState>,
+    session: EntSession,
+    Query(q): Query<BordereauQuery>,
+) -> Res<impl IntoResponse> {
+    let c = s
+        .ent
+        .export_rectorat_csv_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            q.transmises_le,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"absences-rectorat.csv\"".to_string(),
+            ),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+        ],
+        c,
+    ))
+}
+
+async fn marquer_transmises(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<MarquerTransmisesBody>,
+) -> Res<Json<TransmissionsBilanDto>> {
+    s.ent
+        .marquer_transmises_rectorat_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &b.absences,
+        )
+        .await
+        .map(Json)
+        .map_err(map_db)
 }

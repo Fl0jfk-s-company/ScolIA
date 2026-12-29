@@ -85,6 +85,7 @@ pub mod edt_demandes;
 pub mod edt_import;
 pub mod edt_perturbations;
 pub mod edt_publication;
+pub mod edt_seances;
 pub mod edt_semaine;
 pub mod edt_voeux;
 pub mod eleves;

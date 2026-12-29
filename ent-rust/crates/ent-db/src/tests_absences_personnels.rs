@@ -5945,3 +5945,81 @@ async fn contre_revue_prolongation_et_circuit() {
         .execute(x.ent.pool_verif()).await.unwrap();
     assert!(x.ent.absence_for_actor(x.etab, x.admin, "admin", a).await.is_err());
 }
+
+/// 15/A4 : le remplaçant est averti de la demande, puis l'organisateur de sa réponse ; rien ne dit qui est absent.
+#[tokio::test]
+async fn a4_le_remplacant_puis_l_organisateur_sont_avertis() {
+    let x = cadre!();
+    let (_abs, _c, impact) = x.absence_avec_seance(x.prof, &x.classe, (9, 0), (10, 0)).await;
+    let ag2 = x.agent_user(x.prof2).await;
+    let avis = |u: Uuid| {
+        sqlx::query_as::<_, (String, String)>(
+            "SELECT titre, corps FROM ent_notification
+              WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'absence_personnel.remplacement'",
+        )
+        .bind(x.etab)
+        .bind(u)
+        .fetch_all(x.ent.pool())
+    };
+    let s = x.ent.solliciter_for_actor(x.etab, x.dir, "direction", impact, ag2).await.unwrap();
+    let recus = avis(x.prof2).await.unwrap();
+    assert_eq!(recus.len(), 1, "{recus:?}");
+    for interdit in ["convenance", "maladie", "absent"] {
+        assert!(!format!("{recus:?}").to_lowercase().contains(interdit), "{recus:?}");
+    }
+    assert!(avis(x.dir).await.unwrap().is_empty());
+    x.ent.accepter_sollicitation_for_actor(x.etab, x.prof2, "prof", s.id).await.unwrap();
+    assert_eq!(avis(x.dir).await.unwrap().len(), 1, "l'organisateur sait que c'est accepté");
+    x.ent.lever_reponse_for_actor(x.etab, x.dir, "direction", impact).await.unwrap();
+    assert_eq!(avis(x.prof2).await.unwrap().len(), 2, "le remplaçant sait que c'est annulé");
+}
+
+/// 15/A7 (ABP-216, 217, 279, 297) : liste, export, marquage, bordereau du jour ; droits.
+#[tokio::test]
+async fn a7_transmission_au_rectorat_liste_export_marquage_bordereau() {
+    let x = cadre!();
+    let d = x.declarer(x.prof, "prof", Some("maladie"), 1, 3).await;
+    let id = d.absences[0].id;
+    for (u, r) in [(x.prof, "prof"), (x.accueil, "accueil")] {
+        let e = x.ent.absences_a_transmettre_for_actor(x.etab, u, r).await.unwrap_err();
+        assert!(matches!(e, EntDbError::Forbidden), "{r} : {e:?}");
+    }
+    assert!(x.ent.absences_a_transmettre_for_actor(x.etab, x.sec, "administratif").await.unwrap().is_empty(), "pas encore validée");
+    x.valider(id).await;
+    let l = x.ent.absences_a_transmettre_for_actor(x.etab, x.sec, "administratif").await.unwrap();
+    assert_eq!(l.len(), 1);
+    assert_eq!((l[0].absence_id, l[0].jours_calendaires), (id, 3));
+    let csv = x.ent.export_rectorat_csv_for_actor(x.etab, x.sec, "administratif", None).await.unwrap();
+    assert!(csv.lines().count() == 2 && csv.contains(";maladie;"), "{csv}");
+    let bilan = x
+        .ent
+        .marquer_transmises_rectorat_for_actor(x.etab, x.sec, "administratif", &[id, Uuid::new_v4()])
+        .await
+        .unwrap();
+    assert_eq!((bilan.transmises, bilan.ecartees), (1, 1));
+    assert!(x.ent.absences_a_transmettre_for_actor(x.etab, x.sec, "administratif").await.unwrap().is_empty());
+    let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, now())").bind(x.etab).fetch_one(x.ent.pool()).await.unwrap();
+    let bordereau = x.ent.export_rectorat_csv_for_actor(x.etab, x.sec, "administratif", Some(jour)).await.unwrap();
+    assert_eq!(bordereau.lines().count(), 2, "{bordereau}");
+}
+
+/// ABP-233 : la décision prévient l'agent, une fois, sans nature ni motif.
+#[tokio::test]
+async fn a1_la_decision_previent_l_agent_sans_le_motif() {
+    let x = cadre!();
+    let d = x.declarer(x.prof, "prof", Some("convenance"), 1, 1).await;
+    let id = d.absences[0].id;
+    x.valider(id).await;
+    x.valider(id).await;
+    let avis: Vec<(String, String)> = sqlx::query_as(
+        "SELECT titre, corps FROM ent_notification
+          WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'absence_personnel.decision'",
+    )
+    .bind(x.etab)
+    .bind(x.prof)
+    .fetch_all(x.ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(avis.len(), 1, "{avis:?}");
+    assert!(!format!("{avis:?}").to_lowercase().contains("convenance"), "{avis:?}");
+}

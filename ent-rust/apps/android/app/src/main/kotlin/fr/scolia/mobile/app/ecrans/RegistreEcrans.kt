@@ -19,6 +19,7 @@ object RegistreEcrans {
         ecranCalendrier,
         ecranAbsencesEquipe,
         ecranMesAbsences,
+        ecranRemplacementsCours,
         ecranAchats,
         ecranNotesFrais,
         ecranAlertesCours,

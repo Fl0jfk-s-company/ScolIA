@@ -75,6 +75,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/edt/seances/{id}/rattrapage", get(t3_rattrapage))
         .route("/edt/seances-non-assurees", get(t3_non_assurees))
+        .route("/edt/seances-du-jour", get(t3_seances_du_jour))
         // Socle 10, lot T4 : « demain », élèves sans cours, « maintenant » (lecture journalisée pour un élève).
         .route("/edt/demain", get(t4_demain))
         .route("/edt/sans-cours", get(t4_sans_cours))
@@ -606,6 +607,28 @@ async fn t3_lever(
     Ok(Json(
         s.ent
             .edt_lever_modification(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+struct SeancesDuJourQuery {
+    jour: NaiveDate,
+    #[serde(default)]
+    classe_id: Option<Uuid>,
+    #[serde(default)]
+    prof_user_id: Option<Uuid>,
+}
+
+async fn t3_seances_du_jour(
+    State(s): State<AppState>,
+    session: EntSession,
+    Query(q): Query<SeancesDuJourQuery>,
+) -> Res<Json<Vec<ent_db::edt_seances_liste::SeanceDuJour>>> {
+    Ok(Json(
+        s.ent
+            .edt_seances_du_jour(&acteur(&session), q.jour, q.classe_id, q.prof_user_id)
             .await
             .map_err(map_db)?,
     ))

@@ -1049,6 +1049,7 @@ pub mod edt_admin;
 pub mod edt_remplacement;
 pub mod edt_modif;
 pub mod edt_modif_ops;
+pub mod edt_seances_liste;
 pub mod edt_lots;
 pub mod edt_notifications;
 pub mod edt_demain;
