@@ -593,6 +593,20 @@ fn RemiseEleve(seance: Uuid, eleve: Uuid, nom: String, ecriture: Ecriture) -> im
                 {format!("Remise : {nom}")}
             </Bouton>
             {move || ouverte.get().then(|| view! { <ChoixRemise seance=seance eleve=eleve ecriture=ecriture/> })}
+            <div class="per-actions" role="group" aria-label=format!("Départ de {nom}")>
+                {[("seul", "Parti seul"), ("car", "Parti en car"), ("internat", "Rentré à l'internat")].into_iter().map(|(mode, libelle)| view! {
+                    <Bouton
+                        variante=Variante::Discret
+                        taille=Taille::Compacte
+                        on_click=Callback::new(move |_| {
+                            ecriture.lancer(async move {
+                                session::client().periscolaire_depart(seance, eleve, mode).await?;
+                                Ok("Départ marqué.".to_string())
+                            });
+                        })
+                    >{libelle}</Bouton>
+                }).collect_view()}
+            </div>
         </div>
     }
 }

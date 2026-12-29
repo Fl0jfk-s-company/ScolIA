@@ -92,6 +92,7 @@ fn Corps(noms: Noms) -> impl IntoView {
             None => view! { <p class="texte-attenue">"Indiquez une date."</p> }.into_any(),
             Some(n) => view! { <Nuit nuit=n noms=noms/> }.into_any(),
         }}
+        <AlertesAstreinte noms=noms/>
         <Astreinte noms=noms/>
         {move || moteur.get().a("internat.gerer").then(|| view! { <Besoins noms=noms/> })}
         {move || moteur.get().a("personnels.confidentiel.gerer").then(|| view! { <Honorabilite noms=noms/> })}
@@ -238,6 +239,58 @@ fn Planifier(nuit: NaiveDate, noms: StoredValue<Noms>, ecriture: Ecriture) -> im
             <Selection id="enc-fonction" libelle="Fonction" valeur=fonction options=fonctions/>
             <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(envoyer)>"Planifier"</Bouton>
         </details>
+    }
+}
+
+#[component]
+fn AlertesAstreinte(noms: StoredValue<Noms>) -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let alertes = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().internat_astreinte_alertes().await }
+    });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    view! {
+        {move || match alertes.get() {
+            Some(Ok(l)) if !l.is_empty() => {
+                let n = noms.get_value();
+                view! {
+                    <section class="classe-section" aria-labelledby="enc-alertes">
+                        <h2 id="enc-alertes">"Alertes d'astreinte"</h2>
+                        <RetourEcriture ecriture=ecriture/>
+                        <ul class="ui-liste">
+                            {l.into_iter().map(|a| {
+                                let quoi = if a.genre == "cas" { "Cas de nuit" } else { "Alerte critique" };
+                                let texte = format!(
+                                    "{quoi}, nuit du {}, niveau {} : {}",
+                                    date_fr(a.nuit),
+                                    a.niveau,
+                                    Noms::de(&n.personnels, a.user_id)
+                                );
+                                let source = a.source_id;
+                                view! {
+                                    <li class="ui-liste__element">
+                                        <span class="ui-liste__principal">{texte}</span>
+                                        {match a.accusee_le {
+                                            Some(_) => view! { <Badge libelle="Accusée" ton=TonEtat::Ok/> }.into_any(),
+                                            None => view! {
+                                                <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |()| {
+                                                    ecriture.lancer(async move {
+                                                        session::client().internat_astreinte_accuser(source).await?;
+                                                        Ok("Réception accusée.".to_string())
+                                                    });
+                                                })>"J'accuse réception"</Bouton>
+                                            }.into_any(),
+                                        }}
+                                    </li>
+                                }
+                            }).collect_view()}
+                        </ul>
+                    </section>
+                }.into_any()
+            }
+            _ => ().into_any(),
+        }}
     }
 }
 

@@ -342,3 +342,22 @@ async fn services_horaires_formules_et_points_de_service() {
     let r = ent.formule_poser_for_actor(etab, role, FormuleSaisie { activite_id: Uuid::new_v4(), ..saisie }).await;
     assert!(r.is_err());
 }
+
+/// RES-128 : une absence d'interne annoncée retire le dîner des soirs couverts.
+#[tokio::test]
+async fn absence_annoncee_a_l_internat_retire_le_diner() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, lea) = (cast.etablissement_id, cast.eleve_lea_id);
+    let lundi = lundi_futur();
+    let act = service_et_grille(&ent, etab, lea, lundi).await;
+    sqlx::query(
+        "INSERT INTO ent_internat_absence (id, etablissement_id, eleve_id, du_nuit, au_nuit, annonce_par_user_id, annonce_qualite, statut)
+         VALUES (gen_random_uuid(), $1, $2, $3, $3, $4, 'personnel', 'annoncee')",
+    )
+    .bind(etab).bind(lea).bind(lundi).bind(cast.cpe.user_id)
+    .execute(ent.pool_verif()).await.unwrap();
+    assert_eq!(statut(&ent, etab, lea, act, lundi).await, ("non_du".into(), Some("internat_absent".into())));
+    assert_eq!(statut(&ent, etab, lea, act, lundi + Duration::days(1)).await.0, "du");
+}

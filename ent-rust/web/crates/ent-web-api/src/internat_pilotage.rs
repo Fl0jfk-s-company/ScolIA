@@ -146,6 +146,25 @@ impl ApiClient {
         .await
     }
 
+    /// INT-251 : alertes adressées à l'astreinte (les miennes, ou toutes pour un responsable).
+    pub async fn internat_astreinte_alertes(&self) -> Result<Vec<AstreinteAlerteDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            "/internat/encadrement/astreinte/alertes",
+            None,
+        )
+        .await
+    }
+
+    pub async fn internat_astreinte_accuser(&self, source: uuid::Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/internat/encadrement/astreinte/alertes/{source}/accuser"),
+            None,
+        )
+        .await
+    }
+
     pub async fn internat_planning_nuit(
         &self,
         nuit: NaiveDate,

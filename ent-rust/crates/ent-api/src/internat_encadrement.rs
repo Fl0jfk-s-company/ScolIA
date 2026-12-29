@@ -9,7 +9,7 @@ use axum::{Json, Router};
 use chrono::{NaiveDate, Utc};
 use ent_db::internat_encadrement::{AstreinteSaisie, AstreinteVue, BesoinSaisie, BesoinVue, EtatNuit, ServiceSaisie, ServiceVue};
 use ent_db::EntDbError;
-use ent_types::internat_pilotage::{HonorabiliteDto, HonorabiliteSaisieDto};
+use ent_types::internat_pilotage::{AstreinteAlerteDto, HonorabiliteDto, HonorabiliteSaisieDto};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -23,6 +23,8 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/internat/encadrement/besoins", get(besoins).post(besoin_declarer))
         .route("/internat/encadrement/astreinte", get(astreinte).post(astreinte_declarer))
+        .route("/internat/encadrement/astreinte/alertes", get(astreinte_alertes))
+        .route("/internat/encadrement/astreinte/alertes/{id}/accuser", post(astreinte_accuser))
         .route("/internat/encadrement/planning", get(planning).post(service_planifier))
         .route("/internat/encadrement/planning/{id}", delete(service_retirer))
         .route("/internat/encadrement/etat", get(etat))
@@ -75,6 +77,14 @@ async fn astreinte(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<As
 
 async fn astreinte_declarer(State(st): State<AppState>, s: EntSession, Json(a): Json<AstreinteSaisie>) -> Res<StatusCode> {
     vide(st.ent.astreinte_declarer_a(s.etablissement_id, s.user_id, &s.role, &a).await)
+}
+
+async fn astreinte_alertes(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<AstreinteAlerteDto>>> {
+    json(st.ent.astreinte_alertes_a(s.etablissement_id, s.user_id, &s.role, Utc::now()).await)
+}
+
+async fn astreinte_accuser(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    vide(st.ent.astreinte_accuser_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now()).await)
 }
 
 async fn planning(State(st): State<AppState>, s: EntSession, Query(n): Query<Nuit>) -> Res<Json<Vec<ServiceVue>>> {

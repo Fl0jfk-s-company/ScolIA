@@ -783,6 +783,9 @@ impl PgEnt {
         for c in crate::internat_reactions::consommateurs_internat() {
             d.enregistrer(c).expect("consommateur d'internat au nom unique");
         }
+        // Socle 43 : non récupérés et absents d'une activité signalés.
+        d.enregistrer(crate::periscolaire_depart::consommateur_periscolaire())
+            .expect("consommateur périscolaire au nom unique");
         // Socle 14, lot AC1 : avis à la personne visitée.
         for c in crate::accueil_ac1::consommateurs_accueil() {
             d.enregistrer(c).expect("consommateur d'accueil au nom unique");

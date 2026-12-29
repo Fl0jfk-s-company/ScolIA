@@ -545,6 +545,18 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /voyages/{id}/terrain/{terrain_id}/avis` : la direction envoie l'avis aux familles.
+    pub async fn voyage_terrain_avis(&self, id: Uuid, terrain: Uuid) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                &format!("/voyages/{id}/terrain/{terrain}/avis"),
+                None,
+            )
+            .await?;
+        Ok(())
+    }
+
     /// `GET /voyages/{id}/alerte-remise` : alerte « non remis » (nombres seulement).
     pub async fn voyage_alerte_remise(&self, id: Uuid) -> Result<AlerteRemiseDto, ApiError> {
         self.appel(Methode::Get, &format!("/voyages/{id}/alerte-remise"), None)

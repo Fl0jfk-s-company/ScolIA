@@ -442,6 +442,8 @@ pub mod types {
     pub const INTERNAT_EXERCICE_A_FAIRE: &str = "internat.exercice_a_faire";
     /// Bâtiment à surveiller sans surveillant à l'ouverture (INT-214) : bâtiment, nuit, motif.
     pub const INTERNAT_SANS_SURVEILLANT: &str = "internat.sans_surveillant";
+    /// R-IT43 : la chaîne d'astreinte de la nuit n'a pas deux niveaux.
+    pub const INTERNAT_ASTREINTE_MANQUANTE: &str = "internat.astreinte_manquante";
     /// Purge de conservation de l'internat (INT-237) : catégorie, date limite, nombre de lignes.
     pub const INTERNAT_PURGE: &str = "internat.purge";
     // Socle 14, lot AC0 : registre des visiteurs. Codes, compteurs et durées ; jamais un nom ni un organisme.
@@ -630,6 +632,10 @@ pub mod types {
     pub const ACTIVITE_INSCRIPTION: &str = "activite.inscription";
     pub const ACTIVITE_SEANCE_ANNULEE: &str = "activite.seance_annulee";
     pub const ACTIVITE_APPEL_CLOTURE: &str = "activite.appel_cloture";
+    /// R-PS18 : élèves ni remis ni partis après la fin d'une activité de garde.
+    /// Retard ou incident déclaré pendant une sortie (VOY-186/187).
+    pub const VOYAGES_TERRAIN: &str = "voyages.terrain";
+    pub const PERISCOLAIRE_NON_RECUPERES: &str = "periscolaire.non_recuperes";
     pub const TRANSPORT_ABONNEMENT_CREE: &str = "transport.abonnement_cree";
     pub const TRANSPORT_ABONNEMENT_CLOS: &str = "transport.abonnement_clos";
     pub const TRANSPORT_IMPORT_APPLIQUE: &str = "transport.import_applique";

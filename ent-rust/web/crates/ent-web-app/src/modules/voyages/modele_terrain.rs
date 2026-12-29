@@ -76,6 +76,9 @@ pub fn ligne_terrain(t: &TerrainVueDto) -> String {
     if t.avis_propose {
         s.push_str(" · avis proposé à la direction");
     }
+    if let Some(h) = t.avis_familles_le {
+        s.push_str(&format!(" · familles prévenues le {}", date_heure_paris(h)));
+    }
     s
 }
 
@@ -143,6 +146,7 @@ mod tests {
             nouvelle_heure_retour: Some(t),
             avis_propose: true,
             fait_le: t,
+            avis_familles_le: None,
         };
         let l = ligne_terrain(&v);
         assert!(

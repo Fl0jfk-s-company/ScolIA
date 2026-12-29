@@ -587,7 +587,8 @@ impl PgEnt {
             sqlx::query("UPDATE ent_per_seance SET etat = 'tenue', appel_par = $3, appel_le = now() WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab).bind(seance_id).bind(actor).execute(&mut *tx).await.map_err(ecriture)?;
         }
-        let payload = json!({ "seance_id": seance_id, "activite_id": activite_id, "presents": statuts.values().filter(|s| **s == "present").count() });
+        let absents = attendus.iter().filter(|e| statuts.get(*e).copied().unwrap_or("absent") == "absent").count();
+        let payload = json!({ "seance_id": seance_id, "activite_id": activite_id, "presents": statuts.values().filter(|s| **s == "present").count(), "absents": absents });
         journal_tx(&mut tx, etab, None, "activite_appel", "Appel d'une activité", payload.clone(), actor).await?;
         publier_tx(&mut tx, etab, types::ACTIVITE_APPEL_CLOTURE, AggregateKind::Periscolaire, activite_id, None, payload, actor).await?;
         let out = appel_tx(&mut tx, etab, seance_id).await?;

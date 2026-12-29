@@ -44,6 +44,8 @@ pub fn routes() -> Router<AppState> {
         .route("/periscolaire/eleves/{id}/attestation", get(attestation))
         .route("/periscolaire/eleves/{id}/attestation.pdf", get(attestation_pdf))
         .route("/periscolaire/seances/{id}/remise", post(remettre))
+        .route("/periscolaire/seances/{id}/depart", post(marquer_depart))
+        .route("/periscolaire/reglage-fin", get(reglage_fin).put(definir_reglage_fin))
         .route("/periscolaire/seances/{id}/suppleant", post(poser_suppleant))
         .route("/periscolaire/seances/{id}/remise/{eleve_id}", get(habilitees))
         .route("/famille/periscolaire/activites", get(activites_famille))
@@ -189,6 +191,18 @@ async fn habilitees(State(s): State<AppState>, se: EntSession, Path((id, eleve))
 
 async fn remettre(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<RemiseBody>) -> Res<(StatusCode, Json<RemiseDto>)> {
     s.ent.remettre_eleve_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(|d| (StatusCode::CREATED, Json(d))).map_err(map_db)
+}
+
+async fn marquer_depart(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<DepartBody>) -> Res<StatusCode> {
+    s.ent.marquer_depart_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(|()| StatusCode::CREATED).map_err(map_db)
+}
+
+async fn reglage_fin(State(s): State<AppState>, se: EntSession) -> Res<Json<ReglageFinDto>> {
+    s.ent.reglage_fin_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+}
+
+async fn definir_reglage_fin(State(s): State<AppState>, se: EntSession, Json(b): Json<ReglageFinDto>) -> Res<StatusCode> {
+    s.ent.definir_reglage_fin_for_actor(se.etablissement_id, se.user_id, &se.role, &b).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
 }
 
 async fn poser_suppleant(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<PoserSuppleantBody>) -> Res<Json<SeanceDto>> {

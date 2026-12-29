@@ -495,3 +495,16 @@ pub struct HorsCoursDto {
     pub jour: NaiveDate,
     pub lignes: Vec<HorsCoursLigneDto>,
 }
+
+/// PSC-151 : départ sans remise à un adulte (`seul`, `car`, `internat`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DepartBody {
+    pub eleve_id: Uuid,
+    pub mode: String,
+}
+
+/// Réglage de la fin d'activité.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct ReglageFinDto {
+    pub delai_non_recuperes_min: i16,
+}

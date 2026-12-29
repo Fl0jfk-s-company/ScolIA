@@ -263,3 +263,29 @@ async fn cloisonnement_entre_etablissements() {
     assert!(c.ent.inscriptions_for_actor(autre, dir2, "direction", a.id).await.is_err());
     assert!(c.ent.qui_monte_for_actor(autre, dir2, "direction", l.id, c.jour, None).await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn non_recuperes_signales_une_fois_sauf_depart_marque_et_depart_seul_garde() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let a = c.activite(None, None, true).await;
+    sqlx::query("UPDATE ent_per_activite SET nature = 'garderie' WHERE etablissement_id = $1 AND id = $2")
+        .bind(c.etab).bind(a.id).execute(c.ent.pool_verif()).await.unwrap();
+    let (e1, e2) = (eleve(&c.ent, c.etab).await, eleve(&c.ent, c.etab).await);
+    c.inscrire(a.id, e1, true).await.unwrap();
+    c.inscrire(a.id, e2, true).await.unwrap();
+    let s = c.ent.generer_seances_for_actor(c.etab, c.direction, "direction", a.id, &GenererSeancesBody { du: c.jour, au: c.jour }).await.unwrap();
+    let seance = s[0].id;
+    let presences = vec![LignePresenceBody { eleve_id: e1, statut: "present".into() }, LignePresenceBody { eleve_id: e2, statut: "present".into() }];
+    c.ent.faire_appel_for_actor(c.etab, c.direction, "direction", seance, &AppelBody { presences }).await.unwrap();
+    // Sans autorisation de sortie libre, un mineur ne part pas seul ; le car reste possible.
+    let seul = c.ent.marquer_depart_for_actor(c.etab, c.direction, "direction", seance, &DepartBody { eleve_id: e1, mode: "seul".into() }).await;
+    assert!(seul.is_err(), "{seul:?}");
+    c.ent.marquer_depart_for_actor(c.etab, c.direction, "direction", seance, &DepartBody { eleve_id: e1, mode: "car".into() }).await.unwrap();
+    let h = |h: u32| c.jour.and_hms_opt(h, 0, 0).unwrap().and_utc();
+    assert_eq!(c.ent.signaler_non_recuperes_a(c.etab, h(9)).await.unwrap(), 0, "avant la fin");
+    assert_eq!(c.ent.signaler_non_recuperes_a(c.etab, h(20)).await.unwrap(), 1);
+    assert_eq!(c.ent.signaler_non_recuperes_a(c.etab, h(21)).await.unwrap(), 0, "une fois par séance");
+    let nb: i16 = sqlx::query_scalar("SELECT nb FROM ent_per_non_recupere WHERE etablissement_id = $1")
+        .bind(c.etab).fetch_one(c.ent.pool_verif()).await.unwrap();
+    assert_eq!(nb, 1, "le parti en car n'est pas compté");
+}

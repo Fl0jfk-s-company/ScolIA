@@ -1,6 +1,7 @@
 //! Périscolaire et transports (socle 43, lots P0 et T0) : routes `/periscolaire/…` et `/transports/…` d'`ent-api`,
 //! inchangées. Droits `periscolaire.*` et `transport.*` décidés par le serveur ; types d'`ent-types::periscolaire`.
 
+use ent_types::periscolaire::ReglageFinDto;
 use ent_types::periscolaire::{
     AbonnementDto, ActiviteDto, ActiviteFamilleDto, AvisTransportDto, InscriptionDto,
     LigneAFacturerDto, LigneDto, MonteeDto, PersonneHabiliteeDto, PerturbationDto, RemiseDto,
@@ -225,6 +226,35 @@ impl ApiClient {
     pub async fn periscolaire_hors_cours(&self) -> Result<HorsCoursDto, ApiError> {
         self.appel(Methode::Get, "/periscolaire/hors-cours", None)
             .await
+    }
+
+    pub async fn periscolaire_reglage_fin(&self) -> Result<ReglageFinDto, ApiError> {
+        self.appel(Methode::Get, "/periscolaire/reglage-fin", None)
+            .await
+    }
+
+    pub async fn periscolaire_definir_reglage_fin(&self, delai: i16) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            "/periscolaire/reglage-fin",
+            Some(json!({ "delai_non_recuperes_min": delai })),
+        )
+        .await
+    }
+
+    /// `POST /periscolaire/seances/{id}/depart` : `seul`, `car` ou `internat`.
+    pub async fn periscolaire_depart(
+        &self,
+        seance: Uuid,
+        eleve: Uuid,
+        mode: &str,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/periscolaire/seances/{seance}/depart"),
+            Some(json!({ "eleve_id": eleve, "mode": mode })),
+        )
+        .await
     }
 
     /// `POST /periscolaire/seances/{id}/appel-assiduite` : ouvre (ou retrouve) l'appel du socle 12.

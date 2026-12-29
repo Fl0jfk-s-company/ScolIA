@@ -508,6 +508,48 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             }
         });
     }
+    // Socle 43 (R-PS18) : élèves non récupérés après la fin d'une activité de garde, chaque minute ; idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(r) = ent
+                    .tache_de_fond_valeur("periscolaire.non_recuperes", &instance_id(), || {
+                        ent.periscolaire_veille_tache()
+                    })
+                    .await
+                    .transpose()
+                {
+                    match r {
+                        Ok(n) if n > 0 => tracing::info!(alertes = n, "élèves non récupérés"),
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("veille des non récupérés : {e}"),
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            }
+        });
+    }
+    // Socle 40 (RES-120) : inscription au service des élèves dont l'inscription vient d'être validée ; idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(r) = ent
+                    .tache_de_fond_valeur("repas.inscriptions", &instance_id(), || ent.repas_inscriptions_tache())
+                    .await
+                    .transpose()
+                {
+                    match r {
+                        Ok(n) if n > 0 => tracing::info!(eleves = n, "inscriptions à la restauration posées"),
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("inscriptions à la restauration : {e}"),
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(900)).await;
+            }
+        });
+    }
     // Socle 14 (AC0) : anonymisation des visites de plus de 6 mois, chaque heure ; idempotent.
     {
         let ent = state.ent.clone();
