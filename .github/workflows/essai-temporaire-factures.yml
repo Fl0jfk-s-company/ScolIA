@@ -11,54 +11,6 @@ env:
   RUST_MIN_STACK: '16777216'
   RUST_TOOLCHAIN: 1.99.0
 jobs:
-  lecteur:
-    name: Lecteur de scans (release)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: ent-rust/ocr
-    steps:
-    - uses: actions/checkout@v7
-    - uses: dtolnay/rust-toolchain@master
-      with:
-        toolchain: ${{ env.RUST_TOOLCHAIN }}
-    - uses: Swatinem/rust-cache@v2
-      with:
-        save-if: 'false'
-        workspaces: ent-rust/ocr -> target
-        shared-key: demo-lecteur
-    - name: Binaire, modèles et ONNX Runtime
-      run: |
-        cargo build --locked --release
-        install -D target/release/ent-ocr "$RUNNER_TEMP/ent-ocr/ent-ocr"
-        python3 -I scripts/modeles.py "$RUNNER_TEMP/ent-ocr/modeles"
-        python3 -I scripts/onnxruntime.py "$RUNNER_TEMP/ent-ocr"
-    - uses: actions/upload-artifact@v7
-      with:
-        name: demo-lecteur
-        path: ${{ runner.temp }}/ent-ocr
-        if-no-files-found: error
-        retention-days: 3
-  ci_lecteur:
-    name: Lecteur de scans — compilation
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: ent-rust/ocr
-    steps:
-    - uses: actions/checkout@v7
-    - uses: dtolnay/rust-toolchain@master
-      with:
-        toolchain: 1.99.0
-    - uses: Swatinem/rust-cache@v2
-      with:
-        save-if: 'false'
-        cache-on-failure: true
-        workspaces: ent-rust/ocr -> target
-        shared-key: lecteur-scans
-    - run: cargo build --locked
   image_ent:
     name: Image ENT (ent-rust/Dockerfile)
     runs-on: ubuntu-24.04
