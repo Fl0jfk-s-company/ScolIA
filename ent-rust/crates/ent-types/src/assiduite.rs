@@ -62,6 +62,9 @@ pub struct AppelV2Dto {
     /// « à 15 h 35 » : cours pas commencé, confirmation à demander avant de valider.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cours_a_venir: Option<String>,
+    /// Consignes de protection entre deux élèves de la feuille (« ne pas placer A et B ensemble »).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub consignes: Vec<String>,
 }
 
 /// Corps de `POST /appels/{id}/v2/lignes`.

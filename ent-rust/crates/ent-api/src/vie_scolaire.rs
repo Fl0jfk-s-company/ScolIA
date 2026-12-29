@@ -343,6 +343,10 @@ async fn decider_signalement(
     Path(id): Path<Uuid>,
     Json(b): Json<DecisionBody>,
 ) -> Res<Json<SignalementAssiduite>> {
+    // AS-181 : valider un signalement au rectorat est un acte de la direction, sous passkey.
+    if b.action == "valider" && session.assurance != ent_db::AssuranceSession::Passkey {
+        return Err((StatusCode::FORBIDDEN, "La validation d'un signalement demande une connexion par passkey.".into()));
+    }
     ent(&state)
         .decider_signalement(
             session.etablissement_id,

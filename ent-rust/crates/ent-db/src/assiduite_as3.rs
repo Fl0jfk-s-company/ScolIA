@@ -848,6 +848,47 @@ impl PgEnt {
         .ok_or_else(introuvable)
     }
 
+    /// AS-185 : une requalification qui change le décompte d'un mois déjà signalé (validé ou transmis) prévient la
+    /// direction, sans nom ni motif : le signalement est à revoir.
+    async fn alerter_signalement_a_rectifier_tx(
+        &self,
+        tx: &mut PgConnection,
+        etab: Uuid,
+        ep: &EpisodeLigne,
+        acteur: Option<Uuid>,
+    ) -> Result<(), EntDbError> {
+        let signalements: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM ent_signalement_assiduite
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND statut IN ('valide', 'emis')
+                AND mois BETWEEN date_trunc('month', $3::date)::date AND $4",
+        )
+        .bind(etab)
+        .bind(ep.eleve_id)
+        .bind(ep.jour_debut)
+        .bind(ep.jour_fin)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        if signalements.is_empty() {
+            return Ok(());
+        }
+        let mut direction = self.porteurs_du_droit_conn(&mut *tx, etab, Action::DisciplineGerer).await?;
+        direction.retain(|u| Some(*u) != acteur);
+        for s in signalements {
+            let avis = crate::notif_modules::Avis {
+                etablissement_id: etab,
+                kind: "assiduite.signalement_a_rectifier",
+                titre: "Un signalement d'assiduité est à revoir",
+                corps: "Une absence d'un mois déjà signalé a été requalifiée. Ouvrez les signalements dans ScolIA.",
+                eleve_id: None,
+                objet_id: s,
+                cle: format!("assiduite:rectifier:{s}:{}:{}", ep.id, ep.version),
+            };
+            crate::notif_modules::notifier_comptes(&mut *tx, &avis, &direction).await?;
+        }
+        Ok(())
+    }
+
     /// Pose une qualification sur un épisode (qualification ou requalification), l'historise, publie
     /// l'événement et réécrit l'ancien statut. La version lue doit être la version courante.
     #[allow(clippy::too_many_arguments)]
@@ -923,6 +964,9 @@ impl PgEnt {
             publies,
         )
         .await?;
+        if sens_change {
+            self.alerter_signalement_a_rectifier_tx(tx, etab, ep, acteur).await?;
+        }
         if let Some(legacy) = ep.absence_legacy_id {
             // AS5 : quand la brique de notifications sert `absence_decision`, la requalification est notifiée
             // une seule fois par elle ; l'ancien circuit garde son statut mais n'émet plus d'événement de plus.

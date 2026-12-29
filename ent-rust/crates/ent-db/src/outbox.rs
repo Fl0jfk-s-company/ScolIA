@@ -194,6 +194,15 @@ impl EvenementDistribue {
         &self.event
     }
 
+    /// Copie dont la charge porte une valeur relue au moment du traitement (la charge publiée reste minimale).
+    pub fn avec_charge(&self, cle: &str, valeur: serde_json::Value) -> Self {
+        let mut copie = self.clone();
+        if let Some(o) = copie.event.payload.as_object_mut() {
+            o.insert(cle.to_string(), valeur);
+        }
+        copie
+    }
+
     /// Seul établissement dans lequel le consommateur a le droit d'agir.
     pub fn etablissement_id(&self) -> Uuid {
         self.event.etablissement_id

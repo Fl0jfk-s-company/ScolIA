@@ -40,6 +40,18 @@ const TYPES_NOTIFICATIONS: &[&str] = &[
     // La veille d'une retenue, et un candidat pointé absent à une épreuve.
     "discipline.retenue_rappel",
     "examens.absent_epreuve",
+    // DIS (13/D2) : la famille apprend chaque punition, sa retenue datée et son annulation.
+    "discipline.punition_donnee",
+    "discipline.retenue_planifiee",
+    "discipline.punition_annulee",
+    "discipline.punition_levee",
+    // DIS (13/D3, D4) : pièces d'une procédure, mesure conservatoire, sursis révoqué.
+    "discipline.information_emise",
+    "discipline.sanction_notifiee",
+    "discipline.mesure_conservatoire",
+    "discipline.sursis_revoque",
+    // DIS (13/D9) : information de la famille de l'élève cible.
+    "discipline.situation_etape",
 ];
 
 /// Un rappel « de la veille » ou une absence à une épreuve relus trop tard ne partent plus.
@@ -68,6 +80,10 @@ pub fn consommateurs_standard() -> Vec<Arc<dyn Consommateur>> {
         Arc::new(crate::assiduite_as6::ConsommateurVerification),
     ]
 }
+
+/// Avis d'une procédure disciplinaire : mêmes destinataires que la procédure (R-DS44, parents d'un majeur
+/// seulement s'il l'a choisi) et l'élève lui-même, qui est partie.
+const KIND_PROCEDURE: &str = "discipline_procedure";
 
 struct Message {
     kind: &'static str,
@@ -153,6 +169,70 @@ fn message_pour(evt: &EvenementDistribue, prenom: &str) -> Option<Message> {
                 ),
             })
         }
+        // Discipline : jamais de motif ni de texte libre (écran verrouillé, boîte partagée).
+        "discipline.punition_donnee" => {
+            if p.get("avis").and_then(|v| v.as_bool()) != Some(true) {
+                return None;
+            }
+            let (titre, corps) = if p.get("nature").and_then(|v| v.as_str()) == Some("exclusion_cours") {
+                (
+                    format!("Exclusion de cours {}", de(prenom)),
+                    format!("{prenom} a été exclu(e) d'un cours. Le détail est dans la vie scolaire du portail famille."),
+                )
+            } else {
+                (
+                    format!("Punition {}", de(prenom)),
+                    format!("Une punition a été donnée à {prenom}. Le détail est dans la vie scolaire du portail famille."),
+                )
+            };
+            Some(Message { kind: "punition", regroupable: false, titre, corps })
+        }
+        "discipline.retenue_planifiee" => {
+            let jour = jour_fr(p.get("jour").and_then(|v| v.as_str()));
+            Some(Message {
+                kind: "retenue_planifiee",
+                regroupable: false,
+                titre: format!("Retenue {} le {jour}", de(prenom)),
+                corps: format!(
+                    "{prenom} est attendu(e) en retenue le {jour}. L'horaire est indiqué dans le portail famille."
+                ),
+            })
+        }
+        "discipline.punition_annulee" | "discipline.punition_levee" => {
+            // Une nature que la famille n'a jamais apprise (mot au carnet) ne s'annonce pas en s'annulant.
+            let nature = p.get("nature").and_then(|v| v.as_str()).and_then(ent_discipline::NaturePunition::parse);
+            if nature.is_some_and(|n| !n.avis_famille()) {
+                return None;
+            }
+            Some(Message {
+                kind: "punition_annulee",
+                regroupable: true,
+                titre: format!("Punition {} annulée", de(prenom)),
+                corps: format!("Une punition concernant {prenom} n'a plus à être faite."),
+            })
+        }
+        "discipline.information_emise"
+        | "discipline.sanction_notifiee"
+        | "discipline.mesure_conservatoire"
+        | "discipline.sursis_revoque" => Some(Message {
+            kind: KIND_PROCEDURE,
+            regroupable: false,
+            titre: format!("Un document vous attend concernant {prenom}"),
+            corps: format!(
+                "Une décision ou un document concernant {prenom} est à lire dans ScolIA. Des délais peuvent courir."
+            ),
+        }),
+        "discipline.situation_etape" => {
+            if p.get("etape").and_then(|v| v.as_str()) != Some("information_famille_cible") {
+                return None;
+            }
+            Some(Message {
+                kind: "protection_information",
+                regroupable: false,
+                titre: format!("Information concernant {prenom}"),
+                corps: format!("L'établissement vous transmet une information concernant {prenom}, à lire dans ScolIA."),
+            })
+        }
         // Aucun détail médical : ni motif, ni soins, ni issue (SAN-03).
         "infirmerie.famille_informee" => {
             let jour = jour_fr(p.get("jour").and_then(|v| v.as_str()));
@@ -168,6 +248,43 @@ fn message_pour(evt: &EvenementDistribue, prenom: &str) -> Option<Message> {
             })
         }
         _ => None,
+    }
+}
+
+/// Complète l'événement de discipline avec ce que sa charge minimale ne porte pas. `None` : rien à changer.
+/// Une punition « retenue » déjà datée perd son avis (l'avis daté de la planification suffit).
+async fn completer(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<Option<EvenementDistribue>, String> {
+    let e = evt.event();
+    let id = |cle: &str| e.payload.get(cle).and_then(|v| v.as_str()).and_then(|v| v.parse::<Uuid>().ok());
+    match e.type_name.as_str() {
+        "discipline.retenue_planifiee" => {
+            let Some(seance) = id("seance_id") else { return Ok(None) };
+            let jour: Option<chrono::NaiveDate> = sqlx::query_scalar(
+                "SELECT (debut AT TIME ZONE coalesce((SELECT fuseau FROM ent_etablissement_parametre
+                                                       WHERE etablissement_id = $1), 'Europe/Paris'))::date
+                   FROM ent_dis_retenue_seance WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(e.etablissement_id)
+            .bind(seance)
+            .fetch_optional(tx)
+            .await
+            .map_err(|x| x.to_string())?;
+            Ok(jour.map(|j| evt.avec_charge("jour", serde_json::Value::String(j.to_string()))))
+        }
+        "discipline.punition_donnee" if e.payload.get("nature").and_then(|v| v.as_str()) == Some("retenue") => {
+            let Some(punition) = id("punition_id") else { return Ok(None) };
+            let datee: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM ent_dis_retenue_affectation
+                                 WHERE etablissement_id = $1 AND punition_id = $2 AND etat = 'active')",
+            )
+            .bind(e.etablissement_id)
+            .bind(punition)
+            .fetch_one(tx)
+            .await
+            .map_err(|x| x.to_string())?;
+            Ok(datee.then(|| evt.avec_charge("avis", serde_json::Value::Bool(false))))
+        }
+        _ => Ok(None),
     }
 }
 
@@ -306,6 +423,10 @@ async fn notifier(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(),
     if type_name == "examens.absent_epreuve" {
         return prevenir_absence_epreuve(tx, etab, evt).await;
     }
+    // La date d'une retenue se lit à la séance au moment de l'envoi ; une retenue déjà datée
+    // n'envoie que l'avis daté.
+    let complete = completer(tx, evt).await?;
+    let evt = complete.as_ref().unwrap_or(evt);
     let Some(m) = message_pour(evt, &prenom) else {
         return Ok(());
     };
@@ -352,7 +473,19 @@ async fn notifier(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(),
     .fetch_all(&mut *tx)
     .await
     .map_err(|e| e.to_string())?;
-    for (user_id,) in destinataires {
+    let mut destinataires: Vec<Uuid> = destinataires.into_iter().map(|r| r.0).collect();
+    if m.kind == KIND_PROCEDURE {
+        let jour = evt.event().created_at.date_naive();
+        destinataires = crate::discipline_d3::destinataires_dus(tx, etab, eleve_id, jour)
+            .await
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .filter_map(|(_, u, _)| u)
+            .collect();
+        destinataires.sort_unstable();
+        destinataires.dedup();
+    }
+    for user_id in destinataires {
         // Dans l'ENT (idempotent) puis envois e-mail / SMS / push planifiés selon les
         // préférences de la personne (S2-8). Les envois sont expédiés plus tard, hors
         // de cette transaction : ce consommateur reste rejouable.
@@ -371,7 +504,9 @@ async fn notifier(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(),
                 cle_dedup: format!("evt:{}:{}", evt.event().id, m.kind),
                 // Avis d'infirmerie : destinataires choisis sans `peut_voir_vs` (« la famille doit savoir ») ;
                 // l'envoi ne doit donc pas non plus l'exiger (socle 8 N0b, E6).
-                droit_requis: if evt.event().type_name == "infirmerie.famille_informee" {
+                droit_requis: if m.kind == KIND_PROCEDURE {
+                    None
+                } else if evt.event().type_name == "infirmerie.famille_informee" {
                     Some("lien")
                 } else {
                     Some("peut_voir_vs")

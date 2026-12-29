@@ -689,3 +689,52 @@ async fn as2_ancien_parcours_compatible_et_historise() {
     let h = ent.historique_ligne_for_actor(etab, a.id, lea, cast.prof.user_id, "prof").await.unwrap();
     assert_eq!(h.len(), 1, "le marquage de l'ancienne route est historisé aussi");
 }
+
+// ─── Consignes de protection sur la feuille (manque 13/D9) ──────────────────
+
+#[tokio::test]
+async fn as2_consigne_de_protection_sur_la_feuille_sans_motif() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    proprete(&ent, &cast).await;
+    let etab = cast.etablissement_id;
+    let jour = aujourdhui(&ent, &cast).await;
+    let appel = appel_ouvert(&ent, &cast, jour).await;
+    let lignes = ent.appel_v2_lu(etab, appel, cast.prof.user_id, "prof").await.unwrap().lignes;
+    let mut paire: Vec<Uuid> = lignes.iter().take(2).map(|l| l.eleve_id).collect();
+    paire.sort();
+    let poser = |portee: &'static str| {
+        sqlx::query(
+            "INSERT INTO ent_dis_eloignement (id, etablissement_id, eleve_a_id, eleve_b_id, portee, origine_type,
+                                              origine_id, debut, pose_par)
+             VALUES ($1, $2, $3, $4, $5, 'incident', $6, $7, $8)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(paire[0])
+        .bind(paire[1])
+        .bind(portee)
+        .bind(Uuid::new_v4())
+        .bind(jour)
+        .bind(cast.cpe.user_id)
+    };
+    // La chambre d'internat ne regarde pas le professeur.
+    poser("chambre").execute(ent.pool_verif()).await.unwrap();
+    assert!(ent.appel_v2_lu(etab, appel, cast.prof.user_id, "prof").await.unwrap().consignes.is_empty());
+    poser("classe").execute(ent.pool_verif()).await.unwrap();
+    let v = ent.appel_v2_lu(etab, appel, cast.prof.user_id, "prof").await.unwrap();
+    assert_eq!(v.consignes.len(), 1);
+    assert!(v.consignes[0].starts_with("Consigne de la vie scolaire : ne pas placer"));
+    assert_eq!(ent.consignes_appel(etab, appel).await.unwrap(), v.consignes);
+    sqlx::query(
+        "UPDATE ent_dis_eloignement SET leve_le = now(), leve_par = $2, levee_motif = 'Fin de la mesure'
+          WHERE etablissement_id = $1",
+    )
+        .bind(etab)
+        .bind(cast.cpe.user_id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(ent.consignes_appel(etab, appel).await.unwrap().is_empty());
+}
