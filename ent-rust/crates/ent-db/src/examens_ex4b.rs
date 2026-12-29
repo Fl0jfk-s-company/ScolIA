@@ -10,8 +10,8 @@ use crate::examens_ex1::exa_evenement;
 use crate::examens_ex4::{erreur_garde, personnel, types};
 use crate::notif_modules::{comptes_convoques, notifier_comptes, Avis};
 use crate::ref_commun::db;
-use crate::sante_s1::{introuvable, refus};
-use crate::service::{EntDbError, PgEnt, RefusMetier};
+use crate::sante_s1::introuvable;
+use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
 /// Une surveillance qu'un collègue propose de céder : jamais de liste de candidats.

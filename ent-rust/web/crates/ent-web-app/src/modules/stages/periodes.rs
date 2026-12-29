@@ -5,7 +5,8 @@
 use ent_types::stages::{DispositifStageDto, FiltrePeriodesStage, PeriodeStageDto};
 use ent_web_api::{ApiError, ClasseApi};
 use ent_web_ui::{
-    Badge, Bouton, Case, ChampTexte, Dialogue, EtatVide, Selection, Squelette, TonEtat, Variante, ZoneTexte,
+    Badge, Bouton, Case, ChampTexte, Dialogue, EtatVide, Selection, Squelette, TonEtat, Variante,
+    ZoneTexte,
 };
 use leptos::prelude::*;
 use uuid::Uuid;
@@ -139,9 +140,19 @@ fn LignePeriode(
         let (o, t) = (objet.get_untracked(), texte.get_untracked());
         message.set(false);
         ecriture.lancer(async move {
-            session::client().stages_message_tuteurs(id, &o, &t).await.map(|(ok, ko)| {
-                format!("Message envoyé à {ok} tuteur(s){}.", if ko > 0 { format!(", {ko} sans adresse ou non parti") } else { String::new() })
-            })
+            session::client()
+                .stages_message_tuteurs(id, &o, &t)
+                .await
+                .map(|(ok, ko)| {
+                    format!(
+                        "Message envoyé à {ok} tuteur(s){}.",
+                        if ko > 0 {
+                            format!(", {ko} sans adresse ou non parti")
+                        } else {
+                            String::new()
+                        }
+                    )
+                })
         });
     };
     let libelle = RwSignal::new(p.libelle.clone());
