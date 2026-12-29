@@ -16,11 +16,39 @@ public struct MaSurveillance: Decodable, Equatable, Identifiable, Sendable {
     public let role: String
     public let debut: String
     public let fin: String
-    public init(id: String, salleEpreuveId: String, epreuveId: String, libelleEpreuve: String, salle: String, role: String, debut: String, fin: String) {
+    public let echangeDemande: Bool
+    public init(id: String, salleEpreuveId: String, epreuveId: String, libelleEpreuve: String, salle: String, role: String, debut: String, fin: String, echangeDemande: Bool = false) {
         self.id = id; self.salleEpreuveId = salleEpreuveId; self.epreuveId = epreuveId; self.libelleEpreuve = libelleEpreuve
-        self.salle = salle; self.role = role; self.debut = debut; self.fin = fin
+        self.salle = salle; self.role = role; self.debut = debut; self.fin = fin; self.echangeDemande = echangeDemande
+    }
+    enum CodingKeys: String, CodingKey { case id, salleEpreuveId, epreuveId, libelleEpreuve, salle, role, debut, fin, echangeDemande }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        salleEpreuveId = try c.decode(String.self, forKey: .salleEpreuveId)
+        epreuveId = try c.decode(String.self, forKey: .epreuveId)
+        libelleEpreuve = try c.decode(String.self, forKey: .libelleEpreuve)
+        salle = try c.decode(String.self, forKey: .salle)
+        role = try c.decode(String.self, forKey: .role)
+        debut = try c.decode(String.self, forKey: .debut)
+        fin = try c.decode(String.self, forKey: .fin)
+        echangeDemande = try c.decodeIfPresent(Bool.self, forKey: .echangeDemande) ?? false
     }
 }
+
+/// Une surveillance qu'un collègue propose de céder (`GET /examens/echanges`, EXA-152).
+public struct EchangeOuvert: Decodable, Equatable, Identifiable, Sendable {
+    public let surveillanceId: String
+    public let demandeur: String
+    public let libelleEpreuve: String
+    public let salle: String
+    public let role: String
+    public let debut: String
+    public let fin: String
+    public var id: String { surveillanceId }
+}
+
+struct EchangeBody: Encodable, Sendable { let demander: Bool }
 
 public struct LigneAppelExamen: Decodable, Equatable, Identifiable, Sendable {
     public let candidatId: String
@@ -169,6 +197,17 @@ public enum SurveillanceExamens {
         return "\(libelleRole(s.role)) · \(dateHeure(s.debut)) à \(heureFin)"
     }
 
+    public static func titreEchange(_ e: EchangeOuvert) -> String { "\(e.libelleEpreuve) · salle \(e.salle)" }
+
+    public static func detailEchange(_ e: EchangeOuvert) -> String {
+        let fin = dateHeure(e.fin)
+        let heureFin = fin.components(separatedBy: "à ").last ?? fin
+        return "\(libelleRole(e.role)) · \(dateHeure(e.debut)) à \(heureFin) · proposée par \(e.demandeur)"
+    }
+
+    public static func intentionEchange(_ surveillance: String, demander: Bool) -> String { "exa-echange:\(surveillance):\(demander)" }
+    public static func intentionReprise(_ surveillance: String) -> String { "exa-reprise:\(surveillance)" }
+
     public static func ordonner(_ l: [MaSurveillance]) -> [MaSurveillance] { l.sorted { $0.debut < $1.debut } }
     public static func ordonnerAppel(_ l: [LigneAppelExamen]) -> [LigneAppelExamen] { l.sorted { $0.numeroTable < $1.numeroTable } }
     public static func nomComplet(_ c: LigneAppelExamen) -> String { "\(c.prenom) \(c.nom)" }
@@ -230,6 +269,16 @@ public extension ApiClient {
 
     func sortieCandidat(_ candidatId: String, copieRendue: Bool, abandon: Bool, cle: String? = nil) async throws {
         _ = try await envoyer("POST", "/examens/candidats/\(seg(candidatId))/sortie", corps: try Self.encodeur.encode(SortieBody(copieRendue: copieRendue, abandon: abandon)), cle: cle)
+    }
+
+    func echangesSurveillance() async throws -> [EchangeOuvert] { try await get("/examens/echanges") }
+
+    func demanderEchange(_ surveillanceId: String, demander: Bool, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/examens/surveillances/\(seg(surveillanceId))/echange", corps: try Self.encodeur.encode(EchangeBody(demander: demander)), cle: cle)
+    }
+
+    func reprendreSurveillance(_ surveillanceId: String, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/examens/surveillances/\(seg(surveillanceId))/reprise", corps: Data("{}".utf8), cle: cle)
     }
 
     func erratasExamen() async throws -> [ErratumExamen] { try await get("/examens/mes-errata") }

@@ -28,7 +28,23 @@ data class MaSurveillance(
     val role: String,
     val debut: String,
     val fin: String,
+    @SerialName("echange_demande") val echangeDemande: Boolean = false,
 )
+
+/** Une surveillance qu'un collègue propose de céder (`GET /examens/echanges`, EXA-152). */
+@Serializable
+data class EchangeOuvert(
+    @SerialName("surveillance_id") val surveillanceId: String,
+    val demandeur: String,
+    @SerialName("libelle_epreuve") val libelleEpreuve: String,
+    val salle: String,
+    val role: String,
+    val debut: String,
+    val fin: String,
+)
+
+@Serializable
+data class EchangeBody(val demander: Boolean)
 
 @Serializable
 data class LigneAppelExamen(
@@ -120,6 +136,13 @@ object SurveillanceExamens {
 
     fun detail(s: MaSurveillance) = "${libelleRole(s.role)} · ${dateHeure(s.debut)} à ${dateHeure(s.fin).substringAfter("à ")}"
 
+    fun titreEchange(e: EchangeOuvert) = "${e.libelleEpreuve} · salle ${e.salle}"
+
+    fun detailEchange(e: EchangeOuvert) = "${libelleRole(e.role)} · ${dateHeure(e.debut)} à ${dateHeure(e.fin).substringAfter("à ")} · proposée par ${e.demandeur}"
+
+    fun intentionEchange(surveillance: String, demander: Boolean) = "exa-echange:$surveillance:$demander"
+    fun intentionReprise(surveillance: String) = "exa-reprise:$surveillance"
+
     /** Les prochaines surveillances d'abord. */
     fun ordonner(l: List<MaSurveillance>) = l.sortedBy { it.debut }
 
@@ -193,6 +216,17 @@ suspend fun ApiClient.erratasExamen(): List<ErratumExamen> =
 
 suspend fun ApiClient.accuserErratum(erratumId: String, cle: String? = null) {
     post("/examens/errata/${ApiClient.seg(erratumId)}/lu", "{}", CorpsVide, cle = cle)
+}
+
+suspend fun ApiClient.echangesSurveillance(): List<EchangeOuvert> =
+    get("/examens/echanges", ListSerializer(EchangeOuvert.serializer()))
+
+suspend fun ApiClient.demanderEchange(surveillanceId: String, demander: Boolean, cle: String? = null) {
+    post("/examens/surveillances/${ApiClient.seg(surveillanceId)}/echange", json.encodeToString(EchangeBody.serializer(), EchangeBody(demander)), CorpsVide, cle = cle)
+}
+
+suspend fun ApiClient.reprendreSurveillance(surveillanceId: String, cle: String? = null) {
+    post("/examens/surveillances/${ApiClient.seg(surveillanceId)}/reprise", "{}", CorpsVide, cle = cle)
 }
 
 // ---------- Module (registre) ----------
