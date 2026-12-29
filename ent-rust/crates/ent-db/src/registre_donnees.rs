@@ -2833,6 +2833,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_sui_preoccupation_orientation", "sante", Portee::Etablissement).perso().sante(),
     t("ent_sui_preoccupation_prise", "sante", Portee::Etablissement).perso().sante(),
     t("ent_sui_rdv", "sante", Portee::Etablissement).perso().sante(),
+    t("ent_sui_reprise_destruction", "sante", Portee::Etablissement).perso().sante(),
+    t("ent_sui_reprise_nextjs", "sante", Portee::Etablissement).perso().sante(),
     t("ent_sui_suivi", "sante", Portee::Etablissement).perso().sante(),
     t("ent_sui_veille_action", "sante", Portee::Etablissement).perso().sante(),
     t("ent_sui_veille_cloture", "sante", Portee::Etablissement).perso().sante(),
