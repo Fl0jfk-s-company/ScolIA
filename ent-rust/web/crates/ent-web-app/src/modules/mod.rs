@@ -159,6 +159,7 @@ pub mod materiel_securite;
 pub mod matieres_offre;
 pub mod mentions;
 pub mod mes_coordonnees;
+pub mod mes_parents;
 pub mod mes_files;
 pub mod messagerie;
 pub mod messagerie_suivi;

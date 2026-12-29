@@ -8,6 +8,7 @@
 //! n'affiche que ce que la fiche contient et que les actions qu'elle annonce.
 
 mod actions;
+mod modification_lien;
 mod appel_famille;
 mod interdictions;
 pub mod modele;
@@ -136,6 +137,7 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
     let a_suspendre = RwSignal::new(None::<(Uuid, String)>);
     let a_retablir = RwSignal::new(None::<(Uuid, String)>);
     let a_regler = RwSignal::new(None::<(Uuid, String)>);
+    let a_modifier = RwSignal::new(None::<ResponsableDto>);
     let responsables = StoredValue::new(fiche.responsables.clone());
     let sections = sections_accessibles(&fiche, famille);
     let alertes = fiche.alertes.clone();
@@ -225,6 +227,8 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
                 a_suspendre=a_suspendre
                 a_retablir=a_retablir
                 a_regler=a_regler
+                a_modifier=a_modifier
+                modifier=gerer
                 regler=Signal::derive(move || moteur.with(|d| d.a("liens.juridique.gerer")))
             />
             {gerer.then(|| view! { <actions::LiensEnAttente eleve_id=eleve_id recharger=recharger/> })}
@@ -291,6 +295,7 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
         <DialogueSuspension lien=a_suspendre recharger=recharger/>
         <DialogueRetablir lien=a_retablir recharger=recharger/>
         <DialogueRubriques lien=a_regler recharger=recharger/>
+        <modification_lien::DialogueModifierLien lien=a_modifier recharger=recharger/>
     }
 }
 
@@ -362,6 +367,8 @@ fn TableResponsables(
     a_retablir: RwSignal<Option<(Uuid, String)>>,
     a_regler: RwSignal<Option<(Uuid, String)>>,
     regler: Signal<bool>,
+    a_modifier: RwSignal<Option<ResponsableDto>>,
+    modifier: bool,
 ) -> impl IntoView {
     if responsables.is_empty() {
         return view! { <p class="texte-attenue">"Aucun responsable enregistré."</p> }.into_any();
@@ -422,6 +429,9 @@ fn TableResponsables(
                             let (lien_id, pour) = (r.lien_id, nom.clone());
                             let suspendu = r.suspendu_le.is_some();
                             let reglable = nom.clone();
+                            // Des droits masqués sont neutres : les réécrire les effacerait.
+                            let a_editer = (modifier && r.lien != "eleve_majeur" && message_masque(&r.masque, "F3").is_none())
+                                .then(|| (r.clone(), nom.clone()));
                             view! {
                                 <tr>
                                     <th scope="row">
@@ -442,6 +452,14 @@ fn TableResponsables(
                                                 "Choisir ses accès"
                                             </Bouton>
                                         </Show>
+                                        {a_editer.map(|(r, qui)| view! {
+                                            <br/>
+                                            <Bouton variante=Variante::Discret taille=Taille::Compacte
+                                                libelle_accessible=format!("Modifier le lien de {qui}")
+                                                on_click=Callback::new(move |_| a_modifier.set(Some(r.clone())))>
+                                                "Modifier le lien"
+                                            </Bouton>
+                                        })}
                                     </td>
                                     <td data-label="Coordonnées">{coords}</td>
                                     {suspendre.then(|| view! {

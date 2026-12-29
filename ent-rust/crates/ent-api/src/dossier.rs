@@ -198,6 +198,8 @@ pub fn routes() -> Router<AppState> {
             "/dossier/moi/coordonnees/{cid}/verification/confirmer",
             post(confirmer_verification_moi),
         )
+        .route("/dossier/moi/parents", get(mes_parents))
+        .route("/dossier/moi/parents/{lien}", put(regler_mon_parent))
         .route("/dossier/moi/preferences", get(mes_preferences).put(definir_mes_preferences))
         .route(
             "/dossier/moi/consentements",
@@ -1944,6 +1946,32 @@ async fn confirmer_verification_moi(
         .await
         .map_err(map_db)?;
     Ok(Json(coordonnee_dto(c)))
+}
+
+async fn mes_parents(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<ent_types::dossier_droits_parents::MonParentDto>>> {
+    state
+        .ent
+        .mes_parents_for_user(session.etablissement_id, session.user_id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn regler_mon_parent(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(lien): Path<Uuid>,
+    Json(b): Json<ent_types::dossier_droits_parents::ReglerMonParentBody>,
+) -> Res<Json<Vec<ent_types::dossier_droits_parents::MonParentDto>>> {
+    state
+        .ent
+        .regler_mon_parent_for_user(session.etablissement_id, session.user_id, lien, &b)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn mes_preferences(State(state): State<AppState>, session: EntSession) -> Res<Json<PreferencesDto>> {

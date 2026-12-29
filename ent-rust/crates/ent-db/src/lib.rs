@@ -2864,3 +2864,5 @@ mod integration_tests {
             .expect("tenant"));
     }
 }
+#[cfg(all(test, feature = "labo"))]
+mod tests_dossier_majeur;

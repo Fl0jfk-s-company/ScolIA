@@ -734,7 +734,8 @@ pub use ent_types::dossier::{
     ResumeSectionsDto, SectionsDto,
 };
 pub use ent_types::dossier_droits_parents::{
-    ReglageRubrique, ReglerRubriquesBody, RubriqueLienDto, RubriquesLienDto,
+    MaRubriqueDto, MonParentDto, ReglageRubrique, ReglerMonParentBody, ReglerRubriquesBody,
+    RubriqueLienDto, RubriquesLienDto,
 };
 pub use ent_types::echanges_ecrans as types_echanges;
 pub use ent_types::ecole::{
