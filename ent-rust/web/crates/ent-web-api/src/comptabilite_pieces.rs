@@ -150,6 +150,113 @@ impl ApiClient {
         self.appel(Methode::Get, "/comptabilite/pieces/exactitude", None)
             .await
     }
+
+    /// `GET /comptabilite/reception` : réglage de la réception et de la lecture des scans.
+    pub async fn pie_reglage(&self) -> Result<ReglageReception, ApiError> {
+        self.appel(Methode::Get, "/comptabilite/reception", None)
+            .await
+    }
+
+    /// `PUT /comptabilite/reception`.
+    pub async fn pie_regler(&self, r: &ReglageReception) -> Result<ReglageReception, ApiError> {
+        self.appel(Methode::Put, "/comptabilite/reception", Some(corps(r)?))
+            .await
+    }
+
+    pub async fn pie_expediteurs(&self) -> Result<Vec<ExpediteurDto>, ApiError> {
+        self.appel(Methode::Get, "/comptabilite/reception/expediteurs", None)
+            .await
+    }
+
+    pub async fn pie_ajouter_expediteur(
+        &self,
+        motif: &str,
+    ) -> Result<Vec<ExpediteurDto>, ApiError> {
+        let b = AjouterExpediteurBody {
+            motif: motif.to_string(),
+            fournisseur_id: None,
+        };
+        self.appel(
+            Methode::Post,
+            "/comptabilite/reception/expediteurs",
+            Some(corps(&b)?),
+        )
+        .await
+    }
+
+    pub async fn pie_retirer_expediteur(&self, id: Uuid) -> Result<Vec<ExpediteurDto>, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/reception/expediteurs/{id}/retirer"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn pie_courriels(&self) -> Result<Vec<CourrielRecuDto>, ApiError> {
+        self.appel(Methode::Get, "/comptabilite/reception/courriels", None)
+            .await
+    }
+
+    /// `POST …/courriels/simuler` : un message arrive (tant qu'aucune boîte n'est reliée). `message` est un `.eml` complet ;
+    /// sinon le serveur en compose un avec l'expéditeur, l'objet et la pièce.
+    pub async fn pie_simuler_courriel(
+        &self,
+        message: Option<&[u8]>,
+        expediteur: &str,
+        objet: &str,
+        piece: Option<(&str, &[u8])>,
+    ) -> Result<CourrielRecuDto, ApiError> {
+        let b = match message {
+            Some(m) => SimulerCourrielBody {
+                eml_base64: Some(base64_encoder(m)),
+                ..Default::default()
+            },
+            None => SimulerCourrielBody {
+                eml_base64: None,
+                expediteur: Some(expediteur.to_string()),
+                objet: Some(objet.to_string()),
+                nom_piece: piece.map(|(n, _)| n.to_string()),
+                contenu_base64: piece.map(|(_, o)| base64_encoder(o)),
+            },
+        };
+        self.appel(
+            Methode::Post,
+            "/comptabilite/reception/courriels/simuler",
+            Some(corps(&b)?),
+        )
+        .await
+    }
+
+    pub async fn pie_accepter_courriel(
+        &self,
+        id: Uuid,
+        retenir_expediteur: bool,
+    ) -> Result<CourrielRecuDto, ApiError> {
+        let b = AccepterCourrielBody { retenir_expediteur };
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/reception/courriels/{id}/accepter"),
+            Some(corps(&b)?),
+        )
+        .await
+    }
+
+    pub async fn pie_rejeter_courriel(
+        &self,
+        id: Uuid,
+        motif: &str,
+    ) -> Result<CourrielRecuDto, ApiError> {
+        let b = RejeterCourrielBody {
+            motif: motif.to_string(),
+        };
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/reception/courriels/{id}/rejeter"),
+            Some(corps(&b)?),
+        )
+        .await
+    }
 }
 
 #[cfg(test)]

@@ -58,7 +58,7 @@ hmac = "0.12"
 # de secret de Shamir (`blahaj`, MIT, reprise corrigée de `sharks`).
 crypto_box = { version = "0.9.1", features = ["seal"] }
 blahaj = "0.7"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "process", "io-util", "fs"] }
 url = "2"
 unicode-normalization = "0.1"
 uuid = { workspace = true }

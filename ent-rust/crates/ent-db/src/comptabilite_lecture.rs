@@ -17,6 +17,8 @@ use domain_eleve::paie_rh::iban_valide;
 pub const MOTEUR: &str = "regles-1";
 
 pub const SOURCE_TEXTE: &str = "texte_natif";
+/// Texte reconnu sur un scan (lot CG21).
+pub const SOURCE_OCR: &str = "ocr_regle";
 pub const SOURCE_STRUCTURE: &str = "structure";
 /// Première ligne du texte d'une pièce XML structurée (CG21) : le texte de ces pièces est écrit par le serveur, jamais lu dans un fichier.
 pub const MARQUEUR_STRUCTURE: &str = "#STRUCTURE-V1";

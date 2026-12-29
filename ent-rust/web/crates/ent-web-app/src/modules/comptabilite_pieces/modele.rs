@@ -29,6 +29,7 @@ pub fn libelle_type_piece(t: &str) -> &'static str {
 pub fn libelle_canal(c: &str) -> &'static str {
     match c {
         "mobile" => "Photo (mobile)",
+        "courriel" => "Reçu par courriel",
         _ => "Dépôt web",
     }
 }
@@ -58,6 +59,25 @@ pub fn libelle_source(s: &str) -> &'static str {
         "ocr_regle" => "lecture optique",
         "ia" => "assistant",
         _ => "source inconnue",
+    }
+}
+
+pub fn libelle_etat_courriel(e: &str) -> &'static str {
+    match e {
+        "quarantaine" => "En quarantaine",
+        "a_traiter" => "Traitement à reprendre",
+        "traite" => "Traité",
+        "rejete" => "Rejeté",
+        _ => "État inconnu",
+    }
+}
+
+/// Ce que sont devenues les pièces jointes d'un message, en une phrase par pièce.
+pub fn phrase_piece_courriel(p: &ent_types::comptabilite_pieces::CourrielPieceDto) -> String {
+    match (&p.piece_numero, &p.refus) {
+        (Some(n), _) => format!("{} : pièce {n}", p.nom),
+        (None, Some(r)) => format!("{} : non enregistrée ({r})", p.nom),
+        (None, None) => p.nom.clone(),
     }
 }
 
@@ -384,6 +404,7 @@ mod tests {
             neutralises: None,
             quarantaine_motif: None,
             texte_natif: true,
+            texte_ocr: false,
             fournisseur_id: None,
             fournisseur_numero: None,
             fournisseur_nom: Some("Papeterie".into()),

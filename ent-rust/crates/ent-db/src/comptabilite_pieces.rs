@@ -7,6 +7,10 @@
 //! est écrit tel quel dans le magasin (SHA-256, immuable) ; une **copie d'affichage désarmée** (PDF sans JavaScript ni lancement, JPEG
 //! sans métadonnées) est la seule servie, par lien pré-signé court. Le texte natif des PDF est extrait par page.
 //!
+//! **Scans** : image ou PDF sans texte, lus par le programme isolé `ent-ocr` quand il est configuré et que l'établissement le laisse
+//! activé (`comptabilite_ocr`) ; les champs portent alors la source `ocr_regle` et une confiance plafonnée. Un échec de lecture ne
+//! bloque jamais le dépôt : la pièce se saisit à la main.
+//!
 //! **Lecture** : règles déterministes sur le texte (`comptabilite_lecture`), ancres du fournisseur d'abord, contrôles de cohérence qui
 //! annotent. Chaque lecture est une **passe** ; les passes précédentes restent. **Validation** : seule une personne la fait ; elle saisit
 //! la facture (comme au dépôt manuel, CG6), la valeur validée est une **autre ligne** que la valeur machine (R-CG81), et les libellés qui
@@ -49,6 +53,16 @@ fn nom_affiche(nom: &str) -> String {
     }
 }
 
+/// Champs lus sur un scan : source `ocr_regle` (le texte a pu être mal reconnu) et confiance plafonnée, sous le seuil « à revoir ».
+fn comptabilite_scan(lecture: &mut lec::Lecture) {
+    for c in &mut lecture.champs {
+        if c.source == lec::SOURCE_TEXTE {
+            c.source = lec::SOURCE_OCR;
+        }
+        c.confiance = c.confiance.min(850);
+    }
+}
+
 fn fin_de_texte(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
 }
@@ -68,6 +82,7 @@ struct LignePiece {
     neutralises: Option<String>,
     quarantaine_motif: Option<String>,
     texte_natif: bool,
+    texte_ocr: bool,
     fournisseur_id: Option<Uuid>,
     fournisseur_numero: Option<String>,
     fournisseur_nom: Option<String>,
@@ -79,7 +94,7 @@ struct LignePiece {
 }
 
 const COLONNES_PIECE: &str = "p.id, p.numero, p.canal, p.type_piece, p.etat, p.nom_affiche, p.mime, p.taille_octets, p.nb_pages, p.sha256, \
-    p.neutralises, p.quarantaine_motif, p.texte_natif, p.fournisseur_id, f.numero AS fournisseur_numero, f.raison_sociale AS fournisseur_nom, \
+    p.neutralises, p.quarantaine_motif, p.texte_natif, p.texte_ocr, p.fournisseur_id, f.numero AS fournisseur_numero, f.raison_sociale AS fournisseur_nom, \
     p.facture_id, ff.numero AS facture_numero, p.motif_rejet, \
     (SELECT count(*) FROM ent_cg_lecture_controle c WHERE c.etablissement_id = p.etablissement_id AND c.piece_id = p.id AND c.gravite IN ('alerte', 'fraude') \
         AND c.passe = (SELECT max(c2.passe) FROM ent_cg_lecture_controle c2 WHERE c2.etablissement_id = p.etablissement_id AND c2.piece_id = p.id)) AS alertes, \
@@ -103,6 +118,7 @@ fn vers_dto(r: LignePiece) -> PieceEntranteDto {
         neutralises: r.neutralises,
         quarantaine_motif: r.quarantaine_motif,
         texte_natif: r.texte_natif,
+        texte_ocr: r.texte_ocr,
         fournisseur_id: r.fournisseur_id,
         fournisseur_numero: r.fournisseur_numero,
         fournisseur_nom: r.fournisseur_nom,
@@ -197,10 +213,26 @@ impl PgEnt {
     ) -> Result<PieceEntranteDto, EntDbError> {
         self.exiger_saisie_pieces(etab, actor, role).await?;
         let canal = canal.unwrap_or("web");
-        let type_piece = type_piece.unwrap_or("facture");
         if !CANAUX.contains(&canal) {
             return Err(refus("canal : web ou mobile"));
         }
+        self.cg_enregistrer_piece(etab, actor, nom, octets, canal, type_piece, fournisseur_id, maintenant).await
+    }
+
+    /// Dépôt une fois les droits et le canal vérifiés (`courriel` n'est atteint que par la réception, jamais par l'API de dépôt).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn cg_enregistrer_piece(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        nom: &str,
+        octets: Vec<u8>,
+        canal: &str,
+        type_piece: Option<&str>,
+        fournisseur_id: Option<Uuid>,
+        maintenant: DateTime<Utc>,
+    ) -> Result<PieceEntranteDto, EntDbError> {
+        let type_piece = type_piece.unwrap_or("facture");
         if !TYPES.contains(&type_piece) {
             return Err(refus("type de pièce : facture, relevé ou autre (une note de frais se dépose dans les notes de frais)"));
         }
@@ -273,6 +305,11 @@ impl PgEnt {
                 structure_facturx = ent_echanges::facture_xml::lire(&xml).ok().map(|f| lec::texte_structure(&lec::depuis_structuree(&f)));
             }
         }
+        // Scan (image, ou PDF sans texte ni XML) : lecture par le programme isolé, hors transaction. L'échec ne bloque pas le dépôt.
+        let mut scan: Option<Result<Vec<String>, String>> = None;
+        if type_piece == "facture" && !avec_texte && structure_facturx.is_none() {
+            scan = self.lire_scan(etab, &empreinte, affichage.as_deref().unwrap_or(&octets), type_fichier.extension()).await?;
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         if let Some(f) = fournisseur_id {
@@ -341,19 +378,20 @@ impl PgEnt {
                 .map_err(db)?;
         }
         if type_piece == "facture" {
-            for (k, t) in pages_texte.iter().enumerate().take(500) {
-                sqlx::query("INSERT INTO ent_cg_piece_texte (id, etablissement_id, piece_id, page, texte, cree_le) VALUES ($1,$2,$3,$4,$5,$6)")
-                    .bind(Uuid::new_v4())
-                    .bind(etab)
-                    .bind(id)
-                    .bind(k as i32 + 1)
-                    .bind(t)
-                    .bind(maintenant)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(db)?;
+            let par_ocr = matches!(&scan, Some(Ok(p)) if p.iter().any(|t| !t.trim().is_empty()));
+            let pages: Vec<String> = match scan {
+                Some(Ok(p)) if par_ocr => p,
+                // Lecture du scan tentée sans résultat : aucune page vide enregistrée, « relire » pourra réessayer.
+                Some(_) => Vec::new(),
+                None if avec_texte || structure_facturx.is_some() => pages_texte,
+                // Scan non lu (pas de lecteur, ou lecture désactivée) : même chose, la pièce pourra être relue plus tard.
+                None => Vec::new(),
+            };
+            self.enregistrer_pages(&mut tx, etab, id, &pages, maintenant).await?;
+            if par_ocr {
+                sqlx::query("UPDATE ent_cg_piece_entrante SET texte_ocr = TRUE WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(id).execute(&mut *tx).await.map_err(db)?;
             }
-            self.lire_dans(&mut tx, etab, entite, id, fournisseur_id, &pages_texte, maintenant).await?;
+            self.lire_dans(&mut tx, etab, entite, id, fournisseur_id, &pages, maintenant).await?;
         }
         geste(&mut tx, etab, actor, "piece_entrante_deposee", Some(id), None, maintenant).await?;
         let dto = piece_dto(&mut tx, etab, id).await?;
@@ -437,6 +475,40 @@ impl PgEnt {
         Ok(dto)
     }
 
+    async fn enregistrer_pages(&self, conn: &mut PgConnection, etab: Uuid, piece: Uuid, pages: &[String], maintenant: DateTime<Utc>) -> Result<(), EntDbError> {
+        for (k, t) in pages.iter().enumerate().take(500) {
+            sqlx::query("INSERT INTO ent_cg_piece_texte (id, etablissement_id, piece_id, page, texte, cree_le) VALUES ($1,$2,$3,$4,$5,$6)")
+                .bind(Uuid::new_v4())
+                .bind(etab)
+                .bind(piece)
+                .bind(k as i32 + 1)
+                .bind(t)
+                .bind(maintenant)
+                .execute(&mut *conn)
+                .await
+                .map_err(db)?;
+        }
+        Ok(())
+    }
+
+    /// `None` : pas de lecteur, lecture des scans désactivée, ou fichier déjà déposé (inutile de le lire).
+    async fn lire_scan(&self, etab: Uuid, empreinte: &str, octets: &[u8], extension: &str) -> Result<Option<Result<Vec<String>, String>>, EntDbError> {
+        let Some(lecteur) = self.lecteur_scans() else { return Ok(None) };
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let entite = entite_id(&mut tx, etab).await?;
+        let actif = crate::comptabilite_courriel::reglage_reception(&mut tx, etab).await?.lecture_scans;
+        let deja = self.piece_existante(&mut tx, etab, entite, empreinte).await?.is_some();
+        tx.commit().await.map_err(db)?;
+        if !actif || deja {
+            return Ok(None);
+        }
+        let resultat = lecteur.lire(octets, extension).await;
+        if let Err(motif) = &resultat {
+            tracing::warn!(motif, "lecture d'un scan impossible");
+        }
+        Ok(Some(resultat))
+    }
+
     async fn piece_existante(&self, conn: &mut PgConnection, etab: Uuid, entite: Uuid, empreinte: &str) -> Result<Option<String>, EntDbError> {
         sqlx::query_scalar("SELECT numero FROM ent_cg_piece_entrante WHERE etablissement_id = $1 AND entite_id = $2 AND sha256 = $3")
             .bind(etab)
@@ -517,7 +589,7 @@ impl PgEnt {
         pages: &[String],
         maintenant: DateTime<Utc>,
     ) -> Result<i16, EntDbError> {
-        let (etat, mime): (String, String) = sqlx::query_as("SELECT etat, mime FROM ent_cg_piece_entrante WHERE etablissement_id = $1 AND id = $2")
+        let (etat, mime, par_ocr): (String, String, bool) = sqlx::query_as("SELECT etat, mime, texte_ocr FROM ent_cg_piece_entrante WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(piece)
             .fetch_optional(&mut *conn)
@@ -573,6 +645,9 @@ impl PgEnt {
         .fetch_one(&mut *conn)
         .await
         .map_err(db)?;
+        if par_ocr {
+            comptabilite_scan(&mut lecture);
+        }
         for c in &lecture.champs {
             // L'IBAN imprimé ne se conserve que masqué.
             let valeur = if c.champ == "iban" { iban_masque(&c.valeur) } else { c.valeur.clone() };
@@ -591,7 +666,11 @@ impl PgEnt {
             .bind((c.page > 0).then_some(c.page as i32))
             .bind((c.page > 0).then_some(c.debut as i32))
             .bind((c.page > 0).then_some(c.fin as i32))
-            .bind(if c.source == lec::SOURCE_STRUCTURE { "structure-1" } else { lec::MOTEUR })
+            .bind(match c.source {
+                lec::SOURCE_STRUCTURE => "structure-1",
+                _ if par_ocr => crate::comptabilite_ocr::MOTEUR_SCAN,
+                _ => lec::MOTEUR,
+            })
             .bind(maintenant)
             .execute(&mut *conn)
             .await
@@ -747,9 +826,43 @@ impl PgEnt {
             .map_err(db)
     }
 
+    /// Scan jamais lu (lecteur absent ou en échec au dépôt) : nouvelle tentative. `None` : rien à lire, ou rien de lu.
+    async fn scan_a_relire(&self, etab: Uuid, id: Uuid) -> Result<Option<Vec<String>>, EntDbError> {
+        let Some(lecteur) = self.lecteur_scans() else { return Ok(None) };
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let entite = entite_id(&mut tx, etab).await?;
+        let cle: Option<String> = sqlx::query_scalar(
+            "SELECT p.cle_affichage FROM ent_cg_piece_entrante p \
+              WHERE p.etablissement_id = $1 AND p.id = $2 AND p.entite_id = $3 AND p.etat = 'a_valider' AND p.type_piece = 'facture' \
+                AND NOT EXISTS (SELECT 1 FROM ent_cg_piece_texte t WHERE t.etablissement_id = p.etablissement_id AND t.piece_id = p.id) \
+                AND NOT EXISTS (SELECT 1 FROM ent_cg_piece_structure s WHERE s.etablissement_id = p.etablissement_id AND s.piece_id = p.id)",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(entite)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .flatten();
+        let actif = crate::comptabilite_courriel::reglage_reception(&mut tx, etab).await?.lecture_scans;
+        tx.commit().await.map_err(db)?;
+        let (Some(cle), true) = (cle, actif) else { return Ok(None) };
+        let extension = cle.rsplit('.').next().unwrap_or("bin").to_string();
+        match lecteur.lire(&self.objet_get(&cle).await?, &extension).await {
+            Ok(lues) if lues.iter().any(|t| !t.trim().is_empty()) => Ok(Some(lues)),
+            Ok(_) => Ok(None),
+            Err(motif) => {
+                tracing::warn!(motif, "lecture d'un scan impossible");
+                Ok(None)
+            }
+        }
+    }
+
     /// Relit une pièce à valider (nouvelle passe), par exemple après le choix du fournisseur : ses ancres s'appliquent.
     pub async fn cg_relire_piece_a(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid, b: &RelirePieceBody, maintenant: DateTime<Utc>) -> Result<PieceDetailDto, EntDbError> {
         self.exiger_saisie_pieces(etab, actor, role).await?;
+        // Avant la transaction : la lecture d'un scan peut durer, elle ne doit retenir ni verrou ni connexion.
+        let scan = self.scan_a_relire(etab, id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let (etat, type_piece, fournisseur): (String, String, Option<Uuid>) =
@@ -767,7 +880,12 @@ impl PgEnt {
         if let Some(f) = b.fournisseur_id {
             crate::comptabilite_demandes::fournisseur_actif(&mut tx, etab, f).await?;
         }
-        let pages: Vec<String> = self.pages_de(&mut tx, etab, id).await?.into_iter().map(|(_, t)| t).collect();
+        let mut pages: Vec<String> = self.pages_de(&mut tx, etab, id).await?.into_iter().map(|(_, t)| t).collect();
+        if let (true, Some(lues)) = (pages.is_empty(), scan) {
+            self.enregistrer_pages(&mut tx, etab, id, &lues, maintenant).await?;
+            sqlx::query("UPDATE ent_cg_piece_entrante SET texte_ocr = TRUE WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(id).execute(&mut *tx).await.map_err(db)?;
+            pages = lues;
+        }
         self.lire_dans(&mut tx, etab, entite, id, b.fournisseur_id.or(fournisseur), &pages, maintenant).await?;
         geste(&mut tx, etab, actor, "piece_entrante_lue", Some(id), None, maintenant).await?;
         tx.commit().await.map_err(db)?;

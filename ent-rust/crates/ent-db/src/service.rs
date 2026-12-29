@@ -572,6 +572,8 @@ pub struct PgEnt {
     core: PgEntCore,
     facturation: PgFacRepo,
     infirmerie: PgInfirmerieRepo,
+    /// Lecteur de scans isolé (`ENT_OCR_COMMANDE`), absent par défaut : le scan se saisit alors à la main.
+    lecteur_scans: Option<crate::comptabilite_ocr::LecteurScans>,
 }
 
 impl std::ops::Deref for PgEnt {
@@ -603,8 +605,18 @@ impl PgEnt {
         Self {
             facturation: PgFacRepo::new(pool.clone()),
             infirmerie: PgInfirmerieRepo::new(pool),
+            lecteur_scans: crate::comptabilite_ocr::LecteurScans::depuis_env(),
             core,
         }
+    }
+
+    /// Remplace le lecteur de scans (démarrage explicite, tests).
+    pub fn installer_lecteur_scans(&mut self, lecteur: Option<crate::comptabilite_ocr::LecteurScans>) {
+        self.lecteur_scans = lecteur;
+    }
+
+    pub(crate) fn lecteur_scans(&self) -> Option<&crate::comptabilite_ocr::LecteurScans> {
+        self.lecteur_scans.as_ref()
     }
 
     /// Expédie les messages d'inscription en file (après validation des transactions
