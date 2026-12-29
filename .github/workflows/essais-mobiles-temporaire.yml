@@ -1,0 +1,80 @@
+# TEMPORAIRE (à supprimer avant relecture) : captures des applis mobiles, données fictives, déposées dans une
+# publication brouillon (le stockage des artefacts n'est pas joignable depuis le conteneur qui les relit).
+name: Essais mobiles (temporaire)
+
+on:
+  push:
+    branches: [claude/project-thread-iil98x]
+    paths: [".github/workflows/essais-mobiles-temporaire.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ent-rust/apps/android
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+      - name: SDK Android (API 36)
+        run: |
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+      - name: Captures
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --continue -Dorg.gradle.internal.repository.max.retries=6 -Pscolia.captures=true \
+            :app:testDebugUnitTest --tests 'fr.scolia.mobile.app.apercus.*' 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+      - name: Dépôt
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp "$RUNNER_TEMP/gradle.log" app/build/captures-ecrans/ 2>/dev/null || { mkdir -p app/build/captures-ecrans; cp "$RUNNER_TEMP/gradle.log" app/build/captures-ecrans/; }
+          (cd app/build/captures-ecrans && zip -qr "$RUNNER_TEMP/android.zip" .)
+          gh release create "essais-mobiles-android-${GITHUB_SHA::8}" "$RUNNER_TEMP/android.zip" --draft --target "$GITHUB_SHA" --title "Essais mobiles Android (temporaire)" --notes "Temporaire."
+
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ent-rust/apps/ios
+    env:
+      SCOLIA_CAPTURES: "1"
+      SCOLIA_CAPTURES_SORTIE: ${{ github.workspace }}/captures-ios
+    steps:
+      - uses: actions/checkout@v7
+      - name: Simulateur iPhone disponible
+        id: simulateur
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k in sorted((k for k in d if 'iOS' in k), reverse=True) for x in d[k] if x['name'].startswith('iPhone')))")
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - name: Captures
+        run: |
+          set -o pipefail
+          mkdir -p "$SCOLIA_CAPTURES_SORTIE"
+          xcodebuild test -scheme ScolIA-Package -destination "platform=iOS Simulator,id=${{ steps.simulateur.outputs.udid }}" \
+            -only-testing:ScolIAUITests -resultBundlePath "$RUNNER_TEMP/captures.xcresult" > "$RUNNER_TEMP/xcodebuild.log" 2>&1 \
+            || { grep -nE "error:|Testing failed|failed" "$RUNNER_TEMP/xcodebuild.log" | head -60; exit 1; }
+      - name: Dépôt
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$SCOLIA_CAPTURES_SORTIE"
+          [ -d "$RUNNER_TEMP/captures.xcresult" ] && xcrun xcresulttool export attachments --path "$RUNNER_TEMP/captures.xcresult" --output-path "$SCOLIA_CAPTURES_SORTIE" || true
+          grep -nE "error:|warning: unre|Test Case|Executed" "$RUNNER_TEMP/xcodebuild.log" | head -300 > "$SCOLIA_CAPTURES_SORTIE/journal.txt" || true
+          (cd "$SCOLIA_CAPTURES_SORTIE" && zip -qr "$RUNNER_TEMP/ios.zip" .)
+          gh release create "essais-mobiles-ios-${GITHUB_SHA::8}" "$RUNNER_TEMP/ios.zip" --draft --target "$GITHUB_SHA" --title "Essais mobiles iOS (temporaire)" --notes "Temporaire."
