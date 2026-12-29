@@ -1,3 +1,4 @@
+#if os(iOS)
 import ScolIACore
 import SwiftUI
 
@@ -52,3 +53,4 @@ struct DicteeAppelVue: View {
         }
     }
 }
+#endif
