@@ -64,6 +64,10 @@ async fn ex6_emargement_absents_incidents_convocations() {
     ent.examens_emarger_for_actor(etab, prof, "prof", cand, em("absent", None)).await.unwrap();
     let evt: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_metier_event WHERE etablissement_id = $1 AND type = 'examens.absent_epreuve' AND eleve_id = $2").bind(etab).bind(lea).fetch_one(pool).await.unwrap();
     assert_eq!(evt, 1, "l'absent est signalé à la vie scolaire");
+    ent.distributeur(crate::outbox::ConfigDistribution { etablissement: Some(etab), ..Default::default() }).distribuer_tout().await.unwrap();
+    let avis: Vec<String> = sqlx::query_scalar("SELECT DISTINCT kind FROM ent_notification WHERE etablissement_id = $1 AND kind IN ('absence_epreuve', 'absence_epreuve_equipe') AND created_at > now() - interval '5 minutes'")
+        .bind(etab).fetch_all(pool).await.unwrap();
+    assert_eq!(avis.len(), 2, "famille et vie scolaire prévenues : {avis:?}");
     assert!(conflit(ent.examens_sortie_for_actor(etab, prof, "prof", cand, Sortie { heure: None, copie_rendue: true, abandon: false }).await), "un absent ne sort pas");
     ent.examens_emarger_for_actor(etab, adm, "administratif", cand, em("retard", Some(Utc::now() - Duration::minutes(10)))).await.unwrap();
     ent.examens_sortie_for_actor(etab, prof, "prof", cand, Sortie { heure: None, copie_rendue: true, abandon: false }).await.unwrap();

@@ -37,7 +37,13 @@ const TYPES_NOTIFICATIONS: &[&str] = &[
     types::RETARD_DECLARE,
     // S2-11 : information de la famille après un passage à l'infirmerie.
     "infirmerie.famille_informee",
+    // La veille d'une retenue, et un candidat pointé absent à une épreuve.
+    "discipline.retenue_rappel",
+    "examens.absent_epreuve",
 ];
+
+/// Un rappel « de la veille » ou une absence à une épreuve relus trop tard ne partent plus.
+const AGE_MAX_AVIS_DU_JOUR_HEURES: i64 = 24;
 
 /// Consommateurs installés par défaut dans le distributeur de l'ENT.
 pub fn consommateurs_standard() -> Vec<Arc<dyn Consommateur>> {
@@ -136,6 +142,22 @@ fn message_pour(evt: &EvenementDistribue, prenom: &str) -> Option<Message> {
                 corps: format!("{prenom} a été noté(e) en retard le {jour}."),
             })
         }
+        "discipline.retenue_rappel" => Some(Message {
+            kind: "retenue_rappel",
+            regroupable: false,
+            titre: format!("Retenue {} demain", de(prenom)),
+            corps: format!(
+                "Rappel : {prenom} est attendu(e) en retenue demain. L'horaire est indiqué dans le portail famille."
+            ),
+        }),
+        "examens.absent_epreuve" => Some(Message {
+            kind: "absence_epreuve",
+            regroupable: false,
+            titre: format!("Absence {} à une épreuve", de(prenom)),
+            corps: format!(
+                "{prenom} a été noté(e) absent(e) à une épreuve. Contactez la vie scolaire."
+            ),
+        }),
         // Aucun détail médical : ni motif, ni soins, ni issue (SAN-03).
         "infirmerie.famille_informee" => {
             let jour = jour_fr(p.get("jour").and_then(|v| v.as_str()));
@@ -198,6 +220,70 @@ pub(crate) async fn retard_sous_seuil(
     Ok(!absence_annoncee)
 }
 
+/// Candidat toujours pointé absent ? Si oui, la vie scolaire (droit « justifier une absence ») est prévenue, sans nom ;
+/// rend faux quand le pointage a été corrigé depuis, et alors rien ne part.
+async fn prevenir_absence_epreuve(tx: &mut PgConnection, etab: Uuid, evt: &EvenementDistribue) -> Result<bool, String> {
+    let e = evt.event();
+    let Some(candidat) = e.payload.get("candidat_id").and_then(|v| v.as_str()).and_then(|v| v.parse::<Uuid>().ok()) else {
+        return Ok(false);
+    };
+    let absent: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_exa_emargement WHERE etablissement_id = $1 AND candidat_id = $2 AND statut = 'absent')",
+    )
+    .bind(etab)
+    .bind(candidat)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|x| x.to_string())?;
+    if !absent {
+        return Ok(false);
+    }
+    let action = ent_auth::Action::AbsencesJustifier;
+    let roles: Vec<String> = crate::voyages_reactions::roles_avec_action(action).into_iter().map(String::from).collect();
+    let equipe: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT m.user_id FROM ent_membership m
+          WHERE m.etablissement_id = $1
+            AND (m.role = ANY($2)
+                 OR EXISTS (SELECT 1 FROM ent_role_attribution a
+                              JOIN ent_role_droit d ON d.role_id = a.role_id AND d.etablissement_id = a.etablissement_id
+                             WHERE a.etablissement_id = m.etablissement_id AND a.user_id = m.user_id
+                               AND a.clos_le IS NULL AND d.action = $3 AND d.portee = 'etablissement'
+                               AND a.debut <= ent_aujourdhui_etab($1) AND (a.fin IS NULL OR a.fin >= ent_aujourdhui_etab($1))))
+          ORDER BY m.user_id",
+    )
+    .bind(etab)
+    .bind(&roles)
+    .bind(action.code())
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(|x| x.to_string())?;
+    for user_id in equipe {
+        notifier_personne(
+            &mut *tx,
+            EnvoiAPlanifier {
+                etablissement_id: etab,
+                user_id,
+                kind: "absence_epreuve_equipe",
+                titre: "Un candidat est absent à une épreuve",
+                corps: "Un candidat a été pointé absent : ouvrez l'appel de l'épreuve.",
+                eleve_id: None,
+                notification_id: None,
+                source_type: "evenement",
+                source_id: e.id,
+                cle_dedup: format!("evt:{}:equipe", e.id),
+                droit_requis: None,
+                regroupable: false,
+                canaux_voulus: &["push", "email"],
+            },
+            e.id,
+            Utc::now(),
+        )
+        .await
+        .map_err(|x| x.to_string())?;
+    }
+    Ok(true)
+}
+
 async fn notifier(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), String> {
     let etab = evt.etablissement_id();
     let Some(eleve_id) = evt.event().eleve_id else {
@@ -218,6 +304,15 @@ async fn notifier(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(),
     let Some(m) = message_pour(evt, &prenom) else {
         return Ok(());
     };
+    let type_name = evt.event().type_name.as_str();
+    if matches!(type_name, "discipline.retenue_rappel" | "examens.absent_epreuve")
+        && evt.event().created_at < Utc::now() - chrono::Duration::hours(AGE_MAX_AVIS_DU_JOUR_HEURES)
+    {
+        return Ok(());
+    }
+    if type_name == "examens.absent_epreuve" && !prevenir_absence_epreuve(tx, etab, evt).await? {
+        return Ok(());
+    }
     if m.kind == "retard" && retard_sous_seuil(tx, etab, evt.event()).await? {
         return Ok(());
     }
