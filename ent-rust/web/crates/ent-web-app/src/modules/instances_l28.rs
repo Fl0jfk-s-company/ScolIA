@@ -279,6 +279,7 @@ fn Election(d: ElectionDetail, ecr: Ecriture) -> impl IntoView {
             </section>
         })}
         <Reclamations d=d.clone() ecr=ecr/>
+        <crate::modules::instances_dossier::VieScrutin d=d.clone() ecr=ecr/>
         {(etat == "proclamee").then(|| view! { <RecoursSection d=d.clone() ecr=ecr/> })}
         {["proclamee", "calculee"].contains(&etat.as_str()).then(|| view! { <ProcesVerbalElection id=e.id/> })}
     }

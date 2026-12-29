@@ -102,6 +102,14 @@ pub struct ElectionDetail {
     pub reclamations: Vec<Reclamation>,
     pub recours: Vec<Recours>,
     pub a_departager: Vec<Uuid>,
+    pub journal: Vec<EvenementScrutin>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct EvenementScrutin {
+    pub nature: String,
+    pub texte: String,
+    pub saisi_le: chrono::DateTime<chrono::Utc>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]

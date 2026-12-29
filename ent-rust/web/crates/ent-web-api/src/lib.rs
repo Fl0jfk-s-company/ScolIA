@@ -797,13 +797,13 @@ pub use inscriptions::ClientPreinscription;
 pub use instances::{
     libelle_etat_scrutin, libelle_fondement, libelle_qualite, AnneeCouranteApi, CandidatApi,
     CollegeInstance, CompositionApi, DelegueApi, EtatCollege, InstanceApi, LigneCampagne,
-    LigneComposition, MandatApi, PersonneChoixApi, RegleInstance, ResultatApi, SaisieApi,
-    ScrutinApi, ScrutinDetailApi, SiegeInstance, TypeInstance,
+    LigneComposition, MandatApi, PersonneChoixApi, PvScrutinApi, RegleInstance, ResultatApi,
+    SaisieApi, ScrutinApi, ScrutinDetailApi, SiegeInstance, TypeInstance,
 };
 pub use instances_l28::{
     CandidatListe, DelaiActe, Deliberation, Depouillement, Electeur, ElectionCa, ElectionDetail,
-    Elu, LienSeance, ListeElection, MembreSeance, MonElection, PieceSeance, PointSeance,
-    ProcesVerbal, Reclamation, Recours, Seance, SeanceDetail, VoteSeance,
+    Elu, EvenementScrutin, LienSeance, ListeElection, MembreSeance, MonElection, PieceSeance,
+    PointSeance, ProcesVerbal, Reclamation, Recours, Seance, SeanceDetail, VoteSeance,
 };
 pub use invitations::adresse_export_invitation;
 pub use partenariats::adresse_export_partenariat;

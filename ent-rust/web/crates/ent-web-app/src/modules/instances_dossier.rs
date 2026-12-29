@@ -2,7 +2,7 @@
 //! l'amendement d'un projet. Le serveur juge tout ; l'écran ne fait que proposer.
 
 use base64::Engine;
-use ent_web_api::{ApiError, PieceSeance, SeanceDetail};
+use ent_web_api::{ApiError, ElectionDetail, PieceSeance, SeanceDetail};
 use ent_web_ui::{
     Badge, Bouton, Case, ChampTexte, Selection, Taille, TonEtat, Variante, ZoneTexte,
 };
@@ -12,8 +12,10 @@ use uuid::Uuid;
 
 use crate::modules::cahier::fichiers::ouvrir_adresse;
 use crate::modules::evaluations_cohabitation::fichiers::lire_fichiers;
+use crate::modules::instances::date_saisie;
 use crate::modules::instances_l28::poster;
 use crate::noyau::ecriture::Ecriture;
+use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
 /// Lit le premier fichier choisi ; `None` si le champ est vide.
@@ -244,5 +246,97 @@ pub fn Amendement(point: Uuid, depart: String, ecr: Ecriture) -> impl IntoView {
                 <div class="fgc-actions"><Bouton soumettre=true variante=Variante::Secondaire en_cours=ecr.en_cours>"Enregistrer l'amendement"</Bouton></div>
             </form>
         </details>
+    }
+}
+
+/// Incidents, report et rappel d'un scrutin au conseil d'administration.
+#[component]
+pub fn VieScrutin(d: ElectionDetail, ecr: Ecriture) -> impl IntoView {
+    let id = d.election.id;
+    let etat = d.election.etat.clone();
+    let ouverte = !["ouverte", "proclamee", "annulee"].contains(&etat.as_str());
+    let reportable = ["ouverte", "liste_figee", "candidatures_arretees"].contains(&etat.as_str());
+    let incident = RwSignal::new(String::new());
+    let jour = RwSignal::new(String::new());
+    let motif = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let consigner = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        poster(
+            ecr,
+            format!("/elections-ca/{id}/incidents"),
+            json!({ "texte": incident.get_untracked() }),
+            "Incident consigné au procès-verbal.",
+        );
+    };
+    let reporter = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let Ok(date) = date_saisie(&jour.get_untracked()) else {
+            return erreur.set(Some("Date au format AAAA-MM-JJ.".into()));
+        };
+        erreur.set(None);
+        poster(
+            ecr,
+            format!("/elections-ca/{id}/report"),
+            json!({ "date_scrutin": date, "motif": motif.get_untracked() }),
+            "Scrutin reporté, électeurs prévenus.",
+        );
+    };
+    view! {
+        <section class="fgc-section" aria-label="Vie du scrutin">
+            <h2 class="vs-section-titre">"Incidents, rappels et report"</h2>
+            <ul class="jvs-liste">
+                {d.journal.into_iter().map(|x| view! { <li>{format!("{} : {}", x.saisi_le.format("%d/%m/%Y"), x.texte)}</li> }).collect_view()}
+            </ul>
+            {(etat == "candidatures_arretees").then(|| view! {
+                <div class="fgc-actions">
+                    <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours
+                        on_click=Callback::new(move |_| poster(ecr, format!("/elections-ca/{id}/rappel"), json!({}), "Rappel envoyé aux électeurs qui n'ont pas voté."))>"Rappeler le vote aux retardataires"</Bouton>
+                </div>
+            })}
+            {ouverte.then(|| view! {
+                <details>
+                    <summary>"Consigner un incident"</summary>
+                    <form class="fgc-formulaire" on:submit=consigner novalidate=true>
+                        <ZoneTexte id="el-incident" libelle="Ce qui s'est passé" valeur=incident/>
+                        <div class="fgc-actions"><Bouton soumettre=true en_cours=ecr.en_cours>"Consigner"</Bouton></div>
+                    </form>
+                </details>
+            })}
+            {reportable.then(|| view! {
+                <details>
+                    <summary>"Reporter le scrutin"</summary>
+                    <form class="fgc-formulaire" on:submit=reporter novalidate=true>
+                        <ChampTexte id="el-report-date" libelle="Nouvelle date" valeur=jour aide="AAAA-MM-JJ" requis=true/>
+                        <ChampTexte id="el-report-motif" libelle="Motif" valeur=motif requis=true/>
+                        {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                        <div class="fgc-actions"><Bouton soumettre=true variante=Variante::Secondaire en_cours=ecr.en_cours>"Reporter et prévenir les électeurs"</Bouton></div>
+                    </form>
+                </details>
+            })}
+        </section>
+    }
+}
+
+#[component]
+pub fn PvDelegues(scrutin: Uuid) -> impl IntoView {
+    let voir = RwSignal::new(false);
+    let pv = LocalResource::new(move || {
+        let v = voir.get();
+        async move {
+            if v {
+                session::client().scrutin_pv(scrutin).await.map(Some)
+            } else {
+                Ok(None)
+            }
+        }
+    });
+    view! {
+        <Case id="voir-pv-delegues" libelle="Afficher le procès-verbal à imprimer et signer" coche=voir/>
+        {move || match pv.get() {
+            Some(Ok(Some(p))) => view! { <pre class="inst-texte">{p.texte}</pre> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| pv.refetch())/> }.into_any(),
+            _ => ().into_any(),
+        }}
     }
 }
