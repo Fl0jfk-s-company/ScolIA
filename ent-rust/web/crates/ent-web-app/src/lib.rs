@@ -539,6 +539,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("securite") view=modules::securite::PageSecurite/>
                     // Transverse « individu » : mes autres comptes (tout compte), fiches reliées (direction, secrétariat).
                     <Route path=path!("securite/mes-comptes") view=modules::individu::PageMesComptes/>
+                    <Route path=path!("securite/telephones") view=modules::telephones::PageParcTelephones/>
                     <Route path=path!("notifications") view=modules::notifications::PagePreferencesNotification/>
                     <Route path=path!("campagnes") view=modules::campagnes::PageCampagnes/>
                     <Route path=path!("publications") view=modules::publications::PagePublications/>

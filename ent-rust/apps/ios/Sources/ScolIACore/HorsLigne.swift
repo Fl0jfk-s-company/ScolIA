@@ -97,11 +97,14 @@ public final class LecteurHorsLigne: @unchecked Sendable {
     let prefixe: @Sendable () -> String
     let maintenant: @Sendable () -> Date
     let fuseau: @Sendable () -> TimeZone
+    /// MB7 : bail demandé au serveur avant de garder. `nil` (tests, anciens serveurs) : durée locale seule.
+    let baux: Baux?
 
     public init(client: ApiClient, cache: Cache, prefixe: @escaping @Sendable () -> String,
                 maintenant: @escaping @Sendable () -> Date = { Date() },
-                fuseau: @escaping @Sendable () -> TimeZone = { TimeZone.current }) {
+                fuseau: @escaping @Sendable () -> TimeZone = { TimeZone.current }, baux: Baux? = nil) {
         self.client = client; self.cache = cache; self.prefixe = prefixe; self.maintenant = maintenant; self.fuseau = fuseau
+        self.baux = baux
     }
 
     /// Purge des entrées échues : au démarrage et à chaque retour au premier plan.
@@ -113,7 +116,12 @@ public final class LecteurHorsLigne: @unchecked Sendable {
             let brut = try await client.getBrut(chemin)
             let v: T = try client.decoder(brut)
             let t = maintenant()
-            cache.ecrire(cle, EntreeCache(json: brut, horodatage: t, expire: DureeCache.expiration(chemin, ecriture: t, fuseau: fuseau())))
+            let local = DureeCache.expiration(chemin, ecriture: t, fuseau: fuseau())
+            switch try await baux?.autorisation(chemin, cle: prefixe()) ?? .inconnue {
+            case .jusqua(let e): cache.ecrire(cle, EntreeCache(json: brut, horodatage: t, expire: min(local, e)))
+            case .interdite: cache.effacer(cle)
+            case .inconnue: cache.ecrire(cle, EntreeCache(json: brut, horodatage: t, expire: local))
+            }
             return Lecture(valeur: v, horsLigne: false, horodatage: t)
         } catch let e as ErreurApi {
             switch e {

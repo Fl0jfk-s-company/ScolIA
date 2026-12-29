@@ -985,6 +985,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::assiduite_verification::routes());
     let r = r.merge(crate::assiduite_tableau::routes());
     let r = r.merge(crate::portail::routes());
+    let r = r.merge(crate::mobile_baux::routes());
     let r = r.merge(crate::mise_en_service::routes());
     let r = r.merge(crate::support_aide::routes());
     let r = r.merge(crate::activation_lettre::routes());

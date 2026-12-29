@@ -89,6 +89,7 @@ pub mod http_garde;
 pub mod enveloppe;
 pub mod idempotence;
 pub mod mobile_appareils;
+pub mod mobile_baux;
 pub mod mobile_gestes;
 #[cfg(feature = "labo")]
 mod mobile_labo;

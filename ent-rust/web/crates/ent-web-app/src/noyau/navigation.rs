@@ -424,6 +424,8 @@ pub const MESSAGES_COLLEGUES: &str = "/web/collegues";
 /// Fils de classe et de délégués : élèves et personnel.
 pub const FILS_CLASSE: &str = "/web/fils-classe";
 pub const SECURITE: &str = "/web/securite";
+/// Socle 11, lot MB7 : parc des téléphones (`mobile.parc.gerer`).
+pub const PARC_TELEPHONES: &str = "/web/securite/telephones";
 /// Personnel et parent à la fois : choisir son espace.
 pub const ESPACES: &str = "/web/changer-espace";
 pub const POLITIQUE_SECURITE: &str = "/web/direction/securite";

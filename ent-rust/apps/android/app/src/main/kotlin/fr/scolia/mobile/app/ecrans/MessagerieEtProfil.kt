@@ -562,6 +562,7 @@ fun EcranProfil(modele: AppModele, c: EtatConnexion.Connecte) {
             }
         }
         MessageErreur(erreur)
+        SectionSurCeTelephone(modele) // MB7 (SurCeTelephone.kt)
         if (modele.rattachements.size > 1) {
             Titre("Changer d'établissement")
             modele.rattachements.filter { it.baseUrl != modele.actif?.baseUrl }.forEach { r ->

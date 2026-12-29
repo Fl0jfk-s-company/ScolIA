@@ -957,6 +957,7 @@ struct EcranProfil: View {
                 }
                 if let e = erreur { MessageErreur(texte: e) }
             }
+            SectionSurCeTelephone(modele: modele) // MB7 (SurCeTelephone.swift)
             if modele.rattachements.count > 1 {
                 Section("Changer d'établissement") {
                     ForEach(modele.rattachements.filter { $0.id != modele.actif?.id }) { r in Button(r.nom ?? r.slug) { modele.choisir(r) } }

@@ -222,3 +222,6 @@ personne » et « jamais pour soi » le voient, aucune règle qui accorde. Déta
 ## Réversibilité (2026-12-28)
 
 - **`echanges.reversibilite`** (établissement entier) : télécharger les données métier pour les reprendre ailleurs (socle 9, ITP-57). Modèles par défaut : admin et direction seulement.
+
+## Action ajoutée par le socle 11, lot MB7 (2026-12-29)
+`mobile.parc.gerer` (établissement ; administration et direction) : parc des téléphones, perte déclarée, effacement à distance, durées hors ligne. Chacun gère ses propres baux et téléphones sans droit particulier.

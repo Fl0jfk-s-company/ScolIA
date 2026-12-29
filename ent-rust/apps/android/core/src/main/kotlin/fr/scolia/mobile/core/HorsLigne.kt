@@ -100,6 +100,8 @@ class LecteurHorsLigne(
     private val prefixe: () -> String,
     private val maintenant: () -> Long = System::currentTimeMillis,
     private val fuseau: () -> ZoneId = { ZoneId.systemDefault() },
+    /** MB7 : bail demandé au serveur avant de garder. `null` (tests, anciens serveurs) : durée locale seule. */
+    private val baux: Baux? = null,
 ) {
     /** Purge des entrées échues : à appeler au démarrage et à chaque reprise (retour au premier plan). */
     fun purger() = cache.purgerEchues(maintenant())
@@ -110,7 +112,12 @@ class LecteurHorsLigne(
             val brut = client.getBrut(chemin)
             val valeur = client.decoder(brut, ser)
             val t = maintenant()
-            cache.ecrire(cle, EntreeCache(brut, t, DureeCache.expiration(chemin, t, fuseau())))
+            val local = DureeCache.expiration(chemin, t, fuseau())
+            when (val a = baux?.autorisation(chemin, prefixe()) ?: Autorisation.Inconnue) {
+                is Autorisation.Jusqua -> cache.ecrire(cle, EntreeCache(brut, t, minOf(local, a.expireMs)))
+                Autorisation.Interdite -> cache.effacer(cle)
+                Autorisation.Inconnue -> cache.ecrire(cle, EntreeCache(brut, t, local))
+            }
             Lecture(valeur, false, t)
         } catch (e: ErreurApi.HorsLigne) {
             secours(cle, ser) ?: throw e

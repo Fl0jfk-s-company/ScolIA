@@ -386,7 +386,7 @@ public final class AppModele {
                                    push: push, memoirePush: MemoirePushDefauts(etablissement: r.id))
         let id = r.id
         let u = utilisateur
-        lecteur = LecteurHorsLigne(client: c, cache: cache, prefixe: { "\(id)|\(u.valeur)" })
+        lecteur = LecteurHorsLigne(client: c, cache: cache, prefixe: { "\(id)|\(u.valeur)" }, baux: Baux(client: c))
     }
 
     private func sauver() {
@@ -497,6 +497,23 @@ public final class AppModele {
     public func ouvrirDepuisPush(_ cible: String) { cibleNotification = cible }
 
     /// Reprise de session ; annule une reprise en cours pour un autre établissement.
+    /// Gestes gardés sur le téléphone et non envoyés (écran « Sur ce téléphone »).
+    public func gestesNonEnvoyes() -> Int { journalAppel.nbEnAttente() + journalRetenue.nbEnAttente() + journalAppelsVoyage.nbEnAttente() }
+
+    /// MB7 : tout effacer (ordre à distance, ou geste de la personne) : lectures, journaux et fiches de secours.
+    public func effacerHorsLigne() {
+        effacerJournalAppel()
+        cache.toutEffacer()
+    }
+
+    /// MB7 : la direction a ordonné d'effacer ce téléphone. Réseau indisponible : l'ordre reste en attente.
+    private func executerPurges() async {
+        guard let c = client, case .connecte = etat else { return }
+        if let n = try? await Baux.executerPurges(c, effacerTout: { self.effacerHorsLigne() }), n > 0 {
+            erreur = "Les données hors ligne de ce téléphone ont été effacées à la demande de l'établissement."
+        }
+    }
+
     public func reprendre() {
         reprise?.cancel()
         lecteur?.purger()
@@ -507,6 +524,7 @@ public final class AppModele {
                 let e = try await s?.reprendre() ?? .deconnecte
                 if !Task.isCancelled, actif?.id == cible {
                     etat = e
+                    await executerPurges()
                     await envoyerAppelsVoyage()
                     await verifierFiches()
                 }

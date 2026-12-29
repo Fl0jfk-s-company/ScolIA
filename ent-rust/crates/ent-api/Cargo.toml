@@ -109,3 +109,8 @@ http-body-util = "0.1"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres"] }
 tower = { version = "0.5", features = ["util"] }
 webauthn-authenticator-rs = { version = "0.5.5", features = ["softpasskey"] }
+
+# Socle 11, MB7 : baux hors ligne et purge (même bootstrap labo).
+[[test]]
+name = "recette_mobile_mb7"
+required-features = ["labo"]

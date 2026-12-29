@@ -526,6 +526,7 @@ pub(crate) use ent_db_noyau::sms_repo;
 pub(crate) use ent_db_noyau::push_repo;
 pub mod idempotence;
 pub mod mobile_appareil;
+pub mod mobile_bail;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::bank_repo;
 #[allow(unused_imports)]

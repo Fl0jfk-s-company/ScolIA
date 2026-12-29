@@ -237,6 +237,8 @@ mod reglages_domaines;
 mod support_aide;
 mod surete;
 mod surete_registre;
+mod mobile_parc;
+pub use mobile_parc::*;
 mod visio;
 pub use casier::*;
 pub use echanges::*;

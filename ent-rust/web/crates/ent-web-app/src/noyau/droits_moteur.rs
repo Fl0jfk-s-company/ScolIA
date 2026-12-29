@@ -487,6 +487,11 @@ impl DroitsMoteur {
         self.a_etablissement("droits.arbitrer")
     }
 
+    /// Socle 11, lot MB7 : parc des téléphones.
+    pub fn peut_gerer_parc_mobile(&self) -> bool {
+        self.a_etablissement("mobile.parc.gerer")
+    }
+
     /// Socle 27, lot G4 : traces d'accès d'un sujet ou d'un agent (demande ou contrôle ouverts), alertes d'accès.
     pub fn peut_consulter_traces_acces(&self) -> bool {
         self.a_etablissement("acces.consulter_traces")
