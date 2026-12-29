@@ -198,12 +198,19 @@ fn message_pour(evt: &EvenementDistribue, prenom: &str) -> Option<Message> {
                 ),
             })
         }
-        "discipline.punition_annulee" | "discipline.punition_levee" => Some(Message {
-            kind: "punition_annulee",
-            regroupable: true,
-            titre: format!("Punition {} annulée", de(prenom)),
-            corps: format!("Une punition concernant {prenom} n'a plus à être faite."),
-        }),
+        "discipline.punition_annulee" | "discipline.punition_levee" => {
+            // Une nature que la famille n'a jamais apprise (mot au carnet) ne s'annonce pas en s'annulant.
+            let nature = p.get("nature").and_then(|v| v.as_str()).and_then(ent_discipline::NaturePunition::parse);
+            if nature.is_some_and(|n| !n.avis_famille()) {
+                return None;
+            }
+            Some(Message {
+                kind: "punition_annulee",
+                regroupable: true,
+                titre: format!("Punition {} annulée", de(prenom)),
+                corps: format!("Une punition concernant {prenom} n'a plus à être faite."),
+            })
+        }
         "discipline.information_emise"
         | "discipline.sanction_notifiee"
         | "discipline.mesure_conservatoire"
