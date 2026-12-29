@@ -266,6 +266,8 @@ impl PgEnt {
         }
         let regle = self.a_action_etablissement(etab, acteur, role, Action::PilotageParametrer).await?;
         let dpo = self.a_action_etablissement(etab, acteur, role, Action::DroitsArbitrer).await?;
+        // Le rôle de session peut être un ancien nom (« vs », « enseignant ») : on compare le nom de référence.
+        let role = ent_auth::Role::parse(role).map_or(role, |r| r.as_str());
         Ok(profils_permis(role, regle, dpo))
     }
 

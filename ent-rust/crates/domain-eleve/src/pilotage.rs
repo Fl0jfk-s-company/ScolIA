@@ -294,6 +294,8 @@ pub fn profils_permis(role: &str, regle_le_pilotage: bool, arbitre_droits: bool)
         "compta" => vec!["gestion"],
         "prof" => vec!["professeur"],
         "infirmerie" | "psy" => vec!["inclusion"],
+        // Sans tableau à eux : celui du secrétariat, si l'établissement leur a donné le droit de lire le pilotage.
+        "accueil" | "personnel" => vec!["secretariat"],
         _ => Vec::new(),
     };
     if arbitre_droits {
@@ -459,7 +461,7 @@ mod tests {
         assert!(profil_tableau_valide("cpe") && !profil_tableau_valide("famille"));
         assert_eq!(profils_permis("cpe", false, false), vec!["cpe"]);
         assert_eq!(profils_permis("prof", false, true), vec!["professeur", "dpo"]);
-        assert!(profils_permis("accueil", false, false).is_empty());
+        assert!(profils_permis("parent", false, false).is_empty());
         assert_eq!(profils_permis("direction", false, false).len(), PROFILS_TABLEAU.len());
         assert_eq!(profils_permis("cpe", true, false).len(), PROFILS_TABLEAU.len());
     }

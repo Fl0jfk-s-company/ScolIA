@@ -534,8 +534,13 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        drop(tx);
+        // Un élève protégé n'apparaît pas à qui n'a pas à connaître son dossier.
+        let ids: Vec<Uuid> = rows.iter().filter_map(|r| r.get("eleve_id")).collect();
+        let (_, caches) = self.masquer_proteges(etab, acteur, role, &ids, "instances.personnes").await?;
         Ok(rows
             .iter()
+            .filter(|r| r.get::<Option<Uuid>, _>("eleve_id").is_none_or(|e| !caches.contains(&e)))
             .map(|r| PersonneChoix { personne_id: r.get("personne_id"), eleve_id: r.get("eleve_id"), nom: r.get("nom"), sorte: r.get("sorte") })
             .collect())
     }
@@ -547,6 +552,7 @@ impl PgEnt {
         {
             return Err(EntDbError::Forbidden);
         }
+        self.exiger_eleve_visible(etab, acteur, role, eleve_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let id = crate::elections_dem1::personne_de_eleve(&mut tx, etab, eleve_id).await?;
         tx.commit().await.map_err(db)?;
@@ -832,6 +838,9 @@ async fn ouvrir_mandat(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, gere: 
         .map_err(db)?;
     let (instance_id,) = siege.ok_or_else(introuvable)?;
     instance_ouverte(conn, etab, instance_id).await?;
+    if cmd.au_prevu.is_some_and(|a| a < cmd.du) {
+        return Err(refus(RefusMetier::Invalide, "la fin prévue précède le début du mandat"));
+    }
     // IVD-114, IVD-273 : une personne n'occupe jamais deux sièges de la même instance à la même période.
     let cumul: Option<(i32,)> = sqlx::query_as(
         "SELECT 1 FROM ent_mandat

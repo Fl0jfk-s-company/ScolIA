@@ -1,6 +1,5 @@
 //! Socle 47 (pilotage), §24.2 : les événements métier marquent « à recalculer » les indicateurs du domaine touché pour les périodes
-//! en cours ou déjà closes qui contiennent le jour de l'événement. Le passage quotidien traite la file (`pil_a_recalculer`) ; un
-//! indicateur sans port y reste ignoré.
+//! en cours ou déjà closes qui contiennent le jour de l'événement. Le passage quotidien traite la file (`pil_a_recalculer`).
 
 use crate::outbox::{Consommateur, EvenementDistribue, FutureTraitement};
 use ent_events::types;
@@ -73,17 +72,20 @@ async fn marquer(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
         .find_map(|c| e.payload.get(*c).and_then(|v| v.as_str()))
         .and_then(|s| s.get(..10))
         .and_then(|s| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
-        .unwrap_or_else(|| e.created_at.date_naive());
+        .unwrap_or_else(|| domain_eleve::horloge::date_paris(e.created_at));
+    // Seulement les indicateurs que le passage quotidien sait recalculer : les autres resteraient dans la file.
+    let calculables: Vec<&str> = crate::pilotage_pi4::INDICATEURS_PI4.iter().map(|(c, _)| *c).collect();
     sqlx::query(
         "INSERT INTO pil_a_recalculer (etablissement_id, indicateur_code, periode_id)
          SELECT p.etablissement_id, i.code, p.id
            FROM pil_periode p JOIN ref_pil_indicateur i ON i.domaine_code = ANY($3)
-          WHERE p.etablissement_id = $1 AND $2 BETWEEN p.debut AND p.fin
+          WHERE p.etablissement_id = $1 AND $2 BETWEEN p.debut AND p.fin AND i.code = ANY($4)
          ON CONFLICT (etablissement_id, indicateur_code, periode_id) DO NOTHING",
     )
     .bind(etab)
     .bind(jour)
     .bind(domaines)
+    .bind(&calculables)
     .execute(&mut *tx)
     .await
     .map_err(|e| e.to_string())?;

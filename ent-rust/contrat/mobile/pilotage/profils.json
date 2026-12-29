@@ -1,0 +1,5 @@
+{
+  "corps": ["cpe", "dpo"],
+  "route": "GET /pilotage/profils",
+  "statut": 200
+}

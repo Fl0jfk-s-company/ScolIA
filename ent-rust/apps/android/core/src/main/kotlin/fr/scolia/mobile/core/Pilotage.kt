@@ -3,6 +3,7 @@ package fr.scolia.mobile.core
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 
 // « Pilotage » (socle 47, lots PI1 à PI4) : le tableau de bord de la direction et des adjoints sur mobile, en lecture seule :
 // une période (mois en cours, aujourd'hui ou année scolaire), les tuiles du profil, leurs valeurs et la comparaison à la
@@ -101,7 +102,18 @@ object Pilotage {
     val PROFILS: List<Pair<String, String>> = listOf(
         "direction" to "Direction", "adjoint" to "Adjoint", "cpe" to "Vie scolaire",
         "secretariat" to "Secrétariat", "gestion" to "Gestion", "inclusion" to "Inclusion",
+        "professeur" to "Professeur", "dpo" to "Protection des données",
     )
+
+    const val CHEMIN_PROFILS = "/pilotage/profils"
+    const val AUCUN_PROFIL = "Aucun tableau de bord n'est prévu pour votre fonction."
+
+    /** Les profils à proposer : ceux que le serveur ouvre à la personne, dans l'ordre de l'appli. */
+    fun profilsProposes(permis: List<String>): List<Pair<String, String>> = PROFILS.filter { it.first in permis }
+
+    /** Le profil affiché : le choix s'il est permis, sinon le premier permis. */
+    fun profilAffiche(choix: String, proposes: List<Pair<String, String>>): String? =
+        (proposes.firstOrNull { it.first == choix } ?: proposes.firstOrNull())?.first
 
     const val AUCUNE_PERIODE = "Aucune période calculée pour le moment : les chiffres sont calculés chaque nuit."
     const val TABLEAU_VIDE = "Aucune tuile pour ce profil : le modèle ne contient pas encore d'indicateur disponible."
@@ -207,6 +219,9 @@ object Pilotage {
 /** Les périodes existantes d'une nature (droit `pilotage.lire`) ; aucune n'est créée par cette lecture. */
 suspend fun ApiClient.periodesPilotage(nature: String): List<PeriodePilotage> =
     get(Pilotage.cheminPeriodes(nature), ListSerializer(PeriodePilotage.serializer()))
+
+/** Les profils de tableau que la personne peut ouvrir (le serveur refuse les autres). */
+suspend fun ApiClient.profilsPilotage(): List<String> = get(Pilotage.CHEMIN_PROFILS, ListSerializer(String.serializer()))
 
 /** Le tableau de bord d'un profil pour une période : les tuiles et leurs valeurs diffusables. */
 suspend fun ApiClient.tableauPilotage(profil: String, periode: String): TableauPilotage =

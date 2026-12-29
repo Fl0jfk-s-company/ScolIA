@@ -72,6 +72,14 @@ final class PilotageTests: XCTestCase {
         XCTAssertEqual(Pilotage.lignesComparaison(cmp).last, Pilotage.nonCalculee)
     }
 
+    func testSeulsLesProfilsPermisSontProposes() {
+        let p = Pilotage.profilsProposes(["cpe", "dpo", "inconnu"])
+        XCTAssertEqual(p.map { $0.code }, ["cpe", "dpo"])
+        XCTAssertEqual(Pilotage.profilAffiche("direction", p), "cpe")
+        XCTAssertEqual(Pilotage.profilAffiche("dpo", p), "dpo")
+        XCTAssertNil(Pilotage.profilAffiche("direction", []))
+    }
+
     func testLePilotageSeMontreAvecLeDroitDeLecture() {
         XCTAssertTrue(Capacites.espace(me: me("direction"), droits: [Droit(action: "pilotage.lire", portee: "etablissement")]).contient(.pilotage))
         XCTAssertFalse(Capacites.espace(me: me("direction"), droits: [Droit(action: "pilotage.parametrer", portee: "etablissement")]).contient(.pilotage))
@@ -82,6 +90,7 @@ final class PilotageTests: XCTestCase {
     func testFixturesDuContratDecodeesParLeVraiClient() async throws {
         try await ContratModule.verifier("pilotage", cas: [
             "periodes": { _ = try await $0.periodesPilotage("mois") },
+            "profils": { _ = try await $0.profilsPilotage() },
             "tableau": { _ = try await $0.tableauPilotage("direction", "p1") },
             "comparaison": { _ = try await $0.comparaisonPilotage("effectifs.au_jour", "p1") },
         ])
