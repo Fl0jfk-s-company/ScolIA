@@ -38,7 +38,7 @@ struct DicteeAppelVue: View {
                         ForEach(AppelDicte.reste(p), id: \.self) { Text($0).foregroundStyle(.red) }
                         let applicables = AppelDicte.applicables(p)
                         if !applicables.isEmpty {
-                            Button("Pointer ces \(applicables.count) élève(s)") {
+                            Button(applicables.count == 1 ? "Pointer cet élève" : "Pointer ces \(applicables.count) élèves") {
                                 applicables.forEach(pointer); lu = nil; phrase = ""
                             }
                             .frame(minHeight: 44).accessibilityIdentifier("dictee-appliquer")
