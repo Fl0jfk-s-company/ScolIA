@@ -758,7 +758,15 @@ impl PgEnt {
         let mut tx = tenant(self.pool(), etab).await?;
         let jour = jour_etab(&mut tx, etab).await?;
         let annee = annee16(annee.unwrap_or_else(|| annee_scolaire_de(jour)))?;
-        let l = lignes(&mut tx, etab, annee, None, jour, d.montants()).await?;
+        let mut l = lignes(&mut tx, etab, annee, None, jour, d.montants()).await?;
+        if !d.montants() {
+            // Suivi des échéances sans rôle de paiement : un élève protégé n'y figure pas.
+            let ids: Vec<Uuid> = l.iter().map(|x| x.eleve_id).collect();
+            let caches = self
+                .eleves_caches_au_tiers_conn(&mut tx, etab, a.user_id, a.role, &ids)
+                .await?;
+            l.retain(|x| !caches.contains(&x.eleve_id));
+        }
         let att = if d.montants() {
             attributions(&mut tx, etab, Some(annee), None).await?
         } else {

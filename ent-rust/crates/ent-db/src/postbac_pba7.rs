@@ -383,6 +383,7 @@ impl PgEnt {
             return Err(refus("le CERFA signé doit être importé (R-PBA7)"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
         let c = contrat_verrou(&mut tx, etab, contrat).await?;
         if !depuis.contains(&c.etat.as_str()) {
             return Err(conflit("cette étape n'est pas possible dans l'état actuel du contrat"));
@@ -427,6 +428,7 @@ impl PgEnt {
         self.contrats_exiger(etab, acteur, role).await?;
         let detail = court(detail, 500, "l'objet de l'avenant est requis (500 caractères au plus)")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
         let c = contrat_verrou(&mut tx, etab, contrat).await?;
         if !["depose", "en_cours"].contains(&c.etat.as_str()) {
             return Err(conflit("un avenant ne s'enregistre que sur un contrat déposé ou en cours"));
@@ -469,6 +471,7 @@ impl PgEnt {
     ) -> Result<String, EntDbError> {
         self.contrats_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
         let c = contrat_verrou(&mut tx, etab, contrat).await?;
         if !["depose", "en_cours"].contains(&c.etat.as_str()) {
             return Err(conflit("seul un contrat déposé ou en cours peut être rompu"));
@@ -507,6 +510,7 @@ impl PgEnt {
     pub async fn contrat_terminer(&self, etab: Uuid, acteur: Uuid, role: &str, contrat: Uuid, date_effet: NaiveDate) -> Result<(), EntDbError> {
         self.contrats_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
         let c = contrat_verrou(&mut tx, etab, contrat).await?;
         if c.etat != "en_cours" {
             return Err(conflit("seul un contrat en cours peut se terminer"));
@@ -534,6 +538,7 @@ impl PgEnt {
     pub async fn contrat_lire(&self, etab: Uuid, acteur: Uuid, role: &str, contrat: Uuid) -> Result<(Contrat, Vec<FaitContrat>), EntDbError> {
         self.contrats_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
         let c: Contrat = sqlx::query_as(&format!("SELECT {COLS} FROM ent_apprentissage_contrat WHERE etablissement_id = $1 AND id = $2"))
             .bind(etab)
             .bind(contrat)
@@ -558,6 +563,7 @@ impl PgEnt {
     pub async fn contrat_essai(&self, etab: Uuid, acteur: Uuid, role: &str, contrat: Uuid, a: NaiveDate) -> Result<Essai, EntDbError> {
         self.contrats_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
         let c: Contrat = sqlx::query_as(&format!("SELECT {COLS} FROM ent_apprentissage_contrat WHERE etablissement_id = $1 AND id = $2"))
             .bind(etab)
             .bind(contrat)
@@ -572,6 +578,7 @@ impl PgEnt {
     pub async fn maitre_declarer(&self, etab: Uuid, acteur: Uuid, role: &str, contrat: Uuid, personne: Uuid, du: NaiveDate) -> Result<Uuid, EntDbError> {
         self.contrats_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
         let c = contrat_verrou(&mut tx, etab, contrat).await?;
         if !ETATS_OUVERTS.contains(&c.etat.as_str()) {
             return Err(conflit("le contrat est clos"));
@@ -607,6 +614,7 @@ impl PgEnt {
     ) -> Result<Uuid, EntDbError> {
         self.contrats_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
         let c = contrat_verrou(&mut tx, etab, contrat).await?;
         if !ETATS_OUVERTS.contains(&c.etat.as_str()) {
             return Err(conflit("le contrat est clos"));
@@ -711,6 +719,7 @@ impl PgEnt {
     ) -> Result<Vec<ContactEmployeur>, EntDbError> {
         self.contrats_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
         let employeur: Uuid = sqlx::query_scalar("SELECT employeur_entreprise_id FROM ent_apprentissage_contrat WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(contrat)
@@ -749,6 +758,7 @@ impl PgEnt {
     pub async fn maitre_terminer(&self, etab: Uuid, acteur: Uuid, role: &str, maitre: Uuid, au: NaiveDate) -> Result<(), EntDbError> {
         self.contrats_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_piece_visible(&mut tx, etab, acteur, role, "ent_apprentissage_maitre", maitre).await?;
         let m: Option<(Uuid, Uuid, NaiveDate)> =
             sqlx::query_as("SELECT contrat_id, personne_id, du FROM ent_apprentissage_maitre WHERE etablissement_id = $1 AND id = $2 AND au IS NULL FOR UPDATE")
                 .bind(etab)
@@ -781,6 +791,7 @@ impl PgEnt {
     pub async fn maitres_du_contrat(&self, etab: Uuid, acteur: Uuid, role: &str, contrat: Uuid) -> Result<Vec<Maitre>, EntDbError> {
         self.contrats_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
         sqlx::query_as(
             "SELECT m.id, m.personne_id, m.du, m.au, p.nom, COALESCE(p.prenom, '') AS prenom, p.email
                FROM ent_apprentissage_maitre m
@@ -810,6 +821,7 @@ impl PgEnt {
             return Err(refus("un lien est valable de 1 à 180 jours"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
         let c = contrat_verrou(&mut tx, etab, contrat).await?;
         if !ETATS_OUVERTS.contains(&c.etat.as_str()) {
             return Err(conflit("le contrat est clos : aucun lien ne peut être ouvert"));
@@ -851,6 +863,7 @@ impl PgEnt {
     pub async fn lien_revoquer(&self, etab: Uuid, acteur: Uuid, role: &str, lien: Uuid) -> Result<(), EntDbError> {
         self.contrats_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_piece_visible(&mut tx, etab, acteur, role, "ent_apprentissage_lien", lien).await?;
         let r = sqlx::query("UPDATE ent_apprentissage_lien SET revoque_le = now() WHERE etablissement_id = $1 AND id = $2 AND revoque_le IS NULL")
             .bind(etab)
             .bind(lien)
@@ -934,6 +947,7 @@ impl PgEnt {
     pub async fn lien_acces_resume(&self, etab: Uuid, acteur: Uuid, role: &str, lien: Uuid) -> Result<(i64, Option<chrono::DateTime<chrono::Utc>>), EntDbError> {
         self.contrats_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_piece_visible(&mut tx, etab, acteur, role, "ent_apprentissage_lien", lien).await?;
         sqlx::query_as("SELECT count(*), max(a) FROM ent_apprentissage_lien_acces WHERE etablissement_id = $1 AND lien_id = $2")
             .bind(etab)
             .bind(lien)

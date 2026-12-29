@@ -1235,6 +1235,21 @@ impl PgEnt {
         .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         rapport(&mut tx, etab, lot).await?;
+        // Retirées avant la pagination : une page raccourcie après coup passerait pour la dernière.
+        let ids: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT DISTINCT eleve_id FROM ent_repf_ligne
+              WHERE etablissement_id = $1 AND lot_id = $2 AND statut = 'prete' AND eleve_id IS NOT NULL",
+        )
+        .bind(etab)
+        .bind(lot)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let caches: Vec<Uuid> = self
+            .eleves_caches_au_tiers_conn(&mut tx, etab, actor, role, &ids)
+            .await?
+            .into_iter()
+            .collect();
         let lignes: Vec<LigneLotRow> = sqlx::query_as(
             "SELECT x.numero, coalesce(e.nom || ' ' || e.prenom, p.nom || ' ' || coalesce(p.prenom, ''), '') AS personne,
                     x.date_debut, x.date_fin, x.annee, x.periode, x.libelle, x.valeur, x.detail, x.nombre::float8 AS nombre,
@@ -1245,12 +1260,14 @@ impl PgEnt {
                LEFT JOIN ent_agent a ON a.etablissement_id = x.etablissement_id AND a.id = x.agent_id
                LEFT JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
               WHERE x.etablissement_id = $1 AND x.lot_id = $2 AND x.statut = 'prete'
+                AND (x.eleve_id IS NULL OR x.eleve_id <> ALL($5))
               ORDER BY x.numero LIMIT $3 OFFSET $4",
         )
         .bind(etab)
         .bind(lot)
         .bind(LIGNES_PAR_PAGE)
         .bind(decalage.max(0))
+        .bind(&caches)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
@@ -1450,7 +1467,20 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let scolia: BTreeSet<(Uuid, NaiveDate)> = scolia.into_iter().collect();
+        let mut scolia: BTreeSet<(Uuid, NaiveDate)> = scolia.into_iter().collect();
+        // Un élève protégé que cette personne ne voit pas ne figure pas dans la comparaison.
+        let ids: Vec<Uuid> = fichier
+            .iter()
+            .chain(&scolia)
+            .map(|x| x.0)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let caches = self
+            .eleves_caches_au_tiers_conn(&mut tx, etab, actor, role, &ids)
+            .await?;
+        fichier.retain(|x| !caches.contains(&x.0));
+        scolia.retain(|x| !caches.contains(&x.0));
         let differences: Vec<((Uuid, NaiveDate), &str)> = fichier
             .difference(&scolia)
             .map(|x| (*x, "fichier_seul"))
@@ -1482,6 +1512,16 @@ impl PgEnt {
             .collect();
         ecarts.sort_by(|a, b| (&a.jour, &a.eleve).cmp(&(&b.jour, &b.eleve)));
         ecarts.truncate(2000);
+        self.tracer_consultation(
+            etab,
+            actor,
+            role,
+            None,
+            "reprise_comparaison",
+            "Comparaison des absences d'une reprise de fichier",
+            false,
+        )
+        .await?;
         Ok(ComparaisonAbsences {
             du: Some(du.to_string()),
             au: Some(au.to_string()),

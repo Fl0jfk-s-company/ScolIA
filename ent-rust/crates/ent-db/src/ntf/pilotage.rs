@@ -352,6 +352,8 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(lignes
             .into_iter()
+            // Chercher une personne ne révèle pas qu'elle est liée à un élève protégé.
+            .filter(|l| f.personne_id.is_none() || !l.eleve_id.is_some_and(|e| caches.contains(&e)))
             .map(|mut l| {
                 if l.eleve_id.is_some_and(|e| caches.contains(&e)) {
                     l.eleve = None;
@@ -404,6 +406,9 @@ impl PgEnt {
         self.exiger_action_etab(etab, acteur, role, Action::NotificationsGerer)
             .await?;
         filtre.limite = Some(filtre.limite.unwrap_or(100).min(PAGE_MAX));
+        if let Some(e) = filtre.eleve_id {
+            self.exiger_eleve_visible(etab, acteur, role, e).await?;
+        }
         self.journal_brut(etab, acteur, role, &filtre).await
     }
 
@@ -422,6 +427,9 @@ impl PgEnt {
             return Err(EntDbError::SaisieInvalide(
                 "choisissez un avis, un élève ou une personne",
             ));
+        }
+        if let Some(e) = filtre.eleve_id {
+            self.exiger_eleve_visible(etab, acteur, role, e).await?;
         }
         filtre.limite = Some(PREUVE_MAX + 1);
         let lignes = self.journal_brut(etab, acteur, role, &filtre).await?;
@@ -1164,17 +1172,51 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        // Ce qu'écrit la famille d'un élève protégé n'est lu que de qui voit sa fiche.
+        let personnes: Vec<Uuid> = l.iter().filter_map(|x| x.4).collect();
+        let liens: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT personne_id, eleve_id FROM ent_eleve_lien
+              WHERE etablissement_id = $1 AND personne_id = ANY($2)
+             UNION
+             SELECT m.personne_id, l.eleve_id FROM ent_foyer_membre m
+               JOIN ent_eleve_lien l ON l.etablissement_id = m.etablissement_id AND l.foyer_id = m.foyer_id
+              WHERE m.etablissement_id = $1 AND m.personne_id = ANY($2)
+             UNION
+             SELECT id, eleve_id FROM ent_personne
+              WHERE etablissement_id = $1 AND id = ANY($2) AND eleve_id IS NOT NULL",
+        )
+        .bind(etab)
+        .bind(&personnes)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let ids: Vec<Uuid> = liens.iter().map(|x| x.1).collect();
+        let caches = self
+            .eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &ids)
+            .await?;
+        let cachee = |p: Option<Uuid>| {
+            p.is_some_and(|p| liens.iter().any(|(q, e)| *q == p && caches.contains(e)))
+        };
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
             .map(
                 |(id, recu_le, expediteur, personne, personne_id, texte, classement, traite)| {
+                    let cachee = cachee(personne_id);
                     SmsEntrantVu {
                         id,
                         recu_le,
-                        expediteur,
-                        personne,
-                        personne_id,
-                        texte,
+                        expediteur: if cachee { String::new() } else { expediteur },
+                        personne: if cachee {
+                            Some(DOSSIER_PROTEGE.into())
+                        } else {
+                            personne
+                        },
+                        personne_id: personne_id.filter(|_| !cachee),
+                        texte: if cachee {
+                            "Message à faire lire à la direction.".into()
+                        } else {
+                            texte
+                        },
                         classement,
                         traite,
                     }
