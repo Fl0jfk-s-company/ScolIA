@@ -121,9 +121,9 @@ impl PgEnt {
     }
 
     /// EXA-222 : la veille (à partir de midi, heure de l'établissement), rappel aux candidats convoqués et aux surveillants.
-    pub async fn examens_rappels_veille(&self, etab: Uuid) -> Result<u64, EntDbError> {
+    pub async fn examens_rappels_veille(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<u64, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let n = rappels_veille(&mut tx, etab).await?;
+        let n = rappels_veille(&mut tx, etab, maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(n)
     }
@@ -142,7 +142,11 @@ impl PgEnt {
             if borne.as_ref().is_some_and(|b| !b.contains(&etab)) {
                 continue;
             }
-            total += self.examens_rappels_veille(etab).await?;
+            // Un établissement en erreur n'empêche pas les autres.
+            match self.examens_rappels_veille(etab, Utc::now()).await {
+                Ok(n) => total += n,
+                Err(e) => tracing::warn!(%etab, erreur = %e, "rappel de la veille d'une épreuve"),
+            }
         }
         Ok(total)
     }
@@ -151,15 +155,16 @@ impl PgEnt {
 /// Épreuves de demain, seulement l'après-midi.
 const DEMAIN: &str = "WITH f AS (SELECT COALESCE((SELECT fuseau FROM ent_etablissement_parametre WHERE etablissement_id = $1), 'Europe/Paris') AS z),
  ep AS (SELECT e.id, e.debut, e.convocations_envoyees_le FROM ent_exa_epreuve e, f
-         WHERE e.etablissement_id = $1 AND e.etat = 'prevue' AND extract(hour FROM now() AT TIME ZONE f.z) >= 12
-           AND (e.debut AT TIME ZONE f.z)::date = (now() AT TIME ZONE f.z)::date + 1)";
+         WHERE e.etablissement_id = $1 AND e.etat = 'prevue' AND extract(hour FROM $2::timestamptz AT TIME ZONE f.z) >= 12
+           AND (e.debut AT TIME ZONE f.z)::date = ($2::timestamptz AT TIME ZONE f.z)::date + 1)";
 
-async fn rappels_veille(conn: &mut PgConnection, etab: Uuid) -> Result<u64, EntDbError> {
+async fn rappels_veille(conn: &mut PgConnection, etab: Uuid, maintenant: DateTime<Utc>) -> Result<u64, EntDbError> {
     let candidats: Vec<(Uuid, Uuid, DateTime<Utc>)> = sqlx::query_as(&format!(
         "{DEMAIN} SELECT c.id, c.eleve_id, ep.debut FROM ent_exa_candidat c JOIN ep ON ep.id = c.epreuve_id
           WHERE c.etablissement_id = $1 AND c.retire_le IS NULL AND c.statut = 'inscrit' AND ep.convocations_envoyees_le IS NOT NULL"
     ))
     .bind(etab)
+    .bind(maintenant)
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
@@ -183,6 +188,7 @@ async fn rappels_veille(conn: &mut PgConnection, etab: Uuid) -> Result<u64, EntD
           WHERE x.etablissement_id = $1"
     ))
     .bind(etab)
+    .bind(maintenant)
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;

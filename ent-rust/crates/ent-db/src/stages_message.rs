@@ -32,21 +32,37 @@ impl PgEnt {
             return Err(crate::sante_s1::refus(RefusMetier::Invalide, "Indiquez un objet (160 caractères) et un message (4 000 caractères)."));
         }
         let mut tx = tenant(self.pool(), etab).await?;
-        let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_stage_periode WHERE etablissement_id = $1 AND id = $2)")
-            .bind(etab).bind(periode).fetch_one(&mut *tx).await.map_err(ecriture)?;
+        let existe: bool = sqlx::query_scalar("SELECT true FROM ent_stage_periode WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+            .bind(etab).bind(periode).fetch_optional(&mut *tx).await.map_err(ecriture)?.unwrap_or(false);
         if !existe {
             return Err(introuvable());
         }
-        let tuteurs: Vec<(Uuid, Option<String>)> = sqlx::query_as(
-            "SELECT DISTINCT c.id, NULLIF(c.email, '') FROM ent_stage s
+        // Une adresse n'est servie qu'une fois, même quand deux contacts la partagent ; sans adresse, chacun est compté.
+        let tuteurs: Vec<(String, Option<String>)> = sqlx::query_as(
+            "SELECT DISTINCT ON (1) COALESCE(lower(NULLIF(btrim(c.email), '')), c.id::text), NULLIF(btrim(c.email), '') FROM ent_stage s
                JOIN ent_entreprise_contact c ON c.etablissement_id = s.etablissement_id AND c.id = s.tuteur_contact_id AND c.actif
               WHERE s.etablissement_id = $1 AND s.periode_id = $2 AND s.etat IN ('signe', 'en_cours')
-                AND NOT EXISTS (SELECT 1 FROM ent_stage_mise_a_l_abri ab WHERE ab.etablissement_id = s.etablissement_id AND ab.stage_id = s.id AND ab.levee_le IS NULL)")
+                AND NOT EXISTS (SELECT 1 FROM ent_stage_mise_a_l_abri ab WHERE ab.etablissement_id = s.etablissement_id AND ab.stage_id = s.id AND ab.levee_le IS NULL)
+              ORDER BY 1")
             .bind(etab).bind(periode).fetch_all(&mut *tx).await.map_err(ecriture)?;
-        fin(tx).await?;
         if tuteurs.is_empty() {
             return Err(crate::sante_s1::refus(RefusMetier::Conflit, "Aucun tuteur à prévenir : aucun stage signé sur cette période."));
         }
+        // Double clic, page relancée pendant un envoi long : le même message ne repart pas dans l'heure.
+        let deja: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_stage_message WHERE etablissement_id = $1 AND periode_id = $2 AND objet = $3 AND texte = $4
+                              AND destinataires > 0 AND cree_le > now() - interval '1 hour')")
+            .bind(etab).bind(periode).bind(objet).bind(texte).fetch_one(&mut *tx).await.map_err(ecriture)?;
+        if deja {
+            return Err(crate::sante_s1::refus(RefusMetier::Conflit, "Ce message vient déjà d'être envoyé aux tuteurs de cette période."));
+        }
+        // La trace précède l'envoi ; le nombre est ensuite ramené à ce qui est vraiment parti.
+        let trace = Uuid::new_v4();
+        let prevus = tuteurs.iter().filter(|(_, a)| a.as_deref().is_some_and(|x| x.contains('@'))).count();
+        sqlx::query("INSERT INTO ent_stage_message (id, etablissement_id, periode_id, objet, texte, destinataires, cree_par) VALUES ($1, $2, $3, $4, $5, $6, $7)")
+            .bind(trace).bind(etab).bind(periode).bind(objet).bind(texte).bind(prevus as i32).bind(a.user_id)
+            .execute(&mut *tx).await.map_err(ecriture)?;
+        fin(tx).await?;
         let ecole = self.nom_etablissement_document(etab).await?;
         let corps = format!("Bonjour,\n\n{texte}\n\n{ecole}\n");
         let mut envoyes = 0;
@@ -58,8 +74,8 @@ impl PgEnt {
             }
         }
         let mut tx = tenant(self.pool(), etab).await?;
-        sqlx::query("INSERT INTO ent_stage_message (id, etablissement_id, periode_id, objet, texte, destinataires, cree_par) VALUES ($1, $2, $3, $4, $5, $6, $7)")
-            .bind(Uuid::new_v4()).bind(etab).bind(periode).bind(objet).bind(texte).bind(envoyes as i32).bind(a.user_id)
+        sqlx::query("UPDATE ent_stage_message SET destinataires = $3 WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab).bind(trace).bind(envoyes as i32)
             .execute(&mut *tx).await.map_err(ecriture)?;
         fin(tx).await?;
         Ok(EnvoiGroupe { envoyes, non_envoyes: tuteurs.len() - envoyes })

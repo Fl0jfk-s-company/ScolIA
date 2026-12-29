@@ -1,4 +1,5 @@
--- 8352 — Socle 39, STG-232 : trace des messages groupés envoyés aux tuteurs d'une période. Ajout seul ; RLS.
+-- 8352 — Socle 39, STG-232 : trace des messages groupés envoyés aux tuteurs d'une période. Écrite avant l'envoi, puis ramenée au
+-- nombre de courriels partis ; RLS.
 CREATE TABLE IF NOT EXISTS public.ent_stage_message (
     id UUID PRIMARY KEY,
     etablissement_id UUID NOT NULL CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
