@@ -18,7 +18,7 @@ final class SurveillanceExamensTests: XCTestCase {
 
     let appel = """
     [{"candidat_id":"c2","eleve_id":"l2","nom":"Durand","prenom":"Zoé","numero_table":2,"statut":null,"arrive_le":null,"sortie_le":null,"copie_rendue":false,"mesures":["tiers_temps","salle_separee"]},
-     {"candidat_id":"c1","eleve_id":"l1","nom":"Martin","prenom":"Luc","numero_table":1,"statut":"present","arrive_le":"2027-06-01T07:05:00Z","sortie_le":null,"copie_rendue":false,"mesures":[]}]
+     {"candidat_id":"c1","eleve_id":"l1","nom":"Martin","prenom":"Luc","numero_table":1,"statut":"present","arrive_le":"2027-06-01T07:05:00Z","sortie_le":null,"copie_rendue":false,"mesures":[],"retard_hors_delai":true}]
     """
 
     func testModulePourLePersonnelQuiGereLesExamens() {
@@ -37,6 +37,7 @@ final class SurveillanceExamensTests: XCTestCase {
         XCTAssertEqual(SurveillanceExamens.detail(l[0]), "Surveillant · 01/06/2027 à 09:00 à 12:00")
         let a = SurveillanceExamens.ordonnerAppel(try await c.appelSalleExamen(l[0].salleEpreuveId))
         XCTAssertEqual(a.map(\.candidatId), ["c1", "c2"])
+        XCTAssertEqual(a.map(\.retardHorsDelai), [true, false])
         XCTAssertEqual(SurveillanceExamens.resume(a), "1 présent(s) sur 2, 0 absent(s), 1 à pointer")
         XCTAssertEqual(SurveillanceExamens.libelleStatut(a[1].statut), "Pas encore pointé")
         XCTAssertEqual(a[1].mesures.map { SurveillanceExamens.libelleMesure($0) }, ["Tiers-temps", "Salle séparée"])

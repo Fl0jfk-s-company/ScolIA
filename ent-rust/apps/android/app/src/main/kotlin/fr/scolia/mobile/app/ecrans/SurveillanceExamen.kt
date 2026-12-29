@@ -160,6 +160,9 @@ private fun SalleExamen(modele: AppModele, s: MaSurveillance) {
             Column(Modifier.testTag("exa-cand-${c.candidatId}"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Table ${c.numeroTable} · ${SurveillanceExamens.nomComplet(c)}", style = MaterialTheme.typography.titleMedium)
                 Text(SurveillanceExamens.libelleStatut(c.statut), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (c.retardHorsDelai) {
+                    Text("Arrivé après le retard admis : prévenez la direction.", Modifier.testTag("exa-hors-delai-${c.candidatId}"))
+                }
                 if (c.mesures.isNotEmpty()) {
                     Text("À appliquer : " + c.mesures.joinToString(", ") { SurveillanceExamens.libelleMesure(it) }, Modifier.testTag("exa-mesures-${c.candidatId}"))
                 }

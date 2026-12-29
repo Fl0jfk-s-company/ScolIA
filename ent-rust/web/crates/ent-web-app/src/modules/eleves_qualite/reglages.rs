@@ -192,12 +192,6 @@ fn Champ(champ: ChampParametreDto) -> impl IntoView {
                 <Selection id=id("source") libelle="Source qui fait foi" valeur=source options=liste(&SOURCES_FOI)/>
                 <Selection id=id("local") libelle="Modification par l'établissement" valeur=modification options=liste(&MODIFICATIONS)/>
                 <fieldset>
-                    <legend>"Obligatoire"</legend>
-                    {moments.get_value().into_iter().map(|(c, l, s)| view! {
-                        <Case id=id(c) libelle=l coche=s/>
-                    }).collect_view()}
-                </fieldset>
-                <fieldset>
                     <legend>"Appliquer automatiquement ce qui vient de"</legend>
                     {autos.get_value().into_iter().map(|(c, l, s)| view! {
                         <Case id=id(&format!("auto-{c}")) libelle=l coche=s/>

@@ -714,7 +714,8 @@ fn CarteReinscription(dossier: DossierDto, recharger: Callback<()>) -> impl Into
         })
     });
     let annulable = peut(&dossier, "annuler_depart");
-    let modifiable = peut(&dossier, "confirmer");
+    let modifiable = peut(&dossier, "annoncer_depart");
+    let confirmable = peut(&dossier, "confirmer");
     let pid = format!("rei-regime-{id}");
     let mid = format!("rei-motif-{id}");
     let did = format!("rei-date-{id}");
@@ -726,9 +727,14 @@ fn CarteReinscription(dossier: DossierDto, recharger: Callback<()>) -> impl Into
                 <Badge libelle=libelle_statut(&dossier.statut) ton=ton_statut(&dossier.statut)/>
             </p>
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
-            {modifiable.then(|| view! {
+            {confirmable.then(|| view! {
                 <Selection id=pid.clone() libelle="Régime l'an prochain" valeur=regime options=options.clone()/>
                 <Bouton variante=Variante::Primaire on_click=confirmer>"Confirmer la réinscription"</Bouton>
+            })}
+            {(modifiable && !confirmable).then(|| view! {
+                <p>"La date limite de réinscription est passée. Contactez le secrétariat, qui peut la prolonger."</p>
+            })}
+            {modifiable.then(|| view! {
                 <details>
                     <summary>"Mon enfant quitte l'établissement"</summary>
                     <ChampTexte id=mid.clone() libelle="Motif du départ" valeur=motif requis=true/>

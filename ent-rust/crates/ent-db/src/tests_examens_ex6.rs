@@ -70,6 +70,13 @@ async fn ex6_emargement_absents_incidents_convocations() {
     let l = ent.examens_appel_salle_for_actor(etab, adm, "administratif", salle).await.unwrap().into_iter().find(|l| l.candidat_id == cand).unwrap();
     assert_eq!(l.statut.as_deref(), Some("retard"));
     assert!(l.copie_rendue && l.sortie_le.is_some() && l.arrive_le.is_some());
+    // Le retard admis réglé (60 minutes par défaut) signale une arrivée trop tardive.
+    let debuter = |m: i32| sqlx::query("UPDATE ent_exa_epreuve SET debut = now() - make_interval(mins => $2) WHERE id = (SELECT epreuve_id FROM ent_exa_salle WHERE id = $1)").bind(salle).bind(m).execute(pool);
+    for (minutes, attendu) in [(30, false), (180, true)] {
+        debuter(minutes).await.unwrap();
+        let l = ent.examens_appel_salle_for_actor(etab, adm, "administratif", salle).await.unwrap().into_iter().find(|l| l.candidat_id == cand).unwrap();
+        assert_eq!(l.retard_hors_delai, attendu, "{minutes}");
+    }
     // Revenir à absent efface la sortie.
     ent.examens_emarger_for_actor(etab, adm, "administratif", cand, em("absent", None)).await.unwrap();
     let l = ent.examens_appel_salle_for_actor(etab, adm, "administratif", salle).await.unwrap().into_iter().find(|l| l.candidat_id == cand).unwrap();

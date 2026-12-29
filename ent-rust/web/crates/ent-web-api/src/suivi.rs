@@ -483,6 +483,8 @@ pub struct LigneDemandeDto {
     pub le: DateTime<Utc>,
     pub prise_le: Option<DateTime<Utc>>,
     pub cloturee_le: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub en_retard: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]

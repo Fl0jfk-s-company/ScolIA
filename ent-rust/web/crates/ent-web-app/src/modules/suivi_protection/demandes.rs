@@ -235,6 +235,7 @@ fn ListeDemandes(
                             (None, Some(_)) => view! { <Badge libelle="Prise en charge" ton=TonEtat::Info/> }.into_any(),
                             (None, None) => view! { <Badge libelle="À lire" ton=TonEtat::Avertissement/> }.into_any(),
                         }}
+                        {l.en_retard.then(|| view! { <Badge libelle="Réponse en retard" ton=TonEtat::Mal/> })}
                         <p>{format!("{} · reçue le {}", libelle_type_demande(&l.type_actuel), date_heure_paris(l.le))}</p>
                         <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.set(Some(id)))>"Ouvrir"</Bouton>
                     </li>

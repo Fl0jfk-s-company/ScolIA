@@ -72,6 +72,8 @@ pub struct LigneAppel {
     pub copie_rendue: bool,
     /// Codes des mesures appliquées (« tiers_temps »…), jamais leur motif.
     pub mesures: Vec<String>,
+    /// Arrivé après le retard admis par l'établissement : le surveillant et la gestion décident de la suite.
+    pub retard_hors_delai: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -143,9 +145,15 @@ impl PgEnt {
             .bind(etab).bind(salle).fetch_all(&mut *tx).await.map_err(db)?;
         let ids: Vec<Uuid> = l.iter().map(|x| x.0).collect();
         let mesures = mesures_par_candidat(&mut tx, etab, &ids).await?;
+        let limite: Option<DateTime<Utc>> = sqlx::query_scalar(
+            "SELECT e.debut + make_interval(mins => COALESCE((SELECT retard_admission_minutes FROM ent_exa_regle WHERE etablissement_id = $1), 60)::int)
+               FROM ent_exa_salle s JOIN ent_exa_epreuve e ON e.etablissement_id = s.etablissement_id AND e.id = s.epreuve_id
+              WHERE s.etablissement_id = $1 AND s.id = $2")
+            .bind(etab).bind(salle).fetch_optional(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter().map(|(candidat_id, eleve_id, nom, prenom, numero_table, statut, arrive_le, sortie_le, copie)| LigneAppel {
             mesures: mesures.iter().filter(|m| m.0 == candidat_id).map(|m| m.1.clone()).collect(),
+            retard_hors_delai: arrive_le.zip(limite).is_some_and(|(a, l)| a > l),
             candidat_id, eleve_id, nom, prenom, numero_table, statut, arrive_le, sortie_le, copie_rendue: copie.unwrap_or(false),
         }).collect())
     }
