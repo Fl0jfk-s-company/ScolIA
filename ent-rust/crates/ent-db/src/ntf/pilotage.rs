@@ -1178,6 +1178,10 @@ impl PgEnt {
             "SELECT personne_id, eleve_id FROM ent_eleve_lien
               WHERE etablissement_id = $1 AND personne_id = ANY($2)
              UNION
+             SELECT m.personne_id, l.eleve_id FROM ent_foyer_membre m
+               JOIN ent_eleve_lien l ON l.etablissement_id = m.etablissement_id AND l.foyer_id = m.foyer_id
+              WHERE m.etablissement_id = $1 AND m.personne_id = ANY($2)
+             UNION
              SELECT id, eleve_id FROM ent_personne
               WHERE etablissement_id = $1 AND id = ANY($2) AND eleve_id IS NOT NULL",
         )

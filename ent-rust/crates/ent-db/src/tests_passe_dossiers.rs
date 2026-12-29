@@ -75,7 +75,8 @@ async fn apprentissage_d_un_eleve_protege() {
             .await
             .unwrap();
     let annee = ent.aujourdhui_etablissement(etab).await.unwrap().year() - 1;
-    ent.alerte_signaler(etab, adm, ROLE, contrat, "difficulte", "Retards en centre")
+    let alerte = ent
+        .alerte_signaler(etab, adm, ROLE, contrat, "difficulte", "Retards en centre")
         .await
         .unwrap();
     assert!(ent
@@ -127,6 +128,22 @@ async fn apprentissage_d_un_eleve_protege() {
             .await
             .map(|_| ())
     ));
+    // Les gestes suivent la même règle que la lecture, y compris à partir d'une pièce du contrat.
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    assert!(introuvable(
+        ent.contacts_employeur(etab, adm, ROLE, contrat)
+            .await
+            .map(|_| ())
+    ));
+    assert!(introuvable(
+        ent.contrat_terminer(etab, adm, ROLE, contrat, jour).await
+    ));
+    assert!(introuvable(
+        ent.alerte_traiter(etab, adm, ROLE, alerte, "Vu").await
+    ));
+    ent.alerte_traiter(etab, dir, "direction", alerte, "Vu")
+        .await
+        .unwrap();
     // Le fichier officiel ne part pas incomplet : la direction l'établit, et l'export est tracé.
     assert!(matches!(
         ent.export_sifa(etab, adm, ROLE, annee).await,

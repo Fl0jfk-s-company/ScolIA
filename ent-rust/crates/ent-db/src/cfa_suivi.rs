@@ -167,6 +167,33 @@ impl PgEnt {
             .await
     }
 
+    /// Même règle à partir d'une pièce du contrat (visite, entretien, alerte, maître, lien, récapitulatif). Une pièce inconnue
+    /// garde la réponse propre à chaque geste.
+    pub(crate) async fn cfa_piece_visible(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        table: &'static str,
+        piece: Uuid,
+    ) -> Result<(), EntDbError> {
+        let contrat: Option<Uuid> = sqlx::query_scalar(&format!(
+            "SELECT contrat_id FROM {table} WHERE etablissement_id = $1 AND id = $2"
+        ))
+        .bind(etab)
+        .bind(piece)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
+        match contrat {
+            Some(c) => {
+                self.cfa_contrat_visible(conn, etab, acteur, role, c).await
+            }
+            None => Ok(()),
+        }
+    }
+
     /// Prépare (ou refait, tant qu'il n'est pas validé) le récapitulatif d'une semaine écoulée : absences des jours en centre,
     /// sans motif.
     pub async fn recap_preparer(
@@ -305,6 +332,7 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         self.cfa_suivi_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_piece_visible(&mut tx, etab, acteur, role, "ent_apprentissage_recap", recap).await?;
         let l: Option<(bool, bool, bool)> = sqlx::query_as(
             "SELECT valide_le IS NOT NULL, signale_le IS NOT NULL, \
                     now() >= prepare_le + make_interval(hours => COALESCE((SELECT delai_recap_heures FROM ent_opco_reglage g WHERE g.etablissement_id = $1), 24)) \

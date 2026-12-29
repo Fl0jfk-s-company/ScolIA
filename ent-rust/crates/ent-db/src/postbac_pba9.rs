@@ -258,6 +258,7 @@ impl PgEnt {
         self.livret_exiger(etab, acteur, role).await?;
         let cr = texte(compte_rendu, 4000, "compte rendu requis (4000 caractères au plus)")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_piece_visible(&mut tx, etab, acteur, role, "ent_apprentissage_visite", visite).await?;
         let r = sqlx::query(
             "UPDATE ent_apprentissage_visite SET etat = 'realisee', realisee_le = $3, compte_rendu = $4, compte_rendu_propose_ia = $5 \
               WHERE etablissement_id = $1 AND id = $2 AND etat IN ('planifiee', 'confirmee')",
@@ -281,6 +282,7 @@ impl PgEnt {
     pub async fn visite_annuler(&self, etab: Uuid, acteur: Uuid, role: &str, visite: Uuid) -> Result<(), EntDbError> {
         self.livret_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_piece_visible(&mut tx, etab, acteur, role, "ent_apprentissage_visite", visite).await?;
         let r = sqlx::query(
             "UPDATE ent_apprentissage_visite SET etat = 'annulee' WHERE etablissement_id = $1 AND id = $2 AND etat IN ('planifiee', 'confirmee')",
         )
@@ -519,6 +521,7 @@ impl PgEnt {
         self.livret_exiger(etab, acteur, role).await?;
         let cr = texte(compte_rendu, 4000, "compte rendu requis (4000 caractères au plus)")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_piece_visible(&mut tx, etab, acteur, role, "ent_apprentissage_entretien", entretien).await?;
         let r = sqlx::query(
             "UPDATE ent_apprentissage_entretien SET compte_rendu = $3 WHERE etablissement_id = $1 AND id = $2 \
                 AND signe_apprenti_le IS NULL AND signe_maitre_le IS NULL AND signe_formateur_le IS NULL",
@@ -539,6 +542,7 @@ impl PgEnt {
     pub async fn entretien_signer_formateur(&self, etab: Uuid, acteur: Uuid, role: &str, entretien: Uuid) -> Result<(), EntDbError> {
         self.livret_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_piece_visible(&mut tx, etab, acteur, role, "ent_apprentissage_entretien", entretien).await?;
         let r = sqlx::query(
             "UPDATE ent_apprentissage_entretien SET signe_formateur_le = now(), signe_formateur_user_id = $3 \
               WHERE etablissement_id = $1 AND id = $2 AND signe_formateur_le IS NULL",
@@ -629,6 +633,7 @@ impl PgEnt {
         self.livret_exiger(etab, acteur, role).await?;
         let t = texte(traitement, 1000, "traitement requis (1000 caractères au plus)")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_piece_visible(&mut tx, etab, acteur, role, "ent_apprentissage_alerte", alerte).await?;
         let r = sqlx::query(
             "UPDATE ent_apprentissage_alerte SET traitee_le = now(), traitee_par_user_id = $3, traitement = $4 \
               WHERE etablissement_id = $1 AND id = $2 AND traitee_le IS NULL",
