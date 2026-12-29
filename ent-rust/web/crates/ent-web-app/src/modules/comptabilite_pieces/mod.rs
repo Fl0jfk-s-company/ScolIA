@@ -4,9 +4,10 @@
 //! zone surlignée | les champs éditables), pièces classées, quarantaine, exactitude de la lecture par fournisseur.
 //! **L'écran n'ajoute aucune règle** : droits (`factures_fournisseurs.*`), antivirus, désarmement, doublon par empreinte, lecture et
 //! contrôles sont ceux du serveur. Rien n'est validé sans un geste humain ; la valeur lue par la machine et la valeur validée sont deux
-//! choses séparées ; l'IBAN imprimé n'est jamais affiché en clair ni utilisé pour payer. Sans OCR : un scan sans texte se saisit à la main.
+//! choses séparées ; l'IBAN imprimé n'est jamais affiché en clair ni utilisé pour payer. Un scan est lu quand le serveur a le lecteur de scans et que l'établissement le laisse activé ; sinon il se saisit à la main.
 
 mod commun;
+mod courriel;
 mod ecran;
 mod modele;
 

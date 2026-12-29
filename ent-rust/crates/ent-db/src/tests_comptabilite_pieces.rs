@@ -472,3 +472,116 @@ async fn cg21_facturx_xml_extrait_passe_par_l_antivirus() {
     assert!(matches!(hs, Err(EntDbError::Fichier(ErreurFichier::AnalyseIndisponible))), "{hs:?}");
     assert_eq!(nb_pieces(&ent, c.etab).await, avant);
 }
+
+// ───────────────────────── Scans (CG21) et réception par courriel (CG20, migration 7925) ─────────────────────────
+
+/// PNG d'un pixel : un vrai fichier image, dont le faux lecteur ignore le contenu.
+const PNG: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00,
+    0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D,
+    0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+];
+
+#[cfg(unix)]
+fn faux_lecteur(corps: &str) -> (std::path::PathBuf, crate::comptabilite_ocr::LecteurScans) {
+    use std::os::unix::fs::PermissionsExt;
+    let p = std::env::temp_dir().join(format!("faux-ocr-{}", Uuid::new_v4()));
+    std::fs::write(&p, format!("#!/bin/sh\n{corps}\n")).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (p.clone(), crate::comptabilite_ocr::LecteurScans::new(p))
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn cg21_scan_lu_marque_et_relu_apres_echec() {
+    let Some((mut ent, cast)) = labo().await else { return };
+    let (c, _prof) = cadre_factures(&ent, &cast).await;
+    let f = fournisseur(&ent, &c, "Papeterie du Port", Some(SIREN_OK)).await;
+    // Lecteur en échec : le dépôt réussit, aucune page enregistrée, la pièce se saisit à la main.
+    let (casse, lecteur) = faux_lecteur("exit 1");
+    ent.installer_lecteur_scans(Some(lecteur));
+    let p = deposer(&ent, &c, PNG.to_vec(), None).await.unwrap();
+    assert_eq!((p.etat.as_str(), p.texte_natif, p.texte_ocr, p.fournisseur_id), ("a_valider", false, false, None));
+    assert!(ent.cg_piece_a(c.etab, c.sec, SEC, p.id).await.unwrap().pages.is_empty());
+    // « Relire » avec un lecteur qui marche : texte, champs marqués `ocr_regle`, confiance plafonnée, fournisseur reconnu.
+    let lignes = [format!("SIREN : {SIREN_OK}"), "Facture n° SC-77".into(), "Date de facture : 15/11/2026".into(), "Total HT : 100,00 €".into(), "TVA 20 % : 20,00 €".into(), "Total TTC : 120,00 €".into()];
+    let corps: String = lignes.iter().enumerate().map(|(i, l)| format!("printf '1\\t10\\t{}\\t20\\t0\\t%s\\n' \"{}\"\n", 100 + 40 * i, l.replace('%', "%"))).collect();
+    let (bon, lecteur) = faux_lecteur(&corps);
+    ent.installer_lecteur_scans(Some(lecteur));
+    let d = ent.cg_relire_piece_a(c.etab, c.sec, SEC, p.id, &RelirePieceBody { fournisseur_id: None }, t(12, 10)).await.unwrap();
+    assert!(d.piece.texte_ocr && !d.piece.texte_natif);
+    assert_eq!(d.piece.fournisseur_id, Some(f.id));
+    let ttc = d.champs.iter().find(|c| c.champ == "total_ttc").unwrap();
+    assert_eq!((ttc.valeur.as_str(), ttc.source.as_str()), ("12000", "ocr_regle"));
+    assert!(ttc.confiance <= 850 && ttc.moteur.starts_with("ocr-"), "{ttc:?}");
+    // Désactivé par l'établissement : rien n'est lu.
+    donner(&ent, c.etab, c.compta, &["comptabilite.parametrer"]).await;
+    let reglage = ReglageReception { lecture_scans: false, ..Default::default() };
+    ent.cg_regler_reception_a(c.etab, c.compta, SEC, &reglage, t(12, 10)).await.unwrap();
+    let mut autre = PNG.to_vec();
+    autre.push(0);
+    let p2 = deposer(&ent, &c, autre, None).await.unwrap();
+    assert!(!p2.texte_ocr);
+    let _ = (std::fs::remove_file(casse), std::fs::remove_file(bon));
+}
+
+fn message(expediteur: &str, objet: &str, piece: Option<(&str, &[u8])>) -> Vec<u8> {
+    crate::message_courriel_simule(expediteur, objet, piece, Uuid::new_v4()).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cg20_courriel_quarantaine_acceptation_doublons_et_droits() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (c, prof) = cadre_factures(&ent, &cast).await;
+    donner(&ent, c.etab, c.compta, &["comptabilite.parametrer"]).await;
+    let pdf1 = facture_pdf("FA-C-1", IBAN_A, "120,00");
+    let m1 = message("Factures@Papeterie.fr", "Facture de novembre", Some(("fa1.pdf", &pdf1)));
+    interdit(ent.cg_recevoir_courriel_a(c.etab, prof, PROF, &m1, t(12, 9)).await);
+    interdit(ent.cg_courriels_a(c.etab, prof, PROF, t(12, 9)).await);
+    // Inconnu : quarantaine, rien n'est lu.
+    let r = ent.cg_recevoir_courriel_a(c.etab, c.sec, SEC, &m1, t(12, 9)).await.unwrap();
+    assert_eq!((r.etat.as_str(), r.nb_pieces, r.pieces.len()), ("quarantaine", 1, 0));
+    assert_eq!(nb_pieces(&ent, c.etab).await, 0);
+    assert!(matches!(ent.cg_recevoir_courriel_a(c.etab, c.sec, SEC, &m1, t(12, 9)).await, Err(EntDbError::Refus(..))), "même message refusé");
+    // Sans droit : ni acceptation, ni réglage.
+    interdit(ent.cg_accepter_courriel_a(c.etab, prof, PROF, r.id, &AccepterCourrielBody { retenir_expediteur: true }, t(12, 10)).await);
+    let r = ent.cg_accepter_courriel_a(c.etab, c.compta, SEC, r.id, &AccepterCourrielBody { retenir_expediteur: true }, t(12, 10)).await.unwrap();
+    assert_eq!(r.etat, "traite");
+    let piece = r.pieces[0].piece_id.expect("pièce créée");
+    let d = ent.cg_piece_a(c.etab, c.sec, SEC, piece).await.unwrap();
+    assert_eq!((d.piece.canal.as_str(), d.piece.etat.as_str()), ("courriel", "a_valider"));
+    // Désormais accepté : traité à l'arrivée ; la même pièce jointe est signalée en doublon, pas enregistrée deux fois.
+    let r = ent.cg_recevoir_courriel_a(c.etab, c.sec, SEC, &message("factures@papeterie.fr", "Rappel", Some(("fa1.pdf", &pdf1))), t(12, 11)).await.unwrap();
+    assert_eq!(r.etat, "traite");
+    assert!(r.pieces[0].piece_id.is_none() && r.pieces[0].refus.as_deref().is_some_and(|m| m.contains("déjà")), "{:?}", r.pieces);
+    assert_eq!(nb_pieces(&ent, c.etab).await, 1);
+    // Une petite image de signature n'est pas une facture.
+    let r = ent.cg_recevoir_courriel_a(c.etab, c.sec, SEC, &message("factures@papeterie.fr", "Logo", Some(("logo.png", PNG))), t(12, 11)).await.unwrap();
+    assert!(r.pieces[0].refus.as_deref().is_some_and(|m| m.contains("signature")), "{:?}", r.pieces);
+    // Contact d'un fournisseur actif : accepté sans autre geste.
+    let f = fournisseur(&ent, &c, "Énergie du Val", None).await;
+    sqlx::query("INSERT INTO ent_cg_fournisseur_contact (id, etablissement_id, fournisseur_id, nom, courriel, cree_par_user_id) VALUES ($1,$2,$3,'Compta','compta@energie.fr',$4)")
+        .bind(Uuid::new_v4())
+        .bind(c.etab)
+        .bind(f.id)
+        .bind(c.sec)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let pdf2 = facture_pdf("EN-9", IBAN_A, "120,00");
+    let r = ent.cg_recevoir_courriel_a(c.etab, c.sec, SEC, &message("compta@energie.fr", "EN-9", Some(("en.pdf", &pdf2))), t(12, 11)).await.unwrap();
+    assert_eq!(r.etat, "traite");
+    assert_eq!(ent.cg_piece_a(c.etab, c.sec, SEC, r.pieces[0].piece_id.unwrap()).await.unwrap().piece.fournisseur_id, Some(f.id));
+    // Quarantaine : rejet motivé, et rejet de lui-même après le délai.
+    let r1 = ent.cg_recevoir_courriel_a(c.etab, c.sec, SEC, &message("pub@inconnu.fr", "Offre", None), t(12, 12)).await.unwrap();
+    invalide(ent.cg_rejeter_courriel_a(c.etab, c.sec, SEC, r1.id, &RejeterCourrielBody { motif: " ".into() }, t(12, 12)).await);
+    assert_eq!(ent.cg_rejeter_courriel_a(c.etab, c.sec, SEC, r1.id, &RejeterCourrielBody { motif: "publicité".into() }, t(12, 12)).await.unwrap().etat, "rejete");
+    let r2 = ent.cg_recevoir_courriel_a(c.etab, c.sec, SEC, &message("autre@inconnu.fr", "Offre", None), t(12, 12)).await.unwrap();
+    let plus_tard = t(12, 12) + chrono::Duration::days(31);
+    let liste = ent.cg_courriels_a(c.etab, c.sec, SEC, plus_tard).await.unwrap();
+    assert_eq!(liste.iter().find(|m| m.id == r2.id).unwrap().etat, "rejete");
+    // Réception désactivée : plus rien n'entre.
+    ent.cg_regler_reception_a(c.etab, c.compta, SEC, &ReglageReception { actif: false, ..Default::default() }, t(12, 13)).await.unwrap();
+    assert!(ent.cg_recevoir_courriel_a(c.etab, c.sec, SEC, &message("factures@papeterie.fr", "x", None), t(12, 13)).await.is_err());
+    interdit(ent.cg_regler_reception_a(c.etab, prof, PROF, &ReglageReception::default(), t(12, 13)).await);
+}
