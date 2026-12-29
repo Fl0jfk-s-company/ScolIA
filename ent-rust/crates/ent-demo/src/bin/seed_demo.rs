@@ -406,6 +406,19 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger_finances_demo::charger_finances(&ent, &jeu, etab, admin).await {
+                        Ok(r) => {
+                            println!(
+                                "comptabilité et bourses : {} mouvement(s) de relevé, caisse : {}, {} note(s) de frais, {} échéance(s)",
+                                r.mouvements, r.caisse, r.notes, r.echeances
+                            );
+                            r.refus.iter().for_each(|x| println!("  refus : {x}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     match ent_demo::charger_modules::charger_examens(&ent, &jeu, etab, admin).await {
                         Ok((s, e, i)) => println!("examens : {s} session(s), {e} épreuve(s), {i} inscription(s) créées"),
                         Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),

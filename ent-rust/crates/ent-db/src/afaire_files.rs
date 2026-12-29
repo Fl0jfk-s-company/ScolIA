@@ -90,7 +90,7 @@ pub const FILES: &[FileDeclaree] = &[
     FileDeclaree {
         code: FILE_JUSTIFICATIFS,
         libelle: "Vie scolaire : justificatifs, mots et appels",
-        lien: Some("/web/absences"),
+        lien: Some("/web/assiduite?vue=justificatifs"),
         service: "vie_scolaire",
         decider: DroitFile::Justificatifs,
         preparer: None,

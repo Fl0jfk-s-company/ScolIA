@@ -92,7 +92,7 @@ chk(all(jp[k] == v for k, v in sb.items()), "paie : journal PA (641) = somme des
 # persona hooks
 h = json.load(open(os.path.join(d, "00_hooks_demo.json"), encoding="utf-8")); chk(len(h["personas_eleves"]) >= 14, "personas présents")
 ab = collections.Counter(a["eleve_id"] for a in lire("19_absences") if a["statut_justification"] == "non_justifiee")
-tom = h["personas_eleves"]["tom"]["eleve_id"]; chk(ab[tom] >= 5, "Tom Garnier : >=5 absences non justifiées (%d)" % ab[tom])
+tom = h["personas_eleves"]["tom"]["eleve_id"]; chk(ab[tom] >= 14, "Tom Garnier : >=14 absences non justifiées (%d)" % ab[tom])
 # ---------------- nouveaux modules (si présents : jeux antérieurs au 2026-12-19 sans ces fichiers restent valides) ----------------
 from datetime import datetime, timedelta, date as _date
 def existe(n): return os.path.exists(os.path.join(d, n + ".csv"))

@@ -44,6 +44,7 @@ use ent_web_ui::{
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_meta::Title;
+use leptos_router::hooks::use_query_map;
 use uuid::Uuid;
 
 use crate::composants_metier::absences::libelle_periode;
@@ -59,7 +60,7 @@ use modele::{
     libelle_depose_par, libelle_ecart, libelle_etape, libelle_etat_episode, libelle_famille,
     libelle_periode_avis, libelle_presentation_justificatif, libelle_qualification, libelle_source,
     libelles_famille_pour, natures_legitimes, nb_seances_actives, nom_eleve, trier_episodes,
-    trier_sans_reponse, EtatAvis, SaisieQualification, MAX_MASSE, QUALIFICATIONS,
+    trier_sans_reponse, vue_demandee, EtatAvis, SaisieQualification, MAX_MASSE, QUALIFICATIONS,
 };
 
 /// Fenêtre de la file : trois mois, pour ne pas réveiller l'année passée.
@@ -67,7 +68,9 @@ const JOURS_FILE: i64 = 92;
 
 #[component]
 pub fn PageAssiduite() -> impl IntoView {
-    let vue = RwSignal::new("a_qualifier".to_string());
+    let query = use_query_map();
+    let demandee = query.with_untracked(|q| q.get("vue"));
+    let vue = RwSignal::new(vue_demandee(demandee.as_deref()).to_string());
     let natures = LocalResource::new(|| async { session::client().natures_motif().await });
     let natures_liste =
         Signal::derive(move || natures.get().and_then(Result::ok).unwrap_or_default());
@@ -266,8 +269,9 @@ fn TableEpisodes(
                                     <td>
                                         {e.prevenue.then(|| view! { <Badge libelle="Prévenue" ton=TonEtat::Info/> })}
                                         {(e.justificatifs > 0).then(|| view! { <Badge libelle=format!("{} justificatif(s)", e.justificatifs) ton=TonEtat::Avertissement/> })}
+                                        {(e.justificatifs == 0 && !e.textes.is_empty()).then(|| view! { <Badge libelle="Motif de la famille" ton=TonEtat::Avertissement/> })}
                                         {(e.propositions_en_attente > 0).then(|| view! { <Badge libelle="Proposition d'un AED"/> })}
-                                        {(!e.prevenue && e.justificatifs == 0 && e.propositions_en_attente == 0)
+                                        {(!e.prevenue && e.justificatifs == 0 && e.textes.is_empty() && e.propositions_en_attente == 0)
                                             .then(|| view! { <span class="texte-attenue">"Aucun"</span> })}
                                     </td>
                                     <td>

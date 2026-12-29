@@ -17,6 +17,17 @@ pub const QUALIFICATIONS: [(&str, &str); 4] = [
     ("sans_motif", "Sans motif"),
 ];
 
+/// Onglet demandé par l'adresse (`?vue=`) ; inconnu ou absent : « À qualifier ».
+pub fn vue_demandee(v: Option<&str>) -> &'static str {
+    match v {
+        Some("justificatifs") => "justificatifs",
+        Some("sans_reponse") => "sans_reponse",
+        Some("avis") => "avis",
+        Some("dossier") => "dossier",
+        _ => "a_qualifier",
+    }
+}
+
 /// Absences annoncées par la famille avec un motif que la loi admet (L131-8) et pas encore classées :
 /// elles sont préparées pour être confirmées d'un seul geste.
 pub fn annoncees_admises(episodes: &[EpisodeDto], natures: &[NatureMotifDto]) -> Vec<Uuid> {
@@ -328,6 +339,13 @@ pub fn libelle_depose_par(qualite: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn onglet_lu_dans_l_adresse() {
+        assert_eq!(vue_demandee(Some("justificatifs")), "justificatifs");
+        assert_eq!(vue_demandee(Some("n_importe_quoi")), "a_qualifier");
+        assert_eq!(vue_demandee(None), "a_qualifier");
+    }
     use chrono::NaiveDate;
     use ent_types::assiduite::SeanceEpisodeDto;
 
