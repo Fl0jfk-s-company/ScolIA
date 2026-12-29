@@ -147,8 +147,13 @@ final class CapturesEcransTests: XCTestCase {
         repeat {
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         } while Date().timeIntervalSince(debut) < 0.5 || ((api?.silenceDepuis() ?? 1) < 0.4 && Date().timeIntervalSince(debut) < 5)
-        let image = UIGraphicsImageRenderer(bounds: fenetre.bounds).image { _ in
-            fenetre.drawHierarchy(in: fenetre.bounds, afterScreenUpdates: true)
+        // Sans application hôte, la fenêtre n'a pas de scène : `drawHierarchy` rend alors une image entièrement vide.
+        // Le rendu de la couche dessine l'écran (sans les effets de flou).
+        fenetre.layoutIfNeeded()
+        let image = UIGraphicsImageRenderer(bounds: fenetre.bounds).image { contexte in
+            UIColor.systemBackground.setFill()
+            contexte.fill(fenetre.bounds)
+            fenetre.layer.render(in: contexte.cgContext)
         }
         let png = try XCTUnwrap(image.pngData(), "PNG vide pour \(nom)")
         try png.write(to: sortie.appendingPathComponent("\(nom).png"))
