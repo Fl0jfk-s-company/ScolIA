@@ -15,8 +15,12 @@ impl ApiClient {
         &self,
         campagne: Uuid,
     ) -> Result<Vec<OffreOccupationDto>, ApiError> {
-        self.appel(Methode::Get, &format!("/inscriptions/campagnes/{campagne}/offres"), None)
-            .await
+        self.appel(
+            Methode::Get,
+            &format!("/inscriptions/campagnes/{campagne}/offres"),
+            None,
+        )
+        .await
     }
 
     pub async fn creer_offre(
@@ -37,13 +41,21 @@ impl ApiClient {
         offre: Uuid,
         b: &OffreBody,
     ) -> Result<OffreOccupationDto, ApiError> {
-        self.appel(Methode::Put, &format!("/inscriptions/offres/{offre}"), Some(corps(b)?))
-            .await
+        self.appel(
+            Methode::Put,
+            &format!("/inscriptions/offres/{offre}"),
+            Some(corps(b)?),
+        )
+        .await
     }
 
     pub async fn archiver_offre(&self, offre: Uuid) -> Result<(), ApiError> {
-        self.appel(Methode::Delete, &format!("/inscriptions/offres/{offre}"), None)
-            .await
+        self.appel(
+            Methode::Delete,
+            &format!("/inscriptions/offres/{offre}"),
+            None,
+        )
+        .await
     }
 
     pub async fn prolonger_echeance(
@@ -64,21 +76,24 @@ impl ApiClient {
             .await
     }
 
-    pub async fn declarer_fermeture_secretariat(&self, b: &FermetureBody) -> Result<FermetureDto, ApiError> {
+    pub async fn declarer_fermeture_secretariat(
+        &self,
+        b: &FermetureBody,
+    ) -> Result<FermetureDto, ApiError> {
         self.appel(Methode::Post, "/inscriptions/fermetures", Some(corps(b)?))
             .await
     }
 
     pub async fn annuler_fermeture_secretariat(&self, id: Uuid) -> Result<(), ApiError> {
-        self.appel(Methode::Delete, &format!("/inscriptions/fermetures/{id}"), None)
-            .await
+        self.appel(
+            Methode::Delete,
+            &format!("/inscriptions/fermetures/{id}"),
+            None,
+        )
+        .await
     }
 
-    pub async fn bloquer_dossier(
-        &self,
-        id: Uuid,
-        b: &BlocageBody,
-    ) -> Result<DossierDto, ApiError> {
+    pub async fn bloquer_dossier(&self, id: Uuid, b: &BlocageBody) -> Result<DossierDto, ApiError> {
         self.appel(
             Methode::Post,
             &format!("/inscriptions/dossiers/{id}/blocage"),
@@ -106,7 +121,11 @@ impl ApiClient {
     }
 
     pub async fn definir_parametre_lien(&self, b: &ParametreLienDto) -> Result<(), ApiError> {
-        self.appel(Methode::Put, "/inscriptions/parametres/liens", Some(corps(b)?))
-            .await
+        self.appel(
+            Methode::Put,
+            "/inscriptions/parametres/liens",
+            Some(corps(b)?),
+        )
+        .await
     }
 }

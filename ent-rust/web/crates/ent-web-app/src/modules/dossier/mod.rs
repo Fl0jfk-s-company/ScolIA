@@ -8,10 +8,10 @@
 //! n'affiche que ce que la fiche contient et que les actions qu'elle annonce.
 
 mod actions;
-mod modification_lien;
 mod appel_famille;
 mod interdictions;
 pub mod modele;
+mod modification_lien;
 mod responsables_interdits;
 
 pub use responsables_interdits::PageResponsablesInterdits;

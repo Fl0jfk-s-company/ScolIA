@@ -46,7 +46,9 @@ fn Formulaire(r: ResponsableDto, ouvert: RwSignal<bool>, recharger: Callback<()>
                 v => v.parse().map(Some).map_err(|_| ()),
             }
         };
-        let (Ok(date_debut), Ok(date_fin)) = (date(debut.get_untracked()), date(fin.get_untracked())) else {
+        let (Ok(date_debut), Ok(date_fin)) =
+            (date(debut.get_untracked()), date(fin.get_untracked()))
+        else {
             return erreur.set(Some("Date invalide.".into()));
         };
         let g = garde.get_untracked();
@@ -74,15 +76,28 @@ fn Formulaire(r: ResponsableDto, ouvert: RwSignal<bool>, recharger: Callback<()>
             }
         })
     });
-    let natures: Vec<(String, String)> = [("mere", "Mère"), ("pere", "Père"), ("tuteur", "Tuteur ou tutrice"), ("autre", "Autre responsable")]
-        .iter()
-        .map(|(c, l)| (c.to_string(), l.to_string()))
-        .chain((!["mere", "pere", "tuteur", "autre"].contains(&r.lien.as_str())).then(|| (r.lien.clone(), r.lien.clone())))
-        .collect();
-    let gardes: Vec<(String, String)> = [("", "Non renseignée"), ("exclusive", "Exclusive"), ("alternee", "Alternée"), ("aucune", "Sans garde")]
-        .iter()
-        .map(|(c, l)| (c.to_string(), l.to_string()))
-        .collect();
+    let natures: Vec<(String, String)> = [
+        ("mere", "Mère"),
+        ("pere", "Père"),
+        ("tuteur", "Tuteur ou tutrice"),
+        ("autre", "Autre responsable"),
+    ]
+    .iter()
+    .map(|(c, l)| (c.to_string(), l.to_string()))
+    .chain(
+        (!["mere", "pere", "tuteur", "autre"].contains(&r.lien.as_str()))
+            .then(|| (r.lien.clone(), r.lien.clone())),
+    )
+    .collect();
+    let gardes: Vec<(String, String)> = [
+        ("", "Non renseignée"),
+        ("exclusive", "Exclusive"),
+        ("alternee", "Alternée"),
+        ("aucune", "Sans garde"),
+    ]
+    .iter()
+    .map(|(c, l)| (c.to_string(), l.to_string()))
+    .collect();
     view! {
         <p>{nom}</p>
         {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}

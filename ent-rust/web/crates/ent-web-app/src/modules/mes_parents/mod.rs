@@ -37,7 +37,14 @@ fn CarteParent(parent: MonParentDto, recharger: Callback<()>) -> impl IntoView {
     let cases: Vec<(String, String, bool, RwSignal<bool>)> = parent
         .rubriques
         .iter()
-        .map(|r| (r.code.clone(), r.libelle.clone(), r.modifiable, RwSignal::new(r.ouverte)))
+        .map(|r| {
+            (
+                r.code.clone(),
+                r.libelle.clone(),
+                r.modifiable,
+                RwSignal::new(r.ouverte),
+            )
+        })
         .collect();
     let choix = StoredValue::new(cases.clone());
     let lien = parent.lien_id;

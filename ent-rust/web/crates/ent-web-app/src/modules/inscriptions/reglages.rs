@@ -15,9 +15,7 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use super::message_echec;
-use super::modele::{
-    capacite_saisie, libelle_lien, libelle_places, libelle_regime, REGIMES,
-};
+use super::modele::{capacite_saisie, libelle_lien, libelle_places, libelle_regime, REGIMES};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
@@ -62,7 +60,9 @@ pub fn PageReglagesInscriptions() -> impl IntoView {
 #[component]
 fn Offres(campagne_id: Uuid) -> impl IntoView {
     let offres =
-        LocalResource::new(move || async move { session::client().offres_campagne(campagne_id).await });
+        LocalResource::new(
+            move || async move { session::client().offres_campagne(campagne_id).await },
+        );
     let recharger = Callback::new(move |_| offres.refetch());
     view! {
         {move || match offres.get() {
@@ -224,9 +224,14 @@ fn NouvelleOffre(campagne_id: Uuid, recharger: Callback<()>) -> impl IntoView {
     let libelle = RwSignal::new(String::new());
     let capacite = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
-    let regimes: Vec<(String, String)> = std::iter::once((String::new(), "Tous les régimes".to_string()))
-        .chain(REGIMES.iter().map(|r| (r.to_string(), libelle_regime(r).to_string())))
-        .collect();
+    let regimes: Vec<(String, String)> =
+        std::iter::once((String::new(), "Tous les régimes".to_string()))
+            .chain(
+                REGIMES
+                    .iter()
+                    .map(|r| (r.to_string(), libelle_regime(r).to_string())),
+            )
+            .collect();
     let creer = move || {
         let cap = match capacite_saisie(&capacite.get_untracked()) {
             Ok(c) => c,
@@ -296,7 +301,9 @@ fn Prolongation(campagne_id: Uuid) -> impl IntoView {
         confirmer.set(true);
     };
     let appliquer = Callback::new(move |_| {
-        let Ok(nouvelle_date) = date.get_untracked().parse() else { return };
+        let Ok(nouvelle_date) = date.get_untracked().parse() else {
+            return;
+        };
         confirmer.set(false);
         let b = ProlongationBody {
             objet: objet.get_untracked(),
@@ -317,9 +324,15 @@ fn Prolongation(campagne_id: Uuid) -> impl IntoView {
         })
     });
     let options = vec![
-        ("date_limite_famille".to_string(), "Date limite de réponse des familles".to_string()),
+        (
+            "date_limite_famille".to_string(),
+            "Date limite de réponse des familles".to_string(),
+        ),
         ("cloture".to_string(), "Clôture des dépôts".to_string()),
-        ("echeance_dossiers".to_string(), "Échéance des dossiers ouverts".to_string()),
+        (
+            "echeance_dossiers".to_string(),
+            "Échéance des dossiers ouverts".to_string(),
+        ),
     ];
     view! {
         <form class="pile" on:submit=move |ev| { ev.prevent_default(); demander(); }>
@@ -343,8 +356,7 @@ fn Prolongation(campagne_id: Uuid) -> impl IntoView {
 #[component]
 fn Fermetures() -> impl IntoView {
     let notifications = use_notifications();
-    let liste =
-        LocalResource::new(|| async { session::client().fermetures_secretariat().await });
+    let liste = LocalResource::new(|| async { session::client().fermetures_secretariat().await });
     let recharger = Callback::new(move |_| liste.refetch());
     let debut = RwSignal::new(String::new());
     let fin = RwSignal::new(String::new());
@@ -353,7 +365,9 @@ fn Fermetures() -> impl IntoView {
     let urgence = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
     let declarer = move || {
-        let (Ok(date_debut), Ok(date_fin)) = (debut.get_untracked().parse(), fin.get_untracked().parse()) else {
+        let (Ok(date_debut), Ok(date_fin)) =
+            (debut.get_untracked().parse(), fin.get_untracked().parse())
+        else {
             return erreur.set(Some("Choisissez les deux dates.".into()));
         };
         let r = report.get_untracked();
@@ -376,7 +390,10 @@ fn Fermetures() -> impl IntoView {
         spawn_local(async move {
             match session::client().declarer_fermeture_secretariat(&b).await {
                 Ok(f) => {
-                    notifications.succes(format!("Fermeture enregistrée : {} échéance(s) reportée(s).", f.echeances_reportees));
+                    notifications.succes(format!(
+                        "Fermeture enregistrée : {} échéance(s) reportée(s).",
+                        f.echeances_reportees
+                    ));
                     recharger.run(());
                 }
                 Err(e) => erreur.set(Some(message_echec(e))),

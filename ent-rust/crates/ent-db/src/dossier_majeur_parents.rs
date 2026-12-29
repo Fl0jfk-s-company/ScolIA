@@ -57,9 +57,7 @@ async fn parents_tx(
     let codes: Vec<&str> = RUBRIQUES.iter().map(|(c, _)| *c).collect();
     let lignes: Vec<LigneParent> = sqlx::query_as(
         "SELECT l.id AS lien_id, l.lien, btrim(concat_ws(' ', p.prenom, p.nom)) AS nom,
-                EXISTS (SELECT 1 FROM ent_eleve_payeur y
-                         WHERE y.etablissement_id = l.etablissement_id AND y.eleve_id = l.eleve_id
-                           AND y.personne_id = l.personne_id) AS paie,
+                l.est_payeur AS paie,
                 c.code,
                 ent_lien_rubrique_ouverte(l.etablissement_id, l.eleve_id, l.id, l.personne_id, l.created_at,
                     l.autorite_parentale, c.code,

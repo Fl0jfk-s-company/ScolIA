@@ -37,6 +37,7 @@ mod acces_traces;
 mod accords_renouvellement;
 mod accueil_public;
 mod afaire;
+mod affectations;
 mod agenda;
 mod agenda_reunion;
 mod agenda_sessions;
@@ -665,6 +666,7 @@ pub use vie_scolaire::DecisionApi;
 pub use accueil_public::{
     adresse_export_portes_ouvertes, adresse_planning_portes_ouvertes, ClientAccueilPublic,
 };
+pub use affectations::{AAffecterApi, LotAffectationApi, LotAffectationBody};
 pub use apprentissage_calendrier::{CalendrierAlternanceApi, JourAlternanceApi};
 pub use apprentissage_financement::{
     AFacturerApi, BaremeNpecApi, CertificatRealisationApi, DossierFinancementApi, EcheanceCfaApi,

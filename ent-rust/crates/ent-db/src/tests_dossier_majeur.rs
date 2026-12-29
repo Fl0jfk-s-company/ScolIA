@@ -29,6 +29,25 @@ fn rubrique<'a>(
         .expect("rubrique")
 }
 
+async fn naissance(ent: &PgEnt, etab: uuid::Uuid, eleve: uuid::Uuid, annees: i32) {
+    let mut tx = ent.pool().begin().await.unwrap();
+    sqlx::query("SELECT set_config('ent.identite_projection', 'on', true)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE ent_eleve SET date_naissance = (current_date - make_interval(years => $3))::date
+          WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(annees)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
 #[tokio::test]
 async fn eleve_majeur_ferme_et_rouvre_ses_choix_seulement() {
     let Some((ent, cast)) = labo().await else {
@@ -43,21 +62,12 @@ async fn eleve_majeur_ferme_et_rouvre_ses_choix_seulement() {
         .and_then(|e| e.compte.clone())
         .expect("compte élève")
         .user_id;
-    let naissance = |annees: i32| {
-        sqlx::query(
-            "UPDATE ent_eleve SET date_naissance = (current_date - make_interval(years => $3))::date
-              WHERE etablissement_id = $1 AND id = $2",
-        )
-        .bind(etab)
-        .bind(eleve)
-        .bind(annees)
-    };
-    naissance(12).execute(ent.pool()).await.unwrap();
+    naissance(&ent, etab, eleve, 12).await;
     assert!(matches!(
         ent.mes_parents_for_user(etab, user).await,
         Err(EntDbError::Forbidden)
     ));
-    naissance(19).execute(ent.pool()).await.unwrap();
+    naissance(&ent, etab, eleve, 19).await;
     // Un parent n'est pas l'élève.
     assert!(matches!(
         ent.mes_parents_for_user(etab, cast.parent_lea.user_id).await,
