@@ -2294,6 +2294,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_personne_reserve", "dossier_personnes", Portee::Etablissement).perso().export(),
     t("ent_personne_version", "dossier_personnes", Portee::Etablissement).perso().export(),
     t("ent_pil_consultation", "identite_acces", Portee::Etablissement).perso(),
+    t("ent_plan_classe", "cahier_textes", Portee::Etablissement).perso(),
+    t("ent_plan_classe_place", "cahier_textes", Portee::Etablissement).perso().export().exc(Exception::SansHorodatage, "place d'un plan de classe, réécrite en entier avec lui et datée par lui (ent_plan_classe.modifie_le)"),
     t("ent_planning_echange", "personnels", Portee::Etablissement).perso().export(),
     t("ent_planning_exception", "personnels", Portee::Etablissement).perso().export(),
     t("ent_planning_regle", "personnels", Portee::Etablissement).perso().export(),

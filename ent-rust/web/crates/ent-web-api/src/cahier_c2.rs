@@ -135,6 +135,34 @@ impl ApiClient {
             .await
     }
 
+    /// `POST /cahier/c2/travaux/{id}/pieces` : joint un fichier au travail.
+    pub async fn cdt_travail_piece_ajouter(
+        &self,
+        id: Uuid,
+        b: &ent_types::cahier::FichierDepotBody,
+    ) -> Result<TravailC2Dto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/cahier/c2/travaux/{id}/pieces"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    /// `DELETE /cahier/c2/travaux/{id}/pieces/{piece}` : retire une pièce.
+    pub async fn cdt_travail_piece_retirer(
+        &self,
+        id: Uuid,
+        piece: Uuid,
+    ) -> Result<TravailC2Dto, ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/cahier/c2/travaux/{id}/pieces/{piece}"),
+            None,
+        )
+        .await
+    }
+
     /// `GET /cahier/c2/travaux/{id}/versions` : versions précédentes d'un travail.
     pub async fn cdt_travail_versions(&self, id: Uuid) -> Result<Vec<VersionTravailDto>, ApiError> {
         self.appel(

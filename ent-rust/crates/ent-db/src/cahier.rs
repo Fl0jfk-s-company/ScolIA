@@ -182,6 +182,7 @@ impl TravailRow {
             formats_acceptes: self.formats_acceptes,
             version: self.version,
             pieces,
+            exercices_travail_id: None,
         }
     }
 }
@@ -583,7 +584,7 @@ impl PgEnt {
     /// Responsable habilité à **suivre la scolarité** de l'élève (C-D4) : lien actif (ni suspendu ni hors
     /// dates, rubrique « cahier » ouverte, `ent_eleve_lien_rubrique`) **et** exercice de l'autorité parentale. Tant que le socle 4 n'expose
     /// pas de drapeau « suivi » dédié (responsable informé sans autorité), l'autorité parentale en tient lieu.
-    async fn parent_lie(&self, a: &Acteur<'_>, eleve_id: Uuid) -> Result<bool, EntDbError> {
+    pub(crate) async fn parent_lie(&self, a: &Acteur<'_>, eleve_id: Uuid) -> Result<bool, EntDbError> {
         if Role::parse(a.role) != Some(Role::Parent) {
             return Ok(false);
         }
@@ -722,16 +723,36 @@ impl PgEnt {
         let mut pieces = self
             .pieces_de(etab, "travail_id", &ids, &["ressource"])
             .await?;
+        // Travaux saisis au cahier (socle 20) : leurs pièces sont dans `ent_cdt_piece_jointe`.
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let mut jointes = crate::cahier_c2_pieces::pieces_des_travaux(&mut tx, etab, &ids).await?;
+        // Exercices en ligne (C10) : joints au travail du cahier, désigné ici par sa projection.
+        let exercices: HashMap<Uuid, Uuid> = sqlx::query_as::<_, (Uuid, Uuid)>(
+            "SELECT DISTINCT COALESCE(t.ancien_id, t.id), t.id FROM ent_cdt_travail t
+              WHERE t.etablissement_id = $1 AND (t.id = ANY($2) OR t.ancien_id = ANY($2))
+                AND EXISTS (SELECT 1 FROM ent_cdt_travail_exercice x
+                             WHERE x.etablissement_id = t.etablissement_id AND x.travail_id = t.id)",
+        )
+        .bind(etab)
+        .bind(&ids)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?
+        .into_iter()
+        .collect();
+        drop(tx);
         Ok(rows
             .into_iter()
             .map(|r| {
-                let p = pieces
+                let mut p: Vec<PieceCahierDto> = pieces
                     .remove(&r.id)
                     .unwrap_or_default()
                     .iter()
                     .map(PieceRow::dto)
                     .collect();
-                r.dto(p)
+                p.extend(jointes.remove(&r.id).unwrap_or_default());
+                let exercices_travail_id = exercices.get(&r.id).copied();
+                TravailDto { exercices_travail_id, ..r.dto(p) }
             })
             .collect())
     }
@@ -1951,13 +1972,17 @@ impl PgEnt {
             return Err(EntDbError::LiensIndisponibles);
         }
         let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await?;
-        let p: PieceRow = sqlx::query_as(&format!("{SELECT_PIECE} AND id = $2"))
+        let p: Option<PieceRow> = sqlx::query_as(&format!("{SELECT_PIECE} AND id = $2"))
             .bind(a.etablissement_id)
             .bind(piece_id)
             .fetch_optional(&mut *tx)
             .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
+            .map_err(db)?;
+        // Sinon, pièce d'un travail du cahier (socle 20) : droits du travail.
+        let Some(p) = p else {
+            drop(tx);
+            return self.cdt_travail_piece_lien(a, piece_id).await;
+        };
         match p.genre.as_str() {
             "ressource" => {
                 let t = self

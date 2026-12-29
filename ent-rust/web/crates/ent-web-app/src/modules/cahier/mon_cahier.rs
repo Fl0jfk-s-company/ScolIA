@@ -357,6 +357,27 @@ fn LigneAgenda(ligne: AgendaLigneDto, peut_cocher: bool, eleve: Option<Uuid>) ->
                     <p class="cdt-travail__consigne">{c}</p>
                 </details>
             })}
+            {(!ligne.pieces.is_empty()).then(|| {
+                let pieces = ligne.pieces.clone();
+                let erreur = RwSignal::new(None::<String>);
+                view! {
+                    {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+                    <ul class="cdt-pieces">
+                        {pieces.into_iter().map(|p| {
+                            let piece = p.id;
+                            let aria = format!("Télécharger {}", p.nom);
+                            view! {
+                                <li>
+                                    <Bouton variante=Variante::Secondaire libelle_accessible=aria
+                                        on_click=Callback::new(move |_| super::ouvrir_piece(piece, erreur))>
+                                        {format!("{} ({})", p.nom, super::modele::libelle_taille(p.taille_octets))}
+                                    </Bouton>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }
+            })}
             {cochable.then(|| view! { <Case id=pref.clone() libelle="J'ai terminé ce travail" coche=fait/> })}
             {(est_travail && ligne.rendu.as_deref() == Some("en_ligne")).then(|| {
                 let href = match eleve {
