@@ -447,6 +447,25 @@ async fn liste_mairie_par_commune() {
         .await
         .expect("liste");
     assert_eq!(commune_de(&l).as_deref(), Some("13055"));
+    // Une adresse à garder secrète au domicile déclaré : l'enfant est compté à part.
+    let proche = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_personne (id, etablissement_id, nom) VALUES ($1,$2,'Mairie-Proche')",
+    )
+    .bind(proche)
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO ent_foyer_membre (id, etablissement_id, foyer_id, personne_id, du) VALUES ($1,$2,$3,$4,$5)")
+        .bind(Uuid::new_v4()).bind(etab).bind(foyer).bind(proche).bind(entree).execute(ent.pool_verif()).await.unwrap();
+    sqlx::query("INSERT INTO ent_adresse_protegee (id, etablissement_id, personne_id, adresse, origine) VALUES ($1,$2,$3,'enc:v1:x','saisie')")
+        .bind(Uuid::new_v4()).bind(etab).bind(proche).execute(ent.pool_verif()).await.unwrap();
+    let l = ent
+        .mairie_liste_for_actor(etab, dir.0, dir.1, "rentree", jour)
+        .await
+        .expect("liste");
+    assert_eq!((commune_de(&l), l.a_traiter_a_part), (None, 2));
 
     // Départ dans le mois : il figure aux mutations.
     sqlx::query("UPDATE ent_eleve SET status = 'sorti', date_sortie = $3 WHERE etablissement_id = $1 AND id = $2")

@@ -191,7 +191,7 @@ impl PgEnt {
     pub async fn contrats_suivis(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<ContratSuivi>, EntDbError> {
         self.livret_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        sqlx::query_as(
+        let mut v: Vec<ContratSuivi> = sqlx::query_as(
             "SELECT c.id, c.eleve_id, e.nom, e.prenom, c.diplome_code, c.debut, c.fin, c.etat FROM ent_apprentissage_contrat c \
                JOIN ent_eleve e ON e.etablissement_id = c.etablissement_id AND e.id = c.eleve_id \
               WHERE c.etablissement_id = $1 AND c.etat = ANY($2) ORDER BY e.nom, e.prenom, c.debut",
@@ -200,7 +200,10 @@ impl PgEnt {
         .bind(ETATS_OUVERTS.iter().map(|s| s.to_string()).collect::<Vec<_>>())
         .fetch_all(&mut *tx)
         .await
-        .map_err(db)
+        .map_err(db)?;
+        drop(tx);
+        self.retirer_eleves_caches(etab, acteur, role, &mut v, |c| c.eleve_id).await?;
+        Ok(v)
     }
 
     // ───────────────────────── Visites (PBA-220, 222) ─────────────────────────
@@ -219,6 +222,7 @@ impl PgEnt {
         self.livret_exiger(etab, acteur, role).await?;
         let lieu = lieu.map(|l| texte(l, 200, "lieu de la visite : 200 caractères au plus")).transpose()?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
         Self::contrat_ouvert(&mut tx, etab, contrat).await?;
         let id = Uuid::new_v4();
         sqlx::query(
@@ -295,6 +299,7 @@ impl PgEnt {
     pub async fn visites_du_contrat(&self, etab: Uuid, acteur: Uuid, role: &str, contrat: Uuid) -> Result<Vec<Visite>, EntDbError> {
         self.livret_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
         sqlx::query_as(&format!(
             "SELECT {COLS_VISITE} FROM ent_apprentissage_visite WHERE etablissement_id = $1 AND contrat_id = $2 ORDER BY prevue_le, id"
         ))
@@ -365,6 +370,9 @@ impl PgEnt {
         niveau: Option<i16>,
     ) -> Result<Uuid, EntDbError> {
         self.livret_exiger(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
+        drop(tx);
         self.livret_ecrire(etab, contrat, RoleLivret::Formateur.code(), Some(acteur), None, element_code, element_libelle, observe_le, appreciation, niveau)
             .await
     }
@@ -469,6 +477,9 @@ impl PgEnt {
     /// Livret courant (dernière version par élément et par rôle) ou historique complet, pour le coordinateur et le formateur.
     pub async fn livret_du_contrat(&self, etab: Uuid, acteur: Uuid, role: &str, contrat: Uuid, historique: bool) -> Result<Vec<LigneLivret>, EntDbError> {
         self.livret_exiger(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
+        drop(tx);
         self.livret_lire(etab, contrat, historique).await
     }
 
@@ -484,6 +495,7 @@ impl PgEnt {
         self.livret_exiger(etab, acteur, role).await?;
         let cr = texte(compte_rendu, 4000, "compte rendu requis (4000 caractères au plus)")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
         Self::contrat_ouvert(&mut tx, etab, contrat).await?;
         let id = Uuid::new_v4();
         sqlx::query(
@@ -572,6 +584,7 @@ impl PgEnt {
     pub async fn entretiens_du_contrat(&self, etab: Uuid, acteur: Uuid, role: &str, contrat: Uuid) -> Result<Vec<Entretien>, EntDbError> {
         self.livret_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
         sqlx::query_as(&format!(
             "SELECT {COLS_ENTRETIEN} FROM ent_apprentissage_entretien WHERE etablissement_id = $1 AND contrat_id = $2 ORDER BY tenu_le, id"
         ))
@@ -592,6 +605,7 @@ impl PgEnt {
         }
         let d = texte(description, 1000, "description requise (1000 caractères au plus)")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
         Self::contrat_ouvert(&mut tx, etab, contrat).await?;
         let id = Uuid::new_v4();
         sqlx::query(
@@ -637,11 +651,23 @@ impl PgEnt {
     pub async fn alertes_ouvertes(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<Alerte>, EntDbError> {
         self.livret_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        sqlx::query_as(&format!("SELECT {COLS_ALERTE} FROM ent_apprentissage_alerte WHERE etablissement_id = $1 AND traitee_le IS NULL ORDER BY a, id"))
+        let mut v: Vec<Alerte> = sqlx::query_as(&format!("SELECT {COLS_ALERTE} FROM ent_apprentissage_alerte WHERE etablissement_id = $1 AND traitee_le IS NULL ORDER BY a, id"))
             .bind(etab)
             .fetch_all(&mut *tx)
             .await
-            .map_err(db)
+            .map_err(db)?;
+        let contrats: Vec<Uuid> = v.iter().map(|a| a.contrat_id).collect();
+        let eleves: Vec<(Uuid, Uuid)> =
+            sqlx::query_as("SELECT id, eleve_id FROM ent_apprentissage_contrat WHERE etablissement_id = $1 AND id = ANY($2)")
+                .bind(etab)
+                .bind(&contrats)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db)?;
+        let ids: Vec<Uuid> = eleves.iter().map(|e| e.1).collect();
+        let caches = self.eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &ids).await?;
+        v.retain(|a| !eleves.iter().any(|(c, e)| *c == a.contrat_id && caches.contains(e)));
+        Ok(v)
     }
 
     // ───────────────────────── Le maître d'apprentissage, par son lien (PBA-221, 223, 225) ─────────────────────────

@@ -1948,6 +1948,8 @@ mod tests_passe_courriers;
 #[cfg(all(test, feature = "labo"))]
 mod tests_passe_ia;
 #[cfg(all(test, feature = "labo"))]
+mod tests_passe_dossiers;
+#[cfg(all(test, feature = "labo"))]
 mod tests_passe_inscriptions;
 #[cfg(all(test, feature = "labo"))]
 mod tests_passe_paie;

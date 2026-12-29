@@ -534,6 +534,7 @@ impl PgEnt {
     pub async fn contrat_lire(&self, etab: Uuid, acteur: Uuid, role: &str, contrat: Uuid) -> Result<(Contrat, Vec<FaitContrat>), EntDbError> {
         self.contrats_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
         let c: Contrat = sqlx::query_as(&format!("SELECT {COLS} FROM ent_apprentissage_contrat WHERE etablissement_id = $1 AND id = $2"))
             .bind(etab)
             .bind(contrat)
@@ -558,6 +559,7 @@ impl PgEnt {
     pub async fn contrat_essai(&self, etab: Uuid, acteur: Uuid, role: &str, contrat: Uuid, a: NaiveDate) -> Result<Essai, EntDbError> {
         self.contrats_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
         let c: Contrat = sqlx::query_as(&format!("SELECT {COLS} FROM ent_apprentissage_contrat WHERE etablissement_id = $1 AND id = $2"))
             .bind(etab)
             .bind(contrat)
@@ -781,6 +783,7 @@ impl PgEnt {
     pub async fn maitres_du_contrat(&self, etab: Uuid, acteur: Uuid, role: &str, contrat: Uuid) -> Result<Vec<Maitre>, EntDbError> {
         self.contrats_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
         sqlx::query_as(
             "SELECT m.id, m.personne_id, m.du, m.au, p.nom, COALESCE(p.prenom, '') AS prenom, p.email
                FROM ent_apprentissage_maitre m
@@ -810,6 +813,7 @@ impl PgEnt {
             return Err(refus("un lien est valable de 1 à 180 jours"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.cfa_contrat_visible(&mut tx, etab, acteur, role, contrat).await?;
         let c = contrat_verrou(&mut tx, etab, contrat).await?;
         if !ETATS_OUVERTS.contains(&c.etat.as_str()) {
             return Err(conflit("le contrat est clos : aucun lien ne peut être ouvert"));

@@ -135,10 +135,10 @@ fn piste(kind: &str) -> &'static str {
     }
 }
 
-/// Lit ce qui reste à reprendre (élèves actifs seulement).
-async fn lire(conn: &mut PgConnection, etab: Uuid) -> Result<ApercuReprise, EntDbError> {
+/// Lit ce qui reste à reprendre : élèves actifs, sauf un élève protégé dont l'acteur ne voit pas la fiche.
+async fn lire(ent: &PgEnt, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str) -> Result<ApercuReprise, EntDbError> {
     let jour = jour_etab(&mut *conn, etab).await?;
-    let dispositifs: Vec<DispositifAReprendre> = sqlx::query_as(
+    let mut dispositifs: Vec<DispositifAReprendre> = sqlx::query_as(
         "SELECT d.id, d.eleve_id, e.nom, e.prenom, d.kind, d.date_revision,
                 EXISTS (SELECT 1 FROM ent_inc_dossier i WHERE i.etablissement_id = d.etablissement_id AND i.eleve_id = d.eleve_id
                           AND i.etape <> 'clos' AND i.piste = CASE d.kind WHEN 'pps' THEN 'mdph' ELSE d.kind END) AS dossier_existant
@@ -148,7 +148,7 @@ async fn lire(conn: &mut PgConnection, etab: Uuid) -> Result<ApercuReprise, EntD
             AND NOT EXISTS (SELECT 1 FROM ent_inc_reprise r WHERE r.etablissement_id = d.etablissement_id AND r.source = 'dispositif' AND r.source_id = d.id)
           ORDER BY e.nom, e.prenom, d.id LIMIT 2000")
         .bind(etab).bind(jour).fetch_all(&mut *conn).await.map_err(db)?;
-    let aesh: Vec<AeshAReprendre> = sqlx::query_as(
+    let mut aesh: Vec<AeshAReprendre> = sqlx::query_as(
         "SELECT f.id, f.eleve_id, e.nom, e.prenom, f.aesh_nom, f.heures_hebdo, f.date_debut, f.date_fin,
                 (SELECT g.id FROM ent_agent g JOIN ent_personne p ON p.etablissement_id = g.etablissement_id AND p.id = g.personne_id
                   WHERE g.etablissement_id = f.etablissement_id AND g.fusionne_dans_agent_id IS NULL AND p.user_id = f.aesh_user_id
@@ -158,7 +158,7 @@ async fn lire(conn: &mut PgConnection, etab: Uuid) -> Result<ApercuReprise, EntD
             AND NOT EXISTS (SELECT 1 FROM ent_inc_reprise r WHERE r.etablissement_id = f.etablissement_id AND r.source = 'aesh' AND r.source_id = f.id)
           ORDER BY e.nom, e.prenom, f.id LIMIT 2000")
         .bind(etab).bind(jour).fetch_all(&mut *conn).await.map_err(db)?;
-    let reunions: Vec<ReunionAReprendre> = sqlx::query_as(
+    let mut reunions: Vec<ReunionAReprendre> = sqlx::query_as(
         "SELECT m.id, m.eleve_id, e.nom, e.prenom, m.kind, m.date_reunion, m.statut
            FROM ent_equipe_reunion m JOIN ent_eleve e ON e.etablissement_id = m.etablissement_id AND e.id = m.eleve_id
           WHERE m.etablissement_id = $1 AND e.status = 'actif'
@@ -168,6 +168,14 @@ async fn lire(conn: &mut PgConnection, etab: Uuid) -> Result<ApercuReprise, EntD
     let non_couverts: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM ent_eleve_dispositif WHERE etablissement_id = $1 AND statut = 'actif' AND kind NOT IN ('ppre', 'pap', 'pps')")
         .bind(etab).fetch_one(&mut *conn).await.map_err(db)?;
+    let ids: Vec<Uuid> = dispositifs.iter().map(|x| x.eleve_id)
+        .chain(aesh.iter().map(|x| x.eleve_id))
+        .chain(reunions.iter().map(|x| x.eleve_id))
+        .collect();
+    let caches = ent.eleves_caches_au_tiers_conn(&mut *conn, etab, acteur, role, &ids).await?;
+    dispositifs.retain(|x| !caches.contains(&x.eleve_id));
+    aesh.retain(|x| !caches.contains(&x.eleve_id));
+    reunions.retain(|x| !caches.contains(&x.eleve_id));
     let mut h = Sha256::new();
     for d in &dispositifs {
         h.update(format!("d:{}:{:?};", d.id, d.date_revision));
@@ -196,7 +204,7 @@ impl PgEnt {
     pub async fn inclusion_reprise_apercu_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<ApercuReprise, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
-        let a = lire(&mut tx, etab).await?;
+        let a = lire(self, &mut tx, etab, acteur, role).await?;
         let vus: Vec<Uuid> = a.dispositifs.iter().map(|x| x.eleve_id)
             .chain(a.aesh.iter().map(|x| x.eleve_id))
             .chain(a.reunions.iter().map(|x| x.eleve_id))
@@ -219,7 +227,7 @@ impl PgEnt {
         // Deux reprises simultanées ne se croisent pas.
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 3512))").bind(etab.to_string())
             .execute(&mut *tx).await.map_err(db)?;
-        let apercu = lire(&mut tx, etab).await?;
+        let apercu = lire(self, &mut tx, etab, acteur, role).await?;
         if apercu.empreinte != a.empreinte {
             return Err(refus(RefusMetier::Conflit, "La liste a changé depuis l'aperçu : relisez-la avant de confirmer."));
         }
@@ -343,6 +351,7 @@ impl PgEnt {
         let mut famille = Vec::new();
         let mut eleve_user_id = None;
         if let Some(e) = eleve {
+            self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, e).await?;
             let comptes: Vec<FamilleConvocable> = sqlx::query_as(
                 "SELECT DISTINCT l.user_id, coalesce(u.display_name, u.email) AS nom
                    FROM ent_eleve_lien_famille l JOIN ent_user u ON u.id = l.user_id
