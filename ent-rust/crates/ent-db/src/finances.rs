@@ -6426,6 +6426,15 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let professionnel: Option<(Option<String>, Option<String>, bool)> = sqlx::query_as(
+            "SELECT siret, reference_client, organisme_public FROM ent_fin_compte
+              WHERE etablissement_id = $1 AND foyer_id = $2 AND type_debiteur = 'organisme' LIMIT 1",
+        )
+        .bind(etab)
+        .bind(foyer)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         let adresse = adresse_commune(payeurs.iter().map(|p| p.1.as_deref()));
         let destinataire = match payeurs
             .iter()
@@ -6458,6 +6467,13 @@ impl PgEnt {
             ordre_cheque: rempli(params.crediteur_nom),
             iban: rempli(params.crediteur_iban),
             preleve,
+            professionnel: professionnel.map(|(siret, reference, public)| {
+                domain_eleve::ClientProfessionnel {
+                    siret: rempli(siret),
+                    reference_commande: rempli(reference),
+                    public,
+                }
+            }),
         })
     }
 }
