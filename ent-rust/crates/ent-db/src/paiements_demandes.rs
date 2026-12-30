@@ -34,8 +34,9 @@ pub(crate) async fn suite_demande(
     echeance: Uuid,
 ) -> Result<Suite, EntDbError> {
     let r: Option<(String, String, Option<NaiveDate>)> = sqlx::query_as(
-        "SELECT nature, statut, date_souhaitee FROM ent_pay_demande
-          WHERE etablissement_id = $1 AND echeance_id = $2 AND statut <> 'refusee'",
+        "SELECT nature, statut, COALESCE(date_retenue, CASE WHEN nature = 'report' THEN date_souhaitee END)
+           FROM ent_pay_demande
+          WHERE etablissement_id = $1 AND echeance_id = $2 AND statut NOT IN ('refusee', 'levee')",
     )
     .bind(etab)
     .bind(echeance)
@@ -44,7 +45,7 @@ pub(crate) async fn suite_demande(
     .map_err(db)?;
     Ok(match r {
         None => Suite::Libre,
-        Some((n, s, Some(d))) if n == "report" && s == "acceptee" => Suite::ReporteeAu(d),
+        Some((_, s, Some(d))) if s == "acceptee" => Suite::ReporteeAu(d),
         Some(_) => Suite::Retenue,
     })
 }
@@ -107,10 +108,11 @@ async fn demandes_tx(
         String,
         chrono::DateTime<chrono::Utc>,
         Option<String>,
+        Option<NaiveDate>,
     );
     let lignes: Vec<Ligne> = sqlx::query_as(
         "SELECT d.id, d.foyer_id, fo.libelle, f.numero, e.libelle, e.date_echeance, e.montant_centimes,
-                d.nature, d.date_souhaitee, d.message, d.statut, d.cree_le, d.reponse
+                d.nature, d.date_souhaitee, d.message, d.statut, d.cree_le, d.reponse, d.date_retenue
            FROM ent_pay_demande d
            JOIN ent_fac_facture f ON f.id = d.facture_id
            JOIN ent_fac_echeance e ON e.id = d.echeance_id
@@ -138,6 +140,7 @@ async fn demandes_tx(
             statut: l.10,
             cree_le: l.11,
             reponse: l.12,
+            date_retenue: l.13,
         })
         .collect())
 }
@@ -345,8 +348,10 @@ impl PgEnt {
         }
         let siens = self.foyer_ids_payeur(etab, actor).await?;
         let mut tx = self.fin_tx(etab).await?;
-        let (foyer, statut): (Uuid, String) = sqlx::query_as(
-            "SELECT foyer_id, statut FROM ent_pay_demande WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        let (foyer, statut, echeance): (Uuid, String, NaiveDate) = sqlx::query_as(
+            "SELECT d.foyer_id, d.statut, e.date_echeance FROM ent_pay_demande d
+               JOIN ent_fac_echeance e ON e.id = d.echeance_id
+              WHERE d.etablissement_id = $1 AND d.id = $2 FOR UPDATE OF d",
         )
         .bind(etab)
         .bind(id)
@@ -360,8 +365,13 @@ impl PgEnt {
         if statut != "en_attente" {
             return Err(conflit("cette demande a déjà reçu une réponse"));
         }
+        let date = b.date_retenue.filter(|_| b.accepter);
+        if date.is_some_and(|d| d <= echeance || d <= aujourd_hui() || d > echeance + Duration::days(365)) {
+            return Err(invalide("la date retenue doit suivre l'échéance, dans l'année"));
+        }
         sqlx::query(
-            "UPDATE ent_pay_demande SET statut = $3, traite_par = $4, traite_le = now(), reponse = NULLIF($5, '')
+            "UPDATE ent_pay_demande SET statut = $3, traite_par = $4, traite_le = now(), reponse = NULLIF($5, ''),
+                    date_retenue = $6
               WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(etab)
@@ -369,6 +379,7 @@ impl PgEnt {
         .bind(if b.accepter { "acceptee" } else { "refusee" })
         .bind(actor)
         .bind(reponse)
+        .bind(date)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -388,6 +399,69 @@ impl PgEnt {
                 eleve_id: None,
                 objet_id: id,
                 cle: format!("demande-reponse:{id}"),
+            },
+            &payeurs,
+        )
+        .await?;
+        let r = demandes_tx(&mut tx, etab, None).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(r)
+    }
+
+    /// La comptabilité lève une retenue : l'échéance repart, la famille est prévenue et peut redemander.
+    pub async fn lever_demande_paiement_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        b: &LeverBody,
+    ) -> Result<Vec<DemandeDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        let motif = b.motif.trim();
+        if motif.is_empty() || motif.chars().count() > 500 {
+            return Err(invalide("expliquez la levée (500 caractères au plus)"));
+        }
+        let siens = self.foyer_ids_payeur(etab, actor).await?;
+        let mut tx = self.fin_tx(etab).await?;
+        let (foyer, statut): (Uuid, String) = sqlx::query_as(
+            "SELECT foyer_id, statut FROM ent_pay_demande WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        if siens.contains(&foyer) {
+            return Err(conflit("vous ne pouvez pas décider pour votre propre foyer"));
+        }
+        if statut != "acceptee" {
+            return Err(conflit("seule une demande acceptée se lève"));
+        }
+        sqlx::query(
+            "UPDATE ent_pay_demande SET statut = 'levee', traite_par = $3, traite_le = now(), reponse = $4
+              WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(actor)
+        .bind(motif)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        evt(&mut tx, etab, "paiements.demande_levee", id, Some(actor), &[]).await?;
+        let payeurs = crate::finances::comptes_payeurs(&mut tx, etab, foyer).await?;
+        notifier_comptes(
+            &mut tx,
+            &Avis {
+                etablissement_id: etab,
+                kind: "paiements.demande_reponse",
+                titre: "Votre échéance repart",
+                corps: "La comptabilité a levé la retenue sur une échéance. Le détail est dans vos prélèvements.",
+                eleve_id: None,
+                objet_id: id,
+                cle: format!("demande-levee:{id}"),
             },
             &payeurs,
         )

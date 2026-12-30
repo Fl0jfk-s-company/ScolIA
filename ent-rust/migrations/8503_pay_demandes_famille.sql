@@ -8,8 +8,10 @@ CREATE TABLE IF NOT EXISTS public.ent_pay_demande (
     echeance_id UUID NOT NULL REFERENCES public.ent_fac_echeance (id),
     nature TEXT NOT NULL CHECK (nature IN ('report', 'prevenance')),
     date_souhaitee DATE,
+    -- Date fixée par la comptabilité en acceptant : elle l'emporte sur la date souhaitée.
+    date_retenue DATE,
     message TEXT NOT NULL DEFAULT '' CHECK (length(message) <= 500),
-    statut TEXT NOT NULL DEFAULT 'en_attente' CHECK (statut IN ('en_attente', 'acceptee', 'refusee')),
+    statut TEXT NOT NULL DEFAULT 'en_attente' CHECK (statut IN ('en_attente', 'acceptee', 'refusee', 'levee')),
     cree_par UUID NOT NULL,
     cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     traite_par UUID,
@@ -19,7 +21,7 @@ CREATE TABLE IF NOT EXISTS public.ent_pay_demande (
 );
 -- Une seule demande vivante par échéance.
 CREATE UNIQUE INDEX IF NOT EXISTS ent_pay_demande_vivante_idx
-    ON public.ent_pay_demande (etablissement_id, echeance_id) WHERE statut <> 'refusee';
+    ON public.ent_pay_demande (etablissement_id, echeance_id) WHERE statut NOT IN ('refusee', 'levee');
 CREATE INDEX IF NOT EXISTS ent_pay_demande_foyer_idx ON public.ent_pay_demande (etablissement_id, foyer_id, cree_le);
 
 CREATE TABLE IF NOT EXISTS public.ent_pay_demande_reglage (

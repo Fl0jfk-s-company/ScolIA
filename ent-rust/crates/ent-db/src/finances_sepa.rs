@@ -2265,7 +2265,7 @@ pub(crate) async fn proposer_relances_tx(
                    AND p.foyer_id = f.foyer_id AND p.levee_le IS NULL AND p.jusqu_au >= $2)
             AND NOT EXISTS (SELECT 1 FROM ent_pay_demande d WHERE d.etablissement_id = f.etablissement_id
                    AND d.facture_id = f.id AND (d.statut = 'en_attente'
-                        OR (d.statut = 'acceptee' AND d.date_souhaitee >= $2)))
+                        OR (d.statut = 'acceptee' AND COALESCE(d.date_retenue, d.date_souhaitee) >= $2)))
           ORDER BY f.emise_at"
     ))
     .bind(etab)

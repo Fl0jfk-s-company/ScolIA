@@ -30,11 +30,25 @@ impl ApiClient {
         id: Uuid,
         accepter: bool,
         reponse: &str,
+        date_retenue: Option<chrono::NaiveDate>,
     ) -> Result<Vec<DemandeDto>, ApiError> {
         self.appel(
             Methode::Post,
             &format!("/paiements/demandes/{id}/decision"),
-            Some(serde_json::json!({ "accepter": accepter, "reponse": reponse })),
+            Some(serde_json::json!({ "accepter": accepter, "reponse": reponse, "date_retenue": date_retenue })),
+        )
+        .await
+    }
+
+    pub async fn demande_paiement_lever(
+        &self,
+        id: Uuid,
+        motif: &str,
+    ) -> Result<Vec<DemandeDto>, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/paiements/demandes/{id}/levee"),
+            Some(serde_json::json!({ "motif": motif })),
         )
         .await
     }

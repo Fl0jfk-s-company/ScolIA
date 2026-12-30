@@ -718,15 +718,61 @@ async fn prenotification_prouvee_lot_fichier_remise_et_execution() {
     ent.annuler_lot_for_actor(etab, vu, vr, retenu.lot.id, "essai de prévenance")
         .await
         .unwrap();
-    let refus = ent_types::paiements_demandes::DeciderBody { accepter: false, reponse: String::new() };
+    let refus = ent_types::paiements_demandes::DeciderBody { accepter: false, reponse: String::new(), date_retenue: None };
     assert!(
         ent.decider_demande_paiement_for_actor(etab, gu, gr, id_demande, &refus).await.is_err(),
         "un refus s'explique"
     );
-    let refus = ent_types::paiements_demandes::DeciderBody { accepter: false, reponse: "échéancier possible".into() };
+    let refus = ent_types::paiements_demandes::DeciderBody { accepter: false, reponse: "échéancier possible".into(), date_retenue: None };
     ent.decider_demande_paiement_for_actor(etab, gu, gr, id_demande, &refus)
         .await
         .unwrap();
+
+    ent.reglage_demandes_paiement_for_actor(
+        etab, gu, gr,
+        Some(&ent_types::paiements_demandes::ReglageDemandesDto { reports_par_an: 2, report_jours_max: 60 }),
+    )
+    .await
+    .unwrap();
+    // Un autre foyer ne peut rien demander sur cette échéance.
+    assert!(ent.demander_paiement_famille(etab, tom, PARENT, &demande(f.echeances[0])).await.is_err());
+
+    // Difficulté acceptée puis levée : l'échéance est retenue, puis revient dans le lot.
+    let mes = ent.demander_paiement_famille(etab, lea, PARENT, &demande(f.echeances[0])).await.unwrap();
+    let id2 = mes.demandes.iter().find(|x| x.statut == "en_attente").unwrap().id;
+    let oui = |date| ent_types::paiements_demandes::DeciderBody { accepter: true, reponse: String::new(), date_retenue: date };
+    ent.decider_demande_paiement_for_actor(etab, gu, gr, id2, &oui(None)).await.unwrap();
+    let retenu = ent.preparer_lot(etab, gu, gr, &lot_mars, jour, maintenant).await.unwrap();
+    assert_eq!(retenu.lot.nb_lignes, 0, "{:?}", retenu.lignes);
+    ent.annuler_lot_for_actor(etab, vu, vr, retenu.lot.id, "essai").await.unwrap();
+    let levee = ent_types::paiements_demandes::LeverBody { motif: "accord au téléphone".into() };
+    let liste = ent.lever_demande_paiement_for_actor(etab, gu, gr, id2, &levee).await.unwrap();
+    assert!(liste.iter().any(|x| x.id == id2 && x.statut == "levee"));
+
+    // Report accepté : l'échéance sort du lot de mars et entre dans celui du mois de la nouvelle date.
+    let report_avril = ent_types::paiements_demandes::DemanderBody {
+        echeance_id: f.echeances[0],
+        nature: "report".into(),
+        date_souhaitee: Some(d(an, 4, 2)),
+        message: String::new(),
+    };
+    let mes = ent.demander_paiement_famille(etab, lea, PARENT, &report_avril).await.unwrap();
+    let id3 = mes.demandes.iter().find(|x| x.statut == "en_attente").unwrap().id;
+    ent.decider_demande_paiement_for_actor(etab, gu, gr, id3, &oui(None)).await.unwrap();
+    let mars = ent.preparer_lot(etab, gu, gr, &lot_mars, jour, maintenant).await.unwrap();
+    assert_eq!(mars.lot.nb_lignes, 0);
+    assert!(mars.ecartes.iter().all(|e| !e.motif.contains("report")), "{:?}", mars.ecartes);
+    ent.annuler_lot_for_actor(etab, vu, vr, mars.lot.id, "essai").await.unwrap();
+    let avril = PreparerLotBody { mois: format!("{an}-04"), serie: None, exclure_foyers: vec![] };
+    let apr = ent.preparer_lot(etab, gu, gr, &avril, jour, maintenant).await.unwrap();
+    // Sans annonce pour la nouvelle date, l'échéance est traitée en avril (écartée pour l'annonce), pas avant.
+    assert!(
+        apr.ecartes.iter().any(|e| e.code == "sans_prenotification" || e.code == "prenotification_inadaptee")
+            || !apr.lignes.is_empty(),
+        "{:?} {:?}", apr.lignes, apr.ecartes
+    );
+    ent.annuler_lot_for_actor(etab, vu, vr, apr.lot.id, "essai").await.unwrap();
+    ent.lever_demande_paiement_for_actor(etab, gu, gr, id3, &levee).await.unwrap();
 
     // PAY-132 : retirer la famille à la main l'écarte avec l'explication ; le lot se refait sans elle.
     let sans_elle = PreparerLotBody {
@@ -1238,7 +1284,7 @@ async fn prenotification_prouvee_lot_fichier_remise_et_execution() {
         .unwrap();
     assert_eq!(apres.reports_restants, 0);
     let d = apres.demandes.iter().find(|x| x.statut == "en_attente").unwrap().id;
-    let oui = ent_types::paiements_demandes::DeciderBody { accepter: true, reponse: String::new() };
+    let oui = ent_types::paiements_demandes::DeciderBody { accepter: true, reponse: String::new(), date_retenue: None };
     let liste = ent.decider_demande_paiement_for_actor(etab, gu, gr, d, &oui).await.unwrap();
     assert!(liste.iter().any(|x| x.id == d && x.statut == "acceptee"));
 }

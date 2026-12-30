@@ -19,6 +19,7 @@ pub fn routes() -> Router<AppState> {
         .route("/paiements/demandes", get(toutes))
         .route("/paiements/demandes/reglage", get(reglage).post(regler))
         .route("/paiements/demandes/{id}/decision", post(decider))
+        .route("/paiements/demandes/{id}/levee", post(lever))
 }
 
 async fn miennes(State(s): State<AppState>, se: EntSession) -> Res<Json<MesDemandesDto>> {
@@ -57,6 +58,19 @@ async fn decider(
 ) -> Res<Json<Vec<DemandeDto>>> {
     s.ent
         .decider_demande_paiement_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn lever(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<LeverBody>,
+) -> Res<Json<Vec<DemandeDto>>> {
+    s.ent
+        .lever_demande_paiement_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b)
         .await
         .map(Json)
         .map_err(map_db)

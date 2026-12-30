@@ -18,13 +18,16 @@ fn statut(s: &str) -> (&'static str, TonEtat) {
     match s {
         "acceptee" => ("Acceptée", TonEtat::Ok),
         "refusee" => ("Non retenue", TonEtat::Mal),
+        "levee" => ("Retenue levée", TonEtat::Neutre),
         _ => ("En attente", TonEtat::Avertissement),
     }
 }
 
 fn resume(d: &DemandeDto) -> String {
-    let quoi = match d.date_souhaitee {
-        Some(j) if d.nature == "report" => format!("Report au {}", j.format("%d/%m/%Y")),
+    let quoi = match d.date_retenue.or(d.date_souhaitee) {
+        Some(j) if d.nature == "report" || d.date_retenue.is_some() => {
+            format!("Report au {}", j.format("%d/%m/%Y"))
+        }
         _ => "Difficulté signalée".to_string(),
     };
     format!(
@@ -155,13 +158,33 @@ fn CarteDemande(d: DemandeDto, ecriture: Ecriture) -> impl IntoView {
     let (libelle, ton) = statut(&d.statut);
     let attente = d.statut == "en_attente";
     let reponse = RwSignal::new(String::new());
+    let date = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let acceptee = d.statut == "acceptee";
     let decider = move |accepter: bool| {
+        let r = reponse.get_untracked();
+        let retenue = match analyser_date(&date.get_untracked()) {
+            Ok(d) => d,
+            Err(m) => {
+                erreur.set(Some(m.to_string()));
+                return;
+            }
+        };
+        erreur.set(None);
+        ecriture.lancer(async move {
+            session::client()
+                .demande_paiement_decider(id, accepter, r.trim(), retenue)
+                .await?;
+            Ok("Réponse envoyée à la famille.".to_string())
+        });
+    };
+    let lever = move || {
         let r = reponse.get_untracked();
         ecriture.lancer(async move {
             session::client()
-                .demande_paiement_decider(id, accepter, r.trim())
+                .demande_paiement_lever(id, r.trim())
                 .await?;
-            Ok("Réponse envoyée à la famille.".to_string())
+            Ok("Retenue levée : la famille est prévenue.".to_string())
         });
     };
     view! {
@@ -171,12 +194,19 @@ fn CarteDemande(d: DemandeDto, ecriture: Ecriture) -> impl IntoView {
             {d.reponse.clone().map(|r| view! { <p class="texte-attenue">"Réponse : "{r}</p> })}
             {attente.then(|| view! {
                 <ChampTexte id=format!("dem-reponse-{id}") libelle="Réponse (obligatoire pour refuser)".to_string() valeur=reponse requis=false/>
+                <ChampTexte id=format!("dem-retenue-{id}") libelle="Date retenue en acceptant (JJ/MM/AAAA, facultatif)".to_string() valeur=date requis=false/>
+                {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
                 <div class="rangee">
                     <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get())
                         on_click=Callback::new(move |_| decider(true))>"Accepter"</Bouton>
                     <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
                         on_click=Callback::new(move |_| decider(false))>"Refuser"</Bouton>
                 </div>
+            })}
+            {acceptee.then(|| view! {
+                <ChampTexte id=format!("dem-levee-{id}") libelle="Motif de la levée".to_string() valeur=reponse requis=false/>
+                <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
+                    on_click=Callback::new(move |_| lever())>"Lever la retenue"</Bouton>
             })}
         </div>
     }

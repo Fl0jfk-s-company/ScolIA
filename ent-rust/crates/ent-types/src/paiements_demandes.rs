@@ -15,8 +15,10 @@ pub struct DemandeDto {
     /// `report` ou `prevenance`.
     pub nature: String,
     pub date_souhaitee: Option<NaiveDate>,
+    /// Date fixée par la comptabilité.
+    pub date_retenue: Option<NaiveDate>,
     pub message: String,
-    /// `en_attente`, `acceptee` ou `refusee`.
+    /// `en_attente`, `acceptee`, `refusee` ou `levee`.
     pub statut: String,
     pub cree_le: DateTime<Utc>,
     pub reponse: Option<String>,
@@ -55,6 +57,14 @@ pub struct DeciderBody {
     pub accepter: bool,
     #[serde(default)]
     pub reponse: String,
+    /// En acceptant : la date à laquelle l'échéance repartira.
+    #[serde(default)]
+    pub date_retenue: Option<NaiveDate>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LeverBody {
+    pub motif: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

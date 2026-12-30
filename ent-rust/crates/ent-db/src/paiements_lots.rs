@@ -1035,8 +1035,9 @@ impl PgEnt {
             "SELECT EXISTS (SELECT 1 FROM ent_pay_lot_ligne g JOIN ent_pay_demande d
                     ON d.etablissement_id = g.etablissement_id AND d.echeance_id = g.echeance_id
                  JOIN ent_fac_sepa_prelevement p ON p.etablissement_id = g.etablissement_id AND p.id = g.prelevement_id
-              WHERE g.etablissement_id = $1 AND g.lot_id = $2 AND d.statut <> 'refusee'
-                AND (d.statut = 'en_attente' OR d.date_souhaitee IS NULL OR p.date_execution < d.date_souhaitee))",
+              WHERE g.etablissement_id = $1 AND g.lot_id = $2 AND d.statut NOT IN ('refusee', 'levee')
+                AND (d.statut = 'en_attente' OR COALESCE(d.date_retenue, d.date_souhaitee) IS NULL
+                     OR p.date_execution < COALESCE(d.date_retenue, d.date_souhaitee)))",
         )
         .bind(etab)
         .bind(id)

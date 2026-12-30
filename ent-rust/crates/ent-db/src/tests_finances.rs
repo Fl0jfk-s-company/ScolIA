@@ -1844,6 +1844,42 @@ async fn b3_accord_du_dossier_deduit_de_la_facture_sans_double_source() {
     };
     assert_eq!(bourse_de(deduit), -120_000, "l'accord du dossier (1 200 €) fait seul foi, pas le barème de l'ancienne source (4 000 €)");
     assert_eq!(bourse_de(famille), 0, "mode famille : rien n'est déduit de la facture (versement : lot B4)");
+
+    // B4 : accord supérieur à la restauration facturée → reliquat porté une seule fois en crédit « excédent de bourse ».
+    // La cantine facturée ne couvre que la moitié de l'accord.
+    sqlx::query("UPDATE ent_fac_ligne SET montant_unitaire_centimes = -60000
+                  WHERE etablissement_id = $1 AND eleve_id = $2 AND source_cle LIKE '%:bourse:%'")
+        .bind(etab)
+        .bind(deduit)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ent_fac_facture SET statut = 'emise', numero = 'B3-' || left(id::text, 8), emise_at = now()
+                  WHERE etablissement_id = $1 AND foyer_id = $2 AND statut = 'brouillon'")
+        .bind(etab)
+        .bind(f)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let r1 = ent.bourses_reliquats_for_actor(etab, u, r, ANNEE).await.unwrap();
+    let ligne = r1.iter().find(|x| x.foyer_id == Some(f)).expect("un reliquat");
+    assert_eq!(ligne.deduit_centimes, 60_000);
+    assert_eq!(ligne.reliquat_centimes, 60_000);
+    let dossier = ligne.dossier_id;
+    assert!(
+        ent.bourses_reliquat_crediter_au(etab, u, r, ANNEE, dossier, d(2031, 3, 1)).await.is_err(),
+        "pas avant la fin de l'année facturée"
+    );
+    let r2 = ent
+        .bourses_reliquat_crediter_au(etab, u, r, ANNEE, dossier, d(2031, 7, 2))
+        .await
+        .unwrap();
+    let apres = r2.iter().find(|x| x.dossier_id == dossier).unwrap();
+    assert_eq!((apres.deja_credite_centimes, apres.reliquat_centimes), (60_000, 0));
+    assert!(ent
+        .bourses_reliquat_crediter_au(etab, u, r, ANNEE, dossier, d(2031, 7, 3))
+        .await
+        .is_err());
 }
 
 /// Socle 26, BA0 (BD-01) : la section « bourses » du dossier exige `bourses.gerer`, jamais le secrétariat seul.
