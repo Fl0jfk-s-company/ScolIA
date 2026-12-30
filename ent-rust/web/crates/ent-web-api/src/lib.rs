@@ -273,6 +273,7 @@ mod paiements_public;
 mod paiements_recouvrement;
 mod paiements_reglement;
 mod paiements_rtransactions;
+mod paiements_recours;
 mod paiements_surendettement;
 mod paiements_virements;
 mod parcours;

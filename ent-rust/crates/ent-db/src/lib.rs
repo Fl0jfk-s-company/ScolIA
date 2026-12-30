@@ -1111,6 +1111,7 @@ pub mod acces;
 pub mod paiements_banque;
 pub mod paiements_pilotage;
 pub mod paiements_public;
+pub mod paiements_recours;
 pub mod paiements_surendettement;
 pub mod paiements_mandats;
 pub mod paiements_creancier;
@@ -1878,6 +1879,8 @@ mod tests_facturation_annee;
 mod tests_controle_remboursements;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p6bc;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p13_recours;
 #[cfg(all(test, feature = "labo"))]
 mod tests_periscolaire;
 #[cfg(all(test, feature = "labo"))]

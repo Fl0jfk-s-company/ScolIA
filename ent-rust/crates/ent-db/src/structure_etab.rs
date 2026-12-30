@@ -945,6 +945,7 @@ pub fn registre() -> Vec<DefinitionParam> {
         },
         entier("discipline.preavis_retenue_jours", "Jours ouvrés de préavis aux familles avant une retenue", 0, 10, 2, 13),
         booleen("discipline.eleve_voit_punitions", "Discipline : l'élève voit ses propres punitions et retenues (motif écrit pour la famille, jamais le motif interne, le donneur, les faits ni les autres élèves) ; décoché, elles ne sont lisibles que par les représentants légaux", false, 13),
+        booleen("paiements.recours_cosignataire", "Proposer un recours contre un co-signataire solidaire quand un payeur ne paie pas sa part après mise en demeure (la direction décide ; rien n'est envoyé seul)", false, 25),
         booleen("inscriptions.messages_tous_responsables", "Messages d'inscription (décision, report de date, relance de pièces) envoyés à tous les titulaires de l'autorité parentale, et non au seul premier responsable", true, 3),
         entier("inscriptions.invitation_jours", "Durée de validité (jours) d'une invitation aux familles", 3, 60, 14, 3),
         entier("inscriptions.accord_jours", "Durée (jours) laissée au second responsable pour donner son accord", 7, 45, 15, 3),

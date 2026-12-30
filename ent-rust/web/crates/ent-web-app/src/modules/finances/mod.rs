@@ -107,6 +107,10 @@ pub fn PageComptabilite() -> impl IntoView {
                     "Surendettement"
                 </LienBouton>
                 " "
+                <LienBouton href=crate::modules::recours_cosignataires::ADRESSE_RECOURS variante=Variante::Secondaire>
+                    "Recours contre un co-signataire"
+                </LienBouton>
+                " "
                 <LienBouton href=crate::modules::regie_publique::ADRESSE_REGIE_PUBLIQUE variante=Variante::Secondaire>
                     "Régie et agent comptable"
                 </LienBouton>
