@@ -73,11 +73,46 @@ pub fn Parametrage() -> impl IntoView {
         <RetourEcriture ecriture=copie/>
         <CopieAnnee quoi=Reconduction::Referentiels ecriture=copie/>
         <Alerte niveau=Niveau::Info titre="Ce paramétrage est réservé à la direction (droit « orientation.parametrer »). Chaque date nationale cite sa source ; une nouvelle date remplace la précédente sans l'effacer."/>
+        <ModeAnnee/>
         <Reglages/>
         <Calendrier/>
         <Types/>
         <ChampsFiche/>
         <EchelleAvis/>
+    }
+}
+
+/// Année « réelle » ou « en doublon » : en doublon, aucun avis d'orientation ne part aux familles sans accord.
+#[component]
+fn ModeAnnee() -> impl IntoView {
+    let mode = LocalResource::new(|| async { session::client().ori_mode().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| mode.refetch()));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        <section class="fgc-section" aria-labelledby="ori-par-mode">
+            <h2 id="ori-par-mode" class="vs-section-titre">"Campagne réelle ou en doublon"</h2>
+            {move || match mode.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| mode.refetch())/> }.into_any(),
+                Some(Ok(v)) => {
+                    let doublon = RwSignal::new(v.mode == "doublon");
+                    let avis = RwSignal::new(v.avis_familles);
+                    view! {
+                        <Case id="ori-mode-doublon" libelle="Année tenue en doublon de l'outil actuel" coche=doublon/>
+                        <Case id="ori-mode-avis" libelle="En doublon, envoyer quand même les avis aux familles et aux élèves" coche=avis/>
+                        <div class="fgc-actions">
+                            <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                let m = if doublon.get_untracked() { "doublon" } else { "reel" };
+                                let a = avis.get_untracked();
+                                ecriture.lancer(async move {
+                                    session::client().ori_mode_maj(m, a).await.map(|()| "Réglage enregistré.".to_string())
+                                });
+                            })>"Enregistrer"</Bouton>
+                        </div>
+                    }.into_any()
+                }
+            }}
+        </section>
     }
 }
 

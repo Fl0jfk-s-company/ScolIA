@@ -10,7 +10,8 @@
 //!   relecture se valide **un à un** ; la validation en lot laisse ces avis à relire (R-OR18).
 //! - **Lecture par l'élève et la famille** : seulement à partir de la date nationale `fiche_avenir_consultable` du calendrier ; la famille d'un
 //!   élève majeur (ou de naissance inconnue) ne lit rien (R-OR23).
-//!   Hors lot (D-069) : pré-remplissage depuis les appréciations validées du socle 21 et l'avis du conseil du socle 23 (ports absents), contrôle de
+//!   Délégation, journal de lecture, demande de correction et appréciations proposées à la reprise : `orientation_fiche_suite.rs`.
+//!   Hors lot (D-069) : avis du chef pré-rempli depuis l'avis du conseil du socle 23, contrôle de
 //!   contenu du socle 13 (CD-49, remplacé ici par une liste de termes déterministe), co-rédaction à deux professeurs principaux (une saisie
 //!   remplace la précédente, la dernière fait foi), demande d'accès anticipée (ORI-254), pré-contrôle de remontée (ORI-256).
 
@@ -289,7 +290,7 @@ impl PgEnt {
             return Err(refus(RefusMetier::Invalide, "Appréciation non vide, 4000 caractères au plus."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.psup_redacteur(&mut tx, etab, acteur, role, eleve).await?;
+        self.fiche_redacteur(&mut tx, etab, acteur, role, eleve).await?;
         let annee = annee_ou_courante(&mut tx, etab, None).await?;
         let (max, archive): (i16, bool) = sqlx::query_as("SELECT longueur_max, archive_le IS NOT NULL FROM ent_ori_fiche_avenir_champ WHERE etablissement_id = $1 AND annee_id = $2 AND id = $3")
             .bind(etab).bind(annee).bind(champ).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
@@ -319,7 +320,7 @@ impl PgEnt {
     /// Valide la fiche (ORI-246) : tous les champs du référentiel renseignés, aucun terme interdit (R-OR19).
     pub async fn orientation_fiche_valider_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.psup_redacteur(&mut tx, etab, acteur, role, eleve).await?;
+        self.fiche_redacteur(&mut tx, etab, acteur, role, eleve).await?;
         let annee = annee_ou_courante(&mut tx, etab, None).await?;
         let (fiche, version, etat): (Uuid, i32, String) = sqlx::query_as("SELECT id, version, etat FROM ent_ori_fiche_avenir WHERE etablissement_id = $1 AND eleve_id = $2 AND annee_id = $3 FOR NO KEY UPDATE")
             .bind(etab).bind(eleve).bind(annee).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
@@ -351,7 +352,7 @@ impl PgEnt {
     /// Marque la fiche « reportée dans Parcoursup » (ORI-250) : recopiée à la main, tracée, jamais transmise par ScolIA.
     pub async fn orientation_fiche_reporter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.psup_redacteur(&mut tx, etab, acteur, role, eleve).await?;
+        self.fiche_redacteur(&mut tx, etab, acteur, role, eleve).await?;
         let annee = annee_ou_courante(&mut tx, etab, None).await?;
         let (fiche, etat): (Uuid, String) = sqlx::query_as("SELECT id, etat FROM ent_ori_fiche_avenir WHERE etablissement_id = $1 AND eleve_id = $2 AND annee_id = $3 FOR NO KEY UPDATE")
             .bind(etab).bind(eleve).bind(annee).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
@@ -372,7 +373,7 @@ impl PgEnt {
             return Err(refus(RefusMetier::Invalide, "Le motif est obligatoire (500 caractères au plus)."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.psup_redacteur(&mut tx, etab, acteur, role, eleve).await?;
+        self.fiche_redacteur(&mut tx, etab, acteur, role, eleve).await?;
         let annee = annee_ou_courante(&mut tx, etab, None).await?;
         let (fiche, version, etat): (Uuid, i32, String) = sqlx::query_as("SELECT id, version, etat FROM ent_ori_fiche_avenir WHERE etablissement_id = $1 AND eleve_id = $2 AND annee_id = $3 FOR NO KEY UPDATE")
             .bind(etab).bind(eleve).bind(annee).fetch_optional(&mut *tx).await.map_err(db)?.ok_or_else(introuvable)?;
@@ -411,7 +412,15 @@ impl PgEnt {
     /// **et** la date nationale de consultation atteinte (R-OR18).
     pub async fn orientation_fiche_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Option<Uuid>) -> Result<Option<FicheVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (cible, lecteur) = self.psup_lecteur(&mut tx, etab, acteur, role, eleve).await?;
+        // Le délégué désigné par la direction lit comme l'équipe (ORI-381).
+        let delegue = match eleve {
+            Some(e) if !matches!(Role::parse(role), Some(Role::Eleve | Role::Parent)) && crate::orientation_fiche_suite::est_delegue(&mut tx, etab, acteur, e).await? => Some(e),
+            _ => None,
+        };
+        let (cible, lecteur) = match delegue {
+            Some(e) => (e, Lecteur::Equipe),
+            None => self.psup_lecteur(&mut tx, etab, acteur, role, eleve).await?,
+        };
         let annee = annee_ou_courante(&mut tx, etab, None).await?;
         type F = (Uuid, i32, String, bool, Option<String>, Option<DateTime<Utc>>, Option<DateTime<Utc>>, Option<DateTime<Utc>>);
         let f: Option<F> = sqlx::query_as("SELECT id, version, etat, a_reporter_de_nouveau, motif_correction, validee_le, reportee_le, figee_le FROM ent_ori_fiche_avenir WHERE etablissement_id = $1 AND eleve_id = $2 AND annee_id = $3")
@@ -425,6 +434,7 @@ impl PgEnt {
                LEFT JOIN ent_ori_fiche_avenir_valeur v ON v.etablissement_id = c.etablissement_id AND v.champ_id = c.id AND v.fiche_id = $3 AND v.version = $4
               WHERE c.etablissement_id = $1 AND c.annee_id = $2 AND (c.archive_le IS NULL OR v.id IS NOT NULL) ORDER BY c.ordre, c.libelle, c.id")
             .bind(etab).bind(annee).bind(id).bind(version).fetch_all(&mut *tx).await.map_err(db)?;
+        crate::orientation_fiche_suite::noter_lecture(&mut tx, etab, id, acteur).await?;
         tx.commit().await.map_err(db)?;
         let valeurs = v.into_iter().map(|(champ_id, code, libelle, longueur_max, texte)| {
             let alertes = if lecteur == Lecteur::Equipe { texte.as_deref().map(controle_contenu).unwrap_or_default() } else { Vec::new() };
@@ -445,7 +455,7 @@ impl PgEnt {
                     (SELECT count(*) FROM ent_ori_fiche_avenir_valeur v WHERE v.etablissement_id = f.etablissement_id AND v.fiche_id = f.id AND v.version = f.version)
                FROM ent_ori_fiche_avenir f JOIN ent_eleve e ON e.etablissement_id = f.etablissement_id AND e.id = f.eleve_id
               WHERE f.etablissement_id = $1 AND f.annee_id = $2
-                AND ($4 OR EXISTS (
+                AND ($4 OR EXISTS (SELECT 1 FROM ent_ori_fiche_delegation dg WHERE dg.etablissement_id = f.etablissement_id AND dg.eleve_id = f.eleve_id AND dg.annee_id = f.annee_id AND dg.delegue_user_id = $3 AND dg.retire_le IS NULL) OR EXISTS (
                       SELECT 1 FROM ent_mission m
                         JOIN ent_mission_type t ON t.id = m.type_id AND t.code = 'professeur_principal'
                         JOIN ent_mission_perimetre p ON p.etablissement_id = m.etablissement_id AND p.mission_id = m.id

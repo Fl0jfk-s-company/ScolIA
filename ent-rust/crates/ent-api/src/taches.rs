@@ -1039,6 +1039,10 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                 if let Some(Err(e)) = ent.tache_de_fond_valeur("suivi.alertes_dossier", &instance_id(), || ent.so9_alertes_tache()).await.transpose() {
                     tracing::warn!("alertes de dossier : {e}");
                 }
+                // SOC-246 : trop de dossiers ouverts en une heure par un même compte.
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("suivi.lecture_massive", &instance_id(), || ent.suivi_lectures_massives_tache()).await.transpose() {
+                    tracing::warn!("alerte de lecture massive : {e}");
+                }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         });
@@ -1071,6 +1075,18 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             loop {
                 if let Some(Err(e)) = ent.tache_de_fond_valeur("examens.rappel_veille", &instance_id(), || ent.examens_rappels_tache()).await.transpose() {
                     tracing::warn!("rappels d'épreuves : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
+    // Rappels d'orientation (activités, échéances Affelnet et Parcoursup, suivis sans solution). Idempotents.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("orientation.rappels", &instance_id(), || ent.orientation_rappels_tache()).await.transpose() {
+                    tracing::warn!("rappels d'orientation : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }

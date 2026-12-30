@@ -92,6 +92,8 @@ pub struct SuitesIpDto {
     pub motif_non_information: Option<String>,
     pub transmissions: Vec<TransmissionIpDto>,
     pub retours: Vec<RetourIpDto>,
+    #[serde(default)]
+    pub pieces: Vec<Uuid>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -364,6 +366,32 @@ impl ApiClient {
             Some(serde_json::json!({
                 "eleve_id": eleve_id,
                 "origine": origine,
+                "destinataire_cercle": destinataire_cercle,
+                "danger_immediat": danger_immediat,
+                "texte": texte,
+            })),
+        )
+        .await
+    }
+
+    /// Comme [`Self::preoccupation_signaler`], avec la référence de l'objet d'origine (séance, fait, passage).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn preoccupation_signaler_ref(
+        &self,
+        eleve_id: Uuid,
+        origine: &str,
+        origine_ref: Option<Uuid>,
+        destinataire_cercle: &str,
+        danger_immediat: bool,
+        texte: &str,
+    ) -> Result<AccuseSignalementDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/suivi/preoccupations",
+            Some(serde_json::json!({
+                "eleve_id": eleve_id,
+                "origine": origine,
+                "origine_ref": origine_ref,
                 "destinataire_cercle": destinataire_cercle,
                 "danger_immediat": danger_immediat,
                 "texte": texte,

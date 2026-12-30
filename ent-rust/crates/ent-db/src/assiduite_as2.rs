@@ -655,7 +655,7 @@ impl PgEnt {
         let rows: Vec<(Uuid, String, Option<i32>, Option<String>, Option<Uuid>, i32, Option<String>, bool)> =
             sqlx::query_as(
                 "SELECT l.eleve_id, l.etat, l.minutes_retard, l.lieu_code, l.situation_id, l.version,
-                        COALESCE(CASE WHEN s.origine_ref_type = 'socle_demande_sortie' THEN 'sortie_autorisee'
+                        COALESCE(CASE WHEN s.origine_ref_type IN ('socle_demande_sortie', 'socle_suivi_sortie') THEN 'sortie_autorisee'
                                       WHEN s.origine_ref_type = 'socle_alternance' AND s.nature = 'pfmp' THEN 'entreprise'
                                       WHEN s.origine_ref_type = 'socle_alternance' THEN 'conge'
                                       ELSE s.nature END,

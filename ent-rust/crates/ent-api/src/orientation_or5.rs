@@ -10,6 +10,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
 use ent_db::orientation_or5::{AffecteNonInscrit, CampagneAff, LigneSaisie, NouveauResultat, NouveauVoeu, OuvertureCampagne, ResultatVue, VoeuVue};
+use ent_db::orientation_or5_suite::{BilanImport, Correspondances, ImportResultats, MajDestination, Preparation, Relance};
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -37,6 +38,11 @@ pub fn routes() -> Router<AppState> {
         .route("/orientation/affectation/resultats/{id}/confirmation", post(resultat_confirmer))
         .route("/orientation/affectation/resultats/{id}/inscription", post(inscription))
         .route("/orientation/affectation/non-inscrits", get(non_inscrits))
+        .route("/orientation/affectation/correspondances", get(correspondances))
+        .route("/orientation/affectation/formations/{id}/destination", post(destination_maj))
+        .route("/orientation/affectation/preparation", post(preparer))
+        .route("/orientation/affectation/relance", post(relancer))
+        .route("/orientation/affectation/resultats/import", post(importer))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -144,4 +150,24 @@ async fn inscription(State(st): State<AppState>, s: EntSession, Path(id): Path<U
 
 async fn non_inscrits(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<AffecteNonInscrit>>> {
     json(st.ent.orientation_aff_non_inscrits_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn correspondances(State(st): State<AppState>, s: EntSession) -> Res<Json<Correspondances>> {
+    json(st.ent.orientation_aff_correspondances_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn destination_maj(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(m): Json<MajDestination>) -> Res<StatusCode> {
+    vide(st.ent.orientation_aff_destination_maj_for_actor(s.etablissement_id, s.user_id, &s.role, id, m).await)
+}
+
+async fn preparer(State(st): State<AppState>, s: EntSession) -> Res<Json<Preparation>> {
+    json(st.ent.orientation_aff_preparer_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn relancer(State(st): State<AppState>, s: EntSession) -> Res<Json<Relance>> {
+    json(st.ent.orientation_aff_relancer_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn importer(State(st): State<AppState>, s: EntSession, Json(i): Json<ImportResultats>) -> Res<Json<BilanImport>> {
+    json(st.ent.orientation_aff_resultats_importer_for_actor(s.etablissement_id, s.user_id, &s.role, i).await)
 }

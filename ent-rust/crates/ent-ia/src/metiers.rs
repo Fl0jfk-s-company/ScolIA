@@ -258,6 +258,14 @@ metiers! {
         description: "Brouillon de message aux familles sur une échéance ou une rencontre.",
         cible: Aucune, sensibilite: C0, droits: [OrientationSuivre], saisie: Some("Échéance, démarche, lieu"),
         consigne: Some("Rédige un message aux familles sur une démarche d'orientation à partir des seuls faits fournis. Ne donne aucun conseil de filière et n'invente aucune date."), filtree: true },
+    "orientation.compte_rendu" => { socle: 37, domaine: "Orientation", libelle: "Mettre au propre un compte rendu d'entretien",
+        description: "Brouillon de compte rendu d'entretien d'orientation à partir de vos notes.",
+        cible: Aucune, sensibilite: C2, droits: [OrientationSuivre], saisie: Some("Vos notes d'entretien"),
+        consigne: Some("Mets au propre ces notes d'entretien d'orientation à partir des seuls faits fournis, avec les suites convenues. N'ajoute aucun jugement, aucun conseil de filière et aucune information de santé."), filtree: true },
+    "orientation.formation_expliquer" => { socle: 37, domaine: "Orientation", libelle: "Expliquer une formation aux familles",
+        description: "Explication simple d'une formation à partir des informations que vous fournissez.",
+        cible: Aucune, sensibilite: C0, droits: [OrientationSuivre], saisie: Some("Informations sur la formation (source officielle)"),
+        consigne: Some("Explique cette formation en mots simples à partir des seuls faits fournis. Ne recommande rien à un élève, ne prédis aucune admission et n'invente ni durée, ni condition, ni débouché."), filtree: true },
 
     // ───── Socle 45 : CDI ─────
     "cdi.mes_listes" => { socle: 45, domaine: "CDI", libelle: "Mes listes de lecture",

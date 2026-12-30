@@ -2232,7 +2232,22 @@ impl PgEnt {
                     (fin - debut).num_minutes().max(1),
                 )
                 .await?;
-            let libre = libres.iter().any(|p| p.debut <= debut && fin <= p.fin);
+            // Suivi social (socle 36, SOC-221) : un entretien réservé compte comme « occupé », sans motif.
+            let tz = crate::agenda::tz_sql("$1");
+            let mut c = TenantTx::begin(self.pool(), e).await.map_err(db)?;
+            let (du_ts, au_ts): (DateTime<Utc>, DateTime<Utc>) = sqlx::query_as(&format!(
+                "SELECT ($2::date + $3::time) AT TIME ZONE {tz}, ($2::date + $4::time) AT TIME ZONE {tz}"
+            ))
+            .bind(e)
+            .bind(jour)
+            .bind(debut)
+            .bind(fin)
+            .fetch_one(&mut *c)
+            .await
+            .map_err(db)?;
+            drop(c);
+            let libre = self.so9_occupation(e, u, du_ts, au_ts).await?.is_empty()
+                && libres.iter().any(|p| p.debut <= debut && fin <= p.fin);
             out.push(DisponibilitePersonne {
                 user_id: u,
                 nom,

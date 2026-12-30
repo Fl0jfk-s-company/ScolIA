@@ -16,8 +16,14 @@ struct EcranOrientation: View {
 
     var body: some View {
         List {
-            SectionFichesDialogue(modele: modele)
-            if profil == .famille {
+            if profil == .personnel {
+                EncadrementsOrientationVue(modele: modele)
+            } else {
+                SectionFichesDialogue(modele: modele)
+            }
+            if profil == .personnel {
+                EmptyView()
+            } else if profil == .famille {
                 AvecEnfants(modele: modele) { SuiviOrientation(modele: modele, profil: profil, eleve: $0.id) }
             } else if let id = eleveId {
                 SuiviOrientation(modele: modele, profil: profil, eleve: id)
@@ -36,6 +42,7 @@ private struct SuiviOrientation: View {
     @State private var version = 0
 
     var body: some View {
+        ActivitesOrientationVue(modele: modele, profil: profil, eleve: eleve)
         Section("Rencontre obligatoire") {
             Chargeur(modele: modele, cle: "orientation-rencontres-\(eleve)-\(version)", charger: {
                 do { return direct(try await modele.client!.rencontresOrientation(eleve)) }
@@ -79,12 +86,297 @@ private struct SuiviOrientation: View {
                           detail: [Orientation.libelleNatureCarnet(c.nature), Orientation.libelleVisibiliteCarnet(c.visibilite), c.contenu]
                               .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " — "))
                     ForEach(c.commentaires) { Text("« \($0.texte) »").foregroundStyle(.secondary) }
+                    if profil == .eleve { GestesEntreeCarnetVue(modele: modele, entree: c) { version += 1 } }
                 }
             }
         }
         if profil == .eleve {
             NouvelleEntreeCarnetVue(modele: modele) { version += 1 }
         }
+        ParcoursupVue(modele: modele, profil: profil, eleve: eleve)
+    }
+}
+
+/// Un geste d'écriture : clé d'idempotence par intention, erreurs traduites ; rend le message d'erreur, ou rien si c'est parti.
+@MainActor
+private func gesteOrientation(_ modele: AppModele, _ intention: String, _ action: @escaping (String) async throws -> Void) async -> String? {
+    do {
+        _ = try await modele.cles.executer(intention) { (k: String) async throws -> Bool in
+            try await action(k)
+            return true
+        }
+        return nil
+    } catch {
+        switch error {
+        case ErreurApi.nonAuthentifie: modele.sessionPerdue(); return ""
+        case ErreurApi.appliTropAncienne(let m): modele.miseAJourRequise = m; return ""
+        case ErreurApi.horsLigne: return "Pas de réseau : rien n'est parti. Réessaie, rien ne sera enregistré deux fois."
+        default: return error.localizedDescription
+        }
+    }
+}
+
+private struct ActivitesOrientationVue: View {
+    let modele: AppModele
+    let profil: Profil
+    let eleve: String
+    @State private var version = 0
+    @State private var envoi = false
+    @State private var erreur: String?
+
+    var body: some View {
+        Section("Activités d'orientation") {
+            if let erreur, !erreur.isEmpty { Text(erreur).foregroundStyle(.red) }
+            Chargeur(modele: modele, cle: "orientation-activites-\(eleve)-\(version)", charger: {
+                do { return direct(try await modele.client!.activitesOrientationEleve(eleve)) }
+                catch ErreurApi.interdit { return direct([ActiviteEleveOrientation]()) }
+                catch ErreurApi.introuvable { return direct([ActiviteEleveOrientation]()) }
+            }) { liste, _ in
+                if liste.isEmpty { Text("Aucune activité pour le moment.") }
+                ForEach(liste) { a in
+                    Ligne(titre: a.titre,
+                          detail: [dateFr(a.debut), a.lieu, a.description].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " — "),
+                          droite: OrientationSuite.etatInscription(a))
+                    if OrientationSuite.inscriptible(a, profil: profil) {
+                        Button(a.inscription == nil ? "M'inscrire" : "Me désinscrire") { Task { await basculer(a) } }
+                            .buttonStyle(.bordered)
+                            .disabled(envoi)
+                    }
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func basculer(_ a: ActiviteEleveOrientation) async {
+        envoi = true
+        defer { envoi = false }
+        let inscrire = a.inscription == nil
+        erreur = await gesteOrientation(modele, "orientation-activite:\(a.id):\(inscrire ? "oui" : "non")") { k in
+            try await modele.client!.inscrireActiviteOrientation(eleve, activite: a.id, inscrire: inscrire, cle: k)
+        }
+        if erreur == nil { version += 1 }
+    }
+}
+
+/// L'encadrant d'une activité pointe les présences (ORI-126).
+private struct EncadrementsOrientationVue: View {
+    let modele: AppModele
+    @State private var choisie: String?
+
+    var body: some View {
+        Section("Activités que j'encadre") {
+            Chargeur(modele: modele, cle: "orientation-encadrements", charger: {
+                do { return direct(try await modele.client!.mesEncadrementsOrientation()) }
+                catch ErreurApi.interdit { return direct([ActiviteEncadree]()) }
+                catch ErreurApi.introuvable { return direct([ActiviteEncadree]()) }
+            }) { liste, _ in
+                if liste.isEmpty { Text("Aucune activité à pointer.") }
+                ForEach(liste) { a in
+                    Ligne(titre: a.titre,
+                          detail: [dateFr(a.debut), a.lieu].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " — "),
+                          droite: "\(a.participants) élève(s)")
+                    Button(choisie == a.id ? "Fermer" : "Pointer les présences") { choisie = choisie == a.id ? nil : a.id }
+                        .buttonStyle(.bordered)
+                }
+            }
+        }
+        if let activite = choisie {
+            PointageOrientationVue(modele: modele, activite: activite).id(activite)
+        }
+    }
+}
+
+private struct PointageOrientationVue: View {
+    let modele: AppModele
+    let activite: String
+    @State private var version = 0
+    @State private var envoi = false
+    @State private var erreur: String?
+
+    var body: some View {
+        Section("Présences") {
+            if let erreur, !erreur.isEmpty { Text(erreur).foregroundStyle(.red) }
+            Chargeur(modele: modele, cle: "orientation-participants-\(activite)-\(version)", charger: {
+                do { return direct(try await modele.client!.participantsOrientation(activite)) }
+                catch ErreurApi.interdit { return direct([ParticipantOrientation]()) }
+                catch ErreurApi.introuvable { return direct([ParticipantOrientation]()) }
+            }) { liste, _ in
+                ForEach(liste.filter { $0.inscription != "attente" }) { p in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Ligne(titre: "\(p.nom) \(p.prenom)", droite: OrientationSuite.libellePresence(p.presence))
+                        HStack {
+                            ForEach(OrientationSuite.presences, id: \.code) { choix in
+                                Button(choix.libelle) { Task { await pointer(p, choix.code) } }
+                                    .buttonStyle(.bordered)
+                                    .disabled(envoi || p.presence == choix.code)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func pointer(_ p: ParticipantOrientation, _ presence: String) async {
+        envoi = true
+        defer { envoi = false }
+        erreur = await gesteOrientation(modele, "orientation-presence:\(activite):\(p.eleveId):\(presence):\(p.presence ?? "")") { k in
+            try await modele.client!.pointerOrientation(activite, eleve: p.eleveId, presence: presence, cle: k)
+        }
+        if erreur == nil { version += 1 }
+    }
+}
+
+/// Modifier ou supprimer une entrée de son carnet.
+private struct GestesEntreeCarnetVue: View {
+    let modele: AppModele
+    let entree: EntreeCarnetOrientation
+    let apres: () -> Void
+    @State private var ouvert = false
+    @State private var confirmer = false
+    @State private var titre = ""
+    @State private var contenu = ""
+    @State private var visibilite = "privee"
+    @State private var envoi = false
+    @State private var erreur: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button(ouvert ? "Fermer" : "Modifier") {
+                titre = entree.titre
+                contenu = entree.contenu ?? ""
+                visibilite = entree.visibilite
+                confirmer = false
+                ouvert.toggle()
+            }
+            .buttonStyle(.bordered)
+            if ouvert {
+                if let erreur, !erreur.isEmpty { Text(erreur).foregroundStyle(.red) }
+                TextField("Titre", text: $titre)
+                TextField("Texte", text: $contenu, axis: .vertical).lineLimit(3...10)
+                Picker("Visible par", selection: $visibilite) {
+                    ForEach(Orientation.visibilitesCarnet, id: \.code) { Text($0.libelle).tag($0.code) }
+                }
+                HStack {
+                    Button("Enregistrer") { Task { await enregistrer() } }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(envoi || !Orientation.entreeValide(titre: titre, contenu: contenu))
+                    Button(confirmer ? "Confirmer la suppression" : "Supprimer", role: .destructive) {
+                        if confirmer { Task { await supprimer() } } else { confirmer = true }
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(envoi)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func enregistrer() async {
+        envoi = true
+        defer { envoi = false }
+        let t = titre.trimmingCharacters(in: .whitespacesAndNewlines)
+        let c = contenu.trimmingCharacters(in: .whitespacesAndNewlines)
+        let modif = ModifEntreeCarnet(titre: t, contenu: c.isEmpty ? nil : c, visibilite: visibilite, version: entree.version)
+        erreur = await gesteOrientation(modele, "carnet-modif:\(entree.id):\(entree.version):\(t):\(c):\(visibilite)") { k in
+            try await modele.client!.modifierCarnetOrientation(entree.id, modif, cle: k)
+        }
+        if erreur == nil { ouvert = false; apres() }
+    }
+
+    @MainActor
+    private func supprimer() async {
+        envoi = true
+        defer { envoi = false }
+        erreur = await gesteOrientation(modele, "carnet-suppr:\(entree.id)") { k in
+            try await modele.client!.supprimerCarnetOrientation(entree.id, cle: k)
+        }
+        if erreur == nil { apres() }
+    }
+}
+
+/// Parcoursup : vœux que l'élève choisit de déclarer (facultatif), puis fiche Avenir et avis à partir de la date nationale.
+private struct ParcoursupVue: View {
+    let modele: AppModele
+    let profil: Profil
+    let eleve: String
+    @State private var version = 0
+    @State private var type = "licence"
+    @State private var formation = ""
+    @State private var etablissement = ""
+    @State private var envoi = false
+    @State private var erreur: String?
+
+    var body: some View {
+        Section("Parcoursup") {
+            if let erreur, !erreur.isEmpty { Text(erreur).foregroundStyle(.red) }
+            Chargeur(modele: modele, cle: "orientation-psup-\(eleve)-\(version)", charger: {
+                do { return direct(try await modele.client!.voeuxParcoursup(eleve)) }
+                catch ErreurApi.interdit { return direct([VoeuParcoursup]()) }
+                catch ErreurApi.introuvable { return direct([VoeuParcoursup]()) }
+            }) { liste, _ in
+                if liste.isEmpty { Text("Aucun vœu déclaré (la déclaration est facultative).") }
+                ForEach(liste) { v in
+                    Ligne(titre: v.formationLibelle, detail: v.etablissementLibelle ?? "")
+                    if profil == .eleve {
+                        Button("Retirer", role: .destructive) { Task { await retirer(v.id) } }
+                            .buttonStyle(.bordered)
+                            .disabled(envoi)
+                    }
+                }
+            }
+            Chargeur(modele: modele, cle: "orientation-fiche-\(eleve)", charger: {
+                do { return direct(try await modele.client!.ficheAvenir(eleve)?.valeurs ?? []) }
+                catch ErreurApi.interdit { return direct([ValeurFicheAvenir]()) }
+                catch ErreurApi.introuvable { return direct([ValeurFicheAvenir]()) }
+            }) { fiche, _ in
+                if !fiche.isEmpty { Text("Fiche Avenir").font(.headline) }
+                ForEach(fiche, id: \.libelle) { Ligne(titre: $0.libelle, detail: $0.texte ?? "") }
+            }
+            Chargeur(modele: modele, cle: "orientation-avis-\(eleve)", charger: {
+                do { return direct(try await modele.client!.avisChefOrientation(eleve)) }
+                catch ErreurApi.interdit { return direct([AvisChefOrientation]()) }
+                catch ErreurApi.introuvable { return direct([AvisChefOrientation]()) }
+            }) { avis, _ in
+                ForEach(avis, id: \.formationLibelle) { Ligne(titre: $0.formationLibelle, detail: "Avis du chef d'établissement : \($0.avisLibelle)") }
+            }
+        }
+        if profil == .eleve {
+            Section("Déclarer un vœu (facultatif)") {
+                Picker("Type", selection: $type) {
+                    ForEach(OrientationSuite.typesFormation, id: \.code) { Text($0.libelle).tag($0.code) }
+                }
+                TextField("Formation", text: $formation)
+                TextField("Établissement (facultatif)", text: $etablissement)
+                Button("Déclarer ce vœu") { Task { await declarer() } }
+                    .disabled(envoi || formation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || formation.count > 200)
+            }
+        }
+    }
+
+    @MainActor
+    private func declarer() async {
+        envoi = true
+        defer { envoi = false }
+        let f = formation.trimmingCharacters(in: .whitespacesAndNewlines)
+        let e = etablissement.trimmingCharacters(in: .whitespacesAndNewlines)
+        let voeu = NouveauVoeuParcoursup(typeFormation: type, formationLibelle: f, etablissementLibelle: e.isEmpty ? nil : e)
+        erreur = await gesteOrientation(modele, "psup-voeu:\(type):\(f):\(e)") { k in
+            try await modele.client!.declarerVoeuParcoursup(voeu, cle: k)
+        }
+        if erreur == nil { formation = ""; etablissement = ""; version += 1 }
+    }
+
+    @MainActor
+    private func retirer(_ id: String) async {
+        envoi = true
+        defer { envoi = false }
+        erreur = await gesteOrientation(modele, "psup-retrait:\(id)") { k in
+            try await modele.client!.retirerVoeuParcoursup(id, cle: k)
+        }
+        if erreur == nil { version += 1 }
     }
 }
 

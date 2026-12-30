@@ -65,12 +65,14 @@ public struct EntreeCarnetOrientation: Decodable, Equatable, Identifiable, Senda
     public let visibilite: String
     public let modifieLe: String
     public let commentaires: [CommentaireCarnetOrientation]
+    /// Version à renvoyer à la modification (verrou optimiste).
+    public let version: Int
 
-    enum CodingKeys: String, CodingKey { case id, nature, titre, contenu, visibilite, modifieLe, commentaires }
+    enum CodingKeys: String, CodingKey { case id, nature, titre, contenu, visibilite, modifieLe, commentaires, version }
 
-    public init(id: String, nature: String, titre: String, contenu: String? = nil, visibilite: String, modifieLe: String, commentaires: [CommentaireCarnetOrientation] = []) {
+    public init(id: String, nature: String, titre: String, contenu: String? = nil, visibilite: String, modifieLe: String, commentaires: [CommentaireCarnetOrientation] = [], version: Int = 1) {
         self.id = id; self.nature = nature; self.titre = titre; self.contenu = contenu; self.visibilite = visibilite
-        self.modifieLe = modifieLe; self.commentaires = commentaires
+        self.modifieLe = modifieLe; self.commentaires = commentaires; self.version = version
     }
 
     public init(from d: Decoder) throws {
@@ -82,6 +84,7 @@ public struct EntreeCarnetOrientation: Decodable, Equatable, Identifiable, Senda
         visibilite = try c.decode(String.self, forKey: .visibilite)
         modifieLe = try c.decode(String.self, forKey: .modifieLe)
         commentaires = try c.decodeIfPresent([CommentaireCarnetOrientation].self, forKey: .commentaires) ?? []
+        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
     }
 }
 
@@ -134,9 +137,10 @@ public extension ApiClient {
 }
 
 public enum Orientation {
-    /// Visible de l'élève et de la famille ; le serveur reste seul juge de chaque appel.
+    /// Visible de l'élève, de la famille et des encadrants (pointage) ; le serveur reste seul juge de chaque appel.
     public static let declaration = DeclarationModule(.orientation) { c in
-        c.profil == .eleve || c.profil == .famille
+        c.profil == .eleve || c.profil == .famille ||
+            (c.profil == .personnel && (c.enseigne || c.droits.contains { $0.action == "orientation.gerer" || $0.action == "orientation.suivre" }))
     }
 
     public static func libelleRencontre(_ etat: String) -> String {

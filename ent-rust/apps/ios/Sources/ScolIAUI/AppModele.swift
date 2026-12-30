@@ -191,6 +191,23 @@ public final class AppModele {
         }
     }
 
+    /// SOC-303 : brouillon d'un signalement non envoyé, chiffré, 24 h au plus, effacé à l'envoi et à la déconnexion.
+    public func brouillonPreoccupation() -> String {
+        guard let e = cache.lire("brouillon-preoccupation:\(monUserId ?? "")"), !e.echue(Date()) else { return "" }
+        return String(data: e.json, encoding: .utf8) ?? ""
+    }
+
+    public func garderBrouillonPreoccupation(_ texte: String) {
+        let cle = "brouillon-preoccupation:\(monUserId ?? "")"
+        if texte.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            cache.effacer(cle)
+        } else {
+            let maintenant = Date()
+            cache.ecrire(cle, EntreeCache(json: Data(texte.utf8), horodatage: maintenant,
+                                          expire: maintenant.addingTimeInterval(DureeCache.max)))
+        }
+    }
+
     private func effacerSelf() {
         journalSelf.vider()
         cache.effacer("repas.self.journal")

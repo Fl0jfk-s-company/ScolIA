@@ -20,6 +20,7 @@ pub fn PageFondsSocial() -> impl IntoView {
     view! {
         <Title text="Fonds social"/>
         <GardePersonnel titre="Fonds social" sous_titre="Budget de l'exercice et décisions à appliquer.">
+            <super::social::AidesAServir/>
             <ContenuFonds/>
         </GardePersonnel>
     }

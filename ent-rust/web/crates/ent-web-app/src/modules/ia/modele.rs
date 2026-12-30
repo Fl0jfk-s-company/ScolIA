@@ -150,6 +150,14 @@ const LIBELLES_METIERS: &[(&str, &str)] = &[
         "orientation.message_familles",
         "Orientation : préparer un message d'orientation",
     ),
+    (
+        "orientation.compte_rendu",
+        "Orientation : compte rendu d'entretien",
+    ),
+    (
+        "orientation.formation_expliquer",
+        "Orientation : expliquer une formation",
+    ),
     ("cdi.mes_listes", "CDI : mes listes de lecture"),
     (
         "cdi.presentation_selection",

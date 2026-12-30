@@ -170,6 +170,20 @@ pub fn instant_depuis_saisie(jour: &str, heure: &str) -> Option<DateTime<Utc>> {
     Some(paris_vers_utc(j, h))
 }
 
+/// Fragment d'un lien nominatif : `#l={identifiant}&j={jeton}`.
+pub fn lire_lien_ori(fragment: &str) -> Option<(uuid::Uuid, String)> {
+    let mut lien = None;
+    let mut jeton = None;
+    for morceau in fragment.trim_start_matches('#').split('&') {
+        match morceau.split_once('=') {
+            Some(("l", v)) => lien = uuid::Uuid::parse_str(v).ok(),
+            Some(("j", v)) if !v.is_empty() => jeton = Some(v.to_string()),
+            _ => {}
+        }
+    }
+    Some((lien?, jeton?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

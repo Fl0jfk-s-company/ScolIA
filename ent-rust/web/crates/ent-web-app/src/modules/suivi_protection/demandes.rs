@@ -44,6 +44,7 @@ pub fn PageParler() -> impl IntoView {
             <p>"Tes parents ne sont pas prévenus de ta demande. Personne ne te demande de raison. Seule la personne à qui tu écris lit ton message."</p>
         </Alerte>
         <ContenuParler/>
+        <super::complements::AccesParents/>
     }
 }
 
@@ -393,6 +394,11 @@ fn LigneRdv(r: RdvAgendaDto, noms: HashMap<Uuid, String>, ecriture: Ecriture) ->
             <p>{format!("{} → {}", date_heure_paris(r.debut), date_heure_paris(r.fin))} " "
                 <Badge libelle=libelle_etat_rdv(&r.etat) ton=ton_etat_rdv(&r.etat)/></p>
             {vivant.then(|| view! { <Bouton variante=Variante::Secondaire on_click=etat("annule", "Rendez-vous annulé.")>"Annuler"</Bouton> })}
+            {(r.etat == "confirme").then(|| view! {
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ecriture.lancer(async move {
+                    session::client().suivi_rdv_billet(id).await.map(|()| "Billet émis : l'appel affichera « sortie autorisée », sans motif.".to_string())
+                }))>"Billet de sortie"</Bouton>
+            })}
             {(r.etat == "confirme" && passe).then(|| view! {
                 <Bouton on_click=etat("tenu", "Rendez-vous noté comme tenu.")>"Il a eu lieu"</Bouton>
                 <Bouton variante=Variante::Secondaire on_click=etat("absent", "Absence notée. Aucun avis n'est envoyé à la famille.")>"L'élève était absent"</Bouton>

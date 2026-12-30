@@ -262,6 +262,7 @@ mod obligations;
 mod orientation_affelnet;
 mod orientation_devenir;
 mod orientation_fiches;
+mod orientation_externes;
 mod orientation_param;
 mod orientation_parcoursup;
 mod orientation_suite;
@@ -300,19 +301,29 @@ mod suivi_cercles;
 pub use orientation_suite::*;
 pub use suivi_cercles::{AdulteConfianceDto, EntreeAccesSuiviDto};
 mod suivi_social;
+mod suivi_compl;
+pub use suivi_compl::*;
 pub use orientation::{
-    ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,
+    ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri, FaitPsyOri,
     LigneNiveauOri, LigneSuiviOri, MonActiviteOri, ParticipantOri, PlanNiveauOri, RencontreOri,
     SaisieActiviteOri, TypeActiviteOri,
 };
 pub use orientation_affelnet::{
-    CampagneAffOri, FormationOri, LigneSaisieOri, NonInscritOri, ResultatAffOri, VoeuAffOri,
+    BilanImportOri, CampagneAffOri, CorrespondanceAffOri, CorrespondancesAffOri, DestinationAffOri,
+    FormationOri, LigneSaisieOri, NonInscritOri, PreparationAffOri, RejetImportOri, ResultatAffOri,
+    VoeuAffOri,
 };
 pub use orientation_devenir::{
     AncienConsentantOri, DeductionDevenirOri, DevenirOri, IndicateurDevenirOri,
 };
-pub use orientation_param::{ChampFicheOri, DateCalendrierOri, LigneAdmissionOri, ParametresOri};
+pub use orientation_externes::{
+    EnvoiQuestionnaireOri, IntervenantOri, InvitationIntervenantOri, LienExterneOri,
+};
+pub use orientation_param::{
+    ChampFicheOri, DateCalendrierOri, LigneAdmissionOri, ModeCampagneOri, ParametresOri,
+};
 pub use orientation_parcoursup::{
+    DelegationFicheOri, DemandeCorrectionOri, LectureFicheOri, SourceFicheOri,
     AvancementFichesOri, AvisOri, FicheOri, FigeageOri, LigneFicheOri, LotAvisOri, ValeurAvisOri,
     ValeurFicheOri, VoeuPsupOri,
 };

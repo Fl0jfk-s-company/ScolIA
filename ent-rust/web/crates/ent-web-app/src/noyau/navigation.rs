@@ -383,6 +383,7 @@ pub const SUIVI_COMMUNICATIONS: &str = "/web/suivi/communications";
 pub const SUIVI_VEILLE: &str = "/web/suivi/veille";
 pub const SUIVI_FONDS_SOCIAL: &str = "/web/suivi/fonds-social";
 pub const SUIVI_MES_AIDES: &str = "/web/suivi/aides";
+pub const SUIVI_SOCIAL: &str = "/web/suivi/social";
 pub const SUIVI_CONSERVATION: &str = "/web/suivi/conservation";
 pub const SUIVI_CONFIGURATION: &str = "/web/suivi/configuration";
 /// Socle 45 : mes prêts du CDI (élève) et le CDI de mon enfant (famille).
@@ -2140,6 +2141,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         ),
         ("Cellule de veille", SUIVI_VEILLE, &["suivi.veille.lire"]),
         (
+            "Service social",
+            SUIVI_SOCIAL,
+            &["suivi.fonds_social.instruire"],
+        ),
+        (
             "Fonds social",
             SUIVI_FONDS_SOCIAL,
             &[
@@ -2415,6 +2421,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     // Le professeur principal (droits de mission sur son périmètre) suit les élèves de sa classe.
     if moteur.a_etablissement("orientation.gerer")
+        || moteur.a_etablissement("suivi.psy.saisir")
         || (droits.personnel && moteur.a_sur_perimetre("conseils.gerer"))
     {
         v.push(entree("Orientation", ORIENTATION, NomIcone::Salle));

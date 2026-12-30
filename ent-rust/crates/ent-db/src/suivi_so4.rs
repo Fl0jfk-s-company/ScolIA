@@ -995,6 +995,21 @@ impl PgEnt {
         if r.rows_affected() == 0 {
             return Err(introuvable());
         }
+        if etat == "annule" {
+            // Le billet de sortie d'un rendez-vous annulé ne vaut plus (SOC-155).
+            sqlx::query(
+                "WITH ecrit AS (UPDATE ent_asd_situation SET etat = 'annulee', modifie_le = now() \
+                                 WHERE etablissement_id = $1 AND origine_ref_type = 'socle_suivi_sortie' AND origine_ref_id = $2 \
+                                   AND etat = 'active' RETURNING id) \
+                 INSERT INTO ent_asd_situation_version (id, etablissement_id, situation_id, etat_avant, etat_apres) \
+                 SELECT gen_random_uuid(), $1, id, 'active', 'annulee' FROM ecrit",
+            )
+            .bind(etab)
+            .bind(rdv)
+            .execute(&mut *tx)
+            .await
+            .map_err(erreur_ecriture)?;
+        }
         Self::suivi_tracer(
             &mut tx,
             etab,

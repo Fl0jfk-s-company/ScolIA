@@ -1056,6 +1056,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::suivi_so6::routes());
     let r = r.merge(crate::suivi_so7::routes());
     let r = r.merge(crate::suivi_so9::routes());
+    let r = r.merge(crate::suivi_compl::routes());
     let r = r.merge(crate::suivi_so11::routes());
     let r = r.merge(crate::examens_ex14::routes());
     let r = r.merge(crate::examens_ex15::routes());
@@ -1070,6 +1071,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::orientation_or7::routes());
     let r = r.merge(crate::orientation_or8::routes());
     let r = r.merge(crate::orientation_or9::routes());
+    let r = r.merge(crate::orientation_externes::routes());
     let r = r.merge(crate::orientation_or10::routes());
     let r = r.merge(crate::orientation_fiches::routes());
     let r = r.merge(crate::lsl::routes());

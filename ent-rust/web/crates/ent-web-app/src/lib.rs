@@ -110,6 +110,8 @@ pub fn App() -> impl IntoView {
                 // Socle 27, lot G3a (F7) : dépôt d'une demande de droits sans compte, public, hors coquille.
                 // Fiche de dialogue d'orientation : lecture par lien personnel d'un responsable sans compte.
                 <Route path=path!("/web/fiche-orientation") view=modules::fiches_dialogue::PageFicheLien/>
+                // Orientation : lien nominatif d'un intervenant ou d'un ancien élève, sans compte.
+                <Route path=path!("/web/orientation-lien") view=modules::orientation::PageOrientationLien/>
                 <Route path=path!("/web/demande-droits") view=modules::rgpd_droits::PageDemandeDroitsPublique/>
                 // Socle 17, AN12 : écran du hall, sans session (jeton d'appareil dans le fragment).
                 <Route path=path!("/web/ecran") view=modules::publications::ecran::PageEcranHall/>
@@ -182,6 +184,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("suivi/fonds-social") view=modules::suivi_protection::PageFondsSocial/>
                         <Route path=path!("suivi/aides") view=modules::suivi_protection::PageMesAides/>
                         <Route path=path!("suivi/veille") view=modules::suivi_protection::PageVeille/>
+                        <Route path=path!("suivi/social") view=modules::suivi_protection::PageSocial/>
                         <Route path=path!("suivi/psy") view=modules::suivi_protection::PagePsychologue/>
                         <Route path=path!("suivi/communications") view=modules::suivi_protection::PageCommunications/>
                         <Route path=path!("rh/salaries") view=modules::paie_contrats::PageSalaries/>

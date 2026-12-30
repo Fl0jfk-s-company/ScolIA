@@ -170,6 +170,13 @@ impl PgEnt {
                 UNION ALL
                 SELECT rs.cree_le, 'affectation', 'Résultat d''affectation', rs.issue FROM ent_ori_aff_resultat rs
                  WHERE rs.etablissement_id = $1 AND rs.eleve_id = $2 AND rs.retire_le IS NULL AND (rs.confirme_le IS NOT NULL OR rs.declare_par = 'secretariat')
+                   -- L'élève et la famille ne voient le résultat du secrétariat qu'à la date nationale (R-OR16).
+                   AND ($4 OR rs.declare_par = 'famille' OR EXISTS (SELECT 1 FROM ent_ori_aff_campagne ca
+                         JOIN ent_ori_calendrier_date d ON d.etablissement_id = ca.etablissement_id AND d.annee_id = ca.annee_id AND d.nature = 'affelnet_resultats' AND d.retire_le IS NULL
+                        WHERE ca.etablissement_id = rs.etablissement_id AND ca.id = rs.campagne_id AND d.le <= ent_aujourdhui_etab($1)))
+                UNION ALL
+                SELECT fp.tenu_le::timestamptz, 'psychologue', 'Entretien avec la psychologue', NULL FROM ent_ori_fait_psy fp
+                 WHERE fp.etablissement_id = $1 AND fp.eleve_id = $2 AND fp.retire_le IS NULL AND ($3 OR $4 OR ($5 AND fp.avec_famille))
                 UNION ALL
                 SELECT ad.modifie_le, 'admission', 'Admission Parcoursup', ad.etat FROM ent_ori_admission ad
                  WHERE ad.etablissement_id = $1 AND ad.eleve_id = $2 AND ad.etat IS NOT NULL

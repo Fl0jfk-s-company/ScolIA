@@ -482,6 +482,18 @@ impl PgEnt {
         Ok(l.into_iter().map(vue).collect())
     }
 
+    /// Les activités dont la personne est encadrante (pointage mobile, ORI-126) : publiées ou tenues des trente derniers jours.
+    pub async fn orientation_mes_encadrements_for_actor(&self, etab: Uuid, acteur: Uuid) -> Result<Vec<ActiviteVue>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<LigneActivite> = sqlx::query_as(&format!(
+            "{SELECT_ACTIVITE} WHERE a.etablissement_id = $1 AND a.etat IN ('publiee', 'tenue') AND a.debut > now() - interval '30 days'
+                AND EXISTS (SELECT 1 FROM ent_ori_activite_encadrant x WHERE x.etablissement_id = a.etablissement_id AND x.activite_id = a.id AND x.user_id = $2)
+              ORDER BY a.debut, a.id LIMIT 100"))
+            .bind(etab).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l.into_iter().map(vue).collect())
+    }
+
     pub async fn orientation_public_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, activite: Uuid, c: CibleActivite) -> Result<i64, EntDbError> {
         self.ori_gestion(etab, acteur, role).await?;
         if [c.niveau_id.is_some(), c.classe_id.is_some(), c.groupe_id.is_some(), c.eleve_id.is_some()].iter().filter(|x| **x).count() != 1 {

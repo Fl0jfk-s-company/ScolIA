@@ -323,6 +323,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "orientation.rappels",
+        37,
+        "Rappels d'activités, de rencontres, d'échéances Affelnet et Parcoursup, et des suivis sans solution",
+        3600,
+        false,
+    ),
+    t(
         "personnel.echeances",
         14,
         "Échéances du personnel et avenants échus",
@@ -441,6 +448,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         36,
         "Escalade des préoccupations non prises en charge",
         600,
+        false,
+    ),
+    t(
+        "suivi.lecture_massive",
+        36,
+        "Alerte à la cellule quand un compte ouvre beaucoup de dossiers en une heure",
+        3600,
         false,
     ),
     t(

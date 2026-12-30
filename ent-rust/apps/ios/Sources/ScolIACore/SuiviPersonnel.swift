@@ -2,8 +2,35 @@ import Foundation
 
 // Suivi, côté personnel (socle 36, lot SO10 mobile), miroir de `SuiviPersonnel.kt`. Sources : `ent-db/src/suivi_so3.rs`,
 // `ent-db/src/suivi_so4.rs`, `ent-api/src/suivi_so3.rs`, `ent-api/src/suivi_so4.rs`. Signaler une préoccupation (tout le
-// personnel), traiter les files adressées, tenir l'agenda. Le serveur reste seul juge (R-SOC11). **Aucune notification, aucun
-// cache hors ligne** (R-SOC6). Reste sur le web : dossier d'information préoccupante, cellule de veille, fonds social.
+// personnel), traiter les files adressées, tenir l'agenda. Le serveur reste seul juge (R-SOC11). **Aucune notification**
+// (R-SOC6). Seul le brouillon d'un signalement non envoyé est gardé, chiffré, effacé à l'envoi ou après 24 h (SOC-303). La
+// cellule peut valider une information préoccupante avec une session passkey, sans copie locale. Reste sur le web : rédaction
+// de l'IP, veille, fonds social.
+
+/// Un dossier de protection (statut seulement, jamais les suites).
+public struct DossierIp: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let eleveId: String
+    public let nature: String
+    public let etat: String
+    public let versions: Int
+    public let derniereValidee: Bool
+    public init(id: String, eleveId: String, nature: String, etat: String, versions: Int, derniereValidee: Bool) {
+        self.id = id; self.eleveId = eleveId; self.nature = nature; self.etat = etat
+        self.versions = versions; self.derniereValidee = derniereValidee
+    }
+}
+
+public struct VersionIpMobile: Decodable, Equatable, Sendable {
+    public let numero: Int
+    public let texte: String
+}
+
+public struct CaptureBody: Encodable, Equatable, Sendable {
+    public let nom: String
+    public let contenuBase64: String
+    public init(nom: String, contenuBase64: String) { self.nom = nom; self.contenuBase64 = contenuBase64 }
+}
 
 public struct LigneDemande: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
@@ -272,9 +299,31 @@ public enum SuiviPersonnel {
     }
 
     public static func ordonnerAgenda(_ l: [RdvAgenda]) -> [RdvAgenda] { l.sorted { $0.debut < $1.debut } }
+
+    public static let droitValiderIp = "suivi.ip.valider"
+    public static let messageValidationPasskey = "La validation exige une session ouverte avec votre passkey : reconnectez-vous avec elle."
+
+    /// Le billet de sortie neutre ne s'émet que pour un rendez-vous confirmé (SOC-155).
+    public static func billetPossible(_ r: RdvAgenda) -> Bool { r.etat == "confirme" }
+
+    /// Les dossiers dont la dernière version attend une validation.
+    public static func aValider(_ l: [DossierIp]) -> [DossierIp] { l.filter { $0.etat != "close" && $0.versions > 0 && !$0.derniereValidee } }
+
+    public static func libelleNatureIp(_ code: String) -> String { code == "signalement" ? "Signalement" : "Information préoccupante" }
 }
 
 public extension ApiClient {
+    func billetSortie(_ rdvId: String, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/suivi/rdv/\(seg(rdvId))/billet-sortie", corps: nil, cle: cle)
+    }
+    func joindreCapture(_ preoccupationId: String, _ corps: CaptureBody, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/suivi/preoccupations/\(seg(preoccupationId))/captures", corps: try Self.encodeur.encode(corps), cle: cle)
+    }
+    func dossiersProtection() async throws -> [DossierIp] { try await get("/suivi/protection/dossiers") }
+    func versionsIp(_ dossierId: String) async throws -> [VersionIpMobile] { try await get("/suivi/protection/dossiers/\(seg(dossierId))/versions") }
+    func validerIp(_ dossierId: String, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/suivi/protection/dossiers/\(seg(dossierId))/validation", corps: nil, cle: cle)
+    }
     func signalerPreoccupation(_ corps: SignalementBody, cle: String? = nil) async throws -> CreeSuivi {
         try decoder(try await envoyer("POST", "/suivi/preoccupations", corps: try Self.encodeur.encode(corps), cle: cle))
     }
@@ -314,7 +363,7 @@ extension DeclarationModule {
     public static let suiviPersonnel = DeclarationModule(.suiviPersonnel) {
         $0.profil == .personnel && (
             $0.a("suivi.preoccupation.signaler") || $0.a("suivi.preoccupation.traiter") ||
-                $0.a("suivi.demande.traiter") || $0.a("suivi.rdv.gerer")
+                $0.a("suivi.demande.traiter") || $0.a("suivi.rdv.gerer") || $0.a(SuiviPersonnel.droitValiderIp)
         )
     }
 }

@@ -679,6 +679,12 @@ impl PgEnt {
                     "l'hôte a déjà un rendez-vous confirmé sur ce créneau",
                 ));
             }
+            // Suivi social (socle 36, SOC-221) : un entretien réservé occupe l'agenda, sans dire avec qui ni pourquoi.
+            if !self.so9_occupation(e, hote, c.debut, c.fin).await?.is_empty() {
+                return Err(EntDbError::ConflitDossier(
+                    "l'hôte a déjà un rendez-vous confirmé sur ce créneau",
+                ));
+            }
             let sante = matches!(Role::parse(hote_role), Some(Role::Psy | Role::Infirmerie));
             if verifier_edt && !sante && hote == a.user_id {
                 let tz = crate::agenda::tz_sql("$1");

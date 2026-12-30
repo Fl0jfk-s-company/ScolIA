@@ -148,6 +148,8 @@ pub mod orientation_or2;
 pub mod orientation_or3;
 pub mod orientation_or4;
 pub mod orientation_or5;
+pub mod orientation_or5_suite;
+mod orientation_rappels;
 pub mod orientation_or7;
 pub mod orientation_or8;
 pub mod orientation_or9;
@@ -919,6 +921,8 @@ pub mod suivi_so5;
 pub mod suivi_so6;
 pub mod suivi_so7;
 pub mod suivi_so9;
+pub mod suivi_compl;
+pub mod suivi_social_compl;
 /// Socle 36, lot SO11 : conservation, destruction à l'échéance, journal des destructions, rejeu.
 pub mod suivi_so11;
 pub mod suivi_so12;
@@ -1020,6 +1024,9 @@ mod conseils_b3;
 mod conseils_b4;
 mod conseils_ecran;
 mod orientation_avis;
+pub mod orientation_externes;
+pub mod orientation_fait_psy;
+pub mod orientation_fiche_suite;
 mod orientation_b8a;
 /// Socle 23, lots B8b, B8c et B9 : fiches de dialogue (familles, conseil, décision, appel).
 mod orientation_fiches;
@@ -2129,6 +2136,8 @@ mod tests_orientation_or9;
 #[cfg(all(test, feature = "labo"))]
 mod tests_orientation_or10;
 #[cfg(all(test, feature = "labo"))]
+mod tests_orientation_suite37;
+#[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_examens_ex6;
@@ -2346,6 +2355,8 @@ mod tests_suivi_so7;
 mod tests_suivi_so9;
 #[cfg(all(test, feature = "labo"))]
 mod tests_suivi_so11;
+#[cfg(all(test, feature = "labo"))]
+mod tests_suivi_compl;
 #[cfg(all(test, feature = "labo"))]
 mod tests_postbac_pba6;
 #[cfg(all(test, feature = "labo"))]

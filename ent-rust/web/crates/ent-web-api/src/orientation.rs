@@ -370,6 +370,40 @@ impl ApiClient {
             .await
     }
 
+    /// `GET /orientation/psy/faits` : les entretiens que la psychologue a elle-même partagés.
+    pub async fn ori_faits_psy(&self) -> Result<Vec<FaitPsyOri>, ApiError> {
+        self.appel(Methode::Get, "/orientation/psy/faits", None).await
+    }
+
+    /// `POST /orientation/psy/faits` : partage un fait d'entretien, sans contenu.
+    pub async fn ori_fait_psy_partager(
+        &self,
+        eleve: Uuid,
+        tenu_le: &str,
+        avec_famille: bool,
+    ) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                "/orientation/psy/faits",
+                Some(serde_json::json!({ "eleve_id": eleve, "tenu_le": tenu_le, "avec_famille": avec_famille })),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// `POST /orientation/psy/faits/{id}/retrait`.
+    pub async fn ori_fait_psy_retirer(&self, id: Uuid) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                &format!("/orientation/psy/faits/{id}/retrait"),
+                Some(serde_json::json!({})),
+            )
+            .await?;
+        Ok(())
+    }
+
     /// `GET /orientation/fil?eleve_id=`.
     pub async fn ori_fil(&self, eleve: Uuid) -> Result<Vec<EvenementFilOri>, ApiError> {
         self.appel(
@@ -600,4 +634,13 @@ impl ApiClient {
         )
         .await
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct FaitPsyOri {
+    pub id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub tenu_le: String,
+    pub avec_famille: bool,
 }
