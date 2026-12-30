@@ -1,0 +1,11 @@
+# Socle 11 : livraison MB11 (remplacements, qualification), MB8 (prévenir d'une absence), MB0 (jeton)
+
+**Cœur Android testé ; applis Android et iOS compilées par la CI seulement.**
+
+- MB11 : accepter, refuser ou accuser un remplacement proposé ; qualifier une absence d'élève.
+- MB8 : la famille ou l'élève majeur prévient d'une absence, présente ou à venir (`/vs/declarations/famille`).
+- MB0 : le jeton de notification est chiffré au repos (migration 2233) ; les lignes anciennes le sont à la prochaine
+  ouverture de l'appli ou par le rechiffrement des champs sensibles.
+
+## Non fait
+- MB8 : photo de la pièce justificative, dépôt d'une pièce demandée.
