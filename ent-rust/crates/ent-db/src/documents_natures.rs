@@ -45,6 +45,7 @@ pub const CLE_NIVEAU: &str = "scolarite.niveau";
 pub const CLE_ANNEE: &str = "scolarite.annee";
 /// Date d'entrée dans l'établissement, ISO.
 pub const CLE_ENTREE: &str = "scolarite.date_entree";
+pub const CLE_SORTIE: &str = "scolarite.date_sortie";
 
 fn refus(nature: RefusMetier, msg: &'static str) -> EntDbError {
     EntDbError::Refus(nature, msg)
@@ -59,6 +60,8 @@ pub struct DonneesAttestation {
     pub niveau: Option<String>,
     pub annee_scolaire: Option<String>,
     pub date_entree: NaiveDate,
+    /// Certificat de radiation seulement : premier jour hors de l'établissement.
+    pub date_sortie: Option<NaiveDate>,
     pub majeur: bool,
     pub personne_eleve_id: Option<Uuid>,
 }
@@ -84,6 +87,12 @@ impl DonneesAttestation {
                 valeur: self.date_entree.format("%Y-%m-%d").to_string(),
             },
         ];
+        if let Some(s) = self.date_sortie {
+            v.push(DonneeRendu {
+                cle: CLE_SORTIE.into(),
+                valeur: s.format("%Y-%m-%d").to_string(),
+            });
+        }
         if let Some(n) = &self.niveau {
             v.push(DonneeRendu {
                 cle: CLE_NIVEAU.into(),
@@ -372,36 +381,45 @@ impl PgEnt {
             .ok_or_else(|| refus(RefusMetier::Conflit, "identité incomplète : prénom absent"))?;
         // Scolarisation : [entrée, sortie[ (la date de sortie est le premier jour hors établissement).
         let a_venir = n.code == ATTESTATION_INSCRIPTION.code;
-        let scol: Option<(NaiveDate,)> = sqlx::query_as(
-            "SELECT date_entree FROM ent_eleve_scolarisation
+        let radiation = n.code == CERTIFICAT_RADIATION.code;
+        let scol: Option<(NaiveDate, Option<NaiveDate>)> = sqlx::query_as(
+            "SELECT date_entree, date_sortie FROM ent_eleve_scolarisation
               WHERE etablissement_id = $1 AND eleve_id = $2
-                AND ($4 OR date_entree <= $3)
-                AND (date_sortie IS NULL OR date_sortie > $3)
+                AND CASE WHEN $5 THEN date_sortie IS NOT NULL
+                         ELSE ($4 OR date_entree <= $3) AND (date_sortie IS NULL OR date_sortie > $3) END
               ORDER BY date_entree DESC LIMIT 1",
         )
         .bind(etab)
         .bind(eleve)
         .bind(jour)
         .bind(a_venir)
+        .bind(radiation)
         .fetch_optional(&mut *conn)
         .await
         .map_err(db)?;
-        let (date_entree,) = scol.ok_or_else(|| {
+        let (date_entree, date_sortie) = scol.ok_or_else(|| {
             refus(
                 RefusMetier::Conflit,
-                "l'élève n'est pas scolarisé dans l'établissement à cette date",
+                if radiation {
+                    "aucun départ n'est enregistré pour cet élève : enregistrez-le d'abord"
+                } else {
+                    "l'élève n'est pas scolarisé dans l'établissement à cette date"
+                },
             )
         })?;
+        let date_sortie = date_sortie.filter(|_| radiation);
         // Niveau et année : la courante, à défaut (attestation d'inscription) l'inscription prévue.
         let niveau: Option<(Option<String>, String)> = sqlx::query_as(
             "SELECT niveau, annee_scolaire FROM ent_eleve_scolarite_annee
               WHERE etablissement_id = $1 AND eleve_id = $2
-                AND (statut = 'courante' OR ($3 AND statut IN ('projetee', 'reinscription')))
+                AND (statut = 'courante' OR ($3 AND statut IN ('projetee', 'reinscription'))
+                     OR ($4 AND statut = 'historique'))
               ORDER BY (statut = 'courante') DESC, annee_scolaire DESC LIMIT 1",
         )
         .bind(etab)
         .bind(eleve)
         .bind(a_venir)
+        .bind(radiation)
         .fetch_optional(&mut *conn)
         .await
         .map_err(db)?;
@@ -422,6 +440,7 @@ impl PgEnt {
                 .filter(|x| !x.trim().is_empty()),
             annee_scolaire: niveau.map(|(_, a)| a),
             date_entree,
+            date_sortie,
             majeur: est_majeur(naissance, jour),
             personne_eleve_id: personne_eleve.map(|p| p.0),
         })
@@ -504,6 +523,17 @@ impl PgEnt {
         moteur: &Moteur<'_>,
     ) -> Result<DocumentEmis, EntDbError> {
         self.emettre_attestation_for_actor(a, &CERTIFICAT_SCOLARITE, eleve_id, moteur)
+            .await
+    }
+
+    /// **Certificat de radiation** : le départ doit être enregistré (INS-I9).
+    pub async fn emettre_certificat_radiation_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        eleve_id: Uuid,
+        moteur: &Moteur<'_>,
+    ) -> Result<DocumentEmis, EntDbError> {
+        self.emettre_attestation_for_actor(a, &CERTIFICAT_RADIATION, eleve_id, moteur)
             .await
     }
 
@@ -945,6 +975,7 @@ mod tests {
             niveau: Some("4e".into()),
             annee_scolaire: Some("2026-2027".into()),
             date_entree: d(2026, 9, 1),
+            date_sortie: None,
             majeur: false,
             personne_eleve_id: None,
         };

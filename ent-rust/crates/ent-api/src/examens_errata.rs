@@ -25,7 +25,10 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
     r
 }
 
@@ -39,19 +42,43 @@ struct Cree {
     id: Uuid,
 }
 
-async fn liste(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ErratumVue>>> {
-    st.ent.examens_errata_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(Json).map_err(map_db)
+async fn liste(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<ErratumVue>>> {
+    st.ent
+        .examens_errata_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn publier(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(n): Json<NouvelErratum>) -> Res<(StatusCode, Json<Cree>)> {
-    st.ent.examens_erratum_publier_for_actor(s.etablissement_id, s.user_id, &s.role, id, &n.texte).await
-        .map(|id| (StatusCode::CREATED, Json(Cree { id }))).map_err(map_db)
+async fn publier(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(n): Json<NouvelErratum>,
+) -> Res<(StatusCode, Json<Cree>)> {
+    st.ent
+        .examens_erratum_publier_for_actor(s.etablissement_id, s.user_id, &s.role, id, &n.texte)
+        .await
+        .map(|id| (StatusCode::CREATED, Json(Cree { id })))
+        .map_err(map_db)
 }
 
 async fn mes_errata(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ErratumVue>>> {
-    st.ent.examens_mes_errata_for_actor(s.etablissement_id, s.user_id).await.map(Json).map_err(map_db)
+    st.ent
+        .examens_mes_errata_for_actor(s.etablissement_id, s.user_id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn lu(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
-    st.ent.examens_erratum_lu_for_actor(s.etablissement_id, s.user_id, id).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+    st.ent
+        .examens_erratum_lu_for_actor(s.etablissement_id, s.user_id, id)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
 }

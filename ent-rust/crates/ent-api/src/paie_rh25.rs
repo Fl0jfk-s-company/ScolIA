@@ -21,16 +21,25 @@ type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/rh/engagements/{id}/suivi-public", post(h_rh_declarer_suivi_public_a))
+        .route(
+            "/rh/engagements/{id}/suivi-public",
+            post(h_rh_declarer_suivi_public_a),
+        )
         .route("/rh/suivis-publics", get(h_rh_suivis_publics_a))
         .route("/rh/suivis-publics/proches", get(h_rh_caps_proches_a))
         .route("/rh/suivis-publics/{id}", post(h_rh_maj_suivi_public_a))
-        .route("/rh/suivis-publics/{id}/aesh", post(h_rh_affecter_aesh_a).get(h_rh_aesh_eleves_a))
+        .route(
+            "/rh/suivis-publics/{id}/aesh",
+            post(h_rh_affecter_aesh_a).get(h_rh_aesh_eleves_a),
+        )
         .layer(axum::middleware::map_response(sans_cache))
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
     r
 }
 
@@ -43,14 +52,7 @@ async fn h_rh_declarer_suivi_public_a(
 ) -> Res<(StatusCode, Json<SuiviPublicDto>)> {
     let maintenant = Utc::now();
     st.ent
-        .rh_declarer_suivi_public_a(
-            s.etablissement_id,
-            s.user_id,
-            &s.role,
-            id,
-            &b,
-            maintenant,
-        )
+        .rh_declarer_suivi_public_a(s.etablissement_id, s.user_id, &s.role, id, &b, maintenant)
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
@@ -68,12 +70,7 @@ async fn h_rh_suivis_publics_a(
     Query(q): Query<QRhSuivisPublicsA>,
 ) -> Res<Json<Vec<SuiviPublicDto>>> {
     st.ent
-        .rh_suivis_publics_a(
-            s.etablissement_id,
-            s.user_id,
-            &s.role,
-            q.cadre.as_deref(),
-        )
+        .rh_suivis_publics_a(s.etablissement_id, s.user_id, &s.role, q.cadre.as_deref())
         .await
         .map(Json)
         .map_err(map_db)
@@ -114,14 +111,7 @@ async fn h_rh_maj_suivi_public_a(
 ) -> Res<Json<SuiviPublicDto>> {
     let maintenant = Utc::now();
     st.ent
-        .rh_maj_suivi_public_a(
-            s.etablissement_id,
-            s.user_id,
-            &s.role,
-            id,
-            &b,
-            maintenant,
-        )
+        .rh_maj_suivi_public_a(s.etablissement_id, s.user_id, &s.role, id, &b, maintenant)
         .await
         .map(Json)
         .map_err(map_db)
@@ -136,14 +126,7 @@ async fn h_rh_affecter_aesh_a(
 ) -> Res<(StatusCode, Json<AeshEleveDto>)> {
     let maintenant = Utc::now();
     st.ent
-        .rh_affecter_aesh_a(
-            s.etablissement_id,
-            s.user_id,
-            &s.role,
-            id,
-            &b,
-            maintenant,
-        )
+        .rh_affecter_aesh_a(s.etablissement_id, s.user_id, &s.role, id, &b, maintenant)
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
@@ -156,12 +139,7 @@ async fn h_rh_aesh_eleves_a(
     Path(id): Path<Uuid>,
 ) -> Res<Json<Vec<AeshEleveDto>>> {
     st.ent
-        .rh_aesh_eleves_a(
-            s.etablissement_id,
-            s.user_id,
-            &s.role,
-            id,
-        )
+        .rh_aesh_eleves_a(s.etablissement_id, s.user_id, &s.role, id)
         .await
         .map(Json)
         .map_err(map_db)

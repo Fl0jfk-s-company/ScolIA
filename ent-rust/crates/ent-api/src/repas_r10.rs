@@ -59,8 +59,10 @@ async fn geste(
     se: EntSession,
     Json(b): Json<Geste>,
 ) -> Res<Json<ResultatGeste>> {
-    let kind = RepasActiviteKind::parse(&b.kind)
-        .ok_or((StatusCode::UNPROCESSABLE_ENTITY, "service inconnu".to_string()))?;
+    let kind = RepasActiviteKind::parse(&b.kind).ok_or((
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "service inconnu".to_string(),
+    ))?;
     s.ent
         .self_geste_for_actor(
             se.etablissement_id,
@@ -110,7 +112,13 @@ async fn cartes_lot(
     Json(b): Json<Lot>,
 ) -> Res<Json<LotCartes>> {
     s.ent
-        .cartes_lot_for_actor(se.etablissement_id, &se.role, se.user_id, &b.classe, b.remplacer)
+        .cartes_lot_for_actor(
+            se.etablissement_id,
+            &se.role,
+            se.user_id,
+            &b.classe,
+            b.remplacer,
+        )
         .await
         .map(Json)
         .map_err(map_db)

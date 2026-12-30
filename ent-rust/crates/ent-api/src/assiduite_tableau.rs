@@ -24,7 +24,10 @@ pub fn routes() -> Router<AppState> {
         .route("/assiduite/exclus-du-jour", get(exclus_du_jour))
         .route("/assiduite/tableau/configuration", get(configuration))
         .route("/assiduite/tableau/heure-bascule", put(regler_heure))
-        .route("/assiduite/tableau/preference", put(poser_preference).delete(effacer_preference))
+        .route(
+            "/assiduite/tableau/preference",
+            put(poser_preference).delete(effacer_preference),
+        )
 }
 
 #[derive(Deserialize, Serialize)]
@@ -37,16 +40,27 @@ struct Preference {
     panneaux: Vec<PreferencePanneau>,
 }
 
-async fn exclus_du_jour(State(state): State<AppState>, session: EntSession) -> Res<Json<ExclusDuJour>> {
+async fn exclus_du_jour(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Res<Json<ExclusDuJour>> {
     state
         .ent
-        .exclus_du_jour_for_actor(session.etablissement_id, session.user_id, &session.role, Utc::now())
+        .exclus_du_jour_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            Utc::now(),
+        )
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn configuration(State(state): State<AppState>, session: EntSession) -> Res<Json<ConfigTableau>> {
+async fn configuration(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Res<Json<ConfigTableau>> {
     state
         .ent
         .config_tableau_for_actor(session.etablissement_id, session.user_id, &session.role)
@@ -62,7 +76,12 @@ async fn regler_heure(
 ) -> Res<Json<HeureBascule>> {
     state
         .ent
-        .regler_heure_bascule_for_actor(session.etablissement_id, session.user_id, &session.role, b.heure)
+        .regler_heure_bascule_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            b.heure,
+        )
         .await
         .map(|heure| Json(HeureBascule { heure }))
         .map_err(map_db)
@@ -75,7 +94,12 @@ async fn poser_preference(
 ) -> Res<Json<Vec<PreferencePanneau>>> {
     state
         .ent
-        .poser_preference_tableau_for_actor(session.etablissement_id, session.user_id, &session.role, p.panneaux)
+        .poser_preference_tableau_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            p.panneaux,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -84,7 +108,11 @@ async fn poser_preference(
 async fn effacer_preference(State(state): State<AppState>, session: EntSession) -> Res<StatusCode> {
     state
         .ent
-        .effacer_preference_tableau_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .effacer_preference_tableau_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+        )
         .await
         .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)

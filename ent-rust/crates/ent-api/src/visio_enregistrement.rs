@@ -21,8 +21,14 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/visio/enregistrement/autorisation", put(autoriser))
-        .route("/visio/enregistrement/sessions/{session}/accords", get(accords))
-        .route("/visio/enregistrement/sessions/{session}/demarrer", post(demarrer))
+        .route(
+            "/visio/enregistrement/sessions/{session}/accords",
+            get(accords),
+        )
+        .route(
+            "/visio/enregistrement/sessions/{session}/demarrer",
+            post(demarrer),
+        )
         .route("/visio/enregistrement/{id}", get(voir))
         .route("/visio/enregistrement/{id}/arreter", post(arreter))
         .route("/visio/enregistrement/{id}/publier", post(publier))
@@ -46,7 +52,10 @@ pub(crate) fn service() -> Option<&'static (dyn ServiceEnregistrement + Sync)> {
 }
 
 fn exiger_service() -> Res<&'static (dyn ServiceEnregistrement + Sync)> {
-    service().ok_or((StatusCode::SERVICE_UNAVAILABLE, "enregistrement non configuré".to_string()))
+    service().ok_or((
+        StatusCode::SERVICE_UNAVAILABLE,
+        "enregistrement non configuré".to_string(),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -54,18 +63,38 @@ struct Autorisation {
     permis: bool,
 }
 
-async fn autoriser(State(s): State<AppState>, se: EntSession, Json(b): Json<Autorisation>) -> Res<StatusCode> {
+async fn autoriser(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<Autorisation>,
+) -> Res<StatusCode> {
     s.ent
-        .visio_enregistrement_autoriser_a(se.etablissement_id, se.user_id, &se.role, b.permis, Utc::now())
+        .visio_enregistrement_autoriser_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            b.permis,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn accords(State(s): State<AppState>, se: EntSession, Path(session): Path<Uuid>) -> Res<Json<Vec<AccordPresent>>> {
+async fn accords(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(session): Path<Uuid>,
+) -> Res<Json<Vec<AccordPresent>>> {
     Ok(Json(
         s.ent
-            .visio_enregistrement_accords_a(se.etablissement_id, se.user_id, &se.role, session, Utc::now())
+            .visio_enregistrement_accords_a(
+                se.etablissement_id,
+                se.user_id,
+                &se.role,
+                session,
+                Utc::now(),
+            )
             .await
             .map_err(map_db)?,
     ))
@@ -107,15 +136,30 @@ async fn demarrer(
     Ok((StatusCode::CREATED, Json(Cree { id })))
 }
 
-async fn arreter(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+async fn arreter(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
     s.ent
-        .visio_enregistrement_arreter_a(se.etablissement_id, se.user_id, &se.role, id, exiger_service()?, Utc::now())
+        .visio_enregistrement_arreter_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            exiger_service()?,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn publier(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+async fn publier(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
     s.ent
         .visio_enregistrement_publier_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
         .await
@@ -128,15 +172,32 @@ struct Retrait {
     motif: String,
 }
 
-async fn retirer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<Retrait>) -> Res<StatusCode> {
+async fn retirer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<Retrait>,
+) -> Res<StatusCode> {
     s.ent
-        .visio_enregistrement_retirer_a(se.etablissement_id, se.user_id, &se.role, id, &b.motif, exiger_service()?, Utc::now())
+        .visio_enregistrement_retirer_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            &b.motif,
+            exiger_service()?,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn voir(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Enregistrement>> {
+async fn voir(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Enregistrement>> {
     Ok(Json(
         s.ent
             .visio_enregistrement_voir_a(se.etablissement_id, se.user_id, id, Utc::now())
@@ -152,13 +213,21 @@ mod tests {
     #[test]
     fn simulation_absente_de_la_production() {
         let lib = include_str!("../../ent-db/src/lib.rs");
-        assert!(lib.contains("#[cfg(any(test, feature = \"labo\"))]\nmod visio_enregistrement_simule;"));
+        assert!(
+            lib.contains("#[cfg(any(test, feature = \"labo\"))]\nmod visio_enregistrement_simule;")
+        );
         let simule = include_str!("../../ent-db/src/visio_enregistrement_simule.rs");
         assert!(simule.contains("\"SERVICE_ENREGISTREMENT_SIMULE\""));
         let docker = include_str!("../../../Dockerfile");
         assert!(docker.contains("'SERVICE_ENREGISTREMENT_SIMULE'"));
-        let build = docker.lines().find(|l| l.contains("cargo build --release -p ent-api")).unwrap();
-        assert!(!build.contains("labo"), "la production ne se compile pas avec la feature labo");
+        let build = docker
+            .lines()
+            .find(|l| l.contains("cargo build --release -p ent-api"))
+            .unwrap();
+        assert!(
+            !build.contains("labo"),
+            "la production ne se compile pas avec la feature labo"
+        );
     }
 
     #[cfg(not(feature = "labo"))]

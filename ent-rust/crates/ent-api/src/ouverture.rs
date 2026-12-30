@@ -26,7 +26,9 @@ fn arrivee(chemin: &str) -> bool {
 }
 
 fn sous(chemin: &str, racine: &str) -> bool {
-    chemin.strip_prefix(racine).is_some_and(|r| r.is_empty() || r.starts_with('/'))
+    chemin
+        .strip_prefix(racine)
+        .is_some_and(|r| r.is_empty() || r.starts_with('/'))
 }
 
 /// Sécurité des personnes : jamais refusée pour un contrat suspendu ou terminé. L'appel en fait partie, il dit qui chercher pendant
@@ -76,14 +78,32 @@ fn est_import(chemin: &str) -> bool {
         || chemin == "/voyages/reprise/importer"
 }
 
-pub fn refus(o: &Ouverture, role: Role, methode: &Method, chemin: &str) -> Option<(StatusCode, String)> {
+pub fn refus(
+    o: &Ouverture,
+    role: Role,
+    methode: &Method,
+    chemin: &str,
+) -> Option<(StatusCode, String)> {
     if o.rejeu_attendu {
         // Le contrôle de fidélité d'une restauration (`/pra/`) se fait avant le rejeu, donc portes fermées.
-        let passe = toujours_ouverte(chemin) || (role.is_staff() && (alerte(chemin) || sous(chemin, "/pra")));
-        return (!passe).then(|| (StatusCode::SERVICE_UNAVAILABLE, info_porte(REJEU_ATTENDU).into()));
+        let passe = toujours_ouverte(chemin)
+            || (role.is_staff() && (alerte(chemin) || sous(chemin, "/pra")));
+        return (!passe).then(|| {
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                info_porte(REJEU_ATTENDU).into(),
+            )
+        });
     }
-    if !o.admet(role) && !toujours_ouverte(chemin) && !(role.is_staff() && (alerte(chemin) || arrivee(chemin))) {
-        let porte = if matches!(role, Role::Parent | Role::Eleve) { OUVERT_FAMILLES } else { OUVERT_PERSONNELS };
+    if !o.admet(role)
+        && !toujours_ouverte(chemin)
+        && !(role.is_staff() && (alerte(chemin) || arrivee(chemin)))
+    {
+        let porte = if matches!(role, Role::Parent | Role::Eleve) {
+            OUVERT_FAMILLES
+        } else {
+            OUVERT_PERSONNELS
+        };
         return Some((StatusCode::FORBIDDEN, info_porte(porte).into()));
     }
     if matches!(*methode, Method::GET | Method::HEAD | Method::OPTIONS) {
@@ -98,7 +118,8 @@ pub fn refus(o: &Ouverture, role: Role, methode: &Method, chemin: &str) -> Optio
     if o.import_ferme && est_import(chemin) {
         return Some((
             StatusCode::CONFLICT,
-            "Import impossible : la porte « Données réelles » est encore fermée (Mise en service).".into(),
+            "Import impossible : la porte « Données réelles » est encore fermée (Mise en service)."
+                .into(),
         ));
     }
     if urgence(chemin) {
@@ -108,7 +129,10 @@ pub fn refus(o: &Ouverture, role: Role, methode: &Method, chemin: &str) -> Optio
     o.modules_fermes.iter().any(|x| x == m.code).then(|| {
         (
             StatusCode::CONFLICT,
-            format!("Le module « {} » est fermé dans votre établissement : lecture seule.", m.titre),
+            format!(
+                "Le module « {} » est fermé dans votre établissement : lecture seule.",
+                m.titre
+            ),
         )
     })
 }
@@ -133,9 +157,20 @@ mod tests {
 
     #[test]
     fn porte_familles_fermee_sauf_session_et_alerte() {
-        let o = Ouverture { familles_ferme: true, ..o() };
-        assert_eq!(refus(&o, Role::Parent, &Method::GET, "/notes").unwrap().0, StatusCode::FORBIDDEN);
-        for c in ["/auth/me", "/auth/logout", "/portail/session", "/portail/alerte/en-securite"] {
+        let o = Ouverture {
+            familles_ferme: true,
+            ..o()
+        };
+        assert_eq!(
+            refus(&o, Role::Parent, &Method::GET, "/notes").unwrap().0,
+            StatusCode::FORBIDDEN
+        );
+        for c in [
+            "/auth/me",
+            "/auth/logout",
+            "/portail/session",
+            "/portail/alerte/en-securite",
+        ] {
             assert!(refus(&o, Role::Parent, &Method::POST, c).is_none(), "{c}");
         }
         assert!(refus(&o, Role::Prof, &Method::POST, "/appels").is_none());
@@ -143,38 +178,67 @@ mod tests {
 
     #[test]
     fn restauration_non_rejouee_ferme_a_tous_sauf_l_alerte() {
-        let o = Ouverture { rejeu_attendu: true, ..o() };
+        let o = Ouverture {
+            rejeu_attendu: true,
+            ..o()
+        };
         for r in [Role::Admin, Role::Direction, Role::Prof, Role::Parent] {
-            assert_eq!(refus(&o, r, &Method::GET, "/eleves").unwrap().0, StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(
+                refus(&o, r, &Method::GET, "/eleves").unwrap().0,
+                StatusCode::SERVICE_UNAVAILABLE
+            );
             assert!(refus(&o, r, &Method::POST, "/auth/logout").is_none());
         }
         assert!(refus(&o, Role::Prof, &Method::POST, "/accueil/alerte").is_none());
-        assert!(refus(&o, Role::Direction, &Method::POST, "/pra/inventaire/verifier").is_none());
+        assert!(refus(
+            &o,
+            Role::Direction,
+            &Method::POST,
+            "/pra/inventaire/verifier"
+        )
+        .is_none());
         assert!(refus(&o, Role::Parent, &Method::GET, "/pra/inventaire").is_some());
     }
 
     #[test]
     fn module_ferme_se_lit_encore() {
-        let o = Ouverture { modules_fermes: vec!["cdi".into()], ..o() };
+        let o = Ouverture {
+            modules_fermes: vec!["cdi".into()],
+            ..o()
+        };
         assert!(refus(&o, Role::Direction, &Method::GET, "/cdi/prets").is_none());
-        assert_eq!(refus(&o, Role::Direction, &Method::POST, "/cdi/prets").unwrap().0, StatusCode::CONFLICT);
+        assert_eq!(
+            refus(&o, Role::Direction, &Method::POST, "/cdi/prets")
+                .unwrap()
+                .0,
+            StatusCode::CONFLICT
+        );
         assert!(refus(&o, Role::Direction, &Method::POST, "/messagerie").is_none());
     }
 
     #[test]
     fn contrat_suspendu_laisse_lire_se_deconnecter_et_exercer_ses_droits() {
-        let o = Ouverture { suspendu: true, ..o() };
+        let o = Ouverture {
+            suspendu: true,
+            ..o()
+        };
         assert!(refus(&o, Role::Prof, &Method::GET, "/appels").is_none());
         assert!(refus(&o, Role::Prof, &Method::POST, "/eva/evaluations").is_some());
         assert!(refus(&o, Role::Direction, &Method::POST, "/appelsuffixe").is_some());
         assert!(refus(&o, Role::Parent, &Method::POST, "/auth/logout").is_none());
         assert!(refus(&o, Role::Parent, &Method::POST, "/rgpd/demandes").is_none());
-        assert!(refus(&o, Role::Prof, &Method::POST, "/accueil/alerte").is_none(), "une alerte part toujours");
+        assert!(
+            refus(&o, Role::Prof, &Method::POST, "/accueil/alerte").is_none(),
+            "une alerte part toujours"
+        );
     }
 
     #[test]
     fn la_securite_des_personnes_ne_se_suspend_jamais() {
-        let o = Ouverture { suspendu: true, ..o() };
+        let o = Ouverture {
+            suspendu: true,
+            ..o()
+        };
         for c in [
             "/appels",
             "/appels/1/v2/valider",
@@ -195,25 +259,63 @@ mod tests {
 
     #[test]
     fn porte_ou_module_ferme_laisse_passer_l_alerte_du_personnel() {
-        let o = Ouverture { personnels_ferme: true, familles_ferme: true, ..o() };
+        let o = Ouverture {
+            personnels_ferme: true,
+            familles_ferme: true,
+            ..o()
+        };
         assert!(refus(&o, Role::Prof, &Method::GET, "/accueil/alerte").is_none());
-        assert!(refus(&o, Role::Cpe, &Method::POST, "/notifications/urgence/declencher").is_none());
-        assert!(refus(&o, Role::Prof, &Method::GET, "/personnels/moi/dossier-arrivee").is_none());
-        assert!(refus(&o, Role::Parent, &Method::GET, "/personnels/moi/dossier-arrivee").is_some());
+        assert!(refus(
+            &o,
+            Role::Cpe,
+            &Method::POST,
+            "/notifications/urgence/declencher"
+        )
+        .is_none());
+        assert!(refus(
+            &o,
+            Role::Prof,
+            &Method::GET,
+            "/personnels/moi/dossier-arrivee"
+        )
+        .is_none());
+        assert!(refus(
+            &o,
+            Role::Parent,
+            &Method::GET,
+            "/personnels/moi/dossier-arrivee"
+        )
+        .is_some());
         assert!(refus(&o, Role::Prof, &Method::GET, "/notes").is_some());
         assert!(refus(&o, Role::Parent, &Method::GET, "/accueil/alerte").is_some());
-        let o = Ouverture { modules_fermes: ent_types::mise_en_service::MODULES.iter().map(|m| m.code.to_string()).collect(), ..Ouverture::default() };
+        let o = Ouverture {
+            modules_fermes: ent_types::mise_en_service::MODULES
+                .iter()
+                .map(|m| m.code.to_string())
+                .collect(),
+            ..Ouverture::default()
+        };
         assert!(refus(&o, Role::Cpe, &Method::POST, "/sante/eleves/1/urgence").is_none());
         assert!(refus(&o, Role::Cpe, &Method::POST, "/accueil/alerte").is_none());
     }
 
     #[test]
     fn import_refuse_avant_les_donnees_reelles() {
-        let o = Ouverture { import_ferme: true, ..o() };
+        let o = Ouverture {
+            import_ferme: true,
+            ..o()
+        };
         assert!(refus(&o, Role::Direction, &Method::POST, "/imports/siecle").is_some());
         assert!(refus(&o, Role::Direction, &Method::GET, "/imports/siecle").is_none());
-        for c in ["/personnels/import", "/personnels/telephones/import", "/voyages/reprise/importer"] {
-            assert!(refus(&o, Role::Direction, &Method::POST, c).is_some(), "{c}");
+        for c in [
+            "/personnels/import",
+            "/personnels/telephones/import",
+            "/voyages/reprise/importer",
+        ] {
+            assert!(
+                refus(&o, Role::Direction, &Method::POST, c).is_some(),
+                "{c}"
+            );
         }
     }
 }

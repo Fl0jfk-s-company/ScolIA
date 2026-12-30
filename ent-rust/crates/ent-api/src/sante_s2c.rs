@@ -10,8 +10,11 @@ use axum::http::{header, HeaderName, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ent_db::sante_s2c::{ConsigneVue, ConsignesEleve, EcrireProtocole, EnregistrerTrousse, FicheUrgenceV2, Inventaire,
-                        FusionAReprendre, ListeDuJour, ModifierTrousse, ProtocoleVue, PublierConsigne, TrousseVue, CATALOGUE};
+use ent_db::sante_s2c::{
+    ConsigneVue, ConsignesEleve, EcrireProtocole, EnregistrerTrousse, FicheUrgenceV2,
+    FusionAReprendre, Inventaire, ListeDuJour, ModifierTrousse, ProtocoleVue, PublierConsigne,
+    TrousseVue, CATALOGUE,
+};
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -35,15 +38,27 @@ pub fn routes() -> Router<AppState> {
         .route("/sante/trousses", get(trousses).post(enregistrer_trousse))
         .route("/sante/trousses/{id}", post(modifier_trousse))
         .route("/sante/trousses/{id}/inventaire", post(inventaire))
-        .route("/sante/protocoles-v2", get(protocoles).post(ecrire_protocole))
-        .route("/sante/protocoles-v2/{id}/versions/{version}/validation", post(valider_protocole))
-        .route("/sante/protocoles-v2/{id}/archive", post(archiver_protocole))
+        .route(
+            "/sante/protocoles-v2",
+            get(protocoles).post(ecrire_protocole),
+        )
+        .route(
+            "/sante/protocoles-v2/{id}/versions/{version}/validation",
+            post(valider_protocole),
+        )
+        .route(
+            "/sante/protocoles-v2/{id}/archive",
+            post(archiver_protocole),
+        )
         // Réponses nominatives de santé : jamais mises en cache (navigateur, proxy).
         .layer(axum::middleware::map_response(sans_cache))
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
     r
 }
 
@@ -60,14 +75,23 @@ struct EntreeVue {
 
 /// Catalogue fermé (codes, libellés, audiences permises) : aucune donnée d'élève.
 async fn catalogue(_s: EntSession) -> Json<Vec<EntreeVue>> {
-    Json(CATALOGUE
-        .iter()
-        .map(|e| EntreeVue { code: e.code, libelle: e.libelle, audiences: e.audiences.iter().map(|a| a.as_str()).collect() })
-        .collect())
+    Json(
+        CATALOGUE
+            .iter()
+            .map(|e| EntreeVue {
+                code: e.code,
+                libelle: e.libelle,
+                audiences: e.audiences.iter().map(|a| a.as_str()).collect(),
+            })
+            .collect(),
+    )
 }
 
-async fn publier(State(st): State<AppState>, s: EntSession, Json(p): Json<PublierConsigne>)
-    -> Res<(StatusCode, Json<ConsigneVue>)> {
+async fn publier(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(p): Json<PublierConsigne>,
+) -> Res<(StatusCode, Json<ConsigneVue>)> {
     st.ent
         .sante_consigne_publier_for_actor(s.etablissement_id, s.user_id, &s.role, p)
         .await
@@ -75,8 +99,16 @@ async fn publier(State(st): State<AppState>, s: EntSession, Json(p): Json<Publie
         .map_err(map_db)
 }
 
-async fn retirer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ConsigneVue>> {
-    json(st.ent.sante_consigne_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+async fn retirer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ConsigneVue>> {
+    json(
+        st.ent
+            .sante_consigne_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await,
+    )
 }
 
 #[derive(Deserialize)]
@@ -84,26 +116,52 @@ struct FiltreAudience {
     audience: String,
 }
 
-async fn du_jour(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreAudience>) -> Res<Json<ListeDuJour>> {
-    json(st.ent.sante_consignes_du_jour_for_actor(s.etablissement_id, s.user_id, &s.role, &f.audience).await)
+async fn du_jour(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltreAudience>,
+) -> Res<Json<ListeDuJour>> {
+    json(
+        st.ent
+            .sante_consignes_du_jour_for_actor(s.etablissement_id, s.user_id, &s.role, &f.audience)
+            .await,
+    )
 }
 
 /// Export CSV de la restauration : fichier joint, jamais mis en cache, avec son empreinte.
 async fn export(State(st): State<AppState>, s: EntSession) -> Res<impl IntoResponse> {
-    let x = st.ent.sante_consignes_export_for_actor(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    let x = st
+        .ent
+        .sante_consignes_export_for_actor(s.etablissement_id, s.user_id, &s.role)
+        .await
+        .map_err(map_db)?;
     Ok((
         [
             (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
-            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{}\"", x.nom_fichier)),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{}\"", x.nom_fichier),
+            ),
             (header::CACHE_CONTROL, "no-store".to_string()),
-            (HeaderName::from_static("x-empreinte-sha256"), x.empreinte_sha256),
+            (
+                HeaderName::from_static("x-empreinte-sha256"),
+                x.empreinte_sha256,
+            ),
         ],
         x.contenu,
     ))
 }
 
-async fn consignes_eleve(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ConsignesEleve>> {
-    json(st.ent.sante_consignes_eleve_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+async fn consignes_eleve(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ConsignesEleve>> {
+    json(
+        st.ent
+            .sante_consignes_eleve_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await,
+    )
 }
 
 #[derive(Deserialize)]
@@ -111,8 +169,12 @@ struct Contexte {
     contexte: String,
 }
 
-async fn fiche_urgence(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Query(c): Query<Contexte>)
-    -> Res<impl IntoResponse> {
+async fn fiche_urgence(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Query(c): Query<Contexte>,
+) -> Res<impl IntoResponse> {
     let f: FicheUrgenceV2 = st
         .ent
         .sante_fiche_urgence_v2_for_actor(s.etablissement_id, s.user_id, &s.role, id, &c.contexte)
@@ -122,8 +184,15 @@ async fn fiche_urgence(State(st): State<AppState>, s: EntSession, Path(id): Path
 }
 
 /// Alerte de l'infirmerie : fiches fusionnées qui portent encore des consignes ou des trousses.
-async fn fusions_a_reprendre(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<FusionAReprendre>>> {
-    json(st.ent.sante_fusions_a_reprendre_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+async fn fusions_a_reprendre(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<FusionAReprendre>>> {
+    json(
+        st.ent
+            .sante_fusions_a_reprendre_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await,
+    )
 }
 
 #[derive(Deserialize)]
@@ -132,13 +201,23 @@ struct FiltreTrousses {
     a_renouveler: bool,
 }
 
-async fn trousses(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreTrousses>)
-    -> Res<Json<Vec<TrousseVue>>> {
-    json(st.ent.sante_trousses_for_actor(s.etablissement_id, s.user_id, &s.role, f.a_renouveler).await)
+async fn trousses(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltreTrousses>,
+) -> Res<Json<Vec<TrousseVue>>> {
+    json(
+        st.ent
+            .sante_trousses_for_actor(s.etablissement_id, s.user_id, &s.role, f.a_renouveler)
+            .await,
+    )
 }
 
-async fn enregistrer_trousse(State(st): State<AppState>, s: EntSession, Json(t): Json<EnregistrerTrousse>)
-    -> Res<(StatusCode, Json<TrousseVue>)> {
+async fn enregistrer_trousse(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(t): Json<EnregistrerTrousse>,
+) -> Res<(StatusCode, Json<TrousseVue>)> {
     st.ent
         .sante_trousse_enregistrer_for_actor(s.etablissement_id, s.user_id, &s.role, t)
         .await
@@ -146,22 +225,45 @@ async fn enregistrer_trousse(State(st): State<AppState>, s: EntSession, Json(t):
         .map_err(map_db)
 }
 
-async fn modifier_trousse(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>,
-                          Json(m): Json<ModifierTrousse>) -> Res<Json<TrousseVue>> {
-    json(st.ent.sante_trousse_modifier_for_actor(s.etablissement_id, s.user_id, &s.role, id, m).await)
+async fn modifier_trousse(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(m): Json<ModifierTrousse>,
+) -> Res<Json<TrousseVue>> {
+    json(
+        st.ent
+            .sante_trousse_modifier_for_actor(s.etablissement_id, s.user_id, &s.role, id, m)
+            .await,
+    )
 }
 
-async fn inventaire(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(i): Json<Inventaire>)
-    -> Res<Json<TrousseVue>> {
-    json(st.ent.sante_trousse_inventaire_for_actor(s.etablissement_id, s.user_id, &s.role, id, i).await)
+async fn inventaire(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(i): Json<Inventaire>,
+) -> Res<Json<TrousseVue>> {
+    json(
+        st.ent
+            .sante_trousse_inventaire_for_actor(s.etablissement_id, s.user_id, &s.role, id, i)
+            .await,
+    )
 }
 
 async fn protocoles(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ProtocoleVue>>> {
-    json(st.ent.sante_protocoles_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+    json(
+        st.ent
+            .sante_protocoles_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await,
+    )
 }
 
-async fn ecrire_protocole(State(st): State<AppState>, s: EntSession, Json(p): Json<EcrireProtocole>)
-    -> Res<(StatusCode, Json<ProtocoleVue>)> {
+async fn ecrire_protocole(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(p): Json<EcrireProtocole>,
+) -> Res<(StatusCode, Json<ProtocoleVue>)> {
     st.ent
         .sante_protocole_ecrire_for_actor(s.etablissement_id, s.user_id, &s.role, p)
         .await
@@ -169,12 +271,23 @@ async fn ecrire_protocole(State(st): State<AppState>, s: EntSession, Json(p): Js
         .map_err(map_db)
 }
 
-async fn valider_protocole(State(st): State<AppState>, s: EntSession, Path((id, version)): Path<(Uuid, i32)>)
-    -> Res<Json<ProtocoleVue>> {
-    json(st.ent.sante_protocole_valider_for_actor(s.etablissement_id, s.user_id, &s.role, id, version).await)
+async fn valider_protocole(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path((id, version)): Path<(Uuid, i32)>,
+) -> Res<Json<ProtocoleVue>> {
+    json(
+        st.ent
+            .sante_protocole_valider_for_actor(s.etablissement_id, s.user_id, &s.role, id, version)
+            .await,
+    )
 }
 
-async fn archiver_protocole(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+async fn archiver_protocole(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
     st.ent
         .sante_protocole_archiver_for_actor(s.etablissement_id, s.user_id, &s.role, id)
         .await

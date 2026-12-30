@@ -36,15 +36,39 @@ struct CreerBody {
 }
 
 async fn lister(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<Abonnement>>> {
-    Ok(Json(s.ent.edt_abonnements(&acteur(&session)).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .edt_abonnements(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn creer(State(s): State<AppState>, session: EntSession, Json(b): Json<CreerBody>) -> Res<(StatusCode, Json<AbonnementCree>)> {
-    Ok((StatusCode::CREATED, Json(s.ent.edt_abonnement_creer(&acteur(&session), b.eleve_id).await.map_err(map_db)?)))
+async fn creer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<CreerBody>,
+) -> Res<(StatusCode, Json<AbonnementCree>)> {
+    Ok((
+        StatusCode::CREATED,
+        Json(
+            s.ent
+                .edt_abonnement_creer(&acteur(&session), b.eleve_id)
+                .await
+                .map_err(map_db)?,
+        ),
+    ))
 }
 
-async fn revoquer(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
-    s.ent.edt_abonnement_revoquer(&acteur(&session), id).await.map_err(map_db)?;
+async fn revoquer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent
+        .edt_abonnement_revoquer(&acteur(&session), id)
+        .await
+        .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -54,7 +78,10 @@ async fn flux(State(s): State<AppState>, Path(jeton): Path<String>) -> Response 
         Ok(f) => {
             let mut r = rendre(&f, Utc::now()).into_response();
             let h = r.headers_mut();
-            h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/calendar; charset=utf-8"));
+            h.insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("text/calendar; charset=utf-8"),
+            );
             h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
             h.insert("x-robots-tag", HeaderValue::from_static("noindex"));
             r
@@ -73,20 +100,36 @@ pub fn rendre(f: &FluxEdt, maintenant: DateTime<Utc>) -> String {
     push_folded(&mut buf, "CALSCALE:GREGORIAN");
     push_folded(&mut buf, "METHOD:PUBLISH");
     push_folded(&mut buf, &format!("X-WR-CALNAME:{}", ical_escape(&f.nom)));
-    push_folded(&mut buf, &format!("X-WR-TIMEZONE:{}", ical_escape(&f.fuseau)));
+    push_folded(
+        &mut buf,
+        &format!("X-WR-TIMEZONE:{}", ical_escape(&f.fuseau)),
+    );
     let stamp = maintenant.format("%Y%m%dT%H%M%SZ").to_string();
     for e in &f.evenements {
         push_folded(&mut buf, "BEGIN:VEVENT");
         push_folded(&mut buf, &format!("UID:{}", e.uid));
         push_folded(&mut buf, &format!("DTSTAMP:{stamp}"));
-        push_folded(&mut buf, &format!("DTSTART:{}Z", e.debut_utc.format("%Y%m%dT%H%M%S")));
-        push_folded(&mut buf, &format!("DTEND:{}Z", e.fin_utc.format("%Y%m%dT%H%M%S")));
+        push_folded(
+            &mut buf,
+            &format!("DTSTART:{}Z", e.debut_utc.format("%Y%m%dT%H%M%S")),
+        );
+        push_folded(
+            &mut buf,
+            &format!("DTEND:{}Z", e.fin_utc.format("%Y%m%dT%H%M%S")),
+        );
         push_folded(&mut buf, &format!("SUMMARY:{}", ical_escape(&e.resume)));
         if let Some(l) = &e.lieu {
             push_folded(&mut buf, &format!("LOCATION:{}", ical_escape(l)));
         }
         push_folded(&mut buf, &format!("SEQUENCE:{}", e.sequence));
-        push_folded(&mut buf, if e.annule { "STATUS:CANCELLED" } else { "STATUS:CONFIRMED" });
+        push_folded(
+            &mut buf,
+            if e.annule {
+                "STATUS:CANCELLED"
+            } else {
+                "STATUS:CONFIRMED"
+            },
+        );
         push_folded(&mut buf, "END:VEVENT");
     }
     push_folded(&mut buf, "END:VCALENDAR");
@@ -115,7 +158,11 @@ mod tests {
     #[test]
     fn rendu_minimise_annule_et_plie() {
         let longue = format!("{} ; très long, ", "Mathématiques".repeat(8));
-        let f = FluxEdt { nom: "Agenda".into(), fuseau: "Indian/Reunion".into(), evenements: vec![ev("Maths (4B)", false), ev(&longue, true)] };
+        let f = FluxEdt {
+            nom: "Agenda".into(),
+            fuseau: "Indian/Reunion".into(),
+            evenements: vec![ev("Maths (4B)", false), ev(&longue, true)],
+        };
         let ics = rendre(&f, Utc::now());
         assert!(ics.contains("DTSTART:20261026T070000Z\r\n"));
         assert!(ics.contains("X-WR-TIMEZONE:Indian/Reunion\r\n"));
@@ -124,7 +171,10 @@ mod tests {
         assert_eq!(ics.matches("BEGIN:VEVENT").count(), 2);
         assert!(ics.ends_with("END:VCALENDAR\r\n"));
         // Aucune ligne au-delà de 75 octets (hors continuation d'un octet de tête).
-        assert!(ics.split("\r\n").all(|l| l.len() <= 76), "ligne trop longue");
+        assert!(
+            ics.split("\r\n").all(|l| l.len() <= 76),
+            "ligne trop longue"
+        );
         assert!(!ics.contains("TZID=Europe/Paris"));
     }
 }

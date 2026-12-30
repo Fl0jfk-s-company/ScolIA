@@ -11,7 +11,7 @@ use ent_pdf::{Bloc, Contenu, Couleur, Gabarit, Habillage, Meta, Style};
 
 use crate::documents::*;
 use crate::documents_natures::{
-    CLE_ANNEE, CLE_ENTREE, CLE_NAISSANCE, CLE_NIVEAU, CLE_NOM, CLE_PARCOURS, CLE_PRENOM,
+    CLE_ANNEE, CLE_ENTREE, CLE_SORTIE, CLE_NAISSANCE, CLE_NIVEAU, CLE_NOM, CLE_PARCOURS, CLE_PRENOM,
     PREFIXE_LIGNE, PREFIXE_SIGNATAIRE,
 };
 
@@ -73,7 +73,12 @@ impl RenduDocument for RenduPdfAttestation {
         };
         // L'entité qui émet (établissement ou organisme de gestion) signe l'en-tête.
         h.etablissement = d.entite_raison_sociale.to_string();
-        let phrase = if d.nature.code == CERTIFICAT_PARCOURS.code {
+        let phrase = if d.nature.code == CERTIFICAT_RADIATION.code {
+            format!(
+                "Nous certifions que {prenom} {} a été scolarisé(e) dans notre établissement et n'y est plus inscrit(e).",
+                nom.to_uppercase()
+            )
+        } else if d.nature.code == CERTIFICAT_PARCOURS.code {
             format!(
                 "Nous certifions que {prenom} {} a suivi le parcours « {} » dans notre établissement.",
                 nom.to_uppercase(),
@@ -105,6 +110,9 @@ impl RenduDocument for RenduPdfAttestation {
         }
         if let Some(e) = valeur(d, CLE_ENTREE) {
             champs.push(("Date d'entrée".to_string(), date_fr(e)));
+        }
+        if let Some(s) = valeur(d, CLE_SORTIE) {
+            champs.push(("Date de départ".to_string(), date_fr(s)));
         }
         let mut blocs = vec![Bloc::Paragraphe(phrase), Bloc::Champs(champs)];
         let suite = |prefixe: &str| -> Vec<String> {

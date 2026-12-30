@@ -533,10 +533,7 @@ async fn sortie_biens(
     ))
 }
 
-async fn sorties(
-    State(s): State<AppState>,
-    session: EntSession,
-) -> Res<Json<Vec<SortieTraceDto>>> {
+async fn sorties(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<SortieTraceDto>>> {
     Ok(Json(
         s.ent
             .materiel_sorties(&acteur(&session))

@@ -51,22 +51,44 @@ async fn virements_et_taux_sans_session_et_sans_droit() {
     let v = format!("/paie/virements-nets/{id}");
     let routes: Vec<(&str, String, Option<Value>)> = vec![
         ("GET", "/paie/virements-nets".into(), None),
-        ("POST", "/paie/virements-nets".into(), Some(json!({ "calcul_id": id }))),
+        (
+            "POST",
+            "/paie/virements-nets".into(),
+            Some(json!({ "calcul_id": id })),
+        ),
         ("GET", v.clone(), None),
-        ("POST", format!("{v}/validation"), Some(json!({ "mot_de_passe": "x" }))),
+        (
+            "POST",
+            format!("{v}/validation"),
+            Some(json!({ "mot_de_passe": "x" })),
+        ),
         ("POST", format!("{v}/fichier"), Some(json!({}))),
         ("POST", format!("{v}/remise"), Some(json!({}))),
-        ("POST", format!("{v}/annulation"), Some(json!({ "motif": "essai de motif" }))),
+        (
+            "POST",
+            format!("{v}/annulation"),
+            Some(json!({ "motif": "essai de motif" })),
+        ),
         ("POST", format!("{v}/ecriture"), Some(json!({}))),
         ("GET", "/rh/iban-a-valider".into(), None),
-        ("POST", format!("/rh/iban-a-valider/{id}/lecture"), Some(json!({}))),
+        (
+            "POST",
+            format!("/rh/iban-a-valider/{id}/lecture"),
+            Some(json!({})),
+        ),
         ("GET", "/paie/taux-nationaux".into(), None),
         (
             "POST",
             "/paie/taux-nationaux".into(),
-            Some(json!({ "code": "smic_horaire", "valeur": 1, "du": "2027-01-01", "source_texte": "essai de source" })),
+            Some(
+                json!({ "code": "smic_horaire", "valeur": 1, "du": "2027-01-01", "source_texte": "essai de source" }),
+            ),
         ),
-        ("POST", format!("/paie/taux-nationaux/{id}/validation"), Some(json!({}))),
+        (
+            "POST",
+            format!("/paie/taux-nationaux/{id}/validation"),
+            Some(json!({})),
+        ),
         ("DELETE", format!("/paie/taux-nationaux/{id}"), None),
     ];
     for (m, u, c) in &routes {

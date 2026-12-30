@@ -29,7 +29,10 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
     r
 }
 
@@ -52,26 +55,72 @@ struct Cree {
     id: Uuid,
 }
 
-async fn lire(State(st): State<AppState>, s: EntSession, Query(q): Query<Cible>) -> Res<Json<Vec<EntreeVue>>> {
-    json(st.ent.orientation_carnet_for_actor(s.etablissement_id, s.user_id, &s.role, q.eleve_id).await)
+async fn lire(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(q): Query<Cible>,
+) -> Res<Json<Vec<EntreeVue>>> {
+    json(
+        st.ent
+            .orientation_carnet_for_actor(s.etablissement_id, s.user_id, &s.role, q.eleve_id)
+            .await,
+    )
 }
 
-async fn ecrire(State(st): State<AppState>, s: EntSession, Json(n): Json<NouvelleEntree>) -> Res<(StatusCode, Json<Cree>)> {
-    st.ent.orientation_carnet_ecrire_for_actor(s.etablissement_id, s.user_id, &s.role, n).await.map(|id| (StatusCode::CREATED, Json(Cree { id }))).map_err(map_db)
+async fn ecrire(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(n): Json<NouvelleEntree>,
+) -> Res<(StatusCode, Json<Cree>)> {
+    st.ent
+        .orientation_carnet_ecrire_for_actor(s.etablissement_id, s.user_id, &s.role, n)
+        .await
+        .map(|id| (StatusCode::CREATED, Json(Cree { id })))
+        .map_err(map_db)
 }
 
 async fn exporter(State(st): State<AppState>, s: EntSession) -> Res<Json<ExportCarnet>> {
-    json(st.ent.orientation_carnet_exporter_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+    json(
+        st.ent
+            .orientation_carnet_exporter_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await,
+    )
 }
 
-async fn modifier(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(m): Json<ModifEntree>) -> Res<StatusCode> {
-    st.ent.orientation_carnet_modifier_for_actor(s.etablissement_id, s.user_id, &s.role, id, m).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+async fn modifier(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(m): Json<ModifEntree>,
+) -> Res<StatusCode> {
+    st.ent
+        .orientation_carnet_modifier_for_actor(s.etablissement_id, s.user_id, &s.role, id, m)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
 }
 
-async fn supprimer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
-    st.ent.orientation_carnet_supprimer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+async fn supprimer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    st.ent
+        .orientation_carnet_supprimer_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
 }
 
-async fn commenter(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Commentaire>) -> Res<(StatusCode, Json<Cree>)> {
-    st.ent.orientation_carnet_commenter_for_actor(s.etablissement_id, s.user_id, &s.role, id, c.texte).await.map(|id| (StatusCode::CREATED, Json(Cree { id }))).map_err(map_db)
+async fn commenter(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(c): Json<Commentaire>,
+) -> Res<(StatusCode, Json<Cree>)> {
+    st.ent
+        .orientation_carnet_commenter_for_actor(s.etablissement_id, s.user_id, &s.role, id, c.texte)
+        .await
+        .map(|id| (StatusCode::CREATED, Json(Cree { id })))
+        .map_err(map_db)
 }

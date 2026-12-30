@@ -16,17 +16,34 @@ type Res = Result<Json<Vec<NumeroDto>>, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/personnels/telephones", get(lister).post(creer))
-        .route("/personnels/telephones/{id}", put(modifier).delete(supprimer))
+        .route(
+            "/personnels/telephones/{id}",
+            put(modifier).delete(supprimer),
+        )
         .route("/personnels/telephones/import", post(importer))
 }
 
 async fn lister(State(s): State<AppState>, session: EntSession) -> Res {
-    s.ent.numeros_for_actor(session.etablissement_id, session.user_id, &session.role).await.map(Json).map_err(map_db)
+    s.ent
+        .numeros_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn creer(State(s): State<AppState>, session: EntSession, Json(b): Json<EnregistrerNumeroBody>) -> Res {
+async fn creer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<EnregistrerNumeroBody>,
+) -> Res {
     s.ent
-        .enregistrer_numero_for_actor(session.etablissement_id, session.user_id, &session.role, None, &b)
+        .enregistrer_numero_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            None,
+            &b,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -39,7 +56,13 @@ async fn modifier(
     Json(b): Json<EnregistrerNumeroBody>,
 ) -> Res {
     s.ent
-        .enregistrer_numero_for_actor(session.etablissement_id, session.user_id, &session.role, Some(id), &b)
+        .enregistrer_numero_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            Some(id),
+            &b,
+        )
         .await
         .map(Json)
         .map_err(map_db)

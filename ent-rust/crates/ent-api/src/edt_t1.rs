@@ -26,7 +26,10 @@ pub fn routes() -> Router<AppState> {
         .route("/edt/annees/{id}/versions", get(versions).post(creer))
         .route("/edt/annees/{id}/reprise", post(reprendre))
         .route("/edt/versions/{id}", delete(abandonner))
-        .route("/edt/versions/{id}/placements", get(placements).post(placer))
+        .route(
+            "/edt/versions/{id}/placements",
+            get(placements).post(placer),
+        )
         .route("/edt/versions/{id}/conflits", get(conflits))
         .route("/edt/placements/{id}", put(deplacer).delete(retirer))
 }

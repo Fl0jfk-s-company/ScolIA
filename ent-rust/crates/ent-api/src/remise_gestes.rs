@@ -19,7 +19,10 @@ type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/famille/procurations", get(mes_procurations).post(demander))
+        .route(
+            "/famille/procurations",
+            get(mes_procurations).post(demander),
+        )
         .route("/famille/procurations/{id}/revoquer", post(revoquer))
         .route("/remise/procurations", get(file))
         .route("/remise/procurations/{id}/decision", post(decider))
@@ -37,7 +40,10 @@ fn sans_cache<T: serde::Serialize>(j: T) -> axum::response::Response {
     r
 }
 
-async fn mes_procurations(State(s): State<AppState>, se: EntSession) -> Res<axum::response::Response> {
+async fn mes_procurations(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<axum::response::Response> {
     let l = s
         .ent
         .mes_procurations_a(se.etablissement_id, se.user_id, &se.role, Utc::now())
@@ -58,7 +64,11 @@ async fn demander(
     Ok(StatusCode::CREATED)
 }
 
-async fn revoquer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+async fn revoquer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
     s.ent
         .revoquer_procuration_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
         .await
@@ -82,7 +92,14 @@ async fn decider(
     Json(b): Json<ProcurationDecisionDto>,
 ) -> Res<StatusCode> {
     s.ent
-        .decider_procuration_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now())
+        .decider_procuration_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            &b,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -109,13 +126,24 @@ async fn emettre(
 ) -> Res<(StatusCode, axum::response::Response)> {
     let c = s
         .ent
-        .emettre_carte_retrait_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now())
+        .emettre_carte_retrait_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            &b,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok((StatusCode::CREATED, sans_cache(c)))
 }
 
-async fn revoquer_carte(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+async fn revoquer_carte(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
     s.ent
         .revoquer_carte_retrait_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
         .await
@@ -131,7 +159,13 @@ async fn verifier(
 ) -> Res<axum::response::Response> {
     let c = s
         .ent
-        .verifier_carte_retrait_a(se.etablissement_id, se.user_id, &se.role, &b.code, Utc::now())
+        .verifier_carte_retrait_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            &b.code,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(sans_cache(c))

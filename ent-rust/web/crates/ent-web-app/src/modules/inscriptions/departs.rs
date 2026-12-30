@@ -14,6 +14,7 @@ use leptos::task::spawn_local;
 use uuid::Uuid;
 
 use super::message_echec;
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
@@ -196,6 +197,32 @@ pub fn restantes(lignes: &[DepartLigneDto]) -> usize {
 }
 
 #[component]
+fn CertificatRadiation(eleve_id: Uuid) -> impl IntoView {
+    let lien = RwSignal::new(None::<(String, String)>);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| ()));
+    let produire = Callback::new(move |_| {
+        lien.set(None);
+        ecriture.lancer(async move {
+            let a = session::client().certificat_radiation(eleve_id).await?;
+            lien.set(Some((
+                format!("data:application/pdf;base64,{}", a.pdf_base64),
+                a.nom,
+            )));
+            Ok(if a.depose {
+                "Certificat émis et déposé dans l'espace de la famille.".to_string()
+            } else {
+                "Certificat émis : imprimez-le ou envoyez-le à la famille.".to_string()
+            })
+        });
+    });
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        <p><Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours on_click=produire>"Certificat de radiation (PDF)"</Bouton></p>
+        {move || lien.get().map(|(href, nom)| view! { <p><a href=href download=nom.clone()>{format!("Enregistrer {nom}")}</a></p> })}
+    }
+}
+
+#[component]
 fn FicheSuivie(depart: DepartDto, recharger: Callback<()>) -> impl IntoView {
     let id = depart.id;
     let n = restantes(&depart.lignes);
@@ -208,6 +235,7 @@ fn FicheSuivie(depart: DepartDto, recharger: Callback<()>) -> impl IntoView {
         <details class="carte pile">
             <summary>{format!("{} — {resume}", titre(&depart))}</summary>
             <p><a href=format!("/web/eleves/{}", depart.eleve_id)>"Fiche de l'élève"</a></p>
+            <CertificatRadiation eleve_id=depart.eleve_id/>
             <ul class="pile">
                 {depart.lignes.into_iter().map(|l| view! { <Ligne depart=id ligne=l recharger=recharger/> }).collect_view()}
             </ul>

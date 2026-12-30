@@ -12,7 +12,7 @@ use ent_types::edt_s2::{
     DelegationDto, RapportMasseDto, ResultatExceptionDto, SemaineEdtDto,
 };
 use http_body_util::BodyExt;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -150,12 +150,10 @@ async fn edt_routes_conflits_remplacement_masse_delegations_et_isolation() {
     )
     .await;
     assert_eq!(st, StatusCode::OK, "{txt}");
-    assert!(
-        serde_json::from_str::<CreneauEnregistreDto>(&txt)
-            .unwrap()
-            .creneau
-            .is_none()
-    );
+    assert!(serde_json::from_str::<CreneauEnregistreDto>(&txt)
+        .unwrap()
+        .creneau
+        .is_none());
     let (st, _) = appel(
         &app,
         "POST",
@@ -213,11 +211,10 @@ async fn edt_routes_conflits_remplacement_masse_delegations_et_isolation() {
     assert_eq!(st, StatusCode::OK, "{txt}");
     let sem: SemaineEdtDto = serde_json::from_str(&txt).unwrap();
     assert_eq!(sem.lundi, lundi);
-    assert!(
-        sem.seances
-            .iter()
-            .any(|s| s.creneau_id == cr_id && s.statut == "prevue" && s.jour == jour(1))
-    );
+    assert!(sem
+        .seances
+        .iter()
+        .any(|s| s.creneau_id == cr_id && s.statut == "prevue" && s.jour == jour(1)));
     let (st, _) = appel(&app, "GET", "/edt/semaine?cible=lune", dir, None).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
     let (st, _) = appel(
@@ -317,12 +314,10 @@ async fn edt_routes_conflits_remplacement_masse_delegations_et_isolation() {
         .iter()
         .find(|l| l.absence.id == abs_id)
         .expect("absence listée");
-    assert!(
-        ligne
-            .seances
-            .iter()
-            .any(|s| s.creneau_id == cr_id && s.statut == "prevue")
-    );
+    assert!(ligne
+        .seances
+        .iter()
+        .any(|s| s.creneau_id == cr_id && s.statut == "prevue"));
     assert!(
         !txt.contains("confidentiel"),
         "le motif de l'absence ne sort jamais"
@@ -566,12 +561,10 @@ async fn edt_routes_conflits_remplacement_masse_delegations_et_isolation() {
     let delegue_token = cast.profs[1].token.as_str();
     let (st, txt) = appel(&app, "GET", "/delegations/mes", delegue_token, None).await;
     assert_eq!(st, StatusCode::OK, "{txt}");
-    assert!(
-        serde_json::from_str::<Vec<DelegationDto>>(&txt)
-            .unwrap()
-            .iter()
-            .any(|d| d.id == dl.id)
-    );
+    assert!(serde_json::from_str::<Vec<DelegationDto>>(&txt)
+        .unwrap()
+        .iter()
+        .any(|d| d.id == dl.id));
     let (st, txt) = appel(
         &app,
         "GET",

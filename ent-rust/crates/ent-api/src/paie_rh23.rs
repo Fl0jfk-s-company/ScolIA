@@ -21,8 +21,14 @@ type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/rh/engagements/{id}/regimes", post(h_rh_proposer_regime_a).get(h_rh_regimes_engagement_a))
-        .route("/rh/regimes/{id}/confirmation", post(h_rh_confirmer_regime_a))
+        .route(
+            "/rh/engagements/{id}/regimes",
+            post(h_rh_proposer_regime_a).get(h_rh_regimes_engagement_a),
+        )
+        .route(
+            "/rh/regimes/{id}/confirmation",
+            post(h_rh_confirmer_regime_a),
+        )
         .route("/rh/regimes/{id}/changement", post(h_rh_changer_regime_a))
         .route("/rh/regimes/a-revoir", get(h_rh_regimes_a_revoir_a))
         .route("/rh/regimes/effectifs", get(h_rh_effectifs_par_regime_a))
@@ -31,7 +37,10 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
     r
 }
 
@@ -44,14 +53,7 @@ async fn h_rh_proposer_regime_a(
 ) -> Res<(StatusCode, Json<RegimeEngagementDto>)> {
     let maintenant = Utc::now();
     st.ent
-        .rh_proposer_regime_a(
-            s.etablissement_id,
-            s.user_id,
-            &s.role,
-            id,
-            &b,
-            maintenant,
-        )
+        .rh_proposer_regime_a(s.etablissement_id, s.user_id, &s.role, id, &b, maintenant)
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
@@ -64,12 +66,7 @@ async fn h_rh_regimes_engagement_a(
     Path(id): Path<Uuid>,
 ) -> Res<Json<Vec<RegimeEngagementDto>>> {
     st.ent
-        .rh_regimes_engagement_a(
-            s.etablissement_id,
-            s.user_id,
-            &s.role,
-            id,
-        )
+        .rh_regimes_engagement_a(s.etablissement_id, s.user_id, &s.role, id)
         .await
         .map(Json)
         .map_err(map_db)
@@ -83,13 +80,7 @@ async fn h_rh_confirmer_regime_a(
 ) -> Res<Json<RegimeEngagementDto>> {
     let maintenant = Utc::now();
     st.ent
-        .rh_confirmer_regime_a(
-            s.etablissement_id,
-            s.user_id,
-            &s.role,
-            id,
-            maintenant,
-        )
+        .rh_confirmer_regime_a(s.etablissement_id, s.user_id, &s.role, id, maintenant)
         .await
         .map(Json)
         .map_err(map_db)
@@ -104,14 +95,7 @@ async fn h_rh_changer_regime_a(
 ) -> Res<(StatusCode, Json<RegimeEngagementDto>)> {
     let maintenant = Utc::now();
     st.ent
-        .rh_changer_regime_a(
-            s.etablissement_id,
-            s.user_id,
-            &s.role,
-            id,
-            &b,
-            maintenant,
-        )
+        .rh_changer_regime_a(s.etablissement_id, s.user_id, &s.role, id, &b, maintenant)
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
         .map_err(map_db)
@@ -178,11 +162,7 @@ async fn h_rh_mes_engagements_a(
 ) -> Res<Json<Vec<MonEngagementDto>>> {
     let aujourdhui = domain_eleve::horloge::jour_paris();
     st.ent
-        .rh_mes_engagements_a(
-            s.etablissement_id,
-            s.user_id,
-            q.au.unwrap_or(aujourdhui),
-        )
+        .rh_mes_engagements_a(s.etablissement_id, s.user_id, q.au.unwrap_or(aujourdhui))
         .await
         .map(Json)
         .map_err(map_db)

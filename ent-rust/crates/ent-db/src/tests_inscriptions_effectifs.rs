@@ -84,3 +84,22 @@ async fn echeance_de_reinscription_passee() {
         assert_eq!(etat, attendu);
     }
 }
+
+/// I9 : pas de certificat de radiation tant qu'aucun départ n'est enregistré.
+#[tokio::test]
+async fn radiation_refusee_sans_depart() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let mut tx = ent.pool().begin().await.unwrap();
+    let r = ent
+        .donnees_attestation(
+            &mut tx,
+            cast.etablissement_id,
+            cast.eleve_lea_id,
+            domain_eleve::today_utc(),
+            &crate::documents::CERTIFICAT_RADIATION,
+        )
+        .await;
+    assert!(matches!(r, Err(EntDbError::Refus(..))));
+}

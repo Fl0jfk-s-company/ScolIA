@@ -31,11 +31,17 @@ pub fn routes() -> Router<AppState> {
         .route("/portail/session", get(session_portail))
         .route("/portail/resume", get(resume))
         .route("/portail/alerte/en-securite", post(en_securite))
-        .route("/portail/preferences", get(preferences).put(preferences_ecrire))
+        .route(
+            "/portail/preferences",
+            get(preferences).put(preferences_ecrire),
+        )
         .route("/portail/langue", get(langue))
         .route("/portail/etablissements", get(etablissements))
         .route("/portail/rappels", get(rappels).post(rappel_creer))
-        .route("/portail/rappels/{id}", put(rappel_modifier).delete(rappel_supprimer))
+        .route(
+            "/portail/rappels/{id}",
+            put(rappel_modifier).delete(rappel_supprimer),
+        )
         .route("/portail/modeles/{profil}", get(modele).put(modele_ecrire))
         .route("/portail/voir-comme/{profil}", get(voir_comme))
         .route("/portail/liens", get(liens).put(liens_ecrire))
@@ -66,7 +72,10 @@ struct Affichage {
 
 /// Heure de l'établissement, outre-mer compris.
 async fn maintenant(s: &AppState, se: &EntSession) -> Res<chrono::NaiveDateTime> {
-    s.ent.maintenant_etablissement(se.etablissement_id).await.map_err(map_db)
+    s.ent
+        .maintenant_etablissement(se.etablissement_id)
+        .await
+        .map_err(map_db)
 }
 
 async fn aujourdhui(
@@ -146,10 +155,14 @@ async fn session_portail(
         prevue_le,
     });
     // Un bandeau illisible ne doit jamais empêcher d'entrer.
-    let service = s.ent.bandeau_service(se.etablissement_id).await.unwrap_or_else(|e| {
-        tracing::warn!(error = %e, "état du service non lu");
-        None
-    });
+    let service = s
+        .ent
+        .bandeau_service(se.etablissement_id)
+        .await
+        .unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "état du service non lu");
+            None
+        });
     Ok(Json(SessionPortail {
         droite_a_gauche: droite_a_gauche(&langue),
         langue,
@@ -164,7 +177,12 @@ async fn session_portail(
 
 async fn resume(State(s): State<AppState>, se: EntSession) -> Res<Json<ResumePortail>> {
     s.ent
-        .portail_resume(se.etablissement_id, se.user_id, &se.role, maintenant(&s, &se).await?)
+        .portail_resume(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            maintenant(&s, &se).await?,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -387,7 +405,11 @@ async fn poste_declarer(
     State(s): State<AppState>,
     se: EntSession,
     Json(b): Json<CreerPostePartage>,
-) -> Res<(StatusCode, [(HeaderName, HeaderValue); 1], Json<PostePartage>)> {
+) -> Res<(
+    StatusCode,
+    [(HeaderName, HeaderValue); 1],
+    Json<PostePartage>,
+)> {
     let (poste, jeton) = s
         .ent
         .portail_poste_declarer(se.etablissement_id, se.user_id, &se.role, &b)
@@ -396,9 +418,17 @@ async fn poste_declarer(
     let cookie = format!(
         "{COOKIE_POSTE}={jeton}; Path=/; Max-Age=34560000; HttpOnly; Secure; SameSite=Strict"
     );
-    let cookie = HeaderValue::from_str(&cookie)
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "poste non enregistré".to_string()))?;
-    Ok((StatusCode::CREATED, [(header::SET_COOKIE, cookie)], Json(poste)))
+    let cookie = HeaderValue::from_str(&cookie).map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "poste non enregistré".to_string(),
+        )
+    })?;
+    Ok((
+        StatusCode::CREATED,
+        [(header::SET_COOKIE, cookie)],
+        Json(poste),
+    ))
 }
 
 async fn poste_retirer(

@@ -13,14 +13,14 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
 use ent_db::discipline_d9::{
-    AccuseSignalement, AutreSituation, Consigne, EloignementVue, InformationFamille, MonSignalement, OuvrirSituation,
-    PoserEloignement, PoserProtection, ProtectionVue, SignalementVue, Signaler, SituationDetail, SituationFamille,
-    SituationVue,
+    AccuseSignalement, AutreSituation, Consigne, EloignementVue, InformationFamille,
+    MonSignalement, OuvrirSituation, PoserEloignement, PoserProtection, ProtectionVue,
+    SignalementVue, Signaler, SituationDetail, SituationFamille, SituationVue,
 };
 use ent_db::EntDbError;
 use ent_discipline::{
-    CadreSignalement, DestinataireTransmission, EtapeSituation, IssueSituation, LienSituation, NatureSituation,
-    PorteeEloignement, RoleSituation, SourceSignalement, TypeProtection,
+    CadreSignalement, DestinataireTransmission, EtapeSituation, IssueSituation, LienSituation,
+    NatureSituation, PorteeEloignement, RoleSituation, SourceSignalement, TypeProtection,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -41,31 +41,64 @@ pub fn routes() -> Router<AppState> {
         .route("/discipline/situations", get(situations).post(ouvrir))
         .route("/discipline/situations/{id}", get(situation))
         .route("/discipline/situations/{id}/personnes", post(designer))
-        .route("/discipline/situations/personnes/{id}/retrait", post(retirer_personne))
-        .route("/discipline/situations/{id}/referents", post(ajouter_referent))
-        .route("/discipline/situations/{id}/referents/{uid}/retrait", post(retirer_referent))
+        .route(
+            "/discipline/situations/personnes/{id}/retrait",
+            post(retirer_personne),
+        )
+        .route(
+            "/discipline/situations/{id}/referents",
+            post(ajouter_referent),
+        )
+        .route(
+            "/discipline/situations/{id}/referents/{uid}/retrait",
+            post(retirer_referent),
+        )
         .route("/discipline/situations/{id}/etapes", post(prevoir_etape))
-        .route("/discipline/situations/{id}/etapes/faite", post(faire_etape))
-        .route("/discipline/situations/{id}/faits-etablis", post(faits_etablis))
+        .route(
+            "/discipline/situations/{id}/etapes/faite",
+            post(faire_etape),
+        )
+        .route(
+            "/discipline/situations/{id}/faits-etablis",
+            post(faits_etablis),
+        )
         .route("/discipline/situations/{id}/suites", post(lier_suite))
-        .route("/discipline/situations/{id}/transmissions", post(transmettre))
-        .route("/discipline/situations/{id}/famille-non-informee", post(famille_non_informee))
-        .route("/discipline/situations/{id}/information-famille", post(informer_famille))
+        .route(
+            "/discipline/situations/{id}/transmissions",
+            post(transmettre),
+        )
+        .route(
+            "/discipline/situations/{id}/famille-non-informee",
+            post(famille_non_informee),
+        )
+        .route(
+            "/discipline/situations/{id}/information-famille",
+            post(informer_famille),
+        )
         .route("/discipline/situations/{id}/cloture", post(clore))
         .route("/discipline/situations/{id}/point-suivi", post(point_suivi))
-        .route("/discipline/situations/{id}/auteurs/{eleve}/autres", get(autres))
+        .route(
+            "/discipline/situations/{id}/auteurs/{eleve}/autres",
+            get(autres),
+        )
         // Éloignements et protection (DIS-254, DIS-305, DIS-308)
         .route("/discipline/eloignements", post(eloigner))
         .route("/discipline/eloignements/{id}/levee", post(lever))
         .route("/discipline/eleves/{id}/consignes", get(consignes))
         .route("/discipline/protections", post(proteger))
-        .route("/discipline/protections/{id}/fin", post(terminer_protection))
+        .route(
+            "/discipline/protections/{id}/fin",
+            post(terminer_protection),
+        )
         // Famille de l'élève cible (DIS-255)
         .route("/discipline/famille/eleves/{id}/situations", get(famille))
 }
 
 fn code_inconnu(champ: &str) -> (StatusCode, String) {
-    (StatusCode::UNPROCESSABLE_ENTITY, format!("{champ} : valeur inconnue"))
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        format!("{champ} : valeur inconnue"),
+    )
 }
 
 fn lire<T>(champ: &str, code: &str, parse: fn(&str) -> Option<T>) -> Res<T> {
@@ -109,8 +142,11 @@ struct SignalerEntree {
     temoin: bool,
 }
 
-async fn signaler(State(st): State<AppState>, s: EntSession, Json(e): Json<SignalerEntree>)
-    -> Res<(StatusCode, Json<AccuseSignalement>)> {
+async fn signaler(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(e): Json<SignalerEntree>,
+) -> Res<(StatusCode, Json<AccuseSignalement>)> {
     let cmd = Signaler {
         nature: lire("nature", &e.nature, NatureSituation::parse)?,
         cadre: lire("cadre", &e.cadre, CadreSignalement::parse)?,
@@ -119,21 +155,53 @@ async fn signaler(State(st): State<AppState>, s: EntSession, Json(e): Json<Signa
         anonyme: e.anonyme,
         temoin: e.temoin,
     };
-    cree(st.ent.discipline_signaler_for_actor(s.etablissement_id, s.user_id, &s.role, cmd).await)
+    cree(
+        st.ent
+            .discipline_signaler_for_actor(s.etablissement_id, s.user_id, &s.role, cmd)
+            .await,
+    )
 }
 
-async fn mes_signalements(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<MonSignalement>>> {
-    json(st.ent.discipline_mes_signalements_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+async fn mes_signalements(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<MonSignalement>>> {
+    json(
+        st.ent
+            .discipline_mes_signalements_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await,
+    )
 }
 
-async fn signalements(State(st): State<AppState>, s: EntSession, Query(q): Query<TousQuery>)
-    -> Res<Json<Vec<SignalementVue>>> {
-    json(st.ent.discipline_signalements_for_actor(s.etablissement_id, s.user_id, &s.role, q.tous).await)
+async fn signalements(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(q): Query<TousQuery>,
+) -> Res<Json<Vec<SignalementVue>>> {
+    json(
+        st.ent
+            .discipline_signalements_for_actor(s.etablissement_id, s.user_id, &s.role, q.tous)
+            .await,
+    )
 }
 
-async fn non_fonde(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(e): Json<MotifEntree>)
-    -> Res<StatusCode> {
-    vide(st.ent.discipline_signalement_non_fonde_for_actor(s.etablissement_id, s.user_id, &s.role, id, &e.motif).await)
+async fn non_fonde(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(e): Json<MotifEntree>,
+) -> Res<StatusCode> {
+    vide(
+        st.ent
+            .discipline_signalement_non_fonde_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                &e.motif,
+            )
+            .await,
+    )
 }
 
 // ── Situations ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -158,8 +226,11 @@ fn vrai() -> bool {
     true
 }
 
-async fn ouvrir(State(st): State<AppState>, s: EntSession, Json(e): Json<OuvrirEntree>)
-    -> Res<(StatusCode, Json<SituationDetail>)> {
+async fn ouvrir(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(e): Json<OuvrirEntree>,
+) -> Res<(StatusCode, Json<SituationDetail>)> {
     let cmd = OuvrirSituation {
         signalement_id: e.signalement_id,
         source: lire("source", &e.source, SourceSignalement::parse)?,
@@ -170,7 +241,11 @@ async fn ouvrir(State(st): State<AppState>, s: EntSession, Json(e): Json<OuvrirE
         auteurs: e.auteurs,
         temoins: e.temoins,
     };
-    cree(st.ent.discipline_ouvrir_situation_for_actor(s.etablissement_id, s.user_id, &s.role, cmd).await)
+    cree(
+        st.ent
+            .discipline_ouvrir_situation_for_actor(s.etablissement_id, s.user_id, &s.role, cmd)
+            .await,
+    )
 }
 
 #[derive(Deserialize, Default)]
@@ -179,13 +254,28 @@ struct ClosesQuery {
     closes: bool,
 }
 
-async fn situations(State(st): State<AppState>, s: EntSession, Query(q): Query<ClosesQuery>)
-    -> Res<Json<Vec<SituationVue>>> {
-    json(st.ent.discipline_situations_for_actor(s.etablissement_id, s.user_id, &s.role, q.closes).await)
+async fn situations(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(q): Query<ClosesQuery>,
+) -> Res<Json<Vec<SituationVue>>> {
+    json(
+        st.ent
+            .discipline_situations_for_actor(s.etablissement_id, s.user_id, &s.role, q.closes)
+            .await,
+    )
 }
 
-async fn situation(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<SituationDetail>> {
-    json(st.ent.discipline_situation_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+async fn situation(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<SituationDetail>> {
+    json(
+        st.ent
+            .discipline_situation_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await,
+    )
 }
 
 #[derive(Deserialize)]
@@ -199,16 +289,43 @@ struct IdSortie {
     id: Uuid,
 }
 
-async fn designer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(e): Json<PersonneEntree>)
-    -> Res<(StatusCode, Json<IdSortie>)> {
+async fn designer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(e): Json<PersonneEntree>,
+) -> Res<(StatusCode, Json<IdSortie>)> {
     let role = lire("role", &e.role, RoleSituation::parse)?;
-    cree(st.ent.discipline_situation_designer_for_actor(s.etablissement_id, s.user_id, &s.role, id, e.eleve_id, role)
-        .await
-        .map(|id| IdSortie { id }))
+    cree(
+        st.ent
+            .discipline_situation_designer_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                e.eleve_id,
+                role,
+            )
+            .await
+            .map(|id| IdSortie { id }),
+    )
 }
 
-async fn retirer_personne(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
-    vide(st.ent.discipline_situation_retirer_personne_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+async fn retirer_personne(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    vide(
+        st.ent
+            .discipline_situation_retirer_personne_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+            )
+            .await,
+    )
 }
 
 #[derive(Deserialize)]
@@ -216,16 +333,42 @@ struct ReferentEntree {
     user_id: Uuid,
 }
 
-async fn ajouter_referent(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(e): Json<ReferentEntree>)
-    -> Res<(StatusCode, Json<IdSortie>)> {
-    cree(st.ent.discipline_situation_ajouter_referent_for_actor(s.etablissement_id, s.user_id, &s.role, id, e.user_id)
-        .await
-        .map(|id| IdSortie { id }))
+async fn ajouter_referent(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(e): Json<ReferentEntree>,
+) -> Res<(StatusCode, Json<IdSortie>)> {
+    cree(
+        st.ent
+            .discipline_situation_ajouter_referent_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                e.user_id,
+            )
+            .await
+            .map(|id| IdSortie { id }),
+    )
 }
 
-async fn retirer_referent(State(st): State<AppState>, s: EntSession, Path((id, uid)): Path<(Uuid, Uuid)>)
-    -> Res<StatusCode> {
-    vide(st.ent.discipline_situation_retirer_referent_for_actor(s.etablissement_id, s.user_id, &s.role, id, uid).await)
+async fn retirer_referent(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path((id, uid)): Path<(Uuid, Uuid)>,
+) -> Res<StatusCode> {
+    vide(
+        st.ent
+            .discipline_situation_retirer_referent_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                uid,
+            )
+            .await,
+    )
 }
 
 #[derive(Deserialize)]
@@ -234,12 +377,26 @@ struct PrevoirEtapeEntree {
     prevue_le: NaiveDate,
 }
 
-async fn prevoir_etape(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>,
-                       Json(e): Json<PrevoirEtapeEntree>) -> Res<(StatusCode, Json<IdSortie>)> {
+async fn prevoir_etape(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(e): Json<PrevoirEtapeEntree>,
+) -> Res<(StatusCode, Json<IdSortie>)> {
     let etape = lire("etape", &e.etape, EtapeSituation::parse)?;
-    cree(st.ent.discipline_situation_prevoir_etape_for_actor(s.etablissement_id, s.user_id, &s.role, id, etape, e.prevue_le)
-        .await
-        .map(|id| IdSortie { id }))
+    cree(
+        st.ent
+            .discipline_situation_prevoir_etape_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                etape,
+                e.prevue_le,
+            )
+            .await
+            .map(|id| IdSortie { id }),
+    )
 }
 
 #[derive(Deserialize)]
@@ -248,11 +405,25 @@ struct FaireEtapeEntree {
     note: Option<String>,
 }
 
-async fn faire_etape(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(e): Json<FaireEtapeEntree>)
-    -> Res<Json<SituationDetail>> {
+async fn faire_etape(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(e): Json<FaireEtapeEntree>,
+) -> Res<Json<SituationDetail>> {
     let etape = lire("etape", &e.etape, EtapeSituation::parse)?;
-    json(st.ent.discipline_situation_faire_etape_for_actor(s.etablissement_id, s.user_id, &s.role, id, etape,
-                                                           e.note.as_deref()).await)
+    json(
+        st.ent
+            .discipline_situation_faire_etape_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                etape,
+                e.note.as_deref(),
+            )
+            .await,
+    )
 }
 
 #[derive(Deserialize)]
@@ -260,9 +431,23 @@ struct FaitsEntree {
     le: NaiveDate,
 }
 
-async fn faits_etablis(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(e): Json<FaitsEntree>)
-    -> Res<Json<SituationDetail>> {
-    json(st.ent.discipline_situation_faits_etablis_for_actor(s.etablissement_id, s.user_id, &s.role, id, e.le).await)
+async fn faits_etablis(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(e): Json<FaitsEntree>,
+) -> Res<Json<SituationDetail>> {
+    json(
+        st.ent
+            .discipline_situation_faits_etablis_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                e.le,
+            )
+            .await,
+    )
 }
 
 #[derive(Deserialize)]
@@ -272,11 +457,26 @@ struct SuiteEntree {
     eleve_id: Uuid,
 }
 
-async fn lier_suite(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(e): Json<SuiteEntree>)
-    -> Res<Json<SituationDetail>> {
+async fn lier_suite(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(e): Json<SuiteEntree>,
+) -> Res<Json<SituationDetail>> {
     let nature = lire("nature", &e.nature, LienSituation::parse)?;
-    json(st.ent.discipline_situation_lier_suite_for_actor(s.etablissement_id, s.user_id, &s.role, id, nature, e.objet_id,
-                                                          e.eleve_id).await)
+    json(
+        st.ent
+            .discipline_situation_lier_suite_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                nature,
+                e.objet_id,
+                e.eleve_id,
+            )
+            .await,
+    )
 }
 
 #[derive(Deserialize)]
@@ -287,16 +487,50 @@ struct TransmissionEntree {
     note: Option<String>,
 }
 
-async fn transmettre(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(e): Json<TransmissionEntree>)
-    -> Res<Json<SituationDetail>> {
-    let dest = lire("destinataire", &e.destinataire, DestinataireTransmission::parse)?;
-    json(st.ent.discipline_transmettre_situation_for_actor(s.etablissement_id, s.user_id, &s.role, id, dest,
-        e.transmise_le, e.reference.as_deref(), e.note.as_deref()).await)
+async fn transmettre(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(e): Json<TransmissionEntree>,
+) -> Res<Json<SituationDetail>> {
+    let dest = lire(
+        "destinataire",
+        &e.destinataire,
+        DestinataireTransmission::parse,
+    )?;
+    json(
+        st.ent
+            .discipline_transmettre_situation_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                dest,
+                e.transmise_le,
+                e.reference.as_deref(),
+                e.note.as_deref(),
+            )
+            .await,
+    )
 }
 
-async fn famille_non_informee(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>,
-                              Json(e): Json<MotifEntree>) -> Res<StatusCode> {
-    vide(st.ent.discipline_famille_non_informee_for_actor(s.etablissement_id, s.user_id, &s.role, id, &e.motif).await)
+async fn famille_non_informee(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(e): Json<MotifEntree>,
+) -> Res<StatusCode> {
+    vide(
+        st.ent
+            .discipline_famille_non_informee_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                &e.motif,
+            )
+            .await,
+    )
 }
 
 #[derive(Deserialize)]
@@ -304,9 +538,23 @@ struct EleveEntree {
     eleve_id: Uuid,
 }
 
-async fn informer_famille(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(e): Json<EleveEntree>)
-    -> Res<Json<InformationFamille>> {
-    json(st.ent.discipline_informer_famille_cible_for_actor(s.etablissement_id, s.user_id, &s.role, id, e.eleve_id).await)
+async fn informer_famille(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(e): Json<EleveEntree>,
+) -> Res<Json<InformationFamille>> {
+    json(
+        st.ent
+            .discipline_informer_famille_cible_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                e.eleve_id,
+            )
+            .await,
+    )
 }
 
 #[derive(Deserialize)]
@@ -316,20 +564,56 @@ struct ClotureEntree {
     point_suivi_le: NaiveDate,
 }
 
-async fn clore(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(e): Json<ClotureEntree>)
-    -> Res<Json<SituationDetail>> {
+async fn clore(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(e): Json<ClotureEntree>,
+) -> Res<Json<SituationDetail>> {
     let issue = lire("issue", &e.issue, IssueSituation::parse)?;
-    json(st.ent.discipline_clore_situation_for_actor(s.etablissement_id, s.user_id, &s.role, id, issue, &e.bilan,
-                                                     e.point_suivi_le).await)
+    json(
+        st.ent
+            .discipline_clore_situation_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                issue,
+                &e.bilan,
+                e.point_suivi_le,
+            )
+            .await,
+    )
 }
 
-async fn point_suivi(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
-    vide(st.ent.discipline_point_suivi_fait_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+async fn point_suivi(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    vide(
+        st.ent
+            .discipline_point_suivi_fait_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await,
+    )
 }
 
-async fn autres(State(st): State<AppState>, s: EntSession, Path((id, eleve)): Path<(Uuid, Uuid)>)
-    -> Res<Json<Vec<AutreSituation>>> {
-    json(st.ent.discipline_autres_situations_auteur_for_actor(s.etablissement_id, s.user_id, &s.role, id, eleve).await)
+async fn autres(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path((id, eleve)): Path<(Uuid, Uuid)>,
+) -> Res<Json<Vec<AutreSituation>>> {
+    json(
+        st.ent
+            .discipline_autres_situations_auteur_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                eleve,
+            )
+            .await,
+    )
 }
 
 // ── Éloignements et protection ─────────────────────────────────────────────────────────────────────────────
@@ -344,8 +628,11 @@ struct EloignerEntree {
     fin: Option<NaiveDate>,
 }
 
-async fn eloigner(State(st): State<AppState>, s: EntSession, Json(e): Json<EloignerEntree>)
-    -> Res<(StatusCode, Json<EloignementVue>)> {
+async fn eloigner(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(e): Json<EloignerEntree>,
+) -> Res<(StatusCode, Json<EloignementVue>)> {
     let cmd = PoserEloignement {
         situation_id: e.situation_id,
         eleve_x: e.eleve_x,
@@ -354,16 +641,42 @@ async fn eloigner(State(st): State<AppState>, s: EntSession, Json(e): Json<Eloig
         debut: e.debut,
         fin: e.fin,
     };
-    cree(st.ent.discipline_poser_eloignement_for_actor(s.etablissement_id, s.user_id, &s.role, cmd).await)
+    cree(
+        st.ent
+            .discipline_poser_eloignement_for_actor(s.etablissement_id, s.user_id, &s.role, cmd)
+            .await,
+    )
 }
 
-async fn lever(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(e): Json<MotifEntree>)
-    -> Res<StatusCode> {
-    vide(st.ent.discipline_lever_eloignement_for_actor(s.etablissement_id, s.user_id, &s.role, id, &e.motif).await)
+async fn lever(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(e): Json<MotifEntree>,
+) -> Res<StatusCode> {
+    vide(
+        st.ent
+            .discipline_lever_eloignement_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                &e.motif,
+            )
+            .await,
+    )
 }
 
-async fn consignes(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<Consigne>>> {
-    json(st.ent.discipline_consignes_eleve_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+async fn consignes(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<Consigne>>> {
+    json(
+        st.ent
+            .discipline_consignes_eleve_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await,
+    )
 }
 
 #[derive(Deserialize)]
@@ -379,8 +692,11 @@ struct ProtegerEntree {
     fin: Option<NaiveDate>,
 }
 
-async fn proteger(State(st): State<AppState>, s: EntSession, Json(e): Json<ProtegerEntree>)
-    -> Res<(StatusCode, Json<ProtectionVue>)> {
+async fn proteger(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(e): Json<ProtegerEntree>,
+) -> Res<(StatusCode, Json<ProtectionVue>)> {
     let cmd = PoserProtection {
         situation_id: e.situation_id,
         eleve_id: e.eleve_id,
@@ -391,7 +707,11 @@ async fn proteger(State(st): State<AppState>, s: EntSession, Json(e): Json<Prote
         debut: e.debut,
         fin: e.fin,
     };
-    cree(st.ent.discipline_poser_protection_for_actor(s.etablissement_id, s.user_id, &s.role, cmd).await)
+    cree(
+        st.ent
+            .discipline_poser_protection_for_actor(s.etablissement_id, s.user_id, &s.role, cmd)
+            .await,
+    )
 }
 
 #[derive(Deserialize)]
@@ -399,13 +719,35 @@ struct FinEntree {
     fin: NaiveDate,
 }
 
-async fn terminer_protection(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(e): Json<FinEntree>)
-    -> Res<StatusCode> {
-    vide(st.ent.discipline_terminer_protection_for_actor(s.etablissement_id, s.user_id, &s.role, id, e.fin).await)
+async fn terminer_protection(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(e): Json<FinEntree>,
+) -> Res<StatusCode> {
+    vide(
+        st.ent
+            .discipline_terminer_protection_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                e.fin,
+            )
+            .await,
+    )
 }
 
-async fn famille(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<SituationFamille>>> {
-    json(st.ent.discipline_situations_famille_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+async fn famille(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<SituationFamille>>> {
+    json(
+        st.ent
+            .discipline_situations_famille_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await,
+    )
 }
 
 #[cfg(test)]
@@ -441,12 +783,21 @@ mod tests {
             situation_id: None,
         };
         let lu: t::SignalementDto = aller_retour(&signalement);
-        assert_eq!((lu.cadre.as_str(), lu.anonyme, lu.signalant_nom), ("en_ligne", true, None));
-        let lu: t::AccuseSignalementDto =
-            aller_retour(&AccuseSignalement { numero: "SG-1".into(), recu_le: instant, texte: "Merci".into() });
+        assert_eq!(
+            (lu.cadre.as_str(), lu.anonyme, lu.signalant_nom),
+            ("en_ligne", true, None)
+        );
+        let lu: t::AccuseSignalementDto = aller_retour(&AccuseSignalement {
+            numero: "SG-1".into(),
+            recu_le: instant,
+            texte: "Merci".into(),
+        });
         assert_eq!(lu.numero, "SG-1");
-        let lu: t::MonSignalementDto =
-            aller_retour(&MonSignalement { numero: "SG-1".into(), nature: "menace".into(), recu_le: instant });
+        let lu: t::MonSignalementDto = aller_retour(&MonSignalement {
+            numero: "SG-1".into(),
+            nature: "menace".into(),
+            recu_le: instant,
+        });
         assert_eq!(lu.nature, "menace");
         let situation = SituationVue {
             id,
@@ -466,7 +817,10 @@ mod tests {
             cree_le: instant,
         };
         let lu: t::SituationDto = aller_retour(&situation);
-        assert_eq!((lu.protocole.as_str(), lu.faits_etablis_le), ("phare", Some(jour)));
+        assert_eq!(
+            (lu.protocole.as_str(), lu.faits_etablis_le),
+            ("phare", Some(jour))
+        );
         let protection = ProtectionVue {
             id,
             eleve_id: id,
@@ -478,7 +832,10 @@ mod tests {
             fin: None,
         };
         let json = serde_json::to_value(&protection).unwrap();
-        assert!(json.get("type").is_some(), "le champ « type » garde son nom dans le JSON");
+        assert!(
+            json.get("type").is_some(),
+            "le champ « type » garde son nom dans le JSON"
+        );
         let lu: t::ProtectionDto = aller_retour(&protection);
         assert_eq!(lu.type_mesure, "adulte_referent");
         let eloignement = EloignementVue {
@@ -506,11 +863,28 @@ mod tests {
                 debut: instant,
                 fin: None,
             }],
-            referents: vec![ReferentVue { id, user_id: id, nom: Some("Claire Durand".into()), debut: instant, fin: None }],
-            etapes: vec![EtapeVue { id, etape: "evaluation".into(), prevue_le: Some(jour), faite_le: None, note: None }],
+            referents: vec![ReferentVue {
+                id,
+                user_id: id,
+                nom: Some("Claire Durand".into()),
+                debut: instant,
+                fin: None,
+            }],
+            etapes: vec![EtapeVue {
+                id,
+                etape: "evaluation".into(),
+                prevue_le: Some(jour),
+                faite_le: None,
+                note: None,
+            }],
             protections: vec![protection],
             eloignements: vec![eloignement],
-            liens: vec![LienVue { id, nature: "procedure".into(), objet_id: id, eleve_id: id }],
+            liens: vec![LienVue {
+                id,
+                nature: "procedure".into(),
+                objet_id: id,
+                eleve_id: id,
+            }],
             transmissions: vec![TransmissionVue {
                 id,
                 destinataire: "procureur".into(),
@@ -522,10 +896,19 @@ mod tests {
         };
         let lu: t::SituationDetailDto = aller_retour(&detail);
         assert_eq!(
-            (lu.personnes.len(), lu.referents.len(), lu.etapes.len(), lu.protections.len(), lu.eloignements.len()),
+            (
+                lu.personnes.len(),
+                lu.referents.len(),
+                lu.etapes.len(),
+                lu.protections.len(),
+                lu.eloignements.len()
+            ),
             (1, 1, 1, 1, 1)
         );
-        assert_eq!((lu.liens.len(), lu.transmissions.len(), lu.suites_dues.len()), (1, 1, 1));
+        assert_eq!(
+            (lu.liens.len(), lu.transmissions.len(), lu.suites_dues.len()),
+            (1, 1, 1)
+        );
         let lu: t::ConsigneDto = aller_retour(&Consigne {
             autre_eleve_id: id,
             autre_eleve: "Léo Petit".into(),
@@ -547,11 +930,17 @@ mod tests {
             numero: "HA-2026-001".into(),
             prise_en_charge: true,
             close: false,
-            mesures: vec![MesureFamille { libelle: "Adulte référent".into(), debut: jour, fin: None }],
+            mesures: vec![MesureFamille {
+                libelle: "Adulte référent".into(),
+                debut: jour,
+                fin: None,
+            }],
         });
         assert_eq!(lu.mesures.len(), 1);
-        let lu: t::InformationFamilleDto =
-            aller_retour(&InformationFamille { texte: "Nous vous informons…".into(), etape_id: id });
+        let lu: t::InformationFamilleDto = aller_retour(&InformationFamille {
+            texte: "Nous vous informons…".into(),
+            etape_id: id,
+        });
         assert_eq!(lu.texte, "Nous vous informons…");
         let lu: t::IdDto = aller_retour(&IdSortie { id });
         assert_eq!(lu.id, id);
@@ -582,18 +971,34 @@ mod tests {
             auteurs: vec![],
             temoins: vec![],
         });
-        assert_eq!((e.protocole_phare, e.referents.len(), e.cibles.len()), (false, 1, 1));
-        let e: PersonneEntree = aller_retour(&t::PersonneBody { eleve_id: id, role: "cible".into() });
+        assert_eq!(
+            (e.protocole_phare, e.referents.len(), e.cibles.len()),
+            (false, 1, 1)
+        );
+        let e: PersonneEntree = aller_retour(&t::PersonneBody {
+            eleve_id: id,
+            role: "cible".into(),
+        });
         assert_eq!(e.role, "cible");
         let e: ReferentEntree = aller_retour(&t::ReferentBody { user_id: id });
         assert_eq!(e.user_id, id);
-        let e: PrevoirEtapeEntree = aller_retour(&t::PrevoirEtapeBody { etape: "evaluation".into(), prevue_le: jour });
+        let e: PrevoirEtapeEntree = aller_retour(&t::PrevoirEtapeBody {
+            etape: "evaluation".into(),
+            prevue_le: jour,
+        });
         assert_eq!(e.prevue_le, jour);
-        let e: FaireEtapeEntree = aller_retour(&t::FaireEtapeBody { etape: "evaluation".into(), note: Some("n".into()) });
+        let e: FaireEtapeEntree = aller_retour(&t::FaireEtapeBody {
+            etape: "evaluation".into(),
+            note: Some("n".into()),
+        });
         assert_eq!(e.note.as_deref(), Some("n"));
         let e: FaitsEntree = aller_retour(&t::FaitsEtablisBody { le: jour });
         assert_eq!(e.le, jour);
-        let e: SuiteEntree = aller_retour(&t::SuiteBody { nature: "procedure".into(), objet_id: id, eleve_id: id });
+        let e: SuiteEntree = aller_retour(&t::SuiteBody {
+            nature: "procedure".into(),
+            objet_id: id,
+            eleve_id: id,
+        });
         assert_eq!(e.nature, "procedure");
         let e: TransmissionEntree = aller_retour(&t::TransmissionBody {
             destinataire: "procureur".into(),
@@ -604,8 +1009,11 @@ mod tests {
         assert_eq!(e.reference.as_deref(), Some("R"));
         let e: EleveEntree = aller_retour(&t::EleveBody { eleve_id: id });
         assert_eq!(e.eleve_id, id);
-        let e: ClotureEntree =
-            aller_retour(&t::ClotureBody { issue: "resolue".into(), bilan: "b".into(), point_suivi_le: jour });
+        let e: ClotureEntree = aller_retour(&t::ClotureBody {
+            issue: "resolue".into(),
+            bilan: "b".into(),
+            point_suivi_le: jour,
+        });
         assert_eq!(e.issue, "resolue");
         let e: EloignerEntree = aller_retour(&t::EloignerBody {
             situation_id: id,
@@ -635,7 +1043,12 @@ mod tests {
 
     #[test]
     fn un_code_inconnu_est_un_422() {
-        assert_eq!(lire("nature", "libre", NatureSituation::parse).unwrap_err().0, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            lire("nature", "libre", NatureSituation::parse)
+                .unwrap_err()
+                .0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
         assert!(lire("nature", "harcelement", NatureSituation::parse).is_ok());
     }
 }

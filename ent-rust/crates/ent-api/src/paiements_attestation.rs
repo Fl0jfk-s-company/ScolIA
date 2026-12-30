@@ -28,11 +28,23 @@ struct Filtre {
     foyer_id: Uuid,
 }
 
-async fn lister(State(s): State<AppState>, se: EntSession, Query(f): Query<Filtre>) -> Res<Json<Vec<AttestationDto>>> {
-    s.ent.attestations_for_actor(se.etablissement_id, se.user_id, &se.role, f.foyer_id).await.map(Json).map_err(map_db)
+async fn lister(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(f): Query<Filtre>,
+) -> Res<Json<Vec<AttestationDto>>> {
+    s.ent
+        .attestations_for_actor(se.etablissement_id, se.user_id, &se.role, f.foyer_id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn delivrer(State(s): State<AppState>, se: EntSession, Json(d): Json<AttestationDemande>) -> Res<(StatusCode, Json<AttestationDto>)> {
+async fn delivrer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(d): Json<AttestationDemande>,
+) -> Res<(StatusCode, Json<AttestationDto>)> {
     s.ent
         .attestation_delivrer_for_actor(se.etablissement_id, se.user_id, &se.role, &d)
         .await
@@ -40,10 +52,25 @@ async fn delivrer(State(s): State<AppState>, se: EntSession, Json(d): Json<Attes
         .map_err(map_db)
 }
 
-async fn lire(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<AttestationDto>> {
-    s.ent.attestation_for_actor(se.etablissement_id, se.user_id, &se.role, id).await.map(Json).map_err(map_db)
+async fn lire(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<AttestationDto>> {
+    s.ent
+        .attestation_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn mes_attestations(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<AttestationDto>>> {
-    s.ent.mes_attestations(se.etablissement_id, se.user_id).await.map(Json).map_err(map_db)
+async fn mes_attestations(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<Vec<AttestationDto>>> {
+    s.ent
+        .mes_attestations(se.etablissement_id, se.user_id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }

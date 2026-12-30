@@ -37,7 +37,10 @@ pub fn routes() -> Router<AppState> {
         .route("/stages/dossiers/{id}/evaluation/demande", post(demander))
         .route("/stages/dossiers/{id}/evaluation/validation", post(valider))
         .route("/stages/mes-conventions/{id}/alerte", post(alerter))
-        .route("/stages/dossiers/{id}/abri", get(abri).post(abri_declencher))
+        .route(
+            "/stages/dossiers/{id}/abri",
+            get(abri).post(abri_declencher),
+        )
         .route("/stages/dossiers/{id}/abri/message", post(abri_prevenir))
         .route("/stages/dossiers/{id}/abri/levee", post(abri_lever))
         .route("/stages/abri/reglages", get(abri_reglages).put(abri_regler))

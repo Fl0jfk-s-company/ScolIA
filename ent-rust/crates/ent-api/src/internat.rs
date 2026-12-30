@@ -48,7 +48,10 @@ pub fn routes() -> Router<AppState> {
             post(poser_interdiction_contact),
         )
         .route("/internat/plan", get(plan))
-        .route("/internat/parametres", get(parametres).put(modifier_parametres))
+        .route(
+            "/internat/parametres",
+            get(parametres).put(modifier_parametres),
+        )
         .merge(crate::internat_nuit::routes())
         .merge(crate::internat_sorties::routes())
         .merge(crate::internat_vie::routes())

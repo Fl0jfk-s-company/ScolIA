@@ -29,7 +29,10 @@ pub fn routes() -> Router<AppState> {
                 .layer(DefaultBodyLimit::max(LOGO_OCTETS_MAX / 3 * 4 + 4096)),
         )
         .route("/documents/identite/apercu", get(apercu))
-        .route("/documents/elimination", get(elimination_lire).put(elimination_regler))
+        .route(
+            "/documents/elimination",
+            get(elimination_lire).put(elimination_regler),
+        )
 }
 
 fn acteur(se: &EntSession) -> Acteur<'_> {
@@ -156,7 +159,10 @@ struct EliminationCorps {
     actif: bool,
 }
 
-async fn elimination_lire(State(s): State<AppState>, se: EntSession) -> Res<Json<EliminationCorps>> {
+async fn elimination_lire(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<EliminationCorps>> {
     let actif = s
         .ent
         .documents_elimination_active(se.etablissement_id, se.user_id, &se.role)

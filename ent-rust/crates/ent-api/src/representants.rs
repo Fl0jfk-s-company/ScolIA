@@ -134,10 +134,7 @@ async fn retirer_publication(
     )
 }
 
-async fn designations(
-    State(st): State<AppState>,
-    s: EntSession,
-) -> Res<Json<Vec<DesignationRep>>> {
+async fn designations(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<DesignationRep>>> {
     json(
         st.ent
             .representants_classe_liste(s.etablissement_id, s.user_id, &s.role)
@@ -182,11 +179,7 @@ async fn retirer_designation(
 }
 
 async fn mes_votes(State(st): State<AppState>, s: EntSession) -> Res<Json<VoteSeanceEtat>> {
-    json(
-        st.ent
-            .mes_votes_seance(s.etablissement_id, s.user_id)
-            .await,
-    )
+    json(st.ent.mes_votes_seance(s.etablissement_id, s.user_id).await)
 }
 
 async fn suivi(

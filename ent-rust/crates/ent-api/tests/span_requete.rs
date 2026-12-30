@@ -64,8 +64,14 @@ async fn span_de_requete_sans_query_ni_uri_brute() {
     assert_eq!(res.status(), StatusCode::OK);
 
     let sortie = String::from_utf8(tampon.0.lock().unwrap().clone()).unwrap();
-    assert!(!sortie.contains("SECRET-DE-RESET"), "query dans le journal : {sortie}");
-    assert!(!sortie.contains("Nom-Eleve"), "query dans le journal : {sortie}");
+    assert!(
+        !sortie.contains("SECRET-DE-RESET"),
+        "query dans le journal : {sortie}"
+    );
+    assert!(
+        !sortie.contains("Nom-Eleve"),
+        "query dans le journal : {sortie}"
+    );
     let ligne = sortie
         .lines()
         .find(|l| l.contains("finished processing request"))
@@ -74,5 +80,7 @@ async fn span_de_requete_sans_query_ni_uri_brute() {
     assert_eq!(v["span"]["methode"], "GET");
     assert_eq!(v["span"]["route"], "/health");
     assert_eq!(v["span"]["request_id"], "req-span-1");
-    assert!(v["status"].is_number() || v["fields"]["status"].is_number() || ligne.contains("status"));
+    assert!(
+        v["status"].is_number() || v["fields"]["status"].is_number() || ligne.contains("status")
+    );
 }

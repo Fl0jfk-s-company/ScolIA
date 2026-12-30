@@ -31,7 +31,10 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/accueil/remises", get(remises).post(remettre))
         .route("/accueil/visites/{id}/depart", post(depart))
-        .route("/accueil/alerte", get(alerte_ouverte).post(declencher_alerte))
+        .route(
+            "/accueil/alerte",
+            get(alerte_ouverte).post(declencher_alerte),
+        )
         .route("/accueil/alerte/{id}/lever", post(lever_alerte))
         .route("/accueil/alerte/{id}/confirmer", post(confirmer_alerte))
         .route("/accueil/alerte/presents", get(presents_alerte))
@@ -39,7 +42,10 @@ pub fn routes() -> Router<AppState> {
         .route("/accueil/main-courante", get(mc_jour).post(mc_noter))
         .route("/accueil/main-courante/a-suivre", get(mc_a_suivre))
         .route("/accueil/main-courante/historique", get(mc_historique))
-        .route("/accueil/main-courante/reglage", get(mc_reglage).put(mc_regler))
+        .route(
+            "/accueil/main-courante/reglage",
+            get(mc_reglage).put(mc_regler),
+        )
         .route("/accueil/main-courante/{id}/correction", post(mc_corriger))
         .route("/accueil/main-courante/{id}/suite", post(mc_suivre))
 }
@@ -231,13 +237,24 @@ async fn confirmer_alerte(
 ) -> Res<StatusCode> {
     let confirmee = s
         .ent
-        .confirmer_alerte_a(se.etablissement_id, se.user_id, &se.role, id, b.confirmation.as_deref(), Utc::now())
+        .confirmer_alerte_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            b.confirmation.as_deref(),
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     reponse_confirmation(confirmee)
 }
 
-async fn lever_alerte(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<AlerteDto>> {
+async fn lever_alerte(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<AlerteDto>> {
     Ok(Json(
         s.ent
             .lever_alerte_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
@@ -246,7 +263,10 @@ async fn lever_alerte(State(s): State<AppState>, se: EntSession, Path(id): Path<
     ))
 }
 
-async fn alerte_ouverte(State(s): State<AppState>, se: EntSession) -> Res<axum::response::Response> {
+async fn alerte_ouverte(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<axum::response::Response> {
     let a = s
         .ent
         .alerte_ouverte_a(se.etablissement_id, se.user_id, &se.role)
@@ -255,7 +275,10 @@ async fn alerte_ouverte(State(s): State<AppState>, se: EntSession) -> Res<axum::
     Ok(sans_cache(a))
 }
 
-async fn presents_alerte(State(s): State<AppState>, se: EntSession) -> Res<axum::response::Response> {
+async fn presents_alerte(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<axum::response::Response> {
     let p = s
         .ent
         .presents_alerte_a(se.etablissement_id, se.user_id, &se.role, Utc::now())
@@ -308,7 +331,14 @@ async fn mc_corriger(
 ) -> Res<(StatusCode, Json<McEntreeDto>)> {
     let e = s
         .ent
-        .corriger_main_courante_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now())
+        .corriger_main_courante_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            &b,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(e)))
@@ -322,7 +352,14 @@ async fn mc_suivre(
 ) -> Res<(StatusCode, Json<McEntreeDto>)> {
     let e = s
         .ent
-        .suivre_main_courante_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now())
+        .suivre_main_courante_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            &b,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(e)))

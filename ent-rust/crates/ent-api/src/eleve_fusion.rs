@@ -80,11 +80,19 @@ fn ligne_dto(l: &LigneApercu) -> dto::LigneApercuDto {
 }
 
 fn conflit_dto(c: &ConflitFusion) -> dto::ConflitFusionDto {
-    dto::ConflitFusionDto { table: c.table.clone(), cle: c.cle.clone(), domaine: c.domaine.clone() }
+    dto::ConflitFusionDto {
+        table: c.table.clone(),
+        cle: c.cle.clone(),
+        domaine: c.domaine.clone(),
+    }
 }
 
 fn conflit_depuis(c: dto::ConflitFusionDto) -> ConflitFusion {
-    ConflitFusion { table: c.table, cle: c.cle, domaine: c.domaine }
+    ConflitFusion {
+        table: c.table,
+        cle: c.cle,
+        domaine: c.domaine,
+    }
 }
 
 fn avertissement_code(a: AvertissementFusion) -> &'static str {
@@ -128,7 +136,11 @@ fn apercu_dto(a: &ApercuFusion) -> dto::ApercuFusionDto {
         lignes: a.lignes.iter().map(ligne_dto).collect(),
         conflits: a.conflits.iter().map(conflit_dto).collect(),
         differences: a.differences.iter().map(|d| (*d).to_string()).collect(),
-        avertissements: a.avertissements.iter().map(|w| avertissement_code(*w).to_string()).collect(),
+        avertissements: a
+            .avertissements
+            .iter()
+            .map(|w| avertissement_code(*w).to_string())
+            .collect(),
         possible: a.possible,
     }
 }
@@ -150,7 +162,12 @@ async fn lister_doublons(
     session.require_staff()?;
     let l = state
         .ent
-        .doublons_pour_acteur(&session.role, session.etablissement_id, session.user_id, q.limite.unwrap_or(100))
+        .doublons_pour_acteur(
+            &session.role,
+            session.etablissement_id,
+            session.user_id,
+            q.limite.unwrap_or(100),
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(l.iter().map(doublon_dto).collect()))
@@ -231,7 +248,11 @@ async fn fusionner(
                 conserve_id: b.conserve_id,
                 motif_code: b.motif_code,
                 motif: b.motif,
-                conflits_acquittes: b.conflits_acquittes.into_iter().map(conflit_depuis).collect(),
+                conflits_acquittes: b
+                    .conflits_acquittes
+                    .into_iter()
+                    .map(conflit_depuis)
+                    .collect(),
                 acteur: session.user_id,
             },
         )
@@ -240,7 +261,10 @@ async fn fusionner(
     Ok(match r {
         ResultatFusion::Faite(f) => (
             StatusCode::CREATED,
-            Json(dto::ResultatFusionDto { fusion: Some(fusion_dto(&f)), conflits_a_resoudre: Vec::new() }),
+            Json(dto::ResultatFusionDto {
+                fusion: Some(fusion_dto(&f)),
+                conflits_a_resoudre: Vec::new(),
+            }),
         ),
         ResultatFusion::ConflitsAResoudre(c) => (
             StatusCode::CONFLICT,
@@ -261,7 +285,12 @@ async fn lister_fusions(
     session.require_staff()?;
     let l = state
         .ent
-        .fusions_pour_acteur(&session.role, session.etablissement_id, session.user_id, q.limite.unwrap_or(50))
+        .fusions_pour_acteur(
+            &session.role,
+            session.etablissement_id,
+            session.user_id,
+            q.limite.unwrap_or(50),
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(l.iter().map(fusion_dto).collect()))
@@ -277,13 +306,21 @@ async fn annuler_fusion(
     session.require_staff()?;
     let r = state
         .ent
-        .defusionner_eleves_pour_acteur(&session.role, session.etablissement_id, session.user_id, fusion_id)
+        .defusionner_eleves_pour_acteur(
+            &session.role,
+            session.etablissement_id,
+            session.user_id,
+            fusion_id,
+        )
         .await
         .map_err(map_db)?;
     Ok(match r {
         ResultatDefusion::Faite(f) => (
             StatusCode::OK,
-            Json(dto::ResultatDefusionDto { fusion: Some(fusion_dto(&f)), lignes_modifiees: Vec::new() }),
+            Json(dto::ResultatDefusionDto {
+                fusion: Some(fusion_dto(&f)),
+                lignes_modifiees: Vec::new(),
+            }),
         ),
         ResultatDefusion::LignesModifiees(l) => (
             StatusCode::CONFLICT,

@@ -24,10 +24,22 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
     r
 }
 
-async fn fiche(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<FicheAppel>> {
-    Ok(Json(s.ent.voyage_appel_fiche(&acteur(&session), id).await.map_err(map_db)?))
+async fn fiche(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<FicheAppel>> {
+    Ok(Json(
+        s.ent
+            .voyage_appel_fiche(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }

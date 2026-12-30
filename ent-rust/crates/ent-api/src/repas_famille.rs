@@ -11,9 +11,9 @@ use ent_db::{JourRepas, ResultatReservation};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::AppState;
 use crate::auth::EntSession;
 use crate::routes::map_db;
+use crate::AppState;
 
 type Res<T> = Result<T, (StatusCode, String)>;
 

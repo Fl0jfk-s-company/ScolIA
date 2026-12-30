@@ -116,7 +116,14 @@ async fn dpo_designer(
     let a = acteur(&session);
     Ok(Json(
         s.ent
-            .designer_dpo(a.etablissement_id, a.user_id, a.role, &b.nom, &b.contact, b.externe)
+            .designer_dpo(
+                a.etablissement_id,
+                a.user_id,
+                a.role,
+                &b.nom,
+                &b.contact,
+                b.externe,
+            )
             .await
             .map_err(map_db)?,
     ))

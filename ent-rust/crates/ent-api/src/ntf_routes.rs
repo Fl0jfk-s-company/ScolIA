@@ -42,22 +42,49 @@ pub fn routes() -> Router<AppState> {
         // Urgence et crise (N10) : la direction prépare puis confirme ; chacun accuse réception de ses alertes.
         .route("/notifications/urgence", get(urgence_liste))
         .route("/notifications/urgence/modeles", get(urgence_modeles))
-        .route("/notifications/urgence/modeles/{code}", put(urgence_regler_modele))
+        .route(
+            "/notifications/urgence/modeles/{code}",
+            put(urgence_regler_modele),
+        )
         .route("/notifications/urgence/preparer", post(urgence_preparer))
-        .route("/notifications/urgence/declencher", post(urgence_declencher))
-        .route("/notifications/urgence/mes-alertes", get(urgence_mes_alertes))
+        .route(
+            "/notifications/urgence/declencher",
+            post(urgence_declencher),
+        )
+        .route(
+            "/notifications/urgence/mes-alertes",
+            get(urgence_mes_alertes),
+        )
         .route("/notifications/urgence/{id}/suivi", get(urgence_suivi))
         .route("/notifications/urgence/{id}/accuser", post(urgence_accuser))
-        .route("/notifications/urgence/{id}/confirmer", post(urgence_confirmer))
+        .route(
+            "/notifications/urgence/{id}/confirmer",
+            post(urgence_confirmer),
+        )
         // Diffusions (N9) : aperçu, confirmation, quatre yeux, annulation, arrêt, suivi, relance ; réception côté destinataire.
         .route("/notifications/diffusions", get(diffusion_liste))
         .route("/notifications/diffusions/apercu", post(diffusion_apercu))
         .route("/notifications/diffusions/recues", get(diffusions_recues))
-        .route("/notifications/diffusions/{id}/confirmer", post(diffusion_confirmer))
-        .route("/notifications/diffusions/{id}/valider", post(diffusion_valider))
-        .route("/notifications/diffusions/{id}/annuler", post(diffusion_annuler))
-        .route("/notifications/diffusions/{id}/arreter", post(diffusion_arreter))
-        .route("/notifications/diffusions/{id}/relancer", post(diffusion_relancer))
+        .route(
+            "/notifications/diffusions/{id}/confirmer",
+            post(diffusion_confirmer),
+        )
+        .route(
+            "/notifications/diffusions/{id}/valider",
+            post(diffusion_valider),
+        )
+        .route(
+            "/notifications/diffusions/{id}/annuler",
+            post(diffusion_annuler),
+        )
+        .route(
+            "/notifications/diffusions/{id}/arreter",
+            post(diffusion_arreter),
+        )
+        .route(
+            "/notifications/diffusions/{id}/relancer",
+            post(diffusion_relancer),
+        )
         .route("/notifications/diffusions/{id}/suivi", get(diffusion_suivi))
         .route("/notifications/diffusions/{id}/lire", post(diffusion_lire))
         .merge(crate::ntf_pilotage_routes::routes())
@@ -292,12 +319,23 @@ async fn urgence_declencher(
 ) -> Res<Json<UrgenceVue>> {
     let vue = s
         .ent
-        .ntf_urgence_declencher_for_actor(se.etablissement_id, se.user_id, &se.role, b.preparation_id)
+        .ntf_urgence_declencher_for_actor(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            b.preparation_id,
+        )
         .await
         .map_err(map_db)?;
     // L'alerte est partie : la confirmation ne sert plus qu'au journal, elle ne la retarde ni ne la bloque.
     s.ent
-        .ntf_urgence_journaliser(se.etablissement_id, se.user_id, &se.role, &vue, b.confirmation.as_deref())
+        .ntf_urgence_journaliser(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            &vue,
+            b.confirmation.as_deref(),
+        )
         .await;
     Ok(Json(vue))
 }
@@ -311,7 +349,14 @@ async fn urgence_confirmer(
 ) -> Res<StatusCode> {
     let confirmee = s
         .ent
-        .ntf_urgence_confirmer(se.etablissement_id, se.user_id, &se.role, id, b.confirmation.as_deref(), chrono::Utc::now())
+        .ntf_urgence_confirmer(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            b.confirmation.as_deref(),
+            chrono::Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     reponse_confirmation(confirmee)
@@ -333,7 +378,10 @@ async fn urgence_suivi(
     }
 }
 
-async fn urgence_mes_alertes(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<MonAlerte>>> {
+async fn urgence_mes_alertes(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<Vec<MonAlerte>>> {
     s.ent
         .ntf_urgence_mes_alertes(se.etablissement_id, se.user_id)
         .await
@@ -352,7 +400,9 @@ async fn urgence_accuser(
     Path(id): Path<Uuid>,
     body: Option<Json<AccuserBody>>,
 ) -> Res<StatusCode> {
-    let canal = body.and_then(|Json(b)| b.canal).unwrap_or_else(|| "inapp".into());
+    let canal = body
+        .and_then(|Json(b)| b.canal)
+        .unwrap_or_else(|| "inapp".into());
     match s
         .ent
         .ntf_urgence_accuser(se.etablissement_id, se.user_id, id, &canal)
@@ -368,7 +418,10 @@ async fn urgence_accuser(
 // Droits : `notifications.diffuser` (composer, confirmer, annuler, arrêter, relancer, suivre : ses diffusions) et
 // `notifications.diffusion.valider` (quatre yeux, voir toutes les diffusions). « Reçues » et « lire » : la session seule.
 
-async fn diffusion_liste(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<DiffusionVue>>> {
+async fn diffusion_liste(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<Vec<DiffusionVue>>> {
     s.ent
         .ntf_diffusion_liste_for_actor(se.etablissement_id, se.user_id, &se.role)
         .await
@@ -401,7 +454,13 @@ async fn diffusion_confirmer(
     Json(b): Json<ConfirmerBody>,
 ) -> Res<Json<DiffusionVue>> {
     s.ent
-        .ntf_diffusion_confirmer_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b.empreinte)
+        .ntf_diffusion_confirmer_for_actor(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            &b.empreinte,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -471,7 +530,10 @@ async fn diffusion_suivi(
     }
 }
 
-async fn diffusions_recues(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<DiffusionRecue>>> {
+async fn diffusions_recues(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<Vec<DiffusionRecue>>> {
     s.ent
         .ntf_diffusions_recues(se.etablissement_id, se.user_id)
         .await
@@ -499,8 +561,8 @@ async fn diffusion_lire(
 mod tests_contrat_mobile {
     use chrono::TimeZone;
     use ent_db::ntf::diffusion_db::{DiffusionVue, SuiviDiffusion};
-    use uuid::Uuid;
     use std::path::PathBuf;
+    use uuid::Uuid;
 
     /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que le serveur sérialise.
     /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
@@ -512,14 +574,18 @@ mod tests_contrat_mobile {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
         }
-        let lu: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}"))).unwrap();
+        let lu: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")),
+        )
+        .unwrap();
         assert_eq!(lu, attendu, "fixture {nom}");
     }
 
     #[test]
     fn fixtures_messages_a_tous_identiques_aux_types() {
-        let le = chrono::Utc.with_ymd_and_hms(2026, 12, 14, 8, 30, 0).unwrap();
+        let le = chrono::Utc
+            .with_ymd_and_hms(2026, 12, 14, 8, 30, 0)
+            .unwrap();
         let d = DiffusionVue {
             id: Uuid::from_u128(1),
             titre: "Car en retard".into(),
@@ -553,12 +619,45 @@ mod tests_contrat_mobile {
             avertissements: vec![],
             remise_simulee: true,
         };
-        verifier("liste", "GET /notifications/diffusions", 200, serde_json::to_value(vec![d.clone()]).unwrap());
-        verifier("apercu", "POST /notifications/diffusions/apercu", 200, serde_json::to_value(d.clone()).unwrap());
-        verifier("confirmer", "POST /notifications/diffusions/{id}/confirmer", 200, serde_json::to_value(d.clone()).unwrap());
-        verifier("valider", "POST /notifications/diffusions/{id}/valider", 200, serde_json::to_value(d.clone()).unwrap());
-        let suivi = SuiviDiffusion { diffusion: Some(d), transmis: 235, lus: 100, non_lus: 135, exclus: 2, non_joignables: 3, relancable: true };
-        verifier("suivi", "GET /notifications/diffusions/{id}/suivi", 200, serde_json::to_value(suivi).unwrap());
+        verifier(
+            "liste",
+            "GET /notifications/diffusions",
+            200,
+            serde_json::to_value(vec![d.clone()]).unwrap(),
+        );
+        verifier(
+            "apercu",
+            "POST /notifications/diffusions/apercu",
+            200,
+            serde_json::to_value(d.clone()).unwrap(),
+        );
+        verifier(
+            "confirmer",
+            "POST /notifications/diffusions/{id}/confirmer",
+            200,
+            serde_json::to_value(d.clone()).unwrap(),
+        );
+        verifier(
+            "valider",
+            "POST /notifications/diffusions/{id}/valider",
+            200,
+            serde_json::to_value(d.clone()).unwrap(),
+        );
+        let suivi = SuiviDiffusion {
+            diffusion: Some(d),
+            transmis: 235,
+            lus: 100,
+            non_lus: 135,
+            exclus: 2,
+            non_joignables: 3,
+            relancable: true,
+        };
+        verifier(
+            "suivi",
+            "GET /notifications/diffusions/{id}/suivi",
+            200,
+            serde_json::to_value(suivi).unwrap(),
+        );
         let classe = ent_types::referentiel::ClasseDto {
             id: Uuid::from_u128(5),
             annee_id: Uuid::from_u128(6),
@@ -569,6 +668,11 @@ mod tests_contrat_mobile {
             professeur_principal_id: None,
             professeur_principal_label: None,
         };
-        verifier("classes", "GET /referentiel/classes", 200, serde_json::to_value(vec![classe]).unwrap());
+        verifier(
+            "classes",
+            "GET /referentiel/classes",
+            200,
+            serde_json::to_value(vec![classe]).unwrap(),
+        );
     }
 }

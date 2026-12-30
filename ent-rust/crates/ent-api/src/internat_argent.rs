@@ -27,8 +27,17 @@ struct ParMois {
     mois: NaiveDate,
 }
 
-async fn lire(State(s): State<AppState>, se: EntSession, Query(q): Query<ParMois>) -> Res<Json<Vec<NuitsMoisDto>>> {
-    Ok(Json(s.ent.nuits_mois_a(se.etablissement_id, se.user_id, &se.role, q.mois).await.map_err(map_db)?))
+async fn lire(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(q): Query<ParMois>,
+) -> Res<Json<Vec<NuitsMoisDto>>> {
+    Ok(Json(
+        s.ent
+            .nuits_mois_a(se.etablissement_id, se.user_id, &se.role, q.mois)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn calculer(
@@ -37,6 +46,9 @@ async fn calculer(
     Json(b): Json<NuitsMoisCalculerDto>,
 ) -> Res<Json<NuitsMoisResultatDto>> {
     Ok(Json(
-        s.ent.calculer_nuits_mois_a(se.etablissement_id, se.user_id, &se.role, &b, Utc::now()).await.map_err(map_db)?,
+        s.ent
+            .calculer_nuits_mois_a(se.etablissement_id, se.user_id, &se.role, &b, Utc::now())
+            .await
+            .map_err(map_db)?,
     ))
 }

@@ -177,12 +177,7 @@ async fn lever_pause_relance(
 ) -> Res<StatusCode> {
     state
         .ent
-        .lever_pause_relance_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            id,
-        )
+        .lever_pause_relance_for_actor(session.etablissement_id, session.user_id, &session.role, id)
         .await
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)

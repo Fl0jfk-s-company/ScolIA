@@ -20,11 +20,23 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/paiements/rtransactions", get(liste).post(enregistrer))
-        .route("/paiements/rtransactions/revocation-lot", post(revoquer_lot))
+        .route(
+            "/paiements/rtransactions/revocation-lot",
+            post(revoquer_lot),
+        )
         .route("/paiements/rtransactions/{id}", get(detail))
-        .route("/paiements/rtransactions/{id}/representation", post(representer))
-        .route("/paiements/rtransactions/{id}/enquete/preuve", post(joindre_preuve))
-        .route("/paiements/rtransactions/{id}/enquete/conclusion", post(conclure))
+        .route(
+            "/paiements/rtransactions/{id}/representation",
+            post(representer),
+        )
+        .route(
+            "/paiements/rtransactions/{id}/enquete/preuve",
+            post(joindre_preuve),
+        )
+        .route(
+            "/paiements/rtransactions/{id}/enquete/conclusion",
+            post(conclure),
+        )
         .route("/paiements/referentiel-motifs", get(referentiel))
         .route("/paiements/mes-incidents", get(mes_incidents))
 }
@@ -36,15 +48,29 @@ struct Filtre {
     nature: Option<String>,
 }
 
-async fn liste(State(s): State<AppState>, se: EntSession, Query(f): Query<Filtre>) -> Res<Json<Vec<RtransactionDto>>> {
+async fn liste(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(f): Query<Filtre>,
+) -> Res<Json<Vec<RtransactionDto>>> {
     s.ent
-        .rtransactions_for_actor(se.etablissement_id, se.user_id, &se.role, f.foyer_id, f.nature.as_deref())
+        .rtransactions_for_actor(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            f.foyer_id,
+            f.nature.as_deref(),
+        )
         .await
         .map(Json)
         .map_err(map_db)
 }
 
-async fn detail(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<RtransactionDto>> {
+async fn detail(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<RtransactionDto>> {
     s.ent
         .rtransaction_for_actor(se.etablissement_id, se.user_id, &se.role, id)
         .await
@@ -64,7 +90,11 @@ async fn enregistrer(
         .map_err(map_db)
 }
 
-async fn revoquer_lot(State(s): State<AppState>, se: EntSession, Json(b): Json<RevoquerLotBody>) -> Res<Json<RapportRevocationLotDto>> {
+async fn revoquer_lot(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<RevoquerLotBody>,
+) -> Res<Json<RapportRevocationLotDto>> {
     s.ent
         .revoquer_lot_for_actor(se.etablissement_id, se.user_id, &se.role, &b)
         .await
@@ -85,7 +115,11 @@ async fn representer(
         .map_err(map_db)
 }
 
-async fn joindre_preuve(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<RtransactionDto>> {
+async fn joindre_preuve(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<RtransactionDto>> {
     s.ent
         .joindre_preuve_enquete_for_actor(se.etablissement_id, se.user_id, &se.role, id)
         .await
@@ -110,7 +144,10 @@ async fn referentiel(_se: EntSession) -> Json<ReferentielMotifsDto> {
     Json(ent_db::paiements_rtransactions::referentiel_dto())
 }
 
-async fn mes_incidents(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<IncidentFamilleDto>>> {
+async fn mes_incidents(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<Vec<IncidentFamilleDto>>> {
     s.ent
         .incidents_famille_for_actor(se.etablissement_id, se.user_id, &se.role)
         .await

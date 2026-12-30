@@ -290,7 +290,8 @@ impl FromRequestParts<AppState> for EntSession {
             .await
             .map_err(crate::routes::map_db)?;
         let role = ent_auth::Role::parse(&info.role).unwrap_or(ent_auth::Role::Parent);
-        if let Some(r) = crate::ouverture::refus(&ouverture, role, &parts.method, parts.uri.path()) {
+        if let Some(r) = crate::ouverture::refus(&ouverture, role, &parts.method, parts.uri.path())
+        {
             return Err(r);
         }
 

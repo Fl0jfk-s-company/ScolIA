@@ -60,7 +60,13 @@ async fn responsables(State(st): State<AppState>, s: EntSession, Query(q): Query
     s.require_staff()?;
     let e = st
         .ent
-        .exporter_responsables_pour_acteur(&s.role, s.etablissement_id, s.user_id, &q.export(), q.etiquettes)
+        .exporter_responsables_pour_acteur(
+            &s.role,
+            s.etablissement_id,
+            s.user_id,
+            &q.export(),
+            q.etiquettes,
+        )
         .await
         .map_err(map_db)?;
     attachment_response_dyn(e.contenu, &e.nom, CSV)

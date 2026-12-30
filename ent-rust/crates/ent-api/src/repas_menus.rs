@@ -74,7 +74,8 @@ fn actif_par_defaut() -> bool {
 }
 
 fn saisi(b: PlatBody) -> Res<(PlatSaisi, bool)> {
-    let categorie = CategoriePlat::parse(&b.categorie).ok_or_else(|| invalide("catégorie inconnue"))?;
+    let categorie =
+        CategoriePlat::parse(&b.categorie).ok_or_else(|| invalide("catégorie inconnue"))?;
     Ok((
         PlatSaisi {
             libelle: b.libelle,
@@ -219,7 +220,13 @@ async fn poser_brouillon(
         .ok_or_else(|| invalide("option de menu inconnue"))?;
     let (menu_id, _) = s
         .ent
-        .menu_brouillon_poser_for_actor(se.etablissement_id, &se.role, b.activite_id, b.jour, &lignes)
+        .menu_brouillon_poser_for_actor(
+            se.etablissement_id,
+            &se.role,
+            b.activite_id,
+            b.jour,
+            &lignes,
+        )
         .await
         .map_err(map_db)?;
     Ok(Json(menu_id))

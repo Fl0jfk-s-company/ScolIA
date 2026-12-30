@@ -14,8 +14,7 @@ use axum::{Json, Router};
 use chrono::{DateTime, NaiveDate, Utc};
 use ent_db::discipline_d1::{
     CategorieFait, DeclarerIncidentD1, IncidentDeLEleve, IncidentDeclare, IncidentVue, LigneFile,
-    Observation, PersonneDeclaree, ProfilDiscipline, RapportAttendu,
-    TexteFamilleVue,
+    Observation, PersonneDeclaree, ProfilDiscipline, RapportAttendu, TexteFamilleVue,
 };
 use ent_db::ClientSession;
 use ent_discipline::{

@@ -21,9 +21,22 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn lister(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<AutomatismeDto>>> {
-    s.ent.automatismes_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+    s.ent
+        .automatismes_for_actor(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn regler(State(s): State<AppState>, se: EntSession, Path(code): Path<String>, Json(b): Json<ReglerAutomatismeBody>) -> Res<StatusCode> {
-    s.ent.regler_automatisme_for_actor(se.etablissement_id, se.user_id, &se.role, &code, &b).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+async fn regler(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(code): Path<String>,
+    Json(b): Json<ReglerAutomatismeBody>,
+) -> Res<StatusCode> {
+    s.ent
+        .regler_automatisme_for_actor(se.etablissement_id, se.user_id, &se.role, &code, &b)
+        .await
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(map_db)
 }

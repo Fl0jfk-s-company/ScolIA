@@ -63,7 +63,9 @@ async fn postbac_http_sans_session_et_sans_droit() {
         (
             "POST",
             "/postbac/unites".into(),
-            Some(json!({ "nature": "section_bts", "code": "BTS1", "libelle": "BTS", "du": "2026-09-01" })),
+            Some(
+                json!({ "nature": "section_bts", "code": "BTS1", "libelle": "BTS", "du": "2026-09-01" }),
+            ),
         ),
         (
             "POST",
@@ -82,7 +84,11 @@ async fn postbac_http_sans_session_et_sans_droit() {
             Some(json!({ "groupe_id": id, "nature": "apprentis" })),
         ),
         ("DELETE", format!("/postbac/sous-publics/{id}"), None),
-        ("GET", format!("/postbac/unites/{id}/periodisation?{annee}"), None),
+        (
+            "GET",
+            format!("/postbac/unites/{id}/periodisation?{annee}"),
+            None,
+        ),
         (
             "POST",
             format!("/postbac/unites/{id}/periodisation"),

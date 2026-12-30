@@ -45,7 +45,10 @@ pub async fn lancer(args: &[String]) -> i32 {
             ent.referentiel_communes_charger(&fichier, &version, &source)
                 .await
         }
-        "pays" => ent.referentiel_pays_charger(&fichier, &version, &source).await,
+        "pays" => {
+            ent.referentiel_pays_charger(&fichier, &version, &source)
+                .await
+        }
         "adresses" => {
             ent.referentiel_adresses_charger(&fichier, &version, &source)
                 .await

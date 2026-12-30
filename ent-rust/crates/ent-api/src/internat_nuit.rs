@@ -29,8 +29,14 @@ pub fn routes() -> Router<AppState> {
         .route("/internat/nuits/{nuit}/attendu", get(attendu))
         .route("/internat/nuits/{nuit}/effectif", get(effectif))
         .route("/internat/nuits/{nuit}/transmission", post(transmettre))
-        .route("/internat/nuits-exceptionnelles", post(poser_nuit_exceptionnelle))
-        .route("/internat/nuits-exceptionnelles/{id}/annulation", post(annuler_nuit_exceptionnelle))
+        .route(
+            "/internat/nuits-exceptionnelles",
+            post(poser_nuit_exceptionnelle),
+        )
+        .route(
+            "/internat/nuits-exceptionnelles/{id}/annulation",
+            post(annuler_nuit_exceptionnelle),
+        )
         .route("/internat/retraits", post(poser_retrait))
         .route("/internat/retraits/{id}/annulation", post(annuler_retrait))
         .route("/internat/listes", get(listes).post(creer_liste))
@@ -87,7 +93,11 @@ struct LimiteQuery {
     limite: Option<i64>,
 }
 
-async fn attendu(State(s): State<AppState>, se: EntSession, Path(nuit): Path<NaiveDate>) -> Res<Json<AttenduDto>> {
+async fn attendu(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(nuit): Path<NaiveDate>,
+) -> Res<Json<AttenduDto>> {
     let nuit = nuit_bornee(nuit)?;
     Ok(Json(
         s.ent
@@ -97,7 +107,11 @@ async fn attendu(State(s): State<AppState>, se: EntSession, Path(nuit): Path<Nai
     ))
 }
 
-async fn effectif(State(s): State<AppState>, se: EntSession, Path(nuit): Path<NaiveDate>) -> Res<Json<EffectifRepasDto>> {
+async fn effectif(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(nuit): Path<NaiveDate>,
+) -> Res<Json<EffectifRepasDto>> {
     let nuit = nuit_bornee(nuit)?;
     Ok(Json(
         s.ent
@@ -120,12 +134,24 @@ async fn transmettre(
         None
     } else {
         serde_json::from_slice::<TransmissionSaisieDto>(&corps)
-            .map_err(|e| (StatusCode::BAD_REQUEST, format!("corps JSON invalide : {e}")))?
+            .map_err(|e| {
+                (
+                    StatusCode::BAD_REQUEST,
+                    format!("corps JSON invalide : {e}"),
+                )
+            })?
             .motif_rectification
     };
     Ok(Json(
         s.ent
-            .transmettre_matin_a(se.etablissement_id, se.user_id, &se.role, nuit, motif.as_deref(), Utc::now())
+            .transmettre_matin_a(
+                se.etablissement_id,
+                se.user_id,
+                &se.role,
+                nuit,
+                motif.as_deref(),
+                Utc::now(),
+            )
             .await
             .map_err(map_db)?,
     ))
@@ -144,7 +170,11 @@ async fn poser_nuit_exceptionnelle(
     Ok((StatusCode::CREATED, Json(r)))
 }
 
-async fn annuler_nuit_exceptionnelle(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+async fn annuler_nuit_exceptionnelle(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
     s.ent
         .annuler_nuit_exceptionnelle_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
         .await
@@ -165,7 +195,11 @@ async fn poser_retrait(
     Ok((StatusCode::CREATED, Json(r)))
 }
 
-async fn annuler_retrait(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+async fn annuler_retrait(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
     s.ent
         .annuler_retrait_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
         .await
@@ -174,7 +208,12 @@ async fn annuler_retrait(State(s): State<AppState>, se: EntSession, Path(id): Pa
 }
 
 async fn listes(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<ListeDto>>> {
-    Ok(Json(s.ent.lister_listes_a(se.etablissement_id, se.user_id, &se.role, Utc::now()).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .lister_listes_a(se.etablissement_id, se.user_id, &se.role, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn creer_liste(
@@ -205,10 +244,20 @@ async fn modifier_liste(
     ))
 }
 
-async fn appels(State(s): State<AppState>, se: EntSession, Query(q): Query<NuitQuery>) -> Res<Json<Vec<AppelDto>>> {
+async fn appels(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(q): Query<NuitQuery>,
+) -> Res<Json<Vec<AppelDto>>> {
     Ok(Json(
         s.ent
-            .lister_appels_a(se.etablissement_id, se.user_id, &se.role, nuit_bornee(q.nuit)?, Utc::now())
+            .lister_appels_a(
+                se.etablissement_id,
+                se.user_id,
+                &se.role,
+                nuit_bornee(q.nuit)?,
+                Utc::now(),
+            )
             .await
             .map_err(map_db)?,
     ))
@@ -230,7 +279,11 @@ async fn ouvrir_appel(
     Ok((StatusCode::CREATED, Json(r)))
 }
 
-async fn vue_appel(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<AppelVueDto>> {
+async fn vue_appel(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<AppelVueDto>> {
     Ok(Json(
         s.ent
             .vue_appel_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
@@ -239,7 +292,11 @@ async fn vue_appel(State(s): State<AppState>, se: EntSession, Path(id): Path<Uui
     ))
 }
 
-async fn historique(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<HistoriqueFaitDto>>> {
+async fn historique(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<HistoriqueFaitDto>>> {
     Ok(Json(
         s.ent
             .historique_appel_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
@@ -265,7 +322,14 @@ async fn pointer(
 ) -> Res<(StatusCode, Json<PointageResultatDto>)> {
     let r = s
         .ent
-        .pointer_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now())
+        .pointer_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            &b,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(r)))
@@ -279,13 +343,24 @@ async fn tous_presents(
 ) -> Res<Json<Vec<PointageResultatDto>>> {
     Ok(Json(
         s.ent
-            .tous_presents_chambre_a(se.etablissement_id, se.user_id, &se.role, id, b.chambre_id, Utc::now())
+            .tous_presents_chambre_a(
+                se.etablissement_id,
+                se.user_id,
+                &se.role,
+                id,
+                b.chambre_id,
+                Utc::now(),
+            )
             .await
             .map_err(map_db)?,
     ))
 }
 
-async fn cloturer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<ClotureResultatDto>> {
+async fn cloturer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ClotureResultatDto>> {
     Ok(Json(
         s.ent
             .cloturer_appel_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
@@ -294,7 +369,11 @@ async fn cloturer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid
     ))
 }
 
-async fn valider(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<ValidationResultatDto>> {
+async fn valider(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ValidationResultatDto>> {
     Ok(Json(
         s.ent
             .valider_appel_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
@@ -303,16 +382,30 @@ async fn valider(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>
     ))
 }
 
-async fn cas(State(s): State<AppState>, se: EntSession, Query(q): Query<NuitQuery>) -> Res<Json<Vec<CasDto>>> {
+async fn cas(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(q): Query<NuitQuery>,
+) -> Res<Json<Vec<CasDto>>> {
     Ok(Json(
         s.ent
-            .lister_cas_a(se.etablissement_id, se.user_id, &se.role, nuit_bornee(q.nuit)?, Utc::now())
+            .lister_cas_a(
+                se.etablissement_id,
+                se.user_id,
+                &se.role,
+                nuit_bornee(q.nuit)?,
+                Utc::now(),
+            )
             .await
             .map_err(map_db)?,
     ))
 }
 
-async fn cas_vue(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<CasVueDto>> {
+async fn cas_vue(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<CasVueDto>> {
     Ok(Json(
         s.ent
             .cas_vue_a(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
@@ -328,7 +421,14 @@ async fn cas_etape(
     Json(b): Json<CasEtapeSaisieDto>,
 ) -> Res<StatusCode> {
     s.ent
-        .cas_etape_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now())
+        .cas_etape_a(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            &b,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::CREATED)
@@ -342,7 +442,14 @@ async fn cas_issue(
 ) -> Res<Json<CasDto>> {
     Ok(Json(
         s.ent
-            .cas_issue_a(se.etablissement_id, se.user_id, &se.role, id, &b, Utc::now())
+            .cas_issue_a(
+                se.etablissement_id,
+                se.user_id,
+                &se.role,
+                id,
+                &b,
+                Utc::now(),
+            )
             .await
             .map_err(map_db)?,
     ))
@@ -370,10 +477,20 @@ async fn publier_procedure(
     ))
 }
 
-async fn lectures(State(s): State<AppState>, se: EntSession, Query(q): Query<LimiteQuery>) -> Res<Json<Vec<LectureSensibleDto>>> {
+async fn lectures(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(q): Query<LimiteQuery>,
+) -> Res<Json<Vec<LectureSensibleDto>>> {
     Ok(Json(
         s.ent
-            .lectures_sensibles_a(se.etablissement_id, se.user_id, &se.role, q.limite.unwrap_or(100), Utc::now())
+            .lectures_sensibles_a(
+                se.etablissement_id,
+                se.user_id,
+                &se.role,
+                q.limite.unwrap_or(100),
+                Utc::now(),
+            )
             .await
             .map_err(map_db)?,
     ))

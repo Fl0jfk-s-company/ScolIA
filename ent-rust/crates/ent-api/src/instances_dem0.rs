@@ -9,8 +9,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
 use ent_db::instances_dem0::{
-    AjouterSiege, CloreMandat, Composition, CreerInstance, InstanceVue, MandatVue, RemplacerMandat, SaisirMandat, SiegeVue,
-    TypeInstanceVue,
+    AjouterSiege, CloreMandat, Composition, CreerInstance, InstanceVue, MandatVue, RemplacerMandat,
+    SaisirMandat, SiegeVue, TypeInstanceVue,
 };
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
@@ -37,7 +37,10 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response {
-    r.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
     r
 }
 
@@ -65,41 +68,126 @@ fn jour(d: Option<NaiveDate>) -> NaiveDate {
 }
 
 async fn types(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<TypeInstanceVue>>> {
-    json(st.ent.instances_types_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+    json(
+        st.ent
+            .instances_types_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await,
+    )
 }
 
-async fn annee_courante(State(st): State<AppState>, s: EntSession) -> Res<Json<Option<ent_db::instances_dem0::AnneeCourante>>> {
-    json(st.ent.instances_annee_courante_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+async fn annee_courante(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Option<ent_db::instances_dem0::AnneeCourante>>> {
+    json(
+        st.ent
+            .instances_annee_courante_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await,
+    )
 }
 
-async fn liste(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreAnnee>) -> Res<Json<Vec<InstanceVue>>> {
-    json(st.ent.instances_liste_for_actor(s.etablissement_id, s.user_id, &s.role, f.annee).await)
+async fn liste(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltreAnnee>,
+) -> Res<Json<Vec<InstanceVue>>> {
+    json(
+        st.ent
+            .instances_liste_for_actor(s.etablissement_id, s.user_id, &s.role, f.annee)
+            .await,
+    )
 }
 
-async fn creer(State(st): State<AppState>, s: EntSession, Json(c): Json<CreerInstance>) -> Res<(StatusCode, Json<InstanceVue>)> {
-    cree(st.ent.instance_creer_for_actor(s.etablissement_id, s.user_id, &s.role, c).await)
+async fn creer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(c): Json<CreerInstance>,
+) -> Res<(StatusCode, Json<InstanceVue>)> {
+    cree(
+        st.ent
+            .instance_creer_for_actor(s.etablissement_id, s.user_id, &s.role, c)
+            .await,
+    )
 }
 
-async fn composition(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Query(f): Query<FiltreDate>) -> Res<Json<Composition>> {
-    json(st.ent.instance_composition_for_actor(s.etablissement_id, s.user_id, &s.role, id, jour(f.date)).await)
+async fn composition(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Query(f): Query<FiltreDate>,
+) -> Res<Json<Composition>> {
+    json(
+        st.ent
+            .instance_composition_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                jour(f.date),
+            )
+            .await,
+    )
 }
 
-async fn ajouter_siege(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<AjouterSiege>) -> Res<(StatusCode, Json<SiegeVue>)> {
-    cree(st.ent.instance_siege_ajouter_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
+async fn ajouter_siege(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(c): Json<AjouterSiege>,
+) -> Res<(StatusCode, Json<SiegeVue>)> {
+    cree(
+        st.ent
+            .instance_siege_ajouter_for_actor(s.etablissement_id, s.user_id, &s.role, id, c)
+            .await,
+    )
 }
 
-async fn saisir(State(st): State<AppState>, s: EntSession, Json(c): Json<SaisirMandat>) -> Res<(StatusCode, Json<MandatVue>)> {
-    cree(st.ent.mandat_saisir_for_actor(s.etablissement_id, s.user_id, &s.role, c).await)
+async fn saisir(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(c): Json<SaisirMandat>,
+) -> Res<(StatusCode, Json<MandatVue>)> {
+    cree(
+        st.ent
+            .mandat_saisir_for_actor(s.etablissement_id, s.user_id, &s.role, c)
+            .await,
+    )
 }
 
-async fn mes_mandats(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreDate>) -> Res<Json<Vec<MandatVue>>> {
-    json(st.ent.mes_mandats_for_actor(s.etablissement_id, s.user_id, jour(f.date)).await)
+async fn mes_mandats(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltreDate>,
+) -> Res<Json<Vec<MandatVue>>> {
+    json(
+        st.ent
+            .mes_mandats_for_actor(s.etablissement_id, s.user_id, jour(f.date))
+            .await,
+    )
 }
 
-async fn clore(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<CloreMandat>) -> Res<Json<MandatVue>> {
-    json(st.ent.mandat_clore_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
+async fn clore(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(c): Json<CloreMandat>,
+) -> Res<Json<MandatVue>> {
+    json(
+        st.ent
+            .mandat_clore_for_actor(s.etablissement_id, s.user_id, &s.role, id, c)
+            .await,
+    )
 }
 
-async fn remplacer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<RemplacerMandat>) -> Res<(StatusCode, Json<MandatVue>)> {
-    cree(st.ent.mandat_remplacer_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
+async fn remplacer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(c): Json<RemplacerMandat>,
+) -> Res<(StatusCode, Json<MandatVue>)> {
+    cree(
+        st.ent
+            .mandat_remplacer_for_actor(s.etablissement_id, s.user_id, &s.role, id, c)
+            .await,
+    )
 }

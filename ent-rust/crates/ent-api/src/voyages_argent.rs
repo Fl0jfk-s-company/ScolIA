@@ -11,16 +11,18 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, NaiveDate, Utc};
-use ent_db::voyages_contournement::{ContournementVue, DemandeContournement};
-use ent_db::voyages_argent_flux::{AcompteSaisie, AcompteVue, BordereauAttente, BordereauSaisie, BordereauVue};
-use ent_db::voyages_argent_v3::{
-    AideSaisie, AideVue, DecisionAide, DecisionReport, DecisionValidee, DemandeVue, InternatSynchro, ReportSaisie, ReportVue,
-    StatutDemande, AVERTISSEMENT_MOTIF,
+use ent_db::voyages_argent_flux::{
+    AcompteSaisie, AcompteVue, BordereauAttente, BordereauSaisie, BordereauVue,
 };
 use ent_db::voyages_argent_repo::{
-    AvoirVue, EtatAgrege, ExportFait, FraisSaisie, FraisVue, MaPart, NominatifVue, PaiementsVue, Reglages,
-    VersementSaisie, VersementVue,
+    AvoirVue, EtatAgrege, ExportFait, FraisSaisie, FraisVue, MaPart, NominatifVue, PaiementsVue,
+    Reglages, VersementSaisie, VersementVue,
 };
+use ent_db::voyages_argent_v3::{
+    AideSaisie, AideVue, DecisionAide, DecisionReport, DecisionValidee, DemandeVue,
+    InternatSynchro, ReportSaisie, ReportVue, StatutDemande, AVERTISSEMENT_MOTIF,
+};
+use ent_db::voyages_contournement::{ContournementVue, DemandeContournement};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -34,65 +36,168 @@ type Res<T> = Result<T, (StatusCode, String)>;
 /// Routes d'argent de V3 : une saisie illisible (montant, source, clé, motif vide) est un **422** (entité non traitable),
 /// comme les refus métier de saisie ; le reste suit la correspondance commune (403, 404, 409).
 fn map_v3(e: ent_db::EntDbError) -> (StatusCode, String) {
-    if matches!(e, ent_db::EntDbError::Domain(domain_eleve::DomainError::ValeurInvalide)) {
-        return (StatusCode::UNPROCESSABLE_ENTITY, "Saisie invalide : vérifiez le montant, la source, la clé et le motif.".to_string());
+    if matches!(
+        e,
+        ent_db::EntDbError::Domain(domain_eleve::DomainError::ValeurInvalide)
+    ) {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Saisie invalide : vérifiez le montant, la source, la clé et le motif.".to_string(),
+        );
     }
     map_db(e)
 }
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/voyages/argent/reglages", get(reglages_lire).put(reglages_definir))
-        .route("/voyages/argent/bordereaux-en-attente", get(bordereaux_en_attente))
+        .route(
+            "/voyages/argent/reglages",
+            get(reglages_lire).put(reglages_definir),
+        )
+        .route(
+            "/voyages/argent/bordereaux-en-attente",
+            get(bordereaux_en_attente),
+        )
         .route("/voyages/argent/acomptes/alertes", post(acomptes_alertes))
         .route("/voyages/{id}/argent", get(etat))
         .route("/voyages/{id}/argent/paiements", get(paiements))
         .route("/voyages/{id}/argent/mes-versements", get(famille))
         .route("/voyages/{id}/argent/synchroniser", post(synchroniser))
-        .route("/voyages/{id}/argent/versements", get(versements).post(verser))
-        .route("/voyages/{id}/argent/versements/{vid}/annulation", post(versement_annuler))
+        .route(
+            "/voyages/{id}/argent/versements",
+            get(versements).post(verser),
+        )
+        .route(
+            "/voyages/{id}/argent/versements/{vid}/annulation",
+            post(versement_annuler),
+        )
         .route("/voyages/{id}/argent/plans", post(plan_accorder))
-        .route("/voyages/{id}/argent/bordereaux", get(bordereaux).post(bordereau_saisir))
-        .route("/voyages/{id}/argent/bordereaux/{bid}/remise", post(bordereau_remettre))
-        .route("/voyages/{id}/argent/bordereaux/lignes/{lid}/pointage", post(bordereau_ligne_pointer))
-        .route("/voyages/{id}/argent/acomptes", get(acomptes).post(acompte_creer))
-        .route("/voyages/{id}/argent/acomptes/{aid}/paiement", post(acompte_payer))
-        .route("/voyages/{id}/argent/acomptes/{aid}/annulation", post(acompte_annuler))
-        .route("/voyages/{id}/argent/frais-reels", get(frais).post(frais_saisir))
-        .route("/voyages/{id}/argent/frais-reels/{fid}/annulation", post(frais_annuler))
+        .route(
+            "/voyages/{id}/argent/bordereaux",
+            get(bordereaux).post(bordereau_saisir),
+        )
+        .route(
+            "/voyages/{id}/argent/bordereaux/{bid}/remise",
+            post(bordereau_remettre),
+        )
+        .route(
+            "/voyages/{id}/argent/bordereaux/lignes/{lid}/pointage",
+            post(bordereau_ligne_pointer),
+        )
+        .route(
+            "/voyages/{id}/argent/acomptes",
+            get(acomptes).post(acompte_creer),
+        )
+        .route(
+            "/voyages/{id}/argent/acomptes/{aid}/paiement",
+            post(acompte_payer),
+        )
+        .route(
+            "/voyages/{id}/argent/acomptes/{aid}/annulation",
+            post(acompte_annuler),
+        )
+        .route(
+            "/voyages/{id}/argent/frais-reels",
+            get(frais).post(frais_saisir),
+        )
+        .route(
+            "/voyages/{id}/argent/frais-reels/{fid}/annulation",
+            post(frais_annuler),
+        )
         .route("/voyages/{id}/argent/avoirs", get(avoirs))
-        .route("/voyages/{id}/argent/avoirs/annulation-collective", post(avoirs_collectifs))
-        .route("/voyages/{id}/argent/avoirs/{aid}/decision", post(avoir_decider))
+        .route(
+            "/voyages/{id}/argent/avoirs/annulation-collective",
+            post(avoirs_collectifs),
+        )
+        .route(
+            "/voyages/{id}/argent/avoirs/{aid}/decision",
+            post(avoir_decider),
+        )
         // Lot V3 « argent relié » : aides, reports de versement, internat (socle 41).
         .route("/voyages/{id}/argent/aides", get(aides).post(aide_accorder))
-        .route("/voyages/{id}/argent/aides/{aid}/annulation", post(aide_annuler))
-        .route("/voyages/{id}/argent/reports", get(reports).post(report_effectuer))
-        .route("/voyages/{id}/argent/reports/{rid}/annulation", post(report_annuler))
-        .route("/voyages/{id}/internat/synchroniser", post(internat_synchroniser))
+        .route(
+            "/voyages/{id}/argent/aides/{aid}/annulation",
+            post(aide_annuler),
+        )
+        .route(
+            "/voyages/{id}/argent/reports",
+            get(reports).post(report_effectuer),
+        )
+        .route(
+            "/voyages/{id}/argent/reports/{rid}/annulation",
+            post(report_annuler),
+        )
+        .route(
+            "/voyages/{id}/internat/synchroniser",
+            post(internat_synchroniser),
+        )
         // D-069 : seconde validation, retour anticipé, consigne de motif.
         .route("/voyages/{id}/argent/demandes", get(demandes))
-        .route("/voyages/{id}/argent/demandes/{did}/validation", post(demande_valider))
-        .route("/voyages/{id}/argent/demandes/{did}/refus", post(demande_refuser))
+        .route(
+            "/voyages/{id}/argent/demandes/{did}/validation",
+            post(demande_valider),
+        )
+        .route(
+            "/voyages/{id}/argent/demandes/{did}/refus",
+            post(demande_refuser),
+        )
         .route("/voyages/{id}/argent/consigne-motif", get(consigne_motif))
         // V3b (Moyen 3) : contournement tracé de la règle « sortie entière » par une seconde personne libre.
-        .route("/voyages/{id}/argent/contournements", get(contournements).post(contournement_demander))
-        .route("/voyages/{id}/argent/contournements/{cid}/decision", post(contournement_decider))
-        .route("/voyages/{id}/argent/contournements/{cid}/revocation", post(contournement_revoquer))
-        .route("/voyages/{id}/participants/{pid}/retour-anticipe", post(retour_anticipe))
+        .route(
+            "/voyages/{id}/argent/contournements",
+            get(contournements).post(contournement_demander),
+        )
+        .route(
+            "/voyages/{id}/argent/contournements/{cid}/decision",
+            post(contournement_decider),
+        )
+        .route(
+            "/voyages/{id}/argent/contournements/{cid}/revocation",
+            post(contournement_revoquer),
+        )
+        .route(
+            "/voyages/{id}/participants/{pid}/retour-anticipe",
+            post(retour_anticipe),
+        )
         .route("/voyages/{id}/argent/export", post(exporter))
-        .route("/voyages/{id}/argent/nominatif", post(nominatif_ouvrir).delete(nominatif_fermer))
+        .route(
+            "/voyages/{id}/argent/nominatif",
+            post(nominatif_ouvrir).delete(nominatif_fermer),
+        )
 }
 
 async fn reglages_lire(State(s): State<AppState>, session: EntSession) -> Res<Json<Reglages>> {
-    Ok(Json(s.ent.voyages_argent_reglages(&acteur(&session)).await.map_err(map_db)?))
+    Ok(Json(
+        s.ent
+            .voyages_argent_reglages(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn reglages_definir(State(s): State<AppState>, session: EntSession, Json(b): Json<Reglages>) -> Res<Json<Reglages>> {
-    Ok(Json(s.ent.voyages_argent_reglages_definir(&acteur(&session), b).await.map_err(map_db)?))
+async fn reglages_definir(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<Reglages>,
+) -> Res<Json<Reglages>> {
+    Ok(Json(
+        s.ent
+            .voyages_argent_reglages_definir(&acteur(&session), b)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn bordereaux_en_attente(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<BordereauAttente>>> {
-    Ok(Json(s.ent.voyages_bordereaux_en_attente(&acteur(&session)).await.map_err(map_db)?))
+async fn bordereaux_en_attente(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<BordereauAttente>>> {
+    Ok(Json(
+        s.ent
+            .voyages_bordereaux_en_attente(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 #[derive(Serialize)]
@@ -101,28 +206,79 @@ struct Alertes {
 }
 
 async fn acomptes_alertes(State(s): State<AppState>, session: EntSession) -> Res<Json<Alertes>> {
-    Ok(Json(Alertes { emises: s.ent.voyages_acomptes_alertes_declencher(&acteur(&session)).await.map_err(map_db)? }))
+    Ok(Json(Alertes {
+        emises: s
+            .ent
+            .voyages_acomptes_alertes_declencher(&acteur(&session))
+            .await
+            .map_err(map_db)?,
+    }))
 }
 
-async fn etat(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<EtatAgrege>> {
-    Ok(Json(s.ent.voyage_argent_etat(&acteur(&session), id).await.map_err(map_db)?))
+async fn etat(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<EtatAgrege>> {
+    Ok(Json(
+        s.ent
+            .voyage_argent_etat(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 /// Le DTO est choisi par le serveur selon `voyages.argent` (E1) : le responsable désigné ne reçoit jamais l'échéancier.
-async fn paiements(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<PaiementsVue>> {
-    Ok(Json(s.ent.voyage_argent_paiements_vue(&acteur(&session), id).await.map_err(map_db)?))
+async fn paiements(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<PaiementsVue>> {
+    Ok(Json(
+        s.ent
+            .voyage_argent_paiements_vue(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn famille(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<MaPart>>> {
-    Ok(Json(s.ent.voyage_argent_famille(&acteur(&session), id).await.map_err(map_db)?))
+async fn famille(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<MaPart>>> {
+    Ok(Json(
+        s.ent
+            .voyage_argent_famille(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn synchroniser(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<EtatAgrege>> {
-    Ok(Json(s.ent.voyage_argent_synchroniser(&acteur(&session), id).await.map_err(map_db)?))
+async fn synchroniser(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<EtatAgrege>> {
+    Ok(Json(
+        s.ent
+            .voyage_argent_synchroniser(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
-async fn versements(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<VersementVue>>> {
-    Ok(Json(s.ent.voyage_versements(&acteur(&session), id).await.map_err(map_db)?))
+async fn versements(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<VersementVue>>> {
+    Ok(Json(
+        s.ent
+            .voyage_versements(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn verser(
@@ -131,7 +287,15 @@ async fn verser(
     Path(id): Path<Uuid>,
     Json(b): Json<VersementSaisie>,
 ) -> Res<(StatusCode, Json<VersementVue>)> {
-    Ok((StatusCode::CREATED, Json(s.ent.voyage_versement_pointer(&acteur(&session), id, b).await.map_err(map_db)?)))
+    Ok((
+        StatusCode::CREATED,
+        Json(
+            s.ent
+                .voyage_versement_pointer(&acteur(&session), id, b)
+                .await
+                .map_err(map_db)?,
+        ),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -145,7 +309,15 @@ async fn versement_annuler(
     Path((id, vid)): Path<(Uuid, Uuid)>,
     Json(b): Json<MotifBody>,
 ) -> Res<(StatusCode, Json<VersementVue>)> {
-    Ok((StatusCode::CREATED, Json(s.ent.voyage_versement_annuler(&acteur(&session), id, vid, &b.motif).await.map_err(map_db)?)))
+    Ok((
+        StatusCode::CREATED,
+        Json(
+            s.ent
+                .voyage_versement_annuler(&acteur(&session), id, vid, &b.motif)
+                .await
+                .map_err(map_db)?,
+        ),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -164,14 +336,30 @@ async fn plan_accorder(
     Json(b): Json<PlanBody>,
 ) -> Res<StatusCode> {
     s.ent
-        .voyage_plan_accorder(&acteur(&session), id, b.participant_id, b.compte_id, b.nb_echeances, b.motif.as_deref())
+        .voyage_plan_accorder(
+            &acteur(&session),
+            id,
+            b.participant_id,
+            b.compte_id,
+            b.nb_echeances,
+            b.motif.as_deref(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn bordereaux(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<BordereauVue>>> {
-    Ok(Json(s.ent.voyage_bordereaux(&acteur(&session), id).await.map_err(map_db)?))
+async fn bordereaux(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<BordereauVue>>> {
+    Ok(Json(
+        s.ent
+            .voyage_bordereaux(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn bordereau_saisir(
@@ -180,7 +368,15 @@ async fn bordereau_saisir(
     Path(id): Path<Uuid>,
     Json(b): Json<BordereauSaisie>,
 ) -> Res<(StatusCode, Json<BordereauVue>)> {
-    Ok((StatusCode::CREATED, Json(s.ent.voyage_bordereau_saisir(&acteur(&session), id, b).await.map_err(map_db)?)))
+    Ok((
+        StatusCode::CREATED,
+        Json(
+            s.ent
+                .voyage_bordereau_saisir(&acteur(&session), id, b)
+                .await
+                .map_err(map_db)?,
+        ),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -221,12 +417,26 @@ async fn bordereau_ligne_pointer(
 ) -> Res<(StatusCode, Json<VersementVue>)> {
     Ok((
         StatusCode::CREATED,
-        Json(s.ent.voyage_bordereau_ligne_pointer(&acteur(&session), id, lid, b.compte_id).await.map_err(map_db)?),
+        Json(
+            s.ent
+                .voyage_bordereau_ligne_pointer(&acteur(&session), id, lid, b.compte_id)
+                .await
+                .map_err(map_db)?,
+        ),
     ))
 }
 
-async fn acomptes(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<AcompteVue>>> {
-    Ok(Json(s.ent.voyage_acomptes(&acteur(&session), id).await.map_err(map_db)?))
+async fn acomptes(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<AcompteVue>>> {
+    Ok(Json(
+        s.ent
+            .voyage_acomptes(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn acompte_creer(
@@ -239,7 +449,13 @@ async fn acompte_creer(
         StatusCode::CREATED,
         Json(
             s.ent
-                .voyage_acompte_creer_avec(&acteur(&session), id, b.saisie, b.contournement_id, Utc::now())
+                .voyage_acompte_creer_avec(
+                    &acteur(&session),
+                    id,
+                    b.saisie,
+                    b.contournement_id,
+                    Utc::now(),
+                )
                 .await
                 .map_err(map_db)?,
         ),
@@ -297,7 +513,14 @@ async fn acompte_annuler(
     Json(b): Json<MotifContournementBody>,
 ) -> Res<StatusCode> {
     s.ent
-        .voyage_acompte_annuler_avec(&acteur(&session), id, aid, &b.motif, b.contournement_id, Utc::now())
+        .voyage_acompte_annuler_avec(
+            &acteur(&session),
+            id,
+            aid,
+            &b.motif,
+            b.contournement_id,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -316,8 +539,17 @@ struct ContournementBody {
     contournement_id: Option<Uuid>,
 }
 
-async fn frais(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<FraisVue>>> {
-    Ok(Json(s.ent.voyage_frais(&acteur(&session), id).await.map_err(map_db)?))
+async fn frais(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<FraisVue>>> {
+    Ok(Json(
+        s.ent
+            .voyage_frais(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn frais_saisir(
@@ -326,7 +558,15 @@ async fn frais_saisir(
     Path(id): Path<Uuid>,
     Json(b): Json<FraisSaisie>,
 ) -> Res<(StatusCode, Json<FraisVue>)> {
-    Ok((StatusCode::CREATED, Json(s.ent.voyage_frais_saisir(&acteur(&session), id, b).await.map_err(map_db)?)))
+    Ok((
+        StatusCode::CREATED,
+        Json(
+            s.ent
+                .voyage_frais_saisir(&acteur(&session), id, b)
+                .await
+                .map_err(map_db)?,
+        ),
+    ))
 }
 
 async fn frais_annuler(
@@ -335,12 +575,24 @@ async fn frais_annuler(
     Path((id, fid)): Path<(Uuid, Uuid)>,
     Json(b): Json<MotifBody>,
 ) -> Res<StatusCode> {
-    s.ent.voyage_frais_annuler(&acteur(&session), id, fid, &b.motif).await.map_err(map_db)?;
+    s.ent
+        .voyage_frais_annuler(&acteur(&session), id, fid, &b.motif)
+        .await
+        .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn avoirs(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<AvoirVue>>> {
-    Ok(Json(s.ent.voyage_avoirs(&acteur(&session), id).await.map_err(map_db)?))
+async fn avoirs(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<AvoirVue>>> {
+    Ok(Json(
+        s.ent
+            .voyage_avoirs(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 #[derive(Serialize)]
@@ -358,14 +610,28 @@ async fn avoirs_collectifs(
     Ok(Json(Ajoutes {
         ajoutes: s
             .ent
-            .voyage_avoirs_annulation_collective_avec(&acteur(&session), id, contournement, Utc::now())
+            .voyage_avoirs_annulation_collective_avec(
+                &acteur(&session),
+                id,
+                contournement,
+                Utc::now(),
+            )
             .await
             .map_err(map_db)?,
     }))
 }
 
-async fn contournements(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ContournementVue>>> {
-    Ok(Json(s.ent.voyage_contournements_lister(&acteur(&session), id).await.map_err(map_v3)?))
+async fn contournements(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<ContournementVue>>> {
+    Ok(Json(
+        s.ent
+            .voyage_contournements_lister(&acteur(&session), id)
+            .await
+            .map_err(map_v3)?,
+    ))
 }
 
 async fn contournement_demander(
@@ -376,7 +642,12 @@ async fn contournement_demander(
 ) -> Res<(StatusCode, Json<ContournementVue>)> {
     Ok((
         StatusCode::CREATED,
-        Json(s.ent.voyage_contournement_demander(&acteur(&session), id, b).await.map_err(map_v3)?),
+        Json(
+            s.ent
+                .voyage_contournement_demander(&acteur(&session), id, b)
+                .await
+                .map_err(map_v3)?,
+        ),
     ))
 }
 
@@ -395,7 +666,13 @@ async fn contournement_decider(
 ) -> Res<Json<ContournementVue>> {
     Ok(Json(
         s.ent
-            .voyage_contournement_decider(&acteur(&session), id, cid, b.autoriser, b.motif.as_deref())
+            .voyage_contournement_decider(
+                &acteur(&session),
+                id,
+                cid,
+                b.autoriser,
+                b.motif.as_deref(),
+            )
             .await
             .map_err(map_v3)?,
     ))
@@ -436,18 +713,40 @@ async fn avoir_decider(
     let retenir = match b.decision.as_str() {
         "retenu" => true,
         "ecarte" => false,
-        _ => return Err((StatusCode::UNPROCESSABLE_ENTITY, "décision inconnue".to_string())),
+        _ => {
+            return Err((
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "décision inconnue".to_string(),
+            ))
+        }
     };
     Ok(Json(
         s.ent
-            .voyage_avoir_decider(&acteur(&session), id, aid, retenir, b.montant_retenu.as_deref(), b.motif_code.as_deref(), &b.motif)
+            .voyage_avoir_decider(
+                &acteur(&session),
+                id,
+                aid,
+                retenir,
+                b.montant_retenu.as_deref(),
+                b.motif_code.as_deref(),
+                &b.motif,
+            )
             .await
             .map_err(map_db)?,
     ))
 }
 
-async fn exporter(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<ExportFait>> {
-    Ok(Json(s.ent.voyage_argent_export(&acteur(&session), id).await.map_err(map_db)?))
+async fn exporter(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ExportFait>> {
+    Ok(Json(
+        s.ent
+            .voyage_argent_export(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn nominatif_ouvrir(
@@ -456,18 +755,42 @@ async fn nominatif_ouvrir(
     Path(id): Path<Uuid>,
     Json(b): Json<MotifBody>,
 ) -> Res<(StatusCode, Json<NominatifVue>)> {
-    Ok((StatusCode::CREATED, Json(s.ent.voyage_nominatif_ouvrir(&acteur(&session), id, &b.motif).await.map_err(map_db)?)))
+    Ok((
+        StatusCode::CREATED,
+        Json(
+            s.ent
+                .voyage_nominatif_ouvrir(&acteur(&session), id, &b.motif)
+                .await
+                .map_err(map_db)?,
+        ),
+    ))
 }
 
-async fn nominatif_fermer(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
-    s.ent.voyage_nominatif_fermer(&acteur(&session), id).await.map_err(map_db)?;
+async fn nominatif_fermer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent
+        .voyage_nominatif_fermer(&acteur(&session), id)
+        .await
+        .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 // ───────────────────────── Lot V3 : aides, reports, internat ─────────────────────────
 
-async fn aides(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<AideVue>>> {
-    Ok(Json(s.ent.voyage_aides(&acteur(&session), id).await.map_err(map_db)?))
+async fn aides(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<AideVue>>> {
+    Ok(Json(
+        s.ent
+            .voyage_aides(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn aide_accorder(
@@ -476,7 +799,11 @@ async fn aide_accorder(
     Path(id): Path<Uuid>,
     Json(b): Json<AideSaisie>,
 ) -> Res<(StatusCode, Json<DecisionAide>)> {
-    let d = s.ent.voyage_aide_accorder(&acteur(&session), id, b).await.map_err(map_v3)?;
+    let d = s
+        .ent
+        .voyage_aide_accorder(&acteur(&session), id, b)
+        .await
+        .map_err(map_v3)?;
     // 201 quand l'aide est écrite ; 202 quand elle attend la seconde personne.
     Ok((statut_http(d.statut), Json(d)))
 }
@@ -487,11 +814,28 @@ async fn aide_annuler(
     Path((id, aid)): Path<(Uuid, Uuid)>,
     Json(b): Json<MotifBody>,
 ) -> Res<(StatusCode, Json<AideVue>)> {
-    Ok((StatusCode::CREATED, Json(s.ent.voyage_aide_annuler(&acteur(&session), id, aid, &b.motif).await.map_err(map_v3)?)))
+    Ok((
+        StatusCode::CREATED,
+        Json(
+            s.ent
+                .voyage_aide_annuler(&acteur(&session), id, aid, &b.motif)
+                .await
+                .map_err(map_v3)?,
+        ),
+    ))
 }
 
-async fn reports(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ReportVue>>> {
-    Ok(Json(s.ent.voyage_reports(&acteur(&session), id).await.map_err(map_db)?))
+async fn reports(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<ReportVue>>> {
+    Ok(Json(
+        s.ent
+            .voyage_reports(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn report_effectuer(
@@ -500,7 +844,11 @@ async fn report_effectuer(
     Path(id): Path<Uuid>,
     Json(b): Json<ReportSaisie>,
 ) -> Res<(StatusCode, Json<DecisionReport>)> {
-    let d = s.ent.voyage_report_effectuer(&acteur(&session), id, b).await.map_err(map_v3)?;
+    let d = s
+        .ent
+        .voyage_report_effectuer(&acteur(&session), id, b)
+        .await
+        .map_err(map_v3)?;
     Ok((statut_http(d.statut), Json(d)))
 }
 
@@ -510,7 +858,15 @@ async fn report_annuler(
     Path((id, rid)): Path<(Uuid, Uuid)>,
     Json(b): Json<MotifBody>,
 ) -> Res<(StatusCode, Json<ReportVue>)> {
-    Ok((StatusCode::CREATED, Json(s.ent.voyage_report_annuler(&acteur(&session), id, rid, &b.motif).await.map_err(map_v3)?)))
+    Ok((
+        StatusCode::CREATED,
+        Json(
+            s.ent
+                .voyage_report_annuler(&acteur(&session), id, rid, &b.motif)
+                .await
+                .map_err(map_v3)?,
+        ),
+    ))
 }
 
 fn statut_http(s: StatutDemande) -> StatusCode {
@@ -520,8 +876,17 @@ fn statut_http(s: StatutDemande) -> StatusCode {
     }
 }
 
-async fn demandes(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<DemandeVue>>> {
-    Ok(Json(s.ent.voyage_demandes(&acteur(&session), id).await.map_err(map_db)?))
+async fn demandes(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<DemandeVue>>> {
+    Ok(Json(
+        s.ent
+            .voyage_demandes(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn demande_valider(
@@ -529,7 +894,15 @@ async fn demande_valider(
     session: EntSession,
     Path((id, did)): Path<(Uuid, Uuid)>,
 ) -> Res<(StatusCode, Json<DecisionValidee>)> {
-    Ok((StatusCode::CREATED, Json(s.ent.voyage_demande_valider(&acteur(&session), id, did).await.map_err(map_db)?)))
+    Ok((
+        StatusCode::CREATED,
+        Json(
+            s.ent
+                .voyage_demande_valider(&acteur(&session), id, did)
+                .await
+                .map_err(map_db)?,
+        ),
+    ))
 }
 
 async fn demande_refuser(
@@ -538,7 +911,12 @@ async fn demande_refuser(
     Path((id, did)): Path<(Uuid, Uuid)>,
     Json(b): Json<MotifBody>,
 ) -> Res<Json<StatutDemande>> {
-    Ok(Json(s.ent.voyage_demande_refuser(&acteur(&session), id, did, &b.motif).await.map_err(map_v3)?))
+    Ok(Json(
+        s.ent
+            .voyage_demande_refuser(&acteur(&session), id, did, &b.motif)
+            .await
+            .map_err(map_v3)?,
+    ))
 }
 
 #[derive(serde::Serialize)]
@@ -573,9 +951,30 @@ async fn retour_anticipe(
     Path((id, pid)): Path<(Uuid, Uuid)>,
     Json(b): Json<RetourAnticipeBody>,
 ) -> Res<Json<InternatSynchro>> {
-    Ok(Json(s.ent.voyage_participant_retour_anticipe_a(&acteur(&session), id, pid, &b.motif_code, b.retour_le, Utc::now()).await.map_err(map_v3)?))
+    Ok(Json(
+        s.ent
+            .voyage_participant_retour_anticipe_a(
+                &acteur(&session),
+                id,
+                pid,
+                &b.motif_code,
+                b.retour_le,
+                Utc::now(),
+            )
+            .await
+            .map_err(map_v3)?,
+    ))
 }
 
-async fn internat_synchroniser(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<InternatSynchro>> {
-    Ok(Json(s.ent.voyage_internat_synchroniser(&acteur(&session), id).await.map_err(map_db)?))
+async fn internat_synchroniser(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<InternatSynchro>> {
+    Ok(Json(
+        s.ent
+            .voyage_internat_synchroniser(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }

@@ -10,17 +10,21 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ent_db::accords_fo8::{CampagneVue, PlanRenouvellement, RelanceBilan, ReprendreSaisie, RevueObjet, SuiviCampagne};
 use ent_db::accords::{
-    BilanReprise, DecisionDetail, DecisionSaisie, DemandeVerification, EntreeCatalogue, MaDecision, MesAccordsSujet,
-    NouvelObjet, ObjetAccord, RedactionVersion, UsageAccord, VerdictEleve, VerdictSujet, VersionAccord,
+    BilanReprise, DecisionDetail, DecisionSaisie, DemandeVerification, EntreeCatalogue, MaDecision,
+    MesAccordsSujet, NouvelObjet, ObjetAccord, RedactionVersion, UsageAccord, VerdictEleve,
+    VerdictSujet, VersionAccord,
+};
+use ent_db::accords_fo8::{
+    CampagneVue, PlanRenouvellement, RelanceBilan, ReprendreSaisie, RevueObjet, SuiviCampagne,
 };
 use ent_db::accords_guichet::{SaisieAgent, SuiviEleve};
 use ent_db::accords_signature::{ConclusionSaisie, DemandeSignatureVue};
 use ent_db::accords_traduction::{TraductionSaisie, TraductionsObjet};
 use ent_db::Acteur;
 use ent_types::accords_coherence::{
-    BilanControle, BilanDeclaration, CoherenceDto, DeclarerUsagesBody, MonUsageDto, TraiterIncoherenceBody,
+    BilanControle, BilanDeclaration, CoherenceDto, DeclarerUsagesBody, MonUsageDto,
+    TraiterIncoherenceBody,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -41,19 +45,34 @@ pub fn routes() -> Router<AppState> {
         .route("/accords/objets/{code}/desactiver", post(desactiver))
         .route("/accords/objets/{code}/signature", post(regler_signature))
         .route("/accords/objets/{code}/usages", get(usages))
-        .route("/accords/objets/{code}/versions", get(historique).post(rediger))
+        .route(
+            "/accords/objets/{code}/versions",
+            get(historique).post(rediger),
+        )
         .route("/accords/objets/{code}/versions/publier", post(publier))
-        .route("/accords/objets/{code}/versions/{numero}/relire", post(relire))
+        .route(
+            "/accords/objets/{code}/versions/{numero}/relire",
+            post(relire),
+        )
         .route("/accords/objets/{code}/apercu/{profil}", get(apercu))
-        .route("/accords/objets/{code}/eleves/{eleve_id}/decisions", get(decisions))
+        .route(
+            "/accords/objets/{code}/eleves/{eleve_id}/decisions",
+            get(decisions),
+        )
         // Décider, retirer, mes accords (FRM-113 à FRM-117) : le décideur est calculé.
         .route("/accords/mes", get(mes_accords))
         .route("/accords/decider", post(decider))
         .route("/accords/retirer", post(retirer))
         // Renouvellement de rentrée (FO8) : « reprendre mes choix de l'an dernier », campagne, suivi, revue du catalogue.
         .route("/accords/renouvellement", get(renouvellement_plan))
-        .route("/accords/renouvellement/reprendre", post(renouvellement_reprendre))
-        .route("/accords/campagne", get(campagne_suivi).post(campagne_ouvrir))
+        .route(
+            "/accords/renouvellement/reprendre",
+            post(renouvellement_reprendre),
+        )
+        .route(
+            "/accords/campagne",
+            get(campagne_suivi).post(campagne_ouvrir),
+        )
         .route("/accords/campagne/cloturer", post(campagne_cloturer))
         .route("/accords/campagne/relancer", post(campagne_relancer))
         // « Qui a consenti » et saisie d'une réponse reçue sur papier ou au guichet (FO3).
@@ -75,21 +94,35 @@ pub fn routes() -> Router<AppState> {
         .route("/accords/signature/conclure", post(signature_conclure))
         // Traductions des textes (FO8), saisies par l'établissement.
         .route("/accords/objets/{code}/traductions", get(traductions))
-        .route("/accords/objets/{code}/traductions/{langue}", post(traduire))
+        .route(
+            "/accords/objets/{code}/traductions/{langue}",
+            post(traduire),
+        )
         // Port `verifier` pour un acteur humain, et grille d'une classe.
         .route("/accords/verifier", post(verifier))
         .route("/classes/{classe_id}/autorisations", get(grille_classe))
         // Reprise de l'existant (rejouable).
         .route("/accords/reprise/formulaires", post(reprise_formulaires))
-        .route("/accords/reprise/consentements", post(reprise_consentements))
+        .route(
+            "/accords/reprise/consentements",
+            post(reprise_consentements),
+        )
 }
 
 async fn catalogue(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<EntreeCatalogue>>> {
-    s.ent.accords_catalogue(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+    s.ent
+        .accords_catalogue(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn objets(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<ObjetAccord>>> {
-    s.ent.accords_objets(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+    s.ent
+        .accords_objets(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn creer_objet(
@@ -104,11 +137,23 @@ async fn creer_objet(
         .map_err(map_db)
 }
 
-async fn activer(State(s): State<AppState>, se: EntSession, Path(code): Path<String>) -> Res<Json<ObjetAccord>> {
-    s.ent.accords_activer_objet(se.etablissement_id, se.user_id, &se.role, &code).await.map(Json).map_err(map_db)
+async fn activer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(code): Path<String>,
+) -> Res<Json<ObjetAccord>> {
+    s.ent
+        .accords_activer_objet(se.etablissement_id, se.user_id, &se.role, &code)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn desactiver(State(s): State<AppState>, se: EntSession, Path(code): Path<String>) -> Res<StatusCode> {
+async fn desactiver(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(code): Path<String>,
+) -> Res<StatusCode> {
     s.ent
         .accords_desactiver_objet(se.etablissement_id, se.user_id, &se.role, &code)
         .await
@@ -134,12 +179,28 @@ async fn regler_signature(
         .map_err(map_db)
 }
 
-async fn usages(State(s): State<AppState>, se: EntSession, Path(code): Path<String>) -> Res<Json<Vec<UsageAccord>>> {
-    s.ent.accords_usages(se.etablissement_id, se.user_id, &se.role, &code).await.map(Json).map_err(map_db)
+async fn usages(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(code): Path<String>,
+) -> Res<Json<Vec<UsageAccord>>> {
+    s.ent
+        .accords_usages(se.etablissement_id, se.user_id, &se.role, &code)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn historique(State(s): State<AppState>, se: EntSession, Path(code): Path<String>) -> Res<Json<Vec<VersionAccord>>> {
-    s.ent.accords_historique(se.etablissement_id, se.user_id, &se.role, &code).await.map(Json).map_err(map_db)
+async fn historique(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(code): Path<String>,
+) -> Res<Json<Vec<VersionAccord>>> {
+    s.ent
+        .accords_historique(se.etablissement_id, se.user_id, &se.role, &code)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn rediger(
@@ -148,7 +209,11 @@ async fn rediger(
     Path(code): Path<String>,
     Json(r): Json<RedactionVersion>,
 ) -> Res<Json<VersionAccord>> {
-    s.ent.accords_rediger_version(se.etablissement_id, se.user_id, &se.role, &code, r).await.map(Json).map_err(map_db)
+    s.ent
+        .accords_rediger_version(se.etablissement_id, se.user_id, &se.role, &code, r)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 #[derive(Debug, Deserialize)]
@@ -166,7 +231,13 @@ async fn publier(
 ) -> Res<Json<VersionAccord>> {
     let changement = body.and_then(|Json(p)| p.changement);
     s.ent
-        .accords_publier_version(se.etablissement_id, se.user_id, &se.role, &code, changement.as_deref())
+        .accords_publier_version(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            &code,
+            changement.as_deref(),
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -177,7 +248,11 @@ async fn relire(
     se: EntSession,
     Path((code, numero)): Path<(String, i32)>,
 ) -> Res<Json<VersionAccord>> {
-    s.ent.accords_relire_version(se.etablissement_id, se.user_id, &se.role, &code, numero).await.map(Json).map_err(map_db)
+    s.ent
+        .accords_relire_version(se.etablissement_id, se.user_id, &se.role, &code, numero)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 #[derive(Debug, Serialize)]
@@ -195,7 +270,13 @@ async fn apercu(
     s.ent
         .accords_apercu(se.etablissement_id, se.user_id, &se.role, &code, &profil)
         .await
-        .map(|(texte, usages, texte_provisoire)| Json(Apercu { texte, usages, texte_provisoire }))
+        .map(|(texte, usages, texte_provisoire)| {
+            Json(Apercu {
+                texte,
+                usages,
+                texte_provisoire,
+            })
+        })
         .map_err(map_db)
 }
 
@@ -212,11 +293,23 @@ async fn decisions(
 }
 
 async fn mes_accords(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<MesAccordsSujet>>> {
-    s.ent.accords_mes_accords(se.etablissement_id, se.user_id).await.map(Json).map_err(map_db)
+    s.ent
+        .accords_mes_accords(se.etablissement_id, se.user_id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn decider(State(s): State<AppState>, se: EntSession, Json(d): Json<DecisionSaisie>) -> Res<Json<MaDecision>> {
-    s.ent.accords_decider(se.etablissement_id, se.user_id, d).await.map(Json).map_err(map_db)
+async fn decider(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(d): Json<DecisionSaisie>,
+) -> Res<Json<MaDecision>> {
+    s.ent
+        .accords_decider(se.etablissement_id, se.user_id, d)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 #[derive(Debug, Deserialize)]
@@ -229,9 +322,19 @@ struct Retrait {
     usages: Option<Vec<String>>,
 }
 
-async fn retirer(State(s): State<AppState>, se: EntSession, Json(r): Json<Retrait>) -> Res<Json<MaDecision>> {
+async fn retirer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(r): Json<Retrait>,
+) -> Res<Json<MaDecision>> {
     s.ent
-        .accords_retirer(se.etablissement_id, se.user_id, &r.objet_code, r.eleve_id, r.usages)
+        .accords_retirer(
+            se.etablissement_id,
+            se.user_id,
+            &r.objet_code,
+            r.eleve_id,
+            r.usages,
+        )
         .await
         .map(Json)
         .map_err(map_db)
@@ -242,7 +345,11 @@ async fn verifier(
     se: EntSession,
     Json(d): Json<DemandeVerification>,
 ) -> Res<Json<Vec<VerdictSujet>>> {
-    s.ent.accords_verifier_pour_acteur(se.etablissement_id, se.user_id, &se.role, &d).await.map(Json).map_err(map_db)
+    s.ent
+        .accords_verifier_pour_acteur(se.etablissement_id, se.user_id, &se.role, &d)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 #[derive(Debug, Deserialize)]
@@ -258,17 +365,31 @@ async fn grille_classe(
     Query(p): Query<ParamsGrille>,
 ) -> Res<Json<Vec<VerdictEleve>>> {
     s.ent
-        .accords_verdicts_classe(se.etablissement_id, se.user_id, &se.role, &p.objet, &p.usage, classe_id)
+        .accords_verdicts_classe(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            &p.objet,
+            &p.usage,
+            classe_id,
+        )
         .await
         .map(Json)
         .map_err(map_db)
 }
 
 async fn reprise_formulaires(State(s): State<AppState>, se: EntSession) -> Res<Json<BilanReprise>> {
-    s.ent.accords_reprendre_formulaires(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+    s.ent
+        .accords_reprendre_formulaires(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn reprise_consentements(State(s): State<AppState>, se: EntSession) -> Res<Json<BilanReprise>> {
+async fn reprise_consentements(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<BilanReprise>> {
     s.ent
         .accords_reprendre_consentements_personnes(se.etablissement_id, se.user_id, &se.role)
         .await
@@ -280,8 +401,15 @@ async fn reprise_consentements(State(s): State<AppState>, se: EntSession) -> Res
 // Renouvellement de rentrée (FO8)
 // ---------------------------------------------------------------------------
 
-async fn renouvellement_plan(State(s): State<AppState>, se: EntSession) -> Res<Json<PlanRenouvellement>> {
-    s.ent.accords_renouvellement_plan(se.etablissement_id, se.user_id).await.map(Json).map_err(map_db)
+async fn renouvellement_plan(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<PlanRenouvellement>> {
+    s.ent
+        .accords_renouvellement_plan(se.etablissement_id, se.user_id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn renouvellement_reprendre(
@@ -289,7 +417,11 @@ async fn renouvellement_reprendre(
     se: EntSession,
     Json(d): Json<ReprendreSaisie>,
 ) -> Res<Json<MaDecision>> {
-    s.ent.accords_renouveler(se.etablissement_id, se.user_id, d).await.map(Json).map_err(map_db)
+    s.ent
+        .accords_renouveler(se.etablissement_id, se.user_id, d)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 #[derive(Debug, Deserialize)]
@@ -311,11 +443,22 @@ async fn campagne_ouvrir(
 }
 
 async fn campagne_cloturer(State(s): State<AppState>, se: EntSession) -> Res<Json<CampagneVue>> {
-    s.ent.accords_campagne_cloturer(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+    s.ent
+        .accords_campagne_cloturer(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn campagne_suivi(State(s): State<AppState>, se: EntSession) -> Res<Json<Option<SuiviCampagne>>> {
-    s.ent.accords_campagne_suivi(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+async fn campagne_suivi(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<Option<SuiviCampagne>>> {
+    s.ent
+        .accords_campagne_suivi(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn campagne_relancer(State(s): State<AppState>, se: EntSession) -> Res<Json<RelanceBilan>> {
@@ -351,7 +494,11 @@ async fn saisie_agent(
 }
 
 async fn revue_catalogue(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<RevueObjet>>> {
-    s.ent.accords_revue_catalogue(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+    s.ent
+        .accords_revue_catalogue(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 // ---------------------------------------------------------------------------
@@ -364,8 +511,16 @@ async fn signature_preparer(
     Json(d): Json<DecisionSaisie>,
 ) -> Res<Json<DemandeSignatureVue>> {
     let moteur = MoteurDocuments::depuis_env();
-    let acteur = Acteur { etablissement_id: se.etablissement_id, user_id: se.user_id, role: &se.role };
-    s.ent.accords_preparer_signature(&acteur, d, &moteur.moteur()).await.map(Json).map_err(map_db)
+    let acteur = Acteur {
+        etablissement_id: se.etablissement_id,
+        user_id: se.user_id,
+        role: &se.role,
+    };
+    s.ent
+        .accords_preparer_signature(&acteur, d, &moteur.moteur())
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn signature_conclure(
@@ -373,7 +528,11 @@ async fn signature_conclure(
     se: EntSession,
     Json(c): Json<ConclusionSaisie>,
 ) -> Res<Json<MaDecision>> {
-    s.ent.accords_conclure_signature(se.etablissement_id, se.user_id, c.demande_id).await.map(Json).map_err(map_db)
+    s.ent
+        .accords_conclure_signature(se.etablissement_id, se.user_id, c.demande_id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn traductions(
@@ -381,7 +540,11 @@ async fn traductions(
     se: EntSession,
     Path(code): Path<String>,
 ) -> Res<Json<TraductionsObjet>> {
-    s.ent.accords_traductions(se.etablissement_id, se.user_id, &se.role, &code).await.map(Json).map_err(map_db)
+    s.ent
+        .accords_traductions(se.etablissement_id, se.user_id, &se.role, &code)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn traduire(
@@ -398,11 +561,22 @@ async fn traduire(
 }
 
 async fn coherence(State(s): State<AppState>, se: EntSession) -> Res<Json<CoherenceDto>> {
-    s.ent.accords_coherence(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+    s.ent
+        .accords_coherence(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
-async fn coherence_controler(State(s): State<AppState>, se: EntSession) -> Res<Json<BilanControle>> {
-    s.ent.accords_coherence_controler(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+async fn coherence_controler(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<BilanControle>> {
+    s.ent
+        .accords_coherence_controler(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn coherence_traiter(
@@ -430,7 +604,11 @@ async fn usages_declarer(
         .map_err(map_db)
 }
 
-async fn usage_retirer(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+async fn usage_retirer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
     s.ent
         .accords_retirer_usage(se.etablissement_id, se.user_id, &se.role, id)
         .await
@@ -439,5 +617,9 @@ async fn usage_retirer(State(s): State<AppState>, se: EntSession, Path(id): Path
 }
 
 async fn mes_usages(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<MonUsageDto>>> {
-    s.ent.accords_mes_usages(se.etablissement_id, se.user_id).await.map(Json).map_err(map_db)
+    s.ent
+        .accords_mes_usages(se.etablissement_id, se.user_id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
