@@ -38,3 +38,7 @@ Fixtures `contrat/mobile/retenues_aed/{seances,liste}.json`, `contrat/mobile/exc
 ## Ajout du 30/12 : alertes de vigilance
 
 Sur mobile (Android et iOS), la vie scolaire voit dans « File discipline » les alertes ouvertes avec leurs raisons, les prend en charge et les clôt avec une suite de la liste fermée. Le nom et la classe de l'élève ne sont donnés par le serveur qu'à un lecteur qui voit l'élève et n'en est pas un responsable.
+
+## Reste : observations par photo (30/12)
+
+Non fait : la famille et l'élève déposent leurs observations en texte seulement. La conception (`13_DISCIPLINE.md`, « Mobile (socle 11) ») prévoit le dépôt par photo ; il faut d'abord une voie de dépôt de fichiers par les familles dans le domaine disciplinaire du socle 7 (contrôle du fichier, droits de lecture), qui n'existe pas.
