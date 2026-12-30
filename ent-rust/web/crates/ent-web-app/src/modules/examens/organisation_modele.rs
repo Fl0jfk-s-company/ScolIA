@@ -394,6 +394,7 @@ mod tests {
             salle: "B12".into(),
             role: "surveillant".into(),
             debut: Utc.with_ymd_and_hms(2027, 6, 17, h, 0, 0).unwrap(),
+            echange_demande: false,
             fin: Utc.with_ymd_and_hms(2027, 6, 17, h + 1, 0, 0).unwrap(),
         };
         let l = vec![mk(8), mk(14), mk(10)];

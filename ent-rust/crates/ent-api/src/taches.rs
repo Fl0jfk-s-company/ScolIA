@@ -574,8 +574,12 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             tokio::spawn(async move {
                 loop {
                     if let Some(Err(e)) = ent
-                        .tache_de_fond_valeur("rdv.rappels", &instance_id(), || {
-                            ent.emettre_rappels_rdv_regles(chrono::Utc::now())
+                        .tache_de_fond_valeur("rdv.rappels", &instance_id(), || async {
+                            let maintenant = chrono::Utc::now();
+                            // Les deux moteurs, même quand le premier échoue.
+                            let anciens = ent.emettre_rappels_rdv_regles(maintenant).await;
+                            let nouveaux = ent.agenda_rappels_rdv(maintenant, None).await?;
+                            Ok(anciens? + nouveaux)
                         })
                         .await
                         .transpose()
@@ -656,6 +660,15 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                         Ok(_) => {}
                         Err(e) => tracing::warn!("détection des doublons d'élèves : {e}"),
                     }
+                }
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("paiements.mandats_caducs", &instance_id(), || {
+                        ent.mandats_caducs_tache(domain_eleve::horloge::jour_paris())
+                    })
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("caducité des mandats : {e}");
                 }
                 // Stages : le calendrier les passe « en cours » puis « terminé » (sans effet quand rien n'a changé).
                 if let Some(Err(e)) = ent
@@ -1028,6 +1041,29 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                     }
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(600)).await;
+            }
+        });
+    }
+    // Socle 36 (SO9, SOC-331) : déménagement ou nouveau responsable après un dossier de protection récent, la cellule est prévenue.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("suivi.alertes_dossier", &instance_id(), || ent.so9_alertes_tache()).await.transpose() {
+                    tracing::warn!("alertes de dossier : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("examens.rappel_veille", &instance_id(), || ent.examens_rappels_tache()).await.transpose() {
+                    tracing::warn!("rappels d'épreuves : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         });
     }
@@ -1429,6 +1465,12 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                     }
                     Ok(_) => {}
                     Err(e) => tracing::warn!("purge des pièces de messagerie refusées : {e}"),
+                }
+                // Socle 48 (CG20) : fichiers des courriels de factures rejetés, après le délai réglé par établissement.
+                match ent.cg_courriels_purger_tache().await {
+                    Ok(n) if n > 0 => tracing::info!(n, "courriels rejetés purgés"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("purge des courriels rejetés : {e}"),
                 }
                 // Socle 3 (I3) : fichiers des dossiers d'inscription non aboutis, après le délai de recours.
                 match ent

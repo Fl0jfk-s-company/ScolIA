@@ -30,6 +30,7 @@ import fr.scolia.mobile.core.TuilePilotage
 import fr.scolia.mobile.core.alertesPilotage
 import fr.scolia.mobile.core.comparaisonPilotage
 import fr.scolia.mobile.core.periodesPilotage
+import fr.scolia.mobile.core.profilsPilotage
 import fr.scolia.mobile.core.tableauPilotage
 import java.time.LocalDate
 
@@ -60,22 +61,36 @@ fun EcranPilotage(modele: AppModele) {
                 modifier = Modifier.heightIn(min = 48.dp).testTag("pilotage-nature-$code"),
             )
         }
-        Pilotage.PROFILS.forEach { (code, libelle) ->
-            FilterChip(
-                selected = profil == code, onClick = { profil = code }, label = { Text(libelle) },
-                modifier = Modifier.heightIn(min = 48.dp).testTag("pilotage-profil-$code"),
-            )
+        Chargeur("pilotage-profils", modele::sessionPerdue, {
+            Lecture(Pilotage.profilsProposes(modele.client!!.profilsPilotage()), false, System.currentTimeMillis())
+        }) { proposes, _ ->
+            val affiche = Pilotage.profilAffiche(profil, proposes)
+            proposes.forEach { (code, libelle) ->
+                FilterChip(
+                    selected = affiche == code, onClick = { profil = code }, label = { Text(libelle) },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("pilotage-profil-$code"),
+                )
+            }
+            if (affiche == null) {
+                Text(Pilotage.AUCUN_PROFIL, Modifier.testTag("pilotage-aucun-profil"))
+            } else {
+                TableauVue(modele, nature, affiche, jour)
+            }
         }
-        Chargeur("pilotage-$nature-$profil-$jour", modele::sessionPerdue, {
-            Lecture(chargerTableau(modele, nature, profil, jour), false, System.currentTimeMillis())
-        }) { (tableau, refus), _ ->
-            when {
-                refus != null -> Text(refus, Modifier.testTag("pilotage-refus"))
-                tableau == null || tableau.tuiles.isEmpty() -> Text(Pilotage.TABLEAU_VIDE, Modifier.testTag("pilotage-vide"))
-                else -> {
-                    AlertesVue(modele, tableau)
-                    Pilotage.trier(tableau.tuiles).forEach { TuileVue(modele, it, tableau.periodeId) }
-                }
+    }
+}
+
+@Composable
+private fun TableauVue(modele: AppModele, nature: String, profil: String, jour: String) {
+    Chargeur("pilotage-$nature-$profil-$jour", modele::sessionPerdue, {
+        Lecture(chargerTableau(modele, nature, profil, jour), false, System.currentTimeMillis())
+    }) { (tableau, refus), _ ->
+        when {
+            refus != null -> Text(refus, Modifier.testTag("pilotage-refus"))
+            tableau == null || tableau.tuiles.isEmpty() -> Text(Pilotage.TABLEAU_VIDE, Modifier.testTag("pilotage-vide"))
+            else -> {
+                AlertesVue(modele, tableau)
+                Pilotage.trier(tableau.tuiles).forEach { TuileVue(modele, it, tableau.periodeId) }
             }
         }
     }

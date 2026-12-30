@@ -615,7 +615,7 @@ jobs:
     # Nom conservé : c'est le contrôle que la règle 6 de PILOTAGE.md attend.
     name: Backend (clippy, compilation, tests)
     if: always() && github.event.pull_request.draft != true
-    needs: [backend-lint, backend-gardes, backend-lint-labo, backend-build, backend-archive, backend-archive-sans-labo, tests-labo, tests-sans-labo, tests-rls-stricte, portee, frontend]
+    needs: [backend-lint, backend-gardes, backend-lint-labo, backend-build, backend-archive, backend-archive-sans-labo, tests-labo, tests-sans-labo, tests-rls-stricte, portee, frontend, lecteur-scans]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -713,6 +713,7 @@ jobs:
           else
             case "${{ needs.tests-rls-stricte.result }}" in skipped|success) ;; *) echo "::error::RLS stricte : ${{ needs.tests-rls-stricte.result }}"; exit 1;; esac
           fi
+          case "${{ needs.lecteur-scans.result }}" in skipped|success) ;; *) echo "::error::lecteur de scans : ${{ needs.lecteur-scans.result }}"; exit 1;; esac
           # Frontend : requis sauf si `portee` a dit « non requis » (job ignoré = non requis, pas un échec).
           if [ "${{ needs.portee.outputs.frontend }}" = "true" ]; then
             [ "${{ needs.frontend.result }}" = "success" ] || { echo "::error::frontend requis mais ${{ needs.frontend.result }}"; exit 1; }
@@ -730,6 +731,7 @@ jobs:
     outputs:
       frontend: ${{ steps.calcul.outputs.frontend }}
       mobile: ${{ steps.calcul.outputs.mobile }}
+      ocr: ${{ steps.calcul.outputs.ocr }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -738,10 +740,12 @@ jobs:
         run: |
           requis=true
           mobile=true
+          ocr=true
           if [ "${{ github.event.pull_request.draft }}" = "true" ]; then
             echo "PR en brouillon : CI lourde sautée (relecture : passer la PR en « prête » pour la lancer)"
             echo "frontend=false" >> "$GITHUB_OUTPUT"
             echo "mobile=false" >> "$GITHUB_OUTPUT"
+            echo "ocr=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "${{ github.ref }}" != "refs/heads/ENT" ] && git fetch --no-tags origin ENT:refs/remotes/origin/ENT 2>/dev/null; then
@@ -755,11 +759,39 @@ jobs:
               if ! echo "$fichiers" | grep -qE '^(ent-rust/apps/|ent-rust/contrat/|\.github/workflows/ent-rust\.yml$)'; then
                 mobile=false
               fi
+              # Lecteur de scans : espace de travail à part, compilé seulement s'il change.
+              if ! echo "$fichiers" | grep -qE '^(ent-rust/ocr/|\.github/workflows/ent-rust\.yml$)'; then
+                ocr=false
+              fi
             fi
           fi
           echo "frontend=$requis" >> "$GITHUB_OUTPUT"
           echo "mobile=$mobile" >> "$GITHUB_OUTPUT"
+          echo "ocr=$ocr" >> "$GITHUB_OUTPUT"
           echo "Frontend requis : $requis ; applis mobiles requises : $mobile"
+
+  # Lecteur de scans (ent-rust/ocr, socle 48) : petit espace de travail hors du serveur.
+  lecteur-scans:
+    name: Lecteur de scans — compilation
+    needs: portee
+    if: needs.portee.outputs.ocr == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ent-rust/ocr
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
+          workspaces: "ent-rust/ocr -> target"
+          shared-key: lecteur-scans
+      - run: cargo build --locked
 
   # Frontend en jobs parallèles (lot ent-ci-frontend-rapide). Le job unique de 74-78 min (run 391/396) est
   # découpé ; aucune vérification retirée. Les jobs ci-dessous ne tournent que si `portee` le demande (règle 27) ;

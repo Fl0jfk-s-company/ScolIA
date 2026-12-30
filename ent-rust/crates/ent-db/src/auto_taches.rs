@@ -241,6 +241,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         300,
         true,
     ),
+    t(
+        "examens.rappel_veille",
+        38,
+        "Rappel la veille d'une épreuve aux candidats et aux surveillants",
+        3600,
+        false,
+    ),
     t("formulaires.avis", 18, "Avis de publication et relances des formulaires", 3600, true),
     t(
         "inscriptions.accueil_envois",
@@ -306,6 +313,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         8,
         "Expédition des notifications",
         300,
+        true,
+    ),
+    t(
+        "paiements.mandats_caducs",
+        25,
+        "Mandats de prélèvement sans collecte depuis 36 mois : avis puis caducité",
+        3600,
         true,
     ),
     t(
@@ -409,6 +423,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "suivi.alertes_dossier",
+        36,
+        "Avis à la cellule après un déménagement ou un nouveau responsable",
+        3600,
+        false,
+    ),
+    t(
         "suivi.escalade_preoccupations",
         36,
         "Escalade des préoccupations non prises en charge",
@@ -478,6 +499,7 @@ impl PgEnt {
             return Err(crate::personnels::invalide("Tâche de fond non déclarée."));
         }
         let cle = cle_verrou(code);
+        let _place = self.places_taches.acquire().await.expect("sémaphore jamais fermé");
         // Le verrou est lié à la connexion : on la garde jusqu'à la fin du passage.
         let mut conn = self.pool().acquire().await.map_err(db)?;
         let pris: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
@@ -521,6 +543,7 @@ impl PgEnt {
             return Err(crate::personnels::invalide("Tâche de fond non déclarée."));
         }
         let cle = cle_verrou(code);
+        let _place = self.places_taches.acquire().await.expect("sémaphore jamais fermé");
         let mut conn = self.pool().acquire().await.map_err(db)?;
         let pris: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
             .bind(cle)

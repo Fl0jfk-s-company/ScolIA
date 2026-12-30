@@ -35,6 +35,22 @@ pub fn libelle_tache(code: &str) -> String {
 /// Noms des fonctions par domaine dans les réglages, le journal et les coûts (un essai les compare au catalogue du serveur).
 const LIBELLES_METIERS: &[(&str, &str)] = &[
     (
+        "accueil.qui_peut_chercher",
+        "Accueil et sûreté : qui peut venir chercher un élève",
+    ),
+    (
+        "absences.mes_absences",
+        "Absences des personnels : mes absences",
+    ),
+    (
+        "absences.lire_convocation",
+        "Absences des personnels : lire les dates d'une convocation",
+    ),
+    (
+        "messagerie.tri_boite",
+        "Messagerie : trier les nouveaux messages d'une boîte",
+    ),
+    (
         "documents.pieces_manquantes",
         "Documents : pièces manquantes d'un élève",
     ),

@@ -1052,6 +1052,7 @@ dependencies = [
 name = "ent-ia"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "ent-auth",
  "unicode-normalization",
 ]
@@ -1250,6 +1251,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "sqlx",
  "tokio",
  "tower-http",
  "tracing-subscriber",

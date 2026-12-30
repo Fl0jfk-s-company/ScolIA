@@ -507,6 +507,27 @@ pub struct MaSurveillanceDto {
     pub role: String,
     pub debut: DateTime<Utc>,
     pub fin: DateTime<Utc>,
+    /// Proposée à la reprise par un collègue.
+    #[serde(default)]
+    pub echange_demande: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EchangeOuvertDto {
+    pub surveillance_id: Uuid,
+    pub demandeur: String,
+    pub libelle_epreuve: String,
+    pub salle: String,
+    pub role: String,
+    pub debut: DateTime<Utc>,
+    pub fin: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeuresSurveillantDto {
+    pub user_id: Uuid,
+    pub surveillances: i64,
+    pub minutes: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

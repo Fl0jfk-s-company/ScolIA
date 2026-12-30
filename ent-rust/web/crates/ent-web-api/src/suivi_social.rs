@@ -47,6 +47,14 @@ pub struct CommissionDto {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct LignePvDto {
+    pub numero_anonyme: String,
+    pub nature_code: String,
+    pub montant_demande_centimes: i64,
+    pub montant_accorde_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct DossierAnonymeDto {
     pub demande_id: Uuid,
     pub numero_anonyme: String,
@@ -294,6 +302,27 @@ impl ApiClient {
         self.poster(
             &format!("/suivi/fonds-social/commissions/{commission}/inscription"),
             json!({ "demande_id": demande }),
+        )
+        .await
+    }
+
+    /// Retrait d'un commissaire qui reconnaît la famille (définitif).
+    pub async fn suivi_fonds_retirer(&self, demande: Uuid) -> Result<(), ApiError> {
+        self.poster(
+            &format!("/suivi/fonds-social/dossiers/{demande}/retrait"),
+            json!({}),
+        )
+        .await
+    }
+
+    pub async fn suivi_fonds_proces_verbal(
+        &self,
+        commission: Uuid,
+    ) -> Result<Vec<LignePvDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/suivi/fonds-social/commissions/{commission}/proces-verbal"),
+            None,
         )
         .await
     }

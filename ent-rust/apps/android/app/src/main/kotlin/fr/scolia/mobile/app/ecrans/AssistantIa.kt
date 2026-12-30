@@ -35,6 +35,7 @@ import fr.scolia.mobile.core.AssistantMetiers
 import fr.scolia.mobile.core.Dictee
 import fr.scolia.mobile.core.PropositionAbsenceIa
 import fr.scolia.mobile.core.lireAbsenceIa
+import fr.scolia.mobile.core.preparerEtapeAbsenceIa
 import fr.scolia.mobile.core.preparerBrouillonIa
 import fr.scolia.mobile.core.MetierIa
 import fr.scolia.mobile.core.choixMetierIa
@@ -104,8 +105,8 @@ fun EcranAssistantIa(modele: AppModele) {
             vue == "suite" -> PlansAssistant(modele) { id -> plan = id; vue = "plan:$id" }
             vue.startsWith("plan:") -> PlanAssistant(modele, vue.removePrefix("plan:")) { id -> vue = "brouillon:$id" }
             vue == "metiers" -> Metiers(modele)
-            vue == "absence" -> Absence(modele) { id -> vue = "brouillon:$id" }
             vue.startsWith("brouillon:") -> Brouillon(modele, vue.removePrefix("brouillon:")) { vue = plan?.let { "plan:$it" } ?: "accueil" }
+            vue == "absence" -> Absence(modele) { id -> vue = "brouillon:$id" }
             else -> { vue = "accueil" }
         }
     }
@@ -113,7 +114,7 @@ fun EcranAssistantIa(modele: AppModele) {
 
 @Composable
 private fun Accueil(modele: AppModele, aller: (String) -> Unit) {
-    Chargeur("ia-etat", modele::sessionPerdue, { direct(modele.client!!.etatIa()) }) { e, _ ->
+    Chargeur("ia-etat", modele::sessionPerdue, { direct(modele.client!!.etatIa()) }) { e, _ -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(AssistantIa.resumeEtat(e), Modifier.testTag("ia-resume"))
         Chargeur("ia-quota", modele::sessionPerdue, { direct(modele.client!!.consommationIa()) }) { c, _ ->
             Text(AssistantIa.libelleQuota(c), Modifier.testTag("ia-quota"), style = MaterialTheme.typography.bodySmall)
@@ -127,7 +128,7 @@ private fun Accueil(modele: AppModele, aller: (String) -> Unit) {
         Entree("L'assistant par domaine", "ia-aller-metiers") { aller("metiers") }
         Entree(PlansIa.TITRE, "ia-aller-suite") { aller("suite") }
         Entree("Mes conversations", "ia-aller-conversations") { aller("conversations") }
-    }
+    } }
 }
 
 @Composable
@@ -250,7 +251,7 @@ private fun PreparerMessage(modele: AppModele, ouvrirCarte: (String) -> Unit) {
 }
 
 @Composable
-private fun Absence(modele: AppModele, ouvrirCarte: (String) -> Unit) {
+internal fun Absence(modele: AppModele, etape: Pair<String, Int>? = null, ouvrirCarte: (String) -> Unit) {
     var phrase by rememberSaveable { mutableStateOf("") }
     var lu by remember { mutableStateOf<PropositionAbsenceIa?>(null) }
     var erreur by remember { mutableStateOf<String?>(null) }
@@ -285,11 +286,11 @@ private fun Absence(modele: AppModele, ouvrirCarte: (String) -> Unit) {
         Text("Aucun élève reconnu. Ajoutez son prénom et son nom à la phrase.", Modifier.testTag("ia-absence-aucun"))
         return
     }
-    PropositionAbsence(modele, p, ouvrirCarte)
+    PropositionAbsence(modele, p, etape, ouvrirCarte)
 }
 
 @Composable
-private fun PropositionAbsence(modele: AppModele, p: PropositionAbsenceIa, ouvrirCarte: (String) -> Unit) {
+private fun PropositionAbsence(modele: AppModele, p: PropositionAbsenceIa, etape: Pair<String, Int>?, ouvrirCarte: (String) -> Unit) {
     var eleve by remember(p) { mutableStateOf(if (p.aChoisir) null else p.eleves.first().id) }
     var appelant by remember(p) { mutableStateOf<String?>(null) }
     var debut by remember(p) { mutableStateOf(p.debut.orEmpty()) }
@@ -325,9 +326,12 @@ private fun PropositionAbsence(modele: AppModele, p: PropositionAbsenceIa, ouvri
             }
             envoi = true; erreur = null
             portee.launch {
-                val (r, e) = ecrire(modele, "ia-absence:${corps.hashCode()}") { k -> modele.client!!.preparerBrouillonIa(corps, k) }
+                val (r, e) = ecrire(modele, "ia-absence:${etape?.first}:${etape?.second}:${corps.hashCode()}") { k ->
+                    if (etape == null) modele.client!!.preparerBrouillonIa(corps, k).id
+                    else modele.client!!.preparerEtapeAbsenceIa(etape.first, etape.second, corps, k)
+                }
                 envoi = false; erreur = e
-                r?.let { ouvrirCarte(it.id) }
+                r?.let(ouvrirCarte)
             }
         },
     ) { Text("Préparer la confirmation") }

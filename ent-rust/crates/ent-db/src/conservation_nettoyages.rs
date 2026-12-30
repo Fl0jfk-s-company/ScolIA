@@ -42,6 +42,7 @@ pub const TACHES: &[Tache] = &[
     t("purger_pieces_messagerie_refusees_tache", "ent_msg_piece"),
     t("purger_objets_pieces_infectees_tache", "ent_doc_piece"),
     t("purger_pieces_non_aboutis_tache", "ent_inscription_piece"),
+    t("cg_courriels_purger_tache", "ent_cg_courriel_recu"),
     t("droits_extraits_purger_tache", "rgp_extrait_fichier"),
     t("droits_destruction_pieces_tache", "rgp_demande_identite"),
     t("ia_conversations_purger_tous", "ent_ia_conversation"),
@@ -156,6 +157,12 @@ pub(crate) async fn durees_appliquees_tx(
     .fetch_one(&mut *c)
     .await?;
     let (infectees, rejetees) = crate::msg_m5::retention_pieces_msg_depuis_env();
+    let courriels_rejetes: i32 = sqlx::query_scalar(
+        "SELECT COALESCE((SELECT jours_conservation_rejetes FROM ent_cg_reception_reglage WHERE etablissement_id = $1), 30)::int",
+    )
+    .bind(etab)
+    .fetch_one(&mut *c)
+    .await?;
     let demandes: Vec<i32> = crate::demandes::NATURES
         .iter()
         .filter_map(|n| n.conservation.duree_mois())
@@ -195,6 +202,10 @@ pub(crate) async fn durees_appliquees_tx(
                     "Pièces jointes refusées : infectées, {} ; rejetées, {}",
                     jours(infectees),
                     jours(rejetees)
+                ),
+                "ent_cg_courriel_recu" => format!(
+                    "Courriels de factures rejetés : fichier détruit {}",
+                    jours(i64::from(courriels_rejetes))
                 ),
                 "ent_doc_piece" => format!(
                     "Pièces justificatives infectées : {}",

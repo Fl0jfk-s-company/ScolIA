@@ -15,6 +15,7 @@ use uuid::Uuid;
 use super::commun::{
     a_un, composer_facture_piece, message_section, ActionMotif, EditeurLignes, Lignes,
 };
+use super::courriel::Courriels;
 use super::modele::*;
 use crate::modules::cahier::fichiers::{
     lire_fichier_choisi, ouvrir_adresse, FichierChoisi, Lecture,
@@ -58,6 +59,7 @@ pub fn PagePieces() -> impl IntoView {
         OptionSegment::new("rejetee", "Rejetées"),
         OptionSegment::new("quarantaine", "En quarantaine"),
         OptionSegment::new("exactitude", "Exactitude de la lecture"),
+        OptionSegment::new("courriel", "Reçus par courriel"),
     ];
     view! {
         <Title text="Pièces entrantes"/>
@@ -73,6 +75,8 @@ pub fn PagePieces() -> impl IntoView {
                 <Segmente nom="pie-section" legende="Section" options=options.clone() valeur=section/>
                 {move || if section.get() == "exactitude" {
                     view! { <Exactitude/> }.into_any()
+                } else if section.get() == "courriel" {
+                    view! { <Courriels ecriture=ecriture version=version choisie=choisie/> }.into_any()
                 } else {
                     view! { <Liste section=section recherche=recherche version=version choisie=choisie/> }.into_any()
                 }}
@@ -139,6 +143,7 @@ fn Deposer(ecriture: Ecriture) -> impl IntoView {
                 "classee" => format!("Pièce {} classée sans écriture.", p.numero),
                 _ if p.mime == "application/xml" => format!("Facture électronique {} lue sans lecture d'image : les champs sont à confirmer.", p.numero),
                 _ if p.texte_natif => format!("Pièce {} déposée : la lecture est proposée, à valider.", p.numero),
+                _ if p.texte_ocr => format!("Pièce {} déposée : le scan a été lu, vérifiez chaque champ avant de valider.", p.numero),
                 _ => format!("Pièce {} déposée : aucun texte lisible (scan ou photo), saisissez la facture à la main.", p.numero),
             })
         });
@@ -268,7 +273,9 @@ fn Detail(d: PieceDetailDto, ecriture: Ecriture) -> impl IntoView {
     );
     let neutralises = p.neutralises.clone();
     let quarantaine = p.quarantaine_motif.clone();
-    let sans_texte = !p.texte_natif && p.etat == "a_valider" && p.mime != "application/xml";
+    let sans_texte =
+        !p.texte_natif && !p.texte_ocr && p.etat == "a_valider" && p.mime != "application/xml";
+    let lu_sur_scan = p.texte_ocr && p.etat == "a_valider";
     let controles = d.controles.clone();
     let champs = d.champs.clone();
     let pages = d.pages.clone();
@@ -279,7 +286,10 @@ fn Detail(d: PieceDetailDto, ecriture: Ecriture) -> impl IntoView {
         <p class="texte-attenue">{detail_depot}</p>
         {quarantaine.map(|m| view! { <Alerte niveau=Niveau::Erreur titre="En quarantaine">{m}</Alerte> })}
         {neutralises.map(|n| view! { <Alerte niveau=Niveau::Info titre="Document désarmé">{format!("Éléments actifs neutralisés dans la copie affichée : {n}.")}</Alerte> })}
-        {sans_texte.then(|| view! { <Alerte niveau=Niveau::Info titre="Aucun texte lisible">"Ce document est un scan ou une photo : la lecture automatique n'y trouve rien. Saisissez la facture à la main d'après le document."</Alerte> })}
+        {sans_texte.then(|| view! { <Alerte niveau=Niveau::Info titre="Aucun texte lisible">"Ce document est un scan ou une photo et rien n'y a été reconnu. Saisissez la facture à la main d'après le document."</Alerte> })}
+        {lu_sur_scan.then(|| view! {
+            <Alerte niveau=Niveau::Info titre="Lu sur un scan">"La reconnaissance de caractères peut se tromper sur un chiffre : comparez chaque champ avec le document."</Alerte>
+        })}
         {controles.into_iter().map(|c| {
             let niveau = match c.gravite.as_str() {
                 "fraude" => Niveau::Erreur,

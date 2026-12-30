@@ -137,6 +137,7 @@ impl PgEnt {
         if !tout && eleves.is_empty() {
             return Err(EntDbError::Forbidden);
         }
+        self.retirer_eleves_caches(etab, actor, role, &mut eleves, |e| e.0).await?;
         let annee = self.eva_annee_courante(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l = sqlx::query(
@@ -294,6 +295,7 @@ impl PgEnt {
         if !self.autoriser_eleve(etab, actor, role, Action::CompetencesEvaluer, eleve).await? {
             return Err(EntDbError::Forbidden);
         }
+        self.exiger_eleve_visible(etab, actor, role, eleve).await?;
         if !composante_connue(&b.composante) || b.niveau_suggere.is_some_and(|n| !(1..=4).contains(&n)) || b.texte.chars().count() > 300 {
             return Err(invalide("avis invalide : composante du socle, niveau de 1 à 4, 300 caractères au plus"));
         }

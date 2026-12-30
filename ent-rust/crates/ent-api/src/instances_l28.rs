@@ -56,6 +56,7 @@ pub fn routes() -> Router<AppState> {
         .route("/seances/{id}/pv", post(pv_seance))
         .route("/deliberations", get(deliberations))
         .route("/deliberations/publiees", get(publiees))
+        .route("/deliberations/export", get(deliberations_csv))
         .route("/deliberations/delais", get(delais).post(regler_delai))
         .route("/deliberations/{id}/transmission", post(transmettre))
         .route("/deliberations/{id}/suivi", post(suivre))
@@ -342,6 +343,42 @@ async fn pv_seance(State(st): State<AppState>, s: EntSession, Path(id): Path<Uui
 async fn deliberations(State(st): State<AppState>, s: EntSession, Query(f): Query<Filtre>) -> Res<Json<Vec<DeliberationVue>>> {
     let (e, u, r) = acteur!(s);
     json(st.ent.deliberations_for_actor(e, u, r, f.instance).await)
+}
+
+/// IVD-210 : le registre des actes en tableau. Le texte d'un acte nominatif n'est jamais exporté (R-IVD22).
+async fn deliberations_csv(State(st): State<AppState>, s: EntSession, Query(f): Query<Filtre>) -> Res<axum::response::Response> {
+    use axum::response::IntoResponse;
+    let (e, u, r) = acteur!(s);
+    let actes = st.ent.deliberations_for_actor(e, u, r, f.instance).await.map_err(map_db)?;
+    let mut csv = String::from("\u{feff}Référence;Instance;Intitulé;Portée;État;Transmis le;Accusé;Exécutoire le;Publié le;Texte\r\n");
+    let jour = |d: Option<chrono::NaiveDate>| d.map(|d| d.to_string()).unwrap_or_default();
+    for a in &actes {
+        let texte = if a.nominative { "(acte nominatif)".to_string() } else { a.texte.clone() };
+        let cellules = [
+            a.reference.clone(),
+            a.instance_libelle.clone(),
+            a.intitule.clone(),
+            a.portee.clone(),
+            a.etat.clone(),
+            jour(a.transmise_le),
+            a.accuse_ref.clone().unwrap_or_default(),
+            jour(a.executoire_le),
+            jour(a.publiee_le),
+            texte,
+        ];
+        let ligne: Vec<String> = cellules.iter().map(|v| domain_eleve::csv_travail::cellule_csv(v)).collect();
+        csv.push_str(&ligne.join(";"));
+        csv.push_str("\r\n");
+    }
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (axum::http::header::CONTENT_DISPOSITION, "attachment; filename=\"registre-des-actes.csv\""),
+            (axum::http::header::CACHE_CONTROL, "no-store"),
+        ],
+        csv,
+    )
+        .into_response())
 }
 
 async fn publiees(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<DeliberationVue>>> {

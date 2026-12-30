@@ -26,6 +26,8 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/pilotage/indicateurs", get(catalogue))
         .route("/pilotage/indicateurs/{code}", put(parametrer))
+        .route("/pilotage/indicateurs/{code}/fiche", get(fiche))
+        .route("/pilotage/profils", get(profils))
         .route("/pilotage/parametrage", get(parametrage))
         .route(
             "/pilotage/periodes",
@@ -276,6 +278,14 @@ async fn comparaison(
         periode_precedente_id: c.periode_precedente,
         precedente: c.precedente.into_iter().map(|x| en_dto(x, &l)).collect(),
     }))
+}
+
+async fn fiche(State(st): State<AppState>, s: EntSession, Path(code): Path<String>) -> Res<Json<ent_db::pilotage_pi1::FicheIndicateur>> {
+    st.ent.pilotage_fiche(s.etablissement_id, s.user_id, &s.role, &code).await.map(Json).map_err(map_db)
+}
+
+async fn profils(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<&'static str>>> {
+    st.ent.pilotage_profils(s.etablissement_id, s.user_id, &s.role).await.map(Json).map_err(map_db)
 }
 
 #[derive(Debug, Deserialize)]

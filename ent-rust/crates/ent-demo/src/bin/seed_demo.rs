@@ -472,6 +472,13 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger_modules::inscrire_postbac(&ent, etab, admin).await {
+                        Ok(n) => println!("post-bac : {n} inscription(s) de l'année"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     match ent_demo::charger_modules::charger_cdi(&ent, &jeu, etab, admin).await {
                         Ok((n, x)) => println!("CDI : {n} notice(s), {x} exemplaire(s) créé(s)"),
                         Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),

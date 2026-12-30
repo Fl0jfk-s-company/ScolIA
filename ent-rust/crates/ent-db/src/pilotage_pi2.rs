@@ -10,7 +10,7 @@ use crate::pilotage_pi3::ValeurDiffusee;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use domain_eleve::pilotage::{
-    composition_valide, modele_par_defaut, profil_tableau_valide, EPINGLES_MAX,
+    composition_valide, modele_par_defaut, profil_tableau_valide, profils_permis, EPINGLES_MAX,
 };
 use ent_auth::Action;
 use uuid::Uuid;
@@ -259,6 +259,18 @@ impl PgEnt {
         tx.commit().await.map_err(db)
     }
 
+    /// Les profils que cette personne peut ouvrir. Droit `pilotage.lire`.
+    pub async fn pilotage_profils(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<&'static str>, EntDbError> {
+        if !self.a_action_etablissement(etab, acteur, role, Action::PilotageLire).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        let regle = self.a_action_etablissement(etab, acteur, role, Action::PilotageParametrer).await?;
+        let dpo = self.a_action_etablissement(etab, acteur, role, Action::DroitsArbitrer).await?;
+        // Le rôle de session peut être un ancien nom (« vs », « enseignant ») : on compare le nom de référence.
+        let role = ent_auth::Role::parse(role).map_or(role, |r| r.as_str());
+        Ok(profils_permis(role, regle, dpo))
+    }
+
     /// Compose le tableau d'un profil pour une période : tuiles du modèle (de l'établissement, sinon par défaut) puis épingles de la personne,
     /// valeurs lues par la porte unique. Droit `pilotage.lire`. La consultation est tracée (profil seulement, jamais les valeurs).
     pub async fn pilotage_tableau(
@@ -277,6 +289,9 @@ impl PgEnt {
         }
         if !profil_tableau_valide(profil) {
             return Err(refus("profil de tableau inconnu"));
+        }
+        if !self.pilotage_profils(etab, acteur, role).await?.contains(&profil) {
+            return Err(EntDbError::Forbidden);
         }
         let catalogue: Vec<IndicateurCatalogue> =
             self.pilotage_catalogue(etab, acteur, role).await?;

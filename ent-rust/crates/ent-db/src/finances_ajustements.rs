@@ -890,7 +890,7 @@ impl PgEnt {
     }
 }
 
-async fn foyers_payeurs(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+pub(crate) async fn foyers_payeurs(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<Vec<Uuid>, EntDbError> {
     sqlx::query_scalar(
         "SELECT foyer_id FROM ent_fin_payeur_compte WHERE etablissement_id = $1 AND user_id = $2 AND NOT ancien
           UNION SELECT foyer_id FROM ent_eleve_lien_finances WHERE etablissement_id = $1 AND user_id = $2 AND payeur",

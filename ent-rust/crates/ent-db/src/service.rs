@@ -572,6 +572,11 @@ pub struct PgEnt {
     core: PgEntCore,
     facturation: PgFacRepo,
     infirmerie: PgInfirmerieRepo,
+    /// Lecteur de scans isolé (`ENT_OCR_COMMANDE`), absent par défaut : le scan se saisit alors à la main.
+    lecteur_scans: Option<crate::comptabilite_ocr::LecteurScans>,
+    /// Passages de tâches de fond en cours : chacun garde une connexion (son verrou) pendant qu'il travaille avec
+    /// d'autres. Sans plafond, des passages simultanés prennent toute la réserve et plus personne n'avance.
+    pub(crate) places_taches: std::sync::Arc<tokio::sync::Semaphore>,
 }
 
 impl std::ops::Deref for PgEnt {
@@ -600,11 +605,24 @@ impl PgEnt {
 
     fn depuis_noyau(core: PgEntCore) -> Self {
         let pool = core.pool.clone();
+        // Un quart de la réserve : chaque passage occupe au moins deux connexions, les requêtes gardent la moitié.
+        let places = (pool.options().get_max_connections() / 4).clamp(1, 8) as usize;
         Self {
+            places_taches: std::sync::Arc::new(tokio::sync::Semaphore::new(places)),
             facturation: PgFacRepo::new(pool.clone()),
             infirmerie: PgInfirmerieRepo::new(pool),
+            lecteur_scans: crate::comptabilite_ocr::LecteurScans::depuis_env(),
             core,
         }
+    }
+
+    /// Remplace le lecteur de scans (démarrage explicite, tests).
+    pub fn installer_lecteur_scans(&mut self, lecteur: Option<crate::comptabilite_ocr::LecteurScans>) {
+        self.lecteur_scans = lecteur;
+    }
+
+    pub(crate) fn lecteur_scans(&self) -> Option<&crate::comptabilite_ocr::LecteurScans> {
+        self.lecteur_scans.as_ref()
     }
 
     /// Expédie les messages d'inscription en file (après validation des transactions
@@ -774,6 +792,10 @@ impl PgEnt {
             self.mail_dry_run_accepte,
         ) {
             d.enregistrer(c).expect("consommateurs d'inscription aux noms uniques");
+        }
+        // Socle 47 (§24.2) : un événement marque les indicateurs à recalculer.
+        for c in crate::pilotage_reactions::consommateurs_pilotage() {
+            d.enregistrer(c).expect("consommateur de pilotage au nom unique");
         }
         // S2-9 : facturation par événements (inscription, régime, sortie, absence).
         for c in crate::finances_reactions::consommateurs_finances() {
@@ -6691,7 +6713,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             &apps,
             today_utc(),
         )?;
-        let bytes = render_bulletin_pdf(&bulletin);
+        let bytes = render_bulletin_pdf(&self.habillage_documents(etablissement_id).await?, &bulletin);
         // Objet immuable : identifiant neuf à chaque génération (jamais de réécriture) ;
         // le suffixe élève conserve le contrôle d'appartenance (`document_storage_key_is_owned`).
         let key = ObjectStore::key_for(etablissement_id, "bulletin", Uuid::new_v4(), "pdf");
@@ -6993,7 +7015,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             date_document: today_utc(),
             lignes,
         };
-        let bytes = render_livret_competences_pdf(&livret);
+        let bytes = render_livret_competences_pdf(&self.habillage_documents(etablissement_id).await?, &livret);
         let key = format!(
             "{}-{eleve_id}",
             ObjectStore::key_for(etablissement_id, "livret-competences", Uuid::new_v4(), "pdf")
@@ -9839,7 +9861,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let doc = self
             .document_lisible_for_actor(etablissement_id, actor_user_id, role, document_id)
             .await?;
-        self.octets_du_document(role, doc).await
+        // B6 : ouvrir le bulletin rangé au dossier compte comme une ouverture.
+        let id = doc.id;
+        let rendu = self.octets_du_document(role, doc).await?;
+        self.v15_noter_ouverture_document(etablissement_id, actor_user_id, id).await?;
+        Ok(rendu)
     }
 
     /// Le fichier d'un document dont l'appelant a **déjà** contrôlé la lecture (droit propre à son module).
@@ -16013,7 +16039,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 date_document: today_utc(),
             },
         )?;
-        let bytes = render_resume_fiche_sante_pdf(&resume);
+        let bytes = render_resume_fiche_sante_pdf(&self.habillage_documents(etablissement_id).await?, &resume);
         self.events
             .publish(MetierEventDraft {
                 etablissement_id,
@@ -16230,7 +16256,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 date_courrier: today_utc(),
             },
         )?;
-        let bytes = render_courrier_orientation_pdf(&courrier);
+        let bytes = render_courrier_orientation_pdf(&self.habillage_documents(etablissement_id).await?, &courrier);
         let sujet = format!(
             "Courrier d'orientation — {} {}",
             eleve.prenom, eleve.nom
@@ -18369,6 +18395,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Err(EntDbError::FichierAbsent);
         }
         let (nom, mime) = nom_fichier_document(&doc);
+        self.v15_noter_ouverture_document(etablissement_id, actor_user_id, doc.id).await?;
         // Bulletin dont ce lecteur ne doit pas lire la rubrique « accompagnements » : le lien vise une copie sans elle,
         // détruite par le passage quotidien (`passages_quotidiens::COPIES_DOCUMENTS`).
         let sans_rubrique = self

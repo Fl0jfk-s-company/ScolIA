@@ -37,6 +37,11 @@ async fn une_piece_se_joint_une_fois_au_dossier_de_son_eleve_et_se_retire_sans_s
     // Nature inconnue refusée ; document d'un autre élève non révélé.
     assert!(matches!(ent.bourses_piece_joindre_for_actor(etab, compta, "compta", d.id, joindre(mien, "selfie")).await, Err(EntDbError::Refus(RefusMetier::Invalide, _))));
     assert!(matches!(ent.bourses_piece_joindre_for_actor(etab, compta, "compta", d.id, joindre(autre, "rib")).await, Err(EntDbError::Domain(_))));
+    // Un document de santé ne se joint pas à une bourse.
+    let sante = document_de(&ent, etab, cast.eleve_lea_id).await;
+    sqlx::query("UPDATE ent_eleve_document SET confidentialite = 'sante' WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab).bind(sante).execute(ent.pool_verif()).await.unwrap();
+    assert!(matches!(ent.bourses_piece_joindre_for_actor(etab, compta, "compta", d.id, joindre(sante, "autre")).await, Err(EntDbError::Domain(_))));
     let p = ent.bourses_piece_joindre_for_actor(etab, compta, "compta", d.id, joindre(mien, "avis_imposition")).await.unwrap();
     assert_eq!((p.nature_libelle.as_str(), p.retiree), ("Avis d'imposition", false));
     assert!(matches!(ent.bourses_piece_joindre_for_actor(etab, compta, "compta", d.id, joindre(mien, "rib")).await, Err(EntDbError::Refus(RefusMetier::Conflit, _))));

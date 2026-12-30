@@ -6,6 +6,26 @@ use uuid::Uuid;
 
 use crate::{ApiClient, ApiError, Methode};
 
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct VersionFicheApi {
+    pub version: i32,
+    pub valide_du: chrono::NaiveDate,
+    pub definition: String,
+    pub formule: Option<String>,
+    pub denominateur: Option<String>,
+    pub periode_min: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct FicheIndicateurApi {
+    pub code: String,
+    pub libelle: String,
+    pub source: String,
+    pub seuil_k: i64,
+    pub axes: Vec<String>,
+    pub versions: Vec<VersionFicheApi>,
+}
+
 fn corps<T: serde::Serialize>(valeur: &T) -> Result<serde_json::Value, ApiError> {
     serde_json::to_value(valeur).map_err(|e| ApiError::Decodage(e.to_string()))
 }
@@ -48,6 +68,21 @@ impl ApiClient {
         self.appel(
             Methode::Get,
             &format!("/pilotage/comparaison?code={code}&periode_id={periode}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /pilotage/profils` : les profils de tableau que la personne peut ouvrir.
+    pub async fn pil_profils(&self) -> Result<Vec<String>, ApiError> {
+        self.appel(Methode::Get, "/pilotage/profils", None).await
+    }
+
+    /// `GET /pilotage/indicateurs/{code}/fiche`.
+    pub async fn pil_fiche(&self, code: &str) -> Result<FicheIndicateurApi, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/pilotage/indicateurs/{code}/fiche"),
             None,
         )
         .await

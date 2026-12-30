@@ -331,11 +331,25 @@ fn TableauDeBord(
     });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     let catalogue = StoredValue::new(catalogue);
+    // Le serveur dit quels profils la personne peut ouvrir : on ne propose que ceux-là, et le premier devient le choix.
+    let permis = LocalResource::new(|| async { session::client().pil_profils().await });
+    Effect::new(move |_| {
+        if let Some(Ok(l)) = permis.get() {
+            if !l.iter().any(|p| *p == profil.get_untracked()) {
+                if let Some(p) = l.first() {
+                    profil.set(p.clone());
+                }
+            }
+        }
+    });
     view! {
         <section aria-labelledby="pil-tableau">
             <h2 id="pil-tableau" class="vs-section-titre">"Tableau de bord"</h2>
             <RetourEcriture ecriture=ecriture/>
-            <Selection id="pil-profil" libelle="Profil" valeur=profil options=PROFILS.iter().map(|(v, l)| (v.to_string(), l.to_string())).collect()/>
+            {move || permis.get().and_then(Result::ok).map(|l| {
+                let options = PROFILS.iter().filter(|(v, _)| l.iter().any(|p| p == v)).map(|(v, l)| (v.to_string(), l.to_string())).collect::<Vec<_>>();
+                view! { <Selection id="pil-profil" libelle="Profil" valeur=profil options=options/> }
+            })}
             {move || match tableau.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement du tableau…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| tableau.refetch())/> }.into_any(),
@@ -353,6 +367,7 @@ fn TableauDeBord(
                             view! { <li class=format!("pil-tuile pil-tuile--{}", u.largeur)>
                                 <h3>{u.libelle}</h3>
                                 <p class="pil-tuile__valeur">{move || if discret.get() { "•••".to_string() } else { valeur.clone() }}</p>
+                                <Fiche code=u.code.clone()/>
                                 {move || page.filter(|a| entrees_avec_moteur(droits.get(), &moteur.get()).iter().any(|e| e.href == *a))
                                     .map(|a| view! { <p><a href=a>"Ouvrir le module"</a></p> })}
                                 {u.epinglee.then(|| view! {
@@ -370,5 +385,43 @@ fn TableauDeBord(
                 }.into_any(),
             }}
         </section>
+    }
+}
+
+/// La fiche « ⓘ » d'un indicateur : lue à l'ouverture seulement.
+#[component]
+fn Fiche(code: String) -> impl IntoView {
+    let ouverte = RwSignal::new(false);
+    let code = StoredValue::new(code);
+    let fiche = LocalResource::new(move || {
+        let voir = ouverte.get();
+        async move {
+            if voir {
+                Some(session::client().pil_fiche(&code.get_value()).await)
+            } else {
+                None
+            }
+        }
+    });
+    view! {
+        <Bouton variante=Variante::Discret on_click=Callback::new(move |_| ouverte.update(|o| *o = !*o))>"Que mesure ce chiffre ?"</Bouton>
+        {move || fiche.get().flatten().map(|r| match r {
+            Err(e) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| fiche.refetch())/> }.into_any(),
+            Ok(f) => {
+                let v = f.versions.first().cloned();
+                view! {
+                    <dl class="pil-fiche">
+                        {v.map(|v| view! {
+                            <dt>"Définition"</dt><dd>{v.definition}</dd>
+                            {v.formule.map(|x| view! { <dt>"Formule"</dt><dd>{x}</dd> })}
+                            {v.denominateur.map(|x| view! { <dt>"Dénominateur"</dt><dd>{x}</dd> })}
+                            <dt>"Version"</dt><dd>{format!("{} depuis le {}", v.version, v.valide_du)}</dd>
+                        })}
+                        <dt>"Source"</dt><dd>{f.source}</dd>
+                        <dt>"Secret statistique"</dt><dd>{format!("Masqué sous {} personnes.", f.seuil_k)}</dd>
+                    </dl>
+                }.into_any()
+            }
+        })}
     }
 }

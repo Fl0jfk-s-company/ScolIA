@@ -281,6 +281,29 @@ pub fn profil_tableau_valide(code: &str) -> bool {
     PROFILS_TABLEAU.contains(&code)
 }
 
+/// Profils de tableau qu'une personne peut ouvrir (R-PI : un tableau n'est pas visible hors du profil). La direction voit tous les
+/// profils, comme quiconque règle le pilotage (« voir comme », valeurs toujours limitées à ses propres droits) ; les autres voient le
+/// leur, plus « dpo » si elles arbitrent les demandes de droits.
+pub fn profils_permis(role: &str, regle_le_pilotage: bool, arbitre_droits: bool) -> Vec<&'static str> {
+    if regle_le_pilotage || matches!(role, "admin" | "direction") {
+        return PROFILS_TABLEAU.to_vec();
+    }
+    let mut v: Vec<&'static str> = match role {
+        "cpe" => vec!["cpe"],
+        "administratif" => vec!["secretariat"],
+        "compta" => vec!["gestion"],
+        "prof" => vec!["professeur"],
+        "infirmerie" | "psy" => vec!["inclusion"],
+        // Sans tableau à eux : celui du secrétariat, si l'établissement leur a donné le droit de lire le pilotage.
+        "accueil" | "personnel" => vec!["secretariat"],
+        _ => Vec::new(),
+    };
+    if arbitre_droits {
+        v.push("dpo");
+    }
+    v
+}
+
 /// Composition par défaut d'un profil (indicateurs du catalogue V1 déjà semés) : `(code d'indicateur, largeur)`. Un profil dont les
 /// indicateurs ne sont pas encore au catalogue reçoit un tableau vide, jamais une tuile à zéro (R-PI26).
 pub fn modele_par_defaut(profil: &str) -> Vec<(&'static str, i16)> {
@@ -436,5 +459,10 @@ mod tests {
             assert!(composition_valide(&m), "{p}");
         }
         assert!(profil_tableau_valide("cpe") && !profil_tableau_valide("famille"));
+        assert_eq!(profils_permis("cpe", false, false), vec!["cpe"]);
+        assert_eq!(profils_permis("prof", false, true), vec!["professeur", "dpo"]);
+        assert!(profils_permis("parent", false, false).is_empty());
+        assert_eq!(profils_permis("direction", false, false).len(), PROFILS_TABLEAU.len());
+        assert_eq!(profils_permis("cpe", true, false).len(), PROFILS_TABLEAU.len());
     }
 }

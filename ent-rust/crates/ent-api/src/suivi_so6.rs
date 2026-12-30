@@ -60,6 +60,8 @@ pub fn routes() -> Router<AppState> {
             "/suivi/fonds-social/decisions/{id}/ratification",
             post(ratifier),
         )
+        .route("/suivi/fonds-social/dossiers/{id}/retrait", post(retirer))
+        .route("/suivi/fonds-social/commissions/{id}/proces-verbal", get(proces_verbal))
         .route("/suivi/fonds-social/a-appliquer", get(a_appliquer))
         .route(
             "/suivi/fonds-social/decisions/{id}/application",
@@ -358,6 +360,18 @@ async fn ratifier(
             .so6_ratifier(s.etablissement_id, s.user_id, &s.role, id)
             .await,
     )
+}
+
+async fn retirer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    sans_contenu(st.ent.so6_retirer(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn proces_verbal(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<ent_db::suivi_so6::LignePv>>> {
+    json(st.ent.so6_proces_verbal(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
 async fn a_appliquer(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<AAppliquer>>> {

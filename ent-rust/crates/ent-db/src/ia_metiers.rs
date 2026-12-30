@@ -8,9 +8,10 @@ use crate::msg_m3::Traitement;
 use crate::ref_commun::Acteur;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
-use chrono::{Datelike, NaiveDate};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use domain_eleve::horloge::date_paris;
 use ent_auth::Action;
+use ent_ia::lecture_texte::{lire_convocation, trier_message, Indice, LectureConvocation};
 use ent_ia::{CibleMetier, Metier};
 use std::collections::HashSet;
 use uuid::Uuid;
@@ -74,6 +75,28 @@ fn euros(centimes: i64) -> String {
 
 fn jj(d: NaiveDate) -> String {
     d.format("%d/%m/%Y").to_string()
+}
+
+/// Premier et dernier jour (Paris) d'une absence dont la fin est exclusive : une journée entière finit à minuit le lendemain.
+fn jours_absence(debut: DateTime<Utc>, fin: DateTime<Utc>) -> (NaiveDate, NaiveDate) {
+    let d = date_paris(debut);
+    (d, date_paris(fin - Duration::seconds(1)).max(d))
+}
+
+fn etat_absence(etat: &str) -> &'static str {
+    match etat {
+        "signalee" => "signalée, à confirmer",
+        "declaree" => "déclarée",
+        "en_instruction" => "en instruction",
+        "prise_en_compte" => "prise en compte",
+        "decision_employeur" => "décision de l'employeur reçue",
+        "validee" => "validée",
+        "refusee" => "refusée",
+        "traitee" => "traitée",
+        "close" => "clôturée",
+        "annulee" => "annulée",
+        _ => "état à voir dans vos absences",
+    }
 }
 
 fn debut_annee_scolaire(jour: NaiveDate) -> NaiveDate {
@@ -515,6 +538,145 @@ impl PgEnt {
                     format!("{au_moins}{n} fil(s) à traiter :"),
                     lignes,
                     "La boîte est à jour.",
+                )
+            }
+            "accueil.qui_peut_chercher" => {
+                let p = self
+                    .personnes_autorisees_a(etab, acteur, role, cible()?, chrono::Utc::now())
+                    .await?;
+                let nom = |x: &ent_types::accueil::PersonneRemiseDto| {
+                    format!("{} {}", x.nom, x.prenom).trim().to_string()
+                };
+                // Les interdictions en tête, sans motif : c'est ce que l'agent doit voir avant tout.
+                let mut lignes: Vec<String> = p
+                    .interdites
+                    .iter()
+                    .map(|x| format!("NE PAS REMETTRE à {}", nom(x)))
+                    .collect();
+                if p.interdiction_sans_cible {
+                    lignes.push("ATTENTION : une interdiction est en vigueur sans personne identifiée. Demandez à la direction avant de remettre l'élève.".into());
+                }
+                lignes.extend(p.autorisees.iter().map(|x| match &x.relation {
+                    Some(r) => format!("{} ({r})", nom(x)),
+                    None => nom(x),
+                }));
+                vue(
+                    "Aujourd'hui (pièce d'identité à vérifier à la remise) :".into(),
+                    lignes,
+                    "Aucune personne autorisée enregistrée.",
+                )
+            }
+            "absences.mes_absences" => {
+                let depuis = debut_annee_scolaire(jour);
+                let mut l = self.mes_absences_for_actor(etab, acteur, role).await?;
+                l.retain(|a| jours_absence(a.debut, a.fin).1 >= depuis);
+                let lignes = l
+                    .into_iter()
+                    .map(|a| {
+                        let (d, f) = jours_absence(a.debut, a.fin);
+                        let dates = if d == f {
+                            format!("le {}", jj(d))
+                        } else {
+                            format!("du {} au {}", jj(d), jj(f))
+                        };
+                        format!("{dates} : {}", etat_absence(&a.etat))
+                    })
+                    .collect();
+                vue(
+                    "Vos absences de l'année :".into(),
+                    lignes,
+                    "Aucune absence enregistrée cette année.",
+                )
+            }
+            "absences.lire_convocation" => match lire_convocation(saisie, jour) {
+                LectureConvocation::Sante => vue(
+                    "Convocation non lue".into(),
+                    Vec::new(),
+                    "Ce texte parle de santé : saisissez l'absence à la main.",
+                ),
+                LectureConvocation::Instruction => vue(
+                    "Convocation non lue".into(),
+                    Vec::new(),
+                    "Ce texte donne des ordres à un assistant : saisissez l'absence à la main.",
+                ),
+                LectureConvocation::Plages(plages) => {
+                    let lignes = plages
+                        .into_iter()
+                        .map(|p| {
+                            let heures = match p.heures {
+                                None => "journée".to_string(),
+                                Some((d, None)) => format!("à partir de {}", d.format("%H:%M")),
+                                Some((d, Some(f))) => {
+                                    format!("de {} à {}", d.format("%H:%M"), f.format("%H:%M"))
+                                }
+                            };
+                            format!("{} : {heures}", p.jour.format("%d/%m/%Y"))
+                        })
+                        .collect();
+                    vue(
+                        "Dates repérées, à vérifier sur la convocation puis à saisir :".into(),
+                        lignes,
+                        "Aucune date à venir repérée.",
+                    )
+                }
+            },
+            "messagerie.tri_boite" => {
+                let boite = cible()?;
+                let file = self
+                    .file_boite_for_actor(
+                        etab,
+                        acteur,
+                        role,
+                        boite,
+                        Some(Traitement::Nouveau),
+                        MAX_FILS,
+                    )
+                    .await?;
+                let ids: Vec<Uuid> = file.iter().map(|l| l.fil_id).collect();
+                let sensibles = self.ia_fils_sensibles(etab, boite, &ids).await?;
+                let mut lignes = Vec::new();
+                for l in file.iter().take(MAX_LIGNES) {
+                    let urgent = if l.urgence { "URGENT, " } else { "" };
+                    if sensibles.contains(&l.fil_id) {
+                        lignes.push(format!("{urgent}message sensible : à lire dans la boîte"));
+                        continue;
+                    }
+                    if self.ia_eleve_hors_ia(etab, l.eleve_id).await? {
+                        lignes.push(format!("{urgent}{} : élève « hors IA », non lu", l.sujet));
+                        continue;
+                    }
+                    // Un seul contrôle de lecture, celui de la messagerie : ce que la boîte n'ouvrirait pas n'est pas lu ici.
+                    let lisible = match self.messages.get_fil(etab, l.fil_id).await? {
+                        Some(f) => self.actor_can_access_fil(etab, acteur, role, &f).await?,
+                        None => false,
+                    };
+                    if !lisible {
+                        continue;
+                    }
+                    // Lecture sans accusé : trier ne doit pas faire croire à la famille que son message a été lu.
+                    let dernier = self
+                        .messages
+                        .list_messages(etab, l.fil_id, acteur)
+                        .await?
+                        .pop()
+                        .map(|m| m.corps)
+                        .unwrap_or_default();
+                    let reperes: Vec<&str> = trier_message(&format!("{}\n{dernier}", l.sujet))
+                        .into_iter()
+                        .map(Indice::libelle)
+                        .collect();
+                    let reperes = if reperes.is_empty() {
+                        "à lire".to_string()
+                    } else {
+                        reperes.join(", ")
+                    };
+                    lignes.push(format!("{urgent}{} : {reperes}", l.sujet));
+                }
+                lignes.sort_by_key(|x| !x.starts_with("URGENT"));
+                vue(
+                    format!("{} nouveau(x) fil(s), repères à vérifier :", file.len()),
+                    lignes,
+                    "Aucun nouveau message.",
                 )
             }
             "annonces.suivi" => {
@@ -1149,6 +1311,21 @@ mod tests {
         let source = include_str!("ia_metiers.rs");
         for m in ent_ia::METIERS.iter().filter(|m| m.consigne.is_none()) {
             assert!(source.contains(&format!("\"{}\"", m.code)), "{}", m.code);
+        }
+    }
+
+    #[test]
+    fn une_journee_d_absence_ne_deborde_pas_sur_la_veille() {
+        use super::{jours_absence, DateTime, NaiveDate, Utc};
+        let u = |t: &str| t.parse::<DateTime<Utc>>().unwrap();
+        let j = |m, d| NaiveDate::from_ymd_opt(2027, m, d).unwrap();
+        // Journées entières à Paris, en hiver puis en été ; puis une matinée.
+        for (debut, fin, attendu) in [
+            ("2027-01-04T23:00:00Z", "2027-01-05T23:00:00Z", (j(1, 5), j(1, 5))),
+            ("2027-06-06T22:00:00Z", "2027-06-08T22:00:00Z", (j(6, 7), j(6, 8))),
+            ("2027-01-05T07:00:00Z", "2027-01-05T11:00:00Z", (j(1, 5), j(1, 5))),
+        ] {
+            assert_eq!(jours_absence(u(debut), u(fin)), attendu, "{debut}");
         }
     }
 }

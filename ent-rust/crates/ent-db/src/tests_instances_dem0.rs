@@ -262,3 +262,28 @@ async fn la_vie_scolaire_ne_saisit_que_les_mandats_d_eleves() {
     // Les mandats d'un élu connecté : l'élève lit les siens sans droit de personnel (aucune donnée d'autrui).
     assert!(ent.mes_mandats_for_actor(etab, cast.parent_lea.user_id, j(2026, 10, 2)).await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn une_personne_se_cherche_et_ne_cumule_pas_deux_sieges_d_une_instance() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let (etab, dir, prof) = (cast.etablissement_id, cast.direction.user_id, cast.prof.user_id);
+    let annee = annee_neuve(&ent, etab).await;
+    let inst = ent
+        .instance_creer_for_actor(etab, dir, "direction", CreerInstance { type_code: Some("ca".into()), libelle: None, annee_id: annee, du: j(2026, 9, 1), au: None })
+        .await
+        .unwrap();
+    let a = ent.instance_siege_ajouter_for_actor(etab, dir, "direction", inst.id, siege("parents")).await.unwrap();
+    let b = ent.instance_siege_ajouter_for_actor(etab, dir, "direction", inst.id, siege("parents")).await.unwrap();
+    let marque = format!("Zed{}", &Uuid::new_v4().simple().to_string()[..8]);
+    let p = personne(&ent, etab, &marque).await;
+    let trouves = ent.instances_personnes_chercher_for_actor(etab, dir, "direction", &marque).await.unwrap();
+    assert_eq!(trouves.len(), 1);
+    assert_eq!((trouves[0].personne_id, trouves[0].sorte.as_str()), (Some(p), "adulte"));
+    assert!(ent.instances_personnes_chercher_for_actor(etab, dir, "direction", "%").await.is_err(), "un joker seul ne liste pas tout le monde");
+    assert!(ent.instances_personnes_chercher_for_actor(etab, prof, "prof", &marque).await.is_err());
+
+    let du = j(2026, 10, 1);
+    ent.mandat_saisir_for_actor(etab, dir, "direction", mandat(a.id, p, "designation", du, None)).await.unwrap();
+    let e = ent.mandat_saisir_for_actor(etab, dir, "direction", mandat(b.id, p, "designation", du, None)).await;
+    assert!(e.is_err(), "deux sièges de la même instance pour une personne : refusé");
+}
