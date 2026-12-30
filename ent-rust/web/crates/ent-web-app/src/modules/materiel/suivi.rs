@@ -3,9 +3,10 @@
 
 use chrono::NaiveDate;
 use ent_types::materiel_suivi::{
-    BienFicheDto, FicheBienDto, SalleMaterielDto, TraitementDto, TraitementSaisieDto,
+    BienFicheDto, EtatLieuxSaisieDto, FicheBienDto, MouvementStockDto, SalleMaterielDto, StockDto,
+    StockSaisieDto, TraitementDto, TraitementSaisieDto,
 };
-use ent_web_ui::{Bouton, ChampTexte, Selection, Squelette, Variante};
+use ent_web_ui::{Bouton, ChampTexte, Selection, Squelette, Variante, ZoneTexte};
 use leptos::prelude::*;
 use uuid::Uuid;
 
@@ -294,6 +295,154 @@ fn Fiche(b: BienFicheDto, salles: Vec<SalleMaterielDto>, ecriture: Ecriture) -> 
                 Ok("Fiche enregistrée.".to_string())
             })
         })>"Enregistrer la fiche"</Bouton>
+    }
+}
+
+/// Fournitures suivies en quantité : ce qui passe sous le seuil vient en tête.
+#[component]
+pub fn Stocks() -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let liste = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().materiel_stocks().await }
+    });
+    let nom = RwSignal::new(String::new());
+    let lieu = RwSignal::new(String::new());
+    let quantite = RwSignal::new("0".to_string());
+    let seuil = RwSignal::new("0".to_string());
+    view! {
+        <section aria-labelledby="mat-stocks">
+            <h2 id="mat-stocks" class="vs-section-titre">"Fournitures en quantité"</h2>
+            <RetourEcriture ecriture=ecriture/>
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des fournitures…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="voy-liste voy-liste--simple">
+                        {l.into_iter().map(|s| view! { <LigneStock s=s ecriture=ecriture/> }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+            <details>
+                <summary>"Ajouter une fourniture"</summary>
+                <ChampTexte id="mat-stock-nom" libelle="Nom" valeur=nom/>
+                <ChampTexte id="mat-stock-lieu" libelle="Rangement (facultatif)" valeur=lieu/>
+                <ChampTexte id="mat-stock-qte" libelle="Quantité présente" valeur=quantite genre="number" inputmode="numeric"/>
+                <ChampTexte id="mat-stock-seuil" libelle="Seuil à réapprovisionner" valeur=seuil genre="number" inputmode="numeric"/>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    let (Ok(q), Ok(se)) = (quantite.get_untracked().trim().parse::<i32>(), seuil.get_untracked().trim().parse::<i32>()) else {
+                        ecriture.erreur.set(Some("Indiquez des nombres entiers.".to_string()));
+                        return;
+                    };
+                    let s = StockSaisieDto { libelle: nom.get_untracked(), lieu: lieu.get_untracked(), quantite: q, seuil: se };
+                    ecriture.lancer(async move {
+                        session::client().materiel_stock_creer(&s).await?;
+                        nom.set(String::new());
+                        Ok("Fourniture ajoutée.".to_string())
+                    })
+                })>"Ajouter"</Bouton>
+            </details>
+        </section>
+    }
+}
+
+#[component]
+fn LigneStock(s: StockDto, ecriture: Ecriture) -> impl IntoView {
+    let id = s.id;
+    let nombre = RwSignal::new(String::new());
+    let mut texte = format!("{} : {}", s.libelle, s.quantite);
+    if !s.lieu.is_empty() {
+        texte.push_str(&format!(" · {}", s.lieu));
+    }
+    if s.quantite <= s.seuil {
+        texte.push_str(" · À RÉAPPROVISIONNER");
+    }
+    let bouger = move |sens: i32| {
+        let Some(n) = nombre
+            .get_untracked()
+            .trim()
+            .parse::<i32>()
+            .ok()
+            .filter(|n| *n > 0)
+        else {
+            ecriture.erreur.set(Some("Indiquez combien.".to_string()));
+            return;
+        };
+        let m = MouvementStockDto {
+            delta: sens * n,
+            motif: String::new(),
+        };
+        ecriture.lancer(async move {
+            session::client().materiel_stock_mouvement(id, &m).await?;
+            Ok("Stock mis à jour.".to_string())
+        })
+    };
+    view! {
+        <li class="voy-ligne">
+            <span>{texte}</span>
+            <ChampTexte id=format!("mat-stock-n-{id}") libelle="Combien" valeur=nombre genre="number" inputmode="numeric"/>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| bouger(1))>"Entrée"</Bouton>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| bouger(-1))>"Sortie"</Bouton>
+        </li>
+    }
+}
+
+/// États des lieux d'une chambre ou d'un local, avec le constat d'un second personnel.
+#[component]
+pub fn EtatsLieux() -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let liste = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().materiel_etats_lieux().await }
+    });
+    let lieu = RwSignal::new(String::new());
+    let moment = RwSignal::new("entree".to_string());
+    let observations = RwSignal::new(String::new());
+    view! {
+        <section aria-labelledby="mat-etats-lieux">
+            <h2 id="mat-etats-lieux" class="vs-section-titre">"États des lieux"</h2>
+            <RetourEcriture ecriture=ecriture/>
+            {move || liste.get().and_then(|r| r.ok()).map(|l| view! {
+                <ul class="voy-liste voy-liste--simple">
+                    {l.into_iter().map(|e| {
+                        let id = e.id;
+                        let quand = if e.moment == "entree" { "Entrée" } else { "Sortie" };
+                        let second = e.contre_signe_par.map(|n| format!(" · constaté aussi par {n}")).unwrap_or_default();
+                        let texte = format!("{} · {quand} du {} par {}{second} : {}", e.lieu, date_longue(e.fait_le.date_naive()), e.fait_par, e.observations);
+                        view! {
+                            <li class="voy-ligne">
+                                <span>{texte}</span>
+                                {e.a_contresigner.then(|| view! {
+                                    <Bouton variante=Variante::Discret on_click=Callback::new(move |_| {
+                                        ecriture.lancer(async move {
+                                            session::client().materiel_etat_lieux_contresigner(id).await?;
+                                            Ok("Constat ajouté.".to_string())
+                                        })
+                                    })>"Je l'ai constaté aussi"</Bouton>
+                                })}
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            })}
+            <details>
+                <summary>"Faire un état des lieux"</summary>
+                <ChampTexte id="mat-edl-lieu" libelle="Chambre ou local" valeur=lieu/>
+                <Selection id="mat-edl-moment" libelle="Moment" valeur=moment
+                    options={vec![("entree".to_string(), "Entrée".to_string()), ("sortie".to_string(), "Sortie".to_string())]}/>
+                <ZoneTexte id="mat-edl-obs" libelle="État constaté (sans nom d'élève)" valeur=observations/>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    let e = EtatLieuxSaisieDto { lieu: lieu.get_untracked(), moment: moment.get_untracked(), observations: observations.get_untracked() };
+                    ecriture.lancer(async move {
+                        session::client().materiel_etat_lieux_creer(&e).await?;
+                        observations.set(String::new());
+                        Ok("État des lieux enregistré.".to_string())
+                    })
+                })>"Enregistrer"</Bouton>
+            </details>
+        </section>
     }
 }
 

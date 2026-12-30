@@ -94,8 +94,10 @@ pub fn PageMateriel() -> impl IntoView {
             }}
         </section>
         {move || view! { <suivi::Traitements gerer=moteur.get().a("agenda.lieux.gerer")/> }}
+        <suivi::EtatsLieux/>
         {move || moteur.get().a("agenda.lieux.gerer").then(|| view! {
             <suivi::Fiches aujourdhui=crate::noyau::temps::aujourdhui()/>
+            <suivi::Stocks/>
             <inventaire::Tableau ecriture=ecriture/>
             <Inventaire biens=biens ecriture=ecriture/>
             <sortie::SortieInventaire recharger_inventaire=Callback::new(move |_| biens.refetch())/>

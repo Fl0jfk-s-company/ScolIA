@@ -597,3 +597,27 @@ async fn traiter_une_demande_et_tenir_la_fiche_d_un_bien() {
     ent.materiel_bien_fiche(&dir, bien.id, f).await.unwrap();
     assert!(ent.materiel_fiches(&dir).await.unwrap().iter().any(|x| x.id == bien.id && x.valeur_centimes == Some(95_000)));
 }
+
+/// Le stock ne descend pas sous zéro ; un état des lieux se constate par une autre personne, une seule fois.
+#[tokio::test]
+async fn stock_et_etat_des_lieux() {
+    let Some((ent, cast)) = crate::tests_evaluations::labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let dir = crate::ref_commun::Acteur { etablissement_id: etab, user_id: cast.direction.user_id, role: "direction" };
+    let prof = crate::ref_commun::Acteur { etablissement_id: etab, user_id: cast.prof.user_id, role: "prof" };
+    let saisie = ent_types::materiel_suivi::StockSaisieDto { libelle: "Ampoules".into(), lieu: String::new(), quantite: 3, seuil: 2 };
+    assert!(ent.materiel_stock_creer(&prof, saisie.clone()).await.is_err());
+    let id = ent.materiel_stock_creer(&dir, saisie).await.unwrap();
+    let m = |delta| ent_types::materiel_suivi::MouvementStockDto { delta, motif: String::new() };
+    assert!(ent.materiel_stock_mouvement(&dir, id, m(-4)).await.is_err());
+    ent.materiel_stock_mouvement(&dir, id, m(-2)).await.unwrap();
+    assert_eq!(ent.materiel_stocks(&dir).await.unwrap().into_iter().find(|s| s.id == id).unwrap().quantite, 1);
+    let e = ent_types::materiel_suivi::EtatLieuxSaisieDto { lieu: "Chambre 12".into(), moment: "entree".into(), observations: "Lit et bureau en bon état".into() };
+    let etat = ent.materiel_etat_lieux_creer(&prof, e).await.unwrap();
+    assert!(ent.materiel_etat_lieux_contresigner(&prof, etat).await.is_err());
+    ent.materiel_etat_lieux_contresigner(&dir, etat).await.unwrap();
+    assert!(ent.materiel_etat_lieux_contresigner(&dir, etat).await.is_err());
+    assert!(ent.materiel_etats_lieux(&prof).await.unwrap().iter().any(|x| x.id == etat && x.contre_signe_par.is_some() && !x.a_contresigner));
+}

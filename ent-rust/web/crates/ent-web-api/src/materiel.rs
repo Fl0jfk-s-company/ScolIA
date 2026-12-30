@@ -154,6 +154,47 @@ impl ApiClient {
         self.appel(Methode::Get, "/materiel/fiches", None).await
     }
 
+    pub async fn materiel_stocks(&self) -> Result<Vec<StockDto>, ApiError> {
+        self.appel(Methode::Get, "/materiel/stocks", None).await
+    }
+
+    pub async fn materiel_stock_creer(&self, s: &StockSaisieDto) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/materiel/stocks", Some(corps(s)?))
+            .await
+    }
+
+    pub async fn materiel_stock_mouvement(
+        &self,
+        id: Uuid,
+        m: &MouvementStockDto,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/materiel/stocks/{id}/mouvement"),
+            Some(corps(m)?),
+        )
+        .await
+    }
+
+    pub async fn materiel_etats_lieux(&self) -> Result<Vec<EtatLieuxDto>, ApiError> {
+        self.appel(Methode::Get, "/materiel/etats-lieux", None)
+            .await
+    }
+
+    pub async fn materiel_etat_lieux_creer(&self, e: &EtatLieuxSaisieDto) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/materiel/etats-lieux", Some(corps(e)?))
+            .await
+    }
+
+    pub async fn materiel_etat_lieux_contresigner(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/materiel/etats-lieux/{id}/contresignature"),
+            Some(json!({})),
+        )
+        .await
+    }
+
     pub async fn materiel_bien_fiche(&self, id: Uuid, f: &FicheBienDto) -> Result<(), ApiError> {
         self.appel(
             Methode::Post,

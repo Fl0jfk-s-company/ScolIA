@@ -233,3 +233,195 @@ impl PgEnt {
         t.commit().await.map_err(db)
     }
 }
+
+impl PgEnt {
+    pub async fn materiel_stocks(&self, a: &Acteur<'_>) -> Result<Vec<StockDto>, EntDbError> {
+        self.materiel_gerer(a).await?;
+        let mut t = tx(self, a).await?;
+        let l = sqlx::query(
+            "SELECT id, libelle, lieu, quantite, seuil FROM ent_materiel_stock WHERE etablissement_id = $1
+              ORDER BY (quantite > seuil), libelle LIMIT 1000",
+        )
+        .bind(a.etablissement_id)
+        .fetch_all(&mut *t)
+        .await
+        .map_err(db)?;
+        t.commit().await.map_err(db)?;
+        Ok(l.iter()
+            .map(|r| StockDto {
+                id: r.get(0),
+                libelle: r.get(1),
+                lieu: r.get(2),
+                quantite: r.get(3),
+                seuil: r.get(4),
+            })
+            .collect())
+    }
+
+    pub async fn materiel_stock_creer(
+        &self,
+        a: &Acteur<'_>,
+        s: StockSaisieDto,
+    ) -> Result<Uuid, EntDbError> {
+        self.materiel_gerer(a).await?;
+        let libelle = texte_opt(Some(s.libelle.as_str()), 120)?
+            .ok_or_else(|| invalide("un nom est obligatoire"))?;
+        let lieu = texte_opt(Some(s.lieu.as_str()), 120)?.unwrap_or_default();
+        if !(0..=1_000_000).contains(&s.quantite) || !(0..=1_000_000).contains(&s.seuil) {
+            return Err(invalide("quantité ou seuil hors limites"));
+        }
+        let id = Uuid::new_v4();
+        let mut t = tx(self, a).await?;
+        sqlx::query("INSERT INTO ent_materiel_stock (id, etablissement_id, libelle, lieu, quantite, seuil) VALUES ($1,$2,$3,$4,$5,$6)")
+            .bind(id)
+            .bind(a.etablissement_id)
+            .bind(libelle)
+            .bind(lieu)
+            .bind(s.quantite)
+            .bind(s.seuil)
+            .execute(&mut *t)
+            .await
+            .map_err(db)?;
+        t.commit().await.map_err(db)?;
+        Ok(id)
+    }
+
+    /// Entrée ou sortie de stock ; on ne sort pas plus que ce qu'il reste.
+    pub async fn materiel_stock_mouvement(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        m: MouvementStockDto,
+    ) -> Result<(), EntDbError> {
+        self.materiel_gerer(a).await?;
+        let motif = texte_opt(Some(m.motif.as_str()), 200)?.unwrap_or_default();
+        if m.delta == 0 || m.delta.unsigned_abs() > 100_000 {
+            return Err(invalide(
+                "indiquez un nombre entré (positif) ou sorti (négatif)",
+            ));
+        }
+        let mut t = tx(self, a).await?;
+        let actuel: i32 = sqlx::query_scalar("SELECT quantite FROM ent_materiel_stock WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+            .bind(a.etablissement_id)
+            .bind(id)
+            .fetch_optional(&mut *t)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)?;
+        let apres = i64::from(actuel) + i64::from(m.delta);
+        if !(0..=1_000_000).contains(&apres) {
+            return Err(invalide("il n'en reste pas assez"));
+        }
+        sqlx::query(
+            "UPDATE ent_materiel_stock SET quantite = $3 WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(id)
+        .bind(i32::try_from(apres).unwrap_or(0))
+        .execute(&mut *t)
+        .await
+        .map_err(db)?;
+        sqlx::query("INSERT INTO ent_materiel_stock_mouvement (id, etablissement_id, stock_id, delta, motif, par_user_id) VALUES ($1,$2,$3,$4,$5,$6)")
+            .bind(Uuid::new_v4())
+            .bind(a.etablissement_id)
+            .bind(id)
+            .bind(m.delta)
+            .bind(motif)
+            .bind(a.user_id)
+            .execute(&mut *t)
+            .await
+            .map_err(db)?;
+        t.commit().await.map_err(db)
+    }
+
+    /// Qui gère voit tout ; les autres voient les leurs et ceux qui attendent un second constat.
+    pub async fn materiel_etats_lieux(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<Vec<EtatLieuxDto>, EntDbError> {
+        let gerer = self.materiel_signaler(a).await?;
+        let mut t = tx(self, a).await?;
+        let l = sqlx::query(
+            "SELECT e.id, e.lieu, e.moment, e.observations, e.fait_le, COALESCE(u.display_name, ''), v.display_name,
+                    (e.contre_signe_par IS NULL AND e.fait_par <> $2)
+               FROM ent_materiel_etat_lieux e
+               LEFT JOIN ent_user u ON u.id = e.fait_par
+               LEFT JOIN ent_user v ON v.id = e.contre_signe_par
+              WHERE e.etablissement_id = $1 AND ($3 OR e.fait_par = $2 OR e.contre_signe_par = $2 OR e.contre_signe_par IS NULL)
+              ORDER BY e.lieu, e.fait_le DESC LIMIT 500",
+        )
+        .bind(a.etablissement_id)
+        .bind(a.user_id)
+        .bind(gerer)
+        .fetch_all(&mut *t)
+        .await
+        .map_err(db)?;
+        t.commit().await.map_err(db)?;
+        Ok(l.iter()
+            .map(|r| EtatLieuxDto {
+                id: r.get(0),
+                lieu: r.get(1),
+                moment: r.get(2),
+                observations: r.get(3),
+                fait_le: r.get(4),
+                fait_par: r.get(5),
+                contre_signe_par: r.get(6),
+                a_contresigner: r.get(7),
+            })
+            .collect())
+    }
+
+    pub async fn materiel_etat_lieux_creer(
+        &self,
+        a: &Acteur<'_>,
+        e: EtatLieuxSaisieDto,
+    ) -> Result<Uuid, EntDbError> {
+        self.materiel_signaler(a).await?;
+        let lieu =
+            texte_opt(Some(e.lieu.as_str()), 120)?.ok_or_else(|| invalide("indiquez le lieu"))?;
+        let observations = texte_opt(Some(e.observations.as_str()), 2000)?
+            .ok_or_else(|| invalide("décrivez l'état"))?;
+        if !matches!(e.moment.as_str(), "entree" | "sortie") {
+            return Err(invalide("entrée ou sortie"));
+        }
+        let id = Uuid::new_v4();
+        let mut t = tx(self, a).await?;
+        sqlx::query("INSERT INTO ent_materiel_etat_lieux (id, etablissement_id, lieu, moment, observations, fait_par) VALUES ($1,$2,$3,$4,$5,$6)")
+            .bind(id)
+            .bind(a.etablissement_id)
+            .bind(lieu)
+            .bind(&e.moment)
+            .bind(observations)
+            .bind(a.user_id)
+            .execute(&mut *t)
+            .await
+            .map_err(db)?;
+        t.commit().await.map_err(db)?;
+        Ok(id)
+    }
+
+    /// Constat contradictoire : une autre personne, une seule fois.
+    pub async fn materiel_etat_lieux_contresigner(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.materiel_signaler(a).await?;
+        let mut t = tx(self, a).await?;
+        let n = sqlx::query(
+            "UPDATE ent_materiel_etat_lieux SET contre_signe_par = $3, contre_signe_le = now()
+              WHERE etablissement_id = $1 AND id = $2 AND contre_signe_par IS NULL AND fait_par <> $3",
+        )
+        .bind(a.etablissement_id)
+        .bind(id)
+        .bind(a.user_id)
+        .execute(&mut *t)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        if n == 0 {
+            return Err(introuvable());
+        }
+        t.commit().await.map_err(db)
+    }
+}

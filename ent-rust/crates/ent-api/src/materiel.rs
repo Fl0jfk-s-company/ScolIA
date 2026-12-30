@@ -78,6 +78,10 @@ pub fn routes() -> Router<AppState> {
         .route("/materiel/interventions/{id}/traitement", post(traiter))
         .route("/materiel/salles", get(salles))
         .route("/materiel/fiches", get(fiches))
+        .route("/materiel/stocks", get(stocks).post(creer_stock))
+        .route("/materiel/stocks/{id}/mouvement", post(mouvement_stock))
+        .route("/materiel/etats-lieux", get(etats_lieux).post(creer_etat_lieux))
+        .route("/materiel/etats-lieux/{id}/contresignature", post(contresigner_etat_lieux))
         .route("/materiel/biens/{id}/fiche", post(fiche_bien))
         .route(
             "/materiel/interventions/{id}/suivi",
@@ -270,6 +274,34 @@ async fn fiches(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<
 
 async fn fiche_bien(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>, Json(d): Json<FicheBienDto>) -> Res<StatusCode> {
     s.ent.materiel_bien_fiche(&acteur(&session), id, d).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn stocks(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<StockDto>>> {
+    Ok(Json(s.ent.materiel_stocks(&acteur(&session)).await.map_err(map_db)?))
+}
+
+async fn creer_stock(State(s): State<AppState>, session: EntSession, Json(d): Json<StockSaisieDto>) -> Res<StatusCode> {
+    s.ent.materiel_stock_creer(&acteur(&session), d).await.map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn mouvement_stock(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>, Json(d): Json<MouvementStockDto>) -> Res<StatusCode> {
+    s.ent.materiel_stock_mouvement(&acteur(&session), id, d).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn etats_lieux(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<EtatLieuxDto>>> {
+    Ok(Json(s.ent.materiel_etats_lieux(&acteur(&session)).await.map_err(map_db)?))
+}
+
+async fn creer_etat_lieux(State(s): State<AppState>, session: EntSession, Json(d): Json<EtatLieuxSaisieDto>) -> Res<StatusCode> {
+    s.ent.materiel_etat_lieux_creer(&acteur(&session), d).await.map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn contresigner_etat_lieux(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    s.ent.materiel_etat_lieux_contresigner(&acteur(&session), id).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

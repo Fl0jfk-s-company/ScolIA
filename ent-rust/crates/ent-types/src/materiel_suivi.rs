@@ -74,3 +74,54 @@ pub struct SalleMaterielDto {
     pub id: Uuid,
     pub libelle: String,
 }
+
+/// RSM-119 : une fourniture suivie en quantité.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StockDto {
+    pub id: Uuid,
+    pub libelle: String,
+    pub lieu: String,
+    pub quantite: i32,
+    /// En dessous ou égal, à réapprovisionner.
+    pub seuil: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StockSaisieDto {
+    pub libelle: String,
+    #[serde(default)]
+    pub lieu: String,
+    pub quantite: i32,
+    pub seuil: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MouvementStockDto {
+    /// Positif : entrée ; négatif : sortie.
+    pub delta: i32,
+    #[serde(default)]
+    pub motif: String,
+}
+
+/// RSM-198, 263 : un état des lieux et son constat par un second personnel.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EtatLieuxDto {
+    pub id: Uuid,
+    pub lieu: String,
+    /// « entree » ou « sortie ».
+    pub moment: String,
+    pub observations: String,
+    pub fait_le: DateTime<Utc>,
+    pub fait_par: String,
+    #[serde(default)]
+    pub contre_signe_par: Option<String>,
+    /// Je peux le constater à mon tour (je ne l'ai pas écrit et personne ne l'a fait).
+    pub a_contresigner: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EtatLieuxSaisieDto {
+    pub lieu: String,
+    pub moment: String,
+    pub observations: String,
+}
