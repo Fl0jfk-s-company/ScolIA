@@ -172,6 +172,7 @@ async fn m2_pieces_des_familles_fermees_par_reglage() {
         Err(EntDbError::Forbidden)
     ));
     // Le personnel garde les pièces (le réglage ne vise que les familles et les élèves).
+    crate::tests_messagerie_m0a::membre(&ent, etab, dir, ouvert.fil.id).await;
     let reponse = ent
         .repondre_fil_for_actor(
             role(Role::Direction),
@@ -617,6 +618,7 @@ async fn m2_apercu_sans_coordonnees_un_fil_par_foyer_exclusions_agregees() {
     );
     // Il répond encore dans le fil qu'il ouvre lui-même.
     let sien = ouvrir_un(&ent, etab, Role::Parent, james, harry, "Question de James").await;
+    crate::tests_messagerie_m0a::membre(&ent, etab, dir, sien.fil.id).await;
     assert!(
         ecrit(
             &ent,

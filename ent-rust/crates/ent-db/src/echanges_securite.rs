@@ -290,12 +290,14 @@ impl PgEnt {
         Self::exiger_direction(role)?;
         let motif = Self::motif_requis(motif)?;
         let (user, slug) = self.sso_compte_du_lien(etab, lien).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
         sqlx::query("UPDATE ent_oidc_identity SET suspendu_le = now(), suspendu_par = $2, suspendu_motif = $3 WHERE id = $1")
             .bind(lien)
             .bind(actor)
             .bind(&motif)
-            .execute(self.pool())
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
         self.fermer_sessions_de(etab, user).await?;
         self.audit_acces(
             etab,
@@ -318,10 +320,12 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         Self::exiger_direction(role)?;
         let (_, slug) = self.sso_compte_du_lien(etab, lien).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
         sqlx::query("UPDATE ent_oidc_identity SET suspendu_le = NULL, suspendu_par = NULL, suspendu_motif = NULL WHERE id = $1")
             .bind(lien)
-            .execute(self.pool())
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
         self.audit_acces(
             etab,
             Some(actor),
@@ -346,10 +350,12 @@ impl PgEnt {
         Self::exiger_direction(role)?;
         let motif = Self::motif_requis(motif)?;
         let (user, slug) = self.sso_compte_du_lien(etab, lien).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
         sqlx::query("DELETE FROM ent_oidc_identity WHERE id = $1")
             .bind(lien)
-            .execute(self.pool())
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
         self.fermer_sessions_de(etab, user).await?;
         self.audit_acces(
             etab,
@@ -374,6 +380,7 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         Self::exiger_direction(role)?;
         let motif = Self::motif_requis(motif)?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
         sqlx::query(
             "UPDATE ent_oidc_identity i SET suspendu_le = now(), suspendu_par = $3, suspendu_motif = $4 \
                FROM ent_oidc_provider p WHERE p.id = i.provider_id AND p.etablissement_id = $1 AND i.user_id = $2",
@@ -382,8 +389,9 @@ impl PgEnt {
         .bind(user)
         .bind(actor)
         .bind(&motif)
-        .execute(self.pool())
+        .execute(&mut *tx)
         .await?;
+        tx.commit().await?;
         self.fermer_sessions_de(etab, user).await?;
         self.audit_acces(
             etab,
