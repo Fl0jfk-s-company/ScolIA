@@ -211,3 +211,17 @@ fn un_fait_se_qualifie_par_la_direction_sans_rien_creer_ailleurs() {
         assert!(r.texte.contains("faits_etablissement"), "{}", r.texte);
     });
 }
+
+#[test]
+fn le_bilan_de_l_accueil_compte_sans_nommer() {
+    let m = monde_ou_skip!();
+    rt().block_on(async move {
+        let jour = domain_eleve::horloge::jour_paris();
+        let chemin = format!("/accueil/pilotage?du={jour}&au={jour}");
+        let r = m.appel("GET", &chemin, Some(m.jeton(Direction)), None).await;
+        assert_eq!(r.statut, StatusCode::OK, "{}", r.texte);
+        assert!(r.texte.contains("Visiteurs reçus"), "{}", r.texte);
+        let r = m.appel("GET", &chemin, Some(m.jeton(Prof)), None).await;
+        assert_eq!(r.statut, StatusCode::FORBIDDEN, "{}", r.texte);
+    });
+}

@@ -36,6 +36,7 @@ pub fn routes() -> Router<AppState> {
         .route("/accueil/acces-temporaires", get(temporaires).post(creer_temporaire))
         .route("/accueil/acces-temporaires/{id}/clore", post(clore_temporaire))
         .route("/accueil/posture", get(posture).put(regler_posture))
+        .route("/accueil/pilotage", get(pilotage))
         .route("/accueil/alerte", get(alerte_ouverte).post(declencher_alerte))
         .route("/accueil/alerte/{id}/lever", post(lever_alerte))
         .route("/accueil/alerte/{id}/confirmer", post(confirmer_alerte))
@@ -436,6 +437,14 @@ async fn regler_posture(State(s): State<AppState>, se: EntSession, Json(b): Json
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn pilotage(State(s): State<AppState>, se: EntSession, Query(p): Query<Periode>) -> Res<Json<Vec<PilotageLigneDto>>> {
+    s.ent
+        .pilotage_accueil_a(se.etablissement_id, se.user_id, &se.role, p.du, p.au)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn creer_ppms(

@@ -587,3 +587,10 @@ pub struct PostureDto {
     #[serde(default)]
     pub posee_le: Option<DateTime<Utc>>,
 }
+
+/// Une ligne du bilan de l'accueil et de la sûreté (ACS-315) : des nombres seulement, aucun nom.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PilotageLigneDto {
+    pub libelle: String,
+    pub nombre: i64,
+}

@@ -82,6 +82,19 @@ impl ApiClient {
         .map(|_| ())
     }
 
+    pub async fn pilotage_accueil(
+        &self,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<Vec<PilotageLigneDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/accueil/pilotage?du={du}&au={au}"),
+            None,
+        )
+        .await
+    }
+
     pub async fn posture(&self) -> Result<PostureDto, ApiError> {
         self.appel(Methode::Get, "/accueil/posture", None).await
     }

@@ -369,3 +369,54 @@ mod tests {
         assert_ne!(cle_nom("Lefevre", "Jean"), cle_nom("Lefevre", "Jeanne"));
     }
 }
+
+impl PgEnt {
+    /// Bilan d'une période (ACS-315) : des comptages, sans aucune donnée nominative. Réservé à la direction.
+    pub async fn pilotage_accueil_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<Vec<PilotageLigneDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::AccueilSecuriteValider).await?;
+        if au < du || (au - du).num_days() > 400 {
+            return Err(refus("période invalide (400 jours au plus)"));
+        }
+        let lignes = [
+            ("Visiteurs reçus", "ent_accueil_visite", "arrivee_le", ""),
+            ("Élèves remis à un tiers", "ent_accueil_remise", "a", " AND issue = 'remis'"),
+            ("Remises refusées", "ent_accueil_remise", "a", " AND issue = 'refuse'"),
+            ("Alertes réelles", "ent_accueil_alerte", "declenchee_le", " AND NOT exercice"),
+            ("Exercices", "ent_accueil_alerte", "declenchee_le", " AND exercice"),
+            ("Faits de main courante", "ent_accueil_mc_entree", "survenu_le", " AND nature = 'fait'"),
+            ("Recherches d'élève ouvertes", "ent_accueil_recherche", "signale_le", ""),
+        ];
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut out = Vec::with_capacity(lignes.len() + 1);
+        for (libelle, table, colonne, filtre) in lignes {
+            let nombre: i64 = sqlx::query_scalar(&format!(
+                "SELECT count(*) FROM {table} WHERE etablissement_id = $1 \
+                   AND ({colonne} AT TIME ZONE ent_internat_fuseau($1))::date BETWEEN $2 AND $3{filtre}"
+            ))
+            .bind(etab)
+            .bind(du)
+            .bind(au)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            out.push(PilotageLigneDto { libelle: libelle.to_string(), nombre });
+        }
+        let refuses: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM ent_accueil_acces_refuse WHERE etablissement_id = $1 AND leve_le IS NULL",
+        )
+        .bind(etab)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        out.push(PilotageLigneDto { libelle: "Accès refusés en vigueur".to_string(), nombre: refuses });
+        tx.commit().await.map_err(db)?;
+        Ok(out)
+    }
+}
