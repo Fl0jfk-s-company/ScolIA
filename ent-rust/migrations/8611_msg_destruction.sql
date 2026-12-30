@@ -6,14 +6,14 @@ ALTER TABLE ent_msg_purge_lot ADD COLUMN IF NOT EXISTS execute_le TIMESTAMPTZ;
 ALTER TABLE ent_msg_purge_lot ADD COLUMN IF NOT EXISTS execute_par_user_id UUID;
 
 CREATE OR REPLACE FUNCTION ent_msg_purge_autorisee(p_etab UUID, p_fil UUID) RETURNS boolean
-LANGUAGE sql STABLE AS $$
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
     SELECT p_fil IS NOT NULL
        AND nullif(current_setting('ent.msg_purge', true), '') = p_fil::text
        AND EXISTS (SELECT 1 FROM ent_msg_fil f WHERE f.etablissement_id = p_etab AND f.id = p_fil AND f.etat <> 'gele')
 $$;
 
 CREATE OR REPLACE FUNCTION ent_msg_version_garde() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
     v_cible TEXT := nullif(current_setting('ent.msg_annulation', true), '');
     v_fil UUID;
@@ -39,7 +39,7 @@ CREATE TRIGGER ent_msg_version_ajout_seul_trg BEFORE UPDATE OR DELETE ON ent_msg
     FOR EACH ROW EXECUTE FUNCTION ent_msg_version_garde();
 
 CREATE OR REPLACE FUNCTION ent_msg_note_garde() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF TG_OP = 'DELETE' AND ent_msg_purge_autorisee(OLD.etablissement_id, OLD.fil_id) THEN
         RETURN OLD;
@@ -54,7 +54,7 @@ CREATE TRIGGER ent_msg_note_interne_ajout_seul BEFORE UPDATE OR DELETE ON ent_ms
 
 -- Un mot signé ne se corrige plus, sauf destruction à l'échéance de conservation (la signature et son empreinte restent).
 CREATE OR REPLACE FUNCTION ent_msg_mot_signe_fige() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF NEW.corps IS DISTINCT FROM OLD.corps
        AND NOT ent_msg_purge_autorisee(OLD.etablissement_id, OLD.fil_id)
