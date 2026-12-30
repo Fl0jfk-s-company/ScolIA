@@ -1,6 +1,6 @@
 //! Détail d'une pièce pour la famille (socle 24, F7) : d'où vient chaque ligne, et la question à la comptabilité.
 
-use ent_web_api::types_finances::{ContestationBody, FactureResumeDto};
+use ent_web_api::types_finances::{ContestationBody, FactureResumeDto, TotalEnfantDto};
 use ent_web_ui::{Bouton, Squelette, Variante};
 use leptos::prelude::*;
 use uuid::Uuid;
@@ -107,4 +107,29 @@ pub fn MesQuestions() -> impl IntoView {
             _ => ().into_any(),
         }}
     }
+}
+
+/// Totaux par enfant et par catégorie (FAC-229), ou relevé informatif du parent qui ne paie pas (R-F8).
+#[component]
+pub fn Totaux(titre: &'static str, lignes: Vec<TotalEnfantDto>) -> impl IntoView {
+    (!lignes.is_empty()).then(|| {
+        view! {
+            <section class="pile carte">
+                <h2>{titre}</h2>
+                <div class="fin-defilement"><table class="fin-tableau">
+                    <thead><tr><th scope="col">"Enfant"</th><th scope="col">"Année"</th><th scope="col">"Catégorie"</th><th scope="col">"Total"</th></tr></thead>
+                    <tbody>
+                        {lignes.into_iter().map(|l| view! {
+                            <tr>
+                                <th scope="row">{l.eleve}</th>
+                                <td>{l.annee_scolaire}</td>
+                                <td>{l.categorie.replace('_', " ")}</td>
+                                <td class="fin-nombre">{euros(l.total_centimes)}</td>
+                            </tr>
+                        }).collect_view()}
+                    </tbody>
+                </table></div>
+            </section>
+        }
+    })
 }

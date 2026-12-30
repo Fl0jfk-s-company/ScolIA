@@ -63,6 +63,7 @@ fn Contenu() -> impl IntoView {
     view! {
         <Propositions liste=liste/>
         <Periode apres=recharger/>
+        <Excedents/>
         <Seuil/>
     }
 }
@@ -161,9 +162,42 @@ fn Periode(apres: Callback<()>) -> impl IntoView {
 }
 
 #[component]
+fn Excedents() -> impl IntoView {
+    let annee = RwSignal::new(String::new());
+    let lus = LocalResource::new(move || {
+        let a = annee.get();
+        async move {
+            if a.len() == 9 {
+                session::client().aides_excedents(&a).await
+            } else {
+                Ok(Vec::new())
+            }
+        }
+    });
+    view! {
+        <section class="fgc-section" aria-labelledby="rem-aides">
+            <h2 id="rem-aides" class="vs-section-titre">"Aides à reverser"</h2>
+            <p>"Bourses qui dépassent la cantine et l'internat dus : le reste revient à la famille."</p>
+            <ChampTexte id="rem-aides-annee" libelle="Année scolaire (2026-2027)" valeur=annee/>
+            {move || match lus.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| lus.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <p>"Rien à reverser."</p> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul>{l.into_iter().map(|x| view! {
+                        <li>{format!("{} : {} (accordé {}, déduit {})", x.eleve, euros(x.a_reverser_centimes), euros(x.accorde_centimes), euros(x.deduit_centimes))}</li>
+                    }).collect_view()}</ul>
+                }.into_any(),
+            }}
+        </section>
+    }
+}
+
+#[component]
 fn Seuil() -> impl IntoView {
     let saisie = RwSignal::new(String::new());
     let plafond = RwSignal::new(String::new());
+    let releve = RwSignal::new(false);
     let lu = LocalResource::new(|| async { session::client().seuil_emission().await });
     Effect::new(move |_| {
         if let Some(Ok(s)) = lu.get() {
@@ -173,6 +207,7 @@ fn Seuil() -> impl IntoView {
                 s.seuil_centimes % 100
             ));
             plafond.set((s.plafond_reductions_bps / 100).to_string());
+            releve.set(s.releve_non_payeur);
         }
     });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| lu.refetch()));
@@ -188,13 +223,17 @@ fn Seuil() -> impl IntoView {
                 let Some(pct) = plafond.get_untracked().trim().parse::<i32>().ok().filter(|p| (0..=100).contains(p)) else {
                     return ecriture.erreur.set(Some("Plafond entre 0 et 100 %.".into()));
                 };
-                let b = SeuilEmissionDto { seuil_centimes: c, plafond_reductions_bps: pct * 100 };
+                let b = SeuilEmissionDto { seuil_centimes: c, plafond_reductions_bps: pct * 100,
+                    releve_non_payeur: releve.get_untracked(),
+                };
                 ecriture.lancer(async move {
                     session::client().modifier_seuil_emission(&b).await?;
                     Ok("Réglages enregistrés.".to_string())
                 });
             } novalidate=true>
                 <ChampTexte id="rem-seuil-montant" libelle="Montant en euros" valeur=saisie/>
+                <label class="ui-champ__libelle"><input type="checkbox" prop:checked=move || releve.get()
+                    on:change=move |e| releve.set(event_target_checked(&e))/>" Montrer au parent qui ne paie pas un relevé informatif des frais de son enfant"</label>
                 <ChampTexte id="rem-plafond" libelle="Réductions cumulées, au plus (% de la ligne ; 100 : aucun plafond)" valeur=plafond/>
                 {move || lu.get().and_then(Result::err).map(|e| view! { <Alerte niveau=Niveau::Erreur titre=e.to_string()/> })}
                 <RetourEcriture ecriture=ecriture/>

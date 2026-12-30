@@ -753,6 +753,28 @@ pub(crate) fn credit_au_mois(l: &LigneExistante, date: NaiveDate) -> i64 {
     }
 }
 
+/// Une réduction de l'année, avec l'attribution de l'élève quand il en a une.
+#[derive(sqlx::FromRow)]
+struct ReductionAppliquee {
+    id: Uuid,
+    libelle: String,
+    nature: String,
+    rang_min: Option<i16>,
+    taux_bps: i32,
+    categories: Vec<String>,
+    beneficiaire: bool,
+    montant_centimes: Option<i64>,
+    du: Option<NaiveDate>,
+    au: Option<NaiveDate>,
+}
+
+impl ReductionAppliquee {
+    /// Le mois commencé à cette date est-il dans la période accordée ? Un mois entamé par `du` compte.
+    fn couvre(&self, mois: NaiveDate) -> bool {
+        self.du.is_none_or(|d| mois >= d.with_day(1).unwrap_or(d)) && self.au.is_none_or(|a| mois <= a)
+    }
+}
+
 /// Montant à créditer pour les jours d'absence sur la période de la ligne.
 pub(crate) fn credit_aux_jours(l: &LigneExistante, debut: NaiveDate, fin: NaiveDate) -> i64 {
     let (Some(deb), Some(lfin)) = (l.periode_debut, l.periode_fin) else {
@@ -1461,14 +1483,14 @@ pub(crate) async fn lignes_annuelles(
     .map_err(db)?
     .into_iter()
     .collect();
-    let reductions: Vec<(Uuid, String, String, Option<i16>, i32, Vec<String>, bool)> =
-        sqlx::query_as(
+    let reductions: Vec<ReductionAppliquee> = sqlx::query_as(
             "SELECT r.id, r.libelle, r.nature, r.rang_min, r.taux_bps, r.categories,
-                    EXISTS (SELECT 1 FROM ent_fin_reduction_eleve x
-                             WHERE x.etablissement_id = r.etablissement_id AND x.reduction_id = r.id
-                               AND x.eleve_id = $3) AS beneficiaire
+                    x.id IS NOT NULL AS beneficiaire, r.montant_centimes, x.du, x.au
                FROM ent_fin_reduction r
-              WHERE r.etablissement_id = $1 AND r.annee_scolaire = $2 AND r.actif",
+               LEFT JOIN ent_fin_reduction_eleve x
+                 ON x.etablissement_id = r.etablissement_id AND x.reduction_id = r.id AND x.eleve_id = $3
+              WHERE r.etablissement_id = $1 AND r.annee_scolaire = $2 AND r.actif
+              ORDER BY r.code",
         )
         .bind(etab)
         .bind(annee)
@@ -1477,6 +1499,8 @@ pub(crate) async fn lignes_annuelles(
         .await
         .map_err(db)?;
     let plafond_reductions = crate::finances_remises::plafond_reductions_tx(conn, etab).await?;
+    // Réductions en montant (F8) : ce qui est déjà pris sur la part d'un mois, par réduction et par foyer.
+    let mut montants_pris: HashMap<(Uuid, Uuid, usize), i64> = HashMap::new();
     let mut rangs: HashMap<Uuid, i64> = HashMap::new();
     for foyer in &tous_foyers {
         rangs.insert(*foyer, rang_fratrie(conn, etab, *foyer, eleve_id).await?);
@@ -1866,16 +1890,41 @@ pub(crate) async fn lignes_annuelles(
                 let rang = rangs.get(foyer).copied().unwrap_or(1);
                 let fratrie = reductions
                     .iter()
-                    .filter(|r| r.2 == "fratrie" && r.3.is_some_and(|m| rang >= m as i64))
-                    .filter(|r| r.5.contains(art_categorie))
-                    .max_by_key(|r| r.4);
+                    .filter(|r| r.nature == "fratrie" && r.rang_min.is_some_and(|m| rang >= m as i64))
+                    .filter(|r| r.categories.contains(art_categorie))
+                    .max_by_key(|r| r.taux_bps);
                 let individuelles = reductions
                     .iter()
-                    .filter(|r| r.2 != "fratrie" && r.6 && r.5.contains(art_categorie));
+                    .filter(|r| r.nature != "fratrie" && r.beneficiaire && r.categories.contains(art_categorie));
+                let part_bps = parts.iter().find(|p| p.0 == *foyer).map_or(10_000, |p| p.1);
                 // Plafond du cumul (F8) : les réductions, dans l'ordre fratrie puis individuelles, s'arrêtent à la limite.
                 let mut reste_reductions = calcul::remise_haute(part, plafond_reductions);
                 for r in fratrie.into_iter().chain(individuelles) {
-                    let remise = calcul::remise_haute(part, r.4).min(reste_reductions);
+                    // Attribution datée : seuls les mois commencés entre les deux dates sont réduits.
+                    let couverts: Vec<usize> = (debut_idx..debut_idx + nb_mois_run)
+                        .filter(|m| r.couvre(mois_tarifes[*m].0))
+                        .collect();
+                    let remise = match r.montant_centimes {
+                        Some(annuel) => {
+                            let mut total = 0;
+                            for m in &couverts {
+                                let du_mois = calcul::proportion(annuel, *m as i64 + 1, cal.nb_mois as i64)
+                                    - calcul::proportion(annuel, *m as i64, cal.nb_mois as i64);
+                                let du_mois = calcul::proportion(du_mois, part_bps, 10_000);
+                                let pris = montants_pris.entry((r.id, *foyer, *m)).or_insert(0);
+                                let ici = (du_mois - *pris).min(reste_reductions - total).max(0);
+                                *pris += ici;
+                                total += ici;
+                            }
+                            total
+                        }
+                        None if couverts.len() == nb_mois_run => calcul::remise_haute(part, r.taux_bps),
+                        None => calcul::remise_haute(
+                            calcul::proportion(part, couverts.len() as i64, nb_mois_run as i64),
+                            r.taux_bps,
+                        ),
+                    }
+                    .min(reste_reductions);
                     reste_reductions -= remise;
                     if remise == 0 {
                         continue;
@@ -1885,10 +1934,10 @@ pub(crate) async fn lignes_annuelles(
                         eleve_id: Some(eleve_id),
                         article_id: Some(*art_id),
                         categorie: "reduction".into(),
-                        libelle: format!("{} — {art_libelle} — {nom}", r.1),
+                        libelle: format!("{} — {art_libelle} — {nom}", r.libelle),
                         quantite: 1,
                         unitaire: -remise,
-                        source_cle: format!("{base_cle}:red:{}:{foyer}", r.0),
+                        source_cle: format!("{base_cle}:red:{}:{foyer}", r.id),
                         periode: Some(periode),
                     });
                 }
@@ -3635,6 +3684,8 @@ pub(crate) struct EcheanceRow {
     pub prelevement: Option<String>,
     /// Antérieure à la recevabilité d'un surendettement (règle unique `ent_pay_echeance_gelee`) : ne se réclame plus.
     pub gelee: bool,
+    /// Créance passée en perte (PAY-199) : ni relance ni prélèvement ; la dette, elle, reste.
+    pub perdue: bool,
     /// Suite du dernier prélèvement rejeté : `representation` ou `manuel`.
     pub rejet_suite: Option<String>,
 }
@@ -3706,6 +3757,8 @@ pub(crate) async fn echeances_couvertes(
                   WHERE p.etablissement_id = e.etablissement_id AND p.echeance_id = e.id
                     AND p.statut IN ('prevu', 'exporte', 'execute') LIMIT 1) AS prelevement,
                 public.ent_pay_echeance_gelee(e.etablissement_id, $3, e.date_echeance) AS gelee,
+                EXISTS (SELECT 1 FROM ent_pay_creance_perte cp
+                         WHERE cp.etablissement_id = e.etablissement_id AND cp.facture_id = e.facture_id) AS perdue,
                 -- « representation » ne vaut que si la préparation reprendra vraiment l'échéance : foyer resté en
                 -- prélèvement et mandat actif. Sinon la famille attendrait un prélèvement qui ne viendra pas.
                 (SELECT CASE WHEN r.suite = 'representation'
@@ -4493,9 +4546,9 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::FacturationLire)
             .await?;
         let mut tx = self.fin_tx(etab).await?;
-        let rows: Vec<(Uuid, String, String, String, String, Option<i16>, i32, Vec<String>)> =
+        let rows: Vec<(Uuid, String, String, String, String, Option<i16>, i32, Vec<String>, Option<i64>)> =
             sqlx::query_as(
-                "SELECT id, annee_scolaire, code, libelle, nature, rang_min, taux_bps, categories
+                "SELECT id, annee_scolaire, code, libelle, nature, rang_min, taux_bps, categories, montant_centimes
                    FROM ent_fin_reduction
                   WHERE etablissement_id = $1 AND actif AND ($2::TEXT IS NULL OR annee_scolaire = $2)
                   ORDER BY annee_scolaire DESC, code",
@@ -4524,6 +4577,7 @@ impl PgEnt {
                 rang_min: r.5,
                 taux_bps: r.6,
                 categories: r.7,
+                montant_centimes: r.8,
                 eleves: eleves.into_iter().map(|e| e.0).collect(),
             });
         }
@@ -4559,8 +4613,17 @@ impl PgEnt {
         } else {
             None
         };
-        if !(1..=10_000).contains(&b.taux_bps) {
-            return Err(invalide("taux entre 0,01 % et 100 %"));
+        match b.montant_centimes {
+            Some(m) if !(1..=10_000_000).contains(&m) || b.taux_bps != 0 => {
+                return Err(invalide("un montant annuel entre 0,01 € et 100 000 €, sans taux"));
+            }
+            Some(_) if b.nature == "fratrie" => {
+                return Err(invalide("la réduction fratrie se règle en pourcentage"));
+            }
+            None if !(1..=10_000).contains(&b.taux_bps) => {
+                return Err(invalide("taux entre 0,01 % et 100 %"));
+            }
+            _ => {}
         }
         let categories = if b.categories.is_empty() {
             vec!["scolarite".to_string()]
@@ -4578,8 +4641,8 @@ impl PgEnt {
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_fin_reduction (id, etablissement_id, annee_scolaire, code, libelle, nature, rang_min,
-                    taux_bps, categories, created_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+                    taux_bps, categories, created_by, montant_centimes)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
         )
         .bind(id)
         .bind(etab)
@@ -4591,6 +4654,7 @@ impl PgEnt {
         .bind(b.taux_bps)
         .bind(&categories)
         .bind(actor)
+        .bind(b.montant_centimes)
         .execute(&mut *tx)
         .await
         .map_err(|e| {
@@ -4623,12 +4687,14 @@ impl PgEnt {
             nature: b.nature.clone(),
             rang_min,
             taux_bps: b.taux_bps,
+            montant_centimes: b.montant_centimes,
             categories,
             eleves: vec![],
         })
     }
 
-    /// Retire une réduction accordée à un élève (F8) : les brouillons sont corrigés, les pièces émises restent.
+    /// Retire une réduction accordée à un élève (F8, FAC-134), tout de suite ou après la date `au` (dernier jour
+    /// couvert) : les brouillons sont corrigés, les pièces émises restent.
     pub async fn retirer_reduction_for_actor(
         &self,
         etab: Uuid,
@@ -4636,6 +4702,7 @@ impl PgEnt {
         role: &str,
         reduction: Uuid,
         eleve: Uuid,
+        au: Option<NaiveDate>,
     ) -> Result<(), EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationReductions)
             .await?;
@@ -4652,12 +4719,17 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let annee = annee.ok_or_else(introuvable)?;
-        sqlx::query(
-            "DELETE FROM ent_fin_reduction_eleve WHERE etablissement_id = $1 AND reduction_id = $2 AND eleve_id = $3",
-        )
+        sqlx::query(if au.is_some() {
+            "UPDATE ent_fin_reduction_eleve SET au = $4
+              WHERE etablissement_id = $1 AND reduction_id = $2 AND eleve_id = $3"
+        } else {
+            "DELETE FROM ent_fin_reduction_eleve
+              WHERE etablissement_id = $1 AND reduction_id = $2 AND eleve_id = $3 AND $4::date IS NULL"
+        })
         .bind(etab)
         .bind(reduction)
         .bind(eleve)
+        .bind(au)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -4686,9 +4758,14 @@ impl PgEnt {
         role: &str,
         reduction: Uuid,
         eleve: Uuid,
+        du: Option<NaiveDate>,
+        au: Option<NaiveDate>,
     ) -> Result<(), EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationReductions)
             .await?;
+        if du.zip(au).is_some_and(|(d, a)| a < d) {
+            return Err(invalide("période : fin avant début"));
+        }
         let direction = self
             .a_action_etablissement(etab, actor, role, Action::FacturationVoter)
             .await?;
@@ -4709,14 +4786,18 @@ impl PgEnt {
             .await?
             .ok_or_else(introuvable)?;
         let posee = sqlx::query(
-            "INSERT INTO ent_fin_reduction_eleve (id, etablissement_id, reduction_id, eleve_id, created_by)
-             VALUES ($1, $2, $3, $4, $5) ON CONFLICT (etablissement_id, reduction_id, eleve_id) DO NOTHING",
+            "INSERT INTO ent_fin_reduction_eleve (id, etablissement_id, reduction_id, eleve_id, created_by, du, au)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
+             ON CONFLICT (etablissement_id, reduction_id, eleve_id) DO UPDATE SET du = $6, au = $7
+             WHERE ent_fin_reduction_eleve.du IS DISTINCT FROM $6 OR ent_fin_reduction_eleve.au IS DISTINCT FROM $7",
         )
         .bind(Uuid::new_v4())
         .bind(etab)
         .bind(reduction)
         .bind(eleve)
         .bind(actor)
+        .bind(du)
+        .bind(au)
         .execute(&mut *tx)
         .await
         .map_err(db)?
@@ -5627,6 +5708,10 @@ impl PgEnt {
         );
         foyers.sort();
         foyers.dedup();
+        let payes: Vec<Uuid> = foyers.iter().copied().filter(|f| !partages.contains(f)).collect();
+        let par_enfant = crate::finances_famille_vue::totaux_par_enfant(&mut tx, etab, &payes).await?;
+        let releve_informatif =
+            crate::finances_famille_vue::releve_informatif(&mut tx, etab, user, &foyers, aujourd_hui()).await?;
         let mut comptes = Vec::new();
         for f in foyers {
             let lecteur = partages.contains(&f).then_some(user);
@@ -5648,6 +5733,8 @@ impl PgEnt {
             c.soldes_comptabilite.retain(|s| vus.insert((s.payeur.clone(), s.au)));
         }
         Ok(EspaceFamilleFinancesDto {
+            par_enfant,
+            releve_informatif,
             comptes,
             paiement_en_ligne: Some(crate::paiement_en_ligne::etat_dto(
                 &crate::paiement_en_ligne::PaiementDesactive,

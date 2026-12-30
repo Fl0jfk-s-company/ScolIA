@@ -45,11 +45,17 @@ impl ApiClient {
     }
 
     /// `POST /finances/reductions/{id}/eleves` : accorde une réduction `personnel` ou `autre` à un élève.
-    pub async fn accorder_reduction(&self, id: Uuid, eleve_id: Uuid) -> Result<(), ApiError> {
+    pub async fn accorder_reduction(
+        &self,
+        id: Uuid,
+        eleve_id: Uuid,
+        du: Option<chrono::NaiveDate>,
+        au: Option<chrono::NaiveDate>,
+    ) -> Result<(), ApiError> {
         self.appel::<()>(
             Methode::Post,
             &format!("/finances/reductions/{id}/eleves"),
-            Some(corps(&EleveReductionBody { eleve_id })?),
+            Some(corps(&EleveReductionBody { eleve_id, du, au })?),
         )
         .await
     }
@@ -626,12 +632,55 @@ impl ApiClient {
         .await
     }
 
-    pub async fn retirer_reduction(&self, reduction: Uuid, eleve: Uuid) -> Result<(), ApiError> {
+    pub async fn retirer_reduction(
+        &self,
+        reduction: Uuid,
+        eleve: Uuid,
+        au: Option<chrono::NaiveDate>,
+    ) -> Result<(), ApiError> {
+        let suite = au.map(|a| format!("?au={a}")).unwrap_or_default();
         self.appel::<()>(
             Methode::Delete,
-            &format!("/finances/reductions/{reduction}/eleves/{eleve}"),
+            &format!("/finances/reductions/{reduction}/eleves/{eleve}{suite}"),
             None,
         )
         .await
+    }
+
+    pub async fn aides_excedents(&self, annee: &str) -> Result<Vec<ExcedentAideDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/finances/aides/excedents?annee={annee}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn factures_organismes(&self) -> Result<Vec<FactureOrganismeDto>, ApiError> {
+        self.appel(Methode::Get, "/finances/organismes/factures", None)
+            .await
+    }
+
+    pub async fn noter_depot_organisme(
+        &self,
+        facture: Uuid,
+        b: &DepotOrganismeBody,
+    ) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/finances/organismes/factures/{facture}/depot"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn creances_perte(&self) -> Result<Vec<CreancePerteDto>, ApiError> {
+        self.appel(Methode::Get, "/finances/creances-perte", None)
+            .await
+    }
+
+    pub async fn passer_en_perte(&self, b: &CreancePerteBody) -> Result<(), ApiError> {
+        self.appel::<()>(Methode::Post, "/finances/creances-perte", Some(corps(b)?))
+            .await
     }
 }

@@ -128,6 +128,9 @@ pub struct TarifBody {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReductionDto {
+    /// Réduction en montant annuel (F8) ; alors `taux_bps` vaut 0.
+    #[serde(default)]
+    pub montant_centimes: Option<i64>,
     pub id: Uuid,
     pub annee_scolaire: String,
     pub code: String,
@@ -144,6 +147,9 @@ pub struct ReductionDto {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReductionBody {
+    /// Montant annuel réparti sur les mois facturés, à la place d'un taux.
+    #[serde(default)]
+    pub montant_centimes: Option<i64>,
     pub annee_scolaire: String,
     pub code: String,
     pub libelle: String,
@@ -157,6 +163,11 @@ pub struct ReductionBody {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EleveReductionBody {
     pub eleve_id: Uuid,
+    /// Attribution datée (F8) : sans dates, toute l'année.
+    #[serde(default)]
+    pub du: Option<NaiveDate>,
+    #[serde(default)]
+    pub au: Option<NaiveDate>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -723,6 +734,12 @@ pub struct EvenementScolariteDto {
 /// Espace famille : comptes des foyers dont la personne connectée est payeuse.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EspaceFamilleFinancesDto {
+    /// Totaux facturés par enfant et par catégorie, sur les comptes payés (FAC-229).
+    #[serde(default)]
+    pub par_enfant: Vec<TotalEnfantDto>,
+    /// Frais d'un enfant que la personne ne paie pas, quand l'établissement l'ouvre (R-F8).
+    #[serde(default)]
+    pub releve_informatif: Vec<TotalEnfantDto>,
     pub comptes: Vec<CompteFoyerDto>,
     pub paiement_en_ligne: Option<EtatPaiementEnLigneDto>,
 }
@@ -956,6 +973,9 @@ pub struct SeuilEmissionDto {
     /// Part maximale d'une ligne que les réductions cumulées peuvent retirer, en points de base (F8).
     #[serde(default = "sans_plafond")]
     pub plafond_reductions_bps: i32,
+    /// Ouvrir au parent qui ne paie pas le relevé informatif des frais de son enfant mineur (R-F8, F7).
+    #[serde(default)]
+    pub releve_non_payeur: bool,
 }
 
 fn sans_plafond() -> i32 {
@@ -992,4 +1012,63 @@ pub struct ContestationDto {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ReponseContestationBody {
     pub reponse: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TotalEnfantDto {
+    pub eleve: String,
+    pub annee_scolaire: String,
+    pub categorie: String,
+    pub total_centimes: i64,
+}
+
+/// Aide affectée qui dépasse ce qu'elle a pu couvrir (F8) : à reverser à la famille.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExcedentAideDto {
+    pub eleve_id: Uuid,
+    pub eleve: String,
+    pub accorde_centimes: i64,
+    pub deduit_centimes: i64,
+    pub a_reverser_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FactureOrganismeDto {
+    pub facture_id: Uuid,
+    pub numero: String,
+    pub organisme: String,
+    pub total_centimes: i64,
+    pub chorus_pro: bool,
+    /// Dernière étape de dépôt, s'il y en a une.
+    pub canal: Option<String>,
+    pub statut: Option<String>,
+    pub reference: Option<String>,
+    pub le: Option<NaiveDate>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DepotOrganismeBody {
+    pub canal: String,
+    pub statut: String,
+    pub le: NaiveDate,
+    #[serde(default)]
+    pub reference: Option<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// Passage d'une facture en créance perdue (PAY-199).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct CreancePerteBody {
+    pub numero: String,
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreancePerteDto {
+    pub facture_id: Uuid,
+    pub numero: String,
+    pub montant_centimes: i64,
+    pub motif: String,
+    pub decide_le: DateTime<Utc>,
 }

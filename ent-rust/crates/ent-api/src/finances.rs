@@ -59,6 +59,10 @@ pub fn routes() -> Router<AppState> {
         .route("/finances/factures/echantillon", post(echantillon))
         .route("/finances/remises", get(remises).post(remise_periode))
         .route("/finances/remises/refus", post(refuser_remise))
+        .route("/finances/aides/excedents", get(aides_excedents))
+        .route("/finances/organismes/factures", get(factures_organismes))
+        .route("/finances/creances-perte", get(creances_perte).post(passer_en_perte))
+        .route("/finances/organismes/factures/{id}/depot", post(noter_depot))
         .route(
             "/finances/seuil-emission",
             get(seuil_emission).put(modifier_seuil_emission),
@@ -299,19 +303,33 @@ async fn accorder_reduction(
     Json(b): Json<EleveReductionBody>,
 ) -> Res<StatusCode> {
     st.ent
-        .accorder_reduction_for_actor(s.etablissement_id, s.user_id, &s.role, id, b.eleve_id)
+        .accorder_reduction_for_actor(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            b.eleve_id,
+            b.du,
+            b.au,
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(serde::Deserialize)]
+struct FiltreRetrait {
+    au: Option<chrono::NaiveDate>,
 }
 
 async fn retirer_reduction(
     State(st): State<AppState>,
     s: EntSession,
     Path((id, eleve)): Path<(Uuid, Uuid)>,
+    Query(f): Query<FiltreRetrait>,
 ) -> Res<StatusCode> {
     st.ent
-        .retirer_reduction_for_actor(s.etablissement_id, s.user_id, &s.role, id, eleve)
+        .retirer_reduction_for_actor(s.etablissement_id, s.user_id, &s.role, id, eleve, f.au)
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
@@ -764,6 +782,73 @@ async fn refuser_remise(
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn creances_perte(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<CreancePerteDto>>> {
+    Ok(Json(
+        st.ent
+            .creances_perte_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn passer_en_perte(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<CreancePerteBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .passer_en_perte_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn factures_organismes(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<FactureOrganismeDto>>> {
+    Ok(Json(
+        st.ent
+            .factures_organismes_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn noter_depot(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DepotOrganismeBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .noter_depot_organisme_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(serde::Deserialize)]
+struct FiltreExcedent {
+    annee: String,
+}
+
+async fn aides_excedents(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltreExcedent>,
+) -> Res<Json<Vec<ExcedentAideDto>>> {
+    Ok(Json(
+        st.ent
+            .aides_excedents_for_actor(s.etablissement_id, s.user_id, &s.role, &f.annee)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn seuil_emission(State(st): State<AppState>, s: EntSession) -> Res<Json<SeuilEmissionDto>> {

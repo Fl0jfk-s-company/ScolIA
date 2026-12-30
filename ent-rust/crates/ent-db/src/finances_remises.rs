@@ -404,10 +404,18 @@ impl PgEnt {
         let mut tx = self.fin_tx(etab).await?;
         let seuil_centimes = seuil_tx(&mut tx, etab).await?;
         let plafond_reductions_bps = plafond_reductions_tx(&mut tx, etab).await?;
+        let releve_non_payeur: bool = sqlx::query_scalar(
+            "SELECT COALESCE((SELECT releve_non_payeur FROM ent_fin_seuil_emission WHERE etablissement_id = $1), false)",
+        )
+        .bind(etab)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(SeuilEmissionDto {
             seuil_centimes,
             plafond_reductions_bps,
+            releve_non_payeur,
         })
     }
 
@@ -428,15 +436,18 @@ impl PgEnt {
         }
         let mut tx = self.fin_tx(etab).await?;
         sqlx::query(
-            "INSERT INTO ent_fin_seuil_emission (etablissement_id, seuil_centimes, maj_par, plafond_reductions_bps)
-             VALUES ($1, $2, $3, $4)
+            "INSERT INTO ent_fin_seuil_emission
+                    (etablissement_id, seuil_centimes, maj_par, plafond_reductions_bps, releve_non_payeur)
+             VALUES ($1, $2, $3, $4, $5)
              ON CONFLICT (etablissement_id)
-             DO UPDATE SET seuil_centimes = $2, maj_le = now(), maj_par = $3, plafond_reductions_bps = $4",
+             DO UPDATE SET seuil_centimes = $2, maj_le = now(), maj_par = $3, plafond_reductions_bps = $4,
+                    releve_non_payeur = $5",
         )
         .bind(etab)
         .bind(b.seuil_centimes)
         .bind(actor)
         .bind(b.plafond_reductions_bps)
+        .bind(b.releve_non_payeur)
         .execute(&mut *tx)
         .await
         .map_err(db)?;

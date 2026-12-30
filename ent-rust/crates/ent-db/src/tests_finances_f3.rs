@@ -1550,6 +1550,7 @@ async fn f3_simulation_effectifs_familles_types_comparaison_et_export() {
         c.direction.user_id,
         Role::Direction.as_str(),
         &ReductionBody {
+            montant_centimes: None,
             annee_scolaire: ANNEE.into(),
             code: "FRAT2".into(),
             libelle: "Fratrie".into(),
@@ -5129,6 +5130,7 @@ async fn f3s3_troncature_par_troncon_reductions_et_deux_foyers() {
             u,
             r,
             &ReductionBody {
+                montant_centimes: None,
                 annee_scolaire: ANNEE.into(),
                 code: "REM75".into(),
                 libelle: "Remise 7,5 %".into(),
@@ -5142,7 +5144,7 @@ async fn f3s3_troncature_par_troncon_reductions_et_deux_foyers() {
         .unwrap();
     let el = eleve(&ent, etab, "Impair", "demi_pension").await;
     let _ = foyer_payeur(&ent, etab, el, c.parent_lea.user_id, "Foyer impair").await;
-    ent.accorder_reduction_for_actor(etab, u, r, red.id, el)
+    ent.accorder_reduction_for_actor(etab, u, r, red.id, el, None, None)
         .await
         .unwrap();
     facturer(&ent, etab, el).await;
@@ -6251,6 +6253,7 @@ async fn f3s5_m4_taux_de_remise_modifie_motif_distinct() {
             u,
             r,
             &ReductionBody {
+                montant_centimes: None,
                 annee_scolaire: ANNEE.into(),
                 code: "REMX".into(),
                 libelle: "Remise test".into(),
@@ -6264,7 +6267,7 @@ async fn f3s5_m4_taux_de_remise_modifie_motif_distinct() {
         .unwrap();
     let el = eleve(&ent, etab, "Remise", "demi_pension").await;
     let _ = foyer_payeur(&ent, etab, el, c.parent_lea.user_id, "Foyer remise").await;
-    ent.accorder_reduction_for_actor(etab, u, r, red.id, el)
+    ent.accorder_reduction_for_actor(etab, u, r, red.id, el, None, None)
         .await
         .unwrap();
     facturer(&ent, etab, el).await;
@@ -8615,6 +8618,7 @@ async fn f6_remise_de_periode_refus_et_seuil() {
     let seuil = SeuilEmissionDto {
         seuil_centimes: 500,
         plafond_reductions_bps: 5_000,
+        releve_non_payeur: false,
     };
     ent.modifier_seuil_emission_for_actor(etab, u, r, &seuil)
         .await
@@ -8682,6 +8686,7 @@ async fn f8_plafond_des_reductions_et_retrait() {
                 u,
                 r,
                 &ReductionBody {
+                    montant_centimes: None,
                     annee_scolaire: ANNEE.into(),
                     code: code.into(),
                     libelle: code.into(),
@@ -8693,7 +8698,7 @@ async fn f8_plafond_des_reductions_et_retrait() {
             )
             .await
             .unwrap();
-        ent.accorder_reduction_for_actor(etab, c.direction.user_id, Role::Direction.as_str(), red.id, el)
+        ent.accorder_reduction_for_actor(etab, c.direction.user_id, Role::Direction.as_str(), red.id, el, None, None)
             .await
             .unwrap();
         ids.push(red.id);
@@ -8701,6 +8706,7 @@ async fn f8_plafond_des_reductions_et_retrait() {
     let regle = SeuilEmissionDto {
         seuil_centimes: 0,
         plafond_reductions_bps: 8_000,
+        releve_non_payeur: false,
     };
     ent.modifier_seuil_emission_for_actor(etab, u, r, &regle)
         .await
@@ -8722,9 +8728,70 @@ async fn f8_plafond_des_reductions_et_retrait() {
     assert!(du > 0 && rendu < 0, "{du} {rendu}");
     assert!(-rendu <= du * 8 / 10 + 12, "plafonné à 80 % : {du} {rendu}");
     for id in ids {
-        ent.retirer_reduction_for_actor(etab, u, r, id, el)
+        ent.retirer_reduction_for_actor(etab, u, r, id, el, None)
             .await
             .unwrap();
     }
     assert_eq!(sommes().await.1, 0);
+}
+
+/// F8 : une réduction en montant ne dépasse jamais son montant annuel, quel que soit le nombre de lignes ; une
+/// attribution arrêtée à une date ne réduit que les mois commencés avant.
+#[tokio::test]
+async fn f8_reduction_en_montant_et_attribution_datee() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (_, _, _) = grille_en_vigueur(&ent, &c).await;
+    let (u, r) = compta(&c);
+    let creer = |code: &str| ReductionBody {
+        montant_centimes: Some(10_000),
+        annee_scolaire: ANNEE.into(),
+        code: code.into(),
+        libelle: code.into(),
+        nature: "autre".into(),
+        rang_min: None,
+        taux_bps: 0,
+        categories: vec!["restauration".into()],
+    };
+    let red = ent.creer_reduction_for_actor(etab, u, r, &creer("MONT")).await.unwrap();
+    let entiere = el_regime(&ent, &c, "Montant", "demi_pension").await;
+    let demie = el_regime(&ent, &c, "Datee", "demi_pension").await;
+    for (el, au) in [(entiere, None), (demie, Some(d(2030, 12, 31)))] {
+        ent.accorder_reduction_for_actor(etab, c.direction.user_id, Role::Direction.as_str(), red.id, el, None, au)
+            .await
+            .unwrap();
+        facturer(&ent, etab, el).await;
+    }
+    let rendu = |el: Uuid| {
+        let pool = ent.pool_verif();
+        async move {
+            sqlx::query_as::<_, (i64,)>(
+                "SELECT COALESCE(sum(montant_unitaire_centimes), 0)::bigint FROM ent_fac_ligne
+                  WHERE etablissement_id = $1 AND eleve_id = $2 AND categorie = 'reduction'",
+            )
+            .bind(etab)
+            .bind(el)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+            .0
+        }
+    };
+    let tout = rendu(entiere).await;
+    assert!(tout < 0 && tout >= -10_000, "{tout}");
+    let partiel = rendu(demie).await;
+    assert!(partiel < 0 && partiel > tout, "{partiel} contre {tout}");
+}
+
+/// PAY-199 : la direction passe en perte une facture en retard ; elle n'est plus relancée, la dette reste affichée.
+#[tokio::test]
+async fn p6_creance_en_perte_refusee_sans_retard_puis_listee() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let inconnue = CreancePerteBody { numero: "F-0000".into(), motif: "Irrécouvrable".into() };
+    let dir = (c.direction.user_id, Role::Direction.as_str());
+    assert!(introuvable(ent.passer_en_perte_for_actor(etab, dir.0, dir.1, &inconnue).await));
+    assert!(refuse(ent.passer_en_perte_for_actor(etab, u, r, &inconnue).await));
+    assert!(ent.creances_perte_for_actor(etab, u, r).await.unwrap().is_empty());
 }

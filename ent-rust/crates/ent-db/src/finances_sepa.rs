@@ -571,6 +571,7 @@ impl PgEnt {
                     if e.date_echeance <= b.date_execution
                         && couvert < e.montant_centimes
                         && e.prelevement.is_none()
+                        && !e.perdue
                     {
                         // Départ de l'élève : l'arrêt tient jusqu'à l'avoir de sortie (7290).
                         if crate::finances::echeance_arretee(&mut tx, etab, f.id, e.date_echeance).await? {
@@ -2220,6 +2221,17 @@ struct RelanceRow {
     decide_le: Option<DateTime<Utc>>,
 }
 
+/// Ce qui est échu et non couvert sur une facture, prélèvement en cours ou non (montant d'une créance en perte).
+pub(crate) async fn retard_total(conn: &mut PgConnection, etab: Uuid, f: &FactureRow) -> Result<i64, EntDbError> {
+    let today = aujourd_hui();
+    Ok(echeances_couvertes(conn, etab, f)
+        .await?
+        .into_iter()
+        .filter(|(e, c)| e.date_echeance < today && *c < e.montant_centimes && !e.gelee)
+        .map(|(e, c)| e.montant_centimes - c)
+        .sum())
+}
+
 /// Montant en retard d'une facture (hors échéances en cours de prélèvement) et plus grand retard en jours.
 pub(crate) async fn retard_de(conn: &mut PgConnection, etab: Uuid, f: &FactureRow) -> Result<(i64, i64), EntDbError> {
     let today = aujourd_hui();
@@ -2230,6 +2242,7 @@ pub(crate) async fn retard_de(conn: &mut PgConnection, etab: Uuid, f: &FactureRo
             && !matches!(e.prelevement.as_deref(), Some("prevu") | Some("exporte"))
             // Une échéance gelée par un surendettement (en cours, effacée ou rétablie) ne se relance plus.
             && !e.gelee
+            && !e.perdue
         {
             retard_max = retard_max.max((today - e.date_echeance).num_days());
             du += e.montant_centimes - c;

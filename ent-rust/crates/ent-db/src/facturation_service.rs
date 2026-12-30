@@ -56,6 +56,10 @@ pub const FICHIERS_DU_SERVICE: &[&str] = &[
     "finances_engagements.rs",
     // Contestations des familles (F7) : dépôt par le payeur, réponse par la comptabilité, journalisés.
     "finances_contestations.rs",
+    // Suivi des dépôts aux organismes (F11) : une étape par ligne, journalisée.
+    "finances_depots.rs",
+    // Créances en perte (P6) : décision de la direction, journalisée.
+    "paiements_pertes.rs",
     // Remises d'ordre (F6) : relecture, refus, périodes, seuil d'émission ; chaque geste est journalisé.
     "finances_remises.rs",
     "finances_reactions.rs",
