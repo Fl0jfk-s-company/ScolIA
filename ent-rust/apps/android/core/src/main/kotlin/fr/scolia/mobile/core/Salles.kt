@@ -122,6 +122,25 @@ data class RapportSalle(val ecrit: Boolean, val occurrences: List<OccurrenceSall
 @Serializable
 internal data class AnnulationSalleBody(val motif: String? = null, val portee: String? = null)
 
+/** Corps de `POST /agenda/lieux/recherche`. */
+@Serializable
+data class RechercheSalle(
+    val jour: String,
+    @SerialName("heure_debut") val heureDebut: String,
+    @SerialName("heure_fin") val heureFin: String,
+)
+
+/** Une salle libre sur le créneau ; [raison] dit pourquoi une salle de classe l'est, jamais un motif d'absence. */
+@Serializable
+data class SalleDispo(
+    @SerialName("salle_id") val id: String,
+    val libelle: String,
+    val capacite: Int? = null,
+    val site: String? = null,
+    val mode: String = "toujours",
+    @SerialName("raison_libre") val raison: String? = null,
+)
+
 object Salles {
     /** Saisie du formulaire ; la forme est contrôlée ici, le reste par le serveur. */
     data class Saisie(
@@ -161,6 +180,19 @@ object Salles {
             else -> null
         }
     }
+
+    /** La recherche d'un créneau libre, ou `null` si le jour ou les heures ne sont pas lisibles. */
+    fun recherche(jour: String, debut: String, fin: String): RechercheSalle? {
+        val j = date(jour) ?: return null
+        val d = heure(debut) ?: return null
+        val f = heure(fin) ?: return null
+        if (!f.isAfter(d)) return null
+        return RechercheSalle(j.toString(), "%02d:%02d:00".format(d.hour, d.minute), "%02d:%02d:00".format(f.hour, f.minute))
+    }
+
+    fun libelleDispo(s: SalleDispo): String =
+        listOfNotNull(s.site, s.capacite?.let { "$it places" }, if (s.mode == "sur_validation") "sur validation" else null, s.raison)
+            .joinToString(" · ")
 
     /** À n'appeler qu'après [erreur] == `null`. */
     fun demande(s: Saisie): DemandeSalle {
@@ -250,6 +282,9 @@ object Salles {
         return (cours + reservations + indisponibles).sortedBy { it.heures }
     }
 }
+
+suspend fun ApiClient.sallesLibres(r: RechercheSalle): List<SalleDispo> =
+    post("/agenda/lieux/recherche", json.encodeToString(RechercheSalle.serializer(), r), ListSerializer(SalleDispo.serializer()))
 
 suspend fun ApiClient.salles(): List<Salle> = get("/agenda/lieux", ListSerializer(Salle.serializer()))
 

@@ -442,7 +442,15 @@ async fn controles_coches_seulement_et_vigilance_eteinte_par_defaut() {
     assert!(c.ent.anomalie_prendre(etab, dir, "direction", id).await.is_err());
     c.ent.anomalie_ignorer(etab, dir, "direction", id, &IgnorerAnomalieBody { motif: "normal_ici".into(), jours: 30 }).await.unwrap();
     // Toutes les requêtes des contrôles sont valides.
-    for code in ["eleve_sans_responsable", "eleve_sans_naissance", "classe_sans_pp"] {
+    for code in [
+        "eleve_sans_responsable",
+        "eleve_sans_naissance",
+        "classe_sans_pp",
+        "eleve_sans_contact_parent",
+        "eleve_interne_sans_chambre",
+        "classe_sans_eleve",
+        "sortie_sans_encadrant",
+    ] {
         c.ent.controle_activer(etab, dir, "direction", code, true).await.unwrap();
     }
     // L'élève sort : ses anomalies se referment.
