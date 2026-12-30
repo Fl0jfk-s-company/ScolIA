@@ -741,6 +741,60 @@ impl PgEnt {
         Ok(())
     }
 
+    /// Liste nominative des punitions d'une période (DIS-263), en CSV. Droit à part, éteint par défaut ; jamais un
+    /// professeur ; ni les punitions annulées, levées ou purgées, ni celles d'un élève dont le lecteur est responsable ;
+    /// chaque punition sortie est journalisée. Ni motif ni texte.
+    pub async fn discipline_punitions_export_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, du: NaiveDate,
+                                                       au: NaiveDate) -> Result<String, EntDbError> {
+        if role == "prof" {
+            return Err(interdit());
+        }
+        self.d10_exiger(etab, acteur, role, Action::DisciplineExporter).await?;
+        periode(du, au)?;
+        if (au - du).num_days() > 400 {
+            return Err(invalide("période d'export limitée à 400 jours"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let lignes: Vec<(Uuid, Uuid, String, NaiveDate, String, String, String, String)> = sqlx::query_as(
+            "SELECT p.id, p.eleve_id, p.numero, ent_aujourdhui_etab($1, p.donnee_le), btrim(concat_ws(' ', e.nom, e.prenom)),
+                    coalesce(e.classe, ''), t.libelle, p.etat
+               FROM ent_dis_punition p
+               JOIN ent_dis_punition_type t ON t.etablissement_id = p.etablissement_id AND t.id = p.type_id
+               JOIN ent_eleve e ON e.etablissement_id = p.etablissement_id AND e.id = p.eleve_id
+              WHERE p.etablissement_id = $1 AND p.etat NOT IN ('annulee', 'levee') AND p.purge_le IS NULL
+                AND ent_aujourdhui_etab($1, p.donnee_le) BETWEEN $2 AND $3
+              ORDER BY 4, 5, p.numero LIMIT 20000",
+        )
+        .bind(etab)
+        .bind(du)
+        .bind(au)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let mut parent: std::collections::HashMap<Uuid, bool> = Default::default();
+        for l in &lignes {
+            if !parent.contains_key(&l.1) {
+                let p = self.est_titulaire_autorise(etab, acteur, l.1).await?;
+                parent.insert(l.1, p);
+            }
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut csv = String::from("numero;date;eleve;classe;punition;etat\r\n");
+        for (id, eleve, numero, jour, nom, classe, libelle, etat) in &lignes {
+            if parent.get(eleve) == Some(&true) {
+                continue;
+            }
+            journaliser(&mut tx, etab, "punition", *id, "export_nominatif", Some(acteur), Origine::Ecran, None).await?;
+            let champs = [numero.clone(), jour.format("%d/%m/%Y").to_string(), nom.clone(), classe.clone(),
+                          libelle.clone(), etat.replace('_', " ")];
+            csv.push_str(&champs.iter().map(|c| crate::assiduite_as9b::cellule_csv(c)).collect::<Vec<_>>().join(";"));
+            csv.push_str("\r\n");
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(csv)
+    }
+
     /// Lancement à la main par qui règle la vigilance.
     pub async fn discipline_vigilance_evaluer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str)
         -> Result<usize, EntDbError> {

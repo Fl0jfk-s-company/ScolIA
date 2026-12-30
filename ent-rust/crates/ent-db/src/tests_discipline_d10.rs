@@ -292,3 +292,29 @@ async fn d10_pilotage_sans_nom_et_faits_etablissement() {
     assert!(compter(&ent, "SELECT count(*) FROM ent_dis_journal WHERE etablissement_id = $1 AND objet_type = 'pilotage'",
                     etab).await >= 4);
 }
+
+#[tokio::test]
+async fn d10_export_nominatif_des_punitions_eteint_par_defaut_et_journalise() {
+    let Some(ent) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let cast = crate::tests_rls_stricte::seed_supplementaire(&ent).await;
+    let etab = cast.etablissement_id;
+    let (lea, jour) = (cast.eleve_lea_id, ent.aujourdhui_etablissement(etab).await.unwrap());
+    let dir = (cast.direction.user_id, "direction");
+    let cpe = (cast.cpe.user_id, "cpe");
+    let carnet = type_carnet(&ent, etab, cpe.0).await;
+    punir(&ent, etab, cpe.0, carnet, lea).await;
+    let export = |u: (Uuid, &'static str)| ent.discipline_punitions_export_for_actor(etab, u.0, u.1, jour, jour);
+    assert!(interdit(export(dir).await), "aucun rôle ne l'a par défaut");
+    crate::tests_paie_rh1::donner(&ent, etab, dir.0, &["discipline.exporter"]).await;
+    let csv = export(dir).await.unwrap();
+    assert!(csv.starts_with("numero;date;eleve;classe;punition;etat"));
+    assert_eq!(csv.lines().count(), 2);
+    assert!(!csv.contains("Bavardages"), "aucun motif");
+    assert!(compter(&ent, "SELECT count(*) FROM ent_dis_journal WHERE etablissement_id = $1 AND action = 'export_nominatif'", etab)
+        .await >= 1);
+    // Jamais un professeur, même avec le droit.
+    crate::tests_paie_rh1::donner(&ent, etab, cast.prof.user_id, &["discipline.exporter"]).await;
+    assert!(interdit(export((cast.prof.user_id, "prof")).await));
+}
