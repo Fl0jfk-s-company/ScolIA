@@ -1495,6 +1495,10 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
                     Ok(_) => {}
                     Err(e) => tracing::warn!("signatures : expiration des circuits : {e}"),
                 }
+                // Socle 6, PRS-104 : la fenêtre d'observation est d'une heure, la passe aussi.
+                if let Err(e) = ent.acces_massifs_signaler_tous_etablissements().await {
+                    tracing::warn!("accès massifs : {e}");
+                }
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         })

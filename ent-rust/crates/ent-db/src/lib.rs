@@ -667,6 +667,8 @@ mod tests_rgpd_ecrans;
 #[cfg(all(test, feature = "labo"))]
 mod tests_acces_g4;
 #[cfg(all(test, feature = "labo"))]
+mod tests_acces_massifs;
+#[cfg(all(test, feature = "labo"))]
 mod tests_acces_g4b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_communication;
@@ -1256,6 +1258,7 @@ pub mod droits_extrait;
 pub mod droits_extrait_masquage;
 pub mod droits_remise;
 pub mod acces_controle;
+pub mod acces_massifs;
 pub mod acces_traces;
 pub mod violations;
 pub mod violations_information;
