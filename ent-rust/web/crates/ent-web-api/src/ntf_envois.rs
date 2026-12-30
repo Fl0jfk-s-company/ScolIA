@@ -439,6 +439,20 @@ impl ApiClient {
         self.appel(Methode::Get, "/notifications/urgence/modeles", None)
             .await
     }
+    /// `PUT /notifications/urgence/modeles/{code}` : texte adapté par l'établissement et mise en service.
+    pub async fn regler_modele_urgence(
+        &self,
+        code: &str,
+        texte: &str,
+        actif: bool,
+    ) -> Result<ModeleUrgence, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/notifications/urgence/modeles/{code}"),
+            Some(serde_json::json!({ "texte": texte, "actif": actif })),
+        )
+        .await
+    }
     pub async fn urgences(&self) -> Result<Vec<Urgence>, ApiError> {
         self.appel(Methode::Get, "/notifications/urgence", None)
             .await
