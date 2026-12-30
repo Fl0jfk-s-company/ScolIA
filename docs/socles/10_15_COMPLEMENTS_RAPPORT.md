@@ -31,3 +31,4 @@ Manques relevés par la vérification du 29 décembre 2026, vérifiés dans le c
 - iOS : pas de chaîne Swift dans l'environnement de travail ; la CI compile le cœur et les captures.
 - Écran du hall : l'adresse n'est montrée qu'à la création (seule l'empreinte est gardée).
 - Restent ouverts : cours vacant jamais encore projeté (placé sans intervenant : aucune séance datée, seulement compté au contrôle de publication), impact AESH, postes et engagements (15/A3).
+- Non joué en local : l'essai serveur des pages (`ent-web-server`, `tests/absences_personnels.rs`, page `/web/personnel/presences` ajoutée à la liste), faute de disque. À jouer par la CI.
