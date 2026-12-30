@@ -2263,6 +2263,9 @@ pub(crate) async fn proposer_relances_tx(
         "{SELECT_FACTURE} WHERE f.etablissement_id = $1 AND f.statut = 'emise' AND f.type_piece = 'facture'
             AND NOT EXISTS (SELECT 1 FROM ent_fin_relance_pause p WHERE p.etablissement_id = f.etablissement_id
                    AND p.foyer_id = f.foyer_id AND p.levee_le IS NULL AND p.jusqu_au >= $2)
+            AND NOT EXISTS (SELECT 1 FROM ent_pay_demande d WHERE d.etablissement_id = f.etablissement_id
+                   AND d.facture_id = f.id AND (d.statut = 'en_attente'
+                        OR (d.statut = 'acceptee' AND d.date_souhaitee >= $2)))
           ORDER BY f.emise_at"
     ))
     .bind(etab)

@@ -263,6 +263,7 @@ mod orientation_suite;
 mod orientation_suivi;
 mod paiements_attestation;
 mod paiements_banque;
+mod paiements_demandes;
 mod paiements_mandats;
 mod paiements_pilotage;
 mod paiements_plans;

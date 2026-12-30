@@ -4,6 +4,7 @@
 //! annoncés). Atteints depuis les pages « Mandats » et « Factures », sans entrée de menu propre. Le serveur décide
 //! (droits, seconde validation, délais, contrôle du fichier) ; l'écran n'affiche jamais un IBAN complet.
 
+mod demandes;
 mod modele;
 
 use ent_types::paiements_prelevements::{
@@ -44,6 +45,7 @@ pub fn PagePrelevementsFamille() -> impl IntoView {
         <p><a href="/web/mes-mandats">"Gérer mes mandats de prélèvement"</a></p>
         <super::incidents_prelevement::SectionIncidentsFamille/>
         <super::recouvrement::SectionCreditsFamille/>
+        <demandes::SectionDemandesFamille/>
         <super::plans_apurement::SectionPlanFamille/>
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des annonces…"/> }.into_any(),
@@ -81,6 +83,7 @@ pub fn PagePrelevementsPersonnel() -> impl IntoView {
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| creanciers.refetch())/> }.into_any(),
             Some(Ok(c)) => view! {
                 <SectionCreancier creanciers=c ecriture=ecriture/>
+                <demandes::SectionDemandesPersonnel/>
                 <SectionPrenotifications version=version ecriture=ecriture/>
                 <SectionLots version=version ecriture=ecriture/>
                 <crate::modules::echanges_ecrans::RetourBanque/>
