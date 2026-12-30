@@ -309,6 +309,16 @@ impl PgEnt {
             .await
     }
 
+    /// Code de confirmation d'une signature au guichet, envoyé au téléphone du dossier du signataire.
+    pub async fn demander_code_guichet_document_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        signataire_id: Uuid,
+    ) -> Result<DefiCode, EntDbError> {
+        self.demarrer_confirmation_guichet_for_actor(a, &PortCourriel(self), signataire_id)
+            .await
+    }
+
     /// Les agents de direction, qui peuvent signer pour l'établissement. Réservé à qui gère les signatures.
     pub async fn agents_signataires_for_actor(
         &self,

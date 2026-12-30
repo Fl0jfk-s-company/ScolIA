@@ -62,6 +62,35 @@ pub fn libelle_signataire(s: &SignataireDto) -> String {
     format!("{} ({}) : {etat}", s.nom, s.libelle_role)
 }
 
+/// L'agent peut constater au guichet : la personne doit signer et ce mode lui est ouvert.
+pub fn constat_possible(s: &SignataireDto) -> bool {
+    s.etat == "invite" && s.modes.iter().any(|m| m == "guichet")
+}
+
+pub fn papier_possible(s: &SignataireDto) -> bool {
+    s.etat == "invite" && s.modes.iter().any(|m| m == "papier")
+}
+
+/// Seul un signataire « pour l'établissement » se remplace ici.
+pub fn remplacable(s: &SignataireDto) -> bool {
+    s.role == "etablissement" && matches!(s.etat.as_str(), "invite" | "attendu")
+}
+
+/// Types de pièce d'identité acceptés par le serveur.
+pub fn identites_vues() -> Vec<(String, String)> {
+    [
+        ("carte_identite", "Carte d'identité"),
+        ("passeport", "Passeport"),
+        ("titre_sejour", "Titre de séjour"),
+        ("permis", "Permis de conduire"),
+        ("carte_professionnelle", "Carte professionnelle"),
+        ("autre", "Autre pièce"),
+    ]
+    .into_iter()
+    .map(|(c, l)| (c.to_string(), l.to_string()))
+    .collect()
+}
+
 /// Combien ont signé sur combien.
 pub fn avancement(c: &CircuitDto) -> String {
     let requis: Vec<&SignataireDto> = c.signataires.iter().filter(|s| s.requis).collect();
