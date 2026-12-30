@@ -140,7 +140,7 @@ async fn g12_un_autre_role_garde_son_compte() {
     let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
     let compte = e.compte.as_ref().unwrap().user_id;
     // Ancien élève devenu surveillant : le même compte sert aux deux.
-    sqlx::query("UPDATE ent_membership SET role = 'surveillant' WHERE etablissement_id = $1 AND user_id = $2")
+    sqlx::query("UPDATE ent_membership SET role = 'personnel' WHERE etablissement_id = $1 AND user_id = $2")
         .bind(etab)
         .bind(compte)
         .execute(ent.pool_verif())
@@ -416,4 +416,14 @@ async fn g12_l_effacement_des_avis_garde_absences_sante_et_argent() {
     for k in ["annonce", "rdv_pris", "travail_retire"] {
         assert_eq!(n(&ent, &format!("{UN}'{k}'"), etab, vise, parent).await, 0, "{k} est effacé");
     }
+}
+
+#[tokio::test]
+async fn b5_un_role_inconnu_est_refuse_par_la_base() {
+    let Some((ent, cast)) = labo().await else { return };
+    let r = sqlx::query("UPDATE ent_membership SET role = 'surveillant' WHERE etablissement_id = $1")
+        .bind(cast.etablissement_id)
+        .execute(ent.pool_verif())
+        .await;
+    assert!(r.is_err(), "rôle hors liste refusé");
 }
