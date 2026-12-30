@@ -101,6 +101,20 @@ async fn inscrire(base: &str, etab: Uuid, role: &str) -> ApiClient {
     }
 }
 
+/// Le banc n'a pas de clé matérielle : la session ouverte par mot de passe est marquée « passkey » en base.
+async fn passer_sous_passkey(user_id: Uuid) {
+    let url = ent_db::url_base_de_test().expect("base de test");
+    let pool = sqlx::PgPool::connect(&url).await.expect("base de test");
+    let r = sqlx::query(
+        "UPDATE ent_session SET assurance = 'passkey' WHERE user_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .expect("session sous passkey");
+    assert!(r.rows_affected() > 0, "aucune session à marquer");
+}
+
 /// Ouvre l'appel de 4B le `jour` et, s'il est encore en cours, pointe les `absents` puis valide.
 async fn appel_fait(prof: &ApiClient, jour: NaiveDate, absents: &[Uuid]) -> Uuid {
     let c = prof
@@ -552,6 +566,12 @@ async fn as14e_seuil_proposition_decision_et_rectification() {
             .is_err(),
         "on ne note pas comme transmis un signalement non validé"
     );
+    // AS-181 : valider est un acte sous passkey. Le mot de passe seul ne suffit pas, même à la direction.
+    assert!(matches!(
+        direction.decider_signalement(s.id, "valider").await,
+        Err(ApiError::Interdit(_))
+    ));
+    passer_sous_passkey(l.premier("direction").expect("direction de labo").user_id).await;
     let valide = direction
         .decider_signalement(s.id, "valider")
         .await
