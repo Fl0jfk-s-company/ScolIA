@@ -272,6 +272,7 @@ pub mod structure_enseignements;
 pub mod structure_groupes;
 pub mod structure_offre;
 pub mod structure_periodes;
+pub mod structure_previsions;
 pub mod support_editeur;
 pub mod traduction;
 pub mod transversaux;

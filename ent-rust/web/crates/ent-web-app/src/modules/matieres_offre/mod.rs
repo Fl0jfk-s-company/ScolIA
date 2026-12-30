@@ -4,6 +4,7 @@
 //! les droits (`referentiel.lire`, `referentiel.gerer`), l'unicité des codes et l'effet d'une fermeture sont décidés par le
 //! serveur ; `modele.rs` guide la saisie. Créer une offre, ses prérequis et les règles de choix : voir `offre_gestion`.
 
+mod fusion;
 pub mod modele;
 
 use ent_types::referentiel_admin::AnneeStatutDto;
@@ -82,6 +83,7 @@ pub fn PageMatieresOffre() -> impl IntoView {
 #[component]
 fn SectionMatieres() -> impl IntoView {
     let gerer = peut_gerer();
+    let droits_fusion = use_droits_moteur();
     let archivees = RwSignal::new(false);
     let texte = RwSignal::new(String::new());
     let famille = RwSignal::new(String::new());
@@ -132,6 +134,7 @@ fn SectionMatieres() -> impl IntoView {
                     }.into_any()
                 }
             }}
+            {move || droits_fusion.with(|d| d.a("matieres.fusionner")).then(|| view! { <fusion::Fusion matieres=ressource ecriture=ecriture/> })}
             {move || gerer.get().then(|| view! {
                 <DialogueMatiere ouvert=creer_ouvert ecriture=ecriture existante=None/>
             })}

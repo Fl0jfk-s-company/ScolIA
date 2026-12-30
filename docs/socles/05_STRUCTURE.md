@@ -1413,6 +1413,11 @@ Plage de migrations (registre `MIGRATIONS.md`) : 330 correctifs d'état et garde
 - *Socle 2, E4* : depuis la fiche élève, scolarisation, réintégration, site, options, mobilité, modalités, capacité (`GET /eleves/{id}/scolarite/situations`).
 - *Correctif* : ouverture et clôture d'année lisent l'état réel des périodes de notes (`ent_note_periode_v`), plus la colonne gelée.
 
-**Non fait** : STR-38 (fusion de matières), STR-98 et STR-99 (scénarios de structure, tableau des combinaisons), STR-37 (nomenclature nationale absente).
+**Seconde tranche** (migrations `8102_structure_matiere_fusion`, `8103_structure_scenarios`) :
+- *STR-38* : fusion de deux matières avec aperçu, lignes conservées nommées avec leur raison, défusion pendant 30 jours ; droit `matieres.fusionner` (direction et administration). Les archives et les années clôturées ne sont pas réécrites. Un test échoue si une colonne de matière nouvelle n'est ni déplacée ni déclarée figée.
+- *STR-99* : tableau des combinaisons de choix, élèves bloqués nommés, simulation d'une barrette sans écriture.
+- *STR-98* : scénarios (classes par niveau, classes ou groupes et heures dédoublées par offre), besoins calculés comme la maquette, un seul retenu par année, date de présentation ; droit `structure.scenarios` (direction).
 
-**Limites** : les barrettes ne sont pas encore lues par le calcul d'emploi du temps ; les informations de rentrée sont sur le web seulement ; les listes ne s'enregistrent pas en favoris.
+**Non fait** : STR-37 (nomenclature nationale absente) ; la trame de présentation aux instances de STR-98 (socle 46).
+
+**Limites** : les barrettes ne sont pas encore lues par le calcul d'emploi du temps ; les informations de rentrée sont sur le web seulement ; les listes ne s'enregistrent pas en favoris. Les combinaisons lisent les enseignements choisis ou acceptés, pas un brouillon de vœux d'orientation. La fusion, les combinaisons et les scénarios sont sur le web seulement.

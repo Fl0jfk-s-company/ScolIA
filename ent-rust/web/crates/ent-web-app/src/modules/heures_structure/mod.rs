@@ -3,6 +3,7 @@
 //! Les calculs sont faits par le serveur.
 
 mod listes;
+mod previsions;
 mod reprise;
 
 use ent_types::referentiel_admin::AnneeStatutDto;
@@ -110,6 +111,7 @@ fn Contenu(annees: Vec<AnneeStatutDto>) -> impl IntoView {
         }
     });
     let gerer = peut_gerer();
+    let direction = crate::noyau::coquille::use_droits_moteur();
     view! {
         <Selection id="hr-annee" libelle="Année scolaire" valeur=annee options=options/>
         <RetourEcriture ecriture=ecriture/>
@@ -122,6 +124,8 @@ fn Contenu(annees: Vec<AnneeStatutDto>) -> impl IntoView {
         }}
         {move || gerer.get().then(|| view! { <Saisies annee=annee ecriture=ecriture/> })}
         {move || gerer.get().then(|| view! { <listes::Listes annee=annee/> <reprise::RepriseDatee annee=annee/> })}
+        {move || gerer.get().then(|| view! { <previsions::Combinaisons annee=annee/> })}
+        {move || direction.with(|d| d.a("structure.scenarios")).then(|| view! { <previsions::Scenarios annee=annee ecriture=ecriture/> })}
         <Exports annee=annee/>
     }
 }

@@ -1020,6 +1020,8 @@ pub(crate) use ent_db_noyau::quotient_repo;
 mod referentiel_repo;
 mod ref_commun;
 mod referentiel_structure;
+pub mod structure_matiere_fusion;
+pub mod structure_previsions;
 pub mod structure_composition;
 pub mod structure_cours;
 pub mod structure_enseignements;

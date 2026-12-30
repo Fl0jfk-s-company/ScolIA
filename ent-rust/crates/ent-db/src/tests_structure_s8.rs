@@ -248,3 +248,111 @@ async fn reprise_datee_rejette_sans_inventer_et_reste_rejouable() {
     assert_eq!((encore.a_creer, encore.deja_presentes), (0, 1));
     assert_eq!(compte().await, 1);
 }
+
+#[tokio::test]
+async fn toute_colonne_de_matiere_est_deplacee_ou_declaree_figee() {
+    use crate::structure_matiere_fusion::{DEPLACEES, FIGEES};
+    let Some((ent, _)) = labo().await else { return };
+    let colonnes: Vec<(String, String)> = sqlx::query_as(
+        "SELECT c.table_name::text, c.column_name::text FROM information_schema.columns c
+           JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+          WHERE c.table_schema = 'public' AND t.table_type = 'BASE TABLE' AND c.column_name LIKE '%matiere_id'",
+    )
+    .fetch_all(ent.pool())
+    .await
+    .unwrap();
+    let oubliees: Vec<_> = colonnes
+        .iter()
+        .filter(|(t, c)| {
+            !DEPLACEES.contains(&(t.as_str(), c.as_str())) && !FIGEES.contains(&t.as_str())
+        })
+        .collect();
+    assert!(
+        oubliees.is_empty(),
+        "la fusion de matières oublie : {oubliees:?}"
+    );
+}
+
+#[tokio::test]
+async fn fusion_de_matieres_deplace_les_cours_puis_se_defait() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let e = cast.etablissement_id;
+    let dir = acteur_de(&cast, cast.direction.user_id, Role::Direction);
+    let adm = acteur_de(&cast, cast.administratif.user_id, Role::Administratif);
+    let annee = ent.referentiel_annee_courante_assuree(e).await.unwrap().id;
+    let (source, cible) = (Uuid::new_v4(), Uuid::new_v4());
+    for (id, code) in [(source, "HG1"), (cible, "HG2")] {
+        sqlx::query(
+            "INSERT INTO ent_matiere (id, etablissement_id, code, libelle) VALUES ($1,$2,$3,$3)",
+        )
+        .bind(id)
+        .bind(e)
+        .bind(code)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    }
+    let offre = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_offre_enseignement (id, etablissement_id, annee_id, code, libelle, matiere_id, modalite, public_type)
+         VALUES ($1,$2,$3,'HGO','Histoire',$4,'commun','classe')",
+    )
+    .bind(offre).bind(e).bind(annee).bind(source).execute(ent.pool()).await.unwrap();
+    let matiere_de_l_offre = || async {
+        sqlx::query_scalar::<_, Uuid>("SELECT matiere_id FROM ent_offre_enseignement WHERE id = $1")
+            .bind(offre)
+            .fetch_one(ent.pool())
+            .await
+            .unwrap()
+    };
+
+    assert!(matches!(
+        ent.structure_matiere_fusionner(&adm, source, cible, true)
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    assert!(ent
+        .structure_matiere_fusionner(&dir, source, source, true)
+        .await
+        .is_err());
+    let apercu = ent
+        .structure_matiere_fusionner(&dir, source, cible, true)
+        .await
+        .unwrap();
+    assert!(
+        apercu
+            .deplacees
+            .iter()
+            .any(|l| l.domaine == "ent_offre_enseignement" && l.nombre == 1),
+        "{apercu:?}"
+    );
+    assert_eq!(matiere_de_l_offre().await, source, "l'aperçu n'écrit rien");
+
+    let fait = ent
+        .structure_matiere_fusionner(&dir, source, cible, false)
+        .await
+        .unwrap();
+    assert_eq!(matiere_de_l_offre().await, cible);
+    assert!(
+        ent.structure_matiere_fusionner(&dir, source, cible, false)
+            .await
+            .is_err(),
+        "déjà fusionnée"
+    );
+    let id = fait.fusion_id.expect("identifiant");
+    assert!(ent
+        .structure_matiere_fusions(&dir)
+        .await
+        .unwrap()
+        .iter()
+        .any(|f| f.id == id && f.defaisable));
+    let (rendues, changees) = ent.structure_matiere_defusionner(&dir, id).await.unwrap();
+    assert!(rendues >= 1 && changees == 0, "{rendues} {changees}");
+    assert_eq!(matiere_de_l_offre().await, source);
+    assert!(
+        ent.structure_matiere_defusionner(&dir, id).await.is_err(),
+        "déjà défaite"
+    );
+}
