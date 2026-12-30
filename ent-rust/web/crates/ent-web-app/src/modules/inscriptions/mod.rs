@@ -16,6 +16,7 @@ mod avis;
 mod blocage;
 mod commission;
 mod contacts;
+mod site;
 mod decision_famille;
 mod decisions;
 mod departs;
@@ -39,6 +40,7 @@ pub use accord::PageAccord;
 pub use commission::PageCommissions;
 pub use decisions::PagePropositions;
 pub use contacts::PageContacts;
+pub use site::PageSiteInscription;
 pub use effectifs::PageEffectifsPrevisionnels;
 pub use famille::{PageInvitation, PagePreinscription};
 pub use reglages::PageReglagesInscriptions;
@@ -207,6 +209,23 @@ fn ListeCampagnes(
             }
         })
     };
+    let publier = move |id: Uuid, visible: bool| {
+        spawn_local(async move {
+            match session::client().inscription_publier_sur_le_site(id, visible).await {
+                Ok(()) => {
+                    notifications.succes(if visible {
+                        "La campagne apparaît sur la page publique d'inscription (/web/inscription)."
+                    } else {
+                        "La campagne n'apparaît plus sur la page publique."
+                    });
+                    recharger.run(());
+                }
+                Err(e) => {
+                    notifications.info(message_echec(e));
+                }
+            }
+        })
+    };
     // Programmer n'envoie rien tout de suite : l'ouverture a lieu à la date de la campagne.
     let programmer = move |id: Uuid, statut: &'static str| {
         spawn_local(async move {
@@ -243,6 +262,8 @@ fn ListeCampagnes(
                         let ouverte = c.statut == "ouverte";
                         let libelle_campagne = c.libelle.clone();
                         let champs = c.formulaire.clone();
+                        let publiee = c.regles.page_publique;
+                        let publiable = c.nature == "admission" || c.nature == "en_cours_annee";
                         let regler = Callback::new(move |_| {
                             regle.set(Some(id));
                             lieu.set(champs.lieu_naissance);
@@ -271,6 +292,9 @@ fn ListeCampagnes(
                                     })}
                                     <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=Callback::new(move |_| reprendre(id))>"Reprendre pour l'année suivante"</Bouton>
                                     <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=regler>"Formulaire"</Bouton>
+                                    {publiable.then(|| view! {
+                                        <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=Callback::new(move |_| publier(id, !publiee))>{if publiee { "Retirer de la page publique" } else { "Montrer sur la page publique" }}</Bouton>
+                                    })}
                                 </td>
                             </tr>
                         }

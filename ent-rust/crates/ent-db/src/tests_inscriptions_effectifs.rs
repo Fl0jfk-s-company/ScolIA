@@ -358,6 +358,7 @@ async fn import_des_eleves_affectes() {
         contenu: "nom;prenom;date_naissance;resp1_nom;resp1_email\nTableur;Zoé;01/03/2014;Tableur;parent.tableur@exemple.fr\n"
             .into(),
         appliquer: false,
+        prevenir: false,
     };
     let apercu = ent
         .importer_affectes_for_actor(etab, dir, role, camp, &corps)
@@ -375,6 +376,27 @@ async fn import_des_eleves_affectes() {
         .await
         .unwrap();
     assert_eq!((encore.crees, encore.lignes[0].sort.as_str()), (0, "deja_present"));
+    corps.contenu = "nom;prenom;date_naissance;resp1_nom;resp1_email\n\
+        Fratrie;Ana;02/04/2014;Fratrie;parent.fratrie@exemple.fr\n\
+        Fratrie;Léo;05/06/2015;Fratrie;parent.fratrie@exemple.fr\n"
+        .into();
+    corps.prevenir = true;
+    let prevenues = ent
+        .importer_affectes_for_actor(etab, dir, role, camp, &corps)
+        .await
+        .unwrap();
+    assert_eq!((prevenues.crees, prevenues.prevenus), (2, 1), "une famille, un message");
+    let (dossiers, messages): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM ent_inscription_dossier
+                  WHERE etablissement_id = $1 AND deposant_email = $2 AND etat = 'a_completer'),
+                (SELECT count(*) FROM ent_inscription_envoi WHERE etablissement_id = $1 AND destinataire = $2)",
+    )
+    .bind(etab)
+    .bind("parent.fratrie@exemple.fr")
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!((dossiers, messages), (2, 1));
     let eleves: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1 AND nom = 'Tableur'")
         .bind(etab)
         .fetch_one(ent.pool_verif())
@@ -423,4 +445,53 @@ async fn contacts_et_entonnoir() {
         .unwrap();
     assert!(reste.iter().all(|x| x.nom != "Prospect"));
     ent.clore_reinscriptions_echues_tache().await.unwrap();
+}
+
+/// Page publique : seules les campagnes montrées apparaissent ; une demande par adresse et par jour ; le piège ignoré.
+#[tokio::test]
+async fn page_publique_et_demande_d_information() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let (dir, role) = (cast.direction.user_id, Role::Direction.as_str());
+    let camp = uuid::Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_inscription_campagne (id, etablissement_id, nature, libelle, annee_cible, statut)
+         VALUES ($1,$2,'admission','Vitrine','2068-2069','ouverte')",
+    )
+    .bind(camp)
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let montree = |l: Vec<ent_types::inscriptions_contacts::CampagnePubliqueDto>| l.iter().any(|c| c.libelle == "Vitrine");
+    assert!(!montree(ent.inscriptions_publiques(etab).await.unwrap()));
+    assert!(matches!(
+        ent.publier_campagne_sur_le_site_for_actor(etab, cast.parent_lea.user_id, Role::Parent.as_str(), camp, true)
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    ent.publier_campagne_sur_le_site_for_actor(etab, dir, role, camp, true)
+        .await
+        .unwrap();
+    assert!(montree(ent.inscriptions_publiques(etab).await.unwrap()));
+    let mut b = ent_types::inscriptions_contacts::DemandeInformationBody {
+        nom: "Site".into(),
+        email: "Site.Public@exemple.fr".into(),
+        ..Default::default()
+    };
+    ent.demander_information_publique(etab, &b).await.unwrap();
+    ent.demander_information_publique(etab, &b).await.unwrap();
+    b.email = "robot@exemple.fr".into();
+    b.site_web = "http://spam".into();
+    ent.demander_information_publique(etab, &b).await.unwrap();
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_inscription_contact WHERE etablissement_id = $1 AND email IN ('site.public@exemple.fr','robot@exemple.fr')",
+    )
+    .bind(etab)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(n, 1);
 }

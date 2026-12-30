@@ -14,6 +14,9 @@ pub struct ImportAffectesBody {
     /// `false` : on lit et on dit ce qui sera créé, sans rien enregistrer.
     #[serde(default)]
     pub appliquer: bool,
+    /// Avec `appliquer` : écrire aux familles dont le fichier donne l'adresse pour qu'elles complètent le dossier.
+    #[serde(default)]
+    pub prevenir: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,4 +34,7 @@ pub struct LigneImportAffectesDto {
 pub struct ImportAffectesDto {
     pub lignes: Vec<LigneImportAffectesDto>,
     pub crees: u32,
+    /// Familles à qui un message a été préparé.
+    #[serde(default)]
+    pub prevenus: u32,
 }

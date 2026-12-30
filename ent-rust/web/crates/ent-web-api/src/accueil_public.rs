@@ -411,3 +411,25 @@ impl ApiClient {
             .await
     }
 }
+
+impl ClientAccueilPublic {
+    /// Page publique d'inscription : les campagnes que l'établissement y montre.
+    pub async fn inscriptions_publiques(
+        &self,
+    ) -> Result<Vec<ent_types::inscriptions_contacts::CampagnePubliqueDto>, ApiError> {
+        self.appel(Methode::Get, "/public/inscriptions", None).await
+    }
+
+    pub async fn demander_information(
+        &self,
+        b: &ent_types::inscriptions_contacts::DemandeInformationBody,
+    ) -> Result<(), ApiError> {
+        self.appel::<Option<serde_json::Value>>(
+            Methode::Post,
+            "/public/inscriptions/information",
+            Some(corps(b)?),
+        )
+        .await
+        .map(|_| ())
+    }
+}

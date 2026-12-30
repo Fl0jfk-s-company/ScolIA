@@ -13,6 +13,7 @@
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
+use ent_types::inscriptions_contacts::{CampagnePubliqueDto, DemandeInformationBody, VisibiliteCampagneBody};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
@@ -129,6 +130,10 @@ pub fn routes() -> Router<AppState> {
             "/inscriptions/invitations/refuser",
             post(refuser_invitation),
         )
+        .route("/inscriptions/campagnes/{id}/page-publique", post(publier_sur_le_site))
+        // Page publique, sans compte.
+        .route("/public/inscriptions", get(inscriptions_publiques))
+        .route("/public/inscriptions/information", post(demander_information))
         // Préinscription (public puis jeton).
         .route("/preinscription/demarrer", post(demarrer))
         .route("/preinscription/verifier", post(verifier))
@@ -757,6 +762,46 @@ async fn refuser_invitation(
         .await
         .map_err(map)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn publier_sur_le_site(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<VisibiliteCampagneBody>,
+) -> Res<StatusCode> {
+    state
+        .ent
+        .publier_campagne_sur_le_site_for_actor(s.etablissement_id, s.user_id, &s.role, id, b.visible)
+        .await
+        .map_err(map)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(serde::Deserialize)]
+struct SiteQuery {
+    #[serde(default)]
+    etablissement_id: Option<Uuid>,
+}
+
+async fn inscriptions_publiques(
+    State(state): State<AppState>,
+    tenant: TenantHote,
+    Query(q): Query<SiteQuery>,
+) -> Res<Json<Vec<CampagnePubliqueDto>>> {
+    let etab = tenant.etablissement_effectif(q.etablissement_id)?;
+    Ok(Json(state.ent.inscriptions_publiques(etab).await.map_err(map)?))
+}
+
+async fn demander_information(
+    State(state): State<AppState>,
+    tenant: TenantHote,
+    Query(q): Query<SiteQuery>,
+    Json(b): Json<DemandeInformationBody>,
+) -> Res<StatusCode> {
+    let etab = tenant.etablissement_effectif(q.etablissement_id)?;
+    state.ent.demander_information_publique(etab, &b).await.map_err(map)?;
+    Ok(StatusCode::ACCEPTED)
 }
 
 /// Étape 1 : réponse identique que le compte existe ou non (aucune lecture de

@@ -3,7 +3,8 @@
 
 use ent_auth::Action;
 use ent_types::inscriptions_contacts::{
-    ContactInscriptionBody, ContactInscriptionDto, ORIGINES_CONTACT,
+    CampagnePubliqueDto, ContactInscriptionBody, ContactInscriptionDto, DemandeInformationBody,
+    ORIGINES_CONTACT,
 };
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -137,6 +138,115 @@ impl PgEnt {
             commit(tx).await?;
         }
         Ok(())
+    }
+
+    /// Page publique d'inscription : les campagnes ouvertes que l'établissement a choisi d'y montrer.
+    pub async fn inscriptions_publiques(&self, etab: Uuid) -> Result<Vec<CampagnePubliqueDto>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<(String, String, Option<chrono::NaiveDate>, Option<String>, Vec<String>)> = sqlx::query_as(
+            "SELECT c.libelle, c.annee_cible, COALESCE(c.date_cloture_depot, c.date_cloture), c.message_famille,
+                    ARRAY(SELECT DISTINCT o.niveau_code FROM ent_inscription_offre o
+                           WHERE o.etablissement_id = c.etablissement_id AND o.campagne_id = c.id
+                             AND o.archivee_le IS NULL ORDER BY 1)
+               FROM ent_inscription_campagne c
+              WHERE c.etablissement_id = $1 AND c.page_publique AND c.statut = 'ouverte'
+                AND c.nature IN ('admission', 'en_cours_annee')
+                AND (c.date_ouverture IS NULL OR c.date_ouverture <= ent_aujourdhui_etab($1))
+                AND (c.date_cloture IS NULL OR c.date_cloture >= ent_aujourdhui_etab($1))
+              ORDER BY c.annee_cible, c.libelle",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        commit(tx).await?;
+        Ok(l.into_iter()
+            .map(|l| CampagnePubliqueDto {
+                libelle: l.0,
+                annee_cible: l.1,
+                date_limite: l.2,
+                message: l.3,
+                niveaux: l.4,
+            })
+            .collect())
+    }
+
+    /// Montre ou retire une campagne d'admission de la page publique.
+    pub async fn publier_campagne_sur_le_site_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        campagne: Uuid,
+        visible: bool,
+    ) -> Result<(), EntDbError> {
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query(
+            "UPDATE ent_inscription_campagne SET page_publique = $3, updated_at = now()
+              WHERE etablissement_id = $1 AND id = $2 AND nature IN ('admission', 'en_cours_annee')",
+        )
+        .bind(etab)
+        .bind(campagne)
+        .bind(visible)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        if n == 0 {
+            return Err(introuvable());
+        }
+        commit(tx).await
+    }
+
+    /// Demande d'information sans compte. Une seule par adresse et par jour ; un robot piégé est ignoré sans le savoir.
+    pub async fn demander_information_publique(
+        &self,
+        etab: Uuid,
+        b: &DemandeInformationBody,
+    ) -> Result<(), EntDbError> {
+        if !b.site_web.is_empty() {
+            return Ok(());
+        }
+        let s = controler(&ContactInscriptionBody {
+            nom: b.nom.clone(),
+            email: Some(b.email.clone()),
+            telephone: b.telephone.clone(),
+            enfant_prenom: b.enfant_prenom.clone(),
+            niveau_vise: b.niveau_vise.clone(),
+            note: b.message.clone(),
+            origine: "site".into(),
+            ..Default::default()
+        })?;
+        let Some(email) = s.email else {
+            return Err(invalide("l'adresse e-mail est obligatoire"));
+        };
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+            .bind(format!("demande_info:{etab}:{email}"))
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        sqlx::query(
+            "INSERT INTO ent_inscription_contact
+                (id, etablissement_id, nom, email, telephone, enfant_prenom, niveau_vise, origine, note, etape)
+             SELECT $1,$2,$3,$4,$5,$6,$7,'site',$8,'nouveau'
+              WHERE NOT EXISTS (SELECT 1 FROM ent_inscription_contact
+                                 WHERE etablissement_id = $2 AND email = $4 AND maj_le > now() - interval '1 day')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(s.nom)
+        .bind(email)
+        .bind(s.telephone)
+        .bind(s.enfant_prenom)
+        .bind(s.niveau_vise)
+        .bind(s.note)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        commit(tx).await
     }
 
     pub async fn contacts_inscription_for_actor(

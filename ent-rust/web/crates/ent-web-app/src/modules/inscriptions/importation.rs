@@ -2,7 +2,7 @@
 //! qui sera créé ligne par ligne, puis la personne confirme. Aucun élève n'est créé : des dossiers à compléter.
 
 use ent_web_api::{ImportAffectesBody, ImportAffectesDto, COLONNES_AFFECTES};
-use ent_web_ui::{Alerte, Bouton, Niveau, Variante};
+use ent_web_ui::{Alerte, Bouton, Case, Niveau, Variante};
 use leptos::html::Input;
 use leptos::prelude::*;
 use uuid::Uuid;
@@ -27,6 +27,7 @@ pub fn ImportAffectes(campagne_id: Uuid, recharger: Callback<()>) -> impl IntoVi
     let contenu = RwSignal::new(String::new());
     let bilan = RwSignal::new(None::<ImportAffectesDto>);
     let ecriture = Ecriture::nouveau(recharger);
+    let prevenir = RwSignal::new(false);
     let envoyer = move |appliquer: bool| {
         let c = champ.get();
         ecriture.lancer(async move {
@@ -48,11 +49,12 @@ pub fn ImportAffectes(campagne_id: Uuid, recharger: Callback<()>) -> impl IntoVi
                     &ImportAffectesBody {
                         contenu: contenu.get_untracked(),
                         appliquer,
+                        prevenir: prevenir.get_untracked(),
                     },
                 )
                 .await?;
             let message = if appliquer {
-                format!("{} dossier(s) créé(s).", r.crees)
+                format!("{} dossier(s) créé(s), {} famille(s) prévenue(s).", r.crees, r.prevenus)
             } else {
                 "Fichier lu : vérifiez l'aperçu.".to_string()
             };
@@ -83,6 +85,7 @@ pub fn ImportAffectes(campagne_id: Uuid, recharger: Callback<()>) -> impl IntoVi
                             }).collect_view()}
                         </ul>
                         {(a_creer > 0).then(|| view! {
+                            <Case id="ins-affectes-prevenir" libelle="Écrire aux familles qui ont une adresse pour qu'elles complètent le dossier" coche=prevenir/>
                             <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| envoyer(true))>{format!("Créer les {a_creer} dossier(s)")}</Bouton>
                         })}
                     }

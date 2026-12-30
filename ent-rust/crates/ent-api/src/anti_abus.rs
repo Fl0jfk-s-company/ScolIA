@@ -179,6 +179,14 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
             Some(Quota::new(3, 3600)),
             Some("email"),
         ),
+        // Page publique d'inscription : lecture large ; la demande d'information écrit un contact (seau par IP et adresse).
+        "/public/inscriptions" => r("INSCRIPTIONS_PUBLIQUES", Some(Quota::new(240, 900)), None, None),
+        "/public/inscriptions/information" => r(
+            "INSCRIPTIONS_INFORMATION",
+            Some(Quota::new(20, 900)),
+            Some(Quota::new(3, 3600)),
+            Some("email"),
+        ),
         // Dépôt d'une demande de droit **sans compte** (socle 27, RGP-142) : route publique. Le seau par
         // IP est strict (une personne dépose une demande, pas cinquante) ; le seau par `contact` empêche
         // d'inonder le guichet sous un même courriel. La réponse étant invariable (R-RG42), rien ne

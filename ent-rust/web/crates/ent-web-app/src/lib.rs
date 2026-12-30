@@ -96,6 +96,7 @@ pub fn App() -> impl IntoView {
                 // Socle 7, lot D3 : vérification publique d'un document (QR code), sans compte.
                 <Route path=path!("/web/verifier") view=modules::verification_documents::PageVerifierDocument/>
                 <Route path=path!("/web/verifier/:code") view=modules::verification_documents::PageVerifierDocument/>
+                <Route path=path!("/web/inscription") view=modules::inscriptions::PageSiteInscription/>
                 <Route path=path!("/web/preinscription") view=modules::inscriptions::PagePreinscription/>
                 <Route path=path!("/web/invitation") view=modules::inscriptions::PageInvitation/>
                 <Route path=path!("/web/accord") view=modules::inscriptions::PageAccord/>

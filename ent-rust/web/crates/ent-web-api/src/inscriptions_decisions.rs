@@ -201,6 +201,21 @@ impl ApiClient {
         self.appel(Methode::Get, "/inscriptions/contacts", None).await
     }
 
+    pub async fn inscription_publier_sur_le_site(
+        &self,
+        campagne: uuid::Uuid,
+        visible: bool,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "visible": visible });
+        self.appel::<Option<serde_json::Value>>(
+            Methode::Post,
+            &format!("/inscriptions/campagnes/{campagne}/page-publique"),
+            Some(corps),
+        )
+        .await
+        .map(|_| ())
+    }
+
     /// `id` absent : nouveau contact.
     pub async fn inscription_enregistrer_contact(
         &self,
