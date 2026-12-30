@@ -2735,6 +2735,13 @@ pub fn url_base_de_test() -> Option<String> {
     url
 }
 
+#[cfg(all(test, feature = "labo"))]
+mod tests_dossier_majeur;
+#[cfg(all(test, feature = "labo"))]
+mod tests_dossier_deces;
+#[cfg(all(test, feature = "labo"))]
+mod tests_inscriptions_effectifs;
+
 #[cfg(test)]
 mod integration_tests {
     use super::*;
@@ -3027,9 +3034,3 @@ mod integration_tests {
             .expect("tenant"));
     }
 }
-#[cfg(all(test, feature = "labo"))]
-mod tests_dossier_majeur;
-#[cfg(all(test, feature = "labo"))]
-mod tests_dossier_deces;
-#[cfg(all(test, feature = "labo"))]
-mod tests_inscriptions_effectifs;

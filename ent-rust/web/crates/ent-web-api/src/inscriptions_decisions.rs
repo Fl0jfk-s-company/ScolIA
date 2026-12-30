@@ -189,8 +189,12 @@ impl ApiClient {
         campagne: Uuid,
         b: &crate::ImportAffectesBody,
     ) -> Result<crate::ImportAffectesDto, ApiError> {
-        self.appel(Methode::Post, &format!("/inscriptions/campagnes/{campagne}/affectes"), corps(b)?)
-            .await
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/campagnes/{campagne}/affectes"),
+            corps(b)?,
+        )
+        .await
     }
 
     /// `GET /inscriptions/dossiers/{id}/frais` : frais et acompte déjà facturés au titre du dossier.
@@ -198,8 +202,12 @@ impl ApiClient {
         &self,
         dossier: Uuid,
     ) -> Result<Vec<crate::FraisInscriptionDto>, ApiError> {
-        self.appel(Methode::Get, &format!("/inscriptions/dossiers/{dossier}/frais"), None)
-            .await
+        self.appel(
+            Methode::Get,
+            &format!("/inscriptions/dossiers/{dossier}/frais"),
+            None,
+        )
+        .await
     }
 
     /// `POST /inscriptions/dossiers/{id}/frais`.
@@ -208,8 +216,12 @@ impl ApiClient {
         dossier: Uuid,
         b: &crate::FraisInscriptionBody,
     ) -> Result<Vec<crate::FraisInscriptionDto>, ApiError> {
-        self.appel(Methode::Post, &format!("/inscriptions/dossiers/{dossier}/frais"), corps(b)?)
-            .await
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/dossiers/{dossier}/frais"),
+            corps(b)?,
+        )
+        .await
     }
 
     /// `POST /inscriptions/dossiers/{id}/conditions/{code}/remplir`.
