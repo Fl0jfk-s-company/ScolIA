@@ -309,7 +309,7 @@ async fn d10_export_nominatif_des_punitions_eteint_par_defaut_et_journalise() {
     assert!(interdit(export(dir).await), "aucun rôle ne l'a par défaut");
     crate::tests_paie_rh1::donner(&ent, etab, dir.0, &["discipline.exporter"]).await;
     let csv = export(dir).await.unwrap();
-    assert!(csv.starts_with("numero;date;eleve;classe;punition;etat"));
+    assert!(csv.starts_with("\u{feff}numero;date;eleve;classe;punition;etat"));
     assert_eq!(csv.lines().count(), 2);
     assert!(!csv.contains("Bavardages"), "aucun motif");
     assert!(compter(&ent, "SELECT count(*) FROM ent_dis_journal WHERE etablissement_id = $1 AND action = 'export_nominatif'", etab)

@@ -87,6 +87,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "appel.operations.purge",
+        12,
+        "Effacement des gestes d'appel faits sans réseau",
+        600,
+        false,
+    ),
+    t(
         "assiduite.arret_mois",
         12,
         "Arrêt du décompte d'assiduité du mois terminé",

@@ -776,13 +776,12 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let mut parent: std::collections::HashMap<Uuid, bool> = Default::default();
         for l in &lignes {
-            if !parent.contains_key(&l.1) {
-                let p = self.est_titulaire_autorise(etab, acteur, l.1).await?;
-                parent.insert(l.1, p);
+            if let std::collections::hash_map::Entry::Vacant(place) = parent.entry(l.1) {
+                place.insert(self.est_titulaire_autorise(etab, acteur, l.1).await?);
             }
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let mut csv = String::from("numero;date;eleve;classe;punition;etat\r\n");
+        let mut csv = String::from("\u{feff}numero;date;eleve;classe;punition;etat\r\n");
         for (id, eleve, numero, jour, nom, classe, libelle, etat) in &lignes {
             if parent.get(eleve) == Some(&true) {
                 continue;
