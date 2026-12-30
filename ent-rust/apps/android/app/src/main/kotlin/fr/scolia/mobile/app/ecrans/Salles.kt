@@ -302,7 +302,7 @@ private fun ConfirmationAnnulation(r: ReservationSalle, serie: Boolean, onGarder
 /** Date choisie au calendrier ; la valeur reste au format AAAA-MM-JJ. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ChampDate(libelle: String, valeur: String, tag: String, surChoix: (String) -> Unit) {
+private fun ChampDate(libelle: String, valeur: String, tag: String, surChoix: (String) -> Unit) {
     var ouvert by remember { mutableStateOf(false) }
     val date = runCatching { LocalDate.parse(valeur) }.getOrNull()
     OutlinedButton(onClick = { ouvert = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag)) {
