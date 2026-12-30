@@ -716,49 +716,37 @@ fn FormulaireQualification(
 #[component]
 fn SansReponse() -> impl IntoView {
     let liste = LocalResource::new(|| async {
-        let sr = session::client().sans_reponse().await?;
-        // Les noms viennent de la file des épisodes (le registre de relance ne porte que les identifiants).
-        let eps = session::client()
-            .episodes(&FiltreEpisodesApi {
-                etat: Some("tous"),
-                limite: Some(200),
-                ..Default::default()
-            })
+        session::client()
+            .sans_reponse()
             .await
-            .unwrap_or_default();
-        Ok::<_, ApiError>((trier_sans_reponse(sr), eps))
+            .map(trier_sans_reponse)
     });
     view! {
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement de la file…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
-            Some(Ok((l, _))) if l.is_empty() => view! {
+            Some(Ok(l)) if l.is_empty() => view! {
                 <EtatVide
                     titre="Aucune absence sans réponse"
                     message="Les familles ont répondu, ou la relance n'est pas encore arrivée au 5e jour scolaire."
                 />
             }
                 .into_any(),
-            Some(Ok((l, eps))) => view! { <ListeSansReponse l=l eps=eps/> }.into_any(),
+            Some(Ok(l)) => view! { <ListeSansReponse l=l/> }.into_any(),
         }}
     }
 }
 
 #[component]
-fn ListeSansReponse(l: Vec<EpisodeSansReponseDto>, eps: Vec<EpisodeDto>) -> impl IntoView {
+fn ListeSansReponse(l: Vec<EpisodeSansReponseDto>) -> impl IntoView {
     view! {
         <ul class="ui-liste">
             {l.into_iter()
                 .map(|r| {
-                    let nom = eps
-                        .iter()
-                        .find(|e| e.id == r.absence_id)
-                        .map(nom_eleve)
-                        .unwrap_or_else(|| "Élève".to_string());
                     view! {
                         <li class="ui-liste__element">
                             <div class="ui-liste__principal">
-                                <span class="ui-liste__titre">{format!("{nom} — {}", libelle_periode(r.jour_debut, r.jour_fin))}</span>
+                                <span class="ui-liste__titre">{format!("{} — {}", r.eleve_nom, libelle_periode(r.jour_debut, r.jour_fin))}</span>
                                 <span class="ui-liste__detail">{libelle_etape(&r.derniere_etape)}</span>
                             </div>
                             {r.courrier_en_cours.then(|| view! { <Badge libelle="Courrier en cours" ton=TonEtat::Info/> })}

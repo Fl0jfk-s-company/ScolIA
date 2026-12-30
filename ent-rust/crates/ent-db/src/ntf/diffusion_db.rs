@@ -634,6 +634,24 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        // Un aperçu recommencé laisse le précédent : le confirmer enverrait le même message une seconde fois.
+        sqlx::query(
+            "UPDATE ent_ntf_diffusion SET statut = 'annulee', clos_par = $3, clos_le = $4
+              WHERE etablissement_id = $1 AND id <> $2 AND auteur = $3 AND statut = 'apercu'
+                AND titre = $5 AND texte = $6 AND audience_type = $7 AND audience_ref IS NOT DISTINCT FROM $8 AND cible = $9",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(acteur)
+        .bind(maintenant)
+        .bind(&ligne.titre)
+        .bind(&ligne.texte)
+        .bind(&ligne.audience_type)
+        .bind(ligne.audience_ref)
+        .bind(&ligne.cible)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         let vue = charger(&mut tx, etab, id).await?.ok_or_else(|| conflit("diffusion introuvable"))?.vue();
         tx.commit().await.map_err(db)?;
         Ok(vue)

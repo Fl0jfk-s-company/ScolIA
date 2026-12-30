@@ -402,6 +402,8 @@ pub struct ParamFamilleDto {
 pub struct EpisodeSansReponseDto {
     pub absence_id: Uuid,
     pub eleve_id: Uuid,
+    #[serde(default)]
+    pub eleve_nom: String,
     pub jour_debut: NaiveDate,
     pub jour_fin: NaiveDate,
     pub derniere_etape: String,

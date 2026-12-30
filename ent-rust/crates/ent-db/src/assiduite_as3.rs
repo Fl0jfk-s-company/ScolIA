@@ -1390,6 +1390,10 @@ impl PgEnt {
             "SELECT a.id, a.jour_debut, a.jour_fin, a.prevenue, a.etat, a.qualification, a.libelle_famille_code,
                     EXISTS (SELECT 1 FROM ent_asd_justificatif j
                              WHERE j.etablissement_id = a.etablissement_id AND j.absence_id = a.id AND j.presente <> 'retire')
+                    -- Un motif envoyé depuis « À faire » est posé sur l'absence d'origine : il compte aussi.
+                    OR EXISTS (SELECT 1 FROM ent_absence o
+                             WHERE o.etablissement_id = a.etablissement_id AND o.id = a.absence_legacy_id
+                               AND o.statut = 'a_traiter' AND btrim(coalesce(o.motif_justif, '')) <> '')
                FROM ent_asd_absence a
               WHERE a.etablissement_id = $1 AND a.eleve_id = $2 AND a.etat <> 'retire'
               ORDER BY a.jour_debut DESC, a.id LIMIT 200",

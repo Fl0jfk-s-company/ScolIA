@@ -298,6 +298,7 @@ pub struct RelanceAsd {
 pub struct EpisodeSansReponse {
     pub absence_id: Uuid,
     pub eleve_id: Uuid,
+    pub eleve_nom: String,
     pub jour_debut: NaiveDate,
     pub jour_fin: NaiveDate,
     pub derniere_etape: String,
@@ -1303,8 +1304,10 @@ impl PgEnt {
         self.exiger_action_etab(etab, acteur, role, Action::AssiduiteSuivre)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        sqlx::query_as(
-            "SELECT a.id AS absence_id, a.eleve_id, a.jour_debut, a.jour_fin,
+        // Le nom vient d'ici : la file des épisodes est paginée, les plus anciennes absences n'y sont plus.
+        let mut liste: Vec<EpisodeSansReponse> = sqlx::query_as(
+            "SELECT a.id AS absence_id, a.eleve_id, btrim(el.prenom || ' ' || el.nom) AS eleve_nom,
+                    a.jour_debut, a.jour_fin,
                     (SELECT r.etape FROM ent_asd_relance r
                       WHERE r.etablissement_id = a.etablissement_id AND r.absence_id = a.id AND r.statut <> 'sautee'
                         AND r.etape IN ('sans_reponse', 'proposition_sans_motif')
@@ -1313,6 +1316,7 @@ impl PgEnt {
                              WHERE c.etablissement_id = a.etablissement_id AND c.absence_id = a.id
                                AND c.statut IN ('prepare', 'valide')) AS courrier_en_cours
                FROM ent_asd_absence a
+               JOIN ent_eleve el ON el.etablissement_id = a.etablissement_id AND el.id = a.eleve_id
               WHERE a.etablissement_id = $1 AND a.etat IN ('ouvert', 'a_qualifier')
                 AND EXISTS (SELECT 1 FROM ent_asd_relance r
                              WHERE r.etablissement_id = a.etablissement_id AND r.absence_id = a.id
@@ -1322,7 +1326,14 @@ impl PgEnt {
         .bind(etab)
         .fetch_all(&mut *tx)
         .await
-        .map_err(db)
+        .map_err(db)?;
+        drop(tx);
+        let ids: Vec<Uuid> = liste.iter().map(|r| r.eleve_id).collect();
+        let caches = self
+            .eleves_caches_au_tiers(etab, acteur, role, &ids)
+            .await?;
+        liste.retain(|r| !caches.contains(&r.eleve_id));
+        Ok(liste)
     }
 
     /// Pauses de relance à voir : en cours, ou terminées depuis moins de sept jours (rappel au CPE).
