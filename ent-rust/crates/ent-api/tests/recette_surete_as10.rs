@@ -147,3 +147,15 @@ fn le_ppms_se_lit_par_les_personnels_et_cache_l_aide_a_l_evacuation() {
         assert_eq!(famille.statut, StatusCode::FORBIDDEN, "{}", famille.texte);
     });
 }
+
+#[test]
+fn un_appareil_partage_raccourcit_la_session_sans_la_couper() {
+    let m = monde_ou_skip!();
+    rt().block_on(async {
+        let prof = Some(m.jeton(Prof));
+        let r = m.appel("POST", "/auth/poste-partage", prof, None).await;
+        assert_eq!(r.statut, StatusCode::NO_CONTENT, "{}", r.texte);
+        let r = m.appel("GET", "/auth/me", prof, None).await;
+        assert_eq!(r.statut, StatusCode::OK, "{}", r.texte);
+    });
+}

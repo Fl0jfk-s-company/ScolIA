@@ -538,17 +538,32 @@ public final class AppModele {
         }
     }
 
+    /// MB12 : appareil partagé entre agents (session courte, adresse non retenue).
+    public private(set) var postePartage = UserDefaults.standard.bool(forKey: "poste_partage")
+
+    public func reglerPostePartage(_ v: Bool) {
+        action {
+            if v { try await self.client!.passerEnPostePartage() }
+            self.defauts.set(v, forKey: "poste_partage")
+            self.postePartage = v
+        }
+    }
+
+    private func appliquerPostePartage() async throws {
+        if postePartage, case .connecte = etat { try await client!.passerEnPostePartage() }
+    }
+
     public func connexionPasskey(_ email: String) {
         defauts.set(email.trimmingCharacters(in: .whitespaces), forKey: "email")
-        action { self.etat = try await self.service!.connexionPasskey(email: email); self.verrouille = false }
+        action { self.etat = try await self.service!.connexionPasskey(email: email); self.verrouille = false; try await self.appliquerPostePartage() }
     }
 
     public func connexionMotDePasse(_ email: String, _ mdp: String) {
         defauts.set(email.trimmingCharacters(in: .whitespaces), forKey: "email")
-        action { self.etat = try await self.service!.connexionMotDePasse(email: email, motDePasse: mdp); self.verrouille = false }
+        action { self.etat = try await self.service!.connexionMotDePasse(email: email, motDePasse: mdp); self.verrouille = false; try await self.appliquerPostePartage() }
     }
 
-    public func secondFacteur(_ defi: PasskeyChallenge) { action { self.etat = try await self.service!.terminerPasskey(defi); self.verrouille = false } }
+    public func secondFacteur(_ defi: PasskeyChallenge) { action { self.etat = try await self.service!.terminerPasskey(defi); self.verrouille = false; try await self.appliquerPostePartage() } }
 
     /// Signature d'un défi passkey du serveur (mandat SEPA) avec la passkey de l'appareil.
     public func signerDefi(_ options: JSONValue) async throws -> [String: Any] { try await service!.signerDefi(options) }
@@ -565,6 +580,7 @@ public final class AppModele {
         action {
             await self.service?.deconnexion()
             self.oublierPortail()
+            if self.postePartage { self.defauts.removeObject(forKey: "email") }
             self.etat = .deconnecte
         }
     }

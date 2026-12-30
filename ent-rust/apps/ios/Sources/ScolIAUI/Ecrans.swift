@@ -963,7 +963,10 @@ struct EcranProfil: View {
                     ForEach(modele.rattachements.filter { $0.id != modele.actif?.id }) { r in Button(r.nom ?? r.slug) { modele.choisir(r) } }
                 }
             }
-            Section { Button("Se déconnecter", role: .destructive) { modele.deconnexion() } }
+            Section {
+                Toggle("Appareil partagé entre plusieurs agents", isOn: Binding(get: { modele.postePartage }, set: { modele.reglerPostePartage($0) }))
+                Button(modele.postePartage ? "Changer d'agent" : "Se déconnecter", role: .destructive) { modele.deconnexion() }
+            }
         }
         .confirmationDialog("Déconnecter cet appareil ?", isPresented: Binding(get: { aRevoquer != nil }, set: { if !$0 { aRevoquer = nil } }),
                             titleVisibility: .visible, presenting: aRevoquer) { s in

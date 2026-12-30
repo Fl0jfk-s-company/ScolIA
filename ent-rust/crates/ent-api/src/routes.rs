@@ -189,6 +189,7 @@ pub fn router() -> Router<AppState> {
         .route("/auth/me", get(me))
         .route("/auth/sessions", get(list_sessions_appareils))
         .route("/auth/sessions/{id}", delete(revoquer_session_appareil))
+        .route("/auth/poste-partage", post(passer_en_poste_partage))
         .route(
             "/etablissement/securite",
             get(get_politique_securite).put(put_politique_securite),
@@ -14496,6 +14497,23 @@ pub struct SessionAppareilDto {
 
 /// Appareils connectés de la personne, **dans cet établissement** seulement
 /// (D-013 : aucune visibilité entre établissements).
+/// MB12 : « cet appareil est partagé » : la session courante devient courte.
+async fn passer_en_poste_partage(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Result<StatusCode, (StatusCode, String)> {
+    state
+        .ent
+        .limiter_session_partagee(
+            session.etablissement_id,
+            session.user_id,
+            session.session_id,
+        )
+        .await
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "indisponible".into()))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn list_sessions_appareils(
     State(state): State<AppState>,
     session: EntSession,

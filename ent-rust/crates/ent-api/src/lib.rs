@@ -617,6 +617,8 @@ pub fn app(state: AppState) -> Router {
     }
 
     router = router
+        // MB14 : appli sous la version minimale → écriture refusée (426), sous l'enveloppe ci-dessous.
+        .layer(axum::middleware::from_fn(enveloppe::version_minimale))
         // Un panic dans un handler ne doit jamais tuer le serveur.
         .layer(CatchPanicLayer::new())
         // En-têtes no-store et 500 génériques (couche externe au catch-panic).

@@ -557,3 +557,30 @@ impl Default for PolitiqueMobile {
         }
     }
 }
+
+impl crate::service::PgEnt {
+    /// MB12 : la session courante sert sur un appareil partagé. Elle ne peut que **raccourcir** : fermeture après
+    /// inactivité (15 minutes, réglage de la politique mobile) et au plus tard au bout de 12 heures.
+    pub async fn limiter_session_partagee(
+        &self,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+        session_id: Uuid,
+    ) -> Result<(), sqlx::Error> {
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etablissement_id).await?;
+        sqlx::query(
+            r#"UPDATE ent_session s
+                  SET inactivite_max_secs = LEAST(COALESCE(s.inactivite_max_secs, p.secs), p.secs),
+                      expires_at = LEAST(s.expires_at, now() + interval '12 hours')
+                 FROM (SELECT COALESCE((SELECT poste_partage_min FROM ent_mob_politique
+                                         WHERE etablissement_id = $3), 15)::int * 60 AS secs) p
+                WHERE s.id = $1 AND s.user_id = $2 AND s.etablissement_id = $3 AND s.revoked_at IS NULL"#,
+        )
+        .bind(session_id)
+        .bind(user_id)
+        .bind(etablissement_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await
+    }
+}

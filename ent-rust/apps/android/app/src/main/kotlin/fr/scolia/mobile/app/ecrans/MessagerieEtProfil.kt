@@ -1,5 +1,6 @@
 package fr.scolia.mobile.app.ecrans
 
+import androidx.compose.material3.Switch
 import fr.scolia.mobile.app.ui.DIALOGUE_SECURISE
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -569,6 +570,12 @@ fun EcranProfil(modele: AppModele, c: EtatConnexion.Connecte) {
                 TextButton(onClick = { modele.choisir(r) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(r.nom ?: r.slug) }
             }
         }
-        Button(onClick = { modele.deconnexion() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Se déconnecter") }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Switch(checked = modele.postePartage, onCheckedChange = { modele.reglerPostePartage(it) }, modifier = Modifier.testTag("poste-partage"))
+            Text("Appareil partagé entre plusieurs agents", Modifier.padding(start = 8.dp))
+        }
+        Button(onClick = { modele.deconnexion() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(if (modele.postePartage) "Changer d'agent" else "Se déconnecter")
+        }
     }
 }
