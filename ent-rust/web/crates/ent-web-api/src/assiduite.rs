@@ -10,9 +10,9 @@ use ent_types::assiduite::{
     ContactDto, CorrigerLigneBody, CourrierAFaireDto, CourrierDto, DeposerJustificatifBody,
     DetailEpisodeDto, EpisodeDto, EpisodeSansReponseDto, EpisodeVueFamilleDto,
     EpisodeVueProfesseurDto, HistoLigneDto, IncoherenceV2Dto, JustificatifDto, LienJustificatifDto,
-    LotFeuilleBody, LotFeuilleDto, MotifAsdDto, NatureMotifDto, NumeroFauxDto, ParamFamilleDto,
-    PauseRelanceDto, PointerLigneBody, QualifierEpisodeBody, RectificationDto, RegleAsdDto,
-    RequalifierEpisodeBody, SelectionMasseBody, SituationAccueilDto, ValiderAppelBody,
+    LigneMaClasseDto, LotFeuilleBody, LotFeuilleDto, MotifAsdDto, NatureMotifDto, NumeroFauxDto,
+    ParamFamilleDto, PauseRelanceDto, PointerLigneBody, QualifierEpisodeBody, RectificationDto,
+    RegleAsdDto, RequalifierEpisodeBody, SelectionMasseBody, SituationAccueilDto, ValiderAppelBody,
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -219,6 +219,11 @@ impl ApiClient {
     pub async fn qualifier_masse(&self, s: &SelectionMasseBody) -> Result<BilanMasseDto, ApiError> {
         self.appel(Methode::Post, "/assiduite/episodes/masse", Some(corps(s)?))
             .await
+    }
+
+    /// `GET /assiduite/ma-classe` : comptes par élève des classes dont on est professeur principal (AS-237).
+    pub async fn ma_classe(&self) -> Result<Vec<LigneMaClasseDto>, ApiError> {
+        self.appel(Methode::Get, "/assiduite/ma-classe", None).await
     }
 
     /// `GET /assiduite/mes-episodes?jour=` : vue du professeur (régularisation seulement, R-AS21).

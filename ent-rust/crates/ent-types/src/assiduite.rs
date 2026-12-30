@@ -239,6 +239,21 @@ pub struct DetailEpisodeDto {
     pub propositions: Vec<PropositionDto>,
 }
 
+/// Vue de classe du professeur principal (AS-237) : des comptes par élève, aucun motif.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneMaClasseDto {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub classe: String,
+    /// Demi-journées d'absence de l'année scolaire.
+    pub demi_journees: i64,
+    pub non_justifiees: i64,
+    pub retards: i64,
+    /// Demi-journées des 30 derniers jours, et des 30 jours d'avant (tendance).
+    pub recentes: i64,
+    pub precedentes: i64,
+}
+
 /// Vue du professeur (R-AS21) : seulement l'état de régularisation, aucun motif.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EpisodeVueProfesseurDto {

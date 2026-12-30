@@ -80,6 +80,7 @@ pub fn routes() -> Router<AppState> {
         .route("/assiduite/episodes/{id}/requalification", post(requalifier))
         .route("/assiduite/episodes/{id}/propositions", post(proposer))
         .route("/assiduite/mes-episodes", get(mes_episodes))
+        .route("/assiduite/ma-classe", get(ma_classe))
         .route("/assiduite/eleves/{eleve_id}/episodes", get(episodes_famille))
         .route("/assiduite/episodes/{id}/justificatifs", get(justificatifs).post(deposer_justificatif).layer(corps_fichier()))
         .route("/assiduite/episodes/{id}/justificatifs/lectures", get(lectures_justificatifs))
@@ -370,6 +371,12 @@ async fn apercu_masse(State(state): State<AppState>, session: EntSession, Json(s
 
 async fn qualifier_masse(State(state): State<AppState>, session: EntSession, Json(s): Json<SelectionMasse>) -> Res<Json<BilanMasse>> {
     state.ent.qualifier_masse_for_actor(session.etablissement_id, session.user_id, &session.role, s).await.map(Json).map_err(map_db)
+}
+
+/// Vue de classe du professeur principal : des comptes, aucun motif (AS-237).
+async fn ma_classe(State(state): State<AppState>, session: EntSession)
+    -> Res<Json<Vec<ent_types::assiduite::LigneMaClasseDto>>> {
+    Ok(Json(state.ent.assiduite_ma_classe_for_actor(session.etablissement_id, session.user_id, &session.role).await?))
 }
 
 /// Vue du professeur : l'état de régularisation des épisodes de ses séances, sans motif (R-AS21).

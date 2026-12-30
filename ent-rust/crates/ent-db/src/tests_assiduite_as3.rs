@@ -1033,3 +1033,50 @@ async fn as3_cpe_referent_voit_d_abord_ses_classes() {
     assert!(a_hermione(&ent.episodes_for_actor(etab, cpe, "cpe", file(Some(true))).await.unwrap()));
     assert!(!episodes(&ent, &cast, hermione(&cast)).await.is_empty());
 }
+
+#[tokio::test]
+async fn as3_le_professeur_principal_voit_les_comptes_de_sa_classe() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let (etab, prof) = (cast.etablissement_id, cast.prof.user_id);
+    let jour = aujourdhui(&ent, &cast).await;
+    appel(&ent, &cast, jour, (8, 0), (9, 0), &[hermione(&cast)]).await;
+    assert!(ent.assiduite_ma_classe_for_actor(etab, prof, "prof").await.unwrap().is_empty(), "sans mission, rien");
+    assert!(interdit(ent.assiduite_ma_classe_for_actor(etab, cast.parent_lea.user_id, "parent").await));
+
+    let classe: Uuid = sqlx::query_scalar(
+        "SELECT c.id FROM ent_classe c JOIN ent_eleve e ON e.etablissement_id = c.etablissement_id AND e.classe IN (c.code, c.libelle)
+           JOIN ent_annee_scolaire y ON y.etablissement_id = c.etablissement_id AND y.id = c.annee_id
+                AND y.date_debut <= CURRENT_DATE AND y.date_fin >= CURRENT_DATE
+          WHERE c.etablissement_id = $1 AND e.id = $2 LIMIT 1",
+    )
+    .bind(etab)
+    .bind(hermione(&cast))
+    .fetch_one(ent.pool_verif())
+    .await
+    .expect("la classe de l'élève au labo");
+    let mission = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_mission (id, etablissement_id, type_id, agent_id, du)
+         SELECT $1, $2, t.id, a.id, CURRENT_DATE - 30
+           FROM ent_mission_type t, ent_agent a JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+          WHERE t.code = 'professeur_principal' AND t.etablissement_id IS NULL AND a.etablissement_id = $2 AND p.user_id = $3
+            AND a.fusionne_dans_agent_id IS NULL",
+    )
+    .bind(mission)
+    .bind(etab)
+    .bind(prof)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO ent_mission_perimetre (id, etablissement_id, mission_id, nature, cible_id) VALUES (gen_random_uuid(), $1, $2, 'classe', $3)")
+        .bind(etab)
+        .bind(mission)
+        .bind(classe)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let vue = ent.assiduite_ma_classe_for_actor(etab, prof, "prof").await.unwrap();
+    let h = vue.iter().find(|l| l.eleve_id == hermione(&cast)).expect("l'élève de la classe");
+    assert!(!h.nom.is_empty());
+    assert!(h.demi_journees >= 1 && h.recentes >= 1 && h.non_justifiees >= 1);
+}
