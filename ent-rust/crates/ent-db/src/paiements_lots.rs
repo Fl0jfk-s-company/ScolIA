@@ -614,6 +614,16 @@ impl PgEnt {
             if du.is_empty() {
                 continue;
             }
+            if b.exclure_foyers.contains(&foyer) {
+                ecartes.push(Ecarte {
+                    foyer,
+                    facture: None,
+                    echeance: None,
+                    code: "retire_a_la_main",
+                    motif: "famille retirée de ce lot à la main".into(),
+                });
+                continue;
+            }
             // Raisons qui valent pour tout le foyer.
             if mode_paiement(&mut tx, etab, foyer).await? == "manuel" {
                 ecartes.push(Ecarte {
