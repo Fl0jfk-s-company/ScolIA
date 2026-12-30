@@ -15,8 +15,8 @@ use leptos_meta::Title;
 use leptos_router::hooks::{use_navigate, use_params_map};
 use uuid::Uuid;
 
-use super::complements::{AnalyseDuFil, DocumentsDuFil, DroitsSurMessages};
 use super::actions_protection::{BandeauRestriction, ProtectionFil};
+use super::complements::{AnalyseDuFil, DocumentsDuFil, DroitsSurMessages};
 use super::fichiers::{enregistrer_telechargement, lire_fichier_choisi, FichierChoisi, Lecture};
 use super::gestes::{
     CartesMessage, GestesConversation, GestesLigne, GestesMessage, RechargerContexte,

@@ -8,8 +8,8 @@ use ent_web_ui::{
 use leptos::prelude::*;
 use leptos_meta::Title;
 
-use super::complements::BandeauCharte;
 use super::actions_protection::BandeauRestriction;
+use super::complements::BandeauCharte;
 use super::export::ExportMesEchanges;
 use super::modele::{
     dossiers, en_local, est_non_lu, filtrer, libelle_date_court, libelle_nombre,
