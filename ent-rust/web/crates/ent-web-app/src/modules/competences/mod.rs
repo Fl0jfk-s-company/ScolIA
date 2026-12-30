@@ -755,13 +755,16 @@ fn ModifierUnElement(
         let e = element.get_value();
         let corps = ent_types::competences::ModifierElementDto {
             libelle_officiel: libelle.get_untracked().trim().to_string(),
-            libelle_famille: Some(famille.get_untracked().trim().to_string()).filter(|f| !f.is_empty()),
+            libelle_famille: Some(famille.get_untracked().trim().to_string())
+                .filter(|f| !f.is_empty()),
             composante: e.composante,
             ordre: Some(e.ordre),
             niveaux: e.niveaux,
         };
         if corps.libelle_officiel.is_empty() {
-            ecriture.erreur.set(Some("Le libellé est obligatoire.".into()));
+            ecriture
+                .erreur
+                .set(Some("Le libellé est obligatoire.".into()));
             return;
         }
         ecriture.lancer(async move {

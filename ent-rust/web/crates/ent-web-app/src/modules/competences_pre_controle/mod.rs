@@ -133,7 +133,14 @@ fn Resultat(classe: Uuid, periode: Uuid) -> impl IntoView {
                                 <li>{format!("{} : {} élève(s)", m.matiere_libelle, m.syntheses_manquantes)}</li>
                             }).collect_view()}</ul>
                             {if completer {
-                                view! { <p><a href="/web/competences/eleves">"Poser les synthèses élève par élève"</a></p> }.into_any()
+                                let relancer = Callback::new(move |_| ecriture.lancer(async move {
+                                    let n = session::client().cmp_relancer(classe, periode).await?;
+                                    Ok(format!("{n} professeur(s) prévenu(s)."))
+                                }));
+                                view! {
+                                    <p><a href="/web/competences/saisie">"Saisir les synthèses d'un cours"</a></p>
+                                    <Bouton on_click=relancer>"Relancer les professeurs"</Bouton>
+                                }.into_any()
                             } else {
                                 view! { <p>"À demander aux professeurs de ces matières."</p> }.into_any()
                             }}

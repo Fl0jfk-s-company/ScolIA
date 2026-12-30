@@ -2,7 +2,7 @@
 
 use axum::extract::{Query, State};
 use axum::http::{header, StatusCode};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use ent_db::competences_c8a::PreControle;
 use serde::Deserialize;
@@ -17,6 +17,7 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/competences/pre-controle", get(pre_controle))
+        .route("/competences/pre-controle/relance", post(relancer))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -36,5 +37,13 @@ async fn pre_controle(State(st): State<AppState>, s: EntSession, Query(f): Query
         .competences_pre_controle_for_actor(s.etablissement_id, s.user_id, &s.role, f.classe_id, f.periode_id)
         .await
         .map(Json)
+        .map_err(map_db)
+}
+
+async fn relancer(State(st): State<AppState>, s: EntSession, Json(f): Json<Filtre>) -> Res<Json<serde_json::Value>> {
+    st.ent
+        .competences_relancer_for_actor(s.etablissement_id, s.user_id, &s.role, f.classe_id, f.periode_id)
+        .await
+        .map(|n| Json(serde_json::json!({ "personnes": n })))
         .map_err(map_db)
 }

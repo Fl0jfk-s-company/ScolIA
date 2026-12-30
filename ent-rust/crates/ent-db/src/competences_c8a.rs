@@ -43,6 +43,79 @@ pub struct PreControle {
 }
 
 impl PgEnt {
+    /// CMP-147 : prévient les professeurs des cours de la classe dont des synthèses manquent (direction). Le message ne
+    /// nomme aucun élève ; au plus un par jour et par classe. Rend le nombre de personnes prévenues.
+    pub async fn competences_relancer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        classe: Uuid,
+        periode: Uuid,
+    ) -> Result<u32, EntDbError> {
+        if !matches!(Role::parse(role), Some(Role::Admin | Role::Direction)) {
+            return Err(EntDbError::Forbidden);
+        }
+        let manquantes: Vec<Uuid> = self
+            .competences_pre_controle_for_actor(etab, acteur, role, classe, periode)
+            .await?
+            .matieres
+            .into_iter()
+            .filter(|m| m.syntheses_manquantes > 0)
+            .map(|m| m.matiere_id)
+            .collect();
+        if manquantes.is_empty() {
+            return Ok(0);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let jour = crate::sante_s2c::jour_etab(&mut tx, etab).await?;
+        let profs: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT DISTINCT x.u FROM ent_cours c
+               JOIN ent_service_enseignement s ON s.etablissement_id = c.etablissement_id AND s.cours_id = c.id
+                    AND s.etat IN ('ouvert', 'clos')
+               CROSS JOIN LATERAL (
+                    SELECT s.prof_user_id AS u
+                    UNION
+                    SELECT pe.user_id FROM ent_service_intervenant i
+                      JOIN ent_agent ag ON ag.etablissement_id = i.etablissement_id AND ag.id = i.agent_id
+                      JOIN ent_personne pe ON pe.etablissement_id = ag.etablissement_id AND pe.id = ag.personne_id
+                     WHERE i.etablissement_id = c.etablissement_id AND i.service_id = s.id AND i.annule_le IS NULL) x
+              WHERE c.etablissement_id = $1 AND c.classe_id = $2 AND c.matiere_id = ANY($3)
+                AND x.u IS NOT NULL AND ent_prof_sur_cours($1, c.id, x.u, $4, true)",
+        )
+        .bind(etab)
+        .bind(classe)
+        .bind(&manquantes)
+        .bind(jour)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let (code, periode_libelle): (String, String) = sqlx::query_as(
+            "SELECT cl.code, p.libelle FROM ent_classe cl, ent_note_periode p
+              WHERE cl.etablissement_id = $1 AND cl.id = $2 AND p.etablissement_id = $1 AND p.id = $3",
+        )
+        .bind(etab)
+        .bind(classe)
+        .bind(periode)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        let titre = format!("Synthèses de compétences à valider en {code}");
+        let corps = format!("Il manque des synthèses pour la période « {periode_libelle} » dans la classe {code}.");
+        let avis = crate::notif_modules::Avis {
+            etablissement_id: etab,
+            kind: "competences.relance",
+            titre: &titre,
+            corps: &corps,
+            eleve_id: None,
+            objet_id: classe,
+            cle: format!("competences.relance:{classe}:{periode}:{jour}"),
+        };
+        crate::notif_modules::notifier_comptes(&mut tx, &avis, &profs).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(profs.len() as u32)
+    }
+
     /// CMP-222 : état de préparation d'une classe pour une période de notes (direction et secrétariat des exports).
     pub async fn competences_pre_controle_for_actor(
         &self,
