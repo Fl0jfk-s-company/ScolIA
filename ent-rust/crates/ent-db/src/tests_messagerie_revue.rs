@@ -402,6 +402,7 @@ async fn revue_f2_flux_n_annonce_pas_ses_propres_messages_et_signale_un_retrait(
     };
     let (etab, dir, lily) = (cast.etablissement_id, cast.direction.user_id, cast.parent_lea.user_id);
     let (fil, _) = fil_de_lily(&ent, &cast, "Auteur et lecteur").await;
+    crate::tests_messagerie_m0a::membre(&ent, etab, dir, fil).await;
     let avant = depart(&ent, etab).await;
     assert!(ecrit(&ent, etab, dir, Role::Direction, fil, "Corps secret du retrait").await);
     // L'auteur ne reçoit pas l'annonce de son propre message ; le destinataire, si.

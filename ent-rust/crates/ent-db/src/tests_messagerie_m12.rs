@@ -71,6 +71,7 @@ async fn m12_flux_message_differe_invisible_avant_remise() {
     };
     let (etab, dir, lily) = (cast.etablissement_id, cast.direction.user_id, cast.parent_lea.user_id);
     let (fil, _) = fil_de_lily(&ent, &cast, "Flux différé").await;
+    crate::tests_messagerie_m0a::membre(&ent, etab, dir, fil).await;
     let avant = depart(&ent, etab).await;
     assert!(ecrit(&ent, etab, dir, Role::Direction, fil, "Plus tard").await);
     sqlx::query(
