@@ -530,6 +530,22 @@ async fn taches_pendant<F: std::future::Future>(state: &AppState, travail: F) ->
             }
         });
     }
+    // Socle 40 (RES-181) : prévisions J-7, J-1 et J0 figées seules ; idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("repas.previsions", &instance_id(), || ent.repas_previsions_tache())
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("prévision des repas : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(900)).await;
+            }
+        });
+    }
     // Socle 40 (RES-120) : inscription au service des élèves dont l'inscription vient d'être validée ; idempotent.
     {
         let ent = state.ent.clone();

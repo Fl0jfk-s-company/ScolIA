@@ -289,3 +289,25 @@ async fn non_recuperes_signales_une_fois_sauf_depart_marque_et_depart_seul_garde
         .bind(c.etab).fetch_one(c.ent.pool_verif()).await.unwrap();
     assert_eq!(nb, 1, "le parti en car n'est pas compté");
 }
+
+#[tokio::test]
+async fn la_famille_annonce_une_absence_avant_la_seance_seulement() {
+    let Some((ent, cast)) = crate::tests_evaluations::labo().await else { return };
+    let (etab, lea, dir) = (cast.etablissement_id, cast.eleve_lea_id, cast.direction.user_id);
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let c = Cadre { ent, etab, jour, direction: dir };
+    let a = c.activite(None, None, true).await;
+    c.inscrire(a.id, lea, true).await.unwrap();
+    let demain = jour + Duration::days(1);
+    let s = c.ent.generer_seances_for_actor(etab, dir, "direction", a.id, &GenererSeancesBody { du: demain, au: demain }).await.unwrap();
+    let parent = cast.parent_lea.user_id;
+    let b = AbsenceFamilleBody { eleve_id: lea, absent: true };
+    c.ent.absence_famille_for_actor(etab, parent, s[0].id, &b).await.unwrap();
+    let cal = c.ent.calendrier_famille_for_actor(etab, parent).await.unwrap();
+    assert!(cal.iter().any(|x| x.seance_id == s[0].id && x.absent_annonce));
+    // Un autre parent n'a aucune autorité sur cet enfant.
+    assert!(c.ent.absence_famille_for_actor(etab, cast.parent_tom.user_id, s[0].id, &b).await.is_err());
+    c.ent.absence_famille_for_actor(etab, parent, s[0].id, &AbsenceFamilleBody { eleve_id: lea, absent: false }).await.unwrap();
+    let cal = c.ent.calendrier_famille_for_actor(etab, parent).await.unwrap();
+    assert!(cal.iter().any(|x| x.seance_id == s[0].id && !x.absent_annonce));
+}

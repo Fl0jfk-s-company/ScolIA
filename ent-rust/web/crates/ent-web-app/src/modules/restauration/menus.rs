@@ -270,6 +270,16 @@ fn Semaine(services: Vec<ActiviteRepasDto>, plats: Vec<PlatCantine>) -> impl Int
         <Selection id="menu-service" libelle="Service" valeur=service options=choix/>
         <ChoixSemaine lundi=lundi/>
         <RetourEcriture ecriture=ecriture/>
+        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+            let (s, l) = (service.get_untracked(), lundi.get_untracked());
+            ecriture.lancer(async move {
+                let (Ok(s), Some(l)) = (Uuid::parse_str(&s), l) else {
+                    return Ok(String::new());
+                };
+                let r = session::client().repas_dupliquer_menus(s, l - Duration::days(7), l).await?;
+                Ok(format!("{} jour(s) recopié(s) en brouillon, {} laissé(s) en l'état.", r.copies, r.ignores))
+            })
+        })>"Recopier la semaine précédente"</Bouton>
         {move || match menus.get() {
             None | Some(Ok(None)) => view! { <Squelette lignes=5 libelle="Chargement de la semaine…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| menus.refetch())/> }.into_any(),

@@ -311,6 +311,18 @@ pub struct SeanceFamilleDto {
     pub heure_fin: NaiveTime,
     /// `prevue` ou `annulee`.
     pub etat: String,
+    #[serde(default)]
+    pub seance_id: Uuid,
+    /// La famille (ou le personnel) a signalé que l'élève ne viendra pas ce jour-là.
+    #[serde(default)]
+    pub absent_annonce: bool,
+}
+
+/// `POST /famille/periscolaire/seances/{id}/absence` : annoncer (ou retirer l'annonce) d'une absence.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AbsenceFamilleBody {
+    pub eleve_id: Uuid,
+    pub absent: bool,
 }
 
 /// `POST /periscolaire/seances/{id}/appel-assiduite` : l'appel est tenu dans le socle 12 (étude, accompagnement).

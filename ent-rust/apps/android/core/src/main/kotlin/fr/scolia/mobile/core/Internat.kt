@@ -146,6 +146,27 @@ object Internat {
 
 // ---------- Appels ----------
 
+/** Un temps du soir prévu pour un interne (étude, activité). */
+@Serializable
+data class TempsInternat(
+    val libelle: String,
+    val lieu: String? = null,
+    val debut: String,
+    val fin: String,
+)
+
+@Serializable
+data class PlanningInternat(@SerialName("etudes_et_activites") val temps: List<TempsInternat> = emptyList())
+
+/** « mar. 7 déc. à 17 h 30 », à l'heure de Paris. */
+fun libelleTemps(debut: String): String = runCatching {
+    java.time.format.DateTimeFormatter.ofPattern("EEE d MMM 'à' HH'h'mm", java.util.Locale.FRANCE)
+        .format(java.time.OffsetDateTime.parse(debut).atZoneSameInstant(java.time.ZoneId.of("Europe/Paris")))
+}.getOrDefault(debut)
+
+suspend fun ApiClient.planningInternat(eleveId: String): PlanningInternat =
+    get("/internat/eleves/${ApiClient.seg(eleveId)}/planning", PlanningInternat.serializer())
+
 /** `GET /internat/eleves/{id}/absences` : absences d'internat de l'enfant (lien parent-enfant jugé par le serveur). */
 suspend fun ApiClient.absencesInternat(eleveId: String): List<AbsenceInternat> =
     get("/internat/eleves/${ApiClient.seg(eleveId)}/absences", ListSerializer(AbsenceInternat.serializer()))

@@ -112,3 +112,93 @@ impl ApiClient {
         Ok(())
     }
 }
+
+/// RES-122 : jours de repas d'un élève pour un service, et la demande de changement en attente.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct JoursRepasEleveDto {
+    pub activite_id: Uuid,
+    pub service: String,
+    /// Lundi à dimanche.
+    pub ouverts: [bool; 7],
+    pub jours: [bool; 7],
+    #[serde(default)]
+    pub demande: Option<DemandeJoursDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DemandeJoursDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    #[serde(default)]
+    pub classe: Option<String>,
+    pub activite_id: Uuid,
+    pub service: String,
+    pub jours: [bool; 7],
+    pub a_partir_de: NaiveDate,
+    pub statut: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DuplicationMenusDto {
+    pub copies: usize,
+    pub ignores: usize,
+}
+
+impl ApiClient {
+    pub async fn repas_jours_eleve(
+        &self,
+        eleve: Uuid,
+    ) -> Result<Vec<JoursRepasEleveDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/eleves/{eleve}/repas/jours"), None)
+            .await
+    }
+
+    pub async fn repas_demander_jours(
+        &self,
+        eleve: Uuid,
+        activite_id: Uuid,
+        jours: [bool; 7],
+        a_partir_de: NaiveDate,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "activite_id": activite_id, "jours": jours, "a_partir_de": a_partir_de });
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/eleves/{eleve}/repas/jours"),
+            Some(corps),
+        )
+        .await
+    }
+
+    pub async fn repas_demandes_jours(&self) -> Result<Vec<DemandeJoursDto>, ApiError> {
+        self.appel(Methode::Get, "/repas/demandes-jours", None)
+            .await
+    }
+
+    pub async fn repas_demande_jours_decider(
+        &self,
+        id: Uuid,
+        accepter: bool,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "accepter": accepter });
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/repas/demandes-jours/{id}/decision"),
+            Some(corps),
+        )
+        .await
+    }
+
+    pub async fn repas_dupliquer_menus(
+        &self,
+        activite_id: Uuid,
+        source: NaiveDate,
+        cible: NaiveDate,
+    ) -> Result<DuplicationMenusDto, ApiError> {
+        let corps =
+            serde_json::json!({ "activite_id": activite_id, "source": source, "cible": cible });
+        self.appel(Methode::Post, "/repas/menus-duplication", Some(corps))
+            .await
+    }
+}

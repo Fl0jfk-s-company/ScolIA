@@ -106,6 +106,7 @@ private struct AppelEtapeVue: View {
                         .accessibilityIdentifier("appel-abandonner")
                 }
             }
+            SignalerTerrain(modele: modele, sortieId: sortieId)
             if let f = fiche {
                 if let p = prise {
                     Label("Hors ligne : fiche du \(p.formatted(date: .abbreviated, time: .shortened)).", systemImage: "wifi.slash").font(Academie.police(.footnote))
@@ -217,6 +218,59 @@ private struct AppelEtapeVue: View {
         }
         if e.coupure { bilan = AppelsVoyage.messageCoupure }
         if let err = e.erreur { bilan = "Appel gardé sur le téléphone : \(err.localizedDescription)" }
+    }
+}
+
+/// VOY-186 : retard, incident ou point de situation depuis le terrain (en ligne ; la sortie doit être en cours).
+private struct SignalerTerrain: View {
+    let modele: AppModele
+    let sortieId: String
+    @State private var type: String?
+    @State private var texte = ""
+    @State private var heure = ""
+    @State private var envoi = false
+    @State private var retour: String?
+
+    var body: some View {
+        Section("Signaler à l'établissement") {
+            ForEach(TerrainVoyage.types, id: \.code) { t in
+                Button((type == t.code ? "✓ " : "") + t.libelle) { type = t.code }
+                    .accessibilityIdentifier("terrain-\(t.code)")
+            }
+            if let choisi = type {
+                TextField("Ce qui se passe", text: $texte, axis: .vertical).accessibilityIdentifier("terrain-texte")
+                if choisi == "retard_retour" {
+                    TextField("Nouvelle heure de retour (19:30)", text: $heure).accessibilityIdentifier("terrain-heure")
+                }
+                Button("Envoyer") { envoyer(choisi) }
+                    .disabled(envoi || TerrainVoyage.saisie(type: choisi, texte: texte, heure: heure, jour: Date()) == nil)
+                    .accessibilityIdentifier("terrain-envoyer")
+            }
+            if let r = retour { Text(r).accessibilityAddTraits(.updatesFrequently) }
+        }
+    }
+
+    private func envoyer(_ choisi: String) {
+        guard let corps = TerrainVoyage.saisie(type: choisi, texte: texte, heure: heure, jour: Date()) else { return }
+        envoi = true
+        Task { @MainActor in
+            do {
+                try await modele.cles.executer("terrain:\(sortieId):\(corps.type):\(corps.texte)") { k in
+                    try await modele.client!.declarerTerrain(sortieId, corps, cle: k)
+                }
+                retour = "Transmis à l'établissement."
+                type = nil
+                texte = ""
+                heure = ""
+            } catch ErreurApi.nonAuthentifie {
+                modele.sessionPerdue()
+            } catch ErreurApi.appliTropAncienne(let m) {
+                modele.miseAJourRequise = m
+            } catch {
+                retour = error.localizedDescription
+            }
+            envoi = false
+        }
     }
 }
 #endif

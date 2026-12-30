@@ -52,6 +52,7 @@ pub fn routes() -> Router<AppState> {
         .route("/famille/periscolaire/activites/{id}/inscription", post(demander_inscription))
         .route("/famille/periscolaire/inscriptions/{id}/retrait", post(retirer_famille))
         .route("/famille/periscolaire/calendrier", get(calendrier_famille))
+        .route("/famille/periscolaire/seances/{id}/absence", post(absence_famille))
 }
 
 async fn activites(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<ActiviteDto>>> {
@@ -236,4 +237,8 @@ async fn poser_grille(State(s): State<AppState>, se: EntSession, Path(id): Path<
 
 async fn hors_cours(State(s): State<AppState>, se: EntSession, Query(q): Query<JourQuery>) -> Res<Json<HorsCoursDto>> {
     s.ent.hors_cours_for_actor(se.etablissement_id, se.user_id, &se.role, q.jour).await.map(Json).map_err(map_db)
+}
+
+async fn absence_famille(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<AbsenceFamilleBody>) -> Res<StatusCode> {
+    s.ent.absence_famille_for_actor(se.etablissement_id, se.user_id, id, &b).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
 }

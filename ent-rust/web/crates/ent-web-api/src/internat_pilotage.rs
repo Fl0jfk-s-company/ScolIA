@@ -146,6 +146,19 @@ impl ApiClient {
         .await
     }
 
+    /// Études, activités et sorties de groupe prévues pour un interne (sa famille, lui-même ou le personnel).
+    pub async fn internat_planning_eleve(
+        &self,
+        eleve: Uuid,
+    ) -> Result<ent_types::internat_vie::PlanningEleveDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/internat/eleves/{eleve}/planning"),
+            None,
+        )
+        .await
+    }
+
     /// INT-251 : alertes adressées à l'astreinte (les miennes, ou toutes pour un responsable).
     pub async fn internat_astreinte_alertes(&self) -> Result<Vec<AstreinteAlerteDto>, ApiError> {
         self.appel(

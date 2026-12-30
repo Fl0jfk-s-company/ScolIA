@@ -1144,6 +1144,7 @@ pub mod periscolaire;
 pub mod periscolaire_soir;
 pub mod periscolaire_depart;
 pub mod restauration_suites;
+pub use restauration_suites::{DemandeJoursVue, DuplicationMenus, JoursRepasEleve};
 pub mod periscolaire_suites;
 /// Socle 43, PS4 : association sportive.
 pub mod association_sportive;

@@ -388,6 +388,22 @@ impl ApiClient {
             .await
     }
 
+    /// `POST /famille/periscolaire/seances/{id}/absence` : « ne viendra pas » (ou retrait de l'annonce).
+    pub async fn famille_absence_periscolaire(
+        &self,
+        seance: Uuid,
+        eleve_id: Uuid,
+        absent: bool,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "eleve_id": eleve_id, "absent": absent });
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/famille/periscolaire/seances/{seance}/absence"),
+            Some(corps),
+        )
+        .await
+    }
+
     /// `POST /transports/lignes/{id}/avis` : prévient les familles abonnées (annulée, retard, grève…).
     pub async fn transports_avis(
         &self,

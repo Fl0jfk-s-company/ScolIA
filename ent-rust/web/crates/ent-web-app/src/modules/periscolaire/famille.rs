@@ -49,7 +49,7 @@ pub fn PageActivitesEnfant() -> impl IntoView {
         {move || match calendrier.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement du calendrier…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| calendrier.refetch())/> }.into_any(),
-            Some(Ok(s)) => view! { <Calendrier seances=s/> }.into_any(),
+            Some(Ok(s)) => view! { <Calendrier seances=s ecriture=ecriture/> }.into_any(),
         }}
     }
 }
@@ -122,7 +122,7 @@ fn CarteActivite(a: ActiviteFamilleDto, ecriture: Ecriture) -> impl IntoView {
 }
 
 #[component]
-fn Calendrier(seances: Vec<SeanceFamilleDto>) -> impl IntoView {
+fn Calendrier(seances: Vec<SeanceFamilleDto>, ecriture: Ecriture) -> impl IntoView {
     view! {
         <section class="per-section" aria-labelledby="fam-calendrier">
             <h2 id="fam-calendrier" class="vs-section-titre">"Prochaines séances (30 jours)"</h2>
@@ -133,11 +133,19 @@ fn Calendrier(seances: Vec<SeanceFamilleDto>) -> impl IntoView {
                     <ul class="per-liste">
                         {seances.into_iter().map(|s| {
                             let annulee = s.etat == "annulee";
+                            let (seance, eleve, absent) = (s.seance_id, s.eleve_id, s.absent_annonce);
                             view! {
                                 <li class="per-ligne">
                                     <strong>{date_complete(s.jour)}</strong>
                                     <span>{format!("{} · {} · {}–{}", s.eleve_libelle, s.activite_libelle, heure(s.heure_debut), heure(s.heure_fin))}</span>
                                     {annulee.then(|| view! { <Badge libelle="Annulée".to_string() ton=TonEtat::Mal/> })}
+                                    {absent.then(|| view! { <Badge libelle="Absence annoncée".to_string() ton=TonEtat::Info/> })}
+                                    {(!annulee).then(|| view! {
+                                        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                            session::client().famille_absence_periscolaire(seance, eleve, !absent).await?;
+                                            Ok(if absent { "Absence retirée." } else { "L'établissement est prévenu." }.to_string())
+                                        }))>{if absent { "Finalement, viendra" } else { "Ne viendra pas" }}</Bouton>
+                                    })}
                                 </li>
                             }
                         }).collect_view()}

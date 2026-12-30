@@ -174,6 +174,8 @@ public enum Internat {
 }
 
 public extension ApiClient {
+    func planningInternat(_ eleveId: String) async throws -> PlanningInternat { try await get("/internat/eleves/\(seg(eleveId))/planning") }
+
     /// `GET /internat/eleves/{id}/absences` : absences d'internat de l'enfant (lien parent-enfant jugé par le serveur).
     func absencesInternat(_ eleveId: String) async throws -> [AbsenceInternat] { try await get("/internat/eleves/\(seg(eleveId))/absences") }
     /// `POST /internat/absences` : annonce une absence ; `cle` rejouée par l'appelant en cas de doute.
@@ -196,4 +198,27 @@ extension Module {
 extension DeclarationModule {
     public static let internatFamille = DeclarationModule(.internatFamille) { $0.profil == .famille }
     public static let internatNuit = DeclarationModule(.internatNuit) { $0.profil == .personnel && $0.a("internat.lire") }
+}
+
+/// Un temps du soir prévu pour un interne (étude, activité).
+public struct TempsInternat: Decodable, Equatable, Sendable {
+    public let libelle: String
+    public let lieu: String?
+    public let debut: String
+    public let fin: String
+}
+
+public struct PlanningInternat: Decodable, Equatable, Sendable {
+    public let etudesEtActivites: [TempsInternat]
+}
+
+/// « mar. 7 déc. à 17 h 30 », à l'heure de Paris.
+public func libelleTempsInternat(_ debut: String) -> String {
+    let iso = ISO8601DateFormatter()
+    guard let d = iso.date(from: debut) else { return debut }
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "fr_FR")
+    f.timeZone = TimeZone(identifier: "Europe/Paris")
+    f.dateFormat = "EEE d MMM 'à' HH'h'mm"
+    return f.string(from: d)
 }

@@ -29,6 +29,8 @@ import fr.scolia.mobile.app.ui.Ligne
 import fr.scolia.mobile.app.ui.MessageErreur
 import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
+import fr.scolia.mobile.core.planningInternat
+import fr.scolia.mobile.core.libelleTemps
 import fr.scolia.mobile.core.AnnonceAbsenceInternat
 import fr.scolia.mobile.core.EnfantFamille
 import fr.scolia.mobile.core.ErreurApi
@@ -61,6 +63,7 @@ private fun InternatEnfant(modele: AppModele, enfant: EnfantFamille) {
     Chargeur("internat-absences-${enfant.id}", modele::sessionPerdue, {
         Lecture(Internat.ordonner(client.absencesInternat(enfant.id)), false, System.currentTimeMillis())
     }) { absences, recharger ->
+        PlanningDuSoir(modele, enfant)
         AnnonceAbsence(modele, enfant, recharger)
         Titre("Absences de ${enfant.prenom}")
         if (absences.isEmpty()) Text("Aucune absence d'internat annoncée.", Modifier.testTag("internat-vide"))
@@ -73,6 +76,27 @@ private fun InternatEnfant(modele: AppModele, enfant: EnfantFamille) {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             HorizontalDivider()
+        }
+    }
+}
+
+/** INT-200 : études et activités à venir ; rien n'est affiché si l'enfant n'en a pas. */
+@Composable
+private fun PlanningDuSoir(modele: AppModele, enfant: EnfantFamille) {
+    val client = modele.client!!
+    Chargeur("internat-planning-${enfant.id}", modele::sessionPerdue, {
+        Lecture(
+            try {
+                client.planningInternat(enfant.id).temps
+            } catch (e: ErreurApi.Interdit) {
+                emptyList()
+            },
+            false, System.currentTimeMillis(),
+        )
+    }) { temps, _ ->
+        if (temps.isNotEmpty()) {
+            Titre("Études et activités à venir")
+            temps.forEach { Ligne(it.libelle, listOfNotNull(libelleTemps(it.debut), it.lieu).joinToString(" · ")) }
         }
     }
 }

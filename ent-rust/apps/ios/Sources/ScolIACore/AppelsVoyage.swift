@@ -345,7 +345,44 @@ public enum AppelsVoyage {
     }
 }
 
+/// Événement de terrain déclaré par l'encadrant (VOY-186) : la direction le reçoit et décide de l'avis aux familles.
+public struct SaisieTerrain: Encodable, Equatable, Sendable {
+    public let type: String
+    public let texte: String
+    public let nouvelleHeureRetour: String?
+    public let proposerAvis: Bool
+}
+
+public enum TerrainVoyage {
+    public static let types: [(code: String, libelle: String)] = [
+        ("point_situation", "Point de situation"),
+        ("retard_retour", "Retard au retour"),
+        ("incident_transport", "Incident de transport"),
+        ("incident_grave", "Incident grave"),
+    ]
+
+    /// `nil` tant que la saisie est incomplète (texte, ou heure « 19:30 » pour un retard).
+    public static func saisie(type: String, texte: String, heure: String, jour: Date) -> SaisieTerrain? {
+        let t = texte.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty { return nil }
+        var retour: String?
+        if type == "retard_retour" {
+            let parts = heure.replacingOccurrences(of: "h", with: ":").split(separator: ":").compactMap { Int($0) }
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = TimeZone(identifier: "Europe/Paris") ?? .current
+            guard parts.count == 2, (0..<24).contains(parts[0]), (0..<60).contains(parts[1]),
+                  let d = cal.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: jour) else { return nil }
+            retour = ISO8601DateFormatter().string(from: d)
+        }
+        return SaisieTerrain(type: type, texte: t, nouvelleHeureRetour: retour, proposerAvis: type == "retard_retour" || type == "incident_transport")
+    }
+}
+
 public extension ApiClient {
+    func declarerTerrain(_ sortieId: String, _ saisie: SaisieTerrain, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/voyages/\(seg(sortieId))/terrain", corps: try Self.encodeur.encode(saisie), cle: cle)
+    }
+
     /// La fiche décodée et son JSON brut (gardé tel quel, chiffré, sur le téléphone).
     func ficheAppelVoyage(_ sortieId: String) async throws -> (FicheAppelVoyage, Data) {
         let brut = try await getBrut("/voyages/\(seg(sortieId))/appel/fiche")

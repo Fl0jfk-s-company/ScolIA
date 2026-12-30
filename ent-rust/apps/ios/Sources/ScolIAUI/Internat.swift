@@ -28,6 +28,20 @@ private struct InternatEnfant: View {
 
     var body: some View {
         List {
+            Chargeur(modele: modele, cle: "internat-planning-\(enfant.id)", charger: {
+                var temps: [TempsInternat] = []
+                do { temps = try await modele.client!.planningInternat(enfant.id).etudesEtActivites } catch ErreurApi.interdit {}
+                return Lecture(valeur: temps, horsLigne: false, horodatage: Date())
+            }) { (temps: [TempsInternat], _) in
+                if !temps.isEmpty {
+                    Section("Études et activités à venir") {
+                        ForEach(temps.indices, id: \.self) { i in
+                            let t = temps[i]
+                            Ligne(titre: t.libelle, detail: [libelleTempsInternat(t.debut), t.lieu].compactMap { $0 }.joined(separator: " · "))
+                        }
+                    }
+                }
+            }
             Section("Annoncer une absence") {
                 Picker("Départ", selection: $decalage) {
                     ForEach(Internat.departs, id: \.decalage) { Text($0.libelle).tag($0.decalage) }

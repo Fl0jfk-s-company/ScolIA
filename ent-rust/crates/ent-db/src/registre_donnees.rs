@@ -2433,6 +2433,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_repas_commensal", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_repas_commensal_repas", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_repas_consigne_lecture", "vie_pratique", Portee::Etablissement).perso(),
+    t("ent_repas_demande_jours", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_repas_demande_remise", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_repas_don", "vie_pratique", Portee::Etablissement),
     t("ent_repas_egalim", "vie_pratique", Portee::Etablissement),
