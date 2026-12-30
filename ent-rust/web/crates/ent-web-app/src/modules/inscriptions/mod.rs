@@ -609,6 +609,10 @@ fn DetailDossier(dossier: DossierDto, recharger: Callback<()>) -> impl IntoView 
             <decisions::PanneauDecisions dossier_id=id etat=dossier.etat.clone() recharger=recharger/>
         })}
         {(a("bloquer") || a("debloquer") || a("annuler_validation")).then(|| view! {
+            {actions.with_value(|v| {
+                let gestes: Vec<String> = v.iter().filter_map(|x| x.strip_prefix("transition:")).map(String::from).collect();
+                (!gestes.is_empty()).then(|| view! { <blocage::PanneauTransition dossier_id=id gestes=gestes recharger=recharger/> })
+            })}
             <blocage::PanneauBlocage dossier_id=id bloquer=a("bloquer") debloquer=a("debloquer") annuler=a("annuler_validation") recharger=recharger/>
         })}
         {a("valider").then(|| view! {

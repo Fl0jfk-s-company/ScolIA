@@ -157,4 +157,18 @@ impl ApiClient {
         )
         .await
     }
+
+    /// `POST /inscriptions/dossiers/{id}/transition`.
+    pub async fn transition_dossier(
+        &self,
+        id: Uuid,
+        b: &TransitionBody,
+    ) -> Result<DossierDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/dossiers/{id}/transition"),
+            Some(corps(b)?),
+        )
+        .await
+    }
 }

@@ -1877,6 +1877,9 @@ impl PgEnt {
         self.refuser_si_ecarte(etab, actor, role, id).await?;
         let mut actions = actions_personnel(&d.nature, &d.statut, g, dec, val);
         actions.extend(actions_blocage(&d.etat, &d.statut, g, dec));
+        actions.extend(crate::inscriptions_modele::actions_transition(
+            &d.nature, &d.etat, g, dec,
+        ));
         let mut dto = self.dossier_dto(etab, d, LecteurDossier::Personnel, actions).await?;
         // Le motif interne de la décision est réservé à `inscriptions.decider` (D-069 M8).
         if !dec {
