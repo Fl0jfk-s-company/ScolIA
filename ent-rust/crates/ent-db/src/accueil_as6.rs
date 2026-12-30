@@ -420,3 +420,64 @@ impl PgEnt {
         Ok(out)
     }
 }
+
+impl PgEnt {
+    /// « Numéro connu : mère de Léa » (ACS-331). Lecture journalisée ; les élèves protégés ne sont pas nommés.
+    pub async fn reconnaitre_appelant_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        numero: &str,
+        maintenant: DateTime<Utc>,
+    ) -> Result<Vec<AppelantDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::AccueilRemise).await?;
+        let numero = crate::dossier_personnes::normaliser_telephone(numero)
+            .ok_or_else(|| refus("numéro de téléphone non reconnu"))?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        type L = (Uuid, String, String, Option<DateTime<Utc>>, Option<Uuid>, Option<String>, Option<String>, Option<String>);
+        let lignes: Vec<L> = sqlx::query_as(
+            "SELECT p.id, p.nom, COALESCE(p.prenom, ''), c.verifiee_le, l.eleve_id, l.lien, e.prenom, e.nom
+               FROM ent_personne_coordonnee c
+               JOIN ent_personne p ON p.etablissement_id = c.etablissement_id AND p.id = c.personne_id
+               LEFT JOIN ent_eleve_lien l ON l.etablissement_id = c.etablissement_id AND l.personne_id = p.id
+                     AND l.suspendu_le IS NULL
+               LEFT JOIN ent_eleve e ON e.etablissement_id = c.etablissement_id AND e.id = l.eleve_id
+              WHERE c.etablissement_id = $1 AND c.au IS NULL AND c.valeur = $2
+                AND c.type IN ('mobile', 'fixe', 'professionnel')
+              ORDER BY p.nom, p.prenom, e.prenom LIMIT 50",
+        )
+        .bind(etab)
+        .bind(&numero)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        sqlx::query(
+            "INSERT INTO ent_accueil_lecture (id, etablissement_id, user_id, objet, a) VALUES ($1,$2,$3,'appelant',$4)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(actor)
+        .bind(maintenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let eleves: Vec<Uuid> = lignes.iter().filter_map(|l| l.4).collect();
+        let (_, caches) = self.masquer_proteges(etab, actor, role, &eleves, "accueil.appelant").await?;
+        let mut out: Vec<(Uuid, AppelantDto)> = Vec::new();
+        for (pid, nom, prenom, verifie_le, eleve, lien, e_prenom, e_nom) in lignes {
+            if !out.iter().any(|(i, _)| *i == pid) {
+                out.push((pid, AppelantDto { nom, prenom, liens: Vec::new(), verifie_le }));
+            }
+            if let (Some(eleve), Some(lien), Some(ep), Some(en)) = (eleve, lien, e_prenom, e_nom) {
+                if !caches.contains(&eleve) {
+                    if let Some((_, a)) = out.iter_mut().find(|(i, _)| *i == pid) {
+                        a.liens.push(format!("{lien} de {ep} {en}"));
+                    }
+                }
+            }
+        }
+        Ok(out.into_iter().map(|(_, a)| a).collect())
+    }
+}

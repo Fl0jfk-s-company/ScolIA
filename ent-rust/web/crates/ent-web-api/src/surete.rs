@@ -82,6 +82,19 @@ impl ApiClient {
         .map(|_| ())
     }
 
+    pub async fn reconnaitre_appelant(&self, numero: &str) -> Result<Vec<AppelantDto>, ApiError> {
+        let n: String = numero
+            .chars()
+            .filter(|c| c.is_ascii_digit() || *c == '+')
+            .collect();
+        self.appel(
+            Methode::Get,
+            &format!("/accueil/appelant?numero={}", n.replace('+', "%2B")),
+            None,
+        )
+        .await
+    }
+
     pub async fn pilotage_accueil(
         &self,
         du: NaiveDate,

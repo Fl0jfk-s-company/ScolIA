@@ -37,6 +37,7 @@ pub fn routes() -> Router<AppState> {
         .route("/accueil/acces-temporaires/{id}/clore", post(clore_temporaire))
         .route("/accueil/posture", get(posture).put(regler_posture))
         .route("/accueil/pilotage", get(pilotage))
+        .route("/accueil/appelant", get(appelant))
         .route("/accueil/alerte", get(alerte_ouverte).post(declencher_alerte))
         .route("/accueil/alerte/{id}/lever", post(lever_alerte))
         .route("/accueil/alerte/{id}/confirmer", post(confirmer_alerte))
@@ -437,6 +438,20 @@ async fn regler_posture(State(s): State<AppState>, se: EntSession, Json(b): Json
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize)]
+struct Numero {
+    numero: String,
+}
+
+async fn appelant(State(s): State<AppState>, se: EntSession, Query(q): Query<Numero>) -> Res<axum::response::Response> {
+    let v = s
+        .ent
+        .reconnaitre_appelant_a(se.etablissement_id, se.user_id, &se.role, &q.numero, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(v))
 }
 
 async fn pilotage(State(s): State<AppState>, se: EntSession, Query(p): Query<Periode>) -> Res<Json<Vec<PilotageLigneDto>>> {

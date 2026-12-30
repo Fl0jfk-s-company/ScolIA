@@ -225,3 +225,17 @@ fn le_bilan_de_l_accueil_compte_sans_nommer() {
         assert_eq!(r.statut, StatusCode::FORBIDDEN, "{}", r.texte);
     });
 }
+
+#[test]
+fn un_appelant_inconnu_donne_une_liste_vide_et_la_lecture_est_reservee() {
+    let m = monde_ou_skip!();
+    rt().block_on(async move {
+        let r = m.appel("GET", "/accueil/appelant?numero=0612345678", Some(m.jeton(Direction)), None).await;
+        assert_eq!(r.statut, StatusCode::OK, "{}", r.texte);
+        assert_eq!(r.texte, "[]");
+        let r = m.appel("GET", "/accueil/appelant?numero=abc", Some(m.jeton(Direction)), None).await;
+        assert_eq!(r.statut, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.texte);
+        let r = m.appel("GET", "/accueil/appelant?numero=0612345678", Some(m.jeton(Parent)), None).await;
+        assert_eq!(r.statut, StatusCode::FORBIDDEN, "{}", r.texte);
+    });
+}

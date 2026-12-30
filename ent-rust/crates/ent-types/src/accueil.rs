@@ -594,3 +594,15 @@ pub struct PilotageLigneDto {
     pub libelle: String,
     pub nombre: i64,
 }
+
+/// Un numéro reconnu dans le dossier (ACS-331) : jamais le numéro lui-même, jamais les autres coordonnées.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AppelantDto {
+    pub nom: String,
+    pub prenom: String,
+    /// « Mère de Léa Martin », selon le lien.
+    pub liens: Vec<String>,
+    /// Date de la dernière vérification du numéro, s'il a été prouvé.
+    #[serde(default)]
+    pub verifie_le: Option<DateTime<Utc>>,
+}

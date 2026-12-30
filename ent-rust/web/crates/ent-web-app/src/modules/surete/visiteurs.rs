@@ -35,6 +35,7 @@ pub fn PageVisiteurs() -> impl IntoView {
         />
         <RetourEcriture ecriture=ecriture/>
         <PostureAccueil/>
+        <Appelant/>
         {move || match presents.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des visiteurs…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| presents.refetch())/> }.into_any(),
@@ -156,5 +157,53 @@ fn Arrivee(ecriture: Ecriture) -> impl IntoView {
                 <Bouton variante=Variante::Primaire on_click=Callback::new(enregistrer)>"Enregistrer l'arrivée"</Bouton>
             </div>
         </section>
+    }
+}
+
+/// « Qui appelle ? » : retrouve une personne du dossier par son numéro (ACS-331), sans afficher de coordonnées.
+#[component]
+fn Appelant() -> impl IntoView {
+    let moteur = crate::noyau::coquille::use_droits_moteur();
+    let voit = Memo::new(move |_| moteur.get().a("accueil.remise"));
+    let numero = RwSignal::new(String::new());
+    let resultat = RwSignal::new(None::<Result<Vec<String>, String>>);
+    let chercher = move |_| {
+        let n = numero.get_untracked();
+        leptos::task::spawn_local(async move {
+            let r = session::client().reconnaitre_appelant(&n).await;
+            resultat.try_set(Some(
+                r.map(|l| {
+                    l.into_iter()
+                        .map(|a| {
+                            let liens = if a.liens.is_empty() {
+                                "aucun élève lié".to_string()
+                            } else {
+                                a.liens.join(", ")
+                            };
+                            let verif = a.verifie_le.map_or_else(
+                                || "numéro jamais vérifié".to_string(),
+                                |d| format!("numéro vérifié le {}", d.format("%d/%m/%Y")),
+                            );
+                            format!("{} {} : {liens} ({verif})", a.prenom, a.nom)
+                        })
+                        .collect()
+                })
+                .map_err(|e| e.message_utilisateur()),
+            ));
+        });
+    };
+    view! {
+        <Show when=move || voit.get()>
+            <section aria-labelledby="vis-appelant">
+                <h2 id="vis-appelant" class="vs-section-titre">"Qui appelle ?"</h2>
+                <ChampTexte id="vis-numero" libelle="Numéro de téléphone" valeur=numero genre="tel"/>
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(chercher)>"Chercher"</Bouton>
+                {move || resultat.get().map(|r| match r {
+                    Err(m) => view! { <p role="alert">{m}</p> }.into_any(),
+                    Ok(l) if l.is_empty() => view! { <p>"Numéro inconnu : marquez la déclaration « à confirmer » et rappelez au numéro du dossier."</p> }.into_any(),
+                    Ok(l) => view! { <ul>{l.into_iter().map(|x| view! { <li>{x}</li> }).collect_view()}</ul> }.into_any(),
+                })}
+            </section>
+        </Show>
     }
 }
