@@ -324,6 +324,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_fin_journal", &["id"], "journal financier en ajout seul (R-F27) : trace des gestes, conservée telle quelle"),
     r("ent_fin_porte_monnaie", &["id"], "porte-monnaie de cantine d'un élève (un par élève et catégorie, contrainte d'unicité) : le solde est la somme des mouvements ajout seul ; il reste sur la fiche et la comptabilité transfère un reliquat par un mouvement daté, pas par une fusion"),
     r("ent_fin_prise_en_charge", &["id"], "prise en charge d'un organisme : engagement daté et référencé, il reste sur la fiche pour laquelle il a été accordé"),
+    r("ent_fin_remise_refusee", &["id"], "remise d'ordre refusée pour cette fiche, motivée et datée : elle reste sur la fiche concernée"),
     r("ent_fin_reduction_eleve", &["id"], "réduction accordée à un élève : décision datée de la comptabilité, non transférée à un autre élève sans décision ; écriture réservée au service de facturation (R-F1)"),
     r("ent_fin_tache", &["id"], "tâche du secrétariat ou de la comptabilité : trace de travail, elle reste sur la fiche concernée"),
     r("ent_fin_tarif_force", &["id"], "tarif corrigé à la main pour un élève : décision datée avec son motif, non transférée à un autre élève sans décision"),

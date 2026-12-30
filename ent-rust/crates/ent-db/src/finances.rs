@@ -3112,7 +3112,7 @@ struct LigneARetablir {
     periode_fin: Option<NaiveDate>,
 }
 
-async fn annees_facturees(
+pub(crate) async fn annees_facturees(
     conn: &mut PgConnection,
     etab: Uuid,
     eleve_id: Uuid,
@@ -3417,7 +3417,9 @@ pub(crate) async fn facturer_absence_prolongee(
     // Des absences justifiées qui se suivent sans retour (week-ends et vacances compris) forment une seule période :
     // l'appel en crée une par jour, et le seuil se mesure sur la maladie entière.
     let (debut, fin, premiere) = suite_d_absences(conn, etab, eleve_id, (absence_id, debut, fin)).await?;
-    if (fin - debut).num_days() + 1 < p.seuil_absence_jours as i64 {
+    if (fin - debut).num_days() + 1 < p.seuil_absence_jours as i64
+        || crate::finances_remises::remise_refusee(conn, etab, eleve_id, debut, fin).await?
+    {
         return Ok(ResultatInsertion::default());
     }
     // Une proposition encore en brouillon pour cette période est refaite sur la période allongée.
@@ -5264,6 +5266,7 @@ impl PgEnt {
             pieces.push(facture_row(&mut tx, etab, *id).await?);
         }
         pieces.sort_by_key(|f| (f.type_piece == "avoir", f.created_at));
+        let attendent = crate::finances_remises::sous_le_seuil(&mut tx, etab, &b.factures).await?;
         let mut rapport = RapportEmissionDto::default();
         let today = aujourd_hui();
         for f in pieces {
@@ -5275,6 +5278,14 @@ impl PgEnt {
             };
             if f.statut != "brouillon" {
                 rapport.refus.push(refus("déjà émise"));
+                continue;
+            }
+            if let Some(seuil) = attendent.get(&f.id) {
+                rapport.refus.push(refus(&format!(
+                    "petites consommations sous le seuil d'émission de {},{:02} € : elles attendent la pièce suivante",
+                    seuil / 100,
+                    seuil % 100
+                )));
                 continue;
             }
             if f.type_piece == "facture" && f.total_centimes <= 0 {

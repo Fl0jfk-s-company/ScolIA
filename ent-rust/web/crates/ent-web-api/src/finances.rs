@@ -550,4 +550,36 @@ impl ApiClient {
         )
         .await
     }
+
+    // -- Remises d'ordre et seuil d'émission (F6) -----------------------------
+
+    pub async fn remises_proposees(&self) -> Result<Vec<PropositionRemiseDto>, ApiError> {
+        self.appel(Methode::Get, "/finances/remises", None).await
+    }
+
+    pub async fn remise_periode(
+        &self,
+        b: &RemisePeriodeBody,
+    ) -> Result<RemisePeriodeDto, ApiError> {
+        self.appel(Methode::Post, "/finances/remises", Some(corps(b)?))
+            .await
+    }
+
+    pub async fn refuser_remise(&self, b: &RefusRemiseBody) -> Result<(), ApiError> {
+        self.appel::<()>(Methode::Post, "/finances/remises/refus", Some(corps(b)?))
+            .await
+    }
+
+    pub async fn seuil_emission(&self) -> Result<SeuilEmissionDto, ApiError> {
+        self.appel(Methode::Get, "/finances/seuil-emission", None)
+            .await
+    }
+
+    pub async fn modifier_seuil_emission(
+        &self,
+        b: &SeuilEmissionDto,
+    ) -> Result<SeuilEmissionDto, ApiError> {
+        self.appel(Methode::Put, "/finances/seuil-emission", Some(corps(b)?))
+            .await
+    }
 }

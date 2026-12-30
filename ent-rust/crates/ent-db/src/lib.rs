@@ -1032,6 +1032,7 @@ pub mod echanges_ecrans;
 mod finances_cohabitation;
 mod finances_documents;
 mod finances_engagements;
+mod finances_remises;
 pub mod finances_periodes;
 pub mod referentiels_globaux;
 pub mod maquette;

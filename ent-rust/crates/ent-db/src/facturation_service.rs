@@ -54,6 +54,8 @@ pub const FICHIERS_DU_SERVICE: &[&str] = &[
     "finances_documents.rs",
     // Engagements (R-F29) et échantillon avant émission (F4) : chaque geste est journalisé.
     "finances_engagements.rs",
+    // Remises d'ordre (F6) : relecture, refus, périodes, seuil d'émission ; chaque geste est journalisé.
+    "finances_remises.rs",
     "finances_reactions.rs",
     "finances_repas.rs",
     "finances_sepa.rs",

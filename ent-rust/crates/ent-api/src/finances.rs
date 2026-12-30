@@ -56,6 +56,12 @@ pub fn routes() -> Router<AppState> {
         .route("/finances/factures", get(factures))
         .route("/finances/factures/emettre", post(emettre))
         .route("/finances/factures/echantillon", post(echantillon))
+        .route("/finances/remises", get(remises).post(remise_periode))
+        .route("/finances/remises/refus", post(refuser_remise))
+        .route(
+            "/finances/seuil-emission",
+            get(seuil_emission).put(modifier_seuil_emission),
+        )
         .route("/finances/engagements", get(engagements_a_verifier))
         .route(
             "/finances/eleves/{id}/engagement",
@@ -633,6 +639,67 @@ async fn famille(State(st): State<AppState>, s: EntSession) -> Res<Json<EspaceFa
     Ok(Json(
         st.ent
             .espace_finances_famille(s.etablissement_id, s.user_id)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+// -- Remises d'ordre et seuil d'émission (F6) -------------------------------
+
+async fn remises(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<PropositionRemiseDto>>> {
+    Ok(Json(
+        st.ent
+            .remises_proposees_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn remise_periode(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<RemisePeriodeBody>,
+) -> Res<Json<RemisePeriodeDto>> {
+    Ok(Json(
+        st.ent
+            .remise_periode_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn refuser_remise(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<RefusRemiseBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .refuser_remise_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn seuil_emission(State(st): State<AppState>, s: EntSession) -> Res<Json<SeuilEmissionDto>> {
+    Ok(Json(
+        st.ent
+            .seuil_emission_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn modifier_seuil_emission(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<SeuilEmissionDto>,
+) -> Res<Json<SeuilEmissionDto>> {
+    Ok(Json(
+        st.ent
+            .modifier_seuil_emission_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
             .await
             .map_err(map_db)?,
     ))

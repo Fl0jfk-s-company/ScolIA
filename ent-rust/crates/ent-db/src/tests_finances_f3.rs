@@ -8557,3 +8557,69 @@ async fn f4_echantillon_avant_grand_lot_et_contrat_signe() {
     assert!(ok.a_un_document);
     assert_eq!(ok.signataires.len(), 1);
 }
+
+/// F6 (FAC-234) : une fermeture pour une classe rend les jours une seule fois ; refusée avec motif, la proposition
+/// disparaît et n'est pas refaite ; le seuil ne retient que les pièces de consommations.
+#[tokio::test]
+async fn f6_remise_de_periode_refus_et_seuil() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (_, _, dp) = grille_en_vigueur(&ent, &c).await;
+    let el = el_regime(&ent, &c, "F6", "demi_pension").await;
+    facturer(&ent, etab, el).await;
+    let (u, r) = compta(&c);
+    let corps = RemisePeriodeBody {
+        du: d(2030, 11, 4),
+        au: d(2030, 11, 15),
+        motif: "Stage en entreprise".into(),
+        classe: None,
+        eleves: vec![el],
+    };
+    let rapport = ent
+        .remise_periode_for_actor(etab, u, r, &corps)
+        .await
+        .unwrap();
+    assert_eq!(rapport.eleves, 1);
+    let net = net_art(&ent, dp, el).await;
+    assert!(net < 45_000, "{net}");
+    // La même période, resaisie avec d'autres bornes, ne rend pas deux fois les mêmes jours.
+    let encore = RemisePeriodeBody {
+        du: d(2030, 11, 5),
+        au: d(2030, 11, 14),
+        ..corps.clone()
+    };
+    ent.remise_periode_for_actor(etab, u, r, &encore)
+        .await
+        .unwrap();
+    assert_eq!(net_art(&ent, dp, el).await, net);
+
+    let vues = ent.remises_proposees_for_actor(etab, u, r).await.unwrap();
+    let p = vues.iter().find(|p| p.eleve_id == el).expect("proposée");
+    let refus = RefusRemiseBody {
+        eleve_id: el,
+        du: p.du,
+        au: p.au,
+        motif: "Repas pris sur place".into(),
+    };
+    ent.refuser_remise_for_actor(etab, u, r, &refus)
+        .await
+        .unwrap();
+    assert!(ent
+        .remises_proposees_for_actor(etab, u, r)
+        .await
+        .unwrap()
+        .iter()
+        .all(|p| p.eleve_id != el));
+    assert_eq!(net_art(&ent, dp, el).await, 45_000);
+
+    let seuil = SeuilEmissionDto {
+        seuil_centimes: 500,
+    };
+    ent.modifier_seuil_emission_for_actor(etab, u, r, &seuil)
+        .await
+        .unwrap();
+    assert_eq!(
+        ent.seuil_emission_for_actor(etab, u, r).await.unwrap(),
+        seuil
+    );
+}

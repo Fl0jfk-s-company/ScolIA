@@ -905,3 +905,49 @@ pub struct EnregistrerEngagementBody {
 pub struct EchantillonDto {
     pub pieces: Vec<FactureResumeDto>,
 }
+
+// ---------------------------------------------------------------------------
+// Remises d'ordre et seuil d'émission (socle 24, lot F6)
+// ---------------------------------------------------------------------------
+
+/// Une remise d'ordre préparée, pas encore émise. `montant_centimes` est négatif (au bénéfice de la famille).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PropositionRemiseDto {
+    pub eleve_id: Uuid,
+    pub eleve: String,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub montant_centimes: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RefusRemiseBody {
+    pub eleve_id: Uuid,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub motif: String,
+}
+
+/// `POST /finances/remises` : fermeture, stage ou voyage ; une classe ou des élèves désignés.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct RemisePeriodeBody {
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub motif: String,
+    #[serde(default)]
+    pub classe: Option<String>,
+    #[serde(default)]
+    pub eleves: Vec<Uuid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemisePeriodeDto {
+    pub eleves: i64,
+    pub lignes: i64,
+}
+
+/// Sous ce montant, une pièce faite seulement de consommations attend la suivante (0 : aucun seuil).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeuilEmissionDto {
+    pub seuil_centimes: i64,
+}
