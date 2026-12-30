@@ -26,10 +26,10 @@ pub fn routes() -> Router<AppState> {
     let up = ent_db::upload::PolitiqueFichiers::depuis_env();
     let corps = DefaultBodyLimit::max(up.limite_corps_base64(ent_db::upload::UsageFichier::Document));
     Router::new()
-        .route("/suivi/protection/dossiers/{id}/pieces-fichier", post(piece_deposer).layer(corps.clone()))
+        .route("/suivi/protection/dossiers/{id}/pieces-fichier", post(piece_deposer).layer(corps))
         .route("/suivi/protection/dossiers/{id}/pieces/{objet}", get(piece_lire))
         .route("/suivi/protection/dossiers/{id}/exemplaire.pdf", get(exemplaire))
-        .route("/suivi/protection/transmissions/{id}/accuse-fichier", post(accuse_fichier).layer(corps.clone()))
+        .route("/suivi/protection/transmissions/{id}/accuse-fichier", post(accuse_fichier).layer(corps))
         .route("/suivi/protection/modeles/{nature}", get(modele).post(modele_charger))
         .route("/suivi/protection/mesures", get(mesures).post(mesure_saisir))
         .route("/suivi/protection/mesures/{id}/fin", post(mesure_clore))

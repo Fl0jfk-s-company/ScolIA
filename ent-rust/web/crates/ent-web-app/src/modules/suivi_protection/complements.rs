@@ -41,8 +41,9 @@ pub(super) fn ChoixFichier(
             }
         });
     };
+    let pour = id.clone();
     view! {
-        <label class="ui-champ" for=id.clone()>
+        <label class="ui-champ" for=pour>
             <span>{libelle}</span>
             <input id=id class="ui-champ__controle" type="file" accept="application/pdf,image/png,image/jpeg" node_ref=champ on:change=choisir/>
         </label>

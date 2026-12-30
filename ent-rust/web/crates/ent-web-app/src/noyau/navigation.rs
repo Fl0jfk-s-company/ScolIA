@@ -2108,7 +2108,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         ));
     }
     // Socle 36 : chaque écran du suivi a son entrée, selon le droit (quelle que soit la portée).
-    let suivi: [(&str, &str, &[&str]); 10] = [
+    let suivi: [(&str, &str, &[&str]); 11] = [
         (
             "Signaler une préoccupation",
             SUIVI_PREOCCUPATION,
