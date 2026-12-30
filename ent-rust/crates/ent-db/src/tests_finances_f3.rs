@@ -8906,3 +8906,37 @@ async fn f5_mentions_siren_et_tva_de_la_piece() {
     let lignes = domain_eleve::mentions_tva(&m.tva, total);
     assert!(lignes.iter().any(|l| l.contains("261-4-4")), "{lignes:?}");
 }
+
+/// FAC-237 : la balance range le retard dans sa tranche et ne se lit qu'avec le droit de lire la facturation.
+#[tokio::test]
+async fn f9_balance_agee_range_le_retard_par_compte() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (_, _, _) = grille_en_vigueur(&ent, &c).await;
+    let (u, r) = compta(&c);
+    let el = el_regime(&ent, &c, "Balance", "demi_pension").await;
+    facturer(&ent, etab, el).await;
+    let (facture, foyer, total): (Uuid, Uuid, i64) = sqlx::query_as(
+        "SELECT f.id, f.foyer_id, f.total_centimes FROM ent_fac_facture f
+          WHERE f.id IN (SELECT facture_id FROM ent_fac_ligne WHERE etablissement_id = $1 AND eleve_id = $2)",
+    )
+    .bind(etab)
+    .bind(el)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![facture] })
+        .await
+        .unwrap();
+    crate::tests_finances::exec_corrige(
+        &ent,
+        "UPDATE ent_fac_echeance SET date_echeance = (now() - interval '40 days')::date WHERE facture_id = $1",
+        &[facture],
+    )
+    .await;
+    let b = ent.balance_agee_for_actor(etab, u, r).await.unwrap();
+    let compte = b.comptes.iter().find(|x| x.foyer_id == foyer).unwrap();
+    assert_eq!(compte.retards_centimes, [0, total, 0, 0]);
+    assert_eq!(compte.total_centimes(), total);
+    assert!(refuse(ent.balance_agee_for_actor(etab, Uuid::new_v4(), Role::Eleve.as_str()).await));
+}

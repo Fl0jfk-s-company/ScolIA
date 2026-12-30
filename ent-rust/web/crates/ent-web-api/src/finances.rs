@@ -674,6 +674,11 @@ impl ApiClient {
         .await
     }
 
+    pub async fn balance_agee(&self) -> Result<BalanceAgeeDto, ApiError> {
+        self.appel(Methode::Get, "/finances/balance-agee", None)
+            .await
+    }
+
     pub async fn creances_perte(&self) -> Result<Vec<CreancePerteDto>, ApiError> {
         self.appel(Methode::Get, "/finances/creances-perte", None)
             .await

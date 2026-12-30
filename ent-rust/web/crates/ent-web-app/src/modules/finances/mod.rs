@@ -67,6 +67,10 @@ pub fn PageComptabilite() -> impl IntoView {
                     "Pilotage des paiements"
                 </LienBouton>
                 " "
+                <LienBouton href=crate::modules::finances_balance::ADRESSE_BALANCE variante=Variante::Secondaire>
+                    "Impayés par ancienneté"
+                </LienBouton>
+                " "
                 <LienBouton href=crate::modules::finances_pertes::ADRESSE_PERTES variante=Variante::Secondaire>
                     "Créances en perte"
                 </LienBouton>

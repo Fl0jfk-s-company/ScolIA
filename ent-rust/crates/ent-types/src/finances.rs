@@ -1072,3 +1072,41 @@ pub struct CreancePerteDto {
     pub motif: String,
     pub decide_le: DateTime<Utc>,
 }
+
+/// FAC-237 : ce que doit un compte débiteur à la date du jour, par ancienneté.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BalanceCompteDto {
+    pub foyer_id: Uuid,
+    pub foyer: String,
+    /// Pas encore à échéance.
+    pub a_echoir_centimes: i64,
+    /// Retard jusqu'à 30 jours, 31 à 90, 91 à 180, plus de 180.
+    pub retards_centimes: [i64; 4],
+    /// Échéances gelées (surendettement) : dues mais non réclamables.
+    pub gele_centimes: i64,
+    /// Créances passées en perte : la dette reste, hors du total.
+    pub perte_centimes: i64,
+    /// Part attendue d'un organisme (incluse dans les colonnes ci-dessus).
+    pub attendu_organisme_centimes: i64,
+    /// Ce qui retient ou explique la dette : « échéancier », « question en attente », « report ».
+    pub situations: Vec<String>,
+}
+
+impl BalanceCompteDto {
+    pub fn total_centimes(&self) -> i64 {
+        self.a_echoir_centimes + self.retards_centimes.iter().sum::<i64>() + self.gele_centimes
+    }
+
+    pub fn retard_centimes(&self) -> i64 {
+        self.retards_centimes.iter().sum()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BalanceAgeeDto {
+    pub date: NaiveDate,
+    /// Les plus gros retards d'abord.
+    pub comptes: Vec<BalanceCompteDto>,
+    /// Plus de pièces ouvertes que la balance n'en lit : les totaux sont partiels.
+    pub tronquee: bool,
+}

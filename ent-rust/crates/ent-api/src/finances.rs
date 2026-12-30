@@ -61,6 +61,7 @@ pub fn routes() -> Router<AppState> {
         .route("/finances/remises/refus", post(refuser_remise))
         .route("/finances/aides/excedents", get(aides_excedents))
         .route("/finances/organismes/factures", get(factures_organismes))
+        .route("/finances/balance-agee", get(balance_agee))
         .route("/finances/creances-perte", get(creances_perte).post(passer_en_perte))
         .route("/finances/organismes/factures/{id}/depot", post(noter_depot))
         .route(
@@ -782,6 +783,18 @@ async fn refuser_remise(
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn balance_agee(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<BalanceAgeeDto>> {
+    Ok(Json(
+        st.ent
+            .balance_agee_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn creances_perte(

@@ -1137,6 +1137,7 @@ pub mod echanges_moteur;
 pub mod echanges_ecrans;
 pub mod echanges_securite;
 pub mod echanges_suivi;
+mod finances_balance;
 mod finances_cohabitation;
 mod finances_documents;
 mod finances_contestations;
