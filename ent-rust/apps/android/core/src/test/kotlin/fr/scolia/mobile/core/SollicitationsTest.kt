@@ -19,3 +19,12 @@ class SollicitationsTest {
         assertEquals("""{"refus_code":"delai"}""", serveur.recues.single().corps)
     }
 }
+
+class QualificationTest {
+    @Test
+    fun la_qualification_envoie_la_version_lue() = runTest {
+        val serveur = FauxServeur(mapOf("POST /assiduite/episodes/e1/qualification" to ReponseHttp(200, "{}")))
+        ApiClient(FauxServeur.BASE, serveur, { "jeton" }).qualifierEpisode("e1", QualifierBody("sans_motif", 3))
+        assertEquals("""{"qualification":"sans_motif","version":3}""", serveur.recues.single().corps)
+    }
+}
