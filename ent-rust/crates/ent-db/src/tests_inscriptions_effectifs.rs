@@ -36,3 +36,51 @@ async fn previsions_et_instantane_reserves_au_personnel() {
         Err(EntDbError::Forbidden)
     ));
 }
+
+/// I8 : l'échéance passée, la campagne tacite confirme, l'explicite classe « sans réponse ».
+#[tokio::test]
+async fn echeance_de_reinscription_passee() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let mut ids = Vec::new();
+    for (mode, annee) in [("tacite", "2061-2062"), ("explicite", "2063-2064")] {
+        let (camp, id) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+        sqlx::query(
+            "INSERT INTO ent_inscription_campagne (id, etablissement_id, nature, libelle, annee_cible, statut,
+                                                   mode_reinscription, date_limite_famille)
+             VALUES ($1,$2,'reinscription','Échéance',$3,'fermee',$4, current_date - 3)",
+        )
+        .bind(camp)
+        .bind(etab)
+        .bind(annee)
+        .bind(mode)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO ent_inscription_dossier
+                (id, etablissement_id, campagne_id, nature, etat, eleve_nom, eleve_prenom, eleve_id)
+             VALUES ($1,$2,$3,'reinscription','a_confirmer','Test','Echeance',$4)",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(camp)
+        .bind(cast.eleve_lea_id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+        ids.push(id);
+    }
+    assert!(ent.clore_reinscriptions_echues_tache().await.unwrap() >= 2);
+    for (id, attendu) in ids.into_iter().zip(["confirmee", "sans_reponse"]) {
+        let etat: String =
+            sqlx::query_scalar("SELECT etat FROM ent_inscription_dossier WHERE id = $1")
+                .bind(id)
+                .fetch_one(ent.pool_verif())
+                .await
+                .unwrap();
+        assert_eq!(etat, attendu);
+    }
+}

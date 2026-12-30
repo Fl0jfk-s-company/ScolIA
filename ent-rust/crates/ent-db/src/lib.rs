@@ -1200,6 +1200,7 @@ pub mod documents_pieces_dossier;
 pub mod inscriptions_accords;
 pub mod inscriptions_reactions;
 mod inscriptions_effectifs;
+mod inscriptions_echeances;
 mod inscriptions_reprise;
 mod suivi_inscriptions;
 mod options_reconduites;

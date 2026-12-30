@@ -278,6 +278,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "inscriptions.sans_reponse",
+        3,
+        "Réinscriptions sans réponse à l'échéance",
+        3600,
+        false,
+    ),
+    t(
         "internat.rappels",
         41,
         "Rappels d'appel de l'internat",
