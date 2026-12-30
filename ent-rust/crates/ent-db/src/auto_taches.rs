@@ -216,9 +216,9 @@ pub const TACHES: &[TacheDeclaree] = &[
     t(
         "edt.accuses",
         10,
-        "Alerte des changements de dernière minute non vus",
+        "Alerte des changements d'emploi du temps non vus",
         300,
-        false,
+        true,
     ),
     t(
         "edt.regeneration",
