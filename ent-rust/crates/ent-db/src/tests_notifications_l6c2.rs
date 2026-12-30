@@ -61,6 +61,9 @@ async fn l6c2_etablissement_quatre_yeux_execution_lecture_et_relance() {
     assert!(ent.ntf_diffusion_confirmer_for_actor(etab, dir, dir_role, a.id, &a.empreinte).await.is_err());
     let c = ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, a.id, &a.empreinte).await.unwrap();
     assert_eq!(c.statut, "en_attente_validation");
+    // Confirmer abandonne l'autre aperçu du même message : il ne peut plus partir en double.
+    let autres = ent.ntf_diffusion_liste_for_actor(etab, cpe, cpe_role).await.unwrap();
+    assert!(autres.iter().any(|v| v.id == mauvais.id && v.statut == "annulee"));
     assert!(ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, a.id, &a.empreinte).await.is_err());
 
     // Le bouton « Valider » n'est proposé qu'au second responsable, jamais à l'auteur.
