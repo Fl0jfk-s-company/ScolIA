@@ -782,7 +782,7 @@ fn Note(element: Uuid, apres: Callback<()>) -> impl IntoView {
                 view! {
                     <h3>{n.nom.clone()}</h3>
                     {if lien {
-                        view! { <p><a href=valeur.clone() target="_blank" rel="external noopener noreferrer">{valeur.clone()}</a></p> }.into_any()
+                        view! { <p><a href=valeur.clone() target="_blank" rel="external noopener noreferrer">{format!("{valeur} (nouvel onglet)")}</a></p> }.into_any()
                     } else {
                         view! { <p class="documents__page">{valeur.clone()}</p> }.into_any()
                     }}
