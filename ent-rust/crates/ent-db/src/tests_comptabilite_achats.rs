@@ -1883,3 +1883,71 @@ async fn cg4_colis_denrees_et_facture_attendue() {
     let s = ent.cg_suivi_receptions_a(c.etab, c.sec, SEC, t(12, 11)).await.unwrap();
     assert!(s.factures_attendues.iter().any(|x| x.date_echeance == d_(2026, 9, 1)));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cg2_enveloppes_disponible_virement_depassement_et_presentation() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (c, prof) = cadre_demandes(&ent, &cast).await;
+    budget_vote(&ent, &c, &[("606400", 100_000)]).await;
+    let poste = |nom: &str, m: i64| PosteEnveloppeBody { poste: nom.into(), montant_centimes: m };
+    let creer = CreerEnveloppeBody {
+        exercice_id: c.exercice,
+        nature: "discipline".into(),
+        libelle: "Histoire-géographie".into(),
+        responsable_user_id: Some(prof),
+        membres: vec![],
+        postes: vec![poste("Manuels", 10_000), poste("Sorties", 2_000)],
+    };
+    interdit(ent.cg_creer_enveloppe_a(c.etab, prof, PROF, &creer, t(10, 9)).await);
+    let e = ent.cg_creer_enveloppe_a(c.etab, c.dir, DIR, &creer, t(10, 9)).await.unwrap();
+    let id = e.enveloppes[0].id;
+    en_conflit(ent.cg_creer_enveloppe_a(c.etab, c.dir, DIR, &creer, t(10, 9)).await);
+    // Le responsable voit la sienne, sans pouvoir en créer.
+    let vu = ent.cg_enveloppes_a(c.etab, prof, PROF, None).await.unwrap();
+    assert_eq!((vu.enveloppes.len(), vu.peut_creer, vu.enveloppes[0].disponible_centimes), (1, false, 12_000));
+    assert!(vu.possibles.is_empty());
+
+    // 2 × 50 € HT + TVA 20 % = 120 € : tient tout juste ; une seconde demande ne passe plus.
+    let d1 = ent.cg_creer_demande_a(c.etab, prof, PROF, &demande("Manuels d'histoire", vec![ligne("Manuels", 2, 5_000, "606400")]), t(10, 10)).await.unwrap().demande.id;
+    ent.cg_rattacher_demande_enveloppe_a(c.etab, prof, PROF, id, &RattacherDemandeBody { demande_id: d1 }).await.unwrap();
+    ent.cg_soumettre_demande_a(c.etab, prof, PROF, d1, &SoumettreDemandeBody::default(), t(10, 11)).await.unwrap();
+    let d2 = ent.cg_creer_demande_a(c.etab, prof, PROF, &demande("Atlas", vec![ligne("Atlas", 1, 1_000, "606400")]), t(10, 12)).await.unwrap().demande.id;
+    ent.cg_rattacher_demande_enveloppe_a(c.etab, prof, PROF, id, &RattacherDemandeBody { demande_id: d2 }).await.unwrap();
+    en_conflit(ent.cg_soumettre_demande_a(c.etab, prof, PROF, d2, &SoumettreDemandeBody::default(), t(10, 13)).await);
+
+    // Dépassement : demandé par le responsable, autorisé par la direction, jamais par soi-même.
+    ent.cg_demander_depassement_a(c.etab, prof, PROF, id, &DepassementEnveloppeBody { poste: "Manuels".into(), montant_centimes: 1_200, motif: "Atlas manquant".into() }, t(10, 14)).await.unwrap();
+    let vu = ent.cg_enveloppes_a(c.etab, c.dir, DIR, None).await.unwrap();
+    let dep = vu.enveloppes[0].depassements[0].id;
+    assert!(vu.peut_decider);
+    interdit(ent.cg_decider_depassement_a(c.etab, prof, PROF, dep, &DeciderDepassementBody { accorde: true }, t(10, 15)).await);
+    ent.cg_decider_depassement_a(c.etab, c.dir, DIR, dep, &DeciderDepassementBody { accorde: true }, t(10, 15)).await.unwrap();
+    en_conflit(ent.cg_decider_depassement_a(c.etab, c.dir, DIR, dep, &DeciderDepassementBody { accorde: false }, t(10, 15)).await);
+    ent.cg_soumettre_demande_a(c.etab, prof, PROF, d2, &SoumettreDemandeBody::default(), t(10, 16)).await.unwrap();
+
+    // Virement dans son enveloppe : jamais plus que le poste de départ.
+    let virer = |m: i64| VirementEnveloppeBody {
+        source_enveloppe_id: id,
+        source_poste: "Sorties".into(),
+        cible_enveloppe_id: id,
+        cible_poste: "Manuels".into(),
+        montant_centimes: m,
+        motif: "Sortie annulée".into(),
+    };
+    en_conflit(ent.cg_virer_enveloppe_a(c.etab, prof, PROF, &virer(2_001), t(10, 17)).await);
+    ent.cg_virer_enveloppe_a(c.etab, prof, PROF, &virer(2_000), t(10, 17)).await.unwrap();
+    let vu = ent.cg_enveloppes_a(c.etab, prof, PROF, None).await.unwrap();
+    let e = &vu.enveloppes[0];
+    assert_eq!((e.credits_centimes, e.engage_centimes, e.disponible_centimes), (13_200, 13_200, 0));
+
+    // Scénario sur un brouillon (décision modificative) et document du conseil.
+    let b = ent
+        .cg_creer_budget_a(c.etab, c.dir, DIR, &CreerBudgetBody { exercice_id: c.exercice, libelle: "DM 1".into(), partir_du_realise_precedent: false }, t(11, 9))
+        .await
+        .unwrap();
+    invalide(ent.cg_budget_variation_a(c.etab, c.dir, DIR, b.id, &VariationBudgetBody { charges_bp: 20_000, produits_bp: 0 }, t(11, 10)).await);
+    let v = ent.cg_budget_variation_a(c.etab, c.dir, DIR, b.id, &VariationBudgetBody { charges_bp: 250, produits_bp: 0 }, t(11, 10)).await.unwrap();
+    assert_eq!(v.lignes[0].montant_centimes, 102_500);
+    let f = ent.cg_budget_presentation_a(c.etab, c.dir, DIR, b.id, t(11, 11)).await.unwrap();
+    assert!(crate::droits_remise::base64_decoder(&f.contenu_base64).unwrap().starts_with(b"%PDF"));
+}

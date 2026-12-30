@@ -437,6 +437,92 @@ impl ApiClient {
             .await
     }
 
+    /// `POST /comptabilite/budgets/{id}/variation` : scénario sur un brouillon.
+    pub async fn cg_varier_budget(
+        &self,
+        id: Uuid,
+        b: &VariationBudgetBody,
+    ) -> Result<BudgetDetailDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/budgets/{id}/variation"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/budgets/{id}/presentation` : le document PDF du conseil.
+    pub async fn cg_presentation_budget(&self, id: Uuid) -> Result<FichierBudgetDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/comptabilite/budgets/{id}/presentation"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/enveloppes` : celles du dernier exercice ouvert.
+    pub async fn cg_enveloppes(&self) -> Result<EnveloppesDto, ApiError> {
+        self.appel(Methode::Get, "/comptabilite/enveloppes", None)
+            .await
+    }
+
+    pub async fn cg_creer_enveloppe(
+        &self,
+        b: &CreerEnveloppeBody,
+    ) -> Result<EnveloppesDto, ApiError> {
+        self.appel(Methode::Post, "/comptabilite/enveloppes", Some(corps(b)?))
+            .await
+    }
+
+    pub async fn cg_virer_enveloppe(&self, b: &VirementEnveloppeBody) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            "/comptabilite/enveloppes/virements",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn cg_rattacher_demande_enveloppe(
+        &self,
+        id: Uuid,
+        b: &RattacherDemandeBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/enveloppes/{id}/demandes"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn cg_demander_depassement(
+        &self,
+        id: Uuid,
+        b: &DepassementEnveloppeBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/enveloppes/{id}/depassements"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn cg_decider_depassement(
+        &self,
+        id: Uuid,
+        b: &DeciderDepassementBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/enveloppes/depassements/{id}/decision"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
     /// `GET /comptabilite/budgets/{id}`.
     pub async fn cg_budget(&self, id: Uuid) -> Result<BudgetDetailDto, ApiError> {
         self.appel(Methode::Get, &format!("/comptabilite/budgets/{id}"), None)

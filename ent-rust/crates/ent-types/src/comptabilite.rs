@@ -1798,3 +1798,132 @@ pub struct LigneBalanceN1Body {
 pub struct BalanceN1Body {
     pub lignes: Vec<LigneBalanceN1Body>,
 }
+
+// --- CG2 : enveloppes par discipline et variation du budget ----------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PosteEnveloppeBody {
+    pub poste: String,
+    pub montant_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreerEnveloppeBody {
+    pub exercice_id: Uuid,
+    /// `pole`, `discipline`, `sejour` ou `projet`.
+    pub nature: String,
+    pub libelle: String,
+    #[serde(default)]
+    pub responsable_user_id: Option<Uuid>,
+    #[serde(default)]
+    pub membres: Vec<Uuid>,
+    pub postes: Vec<PosteEnveloppeBody>,
+}
+
+/// Virement entre deux postes, d'une même enveloppe (responsable) ou de deux (direction).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VirementEnveloppeBody {
+    pub source_enveloppe_id: Uuid,
+    pub source_poste: String,
+    pub cible_enveloppe_id: Uuid,
+    pub cible_poste: String,
+    pub montant_centimes: i64,
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DepassementEnveloppeBody {
+    pub poste: String,
+    pub montant_centimes: i64,
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PosteEnveloppeDto {
+    pub poste: String,
+    pub montant_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersonneEnveloppeDto {
+    pub user_id: Uuid,
+    pub nom: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnveloppeDto {
+    pub id: Uuid,
+    pub nature: String,
+    pub libelle: String,
+    pub responsable: Option<PersonneEnveloppeDto>,
+    pub membres: Vec<PersonneEnveloppeDto>,
+    pub postes: Vec<PosteEnveloppeDto>,
+    pub credits_centimes: i64,
+    pub engage_centimes: i64,
+    /// Négatif : dépassement.
+    pub disponible_centimes: i64,
+    /// Demandes d'achat rattachées (numéro d'objet, montant toutes taxes).
+    pub demandes: Vec<DemandeEnveloppeDto>,
+    pub est_responsable: bool,
+    /// Dépassements demandés, pas encore décidés.
+    pub depassements: Vec<DemandeDepassementDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DemandeDepassementDto {
+    pub id: Uuid,
+    pub poste: String,
+    pub montant_centimes: i64,
+    pub motif: String,
+    pub demandeur: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeciderDepassementBody {
+    pub accorde: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DemandeEnveloppeDto {
+    pub demande_id: Uuid,
+    pub objet: String,
+    pub etat: String,
+    pub montant_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnveloppesDto {
+    pub exercice_id: Option<Uuid>,
+    pub peut_creer: bool,
+    pub peut_decider: bool,
+    pub enveloppes: Vec<EnveloppeDto>,
+    /// Personnes désignables (pour qui peut créer des enveloppes).
+    pub possibles: Vec<PersonneEnveloppeDto>,
+    /// Demandes en cours de la personne, à rattacher.
+    pub mes_demandes: Vec<DemandeEnveloppeDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RattacherDemandeBody {
+    pub demande_id: Uuid,
+}
+
+/// Variation appliquée à un brouillon de budget, en points de base (250 = +2,5 %).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VariationBudgetBody {
+    pub charges_bp: i32,
+    pub produits_bp: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FichierBudgetDto {
+    pub nom: String,
+    pub contenu_base64: String,
+}

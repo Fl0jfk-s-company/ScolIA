@@ -9,6 +9,7 @@ mod catalogue;
 mod contrats;
 mod fournisseurs;
 pub(crate) mod modele;
+mod enveloppes;
 mod receptions;
 
 pub use achats::PageAchats;

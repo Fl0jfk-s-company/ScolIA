@@ -13,6 +13,7 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use super::modele::*;
+use super::enveloppes::Enveloppes;
 use super::receptions::{Denrees, SuiviReceptions};
 use super::ActionMotif;
 use crate::modules::finances::modele::euros;
@@ -90,6 +91,7 @@ pub fn PageAchats() -> impl IntoView {
             Some(Ok(None)) => ().into_any(),
             Some(Ok(Some(d))) => view! { <DetailDemande detail=d ecriture=ecriture/> }.into_any(),
         }}
+        {move || (moteur.get().a("achats.demander") || moteur.get().a("budget.preparer") || moteur.get().a("budget.voter")).then(|| view! { <Enveloppes/> })}
         {move || (moteur.get().a("achats.commander") || moteur.get().a("achats.receptionner")).then(|| view! {
             <section aria-labelledby="ac-commandes">
                 <h2 id="ac-commandes" class="vs-section-titre">"Commandes"</h2>
@@ -108,6 +110,7 @@ pub fn PageAchats() -> impl IntoView {
             Some(Ok(None)) => ().into_any(),
             Some(Ok(Some(c))) => view! { <DetailCommande detail=c ecriture=ecriture/> }.into_any(),
         }}
+        {move || (moteur.get().a("achats.demander") || moteur.get().a("budget.preparer") || moteur.get().a("budget.voter")).then(|| view! { <Enveloppes/> })}
         {move || (moteur.get().a("achats.commander") || moteur.get().a("achats.receptionner")).then(|| view! {
             <SuiviReceptions/>
             <Denrees/>

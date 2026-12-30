@@ -156,6 +156,13 @@ pub fn routes() -> Router<AppState> {
         .route("/comptabilite/revision", get(dossier_revision))
         .route("/comptabilite/revision/preparer", post(preparer_revision))
         .route("/comptabilite/revision/viser", post(viser_revision))
+        .route("/comptabilite/budgets/{id}/variation", post(varier_budget))
+        .route("/comptabilite/budgets/{id}/presentation", get(presentation_budget))
+        .route("/comptabilite/enveloppes", get(enveloppes).post(creer_enveloppe))
+        .route("/comptabilite/enveloppes/virements", post(virer_enveloppe))
+        .route("/comptabilite/enveloppes/{id}/demandes", post(rattacher_demande))
+        .route("/comptabilite/enveloppes/{id}/depassements", post(demander_depassement))
+        .route("/comptabilite/enveloppes/depassements/{id}/decision", post(decider_depassement))
         .route("/comptabilite/budgets/{id}/proposer", post(proposer_budget))
         .route("/comptabilite/budgets/{id}/renvoyer", post(renvoyer_budget))
         .route("/comptabilite/budgets/{id}/voter", post(voter_budget))
@@ -983,6 +990,49 @@ async fn voter_budget(
             .await
             .map_err(map_db)?,
     ))
+}
+
+async fn varier_budget(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<VariationBudgetBody>) -> Res<Json<BudgetDetailDto>> {
+    Ok(Json(st.ent.cg_budget_variation_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now()).await.map_err(map_db)?))
+}
+
+async fn presentation_budget(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<FichierBudgetDto>> {
+    Ok(Json(st.ent.cg_budget_presentation_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now()).await.map_err(map_db)?))
+}
+
+// ── Enveloppes (lot CG2) ────────────────────────────────────────────────────────────────────────────────────────
+
+#[derive(Deserialize)]
+struct FiltreEnveloppes {
+    exercice: Option<Uuid>,
+}
+
+async fn enveloppes(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreEnveloppes>) -> Res<Json<EnveloppesDto>> {
+    Ok(Json(st.ent.cg_enveloppes_a(s.etablissement_id, s.user_id, &s.role, f.exercice).await.map_err(map_db)?))
+}
+
+async fn creer_enveloppe(State(st): State<AppState>, s: EntSession, Json(b): Json<CreerEnveloppeBody>) -> Res<Json<EnveloppesDto>> {
+    Ok(Json(st.ent.cg_creer_enveloppe_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now()).await.map_err(map_db)?))
+}
+
+async fn virer_enveloppe(State(st): State<AppState>, s: EntSession, Json(b): Json<VirementEnveloppeBody>) -> Res<Json<()>> {
+    st.ent.cg_virer_enveloppe_a(s.etablissement_id, s.user_id, &s.role, &b, Utc::now()).await.map_err(map_db)?;
+    Ok(Json(()))
+}
+
+async fn rattacher_demande(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<RattacherDemandeBody>) -> Res<Json<()>> {
+    st.ent.cg_rattacher_demande_enveloppe_a(s.etablissement_id, s.user_id, &s.role, id, &b).await.map_err(map_db)?;
+    Ok(Json(()))
+}
+
+async fn demander_depassement(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<DepassementEnveloppeBody>) -> Res<Json<()>> {
+    st.ent.cg_demander_depassement_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now()).await.map_err(map_db)?;
+    Ok(Json(()))
+}
+
+async fn decider_depassement(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<DeciderDepassementBody>) -> Res<Json<()>> {
+    st.ent.cg_decider_depassement_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now()).await.map_err(map_db)?;
+    Ok(Json(()))
 }
 
 // ── Trésorerie (lot CG7b) ───────────────────────────────────────────────────────────────────────────────────────
