@@ -65,6 +65,8 @@ pub fn PageRetards() -> impl IntoView {
         repetes.refetch();
     }));
     let billet = RwSignal::new(None::<RetardVue>);
+    // Qui pose les billets sans vérifier l'appel (infirmerie) n'a pas les listes : on ne les montre pas.
+    let droits = crate::noyau::coquille::use_droits_moteur();
     view! {
         <Title text="Retards et billets d'entrée"/>
         {move || billet.get().map(|r| view! { <BilletImprimable retard=r on_fermer=Callback::new(move |_| billet.set(None))/> })}
@@ -78,33 +80,35 @@ pub fn PageRetards() -> impl IntoView {
         <RetourEcriture ecriture=ecriture/>
         <FormulaireBillet ecriture=ecriture/>
         <FormulaireLot ecriture=ecriture/>
-        <section class="ra-section" aria-labelledby="ret-jour">
-            <h2 id="ret-jour" class="vs-section-titre">"Retards du jour"</h2>
-            {move || match liste.get() {
-                None => view! { <Squelette lignes=3 libelle="Chargement des retards…"/> }.into_any(),
-                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
-                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun retard" message="Aucun retard enregistré aujourd'hui."/> }.into_any(),
-                Some(Ok(l)) => view! {
-                    <ul class="jvs-liste">
-                        {l.into_iter().map(|r| view! { <LigneRetard retard=r ecriture=ecriture billet_choisi=billet/> }).collect_view()}
-                    </ul>
-                }.into_any(),
-            }}
-        </section>
-        <section class="ra-section" aria-labelledby="ret-repetes">
-            <h2 id="ret-repetes" class="vs-section-titre">"Retards répétés (3 retards ou plus sur 30 jours)"</h2>
-            <p class="texte-attenue">
-                "Seuls les retards comptés (billets d'entrée) entrent ici ; les retards collectifs de transport et les retards annulés n'y figurent pas."
-            </p>
-            {move || match repetes.get() {
-                None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
-                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| repetes.refetch())/> }.into_any(),
-                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Personne à signaler" message="Aucun élève n'atteint le seuil."/> }.into_any(),
-                Some(Ok(l)) => view! {
-                    <ul class="jvs-liste">{l.into_iter().map(ligne_repetes).collect_view()}</ul>
-                }.into_any(),
-            }}
-        </section>
+        <Show when=move || droits.with(|d| d.a("appel.verifier"))>
+            <section class="ra-section" aria-labelledby="ret-jour">
+                <h2 id="ret-jour" class="vs-section-titre">"Retards du jour"</h2>
+                {move || match liste.get() {
+                    None => view! { <Squelette lignes=3 libelle="Chargement des retards…"/> }.into_any(),
+                    Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                    Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun retard" message="Aucun retard enregistré aujourd'hui."/> }.into_any(),
+                    Some(Ok(l)) => view! {
+                        <ul class="jvs-liste">
+                            {l.into_iter().map(|r| view! { <LigneRetard retard=r ecriture=ecriture billet_choisi=billet/> }).collect_view()}
+                        </ul>
+                    }.into_any(),
+                }}
+            </section>
+            <section class="ra-section" aria-labelledby="ret-repetes">
+                <h2 id="ret-repetes" class="vs-section-titre">"Retards répétés (3 retards ou plus sur 30 jours)"</h2>
+                <p class="texte-attenue">
+                    "Seuls les retards comptés (billets d'entrée) entrent ici ; les retards collectifs de transport et les retards annulés n'y figurent pas."
+                </p>
+                {move || match repetes.get() {
+                    None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+                    Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| repetes.refetch())/> }.into_any(),
+                    Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Personne à signaler" message="Aucun élève n'atteint le seuil."/> }.into_any(),
+                    Some(Ok(l)) => view! {
+                        <ul class="jvs-liste">{l.into_iter().map(ligne_repetes).collect_view()}</ul>
+                    }.into_any(),
+                }}
+            </section>
+        </Show>
         </div>
     }
 }

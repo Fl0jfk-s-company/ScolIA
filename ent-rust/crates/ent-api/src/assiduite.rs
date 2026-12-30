@@ -45,6 +45,7 @@ pub fn routes() -> Router<AppState> {
         .route("/assiduite/regle-en-vigueur", get(regle_en_vigueur))
         .route("/assiduite/activites-appelees", get(activites).put(definir_activite))
         // Appel v2 (AS2)
+        .route("/appels/preparation", get(preparer_appels))
         .route("/appels/activites", post(ouvrir_activite))
         .route("/appels/{id}/v2", get(appel_v2))
         .route("/appels/{id}/v2/lignes", post(pointer))
@@ -431,4 +432,9 @@ async fn rectifications(State(state): State<AppState>, session: EntSession, Path
 
 async fn rectification_vue(State(state): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
     state.ent.rectification_vue_for_actor(session.etablissement_id, session.user_id, &session.role, id).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+/// Listes des séances du jour, à garder sur le téléphone pour l'appel sans réseau.
+async fn preparer_appels(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ent_db::assiduite_as10::AppelPrepare>>> {
+    st.ent.appels_a_preparer_for_actor(s.etablissement_id, s.user_id, &s.role).await.map(Json).map_err(map_db)
 }

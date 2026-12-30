@@ -111,3 +111,36 @@ async fn as10_lot_idempotent_conflits_et_decision() {
     let vieux = ent.appel_lot_hors_ligne_for_actor(etab, appel, cpe, "cpe", lot(vec![op(c.eleve_id, "present", None)])).await.unwrap();
     assert_eq!((vieux.resultats[0].resultat.as_str(), vieux.resultats[0].raison_code.as_deref()), ("refusee", Some("trop_ancienne")));
 }
+
+#[tokio::test]
+async fn as10_preparation_du_jour_sans_ouvrir_d_appel() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let etab = cast.etablissement_id;
+    let prof = cast.prof.user_id;
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let c = ent.seed_creneau_du_jour(etab, "4B", "AS10 prépa", prof, jour, t(10, 0), t(11, 0), None).await.expect("créneau").id;
+
+    let listes = ent.appels_a_preparer_for_actor(etab, prof, "prof").await.unwrap();
+    let mien = listes.iter().find(|l| l.creneau_id == c).expect("ma séance du jour");
+    assert!(mien.eleves.len() >= 3 && mien.eleves.iter().all(|e| !e.eleve_label.is_empty()));
+
+    // Un autre professeur ne reçoit pas cette liste ; une famille est refusée.
+    let autres = ent.appels_a_preparer_for_actor(etab, cast.profs[1].user_id, "prof").await.unwrap();
+    assert!(autres.iter().all(|l| l.creneau_id != c));
+    assert!(matches!(ent.appels_a_preparer_for_actor(etab, cast.parent_lea.user_id, "parent").await, Err(EntDbError::Forbidden)));
+
+    // Préparer n'ouvre rien : aucun appel n'existe tant que le professeur ne l'a pas demandé.
+    assert!(ent.appels.get_by_creneau_jour(etab, c, jour).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn as10_validation_hors_ligne_tous_presents() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let etab = cast.etablissement_id;
+    let prof = cast.prof.user_id;
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let appel = appel_ouvert(&ent, &cast, jour).await;
+    let lot = LotHorsLigne { operations: Vec::new(), valider: Some(ValiderLot { confirme_non_pointes: false }) };
+    let r = ent.appel_lot_hors_ligne_for_actor(etab, appel, prof, "prof", lot).await.unwrap();
+    assert!(r.valide && r.resultats.is_empty());
+}

@@ -61,4 +61,31 @@ class AppelHorsLigneTest {
         assertEquals(0, copie.nbEnAttente())
         assertEquals("1 geste envoyé : 1 refusé.", AppelHorsLigne.libelleBilan(BilanLot(1, 0, 1, false)))
     }
+
+    @Test
+    fun la_feuille_preparee_s_ouvre_sans_reseau_et_la_validation_attend_le_retour() {
+        val j = journal()
+        val p = AppelPrepare("c1", "2026-10-12", "08:00:00", "09:00:00", "4B", "EPS", null, listOf(ElevePrepare("e1", "Léa Martin"), ElevePrepare("e2", "Tom Petit")))
+        val id = AppelHorsLigne.idLocal("c1", "2026-10-12")
+        assertEquals(true, AppelHorsLigne.estLocal(id))
+        assertEquals(listOf("present", "present"), AppelHorsLigne.appelLocal(p, j).lignes.map { it.etat })
+
+        // Tous présents : la validation seule est gardée, et le lot part même sans geste.
+        j.demanderValidation(id)
+        assertEquals(1, j.nbEnAttente())
+        assertEquals(emptyList(), assertNotNull(j.corps(id)).operations)
+        assertNotNull(assertNotNull(j.corps(id)).valider)
+
+        j.noter(id, "e2", "absent", null)
+        assertEquals(listOf("present", "absent"), AppelHorsLigne.appelLocal(p, j).lignes.map { it.etat })
+
+        // Le journal survit au redémarrage, puis passe sous l'identifiant du serveur.
+        val relu = journal()
+        relu.importer(j.exporter())
+        relu.renommer(id, "a9")
+        assertEquals(listOf("a9"), relu.appelsEnAttente())
+        assertEquals(true, relu.validationDemandee("a9"))
+        relu.appliquerReponse("a9", ReponseLotAppel(listOf(ResultatOperationAppel(relu.enAttente("a9").first().operationId, "appliquee")), valide = true))
+        assertEquals(0, relu.nbEnAttente())
+    }
 }

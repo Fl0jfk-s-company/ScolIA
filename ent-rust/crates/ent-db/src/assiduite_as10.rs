@@ -153,10 +153,67 @@ fn resultat_de(d: &Decision) -> (&'static str, Option<&'static str>) {
     }
 }
 
+/// Liste d'une séance du jour, gardée sur le téléphone pour faire l'appel sans réseau (gymnase, sortie).
+/// Minimisation (R-AS32) : noms des élèves seuls, et seulement les séances de la personne, pour aujourd'hui.
+#[derive(Debug, Clone, Serialize)]
+pub struct AppelPrepare {
+    pub creneau_id: Uuid,
+    pub jour: NaiveDate,
+    pub heure_debut: String,
+    pub heure_fin: String,
+    pub classe: String,
+    pub matiere_libelle: String,
+    pub salle: Option<String>,
+    pub eleves: Vec<ElevePrepare>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ElevePrepare {
+    pub eleve_id: Uuid,
+    pub eleve_label: String,
+}
+
 impl PgEnt {
+    /// Séances du jour de la personne (titulaire ou remplaçante) avec leur effectif, sans ouvrir aucun appel :
+    /// l'appel ne s'ouvre qu'au retour du réseau, avec le lot.
+    pub async fn appels_a_preparer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<AppelPrepare>, EntDbError> {
+        if !self.droits_appel(etab, acteur, role).await?.faire {
+            return Err(EntDbError::Forbidden);
+        }
+        let jour = self.aujourdhui_etablissement(etab).await?;
+        let mut creneaux = self.list_mes_creneaux(etab, acteur, role, jour).await?;
+        creneaux = self.filtrer_creneaux_semaine_ab(etab, jour, creneaux).await?;
+        creneaux.sort_by_key(|c| (c.heure_debut, c.id));
+        let mut out = Vec::new();
+        for c in creneaux {
+            let exception = self.edt.get_exception(etab, c.id, jour).await?;
+            if Self::autoriser_acteur_appel(&c, exception.as_ref(), acteur, false).is_err() {
+                continue;
+            }
+            let effectif = self.effectif_cours(&c, jour, acteur, false).await?;
+            let ids: Vec<Uuid> = effectif.iter().map(|e| e.id).collect();
+            let noms = self.eleve_labels(etab, &ids).await?;
+            out.push(AppelPrepare {
+                creneau_id: c.id,
+                jour,
+                heure_debut: c.heure_debut.format("%H:%M:%S").to_string(),
+                heure_fin: c.heure_fin.format("%H:%M:%S").to_string(),
+                classe: c.classe,
+                matiere_libelle: c.matiere_libelle,
+                salle: c.salle,
+                eleves: ids
+                    .into_iter()
+                    .map(|id| ElevePrepare { eleve_id: id, eleve_label: noms.get(&id).cloned().unwrap_or_default() })
+                    .collect(),
+            });
+        }
+        Ok(out)
+    }
+
     /// Reçoit un lot d'opérations d'appel hors ligne. Droit : pointer cet appel (relu ici).
     pub async fn appel_lot_hors_ligne_for_actor(&self, etab: Uuid, appel_id: Uuid, acteur: Uuid, role: &str, lot: LotHorsLigne) -> Result<ReponseLot, EntDbError> {
-        if lot.operations.is_empty() || lot.operations.len() > MAX_OPERATIONS {
+        // « Appel fait » hors ligne sans aucun geste (tous présents) : le lot ne porte que la validation.
+        if (lot.operations.is_empty() && lot.valider.is_none()) || lot.operations.len() > MAX_OPERATIONS {
             return Err(EntDbError::SaisieInvalide("lot d'opérations vide ou trop grand"));
         }
         // Droits relus à la réception : refus du lot entier (R-AS9).
