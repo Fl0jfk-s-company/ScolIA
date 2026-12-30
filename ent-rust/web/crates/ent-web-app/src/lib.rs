@@ -522,6 +522,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("imports/reprise") view=modules::reprise_fichiers::PageReprise/>
                     <Route path=path!("imports/agenda") view=modules::echanges_ecrans::PageImportAgenda/>
                     <Route path=path!("exports/officiels") view=modules::echanges_ecrans::PageExportsOfficiels/>
+                    <Route path=path!("imports/suivi") view=modules::echanges_suivi::PageSuiviEchanges/>
                     <Route path=path!("imports/sts") view=modules::import_sts::PageImportSts/>
                     <Route path=path!("imports/sts-agents") view=modules::import_sts_agents::PageImportStsAgents/>
                     <Route path=path!("apprentissage/contrats") view=modules::apprentissage_contrats::PageApprentissageContrats/>
@@ -820,6 +821,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("plans-apurement") view=modules::plans_apurement::PagePlansApurement/>
                         <Route path=path!("pilotage-paiements") view=modules::pilotage_paiements::PagePilotagePaiements/>
                         <Route path=path!("surendettement") view=modules::surendettement::PageSurendettement/>
+                        <Route path=path!("recours-cosignataires") view=modules::recours_cosignataires::PageRecoursCosignataires/>
                         // Socle 30 : assistant IA (reformuler un texte) et réglages de l'établissement.
                         <Route path=path!("assistant") view=modules::ia::PageAssistant/>
                         <Route path=path!("assistant/absence") view=modules::ia::PageAbsenceIa/>

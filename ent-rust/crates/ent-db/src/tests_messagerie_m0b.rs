@@ -259,7 +259,7 @@ async fn m0b_d21_fil_d_eleve_illisible_des_professeurs() {
     // Témoins : son auteur, la CPE et la direction (rôles réservés) le lisent.
     assert!(lit(&ent, etab, chloe, Role::Eleve, fil.id).await, "témoin : l'élève");
     assert!(lit(&ent, etab, cpe, Role::Cpe, fil.id).await, "témoin : la CPE");
-    assert!(lit(&ent, etab, dir, Role::Direction, fil.id).await, "témoin : la direction");
+    assert!(!lit(&ent, etab, dir, Role::Direction, fil.id).await, "direction non membre : supervision motivée seulement");
     // Attaque : le professeur ne le lit ni ne l'écrit, ne le voit pas dans sa boîte.
     assert!(!lit(&ent, etab, prof, Role::Prof, fil.id).await, "D21 : lecture par un professeur");
     assert!(!ecrit(&ent, etab, prof, Role::Prof, fil.id, "Je peux aider").await);
@@ -1154,7 +1154,9 @@ async fn m0b_d15_accuse_pose_par_le_destinataire_seulement() {
             compter(ent, "SELECT count(*) FROM ent_msg_accuse WHERE etablissement_id = $1 AND message_id = $2", etab, message).await
         }
     };
-    // Attaque : la direction ouvre le fil sans y avoir écrit : aucun accusé sur le message de Lily.
+    // La direction, non membre, n'ouvre pas le fil (M10) ; membre sans avoir écrit, sa lecture ne pose pas d'accusé.
+    assert!(!lit(&ent, etab, dir, Role::Direction, fil.id).await);
+    crate::tests_messagerie_m0a::membre(&ent, etab, dir, fil.id).await;
     assert!(lit(&ent, etab, dir, Role::Direction, fil.id).await);
     assert_eq!(accuses(msg_lily).await, 0, "D15 : un lecteur de supervision pose un accusé");
     // Témoin : la CPE, qui participe, lit le message de la famille : accusé posé.

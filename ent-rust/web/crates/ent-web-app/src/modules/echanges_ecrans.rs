@@ -85,6 +85,7 @@ pub fn PageImportEleves() -> impl IntoView {
             titre="Importer des élèves depuis un tableur".to_string()
             sous_titre="Rien n'est enregistré avant votre validation : vous voyez d'abord ce qui sera créé, ce qui existe déjà et ce qui est rejeté.".to_string()
         />
+        <p><a href=crate::modules::echanges_suivi::ADRESSE_SUIVI_ECHANGES>"Suivi des échanges : alertes, comparaisons, disparus"</a></p>
         <Personnel><ImportCsv/><crate::modules::import_eleves::Depot/></Personnel>
     }
 }
@@ -288,7 +289,7 @@ fn GardeFou(lot: uuid::Uuid, ecriture: Ecriture) -> impl IntoView {
         {move || droits.get().gerer_securite.then(|| view! {
             <details>
                 <summary>"Le garde-fou a bloqué ce fichier ?"</summary>
-                <p>"Un fichier qui changerait ou ferait disparaître plus d'un élève sur cinq est bloqué. Levez le blocage seulement après avoir vérifié qu'il s'agit du bon fichier (passkey de moins de 15 minutes)."</p>
+                <p>"Un fichier qui changerait ou ferait disparaître plus que le seuil réglé (un sur cinq par défaut) est bloqué. Levez le blocage seulement après avoir vérifié qu'il s'agit du bon fichier (passkey de moins de 15 minutes)."</p>
                 <ChampTexte id="garde-motif" libelle="Motif" valeur=motif/>
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
                     session::client().lever_garde_fou(lot, &motif.get_untracked()).await?;
@@ -683,6 +684,7 @@ fn Exports() -> impl IntoView {
             <p><a href=ent_web_api::lien_export_sds() rel="external">"Télécharger l'annuaire Microsoft School Data Sync v2.1 (ZIP)"</a></p>
             <p><a href=ent_web_api::lien_export_apple() rel="external">"Télécharger les modèles CSV d'Apple School Manager (ZIP)"</a></p>
         </section>
+        <p><a href=crate::modules::echanges_suivi::ADRESSE_SUIVI_ECHANGES>"Effectifs datés, registre des élèves et dossier de transfert"</a></p>
         <Reversibilite/>
         <FluxDeDonnees/>
         <section class="fgc-section" aria-labelledby="exp-registre">

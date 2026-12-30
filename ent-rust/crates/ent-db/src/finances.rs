@@ -3890,8 +3890,11 @@ pub(crate) async fn comptes_payeurs(
     foyer: Uuid,
 ) -> Result<Vec<Uuid>, EntDbError> {
     let rows: Vec<(Uuid,)> = sqlx::query_as(
-        "SELECT DISTINCT user_id FROM ent_fin_payeur_compte
-          WHERE etablissement_id = $1 AND foyer_id = $2 AND user_id IS NOT NULL",
+        // Un payeur dont le décès est constaté (CF-98) ne reçoit plus rien.
+        "SELECT DISTINCT user_id FROM ent_fin_payeur_compte v
+          WHERE v.etablissement_id = $1 AND v.foyer_id = $2 AND v.user_id IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM ent_pay_cosignataire_deces d
+                             WHERE d.etablissement_id = $1 AND d.personne_id = v.personne_id)",
     )
     .bind(etab)
     .bind(foyer)

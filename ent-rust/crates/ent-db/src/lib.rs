@@ -1136,6 +1136,7 @@ pub mod echanges_memoire;
 pub mod echanges_moteur;
 pub mod echanges_ecrans;
 pub mod echanges_securite;
+pub mod echanges_suivi;
 mod finances_cohabitation;
 mod finances_documents;
 mod finances_contestations;
@@ -1212,6 +1213,7 @@ pub mod acces;
 pub mod paiements_banque;
 pub mod paiements_pilotage;
 pub mod paiements_public;
+pub mod paiements_recours;
 pub mod paiements_surendettement;
 pub mod bourses_versements;
 pub mod paiements_mandats;
@@ -1999,6 +2001,8 @@ mod tests_controle_remboursements;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p6bc;
 #[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p13_recours;
+#[cfg(all(test, feature = "labo"))]
 mod tests_periscolaire;
 #[cfg(all(test, feature = "labo"))]
 mod tests_periscolaire_suites;
@@ -2122,6 +2126,8 @@ mod tests_partenariats;
 mod tests_inscriptions;
 #[cfg(all(test, feature = "labo"))]
 mod tests_echanges_ecrans;
+#[cfg(all(test, feature = "labo"))]
+mod tests_echanges_suivi;
 #[cfg(all(test, feature = "labo"))]
 mod tests_imports_epreuves_familles;
 #[cfg(all(test, feature = "labo"))]

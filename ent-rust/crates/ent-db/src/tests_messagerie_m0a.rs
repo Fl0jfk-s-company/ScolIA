@@ -93,6 +93,24 @@ async fn ecrit(ent: &PgEnt, etab: Uuid, user: Uuid, role: Role, fil: Uuid) -> bo
     }
 }
 
+/// Fait entrer un membre de l'établissement dans un fil (la direction ne lit que les fils dont elle est membre, M10).
+pub(crate) async fn membre(ent: &PgEnt, etab: Uuid, user: Uuid, fil: Uuid) {
+    let n = sqlx::query(
+        "INSERT INTO ent_msg_participant (id, etablissement_id, fil_id, personne_id, cote, qualite, raison)
+         SELECT $1, $2, $3, p.id, 'etablissement', 'ajoute', 'equipe' FROM ent_personne p
+          WHERE p.etablissement_id = $2 AND p.user_id = $4",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(fil)
+    .bind(user)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap()
+    .rows_affected();
+    assert_eq!(n, 1, "fiche de personne attendue pour le membre ajouté");
+}
+
 /// Interdiction de communication en cours visant le responsable `parent` pour `eleve`.
 pub(crate) async fn poser_interdiction(
     ent: &PgEnt,
@@ -486,11 +504,9 @@ async fn m0a_d2_le_personnel_qui_suit_l_eleve_ne_lit_pas_les_fils_prives_ni_les_
         )
         .await
         .unwrap();
-    for (u, r) in [
-        (dir, Role::Direction),
-        (cpe, Role::Cpe),
-        (adm, Role::Administratif),
-    ] {
+    // La direction n'en est pas membre : elle n'y accède que par la supervision motivée (M10).
+    assert!(!lit(&ent, etab, dir, Role::Direction, prive.id).await, "fil privé lu par la direction sans supervision");
+    for (u, r) in [(cpe, Role::Cpe), (adm, Role::Administratif)] {
         assert!(
             lit(&ent, etab, u, r, prive.id).await,
             "{r:?} doit lire le fil privé"
@@ -673,8 +689,8 @@ async fn m0a_d3_l_eleve_ne_lit_ni_ecrit_dans_les_fils_aux_responsables_et_ses_pa
         "témoin : l'élève lit son fil"
     );
     assert!(
-        lit(&ent, etab, dir, Role::Direction, fil_eleve.id).await,
-        "témoin : la direction lit"
+        !lit(&ent, etab, dir, Role::Direction, fil_eleve.id).await,
+        "la direction, non membre, ne lit que par supervision motivée"
     );
     assert!(
         !liste_contient(&ent, etab, lily, Role::Parent, fil_eleve.id).await,
@@ -888,6 +904,7 @@ async fn m0a_d6_ne_pas_solliciter_exclu_des_envois_mais_pas_de_ses_propres_fils(
         )
         .await
         .expect("la personne peut écrire à l'établissement");
+    membre(&ent, etab, dir, ouvert_par_elle.id).await;
     let t2 = Utc::now();
     assert!(ecrit(&ent, etab, dir, Role::Direction, ouvert_par_elle.id).await);
     let (_, _, push) = envois(&ent, etab, harry, t2).await;

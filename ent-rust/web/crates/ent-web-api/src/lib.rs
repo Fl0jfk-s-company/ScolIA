@@ -191,6 +191,8 @@ pub use inclusion::{
     SignatureVersionInclusion, VersionInclusion, VersionResumeInclusion,
 };
 mod echanges_ecrans;
+mod echanges_suivi;
+pub use echanges_suivi::{lien_export_effectifs, lien_export_registre_eleves};
 mod referentiels_globaux;
 pub use referentiels_globaux::{AdresseRef, CommuneRef};
 pub mod inclusion_dispositifs;
@@ -293,6 +295,7 @@ mod paiements_plans;
 mod paiements_porte_monnaie;
 mod paiements_prelevements;
 mod paiements_public;
+mod paiements_recours;
 mod paiements_recouvrement;
 mod paiements_reglement;
 mod paiements_rtransactions;

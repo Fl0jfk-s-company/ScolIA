@@ -31,6 +31,7 @@ mod personnels;
 mod paiements_banque;
 mod paiements_pilotage;
 mod paiements_public;
+mod paiements_recours;
 mod paiements_surendettement;
 mod personnels_delegations;
 mod paiements_caisse;
