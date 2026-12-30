@@ -279,17 +279,44 @@ public struct SeanceFamille: Decodable, Equatable, Identifiable, Sendable {
     public let heureFin: String
     /// `prevue` ou `annulee`.
     public let etat: String
+    public let seanceId: String?
+    public let absentAnnonce: Bool?
     public var id: String { jour + ":" + eleveId + ":" + activiteLibelle }
-    public init(eleveId: String, eleveLibelle: String = "", activiteLibelle: String, jour: String, heureDebut: String, heureFin: String, etat: String = "prevue") {
+    public init(eleveId: String, eleveLibelle: String = "", activiteLibelle: String, jour: String, heureDebut: String, heureFin: String, etat: String = "prevue", seanceId: String? = nil, absentAnnonce: Bool? = nil) {
         self.eleveId = eleveId; self.eleveLibelle = eleveLibelle; self.activiteLibelle = activiteLibelle
         self.jour = jour; self.heureDebut = heureDebut; self.heureFin = heureFin; self.etat = etat
+        self.seanceId = seanceId; self.absentAnnonce = absentAnnonce
+    }
+}
+
+/// Un avis de car du jour, visible de toutes les familles.
+public struct EtatTransport: Decodable, Hashable, Sendable {
+    public let ligneLibelle: String
+    public let nature: String
+    public let retardMinutes: Int?
+    public var libelle: String {
+        switch nature {
+        case "annulee": return "annulée"
+        case "retard": return "retard d'environ \(retardMinutes ?? 0) min"
+        case "greve": return "perturbée par une grève"
+        case "intemperies": return "perturbée par les intempéries"
+        case "deviation": return "déviée"
+        default: return "perturbation"
+        }
     }
 }
 
 public extension ApiClient {
+    func etatTransports() async throws -> [EtatTransport] { try await get("/famille/transports/jour") }
+
     func activitesFamille() async throws -> [ActiviteFamille] { try await get("/famille/periscolaire/activites") }
 
     func calendrierPeriscolaire() async throws -> [SeanceFamille] { try await get("/famille/periscolaire/calendrier") }
+
+    func annoncerAbsencePeriscolaire(_ seanceId: String, eleveId: String, absent: Bool, cle: String? = nil) async throws {
+        struct Corps: Encodable { let eleveId: String; let absent: Bool }
+        _ = try await envoyer("POST", "/famille/periscolaire/seances/\(seg(seanceId))/absence", corps: try Self.encodeur.encode(Corps(eleveId: eleveId, absent: absent)), cle: cle)
+    }
 
     func demanderInscription(_ activiteId: String, eleveId: String, cle: String? = nil) async throws -> InscriptionActivite {
         try await post("/famille/periscolaire/activites/\(seg(activiteId))/inscription", ["eleve_id": eleveId], cle: cle)

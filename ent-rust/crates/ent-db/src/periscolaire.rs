@@ -43,7 +43,8 @@ fn code_valide(c: &str) -> bool {
     !c.is_empty() && c.len() <= 40 && c.chars().all(|x| x.is_ascii_lowercase() || x.is_ascii_digit() || x == '_')
 }
 
-pub(crate) async fn journal_tx(conn: &mut PgConnection, etab: Uuid, eleve: Option<Uuid>, action: &str, libelle: &str, payload: Value, actor: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn journal_tx(conn: &mut PgConnection, etab: Uuid, eleve: Option<Uuid>, action: &str, libelle: &str, payload: Value, actor: impl Into<Option<Uuid>>) -> Result<(), EntDbError> {
+    let actor: Option<Uuid> = actor.into();
     sqlx::query(
         "INSERT INTO ent_journal_modif (id, etablissement_id, eleve_id, domaine, action, libelle, payload, visible_famille, actor_user_id, created_at)
          VALUES ($1, $2, $3, 'periscolaire', $4, $5, $6, false, $7, now())",
@@ -53,7 +54,8 @@ pub(crate) async fn journal_tx(conn: &mut PgConnection, etab: Uuid, eleve: Optio
     Ok(())
 }
 
-async fn publier_tx(conn: &mut PgConnection, etab: Uuid, type_name: &str, aggregate: AggregateKind, id: Uuid, eleve: Option<Uuid>, payload: Value, actor: Uuid) -> Result<(), EntDbError> {
+async fn publier_tx(conn: &mut PgConnection, etab: Uuid, type_name: &str, aggregate: AggregateKind, id: Uuid, eleve: Option<Uuid>, payload: Value, actor: impl Into<Option<Uuid>>) -> Result<(), EntDbError> {
+    let actor: Option<Uuid> = actor.into();
     conn.publier(MetierEventDraft {
         etablissement_id: etab,
         type_name: type_name.to_string(),
@@ -61,7 +63,7 @@ async fn publier_tx(conn: &mut PgConnection, etab: Uuid, type_name: &str, aggreg
         aggregate_id: id,
         eleve_id: eleve,
         payload,
-        actor_user_id: Some(actor.to_string()),
+        actor_user_id: actor.map(|a| a.to_string()),
     })
     .await?;
     Ok(())
@@ -234,6 +236,101 @@ impl PgEnt {
         Ok(dto)
     }
 
+    /// PSC-101 : modifier une activité. Les séances à venir qui ne tombent plus dans les jours ou la période sont
+    /// annulées, les familles des inscrits sont prévenues d'un changement de jours, d'horaire ou de lieu. Un nouveau
+    /// prix ne change jamais les lignes déjà créées pour les inscrits.
+    pub async fn modifier_activite_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid, b: &CreerActiviteBody) -> Result<ActiviteDto, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::PeriscolaireGerer).await?;
+        let libelle = b.libelle.trim();
+        if libelle.is_empty() || libelle.chars().count() > 100 {
+            return Err(invalide("Libellé invalide (100 caractères au plus)."));
+        }
+        if !jours_valides(&b.jours) || b.heure_fin <= b.heure_debut || b.au < b.du
+            || b.places.is_some_and(|p| !(1..=500).contains(&p)) || b.tarif_centimes.is_some_and(|t| !(0..=1_000_000).contains(&t))
+            || (b.au - b.du).num_days() > 400
+        {
+            return Err(invalide("Activité invalide (jours, heures, dates, places ou tarif)."));
+        }
+        let mut jours = b.jours.clone();
+        jours.sort_unstable();
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let a = activite_tx(&mut tx, etab, id, true).await?;
+        if a.etat == "annulee" {
+            return Err(conflit("Une activité annulée ne se modifie plus."));
+        }
+        if let Some(p) = b.places {
+            let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_per_inscription WHERE etablissement_id = $1 AND activite_id = $2 AND etat = 'inscrit'")
+                .bind(etab).bind(id).fetch_one(&mut *tx).await.map_err(db)?;
+            if i64::from(p) < n {
+                return Err(conflit("Il y a déjà plus d'inscrits que ce nombre de places."));
+            }
+        }
+        if let Some(r) = b.responsable_agent_id {
+            let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_agent WHERE etablissement_id = $1 AND id = $2)")
+                .bind(etab).bind(r).fetch_one(&mut *tx).await.map_err(db)?;
+            if !ok {
+                return Err(introuvable());
+            }
+        }
+        let change = a.jours != jours || a.heure_debut != b.heure_debut || a.heure_fin != b.heure_fin || a.site_id != b.site_id;
+        sqlx::query(
+            "UPDATE ent_per_activite SET libelle = $3, site_id = $4, responsable_agent_id = $5, places = $6, jours = $7,
+                    heure_debut = $8, heure_fin = $9, du = $10, au = $11, tarif_centimes = $12
+              WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab).bind(id).bind(libelle).bind(b.site_id).bind(b.responsable_agent_id).bind(b.places).bind(&jours)
+        .bind(b.heure_debut).bind(b.heure_fin).bind(b.du).bind(b.au).bind(b.tarif_centimes)
+        .execute(&mut *tx).await.map_err(ecriture)?;
+        let jour = aujourdhui_tx(&mut tx, etab).await?;
+        sqlx::query(
+            "UPDATE ent_per_seance SET etat = 'annulee', annulation_motif = 'autre'
+              WHERE etablissement_id = $1 AND activite_id = $2 AND etat = 'prevue' AND jour >= $3
+                AND (jour < $4 OR jour > $5 OR NOT (EXTRACT(ISODOW FROM jour)::smallint = ANY($6)))",
+        )
+        .bind(etab).bind(id).bind(jour).bind(b.du).bind(b.au).bind(&jours)
+        .execute(&mut *tx).await.map_err(ecriture)?;
+        if change {
+            let inscrits: Vec<(Uuid,)> = sqlx::query_as("SELECT eleve_id FROM ent_per_inscription WHERE etablissement_id = $1 AND activite_id = $2 AND etat <> 'retire'")
+                .bind(etab).bind(id).fetch_all(&mut *tx).await.map_err(db)?;
+            crate::periscolaire_suites::prevenir_familles_tx(
+                &mut tx, etab, &inscrits.iter().map(|x| x.0).collect::<Vec<_>>(), Uuid::new_v4(), "periscolaire.activite_modifiee",
+                "Activité modifiée", &format!("Les jours, les horaires ou le lieu de l'activité « {libelle} » ont changé."),
+            )
+            .await?;
+        }
+        journal_tx(&mut tx, etab, None, "activite_modifiee", "Activité modifiée", json!({ "activite_id": id }), actor).await?;
+        let a = activite_tx(&mut tx, etab, id, false).await?;
+        let dto = dto_activite_tx(&mut tx, etab, a).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(dto)
+    }
+
+    /// PSC-138 (tâche) : à la date de départ d'un élève, ses inscriptions et ses abonnements de car se ferment (plus
+    /// rien à facturer, la place se libère). Renvoie le nombre de fermetures.
+    pub async fn periscolaire_clore_departs_for_etab(&self, etab: Uuid) -> Result<usize, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let jour = aujourdhui_tx(&mut tx, etab).await?;
+        let inscriptions: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT i.id FROM ent_per_inscription i JOIN ent_eleve e ON e.etablissement_id = i.etablissement_id AND e.id = i.eleve_id
+              WHERE i.etablissement_id = $1 AND i.etat <> 'retire' AND e.date_sortie IS NOT NULL AND e.date_sortie <= $2",
+        )
+        .bind(etab).bind(jour).fetch_all(&mut *tx).await.map_err(db)?;
+        let cars = sqlx::query(
+            "UPDATE ent_transport_abonnement t SET au = greatest(t.du, e.date_sortie - 1), clos_le = now()
+               FROM ent_eleve e
+              WHERE t.etablissement_id = $1 AND e.etablissement_id = t.etablissement_id AND e.id = t.eleve_id
+                AND t.clos_le IS NULL AND e.date_sortie IS NOT NULL AND e.date_sortie <= $2",
+        )
+        .bind(etab).bind(jour).execute(&mut *tx).await.map_err(ecriture)?.rows_affected() as usize;
+        tx.commit().await.map_err(db)?;
+        let mut n = cars;
+        for id in inscriptions {
+            self.retirer_interne(etab, None, id, &RetirerBody { motif: "etablissement".to_string() }).await?;
+            n += 1;
+        }
+        Ok(n)
+    }
+
     pub async fn activites_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<ActiviteDto>, EntDbError> {
         self.exiger_personnels(etab, actor, role, Action::PeriscolaireLire).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -347,10 +444,11 @@ impl PgEnt {
     }
 
     /// Cœur du retrait, sans contrôle de droit (voir `inscrire_interne`).
-    pub(crate) async fn retirer_interne(&self, etab: Uuid, actor: Uuid, id: Uuid, b: &RetirerBody) -> Result<InscriptionDto, EntDbError> {
+    pub(crate) async fn retirer_interne(&self, etab: Uuid, actor: impl Into<Option<Uuid>>, id: Uuid, b: &RetirerBody) -> Result<InscriptionDto, EntDbError> {
         if !MOTIFS_RETRAIT.contains(&b.motif.as_str()) {
             return Err(invalide("Motif de retrait inconnu."));
         }
+        let actor: Option<Uuid> = actor.into();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l0 = inscription_tx(&mut tx, etab, id).await?;
         let a = activite_tx(&mut tx, etab, l0.activite_id, true).await?;
@@ -587,7 +685,8 @@ impl PgEnt {
             sqlx::query("UPDATE ent_per_seance SET etat = 'tenue', appel_par = $3, appel_le = now() WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab).bind(seance_id).bind(actor).execute(&mut *tx).await.map_err(ecriture)?;
         }
-        let payload = json!({ "seance_id": seance_id, "activite_id": activite_id, "presents": statuts.values().filter(|s| **s == "present").count() });
+        let absents = attendus.iter().filter(|e| statuts.get(*e).copied().unwrap_or("absent") == "absent").count();
+        let payload = json!({ "seance_id": seance_id, "activite_id": activite_id, "presents": statuts.values().filter(|s| **s == "present").count(), "absents": absents });
         journal_tx(&mut tx, etab, None, "activite_appel", "Appel d'une activité", payload.clone(), actor).await?;
         publier_tx(&mut tx, etab, types::ACTIVITE_APPEL_CLOTURE, AggregateKind::Periscolaire, activite_id, None, payload, actor).await?;
         let out = appel_tx(&mut tx, etab, seance_id).await?;

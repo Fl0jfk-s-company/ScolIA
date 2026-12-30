@@ -756,6 +756,8 @@ pub struct TerrainVueDto {
     pub nouvelle_heure_retour: Option<DateTime<Utc>>,
     pub avis_propose: bool,
     pub fait_le: DateTime<Utc>,
+    #[serde(default)]
+    pub avis_familles_le: Option<DateTime<Utc>>,
 }
 
 /// `GET /voyages/{id}/alerte-remise` : des nombres seulement, jamais un nom.

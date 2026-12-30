@@ -150,7 +150,80 @@ private struct DroitDe: View {
             }
             Text("L'heure limite et les règles sont celles de l'établissement : le serveur confirme chaque demande.").font(Academie.police(.footnote))
         }
+        JoursHabituels(modele: modele, eleveId: eleveId)
         PreferencesEtRemises(modele: modele, eleveId: eleveId, lundi: lundi)
+    }
+}
+
+private let joursCourts = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"]
+
+private func resumeJours(_ j: [Bool]) -> String {
+    let v = zip(joursCourts, j).filter(\.1).map(\.0).joined(separator: ", ")
+    return v.isEmpty ? "aucun jour" : v
+}
+
+/// RES-122 : les jours habituels, et la demande d'en changer à partir de lundi prochain (la restauration décide).
+private struct JoursHabituels: View {
+    let modele: AppModele
+    let eleveId: String
+    @State private var version = 0
+    @State private var message: String?
+
+    var body: some View {
+        Chargeur(modele: modele, cle: "jours-\(eleveId)#\(version)", charger: {
+            direct(try await ouvertSinon([JoursRepasEleve]()) { try await modele.client!.joursRepas(eleveId) })
+        }) { (services: [JoursRepasEleve], _) in
+            if let m = message { Text(m).font(Academie.police(.footnote)) }
+            ForEach(services, id: \.activiteId) { s in
+                ServiceDeRepas(modele: modele, eleveId: eleveId, service: s) { retour in
+                    message = retour ?? "Demande envoyée à la restauration."
+                    version += 1
+                }
+                .id("\(s.activiteId)#\(version)")
+            }
+        }
+    }
+}
+
+private struct ServiceDeRepas: View {
+    let modele: AppModele
+    let eleveId: String
+    let service: JoursRepasEleve
+    let termine: (String?) -> Void
+    @State private var choix: [Bool] = []
+    @State private var envoi = false
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Text("\(service.service) : \(resumeJours(service.jours))").font(Academie.police(.headline))
+            if let d = service.demande { Text("Demande en attente : \(resumeJours(d.jours)).").font(Academie.police(.footnote)) }
+            ForEach(Array(joursCourts.enumerated()), id: \.offset) { i, nom in
+                if i < service.ouverts.count && service.ouverts[i] && i < choix.count {
+                    Toggle(nom, isOn: $choix[i]).accessibilityIdentifier("jour-repas-\(service.activiteId)-\(i)")
+                }
+            }
+            if !choix.isEmpty && choix != service.jours {
+                Button("Demander à partir de lundi prochain") { demander() }
+                    .buttonStyle(.bordered).disabled(envoi)
+                    .accessibilityIdentifier("demande-jours-\(service.activiteId)")
+            }
+        }
+        .onAppear { if choix.isEmpty { choix = service.jours } }
+    }
+
+    private func demander() {
+        let lundiProchain = Restauration.ajouterJours(Restauration.lundi(Date()), 7)
+        let corps = DemandeJoursBody(activiteId: service.activiteId, jours: choix, aPartirDe: Restauration.iso(lundiProchain))
+        envoi = true
+        Task { @MainActor in
+            let erreur = await ecrireRepas(modele) {
+                try await modele.cles.executer("jours-repas:\(eleveId):\(corps.activiteId):\(corps.jours):\(corps.aPartirDe)") { k in
+                    try await modele.client!.demanderJoursRepas(eleveId, corps, cle: k)
+                }
+            }
+            envoi = false
+            termine(erreur)
+        }
     }
 }
 

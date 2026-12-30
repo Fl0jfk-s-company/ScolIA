@@ -242,6 +242,7 @@ pub struct SaisieReglages {
     pub honorabilite: bool,
     pub impression: bool,
     pub majeur: String,
+    pub familles_absence: bool,
 }
 
 impl SaisieReglages {
@@ -258,6 +259,7 @@ impl SaisieReglages {
             honorabilite: p.garde_honorabilite,
             impression: p.impression_presents,
             majeur: p.majeur_info_parents.clone(),
+            familles_absence: p.informer_familles_absence_nuit,
         }
     }
 }
@@ -306,6 +308,7 @@ pub fn composer_reglages(
         garde_honorabilite: Some(s.honorabilite),
         impression_presents: Some(s.impression),
         majeur_info_parents: Some(s.majeur.clone()),
+        informer_familles_absence_nuit: Some(s.familles_absence),
         rythme_defaut: None,
     })
 }
@@ -356,6 +359,7 @@ mod tests {
             garde_honorabilite: true,
             impression_presents: true,
             majeur_info_parents: "si_a_charge".into(),
+            informer_familles_absence_nuit: true,
             rythme_defaut: JoursRythmeDto {
                 dimanche: true,
                 lundi: true,

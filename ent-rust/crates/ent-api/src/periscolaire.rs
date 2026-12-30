@@ -20,6 +20,11 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/periscolaire/activites", get(activites).post(creer_activite))
         .route("/periscolaire/activites/{id}/etat", post(changer_etat))
+        .route("/periscolaire/activites/{id}", axum::routing::put(modifier_activite))
+        .route("/transports/abonnements/{id}/non-monte", post(non_monte))
+        .route("/famille/transports/jour", get(etat_transports))
+        .route("/periscolaire/purges", get(purges_apercu))
+        .route("/periscolaire/purges/{categorie}", post(purger))
         .route("/periscolaire/activites/{id}/inscriptions", get(inscriptions).post(inscrire))
         .route("/periscolaire/activites/{id}/seances", get(seances).post(generer_seances))
         .route("/periscolaire/inscriptions/{id}/autorisation", post(autoriser))
@@ -44,16 +49,39 @@ pub fn routes() -> Router<AppState> {
         .route("/periscolaire/eleves/{id}/attestation", get(attestation))
         .route("/periscolaire/eleves/{id}/attestation.pdf", get(attestation_pdf))
         .route("/periscolaire/seances/{id}/remise", post(remettre))
+        .route("/periscolaire/seances/{id}/depart", post(marquer_depart))
+        .route("/periscolaire/reglage-fin", get(reglage_fin).put(definir_reglage_fin))
         .route("/periscolaire/seances/{id}/suppleant", post(poser_suppleant))
         .route("/periscolaire/seances/{id}/remise/{eleve_id}", get(habilitees))
         .route("/famille/periscolaire/activites", get(activites_famille))
         .route("/famille/periscolaire/activites/{id}/inscription", post(demander_inscription))
         .route("/famille/periscolaire/inscriptions/{id}/retrait", post(retirer_famille))
         .route("/famille/periscolaire/calendrier", get(calendrier_famille))
+        .route("/famille/periscolaire/seances/{id}/absence", post(absence_famille))
 }
 
 async fn activites(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<ActiviteDto>>> {
     s.ent.activites_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+}
+
+async fn modifier_activite(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<CreerActiviteBody>) -> Res<Json<ActiviteDto>> {
+    s.ent.modifier_activite_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(Json).map_err(map_db)
+}
+
+async fn non_monte(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<NonMonteBody>) -> Res<StatusCode> {
+    s.ent.signaler_non_monte_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(|()| StatusCode::CREATED).map_err(map_db)
+}
+
+async fn etat_transports(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<EtatTransportDto>>> {
+    s.ent.etat_transports_famille_for_actor(se.etablissement_id, se.user_id).await.map(Json).map_err(map_db)
+}
+
+async fn purges_apercu(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<ent_types::internat_pilotage::PurgeInternatDto>>> {
+    s.ent.periscolaire_purges_apercu_a(se.etablissement_id, se.user_id, &se.role, chrono::Utc::now()).await.map(Json).map_err(map_db)
+}
+
+async fn purger(State(s): State<AppState>, se: EntSession, Path(categorie): Path<String>) -> Res<Json<ent_types::internat_pilotage::PurgeInternatDto>> {
+    s.ent.periscolaire_purger_a(se.etablissement_id, se.user_id, &se.role, &categorie, chrono::Utc::now()).await.map(Json).map_err(map_db)
 }
 
 async fn creer_activite(State(s): State<AppState>, se: EntSession, Json(b): Json<CreerActiviteBody>) -> Res<(StatusCode, Json<ActiviteDto>)> {
@@ -191,6 +219,18 @@ async fn remettre(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid
     s.ent.remettre_eleve_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(|d| (StatusCode::CREATED, Json(d))).map_err(map_db)
 }
 
+async fn marquer_depart(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<DepartBody>) -> Res<StatusCode> {
+    s.ent.marquer_depart_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(|()| StatusCode::CREATED).map_err(map_db)
+}
+
+async fn reglage_fin(State(s): State<AppState>, se: EntSession) -> Res<Json<ReglageFinDto>> {
+    s.ent.reglage_fin_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+}
+
+async fn definir_reglage_fin(State(s): State<AppState>, se: EntSession, Json(b): Json<ReglageFinDto>) -> Res<StatusCode> {
+    s.ent.definir_reglage_fin_for_actor(se.etablissement_id, se.user_id, &se.role, &b).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
 async fn poser_suppleant(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<PoserSuppleantBody>) -> Res<Json<SeanceDto>> {
     s.ent.poser_suppleant_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(Json).map_err(map_db)
 }
@@ -222,4 +262,8 @@ async fn poser_grille(State(s): State<AppState>, se: EntSession, Path(id): Path<
 
 async fn hors_cours(State(s): State<AppState>, se: EntSession, Query(q): Query<JourQuery>) -> Res<Json<HorsCoursDto>> {
     s.ent.hors_cours_for_actor(se.etablissement_id, se.user_id, &se.role, q.jour).await.map(Json).map_err(map_db)
+}
+
+async fn absence_famille(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<AbsenceFamilleBody>) -> Res<StatusCode> {
+    s.ent.absence_famille_for_actor(se.etablissement_id, se.user_id, id, &b).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
 }

@@ -33,7 +33,7 @@ fn invalide(msg: &'static str) -> EntDbError {
     EntDbError::Refus(RefusMetier::Invalide, msg)
 }
 
-fn db(e: sqlx::Error) -> EntDbError {
+pub(crate) fn db(e: sqlx::Error) -> EntDbError {
     EntDbError::Domain(crate::pg_err::map_sqlx("restauration_r1", e))
 }
 
@@ -877,6 +877,41 @@ impl PgEnt {
             });
         }
         Ok(v)
+    }
+
+    /// Pose les services attendus du régime (jamais un retrait) pour les élèves donnés, sans acteur (tâche système).
+    pub(crate) async fn repas_poser_selon_regime(&self, etab: Uuid, eleves: &[Uuid], date: NaiveDate) -> Result<usize, EntDbError> {
+        let choisis: HashSet<Uuid> = eleves.iter().copied().collect();
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let services: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT DISTINCT ON (kind) id, kind FROM ent_repas_activite
+              WHERE etablissement_id = $1 AND actif AND kind IN ('midi','soir') ORDER BY kind, code, id",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let mut n = 0;
+        for s in self.situations_regime(etab, date).await? {
+            if s.ecart.situation != "sans_jours" || !choisis.contains(&s.ecart.eleve_id) {
+                continue;
+            }
+            for (kind, j) in &s.a_poser {
+                let Some((activite_id, _)) = services.iter().find(|a| a.1 == *kind) else { continue };
+                self.poser_grille_repas(PoserGrilleRepas {
+                    etablissement_id: etab,
+                    eleve_id: s.ecart.eleve_id,
+                    activite_id: *activite_id,
+                    jours: JoursMasque { lun: j[0], mar: j[1], mer: j[2], jeu: j[3], ven: j[4], sam: j[5], dim: j[6] },
+                    date_debut: date,
+                    actor_user_id: None,
+                })
+                .await?;
+            }
+            n += 1;
+        }
+        Ok(n)
     }
 
     /// Les élèves dont les jours de repas ne vont pas avec leur régime (lecture seule).

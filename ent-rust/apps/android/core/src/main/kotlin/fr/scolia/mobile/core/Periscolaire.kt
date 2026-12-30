@@ -150,7 +150,32 @@ data class SeanceFamille(
     @SerialName("heure_fin") val heureFin: String,
     /** `prevue` ou `annulee`. */
     val etat: String,
+    @SerialName("seance_id") val seanceId: String = "",
+    @SerialName("absent_annonce") val absentAnnonce: Boolean = false,
 )
+
+@Serializable
+data class AbsenceFamilleBody(@SerialName("eleve_id") val eleveId: String, val absent: Boolean)
+
+/** Un avis de car du jour, visible de toutes les familles. */
+@Serializable
+data class EtatTransport(
+    @SerialName("ligne_libelle") val ligneLibelle: String,
+    val nature: String,
+    @SerialName("retard_minutes") val retardMinutes: Int? = null,
+)
+
+fun libellePerturbation(e: EtatTransport): String = when (e.nature) {
+    "annulee" -> "annulée"
+    "retard" -> "retard d'environ ${e.retardMinutes ?: 0} min"
+    "greve" -> "perturbée par une grève"
+    "intemperies" -> "perturbée par les intempéries"
+    "deviation" -> "déviée"
+    else -> "perturbation"
+}
+
+suspend fun ApiClient.etatTransports(): List<EtatTransport> =
+    get("/famille/transports/jour", ListSerializer(EtatTransport.serializer()))
 
 @Serializable
 data class DemandeInscriptionBody(@SerialName("eleve_id") val eleveId: String)
@@ -160,6 +185,9 @@ suspend fun ApiClient.activitesFamille(): List<ActiviteFamille> =
 
 suspend fun ApiClient.calendrierPeriscolaire(): List<SeanceFamille> =
     get("/famille/periscolaire/calendrier", ListSerializer(SeanceFamille.serializer()))
+
+suspend fun ApiClient.annoncerAbsencePeriscolaire(seanceId: String, corps: AbsenceFamilleBody, cle: String? = null) =
+    envoyerSansReponse("POST", "/famille/periscolaire/seances/${ApiClient.seg(seanceId)}/absence", json.encodeToString(AbsenceFamilleBody.serializer(), corps), cle = cle)
 
 suspend fun ApiClient.demanderInscription(activiteId: String, eleveId: String, cle: String? = null): InscriptionActivite =
     post(

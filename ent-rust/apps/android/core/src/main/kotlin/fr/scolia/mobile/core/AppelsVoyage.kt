@@ -304,6 +304,39 @@ object AppelsVoyage {
         if (nbAbsents == 0) null else "$nbAbsents ${if (nbAbsents > 1) "élèves non comptés présents" else "élève non compté présent"} : enregistrer l'appel ?"
 }
 
+/** Événement de terrain déclaré par l'encadrant (VOY-186) : la direction le reçoit et décide de l'avis aux familles. */
+@Serializable
+data class SaisieTerrain(
+    val type: String,
+    val texte: String,
+    @SerialName("nouvelle_heure_retour") val nouvelleHeureRetour: String? = null,
+    @SerialName("proposer_avis") val proposerAvis: Boolean = false,
+)
+
+object TerrainVoyage {
+    val TYPES = listOf(
+        "point_situation" to "Point de situation",
+        "retard_retour" to "Retard au retour",
+        "incident_transport" to "Incident de transport",
+        "incident_grave" to "Incident grave",
+    )
+
+    /** `null` tant que la saisie est incomplète (texte, ou heure « 19:30 » pour un retard). */
+    fun saisie(type: String, texte: String, heure: String, jour: java.time.LocalDate): SaisieTerrain? {
+        val t = texte.trim()
+        if (t.isEmpty()) return null
+        var retour: String? = null
+        if (type == "retard_retour") {
+            val h = runCatching { java.time.LocalTime.parse(heure.trim().replace('h', ':')) }.getOrNull() ?: return null
+            retour = jour.atTime(h).atZone(java.time.ZoneId.of("Europe/Paris")).toInstant().toString()
+        }
+        return SaisieTerrain(type, t, retour, type == "retard_retour" || type == "incident_transport")
+    }
+}
+
+suspend fun ApiClient.declarerTerrain(sortieId: String, saisie: SaisieTerrain, cle: String? = null) =
+    envoyerSansReponse("POST", "/voyages/${ApiClient.seg(sortieId)}/terrain", json.encodeToString(SaisieTerrain.serializer(), saisie), cle = cle)
+
 suspend fun ApiClient.ficheAppelVoyage(sortieId: String): Pair<FicheAppelVoyage, String> {
     val brut = getBrut("/voyages/${ApiClient.seg(sortieId)}/appel/fiche")
     return decoder(brut, FicheAppelVoyage.serializer()) to brut

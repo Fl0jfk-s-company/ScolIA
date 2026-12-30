@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -49,6 +50,8 @@ import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.LigneTransport
 import fr.scolia.mobile.core.Periscolaire
 import fr.scolia.mobile.core.PeriscolaireFamille
+import fr.scolia.mobile.core.AbsenceFamilleBody
+import fr.scolia.mobile.core.annoncerAbsencePeriscolaire
 import fr.scolia.mobile.core.PeriscolaireRemise
 import fr.scolia.mobile.core.PerturbationsTransport
 import fr.scolia.mobile.core.perturbationsTransport
@@ -57,6 +60,8 @@ import fr.scolia.mobile.core.personnesHabilitees
 import fr.scolia.mobile.core.remettreEleve
 import fr.scolia.mobile.core.activitesFamille
 import fr.scolia.mobile.core.calendrierPeriscolaire
+import fr.scolia.mobile.core.etatTransports
+import fr.scolia.mobile.core.libellePerturbation
 import fr.scolia.mobile.core.demanderInscription
 import fr.scolia.mobile.core.retirerInscriptionFamille
 import fr.scolia.mobile.core.activitesPeriscolaires
@@ -266,6 +271,10 @@ fun EcranActivitesEnfant(modele: AppModele) {
         Titre("Activités de l'enfant")
         info?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         MessageErreur(erreur)
+        // Réservé aux parents : en cas de refus ou de panne, la section ne s'affiche pas.
+        Chargeur(version, modele::sessionPerdue, { direct(runCatching { client.etatTransports() }.getOrNull().orEmpty()) }) { cars, _ ->
+            cars.forEach { Text("Transports aujourd'hui : ${it.ligneLibelle}, ${libellePerturbation(it)}.") }
+        }
         Chargeur(version, modele::sessionPerdue, { direct(client.activitesFamille() to client.calendrierPeriscolaire()) }) { (activites, seances), _ ->
             if (activites.isEmpty()) Text("Aucune activité n'est ouverte pour vos enfants.")
             activites.forEach { a ->
@@ -311,7 +320,31 @@ fun EcranActivitesEnfant(modele: AppModele) {
             Text("Prochaines séances", style = MaterialTheme.typography.titleMedium)
             if (seances.isEmpty()) Text("Aucune séance prévue dans les 30 prochains jours.")
             seances.forEach { s ->
-                Ligne(dateFr(s.jour), PeriscolaireFamille.libelleSeance(s))
+                Ligne(dateFr(s.jour), PeriscolaireFamille.libelleSeance(s), if (s.absentAnnonce) "Absence annoncée" else "")
+                if (s.etat != "annulee" && s.seanceId.isNotBlank()) {
+                    OutlinedButton(
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("absence-${s.seanceId}-${s.eleveId}"),
+                        onClick = {
+                            portee.launch {
+                                erreur = null
+                                try {
+                                    val corps = AbsenceFamilleBody(s.eleveId, !s.absentAnnonce)
+                                    modele.cles.executer("per-absence:${s.seanceId}:${s.eleveId}:${corps.absent}") { k -> client.annoncerAbsencePeriscolaire(s.seanceId, corps, k) }
+                                    info = if (corps.absent) "L'établissement est prévenu." else "Absence retirée."
+                                    version++
+                                } catch (e: ErreurApi.NonAuthentifie) {
+                                    modele.sessionPerdue()
+                                } catch (e: ErreurApi.AppliTropAncienne) {
+                                    MiseAJour.exiger(e.message)
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    erreur = e.message
+                                }
+                            }
+                        },
+                    ) { Text(if (s.absentAnnonce) "Finalement, viendra" else "Ne viendra pas") }
+                }
                 HorizontalDivider()
             }
         }

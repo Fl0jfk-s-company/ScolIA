@@ -3,13 +3,16 @@
 //! droits et les heures limites ; l'écran n'affiche que les boutons qu'il autorise.
 
 use chrono::{Duration, NaiveDate, NaiveDateTime, Timelike};
-use ent_web_api::repas_famille::JourRepasDto;
-use ent_web_ui::{Badge, Bouton, EnTetePage, EtatVide, Squelette, TonEtat, Variante};
+use ent_web_api::repas_famille::{JourRepasDto, JoursRepasEleveDto};
+use ent_web_ui::{
+    Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Squelette, TonEtat, Variante,
+};
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
 use super::menus::{lundi_de, ChoixSemaine};
+use crate::modules::restauration_gestion::{lire_date, resume_jours, JOURS};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -63,7 +66,7 @@ pub fn PageRepasFamille() -> impl IntoView {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(m) if m.role == "parent" => view! { <Enfants lundi=lundi/> }.into_any(),
             Some(m) => match m.eleve_id {
-                Some(id) => view! { <Calendrier eleve=id lundi=lundi/> <crate::modules::restauration_gestion::PreferencesEtRemises eleve=id/> }.into_any(),
+                Some(id) => view! { <Calendrier eleve=id lundi=lundi/> <JoursDeRepas eleve=id/> <crate::modules::restauration_gestion::PreferencesEtRemises eleve=id/> }.into_any(),
                 None => view! { <EtatVide titre="Rien à afficher" message="Aucun dossier d'élève n'est rattaché à ce compte."/> }.into_any(),
             },
         }}
@@ -82,10 +85,67 @@ fn Enfants(lundi: RwSignal<Option<NaiveDate>>) -> impl IntoView {
                 <section class="fgc-section">
                     <h2 class="vs-section-titre">{format!("{} {}", e.prenom, e.nom)}</h2>
                     <Calendrier eleve=e.id lundi=lundi/>
+                    <JoursDeRepas eleve=e.id/>
                     <crate::modules::restauration_gestion::PreferencesEtRemises eleve=e.id/>
                 </section>
             }).collect_view().into_any(),
         }}
+    }
+}
+
+/// RES-122 : les jours habituels, et la demande d'en changer (la restauration décide).
+#[component]
+fn JoursDeRepas(eleve: Uuid) -> impl IntoView {
+    let services =
+        LocalResource::new(move || async move { session::client().repas_jours_eleve(eleve).await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| services.refetch()));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || match services.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <h3 class="vs-section-titre">"Jours de repas"</h3>
+                {l.into_iter().map(|s| view! { <Service eleve=eleve s=s ecriture=ecriture/> }).collect_view()}
+            }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| services.refetch())/> }.into_any(),
+            _ => ().into_any(),
+        }}
+    }
+}
+
+#[component]
+fn Service(eleve: Uuid, s: JoursRepasEleveDto, ecriture: Ecriture) -> impl IntoView {
+    let coches: [RwSignal<bool>; 7] = std::array::from_fn(|i| RwSignal::new(s.jours[i]));
+    let date = RwSignal::new(String::new());
+    Effect::new(move |_| date.set((aujourdhui() + Duration::days(1)).to_string()));
+    let activite = s.activite_id;
+    let ouverts = s.ouverts;
+    let attente = s.demande.as_ref().map(|d| {
+        format!(
+            "Demande envoyée : {} à partir du {}. La restauration doit répondre.",
+            resume_jours(&d.jours),
+            date_longue(d.a_partir_de)
+        )
+    });
+    view! {
+        <fieldset class="fgc-section">
+            <legend>{format!("{} : {}", s.service, resume_jours(&s.jours))}</legend>
+            {attente.map(|t| view! { <p class="ui-liste__detail">{t}</p> })}
+            <div class="fgc-actions">
+                {JOURS.iter().enumerate().filter(|(i, _)| ouverts[*i]).map(|(i, n)| view! {
+                    <Case id=format!("jr-{eleve}-{activite}-{i}") libelle=*n coche=coches[i]/>
+                }).collect_view()}
+            </div>
+            <ChampTexte id=format!("jr-date-{eleve}-{activite}") libelle="À partir du" genre="date" valeur=date/>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                let jours: [bool; 7] = std::array::from_fn(|i| coches[i].get_untracked());
+                let d = date.get_untracked();
+                ecriture.lancer(async move {
+                    let d = lire_date(&d).map_err(|m| ent_web_api::ApiError::Invalide(m.to_string()))?;
+                    session::client().repas_demander_jours(eleve, activite, jours, d).await?;
+                    Ok("Demande envoyée à la restauration.".to_string())
+                })
+            })>"Demander ce changement"</Bouton>
+        </fieldset>
     }
 }
 

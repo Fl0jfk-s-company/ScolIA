@@ -339,6 +339,10 @@ pub struct PlanDto {
 
 // ───────────────────────── Paramètres (S-4100 à S-4117) ─────────────────────────
 
+fn oui() -> bool {
+    true
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ParametresInternatDto {
     pub heure_limite_annonce: NaiveTime,
@@ -353,6 +357,9 @@ pub struct ParametresInternatDto {
     pub impression_presents: bool,
     /// `toujours`, `si_a_charge` ou `jamais`.
     pub majeur_info_parents: String,
+    /// INT-205 : les titulaires sont avisés d'une absence constatée à l'internat la nuit.
+    #[serde(default = "oui")]
+    pub informer_familles_absence_nuit: bool,
     /// Rythme par défaut d'un nouveau séjour.
     pub rythme_defaut: JoursRythmeDto,
 }
@@ -379,6 +386,8 @@ pub struct ParametresInternatModifDto {
     pub impression_presents: Option<bool>,
     #[serde(default)]
     pub majeur_info_parents: Option<String>,
+    #[serde(default)]
+    pub informer_familles_absence_nuit: Option<bool>,
     #[serde(default)]
     pub rythme_defaut: Option<JoursRythmeDto>,
 }

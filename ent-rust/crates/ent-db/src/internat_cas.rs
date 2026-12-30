@@ -1403,6 +1403,14 @@ impl PgEnt {
                 Ok(n) => total += n,
                 Err(e) => tracing::warn!(nature = %crate::internat_sorties::nature_erreur(&e), "alerte « sans surveillant » non émise pour un établissement"),
             }
+            // R-IT43 : bascule de l'astreinte sans accusé, et nuit ouverte sans chaîne complète.
+            match self.astreinte_relancer_a(etab, Utc::now()).await {
+                Ok(n) => total += n,
+                Err(e) => tracing::warn!(nature = %crate::internat_sorties::nature_erreur(&e), "bascule d'astreinte non faite pour un établissement"),
+            }
+            if let Err(e) = self.astreinte_manquante_a(etab, Utc::now()).await {
+                tracing::warn!(nature = %crate::internat_sorties::nature_erreur(&e), "contrôle de la chaîne d'astreinte non fait pour un établissement");
+            }
         }
         Ok(total)
     }

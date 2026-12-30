@@ -118,7 +118,7 @@ async fn prevenir_tx(
 }
 
 /// Comptes qui répondent pour l'élève : les titulaires pouvant autoriser une sortie, ou l'élève lui-même s'il est majeur.
-async fn comptes_famille_tx(
+pub(crate) async fn comptes_famille_tx(
     conn: &mut PgConnection,
     etab: Uuid,
     eleve: Uuid,
@@ -153,7 +153,7 @@ async fn comptes_famille_tx(
 }
 
 /// Comptes qui détiennent l'action sur tout l'établissement (rôle de base ou rôle attribué en cours).
-async fn comptes_avec_action_tx(
+pub(crate) async fn comptes_avec_action_tx(
     conn: &mut PgConnection,
     etab: Uuid,
     action: Action,

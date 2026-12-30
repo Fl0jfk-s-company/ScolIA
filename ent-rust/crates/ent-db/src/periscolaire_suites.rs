@@ -154,8 +154,10 @@ impl PgEnt {
         let enfants = enfants_tx(&mut tx, etab, actor).await?;
         let mut out = Vec::new();
         for (eleve, libelle) in enfants {
-            let l: Vec<(String, NaiveDate, chrono::NaiveTime, chrono::NaiveTime, String)> = sqlx::query_as(
-                "SELECT a.libelle, s.jour, a.heure_debut, a.heure_fin, s.etat
+            let l: Vec<(String, NaiveDate, chrono::NaiveTime, chrono::NaiveTime, String, Uuid, bool)> = sqlx::query_as(
+                "SELECT a.libelle, s.jour, a.heure_debut, a.heure_fin, s.etat, s.id,
+                        EXISTS (SELECT 1 FROM ent_per_ponctuel p WHERE p.etablissement_id = s.etablissement_id AND p.seance_id = s.id
+                                   AND p.eleve_id = i.eleve_id AND p.sens = 'absent' AND p.annule_le IS NULL)
                    FROM ent_per_inscription i
                    JOIN ent_per_activite a ON a.etablissement_id = i.etablissement_id AND a.id = i.activite_id
                    JOIN ent_per_seance s ON s.etablissement_id = a.etablissement_id AND s.activite_id = a.id
@@ -165,12 +167,62 @@ impl PgEnt {
                   ORDER BY s.jour, a.heure_debut",
             )
             .bind(etab).bind(eleve).bind(jour).bind(jour + Duration::days(30)).fetch_all(&mut *tx).await.map_err(db)?;
-            out.extend(l.into_iter().map(|(activite_libelle, jour, heure_debut, heure_fin, etat)| SeanceFamilleDto {
-                eleve_id: eleve, eleve_libelle: libelle.clone(), activite_libelle, jour, heure_debut, heure_fin, etat,
+            out.extend(l.into_iter().map(|(activite_libelle, jour, heure_debut, heure_fin, etat, seance_id, absent_annonce)| SeanceFamilleDto {
+                eleve_id: eleve, eleve_libelle: libelle.clone(), activite_libelle, jour, heure_debut, heure_fin, etat, seance_id, absent_annonce,
             }));
         }
         out.sort_by(|a, b| (a.jour, a.heure_debut, &a.eleve_libelle).cmp(&(b.jour, b.heure_debut, &b.eleve_libelle)));
         Ok(out)
+    }
+
+    /// PSC-149 / PSC-241 : la famille annonce que son enfant ne viendra pas à une séance (ou retire l'annonce),
+    /// jusqu'au début de la séance.
+    pub async fn absence_famille_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        seance_id: Uuid,
+        b: &AbsenceFamilleBody,
+    ) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        exiger_enfant_tx(&mut tx, etab, actor, b.eleve_id).await?;
+        let ligne: Option<(String, bool)> = sqlx::query_as(
+            "SELECT s.etat, (s.jour + a.heure_debut) > (now() AT TIME ZONE ent_internat_fuseau($1))
+               FROM ent_per_seance s
+               JOIN ent_per_activite a ON a.etablissement_id = s.etablissement_id AND a.id = s.activite_id
+               JOIN ent_per_inscription i ON i.etablissement_id = a.etablissement_id AND i.activite_id = a.id
+                    AND i.eleve_id = $3 AND i.etat = 'inscrit'
+              WHERE s.etablissement_id = $1 AND s.id = $2",
+        )
+        .bind(etab)
+        .bind(seance_id)
+        .bind(b.eleve_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let (etat, a_venir) = ligne.ok_or_else(introuvable)?;
+        if etat == "annulee" || !a_venir {
+            return Err(conflit("La séance a commencé ou est annulée : prévenez l'établissement directement."));
+        }
+        sqlx::query("UPDATE ent_per_ponctuel SET annule_le = now(), annule_par = $4 WHERE etablissement_id = $1 AND seance_id = $2 AND eleve_id = $3 AND annule_le IS NULL AND sens = 'absent'")
+            .bind(etab).bind(seance_id).bind(b.eleve_id).bind(actor).execute(&mut *tx).await.map_err(ecriture)?;
+        if b.absent {
+            sqlx::query("INSERT INTO ent_per_ponctuel (id, etablissement_id, seance_id, eleve_id, sens, saisi_par) VALUES ($1, $2, $3, $4, 'absent', $5)")
+                .bind(Uuid::new_v4()).bind(etab).bind(seance_id).bind(b.eleve_id).bind(actor)
+                .execute(&mut *tx).await.map_err(ecriture)?;
+        }
+        journal_tx(
+            &mut tx,
+            etab,
+            Some(b.eleve_id),
+            "activite_absence_famille",
+            "Absence annoncée par la famille",
+            serde_json::json!({ "seance_id": seance_id, "absent": b.absent }),
+            actor,
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
     }
 
     // ---- P2 : l'appel de l'assiduité -------------------------------------------------------------------------------
@@ -382,6 +434,83 @@ impl PgEnt {
         })?;
         tx.commit().await.map_err(db)?;
         Ok(AvisTransportDto { id, ligne_id, jour, nature: b.nature.clone(), retard_minutes: b.retard_minutes, familles_prevenues: n as i32 })
+    }
+
+    /// PSC-245 / R-PS37 : l'état des transports du jour, visible de toute famille de l'établissement (l'absence d'avis
+    /// n'est pas une assurance : la page le dit).
+    pub async fn etat_transports_famille_for_actor(&self, etab: Uuid, actor: Uuid) -> Result<Vec<EtatTransportDto>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let parent: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_rubrique
+              WHERE etablissement_id = $1 AND user_id = $2 AND rubrique = 'activites' AND NOT restreint AND autorite_parentale)",
+        )
+        .bind(etab).bind(actor).fetch_one(&mut *tx).await.map_err(db)?;
+        if !parent {
+            return Err(introuvable());
+        }
+        let jour = aujourdhui_tx(&mut tx, etab).await?;
+        let l: Vec<(String, String, Option<i16>)> = sqlx::query_as(
+            "SELECT DISTINCT l.libelle, v.nature, v.retard_minutes FROM ent_transport_avis v
+               JOIN ent_transport_ligne l ON l.etablissement_id = v.etablissement_id AND l.id = v.ligne_id
+              WHERE v.etablissement_id = $1 AND v.jour = $2 ORDER BY l.libelle, v.nature",
+        )
+        .bind(etab).bind(jour).fetch_all(&mut *tx).await.map_err(db)?;
+        Ok(l.into_iter().map(|(ligne_libelle, nature, retard_minutes)| EtatTransportDto { ligne_libelle, nature, retard_minutes }).collect())
+    }
+
+    /// PSC-212 : l'élève attendu n'est pas monté. Une fois par jour et par sens : la famille et la gestion du
+    /// périscolaire sont prévenues tout de suite.
+    pub async fn signaler_non_monte_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, abonnement_id: Uuid, b: &NonMonteBody) -> Result<(), EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::TransportGerer).await?;
+        if b.sens != "matin" && b.sens != "soir" {
+            return Err(invalide("Sens inconnu : matin ou soir."));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let jour = aujourdhui_tx(&mut tx, etab).await?;
+        let wd = chrono::Datelike::weekday(&jour).number_from_monday() as i16;
+        let (eleve,): (Uuid,) = sqlx::query_as(
+            "SELECT eleve_id FROM ent_transport_abonnement
+              WHERE etablissement_id = $1 AND id = $2 AND du <= $3 AND (au IS NULL OR au >= $3) AND $4 = ANY(jours)",
+        )
+        .bind(etab).bind(abonnement_id).bind(jour).bind(wd).fetch_optional(&mut *tx).await.map_err(db)?
+        .ok_or_else(|| conflit("Cet élève n'est pas attendu dans ce car aujourd'hui."))?;
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO ent_transport_non_monte (id, etablissement_id, abonnement_id, eleve_id, jour, sens, signale_par)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(id).bind(etab).bind(abonnement_id).bind(eleve).bind(jour).bind(&b.sens).bind(actor)
+        .execute(&mut *tx).await
+        .map_err(|e| {
+            if matches!(&e, sqlx::Error::Database(d) if d.is_unique_violation()) { conflit("Déjà signalé aujourd'hui.") } else { ecriture(e) }
+        })?;
+        let moment = if b.sens == "matin" { "ce matin" } else { "ce soir" };
+        prevenir_familles_tx(
+            &mut tx, etab, &[eleve], id, "transport.non_monte", "Votre enfant n'est pas monté dans le car",
+            &format!("Votre enfant n'est pas monté dans son car {moment}. Contactez l'établissement."),
+        )
+        .await?;
+        for u in crate::internat_sorties::avis::comptes_avec_action_tx(&mut tx, etab, Action::PeriscolaireGerer).await? {
+            if u == actor {
+                continue;
+            }
+            crate::notifications::notifier_personne(
+                &mut tx,
+                crate::notifications::EnvoiAPlanifier {
+                    etablissement_id: etab, user_id: u, kind: "transport_non_monte", titre: "Élève non monté dans le car",
+                    corps: "Un élève attendu n'est pas monté dans son car : ouvrez les transports.", eleve_id: Some(eleve),
+                    notification_id: None, source_type: "evenement", source_id: id,
+                    cle_dedup: format!("transport:{id}:non_monte"), droit_requis: None, regroupable: false,
+                    canaux_voulus: &["email", "push"],
+                },
+                id,
+                chrono::Utc::now(),
+            )
+            .await?;
+        }
+        journal_tx(&mut tx, etab, Some(eleve), "transport_non_monte", "Élève non monté", serde_json::json!({ "abonnement_id": abonnement_id, "sens": b.sens }), actor).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
     }
 
     /// Les avis de perturbation d'un jour (aujourd'hui par défaut), avec le nombre d'abonnés touchés ce jour-là.

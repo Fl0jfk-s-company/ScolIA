@@ -94,6 +94,7 @@ pub fn routes() -> Router<AppState> {
         .route("/voyages/{id}/appels-etape", get(appels_etape_lister).post(appels_etape_synchroniser))
         // Lot V5a : événements de terrain (points de situation, retard, incidents), alerte « non remis », réunion des parents.
         .route("/voyages/{id}/terrain", get(terrain_lister).post(terrain_declarer))
+        .route("/voyages/{id}/terrain/{terrain_id}/avis", post(terrain_avis))
         .route("/voyages/{id}/alerte-remise", get(alerte_remise))
         .route("/voyages/{id}/reunion", get(reunion).post(reunion_planifier))
         // Lot V11a : bilan (pédagogique, coût réel, décision du solde) et clôture.
@@ -1137,6 +1138,15 @@ async fn terrain_declarer(
 ) -> Res<(StatusCode, Json<ent_db::voyages_terrain::TerrainVue>)> {
     let v = s.ent.voyage_terrain_declarer(&acteur(&session), id, b).await.map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(v)))
+}
+
+async fn terrain_avis(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path((id, terrain_id)): Path<(Uuid, Uuid)>,
+) -> Res<Json<serde_json::Value>> {
+    let nb = s.ent.voyage_terrain_avis_familles(&acteur(&session), id, terrain_id).await.map_err(map_db)?;
+    Ok(Json(serde_json::json!({ "destinataires": nb })))
 }
 
 async fn alerte_remise(

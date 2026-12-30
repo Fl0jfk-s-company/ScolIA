@@ -36,6 +36,30 @@ data class LigneDroitRepas(
     val explication: String = "",
 )
 
+/** RES-122 : jours de repas d'un élève pour un service (lundi à dimanche) et demande de changement en attente. */
+@Serializable
+data class JoursRepasEleve(
+    @SerialName("activite_id") val activiteId: String,
+    val service: String,
+    val ouverts: List<Boolean>,
+    val jours: List<Boolean>,
+    val demande: DemandeJoursRepas? = null,
+)
+
+@Serializable
+data class DemandeJoursRepas(
+    val id: String,
+    val jours: List<Boolean>,
+    @SerialName("a_partir_de") val aPartirDe: String,
+)
+
+@Serializable
+data class DemandeJoursBody(
+    @SerialName("activite_id") val activiteId: String,
+    val jours: List<Boolean>,
+    @SerialName("a_partir_de") val aPartirDe: String,
+)
+
 /** Une ligne du calendrier des repas (R4) : le serveur dit quels gestes sont encore possibles. */
 @Serializable
 data class JourRepas(
@@ -252,6 +276,12 @@ suspend fun ApiClient.poserDispenseRepas(eleveId: String, corps: PoserDispenseBo
 
 suspend fun ApiClient.annulerDispenseRepas(eleveId: String, dispenseId: String, cle: String? = null): DispenseRepas =
     post("/eleves/${ApiClient.seg(eleveId)}/repas/dispenses/${ApiClient.seg(dispenseId)}/annuler", "{}", DispenseRepas.serializer(), cle = cle)
+
+suspend fun ApiClient.joursRepas(eleveId: String): List<JoursRepasEleve> =
+    get("/eleves/${ApiClient.seg(eleveId)}/repas/jours", ListSerializer(JoursRepasEleve.serializer()))
+
+suspend fun ApiClient.demanderJoursRepas(eleveId: String, corps: DemandeJoursBody, cle: String? = null) =
+    envoyerSansReponse("POST", "/eleves/${ApiClient.seg(eleveId)}/repas/jours", json.encodeToString(DemandeJoursBody.serializer(), corps), cle = cle)
 
 suspend fun ApiClient.calendrierRepas(eleveId: String, du: String, au: String): List<JourRepas> =
     get("/eleves/${ApiClient.seg(eleveId)}/repas/calendrier?du=${ApiClient.q(du)}&au=${ApiClient.q(au)}", ListSerializer(JourRepas.serializer()))

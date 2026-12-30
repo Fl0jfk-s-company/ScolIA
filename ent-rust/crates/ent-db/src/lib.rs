@@ -862,8 +862,10 @@ pub(crate) use ent_db_noyau::tenant_tx;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::sortie_repo;
 mod internat_cas;
+pub mod internat_astreinte;
 pub mod internat_encadrement;
 mod internat_conservation;
+mod periscolaire_conservation;
 mod internat_honorabilite;
 mod internat_hebergement;
 mod internat_nuit;
@@ -1262,6 +1264,9 @@ pub mod regles_bilan;
 pub(crate) mod regles_pilotage;
 pub mod periscolaire;
 pub mod periscolaire_soir;
+pub mod periscolaire_depart;
+pub mod restauration_suites;
+pub use restauration_suites::{DemandeJoursVue, DuplicationMenus, JoursRepasEleve};
 pub mod periscolaire_suites;
 /// Socle 43, PS4 : association sportive.
 pub mod association_sportive;
@@ -2574,6 +2579,8 @@ mod tests_internat_i4_suites3;
 mod tests_internat_sorties_avis;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat_i12_purges;
+#[cfg(all(test, feature = "labo"))]
+mod tests_internat_suites;
 #[cfg(all(test, feature = "labo"))]
 mod tests_horloge_fuseau;
 #[cfg(all(test, feature = "labo"))]

@@ -5,6 +5,7 @@ pub mod covoiturage;
 pub mod facturation;
 pub mod famille;
 pub mod modele;
+pub mod purges;
 pub mod regles;
 pub mod services;
 pub mod soir;
@@ -78,6 +79,7 @@ pub fn PageActivites() -> impl IntoView {
 
 #[component]
 fn Corps(gerer: bool) -> impl IntoView {
+    let moteur = use_droits_moteur();
     let liste = LocalResource::new(|| async { session::client().periscolaire_activites().await });
     let choisie = RwSignal::new(None::<Uuid>);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
@@ -106,6 +108,7 @@ fn Corps(gerer: bool) -> impl IntoView {
         {move || choisie.get().map(|id| view! { <Detail id=id gerer=gerer/> })}
         {gerer.then(|| view! { <services::FilService gerer=true service="periscolaire"/> })}
         <services::IndicateursServices/>
+        {move || moteur.get().a("conservation.lots.valider").then(|| view! { <purges::Purges/> })}
     }
 }
 
@@ -118,6 +121,9 @@ fn CarteActivite(
 ) -> impl IntoView {
     let id = a.id;
     let pour_voir = a.libelle.clone();
+    let pour_modifier = a.libelle.clone();
+    let en_modification = RwSignal::new(false);
+    let modifiable = (gerer && a.etat != "annulee").then(|| a.clone());
     let transitions = if gerer {
         transitions_proposees(&a.etat)
     } else {
@@ -143,6 +149,16 @@ fn CarteActivite(
                 >
                     "Voir"
                 </Bouton>
+                {modifiable.is_some().then(|| view! {
+                    <Bouton
+                        variante=Variante::Discret
+                        taille=Taille::Compacte
+                        libelle_accessible=format!("Modifier : {pour_modifier}")
+                        on_click=Callback::new(move |_| en_modification.update(|v| *v = !*v))
+                    >
+                        "Modifier"
+                    </Bouton>
+                })}
                 {transitions.into_iter().map(|(code, libelle)| {
                     let nom = a.libelle.clone();
                     view! {
@@ -162,22 +178,42 @@ fn CarteActivite(
                     }
                 }).collect_view()}
             </div>
+            {move || en_modification.get().then(|| modifiable.clone().map(|a| view! { <FormulaireActivite ecriture=ecriture existante=a/> }))}
         </li>
     }
 }
 
+/// Formulaire de création ; avec `existante`, il modifie cette activité (le code et la nature ne changent pas).
 #[component]
-fn FormulaireActivite(ecriture: Ecriture) -> impl IntoView {
-    let code = RwSignal::new(String::new());
-    let libelle = RwSignal::new(String::new());
-    let nature = RwSignal::new("club".to_string());
-    let places = RwSignal::new(String::new());
-    let debut = RwSignal::new("17:00".to_string());
-    let fin = RwSignal::new("18:00".to_string());
-    let du = RwSignal::new(String::new());
-    let au = RwSignal::new(String::new());
-    let tarif = RwSignal::new(String::new());
-    let jours = RwSignal::new(Vec::<i16>::new());
+fn FormulaireActivite(
+    ecriture: Ecriture,
+    #[prop(optional)] existante: Option<ActiviteDto>,
+) -> impl IntoView {
+    let a = existante.as_ref();
+    let cible = a.map(|a| a.id);
+    let (site, responsable) = (
+        a.and_then(|a| a.site_id),
+        a.and_then(|a| a.responsable_agent_id),
+    );
+    let prefixe = cible.map_or_else(|| "per".to_string(), |i| format!("per-{i}"));
+    let code = RwSignal::new(a.map(|a| a.code.clone()).unwrap_or_default());
+    let libelle = RwSignal::new(a.map(|a| a.libelle.clone()).unwrap_or_default());
+    let nature = RwSignal::new(a.map_or_else(|| "club".to_string(), |a| a.nature.clone()));
+    let places = RwSignal::new(
+        a.and_then(|a| a.places)
+            .map(|p| p.to_string())
+            .unwrap_or_default(),
+    );
+    let debut = RwSignal::new(a.map_or_else(|| "17:00".to_string(), |a| heure(a.heure_debut)));
+    let fin = RwSignal::new(a.map_or_else(|| "18:00".to_string(), |a| heure(a.heure_fin)));
+    let du = RwSignal::new(a.map(|a| a.du.to_string()).unwrap_or_default());
+    let au = RwSignal::new(a.map(|a| a.au.to_string()).unwrap_or_default());
+    let tarif = RwSignal::new(
+        a.and_then(|a| a.tarif_centimes)
+            .map(|c| format!("{},{:02}", c / 100, c % 100))
+            .unwrap_or_default(),
+    );
+    let jours = RwSignal::new(a.map(|a| a.jours.clone()).unwrap_or_default());
     let erreur = RwSignal::new(None::<String>);
     let envoyer = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
@@ -194,29 +230,36 @@ fn FormulaireActivite(ecriture: Ecriture) -> impl IntoView {
             &tarif.get_untracked(),
         ) {
             Err(m) => erreur.set(Some(m)),
-            Ok(corps) => {
+            Ok(mut corps) => {
                 erreur.set(None);
                 ecriture.lancer(async move {
-                    session::client().periscolaire_creer_activite(corps).await?;
-                    Ok("Activité créée en brouillon : ouvrez les inscriptions quand elle est prête.".to_string())
+                    let Some(id) = cible else {
+                        session::client().periscolaire_creer_activite(corps).await?;
+                        return Ok("Activité créée en brouillon : ouvrez les inscriptions quand elle est prête.".to_string());
+                    };
+                    corps["site_id"] = serde_json::json!(site);
+                    corps["responsable_agent_id"] = serde_json::json!(responsable);
+                    session::client().periscolaire_modifier_activite(id, corps).await?;
+                    Ok("Activité modifiée. Les familles sont prévenues si les jours ou les horaires changent.".to_string())
                 });
             }
         }
     };
     view! {
-        <section class="per-section" aria-labelledby="per-nouvelle">
-            <h2 id="per-nouvelle" class="vs-section-titre">"Nouvelle activité"</h2>
+        <section class="per-section" aria-labelledby=format!("{prefixe}-titre")>
+            <h2 id=format!("{prefixe}-titre") class="vs-section-titre">{if cible.is_some() { "Modifier l'activité" } else { "Nouvelle activité" }}</h2>
             <form class="per-formulaire" on:submit=envoyer novalidate>
-                <ChampTexte id="per-code" libelle="Code (minuscules, chiffres, _)" valeur=code requis=true/>
-                <ChampTexte id="per-libelle" libelle="Libellé" valeur=libelle requis=true/>
-                <Selection id="per-nature" libelle="Nature" valeur=nature options=options(&NATURES)/>
-                <ChampTexte id="per-places" libelle="Places (vide : illimité)" valeur=places genre="number"/>
+                {cible.is_none().then(|| view! { <ChampTexte id="per-code" libelle="Code (minuscules, chiffres, _)" valeur=code requis=true/> })}
+                <ChampTexte id=format!("{prefixe}-libelle") libelle="Libellé" valeur=libelle requis=true/>
+                {cible.is_none().then(|| view! { <Selection id="per-nature" libelle="Nature" valeur=nature options=options(&NATURES)/> })}
+                <ChampTexte id=format!("{prefixe}-places") libelle="Places (vide : illimité)" valeur=places genre="number"/>
                 <fieldset class="ui-champ">
                     <legend class="ui-champ__libelle">"Jours"</legend>
                     <div class="per-jours">
                         {JOURS.iter().map(|(n, l)| {
+                            let prefixe = prefixe.clone();
                             let n = *n;
-                            let coche = RwSignal::new(false);
+                            let coche = RwSignal::new(jours.get_untracked().contains(&n));
                             Effect::new(move |_| {
                                 let c = coche.get();
                                 jours.update(|v| {
@@ -224,17 +267,17 @@ fn FormulaireActivite(ecriture: Ecriture) -> impl IntoView {
                                     if c { v.push(n); }
                                 });
                             });
-                            view! { <Case id=format!("per-jour-{n}") libelle=*l coche=coche/> }
+                            view! { <Case id=format!("{prefixe}-jour-{n}") libelle=*l coche=coche/> }
                         }).collect_view()}
                     </div>
                 </fieldset>
-                <ChampTexte id="per-debut" libelle="Début (HH:MM)" valeur=debut requis=true/>
-                <ChampTexte id="per-fin" libelle="Fin (HH:MM)" valeur=fin requis=true/>
-                <ChampTexte id="per-du" libelle="Du" valeur=du genre="date" requis=true/>
-                <ChampTexte id="per-au" libelle="Au" valeur=au genre="date" requis=true/>
-                <ChampTexte id="per-tarif" libelle="Tarif en euros (vide : gratuit)" valeur=tarif inputmode="decimal"/>
+                <ChampTexte id=format!("{prefixe}-debut") libelle="Début (HH:MM)" valeur=debut requis=true/>
+                <ChampTexte id=format!("{prefixe}-fin") libelle="Fin (HH:MM)" valeur=fin requis=true/>
+                <ChampTexte id=format!("{prefixe}-du") libelle="Du" valeur=du genre="date" requis=true/>
+                <ChampTexte id=format!("{prefixe}-au") libelle="Au" valeur=au genre="date" requis=true/>
+                <ChampTexte id=format!("{prefixe}-tarif") libelle="Tarif en euros (vide : gratuit)" valeur=tarif inputmode="decimal"/>
                 {move || erreur.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
-                <div><Bouton soumettre=true en_cours=ecriture.en_cours>"Créer l'activité"</Bouton></div>
+                <div><Bouton soumettre=true en_cours=ecriture.en_cours>{if cible.is_some() { "Enregistrer" } else { "Créer l'activité" }}</Bouton></div>
             </form>
         </section>
     }
@@ -593,6 +636,20 @@ fn RemiseEleve(seance: Uuid, eleve: Uuid, nom: String, ecriture: Ecriture) -> im
                 {format!("Remise : {nom}")}
             </Bouton>
             {move || ouverte.get().then(|| view! { <ChoixRemise seance=seance eleve=eleve ecriture=ecriture/> })}
+            <div class="per-actions" role="group" aria-label=format!("Départ de {nom}")>
+                {[("seul", "Parti seul"), ("car", "Parti en car"), ("internat", "Rentré à l'internat")].into_iter().map(|(mode, libelle)| view! {
+                    <Bouton
+                        variante=Variante::Discret
+                        taille=Taille::Compacte
+                        on_click=Callback::new(move |_| {
+                            ecriture.lancer(async move {
+                                session::client().periscolaire_depart(seance, eleve, mode).await?;
+                                Ok("Départ marqué.".to_string())
+                            });
+                        })
+                    >{libelle}</Bouton>
+                }).collect_view()}
+            </div>
         </div>
     }
 }
