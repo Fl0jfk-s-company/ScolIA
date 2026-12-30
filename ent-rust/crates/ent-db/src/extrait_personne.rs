@@ -109,6 +109,9 @@ pub fn hors_extrait(t: &ClasseTable) -> Option<&'static str> {
     if crate::conservation::socle_instances(t) {
         return Some("vie démocratique (socle 46) : mandats, élections, séances, projets d'élèves et accords aux associations, tenus avec leur procès-verbal ; la direction les remet sur demande, l'extrait automatique ne les couvre pas encore");
     }
+    if t.nom == "ent_ech_export_personne" {
+        return Some("trace des exports (identifiants seulement, aucune valeur) : la personne la lit par « mes transmissions »");
+    }
     if t.domaine == "paie_rh" {
         return Some("dossier de paie et de personnel (NIR et IBAN scellés, pièces) : remis par un geste dédié, journalisé et à double validation (socle 49, lot RH12, D-041), jamais par l'extrait automatique");
     }
