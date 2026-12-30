@@ -364,7 +364,7 @@ async fn chemin_de(conn: &mut PgConnection, etab: Uuid, dossier: Option<Uuid>) -
 }
 
 /// Noms normalisés des éléments vivants d'un dossier (ou de la racine) : unicité et proposition « (2) ».
-async fn noms_elements(conn: &mut PgConnection, etab: Uuid, espace: Uuid, dossier: Option<Uuid>) -> Result<BTreeMap<String, Uuid>, EntDbError> {
+pub(crate) async fn noms_elements(conn: &mut PgConnection, etab: Uuid, espace: Uuid, dossier: Option<Uuid>) -> Result<BTreeMap<String, Uuid>, EntDbError> {
     let l = sqlx::query(
         "SELECT nom_normalise, id FROM ent_espace_element
           WHERE etablissement_id = $1 AND espace_id = $2 AND dossier_id IS NOT DISTINCT FROM $3
@@ -393,7 +393,7 @@ async fn noms_dossiers(conn: &mut PgConnection, etab: Uuid, espace: Uuid, parent
     Ok(l.into_iter().collect())
 }
 
-async fn mon_acces_espace(
+pub(crate) async fn mon_acces_espace(
     conn: &mut PgConnection,
     etab: Uuid,
     espace_id: Uuid,
@@ -2172,7 +2172,7 @@ pub(crate) async fn purger_element(
         cles.push(v.get::<String, _>(1));
         rendus += v.get::<i64, _>(2);
     }
-    sqlx::query("UPDATE ent_espace_element SET etat = 'efface', modifie_le = $3 WHERE etablissement_id = $1 AND id = $2")
+    sqlx::query("UPDATE ent_espace_element SET etat = 'efface', url = NULL, texte = NULL, modifie_le = $3 WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(element)
         .bind(maintenant)

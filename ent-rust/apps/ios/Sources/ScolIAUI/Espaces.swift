@@ -70,6 +70,8 @@ private struct DossierOuvert: View {
     @State private var aPartager: FichierEspace?
     @State private var versionsDe: FichierEspace?
     @State private var aCommenter: FichierEspace?
+    @State private var pageLue: NoteEspace?
+    @Environment(\.openURL) private var ouvrirAdresse
     @State private var peutEcrireVersions = false
     @State private var corbeille = false
     @State private var membres = false
@@ -111,7 +113,14 @@ private struct DossierOuvert: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(f.nom).font(Academie.police(.headline))
                         Text(Espaces.detail(f)).font(Academie.police(.subheadline)).foregroundStyle(.secondary)
-                        if f.etat != "analyse" {
+                        if f.estNote {
+                            HStack {
+                                Button("Ouvrir") { ouvrirNote(f) }.disabled(occupe)
+                                Button("Commentaires") { aCommenter = f }
+                                if c.peutEcrire { Button("Corbeille") { aJeter = AJeter(id: f.id, nom: f.nom, dossier: false) }.disabled(occupe) }
+                            }
+                            .buttonStyle(.borderless)
+                        } else if f.etat != "analyse" {
                             Button("Commentaires") { aCommenter = f }.buttonStyle(.borderless)
                             HStack {
                                 Button("Enregistrer") { enregistrer(f) }.disabled(occupe)
@@ -119,13 +128,22 @@ private struct DossierOuvert: View {
                             }
                             .buttonStyle(.borderless)
                         }
-                        HStack {
-                            Button("Versions") { peutEcrireVersions = c.peutEcrire; versionsDe = f }.disabled(occupe)
-                            if c.peutEcrire { Button("Corbeille") { aJeter = AJeter(id: f.id, nom: f.nom, dossier: false) }.disabled(occupe) }
+                        if !f.estNote {
+                            HStack {
+                                Button("Versions") { peutEcrireVersions = c.peutEcrire; versionsDe = f }.disabled(occupe)
+                                if c.peutEcrire { Button("Corbeille") { aJeter = AJeter(id: f.id, nom: f.nom, dossier: false) }.disabled(occupe) }
+                            }
+                            .buttonStyle(.borderless)
                         }
-                        .buttonStyle(.borderless)
                     }
                 }
+            }
+        }
+        .sheet(item: $pageLue) { n in
+            NavigationStack {
+                ScrollView { Text(n.texte ?? "").frame(maxWidth: .infinity, alignment: .leading).padding() }
+                    .navigationTitle(n.nom)
+                    .toolbar { Button("Fermer") { pageLue = nil } }
             }
         }
         .sheet(item: $aCommenter) { f in VueCommentaires(modele: modele, elementId: f.id, nom: f.nom) }
@@ -218,6 +236,18 @@ private struct DossierOuvert: View {
         lancer {
             if j.dossier { try await modele.client!.mettreDossierCorbeille(j.id) } else { try await modele.client!.mettreFichierCorbeille(j.id) }
             return "« \(j.nom) » est dans la corbeille."
+        }
+    }
+
+    private func ouvrirNote(_ f: FichierEspace) {
+        lancer {
+            let n = try await modele.client!.noteEspace(f.id)
+            if n.nature == "lien", let brute = n.url, let url = URL(string: brute) {
+                ouvrirAdresse(url)
+            } else {
+                pageLue = n
+            }
+            return nil
         }
     }
 

@@ -22,7 +22,7 @@ use ent_db::espaces::{
 use ent_db::{FilCommentaires, NouveauCommentaire, NouveauSignalement, ReglageModeration, ResultatRecherche, Signalement};
 use ent_db::{FichePortfolio, Portfolio, TableauEspaces};
 use ent_db::{EleveCasier, EnvoiCasier, ModeConversion, NouvelleRemise, ReglageBureautique, RemiseRecue, ResultatConversion};
-use ent_db::Acteur;
+use ent_db::{Acteur, NoteVue};
 use ent_db::espaces_cours::{CibleAncree, ModeRepartition, NouveauGroupe, LigneHistoriqueMembre, MembreEffectifVue, VisibiliteArrivant};
 use serde::Deserialize;
 use uuid::Uuid;
@@ -109,6 +109,8 @@ pub fn routes() -> Router<AppState> {
         // Un espace par identifiant.
         .route("/espaces/{espace_id}", get(detail).patch(modifier))
         .route("/espaces/{espace_id}/contenu", get(contenu))
+        .route("/espaces/{espace_id}/notes", post(creer_note))
+        .route("/espaces/elements/{element_id}/note", get(lire_note).put(modifier_note))
         .route("/espaces/{espace_id}/journal", get(journal))
         .route("/espaces/{espace_id}/membres", post(ajouter_membre))
         .route("/espaces/{espace_id}/membres/{personne_id}", delete(retirer_membre))
@@ -378,6 +380,57 @@ async fn creer_dossier(
         .espaces_dossier_creer(se.etablissement_id, se.user_id, &se.role, id, n.parent_id, &n.nom, Utc::now())
         .await
         .map(|d| (StatusCode::CREATED, Json(d)))
+        .map_err(map_db)
+}
+
+#[derive(Debug, Deserialize)]
+struct NouvelleNote {
+    nature: String,
+    nom: String,
+    dossier_id: Option<Uuid>,
+    url: Option<String>,
+    texte: Option<String>,
+}
+
+async fn creer_note(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(n): Json<NouvelleNote>,
+) -> Res<(StatusCode, Json<NoteVue>)> {
+    s.ent
+        .espaces_note_creer(
+            se.etablissement_id, se.user_id, &se.role, id, n.dossier_id, &n.nature, &n.nom, n.url.as_deref(), n.texte.as_deref(), Utc::now(),
+        )
+        .await
+        .map(|v| (StatusCode::CREATED, Json(v)))
+        .map_err(map_db)
+}
+
+async fn lire_note(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>) -> Res<Json<NoteVue>> {
+    s.ent
+        .espaces_note_lire(se.etablissement_id, se.user_id, &se.role, id, Utc::now())
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+#[derive(Debug, Deserialize)]
+struct ContenuNote {
+    url: Option<String>,
+    texte: Option<String>,
+}
+
+async fn modifier_note(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(c): Json<ContenuNote>,
+) -> Res<StatusCode> {
+    s.ent
+        .espaces_note_modifier(se.etablissement_id, se.user_id, &se.role, id, c.url.as_deref(), c.texte.as_deref(), Utc::now())
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)
 }
 

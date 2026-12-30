@@ -567,6 +567,40 @@ async fn cours_ouvert_avec_eleves() -> Option<(Monde, Uuid, Vec<crate::seed::Lab
     Some((m, espace, comptes))
 }
 
+/// ET4 : liens et pages : sans fichier ni version, mêmes droits que le dépôt ; l'auteur ou l'animateur modifie ; l'adresse
+/// non web est refusée ; un nom est unique ; un élève lit mais ne change pas ce que le professeur a posé.
+#[tokio::test]
+async fn et4_liens_et_pages() {
+    let Some((m, espace, eleves)) = cours_ouvert_avec_eleves().await else { return };
+    let (etab, t) = (m.etab, m.maintenant);
+    let (p, pr, h) = (m.prof.user_id, m.prof.role.as_str(), &eleves[0]);
+    let lien = m.ent.espaces_note_creer(etab, p, pr, espace, None, "lien", "Exercices", Some("https://exemple.fr/ex"), None, t).await.unwrap();
+    let page = m.ent.espaces_note_creer(etab, p, pr, espace, None, "page", "Consignes", None, Some("Lire le chapitre 3."), t).await.unwrap();
+    assert!(invalide(m.ent.espaces_note_creer(etab, p, pr, espace, None, "lien", "Piège", Some("javascript:alert(1)"), None, t).await));
+    assert!(invalide(m.ent.espaces_note_creer(etab, p, pr, espace, None, "page", "Vide", None, Some("  "), t).await));
+    assert!(conflit(m.ent.espaces_note_creer(etab, p, pr, espace, None, "page", "exercices", None, Some("x"), t).await));
+    let vus = m.ent.espaces_parcourir(etab, h.user_id, h.role.as_str(), espace, None, t).await.unwrap();
+    assert_eq!(vus.elements.iter().map(|e| e.nature.as_str()).collect::<Vec<_>>(), vec!["page", "lien"]);
+    let lu = m.ent.espaces_note_lire(etab, h.user_id, h.role.as_str(), lien.id, t).await.unwrap();
+    assert_eq!(lu.url.as_deref(), Some("https://exemple.fr/ex"));
+    assert!(!lu.peut_modifier, "l'élève lit, il ne modifie pas");
+    assert!(m.ent.espaces_note_modifier(etab, h.user_id, h.role.as_str(), page.id, None, Some("x"), t).await.is_err());
+    m.ent.espaces_note_modifier(etab, p, pr, page.id, None, Some("Lire le chapitre 4."), t).await.unwrap();
+    let lu = m.ent.espaces_note_lire(etab, p, pr, page.id, t).await.unwrap();
+    assert_eq!(lu.texte.as_deref(), Some("Lire le chapitre 4."));
+    // Corbeille puis effacement définitif : le contenu est vidé.
+    m.ent.espaces_element_corbeille(etab, p, pr, page.id, t).await.unwrap();
+    assert!(introuvable(m.ent.espaces_note_lire(etab, p, pr, page.id, t).await));
+    m.ent.espaces_vider_corbeille(etab, p, pr, espace, t).await.unwrap();
+    let reste: (String, Option<String>) = sqlx::query_as("SELECT etat, texte FROM ent_espace_element WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(page.id)
+        .fetch_one(m.ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(reste, ("efface".to_string(), None));
+}
+
 /// R-ET5 : les règles de dossier restreignent, jamais n'élargissent ; elles s'appliquent à l'élève, pas à l'animateur ;
 /// « animateurs seuls » masque le dossier et ses sous-dossiers ; « lecture seule » interdit le dépôt ; « dépôt sans lecture »
 /// ne montre à un élève que ses propres dépôts.

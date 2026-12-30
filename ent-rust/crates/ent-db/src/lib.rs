@@ -29,6 +29,8 @@ mod espaces_casier;
 pub use espaces_casier::{EleveCasier, EnvoiCasier, NouvelleRemise, RemiseRecue, SuiviRemise};
 mod espaces_contenu;
 mod espaces_admin;
+mod espaces_notes;
+pub use espaces_notes::NoteVue;
 pub use espaces_admin::{EspaceAdministre, LotEffacement, QuotaProfil, TableauEspaces, VolumeType};
 mod espaces_portfolio;
 pub use espaces_portfolio::{FichePortfolio, Portfolio, PortfolioElement, PropositionPortfolio};
