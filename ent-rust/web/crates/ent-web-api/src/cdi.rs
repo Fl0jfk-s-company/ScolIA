@@ -10,6 +10,9 @@ use ent_types::cdi::{
     ReservationDto, ResultatRetourDto, RetirerExemplaireDto, SerieBilanDto, SerieClasseDto,
     SerieEditorialeDto, SujetDto,
 };
+use ent_types::cdi_campagne::*;
+use ent_types::cdi_demande::*;
+use ent_types::cdi_vie::*;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -196,6 +199,34 @@ impl ApiClient {
             .await
     }
 
+    /// `POST /cdi/notices/{id}/fusion`.
+    pub async fn cdi_fusionner_notices(
+        &self,
+        garder: Uuid,
+        d: &FusionCdiDto,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/cdi/notices/{garder}/fusion"),
+            Some(json!(d)),
+        )
+        .await
+    }
+
+    /// `POST /cdi/autorites/{id}/fusion`.
+    pub async fn cdi_fusionner_autorites(
+        &self,
+        garder: Uuid,
+        d: &FusionCdiDto,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/cdi/autorites/{garder}/fusion"),
+            Some(json!(d)),
+        )
+        .await
+    }
+
     /// `POST /cdi/notices/{id}/retrait`.
     pub async fn cdi_retirer_notice(&self, id: Uuid) -> Result<(), ApiError> {
         self.appel(
@@ -341,6 +372,51 @@ impl ApiClient {
         .await
     }
 
+    /// Emprunteur choisi par son nom (CDI-147) : identité, comptes et prêts.
+    pub async fn cdi_emprunteur_personne(&self, personne: Uuid) -> Result<EmprunteurDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/cdi/comptoir/emprunteur",
+            Some(json!({ "personne_id": personne })),
+        )
+        .await
+    }
+
+    pub async fn cdi_etiquettes(&self, f: &EtiquettesCdiDto) -> Result<PlancheCdiDto, ApiError> {
+        self.appel(Methode::Post, "/cdi/exemplaires/etiquettes", Some(json!(f)))
+            .await
+    }
+
+    pub async fn cdi_cartes_classe(&self, d: &CartesClasseDto) -> Result<PlancheCdiDto, ApiError> {
+        self.appel(Methode::Post, "/cdi/cartes/classe", Some(json!(d)))
+            .await
+    }
+
+    pub async fn cdi_campagne_retour(
+        &self,
+        d: &CampagneRetourDto,
+    ) -> Result<BilanCampagneDto, ApiError> {
+        self.appel(Methode::Post, "/cdi/campagne-retour", Some(json!(d)))
+            .await
+    }
+
+    pub async fn cdi_prets_importer(
+        &self,
+        d: &ImportPretsDto,
+    ) -> Result<ResultatImportPretsDto, ApiError> {
+        self.appel(Methode::Post, "/cdi/prets/import", Some(json!(d)))
+            .await
+    }
+
+    pub async fn cdi_prets_personne(&self, personne: Uuid) -> Result<Vec<PretDto>, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/cdi/comptoir/prets-en-cours",
+            Some(json!({ "personne_id": personne })),
+        )
+        .await
+    }
+
     /// `POST /cdi/prets`.
     pub async fn cdi_ouvrir_pret(&self, o: &OuvrirPretDto) -> Result<PretDto, ApiError> {
         self.appel(Methode::Post, "/cdi/prets", Some(corps(o)?))
@@ -411,6 +487,99 @@ impl ApiClient {
             Methode::Post,
             &format!("/cdi/series-classe/{id}/attributions"),
             Some(corps(a)?),
+        )
+        .await
+    }
+
+    /// `GET /cdi/infos` : règlement et liens utiles.
+    pub async fn cdi_infos(&self) -> Result<InfosCdiDto, ApiError> {
+        self.appel(Methode::Get, "/cdi/infos", None).await
+    }
+
+    pub async fn cdi_poser_reglement(&self, d: &ReglementCdiDto) -> Result<(), ApiError> {
+        self.appel(Methode::Put, "/cdi/reglement", Some(json!(d)))
+            .await
+    }
+
+    pub async fn cdi_ajouter_ressource(&self, n: &NouvelleRessourceCdiDto) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/cdi/ressources", Some(json!(n)))
+            .await
+    }
+
+    pub async fn cdi_retirer_ressource(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/cdi/ressources/{id}/retrait"),
+            Some(json!({})),
+        )
+        .await
+    }
+
+    pub async fn cdi_bilan_annuel(&self) -> Result<BilanAnnuelCdiDto, ApiError> {
+        self.appel(Methode::Get, "/cdi/bilan-annuel", None).await
+    }
+
+    pub async fn cdi_controle_conservation(&self) -> Result<ControleConservationCdiDto, ApiError> {
+        self.appel(Methode::Get, "/cdi/controle-conservation", None)
+            .await
+    }
+
+    pub async fn cdi_appeler_adulte(&self) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/cdi/aide", Some(json!({})))
+            .await
+    }
+
+    /// `GET /cdi/demandes-pret` : ce qui attend au comptoir.
+    pub async fn cdi_demandes_pret(&self) -> Result<Vec<DemandePretDto>, ApiError> {
+        self.appel(Methode::Get, "/cdi/demandes-pret", None).await
+    }
+
+    pub async fn cdi_valider_demande(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/cdi/demandes-pret/{id}/validation"),
+            Some(json!({})),
+        )
+        .await
+    }
+
+    pub async fn cdi_refuser_demande(
+        &self,
+        id: Uuid,
+        d: &RefuserDemandeDto,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/cdi/demandes-pret/{id}/refus"),
+            Some(json!(d)),
+        )
+        .await
+    }
+
+    pub async fn cdi_reglage_pret_mobile(&self) -> Result<ReglagePretMobileDto, ApiError> {
+        self.appel(Methode::Get, "/cdi/pret-mobile", None).await
+    }
+
+    pub async fn cdi_regler_pret_mobile(&self, r: &ReglagePretMobileDto) -> Result<(), ApiError> {
+        self.appel(Methode::Put, "/cdi/pret-mobile", Some(json!(r)))
+            .await
+    }
+
+    /// `GET /cdi/export-unimarc`.
+    pub async fn cdi_exporter_unimarc(&self) -> Result<ExportUnimarcDto, ApiError> {
+        self.appel(Methode::Get, "/cdi/export-unimarc", None).await
+    }
+
+    /// `POST /cdi/series-classe/{id}/transfert`.
+    pub async fn cdi_transferer_serie(
+        &self,
+        id: Uuid,
+        d: &TransfertSerieDto,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/cdi/series-classe/{id}/transfert"),
+            Some(json!(d)),
         )
         .await
     }

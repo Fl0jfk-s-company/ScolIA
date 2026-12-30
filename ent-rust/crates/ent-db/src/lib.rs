@@ -269,11 +269,19 @@ pub mod cdi_lieu;
 pub mod cdi_portail;
 pub mod cdi_projets;
 mod cdi_avis_envois;
+mod cdi_calendrier;
+mod cdi_campagne;
+mod cdi_demande;
+mod cdi_fusion;
+mod materiel_reactions;
+mod materiel_retards;
+mod materiel_suivi;
 mod cdi_manuels;
 mod cdi_manuels_suivi;
 mod cdi_periodiques;
 pub mod cdi_stock;
 mod cdi_unimarc;
+mod cdi_vie;
 pub mod cdi_pret;
 pub mod cdi_reservation;
 pub mod cdi_serie;
@@ -402,6 +410,8 @@ mod tests_cdi_bib1;
 mod tests_cdi_bib2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_cdi_bib3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_cdi_campagne;
 #[cfg(all(test, feature = "labo"))]
 mod tests_cdi_lieu;
 #[cfg(all(test, feature = "labo"))]

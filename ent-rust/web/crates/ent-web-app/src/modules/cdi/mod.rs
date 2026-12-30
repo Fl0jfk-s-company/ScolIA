@@ -10,11 +10,14 @@
 //! Pages : `/web/cdi` (personnel, sections selon les droits), `/web/cdi/mes-prets` (tout compte), `/web/famille/cdi`
 //! (famille : nombres et échéance seulement, aucun titre, R-CDI3).
 
+mod annee;
 mod avis;
 mod catalogue;
 mod comptoir;
 mod emprunteur;
 mod fonds;
+mod fusion;
+mod infos;
 mod lieu;
 mod manuels;
 mod manuels_suivi;
@@ -93,6 +96,8 @@ pub fn PageCdi() -> impl IntoView {
                 </div>
                 {move || match section_valide(d, &section.get()) {
                     "comptoir" => view! { <comptoir::Comptoir droits=d/> }.into_any(),
+                    "annee" => view! { <annee::Annee droits=d/> }.into_any(),
+                    "bilan" => view! { <infos::Bilan droits=d/> }.into_any(),
                     "avis" => view! { <avis::Avis parametrer=d.parametrer/> }.into_any(),
                     "pertes" => view! { <pertes::Pertes droits=d/> }.into_any(),
                     "fonds" => view! { <fonds::Fonds cataloguer=d.cataloguer/> }.into_any(),

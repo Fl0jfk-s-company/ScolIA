@@ -4,9 +4,11 @@
 use ent_types::materiel::EmprunteurDto;
 use ent_types::materiel::{
     BienDto, BienSaisieDto, EtiquetteDto, ImportRapportDto, InterventionDto, InterventionSaisieDto,
-    InventaireDto, PointageDto, PretDto, ReservableDto, ReservationDto, ReservationSaisieDto,
-    SortieBienDto, SortieReglagesDto, SortieSaisieDto, SortieTraceDto, TableauDto,
+    InventaireDto, MonPretDto, PointageDto, PretDto, ReservableDto, ReservationDto,
+    ReservationSaisieDto, SortieBienDto, SortieReglagesDto, SortieSaisieDto, SortieTraceDto,
+    TableauDto,
 };
+use ent_types::materiel_suivi::*;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -68,6 +70,12 @@ impl ApiClient {
         self.appel(Methode::Get, "/materiel/mes-prets", None).await
     }
 
+    /// `GET /materiel/mon-materiel` : mes prêts de matériel, ou ceux de mes enfants.
+    pub async fn materiel_mon_materiel(&self) -> Result<Vec<MonPretDto>, ApiError> {
+        self.appel(Methode::Get, "/materiel/mon-materiel", None)
+            .await
+    }
+
     /// `GET /materiel/interventions?ouvertes=…` : toutes pour un gestionnaire, les siennes sinon.
     pub async fn materiel_interventions(
         &self,
@@ -106,6 +114,96 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /materiel/interventions/{id}/reouverture` : « toujours en panne ».
+    pub async fn materiel_intervention_rouvrir(
+        &self,
+        id: Uuid,
+    ) -> Result<InterventionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/materiel/interventions/{id}/reouverture"),
+            None,
+        )
+        .await
+    }
+
+    /// Demandes ouvertes à traiter (toutes pour qui gère, sinon les siennes).
+    pub async fn materiel_traitements(&self) -> Result<Vec<TraitementDto>, ApiError> {
+        self.appel(Methode::Get, "/materiel/traitements", None)
+            .await
+    }
+
+    pub async fn materiel_traiter(
+        &self,
+        id: Uuid,
+        s: &TraitementSaisieDto,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/materiel/interventions/{id}/traitement"),
+            Some(corps(s)?),
+        )
+        .await
+    }
+
+    pub async fn materiel_salles(&self) -> Result<Vec<SalleMaterielDto>, ApiError> {
+        self.appel(Methode::Get, "/materiel/salles", None).await
+    }
+
+    pub async fn materiel_fiches(&self) -> Result<Vec<BienFicheDto>, ApiError> {
+        self.appel(Methode::Get, "/materiel/fiches", None).await
+    }
+
+    pub async fn materiel_stocks(&self) -> Result<Vec<StockDto>, ApiError> {
+        self.appel(Methode::Get, "/materiel/stocks", None).await
+    }
+
+    pub async fn materiel_stock_creer(&self, s: &StockSaisieDto) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/materiel/stocks", Some(corps(s)?))
+            .await
+    }
+
+    pub async fn materiel_stock_mouvement(
+        &self,
+        id: Uuid,
+        m: &MouvementStockDto,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/materiel/stocks/{id}/mouvement"),
+            Some(corps(m)?),
+        )
+        .await
+    }
+
+    pub async fn materiel_etats_lieux(&self) -> Result<Vec<EtatLieuxDto>, ApiError> {
+        self.appel(Methode::Get, "/materiel/etats-lieux", None)
+            .await
+    }
+
+    pub async fn materiel_etat_lieux_creer(&self, e: &EtatLieuxSaisieDto) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/materiel/etats-lieux", Some(corps(e)?))
+            .await
+    }
+
+    pub async fn materiel_etat_lieux_contresigner(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/materiel/etats-lieux/{id}/contresignature"),
+            Some(json!({})),
+        )
+        .await
+    }
+
+    pub async fn materiel_bien_fiche(&self, id: Uuid, f: &FicheBienDto) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/materiel/biens/{id}/fiche"),
+            Some(corps(f)?),
+        )
+        .await
+    }
+
     /// `GET /materiel/emprunteurs?q=` : cherche un élève ou un agent (gestionnaire, 2 caractères au moins).
     pub async fn materiel_emprunteurs(&self, q: &str) -> Result<Vec<EmprunteurDto>, ApiError> {
         self.appel(
@@ -136,6 +234,22 @@ impl ApiClient {
             Methode::Post,
             "/materiel/prets",
             Some(json!({ "bien_id": bien, "eleve_id": eleve, "user_id": user, "retour_prevu": retour_prevu })),
+        )
+        .await
+    }
+
+    /// `POST /materiel/prets` pour toute une classe (lot M3) : un responsable agent est nommé.
+    pub async fn materiel_preter_classe(
+        &self,
+        bien: Uuid,
+        classe: Uuid,
+        responsable: Uuid,
+        retour_prevu: &str,
+    ) -> Result<PretDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/materiel/prets",
+            Some(json!({ "bien_id": bien, "classe_id": classe, "responsable_user_id": responsable, "retour_prevu": retour_prevu })),
         )
         .await
     }

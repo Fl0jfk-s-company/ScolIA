@@ -64,6 +64,27 @@ data class NoticeCdi(
 @Serializable
 data class ReserverCdiBody(@SerialName("notice_id") val noticeId: String)
 
+@Serializable
+data class ReglagePretMobileCdi(@SerialName("pret_mobile") val pretMobile: Boolean = false)
+
+/** Une demande de prêt faite au téléphone, en attente du comptoir ou refusée. */
+@Serializable
+data class DemandePretCdi(
+    val id: String,
+    val titre: String,
+    val etat: String,
+    @SerialName("motif_refus") val motifRefus: String? = null,
+)
+
+@Serializable
+data class DemanderPretCdiBody(@SerialName("code_barres") val codeBarres: String)
+
+@Serializable
+data class RessourceCdi(val id: String, val titre: String, val adresse: String, val rubrique: String = "")
+
+@Serializable
+data class InfosCdi(val reglement: String = "", val ressources: List<RessourceCdi> = emptyList())
+
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur décide (maximum, retards, file). */
 object Cdi {
     const val PREFIXE_CHEMINS = "/cdi/"
@@ -102,6 +123,14 @@ object Cdi {
         else -> "${p.enCours} prêt${if (p.enCours > 1) "s" else ""} en cours"
     }
 
+    fun libelleDemande(d: DemandePretCdi): String = when (d.etat) {
+        "en_attente" -> "En attente de validation au comptoir"
+        "refusee" -> "Refusée" + (d.motifRefus?.let { " : $it" } ?: "")
+        else -> d.etat
+    }
+
+    fun intentionDemande(code: String): String = "cdi-demande:$code"
+
     fun intentionProlongation(pretId: String): String = "cdi-prolonge:$pretId"
 
     fun intentionReservation(noticeId: String): String = "cdi-reserve:$noticeId"
@@ -118,6 +147,15 @@ suspend fun ApiClient.pretsEnfantCdi(eleveId: String): PretsEnfantCdi =
 
 suspend fun ApiClient.chercherNoticesCdi(q: String): List<NoticeCdi> =
     get("/cdi/notices?q=${ApiClient.q(q)}&limite=20", ListSerializer(NoticeCdi.serializer()))
+
+suspend fun ApiClient.infosCdi(): InfosCdi = get("/cdi/infos", InfosCdi.serializer())
+
+suspend fun ApiClient.reglagePretMobileCdi(): ReglagePretMobileCdi = get("/cdi/pret-mobile", ReglagePretMobileCdi.serializer())
+
+suspend fun ApiClient.mesDemandesPretCdi(): List<DemandePretCdi> = get("/cdi/moi/demandes-pret", ListSerializer(DemandePretCdi.serializer()))
+
+suspend fun ApiClient.demanderPretCdi(codeBarres: String, cle: String? = null): DemandePretCdi =
+    post("/cdi/moi/demandes-pret", json.encodeToString(DemanderPretCdiBody.serializer(), DemanderPretCdiBody(codeBarres)), DemandePretCdi.serializer(), cle = cle)
 
 suspend fun ApiClient.prolongerPretCdi(pretId: String, cle: String? = null): PretCdi =
     post("/cdi/moi/prets/${ApiClient.seg(pretId)}/prolongation", "{}", PretCdi.serializer(), cle = cle)

@@ -12,6 +12,12 @@ pub struct ReglagesAstreinteDto {
     pub heure_debut: NaiveTime,
     pub heure_fin: NaiveTime,
     pub numeros_utiles: Option<String>,
+    #[serde(default = "oui")]
+    pub rappels_retard: bool,
+}
+
+fn oui() -> bool {
+    true
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

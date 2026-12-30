@@ -40,6 +40,14 @@ const ADRESSES_VERIFIEES: &[&str] = &[
     "lien_remerciement_taxe(id)", // préfixe du relais (`ent-web-api::apprentissage_qualite`)
     "ent_web_api::lien_export_attentes(id)", // préfixe du relais (`ent-web-api::publications_attentes`)
     "fichier", // `data:` CSV fabriqué par `adresse_donnees_csv` (heures_structure/listes.rs)
+    // `data:` fabriquées par `cdi/modele.rs::adresse_fichier` (test de `modele`).
+    "ticket",
+    "avis_de_somme_data",
+    "export_pertes_csv(&l)",
+    "bilan_data",
+    "registre_data",
+    // `data:` fabriquée par `materiel/suivi.rs::export_immobilises` (test du module).
+    "immobilises_data",
 ];
 
 /// Une adresse écrite sur place sous `/web/api`, ou un contenu `data:`, se vérifie d'elle-même.

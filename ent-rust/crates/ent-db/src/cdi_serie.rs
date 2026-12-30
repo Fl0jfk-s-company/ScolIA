@@ -200,7 +200,7 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let echeance = domain_eleve::echeance_pret(aujourdhui, duree);
+        let echeance = crate::cdi_calendrier::echeance_ouverte(&mut tx, etab, domain_eleve::echeance_pret(aujourdhui, duree)).await?;
         for l in &lignes {
             let exemplaire: Uuid = l.get("id");
             let pret = Uuid::new_v4();
@@ -239,6 +239,93 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(serie_depuis(&vue))
+    }
+
+    /// CDI-279 : confie les exemplaires encore dehors à un autre professeur (sa carte fait foi). La série d'origine est
+    /// close, une nouvelle s'ouvre ; les élèves attributaires sont détachés, l'échéance reste.
+    pub async fn cdi_serie_transferer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        serie: Uuid,
+        jeton: &str,
+    ) -> Result<SerieVue, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let ligne = sqlx::query("SELECT notice_id, professeur_personne_id FROM ent_pret_serie WHERE etablissement_id = $1 AND id = $2 AND close_le IS NULL FOR UPDATE")
+            .bind(etab)
+            .bind(serie)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .ok_or_else(|| conflit("cette série est déjà rendue"))?;
+        let (notice, ancien): (Uuid, Uuid) = (ligne.get(0), ligne.get(1));
+        let (prof, cat) = Self::carte_active(&mut tx, etab, jeton).await?;
+        if cat.code != domain_eleve::CategorieEmprunteur::Personnel.code() {
+            return Err(conflit("série de classe : carte de personnel requise"));
+        }
+        if prof == ancien {
+            return Err(conflit("la série est déjà chez ce professeur"));
+        }
+        let nouvelle = Uuid::new_v4();
+        sqlx::query("INSERT INTO ent_pret_serie (id, etablissement_id, notice_id, professeur_personne_id, ouverte_par) VALUES ($1,$2,$3,$4,$5)")
+            .bind(nouvelle)
+            .bind(etab)
+            .bind(notice)
+            .bind(prof)
+            .bind(acteur)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        let prets: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "UPDATE ent_pret SET emprunteur_personne_id = $3, serie_pret_id = $4, version = version + 1, modifie_le = now()
+              WHERE etablissement_id = $1 AND serie_pret_id = $2 AND etat = 'ouvert' RETURNING id, exemplaire_id",
+        )
+        .bind(etab)
+        .bind(serie)
+        .bind(prof)
+        .bind(nouvelle)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for (pret, exemplaire) in prets {
+            fait_pret(
+                &mut tx,
+                etab,
+                Some(pret),
+                exemplaire,
+                "ouverture",
+                acteur,
+                Some("série confiée à un autre professeur"),
+            )
+            .await?;
+        }
+        sqlx::query("UPDATE ent_pret_serie_attribution SET au = now(), eleve_id = NULL WHERE etablissement_id = $1 AND serie_id = $2 AND au IS NULL")
+            .bind(etab)
+            .bind(serie)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        sqlx::query(
+            "UPDATE ent_pret_serie SET close_le = now() WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(serie)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        let vue = sqlx::query(&format!(
+            "{SELECT_SERIE} WHERE s.etablissement_id = $1 AND s.id = $2"
+        ))
+        .bind(etab)
+        .bind(nouvelle)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(serie_depuis(&vue))
     }

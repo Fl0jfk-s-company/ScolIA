@@ -4,7 +4,7 @@
 
 use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use ent_db::cdi::{
     AutoriteVue, ChangerStatut, CreerAutorite, CreerExemplaires, ExemplaireVue, FaitExemplaire, LocalisationVue, ModifierExemplaire,
@@ -15,6 +15,9 @@ use ent_db::cdi_pret::{
 };
 use ent_db::EntDbError;
 use ent_types::cdi_avis::*;
+use ent_types::cdi_campagne::*;
+use ent_types::cdi_demande::*;
+use ent_types::cdi_vie::*;
 use ent_types::cdi_lieu::*;
 use ent_types::cdi_manuels::*;
 use ent_types::cdi_periodiques::*;
@@ -38,6 +41,8 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/notices", get(chercher_notices).post(creer_notice))
         .route("/cdi/notices/{id}", get(lire_notice).put(modifier_notice))
         .route("/cdi/notices/{id}/retrait", post(retirer_notice))
+        .route("/cdi/notices/{id}/fusion", post(fusionner_notices))
+        .route("/cdi/autorites/{id}/fusion", post(fusionner_autorites))
         .route("/cdi/notices/{id}/exemplaires", get(exemplaires_de_notice))
         .route("/cdi/exemplaires", post(creer_exemplaires))
         .route("/cdi/exemplaires/par-code/{code}", get(exemplaire_par_code))
@@ -48,6 +53,10 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/categories", get(categories).post(amorcer_categories))
         .route("/cdi/categories/{id}", axum::routing::put(regler_categorie))
         .route("/cdi/cartes", post(emettre_carte))
+        .route("/cdi/cartes/classe", post(cartes_classe))
+        .route("/cdi/exemplaires/etiquettes", post(etiquettes))
+        .route("/cdi/campagne-retour", post(campagne_retour))
+        .route("/cdi/prets/import", post(importer_prets))
         .route("/cdi/cartes/personnes", get(chercher_personnes))
         .route("/cdi/cartes/{personne_id}/revocation", post(revoquer_carte))
         // Le jeton d'une carte voyage dans le corps (POST), jamais dans une URL : elle finirait dans les journaux.
@@ -61,8 +70,21 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/prets/internat", post(ouvrir_pret_internat))
         .route("/cdi/series-classe", get(series_pretees).post(preter_serie))
         .route("/cdi/series-classe/{id}/attributions", post(attribuer_serie))
+        .route("/cdi/series-classe/{id}/transfert", post(transferer_serie))
         .route("/cdi/series-classe/{id}/bilan", get(bilan_serie))
         .route("/cdi/moi/prets", get(mes_prets))
+        .route("/cdi/moi/demandes-pret", get(mes_demandes).post(demander_pret))
+        .route("/cdi/demandes-pret", get(demandes_pret))
+        .route("/cdi/demandes-pret/{id}/validation", post(valider_demande))
+        .route("/cdi/demandes-pret/{id}/refus", post(refuser_demande))
+        .route("/cdi/infos", get(infos_cdi))
+        .route("/cdi/reglement", put(poser_reglement))
+        .route("/cdi/ressources", post(ajouter_ressource))
+        .route("/cdi/ressources/{id}/retrait", post(retirer_ressource))
+        .route("/cdi/bilan-annuel", get(bilan_annuel))
+        .route("/cdi/controle-conservation", get(controle_conservation))
+        .route("/cdi/aide", post(appeler_adulte))
+        .route("/cdi/pret-mobile", get(reglage_pret_mobile).put(regler_pret_mobile))
         .route("/cdi/moi/reservations", post(reserver))
         .route("/cdi/moi/reservations/{id}/annulation", post(annuler_reservation))
         .route("/cdi/moi/prets/{id}/prolongation", post(prolonger_mon_pret))
@@ -79,6 +101,9 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/lieu/venues/{id}/pointage", post(pointer_venue))
         .route("/cdi/pertes", get(pertes).post(constater_perte))
         .route("/cdi/pertes/{id}/issue", post(clore_perte))
+        .route("/cdi/pertes/{id}/somme", post(somme_perte))
+        .route("/cdi/export-unimarc", get(exporter_unimarc))
+        .route("/cdi/bareme", get(bareme).put(regler_bareme))
         .route("/cdi/manuels", get(manuels_reference))
         .route("/cdi/manuels/titres", post(ajouter_titre_manuel))
         .route("/cdi/manuels/titres/{id}/retrait", post(retirer_titre_manuel))
@@ -116,6 +141,7 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/numeros/{id}", post(bulletiner))
         .route("/cdi/import-unimarc", post(importer_unimarc).layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)))
         .route("/cdi/inventaire/csv", get(inventaire_csv))
+        .route("/cdi/catalogue/csv", get(catalogue_csv))
         .route("/cdi/import", post(importer).layer(axum::extract::DefaultBodyLimit::max(1024 * 1024)))
         .merge(crate::cdi_portail::routes())
         .layer(axum::middleware::map_response(sans_cache))
@@ -210,6 +236,106 @@ async fn retirer_notice(State(st): State<AppState>, s: EntSession, Path(id): Pat
     st.ent.cdi_notice_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
 }
 
+async fn fusionner_notices(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(d): Json<FusionCdiDto>) -> Res<StatusCode> {
+    st.ent.cdi_notices_fusionner_for_actor(s.etablissement_id, s.user_id, &s.role, id, d.absorbee_id).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn fusionner_autorites(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(d): Json<FusionCdiDto>) -> Res<StatusCode> {
+    st.ent.cdi_autorites_fusionner_for_actor(s.etablissement_id, s.user_id, &s.role, id, d.absorbee_id).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn transferer_serie(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(d): Json<TransfertSerieDto>) -> Res<StatusCode> {
+    st.ent.cdi_serie_transferer_for_actor(s.etablissement_id, s.user_id, &s.role, id, &d.jeton).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn somme_perte(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(d): Json<SommePerteCdiDto>) -> Res<StatusCode> {
+    st.ent.cdi_perte_somme_for_actor(s.etablissement_id, s.user_id, &s.role, id, d).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn bareme(State(st): State<AppState>, s: EntSession) -> Res<Json<BaremeCdiDto>> {
+    json(st.ent.cdi_bareme_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn regler_bareme(State(st): State<AppState>, s: EntSession, Json(d): Json<BaremeCdiDto>) -> Res<StatusCode> {
+    st.ent.cdi_bareme_regler_for_actor(s.etablissement_id, s.user_id, &s.role, d).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn exporter_unimarc(State(st): State<AppState>, s: EntSession) -> Res<Json<ExportUnimarcDto>> {
+    json(st.ent.cdi_exporter_unimarc_for_actor(s.etablissement_id, s.user_id, &s.role).await.map(|fichier_base64| ExportUnimarcDto { fichier_base64 }))
+}
+
+async fn mes_demandes(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<DemandePretDto>>> {
+    json(st.ent.cdi_mes_demandes_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn demander_pret(State(st): State<AppState>, s: EntSession, Json(d): Json<DemanderPretDto>) -> Res<Json<DemandePretDto>> {
+    json(st.ent.cdi_demander_pret_for_actor(s.etablissement_id, s.user_id, &s.role, d).await)
+}
+
+async fn demandes_pret(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<DemandePretDto>>> {
+    json(st.ent.cdi_demandes_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn valider_demande(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.cdi_demande_valider_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn refuser_demande(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(d): Json<RefuserDemandeDto>) -> Res<StatusCode> {
+    st.ent.cdi_demande_refuser_for_actor(s.etablissement_id, s.user_id, &s.role, id, &d.motif).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn reglage_pret_mobile(State(st): State<AppState>, s: EntSession) -> Res<Json<ReglagePretMobileDto>> {
+    json(st.ent.cdi_pret_mobile_reglage_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn regler_pret_mobile(State(st): State<AppState>, s: EntSession, Json(r): Json<ReglagePretMobileDto>) -> Res<StatusCode> {
+    st.ent.cdi_pret_mobile_regler_for_actor(s.etablissement_id, s.user_id, &s.role, r).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn infos_cdi(State(st): State<AppState>, s: EntSession) -> Res<Json<InfosCdiDto>> {
+    json(st.ent.cdi_infos_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn poser_reglement(State(st): State<AppState>, s: EntSession, Json(d): Json<ReglementCdiDto>) -> Res<StatusCode> {
+    st.ent.cdi_reglement_poser_for_actor(s.etablissement_id, s.user_id, &s.role, &d.texte).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn ajouter_ressource(State(st): State<AppState>, s: EntSession, Json(d): Json<NouvelleRessourceCdiDto>) -> Res<StatusCode> {
+    st.ent.cdi_ressource_ajouter_for_actor(s.etablissement_id, s.user_id, &s.role, d).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn retirer_ressource(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.cdi_ressource_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn bilan_annuel(State(st): State<AppState>, s: EntSession) -> Res<Json<BilanAnnuelCdiDto>> {
+    json(st.ent.cdi_bilan_annuel_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn controle_conservation(State(st): State<AppState>, s: EntSession) -> Res<Json<ControleConservationCdiDto>> {
+    json(st.ent.cdi_controle_conservation_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn appeler_adulte(State(st): State<AppState>, s: EntSession) -> Res<StatusCode> {
+    st.ent.cdi_appeler_adulte_for_actor(s.etablissement_id, s.user_id, &s.role).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn etiquettes(State(st): State<AppState>, s: EntSession, Json(f): Json<EtiquettesCdiDto>) -> Res<Json<PlancheCdiDto>> {
+    json(st.ent.cdi_etiquettes_for_actor(s.etablissement_id, s.user_id, &s.role, f).await)
+}
+
+async fn cartes_classe(State(st): State<AppState>, s: EntSession, Json(d): Json<CartesClasseDto>) -> Res<Json<PlancheCdiDto>> {
+    json(st.ent.cdi_cartes_classe_for_actor(s.etablissement_id, s.user_id, &s.role, d).await)
+}
+
+async fn campagne_retour(State(st): State<AppState>, s: EntSession, Json(d): Json<CampagneRetourDto>) -> Res<Json<BilanCampagneDto>> {
+    json(st.ent.cdi_campagne_retour_for_actor(s.etablissement_id, s.user_id, &s.role, d).await)
+}
+
+async fn importer_prets(State(st): State<AppState>, s: EntSession, Json(d): Json<ImportPretsDto>) -> Res<Json<ResultatImportPretsDto>> {
+    json(st.ent.cdi_prets_importer_for_actor(s.etablissement_id, s.user_id, &s.role, d).await)
+}
+
 async fn exemplaires_de_notice(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<ExemplaireVue>>> {
     json(st.ent.cdi_exemplaires_lister_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
@@ -270,15 +396,18 @@ async fn revoquer_carte(State(st): State<AppState>, s: EntSession, Path(personne
 
 #[derive(Debug, Deserialize)]
 struct JetonBody {
+    #[serde(default)]
     jeton: String,
+    #[serde(default)]
+    personne_id: Option<Uuid>,
 }
 
 async fn emprunteur_par_carte(State(st): State<AppState>, s: EntSession, Json(b): Json<JetonBody>) -> Res<Json<EmprunteurVue>> {
-    json(st.ent.cdi_emprunteur_par_carte_for_actor(s.etablissement_id, s.user_id, &s.role, &b.jeton).await)
+    json(st.ent.cdi_emprunteur_for_actor(s.etablissement_id, s.user_id, &s.role, &b.jeton, b.personne_id).await)
 }
 
 async fn prets_en_cours(State(st): State<AppState>, s: EntSession, Json(b): Json<JetonBody>) -> Res<Json<Vec<PretVue>>> {
-    json(st.ent.cdi_prets_en_cours_for_actor(s.etablissement_id, s.user_id, &s.role, &b.jeton).await)
+    json(st.ent.cdi_prets_de_for_actor(s.etablissement_id, s.user_id, &s.role, &b.jeton, b.personne_id).await)
 }
 
 async fn ouvrir_pret(State(st): State<AppState>, s: EntSession, Json(o): Json<OuvrirPret>) -> Res<(StatusCode, Json<PretVue>)> {
@@ -635,6 +764,18 @@ async fn desherbage(State(state): State<AppState>, s: EntSession, Query(q): Quer
 #[derive(Deserialize)]
 struct InventaireQuery {
     annee: i32,
+}
+
+async fn catalogue_csv(State(state): State<AppState>, s: EntSession) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let corps = state.ent.cdi_catalogue_csv_for_actor(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?;
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (axum::http::header::CONTENT_DISPOSITION, "attachment; filename=\"catalogue-cdi.csv\""),
+            (axum::http::header::CACHE_CONTROL, "private, no-store"),
+        ],
+        corps,
+    ))
 }
 
 async fn inventaire_csv(State(state): State<AppState>, s: EntSession, Query(q): Query<InventaireQuery>) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {

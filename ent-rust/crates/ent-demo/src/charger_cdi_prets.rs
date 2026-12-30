@@ -155,7 +155,7 @@ pub async fn charger_cdi_prets(
                     etab,
                     admin,
                     "admin",
-                    OuvrirPret { jeton: carte.jeton, code_barres: code.clone(), derogation_motif: None },
+                    OuvrirPret { jeton: carte.jeton, personne_id: None, code_barres: code.clone(), derogation_motif: None },
                 )
                 .await;
             match ouvert {

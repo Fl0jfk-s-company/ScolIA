@@ -128,4 +128,26 @@ pub struct PerteCdiDto {
     pub emprunteur: Option<String>,
     pub issue: Option<String>,
     pub issue_motif: Option<String>,
+    /// Somme réclamée : proposée d'après le barème, ajustable tant que le constat est ouvert. 0 : rien à réclamer.
+    #[serde(default)]
+    pub montant_centimes: Option<i32>,
+    /// Référence du titre ou de la facture dans l'outil comptable (mode suivi).
+    #[serde(default)]
+    pub reference_externe: Option<String>,
+}
+
+/// CDI-181, CDI-284 : barème des pertes de l'établissement.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BaremeCdiDto {
+    /// Perte d'un exemplaire sans prix d'achat connu.
+    pub forfait_perte_centimes: i32,
+    /// Part du prix (ou du forfait) réclamée pour une dégradation.
+    pub degradation_pourcent: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SommePerteCdiDto {
+    pub montant_centimes: i32,
+    #[serde(default)]
+    pub reference_externe: String,
 }

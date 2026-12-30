@@ -137,6 +137,31 @@ pub const MODELES: &[ModeleRole] = &[
             ("suivi.eleve", "etablissement"),
         ],
     },
+    // Socle 45, lot BIB0 (§21.1) : le documentaliste voit tous les élèves comme emprunteurs, jamais leurs notes. Sans ces
+    // modèles, personne hors administration ne peut tenir le comptoir ni cataloguer.
+    ModeleRole {
+        id: "documentaliste",
+        nom: "Documentaliste",
+        description: "Tient le CDI : catalogue, exemplaires, prêts et retours, lieu et réglages. Sans notes ni vie scolaire.",
+        profil: None,
+        droits: &[
+            ("cdi.lire", "etablissement"),
+            ("cdi.preter", "etablissement"),
+            ("cdi.cataloguer", "etablissement"),
+            ("cdi.exemplaires", "etablissement"),
+            ("cdi.parametrer", "etablissement"),
+        ],
+    },
+    ModeleRole {
+        id: "comptoir_cdi",
+        nom: "Comptoir CDI",
+        description: "Assistant d'éducation ou bénévole au comptoir : prêts, retours et catalogue en lecture.",
+        profil: None,
+        droits: &[
+            ("cdi.lire", "etablissement"),
+            ("cdi.preter", "etablissement"),
+        ],
+    },
     // Santé (socle 34, SAN-102) : seul ce rôle atteste l'avis du DPO. La direction ne détient pas ce droit, et
     // personne ne se l'attribue à soi-même (secret professionnel).
     ModeleRole {
@@ -695,6 +720,15 @@ mod tests {
             assert!(m.droits.iter().all(|d| vus.insert(*d)), "doublon {}", m.id);
         }
         assert!(modele_par_id("inconnu").is_none());
+    }
+
+    #[test]
+    fn modeles_du_cdi_donnent_le_comptoir_sans_notes() {
+        for id in ["documentaliste", "comptoir_cdi"] {
+            let m = modele_par_id(id).unwrap();
+            assert!(m.droits.iter().any(|d| d.0 == "cdi.preter"), "{id}");
+            assert!(m.droits.iter().all(|d| d.0.starts_with("cdi.")), "{id}");
+        }
     }
 
     #[test]

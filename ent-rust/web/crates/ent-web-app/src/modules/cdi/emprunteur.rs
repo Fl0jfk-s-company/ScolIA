@@ -1,6 +1,7 @@
 //! Côté emprunteur : « Mes prêts du CDI » (prolonger, annuler une réservation) pour tout compte, et la vue de la famille
 //! (nombres et prochaine échéance, jamais un titre, R-CDI3).
 
+use super::infos::InfosCdi;
 use ent_web_api::{ApiError, Enfant};
 use ent_web_ui::{Bouton, EnTetePage, EtatVide, Squelette, Variante};
 use leptos::prelude::*;
@@ -27,6 +28,7 @@ pub fn PageMesPretsCdi() -> impl IntoView {
         <p><a href="/web/cdi/portail">"Portail du CDI : sélections, avis, listes, suggestions et projets"</a></p>
         <MesPrets/>
         <ManuelsEleve/>
+        <InfosCdi/>
     }
 }
 

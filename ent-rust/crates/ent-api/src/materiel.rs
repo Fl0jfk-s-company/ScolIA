@@ -16,6 +16,7 @@ use ent_db::materiel_m4::{
     PointageVue,
 };
 use ent_db::materiel_m5::TableauVue;
+use ent_types::materiel_suivi::*;
 use ent_types::materiel::{SortieBienDto, SortieReglagesDto, SortieSaisieDto, SortieTraceDto};
 use serde::Deserialize;
 use uuid::Uuid;
@@ -45,6 +46,7 @@ pub fn routes() -> Router<AppState> {
         .route("/materiel/prets", get(prets).post(preter))
         .route("/materiel/prets/{id}/retour", post(retour))
         .route("/materiel/mes-prets", get(mes_prets))
+        .route("/materiel/mon-materiel", get(mon_materiel))
         .route("/materiel/emprunteurs", get(emprunteurs))
         .route("/materiel/biens/{id}/reservable", post(bien_reservable))
         .route("/materiel/reservables", get(reservables))
@@ -71,6 +73,16 @@ pub fn routes() -> Router<AppState> {
             "/materiel/interventions",
             get(interventions).post(intervention_ouvrir),
         )
+        .route("/materiel/interventions/{id}/reouverture", post(intervention_rouvrir))
+        .route("/materiel/traitements", get(traitements))
+        .route("/materiel/interventions/{id}/traitement", post(traiter))
+        .route("/materiel/salles", get(salles))
+        .route("/materiel/fiches", get(fiches))
+        .route("/materiel/stocks", get(stocks).post(creer_stock))
+        .route("/materiel/stocks/{id}/mouvement", post(mouvement_stock))
+        .route("/materiel/etats-lieux", get(etats_lieux).post(creer_etat_lieux))
+        .route("/materiel/etats-lieux/{id}/contresignature", post(contresigner_etat_lieux))
+        .route("/materiel/biens/{id}/fiche", post(fiche_bien))
         .route(
             "/materiel/interventions/{id}/suivi",
             post(intervention_suivre),
@@ -205,6 +217,18 @@ async fn mes_prets(State(s): State<AppState>, session: EntSession) -> Res<Json<V
     ))
 }
 
+async fn mon_materiel(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<Vec<ent_types::materiel::MonPretDto>>> {
+    Ok(Json(
+        s.ent
+            .materiel_mon_materiel_for_user(session.etablissement_id, session.user_id, &session.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
 async fn interventions(
     State(s): State<AppState>,
     session: EntSession,
@@ -229,6 +253,69 @@ async fn intervention_ouvrir(
         .await
         .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(v)))
+}
+
+async fn traitements(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<TraitementDto>>> {
+    Ok(Json(s.ent.materiel_traitements(&acteur(&session)).await.map_err(map_db)?))
+}
+
+async fn traiter(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>, Json(d): Json<TraitementSaisieDto>) -> Res<StatusCode> {
+    s.ent.materiel_traiter(&acteur(&session), id, d).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn salles(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<SalleMaterielDto>>> {
+    Ok(Json(s.ent.materiel_salles(&acteur(&session)).await.map_err(map_db)?))
+}
+
+async fn fiches(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<BienFicheDto>>> {
+    Ok(Json(s.ent.materiel_fiches(&acteur(&session)).await.map_err(map_db)?))
+}
+
+async fn fiche_bien(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>, Json(d): Json<FicheBienDto>) -> Res<StatusCode> {
+    s.ent.materiel_bien_fiche(&acteur(&session), id, d).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn stocks(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<StockDto>>> {
+    Ok(Json(s.ent.materiel_stocks(&acteur(&session)).await.map_err(map_db)?))
+}
+
+async fn creer_stock(State(s): State<AppState>, session: EntSession, Json(d): Json<StockSaisieDto>) -> Res<StatusCode> {
+    s.ent.materiel_stock_creer(&acteur(&session), d).await.map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn mouvement_stock(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>, Json(d): Json<MouvementStockDto>) -> Res<StatusCode> {
+    s.ent.materiel_stock_mouvement(&acteur(&session), id, d).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn etats_lieux(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<EtatLieuxDto>>> {
+    Ok(Json(s.ent.materiel_etats_lieux(&acteur(&session)).await.map_err(map_db)?))
+}
+
+async fn creer_etat_lieux(State(s): State<AppState>, session: EntSession, Json(d): Json<EtatLieuxSaisieDto>) -> Res<StatusCode> {
+    s.ent.materiel_etat_lieux_creer(&acteur(&session), d).await.map_err(map_db)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn contresigner_etat_lieux(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    s.ent.materiel_etat_lieux_contresigner(&acteur(&session), id).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn intervention_rouvrir(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<InterventionVue>> {
+    Ok(Json(
+        s.ent
+            .materiel_intervention_rouvrir(&acteur(&session), id)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn intervention_suivre(

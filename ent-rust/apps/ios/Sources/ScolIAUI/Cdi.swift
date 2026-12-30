@@ -36,6 +36,7 @@ private struct MesPretsCdiVue: View {
     @State private var version = 0
     @State private var message: String?
     @State private var saisie = ""
+    @State private var code = ""
 
     var body: some View {
         let q = saisie.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -57,6 +58,40 @@ private struct MesPretsCdiVue: View {
                             VStack(alignment: .leading) {
                                 Ligne(titre: r.titre ?? "Document", detail: Cdi.libelleReservation(r))
                                 action("Annuler la réservation", id: "annule-\(r.id)", intention: Cdi.intentionAnnulation(r.id)) { k in try await modele.client!.annulerReservationCdi(r.id, cle: k) }
+                            }
+                        }
+                    }
+                }
+            }
+            // CDI-161 : montré seulement si l'établissement accepte les demandes au téléphone.
+            Chargeur(modele: modele, cle: "cdi-demandes-\(version)", charger: {
+                let c = modele.client!
+                let demandes: [DemandePretCdi]? = try await c.reglagePretMobileCdi().pretMobile ? try await c.mesDemandesPretCdi() : nil
+                return direct(demandes)
+            }) { demandes, _ in
+                if let demandes {
+                    Section("Emprunter un document") {
+                        ForEach(demandes) { d in Ligne(titre: d.titre, detail: Cdi.libelleDemande(d)) }
+                        TextField("Le code-barres du document", text: $code)
+                            .autocorrectionDisabled()
+                            .frame(minHeight: 44)
+                            .accessibilityIdentifier("cdi-code")
+                        let saisi = code.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !saisi.isEmpty {
+                            action("Demander le prêt", id: "demander-pret", intention: Cdi.intentionDemande(saisi)) { k in _ = try await modele.client!.demanderPretCdi(saisi, cle: k) }
+                        }
+                    }
+                }
+            }
+            Chargeur(modele: modele, cle: "cdi-infos", charger: { direct(try await modele.client!.infosCdi()) }) { i, _ in
+                if !i.reglement.isEmpty {
+                    Section("Règlement du CDI") { Text(i.reglement) }
+                }
+                if !i.ressources.isEmpty {
+                    Section("Liens utiles") {
+                        ForEach(i.ressources) { r in
+                            if r.adresse.hasPrefix("https://"), let url = URL(string: r.adresse) {
+                                Link(r.titre, destination: url).frame(minHeight: 44)
                             }
                         }
                     }

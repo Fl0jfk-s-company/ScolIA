@@ -170,6 +170,14 @@ pub struct BilanPassagesQuotidiens {
     pub pilotage_alertes: usize,
     /// Envois (e-mail, push) de relance de prêts du CDI en retard (socle 45, R-CDI4 : à l'emprunteur lui-même).
     pub cdi_relances: usize,
+    /// Socle 44 : rappels de prêts de matériel en retard.
+    pub materiel_rappels: usize,
+    /// Liens nominatifs de prêts du CDI rendus, déliés après le délai réglé (R-CDI2, CDI-247).
+    pub cdi_prets_delies: usize,
+    /// Mises de côté du CDI non retirées, expirées (CDI-156).
+    pub cdi_reservations_expirees: usize,
+    /// Échéances reportées à la prochaine ouverture du CDI (R-CDI8, CDI-168).
+    pub cdi_echeances_reportees: usize,
     /// Relances de justificatifs de régie d'avances en retard (socle 48, CG4b ; CGA-187).
     pub regie_relances: usize,
     /// Rappels à l'organisateur et relances d'autorisation aux familles des sorties (socle 42).
@@ -206,6 +214,10 @@ impl BilanPassagesQuotidiens {
         self.pilotage_calculs += autre.pilotage_calculs;
         self.pilotage_alertes += autre.pilotage_alertes;
         self.cdi_relances += autre.cdi_relances;
+        self.materiel_rappels += autre.materiel_rappels;
+        self.cdi_prets_delies += autre.cdi_prets_delies;
+        self.cdi_reservations_expirees += autre.cdi_reservations_expirees;
+        self.cdi_echeances_reportees += autre.cdi_echeances_reportees;
         self.regie_relances += autre.regie_relances;
         self.voyages_rappels_relances += autre.voyages_rappels_relances;
         self.incoherences_accords += autre.incoherences_accords;
@@ -484,6 +496,36 @@ impl PgEnt {
                     Err(e) => {
                         b.erreurs += 1;
                         tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : vigies de pilotage en échec");
+                    }
+                }
+                // Socle 45 (CDI) : échéances reportées, mises de côté expirées, historiques déliés (avant les relances).
+                match self.cdi_echeances_reporter(etab, j).await {
+                    Ok(n) => b.cdi_echeances_reportees += n as usize,
+                    Err(e) => {
+                        b.erreurs += 1;
+                        tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : report des échéances du CDI en échec");
+                    }
+                }
+                match self.cdi_reservations_expirer(etab, maintenant).await {
+                    Ok(n) => b.cdi_reservations_expirees += n as usize,
+                    Err(e) => {
+                        b.erreurs += 1;
+                        tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : expiration des réservations du CDI en échec");
+                    }
+                }
+                match self.cdi_prets_delier(etab).await {
+                    Ok(n) => b.cdi_prets_delies += n as usize,
+                    Err(e) => {
+                        b.erreurs += 1;
+                        tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : déliement des prêts du CDI en échec");
+                    }
+                }
+                // Socle 44 (RSM-133) : rappel des prêts de matériel en retard.
+                match self.materiel_rappels_retard_au(etab, j).await {
+                    Ok(n) => b.materiel_rappels += n,
+                    Err(e) => {
+                        b.erreurs += 1;
+                        tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : rappels de prêts de matériel en échec");
                     }
                 }
                 // Socle 45 (CDI) : relance des prêts en retard, à l'emprunteur lui-même (ENT, e-mail, push).

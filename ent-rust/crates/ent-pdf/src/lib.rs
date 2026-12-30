@@ -45,6 +45,8 @@ mod trombi;
 pub use signatures::{ajouter_page_signatures, ErreurSignatures};
 pub use trombi::{rendre_trombinoscope, Portrait};
 pub use carte::{rendre_cartes, CarteEleve};
+mod planches;
+pub use planches::{planche_cartes_qr, planche_codes_barres, CarteQr, EtiquetteCode};
 mod piece_flux;
 mod qr;
 pub mod releve;

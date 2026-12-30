@@ -359,6 +359,8 @@ pub const VOYAGES: &str = "/web/voyages";
 pub const VOYAGES_REPRISE: &str = "/web/voyages/reprise";
 /// Socle 44 : matériel (inventaire, prêts, demandes d'intervention).
 pub const MATERIEL: &str = "/web/materiel";
+/// Socle 44 : ce qui m'est prêté, à moi ou à mes enfants.
+pub const MON_MATERIEL: &str = "/web/materiel/mon-materiel";
 /// Socle 44 : clés et casiers.
 pub const CLES_CASIERS: &str = "/web/materiel/cles";
 /// Socle 44 (RM7) : sécurité des locaux.
@@ -2336,6 +2338,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     // Socle 44 (RM6) : famille et élève déclarent une perte ou contestent une facturation.
     if droits.portail_famille || droits.mes_absences {
+        v.push(entree("Mon matériel", MON_MATERIEL, NomIcone::Ecole));
         v.push(entree("Pertes et dégradations", PERTES, NomIcone::Ecole));
     }
     // Élève et responsables : leurs conventions de stage.
@@ -3187,6 +3190,7 @@ mod tests {
                 FICHES_DIALOGUE,
                 MESSAGES,
                 SORTIES_EXCEPTIONNELLES,
+                MON_MATERIEL,
                 PERTES,
                 MON_ASSOCIATION_SPORTIVE,
                 MES_CONVENTIONS_STAGE,
@@ -3301,6 +3305,7 @@ mod tests {
                 FILS_CLASSE,
                 MESSAGES,
                 SORTIES_EXCEPTIONNELLES,
+                MON_MATERIEL,
                 PERTES,
                 MON_ASSOCIATION_SPORTIVE,
                 MES_CONVENTIONS_STAGE,
@@ -3938,6 +3943,7 @@ mod tests {
                 FICHES_DIALOGUE,
                 MESSAGES,
                 SORTIES_EXCEPTIONNELLES,
+                MON_MATERIEL,
                 PERTES,
                 MON_ASSOCIATION_SPORTIVE,
                 MES_CONVENTIONS_STAGE,

@@ -715,12 +715,23 @@ impl PgEnt {
         self.exiger_edt(a, Action::EdtGerer).await?;
         if libelle.trim().is_empty()
             || libelle.len() > 120
-            || capacite.is_some_and(|c| !(0..=5000).contains(&c))
+            || capacite.is_some_and(|c| !(0..=500).contains(&c))
         {
             return Err(invalide());
         }
         let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await?;
-        let res = sqlx::query(
+        let avant: Option<(String, Option<i32>, bool)> = sqlx::query_as(
+            "SELECT libelle, capacite, actif FROM ent_salle WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(a.etablissement_id)
+        .bind(salle_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let Some(avant) = avant else {
+            return Err(introuvable());
+        };
+        sqlx::query(
             "UPDATE ent_salle SET libelle = btrim($3), capacite = $4, actif = $5
               WHERE etablissement_id = $1 AND id = $2",
         )
@@ -732,10 +743,17 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        crate::structure_etab::journaliser(
+            &mut tx,
+            a,
+            "salle",
+            &salle_id.to_string(),
+            "modifie",
+            Some(serde_json::json!({ "libelle": avant.0, "capacite": avant.1, "actif": avant.2 })),
+            Some(serde_json::json!({ "libelle": libelle.trim(), "capacite": capacite, "actif": actif })),
+        )
+        .await?;
         tx.commit().await?;
-        if res.rows_affected() == 0 {
-            return Err(introuvable());
-        }
         Ok(())
     }
 }

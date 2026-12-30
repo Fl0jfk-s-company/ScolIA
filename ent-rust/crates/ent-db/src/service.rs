@@ -805,6 +805,10 @@ impl PgEnt {
         for c in crate::internat_reactions::consommateurs_internat() {
             d.enregistrer(c).expect("consommateur d'internat au nom unique");
         }
+        // Socle 44 : une demande d'intervention de l'internat entre dans la file du matériel.
+        for c in crate::materiel_reactions::consommateurs_materiel() {
+            d.enregistrer(c).expect("consommateur du matériel au nom unique");
+        }
         // Socle 14, lot AC1 : avis à la personne visitée.
         for c in crate::accueil_ac1::consommateurs_accueil() {
             d.enregistrer(c).expect("consommateur d'accueil au nom unique");

@@ -13,6 +13,7 @@ use ent_web_ui::{
 use leptos::prelude::*;
 use uuid::Uuid;
 
+use super::fusion::{FusionAuteurs, FusionNotice};
 use super::modele::{
     composer_exemplaires, composer_notice, composer_retrait, composer_statut, exemplaire_actif,
     libelle_nature, ligne_exemplaire, ligne_notice, phrase_disponibilite, saisie_depuis_notice,
@@ -68,6 +69,7 @@ pub fn Catalogue(droits: DroitsCdi) -> impl IntoView {
             })}
         </section>
         <RetourEcriture ecriture=ecriture/>
+        {droits.cataloguer.then(|| view! { <FusionAuteurs/> })}
         {move || nouvelle.get().then(|| view! {
             <FormNotice initial=None ecriture=ecriture on_fini=Callback::new(move |_| nouvelle.set(false))/>
         })}
@@ -232,6 +234,7 @@ fn DetailNotice(
                     <Bouton variante=Variante::Danger on_click=Callback::new(move |_| retrait.set(true))>"Retirer du catalogue"</Bouton>
                 })}
             </p>
+            {(droits.cataloguer && active).then(|| view! { <FusionNotice garder=id ecriture=ecriture/> })}
             <Confirmation
                 ouvert=retrait
                 id="cdi-retrait-notice"
