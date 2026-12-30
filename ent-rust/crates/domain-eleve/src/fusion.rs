@@ -465,7 +465,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_psy_dossier_instantane", &["id"], "version figée du dossier psychologue en ajout seul (socle 36 SO0) : preuve de ce qui a été écrit, reste sur la fiche où elle a été écrite"),
     d("ent_psy_entretien", &["id"]),
     d("ent_psy_rdv", &["id"]),
-    r("ent_pub_attente_cible", &["attente_id", "eleve_id"], "pièce demandée ou coupon rendu pour une attente d'une campagne passée : reste sur la fiche à laquelle la campagne s'adressait"),
+    r("ent_pub_attente_cible", &["etablissement_id", "attente_id", "eleve_id"], "pièce demandée ou coupon rendu pour une attente d'une campagne passée : reste sur la fiche à laquelle la campagne s'adressait"),
     r("ent_pub_destinataire", &["id"], "audience résolue d'une publication : preuve de ce qui a été adressé, reste sur la fiche où la publication a eu lieu"),
     d("ent_pub_image_eleve", &["id"]),
     r("ent_push_outbox", &["id"], "file d'envoi : notifications déjà adressées"),
