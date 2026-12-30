@@ -578,7 +578,7 @@ impl PgEnt {
 /// V3c : ce qu'un passage quotidien journalise d'une erreur. **Jamais le message** : un message d'erreur de base
 /// (clé dupliquée, ligne en cause, « DETAIL ») ou un refus métier peut citer un nom, un identifiant d'élève ou une
 /// valeur. On ne garde qu'une famille et, pour la base, le code SQLSTATE (5 caractères, sans donnée).
-fn classe_erreur(e: &EntDbError) -> String {
+pub(crate) fn classe_erreur(e: &EntDbError) -> String {
     match e {
         EntDbError::Sqlx(sqlx::Error::Database(d)) => {
             format!("base:{}", d.code().as_deref().unwrap_or("?"))

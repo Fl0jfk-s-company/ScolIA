@@ -893,7 +893,7 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         // Le retrait est fait : une alerte en échec ne le défait pas (le passage quotidien la reprend).
         if let Err(e) = self.sante_cercle_alerter(etab).await {
-            tracing::warn!(%etab, erreur = %e, "santé : alerte de cercle vide en échec");
+            tracing::warn!(%etab, erreur = crate::passages_quotidiens::classe_erreur(&e), "santé : alerte de cercle vide en échec");
         }
         Ok(())
     }
@@ -918,7 +918,8 @@ impl PgEnt {
             return Ok(false);
         }
         let directions: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT DISTINCT user_id FROM ent_membership WHERE etablissement_id = $1 AND role = 'direction'",
+            "SELECT DISTINCT user_id FROM ent_membership WHERE etablissement_id = $1 AND role = 'direction'
+                AND etat = 'ouvert' AND (date_fin IS NULL OR date_fin >= ent_aujourdhui_etab($1))",
         )
         .bind(etab)
         .fetch_all(&mut *tx)
@@ -934,7 +935,7 @@ impl PgEnt {
                 corps: "L'infirmerie n'a plus de soignant en fonction : les alertes santé ne trouvent personne. Mettez à jour le cercle de soins.",
                 eleve_id: None,
                 objet_id: etab,
-                cle: format!("cercle-vide:{}-{}", semaine.year(), semaine.week()),
+                cle: format!("cercle-vide:{etab}:{}-{}", semaine.year(), semaine.week()),
             },
             &directions,
         )
