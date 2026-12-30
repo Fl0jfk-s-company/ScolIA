@@ -1147,3 +1147,8 @@ pub struct ReversementTiersBody {
     pub verse_le: NaiveDate,
     pub reference: String,
 }
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CorrectionFactureBody {
+    pub motif: String,
+}

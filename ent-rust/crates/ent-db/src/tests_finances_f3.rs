@@ -8971,3 +8971,48 @@ async fn f9_dossier_de_pieces_et_rapport_annuel() {
     assert!(pdf.starts_with(b"%PDF"));
     assert!(refuse(ent.dossier_pieces_for_actor(etab, Uuid::new_v4(), Role::Eleve.as_str(), jour, jour).await));
 }
+
+/// F5 : corriger prépare un avoir de tout le reste et un brouillon qui reprend les lignes ; l'émetteur est figé à
+/// l'émission, même si l'établissement change ensuite.
+#[tokio::test]
+async fn f5_correction_en_un_geste_et_emetteur_fige() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (_, _, _) = grille_en_vigueur(&ent, &c).await;
+    let (u, r) = compta(&c);
+    let el = el_regime(&ent, &c, "Corrige", "demi_pension").await;
+    facturer(&ent, etab, el).await;
+    let (facture, total): (Uuid, i64) = sqlx::query_as(
+        "SELECT f.id, f.total_centimes FROM ent_fac_facture f
+          WHERE f.id IN (SELECT facture_id FROM ent_fac_ligne WHERE etablissement_id = $1 AND eleve_id = $2)",
+    )
+    .bind(etab)
+    .bind(el)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(ent.corriger_facture_for_actor(etab, u, r, facture, "Erreur").await.is_err(), "brouillon");
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![facture] })
+        .await
+        .unwrap();
+    let nom: (String,) = sqlx::query_as("SELECT nom FROM ent_fin_emetteur_piece WHERE facture_id = $1")
+        .bind(facture)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(!nom.0.is_empty());
+    let brouillon = ent.corriger_facture_for_actor(etab, u, r, facture, "Erreur de tarif").await.unwrap();
+    assert_eq!(brouillon.facture.statut, "brouillon");
+    assert_eq!(brouillon.facture.total_centimes, total);
+    assert_eq!(brouillon.facture.facture_origine_id, Some(facture));
+    let (avoirs,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM ent_fac_facture WHERE facture_origine_id = $1 AND type_piece = 'avoir' AND total_centimes = -$2",
+    )
+    .bind(facture)
+    .bind(total)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(avoirs, 1);
+    assert!(ent.corriger_facture_for_actor(etab, u, r, facture, "Encore").await.is_err(), "déjà créditée");
+}

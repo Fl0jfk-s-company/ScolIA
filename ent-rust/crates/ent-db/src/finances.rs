@@ -446,6 +446,140 @@ async fn recalculer_total(
     Ok(t)
 }
 
+/// Avoir en brouillon sur une facture émise, dans la transaction de l'appelant (droit déjà vérifié).
+async fn creer_avoir_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    role: &str,
+    facture_id: Uuid,
+    b: &AvoirBody,
+) -> Result<FactureDetailDto, EntDbError> {
+        let motif = texte(&b.motif, 160, "motif d'avoir obligatoire (160 caractères)")?;
+                let f = facture_row(conn, etab, facture_id).await?;
+        if f.type_piece != "facture" || f.statut == "brouillon" {
+            return Err(conflit("un avoir porte sur une facture émise"));
+        }
+        crate::paiements_reglement::exiger_compte_d_un_tiers(conn, etab, actor, f.foyer_id).await?;
+        verrou_foyer(conn, etab, f.foyer_id).await?;
+        let lignes: Vec<LigneExistante> = sqlx::query_as(&format!(
+            "{SELECT_LIGNE_EXISTANTE} WHERE l.etablissement_id = $1 AND l.facture_id = $2 ORDER BY l.id"
+        ))
+        .bind(etab)
+        .bind(facture_id)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        let restant: i64 = lignes.iter().map(|l| l.total - l.deja_credite).sum();
+        if restant <= 0 {
+            return Err(conflit("facture déjà entièrement créditée"));
+        }
+        // FAC-173 : le montant de chaque ligne choisie, jamais plus que ce qui lui reste.
+        let mut choisies: Vec<(usize, i64)> = Vec::new();
+        for l in &b.lignes {
+            let i = lignes
+                .iter()
+                .position(|x| x.id == l.ligne_id)
+                .ok_or_else(|| invalide("cette ligne n'est pas sur la facture"))?;
+            if choisies.iter().any(|c| c.0 == i) {
+                return Err(invalide("une ligne ne figure qu'une fois"));
+            }
+            if l.montant_centimes <= 0 || l.montant_centimes > lignes[i].total - lignes[i].deja_credite {
+                return Err(invalide(
+                    "montant d'une ligne entre 0,01 € et ce qui lui reste",
+                ));
+            }
+            choisies.push((i, l.montant_centimes));
+        }
+        if !choisies.is_empty() && b.montant_centimes.is_some() {
+            return Err(invalide("donnez un montant global ou des montants par ligne"));
+        }
+        let montant = if choisies.is_empty() {
+            b.montant_centimes.unwrap_or(restant)
+        } else {
+            choisies.iter().map(|c| c.1).sum()
+        };
+        if montant <= 0 || montant > restant {
+            return Err(invalide(
+                "montant d'avoir entre 0,01 € et le restant de la facture",
+            ));
+        }
+        let eleves: HashMap<Uuid, Option<Uuid>> = sqlx::query_as::<_, (Uuid, Option<Uuid>)>(
+            "SELECT id, eleve_id FROM ent_fac_ligne WHERE etablissement_id = $1 AND facture_id = $2",
+        )
+        .bind(etab)
+        .bind(facture_id)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?
+        .into_iter()
+        .collect();
+        // Avoir total : chaque ligne pour son restant. Partiel : au prorata des
+        // lignes positives (plus fort reste, somme exacte).
+        let cle = Uuid::new_v4();
+        let credits: Vec<(usize, i64)> = if !choisies.is_empty() {
+            choisies
+        } else if montant == restant {
+            lignes
+                .iter()
+                .enumerate()
+                .map(|(i, l)| (i, l.total - l.deja_credite))
+                .collect()
+        } else {
+            let poids: Vec<(usize, i64)> = lignes
+                .iter()
+                .enumerate()
+                .filter(|(_, l)| l.total - l.deja_credite > 0)
+                .map(|(i, l)| (i, l.total - l.deja_credite))
+                .collect();
+            calcul::repartir(montant, &poids)
+        };
+        let avoirs: Vec<AvoirAFaire> = credits
+            .into_iter()
+            .filter(|(_, m)| *m != 0)
+            .map(|(i, m)| {
+                let l = lignes[i].clone();
+                AvoirAFaire {
+                    eleve_id: eleves.get(&l.id).copied().flatten(),
+                    credit: m,
+                    libelle: format!("{motif} — {}", l.libelle),
+                    source_cle: format!("avoir:{cle}:{}", l.id),
+                    periode: None,
+                    origine: l,
+                }
+            })
+            .collect();
+        let r = inserer_avoirs(
+            conn,
+            etab,
+            f.annee_scolaire.as_deref(),
+            &motif,
+            avoirs,
+            Some(actor),
+            Causalite::default(),
+        )
+        .await?;
+        let avoir_id = *r.factures.first().ok_or_else(introuvable)?;
+        let d = detail_tx(conn, etab, avoir_id).await?;
+        journaliser_tx(
+            conn,
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "avoir.creer",
+                "avoir",
+            )
+            .objet(avoir_id)
+            .foyer(f.foyer_id)
+            .motif(&motif)
+            .detail("avoir en brouillon sur une pièce émise (à émettre)"),
+        )
+        .await?;
+        Ok(d)
+}
+
 /// Facture (ou avoir) brouillon d'un foyer pour une origine : retrouvée ou créée.
 async fn piece_brouillon(
     conn: &mut PgConnection,
@@ -5558,13 +5692,32 @@ impl PgEnt {
     ) -> Result<FactureDetailDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationAvoirs)
             .await?;
-        let motif = texte(&b.motif, 160, "motif d'avoir obligatoire (160 caractères)")?;
+        let mut tx = self.fin_tx(etab).await?;
+        let d = creer_avoir_tx(&mut tx, etab, actor, role, facture_id, b).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(d)
+    }
+
+    /// Correction en un geste : un avoir de tout ce qui reste de la facture et, à côté, un brouillon qui la reprend
+    /// ligne à ligne, à ajuster puis émettre. Rien n'est émis ; ce qui était payé reste au crédit du compte.
+    pub async fn corriger_facture_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        facture_id: Uuid,
+        motif: &str,
+    ) -> Result<FactureDetailDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationAvoirs)
+            .await?;
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
+        let motif = texte(motif, 160, "motif de la correction obligatoire (160 caractères)")?;
         let mut tx = self.fin_tx(etab).await?;
         let f = facture_row(&mut tx, etab, facture_id).await?;
         if f.type_piece != "facture" || f.statut == "brouillon" {
-            return Err(conflit("un avoir porte sur une facture émise"));
+            return Err(conflit("on corrige une facture émise"));
         }
-        crate::paiements_reglement::exiger_compte_d_un_tiers(&mut tx, etab, actor, f.foyer_id).await?;
         verrou_foyer(&mut tx, etab, f.foyer_id).await?;
         let lignes: Vec<LigneExistante> = sqlx::query_as(&format!(
             "{SELECT_LIGNE_EXISTANTE} WHERE l.etablissement_id = $1 AND l.facture_id = $2 ORDER BY l.id"
@@ -5574,113 +5727,60 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let restant: i64 = lignes.iter().map(|l| l.total - l.deja_credite).sum();
-        if restant <= 0 {
-            return Err(conflit("facture déjà entièrement créditée"));
-        }
-        // FAC-173 : le montant de chaque ligne choisie, jamais plus que ce qui lui reste.
-        let mut choisies: Vec<(usize, i64)> = Vec::new();
-        for l in &b.lignes {
-            let i = lignes
-                .iter()
-                .position(|x| x.id == l.ligne_id)
-                .ok_or_else(|| invalide("cette ligne n'est pas sur la facture"))?;
-            if choisies.iter().any(|c| c.0 == i) {
-                return Err(invalide("une ligne ne figure qu'une fois"));
-            }
-            if l.montant_centimes <= 0 || l.montant_centimes > lignes[i].total - lignes[i].deja_credite {
-                return Err(invalide(
-                    "montant d'une ligne entre 0,01 € et ce qui lui reste",
-                ));
-            }
-            choisies.push((i, l.montant_centimes));
-        }
-        if !choisies.is_empty() && b.montant_centimes.is_some() {
-            return Err(invalide("donnez un montant global ou des montants par ligne"));
-        }
-        let montant = if choisies.is_empty() {
-            b.montant_centimes.unwrap_or(restant)
-        } else {
-            choisies.iter().map(|c| c.1).sum()
+        let avoir = AvoirBody {
+            motif: motif.clone(),
+            montant_centimes: None,
+            lignes: Vec::new(),
         };
-        if montant <= 0 || montant > restant {
-            return Err(invalide(
-                "montant d'avoir entre 0,01 € et le restant de la facture",
-            ));
-        }
-        let eleves: HashMap<Uuid, Option<Uuid>> = sqlx::query_as::<_, (Uuid, Option<Uuid>)>(
-            "SELECT id, eleve_id FROM ent_fac_ligne WHERE etablissement_id = $1 AND facture_id = $2",
-        )
-        .bind(etab)
-        .bind(facture_id)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?
-        .into_iter()
-        .collect();
-        // Avoir total : chaque ligne pour son restant. Partiel : au prorata des
-        // lignes positives (plus fort reste, somme exacte).
-        let cle = Uuid::new_v4();
-        let credits: Vec<(usize, i64)> = if !choisies.is_empty() {
-            choisies
-        } else if montant == restant {
-            lignes
-                .iter()
-                .enumerate()
-                .map(|(i, l)| (i, l.total - l.deja_credite))
-                .collect()
-        } else {
-            let poids: Vec<(usize, i64)> = lignes
-                .iter()
-                .enumerate()
-                .filter(|(_, l)| l.total - l.deja_credite > 0)
-                .map(|(i, l)| (i, l.total - l.deja_credite))
-                .collect();
-            calcul::repartir(montant, &poids)
-        };
-        let avoirs: Vec<AvoirAFaire> = credits
-            .into_iter()
-            .filter(|(_, m)| *m != 0)
-            .map(|(i, m)| {
-                let l = lignes[i].clone();
-                AvoirAFaire {
-                    eleve_id: eleves.get(&l.id).copied().flatten(),
-                    credit: m,
-                    libelle: format!("{motif} — {}", l.libelle),
-                    source_cle: format!("avoir:{cle}:{}", l.id),
-                    periode: None,
-                    origine: l,
-                }
-            })
-            .collect();
-        let r = inserer_avoirs(
+        creer_avoir_tx(&mut tx, etab, actor, role, facture_id, &avoir).await?;
+        let brouillon = piece_brouillon(
             &mut tx,
             etab,
+            f.foyer_id,
+            "facture",
+            f.origine.as_deref().unwrap_or("correction"),
             f.annee_scolaire.as_deref(),
-            &motif,
-            avoirs,
+            Some(facture_id),
+            None,
+            &format!("Correction de la facture {}", f.numero),
             Some(actor),
             Causalite::default(),
         )
         .await?;
-        let avoir_id = *r.factures.first().ok_or_else(introuvable)?;
-        let d = detail_tx(&mut tx, etab, avoir_id).await?;
+        for l in &lignes {
+            let reste = l.total - l.deja_credite;
+            if reste == 0 {
+                continue;
+            }
+            // Ligne entière : quantité et prix d'origine ; ligne déjà en partie créditée : ce qui en reste.
+            sqlx::query(
+                "INSERT INTO ent_fac_ligne (id, etablissement_id, facture_id, eleve_id, libelle, quantite,
+                        montant_unitaire_centimes, article_id, categorie, periode_debut, periode_fin)
+                 SELECT $1, etablissement_id, $2, eleve_id, libelle,
+                        CASE WHEN $5 THEN quantite ELSE 1 END, CASE WHEN $5 THEN montant_unitaire_centimes ELSE $6 END,
+                        article_id, categorie, periode_debut, periode_fin
+                   FROM ent_fac_ligne WHERE etablissement_id = $3 AND id = $4",
+            )
+            .bind(Uuid::new_v4())
+            .bind(brouillon)
+            .bind(etab)
+            .bind(l.id)
+            .bind(l.deja_credite == 0)
+            .bind(reste)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
+        recalculer_total(&mut tx, etab, brouillon).await?;
         journaliser_tx(
             &mut tx,
-            &Acte::new(
-                etab,
-                Some(actor),
-                role,
-                Chemin::Finances,
-                "avoir.creer",
-                "avoir",
-            )
-            .objet(avoir_id)
-            .foyer(f.foyer_id)
-            .motif(&motif)
-            .detail("avoir en brouillon sur une pièce émise (à émettre)"),
+            &Acte::new(etab, Some(actor), role, Chemin::Finances, "facture.corriger", "facture")
+                .objet(brouillon)
+                .foyer(f.foyer_id)
+                .motif(&motif),
         )
         .await?;
+        let d = detail_tx(&mut tx, etab, brouillon).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
     }
@@ -6277,6 +6377,7 @@ pub(crate) async fn emettre_piece_tx(
     .execute(&mut *conn)
     .await
     .map_err(db)?;
+    crate::finances_documents::figer_emetteur_tx(conn, etab, f.id).await?;
     if f.type_piece == "facture" {
         let mut dates = match (&f.annee_scolaire, f.origine.as_deref()) {
             (Some(a), Some("annuelle")) => {
@@ -6476,7 +6577,8 @@ pub(crate) async fn detail_tx(
     .await
     .map_err(db)?;
     let avoirs: Vec<(Uuid,)> = sqlx::query_as(
-        "SELECT id FROM ent_fac_facture WHERE etablissement_id = $1 AND facture_origine_id = $2 ORDER BY created_at",
+        "SELECT id FROM ent_fac_facture WHERE etablissement_id = $1 AND facture_origine_id = $2 AND type_piece = 'avoir'
+          ORDER BY created_at",
     )
     .bind(etab)
     .bind(id)

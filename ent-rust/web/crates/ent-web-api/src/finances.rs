@@ -693,6 +693,20 @@ impl ApiClient {
         .await
     }
 
+    pub async fn corriger_facture(
+        &self,
+        facture: Uuid,
+        motif: String,
+    ) -> Result<FactureDetailDto, ApiError> {
+        let b = CorrectionFactureBody { motif };
+        self.appel(
+            Methode::Post,
+            &format!("/finances/factures/{facture}/correction"),
+            Some(corps(&b)?),
+        )
+        .await
+    }
+
     pub async fn creances_perte(&self) -> Result<Vec<CreancePerteDto>, ApiError> {
         self.appel(Methode::Get, "/finances/creances-perte", None)
             .await

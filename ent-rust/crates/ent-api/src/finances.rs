@@ -83,6 +83,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/finances/factures/{id}", get(facture))
         .route("/finances/factures/{id}/avoir", post(avoir))
+        .route("/finances/factures/{id}/correction", post(corriger))
         // SEPA (FIN-11, FIN-12).
         .route("/finances/prelevements", get(prelevements))
         .route("/finances/prelevements/preparer", post(preparer))
@@ -856,6 +857,20 @@ async fn rapport_annuel(
         .await
         .map_err(map_db)?;
     attachment_response(octets, &format!("rapport-facturation-{annee}.pdf"), "application/pdf")
+}
+
+async fn corriger(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<CorrectionFactureBody>,
+) -> Res<Json<FactureDetailDto>> {
+    Ok(Json(
+        st.ent
+            .corriger_facture_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b.motif)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn creances_perte(
