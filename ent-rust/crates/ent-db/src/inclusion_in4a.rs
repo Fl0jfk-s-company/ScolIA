@@ -71,6 +71,13 @@ pub struct DefinirPlages {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+pub struct Remplacer {
+    pub agent_id: Uuid,
+    /// Dernier jour du remplacement.
+    pub jusqu_au: NaiveDate,
+}
+
+#[derive(Debug, Clone, Deserialize)]
 pub struct TerminerAccompagnement {
     pub motif: String,
 }
@@ -102,6 +109,8 @@ pub struct AccompagnementVue {
     pub au: Option<NaiveDate>,
     pub motif_fin: Option<String>,
     pub temporaire: bool,
+    /// Dernier jour d'un remplacement.
+    pub fin_prevue: Option<NaiveDate>,
     pub plages: Vec<PlageVue>,
     pub minutes_planifiees: i64,
 }
@@ -164,6 +173,7 @@ struct Ligne {
     au: Option<NaiveDate>,
     motif_fin: Option<String>,
     temporaire: bool,
+    fin_prevue: Option<NaiveDate>,
 }
 
 async fn plages_de(conn: &mut PgConnection, etab: Uuid, ids: &[Uuid]) -> Result<std::collections::HashMap<Uuid, Vec<PlageVue>>, EntDbError> {
@@ -187,7 +197,7 @@ fn minutes(p: &[PlageVue]) -> i64 {
 async fn charger(conn: &mut PgConnection, etab: Uuid, eleve: Option<Uuid>, id: Option<Uuid>, clos: bool) -> Result<Vec<AccompagnementVue>, EntDbError> {
     let lignes: Vec<Ligne> = sqlx::query_as(
         "SELECT a.id, a.eleve_id, e.nom, e.prenom, a.agent_id, p.nom || ' ' || coalesce(p.prenom, '') AS agent_nom,
-                a.type AS type_accompagnement, a.minutes_notifiees, a.du, a.au, a.motif_fin, a.temporaire
+                a.type AS type_accompagnement, a.minutes_notifiees, a.du, a.au, a.motif_fin, a.temporaire, a.fin_prevue
            FROM ent_inc_accompagnement a
            JOIN ent_eleve e ON e.etablissement_id = a.etablissement_id AND e.id = a.eleve_id
            JOIN ent_agent g ON g.etablissement_id = a.etablissement_id AND g.id = a.agent_id
@@ -203,7 +213,7 @@ async fn charger(conn: &mut PgConnection, etab: Uuid, eleve: Option<Uuid>, id: O
         AccompagnementVue {
             id: l.id, eleve_id: l.eleve_id, nom: l.nom, prenom: l.prenom, agent_id: l.agent_id, agent_nom: l.agent_nom,
             type_accompagnement: l.type_accompagnement, minutes_notifiees: l.minutes_notifiees, du: l.du, au: l.au,
-            motif_fin: l.motif_fin, temporaire: l.temporaire, minutes_planifiees: minutes(&p), plages: p,
+            motif_fin: l.motif_fin, temporaire: l.temporaire, fin_prevue: l.fin_prevue, minutes_planifiees: minutes(&p), plages: p,
         }
     }).collect())
 }
@@ -253,7 +263,8 @@ impl PgEnt {
             "SELECT a.id, a.eleve_id FROM ent_inc_accompagnement a
                JOIN ent_agent g ON g.etablissement_id = a.etablissement_id AND g.id = a.agent_id
                JOIN ent_personne p ON p.etablissement_id = g.etablissement_id AND p.id = g.personne_id
-              WHERE a.etablissement_id = $1 AND a.au IS NULL AND a.du <= $3 AND g.fusionne_dans_agent_id IS NULL AND p.user_id = $2
+              WHERE a.etablissement_id = $1 AND a.au IS NULL AND a.du <= $3 AND (a.fin_prevue IS NULL OR a.fin_prevue >= $3)
+                AND g.fusionne_dans_agent_id IS NULL AND p.user_id = $2
               ORDER BY a.id FOR SHARE OF a")
             .bind(etab).bind(acteur).bind(jour).fetch_all(conn).await.map_err(db)
     }
@@ -312,6 +323,62 @@ impl PgEnt {
         inc_tracer(&mut tx, etab, acteur, role, Some(a.eleve_id), "accompagnement", "creer").await?;
         evenement(&mut tx, etab, types::AFFECTE, id, Some(a.eleve_id), acteur).await?;
         let v = charger(&mut tx, etab, None, Some(id), true).await?.pop().ok_or_else(introuvable)?;
+        tx.commit().await.map_err(db)?;
+        Ok(v)
+    }
+
+    // ── Remplacement d'un accompagnant absent (INC-187, INC-188, R-INC32) ──
+
+    /// Un autre agent reprend les plages, à partir d'aujourd'hui et jusqu'à la date donnée ; son accès s'éteint ensuite.
+    pub async fn inclusion_accompagnement_remplacer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, r: Remplacer)
+        -> Result<AccompagnementVue, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
+        let jour = jour_etab(&mut tx, etab).await?;
+        if r.jusqu_au < jour || r.jusqu_au > jour + chrono::Duration::days(366) {
+            return Err(refus(RefusMetier::Invalide, "La fin du remplacement va d'aujourd'hui à un an."));
+        }
+        let origine: Option<(Uuid, Uuid, String, i32)> = sqlx::query_as(
+            "SELECT eleve_id, agent_id, type, minutes_notifiees FROM ent_inc_accompagnement
+              WHERE etablissement_id = $1 AND id = $2 AND au IS NULL AND fin_prevue IS NULL FOR UPDATE")
+            .bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?;
+        let (eleve, absent, kind, minutes_notifiees) = origine.ok_or_else(introuvable)?;
+        if r.agent_id == absent {
+            return Err(refus(RefusMetier::Invalide, "Choisissez une autre personne que l'accompagnant absent."));
+        }
+        let user: Option<Option<Uuid>> = sqlx::query_scalar(
+            "SELECT p.user_id FROM ent_agent g JOIN ent_personne p ON p.etablissement_id = g.etablissement_id AND p.id = g.personne_id
+              WHERE g.etablissement_id = $1 AND g.id = $2 AND g.fusionne_dans_agent_id IS NULL")
+            .bind(etab).bind(r.agent_id).fetch_optional(&mut *tx).await.map_err(db)?;
+        if user.ok_or_else(introuvable)?.is_none() {
+            return Err(refus(RefusMetier::Invalide, "Le remplaçant doit avoir un compte : sans lui, il ne verrait pas l'élève."));
+        }
+        // Un remplacement échu du même agent est clos avant d'en ouvrir un nouveau.
+        sqlx::query("UPDATE ent_inc_accompagnement SET au = fin_prevue, motif_fin = 'fin_mission'
+                      WHERE etablissement_id = $1 AND eleve_id = $2 AND agent_id = $3 AND au IS NULL AND fin_prevue < $4")
+            .bind(etab).bind(eleve).bind(r.agent_id).bind(jour).execute(&mut *tx).await.map_err(db)?;
+        let nouveau = Uuid::new_v4();
+        let ins = sqlx::query(
+            "INSERT INTO ent_inc_accompagnement (id, etablissement_id, eleve_id, agent_id, type, minutes_notifiees, du, temporaire, cree_par, fin_prevue)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, true, $8, $9)")
+            .bind(nouveau).bind(etab).bind(eleve).bind(r.agent_id).bind(&kind).bind(minutes_notifiees)
+            .bind(jour).bind(acteur).bind(r.jusqu_au).execute(&mut *tx).await;
+        if let Err(sqlx::Error::Database(d)) = &ins {
+            if d.is_unique_violation() {
+                return Err(refus(RefusMetier::Conflit, "Cette personne accompagne déjà cet élève."));
+            }
+        }
+        ins.map_err(db)?;
+        sqlx::query("INSERT INTO ent_inc_plage (id, etablissement_id, accompagnement_id, nature, jour_semaine, debut, fin, cree_par)
+                     SELECT gen_random_uuid(), etablissement_id, $3, nature, jour_semaine, debut, fin, $4 FROM ent_inc_plage
+                      WHERE etablissement_id = $1 AND accompagnement_id = $2 AND retire_le IS NULL")
+            .bind(etab).bind(id).bind(nouveau).bind(acteur).execute(&mut *tx).await.map_err(db)?;
+        let heures = Some((minutes_notifiees / 60) as i16).filter(|h| (1..=60).contains(h));
+        tenir_en_regard(&mut tx, etab, &EnRegard { eleve, agent: r.agent_id, heures, du: jour, au: Some(r.jusqu_au), acteur, accompagnement: nouveau, ancien: None })
+            .await?;
+        inc_tracer(&mut tx, etab, acteur, role, Some(eleve), "accompagnement", "creer").await?;
+        evenement(&mut tx, etab, types::AFFECTE, nouveau, Some(eleve), acteur).await?;
+        let v = charger(&mut tx, etab, None, Some(nouveau), true).await?.pop().ok_or_else(introuvable)?;
         tx.commit().await.map_err(db)?;
         Ok(v)
     }
