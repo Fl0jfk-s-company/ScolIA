@@ -249,6 +249,21 @@ pub async fn expedier_envois(
                     ),
                 )
             }),
+            (_, None) if cle.starts_with("avis-externe:") => cle
+                .trim_start_matches("avis-externe:")
+                .parse::<Uuid>()
+                .map_err(|e| e.to_string())
+                .and_then(|a| {
+                    crate::inscriptions_avis_externe::jeton_avis_externe(a).map(|j| {
+                        corps.replace(
+                            "{LIEN}",
+                            &format!(
+                                "{}/web/avis-externe?d={a}&t={j}&etab={etab}",
+                                base_publique().trim_end_matches('/')
+                            ),
+                        )
+                    })
+                }),
             _ => Ok(corps),
         };
         // Un jeton non dérivable (secret absent) compte comme un échec : tentative et délai

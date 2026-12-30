@@ -837,6 +837,9 @@ pub use ent_types::inscriptions as types_inscriptions;
 pub use ent_types::inscriptions_decisions as types_inscriptions_decisions;
 pub use ent_types::inscriptions_effectifs::{EffectifsDemande, EffectifsDto, LigneEffectifs};
 pub use ent_types::inscriptions_frais::{FraisInscriptionBody, FraisInscriptionDto};
+pub use ent_types::inscriptions_avis_externe::{
+    AvisExterneDto, AvisExternePublicDto, DemandeAvisExterneBody, JetonAvisExterneBody, ReponseAvisExterneBody,
+};
 pub use ent_types::inscriptions_contacts::{
     CampagnePubliqueDto, ContactInscriptionBody, ContactInscriptionDto, DemandeInformationBody,
     ETAPES_CONTACT, ORIGINES_CONTACT,

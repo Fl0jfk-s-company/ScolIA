@@ -420,6 +420,27 @@ impl ClientAccueilPublic {
         self.appel(Methode::Get, "/public/inscriptions", None).await
     }
 
+    pub async fn consulter_avis_externe(
+        &self,
+        b: &ent_types::inscriptions_avis_externe::JetonAvisExterneBody,
+    ) -> Result<ent_types::inscriptions_avis_externe::AvisExternePublicDto, ApiError> {
+        self.appel(Methode::Post, "/public/avis-externe/consulter", Some(corps(b)?))
+            .await
+    }
+
+    pub async fn repondre_avis_externe(
+        &self,
+        b: &ent_types::inscriptions_avis_externe::ReponseAvisExterneBody,
+    ) -> Result<(), ApiError> {
+        self.appel::<Option<serde_json::Value>>(
+            Methode::Post,
+            "/public/avis-externe/repondre",
+            Some(corps(b)?),
+        )
+        .await
+        .map(|_| ())
+    }
+
     pub async fn demander_information(
         &self,
         b: &ent_types::inscriptions_contacts::DemandeInformationBody,

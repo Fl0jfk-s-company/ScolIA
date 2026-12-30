@@ -187,6 +187,13 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
             Some(Quota::new(3, 3600)),
             Some("email"),
         ),
+        // Avis externe : le lien porte 256 bits ; seau par IP et par lien.
+        "/public/avis-externe/consulter" | "/public/avis-externe/repondre" => r(
+            "AVIS_EXTERNE",
+            Some(Quota::new(60, 900)),
+            Some(Quota::new(20, 900)),
+            Some("id"),
+        ),
         // Dépôt d'une demande de droit **sans compte** (socle 27, RGP-142) : route publique. Le seau par
         // IP est strict (une personne dépose une demande, pas cinquante) ; le seau par `contact` empêche
         // d'inonder le guichet sous un même courriel. La réponse étant invariable (R-RG42), rien ne

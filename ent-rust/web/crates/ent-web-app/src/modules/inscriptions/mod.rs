@@ -13,6 +13,7 @@
 
 mod accord;
 mod avis;
+mod avis_externe;
 mod blocage;
 mod commission;
 mod contacts;
@@ -40,6 +41,7 @@ pub use accord::PageAccord;
 pub use commission::PageCommissions;
 pub use decisions::PagePropositions;
 pub use contacts::PageContacts;
+pub use avis_externe::PageAvisExterne;
 pub use site::PageSiteInscription;
 pub use effectifs::PageEffectifsPrevisionnels;
 pub use famille::{PageInvitation, PagePreinscription};

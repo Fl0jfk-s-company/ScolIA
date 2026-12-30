@@ -201,6 +201,28 @@ impl ApiClient {
         self.appel(Methode::Get, "/inscriptions/contacts", None).await
     }
 
+    pub async fn inscription_avis_externes(
+        &self,
+        dossier: uuid::Uuid,
+    ) -> Result<Vec<crate::AvisExterneDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/inscriptions/dossiers/{dossier}/avis-externes"), None)
+            .await
+    }
+
+    pub async fn inscription_demander_avis_externe(
+        &self,
+        dossier: uuid::Uuid,
+        b: &crate::DemandeAvisExterneBody,
+    ) -> Result<Vec<crate::AvisExterneDto>, ApiError> {
+        let corps = serde_json::to_value(b).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/dossiers/{dossier}/avis-externes"),
+            Some(corps),
+        )
+        .await
+    }
+
     pub async fn inscription_publier_sur_le_site(
         &self,
         campagne: uuid::Uuid,

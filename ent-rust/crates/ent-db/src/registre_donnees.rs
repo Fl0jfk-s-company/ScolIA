@@ -1848,6 +1848,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_inscription_accord_trace", "inscriptions", Portee::Etablissement).perso().export(),
     // F8 : un avis interne n'est jamais rendu à la personne concernée (ni famille, ni candidat majeur).
     t("ent_inscription_avis", "inscriptions", Portee::Etablissement).perso(),
+    t("ent_inscription_avis_externe", "inscriptions", Portee::Etablissement).perso(),
     t("ent_inscription_campagne", "inscriptions", Portee::Etablissement),
     t("ent_inscription_campagne_niveau", "inscriptions", Portee::Etablissement).exc(Exception::SansHorodatage, "ligne fille : datée par la campagne d'inscription"),
     t("ent_inscription_campagne_piece", "inscriptions", Portee::Etablissement).perso().export().exc(Exception::SansHorodatage, "ligne fille : datée par la campagne d'inscription"),

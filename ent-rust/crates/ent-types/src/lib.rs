@@ -147,6 +147,7 @@ pub mod imports_sts;
 pub mod inclusion;
 pub mod individu;
 pub mod inscriptions;
+pub mod inscriptions_avis_externe;
 pub mod inscriptions_contacts;
 pub mod inscriptions_decisions;
 pub mod inscriptions_effectifs;

@@ -495,3 +495,77 @@ async fn page_publique_et_demande_d_information() {
     .unwrap();
     assert_eq!(n, 1);
 }
+
+/// INS-54 : le tiers répond une fois par son lien ; la famille n'a jamais l'avis.
+#[tokio::test]
+async fn avis_externe_par_lien_unique() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let (dir, role) = (cast.direction.user_id, Role::Direction.as_str());
+    let camp = uuid::Uuid::new_v4();
+    let dossier = uuid::Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_inscription_campagne (id, etablissement_id, nature, libelle, annee_cible, statut)
+         VALUES ($1,$2,'admission','Avis','2069-2070','ouverte')",
+    )
+    .bind(camp)
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_inscription_dossier
+            (id, etablissement_id, campagne_id, nature, etat, statut, eleve_nom, eleve_prenom, niveau_demande, deposant_email)
+         VALUES ($1,$2,$3,'admission','en_instruction','en_instruction','Violon','Ana','6EME','famille.avis@exemple.fr')",
+    )
+    .bind(dossier)
+    .bind(etab)
+    .bind(camp)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let b = ent_types::inscriptions_avis_externe::DemandeAvisExterneBody {
+        organisme: "Conservatoire".into(),
+        email: "prof@conservatoire.example".into(),
+        question: "Niveau instrumental ?".into(),
+    };
+    assert!(matches!(
+        ent.demander_avis_externe_for_actor(etab, cast.parent_lea.user_id, Role::Parent.as_str(), dossier, &b)
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    let l = ent
+        .demander_avis_externe_for_actor(etab, dir, role, dossier, &b)
+        .await
+        .unwrap();
+    let id = l[0].id;
+    let messages: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_inscription_envoi WHERE etablissement_id = $1 AND dossier_id = $2",
+    )
+    .bind(etab)
+    .bind(dossier)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(messages, 2, "le tiers et la famille");
+    let jeton = crate::inscriptions_avis_externe::jeton_avis_externe(id).unwrap();
+    assert!(ent.consulter_avis_externe(etab, id, "faux").await.is_err());
+    let vu = ent.consulter_avis_externe(etab, id, &jeton).await.unwrap();
+    assert_eq!((vu.eleve_prenom.as_str(), vu.niveau_vise.as_deref()), ("Ana", Some("6EME")));
+    let r = ent_types::inscriptions_avis_externe::ReponseAvisExterneBody {
+        id,
+        jeton: jeton.clone(),
+        sens: "favorable".into(),
+        texte: "Très bon niveau.".into(),
+    };
+    ent.repondre_avis_externe(etab, &r).await.unwrap();
+    assert!(ent.repondre_avis_externe(etab, &r).await.is_err(), "lien à usage unique");
+    assert!(ent.consulter_avis_externe(etab, id, &jeton).await.is_err());
+    let apres = ent
+        .avis_externes_for_actor(etab, dir, role, dossier)
+        .await
+        .unwrap();
+    assert_eq!(apres[0].sens.as_deref(), Some("favorable"));
+}

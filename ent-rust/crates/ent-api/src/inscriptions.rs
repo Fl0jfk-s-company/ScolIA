@@ -13,6 +13,9 @@
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
+use ent_types::inscriptions_avis_externe::{
+    AvisExterneDto, AvisExternePublicDto, DemandeAvisExterneBody, JetonAvisExterneBody, ReponseAvisExterneBody,
+};
 use ent_types::inscriptions_contacts::{CampagnePubliqueDto, DemandeInformationBody, VisibiliteCampagneBody};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{delete, get, post, put};
@@ -131,7 +134,13 @@ pub fn routes() -> Router<AppState> {
             post(refuser_invitation),
         )
         .route("/inscriptions/campagnes/{id}/page-publique", post(publier_sur_le_site))
+        .route(
+            "/inscriptions/dossiers/{id}/avis-externes",
+            get(avis_externes).post(demander_avis_externe),
+        )
         // Page publique, sans compte.
+        .route("/public/avis-externe/consulter", post(consulter_avis_externe))
+        .route("/public/avis-externe/repondre", post(repondre_avis_externe))
         .route("/public/inscriptions", get(inscriptions_publiques))
         .route("/public/inscriptions/information", post(demander_information))
         // Préinscription (public puis jeton).
@@ -761,6 +770,55 @@ async fn refuser_invitation(
         .refuser_invitation(etab, &b.jeton)
         .await
         .map_err(map)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn avis_externes(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<AvisExterneDto>>> {
+    let l = state
+        .ent
+        .avis_externes_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map)?;
+    Ok(Json(l))
+}
+
+async fn demander_avis_externe(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DemandeAvisExterneBody>,
+) -> Res<Json<Vec<AvisExterneDto>>> {
+    let l = state
+        .ent
+        .demander_avis_externe_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+        .await
+        .map_err(map)?;
+    Ok(Json(l))
+}
+
+async fn consulter_avis_externe(
+    State(state): State<AppState>,
+    tenant: TenantHote,
+    Query(q): Query<SiteQuery>,
+    Json(b): Json<JetonAvisExterneBody>,
+) -> Res<Json<AvisExternePublicDto>> {
+    let etab = tenant.etablissement_effectif(q.etablissement_id)?;
+    let d = state.ent.consulter_avis_externe(etab, b.id, &b.jeton).await.map_err(map)?;
+    Ok(Json(d))
+}
+
+async fn repondre_avis_externe(
+    State(state): State<AppState>,
+    tenant: TenantHote,
+    Query(q): Query<SiteQuery>,
+    Json(b): Json<ReponseAvisExterneBody>,
+) -> Res<StatusCode> {
+    let etab = tenant.etablissement_effectif(q.etablissement_id)?;
+    state.ent.repondre_avis_externe(etab, &b).await.map_err(map)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
