@@ -8355,7 +8355,7 @@ async fn f5_document_conserve_et_avoir_par_ligne() {
         .await
         .unwrap();
     assert_eq!(emises.emises.len(), 1);
-    assert_eq!(ent.figer_documents_manquants(etab).await.unwrap() >= 1, true);
+    assert!(ent.figer_documents_manquants(etab).await.unwrap() >= 1);
     let lire = || async {
         let (facture, lignes, ..) = ent.get_facture_for_actor(etab, u, r, id).await.unwrap();
         ent.pdf_facture_original(&facture, &lignes).await.unwrap()
@@ -8778,7 +8778,7 @@ async fn f8_reduction_en_montant_et_attribution_datee() {
         }
     };
     let tout = rendu(entiere).await;
-    assert!(tout < 0 && tout >= -10_000, "{tout}");
+    assert!((-10_000..0).contains(&tout), "{tout}");
     let partiel = rendu(demie).await;
     assert!(partiel < 0 && partiel > tout, "{partiel} contre {tout}");
 }
