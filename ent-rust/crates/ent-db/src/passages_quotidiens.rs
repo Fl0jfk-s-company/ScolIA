@@ -436,6 +436,11 @@ impl PgEnt {
                         tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : ordonnances de PAI en échec");
                     }
                 }
+                // Socle 34, lot S1 (SAN-305) : plus aucun soignant en fonction.
+                if let Err(e) = self.sante_cercle_alerter(etab).await {
+                    b.erreurs += 1;
+                    tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : alerte de cercle vide en échec");
+                }
                 // Socle 34, lot S3b (SAN-185) : PAI et ordonnances à renouveler.
                 match self.sante_pai_renouvellements_au(etab, j).await {
                     Ok(n) => b.pai_a_renouveler += n,
