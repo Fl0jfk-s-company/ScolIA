@@ -302,6 +302,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     d("ent_equipe_reunion", &["id"]),
     r("ent_evt_invite", &["id"], "invitation à un événement daté, adressée à un compte : la ligne ne sert que le temps de l'événement et reste sur la fiche par laquelle la famille a été invitée"),
     r("ent_exa_amenagement_decision", &["id"], "décision d'aménagement d'examen : jamais déplacée automatiquement (décision nominative, la direction revoit après une fusion)"),
+    d("ent_exa_campagne_eleve", &["id"]),
     r("ent_exa_candidat", &["id"], "candidat à une épreuve d'examen : jamais déplacé automatiquement (la fiche conservée et la fiche absorbée peuvent porter le même candidat), la direction revoit après une fusion"),
     r("ent_exa_ceremonie_invite", &["id"], "invité à une cérémonie de remise de diplômes (socle 38, EX15) : accord et opposition tracés pour la personne concernée, jamais déplacés automatiquement ; la direction revoit après une fusion"),
     r("ent_exa_ceremonie_opposition", &["id"], "opposition d'un diplômé à la publication de son nom (socle 38, EX15) : décision personnelle, reste sur la fiche concernée"),
