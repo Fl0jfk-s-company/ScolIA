@@ -10,6 +10,7 @@ use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
+use ent_db::elections_materiel::MaterielVote;
 use ent_db::elections_ca::{Departager, DeposerListe, ElecteurVue, ElectionDetail, ElectionVue, MonElection, OuvrirElection, ProcesVerbal, SaisirElection};
 use ent_db::seances_instances::{AjouterPoint, CreerSeance, DelaiActe, DeliberationVue, Presence, SeanceDetail, SeanceVue, Voter};
 use ent_db::EntDbError;
@@ -29,6 +30,12 @@ pub fn routes() -> Router<AppState> {
         .route("/elections-ca/{id}/incidents", post(incident))
         .route("/elections-ca/{id}/report", post(reporter))
         .route("/elections-ca/{id}/rappel", post(rappeler))
+        .route("/elections-ca/{id}/materiel", get(materiel).post(envoyer_materiel))
+        .route("/elections-ca/{id}/accord", post(accepter))
+        .route("/elections-ca/listes/{id}/accord", post(accord))
+        .route("/elections-ca/listes/{id}/remplacement", post(remplacer))
+        .route("/elections-ca/{id}/plis", post(plis))
+        .route("/elections-ca/{id}/depot-resultats", post(depot_resultats))
         .route("/seances/{id}/pieces", post(ajouter_piece).layer(corps_fichier.clone()))
         .route("/seances/pieces/{id}/depot", post(fournir_piece).layer(corps_fichier))
         .route("/seances/pieces/{id}/retrait", post(retirer_piece))
@@ -462,6 +469,61 @@ async fn rappeler(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid
 #[derive(Debug, Serialize)]
 struct Diffusion {
     prevenus: u32,
+}
+
+async fn materiel(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<MaterielVote>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.election_materiel_for_actor(e, u, r, id).await)
+}
+
+async fn envoyer_materiel(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Diffusion>> {
+    let (e, u, r) = acteur!(s);
+    json(st.ent.election_materiel_envoyer_for_actor(e, u, r, id).await.map(|prevenus| Diffusion { prevenus }))
+}
+
+async fn accepter(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    fait(st.ent.election_accepter(s.etablissement_id, s.user_id, id).await)
+}
+
+#[derive(Debug, Deserialize)]
+struct Accord {
+    personne_id: Uuid,
+}
+
+async fn accord(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Accord>) -> Res<StatusCode> {
+    let (e, u, r) = acteur!(s);
+    fait(st.ent.election_accord_for_actor(e, u, r, id, c.personne_id).await)
+}
+
+#[derive(Debug, Deserialize)]
+struct Remplacement {
+    sortant: Uuid,
+    entrant: Uuid,
+}
+
+async fn remplacer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Remplacement>) -> Res<StatusCode> {
+    let (e, u, r) = acteur!(s);
+    fait(st.ent.election_remplacer_for_actor(e, u, r, id, c.sortant, c.entrant).await)
+}
+
+#[derive(Debug, Deserialize)]
+struct Plis {
+    classe: String,
+}
+
+async fn plis(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<Plis>) -> Res<StatusCode> {
+    let (e, u, r) = acteur!(s);
+    fait(st.ent.election_plis_for_actor(e, u, r, id, &c.classe).await)
+}
+
+#[derive(Debug, Deserialize)]
+struct DepotResultats {
+    date: NaiveDate,
+}
+
+async fn depot_resultats(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<DepotResultats>) -> Res<StatusCode> {
+    let (e, u, r) = acteur!(s);
+    fait(st.ent.election_depot_resultats_for_actor(e, u, r, id, c.date).await)
 }
 
 async fn diffuser_pv(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Diffusion>> {

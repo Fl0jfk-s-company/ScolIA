@@ -4,7 +4,7 @@
 use base64::Engine;
 use ent_web_api::{ApiError, ElectionDetail, PieceSeance, SeanceDetail};
 use ent_web_ui::{
-    Badge, Bouton, Case, ChampTexte, Selection, Taille, TonEtat, Variante, ZoneTexte,
+    Badge, Bouton, Case, ChampTexte, Selection, Squelette, Taille, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use serde_json::{json, Value};
@@ -315,6 +315,196 @@ pub fn VieScrutin(d: ElectionDetail, ecr: Ecriture) -> impl IntoView {
                 </details>
             })}
         </section>
+    }
+}
+
+/// Vote sur papier : accords des candidats, remplacement, matériel à imprimer, envoi, plis et dépôt des résultats.
+#[component]
+pub fn MaterielScrutin(d: ElectionDetail, ecr: Ecriture) -> impl IntoView {
+    let id = d.election.id;
+    let etat = d.election.etat.clone();
+    let modifiable = ["liste_figee", "candidatures_arretees"].contains(&etat.as_str());
+    let en_vote = etat == "candidatures_arretees";
+    let envoye = d.journal.iter().any(|x| x.nature == "materiel");
+    let depose = d.journal.iter().any(|x| x.nature == "depot");
+    let candidats: Vec<(Uuid, Uuid, String, bool)> = d
+        .listes
+        .iter()
+        .filter(|l| l.etat != "retiree" && l.etat != "irrecevable")
+        .flat_map(|l| {
+            l.candidats.iter().map(move |c| {
+                let nom = format!("{} ({}, rang {})", c.nom, l.libelle, c.rang);
+                (l.id, c.personne_id, nom, c.accord_le.is_some())
+            })
+        })
+        .collect();
+    view! {
+        <section class="fgc-section" aria-label="Matériel de vote">
+            <h2 class="vs-section-titre">"Matériel de vote"</h2>
+            {modifiable.then(|| {
+                let attente: Vec<_> = candidats.iter().filter(|c| !c.3).cloned().collect();
+                view! {
+                    <p>{format!("Accords de candidature manquants : {}.", attente.len())}</p>
+                    <ul class="jvs-liste">{attente.into_iter().map(|(liste, personne, nom, _)| view! {
+                        <li class="pile carte">
+                            <p>{nom}</p>
+                            <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours
+                                on_click=Callback::new(move |_| poster(ecr, format!("/elections-ca/listes/{liste}/accord"), json!({ "personne_id": personne }), "Accord enregistré."))>"Déclaration signée reçue"</Bouton>
+                        </li>
+                    }).collect_view()}</ul>
+                    <Remplacement id=id candidats=candidats.clone() ecr=ecr/>
+                }
+            })}
+            <Impressions id=id/>
+            {(en_vote && !envoye).then(|| view! {
+                <div class="fgc-actions">
+                    <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours
+                        on_click=Callback::new(move |_| poster(ecr, format!("/elections-ca/{id}/materiel"), json!({}), "Notice envoyée aux électeurs."))>"Envoyer la notice aux électeurs"</Bouton>
+                </div>
+            })}
+            {en_vote.then(|| view! { <Plis id=id ecr=ecr/> })}
+            {(etat == "proclamee" && !depose).then(|| view! { <DepotResultats id=id ecr=ecr/> })}
+        </section>
+    }
+}
+
+#[component]
+fn Impressions(id: Uuid) -> impl IntoView {
+    let voir = RwSignal::new(false);
+    let materiel = LocalResource::new(move || {
+        let v = voir.get();
+        async move {
+            if v {
+                session::client().election_materiel(id).await.map(Some)
+            } else {
+                Ok(None)
+            }
+        }
+    });
+    view! {
+        <Case id="voir-materiel" libelle="Afficher la notice, les bulletins et les déclarations à imprimer" coche=voir/>
+        {move || match materiel.get() {
+            Some(Ok(Some(m))) => view! {
+                <h3>"Notice aux électeurs"</h3>
+                <pre class="inst-texte">{m.notice}</pre>
+                <h3>"Bulletins"</h3>
+                {m.bulletins.into_iter().map(|b| view! { <pre class="inst-texte">{b.texte}</pre> }).collect_view()}
+                {(!m.declarations.is_empty()).then(|| view! {
+                    <h3>"Déclarations à faire signer"</h3>
+                    {m.declarations.into_iter().map(|t| view! { <pre class="inst-texte">{t}</pre> }).collect_view()}
+                })}
+            }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| materiel.refetch())/> }.into_any(),
+            _ => ().into_any(),
+        }}
+    }
+}
+
+#[component]
+fn Remplacement(
+    id: Uuid,
+    candidats: Vec<(Uuid, Uuid, String, bool)>,
+    ecr: Ecriture,
+) -> impl IntoView {
+    let electeurs =
+        LocalResource::new(move || async move { session::client().election_electeurs(id).await });
+    let sortant = RwSignal::new(String::new());
+    let entrant = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let mut sortants = vec![(String::new(), "Choisir…".to_string())];
+    sortants.extend(
+        candidats
+            .iter()
+            .map(|(liste, personne, nom, _)| (format!("{liste}/{personne}"), nom.clone())),
+    );
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let choix = sortant.get_untracked();
+        let (Some((liste, personne)), Ok(nouveau)) = (
+            choix.split_once('/'),
+            entrant.get_untracked().parse::<Uuid>(),
+        ) else {
+            return erreur.set(Some(
+                "Choisissez le candidat sortant et son remplaçant.".into(),
+            ));
+        };
+        erreur.set(None);
+        poster(
+            ecr,
+            format!("/elections-ca/listes/{liste}/remplacement"),
+            json!({ "sortant": personne, "entrant": nouveau }),
+            "Candidat remplacé ; son accord reste à recueillir.",
+        );
+    };
+    view! {
+        <details>
+            <summary>"Remplacer un candidat (jusqu'à 8 jours francs avant le scrutin)"</summary>
+            {move || match electeurs.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| electeurs.refetch())/> }.into_any(),
+                Some(Ok(l)) => {
+                    let mut entrants = vec![(String::new(), "Choisir…".to_string())];
+                    entrants.extend(l.iter().filter(|x| !x.retire).map(|x| (x.personne_id.to_string(), x.nom.clone())));
+                    view! {
+                        <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                            <Selection id="el-sortant" libelle="Candidat sortant" valeur=sortant options=sortants.clone()/>
+                            <Selection id="el-entrant" libelle="Remplaçant" valeur=entrant options=entrants/>
+                            {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                            <div class="fgc-actions"><Bouton soumettre=true variante=Variante::Secondaire en_cours=ecr.en_cours>"Remplacer"</Bouton></div>
+                        </form>
+                    }.into_any()
+                }
+            }}
+        </details>
+    }
+}
+
+#[component]
+fn Plis(id: Uuid, ecr: Ecriture) -> impl IntoView {
+    let classe = RwSignal::new(String::new());
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        poster(
+            ecr,
+            format!("/elections-ca/{id}/plis"),
+            json!({ "classe": classe.get_untracked() }),
+            "Remise des plis tracée.",
+        );
+    };
+    view! {
+        <details>
+            <summary>"Tracer la remise des plis aux élèves"</summary>
+            <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                <ChampTexte id="el-plis-classe" libelle="Classe" valeur=classe requis=true/>
+                <div class="fgc-actions"><Bouton soumettre=true variante=Variante::Secondaire en_cours=ecr.en_cours>"Tracer"</Bouton></div>
+            </form>
+        </details>
+    }
+}
+
+#[component]
+fn DepotResultats(id: Uuid, ecr: Ecriture) -> impl IntoView {
+    let jour = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let Ok(date) = date_saisie(&jour.get_untracked()) else {
+            return erreur.set(Some("Date au format AAAA-MM-JJ.".into()));
+        };
+        erreur.set(None);
+        poster(
+            ecr,
+            format!("/elections-ca/{id}/depot-resultats"),
+            json!({ "date": date }),
+            "Dépôt des résultats enregistré.",
+        );
+    };
+    view! {
+        <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+            <ChampTexte id="el-depot" libelle="Résultats déposés à l'académie le" valeur=jour aide="AAAA-MM-JJ" requis=true/>
+            {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+            <div class="fgc-actions"><Bouton soumettre=true variante=Variante::Secondaire en_cours=ecr.en_cours>"Déclarer le dépôt"</Bouton></div>
+        </form>
     }
 }
 

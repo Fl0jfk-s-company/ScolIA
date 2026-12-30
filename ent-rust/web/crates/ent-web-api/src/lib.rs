@@ -801,9 +801,10 @@ pub use instances::{
     SaisieApi, ScrutinApi, ScrutinDetailApi, SiegeInstance, TypeInstance,
 };
 pub use instances_l28::{
-    CandidatListe, DelaiActe, Deliberation, Depouillement, Electeur, ElectionCa, ElectionDetail,
-    Elu, EvenementScrutin, LienSeance, ListeElection, MembreSeance, MonElection, PieceSeance,
-    PointSeance, ProcesVerbal, Reclamation, Recours, Seance, SeanceDetail, VoteSeance,
+    Bulletin, CandidatListe, DelaiActe, Deliberation, Depouillement, Electeur, ElectionCa,
+    ElectionDetail, Elu, EvenementScrutin, LienSeance, ListeElection, MaterielVote, MembreSeance,
+    MonElection, PieceSeance, PointSeance, ProcesVerbal, Reclamation, Recours, Seance,
+    SeanceDetail, VoteSeance,
 };
 pub use invitations::adresse_export_invitation;
 pub use partenariats::adresse_export_partenariat;

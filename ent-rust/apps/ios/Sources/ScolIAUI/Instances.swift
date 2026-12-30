@@ -64,10 +64,13 @@ struct EcranMesInstances: View {
 
 private struct MesElectionsEtSeances: View {
     let modele: AppModele
+    @State private var version = 0
+    @State private var erreur: String?
 
     var body: some View {
         Section("Mes élections") {
-            Chargeur(modele: modele, cle: "instances-mes-elections", charger: {
+            if let erreur { Text(erreur) }
+            Chargeur(modele: modele, cle: "instances-mes-elections-\(version)", charger: {
                 do { return direct(try await modele.client!.mesElections()) }
                 catch ErreurApi.interdit { return direct([MonElectionMobile]()) }
                 catch ErreurApi.introuvable { return direct([MonElectionMobile]()) }
@@ -78,6 +81,17 @@ private struct MesElectionsEtSeances: View {
                           droite: Instances.libelleEtatElection(m.election.etat))
                     ForEach(m.listes, id: \.libelle) { l in Text("\(l.libelle) : \(l.candidats.map(\.nom).joined(separator: ", "))") }
                     if !m.elus.isEmpty { Text("Élus : \(m.elus.map(\.nom).joined(separator: ", "))") }
+                    if m.accordAttendu == true {
+                        Button("J'accepte ma candidature") {
+                            Task {
+                                do {
+                                    try await modele.client!.accepterCandidature(m.election.id)
+                                    erreur = nil
+                                    version += 1
+                                } catch { erreur = "Enregistrement impossible." }
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -279,6 +279,7 @@ fn Election(d: ElectionDetail, ecr: Ecriture) -> impl IntoView {
             </section>
         })}
         <Reclamations d=d.clone() ecr=ecr/>
+        {["liste_figee", "candidatures_arretees", "proclamee"].contains(&etat.as_str()).then(|| view! { <crate::modules::instances_dossier::MaterielScrutin d=d.clone() ecr=ecr/> })}
         <crate::modules::instances_dossier::VieScrutin d=d.clone() ecr=ecr/>
         {(etat == "proclamee").then(|| view! { <RecoursSection d=d.clone() ecr=ecr/> })}
         {["proclamee", "calculee"].contains(&etat.as_str()).then(|| view! { <ProcesVerbalElection id=e.id/> })}
@@ -1229,6 +1230,10 @@ pub fn PageMesInstances() -> impl IntoView {
                                     <ul>{m.listes.iter().map(|l| view! { <li>{texte_liste(l)}{l.profession_foi.clone().map(|p| view! { <details><summary>"Profession de foi"</summary><p class="inst-texte">{p}</p></details> })}</li> }).collect_view()}</ul>
                                     {(!m.elus.is_empty()).then(|| view! { <p>"Élus : "{m.elus.iter().map(|x| x.nom.clone()).collect::<Vec<_>>().join(", ")}</p> })}
                                     {m.ma_reclamation.clone().map(|x| view! { <p>{format!("Votre réclamation : {x}")}</p> })}
+                                    {m.accord_attendu.then(|| view! {
+                                        <p>"Une candidature à votre nom attend votre accord."</p>
+                                        <Action ecr=ecr chemin=format!("/elections-ca/{id}/accord") libelle="J'accepte ma candidature" reussite="Accord enregistré."/>
+                                    })}
                                     {reclamable.then(|| view! {
                                         <details><summary>"Signaler une erreur sur la liste électorale"</summary>
                                             <form class="fgc-formulaire" on:submit=reclamer novalidate=true>

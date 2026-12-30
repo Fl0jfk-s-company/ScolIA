@@ -33,7 +33,7 @@ pub(crate) async fn journal_election(conn: &mut PgConnection, etab: Uuid, electi
     Ok(r.into_iter().map(|(nature, texte, saisi_le)| EvenementScrutin { nature, texte, saisi_le }).collect())
 }
 
-async fn consigner(conn: &mut PgConnection, etab: Uuid, election: Uuid, nature: &str, texte: &str, acteur: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn consigner(conn: &mut PgConnection, etab: Uuid, election: Uuid, nature: &str, texte: &str, acteur: Uuid) -> Result<(), EntDbError> {
     sqlx::query("INSERT INTO ent_election_journal (id, etablissement_id, election_id, nature, texte, saisi_par) VALUES ($1,$2,$3,$4,$5,$6)")
         .bind(Uuid::new_v4())
         .bind(etab)
@@ -48,7 +48,7 @@ async fn consigner(conn: &mut PgConnection, etab: Uuid, election: Uuid, nature: 
 }
 
 /// Comptes des électeurs inscrits qui n'ont pas encore émargé (les élèves passent par leur compte d'élève).
-async fn comptes_des_electeurs(conn: &mut PgConnection, etab: Uuid, election: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+pub(crate) async fn comptes_des_electeurs(conn: &mut PgConnection, etab: Uuid, election: Uuid) -> Result<Vec<Uuid>, EntDbError> {
     sqlx::query_scalar(
         "SELECT DISTINCT COALESCE(p.user_id, ec.user_id) FROM ent_election_electeur el
            JOIN ent_personne p ON p.etablissement_id = el.etablissement_id AND p.id = el.personne_id

@@ -238,6 +238,8 @@ pub struct CandidatElection {
     pub personne_id: Uuid,
     pub nom: String,
     pub rang: i16,
+    /// Accord enregistré du candidat ; jamais rendu aux électeurs.
+    pub accord_le: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -316,6 +318,8 @@ pub struct MonElection {
     /// Aucun détail des voix sous 10 votants (R-IVD13).
     pub depouillement: Option<Depouillement>,
     pub ma_reclamation: Option<String>,
+    /// Vrai quand une candidature à mon nom attend mon accord.
+    pub accord_attendu: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1150,7 +1154,23 @@ impl PgEnt {
             let mut election = vue(&mut tx, etab, id).await?;
             let proclamee = election.etat == "proclamee";
             let mut l = listes(&mut tx, etab, id).await?;
+            let (accord_attendu,): (bool,) = sqlx::query_as(
+                "SELECT EXISTS (SELECT 1 FROM ent_election_candidat c
+                   JOIN ent_election_liste li ON li.etablissement_id = c.etablissement_id AND li.id = c.liste_id
+                   JOIN ent_personne p ON p.etablissement_id = c.etablissement_id AND p.id = c.personne_id
+                   JOIN ent_election e ON e.etablissement_id = c.etablissement_id AND e.id = c.election_id
+                  WHERE c.etablissement_id = $1 AND c.election_id = $2 AND c.accord_le IS NULL AND li.etat IN ('deposee', 'recevable')
+                    AND e.etat IN ('liste_figee', 'candidatures_arretees')
+                    AND (p.user_id = $3 OR p.eleve_id IN (SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $3)))",
+            )
+            .bind(etab)
+            .bind(id)
+            .bind(acteur)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
             l.retain(|x| x.etat == "recevable");
+            l.iter_mut().flat_map(|x| x.candidats.iter_mut()).for_each(|c| c.accord_le = None);
             let dep = if proclamee { depouillement(&mut tx, etab, id).await? } else { None };
             let detail = dep.as_ref().is_some_and(|d| d.votants >= 10);
             if !detail {
@@ -1179,6 +1199,7 @@ impl PgEnt {
                 elus: if proclamee { elus(&mut tx, etab, id).await? } else { Vec::new() },
                 depouillement: if detail { dep } else { None },
                 ma_reclamation: ma.map(|(d,)| d.unwrap_or_else(|| "en attente".into())),
+                accord_attendu,
                 election,
             });
         }
@@ -1544,7 +1565,7 @@ async fn listes(conn: &mut PgConnection, etab: Uuid, election: Uuid) -> Result<V
     .await
     .map_err(db)?;
     let candidats = sqlx::query(
-        "SELECT c.liste_id, c.personne_id, btrim(p.nom || ' ' || COALESCE(p.prenom, '')) AS nom, c.rang FROM ent_election_candidat c
+        "SELECT c.liste_id, c.personne_id, btrim(p.nom || ' ' || COALESCE(p.prenom, '')) AS nom, c.rang, c.accord_le FROM ent_election_candidat c
            JOIN ent_personne p ON p.etablissement_id = c.etablissement_id AND p.id = c.personne_id
           WHERE c.etablissement_id = $1 AND c.election_id = $2 ORDER BY c.rang",
     )
@@ -1567,7 +1588,7 @@ async fn listes(conn: &mut PgConnection, etab: Uuid, election: Uuid) -> Result<V
                 candidats: candidats
                     .iter()
                     .filter(|c| c.get::<Uuid, _>("liste_id") == id)
-                    .map(|c| CandidatElection { personne_id: c.get("personne_id"), nom: c.get("nom"), rang: c.get("rang") })
+                    .map(|c| CandidatElection { personne_id: c.get("personne_id"), nom: c.get("nom"), rang: c.get("rang"), accord_le: c.get("accord_le") })
                     .collect(),
                 voix: if concorde { r.get("voix") } else { None },
             }

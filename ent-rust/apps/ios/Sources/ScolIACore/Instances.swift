@@ -72,6 +72,8 @@ public struct MonElectionMobile: Decodable, Equatable, Identifiable, Sendable {
     public let election: ElectionMobile
     public let listes: [ListeElectionMobile]
     public let elus: [EluMobile]
+    /// Une candidature à mon nom attend mon accord.
+    public let accordAttendu: Bool?
     public var id: String { election.id }
 }
 
@@ -247,6 +249,9 @@ public extension ApiClient {
     func poserAccordAssociation(_ id: String, accorde: Bool) async throws {
         let corps = try JSONSerialization.data(withJSONObject: ["accorde": accorde])
         _ = try await envoyer("POST", "/elus/mes-accords/\(seg(id))", corps: corps)
+    }
+    func accepterCandidature(_ election: String) async throws {
+        _ = try await envoyer("POST", "/elections-ca/\(seg(election))/accord", corps: nil)
     }
     func mesProjetsEleves() async throws -> MesProjetsMobile { try await get("/mes-projets-eleves") }
 }

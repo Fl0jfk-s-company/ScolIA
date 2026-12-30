@@ -18,3 +18,4 @@ POST /representants/fils
 POST /representants/fils/{id}/reponses
 GET /vote-seance/mes-votes
 POST /vote-seance/scrutins/{id}/voix
+POST /elections-ca/{id}/accord

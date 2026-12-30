@@ -40,8 +40,11 @@ pub struct Electeur {
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct CandidatListe {
+    pub personne_id: Uuid,
     pub nom: String,
     pub rang: i16,
+    #[serde(default)]
+    pub accord_le: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -119,6 +122,8 @@ pub struct MonElection {
     pub elus: Vec<Elu>,
     pub depouillement: Option<Depouillement>,
     pub ma_reclamation: Option<String>,
+    #[serde(default)]
+    pub accord_attendu: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -220,6 +225,19 @@ pub struct DelaiActe {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Bulletin {
+    pub numero: i16,
+    pub texte: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MaterielVote {
+    pub notice: String,
+    pub bulletins: Vec<Bulletin>,
+    pub declarations: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct ProcesVerbal {
     pub texte: String,
 }
@@ -241,6 +259,11 @@ impl ApiClient {
 
     pub async fn election_pv(&self, id: Uuid) -> Result<ProcesVerbal, ApiError> {
         self.appel(Methode::Get, &format!("/elections-ca/{id}/pv"), None)
+            .await
+    }
+
+    pub async fn election_materiel(&self, id: Uuid) -> Result<MaterielVote, ApiError> {
+        self.appel(Methode::Get, &format!("/elections-ca/{id}/materiel"), None)
             .await
     }
 

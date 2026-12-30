@@ -134,6 +134,8 @@ data class MonElectionMobile(
     val election: ElectionMobile,
     val listes: List<ListeMobile> = emptyList(),
     val elus: List<EluMobile> = emptyList(),
+    /** Une candidature à mon nom attend mon accord. */
+    @SerialName("accord_attendu") val accordAttendu: Boolean = false,
 )
 
 @Serializable
@@ -191,6 +193,10 @@ suspend fun ApiClient.mesMandatsInstances(): List<MandatMobile> =
 
 suspend fun ApiClient.mesElections(): List<MonElectionMobile> =
     get("/mes-instances/elections", ListSerializer(MonElectionMobile.serializer()))
+
+suspend fun ApiClient.accepterCandidature(election: String) {
+    postSansReponse("/elections-ca/${ApiClient.seg(election)}/accord")
+}
 
 suspend fun ApiClient.mesSeances(): List<MaSeanceMobile> =
     get("/mes-instances/seances", ListSerializer(MaSeanceMobile.serializer()))

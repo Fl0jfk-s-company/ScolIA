@@ -131,7 +131,25 @@ async fn election_des_parents_puis_seance_et_deliberation() {
     assert!(ent.election_liste_deposer_for_actor(etab, dir, "direction", e.id, liste("Une", &parents[..1])).await.is_err(), "au moins deux noms");
     ent.election_liste_deposer_for_actor(etab, dir, "direction", e.id, liste("APE", &parents[..2])).await.unwrap();
     assert!(ent.election_liste_deposer_for_actor(etab, dir, "direction", e.id, liste("Bis", &parents[1..])).await.is_err(), "candidat déjà sur une liste");
+    // Le candidat avec compte accepte lui-même ; le bureau enregistre la déclaration papier de l'autre.
+    let a_moi = ent.mes_elections_for_actor(etab, cast.parent_lea.user_id).await.unwrap();
+    assert!(a_moi.iter().any(|m| m.election.id == e.id && m.accord_attendu));
+    ent.election_accepter(etab, cast.parent_lea.user_id, e.id).await.unwrap();
+    assert!(ent.election_accepter(etab, cast.parent_lea.user_id, e.id).await.is_err(), "accord déjà donné");
+    assert!(ent.election_accepter(etab, cast.compta.user_id, e.id).await.is_err(), "pas candidat");
+    let materiel = ent.election_materiel_for_actor(etab, dir, "direction", e.id).await.unwrap();
+    assert_eq!((materiel.bulletins.len(), materiel.declarations.len()), (1, 1), "{materiel:?}");
+    let liste_id = ent.election_detail_for_actor(etab, dir, "direction", e.id).await.unwrap().listes[0].id;
+    assert!(ent.election_accord_for_actor(etab, cast.prof.user_id, "prof", liste_id, parents[1]).await.is_err());
+    ent.election_accord_for_actor(etab, dir, "direction", liste_id, parents[1]).await.unwrap();
+    assert!(ent.election_materiel_for_actor(etab, dir, "direction", e.id).await.unwrap().declarations.is_empty());
+    assert!(ent.election_remplacer_for_actor(etab, dir, "direction", liste_id, parents[1], parents[2]).await.is_err(), "moins de 8 jours francs");
+    assert!(ent.election_materiel_envoyer_for_actor(etab, dir, "direction", e.id).await.is_err(), "candidatures pas arrêtées");
     ent.election_etape_for_actor(etab, dir, "direction", e.id, "arreter_candidatures").await.unwrap();
+    assert_eq!(ent.election_materiel_envoyer_for_actor(etab, dir, "direction", e.id).await.unwrap(), 1);
+    assert!(ent.election_materiel_envoyer_for_actor(etab, dir, "direction", e.id).await.is_err(), "envoyé une seule fois");
+    ent.election_plis_for_actor(etab, dir, "direction", e.id, "6e A").await.unwrap();
+    assert!(ent.election_depot_resultats_for_actor(etab, dir, "direction", e.id, jour).await.is_err(), "pas proclamée");
     let electeurs = ent.election_electeurs_for_actor(etab, dir, "direction", e.id).await.unwrap();
     // Vie du scrutin : incident consigné, rappel aux électeurs (une fois par jour), pas de report après la clôture.
     ent.election_incident_for_actor(etab, dir, "direction", e.id, "Urne ouverte en retard").await.unwrap();
@@ -161,6 +179,7 @@ async fn election_des_parents_puis_seance_et_deliberation() {
     let pro = ent.election_proclamer_for_actor(etab, dir, "direction", e.id).await.unwrap();
     assert_eq!(pro.election.etat, "proclamee");
     assert!(pro.election.recours_jusqu_au.is_some());
+    ent.election_depot_resultats_for_actor(etab, dir, "direction", e.id, domain_eleve::horloge::jour_paris()).await.unwrap();
     let compo = ent.instance_composition_for_actor(etab, dir, "direction", ca, jour).await.unwrap();
     assert_eq!(compo.en_exercice_deliberatif, 2);
     let pv = ent.election_pv_for_actor(etab, dir, "direction", e.id).await.unwrap().texte;

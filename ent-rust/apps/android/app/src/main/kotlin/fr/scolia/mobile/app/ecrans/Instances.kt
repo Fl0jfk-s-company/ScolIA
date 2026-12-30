@@ -25,6 +25,7 @@ import fr.scolia.mobile.core.MandatMobile
 import fr.scolia.mobile.core.mesSeances
 import fr.scolia.mobile.core.octetsPieceSeance
 import fr.scolia.mobile.core.PieceSeanceMobile
+import fr.scolia.mobile.core.accepterCandidature
 import fr.scolia.mobile.core.mesElections
 import fr.scolia.mobile.core.MonElectionMobile
 import fr.scolia.mobile.core.MaSeanceMobile
@@ -255,12 +256,27 @@ private fun ElusAccordsEtProjets(modele: AppModele) {
 private fun MesElectionsEtSeances(modele: AppModele) {
     val client = modele.client!!
     Text("Mes élections", style = MaterialTheme.typography.titleSmall)
-    Chargeur("instances-mes-elections", modele::sessionPerdue, { directe(sansOracle<List<MonElectionMobile>>(emptyList()) { client.mesElections() }) }) { liste, _ ->
+    val portee = rememberCoroutineScope()
+    var version by remember { mutableStateOf(0) }
+    var erreur by remember { mutableStateOf<String?>(null) }
+    erreur?.let { Text(it) }
+    Chargeur("instances-mes-elections-$version", modele::sessionPerdue, { directe(sansOracle<List<MonElectionMobile>>(emptyList()) { client.mesElections() }) }) { liste, _ ->
         if (liste.isEmpty()) Text("Vous n'êtes électeur d'aucune élection en cours.")
         liste.forEach { m ->
             Ligne(m.election.libelle, "Scrutin du ${dateFr(m.election.dateScrutin)}", droite = Instances.libelleEtatElection(m.election.etat))
             m.listes.forEach { l -> Text("${l.libelle} : ${l.candidats.joinToString { it.nom }}") }
             if (m.elus.isNotEmpty()) Text("Élus : ${m.elus.joinToString { it.nom }}")
+            if (m.accordAttendu) TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = {
+                portee.launch {
+                    erreur = try {
+                        client.accepterCandidature(m.election.id)
+                        version++
+                        null
+                    } catch (e: ErreurApi) {
+                        "Enregistrement impossible."
+                    }
+                }
+            }) { Text("J'accepte ma candidature") }
         }
     }
     Text("Mes séances", style = MaterialTheme.typography.titleSmall)
