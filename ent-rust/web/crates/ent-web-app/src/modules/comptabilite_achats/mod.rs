@@ -7,9 +7,9 @@
 mod achats;
 mod catalogue;
 mod contrats;
+mod enveloppes;
 mod fournisseurs;
 pub(crate) mod modele;
-mod enveloppes;
 mod public;
 mod receptions;
 
