@@ -148,7 +148,7 @@ fn Activites(eleve: Uuid, famille: bool) -> impl IntoView {
                     (Some("absent"), _) => "absent",
                     (Some("excuse"), _) => "excusé",
                     (_, Some("attente")) => "sur liste d'attente",
-                    (_, Some("impose")) => "attendu",
+                    (_, Some("imposee")) => "attendu",
                     (_, Some(_)) => "inscrit",
                     _ if a.complet => "complet, liste d'attente ouverte",
                     _ => "",

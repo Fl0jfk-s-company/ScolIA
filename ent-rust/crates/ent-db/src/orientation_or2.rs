@@ -247,22 +247,35 @@ async fn inscrire_tx(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, activite
 }
 
 async fn desinscrire_tx(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, activite: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
-        let (etat, mode, _, _) = activite_chargee(conn, etab, activite).await?;
-        if etat != "publiee" || mode != "volontaires" {
-            return Err(refus(RefusMetier::Conflit, "Désinscription impossible sur cette activité."));
-        }
-        let n = sqlx::query("UPDATE ent_ori_participation SET retire_le = now(), presence = 'inconnue' WHERE etablissement_id = $1 AND activite_id = $2 AND eleve_id = $3 AND retire_le IS NULL")
-            .bind(etab).bind(activite).bind(eleve).execute(&mut *conn).await.map_err(erreur_garde)?.rows_affected();
-        if n == 0 {
-            return Err(introuvable());
-        }
+    let (etat, mode, _, _) = activite_chargee(conn, etab, activite).await?;
+    if etat != "publiee" || mode != "volontaires" {
+        return Err(refus(RefusMetier::Conflit, "Désinscription impossible sur cette activité."));
+    }
+    let parti: Option<String> = sqlx::query_scalar("UPDATE ent_ori_participation SET retire_le = now(), presence = 'inconnue' WHERE etablissement_id = $1 AND activite_id = $2 AND eleve_id = $3 AND retire_le IS NULL RETURNING inscription")
+        .bind(etab).bind(activite).bind(eleve).fetch_optional(&mut *conn).await.map_err(erreur_garde)?;
+    let Some(parti) = parti else {
+        return Err(introuvable());
+    };
+    // Seule une place libérée fait monter la liste d'attente, et jamais au-delà de la capacité.
+    if parti == "volontaire" {
         sqlx::query("UPDATE ent_ori_participation SET inscription = 'volontaire' WHERE etablissement_id = $1 AND id = (
                         SELECT p.id FROM ent_ori_participation p WHERE p.etablissement_id = $1 AND p.activite_id = $2 AND p.inscription = 'attente' AND p.retire_le IS NULL
-                         ORDER BY p.cree_le, p.id LIMIT 1)")
+                         ORDER BY p.cree_le, p.id LIMIT 1)
+                       AND (SELECT a.capacite IS NULL OR (SELECT count(*) FROM ent_ori_participation q WHERE q.etablissement_id = a.etablissement_id AND q.activite_id = a.id AND q.inscription = 'volontaire' AND q.retire_le IS NULL) < a.capacite
+                              FROM ent_ori_activite a WHERE a.etablissement_id = $1 AND a.id = $2)")
             .bind(etab).bind(activite).execute(&mut *conn).await.map_err(erreur_garde)?;
-        ori_evenement(conn, etab, types::PARTICIPATION, activite, acteur).await?;
+    }
+    ori_evenement(conn, etab, types::PARTICIPATION, activite, acteur).await?;
     Ok(())
 }
+
+/// Vrai (SQL) si l'activité `a` n'a pas de public, ou si l'élève `$2` en fait partie à la date de l'activité.
+const DANS_LE_PUBLIC: &str = "(NOT EXISTS (SELECT 1 FROM ent_ori_activite_public v WHERE v.etablissement_id = a.etablissement_id AND v.activite_id = a.id)
+    OR EXISTS (SELECT 1 FROM ent_ori_activite_public v WHERE v.etablissement_id = a.etablissement_id AND v.activite_id = a.id AND (v.eleve_id = $2
+        OR EXISTS (SELECT 1 FROM ent_affectation f LEFT JOIN ent_classe c ON c.etablissement_id = f.etablissement_id AND c.id = f.classe_id
+                    WHERE f.etablissement_id = a.etablissement_id AND f.eleve_id = $2 AND f.date_debut <= (a.debut AT TIME ZONE 'Europe/Paris')::date
+                      AND (f.date_fin IS NULL OR f.date_fin >= (a.debut AT TIME ZONE 'Europe/Paris')::date)
+                      AND (f.classe_id = v.classe_id OR f.groupe_id = v.groupe_id OR c.niveau_id = v.niveau_id)))))";
 
 /// Recalcule les participants **imposés** à la date de l'activité : ajoute les nouveaux, retire (retire_le) ceux qui ne sont
 /// plus dans le public. Sans effet pour une activité de volontaires. Rend (ajoutés, retirés).
@@ -643,6 +656,11 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_eleve_lui_meme(&mut tx, etab, acteur, role, eleve).await?;
         exiger_pas_commencee(&mut tx, etab, activite).await?;
+        let dans: Option<bool> = sqlx::query_scalar(&format!("SELECT {DANS_LE_PUBLIC} FROM ent_ori_activite a WHERE a.etablissement_id = $1 AND a.id = $3"))
+            .bind(etab).bind(eleve).bind(activite).fetch_optional(&mut *tx).await.map_err(db)?;
+        if dans != Some(true) {
+            return Err(introuvable());
+        }
         let statut = inscrire_tx(&mut tx, etab, acteur, activite, eleve).await?;
         tx.commit().await.map_err(db)?;
         Ok(statut)
@@ -664,15 +682,15 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         crate::examens_ex12::lien_avec_eleve(&mut tx, etab, acteur, role, eleve).await?;
         let annee = annee_ou_courante(&mut tx, etab, None).await?;
-        let l: Vec<(Uuid, String, Option<String>, DateTime<Utc>, DateTime<Utc>, Option<String>, String, Option<String>, Option<String>, bool, bool)> = sqlx::query_as(
+        let l: Vec<(Uuid, String, Option<String>, DateTime<Utc>, DateTime<Utc>, Option<String>, String, Option<String>, Option<String>, bool, bool)> = sqlx::query_as(&format!(
             "SELECT a.id, a.titre, a.description, a.debut, a.fin, a.lieu, a.mode_public, p.inscription, p.presence,
                     a.capacite IS NOT NULL AND (SELECT count(*) FROM ent_ori_participation q WHERE q.etablissement_id = a.etablissement_id AND q.activite_id = a.id AND q.inscription = 'volontaire' AND q.retire_le IS NULL) >= a.capacite,
                     a.etat = 'publiee' AND a.debut > now()
                FROM ent_ori_activite a
                LEFT JOIN ent_ori_participation p ON p.etablissement_id = a.etablissement_id AND p.activite_id = a.id AND p.eleve_id = $2 AND p.retire_le IS NULL
               WHERE a.etablissement_id = $1 AND a.annee_id = $3 AND a.etat IN ('publiee', 'tenue')
-                AND (p.id IS NOT NULL OR (a.mode_public = 'volontaires' AND a.etat = 'publiee' AND a.debut > now()))
-              ORDER BY a.debut, a.id LIMIT 200")
+                AND (p.id IS NOT NULL OR (a.mode_public = 'volontaires' AND a.etat = 'publiee' AND a.debut > now() AND {DANS_LE_PUBLIC}))
+              ORDER BY a.debut, a.id LIMIT 200"))
             .bind(etab).bind(eleve).bind(annee).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter().map(|(id, titre, description, debut, fin, lieu, mode, inscription, presence, complet, ouverte)| MonActivite {
