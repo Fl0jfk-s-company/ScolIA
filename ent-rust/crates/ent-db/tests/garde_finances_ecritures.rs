@@ -174,6 +174,7 @@ const OUTILS_GENERIQUES: &[(&str, &str)] = &[
     ("personnels_fiche.rs", "mises à jour de dates et de références sur les tables du socle 6"),
     ("registre_donnees.rs", "purge et neutralisation d'un établissement par le registre des tables (PRA, restauration) sous `ent.purge_etablissement`"),
     ("reprise_bytea.rs", "reprise des fichiers hors base (BYTEA vers objet) sur les tables à fichiers du registre"),
+    ("structure_matiere_fusion.rs", "fusion de deux matières (STR-38) : liste fermée DEPLACEES de colonnes `matiere_id`, sans aucune table financière"),
     ("reprise_zone.rs", "zone de reprise de la mise en service : tables de transit `ent_reprise_*`, jamais les tables financières"),
 ];
 

@@ -85,20 +85,19 @@ async fn hors_annee_close(t: &mut PgConnection, table: &str) -> Result<String, s
     .fetch_all(t)
     .await?;
     let a = |c: &str| colonnes.iter().any(|x| x == c);
-    let close = "y.etablissement_id = x.etablissement_id AND y.cloturee_le IS NOT NULL";
     Ok(if a("annee_id") {
-        format!(" AND NOT EXISTS (SELECT 1 FROM ent_annee_scolaire y WHERE y.id = x.annee_id AND {close})")
+        " AND NOT EXISTS (SELECT 1 FROM ent_annee_scolaire y
+               WHERE y.etablissement_id = x.etablissement_id AND y.id = x.annee_id AND y.cloturee_le IS NOT NULL)"
+            .to_string()
     } else if a("periode_id") {
-        format!(
-            " AND NOT EXISTS (SELECT 1 FROM ent_periode p JOIN ent_annee_scolaire y ON y.id = p.annee_id
-               WHERE (p.id = x.periode_id OR p.id = (SELECT np.periode_id FROM ent_note_periode np
-                      WHERE np.id = x.periode_id)) AND {close})"
-        )
+        " AND NOT EXISTS (SELECT 1 FROM ent_periode p JOIN ent_annee_scolaire y ON y.id = p.annee_id
+               WHERE y.etablissement_id = x.etablissement_id AND y.cloturee_le IS NOT NULL AND (p.id = x.periode_id OR p.id = (SELECT np.periode_id FROM ent_note_periode np
+                      WHERE np.id = x.periode_id)))"
+            .to_string()
     } else if a("cours_id") {
-        format!(
-            " AND NOT EXISTS (SELECT 1 FROM ent_cours c JOIN ent_annee_scolaire y ON y.id = c.annee_id
-               WHERE c.id = x.cours_id AND {close})"
-        )
+        " AND NOT EXISTS (SELECT 1 FROM ent_cours c JOIN ent_annee_scolaire y ON y.id = c.annee_id
+               WHERE y.etablissement_id = x.etablissement_id AND c.id = x.cours_id AND y.cloturee_le IS NOT NULL)"
+            .to_string()
     } else {
         String::new()
     })
