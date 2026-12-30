@@ -451,6 +451,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "structure.annees_scolaires",
+        5,
+        "Ouvertures d'année programmées et réouvertures",
+        60,
+        false,
+    ),
+    t(
         "structure.fermetures_levees",
         5,
         "Levée des fermetures programmées",

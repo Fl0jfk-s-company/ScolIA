@@ -2,7 +2,7 @@
 //! montée des élèves avec aperçu, ouverture et clôture avec confirmation.
 
 use chrono::NaiveDate;
-use ent_types::referentiel_admin::{AnneeStatutDto, RapportLotDto};
+use ent_types::referentiel_admin::{AnneeStatutDto, OuvertureProgrammeeDto, RapportLotDto};
 use ent_web_api::ClasseApi;
 use ent_web_ui::{
     Badge, Bouton, Case, ChampTexte, Confirmation, Dialogue, EtatVide, Selection, Squelette,
@@ -12,6 +12,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use super::cycle::CycleAnnee;
 use super::modele::{
     actions_annee, annee_cible, annee_courante, annee_suivante, apercu_ouverture,
     correspondances_choisies, etapes_bascule, libelle_annee_suivante, libelle_statut_annee,
@@ -57,6 +58,12 @@ pub fn PageAnnees() -> impl IntoView {
 fn ContenuAnnees(annees: Vec<AnneeStatutDto>, recharger: Callback<()>) -> impl IntoView {
     let gerer = peut_gerer();
     let ecriture = Ecriture::nouveau(recharger);
+    let programmations = LocalResource::new(|| async {
+        session::client()
+            .ouvertures_programmees()
+            .await
+            .unwrap_or_default()
+    });
     provide_context(Montees(RwSignal::new(0)));
     let etapes = etapes_bascule(&annees);
     let courante = annee_courante(&annees).cloned();
@@ -70,7 +77,7 @@ fn ContenuAnnees(annees: Vec<AnneeStatutDto>, recharger: Callback<()>) -> impl I
     let cartes = annees
         .iter()
         .map(|a| {
-            view! { <CarteAnnee annee=a.clone() toutes=annees.clone() ecriture=ecriture/> }
+            view! { <CarteAnnee annee=a.clone() toutes=annees.clone() ecriture=ecriture programmations=programmations/> }
         })
         .collect_view();
     view! {
@@ -133,8 +140,10 @@ fn CarteAnnee(
     annee: AnneeStatutDto,
     toutes: Vec<AnneeStatutDto>,
     ecriture: Ecriture,
+    programmations: LocalResource<Vec<OuvertureProgrammeeDto>>,
 ) -> impl IntoView {
     let gerer = peut_gerer();
+    let annee_cycle = annee.clone();
     let actions = actions_annee(&annee, &toutes);
     let courante = annee_courante(&toutes).cloned();
     let suivante = annee_suivante(&annee, &toutes).cloned();
@@ -268,6 +277,15 @@ fn CarteAnnee(
                             </div>
                         }
                     })
+            }}
+            {move || {
+                let annee = annee_cycle.clone();
+                (gerer.get()).then(|| {
+                    programmations.get().map(|l| {
+                        let p = l.iter().find(|p| p.annee_id == annee.id).cloned();
+                        view! { <CycleAnnee annee=annee programmation=p ecriture=ecriture/> }
+                    })
+                })
             }}
             {suivante
                 .filter(|_| statut == "courante")

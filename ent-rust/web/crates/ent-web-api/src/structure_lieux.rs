@@ -4,8 +4,8 @@
 
 use chrono::NaiveDate;
 use ent_types::structure::{
-    BatimentDto, RapportImportSallesDto, SalleDetailDto, SalleSaisieDto, SiteDetailDto,
-    SiteModifDto,
+    BatimentDto, LieuDto, LieuSaisieDto, RapportImportSallesDto, SalleDetailDto, SalleSaisieDto,
+    SiteDetailDto, SiteModifDto,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -154,6 +154,44 @@ impl ApiClient {
         self.appel(
             Methode::Post,
             &format!("/structure/salles/{id}/fermer"),
+            Some(json!({ "ferme_le": ferme_le })),
+        )
+        .await
+    }
+
+    /// `GET /structure/lieux` : les lieux extérieurs, fermés compris.
+    pub async fn structure_lieux_exterieurs(&self) -> Result<Vec<LieuDto>, ApiError> {
+        self.appel(Methode::Get, "/structure/lieux", None).await
+    }
+
+    /// `POST /structure/lieux`, ou `PUT /structure/lieux/{id}` si le lieu existe.
+    pub async fn structure_enregistrer_lieu(
+        &self,
+        id: Option<Uuid>,
+        saisie: &LieuSaisieDto,
+    ) -> Result<LieuDto, ApiError> {
+        let corps = serde_json::to_value(saisie).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        match id {
+            None => {
+                self.appel(Methode::Post, "/structure/lieux", Some(corps))
+                    .await
+            }
+            Some(id) => {
+                self.appel(Methode::Put, &format!("/structure/lieux/{id}"), Some(corps))
+                    .await
+            }
+        }
+    }
+
+    /// `POST /structure/lieux/{id}/fermer`.
+    pub async fn structure_fermer_lieu(
+        &self,
+        id: Uuid,
+        ferme_le: NaiveDate,
+    ) -> Result<LieuDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/structure/lieux/{id}/fermer"),
             Some(json!({ "ferme_le": ferme_le })),
         )
         .await

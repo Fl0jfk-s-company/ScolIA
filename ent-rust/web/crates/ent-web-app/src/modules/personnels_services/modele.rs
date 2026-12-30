@@ -834,6 +834,7 @@ mod tests {
     #[test]
     fn la_creation_porte_l_annee_courante_par_defaut() {
         let annee = |n: u128, courante: bool| AnneeStatutDto {
+            reouverte_jusqu_au: None,
             id: Uuid::from_u128(n),
             libelle: "2026-2027".into(),
             date_debut: NaiveDate::from_ymd_opt(2026, 9, 1).unwrap(),

@@ -139,3 +139,35 @@ pub struct RapportImportSallesDto {
     #[serde(default)]
     pub rejets: Vec<RejetImportDto>,
 }
+
+/// STR-109 — un lieu extérieur (gymnase, piscine, salle prêtée) : `GET /structure/lieux`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LieuDto {
+    pub id: Uuid,
+    pub code: String,
+    pub libelle: String,
+    #[serde(default)]
+    pub adresse: Option<String>,
+    #[serde(default)]
+    pub proprietaire: Option<String>,
+    #[serde(default)]
+    pub convention_document_id: Option<Uuid>,
+    #[serde(default)]
+    pub trajet_minutes: Option<i16>,
+    #[serde(default)]
+    pub mode_trajet: Option<String>,
+    #[serde(default)]
+    pub ferme_le: Option<chrono::NaiveDate>,
+}
+
+/// `POST /structure/lieux`, `PUT /structure/lieux/{id}` : la saisie complète.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LieuSaisieDto {
+    pub code: String,
+    pub libelle: String,
+    pub adresse: Option<String>,
+    pub proprietaire: Option<String>,
+    pub convention_document_id: Option<Uuid>,
+    pub trajet_minutes: Option<i16>,
+    pub mode_trajet: Option<String>,
+}

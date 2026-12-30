@@ -1108,6 +1108,8 @@ pub(crate) use ent_db_noyau::quotient_repo;
 mod referentiel_repo;
 mod ref_commun;
 mod referentiel_structure;
+pub mod structure_matiere_fusion;
+pub mod structure_previsions;
 pub mod structure_composition;
 pub mod structure_cours;
 pub mod structure_enseignements;
@@ -1128,6 +1130,10 @@ pub mod structure_lieux;
 pub mod structure_offre;
 pub mod structure_periodes;
 mod referentiel_annee;
+mod referentiel_annee_cycle;
+pub mod structure_cours_generation;
+pub mod structure_listes;
+pub mod structure_reprise;
 mod bascule_regime;
 mod bascule_annee;
 mod classes_rentree;
@@ -1703,6 +1709,8 @@ mod scenarios;
 mod tests_referentiel;
 #[cfg(all(test, feature = "labo"))]
 mod tests_referentiel_s2;
+#[cfg(all(test, feature = "labo"))]
+mod tests_structure_s8;
 #[cfg(all(test, feature = "labo"))]
 mod tests_edt_s2;
 #[cfg(all(test, feature = "labo"))]

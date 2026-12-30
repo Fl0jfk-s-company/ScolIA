@@ -287,6 +287,7 @@ pub fn router() -> Router<AppState> {
         .route("/eleves/{id}/scolarite/options", post(changer_options_eleve))
         .route("/eleves/{id}/scolarite/regime", post(changer_regime_eleve))
         .route("/eleves/{id}/scolarite/site", post(changer_site_eleve))
+        .route("/eleves/{id}/scolarite/situations", get(situations_scolarite_eleve))
         .route("/eleves/{id}/capacites", post(declarer_capacite_eleve))
         .route("/eleves/{id}/capacites/{capacite_id}/lever", post(lever_capacite_eleve))
         .route("/eleves/{id}/mobilites", post(ouvrir_mobilite_eleve))
@@ -4662,6 +4663,53 @@ fn capacite_dto(c: &ent_db::scolarite::CapaciteEleve) -> ent_types::scolarite::C
         saisi_le: c.saisi_le,
         levee_le: c.levee_le,
     }
+}
+
+/// E4 — `GET /eleves/{id}/scolarite/situations` : ce qui est en cours (capacité, mobilité,
+/// modalités, options), pour les gestes de la fiche.
+async fn situations_scolarite_eleve(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ent_types::scolarite::SituationsScolariteDto>, (StatusCode, String)> {
+    session.require_staff()?;
+    let r = state
+        .ent
+        .situations_scolarite(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(ent_types::scolarite::SituationsScolariteDto {
+        annee_id: r.annee_id,
+        capacites: r.capacites.map(|v| v.iter().map(capacite_dto).collect()),
+        mobilites: r.mobilites.map(|v| {
+            v.iter()
+                .map(|m| ent_types::scolarite::MobiliteDto {
+                    id: m.id,
+                    eleve_id: m.eleve_id,
+                    type_: m.type_.clone(),
+                    du: m.du,
+                    au: m.au,
+                    retour_prevu: m.retour_prevu,
+                })
+                .collect()
+        }),
+        modalites: r.modalites.map(|v| {
+            v.iter()
+                .map(|m| ent_types::scolarite::ModaliteDto {
+                    id: m.id,
+                    eleve_id: m.eleve_id,
+                    code: m.code.clone(),
+                    du: m.du,
+                    au: m.au,
+                })
+                .collect()
+        }),
+        options: r
+            .options
+            .into_iter()
+            .map(|o| ent_types::scolarite::OptionEleveDto { id: o.id, libelle: o.libelle, inscrit: o.inscrit })
+            .collect(),
+    }))
 }
 
 /// ELV-13 ★ — `POST /eleves/{id}/capacites`.

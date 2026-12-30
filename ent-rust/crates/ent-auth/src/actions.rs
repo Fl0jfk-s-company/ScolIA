@@ -648,6 +648,12 @@ pub enum Action {
     CahierEcrire,
     /// Viser le cahier de textes d'une classe ou d'un professeur (inspection, direction).
     CahierViser,
+    /// Socle 5 (STR-20) : rouvrir temporairement une année clôturée ; jamais couverte par `referentiel.gerer`.
+    AnneeRouvrir,
+    /// Socle 5 (STR-38) : fusionner deux matières (et défaire) ; direction.
+    MatieresFusionner,
+    /// Socle 5 (STR-98) : scénarios de structure prévisionnelle ; direction.
+    ScenariosStructureGerer,
     /// Produire les exports officiels (LSL, LSU/LSUN, Notanet, Parcoursup, ONDE…) — D-022.
     ExportsOfficiels,
     /// Sortir les données métier de l'établissement pour les reprendre ailleurs (socle 9, ITP-57) ★.
@@ -1379,6 +1385,9 @@ impl Action {
         CahierLire,
         CahierEcrire,
         CahierViser,
+        AnneeRouvrir,
+        MatieresFusionner,
+        ScenariosStructureGerer,
         // Socle 22, lot C0 : hors des 53 historiques et hors de la fin du tableau (positions testées).
         CompetencesReferentielsGerer,
         // Socle 38, lot EX1.
@@ -2229,6 +2238,9 @@ impl Action {
             Self::DocsSignerPublier => "docs_a_signer.publier",
             Self::ReferentielLire => "referentiel.lire",
             Self::ReferentielGerer => "referentiel.gerer",
+            Self::AnneeRouvrir => "annee.rouvrir",
+            Self::MatieresFusionner => "matieres.fusionner",
+            Self::ScenariosStructureGerer => "structure.scenarios",
             Self::BatimentLire => "batiment.lire",
             Self::BatimentGerer => "batiment.gerer",
             Self::PersonnesGerer => "personnes.gerer",
@@ -2808,6 +2820,9 @@ impl Action {
             Self::DocsSignerPublier => "Publier et annuler les documents à signer",
             Self::ReferentielLire => "Consulter le référentiel scolaire",
             Self::ReferentielGerer => "Gérer le référentiel scolaire (années, classes, périodes…)",
+            Self::AnneeRouvrir => "Rouvrir temporairement une année scolaire clôturée",
+            Self::MatieresFusionner => "Fusionner deux matières en doublon (défaisable 30 jours)",
+            Self::ScenariosStructureGerer => "Préparer et retenir les scénarios de structure prévisionnelle",
             Self::PersonnesGerer => "Gérer les responsables, contacts et liens d'un élève",
             Self::PersonnesIndividuRelier => "Relier deux fiches d'un même individu (deux comptes, agent et parent), propositions",
             Self::PersonnesIndividuLever => "Lever un lien d'individu (jamais le sien)",
@@ -3198,6 +3213,9 @@ impl Action {
             | Self::AuditLire
             | Self::ReferentielLire
             | Self::ReferentielGerer
+            | Self::AnneeRouvrir
+            | Self::MatieresFusionner
+            | Self::ScenariosStructureGerer
             | Self::CahierViser
             | Self::AgendaEvenementsCreer
             | Self::AgendaLireStructure
@@ -4553,6 +4571,11 @@ fn socle_05_structure(role: Role, d: &mut Vec<(Action, Portee)>) {
     if matches!(role, Role::Admin | Role::Direction | Role::Administratif) {
         d.push((StructureGerer, Portee::Etablissement));
         d.push((AffectationsGerer, Portee::Etablissement));
+    }
+    if matches!(role, Role::Admin | Role::Direction) {
+        d.push((AnneeRouvrir, Portee::Etablissement));
+        d.push((MatieresFusionner, Portee::Etablissement));
+        d.push((ScenariosStructureGerer, Portee::Etablissement));
     }
 }
 

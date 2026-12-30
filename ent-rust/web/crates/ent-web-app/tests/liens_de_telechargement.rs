@@ -39,6 +39,7 @@ const ADRESSES_VERIFIEES: &[&str] = &[
     "lien_campagne_entreprises(c)", // préfixe du relais (`ent-web-api::apprentissage_qualite`)
     "lien_remerciement_taxe(id)", // préfixe du relais (`ent-web-api::apprentissage_qualite`)
     "ent_web_api::lien_export_attentes(id)", // préfixe du relais (`ent-web-api::publications_attentes`)
+    "fichier", // `data:` CSV fabriqué par `adresse_donnees_csv` (heures_structure/listes.rs)
 ];
 
 /// Une adresse écrite sur place sous `/web/api`, ou un contenu `data:`, se vérifie d'elle-même.

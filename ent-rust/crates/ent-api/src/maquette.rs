@@ -3,9 +3,12 @@
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use ent_db::maquette::{DotationSaisie, MaquetteSaisie, TableauHeures};
+use ent_types::structure_previsions::{
+    CombinaisonsDemandeDto, CombinaisonsDto, ScenarioSaisieDto, ScenariosDto,
+};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -24,6 +27,13 @@ pub fn routes() -> Router<AppState> {
         .route("/structure/dotation", post(doter))
         .route("/structure/dotation/{id}/annuler", post(annuler))
         .route("/structure/exports/{quoi}", get(exporter))
+        .route("/structure/combinaisons", post(combinaisons))
+        .route("/structure/scenarios", get(scenarios).post(creer_scenario))
+        .route(
+            "/structure/scenarios/{id}",
+            put(remplacer_scenario).delete(supprimer_scenario),
+        )
+        .route("/structure/scenarios/{id}/retenir", post(retenir_scenario))
 }
 
 #[derive(Debug, Deserialize)]
@@ -113,4 +123,86 @@ async fn exporter(
         nom: format!("structure-{quoi}.csv"),
         contenu,
     }))
+}
+
+async fn combinaisons(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<CombinaisonsDemandeDto>,
+) -> Res<Json<CombinaisonsDto>> {
+    Ok(Json(
+        s.ent
+            .structure_combinaisons(&acteur(&session), &b)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn scenarios(
+    State(s): State<AppState>,
+    session: EntSession,
+    Query(q): Query<Annee>,
+) -> Res<Json<ScenariosDto>> {
+    Ok(Json(
+        s.ent
+            .structure_scenarios(&acteur(&session), q.annee_id)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn creer_scenario(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<ScenarioSaisieDto>,
+) -> Res<StatusCode> {
+    s.ent
+        .structure_scenario_enregistrer(&acteur(&session), None, &b)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn remplacer_scenario(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ScenarioSaisieDto>,
+) -> Res<StatusCode> {
+    s.ent
+        .structure_scenario_enregistrer(&acteur(&session), Some(id), &b)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize)]
+struct Retenue {
+    #[serde(default)]
+    presente_le: Option<chrono::NaiveDate>,
+}
+
+async fn retenir_scenario(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<Retenue>,
+) -> Res<StatusCode> {
+    s.ent
+        .structure_scenario_retenir(&acteur(&session), id, b.presente_le)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn supprimer_scenario(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent
+        .structure_scenario_supprimer(&acteur(&session), id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }

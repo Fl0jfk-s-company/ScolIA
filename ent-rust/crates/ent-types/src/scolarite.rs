@@ -233,3 +233,25 @@ pub struct ModaliteDto {
     pub du: NaiveDate,
     pub au: Option<NaiveDate>,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OptionEleveDto {
+    pub id: Uuid,
+    pub libelle: String,
+    pub inscrit: bool,
+}
+
+/// `GET /eleves/{id}/scolarite/situations` : ce qui est en cours et peut être modifié depuis la
+/// fiche. Une liste absente = le lecteur n'a pas le droit d'agir dessus.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SituationsScolariteDto {
+    pub annee_id: Option<Uuid>,
+    #[serde(default)]
+    pub capacites: Option<Vec<CapaciteDto>>,
+    #[serde(default)]
+    pub mobilites: Option<Vec<MobiliteDto>>,
+    #[serde(default)]
+    pub modalites: Option<Vec<ModaliteDto>>,
+    #[serde(default)]
+    pub options: Vec<OptionEleveDto>,
+}

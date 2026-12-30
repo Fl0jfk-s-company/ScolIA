@@ -37,6 +37,7 @@ pub fn SectionScolarite(id: Uuid) -> impl IntoView {
         scolarite.refetch();
     });
     let ecriture = Ecriture::nouveau(recharger);
+    let recharger_parcours = Callback::new(move |_| scolarite.refetch());
     view! {
         <Annonce message=Signal::derive(move || ecriture.annonce.get())/>
         {move || droits.with(|d| d.a("documents.emettre")).then(|| view! { <Certificat id=id/> })}
@@ -57,7 +58,12 @@ pub fn SectionScolarite(id: Uuid) -> impl IntoView {
                         .and_then(Result::ok)
                         .map(|v| v.into_iter().map(|a| (a.id, a.libelle)).collect())
                         .unwrap_or_default();
-                    view! { <Parcours s=s libelles=libelles/> }.into_any()
+                    let statut = s.statut.clone();
+                    view! {
+                        <Parcours s=s libelles=libelles/>
+                        <super::situations::SituationsEleve eleve=id statut=statut recharger=recharger_parcours/>
+                    }
+                        .into_any()
                 }
             }}
             <Show when=move || peut_gerer.get()>
