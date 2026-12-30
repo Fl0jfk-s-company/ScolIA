@@ -143,6 +143,7 @@ pub mod inscriptions;
 pub mod inscriptions_decisions;
 pub mod inscriptions_effectifs;
 pub mod inscriptions_pieces;
+pub mod inscriptions_recours;
 pub mod internat;
 pub mod internat_argent;
 pub mod internat_bilan;

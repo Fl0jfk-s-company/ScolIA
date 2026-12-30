@@ -3,6 +3,7 @@
 
 use ent_types::inscriptions::*;
 use ent_types::inscriptions_effectifs::{EffectifsDemande, EffectifsDto};
+use ent_types::inscriptions_recours::{RecoursBody, RecoursDto, ReponseRecoursBody};
 use uuid::Uuid;
 
 use crate::{ApiClient, ApiError, Methode};
@@ -167,6 +168,44 @@ impl ApiClient {
         self.appel(
             Methode::Post,
             &format!("/inscriptions/dossiers/{id}/transition"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /inscriptions/dossiers/{id}/recours`.
+    pub async fn recours_dossier(&self, id: Uuid) -> Result<Vec<RecoursDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/inscriptions/dossiers/{id}/recours"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /inscriptions/dossiers/{id}/recours`.
+    pub async fn enregistrer_recours(
+        &self,
+        id: Uuid,
+        b: &RecoursBody,
+    ) -> Result<Vec<RecoursDto>, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/dossiers/{id}/recours"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /inscriptions/recours/{id}/reponse`.
+    pub async fn repondre_recours(
+        &self,
+        id: Uuid,
+        b: &ReponseRecoursBody,
+    ) -> Result<Vec<RecoursDto>, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/recours/{id}/reponse"),
             Some(corps(b)?),
         )
         .await

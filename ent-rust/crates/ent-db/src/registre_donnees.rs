@@ -1811,6 +1811,7 @@ pub const REGISTRE: &[ClasseTable] = &[
         // Passe 3 (M-D) : la famille ne lit que les propositions **envoyées** et leur suite ; une place désignée, écartée
         // ou annulée est interne (elle porte une décision parfois non publiée).
         .export_si("x.statut IN ('envoyee', 'acceptee', 'declinee', 'expiree')"),
+    t("ent_inscription_recours", "inscriptions", Portee::Etablissement).perso().export(),
     t("ent_inscription_reference_compteur", "inscriptions", Portee::Etablissement).exc(Exception::SansHorodatage, "compteur technique (références de dossier), valeur seule"),
     t("ent_inscription_reprise_rapport", "inscriptions", Portee::Etablissement).perso(),
     t("ent_inscription_resolution", "inscriptions", Portee::Etablissement).perso().export(),

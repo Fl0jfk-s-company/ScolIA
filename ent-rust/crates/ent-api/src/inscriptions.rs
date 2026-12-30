@@ -70,6 +70,11 @@ pub fn routes() -> Router<AppState> {
             get(fermetures).post(declarer_fermeture),
         )
         .route("/inscriptions/fermetures/{id}", delete(annuler_fermeture))
+        .route(
+            "/inscriptions/dossiers/{id}/recours",
+            get(recours).post(enregistrer_recours),
+        )
+        .route("/inscriptions/recours/{id}/reponse", post(repondre_recours))
         .route("/inscriptions/effectifs", get(effectifs))
         .route(
             "/inscriptions/effectifs/instantanes",
@@ -1143,6 +1148,52 @@ async fn prendre_instantane(
         state
             .ent
             .prendre_instantane_effectifs_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+type Recours = Vec<ent_types::inscriptions_recours::RecoursDto>;
+
+async fn recours(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Recours>> {
+    Ok(Json(
+        state
+            .ent
+            .recours_dossier_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn enregistrer_recours(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_types::inscriptions_recours::RecoursBody>,
+) -> Res<Json<Recours>> {
+    Ok(Json(
+        state
+            .ent
+            .enregistrer_recours_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn repondre_recours(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ent_types::inscriptions_recours::ReponseRecoursBody>,
+) -> Res<Json<Recours>> {
+    Ok(Json(
+        state
+            .ent
+            .repondre_recours_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
             .await
             .map_err(map)?,
     ))

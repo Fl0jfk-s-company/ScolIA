@@ -103,3 +103,60 @@ async fn radiation_refusee_sans_depart() {
         .await;
     assert!(matches!(r, Err(EntDbError::Refus(..))));
 }
+
+/// INS-66 : un recours se saisit et reçoit une seule réponse, par qui décide.
+#[tokio::test]
+async fn recours_enregistre_puis_repondu_une_seule_fois() {
+    use ent_types::inscriptions_recours::{RecoursBody, ReponseRecoursBody};
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let (camp, doss) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+    sqlx::query(
+        "INSERT INTO ent_inscription_campagne (id, etablissement_id, nature, libelle, annee_cible)
+         VALUES ($1,$2,'admission','Recours','2065-2066')",
+    )
+    .bind(camp)
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_inscription_dossier (id, etablissement_id, campagne_id, nature, etat, eleve_nom, eleve_prenom)
+         VALUES ($1,$2,$3,'admission','refuse','Test','Recours')",
+    )
+    .bind(doss)
+    .bind(etab)
+    .bind(camp)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let dir = cast.direction.user_id;
+    let role = Role::Direction.as_str();
+    let l = ent
+        .enregistrer_recours_for_actor(
+            etab,
+            dir,
+            role,
+            doss,
+            &RecoursBody {
+                recu_le: domain_eleve::today_utc(),
+                auteur: "Mme Test".into(),
+                objet: "Réexamen du refus".into(),
+                reponse_avant: None,
+            },
+        )
+        .await
+        .unwrap();
+    let r = ReponseRecoursBody {
+        reponse: "Refus maintenu, classe complète.".into(),
+    };
+    ent.repondre_recours_for_actor(etab, dir, role, l[0].id, &r)
+        .await
+        .unwrap();
+    assert!(ent
+        .repondre_recours_for_actor(etab, dir, role, l[0].id, &r)
+        .await
+        .is_err());
+}

@@ -689,6 +689,8 @@ pub mod types {
     /// codes, dates ; jamais de nom, d'adresse, d'e-mail ni de motif rédigé.
     pub const ADMISSION_RETIREE: &str = "admission.retiree";
     pub const INSCRIPTION_DESISTEMENT: &str = "inscription.desistement";
+    pub const INSCRIPTION_RECOURS_RECU: &str = "inscription.recours_recu";
+    pub const INSCRIPTION_RECOURS_REPONDU: &str = "inscription.recours_repondu";
     pub const INSCRIPTION_BLOQUE_DESACCORD: &str = "inscription.bloque_desaccord";
     pub const INSCRIPTION_BLOCAGE_LEVE: &str = "inscription.blocage_leve";
     /// Lots I3 et I4 (socle 3) : pièces d'un dossier et accords des responsables. Charges utiles :

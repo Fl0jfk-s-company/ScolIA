@@ -27,6 +27,7 @@ pub mod modele_commission;
 pub mod modele_decisions;
 pub mod modele_pieces;
 pub(crate) mod pieces;
+mod recours;
 mod reglages;
 mod regles_pieces;
 mod validation;
@@ -614,6 +615,7 @@ fn DetailDossier(dossier: DossierDto, recharger: Callback<()>) -> impl IntoView 
                 let gestes: Vec<String> = v.iter().filter_map(|x| x.strip_prefix("transition:")).map(String::from).collect();
                 (!gestes.is_empty()).then(|| view! { <blocage::PanneauTransition dossier_id=id gestes=gestes recharger=recharger/> })
             })}
+            <recours::PanneauRecours dossier_id=id/>
             <blocage::PanneauBlocage dossier_id=id bloquer=a("bloquer") debloquer=a("debloquer") annuler=a("annuler_validation") recharger=recharger/>
         })}
         {a("valider").then(|| view! {
