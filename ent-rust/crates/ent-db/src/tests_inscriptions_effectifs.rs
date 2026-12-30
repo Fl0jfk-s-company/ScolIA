@@ -50,7 +50,7 @@ async fn echeance_de_reinscription_passee() {
         sqlx::query(
             "INSERT INTO ent_inscription_campagne (id, etablissement_id, nature, libelle, annee_cible, statut,
                                                    mode_reinscription, date_limite_famille)
-             VALUES ($1,$2,'reinscription','Échéance',$3,'fermee',$4, current_date - 3)",
+             VALUES ($1,$2,'reinscription','Échéance',$3,'fermee',$4, ent_aujourdhui_etab($2) - 3)",
         )
         .bind(camp)
         .bind(etab)

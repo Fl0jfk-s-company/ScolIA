@@ -139,9 +139,9 @@ pub fn PageEffectifsPrevisionnels() -> impl IntoView {
                     <div class="classe-section">
                         <table class="tableau"><caption class="ui-sr">"Prévisions par niveau"</caption>
                             <thead><tr>
-                                <th>"Niveau"</th><th>"Actuels"</th><th>"Attendus"</th><th>"Confirmés"</th><th>"Départs"</th>
-                                <th>"Admis à confirmer"</th><th>"Admis confirmés"</th><th>"Attente"</th><th>"Places"</th>
-                                <th>"Prévision"</th><th>"Même date, an passé"</th>
+                                <th scope="col">"Niveau"</th><th scope="col">"Actuels"</th><th scope="col">"Attendus"</th><th scope="col">"Confirmés"</th><th scope="col">"Départs"</th>
+                                <th scope="col">"Admis à confirmer"</th><th scope="col">"Admis confirmés"</th><th scope="col">"Attente"</th><th scope="col">"Places"</th>
+                                <th scope="col">"Prévision"</th><th scope="col">"Même date, an passé"</th>
                             </tr></thead>
                             <tbody>
                                 {d.lignes.iter().map(|l| {

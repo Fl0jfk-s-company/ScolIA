@@ -70,7 +70,7 @@ async fn parents_tx(
            LEFT JOIN ent_eleve_lien_droit d
                   ON d.etablissement_id = l.etablissement_id AND d.lien_id = l.id AND d.droit_code = c.code
           WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.suspendu_le IS NULL
-            AND (l.date_fin IS NULL OR l.date_fin >= current_date)
+            AND (l.date_fin IS NULL OR l.date_fin >= ent_aujourdhui_etab($1))
             AND p.eleve_id IS DISTINCT FROM l.eleve_id
             AND NOT EXISTS (SELECT 1 FROM ent_lien_interdictions(l.etablissement_id, l.eleve_id, l.id, l.personne_id, l.created_at))
           ORDER BY nom, l.id",

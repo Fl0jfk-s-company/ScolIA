@@ -765,12 +765,12 @@ pub use ent_types::ia as ia_types;
 pub use ent_types::inscriptions as types_inscriptions;
 pub use ent_types::inscriptions_decisions as types_inscriptions_decisions;
 pub use ent_types::inscriptions_effectifs::{EffectifsDemande, EffectifsDto, LigneEffectifs};
-pub use ent_types::inscriptions_pieces as types_inscriptions_pieces;
 pub use ent_types::inscriptions_frais::{FraisInscriptionBody, FraisInscriptionDto};
 pub use ent_types::inscriptions_import::{
     ImportAffectesBody, ImportAffectesDto, LigneImportAffectesDto, COLONNES_AFFECTES,
 };
 pub use ent_types::inscriptions_justification::{JustificationDto, SectionJustification};
+pub use ent_types::inscriptions_pieces as types_inscriptions_pieces;
 pub use ent_types::inscriptions_recours::{RecoursBody, RecoursDto, ReponseRecoursBody};
 pub use ent_types::invitations as types_invitations;
 pub use ent_types::partenariats as types_partenariats;

@@ -36,7 +36,7 @@ async fn naissance(ent: &PgEnt, etab: uuid::Uuid, eleve: uuid::Uuid, annees: i32
         .await
         .unwrap();
     sqlx::query(
-        "UPDATE ent_eleve SET date_naissance = (current_date - make_interval(years => $3))::date
+        "UPDATE ent_eleve SET date_naissance = (ent_aujourdhui_etab($1) - make_interval(years => $3))::date
           WHERE etablissement_id = $1 AND id = $2",
     )
     .bind(etab)
