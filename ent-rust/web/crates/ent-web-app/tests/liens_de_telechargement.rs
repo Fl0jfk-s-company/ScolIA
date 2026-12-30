@@ -18,13 +18,11 @@ const ADRESSES_VERIFIEES: &[&str] = &[
     "pdf(g)",
     "pdf(&d.pdf_base64)",
     "lien_archive_mes_bulletins()",            // préfixe du relais
-    "modele_tableur", // `data:` CSV fabriqué par `reprise_fichiers/modele.rs::adresse_csv`
-    "dictionnaire",   // `data:` CSV fabriqué par `reprise_fichiers/modele.rs::adresse_csv`
-    "adresse",        // `data:` CSV fabriqué par `espace_elu.rs::adresse_csv`
-    "lien",           // `data:` (FEC, grilles, virement) ou `lien_pdf_mon_bulletin`
-    "href",           // `data:` (exports de la facturation)
-    "export",         // `lien_export_coffre`
-    "ics",            // littéral `/web/api/agenda/…` (contrôle 2)
+    "adresse",                    // `data:` CSV fabriqué par `espace_elu.rs::adresse_csv`
+    "lien",                       // `data:` (FEC, grilles, virement) ou `lien_pdf_mon_bulletin`
+    "href",                       // `data:` (exports de la facturation)
+    "export",                     // `lien_export_coffre`
+    "ics",                        // littéral `/web/api/agenda/…` (contrôle 2)
     "ADRESSE_EXPORT_BOURSES_CSV", // `/web/api/assiduite/export/…`
     "adresse_export_employeur(id, d, f)", // test de `ent-web-api`
     "adresse_export_signalement(id, \"pdf\")", // test de `ent-web-api`
@@ -37,8 +35,8 @@ const ADRESSES_VERIFIEES: &[&str] = &[
     "ent_web_api::lien_preuve_diffusion(id)", // test de `ent-web-api`
     "chemin_fichier(dossier_id, &p.code)", // pièces d'inscription (contrôle 2)
     "move || adresse_export_autorite(&organisateur.get())", // test de `ent-web-api`
-    "modele_tableur",             // `data:` CSV fabriqué par `reprise_fichiers/modele.rs::adresse_csv`
-    "dictionnaire",               // idem
+    "modele_tableur",     // `data:` CSV fabriqué par `reprise_fichiers/modele.rs::adresse_csv`
+    "dictionnaire",       // idem
 ];
 
 /// Une adresse écrite sur place sous `/web/api`, ou un contenu `data:`, se vérifie d'elle-même.
